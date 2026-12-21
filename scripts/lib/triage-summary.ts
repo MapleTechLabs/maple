@@ -228,12 +228,12 @@ export const truncate = (value: string, max: number): string => {
 export const redactSensitiveText = (text: string, sensitiveValues: ReadonlyArray<string> = []): string => {
 	let cleaned = text
 		.replace(
-			/\b(authorization|proxy-authorization|x-api-key|cookie|set-cookie)\s*[:=]\s*(?:bearer\s+)?[^\s,;'"}\]]+/gi,
+			/\b(authorization|proxy-authorization|x-api-key|cookie|set-cookie)\s*[:=][^\r\n]+/gi,
 			"$1: [redacted-header]",
 		)
 		.replace(/\bbearer\s+[A-Za-z0-9._~+/=-]{6,}/gi, "Bearer [redacted-token]")
 		.replace(/\bmaple_[a-z]{2,12}_[A-Za-z0-9_-]{6,}\b/gi, "[redacted-token]")
-		.replace(/https?:\/\/[^\s'"),;]+/gi, "[redacted-url]")
+		.replace(/https?:\/\/[^\s'"),;\\]+/gi, "[redacted-url]")
 
 	const orderedSecrets = [...sensitiveValues]
 		.map((s) => s.trim())
@@ -273,12 +273,23 @@ export interface ErrorGroupDigestItem {
 	readonly lastSeen: string
 }
 
+export interface ErrorIssueMetadata {
+	readonly fingerprintHash: string
+	readonly fingerprintHashes?: ReadonlyArray<string> | undefined
+	readonly serviceName: string
+	readonly workflowState: string
+	readonly severity: string | null
+	readonly regressionCount: number
+	readonly hasOpenIncident: boolean
+}
+
 export interface ErrorsSectionSummary {
 	readonly hours: number
 	readonly environment: string | undefined
 	readonly totalOccurrences: number
 	readonly totalGroups: number
 	readonly previousTotalOccurrences: number | undefined
+	readonly previousBaselineTruncated: boolean
 	readonly totalPctChange: number | undefined
 	readonly topGroups: ReadonlyArray<ErrorGroupDigestItem>
 	readonly extraSpikes: ReadonlyArray<ErrorGroupDigestItem>
@@ -298,6 +309,7 @@ export interface FeedbackDigestItem {
 export interface FeedbackSectionSummary {
 	readonly days: number
 	readonly total: number
+	readonly truncated: boolean
 	readonly blockingCount: number
 	readonly degradedCount: number
 	readonly bugCount: number
@@ -331,6 +343,8 @@ export interface AlertsSectionSummary {
 	readonly hours: number
 	readonly totalFiring: number
 	readonly unackedFiring: number
+	readonly firingTruncated: boolean
+	readonly noisyTruncated: boolean
 	readonly recentlyResolvedCount: number
 	readonly firing: ReadonlyArray<FiringAlertItem>
 	readonly noisy: ReadonlyArray<NoisyAlertRuleItem>
@@ -359,6 +373,10 @@ export interface SearchConsoleSectionSummary {
 	readonly dataThrough: string | null
 	readonly minImpressions: number
 	readonly maxCtr: number
+	readonly pagesScanned: number
+	readonly queriesScanned: number
+	readonly pagesTruncated: boolean
+	readonly queriesTruncated: boolean
 	readonly totals:
 		| {
 				readonly clicks: number
@@ -418,7 +436,9 @@ const classifyTrend = (
 export const summarizeErrors = (input: {
 	readonly current: typeof FindErrorsOutput.Type
 	readonly previous?: typeof FindErrorsOutput.Type | undefined
+	readonly previousLimit?: number | undefined
 	readonly issues?: typeof ListErrorIssuesOutput.Type | undefined
+	readonly extraIssueMetadata?: ReadonlyArray<ErrorIssueMetadata> | undefined
 	readonly hours: number
 	readonly environment: string | undefined
 	readonly limit: number
@@ -430,6 +450,12 @@ export const summarizeErrors = (input: {
 		}
 	}
 
+	const previousBaselineTruncated =
+		input.previous !== undefined &&
+		(input.previous.totals !== undefined
+			? input.previous.errors.length < input.previous.totals.fingerprints
+			: input.previousLimit !== undefined && input.previous.errors.length >= input.previousLimit)
+
 	const issuesByFingerprint = new Map<
 		string,
 		{
@@ -440,23 +466,46 @@ export const summarizeErrors = (input: {
 			readonly hasOpenIncident: boolean
 		}
 	>()
-	if (input.issues !== undefined) {
-		for (const issue of input.issues.issues) {
-			if (!issuesByFingerprint.has(issue.fingerprintHash)) {
-				issuesByFingerprint.set(issue.fingerprintHash, {
-					serviceName: issue.serviceName,
-					workflowState: issue.workflowState,
-					severity: issue.severity,
-					regressionCount: issue.regressionCount,
-					hasOpenIncident: issue.hasOpenIncident,
+
+	const indexIssueMetadata = (meta: ErrorIssueMetadata): void => {
+		const hashes =
+			meta.fingerprintHashes !== undefined && meta.fingerprintHashes.length > 0
+				? [meta.fingerprintHash, ...meta.fingerprintHashes]
+				: [meta.fingerprintHash]
+		for (const hash of hashes) {
+			if (!issuesByFingerprint.has(hash)) {
+				issuesByFingerprint.set(hash, {
+					serviceName: meta.serviceName,
+					workflowState: meta.workflowState,
+					severity: meta.severity,
+					regressionCount: meta.regressionCount,
+					hasOpenIncident: meta.hasOpenIncident,
 				})
 			}
 		}
 	}
 
+	if (input.extraIssueMetadata !== undefined) {
+		for (const meta of input.extraIssueMetadata) {
+			indexIssueMetadata(meta)
+		}
+	}
+	if (input.issues !== undefined) {
+		for (const issue of input.issues.issues) {
+			indexIssueMetadata(issue)
+		}
+	}
+
 	const enriched: Array<ErrorGroupDigestItem> = input.current.errors.map((row) => {
+		const matchedPrev = prevCounts.get(row.fingerprintHash)
 		const previousCount =
-			input.previous === undefined ? undefined : (prevCounts.get(row.fingerprintHash) ?? 0)
+			input.previous === undefined
+				? undefined
+				: matchedPrev !== undefined
+					? matchedPrev
+					: previousBaselineTruncated
+						? undefined
+						: 0
 		const { trend, delta, pctChange } = classifyTrend(row.count, previousCount)
 		const issue = issuesByFingerprint.get(row.fingerprintHash)
 		return {
@@ -510,6 +559,7 @@ export const summarizeErrors = (input: {
 		totalOccurrences,
 		totalGroups,
 		previousTotalOccurrences,
+		previousBaselineTruncated,
 		totalPctChange,
 		topGroups,
 		extraSpikes,
@@ -525,6 +575,7 @@ export const summarizeFeedback = (input: {
 	const blockingCount = sorted.filter((r) => r.impact === "blocking").length
 	const degradedCount = sorted.filter((r) => r.impact === "degraded").length
 	const bugCount = sorted.filter((r) => r.kind === "bug").length
+	const truncated = sorted.length >= input.output.limit
 
 	const items: Array<FeedbackDigestItem> = sorted.slice(0, input.limit).map((report) => {
 		const agent = [report.agentName, report.agentModel].filter(Boolean).join("/") || report.agentType
@@ -543,6 +594,7 @@ export const summarizeFeedback = (input: {
 	return {
 		days: input.days,
 		total: sorted.length,
+		truncated,
 		blockingCount,
 		degradedCount,
 		bugCount,
@@ -578,6 +630,7 @@ const parseTimestampMs = (raw: string | null | undefined): number | undefined =>
 
 export const summarizeAlerts = (input: {
 	readonly open: typeof ListAlertIncidentsOutput.Type
+	readonly extraOpen?: ReadonlyArray<typeof ListAlertIncidentsOutput.Type> | undefined
 	readonly resolved?: typeof ListAlertIncidentsOutput.Type | undefined
 	readonly nowMs: number
 	readonly hours: number
@@ -585,7 +638,15 @@ export const summarizeAlerts = (input: {
 }): AlertsSectionSummary => {
 	const cutoffMs = input.nowMs - input.hours * 3_600_000
 
-	const openIncidents = input.open.incidents.filter((i) => i.status === "open")
+	const openById = new Map<string, (typeof input.open.incidents)[number]>()
+	for (const batch of [input.open, ...(input.extraOpen ?? [])]) {
+		for (const incident of batch.incidents) {
+			if (incident.status === "open" && !openById.has(incident.id)) {
+				openById.set(incident.id, incident)
+			}
+		}
+	}
+	const openIncidents = [...openById.values()]
 	const sortedOpen = [...openIncidents].sort((a, b) => {
 		const ackDiff = Number(a.acknowledgedAt != null) - Number(b.acknowledgedAt != null)
 		if (ackDiff !== 0) return ackDiff
@@ -610,14 +671,15 @@ export const summarizeAlerts = (input: {
 
 	const unackedFiring = openIncidents.filter((i) => i.acknowledgedAt == null).length
 
-	const recentResolved = (input.resolved?.incidents ?? []).filter((i) => {
-		const triggeredMs = parseTimestampMs(i.firstTriggeredAt)
-		const resolvedMs = parseTimestampMs(i.resolvedAt)
-		return (
-			(triggeredMs !== undefined && triggeredMs >= cutoffMs) ||
-			(resolvedMs !== undefined && resolvedMs >= cutoffMs)
-		)
-	})
+	const triggeredInWindow = (incident: (typeof input.open.incidents)[number]): boolean => {
+		const triggeredMs = parseTimestampMs(incident.firstTriggeredAt)
+		return triggeredMs !== undefined && triggeredMs >= cutoffMs
+	}
+
+	const resolvedInWindowCount = (input.resolved?.incidents ?? []).filter((i) => {
+		const resolvedMs = parseTimestampMs(i.resolvedAt ?? i.firstTriggeredAt)
+		return resolvedMs !== undefined && resolvedMs >= cutoffMs
+	}).length
 
 	const byRule = new Map<
 		string,
@@ -654,11 +716,13 @@ export const summarizeAlerts = (input: {
 
 	const seenIds = new Set<string>()
 	for (const incident of openIncidents) {
+		if (!triggeredInWindow(incident)) continue
 		seenIds.add(incident.id)
 		recordIncident(incident, "open")
 	}
-	for (const incident of recentResolved) {
+	for (const incident of input.resolved?.incidents ?? []) {
 		if (seenIds.has(incident.id)) continue
+		if (!triggeredInWindow(incident)) continue
 		seenIds.add(incident.id)
 		recordIncident(incident, "resolved")
 	}
@@ -682,12 +746,20 @@ export const summarizeAlerts = (input: {
 		)
 		.slice(0, input.limit)
 
-	const recentlyResolvedCount = input.open.recentlyResolvedCount ?? recentResolved.length
+	const firingTruncated =
+		input.open.hasMore === true || (input.extraOpen ?? []).some((batch) => batch.hasMore === true)
+	const noisyTruncated = firingTruncated || input.resolved?.hasMore === true
+	const recentlyResolvedCount =
+		input.hours === 24 && input.open.recentlyResolvedCount !== undefined
+			? input.open.recentlyResolvedCount
+			: resolvedInWindowCount
 
 	return {
 		hours: input.hours,
 		totalFiring: openIncidents.length,
 		unackedFiring,
+		firingTruncated,
+		noisyTruncated,
 		recentlyResolvedCount,
 		firing,
 		noisy,
@@ -742,6 +814,10 @@ export const summarizeSearchConsole = (input: {
 		dataThrough: input.pages?.site.dataThrough ?? input.queries?.site.dataThrough ?? null,
 		minImpressions: input.minImpressions,
 		maxCtr: input.maxCtr,
+		pagesScanned: input.pages?.pages.length ?? 0,
+		queriesScanned: input.queries?.queries.length ?? 0,
+		pagesTruncated: input.pages?.truncated === true,
+		queriesTruncated: input.queries?.truncated === true,
 		totals: input.queries
 			? {
 					clicks: input.queries.totals.clicks,
@@ -753,6 +829,116 @@ export const summarizeSearchConsole = (input: {
 		pageOutliers,
 		queryOutliers,
 		warning,
+	}
+}
+
+/**
+ * Redact all string fields inside a `TriageDigest` before JSON serialization so
+ * `--json` never corrupts JSON string escaping while guaranteeing zero secret/URL leaks.
+ */
+export const redactDigest = (
+	digest: TriageDigest,
+	sensitiveValues: ReadonlyArray<string> = [],
+): TriageDigest => {
+	const clean = (value: string): string => redactSensitiveText(value, sensitiveValues)
+	const cleanOptional = (value: string | undefined): string | undefined =>
+		value === undefined ? undefined : clean(value)
+	const cleanNullable = (value: string | null): string | null => (value === null ? null : clean(value))
+
+	const cleanErrorItem = (item: ErrorGroupDigestItem): ErrorGroupDigestItem => ({
+		...item,
+		fingerprintHash: clean(item.fingerprintHash),
+		label: clean(item.label),
+		sampleMessage: clean(item.sampleMessage),
+		serviceName: cleanOptional(item.serviceName),
+		workflowState: cleanOptional(item.workflowState),
+		severity: cleanOptional(item.severity),
+		lastSeen: clean(item.lastSeen),
+	})
+
+	return {
+		...digest,
+		generatedAt: clean(digest.generatedAt),
+		environment: cleanOptional(digest.environment),
+		errors:
+			digest.errors.status === "unavailable"
+				? { status: "unavailable", reason: clean(digest.errors.reason) }
+				: {
+						status: "ok",
+						data: {
+							...digest.errors.data,
+							environment: cleanOptional(digest.errors.data.environment),
+							topGroups: digest.errors.data.topGroups.map(cleanErrorItem),
+							extraSpikes: digest.errors.data.extraSpikes.map(cleanErrorItem),
+						},
+					},
+		feedback:
+			digest.feedback.status === "unavailable"
+				? { status: "unavailable", reason: clean(digest.feedback.reason) }
+				: {
+						status: "ok",
+						data: {
+							...digest.feedback.data,
+							items: digest.feedback.data.items.map((item) => ({
+								...item,
+								id: clean(item.id),
+								createdAt: clean(item.createdAt),
+								kind: clean(item.kind),
+								impact: cleanNullable(item.impact),
+								relatedTo: cleanNullable(item.relatedTo),
+								orgId: clean(item.orgId),
+								agent: clean(item.agent),
+								summary: clean(item.summary),
+							})),
+						},
+					},
+		alerts:
+			digest.alerts.status === "unavailable"
+				? { status: "unavailable", reason: clean(digest.alerts.reason) }
+				: {
+						status: "ok",
+						data: {
+							...digest.alerts.data,
+							firing: digest.alerts.data.firing.map((item) => ({
+								...item,
+								id: clean(item.id),
+								ruleName: clean(item.ruleName),
+								severity: clean(item.severity),
+								group: clean(item.group),
+								signalType: clean(item.signalType),
+								comparator: clean(item.comparator),
+								acknowledgedBy: cleanNullable(item.acknowledgedBy),
+								holdReason: cleanNullable(item.holdReason),
+								firstTriggeredAt: clean(item.firstTriggeredAt),
+							})),
+							noisy: digest.alerts.data.noisy.map((item) => ({
+								...item,
+								ruleId: clean(item.ruleId),
+								ruleName: clean(item.ruleName),
+								severity: clean(item.severity),
+							})),
+						},
+					},
+		searchConsole:
+			digest.searchConsole.status === "unavailable"
+				? { status: "unavailable", reason: clean(digest.searchConsole.reason) }
+				: {
+						status: "ok",
+						data: {
+							...digest.searchConsole.data,
+							dataThrough: cleanNullable(digest.searchConsole.data.dataThrough),
+							warning: cleanOptional(digest.searchConsole.data.warning),
+							pageOutliers: digest.searchConsole.data.pageOutliers.map((row) => ({
+								...row,
+								path: clean(row.path),
+								host: clean(row.host),
+							})),
+							queryOutliers: digest.searchConsole.data.queryOutliers.map((row) => ({
+								...row,
+								query: clean(row.query),
+							})),
+						},
+					},
 	}
 }
 
@@ -864,9 +1050,10 @@ export const formatTriageDigest = (digest: TriageDigest): string => {
 		if (f.degradedCount > 0) highlights.push(`${f.degradedCount} degraded`)
 		if (f.bugCount > 0) highlights.push(`${f.bugCount} bug${f.bugCount === 1 ? "" : "s"}`)
 		const suffix = highlights.length > 0 ? ` · ${highlights.join(", ")}` : ""
-		lines.push(
-			`2. CUSTOMER FEEDBACK (${f.days}d · ${f.total} report${f.total === 1 ? "" : "s"}${suffix})`,
-		)
+		const countLabel = f.truncated
+			? `newest ${f.total}+ reports`
+			: `${f.total} report${f.total === 1 ? "" : "s"}`
+		lines.push(`2. CUSTOMER FEEDBACK (${f.days}d · ${countLabel}${suffix})`)
 		if (f.items.length === 0) {
 			lines.push("  - No open feedback items in window.")
 		} else {
@@ -886,9 +1073,12 @@ export const formatTriageDigest = (digest: TriageDigest): string => {
 		lines.push(`3. ALERTS (${digest.hours}h) — Unavailable: ${digest.alerts.reason}`)
 	} else {
 		const a = digest.alerts.data
-		const unackedNote = a.totalFiring > 0 ? ` (${a.unackedFiring} unack)` : ""
+		const firingCountLabel = a.firingTruncated ? `${a.totalFiring}+` : `${a.totalFiring}`
+		const unackedNote =
+			a.totalFiring > 0 ? ` (${a.unackedFiring}${a.firingTruncated ? "+" : ""} unack)` : ""
+		const noisySuffix = a.noisyTruncated ? " (partial)" : ""
 		lines.push(
-			`3. ALERTS (${a.totalFiring} firing${unackedNote} · ${a.noisy.length} noisy in ${a.hours}h · ${a.recentlyResolvedCount} resolved)`,
+			`3. ALERTS (${firingCountLabel} firing${unackedNote} · ${a.noisy.length} noisy in ${a.hours}h${noisySuffix} · ${a.recentlyResolvedCount} resolved)`,
 		)
 		if (a.firing.length === 0 && a.noisy.length === 0) {
 			lines.push("  - All quiet.")
@@ -930,12 +1120,18 @@ export const formatTriageDigest = (digest: TriageDigest): string => {
 				? ` · ${formatCount(sc.totals.clicks)} clicks / ${formatCount(sc.totals.impressions)} impr · CTR ${formatPct(sc.totals.ctr)}`
 				: ""
 		const rulePart = `<= ${formatPct(sc.maxCtr)} CTR, >= ${formatCount(sc.minImpressions)} impr`
-		lines.push(`4. SEARCH CONSOLE OUTLIERS (${throughPart}${totalsPart} · ${rulePart})`)
+		const truncated = sc.pagesTruncated || sc.queriesTruncated
+		const truncatedNote = truncated ? " · top rows truncated" : ""
+		lines.push(`4. SEARCH CONSOLE OUTLIERS (${throughPart}${totalsPart} · ${rulePart}${truncatedNote})`)
 		if (sc.warning !== undefined) {
 			lines.push(`  Note: ${truncate(sc.warning, 90)}`)
 		}
 		if (sc.pageOutliers.length === 0 && sc.queryOutliers.length === 0) {
-			lines.push("  - No high-impression / low-CTR outliers matched thresholds.")
+			lines.push(
+				truncated
+					? `  - No outliers matched in scanned top ${sc.pagesScanned} pages / ${sc.queriesScanned} queries (results truncated).`
+					: "  - No high-impression / low-CTR outliers matched thresholds.",
+			)
 		} else {
 			if (sc.pageOutliers.length > 0) {
 				lines.push("  Pages:")

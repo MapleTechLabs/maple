@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { resolve } from "node:path"
-import { numberField, recordField, stringField } from "./json-shape"
+import { arrayField, isRecord, numberField, recordField, stringField } from "./json-shape"
 import {
 	DEFAULT_TRIAGE_OPTIONS,
 	formatTriageDigest,
@@ -104,6 +104,15 @@ describe("sanitization and redaction", () => {
 		expect(sanitized).not.toContain("/mcp")
 		expect(sanitized).not.toContain("abc1234567890")
 		expect(sanitized).not.toContain("\n")
+	})
+
+	test("redactSensitiveText masks multi-word auth schemes and cookie headers to end of line", () => {
+		const input = "Authorization: Basic dXNlcjpwYXNz\nCookie: session=abcd1234; csrf=efgh5678\nSafe line"
+		const redacted = redactSensitiveText(input)
+		expect(redacted).not.toContain("dXNlcjpwYXNz")
+		expect(redacted).not.toContain("abcd1234")
+		expect(redacted).not.toContain("efgh5678")
+		expect(redacted).toContain("Safe line")
 	})
 
 	test("redactSensitiveText preserves multi-line layout while redacting secrets and URLs", () => {
@@ -609,6 +618,7 @@ describe("formatTriageDigest", () => {
 					totalOccurrences: 1420,
 					totalGroups: 12,
 					previousTotalOccurrences: 980,
+					previousBaselineTruncated: false,
 					totalPctChange: 44.9,
 					topGroups: [
 						{
@@ -637,6 +647,7 @@ describe("formatTriageDigest", () => {
 				data: {
 					days: 7,
 					total: 1,
+					truncated: false,
 					blockingCount: 1,
 					degradedCount: 0,
 					bugCount: 1,
@@ -660,6 +671,8 @@ describe("formatTriageDigest", () => {
 					hours: 24,
 					totalFiring: 1,
 					unackedFiring: 1,
+					firingTruncated: false,
+					noisyTruncated: false,
 					recentlyResolvedCount: 3,
 					firing: [
 						{
@@ -708,6 +721,244 @@ describe("formatTriageDigest", () => {
 		expect(rendered).toContain("[warning] Worker Cold Start P95 — 5x (0 open, 5 resolved)")
 		expect(rendered).toContain("4. SEARCH CONSOLE OUTLIERS — Unavailable: Search Console not connected")
 		expect(rendered.split("\n").length).toBeLessThanOrEqual(30)
+	})
+
+	test("handles truncated baselines, merged issue aliases, old alert firings, and truncated sections", () => {
+		const timeRange = { start: "2026-12-20T00:00:00Z", end: "2026-12-21T00:00:00Z" }
+		const errorsSummary = summarizeErrors({
+			hours: 24,
+			environment: "production",
+			limit: 1,
+			previousLimit: 2,
+			current: {
+				timeRange,
+				identity: "all",
+				totals: { occurrences: 120, fingerprints: 2, noExceptionCount: 0 },
+				errors: [
+					{
+						fingerprintHash: "alias_fp_2",
+						label: "MergedError",
+						sampleMessage: "from merged fingerprint",
+						count: 80,
+						affectedServicesCount: 1,
+						lastSeen: "2026-12-21T00:50:00Z",
+					},
+					{
+						fingerprintHash: "returning_fp_101",
+						label: "ReturningOutsideTop100",
+						sampleMessage: "existed before",
+						count: 40,
+						affectedServicesCount: 1,
+						lastSeen: "2026-12-21T00:40:00Z",
+					},
+				],
+			},
+			previous: {
+				timeRange,
+				identity: "all",
+				// Only 1 row returned out of 150 total fingerprints => truncated baseline
+				totals: { occurrences: 900, fingerprints: 150, noExceptionCount: 0 },
+				errors: [
+					{
+						fingerprintHash: "alias_fp_2",
+						label: "MergedError",
+						sampleMessage: "from merged fingerprint",
+						count: 75,
+						affectedServicesCount: 1,
+						lastSeen: "2026-12-20T00:50:00Z",
+					},
+				],
+			},
+			extraIssueMetadata: [
+				{
+					fingerprintHash: "canonical_fp_1",
+					fingerprintHashes: ["canonical_fp_1", "alias_fp_2"],
+					serviceName: "maple-api",
+					workflowState: "triage",
+					severity: "high",
+					regressionCount: 3,
+					hasOpenIncident: true,
+				},
+			],
+		})
+
+		expect(errorsSummary.previousBaselineTruncated).toBe(true)
+		expect(errorsSummary.topGroups[0]?.serviceName).toBe("maple-api")
+		expect(errorsSummary.topGroups[0]?.regressionCount).toBe(3)
+		expect(errorsSummary.topGroups[0]?.hasOpenIncident).toBe(true)
+		// Unmatched group under truncated baseline must NOT be marked new or promoted to extraSpikes
+		expect(errorsSummary.extraSpikes).toEqual([])
+
+		const feedbackSummary = summarizeFeedback({
+			days: 7,
+			limit: 5,
+			output: {
+				limit: 1,
+				filters: {},
+				reports: [
+					{
+						id: "afb_cap",
+						orgId: "org_1",
+						userId: "user_1",
+						kind: "bug",
+						impact: "blocking",
+						summary: "Capped report",
+						reason: "cap",
+						details: null,
+						relatedTo: null,
+						agentType: "coding_agent",
+						agentName: "claude-code",
+						agentModel: null,
+						agentVersion: null,
+						source: "mcp",
+						createdAt: "2026-12-20T12:00:00Z",
+					},
+				],
+			},
+		})
+		expect(feedbackSummary.truncated).toBe(true)
+
+		const nowMs = Date.parse("2026-12-21T01:00:00Z")
+		const alertsSummary = summarizeAlerts({
+			nowMs,
+			hours: 24,
+			limit: 5,
+			open: {
+				total: 1,
+				openCount: 1,
+				resolvedCount: 0,
+				hasMore: true,
+				recentlyResolvedCount: 1,
+				incidents: [
+					{
+						id: "inc_old_open",
+						ruleId: "rule_old_pair",
+						ruleName: "Long Running Rule",
+						groupKey: "g1",
+						signalType: "traces",
+						severity: "warning",
+						status: "open",
+						holdReason: null,
+						heldSince: null,
+						acknowledgedAt: null,
+						acknowledgedBy: null,
+						threshold: 1,
+						comparator: "gt",
+						// Fired 3 days ago: stays in firing, must NOT count toward 24h noisy firings
+						firstTriggeredAt: "2026-12-18T00:00:00Z",
+						resolvedAt: null,
+						lastObservedValue: 2,
+					},
+				],
+			},
+			extraOpen: [
+				{
+					total: 1,
+					openCount: 1,
+					resolvedCount: 0,
+					incidents: [
+						{
+							id: "inc_old_crit",
+							ruleId: "rule_crit",
+							ruleName: "Older Critical Alert",
+							groupKey: "g-crit",
+							signalType: "traces",
+							severity: "critical",
+							status: "open",
+							holdReason: null,
+							heldSince: null,
+							acknowledgedAt: null,
+							acknowledgedBy: null,
+							threshold: 1,
+							comparator: "gt",
+							firstTriggeredAt: "2026-12-17T00:00:00Z",
+							resolvedAt: null,
+							lastObservedValue: 9,
+						},
+					],
+				},
+			],
+			resolved: {
+				total: 1,
+				openCount: 0,
+				resolvedCount: 1,
+				incidents: [
+					{
+						id: "inc_old_resolved_today",
+						ruleId: "rule_old_pair",
+						ruleName: "Long Running Rule",
+						groupKey: "g2",
+						signalType: "traces",
+						severity: "warning",
+						status: "resolved",
+						holdReason: null,
+						heldSince: null,
+						acknowledgedAt: null,
+						acknowledgedBy: null,
+						threshold: 1,
+						comparator: "gt",
+						// Fired 3 days ago, resolved today: must NOT count as a firing in last 24h
+						firstTriggeredAt: "2026-12-18T01:00:00Z",
+						resolvedAt: "2026-12-21T00:30:00Z",
+						lastObservedValue: 2,
+					},
+				],
+			},
+		})
+		expect(alertsSummary.firingTruncated).toBe(true)
+		expect(alertsSummary.firing.map((f) => f.id)).toEqual(["inc_old_crit", "inc_old_open"])
+		expect(alertsSummary.noisy).toEqual([])
+
+		const scSummary = summarizeSearchConsole({
+			minImpressions: 100,
+			maxCtr: 0.03,
+			limit: 5,
+			pages: {
+				site: {
+					siteUrl: "https://maple.dev/",
+					dataThrough: "2026-12-18",
+					historyFrom: "2026-01-01",
+					lastSyncedAt: "2026-12-20T04:00:00Z",
+					lastError: null,
+					otherSites: [],
+				},
+				timeRange: { start: "2026-11-21", end: "2026-12-18" },
+				sort: "impressions",
+				complete: true,
+				truncated: true,
+				pages: [
+					{
+						page: "https://maple.dev/healthy",
+						host: "maple.dev",
+						path: "/healthy",
+						impressions: 5000,
+						clicks: 500,
+						ctr: 0.1,
+						position: 2.0,
+						sessions: 400,
+						bounceRate: 0.3,
+						conversions: null,
+					},
+				],
+			},
+		})
+		expect(scSummary.pagesTruncated).toBe(true)
+
+		const rendered = formatTriageDigest({
+			generatedAt: "2026-12-21T01:00:00Z",
+			hours: 24,
+			feedbackDays: 7,
+			environment: "production",
+			errors: { status: "ok", data: errorsSummary },
+			feedback: { status: "ok", data: feedbackSummary },
+			alerts: { status: "ok", data: alertsSummary },
+			searchConsole: { status: "ok", data: scSummary },
+		})
+		expect(rendered).toContain("newest 1+ reports")
+		expect(rendered).toContain("2+ firing")
+		expect(rendered).toContain("Older Critical Alert")
+		expect(rendered).toContain("top rows truncated")
+		expect(rendered).toContain("results truncated")
 	})
 })
 
@@ -880,6 +1131,114 @@ describe("triage-summary CLI end-to-end (mock MCP server)", () => {
 			expect(combined).not.toContain(fakeToken)
 			expect(combined).not.toContain(apiUrl)
 			expect(combined).not.toContain("/mcp")
+		} finally {
+			await server.stop(true)
+		}
+	})
+
+	test("produces valid --json when messages contain quoted URLs and resolves merged aliases via v2", async () => {
+		const fakeToken = "maple_ak_jsonRegressionToken42"
+		const server = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			async fetch(req): Promise<Response> {
+				const url = new URL(req.url)
+				if (req.headers.get("authorization") !== `Bearer ${fakeToken}`) {
+					return new Response("unauthorized", { status: 401 })
+				}
+				if (req.method === "GET" && url.pathname === "/v2/error_issues") {
+					return Response.json({
+						object: "list",
+						data: [
+							{
+								fingerprint_hash: "canonical_999",
+								fingerprint_hashes: ["canonical_999", "merged_alias_777"],
+								service_name: "maple-api",
+								workflow_state: "triage",
+								severity: "high",
+								regression_count: 2,
+								has_open_incident: true,
+							},
+						],
+					})
+				}
+				if (url.pathname !== "/mcp") {
+					return new Response("not found", { status: 404 })
+				}
+				const rawBody: unknown = await req.json()
+				const id = numberField(rawBody, "id") ?? 1
+				const tool = stringField(recordField(rawBody, "params"), "name") ?? ""
+				const reply = (structuredContent: unknown) =>
+					Response.json({
+						jsonrpc: "2.0",
+						id,
+						result: { content: [{ type: "text", text: "ok" }], structuredContent },
+					})
+
+				switch (tool) {
+					case "find_errors":
+						return reply({
+							timeRange: { start: "2026-12-20T00:00:00Z", end: "2026-12-21T00:00:00Z" },
+							identity: "all",
+							totals: { occurrences: 15, fingerprints: 1, noExceptionCount: 0 },
+							errors: [
+								{
+									fingerprintHash: "merged_alias_777",
+									label: "FetchError",
+									sampleMessage: 'Failed to fetch "https://example.com/docs"',
+									count: 15,
+									affectedServicesCount: 1,
+									lastSeen: "2026-12-21T00:45:00Z",
+								},
+							],
+						})
+					case "list_error_issues":
+						return reply({
+							compact: true,
+							total: 0,
+							filters: { includeArchived: false, limit: 50 },
+							issues: [],
+						})
+					case "list_maple_feedback":
+						return reply({ limit: 200, filters: {}, reports: [] })
+					case "list_alert_incidents":
+						return reply({
+							incidents: [],
+							total: 0,
+							openCount: 0,
+							resolvedCount: 0,
+							recentlyResolvedCount: 0,
+						})
+					default:
+						return Response.json({
+							jsonrpc: "2.0",
+							id,
+							result: { isError: true, content: [{ type: "text", text: "not connected" }] },
+						})
+				}
+			},
+		})
+
+		try {
+			const apiUrl = `http://127.0.0.1:${server.port}`
+			const result = await runCli(["--json"], {
+				MAPLE_API_URL: apiUrl,
+				MAPLE_API_TOKEN: fakeToken,
+			})
+			expect(result.exitCode).toBe(0)
+			const parsed: unknown = JSON.parse(result.stdout)
+			const errorsSection = recordField(parsed, "errors")
+			expect(stringField(errorsSection, "status")).toBe("ok")
+			const errorsData = recordField(errorsSection, "data")
+			const topGroups = arrayField(errorsData, "topGroups")
+			const top = topGroups?.[0]
+			expect(stringField(top, "sampleMessage")).toBe('Failed to fetch "[redacted-url]"')
+			expect(stringField(top, "serviceName")).toBe("maple-api")
+			expect(numberField(top, "regressionCount")).toBe(2)
+			expect(isRecord(top) && top.hasOpenIncident === true).toBe(true)
+			expect(result.stdout).not.toContain("https://example.com/docs")
+			expect(result.stdout).not.toContain(fakeToken)
+			expect(result.stdout).not.toContain(apiUrl)
 		} finally {
 			await server.stop(true)
 		}

@@ -26,7 +26,7 @@ import {
 	Schema,
 } from "effect"
 import { FileSystem } from "effect/FileSystem"
-import { FetchHttpClient, type HttpClient } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import {
 	readConfigFile,
 	resolveEnvToken,
@@ -44,6 +44,7 @@ import {
 	formatTriageDigest,
 	isReadOnlyTriageTool,
 	parseTriageArgs,
+	redactDigest,
 	redactSensitiveText,
 	sanitizeDiagnostics,
 	summarizeAlerts,
@@ -51,6 +52,7 @@ import {
 	summarizeFeedback,
 	summarizeSearchConsole,
 	USAGE_TEXT,
+	type ErrorIssueMetadata,
 	type SectionResult,
 	type TriageDigest,
 	type TriageOptions,
@@ -188,7 +190,9 @@ interface SectionOutcome<T> {
 	readonly unauthorized: boolean
 }
 
-const toSectionOutcome = <T>(effect: Effect.Effect<T, TriageToolError>): Effect.Effect<SectionOutcome<T>> =>
+const toSectionOutcome = <T, R>(
+	effect: Effect.Effect<T, TriageToolError, R>,
+): Effect.Effect<SectionOutcome<T>, never, R> =>
 	effect.pipe(
 		Effect.map((data): SectionOutcome<T> => ({ result: { status: "ok", data }, unauthorized: false })),
 		Effect.catchTag("@maple/scripts/TriageToolError", (error) =>
@@ -200,6 +204,61 @@ const toSectionOutcome = <T>(effect: Effect.Effect<T, TriageToolError>): Effect.
 	)
 
 const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
+
+const V2IssueAliasRow = Schema.Struct({
+	fingerprint_hash: Schema.String,
+	fingerprint_hashes: Schema.optionalKey(Schema.Array(Schema.String)),
+	service_name: Schema.String,
+	workflow_state: Schema.String,
+	severity: Schema.NullOr(Schema.String),
+	regression_count: Schema.Number,
+	has_open_incident: Schema.Boolean,
+})
+
+const V2IssueListResponse = Schema.Struct({
+	data: Schema.Array(V2IssueAliasRow),
+})
+
+const decodeV2IssueList = Schema.decodeUnknownEffect(Schema.fromJsonString(V2IssueListResponse))
+
+/**
+ * Resolve merged/re-keyed alias fingerprints to their owning error issues via the read-only
+ * `GET /v2/error_issues?fingerprint_hash=…` endpoint (`ownsAnyHash`). Best-effort: returns
+ * an empty array if the v2 route is unavailable or returns non-2xx.
+ */
+const fetchIssueMetadataByFingerprints = (
+	credentials: ResolvedCredentials,
+	fingerprints: ReadonlyArray<string>,
+): Effect.Effect<ReadonlyArray<ErrorIssueMetadata>, never, HttpClient.HttpClient> => {
+	if (fingerprints.length === 0) return Effect.succeed([])
+	return Effect.gen(function* () {
+		const http = yield* HttpClient.HttpClient
+		const base = credentials.apiUrl.replace(/\/$/, "")
+		const params = new URLSearchParams({
+			fingerprint_hash: fingerprints.join(","),
+			limit: "50",
+		})
+		const request = HttpClientRequest.get(`${base}/v2/error_issues?${params.toString()}`).pipe(
+			HttpClientRequest.bearerToken(Redacted.value(credentials.token)),
+			HttpClientRequest.setHeader("accept", "application/json"),
+		)
+		const response = yield* http.execute(request).pipe(Effect.timeout(TOOL_TIMEOUT))
+		if (response.status < 200 || response.status >= 300) return []
+		const text = yield* response.text
+		const decoded = yield* decodeV2IssueList(text)
+		return decoded.data.map((row): ErrorIssueMetadata => ({
+			fingerprintHash: row.fingerprint_hash,
+			fingerprintHashes: row.fingerprint_hashes,
+			serviceName: row.service_name,
+			workflowState: row.workflow_state,
+			severity: row.severity,
+			regressionCount: row.regression_count,
+			hasOpenIncident: row.has_open_incident,
+		}))
+	}).pipe(Effect.orElseSucceed(() => []))
+}
+
+const MAX_TOOL_LIMIT = 200
 
 const fetchDigest = (
 	options: TriageOptions,
@@ -238,7 +297,7 @@ const fetchDigest = (
 							start_time: previousStart,
 							end_time: currentStart,
 							environment: options.environment,
-							limit: 100,
+							limit: MAX_TOOL_LIMIT,
 						}).pipe(Effect.orElseSucceed(() => undefined)),
 						callTool("list_error_issues", {
 							kind: "error",
@@ -249,10 +308,21 @@ const fetchDigest = (
 					],
 					{ concurrency: "unbounded" },
 				)
+				const knownCanonical = new Set((issues?.issues ?? []).map((issue) => issue.fingerprintHash))
+				const unmatchedFingerprints = current.errors
+					.map((row) => row.fingerprintHash)
+					.filter((hash) => !knownCanonical.has(hash))
+					.slice(0, 25)
+				const extraIssueMetadata = yield* fetchIssueMetadataByFingerprints(
+					credentials,
+					unmatchedFingerprints,
+				)
 				return summarizeErrors({
 					current,
 					previous,
+					previousLimit: MAX_TOOL_LIMIT,
 					issues,
+					extraIssueMetadata,
 					hours: options.hours,
 					environment: options.environment,
 					limit: options.limit,
@@ -263,7 +333,7 @@ const fetchDigest = (
 		const feedbackSection = toSectionOutcome(
 			callTool("list_maple_feedback", {
 				start_time: feedbackStart,
-				limit: Num.ReducerMax.combine(Num.multiply(options.limit, 4), 20),
+				limit: MAX_TOOL_LIMIT,
 			}).pipe(
 				Effect.map((output) =>
 					summarizeFeedback({
@@ -279,15 +349,34 @@ const fetchDigest = (
 			Effect.gen(function* () {
 				const [open, resolved] = yield* Effect.all(
 					[
-						callTool("list_alert_incidents", { status: "open", limit: 50 }),
-						callTool("list_alert_incidents", { status: "resolved", limit: 100 }).pipe(
+						callTool("list_alert_incidents", { status: "open", limit: MAX_TOOL_LIMIT }),
+						callTool("list_alert_incidents", { status: "resolved", limit: MAX_TOOL_LIMIT }).pipe(
 							Effect.orElseSucceed(() => undefined),
 						),
 					],
 					{ concurrency: "unbounded" },
 				)
+				const extraOpen =
+					open.hasMore === true
+						? (yield* Effect.all(
+								[
+									callTool("list_alert_incidents", {
+										status: "open",
+										severity: "critical",
+										limit: MAX_TOOL_LIMIT,
+									}).pipe(Effect.orElseSucceed(() => undefined)),
+									callTool("list_alert_incidents", {
+										status: "open",
+										acknowledged: false,
+										limit: MAX_TOOL_LIMIT,
+									}).pipe(Effect.orElseSucceed(() => undefined)),
+								],
+								{ concurrency: "unbounded" },
+							)).filter((batch): batch is NonNullable<typeof batch> => batch !== undefined)
+						: undefined
 				return summarizeAlerts({
 					open,
+					extraOpen,
 					resolved,
 					nowMs,
 					hours: options.hours,
@@ -300,8 +389,15 @@ const fetchDigest = (
 			Effect.gen(function* () {
 				const [pagesResult, queriesResult] = yield* Effect.all(
 					[
-						Effect.result(callTool("search_console_pages", { sort: "impressions", limit: 50 })),
-						Effect.result(callTool("search_console_queries", { sort: "impressions", limit: 50 })),
+						Effect.result(
+							callTool("search_console_pages", { sort: "impressions", limit: MAX_TOOL_LIMIT }),
+						),
+						Effect.result(
+							callTool("search_console_queries", {
+								sort: "impressions",
+								limit: MAX_TOOL_LIMIT,
+							}),
+						),
 					],
 					{ concurrency: "unbounded" },
 				)
@@ -387,8 +483,10 @@ const main = Effect.gen(function* () {
 		return
 	}
 
-	const rawOutput = parsed.options.json ? encodePrettyJson(digest) : formatTriageDigest(digest)
-	const safeOutput = redactSensitiveText(rawOutput, credentials.sensitiveValues)
+	const safeDigest = redactDigest(digest, credentials.sensitiveValues)
+	const safeOutput = parsed.options.json
+		? encodePrettyJson(safeDigest)
+		: redactSensitiveText(formatTriageDigest(safeDigest), credentials.sensitiveValues)
 	process.stdout.write(`${safeOutput}\n`)
 
 	if (allUnavailable) {
