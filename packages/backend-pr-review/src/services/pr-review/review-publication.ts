@@ -26,6 +26,21 @@ import {
 import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { sanitizePrInline, sanitizePrMarkdown } from "./sanitize-markdown"
 import { renderTelemetryMarkdown, escapeCell } from "./telemetry/render"
+import {
+	agentFixLines,
+	blobUrl,
+	categoryLabel,
+	confidenceMeter,
+	escapeHtml,
+	fenced,
+	FIXED_MARK,
+	type FindingContext,
+	findingLabels,
+	renderFindingDetail,
+	SEVERITY_LABEL,
+	severityMark,
+	whereLabel,
+} from "./finding-markdown"
 import { SEVERITY_RANK, type TrackedFinding } from "./findings"
 
 /** The name the check run carries on the pull request's checks tab. */
@@ -195,34 +210,6 @@ export const pausedCheckFor = (headSha: string, limit: number, mention: string, 
 	} A maintainer can comment \`${mention} review\` on the pull request to review \`${Str.slice(0, 7)(headSha)}\`.`,
 })
 
-const SEVERITY_LABEL = {
-	critical: "Critical",
-	warn: "Warning",
-	info: "Note",
-} as const satisfies Record<PrReviewFinding["severity"], string>
-
-/** A colored marker per severity, so the level reads at a glance in a comment, a check, and a summary. */
-const SEVERITY_MARK = {
-	critical: "🔴",
-	warn: "🟠",
-	info: "🔵",
-} as const satisfies Record<PrReviewFinding["severity"], string>
-
-/** The GitHub alert an inline comment sits in: red, orange, blue. */
-const SEVERITY_ALERT = {
-	critical: "CAUTION",
-	warn: "WARNING",
-	info: "NOTE",
-} as const satisfies Record<PrReviewFinding["severity"], string>
-
-/** Green when safe, amber when it needs a look, red when risky. */
-const CONFIDENCE_MARK = { safe: "🟢", attention: "🟡", risky: "🔴" } as const
-const confidenceMark = (confidence: number) => CONFIDENCE_MARK[prReviewConfidenceTone(confidence)]
-
-/** `observability · SPAN-03`, or the bare category for every other lens. */
-const categoryLabel = (finding: { readonly category: string; readonly checkId?: string }): string =>
-	finding.checkId === undefined ? finding.category : `${finding.category} · ${finding.checkId}`
-
 export interface ReviewMarkdownInput {
 	readonly report: PrReviewReport
 	readonly partial: boolean
@@ -243,33 +230,8 @@ export interface ReviewMarkdownInput {
 const bySeverity = <F extends { readonly severity: PrReviewSeverity }>(findings: ReadonlyArray<F>) =>
 	[...findings].sort((a, b) => Num.subtract(SEVERITY_RANK[b.severity], SEVERITY_RANK[a.severity]))
 
-const escapeHtml = (value: string) =>
-	Str.replace(
-		/"/g,
-		"&quot;",
-	)(Str.replace(/>/g, "&gt;")(Str.replace(/</g, "&lt;")(Str.replace(/&/g, "&amp;")(value))))
-
-/**
- * A fenced block whose fence is longer than any backtick run inside it, so code that itself holds
- * a fence (a markdown file, a template string) cannot close the block early.
- */
-const fenced = (content: string, info = ""): ReadonlyArray<string> => {
-	const longest = Num.ReducerMax.combineAll([
-		0,
-		...Arr.map(
-			Option.getOrElse(Str.match(/`+/g)(content), () => []),
-			(run) => run.length,
-		),
-	])
-	const fence = Str.repeat(Num.ReducerMax.combine(3, Num.increment(longest)))("`")
-	return [`${fence}${info}`, content, fence]
-}
-
 /** Text for inside `<summary>`, where GitHub renders no markdown: code spans become `<code>`. */
 const summaryHtml = (value: string) => Str.replace(/`([^`]+)`/g, "<code>$1</code>")(escapeHtml(value))
-
-const whereLabel = (finding: { readonly path: string; readonly line: number; readonly endLine?: number }) =>
-	`${finding.path}:${finding.line}${finding.endLine === undefined ? "" : `-${finding.endLine}`}`
 
 /** Unread files the summary names; the rest are counted. */
 const LISTED_UNREVIEWED = 30
@@ -281,7 +243,7 @@ const LISTED_UNREVIEWED = 30
 const copyAllFindings = (
 	findings: ReadonlyArray<PrReviewFinding>,
 	headSha: string,
-	repositoryUrl?: string,
+	repositoryUrl: string,
 ): string =>
 	Arr.join(
 		[
@@ -294,11 +256,7 @@ const copyAllFindings = (
 						`${finding.handle === undefined ? "" : `${finding.handle} · `}${SEVERITY_LABEL[finding.severity]} · ${categoryLabel(finding)} · ${whereLabel(finding)}`,
 						title,
 						...(body ? [body] : []),
-						...(finding.replacement !== undefined
-							? ["Replace those lines with:", finding.replacement]
-							: finding.suggestion
-								? [`Suggested fix: ${finding.suggestion}`]
-								: []),
+						...agentFixLines(finding, repositoryUrl),
 					],
 					"\n",
 				)
@@ -390,9 +348,13 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 	const clean = (value: string) => sanitizePrMarkdown(value, { repositoryUrl: input.repositoryUrl })
 	const inline = (value: string) => sanitizePrInline(value, { repositoryUrl: input.repositoryUrl })
 	const lineUrl = (finding: { readonly path: string; readonly line: number; readonly endLine?: number }) =>
-		`${Str.replace(/\/+$/, "")(input.repositoryUrl)}/blob/${input.headSha}/${Arr.join(Arr.map(Str.split("/")(finding.path), encodeURIComponent), "/")}#L${finding.line}${finding.endLine === undefined ? "" : `-L${finding.endLine}`}`
-	const fileUrl = (path: string, line?: number) =>
-		`${Str.replace(/\/+$/, "")(input.repositoryUrl)}/blob/${input.headSha}/${Arr.join(Arr.map(Str.split("/")(path), encodeURIComponent), "/")}${line === undefined ? "" : `#L${line}`}`
+		blobUrl(input.repositoryUrl, input.headSha, finding.path, finding.line, finding.endLine)
+	const fileUrl = (path: string, line?: number) => blobUrl(input.repositoryUrl, input.headSha, path, line)
+	const context: FindingContext = {
+		repositoryUrl: input.repositoryUrl,
+		headSha: input.headSha,
+		telemetry: report.telemetry,
+	}
 	const observable = Arr.filter(report.coverage, (unit) => unit.instrumented).length
 
 	const confidence = confidencePrReview(report, carried.open, input.partial, carried.uncheckedFixes ?? 0)
@@ -415,7 +377,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 				? inline(confidence.reason)
 				: undefined
 		lines.push(
-			`${confidenceMark(confidence.confidence)} **Confidence ${confidence.confidence}/${PR_REVIEW_CONFIDENCE_MAX}** · ${PR_REVIEW_CONFIDENCE_LABEL[confidence.confidence]}${reason === undefined || reason === "" ? "" : `. ${reason}`}`,
+			`${confidenceMeter(confidence.confidence)} **Confidence ${confidence.confidence}/${PR_REVIEW_CONFIDENCE_MAX}** · ${PR_REVIEW_CONFIDENCE_LABEL[confidence.confidence]}${reason === undefined || reason === "" ? "" : `. ${reason}`}`,
 			// A refusal joins the factors' line: a check summary does not break on a bare newline.
 			`<sub>${Arr.join(confidence.factors, " · ")}${refused === undefined ? "" : `<br>${refused}`}</sub>`,
 			"",
@@ -428,7 +390,14 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 		if (summary) lines.push(summary, "")
 	}
 	if (report.keyChanges !== undefined && report.keyChanges.length > 0) {
-		lines.push(...Arr.map(report.keyChanges, (change) => `- ${inline(change)}`), "")
+		lines.push(
+			`<details><summary>What changed (${report.keyChanges.length})</summary>`,
+			"",
+			...Arr.map(report.keyChanges, (change) => `- ${inline(change)}`),
+			"",
+			"</details>",
+			"",
+		)
 	}
 	lines.push(...renderBeforeMerge(report.beforeMerge ?? [], fileUrl, input.repositoryUrl))
 	if (report.findings.length > 0) {
@@ -436,24 +405,19 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 		for (const finding of bySeverity(report.findings)) {
 			const handle = finding.handle === undefined ? "" : `${finding.handle} · `
 			lines.push(
-				`<details><summary>${SEVERITY_MARK[finding.severity]} <b>${SEVERITY_LABEL[finding.severity]}</b> · ${escapeHtml(handle)}${summaryHtml(inline(finding.title))}</summary>`,
+				`<details><summary>${severityMark(finding.severity)} <b>${SEVERITY_LABEL[finding.severity]}</b> · ${escapeHtml(handle)}${summaryHtml(inline(finding.title))}</summary>`,
 				"",
-				`${categoryLabel(finding)} · [\`${whereLabel(finding)}\`](${lineUrl(finding)})`,
+				`${Arr.join(findingLabels(finding, context), " · ")} · [\`${whereLabel(finding)}\`](${lineUrl(finding)})`,
 				"",
 			)
-			if (finding.body) {
-				const body = clean(finding.body)
-				if (body) lines.push(body, "")
-			}
-			// A plain fence: `suggestion` blocks only apply inside an inline review comment.
-			const fix = finding.replacement ?? finding.suggestion
-			if (fix) lines.push(...fenced(fix), "")
+			const detail = renderFindingDetail(finding, context, { applies: false })
+			if (detail.length > 0) lines.push(...detail, "")
 			lines.push("</details>", "")
 		}
 		// Right under the findings, not at the bottom: handing them to a coding agent is the next step.
 		if (input.heading) {
 			lines.push(
-				`<details><summary>🤖 <b>Prompt to fix ${report.findings.length === 1 ? "this finding" : `all ${report.findings.length} findings`} with an AI agent</b></summary>`,
+				`<details><summary>Prompt to fix ${report.findings.length === 1 ? "this finding" : `all ${report.findings.length} findings`} with an AI agent</summary>`,
 				"",
 				...fenced(copyAllFindings(report.findings, input.headSha, input.repositoryUrl), "text"),
 				"",
@@ -469,7 +433,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 			...Arr.map(
 				bySeverity(carried.open),
 				(finding) =>
-					`- ${SEVERITY_MARK[finding.severity]} **${SEVERITY_LABEL[finding.severity]}** · ${finding.handle} · ${escapeCell(inline(finding.title))} · [\`${whereLabel(finding)}\`](${lineUrl(finding)})`,
+					`- ${severityMark(finding.severity)} **${SEVERITY_LABEL[finding.severity]}** · ${finding.handle} · ${escapeCell(inline(finding.title))} · [\`${whereLabel(finding)}\`](${lineUrl(finding)})`,
 			),
 			"",
 		)
@@ -480,7 +444,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 			"",
 			...Arr.map(
 				carried.resolved,
-				(finding) => `- ✅ ~~${finding.handle} · ${escapeCell(inline(finding.title))}~~`,
+				(finding) => `- ${FIXED_MARK} ~~${finding.handle} · ${escapeCell(inline(finding.title))}~~`,
 			),
 			"",
 		)
@@ -611,52 +575,43 @@ export const clampSummary = (summary: string): string => {
 const CHECK_SUMMARY_MAX_BYTES = 65_000
 
 /**
- * An inline comment: the defect as a bold claim, where it sits in the review's taxonomy, the
- * reasoning, then the fix. `suggestion` is a sketch in a plain fence; only `replacement`, exact
- * code for the commented range, becomes a ```suggestion block GitHub applies with one click. The
- * closing prompt is the finding restated for a coding agent, so a fix can be handed off verbatim.
+ * An inline comment: the severity, lens and production traffic on one line, the defect as a bold
+ * claim, then {@link renderFindingDetail}. The closing prompt is the finding restated for a coding
+ * agent, so a fix can be handed off verbatim.
  */
-const renderComment = (finding: PrReviewFinding, repositoryUrl?: string): string => {
-	const title = sanitizePrInline(finding.title, { repositoryUrl })
-	const body = finding.body ? sanitizePrMarkdown(finding.body, { repositoryUrl }) : ""
-	const lines = [
-		`> [!${SEVERITY_ALERT[finding.severity]}]`,
-		`> **${title}**`,
-		">",
-		`> <sub>${Arr.join(
-			Arr.filter(
-				[finding.handle, SEVERITY_LABEL[finding.severity], categoryLabel(finding)],
-				(part) => part !== undefined,
-			),
-			" · ",
-		)}</sub>`,
+const renderComment = (finding: PrReviewFinding, context: FindingContext): string => {
+	const title = sanitizePrInline(finding.title, { repositoryUrl: context.repositoryUrl })
+	const labels = [
+		...findingLabels(finding, context),
+		...(finding.handle === undefined ? [] : [finding.handle]),
 	]
-	if (body) lines.push("", body)
-	if (finding.suggestion) lines.push("", ...fenced(finding.suggestion))
-	if (finding.replacement !== undefined) lines.push("", ...fenced(finding.replacement, "suggestion"))
-	lines.push(
-		"",
-		"<details><summary>🤖 <b>Prompt to fix with an AI agent</b></summary>",
-		"",
-		...fenced(agentPrompt(finding, repositoryUrl), "text"),
-		"",
-		"</details>",
+	const detail = renderFindingDetail(finding, context, { applies: true })
+	return Arr.join(
+		[
+			`${severityMark(finding.severity)} **${SEVERITY_LABEL[finding.severity]}** · ${Arr.join(labels, " · ")}`,
+			"",
+			`**${title}**`,
+			...(detail.length === 0 ? [] : ["", ...detail]),
+			"",
+			"<details><summary>Prompt to fix with an AI agent</summary>",
+			"",
+			...fenced(agentPrompt(finding, context.repositoryUrl), "text"),
+			"",
+			"</details>",
+		],
+		"\n",
 	)
-	return Arr.join(lines, "\n")
 }
 
-const agentPrompt = (finding: PrReviewFinding, repositoryUrl?: string): string => {
+const agentPrompt = (finding: PrReviewFinding, repositoryUrl: string): string => {
 	const title = sanitizePrMarkdown(finding.title, { repositoryUrl })
 	const body = finding.body ? sanitizePrMarkdown(finding.body, { repositoryUrl }) : ""
+	const fix = agentFixLines(finding, repositoryUrl)
 	return Arr.join(
 		[
 			`In \`${whereLabel(finding)}\`: ${title}.`,
 			...(body ? ["", body] : []),
-			...(finding.replacement !== undefined
-				? ["", "Replace those lines with:", "", finding.replacement]
-				: finding.suggestion
-					? ["", `Suggested fix: ${finding.suggestion}`]
-					: []),
+			...(fix.length > 0 ? ["", ...fix] : []),
 			"",
 			"Verify the problem exists at that location before changing it, and keep the fix to those lines.",
 		],
@@ -666,35 +621,34 @@ const agentPrompt = (finding: PrReviewFinding, repositoryUrl?: string): string =
 
 /**
  * Reply on a resolved finding's thread when a later push reintroduces the same problem.
- * Names the head and location, and carries the new explanation (and any sketch or replacement)
+ * Names the head and location, and carries the new explanation (and any trace, sketch or replacement)
  * so the thread has the current context without opening a second one.
  */
 export const renderReopenReply = (
 	finding: PrReviewFinding,
 	headSha: GitCommitSha,
-	repositoryUrl?: string,
+	repositoryUrl: string,
 ): string => {
 	const sha = `\`${Str.slice(0, 7)(headSha)}\``
 	const where = `\`${whereLabel(finding)}\``
-	const body = finding.body ? sanitizePrMarkdown(finding.body, { repositoryUrl }) : ""
-	const lines = [`This problem comes back in ${sha} at ${where}.`]
-	if (body) lines.push("", body)
-	if (finding.suggestion) lines.push("", ...fenced(finding.suggestion))
-	if (finding.replacement !== undefined) lines.push("", ...fenced(finding.replacement))
-	return Arr.join(lines, "\n")
+	const detail = renderFindingDetail(finding, { repositoryUrl, headSha }, { applies: false })
+	return Arr.join(
+		[`This problem comes back in ${sha} at ${where}.`, ...(detail.length === 0 ? [] : ["", ...detail])],
+		"\n",
+	)
 }
 
 /** A finding with a replacement comments on its whole range, the lines the suggestion replaces. */
 const inlineComment = (
 	finding: PrReviewFinding,
 	key: string | undefined,
-	repositoryUrl?: string,
+	context: FindingContext,
 ): PullRequestReviewComment => ({
 	path: finding.path,
 	...(finding.replacement !== undefined && finding.endLine !== undefined
 		? { startLine: finding.line, line: finding.endLine }
 		: { line: finding.line }),
-	body: renderComment(finding, repositoryUrl),
+	body: renderComment(finding, context),
 	...Option.match(Option.fromUndefinedOr(key), { onNone: () => undefined, onSome: (key) => ({ key }) }),
 })
 
@@ -755,7 +709,7 @@ export const buildPublication = (input: {
 				Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(finding.handle), (handle) => input.keys?.get(handle)),
 				),
-				input.repositoryUrl,
+				{ repositoryUrl: input.repositoryUrl, headSha: input.headSha, telemetry: report.telemetry },
 			),
 	)
 	const blocking = input.blockOnContractBreaks === true && openContractBreaks(report.telemetry).length > 0

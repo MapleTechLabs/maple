@@ -74,7 +74,7 @@ export const reviewTool = Tool.make(SUBMIT_REVIEW, {
 export const recordFindingTool = Tool.make(RECORD_FINDING, {
 	description:
 		"Save one finding the moment you have established it: path, new-side line, category, " +
-		"severity, title, body, and suggestion or replacement. Saved findings are kept even if the " +
+		"severity, title, body, suggestion or replacement, and failureTrace when the defect spans several lines. Saved findings are kept even if the " +
 		"pass stops before submit_review, and submit_review adds them for you, so " +
 		"never repeat one there or save the same issue twice. There is no way to edit or remove a " +
 		"saved finding: check it against the code before you save it.",

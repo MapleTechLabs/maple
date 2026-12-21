@@ -5,6 +5,7 @@ import {
 	PR_REVIEW_MODELS,
 	type PrReviewFinding,
 	type PrReviewMergeStep,
+	type PrReviewTraceStep,
 } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
@@ -115,8 +116,35 @@ const FindingCard = (h: H, finding: PrReviewFinding, tracked: CodeReviewFinding 
 				(finding.endLine ?? 0) > 0 && finding.endLine !== finding.line ? `-${finding.endLine}` : null,
 			),
 			MessageText(h, finding.body, typographyClass({ size: "sm", tone: "muted" })),
+			finding.failureTrace === undefined || finding.failureTrace.length === 0
+				? null
+				: FailureTrace(h, finding, finding.failureTrace),
 		),
 	)
+
+/** The steps to the failure, in order; the last one, where it goes wrong, in the finding's tone. */
+const FailureTrace = (h: H, finding: PrReviewFinding, steps: ReadonlyArray<PrReviewTraceStep>) =>
+	h.ol
+		.class("flex flex-col gap-1 border-l border-border pl-3")
+		.attrs({ "aria-label": "Trace of the failure" })
+		.children(
+			Arr.map(steps, (step, i) =>
+				h.li.children(
+					Typography(h, { size: "xs", tone: "muted", mono: true, className: "break-all" }).children(
+						`${step.path}:${step.line}`,
+					),
+					h.p
+						.class(
+							cn(
+								typographyClass({ size: "sm" }),
+								i === Num.decrement(steps.length) &&
+									TONE_TEXT[SEVERITY_TONE[finding.severity]],
+							),
+						)
+						.children(step.what),
+				),
+			),
+		)
 
 /** The "Before merge" steps, ticked ones struck through with who ticked them. */
 const MergeSteps = (h: H, steps: ReadonlyArray<PrReviewMergeStep>) =>
