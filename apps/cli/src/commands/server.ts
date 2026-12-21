@@ -1690,8 +1690,7 @@ export const checkpoint = Command.make("checkpoint", {
 							),
 						),
 					)
-			const result = yield* createCheckpoint({
-				dataDir,
+			const target = {
 				host: Option.match(discovered, {
 					onNone: () => connectionHostForBindHost(a.host),
 					onSome: (url) => Str.replace(/^\[(.*)\]$/, "$1")(url.hostname),
@@ -1702,7 +1701,24 @@ export const checkpoint = Command.make("checkpoint", {
 						onSome: (url) => Number(url.port || DEFAULT_LOCAL_PORT),
 					}),
 				),
-			})
+			}
+			const result = yield* createCheckpoint({ dataDir, ...target }).pipe(
+				Effect.catchTag("@maple/cli/CheckpointCreateError", (error) =>
+					Effect.gen(function* () {
+						// A server that recorded itself and then dropped the backup is a real failure.
+						if (error.stage !== "backup" || Option.isSome(discovered)) return yield* error
+						const url = serverUrl(target.host, target.port)
+						const status = yield* fetchLocalStatus(url, "1 second")
+						if (Option.isSome(status)) return yield* error
+						return yield* new ServerStateError({
+							message:
+								`maple is not running for ${prettyPath(dataDir)} (nothing answered at ${url}). ` +
+								`The running server takes the checkpoint: start it with ` +
+								`\`${mapleCommand("start", commandScope({ dataDir }))}\`, then try again.`,
+						})
+					}),
+				),
+			)
 			// Status on stderr like every lifecycle command; stdout is reserved for
 			// machine output (`--format json`).
 			if (jsonFormatRequested()) {
