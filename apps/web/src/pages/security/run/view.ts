@@ -12,7 +12,7 @@ import type { Html } from "effect/ui/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { CardButton } from "@maple/views/kit/CardButton"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
-import { Icon } from "@maple/views/kit/Icon"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr } from "effect"
@@ -80,10 +80,7 @@ export const RunDetails = (
 				.attr("aria-expanded", isOpen ? "true" : "false")
 				.on("click", Msg.ToggledDetails())
 				.children(
-					Icon(h, isOpen ? "ChevronDownIcon" : "ChevronRightIcon", {
-						size: 14,
-						className: "text-muted-foreground",
-					}),
+					DisclosureChevron(h, { isOpen, size: 14, className: "text-muted-foreground" }),
 					Typography(h, { size: "sm", weight: "medium" }).children("How the run ran"),
 					Typography(h, { size: "xs", tone: "muted", truncate: true }).children(summary),
 					h.span

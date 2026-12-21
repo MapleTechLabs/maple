@@ -5,6 +5,7 @@ import { callMetaLine, callMetaParts, spanModel, type TranscriptRow } from "@map
 import { formatDuration } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -312,7 +313,7 @@ const ToolHeader = (h: H, tool: ToolRow, isOpen: boolean, timeZone: string) => {
 						"aria-hidden": "true",
 						class: "-mr-1 p-1 text-muted-foreground group-hover:text-foreground",
 					})
-					.children(Icon(h, isOpen ? "ChevronDownIcon" : "ChevronRightIcon", { size: 12 })),
+					.children(DisclosureChevron(h, { isOpen, size: 12 })),
 			),
 		)
 }

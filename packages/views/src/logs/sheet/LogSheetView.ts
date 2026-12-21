@@ -24,6 +24,7 @@ import { EmptyMessage } from "../../kit/Empty"
 import { ErrorSection } from "../../kit/ErrorSection"
 import { ErrorState } from "../../kit/ErrorState"
 import { Heading } from "../../kit/Heading"
+import { DisclosureChevron } from "../../kit/DisclosureChevron"
 import { Icon } from "../../kit/Icon"
 import { CappedCode, LogMessageView } from "../../kit/logs/LogMessage"
 import { SeverityBadge } from "../../kit/logs/SeverityBadge"
@@ -199,7 +200,7 @@ export const HeroHeader = <M>(h: Html.H<M>, state: SheetState<M>, close: View.Co
 					.on("click", state.messages.clickedShowFullMessage)
 					.children(
 						state.isHeroExpanded ? "Show less" : "Show full message",
-						Icon(h, state.isHeroExpanded ? "ChevronUpIcon" : "ChevronDownIcon", { size: 10 }),
+						DisclosureChevron(h, { isOpen: state.isHeroExpanded, direction: "down", size: 10 }),
 					),
 		),
 	)

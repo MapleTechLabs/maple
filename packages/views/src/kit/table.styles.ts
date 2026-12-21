@@ -12,8 +12,10 @@ export const tableHeaderStyles =
 	"[&_tr]:border-b [&_tr]:hover:bg-transparent [&_tr]:active:bg-transparent in-data-[variant=bare]:[&_tr]:border-0"
 
 // A collapsed table's row border scrolls away under a sticky header, so the rule is an inset shadow.
-export const tableHeaderStickyStyles =
-	"sticky top-0 z-10 bg-background [&_tr]:border-0 [&_th]:shadow-rule-bottom"
+// It paints the surface it sits on, so the rows scroll under it without a band of another tone.
+export const tableHeaderSurfaceStyles = { background: "bg-background", card: "bg-card" } as const
+
+export const tableHeaderStickyStyles = "sticky top-0 z-10 [&_tr]:border-0 [&_th]:shadow-rule-bottom"
 
 // Card cells stay on `bg-card`; hover and selection lay the row washes over it as an image, so the
 // translucent wash tints the card, not the page showing through.

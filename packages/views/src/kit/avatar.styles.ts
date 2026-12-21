@@ -3,6 +3,10 @@ export const avatarStyles =
 
 export const avatarImageStyles = "size-full object-cover"
 
+/** The hairline edge over a photo; a logo on its own surface (`fill: "none"`) goes without. */
+export const avatarImageEdgeStyles =
+	"after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-border-image"
+
 export const avatarFallbackStyles = "flex size-full items-center justify-center rounded-full bg-muted"
 
 /** `square` is an org or workspace mark; the fallback follows the frame's corners. */

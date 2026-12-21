@@ -22,6 +22,7 @@ import {
 	fakeProject,
 	makeFakeSupabase,
 } from "./__fixtures__/fake-supabase-api"
+import { IntegrationCostLifecycle } from "../integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -50,6 +51,7 @@ const makeLayer = (testDb: TestDb, fake: Fake) =>
 	).pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),
 		Layer.merge(fake.layer),

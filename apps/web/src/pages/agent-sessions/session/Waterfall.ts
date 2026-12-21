@@ -18,7 +18,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Badge, Separator } from "@maple/views/kit/Display"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
-import { Icon } from "@maple/views/kit/Icon"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
@@ -70,7 +70,8 @@ const TurnToggle = (h: H, row: TurnRow, isCollapsed: boolean) =>
 		.attr("aria-expanded", isCollapsed ? "false" : "true")
 		.on("click", Msg.ToggledTurn({ turnId: row.turn.id }))
 		.children(
-			Icon(h, isCollapsed ? "ChevronRightIcon" : "ChevronDownIcon", {
+			DisclosureChevron(h, {
+				isOpen: !isCollapsed,
 				size: 12,
 				className: "shrink-0 text-muted-foreground",
 			}),

@@ -4,6 +4,7 @@ import { comparatorSupportsTiers } from "@maple/web-data/alerts/form-utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Field, FieldInput, FieldLabel } from "@maple/views/kit/Field"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -186,7 +187,7 @@ const MessageTemplate = (h: H, v: EditorView) => {
 			.on("click", Msg.ToggledMessageTemplate())
 			.children(
 				HStack(h, { gap: "1.5", as: "span" }).children(
-					Icon(h, isOpen ? "ChevronDownIcon" : "ChevronRightIcon", { size: 12 }),
+					DisclosureChevron(h, { isOpen, size: 12 }),
 					"Message template",
 				),
 				hasTemplate &&

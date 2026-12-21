@@ -28,6 +28,7 @@ import { Env } from "@maple/backend-platform/Env"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { InvestigationService } from "./InvestigationService"
+import { InvestigationAlertHooks } from "./investigation-alert-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -54,6 +55,7 @@ const makeHarness = (
 	const testDb = freshDb()
 	let layer = InvestigationService.layer.pipe(
 		Layer.provideMerge(testDb.layer),
+		Layer.provide(InvestigationAlertHooks.noop),
 		Layer.provideMerge(Env.layer),
 		Layer.provide(testConfig()),
 	)

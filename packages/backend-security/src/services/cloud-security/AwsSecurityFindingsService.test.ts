@@ -20,6 +20,10 @@ import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailSer
 import type { AuditTrailEvent } from "@maple/domain/audit-trail"
 import { CLOUDTRAIL_LATE_MS, CLOUDTRAIL_OVERLAP_MS } from "./aws-security-readers"
 import { type FakeGuardDutyFinding, type FakeRegion, makeFakeAwsSecurity } from "./fake-aws-security"
+import {
+	IntegrationCostLifecycle,
+	IntegrationSecurityLifecycle,
+} from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -63,6 +67,8 @@ const makeWorld = () => {
 			}),
 		),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(IntegrationSecurityLifecycle.noop),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, aws.client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),

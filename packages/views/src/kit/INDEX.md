@@ -51,6 +51,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/DetailRail.ts` `DetailRailLink`, `DetailRailGroup`, `DetailRailRow`, `DetailRailStats`, `DetailRailField`, `DetailRailMetaRow`: The detail page's right rail (Effect UI).
 - `packages/views/src/kit/Dialog.ts` `DialogProps`, `DialogMessage`, `DialogEvents`, `MountDialog`, `Dialog`: Base UI `Dialog` / `AlertDialog` (Effect UI), as `../ui/dialog`.
 - `packages/views/src/kit/DialogView.ts` `DialogPortal`, `DialogHeader`, `DialogTitle`, `DialogDescription`, `DialogPanel`, `DialogFooter`, `DialogFooterHint`: The dialog and sheet DOM (Effect UI), as `../ui/dialog-view`: the portal, scrim and popup drawn from a `Dialog`'s parts, plus the header, title, description, panel and footer pa...
+- `packages/views/src/kit/DisclosureChevron.ts` `DisclosureChevron`: `DisclosureChevron` (Effect UI): the chevron on anything that folds open (a row, a panel, a raw payload).
 - `packages/views/src/kit/Display.ts` `Kbd`, `KbdGroup`, `Badge`, `BadgeButton`, `BadgeLink`, `Separator`, `SubtleSeparator`, `AvatarFallback`: Small display pieces (Effect UI): keyboard keys, badges, separators and avatars, as `../ui/display`.
 - `packages/views/src/kit/DitherField.ts` `DrawDitherField`: The onboarding backdrop's mount (Effect UI): `../ui/dither-field` drawn into a canvas until it unmounts.
 - `packages/views/src/kit/DocsLink.ts` `DocsLink`: `DocsLink` (Effect UI): a docs link under an empty state, muted text and an external-link glyph opening in a new tab, as `../ui/docs-link`.
@@ -113,7 +114,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/RemovableChip.ts` `RemovableChip`: `RemovableChip` (Effect UI): an active filter as a small mono chip, its label then an x that removes it, drawn as `../ui/removable-chip` draws it.
 - `packages/views/src/kit/Resizable.ts` `TrackResizeDrag`, `Resizable`: `Resizable` (Effect UI): panels split by drag handles, sizes in percent of the group, as `../ui/resizable` draws them.
 - `packages/views/src/kit/RetentionGrid.ts` `RetentionGrid`: `RetentionGrid` (Effect UI): cohorts down, periods across, each cell the share of the cohort that came back, shaded on the amber heatmap ramp against the grid's best cell.
-- `packages/views/src/kit/RevealIcon.ts` `RevealIcon`: `RevealIcon` (Effect UI): a muted trailing icon (an external-link or "go" arrow) hidden until its `group` row is hovered or keyboard-focused, as `../ui/reveal-icon` draws it.
+- `packages/views/src/kit/RevealIcon.ts` `RevealIcon`: `RevealIcon` (Effect UI): a muted trailing icon (an external-link or "go" arrow) that settles into place when its `group` row is hovered or keyboard-focused, as `../ui/reveal-ic...
 - `packages/views/src/kit/RollingNumber.ts` `RollingNumber`: `RollingNumber` (Effect UI): a formatted number whose digits roll to their new value when it changes, as `../ui/rolling-number` draws it.
 - `packages/views/src/kit/RowActionsMenu.ts` `RowActionsMenu`: A row's overflow menu of actions (Effect UI), drawn as `../ui/row-actions-menu` draws it.
 - `packages/views/src/kit/RowFocus.ts` `rowFocusAttributes`: The keyboard-focused row (Effect UI): `../ui/row-focus`'s marker as an attrs record, `h.div.attrs(rowFocusAttributes(isFocused))`.

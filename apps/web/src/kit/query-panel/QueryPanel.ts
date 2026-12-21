@@ -16,6 +16,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { Checkbox } from "@maple/views/kit/Checkbox"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack } from "@maple/views/kit/Stack"
@@ -90,7 +91,7 @@ const Header = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 				hasTooltip: false,
 				className: "text-muted-foreground hover:text-foreground active:text-foreground",
 			},
-			[Icon(h, model.isCollapsed ? "ChevronRightIcon" : "ChevronDownIcon")],
+			[DisclosureChevron(h, { isOpen: !model.isCollapsed })],
 		).on("click", Msg.ToggledCollapsed()),
 		...(props.hasVisibilityToggle
 			? Checkbox(h, {
