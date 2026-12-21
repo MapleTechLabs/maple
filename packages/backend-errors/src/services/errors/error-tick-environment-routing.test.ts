@@ -3,7 +3,7 @@ import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorNotificationPolicies } from "@maple/db/tables"
+import { ErrorIssueFingerprints, ErrorNotificationPolicies } from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import type {
 	NotificationDispatcher,
@@ -22,6 +22,7 @@ import {
 	runTicksUntilCaughtUp,
 	SCAN_FINGERPRINT,
 	scanRow,
+	seedIngestKey,
 	seedIssue,
 	setResolvedVersions,
 	TICK_MS,
@@ -448,6 +449,450 @@ describe("Error tick environment routing", () => {
 				expect(sent[0]?.request.eventType).toBe("resolve")
 				expect(sent[0]?.destinationIds).toEqual([DEST_QA])
 				expect(sent[0]?.request.ruleName).toBe("[QA] TypeError in checkout-api")
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"suppresses QA/preview environments and excluded services across open and auto-resolve notifications",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			const fpQa = "20000000000000000001"
+			const fpPreview = "20000000000000000002"
+			const fpProd = "20000000000000000003"
+			const fpNoisyService = "20000000000000000004"
+
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: fpQa,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 3,
+				}),
+				scanRow({
+					fingerprintHash: fpPreview,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+				scanRow({
+					fingerprintHash: fpProd,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 4,
+				}),
+				scanRow({
+					fingerprintHash: fpNoisyService,
+					exceptionType: "TimeoutError",
+					serviceName: "noisy-cron",
+					serviceVersions: ["v2"],
+					count: 6,
+				}),
+			]
+
+			tickEnvironments.rows = [
+				{ fingerprintHash: fpQa, deploymentEnv: "qa", serviceVersions: ["v2"], count: 3 },
+				{
+					fingerprintHash: fpPreview,
+					deploymentEnv: "preview-pr-88",
+					serviceVersions: ["v2"],
+					count: 2,
+				},
+				{ fingerprintHash: fpProd, deploymentEnv: "production", serviceVersions: ["v2"], count: 4 },
+				{
+					fingerprintHash: fpNoisyService,
+					deploymentEnv: "production",
+					serviceVersions: ["v2"],
+					count: 6,
+				},
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIngestKey(ORG)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_ALERTS],
+							environmentRoutesJson: [],
+							environmentsJson: ["production"],
+							excludeEnvironmentsJson: ["qa", "preview-*"],
+							serviceNamesJson: [],
+							excludeServiceNamesJson: ["noisy-*"],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Open tick: only checkout-api in production notifies DEST_ALERTS; qa, preview-pr-88, and noisy-cron are silenced.
+				yield* errors.runTick
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.request.eventType).toBe("trigger")
+				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(sent[0]?.destinationIds).toEqual([DEST_ALERTS])
+
+				// Auto-resolve tick: only checkout-api in production sends a resolve notification.
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
+				assert.lengthOf(resolves, 1)
+				expect(resolves[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(resolves[0]?.destinationIds).toEqual([DEST_ALERTS])
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"applies service scoping to the reporting service after a cross-service merge for both open and auto-resolve",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			const fpCheckout = "30000000000000000001"
+			const fpNoisyAlias = "30000000000000000002"
+			const fpExcludedOwner = "30000000000000000003"
+			const fpPaymentsAlias = "30000000000000000004"
+
+			let currentRows: Array<Record<string, unknown>> = [
+				// Only the absorbed excluded service (`noisy-worker`) reports on the `checkout-api` issue
+				scanRow({
+					fingerprintHash: fpNoisyAlias,
+					exceptionType: "TypeError",
+					serviceName: "noisy-worker",
+					serviceVersions: ["v2"],
+					count: 3,
+				}),
+				// Only the absorbed allowed service (`payments`) reports on the excluded `noisy-cron` issue
+				scanRow({
+					fingerprintHash: fpPaymentsAlias,
+					exceptionType: "RangeError",
+					serviceName: "payments",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+			]
+
+			tickEnvironments.rows = [
+				{
+					fingerprintHash: fpNoisyAlias,
+					deploymentEnv: "production",
+					serviceVersions: ["v2"],
+					count: 3,
+				},
+				{
+					fingerprintHash: fpPaymentsAlias,
+					deploymentEnv: "production",
+					serviceVersions: ["v2"],
+					count: 2,
+				},
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+
+				const checkoutIssueId = asIssueId(randomUUID())
+				yield* seedIssue(checkoutIssueId, {
+					fingerprintHash: fpCheckout,
+					workflowState: "triage",
+					serviceName: "checkout-api",
+					exceptionType: "TypeError",
+				})
+				const excludedOwnerIssueId = asIssueId(randomUUID())
+				yield* seedIssue(excludedOwnerIssueId, {
+					fingerprintHash: fpExcludedOwner,
+					workflowState: "triage",
+					serviceName: "noisy-cron",
+					exceptionType: "RangeError",
+				})
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueFingerprints).values([
+							{
+								orgId: ORG,
+								fingerprintHash: fpNoisyAlias,
+								issueId: checkoutIssueId,
+								source: "merge",
+								originIssueId: null,
+								createdAt: TICK_MS - 60_000,
+							},
+							{
+								orgId: ORG,
+								fingerprintHash: fpPaymentsAlias,
+								issueId: excludedOwnerIssueId,
+								source: "merge",
+								originIssueId: null,
+								createdAt: TICK_MS - 60_000,
+							},
+						]),
+					),
+				)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_ALERTS],
+							environmentRoutesJson: [],
+							environmentsJson: ["production"],
+							excludeEnvironmentsJson: [],
+							serviceNamesJson: [],
+							excludeServiceNamesJson: ["noisy-*"],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Open tick: noisy-worker alias is suppressed even though its surviving issue is checkout-api;
+				// payments alias notifies even though its surviving issue is noisy-cron.
+				yield* errors.runTick
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.request.eventType).toBe("trigger")
+				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] RangeError in noisy-cron")
+				expect(sent[0]?.destinationIds).toEqual([DEST_ALERTS])
+
+				// Auto-resolve tick: only the payments-triggered incident resolves; noisy-worker stays silent.
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
+				assert.lengthOf(resolves, 1)
+				expect(resolves[0]?.request.ruleName).toBe("[PRODUCTION] RangeError in noisy-cron")
+				expect(resolves[0]?.destinationIds).toEqual([DEST_ALERTS])
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"notifies production when an incident opens in QA (out of scope) and reaches production while still open",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let envQueries = 0
+			tickEnvironments.onQuery = () => {
+				envQueries += 1
+			}
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+			]
+			tickEnvironments.rows = [
+				{
+					fingerprintHash: SCAN_FINGERPRINT,
+					deploymentEnv: "qa",
+					serviceVersions: ["v2"],
+					count: 2,
+				},
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIngestKey(ORG)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_ALERTS],
+							environmentRoutesJson: [],
+							environmentsJson: ["production"],
+							excludeEnvironmentsJson: [],
+							serviceNamesJson: [],
+							excludeServiceNamesJson: [],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Tick 1: QA opens the incident, suppressed by scope (stays eligible for later prod occurrence)
+				yield* errors.runTick
+				assert.strictEqual(envQueries, 1)
+				assert.lengthOf(sent, 0)
+
+				// Tick 2: Same error reaches production while the incident is still open -> alerts production!
+				yield* TestClock.setTime(TICK_MS + 60_000)
+				currentRows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						exceptionType: "TypeError",
+						serviceName: "checkout-api",
+						serviceVersions: ["v2"],
+						count: 3,
+						firstSeen: formatWarehouseDateTime(TICK_MS),
+						lastSeen: formatWarehouseDateTime(TICK_MS + 10_000),
+					}),
+				]
+				tickEnvironments.rows = [
+					{
+						fingerprintHash: SCAN_FINGERPRINT,
+						deploymentEnv: "production",
+						serviceVersions: ["v2"],
+						count: 3,
+					},
+				]
+				yield* errors.runTick
+				assert.strictEqual(envQueries, 2)
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.request.eventType).toBe("trigger")
+				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(sent[0]?.destinationIds).toEqual([DEST_ALERTS])
+
+				// Tick 3: Further occurrences after production was notified skip env queries and do not duplicate alerts
+				yield* TestClock.setTime(TICK_MS + 120_000)
+				currentRows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						exceptionType: "TypeError",
+						serviceName: "checkout-api",
+						serviceVersions: ["v2"],
+						count: 1,
+						firstSeen: formatWarehouseDateTime(TICK_MS + 60_000),
+						lastSeen: formatWarehouseDateTime(TICK_MS + 70_000),
+					}),
+				]
+				yield* errors.runTick
+				assert.strictEqual(envQueries, 2)
+				assert.lengthOf(sent, 1)
+
+				// Auto-resolve after silence -> resolves production cleanly
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 40 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
+				assert.lengthOf(resolves, 1)
+				expect(resolves[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(resolves[0]?.destinationIds).toEqual([DEST_ALERTS])
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"keeps a QA-opened incident eligible for production even when QA opened below minOccurrenceCount",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 1,
+				}),
+			]
+			tickEnvironments.rows = [
+				{
+					fingerprintHash: SCAN_FINGERPRINT,
+					deploymentEnv: "qa",
+					serviceVersions: ["v2"],
+					count: 1,
+				},
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIngestKey(ORG)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							minOccurrenceCount: 3,
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: false,
+							destinationIdsJson: [DEST_ALERTS],
+							environmentRoutesJson: [],
+							environmentsJson: ["production"],
+							excludeEnvironmentsJson: [],
+							serviceNamesJson: [],
+							excludeServiceNamesJson: [],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Tick 1: QA opens incident with 1 occurrence (< minOccurrenceCount 3) -> stays eligible for prod
+				yield* errors.runTick
+				assert.lengthOf(sent, 0)
+
+				// Tick 2: Production hits 3 occurrences while incident is still open -> alerts production!
+				yield* TestClock.setTime(TICK_MS + 60_000)
+				currentRows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						exceptionType: "TypeError",
+						serviceName: "checkout-api",
+						serviceVersions: ["v2"],
+						count: 3,
+						firstSeen: formatWarehouseDateTime(TICK_MS),
+						lastSeen: formatWarehouseDateTime(TICK_MS + 10_000),
+					}),
+				]
+				tickEnvironments.rows = [
+					{
+						fingerprintHash: SCAN_FINGERPRINT,
+						deploymentEnv: "production",
+						serviceVersions: ["v2"],
+						count: 3,
+					},
+				]
+				yield* errors.runTick
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.request.eventType).toBe("trigger")
+				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(sent[0]?.destinationIds).toEqual([DEST_ALERTS])
 			}).pipe(
 				Effect.provide(
 					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),

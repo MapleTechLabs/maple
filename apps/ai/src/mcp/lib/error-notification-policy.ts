@@ -57,6 +57,10 @@ export const policyOutput = Effect.fn("McpTool.errorNotificationPolicyOutput")(f
 			destinationIds: route.destinationIds,
 			destinations: Arr.map(route.destinationIds, mapDestination),
 		})),
+		environments: policy.environments,
+		excludeEnvironments: policy.excludeEnvironments,
+		serviceNames: policy.serviceNames,
+		excludeServiceNames: policy.excludeServiceNames,
 		notifyOnFirstSeen: policy.notifyOnFirstSeen,
 		notifyOnRegression: policy.notifyOnRegression,
 		notifyOnResolve: policy.notifyOnResolve,
@@ -115,6 +119,22 @@ export const renderPolicy = (title: string, output: PolicyOutput): ToolDoc => ({
 							}),
 							"; ",
 						),
+			],
+			[
+				"Environment scope",
+				output.environments.length === 0 ? "all environments" : Arr.join(output.environments, ", "),
+			],
+			[
+				"Excluded environments",
+				output.excludeEnvironments.length === 0 ? "none" : Arr.join(output.excludeEnvironments, ", "),
+			],
+			[
+				"Service scope",
+				output.serviceNames.length === 0 ? "all services" : Arr.join(output.serviceNames, ", "),
+			],
+			[
+				"Excluded services",
+				output.excludeServiceNames.length === 0 ? "none" : Arr.join(output.excludeServiceNames, ", "),
 			],
 			["First seen", yesNo(output.notifyOnFirstSeen)],
 			["Regression", yesNo(output.notifyOnRegression)],

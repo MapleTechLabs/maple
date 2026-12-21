@@ -50,7 +50,7 @@ import { Database } from "@maple/backend-platform/DatabaseLive"
 import * as Policy from "@maple/domain/policy"
 import { evaluateEscalationPolicy as evaluateRoutingPolicy } from "@maple/backend-notifications/escalation-policy"
 import { makeErrorDatabaseExecute } from "./error-persistence"
-import { normalizeEnvironmentRoutes } from "./error-notification-routing"
+import { normalizeEnvironmentRoutes, normalizeScopePatterns } from "./error-notification-routing"
 
 const decodeAlertDestinationId = Schema.decodeUnknownOption(AlertDestinationId)
 const decodeStoredJsonArray = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
@@ -118,6 +118,7 @@ export interface ErrorPolicyServiceApi extends ErrorPolicyPublicApi {
 	readonly parseNotificationEnvironmentRoutes: (
 		raw: unknown,
 	) => ReadonlyArray<ErrorNotificationEnvironmentRoute>
+	readonly parseNotificationScopePatterns: (raw: unknown) => ReadonlyArray<string>
 	readonly loadNotificationPolicyRow: (
 		orgId: OrgId,
 	) => Effect.Effect<ErrorNotificationPolicyRow | null, ErrorPersistenceError>
@@ -138,6 +139,22 @@ const mergeNotificationPolicy = (
 		request.environmentRoutes !== undefined
 			? normalizeEnvironmentRoutes(request.environmentRoutes)
 			: base.environmentRoutesJson,
+	environmentsJson:
+		request.environments !== undefined
+			? normalizeScopePatterns(request.environments)
+			: base.environmentsJson,
+	excludeEnvironmentsJson:
+		request.excludeEnvironments !== undefined
+			? normalizeScopePatterns(request.excludeEnvironments)
+			: base.excludeEnvironmentsJson,
+	serviceNamesJson:
+		request.serviceNames !== undefined
+			? normalizeScopePatterns(request.serviceNames)
+			: base.serviceNamesJson,
+	excludeServiceNamesJson:
+		request.excludeServiceNames !== undefined
+			? normalizeScopePatterns(request.excludeServiceNames)
+			: base.excludeServiceNamesJson,
 	notifyOnFirstSeen: request.notifyOnFirstSeen ?? base.notifyOnFirstSeen,
 	notifyOnRegression: request.notifyOnRegression ?? base.notifyOnRegression,
 	notifyOnResolve: request.notifyOnResolve ?? base.notifyOnResolve,
@@ -204,11 +221,21 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 				),
 		})
 
+	const parseNotificationScopePatterns: ErrorPolicyServiceApi["parseNotificationScopePatterns"] = (raw) =>
+		Option.match(decodeStoredJsonArray(raw), {
+			onNone: () => [],
+			onSome: (parsed) => normalizeScopePatterns(Arr.filter(parsed, Schema.is(Schema.String))),
+		})
+
 	const notificationRowToDocument = (row: ErrorNotificationPolicyRow) =>
 		new ErrorNotificationPolicyDocument({
 			enabled: row.enabled,
 			destinationIds: parseNotificationDestinationIds(row.destinationIdsJson),
 			environmentRoutes: parseNotificationEnvironmentRoutes(row.environmentRoutesJson),
+			environments: parseNotificationScopePatterns(row.environmentsJson),
+			excludeEnvironments: parseNotificationScopePatterns(row.excludeEnvironmentsJson),
+			serviceNames: parseNotificationScopePatterns(row.serviceNamesJson),
+			excludeServiceNames: parseNotificationScopePatterns(row.excludeServiceNamesJson),
 			notifyOnFirstSeen: row.notifyOnFirstSeen,
 			notifyOnRegression: row.notifyOnRegression,
 			notifyOnResolve: row.notifyOnResolve,
@@ -538,6 +565,7 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 		defaultNotificationPolicy,
 		parseNotificationDestinationIds,
 		parseNotificationEnvironmentRoutes,
+		parseNotificationScopePatterns,
 		loadNotificationPolicyRow,
 	} satisfies ErrorPolicyServiceApi
 })
