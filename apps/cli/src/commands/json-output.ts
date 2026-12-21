@@ -1,16 +1,31 @@
-import { Number as Num, Effect } from "effect"
+import { Number as Num, Effect, String as Str } from "effect"
 import { encodeJsonPrettyEffect } from "@maple/local-server/json"
 
 /**
- * Whether the global `--format json` was given explicitly. That flag defaults
- * to json for the query commands, so the store and archive commands, whose
- * default is human-readable, switch only when it is actually on the command
- * line. Read from argv like `--debug`, since the root's parsed flags are not
- * reachable from a subcommand module without an import cycle.
+ * Whether JSON output was explicitly requested via `--format json` or `MAPLE_FORMAT=json`.
+ * Query commands default to json, whereas store, archive and setup commands default to
+ * human-readable text unless the caller opts in. Reads argv up to `--` (last `--format` wins),
+ * falling back to `MAPLE_FORMAT` to match the global `--help` contract.
  */
-export const jsonFormatRequested = (argv: ReadonlyArray<string> = process.argv): boolean => {
-	const index = argv.indexOf("--format")
-	return (index >= 0 && argv[Num.increment(index)] === "json") || argv.includes("--format=json")
+export const jsonFormatRequested = (
+	argv: ReadonlyArray<string> = process.argv,
+	env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean => {
+	let chosen: string | undefined
+	for (let i = 0; i < argv.length; i = Num.increment(i)) {
+		const arg = argv[i]
+		if (arg === "--") break
+		if (arg === "--format") {
+			const next = argv[Num.increment(i)]
+			if (next !== undefined) {
+				chosen = next
+				i = Num.increment(i)
+			}
+		} else if (arg !== undefined && Str.startsWith("--format=")(arg)) {
+			chosen = Str.slice("--format=".length)(arg)
+		}
+	}
+	return (chosen ?? env["MAPLE_FORMAT"]) === "json"
 }
 
 export const writeJson = (value: unknown): Effect.Effect<void> =>
