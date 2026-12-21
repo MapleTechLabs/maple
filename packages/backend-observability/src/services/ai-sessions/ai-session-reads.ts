@@ -486,25 +486,40 @@ export const readAiSessionSpans = Effect.fn("AiSessionReads.spans")(function* (
 				),
 			)
 	}
-	// One row past the page tells a full last page from one with more after it. A one-span page
-	// whose lookahead row alone breaks the byte cap is read again without it, keeping its cursor.
-	const lookahead = yield* readRows(Num.increment(limit)).pipe(
-		Effect.map((rows) => ({ rows, assumeMore: false })),
-		Effect.catchTag("@maple/http/ai-sessions/AiSessionTooLargeError", (error) =>
-			limit === 1
-				? readRows(1).pipe(Effect.map((rows) => ({ rows, assumeMore: true })))
-				: Effect.fail(error),
-		),
-	)
+	// One row past the page tells a full last page from one with more after it. When a page of
+	// heavy spans still exceeds the 10 MB byte cap, shrink the page size adaptively (quartering
+	// down to 1, and dropping the lookahead row at 1) so callers still receive a cursor-paginated
+	// prefix instead of a 413 whenever at least one span fits.
+	const readAdaptive = (
+		pageLimit: number,
+	): Effect.Effect<
+		{
+			readonly rows: ReadonlyArray<Integrations.AiSessionSpansOutput>
+			readonly pageLimit: number
+			readonly assumeMore: boolean
+		},
+		Effect.Error<ReturnType<typeof readRows>>
+	> =>
+		readRows(Num.increment(pageLimit)).pipe(
+			Effect.map((rows) => ({ rows, pageLimit, assumeMore: false })),
+			Effect.catchTag("@maple/http/ai-sessions/AiSessionTooLargeError", () =>
+				pageLimit === 1
+					? readRows(1).pipe(Effect.map((rows) => ({ rows, pageLimit: 1, assumeMore: true })))
+					: readAdaptive(Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(pageLimit, 4)))),
+			),
+		)
+	const lookahead = yield* readAdaptive(limit)
 	const rows = lookahead.rows
-	const page = rows.slice(0, limit)
+	const pageLimit = lookahead.pageLimit
+	const page = rows.slice(0, pageLimit)
 	const last = page[Num.decrement(page.length)]
 	const nextCursor =
-		(rows.length > limit || (lookahead.assumeMore && rows.length === limit)) && last !== undefined
+		(rows.length > pageLimit || (lookahead.assumeMore && rows.length === pageLimit)) && last !== undefined
 			? { timestamp: last.timestamp, spanId: last.spanId }
 			: undefined
 	yield* Effect.annotateCurrentSpan({
 		"maple.ai.span_count": page.length,
+		"maple.ai.page_limit": pageLimit,
 		// Which of the three reads ran: a trace-pinned read is keyed on the
 		// traces it was handed, not on the session the scope describes.
 		"maple.ai.read": context,

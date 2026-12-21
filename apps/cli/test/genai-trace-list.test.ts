@@ -462,4 +462,231 @@ describeWithChdb("GenAI trace list, provider and operation, and content events",
 			expect(span.genAi.responseFinishReasons).toEqual(["stop"])
 		}
 	})
+
+	test("aiTraceSpansQuery bounds oversized attributes while preserving user prompt, completion envelope, and tool calls", () => {
+		const OVERSIZED_TRACE = "a0000000000000000000000000000005"
+		const history = [
+			{ role: "system", content: "You are helpful." },
+			{ role: "user", content: "Old turn prompt" },
+			...Arr.makeBy(12, (i) => ({
+				role: "assistant",
+				content: `Filler ${i}: ${Str.repeat(6_000)("x")}`,
+			})),
+			{ role: "user", content: "Summarize the Q4 report" },
+			{ role: "assistant", content: "Step 1" },
+			{ role: "tool", tool_call_id: "c1", content: "R1" },
+			{ role: "assistant", content: "Step 2" },
+			{ role: "tool", tool_call_id: "c2", content: "R2" },
+			{ role: "assistant", content: "Step 3" },
+			{ role: "tool", tool_call_id: "c3", content: "R3" },
+		]
+		const completionEnvelope = JSON.stringify({
+			completion: `Final answer: ${Str.repeat(45_000)("a")}`,
+			reasoning: `Thinking: ${Str.repeat(45_000)("r")}`,
+		})
+		const openAiToolOutput = JSON.stringify([
+			{
+				role: "assistant",
+				content: `Calling tool ${Str.repeat(60_000)("c")}`,
+				tool_calls: [
+					{
+						id: "call_42",
+						type: "function",
+						function: { name: "run_sql", arguments: `{"sql":"${Str.repeat(12_000)("z")}"}` },
+					},
+				],
+			},
+		])
+		const partsToolOutput = JSON.stringify([
+			{
+				role: "assistant",
+				parts: [
+					{ type: "text", content: Str.repeat(60_000)("t") },
+					{
+						type: "tool_call",
+						id: "call_99",
+						name: "inspect_span",
+						arguments: { big: Str.repeat(12_000)("w") },
+					},
+				],
+			},
+		])
+		const boundaryHistory = JSON.stringify(
+			Arr.makeBy(9, (i) => ({ role: "user", content: `${i}:${Str.repeat(7_470)("b")}` })),
+		)
+		const controlEscapeOutput = JSON.stringify([{ role: "user", content: Str.repeat(70_000)("\u0000") }])
+		const contentArrayHistory = JSON.stringify([
+			{
+				role: "user",
+				content: [
+					...Arr.makeBy(4, (i) => ({ type: "image", data: `img-${i}-${Str.repeat(18_000)("i")}` })),
+					{ type: "text", text: "Describe these screenshots" },
+				],
+			},
+		])
+		const chatCompletionOutput = JSON.stringify({
+			choices: [
+				{
+					finish_reason: "length",
+					message: { role: "assistant", content: `Choice reply: ${Str.repeat(70_000)("m")}` },
+				},
+			],
+		})
+		const bareMessageOutput = JSON.stringify({
+			role: "assistant",
+			parts: [
+				{ type: "text", content: Str.repeat(68_000)("n") },
+				{ type: "tool_call_response", id: "call_obj", result: { ok: true, count: 42 } },
+			],
+		})
+
+		insertSpan(db, {
+			traceId: OVERSIZED_TRACE,
+			spanId: "5000000000000001",
+			name: "chat oversized-history",
+			attributes: modelCall(
+				"gpt-4o",
+				{ input: 100, output: 50 },
+				{
+					"gen_ai.input.messages": JSON.stringify(history),
+					"gen_ai.completion": completionEnvelope,
+				},
+			),
+		})
+		insertSpan(db, {
+			traceId: OVERSIZED_TRACE,
+			spanId: "5000000000000002",
+			name: "chat openai-tool-calls",
+			attributes: modelCall(
+				"gpt-4o",
+				{ input: 10, output: 20 },
+				{
+					"gen_ai.output.messages": openAiToolOutput,
+				},
+			),
+		})
+		insertSpan(db, {
+			traceId: OVERSIZED_TRACE,
+			spanId: "5000000000000003",
+			name: "chat parts-tool-calls",
+			attributes: modelCall(
+				"gpt-4o",
+				{ input: 10, output: 20 },
+				{
+					"gen_ai.output.messages": partsToolOutput,
+				},
+			),
+		})
+		insertSpan(db, {
+			traceId: OVERSIZED_TRACE,
+			spanId: "5000000000000004",
+			name: "chat boundary-cap",
+			attributes: modelCall(
+				"gpt-4o",
+				{ input: 10, output: 20 },
+				{
+					"gen_ai.input.messages": boundaryHistory,
+					"gen_ai.output.messages": controlEscapeOutput,
+				},
+			),
+		})
+		insertSpan(db, {
+			traceId: OVERSIZED_TRACE,
+			spanId: "5000000000000005",
+			name: "chat content-array-and-choices",
+			attributes: modelCall(
+				"gpt-4o",
+				{ input: 10, output: 20 },
+				{
+					"gen_ai.input.messages": contentArrayHistory,
+					"gen_ai.output.messages": chatCompletionOutput,
+				},
+			),
+		})
+		insertSpan(db, {
+			traceId: OVERSIZED_TRACE,
+			spanId: "5000000000000006",
+			name: "chat bare-message",
+			attributes: modelCall(
+				"gpt-4o",
+				{ input: 10, output: 20 },
+				{
+					"gen_ai.output.messages": bareMessageOutput,
+				},
+			),
+		})
+
+		const rows = run(
+			Compile.compileUnsafe(Integrations.aiTraceSpansQuery({ traceIds: [OVERSIZED_TRACE] }), {
+				...params,
+				limit: 10,
+			}),
+			Integrations.aiSessionSpansRowSchema,
+		)
+		expect(rows).toHaveLength(6)
+		for (const row of rows) {
+			for (const [key, value] of Rec.toEntries(row.spanAttributes)) {
+				expect([...value].length, `${row.spanId}.${key}`).toBeLessThanOrEqual(
+					Integrations.AI_SPAN_ATTRIBUTE_MAX_CHARS,
+				)
+			}
+		}
+
+		const byId = new Map(Arr.map(rows, (row) => [row.spanId, row]))
+		const first = Integrations.mapAiSpan(
+			Option.getOrThrow(Option.fromUndefinedOr(byId.get("5000000000000001"))),
+		)
+		expect(Arr.isArray(first.genAi.inputMessages)).toBe(true)
+		if (Arr.isArray(first.genAi.inputMessages)) {
+			expect(first.genAi.inputMessages).toHaveLength(8)
+			expect(
+				Arr.some(first.genAi.inputMessages, (m) =>
+					Str.includes("Summarize the Q4 report")(JSON.stringify(m)),
+				),
+			).toBe(true)
+		}
+		expect(Arr.isArray(first.genAi.outputMessages)).toBe(true)
+		if (Arr.isArray(first.genAi.outputMessages)) {
+			const outText = JSON.stringify(first.genAi.outputMessages)
+			expect(outText).toContain('"type":"reasoning"')
+			expect(outText).toContain("Final answer:")
+		}
+
+		const second = Integrations.mapAiSpan(
+			Option.getOrThrow(Option.fromUndefinedOr(byId.get("5000000000000002"))),
+		)
+		expect(JSON.stringify(second.genAi.outputMessages)).toContain('"id":"call_42"')
+		expect(JSON.stringify(second.genAi.outputMessages)).toContain('"name":"run_sql"')
+
+		const third = Integrations.mapAiSpan(
+			Option.getOrThrow(Option.fromUndefinedOr(byId.get("5000000000000003"))),
+		)
+		expect(JSON.stringify(third.genAi.outputMessages)).toContain('"id":"call_99"')
+		expect(JSON.stringify(third.genAi.outputMessages)).toContain('"name":"inspect_span"')
+
+		const fourth = Integrations.mapAiSpan(
+			Option.getOrThrow(Option.fromUndefinedOr(byId.get("5000000000000004"))),
+		)
+		expect(Arr.isArray(fourth.genAi.inputMessages)).toBe(true)
+		expect(Arr.isArray(fourth.genAi.outputMessages)).toBe(true)
+
+		const fifth = Integrations.mapAiSpan(
+			Option.getOrThrow(Option.fromUndefinedOr(byId.get("5000000000000005"))),
+		)
+		expect(Arr.isArray(fifth.genAi.inputMessages)).toBe(true)
+		expect(JSON.stringify(fifth.genAi.inputMessages)).toContain(
+			'{"type":"text","content":"Describe these screenshots"}',
+		)
+		expect(JSON.stringify(fifth.genAi.inputMessages)).not.toContain("img-0-")
+		expect(Arr.isArray(fifth.genAi.outputMessages)).toBe(true)
+		expect(JSON.stringify(fifth.genAi.outputMessages)).toContain("Choice reply:")
+		expect(fifth.genAi.responseFinishReasons).toEqual(["length"])
+
+		const sixth = Integrations.mapAiSpan(
+			Option.getOrThrow(Option.fromUndefinedOr(byId.get("5000000000000006"))),
+		)
+		expect(Arr.isArray(sixth.genAi.outputMessages)).toBe(true)
+		expect(JSON.stringify(sixth.genAi.outputMessages)).toContain('"id":"call_obj"')
+		expect(JSON.stringify(sixth.genAi.outputMessages)).toContain('\\"count\\":42')
+	})
 })

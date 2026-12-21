@@ -179,10 +179,19 @@ export const loadAiSessionSpans = Effect.fn("AiSessionSpans.load")(function* (
 							const spans = [...state.spans, ...Arr.map(page.data, clipSpanContent)]
 							if (page.nextCursor === undefined)
 								return Effect.succeed({ ...state, spans, after: undefined })
+							const nextLimit =
+								page.data.length === 0
+									? state.limit
+									: page.data.length < state.limit
+										? page.data.length
+										: Num.ReducerMin.combine(
+												AI_SESSION_SPANS_MAX_SPANS,
+												Num.multiply(state.limit, 2),
+											)
 							return readPage({
 								spans,
 								after: page.nextCursor,
-								limit: state.limit,
+								limit: nextLimit,
 								truncated: spans.length >= AI_SESSION_LOAD_MAX_SPANS ? "cap" : false,
 							})
 						}),

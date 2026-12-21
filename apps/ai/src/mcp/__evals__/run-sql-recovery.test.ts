@@ -26,6 +26,11 @@ const SYNTAX = {
 	type: "SYNTAX_ERROR",
 }
 
+const ILLEGAL_PREWHERE = {
+	message: "DB::Exception: Invalid column __table6.Timestamp in PREWHERE (ILLEGAL_PREWHERE)",
+	type: "ILLEGAL_PREWHERE",
+}
+
 const FALLBACK_ID = "aaaaaaaaaaaaaaaabbbbbbbbbbbbbbbb"
 const issued: Array<string> = []
 let rt: EvalRuntime
@@ -57,11 +62,15 @@ beforeAll(() => {
 				},
 			],
 		},
+		{ match: (sql) => /(?<!\bAS\s)(?<!\bBY\s)\bPREWHERE\b/i.test(sql), failure: ILLEGAL_PREWHERE },
 		{ match: (sql) => /\bany\(Body\) sample\b/.test(sql), failure: SYNTAX },
 		{ match: (sql) => Str.includes("`sample`")(sql), rows: [{ n: 2, sample: "x" }] },
 		{ match: (sql) => Str.includes("EXCEPT (DurationQuantiles)")(sql), rows: [{ SpanName: "op" }] },
 		{ match: (sql) => /\(SeverityNumber >= 17 OR Body ILIKE/.test(sql), rows: [{ n: 3 }] },
 		{ match: (sql) => Str.includes("SpanAttributes['k']")(sql), rows: [{ n: 4 }] },
+		{ match: (sql) => Str.includes("AND (SeverityNumber >= 17)")(sql), rows: [{ n: 6 }] },
+		{ match: (sql) => /FROM logs AS "l" WHERE \(OrgId = /.test(sql), rows: [{ n: 7 }] },
+		{ match: (sql) => /ORDER BY prewhere DESC/.test(sql), rows: [{ prewhere: 17 }] },
 		{ match: (sql) => /FROM logs WHERE \(OrgId = /.test(sql), rows: [{ n: 5 }] },
 		{
 			match: (sql) => Str.includes("FROM product_events")(sql),
@@ -160,5 +169,44 @@ it("run_sql recovery", async () => {
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("`$__orgFilter(a)` AND `$__orgFilter(b)`")
+	}
+	{
+		// rewrites PREWHERE to WHERE before hitting the warehouse so Tinybird never returns ILLEGAL_PREWHERE
+		const before = issued.length
+		const merged = await runToolDirect(rt, "run_sql", {
+			...WINDOW,
+			sql: "SELECT count() AS n FROM logs PREWHERE $__orgFilter AND $__timeFilter(Timestamp) WHERE SeverityNumber >= 17",
+		})
+		expect(merged.isError).not.toBe(true)
+		expect(Schema.decodeUnknownSync(RunSqlOutput)(merged.structuredContent).rows).toEqual([{ n: 6 }])
+		expect(markdown(merged)).toContain("Ran with `WHERE` for `PREWHERE`")
+
+		const standalone = await runToolDirect(rt, "run_sql", {
+			...WINDOW,
+			sql: "SELECT count() AS n FROM logs PREWHERE $__orgFilter",
+		})
+		expect(standalone.isError).not.toBe(true)
+		expect(Schema.decodeUnknownSync(RunSqlOutput)(standalone.structuredContent).rows).toEqual([{ n: 5 }])
+
+		const quotedAlias = await runToolDirect(rt, "run_sql", {
+			...WINDOW,
+			sql: 'SELECT count() AS n FROM logs AS "l" PREWHERE $__orgFilter',
+		})
+		expect(quotedAlias.isError).not.toBe(true)
+		expect(Schema.decodeUnknownSync(RunSqlOutput)(quotedAlias.structuredContent).rows).toEqual([{ n: 7 }])
+
+		const aliasRef = await runToolDirect(rt, "run_sql", {
+			...WINDOW,
+			sql: "SELECT SeverityNumber AS prewhere FROM logs WHERE $__orgFilter ORDER BY prewhere DESC LIMIT 5",
+		})
+		expect(aliasRef.isError).not.toBe(true)
+		expect(Schema.decodeUnknownSync(RunSqlOutput)(aliasRef.structuredContent).rows).toEqual([
+			{ prewhere: 17 },
+		])
+		expect(markdown(aliasRef)).not.toContain("Ran with `WHERE` for `PREWHERE`")
+
+		expect(Arr.some(issued.slice(before), (sql) => /(?<!\bAS\s)(?<!\bBY\s)\bPREWHERE\b/i.test(sql))).toBe(
+			false,
+		)
 	}
 })

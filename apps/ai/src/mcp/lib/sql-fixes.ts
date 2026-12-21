@@ -1,4 +1,5 @@
 import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
+import { maskLiteralsAndComments } from "@maple/domain/raw-sql"
 import { matchAllIndexed, replaceWith } from "@maple/strings"
 import {
 	fixUnknownIdentifier,
@@ -305,10 +306,283 @@ export const guardSelectStar = (sql: string): SqlFix | undefined => {
 	}
 }
 
+const PREWHERE_REASON = "Maple wraps tables in org-scoped subqueries where ClickHouse does not allow PREWHERE"
+
+interface ScanToken {
+	readonly kind: "word" | "quoted" | "string" | "number" | "macro" | "punct"
+	readonly upper: string
+	readonly start: number
+	readonly end: number
+}
+
+const SQL_SCAN =
+	/'(?:[^'\\]|\\[\s\S]|'')*'?|--[^\n]*|#[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|`(?:[^`]|``)*`?|"(?:[^"]|"")*"?|\$__[A-Za-z_]\w*|[A-Za-z_]\w*|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[().,;=!<>+\-*/%[\]]/g
+
+// Keywords that can precede `(` without making the parenthesised group a function call.
+const CALL_EXEMPT_KEYWORDS = new Set([
+	"FROM",
+	"JOIN",
+	"WHERE",
+	"PREWHERE",
+	"HAVING",
+	"ON",
+	"AND",
+	"OR",
+	"NOT",
+	"IN",
+	"AS",
+	"SELECT",
+	"UNION",
+	"EXCEPT",
+	"INTERSECT",
+	"WHEN",
+	"THEN",
+	"ELSE",
+	"CASE",
+	"VALUES",
+	"EXISTS",
+	"ANY",
+	"ALL",
+	"SOME",
+	"GLOBAL",
+])
+
+// Clauses that close a SELECT's FROM section at the same paren depth.
+const POST_FROM_CLAUSES = new Set([
+	"WHERE",
+	"GROUP",
+	"ORDER",
+	"HAVING",
+	"LIMIT",
+	"OFFSET",
+	"FETCH",
+	"WINDOW",
+	"QUALIFY",
+	"UNION",
+	"EXCEPT",
+	"INTERSECT",
+	"SETTINGS",
+	"FORMAT",
+	"INTO",
+])
+
+// Tokens that cannot immediately precede a genuine `PREWHERE` clause keyword.
+const PREWHERE_FORBIDDEN_PREV = new Set([
+	"FROM",
+	"JOIN",
+	"ON",
+	"USING",
+	"AND",
+	"OR",
+	"NOT",
+	"AS",
+	"CASE",
+	"WHEN",
+	"THEN",
+	"ELSE",
+	"BETWEEN",
+	"LIKE",
+	"ILIKE",
+	"IN",
+	"IS",
+	"MOD",
+	"DIV",
+	".",
+	",",
+	"(",
+	"=",
+	"!",
+	"<",
+	">",
+	"+",
+	"-",
+	"*",
+	"/",
+	"%",
+])
+
+// Tokens that cannot immediately follow a genuine `PREWHERE` clause keyword.
+// Unary `+`/`-` are allowed here (`PREWHERE -SeverityNumber < 0`) because binary
+// `prewhere - 1` in `ON` is already rejected by `PREWHERE_FORBIDDEN_PREV`.
+const PREWHERE_FORBIDDEN_NEXT = new Set([
+	",",
+	")",
+	"]",
+	";",
+	"FROM",
+	"ASC",
+	"DESC",
+	"THEN",
+	"ELSE",
+	"END",
+	"WHEN",
+	"AND",
+	"OR",
+	"IS",
+	"IN",
+	"LIKE",
+	"ILIKE",
+	"BETWEEN",
+	"=",
+	"!",
+	"<",
+	">",
+	"*",
+	"/",
+	"%",
+])
+
+/**
+ * Scan tokens in their enclosing SELECT scope and return only genuine `PREWHERE` clause keywords
+ * (inside a `FROM` section, never column/alias references in `SELECT`/`ORDER BY`/`ON`/`CASE`, while
+ * preserving quoted table aliases like `FROM logs AS "l" PREWHERE ...`).
+ */
+const prewhereClauseTokens = (sql: string): ReadonlyArray<ScanToken> => {
+	const tokens = Arr.flatMap(matchAllIndexed(sql, SQL_SCAN), (m): ReadonlyArray<ScanToken> => {
+		const raw = m[0]
+		const first = raw[0] ?? ""
+		if (first === "#" || Str.startsWith("--")(raw) || Str.startsWith("/*")(raw)) return []
+		const end = Num.sum(m.index, raw.length)
+		if (first === "'") return [{ kind: "string", upper: "", start: m.index, end }]
+		if (first === "`" || first === '"') return [{ kind: "quoted", upper: "", start: m.index, end }]
+		if (first === "$") return [{ kind: "macro", upper: raw, start: m.index, end }]
+		if (/[A-Za-z_]/.test(first))
+			return [{ kind: "word", upper: Str.toUpperCase(raw), start: m.index, end }]
+		if (/[0-9]/.test(first)) return [{ kind: "number", upper: raw, start: m.index, end }]
+		return [{ kind: "punct", upper: raw, start: m.index, end }]
+	})
+
+	const found: Array<ScanToken> = []
+	const scopes: Array<"select" | "from" | "other"> = ["other"]
+	const caseDepths: Array<number> = [0]
+	const parenKinds: Array<"call" | "group"> = []
+
+	for (let i = 0; i < tokens.length; i = Num.increment(i)) {
+		const tok = tokens[i]
+		if (tok === undefined) continue
+		const prev = tokens[Num.decrement(i)]
+		const next = tokens[Num.increment(i)]
+		if (tok.kind === "punct" && tok.upper === "(") {
+			const isCall =
+				prev !== undefined &&
+				(prev.kind === "quoted" || (prev.kind === "word" && !CALL_EXEMPT_KEYWORDS.has(prev.upper)))
+			parenKinds.push(isCall ? "call" : "group")
+			scopes.push("other")
+			caseDepths.push(0)
+			continue
+		}
+		if (tok.kind === "punct" && tok.upper === ")") {
+			parenKinds.pop()
+			if (scopes.length > 1) scopes.pop()
+			if (caseDepths.length > 1) caseDepths.pop()
+			continue
+		}
+		if (tok.kind !== "word") continue
+		if (
+			(prev?.kind === "punct" && prev.upper === ".") ||
+			(prev?.kind === "word" && prev.upper === "AS")
+		) {
+			continue
+		}
+		if (parenKinds[Num.decrement(parenKinds.length)] === "call") continue
+
+		const depth = Num.decrement(scopes.length)
+		const caseDepth = caseDepths[depth] ?? 0
+		if (tok.upper === "CASE") {
+			caseDepths[depth] = Num.increment(caseDepth)
+			continue
+		}
+		if (tok.upper === "END" && caseDepth > 0) {
+			caseDepths[depth] = Num.decrement(caseDepth)
+			continue
+		}
+		if (caseDepth > 0) continue
+
+		const scope = scopes[depth]
+		if (tok.upper === "SELECT") {
+			scopes[depth] = "select"
+		} else if (tok.upper === "FROM") {
+			if (!(prev?.kind === "word" && prev.upper === "FILL")) scopes[depth] = "from"
+		} else if (tok.upper === "PREWHERE") {
+			const prevForbidden =
+				prev !== undefined &&
+				(prev.kind === "word" || prev.kind === "punct") &&
+				PREWHERE_FORBIDDEN_PREV.has(prev.upper)
+			const nextForbidden =
+				next === undefined ||
+				((next.kind === "word" || next.kind === "punct") && PREWHERE_FORBIDDEN_NEXT.has(next.upper))
+			if (scope === "from" && !prevForbidden && !nextForbidden) {
+				found.push(tok)
+				scopes[depth] = "other"
+			}
+		} else if (POST_FROM_CLAUSES.has(tok.upper)) {
+			const isFunctionCall =
+				next?.kind === "punct" &&
+				next.upper === "(" &&
+				tok.upper !== "WHERE" &&
+				tok.upper !== "HAVING"
+			if (!isFunctionCall) scopes[depth] = "other"
+		}
+	}
+
+	return found
+}
+
+/**
+ * Tinybird wraps every table read in an org-scoped subquery, where ClickHouse rejects `PREWHERE`
+ * with `ILLEGAL_PREWHERE`. Rewrite `PREWHERE <p>` to `WHERE <p>` (or merge `PREWHERE <p> WHERE <w>`
+ * into `WHERE (<p>) AND (<w>)`), preserving comments, operator precedence and nested queries.
+ */
+export const rewritePrewhere = (sql: string): SqlFix | undefined => {
+	const clauses = prewhereClauseTokens(sql)
+	if (clauses.length === 0) return undefined
+	const masked = maskLiteralsAndComments(sql)
+	const uncommented = withoutComments(sql)
+	const edits = Arr.flatMap(clauses, (open): ReadonlyArray<Edit> => {
+		const start = open.end
+		const end = clauseEnd(masked, start)
+		const preSource = Str.slice(start, end)(uncommented)
+		const preFrom = Num.sum(start, Num.subtract(preSource.length, Str.trimStart(preSource).length))
+		const preTo = Num.sum(start, Str.trimEnd(Str.replace(/;\s*$/, "")(preSource)).length)
+		if (preTo <= preFrom) return []
+
+		const nextWhere = Option.getOrUndefined(Str.match(/^WHERE\b/i)(Str.slice(end)(masked)))
+		if (nextWhere === undefined) {
+			return [{ start: open.start, end: start, text: "WHERE" }]
+		}
+
+		const whereStart = Num.sum(end, nextWhere[0].length)
+		const whereEnd = clauseEnd(masked, whereStart)
+		const whereSource = Str.slice(whereStart, whereEnd)(uncommented)
+		const whereFrom = Num.sum(
+			whereStart,
+			Num.subtract(whereSource.length, Str.trimStart(whereSource).length),
+		)
+		const whereTo = Num.sum(whereStart, Str.trimEnd(Str.replace(/;\s*$/, "")(whereSource)).length)
+		if (whereTo <= whereFrom) return []
+
+		return [
+			{ start: open.start, end: start, text: "WHERE" },
+			{ start: preFrom, end: preFrom, text: "(" },
+			{ start: preTo, end: preTo, text: ")" },
+			{ start: end, end: whereStart, text: preTo === end ? " AND" : "AND" },
+			{ start: whereFrom, end: whereFrom, text: "(" },
+			{ start: whereTo, end: whereTo, text: ")" },
+		]
+	})
+	if (edits.length === 0) return undefined
+	return {
+		sql: applyEdits(sql, edits),
+		rewrites: [{ from: "PREWHERE", to: "WHERE", reason: PREWHERE_REASON }],
+	}
+}
+
 const CLAUSE_OPEN = /\b(?:WHERE|PREWHERE|HAVING|ON)\b/gi
-// A word followed by `(` is a function call (`LEFT(Body, 3)`, `format(...)`), not a clause.
+// Keywords that can also be ClickHouse function names (`LEFT(Body, 3)`, `format(...)`, `array(...)`)
+// only close a clause when not followed by `(`. All other clause keywords close even before a
+// parenthesised expression (`WHERE (...)`, `HAVING (count() > 0)`, `QUALIFY (...)`, `JOIN (...)`).
 const CLAUSE_CLOSE =
-	/^(?:GROUP|ORDER|LIMIT|HAVING|UNION|EXCEPT|INTERSECT|WINDOW|QUALIFY|SETTINGS|FORMAT|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ARRAY|WHERE|PREWHERE|SAMPLE)\b(?!\s*\()/i
+	/^(?:(?:WHERE|PREWHERE|HAVING|QUALIFY|GROUP|ORDER|LIMIT|OFFSET|FETCH|UNION|EXCEPT|INTERSECT|WINDOW|SETTINGS|JOIN|INNER|FULL|CROSS|SAMPLE)\b|(?:LEFT|RIGHT|FORMAT|ARRAY)\b(?!\s*\())/i
 
 /** Where the boolean expression starting at `from` ends: a closing paren or the next clause. */
 const clauseEnd = (masked: string, from: number): number => {
@@ -320,7 +594,9 @@ const clauseEnd = (masked: string, from: number): number => {
 			if (depth === 0) return i
 			depth = Num.decrement(depth)
 		} else if (depth === 0 && /[A-Za-z]/.test(c ?? "") && !/\w/.test(masked[Num.decrement(i)] ?? "")) {
-			if (CLAUSE_CLOSE.test(Str.slice(i)(masked))) return i
+			let prev = Num.decrement(i)
+			while (prev >= from && /\s/.test(masked[prev] ?? "")) prev = Num.decrement(prev)
+			if (masked[prev] !== "." && CLAUSE_CLOSE.test(Str.slice(i)(masked))) return i
 		}
 	}
 	return masked.length
@@ -328,10 +604,15 @@ const clauseEnd = (masked: string, from: number): number => {
 
 const ORG_FILTER = /\$__orgFilter(?:\([A-Za-z_]\w*\))?/g
 
-/** The SQL with comments blanked and literals kept, so a trim never lands inside either. */
+/** The SQL with comments blanked and literals/quoted identifiers kept, so a trim never lands inside either. */
 const withoutComments = (sql: string): string =>
-	replaceWith(sql, /'(?:[^'\\]|\\[\s\S]|'')*'?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (token) =>
-		token[0] === "'" ? token : Str.replace(/[^\n]/g, " ")(token),
+	replaceWith(
+		sql,
+		/'(?:[^'\\]|\\[\s\S]|'')*'?|"(?:[^"]|"")*"?|`(?:[^`]|``)*`?|--[^\n]*|#[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g,
+		(token) =>
+			token[0] === "'" || token[0] === '"' || token[0] === "`"
+				? token
+				: Str.replace(/[^\n]/g, " ")(token),
 	)
 
 /** The index of the `)` that closes the `(` at `open`, or the end of the text. */

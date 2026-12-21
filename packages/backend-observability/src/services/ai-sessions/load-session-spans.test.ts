@@ -75,4 +75,42 @@ describe("loadAiSessionSpans", () => {
 		expect(loaded.spans.length).toBeGreaterThan(0)
 		expect(loaded.spans.length).toBeLessThanOrEqual(4)
 	})
+
+	it("adopts a server-shrunken page size and grows back after full pages", async () => {
+		const limits: Array<number> = []
+		let call = 0
+		const layer = Layer.mock(AiSessionReadService)({
+			spans: (_tenant: TenantContext, request: GetAiSessionSpansRequest) => {
+				limits.push(request.limit ?? 0)
+				call += 1
+				if (call === 1) {
+					return Effect.succeed(
+						new GetAiSessionSpansResponse({
+							data: Array.from({ length: 125 }, (_, index) => span(index)),
+							nextCursor: { timestamp: "2026-11-25 10:00:59", spanId: "span-124" },
+						}),
+					)
+				}
+				if (call === 2) {
+					return Effect.succeed(
+						new GetAiSessionSpansResponse({
+							data: Array.from({ length: 125 }, (_, index) => span(index + 125)),
+							nextCursor: { timestamp: "2026-11-25 10:01:59", spanId: "span-249" },
+						}),
+					)
+				}
+				return Effect.succeed(
+					new GetAiSessionSpansResponse({
+						data: [span(250)],
+					}),
+				)
+			},
+		})
+		const loaded = await Effect.runPromise(
+			loadAiSessionSpans(tenant, { sessionId: "shrunk", window }).pipe(Effect.provide(layer)),
+		)
+		expect(loaded.truncated).toBe(false)
+		expect(loaded.spans).toHaveLength(251)
+		expect(limits).toEqual([2_000, 125, 250])
+	})
 })
