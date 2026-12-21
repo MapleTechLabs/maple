@@ -40,6 +40,7 @@ import {
 	type ErrorEnvironmentObservation,
 	type ErrorNotificationScope,
 	type PlannedErrorNotification,
+	extractTriggeringScopes,
 	filterRegressingEnvironments,
 	mergeEnvironmentObservations,
 	planOpenErrorNotifications,
@@ -374,6 +375,35 @@ export class ErrorTickUpsertMissingRow extends Schema.TaggedError<ErrorTickUpser
 ) {}
 
 /**
+ * Stamp a scan row's reporting service onto its notification observations before
+ * canonicalization replaces `row.serviceName` with a merged owner issue's display service.
+ */
+const withReportingService = (row: ErrorTickScanRow): ErrorTickScanRow => {
+	const existing = row.environmentObservations ?? []
+	if (existing.length > 0) {
+		return {
+			...row,
+			environmentObservations: Arr.map(existing, (obs) => ({
+				...obs,
+				serviceName: obs.serviceName ?? row.serviceName,
+			})),
+		}
+	}
+	if (row.count <= 0) return row
+	return {
+		...row,
+		environmentObservations: [
+			{
+				deploymentEnv: "",
+				serviceName: row.serviceName,
+				count: row.count,
+				serviceVersions: row.serviceVersions,
+			},
+		],
+	}
+}
+
+/**
  * The scan groups by fingerprint, so duplicates are not expected — but a
  * multi-row `ON CONFLICT DO UPDATE` errors outright if the same conflict target
  * appears twice in one statement, so collapsing them is a correctness
@@ -381,7 +411,8 @@ export class ErrorTickUpsertMissingRow extends Schema.TaggedError<ErrorTickUpser
  */
 const mergeScanRows = (rows: ReadonlyArray<ErrorTickScanRow>): ReadonlyArray<ErrorTickScanRow> => {
 	const merged = new Map<string, ErrorTickScanRow>()
-	for (const row of rows) {
+	for (const raw of rows) {
+		const row = withReportingService(raw)
 		const prior = merged.get(row.fingerprintHash)
 		merged.set(
 			row.fingerprintHash,
@@ -1484,9 +1515,15 @@ export const persistErrorTickWindow = (
 										lastTriggeredAt: item.entry.row.lastSeenMs,
 										resolvedAt: null,
 										occurrenceCount: item.entry.row.count,
-										deploymentEnvsJson: Arr.map(
+										deploymentEnvsJson: Arr.dedupe(
+											Arr.filter(
+												Arr.map(triggeringObservations, (obs) => obs.deploymentEnv),
+												(env) => env !== "",
+											),
+										),
+										triggeringScopesJson: extractTriggeringScopes(
 											triggeringObservations,
-											(obs) => obs.deploymentEnv,
+											item.entry.row.serviceName,
 										),
 										createdAt: windowEnd,
 										updatedAt: windowEnd,
@@ -1608,6 +1645,7 @@ export const persistErrorTickWindow = (
 								serviceName: issue.serviceName,
 								totalCount: incident.occurrenceCount,
 								deploymentEnvs: incident.deploymentEnvsJson,
+								triggeringScopes: incident.triggeringScopesJson,
 								defaultDestinationIds: input.destinationIds,
 								environmentRoutes: input.environmentRoutes ?? [],
 								scope: input.notificationScope,

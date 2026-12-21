@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "53683a935009ded36db50edf52763deef7088c6d100bfe94eec52b7c75d1d20d",
+	"id": "bd44976639a87f1de46994a2cdfdee5e39b2cfd822aa4448a293626160d7d9f0",
 	"prevIds": [
 		"f89e7ed3e7f035fc588fe1f3c0c7197477e2759a25f367ff7744a4b3231d0c26"
 	],
@@ -10275,8 +10275,18 @@
 		{
 			"kind": "column",
 			"table": "error_incidents",
-			"name": "created_at",
+			"name": "triggering_scopes_json",
 			"position": 10,
+			"type": "jsonb",
+			"notNull": true,
+			"default": "'[]'",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "error_incidents",
+			"name": "created_at",
+			"position": 11,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -10286,7 +10296,7 @@
 			"kind": "column",
 			"table": "error_incidents",
 			"name": "updated_at",
-			"position": 11,
+			"position": 12,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,

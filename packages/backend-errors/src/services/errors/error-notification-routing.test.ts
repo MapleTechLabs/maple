@@ -4,6 +4,7 @@ import { AlertDestinationId } from "@maple/primitives"
 import {
 	deliveryKeyForErrorNotification,
 	EMPTY_ERROR_NOTIFICATION_SCOPE,
+	extractTriggeringScopes,
 	filterRegressingEnvironments,
 	formatErrorNotificationDedupeKey,
 	formatErrorNotificationGroupKey,
@@ -420,6 +421,85 @@ describe("error-notification-routing", () => {
 					serviceName: "noisy-worker",
 					totalCount: 5,
 					deploymentEnvs: ["prod"],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([])
+	})
+
+	it("evaluates service scope against per-observation reporting services across cross-service merges", () => {
+		const scope = {
+			environments: ["prod"],
+			excludeEnvironments: [],
+			serviceNames: [],
+			excludeServiceNames: ["noisy-worker"],
+		}
+
+		// Excluded reporting service merged into an allowed surviving issue (`checkout-api`) is suppressed
+		expect
+			.soft(
+				planOpenErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_merged_1",
+					serviceName: "checkout-api",
+					totalCount: 4,
+					observations: [
+						{ deploymentEnv: "prod", serviceName: "noisy-worker", count: 4, serviceVersions: [] },
+					],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([])
+
+		// When both excluded and included services report in prod, only the included service's count notifies
+		expect
+			.soft(
+				planOpenErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_merged_2",
+					serviceName: "checkout-api",
+					totalCount: 7,
+					observations: [
+						{ deploymentEnv: "prod", serviceName: "noisy-worker", count: 5, serviceVersions: [] },
+						{ deploymentEnv: "prod", serviceName: "checkout-api", count: 2, serviceVersions: [] },
+					],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([
+				{
+					deploymentEnv: "prod",
+					deliveryKey: "err:org_1:inc_merged_2:open:env:prod",
+					destinationIds: [DEST_SHARED],
+					count: 2,
+				},
+			])
+
+		const scopes = extractTriggeringScopes(
+			[
+				{ deploymentEnv: "prod", serviceName: "noisy-worker", count: 4, serviceVersions: [] },
+				{ deploymentEnv: "PROD", serviceName: "NOISY-WORKER", count: 1, serviceVersions: [] },
+			],
+			"checkout-api",
+		)
+		expect.soft(scopes).toEqual([{ serviceName: "noisy-worker", deploymentEnv: "prod" }])
+
+		// Auto-resolve honors triggeringScopes so excluded reporting service stays silent
+		expect
+			.soft(
+				planResolveErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_merged_1",
+					serviceName: "checkout-api",
+					totalCount: 4,
+					deploymentEnvs: ["prod"],
+					triggeringScopes: scopes,
 					defaultDestinationIds: [DEST_FALLBACK],
 					environmentRoutes: ROUTES,
 					scope,

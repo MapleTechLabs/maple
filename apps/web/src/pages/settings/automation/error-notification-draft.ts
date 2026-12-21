@@ -10,7 +10,7 @@ import {
 	MAX_ERROR_NOTIFICATION_SCOPE_PATTERN_CHARS,
 } from "@maple/domain/http"
 import { AlertDestinationId } from "@maple/primitives"
-import { Array as Arr, Number as Num, Schema, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Schema, String as Str } from "effect"
 
 export type ScopeFieldKey = "environments" | "excludeEnvironments" | "serviceNames" | "excludeServiceNames"
 
@@ -34,8 +34,52 @@ export const ErrorNotificationDraft = Schema.Struct({
 	excludeEnvironmentsText: Schema.String,
 	serviceNamesText: Schema.String,
 	excludeServiceNamesText: Schema.String,
+	/** Scope fields the user has edited; untouched lists are omitted from the save patch. */
+	dirtyScopeFields: Schema.Array(
+		Schema.Literals(["environments", "excludeEnvironments", "serviceNames", "excludeServiceNames"]),
+	),
 })
 export type ErrorNotificationDraft = typeof ErrorNotificationDraft.Type
+
+/** Escape literal commas and backslashes so saved patterns round-trip through comma-separated inputs. */
+export const formatScopePatterns = (patterns: ReadonlyArray<string>): string =>
+	Arr.join(
+		Arr.map(patterns, (pattern) => Str.replace(/,/g, "\\,")(Str.replace(/\\/g, "\\\\")(pattern))),
+		", ",
+	)
+
+/** Parse comma-separated scope patterns, unescaping `\,` and `\\` before trimming and deduplicating. */
+export const parseScopePatterns = (text: string): ReadonlyArray<string> => {
+	const parts: Array<string> = []
+	const chars: Array<string> = []
+	let escaped = false
+	for (const ch of text) {
+		if (escaped) {
+			chars.push(ch)
+			escaped = false
+		} else if (ch === "\\") {
+			escaped = true
+		} else if (ch === ",") {
+			parts.push(Arr.join(chars, ""))
+			chars.length = 0
+		} else {
+			chars.push(ch)
+		}
+	}
+	if (escaped) chars.push("\\")
+	parts.push(Arr.join(chars, ""))
+
+	const seen = new Set<string>()
+	const result: Array<string> = []
+	for (const part of parts) {
+		const trimmed = Str.trim(part)
+		const key = Str.toLowerCase(trimmed)
+		if (key === "" || seen.has(key)) continue
+		seen.add(key)
+		result.push(trimmed)
+	}
+	return result
+}
 
 export const draftOfNotificationPolicy = (
 	policy: ErrorNotificationPolicyDocument,
@@ -52,10 +96,11 @@ export const draftOfNotificationPolicy = (
 		environmentsText: Arr.join(route.environments, ", "),
 		destinationIds: [...route.destinationIds],
 	})),
-	environmentsText: Arr.join(policy.environments, ", "),
-	excludeEnvironmentsText: Arr.join(policy.excludeEnvironments, ", "),
-	serviceNamesText: Arr.join(policy.serviceNames, ", "),
-	excludeServiceNamesText: Arr.join(policy.excludeServiceNames, ", "),
+	environmentsText: formatScopePatterns(policy.environments),
+	excludeEnvironmentsText: formatScopePatterns(policy.excludeEnvironments),
+	serviceNamesText: formatScopePatterns(policy.serviceNames),
+	excludeServiceNamesText: formatScopePatterns(policy.excludeServiceNames),
+	dirtyScopeFields: [],
 })
 
 export const nextRouteId = (routes: ReadonlyArray<EnvironmentRouteDraft>): string => {
@@ -98,7 +143,7 @@ const validateScopeList = (
 ):
 	| { readonly _tag: "Ok"; readonly values: ReadonlyArray<string> }
 	| { readonly _tag: "Invalid"; readonly message: string; readonly field: ScopeFieldKey } => {
-	const values = parseEnvironmentNames(text)
+	const values = parseScopePatterns(text)
 	if (values.length > MAX_ERROR_NOTIFICATION_SCOPE_ITEMS) {
 		return {
 			_tag: "Invalid",
@@ -126,22 +171,23 @@ export const validateNotificationDraft = (draft: ErrorNotificationDraft): Notifi
 		}
 	}
 
-	const environmentsCheck = validateScopeList("environments", "Only environments", draft.environmentsText)
-	if (environmentsCheck._tag === "Invalid") return environmentsCheck
-	const excludeEnvironmentsCheck = validateScopeList(
-		"excludeEnvironments",
-		"Exclude environments",
-		draft.excludeEnvironmentsText,
-	)
-	if (excludeEnvironmentsCheck._tag === "Invalid") return excludeEnvironmentsCheck
-	const serviceNamesCheck = validateScopeList("serviceNames", "Only services", draft.serviceNamesText)
-	if (serviceNamesCheck._tag === "Invalid") return serviceNamesCheck
-	const excludeServiceNamesCheck = validateScopeList(
-		"excludeServiceNames",
-		"Exclude services",
-		draft.excludeServiceNamesText,
-	)
-	if (excludeServiceNamesCheck._tag === "Invalid") return excludeServiceNamesCheck
+	const isDirty = (field: ScopeFieldKey) => draft.dirtyScopeFields.includes(field)
+	const environmentsCheck = isDirty("environments")
+		? validateScopeList("environments", "Only environments", draft.environmentsText)
+		: undefined
+	if (environmentsCheck?._tag === "Invalid") return environmentsCheck
+	const excludeEnvironmentsCheck = isDirty("excludeEnvironments")
+		? validateScopeList("excludeEnvironments", "Exclude environments", draft.excludeEnvironmentsText)
+		: undefined
+	if (excludeEnvironmentsCheck?._tag === "Invalid") return excludeEnvironmentsCheck
+	const serviceNamesCheck = isDirty("serviceNames")
+		? validateScopeList("serviceNames", "Only services", draft.serviceNamesText)
+		: undefined
+	if (serviceNamesCheck?._tag === "Invalid") return serviceNamesCheck
+	const excludeServiceNamesCheck = isDirty("excludeServiceNames")
+		? validateScopeList("excludeServiceNames", "Exclude services", draft.excludeServiceNamesText)
+		: undefined
+	if (excludeServiceNamesCheck?._tag === "Invalid") return excludeServiceNamesCheck
 
 	const routes: Array<ErrorNotificationEnvironmentRoute> = []
 	for (const route of draft.environmentRoutes) {
@@ -182,10 +228,22 @@ export const validateNotificationDraft = (draft: ErrorNotificationDraft): Notifi
 			enabled: draft.enabled,
 			destinationIds: decodeDestinationIds(draft.destinationIds),
 			environmentRoutes: routes,
-			environments: environmentsCheck.values,
-			excludeEnvironments: excludeEnvironmentsCheck.values,
-			serviceNames: serviceNamesCheck.values,
-			excludeServiceNames: excludeServiceNamesCheck.values,
+			...Option.match(Option.fromUndefinedOr(environmentsCheck), {
+				onNone: () => undefined,
+				onSome: (check) => ({ environments: check.values }),
+			}),
+			...Option.match(Option.fromUndefinedOr(excludeEnvironmentsCheck), {
+				onNone: () => undefined,
+				onSome: (check) => ({ excludeEnvironments: check.values }),
+			}),
+			...Option.match(Option.fromUndefinedOr(serviceNamesCheck), {
+				onNone: () => undefined,
+				onSome: (check) => ({ serviceNames: check.values }),
+			}),
+			...Option.match(Option.fromUndefinedOr(excludeServiceNamesCheck), {
+				onNone: () => undefined,
+				onSome: (check) => ({ excludeServiceNames: check.values }),
+			}),
 			notifyOnFirstSeen: draft.notifyOnFirstSeen,
 			notifyOnRegression: draft.notifyOnRegression,
 			notifyOnResolve: draft.notifyOnResolve,

@@ -179,6 +179,11 @@ const edit = ($: Step, change: (draft: ErrorNotificationDraft) => ErrorNotificat
 const toggleId = (ids: ReadonlyArray<string>, id: string): ReadonlyArray<string> =>
 	ids.includes(id) ? Arr.filter(ids, (existing) => existing !== id) : [...ids, id]
 
+const markScopeDirty = (
+	dirty: ReadonlyArray<ScopeFieldKey>,
+	field: ScopeFieldKey,
+): ReadonlyArray<ScopeFieldKey> => (dirty.includes(field) ? dirty : [...dirty, field])
+
 const editRoute =
 	(id: string, change: (route: EnvironmentRouteDraft) => EnvironmentRouteDraft) =>
 	(draft: ErrorNotificationDraft): ErrorNotificationDraft => ({
@@ -208,12 +213,30 @@ const update: Update = {
 			onNone: () => $.model,
 			onSome: (severity) => edit($, (draft) => ({ ...draft, severity })),
 		}),
-	ChangedEnvironments: ($, { value }) => edit($, (draft) => ({ ...draft, environmentsText: value })),
+	ChangedEnvironments: ($, { value }) =>
+		edit($, (draft) => ({
+			...draft,
+			environmentsText: value,
+			dirtyScopeFields: markScopeDirty(draft.dirtyScopeFields, "environments"),
+		})),
 	ChangedExcludeEnvironments: ($, { value }) =>
-		edit($, (draft) => ({ ...draft, excludeEnvironmentsText: value })),
-	ChangedServiceNames: ($, { value }) => edit($, (draft) => ({ ...draft, serviceNamesText: value })),
+		edit($, (draft) => ({
+			...draft,
+			excludeEnvironmentsText: value,
+			dirtyScopeFields: markScopeDirty(draft.dirtyScopeFields, "excludeEnvironments"),
+		})),
+	ChangedServiceNames: ($, { value }) =>
+		edit($, (draft) => ({
+			...draft,
+			serviceNamesText: value,
+			dirtyScopeFields: markScopeDirty(draft.dirtyScopeFields, "serviceNames"),
+		})),
 	ChangedExcludeServiceNames: ($, { value }) =>
-		edit($, (draft) => ({ ...draft, excludeServiceNamesText: value })),
+		edit($, (draft) => ({
+			...draft,
+			excludeServiceNamesText: value,
+			dirtyScopeFields: markScopeDirty(draft.dirtyScopeFields, "excludeServiceNames"),
+		})),
 	ToggledDefaultDestination: ($, { destinationId }) =>
 		edit($, (draft) => ({ ...draft, destinationIds: toggleId(draft.destinationIds, destinationId) })),
 	ClickedClearDefaultDestinations: ($) => edit($, (draft) => ({ ...draft, destinationIds: [] })),

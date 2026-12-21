@@ -3,7 +3,7 @@ import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorNotificationPolicies } from "@maple/db/tables"
+import { ErrorIssueFingerprints, ErrorNotificationPolicies } from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import type {
 	NotificationDispatcher,
@@ -555,6 +555,137 @@ describe("Error tick environment routing", () => {
 				const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
 				assert.lengthOf(resolves, 1)
 				expect(resolves[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(resolves[0]?.destinationIds).toEqual([DEST_ALERTS])
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"applies service scoping to the reporting service after a cross-service merge for both open and auto-resolve",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			const fpCheckout = "30000000000000000001"
+			const fpNoisyAlias = "30000000000000000002"
+			const fpExcludedOwner = "30000000000000000003"
+			const fpPaymentsAlias = "30000000000000000004"
+
+			let currentRows: Array<Record<string, unknown>> = [
+				// Only the absorbed excluded service (`noisy-worker`) reports on the `checkout-api` issue
+				scanRow({
+					fingerprintHash: fpNoisyAlias,
+					exceptionType: "TypeError",
+					serviceName: "noisy-worker",
+					serviceVersions: ["v2"],
+					count: 3,
+				}),
+				// Only the absorbed allowed service (`payments`) reports on the excluded `noisy-cron` issue
+				scanRow({
+					fingerprintHash: fpPaymentsAlias,
+					exceptionType: "RangeError",
+					serviceName: "payments",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+			]
+
+			tickEnvironments.rows = [
+				{
+					fingerprintHash: fpNoisyAlias,
+					deploymentEnv: "production",
+					serviceVersions: ["v2"],
+					count: 3,
+				},
+				{
+					fingerprintHash: fpPaymentsAlias,
+					deploymentEnv: "production",
+					serviceVersions: ["v2"],
+					count: 2,
+				},
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+
+				const checkoutIssueId = asIssueId(randomUUID())
+				yield* seedIssue(checkoutIssueId, {
+					fingerprintHash: fpCheckout,
+					workflowState: "triage",
+					serviceName: "checkout-api",
+					exceptionType: "TypeError",
+				})
+				const excludedOwnerIssueId = asIssueId(randomUUID())
+				yield* seedIssue(excludedOwnerIssueId, {
+					fingerprintHash: fpExcludedOwner,
+					workflowState: "triage",
+					serviceName: "noisy-cron",
+					exceptionType: "RangeError",
+				})
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueFingerprints).values([
+							{
+								orgId: ORG,
+								fingerprintHash: fpNoisyAlias,
+								issueId: checkoutIssueId,
+								source: "merge",
+								originIssueId: null,
+								createdAt: TICK_MS - 60_000,
+							},
+							{
+								orgId: ORG,
+								fingerprintHash: fpPaymentsAlias,
+								issueId: excludedOwnerIssueId,
+								source: "merge",
+								originIssueId: null,
+								createdAt: TICK_MS - 60_000,
+							},
+						]),
+					),
+				)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_ALERTS],
+							environmentRoutesJson: [],
+							environmentsJson: ["production"],
+							excludeEnvironmentsJson: [],
+							serviceNamesJson: [],
+							excludeServiceNamesJson: ["noisy-*"],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Open tick: noisy-worker alias is suppressed even though its surviving issue is checkout-api;
+				// payments alias notifies even though its surviving issue is noisy-cron.
+				yield* errors.runTick
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.request.eventType).toBe("trigger")
+				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] RangeError in noisy-cron")
+				expect(sent[0]?.destinationIds).toEqual([DEST_ALERTS])
+
+				// Auto-resolve tick: only the payments-triggered incident resolves; noisy-worker stays silent.
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
+				assert.lengthOf(resolves, 1)
+				expect(resolves[0]?.request.ruleName).toBe("[PRODUCTION] RangeError in noisy-cron")
 				expect(resolves[0]?.destinationIds).toEqual([DEST_ALERTS])
 			}).pipe(
 				Effect.provide(

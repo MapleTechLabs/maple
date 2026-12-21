@@ -35,6 +35,12 @@ import {
 import { Schema } from "effect"
 
 const StringList = Schema.Array(Schema.String)
+const StoredTriggeringScope = Schema.Struct({
+	serviceName: Schema.String,
+	deploymentEnv: Schema.String,
+})
+const StoredTriggeringScopeList = Schema.Array(StoredTriggeringScope)
+export type StoredErrorIncidentTriggeringScope = typeof StoredTriggeringScope.Type
 const StoredEnvironmentRoute = Schema.Struct({
 	environments: StringList,
 	destinationIds: StringList,
@@ -364,6 +370,11 @@ export const ErrorIncidents = PG.table("error_incidents", {
 		/** Distinct deployment environments observed in the tick that opened this incident; empty when absent. */
 		deploymentEnvsJson: PG.column(PG.jsonb(StringList), {
 			name: "deployment_envs_json",
+			default: [],
+		}),
+		/** Distinct (reporting service, deployment environment) pairs that opened this incident, for scoped auto-resolve filtering across cross-service merges. */
+		triggeringScopesJson: PG.column(PG.jsonb(StoredTriggeringScopeList), {
+			name: "triggering_scopes_json",
 			default: [],
 		}),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),

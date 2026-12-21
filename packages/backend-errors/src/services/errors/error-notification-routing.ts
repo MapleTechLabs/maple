@@ -19,8 +19,15 @@ export const EMPTY_ERROR_NOTIFICATION_SCOPE: ErrorNotificationScope = {
 
 export interface ErrorEnvironmentObservation {
 	readonly deploymentEnv: string
+	/** Reporting service that emitted these occurrences (preserved across cross-service merges). */
+	readonly serviceName?: string | undefined
 	readonly count: number
 	readonly serviceVersions: ReadonlyArray<string>
+}
+
+export interface ErrorNotificationTriggeringScope {
+	readonly serviceName: string
+	readonly deploymentEnv: string
 }
 
 export interface PlannedErrorNotification {
@@ -159,7 +166,9 @@ export const normalizeEnvironmentRoutes = (
 
 /**
  * Merge environment observations across redirected/grouped fingerprints, coalescing
- * case-insensitive duplicates and summing their occurrence counts.
+ * case-insensitive duplicates per `(deploymentEnv, serviceName)` and summing their
+ * occurrence counts. Keeping distinct reporting services separate ensures cross-service
+ * merges still apply service scoping to the reporting service rather than the surviving owner.
  */
 export const mergeEnvironmentObservations = (
 	left: ReadonlyArray<ErrorEnvironmentObservation>,
@@ -167,19 +176,33 @@ export const mergeEnvironmentObservations = (
 ): ReadonlyArray<ErrorEnvironmentObservation> => {
 	const merged = new Map<string, ErrorEnvironmentObservation>()
 	for (const obs of [...left, ...right]) {
-		const trimmed = Str.trim(obs.deploymentEnv)
-		const key = Str.toLowerCase(trimmed)
+		const trimmedEnv = Str.trim(obs.deploymentEnv)
+		const envKey = Str.toLowerCase(trimmedEnv)
+		const trimmedService = Option.map(Option.fromUndefinedOr(obs.serviceName), Str.trim)
+		const serviceKey = Option.match(trimmedService, {
+			onNone: () => "",
+			onSome: (service) => Str.toLowerCase(service),
+		})
+		const key = `${envKey}\u0000${serviceKey}`
 		const prior = merged.get(key)
 		merged.set(
 			key,
 			prior === undefined
 				? {
-						deploymentEnv: trimmed,
+						deploymentEnv: trimmedEnv,
+						...Option.match(trimmedService, {
+							onNone: () => undefined,
+							onSome: (serviceName) => ({ serviceName }),
+						}),
 						count: obs.count,
 						serviceVersions: mergeVersions([], obs.serviceVersions),
 					}
 				: {
 						deploymentEnv: prior.deploymentEnv,
+						...Option.match(Option.fromUndefinedOr(prior.serviceName), {
+							onNone: () => undefined,
+							onSome: (serviceName) => ({ serviceName }),
+						}),
 						count: Num.sum(prior.count, obs.count),
 						serviceVersions: mergeVersions(prior.serviceVersions, obs.serviceVersions),
 					},
@@ -192,6 +215,34 @@ export const mergeEnvironmentObservations = (
 		),
 		([, value]) => value,
 	)
+}
+
+/**
+ * Distinct `(serviceName, deploymentEnv)` pairs that opened an incident, stored so
+ * auto-resolve notifications apply service and environment scoping to the reporting
+ * service even after cross-service issue merges.
+ */
+export const extractTriggeringScopes = (
+	observations: ReadonlyArray<ErrorEnvironmentObservation>,
+	fallbackServiceName: string,
+): ReadonlyArray<ErrorNotificationTriggeringScope> => {
+	const merged = mergeEnvironmentObservations(observations, [])
+	const source: ReadonlyArray<ErrorNotificationTriggeringScope> =
+		merged.length === 0
+			? [{ serviceName: Str.trim(fallbackServiceName), deploymentEnv: "" }]
+			: Arr.map(merged, (obs) => ({
+					serviceName: Str.trim(obs.serviceName ?? fallbackServiceName),
+					deploymentEnv: Str.trim(obs.deploymentEnv),
+				}))
+	const seen = new Set<string>()
+	const result: Array<ErrorNotificationTriggeringScope> = []
+	for (const entry of source) {
+		const key = `${Str.toLowerCase(entry.serviceName)}\u0000${Str.toLowerCase(entry.deploymentEnv)}`
+		if (seen.has(key)) continue
+		seen.add(key)
+		result.push(entry)
+	}
+	return result
 }
 
 /**
@@ -265,37 +316,83 @@ export const planOpenErrorNotifications = (input: {
 	readonly scope?: ErrorNotificationScope | undefined
 }): ReadonlyArray<PlannedErrorNotification> => {
 	const scope = input.scope ?? EMPTY_ERROR_NOTIFICATION_SCOPE
-	if (input.serviceName !== undefined && !matchesServiceScope(input.serviceName, scope)) {
-		return []
-	}
 	const merged = mergeEnvironmentObservations(input.observations, [])
-	const [single] = merged
+	if (merged.length === 0) {
+		if (input.serviceName !== undefined && !matchesServiceScope(input.serviceName, scope)) {
+			return []
+		}
+		if (!matchesEnvironmentScope(null, scope)) return []
+		const destinationIds = resolveNotificationDestinations(
+			null,
+			input.defaultDestinationIds,
+			input.environmentRoutes,
+		)
+		return destinationIds.length === 0
+			? []
+			: [
+					{
+						deploymentEnv: null,
+						deliveryKey: deliveryKeyForErrorNotification(
+							input.orgId,
+							input.incidentId,
+							"open",
+							null,
+						),
+						destinationIds,
+						count: input.totalCount,
+					},
+				]
+	}
+
 	const observedSum = Num.sumAll(Arr.map(merged, (obs) => obs.count))
 	// A candidate promoted after earlier below-threshold windows has an accumulated total
 	// larger than this window's per-environment observations; report the accumulated total
 	// so multi-env alerts do not display a count below the promotion threshold.
 	const useTotalCount = observedSum < input.totalCount
-	const targets: ReadonlyArray<{ readonly deploymentEnv: string | null; readonly count: number }> =
-		single === undefined
-			? [{ deploymentEnv: null, count: input.totalCount }]
-			: merged.length === 1
-				? [
-						{
-							deploymentEnv: single.deploymentEnv === "" ? null : single.deploymentEnv,
-							count: input.totalCount,
-						},
-					]
-				: Arr.map(merged, (obs) => ({
-						deploymentEnv: obs.deploymentEnv === "" ? null : obs.deploymentEnv,
-						count: useTotalCount ? input.totalCount : obs.count,
-					}))
 
-	const inScopeTargets = Arr.filter(targets, (target) =>
-		matchesEnvironmentScope(target.deploymentEnv, scope),
+	const inScopeObservations = Arr.filter(merged, (obs) => {
+		const reportingService = obs.serviceName ?? input.serviceName
+		if (reportingService !== undefined && !matchesServiceScope(reportingService, scope)) {
+			return false
+		}
+		const deploymentEnv = obs.deploymentEnv === "" ? null : obs.deploymentEnv
+		return matchesEnvironmentScope(deploymentEnv, scope)
+	})
+	if (inScopeObservations.length === 0) return []
+
+	// Coalesce surviving in-scope observations by deployment environment so multiple
+	// reporting services merged into one issue still send one alert per environment.
+	const byEnv = new Map<string, { readonly deploymentEnv: string | null; readonly count: number }>()
+	for (const obs of inScopeObservations) {
+		const envKey = normalizeEnvKey(obs.deploymentEnv)
+		const deploymentEnv = envKey === "" ? null : obs.deploymentEnv
+		const prior = byEnv.get(envKey)
+		byEnv.set(
+			envKey,
+			prior === undefined
+				? { deploymentEnv, count: obs.count }
+				: { deploymentEnv: prior.deploymentEnv, count: Num.sum(prior.count, obs.count) },
+		)
+	}
+	const targets = Arr.map(
+		Arr.sort(
+			[...byEnv.entries()],
+			Order.mapInput(
+				Order.String,
+				([key]: readonly [
+					string,
+					{ readonly deploymentEnv: string | null; readonly count: number },
+				]) => key,
+			),
+		),
+		([, bucket]) => ({
+			deploymentEnv: bucket.deploymentEnv,
+			count: useTotalCount ? input.totalCount : bucket.count,
+		}),
 	)
 
 	return Arr.filter(
-		Arr.map(inScopeTargets, (target) => ({
+		Arr.map(targets, (target) => ({
 			deploymentEnv: target.deploymentEnv,
 			deliveryKey: deliveryKeyForErrorNotification(
 				input.orgId,
@@ -320,26 +417,41 @@ export const planResolveErrorNotifications = (input: {
 	readonly serviceName?: string | undefined
 	readonly totalCount: number
 	readonly deploymentEnvs: ReadonlyArray<string>
+	readonly triggeringScopes?: ReadonlyArray<ErrorNotificationTriggeringScope> | undefined
 	readonly defaultDestinationIds: ReadonlyArray<AlertDestinationId>
 	readonly environmentRoutes: ReadonlyArray<ErrorNotificationEnvironmentRoute>
 	readonly scope?: ErrorNotificationScope | undefined
 }): ReadonlyArray<PlannedErrorNotification> => {
 	const scope = input.scope ?? EMPTY_ERROR_NOTIFICATION_SCOPE
-	if (input.serviceName !== undefined && !matchesServiceScope(input.serviceName, scope)) {
-		return []
-	}
+	const targets: Array<string | null> = []
 	const seen = new Set<string>()
-	const envs: Array<string | null> = []
-	for (const raw of input.deploymentEnvs) {
-		const trimmed = Str.trim(raw)
-		const key = Str.toLowerCase(trimmed)
-		if (seen.has(key)) continue
-		seen.add(key)
-		envs.push(trimmed === "" ? null : trimmed)
+	if (input.triggeringScopes !== undefined && input.triggeringScopes.length > 0) {
+		for (const entry of input.triggeringScopes) {
+			if (!matchesServiceScope(entry.serviceName, scope)) continue
+			const trimmedEnv = Str.trim(entry.deploymentEnv)
+			const deploymentEnv = trimmedEnv === "" ? null : trimmedEnv
+			if (!matchesEnvironmentScope(deploymentEnv, scope)) continue
+			const envKey = Str.toLowerCase(trimmedEnv)
+			if (seen.has(envKey)) continue
+			seen.add(envKey)
+			targets.push(deploymentEnv)
+		}
+	} else {
+		if (input.serviceName !== undefined && !matchesServiceScope(input.serviceName, scope)) {
+			return []
+		}
+		const envs: Array<string | null> = []
+		for (const raw of input.deploymentEnvs) {
+			const trimmed = Str.trim(raw)
+			const key = Str.toLowerCase(trimmed)
+			if (seen.has(key)) continue
+			seen.add(key)
+			envs.push(trimmed === "" ? null : trimmed)
+		}
+		for (const env of envs.length === 0 ? [null] : envs) {
+			if (matchesEnvironmentScope(env, scope)) targets.push(env)
+		}
 	}
-	const targets: ReadonlyArray<string | null> = Arr.filter(envs.length === 0 ? [null] : envs, (env) =>
-		matchesEnvironmentScope(env, scope),
-	)
 
 	return Arr.filter(
 		Arr.map(targets, (deploymentEnv) => ({

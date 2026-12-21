@@ -1,7 +1,7 @@
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
-import { GroupingConfigDocument } from "@maple/domain/http"
+import { ErrorNotificationPolicyDocument, GroupingConfigDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 
 import { GroupingConfig, OrgGroupingRule } from "@maple/domain/tinybird/grouping-rules"
@@ -295,6 +295,47 @@ describe("Error tracking notifications", () => {
 				s.send(Notif.ClickedSave()).expectNone()
 				expect(s.model.validationError).toContain("Exclude environments")
 				expect(s.model.validationField).toBe("excludeEnvironments")
+			}),
+		)
+
+		// preserves literal commas in untouched scope patterns on unrelated edits and round-trips escaped commas when edited
+		await run(
+			Effect.gen(function* () {
+				const withComma = new ErrorNotificationPolicyDocument({
+					...fx.errorNotificationPolicy(),
+					environments: ["prod,canary"],
+				})
+				const s = yield* Story.make(ErrorNotifications, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isKnownMember: true,
+				})
+				s.loaded("policy", withComma)
+				s.loaded("destinations", fx.escalationDestinations())
+				// Unrelated edit: omits untouched scope arrays so saved literal commas are never rewritten
+				s.send(Notif.ChangedSeverity({ value: "critical" }))
+				s.send(Notif.ClickedSave()).expectExact(SaveErrorNotificationPolicy)
+				const unrelatedArgs = argsOf(s)
+				expect(unrelatedArgs).toMatchObject({ request: { severity: "critical" } })
+				expect(unrelatedArgs).not.toMatchObject({ request: { environments: expect.anything() } })
+				expect(unrelatedArgs).not.toMatchObject({
+					request: { excludeEnvironments: expect.anything() },
+				})
+				expect(unrelatedArgs).not.toMatchObject({ request: { serviceNames: expect.anything() } })
+				expect(unrelatedArgs).not.toMatchObject({
+					request: { excludeServiceNames: expect.anything() },
+				})
+				s.resolve(SaveErrorNotificationPolicy, Notif.Saved({ policy: withComma }))
+				s.resolve(ShowToast, Component.noop)
+
+				// Editing the escaped value preserves the literal comma when appending another pattern
+				s.send(Notif.ChangedEnvironments({ value: "prod\\,canary, staging" }))
+				s.send(Notif.ClickedSave()).expectExact(SaveErrorNotificationPolicy)
+				expect(argsOf(s)).toMatchObject({
+					request: { environments: ["prod,canary", "staging"] },
+				})
+				s.resolve(SaveErrorNotificationPolicy, Notif.Saved({ policy: withComma }))
+				s.resolve(ShowToast, Component.noop)
 			}),
 		)
 
