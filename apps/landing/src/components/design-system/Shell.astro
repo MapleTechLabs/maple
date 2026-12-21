@@ -1,4 +1,5 @@
 ---
+import { kbdStyles } from "@maple/views/kit/kbd.styles";
 import Layout from "../../layouts/Layout.astro";
 import SeoHead from "../SeoHead.astro";
 import Icon from "../Icon.astro";
@@ -48,7 +49,7 @@ const description = page?.description ?? "Explore Maple’s colors, typography, 
 				<Icon name="ChevronDownIcon" size={14} class="ml-auto" />
 			</button>
 			<div id="ds-links">
-				<label class="ds-filter"><Icon name="MagnifierIcon" size={15}/><input type="search" aria-label="Filter pages" placeholder="Filter pages" /></label>
+				<label class="ds-filter"><Icon name="MagnifierIcon" size={15}/><input type="search" aria-label="Filter pages" placeholder="Filter pages" aria-keyshortcuts="Meta+k Control+k" /><kbd aria-hidden="true" class:list={[kbdStyles,"whitespace-nowrap"]} data-filter-shortcut>Ctrl K</kbd></label>
 				<a href="/design-system/" aria-current={!page ? "page" : undefined}><Icon name="GridIcon" size={16}/>Overview</a>
 				{sections.map(({label, pages, base}) => (
 					<div>

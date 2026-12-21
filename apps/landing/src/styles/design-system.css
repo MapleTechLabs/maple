@@ -249,6 +249,7 @@
 	outline: 2px solid var(--primary-ink);
 }
 .ds-filter input {
+	flex: 1;
 	min-width: 0;
 	width: 100%;
 	outline: none;
@@ -298,6 +299,9 @@
 	.ds-filter {
 		top: 48px;
 		z-index: 0;
+	}
+	.ds-filter kbd {
+		display: none;
 	}
 	.ds-filter input {
 		font-size: 16px;
@@ -418,6 +422,7 @@
 	align-items: center;
 	justify-content: center;
 	min-height: clamp(220px, 24vw, 320px);
+	border-radius: 0 0 var(--radius-xl-inset) var(--radius-xl-inset);
 	padding: clamp(20px, 4vw, 48px);
 	/* Keep the grid at the edges, clear of text and translucent controls. */
 	background-image:
@@ -441,6 +446,33 @@
 	line-height: 1.65;
 	color: var(--muted-foreground);
 }
+#components {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+}
+#components .ds-directory {
+	grid-column: 1 / -1;
+}
+.ds-kit-source {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--muted-foreground);
+	font-size: 13px;
+}
+@media (hover: hover) {
+	.ds-kit-source:hover {
+		color: var(--foreground);
+	}
+}
+@media (max-width: 420px) {
+	.ds-kit-source {
+		grid-column: 1 / -1;
+		margin-top: 8px;
+		justify-self: start;
+	}
+}
 .ds-directory {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
@@ -451,7 +483,7 @@
 	overflow: clip;
 	min-width: 0;
 	border: 1px solid var(--border);
-	border-radius: var(--radius);
+	border-radius: var(--radius-xl);
 	background: var(--card);
 }
 @media (hover: hover) {
@@ -474,27 +506,92 @@
 #icons {
 	padding-top: 12px;
 }
-.ds-stage summary::-webkit-details-marker {
-	display: none;
+.ds-stage-standalone {
+	border: none;
 }
-.ds-stage details[open] summary svg {
-	transform: rotate(90deg);
+.ds-stage-standalone > div:first-child {
+	padding-inline: 0;
 }
-.ds-stage summary:focus-visible {
-	outline: 2px solid var(--primary-ink);
+.ds-stage-standalone #ds-preview {
+	padding-top: 24px;
+}
+.ds-view-tabs {
+	display: flex;
+	gap: 4px;
+}
+.ds-view-tabs button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	color: var(--muted-foreground);
+	border-radius: var(--radius-md);
+	font-weight: 500;
+}
+.ds-view-tabs button[aria-selected="true"] {
+	background: var(--muted);
+	color: var(--foreground);
+}
+@media (hover: hover) {
+	.ds-view-tabs button:hover {
+		color: var(--foreground);
+	}
+}
+@media (pointer: coarse) {
+	.ds-view-tabs button {
+		min-height: 44px;
+	}
+}
+.ds-source-file + .ds-source-file {
+	border-top: 1px solid var(--border);
+}
+.ds-source-file pre {
+	max-height: min(60dvh, 32rem);
+	overflow: auto;
+	overscroll-behavior: contain;
+	background: var(--card) !important;
+	padding: 16px;
+	font: 13px/1.65 var(--font-mono);
+	tab-size: 2;
+}
+.ds-source-file:last-child pre {
+	border-radius: 0 0 var(--radius-xl-inset) var(--radius-xl-inset);
+}
+.dark .ds-source-file :is(pre, span) {
+	color: var(--shiki-dark) !important;
 }
 
 .ds-specimen {
 	display: grid;
+	background-color: var(--background);
 	place-items: center;
-	height: 112px;
+	height: 138px;
 	background-image: var(--dot-grid);
 	background-size: 16px 16px;
 	border-bottom: 1px solid var(--border);
 }
+.ds-component-sample {
+	pointer-events: none;
+	font: 400 13px/1.45 var(--font-sans);
+	background-image:
+		radial-gradient(ellipse at center, var(--background) 10%, transparent 90%), var(--dot-grid);
+	background-size:
+		100% 100%,
+		16px 16px;
+}
+.ds-entry p {
+	color: var(--muted-foreground);
+	margin-top: 4px;
+	font-size: 13px;
+	line-height: 1.5;
+	text-wrap: pretty;
+}
+.ds-entry > svg {
+	margin-top: 3px;
+}
 .ds-entry {
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: 12px;
 	padding: 16px;
 }

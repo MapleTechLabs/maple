@@ -105,6 +105,36 @@ for (const button of all("[data-copy-example]")) {
 	})
 }
 
+// Copy the actual example sources and the settings needed to reproduce this preview.
+document.querySelector("[data-copy-markdown]")?.addEventListener("click", () => {
+	const source = document.querySelector<HTMLAnchorElement>("[data-kit-source]")
+	const title = document.querySelector(".ds-title h1")?.textContent
+	const description = document.querySelector(".ds-title p")?.textContent
+	const settings = all(".ds-picker").map((picker) => {
+		const name = picker.querySelector("label")?.textContent
+		const value = picker.querySelector('[data-slot="select-value"]')?.textContent
+		return `- ${name} — ${value}`
+	})
+	const notes = all(".ds-notes h2").map(
+		(heading) => `## ${heading.textContent}\n\n${heading.nextElementSibling?.textContent}`,
+	)
+	const files = all(".ds-source-file").map((file) => {
+		const name = file.querySelector("code")?.textContent
+		const code = file.querySelector("pre")?.textContent
+		return [`### ${name}`, "", "```ts", code, "```"].join("\n")
+	})
+	const markdown = [
+		`# ${title}`,
+		description,
+		`[View source](${source?.href})`,
+		...(settings.length > 0 ? ["## Preview settings", settings.join("\n")] : []),
+		...notes,
+		"## Example",
+		...files,
+	].join("\n\n")
+	void copy(markdown, "Markdown")
+})
+
 const index = document.querySelector<HTMLElement>(".ds-index")
 const current = index?.querySelector<HTMLElement>("[aria-current]")
 const menu = document.querySelector<HTMLButtonElement>(".ds-menu")
@@ -118,20 +148,65 @@ function revealCurrent() {
 }
 index?.setAttribute("data-ready", "")
 revealCurrent()
-filter?.addEventListener("input", () => {
-	const query = filter.value.trim().toLowerCase()
+const shortcut = document.querySelector<HTMLElement>("[data-filter-shortcut]")
+if (shortcut && /Mac|iPhone|iPad/.test(navigator.platform)) shortcut.textContent = "Cmd K"
+
+function filterPages() {
+	const query = filter?.value.trim().toLowerCase() ?? ""
 	for (const link of entries) link.hidden = !link.textContent.toLowerCase().includes(query)
 	if (empty) empty.hidden = entries.some((link) => link.hidden === false)
 	if (index) index.scrollTop = 0
+}
+filter?.addEventListener("input", filterPages)
+filter?.addEventListener("keydown", (event) => {
+	if (event.isComposing) return
+	const first = entries.find((link) => link.hidden === false)
+	if (event.key === "Enter" && filter.value.trim()) {
+		event.preventDefault()
+		first?.click()
+	} else if (event.key === "ArrowDown" && first) {
+		event.preventDefault()
+		first.focus()
+	}
 })
 menu?.addEventListener("click", () => {
 	menu.ariaExpanded = String(menu.ariaExpanded !== "true")
 	if (menu.ariaExpanded === "true") revealCurrent()
 })
+let returnFocus: HTMLElement | undefined
 document.addEventListener("keydown", (event) => {
-	if (event.key === "Escape" && menu?.ariaExpanded === "true") {
-		menu.ariaExpanded = "false"
-		menu.focus()
+	if (event.defaultPrevented || event.isComposing || !filter || !menu) return
+	if (
+		(event.metaKey || event.ctrlKey) &&
+		!event.altKey &&
+		!event.shiftKey &&
+		event.key.toLowerCase() === "k"
+	) {
+		if (document.querySelector('[aria-modal="true"], dialog[open]')) return
+		event.preventDefault()
+		if (document.activeElement instanceof HTMLElement && !index?.contains(document.activeElement))
+			returnFocus = document.activeElement
+		if (menu.offsetHeight > 0) menu.ariaExpanded = "true"
+		filter.focus()
+		filter.select()
+		return
+	}
+	if (event.key !== "Escape") return
+	if (
+		menu.ariaExpanded === "true" ||
+		document.activeElement === filter ||
+		(filter.value !== "" && index?.contains(document.activeElement))
+	) {
+		event.preventDefault()
+		filter.value = ""
+		filterPages()
+		revealCurrent()
+		if (menu.ariaExpanded === "true") {
+			menu.ariaExpanded = "false"
+			menu.focus()
+		} else if (returnFocus?.isConnected && returnFocus !== document.body) returnFocus.focus()
+		else filter.blur()
+		returnFocus = undefined
 	}
 })
 document.addEventListener("click", (event) => {

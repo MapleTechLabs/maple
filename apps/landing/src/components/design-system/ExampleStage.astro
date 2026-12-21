@@ -1,0 +1,72 @@
+---
+import { Code } from "astro:components";
+import { buttonVariants } from "@maple/views/kit/button.styles";
+import { codeTheme } from "../../lib/code-theme.mjs";
+import Icon from "../Icon.astro";
+
+interface Props {
+	files: { name: string; code: string }[];
+	standalone: boolean;
+}
+const {files, standalone} = Astro.props;
+const copyButton = buttonVariants({size:"sm",variant:"ghost-muted"});
+---
+
+<div class:list={["ds-stage", {"ds-stage-standalone": standalone}]}>
+	<div class="flex items-center justify-between gap-1 border-b p-2 text-ui">
+		<div class="ds-view-tabs" role="tablist" aria-label="Example view">
+			<button id="ds-preview-tab" role="tab" aria-selected="true" aria-controls="ds-preview">
+				<Icon name="EyeIcon" size={15}/> Preview
+			</button>
+			<button id="ds-code-tab" role="tab" aria-selected="false" aria-controls="ds-source" tabindex="-1">
+				<Icon name="CodeIcon" size={15}/> Code
+			</button>
+		</div>
+		<button class={copyButton} data-copy-example="ds-code" aria-label="Copy example code" title="Copy example code">
+			<Icon name="CopyIcon" /><span class="hidden sm:inline">Copy code</span>
+		</button>
+	</div>
+	<div id="ds-preview" role="tabpanel" aria-labelledby="ds-preview-tab">
+		<slot />
+	</div>
+	<div id="ds-source" role="tabpanel" aria-labelledby="ds-code-tab" hidden>
+		{files.map(({name,code},i) => (
+			<div class="ds-source-file">
+				<div class="flex items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
+					<Icon name="FileCodeIcon" size={14} />
+					<code class="min-w-0 truncate">{name}</code>
+					{i > 0 && <button class:list={[copyButton,"ml-auto"]} data-copy-example="ds-support" aria-label={`Copy ${name}`}>
+						<Icon name="CopyIcon" /> Copy
+					</button>}
+				</div>
+				<Code code={code.trim()} lang="ts" id={i === 0 ? "ds-code" : "ds-support"} themes={{light:"github-light",dark:codeTheme}} />
+			</div>
+		))}
+	</div>
+</div>
+
+<script>
+	const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".ds-view-tabs button"));
+	function showTab(active: HTMLButtonElement) {
+		for (const tab of tabs) {
+			const selected = tab === active;
+			tab.ariaSelected = String(selected);
+			tab.tabIndex = selected ? 0 : -1;
+			const panel = document.getElementById(tab.getAttribute("aria-controls") ?? "");
+			if (panel) panel.hidden = !selected;
+		}
+	}
+	for (const tab of tabs) {
+		tab.addEventListener("click", () => showTab(tab));
+		tab.addEventListener("keydown", (event) => {
+			const next = event.key === "Home" ? tabs.at(0)
+				: event.key === "End" ? tabs.at(-1)
+				: event.key === "ArrowLeft" || event.key === "ArrowRight" ? tabs.find((other) => other !== tab)
+				: undefined;
+			if (!next) return;
+			event.preventDefault();
+			showTab(next);
+			next.focus();
+		});
+	}
+</script>
