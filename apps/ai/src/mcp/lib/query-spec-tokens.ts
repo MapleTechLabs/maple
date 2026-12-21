@@ -278,6 +278,11 @@ const groupByAlias = (
 			value: { group_by: "resource_attribute", attribute_key: COMMIT_SHA_KEY },
 			decision: `group_by: "${token}" read as group_by="resource_attribute" attribute_key="${COMMIT_SHA_KEY}"`,
 		}
+	if (token === "status" && valid.groupBys.includes("status_code"))
+		return {
+			value: { group_by: "status_code" },
+			decision: `group_by: "status" read as group_by="status_code", the span status (Ok, Error, Unset); for HTTP statuses use group_by="attribute" attribute_key="http.response.status_code"`,
+		}
 	// A dotted token is an attribute key (`http.route`, `k8s.pod.name`), never a built-in token.
 	if (Str.includes(".")(token) && valid.groupBys.includes("attribute"))
 		return {

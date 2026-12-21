@@ -182,6 +182,14 @@ it("resolveTokenAliases", () => {
 		expect.soft(resolved).toMatchObject({ group_by: "attribute", attribute_key: "http.route" })
 	}
 
+	// reads status as the span status on traces only
+	expect
+		.soft(resolveTokenAliases({ source: "traces", kind: "breakdown", group_by: "status" }))
+		.toMatchObject({ group_by: "status_code", decisions: [expect.stringContaining("status_code")] })
+	expect
+		.soft(resolveTokenAliases({ source: "logs", kind: "breakdown", group_by: "status" }))
+		.toMatchObject({ group_by: "status", decisions: [] })
+
 	// reads error_count as a count of error spans on traces only
 	expect
 		.soft(resolveTokenAliases({ source: "traces", kind: "timeseries", metric: "error_count" }))
