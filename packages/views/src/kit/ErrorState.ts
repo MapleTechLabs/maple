@@ -196,7 +196,10 @@ export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 				],
 				" ",
 			)
-	const primaryLabel = usesPageReload || isStaleChunk ? "Reload page" : "Try again"
+	const primaryLabel =
+		usesPageReload || (isStaleChunk && secondaryAction?.label !== "Reload page")
+			? "Reload page"
+			: "Try again"
 	// `className` styles the Try again button itself; `Retry`'s styles the button row.
 	const retryButtons = (variant: "ghost" | "outline", className?: string) => {
 		if (!showsRetryButton) return []
