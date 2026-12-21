@@ -1,5 +1,5 @@
 import * as ClickHouseHttp from "@maple-dev/effect-clickhouse-http"
-import { Effect, Order, Redacted, Ref, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Order, Redacted, Ref, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { Base64 } from "effect/encoding"
 import type { HttpClient } from "effect/http"
 import {
@@ -57,7 +57,10 @@ const clickHouseDriverError = (
 					status: error.status,
 					message: READONLY_1_PROFILE_MESSAGE,
 					code: "164",
-					...(error.type === undefined ? undefined : { type: error.type }),
+					...Option.match(Option.fromUndefinedOr(error.type), {
+						onNone: () => undefined,
+						onSome: (type) => ({ type }),
+					}),
 					cause: redactedMessage === error.message ? error : redactedMessage,
 				})
 			}
@@ -66,8 +69,14 @@ const clickHouseDriverError = (
 				reason: "server",
 				status: error.status,
 				message,
-				...(error.code === undefined ? undefined : { code: error.code }),
-				...(error.type === undefined ? undefined : { type: error.type }),
+				...Option.match(Option.fromUndefinedOr(error.code), {
+					onNone: () => undefined,
+					onSome: (code) => ({ code }),
+				}),
+				...Option.match(Option.fromUndefinedOr(error.type), {
+					onNone: () => undefined,
+					onSome: (type) => ({ type }),
+				}),
 				cause: message === error.message ? error : message,
 			})
 		}
@@ -182,7 +191,10 @@ export const createClickHouseSqlClient = (
 					client.query({
 						sql: statement.text,
 						...(options?.responseLimits ? { limits: options.responseLimits } : undefined),
-						...(settings === undefined ? undefined : { settings }),
+						...Option.match(Option.fromUndefinedOr(settings), {
+							onNone: () => undefined,
+							onSome: (settings) => ({ settings }),
+						}),
 					})
 				const limits = options?.readOnly?.settings
 				const cancelOnClientClose = BackendDialect[config.kind].cancelOnClientClose

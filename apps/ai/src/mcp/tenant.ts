@@ -1,4 +1,4 @@
-import { Context } from "effect"
+import { Context, Option } from "effect"
 import { CurrentTenant, type TenantContext } from "@maple/domain/http"
 
 /** The tenant every MCP tool call runs under, provided per call by the executor. */
@@ -13,10 +13,19 @@ export const toRequestTenantSchema = (tenant: TenantContext): CurrentTenant.Tena
 		userId: tenant.userId,
 		roles: tenant.roles,
 		permissions: tenant.permissions,
-		...(tenant.namespaces !== undefined ? { namespaces: tenant.namespaces } : undefined),
+		...Option.match(Option.fromUndefinedOr(tenant.namespaces), {
+			onNone: () => undefined,
+			onSome: (namespaces) => ({ namespaces }),
+		}),
 		authMode: tenant.authMode,
-		...(tenant.scopes !== undefined ? { scopes: tenant.scopes } : undefined),
-		...(tenant.impersonation !== undefined ? { impersonation: tenant.impersonation } : undefined),
+		...Option.match(Option.fromUndefinedOr(tenant.scopes), {
+			onNone: () => undefined,
+			onSome: (scopes) => ({ scopes }),
+		}),
+		...Option.match(Option.fromUndefinedOr(tenant.impersonation), {
+			onNone: () => undefined,
+			onSome: (impersonation) => ({ impersonation }),
+		}),
 	})
 
 /**

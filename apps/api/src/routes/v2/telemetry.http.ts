@@ -1,4 +1,5 @@
 import { timestampMs } from "@maple/backend-platform/time"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MetricName, QueryEngineResultMismatchError } from "@maple/domain/http"
 import {
@@ -322,14 +323,22 @@ const attributeFilters = (
 		  }>
 		| undefined,
 ) =>
-	filters === undefined
-		? undefined
-		: Arr.map(filters, (filter) => ({
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(filters), (filters) =>
+			Arr.map(filters, (filter) => ({
 				key: filter.key,
-				...(filter.value !== undefined ? { value: String(filter.value) } : undefined),
+				...Option.match(Option.fromUndefinedOr(filter.value), {
+					onNone: () => undefined,
+					onSome: (value) => ({ value: String(value) }),
+				}),
 				mode: filter.operator,
-				...(filter.negated !== undefined ? { negated: filter.negated } : undefined),
-			}))
+				...Option.match(Option.fromUndefinedOr(filter.negated), {
+					onNone: () => undefined,
+					onSome: (negated) => ({ negated }),
+				}),
+			})),
+		),
+	)
 
 const traceFilters = (filters: V2TraceFilters | undefined, groupByAttributeKey?: string) => {
 	if (!filters && !groupByAttributeKey) return undefined
@@ -365,16 +374,40 @@ const logFilters = (filters: V2LogFilters | undefined) => {
 	const attributes = attributeFilters(filters.attributes)
 	const resourceAttributes = attributeFilters(filters.resource_attributes)
 	return {
-		...(filters.service_name === undefined ? undefined : { serviceName: filters.service_name }),
-		...(filters.severity === undefined ? undefined : { severity: filters.severity }),
-		...(filters.minimum_severity === undefined ? undefined : { minSeverity: filters.minimum_severity }),
-		...(filters.trace_id === undefined ? undefined : { traceId: filters.trace_id }),
-		...(filters.span_id === undefined ? undefined : { spanId: filters.span_id }),
-		...(filters.body_search === undefined ? undefined : { search: filters.body_search }),
+		...Option.match(Option.fromUndefinedOr(filters.service_name), {
+			onNone: () => undefined,
+			onSome: (service_name) => ({ serviceName: service_name }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.severity), {
+			onNone: () => undefined,
+			onSome: (severity) => ({ severity }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.minimum_severity), {
+			onNone: () => undefined,
+			onSome: (minimum_severity) => ({ minSeverity: minimum_severity }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.trace_id), {
+			onNone: () => undefined,
+			onSome: (trace_id) => ({ traceId: trace_id }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.span_id), {
+			onNone: () => undefined,
+			onSome: (span_id) => ({ spanId: span_id }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.body_search), {
+			onNone: () => undefined,
+			onSome: (body_search) => ({ search: body_search }),
+		}),
 		...(filters.deployment_environment ? { environments: [filters.deployment_environment] } : undefined),
 		...(filters.service_namespace ? { namespaces: [filters.service_namespace] } : undefined),
-		...(attributes === undefined ? undefined : { attributeFilters: attributes }),
-		...(resourceAttributes === undefined ? undefined : { resourceAttributeFilters: resourceAttributes }),
+		...Option.match(Option.fromUndefinedOr(attributes), {
+			onNone: () => undefined,
+			onSome: (attributes) => ({ attributeFilters: attributes }),
+		}),
+		...Option.match(Option.fromUndefinedOr(resourceAttributes), {
+			onNone: () => undefined,
+			onSome: (resourceAttributes) => ({ resourceAttributeFilters: resourceAttributes }),
+		}),
 	}
 }
 
@@ -472,48 +505,67 @@ export const HttpV2TracesLive = HttpApiBuilder.group(MapleApiV2, "traces", (hand
 					const rows = yield* telemetry.searchTraces(
 						tenant,
 						{
-							...(filters?.service_name === undefined
-								? undefined
-								: { serviceName: filters?.service_name }),
-							...(filters?.span_name === undefined
-								? undefined
-								: { spanName: filters?.span_name }),
-							...(filters?.status_code === undefined
-								? undefined
-								: { statusCode: filters?.status_code }),
-							...(filters?.has_error === undefined
-								? undefined
-								: { hasError: filters?.has_error }),
-							...(filters?.min_duration_ms === undefined
-								? undefined
-								: { minDurationMs: filters?.min_duration_ms }),
-							...(filters?.max_duration_ms === undefined
-								? undefined
-								: { maxDurationMs: filters?.max_duration_ms }),
-							...(filters?.http_method === undefined
-								? undefined
-								: { httpMethod: filters?.http_method }),
-							...(filters?.http_route === undefined
-								? undefined
-								: { httpRoute: filters?.http_route }),
-							...(filters?.http_status_code === undefined
-								? undefined
-								: { httpStatusCode: filters?.http_status_code }),
-							...(filters?.deployment_environment === undefined
-								? undefined
-								: { deploymentEnv: filters?.deployment_environment }),
-							...(filters?.service_namespace === undefined
-								? undefined
-								: { namespace: filters?.service_namespace }),
-							...(filters?.span_scope === undefined
-								? undefined
-								: { spanScope: filters?.span_scope }),
-							...(internalFilters?.attributeFilters === undefined
-								? undefined
-								: { attributeFilters: internalFilters?.attributeFilters }),
-							...(internalFilters?.resourceAttributeFilters === undefined
-								? undefined
-								: { resourceAttributeFilters: internalFilters?.resourceAttributeFilters }),
+							...Option.match(Option.fromUndefinedOr(filters?.service_name), {
+								onNone: () => undefined,
+								onSome: (service_name) => ({ serviceName: service_name }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.span_name), {
+								onNone: () => undefined,
+								onSome: (span_name) => ({ spanName: span_name }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.status_code), {
+								onNone: () => undefined,
+								onSome: (status_code) => ({ statusCode: status_code }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.has_error), {
+								onNone: () => undefined,
+								onSome: (has_error) => ({ hasError: has_error }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.min_duration_ms), {
+								onNone: () => undefined,
+								onSome: (min_duration_ms) => ({ minDurationMs: min_duration_ms }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.max_duration_ms), {
+								onNone: () => undefined,
+								onSome: (max_duration_ms) => ({ maxDurationMs: max_duration_ms }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.http_method), {
+								onNone: () => undefined,
+								onSome: (http_method) => ({ httpMethod: http_method }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.http_route), {
+								onNone: () => undefined,
+								onSome: (http_route) => ({ httpRoute: http_route }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.http_status_code), {
+								onNone: () => undefined,
+								onSome: (http_status_code) => ({ httpStatusCode: http_status_code }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.deployment_environment), {
+								onNone: () => undefined,
+								onSome: (deployment_environment) => ({
+									deploymentEnv: deployment_environment,
+								}),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.service_namespace), {
+								onNone: () => undefined,
+								onSome: (service_namespace) => ({ namespace: service_namespace }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters?.span_scope), {
+								onNone: () => undefined,
+								onSome: (span_scope) => ({ spanScope: span_scope }),
+							}),
+							...Option.match(Option.fromUndefinedOr(internalFilters?.attributeFilters), {
+								onNone: () => undefined,
+								onSome: (attributeFilters) => ({ attributeFilters }),
+							}),
+							...Option.match(
+								Option.fromUndefinedOr(internalFilters?.resourceAttributeFilters),
+								{
+									onNone: () => undefined,
+									onSome: (resourceAttributeFilters) => ({ resourceAttributeFilters }),
+								},
+							),
 							limit: Num.increment(limit),
 							...(cursorParts
 								? Option.getOrUndefined(
@@ -854,13 +906,18 @@ export const HttpV2MetricsLive = HttpApiBuilder.group(MapleApiV2, "metrics", (ha
 							.listMetrics(
 								tenant,
 								{
-									...(query.service_name === undefined
-										? undefined
-										: { serviceName: query.service_name }),
-									...(query.metric_type === undefined
-										? undefined
-										: { metricType: query.metric_type }),
-									...(query.search === undefined ? undefined : { search: query.search }),
+									...Option.match(Option.fromUndefinedOr(query.service_name), {
+										onNone: () => undefined,
+										onSome: (service_name) => ({ serviceName: service_name }),
+									}),
+									...Option.match(Option.fromUndefinedOr(query.metric_type), {
+										onNone: () => undefined,
+										onSome: (metric_type) => ({ metricType: metric_type }),
+									}),
+									...Option.match(Option.fromUndefinedOr(query.search), {
+										onNone: () => undefined,
+										onSome: (search) => ({ search }),
+									}),
 									limit,
 									offset,
 								},
@@ -1124,22 +1181,30 @@ export const HttpV2ServicesLive = HttpApiBuilder.group(MapleApiV2, "services", (
 							tenant,
 							parseWarehouseDateTime(query.start_time),
 							{
-								...(query.deployment_environment === undefined
-									? undefined
-									: { deploymentEnvironment: query.deployment_environment }),
-								...(query.service_namespace === undefined
-									? undefined
-									: { serviceNamespace: query.service_namespace }),
+								...Option.match(Option.fromUndefinedOr(query.deployment_environment), {
+									onNone: () => undefined,
+									onSome: (deployment_environment) => ({
+										deploymentEnvironment: deployment_environment,
+									}),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.service_namespace), {
+									onNone: () => undefined,
+									onSome: (service_namespace) => ({ serviceNamespace: service_namespace }),
+								}),
 							},
 						)
 						const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 							execute(tenant, window, baselines, {
-								...(query.deployment_environment === undefined
-									? undefined
-									: { deploymentEnvironment: query.deployment_environment }),
-								...(query.service_namespace === undefined
-									? undefined
-									: { serviceNamespace: query.service_namespace }),
+								...Option.match(Option.fromUndefinedOr(query.deployment_environment), {
+									onNone: () => undefined,
+									onSome: (deployment_environment) => ({
+										deploymentEnvironment: deployment_environment,
+									}),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.service_namespace), {
+									onNone: () => undefined,
+									onSome: (service_namespace) => ({ serviceNamespace: service_namespace }),
+								}),
 								limit,
 								offset,
 							}),
@@ -1202,34 +1267,35 @@ export const HttpV2ServicesLive = HttpApiBuilder.group(MapleApiV2, "services", (
 										)
 						// The comparison stops where the current window's first hour starts, so the two
 						// never count the same hour; it can come out shorter, or empty.
-						const previousHours =
-							previousBounds === undefined
-								? undefined
-								: (() => {
-										const widened = serviceHealthSnapshotHours(
-											previousBounds.startTime,
-											previousBounds.endTime,
-										)
-										const endMs = Num.ReducerMax.combine(
-											widened.startMs,
-											Num.ReducerMin.combine(widened.endMs, hours.startMs),
-										)
-										return {
-											startMs: widened.startMs,
-											endMs,
-											seconds: Num.divideUnsafe(
-												Num.subtract(endMs, widened.startMs),
-												1000,
-											),
-										}
-									})()
+						const previousHours = Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(previousBounds), (previousBounds) =>
+								(() => {
+									const widened = serviceHealthSnapshotHours(
+										previousBounds.startTime,
+										previousBounds.endTime,
+									)
+									const endMs = Num.ReducerMax.combine(
+										widened.startMs,
+										Num.ReducerMin.combine(widened.endMs, hours.startMs),
+									)
+									return {
+										startMs: widened.startMs,
+										endMs,
+										seconds: Num.divideUnsafe(Num.subtract(endMs, widened.startMs), 1000),
+									}
+								})(),
+							),
+						)
 
 						// The baseline the dashboard judges latency by: trailing 7 days before the window.
 						const baselines = telemetry
 							.serviceBaselineRows(tenant, parseWarehouseDateTime(window.startTime), {
-								...(payload.deployment_environment === undefined
-									? undefined
-									: { deploymentEnvironment: payload.deployment_environment }),
+								...Option.match(Option.fromUndefinedOr(payload.deployment_environment), {
+									onNone: () => undefined,
+									onSome: (deployment_environment) => ({
+										deploymentEnvironment: deployment_environment,
+									}),
+								}),
 							})
 							.pipe(Effect.map(baselineByServiceEnvironment))
 
@@ -1394,7 +1460,7 @@ export const HttpV2ServicesLive = HttpApiBuilder.group(MapleApiV2, "services", (
 									? toOverviewPoints(response.result.data)
 									: [],
 							),
-							Effect.catchCause((cause) =>
+							Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 								Effect.as(
 									Effect.logWarning("v2 service overview timeseries read failed", cause),
 									null,
@@ -1416,7 +1482,7 @@ export const HttpV2ServicesLive = HttpApiBuilder.group(MapleApiV2, "services", (
 							)
 							.pipe(
 								Effect.map((rows) => Arr.map(rows, toOperation)),
-								Effect.catchCause((cause) =>
+								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 									Effect.as(
 										Effect.logWarning(
 											"v2 service overview operations read failed",
@@ -1525,12 +1591,14 @@ export const HttpV2ServiceMapLive = HttpApiBuilder.group(MapleApiV2, "serviceMap
 				const rows = yield* telemetry.serviceMap(
 					tenant,
 					{
-						...(query.service_name === undefined
-							? undefined
-							: { serviceName: query.service_name }),
-						...(query.deployment_environment === undefined
-							? undefined
-							: { deploymentEnv: query.deployment_environment }),
+						...Option.match(Option.fromUndefinedOr(query.service_name), {
+							onNone: () => undefined,
+							onSome: (service_name) => ({ serviceName: service_name }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.deployment_environment), {
+							onNone: () => undefined,
+							onSome: (deployment_environment) => ({ deploymentEnv: deployment_environment }),
+						}),
 					},
 					window,
 				)

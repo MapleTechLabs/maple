@@ -57,7 +57,7 @@ import { ApiV2RateLimiter, shareOgRateLimitKey } from "@maple/backend-core/auth/
 import { ShareRateLimiter } from "@maple/backend-core/auth/ShareRateLimiter"
 import { readChartSeries } from "@maple/backend-alerting/alert-chart-series"
 import { chatChartFrom, chatChartSession } from "@maple/backend-notifications/chat/chat-chart"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
@@ -319,13 +319,17 @@ export const HttpV2SharePublicLive = HttpApiBuilder.group(MapleApiV2, "sharePubl
 						requests: Arr.map(payload.requests, (request) => ({
 							widgetId: request.widgetId,
 							source: request.source ?? "primary",
-							...(request.maxDataPoints === undefined
-								? undefined
-								: { maxDataPoints: request.maxDataPoints }),
+							...Option.match(Option.fromUndefinedOr(request.maxDataPoints), {
+								onNone: () => undefined,
+								onSome: (maxDataPoints) => ({ maxDataPoints }),
+							}),
 						})),
 						window: payload.timeRange,
 						variableValues: payload.variableValues ?? {},
-						...(share.widgetId === undefined ? undefined : { onlyWidgetId: share.widgetId }),
+						...Option.match(Option.fromUndefinedOr(share.widgetId), {
+							onNone: () => undefined,
+							onSome: (widgetId) => ({ onlyWidgetId: widgetId }),
+						}),
 						// Minting a share already required reading all of its telemetry, and stored
 						// SQL is only written by a caller that can (see the dashboards write routes).
 						canRead: () => true,
@@ -423,7 +427,7 @@ export const HttpV2SharePublicLive = HttpApiBuilder.group(MapleApiV2, "sharePubl
 					const messages = yield* session
 						.history()
 						.pipe(
-							Effect.catchCause((cause) =>
+							Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 								Effect.logWarning("Chat chart transcript unavailable").pipe(
 									Effect.annotateLogs({ cause: summarizeCause(cause) }),
 									Effect.andThen(notFound),

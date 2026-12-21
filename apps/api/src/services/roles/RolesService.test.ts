@@ -162,7 +162,10 @@ const recordingRevocation = () => {
 				demoted.push({
 					userId,
 					grants,
-					...(namespaces === undefined ? undefined : { namespaces }),
+					...Option.match(Option.fromUndefinedOr(namespaces), {
+						onNone: () => undefined,
+						onSome: (namespaces) => ({ namespaces }),
+					}),
 				})
 				return Effect.succeed({
 					apiKeysRevoked: 0,

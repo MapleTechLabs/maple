@@ -7,12 +7,7 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { pluralize } from "@maple/ui/lib/format"
 import { Array as Arr, Option } from "effect"
-import {
-	formatShiftEdge,
-	formatUntil,
-	newScheduleHref,
-	scheduleHref,
-} from "../model/shared/oncall-schedules"
+import { formatShiftEdge, formatUntil, newScheduleHref, scheduleHref } from "../model/shared/oncall-schedules"
 import { memberImageOf, memberName } from "../model/shared/org-members"
 import { coverageGapsText, departedText } from "../model/shared/schedule-health"
 import { HubMessage as Message } from "./messages"

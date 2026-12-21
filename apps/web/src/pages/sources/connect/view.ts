@@ -4,6 +4,7 @@ import * as Policy from "@maple/domain/policy"
 import type { V2Source } from "@maple/domain/http/v2"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { PageTitle } from "@maple/views/kit/PageLayout"
 import { Skeleton } from "@maple/views/kit/Skeleton"
@@ -15,6 +16,7 @@ import { sourceHref } from "../model/kit/shared"
 import type { DataIntegration } from "../../../route/data-integrations"
 import { AppRoute, hrefOf } from "../../../route"
 import { DashboardPage } from "../../../kit/DashboardPage"
+import { failureOf } from "../../../queries/result"
 import { statusesOf } from "../../integrations/statuses"
 import { ConnectFlowHost, ConnectFlowHostEvents } from "./ConnectFlowHost"
 import {
@@ -197,10 +199,18 @@ const Cancel = (h: H) => LinkButton(h, { href: SOURCES_HREF, size: "sm", variant
 
 export const ConnectView = (h: H, props: ConnectProps, model: ConnectModel, queries: ConnectQueries) => {
 	const grants = grantsOrNull(props, queries)
+	const grantsFailure =
+		props.context.requiresSession && props.host !== "drawer" ? failureOf(queries.grants) : null
 	const isRefused = grants !== null && !Policy.can(grants, "sources:manage")
 	const body =
 		grants === null
-			? Skeleton(h, { className: "h-48 w-full" })
+			? grantsFailure !== null
+				? ErrorState(h, {
+						failure: grantsFailure,
+						title: "Couldn't check your permissions",
+						onRetry: Msg.ClickedRetryGrants(),
+					})
+				: Skeleton(h, { className: "h-48 w-full" })
 			: isRefused
 				? NotPermitted(h)
 				: StepBody(h, props, model, queries)

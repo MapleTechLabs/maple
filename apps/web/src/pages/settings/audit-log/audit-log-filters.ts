@@ -1,7 +1,7 @@
 import { auditActionLabel, auditResourceLabel } from "@maple/domain/audit-actions"
 import type { AuditActorType, AuditOutcome } from "@maple/domain/http"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, String as Str } from "effect"
 
 export interface AuditLogSearch {
 	readonly range?: string | undefined
@@ -87,7 +87,7 @@ export const auditLogKindOf = (filters: AuditLogFilters): AuditLogKind => filter
 
 // The API takes explicit-UTC ISO timestamps only; anything else would be a 400.
 const isIsoTimestamp = (value: string | undefined): value is string =>
-	value !== undefined && /^\d{4}-\d{2}-\d{2}T.+Z$/.test(value) && !Number.isNaN(Date.parse(value))
+	value !== undefined && /^\d{4}-\d{2}-\d{2}T.+Z$/.test(value) && Option.isSome(DateTime.make(value))
 
 // Actor ids the app writes: Clerk `user_…`, public `key_…` and `actor_…` ids (base58 bodies).
 const isActorId = (value: string | undefined): value is string =>

@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Order, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Order, Schema, Array as Arr, Option } from "effect"
 import { SearchConsoleLandingPagesRequest } from "@maple/domain/http"
 import { SearchConsolePagesOutput, SearchConsoleToolSort } from "@maple/domain/mcp-outputs"
 import type { McpToolRegistrar } from "./types"
@@ -80,9 +80,10 @@ export function registerSearchConsolePagesTool(server: McpToolRegistrar) {
 						sortBy: sort,
 						// One extra row says whether more exist.
 						limit: Num.increment(params.limit),
-						...(params.conversion_event === undefined
-							? undefined
-							: { conversionEvent: params.conversion_event }),
+						...Option.match(Option.fromUndefinedOr(params.conversion_event), {
+							onNone: () => undefined,
+							onSome: (conversion_event) => ({ conversionEvent: conversion_event }),
+						}),
 					}),
 				)
 				.pipe(Effect.catchTags(searchConsoleReadHandlers(TOOL)))
@@ -92,9 +93,10 @@ export function registerSearchConsolePagesTool(server: McpToolRegistrar) {
 				site: site.state,
 				timeRange: { start: st, end: et },
 				sort,
-				...(params.conversion_event === undefined
-					? undefined
-					: { conversionEvent: params.conversion_event }),
+				...Option.match(Option.fromUndefinedOr(params.conversion_event), {
+					onNone: () => undefined,
+					onSome: (conversion_event) => ({ conversionEvent: conversion_event }),
+				}),
 				complete: coverage.current,
 				pages: pages.slice(0, params.limit),
 				truncated: pages.length > params.limit,

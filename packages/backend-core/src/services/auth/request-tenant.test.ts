@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { CachePartition } from "@maple/cache"
 import { CurrentTenant, OrgId, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Effect, Fiber, Schema } from "effect"
+import { Effect, Fiber, Schema, Option } from "effect"
 import { CurrentDataScope } from "@maple/backend-core/warehouse/data-scope"
 import { provideRequestTenant } from "./request-tenant"
 
@@ -12,7 +12,10 @@ const tenant = (permissions: ReadonlyArray<Policy.Permission>, namespaces?: Read
 		userId: Schema.decodeSync(UserId)("user_request"),
 		roles: [],
 		permissions,
-		...(namespaces === undefined ? undefined : { namespaces }),
+		...Option.match(Option.fromUndefinedOr(namespaces), {
+			onNone: () => undefined,
+			onSome: (namespaces) => ({ namespaces }),
+		}),
 		authMode: "clerk",
 	})
 

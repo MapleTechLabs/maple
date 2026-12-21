@@ -1,5 +1,6 @@
 import type { OrgId } from "@maple/primitives"
 import { Effect } from "effect"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import type { OrganizationServiceApi } from "@maple/backend-core/org/OrganizationService"
 
 /**
@@ -9,7 +10,7 @@ import type { OrganizationServiceApi } from "@maple/backend-core/org/Organizatio
 export const readOrgCreatedAt = (organizations: OrganizationServiceApi, orgId: OrgId) =>
 	organizations.retrieve(orgId).pipe(
 		Effect.map((org) => org.createdAtMs),
-		Effect.catchCause((cause) =>
+		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 			Effect.logWarning("Could not read the org's creation time").pipe(
 				Effect.annotateLogs({ orgId, cause }),
 				Effect.as<number | null>(null),

@@ -179,7 +179,13 @@ const truncate = (raw: string | null | undefined): string | null => {
 /** Many advisories carry no summary, only details: their first sentence stands in, capped. */
 const summaryOf = (vuln: OsvVuln): string | null =>
 	truncate(
-		vuln.summary ?? (vuln.details === undefined ? undefined : Str.split(vuln.details, /(?<=\.)\s/)[0]),
+		vuln.summary ??
+			Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(vuln.details),
+					(details) => Str.split(details, /(?<=\.)\s/)[0],
+				),
+			),
 	)
 
 const toAdvisory = (vuln: OsvVuln, version: string): RuntimeAdvisory => {

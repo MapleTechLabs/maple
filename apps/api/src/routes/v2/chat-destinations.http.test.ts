@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
@@ -184,7 +184,10 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "chat-dest",
-					...(metadataJson === undefined ? undefined : { metadataJson }),
+					...Option.match(Option.fromUndefinedOr(metadataJson), {
+						onNone: () => undefined,
+						onSome: (metadataJson) => ({ metadataJson }),
+					}),
 				})
 			}),
 		)
@@ -201,10 +204,16 @@ const makeHarness = (
 				method,
 				headers: {
 					authorization: `Bearer ${token}`,
-					...(forwardedHost === undefined ? undefined : { "x-forwarded-host": forwardedHost }),
+					...Option.match(Option.fromUndefinedOr(forwardedHost), {
+						onNone: () => undefined,
+						onSome: (forwardedHost) => ({ "x-forwarded-host": forwardedHost }),
+					}),
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

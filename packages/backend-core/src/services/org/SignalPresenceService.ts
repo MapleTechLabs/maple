@@ -18,6 +18,7 @@
 
 import { ONBOARDING_TEST_TRACE_SERVICE } from "@maple/domain/onboarding-checklist"
 import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import type { TenantContext } from "@maple/domain/http"
@@ -131,7 +132,7 @@ const make: Effect.Effect<SignalPresenceServiceApi, never, WarehouseQueryService
 			.compiledQuery(tenant, compiled, { profile: "discovery", context: "signalPresence" })
 			.pipe(
 				Effect.asSome,
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning("Signal presence unavailable — warehouse read failed").pipe(
 						Effect.annotateLogs({ orgId: tenant.orgId, cause }),
 						Effect.as(Option.none()),

@@ -19,7 +19,7 @@ import {
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 import { edgeCondition, hourGrain, utcInteriorConditions } from "@maple/query-engine/ch/rollup-splice"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Array as Arr, String as Str } from "effect"
 
 /** Both metrics tables declare the columns read here alike. */
 type MetricsAccessor =
@@ -162,11 +162,11 @@ export function awsInfraMetricsSQL(kind: AwsInfraKindId, tier: AwsMetricsTier) {
 
 /** How many buckets a window spans, counting the partial ones at either end. */
 export const awsInfraBucketCount = (startTime: string, endTime: string, bucketSeconds: number) => {
+	const start = DateTime.make(`${Str.replace(" ", "T")(startTime)}Z`)
+	const end = DateTime.make(`${Str.replace(" ", "T")(endTime)}Z`)
+	if (Option.isNone(start) || Option.isNone(end)) return 1
 	const seconds = Num.divideUnsafe(
-		Num.subtract(
-			Date.parse(`${Str.replace(" ", "T")(endTime)}Z`),
-			Date.parse(`${Str.replace(" ", "T")(startTime)}Z`),
-		),
+		Num.subtract(end.value.epochMilliseconds, start.value.epochMilliseconds),
 		1000,
 	)
 	return Number.isFinite(seconds) && seconds > 0

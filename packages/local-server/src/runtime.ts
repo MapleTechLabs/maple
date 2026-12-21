@@ -246,9 +246,15 @@ const acquireLocal = (options: LocalOptions, portChoice: PortChoice) =>
 			corsOrigin: ui.origin,
 			port,
 			dataDir,
-			...(configFile === undefined ? undefined : { configFile }),
+			...Option.match(Option.fromUndefinedOr(configFile), {
+				onNone: () => undefined,
+				onSome: (configFile) => ({ configFile }),
+			}),
 			auth: NO_REMOTE_AUTH,
-			...(assets === undefined ? undefined : { assets }),
+			...Option.match(Option.fromUndefinedOr(assets), {
+				onNone: () => undefined,
+				onSome: (assets) => ({ assets }),
+			}),
 		})
 		const endpoint = serverUrl(HOSTNAME, boundPort)
 		// How a second `alchemy dev` of the same stack finds this server (and `maple status` too).

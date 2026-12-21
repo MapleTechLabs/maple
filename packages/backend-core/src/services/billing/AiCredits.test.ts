@@ -23,7 +23,10 @@ const customer = (balances: Record<string, unknown>, spendLimits?: ReadonlyArray
 		id: "org_a",
 		subscriptions: [{ planId: "startup", status: "active" }],
 		balances,
-		...(spendLimits === undefined ? undefined : { billingControls: { spendLimits } }),
+		...Option.match(Option.fromUndefinedOr(spendLimits), {
+			onNone: () => undefined,
+			onSome: (spendLimits) => ({ billingControls: { spendLimits } }),
+		}),
 	})
 
 const withoutBalances = Schema.decodeSync(BillingCustomer)({

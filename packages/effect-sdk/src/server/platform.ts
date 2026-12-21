@@ -286,7 +286,10 @@ export const platformAttributesFrom = (input: DetectInput): PlatformAttributes =
 			Option.map(decodeArch(input.globals), (g) => g.process.arch),
 			() => "",
 		),
-		...(runtimeVersion === undefined ? undefined : { runtimeVersion }),
+		...Option.match(Option.fromUndefinedOr(runtimeVersion), {
+			onNone: () => undefined,
+			onSome: (runtimeVersion) => ({ runtimeVersion }),
+		}),
 		env,
 	})
 }

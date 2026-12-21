@@ -12,7 +12,7 @@ import {
 	V2ParameterInvalid,
 	type V2IngestRule,
 } from "@maple/domain/http/v2"
-import { Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr, Option } from "effect"
 import { timestampMs } from "@maple/backend-platform/time"
 import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
@@ -230,8 +230,14 @@ export const HttpV2IngestRulesLive = HttpApiBuilder.group(MapleApiV2, "ingestRul
 					yield* requireRuleWrite(tenant)
 					const created = yield* service.create(tenant.orgId, {
 						name: payload.name,
-						...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
-						...(payload.position === undefined ? undefined : { position: payload.position }),
+						...Option.match(Option.fromUndefinedOr(payload.enabled), {
+							onNone: () => undefined,
+							onSome: (enabled) => ({ enabled }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.position), {
+							onNone: () => undefined,
+							onSome: (position) => ({ position }),
+						}),
 						spec: {
 							signals: payload.signals,
 							conditions: payload.conditions ?? [],

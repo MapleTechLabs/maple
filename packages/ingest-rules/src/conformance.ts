@@ -76,9 +76,11 @@ const toJson = (value: AttrValue): Json => {
 const mapJson = (map: AttrMap): Json =>
 	Rec.fromEntries(Arr.map(Rec.toEntries(map), ([k, v]) => [k, toJson(v)]))
 const eventsJson = (record: RuleRecord) =>
-	record.events === undefined
-		? undefined
-		: Arr.map(record.events, (event) => ({ name: event.name, attributes: mapJson(event.attributes) }))
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(record.events), (events) =>
+			Arr.map(events, (event) => ({ name: event.name, attributes: mapJson(event.attributes) })),
+		),
+	)
 
 export const toRecord = (input: unknown): RuleRecord => {
 	const fixture = decodeRecord(input)
@@ -87,7 +89,7 @@ export const toRecord = (input: unknown): RuleRecord => {
 		resource: toMap(fixture.resource),
 		attributes: toMap(fixture.attributes),
 		name: fixture.name,
-		body: fixture.body === undefined ? undefined : toValue(fixture.body),
+		body: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(fixture.body), toValue)),
 		severityNumber: fixture.severityNumber,
 		severityText: fixture.severityText,
 		traceId: fixture.traceId,
@@ -95,14 +97,15 @@ export const toRecord = (input: unknown): RuleRecord => {
 		spanKind: fixture.spanKind,
 		spanStatus: fixture.spanStatus,
 		statusMessage: fixture.statusMessage,
-		timeUnixNano: fixture.timeUnixNano === undefined ? undefined : BigInt(fixture.timeUnixNano),
-		events:
-			fixture.events === undefined
-				? undefined
-				: Arr.map(fixture.events, (event) => ({
-						name: event.name,
-						attributes: toMap(event.attributes),
-					})),
+		timeUnixNano: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(fixture.timeUnixNano), BigInt)),
+		events: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(fixture.events), (events) =>
+				Arr.map(events, (event) => ({
+					name: event.name,
+					attributes: toMap(event.attributes),
+				})),
+			),
+		),
 	}
 }
 
@@ -126,7 +129,7 @@ export const outcomeJson = (record: RuleRecord, input?: RuleRecord): Schema.Json
 		["dropped", false],
 		["resource", mapJson(record.resource)],
 		["attributes", mapJson(record.attributes)],
-		["body", record.body === undefined ? undefined : toJson(record.body)],
+		["body", Option.getOrUndefined(Option.map(Option.fromUndefinedOr(record.body), toJson))],
 		["events", eventsJson(record)],
 		["statusMessage", record.statusMessage],
 		[

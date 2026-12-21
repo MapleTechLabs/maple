@@ -1,5 +1,4 @@
 import { Layer } from "effect"
-import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { AiEvaluationReadService } from "./services/ai-evaluations/AiEvaluationReadService"
 import { SessionCheckScoresService } from "./services/ai-evaluations/SessionCheckScoresService"
 import { AiSessionReadService } from "./services/ai-sessions/AiSessionReadService"
@@ -24,10 +23,10 @@ export const ObservabilityServicesLive = Layer.mergeAll(
 	SessionReplayReadService.layer,
 	UsersReadService.layer,
 	McpReadService.layer,
-	DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
-	AiSessionReadService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
-	AiEvaluationReadService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
-	SessionCheckScoresService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
+	DeploymentsService.layer,
+	AiSessionReadService.layer,
+	AiEvaluationReadService.layer,
+	SessionCheckScoresService.layer,
 	DigestService.layer,
 	WebAnalyticsDigestService.layer,
 	AgentFeedbackService.layer,

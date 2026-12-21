@@ -121,16 +121,21 @@ const proof = async (key: DeviceKey, options: ProofOptions) => {
 	const header = b64url(JSON.stringify({ typ: "dpop+jwt", alg: "ES256", jwk: key.jwk, ...options.header }))
 	const ath =
 		options.ath ??
-		(options.accessToken === undefined
-			? undefined
-			: b64url(createHash("sha256").update(options.accessToken).digest()))
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(options.accessToken), (accessToken) =>
+				b64url(createHash("sha256").update(accessToken).digest()),
+			),
+		)
 	const payload = b64url(
 		JSON.stringify({
 			jti: options.jti ?? randomUUID(),
 			htm: options.htm,
 			htu: options.htu,
 			iat: options.iat ?? Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000),
-			...(ath === undefined ? undefined : { ath }),
+			...Option.match(Option.fromUndefinedOr(ath), {
+				onNone: () => undefined,
+				onSome: (ath) => ({ ath }),
+			}),
 		}),
 	)
 	const signature = await crypto.subtle.sign(
@@ -269,7 +274,10 @@ const makeHarness = (
 					...headers,
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -320,7 +328,10 @@ const makeHarness = (
 			},
 			{
 				public_jwk: options.publicJwk ?? key.jwk,
-				...(options.attestation === undefined ? undefined : { attestation: options.attestation }),
+				...Option.match(Option.fromUndefinedOr(options.attestation), {
+					onNone: () => undefined,
+					onSome: (attestation) => ({ attestation }),
+				}),
 			},
 		)
 	}

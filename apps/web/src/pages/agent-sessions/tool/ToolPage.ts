@@ -26,8 +26,7 @@ import {
 } from "../../../queries/agent-tool"
 import { GetAgentFacets, GetAiToolSeries } from "../../../queries/agent-tools"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import {
-	DEFAULT_AGENT_PRESET, AGENT_SESSIONS_CRUMB, RefreshAgentSessions, reloadSpin } from "../Parts"
+import { DEFAULT_AGENT_PRESET, AGENT_SESSIONS_CRUMB, RefreshAgentSessions, reloadSpin } from "../Parts"
 import { type Search, ToolMessage, ToolModel, ToolProps } from "./messages"
 import { currentOf, type ModalKey, occurrencesOf, pagingOf } from "./modal-data"
 import { GRID_TOKENS } from "./ToolCharts"

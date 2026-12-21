@@ -283,7 +283,10 @@ export const agentPolicyFor = (
 		// rows. This is also what makes `tokenBudget` a deadline rather than a way to lose a run.
 		onExhaustion: "final-answer",
 		...(budget.runStatus === true && autonomous ? { runStatus: "appended" as const } : undefined),
-		...(contextTokens === undefined ? undefined : { contextTokenLimit: liveContextLimit(contextTokens) }),
+		...Option.match(Option.fromUndefinedOr(contextTokens), {
+			onNone: () => undefined,
+			onSome: (contextTokens) => ({ contextTokenLimit: liveContextLimit(contextTokens) }),
+		}),
 	})
 }
 

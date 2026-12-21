@@ -337,17 +337,25 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					aps: {
 						alert: {
 							title: push.alert.title,
-							...(push.alert.subtitle !== undefined
-								? { subtitle: push.alert.subtitle }
-								: undefined),
+							...Option.match(Option.fromUndefinedOr(push.alert.subtitle), {
+								onNone: () => undefined,
+								onSome: (subtitle) => ({ subtitle }),
+							}),
 							body: push.alert.body,
 						},
 						...(push.sound === null ? undefined : { sound: push.sound ?? "default" }),
-						...(push.threadId !== undefined ? { "thread-id": push.threadId } : undefined),
-						...(push.category !== undefined ? { category: push.category } : undefined),
-						...(push.interruptionLevel !== undefined
-							? { "interruption-level": push.interruptionLevel }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(push.threadId), {
+							onNone: () => undefined,
+							onSome: (threadId) => ({ "thread-id": threadId }),
+						}),
+						...Option.match(Option.fromUndefinedOr(push.category), {
+							onNone: () => undefined,
+							onSome: (category) => ({ category }),
+						}),
+						...Option.match(Option.fromUndefinedOr(push.interruptionLevel), {
+							onNone: () => undefined,
+							onSome: (interruptionLevel) => ({ "interruption-level": interruptionLevel }),
+						}),
 					},
 					...push.data,
 				}
@@ -361,9 +369,10 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					"apns-expiration": String(
 						Num.sum(Math.floor(Num.divideUnsafe(currentTimeMs, 1000)), 3600),
 					),
-					...(push.collapseId !== undefined
-						? { "apns-collapse-id": Str.slice(0, 64)(push.collapseId) }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(push.collapseId), {
+						onNone: () => undefined,
+						onSome: (collapseId) => ({ "apns-collapse-id": Str.slice(0, 64)(collapseId) }),
+					}),
 				}
 				return yield* dispatch(push.environment, push.deviceToken, headers, body)
 			})
@@ -394,9 +403,10 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					// Apple rejects `content-available` at priority 10.
 					"apns-priority": "5",
 					"apns-expiration": String(Num.sum(nowSeconds, push.expiresInSeconds ?? 900)),
-					...(push.collapseId !== undefined
-						? { "apns-collapse-id": Str.slice(0, 64)(push.collapseId) }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(push.collapseId), {
+						onNone: () => undefined,
+						onSome: (collapseId) => ({ "apns-collapse-id": Str.slice(0, 64)(collapseId) }),
+					}),
 				}
 				return yield* dispatch(push.environment, push.deviceToken, headers, body)
 			})
@@ -489,9 +499,12 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 						...(push.event === "start"
 							? { "attributes-type": push.attributesType, attributes: push.attributes }
 							: undefined),
-						...(push.staleAfterSeconds !== undefined
-							? { "stale-date": Num.sum(nowSeconds, push.staleAfterSeconds) }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(push.staleAfterSeconds), {
+							onNone: () => undefined,
+							onSome: (staleAfterSeconds) => ({
+								"stale-date": Num.sum(nowSeconds, staleAfterSeconds),
+							}),
+						}),
 						...(push.event === "end" && push.dismissAfterSeconds !== undefined
 							? { "dismissal-date": Num.sum(nowSeconds, push.dismissAfterSeconds) }
 							: undefined),
@@ -499,9 +512,10 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 							? {
 									alert: {
 										title: push.alert.title,
-										...(push.alert.subtitle !== undefined
-											? { subtitle: push.alert.subtitle }
-											: undefined),
+										...Option.match(Option.fromUndefinedOr(push.alert.subtitle), {
+											onNone: () => undefined,
+											onSome: (subtitle) => ({ subtitle }),
+										}),
 										body: push.alert.body,
 									},
 								}

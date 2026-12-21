@@ -8,6 +8,7 @@ import {
 	ManagedRuntime,
 	Schema,
 	Record as Rec,
+	Option,
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -92,7 +93,10 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "gcp-admin",
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 				})
 			}),
 		)
@@ -116,7 +120,10 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

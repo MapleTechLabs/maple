@@ -209,13 +209,19 @@ export const withAuditedRead =
 					actor: subject.actor,
 					source: subject.source,
 					action,
-					...(outcome !== undefined ? { outcome } : undefined),
+					...Option.match(Option.fromUndefinedOr(outcome), {
+						onNone: () => undefined,
+						onSome: (outcome) => ({ outcome }),
+					}),
 					metadata: {
 						endpoint: `${options.group.identifier}.${options.endpoint.identifier}`,
 						method: request.method,
 						path: requestPathname(request.url),
 						status,
-						...(sanitizedBody !== undefined ? { body: sanitizedBody } : undefined),
+						...Option.match(Option.fromUndefinedOr(sanitizedBody), {
+							onNone: () => undefined,
+							onSome: (sanitizedBody) => ({ body: sanitizedBody }),
+						}),
 						...impersonationMetadata(impersonation),
 					},
 					...httpRequestForensics(request),
@@ -263,11 +269,20 @@ export const recordMcpToolAudit = (input: McpToolAuditInput) =>
 			action: "mcp_tool.called",
 			metadata: {
 				tool: input.name,
-				...(input.title !== undefined ? { tool_title: input.title } : undefined),
-				...(input.action !== undefined ? { tool_action: input.action } : undefined),
+				...Option.match(Option.fromUndefinedOr(input.title), {
+					onNone: () => undefined,
+					onSome: (title) => ({ tool_title: title }),
+				}),
+				...Option.match(Option.fromUndefinedOr(input.action), {
+					onNone: () => undefined,
+					onSome: (action) => ({ tool_action: action }),
+				}),
 				surface: input.surface,
 				// Which Maple agent ran it (investigation, code review, ...); absent for a public MCP call.
-				...(input.tenant.chatMode !== undefined ? { agent: input.tenant.chatMode } : undefined),
+				...Option.match(Option.fromUndefinedOr(input.tenant.chatMode), {
+					onNone: () => undefined,
+					onSome: (chatMode) => ({ agent: chatMode }),
+				}),
 				is_error: input.isError,
 				params: snapshot(recordableParams(input.input, 0)),
 				...originMetadata(input.tenant.turnOrigin),

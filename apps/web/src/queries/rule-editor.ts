@@ -10,11 +10,7 @@ import { documentStream } from "../data/collections/document-stream"
 import { TimeWindow } from "../data/time-range"
 import { listEscalationChains } from "../pages/alerts/model/shared/escalation-chains"
 import { AUTOCOMPLETE_LOOKUPS, autocompleteLookup, LookupNames } from "../kit/autocomplete-lookups"
-import {
-	listMetricOptions,
-	MetricPageSchema,
-	readMetricKeys,
-} from "../kit/query-builder/metric-options"
+import { listMetricOptions, MetricPageSchema, readMetricKeys } from "../kit/query-builder/metric-options"
 import { MetricKeysSchema } from "../kit/query-builder/metrics-body"
 import { EscalationChainsTag } from "./escalation"
 import { warehouseRead } from "./warehouse"

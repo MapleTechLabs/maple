@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import {
 	missedFile,
@@ -153,7 +153,7 @@ const scopeOf = (output: {
 	readonly wallTimeMs: number
 }): NonNullable<ToolDoc["scope"]> => [
 	["Repository", output.repository],
-	["Ref", output.ref === undefined ? undefined : `\`${output.ref}\``],
+	["Ref", Option.getOrUndefined(Option.map(Option.fromUndefinedOr(output.ref), (ref) => `\`${ref}\``))],
 	["Exit", String(output.exitCode)],
 	["Time", `${output.wallTimeMs} ms`],
 ]
@@ -170,10 +170,13 @@ const missedFileMessage = (path: string, ref: string | undefined, missed: Missed
 		missed.sameName.length === 0
 			? `No tracked file is named '${name}' anywhere at that commit, so do not try the name in other directories.`
 			: `Tracked files named '${name}': ${Arr.join(missed.sameName, ", ")}${more > 0 ? ` and ${more} more (sandbox_list_files with glob \`**/${name}\` lists them)` : ""}.`
-	const directory =
-		missed.nearestDirectory === undefined
-			? undefined
-			: `Its directory does not exist either; the deepest one that does is ${missed.nearestDirectory === "." ? "the repository root" : `'${missed.nearestDirectory}'`}.`
+	const directory = Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(missed.nearestDirectory),
+			(nearestDirectory) =>
+				`Its directory does not exist either; the deepest one that does is ${nearestDirectory === "." ? "the repository root" : `'${nearestDirectory}'`}.`,
+		),
+	)
 	const commit =
 		ref === undefined
 			? "No `ref` was passed: a file that a pull request or a later commit adds is only at that commit, so pass its SHA as `ref`."
@@ -262,13 +265,22 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			const all = nonEmptyLines(result.stdout)
 			return {
 				repository: Str.trim(repository),
-				...(ref === undefined ? undefined : { ref }),
+				...Option.match(Option.fromUndefinedOr(ref), {
+					onNone: () => undefined,
+					onSome: (ref) => ({ ref }),
+				}),
 				exitCode: result.exitCode,
 				wallTimeMs: result.wallTimeMs,
 				pattern,
 				...(searched === pattern ? undefined : { searchedPattern: searched }),
-				...(path === undefined ? undefined : { path }),
-				...(glob === undefined ? undefined : { glob }),
+				...Option.match(Option.fromUndefinedOr(path), {
+					onNone: () => undefined,
+					onSome: (path) => ({ path }),
+				}),
+				...Option.match(Option.fromUndefinedOr(glob), {
+					onNone: () => undefined,
+					onSome: (glob) => ({ glob }),
+				}),
 				caseSensitive,
 				contextLines,
 				lines: all.slice(0, MAX_GREP_LINES),
@@ -278,13 +290,14 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 		render: (output) => ({
 			title: `Sandbox grep: \`${output.pattern}\``,
 			scope: [...scopeOf(output), ["Path", output.path], ["Glob", output.glob]],
-			...(output.searchedPattern === undefined
-				? undefined
-				: {
-						notices: [
-							`The pattern's parentheses do not balance, so the unpaired ones were searched as literal text: \`${output.searchedPattern}\`. Write \`\\(\` for a literal parenthesis; a group needs both.`,
-						],
-					}),
+			...Option.match(Option.fromUndefinedOr(output.searchedPattern), {
+				onNone: () => undefined,
+				onSome: (searchedPattern) => ({
+					notices: [
+						`The pattern's parentheses do not balance, so the unpaired ones were searched as literal text: \`${searchedPattern}\`. Write \`\\(\` for a literal parenthesis; a group needs both.`,
+					],
+				}),
+			}),
 			...(output.lines.length === 0
 				? {
 						empty: {
@@ -342,11 +355,20 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			const all = nonEmptyLines(result.stdout)
 			return {
 				repository: Str.trim(repository),
-				...(ref === undefined ? undefined : { ref }),
+				...Option.match(Option.fromUndefinedOr(ref), {
+					onNone: () => undefined,
+					onSome: (ref) => ({ ref }),
+				}),
 				exitCode: result.exitCode,
 				wallTimeMs: result.wallTimeMs,
-				...(path === undefined ? undefined : { path }),
-				...(glob === undefined ? undefined : { glob }),
+				...Option.match(Option.fromUndefinedOr(path), {
+					onNone: () => undefined,
+					onSome: (path) => ({ path }),
+				}),
+				...Option.match(Option.fromUndefinedOr(glob), {
+					onNone: () => undefined,
+					onSome: (glob) => ({ glob }),
+				}),
 				files: all.slice(0, MAX_LIST_ENTRIES).toSorted(),
 				totalFiles: all.length,
 			}
@@ -442,10 +464,11 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			const body = Str.split("\n")(result.stdout)
 			const markerIndex = body.findIndex((line) => Str.startsWith(TOTAL_MARKER)(line))
 			const markerLine = body[markerIndex]
-			const total =
-				markerLine === undefined
-					? undefined
-					: Number(Str.trim(Str.slice(TOTAL_MARKER.length)(markerLine)))
+			const total = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(markerLine), (markerLine) =>
+					Number(Str.trim(Str.slice(TOTAL_MARKER.length)(markerLine))),
+				),
+			)
 			// No blank-line filter: the header reports the line range, so dropping
 			// empty lines would leave the rendered source not matching those numbers.
 			// awk's trailing newline is the one empty element worth removing.
@@ -454,13 +477,19 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				numbered.at(-1) === "" ? numbered.slice(0, Num.decrement(numbered.length)) : numbered
 			return {
 				repository: Str.trim(repository),
-				...(ref === undefined ? undefined : { ref }),
+				...Option.match(Option.fromUndefinedOr(ref), {
+					onNone: () => undefined,
+					onSome: (ref) => ({ ref }),
+				}),
 				exitCode: result.exitCode,
 				wallTimeMs: result.wallTimeMs,
 				path: filePath,
 				startLine: start,
 				endLine: total === undefined ? end : Num.ReducerMin.combine(end, total),
-				...(total === undefined ? undefined : { totalLines: total }),
+				...Option.match(Option.fromUndefinedOr(total), {
+					onNone: () => undefined,
+					onSome: (total) => ({ totalLines: total }),
+				}),
 				lines,
 			}
 		}),
@@ -561,19 +590,26 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 						command: program,
 						args: argv,
 						cwd,
-						timeoutSeconds:
-							timeout_seconds === undefined ? undefined : Math.floor(timeout_seconds),
+						timeoutSeconds: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(timeout_seconds), Math.floor),
+						),
 					},
 				)
 				.pipe(Effect.mapError(fromSandboxError("sandbox_exec")))
 			return {
 				repository: Str.trim(repository),
-				...(ref === undefined ? undefined : { ref }),
+				...Option.match(Option.fromUndefinedOr(ref), {
+					onNone: () => undefined,
+					onSome: (ref) => ({ ref }),
+				}),
 				exitCode: result.exitCode,
 				wallTimeMs: result.wallTimeMs,
 				command: program,
 				args: argv,
-				...(cwd === undefined ? undefined : { cwd }),
+				...Option.match(Option.fromUndefinedOr(cwd), {
+					onNone: () => undefined,
+					onSome: (cwd) => ({ cwd }),
+				}),
 				stdout: result.stdout,
 				stderr: result.stderr,
 				truncated: result.truncated,

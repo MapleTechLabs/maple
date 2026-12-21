@@ -1,5 +1,5 @@
 import { FEEDBACK_TOOL, McpInvalidInputError, McpNotReadyError, type McpToolRegistrar } from "./types"
-import { DateTime, Effect, Schedule, Schema, String as Str } from "effect"
+import { DateTime, Effect, Schedule, Schema, String as Str, Option } from "effect"
 import { AgentFeedbackImpact, AgentFeedbackKind, AgentType } from "@maple/domain/http"
 import { AgentFeedbackPublicId } from "@maple/domain/http/v2"
 import { CurrentMcpTenant } from "../tenant"
@@ -135,9 +135,11 @@ export function registerSendMapleFeedbackTool(server: McpToolRegistrar) {
 						// The client's self-declared name is unchecked input: bounded like the parameter.
 						name:
 							params.agent_name ??
-							(tenant.mcpClientName === undefined
-								? undefined
-								: Str.slice(0, LIMITS.label)(tenant.mcpClientName)),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(tenant.mcpClientName), (mcpClientName) =>
+									Str.slice(0, LIMITS.label)(mcpClientName),
+								),
+							),
 						model: params.model,
 						version: params.agent_version,
 					},

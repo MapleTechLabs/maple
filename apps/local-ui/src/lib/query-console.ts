@@ -1,7 +1,13 @@
 // Pure helpers for the SQL console (`#/query`): result shaping, cell
 // formatting, CSV/JSON export and the starter queries.
 
-import { LocalQueryFailed, LocalQueryUnreachable, type LocalQueryRow } from "@maple/query-engine/local"
+import {
+	LocalQueryFailed,
+	LocalQueryMalformedResponse,
+	LocalQueryUnreachable,
+	type LocalQueryRow,
+} from "@maple/query-engine/local"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Formatter, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { LOCAL_ORG_ID } from "./constants"
 
@@ -149,6 +155,7 @@ const READ_ONLY_PREFIX = "read-only query endpoint: "
 
 const isQueryFailed = Schema.is(LocalQueryFailed)
 const isQueryUnreachable = Schema.is(LocalQueryUnreachable)
+const isQueryMalformed = Schema.is(LocalQueryMalformedResponse)
 
 /** A failed run as a heading plus the server's own message. */
 export function describeQueryError(error: unknown): QueryErrorDescription {
@@ -161,7 +168,13 @@ export function describeQueryError(error: unknown): QueryErrorDescription {
 		}
 	}
 	if (isQueryUnreachable(error)) return { title: "Maple Local is unreachable", detail: error.message }
-	return { title: "Query failed", detail: error instanceof Error ? error.message : String(error) }
+	if (isQueryMalformed(error))
+		return {
+			title: "Couldn't read local response",
+			detail: "Maple Local returned data in an unexpected format.",
+		}
+	const failure = toLoadFailure(error)
+	return { title: failure.title, detail: failure.message }
 }
 
 export function formatElapsed(ms: number): string {

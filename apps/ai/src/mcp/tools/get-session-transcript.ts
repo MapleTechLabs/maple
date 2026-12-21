@@ -6,6 +6,7 @@ import {
 	SchemaTransformation,
 	Array as Arr,
 	String as Str,
+	Option,
 } from "effect"
 import { GetSessionTranscriptOutput, SessionTranscriptEventType } from "@maple/domain/mcp-outputs"
 import { getSessionTranscript } from "@maple/query-engine/observability"
@@ -124,9 +125,10 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 				getSessionTranscript({
 					sessionId: params.session_id,
 					...(types.length > 0 ? { types } : undefined),
-					...(params.around_trace_id === undefined
-						? undefined
-						: { traceId: params.around_trace_id }),
+					...Option.match(Option.fromUndefinedOr(params.around_trace_id), {
+						onNone: () => undefined,
+						onSome: (around_trace_id) => ({ traceId: around_trace_id }),
+					}),
 					errorsOnly,
 					limit: Num.increment(lim),
 					offset: off,
@@ -162,9 +164,10 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 				filters: {
 					eventTypes: types,
 					onlyErrors: errorsOnly,
-					...(params.around_trace_id === undefined
-						? undefined
-						: { aroundTraceId: params.around_trace_id }),
+					...Option.match(Option.fromUndefinedOr(params.around_trace_id), {
+						onNone: () => undefined,
+						onSome: (around_trace_id) => ({ aroundTraceId: around_trace_id }),
+					}),
 				},
 			}
 		}),

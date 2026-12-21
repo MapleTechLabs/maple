@@ -153,23 +153,17 @@ const laneLayerFactories = (
 ) => {
 	const { dbConnection, base } = baseLayer(env, email, chatSessions, clusterWake)
 	const wakeLayer = clusterWakeLayerIfBound(clusterWake)
+	const alertLane = () =>
+		Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+			Layer.provideMerge(CostBudgetSourceLive),
+			Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+			Layer.provideMerge(base),
+			Layer.provideMerge(wakeLayer),
+			Layer.provideMerge(dbConnection),
+		)
 	return {
-		alert: () =>
-			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-				Layer.provideMerge(CostBudgetSourceLive),
-				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
-				Layer.provide(base),
-				Layer.provideMerge(wakeLayer),
-				Layer.provideMerge(dbConnection),
-			),
-		alert_long_query: () =>
-			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-				Layer.provideMerge(CostBudgetSourceLive),
-				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
-				Layer.provide(base),
-				Layer.provideMerge(wakeLayer),
-				Layer.provideMerge(dbConnection),
-			),
+		alert: alertLane,
+		alert_long_query: alertLane,
 		error: () =>
 			Layer.mergeAll(
 				ErrorsService.layer.pipe(
@@ -185,7 +179,7 @@ const laneLayerFactories = (
 		status_pages: () =>
 			statusPagesLayerIfBound(statusPages).pipe(
 				Layer.provide(StatusDomainsApiToken.layer),
-				Layer.provide(base),
+				Layer.provideMerge(base),
 				Layer.provideMerge(wakeLayer),
 				Layer.provideMerge(dbConnection),
 			),
@@ -194,11 +188,14 @@ const laneLayerFactories = (
 				AnomalyDetectionService.layer,
 				AnomalyAlertSource.layer,
 				IncidentClassifier.layer,
-			).pipe(Layer.provide(base), Layer.provideMerge(wakeLayer), Layer.provideMerge(dbConnection)),
+			).pipe(Layer.provideMerge(base), Layer.provideMerge(wakeLayer), Layer.provideMerge(dbConnection)),
 		service_map_rollup: () =>
-			ServiceMapRollupService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+			ServiceMapRollupService.layer.pipe(Layer.provideMerge(base), Layer.provideMerge(dbConnection)),
 		maintenance_windows: () =>
-			AlertMaintenanceWindowsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+			AlertMaintenanceWindowsService.layer.pipe(
+				Layer.provideMerge(base),
+				Layer.provideMerge(dbConnection),
+			),
 		cluster_reconcile: () => base.pipe(Layer.provideMerge(dbConnection)),
 	}
 }
@@ -631,14 +628,14 @@ const runLane = (
 ) => {
 	const runWith = <L extends TickLane, R, E>(
 		l: L,
-		layer: Layer.Layer<R | MapleDbConnection, E>,
+		layer: Layer.Layer<R | MapleDbConnection | Layer.Success<typeof EdgeCacheServiceLive>, E>,
 		ticks: { readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, NoInfer<R>> },
 	) =>
 		withPgConnectionScope(
 			withLaneDeadline(cron, l, deadline, withManagedReadCircuit(laneProgram(l)(ticks))),
 		).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(Layer.merge(layer, EdgeCacheServiceLive)),
+			Effect.provide(layer),
 		)
 	const layers = laneLayerFactories(env, email, chatSessions, statusPages, symbolicator, clusterWake)
 	switch (lane) {

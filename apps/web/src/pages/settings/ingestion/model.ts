@@ -11,8 +11,9 @@ import {
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { failureOf } from "../../../queries/result"
 import { isOwnService } from "../../../kit/own-services"
 import type { QuickStartState } from "../../onboarding/model/quick-start-state"
 import { TestTrace } from "../../onboarding/quick-start/model"
@@ -209,8 +210,7 @@ export const frameworkOf = (ctx: Pick<IngestionCtx, "model" | "queries">): strin
 	"nodejs"
 
 /** A read's failure, `null` while it loads or once it has data. */
-export const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>
-	AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
+export { failureOf }
 
 /** The overview's rows for the org's own services (no demo or test-trace ones), none until it loads. */
 export const ownServiceRows = (

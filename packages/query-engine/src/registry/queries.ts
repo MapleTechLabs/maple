@@ -61,7 +61,7 @@ import type {
 	SecurityRuntimesRequest,
 	ServiceProcessRuntimesRequest,
 } from "@maple/domain/http/query-engine"
-import { Number as Num, DateTime, Match } from "effect"
+import { Number as Num, DateTime, Match, Option } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
@@ -406,14 +406,20 @@ export const metricExemplars = defineQuery({
 				...(effectiveBucketSeconds > requestedBucketSeconds
 					? { sampleBucketSeconds: effectiveBucketSeconds }
 					: undefined),
-				...(payload.cell === undefined
-					? undefined
-					: { cell: { lowerBound: payload.cell.lowerBound, upperBound: payload.cell.upperBound } }),
+				...Option.match(Option.fromUndefinedOr(payload.cell), {
+					onNone: () => undefined,
+					onSome: (cell) => ({
+						cell: { lowerBound: cell.lowerBound, upperBound: cell.upperBound },
+					}),
+				}),
 			}),
 			{
 				...metricWindowParams(payload, orgId),
 				bucketSeconds: requestedBucketSeconds,
-				...(payload.cell === undefined ? undefined : { cellBucket: payload.cell.bucket }),
+				...Option.match(Option.fromUndefinedOr(payload.cell), {
+					onNone: () => undefined,
+					onSome: (cell) => ({ cellBucket: cell.bucket }),
+				}),
 			},
 		)
 	},
@@ -778,19 +784,40 @@ const profileScope = (payload: ProfileSampleTypesRequest): CH.ProfileScopeOpts =
 	service: payload.serviceName !== undefined,
 	environment: payload.deploymentEnv !== undefined,
 	trace: payload.traceId !== undefined,
-	...(payload.spanIds !== undefined && { spanIds: payload.spanIds }),
+	...Option.match(Option.fromUndefinedOr(payload.spanIds), {
+		onNone: () => undefined,
+		onSome: (spanIds) => ({ spanIds }),
+	}),
 	serviceVersion: payload.serviceVersion !== undefined,
 	instance: payload.serviceInstanceId !== undefined,
-	...(payload.attributes !== undefined && { attributes: payload.attributes }),
+	...Option.match(Option.fromUndefinedOr(payload.attributes), {
+		onNone: () => undefined,
+		onSome: (attributes) => ({ attributes }),
+	}),
 })
 
 const profileParams = (payload: ProfileSampleTypesRequest, orgId: OrgId) => ({
 	...windowParams(payload, orgId),
-	...(payload.serviceName !== undefined && { serviceName: payload.serviceName }),
-	...(payload.deploymentEnv !== undefined && { environment: payload.deploymentEnv }),
-	...(payload.traceId !== undefined && { traceId: payload.traceId }),
-	...(payload.serviceVersion !== undefined && { serviceVersion: payload.serviceVersion }),
-	...(payload.serviceInstanceId !== undefined && { serviceInstanceId: payload.serviceInstanceId }),
+	...Option.match(Option.fromUndefinedOr(payload.serviceName), {
+		onNone: () => undefined,
+		onSome: (serviceName) => ({ serviceName }),
+	}),
+	...Option.match(Option.fromUndefinedOr(payload.deploymentEnv), {
+		onNone: () => undefined,
+		onSome: (deploymentEnv) => ({ environment: deploymentEnv }),
+	}),
+	...Option.match(Option.fromUndefinedOr(payload.traceId), {
+		onNone: () => undefined,
+		onSome: (traceId) => ({ traceId }),
+	}),
+	...Option.match(Option.fromUndefinedOr(payload.serviceVersion), {
+		onNone: () => undefined,
+		onSome: (serviceVersion) => ({ serviceVersion }),
+	}),
+	...Option.match(Option.fromUndefinedOr(payload.serviceInstanceId), {
+		onNone: () => undefined,
+		onSome: (serviceInstanceId) => ({ serviceInstanceId }),
+	}),
 })
 
 /** The sample types a service or a trace's spans sent, a row per unit, heaviest first. */
@@ -816,13 +843,19 @@ export const profileStacks = defineQuery({
 				...profileScope(payload),
 				unit: true,
 				function: payload.functionName !== undefined,
-				...(payload.limit !== undefined && { limit: payload.limit }),
+				...Option.match(Option.fromUndefinedOr(payload.limit), {
+					onNone: () => undefined,
+					onSome: (limit) => ({ limit }),
+				}),
 			}),
 			{
 				...profileParams(payload, orgId),
 				sampleType: payload.sampleType,
 				sampleUnit: payload.sampleUnit,
-				...(payload.functionName !== undefined && { functionName: payload.functionName }),
+				...Option.match(Option.fromUndefinedOr(payload.functionName), {
+					onNone: () => undefined,
+					onSome: (functionName) => ({ functionName }),
+				}),
 			},
 		),
 })

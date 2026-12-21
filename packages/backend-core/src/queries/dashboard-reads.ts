@@ -572,13 +572,15 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 					ttlSeconds: traceCacheTtlSeconds(payload.endTime, nowMs),
 					version: SPAN_HIERARCHY_CACHE_VERSION,
 				}),
-				rowSchema === undefined
-					? undefined
-					: Schema.Struct({
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(rowSchema), (rowSchema) =>
+						Schema.Struct({
 							rows: Schema.Array(rowSchema),
 							truncated: Schema.Boolean,
 							totalSpanCount: Schema.NullOr(Schema.Number),
 						}),
+					),
+				),
 				// Settled by the trace's own last span, not the caller's window; empty may be ingesting.
 				// A capped or uncounted read holds only part of the trace, so its last span is unknown.
 				(read) =>

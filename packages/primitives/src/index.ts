@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 
 // `Schema.brand` proves the key is one literal; taking its parameter type keeps that check at each call site.
 type BrandKey<Id extends string> = Parameters<typeof Schema.brand<Id>>[0]
@@ -309,7 +309,7 @@ export const AuthMode = Schema.Literals(["clerk", "self_hosted"]).annotate({
 export type AuthMode = typeof AuthMode.Type
 
 export const IsoDateTimeString = Schema.String.check(
-	Schema.makeFilter((value: string) => Number.isFinite(Date.parse(value)), {
+	Schema.makeFilter((value: string) => Option.isSome(DateTime.make(value)), {
 		description: "Expected an ISO date-time string",
 	}),
 ).pipe(

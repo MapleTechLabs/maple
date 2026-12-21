@@ -176,7 +176,10 @@ describe("Alchemy engine lifecycle", () => {
 					const dashboard = yield* Dashboard("name", { name })
 					const key = yield* ApiKey("key", {
 						name: dashboard.name,
-						...(scopes === undefined ? undefined : { scopes }),
+						...Option.match(Option.fromUndefinedOr(scopes), {
+							onNone: () => undefined,
+							onSome: (scopes) => ({ scopes }),
+						}),
 					})
 					return { id: key.keyId, secret: key.secret }
 				})

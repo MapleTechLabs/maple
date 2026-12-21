@@ -24,6 +24,7 @@ import {
 	BigInt as Big,
 	DateTime,
 	Option,
+	Result,
 	Schema,
 	Array as Arr,
 	Record as Rec,
@@ -84,12 +85,11 @@ const BINARY_CONTROL = /(?![\t\n\r])\p{Cc}/u
  */
 function bytesText(b64: string): string {
 	const bytes = base64ToBytes(b64)
-	try {
-		const text = UTF8.decode(bytes)
-		if (!BINARY_CONTROL.test(text)) return text
-	} catch {
-		// Not UTF-8: binary.
-	}
+	const decoded = Result.try({
+		try: () => UTF8.decode(bytes),
+		catch: () => undefined,
+	})
+	if (Result.isSuccess(decoded) && !BINARY_CONTROL.test(decoded.success)) return decoded.success
 	return hexFromBytes(bytes)
 }
 
@@ -171,12 +171,11 @@ function idHex(value: string | undefined, byteLength: number, field: string): st
 		const lower = Str.toLowerCase(value)
 		return ALL_ZERO_HEX.test(lower) ? "" : lower
 	}
-	let bytes: Uint8Array | undefined
-	try {
-		bytes = base64ToBytes(value)
-	} catch {
-		bytes = undefined
-	}
+	const decoded = Result.try({
+		try: () => base64ToBytes(value),
+		catch: () => undefined,
+	})
+	const bytes = Result.isSuccess(decoded) ? decoded.success : undefined
 	if (!bytes || bytes.length !== byteLength) {
 		// Report the expectation rather than the decoded byte count: for an input
 		// that looks like hex but is the wrong length, the base64 byte count is
@@ -210,12 +209,12 @@ export function formatTimestampNano(nanos: string | number | undefined): string 
 	if (nanos === undefined || nanos === null || nanos === "" || nanos === 0 || nanos === "0") {
 		return epoch
 	}
-	let value: bigint
-	try {
-		value = BigInt(nanos)
-	} catch {
-		return epoch
-	}
+	const parsed = Result.try({
+		try: () => BigInt(nanos),
+		catch: () => undefined,
+	})
+	if (Result.isFailure(parsed)) return epoch
+	const value = parsed.success
 	// DateTime64(9) is an Int64 of nanoseconds; anything outside it makes chDB
 	// reject the whole insert with DECIMAL_OVERFLOW.
 	if (value <= 0n || value > MAX_DATETIME64_9_NANOS) {
@@ -392,11 +391,13 @@ function toBigInt(value: string | number | undefined): bigint {
 	if (value === undefined || value === null || value === "") {
 		return 0n
 	}
-	try {
-		return BigInt(value)
-	} catch {
-		return 0n
-	}
+	return Result.getOrElse(
+		Result.try({
+			try: () => BigInt(value),
+			catch: () => 0n,
+		}),
+		() => 0n,
+	)
 }
 
 type ProtoDouble = number | string
@@ -489,9 +490,8 @@ function encodeExemplars(exemplars: Exemplar[] | undefined): EncodedExemplars {
 function toBatches(byDatasource: Map<string, Record<string, unknown>[]>): EncodedBatch[] {
 	const batches: EncodedBatch[] = []
 	// Match the Rust BTreeMap ordering (datasource name) for deterministic output.
-	const datasources = [...byDatasource.keys()].sort()
-	for (const datasource of datasources) {
-		const rows = byDatasource.get(datasource)!
+	const entries = [...byDatasource.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+	for (const [datasource, rows] of entries) {
 		if (rows.length === 0) {
 			continue
 		}

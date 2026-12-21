@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import type { WorkflowState } from "@maple/domain/http"
 import { moveThroughClaim } from "../transition-error-issue"
 
@@ -14,8 +14,14 @@ const movesFor = async (from: WorkflowState, to: WorkflowState) => {
 		moveThroughClaim(from, to, (target, opts) => {
 			moves.push({
 				to: target,
-				...(opts.note === undefined ? undefined : { note: opts.note }),
-				...(opts.expectedState === undefined ? undefined : { expectedState: opts.expectedState }),
+				...Option.match(Option.fromUndefinedOr(opts.note), {
+					onNone: () => undefined,
+					onSome: (note) => ({ note }),
+				}),
+				...Option.match(Option.fromUndefinedOr(opts.expectedState), {
+					onNone: () => undefined,
+					onSome: (expectedState) => ({ expectedState }),
+				}),
 			})
 			return Effect.succeed(target)
 		})({ note: "fix in PR #12" }),

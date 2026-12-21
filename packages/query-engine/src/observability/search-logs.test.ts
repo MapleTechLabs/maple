@@ -13,7 +13,7 @@ import { compiledQueryOf } from "../execution/compiled-input"
 /** Lower and compile in one step; a fixture that will not compile should fail. */
 const compilePipeQuery = (...args: Parameters<typeof lowerPipeQuery>) => {
 	const lowered = lowerPipeQuery(...args)
-	return lowered === undefined ? undefined : Effect.runSync(lowered)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(lowered), Effect.runSync))
 }
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)

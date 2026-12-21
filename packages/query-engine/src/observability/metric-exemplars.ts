@@ -1,4 +1,4 @@
-import { Array as Arr, DateTime, Effect, Order, Record as Rec, Schema } from "effect"
+import { Array as Arr, DateTime, Effect, Order, Record as Rec, Schema, Option } from "effect"
 import { type AttributeFilter, MetricType } from "@maple/domain/query-engine"
 import * as CH from "../ch"
 import { formatWarehouseDateTimeMs } from "../datetime"
@@ -74,7 +74,10 @@ export const metricExemplars = Effect.fn("Observability.metricExemplars")(functi
 			CH.compile(
 				CH.listMetricsQuery({
 					...match,
-					...(input.service === undefined ? undefined : { serviceName: input.service }),
+					...Option.match(Option.fromUndefinedOr(input.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ serviceName: service }),
+					}),
 					limit: "exactName" in match ? 1000 : 50,
 				}),
 				window,
@@ -87,13 +90,25 @@ export const metricExemplars = Effect.fn("Observability.metricExemplars")(functi
 			CH.compile(
 				CH.metricExemplarsQuery({
 					metricType,
-					...(input.service === undefined ? undefined : { serviceName: input.service }),
-					...(input.environment === undefined ? undefined : { environments: [input.environment] }),
+					...Option.match(Option.fromUndefinedOr(input.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ serviceName: service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(input.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environments: [environment] }),
+					}),
 					...(input.attributeFilters === undefined || input.attributeFilters.length === 0
 						? undefined
 						: { attributeFilters: input.attributeFilters }),
-					...(input.perBucket === undefined ? undefined : { perBucket: input.perBucket }),
-					...(input.limit === undefined ? undefined : { limit: input.limit }),
+					...Option.match(Option.fromUndefinedOr(input.perBucket), {
+						onNone: () => undefined,
+						onSome: (perBucket) => ({ perBucket }),
+					}),
+					...Option.match(Option.fromUndefinedOr(input.limit), {
+						onNone: () => undefined,
+						onSome: (limit) => ({ limit }),
+					}),
 				}),
 				{ ...window, metricName: input.metricName, bucketSeconds: input.bucketSeconds },
 			),

@@ -1,6 +1,7 @@
 import type { AlertRulePreviewResponse } from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr } from "effect"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 /**
  * How the rule would have behaved over the chart's window. Drives the "would
@@ -37,8 +38,8 @@ export function breachStatsFromPreview(preview: AlertRulePreviewResponse | null)
 	const windowMs = Num.multiply(preview.windowMinutes, 60_000)
 	let longestRunMs: number | null = null
 	for (const span of preview.wouldFire) {
-		const start = Date.parse(span.start)
-		const end = Date.parse(span.end)
+		const start = parseEpochMs(span.start)
+		const end = parseEpochMs(span.end)
 		if (!Number.isFinite(start) || !Number.isFinite(end)) continue
 		const duration = Num.subtract(end, start)
 		if (longestRunMs === null || duration > longestRunMs) longestRunMs = duration

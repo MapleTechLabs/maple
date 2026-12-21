@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -39,8 +39,14 @@ export function registerReleaseErrorIssueTool(server: McpToolRegistrar) {
 			const workflow = yield* ErrorIssueWorkflowService
 			const issue = yield* workflow
 				.releaseIssue(tenant.orgId, actorId, params.issue_id, {
-					...(params.to_state === undefined ? undefined : { transitionTo: params.to_state }),
-					...(params.note === undefined ? undefined : { note: params.note }),
+					...Option.match(Option.fromUndefinedOr(params.to_state), {
+						onNone: () => undefined,
+						onSome: (to_state) => ({ transitionTo: to_state }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.note), {
+						onNone: () => undefined,
+						onSome: (note) => ({ note }),
+					}),
 				})
 				.pipe(
 					Effect.catchTags({

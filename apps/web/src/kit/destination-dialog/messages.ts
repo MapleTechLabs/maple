@@ -88,6 +88,7 @@ export const DestinationDialogMessage = UiSchema.TaggedEnum({
 	TypedChannel: { value: Schema.String },
 	ChangedMembers: { selected: Schema.Array(Schema.String) },
 	TypedMember: { value: Schema.String },
+	ClickedRetryMembers: {},
 	ClickedLinearRetry: {},
 	ClickedLinearConnect: {},
 	CompletedLinearConnect: {

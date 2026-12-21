@@ -54,7 +54,10 @@ const failureForTelegramError = (errorCode: number | undefined, message: string)
 		message,
 		destinationType: "telegram" as const,
 		// The body's code, not an HTTP status: the response itself was a 200.
-		...(errorCode === undefined ? undefined : { providerErrorCode: String(errorCode) }),
+		...Option.match(Option.fromUndefinedOr(errorCode), {
+			onNone: () => undefined,
+			onSome: (errorCode) => ({ providerErrorCode: String(errorCode) }),
+		}),
 	}
 	if (errorCode === 401) return new AlertDeliveryAuthError(fields)
 	// 403 is "bot was blocked" / "bot is not a member of the chat" — the chat is

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { DateTime, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -135,7 +135,10 @@ const makeHarness = () => {
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

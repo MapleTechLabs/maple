@@ -88,7 +88,6 @@ const CrossDomainPortsLive = Layer.mergeAll(
  * internal service graph, while cross-domain ports and secrets are composed here.
  */
 export const HttpServicesLive = Layer.mergeAll(
-	CoreServicesLive,
 	VcsServicesLive,
 	IntegrationsServicesLive,
 	NotificationsServicesLive,
@@ -101,6 +100,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	LifecycleServicesLive,
 	ApiLocalServicesLive,
 ).pipe(
+	Layer.provideMerge(CoreServicesLive),
 	Layer.provideMerge(CrossDomainPortsLive),
 	Layer.provideMerge(Layer.mergeAll(Env.layer, ApiSecretsLive, EdgeCacheServiceLive)),
 )

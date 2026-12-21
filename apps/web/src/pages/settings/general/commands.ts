@@ -3,17 +3,18 @@ import { Command } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
-import {
-	clerkTry,
-	currentClerkOrganization,
-	currentClerkUser,
-	switchAwayFrom,
-} from "../../../platform/clerk"
+import { clerkTry, currentClerkOrganization, currentClerkUser, switchAwayFrom } from "../../../platform/clerk"
 import { clickFileInput } from "../../../kit/ImageDropzone"
 import { ClerkOrganizationTag } from "../../../queries/settings-general"
 import { GeneralTabMessage, LOGO_INPUT_ID } from "./model"
 
 const messageOf = (error: { readonly message: string }) => error.message
+
+export class RetryOrganization extends Command.Service<RetryOrganization>()("general/RetryOrganization", {
+	invalidates: () => [ClerkOrganizationTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 export class RenameOrganization extends Command.Service<RenameOrganization>()("general/RenameOrganization", {
 	args: { submitted: Schema.String, sent: Schema.String },

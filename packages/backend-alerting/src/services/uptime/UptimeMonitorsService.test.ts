@@ -173,7 +173,10 @@ const current = (
 		const target = Arr.findFirst(yield* service.listProbeTargets, (row) => row.id === monitorId)
 		return new UptimeCheckReport({
 			...report(monitorId, checkedAt, ok),
-			...(certificate === undefined ? undefined : { certificate }),
+			...Option.match(Option.fromUndefinedOr(certificate), {
+				onNone: () => undefined,
+				onSome: (certificate) => ({ certificate }),
+			}),
 			...Option.match(target, {
 				onNone: () => undefined,
 				onSome: (row) => ({ targetRevision: row.revision }),
@@ -189,7 +192,10 @@ const createHttp = (name: string, extra: { readonly failuresToDown?: number; rea
 			kind: "http",
 			config: httpConfig(),
 			intervalSeconds: UptimeIntervalSeconds.make(60),
-			...(extra.failuresToDown === undefined ? undefined : { failuresToDown: extra.failuresToDown }),
+			...Option.match(Option.fromUndefinedOr(extra.failuresToDown), {
+				onNone: () => undefined,
+				onSome: (failuresToDown) => ({ failuresToDown }),
+			}),
 			createdBy: USER,
 		})
 	})

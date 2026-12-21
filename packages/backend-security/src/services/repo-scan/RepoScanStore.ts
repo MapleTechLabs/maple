@@ -533,9 +533,12 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 									$.orgId.eq(input.orgId),
 									$.repositoryId.eq(input.repositoryId),
 									input.anyStatus === true ? undefined : $.status.eq("completed"),
-									input.secretStatuses === undefined
-										? undefined
-										: $.secretStatus.in_(...input.secretStatuses),
+									Option.getOrUndefined(
+										Option.map(
+											Option.fromUndefinedOr(input.secretStatuses),
+											(secretStatuses) => $.secretStatus.in_(...secretStatuses),
+										),
+									),
 								])
 								.orderBy(($) => [
 									[$.startedAt, "desc"],
@@ -598,14 +601,27 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 								.select()
 								.where(($) => [
 									$.orgId.eq(input.orgId),
-									input.kind === undefined ? undefined : $.kind.eq(input.kind),
-									input.repositoryId === undefined
-										? undefined
-										: $.repositoryId.eq(input.repositoryId),
-									repositoryIds === undefined
-										? undefined
-										: $.repositoryId.in_(...repositoryIds),
-									input.status === undefined ? undefined : $.status.eq(input.status),
+									Option.getOrUndefined(
+										Option.map(Option.fromUndefinedOr(input.kind), (kind) =>
+											$.kind.eq(kind),
+										),
+									),
+									Option.getOrUndefined(
+										Option.map(
+											Option.fromUndefinedOr(input.repositoryId),
+											(repositoryId) => $.repositoryId.eq(repositoryId),
+										),
+									),
+									Option.getOrUndefined(
+										Option.map(Option.fromUndefinedOr(repositoryIds), (repositoryIds) =>
+											$.repositoryId.in_(...repositoryIds),
+										),
+									),
+									Option.getOrUndefined(
+										Option.map(Option.fromUndefinedOr(input.status), (status) =>
+											$.status.eq(status),
+										),
+									),
 								])
 								.orderBy(($) => [
 									[

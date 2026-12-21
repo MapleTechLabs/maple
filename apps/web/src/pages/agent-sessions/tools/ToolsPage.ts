@@ -20,8 +20,7 @@ import {
 	GetAiToolTotals,
 	ReadAgentPresence,
 } from "../../../queries/agent-tools"
-import {
-	DEFAULT_AGENT_PRESET, RefreshAgentSessions, reloadSpin } from "../Parts"
+import { DEFAULT_AGENT_PRESET, RefreshAgentSessions, reloadSpin } from "../Parts"
 import { type Search, ToolsMessage, ToolsModel, ToolsProps } from "./messages"
 import { bucketSecondsOf, ToolsView } from "./ToolsView"
 import { quietFrameHandlers } from "../../../kit/time-frame"

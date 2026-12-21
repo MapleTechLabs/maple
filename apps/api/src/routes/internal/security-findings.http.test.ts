@@ -15,7 +15,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { Array as Arr, ConfigProvider, Context, Effect, Layer, Order, Schema } from "effect"
+import { Array as Arr, ConfigProvider, Context, Effect, Layer, Order, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
@@ -232,7 +232,10 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 			new Request(`http://maple.test/internal/security-findings${path}`, {
 				method,
 				headers: { authorization: "Bearer test-token", "content-type": "application/json" },
-				...(body !== undefined && { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.make(AuditLogService, auditLog),
 		)

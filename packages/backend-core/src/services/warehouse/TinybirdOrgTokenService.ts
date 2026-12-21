@@ -194,7 +194,10 @@ export class TinybirdOrgTokenService extends Context.Service<
 						nowSeconds: Math.floor(Num.divideUnsafe(nowMs, 1000)),
 						ttlSeconds: JWT_TTL_SECONDS,
 						use,
-						...(rpsLimit === undefined ? undefined : { rpsLimit }),
+						...Option.match(Option.fromUndefinedOr(rpsLimit), {
+							onNone: () => undefined,
+							onSome: (rpsLimit) => ({ rpsLimit }),
+						}),
 					}),
 				catch: (cause) =>
 					new TinybirdOrgTokenMintError({

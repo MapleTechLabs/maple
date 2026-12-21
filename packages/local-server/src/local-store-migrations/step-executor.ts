@@ -39,7 +39,6 @@ import {
 	strictDecoder,
 } from "./journal-codecs"
 import { asMigrationError, LocalMigrationStepError, RowCountMismatch } from "./errors"
-import { syscallError } from "../store-errors"
 
 export { LocalMigrationStepError, RowCountMismatch } from "./errors"
 
@@ -357,7 +356,10 @@ export const stepModule = (spec: StepSpec): LocalStoreMigrationModule<StepState,
 			...(spec.counts === undefined || counts === undefined
 				? undefined
 				: { [spec.counts.group]: counts }),
-			...(retentionDays === undefined ? undefined : { retentionDays }),
+			...Option.match(Option.fromUndefinedOr(retentionDays), {
+				onNone: () => undefined,
+				onSome: (retentionDays) => ({ retentionDays }),
+			}),
 		}
 		return countedOn === undefined ? state : { ...state, countedOn }
 	}
@@ -383,14 +385,17 @@ export const stepModule = (spec: StepSpec): LocalStoreMigrationModule<StepState,
 		)
 			return fail(`${label} countedOn must be a YYYY-MM-DD day`)
 		const rawRows = decodeRawRows(value.rawRows)
-		const counts =
-			spec.counts === undefined
-				? undefined
-				: Rec.fromEntries(decodeCountGroup(spec.counts.group, value[spec.counts.group]))
+		const counts = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(spec.counts), (counts) =>
+				Rec.fromEntries(decodeCountGroup(counts.group, value[counts.group])),
+			),
+		)
 		return makeState(rawRows, counts, retentionDays, countedOn)
 	}
 
-	const decodeCustomProgress = spec.custom === undefined ? undefined : strictDecoder(spec.custom.progress)
+	const decodeCustomProgress = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(spec.custom), (custom) => strictDecoder(custom.progress)),
+	)
 	const decodeProgress = (value: unknown): StepProgress | undefined => {
 		if (value === undefined) return undefined
 		if (decodeCustomProgress !== undefined) return decodeCustomProgress(value)
@@ -488,16 +493,19 @@ export const stepModule = (spec: StepSpec): LocalStoreMigrationModule<StepState,
 							const manifest = expectedManifest(source.manifest, retentionDays)
 							assertPhysicalSchema(db, manifest)
 							const rawRows = retainedRawRowCounts(db, manifest, countedOn)
-							const counts =
-								spec.counts === undefined
-									? undefined
-									: Arr.map(
-											spec.counts.measure,
-											([key, sql]) => [key, scalarCount(db, sql)] as const,
-										)
+							const counts = Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(spec.counts), (counts) =>
+									Arr.map(
+										counts.measure,
+										([key, sql]) => [key, scalarCount(db, sql)] as const,
+									),
+								),
+							)
 							return {
 								rawRows,
-								counts: counts === undefined ? undefined : Rec.fromEntries(counts),
+								counts: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(counts), Rec.fromEntries),
+								),
 							}
 						}),
 					{ schemaSql: source.sql, bootstrapSchema: false },
@@ -509,11 +517,7 @@ export const stepModule = (spec: StepSpec): LocalStoreMigrationModule<StepState,
 				yield* context.closeStores
 				const sourceDir = resolve(context.sourceDataDir)
 				const targetDir = resolve(context.targetDataDir)
-				if (sourceDir !== targetDir)
-					yield* Effect.tryPromise({
-						try: () => cloneStoreForStaging(sourceDir, targetDir),
-						catch: syscallError,
-					})
+				if (sourceDir !== targetDir) yield* cloneStoreForStaging(sourceDir, targetDir)
 				return state
 			}),
 		apply: (context, state) =>

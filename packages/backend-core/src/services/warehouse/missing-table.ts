@@ -1,5 +1,5 @@
 import { WarehouseConfigError, WarehouseSchemaDriftError } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Schema, String as Str, Option } from "effect"
 import { isMissingWarehouseColumn, isMissingWarehouseTable } from "@maple/query-engine"
 
 export { isMissingLogFidelityColumns, isMissingSpanFidelityColumns } from "@maple/query-engine"
@@ -37,7 +37,9 @@ export const missingWarehouseTable = (error: unknown): string | undefined => {
 	if (!isConfigError(error)) return undefined
 	const match = MISSING_TABLE_NAME.exec(error.message)
 	const name = match?.[1] ?? match?.[2] ?? match?.[3]
-	return name === undefined ? undefined : Arr.lastNonEmpty(Str.split(".")(name))
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(name), (name) => Arr.lastNonEmpty(Str.split(".")(name))),
+	)
 }
 
 /**

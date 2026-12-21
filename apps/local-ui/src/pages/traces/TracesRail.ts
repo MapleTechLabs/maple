@@ -1,7 +1,9 @@
 /** The filter rail of the Local traces list: root-span facets, or the span-scope notice. */
 import type { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { FilterSection, SingleCheckboxFilter } from "@maple/views/kit/filters/FilterSection"
 import { FilterSidebarBody, FilterSidebarHeader } from "@maple/views/kit/filters/FilterSidebar"
 import { RangeFilterSection } from "@maple/views/kit/filters/RangeFilterSection"
@@ -84,12 +86,13 @@ export const TracesRail = (
 	options: Readonly<{
 		filters: TraceFilters
 		facets: TraceFacets | null
+		facetsFailure?: LoadFailure | null | undefined
 		isWaiting: boolean
 		activeFilterCount: number
 		durationDraft: Readonly<{ min: string; max: string }>
 	}>,
 ) => {
-	const { filters, facets } = options
+	const { filters, facets, facetsFailure = null } = options
 	if (filters.scope === "spans") return SpanScopeRail(h, filters)
 	return FilterRailFrame(h, { isWaiting: options.isWaiting }).children(
 		FilterSidebarHeader(
@@ -103,15 +106,28 @@ export const TracesRail = (
 				onToggle: LocalTracesMessage.ToggledErrorsOnly(),
 				...(facets !== null && { count: facets.errorCount }),
 			}),
-			Facet(h, model, "Environment", "env", facets?.deploymentEnvs ?? [], filters.env),
-			Facet(h, model, "Namespace", "ns", facets?.namespaces ?? [], filters.ns, { isSearchable: true }),
-			Facet(h, model, "Service", "service", facets?.services ?? [], filters.service, {
-				isSearchable: true,
-				colorOf: getServiceColor,
-			}),
-			Facet(h, model, "Root span", "span", facets?.spanNames ?? [], filters.span, {
-				isSearchable: true,
-			}),
+			...(facetsFailure !== null
+				? [
+						ErrorState(h, {
+							failure: facetsFailure,
+							title: "Couldn't load filters",
+							variant: "inline",
+							onRetry: LocalTracesMessage.ClickedRefresh(),
+						}),
+					]
+				: [
+						Facet(h, model, "Environment", "env", facets?.deploymentEnvs ?? [], filters.env),
+						Facet(h, model, "Namespace", "ns", facets?.namespaces ?? [], filters.ns, {
+							isSearchable: true,
+						}),
+						Facet(h, model, "Service", "service", facets?.services ?? [], filters.service, {
+							isSearchable: true,
+							colorOf: getServiceColor,
+						}),
+						Facet(h, model, "Root span", "span", facets?.spanNames ?? [], filters.span, {
+							isSearchable: true,
+						}),
+					]),
 			RangeFilterSection(h, {
 				title: "Duration",
 				unit: "ms",

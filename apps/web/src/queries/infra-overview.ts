@@ -35,7 +35,6 @@ import {
 } from "../pages/infra/overview/summaries"
 import { InfraTag } from "./infra"
 
-
 /** The probe for the page's window; a new window keeps showing the last answer while it reads. */
 export class ReadInfraPresence extends Query.Service<ReadInfraPresence>()("maple/ReadInfraPresence", {
 	args: WindowFields,

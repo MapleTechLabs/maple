@@ -45,7 +45,10 @@ export const chatDeliveryFailure = (error: ChatOutboundError): AlertDeliveryFail
 		message: error.message,
 		destinationType: "chat" as const,
 		cause: error,
-		...(error.status === undefined ? undefined : { providerStatus: error.status }),
+		...Option.match(Option.fromUndefinedOr(error.status), {
+			onNone: () => undefined,
+			onSome: (status) => ({ providerStatus: status }),
+		}),
 	}
 	// No reason given: the status decides.
 	if (error.reason === undefined)
@@ -108,7 +111,14 @@ const withoutImages = (blocks: ReadonlyArray<ChatBlock>): ReadonlyArray<ChatBloc
 		: undefined
 
 const validation = (message: string, cause?: unknown) =>
-	new AlertValidationError({ message, details: [], ...(cause === undefined ? undefined : { cause }) })
+	new AlertValidationError({
+		message,
+		details: [],
+		...Option.match(Option.fromUndefinedOr(cause), {
+			onNone: () => undefined,
+			onSome: (cause) => ({ cause }),
+		}),
+	})
 
 const make: Effect.Effect<ChatAlertPosterApi, never, Database | Env | HttpClient.HttpClient> = Effect.gen(
 	function* () {
@@ -130,7 +140,10 @@ const make: Effect.Effect<ChatAlertPosterApi, never, Database | Env | HttpClient
 			new AlertDeliveryError({
 				message,
 				destinationType: "chat",
-				...(cause === undefined ? undefined : { cause }),
+				...Option.match(Option.fromUndefinedOr(cause), {
+					onNone: () => undefined,
+					onSome: (cause) => ({ cause }),
+				}),
 			})
 
 		/** Posts `blocks` through the org's workspace, to the target `targetOf` names on it. */

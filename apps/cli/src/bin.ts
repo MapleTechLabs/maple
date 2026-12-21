@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { BunRuntime } from "@effect/platform-bun"
 import * as BunServices from "@effect/platform-bun/BunServices"
-import { Cause, Console, Effect, Exit, Layer, Logger, Metric, Runtime } from "effect"
+import { Cause, Console, Effect, Exit, Layer, Logger, Metric, Result, Runtime } from "effect"
 import * as CliOutput from "effect/cli/CliOutput"
 import * as Command from "effect/cli/Command"
 import { FetchHttpClient } from "effect/http"
@@ -64,12 +64,14 @@ if (checkpointProbeDataDir !== undefined) {
 	// CLI dispatch, update checks, telemetry, and schema bootstrap: success means
 	// this new process loaded the persisted restored representation and queried
 	// its core tables before closing chDB cleanly.
-	try {
-		process.stdout.write(`${encodeJson(validateCheckpointDataDir(checkpointProbeDataDir))}\n`)
-	} catch (error) {
-		process.stderr.write(
-			`checkpoint reopen probe failed: ${error instanceof Error ? error.message : String(error)}\n`,
-		)
+	const probe = Result.try({
+		try: () => validateCheckpointDataDir(checkpointProbeDataDir),
+		catch: (error) => (error instanceof Error ? error.message : String(error)),
+	})
+	if (Result.isSuccess(probe)) {
+		process.stdout.write(`${encodeJson(probe.success)}\n`)
+	} else {
+		process.stderr.write(`checkpoint reopen probe failed: ${probe.failure}\n`)
 		process.exitCode = 1
 	}
 } else {

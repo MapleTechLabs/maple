@@ -155,9 +155,18 @@ export function registerUpdateDashboardWidgetTool(server: McpToolRegistrar) {
 			chart_id,
 		}) {
 			const patch: WidgetPatch = {
-				...(patch_json === undefined ? undefined : { patch: patch_json }),
-				...(title === undefined ? undefined : { title }),
-				...(chart_id === undefined ? undefined : { chartId: chart_id }),
+				...Option.match(Option.fromUndefinedOr(patch_json), {
+					onNone: () => undefined,
+					onSome: (patch_json) => ({ patch: patch_json }),
+				}),
+				...Option.match(Option.fromUndefinedOr(title), {
+					onNone: () => undefined,
+					onSome: (title) => ({ title }),
+				}),
+				...Option.match(Option.fromUndefinedOr(chart_id), {
+					onNone: () => undefined,
+					onSome: (chart_id) => ({ chartId: chart_id }),
+				}),
 			}
 			yield* checkArguments(widget_json, patch)
 

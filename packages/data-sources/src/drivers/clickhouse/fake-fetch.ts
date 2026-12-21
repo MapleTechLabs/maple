@@ -34,7 +34,13 @@ export const fakeFetch = (answer: Answer) => {
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 export const rows = (...lines: ReadonlyArray<Record<string, unknown>>) =>
-	new Response(Arr.join(Arr.map(lines, (line) => encodeJson(line)), "\n"), { status: 200 })
+	new Response(
+		Arr.join(
+			Arr.map(lines, (line) => encodeJson(line)),
+			"\n",
+		),
+		{ status: 200 },
+	)
 
 export const chError = (status: number, code: number, text: string) =>
 	new Response(`Code: ${code}. DB::Exception: ${text} (version 26.2.19.43 (official build))`, {

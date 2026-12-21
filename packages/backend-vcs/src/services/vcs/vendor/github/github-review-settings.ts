@@ -6,7 +6,7 @@ import {
 	type UserId,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
-import { Context, Effect, Option, Array as Arr, String as Str } from "effect"
+import { Context, Effect, Option, Array as Arr, String as Str, Struct } from "effect"
 import type { VcsRepository } from "@maple/backend-vcs/VcsRepository"
 import { asPersistence } from "./github-connection"
 
@@ -160,8 +160,7 @@ export const makeReviewSettings = (repo: Context.Service.Shape<typeof VcsReposit
 				onNone: () => undefined,
 				onSome: (model) => ({ model }),
 			}),
-			// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.keys would need a cast
-			...(defaults === undefined || Object.keys(defaults).length === 0 ? undefined : { defaults }),
+			...(defaults === undefined || Struct.keys(defaults).length === 0 ? undefined : { defaults }),
 		})
 		yield* asPersistence(repo.setPrReviewSettings(orgId, cleaned, updatedBy))
 		yield* Effect.annotateCurrentSpan({

@@ -28,6 +28,7 @@ import { FetchHttpClient, HttpClient } from "effect/http"
 import { EU_DEFAULT_OPENROUTER_MODEL, type MapleRegion } from "@maple/domain/organization-regions"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { Env } from "@maple/backend-platform/Env"
 import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend-platform/SecretBox"
 import { openRouterKeySlot } from "@maple/backend-platform/secret-slots"
@@ -286,7 +287,7 @@ export class OrgOpenRouterKeyService extends Context.Service<
 			},
 			(effect, orgId) =>
 				effect.pipe(
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logError("Could not read the org's OpenRouter key; using Maple's").pipe(
 							Effect.annotateLogs({ orgId, cause }),
 							Effect.as(Option.none<Redacted.Redacted>()),

@@ -6,7 +6,7 @@
 // rate, or apdex). OrgId-scoped per the Warehouse Query Pattern.
 
 import { finiteOrZero } from "./format"
-import { Match } from "effect"
+import { Match, Option } from "effect"
 import type { TracesMetric } from "@maple/domain/query-engine"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { avg, count, countIf, quantile } from "@maple-dev/effect-orm/clickhouse"
@@ -71,7 +71,10 @@ export function topOperationsRollupQuery(
 ) {
 	return serviceOperationWindows({
 		serviceName: opts.serviceName,
-		...(opts.environment === undefined ? undefined : { environments: [opts.environment] }),
+		...Option.match(Option.fromUndefinedOr(opts.environment), {
+			onNone: () => undefined,
+			onSome: (environment) => ({ environments: [environment] }),
+		}),
 	})
 		.select(($) => {
 			const spanCount = CH.sum($.bSpanCount)

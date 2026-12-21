@@ -813,7 +813,10 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 								inputTokens,
 								outputTokens,
 								nowMs,
-								...(request.turnId === undefined ? undefined : { turnId: request.turnId }),
+								...Option.match(Option.fromUndefinedOr(request.turnId), {
+									onNone: () => undefined,
+									onSome: (turnId) => ({ turnId }),
+								}),
 							})
 				const outcome = yield* write.pipe(
 					Effect.mapError(makePersistenceError),

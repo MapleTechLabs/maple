@@ -1,4 +1,4 @@
-import { Clock, Effect, String as Str } from "effect"
+import { Clock, Effect, String as Str, Option } from "effect"
 
 /** A failure at the moment the API turns it into a response. */
 export interface RenderedFailure {
@@ -32,7 +32,10 @@ const recordException = (failure: RenderedFailure) =>
 		span.event("exception", at, {
 			"exception.type": failure.errorType,
 			"exception.message": failure.message,
-			...(failure.stack === undefined ? undefined : { "exception.stacktrace": failure.stack }),
+			...Option.match(Option.fromUndefinedOr(failure.stack), {
+				onNone: () => undefined,
+				onSome: (stack) => ({ "exception.stacktrace": stack }),
+			}),
 		})
 	}).pipe(Effect.ignore)
 
@@ -62,7 +65,10 @@ export const recordRenderedFailure = (failure: RenderedFailure): Effect.Effect<v
 				operation: failure.operation,
 				message: failure.message,
 				cause: failure.cause,
-				...(failure.detail === undefined ? undefined : { details: failure.detail }),
+				...Option.match(Option.fromUndefinedOr(failure.detail), {
+					onNone: () => undefined,
+					onSome: (detail) => ({ details: detail }),
+				}),
 			}),
 		)
 	})

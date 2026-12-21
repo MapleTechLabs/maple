@@ -13,6 +13,7 @@ import {
 	type SearchConsoleSiteStatus,
 } from "@maple/domain/http"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { displayError } from "@maple/web-data/lib/error-messages"
 import { Button } from "@maple/views/kit/Button"
 import { ChoiceCard, choiceCheckClass } from "@maple/views/kit/ChoiceCard"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -120,7 +121,15 @@ export class PrimeSearchConsole extends Command.Service<PrimeSearchConsole>()(
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const client = yield* MapleInternalApiClient
-			return () => Effect.ignore(client.integrations.searchConsolePrime())
+			return () =>
+				client.integrations.searchConsolePrime().pipe(
+					Effect.catch((error) =>
+						Effect.logWarning("Couldn't prime Search Console import").pipe(
+							Effect.annotateLogs({ error: displayError(error).message }),
+						),
+					),
+					Effect.asVoid,
+				)
 		}),
 	)
 }

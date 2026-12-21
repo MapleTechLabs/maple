@@ -1,11 +1,5 @@
 /** The Roles tab's fixture list: the built-in roles and three custom ones, and who holds On-call. */
-import {
-	CHECKOUT_TEAM,
-	ON_CALL,
-	roleList,
-	roleMembers,
-	STATUS_EDITOR,
-} from "./test-roles"
+import { CHECKOUT_TEAM, ON_CALL, roleList, roleMembers, STATUS_EDITOR } from "./test-roles"
 
 export const fixtureRoleList = () => roleList([CHECKOUT_TEAM, ON_CALL, STATUS_EDITOR])
 

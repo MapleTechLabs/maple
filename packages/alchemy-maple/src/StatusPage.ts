@@ -183,7 +183,11 @@ type WireCustomDomain = typeof WireCustomDomain.Type
 const decodeWireCustomDomain = Schema.decodeUnknownEffect(WireCustomDomain)
 
 const unwrap = (value: string | Redacted.Redacted | undefined): string | undefined =>
-	value === undefined ? undefined : Redacted.isRedacted(value) ? Redacted.value(value) : value
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) =>
+			Redacted.isRedacted(value) ? Redacted.value(value) : value,
+		),
+	)
 
 /**
  * The config document to apply. Components keep the IDs of the page's components of the same
@@ -200,7 +204,10 @@ const configBody = (props: StatusPageProps, current?: WireConfig) => {
 			const index = Arr.findFirstIndex(unclaimed, (existing) => existing.name === name)
 			const match = Option.isNone(index) ? undefined : unclaimed.splice(index.value, 1)[0]
 			return {
-				...(match === undefined ? undefined : { id: match.id }),
+				...Option.match(Option.fromUndefinedOr(match), {
+					onNone: () => undefined,
+					onSome: (match) => ({ id: match.id }),
+				}),
 				...component,
 				manual_status:
 					component.manual_status !== undefined

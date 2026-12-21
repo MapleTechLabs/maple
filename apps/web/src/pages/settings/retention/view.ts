@@ -18,7 +18,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
-import { AsyncResult } from "effect/reactivity"
+import { failureOf } from "../../../queries/result"
 import { docsUrl } from "../../../kit/docs"
 import {
 	changeSentence,
@@ -149,9 +149,7 @@ const SignalsBody = (h: H, ctx: RetentionCtx) => {
 					.children(
 						Arr.map(RETENTION_SIGNALS, (signal) => SignalRow(h, ctx, policy, draft, signal)),
 					)
-	const failure = AsyncResult.isFailure(ctx.queries.policy)
-		? Option.getOrNull(AsyncResult.error(ctx.queries.policy))
-		: null
+	const failure = failureOf(ctx.queries.policy)
 	return failure !== null
 		? ErrorState(h, {
 				failure,

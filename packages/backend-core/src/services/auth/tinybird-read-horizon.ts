@@ -84,9 +84,10 @@ export const readBoundsOf = (
 					{
 						column: table.column,
 						days: horizon.days[table.signal],
-						...(table.bucketMinutes === undefined
-							? undefined
-							: { bucketMinutes: table.bucketMinutes }),
+						...Option.match(Option.fromUndefinedOr(table.bucketMinutes), {
+							onNone: () => undefined,
+							onSome: (bucketMinutes) => ({ bucketMinutes }),
+						}),
 					},
 				],
 			),

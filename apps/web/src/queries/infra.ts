@@ -74,7 +74,6 @@ export class ResolveInfraWindow extends Query.Service<ResolveInfraWindow>()("map
 	)
 }
 
-
 // --- hosts --------------------------------------------------------------------------------------
 
 /** `HOST_LIST_LIMIT`: the query orders by last seen, so past this the oldest hosts drop first. */
@@ -130,7 +129,6 @@ export class ReadInstallIngestKey extends Query.Service<ReadInstallIngestKey>()(
 }
 
 // --- containers ---------------------------------------------------------------------------------
-
 
 /** The container filters the URL carries, as the list, summary and facet reads take them. */
 export const ContainerFilterArgs = {

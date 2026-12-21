@@ -1,5 +1,5 @@
 // Grafana field config (unit, thresholds, min/max, legend) to Maple widget display. Pure.
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import { asArray, asFiniteNumber, asRecord, asString, type UnknownRecord } from "./dashboard-import-shared"
 
 /** The Maple chart a Grafana panel lands on; `line` and `bar` are both `visualization: "chart"`. */
@@ -57,7 +57,13 @@ function unitDisplay(panel: UnknownRecord, title: string, warnings: string[]): U
 		)
 		return {}
 	}
-	return { unit: known.unit, ...(known.suffix === undefined ? undefined : { suffix: known.suffix }) }
+	return {
+		unit: known.unit,
+		...Option.match(Option.fromUndefinedOr(known.suffix), {
+			onNone: () => undefined,
+			onSome: (suffix) => ({ suffix }),
+		}),
+	}
 }
 
 /** Absolute threshold steps; the base step (value null) is the default colour, so it is dropped. */
@@ -124,9 +130,15 @@ export function grafanaDisplay(args: {
 	const steps = target === "table" || target === "pie" ? undefined : thresholds(panel, title, warnings)
 	const base: UnknownRecord = {
 		title,
-		...(args.description === undefined ? undefined : { description: args.description }),
+		...Option.match(Option.fromUndefinedOr(args.description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
 		...unitDisplay(panel, title, warnings),
-		...(steps === undefined ? undefined : { thresholds: steps }),
+		...Option.match(Option.fromUndefinedOr(steps), {
+			onNone: () => undefined,
+			onSome: (steps) => ({ thresholds: steps }),
+		}),
 	}
 	switch (target) {
 		case "line":
@@ -148,8 +160,14 @@ export function grafanaDisplay(args: {
 					? undefined
 					: {
 							yAxis: {
-								...(min === undefined ? undefined : { min }),
-								...(max === undefined ? undefined : { max }),
+								...Option.match(Option.fromUndefinedOr(min), {
+									onNone: () => undefined,
+									onSome: (min) => ({ min }),
+								}),
+								...Option.match(Option.fromUndefinedOr(max), {
+									onNone: () => undefined,
+									onSome: (max) => ({ max }),
+								}),
 							},
 						}),
 			}
@@ -158,8 +176,14 @@ export function grafanaDisplay(args: {
 			return {
 				...base,
 				gauge: {
-					...(min === undefined ? undefined : { min }),
-					...(max === undefined ? undefined : { max }),
+					...Option.match(Option.fromUndefinedOr(min), {
+						onNone: () => undefined,
+						onSome: (min) => ({ min }),
+					}),
+					...Option.match(Option.fromUndefinedOr(max), {
+						onNone: () => undefined,
+						onSome: (max) => ({ max }),
+					}),
 					...(panel.type === "bargauge" ? { style: "bar" } : undefined),
 				},
 			}

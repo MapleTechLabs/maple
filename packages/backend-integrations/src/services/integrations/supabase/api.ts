@@ -93,7 +93,9 @@ const supabaseDetail = (text: string) =>
 /** A failed call as a {@link SupabaseApiError}, in the words each status has always had. */
 const toSupabaseError = (error: VendorHttp.VendorHttpError): SupabaseApiError => {
 	const what = error.operation ?? "calling the Management API"
-	const status = error.status === undefined ? undefined : { status: error.status }
+	const status = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(error.status), (status) => ({ status })),
+	)
 	const detail = error.detail === undefined ? "" : `: ${Str.slice(0, 300)(error.detail)}`
 	switch (error.kind) {
 		case "unauthorized":
@@ -113,9 +115,10 @@ const toSupabaseError = (error: VendorHttp.VendorHttpError): SupabaseApiError =>
 				message: `Supabase rate limited ${what}`,
 				kind: "rate_limited",
 				...status,
-				...(error.retryAfterSeconds === undefined
-					? undefined
-					: { retryAfterSeconds: error.retryAfterSeconds }),
+				...Option.match(Option.fromUndefinedOr(error.retryAfterSeconds), {
+					onNone: () => undefined,
+					onSome: (retryAfterSeconds) => ({ retryAfterSeconds }),
+				}),
 			})
 		case "timeout":
 			return new SupabaseApiError({ message: `Supabase timed out while ${what}`, kind: "upstream" })

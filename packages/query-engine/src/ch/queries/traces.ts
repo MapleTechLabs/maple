@@ -1299,7 +1299,9 @@ function spanSearchFrom<Name extends string>(
 		.where(($) => [
 			...tracesBaseWhereConditions($, opts),
 			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
-			cutoff === undefined ? undefined : $.Timestamp.gte(cutoff),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(cutoff), (cutoff) => $.Timestamp.gte(cutoff)),
+			),
 		])
 		.orderBy(["timestamp", "desc"])
 		.limit(limit)
@@ -1370,7 +1372,11 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 		.where(($) => [
 			...tracesBaseWhereConditions($, opts),
 			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
-			services === undefined ? undefined : inSubquery($.ServiceName, services),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(services), (services) =>
+					inSubquery($.ServiceName, services),
+				),
+			),
 		])
 		.orderBy(["ts", "desc"])
 		.limit(Num.sum(limit, offset))
@@ -1381,7 +1387,9 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 	)
 
 	return spanSearchFrom(Datasources.traces, opts, limit, offset, cutoff).where(($) => [
-		services === undefined ? undefined : inSubquery($.ServiceName, services),
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(services), (services) => inSubquery($.ServiceName, services)),
+		),
 	])
 }
 
@@ -1713,9 +1721,11 @@ function anySpanTraces(
 			$.Timestamp.gte(paddedTraceWindow.start),
 			$.Timestamp.lte(paddedTraceWindow.end),
 			anySpanMatch(entry, indexMode),
-			within === undefined
-				? undefined
-				: subqueryCond(anySpanTraces(within, indexMode), (sql) => `TraceId IN (${sql})`),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(within), (within) =>
+					subqueryCond(anySpanTraces(within, indexMode), (sql) => `TraceId IN (${sql})`),
+				),
+			),
 		])
 }
 

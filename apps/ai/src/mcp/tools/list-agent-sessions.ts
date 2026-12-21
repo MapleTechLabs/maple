@@ -175,11 +175,26 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 					...(hasMore ? { nextOffset: Num.sum(offset, sessions.length) } : undefined),
 				},
 				filters: {
-					...(lists.vendors === undefined ? undefined : { vendors: lists.vendors }),
-					...(lists.services === undefined ? undefined : { services: lists.services }),
-					...(lists.models === undefined ? undefined : { models: lists.models }),
-					...(lists.agents === undefined ? undefined : { agents: lists.agents }),
-					...(lists.tools === undefined ? undefined : { tools: lists.tools }),
+					...Option.match(Option.fromUndefinedOr(lists.vendors), {
+						onNone: () => undefined,
+						onSome: (vendors) => ({ vendors }),
+					}),
+					...Option.match(Option.fromUndefinedOr(lists.services), {
+						onNone: () => undefined,
+						onSome: (services) => ({ services }),
+					}),
+					...Option.match(Option.fromUndefinedOr(lists.models), {
+						onNone: () => undefined,
+						onSome: (models) => ({ models }),
+					}),
+					...Option.match(Option.fromUndefinedOr(lists.agents), {
+						onNone: () => undefined,
+						onSome: (agents) => ({ agents }),
+					}),
+					...Option.match(Option.fromUndefinedOr(lists.tools), {
+						onNone: () => undefined,
+						onSome: (tools) => ({ tools }),
+					}),
 					...Option.match(Option.fromUndefinedOr(lists.providers), {
 						onNone: () => undefined,
 						onSome: (providers) => ({ providers }),
@@ -188,9 +203,18 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 						onNone: () => undefined,
 						onSome: (operations) => ({ operations }),
 					}),
-					...(params.search === undefined ? undefined : { search: params.search }),
-					...(params.has_errors === undefined ? undefined : { hasErrors: params.has_errors }),
-					...(evaluation === undefined ? undefined : { evaluation }),
+					...Option.match(Option.fromUndefinedOr(params.search), {
+						onNone: () => undefined,
+						onSome: (search) => ({ search }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.has_errors), {
+						onNone: () => undefined,
+						onSome: (has_errors) => ({ hasErrors: has_errors }),
+					}),
+					...Option.match(Option.fromUndefinedOr(evaluation), {
+						onNone: () => undefined,
+						onSome: (evaluation) => ({ evaluation }),
+					}),
 					sortBy,
 					sortDir,
 				},

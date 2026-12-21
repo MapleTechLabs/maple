@@ -5,7 +5,7 @@
  * drives the poller and the connect form.
  */
 import { validateExternalUrl } from "@maple/safe-fetch"
-import { type Array as Arr, Duration, Effect, Redacted, Schema, String as Str } from "effect"
+import { type Array as Arr, Duration, Effect, Redacted, Schema, String as Str, Option } from "effect"
 import type { HttpClient } from "effect/http"
 import * as VendorHttp from "@maple/backend-platform/vendor-http"
 import { FleetActivitiesPage } from "./activities"
@@ -40,7 +40,9 @@ const detailOf = (body: string): string | undefined => {
 }
 
 const toFleetError = (error: VendorHttp.VendorHttpError): FleetApiError => {
-	const status = error.status === undefined ? undefined : { status: error.status }
+	const status = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(error.status), (status) => ({ status })),
+	)
 	switch (error.kind) {
 		case "unauthorized":
 			return new FleetApiError({
@@ -59,9 +61,10 @@ const toFleetError = (error: VendorHttp.VendorHttpError): FleetApiError => {
 				message: "Fleet asked Maple to slow down.",
 				kind: "rate_limited",
 				...status,
-				...(error.retryAfterSeconds === undefined
-					? undefined
-					: { retryAfterSeconds: error.retryAfterSeconds }),
+				...Option.match(Option.fromUndefinedOr(error.retryAfterSeconds), {
+					onNone: () => undefined,
+					onSome: (retryAfterSeconds) => ({ retryAfterSeconds }),
+				}),
 			})
 		case "timeout":
 			return new FleetApiError({ message: "Fleet did not answer in time.", kind: "unreachable" })

@@ -8,10 +8,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { deployLabel } from "../model/vercel/deploy-signals"
-import {
-	type VercelProjectRow,
-	vercelProjectTracesWhere,
-} from "../model/vercel/list-model"
+import { type VercelProjectRow, vercelProjectTracesWhere } from "../model/vercel/list-model"
 import type { Clock } from "../model/vercel/view-parts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"

@@ -83,7 +83,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 			const edgeCache = yield* EdgeCacheService
 			const bucketCache = yield* BucketCacheService
 			const retention = yield* Effect.serviceOption(RetentionService)
-			const promql = yield* PromqlQueryService.make
+			const promql = yield* PromqlQueryService
 			const evaluateImpl = makeQueryEngineEvaluateWithCache(warehouse)
 			const evaluateSeriesImpl = makeQueryEngineEvaluateSeries(warehouse)
 
@@ -150,7 +150,12 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 ) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
 		Layer.provide(
-			Layer.mergeAll(WarehouseQueryService.layer, BucketCacheService.layer, RetentionService.layer),
+			Layer.mergeAll(
+				WarehouseQueryService.layer,
+				PromqlQueryService.layer,
+				BucketCacheService.layer,
+				RetentionService.layer,
+			),
 		),
 	)
 }

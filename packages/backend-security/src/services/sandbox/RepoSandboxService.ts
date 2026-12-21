@@ -15,7 +15,17 @@ import {
 	type SandboxError,
 	type SandboxEvent,
 } from "@maple/backend-security/sandbox/contract"
-import { Number as Num, Context, Duration, Effect, Layer, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Stream,
+	Array as Arr,
+	String as Str,
+	Option,
+} from "effect"
 import {
 	NETWORK_DISABLED,
 	REPO_MOUNT_TARGET,
@@ -48,7 +58,9 @@ const GIT_COMMON = ["--no-optional-locks", "-c", "core.quotePath=false"]
  * filters, so they are combined into a single pattern instead.
  */
 export const gitPathspec = (path: string | undefined, glob: string | undefined): ReadonlyArray<string> => {
-	const dir = path === undefined ? undefined : Str.replace(/\/+$/, "")(path)
+	const dir = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(path), (path) => Str.replace(/\/+$/, "")(path)),
+	)
 	if (glob === undefined) return dir === undefined ? [] : [dir]
 	return [`:(glob)${dir === undefined ? glob : `${dir}/${glob}`}`]
 }
@@ -151,7 +163,10 @@ export const missedFile = (stdout: string): MissedFile | undefined => {
 		isDirectory,
 		sameName: afterMarker(lines, SAME_NAME_MARKER),
 		sameNameTotal: total === undefined ? 0 : Number(total),
-		...(nearestDirectory === undefined ? undefined : { nearestDirectory }),
+		...Option.match(Option.fromUndefinedOr(nearestDirectory), {
+			onNone: () => undefined,
+			onSome: (nearestDirectory) => ({ nearestDirectory }),
+		}),
 	}
 }
 

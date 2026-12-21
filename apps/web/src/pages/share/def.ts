@@ -161,6 +161,7 @@ export const ShareMessage = UiSchema.TaggedEnum({
 	CompletedReadReloadClock: { nowMs: Schema.Number },
 	PickedRefreshInterval: { seconds: Schema.Number },
 	ClickedSignIn: {},
+	ClickedRetryResolve: {},
 })
 export type ShareMessage = typeof ShareMessage.Type
 

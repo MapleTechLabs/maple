@@ -259,7 +259,10 @@ export const make = <E>(options: VendorHttpOptions<E>): VendorHttpClient<E> => {
 			message: `${peerService} ${message}${request.operation === undefined ? "" : ` while ${request.operation}`}`,
 			kind,
 			peerService,
-			...(request.operation === undefined ? undefined : { operation: request.operation }),
+			...Option.match(Option.fromUndefinedOr(request.operation), {
+				onNone: () => undefined,
+				onSome: (operation) => ({ operation }),
+			}),
 			...extra,
 		})
 
@@ -308,11 +311,15 @@ export const make = <E>(options: VendorHttpOptions<E>): VendorHttpClient<E> => {
 				response.status >= 300 && response.status < 400 ? response.headers["location"] : undefined
 			return yield* fail(kind, `answered ${response.status}`, request, {
 				status: response.status,
-				...(location === undefined ? undefined : { location }),
+				...Option.match(Option.fromUndefinedOr(location), {
+					onNone: () => undefined,
+					onSome: (location) => ({ location }),
+				}),
 				body: Str.slice(0, MAX_ERROR_BODY_CHARS)(body),
-				...(detail === undefined
-					? undefined
-					: { detail: Str.slice(0, MAX_ERROR_BODY_CHARS)(detail) }),
+				...Option.match(Option.fromUndefinedOr(detail), {
+					onNone: () => undefined,
+					onSome: (detail) => ({ detail: Str.slice(0, MAX_ERROR_BODY_CHARS)(detail) }),
+				}),
 				...Option.match(retryAfter, {
 					onNone: () => undefined,
 					onSome: (seconds) => ({ retryAfterSeconds: seconds }),
@@ -369,9 +376,10 @@ export const make = <E>(options: VendorHttpOptions<E>): VendorHttpClient<E> => {
 							"server.address": url.hostname,
 							"url.scheme": Str.slice(0, -1)(url.protocol),
 							"url.path": url.pathname,
-							...(request.operation === undefined
-								? undefined
-								: { "maple.vendor.operation": request.operation }),
+							...Option.match(Option.fromUndefinedOr(request.operation), {
+								onNone: () => undefined,
+								onSome: (operation) => ({ "maple.vendor.operation": operation }),
+							}),
 						},
 					}),
 					Effect.flatMap(Effect.fromResult),
@@ -383,10 +391,14 @@ export const make = <E>(options: VendorHttpOptions<E>): VendorHttpClient<E> => {
 	const retryPolicy: VendorRetryPolicy = {
 		schedule,
 		maxRetryAfterSeconds,
-		...(options.replayRateLimit === undefined ? undefined : { replayRateLimit: options.replayRateLimit }),
-		...(options.retryInvalidResponse === undefined
-			? undefined
-			: { retryInvalidResponse: options.retryInvalidResponse }),
+		...Option.match(Option.fromUndefinedOr(options.replayRateLimit), {
+			onNone: () => undefined,
+			onSome: (replayRateLimit) => ({ replayRateLimit }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.retryInvalidResponse), {
+			onNone: () => undefined,
+			onSome: (retryInvalidResponse) => ({ retryInvalidResponse }),
+		}),
 	}
 
 	/** Transient retries for idempotent requests, then one wait for a short `retry-after`. */

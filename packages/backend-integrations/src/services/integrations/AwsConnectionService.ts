@@ -33,7 +33,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/primitives"
-import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr, Struct } from "effect"
 import { isolatePollFailure } from "./poll-fleet"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { ingestKeyLookupHmacKey } from "@maple/backend-platform/Crypto"
@@ -515,11 +515,17 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 					patch.modules === undefined ? undefined : yield* validateModules(patch.modules)
 				const updatedAt = yield* Clock.currentTimeMillis
 				const changes = {
-					...(modules !== undefined && { modules }),
-					...(patch.metricStream !== undefined && {
-						metricStream: patch.metricStream,
-						// A stream turned on or changed is due its first delivery from the next deploy.
-						metricStreamChangedAt: patch.metricStream === null ? null : updatedAt,
+					...Option.match(Option.fromUndefinedOr(modules), {
+						onNone: () => undefined,
+						onSome: (modules) => ({ modules }),
+					}),
+					...Option.match(Option.fromUndefinedOr(patch.metricStream), {
+						onNone: () => undefined,
+						onSome: (metricStream) => ({
+							metricStream,
+							// A stream turned on or changed is due its first delivery from the next deploy.
+							metricStreamChangedAt: metricStream === null ? null : updatedAt,
+						}),
 					}),
 					// A stream turned off stops authenticating at once, though its Firehose may still be
 					// deployed; turning it back on mints a new secret for the next setup.
@@ -534,8 +540,7 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 					...(modules !== undefined &&
 						!Arr.contains(modules, "security") && { eventsKeySalt: mintAwsEventsKeySalt() }),
 				}
-				// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.keys would need a cast
-				if (Object.keys(changes).length === 0) {
+				if (Struct.keys(changes).length === 0) {
 					const current = yield* selectRow(orgId, connectionId)
 					return connectionOf(current)
 				}

@@ -5,7 +5,7 @@ import {
 } from "@maple/domain/query-engine"
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { attributeIndexMode, isMissingWarehouseTable } from "../capabilities"
 import * as CH from "../ch"
 import { rawBreakdownSpanVerdict, spanBudgetApplies } from "./breakdown-span-budget"
@@ -140,9 +140,10 @@ const enforceRawBreakdownSpanBudget = Effect.fn("QueryEngineService.enforceRawBr
 			return yield* new QueryEngineValidationError({
 				message: verdict.exceeded.message,
 				details: [...verdict.exceeded.details],
-				...(verdict.exceeded.fittingRangeSeconds === undefined
-					? undefined
-					: { fittingRangeSeconds: verdict.exceeded.fittingRangeSeconds }),
+				...Option.match(Option.fromUndefinedOr(verdict.exceeded.fittingRangeSeconds), {
+					onNone: () => undefined,
+					onSome: (fittingRangeSeconds) => ({ fittingRangeSeconds }),
+				}),
 			})
 		}
 	},

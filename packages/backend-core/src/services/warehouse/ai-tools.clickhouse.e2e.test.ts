@@ -133,7 +133,10 @@ const submitCandidate = (
 	ms: GROUPS_MS + offsetMs,
 	durationNs: 1_000_000,
 	status,
-	...(statusMessage !== undefined && { statusMessage }),
+	...Option.match(Option.fromUndefinedOr(statusMessage), {
+		onNone: () => undefined,
+		onSome: (statusMessage) => ({ statusMessage }),
+	}),
 	attrs: agentSpan({
 		"gen_ai.operation.name": "execute_tool",
 		"gen_ai.tool.name": "submit_candidate",
@@ -637,17 +640,17 @@ describe.skipIf(!clickhouseE2eEnabled)("agent tools reads", () => {
 		const rows = await readErrorGroups({ tool: "submit_candidate" }, groupsWindow)
 		const group = (predicate: (row: (typeof rows)[number]) => boolean) => {
 			const row = Option.getOrUndefined(Arr.findFirst(rows, predicate))
-			return row === undefined
-				? undefined
-				: {
-						errorType: row.errorType,
-						message: row.message,
-						calls: row.calls,
-						sessions: row.sessions,
-						variants: row.variants,
-						callsSince: row.callsSince,
-						trendCalls: Arr.reduce(Rec.values(row.trend), 0, (sum, calls) => sum + calls),
-					}
+			return Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(row), (row) => ({
+					errorType: row.errorType,
+					message: row.message,
+					calls: row.calls,
+					sessions: row.sessions,
+					variants: row.variants,
+					callsSince: row.callsSince,
+					trendCalls: Arr.reduce(Rec.values(row.trend), 0, (sum, calls) => sum + calls),
+				})),
+			)
 		}
 
 		// Four groups, each keyed by a decimal UInt64 the JSON wire cannot corrupt.

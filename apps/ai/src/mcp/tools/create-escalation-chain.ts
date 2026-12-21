@@ -1,5 +1,5 @@
 import type { McpToolFamilyBuilder } from "./types"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { EscalationChainCreateRequest } from "@maple/domain/http"
 import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import { CurrentMcpTenant } from "../tenant"
@@ -39,8 +39,14 @@ export const createEscalationChainAction = (family: McpToolFamilyBuilder<"manage
 			const request = yield* decodeCreateRequest({
 				name: params.name,
 				steps,
-				...(params.repeat_count === undefined ? undefined : { repeatCount: params.repeat_count }),
-				...(params.description === undefined ? undefined : { description: params.description }),
+				...Option.match(Option.fromUndefinedOr(params.repeat_count), {
+					onNone: () => undefined,
+					onSome: (repeat_count) => ({ repeatCount: repeat_count }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.description), {
+					onNone: () => undefined,
+					onSome: (description) => ({ description }),
+				}),
 			}).pipe(Effect.mapError(invalidChainRequest))
 			const tenant = yield* CurrentMcpTenant
 			const chains = yield* EscalationChainsService

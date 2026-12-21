@@ -8,6 +8,7 @@ import {
 	Record as Rec,
 	String as Str,
 	Tracer,
+	Option,
 } from "effect"
 import { withIntegration } from "../client/flushable-integration.js"
 import {
@@ -264,17 +265,18 @@ export const make = (config: MapleFoldkitConfig): MapleFoldkit => {
 	const instrumentInit =
 		<Flags, Return>(init: (flags: Flags, url?: FoldkitUrl) => Return) =>
 		(flags: Flags, url?: FoldkitUrl): Return => {
-			const navigationId =
-				url === undefined
-					? undefined
-					: tracing.startNavigation({
-							kind: "pageload",
-							route: routeOf(url),
-							path: scrubUrl(url.pathname),
-							// The page load began at navigation start, not when the app's JS got here.
-							startTime: documentStartNanos(),
-							attributes: bootTiming(),
-						})
+			const navigationId = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(url), (url) =>
+					tracing.startNavigation({
+						kind: "pageload",
+						route: routeOf(url),
+						path: scrubUrl(url.pathname),
+						// The page load began at navigation start, not when the app's JS got here.
+						startTime: documentStartNanos(),
+						attributes: bootTiming(),
+					}),
+				),
+			)
 			return withCommands(init(flags, url), "init", navigationId)
 		}
 
@@ -325,7 +327,10 @@ export const make = (config: MapleFoldkitConfig): MapleFoldkit => {
 			"maple.foldkit.phase": context._tag,
 			"maple.foldkit.duration_ms": context.durationMs,
 			"maple.foldkit.threshold_ms": context.thresholdMs,
-			...(message === undefined ? undefined : { "maple.foldkit.message": messageTag(message) }),
+			...Option.match(Option.fromUndefinedOr(message), {
+				onNone: () => undefined,
+				onSome: (message) => ({ "maple.foldkit.message": messageTag(message) }),
+			}),
 		})
 	}
 
@@ -343,11 +348,20 @@ export const make = (config: MapleFoldkitConfig): MapleFoldkit => {
 					crashReport?.(context)
 				},
 			},
-			...(update === undefined ? undefined : { update: instrumentUpdate(update) }),
-			...(init === undefined ? undefined : { init: instrumentInit(init) }),
-			...(onUrlChange === undefined
-				? undefined
-				: { routing: { ...parsed.routing, onUrlChange: instrumentOnUrlChange(onUrlChange) } }),
+			...Option.match(Option.fromUndefinedOr(update), {
+				onNone: () => undefined,
+				onSome: (update) => ({ update: instrumentUpdate(update) }),
+			}),
+			...Option.match(Option.fromUndefinedOr(init), {
+				onNone: () => undefined,
+				onSome: (init) => ({ init: instrumentInit(init) }),
+			}),
+			...Option.match(Option.fromUndefinedOr(onUrlChange), {
+				onNone: () => undefined,
+				onSome: (onUrlChange) => ({
+					routing: { ...parsed.routing, onUrlChange: instrumentOnUrlChange(onUrlChange) },
+				}),
+			}),
 			...(thresholds === undefined || parsed.slow === false
 				? undefined
 				: {

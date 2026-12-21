@@ -115,16 +115,43 @@ export const HttpAuditTrailLive = HttpApiBuilder.group(MapleInternalApi, "auditT
 							? Option.none()
 							: memberByEmail(filterDirectory, emailActor)
 					const page = yield* trail.list(tenant.orgId, {
-						...(query.provider !== undefined ? { provider: query.provider } : undefined),
-						...(query.account !== undefined ? { account: query.account } : undefined),
-						...(query.category !== undefined ? { category: query.category } : undefined),
-						...(query.outcome !== undefined ? { outcome: query.outcome } : undefined),
-						...(query.action !== undefined ? { action: query.action } : undefined),
-						...(query.actor !== undefined ? { actor: query.actor } : undefined),
+						...Option.match(Option.fromUndefinedOr(query.provider), {
+							onNone: () => undefined,
+							onSome: (provider) => ({ provider }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.account), {
+							onNone: () => undefined,
+							onSome: (account) => ({ account }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.category), {
+							onNone: () => undefined,
+							onSome: (category) => ({ category }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.outcome), {
+							onNone: () => undefined,
+							onSome: (outcome) => ({ outcome }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.action), {
+							onNone: () => undefined,
+							onSome: (action) => ({ action }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.actor), {
+							onNone: () => undefined,
+							onSome: (actor) => ({ actor }),
+						}),
 						...(Option.isSome(actorAlias) ? { actorAlias: actorAlias.value.userId } : undefined),
-						...(query.since !== undefined ? { sinceMs: query.since } : undefined),
-						...(query.until !== undefined ? { untilMs: query.until } : undefined),
-						...(query.cursor !== undefined ? { before: parseCursor(query.cursor) } : undefined),
+						...Option.match(Option.fromUndefinedOr(query.since), {
+							onNone: () => undefined,
+							onSome: (since) => ({ sinceMs: since }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.until), {
+							onNone: () => undefined,
+							onSome: (until) => ({ untilMs: until }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ before: parseCursor(cursor) }),
+						}),
 						limit: query.limit ?? DEFAULT_PAGE_LIMIT,
 					})
 					// Names are decoration: without a directory the page still shows every id.

@@ -1,4 +1,4 @@
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 /**
  * A bounded CBOR (RFC 8949) decoder for App Attest attestation objects: definite-length
  * integers, byte and text strings, arrays, maps and simple values. Anything else, or anything
@@ -50,9 +50,11 @@ const decodeMany = (
 ): { readonly values: ReadonlyArray<CborValue>; readonly next: number } | undefined => {
 	if (remaining === 0) return { values: acc, next: offset }
 	const item = decodeItem(bytes, offset, depth)
-	return item === undefined
-		? undefined
-		: decodeMany(bytes, item.next, Num.decrement(remaining), depth, [...acc, item.value])
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(item), (item) =>
+			decodeMany(bytes, item.next, Num.decrement(remaining), depth, [...acc, item.value]),
+		),
+	)
 }
 
 const decodeItem = (bytes: Uint8Array, offset: number, depth: number): Decoded | undefined => {
@@ -74,7 +76,12 @@ const decodeItem = (bytes: Uint8Array, offset: number, depth: number): Decoded |
 		case 4: {
 			if (argument > MAX_ITEMS) return undefined
 			const items = decodeMany(bytes, next, argument, Num.increment(depth), [])
-			return items === undefined ? undefined : { value: items.values, next: items.next }
+			return Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(items), (items) => ({
+					value: items.values,
+					next: items.next,
+				})),
+			)
 		}
 		case 5: {
 			if (argument > MAX_ITEMS) return undefined

@@ -15,7 +15,7 @@ import type {
 	V2EscalationTarget,
 } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateArray, timestamp } from "@maple/domain/http/v2"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
@@ -122,7 +122,10 @@ export const HttpV2EscalationChainsLive = HttpApiBuilder.group(MapleApiV2, "esca
 						params.id,
 						new EscalationChainUpdateRequest({
 							...toCamelKeys(rest),
-							...(steps === undefined ? undefined : { steps: Arr.map(steps, fromV2Step) }),
+							...Option.match(Option.fromUndefinedOr(steps), {
+								onNone: () => undefined,
+								onSome: (steps) => ({ steps: Arr.map(steps, fromV2Step) }),
+							}),
 						}),
 					)
 					yield* recordHttpAudit("escalation_chain.updated", {

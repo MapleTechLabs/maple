@@ -1,6 +1,6 @@
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { assert, describe, expect, it } from "@effect/vitest"
-import { DateTime, Number as Num, ConfigProvider, Effect, Layer, Array as Arr } from "effect"
+import { DateTime, Number as Num, ConfigProvider, Effect, Layer, Array as Arr, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
@@ -546,7 +546,11 @@ describe("bucket cache hit rate — degraded backends", () => {
 					.get(bucket, hash, nowMs)
 					.pipe(
 						Effect.map((value): unknown =>
-							value === undefined ? undefined : JSON.parse(JSON.stringify(value)),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(value), (value) =>
+									JSON.parse(JSON.stringify(value)),
+								),
+							),
 						),
 					),
 			put: (bucket, hash, value, ttlSeconds, nowMs) =>

@@ -4,7 +4,7 @@
 import * as Anthropic from "@distilled.cloud/anthropic"
 import * as AnthropicOrganizations from "@distilled.cloud/anthropic/organizations"
 import * as AnthropicBetaOrganizations from "@distilled.cloud/anthropic/unstable/beta_organizations"
-import { Duration, Effect, Layer, Redacted, Schema, Array as Arr, Record as Rec } from "effect"
+import { Duration, Effect, Layer, Redacted, Schema, Array as Arr, Record as Rec, Option } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http"
 import * as VendorHttp from "@maple/backend-platform/vendor-http"
 import type { CostPullWindow } from "../../CostProvider"
@@ -71,7 +71,10 @@ const toApiError = (error: { readonly _tag: string; readonly status?: unknown })
 				? `Anthropic API request failed (${error._tag})`
 				: `Anthropic API answered ${status}`,
 		kind: kindOf(error._tag),
-		...(status === undefined ? undefined : { status }),
+		...Option.match(Option.fromUndefinedOr(status), {
+			onNone: () => undefined,
+			onSome: (status) => ({ status }),
+		}),
 		cause: error,
 	})
 }
@@ -190,7 +193,10 @@ export const getCostReport = (
 			bucket_width: "1d",
 			group_by__: ["workspace_id", "description"],
 			limit: BUCKETS_PER_PAGE,
-			...(page === undefined ? undefined : { page }),
+			...Option.match(Option.fromUndefinedOr(page), {
+				onNone: () => undefined,
+				onSome: (page) => ({ page }),
+			}),
 		}),
 		CostReportPage,
 	)

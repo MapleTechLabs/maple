@@ -1,5 +1,5 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { Chdb, RAW_TELEMETRY_TTL_COLUMNS } from "./chdb"
 import { decodeJsonEachRow } from "./chdb-rows"
 import { LOCAL_SCHEMA_MANIFEST } from "./schema-identity"
@@ -54,15 +54,16 @@ export const inspectPhysicalSchema = (db: Pick<Chdb, "query">): PhysicalSchema =
 			"SELECT table, name, type, position, default_kind, default_expression, compression_codec FROM system.columns WHERE database = 'default' ORDER BY table, position",
 		),
 	)
-	let indexes: ReadonlyArray<{ readonly table: string; readonly name: string }> = []
-	try {
-		indexes = decodeIndexRows(
-			db.query("SELECT table, name FROM system.data_skipping_indices WHERE database = 'default'"),
-		)
-	} catch {
-		// Older supported libchdb builds may not expose this system table. The
-		// CREATE TABLE definitions below still provide a strict index-name fallback.
-	}
+	// Older supported libchdb builds may not expose this system table. The
+	// CREATE TABLE definitions below still provide a strict index-name fallback.
+	const indexes = Result.getOrElse(
+		Result.try(() =>
+			decodeIndexRows(
+				db.query("SELECT table, name FROM system.data_skipping_indices WHERE database = 'default'"),
+			),
+		),
+		(): ReadonlyArray<{ readonly table: string; readonly name: string }> => [],
+	)
 	const columnsByTable = new Map<string, LocalSchemaColumn[]>()
 	for (const column of columns) {
 		const list = columnsByTable.get(column.table) ?? []
@@ -137,22 +138,24 @@ const formatViewBody = (db: Pick<Chdb, "query">): ((sql: string) => string | und
 	return (sql: string): string | undefined => {
 		const cached = cache.get(sql)
 		if (cached !== undefined || cache.has(sql)) return cached
-		let formatted: string | undefined
-		try {
-			const rows = decodeFormattedRows(
-				db.query(`SELECT formatQuery($maple_fmt$${sql}$maple_fmt$) AS formatted FORMAT JSONEachRow`),
-			)
-			// The local store is always the `default` database, and ClickHouse
-			// qualifies every source table with it on the way back out. Drop the
-			// qualifier so `FROM logs` and `FROM default.logs` compare equal.
-			const first = rows[0]
-			formatted =
-				first === undefined
-					? undefined
-					: Str.replace(/(?:\bdefault|`default`)\./g, "")(first.formatted)
-		} catch {
-			formatted = undefined
-		}
+		const formatted = Result.getOrUndefined(
+			Result.try(() => {
+				const rows = decodeFormattedRows(
+					db.query(
+						`SELECT formatQuery($maple_fmt$${sql}$maple_fmt$) AS formatted FORMAT JSONEachRow`,
+					),
+				)
+				// The local store is always the `default` database, and ClickHouse
+				// qualifies every source table with it on the way back out. Drop the
+				// qualifier so `FROM logs` and `FROM default.logs` compare equal.
+				const first = rows[0]
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(first), (first) =>
+						Str.replace(/(?:\bdefault|`default`)\./g, "")(first.formatted),
+					),
+				)
+			}),
+		)
 		cache.set(sql, formatted)
 		return formatted
 	}

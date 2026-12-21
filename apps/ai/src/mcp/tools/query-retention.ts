@@ -7,6 +7,7 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	Option,
 } from "effect"
 import {
 	funnelStepLabel,
@@ -232,8 +233,14 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 			const rows = yield* withTenantExecutor(
 				productEventsRetention({
 					...properties,
-					...(params.start_json === undefined ? undefined : { startEvent: params.start_json }),
-					...(params.return_json === undefined ? undefined : { returnEvent: params.return_json }),
+					...Option.match(Option.fromUndefinedOr(params.start_json), {
+						onNone: () => undefined,
+						onSome: (start_json) => ({ startEvent: start_json }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.return_json), {
+						onNone: () => undefined,
+						onSome: (return_json) => ({ returnEvent: return_json }),
+					}),
 					keyBy,
 					interval,
 					periods,
@@ -277,15 +284,27 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 
 			return {
 				timeRange: { start: st, end: et },
-				...(identity === undefined ? undefined : { identityNote: identity.note }),
-				...(identity?.keyBy === undefined ? undefined : { suggestedKeyBy: identity.keyBy }),
+				...Option.match(Option.fromUndefinedOr(identity), {
+					onNone: () => undefined,
+					onSome: (identity) => ({ identityNote: identity.note }),
+				}),
+				...Option.match(Option.fromUndefinedOr(identity?.keyBy), {
+					onNone: () => undefined,
+					onSome: (keyBy) => ({ suggestedKeyBy: keyBy }),
+				}),
 				returnsThrough: returnEndTime,
 				keyBy,
 				interval,
 				periods,
 				firstEver,
-				...(params.start_json === undefined ? undefined : { start: params.start_json }),
-				...(params.return_json === undefined ? undefined : { return: params.return_json }),
+				...Option.match(Option.fromUndefinedOr(params.start_json), {
+					onNone: () => undefined,
+					onSome: (start_json) => ({ start: start_json }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.return_json), {
+					onNone: () => undefined,
+					onSome: (return_json) => ({ return: return_json }),
+				}),
 				...(Rec.isEmptyRecord(propertyFilterArgs(params))
 					? undefined
 					: { filters: propertyFilterArgs(params) }),
@@ -301,8 +320,14 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			// Everything that makes a repeat of this call the same cohorts.
 			const steps = {
-				...(output.start === undefined ? undefined : { start_json: stringifyJson(output.start) }),
-				...(output.return === undefined ? undefined : { return_json: stringifyJson(output.return) }),
+				...Option.match(Option.fromUndefinedOr(output.start), {
+					onNone: () => undefined,
+					onSome: (start) => ({ start_json: stringifyJson(start) }),
+				}),
+				...Option.match(Option.fromUndefinedOr(output.return), {
+					onNone: () => undefined,
+					onSome: (value) => ({ return_json: stringifyJson(value) }),
+				}),
 				periods: output.periods,
 				...(output.firstEver ? undefined : { first_ever: false }),
 				...output.filters,
@@ -320,7 +345,10 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 						output.firstEver ? "first time ever, over all history" : "first time in this window",
 					],
 				],
-				...(output.identityNote === undefined ? undefined : { notices: [output.identityNote] }),
+				...Option.match(Option.fromUndefinedOr(output.identityNote), {
+					onNone: () => undefined,
+					onSome: (identityNote) => ({ notices: [identityNote] }),
+				}),
 				...(output.cohorts.length === 0
 					? {
 							empty: {

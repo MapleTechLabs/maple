@@ -1,6 +1,7 @@
 // The Google Cloud integration page's numbers at a glance, cut from reads Maple already makes:
 // the log volume chart's query, the Infrastructure fleet and the resource inventory. Pure.
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { toIsoBucket } from "@maple/web-data/warehouse/timeseries-utils"
 import { Number as Num, Array as Arr, Record as Rec } from "effect"
 
@@ -40,7 +41,7 @@ export function gcpLogVolume(
 	let warnings = 0
 	for (const point of points) {
 		const hour = Math.floor(
-			Num.divideUnsafe(Num.subtract(Date.parse(toIsoBucket(point.bucket)), first), HOUR_MS),
+			Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(toIsoBucket(point.bucket)), first), HOUR_MS),
 		)
 		if (hour < 0 || hour >= hourly.length) continue
 		for (const [severity, entries] of Rec.toEntries(point.series)) {

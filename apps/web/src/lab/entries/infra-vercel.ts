@@ -3,10 +3,7 @@ import { VercelIntegrationStatus, VercelProjectStatus, VercelTeam } from "@maple
 import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../island"
 import { vercelListPageSpec } from "../../pages/infra-integrations/vercel-list"
-import {
-	VERCEL_STATES,
-	type VercelAnswers,
-} from "../../pages/infra-integrations/vercel-list/fixture-data"
+import { VERCEL_STATES, type VercelAnswers } from "../../pages/infra-integrations/vercel-list/fixture-data"
 import { vercelListIslandLayers } from "../../pages/infra-integrations/vercel-list/fixtures"
 import { VercelListPageNoDeps } from "../../pages/infra-integrations/vercel-list/VercelListPage"
 import { AppRoute } from "../../route"

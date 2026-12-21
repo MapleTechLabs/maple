@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { SearchConsoleTopQueriesRequest, SearchConsoleOverviewRequest } from "@maple/domain/http"
 import { CH } from "@maple/query-engine"
 import {
@@ -137,7 +137,9 @@ export function registerSearchConsoleQueriesTool(server: McpToolRegistrar) {
 				TOOL,
 			)
 			const sort = params.sort ?? "clicks"
-			const country = params.country === undefined ? undefined : Str.toLowerCase(params.country)
+			const country = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.country), Str.toLowerCase),
+			)
 			// The reads stop at the last complete day even when end_time runs past it.
 			const window = {
 				siteUrl: site.row.siteUrl,
@@ -160,9 +162,18 @@ export function registerSearchConsoleQueriesTool(server: McpToolRegistrar) {
 							sortBy: sort,
 							// One extra row says whether more exist.
 							limit: Num.increment(params.limit),
-							...(params.page === undefined ? undefined : { page: params.page }),
-							...(country === undefined ? undefined : { country }),
-							...(params.device === undefined ? undefined : { device: params.device }),
+							...Option.match(Option.fromUndefinedOr(params.page), {
+								onNone: () => undefined,
+								onSome: (page) => ({ page }),
+							}),
+							...Option.match(Option.fromUndefinedOr(country), {
+								onNone: () => undefined,
+								onSome: (country) => ({ country }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.device), {
+								onNone: () => undefined,
+								onSome: (device) => ({ device }),
+							}),
 						}),
 					),
 				],
@@ -173,9 +184,18 @@ export function registerSearchConsoleQueriesTool(server: McpToolRegistrar) {
 				site: site.state,
 				timeRange: { start: st, end: et },
 				sort,
-				...(params.page === undefined ? undefined : { page: params.page }),
-				...(country === undefined ? undefined : { country }),
-				...(params.device === undefined ? undefined : { device: params.device }),
+				...Option.match(Option.fromUndefinedOr(params.page), {
+					onNone: () => undefined,
+					onSome: (page) => ({ page }),
+				}),
+				...Option.match(Option.fromUndefinedOr(country), {
+					onNone: () => undefined,
+					onSome: (country) => ({ country }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.device), {
+					onNone: () => undefined,
+					onSome: (device) => ({ device }),
+				}),
 				totals,
 				comparable: coverage.current && coverage.previous,
 				queries: rows.slice(0, params.limit),

@@ -43,7 +43,7 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 			Effect.gen(function* () {
 				const [
 					{ vcsSyncTelemetry },
-					{ runIntegrationRetention },
+					{ IntegrationRetention, runIntegrationRetention },
 					{ runSourceMapRetention },
 					{ runStorageMetering },
 				] = yield* Effect.all([
@@ -61,7 +61,8 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 						mode: "result",
 						discard: true,
 					}),
-					DatabasePgLive.pipe(
+					IntegrationRetention.layer.pipe(
+						Layer.provideMerge(DatabasePgLive),
 						Layer.provideMerge(vcsSyncTelemetry),
 						Layer.provideMerge(ports),
 						// Storage metering tracks to Autumn.

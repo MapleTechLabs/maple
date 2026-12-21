@@ -4,6 +4,7 @@ import type { OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CloudflareAnalyticsState, CloudflareHyperdriveConfigs } from "@maple/db/tables"
 import { Array as Arr, Effect, Ref, Schema, String as Str } from "effect"
+import { HttpClient } from "effect/http"
 import {
 	graphqlQuery,
 	type CloudflareHyperdriveConfig,
@@ -37,6 +38,7 @@ export const makeAccountDiscovery = (
 	dbExecute: AnalyticsDbExecute,
 	state: AnalyticsState,
 	apiBaseUrl: string,
+	httpClient: HttpClient.HttpClient,
 ) => {
 	const { loadStateRows, loadZoneSettings, updateRows } = state
 	/**
@@ -234,6 +236,7 @@ export const makeAccountDiscovery = (
 								},
 								apiBaseUrl,
 							).pipe(
+								Effect.provideService(HttpClient.HttpClient, httpClient),
 								// Token died mid-refresh: stop burning settings calls — every further one
 								// would 401 too. The poll loop records the revoke on its first chunk.
 								Effect.catchTags({

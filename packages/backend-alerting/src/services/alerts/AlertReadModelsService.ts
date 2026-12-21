@@ -284,19 +284,29 @@ export class AlertReadModelsService extends Context.Service<
 		) {
 			yield* Effect.annotateCurrentSpan({
 				orgId,
-				...(options.status !== undefined ? { status: options.status } : undefined),
-				...(options.ruleId !== undefined ? { ruleId: options.ruleId } : undefined),
-				...(options.acknowledged !== undefined ? { acknowledged: options.acknowledged } : undefined),
+				...Option.match(Option.fromUndefinedOr(options.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ status }),
+				}),
+				...Option.match(Option.fromUndefinedOr(options.ruleId), {
+					onNone: () => undefined,
+					onSome: (ruleId) => ({ ruleId }),
+				}),
+				...Option.match(Option.fromUndefinedOr(options.acknowledged), {
+					onNone: () => undefined,
+					onSome: (acknowledged) => ({ acknowledged }),
+				}),
 				"maple.alert.paged_filter": options.pagedUserId !== undefined,
 			})
 			const { status, ruleId, acknowledged, pagedUserId } = options
-			const pagedIncidents =
-				pagedUserId === undefined
-					? undefined
-					: PG.from(AlertMemberNotifications)
-							.select(($) => ({ incidentId: $.incidentId }))
-							// A page that was skipped or never got through did not page anyone.
-							.where(($) => [$.orgId.eq(orgId), $.userId.eq(pagedUserId), $.status.eq("sent")])
+			const pagedIncidents = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(pagedUserId), (pagedUserId) =>
+					PG.from(AlertMemberNotifications)
+						.select(($) => ({ incidentId: $.incidentId }))
+						// A page that was skipped or never got through did not page anyone.
+						.where(($) => [$.orgId.eq(orgId), $.userId.eq(pagedUserId), $.status.eq("sent")]),
+				),
+			)
 			const rows = yield* dbExecute((db) =>
 				db.run(
 					PG.from(AlertIncidents)
@@ -306,12 +316,16 @@ export class AlertReadModelsService extends Context.Service<
 							status ? $.status.eq(status) : undefined,
 							ruleId ? $.ruleId.eq(ruleId) : undefined,
 							acknowledged === undefined ? undefined : $.status.eq("open"),
-							acknowledged === undefined
-								? undefined
-								: acknowledged
-									? $.acknowledgedAt.isNotNull()
-									: $.acknowledgedAt.isNull(),
-							pagedIncidents === undefined ? undefined : PG.inSubquery($.id, pagedIncidents),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(acknowledged), (acknowledged) =>
+									acknowledged ? $.acknowledgedAt.isNotNull() : $.acknowledgedAt.isNull(),
+								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(pagedIncidents), (pagedIncidents) =>
+									PG.inSubquery($.id, pagedIncidents),
+								),
+							),
 						])
 						.orderBy(["lastTriggeredAt", "desc"], ["id", "desc"])
 						.limit(options.limit ?? 100)
@@ -446,7 +460,10 @@ export class AlertReadModelsService extends Context.Service<
 							...(hasGroupKey && options.groupKey != null
 								? { groupKey: options.groupKey }
 								: undefined),
-							...(options.status === undefined ? undefined : { status: options.status }),
+							...Option.match(Option.fromUndefinedOr(options.status), {
+								onNone: () => undefined,
+								onSome: (status) => ({ status }),
+							}),
 							since,
 							...(until == null ? undefined : { until }),
 							...(beforeTimestamp == null
@@ -648,8 +665,14 @@ export class AlertReadModelsService extends Context.Service<
 						.select()
 						.where(($) => [
 							$.orgId.eq(orgId),
-							incidentId === undefined ? undefined : $.incidentId.eq(incidentId),
-							ruleId === undefined ? undefined : $.ruleId.eq(ruleId),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(incidentId), (incidentId) =>
+									$.incidentId.eq(incidentId),
+								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(ruleId), (ruleId) => $.ruleId.eq(ruleId)),
+							),
 							notificationsOnly === true ? $.eventType.neq("acknowledge") : undefined,
 						])
 						.orderBy(["createdAt", "desc"], ["id", "desc"])

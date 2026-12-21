@@ -37,9 +37,18 @@ const toV2Destination = (doc: AlertDestinationDocument): V2AlertDestination => (
 	summary: doc.summary,
 	channel_label: doc.channelLabel,
 	member_user_ids: doc.memberUserIds,
-	...(doc.chatConnector === undefined ? undefined : { chat_connector: doc.chatConnector }),
-	...(doc.chatWorkspaceId === undefined ? undefined : { chat_workspace_id: doc.chatWorkspaceId }),
-	...(doc.linearTeamId === undefined ? undefined : { linear_team_id: doc.linearTeamId }),
+	...Option.match(Option.fromUndefinedOr(doc.chatConnector), {
+		onNone: () => undefined,
+		onSome: (chatConnector) => ({ chat_connector: chatConnector }),
+	}),
+	...Option.match(Option.fromUndefinedOr(doc.chatWorkspaceId), {
+		onNone: () => undefined,
+		onSome: (chatWorkspaceId) => ({ chat_workspace_id: chatWorkspaceId }),
+	}),
+	...Option.match(Option.fromUndefinedOr(doc.linearTeamId), {
+		onNone: () => undefined,
+		onSome: (linearTeamId) => ({ linear_team_id: linearTeamId }),
+	}),
 	last_tested_at: doc.lastTestedAt,
 	last_test_error: doc.lastTestError,
 	created_at: doc.createdAt,
@@ -48,7 +57,10 @@ const toV2Destination = (doc: AlertDestinationDocument): V2AlertDestination => (
 
 const toV2DestinationMutation = (doc: AlertDestinationDocument): V2AlertDestinationMutationResponse => ({
 	...toV2Destination(doc),
-	...(doc.txid !== undefined ? { txid: doc.txid } : undefined),
+	...Option.match(Option.fromUndefinedOr(doc.txid), {
+		onNone: () => undefined,
+		onSome: (txid) => ({ txid }),
+	}),
 })
 
 const toCreateRequest = (params: V2AlertDestinationCreateParams) => {
@@ -201,7 +213,10 @@ export const HttpV2AlertDestinationsLive = HttpApiBuilder.group(MapleApiV2, "ale
 						id: deleted.id,
 						object: "alert_destination" as const,
 						deleted: true as const,
-						...(deleted.txid !== undefined ? { txid: deleted.txid } : undefined),
+						...Option.match(Option.fromUndefinedOr(deleted.txid), {
+							onNone: () => undefined,
+							onSome: (txid) => ({ txid }),
+						}),
 					}
 				}),
 			)

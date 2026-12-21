@@ -1,4 +1,5 @@
 import type { V2ApiKey } from "@maple/domain/http/v2"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 
 /**
@@ -15,7 +16,7 @@ const EXPIRING_WINDOW_MS = Num.multiply(7, 86_400_000)
 /** `now` is passed in so every row in a render agrees on where the expiry boundary falls. */
 export function apiKeyStatus(apiKey: Pick<V2ApiKey, "revoked" | "expires_at">, now: number): ApiKeyStatus {
 	if (apiKey.revoked) return "revoked"
-	const expiresAt = apiKey.expires_at === null ? null : Date.parse(apiKey.expires_at)
+	const expiresAt = apiKey.expires_at === null ? null : parseWarehouseDateTime(apiKey.expires_at)
 	if (expiresAt === null || !Number.isFinite(expiresAt)) return "active"
 	if (expiresAt <= now) return "expired"
 	return Num.subtract(expiresAt, now) < EXPIRING_WINDOW_MS ? "expiring" : "active"
@@ -67,7 +68,7 @@ export function buildDeviceKeyRows(input: {
 			),
 			(row) => row.status === "active" || row.status === "expiring",
 		),
-		Order.flip(Order.mapInput(Order.Number, (row: KeyRow) => Date.parse(row.key.created_at))),
+		Order.flip(Order.mapInput(Order.Number, (row: KeyRow) => parseWarehouseDateTime(row.key.created_at))),
 	)
 }
 

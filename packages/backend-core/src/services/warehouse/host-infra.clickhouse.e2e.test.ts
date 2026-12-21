@@ -4,7 +4,16 @@
 // cumulative counter per device and direction.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { DateTime, Number as Num, Array as Arr, pipe, Record as Rec, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	pipe,
+	Record as Rec,
+	Schema,
+	String as Str,
+	Option,
+} from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { CH } from "@maple/query-engine"
@@ -57,7 +66,7 @@ const usage = (
 	org?: string,
 ): ReadonlyArray<Point> =>
 	Arr.map(["used", "free", "reserved"] as const, (state) => ({
-		...(org === undefined ? undefined : { org }),
+		...Option.match(Option.fromUndefinedOr(org), { onNone: () => undefined, onSome: (org) => ({ org }) }),
 		host,
 		metric: "system.filesystem.usage",
 		ms,

@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path"
 import { Chdb } from "@maple/local-server/chdb"
 import { __testables } from "@maple/local-server/serve"
 import { describeWithChdb } from "./libchdb-test-support"
-import { String as Str } from "effect"
+import { Effect, String as Str } from "effect"
 
 // Whatever SQL a page on local.maple.dev sends, an anonymous /local/query must
 // leave the store, the session settings, the filesystem and the network as it
@@ -34,7 +34,9 @@ const run = async (sql: string) => {
 		body: JSON.stringify({ sql }),
 	})
 	const authority = { hasRetiredDays: () => false }
-	const { response } = await __testables.handleQuery(db, authority as never, "token", request)
+	const { response } = await Effect.runPromise(
+		__testables.handleQuery(db, authority as never, "token", request),
+	)
 	return { status: response.status, body: await response.text() }
 }
 

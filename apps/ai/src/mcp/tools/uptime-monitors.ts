@@ -3,7 +3,7 @@
  * heartbeat pings. Anyone may list them; creating, changing and deleting needs an engineer or admin, like
  * the REST routes, since a monitor makes Maple request an operator-chosen host on a schedule.
  */
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { type UptimeMonitorRow } from "@maple/domain/mcp-outputs"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import {
@@ -278,8 +278,14 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 					pending: count("pending"),
 					paused: count("paused"),
 				},
-				...(params.status === undefined ? undefined : { statusFilter: params.status }),
-				...(params.service === undefined ? undefined : { serviceFilter: params.service }),
+				...Option.match(Option.fromUndefinedOr(params.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ statusFilter: status }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ serviceFilter: service }),
+				}),
 			}
 		}),
 		render: (output) => ({
@@ -375,12 +381,22 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 						name: params.name,
 						kind: params.kind,
 						config,
-						...(intervalSeconds === undefined ? undefined : { intervalSeconds }),
-						...(params.failures_to_down === undefined
-							? undefined
-							: { failuresToDown: params.failures_to_down }),
-						...(params.service === undefined ? undefined : { serviceName: params.service }),
-						...(destinationIds === undefined ? undefined : { destinationIds }),
+						...Option.match(Option.fromUndefinedOr(intervalSeconds), {
+							onNone: () => undefined,
+							onSome: (intervalSeconds) => ({ intervalSeconds }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.failures_to_down), {
+							onNone: () => undefined,
+							onSome: (failures_to_down) => ({ failuresToDown: failures_to_down }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.service), {
+							onNone: () => undefined,
+							onSome: (service) => ({ serviceName: service }),
+						}),
+						...Option.match(Option.fromUndefinedOr(destinationIds), {
+							onNone: () => undefined,
+							onSome: (destinationIds) => ({ destinationIds }),
+						}),
 						createdBy: tenant.userId,
 					})
 					.pipe(Effect.mapError(toMcpUptimeError("manage_uptime_monitor")))
@@ -444,15 +460,34 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 					yield* decodeDestinations(params.destination_ids)
 				const updated = yield* service
 					.update(tenant.orgId, current.id, {
-						...(params.name === undefined ? undefined : { name: params.name }),
-						...(config === undefined ? undefined : { config }),
-						...(intervalSeconds === undefined ? undefined : { intervalSeconds }),
-						...(params.failures_to_down === undefined
-							? undefined
-							: { failuresToDown: params.failures_to_down }),
-						...(serviceName === undefined ? undefined : { serviceName }),
-						...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-						...(destinationIds === undefined ? undefined : { destinationIds }),
+						...Option.match(Option.fromUndefinedOr(params.name), {
+							onNone: () => undefined,
+							onSome: (name) => ({ name }),
+						}),
+						...Option.match(Option.fromUndefinedOr(config), {
+							onNone: () => undefined,
+							onSome: (config) => ({ config }),
+						}),
+						...Option.match(Option.fromUndefinedOr(intervalSeconds), {
+							onNone: () => undefined,
+							onSome: (intervalSeconds) => ({ intervalSeconds }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.failures_to_down), {
+							onNone: () => undefined,
+							onSome: (failures_to_down) => ({ failuresToDown: failures_to_down }),
+						}),
+						...Option.match(Option.fromUndefinedOr(serviceName), {
+							onNone: () => undefined,
+							onSome: (serviceName) => ({ serviceName }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.enabled), {
+							onNone: () => undefined,
+							onSome: (enabled) => ({ enabled }),
+						}),
+						...Option.match(Option.fromUndefinedOr(destinationIds), {
+							onNone: () => undefined,
+							onSome: (destinationIds) => ({ destinationIds }),
+						}),
 						updatedBy: tenant.userId,
 					})
 					.pipe(Effect.mapError(toMcpUptimeError("manage_uptime_monitor")))

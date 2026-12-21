@@ -59,7 +59,10 @@ const invalidCondition = (message: string, parameter: string, example?: string) 
 		new McpInvalidInputError({
 			message,
 			parameter,
-			...(example === undefined ? undefined : { example }),
+			...Option.match(Option.fromUndefinedOr(example), {
+				onNone: () => undefined,
+				onSome: (example) => ({ example }),
+			}),
 		}),
 	)
 
@@ -298,7 +301,10 @@ export const toAlertRuleRow = (rule: AlertRuleDocument): typeof AlertRuleRow.Typ
 	severity: rule.severity,
 	serviceNames: [...rule.serviceNames],
 	environments: [...rule.environments],
-	...(rule.anomalySignals === undefined ? undefined : { anomalySignals: [...rule.anomalySignals] }),
+	...Option.match(Option.fromUndefinedOr(rule.anomalySignals), {
+		onNone: () => undefined,
+		onSome: (anomalySignals) => ({ anomalySignals: [...anomalySignals] }),
+	}),
 	signalType: rule.signalType,
 	comparator: rule.comparator,
 	threshold: rule.threshold,
@@ -345,16 +351,18 @@ const escalationChainsOf = (rule: Pick<AlertRuleDocument, "thresholds">) => {
 export const formatEscalationChains = (
 	chains: (typeof AlertRuleRow.Type)["escalationChains"],
 ): string | undefined =>
-	chains === undefined
-		? undefined
-		: Arr.join(
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(chains), (chains) =>
+			Arr.join(
 				Arr.map(chains, (c) =>
 					c.name == null
 						? `${c.severity}: ${c.chainId}`
 						: `${c.severity}: ${c.name} (${c.chainId})`,
 				),
 				"; ",
-			)
+			),
+		),
+	)
 
 interface RuleCadence {
 	readonly windowMinutes: number
@@ -597,7 +605,12 @@ export const renderRuleWrite = (
 				...ruleConditionFields(rule),
 				["Recovers past", rule.recoveryValue ?? undefined],
 				["Fires after", formatBreachWindow(rule)],
-				["Tags", rule.tags === undefined ? undefined : Arr.join(rule.tags, ", ")],
+				[
+					"Tags",
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(rule.tags), (tags) => Arr.join(tags, ", ")),
+					),
+				],
 				["Enabled", rule.enabled ? "Yes" : "No"],
 				["Destinations", rule.destinationIds.length],
 				["Escalation", formatEscalationChains(rule.escalationChains)],

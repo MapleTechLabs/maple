@@ -25,7 +25,7 @@ const isRealTime = (match: RegExpExecArray): boolean => {
 		,
 		offsetHour = 0,
 		offsetMinute = 0,
-	] = Arr.map(match, (part) => (part === undefined ? undefined : Number(part)))
+	] = Arr.map(match, (part) => Option.getOrUndefined(Option.map(Option.fromUndefinedOr(part), Number)))
 	// Arithmetic, not Date.UTC, which reads years 0 to 99 as 1900 to 1999.
 	const isLeap =
 		Num.remainder(year, 4) === 0 && (Num.remainder(year, 100) !== 0 || Num.remainder(year, 400) === 0)

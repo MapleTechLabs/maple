@@ -3,7 +3,7 @@
  * demand: a 429, a 200 that means failure, and a workspace with no stored token at all.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Number as Num, Effect, Layer, Array as Arr } from "effect"
+import { Number as Num, Effect, Layer, Array as Arr, Option } from "effect"
 
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import type { InboundMessage } from "../../ingress"
@@ -35,7 +35,10 @@ const stub = (attempts: ReadonlyArray<Attempt>, credentials: string | null = CRE
 				request,
 				new Response(attempt.body, {
 					status: attempt.status,
-					...(attempt.headers === undefined ? undefined : { headers: attempt.headers }),
+					...Option.match(Option.fromUndefinedOr(attempt.headers), {
+						onNone: () => undefined,
+						onSome: (headers) => ({ headers }),
+					}),
 				}),
 			),
 		)

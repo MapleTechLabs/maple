@@ -1,5 +1,5 @@
 import type { OrgId } from "@maple/domain/http"
-import { Number as Num, Array as Arr, Duration, Order } from "effect"
+import { Number as Num, Array as Arr, Duration, Order, Option } from "effect"
 import type { ProductEventInput } from "@maple/backend-core/product-events/ProductEventsService"
 import type { SignalPresenceReport } from "./SignalPresenceService"
 
@@ -77,8 +77,9 @@ export const firstDataReceivedEvent = (input: {
 	timestamp: firstDataTimestamp(input.firstData, input.orgCreatedAtMs, input.nowMs),
 	attributes: {
 		signals: Arr.join(input.firstData.signals, ","),
-		...(input.firstData.signals[0] === undefined
-			? undefined
-			: { first_signal: input.firstData.signals[0] }),
+		...Option.match(Option.fromUndefinedOr(input.firstData.signals[0]), {
+			onNone: () => undefined,
+			onSome: (value) => ({ first_signal: value }),
+		}),
 	},
 })

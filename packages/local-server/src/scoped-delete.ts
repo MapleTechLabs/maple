@@ -89,7 +89,10 @@ const derived = (
 		readonly keep?: string
 	} = {},
 ): TableDeletePlan => ({
-	...(dims.keep === undefined ? undefined : { keep: dims.keep }),
+	...Option.match(Option.fromUndefinedOr(dims.keep), {
+		onNone: () => undefined,
+		onSome: (keep) => ({ keep }),
+	}),
 	strategy: "scoped",
 	time,
 	service: ["ServiceName"],

@@ -1,4 +1,4 @@
-import { HttpServerRequest } from "effect/http"
+import { HttpClient, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
@@ -62,6 +62,7 @@ import {
 import { EdgeCacheService } from "@maple/cache"
 import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { Env } from "@maple/backend-platform/Env"
+import { encodePlainJson } from "@maple/backend-platform/json"
 import { readCloudflareApiBaseUrl } from "@maple/backend-integrations/cloudflare/config"
 import { graphqlQuery } from "@maple/backend-integrations/CloudflareApi"
 import { CloudflareAnalyticsService } from "@maple/backend-integrations/CloudflareAnalyticsService"
@@ -127,8 +128,6 @@ import { settleInfraSurfaces } from "./infra-surfaces"
 const CLOUDFLARE_PRIME_TIMEOUT = "20 seconds"
 /** Same budget for the Search Console first import; what it does not finish the cron resumes. */
 const SEARCH_CONSOLE_PRIME_TIMEOUT = "20 seconds"
-
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 const toSearchConsoleStatus = (status: SearchConsoleStatus) =>
 	new SearchConsoleIntegrationStatus({
@@ -205,6 +204,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 		})
 		const edgeCache = yield* EdgeCacheService
 		const env = yield* Env
+		const httpClient = yield* HttpClient.HttpClient
 		const cloudflareApiBaseUrl = yield* readCloudflareApiBaseUrl
 		const completeOAuth = yield* makeOAuthCompleter
 
@@ -267,9 +267,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const result = yield* startedFromDashboard(env)(
 							linear.startConnect(tenant.orgId, tenant.userId, {
 								callbackUrl,
-								...(payload.returnTo === undefined
-									? undefined
-									: { returnTo: payload.returnTo }),
+								...Option.match(Option.fromUndefinedOr(payload.returnTo), {
+									onNone: () => undefined,
+									onSome: (returnTo) => ({ returnTo }),
+								}),
 							}),
 						)
 						return new LinearStartConnectResponse(result)
@@ -309,9 +310,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const result = yield* startedFromDashboard(env)(
 							google.startConnect(tenant.orgId, tenant.userId, {
 								callbackUrl,
-								...(payload.returnTo === undefined
-									? undefined
-									: { returnTo: payload.returnTo }),
+								...Option.match(Option.fromUndefinedOr(payload.returnTo), {
+									onNone: () => undefined,
+									onSome: (returnTo) => ({ returnTo }),
+								}),
 							}),
 						)
 						return new SearchConsoleStartConnectResponse(result)
@@ -447,17 +449,26 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						// Cloudflare applies these before ranking, which is the whole point: the live
 						// lookup can reach keys the stored per-window top-N folded into "other".
 						const filter = {
-							...(payload.contains === undefined
-								? undefined
-								: { contains: Str.slice(0, 200)(payload.contains) }),
-							...(payload.hosts === undefined ? undefined : { hosts: payload.hosts }),
-							...(payload.countries === undefined
-								? undefined
-								: { countries: payload.countries }),
-							...(payload.methods === undefined ? undefined : { methods: payload.methods }),
-							...(payload.cacheStatuses === undefined
-								? undefined
-								: { cacheStatuses: payload.cacheStatuses }),
+							...Option.match(Option.fromUndefinedOr(payload.contains), {
+								onNone: () => undefined,
+								onSome: (contains) => ({ contains: Str.slice(0, 200)(contains) }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.hosts), {
+								onNone: () => undefined,
+								onSome: (hosts) => ({ hosts }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.countries), {
+								onNone: () => undefined,
+								onSome: (countries) => ({ countries }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.methods), {
+								onNone: () => undefined,
+								onSome: (methods) => ({ methods }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.cacheStatuses), {
+								onNone: () => undefined,
+								onSome: (cacheStatuses) => ({ cacheStatuses }),
+							}),
 						}
 						const filterVariables = topTrafficFilterVariables(filter)
 						const isFiltered = Rec.keys(filterVariables).length > 0
@@ -503,7 +514,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 									},
 								},
 								cloudflareApiBaseUrl,
-							)
+							).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
 							// GraphQL-level errors here are plan/authz shaped ("dataset not available",
 							// window beyond retention) — soft-fail so the card shows an empty state
 							// instead of a 5xx toast.
@@ -586,7 +597,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						// serve one user's drill-down as another's overview. Sorted so two equivalent
 						// selections share an entry.
 						const filterDigest = isFiltered
-							? yield* encodeJson(
+							? encodePlainJson(
 									Rec.fromEntries(
 										Arr.map(
 											Rec.toEntries(filterVariables).sort(([a], [b]) =>
@@ -598,8 +609,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 											],
 										),
 									),
-									// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
-								).pipe(Effect.orDie)
+								)
 							: ""
 						const cached = yield* edgeCache.getOrCompute(
 							{
@@ -624,9 +634,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const result = yield* startedFromDashboard(env)(
 							cloudflare.startConnect(tenant.orgId, tenant.userId, {
 								callbackUrl,
-								...(payload.returnTo === undefined
-									? undefined
-									: { returnTo: payload.returnTo }),
+								...Option.match(Option.fromUndefinedOr(payload.returnTo), {
+									onNone: () => undefined,
+									onSome: (returnTo) => ({ returnTo }),
+								}),
 							}),
 						)
 						return new CloudflareStartConnectResponse(result)
@@ -762,9 +773,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const result = yield* startedFromDashboard(env)(
 							supabaseOAuth.startConnect(tenant.orgId, tenant.userId, {
 								callbackUrl,
-								...(payload.returnTo === undefined
-									? undefined
-									: { returnTo: payload.returnTo }),
+								...Option.match(Option.fromUndefinedOr(payload.returnTo), {
+									onNone: () => undefined,
+									onSome: (returnTo) => ({ returnTo }),
+								}),
 							}),
 						)
 						return new SupabaseConnectResponse(result)
@@ -930,10 +942,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const result = yield* startedFromDashboard(env)(
 							github.startConnect(tenant.orgId, tenant.userId, {
 								callbackUrl,
-								...(payload.returnTo === undefined
-									? undefined
-									: { returnTo: payload.returnTo }),
-								...(payload.mode === undefined ? undefined : { mode: payload.mode }),
+								...Option.match(Option.fromUndefinedOr(payload.returnTo), {
+									onNone: () => undefined,
+									onSome: (returnTo) => ({ returnTo }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.mode), {
+									onNone: () => undefined,
+									onSome: (mode) => ({ mode }),
+								}),
 							}),
 						)
 						return new GithubStartConnectResponse(result)
@@ -1155,7 +1171,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							metadata: {
 								auto_approve: settings.defaults?.autoApprove === true,
 								auto_approve_was: stored.defaults?.autoApprove === true,
-								...(settings.model === undefined ? undefined : { model: settings.model }),
+								...Option.match(Option.fromUndefinedOr(settings.model), {
+									onNone: () => undefined,
+									onSome: (model) => ({ model }),
+								}),
 							},
 						})
 						return new GithubPrReviewSettingsResponse({ settings })

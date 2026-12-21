@@ -601,7 +601,10 @@ export const makeAlertRulePersistence = (options: {
 		const txid = readTxid(deleted)
 		return new AlertRuleDeleteResponse({
 			id: ruleId,
-			...(txid !== undefined ? { txid } : undefined),
+			...Option.match(Option.fromUndefinedOr(txid), {
+				onNone: () => undefined,
+				onSome: (txid) => ({ txid }),
+			}),
 		})
 	})
 

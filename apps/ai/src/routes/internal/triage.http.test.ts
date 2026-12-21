@@ -2,7 +2,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { IncidentTriageApiGroup, ApiSchemaErrors, ApiUnexpectedErrors } from "@maple/domain/http"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
-import { ConfigProvider, Context, Layer, Redacted } from "effect"
+import { ConfigProvider, Context, Layer, Redacted, Option } from "effect"
 import { FetchHttpClient, HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend-platform/Env"
@@ -91,7 +91,10 @@ const makeHarness = () => {
 			new Request("http://maple-ai.internal/internal/triage/classify", {
 				method: "POST",
 				headers: {
-					...(authorization === undefined ? undefined : { authorization }),
+					...Option.match(Option.fromUndefinedOr(authorization), {
+						onNone: () => undefined,
+						onSome: (authorization) => ({ authorization }),
+					}),
 					"content-type": "application/json",
 				},
 				body: JSON.stringify({

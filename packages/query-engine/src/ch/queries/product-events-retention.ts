@@ -19,7 +19,7 @@ import * as CH from "@maple-dev/effect-orm/expr"
 import { param, from, fromQuery, inSubquery } from "@maple-dev/effect-orm/clickhouse"
 import type { CHQuery, ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { type DateTime, Result, Schema } from "effect"
+import { type DateTime, Result, Schema, Option } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import type { AttributeFilter } from "@maple/domain/query-engine"
 import { orgIdParam } from "../tables"
@@ -148,9 +148,16 @@ export function productEventsRetentionQuery(
 	// Every row that could start a cohort or count as a return, flagged for which.
 	const rows = withIdentity
 		.select(($) => {
-			const starts = opts.startEvent === undefined ? undefined : eventStepCondition($, opts.startEvent)
-			const returns =
-				opts.returnEvent === undefined ? undefined : eventStepCondition($, opts.returnEvent)
+			const starts = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.startEvent), (startEvent) =>
+					eventStepCondition($, startEvent),
+				),
+			)
+			const returns = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.returnEvent), (returnEvent) =>
+					eventStepCondition($, returnEvent),
+				),
+			)
 			// A return before the window cannot follow a cohort in it, and would only grow the array.
 			const inWindow = $.Timestamp.gte(param.dateTime("startTime"))
 			return {
@@ -161,9 +168,16 @@ export function productEventsRetentionQuery(
 			}
 		})
 		.where(($) => {
-			const starts = opts.startEvent === undefined ? undefined : eventStepCondition($, opts.startEvent)
-			const returns =
-				opts.returnEvent === undefined ? undefined : eventStepCondition($, opts.returnEvent)
+			const starts = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.startEvent), (startEvent) =>
+					eventStepCondition($, startEvent),
+				),
+			)
+			const returns = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.returnEvent), (returnEvent) =>
+					eventStepCondition($, returnEvent),
+				),
+			)
 			return [
 				$.OrgId.eq(orgIdParam),
 				$.Timestamp.lte(param.dateTime("returnEndTime")),

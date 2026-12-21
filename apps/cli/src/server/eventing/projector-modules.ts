@@ -85,7 +85,7 @@ const registerModule = (registry: ProjectorRegistry, path: string) =>
 			if (Result.isFailure(result)) failures.push(result.failure)
 		}
 		yield* Effect.tryPromise({
-			try: async () => module.default.register(register),
+			try: () => Promise.resolve(module.default.register(register)),
 			catch: (cause) => error(path, "registration failed", cause),
 		}).pipe(Effect.ensuring(Effect.sync(() => MutableRef.set(accepting, false))))
 		if (failures[0] !== undefined) return yield* failures[0]

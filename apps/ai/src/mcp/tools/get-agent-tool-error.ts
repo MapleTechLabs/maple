@@ -128,7 +128,10 @@ export function registerGetAgentToolErrorTool(server: McpToolRegistrar) {
 						new AiToolErrorSamplesRequest({
 							...scope,
 							limit: params.samples_limit,
-							...(sessionFilter !== undefined && { session: sessionFilter }),
+							...Option.match(Option.fromUndefinedOr(sessionFilter), {
+								onNone: () => undefined,
+								onSome: (sessionFilter) => ({ session: sessionFilter }),
+							}),
 						}),
 					),
 				],
@@ -145,7 +148,10 @@ export function registerGetAgentToolErrorTool(server: McpToolRegistrar) {
 				tool,
 				fingerprint: fingerprint.value,
 				selection,
-				...(sessionFilter === undefined ? undefined : { samplesSession: sessionFilter }),
+				...Option.match(Option.fromUndefinedOr(sessionFilter), {
+					onNone: () => undefined,
+					onSome: (sessionFilter) => ({ samplesSession: sessionFilter }),
+				}),
 				payloadChars,
 				sessions: detail.sessions,
 				sessionsCap: AI_TOOL_ERROR_SESSIONS_LIMIT,
@@ -299,12 +305,14 @@ export function registerGetAgentToolErrorTool(server: McpToolRegistrar) {
 									"get_agent_session",
 									{
 										session_id: firstSession.sessionId,
-										...(firstSample === undefined
-											? undefined
-											: paddedWindowArgs({
+										...Option.match(Option.fromUndefinedOr(firstSample), {
+											onNone: () => undefined,
+											onSome: (firstSample) =>
+												paddedWindowArgs({
 													startTime: firstSample.timestamp,
 													endTime: firstSample.timestamp,
-												})),
+												}),
+										}),
 									},
 									"the session that hit this group most",
 								),

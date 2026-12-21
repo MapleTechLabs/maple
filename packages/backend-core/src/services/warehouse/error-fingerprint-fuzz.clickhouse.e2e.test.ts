@@ -373,7 +373,10 @@ const mirrorRow = (c: Case, spanId: string) => {
 		statusMessage: c.message,
 		messageFromEvent: messageFromEvent(c),
 		span: c.span,
-		...(customFingerprint === undefined ? undefined : { customFingerprint }),
+		...Option.match(Option.fromUndefinedOr(customFingerprint), {
+			onNone: () => undefined,
+			onSome: (customFingerprint) => ({ customFingerprint }),
+		}),
 	})
 	return JSON.stringify({
 		SpanId: spanId,

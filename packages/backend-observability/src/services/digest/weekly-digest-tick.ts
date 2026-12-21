@@ -213,10 +213,14 @@ export const runWeeklyDigestTick = <EP, ER, R>(input: WeeklyDigestTickInput<EP, 
 					skipped: [],
 					failed: Effect.sync(() => Arr.map(group, () => ({ sent: false }))),
 					failureMessage: input.failureMessage,
-					...(input.skipMessage === undefined ? undefined : { skipMessage: input.skipMessage }),
-					...(input.logQuarantine === undefined
-						? undefined
-						: { logQuarantine: input.logQuarantine }),
+					...Option.match(Option.fromUndefinedOr(input.skipMessage), {
+						onNone: () => undefined,
+						onSome: (skipMessage) => ({ skipMessage }),
+					}),
+					...Option.match(Option.fromUndefinedOr(input.logQuarantine), {
+						onNone: () => undefined,
+						onSome: (logQuarantine) => ({ logQuarantine }),
+					}),
 				})
 				return Effect.suspend(() => (rendered >= MAX_DIGEST_GROUPS_PER_TICK ? skip : turn))
 			},

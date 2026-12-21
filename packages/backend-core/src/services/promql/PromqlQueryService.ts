@@ -1017,8 +1017,14 @@ const make = Effect.gen(function* () {
 		const stepSeconds = promqlStepSeconds({
 			startMs,
 			endMs,
-			...(input.maxDataPoints === undefined ? undefined : { maxDataPoints: input.maxDataPoints }),
-			...(input.minStepSeconds === undefined ? undefined : { minStepSeconds: input.minStepSeconds }),
+			...Option.match(Option.fromUndefinedOr(input.maxDataPoints), {
+				onNone: () => undefined,
+				onSome: (maxDataPoints) => ({ maxDataPoints }),
+			}),
+			...Option.match(Option.fromUndefinedOr(input.minStepSeconds), {
+				onNone: () => undefined,
+				onSome: (minStepSeconds) => ({ minStepSeconds }),
+			}),
 		})
 		const stepMs = Num.multiply(stepSeconds, 1000)
 		// Steps land on multiples of the step, so neighbouring refreshes share their points.
@@ -1037,8 +1043,14 @@ const make = Effect.gen(function* () {
 			instant: false,
 		})
 		const rows = promqlRowsForDisplay(result, {
-			...(input.displayType === undefined ? undefined : { displayType: input.displayType }),
-			...(input.legendFormat === undefined ? undefined : { legendFormat: input.legendFormat }),
+			...Option.match(Option.fromUndefinedOr(input.displayType), {
+				onNone: () => undefined,
+				onSome: (displayType) => ({ displayType }),
+			}),
+			...Option.match(Option.fromUndefinedOr(input.legendFormat), {
+				onNone: () => undefined,
+				onSome: (legendFormat) => ({ legendFormat }),
+			}),
 		})
 		return {
 			rows,

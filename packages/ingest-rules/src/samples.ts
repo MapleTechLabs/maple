@@ -1,5 +1,5 @@
 import type { AttrMap, RuleRecord } from "./engine"
-import { String as Str } from "effect"
+import { String as Str, Option } from "effect"
 
 // Warehouse rows to rule records, for previews over recent data. Stored attributes are
 // strings, so a preview cannot tell `3` from `"3"`; conditions compare strings anyway.
@@ -30,7 +30,11 @@ const withService = (resource: Readonly<Record<string, string>>, serviceName: st
 
 /** `Server`, `SPAN_KIND_SERVER` and `server` all mean the same kind. */
 const spanKindName = (raw: string | undefined) =>
-	raw === undefined ? undefined : Str.replace(/^span_kind_/, "")(Str.toLowerCase(raw))
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(raw), (raw) =>
+			Str.replace(/^span_kind_/, "")(Str.toLowerCase(raw)),
+		),
+	)
 
 export const logSampleToRecord = (row: LogSample): RuleRecord => ({
 	signal: "logs",

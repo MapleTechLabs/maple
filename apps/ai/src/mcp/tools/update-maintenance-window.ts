@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { Number as Num, DateTime, Effect, Schema } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Struct, Option } from "effect"
 import {
 	type AlertMaintenanceWindowDocument,
 	AlertMaintenanceWindowUpdateRequest,
@@ -159,7 +159,7 @@ export const updateMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 					...(merged.services.length === 0 ? undefined : { services: merged.services }),
 					...(merged.environments.length === 0 ? undefined : { environments: merged.environments }),
 				}
-				if (matchersGiven && Object.keys(matchers).length === 0) {
+				if (matchersGiven && Struct.keys(matchers).length === 0) {
 					return yield* invalid(
 						"A maintenance window needs at least one matcher: rule_ids, tags, services or environments. To stop it, pass enabled=false or delete it.",
 						"services",
@@ -167,16 +167,31 @@ export const updateMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 				}
 
 				const change = {
-					...(params.name === undefined ? undefined : { name: params.name }),
-					...(params.reason === undefined ? undefined : { reason: params.reason }),
-					...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-					...(schedule === undefined ? undefined : { schedule }),
+					...Option.match(Option.fromUndefinedOr(params.name), {
+						onNone: () => undefined,
+						onSome: (name) => ({ name }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.reason), {
+						onNone: () => undefined,
+						onSome: (reason) => ({ reason }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.enabled), {
+						onNone: () => undefined,
+						onSome: (enabled) => ({ enabled }),
+					}),
+					...Option.match(Option.fromUndefinedOr(schedule), {
+						onNone: () => undefined,
+						onSome: (schedule) => ({ schedule }),
+					}),
 					...(matchersGiven ? { matchers } : undefined),
-					...(params.exclude_from_baselines === undefined
-						? undefined
-						: { excludeFromBaselines: params.exclude_from_baselines }),
+					...Option.match(Option.fromUndefinedOr(params.exclude_from_baselines), {
+						onNone: () => undefined,
+						onSome: (exclude_from_baselines) => ({
+							excludeFromBaselines: exclude_from_baselines,
+						}),
+					}),
 				}
-				if (Object.keys(change).length === 0) {
+				if (Struct.keys(change).length === 0) {
 					return yield* invalid(
 						"Nothing to change: pass at least one field besides maintenance_window_id.",
 						"name",

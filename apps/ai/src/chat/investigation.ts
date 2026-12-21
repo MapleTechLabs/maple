@@ -11,6 +11,7 @@ import {
 import { InvestigationProbe } from "@maple/domain/http/probes"
 import { Array as Arr, Effect, Schema, Option } from "effect"
 import { Tool, Toolkit } from "effect/ai"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { MapleToolFailure, summarizeToolFailure } from "../mcp/tools/llm-tools"
 import { toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import { type CompletionRun, type RunCompletion, SUBMIT_DIAGNOSIS } from "./completion"
@@ -129,7 +130,7 @@ const buildDiagnosisCompletion = (
 						Effect.as("Diagnosis recorded."),
 						// Named failures only. A rendered Effect cause carries stack frames and, inside a
 						// DatabaseError, connection details.
-						Effect.catchCause((cause) =>
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 							Effect.fail(
 								new MapleToolFailure({
 									message: `${SUBMIT_DIAGNOSIS} failed: ${summarizeToolFailure(cause)}`,

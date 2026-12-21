@@ -3,7 +3,16 @@
  * parent and the only writer: state lives in a `Ref`, every change goes through `mutate` under a
  * single permit, and the store sees each new snapshot before the next decision.
  */
-import { Number as Num, Effect, Ref, type Schema, Semaphore, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Effect,
+	Ref,
+	type Schema,
+	Semaphore,
+	Array as Arr,
+	String as Str,
+	Option,
+} from "effect"
 import type { ExecutionProfile } from "../ecosystems"
 import type { AgentContext, ExecutionPolicy } from "../prompts"
 import type { Candidate, UncoveredSurface } from "../results"
@@ -319,7 +328,9 @@ export const makeEngine = (input: AuditRunInput) =>
 			Effect.gen(function* () {
 				const answer = yield* call(role, agentId, prompt)
 				if (answer === undefined) return NO_RESULT
-				const usage = answer.usage === undefined ? undefined : { usage: answer.usage }
+				const usage = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(answer.usage), (usage) => ({ usage })),
+				)
 				const decoded = yield* Effect.result(decodeAgentJson(role, schema, answer.text))
 				if (decoded._tag === "Failure") {
 					yield* event({
@@ -389,7 +400,9 @@ export const makeEngine = (input: AuditRunInput) =>
 				const answer = yield* call(role, agentId, prompt)
 				if (answer === undefined) return NO_TEXT
 				const unread = answer.toolCalls === 0
-				const usage = answer.usage === undefined ? undefined : { usage: answer.usage }
+				const usage = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(answer.usage), (usage) => ({ usage })),
+				)
 				if (Str.trim(answer.text) === "" || unread) {
 					yield* event({
 						_tag: "Agent",

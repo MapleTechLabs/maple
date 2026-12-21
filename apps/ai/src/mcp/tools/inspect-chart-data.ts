@@ -197,9 +197,15 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 			}
 			const widgetInfo = {
 				id: widget.id,
-				...(widget.display.title === undefined ? undefined : { title: widget.display.title }),
+				...Option.match(Option.fromUndefinedOr(widget.display.title), {
+					onNone: () => undefined,
+					onSome: (title) => ({ title }),
+				}),
 				visualization: widget.visualization,
-				...(widget.display.unit === undefined ? undefined : { displayUnit: widget.display.unit }),
+				...Option.match(Option.fromUndefinedOr(widget.display.unit), {
+					onNone: () => undefined,
+					onSome: (unit) => ({ displayUnit: unit }),
+				}),
 				hasFormulaWarning: false,
 				hasUnsupportedTransform: false,
 			}
@@ -242,11 +248,15 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 						notes: outcome.variables.notes,
 						rawSql: {
 							sql: data.sql,
-							...(data.expandedSql === undefined
-								? undefined
-								: { expandedSql: data.expandedSql }),
+							...Option.match(Option.fromUndefinedOr(data.expandedSql), {
+								onNone: () => undefined,
+								onSome: (expandedSql) => ({ expandedSql }),
+							}),
 							status: data.status,
-							...(data.error === undefined ? undefined : { error: data.error }),
+							...Option.match(Option.fromUndefinedOr(data.error), {
+								onNone: () => undefined,
+								onSome: (error) => ({ error }),
+							}),
 							rowCount: data.rowCount,
 							columns: data.columns,
 							rows: Option.getOrElse(decodeRows(stringifyJson(data.rows) ?? ""), () => []),
@@ -305,9 +315,10 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 					dashboard_id: output.dashboardId,
 					widget_id: output.widget.id,
 					// The same selections, so the recheck runs the chart that was just inspected.
-					...(output.variables === undefined
-						? undefined
-						: { variables: stringifyJson(output.variables) }),
+					...Option.match(Option.fromUndefinedOr(output.variables), {
+						onNone: () => undefined,
+						onSome: (variables) => ({ variables: stringifyJson(variables) }),
+					}),
 				},
 				"re-verify after fixing it with update_dashboard_widget",
 			)

@@ -177,7 +177,11 @@ const optionalTrimmed = (key: string): Config.Config<string | undefined> =>
 	)
 
 const optionalSecret = (key: string): Config.Config<Redacted.Redacted | undefined> =>
-	optionalTrimmed(key).pipe(Config.map((value) => (value === undefined ? undefined : Redacted.make(value))))
+	optionalTrimmed(key).pipe(
+		Config.map((value) =>
+			Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), Redacted.make)),
+		),
+	)
 
 /** The deployment's LLM configuration from Effect `Config`, keyed by the variable each field reads. */
 export const llmSettingsConfig = Config.all({
@@ -275,7 +279,7 @@ const readString = (settings: LlmSettings, key: StringKey): string | undefined =
 
 const readLowerString = (settings: LlmSettings, key: StringKey): string | undefined => {
 	const value = readString(settings, key)
-	return value === undefined ? undefined : Str.toLowerCase(value)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), Str.toLowerCase))
 }
 
 const readSecret = (
@@ -340,14 +344,21 @@ export const resolveLlmProvider = (settings: LlmSettings): LlmProvider =>
  */
 const openRouterConfig = (effort: ReasoningEffort | undefined, tags: LlmCallTags | undefined) => ({
 	cache_control: { type: "ephemeral" as const },
-	...(effort === undefined ? undefined : { reasoning: { effort } }),
-	...(tags === undefined
-		? undefined
-		: {
-				user: tags.orgId,
-				...(tags.sessionId === undefined ? undefined : { session_id: sessionIdOf(tags.sessionId) }),
-				trace: { trace_name: tags.surface },
+	...Option.match(Option.fromUndefinedOr(effort), {
+		onNone: () => undefined,
+		onSome: (effort) => ({ reasoning: { effort } }),
+	}),
+	...Option.match(Option.fromUndefinedOr(tags), {
+		onNone: () => undefined,
+		onSome: (tags) => ({
+			user: tags.orgId,
+			...Option.match(Option.fromUndefinedOr(tags.sessionId), {
+				onNone: () => undefined,
+				onSome: (sessionId) => ({ session_id: sessionIdOf(sessionId) }),
 			}),
+			trace: { trace_name: tags.surface },
+		}),
+	}),
 })
 
 /** The session as OpenRouter accepts it. The span carries the same value, so the two never diverge. */
@@ -367,12 +378,18 @@ const sessionIdOf = (sessionId: string): string => Str.slice(0, 256)(sessionId)
 export const agentSessionSpanAttributes = (
 	tags: LlmCallTags | undefined,
 ): Readonly<Record<string, string>> => {
-	const sessionId = tags?.sessionId === undefined ? undefined : sessionIdOf(tags.sessionId)
+	const sessionId = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(tags?.sessionId), sessionIdOf))
 	if (tags === undefined || sessionId === undefined) return {}
 	return {
 		[MAPLE_NATIVE_SESSION_ID_ATTR]: sessionId,
-		...(tags.turnId === undefined ? undefined : { [MAPLE_NATIVE_TURN_ID_ATTR]: tags.turnId }),
-		...(tags.workflowName === undefined ? undefined : { "gen_ai.workflow.name": tags.workflowName }),
+		...Option.match(Option.fromUndefinedOr(tags.turnId), {
+			onNone: () => undefined,
+			onSome: (turnId) => ({ [MAPLE_NATIVE_TURN_ID_ATTR]: turnId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(tags.workflowName), {
+			onNone: () => undefined,
+			onSome: (workflowName) => ({ "gen_ai.workflow.name": workflowName }),
+		}),
 	}
 }
 
@@ -520,7 +537,10 @@ const openRouterProviderOrder = (settings: LlmSettings): ReadonlyArray<string> |
  */
 export const openRouterDataPolicy = (order: ReadonlyArray<string> | undefined) => ({
 	data_collection: "deny" as const,
-	...(order === undefined ? undefined : { order, allow_fallbacks: true }),
+	...Option.match(Option.fromUndefinedOr(order), {
+		onNone: () => undefined,
+		onSome: (order) => ({ order, allow_fallbacks: true }),
+	}),
 })
 
 /** Whether a run for these tags records its conversation on its spans: only Maple's own org does. */
@@ -567,12 +587,18 @@ const openRouterModel = (
 					...openRouterConfig(effort, tags),
 					max_tokens: maxTokens,
 					provider: openRouterDataPolicy(providerOrder),
-					...(fallback === undefined ? undefined : { models: [name, fallback] }),
+					...Option.match(Option.fromUndefinedOr(fallback), {
+						onNone: () => undefined,
+						onSome: (fallback) => ({ models: [name, fallback] }),
+					}),
 				},
 			}),
 			{
 				providerName: genAiProviderName("openrouter"),
-				...(effort === undefined ? undefined : { reasoningLevel: effort }),
+				...Option.match(Option.fromUndefinedOr(effort), {
+					onNone: () => undefined,
+					onSome: (effort) => ({ reasoningLevel: effort }),
+				}),
 				sessionAttributes: agentSessionSpanAttributes(tags),
 				content,
 			},
@@ -581,9 +607,15 @@ const openRouterModel = (
 				: { coalesceDeltas: false },
 		),
 		limits,
-		...(tags === undefined ? undefined : { tags }),
+		...Option.match(Option.fromUndefinedOr(tags), {
+			onNone: () => undefined,
+			onSome: (tags) => ({ tags }),
+		}),
 		content,
-		...(fallback === undefined ? undefined : { fallback }),
+		...Option.match(Option.fromUndefinedOr(fallback), {
+			onNone: () => undefined,
+			onSome: (fallback) => ({ fallback }),
+		}),
 	}
 }
 
@@ -608,7 +640,7 @@ const workersAiModel = (
 		content,
 	}),
 	limits: limitsFor(name),
-	...(tags === undefined ? undefined : { tags }),
+	...Option.match(Option.fromUndefinedOr(tags), { onNone: () => undefined, onSome: (tags) => ({ tags }) }),
 	content,
 })
 

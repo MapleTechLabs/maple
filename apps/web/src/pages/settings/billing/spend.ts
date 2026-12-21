@@ -20,6 +20,7 @@ import { spendLimitFor } from "./controls"
 import { sentenceCasePlanName } from "../../../kit/billing/plans"
 import { formatQuoteUnits, quoteUnits } from "../../../kit/billing/usage"
 import { isStorageFeatureId as isStorageFeature } from "@maple/domain/storage-pricing"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { Number as Num, DateTime, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 /**
@@ -554,7 +555,7 @@ export function buildCumulativeSeries({
 
 	const todayDayMs = Num.multiply(Math.floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
 	const storedDay = (day: DailySpendResponse["days"][number]) =>
-		Date.parse(`${day.date}T00:00:00Z`) > todayDayMs ? 0 : 1
+		parseWarehouseDateTime(`${day.date}T00:00:00Z`) > todayDayMs ? 0 : 1
 	const volumes = {
 		logs: (day) => day.logsGB,
 		traces: (day) => day.tracesGB,
@@ -609,11 +610,11 @@ export function buildCumulativeSeries({
 
 	const todayMs = Num.multiply(Math.floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
 	const lastDay = daily.days[Num.decrement(daily.days.length)]
-	const lastDayMs = lastDay !== undefined ? Date.parse(`${lastDay.date}T00:00:00Z`) : todayMs
+	const lastDayMs = lastDay !== undefined ? parseWarehouseDateTime(`${lastDay.date}T00:00:00Z`) : todayMs
 	const projectedTotal = Num.divideUnsafe(model.projectedCents, 100)
 
 	return Arr.map(daily.days, (day) => {
-		const dayMs = Date.parse(`${day.date}T00:00:00Z`)
+		const dayMs = parseWarehouseDateTime(`${day.date}T00:00:00Z`)
 		const future = dayMs > todayMs
 
 		if (!future) {

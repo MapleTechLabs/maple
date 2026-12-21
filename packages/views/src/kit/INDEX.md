@@ -214,7 +214,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/display.helpers.ts` `badgeClass`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/dither-field.ts` `fieldAt`, `ditherLevel`, `startDitherField`: The onboarding backdrop: square pixels lit in the primary colour through an 8x8 ordered dither, spreading from the bottom-left corner.
 - `packages/views/src/kit/empty.helpers.ts` `emptyFrameClass`: Framework-free state, ids and helpers the Effect UI kit reads.
-- `packages/views/src/kit/error-state.helpers.ts` `failureKind`, `FAILURE_KIND_TINT`, `networkAutoRetryProbes`, `RETRY_SOON_ENDING`, `failureSentence`, `autoRetryMessage`: Framework-free state, ids and helpers the Effect UI kit reads.
+- `packages/views/src/kit/error-state.helpers.ts` `failureCategory`, `failureKind`, `shouldAppendFallbackRecovery`, `formatRetryAfterSeconds`, `retryAfterHint`, `retryNotBeforeMs`, `FAILURE_KIND_TINT`, `networkAutoRetryProbes`, `RETRY_SOON_ENDING`, `failureSentence`, `autoRetryMessage`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/eyebrow.helpers.ts` `EYEBROW_HINT`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/field.helpers.ts` `Model`, `stateOf`, `EYEBROW_LABEL`, `describedBy`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/filters/ActiveFilterChips.ts` `ActiveFilterChips`: The filters in effect as removable chips (Effect UI).

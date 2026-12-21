@@ -1,6 +1,6 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { formatNumber, truncate } from "../lib/format"
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { ListErrorIssuesOutput } from "@maple/domain/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
@@ -269,7 +269,10 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 					readModels.listIssues(tenant.orgId, {
 						...filterOpts,
 						limit: params.limit,
-						...(cursor === undefined ? undefined : { cursor }),
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ cursor }),
+						}),
 					}),
 					readModels.countIssues(tenant.orgId, filterOpts),
 				],
@@ -296,19 +299,34 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 				labels.get(i.fingerprintHash) ?? (i.errorLabel || i.exceptionType)
 
 			const filters: Output["filters"] = {
-				...(params.workflow_state === undefined
-					? undefined
-					: { workflowState: params.workflow_state }),
-				...(params.severity === undefined ? undefined : { severity: params.severity }),
-				...(params.kind === undefined ? undefined : { kind: params.kind }),
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.exception_type === undefined
-					? undefined
-					: { exceptionType: params.exception_type }),
-				...(params.search === undefined ? undefined : { search: params.search }),
-				...(params.last_seen_after === undefined
-					? undefined
-					: { lastSeenAfter: params.last_seen_after }),
+				...Option.match(Option.fromUndefinedOr(params.workflow_state), {
+					onNone: () => undefined,
+					onSome: (workflow_state) => ({ workflowState: workflow_state }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.severity), {
+					onNone: () => undefined,
+					onSome: (severity) => ({ severity }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.kind), {
+					onNone: () => undefined,
+					onSome: (kind) => ({ kind }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.exception_type), {
+					onNone: () => undefined,
+					onSome: (exception_type) => ({ exceptionType: exception_type }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.search), {
+					onNone: () => undefined,
+					onSome: (search) => ({ search }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.last_seen_after), {
+					onNone: () => undefined,
+					onSome: (last_seen_after) => ({ lastSeenAfter: last_seen_after }),
+				}),
 				includeArchived,
 				limit: params.limit,
 			}
@@ -329,7 +347,10 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),
 				total: issues.length,
 				totalMatching,
-				...(result.nextCursor === undefined ? undefined : { nextCursor: result.nextCursor }),
+				...Option.match(Option.fromUndefinedOr(result.nextCursor), {
+					onNone: () => undefined,
+					onSome: (nextCursor) => ({ nextCursor }),
+				}),
 				issues: compact
 					? Arr.map(issues, (i) => ({
 							id: i.id,
@@ -426,9 +447,10 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 				: {
 						truncation: {
 							shown: output.total,
-							...(output.totalMatching === undefined
-								? undefined
-								: { total: output.totalMatching }),
+							...Option.match(Option.fromUndefinedOr(output.totalMatching), {
+								onNone: () => undefined,
+								onSome: (totalMatching) => ({ total: totalMatching }),
+							}),
 							noun: "issues",
 							next: doc.next(
 								"list_error_issues",

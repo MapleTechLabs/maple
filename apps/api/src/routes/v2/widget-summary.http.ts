@@ -13,7 +13,8 @@ import {
 } from "@maple/domain/http/v2"
 import { computeBucketSeconds, formatWarehouseDateTime } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr, Record as Rec, Option } from "effect"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
 import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import {
@@ -109,7 +110,10 @@ export const HttpV2WidgetSummaryLive = HttpApiBuilder.group(MapleApiV2, "widgetS
 					// — their synthetic fingerprints carry no environment. Both are
 					// documented on `listIssues` and both are the right trade here: a
 					// widget filtered to staging must not count production's issues.
-					...(deploymentEnv === undefined ? undefined : { deploymentEnv }),
+					...Option.match(Option.fromUndefinedOr(deploymentEnv), {
+						onNone: () => undefined,
+						onSome: (deploymentEnv) => ({ deploymentEnv }),
+					}),
 					startTime: DateTime.formatIso(DateTime.makeUnsafe(issuesStartMs)),
 					endTime: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 					limit: WIDGET_SUMMARY_ISSUE_LIMIT,
@@ -121,9 +125,10 @@ export const HttpV2WidgetSummaryLive = HttpApiBuilder.group(MapleApiV2, "widgetS
 					tenant,
 					{
 						limit: WIDGET_SUMMARY_SERVICE_LIMIT,
-						...(deploymentEnv === undefined
-							? undefined
-							: { deploymentEnvironment: deploymentEnv }),
+						...Option.match(Option.fromUndefinedOr(deploymentEnv), {
+							onNone: () => undefined,
+							onSome: (deploymentEnv) => ({ deploymentEnvironment: deploymentEnv }),
+						}),
 					},
 					{
 						startTime: formatWarehouseDateTime(throughputStartMs),
@@ -149,9 +154,10 @@ export const HttpV2WidgetSummaryLive = HttpApiBuilder.group(MapleApiV2, "widgetS
 							// where the public parameter is one value.
 							filters: {
 								rootSpansOnly: true,
-								...(deploymentEnv === undefined
-									? undefined
-									: { environments: [deploymentEnv] }),
+								...Option.match(Option.fromUndefinedOr(deploymentEnv), {
+									onNone: () => undefined,
+									onSome: (deploymentEnv) => ({ environments: [deploymentEnv] }),
+								}),
 							},
 							...(groupByService
 								? { groupBy: ["service"], seriesLimit: WIDGET_SUMMARY_SERIES_LIMIT }
@@ -162,7 +168,7 @@ export const HttpV2WidgetSummaryLive = HttpApiBuilder.group(MapleApiV2, "widgetS
 						Effect.map((response) =>
 							response.result.kind === "timeseries" ? response.result.data : [],
 						),
-						Effect.catchCause((cause) =>
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 							Effect.as(Effect.logWarning("widget summary timeseries read failed", cause), []),
 						),
 					)

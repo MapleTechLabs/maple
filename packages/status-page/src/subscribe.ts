@@ -1,5 +1,5 @@
 import { escapeHtml } from "@maple/strings"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { RenderOptions } from "./document"
 
 /** The dialog's id: `#subscribe` opens it, with or without script. */
@@ -36,8 +36,12 @@ export const renderSubscribeDialog = (options: RenderOptions): string => {
 	const feed = (path: string) =>
 		options.publicUrl === undefined ? `${options.basePath ?? ""}${path}` : `${options.publicUrl}${path}`
 	// Slack fetches the feed itself, so the command needs an absolute URL; without one there is no Slack tab.
-	const command =
-		options.publicUrl === undefined ? undefined : `/feed subscribe ${options.publicUrl}/feed.rss`
+	const command = Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(options.publicUrl),
+			(publicUrl) => `/feed subscribe ${publicUrl}/feed.rss`,
+		),
+	)
 	const tab = (id: string, label: string, glyph: string, checked = false) => ({
 		input: `<input type="radio" name="sub-via" id="sub-${id}" class="sr"${checked ? " checked" : ""}>`,
 		label: `<label for="sub-${id}">${glyph}${label}</label>`,

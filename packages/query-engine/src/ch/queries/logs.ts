@@ -464,7 +464,11 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 			wholeRangeEnd($.Timestamp, opts.wholeRange),
 			splice ? rawLogEdgeCondition() : undefined,
 			...serviceSeverityConditions($, opts),
-			opts.minSeverity !== undefined ? $.SeverityNumber.gte(opts.minSeverity) : undefined,
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.minSeverity), (minSeverity) =>
+					$.SeverityNumber.gte(minSeverity),
+				),
+			),
 			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
 			CH.when(opts.spanId, (v: string) => $.SpanId.eq(v)),
 			logBodySearchCondition($.Body, opts),
@@ -578,7 +582,11 @@ export function logsBreakdownQuery(opts: LogsBreakdownOpts): CHQuery<ColumnDefs,
 				$.OrgId.eq(orgIdParam),
 				...rawLogsTimeRange($),
 				...serviceSeverityConditions($, opts),
-				opts.minSeverity !== undefined ? $.SeverityNumber.gte(opts.minSeverity) : undefined,
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(opts.minSeverity), (minSeverity) =>
+						$.SeverityNumber.gte(minSeverity),
+					),
+				),
 				CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
 				CH.when(opts.spanId, (v: string) => $.SpanId.eq(v)),
 				logBodySearchCondition($.Body, opts),
@@ -601,7 +609,11 @@ export function logsBreakdownQuery(opts: LogsBreakdownOpts): CHQuery<ColumnDefs,
 			...rawLogsTimeRange($),
 			rawLogEdgeCondition(),
 			...serviceSeverityConditions($, opts),
-			opts.minSeverity !== undefined ? $.SeverityNumber.gte(opts.minSeverity) : undefined,
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.minSeverity), (minSeverity) =>
+					$.SeverityNumber.gte(minSeverity),
+				),
+			),
 			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
 			CH.when(opts.spanId, (v: string) => $.SpanId.eq(v)),
 			logBodySearchCondition($.Body, opts),
@@ -648,7 +660,11 @@ export function logsCountQuery(opts: LogsQueryOpts): CHQuery<ColumnDefs, LogsCou
 				$.OrgId.eq(orgIdParam),
 				...rawLogsTimeRange($),
 				...serviceSeverityConditions($, opts),
-				opts.minSeverity !== undefined ? $.SeverityNumber.gte(opts.minSeverity) : undefined,
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(opts.minSeverity), (minSeverity) =>
+						$.SeverityNumber.gte(minSeverity),
+					),
+				),
 				CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
 				CH.when(opts.spanId, (v: string) => $.SpanId.eq(v)),
 				logBodySearchCondition($.Body, opts),
@@ -780,7 +796,11 @@ export function logsListQuery(
 		$.Timestamp.gte(param.dateTime("startTime")),
 		$.Timestamp.lte(param.dateTime("endTime")),
 		...serviceSeverityConditions($, opts),
-		opts.minSeverity !== undefined ? $.SeverityNumber.gte(opts.minSeverity) : undefined,
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(opts.minSeverity), (minSeverity) =>
+				$.SeverityNumber.gte(minSeverity),
+			),
+		),
 		CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
 		CH.when(opts.spanId, (v: string) => $.SpanId.eq(v)),
 		CH.when(opts.cursor, (v: string) => pastCursor($, v)),
@@ -846,8 +866,11 @@ export function logsListQuery(
 		T.nullable(T.dateTime64),
 		(sql) => `(SELECT ${cutoffAgg}(ts) FROM (${sql}))`,
 	)
-	const cursorFallback =
-		opts.cursorIdentity !== undefined ? cursorCutoffFallback(opts.cursorIdentity.timestamp) : undefined
+	const cursorFallback = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(opts.cursorIdentity), (cursorIdentity) =>
+			cursorCutoffFallback(cursorIdentity.timestamp),
+		),
+	)
 	const cutoff: CH.Expr<DateTime.Utc | null> =
 		cursorFallback !== undefined ? CH.coalesce(rawCutoff, cursorFallback) : rawCutoff
 

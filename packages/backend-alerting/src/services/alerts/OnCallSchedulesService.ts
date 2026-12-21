@@ -713,16 +713,22 @@ export class OnCallSchedulesService extends Context.Service<
 						yield* db.run(
 							PG.update(OnCallSchedules)
 								.set({
-									...(request.name === undefined ? undefined : { name: request.name }),
-									...(request.description === undefined
-										? undefined
-										: { description: request.description }),
-									...(request.timeZone === undefined
-										? undefined
-										: { timeZone: request.timeZone }),
-									...(request.layers === undefined
-										? undefined
-										: { layersJson: request.layers }),
+									...Option.match(Option.fromUndefinedOr(request.name), {
+										onNone: () => undefined,
+										onSome: (name) => ({ name }),
+									}),
+									...Option.match(Option.fromUndefinedOr(request.description), {
+										onNone: () => undefined,
+										onSome: (description) => ({ description }),
+									}),
+									...Option.match(Option.fromUndefinedOr(request.timeZone), {
+										onNone: () => undefined,
+										onSome: (timeZone) => ({ timeZone }),
+									}),
+									...Option.match(Option.fromUndefinedOr(request.layers), {
+										onNone: () => undefined,
+										onSome: (layers) => ({ layersJson: layers }),
+									}),
 									updatedAt: nowMs,
 									updatedBy: userId,
 								})

@@ -1,7 +1,17 @@
 import * as Vercel from "@distilled.cloud/vercel"
 import * as VercelDrains from "@distilled.cloud/vercel/drains"
 import { assert, it } from "@effect/vitest"
-import { Effect, Layer, Redacted, Schema, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Effect,
+	Layer,
+	Redacted,
+	Schema,
+	Tracer,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+	Option,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import * as VendorFake from "@maple/backend-testing/vendor-fake"
 import type * as VendorHttp from "@maple/backend-platform/vendor-http"
@@ -23,7 +33,10 @@ const withClient = <A, E>(
 
 const make = (httpClient: HttpClient.HttpClient, rateLimitResetHeader?: string) =>
 	VendorSdk.make({
-		...(rateLimitResetHeader === undefined ? undefined : { rateLimitResetHeader }),
+		...Option.match(Option.fromUndefinedOr(rateLimitResetHeader), {
+			onNone: () => undefined,
+			onSome: (rateLimitResetHeader) => ({ rateLimitResetHeader }),
+		}),
 		httpClient,
 		peerService: "acme",
 		sdk: Layer.mergeAll(

@@ -127,9 +127,7 @@ const download = (
 
 const sha256File = (path: string) =>
 	Effect.tryPromise({
-		try: async () => {
-			return sha256FileAsync(path)
-		},
+		try: () => sha256FileAsync(path),
 		catch: (error) => fail(`cannot read ${path}: ${String(error)}`),
 	})
 
@@ -209,13 +207,19 @@ export const provisionLibchdb = (options: ProvisionOptions = {}) =>
 		if (Option.isNone(found)) return yield* fail(`libchdb not found in ${asset}`)
 		const library = found.value
 		const libraryDigest = yield* sha256File(join(staging, library))
+		const installFailed = (error: unknown) =>
+			fail(`cannot install libchdb into ${installDir}: ${String(error)}`)
 		yield* Effect.tryPromise({
-			try: async () => {
-				await mkdir(installDir, { recursive: true })
-				await rename(join(staging, library), target)
-				await writeFile(digestFile, `${libraryDigest}\n`)
-			},
-			catch: (error) => fail(`cannot install libchdb into ${installDir}: ${String(error)}`),
+			try: () => mkdir(installDir, { recursive: true }),
+			catch: installFailed,
+		})
+		yield* Effect.tryPromise({
+			try: () => rename(join(staging, library), target),
+			catch: installFailed,
+		})
+		yield* Effect.tryPromise({
+			try: () => writeFile(digestFile, `${libraryDigest}\n`),
+			catch: installFailed,
 		})
 		return { path: target, version: release.version, downloaded: true }
 	}).pipe(Effect.scoped)

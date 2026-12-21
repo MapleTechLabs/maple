@@ -79,7 +79,12 @@ export type OsvRecord = typeof OsvRecord.Type
 const summaryOf = (vuln: OsvVulnResponse): string | null => {
 	const text = Str.trim(
 		vuln.summary ??
-			(vuln.details === undefined ? undefined : Str.split(vuln.details, /(?<=\.)\s/)[0]) ??
+			Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(vuln.details),
+					(details) => Str.split(details, /(?<=\.)\s/)[0],
+				),
+			) ??
 			"",
 	)
 	if (text === "") return null

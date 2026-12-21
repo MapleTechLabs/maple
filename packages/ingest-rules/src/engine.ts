@@ -189,14 +189,14 @@ const fieldValue = (record: RuleRecord, condition: IngestRuleCondition): string 
 			return record.name ?? ""
 		case "attribute": {
 			const value = ownValue(record.attributes, condition.key ?? "")
-			return value === undefined ? undefined : comparable(value)
+			return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), comparable))
 		}
 		case "resource_attribute": {
 			const value = ownValue(record.resource, condition.key ?? "")
-			return value === undefined ? undefined : comparable(value)
+			return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), comparable))
 		}
 		case "body":
-			return record.body === undefined ? undefined : comparable(record.body)
+			return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(record.body), comparable))
 		case "span_kind":
 			return record.spanKind
 		case "span_status":
@@ -493,12 +493,14 @@ const redactRecord = (
 			: record.attributes,
 		resource: scopeHas(rule, "resource") ? redactMap(record.resource, ctx) : record.resource,
 		events: scopeHas(rule, "events")
-			? record.events === undefined
-				? undefined
-				: Arr.map(record.events, (event) => ({
-						...event,
-						attributes: redactMap(event.attributes, ctx),
-					}))
+			? Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(record.events), (events) =>
+						Arr.map(events, (event) => ({
+							...event,
+							attributes: redactMap(event.attributes, ctx),
+						})),
+					),
+				)
 			: record.events,
 		body: scopeHas(rule, "body") && record.body !== undefined ? scanValue(record.body, ctx) : record.body,
 		statusMessage:

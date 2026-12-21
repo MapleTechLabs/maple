@@ -2,7 +2,27 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import type { CopyStatus } from "./copy-button.helpers"
-import { keyValueCopyButtonStyles, keyValueGridStyles, keyValueInlineStyles, keyValueLabelOverlineStyles, keyValueLabelStyles, keyValueListDividedStyles, keyValueListStyles, keyValueSplitStyles, keyValueStackedStyles, keyValueStyles, keyValueValueFirstStyles, keyValueValueMonoStyles, keyValueValueStyles, keyValueValueTruncateStyles, keyValueValueWrapStyles, keyValueListGridStyles, keyValueListInlineStyles, keyValueListSplitStyles, keyValueListStackedStyles } from "./key-value.styles"
+import {
+	keyValueCopyButtonStyles,
+	keyValueGridStyles,
+	keyValueInlineStyles,
+	keyValueLabelOverlineStyles,
+	keyValueLabelStyles,
+	keyValueListDividedStyles,
+	keyValueListStyles,
+	keyValueSplitStyles,
+	keyValueStackedStyles,
+	keyValueStyles,
+	keyValueValueFirstStyles,
+	keyValueValueMonoStyles,
+	keyValueValueStyles,
+	keyValueValueTruncateStyles,
+	keyValueValueWrapStyles,
+	keyValueListGridStyles,
+	keyValueListInlineStyles,
+	keyValueListSplitStyles,
+	keyValueListStackedStyles,
+} from "./key-value.styles"
 import { CopyButtonView } from "./CopyButton"
 // A list of label and value pairs in one of four layouts (Effect UI), as `../ui/key-value`.
 // The copy status lives in the caller's Model.

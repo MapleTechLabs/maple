@@ -42,6 +42,7 @@ import {
 	String as Str,
 } from "effect"
 import { McpProtocol, McpSchema, McpServer } from "effect/ai"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import {
@@ -166,7 +167,10 @@ const withToolsCapability =
 					...result,
 					capabilities: { tools: { listChanged: true }, ...result.capabilities },
 					// The server's own instructions are the same for everyone; these are this caller's.
-					...(instructions === undefined ? undefined : { instructions }),
+					...Option.match(Option.fromUndefinedOr(instructions), {
+						onNone: () => undefined,
+						onSome: (instructions) => ({ instructions }),
+					}),
 				},
 			},
 		}
@@ -330,7 +334,7 @@ export const layerStatelessMcpHttp = (options: {
 					// `Effect.orDie` here made it a defect instead, which escaped every
 					// boundary and left a bare 500 under `HTTP handler failed`.
 					const body = yield* request.text.pipe(
-						Effect.catchCause((cause) =>
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 							Effect.logError("MCP request body could not be read", cause).pipe(
 								Effect.as(undefined),
 							),

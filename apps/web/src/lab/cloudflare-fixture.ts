@@ -13,7 +13,7 @@ import type {
 	CloudflareZoneRow,
 	CloudflareZoneStatusBucket,
 } from "@maple/web-data/warehouse/cloudflare-infra"
-import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, String as Str } from "effect"
 
 // maple.dev, 2026-10-14 00:00-10:00 UTC, 30-minute buckets, copied from production.
 // [time, 2xx, 3xx, 4xx, 5xx]
@@ -459,7 +459,7 @@ export const MAPLE_API_RELEASES: ReadonlyArray<{
 
 // Multi-account demo: the same rows split across three accounts of one grant. Not production data:
 // the split, the shared Worker name and the sync problems are invented to show every state.
-export const DEMO_NOW = Date.parse("2026-10-14T12:00:00.000Z")
+export const DEMO_NOW = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-14T12:00:00.000Z"))
 const MIN = 60_000
 const ACCOUNT_OF_ZONE = (zone: string) =>
 	Str.startsWith("maple")(zone) || zone === "makisuo.com" || zone === "semconv.com"

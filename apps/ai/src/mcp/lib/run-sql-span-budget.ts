@@ -210,13 +210,14 @@ export const spanBudgetMessage = (
 					Arr.map(scan.services, (s) => `\`${s}\``),
 					", ",
 				)}`
-	const minutes =
-		window === undefined
-			? undefined
-			: Num.round(
-					Num.divideUnsafe(Num.subtract(toMs(window.endTime), toMs(window.startTime)), 60_000),
-					0,
-				)
+	const minutes = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(window), (window) =>
+			Num.round(
+				Num.divideUnsafe(Num.subtract(toMs(window.endTime), toMs(window.startTime)), 60_000),
+				0,
+			),
+		),
+	)
 	const narrower =
 		window === undefined || minutes === undefined
 			? "Narrow the window to a few minutes"

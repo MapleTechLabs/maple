@@ -371,6 +371,6 @@ export const ApiAuthLive = Layer.mergeAll(
 	// Membership verification for `x-maple-org-id`. Only the v2 layer asks for
 	// it; without it that layer cannot build, which is deliberate — the header
 	// must never end up silently ignored in a runtime that forgot to wire this.
-	Layer.provideMerge(OrgMembershipService.layer.pipe(Layer.provide(EdgeCacheServiceLive))),
+	Layer.provideMerge(OrgMembershipService.layer),
 	Layer.provideMerge(Layer.mergeAll(Env.layer, EdgeCacheServiceLive)),
 )

@@ -2,7 +2,7 @@
  * Pieces the error-issue tools share: the `issue_id` parameter and how the issue services'
  * typed failures reach a model.
  */
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, Option } from "effect"
 import {
 	ErrorIssueId,
 	MACHINE_OWNED_WORKFLOW_STATES,
@@ -87,7 +87,10 @@ export const validationFailed = (parameter?: string) => (error: ErrorValidationE
 				error.details.length === 0
 					? error.message
 					: `${error.message}: ${Arr.join(error.details, ", ")}`,
-			...(parameter === undefined ? undefined : { parameter }),
+			...Option.match(Option.fromUndefinedOr(parameter), {
+				onNone: () => undefined,
+				onSome: (parameter) => ({ parameter }),
+			}),
 		}),
 	)
 

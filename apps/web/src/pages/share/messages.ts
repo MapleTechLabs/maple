@@ -13,7 +13,7 @@ import {
 } from "effect"
 import { dataSourceTransform, toReadyData } from "../dashboards/model/kit/widget-data"
 import { MapleApiV2Client } from "../../platform/api-clients"
-import { decodeErrorMessage } from "../../queries/share"
+import { decodeErrorMessage, ResolveShareLink } from "../../queries/share"
 import { BatchRequest, ShareMessage, type WidgetState } from "./def"
 import { DATA_UNAVAILABLE_MESSAGE } from "./logic"
 
@@ -145,6 +145,13 @@ export class FetchBatch extends Command.Service<FetchBatch>()("share/FetchBatch"
 				},
 		),
 	)
+}
+
+/** Re-resolves the share token after a transient failure or rate limit. */
+export class RetryShareLink extends Command.Service<RetryShareLink>()("share/RetryResolve", {
+	invalidates: () => [ResolveShareLink],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 /** A full navigation, carrying this share back as the redirect. */

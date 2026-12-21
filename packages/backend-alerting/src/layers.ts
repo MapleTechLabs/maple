@@ -1,5 +1,4 @@
 import { Layer } from "effect"
-import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { AlertFlowBacktestService } from "./services/alerts/AlertFlowBacktestService"
 import { AlertFlowsService } from "./services/alerts/AlertFlowsService"
 import { AlertIncidentAckService } from "./services/alerts/AlertIncidentAckService"
@@ -34,8 +33,8 @@ export const AlertingServicesLive = Layer.mergeAll(
 	AlertSilencesService.layer,
 	AlertMaintenanceWindowsService.layer,
 	EscalationChainsService.layer,
-	AlertFlowsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
-	AlertFlowBacktestService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
+	AlertFlowsService.layer,
+	AlertFlowBacktestService.layer,
 	OnCallSchedulesService.layer,
 	AnomalyDetectionService.layer,
 	SmartAlertsShadowService.layer,

@@ -2,7 +2,7 @@
 import { type DashboardVariable, PromqlVariableLabel, PromqlVariableMatch } from "@maple/domain/http"
 import { parse } from "@maple/promql"
 import { replaceWith } from "@maple/strings"
-import { Number as Num, Array as Arr, Order, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, Result, Schema, String as Str, Option } from "effect"
 import { asArray, asRecord, asString, type UnknownRecord } from "./dashboard-import-shared"
 
 export interface GrafanaVariableConversion {
@@ -197,8 +197,12 @@ export function datasourceType(
 	const type = asString(record?.type)
 	if (type !== undefined && type !== "datasource") return type
 	const ref = asString(record?.uid) ?? asString(datasource)
-	const name = ref === undefined ? undefined : /^\$\{?([A-Za-z0-9_]+)\}?$/u.exec(ref)?.[1]
-	return name === undefined ? undefined : datasourceTypes.get(name)
+	const name = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(ref), (ref) => /^\$\{?([A-Za-z0-9_]+)\}?$/u.exec(ref)?.[1]),
+	)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(name), (name) => datasourceTypes.get(name)),
+	)
 }
 
 function convertOne(
@@ -212,13 +216,19 @@ function convertOne(
 	const current = currentValue(variable)
 	const base = {
 		name,
-		...(label === undefined ? undefined : { label }),
+		...Option.match(Option.fromUndefinedOr(label), {
+			onNone: () => undefined,
+			onSome: (label) => ({ label }),
+		}),
 		...(variable.includeAll === true ? { includeAll: true } : undefined),
 	}
 	const textbox = (value: string | undefined): DashboardVariable => ({
 		...base,
 		type: "textbox",
-		...(value === undefined ? undefined : { defaultValue: value }),
+		...Option.match(Option.fromUndefinedOr(value), {
+			onNone: () => undefined,
+			onSome: (value) => ({ defaultValue: value }),
+		}),
 	})
 	switch (type) {
 		case "custom":
@@ -226,7 +236,10 @@ function convertOne(
 				...base,
 				type: "custom",
 				options: customOptions(variable),
-				...(current === undefined ? undefined : { defaultValue: current }),
+				...Option.match(Option.fromUndefinedOr(current), {
+					onNone: () => undefined,
+					onSome: (current) => ({ defaultValue: current }),
+				}),
 			}
 		case "constant":
 			return textbox(queryText(variable) ?? current)
@@ -246,7 +259,10 @@ function convertOne(
 					...base,
 					type: "query",
 					source,
-					...(current === undefined ? undefined : { defaultValue: current }),
+					...Option.match(Option.fromUndefinedOr(current), {
+						onNone: () => undefined,
+						onSome: (current) => ({ defaultValue: current }),
+					}),
 				}
 			}
 			warnings.push(

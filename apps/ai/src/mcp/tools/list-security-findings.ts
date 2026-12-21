@@ -1,4 +1,4 @@
-import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { ListSecurityFindingsOutput, SECURITY_AREAS, type SecurityArea } from "@maple/domain/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
@@ -159,16 +159,18 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 				(result.state !== "not_enabled" && result.state !== "not_connected")
 			const results = Arr.filter(
 				[
-					codeRead === undefined
-						? undefined
-						: codeArea(codeRead, repositoryServicesOf(dependencyRead)),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(codeRead), (codeRead) =>
+							codeArea(codeRead, repositoryServicesOf(dependencyRead)),
+						),
+					),
 					dependencyRead === undefined || !wanted("dependencies")
 						? undefined
 						: dependencyArea(dependencyRead),
-					exposure === undefined ? undefined : exposureArea(exposure),
-					runtimes === undefined ? undefined : runtimeArea(runtimes),
-					cloud === undefined ? undefined : cloudArea(cloud),
-					devices === undefined ? undefined : devicesArea(devices),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(exposure), exposureArea)),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(runtimes), runtimeArea)),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(cloud), cloudArea)),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(devices), devicesArea)),
 				],
 				(result): result is AreaResult => result !== undefined && setUp(result),
 			)
@@ -194,12 +196,24 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 			return {
 				generatedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
 				window,
-				...(params.area === undefined ? undefined : { areaFilter: params.area }),
+				...Option.match(Option.fromUndefinedOr(params.area), {
+					onNone: () => undefined,
+					onSome: (area) => ({ areaFilter: area }),
+				}),
 				filters: {
 					status: filters.status,
-					...(filters.severity === undefined ? undefined : { severity: filters.severity }),
-					...(filters.service === undefined ? undefined : { service: filters.service }),
-					...(filters.repository === undefined ? undefined : { repository: filters.repository }),
+					...Option.match(Option.fromUndefinedOr(filters.severity), {
+						onNone: () => undefined,
+						onSome: (severity) => ({ severity }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.repository), {
+						onNone: () => undefined,
+						onSome: (repository) => ({ repository }),
+					}),
 				},
 				areas: Arr.map(results, (result, i) => ({
 					area: result.area,
@@ -354,9 +368,12 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 					],
 					[
 						"Severity",
-						output.filters.severity === undefined
-							? undefined
-							: `${output.filters.severity} or worse`,
+						Option.getOrUndefined(
+							Option.map(
+								Option.fromUndefinedOr(output.filters.severity),
+								(severity) => `${severity} or worse`,
+							),
+						),
 					],
 					["Service", output.filters.service],
 					["Repository", output.filters.repository],

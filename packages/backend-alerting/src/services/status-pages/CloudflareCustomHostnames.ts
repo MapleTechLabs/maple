@@ -230,7 +230,10 @@ export class CloudflareCustomHostnames extends Context.Service<
 					new CustomHostnamesApiError({
 						message: `Cloudflare ${operation} failed`,
 						operation,
-						...(status === undefined ? undefined : { status }),
+						...Option.match(Option.fromUndefinedOr(status), {
+							onNone: () => undefined,
+							onSome: (status) => ({ status }),
+						}),
 						cause,
 					})
 				const base = HttpClientRequest.make(method)(`${baseUrl}${path(config)}`).pipe(

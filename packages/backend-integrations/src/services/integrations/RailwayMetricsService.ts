@@ -133,10 +133,11 @@ const railwayFailure = (
 			return {
 				_tag: "RateLimited",
 				message: error.message,
-				retryAfterMs:
-					error.retryAfterSeconds === undefined
-						? undefined
-						: Num.multiply(error.retryAfterSeconds, 1000),
+				retryAfterMs: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(error.retryAfterSeconds), (retryAfterSeconds) =>
+						Num.multiply(retryAfterSeconds, 1000),
+					),
+				),
 			}
 		case "upstream":
 		case "invalid_response":

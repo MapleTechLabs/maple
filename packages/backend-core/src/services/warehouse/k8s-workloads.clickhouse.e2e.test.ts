@@ -3,7 +3,7 @@
 // pod usage) per workload. These seed each against the real schema and read the rows back.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { DateTime, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { listWorkloadsQuery, type ListWorkloadsOpts } from "../../../../query-engine/src/ch/queries/infra"
@@ -131,7 +131,7 @@ function restarts(
 			? baseAttrs
 			: { ...baseAttrs, "eks.amazonaws.com/compute-type": computeType }
 	return Arr.map(totals, (value, index) => ({
-		...(org === undefined ? undefined : { org }),
+		...Option.match(Option.fromUndefinedOr(org), { onNone: () => undefined, onSome: (org) => ({ org }) }),
 		metric: "k8s.container.restarts",
 		minutesBeforeEnd: 45 - index * 20,
 		value,

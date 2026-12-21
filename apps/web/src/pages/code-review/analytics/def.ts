@@ -69,7 +69,9 @@ export const AnalyticsMessage = UiSchema.TaggedEnum({
 export type AnalyticsMessage = typeof AnalyticsMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompleteAnalyticsReloadSpin = reloadSpin("codeReview/CompleteAnalyticsReloadSpin", (version) => AnalyticsMessage.CompletedReloadSpin({ version }))
+export const CompleteAnalyticsReloadSpin = reloadSpin("codeReview/CompleteAnalyticsReloadSpin", (version) =>
+	AnalyticsMessage.CompletedReloadSpin({ version }),
+)
 
 /** Try again: every Code Review read refetches. */
 export class RefreshCodeReview extends Command.Service<RefreshCodeReview>()("codeReview/Refresh", {

@@ -324,9 +324,15 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 	return new PrReviewFinding({
 		path,
 		line: startLine,
-		...(endLine === undefined ? undefined : { endLine }),
+		...Option.match(Option.fromUndefinedOr(endLine), {
+			onNone: () => undefined,
+			onSome: (endLine) => ({ endLine }),
+		}),
 		category,
-		...(keptCheckId === undefined ? undefined : { checkId: keptCheckId }),
+		...Option.match(Option.fromUndefinedOr(keptCheckId), {
+			onNone: () => undefined,
+			onSome: (keptCheckId) => ({ checkId: keptCheckId }),
+		}),
 		severity: isSeverity(raw.severity) ? raw.severity : "warn",
 		title: clip(trimmed(raw.title) || "Review finding", 200),
 		body: clip(trimmed(raw.body) || ""),
@@ -463,13 +469,14 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 		typeof submission.tests === "string" ? Str.toLowerCase(Str.trim(submission.tests)) : undefined
 	const risk = typeof submission.risk === "string" ? Str.toLowerCase(Str.trim(submission.risk)) : undefined
 	const rawConfidence = toNumber(submission.confidence)
-	const confidence =
-		rawConfidence === undefined
-			? undefined
-			: Num.ReducerMin.combine(
-					PR_REVIEW_CONFIDENCE_MAX,
-					Num.ReducerMax.combine(1, Num.round(rawConfidence, 0)),
-				)
+	const confidence = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(rawConfidence), (rawConfidence) =>
+			Num.ReducerMin.combine(
+				PR_REVIEW_CONFIDENCE_MAX,
+				Num.ReducerMax.combine(1, Num.round(rawConfidence, 0)),
+			),
+		),
+	)
 	const confidenceReason = trimmed(submission.confidenceReason)
 	const telemetryDismissals = Arr.flatMap(
 		listOf(submission.telemetryDismissals, decodeDismissals),
@@ -499,7 +506,10 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 			...(beforeMerge.length > 0 ? { beforeMerge } : undefined),
 			...(isTestSignal(tests) ? { tests } : undefined),
 			...(isRisk(risk) ? { risk } : undefined),
-			...(confidence === undefined ? undefined : { confidence }),
+			...Option.match(Option.fromUndefinedOr(confidence), {
+				onNone: () => undefined,
+				onSome: (confidence) => ({ confidence }),
+			}),
 			...(confidenceReason ? { confidenceReason: clip(confidenceReason, MAX_BULLET) } : undefined),
 			coverage,
 			findings,
@@ -835,7 +845,9 @@ const escapeRegExp = (value: string) => Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
  */
 const mentionPattern = (mention: string | undefined): RegExp => {
 	const handles = ["maple", "maplelabsapp"]
-	const own = mention === undefined ? undefined : Str.replace(/^@/, "")(mention)
+	const own = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(mention), (mention) => Str.replace(/^@/, "")(mention)),
+	)
 	if (own !== undefined && own !== "" && !handles.includes(Str.toLowerCase(own)))
 		handles.push(escapeRegExp(own))
 	return new RegExp(`(^|[^\\w@./-])@(?:${Arr.join(handles, "|")})(?![\\w-])`, "i")
@@ -871,7 +883,7 @@ export const parseReplyCommand = (
 		match === null
 			? undefined
 			: /^\s*([a-z]+)\b/i.exec(Str.slice(Num.sum(match.index, match[0].length))(cleaned))?.[1]
-	const lowerWord = word === undefined ? undefined : Str.toLowerCase(word)
+	const lowerWord = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(word), Str.toLowerCase))
 	const command: PrReviewReplyCommand =
 		lowerWord === "review" ? "review" : lowerWord === "fix" ? "fix" : "ask"
 	return { command, text: Str.trim(body) }

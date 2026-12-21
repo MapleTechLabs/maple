@@ -21,7 +21,7 @@ const DeniedEnvelope = Schema.Struct({
 })
 
 /** The refusal as the API answers it (the decoded envelope) or as the session check makes it (the class). */
-const isPermissionDenied = (error: unknown): boolean =>
+export const isPermissionDenied = (error: unknown): boolean =>
 	Predicate.isTagged(error, V2InsufficientPermissions.tag) || Schema.is(DeniedEnvelope)(error)
 
 /** The keys a setup screen shows: `privateKey` is null for a member, who reads the public one only. */

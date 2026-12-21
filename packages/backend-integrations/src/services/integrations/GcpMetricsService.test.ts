@@ -156,7 +156,10 @@ const googleError = (status: number, code: string, details?: ReadonlyArray<unkno
 				code: status,
 				status: code,
 				message: `details that must not be stored: ${code}`,
-				...(details === undefined ? undefined : { details }),
+				...Option.match(Option.fromUndefinedOr(details), {
+					onNone: () => undefined,
+					onSome: (details) => ({ details }),
+				}),
 			},
 		},
 		status,

@@ -51,7 +51,7 @@ import {
 } from "../lib/trace-filters"
 
 const hintOf = (startTime: string | undefined) =>
-	startTime === undefined ? undefined : toSecondTimestamp(startTime)
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(startTime), toSecondTimestamp))
 const startCell = (startTime: string | undefined) => hintOf(startTime) ?? ""
 
 export const ROOTLESS_MARK = "(no root)"
@@ -313,7 +313,10 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						durationMs: row.durationMs,
 						spanCount: row.spanCount,
 						...(row.rootless ? { rootless: true } : undefined),
-						...(row.genAi === undefined ? undefined : { genAi: row.genAi }),
+						...Option.match(Option.fromUndefinedOr(row.genAi), {
+							onNone: () => undefined,
+							onSome: (genAi) => ({ genAi }),
+						}),
 						services: row.services,
 						hasError: row.hasError,
 						startTime: row.startTime,
@@ -404,12 +407,16 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				})
 			}
 
-			const spanKind =
-				params.span_kind === undefined ? undefined : spanFieldFilter("span.kind", params.span_kind)
-			const statusCode =
-				params.status_code === undefined
-					? undefined
-					: spanFieldFilter("status.code", params.status_code)
+			const spanKind = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.span_kind), (span_kind) =>
+					spanFieldFilter("span.kind", span_kind),
+				),
+			)
+			const statusCode = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.status_code), (status_code) =>
+					spanFieldFilter("status.code", status_code),
+				),
+			)
 			const spanFieldFilters: ReadonlyArray<EngineAttributeFilter> = [
 				...(spanKind === undefined ? [] : [spanKind]),
 				...(statusCode === undefined ? [] : [statusCode]),
@@ -428,21 +435,42 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				withTenantExecutor(
 					searchTraces({
 						timeRange: { startTime: st, endTime: et },
-						...(params.service === undefined ? undefined : { service: params.service }),
-						...(params.span_name === undefined ? undefined : { spanName: params.span_name }),
-						...(spanNameMatch === undefined ? undefined : { spanNameMatchMode: spanNameMatch }),
-						...(environment === undefined ? undefined : { environment }),
-						...(params.has_error === undefined ? undefined : { hasError: params.has_error }),
-						...(params.min_duration_ms === undefined
-							? undefined
-							: { minDurationMs: params.min_duration_ms }),
-						...(params.max_duration_ms === undefined
-							? undefined
-							: { maxDurationMs: params.max_duration_ms }),
-						...(params.http_method === undefined
-							? undefined
-							: { httpMethod: params.http_method }),
-						...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
+						...Option.match(Option.fromUndefinedOr(params.service), {
+							onNone: () => undefined,
+							onSome: (service) => ({ service }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.span_name), {
+							onNone: () => undefined,
+							onSome: (span_name) => ({ spanName: span_name }),
+						}),
+						...Option.match(Option.fromUndefinedOr(spanNameMatch), {
+							onNone: () => undefined,
+							onSome: (spanNameMatch) => ({ spanNameMatchMode: spanNameMatch }),
+						}),
+						...Option.match(Option.fromUndefinedOr(environment), {
+							onNone: () => undefined,
+							onSome: (environment) => ({ environment }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.has_error), {
+							onNone: () => undefined,
+							onSome: (has_error) => ({ hasError: has_error }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.min_duration_ms), {
+							onNone: () => undefined,
+							onSome: (min_duration_ms) => ({ minDurationMs: min_duration_ms }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.max_duration_ms), {
+							onNone: () => undefined,
+							onSome: (max_duration_ms) => ({ maxDurationMs: max_duration_ms }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.http_method), {
+							onNone: () => undefined,
+							onSome: (http_method) => ({ httpMethod: http_method }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.trace_id), {
+							onNone: () => undefined,
+							onSome: (trace_id) => ({ traceId: trace_id }),
+						}),
 						...(spanFilters.length > 0 ? { attributeFilters: spanFilters } : undefined),
 						...(resourceFilters.length > 0
 							? { resourceAttributeFilters: resourceFilters }
@@ -522,7 +550,10 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 
 			return {
 				timeRange: { start: st, end: et },
-				...(result.coveredFrom === undefined ? undefined : { coveredFrom: result.coveredFrom }),
+				...Option.match(Option.fromUndefinedOr(result.coveredFrom), {
+					onNone: () => undefined,
+					onSome: (coveredFrom) => ({ coveredFrom }),
+				}),
 				pagination: {
 					offset: params.offset,
 					limit: params.limit,
@@ -550,26 +581,54 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					),
 				),
 				filters: {
-					...(params.service === undefined ? undefined : { service: params.service }),
-					...(params.has_error === undefined ? undefined : { hasError: params.has_error }),
-					...(params.min_duration_ms === undefined
-						? undefined
-						: { minDurationMs: params.min_duration_ms }),
-					...(params.max_duration_ms === undefined
-						? undefined
-						: { maxDurationMs: params.max_duration_ms }),
-					...(params.http_method === undefined ? undefined : { httpMethod: params.http_method }),
-					...(params.span_name === undefined ? undefined : { spanName: params.span_name }),
-					...(spanNameMatch === undefined ? undefined : { spanNameMatch }),
-					...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
-					...(params.attribute_key === undefined
-						? undefined
-						: { attributeKey: params.attribute_key }),
-					...(params.attribute_value === undefined
-						? undefined
-						: { attributeValue: params.attribute_value }),
-					...(spanKind?.value === undefined ? undefined : { spanKind: spanKind.value }),
-					...(statusCode?.value === undefined ? undefined : { statusCode: statusCode.value }),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.has_error), {
+						onNone: () => undefined,
+						onSome: (has_error) => ({ hasError: has_error }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.min_duration_ms), {
+						onNone: () => undefined,
+						onSome: (min_duration_ms) => ({ minDurationMs: min_duration_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.max_duration_ms), {
+						onNone: () => undefined,
+						onSome: (max_duration_ms) => ({ maxDurationMs: max_duration_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.http_method), {
+						onNone: () => undefined,
+						onSome: (http_method) => ({ httpMethod: http_method }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.span_name), {
+						onNone: () => undefined,
+						onSome: (span_name) => ({ spanName: span_name }),
+					}),
+					...Option.match(Option.fromUndefinedOr(spanNameMatch), {
+						onNone: () => undefined,
+						onSome: (spanNameMatch) => ({ spanNameMatch }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.trace_id), {
+						onNone: () => undefined,
+						onSome: (trace_id) => ({ traceId: trace_id }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.attribute_key), {
+						onNone: () => undefined,
+						onSome: (attribute_key) => ({ attributeKey: attribute_key }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.attribute_value), {
+						onNone: () => undefined,
+						onSome: (attribute_value) => ({ attributeValue: attribute_value }),
+					}),
+					...Option.match(Option.fromUndefinedOr(spanKind?.value), {
+						onNone: () => undefined,
+						onSome: (value) => ({ spanKind: value }),
+					}),
+					...Option.match(Option.fromUndefinedOr(statusCode?.value), {
+						onNone: () => undefined,
+						onSome: (value) => ({ statusCode: value }),
+					}),
 					...(params.status_message === undefined || params.status_message === ""
 						? undefined
 						: { statusMessage: params.status_message }),
@@ -579,12 +638,18 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					...(anySpanFilters.length > 0
 						? { anySpanFilters: Arr.map(anySpanFilters, echoedFilter) }
 						: undefined),
-					...(params.environment === undefined ? undefined : { environment: params.environment }),
+					...Option.match(Option.fromUndefinedOr(params.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environment }),
+					}),
 					...Option.match(Option.fromUndefinedOr(params.sort), {
 						onNone: () => undefined,
 						onSome: (sort) => ({ sort }),
 					}),
-					...(environments === undefined ? undefined : { environments }),
+					...Option.match(Option.fromUndefinedOr(environments), {
+						onNone: () => undefined,
+						onSome: (environments) => ({ environments }),
+					}),
 					rootOnly,
 				},
 				spanLevel,
@@ -603,11 +668,11 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				],
 				[
 					"Status",
-					filters.hasError === undefined
-						? undefined
-						: filters.hasError
-							? "Error only"
-							: "non-Error only",
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(filters.hasError), (hasError) =>
+							hasError ? "Error only" : "non-Error only",
+						),
+					),
 				],
 				[
 					"Span name",
@@ -621,19 +686,30 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				["Status code", filters.statusCode],
 				[
 					"Status message",
-					filters.statusMessage === undefined ? undefined : `contains "${filters.statusMessage}"`,
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(filters.statusMessage),
+							(statusMessage) => `contains "${statusMessage}"`,
+						),
+					),
 				],
 				[
 					output.spanLevel ? "On the matched span" : "On the entry span",
-					filters.attributeFilters === undefined
-						? undefined
-						: Arr.join(Arr.map(filters.attributeFilters, describeFilter), "; "),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(filters.attributeFilters), (attributeFilters) =>
+							Arr.join(Arr.map(attributeFilters, describeFilter), "; "),
+						),
+					),
 				],
 				[
 					"On any span",
-					filters.anySpanFilters === undefined
-						? undefined
-						: `${Arr.join(Arr.map(filters.anySpanFilters, describeFilter), "; ")} (spans starting within ${PAD_HOURS} of the window)`,
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(filters.anySpanFilters),
+							(anySpanFilters) =>
+								`${Arr.join(Arr.map(anySpanFilters, describeFilter), "; ")} (spans starting within ${PAD_HOURS} of the window)`,
+						),
+					),
 				],
 				["Span count", spanCountScope(filters.minSpanCount, filters.maxSpanCount)],
 				[
@@ -665,10 +741,11 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			// A full page at the deepest offset: there is no next page to name.
 			if (pagination?.hasMore && nextOffset === undefined)
 				notices.push(sizeSearch ? SIZE_PAGE_END_NOTICE : TRACE_PAGE_LIMIT_NOTICE)
-			const nextPage =
-				nextOffset === undefined
-					? undefined
-					: doc.next("search_traces", traceSearchArgs(output, nextOffset), "the next page")
+			const nextPage = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(nextOffset), (nextOffset) =>
+					doc.next("search_traces", traceSearchArgs(output, nextOffset), "the next page"),
+				),
+			)
 			if (output.traces.length === 0) {
 				if (pagination?.hasMore) {
 					return {
@@ -676,9 +753,13 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						scope,
 						blocks: [],
 						notices,
-						...(nextPage === undefined
-							? undefined
-							: { truncation: { shown: 0, noun, next: nextPage }, next: [nextPage] }),
+						...Option.match(Option.fromUndefinedOr(nextPage), {
+							onNone: () => undefined,
+							onSome: (nextPage) => ({
+								truncation: { shown: 0, noun, next: nextPage },
+								next: [nextPage],
+							}),
+						}),
 					}
 				}
 				// A span count or root search judges only the traces the index holds measures for.
@@ -750,15 +831,16 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								]),
 							),
 				],
-				...(nextPage === undefined
-					? undefined
-					: {
-							truncation: {
-								shown: output.traces.length,
-								noun,
-								next: nextPage,
-							},
-						}),
+				...Option.match(Option.fromUndefinedOr(nextPage), {
+					onNone: () => undefined,
+					onSome: (nextPage) => ({
+						truncation: {
+							shown: output.traces.length,
+							noun,
+							next: nextPage,
+						},
+					}),
+				}),
 				next: [
 					...Arr.map(output.traces.slice(0, 3), (t) =>
 						doc.next(

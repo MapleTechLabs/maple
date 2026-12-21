@@ -484,7 +484,10 @@ describe("PlanetScaleWebhookRouter", () => {
 
 			const post = (timestamp: number | null | undefined) => {
 				const body = JSON.stringify({
-					...(timestamp === undefined ? undefined : { timestamp }),
+					...Option.match(Option.fromUndefinedOr(timestamp), {
+						onNone: () => undefined,
+						onSome: (timestamp) => ({ timestamp }),
+					}),
 					event: "branch.out_of_memory",
 					organization: "acme",
 					database: "shop",

@@ -82,9 +82,10 @@ const toServiceFields = (payload: V2SourceUpdateParams) => {
 	const { name: _name, expires_at, ...rest } = payload
 	return {
 		...toCamelKeys(rest),
-		...(expires_at !== undefined
-			? { expiresAtMs: expires_at === null ? null : timestampMs(expires_at) }
-			: undefined),
+		...Option.match(Option.fromUndefinedOr(expires_at), {
+			onNone: () => undefined,
+			onSome: (expires_at) => ({ expiresAtMs: expires_at === null ? null : timestampMs(expires_at) }),
+		}),
 	}
 }
 
@@ -155,7 +156,10 @@ export const HttpV2SourcesLive = HttpApiBuilder.group(MapleApiV2, "sources", (ha
 						tenant.userId,
 						params.id,
 						new UpdateSourceRequest({
-							...(payload.name !== undefined ? { name: payload.name } : undefined),
+							...Option.match(Option.fromUndefinedOr(payload.name), {
+								onNone: () => undefined,
+								onSome: (name) => ({ name }),
+							}),
 							...toServiceFields(payload),
 						}),
 					)

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Result } from "effect"
+import { Effect, Result } from "effect"
 import { Chdb, ChdbClosedError } from "@maple/local-server/chdb"
 import { describeWithChdb } from "./libchdb-test-support"
 import {
@@ -148,7 +148,9 @@ describeWithChdb("read-only /local/query against the engine", () => {
 					method: "POST",
 					body: JSON.stringify({ sql }),
 				})
-				const { response } = await __testables.handleQuery(db, authority as never, "token", request)
+				const { response } = await Effect.runPromise(
+					__testables.handleQuery(db, authority as never, "token", request),
+				)
 				return { status: response.status, body: await response.text() }
 			}
 			const outfile = join(root, "outfile.tsv")

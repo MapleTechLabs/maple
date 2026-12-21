@@ -1,7 +1,7 @@
 // One Grafana panel to one Maple widget. Pure.
 import { type RawSqlDisplayType, type WidgetVisualization, widgetTypeByGrafanaType } from "@maple/domain/http"
 import { makePromqlDataSource } from "@maple/widgets/dashboard"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import {
 	type DashboardWidget,
 	type UnknownRecord,
@@ -287,9 +287,15 @@ function convertQueryPanel(args: {
 		dataSource = makePromqlDataSource({
 			query: rewriteVariableRefs(query.expr, context.variables, "$__interval"),
 			...(legendFormat === undefined || legendFormat === "__auto" ? undefined : { legendFormat }),
-			...(minStepSeconds === undefined ? undefined : { minStepSeconds }),
+			...Option.match(Option.fromUndefinedOr(minStepSeconds), {
+				onNone: () => undefined,
+				onSome: (minStepSeconds) => ({ minStepSeconds }),
+			}),
 			displayType,
-			...(transform === undefined ? undefined : { transform }),
+			...Option.match(Option.fromUndefinedOr(transform), {
+				onNone: () => undefined,
+				onSome: (transform) => ({ transform }),
+			}),
 		})
 	}
 	// Said only of a panel Maple charts; a placeholder has no options to lose and ran no query.
@@ -379,7 +385,9 @@ function grafanaScalarTransform(
 	const transform = scalarTransform(visualization, displayType)
 	if (transform === undefined) return undefined
 	const calc = asString(asArray(asRecord(asRecord(panel.options)?.reduceOptions)?.calcs)[0])
-	const mapped = calc === undefined ? undefined : GRAFANA_CALCS.get(calc)
+	const mapped = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(calc), (calc) => GRAFANA_CALCS.get(calc)),
+	)
 	// What a missing or unsupported calc falls back to: the first row, which is the latest only when
 	// rows come newest first (always for PromQL, only when the query orders them so for raw SQL).
 	const shown = rowsInQueryOrder ? "the value of the query's first row" : "the latest value"

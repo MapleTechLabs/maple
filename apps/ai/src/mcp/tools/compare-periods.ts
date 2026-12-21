@@ -21,7 +21,7 @@ import {
 } from "../lib/format"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
-import { Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr, Option } from "effect"
 import { ComparePeriodsOutput } from "@maple/domain/mcp-outputs"
 
 type Output = typeof ComparePeriodsOutput.Type
@@ -173,7 +173,11 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 						CH.compilePeriodCompare(
 							CH.servicePeriodQuery({
 								serviceName: service,
-								environments: environment === undefined ? undefined : [environment],
+								environments: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(environment), (environment) => [
+										environment,
+									]),
+								),
 							}),
 							{
 								orgId: executor.orgId,
@@ -225,8 +229,14 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 						flags.push("throughput_drop")
 					return { name, current, previous, flags }
 				}),
-				...(service === undefined ? undefined : { service }),
-				...(environment === undefined ? undefined : { environment }),
+				...Option.match(Option.fromUndefinedOr(service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 			}
 		}),
 		render: (output) => {

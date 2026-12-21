@@ -124,7 +124,10 @@ const page = async (filters: typeof LogsFilters.Encoded, limit: number, cursor: 
 			CH.logsListQuery({
 				...options,
 				limit,
-				...(cursorIdentity === undefined ? undefined : { cursorIdentity }),
+				...Option.match(Option.fromUndefinedOr(cursorIdentity), {
+					onNone: () => undefined,
+					onSome: (cursorIdentity) => ({ cursorIdentity }),
+				}),
 			}),
 			params,
 		),

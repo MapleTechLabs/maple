@@ -1,12 +1,7 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import type { VariantProps } from "@maple/ui/lib/variants"
-import {
-	alertActionStyles,
-	alertDescriptionStyles,
-	alertTitleStyles,
-	alertVariants,
-} from "./alert.styles"
+import { alertActionStyles, alertDescriptionStyles, alertTitleStyles, alertVariants } from "./alert.styles"
 
 // The Alert callout (Effect UI): a toned box with an icon, title, description and an action, as
 // `../ui/alert` draws it. Each part returns its builder: the caller adds the children.

@@ -127,6 +127,7 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	Option,
 } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
@@ -562,7 +563,9 @@ const indexTracesOf = <Bounds extends IndexBounds, Row extends { readonly traceI
 	// A blank names no provider or operation, and would match every row from before the columns.
 	const named = (list: readonly string[] | undefined) =>
 		values(Arr.filter(list ?? [], (value) => Str.trim(value) !== ""))
-	const search = opts.search === undefined ? undefined : Str.trim(opts.search) || undefined
+	const search = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(opts.search), (search) => Str.trim(search) || undefined),
+	)
 	const carries = (cond: CH.Condition) => CH.countIf(cond).gt(0)
 	return from(Datasources.aiTraceIndex)
 		.select(select)
@@ -1090,7 +1093,10 @@ const NANOS_PER_MS = 1_000_000n
 const warehouseNanos = (literal: string): bigint => {
 	const [datetime, fraction = ""] = Str.split(".")(literal)
 	return Big.sum(
-		Big.multiply(BigInt(Date.parse(`${Str.replace(" ", "T")(datetime)}Z`)), NANOS_PER_MS),
+		Big.multiply(
+			BigInt(DT.makeUnsafe(`${Str.replace(" ", "T")(datetime)}Z`).epochMilliseconds),
+			NANOS_PER_MS,
+		),
 		BigInt(Str.padEnd(9, "0")(fraction)),
 	)
 }
@@ -1748,7 +1754,9 @@ export function aiSessionSpansQuery(opts: AiSessionSpansOpts = {}) {
 				$.Timestamp.lte(param.dateTime("endTime")),
 				inTraces((id) => inSubquery(id, sessionTraceIds), paramTraceWindow()),
 				scopePredicate($, opts.scope),
-				opts.after === undefined ? undefined : afterCursor($, opts.after),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(opts.after), (after) => afterCursor($, after)),
+				),
 			])
 			// `spanId` breaks ties: agent spans routinely share a millisecond, and
 			// without it the LIMIT cuts an arbitrary subset, so two loads of the same
@@ -1825,7 +1833,9 @@ export function aiTraceSpansQuery(opts: AiTraceSpansOpts = {}) {
 				? inTraces((id) => id.eq(param.string("traceId")), paramTraceWindow())
 				: inTraces((id) => CH.inList(id, traceIds), paramTraceWindow()),
 			scopePredicate($, opts.scope),
-			opts.after === undefined ? undefined : afterCursor($, opts.after),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.after), (after) => afterCursor($, after)),
+			),
 		])
 		.orderBy(["timestamp", "asc"], ["spanId", "asc"])
 		.limit(limit)

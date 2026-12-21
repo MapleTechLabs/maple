@@ -4,6 +4,7 @@
 // (`metrics_auth: "service_token"`); health is derived from whichever source
 // the connection uses, so the status row and the Go live checks always agree.
 import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { countLabel } from "@maple/ui/lib/format"
 import { Number as Num, String as Str } from "effect"
 
@@ -51,7 +52,7 @@ export function metricsHealthState(status: MetricsStatus, nowMs: number): Metric
 		target !== null && metricsAuthOf(status) === "service_token"
 			? Num.multiply(Num.multiply(3, target.scrape_interval_seconds), 1000)
 			: API_POLL_STALL_MS
-	return Num.subtract(nowMs, Date.parse(lastAt)) > stallMs ? "stalled" : "healthy"
+	return Num.subtract(nowMs, parseWarehouseDateTime(lastAt)) > stallMs ? "stalled" : "healthy"
 }
 
 /** Collection broke after working: an error, or silence well past the cadence. */

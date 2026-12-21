@@ -188,8 +188,14 @@ function simpleSpecToWidget(
 		aggregation: metric,
 		whereClause: where,
 		groupBy,
-		...(spec.metric_name === undefined ? undefined : { metricName: spec.metric_name }),
-		...(metricType === undefined ? undefined : { metricType }),
+		...Option.match(Option.fromUndefinedOr(spec.metric_name), {
+			onNone: () => undefined,
+			onSome: (metric_name) => ({ metricName: metric_name }),
+		}),
+		...Option.match(Option.fromUndefinedOr(metricType), {
+			onNone: () => undefined,
+			onSome: (metricType) => ({ metricType }),
+		}),
 	})
 
 	const unit = spec.unit ?? inferUnit(metric)
@@ -333,8 +339,14 @@ const TEMPLATE_IDS = [...Arr.map(DASHBOARD_TEMPLATES, (t) => t.id), "custom"]
 const invalid = (message: string, parameter?: string, example?: string) =>
 	new McpInvalidInputError({
 		message,
-		...(parameter === undefined ? undefined : { parameter }),
-		...(example === undefined ? undefined : { example }),
+		...Option.match(Option.fromUndefinedOr(parameter), {
+			onNone: () => undefined,
+			onSome: (parameter) => ({ parameter }),
+		}),
+		...Option.match(Option.fromUndefinedOr(example), {
+			onNone: () => undefined,
+			onSome: (example) => ({ example }),
+		}),
 	})
 
 /** A Grafana or Perses dashboard as a Maple document, with what the conversion changed. */
@@ -667,15 +679,16 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 				...(validation.ran ? { validation } : undefined),
 				source,
 				...(source === "template" && templateName ? { template: templateName } : undefined),
-				...(imported === undefined
-					? undefined
-					: {
-							importWarnings: [...imported.warnings],
-							...Option.match(Option.fromUndefinedOr(imported.stats), {
-								onNone: () => undefined,
-								onSome: (importStats) => ({ importStats }),
-							}),
+				...Option.match(Option.fromUndefinedOr(imported), {
+					onNone: () => undefined,
+					onSome: (imported) => ({
+						importWarnings: [...imported.warnings],
+						...Option.match(Option.fromUndefinedOr(imported.stats), {
+							onNone: () => undefined,
+							onSome: (importStats) => ({ importStats }),
 						}),
+					}),
+				}),
 				// Advisory across every creation path, including `dashboard_json`.
 				renderWarnings: collectDocumentRenderWarnings(dashboard.widgets, {
 					variableNames: Arr.map(dashboard.variables ?? [], (v) => v.name),

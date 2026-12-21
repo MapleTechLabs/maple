@@ -49,7 +49,6 @@ export class RefreshSupabaseStatus extends Command.Service<RefreshSupabaseStatus
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-
 export class ListSupabaseProjects extends Query.Service<ListSupabaseProjects>()(
 	"maple/ListSupabaseProjects",
 	{

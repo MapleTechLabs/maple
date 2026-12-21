@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { UserDetailRequest, type UserIssueItem, type UserProfileItem } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { UsersReadService } from "@maple/backend-observability/users/UsersReadService"
@@ -127,7 +127,10 @@ export function registerInspectUserTool(server: McpToolRegistrar) {
 				startTime: st,
 				endTime: et,
 				userId: params.user_id,
-				...(namespaces !== undefined && { namespaces }),
+				...Option.match(Option.fromUndefinedOr(namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
 			})
 			const reads = yield* UsersReadService
 			// One scope and one issues read: the profile, the activity and its issues together.
@@ -137,7 +140,10 @@ export function registerInspectUserTool(server: McpToolRegistrar) {
 			return {
 				timeRange: { start: st, end: et },
 				userId: params.user_id,
-				...(namespaces !== undefined && { namespaces }),
+				...Option.match(Option.fromUndefinedOr(namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
 				profile,
 				sessions: activity.sessions,
 				events: activity.events,

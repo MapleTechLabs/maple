@@ -1,4 +1,4 @@
-import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CiRunsOutput } from "@maple/domain/mcp-outputs"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -61,20 +61,20 @@ const summarize = (runs: ReadonlyArray<SummarizedRun>): Output["pipelines"] => {
 		if (latest === undefined) return []
 		const durations = Arr.map(group, (run) => run.durationMs).sort((a, b) => Num.subtract(a, b))
 		const streak = CH.ciRedStreak(group)
-		const red =
-			streak === undefined
-				? undefined
-				: {
-						failedRuns: streak.failedRuns,
-						since: DateTime.formatIso(streak.firstFailed.startedAt),
-						firstFailedRevision: streak.firstFailed.revision,
-						...(streak.lastGreen === undefined
-							? undefined
-							: {
-									lastGreenRevision: streak.lastGreen.revision,
-									lastGreenAt: DateTime.formatIso(streak.lastGreen.startedAt),
-								}),
-					}
+		const red = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(streak), (streak) => ({
+				failedRuns: streak.failedRuns,
+				since: DateTime.formatIso(streak.firstFailed.startedAt),
+				firstFailedRevision: streak.firstFailed.revision,
+				...Option.match(Option.fromUndefinedOr(streak.lastGreen), {
+					onNone: () => undefined,
+					onSome: (lastGreen) => ({
+						lastGreenRevision: lastGreen.revision,
+						lastGreenAt: DateTime.formatIso(lastGreen.startedAt),
+					}),
+				}),
+			})),
+		)
 		return [
 			{
 				pipeline: latest.pipeline,
@@ -85,7 +85,10 @@ const summarize = (runs: ReadonlyArray<SummarizedRun>): Output["pipelines"] => {
 				p95DurationMs: quantile(durations, 0.95),
 				lastResult: latest.result,
 				lastStartedAt: DateTime.formatIso(latest.startedAt),
-				...(red === undefined ? undefined : { red }),
+				...Option.match(Option.fromUndefinedOr(red), {
+					onNone: () => undefined,
+					onSome: (red) => ({ red }),
+				}),
 			},
 		]
 	}).sort((a, b) =>
@@ -127,13 +130,18 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 					const runs = yield* executor.compiledQuery(
 						CH.compile(
 							CH.ciRunsQuery({
-								...(params.pipeline === undefined
-									? undefined
-									: { pipeline: params.pipeline }),
-								...(params.repository === undefined
-									? undefined
-									: { repository: params.repository }),
-								...(params.branch === undefined ? undefined : { branch: params.branch }),
+								...Option.match(Option.fromUndefinedOr(params.pipeline), {
+									onNone: () => undefined,
+									onSome: (pipeline) => ({ pipeline }),
+								}),
+								...Option.match(Option.fromUndefinedOr(params.repository), {
+									onNone: () => undefined,
+									onSome: (repository) => ({ repository }),
+								}),
+								...Option.match(Option.fromUndefinedOr(params.branch), {
+									onNone: () => undefined,
+									onSome: (branch) => ({ branch }),
+								}),
 								limit: SUMMARY_CAP,
 							}),
 							window,
@@ -192,10 +200,22 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 			return {
 				timeRange: { start: st, end: et },
 				filters: {
-					...(params.pipeline === undefined ? undefined : { pipeline: params.pipeline }),
-					...(params.repository === undefined ? undefined : { repository: params.repository }),
-					...(params.branch === undefined ? undefined : { branch: params.branch }),
-					...(params.result === undefined ? undefined : { result: params.result }),
+					...Option.match(Option.fromUndefinedOr(params.pipeline), {
+						onNone: () => undefined,
+						onSome: (pipeline) => ({ pipeline }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.repository), {
+						onNone: () => undefined,
+						onSome: (repository) => ({ repository }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.branch), {
+						onNone: () => undefined,
+						onSome: (branch) => ({ branch }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.result), {
+						onNone: () => undefined,
+						onSome: (result) => ({ result }),
+					}),
 				},
 				pipelines: summarize(runs),
 				runs: Arr.map(listed, (run) => ({

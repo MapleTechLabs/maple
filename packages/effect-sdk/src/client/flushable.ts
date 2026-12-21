@@ -18,7 +18,7 @@ import {
 } from "@maple/browser-session"
 import { isCommitSha } from "@maple/browser-session/commit-sha"
 import { claimPageSignal, markReported, notifyErrorRecorded, wasReported } from "@maple/sdk-core"
-import { Duration, Layer, Number as Num, Redacted, String as Str } from "effect"
+import { Duration, Layer, Number as Num, Redacted, String as Str, Option } from "effect"
 import {
 	buildResolved,
 	finalFlush,
@@ -412,7 +412,10 @@ export const makeWith = (
 		const span = spans.captureException(error, {
 			...options,
 			attributes: {
-				...(page !== undefined ? { "url.full": scrubUrl(page) } : undefined),
+				...Option.match(Option.fromUndefinedOr(page), {
+					onNone: () => undefined,
+					onSome: (page) => ({ "url.full": scrubUrl(page) }),
+				}),
 				...options.attributes,
 			},
 		})

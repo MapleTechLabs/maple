@@ -8,6 +8,7 @@ import * as Rules from "../model/kit/rules"
 import { AttributeField, ExpiryChoice, expiresAtOf } from "../model/kit/rules"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { DataIntegration } from "../../../route/data-integrations"
+import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SourcesListTag } from "../../../queries/sources"
 import { FlowSpec, FlowStage } from "./flow"
 
@@ -62,6 +63,7 @@ export const ConnectMessage = UiSchema.TaggedEnum({
 	WroteSource: { added: Schema.Boolean },
 	/** The first-data poll's tick. */
 	TickedPoll: {},
+	ClickedRetryGrants: {},
 })
 export type ConnectMessage = typeof ConnectMessage.Type
 const Msg = ConnectMessage
@@ -126,6 +128,13 @@ export const POLL_SECONDS = 5
 export class PollCreatedSource extends Command.Service<PollCreatedSource>()("sources/PollCreated", {
 	args: {},
 	invalidates: () => [ReadCreatedSource],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Re-reads the viewer's session grants after a failure. */
+export class RetryConnectGrants extends Command.Service<RetryConnectGrants>()("sources/RetryConnectGrants", {
+	invalidates: () => [ReadSessionGrants],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

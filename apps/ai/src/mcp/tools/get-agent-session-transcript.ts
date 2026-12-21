@@ -82,7 +82,7 @@ function stopReason(turn: SessionTurn): string | undefined {
 	const anchor = turn.anchor
 	if (spanFailed(anchor)) return failureDetailText(anchor) ?? (anchor.statusMessage || undefined)
 	const last = turn.spans.findLast((span) => span.isAiSpan && spanFailed(span))
-	return last === undefined ? undefined : failureDetailText(last)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(last), failureDetailText))
 }
 
 /**
@@ -104,10 +104,19 @@ function toRow(
 				kind: "turn",
 				...spanFields(row.turn.anchor, row.turn.startMs, sessionStartMs),
 				durationMs: row.turn.durationMs,
-				...(row.turn.agentName === undefined ? undefined : { agentName: row.turn.agentName }),
-				...(row.turn.label === undefined ? undefined : { text: row.turn.label }),
+				...Option.match(Option.fromUndefinedOr(row.turn.agentName), {
+					onNone: () => undefined,
+					onSome: (agentName) => ({ agentName }),
+				}),
+				...Option.match(Option.fromUndefinedOr(row.turn.label), {
+					onNone: () => undefined,
+					onSome: (label) => ({ text: label }),
+				}),
 				failed: row.turn.failed,
-				...(reason === undefined ? undefined : { reason }),
+				...Option.match(Option.fromUndefinedOr(reason), {
+					onNone: () => undefined,
+					onSome: (reason) => ({ reason }),
+				}),
 				llmCalls: row.llmCalls,
 				toolCalls: row.toolCalls,
 			}
@@ -134,7 +143,10 @@ function toRow(
 				...base,
 				kind: "assistant",
 				...spanFields(row.span, row.startMs, sessionStartMs),
-				...(text === undefined ? undefined : { text: clip(text, payloadChars) }),
+				...Option.match(Option.fromUndefinedOr(text), {
+					onNone: () => undefined,
+					onSome: (text) => ({ text: clip(text, payloadChars) }),
+				}),
 				meta: callMetaLine(row.span),
 				failed: row.failed,
 				...(row.toolCallsOnly
@@ -162,9 +174,18 @@ function toRow(
 				kind: "tool",
 				...spanFields(row.span, row.startMs, sessionStartMs),
 				...(row.fromMessageOnly ? undefined : { durationMs: row.span.durationMs }),
-				...(row.toolName === undefined ? undefined : { toolName: row.toolName }),
-				...(args === undefined ? undefined : { args }),
-				...(result === undefined ? undefined : { result }),
+				...Option.match(Option.fromUndefinedOr(row.toolName), {
+					onNone: () => undefined,
+					onSome: (toolName) => ({ toolName }),
+				}),
+				...Option.match(Option.fromUndefinedOr(args), {
+					onNone: () => undefined,
+					onSome: (args) => ({ args }),
+				}),
+				...Option.match(Option.fromUndefinedOr(result), {
+					onNone: () => undefined,
+					onSome: (result) => ({ result }),
+				}),
 				failed: row.failed,
 			}
 		}
@@ -179,7 +200,10 @@ function toRow(
 					row.parentAgentName === undefined
 						? row.laneKind
 						: `${row.laneKind} of ${row.parentAgentName}`,
-				...(args === undefined ? undefined : { args }),
+				...Option.match(Option.fromUndefinedOr(args), {
+					onNone: () => undefined,
+					onSome: (args) => ({ args }),
+				}),
 			}
 		}
 		case "lane-close": {
@@ -191,7 +215,10 @@ function toRow(
 				durationMs: row.durationMs,
 				llmCalls: row.llmCalls,
 				toolCalls: row.toolCalls,
-				...(result === undefined ? undefined : { result }),
+				...Option.match(Option.fromUndefinedOr(result), {
+					onNone: () => undefined,
+					onSome: (result) => ({ result }),
+				}),
 			}
 		}
 		case "parallel":
@@ -230,7 +257,10 @@ function toRow(
 				durationMs: row.span.durationMs,
 				meta: row.label,
 				failed: row.failed,
-				...(text === undefined ? undefined : { text }),
+				...Option.match(Option.fromUndefinedOr(text), {
+					onNone: () => undefined,
+					onSome: (text) => ({ text }),
+				}),
 			}
 		}
 		case "note":
@@ -405,12 +435,21 @@ const turnSummary = (turn: SessionTurn, sessionStartMs: number): Output["turns"]
 	return {
 		turn: turn.index,
 		anchorKind: turn.anchorKind,
-		...(turn.agentName === undefined ? undefined : { agentName: turn.agentName }),
+		...Option.match(Option.fromUndefinedOr(turn.agentName), {
+			onNone: () => undefined,
+			onSome: (agentName) => ({ agentName }),
+		}),
 		offsetMs: Num.ReducerMax.combine(0, Num.subtract(turn.startMs, sessionStartMs)),
 		durationMs: turn.durationMs,
 		failed: turn.failed,
-		...(turn.label === undefined ? undefined : { label: turn.label }),
-		...(reason === undefined ? undefined : { stopReason: reason }),
+		...Option.match(Option.fromUndefinedOr(turn.label), {
+			onNone: () => undefined,
+			onSome: (label) => ({ label }),
+		}),
+		...Option.match(Option.fromUndefinedOr(reason), {
+			onNone: () => undefined,
+			onSome: (reason) => ({ stopReason: reason }),
+		}),
 	}
 }
 
@@ -529,20 +568,28 @@ export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) 
 
 				const output: Output = {
 					sessionId,
-					...(loaded.window === undefined
-						? undefined
-						: { window: { start: loaded.window.startTime, end: loaded.window.endTime } }),
+					...Option.match(Option.fromUndefinedOr(loaded.window), {
+						onNone: () => undefined,
+						onSome: (window) => ({ window: { start: window.startTime, end: window.endTime } }),
+					}),
 					load: loadSummary(loaded),
 					turns: Arr.map(turnIndex, (turn) => {
 						const opening = openings.get(turn.turn)
 						return opening === undefined ? turn : { ...turn, label: opening }
 					}),
 					selection: {
-						...(params.turn === undefined ? undefined : { turn: params.turn }),
-						...(params.failed_only === undefined
-							? undefined
-							: { failedOnly: params.failed_only }),
-						...(search === undefined ? undefined : { search }),
+						...Option.match(Option.fromUndefinedOr(params.turn), {
+							onNone: () => undefined,
+							onSome: (turn) => ({ turn }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.failed_only), {
+							onNone: () => undefined,
+							onSome: (failed_only) => ({ failedOnly: failed_only }),
+						}),
+						...Option.match(Option.fromUndefinedOr(search), {
+							onNone: () => undefined,
+							onSome: (search) => ({ search }),
+						}),
 						payloadChars,
 					},
 					rowCount: rows.length,
@@ -555,7 +602,10 @@ export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) 
 						...(hasMore ? { nextOffset: Num.sum(offset, page.length) } : undefined),
 					},
 					capture: { capturedCalls, llmCalls: llmSpans.length },
-					...(firstFailure === undefined ? undefined : { firstFailure }),
+					...Option.match(Option.fromUndefinedOr(firstFailure), {
+						onNone: () => undefined,
+						onSome: (firstFailure) => ({ firstFailure }),
+					}),
 				}
 				return output
 			},
@@ -706,11 +756,18 @@ function renderTranscript(output: Output): ToolDoc {
 	const windowArgs =
 		output.window === undefined ? {} : { start_time: output.window.start, end_time: output.window.end }
 	const selectionArgs = {
-		...(output.selection.turn === undefined ? undefined : { turn: output.selection.turn }),
-		...(output.selection.failedOnly === undefined
-			? undefined
-			: { failed_only: output.selection.failedOnly }),
-		...(output.selection.search === undefined ? undefined : { search: output.selection.search }),
+		...Option.match(Option.fromUndefinedOr(output.selection.turn), {
+			onNone: () => undefined,
+			onSome: (turn) => ({ turn }),
+		}),
+		...Option.match(Option.fromUndefinedOr(output.selection.failedOnly), {
+			onNone: () => undefined,
+			onSome: (failedOnly) => ({ failed_only: failedOnly }),
+		}),
+		...Option.match(Option.fromUndefinedOr(output.selection.search), {
+			onNone: () => undefined,
+			onSome: (search) => ({ search }),
+		}),
 	}
 	const next: NextCall[] = []
 	if (firstFailed !== undefined) {
@@ -756,9 +813,22 @@ function renderTranscript(output: Output): ToolDoc {
 		scope: [
 			[
 				"Window",
-				output.window === undefined ? undefined : `${output.window.start} to ${output.window.end}`,
+				Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(output.window),
+						(window) => `${window.start} to ${window.end}`,
+					),
+				),
 			],
-			["Turn", selectedTurn === undefined ? undefined : `${selectedTurn} of ${output.turns.length}`],
+			[
+				"Turn",
+				Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(selectedTurn),
+						(selectedTurn) => `${selectedTurn} of ${output.turns.length}`,
+					),
+				),
+			],
 			["Only", output.selection.failedOnly === true ? "failed steps" : undefined],
 			["Search", output.selection.search],
 			["Trace", traceIds.length === 1 ? traceIds[0] : undefined],

@@ -66,8 +66,24 @@ export const McpTabMessage = UiSchema.TaggedEnum({
 	ClickedClearToolSearch: {},
 	ToggledToolGroup: { groupId: Schema.String },
 	ClickedShowAllTools: { groupId: Schema.String },
+	ClickedRetryConnections: {},
+	ClickedRetryTools: {},
 })
 export type McpTabMessage = typeof McpTabMessage.Type
+
+/** Re-reads the connected MCP clients after a failure. */
+export class RetryMcpConnections extends Command.Service<RetryMcpConnections>()("mcp/RetryConnections", {
+	invalidates: () => [McpConnectionsTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Re-reads the MCP tool catalog after a failure. */
+export class RetryMcpTools extends Command.Service<RetryMcpTools>()("mcp/RetryTools", {
+	invalidates: () => [ListMcpTools],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 /** Signs a client out; the connection list reads again. */
 export class RevokeMcpConnection extends Command.Service<RevokeMcpConnection>()("mcp/RevokeConnection", {
@@ -140,6 +156,8 @@ const update: McpTabImpl["update"] = {
 			: $.evolve({ flippedGroups: toggled($.model.flippedGroups, groupId) }),
 	ClickedShowAllTools: ($, { groupId }) =>
 		$.evolve({ expandedGroups: toggled($.model.expandedGroups, groupId) }),
+	ClickedRetryConnections: ($) => $.run(RetryMcpConnections.make({})),
+	ClickedRetryTools: ($) => $.run(RetryMcpTools.make({})),
 }
 
 const view: McpTabImpl["view"] = (h, model) => mcpTabView(h, model, h.props, h.queries)
@@ -154,6 +172,8 @@ export const seededMcpTab = (seed: Partial<McpTabModel>) =>
 export const mcpTabLayers = [
 	ListMcpConnections.layer,
 	ListMcpTools.layer,
+	RetryMcpConnections.layer,
+	RetryMcpTools.layer,
 	RevokeMcpConnection.layer,
 	CreateApiKey.layer,
 ] as const

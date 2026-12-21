@@ -12,7 +12,7 @@ import {
 	ScimTokenIssued,
 	UserId,
 } from "@maple/domain/http"
-import { Array as Arr, Context, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
@@ -88,7 +88,10 @@ const makeHarness = (role: string) => {
 				() =>
 					void audited.push({
 						action: input.action,
-						...(input.metadata === undefined ? undefined : { metadata: input.metadata }),
+						...Option.match(Option.fromUndefinedOr(input.metadata), {
+							onNone: () => undefined,
+							onSome: (metadata) => ({ metadata }),
+						}),
 					}),
 			),
 		list: () => Effect.die("unused"),

@@ -38,17 +38,23 @@ export function startWaterfall(root: HTMLElement) {
 	const cursor = root.querySelector<HTMLElement>("[data-trace-cursor]")
 	const firstTrack = root.querySelector<HTMLElement>(".span-bar-track")
 
-	const rows: Row[] = Arr.map(Array.from(root.querySelectorAll<HTMLElement>(".waterfall-row")), (row) => {
-		const bar = row.querySelector<HTMLElement>(".span-bar")!
-		const leftPct = parsePct(bar.style.left)
-		const widthPct = parsePct(bar.style.width)
-		return {
-			row,
-			bar,
-			startMs: Num.multiply(Num.divideUnsafe(leftPct, 100), totalMs),
-			durationMs: Num.multiply(Num.divideUnsafe(widthPct, 100), totalMs),
-		}
-	})
+	const rows: Row[] = Arr.flatMap(
+		Array.from(root.querySelectorAll<HTMLElement>(".waterfall-row")),
+		(row) => {
+			const bar = row.querySelector<HTMLElement>(".span-bar")
+			if (!bar) return []
+			const leftPct = parsePct(bar.style.left)
+			const widthPct = parsePct(bar.style.width)
+			return [
+				{
+					row,
+					bar,
+					startMs: Num.multiply(Num.divideUnsafe(leftPct, 100), totalMs),
+					durationMs: Num.multiply(Num.divideUnsafe(widthPct, 100), totalMs),
+				},
+			]
+		},
+	)
 	if (rows.length === 0) return
 
 	const slowestIdx = rows.reduce((best, r, i, all) => (r.durationMs > all[best].durationMs ? i : best), 0)

@@ -23,7 +23,7 @@
 import * as CH from "@maple-dev/effect-orm/expr"
 import { type ColumnAccessor, from, fromQuery, unionAll } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str, Option } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { formatWarehouseDateTime } from "../../datetime"
 import { CHNumber } from "../schema"
@@ -168,7 +168,11 @@ const inScope = ($: ActiveDaysColumns, scope: UserAnalyticsScope) => {
 		telemetry,
 		CH.and(
 			$.Origin.eq(EVENTS),
-			scope.eventServices === undefined ? undefined : CH.inList($.ServiceName, scope.eventServices),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(scope.eventServices), (eventServices) =>
+					CH.inList($.ServiceName, eventServices),
+				),
+			),
 		),
 	)
 }

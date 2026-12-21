@@ -269,8 +269,14 @@ export const authorizeWebSelfHop = (
 		authorization: request.headers.get("authorization"),
 		method: request.method,
 		pathname: new URL(request.url).pathname,
-		...(Option.match(Option.fromUndefinedOr(options.expectedMethod), { onNone: () => undefined, onSome: (expectedMethod) => ({ expectedMethod }) })),
-		...(Option.match(Option.fromUndefinedOr(options.expectedPath), { onNone: () => undefined, onSome: (expectedPath) => ({ expectedPath }) })),
+		...Option.match(Option.fromUndefinedOr(options.expectedMethod), {
+			onNone: () => undefined,
+			onSome: (expectedMethod) => ({ expectedMethod }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.expectedPath), {
+			onNone: () => undefined,
+			onSome: (expectedPath) => ({ expectedPath }),
+		}),
 	})
 
 /** {@link authorizeSelfHop} for an Effect `HttpServerRequest` (Workers using `HttpServerRequest`). */
@@ -292,9 +298,18 @@ export const authorizeServerSelfHop = (
 		cfConnectingIp: request.headers["cf-connecting-ip"],
 		authorization: request.headers["authorization"],
 		method: request.method,
-		...(Option.match(Option.fromUndefinedOr(pathname), { onNone: () => undefined, onSome: (pathname) => ({ pathname }) })),
-		...(Option.match(Option.fromUndefinedOr(options.expectedMethod), { onNone: () => undefined, onSome: (expectedMethod) => ({ expectedMethod }) })),
-		...(Option.match(Option.fromUndefinedOr(options.expectedPath), { onNone: () => undefined, onSome: (expectedPath) => ({ expectedPath }) })),
+		...Option.match(Option.fromUndefinedOr(pathname), {
+			onNone: () => undefined,
+			onSome: (pathname) => ({ pathname }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.expectedMethod), {
+			onNone: () => undefined,
+			onSome: (expectedMethod) => ({ expectedMethod }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.expectedPath), {
+			onNone: () => undefined,
+			onSome: (expectedPath) => ({ expectedPath }),
+		}),
 	})
 }
 
@@ -347,16 +362,16 @@ export const dispatchPlacedTick = Effect.fnUntraced(function* (options: Dispatch
 		refusedStatuses: [401, 404],
 	}).pipe(
 		Effect.catchTag("@maple/infra/SelfHopTransportError", (error) =>
-			Effect.annotateCurrentSpan(
-				`maple.${options.spanPrefix}.tick_failure`,
-				error.failure,
-			).pipe(
+			Effect.annotateCurrentSpan(`maple.${options.spanPrefix}.tick_failure`, error.failure).pipe(
 				Effect.andThen(
 					Effect.fail(
 						new SelfHopTickError({
 							message: `Placed ${options.tickLabel} request failed`,
 							failure: error.failure,
-							...(Option.match(Option.fromUndefinedOr(error.cause), { onNone: () => undefined, onSome: (cause) => ({ cause }) })),
+							...Option.match(Option.fromUndefinedOr(error.cause), {
+								onNone: () => undefined,
+								onSome: (cause) => ({ cause }),
+							}),
 						}),
 					),
 				),
@@ -368,13 +383,16 @@ export const dispatchPlacedTick = Effect.fnUntraced(function* (options: Dispatch
 	const body = yield* readBoundedFailureBody(response)
 	yield* Effect.annotateCurrentSpan({
 		"http.response.status_code": response.status,
-		...(Option.match(Option.fromUndefinedOr(ray), { onNone: () => undefined, onSome: (ray) => ({ [`maple.${options.spanPrefix}.tick_ray`]: ray }) })),
+		...Option.match(Option.fromUndefinedOr(ray), {
+			onNone: () => undefined,
+			onSome: (ray) => ({ [`maple.${options.spanPrefix}.tick_ray`]: ray }),
+		}),
 		...(body === "" ? undefined : { [`maple.${options.spanPrefix}.tick_body`]: body }),
 	})
 	return yield* new SelfHopTickError({
 		message: `Placed ${options.tickLabel} answered ${response.status}`,
 		status: response.status,
-		...(Option.match(Option.fromUndefinedOr(ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) })),
+		...Option.match(Option.fromUndefinedOr(ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) }),
 		...(body === "" ? undefined : { body }),
 	})
 })

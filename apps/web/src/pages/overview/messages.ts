@@ -3,6 +3,7 @@ import { Command, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { LoadChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import { displayError } from "@maple/web-data/lib/error-messages"
 import { Array as Arr, Effect, Schema } from "effect"
 import { currentWindow, TimeWindow } from "../../data/time-range"
 import { trackProduct } from "../../data/analytics"
@@ -186,10 +187,7 @@ export class SendOverviewTestTrace extends Command.Service<SendOverviewTestTrace
 						Effect.catchDefect((defect) =>
 							Effect.succeed(
 								OverviewMessage.FailedSendTestTrace({
-									message:
-										defect instanceof Error
-											? defect.message
-											: "Couldn't send test trace.",
+									message: displayError(defect).message,
 								}),
 							),
 						),

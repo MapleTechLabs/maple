@@ -1,4 +1,4 @@
-import { Number as Num, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 
 /**
  * Conservative, dependency-free SQL pretty-printer tuned for the ClickHouse
@@ -168,70 +168,69 @@ function spacer(prev: Tok, cur: Tok): string {
 	return " "
 }
 
-export function formatSql(sql: string): string {
-	try {
-		const input = Str.trim(sql)
-		if (!input) return input
-		const toks = lex(input)
-		if (toks.length === 0) return input
+function formatSqlInner(sql: string): string {
+	const input = Str.trim(sql)
+	if (!input) return input
+	const toks = lex(input)
+	if (toks.length === 0) return input
 
-		let out = ""
-		let depth = 0 // () nesting
-		let bracket = 0 // [] nesting
-		let clause = ""
-		let prev: Tok | undefined
+	let out = ""
+	let depth = 0 // () nesting
+	let bracket = 0 // [] nesting
+	let clause = ""
+	let prev: Tok | undefined
 
-		for (const t of toks) {
-			const top = depth === 0 && bracket === 0
+	for (const t of toks) {
+		const top = depth === 0 && bracket === 0
 
-			const isClauseBreak =
-				t.type === "word" &&
-				top &&
-				CLAUSE_BREAK.has(t.up) &&
-				!(JOIN_CHAIN.has(t.up) && prev?.type === "word" && JOIN_CHAIN.has(prev.up))
+		const isClauseBreak =
+			t.type === "word" &&
+			top &&
+			CLAUSE_BREAK.has(t.up) &&
+			!(JOIN_CHAIN.has(t.up) && prev?.type === "word" && JOIN_CHAIN.has(prev.up))
 
-			const isAndOrBreak =
-				t.type === "word" &&
-				top &&
-				(t.up === "AND" || t.up === "OR") &&
-				(clause === "where" || clause === "having" || clause === "on")
+		const isAndOrBreak =
+			t.type === "word" &&
+			top &&
+			(t.up === "AND" || t.up === "OR") &&
+			(clause === "where" || clause === "having" || clause === "on")
 
-			const afterSelectComma =
-				prev?.type === "punct" && prev.value === "," && clause === "select" && top
+		const afterSelectComma = prev?.type === "punct" && prev.value === "," && clause === "select" && top
 
-			const firstSelectItem =
-				clause === "select" &&
-				prev?.type === "word" &&
-				(prev.up === "SELECT" || prev.up === "DISTINCT") &&
-				!(t.type === "word" && t.up === "DISTINCT")
+		const firstSelectItem =
+			clause === "select" &&
+			prev?.type === "word" &&
+			(prev.up === "SELECT" || prev.up === "DISTINCT") &&
+			!(t.type === "word" && t.up === "DISTINCT")
 
-			let sep: string
-			if (!prev) sep = ""
-			else if (prev.type === "comment" && Str.startsWith("--")(prev.value)) sep = "\n"
-			else if (isClauseBreak) sep = "\n"
-			else if (isAndOrBreak || afterSelectComma || firstSelectItem) sep = `\n${INDENT}`
-			else sep = spacer(prev, t)
+		let sep: string
+		if (!prev) sep = ""
+		else if (prev.type === "comment" && Str.startsWith("--")(prev.value)) sep = "\n"
+		else if (isClauseBreak) sep = "\n"
+		else if (isAndOrBreak || afterSelectComma || firstSelectItem) sep = `\n${INDENT}`
+		else sep = spacer(prev, t)
 
-			out = `${out}${sep}${t.value}`
+		out = `${out}${sep}${t.value}`
 
-			if (t.type === "word" && top) {
-				if (isClauseBreak) clause = clauseFor(t.up)
-				else if (t.up === "ON") clause = "on"
-			}
-
-			if (t.type === "punct") {
-				if (t.value === "(") depth = Num.increment(depth)
-				else if (t.value === ")") depth = Num.ReducerMax.combine(0, Num.decrement(depth))
-				else if (t.value === "[") bracket = Num.increment(bracket)
-				else if (t.value === "]") bracket = Num.ReducerMax.combine(0, Num.decrement(bracket))
-			}
-
-			prev = t
+		if (t.type === "word" && top) {
+			if (isClauseBreak) clause = clauseFor(t.up)
+			else if (t.up === "ON") clause = "on"
 		}
 
-		const result = Str.trim(out)
-		return result.length > 0 ? result : input
-	} catch {
-		return Str.trim(sql)
+		if (t.type === "punct") {
+			if (t.value === "(") depth = Num.increment(depth)
+			else if (t.value === ")") depth = Num.ReducerMax.combine(0, Num.decrement(depth))
+			else if (t.value === "[") bracket = Num.increment(bracket)
+			else if (t.value === "]") bracket = Num.ReducerMax.combine(0, Num.decrement(bracket))
+		}
+
+		prev = t
 	}
+
+	const result = Str.trim(out)
+	return result.length > 0 ? result : input
+}
+
+export function formatSql(sql: string): string {
+	return Option.getOrElse(Option.liftThrowable(formatSqlInner)(sql), () => Str.trim(sql))
 }

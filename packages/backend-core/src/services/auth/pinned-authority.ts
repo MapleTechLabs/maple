@@ -1,6 +1,6 @@
 import type { RoleName } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, Option } from "effect"
 
 /**
  * What a credential pins of the person who minted it, so it never carries more than they had: their
@@ -38,11 +38,17 @@ export const pinAuthority = (tenant: {
 		? {
 				roles: [...tenant.roles],
 				permissions: [...Policy.encodePermissions(tenant.permissions)],
-				...(namespaces === undefined ? undefined : { namespaces }),
+				...Option.match(Option.fromUndefinedOr(namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
 			}
 		: {
 				roles: [...tenant.roles],
-				...(namespaces === undefined ? undefined : { namespaces }),
+				...Option.match(Option.fromUndefinedOr(namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
 			}
 }
 

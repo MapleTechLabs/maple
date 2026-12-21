@@ -61,7 +61,12 @@ const Rail = (
 	activeFilterCount: number,
 ) => {
 	const filters = errorsFiltersOf(searchParamsOf(props))
-	const facets = Option.getOrNull(AsyncResult.value(queries.facets))
+	const facetsResult = queries.facets
+	const facets = Option.getOrNull(AsyncResult.value(facetsResult))
+	const facetsFailure =
+		AsyncResult.isFailure(facetsResult) && Option.isNone(AsyncResult.value(facetsResult))
+			? Option.getOrElse(AsyncResult.error(facetsResult), () => toLoadFailure(facetsResult.cause))
+			: null
 	const toSections = (message: Parameters<typeof LocalErrorsMessage.GotFilterSections>[0]["message"]) =>
 		LocalErrorsMessage.GotFilterSections({ message })
 	return FilterRailFrame(h, { isWaiting: queries.facets.waiting }).children(
@@ -75,25 +80,37 @@ const Rail = (
 				isChecked: filters.rootOnly,
 				onToggle: LocalErrorsMessage.ToggledRootOnly(),
 			}),
-			FilterSection(h, {
-				title: "Service",
-				options: facets?.services ?? [],
-				selected: filters.service ? [filters.service] : [],
-				isSearchable: true,
-				sections: model.sections,
-				toSectionsMessage: toSections,
-				onToggle: (name) => LocalErrorsMessage.ToggledFacetOption({ param: "service", name }),
-				colorOf: getServiceColor,
-			}),
-			FilterSection(h, {
-				title: "Environment",
-				options: facets?.environments ?? [],
-				selected: filters.env ? [filters.env] : [],
-				isSearchable: true,
-				sections: model.sections,
-				toSectionsMessage: toSections,
-				onToggle: (name) => LocalErrorsMessage.ToggledFacetOption({ param: "env", name }),
-			}),
+			...(facetsFailure !== null
+				? [
+						ErrorState(h, {
+							failure: facetsFailure,
+							title: "Couldn't load filters",
+							variant: "inline",
+							onRetry: LocalErrorsMessage.ClickedRefresh(),
+						}),
+					]
+				: [
+						FilterSection(h, {
+							title: "Service",
+							options: facets?.services ?? [],
+							selected: filters.service ? [filters.service] : [],
+							isSearchable: true,
+							sections: model.sections,
+							toSectionsMessage: toSections,
+							onToggle: (name) =>
+								LocalErrorsMessage.ToggledFacetOption({ param: "service", name }),
+							colorOf: getServiceColor,
+						}),
+						FilterSection(h, {
+							title: "Environment",
+							options: facets?.environments ?? [],
+							selected: filters.env ? [filters.env] : [],
+							isSearchable: true,
+							sections: model.sections,
+							toSectionsMessage: toSections,
+							onToggle: (name) => LocalErrorsMessage.ToggledFacetOption({ param: "env", name }),
+						}),
+					]),
 		]),
 	)
 }
@@ -150,31 +167,49 @@ const Content = (h: H, props: NativePageProps, queries: Queries, activeFilterCou
 const LocalErrorsView = (h: H, model: LocalErrorsModel, props: NativePageProps, queries: Queries) => {
 	const filters = errorsFiltersOf(searchParamsOf(props))
 	const activeFilterCount = Arr.filter([filters.service, filters.env, filters.rootOnly], Boolean).length
-	const stats = Option.getOrNull(Option.flatMap(AsyncResult.value(queries.summary), Option.fromNullishOr))
+	const summaryResult = queries.summary
+	const stats = Option.getOrNull(Option.flatMap(AsyncResult.value(summaryResult), Option.fromNullishOr))
+	const summaryFailure =
+		AsyncResult.isFailure(summaryResult) && Option.isNone(AsyncResult.value(summaryResult))
+			? Option.getOrElse(AsyncResult.error(summaryResult), () => toLoadFailure(summaryResult.cause))
+			: null
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
 	return PageShell(
 		h,
 		{
 			sidebar: Rail(h, model, props, queries, activeFilterCount),
 			toolbar: Toolbar(h).children(
-				ToolbarStats(h, "flex-wrap").children(
-					ToolbarStat(h, {
-						value: Num.round(stats?.totalErrors ?? 0, 0),
-						label: "errors",
-						isDanger: true,
-					}),
-					ToolbarStat(h, {
-						value: Num.round(stats?.affectedTracesCount ?? 0, 0),
-						label: "affected traces",
-					}),
-					Typography(h, { size: "sm", tone: "muted", className: "whitespace-nowrap" }).children(
-						Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(
-							formatErrorRate(stats?.errorRate ?? 0),
+				summaryFailure !== null
+					? ErrorState(h, {
+							failure: summaryFailure,
+							title: "Couldn't load error summary",
+							variant: "quiet",
+							onRetry: LocalErrorsMessage.ClickedRefresh(),
+						})
+					: ToolbarStats(h, "flex-wrap").children(
+							ToolbarStat(h, {
+								value: Num.round(stats?.totalErrors ?? 0, 0),
+								label: "errors",
+								isDanger: true,
+							}),
+							ToolbarStat(h, {
+								value: Num.round(stats?.affectedTracesCount ?? 0, 0),
+								label: "affected traces",
+							}),
+							Typography(h, {
+								size: "sm",
+								tone: "muted",
+								className: "whitespace-nowrap",
+							}).children(
+								Typography(h, {
+									tone: "foreground",
+									weight: "medium",
+									numeric: true,
+								}).children(formatErrorRate(stats?.errorRate ?? 0)),
+								" ",
+								"error rate",
+							),
 						),
-						" ",
-						"error rate",
-					),
-				),
 				ToolbarStats(h, "shrink-0").children(
 					RefreshButton(h, {
 						isSpinning: model.isReloading,

@@ -14,7 +14,7 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -151,7 +151,10 @@ const setup = (orgName: string, options: { readonly repeatCount?: number } = {})
 					{ targets: [{ type: "destination", destinationId: slack.id }], waitMinutes: 10 },
 					{ targets: [{ type: "destination", destinationId: pager.id }], waitMinutes: 15 },
 				],
-				...(options.repeatCount === undefined ? undefined : { repeatCount: options.repeatCount }),
+				...Option.match(Option.fromUndefinedOr(options.repeatCount), {
+					onNone: () => undefined,
+					onSome: (repeatCount) => ({ repeatCount }),
+				}),
 			}),
 		)
 		const rule = yield* alerts.createRule(

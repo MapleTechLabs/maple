@@ -10,7 +10,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CloudflareLogpushConnectors } from "@maple/db/tables"
 import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
-import { FetchHttpClient } from "effect/http"
+import { FetchHttpClient, HttpClient } from "effect/http"
 import { listAccounts } from "@maple/backend-integrations/CloudflareApi"
 import { integrationSourceName } from "@maple/backend-core/org/integration-sources"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -198,6 +198,7 @@ export class CloudflareOAuthService extends Context.Service<
 	make: Effect.gen(function* () {
 		const database = yield* Database
 		const env = yield* Env
+		const httpClient = yield* HttpClient.HttpClient
 		const cfConfig = yield* readCloudflareOAuthConfig
 		const clientSecret = yield* CloudflareOAuthClientSecret
 		const oauth = yield* makeOAuthConnectionHelpers({
@@ -277,7 +278,7 @@ export class CloudflareOAuthService extends Context.Service<
 			const accounts = yield* listAccounts(
 				tokenResponse.access_token,
 				cfConfig.MAPLE_CLOUDFLARE_API_BASE_URL,
-			)
+			).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
 			if (!Arr.isReadonlyArrayNonEmpty(accounts)) {
 				yield* revokeToken(config, tokenResponse.access_token)
 				return yield* new IntegrationsValidationError({

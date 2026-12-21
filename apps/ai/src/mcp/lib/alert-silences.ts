@@ -1,4 +1,4 @@
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import type {
 	AlertForbiddenError,
 	AlertPersistenceError,
@@ -20,14 +20,22 @@ export const toAlertSilenceRow = (silence: AlertSilenceDocument): SilenceRow => 
 	id: silence.id,
 	reason: silence.reason,
 	matchers: {
-		...(silence.matchers.ruleIds === undefined ? undefined : { ruleIds: [...silence.matchers.ruleIds] }),
-		...(silence.matchers.tags === undefined ? undefined : { tags: [...silence.matchers.tags] }),
-		...(silence.matchers.services === undefined
-			? undefined
-			: { services: [...silence.matchers.services] }),
-		...(silence.matchers.environments === undefined
-			? undefined
-			: { environments: [...silence.matchers.environments] }),
+		...Option.match(Option.fromUndefinedOr(silence.matchers.ruleIds), {
+			onNone: () => undefined,
+			onSome: (ruleIds) => ({ ruleIds: [...ruleIds] }),
+		}),
+		...Option.match(Option.fromUndefinedOr(silence.matchers.tags), {
+			onNone: () => undefined,
+			onSome: (tags) => ({ tags: [...tags] }),
+		}),
+		...Option.match(Option.fromUndefinedOr(silence.matchers.services), {
+			onNone: () => undefined,
+			onSome: (services) => ({ services: [...services] }),
+		}),
+		...Option.match(Option.fromUndefinedOr(silence.matchers.environments), {
+			onNone: () => undefined,
+			onSome: (environments) => ({ environments: [...environments] }),
+		}),
 	},
 	status: silence.status,
 	startsAt: silence.startsAt,

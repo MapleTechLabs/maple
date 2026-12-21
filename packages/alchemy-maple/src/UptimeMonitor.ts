@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, Record as Rec } from "effect"
+import { Schema, Array as Arr, Record as Rec, Option } from "effect"
 import * as Effect from "effect/Effect"
 import { deepEqual, isResolved } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
@@ -187,7 +187,11 @@ export const UptimeMonitorProvider = () =>
 				read: Effect.fn(function* ({ output, olds }) {
 					if (output === undefined) return undefined
 					const observed = yield* fetch(output.monitorId)
-					return observed === undefined ? undefined : toAttributes(observed, olds)
+					return Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(observed), (observed) =>
+							toAttributes(observed, olds),
+						),
+					)
 				}),
 				list: Effect.fn(function* () {
 					const items = yield* listAll(api, "/v2/uptime_monitors")

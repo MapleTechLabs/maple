@@ -199,9 +199,10 @@ const handler = Effect.gen(function* () {
 				source: "system",
 				action: `member.${CLERK_MEMBERSHIP_EVENTS[event]}`,
 				affectedUserId: userId.value,
-				...(payload.value.role !== undefined
-					? { metadata: { role: payload.value.role } }
-					: undefined),
+				...Option.match(Option.fromUndefinedOr(payload.value.role), {
+					onNone: () => undefined,
+					onSome: (role) => ({ metadata: { role } }),
+				}),
 			})
 		}
 		const productEvent = recorded ? membershipProductEvent(event, payload.value, timestamp) : undefined

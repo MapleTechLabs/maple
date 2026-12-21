@@ -1,5 +1,5 @@
 // BOUNDARY-FILE: Direct routes supply arbitrary payloads and codecs for JSON cache entries.
-import { Clock, Effect, type Schema } from "effect"
+import { Clock, Effect, type Schema, Option } from "effect"
 import type { TenantContext } from "@maple/domain/http"
 import type { EdgeCacheServiceApi } from "@maple/cache"
 import {
@@ -47,7 +47,10 @@ export const makeCachedDirect = (
 						bucket: "qe-direct",
 						key,
 						ttlSeconds: ttlSecondsFor ?? policy.ttlSeconds,
-						...(schema === undefined ? undefined : { schema }),
+						...Option.match(Option.fromUndefinedOr(schema), {
+							onNone: () => undefined,
+							onSome: (schema) => ({ schema }),
+						}),
 					},
 					providePinnedRetentionHorizon(scope.retention)(effect),
 				)

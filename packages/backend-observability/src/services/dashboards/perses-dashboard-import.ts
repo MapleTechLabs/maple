@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import {
 	DashboardValidationError,
 	PortableDashboardDocument,
@@ -225,8 +225,14 @@ function placeholderWidget(args: {
 	return sharedPlaceholderWidget({
 		...rest,
 		source: "Perses",
-		...(description === undefined ? undefined : { description }),
-		...(panelKind === undefined ? undefined : { panelKind: ["Panel plugin", panelKind] as const }),
+		...Option.match(Option.fromUndefinedOr(description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
+		...Option.match(Option.fromUndefinedOr(panelKind), {
+			onNone: () => undefined,
+			onSome: (panelKind) => ({ panelKind: ["Panel plugin", panelKind] as const }),
+		}),
 	})
 }
 

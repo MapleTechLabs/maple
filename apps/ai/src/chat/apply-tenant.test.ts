@@ -11,7 +11,7 @@
  */
 import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Schema, Option } from "effect"
 import {
 	ActorDocument,
 	AuthorizationUnavailableError,
@@ -94,7 +94,10 @@ const proposal = (actingUserId?: string) => ({
 	approver: APPROVER,
 	tool: "create_alert_rule",
 	input: {},
-	...(actingUserId === undefined ? undefined : { actingUserId }),
+	...Option.match(Option.fromUndefinedOr(actingUserId), {
+		onNone: () => undefined,
+		onSome: (actingUserId) => ({ actingUserId }),
+	}),
 })
 
 describe("whose authority an approval runs under", () => {
@@ -160,7 +163,10 @@ describe("whose authority an approval runs under", () => {
 				orgId: ORG,
 				userId: ADA,
 				roles,
-				...(permissions === undefined ? undefined : { permissions }),
+				...Option.match(Option.fromUndefinedOr(permissions), {
+					onNone: () => undefined,
+					onSome: (permissions) => ({ permissions }),
+				}),
 				authMode: "clerk",
 			},
 			tool,
@@ -288,7 +294,10 @@ describe("whose authority an approval runs under", () => {
 describe("whose authority a connector turn reads under", () => {
 	const asking = (actingUserId?: UserId): ChatConnectorOrigin => ({
 		...APPROVER,
-		...(actingUserId === undefined ? undefined : { actingUserId }),
+		...Option.match(Option.fromUndefinedOr(actingUserId), {
+			onNone: () => undefined,
+			onSome: (actingUserId) => ({ actingUserId }),
+		}),
 	})
 	const run = (origin: ChatConnectorOrigin) =>
 		turnTenant(toTenantContext(connectorTurnTenant(ORG), origin), origin)

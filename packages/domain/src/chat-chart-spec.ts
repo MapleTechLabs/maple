@@ -1,6 +1,6 @@
 // BOUNDARY: This module reads a model-authored ```chart fence and narrows it
 // before it becomes a plot.
-import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { ChartUnit } from "@maple/widgets/chart/static-chart"
 
 /**
@@ -271,7 +271,7 @@ export function parseChartSpec(source: string): ChartSpec | null {
 	if (spec.type === "ranked") return spec.data.length === 0 ? null : spec
 	const data = Arr.filter(
 		spec.data,
-		(point) => !Number.isNaN(Date.parse(point.bucket)) && Rec.keys(point.series).length > 0,
+		(point) => Option.isSome(DateTime.make(point.bucket)) && Rec.keys(point.series).length > 0,
 	)
 	return data.length === 0 ? null : { ...spec, data }
 }

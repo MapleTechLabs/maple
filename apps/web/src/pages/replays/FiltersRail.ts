@@ -19,8 +19,10 @@ import type { IconName } from "@maple/views/kit/icon.helpers"
 import type { FilterOption } from "@maple/views/kit/filters/filter-section.helpers"
 import { percentilePresets, toLogBuckets } from "@maple/views/kit/filters/range-distribution"
 import type { RangePreset } from "@maple/views/kit/filters/range-distribution"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { failureOf } from "../../queries/result"
 import {
 	asSessionTag,
 	SESSION_TAG_DESCRIPTIONS,
@@ -30,7 +32,7 @@ import {
 } from "./session-tags"
 import { browserIconFor, deviceIconFor } from "../../kit/SessionMarks"
 import type { ReplaysFacets } from "../../queries/replays-list"
-import type { ListResult, ReplaysListQueries } from "./list-derive"
+import type { ReplaysListQueries } from "./list-derive"
 import { ReplaysListMessage as Msg } from "./list-messages"
 import { type Facet, hasSidebarFilters, type Range, type Search, selectedTags } from "./list-search"
 
@@ -271,13 +273,17 @@ const LoadedRail = (h: H, state: RailState, facets: ReplaysFacets, isWaiting: bo
 	)
 }
 
-const failureOf = (list: ListResult) =>
-	AsyncResult.isFailure(list) ? Option.getOrUndefined(AsyncResult.error(list)) : undefined
-
 export const FiltersRail = (h: H, state: RailState, queries: ReplaysListQueries) =>
 	AsyncResult.matchWithError(queries.facets, {
 		onInitial: () => FilterSidebarLoading(h, 5),
-		onDefect: () => FilterSidebarLoading(h, 5),
-		onError: (failure) => FilterSidebarError(h, failure, Msg.ClickedRetryList(), failureOf(queries.list)),
+		onDefect: (defect) =>
+			FilterSidebarError(
+				h,
+				toLoadFailure(defect),
+				Msg.ClickedRetryList(),
+				failureOf(queries.list) ?? undefined,
+			),
+		onError: (failure) =>
+			FilterSidebarError(h, failure, Msg.ClickedRetryList(), failureOf(queries.list) ?? undefined),
 		onSuccess: ({ value, waiting }) => LoadedRail(h, state, value, waiting),
 	})

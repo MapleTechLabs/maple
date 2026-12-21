@@ -13,6 +13,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviews, type PrReviewFindingRow } from "@maple/db/tables"
 import { Array as Arr, Effect, Option, Number as Num } from "effect"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import type { PullRequestDelta } from "@maple/backend-vcs/VcsProviderClient"
 import type { makeRepoUpstream } from "./repo-upstream"
 import {
@@ -268,7 +269,7 @@ export const makeFindingHistory = (
 					),
 					// Unknown reads as no: the push is reviewed as it would be without approval.
 					Effect.timeout("15 seconds"),
-					Effect.catchCause(() =>
+					Effect.catchCauseFilter(nonInterruptCause, () =>
 						Effect.annotateCurrentSpan("maple.pr_review.recheck_listing_failed", true).pipe(
 							Effect.as(false),
 						),

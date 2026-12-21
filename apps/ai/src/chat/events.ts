@@ -280,7 +280,8 @@ const tagged = <E extends ChatTurnEvent>(context: AdapterContext, event: E): E =
 const completedReason = (finishReason: string): "stop" | "max-steps" =>
 	finishReason === "budget-exhausted" ? "max-steps" : "stop"
 
-const optionalLabel = (label: string | undefined) => (label === undefined ? undefined : { label })
+const optionalLabel = (label: string | undefined) =>
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(label), (label) => ({ label })))
 
 /**
  * One engine event as zero or more chat events.

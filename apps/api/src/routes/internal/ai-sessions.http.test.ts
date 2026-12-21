@@ -573,7 +573,14 @@ describe("POST /internal/ai-sessions/spans — pages and scopes", () => {
 				expect(sql()).toContain("SpanAttributes['maple_ai.vendor.id'] = ''")
 				// The spans read alone: no session-detection read over `traces`.
 				const spansSql = sql()
-				expect(spansSql === undefined ? undefined : Str.split("FROM traces")(spansSql).length).toBe(2)
+				expect(
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(spansSql),
+							(spansSql) => Str.split("FROM traces")(spansSql).length,
+						),
+					),
+				).toBe(2)
 			} finally {
 				await harness.dispose()
 			}

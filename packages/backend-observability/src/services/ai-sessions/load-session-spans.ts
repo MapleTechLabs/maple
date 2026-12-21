@@ -148,7 +148,10 @@ export const loadAiSessionSpans = Effect.fn("AiSessionSpans.load")(function* (
 								Num.subtract(AI_SESSION_LOAD_MAX_SPANS, state.spans.length),
 							),
 							...window,
-							...(state.after !== undefined && { after: state.after }),
+							...Option.match(Option.fromUndefinedOr(state.after), {
+								onNone: () => undefined,
+								onSome: (after) => ({ after }),
+							}),
 						}),
 					)
 					.pipe(

@@ -39,6 +39,7 @@ import { SeverityDot } from "../../../kit/IssueTriage"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { AdminOnlyNote, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
+import { failureOf } from "../../../queries/result"
 import {
 	type AutomationTabModel,
 	AutomationTabMessage as Msg,
@@ -81,9 +82,6 @@ const CONFIDENCE_ENTRIES: ReadonlyArray<SelectEntry> = Arr.map(
 	],
 	(item): SelectEntry => ({ _tag: "Item", item }),
 )
-
-const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>) =>
-	AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
 
 const destinationsOf = (queries: AutomationQueries): ReadonlyArray<AlertDestinationDocument> | null =>
 	Option.getOrNull(AsyncResult.value(queries.destinations))

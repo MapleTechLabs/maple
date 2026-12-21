@@ -23,7 +23,7 @@ import {
 } from "./mcp"
 import { utcHourFloor } from "./query-helpers"
 import { serviceOverviewWindows } from "./services"
-import { Number as Num, Array as Arr, type DateTime } from "effect"
+import { Number as Num, Array as Arr, type DateTime, Option } from "effect"
 import type { AttributeFilter } from "@maple/domain/query-engine"
 import { propertyFilterCondition } from "./person-properties"
 
@@ -359,7 +359,9 @@ export function usersGroupNamesQuery(groupIds: ReadonlyArray<string>, scope?: Us
 			$.StartTime.lte(param.dateTime("endTime")),
 			groupIds.length > 0 ? CH.inList($.GroupId, groupIds) : CH.rawCond("1 = 0"),
 			$.GroupName.neq(""),
-			scope === undefined ? undefined : serviceScope($.ServiceName, scope),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(scope), (scope) => serviceScope($.ServiceName, scope)),
+			),
 		])
 		.groupBy("groupId")
 		.limit(Num.ReducerMax.combine(1, groupIds.length))
@@ -521,7 +523,9 @@ const activityUsers = (scope: UsersScope, candidates?: Candidates) =>
 type Candidates = ReturnType<typeof candidateUsers>
 
 const onlyCandidates = (userId: CH.Expr<string>, candidates: Candidates | undefined) =>
-	candidates === undefined ? undefined : inSubquery(userId, candidates)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(candidates), (candidates) => inSubquery(userId, candidates)),
+	)
 
 /**
  * Every source's rows per (user, namespace). The rollup replaces the raw MCP span scan: both carry
@@ -557,8 +561,12 @@ interface UserRowsWindow {
 }
 
 const rowTime = (at: CH.Expr<DateTime.Utc>, window: UserRowsWindow) => [
-	window.since === undefined ? undefined : at.gt(exactDateTime64(window.since)),
-	window.through === undefined ? undefined : at.lte(exactDateTime64(window.through)),
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(window.since), (since) => at.gt(exactDateTime64(since))),
+	),
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(window.through), (through) => at.lte(exactDateTime64(through))),
+	),
 ]
 
 /** A `toString` DateTime64 as a DateTime64 value, comparable with a `DateTime` column. */
@@ -630,16 +638,18 @@ const activityRows = (scope: UsersScope, window: UserRowsWindow) =>
 				$.Hour.gte(utcHourFloor("startTime")),
 				$.Hour.lte(utcHourFloor("endTime")),
 				// The sorting key's `Hour` prunes; a row's `LastSeen` falls within its hour.
-				window.since === undefined
-					? undefined
-					: $.Hour.gte(
-							CH.compileTypedFnCall(
-								"toStartOfHour",
-								T.dateTime64.schema,
-								dateTime64Of(window.since),
-							),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window.since), (since) =>
+						$.Hour.gte(
+							CH.compileTypedFnCall("toStartOfHour", T.dateTime64.schema, dateTime64Of(since)),
 						),
-				window.through === undefined ? undefined : $.Hour.lte(dateTime64Of(window.through)),
+					),
+				),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window.through), (through) =>
+						$.Hour.lte(dateTime64Of(through)),
+					),
+				),
 				$.UserId.neq(""),
 				...rowTime(lastSeen, window),
 			]
@@ -860,7 +870,9 @@ export function usersListQuery(
 	limit = 200,
 	bound?: UsersListBound,
 ) {
-	const candidates = bound === undefined ? undefined : candidateUsers(scope, filter, bound)
+	const candidates = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(bound), (bound) => candidateUsers(scope, filter, bound)),
+	)
 	return usersPerUser(scope, filter, candidates)
 		.orderBy(["lastSeen", "desc"], ["userId", "asc"])
 		.limit(limit)

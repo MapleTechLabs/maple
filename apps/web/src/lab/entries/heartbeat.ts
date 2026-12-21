@@ -2,11 +2,7 @@ import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../island"
 import { uptimeMonitorPageSpec } from "../../pages/alerts/uptime-monitor"
 import { uptimeMonitorIslandFixturePage } from "../../pages/alerts/uptime-monitor/fixtures"
-import {
-	rawMonitorIdOf,
-	type UptimeAnswers,
-	UPTIME_STATES,
-} from "../../pages/alerts/uptime-monitor/states"
+import { rawMonitorIdOf, type UptimeAnswers, UPTIME_STATES } from "../../pages/alerts/uptime-monitor/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

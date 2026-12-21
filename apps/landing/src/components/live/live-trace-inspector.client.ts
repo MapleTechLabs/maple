@@ -1,4 +1,4 @@
-import { Array as Arr, Predicate, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 /**
  * Wires waterfall row hover to the side-panel attribute inspector.
  * Touch users get the same behaviour via `pointerenter` (rAF debounced).
@@ -9,21 +9,16 @@ export function wireInspector(traceId: string) {
 	const trace = document.querySelector<HTMLElement>(`[data-trace-id="${traceId}"]`)
 	if (!inspector || !trace) return
 
-	const titleEl = inspector.querySelector<HTMLElement>("[data-inspector-title]")!
-	const durEl = inspector.querySelector<HTMLElement>("[data-inspector-duration]")!
-	const attrsEl = inspector.querySelector<HTMLElement>("[data-inspector-attrs]")!
+	const titleEl = inspector.querySelector<HTMLElement>("[data-inspector-title]")
+	const durEl = inspector.querySelector<HTMLElement>("[data-inspector-duration]")
+	const attrsEl = inspector.querySelector<HTMLElement>("[data-inspector-attrs]")
+	if (!titleEl || !durEl || !attrsEl) return
 
 	const renderRow = (row: HTMLElement) => {
 		const service = row.dataset.service ?? ""
 		const op = row.dataset.op ?? ""
 		const dur = row.dataset.duration ?? ""
-		let attrs: Record<string, string> = {}
-		try {
-			const parsed: unknown = JSON.parse(row.dataset.attrs ?? "{}")
-			attrs = isStringRecord(parsed) ? parsed : {}
-		} catch {
-			attrs = {}
-		}
+		const attrs = Option.getOrElse(decodeAttrs(row.dataset.attrs ?? "{}"), () => ({}))
 		titleEl.textContent = `${service} · ${op}`
 		durEl.textContent = `${dur}ms`
 		attrsEl.innerHTML = renderAttrs(attrs)
@@ -35,8 +30,9 @@ export function wireInspector(traceId: string) {
 	})
 }
 
-const isStringRecord = (value: unknown): value is Record<string, string> =>
-	Predicate.isObject(value) && Arr.every(Rec.values(value), (v) => typeof v === "string")
+const decodeAttrs = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+)
 
 function renderAttrs(attrs: Record<string, string>): string {
 	const escape = (s: string) =>

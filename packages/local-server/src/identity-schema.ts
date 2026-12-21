@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 
 /** Legacy 16-character bundled-schema fingerprint. */
 export const Fingerprint16 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{16}$/i))
@@ -15,7 +15,7 @@ export const Digest64 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/i))
  */
 export const IsoOrUnknown = Schema.String.check(
 	Schema.makeFilter((value: string) =>
-		value === "unknown" || Number.isFinite(Date.parse(value))
+		value === "unknown" || Option.isSome(DateTime.make(value))
 			? undefined
 			: 'must be an ISO timestamp or "unknown"',
 	),

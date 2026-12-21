@@ -6,6 +6,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { Effect, Number as Num } from "effect"
 import { initSync } from "@takumi-rs/wasm"
 import {
 	STATUS_PAGE_PRESET_DEFAULTS,
@@ -28,19 +29,21 @@ const subsets = (font: string) => ({
 	cyrillic: readFileSync(join(fontsDir, `${font}-cyrillic.ttf`)),
 })
 const NO_LOGO = { _tag: "none" } as const
-const render = await makeOgRenderer(
-	async () => {
-		initSync({
-			module: readFileSync(
-				join(import.meta.dirname, "../node_modules/@takumi-rs/wasm/pkg/takumi_wasm_bg.wasm"),
-			),
-		})
-	},
-	{
-		sans: subsets("sans"),
-		serif: subsets("serif"),
-		mono: subsets("mono"),
-	},
+const render = await Effect.runPromise(
+	makeOgRenderer(
+		Effect.sync(() => {
+			initSync({
+				module: readFileSync(
+					join(import.meta.dirname, "../node_modules/@takumi-rs/wasm/pkg/takumi_wasm_bg.wasm"),
+				),
+			})
+		}),
+		{
+			sans: subsets("sans"),
+			serif: subsets("serif"),
+			mono: subsets("mono"),
+		},
+	),
 )
 
 const live: StatusPageFreshness = { _tag: "live", updatedAt: FIXTURE_NOW }
@@ -117,17 +120,17 @@ for (const variant of variants) {
 		})
 		const card = statusOgCard(snapshot, live, "status.acme.dev")
 		const file = join(out, `${variant.preset}-${variant.appearance}-${scenario}.png`)
-		writeFileSync(file, await render(card, NO_LOGO))
+		writeFileSync(file, await Effect.runPromise(render(card, NO_LOGO)))
 		console.log(file)
 	}
 }
 
 const delayed = statusOgCard(
 	makeSnapshot({ components: [...components.operational] }),
-	{ _tag: "delayed", updatedAt: FIXTURE_NOW - 3_600_000 },
+	{ _tag: "delayed", updatedAt: Num.subtract(FIXTURE_NOW, 3_600_000) },
 	"status.acme.dev",
 )
-writeFileSync(join(out, "default-delayed.png"), await render(delayed, NO_LOGO))
+writeFileSync(join(out, "default-delayed.png"), await Effect.runPromise(render(delayed, NO_LOGO)))
 
 // Worst cases: long text everywhere, scripts beyond basic Latin, an uploaded logo.
 const long =
@@ -148,7 +151,7 @@ const worst = statusOgCard(
 	live,
 	"a-very-long-custom-status-domain-name-for-the-company.status.example-enterprise.com",
 )
-writeFileSync(join(out, "worst-long-text.png"), await render(worst, NO_LOGO))
+writeFileSync(join(out, "worst-long-text.png"), await Effect.runPromise(render(worst, NO_LOGO)))
 const intl = statusOgCard(
 	makeSnapshot({
 		page: { ...makeSnapshot().page, name: "Żabka Płatności" },
@@ -157,11 +160,14 @@ const intl = statusOgCard(
 	live,
 	"status.zabka.pl",
 )
-writeFileSync(join(out, "worst-intl.png"), await render(intl, NO_LOGO))
+writeFileSync(join(out, "worst-intl.png"), await Effect.runPromise(render(intl, NO_LOGO)))
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 48"><rect width="48" height="48" rx="10" fill="#2563eb"/><text x="60" y="34" font-size="30" font-family="sans-serif" fill="#111">Acme</text></svg>`
 const uploaded = statusOgCard(
 	makeSnapshot({ page: { ...makeSnapshot().page, logoUrl: `data:image/svg+xml;base64,${btoa(svg)}` } }),
 	live,
 	"status.acme.dev",
 )
-writeFileSync(join(out, "uploaded-logo.png"), await render(uploaded, inlineLogo(uploaded.logoUrl ?? "")))
+writeFileSync(
+	join(out, "uploaded-logo.png"),
+	await Effect.runPromise(render(uploaded, inlineLogo(uploaded.logoUrl ?? ""))),
+)

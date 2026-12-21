@@ -180,12 +180,12 @@ const unboundExecutor: ExecutorServiceApi = {
 
 /** A step service that records names and replays a recorded result, as Cloudflare does after a restart. */
 const replayingStep = (recorded: Map<string, unknown>): Cloudflare.WorkflowStep["Service"] => ({
-	do: <T>(options: Cloudflare.WorkflowTaskOptions<T, any, any>) =>
+	do: <T, E, R, RR>(options: Cloudflare.WorkflowTaskOptions<T, R, RR, E>) =>
 		Effect.suspend(() => {
 			// SAFETY: a name is only ever recorded with the value its own step produced, as in Cloudflare.
 			if (recorded.has(options.name)) return Effect.succeed(recorded.get(options.name) as T)
 			// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
-			return (options.effect as Effect.Effect<T>).pipe(
+			return (options.effect as Effect.Effect<T, E>).pipe(
 				Effect.tap((value) => Effect.sync(() => recorded.set(options.name, value))),
 			)
 		}),
@@ -1659,8 +1659,8 @@ describe("sandbox failures across a step", () => {
 				// simulates an eviction before the hunter's `agent-cost:*` and `settle` steps complete so
 				// they run on a replay with empty in-memory state.
 				const replayStep = (evictOnFirstPass: boolean): Cloudflare.WorkflowStep["Service"] => ({
-					do: <T, E>(
-						options: Cloudflare.WorkflowTaskOptions<T, any, any, E>,
+					do: <T, E, R, RR>(
+						options: Cloudflare.WorkflowTaskOptions<T, R, RR, E>,
 					): Effect.Effect<T, E> =>
 						Effect.suspend(() => {
 							// SAFETY: a name is only ever recorded with the value its own step produced, as in Cloudflare.

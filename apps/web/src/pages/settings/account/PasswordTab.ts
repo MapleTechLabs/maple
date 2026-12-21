@@ -5,16 +5,17 @@ import { Button } from "@maple/views/kit/Button"
 import { FieldError } from "@maple/views/kit/Field"
 import { HStack } from "@maple/views/kit/Stack"
 import { Schema, Option } from "effect"
-import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { SwitchRow } from "../../../kit/SwitchRow"
 import { settledWith, withUserReverified } from "./clerk-write"
 import {
 	AccountTextField,
+	accountUserFallback,
 	AccountUserTag,
 	failureToasts,
 	fieldIds,
 	ReadAccountUser,
+	RetryAccountUser,
 	stateFor,
 	successToast,
 	userOf,
@@ -44,6 +45,7 @@ export const PASSWORD_ENTRY: PasswordModel = {
 }
 
 export const PasswordMessage = UiSchema.TaggedEnum({
+	ClickedRetryUser: {},
 	ChangedPassword: { field: PasswordField, value: Schema.String },
 	ToggledSignOutOthers: {},
 	ClickedSubmit: {},
@@ -202,6 +204,7 @@ const Loaded = (h: H, model: PasswordModel, user: AccountUser) => {
 export const passwordTabImpl: Impl = {
 	init: ($) => $.set(PASSWORD_ENTRY),
 	update: {
+		ClickedRetryUser: ($) => $.run(RetryAccountUser.make({})),
 		ChangedPassword: ($, { field, value }) => $.evolve({ [field]: value }),
 		ToggledSignOutOthers: ($) => $.evolve({ isSigningOutOthers: !$.model.isSigningOutOthers }),
 		ClickedSubmit: ($) => {
@@ -223,7 +226,9 @@ export const passwordTabImpl: Impl = {
 	},
 	view: (h, model) => {
 		const user = userOf(h.queries)
-		return user === null ? AccountSectionSkeleton(h) : Loaded(h, model, user)
+		return user === null
+			? accountUserFallback(h, h.queries, Msg.ClickedRetryUser())
+			: Loaded(h, model, user)
 	},
 }
 

@@ -27,7 +27,7 @@ import { fallbackStrategyFromWire, runQuerySet } from "@maple/query-engine/query
 import { makeExecuteRawSql } from "@maple/query-engine/runtime"
 import { QuerySetSchema } from "@maple/query-model"
 import { toWidgetRequest } from "@maple/widgets/dashboard"
-import { DateTime, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Layer, ManagedRuntime, Schema, Array as Arr, Option } from "effect"
 import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { DashboardWidgetDataService, shareViewerTenant } from "./DashboardWidgetDataService"
@@ -223,8 +223,14 @@ const browserWould = (
 	const plan = planWidgetRequest({
 		request,
 		dashboardWindow: WINDOW,
-		...(options.widgetTimeRange === undefined ? undefined : { widgetTimeRange: options.widgetTimeRange }),
-		...(options.variableValues === undefined ? undefined : { variableValues: options.variableValues }),
+		...Option.match(Option.fromUndefinedOr(options.widgetTimeRange), {
+			onNone: () => undefined,
+			onSome: (widgetTimeRange) => ({ widgetTimeRange }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.variableValues), {
+			onNone: () => undefined,
+			onSome: (variableValues) => ({ variableValues }),
+		}),
 	})
 	if (plan.kind !== "request") throw new Error("fixture must plan")
 	return plan

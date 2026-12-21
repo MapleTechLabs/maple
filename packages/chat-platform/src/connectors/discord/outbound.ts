@@ -24,6 +24,7 @@ import {
 	Number as Num,
 	Array as Arr,
 	Clock,
+	DateTime,
 	Duration,
 	Effect,
 	Option,
@@ -196,16 +197,14 @@ const decodeHistoryMessage = Schema.decodeUnknownOption(HistoryMessage)
  * losing the conversation around it for. The gateway half drops an unreadable payload the same way.
  */
 const historyMessage = (raw: unknown): Option.Option<ChatHistoryMessage> =>
-	Option.flatMap(decodeHistoryMessage(raw), (message) => {
-		const at = Date.parse(message.timestamp)
-		if (Number.isNaN(at)) return Option.none()
-		return Option.some({
+	Option.flatMap(decodeHistoryMessage(raw), (message) =>
+		Option.map(DateTime.make(message.timestamp), (at) => ({
 			displayName: message.member?.nick ?? message.author.global_name ?? message.author.username,
 			isBot: message.author.bot === true || message.webhook_id !== undefined,
 			text: message.content,
-			at,
-		})
-	})
+			at: at.epochMilliseconds,
+		})),
+	)
 
 /** Discord's own ceiling on one page of history. */
 const MAX_HISTORY_LIMIT = 100
@@ -331,7 +330,10 @@ export const discordOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCred
 						: `Discord answered ${response.status}`,
 					{
 						status: response.status,
-						...(reason === undefined ? undefined : { reason }),
+						...Option.match(Option.fromUndefinedOr(reason), {
+							onNone: () => undefined,
+							onSome: (reason) => ({ reason }),
+						}),
 					},
 				)
 			}

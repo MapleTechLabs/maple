@@ -261,7 +261,10 @@ const layer = (seen: Seen) =>
 			// The services are mocked; what a role may change is the registry's, tested on its own.
 			permissions: seen.permissions ?? Policy.allPermissions,
 			authMode: "self_hosted",
-			...(seen.scopes === undefined ? undefined : { scopes: seen.scopes }),
+			...Option.match(Option.fromUndefinedOr(seen.scopes), {
+				onNone: () => undefined,
+				onSome: (scopes) => ({ scopes }),
+			}),
 		} as never),
 		Layer.succeed(AlertRulesService, {
 			listRules: () =>
@@ -340,10 +343,14 @@ const layer = (seen: Seen) =>
 									]
 								: [],
 						wouldFire: [],
-						...(seen.seriesFailure === undefined
-							? undefined
-							: { seriesFailure: seen.seriesFailure }),
-						...(seen.queryTiming === undefined ? undefined : { queryTiming: seen.queryTiming }),
+						...Option.match(Option.fromUndefinedOr(seen.seriesFailure), {
+							onNone: () => undefined,
+							onSome: (seriesFailure) => ({ seriesFailure }),
+						}),
+						...Option.match(Option.fromUndefinedOr(seen.queryTiming), {
+							onNone: () => undefined,
+							onSome: (queryTiming) => ({ queryTiming }),
+						}),
 					}),
 				)
 			},

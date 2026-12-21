@@ -47,7 +47,17 @@ import {
 	type StatusPageSnapshotIncident,
 	utcDay,
 } from "@maple/domain/status-page"
-import { Number as Num, Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Context,
+	Effect,
+	Layer,
+	Order,
+	Schema,
+	Array as Arr,
+	String as Str,
+	Option,
+} from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
 import { ensureMonitorsInOrg } from "./monitors"
@@ -645,7 +655,9 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 						.where(($) => [
 							$.m.enabled.eq(true),
 							$.m.kind.neq("heartbeat"),
-							orgId === undefined ? undefined : $.m.orgId.eq(orgId),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(orgId), (orgId) => $.m.orgId.eq(orgId)),
+							),
 							PG.inList($.day, [utcDay(nowMs), utcDay(Num.subtract(nowMs, DAY_MS))]),
 						]),
 				),

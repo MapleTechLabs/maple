@@ -24,6 +24,7 @@ import {
 	String as Str,
 } from "effect"
 import { Tool, Toolkit } from "effect/ai"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { AgentSpawner } from "@yielded/agent/agent-runtime"
 import type { McpToolExecutorApi } from "../dispatcher"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
@@ -59,10 +60,13 @@ const splitToolResult = (
 		Arr.map(result.content, (block) => block.text),
 		"\n\n",
 	),
-	ui:
-		result.structuredContent === undefined
-			? undefined
-			: { [TOOL_UI_MARKER]: true, tool: name, data: result.structuredContent },
+	ui: Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(result.structuredContent), (structuredContent) => ({
+			[TOOL_UI_MARKER]: true,
+			tool: name,
+			data: structuredContent,
+		})),
+	),
 })
 
 /** Capped: "one line" is a convention the error's author never agreed to. */
@@ -289,7 +293,9 @@ export const buildMapleToolkit = (
 				executor.execute(tenant, definition.name, params, options.surface).pipe(
 					// A tool that dies (unknown tool, tenant error) fails like one that reported an error.
 					// Caught before the `flatMap`, so a reported error is not wrapped a second time.
-					Effect.catchCause((cause) => fail(`Tool failed: ${summarizeToolFailure(cause)}`)),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						fail(`Tool failed: ${summarizeToolFailure(cause)}`),
+					),
 					Effect.flatMap((result) => {
 						const { text, ui } = splitToolResult(definition.name, result)
 						const bounded = truncateToolOutput(text).text

@@ -779,12 +779,16 @@ const makeHarness = (
 			new Request(`http://maple.test${path}`, {
 				method,
 				headers: {
-					...(options.token !== undefined
-						? { authorization: `Bearer ${options.token}` }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(options.token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
+				...Option.match(Option.fromUndefinedOr(options.body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -806,19 +810,24 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "phase1-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(roles === undefined
-						? undefined
-						: {
-								metadataJson: {
-									source: "maple_cli",
-									roles,
-									deviceName: "laptop",
-									...(permissionCodes === undefined
-										? undefined
-										: { permissions: permissionCodes }),
-								},
-							}),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: {
+								source: "maple_cli",
+								roles,
+								deviceName: "laptop",
+								...Option.match(Option.fromUndefinedOr(permissionCodes), {
+									onNone: () => undefined,
+									onSome: (permissionCodes) => ({ permissions: permissionCodes }),
+								}),
+							},
+						}),
+					}),
 				})
 			}),
 		)

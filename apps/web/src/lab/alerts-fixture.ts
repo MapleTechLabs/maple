@@ -804,7 +804,7 @@ export function buildAlertsLabFixture(nowMs: number): AlertsLabFixture {
 		Arr.findFirst(incidents, (incident) => incident.id === INCIDENT.chat),
 		() => Arr.getUnsafe(incidents, 0),
 	)
-	const opened = Date.parse(chat.firstTriggeredAt)
+	const opened = DateTime.toEpochMillis(DateTime.makeUnsafe(chat.firstTriggeredAt))
 	const range = { start: Num.subtract(opened, Num.multiply(30, MIN)), end: nowMs }
 
 	return {

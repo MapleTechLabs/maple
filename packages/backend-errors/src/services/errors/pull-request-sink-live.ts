@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import type { PullRequestEventHandler } from "@maple/backend-vcs/PullRequestEventSink"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 
@@ -36,7 +36,10 @@ export const fixVerificationPullRequestHandler: PullRequestEventHandler<IssueFix
 								mergeCommitSha: job.mergeCommitSha,
 								mergedAtMs: job.mergedAtMs,
 								providerUpdatedAtMs: job.updatedAtMs ?? null,
-								...(job.prState === undefined ? undefined : { prState: job.prState }),
+								...Option.match(Option.fromUndefinedOr(job.prState), {
+									onNone: () => undefined,
+									onSome: (prState) => ({ prState }),
+								}),
 							})
 							.pipe(
 								Effect.flatMap((outcome) =>

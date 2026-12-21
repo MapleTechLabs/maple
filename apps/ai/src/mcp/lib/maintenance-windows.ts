@@ -1,4 +1,4 @@
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import type {
 	AlertForbiddenError,
 	AlertMaintenanceWindowDocument,
@@ -14,7 +14,7 @@ import { doc } from "./tool-doc"
 type WindowRow = typeof MaintenanceWindowRow.Type
 
 const listOf = <K extends string>(key: K, values: ReadonlyArray<string> | undefined) =>
-	values === undefined ? undefined : { [key]: [...values] }
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(values), (values) => ({ [key]: [...values] })))
 
 export const toMaintenanceWindowRow = (window: AlertMaintenanceWindowDocument): WindowRow => ({
 	id: window.id,

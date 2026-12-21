@@ -40,7 +40,10 @@ export const withKeyLogAttributes = (
 export const logFilterParams = (input: LogFilterInput): Record<string, unknown> => ({
 	...(input.service && { service: input.service }),
 	...(input.severity && { severity: input.severity }),
-	...(input.minSeverity !== undefined && { min_severity: input.minSeverity }),
+	...Option.match(Option.fromUndefinedOr(input.minSeverity), {
+		onNone: () => undefined,
+		onSome: (minSeverity) => ({ min_severity: minSeverity }),
+	}),
 	...(input.search && { search: input.search }),
 	...(input.traceId && { trace_id: input.traceId }),
 	...(input.spanId && { span_id: input.spanId }),

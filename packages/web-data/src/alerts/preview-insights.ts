@@ -6,6 +6,7 @@ import {
 	type AlertSkipReason,
 } from "@maple/domain/http"
 import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 import {
 	buildRuleCreateParamsV2,
@@ -131,13 +132,13 @@ export function incidentsClearedByDraft(
 				const lastComplete = Arr.reduce(
 					Arr.filter(series.points, (point) => point.provisional !== true),
 					Number.NEGATIVE_INFINITY,
-					(max, point) => Num.ReducerMax.combine(max, Date.parse(point.bucket)),
+					(max, point) => Num.ReducerMax.combine(max, parseEpochMs(point.bucket)),
 				)
 				return Arr.some(
 					draftPreview.wouldFire,
 					(span) =>
 						span.groupKey === series.groupKey &&
-						Date.parse(span.end) >= Num.sum(lastComplete, windowMs),
+						parseEpochMs(span.end) >= Num.sum(lastComplete, windowMs),
 				)
 			}),
 			(series) => series.groupKey,

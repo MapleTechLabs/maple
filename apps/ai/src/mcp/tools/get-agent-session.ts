@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Order, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Order, Schema, Array as Arr, Option } from "effect"
 import { formatWarehouseDateTime, parseWarehouseDateTime, warehouseDateTimeToIso } from "@maple/query-engine"
 import {
 	AI_EVALUATION_SESSION_MAX_TRACES,
@@ -95,7 +95,10 @@ const readScores = (
 				name: score.name,
 				verdict: score.verdict,
 				label: score.label,
-				...(score.value === undefined ? undefined : { value: score.value }),
+				...Option.match(Option.fromUndefinedOr(score.value), {
+					onNone: () => undefined,
+					onSome: (value) => ({ value }),
+				}),
 				explanation: truncate(score.explanation, CAPTURED_TEXT_CHARS),
 				source: score.source,
 				traceId: score.traceId,
@@ -187,22 +190,25 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 
 				const output: Output = {
 					sessionId,
-					...(loaded.window === undefined
-						? undefined
-						: { window: { start: loaded.window.startTime, end: loaded.window.endTime } }),
+					...Option.match(Option.fromUndefinedOr(loaded.window), {
+						onNone: () => undefined,
+						onSome: (window) => ({ window: { start: window.startTime, end: window.endTime } }),
+					}),
 					load: loadSummary(loaded),
 					vendorIds: summary.vendorIds,
 					agentNames: summary.agentNames,
 					serviceNames: summary.serviceNames,
-					...(summary.title === undefined
-						? undefined
-						: { title: truncate(summary.title, CAPTURED_TEXT_CHARS) }),
+					...Option.match(Option.fromUndefinedOr(summary.title), {
+						onNone: () => undefined,
+						onSome: (title) => ({ title: truncate(title, CAPTURED_TEXT_CHARS) }),
+					}),
 					verdict: {
 						status: report.verdict.status,
 						headline: checks.headline,
-						...(report.verdict.spanId === undefined
-							? undefined
-							: { spanId: report.verdict.spanId }),
+						...Option.match(Option.fromUndefinedOr(report.verdict.spanId), {
+							onNone: () => undefined,
+							onSome: (spanId) => ({ spanId }),
+						}),
 					},
 					checkCounts: {
 						failed: counts.failed,
@@ -218,8 +224,14 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 							name: check.name,
 							status: check.status,
 							headline: check.headline,
-							...(check.action === undefined ? undefined : { action: check.action }),
-							...(check.fixArea === undefined ? undefined : { fixArea: check.fixArea }),
+							...Option.match(Option.fromUndefinedOr(check.action), {
+								onNone: () => undefined,
+								onSome: (action) => ({ action }),
+							}),
+							...Option.match(Option.fromUndefinedOr(check.fixArea), {
+								onNone: () => undefined,
+								onSome: (fixArea) => ({ fixArea }),
+							}),
 						}),
 					),
 					passedChecks: Arr.map(
@@ -233,7 +245,10 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 						label: finding.label,
 						count: finding.count,
 						turnText: finding.turnText,
-						...(finding.detail === undefined ? undefined : { detail: finding.detail }),
+						...Option.match(Option.fromUndefinedOr(finding.detail), {
+							onNone: () => undefined,
+							onSome: (detail) => ({ detail }),
+						}),
 						spanId: finding.spanId,
 					})),
 					vitals: {
@@ -256,12 +271,18 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 					},
 					tokens: summary.tokens,
 					tokenReporting: summary.tokenReporting,
-					...(summary.cost === undefined ? undefined : { cost: summary.cost }),
+					...Option.match(Option.fromUndefinedOr(summary.cost), {
+						onNone: () => undefined,
+						onSome: (cost) => ({ cost }),
+					}),
 					models: Arr.map(summary.models, (usage) => ({
 						model: usage.model,
 						llmCalls: usage.llmCalls,
 						totalTokens: usage.tokens.total,
-						...(usage.cost === undefined ? undefined : { cost: usage.cost }),
+						...Option.match(Option.fromUndefinedOr(usage.cost), {
+							onNone: () => undefined,
+							onSome: (cost) => ({ cost }),
+						}),
 					})),
 					toolCount: summary.tools.length,
 					tools: Arr.map(summary.tools.slice(0, MAX_TOOLS), (tool) => ({
@@ -274,16 +295,20 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 					// Turn by turn is the transcript's index; this read says how many, and how many failed.
 					turnCount: turns.length,
 					failedTurnCount: Arr.filter(turns, (turn) => turn.failed).length,
-					...(evidence === undefined
-						? undefined
-						: {
-								evidence: {
-									traceId: evidence.traceId,
-									spanId: evidence.spanId,
-									timestamp: warehouseDateTimeToIso(evidence.timestamp),
-								},
-							}),
-					...(scores === undefined ? undefined : { scores }),
+					...Option.match(Option.fromUndefinedOr(evidence), {
+						onNone: () => undefined,
+						onSome: (evidence) => ({
+							evidence: {
+								traceId: evidence.traceId,
+								spanId: evidence.spanId,
+								timestamp: warehouseDateTimeToIso(evidence.timestamp),
+							},
+						}),
+					}),
+					...Option.match(Option.fromUndefinedOr(scores), {
+						onNone: () => undefined,
+						onSome: (scores) => ({ scores }),
+					}),
 				}
 				return output
 			},
@@ -310,9 +335,12 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 				scope: [
 					[
 						"Window",
-						output.window === undefined
-							? undefined
-							: `${output.window.start} to ${output.window.end}`,
+						Option.getOrUndefined(
+							Option.map(
+								Option.fromUndefinedOr(output.window),
+								(window) => `${window.start} to ${window.end}`,
+							),
+						),
 					],
 				],
 				blocks: [
@@ -436,9 +464,10 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 						"get_agent_session_transcript",
 						{
 							session_id: output.sessionId,
-							...(output.window === undefined
-								? undefined
-								: { start_time: output.window.start, end_time: output.window.end }),
+							...Option.match(Option.fromUndefinedOr(output.window), {
+								onNone: () => undefined,
+								onSome: (window) => ({ start_time: window.start, end_time: window.end }),
+							}),
 							...(output.findingCount > 0 ? { failed_only: true } : undefined),
 						},
 						output.findingCount > 0
@@ -452,12 +481,13 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 									"get_agent_session_transcript",
 									{
 										session_id: output.sessionId,
-										...(output.window === undefined
-											? undefined
-											: {
-													start_time: output.window.start,
-													end_time: output.window.end,
-												}),
+										...Option.match(Option.fromUndefinedOr(output.window), {
+											onNone: () => undefined,
+											onSome: (window) => ({
+												start_time: window.start,
+												end_time: window.end,
+											}),
+										}),
 									},
 									"each turn's agent, outcome and opening, step by step",
 								),

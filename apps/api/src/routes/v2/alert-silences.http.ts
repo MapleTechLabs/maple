@@ -13,7 +13,7 @@ import type {
 	V2AlertSilenceUpdateParams,
 } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateOffsetQuery, timestamp, V2ParameterInvalid } from "@maple/domain/http/v2"
-import { Number as Num, Array as Arr, Clock, DateTime, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, DateTime, Effect, Schema, Option } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { toCamelKeys, toSnakeKeys } from "@/routes/v2/wire-keys"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
@@ -76,10 +76,16 @@ export const HttpV2AlertSilencesLive = HttpApiBuilder.group(MapleApiV2, "alertSi
 					const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 						silences
 							.list(tenant.orgId, {
-								...(query.status === undefined ? undefined : { status: query.status }),
-								...(query.maintenance_window_id === undefined
-									? undefined
-									: { maintenanceWindowId: query.maintenance_window_id }),
+								...Option.match(Option.fromUndefinedOr(query.status), {
+									onNone: () => undefined,
+									onSome: (status) => ({ status }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.maintenance_window_id), {
+									onNone: () => undefined,
+									onSome: (maintenance_window_id) => ({
+										maintenanceWindowId: maintenance_window_id,
+									}),
+								}),
 								limit,
 								offset,
 							})
@@ -161,12 +167,22 @@ export const HttpV2AlertSilencesLive = HttpApiBuilder.group(MapleApiV2, "alertSi
 						tenant.permissions,
 						params.id,
 						new AlertSilenceUpdateRequest({
-							...(payload.reason === undefined ? undefined : { reason: payload.reason }),
-							...(payload.matchers === undefined
-								? undefined
-								: { matchers: toMatchers(payload.matchers) }),
-							...(startsAt === undefined ? undefined : { startsAt }),
-							...(endsAt === undefined ? undefined : { endsAt }),
+							...Option.match(Option.fromUndefinedOr(payload.reason), {
+								onNone: () => undefined,
+								onSome: (reason) => ({ reason }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.matchers), {
+								onNone: () => undefined,
+								onSome: (matchers) => ({ matchers: toMatchers(matchers) }),
+							}),
+							...Option.match(Option.fromUndefinedOr(startsAt), {
+								onNone: () => undefined,
+								onSome: (startsAt) => ({ startsAt }),
+							}),
+							...Option.match(Option.fromUndefinedOr(endsAt), {
+								onNone: () => undefined,
+								onSome: (endsAt) => ({ endsAt }),
+							}),
 						}),
 					)
 					yield* recordHttpAudit("alert_silence.updated", {

@@ -134,7 +134,10 @@ const toSourceSummary = (
 		provider: row.provider,
 		connectionRef: row.connectionRef,
 		accountId: row.accountId,
-		...(accountName === undefined ? undefined : { accountName }),
+		...Option.match(Option.fromUndefinedOr(accountName), {
+			onNone: () => undefined,
+			onSome: (accountName) => ({ accountName }),
+		}),
 		status: !row.enabled
 			? "paused"
 			: row.lastError !== null

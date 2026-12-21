@@ -1,6 +1,7 @@
 // BOUNDARY-FILE: Classifies GraphQL errors and decodes responses before advancing watermarks.
 import { type OrgId, IntegrationsUpstreamError } from "@maple/domain/http"
 import { Array as Arr, Effect, Option, String as Str, Number as Num } from "effect"
+import { HttpClient } from "effect/http"
 import { graphqlQuery, type CloudflareGraphqlError } from "@maple/backend-integrations/CloudflareApi"
 import { type makeIngestSender, isRefusal } from "@maple/backend-core/ingest/ingest-sender"
 import type { CloudflareMetricRows } from "./mapping"
@@ -292,6 +293,7 @@ export const makeDatasetChunk = (
 	apiBaseUrl: string,
 	ingest: Effect.Success<typeof makeIngestSender>,
 	{ updateRows, recordError, advanceHead, advanceBackfill }: AnalyticsState,
+	httpClient: HttpClient.HttpClient,
 ) => {
 	/**
 	 * Ship a chunk's metric rows to the ingest gateway as one OTLP/JSON request. Non-2xx and
@@ -360,7 +362,7 @@ export const makeDatasetChunk = (
 				},
 			},
 			apiBaseUrl,
-		)
+		).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
 
 		// Rate limiting is decided over the WHOLE error set before attribution: the budget belongs
 		// to the Cloudflare account, so per-part attribution would multiply one cause into one

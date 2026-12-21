@@ -89,7 +89,10 @@ const toScore = (row: ScoreRow, sessionId: string | undefined): AiEvaluationScor
 	traceId: row.traceId,
 	spanId: row.spanId,
 	scope: row.scope,
-	...(sessionId === undefined ? undefined : { sessionId }),
+	...Option.match(Option.fromUndefinedOr(sessionId), {
+		onNone: () => undefined,
+		onSome: (sessionId) => ({ sessionId }),
+	}),
 	...(Number(row.hasScore) === 1 ? { value: Number(row.scoreValue) } : undefined),
 	label: row.scoreLabel,
 	verdict: row.verdict,
@@ -157,7 +160,9 @@ const make = Effect.gen(function* () {
 			.compiledQuery(
 				tenant,
 				CH.compile(
-					CH.aiEvaluationsSummaryQuery(name === undefined ? undefined : { name }),
+					CH.aiEvaluationsSummaryQuery(
+						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(name), (name) => ({ name }))),
+					),
 					window(tenant, payload),
 				),
 				{ profile: "list", context: "aiEvaluationsSummary" },

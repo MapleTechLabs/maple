@@ -19,7 +19,7 @@ import {
 } from "@maple/domain/http"
 import type { SecurityArea } from "@maple/domain/mcp-outputs"
 import type { ActorId, AlertDestinationId, OrgId, UserId } from "@maple/primitives"
-import { Number as Num, Array as Arr, Clock, Context, Effect, Layer } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 
 export interface TrackedFinding {
@@ -217,22 +217,37 @@ export class SecurityFindingTrackingStore extends Context.Service<
 			function* (orgId: OrgId, ref: FindingRef, change: TrackingPatch, by: UserId | null) {
 				const now = yield* Clock.currentTimeMillis
 				const set = {
-					...(change.ownerActorId !== undefined && { ownerActorId: change.ownerActorId }),
-					...(change.dueAt !== undefined && { dueAt: change.dueAt }),
-					...(change.overdueNotifiedDueAt !== undefined && {
-						overdueNotifiedDueAt: change.overdueNotifiedDueAt,
+					...Option.match(Option.fromUndefinedOr(change.ownerActorId), {
+						onNone: () => undefined,
+						onSome: (ownerActorId) => ({ ownerActorId }),
 					}),
-					...(change.ticket !== undefined && {
-						ticketProvider: change.ticket.provider,
-						ticketExternalId: change.ticket.externalId,
-						ticketIdentifier: change.ticket.identifier,
-						ticketUrl: change.ticket.url,
-						ticketState: change.ticket.state,
-						ticketStateCheckedAt: now,
+					...Option.match(Option.fromUndefinedOr(change.dueAt), {
+						onNone: () => undefined,
+						onSome: (dueAt) => ({ dueAt }),
 					}),
-					...(change.ticketState !== undefined && {
-						ticketState: change.ticketState.state,
-						ticketStateCheckedAt: change.ticketState.checkedAt,
+					...Option.match(Option.fromUndefinedOr(change.overdueNotifiedDueAt), {
+						onNone: () => undefined,
+						onSome: (overdueNotifiedDueAt) => ({
+							overdueNotifiedDueAt,
+						}),
+					}),
+					...Option.match(Option.fromUndefinedOr(change.ticket), {
+						onNone: () => undefined,
+						onSome: (ticket) => ({
+							ticketProvider: ticket.provider,
+							ticketExternalId: ticket.externalId,
+							ticketIdentifier: ticket.identifier,
+							ticketUrl: ticket.url,
+							ticketState: ticket.state,
+							ticketStateCheckedAt: now,
+						}),
+					}),
+					...Option.match(Option.fromUndefinedOr(change.ticketState), {
+						onNone: () => undefined,
+						onSome: (ticketState) => ({
+							ticketState: ticketState.state,
+							ticketStateCheckedAt: ticketState.checkedAt,
+						}),
 					}),
 					updatedAt: now,
 					// A notice or a state refresh is Maple's, not a person's edit.

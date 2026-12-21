@@ -15,7 +15,7 @@ import { Number as Num, DateTime, Array as Arr } from "effect"
 export const END = "2026-10-14 12:00:00"
 export const BUCKET_SECONDS = 1800
 const BUCKETS = 25
-const START_MS = Date.parse("2026-10-14T00:00:00.000Z")
+const START_MS = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-14T00:00:00.000Z"))
 
 const point = (
 	keys: ReadonlyArray<string>,

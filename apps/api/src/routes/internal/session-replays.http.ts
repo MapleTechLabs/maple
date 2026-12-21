@@ -12,7 +12,9 @@ import { decodeTraceId } from "../warehouse-ids"
 
 /** An optional, already validated window bound as a `DateTime.Utc`. */
 const optionalUtc = (value: string | undefined) =>
-	value === undefined ? undefined : Option.getOrUndefined(parseUtc(value))
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) => Option.getOrUndefined(parseUtc(value))),
+	)
 
 /**
  * Dashboard-only session-replay helpers.
@@ -36,33 +38,58 @@ export const HttpSessionReplaysInternalLive = HttpApiBuilder.group(
 						const rows = yield* replays.facets(
 							tenant,
 							{
-								...(payload.serviceName === undefined
-									? undefined
-									: { serviceName: payload.serviceName }),
-								...(payload.browser === undefined ? undefined : { browser: payload.browser }),
-								...(payload.country === undefined ? undefined : { country: payload.country }),
-								...(payload.deviceType === undefined
-									? undefined
-									: { deviceType: payload.deviceType }),
-								...(payload.userId === undefined ? undefined : { userId: payload.userId }),
-								...(payload.userSearch === undefined
-									? undefined
-									: { userSearch: payload.userSearch }),
-								...(payload.groupName === undefined
-									? undefined
-									: { groupName: payload.groupName }),
-								...(payload.groupId === undefined ? undefined : { groupId: payload.groupId }),
-								...(payload.visitorId === undefined
-									? undefined
-									: { visitorId: payload.visitorId }),
-								...(payload.hasErrors === undefined
-									? undefined
-									: { hasErrors: payload.hasErrors }),
-								...(payload.search === undefined ? undefined : { search: payload.search }),
-								...(payload.pagePath === undefined
-									? undefined
-									: { pagePath: payload.pagePath }),
-								...(payload.tags === undefined ? undefined : { tags: payload.tags }),
+								...Option.match(Option.fromUndefinedOr(payload.serviceName), {
+									onNone: () => undefined,
+									onSome: (serviceName) => ({ serviceName }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.browser), {
+									onNone: () => undefined,
+									onSome: (browser) => ({ browser }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.country), {
+									onNone: () => undefined,
+									onSome: (country) => ({ country }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.deviceType), {
+									onNone: () => undefined,
+									onSome: (deviceType) => ({ deviceType }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.userId), {
+									onNone: () => undefined,
+									onSome: (userId) => ({ userId }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.userSearch), {
+									onNone: () => undefined,
+									onSome: (userSearch) => ({ userSearch }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.groupName), {
+									onNone: () => undefined,
+									onSome: (groupName) => ({ groupName }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.groupId), {
+									onNone: () => undefined,
+									onSome: (groupId) => ({ groupId }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.visitorId), {
+									onNone: () => undefined,
+									onSome: (visitorId) => ({ visitorId }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.hasErrors), {
+									onNone: () => undefined,
+									onSome: (hasErrors) => ({ hasErrors }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.search), {
+									onNone: () => undefined,
+									onSome: (search) => ({ search }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.pagePath), {
+									onNone: () => undefined,
+									onSome: (pagePath) => ({ pagePath }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.tags), {
+									onNone: () => undefined,
+									onSome: (tags) => ({ tags }),
+								}),
 							},
 							{ startTime: payload.startTime, endTime: payload.endTime },
 						)
@@ -110,8 +137,14 @@ export const HttpSessionReplaysInternalLive = HttpApiBuilder.group(
 						const endTime = optionalUtc(payload.windowEnd)
 						const rows = yield* replays.traceSummaries(tenant, {
 							traceIds: payload.traceIds,
-							...(startTime === undefined ? undefined : { startTime }),
-							...(endTime === undefined ? undefined : { endTime }),
+							...Option.match(Option.fromUndefinedOr(startTime), {
+								onNone: () => undefined,
+								onSome: (startTime) => ({ startTime }),
+							}),
+							...Option.match(Option.fromUndefinedOr(endTime), {
+								onNone: () => undefined,
+								onSome: (endTime) => ({ endTime }),
+							}),
 						})
 						return new SessionTraceSummariesResponse({
 							data: Arr.map(rows, (row) => ({

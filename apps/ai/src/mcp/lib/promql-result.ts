@@ -132,7 +132,10 @@ export const capSeries = (result: PromqlResult): ReadonlyArray<typeof PromqlSeri
 				v: encodeSample(p.v),
 			})),
 			totalPoints: series.points.length,
-			...(stats === undefined ? undefined : { stats }),
+			...Option.match(Option.fromUndefinedOr(stats), {
+				onNone: () => undefined,
+				onSome: (stats) => ({ stats }),
+			}),
 		}
 	})
 }

@@ -8,7 +8,7 @@ import * as CH from "@maple-dev/effect-orm/expr"
 import { param, from, fromQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { CHQuery, ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { type DateTime, Result, Schema } from "effect"
+import { type DateTime, Result, Schema, Option } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import type { AttributeFilter } from "@maple/domain/query-engine"
 import { orgIdParam } from "../tables"
@@ -101,7 +101,9 @@ export function productEventsCohortQuery(
 	const rows = withIdentity
 		.select(($) => {
 			const did = eventStepCondition($, opts.did) ?? CH.rawCond("0")
-			const didNot = opts.didNot === undefined ? undefined : eventStepCondition($, opts.didNot)
+			const didNot = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.didNot), (didNot) => eventStepCondition($, didNot)),
+			)
 			return {
 				key: keyOf($),
 				ts: $.Timestamp,
@@ -111,7 +113,9 @@ export function productEventsCohortQuery(
 		})
 		.where(($) => {
 			const did = eventStepCondition($, opts.did) ?? CH.rawCond("0")
-			const didNot = opts.didNot === undefined ? undefined : eventStepCondition($, opts.didNot)
+			const didNot = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.didNot), (didNot) => eventStepCondition($, didNot)),
+			)
 			return [
 				$.OrgId.eq(orgIdParam),
 				$.Timestamp.lte(param.dateTime("endTime")),

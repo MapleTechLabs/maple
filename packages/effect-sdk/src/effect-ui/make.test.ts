@@ -102,14 +102,16 @@ const setup = (options: MapleEffectUiOptions = {}) => {
 const byName = (spans: ReadonlyArray<OtlpSpan>, name: string) =>
 	Option.getOrUndefined(Arr.findFirst(spans, (span) => span.name === name))
 const attribute = (span: OtlpSpan | undefined, key: string) =>
-	span === undefined
-		? undefined
-		: Option.getOrUndefined(
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(span), (span) =>
+			Option.getOrUndefined(
 				Option.map(
 					Arr.findFirst(span.attributes, (kv) => kv.key === key),
 					(kv) => kv.value,
 				),
-			)
+			),
+		),
+	)
 const keys = (span: OtlpSpan | undefined) => Arr.map(span?.attributes ?? [], (kv) => kv.key)
 
 describe("Effect UI telemetry", () => {

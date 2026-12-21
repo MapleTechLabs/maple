@@ -15,10 +15,7 @@
  */
 import { Array as Arr, Number as Num, Schema, String as Str } from "effect"
 import { readFileSync, renameSync, writeFileSync } from "node:fs"
-import {
-	formatSchemaDeltaBlock,
-	parseSchemaDeltas,
-} from "../packages/local-server/src/schema-history-delta"
+import { formatSchemaDeltaBlock, parseSchemaDeltas } from "../packages/local-server/src/schema-history-delta"
 import { schemaDigest, schemaFingerprint } from "../packages/local-server/src/store-version"
 
 // The schema, its frozen snapshots, the history derived from them and the

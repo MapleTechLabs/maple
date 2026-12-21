@@ -8,10 +8,7 @@ import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Option } from "effect"
 import { gcpCollectLock, gcpCreateRequest } from "../../infra-integrations/model/gcp/connector-state"
-import {
-	CAPABILITIES,
-	SCOPE_TYPES,
-} from "../../infra-integrations/model/gcp/integration/gcp-configure-copy"
+import { CAPABILITIES, SCOPE_TYPES } from "../../infra-integrations/model/gcp/integration/gcp-configure-copy"
 import type { Capability } from "../../infra-integrations/model/gcp/integration/gcp-configure-schema"
 import { canManageOf, ProviderCardEvents } from "../detail/provider-card"
 import { type Impl, metricsAvailableOf, nowOf, type Step } from "./gcp-def"

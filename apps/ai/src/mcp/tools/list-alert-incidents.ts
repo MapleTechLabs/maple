@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
-import { Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
 import { ackLabel, ALERT_INCIDENT_STATUSES, ALERT_SEVERITIES, formatCondition } from "../lib/alert-rules"
@@ -41,10 +41,14 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 			const inMemoryFilter = params.severity !== undefined || params.group_key !== undefined
 			const result = yield* readModels
 				.listIncidents(tenant.orgId, {
-					...(params.status === undefined ? undefined : { status: params.status }),
-					...(params.acknowledged === undefined
-						? undefined
-						: { acknowledged: params.acknowledged }),
+					...Option.match(Option.fromUndefinedOr(params.status), {
+						onNone: () => undefined,
+						onSome: (status) => ({ status }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.acknowledged), {
+						onNone: () => undefined,
+						onSome: (acknowledged) => ({ acknowledged }),
+					}),
 					limit: inMemoryFilter ? FILTERED_SCAN : Num.increment(params.limit),
 				})
 				.pipe(
@@ -122,20 +126,42 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 					firstTriggeredAt: i.firstTriggeredAt,
 					resolvedAt: i.resolvedAt,
 					lastObservedValue: i.lastObservedValue,
-					...(i.anomalyIncidentId === undefined
-						? undefined
-						: { anomalyIncidentId: i.anomalyIncidentId }),
-					...(i.groupLabel === undefined ? undefined : { groupLabel: i.groupLabel }),
-					...(i.labels === undefined ? undefined : { labels: i.labels }),
+					...Option.match(Option.fromUndefinedOr(i.anomalyIncidentId), {
+						onNone: () => undefined,
+						onSome: (anomalyIncidentId) => ({ anomalyIncidentId }),
+					}),
+					...Option.match(Option.fromUndefinedOr(i.groupLabel), {
+						onNone: () => undefined,
+						onSome: (groupLabel) => ({ groupLabel }),
+					}),
+					...Option.match(Option.fromUndefinedOr(i.labels), {
+						onNone: () => undefined,
+						onSome: (labels) => ({ labels }),
+					}),
 				})),
 				total: incidents.length,
 				openCount,
 				resolvedCount,
-				...(recentlyResolvedCount === undefined ? undefined : { recentlyResolvedCount }),
-				...(params.status === undefined ? undefined : { status: params.status }),
-				...(params.severity === undefined ? undefined : { severity: params.severity }),
-				...(params.group_key === undefined ? undefined : { groupKey: params.group_key }),
-				...(params.acknowledged === undefined ? undefined : { acknowledged: params.acknowledged }),
+				...Option.match(Option.fromUndefinedOr(recentlyResolvedCount), {
+					onNone: () => undefined,
+					onSome: (recentlyResolvedCount) => ({ recentlyResolvedCount }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ status }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.severity), {
+					onNone: () => undefined,
+					onSome: (severity) => ({ severity }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.group_key), {
+					onNone: () => undefined,
+					onSome: (group_key) => ({ groupKey: group_key }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.acknowledged), {
+					onNone: () => undefined,
+					onSome: (acknowledged) => ({ acknowledged }),
+				}),
 				limit: params.limit,
 				hasMore: matching.length > params.limit,
 			}
@@ -176,10 +202,17 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 					["Group", output.groupKey],
 					[
 						"Acknowledged",
-						output.acknowledged === undefined ? undefined : output.acknowledged ? "yes" : "no",
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(output.acknowledged), (acknowledged) =>
+								acknowledged ? "yes" : "no",
+							),
+						),
 					],
 				],
-				...(scanNotice === undefined ? undefined : { notices: [scanNotice] }),
+				...Option.match(Option.fromUndefinedOr(scanNotice), {
+					onNone: () => undefined,
+					onSome: (scanNotice) => ({ notices: [scanNotice] }),
+				}),
 				...(output.incidents.length === 0
 					? {
 							empty: {

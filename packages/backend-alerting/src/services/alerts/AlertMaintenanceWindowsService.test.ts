@@ -1,6 +1,6 @@
 import { vi } from "vitest"
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Array as Arr, Clock, Duration, Effect, Exit, Order, Schema } from "effect"
+import { DateTime, Array as Arr, Clock, Duration, Effect, Exit, Order, Schema, Option } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	AlertForbiddenError,
@@ -69,7 +69,10 @@ const createWindow = (
 				reason: "vacuum",
 				matchers: options.matchers ?? { services: ["checkout"] },
 				schedule: options.schedule ?? nightly,
-				...(options.enabled === undefined ? undefined : { enabled: options.enabled }),
+				...Option.match(Option.fromUndefinedOr(options.enabled), {
+					onNone: () => undefined,
+					onSome: (enabled) => ({ enabled }),
+				}),
 			}),
 		),
 	)

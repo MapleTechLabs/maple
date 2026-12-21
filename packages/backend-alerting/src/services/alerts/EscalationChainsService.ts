@@ -343,16 +343,22 @@ export class EscalationChainsService extends Context.Service<
 						const [updated] = yield* db.run(
 							PG.update(EscalationChains)
 								.set({
-									...(request.name === undefined ? undefined : { name: request.name }),
-									...(request.description === undefined
-										? undefined
-										: { description: request.description }),
-									...(request.steps === undefined
-										? undefined
-										: { stepsJson: request.steps }),
-									...(request.repeatCount === undefined
-										? undefined
-										: { repeatCount: request.repeatCount }),
+									...Option.match(Option.fromUndefinedOr(request.name), {
+										onNone: () => undefined,
+										onSome: (name) => ({ name }),
+									}),
+									...Option.match(Option.fromUndefinedOr(request.description), {
+										onNone: () => undefined,
+										onSome: (description) => ({ description }),
+									}),
+									...Option.match(Option.fromUndefinedOr(request.steps), {
+										onNone: () => undefined,
+										onSome: (steps) => ({ stepsJson: steps }),
+									}),
+									...Option.match(Option.fromUndefinedOr(request.repeatCount), {
+										onNone: () => undefined,
+										onSome: (repeatCount) => ({ repeatCount }),
+									}),
 									updatedAt: nowMs,
 									updatedBy: userId,
 								})

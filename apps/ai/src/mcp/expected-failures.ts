@@ -1,4 +1,4 @@
-import { Effect, Predicate, Record as Rec, String as Str } from "effect"
+import { Effect, Predicate, Record as Rec, String as Str, Option } from "effect"
 
 /**
  * MCP failures that are expected 4xx client outcomes, not bugs: a bad or absent
@@ -55,7 +55,7 @@ const GITHUB_RATE_LIMITED = /^GitHub rate limited \(retry after (\d+)s\)/
 /** The wait a GitHub rate limit asks for, when `message` is one. */
 export const githubRateLimitWait = (message: string): number | undefined => {
 	const seconds = GITHUB_RATE_LIMITED.exec(message)?.[1]
-	return seconds === undefined ? undefined : Number(seconds)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(seconds), Number))
 }
 
 const isRateLimitedLookup = (cause: unknown): boolean =>

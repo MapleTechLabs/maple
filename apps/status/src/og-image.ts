@@ -4,6 +4,7 @@
  */
 import init from "@takumi-rs/wasm"
 import wasmModule from "@takumi-rs/wasm/auto"
+import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import type { StatusOgCard } from "@maple/status-page"
 import { Number as Num, Effect, Option, String as Str } from "effect"
 import { HttpClient } from "effect/http"
@@ -17,7 +18,7 @@ import serifCyrillic from "./og-fonts/serif-cyrillic.ttf"
 import serifLatinExt from "./og-fonts/serif-latin-ext.ttf"
 import serifLatin from "./og-fonts/serif-latin.ttf"
 import { fetchLogo, inlineLogo, type LogoFetch, NO_LOGO } from "./og-logo"
-import { makeOgRenderer, type OgFonts, type OgLogo, type OgRender } from "./og-render"
+import { makeOgRenderer, type OgFonts, type OgLogo } from "./og-render"
 import { type StatusOgImage, StatusOgImageError } from "./ports"
 
 const FONTS: OgFonts = {
@@ -30,29 +31,36 @@ const FONTS: OgFonts = {
 const CACHE_SECONDS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60)
 
 /** One renderer per isolate. takumi's wasm initialises once, so only a failed init is retried. */
-let renderer: Promise<OgRender> | undefined
-
-const engine = Effect.tryPromise({
-	try: () =>
-		(renderer ??= makeOgRenderer(async () => {
-			await init({ module_or_path: wasmModule })
-		}, FONTS)),
-	catch: (cause) => new StatusOgImageError({ message: "Starting the preview renderer failed", cause }),
-}).pipe(
-	Effect.tapError(() =>
-		Effect.sync(() => {
-			renderer = undefined
-		}),
+const engine = Effect.runSync(
+	cachedRecoverable(
+		makeOgRenderer(
+			Effect.tryPromise({
+				try: () => init({ module_or_path: wasmModule }),
+				catch: (cause) =>
+					new StatusOgImageError({ message: "Starting the preview renderer failed", cause }),
+			}).pipe(Effect.asVoid),
+			FONTS,
+		).pipe(
+			Effect.mapError((error) =>
+				error._tag === "@maple/status/OgImageError"
+					? error
+					: new StatusOgImageError({
+							message: "Starting the preview renderer failed",
+							cause: error,
+						}),
+			),
+		),
 	),
 )
 
 const render = (card: StatusOgCard, logo: OgLogo) =>
 	engine.pipe(
 		Effect.flatMap((draw) =>
-			Effect.tryPromise({
-				try: () => draw(card, logo),
-				catch: (cause) => new StatusOgImageError({ message: "Rendering the preview failed", cause }),
-			}),
+			draw(card, logo).pipe(
+				Effect.mapError(
+					(cause) => new StatusOgImageError({ message: "Rendering the preview failed", cause }),
+				),
+			),
 		),
 		Effect.withSpan("status.og_image.render"),
 	)

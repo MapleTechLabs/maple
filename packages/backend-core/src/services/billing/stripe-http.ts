@@ -214,20 +214,21 @@ export class StripeClient extends Context.Service<StripeClient, StripeClientApi>
 							HttpClientRequest.bodyUrlParams(
 								encodeForm({
 									name: update.name,
-									address:
-										update.address === undefined
-											? undefined
-											: update.address === null
+									address: Option.getOrUndefined(
+										Option.map(Option.fromUndefinedOr(update.address), (address) =>
+											address === null
 												? // An empty string clears the whole address object.
 													null
 												: {
-														line1: update.address.line1,
-														line2: update.address.line2,
-														city: update.address.city,
-														state: update.address.state,
-														postal_code: update.address.postalCode,
-														country: update.address.country,
+														line1: address.line1,
+														line2: address.line2,
+														city: address.city,
+														state: address.state,
+														postal_code: address.postalCode,
+														country: address.country,
 													},
+										),
+									),
 								}),
 							),
 						),

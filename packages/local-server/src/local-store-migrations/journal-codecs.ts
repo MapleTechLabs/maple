@@ -1,6 +1,6 @@
 // Shared helpers for the local-store migration steps: journal decoding, the
 // raw-telemetry row counts every step preserves, and the clone into staging.
-import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { cp, mkdir, rm } from "node:fs/promises"
 import { dirname, join, sep } from "node:path"
 import { RAW_TELEMETRY_TTL_COLUMNS, type Chdb } from "../chdb"
@@ -10,6 +10,7 @@ import {
 	withRawTelemetryRetentionFloor,
 	type LocalSchemaManifest,
 } from "../schema-manifest"
+import { syscallError, type StoreSyscallError } from "../store-errors"
 
 const RAW_TABLES_INTERNAL = Arr.map(RAW_TELEMETRY_TTL_COLUMNS, ([table]) => table)
 
@@ -110,13 +111,28 @@ export const expectedManifest = (
  * the user to create. Checkpoints stay with the rollback source, as the stated
  * preservation envelope already promises.
  */
-export const cloneStoreForStaging = async (source: string, target: string): Promise<void> => {
-	await rm(target, { recursive: true, force: true })
-	await mkdir(dirname(target), { recursive: true, mode: 0o700 })
-	const checkpointRoot = join(source, "backups")
-	await cp(source, target, {
-		recursive: true,
-		preserveTimestamps: true,
-		filter: (src) => src !== checkpointRoot && !Str.startsWith(`${checkpointRoot}${sep}`)(src),
+export const cloneStoreForStaging = (
+	source: string,
+	target: string,
+): Effect.Effect<void, StoreSyscallError> =>
+	Effect.gen(function* () {
+		yield* Effect.tryPromise({
+			try: () => rm(target, { recursive: true, force: true }),
+			catch: syscallError,
+		})
+		yield* Effect.tryPromise({
+			try: () => mkdir(dirname(target), { recursive: true, mode: 0o700 }),
+			catch: syscallError,
+		})
+		const checkpointRoot = join(source, "backups")
+		yield* Effect.tryPromise({
+			try: () =>
+				cp(source, target, {
+					recursive: true,
+					preserveTimestamps: true,
+					filter: (src) =>
+						src !== checkpointRoot && !Str.startsWith(`${checkpointRoot}${sep}`)(src),
+				}),
+			catch: syscallError,
+		})
 	})
-}

@@ -246,8 +246,9 @@ export const workflowRunToOtlp = (run: WorkflowRunJob, sourceId?: string): OtlpT
 				"cicd.pipeline.action.name": PIPELINE_ACTION,
 				"error.type": errorTypeOf(run.conclusion),
 				...refAttrs(run.headBranch, run.headSha),
-				"vcs.change.id":
-					run.pullRequestNumbers[0] === undefined ? undefined : String(run.pullRequestNumbers[0]),
+				"vcs.change.id": Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(run.pullRequestNumbers[0]), String),
+				),
 				"maple.cicd.run_attempt": run.runAttempt,
 				"maple.cicd.run_number": run.runNumber,
 				"maple.cicd.trigger_event": run.triggerEvent,

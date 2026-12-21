@@ -442,9 +442,10 @@ const make = Effect.gen(function* () {
 								...baseMetadata,
 								roles: [Policy.CUSTOM_ROLE_CLERK_KEY],
 								permissions: Policy.encodePermissions(held),
-								...(nextNamespaces === undefined
-									? undefined
-									: { namespaces: nextNamespaces }),
+								...Option.match(Option.fromUndefinedOr(nextNamespaces), {
+									onNone: () => undefined,
+									onSome: (nextNamespaces) => ({ namespaces: nextNamespaces }),
+								}),
 							})
 						},
 						{ discard: true },

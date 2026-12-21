@@ -16,6 +16,7 @@
 import {
 	Number as Num,
 	Clock,
+	DateTime,
 	Duration,
 	Effect,
 	Option,
@@ -127,9 +128,9 @@ export const shouldCheck = (
 	ttlMs: number = CHECK_TTL_MS,
 ): boolean => {
 	if (!lastCheckIso) return true
-	const last = Date.parse(lastCheckIso)
-	if (Number.isNaN(last)) return true
-	return Num.subtract(nowMs, last) >= ttlMs
+	const last = DateTime.make(lastCheckIso)
+	if (Option.isNone(last)) return true
+	return Num.subtract(nowMs, last.value.epochMilliseconds) >= ttlMs
 }
 
 const resolveTarget: Effect.Effect<string, UpdateError> = Effect.suspend(() => {

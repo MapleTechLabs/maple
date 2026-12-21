@@ -149,7 +149,7 @@ const unescapeHtml = (value: string) =>
 const parseCount = (text: string): number => {
 	const match = /^([\d.]+)\s*([kKmM]?)/.exec(Str.trim(text))
 	if (match === null) return 0
-	const unit = match[2] === undefined ? undefined : Str.toLowerCase(match[2])
+	const unit = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(match[2]), Str.toLowerCase))
 	const scale = unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : 1
 	return Num.round(Num.multiply(Number(match[1]), scale), 0)
 }
@@ -195,9 +195,16 @@ const tableRows = (text: string | undefined): ReadonlyArray<ReadonlyArray<string
 /** `path:12` or `path:12-14`, as a finding's location label prints it. */
 const parseWhere = (label: string) => {
 	const [, path, line, endLine] = /^(.*):(\d+)(?:-(\d+))?$/.exec(label) ?? []
-	return path === undefined
-		? undefined
-		: { path, line: Number(line), ...(endLine === undefined ? undefined : { endLine: Number(endLine) }) }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(path), (path) => ({
+			path,
+			line: Number(line),
+			...Option.match(Option.fromUndefinedOr(endLine), {
+				onNone: () => undefined,
+				onSome: (endLine) => ({ endLine: Number(endLine) }),
+			}),
+		})),
+	)
 }
 
 /** One published review, read back into what rendered it. */
@@ -243,12 +250,21 @@ const parseFindings = (body: string): ReadonlyArray<PrReviewFinding> => {
 			new PrReviewFinding({
 				...where,
 				category,
-				...(checkId === undefined ? undefined : { checkId }),
+				...Option.match(Option.fromUndefinedOr(checkId), {
+					onNone: () => undefined,
+					onSome: (checkId) => ({ checkId }),
+				}),
 				severity,
 				title: unescapeHtml(title),
 				body: findingBody,
-				...(fix === undefined ? undefined : { suggestion: fix }),
-				...(handle === undefined ? undefined : { handle }),
+				...Option.match(Option.fromUndefinedOr(fix), {
+					onNone: () => undefined,
+					onSome: (fix) => ({ suggestion: fix }),
+				}),
+				...Option.match(Option.fromUndefinedOr(handle), {
+					onNone: () => undefined,
+					onSome: (handle) => ({ handle }),
+				}),
 			}),
 		]
 	})
@@ -261,7 +277,12 @@ const parseMergeSteps = (body: string): ReadonlyArray<PrReviewMergeStep> => {
 	return Arr.flatMap([...matches], ([, tick, label = "", title = "", location, key = ""]) => {
 		const kind = STEP_KIND_BY_LABEL.get(label)
 		if (kind === undefined) return []
-		const where = location === undefined ? undefined : (parseWhere(location) ?? { path: location })
+		const where = Option.getOrUndefined(
+			Option.map(
+				Option.fromUndefinedOr(location),
+				(location) => parseWhere(location) ?? { path: location },
+			),
+		)
 		return [
 			new PrReviewMergeStep({
 				kind,
@@ -269,7 +290,10 @@ const parseMergeSteps = (body: string): ReadonlyArray<PrReviewMergeStep> => {
 				source: "diff",
 				key,
 				...(tick === "x" ? { done: true } : undefined),
-				...(where === undefined ? undefined : { path: where.path }),
+				...Option.match(Option.fromUndefinedOr(where), {
+					onNone: () => undefined,
+					onSome: (where) => ({ path: where.path }),
+				}),
 				...(where !== undefined && "line" in where ? { line: where.line } : undefined),
 			}),
 		]
@@ -352,7 +376,9 @@ export const parseSummary = (body: string): ParsedReview | undefined => {
 			),
 		)
 	const testsFactor = factor(/^tests (covered|partial|missing|not needed)/)
-	const tests = testsFactor === undefined ? undefined : Str.replace(" ", "_")(testsFactor)
+	const tests = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(testsFactor), (testsFactor) => Str.replace(" ", "_")(testsFactor)),
+	)
 	const risk = factor(/^risk (low|medium|high)/)
 	// The summary and key changes sit between the factors line (or a notice) and the first section.
 	const lead = pipe(
@@ -435,7 +461,10 @@ export const parseSummary = (body: string): ParsedReview | undefined => {
 			coverage,
 			findings,
 			...(unreviewed.length > 0 ? { unreviewed } : undefined),
-			...(telemetry === undefined ? undefined : { telemetry }),
+			...Option.match(Option.fromUndefinedOr(telemetry), {
+				onNone: () => undefined,
+				onSome: (telemetry) => ({ telemetry }),
+			}),
 			...(beforeMerge.length > 0 ? { beforeMerge } : undefined),
 		}),
 	}
@@ -550,10 +579,14 @@ export const scoreCase = (
 			openDefect: Arr.some([...review.report.findings, ...open], (finding) =>
 				isPrReviewDefect(finding),
 			),
-			nextFound:
-				next === undefined
-					? undefined
-					: Arr.filter(next.review.report.findings, (finding) => isPrReviewDefect(finding)).length,
+			nextFound: Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(next),
+					(next) =>
+						Arr.filter(next.review.report.findings, (finding) => isPrReviewDefect(finding))
+							.length,
+				),
+			),
 			comment: publication.summaryComment.body,
 			inline: Arr.map(publication.comments, (comment) => comment.body),
 			overlong: Arr.filter(review.report.findings, (finding) => overlongFinding(finding) !== undefined)

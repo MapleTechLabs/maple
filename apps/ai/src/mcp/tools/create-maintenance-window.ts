@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema, Struct, Option } from "effect"
 import { AlertMaintenanceWindowCreateRequest, MAINTENANCE_WEEKDAYS } from "@maple/domain/http"
 import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -22,7 +22,13 @@ const nonEmpty = <K extends string>(key: K, values: ReadonlyArray<string> | unde
 	values === undefined || values.length === 0 ? undefined : { [key]: values }
 
 const invalid = (message: string, parameter?: string) =>
-	new McpInvalidInputError({ message, ...(parameter === undefined ? undefined : { parameter }) })
+	new McpInvalidInputError({
+		message,
+		...Option.match(Option.fromUndefinedOr(parameter), {
+			onNone: () => undefined,
+			onSome: (parameter) => ({ parameter }),
+		}),
+	})
 
 interface ScheduleParams {
 	readonly schedule_type: "once" | "weekly"
@@ -120,7 +126,7 @@ export const createMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 				...nonEmpty("services", params.services),
 				...nonEmpty("environments", params.environments),
 			}
-			if (Object.keys(matchers).length === 0) {
+			if (Struct.keys(matchers).length === 0) {
 				return yield* invalid(
 					"A maintenance window needs at least one matcher: rule_ids, tags, services or environments. Use list_alert_rules to find them.",
 					"services",
@@ -131,12 +137,16 @@ export const createMaintenanceWindowAction = (family: McpToolFamilyBuilder<"mana
 
 			const request = yield* decodeCreateRequest({
 				name: params.name,
-				...(params.reason === undefined ? undefined : { reason: params.reason }),
+				...Option.match(Option.fromUndefinedOr(params.reason), {
+					onNone: () => undefined,
+					onSome: (reason) => ({ reason }),
+				}),
 				matchers,
 				schedule,
-				...(params.exclude_from_baselines === undefined
-					? undefined
-					: { excludeFromBaselines: params.exclude_from_baselines }),
+				...Option.match(Option.fromUndefinedOr(params.exclude_from_baselines), {
+					onNone: () => undefined,
+					onSome: (exclude_from_baselines) => ({ excludeFromBaselines: exclude_from_baselines }),
+				}),
 			}).pipe(Effect.mapError((error) => invalid(`Invalid maintenance window: ${error.message}`)))
 
 			const tenant = yield* CurrentMcpTenant

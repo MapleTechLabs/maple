@@ -41,7 +41,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { FetchHttpClient } from "effect/http"
+import { FetchHttpClient, type HttpClient } from "effect/http"
 import type { WorkersAiBinding } from "@maple/ai-platform/workers-ai-http-client"
 import { ReturnedToolFailuresOkLive } from "@maple/ai-platform/genai-spans"
 import type { ChatSession } from "./ChatSession"
@@ -94,7 +94,7 @@ import { mayQueryDataSources, queryCallerOf } from "@maple/backend-integrations/
 import { creditRefusalError, creditRefusalNotice, turnCreditRefusal } from "./turn-credits"
 import type { AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
 import { AfterTurnLive } from "./after-turn"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { trackAiCredits, trackTokenUsage } from "@maple/backend-core/billing/autumn-tracker"
 
 export interface RunChatSessionTurnInput extends ChatRuntimeInput {
@@ -186,7 +186,7 @@ export const meterTurn = (
 	origin: ChatTurnOrigin,
 	usage: Pick<RunUsage, "input" | "output" | "charges">,
 	options: { readonly ownKey?: boolean } = {},
-): Effect.Effect<void> => {
+): Effect.Effect<void, never, HttpClient.HttpClient> => {
 	if (options.ownKey === true) return Effect.void
 	if (usage.input <= 0 && usage.output <= 0) return Effect.void
 	const { agent, row } = sessionOf(input.sessionId)
@@ -201,7 +201,6 @@ export const meterTurn = (
 					idempotencyKey: `${row.id}:turn-${input.messageId}`,
 				}
 	// Bookkeeping must never fail a delivered answer: the tracker is infallible and bounded here too.
-	// It runs as a finalizer, outside any graph that is sure to carry an HttpClient, so it brings its own.
 	return Effect.all(
 		[
 			trackAiCredits({
@@ -219,12 +218,7 @@ export const meterTurn = (
 			}),
 		],
 		{ concurrency: "unbounded", discard: true },
-	).pipe(
-		Effect.timeout(METERING_TIMEOUT),
-		Effect.ignore,
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- metering is forked off the turn and runs on its own HTTP client
-		Effect.provide(FetchHttpClient.layer),
-	)
+	).pipe(Effect.timeout(METERING_TIMEOUT), Effect.ignore)
 }
 
 /**
@@ -242,9 +236,9 @@ export const recordReviewCost = (
 	if (reviewId === undefined || costMicrousd === undefined) return Effect.void
 	return reviews.addCost(orgId, reviewId, costMicrousd).pipe(
 		Effect.timeout(METERING_TIMEOUT),
-		Effect.catchCause((cause) =>
+		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 			Effect.logWarning("Could not record a review's cost").pipe(
-				Effect.annotateLogs({ orgId, reviewId, cause: String(cause) }),
+				Effect.annotateLogs({ orgId, reviewId, cause: summarizeCause(cause) }),
 			),
 		),
 	)
@@ -266,7 +260,7 @@ export const dataSourcesContext = (
 				Effect.map((sources) =>
 					dataSourcesPromptSection(sources, mayQueryDataSources(queryCallerOf(tenant))),
 				),
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning("Could not list data sources for the prompt", cause).pipe(
 						Effect.annotateLogs({ orgId: tenant.orgId, ...turn }),
 						Effect.as(undefined),
@@ -340,6 +334,7 @@ export const runChatSessionTurn = (
 				// Under the tool executor, which captures it as it is built: each tool call's audit
 				// send then leaves the call's path, and the runtime drains them before it closes.
 				Layer.provideMerge(AfterTurnLive),
+				Layer.provideMerge(FetchHttpClient.layer),
 				Layer.provideMerge(platform),
 			),
 		)
@@ -368,7 +363,7 @@ export const runChatSessionTurn = (
 				try: write,
 				catch: (cause) => new ChatRuntimeStepError({ message, cause }),
 			}).pipe(
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning(message, cause).pipe(
 						Effect.annotateLogs({ sessionId: input.sessionId, messageId: input.messageId }),
 					),
@@ -379,7 +374,7 @@ export const runChatSessionTurn = (
 			catch: (cause) =>
 				new ChatRuntimeStepError({ message: "Failed to read the review checkpoint", cause }),
 		}).pipe(
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("Failed to read the review checkpoint", cause).pipe(
 					Effect.as(Option.none<ReviewCheckpoint>()),
 				),
@@ -411,9 +406,12 @@ export const runChatSessionTurn = (
 					...(attempt > 1
 						? { "maple.pr_review.resume_attempt": Num.decrement(attempt) }
 						: undefined),
-					...(startedAt === undefined
-						? undefined
-						: { "maple.pr_review.elapsed_ms": Num.subtract(now, startedAt) }),
+					...Option.match(Option.fromUndefinedOr(startedAt), {
+						onNone: () => undefined,
+						onSome: (startedAt) => ({
+							"maple.pr_review.elapsed_ms": Num.subtract(now, startedAt),
+						}),
+					}),
 				})
 			})
 
@@ -464,35 +462,26 @@ export const runChatSessionTurn = (
 					signal: input.signal,
 					observability,
 					rows: {
-						...(investigationId === undefined
-							? undefined
-							: {
-									failInvestigation: (error: string) =>
-										investigations.failInvestigation(
-											tenant.orgId,
-											investigationId,
-											error,
-										),
-								}),
-						...(prReplyId === undefined
-							? undefined
-							: {
-									failReply: conversations.failReply(
-										tenant.orgId,
-										prReplyId,
-										NO_REPLY_ERROR,
-									),
-								}),
-						...(prReviewId === undefined
-							? undefined
-							: {
-									failReview: (reason: PrReviewFailureReason) =>
-										reviews.failReview(
-											tenant.orgId,
-											prReviewId,
-											reviewFailureError(reason),
-										),
-								}),
+						...Option.match(Option.fromUndefinedOr(investigationId), {
+							onNone: () => undefined,
+							onSome: (investigationId) => ({
+								failInvestigation: (error: string) =>
+									investigations.failInvestigation(tenant.orgId, investigationId, error),
+							}),
+						}),
+						...Option.match(Option.fromUndefinedOr(prReplyId), {
+							onNone: () => undefined,
+							onSome: (prReplyId) => ({
+								failReply: conversations.failReply(tenant.orgId, prReplyId, NO_REPLY_ERROR),
+							}),
+						}),
+						...Option.match(Option.fromUndefinedOr(prReviewId), {
+							onNone: () => undefined,
+							onSome: (prReviewId) => ({
+								failReview: (reason: PrReviewFailureReason) =>
+									reviews.failReview(tenant.orgId, prReviewId, reviewFailureError(reason)),
+							}),
+						}),
 					},
 				})
 
@@ -548,7 +537,9 @@ export const runChatSessionTurn = (
 																review.status === "running",
 														}),
 													),
-													Effect.catchCause(() => Effect.succeed(true)),
+													Effect.catchCauseFilter(nonInterruptCause, () =>
+														Effect.succeed(true),
+													),
 												)
 									// What the dead attempts found is filed as a partial; a review with nothing saved, or
 									// whose filing was itself reset, is failed as interrupted.
@@ -599,7 +590,7 @@ export const runChatSessionTurn = (
 							const current = yield* reviews
 								.getReview(tenant.orgId, prReviewId)
 								.pipe(
-									Effect.catchCause((cause) =>
+									Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 										Effect.logWarning(
 											"Could not read the review being resumed; reviewing anyway",
 											cause,
@@ -891,23 +882,25 @@ export const runChatSessionTurn = (
 										),
 									).pipe(Effect.tap(() => clearCheckpoint)),
 								)
-							: prReplyId !== undefined
-								? replyCompletion(origin, {
-										submit: (body, settle) =>
-											withDbBurst(
-												conversations.submitReply(
-													tenant.orgId,
-													prReplyId,
-													body,
-													settle,
+							: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(prReplyId), (prReplyId) =>
+										replyCompletion(origin, {
+											submit: (body, settle) =>
+												withDbBurst(
+													conversations.submitReply(
+														tenant.orgId,
+														prReplyId,
+														body,
+														settle,
+													),
 												),
-											),
-										stageEdit: (edit) =>
-											withDbBurst(
-												conversations.stageEdit(tenant.orgId, prReplyId, edit),
-											),
-									})
-								: undefined
+											stageEdit: (edit) =>
+												withDbBurst(
+													conversations.stageEdit(tenant.orgId, prReplyId, edit),
+												),
+										}),
+									),
+								)
 				const holdsTurn = () => input.session.holdsTurn(input.messageId)
 				// Whether a conversation turn's run wrote its own ending (non-autonomous only).
 				let recordedTerminal = false
@@ -921,14 +914,27 @@ export const runChatSessionTurn = (
 						origin,
 						toolExecutor,
 						model,
-						...(dataSourcesSection === undefined
-							? undefined
-							: { orgContext: dataSourcesSection }),
-						...(completion === undefined ? undefined : { completion }),
+						...Option.match(Option.fromUndefinedOr(dataSourcesSection), {
+							onNone: () => undefined,
+							onSome: (dataSourcesSection) => ({ orgContext: dataSourcesSection }),
+						}),
+						...Option.match(Option.fromUndefinedOr(completion), {
+							onNone: () => undefined,
+							onSome: (completion) => ({ completion }),
+						}),
 						...(turn.closeOut === true ? { closeOut: true } : undefined),
-						...(turn.agent === undefined ? undefined : { agent: turn.agent }),
-						...(codeExecutor === undefined ? undefined : { codeExecutor }),
-						...(pullRequest === undefined ? undefined : { pullRequest }),
+						...Option.match(Option.fromUndefinedOr(turn.agent), {
+							onNone: () => undefined,
+							onSome: (agent) => ({ agent }),
+						}),
+						...Option.match(Option.fromUndefinedOr(codeExecutor), {
+							onNone: () => undefined,
+							onSome: (codeExecutor) => ({ codeExecutor }),
+						}),
+						...Option.match(Option.fromUndefinedOr(pullRequest), {
+							onNone: () => undefined,
+							onSome: (pullRequest) => ({ pullRequest }),
+						}),
 						text: turn.text,
 						history: turn.history,
 						usage,
@@ -1001,7 +1007,9 @@ export const runChatSessionTurn = (
 					yield* finishConversation()
 					return
 				}
-				const rowCompletion = row === undefined ? undefined : AGENTS[row.kind].completion
+				const rowCompletion = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(row), (row) => AGENTS[row.kind].completion),
+				)
 				if (!autonomous || rowCompletion === undefined) {
 					observability.compactions = (yield* run({ text, history: prior })).compactions
 					yield* finishConversation()

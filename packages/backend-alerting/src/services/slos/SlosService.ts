@@ -394,8 +394,9 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 					input.targetPercent === undefined ? undefined : yield* validateTarget(input.targetPercent)
 				const windowDays =
 					input.windowDays === undefined ? undefined : yield* validateWindow(input.windowDays)
-				const environments =
-					input.environments === undefined ? undefined : normalizeEnvironments(input.environments)
+				const environments = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(input.environments), normalizeEnvironments),
+				)
 				const now = yield* Clock.currentTimeMillis
 				yield* dbExecute((db) =>
 					db.transaction(
@@ -464,17 +465,34 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 										...(locked.alertRuleId === null
 											? { alertRuleId: ruleId }
 											: undefined),
-										...(name === undefined ? undefined : { name }),
-										...(input.description === undefined
-											? undefined
-											: { description: input.description }),
-										...(serviceName === undefined ? undefined : { serviceName }),
-										...(environments === undefined
-											? undefined
-											: { environmentsJson: environments }),
-										...(input.sli === undefined ? undefined : { sliJson: input.sli }),
-										...(targetPercent === undefined ? undefined : { targetPercent }),
-										...(windowDays === undefined ? undefined : { windowDays }),
+										...Option.match(Option.fromUndefinedOr(name), {
+											onNone: () => undefined,
+											onSome: (name) => ({ name }),
+										}),
+										...Option.match(Option.fromUndefinedOr(input.description), {
+											onNone: () => undefined,
+											onSome: (description) => ({ description }),
+										}),
+										...Option.match(Option.fromUndefinedOr(serviceName), {
+											onNone: () => undefined,
+											onSome: (serviceName) => ({ serviceName }),
+										}),
+										...Option.match(Option.fromUndefinedOr(environments), {
+											onNone: () => undefined,
+											onSome: (environments) => ({ environmentsJson: environments }),
+										}),
+										...Option.match(Option.fromUndefinedOr(input.sli), {
+											onNone: () => undefined,
+											onSome: (sli) => ({ sliJson: sli }),
+										}),
+										...Option.match(Option.fromUndefinedOr(targetPercent), {
+											onNone: () => undefined,
+											onSome: (targetPercent) => ({ targetPercent }),
+										}),
+										...Option.match(Option.fromUndefinedOr(windowDays), {
+											onNone: () => undefined,
+											onSome: (windowDays) => ({ windowDays }),
+										}),
 										updatedBy: input.updatedBy,
 										updatedAt: now,
 									})

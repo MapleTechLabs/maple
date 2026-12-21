@@ -13,6 +13,7 @@ import {
 	currentClerkOrganization,
 } from "../../../platform/clerk"
 import { setMemberRole } from "../roles/roles"
+import { ClerkOrganizationTag } from "../../../queries/settings-general"
 import {
 	CLERK_PAGE_SIZE,
 	InvitationsTag,
@@ -74,6 +75,30 @@ const invite = (email: string, role: OrgRole, fallback: string) =>
 			clerkTry(fallback, () => organization.inviteMember({ emailAddress: email, role })),
 		),
 	)
+
+export class RetryMembersOrg extends Command.Service<RetryMembersOrg>()("members/RetryOrg", {
+	invalidates: () => [ClerkOrganizationTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class RetryMembers extends Command.Service<RetryMembers>()("members/RetryMembers", {
+	invalidates: () => [MembersTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class RetryInvitations extends Command.Service<RetryInvitations>()("members/RetryInvitations", {
+	invalidates: () => [InvitationsTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class RetryRoles extends Command.Service<RetryRoles>()("members/RetryRoles", {
+	invalidates: () => [RolesTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 export class InviteMember extends Command.Service<InviteMember>()("members/InviteMember", {
 	args: { email: Schema.String, role: OrgRole },

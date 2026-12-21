@@ -2,11 +2,7 @@ import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../island"
 import { schedulePageSpec } from "../../pages/alerts/schedule"
 import { scheduleIslandFixturePage } from "../../pages/alerts/schedule/fixtures"
-import {
-	DEFAULT_RAW_ID,
-	type ScheduleAnswers,
-	SCHEDULE_STATES,
-} from "../../pages/alerts/schedule/states"
+import { DEFAULT_RAW_ID, type ScheduleAnswers, SCHEDULE_STATES } from "../../pages/alerts/schedule/states"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

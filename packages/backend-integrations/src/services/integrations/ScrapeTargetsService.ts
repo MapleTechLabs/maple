@@ -209,9 +209,10 @@ const isCredentialLessAuthType = (authType: string): boolean =>
 const SUPABASE_MANAGED_ONLY =
 	"Supabase scrape targets are managed by the Supabase integration; connect Supabase to scrape a project"
 
-const validateAuthCredentials = (authType: string, authCredentials: string | null | undefined) => {
-	if (isCredentialLessAuthType(authType)) return Effect.void
-
+const validateAuthCredentials = (
+	authType: string,
+	authCredentials: string | null | undefined,
+): Effect.Effect<string, ScrapeTargetValidationError> => {
 	if (!authCredentials) {
 		return Effect.fail(
 			new ScrapeTargetValidationError({
@@ -238,7 +239,7 @@ const validateAuthCredentials = (authType: string, authCredentials: string | nul
 								: 'Basic auth credentials must include "username" and "password" string fields',
 				}),
 		),
-		Effect.asVoid,
+		Effect.as(authCredentials),
 	)
 }
 
@@ -603,11 +604,11 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService, 
 				}
 
 				if (!isCredentialLessAuthType(authType)) {
-					yield* validateAuthCredentials(authType, request.authCredentials)
+					const credentials = yield* validateAuthCredentials(authType, request.authCredentials)
 					const encrypted = yield* encryptScrapeTargetCredentials(
 						keyring,
 						{ orgId, id, url },
-						request.authCredentials!,
+						credentials,
 					)
 					credentialFields = {
 						authCredentialsCiphertext: encrypted.ciphertext,
@@ -824,12 +825,18 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService, 
 						updates.authCredentialsCiphertext = null
 						updates.authCredentialsIv = null
 						updates.authCredentialsTag = null
-					} else if (newAuthType !== existing.authType || request.authCredentials) {
-						yield* validateAuthCredentials(newAuthType!, request.authCredentials)
+					} else if (
+						newAuthType !== undefined &&
+						(newAuthType !== existing.authType || request.authCredentials)
+					) {
+						const credentials = yield* validateAuthCredentials(
+							newAuthType,
+							request.authCredentials,
+						)
 						const encrypted = yield* encryptScrapeTargetCredentials(
 							keyring,
 							{ orgId: existing.orgId, id: existing.id, url: nextUrl ?? existing.url },
-							request.authCredentials!,
+							credentials,
 						)
 						updates.authCredentialsCiphertext = encrypted.ciphertext
 						updates.authCredentialsIv = encrypted.iv
@@ -838,11 +845,14 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService, 
 				} else if (request.authCredentials) {
 					const currentAuthType = existing.authType
 					if (!isCredentialLessAuthType(currentAuthType)) {
-						yield* validateAuthCredentials(currentAuthType, request.authCredentials)
+						const credentials = yield* validateAuthCredentials(
+							currentAuthType,
+							request.authCredentials,
+						)
 						const encrypted = yield* encryptScrapeTargetCredentials(
 							keyring,
 							{ orgId: existing.orgId, id: existing.id, url: nextUrl ?? existing.url },
-							request.authCredentials,
+							credentials,
 						)
 						updates.authCredentialsCiphertext = encrypted.ciphertext
 						updates.authCredentialsIv = encrypted.iv

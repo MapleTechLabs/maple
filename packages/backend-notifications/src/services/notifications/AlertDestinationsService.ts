@@ -612,7 +612,10 @@ export class AlertDestinationsService extends Context.Service<
 			const txid = readTxid(deleteResult.deleted)
 			return new AlertDestinationDeleteResponse({
 				id: destinationId,
-				...(txid !== undefined ? { txid } : undefined),
+				...Option.match(Option.fromUndefinedOr(txid), {
+					onNone: () => undefined,
+					onSome: (txid) => ({ txid }),
+				}),
 			})
 		})
 

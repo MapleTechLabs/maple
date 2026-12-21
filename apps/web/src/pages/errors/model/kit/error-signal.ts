@@ -19,6 +19,7 @@ import type {
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type { ErrorByType } from "@maple/web-data/warehouse/errors"
 import type { ErrorsSparkSeries } from "@maple/web-data/warehouse/errors"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { Number as Num, Array as Arr } from "effect"
 
 /**
@@ -248,7 +249,7 @@ export function densifySpark(
 
 	const dense = Array.from({ length: bucketCount }, () => 0)
 	for (const point of points) {
-		const ms = Date.parse(point.bucket)
+		const ms = parseWarehouseDateTime(point.bucket)
 		if (!Number.isFinite(ms)) continue
 		const index = Math.floor(Num.divideUnsafe(Num.subtract(ms, window.startMs), window.bucketMs))
 		if (index < 0 || index >= bucketCount) continue

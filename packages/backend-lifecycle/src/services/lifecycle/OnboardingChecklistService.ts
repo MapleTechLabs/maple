@@ -19,6 +19,7 @@ import {
 } from "@maple/domain/onboarding-checklist"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { AlertSetupReads } from "@maple/backend-alerting/AlertSetupReads"
 import { AutumnClient } from "@maple/backend-core/billing/autumn-http"
 import {
@@ -101,7 +102,7 @@ class OnboardingStepReads extends Context.Service<OnboardingStepReads>()(
 			 */
 			const degrade = <A, E>(orgId: OrgId, step: string, fallback: A, effect: Effect.Effect<A, E>) =>
 				effect.pipe(
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logWarning("Onboarding checklist step read failed; treating as not done").pipe(
 							Effect.annotateLogs({ orgId, step, cause }),
 							Effect.as(fallback),
@@ -333,7 +334,7 @@ const make = Effect.gen(function* () {
 		const release = onboarding
 			.releaseRewardClaim(orgId, reserved.value)
 			.pipe(
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logError("Onboarding reward lease could not be released").pipe(
 						Effect.annotateLogs({ orgId, cause }),
 					),

@@ -5,7 +5,7 @@
  * (docs/secret-encryption.md).
  */
 import type { UptimeMonitorConfig } from "@maple/domain/uptime"
-import { Effect, Record as Rec, Schema, Array as Arr } from "effect"
+import { Effect, Record as Rec, Schema, Array as Arr, Option } from "effect"
 import { openSecret, sealSecret, type SecretKeyring } from "@maple/backend-platform/SecretBox"
 import { uptimeMonitorHeadersSlot } from "@maple/backend-platform/secret-slots"
 
@@ -45,7 +45,10 @@ interface RequestSecrets {
 
 const secretsOf = (request: RequestSecrets): SealedRequest => ({
 	headers: request.headers,
-	...(request.body === undefined ? undefined : { body: request.body }),
+	...Option.match(Option.fromUndefinedOr(request.body), {
+		onNone: () => undefined,
+		onSome: (body) => ({ body }),
+	}),
 })
 
 /** A request as `config_json` keeps it: no header values and no body. */

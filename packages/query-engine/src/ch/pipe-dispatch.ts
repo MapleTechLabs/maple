@@ -129,7 +129,9 @@ const paramText = (value: unknown): string | undefined => {
 
 // Comma-separated param to its non-empty parts.
 const splitCsv = (value: string | undefined): Array<string> | undefined =>
-	value === undefined ? undefined : A.filter(Str.split(",")(value), Str.isNonEmpty)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) => A.filter(Str.split(",")(value), Str.isNonEmpty)),
+	)
 
 const isEnvironmentList = Schema.is(Schema.Array(Schema.String))
 
@@ -386,7 +388,7 @@ export function compilePipeQuery(
 	/** A single-valued param as the one-element list the query filters take. */
 	const strList = (key: string): string[] | undefined => {
 		const value = str(key)
-		return value === undefined ? undefined : [value]
+		return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), (value) => [value]))
 	}
 	// Trace searches also take a list. A comma in an environment name is literal.
 	const traceEnvironments = () =>
@@ -420,7 +422,11 @@ export function compilePipeQuery(
 	/** An `equals` attribute filter, present only when its key param is. */
 	const equalsFilter = (keyParam: string, valueParam: string) => {
 		const key = str(keyParam)
-		return key === undefined ? undefined : [{ key, value: str(valueParam), mode: "equals" as const }]
+		return Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(key), (key) => [
+				{ key, value: str(valueParam), mode: "equals" as const },
+			]),
+		)
 	}
 
 	/** A single attribute filter that honours `exists` when its flag param is set. */

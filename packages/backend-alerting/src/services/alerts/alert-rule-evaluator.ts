@@ -109,9 +109,10 @@ export const makeAlertRuleEvaluator = (options: {
 				return {
 					evaluation: {
 						...(observed.stale ? { ...evaluation, reason } : evaluation),
-						...(observed.groupLabel === undefined
-							? undefined
-							: { groupLabel: observed.groupLabel }),
+						...Option.match(Option.fromUndefinedOr(observed.groupLabel), {
+							onNone: () => undefined,
+							onSome: (groupLabel) => ({ groupLabel }),
+						}),
 					},
 					groupKey: observed.groupKey,
 				}

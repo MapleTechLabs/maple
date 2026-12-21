@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { UptimeProbeTarget } from "@maple/domain/uptime"
 import { HostResolutionError } from "@maple/safe-fetch"
 
@@ -37,7 +37,10 @@ export const mkUptimeTarget = (
 		intervalSeconds: options.intervalSeconds ?? 30,
 		config: options.config ?? httpConfig(),
 		ingestKey: options.ingestKey ?? "maple_pk_test",
-		...(options.revision === undefined ? undefined : { revision: options.revision }),
+		...Option.match(Option.fromUndefinedOr(options.revision), {
+			onNone: () => undefined,
+			onSome: (revision) => ({ revision }),
+		}),
 	})
 
 /** A fixed DNS: no test reaches a real resolver. Unknown names fail like NXDOMAIN. */

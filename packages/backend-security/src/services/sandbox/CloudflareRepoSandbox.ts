@@ -168,7 +168,10 @@ const spawnError = (command: string, message: string, cause?: unknown) =>
 		implementation: IMPLEMENTATION,
 		command,
 		message: Str.slice(0, SANDBOX_DIAGNOSTIC_MAX_LENGTH)(message),
-		...(cause === undefined ? undefined : { cause }),
+		...Option.match(Option.fromUndefinedOr(cause), {
+			onNone: () => undefined,
+			onSome: (cause) => ({ cause }),
+		}),
 	})
 
 export const toEvents = (

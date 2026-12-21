@@ -1,4 +1,4 @@
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Schema, String as Str, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import type { SpanEvents } from "../shared/span-timeline.js"
 import { type CpuProfile, encodeCpuProfile } from "./cpu-profile.js"
@@ -122,7 +122,11 @@ const events = (
 	overflowed = false,
 ): SpanEvents => ({
 	times: Float64Array.from(Arr.map(entries, ([time]) => time)),
-	spans: Arr.map(entries, ([, spanId]) => (spanId === undefined ? undefined : { traceId: TRACE, spanId })),
+	spans: Arr.map(entries, ([, spanId]) =>
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(spanId), (spanId) => ({ traceId: TRACE, spanId })),
+		),
+	),
 	length: entries.length,
 	overflowed,
 })

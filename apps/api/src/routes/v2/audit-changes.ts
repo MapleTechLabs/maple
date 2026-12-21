@@ -1,6 +1,6 @@
 import type { AuditChanges } from "@maple/domain/http"
 import { redactUrlSecrets } from "@maple/domain/url-redaction"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec, Option } from "effect"
 
 /**
  * Structural equality, insensitive to object key order (a server-rebuilt
@@ -142,8 +142,12 @@ export const auditDiff = <
 			pickPresentFields<Field>(spec.fields, payload, before),
 			pickPresentFields<Field>(spec.fields, payload, after),
 		)
-		const compacted = diffed === undefined ? undefined : compactAuditChanges(diffed, spec.summarize ?? {})
-		const observable = compacted === undefined ? undefined : redactChanges(compacted)
+		const compacted = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(diffed), (diffed) =>
+				compactAuditChanges(diffed, spec.summarize ?? {}),
+			),
+		)
+		const observable = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(compacted), redactChanges))
 		// Neither kind appears in a response, so that the request carried them is
 		// the only evidence they changed. They differ in what may be said about
 		// them: a credential's value is withheld, a channel id's is simply not

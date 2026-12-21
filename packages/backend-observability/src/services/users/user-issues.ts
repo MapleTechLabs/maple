@@ -165,7 +165,10 @@ export const readUserIssueItems = Effect.fn("UsersReads.issueItems")(function* (
 			CH.compile(
 				CH.userIssuesQuery({
 					userId: payload.userId,
-					...(serviceNames !== undefined && { serviceNames }),
+					...Option.match(Option.fromUndefinedOr(serviceNames), {
+						onNone: () => undefined,
+						onSome: (serviceNames) => ({ serviceNames }),
+					}),
 					limit: USER_ISSUES_LIMIT,
 				}),
 				{ orgId: tenant.orgId, startTime: payload.startTime, endTime: payload.endTime },
@@ -225,7 +228,10 @@ export const readUserIssueTotalsRow = Effect.fn("UsersReads.issueTotals")(functi
 			CH.compile(
 				CH.userIssueTotalsQuery({
 					userId: payload.userId,
-					...(serviceNames !== undefined && { serviceNames }),
+					...Option.match(Option.fromUndefinedOr(serviceNames), {
+						onNone: () => undefined,
+						onSome: (serviceNames) => ({ serviceNames }),
+					}),
 				}),
 				{
 					orgId: tenant.orgId,

@@ -244,7 +244,10 @@ const makeConfig = (withConnectorConfig: boolean, environment: string | undefine
 	ConfigProvider.layer(
 		ConfigProvider.fromUnknown({
 			PORT: "3472",
-			...(environment === undefined ? undefined : { MAPLE_ENVIRONMENT: environment }),
+			...Option.match(Option.fromUndefinedOr(environment), {
+				onNone: () => undefined,
+				onSome: (environment) => ({ MAPLE_ENVIRONMENT: environment }),
+			}),
 			TINYBIRD_HOST: "https://api.tinybird.co",
 			TINYBIRD_TOKEN: "test-token",
 			MAPLE_AUTH_MODE: "self_hosted",
@@ -310,7 +313,14 @@ const storedState = (testDb: TestDb, state: string) =>
 	)
 
 const callback = (state: string, workspace: string, name?: string) =>
-	new URLSearchParams({ state, workspace, ...(name === undefined ? undefined : { name }) })
+	new URLSearchParams({
+		state,
+		workspace,
+		...Option.match(Option.fromUndefinedOr(name), {
+			onNone: () => undefined,
+			onSome: (name) => ({ name }),
+		}),
+	})
 
 /** A link callback, plus whatever else a test wants to see ignored. */
 const identityCallback = (state: string, account: string, extra?: Record<string, string>) =>
@@ -643,7 +653,10 @@ describe("ChatWorkspaceService", () => {
 					Effect.provide(
 						makeLayer(testDb, {
 							registry: [revokingConnector(calls)],
-							...(environment === undefined ? undefined : { environment }),
+							...Option.match(Option.fromUndefinedOr(environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ environment }),
+							}),
 						}),
 					),
 				)

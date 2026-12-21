@@ -4,7 +4,7 @@ import { formatNumber, formatDurationFromMs, formatPercent } from "../lib/format
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { serviceMap } from "@maple/query-engine/observability"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 
@@ -42,8 +42,14 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 
 			const allEdges = yield* serviceMap({
 				timeRange: { startTime: st, endTime: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
 				Effect.catchTags(warehouseToMcpHandlers("service_dependencies")),
@@ -72,8 +78,14 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 					maxDurationMs: e.maxDurationMs,
 				})),
 				serviceCount,
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 			}
 		}),
 		render: (output) => {

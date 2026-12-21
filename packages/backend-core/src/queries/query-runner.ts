@@ -63,7 +63,7 @@ export const makeQueryRunners = ({ warehouse, queryEngine }: QueryRunnerDeps) =>
 				queryDefinitionCacheIdentity(def, payload),
 				labelled,
 				directCache,
-				rowSchema === undefined ? undefined : cacheCodec(rowSchema),
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(rowSchema), cacheCodec)),
 			)
 		})
 

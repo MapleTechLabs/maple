@@ -91,7 +91,9 @@ export const sweepAbandonedInvestigations = (
 				updatedAt: nowMs,
 			})
 			.where(($) => [
-				orgId === undefined ? undefined : $.orgId.eq(orgId),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(orgId), (orgId) => $.orgId.eq(orgId)),
+				),
 				$.status.in_(...INVESTIGATION_TRANSITIONS.fail.from),
 				$.startedAt.lt(Num.subtract(nowMs, STALE_MS)),
 				PG.or(

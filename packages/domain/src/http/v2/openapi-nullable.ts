@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str, Option } from "effect"
 /**
  * Removes the phantom `null` branch that Effect's JSON-Schema renderer emits for
  * `Schema.optional` query parameters.
@@ -84,7 +84,9 @@ const withoutNullBranch = (schema: JsonObject): JsonObject | undefined => {
 	const { anyOf: _removed, ...siblings } = schema
 	if (kept.length > 1) return { anyOf: kept, ...siblings }
 	const only = asObject(kept[0])
-	return only === undefined ? undefined : { ...only, ...siblings }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(only), (only) => ({ ...only, ...siblings })),
+	)
 }
 
 /** Every component name reachable from `node`, following `$ref` transitively. */

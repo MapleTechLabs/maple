@@ -20,6 +20,7 @@ import { bucketOf, type BucketCounts, countsFromRun, isUnverified, SEVERITY_BUCK
 import { type Gate, gateOf, isLive, isSameMonth, locationOf } from "../kit/format"
 import type { SecurityFindingsSearch, SecurityRunsSearch } from "../../../route/search"
 import type { AllSecurityFindings } from "../../../queries/security-code"
+import { failureOf } from "../../../queries/result"
 
 type SecurityAuditTargetsResponse = typeof TargetsResponseSchema.Type
 type SecurityAuditRunsResponse = typeof RunsResponseSchema.Type
@@ -46,8 +47,7 @@ export type TabsData = Readonly<{
 const dataOf = <A>(slot: Slot<A>): Option.Option<A> =>
 	AsyncResult.isSuccess(slot) ? Option.some(slot.value) : Option.none()
 
-export const failureOf = <A>(slot: Slot<A>): LoadFailure | null =>
-	AsyncResult.isFailure(slot) ? Option.getOrNull(AsyncResult.error(slot)) : null
+export { failureOf }
 
 /** The repositories Add target offers: the connected installation's active ones. */
 export const activeRepositoriesOf = (data: TabsData): ReadonlyArray<GithubRepoSummary> =>

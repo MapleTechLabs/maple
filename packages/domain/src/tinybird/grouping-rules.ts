@@ -104,7 +104,8 @@ export interface GroupingRuleSample {
 }
 
 export const compileGroupingRules = (config: GroupingConfig): CompiledGroupingRules => {
-	const optional = (glob: string | undefined) => (glob === undefined ? undefined : globMatcher(glob))
+	const optional = (glob: string | undefined) =>
+		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(glob), globMatcher))
 	const usable = Arr.map(
 		Arr.filter(config.rules, (rule) => groupingRuleProblem(rule) === undefined),
 		(rule) => ({

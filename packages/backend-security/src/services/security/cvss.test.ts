@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
 import { cvss3BaseScore, severityOfScore } from "./cvss"
+import { Option } from "effect"
 
 // Expected scores come from FIRST's CVSS 3.1 calculator.
 it("cvss3BaseScore", () => {
@@ -17,7 +18,10 @@ it("cvss3BaseScore", () => {
 		const computed = cvss3BaseScore(vector)
 		expect.soft(computed, String(vector)).toBe(score)
 		expect
-			.soft(computed === undefined ? undefined : severityOfScore(computed), String(vector))
+			.soft(
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(computed), severityOfScore)),
+				String(vector),
+			)
 			.toBe(severity)
 	}
 

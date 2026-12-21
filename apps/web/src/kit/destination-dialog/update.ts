@@ -15,7 +15,7 @@ import { AsyncResult } from "effect/reactivity"
 import * as ChatConnect from "../../pages/alerts/model/shared/chat-connect"
 import * as ChatConnectStream from "../../pages/alerts/model/shared/chat-connect-stream"
 import { connectReturns } from "../../pages/integrations/model/connect-returns"
-import { RefreshChatChannels, RefreshChatConnectors, RefreshLinear } from "./data"
+import { RefreshChatChannels, RefreshChatConnectors, RefreshLinear, RefreshOrgMembers } from "./data"
 import type { DestinationDialogDef } from "./def"
 import { channelsOf, labelOf } from "./chat"
 import { isFormReady, isValidTelegramToken, toFormState } from "./form"
@@ -179,6 +179,7 @@ export const destinationUpdate: Handlers = {
 	ChangedMembers: ($, { selected }) =>
 		$.evolve({ form: { ...$.model.form, memberUserIds: selected }, memberQuery: "" }),
 	TypedMember: ($, { value }) => $.evolve({ memberQuery: value }),
+	ClickedRetryMembers: ($) => $.run(RefreshOrgMembers.make({})),
 	// The status read chains into the teams when the connection is usable.
 	ClickedLinearRetry: ($) => linearRead($, { isRecheckingStatus: false }),
 	ClickedLinearConnect: ($) => {

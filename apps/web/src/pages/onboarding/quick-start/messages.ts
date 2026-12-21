@@ -14,6 +14,7 @@ import {
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { loadTeam, runTeamOperation } from "../model/quick-start-team"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
+import { displayError } from "@maple/web-data/lib/error-messages"
 import { SignalPresences } from "@maple/views/data/signal-presence"
 import { loadSignalPresences } from "../../../kit/signal-presence"
 import { loadConnected, sendTestTrace } from "../model/quick-start-connect"
@@ -175,7 +176,11 @@ export class ChooseRegion extends Command.Service<ChooseRegion>()("onboarding/Ch
 							QuickStartMessage.SucceededChooseRegion({ region: result.region }),
 						),
 						Effect.catch((error) =>
-							Effect.succeed(QuickStartMessage.FailedChooseRegion({ message: error.message })),
+							Effect.succeed(
+								QuickStartMessage.FailedChooseRegion({
+									message: displayError(error).message,
+								}),
+							),
 						),
 					)
 		}),
@@ -194,7 +199,11 @@ export class FollowChosenRegion extends Command.Service<FollowChosenRegion>()(
 		region === currentRegion
 			? currentClerkOrganization.pipe(
 					Effect.flatMap((organization) => clerkTry("", () => organization.reload())),
-					Effect.ignore,
+					Effect.catch((error) =>
+						Effect.logWarning("Couldn't reload Clerk organization after choosing region").pipe(
+							Effect.annotateLogs({ region, error: error.message }),
+						),
+					),
 					Effect.as(QuickStartMessage.CompletedReloadOrganization()),
 				)
 			: Effect.sync(() => window.location.assign(`${regionAppUrl(region)}/quick-start`)).pipe(

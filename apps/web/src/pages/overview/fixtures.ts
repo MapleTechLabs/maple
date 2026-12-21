@@ -181,7 +181,7 @@ const live = <A>(rows: ReadonlyArray<A> | "failed" | null | undefined) =>
 
 const SETUP_KEY_ANSWERS = {
 	pending: Effect.never,
-	failed: Effect.succeed({ _tag: "Failed" } as const),
+	failed: Effect.succeed({ _tag: "Failed", failure: toLoadFailure("boom") } as const),
 	member: Effect.succeed({ _tag: "Ready", publicKey: SETUP_KEYS.publicKey, privateKey: null } as const),
 	engineer: Effect.succeed({ _tag: "Ready", ...SETUP_KEYS } as const),
 } as const

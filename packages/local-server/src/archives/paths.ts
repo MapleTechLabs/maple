@@ -82,7 +82,7 @@ const validDateOrDie = (value: string): string => Effect.runSync(validateRangeDa
  */
 export const nextMidnightUtc = (rangeDate: string): string => {
 	const validated = validDateOrDie(rangeDate)
-	const date = DateTime.toDateUtc(DateTime.makeUnsafe(Date.parse(`${validated}T00:00:00.000Z`)))
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(`${validated}T00:00:00.000Z`))
 	date.setUTCDate(Num.increment(date.getUTCDate()))
 	return date.toISOString()
 }
@@ -98,7 +98,7 @@ export const validateSealedRangeDate = (
 			if (!Number.isSafeInteger(sealingLagHours) || sealingLagHours < 0)
 				return refuse(`sealing lag hours must be a non-negative integer: ${sealingLagHours}`)
 			const eligibleAt = Num.sum(
-				Date.parse(nextMidnightUtc(rangeDate)),
+				DateTime.makeUnsafe(nextMidnightUtc(rangeDate)).epochMilliseconds,
 				Num.multiply(Num.multiply(Num.multiply(sealingLagHours, 60), 60), 1000),
 			)
 			if (now < eligibleAt)

@@ -6,7 +6,7 @@ import { CurrentTenant } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { ApiKeyId, OrgId, UserId } from "@maple/primitives"
 import type { AuditLogRow } from "@maple/domain/tinybird"
-import { Effect, Fiber, Layer, Logger, Metric, Schema, Array as Arr } from "effect"
+import { Effect, Fiber, Layer, Logger, Metric, Schema, Array as Arr, Option } from "effect"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { TestClock } from "effect/testing"
 import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
@@ -703,7 +703,10 @@ describe("AuditLogService.layerMemory", () => {
 				const audit = yield* AuditLogService
 				yield* recordHttpAudit("dashboard.created", {
 					resourceId: DASHBOARD_ID,
-					...(options?.metadata !== undefined ? { metadata: options.metadata } : undefined),
+					...Option.match(Option.fromUndefinedOr(options?.metadata), {
+						onNone: () => undefined,
+						onSome: (metadata) => ({ metadata }),
+					}),
 				})
 				const rows = yield* audit.list(ORG, { limit: 1, offset: 0 })
 				return at(rows, 0)

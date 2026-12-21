@@ -1,4 +1,5 @@
 import { type DashboardDocument, IsoDateTimeString } from "@maple/domain/http"
+import { displayError, isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { Number as Num, DateTime, Effect, Option, Schema, Semaphore, String as Str } from "effect"
 import { OrgCollections } from "../../../../data/collections/org-collections"
 import { rowToDocument } from "../../../../data/collections/dashboards"
@@ -46,10 +47,10 @@ const causeOf = (value: unknown): Option.Option<object> =>
 		? Option.fromNullishOr(value.cause)
 		: Option.none()
 
-/** The most specific message down the `cause` chain. */
-export const errorMessageOf = (error: unknown, depth = 0): string => {
+/** The most specific message down the `cause` chain when `displayError` had no contract body. */
+const fallbackMessageOf = (error: unknown, depth = 0): string => {
 	if (depth > 5) return PERSISTENCE_UNAVAILABLE
-	const nested = Option.map(causeOf(error), (inner) => errorMessageOf(inner, Num.increment(depth)))
+	const nested = Option.map(causeOf(error), (inner) => fallbackMessageOf(inner, Num.increment(depth)))
 	return Option.getOrElse(
 		Option.orElse(
 			Option.filter(nested, (message) => message !== PERSISTENCE_UNAVAILABLE),
@@ -57,6 +58,12 @@ export const errorMessageOf = (error: unknown, depth = 0): string => {
 		),
 		() => PERSISTENCE_UNAVAILABLE,
 	)
+}
+
+/** The displayable failure message: v2 envelopes and transport errors via `displayError`, else the `cause` chain. */
+export const errorMessageOf = (error: unknown): string => {
+	const displayed = displayError(error)
+	return isUnexpectedError(displayed) ? fallbackMessageOf(error) : displayed.message
 }
 
 /** The org's dashboards collection. */
@@ -250,16 +257,25 @@ export const deleteDashboard = (orgId: string, id: string) =>
 		return yield* settled(() => transaction.when("settled"))
 	})
 
-/** Waits for a create's txid on the shape stream; a failure is ignored. */
-export const awaitTxid = (orgId: string, txid: string | undefined) =>
+/** Waits for a create's txid on the shape stream; reports `"Behind"` instead of silently ignoring failures. */
+export const awaitTxid = (
+	orgId: string,
+	txid: string | undefined,
+): Effect.Effect<WriteSync, never, OrgCollections> =>
 	txid === undefined
-		? Effect.void
+		? Effect.succeed<WriteSync>("Synced")
 		: Effect.flatMap(dashboardsOf(orgId), (collection) =>
-				Effect.ignore(
-					Effect.tryPromise({
-						try: () => collection.utils.awaitTxId(Number(txid)),
-						catch: (cause) =>
-							new DashboardWriteError({ message: "Dashboard sync was not confirmed", cause }),
-					}),
+				Effect.tryPromise({
+					try: () => collection.utils.awaitTxId(Number(txid)),
+					catch: (cause) =>
+						new DashboardWriteError({ message: "Dashboard sync was not confirmed", cause }),
+				}).pipe(
+					Effect.as<WriteSync>("Synced"),
+					Effect.catch((error) =>
+						Effect.logWarning("Dashboard create sync-back did not confirm").pipe(
+							Effect.annotateLogs({ orgId, txid, error: errorMessageOf(error) }),
+							Effect.as<WriteSync>("Behind"),
+						),
+					),
 				),
 			)

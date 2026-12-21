@@ -7,6 +7,7 @@ import { Button } from "@maple/views/kit/Button"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
 import { Badge } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
@@ -16,7 +17,8 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { groupMcpTools, type McpToolGroup } from "./mcp-tool-groups"
-import { SectionNote, SettingsSection } from "../../../kit/SettingsSection"
+import { SettingsSection } from "../../../kit/SettingsSection"
+import { failureOf } from "../../../queries/result"
 import { McpTabMessage, type McpTabModel } from "./McpTab"
 
 type H = Html.H<McpTabMessage>
@@ -130,8 +132,9 @@ export const toolsSection = (
 	h: H,
 	model: McpTabModel,
 	tools: AsyncResult.AsyncResult<ReadonlyArray<McpToolCatalogEntry>, LoadFailure>,
-) =>
-	SettingsSection(
+) => {
+	const failure = failureOf(tools)
+	return SettingsSection(
 		h,
 		{
 			id: "mcp-tools-heading",
@@ -141,7 +144,16 @@ export const toolsSection = (
 		},
 		AsyncResult.isSuccess(tools)
 			? catalog(h, model, tools.value)
-			: AsyncResult.isFailure(tools)
-				? [SectionNote(h, "Couldn't load the tool list")]
+			: failure !== null
+				? [
+						ErrorState(h, {
+							failure,
+							variant: "inline",
+							title: "Couldn't load the tool list",
+							onRetry: McpTabMessage.ClickedRetryTools(),
+							className: "px-4",
+						}),
+					]
 				: [h.div.class("p-4").children(SkeletonList(h, { rows: 6 }))],
 	)
+}

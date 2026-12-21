@@ -1,4 +1,4 @@
-import { clerkJsUrl, computeClerkCookieSuffix } from "@maple/domain/clerk-js-url"
+import { clerkJsUrl, computeClerkCookieSuffixEffect } from "@maple/domain/clerk-js-url"
 import { Effect, Option, Queue, Schema, Stream, Array as Arr, String as Str } from "effect"
 
 /**
@@ -96,10 +96,11 @@ const loadedClerk = Effect.gen(function* () {
  */
 export const watchSignedInUser: Stream.Stream<string | null> = Stream.suspend(() => {
 	if (PUBLISHABLE_KEY === "") return Stream.empty
-	const suffix = Effect.tryPromise({
-		try: () => computeClerkCookieSuffix(PUBLISHABLE_KEY),
-		catch: (cause) => new ClerkSessionError({ message: "Couldn't hash the publishable key", cause }),
-	})
+	const suffix = computeClerkCookieSuffixEffect(PUBLISHABLE_KEY).pipe(
+		Effect.mapError(
+			(cause) => new ClerkSessionError({ message: "Couldn't hash the publishable key", cause }),
+		),
+	)
 	const changes = Stream.unwrap(
 		Effect.gen(function* () {
 			const cookieSuffix = yield* suffix

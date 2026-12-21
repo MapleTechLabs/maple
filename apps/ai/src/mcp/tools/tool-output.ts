@@ -30,7 +30,7 @@
  */
 
 import { renderToolDoc, type DocBlock, type ToolDoc } from "../lib/tool-doc"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 /** Line ceiling. Enough rows to see a distribution; far short of enough to reason over one by one. */
 export const MAX_TOOL_OUTPUT_LINES = 2_000
@@ -243,7 +243,10 @@ export const renderToolDocWithinBudget = (tool: ToolDoc, maxChars: number = MAX_
 	const paging = clippedPaging(tool, clipped)
 	const text = renderToolDoc({
 		...tool,
-		...(paging === undefined ? undefined : { truncation: paging }),
+		...Option.match(Option.fromUndefinedOr(paging), {
+			onNone: () => undefined,
+			onSome: (paging) => ({ truncation: paging }),
+		}),
 		blocks: [...kept, { _tag: "text", text: notice }],
 	})
 	if (text.length <= maxChars) return text
@@ -280,7 +283,10 @@ const clippedPaging = (tool: ToolDoc, clipped: ClippedBlock | undefined): ToolDo
 	return {
 		shown: isPage ? clipped.shown : shown,
 		noun,
-		...(total === undefined ? undefined : { total }),
+		...Option.match(Option.fromUndefinedOr(total), {
+			onNone: () => undefined,
+			onSome: (total) => ({ total }),
+		}),
 		...resumed,
 	}
 }

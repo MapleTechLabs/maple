@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/http/v2"
 import { HttpApi, type HttpApiEndpoint, type HttpApiGroup } from "effect/http-api"
 import { OrgId, UserId } from "@maple/primitives"
-import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Result, Schema, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import type { ChatTurnOrigin } from "@maple/domain/chat-session"
@@ -56,7 +56,10 @@ const request = (method: string, url: string, body?: string) =>
 		new Request(`https://api.test${url}`, {
 			method,
 			headers: { "cf-ray": "ray-1", "cf-connecting-ip": "203.0.113.7" },
-			...(body !== undefined ? { body } : undefined),
+			...Option.match(Option.fromUndefinedOr(body), {
+				onNone: () => undefined,
+				onSome: (body) => ({ body }),
+			}),
 		}),
 	)
 

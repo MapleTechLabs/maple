@@ -19,7 +19,7 @@ import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Clock, Effect } from "effect"
+import { Clock, Effect, Option } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { FetchHttpClient, HttpClient, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { handleRequest, sharedHostMatcher } from "./handler"
@@ -36,7 +36,10 @@ const props = Effect.gen(function* () {
 		// The status domain serves `/s/<org key>/<slug>`; every other host but workers.dev is a custom domain.
 		env: {
 			...env,
-			...(stack.domains.status === undefined ? undefined : { MAPLE_STATUS_HOST: stack.domains.status }),
+			...Option.match(Option.fromUndefinedOr(stack.domains.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ MAPLE_STATUS_HOST: status }),
+			}),
 		},
 		// Pages are served at `/s/<org key>/<slug>`; prd and previews on their status domain, dev stages on workers.dev.
 		...optionalDomain(stack.domains.status),

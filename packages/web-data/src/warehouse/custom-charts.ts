@@ -40,10 +40,12 @@ import {
 import { AttributeFilter, TraceId } from "@maple/domain"
 import {
 	WarehouseDateTimeString,
+	WarehouseDecodeError,
 	decodeInput,
 	executeQueryEngine,
 	invalidWarehouseInput,
 } from "./effect-utils"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { runInternalHttp } from "./internal-http"
 import type { ServiceDetailTimeSeriesPoint, ServiceTimeSeriesPoint } from "./services"
 import { QUERY_BUILDER_DATA_SOURCES, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
@@ -64,9 +66,11 @@ const asDeploymentEnv = Schema.decodeUnknownSync(DeploymentEnvironment)
 export const toEnvFilter = (
 	environments: ReadonlyArray<DeploymentEnvironment> | undefined,
 ): ReadonlyArray<DeploymentEnvironment> | undefined =>
-	environments === undefined
-		? undefined
-		: Arr.map(environments, (e) => (e === "unknown" ? asDeploymentEnv("") : e))
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(environments), (environments) =>
+			Arr.map(environments, (e) => (e === "unknown" ? asDeploymentEnv("") : e)),
+		),
+	)
 
 // SpanMetrics connector metric names — namespaced first, then default. Both are
 // matched in a single `MetricName IN (...)` query (see `querySpanMetricsCalls`),
@@ -155,7 +159,7 @@ export function fillServiceDetailPoints(
 	const bucketMs = Num.multiply(bucketSeconds, 1000)
 	const partialFromMs = Num.subtract(nowMs, INGESTION_LAG_MS)
 	const isPartial = (bucketIso: string): boolean => {
-		const bucketStartMs = Date.parse(bucketIso)
+		const bucketStartMs = parseEpochMs(bucketIso)
 		return Number.isNaN(bucketStartMs) ? false : Num.sum(bucketStartMs, bucketMs) > partialFromMs
 	}
 
@@ -340,7 +344,9 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 			source: "traces",
 			metric: data.metric as TracesMetric,
 			apdexThresholdMs: data.apdexThresholdMs,
-			groupBy: groupBy === undefined ? undefined : [groupBy],
+			groupBy: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(groupBy), (groupBy) => [groupBy]),
+			),
 			filters: {
 				serviceName: data.filters?.serviceName,
 				spanName: data.filters?.spanName,
@@ -369,7 +375,9 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 			kind: "timeseries",
 			source: "logs",
 			metric: "count",
-			groupBy: groupBy === undefined ? undefined : [groupBy],
+			groupBy: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(groupBy), (groupBy) => [groupBy]),
+			),
 			filters: {
 				serviceName: data.filters?.serviceName,
 				severity: data.filters?.severity,
@@ -461,7 +469,10 @@ const getCustomChartTimeSeriesEffect = Effect.fn("QueryEngine.getCustomChartTime
 
 	const response = yield* executeQueryEngine("queryEngine.customChartTimeSeries", request)
 	if (response.result.kind !== "timeseries") {
-		return yield* invalidWarehouseInput("getCustomChartTimeSeries", "Unexpected query result kind")
+		return yield* new WarehouseDecodeError({
+			operation: "getCustomChartTimeSeries",
+			message: `Unexpected query result kind: ${response.result.kind}`,
+		})
 	}
 
 	// Drop the partial leading bucket that ClickHouse returns for `Timestamp >= startTime`
@@ -608,7 +619,10 @@ const getCustomChartBreakdownEffect = Effect.fn("QueryEngine.getCustomChartBreak
 
 	const response = yield* executeQueryEngine("queryEngine.customChartBreakdown", request)
 	if (response.result.kind !== "breakdown") {
-		return yield* invalidWarehouseInput("getCustomChartBreakdown", "Unexpected query result kind")
+		return yield* new WarehouseDecodeError({
+			operation: "getCustomChartBreakdown",
+			message: `Unexpected query result kind: ${response.result.kind}`,
+		})
 	}
 
 	return {

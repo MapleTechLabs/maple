@@ -75,7 +75,6 @@ export class ResolveProductAnalyticsWindow extends Query.Service<ResolveProductA
 
 // --- the reads ----------------------------------------------------------------------------------
 
-
 /** The request's inputs, as the request key spells them: everything but the org. */
 const dataOf = <A extends { readonly orgId: string }>({ orgId: _orgId, ...data }: A) => data
 

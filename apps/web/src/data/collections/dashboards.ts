@@ -2,22 +2,48 @@ import { createEffectCollection } from "../electric"
 import { DashboardDocument, DashboardId, migrateToLatest } from "@maple/domain/http"
 import { type V2DashboardUpdateParams, v2WidgetsFromStored } from "@maple/domain/http/v2"
 import { DashboardRowSchema, type DashboardRow } from "@maple/web-data/collections/dashboards"
-import { Effect, type ManagedRuntime, Option, Schema } from "effect"
+import { liveValueDecoder } from "@maple/web-data/collections/live-row"
+import { Effect, type ManagedRuntime, Option, Schema, SchemaIssue, SchemaTransformation } from "effect"
 import type { MapleApiV2Client } from "../../platform/api-clients"
 
 // The per-org `dashboards` collection, whose writes
 // go through the v2 API and return the Postgres txid TanStack DB awaits on the shape stream.
 
-const decodeDocument = Schema.decodeUnknownOption(DashboardDocument)
-const decodeDashboardId = Schema.decodeUnknownEffect(DashboardId)
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+const MigratedDashboardDocument = Schema.Unknown.pipe(
+	Schema.decodeTo(
+		Schema.Record(Schema.String, Schema.Unknown),
+		SchemaTransformation.transformEffect({
+			decode: (raw, options) =>
+				Effect.try({
+					try: () => migrateToLatest(raw),
+					catch: (cause) =>
+						new SchemaIssue.InvalidValue(
+							{
+								message:
+									cause instanceof Error
+										? cause.message
+										: "Could not migrate stored dashboard payload",
+							},
+							raw,
+							options,
+						),
+				}),
+			encode: Effect.succeed,
+		}),
+	),
+	Schema.decodeTo(DashboardDocument),
+)
 
-/** Migrate the stored payload, then decode; an undecodable row is `None`. */
+const decodeJsonPayload = liveValueDecoder("dashboards", Schema.fromJsonString(Schema.Unknown))
+const decodeMigratedDocument = liveValueDecoder("dashboards", MigratedDashboardDocument)
+const decodeDashboardId = Schema.decodeUnknownEffect(DashboardId)
+
+/** Migrate the stored payload, then decode; an undecodable or unmigratable row is reported and dropped (`None`). */
 export const rowToDocument = (row: DashboardRow): Option.Option<DashboardDocument> =>
 	(typeof row.payload_json === "string"
-		? decodeJson(row.payload_json)
+		? decodeJsonPayload(row.id, row.payload_json)
 		: Option.some(row.payload_json)
-	).pipe(Option.flatMap(Option.liftThrowable(migrateToLatest)), Option.flatMap(decodeDocument))
+	).pipe(Option.flatMap((parsed) => decodeMigratedDocument(row.id, parsed)))
 
 /** The full PATCH body from the row's optimistic payload. */
 const toUpdateRequest = (document: DashboardDocument) =>

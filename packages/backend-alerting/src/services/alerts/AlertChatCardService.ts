@@ -184,7 +184,10 @@ export class AlertChatCardService extends Context.Service<AlertChatCardService, 
 						),
 						linkUrl: linkUrl.value,
 						// Redrawn under the product it was first posted for.
-						...(stored.product === undefined ? undefined : { productName: stored.product.name }),
+						...Option.match(Option.fromUndefinedOr(stored.product), {
+							onNone: () => undefined,
+							onSome: (product) => ({ productName: product.name }),
+						}),
 					}),
 				)
 			})

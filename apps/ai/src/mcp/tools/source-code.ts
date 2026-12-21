@@ -1,4 +1,4 @@
-import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
@@ -155,7 +155,10 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 					repo,
 					filename === undefined ? trimmed : `${trimmed} filename:${filename}`,
 					{
-						...(dir === undefined ? undefined : { path: dir }),
+						...Option.match(Option.fromUndefinedOr(dir), {
+							onNone: () => undefined,
+							onSome: (dir) => ({ path: dir }),
+						}),
 						limit,
 					},
 				)
@@ -173,7 +176,10 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 			return {
 				repository: repo,
 				query: trimmed,
-				...(path === undefined ? undefined : { path }),
+				...Option.match(Option.fromUndefinedOr(path), {
+					onNone: () => undefined,
+					onSome: (path) => ({ path }),
+				}),
 				matches: Arr.map(matches, (match, i) => {
 					const found = lines[i] ?? []
 					return {
@@ -229,9 +235,12 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 					{
 						repository: output.repository,
 						path: match.path,
-						...(match.lines?.[0] === undefined
-							? undefined
-							: { start_line: Num.ReducerMax.combine(1, Num.subtract(match.lines[0], 20)) }),
+						...Option.match(Option.fromUndefinedOr(match.lines?.[0]), {
+							onNone: () => undefined,
+							onSome: (value) => ({
+								start_line: Num.ReducerMax.combine(1, Num.subtract(value, 20)),
+							}),
+						}),
 					},
 					"read the file",
 				),

@@ -3,7 +3,6 @@ import {
 	DateTime,
 	Effect,
 	Option,
-	Ref,
 	Result,
 	Schema,
 	SchemaIssue,
@@ -171,9 +170,13 @@ export const legacyWidgetDataSourceHint = (value: unknown): string | undefined =
 	if (Result.isSuccess(decoded)) return dataSourceKindHint(decoded.success.dataSource)
 	// The oldest shape put `endpoint`/`params` on the widget itself, with no `dataSource` at all.
 	const legacy = legacyDataSourceHint(value)
-	return legacy === undefined
-		? undefined
-		: `The widget has no \`dataSource\`; its \`endpoint\` sits on the widget itself. ${legacy}`
+	return Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(legacy),
+			(legacy) =>
+				`The widget has no \`dataSource\`; its \`endpoint\` sits on the widget itself. ${legacy}`,
+		),
+	)
 }
 
 /** `data_source_json`: a v3 data source, with the v2 shape rejected by name. */
@@ -195,8 +198,14 @@ export const toDashboardRow = (dashboard: DashboardDocument): typeof DashboardRo
 	id: dashboard.id,
 	publicId: encodePublicId(PublicIdPrefixes.dashboard, dashboard.id),
 	name: dashboard.name,
-	...(dashboard.description === undefined ? undefined : { description: dashboard.description }),
-	...(dashboard.tags === undefined ? undefined : { tags: [...dashboard.tags] }),
+	...Option.match(Option.fromUndefinedOr(dashboard.description), {
+		onNone: () => undefined,
+		onSome: (description) => ({ description }),
+	}),
+	...Option.match(Option.fromUndefinedOr(dashboard.tags), {
+		onNone: () => undefined,
+		onSome: (tags) => ({ tags: [...tags] }),
+	}),
 	widgetCount: dashboard.widgets.length,
 	createdAt: dashboard.createdAt,
 	updatedAt: dashboard.updatedAt,
@@ -351,13 +360,11 @@ export const withDashboardMutationResult = Effect.fn("McpDashboardMutations.with
 			),
 		)
 
-		const captured = yield* Ref.make(Option.none<A>())
-		const dashboard = yield* persistence
-			.mutate(tenant.orgId, tenant.userId, dashboardIdBranded, (existing) =>
+		return yield* persistence
+			.mutateWith(tenant.orgId, tenant.userId, dashboardIdBranded, (existing) =>
 				Effect.gen(function* () {
 					const { widgets: nextWidgets, result } = yield* transform(existing.widgets, existing)
 					yield* requireRawSqlPermission(tenant.permissions, existing.widgets, nextWidgets)
-					yield* Ref.set(captured, Option.some(result))
 					const nowMillis = yield* Clock.currentTimeMillis
 					const now = decodeIsoDateTimeString(DateTime.formatIso(DateTime.makeUnsafe(nowMillis)))
 
@@ -365,20 +372,16 @@ export const withDashboardMutationResult = Effect.fn("McpDashboardMutations.with
 					// wholesale. Naming the fields here is exactly what used to drop
 					// `sections`, `variables` and `refreshIntervalSeconds` from every
 					// dashboard an agent touched.
-					return withWidgets(existing, nextWidgets, now)
+					return { document: withWidgets(existing, nextWidgets, now), result }
 				}),
 			)
 			.pipe(
 				Effect.mapBoth({
-					onSuccess: (stored) => stored.document,
+					onSuccess: ({ stored, result }) => ({ dashboard: stored.document, result }),
 					onFailure: (error) =>
 						Schema.is(McpInvalidInputError)(error) ? error : toMcpDashboardError(tool)(error),
 				}),
 			)
-
-		// oxlint-disable-next-line maple/no-effect-or-die -- `mutate` only succeeds after `transform` runs and fills `captured`
-		const result = yield* Ref.get(captured).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie)
-		return { dashboard, result }
 	},
 )
 

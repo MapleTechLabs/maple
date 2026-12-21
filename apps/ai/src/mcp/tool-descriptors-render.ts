@@ -1,5 +1,5 @@
 import type { McpToolDescriptor } from "@maple/domain/mcp-tool-contract"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { codeUnitAt, replaceWith } from "@maple/strings"
 import { loadRegistry } from "./tool-catalog"
 import { appToolMetadata } from "./resources/maple-app"
@@ -42,9 +42,10 @@ const toolDescriptors = ({
 		title: definition.title,
 		description: definition.description,
 		inputSchema: inputSchemaOf(definition),
-		...(definition.outputSchema === undefined
-			? undefined
-			: { outputSchema: toOutputSchema(definition.outputSchema) }),
+		...Option.match(Option.fromUndefinedOr(definition.outputSchema), {
+			onNone: () => undefined,
+			onSome: (outputSchema) => ({ outputSchema: toOutputSchema(outputSchema) }),
+		}),
 		...(definition.hints === undefined
 			? undefined
 			: {

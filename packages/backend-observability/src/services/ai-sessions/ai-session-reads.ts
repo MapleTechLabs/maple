@@ -530,7 +530,10 @@ export const readAiSessionSpans = Effect.fn("AiSessionReads.spans")(function* (
 	// of this read and nothing downstream needs it.
 	return new GetAiSessionSpansResponse({
 		data: yield* mapAiSpansWithEventContent(tenant, page),
-		...(nextCursor !== undefined && { nextCursor }),
+		...Option.match(Option.fromUndefinedOr(nextCursor), {
+			onNone: () => undefined,
+			onSome: (nextCursor) => ({ nextCursor }),
+		}),
 	})
 })
 
@@ -686,7 +689,10 @@ export const readAiToolsTotals = Effect.fn("AiSessionReads.toolsTotals")(functio
 	return new AiToolsTotalsResponse({
 		current: aggregateOf(rows, "current"),
 		...(periods.includes("previous") && { previous: aggregateOf(rows, "previous") }),
-		...(allSessions !== undefined && { allSessions }),
+		...Option.match(Option.fromUndefinedOr(allSessions), {
+			onNone: () => undefined,
+			onSome: (allSessions) => ({ allSessions }),
+		}),
 		firstSeen: Option.match(current, { onNone: () => "", onSome: (row) => row.firstSeen }),
 		lastSeen: Option.match(current, { onNone: () => "", onSome: (row) => row.lastSeen }),
 		...(description !== "" && { description }),
@@ -868,7 +874,10 @@ export const readAiToolErrorSamples = Effect.fn("AiSessionReads.toolErrorSamples
 		),
 	)
 	return new AiToolErrorSamplesResponse({
-		...(nextCursor !== undefined && { nextCursor }),
+		...Option.match(Option.fromUndefinedOr(nextCursor), {
+			onNone: () => undefined,
+			onSome: (nextCursor) => ({ nextCursor }),
+		}),
 		occurrences: Arr.map(occurrences, (row) => {
 			// A call whose span the payload read did not return — raw
 			// retention is shorter than nothing here, but a span that
@@ -1031,7 +1040,10 @@ const foldSummary = (
 			toolCalls: row.toolCalls,
 			errorSpanCount: row.errorSpanCount,
 			tokens: turnUsage.tokens,
-			...(turnUsage.cost !== undefined && { cost: turnUsage.cost }),
+			...Option.match(Option.fromUndefinedOr(turnUsage.cost), {
+				onNone: () => undefined,
+				onSome: (cost) => ({ cost }),
+			}),
 			models: row.models,
 			agentNames: row.agentNames,
 		}
@@ -1048,7 +1060,10 @@ const foldSummary = (
 		errorSpanCount: totals.errorSpanCount,
 		tokens: usage.tokens,
 		tokenReporting: usage.reporting,
-		...(usage.cost !== undefined && { cost: usage.cost }),
+		...Option.match(Option.fromUndefinedOr(usage.cost), {
+			onNone: () => undefined,
+			onSome: (cost) => ({ cost }),
+		}),
 		models: totals.models,
 		agentNames: totals.agentNames,
 		turns,

@@ -296,9 +296,9 @@ const compareColumnAttribute = (actual: string | undefined, expected: string | u
 		: normalizeComparable(actual) === normalizeComparable(expected)
 
 const normalizeComparable = (value: string | undefined): string | undefined =>
-	value === undefined
-		? undefined
-		: (() => {
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) =>
+			(() => {
 				const normalized = Str.replace(
 					/\btoIntervalHour\((\d+)\)/g,
 					"INTERVAL $1 HOUR",
@@ -321,7 +321,9 @@ const normalizeComparable = (value: string | undefined): string | undefined =>
 					return Str.trim(Str.slice(1, -1)(normalized))
 				}
 				return normalized
-			})()
+			})(),
+		),
+	)
 
 /** Compare two column expressions. ClickHouse re-renders what it stores —
  * parenthesising sub-expressions and rewriting float literals (`1.0` -> `1.`) —

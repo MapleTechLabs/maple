@@ -2,6 +2,7 @@ import * as Num from "effect/Number"
 import * as DateTime from "effect/DateTime"
 import type { AnomalyIncidentDocument, AnomalyResolveReason, AnomalySignalType } from "@maple/domain/http"
 import { countLabel, formatErrorRate } from "@maple/ui/lib/format"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 // Anomaly labels and figures: signal names, staleness, the signal value and its deviation.
 
@@ -23,7 +24,7 @@ export function isStaleOpenIncident(
 	nowMs = DateTime.nowUnsafe().epochMilliseconds,
 ): boolean {
 	if (incident.status !== "open") return false
-	const lastTriggeredMs = Date.parse(incident.lastTriggeredAt)
+	const lastTriggeredMs = parseEpochMs(incident.lastTriggeredAt)
 	return !Number.isFinite(lastTriggeredMs) || Num.subtract(nowMs, lastTriggeredMs) > ANOMALY_STALE_AFTER_MS
 }
 

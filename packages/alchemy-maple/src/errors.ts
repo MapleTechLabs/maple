@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 
 export const MaplePublicErrorType = Schema.Literals([
 	"invalid_request_error",
@@ -50,7 +50,7 @@ export const MaplePublicErrorBodySchema = Schema.Struct({
 	retry_after_seconds: Schema.optionalKey(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 	retry_at: Schema.optionalKey(
 		Schema.String.check(
-			Schema.makeFilter((value: string) => Number.isFinite(Date.parse(value)), {
+			Schema.makeFilter((value: string) => Option.isSome(DateTime.make(value)), {
 				description: "Expected an ISO date-time string",
 			}),
 		),

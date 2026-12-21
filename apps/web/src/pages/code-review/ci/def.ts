@@ -61,7 +61,9 @@ export const CiMessage = UiSchema.TaggedEnum({
 export type CiMessage = typeof CiMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompleteCiReloadSpin = reloadSpin("codeReview/CompleteCiReloadSpin", (version) => CiMessage.CompletedReloadSpin({ version }))
+export const CompleteCiReloadSpin = reloadSpin("codeReview/CompleteCiReloadSpin", (version) =>
+	CiMessage.CompletedReloadSpin({ version }),
+)
 
 /** Try again on the analytics: that read alone, as the Foldkit tab refreshed it. */
 export class RetryCiAnalytics extends Command.Service<RetryCiAnalytics>()("codeReview/RetryCiAnalytics", {

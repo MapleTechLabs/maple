@@ -12,7 +12,7 @@ const config = {
 	resetTimeoutMs: 10,
 }
 
-const runtime = { runFork: Effect.runFork }
+const runtime = { runFork: Effect.runFork, runPromise: Effect.runPromise }
 
 const networkError = () => new FetchError(503, "unavailable", undefined, {}, "https://sync.test/v1/shape")
 
@@ -45,7 +45,7 @@ describe("createSyncBackoff", () => {
 		const { onError } = createSyncBackoff("alerts", config, runtime)
 		const unauthorized = new FetchError(401, "unauthorized", undefined, {}, "https://sync.test/v1/shape")
 		expect(await onError(unauthorized)).toBeUndefined()
-		expect(failed).toEqual([{ collectionId: "alerts" }])
+		expect(failed).toEqual([{ collectionId: "alerts", reason: "auth_error", status: 401 }])
 	})
 
 	it("stays stopped after an auth failure, even once an earlier reset timer fires", async () => {

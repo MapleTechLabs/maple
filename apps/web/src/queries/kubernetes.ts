@@ -41,7 +41,6 @@ import { Array as Arr, Effect, Order, Schema } from "effect"
 import { InfraTag } from "./infra"
 import { StringList, warehouseRead, WindowFields } from "./warehouse"
 
-
 // --- nodes --------------------------------------------------------------------------------------
 
 /** The list query returns the most recently seen N nodes; the toolbar says so at the cap. */

@@ -40,6 +40,7 @@ import { MapleApiV2Client } from "../../../platform/api-clients"
 import { AffectedChips } from "../../../kit/AffectedChips"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
+import { failureOf } from "../../../queries/result"
 
 /** Re-run: the audit is a dozen warehouse reads, so only Re-run repeats it. */
 export const SetupAuditTag = Query.Tag("setupAudit")
@@ -394,19 +395,21 @@ const view: Impl["view"] = (h, model) => {
 	const audit = Option.getOrNull(AsyncResult.value(result))
 	const inputs = { nowMs: h.props.nowMs, timeZone: h.props.timeZone }
 	// A failed run says so at the top, even over the last report.
-	const top = AsyncResult.isFailure(result)
-		? [
-				ErrorState(h, {
-					failure: Option.getOrThrow(AsyncResult.error(result)),
-					title: "Couldn't check setup health",
-					onRetry: Msg.ClickedRetry(),
-				}),
-			]
-		: audit === null
-			? [Loading(h)]
-			: audit.data_status === "no_data"
-				? [noTelemetry(h)]
-				: report(h, audit, result.waiting, inputs)
+	const failure = failureOf(result)
+	const top =
+		failure !== null
+			? [
+					ErrorState(h, {
+						failure,
+						title: "Couldn't check setup health",
+						onRetry: Msg.ClickedRetry(),
+					}),
+				]
+			: audit === null
+				? [Loading(h)]
+				: audit.data_status === "no_data"
+					? [noTelemetry(h)]
+					: report(h, audit, result.waiting, inputs)
 	return SettingsSections(h, [
 		SettingsSection(
 			h,

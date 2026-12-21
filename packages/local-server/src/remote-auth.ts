@@ -39,7 +39,7 @@ const readSecret = (
 	name: string,
 ): Result.Result<string | undefined, RemoteAuthConfigError> => {
 	const raw = env[name]
-	const value = raw === undefined ? undefined : Str.trim(raw)
+	const value = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(raw), Str.trim))
 	if (value === undefined || value === "") return Result.succeed(undefined)
 	return value.length < MIN_SECRET_LENGTH
 		? Result.fail(

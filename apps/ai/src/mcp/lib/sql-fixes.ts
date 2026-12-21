@@ -70,7 +70,9 @@ const MAP_COLUMNS = new Set(["SpanAttributes", "ResourceAttributes", "LogAttribu
  */
 const flatColumnForMapRead = (sql: string, message: string): SqlFix | undefined => {
 	const written = unknownIdentifierName(message)
-	const map = written === undefined ? undefined : Arr.lastNonEmpty(Str.split(".")(written))
+	const map = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(written), (written) => Arr.lastNonEmpty(Str.split(".")(written))),
+	)
 	if (map === undefined || !MAP_COLUMNS.has(map) || hasColumn(sql, map)) return undefined
 	const masked = identifierText(sql)
 	const reads = Arr.filter(

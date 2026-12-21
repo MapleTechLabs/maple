@@ -97,7 +97,11 @@ const GLOBAL = Schema.decodeSync(GcpLocation)("global")
 
 /** The last path segment of a resource name like `//cloudresourcemanager.googleapis.com/organizations/123`. */
 const lastSegment = (name: string | undefined): string | undefined =>
-	name === undefined ? undefined : Arr.last(Str.split("/")(name)).pipe(Option.getOrUndefined)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(name), (name) =>
+			Arr.last(Str.split("/")(name)).pipe(Option.getOrUndefined),
+		),
+	)
 
 /**
  * The account a finding is in: the project's id where the resource is in one, else the

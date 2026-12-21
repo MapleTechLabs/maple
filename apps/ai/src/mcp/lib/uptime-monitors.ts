@@ -211,7 +211,13 @@ const isBodyContains = (assertion: UptimeAssertion) =>
 
 const invalid = (message: string, parameter?: string) =>
 	Effect.fail(
-		new McpInvalidInputError({ message, ...(parameter === undefined ? undefined : { parameter }) }),
+		new McpInvalidInputError({
+			message,
+			...Option.match(Option.fromUndefinedOr(parameter), {
+				onNone: () => undefined,
+				onSome: (parameter) => ({ parameter }),
+			}),
+		}),
 	)
 
 /** A field for another kind is a mistake to name, not to drop: the model meant something by it. */
@@ -257,20 +263,31 @@ const httpAssertions = (current: ReadonlyArray<UptimeAssertion>, fields: UptimeC
 			withAssertion(
 				withAssertion(
 					current,
-					fields.expected_status === undefined
-						? undefined
-						: { _tag: "status", op: "is", value: fields.expected_status },
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(fields.expected_status), (expected_status) => ({
+							_tag: "status",
+							op: "is",
+							value: expected_status,
+						})),
+					),
 					// An expected status replaces every status rule, so `is_not 5xx` cannot contradict it.
 					(assertion) => assertion._tag === "status",
 				),
-				fields.max_response_ms === undefined
-					? undefined
-					: { _tag: "latency", underMs: fields.max_response_ms },
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(fields.max_response_ms), (max_response_ms) => ({
+						_tag: "latency",
+						underMs: max_response_ms,
+					})),
+				),
 				isLatency,
 			),
-			fields.body_contains === undefined
-				? undefined
-				: { _tag: "body", op: "contains", value: fields.body_contains },
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(fields.body_contains), (body_contains) => ({
+					_tag: "body",
+					op: "contains",
+					value: body_contains,
+				})),
+			),
 			isBodyContains,
 		),
 		(assertion) =>
@@ -299,7 +316,13 @@ const heartbeatSchedule = (
 		return Effect.succeed({ _tag: "interval", seconds: fields.heartbeat_interval_seconds })
 	}
 	return Effect.succeed(
-		fields.cron === undefined ? undefined : { _tag: "cron", expression: fields.cron, timezone },
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(fields.cron), (cron) => ({
+				_tag: "cron",
+				expression: cron,
+				timezone,
+			})),
+		),
 	)
 }
 
@@ -349,7 +372,10 @@ export const buildUptimeConfig = Effect.fnUntraced(function* (
 				_tag: "dns",
 				hostname: fields.host,
 				recordType: fields.record_type ?? "A",
-				...(fields.expected === undefined ? undefined : { expected: fields.expected }),
+				...Option.match(Option.fromUndefinedOr(fields.expected), {
+					onNone: () => undefined,
+					onSome: (expected) => ({ expected }),
+				}),
 				timeoutMs: UPTIME_DEFAULT_TIMEOUT_MS,
 			})
 		}
@@ -410,22 +436,43 @@ export const updateUptimeConfig = Effect.fnUntraced(function* (
 			}
 			return yield* decodeConfig(current._tag, {
 				...current,
-				...(fields.url === undefined ? undefined : { url: fields.url }),
-				...(fields.method === undefined ? undefined : { method: fields.method }),
+				...Option.match(Option.fromUndefinedOr(fields.url), {
+					onNone: () => undefined,
+					onSome: (url) => ({ url }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.method), {
+					onNone: () => undefined,
+					onSome: (method) => ({ method }),
+				}),
 				assertions: httpAssertions(current.assertions, fields),
 			})
 		case "tcp":
 			return yield* decodeConfig(current._tag, {
 				...current,
-				...(fields.host === undefined ? undefined : { host: fields.host }),
-				...(fields.port === undefined ? undefined : { port: fields.port }),
+				...Option.match(Option.fromUndefinedOr(fields.host), {
+					onNone: () => undefined,
+					onSome: (host) => ({ host }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.port), {
+					onNone: () => undefined,
+					onSome: (port) => ({ port }),
+				}),
 			})
 		case "dns":
 			return yield* decodeConfig(current._tag, {
 				...current,
-				...(fields.host === undefined ? undefined : { hostname: fields.host }),
-				...(fields.record_type === undefined ? undefined : { recordType: fields.record_type }),
-				...(fields.expected === undefined ? undefined : { expected: fields.expected }),
+				...Option.match(Option.fromUndefinedOr(fields.host), {
+					onNone: () => undefined,
+					onSome: (host) => ({ hostname: host }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.record_type), {
+					onNone: () => undefined,
+					onSome: (record_type) => ({ recordType: record_type }),
+				}),
+				...Option.match(Option.fromUndefinedOr(fields.expected), {
+					onNone: () => undefined,
+					onSome: (expected) => ({ expected }),
+				}),
 			}).pipe(Effect.map((config) => (fields.clear_expected === true ? omitExpected(config) : config)))
 		case "multistep":
 			return undefined
@@ -446,7 +493,10 @@ export const updateUptimeConfig = Effect.fnUntraced(function* (
 			return yield* decodeConfig(current._tag, {
 				...current,
 				schedule,
-				...(fields.grace_seconds === undefined ? undefined : { graceSeconds: fields.grace_seconds }),
+				...Option.match(Option.fromUndefinedOr(fields.grace_seconds), {
+					onNone: () => undefined,
+					onSome: (grace_seconds) => ({ graceSeconds: grace_seconds }),
+				}),
 			})
 		}
 	}

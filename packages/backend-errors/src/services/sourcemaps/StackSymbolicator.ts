@@ -459,7 +459,9 @@ export class StackSymbolicator extends Context.Service<StackSymbolicator, StackS
 				)
 				const lookup = (url: string): TraceMap | undefined => {
 					const row = rowsByUrl.get(url)
-					return row === undefined ? undefined : mapByFile.get(row.id)
+					return Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(row), (row) => mapByFile.get(row.id)),
+					)
 				}
 
 				const symbolicated = Option.liftThrowable(() =>

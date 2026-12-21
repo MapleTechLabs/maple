@@ -37,10 +37,13 @@ export const warehouseFailureAttributes = (error: {
 }): Record<string, string> => {
 	const statusCode =
 		error.clickhouseCode ??
-		(error.upstreamStatus === undefined ? undefined : String(error.upstreamStatus))
+		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(error.upstreamStatus), String))
 	return {
 		"error.type": error.clickhouseType ?? error.clickhouseCode ?? error._tag,
-		...(statusCode === undefined ? undefined : { "db.response.status_code": statusCode }),
+		...Option.match(Option.fromUndefinedOr(statusCode), {
+			onNone: () => undefined,
+			onSome: (statusCode) => ({ "db.response.status_code": statusCode }),
+		}),
 	}
 }
 

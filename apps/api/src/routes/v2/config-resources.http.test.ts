@@ -8,6 +8,7 @@ import {
 	Layer,
 	ManagedRuntime,
 	Schema,
+	Option,
 } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -214,12 +215,16 @@ const makeHarness = (options?: {
 			new Request(`http://maple.test${path}`, {
 				method,
 				headers: {
-					...(options.token !== undefined
-						? { authorization: `Bearer ${options.token}` }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(options.token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
+				...Option.match(Option.fromUndefinedOr(options.body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -240,7 +245,10 @@ const makeHarness = (options?: {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "config-test",
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 				})
 			}),
 		)
@@ -795,7 +803,10 @@ describe("v2 scrape_targets over HTTP", () => {
 		] as const) {
 			const denied = await harness.request(method, path, {
 				token: memberKey.secret,
-				...(body !== undefined ? { body } : undefined),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body }),
+				}),
 			})
 			expect(denied.status).toBe(403)
 			expect(denied.body.error.type).toBe("permission_error")
@@ -867,7 +878,10 @@ describe("v2 scrape_targets over HTTP", () => {
 		] as const) {
 			const answer = await harness.request(method, target, {
 				token: otherOrg.secret,
-				...(body === undefined ? undefined : { body }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body }),
+				}),
 			})
 			expect([method, answer.status]).toEqual([method, 404])
 			expect(JSON.stringify(answer.body)).not.toContain("s3cr3t")

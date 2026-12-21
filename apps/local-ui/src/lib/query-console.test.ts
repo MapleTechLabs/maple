@@ -1,6 +1,7 @@
+import { LocalQueryMalformedResponse } from "@maple/query-engine/local"
 import { expect, it } from "vitest"
 
-import { parseTables, quoteIdentifier, tablePreviewSql, toCsv } from "./query-console"
+import { describeQueryError, parseTables, quoteIdentifier, tablePreviewSql, toCsv } from "./query-console"
 
 it("query console helpers", () => {
 	// neutralizes spreadsheet formulas in text but not negative numbers
@@ -25,4 +26,12 @@ it("query console helpers", () => {
 			{ name: "logs", totalRows: 12 },
 			{ name: "v", totalRows: null },
 		])
+
+	// describes unknown/malformed query failures through structured failures instead of raw String(err)
+	expect.soft(describeQueryError(new LocalQueryMalformedResponse({ message: "not JSON" }))).toEqual({
+		title: "Couldn't read local response",
+		detail: "Maple Local returned data in an unexpected format.",
+	})
+	const unknown = describeQueryError("postgres://secret@internal failed")
+	expect.soft(unknown.detail).not.toContain("postgres")
 })

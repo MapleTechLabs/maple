@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { DashboardDocument, IsoDateTimeString, OrgId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { MAX_LIST_RANGE_SECONDS } from "@maple/query-engine"
-import { DateTime, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Layer, ManagedRuntime, Schema, Array as Arr, Option } from "effect"
 import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
@@ -80,7 +80,10 @@ const document = (
 		name: "Shared",
 		timeRange: { type: "relative", value: "12h" },
 		widgets,
-		...(variables === undefined ? undefined : { variables }),
+		...Option.match(Option.fromUndefinedOr(variables), {
+			onNone: () => undefined,
+			onSome: (variables) => ({ variables }),
+		}),
 		createdAt: NOW,
 		updatedAt: NOW,
 	})

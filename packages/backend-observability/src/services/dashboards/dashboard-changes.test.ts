@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { Schema } from "effect"
+import { Schema, Option } from "effect"
 import { DashboardDocument } from "@maple/domain/http"
 
 import { summarizeDashboardChange } from "./dashboard-changes"
@@ -12,7 +12,10 @@ const decodeSectioned = (input: { widgets?: unknown[]; sections?: unknown[] }) =
 		name: "Test",
 		timeRange: { type: "relative", value: "12h" },
 		widgets: input.widgets ?? [],
-		...(input.sections !== undefined && { sections: input.sections }),
+		...Option.match(Option.fromUndefinedOr(input.sections), {
+			onNone: () => undefined,
+			onSome: (sections) => ({ sections }),
+		}),
 		createdAt: "2026-01-01T00:00:00.000Z",
 		updatedAt: "2026-01-01T00:00:00.000Z",
 	})

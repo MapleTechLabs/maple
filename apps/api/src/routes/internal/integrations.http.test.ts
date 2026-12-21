@@ -11,7 +11,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter, HttpServer } from "effect/http"
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
@@ -168,6 +168,7 @@ const makeHarness = (role: string) => {
 		EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive)),
 		Env.layer.pipe(Layer.provideMerge(testConfig)),
 		AuditLogService.layerMemory,
+		FetchHttpClient.layer,
 	)
 	const routes = HttpApiBuilder.layer(IntegrationsOnlyApi).pipe(
 		Layer.provide(HttpIntegrationsLive),

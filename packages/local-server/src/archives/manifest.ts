@@ -1,7 +1,16 @@
 import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { sha256FileSync } from "../checkpoint-digest"
-import { Number as Num, DateTime, BigInt as Big, Effect, Schema, Array as Arr, Record as Rec } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	BigInt as Big,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+} from "effect"
 import type { ArchiveTuningRecord } from "./config"
 import { NonNegativeSafeInt, Sha256Lower } from "./schemas"
 import { KNOWN_COMPLEX_DIGEST_ALGORITHMS } from "./export"
@@ -288,12 +297,12 @@ const parseTuningRecord = (value: unknown): Effect.Effect<ArchiveTuningRecord, A
 const requiredIso = (record: Record<string, unknown>, key: string): Effect.Effect<string, ArchiveError> =>
 	requiredString(record, key).pipe(
 		Effect.flatMap((value) => {
-			const parsed = Date.parse(value)
+			const parsed = DateTime.make(value)
 			// GC orders generations by these strings, so merely accepting anything
 			// Date.parse understands is unsafe: offsets and non-padded forms do not sort
 			// chronologically. Writers emit canonical UTC ISO strings; readers require
 			// the exact same representation.
-			return !Number.isFinite(parsed) || DateTime.formatIso(DateTime.makeUnsafe(parsed)) !== value
+			return Option.isNone(parsed) || DateTime.formatIso(parsed.value) !== value
 				? refuse(`invalid archive manifest field: ${key} (must be canonical UTC ISO-8601)`)
 				: Effect.succeed(value)
 		}),
@@ -348,8 +357,14 @@ const parseShardRecord = (
 		// rangeDate and its next-midnight ISO as nanos; a shard whose min/max falls
 		// outside [rangeStart 00:00:00 UTC, next midnight UTC) is rejected. A valid
 		// 23:30 UTC late-day shard is accepted under ANY host timezone.
-		const rangeStartNano = Big.multiply(BigInt(Date.parse(`${rangeStart}T00:00:00.000Z`)), 1_000_000n)
-		const rangeEndNano = Big.multiply(BigInt(Date.parse(rangeEndExclusive)), 1_000_000n)
+		const rangeStartNano = Big.multiply(
+			BigInt(DateTime.makeUnsafe(`${rangeStart}T00:00:00.000Z`).epochMilliseconds),
+			1_000_000n,
+		)
+		const rangeEndNano = Big.multiply(
+			BigInt(DateTime.makeUnsafe(rangeEndExclusive).epochMilliseconds),
+			1_000_000n,
+		)
 		if (minNano < rangeStartNano || maxNano >= rangeEndNano) {
 			return yield* refuse(
 				`archive shard ${name}: event time [${minNano}, ${maxNano}] ns outside sealed range ` +

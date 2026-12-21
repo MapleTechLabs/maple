@@ -10,7 +10,7 @@ import type {
 } from "@maple/domain/http"
 import type { OrgId } from "@maple/primitives"
 import { Context, Effect, Layer } from "effect"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 
 /**
  * Where a pull-request webhook goes after the VCS layer has resolved its owning
@@ -62,7 +62,7 @@ export const pullRequestEventSinkFanout = <R>(
 						built,
 						({ name, sink }) =>
 							sink.onPullRequestEvent(orgId, job).pipe(
-								Effect.catchCause((cause) =>
+								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 									Effect.logError("[VCS] pull request event handler failed").pipe(
 										Effect.annotateLogs({
 											handler: name,

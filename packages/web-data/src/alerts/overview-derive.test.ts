@@ -3,13 +3,14 @@ import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { blindSpots, fireLanes, ruleConditionSummary, ruleHeadroom } from "./overview-derive"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 import type { DerivedRuleStatus } from "./rule-status"
 
 const decodeRule = Schema.decodeUnknownSync(AlertRuleDocument)
 const decodeIncident = Schema.decodeUnknownSync(AlertIncidentDocument)
 
-const NOW = Date.parse("2026-07-06T12:00:00.000Z")
+const NOW = parseEpochMs("2026-07-06T12:00:00.000Z")
 const HOUR = 60 * 60 * 1000
 const iso = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - msAgo))
 const RULE_ID = "00000000-0000-4000-8000-000000000000"

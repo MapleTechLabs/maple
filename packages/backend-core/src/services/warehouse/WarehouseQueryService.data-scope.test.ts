@@ -142,7 +142,10 @@ const limitedTenant = (namespaces?: ReadonlyArray<string>): TenantContext => ({
 	userId: USER,
 	roles: [],
 	permissions: limitedGrants,
-	...(namespaces === undefined ? undefined : { namespaces }),
+	...Option.match(Option.fromUndefinedOr(namespaces), {
+		onNone: () => undefined,
+		onSome: (namespaces) => ({ namespaces }),
+	}),
 	authMode: "clerk",
 })
 
@@ -159,7 +162,10 @@ const scopedSql = (sql: string, route?: "ingest") =>
 	rawCompiledQuery<Record<string, unknown>, "ingest" | undefined>({
 		sql,
 		tenantScope: "single-tenant",
-		...(route === undefined ? undefined : { route }),
+		...Option.match(Option.fromUndefinedOr(route), {
+			onNone: () => undefined,
+			onSome: (route) => ({ route }),
+		}),
 		reason: "test-fixture",
 		justification: "Synthetic SQL asserting routing, not a product query.",
 	})

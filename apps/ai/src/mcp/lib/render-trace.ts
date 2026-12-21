@@ -165,8 +165,14 @@ export function buildTraceOverview(input: TraceOverviewInput): Output {
 			...omitted,
 		})),
 		errorsOnly: input.options?.errorsOnly === true,
-		...(input.timestamp === undefined ? undefined : { timestamp: input.timestamp }),
-		...(input.scanned === undefined ? undefined : { scanned: input.scanned }),
+		...Option.match(Option.fromUndefinedOr(input.timestamp), {
+			onNone: () => undefined,
+			onSome: (timestamp) => ({ timestamp }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.scanned), {
+			onNone: () => undefined,
+			onSome: (scanned) => ({ scanned }),
+		}),
 		...(overview.truncated ? { rollup: rollupSpanNames(input.spans) } : undefined),
 		...(input.capped === true
 			? {
@@ -174,9 +180,10 @@ export function buildTraceOverview(input: TraceOverviewInput): Output {
 						readSpanCount: input.spanCount,
 						kept: input.keptHintWindow === true ? "hinted_window" : "earliest",
 						maxSpans: CH.SPAN_HIERARCHY_MAX_SPANS,
-						...(input.storedSpanCount === undefined
-							? undefined
-							: { storedSpanCount: input.storedSpanCount }),
+						...Option.match(Option.fromUndefinedOr(input.storedSpanCount), {
+							onNone: () => undefined,
+							onSome: (storedSpanCount) => ({ storedSpanCount }),
+						}),
 					},
 				}
 			: undefined),
@@ -198,7 +205,10 @@ export function buildTraceOverview(input: TraceOverviewInput): Output {
 					},
 				}
 			: undefined),
-		...(input.signalsRead === undefined ? undefined : { signalsRead: input.signalsRead }),
+		...Option.match(Option.fromUndefinedOr(input.signalsRead), {
+			onNone: () => undefined,
+			onSome: (signalsRead) => ({ signalsRead }),
+		}),
 		...(orphans > 0 ? { orphanSpanCount: orphans } : undefined),
 		// Every root shown names a parent that was not read: the trace's real root is not among them.
 		...(orphans > 0 && orphans === input.spans.length ? { rootMissing: true } : undefined),
@@ -494,10 +504,9 @@ export function renderTraceOverview(output: Output): ToolDoc {
 							{
 								trace_id: output.traceId,
 								span_id: focus.spanId,
-								timestamp:
-									focus.startTime === undefined
-										? undefined
-										: toSecondTimestamp(focus.startTime),
+								timestamp: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(focus.startTime), toSecondTimestamp),
+								),
 							},
 							focus.statusCode === "Error"
 								? "every attribute of the first error span"
@@ -514,8 +523,9 @@ export function renderTraceOverview(output: Output): ToolDoc {
 						{
 							trace_id: output.traceId,
 							span_id: span.spanId,
-							timestamp:
-								span.startTime === undefined ? undefined : toSecondTimestamp(span.startTime),
+							timestamp: Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(span.startTime), toSecondTimestamp),
+							),
 						},
 						"the exception event this span recorded, with its attributes",
 					),

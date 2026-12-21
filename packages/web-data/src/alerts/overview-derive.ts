@@ -13,6 +13,7 @@ import {
 import { anomalyScopeSummary, anomalySeverityLabel } from "./anomaly-rule"
 import { incidentGroup } from "./incident-timeline"
 import { type DerivedRuleStatus, needsAttention } from "./rule-status"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** The four mutually exclusive buckets the Rules tab filters by. */
@@ -250,8 +251,8 @@ export function fireLanes(
 		{ ruleName: string; signalType: AlertIncidentDocument["signalType"]; bars: FireBar[] }
 	>()
 	for (const incident of incidents) {
-		const start = Date.parse(incident.firstTriggeredAt)
-		const end = incident.resolvedAt === null ? range.max : Date.parse(incident.resolvedAt)
+		const start = parseEpochMs(incident.firstTriggeredAt)
+		const end = incident.resolvedAt === null ? range.max : parseEpochMs(incident.resolvedAt)
 		if (end < range.min || start > range.max) continue
 		const s = Num.divideUnsafe(Num.subtract(Num.ReducerMax.combine(start, range.min), range.min), span)
 		const e = Num.divideUnsafe(Num.subtract(Num.ReducerMin.combine(end, range.max), range.min), span)
@@ -293,8 +294,8 @@ export function ruleRibbon(
 	// Each incident paints only the cells it overlaps (±1 for float edges), so a row costs
 	// O(incidents + cells), not O(incidents × cells) timestamp parses.
 	for (const incident of incidents) {
-		const start = Date.parse(incident.firstTriggeredAt)
-		const end = incident.resolvedAt === null ? range.max : Date.parse(incident.resolvedAt)
+		const start = parseEpochMs(incident.firstTriggeredAt)
+		const end = incident.resolvedAt === null ? range.max : parseEpochMs(incident.resolvedAt)
 		const first = Num.ReducerMax.combine(
 			0,
 			Num.decrement(Math.floor(Num.divideUnsafe(Num.subtract(start, range.min), width))),

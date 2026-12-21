@@ -1,25 +1,36 @@
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Schema, String as Str } from "effect"
 import type { LoadFailure } from "../data/load-failure"
 import {
 	autoRetryMessage,
 	FAILURE_KIND_TINT,
 	type FailureKind,
+	failureCategory,
 	failureKind,
 	failureSentence,
+	formatRetryAfterSeconds,
 	networkAutoRetryProbes,
 	RETRY_SOON_ENDING,
+	retryAfterHint,
+	shouldAppendFallbackRecovery,
 } from "./error-state.helpers"
-import { Button } from "./Button"
+import { Button, LinkButton } from "./Button"
 import { EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./Empty"
 import { Icon } from "./Icon"
 
 // The error state (Effect UI): a failure's glyph, sentence and retry, drawn as `../ui/error-state`.
 // `onRetry` is the message the Try again button sends; a retryable failure also probes on its own.
 
-export { autoRetryMessage, failureKind, failureSentence, type FailureKind } from "./error-state.helpers"
+export {
+	autoRetryMessage,
+	failureCategory,
+	failureKind,
+	failureSentence,
+	type FailureCategory,
+	type FailureKind,
+} from "./error-state.helpers"
 
 export type ErrorStateOptions<M> = Readonly<{
 	failure: LoadFailure
@@ -46,8 +57,15 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 /** Network auto-retry on the element: each probe is the caller's retry message. */
 export const NetworkAutoRetry = Mount.makeStream(
 	"NetworkAutoRetry",
-	{ args: { retryKey: Schema.String } },
-	(_node: Element, { retryKey }) => networkAutoRetryProbes(retryKey, () => retryKey),
+	{
+		args: {
+			retryKey: Schema.String,
+			minDelayMs: Schema.optionalKey(Schema.Number),
+			retryAt: Schema.optionalKey(Schema.String),
+		},
+	},
+	(_node: Element, { retryKey, minDelayMs, retryAt }) =>
+		networkAutoRetryProbes(retryKey, () => retryKey, { minDelayMs, retryAt }),
 )
 
 const TickSvg = <M>(h: Html.H<M>, size: number) =>
@@ -130,31 +148,74 @@ const KindChip = <M>(h: Html.H<M>, kind: FailureKind, isRow: boolean) =>
 export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 	const { failure, onRetry, secondaryAction } = options
 	const heading = options.title ?? failure.title
-	const canRetry = onRetry !== undefined && (failure.recovery === "retry" || failure.recovery === "refresh")
+	const isRefreshRecovery = failure.recovery === "refresh"
+	const isStaleChunk = failure.code === "stale_chunk"
+	const canRetry = onRetry !== undefined && (failure.recovery === "retry" || isRefreshRecovery)
+	const usesPageReload = isRefreshRecovery && onRetry === undefined
+	const hasPrimaryAction = canRetry || usesPageReload
 	const isAutoRetrying = onRetry !== undefined && canRetry && failure.retryable
 	const ownMessage = options.message ?? failureSentence(failure)
-	const showsRetryButton = onRetry !== undefined && canRetry && options.hidesRetryButton !== true
+	const retryTimingHint = options.message === undefined ? retryAfterHint(failure) : undefined
+	const showsRetryButton = hasPrimaryAction && options.hidesRetryButton !== true
 	const variant = options.variant ?? "panel"
 	const fallbackRecovery =
-		!canRetry && variant !== "quiet" && secondaryAction === undefined && options.message === undefined
+		!hasPrimaryAction &&
+		variant !== "quiet" &&
+		secondaryAction === undefined &&
+		options.message === undefined &&
+		shouldAppendFallbackRecovery(failure)
 			? "Reload the page or try again in a moment."
 			: undefined
 	// An auto-retrying failure always says so, quietly, even beside a Try again button.
+	const autoRetryStatus =
+		failure.retry_after_seconds !== undefined && failure.retry_after_seconds > 0
+			? `Retrying automatically in ${formatRetryAfterSeconds(failure.retry_after_seconds)}…`
+			: Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(failure.retry_at),
+						(at) => `Retrying automatically after ${at}…`,
+					),
+				)
 	const message = isAutoRetrying
-		? autoRetryMessage(ownMessage, options.note)
+		? autoRetryStatus === undefined
+			? autoRetryMessage(ownMessage, options.note)
+			: Arr.join(
+					[
+						Str.replace(RETRY_SOON_ENDING, "")(ownMessage),
+						...(options.note === undefined ? [] : [options.note]),
+						autoRetryStatus,
+					],
+					" ",
+				)
 		: Arr.join(
 				[
 					canRetry ? Str.replace(RETRY_SOON_ENDING, "")(ownMessage) : ownMessage,
+					...(retryTimingHint === undefined ? [] : [retryTimingHint]),
 					...(fallbackRecovery === undefined ? [] : [fallbackRecovery]),
 					...(options.note === undefined ? [] : [options.note]),
 				],
 				" ",
 			)
+	const primaryLabel =
+		usesPageReload || (isStaleChunk && secondaryAction?.label !== "Reload page")
+			? "Reload page"
+			: "Try again"
 	// `className` styles the Try again button itself; `Retry`'s styles the button row.
-	const retryButtons = (variant: "ghost" | "outline", className?: string) =>
-		onRetry === undefined || !showsRetryButton
-			? []
-			: [Button(h, { size: "sm", variant, className }, ["Try again"]).on("click", onRetry)]
+	const retryButtons = (variant: "ghost" | "outline", className?: string) => {
+		if (!showsRetryButton) return []
+		if (onRetry !== undefined && canRetry) {
+			return [Button(h, { size: "sm", variant, className }, [primaryLabel]).on("click", onRetry)]
+		}
+		if (usesPageReload) {
+			return [
+				LinkButton(h, { size: "sm", variant, className, href: "" }, [primaryLabel]).attr(
+					"rel",
+					"external",
+				),
+			]
+		}
+		return []
+	}
 	// Drawn in the row's own variant, so it reads as a peer button beside Try again.
 	const secondary = (variant: "ghost" | "outline") =>
 		secondaryAction === undefined
@@ -171,14 +232,33 @@ export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 			? []
 			: [h.div.class(cn("flex flex-wrap items-center gap-2", className)).children(buttons)]
 	}
+	const category = failureCategory(failure)
 	const kind = options.kind ?? failureKind(failure)
+	const minDelayMs =
+		failure.retry_after_seconds !== undefined && failure.retry_after_seconds > 0
+			? Num.multiply(failure.retry_after_seconds, 1000)
+			: undefined
 	// The root `div` with the probes mounted when the failure retries on its own.
 	const root = (attributes: Readonly<Record<string, string | undefined>>) => {
-		const element = h.div.attrs({ ...attributes, "data-failure-kind": kind })
+		const element = h.div.attrs({
+			...attributes,
+			"data-failure-kind": kind,
+			"data-failure-category": category,
+		})
 		return onRetry === undefined || !isAutoRetrying
 			? element
 			: element.onMount(
-					NetworkAutoRetry({ retryKey: encodeJson(onRetry) }).pipe(Mount.map(() => onRetry)),
+					NetworkAutoRetry({
+						retryKey: encodeJson(onRetry),
+						...Option.match(Option.fromUndefinedOr(minDelayMs), {
+							onNone: () => undefined,
+							onSome: (value) => ({ minDelayMs: value }),
+						}),
+						...Option.match(Option.fromUndefinedOr(failure.retry_at), {
+							onNone: () => undefined,
+							onSome: (retryAt) => ({ retryAt }),
+						}),
+					}).pipe(Mount.map(() => onRetry)),
 				)
 	}
 	// A failure is an alert (assertive); the quiet variant is the `status` line.

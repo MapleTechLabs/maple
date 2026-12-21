@@ -85,6 +85,10 @@ export const MEMBERS_TAB_ENTRY: MembersTabModel = {
 const failed = { error: Schema.String }
 
 export const MembersTabMessage = UiSchema.TaggedEnum({
+	ClickedRetryOrg: {},
+	ClickedRetryMembers: {},
+	ClickedRetryInvitations: {},
+	ClickedRetryRoles: {},
 	ClickedLoadMoreMembers: {},
 	ClickedLoadMoreInvitations: {},
 	ClosedInvite: {},

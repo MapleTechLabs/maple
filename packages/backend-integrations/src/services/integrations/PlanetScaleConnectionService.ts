@@ -49,6 +49,7 @@ import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend-pla
 import { planetScaleWebhookSecretSlot } from "@maple/backend-platform/secret-slots"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
+import { encodePlainJson } from "@maple/backend-platform/json"
 import { Env } from "@maple/backend-platform/Env"
 import { readPlanetScaleApiBaseUrl } from "./planetscale/config"
 import { DiscoveryConfigSchema } from "./planetscale/discovery-config"
@@ -186,7 +187,6 @@ const toPersistenceError = makePersistenceErrorMapper(
 )
 
 const decodeUserIdSync = Schema.decodeUnknownSync(UserId)
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 const decodeStoredDiscoveryConfig = (row: ScrapeTargetRow) =>
 	Schema.decodeUnknownEffect(DiscoveryConfigSchema)(row.discoveryConfigJson).pipe(
@@ -512,16 +512,18 @@ export class PlanetScaleConnectionService extends Context.Service<
 						adoptable.id,
 						new UpdateScrapeTargetRequest({
 							...(!keepsToken ? { authType: "planetscale_oauth" } : undefined),
-							...(request.includeBranches !== undefined
-								? {
-										includeBranches: request.includeBranches,
-									}
-								: undefined),
-							...(request.excludeBranches !== undefined
-								? {
-										excludeBranches: request.excludeBranches,
-									}
-								: undefined),
+							...Option.match(Option.fromUndefinedOr(request.includeBranches), {
+								onNone: () => undefined,
+								onSome: (includeBranches) => ({
+									includeBranches,
+								}),
+							}),
+							...Option.match(Option.fromUndefinedOr(request.excludeBranches), {
+								onNone: () => undefined,
+								onSome: (excludeBranches) => ({
+									excludeBranches,
+								}),
+							}),
 							enabled: keepsToken,
 						}),
 						// The integration owns this row, so it writes past the
@@ -539,16 +541,18 @@ export class PlanetScaleConnectionService extends Context.Service<
 							targetType: "planetscale",
 							organization,
 							authType: "planetscale_oauth",
-							...(request.includeBranches !== undefined
-								? {
-										includeBranches: request.includeBranches,
-									}
-								: undefined),
-							...(request.excludeBranches !== undefined
-								? {
-										excludeBranches: request.excludeBranches,
-									}
-								: undefined),
+							...Option.match(Option.fromUndefinedOr(request.includeBranches), {
+								onNone: () => undefined,
+								onSome: (includeBranches) => ({
+									includeBranches,
+								}),
+							}),
+							...Option.match(Option.fromUndefinedOr(request.excludeBranches), {
+								onNone: () => undefined,
+								onSome: (excludeBranches) => ({
+									excludeBranches,
+								}),
+							}),
 							// Holds the branch filters for the metrics API poller; Prometheus
 							// discovery rejects the OAuth grant, so it never scrapes.
 							enabled: false,
@@ -794,10 +798,7 @@ export class PlanetScaleConnectionService extends Context.Service<
 					message: "The managed PlanetScale scrape target no longer exists",
 				})
 			}
-			const authCredentials = yield* encodeJson({ tokenId, tokenSecret: request.tokenSecret }).pipe(
-				// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
-				Effect.orDie,
-			)
+			const authCredentials = encodePlainJson({ tokenId, tokenSecret: request.tokenSecret })
 			yield* scrapeTargetsService.update(
 				orgId,
 				target.id,
@@ -857,8 +858,14 @@ export class PlanetScaleConnectionService extends Context.Service<
 			}
 			// Only the switches sent: a concurrent save of the other one keeps its value.
 			const set = {
-				...(request.metricsEnabled !== undefined && { metricsEnabled: request.metricsEnabled }),
-				...(request.eventsEnabled !== undefined && { eventsEnabled: request.eventsEnabled }),
+				...Option.match(Option.fromUndefinedOr(request.metricsEnabled), {
+					onNone: () => undefined,
+					onSome: (metricsEnabled) => ({ metricsEnabled }),
+				}),
+				...Option.match(Option.fromUndefinedOr(request.eventsEnabled), {
+					onNone: () => undefined,
+					onSome: (eventsEnabled) => ({ eventsEnabled }),
+				}),
 			}
 			if (Rec.isEmptyRecord<string, unknown>(set)) return yield* statusForConnection(orgId, connection)
 			const now = yield* Clock.currentTimeMillis

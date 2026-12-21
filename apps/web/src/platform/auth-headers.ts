@@ -17,13 +17,11 @@ const decodeBase64Url = (segment: string): string => {
 export const readJwtExpMs = (token: string): number | undefined => {
 	const segments = Str.split(".")(token)
 	if (segments.length !== 3 || segments[1] === undefined) return undefined
-	try {
-		const claims = Option.getOrUndefined(decodeJson(decodeBase64Url(segments[1])))
-		if (!Predicate.isObject(claims)) return undefined
-		const exp = claims.exp
-		return Predicate.isNumber(exp) && Number.isFinite(exp) ? Num.multiply(exp, 1000) : undefined
-	} catch {
-		// Not a JWT we can read: the caller treats the token as having no deadline.
-		return undefined
-	}
+	// Not a JWT we can read: the caller treats the token as having no deadline.
+	const claims = Option.getOrUndefined(
+		Option.flatMap(Option.liftThrowable(decodeBase64Url)(segments[1]), decodeJson),
+	)
+	if (!Predicate.isObject(claims)) return undefined
+	const exp = claims.exp
+	return Predicate.isNumber(exp) && Number.isFinite(exp) ? Num.multiply(exp, 1000) : undefined
 }

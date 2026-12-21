@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { loadDashboard } from "../lib/dashboard-mutations"
 import { stringifyJson } from "../lib/json"
@@ -28,9 +28,10 @@ export function registerGetDashboardTool(server: McpToolRegistrar) {
 				dashboard: {
 					id: dashboard.id,
 					name: dashboard.name,
-					...(dashboard.description === undefined
-						? undefined
-						: { description: dashboard.description }),
+					...Option.match(Option.fromUndefinedOr(dashboard.description), {
+						onNone: () => undefined,
+						onSome: (description) => ({ description }),
+					}),
 					// Always emit `tags` (even empty) so the JSON round-trips cleanly back through
 					// `update_dashboard`'s `dashboard_json` and the incremental widget tools.
 					tags: dashboard.tags ? [...dashboard.tags] : [],

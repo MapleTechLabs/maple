@@ -1,9 +1,11 @@
 /** An `email` destination's member picker (Effect UI), as `page/alerts/destination/email-fields-view`. */
 import type { Html } from "effect/ui/html"
 import { initialsFrom } from "@maple/ui/lib/initials"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Combobox, inputId } from "@maple/views/kit/Combobox"
 import { ComboboxChipsView } from "@maple/views/kit/ComboboxView"
 import { AvatarFallback } from "@maple/views/kit/Display"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Field, FieldDescription, FieldError, type FieldIds, FieldLabel } from "@maple/views/kit/Field"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -82,48 +84,58 @@ export type EmailFieldsInputs = Readonly<{
 export const EmailFields = (h: H, { members, form, query }: EmailFieldsInputs) => {
 	const isTooMany = form.memberUserIds.length > MAX_EMAIL_MEMBER_RECIPIENTS
 	const isLoaded = !AsyncResult.isInitial(members) && !members.waiting
+	const isFailed = AsyncResult.isFailure(members) && Option.isNone(AsyncResult.value(members))
 	const options = memberOptionsOf(Option.getOrElse(AsyncResult.value(members), () => []))
 	const byId = new Map(Arr.map(options, (option) => [option.userId, option] as const))
 	const items = visibleMemberIds(options, query)
 	return Field(h, { className: "items-stretch gap-1.5", state: IDLE }).children(
 		FieldLabel(h, { ids: IDS, className: "text-xs", state: IDLE }).children("Recipients"),
-		Combobox(h, {
-			key: MEMBER_COMBOBOX_ID,
-			props: {
-				id: MEMBER_COMBOBOX_ID,
-				mode: "multiple",
-				items,
-				selected: form.memberUserIds,
-				isUnfiltered: true,
-			},
-			onEmit: (event) =>
-				event._tag === "ChangedSelection"
-					? Msg.ChangedMembers({ selected: event.selected })
-					: event._tag === "ChangedInput"
-						? Msg.TypedMember({ value: event.value })
-						: undefined,
-			view: (combobox) =>
-				h.div.class("contents").children(
-					ComboboxChipsView(h, combobox, {
+		isFailed
+			? ErrorState(h, {
+					variant: "inline",
+					failure: toLoadFailure(members.cause),
+					title: "Couldn't load workspace members",
+					message: Option.getOrUndefined(AsyncResult.error(members)),
+					onRetry: Msg.ClickedRetryMembers(),
+				})
+			: Combobox(h, {
+					key: MEMBER_COMBOBOX_ID,
+					props: {
+						id: MEMBER_COMBOBOX_ID,
+						mode: "multiple",
 						items,
-						ariaLabelledBy: IDS.label,
-						placeholder: form.memberUserIds.length === 0 ? "Select members…" : "Add member…",
-						// Filtered here: Empty shows only when nothing matched (`not-empty:p-2`).
-						emptyText:
-							items.length === 0
-								? isLoaded
-									? query === ""
-										? "No members in this workspace"
-										: `No members match "${query}"`
-									: "Loading members…"
-								: "",
+						selected: form.memberUserIds,
 						isUnfiltered: true,
-						chipLeading: (value) => Avatar(h, byId.get(value)),
-						chipLabel: (value) => byId.get(value)?.label ?? value,
-						renderItem: (value) => MemberItem(h, byId.get(value), value),
-					}),
-				),
-		}),
+					},
+					onEmit: (event) =>
+						event._tag === "ChangedSelection"
+							? Msg.ChangedMembers({ selected: event.selected })
+							: event._tag === "ChangedInput"
+								? Msg.TypedMember({ value: event.value })
+								: undefined,
+					view: (combobox) =>
+						h.div.class("contents").children(
+							ComboboxChipsView(h, combobox, {
+								items,
+								ariaLabelledBy: IDS.label,
+								placeholder:
+									form.memberUserIds.length === 0 ? "Select members…" : "Add member…",
+								// Filtered here: Empty shows only when nothing matched (`not-empty:p-2`).
+								emptyText:
+									items.length === 0
+										? isLoaded
+											? query === ""
+												? "No members in this workspace"
+												: `No members match "${query}"`
+											: "Loading members…"
+										: "",
+								isUnfiltered: true,
+								chipLeading: (value) => Avatar(h, byId.get(value)),
+								chipLabel: (value) => byId.get(value)?.label ?? value,
+								renderItem: (value) => MemberItem(h, byId.get(value), value),
+							}),
+						),
+				}),
 		FieldDescription(h, { ids: IDS, className: "text-2xs", state: IDLE }).children(
 			`Alert emails go to the selected workspace members (up to ${MAX_EMAIL_MEMBER_RECIPIENTS}).`,
 		),

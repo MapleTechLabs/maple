@@ -9,7 +9,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync, readFileSync, unlinkSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
-import { DateTime, Effect, Schema, SchemaGetter, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Option, Schema, SchemaGetter, Array as Arr, String as Str } from "effect"
 import { CHDB_VERSION } from "./version"
 import { Digest64, Fingerprint16, IsoOrUnknown } from "./identity-schema"
 import {
@@ -241,7 +241,7 @@ const StoreMarkerV2Schema = Schema.Struct({
 	maple: LenientProvenance,
 	createdAt: LenientProvenance.check(
 		Schema.makeFilter((value: string) =>
-			value === "unknown" || Number.isFinite(Date.parse(value))
+			value === "unknown" || Option.isSome(DateTime.make(value))
 				? undefined
 				: "marker createdAt is invalid",
 		),
@@ -266,7 +266,7 @@ const StoreMarkerV1Schema = Schema.Struct({
 	maple: LenientProvenance,
 	createdAt: LenientProvenance.check(
 		Schema.makeFilter((value: string) =>
-			value === "unknown" || Number.isFinite(Date.parse(value))
+			value === "unknown" || Option.isSome(DateTime.make(value))
 				? undefined
 				: "marker createdAt is invalid",
 		),
@@ -421,12 +421,22 @@ export const ensureStoreMarkerDurable = (
 					schemaVersion: identity.version,
 					schemaDigest: identity.digest,
 					createdAt: existing?.createdAt !== undefined ? existing.createdAt : now,
-					...(existing?.maple === undefined ? undefined : { createdByMaple: existing.maple }),
-					...(storeId === undefined ? undefined : { storeId }),
-					...(options.activation === undefined ? undefined : { activation: options.activation }),
-					...(options.lastMigration === undefined
-						? undefined
-						: { lastMigration: options.lastMigration }),
+					...Option.match(Option.fromUndefinedOr(existing?.maple), {
+						onNone: () => undefined,
+						onSome: (maple) => ({ createdByMaple: maple }),
+					}),
+					...Option.match(Option.fromUndefinedOr(storeId), {
+						onNone: () => undefined,
+						onSome: (storeId) => ({ storeId }),
+					}),
+					...Option.match(Option.fromUndefinedOr(options.activation), {
+						onNone: () => undefined,
+						onSome: (activation) => ({ activation }),
+					}),
+					...Option.match(Option.fromUndefinedOr(options.lastMigration), {
+						onNone: () => undefined,
+						onSome: (lastMigration) => ({ lastMigration }),
+					}),
 				}),
 			catch: (cause) => new StoreMarkerError({ dataDir, message: describeError(cause) }),
 		})

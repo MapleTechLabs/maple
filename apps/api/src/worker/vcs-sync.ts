@@ -5,6 +5,7 @@
 import type { Message } from "@cloudflare/workers-types"
 import { Effect, Layer, Array as Arr } from "effect"
 import { HttpServerResponse } from "effect/http"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import type { VcsSyncIsolateCaches } from "@maple/backend-vcs/vcs-sync-isolate-caches"
 import type { ApiPortsLayer } from "./bindings"
 import { runEvent } from "./events"
@@ -79,7 +80,7 @@ export const serveVcsSyncBatch = <E>(
 		Effect.flatMap(({ messages, placement }) =>
 			run(messages, placement).pipe(
 				Effect.map((outcomes) => HttpServerResponse.jsonUnsafe({ outcomes })),
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logError("Placed VCS sync batch failed", cause).pipe(
 						Effect.as(HttpServerResponse.empty({ status: 500 })),
 					),

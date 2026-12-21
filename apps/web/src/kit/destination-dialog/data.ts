@@ -5,6 +5,7 @@ import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema } from "effect"
 import { listChatConnectors } from "../../pages/alerts/model/shared/commands"
+import { ListOrgMembers } from "../../queries/oncall"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../platform/api-clients"
 
 /** Every read of the chat connectors; a connect attempt re-reads it. */
@@ -139,6 +140,14 @@ export class RefreshLinear extends Command.Service<RefreshLinear>()("destination
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+/** Reads the org's members again after a failure. */
+export class RefreshOrgMembers extends Command.Service<RefreshOrgMembers>()(
+	"destinationDialog/RefreshOrgMembers",
+	{ invalidates: () => [ListOrgMembers] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 export const destinationDataLayers = [
 	ListChatConnectors.layer,
 	ListChatChannels.layer,
@@ -147,4 +156,5 @@ export const destinationDataLayers = [
 	RefreshChatConnectors.layer,
 	RefreshChatChannels.layer,
 	RefreshLinear.layer,
+	RefreshOrgMembers.layer,
 ] as const

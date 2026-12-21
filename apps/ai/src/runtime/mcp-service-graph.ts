@@ -43,19 +43,16 @@ export const InvestigationServicesLive = Layer.mergeAll(
 	// The turn resolves its own actor before the run: a connector turn acts as the linked Maple
 	// user under their current roles, or as the connector's agent when nobody is linked.
 	ErrorActorsService.layer,
-	OrgMembershipService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive))),
-	InvestigationService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, InvestigationAlertHooksLive))),
+	OrgMembershipService.layer,
+	InvestigationService.layer.pipe(Layer.provide(InvestigationAlertHooksLive)),
 	// The review reads production telemetry through the warehouse, which caches at the edge.
-	PrReviewService.layer.pipe(
-		Layer.provide(Layer.mergeAll(Env.layer, GithubAppSecretsLive, EdgeCacheServiceLive)),
-	),
-	PrReviewConversationService.layer.pipe(
-		Layer.provide(Layer.mergeAll(Env.layer, GithubAppSecretsLive, EdgeCacheServiceLive)),
+	Layer.mergeAll(PrReviewService.layer, PrReviewConversationService.layer).pipe(
+		Layer.provide(GithubAppSecretsLive),
 	),
 	// The org's own OpenRouter key, when it holds the add-on; the add-on check reads the cached customer.
-	OrgOpenRouterKeyService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive))),
+	OrgOpenRouterKeyService.layer,
 	// Which org pays for the turn: a member org's AI credits are its billing org's.
-	BillingCustomerResolver.layer.pipe(Layer.provide(EdgeCacheServiceLive)),
+	BillingCustomerResolver.layer,
 	// Whether the paying org may spend AI credits on the turn at all, checked before the model runs.
-	AiCredits.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive))),
-)
+	AiCredits.layer,
+).pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive)))

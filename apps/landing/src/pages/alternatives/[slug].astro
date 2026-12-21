@@ -8,35 +8,35 @@
  * explained, the vendor gets a "when to stay" section, and every price links
  * to a dated source. No review or rating markup: we have no reviews to mark up.
  */
-import * as m from "../../paraglide/messages.js";
-import { alternativesBySlug, alternativesPages } from "../../lib/alternatives";
-import { comparePath, competitorBySlug } from "../../lib/competitors";
-import Layout from "../../layouts/Layout.astro";
-import FAQ from "../../components/FAQ.astro";
-import Footer from "../../components/Footer.astro";
-import Nav from "../../components/Nav.astro";
-import SeoHead from "../../components/SeoHead.astro";
-import CrossLinks from "../../components/page/CrossLinks.astro";
-import CostGuideLinks from "../../components/CostGuideLinks.astro";
-import PageCta from "../../components/page/PageCta.astro";
-import PageHero from "../../components/page/PageHero.astro";
-import ProductBand from "../../components/marketing/ProductBand.astro";
-import ProductFrame from "../../components/marketing/ProductFrame.astro";
+import * as m from "../../paraglide/messages.js"
+import { alternativesBySlug, alternativesPages } from "../../lib/alternatives"
+import { comparePath, competitorBySlug } from "../../lib/competitors"
+import Layout from "../../layouts/Layout.astro"
+import FAQ from "../../components/FAQ.astro"
+import Footer from "../../components/Footer.astro"
+import Nav from "../../components/Nav.astro"
+import SeoHead from "../../components/SeoHead.astro"
+import CrossLinks from "../../components/page/CrossLinks.astro"
+import CostGuideLinks from "../../components/CostGuideLinks.astro"
+import PageCta from "../../components/page/PageCta.astro"
+import PageHero from "../../components/page/PageHero.astro"
+import ProductBand from "../../components/marketing/ProductBand.astro"
+import ProductFrame from "../../components/marketing/ProductFrame.astro"
 
-export const getStaticPaths = () => alternativesPages.map((page) => ({ params: { slug: page.slug } }));
+export const getStaticPaths = () => alternativesPages.map((page) => ({ params: { slug: page.slug } }))
 
-const page = alternativesBySlug(Astro.params.slug!);
-if (!page) throw new Error(`alternatives: unknown slug "${Astro.params.slug}"`);
+const page = Astro.params.slug ? alternativesBySlug(Astro.params.slug) : undefined
+if (!page) throw new Error(`alternatives: unknown slug "${Astro.params.slug}"`)
 
-const siteUrl = Astro.site?.toString().replace(/\/$/, "") ?? "https://maple.dev";
-const pageUrl = new URL(Astro.url.pathname, siteUrl).href;
+const siteUrl = Astro.site?.toString().replace(/\/$/, "") ?? "https://maple.dev"
+const pageUrl = new URL(Astro.url.pathname, siteUrl).href
 
 const monthLabel = (iso: string) =>
 	new Date(`${iso.slice(0, 7)}-15T00:00:00Z`).toLocaleDateString("en-US", {
 		month: "long",
 		year: "numeric",
 		timeZone: "UTC",
-	});
+	})
 
 const itemListJsonLd = {
 	"@context": "https://schema.org",
@@ -50,30 +50,32 @@ const itemListJsonLd = {
 		name: alt.name,
 		url: alt.url,
 	})),
-};
+}
 
 // The entries sit two to a row from lg, which halves the longest run of text on the page. Maple's
 // carries product frames and takes a full row; so does the last entry when it would sit alone.
-const others = page.alternatives.filter((alt) => !alt.ours);
+const others = page.alternatives.filter((alt) => !alt.ours)
 const fullRow = new Set([
 	...page.alternatives.filter((alt) => alt.ours).map((alt) => alt.id),
 	...(others.length % 2 === 1 ? others.slice(-1).map((alt) => alt.id) : []),
-]);
+])
 
 // The full Maple vs X breakdown for every listed tool that has one.
 const crossLinks = page.alternatives.flatMap((alt) => {
-	const competitor = alt.compareSlug ? competitorBySlug(alt.compareSlug) : undefined;
+	const competitor = alt.compareSlug ? competitorBySlug(alt.compareSlug) : undefined
 	return competitor
 		? [
 				{
 					href: comparePath("en", competitor.slug),
 					name: competitor.navLabel(),
 					mark: competitor.mark,
-					desc: alt.ours ? `Every difference from ${page.vendor}, including where ${page.vendor} is ahead.` : competitor.navDesc(),
+					desc: alt.ours
+						? `Every difference from ${page.vendor}, including where ${page.vendor} is ahead.`
+						: competitor.navDesc(),
 				},
 			]
-		: [];
-});
+		: []
+})
 ---
 
 <Layout
@@ -101,76 +103,93 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 			{ label: `${page.vendor} alternatives` },
 		]}
 	>
-		<ProductFrame slot="aside" surface="trace" caption="Maple, the first entry below: a trace on its waterfall view." />
+		<ProductFrame
+			slot="aside"
+			surface="trace"
+			caption="Maple, the first entry below: a trace on its waterfall view."
+		/>
 	</PageHero>
 
 	<section class="border-t border-border bg-bg">
 		<div class="shell py-14 md:py-20">
 			<p class="max-w-[68ch] text-[13px] leading-relaxed text-fg-muted md:text-sm">{page.disclosure}</p>
-			<p class="mt-4 max-w-[68ch] text-[13px] leading-relaxed text-fg-muted md:text-sm">{page.method}</p>
+			<p class="mt-4 max-w-[68ch] text-[13px] leading-relaxed text-fg-muted md:text-sm">
+				{page.method}
+			</p>
 			<p class="mt-4 text-[11px] text-fg-muted">
 				Updated <time datetime={page.updated}>{monthLabel(page.updated)}</time>
 			</p>
 
-			<h2
-				class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
-			>
+			<h2 class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
 				Which {page.vendor} alternative fits your team?
 			</h2>
 			<dl class="mt-8 max-w-4xl border-t border-border">
-				{
-					page.quickAnswer.map((row) => (
-						<div class="grid gap-1 border-b border-border py-4 md:grid-cols-[18rem_1fr] md:gap-6">
-							<dt class="text-[13px] text-fg-muted">{row.team}</dt>
-							<dd class="text-[13px] leading-relaxed text-fg-muted md:text-sm">
-								<span class="font-medium text-fg">{row.pick}.</span> {row.why}
-							</dd>
-						</div>
-					))
-				}
+				{page.quickAnswer.map((row) => (
+					<div class="grid gap-1 border-b border-border py-4 md:grid-cols-[18rem_1fr] md:gap-6">
+						<dt class="text-[13px] text-fg-muted">{row.team}</dt>
+						<dd class="text-[13px] leading-relaxed text-fg-muted md:text-sm">
+							<span class="font-medium text-fg">{row.pick}.</span> {row.why}
+						</dd>
+					</div>
+				))}
 			</dl>
 
-			<h2
-				class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
-			>
+			<h2 class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
 				How do {page.vendor} alternatives compare?
 			</h2>
 			<div class="mt-8 overflow-x-auto rounded-xl border border-border">
 				<table class="w-full min-w-[760px] border-collapse text-left text-[13px]">
-					<caption class="sr-only">{page.vendor} and {page.alternatives.length} alternatives by price, license and {page.keyColumn}</caption>
+					<caption class="sr-only">
+						{page.vendor} and {page.alternatives.length} alternatives by price, license and{" "}
+						{page.keyColumn}
+					</caption>
 					<thead class="bg-bg-deep text-[10px] uppercase tracking-overline text-fg-muted">
 						<tr>
-							<th scope="col" class="px-4 py-3 font-medium">Tool</th>
-							<th scope="col" class="px-4 py-3 font-medium">Pick it if</th>
-							<th scope="col" class="px-4 py-3 font-medium">Pricing</th>
-							<th scope="col" class="px-4 py-3 font-medium">License</th>
-							<th scope="col" class="px-4 py-3 font-medium">{page.keyColumn}</th>
+							<th scope="col" class="px-4 py-3 font-medium">
+								Tool
+							</th>
+							<th scope="col" class="px-4 py-3 font-medium">
+								Pick it if
+							</th>
+							<th scope="col" class="px-4 py-3 font-medium">
+								Pricing
+							</th>
+							<th scope="col" class="px-4 py-3 font-medium">
+								License
+							</th>
+							<th scope="col" class="px-4 py-3 font-medium">
+								{page.keyColumn}
+							</th>
 						</tr>
 					</thead>
 					<tbody>
 						<tr class="border-t border-border bg-bg-deep/60 align-top">
-							<th scope="row" class="px-4 py-3 font-medium text-fg-muted">{page.baseline.name}</th>
+							<th scope="row" class="px-4 py-3 font-medium text-fg-muted">
+								{page.baseline.name}
+							</th>
 							<td class="px-4 py-3 text-fg-muted">The tool you are replacing</td>
 							<td class="px-4 py-3 text-fg-muted">{page.baseline.pricing}</td>
 							<td class="px-4 py-3 text-fg-muted">{page.baseline.openSource}</td>
 							<td class="px-4 py-3 text-fg-muted">{page.baseline.keyFact}</td>
 						</tr>
-						{
-							page.alternatives.map((alt) => (
-								<tr class="border-t border-border align-top">
-									<th scope="row" class="px-4 py-3 font-medium text-fg">
-										<a href={`#${alt.id}`} class="underline-offset-2 hover:underline">
-											{alt.name}
-										</a>
-										{alt.ours && <span class="ml-1.5 text-[11px] font-normal text-fg-muted">(ours)</span>}
-									</th>
-									<td class="px-4 py-3 text-fg-muted">{alt.pickIf}</td>
-									<td class="px-4 py-3 text-fg-muted">{alt.pricing}</td>
-									<td class="px-4 py-3 text-fg-muted">{alt.openSource}</td>
-									<td class="px-4 py-3 text-fg-muted">{alt.keyFact}</td>
-								</tr>
-							))
-						}
+						{page.alternatives.map((alt) => (
+							<tr class="border-t border-border align-top">
+								<th scope="row" class="px-4 py-3 font-medium text-fg">
+									<a href={`#${alt.id}`} class="underline-offset-2 hover:underline">
+										{alt.name}
+									</a>
+									{alt.ours && (
+										<span class="ml-1.5 text-[11px] font-normal text-fg-muted">
+											(ours)
+										</span>
+									)}
+								</th>
+								<td class="px-4 py-3 text-fg-muted">{alt.pickIf}</td>
+								<td class="px-4 py-3 text-fg-muted">{alt.pricing}</td>
+								<td class="px-4 py-3 text-fg-muted">{alt.openSource}</td>
+								<td class="px-4 py-3 text-fg-muted">{alt.keyFact}</td>
+							</tr>
+						))}
 					</tbody>
 				</table>
 			</div>
@@ -180,67 +199,90 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 	<section class="bg-bg-deep">
 		<div class="shell py-16 md:py-24">
 			<div class="grid gap-px overflow-hidden rounded-xl border border-border bg-border lg:grid-cols-2">
-				{
-					page.alternatives.map((alt) => (
-						<article id={alt.id} class:list={["scroll-mt-28 bg-bg p-6 md:p-8", fullRow.has(alt.id) && "lg:col-span-2"]}>
-							<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-								<h2 class="font-display text-xl font-medium text-fg md:text-2xl">{alt.name}</h2>
-								{alt.ours && <span class="text-[11px] text-fg-muted">Built by us</span>}
+				{page.alternatives.map((alt) => (
+					<article
+						id={alt.id}
+						class:list={["scroll-mt-28 bg-bg p-6 md:p-8", fullRow.has(alt.id) && "lg:col-span-2"]}
+					>
+						<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+							<h2 class="font-display text-xl font-medium text-fg md:text-2xl">{alt.name}</h2>
+							{alt.ours && <span class="text-[11px] text-fg-muted">Built by us</span>}
+						</div>
+						<p class="mt-2 text-[13px] text-fg">Pick it if: {alt.pickIf}</p>
+						<p class="mt-4 max-w-[68ch] text-[13px] leading-relaxed text-fg-muted md:text-sm">
+							{alt.summary}
+						</p>
+
+						<div class="mt-6 grid gap-6 sm:grid-cols-2">
+							<div>
+								<h3 class="mb-2 text-[10px] font-medium uppercase tracking-overline text-fg-muted">
+									Strengths
+								</h3>
+								<ul class="space-y-1.5">
+									{alt.pros.map((pro) => (
+										<li class="flex gap-2 text-[13px] text-fg-muted">
+											<span class="text-fg">+</span>
+											<span>{pro}</span>
+										</li>
+									))}
+								</ul>
 							</div>
-							<p class="mt-2 text-[13px] text-fg">Pick it if: {alt.pickIf}</p>
-							<p class="mt-4 max-w-[68ch] text-[13px] leading-relaxed text-fg-muted md:text-sm">{alt.summary}</p>
-
-							<div class="mt-6 grid gap-6 sm:grid-cols-2">
-								<div>
-									<h3 class="mb-2 text-[10px] font-medium uppercase tracking-overline text-fg-muted">Strengths</h3>
-									<ul class="space-y-1.5">
-										{alt.pros.map((pro) => (
-											<li class="flex gap-2 text-[13px] text-fg-muted">
-												<span class="text-fg">+</span>
-												<span>{pro}</span>
-											</li>
-										))}
-									</ul>
-								</div>
-								<div>
-									<h3 class="mb-2 text-[10px] font-medium uppercase tracking-overline text-fg-muted">Trade-offs</h3>
-									<ul class="space-y-1.5">
-										{alt.cons.map((con) => (
-											<li class="flex gap-2 text-[13px] text-fg-muted">
-												<span>-</span>
-												<span>{con}</span>
-											</li>
-										))}
-									</ul>
-								</div>
+							<div>
+								<h3 class="mb-2 text-[10px] font-medium uppercase tracking-overline text-fg-muted">
+									Trade-offs
+								</h3>
+								<ul class="space-y-1.5">
+									{alt.cons.map((con) => (
+										<li class="flex gap-2 text-[13px] text-fg-muted">
+											<span>-</span>
+											<span>{con}</span>
+										</li>
+									))}
+								</ul>
 							</div>
+						</div>
 
-							{alt.ours && (
-								<div class="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
-									<ProductFrame surface="logs" height="min(31rem, 100vw)" caption="The log stream in Maple." />
-									<ProductFrame surface="agent" caption="An agent session over Maple's MCP server." />
-								</div>
-							)}
+						{alt.ours && (
+							<div class="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
+								<ProductFrame
+									surface="logs"
+									height="min(31rem, 100vw)"
+									caption="The log stream in Maple."
+								/>
+								<ProductFrame
+									surface="agent"
+									caption="An agent session over Maple's MCP server."
+								/>
+							</div>
+						)}
 
-							<p class="mt-6 text-[12px] text-fg-muted">
-								{alt.pricing} · {alt.openSource}
-							</p>
-							<div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-								<a href={alt.url} rel="noopener noreferrer" target="_blank" class="text-fg hover:underline">
-									{alt.url.replace(/^https:\/\/(www\.)?/, "")} ↗
+						<p class="mt-6 text-[12px] text-fg-muted">
+							{alt.pricing} · {alt.openSource}
+						</p>
+						<div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+							<a
+								href={alt.url}
+								rel="noopener noreferrer"
+								target="_blank"
+								class="text-fg hover:underline"
+							>
+								{alt.url.replace(/^https:\/\/(www\.)?/, "")} ↗
+							</a>
+							{alt.compareSlug && (
+								<a
+									href={comparePath("en", alt.compareSlug)}
+									class="text-fg-muted hover:text-fg"
+								>
+									{alt.compareSlug === page.slug
+										? `Maple vs ${page.vendor} in detail`
+										: (competitorBySlug(alt.compareSlug)?.navLabel() ??
+											`Maple vs ${alt.name}`)}{" "}
+									→
 								</a>
-								{alt.compareSlug && (
-									<a href={comparePath("en", alt.compareSlug)} class="text-fg-muted hover:text-fg">
-										{alt.compareSlug === page.slug
-											? `Maple vs ${page.vendor} in detail`
-											: (competitorBySlug(alt.compareSlug)?.navLabel() ?? `Maple vs ${alt.name}`)}{" "}
-										→
-									</a>
-								)}
-							</div>
-						</article>
-					))
-				}
+							)}
+						</div>
+					</article>
+				))}
 			</div>
 		</div>
 	</section>
@@ -257,14 +299,14 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 	<section class="border-t border-border bg-bg">
 		<div class="shell py-16 md:py-24">
 			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">Before you switch</p>
-			<h2
-				class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
-			>
+			<h2 class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
 				When to stay on {page.vendor}
 			</h2>
 			<ul class="mt-8 max-w-3xl border-t border-border">
 				{page.stayIf.map((reason) => (
-					<li class="border-b border-border py-4 text-[13px] leading-relaxed text-fg-muted md:text-sm">{reason}</li>
+					<li class="border-b border-border py-4 text-[13px] leading-relaxed text-fg-muted md:text-sm">
+						{reason}
+					</li>
 				))}
 			</ul>
 		</div>
@@ -276,36 +318,34 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 
 	<section id="sources" class="scroll-mt-28 border-t border-border bg-bg">
 		<div class="shell py-14 md:py-20">
-			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cmp_sources_eyebrow()}</p>
-			<h2
-				class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
-			>
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
+				{m.cmp_sources_eyebrow()}
+			</p>
+			<h2 class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
 				Where the vendor facts come from
 			</h2>
 			<p class="mt-4 max-w-[62ch] text-[13px] leading-relaxed text-fg-muted">
-				Prices link to each vendor's own pricing page, with the month we last checked it. Every other claim
-				repeats a row on the matching Maple vs page, where it carries its own source, or comes from a vendor
-				page listed here. If something is out of date, tell us and we will fix it.
+				Prices link to each vendor's own pricing page, with the month we last checked it. Every other
+				claim repeats a row on the matching Maple vs page, where it carries its own source, or comes
+				from a vendor page listed here. If something is out of date, tell us and we will fix it.
 			</p>
 			<ol class="mt-8 max-w-3xl border-t border-border">
-				{
-					page.sources.map((source, i) => (
-						<li class="grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-x-4 border-b border-border py-3 text-[13px]">
-							<span class="font-mono text-[11px] tabular-nums text-fg-muted">{i + 1}</span>
-							<a
-								href={source.url}
-								rel="noopener noreferrer nofollow"
-								target="_blank"
-								class="min-w-0 truncate text-fg underline-offset-2 hover:underline"
-							>
-								{source.label}
-							</a>
-							<span class="whitespace-nowrap text-[11px] text-fg-muted">
-								{m.cmp_sources_checked({ date: monthLabel(source.checked) })}
-							</span>
-						</li>
-					))
-				}
+				{page.sources.map((source, i) => (
+					<li class="grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-x-4 border-b border-border py-3 text-[13px]">
+						<span class="font-mono text-[11px] tabular-nums text-fg-muted">{i + 1}</span>
+						<a
+							href={source.url}
+							rel="noopener noreferrer nofollow"
+							target="_blank"
+							class="min-w-0 truncate text-fg underline-offset-2 hover:underline"
+						>
+							{source.label}
+						</a>
+						<span class="whitespace-nowrap text-[11px] text-fg-muted">
+							{m.cmp_sources_checked({ date: monthLabel(source.checked) })}
+						</span>
+					</li>
+				))}
 			</ol>
 		</div>
 	</section>
@@ -313,7 +353,12 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 	<CrossLinks eyebrow={m.cmp_related_eyebrow()} title="Every comparison in full" links={crossLinks} />
 
 	<CostGuideLinks slug={page.slug} />
-	<PageCta title={m.cmp_cta_title()} lede={m.cmp_cta_lede()} artwork="/art/maple-compare-panorama.webp" artworkAlt="Engraving of a long Roman aqueduct crossing a valley" />
+	<PageCta
+		title={m.cmp_cta_title()}
+		lede={m.cmp_cta_lede()}
+		artwork="/art/maple-compare-panorama.webp"
+		artworkAlt="Engraving of a long Roman aqueduct crossing a valley"
+	/>
 
 	<Footer />
 </Layout>

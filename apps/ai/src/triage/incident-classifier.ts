@@ -150,7 +150,10 @@ export const classifyIncident = Effect.fn("IncidentClassifier.classifyIncident")
 		severity: answers.severity.label,
 		severityConfidence: clamp(severityConfidence),
 		userImpact: clamp(answers.userImpact.probability),
-		...(matchedPrior === undefined ? undefined : { matchedPrior }),
+		...Option.match(Option.fromUndefinedOr(matchedPrior), {
+			onNone: () => undefined,
+			onSome: (matchedPrior) => ({ matchedPrior }),
+		}),
 		model: options.model,
 	})
 })

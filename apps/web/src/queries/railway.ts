@@ -8,7 +8,10 @@ import { getRailwayServices, getRailwayServiceTimeseries } from "@maple/web-data
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { Array as Arr, Effect, Schema } from "effect"
 import { TracedService } from "../pages/infra-integrations/model/kit/traced"
-import { RailwayServiceRow, RailwayServiceTimeseriesRow } from "../pages/infra-integrations/model/railway/model"
+import {
+	RailwayServiceRow,
+	RailwayServiceTimeseriesRow,
+} from "../pages/infra-integrations/model/railway/model"
 import { IntegrationStatusTag } from "./integrations"
 import { warehouseRead, WindowFields } from "./warehouse"
 
@@ -28,7 +31,6 @@ export class RefreshRailwayStatus extends Command.Service<RefreshRailwayStatus>(
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
-
 
 export class ListRailwayServices extends Query.Service<ListRailwayServices>()("maple/ListRailwayServices", {
 	args: WindowFields,

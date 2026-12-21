@@ -11,10 +11,17 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { ClerkActionError, type ClerkExternalAccountResource } from "../../../platform/clerk"
-import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
-import { AccountUserTag, failureToasts, ReadAccountUser, successToast, userOf } from "./shared"
+import {
+	accountUserFallback,
+	AccountUserTag,
+	failureToasts,
+	ReadAccountUser,
+	RetryAccountUser,
+	successToast,
+	userOf,
+} from "./shared"
 import type { AccountUser } from "./user"
 
 export const ProviderId = Schema.Literals(["google", "github"])
@@ -49,6 +56,7 @@ export type ConnectionsModel = typeof ConnectionsModel.Type
 export const CONNECTIONS_ENTRY: ConnectionsModel = { busy: null, removing: null, isRemoveOpen: false }
 
 export const ConnectionsMessage = UiSchema.TaggedEnum({
+	ClickedRetryUser: {},
 	ClickedConnect: { provider: ProviderId },
 	ClickedRetry: { provider: ProviderId, accountId: Schema.String },
 	/** `null` redirect: the provider gave no consent URL. */
@@ -253,6 +261,7 @@ const Loaded = (h: H, model: ConnectionsModel, user: AccountUser) => {
 export const connectionsTabImpl: Impl = {
 	init: ($) => $.set(CONNECTIONS_ENTRY),
 	update: {
+		ClickedRetryUser: ($) => $.run(RetryAccountUser.make({})),
 		ClickedConnect: ($, { provider }) =>
 			$.model.busy !== null
 				? $.model
@@ -290,7 +299,9 @@ export const connectionsTabImpl: Impl = {
 	},
 	view: (h, model) => {
 		const user = userOf(h.queries)
-		return user === null ? AccountSectionSkeleton(h) : Loaded(h, model, user)
+		return user === null
+			? accountUserFallback(h, h.queries, Msg.ClickedRetryUser())
+			: Loaded(h, model, user)
 	},
 }
 

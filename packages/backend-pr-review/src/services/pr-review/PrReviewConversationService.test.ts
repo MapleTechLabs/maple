@@ -180,9 +180,10 @@ const layerFor = (
 					: Effect.sync(() => {
 							recorded.posted.push({
 								body: input.body,
-								...(input.threadRootId === undefined
-									? undefined
-									: { threadRootId: input.threadRootId }),
+								...Option.match(Option.fromUndefinedOr(input.threadRootId), {
+									onNone: () => undefined,
+									onSome: (threadRootId) => ({ threadRootId }),
+								}),
 							})
 							return {
 								url: `https://github.com/octo/repo/pull/612#reply-${recorded.posted.length}`,

@@ -63,7 +63,7 @@ import {
 	QUERY_RESULT_ENDPOINTS,
 	RAW_SQL_ENDPOINT,
 } from "@maple/widgets/dashboard"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { collectVariableRefs, interpolateWidgetParams } from "@maple/query-engine"
 import { stringifyJson } from "./json"
 import type { DashboardVariable } from "@maple/widgets/dashboard"
@@ -237,8 +237,14 @@ function statsToData(stats: QueryStats): InspectChartQueryStats {
 	return {
 		rowCount: stats.rowCount,
 		seriesCount: stats.seriesCount,
-		...(stats.firstBucket !== undefined ? { firstBucket: stats.firstBucket } : undefined),
-		...(stats.lastBucket !== undefined ? { lastBucket: stats.lastBucket } : undefined),
+		...Option.match(Option.fromUndefinedOr(stats.firstBucket), {
+			onNone: () => undefined,
+			onSome: (firstBucket) => ({ firstBucket }),
+		}),
+		...Option.match(Option.fromUndefinedOr(stats.lastBucket), {
+			onNone: () => undefined,
+			onSome: (lastBucket) => ({ lastBucket }),
+		}),
 		seriesStats: Arr.map(stats.seriesStats, (s): InspectChartSeriesStat => ({
 			name: s.name,
 			min: s.min,
@@ -249,7 +255,10 @@ function statsToData(stats: QueryStats): InspectChartQueryStats {
 			zeroCount: s.zeroCount,
 			negativeCount: s.negativeCount,
 			samples: Arr.map(s.samples, (sample) => ({
-				...(sample.bucket !== undefined ? { bucket: sample.bucket } : undefined),
+				...Option.match(Option.fromUndefinedOr(sample.bucket), {
+					onNone: () => undefined,
+					onSome: (bucket) => ({ bucket }),
+				}),
 				value: sample.value,
 			})),
 		})),
@@ -403,7 +412,10 @@ const checkFunnelWidget = (
 		steps: funnelSteps,
 		keyBy: funnel.keyBy ?? "person",
 		windowSeconds: funnel.windowSeconds ?? 86_400,
-		...(funnel.filters === undefined ? undefined : { filters: givenFilters(funnel.filters) }),
+		...Option.match(Option.fromUndefinedOr(funnel.filters), {
+			onNone: () => undefined,
+			onSome: (filters) => ({ filters: givenFilters(filters) }),
+		}),
 		startTime: timeRange.startTime,
 		endTime: timeRange.endTime,
 	}).pipe(
@@ -561,7 +573,10 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 			return {
 				kind: "unsupported",
 				endpoint,
-				...(funnel === undefined ? undefined : { funnel }),
+				...Option.match(Option.fromUndefinedOr(funnel), {
+					onNone: () => undefined,
+					onSome: (funnel) => ({ funnel }),
+				}),
 			} satisfies InspectionOutcome
 		}
 
@@ -725,9 +740,10 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 						metric: draft.aggregation,
 						source: draft.dataSource,
 						kind: isTimeseries ? ("timeseries" as const) : ("breakdown" as const),
-						...(widget.display.unit !== undefined
-							? { displayUnit: widget.display.unit }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(widget.display.unit), {
+							onNone: () => undefined,
+							onSome: (unit) => ({ displayUnit: unit }),
+						}),
 						...(numericAggregation ? { numericAggregation: true } : undefined),
 					}
 
@@ -837,7 +853,10 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 				}
 				const fFlagContext = {
 					kind: "timeseries" as const,
-					...(widget.display.unit !== undefined ? { displayUnit: widget.display.unit } : undefined),
+					...Option.match(Option.fromUndefinedOr(widget.display.unit), {
+						onNone: () => undefined,
+						onSome: (unit) => ({ displayUnit: unit }),
+					}),
 				}
 				const fFlags = computeFlags(fstats, fFlagContext)
 				const fAdvice = percentScaleAdvice(fstats, fFlagContext)
@@ -912,11 +931,17 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 		const data: WidgetInspection = {
 			widget: {
 				id: widget.id,
-				...(widget.display.title !== undefined ? { title: widget.display.title } : undefined),
+				...Option.match(Option.fromUndefinedOr(widget.display.title), {
+					onNone: () => undefined,
+					onSome: (title) => ({ title }),
+				}),
 				visualization: widget.visualization,
 				endpoint:
 					dataSourceEndpoint(widget.dataSource) ?? QUERY_RESULT_ENDPOINTS[querySet.resultShape],
-				...(widget.display.unit !== undefined ? { displayUnit: widget.display.unit } : undefined),
+				...Option.match(Option.fromUndefinedOr(widget.display.unit), {
+					onNone: () => undefined,
+					onSome: (unit) => ({ displayUnit: unit }),
+				}),
 				// True only when formulas are present but NOT evaluated (non-timeseries
 				// widgets). Timeseries formulas are now evaluated and appear as their
 				// own entries in `queries`, so there's no warning to raise.
@@ -936,7 +961,7 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 
 		return { kind: "supported", data, variables } satisfies InspectionOutcome
 	},
-	Effect.catchCause((cause) =>
+	Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 		Effect.succeed<InspectionOutcome>({
 			kind: "inspection_error",
 			message: summarizeCause(cause),
@@ -980,7 +1005,10 @@ export function summarizeOutcome(widget: DashboardWidget, outcome: InspectionOut
 		)
 		return {
 			widgetId: widget.id,
-			...(widget.display.title !== undefined ? { title: widget.display.title } : undefined),
+			...Option.match(Option.fromUndefinedOr(widget.display.title), {
+				onNone: () => undefined,
+				onSome: (title) => ({ title }),
+			}),
 			visualization: widget.visualization,
 			verdict: outcome.data.verdict satisfies WidgetInspectionVerdict,
 			flags: [...outcome.data.flags],
@@ -992,7 +1020,10 @@ export function summarizeOutcome(widget: DashboardWidget, outcome: InspectionOut
 		const check = outcome.funnel
 		return {
 			widgetId: widget.id,
-			...(widget.display.title !== undefined ? { title: widget.display.title } : undefined),
+			...Option.match(Option.fromUndefinedOr(widget.display.title), {
+				onNone: () => undefined,
+				onSome: (title) => ({ title }),
+			}),
 			visualization: widget.visualization,
 			verdict: !check.ok ? "broken" : check.first === 0 ? "suspicious" : "looks_healthy",
 			flags: [],
@@ -1006,7 +1037,10 @@ export function summarizeOutcome(widget: DashboardWidget, outcome: InspectionOut
 	if (outcome.kind === "unsupported") {
 		return {
 			widgetId: widget.id,
-			...(widget.display.title !== undefined ? { title: widget.display.title } : undefined),
+			...Option.match(Option.fromUndefinedOr(widget.display.title), {
+				onNone: () => undefined,
+				onSome: (title) => ({ title }),
+			}),
 			visualization: widget.visualization,
 			verdict: "unsupported",
 			flags: [],
@@ -1033,7 +1067,10 @@ export function summarizeOutcome(widget: DashboardWidget, outcome: InspectionOut
 						: `Raw SQL returned ${outcome.data.rowCount} row(s).`
 		return {
 			widgetId: widget.id,
-			...(widget.display.title !== undefined ? { title: widget.display.title } : undefined),
+			...Option.match(Option.fromUndefinedOr(widget.display.title), {
+				onNone: () => undefined,
+				onSome: (title) => ({ title }),
+			}),
 			visualization: widget.visualization,
 			verdict,
 			flags: [],
@@ -1043,7 +1080,10 @@ export function summarizeOutcome(widget: DashboardWidget, outcome: InspectionOut
 	if (outcome.kind === "skipped") {
 		return {
 			widgetId: widget.id,
-			...(widget.display.title !== undefined ? { title: widget.display.title } : undefined),
+			...Option.match(Option.fromUndefinedOr(widget.display.title), {
+				onNone: () => undefined,
+				onSome: (title) => ({ title }),
+			}),
 			visualization: widget.visualization,
 			verdict: "skipped",
 			flags: [],
@@ -1052,7 +1092,10 @@ export function summarizeOutcome(widget: DashboardWidget, outcome: InspectionOut
 	}
 	return {
 		widgetId: widget.id,
-		...(widget.display.title !== undefined ? { title: widget.display.title } : undefined),
+		...Option.match(Option.fromUndefinedOr(widget.display.title), {
+			onNone: () => undefined,
+			onSome: (title) => ({ title }),
+		}),
 		visualization: widget.visualization,
 		verdict: "error",
 		flags: [],
@@ -1177,7 +1220,7 @@ export const inspectWidgetsAfterMutation = Effect.fn("McpInspectWidget.inspectWi
 		}
 		return summary
 	},
-	Effect.catchCause((cause) =>
+	Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 		Effect.logWarning("Widget inspection failed; reporting it as skipped", cause).pipe(
 			Effect.as(SKIPPED_SUMMARY),
 		),

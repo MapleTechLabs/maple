@@ -510,8 +510,14 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			const environments = nonEmpty(scope.environments)
 			const namespaces = nonEmpty(scope.namespaces)
 			const scopeFilter = {
-				...(environments === undefined ? undefined : { environments }),
-				...(namespaces === undefined ? undefined : { namespaces }),
+				...Option.match(Option.fromUndefinedOr(environments), {
+					onNone: () => undefined,
+					onSome: (environments) => ({ environments }),
+				}),
+				...Option.match(Option.fromUndefinedOr(namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
 			}
 			const window = (startTime: string, endTime: string) => ({ orgId, startTime, endTime })
 			// A weekly background job over two 7-day windows: the aggregation budget.
@@ -626,11 +632,20 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				run(
 					CH.compile(
 						CH.errorsByTypeQuery({
-							...(serviceFilter === undefined ? undefined : { services: serviceFilter }),
+							...Option.match(Option.fromUndefinedOr(serviceFilter), {
+								onNone: () => undefined,
+								onSome: (serviceFilter) => ({ services: serviceFilter }),
+							}),
 							// `error_events` has no `ServiceNamespace` column, so errors scope
 							// by environment only (plus the service membership above).
-							...(environments === undefined ? undefined : { deploymentEnvs: environments }),
-							...(fingerprintHashes === undefined ? undefined : { fingerprintHashes }),
+							...Option.match(Option.fromUndefinedOr(environments), {
+								onNone: () => undefined,
+								onSome: (environments) => ({ deploymentEnvs: environments }),
+							}),
+							...Option.match(Option.fromUndefinedOr(fingerprintHashes), {
+								onNone: () => undefined,
+								onSome: (fingerprintHashes) => ({ fingerprintHashes }),
+							}),
 							limit,
 						}),
 						window(startTime, endTime),

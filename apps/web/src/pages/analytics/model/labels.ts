@@ -21,13 +21,10 @@ export const isGoogleSearchHost = (host: string): boolean =>
 /** The untagged group of a `utm_*` dimension. */
 export const utmLabel = (value: string): string => (value === WEB_ANALYTICS_UNSET ? "Not set" : value)
 
-const displayNames = (type: "region" | "language"): Intl.DisplayNames | undefined => {
-	try {
-		return new Intl.DisplayNames(undefined, { type, fallback: "none" })
-	} catch {
-		return undefined
-	}
-}
+const displayNames = (type: "region" | "language"): Intl.DisplayNames | undefined =>
+	Option.getOrUndefined(
+		Option.liftThrowable(() => new Intl.DisplayNames(undefined, { type, fallback: "none" }))(),
+	)
 
 let regionNames: Intl.DisplayNames | undefined | null = null
 
@@ -75,11 +72,7 @@ export const countryLabel = (code: string): string => {
 /** `en-US` → `American English`, falling back to the raw tag. */
 export const languageLabel = (tag: string): string => {
 	if (languageNames === null) languageNames = displayNames("language")
-	try {
-		return languageNames?.of(tag) ?? tag
-	} catch {
-		// `of` throws on a structurally invalid tag; the SDK forwards
-		// navigator.language verbatim, so one can arrive.
-		return tag
-	}
+	// `of` throws on a structurally invalid tag; the SDK forwards
+	// navigator.language verbatim, so one can arrive.
+	return Option.getOrElse(Option.liftThrowable(() => languageNames?.of(tag))(), () => tag) ?? tag
 }

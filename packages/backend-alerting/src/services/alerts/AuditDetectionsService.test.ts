@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { AlertRuleUpsertRequest, MAX_AUDIT_DETECTIONS_PER_ORG } from "@maple/domain/http"
 import { AlertDestinationId, AlertRuleId } from "@maple/primitives"
-import { Array as Arr, Duration, Effect, Layer } from "effect"
+import { Array as Arr, Duration, Effect, Layer, Option } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	DEFAULT_CLOCK_EPOCH_MS,
@@ -214,7 +214,12 @@ describe("AuditDetectionsService", () => {
 					yield* TestClock.adjust(Duration.minutes(1))
 					yield* detections.update(orgId, created.id, { ...change, updatedBy: editorId })
 					const floor = yield* countFrom(created.id)
-					return floor === undefined ? undefined : (floor - DEFAULT_CLOCK_EPOCH_MS) / 60_000
+					return Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(floor),
+							(floor) => (floor - DEFAULT_CLOCK_EPOCH_MS) / 60_000,
+						),
+					)
 				})
 
 			// Minutes after creation the floor sits at, after each edit one minute apart.

@@ -67,7 +67,13 @@ export interface SourceMapUpload {
 }
 
 const invalid = (message: string, param?: string) =>
-	new SourceMapInvalidError({ message, ...(param === undefined ? undefined : { param }) })
+	new SourceMapInvalidError({
+		message,
+		...Option.match(Option.fromUndefinedOr(param), {
+			onNone: () => undefined,
+			onSome: (param) => ({ param }),
+		}),
+	})
 
 const optionalLabel = (value: string | undefined, param: string) =>
 	Effect.gen(function* () {

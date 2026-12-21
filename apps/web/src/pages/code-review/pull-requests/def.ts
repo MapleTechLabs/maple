@@ -68,7 +68,10 @@ export const PullRequestsMessage = UiSchema.TaggedEnum({
 export type PullRequestsMessage = typeof PullRequestsMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompletePullRequestsReloadSpin = reloadSpin("codeReview/CompletePullRequestsReloadSpin", (version) => PullRequestsMessage.CompletedReloadSpin({ version }))
+export const CompletePullRequestsReloadSpin = reloadSpin(
+	"codeReview/CompletePullRequestsReloadSpin",
+	(version) => PullRequestsMessage.CompletedReloadSpin({ version }),
+)
 
 /** The search box's debounce; a newer keystroke bumps the generation. */
 export const WaitPullRequestsSearchDebounce = Command.make(

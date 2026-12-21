@@ -12,7 +12,7 @@ import {
 import { countOf, formatDurationFromMs, formatNumber, formatPercent, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CompareOperationsOutput } from "@maple/domain/mcp-outputs"
 import { compareOperations } from "@maple/query-engine/observability"
 
@@ -80,7 +80,10 @@ export function registerCompareOperationsTool(server: McpToolRegistrar) {
 					service: params.service,
 					before: { startTime: windows.previous.st, endTime: windows.previous.et },
 					after: { startTime: windows.current.st, endTime: windows.current.et },
-					...(environment === undefined ? undefined : { environment }),
+					...Option.match(Option.fromUndefinedOr(environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environment }),
+					}),
 					limit: params.limit,
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))
@@ -94,10 +97,16 @@ export function registerCompareOperationsTool(server: McpToolRegistrar) {
 			})
 			return {
 				service: params.service,
-				...(environment === undefined ? undefined : { environment }),
+				...Option.match(Option.fromUndefinedOr(environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 				before: window(result.before),
 				after: window(result.after),
-				...(deploy === undefined ? undefined : { deploy }),
+				...Option.match(Option.fromUndefinedOr(deploy), {
+					onNone: () => undefined,
+					onSome: (deploy) => ({ deploy }),
+				}),
 				operations: result.operations,
 				changed: result.changed,
 				unchanged: result.unchanged,
@@ -110,9 +119,13 @@ export function registerCompareOperationsTool(server: McpToolRegistrar) {
 				["Service", output.service],
 				[
 					"Deploy",
-					output.deploy === undefined
-						? undefined
-						: `${output.deploy.serviceVersion ?? Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(output.deploy),
+							(deploy) =>
+								`${deploy.serviceVersion ?? Str.slice(0, 7)(deploy.commitSha)} in ${deploy.environment}, first seen ${deploy.firstSeen}`,
+						),
+					),
 				],
 				["Before", w(output.before)],
 				["After", w(output.after)],

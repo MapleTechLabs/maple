@@ -201,7 +201,7 @@ const metaOf = (html: string): ReadonlyMap<string, string> => {
 	for (const [tag] of Str.matchAll(/<meta\b[^>]{0,2000}>/gi)(html)) {
 		const attributes = attributesOf(tag)
 		const named = attributes.get("name") ?? attributes.get("property")
-		const key = named === undefined ? undefined : Str.toLowerCase(named)
+		const key = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(named), Str.toLowerCase))
 		const content = attributes.get("content")
 		if (key !== undefined && content !== undefined && !meta.has(key)) meta.set(key, content)
 	}

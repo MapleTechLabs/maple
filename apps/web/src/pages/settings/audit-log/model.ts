@@ -14,6 +14,7 @@ import { SettingsSearch } from "../../../route/search"
 import { CustomRangeSeed } from "../../../kit/CustomRange"
 import type { LiveApiKeys } from "../../../queries/settings-keys"
 import type { AuditPage, AuditRequest, PersonOption } from "../../../queries/settings-audit"
+import { failureOf as queryFailureOf } from "../../../queries/result"
 
 export const ANYONE = "anyone"
 /** The "no filter" value of the resource type, action and affected user selects. */
@@ -137,8 +138,7 @@ export const listOf = (entries: AuditEntries): AuditListView | null =>
 	)
 
 /** The first page's read failed: with no list yet it is the whole body, else a row under the list. */
-export const failureOf = (entries: AuditEntries): LoadFailure | null =>
-	AsyncResult.isFailure(entries) ? Option.getOrNull(AsyncResult.error(entries)) : null
+export const failureOf = (entries: AuditEntries): LoadFailure | null => queryFailureOf(entries)
 
 /** A read of the list is in flight that nobody can see yet: the list dims and Refresh spins. */
 export const isWaitingOf = (entries: AuditEntries): boolean =>

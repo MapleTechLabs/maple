@@ -316,7 +316,10 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 						severitySource: issue.severitySource,
 						linkUrl,
 					},
-					...(payload.triage !== undefined ? { triage: payload.triage } : undefined),
+					...Option.match(Option.fromUndefinedOr(payload.triage), {
+						onNone: () => undefined,
+						onSome: (triage) => ({ triage }),
+					}),
 					source: row.source,
 					reason: row.reason,
 					...(row.investigationId != null

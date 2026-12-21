@@ -45,11 +45,17 @@ const checkOnceWindow = (startsAtMs: number, endsAtMs: number): string | true =>
 			? "A one-off maintenance window can last at most 30 days"
 			: true
 
+const isoEpochMs = (value: string): number =>
+	Option.match(DateTime.make(value), {
+		onNone: () => Number.NaN,
+		onSome: (dt) => dt.epochMilliseconds,
+	})
+
 export const AlertMaintenanceScheduleOnce = Schema.TaggedStruct("once", {
 	startsAt: IsoDateTimeString,
 	endsAt: IsoDateTimeString,
 }).check(
-	Schema.makeFilter((window) => checkOnceWindow(Date.parse(window.startsAt), Date.parse(window.endsAt))),
+	Schema.makeFilter((window) => checkOnceWindow(isoEpochMs(window.startsAt), isoEpochMs(window.endsAt))),
 )
 
 /** A window's schedule on the wire and in documents: one-off times are ISO. */
@@ -63,7 +69,7 @@ export const toStoredMaintenanceSchedule = (
 	schedule: AlertMaintenanceSchedule,
 ): StoredAlertMaintenanceSchedule =>
 	schedule._tag === "once"
-		? { _tag: "once", startsAt: Date.parse(schedule.startsAt), endsAt: Date.parse(schedule.endsAt) }
+		? { _tag: "once", startsAt: isoEpochMs(schedule.startsAt), endsAt: isoEpochMs(schedule.endsAt) }
 		: schedule
 
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)

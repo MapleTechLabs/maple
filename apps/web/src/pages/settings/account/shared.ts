@@ -1,12 +1,15 @@
 /** What every `/account` tab shares: the signed-in user as a query, a text field, and toasts. */
-import { Query } from "effect/ui"
+import { Command, Query } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Field, FieldInput, FieldLabel, type FieldIds, type FieldState } from "@maple/views/kit/Field"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { View } from "effect/ui"
+import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { REVERIFICATION_CANCELLED } from "../../../platform/clerk"
 import { ShowToast } from "../../../app-requests"
+import { failureOf } from "../../../queries/result"
 import { AccountUser, readAccountUser } from "./user"
 
 /** A write changed the signed-in user: every tab reads it again. */
@@ -80,6 +83,25 @@ export const failureToasts = (error: string) =>
 		? []
 		: [ShowToast.make({ type: "error", title: error, description: "" })]
 
+/** Re-reads the signed-in user after a failure. */
+export class RetryAccountUser extends Command.Service<RetryAccountUser>()("account/RetryUser", {
+	invalidates: () => [AccountUserTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 /** The user once read; `null` until then, and signed out. */
 export const userOf = (queries: { readonly user: AsyncResult.AsyncResult<AccountUser | null> }) =>
 	AsyncResult.isSuccess(queries.user) ? queries.user.value : null
+
+/** Error state when the user read failed, else the account skeleton while loading. */
+export const accountUserFallback = <M>(
+	h: Html.H<M>,
+	queries: { readonly user: AsyncResult.AsyncResult<AccountUser | null> },
+	onRetry: M,
+) => {
+	const failure = failureOf(queries.user)
+	return failure !== null
+		? ErrorState(h, { failure, title: "Couldn't load your account", onRetry })
+		: AccountSectionSkeleton(h)
+}

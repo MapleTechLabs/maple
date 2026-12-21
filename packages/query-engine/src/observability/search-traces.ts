@@ -185,7 +185,10 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
 				hasMore,
 				...(hasMore ? { nextOffset: Num.sum(offset, rawPageCount) } : undefined),
 			},
-			...(coveredFrom === undefined ? undefined : { coveredFrom }),
+			...Option.match(Option.fromUndefinedOr(coveredFrom), {
+				onNone: () => undefined,
+				onSome: (coveredFrom) => ({ coveredFrom }),
+			}),
 		}
 	}
 	if (Num.subtract(endMs, startMs) <= RECENT_SLICE_MS || offset >= limit) {
@@ -277,7 +280,10 @@ const spanLevelSearchRaw = (
 		...(input.spanName && { span_name: input.spanName }),
 		...(input.spanNameMatchMode === "contains" && { span_name_match_mode: "contains" }),
 		...((input.environment?.length ?? 0) > 0 && { deployment_env: input.environment }),
-		...(input.hasError !== undefined && { has_error: input.hasError }),
+		...Option.match(Option.fromUndefinedOr(input.hasError), {
+			onNone: () => undefined,
+			onSome: (hasError) => ({ has_error: hasError }),
+		}),
 		...(input.minDurationMs != null && { min_duration_ms: input.minDurationMs }),
 		...(input.maxDurationMs != null && { max_duration_ms: input.maxDurationMs }),
 		...(input.httpMethod && { http_method: input.httpMethod }),
@@ -324,7 +330,10 @@ const rootLevelSearch = (
 		...(input.spanName && { span_name: input.spanName }),
 		...(input.spanNameMatchMode === "contains" && { span_name_match_mode: "contains" }),
 		...((input.environment?.length ?? 0) > 0 && { deployment_env: input.environment }),
-		...(input.hasError !== undefined && { has_error: input.hasError }),
+		...Option.match(Option.fromUndefinedOr(input.hasError), {
+			onNone: () => undefined,
+			onSome: (hasError) => ({ has_error: hasError }),
+		}),
 		...(input.minDurationMs != null && { min_duration_ms: input.minDurationMs }),
 		...(input.maxDurationMs != null && { max_duration_ms: input.maxDurationMs }),
 		...(input.httpMethod && { http_method: input.httpMethod }),

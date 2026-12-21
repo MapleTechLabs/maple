@@ -1,7 +1,10 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Number as Num, Effect } from "effect"
+import { Number as Num, Effect, Layer, Option } from "effect"
+import { FetchHttpClient } from "effect/http"
 import * as VendorFake from "@maple/backend-testing/vendor-fake"
 import { listWorkerScripts, listZones } from "./CloudflareApi"
+
+const httpLayer = (fake: VendorFake.VendorFake) => FetchHttpClient.layer.pipe(Layer.provide(fake.layer))
 
 const BASE = "https://cf.test/client/v4"
 
@@ -11,7 +14,10 @@ const envelope = (result: unknown, resultInfo?: Readonly<Record<string, number>>
 		errors: [],
 		messages: [],
 		result,
-		...(resultInfo === undefined ? undefined : { result_info: resultInfo }),
+		...Option.match(Option.fromUndefinedOr(resultInfo), {
+			onNone: () => undefined,
+			onSome: (resultInfo) => ({ result_info: resultInfo }),
+		}),
 	})
 
 const refused = (status: number, code: number, message: string) =>
@@ -39,7 +45,7 @@ describe("Cloudflare API access", () => {
 					},
 				],
 			})
-			const zones = yield* listZones("token", "acc_1", BASE).pipe(Effect.provide(fake.layer))
+			const zones = yield* listZones("token", "acc_1", BASE).pipe(Effect.provide(httpLayer(fake)))
 			assert.lengthOf(zones.items, 200)
 			assert.isTrue(zones.truncated)
 			// Five pages hold the 201st zone; the sixth is never asked for.
@@ -60,7 +66,7 @@ describe("Cloudflare API access", () => {
 				],
 			})
 			const error = yield* Effect.flip(
-				listWorkerScripts("token", "acc_1", BASE).pipe(Effect.provide(fake.layer)),
+				listWorkerScripts("token", "acc_1", BASE).pipe(Effect.provide(httpLayer(fake))),
 			)
 			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsUpstreamError")
 		}),
@@ -84,7 +90,7 @@ describe("Cloudflare API access", () => {
 				],
 			})
 			const scripts = yield* VendorFake.elapsing(
-				listWorkerScripts("token", "acc_1", BASE).pipe(Effect.provide(fake.layer)),
+				listWorkerScripts("token", "acc_1", BASE).pipe(Effect.provide(httpLayer(fake))),
 			)
 			assert.deepStrictEqual(scripts.items, ["api"])
 			assert.lengthOf(fake.calls, 6)
@@ -112,7 +118,7 @@ describe("Cloudflare API access", () => {
 				],
 			})
 			const scripts = yield* VendorFake.elapsing(
-				listWorkerScripts("token", "acc_1", BASE).pipe(Effect.provide(fake.layer)),
+				listWorkerScripts("token", "acc_1", BASE).pipe(Effect.provide(httpLayer(fake))),
 			)
 			assert.deepStrictEqual(scripts.items, ["api"])
 			assert.lengthOf(fake.calls, 2)
@@ -134,7 +140,7 @@ describe("Cloudflare API access", () => {
 				],
 			})
 			const error = yield* Effect.flip(
-				listZones("token", "acc_1", BASE).pipe(Effect.provide(fake.layer)),
+				listZones("token", "acc_1", BASE).pipe(Effect.provide(httpLayer(fake))),
 			)
 			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsRevokedError")
 			assert.lengthOf(fake.calls, 1)
@@ -147,7 +153,7 @@ describe("Cloudflare API access", () => {
 				routes: [{ respond: () => refused(400, 9109, "Invalid access token") }],
 			})
 			const error = yield* Effect.flip(
-				listZones("token", "acc_1", BASE).pipe(Effect.provide(fake.layer)),
+				listZones("token", "acc_1", BASE).pipe(Effect.provide(httpLayer(fake))),
 			)
 			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsRevokedError")
 			assert.lengthOf(fake.calls, 1)

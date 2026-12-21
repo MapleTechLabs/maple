@@ -51,7 +51,9 @@ export const IssuesMessage = UiSchema.TaggedEnum({
 export type IssuesMessage = typeof IssuesMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompleteIssuesReloadSpin = reloadSpin("codeReview/CompleteIssuesReloadSpin", (version) => IssuesMessage.CompletedReloadSpin({ version }))
+export const CompleteIssuesReloadSpin = reloadSpin("codeReview/CompleteIssuesReloadSpin", (version) =>
+	IssuesMessage.CompletedReloadSpin({ version }),
+)
 
 /** The search box's debounce; a newer keystroke bumps the generation. */
 export const WaitIssuesSearchDebounce = Command.make(

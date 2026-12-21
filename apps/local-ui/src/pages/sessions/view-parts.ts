@@ -6,9 +6,10 @@ import { initialsFrom } from "@maple/ui/lib/initials"
 import { nonZeroOr } from "@maple/ui/lib/number"
 import { gradientFor, hostFromUrl, isMobileDevice } from "@maple/ui/lib/replay"
 import { formatSessionDuration } from "@maple/ui/lib/replay-format"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorCountPill } from "@maple/views/kit/ErrorCountPill"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { FilterSection, SingleCheckboxFilter } from "@maple/views/kit/filters/FilterSection"
 import { FilterSidebarBody, FilterSidebarHeader } from "@maple/views/kit/filters/FilterSidebar"
 import type { FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
@@ -158,9 +159,12 @@ export const SessionsRail = (
 	filters: SessionFilters,
 	hasActiveFilters: boolean,
 ) => {
-	const facets = AsyncResult.isFailure(facetsResult)
-		? null
-		: Option.getOrElse(AsyncResult.value(facetsResult), () => EMPTY_FACETS)
+	const facetsFailure =
+		AsyncResult.isFailure(facetsResult) && Option.isNone(AsyncResult.value(facetsResult))
+			? Option.getOrElse(AsyncResult.error(facetsResult), () => toLoadFailure(facetsResult.cause))
+			: null
+	const facets =
+		facetsFailure !== null ? null : Option.getOrElse(AsyncResult.value(facetsResult), () => EMPTY_FACETS)
 	const facet = (
 		title: string,
 		param: FacetParam,
@@ -189,9 +193,23 @@ export const SessionsRail = (
 				onToggle: LocalSessionsMessage.ToggledErrorsOnly(),
 				count: facets?.errorCount,
 			}),
-			facet("Service", "service", filters.service, { isSearchable: true, colorOf: getServiceColor }),
-			facet("Browser", "browser", filters.browser, { isSearchable: true }),
-			facet("Device", "device", filters.device),
+			...(facetsFailure !== null
+				? [
+						ErrorState(h, {
+							failure: facetsFailure,
+							title: "Couldn't load filters",
+							variant: "inline",
+							onRetry: LocalSessionsMessage.ClickedRefresh(),
+						}),
+					]
+				: [
+						facet("Service", "service", filters.service, {
+							isSearchable: true,
+							colorOf: getServiceColor,
+						}),
+						facet("Browser", "browser", filters.browser, { isSearchable: true }),
+						facet("Device", "device", filters.device),
+					]),
 		]),
 	)
 }

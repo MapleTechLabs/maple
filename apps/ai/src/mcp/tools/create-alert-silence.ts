@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema, Struct } from "effect"
 import { AlertSilenceCreateRequest } from "@maple/domain/http"
 import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -74,7 +74,7 @@ export const createAlertSilenceAction = (family: McpToolFamilyBuilder<"manage_al
 				...nonEmpty("services", params.services),
 				...nonEmpty("environments", params.environments),
 			}
-			if (Object.keys(matchers).length === 0) {
+			if (Struct.keys(matchers).length === 0) {
 				return yield* new McpInvalidInputError({
 					message:
 						"A silence needs at least one matcher: rule_ids, tags, services or environments. Use list_alert_rules to find them.",

@@ -168,9 +168,10 @@ export const make = <E, R>(options: VendorSdkOptions<E, R>) => {
 	const retryPolicy: VendorHttp.VendorRetryPolicy = {
 		schedule: options.retry ?? VENDOR_TRANSIENT_RETRY,
 		maxRetryAfterSeconds: Duration.toSeconds(options.maxRetryAfter ?? DEFAULT_MAX_RETRY_AFTER),
-		...(options.retryInvalidResponse === undefined
-			? undefined
-			: { retryInvalidResponse: options.retryInvalidResponse }),
+		...Option.match(Option.fromUndefinedOr(options.retryInvalidResponse), {
+			onNone: () => undefined,
+			onSome: (retryInvalidResponse) => ({ retryInvalidResponse }),
+		}),
 	}
 
 	const fail = (
@@ -185,7 +186,10 @@ export const make = <E, R>(options: VendorSdkOptions<E, R>) => {
 			message: `${peerService} ${message}${call.operation === undefined ? "" : ` while ${call.operation}`}`,
 			kind,
 			peerService,
-			...(call.operation === undefined ? undefined : { operation: call.operation }),
+			...Option.match(Option.fromUndefinedOr(call.operation), {
+				onNone: () => undefined,
+				onSome: (operation) => ({ operation }),
+			}),
 			...extra,
 		})
 
@@ -202,7 +206,10 @@ export const make = <E, R>(options: VendorSdkOptions<E, R>) => {
 			const location = reason.response.headers["location"]
 			return fail("upstream", `answered ${reason.response.status}`, call, {
 				status: reason.response.status,
-				...(location === undefined ? undefined : { location }),
+				...Option.match(Option.fromUndefinedOr(location), {
+					onNone: () => undefined,
+					onSome: (location) => ({ location }),
+				}),
 			})
 		}
 		if (Str.endsWith("ParseError")(error._tag)) {
@@ -216,8 +223,14 @@ export const make = <E, R>(options: VendorSdkOptions<E, R>) => {
 		const retryAfterSeconds = retryAfterSecondsOf(error)
 		return fail(VendorHttp.defaultKind(status), `answered ${status}`, call, {
 			status,
-			...(detail === undefined ? undefined : { detail }),
-			...(retryAfterSeconds === undefined ? undefined : { retryAfterSeconds }),
+			...Option.match(Option.fromUndefinedOr(detail), {
+				onNone: () => undefined,
+				onSome: (detail) => ({ detail }),
+			}),
+			...Option.match(Option.fromUndefinedOr(retryAfterSeconds), {
+				onNone: () => undefined,
+				onSome: (retryAfterSeconds) => ({ retryAfterSeconds }),
+			}),
 			cause: error,
 		})
 	}
@@ -238,9 +251,10 @@ export const make = <E, R>(options: VendorSdkOptions<E, R>) => {
 			Effect.tapError((error) =>
 				Effect.annotateCurrentSpan({
 					"error.type": error.kind,
-					...(error.status === undefined
-						? undefined
-						: { "http.response.status_code": error.status }),
+					...Option.match(Option.fromUndefinedOr(error.status), {
+						onNone: () => undefined,
+						onSome: (status) => ({ "http.response.status_code": status }),
+					}),
 				}),
 			),
 			VendorHttp.vendorSdkRequestSpan(
@@ -251,7 +265,10 @@ export const make = <E, R>(options: VendorSdkOptions<E, R>) => {
 			),
 			Effect.annotateSpans({
 				"http.request.method": call.method ?? "GET",
-				...(call.operation === undefined ? undefined : { "maple.vendor.operation": call.operation }),
+				...Option.match(Option.fromUndefinedOr(call.operation), {
+					onNone: () => undefined,
+					onSome: (operation) => ({ "maple.vendor.operation": operation }),
+				}),
 			}),
 		)
 

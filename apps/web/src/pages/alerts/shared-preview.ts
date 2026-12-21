@@ -2,11 +2,7 @@
 import type { AlertRulePreviewResponse } from "@maple/domain/http"
 import { Cause, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	type PreviewFailure,
-	type PreviewState,
-	seriesFailureMessage,
-} from "./model/shared/preview"
+import { type PreviewFailure, type PreviewState, seriesFailureMessage } from "./model/shared/preview"
 
 /** The preview's state; `hasPayload` false means the rule is not previewable, `issue` says why. */
 export const previewResultState = (

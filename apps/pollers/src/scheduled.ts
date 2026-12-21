@@ -121,7 +121,13 @@ const laneLayerFactories = (
 			),
 		first_data: () =>
 			Layer.mergeAll(FirstDataSweepService.layer, SecurityFindingOverdueService.layer).pipe(
-				Layer.provide(Layer.mergeAll(ProductEventsLive, LinearOAuthClientSecret.layer)),
+				Layer.provide(
+					Layer.mergeAll(
+						OrganizationFeatureFlagsService.layer,
+						ProductEventsLive,
+						LinearOAuthClientSecret.layer,
+					),
+				),
 				Layer.provide(base),
 				Layer.provideMerge(dbConnection),
 			),

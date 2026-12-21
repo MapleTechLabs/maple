@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpUnavailableError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
@@ -43,7 +43,10 @@ export function registerRegisterAgentTool(server: McpToolRegistrar) {
 			const actor = yield* actors
 				.registerAgent(tenant.orgId, tenant.userId, {
 					name: params.name,
-					...(params.model === undefined ? undefined : { model: params.model }),
+					...Option.match(Option.fromUndefinedOr(params.model), {
+						onNone: () => undefined,
+						onSome: (model) => ({ model }),
+					}),
 					capabilities: params.capabilities_json ?? [],
 				})
 				.pipe(

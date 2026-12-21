@@ -126,9 +126,11 @@ export const tracesCall = (
 
 /** The qualifier as query_data's extra condition, which that tool takes as JSON. */
 const withinArg = (filter: ResourceFilter) =>
-	filter.within === undefined
-		? undefined
-		: stringifyJson([{ key: filter.within.key, value: filter.within.value, scope: "resource" }])
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(filter.within), (within) =>
+			stringifyJson([{ key: within.key, value: within.value, scope: "resource" }]),
+		),
+	)
 
 /** The services whose spans carry the entity's resource attribute, busiest first. */
 export const servicesCall = (filter: ResourceFilter, window: PivotWindow, why: string): NextCall =>

@@ -3,7 +3,7 @@
  * per UTC day, each day split by model. An organization key reads the organization; a personal key
  * reads its owner's account.
  */
-import { Duration, type Redacted, Schema } from "effect"
+import { Duration, type Redacted, Schema, Option } from "effect"
 import type { HttpClient } from "effect/http"
 import * as VendorHttp from "@maple/backend-platform/vendor-http"
 
@@ -31,7 +31,10 @@ const toMorphError = (error: VendorHttp.VendorHttpError): MorphUsageError =>
 			error.kind === "invalid_response"
 				? error.kind
 				: "upstream",
-		...(error.status === undefined ? undefined : { status: error.status }),
+		...Option.match(Option.fromUndefinedOr(error.status), {
+			onNone: () => undefined,
+			onSome: (status) => ({ status }),
+		}),
 	})
 
 const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u))
@@ -82,6 +85,9 @@ export const getUsage = (
 		timeout: REQUEST_TIMEOUT,
 	}).json(AccountUsage, {
 		path: "/api/v1/account/usage",
-		...(range === undefined ? undefined : { query: { start: range.start, end: range.end } }),
+		...Option.match(Option.fromUndefinedOr(range), {
+			onNone: () => undefined,
+			onSome: (range) => ({ query: { start: range.start, end: range.end } }),
+		}),
 		operation: "reading usage",
 	})

@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
 import { ALERT_CHECK_STATUSES, parseRuleId, ruleNotFound } from "../lib/alert-rules"
@@ -71,8 +71,14 @@ export function registerListAlertChecksTool(server: McpToolRegistrar) {
 
 			const result = yield* readModels
 				.listRuleChecks(tenant.orgId, ruleId, {
-					...(params.group_key === undefined ? undefined : { groupKey: params.group_key }),
-					...(params.status === undefined ? undefined : { status: params.status }),
+					...Option.match(Option.fromUndefinedOr(params.group_key), {
+						onNone: () => undefined,
+						onSome: (group_key) => ({ groupKey: group_key }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.status), {
+						onNone: () => undefined,
+						onSome: (status) => ({ status }),
+					}),
 					since: st,
 					until: et,
 					limit: params.limit,
@@ -132,8 +138,14 @@ export function registerListAlertChecksTool(server: McpToolRegistrar) {
 					errorCategory: c.errorCategory,
 				})),
 				timeRange: { start: st, end: et },
-				...(params.group_key === undefined ? undefined : { groupKey: params.group_key }),
-				...(params.status === undefined ? undefined : { status: params.status }),
+				...Option.match(Option.fromUndefinedOr(params.group_key), {
+					onNone: () => undefined,
+					onSome: (group_key) => ({ groupKey: group_key }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ status }),
+				}),
 				limit: params.limit,
 			}
 		}),

@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { UsersListCursor, UsersListRequest } from "@maple/domain/http"
 import { ListUsersOutput } from "@maple/domain/mcp-outputs"
 import { formatWarehouseDateTime } from "@maple/query-engine"
@@ -95,12 +95,27 @@ export function registerListUsersTool(server: McpToolRegistrar) {
 				startTime: st,
 				endTime: et,
 				limit,
-				...(after !== undefined && { after }),
-				...(namespaces !== undefined && { namespaces }),
-				...(params.search !== undefined && { search: params.search }),
+				...Option.match(Option.fromUndefinedOr(after), {
+					onNone: () => undefined,
+					onSome: (after) => ({ after }),
+				}),
+				...Option.match(Option.fromUndefinedOr(namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.search), {
+					onNone: () => undefined,
+					onSome: (search) => ({ search }),
+				}),
 				...(params.has_errors === true && { hasErrors: true }),
-				...(groups !== undefined && { groups }),
-				...(userPropertyFilters !== undefined && { userPropertyFilters }),
+				...Option.match(Option.fromUndefinedOr(groups), {
+					onNone: () => undefined,
+					onSome: (groups) => ({ groups }),
+				}),
+				...Option.match(Option.fromUndefinedOr(userPropertyFilters), {
+					onNone: () => undefined,
+					onSome: (userPropertyFilters) => ({ userPropertyFilters }),
+				}),
 			})
 			const reads = yield* UsersReadService
 			const response = yield* reads
@@ -108,20 +123,37 @@ export function registerListUsersTool(server: McpToolRegistrar) {
 				.pipe(Effect.catchTags(warehouseReadToMcpHandlers(TOOL)))
 			// The read's lookahead hands back the keyset after its last row while another page exists.
 			const users = response.users
-			const nextCursor = response.next === undefined ? undefined : encodeCursor(response.next)
+			const nextCursor = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(response.next), (next) => encodeCursor(next)),
+			)
 			yield* Effect.annotateCurrentSpan("result.rowCount", users.length)
 			return {
 				timeRange: { start: st, end: et },
 				users,
 				limit,
-				...(nextCursor !== undefined && { nextCursor }),
+				...Option.match(Option.fromUndefinedOr(nextCursor), {
+					onNone: () => undefined,
+					onSome: (nextCursor) => ({ nextCursor }),
+				}),
 				filters: {
-					...(namespaces !== undefined && { namespaces }),
-					...(params.search !== undefined && { search: params.search }),
+					...Option.match(Option.fromUndefinedOr(namespaces), {
+						onNone: () => undefined,
+						onSome: (namespaces) => ({ namespaces }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.search), {
+						onNone: () => undefined,
+						onSome: (search) => ({ search }),
+					}),
 					...(params.has_errors === true && { hasErrors: true }),
-					...(groups !== undefined && { groups }),
-					...(propertyArgs.user_property_filters !== undefined && {
-						userPropertyFilters: propertyArgs.user_property_filters,
+					...Option.match(Option.fromUndefinedOr(groups), {
+						onNone: () => undefined,
+						onSome: (groups) => ({ groups }),
+					}),
+					...Option.match(Option.fromUndefinedOr(propertyArgs.user_property_filters), {
+						onNone: () => undefined,
+						onSome: (user_property_filters) => ({
+							userPropertyFilters: user_property_filters,
+						}),
 					}),
 				},
 			}

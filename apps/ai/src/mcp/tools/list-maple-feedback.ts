@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect, Schema, Option } from "effect"
 import { AgentFeedbackImpact, AgentFeedbackKind, OrgId } from "@maple/domain/http"
 import { AgentFeedbackPublicId } from "@maple/domain/http/v2"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -64,8 +64,9 @@ export function registerListMapleFeedbackTool(server: McpToolRegistrar) {
 									}),
 							),
 						)
-			const sinceMs =
-				params.start_time === undefined ? undefined : parseWarehouseDateTime(params.start_time)
+			const sinceMs = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.start_time), parseWarehouseDateTime),
+			)
 
 			const service = yield* AgentFeedbackService
 			const reports = yield* service
@@ -109,11 +110,26 @@ export function registerListMapleFeedbackTool(server: McpToolRegistrar) {
 				})),
 				limit: params.limit,
 				filters: {
-					...(params.kind !== undefined && { kind: params.kind }),
-					...(params.impact !== undefined && { impact: params.impact }),
-					...(sinceMs !== undefined && { startTime: iso(sinceMs) }),
-					...(params.related_to !== undefined && { relatedTo: params.related_to }),
-					...(orgId !== undefined && { orgId }),
+					...Option.match(Option.fromUndefinedOr(params.kind), {
+						onNone: () => undefined,
+						onSome: (kind) => ({ kind }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.impact), {
+						onNone: () => undefined,
+						onSome: (impact) => ({ impact }),
+					}),
+					...Option.match(Option.fromUndefinedOr(sinceMs), {
+						onNone: () => undefined,
+						onSome: (sinceMs) => ({ startTime: iso(sinceMs) }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.related_to), {
+						onNone: () => undefined,
+						onSome: (related_to) => ({ relatedTo: related_to }),
+					}),
+					...Option.match(Option.fromUndefinedOr(orgId), {
+						onNone: () => undefined,
+						onSome: (orgId) => ({ orgId }),
+					}),
 				},
 			}
 		}),

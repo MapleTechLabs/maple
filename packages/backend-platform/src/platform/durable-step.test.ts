@@ -11,7 +11,7 @@ interface RecordedStep {
 }
 
 /** The step's Effect as `task` hands it over, with the body context already provided. */
-const stepEffect = <T, E>(options: Cloudflare.WorkflowTaskOptions<T, any, any, E>): Effect.Effect<T, E> =>
+const stepEffect = <T, E, R, RR>(options: Cloudflare.WorkflowTaskOptions<T, R, RR, E>): Effect.Effect<T, E> =>
 	// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
 	options.effect as Effect.Effect<T, E>
 

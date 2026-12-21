@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, Option } from "effect"
 import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { exploreAttributeKeys } from "@maple/query-engine/observability"
 import { QueryEngineExecuteRequest, QuerySpec } from "@maple/domain/query-engine"
@@ -85,7 +85,10 @@ const attributeKeys = (window: Window, service: string | undefined) =>
 			exploreAttributeKeys({
 				source: "traces",
 				scope,
-				...(service === undefined ? undefined : { service }),
+				...Option.match(Option.fromUndefinedOr(service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
 				timeRange: window,
 				limit: 500,
 			}),
@@ -100,7 +103,10 @@ const spanNames = (window: Window, service: string | undefined) =>
 			metric: "count",
 			groupBy: "span_name",
 			limit: 100,
-			...(service === undefined ? undefined : { filters: { serviceName: service } }),
+			...Option.match(Option.fromUndefinedOr(service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ filters: { serviceName: service } }),
+			}),
 		})
 		const tenant = yield* CurrentMcpTenant
 		const engine = yield* QueryEngineService

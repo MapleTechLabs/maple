@@ -127,7 +127,9 @@ describe("GithubAppClient responses that are normal states", () => {
 				const key = Option.getOrUndefined(
 					Option.map(Arr.get(Str.split("/git/trees/")(url), 1), Str.replace(SHA, "root")),
 				)
-				const listing = key === undefined ? undefined : served[key]
+				const listing = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(key), (key) => served[key]),
+				)
 				return listing === undefined
 					? new Response("unexpected request", { status: 500 })
 					: jsonResponse({

@@ -106,17 +106,27 @@ const rankOf = (error: RawError) =>
 
 const compactError = (error: RawError): RawError => ({
 	message: shorten(error.message),
-	...(error.extensions === undefined
-		? undefined
-		: {
-				extensions: {
-					...(error.extensions.code === undefined ? undefined : { code: error.extensions.code }),
-					...(error.extensions.type === undefined ? undefined : { type: error.extensions.type }),
-					...(error.extensions.userPresentableMessage === undefined
-						? undefined
-						: { userPresentableMessage: shorten(error.extensions.userPresentableMessage) }),
-				},
-			}),
+	...Option.match(Option.fromUndefinedOr(error.extensions), {
+		onNone: () => undefined,
+		onSome: (extensions) => ({
+			extensions: {
+				...Option.match(Option.fromUndefinedOr(extensions.code), {
+					onNone: () => undefined,
+					onSome: (code) => ({ code }),
+				}),
+				...Option.match(Option.fromUndefinedOr(extensions.type), {
+					onNone: () => undefined,
+					onSome: (type) => ({ type }),
+				}),
+				...Option.match(Option.fromUndefinedOr(extensions.userPresentableMessage), {
+					onNone: () => undefined,
+					onSome: (userPresentableMessage) => ({
+						userPresentableMessage: shorten(userPresentableMessage),
+					}),
+				}),
+			},
+		}),
+	}),
 })
 
 /**

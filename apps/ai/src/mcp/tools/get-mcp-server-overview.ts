@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { McpReadService } from "@maple/backend-observability/mcp/McpReadService"
 import { McpOverviewRequest, McpToolRequest } from "@maple/domain/http"
 import { MCP_CLIENT_KINDS } from "@maple/domain/mcp-clients"
@@ -49,9 +49,18 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 
 			const bucketSeconds = computeBucketSecondsForRange(st, et)
 			const selection = {
-				...(params.tool === undefined ? undefined : { tool: params.tool }),
-				...(params.client === undefined ? undefined : { client: params.client }),
-				...(params.kind === undefined ? undefined : { kind: params.kind }),
+				...Option.match(Option.fromUndefinedOr(params.tool), {
+					onNone: () => undefined,
+					onSome: (tool) => ({ tool }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.client), {
+					onNone: () => undefined,
+					onSome: (client) => ({ client }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.kind), {
+					onNone: () => undefined,
+					onSome: (kind) => ({ kind }),
+				}),
 				...(params.failing_only === true ? { failingOnly: true } : undefined),
 			}
 
@@ -65,8 +74,14 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 							startTime: st,
 							endTime: et,
 							bucketSeconds,
-							...(params.client === undefined ? undefined : { client: params.client }),
-							...(params.kind === undefined ? undefined : { kind: params.kind }),
+							...Option.match(Option.fromUndefinedOr(params.client), {
+								onNone: () => undefined,
+								onSome: (client) => ({ client }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.kind), {
+								onNone: () => undefined,
+								onSome: (kind) => ({ kind }),
+							}),
 							...(params.failing_only === true ? { failingOnly: true } : undefined),
 						}),
 					)
@@ -116,8 +131,14 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 						startTime: st,
 						endTime: et,
 						bucketSeconds,
-						...(params.client === undefined ? undefined : { client: params.client }),
-						...(params.kind === undefined ? undefined : { kind: params.kind }),
+						...Option.match(Option.fromUndefinedOr(params.client), {
+							onNone: () => undefined,
+							onSome: (client) => ({ client }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.kind), {
+							onNone: () => undefined,
+							onSome: (kind) => ({ kind }),
+						}),
 						...(params.failing_only === true ? { failingOnly: true } : undefined),
 					}),
 				)
@@ -353,8 +374,14 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 				Num.subtract(b.errorRate, a.errorRate),
 			)[0]
 			const selectionArgs = {
-				...(output.selection.client === undefined ? undefined : { client: output.selection.client }),
-				...(output.selection.kind === undefined ? undefined : { kind: output.selection.kind }),
+				...Option.match(Option.fromUndefinedOr(output.selection.client), {
+					onNone: () => undefined,
+					onSome: (client) => ({ client }),
+				}),
+				...Option.match(Option.fromUndefinedOr(output.selection.kind), {
+					onNone: () => undefined,
+					onSome: (kind) => ({ kind }),
+				}),
 				...(output.selection.failingOnly === true ? { failing_only: true } : undefined),
 			}
 			const next: Array<NextCall> = []

@@ -267,10 +267,22 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 				timeRange: { start: st, end: et },
 				reporting,
 				sections,
-				...(params.kind === undefined ? undefined : { kind: params.kind }),
-				...(params.search === undefined ? undefined : { search: params.search }),
-				...(params.sort === undefined ? undefined : { sort: params.sort }),
-				...(params.status === undefined ? undefined : { status: params.status }),
+				...Option.match(Option.fromUndefinedOr(params.kind), {
+					onNone: () => undefined,
+					onSome: (kind) => ({ kind }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.search), {
+					onNone: () => undefined,
+					onSome: (search) => ({ search }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.sort), {
+					onNone: () => undefined,
+					onSome: (sort) => ({ sort }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ status }),
+				}),
 			}
 		}),
 		render: (output) => {

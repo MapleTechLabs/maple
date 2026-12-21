@@ -16,7 +16,7 @@
 // Stale-prone post-aggregation predicates (e.g. exact Status) are deliberately
 // not exposed as SQL filters since the DSL has no HAVING clause.
 
-import { DateTime, Array as Arr } from "effect"
+import { DateTime, Array as Arr, Option } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { compileFnCallCond } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
@@ -308,7 +308,11 @@ function sessionReplaysListBase(opts: SessionReplaysListOpts) {
 			$.StartTime.gte(param.dateTime("startTime")),
 			$.StartTime.lte(param.dateTime("endTime")),
 			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
-			opts.serviceNames === undefined ? undefined : CH.inList($.ServiceName, opts.serviceNames),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.serviceNames), (serviceNames) =>
+					CH.inList($.ServiceName, serviceNames),
+				),
+			),
 			CH.when(opts.browser, (v: string) => $.BrowserName.eq(v)),
 			CH.when(opts.country, (v: string) => $.Country.eq(v)),
 			CH.when(opts.deviceType, (v: string) => $.DeviceType.eq(v)),
@@ -930,8 +934,16 @@ export function sessionReplayEventsQuery(opts: SessionReplayEventsOpts = {}) {
 			$.SessionId.eq(param.string("sessionId")),
 			CH.when(opts.startTime, (v: DateTime.Utc) => $.Timestamp.gte(v)),
 			CH.when(opts.endTime, (v: DateTime.Utc) => $.Timestamp.lte(v)),
-			opts.fromChunkSeq === undefined ? undefined : $.ChunkSeq.gte(opts.fromChunkSeq),
-			opts.toChunkSeq === undefined ? undefined : $.ChunkSeq.lte(opts.toChunkSeq),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.fromChunkSeq), (fromChunkSeq) =>
+					$.ChunkSeq.gte(fromChunkSeq),
+				),
+			),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.toChunkSeq), (toChunkSeq) =>
+					$.ChunkSeq.lte(toChunkSeq),
+				),
+			),
 		])
 		.orderBy(["chunkSeq", "asc"])
 	// `ORDER BY chunkSeq ASC` makes the truncation deterministic: a clipped range

@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { DashboardWidgetSchema, WidgetLayoutSchema } from "@maple/domain/http"
 import {
 	defaultSizeForVisualization,
@@ -45,7 +45,10 @@ const invalid = (message: string, example?: string) =>
 	new McpInvalidInputError({
 		message,
 		parameter: "widgets_json",
-		...(example === undefined ? undefined : { example }),
+		...Option.match(Option.fromUndefinedOr(example), {
+			onNone: () => undefined,
+			onSome: (example) => ({ example }),
+		}),
 	})
 
 export function registerReplaceDashboardWidgetsTool(server: McpToolRegistrar) {

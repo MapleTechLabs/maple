@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, pipe } from "effect"
+import { Array as Arr, Effect, pipe, Option } from "effect"
 import type { TracesMetric } from "@maple/domain/query-engine"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { TimeRange } from "./types"
@@ -30,7 +30,10 @@ export const topOperations = Effect.fn("Observability.topOperations")(function* 
 			service_name: input.serviceName,
 			metric: input.metric,
 			limit: input.limit ?? 20,
-			...(input.environment === undefined ? undefined : { environment: input.environment }),
+			...Option.match(Option.fromUndefinedOr(input.environment), {
+				onNone: () => undefined,
+				onSome: (environment) => ({ environment }),
+			}),
 			...(input.rawOnly === true ? { raw_only: "1" } : undefined),
 			start_time: input.timeRange.startTime,
 			end_time: input.timeRange.endTime,

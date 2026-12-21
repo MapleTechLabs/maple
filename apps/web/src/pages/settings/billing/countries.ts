@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Option, String as Str } from "effect"
 /**
  * ISO-3166 alpha-2 codes Stripe accepts as a customer address `country`,
  * labelled through `Intl.DisplayNames` so the list carries no translations of
@@ -256,22 +256,17 @@ export const COUNTRY_CODES: ReadonlyArray<string> = [
 	"ZW",
 ]
 
-const displayNames = (() => {
-	try {
-		return new Intl.DisplayNames(undefined, { type: "region" })
-	} catch {
-		return undefined
-	}
-})()
+const displayNames = Option.getOrUndefined(
+	Option.liftThrowable(() => new Intl.DisplayNames(undefined, { type: "region" }))(),
+)
 
 /** "Germany" for "DE"; the code itself when the runtime has no name for it. */
 export const countryName = (code: string): string => {
 	if (code.length !== 2) return code
-	try {
-		return displayNames?.of(Str.toUpperCase(code)) ?? code
-	} catch {
-		return code
-	}
+	return (
+		Option.getOrElse(Option.liftThrowable(() => displayNames?.of(Str.toUpperCase(code)))(), () => code) ??
+		code
+	)
 }
 
 /** Every code, ordered by its display name so the picker reads alphabetically. */

@@ -50,12 +50,13 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 		}) {
 			yield* Effect.annotateCurrentSpan("maple.trace.id", trace_id)
 			const options = { errorsOnly: errors_only === true }
-			const timestampHint =
-				timestamp === undefined
-					? undefined
-					: Option.getOrUndefined(
-							Option.map(DateTime.make(parseWarehouseDateTime(timestamp)), DateTime.toDateUtc),
-						)
+			const timestampHint = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(timestamp), (timestamp) =>
+					Option.getOrUndefined(
+						Option.map(DateTime.make(parseWarehouseDateTime(timestamp)), DateTime.toDateUtc),
+					),
+				),
+			)
 
 			// The trace index is searched as far back as the org keeps traces, not a fixed 30 days.
 			const horizonDays = yield* readHorizonDays("traces")
@@ -64,7 +65,10 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 			// HTTP keys the span name already shows.
 			const result = yield* withTenantExecutor(
 				inspectTrace(trace_id, {
-					...(timestampHint === undefined ? undefined : { timestampHint }),
+					...Option.match(Option.fromUndefinedOr(timestampHint), {
+						onNone: () => undefined,
+						onSome: (timestampHint) => ({ timestampHint }),
+					}),
 					includeAttributes: true,
 					widenedLookbackHours,
 				}),
@@ -91,13 +95,22 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 				logs: result.logs,
 				budget: max_spans,
 				options,
-				...(timestamp === undefined ? undefined : { timestamp }),
-				...(result.scanned === undefined ? undefined : { scanned: result.scanned }),
+				...Option.match(Option.fromUndefinedOr(timestamp), {
+					onNone: () => undefined,
+					onSome: (timestamp) => ({ timestamp }),
+				}),
+				...Option.match(Option.fromUndefinedOr(result.scanned), {
+					onNone: () => undefined,
+					onSome: (scanned) => ({ scanned }),
+				}),
 				capped: result.truncated,
 				...(result.totalSpanCount === undefined || !result.truncated
 					? undefined
 					: { storedSpanCount: result.totalSpanCount }),
-				...(result.signalsRead === undefined ? undefined : { signalsRead: result.signalsRead }),
+				...Option.match(Option.fromUndefinedOr(result.signalsRead), {
+					onNone: () => undefined,
+					onSome: (signalsRead) => ({ signalsRead }),
+				}),
 				...(result.keptHintWindow === true ? { keptHintWindow: true } : undefined),
 				...(result.boundsUnchecked === true ? { boundsUnchecked: true } : undefined),
 			})

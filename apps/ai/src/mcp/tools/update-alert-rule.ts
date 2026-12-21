@@ -157,8 +157,14 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 		? title === undefined && body === undefined
 			? null
 			: {
-					...(title === undefined ? undefined : { title }),
-					...(body === undefined ? undefined : { body }),
+					...Option.match(Option.fromUndefinedOr(title), {
+						onNone: () => undefined,
+						onSome: (title) => ({ title }),
+					}),
+					...Option.match(Option.fromUndefinedOr(body), {
+						onNone: () => undefined,
+						onSome: (body) => ({ body }),
+					}),
 				}
 		: current.notificationTemplate
 	const signalType = params.signal_type ?? current.signalType
@@ -197,9 +203,11 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 		// Only an anomaly rule has a signal scope; the server rejects one on any other rule.
 		...(signalType === "anomaly"
 			? { anomalySignals: [...(params.anomaly_signals ?? current.anomalySignals ?? [])] }
-			: params.anomaly_signals === undefined
-				? undefined
-				: { anomalySignals: [...params.anomaly_signals] }),
+			: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(params.anomaly_signals), (anomaly_signals) => ({
+						anomalySignals: [...anomaly_signals],
+					})),
+				)),
 		tags: [...(params.tags ?? current.tags)],
 		groupBy:
 			params.group_by !== undefined
@@ -441,9 +449,10 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 						targets.length > 1 && !Str.includes(`"${current.name}"`)(error.message)
 							? new McpInvalidInputError({
 									message: `"${current.name}": ${error.message}`,
-									...(error.parameter === undefined
-										? undefined
-										: { parameter: error.parameter }),
+									...Option.match(Option.fromUndefinedOr(error.parameter), {
+										onNone: () => undefined,
+										onSome: (parameter) => ({ parameter }),
+									}),
 								})
 							: error,
 					),
@@ -522,7 +531,10 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 				rule: toAlertRuleRow(head.rule),
 				...(bulk ? { rules: Arr.map(saved, ({ rule }) => toAlertRuleRow(rule)) } : undefined),
 				...(warnings.length > 0 ? { warnings } : undefined),
-				...(evaluated === undefined ? undefined : { evaluation: evaluated.evaluation }),
+				...Option.match(Option.fromUndefinedOr(evaluated), {
+					onNone: () => undefined,
+					onSome: (evaluated) => ({ evaluation: evaluated.evaluation }),
+				}),
 			}
 		}),
 		render: (output) =>

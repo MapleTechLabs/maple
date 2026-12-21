@@ -7,6 +7,7 @@ import {
 
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { deriveRuleStatus, type DerivedRuleStatus, needsAttention } from "./rule-status"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { Number as Num, Array as Arr } from "effect"
 
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
@@ -78,7 +79,7 @@ export const deriveOverview = (inputs: OverviewInputs): AlertsOverviewReady => {
 	const incidentCutoff = Num.subtract(now, INCIDENT_WINDOW_MS)
 	const incidents = Arr.filter(
 		inputs.incidents,
-		(incident) => incident.status === "open" || Date.parse(incident.lastTriggeredAt) >= incidentCutoff,
+		(incident) => incident.status === "open" || parseEpochMs(incident.lastTriggeredAt) >= incidentCutoff,
 	).sort((a, b) => byIsoDesc(a.lastTriggeredAt, b.lastTriggeredAt))
 
 	const openIncidents = Arr.filter(incidents, (incident) => incident.status === "open")

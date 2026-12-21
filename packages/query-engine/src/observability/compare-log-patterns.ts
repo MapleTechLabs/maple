@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Array as Arr, Order, Result, String as Str } from "effect"
+import { Number as Num, Effect, Array as Arr, Order, Result, String as Str, Option } from "effect"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type {
 	CompareLogPatternsInput,
@@ -167,9 +167,10 @@ export const diffLogPatterns = (
 			change: verdict.change,
 			before: { sampled: c.before, estimated: estimate(c.before, sides.before, before.total) },
 			after: { sampled: c.after, estimated: estimate(c.after, sides.after, after.total) },
-			...(verdict.ratio === undefined
-				? undefined
-				: { ratio: Num.divideUnsafe(Num.round(Num.multiply(verdict.ratio, 100), 0), 100) }),
+			...Option.match(Option.fromUndefinedOr(verdict.ratio), {
+				onNone: () => undefined,
+				onSome: (ratio) => ({ ratio: Num.divideUnsafe(Num.round(Num.multiply(ratio, 100), 0), 100) }),
+			}),
 			severityCounts: mapToObject(c.severityCounts),
 			serviceCounts: mapToObject(c.serviceCounts),
 			z: verdict.z,
@@ -251,13 +252,19 @@ export const compareLogPatterns = Effect.fn("Observability.compareLogPatterns")(
 			timeRange: input.before,
 			totalLogs: totals.before,
 			sampled: diff.sampledBefore,
-			...(diff.coverageBefore === undefined ? undefined : { sampleCoverage: diff.coverageBefore }),
+			...Option.match(Option.fromUndefinedOr(diff.coverageBefore), {
+				onNone: () => undefined,
+				onSome: (coverageBefore) => ({ sampleCoverage: coverageBefore }),
+			}),
 		},
 		after: {
 			timeRange: input.after,
 			totalLogs: totals.after,
 			sampled: diff.sampledAfter,
-			...(diff.coverageAfter === undefined ? undefined : { sampleCoverage: diff.coverageAfter }),
+			...Option.match(Option.fromUndefinedOr(diff.coverageAfter), {
+				onNone: () => undefined,
+				onSome: (coverageAfter) => ({ sampleCoverage: coverageAfter }),
+			}),
 		},
 		sampleSize,
 		patterns: diff.patterns,

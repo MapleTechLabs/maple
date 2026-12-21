@@ -231,10 +231,11 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 							updatedAt: iso(finding.updatedAtMs),
 							resource: {
 								resourceType: finding.instanceId === undefined ? "AccessKey" : "Instance",
-								instanceDetails:
-									finding.instanceId === undefined
-										? undefined
-										: { instanceId: finding.instanceId },
+								instanceDetails: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(finding.instanceId), (instanceId) => ({
+										instanceId,
+									})),
+								),
 							},
 							service: {
 								archived: finding.archived === true,
@@ -296,8 +297,11 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 						Severity: { Label: finding.label },
 						Resources: [{ Type: "AwsS3Bucket", Id: finding.resourceId ?? "arn:aws:s3:::bucket" }],
 						RecordState: finding.recordState ?? "ACTIVE",
-						Compliance:
-							finding.compliance === undefined ? undefined : { Status: finding.compliance },
+						Compliance: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(finding.compliance), (compliance) => ({
+								Status: compliance,
+							})),
+						),
 						Workflow: { Status: finding.workflow ?? "NEW" },
 					})),
 					NextToken: page.next,
@@ -353,10 +357,12 @@ export const makeFakeAwsSecurity = (fallback: HttpClient.HttpClient): FakeAwsSec
 						updatedAt: Num.divideUnsafe(finding.updatedAtMs, 1000),
 						status: finding.status,
 						resources: [{ type: "AWS_EC2_INSTANCE", id: finding.resourceId ?? "i-0inspected" }],
-						packageVulnerabilityDetails:
-							finding.cve === undefined
-								? undefined
-								: { vulnerabilityId: finding.cve, source: "NVD" },
+						packageVulnerabilityDetails: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(finding.cve), (cve) => ({
+								vulnerabilityId: cve,
+								source: "NVD",
+							})),
+						),
 					})),
 					nextToken: page.next,
 				})

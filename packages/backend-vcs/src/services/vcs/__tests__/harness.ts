@@ -154,9 +154,9 @@ export const recordingQueue = (
 		Effect.sync(() => {
 			sent.push(job)
 			opts?.sentDelays?.push(
-				options?.delaySeconds === undefined
-					? undefined
-					: clampQueueDelaySeconds(options.delaySeconds),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(options?.delaySeconds), clampQueueDelaySeconds),
+				),
 			)
 		}),
 	sendBatch: (jobs) =>

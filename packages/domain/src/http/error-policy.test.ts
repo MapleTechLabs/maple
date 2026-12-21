@@ -2,7 +2,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import { OpenApi } from "effect/http-api"
 import * as Http from "./index"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { PublicHttpErrorBodySchema, publicHttpErrorTypeForStatus } from "./error-policy"
+import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 
 const prop = (value: unknown, key: string): unknown =>
 	(typeof value === "object" || typeof value === "function") && value !== null && key in value
@@ -103,4 +104,20 @@ describe("HTTP error tag contract", () => {
 			expect(missing).toEqual([])
 		},
 	)
+
+	it("maps HTTP 422 to invalid_request_error and validates retry_at with DateTime.make", () => {
+		expect.soft(publicHttpErrorTypeForStatus(422)).toBe("invalid_request_error")
+		const isBody = Schema.is(PublicHttpErrorBodySchema)
+		const base = {
+			_tag: "@maple/http/errors/RateLimitError",
+			type: "rate_limit_error" as const,
+			code: "rate_limited",
+			title: "Too many requests",
+			message: "Slow down.",
+			retryable: true,
+			recovery: "retry" as const,
+		}
+		expect.soft(isBody({ ...base, retry_at: "2026-12-21T12:00:00Z" })).toBe(true)
+		expect.soft(isBody({ ...base, retry_at: "not-a-timestamp" })).toBe(false)
+	})
 })

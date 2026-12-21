@@ -375,10 +375,13 @@ export const buildRawSpec = (params: Params, resolved: ResolvedQuery): Record<st
 				...environmentsOf(params),
 				...(params.commit_shas &&
 					params.commit_shas.length > 0 && { commitShas: params.commit_shas }),
-				...(groupKey !== undefined &&
-					(attributeScope === "resource"
-						? { groupByResourceAttributeKey: groupKey }
-						: { groupByAttributeKeys: [groupKey] })),
+				...Option.match(Option.fromUndefinedOr(groupKey), {
+					onNone: () => undefined,
+					onSome: (groupKey) =>
+						attributeScope === "resource"
+							? { groupByResourceAttributeKey: groupKey }
+							: { groupByAttributeKeys: [groupKey] },
+				}),
 				...scopedAttributeFilters(params, resolved),
 				...((params.apdex_threshold_ms ?? 0) > 0 && { apdexThresholdMs: params.apdex_threshold_ms }),
 			})
@@ -386,10 +389,13 @@ export const buildRawSpec = (params: Params, resolved: ResolvedQuery): Record<st
 			return withFilters({
 				...(params.service && { serviceName: params.service }),
 				...(params.severity && { severity: params.severity }),
-				...(groupKey !== undefined &&
-					(attributeScope === "resource"
-						? { groupByResourceAttributeKey: groupKey }
-						: { groupByAttributeKey: groupKey })),
+				...Option.match(Option.fromUndefinedOr(groupKey), {
+					onNone: () => undefined,
+					onSome: (groupKey) =>
+						attributeScope === "resource"
+							? { groupByResourceAttributeKey: groupKey }
+							: { groupByAttributeKey: groupKey },
+				}),
 				...environmentsOf(params),
 				...scopedAttributeFilters(params, resolved),
 			})
@@ -410,7 +416,10 @@ export const buildRawSpec = (params: Params, resolved: ResolvedQuery): Record<st
 				...(params.host && { hosts: [params.host] }),
 				...(params.page_path && { pagePaths: [params.page_path] }),
 				...(params.service && { serviceNames: [params.service] }),
-				...(groupKey !== undefined && { groupByAttributeKey: groupKey }),
+				...Option.match(Option.fromUndefinedOr(groupKey), {
+					onNone: () => undefined,
+					onSome: (groupKey) => ({ groupByAttributeKey: groupKey }),
+				}),
 				...eventAttributeFilters(params, resolved),
 				...(params.group_by === "user_property" && { groupByUserPropertyKey: params.property_key }),
 				...(params.group_by === "group_property" && { groupByGroupPropertyKey: params.property_key }),
@@ -424,16 +433,22 @@ export const buildRawSpec = (params: Params, resolved: ResolvedQuery): Record<st
 		case "metrics":
 			return {
 				...queryFields,
-				...(params.space_aggregation !== undefined && { spaceAggregation: params.space_aggregation }),
+				...Option.match(Option.fromUndefinedOr(params.space_aggregation), {
+					onNone: () => undefined,
+					onSome: (space_aggregation) => ({ spaceAggregation: space_aggregation }),
+				}),
 				filters: {
 					metricName: params.metric_name,
 					metricType: params.metric_type,
 					...(params.service && { serviceName: params.service }),
 					...environmentsOf(params),
-					...(groupKey !== undefined &&
-						(attributeScope === "resource"
-							? { groupByResourceAttributeKey: groupKey }
-							: { groupByAttributeKey: groupKey })),
+					...Option.match(Option.fromUndefinedOr(groupKey), {
+						onNone: () => undefined,
+						onSome: (groupKey) =>
+							attributeScope === "resource"
+								? { groupByResourceAttributeKey: groupKey }
+								: { groupByAttributeKey: groupKey },
+					}),
 					...scopedAttributeFilters(params, resolved),
 				},
 			}
@@ -1110,13 +1125,11 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 						.pipe(
 							Effect.catchTag("@maple/http/errors/QueryEngineValidationError", (error) => {
 								const fitting = error.fittingRangeSeconds
-								const narrowedMs =
-									fitting === undefined
-										? undefined
-										: Num.subtract(
-												parseWarehouseDateTime(et),
-												Num.multiply(fitting, 1000),
-											)
+								const narrowedMs = Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(fitting), (fitting) =>
+										Num.subtract(parseWarehouseDateTime(et), Num.multiply(fitting, 1000)),
+									),
+								)
 								if (
 									narrowedMs === undefined ||
 									narrowedMs <= parseWarehouseDateTime(st) ||
@@ -1192,7 +1205,10 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 							startTime: st,
 							endTime: et,
 							metric: query.metric,
-							...(query.filters === undefined ? undefined : { filters: query.filters }),
+							...Option.match(Option.fromUndefinedOr(query.filters), {
+								onNone: () => undefined,
+								onSome: (filters) => ({ filters }),
+							}),
 						}),
 					).pipe(orFallback("product events window total", () => undefined))
 				}
@@ -1205,8 +1221,14 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				attributeScope: scope,
 				errorsOnly: aliases.errorsOnly,
 				...(attributeFilters.length > 0 ? { attributeFilters } : undefined),
-				...(userPropertyFilters === undefined ? undefined : { userPropertyFilters }),
-				...(groupPropertyFilters === undefined ? undefined : { groupPropertyFilters }),
+				...Option.match(Option.fromUndefinedOr(userPropertyFilters), {
+					onNone: () => undefined,
+					onSome: (userPropertyFilters) => ({ userPropertyFilters }),
+				}),
+				...Option.match(Option.fromUndefinedOr(groupPropertyFilters), {
+					onNone: () => undefined,
+					onSome: (groupPropertyFilters) => ({ groupPropertyFilters }),
+				}),
 			}
 			// The unit the metric declares, read beside the query: its name is only a guess. A read
 			// that failed is kept apart from a metric that declares none.
@@ -1218,7 +1240,10 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 							metricDeclaredUnit({
 								metricName: params.metric_name,
 								metricType: params.metric_type,
-								...(params.service === undefined ? undefined : { service: params.service }),
+								...Option.match(Option.fromUndefinedOr(params.service), {
+									onNone: () => undefined,
+									onSome: (service) => ({ service }),
+								}),
 								timeRange: { startTime: st, endTime: et },
 							}),
 						).pipe(
@@ -1283,7 +1308,10 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 					? undefined
 					: { metricUnitsAlsoDeclared: declared.alsoDeclared }),
 				...(declared.unread ? { metricUnitUnread: true } : undefined),
-				...(spaceAggregation === undefined ? undefined : { spaceAggregation }),
+				...Option.match(Option.fromUndefinedOr(spaceAggregation), {
+					onNone: () => undefined,
+					onSome: (spaceAggregation) => ({ spaceAggregation }),
+				}),
 			}
 			const readsSessions =
 				params.source === "product_events" &&
@@ -1305,7 +1333,10 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				timeRange: { start: st, end: et },
 				kind: params.kind,
 				metric,
-				...(params.group_by === undefined ? undefined : { groupBy: params.group_by }),
+				...Option.match(Option.fromUndefinedOr(params.group_by), {
+					onNone: () => undefined,
+					onSome: (group_by) => ({ groupBy: group_by }),
+				}),
 				...(decisions.length > 0 ? { decisions } : undefined),
 				...(warnings.length > 0 ? { warnings } : undefined),
 				queryContext,

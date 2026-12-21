@@ -3,7 +3,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import type { HttpEffect } from "alchemy/Http"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
-import { Context, Effect, Schema, Scope } from "effect"
+import { Context, Effect, Schema, Scope, Option } from "effect"
 import { buildApp, buildMcpApp, makeFetch } from "../worker/http"
 import { offlinePorts } from "../../test/offline-http-ports"
 
@@ -25,7 +25,10 @@ const serve = (fetch: HttpEffect<RuntimeContext>, method: string, path: string, 
 								"content-type": "application/json",
 								accept: "application/json, text/event-stream",
 							},
-							...(body === undefined ? undefined : { body }),
+							...Option.match(Option.fromUndefinedOr(body), {
+								onNone: () => undefined,
+								onSome: (body) => ({ body }),
+							}),
 						}),
 					})
 				const response = yield* responseEffect

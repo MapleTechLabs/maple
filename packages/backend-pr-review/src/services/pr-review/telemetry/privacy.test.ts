@@ -2,7 +2,7 @@ import { PrReviewFinding, type PullRequestFile } from "@maple/domain/http"
 import { assert, describe, it } from "vitest"
 import { parsePatch } from "./diff"
 import { privacyFindings, privacyValueLines, privacyHitAt, withoutReviewerOverlap } from "./privacy"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 
 const file = (
 	path: string,
@@ -204,7 +204,9 @@ describe("privacyHitAt", () => {
 			const hit = hitOf(...snippet)
 			assert.strictEqual(hit?.kind, kind, name)
 			assert.strictEqual(
-				hit === undefined ? undefined : Str.replaceAll("`", "")(hit.subject),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(hit), (hit) => Str.replaceAll("`", "")(hit.subject)),
+				),
 				subject,
 				name,
 			)
@@ -394,7 +396,10 @@ describe("withoutReviewerOverlap", () => {
 			path,
 			line,
 			category: "security",
-			...(checkId === undefined ? undefined : { checkId }),
+			...Option.match(Option.fromUndefinedOr(checkId), {
+				onNone: () => undefined,
+				onSome: (checkId) => ({ checkId }),
+			}),
 			severity: "critical",
 			title: "t",
 			body: "b",

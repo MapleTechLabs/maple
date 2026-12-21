@@ -83,11 +83,20 @@ export const spanDetailOutput = (result: SpanDetailResult) => {
 		spanId: result.spanId,
 		found: result.found,
 		...result.span,
-		...(platform === undefined ? undefined : { platform }),
+		...Option.match(Option.fromUndefinedOr(platform), {
+			onNone: () => undefined,
+			onSome: (platform) => ({ platform }),
+		}),
 		attributes: result.spanAttributes,
 		resourceAttributes: result.resourceAttributes,
-		...(result.events === undefined ? undefined : boundSpanEvents(result.events)),
-		...(result.links === undefined ? undefined : boundSpanLinks(result.links)),
+		...Option.match(Option.fromUndefinedOr(result.events), {
+			onNone: () => undefined,
+			onSome: boundSpanEvents,
+		}),
+		...Option.match(Option.fromUndefinedOr(result.links), {
+			onNone: () => undefined,
+			onSome: boundSpanLinks,
+		}),
 		...Option.match(scope, {
 			onNone: () => undefined,
 			onSome: ({ name, version }) => ({
@@ -114,21 +123,29 @@ const spanBlocks = (output: Output): Array<DocBlock> => {
 			["Kind", output.spanKind],
 			[
 				"Duration",
-				output.durationMs === undefined ? undefined : formatDurationFromMs(output.durationMs),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(output.durationMs), formatDurationFromMs),
+				),
 			],
 			["Started", output.startTime],
 			["Status", status],
 			[
 				"Scope",
-				output.scope === undefined
-					? undefined
-					: untrustedText(Str.trim(`${output.scope.name} ${output.scope.version}`), 200),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(output.scope), (scope) =>
+						untrustedText(Str.trim(`${scope.name} ${scope.version}`), 200),
+					),
+				),
 			],
 			[
 				"Sampled",
-				output.sampleRate === undefined
-					? undefined
-					: `${oneIn(output.sampleRate)}: this stored span stands for about ${Number(output.sampleRate.toFixed(2))} spans`,
+				Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(output.sampleRate),
+						(sampleRate) =>
+							`${oneIn(sampleRate)}: this stored span stands for about ${Number(sampleRate.toFixed(2))} spans`,
+					),
+				),
 			],
 			["Flags", flagsText(output)],
 			["Dropped by SDK", droppedText(output)],
@@ -136,7 +153,8 @@ const spanBlocks = (output: Output): Array<DocBlock> => {
 	]
 }
 
-const millis = (ms: number | undefined) => (ms === undefined ? undefined : `${ms}ms`)
+const millis = (ms: number | undefined) =>
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(ms), (ms) => `${ms}ms`))
 
 const platformBlocks = (platform: PlatformSummary | undefined): Array<DocBlock> => {
 	if (platform === undefined) return []
@@ -180,7 +198,10 @@ const platformBlocks = (platform: PlatformSummary | undefined): Array<DocBlock> 
 					["Function version", platform.functionVersion],
 					["Instance", platform.instance],
 					["Trigger", platform.trigger],
-					["Cold start", platform.coldStart === undefined ? undefined : String(platform.coldStart)],
+					[
+						"Cold start",
+						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(platform.coldStart), String)),
+					],
 					["Invocation", platform.invocationId],
 				]),
 			]
@@ -294,11 +315,14 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 			payload_chars,
 		}) {
 			yield* Effect.annotateCurrentSpan({ "maple.trace.id": trace_id, "maple.span.id": span_id })
-			const timestampMs = timestamp === undefined ? undefined : parseWarehouseDateTime(timestamp)
-			const timestampHint =
-				timestampMs === undefined
-					? undefined
-					: Option.getOrUndefined(Option.map(DateTime.make(timestampMs), DateTime.toDateUtc))
+			const timestampMs = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(timestamp), parseWarehouseDateTime),
+			)
+			const timestampHint = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(timestampMs), (timestampMs) =>
+					Option.getOrUndefined(Option.map(DateTime.make(timestampMs), DateTime.toDateUtc)),
+				),
+			)
 
 			// Without a timestamp the trace is located as far back as the org keeps traces.
 			const horizonDays = yield* readHorizonDays("traces")
@@ -307,7 +331,10 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 				spanDetail({
 					traceId: trace_id,
 					spanId: span_id,
-					...(timestampHint === undefined ? undefined : { timestampHint }),
+					...Option.match(Option.fromUndefinedOr(timestampHint), {
+						onNone: () => undefined,
+						onSome: (timestampHint) => ({ timestampHint }),
+					}),
 					lookbackHours,
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("span_detail")))
@@ -343,8 +370,14 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 			return {
 				...output,
 				...Option.getOrUndefined(linked),
-				...(ai === undefined ? undefined : { ai }),
-				...(timestamp === undefined ? undefined : { timestamp }),
+				...Option.match(Option.fromUndefinedOr(ai), {
+					onNone: () => undefined,
+					onSome: (ai) => ({ ai }),
+				}),
+				...Option.match(Option.fromUndefinedOr(timestamp), {
+					onNone: () => undefined,
+					onSome: (timestamp) => ({ timestamp }),
+				}),
 				...(result.widened === true ? { widened: true } : undefined),
 			}
 		}),
@@ -507,7 +540,10 @@ const decodeAiSpan = Effect.fn("McpInspectSpan.decodeAiSpan")(
 			_tag: "decoded" as const,
 			// The leading blank line kept the section apart in the old line-joined text.
 			markdown: Str.trim(Arr.join(decoded.lines, "\n")),
-			...(decoded.sessionId === undefined ? undefined : { sessionId: decoded.sessionId }),
+			...Option.match(Option.fromUndefinedOr(decoded.sessionId), {
+				onNone: () => undefined,
+				onSome: (sessionId) => ({ sessionId }),
+			}),
 		}
 	},
 	Effect.catchTags({

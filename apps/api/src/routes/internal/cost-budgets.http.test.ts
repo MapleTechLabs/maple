@@ -11,7 +11,7 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/domain/http"
-import { Context, Effect, Layer, Order, Schema, Array as Arr } from "effect"
+import { Context, Effect, Layer, Order, Schema, Array as Arr, Option } from "effect"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -104,7 +104,10 @@ const makeHarness = (roles: ReadonlyArray<string>, testDb: TestDb = createTestDb
 					authorization: "Bearer test-token",
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty() as never,
 		)

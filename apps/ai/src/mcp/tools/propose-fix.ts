@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -62,7 +62,10 @@ export function registerProposeFixTool(server: McpToolRegistrar) {
 			const errors = yield* ErrorsService
 			const request = {
 				patchSummary: params.patch_summary,
-				...(params.pr_url === undefined ? undefined : { prUrl: params.pr_url }),
+				...Option.match(Option.fromUndefinedOr(params.pr_url), {
+					onNone: () => undefined,
+					onSome: (pr_url) => ({ prUrl: pr_url }),
+				}),
 				artifacts: params.artifacts_json ?? [],
 			}
 			const issue = yield* errors.proposeFix(tenant.orgId, actorId, params.issue_id, request).pipe(
@@ -91,7 +94,10 @@ export function registerProposeFixTool(server: McpToolRegistrar) {
 				issueId: issue.id,
 				workflowState: issue.workflowState,
 				prUrl: params.pr_url ?? null,
-				...(also === undefined ? undefined : { also }),
+				...Option.match(Option.fromUndefinedOr(also), {
+					onNone: () => undefined,
+					onSome: (also) => ({ also }),
+				}),
 			}
 		}),
 		// Say what happens next: "State: in_review" does not convey that nobody should touch

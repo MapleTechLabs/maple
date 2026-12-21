@@ -1,10 +1,11 @@
 // BOUNDARY-FILE: This module intentionally carries opaque values; callers decode them before domain use.
-import { Number as Num, Cause, Exit, Option, Schema } from "effect"
+import { Number as Num, Cause, DateTime, Exit, Option, Schema, String as Str } from "effect"
 import { HttpClientError } from "effect/http"
 import {
 	PublicHttpErrorBodySchema,
 	type AnyPublicHttpErrorBody,
 	type HttpErrorRecovery,
+	type PublicHttpErrorType,
 } from "@maple/domain/http"
 import { isChunkLoadError } from "./chunk-reload"
 
@@ -13,15 +14,18 @@ export const UnexpectedErrorTag = "@maple/web/errors/UnexpectedError" as const
 
 export interface ClientErrorDefinition {
 	readonly _tag: `@maple/web/errors/${string}`
+	readonly type?: PublicHttpErrorType
 	readonly code: string
 	readonly title: string
 	readonly message: string
 	readonly retryable: boolean
 	readonly recovery: HttpErrorRecovery
+	readonly retry_after_seconds?: number
+	readonly retry_at?: string
 }
 
 export const makeClientErrorBody = (definition: ClientErrorDefinition): AnyPublicHttpErrorBody => ({
-	type: "api_error",
+	type: definition.type ?? "api_error",
 	...definition,
 })
 
@@ -39,7 +43,7 @@ export const NetworkErrorBody = makeClientErrorBody({
 	recovery: "retry",
 })
 
-const TimeoutError = makeClientErrorBody({
+export const TimeoutErrorBody = makeClientErrorBody({
 	_tag: "@maple/web/errors/TimeoutError",
 	code: "request_timeout",
 	title: "Request timed out",
@@ -47,6 +51,98 @@ const TimeoutError = makeClientErrorBody({
 	retryable: true,
 	recovery: "retry",
 })
+
+const TimeoutError = TimeoutErrorBody
+
+const HttpServerErrorBody = makeClientErrorBody({
+	_tag: "@maple/web/errors/HttpServerError",
+	type: "api_error",
+	code: "http_server_error",
+	title: "Service unavailable",
+	message: "Maple's backend is unavailable. Try again in a moment.",
+	retryable: true,
+	recovery: "retry",
+})
+
+const HttpAuthenticationErrorBody = makeClientErrorBody({
+	_tag: "@maple/web/errors/HttpAuthenticationError",
+	type: "authentication_error",
+	code: "unauthenticated",
+	title: "Sign in required",
+	message: "Your session expired. Sign in again to continue.",
+	retryable: false,
+	recovery: "reauthenticate",
+})
+
+const HttpPermissionErrorBody = makeClientErrorBody({
+	_tag: "@maple/web/errors/HttpPermissionError",
+	type: "permission_error",
+	code: "forbidden",
+	title: "Access denied",
+	message: "You don't have permission to access this resource.",
+	retryable: false,
+	recovery: "request_access",
+})
+
+const HttpNotFoundErrorBody = makeClientErrorBody({
+	_tag: "@maple/web/errors/HttpNotFoundError",
+	type: "not_found_error",
+	code: "not_found",
+	title: "Not found",
+	message: "The requested resource could not be found.",
+	retryable: false,
+	recovery: "none",
+})
+
+const HttpInvalidRequestErrorBody = makeClientErrorBody({
+	_tag: "@maple/web/errors/HttpInvalidRequestError",
+	type: "invalid_request_error",
+	code: "invalid_request",
+	title: "Invalid request",
+	message: "The request could not be processed. Check your input and try again.",
+	retryable: false,
+	recovery: "fix_request",
+})
+
+const parseRetryAfter = (
+	headers: Readonly<Record<string, string>> | undefined,
+): { readonly retry_after_seconds?: number; readonly retry_at?: string } => {
+	const raw = headers?.["retry-after"]
+	if (raw === undefined) return {}
+	const trimmed = Str.trim(raw)
+	if (/^\d+$/.test(trimmed)) {
+		const seconds = Number.parseInt(trimmed, 10)
+		return Number.isSafeInteger(seconds) && seconds > 0 ? { retry_after_seconds: seconds } : {}
+	}
+	return Option.match(DateTime.make(trimmed), {
+		onNone: () => ({}),
+		onSome: (dt) => ({ retry_at: DateTime.formatIso(dt) }),
+	})
+}
+
+const httpStatusErrorBody = (
+	status: number,
+	headers?: Readonly<Record<string, string>>,
+): AnyPublicHttpErrorBody | null => {
+	if (status >= 500) return HttpServerErrorBody
+	if (status === 429) {
+		return makeClientErrorBody({
+			_tag: "@maple/web/errors/RateLimitError",
+			type: "rate_limit_error",
+			code: "rate_limited",
+			title: "Too many requests",
+			message: "Too many requests right now. Wait a moment before trying again.",
+			retryable: true,
+			recovery: "retry",
+			...parseRetryAfter(headers),
+		})
+	}
+	if (status === 401) return HttpAuthenticationErrorBody
+	if (status === 403) return HttpPermissionErrorBody
+	if (status === 404) return HttpNotFoundErrorBody
+	if (status === 400 || status === 422) return HttpInvalidRequestErrorBody
+	return null
+}
 
 const InvalidUrlError = makeClientErrorBody({
 	_tag: "@maple/web/errors/InvalidUrlError",
@@ -109,16 +205,41 @@ export const publicError = (input: unknown): AnyPublicHttpErrorBody | null => {
 const isTimeoutException = (value: unknown): boolean =>
 	typeof DOMException !== "undefined" && value instanceof DOMException && value.name === "TimeoutError"
 
+const WAREHOUSE_QUERY_ERROR_TAG = "@maple/web/errors/WarehouseQueryError"
+
 const displayErrorInternal = (input: unknown, depth: number): AnyPublicHttpErrorBody => {
 	const value = unwrap(input)
 	const declared = publicError(value)
-	if (declared !== null) return declared
+	if (declared !== null) {
+		// Generic WarehouseQueryError wrappers must not shadow a more specific nested failure
+		// (e.g. TimeoutError, TransportError, or an HTTP status error inside `cause`).
+		if (declared._tag === WAREHOUSE_QUERY_ERROR_TAG) {
+			const cause = nestedCause(value)
+			if (depth < 4 && cause !== undefined && cause !== value) {
+				const nested = displayErrorInternal(cause, Num.increment(depth))
+				if (nested._tag !== UnexpectedErrorTag && nested._tag !== HttpRequestError._tag) return nested
+			}
+		}
+		return declared
+	}
 
 	if (HttpClientError.isHttpClientError(value)) {
 		if (value.reason._tag === "TransportError") {
 			return isTimeoutException(value.reason.cause) ? TimeoutError : NetworkErrorBody
 		}
-		return value.reason._tag === "InvalidUrlError" ? InvalidUrlError : HttpRequestError
+		if (value.reason._tag === "InvalidUrlError") return InvalidUrlError
+		if (
+			value.reason._tag === "StatusCodeError" ||
+			value.reason._tag === "DecodeError" ||
+			value.reason._tag === "EmptyBodyError"
+		) {
+			const classified = httpStatusErrorBody(
+				value.reason.response.status,
+				value.reason.response.headers,
+			)
+			if (classified !== null) return classified
+		}
+		return HttpRequestError
 	}
 
 	if (isChunkLoadError(value)) return StaleChunkError

@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import { replaceWith } from "@maple/strings"
 // Upstream response headers that must not survive re-wrapping: the platform
 // re-encodes and re-chunks the streamed body, so a stale content-encoding /
@@ -11,7 +11,7 @@ const STRIPPED_UPSTREAM_HEADERS = ["content-encoding", "content-length"]
  * caching, so it's left as-is.
  */
 const appendVary = (existing: string | undefined, header: string): string => {
-	const trimmed = existing === undefined ? undefined : Str.trim(existing)
+	const trimmed = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(existing), Str.trim))
 	if (!trimmed) return header
 	if (trimmed === "*") return trimmed
 	const tokens = Arr.filter(

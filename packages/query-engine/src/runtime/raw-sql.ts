@@ -217,7 +217,7 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 		const token = match[0]
 		parts.push(Str.slice(last, index)(source))
 		if (Str.startsWith("$__orgFilter")(token)) {
-			const alias = match[1] === undefined ? undefined : Str.trim(match[1])
+			const alias = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(match[1]), Str.trim))
 			parts.push(alias === undefined ? `(OrgId = ${orgLiteral})` : `(${alias}.OrgId = ${orgLiteral})`)
 		} else if (Str.startsWith("$__timeFilter(")(token)) {
 			const column = Str.trim(match[2] ?? "")

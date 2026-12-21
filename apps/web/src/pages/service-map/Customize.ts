@@ -3,13 +3,7 @@ import type { Topology3D } from "./model/three/types"
 import { Array as Arr, Option } from "effect"
 import type * as Policy from "@maple/domain/policy"
 import { BUILDINGS, buildingsFor, defaultBuilding } from "./model/factory/catalog"
-import {
-	canRedo,
-	canUndo,
-	ResetAll,
-	ResetBuilding,
-	SetBuildingType,
-} from "./model/factory/edits"
+import { canRedo, canUndo, ResetAll, ResetBuilding, SetBuildingType } from "./model/factory/edits"
 import { sceneToCell } from "./model/factory/grid"
 import { Message, type Model } from "./model/scene3d"
 import type { CustomLayout } from "./model/scene-layout"

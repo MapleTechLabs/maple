@@ -126,15 +126,31 @@ interface CloudflareFilterInput {
 	readonly dnsResponseCodes?: ReadonlyArray<string> | undefined
 }
 
+const CLOUDFLARE_ARRAY_FILTER_KEYS = [
+	"hosts",
+	"cacheStatuses",
+	"statusClasses",
+	"paths",
+	"countries",
+	"methods",
+	"protocols",
+	"deviceTypes",
+	"firewallActions",
+	"firewallSources",
+	"firewallRuleIds",
+	"dnsQueryNames",
+	"dnsResponseCodes",
+] as const
+
 /** Drop empty/absent filters so they never reach the payload (the request schema is optionalKey). */
 const cloudflareFilterPayload = (input: CloudflareFilterInput) => {
 	const out: Record<string, ReadonlyArray<string> | string> = {}
-	// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
-	for (const [key, value] of Object.entries(input) as ReadonlyArray<
-		[string, ReadonlyArray<string> | string | undefined]
-	>) {
-		if (value === undefined) continue
-		if (Arr.isArray(value) ? value.length > 0 : value !== "") out[key] = value
+	for (const key of CLOUDFLARE_ARRAY_FILTER_KEYS) {
+		const value = input[key]
+		if (value !== undefined && value.length > 0) out[key] = value
+	}
+	if (input.pathContains !== undefined && input.pathContains !== "") {
+		out.pathContains = input.pathContains
 	}
 	return out
 }

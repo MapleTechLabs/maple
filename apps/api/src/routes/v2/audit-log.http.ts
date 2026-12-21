@@ -260,20 +260,51 @@ export const HttpV2AuditLogLive = HttpApiBuilder.group(MapleApiV2, "auditLog", (
 					...(query.kind !== undefined && query.kind !== "all"
 						? { actionKind: query.kind }
 						: undefined),
-					...(query.actor_type !== undefined ? { actorType: query.actor_type } : undefined),
+					...Option.match(Option.fromUndefinedOr(query.actor_type), {
+						onNone: () => undefined,
+						onSome: (actor_type) => ({ actorType: actor_type }),
+					}),
 					...identity,
-					...(affectedUser !== undefined ? { affectedUserId: affectedUser } : undefined),
-					...(query.action !== undefined ? { action: query.action } : undefined),
-					...(query.outcome !== undefined ? { outcome: query.outcome } : undefined),
-					...(query.resource_type !== undefined
-						? { resourceType: query.resource_type }
-						: undefined),
-					...(query.resource_id !== undefined ? { resourceId: query.resource_id } : undefined),
-					...(query.changed !== undefined ? { changedField: query.changed } : undefined),
-					...(query.request_id !== undefined ? { requestId: query.request_id } : undefined),
-					...(query.since !== undefined ? { sinceMs: timestampMs(query.since) } : undefined),
-					...(query.until !== undefined ? { untilMs: timestampMs(query.until) } : undefined),
-					...(cursor.before !== undefined ? { before: cursor.before } : undefined),
+					...Option.match(Option.fromUndefinedOr(affectedUser), {
+						onNone: () => undefined,
+						onSome: (affectedUser) => ({ affectedUserId: affectedUser }),
+					}),
+					...Option.match(Option.fromUndefinedOr(query.action), {
+						onNone: () => undefined,
+						onSome: (action) => ({ action }),
+					}),
+					...Option.match(Option.fromUndefinedOr(query.outcome), {
+						onNone: () => undefined,
+						onSome: (outcome) => ({ outcome }),
+					}),
+					...Option.match(Option.fromUndefinedOr(query.resource_type), {
+						onNone: () => undefined,
+						onSome: (resource_type) => ({ resourceType: resource_type }),
+					}),
+					...Option.match(Option.fromUndefinedOr(query.resource_id), {
+						onNone: () => undefined,
+						onSome: (resource_id) => ({ resourceId: resource_id }),
+					}),
+					...Option.match(Option.fromUndefinedOr(query.changed), {
+						onNone: () => undefined,
+						onSome: (changed) => ({ changedField: changed }),
+					}),
+					...Option.match(Option.fromUndefinedOr(query.request_id), {
+						onNone: () => undefined,
+						onSome: (request_id) => ({ requestId: request_id }),
+					}),
+					...Option.match(Option.fromUndefinedOr(query.since), {
+						onNone: () => undefined,
+						onSome: (since) => ({ sinceMs: timestampMs(since) }),
+					}),
+					...Option.match(Option.fromUndefinedOr(query.until), {
+						onNone: () => undefined,
+						onSome: (until) => ({ untilMs: timestampMs(until) }),
+					}),
+					...Option.match(Option.fromUndefinedOr(cursor.before), {
+						onNone: () => undefined,
+						onSome: (before) => ({ before }),
+					}),
 					limit: Num.increment(limit),
 					offset: cursor.offset,
 				})

@@ -233,13 +233,17 @@ export class RecommendationIssueService extends Context.Service<
 				(update) => {
 					const fields: Partial<OrgRecommendationIssueInsert> = {
 						updatedAt: now,
-						...(update.usageCount !== undefined ? { usageCount: update.usageCount } : undefined),
-						...(update.nextStatus !== undefined
-							? {
-									status: update.nextStatus,
-									resolvedAt: update.nextStatus === "open" ? null : now,
-								}
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(update.usageCount), {
+							onNone: () => undefined,
+							onSome: (usageCount) => ({ usageCount }),
+						}),
+						...Option.match(Option.fromUndefinedOr(update.nextStatus), {
+							onNone: () => undefined,
+							onSome: (nextStatus) => ({
+								status: nextStatus,
+								resolvedAt: nextStatus === "open" ? null : now,
+							}),
+						}),
 					}
 					// A status move applies only from the status the plan read: a dismissal or reopen
 					// that landed since is the user's, and stands.

@@ -4,6 +4,7 @@
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
@@ -53,6 +54,21 @@ describe("local errors", () => {
 				assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
 				s.resolve(RequestPresence, Component.noop)
 				s.expect(Locator.text("No errors in this window")).toExist()
+			}),
+		))
+
+	it("surfaces summary and facets failures instead of rendering 0 errors", () =>
+		scene(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				const failure = toLoadFailure(new Error("boom"))
+				s.loadFailed("summary", failure)
+				s.loadFailed("facets", failure)
+				s.keepPending("byType")
+				s.expect(Locator.text("Couldn't load error summary")).toExist()
+				s.expect(Locator.text("Couldn't load filters")).toExist()
+				s.expect(Locator.text("affected traces")).toBeAbsent()
+				assert.isEmpty(s.pending)
 			}),
 		))
 })

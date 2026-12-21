@@ -4,7 +4,7 @@
  * counter, AAGUID and credential id. WebCrypto for signatures; no network calls.
  */
 import { DeviceAttestationInvalidError } from "@maple/domain/http"
-import { Number as Num, Array as Arr, Context, Effect } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Option } from "effect"
 import { decodeCbor, isCborBytes, isCborMap } from "./cbor"
 import {
 	bytesEqual,
@@ -72,29 +72,35 @@ const verifyIssuedBy = (child: Certificate, parent: Certificate, nowMs: number) 
 		if (nowMs < child.notBefore || nowMs > child.notAfter) return false
 		const curve = CURVES.get(parent.curve)
 		const hash = SIGNATURE_HASHES.get(child.signatureAlgorithm)
-		const signature = curve === undefined ? undefined : ecdsaDerToRaw(child.signature, curve.size)
+		const signature = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(curve), (curve) => ecdsaDerToRaw(child.signature, curve.size)),
+		)
 		if (curve === undefined || hash === undefined || signature === undefined) return false
-		return yield* Effect.tryPromise({
-			try: async () => {
-				const key = await crypto.subtle.importKey(
+		const chainError = () =>
+			new DeviceAttestationInvalidError({
+				reason: "chain",
+				message: "A certificate key could not be read.",
+			})
+		const key = yield* Effect.tryPromise({
+			try: () =>
+				crypto.subtle.importKey(
 					"spki",
 					arrayBufferView(parent.spki),
 					{ name: "ECDSA", namedCurve: curve.namedCurve },
 					false,
 					["verify"],
-				)
-				return crypto.subtle.verify(
+				),
+			catch: chainError,
+		})
+		return yield* Effect.tryPromise({
+			try: () =>
+				crypto.subtle.verify(
 					{ name: "ECDSA", hash },
 					key,
 					arrayBufferView(signature),
 					arrayBufferView(child.tbs),
-				)
-			},
-			catch: () =>
-				new DeviceAttestationInvalidError({
-					reason: "chain",
-					message: "A certificate key could not be read.",
-				}),
+				),
+			catch: chainError,
 		})
 	})
 
@@ -137,7 +143,7 @@ export const verifyAppAttestation = Effect.fn("AppAttest.verify")(function* (inp
 
 	// Steps 2-4: nonce = SHA-256(authData || clientDataHash) is the leaf's extension value.
 	const nonceExtension = leaf.extensions.get(NONCE_EXTENSION)
-	const nonce = nonceExtension === undefined ? undefined : readNonce(nonceExtension)
+	const nonce = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(nonceExtension), readNonce))
 	if (nonce === undefined || !bytesEqual(nonce, sha256(authData, input.clientDataHash))) {
 		return yield* fail("nonce", "The attestation does not cover this challenge and key.")
 	}

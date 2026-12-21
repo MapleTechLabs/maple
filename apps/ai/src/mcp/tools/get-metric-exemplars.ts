@@ -7,7 +7,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { toSecondTimestamp, truncate, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, Option } from "effect"
 import { MetricType } from "@maple/domain/query-engine"
 import { computeBucketSecondsForRange } from "@maple/query-engine"
 import { metricExemplars } from "@maple/query-engine/observability"
@@ -102,9 +102,18 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 			const result = yield* withTenantExecutor(
 				metricExemplars({
 					metricName: params.metric_name,
-					...(params.metric_type === undefined ? undefined : { metricType: params.metric_type }),
-					...(params.service === undefined ? undefined : { service: params.service }),
-					...(params.environment === undefined ? undefined : { environment: params.environment }),
+					...Option.match(Option.fromUndefinedOr(params.metric_type), {
+						onNone: () => undefined,
+						onSome: (metric_type) => ({ metricType: metric_type }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environment }),
+					}),
 					attributeFilters,
 					timeRange: { startTime: st, endTime: et },
 					bucketSeconds,
@@ -137,8 +146,14 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 				bucketSeconds,
 				perBucket: params.per_bucket,
 				filters: {
-					...(params.service === undefined ? undefined : { service: params.service }),
-					...(params.environment === undefined ? undefined : { environment: params.environment }),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environment }),
+					}),
 					...(attributeFilters.length === 0
 						? undefined
 						: { attributeFilterCount: attributeFilters.length }),

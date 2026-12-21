@@ -61,7 +61,9 @@ const decodeErrorBody = Schema.decodeUnknownOption(Schema.fromJsonString(ErrorBo
 
 /** A failed call as the error callers branch on, with Vercel's own message when the body has one. */
 const toVercelError = (error: VendorHttp.VendorHttpError): VercelApiError => {
-	const cut = error.detail === undefined ? undefined : Str.slice(0, 300)(error.detail)
+	const cut = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(error.detail), (detail) => Str.slice(0, 300)(detail)),
+	)
 	const message =
 		error.status !== undefined
 			? `Vercel API returned ${error.status}${cut === undefined ? "" : `: ${cut}`}`
@@ -74,12 +76,22 @@ const toVercelError = (error: VendorHttp.VendorHttpError): VercelApiError => {
 		message,
 		// A decode failure outside the charges read stays `upstream`, as callers have always seen it.
 		kind: error.kind === "timeout" || error.kind === "invalid_response" ? "upstream" : error.kind,
-		...(error.status === undefined ? undefined : { status: error.status }),
-		...(cut === undefined ? undefined : { detail: cut }),
-		...(error.retryAfterSeconds === undefined
-			? undefined
-			: { retryAfterSeconds: error.retryAfterSeconds }),
-		...(error.cause === undefined ? undefined : { cause: error.cause }),
+		...Option.match(Option.fromUndefinedOr(error.status), {
+			onNone: () => undefined,
+			onSome: (status) => ({ status }),
+		}),
+		...Option.match(Option.fromUndefinedOr(cut), {
+			onNone: () => undefined,
+			onSome: (cut) => ({ detail: cut }),
+		}),
+		...Option.match(Option.fromUndefinedOr(error.retryAfterSeconds), {
+			onNone: () => undefined,
+			onSome: (retryAfterSeconds) => ({ retryAfterSeconds }),
+		}),
+		...Option.match(Option.fromUndefinedOr(error.cause), {
+			onNone: () => undefined,
+			onSome: (cause) => ({ cause }),
+		}),
 	})
 }
 
@@ -402,9 +414,10 @@ const sdkDrainBody = (body: VercelDrainBody) => ({
 	projects: body.projects,
 	schemas: body.schemas,
 	delivery: body.delivery,
-	...(body.sampling === undefined
-		? undefined
-		: { sampling: Arr.map(body.sampling, (rule) => ({ ...rule })) }),
+	...Option.match(Option.fromUndefinedOr(body.sampling), {
+		onNone: () => undefined,
+		onSome: (sampling) => ({ sampling: Arr.map(sampling, (rule) => ({ ...rule })) }),
+	}),
 })
 
 export const createDrain = Effect.fnUntraced(
@@ -440,10 +453,14 @@ export const updateDrain = Effect.fn("VercelApi.updateDrain")(function* (
 		VercelDrains.updateDrain({
 			...sdkDrainBody(body),
 			// Null clears the list a `some` drain had.
-			...(body.projectIds === undefined
-				? undefined
-				: { projectIds: body.projectIds === null ? null : [...body.projectIds] }),
-			...(body.status === undefined ? undefined : { status: body.status }),
+			...Option.match(Option.fromUndefinedOr(body.projectIds), {
+				onNone: () => undefined,
+				onSome: (projectIds) => ({ projectIds: projectIds === null ? null : [...projectIds] }),
+			}),
+			...Option.match(Option.fromUndefinedOr(body.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ status }),
+			}),
 			id: drainId,
 			teamId,
 		}),

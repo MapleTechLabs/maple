@@ -2,13 +2,7 @@
 import { Array as Arr } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
 import { gcpMetricsState } from "../model/gcp/connector-state"
-import type {
-	FleetRead,
-	GcpStatus,
-	Resources,
-	ResourcesQuery,
-	SparkRead,
-} from "../model/gcp/data"
+import type { FleetRead, GcpStatus, Resources, ResourcesQuery, SparkRead } from "../model/gcp/data"
 import { gcpCloudSqlInstances } from "../model/gcp/inventory"
 import {
 	gcpListRows,
@@ -19,11 +13,7 @@ import {
 	gcpWindowSeconds,
 	NO_GCP_SPARKS,
 } from "../model/gcp/list-model"
-import {
-	gcpInfraNotice,
-	gcpInfraSetupPending,
-	type GcpView,
-} from "../model/gcp/tabs"
+import { gcpInfraNotice, gcpInfraSetupPending, type GcpView } from "../model/gcp/tabs"
 import type { InfraGcpSearch } from "../../../route/search"
 
 type Search = typeof InfraGcpSearch.Type

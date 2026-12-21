@@ -17,6 +17,7 @@ import {
 	String as Str,
 } from "effect"
 import { CurrentMcpTenant } from "../tenant"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import {
 	surfaceAdmits,
 	McpAuthInvalidError,
@@ -471,12 +472,16 @@ export const collectToolDefinitions = (
 			hints: spec.hints,
 			permission: spec.permission,
 			aliases: spec.aliases ?? {},
-			...(spec.ignoredParameters === undefined
-				? undefined
-				: { ignoredParameters: spec.ignoredParameters }),
+			...Option.match(Option.fromUndefinedOr(spec.ignoredParameters), {
+				onNone: () => undefined,
+				onSome: (ignoredParameters) => ({ ignoredParameters }),
+			}),
 			valueAliases: spec.valueAliases ?? {},
 			audience: spec.audience ?? "public",
-			...(spec.scopeFamily === undefined ? undefined : { scopeFamily: spec.scopeFamily }),
+			...Option.match(Option.fromUndefinedOr(spec.scopeFamily), {
+				onNone: () => undefined,
+				onSome: (scopeFamily) => ({ scopeFamily }),
+			}),
 			...(spec.untrustedOutput === true ? { untrustedOutput: true } : undefined),
 			phrases: spec.phrases,
 			run: (params) =>
@@ -513,7 +518,10 @@ export const collectToolDefinitions = (
 					aliases: action.aliases ?? {},
 					valueAliases: action.valueAliases ?? {},
 					audience: spec.audience ?? "public",
-					...(scopeFamily === undefined ? undefined : { scopeFamily }),
+					...Option.match(Option.fromUndefinedOr(scopeFamily), {
+						onNone: () => undefined,
+						onSome: (scopeFamily) => ({ scopeFamily }),
+					}),
 					...(action.untrustedOutput === true ? { untrustedOutput: true } : undefined),
 					phrases: spec.phrases,
 					run: (params) =>
@@ -522,7 +530,12 @@ export const collectToolDefinitions = (
 							const result = yield* encodeOutput(spec.name, resultSchema, output)
 							return {
 								doc: toolDocOf(action, output),
-								structured: result === undefined ? undefined : { action: name, result },
+								structured: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(result), (result) => ({
+										action: name,
+										result,
+									})),
+								),
 							}
 						}),
 				})
@@ -844,7 +857,7 @@ const finish = Effect.fnUntraced(function* (
 	const checked = yield* Effect.forEach(nextCallsOf(run.doc), (call) =>
 		checkNextCall(lookup, call, surface).pipe(
 			// The call already ran: a suggested tool whose module fails to load drops the hint, not the result.
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("MCP tool suggested a call whose tool failed to load", cause).pipe(
 					Effect.annotateLogs({
 						"maple.mcp.tool": definition.name,
@@ -876,7 +889,10 @@ const finish = Effect.fnUntraced(function* (
 	)
 	const result: McpToolResult = {
 		content: [{ type: "text", text }],
-		...(run.structured === undefined ? undefined : { structuredContent: run.structured }),
+		...Option.match(Option.fromUndefinedOr(run.structured), {
+			onNone: () => undefined,
+			onSome: (structured) => ({ structuredContent: structured }),
+		}),
 	}
 	return result
 })

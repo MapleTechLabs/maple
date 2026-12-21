@@ -407,6 +407,7 @@ const makeHarness = (
 	const queryEngineLive =
 		queryEngineService === "engine"
 			? Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+					Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 					Layer.provide(warehouseLive),
 					Layer.provide(edgeCacheLive),
 					Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))),
@@ -478,10 +479,16 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "telemetry-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(roles === undefined
-						? undefined
-						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: { source: "maple_cli", roles, deviceName: "laptop" },
+						}),
+					}),
 				})
 			}),
 		)

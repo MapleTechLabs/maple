@@ -6,12 +6,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect } from "effect"
-import {
-	checkoutSlo,
-	type SloScenario,
-	sloHistory,
-	sloStatus,
-} from "../model/shared/slo-test-fixtures"
+import { checkoutSlo, type SloScenario, sloHistory, sloStatus } from "../model/shared/slo-test-fixtures"
 import { destinationRow, ORG } from "../../../kit/alert-test-rows"
 import { ENTRY_MODEL, type SloModel } from "./def"
 import { sloFixtureProps } from "./fixtures"

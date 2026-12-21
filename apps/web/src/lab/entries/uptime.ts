@@ -3,11 +3,7 @@ import { defineNativePage } from "../../island"
 import { uptimeMonitorPageSpec } from "../../pages/alerts/uptime-monitor"
 import { uptimeMonitorIslandFixturePage } from "../../pages/alerts/uptime-monitor/fixtures"
 import { CHECK_EVERY_MS } from "../../pages/alerts/uptime-monitor/stats-fixture"
-import {
-	rawMonitorIdOf,
-	type UptimeAnswers,
-	UPTIME_STATES,
-} from "../../pages/alerts/uptime-monitor/states"
+import { rawMonitorIdOf, type UptimeAnswers, UPTIME_STATES } from "../../pages/alerts/uptime-monitor/states"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

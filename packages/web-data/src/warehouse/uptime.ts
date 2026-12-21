@@ -16,6 +16,7 @@ import { runInternalHttp } from "./internal-http"
 import { MapleInternalHttp } from "./warehouse-services"
 import type { ServiceDetailTimeSeriesPoint } from "./services"
 import { computeBucketSeconds, toIsoBucket } from "./timeseries-utils"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 // One uptime monitor's checks over a window, read from its check spans: the chart's buckets and
 // the window's own percentiles (bucket percentiles cannot be merged into a window's).
@@ -179,8 +180,8 @@ export const getUptimeCheckStats = Effect.fn("QueryEngine.getUptimeCheckStats")(
 		samplesFailed: list.failed,
 		failedSamples: failedChecks.checks,
 		failedSamplesFailed: failedChecks.failed,
-		windowStartMs: Date.parse(toIsoBucket(input.startTime)),
-		windowEndMs: Date.parse(toIsoBucket(input.endTime)),
+		windowStartMs: parseEpochMs(toIsoBucket(input.startTime)),
+		windowEndMs: parseEpochMs(toIsoBucket(input.endTime)),
 		checks,
 		failures,
 		p50Ms: checks === 0 ? null : p50Ms,

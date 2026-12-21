@@ -36,12 +36,14 @@ export const turnSpanAttributes = (
 	signal: AbortSignal | undefined,
 ): Record<string, string | number> => ({
 	"maple.chat.outcome": observability.outcome ?? "unknown",
-	...(observability.compactions === undefined
-		? undefined
-		: { "maple.chat.compactions": observability.compactions }),
-	...(observability.failureReason === undefined
-		? undefined
-		: { "maple.chat.failure_reason": observability.failureReason }),
+	...Option.match(Option.fromUndefinedOr(observability.compactions), {
+		onNone: () => undefined,
+		onSome: (compactions) => ({ "maple.chat.compactions": compactions }),
+	}),
+	...Option.match(Option.fromUndefinedOr(observability.failureReason), {
+		onNone: () => undefined,
+		onSome: (failureReason) => ({ "maple.chat.failure_reason": failureReason }),
+	}),
 	...Option.match(abortReasonOf(observability, signal), {
 		onNone: () => undefined,
 		onSome: (reason) => ({ "maple.chat.abort_reason": reason }),

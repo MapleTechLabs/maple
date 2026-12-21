@@ -15,19 +15,8 @@ import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Clock, Effect, Random, Result, Schema } from "effect"
 import type { IsoDateTimeString } from "@maple/domain"
 import type { OrgCollections } from "../../../data/collections/org-collections"
-import {
-	autoLaidOut,
-	generateWidgetId,
-	withAddedWidget,
-	withClone,
-	withoutWidget,
-} from "../model/kit/layout"
-import {
-	type DocumentFields,
-	errorMessageOf,
-	mutateDashboard,
-	type WriteSync,
-} from "../model/kit/store"
+import { autoLaidOut, generateWidgetId, withAddedWidget, withClone, withoutWidget } from "../model/kit/layout"
+import { type DocumentFields, errorMessageOf, mutateDashboard, type WriteSync } from "../model/kit/store"
 import { presetById } from "./lib/picker-catalog"
 import { deriveDefaultWidgetTitle } from "../widget/drafts"
 import { ViewMessage } from "./messages"

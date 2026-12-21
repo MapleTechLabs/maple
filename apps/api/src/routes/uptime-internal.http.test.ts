@@ -96,10 +96,16 @@ const makeHarness = () => {
 			new Request(`http://api.localhost${path}`, {
 				method,
 				headers: {
-					...(init.token === undefined ? undefined : { authorization: `Bearer ${init.token}` }),
+					...Option.match(Option.fromUndefinedOr(init.token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(init.body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
+				...Option.match(Option.fromUndefinedOr(init.body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

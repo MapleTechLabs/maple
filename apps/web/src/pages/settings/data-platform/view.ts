@@ -44,6 +44,7 @@ import {
 	schemaDiffCounts,
 } from "./schema-apply-plan"
 import type { WarehouseTotals } from "../../../queries/settings-data-platform"
+import { failureOf } from "../../../queries/result"
 import { CodeBlock } from "../../../kit/CodeBlock"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
@@ -73,9 +74,6 @@ export type DataPlatformCtx = Readonly<{
 		usage: AsyncResult.AsyncResult<WarehouseTotals, LoadFailure>
 	}>
 }>
-
-const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>
-	AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
 
 const IDLE: FieldState = {
 	isInvalid: false,

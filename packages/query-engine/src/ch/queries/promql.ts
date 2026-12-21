@@ -5,7 +5,7 @@
 // accumulated into counters for rate functions only); previous sample and next stale marker per
 // series; per (series, bucket) statistics; one row per series with them as parallel arrays.
 
-import { Number as Num, Array as Arr, Schema, SchemaGetter } from "effect"
+import { Number as Num, Array as Arr, Schema, SchemaGetter, Option } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import {
 	from,
@@ -1341,17 +1341,17 @@ const leFilterCondition = (
 ) => {
 	const bounds = CH.and(...le.boundConditions(sql(T.float64)`_b`))
 	const sides = [
-		le.buckets === undefined
-			? undefined
-			: {
-					cond: CH.and(
-						storedMetricsCondition($, le.buckets),
-						// An exponential row's bounds depend on its whole series; the label check after the read decides.
-						bounds === undefined || tableName === "metrics_exponential_histogram"
-							? undefined
-							: sql.cond`${sql.raw(bucketsValidSql(tableName))} AND arrayExists(_b -> ${bounds}, ${sql.raw(CLASSIC_BOUNDS)})`,
-					),
-				},
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(le.buckets), (buckets) => ({
+				cond: CH.and(
+					storedMetricsCondition($, buckets),
+					// An exponential row's bounds depend on its whole series; the label check after the read decides.
+					bounds === undefined || tableName === "metrics_exponential_histogram"
+						? undefined
+						: sql.cond`${sql.raw(bucketsValidSql(tableName))} AND arrayExists(_b -> ${bounds}, ${sql.raw(CLASSIC_BOUNDS)})`,
+				),
+			})),
+		),
 		le.others === undefined
 			? undefined
 			: { cond: CH.and(storedMetricsCondition($, le.others), ...le.otherConditions($)) },
@@ -1371,9 +1371,12 @@ const exponentialLeHaving = (opts: PromqlSeriesLabelsOpts): CH.Condition | undef
 	if (opts.table !== "metrics_exponential_histogram" || le === undefined) return undefined
 	if (le.buckets === undefined || le.others !== undefined) return undefined
 	const bounds = CH.and(...le.boundConditions(sql(T.float64)`_b`))
-	return bounds === undefined
-		? undefined
-		: sql.cond`arrayExists(_b -> ${bounds}, ${exponentialDiscoveryGrid()})`
+	return Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(bounds),
+			(bounds) => sql.cond`arrayExists(_b -> ${bounds}, ${exponentialDiscoveryGrid()})`,
+		),
+	)
 }
 
 export function promqlSeriesLabelsQuery(opts: PromqlSeriesLabelsOpts) {

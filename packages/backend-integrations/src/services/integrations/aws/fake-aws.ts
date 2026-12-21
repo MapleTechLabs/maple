@@ -117,8 +117,12 @@ export const deployTemplate = (
 			attachedPolicyNames,
 			canReadSelf: Arr.some(properties.Policies, (policy) => policy.PolicyName === "maple-self-read"),
 		},
-		provider:
-			provider === undefined ? undefined : { url: provider.Url, clientIds: provider.ClientIdList },
+		provider: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(provider), (provider) => ({
+				url: provider.Url,
+				clientIds: provider.ClientIdList,
+			})),
+		),
 	}
 }
 
@@ -309,7 +313,9 @@ export const makeFakeAws = (issuerPublicKeyPem: string = MAPLE_TEST_OIDC_KEY.pub
 							return respond(await assumeRoleWithWebIdentity(form))
 						}
 						const key = signingKey(request.headers["authorization"])
-						const role = key === undefined ? undefined : sessions.get(key)
+						const role = Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(key), (key) => sessions.get(key)),
+						)
 						const stillDeployed =
 							role !== undefined &&
 							roles.has(`arn:aws:iam::${role.accountId}:role/${role.roleName}`)

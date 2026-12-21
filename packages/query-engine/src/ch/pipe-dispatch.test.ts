@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { OrgId } from "@maple/primitives"
 import { compilePipeQuery as lowerPipeQuery } from "./pipe-dispatch"
 import { baselineWarehouseCapabilities, type WarehouseCapabilities } from "../capabilities"
@@ -8,7 +8,7 @@ import { baselineWarehouseCapabilities, type WarehouseCapabilities } from "../ca
  *  will not compile should fail the test loudly. */
 const compilePipeQuery = (...args: Parameters<typeof lowerPipeQuery>) => {
 	const lowered = lowerPipeQuery(...args)
-	return lowered === undefined ? undefined : Effect.runSync(lowered)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(lowered), Effect.runSync))
 }
 
 /** How often `needle` occurs in `text`. */

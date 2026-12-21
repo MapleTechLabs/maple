@@ -46,6 +46,7 @@ import {
 	Result,
 	Schema,
 	String as Str,
+	Option,
 } from "effect"
 import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { describeCause } from "@maple/backend-platform/describe-cause"
@@ -185,7 +186,10 @@ const readFailed = (cause: unknown) => {
 		new AlertChartSeriesUnavailableError({
 			message: "Alert chart series read failed",
 			reason: "failed",
-			...(described === undefined ? undefined : { cause: described }),
+			...Option.match(Option.fromUndefinedOr(described), {
+				onNone: () => undefined,
+				onSome: (described) => ({ cause: described }),
+			}),
 		}),
 	)
 }

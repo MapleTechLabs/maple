@@ -4,6 +4,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { Card, CardPanel } from "@maple/views/kit/Card"
 import { CopyableField } from "@maple/views/kit/CopyableField"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
@@ -155,24 +156,30 @@ const Credentials = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<Setu
 	return h.div.class("space-y-3").children(
 		Eyebrow(h, { variant: "label" }, ["Credentials"]),
 		CopyableField(h, { id: "setup-ingest-endpoint", label: "Ingest endpoint", value: ingestUrl }),
-		ready?._tag === "Failed"
+		ready?._tag === "Denied"
 			? KeysUnavailable(h)
-			: ready === null || ready.privateKey === ""
-				? h.div
-						.class("space-y-1")
-						.children(
-							Typography(h, { size: "xs", tone: "muted" }).children("Private ingest key"),
-							Skeleton(h, { className: "h-8 w-full" }),
-						)
-				: CopyableField(h, {
-						id: "setup-private-key",
-						label: ready.privateKey === null ? "Public ingest key" : "Private ingest key",
-						value: ready.privateKey ?? ready.publicKey,
-						masked: {
-							isVisible: model.isPrivateKeyVisible,
-							onToggle: OverviewMessage.ClickedRevealPrivateKey(),
-						},
-					}),
+			: ready?._tag === "Failed"
+				? ErrorState(h, {
+						variant: "inline",
+						failure: ready.failure,
+						title: "Couldn't load ingest keys",
+					})
+				: ready === null || ready.privateKey === ""
+					? h.div
+							.class("space-y-1")
+							.children(
+								Typography(h, { size: "xs", tone: "muted" }).children("Private ingest key"),
+								Skeleton(h, { className: "h-8 w-full" }),
+							)
+					: CopyableField(h, {
+							id: "setup-private-key",
+							label: ready.privateKey === null ? "Public ingest key" : "Private ingest key",
+							value: ready.privateKey ?? ready.publicKey,
+							masked: {
+								isVisible: model.isPrivateKeyVisible,
+								onToggle: OverviewMessage.ClickedRevealPrivateKey(),
+							},
+						}),
 	)
 }
 

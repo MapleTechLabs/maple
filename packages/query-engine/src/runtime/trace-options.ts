@@ -31,20 +31,26 @@ export const tracesAggregateValueForMetric = (
 ): number => Number(row[tracesMetricFieldMap[metric]])
 
 const normalizeTracesMatchModes = (matchModes: TracesFilters["matchModes"]) =>
-	matchModes === undefined
-		? undefined
-		: {
-				...(matchModes.serviceName !== undefined
-					? { serviceName: matchModes.serviceName }
-					: undefined),
-				...(matchModes.spanName !== undefined ? { spanName: matchModes.spanName } : undefined),
-				...(matchModes.deploymentEnv !== undefined
-					? { deploymentEnv: matchModes.deploymentEnv }
-					: undefined),
-				...(matchModes.serviceNamespace !== undefined
-					? { serviceNamespace: matchModes.serviceNamespace }
-					: undefined),
-			}
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(matchModes), (matchModes) => ({
+			...Option.match(Option.fromUndefinedOr(matchModes.serviceName), {
+				onNone: () => undefined,
+				onSome: (serviceName) => ({ serviceName }),
+			}),
+			...Option.match(Option.fromUndefinedOr(matchModes.spanName), {
+				onNone: () => undefined,
+				onSome: (spanName) => ({ spanName }),
+			}),
+			...Option.match(Option.fromUndefinedOr(matchModes.deploymentEnv), {
+				onNone: () => undefined,
+				onSome: (deploymentEnv) => ({ deploymentEnv }),
+			}),
+			...Option.match(Option.fromUndefinedOr(matchModes.serviceNamespace), {
+				onNone: () => undefined,
+				onSome: (serviceNamespace) => ({ serviceNamespace }),
+			}),
+		})),
+	)
 
 export function extractTracesOpts(filters: TracesFilters | undefined) {
 	return {

@@ -111,7 +111,11 @@ export const ogDescription = (
 ): string | undefined => {
 	if (Option.isSome(findWidget(dashboard, widgetId))) return `From ${dashboard.name}`
 	const description = clean(dashboard.description)
-	return description === undefined ? undefined : truncate(description, MAX_DESCRIPTION_LENGTH)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(description), (description) =>
+			truncate(description, MAX_DESCRIPTION_LENGTH),
+		),
+	)
 }
 
 interface Rect {
@@ -194,7 +198,11 @@ export const ogTiles = (dashboard: RedactedDashboard): ReadonlyArray<ShareOgCard
 			if (tiles.length >= MAX_TILES || Num.sum(layout.y, rowOffset) >= MAX_ROWS) continue
 
 			const title = displayTitle(widget)
-			const section = widget.sectionId === undefined ? undefined : sectionTitles.get(widget.sectionId)
+			const section = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(widget.sectionId), (sectionId) =>
+					sectionTitles.get(sectionId),
+				),
+			)
 			const rectangle = {
 				x: layout.x,
 				y: Num.sum(layout.y, rowOffset),

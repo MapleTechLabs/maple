@@ -336,13 +336,26 @@ export function registerUpsertAlertFlowTool(server: McpToolRegistrar) {
 						tenant.permissions,
 						flowId,
 						new AlertFlowPatchRequest({
-							...(params.name === undefined ? undefined : { name: params.name }),
-							...(params.description === undefined
-								? undefined
-								: { description: params.description }),
-							...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-							...(params.mode === undefined ? undefined : { mode: params.mode }),
-							...(params.graph === undefined ? undefined : { graph: params.graph }),
+							...Option.match(Option.fromUndefinedOr(params.name), {
+								onNone: () => undefined,
+								onSome: (name) => ({ name }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.description), {
+								onNone: () => undefined,
+								onSome: (description) => ({ description }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.enabled), {
+								onNone: () => undefined,
+								onSome: (enabled) => ({ enabled }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.mode), {
+								onNone: () => undefined,
+								onSome: (mode) => ({ mode }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.graph), {
+								onNone: () => undefined,
+								onSome: (graph) => ({ graph }),
+							}),
 						}),
 					)
 					.pipe(Effect.mapError(toError))
@@ -370,11 +383,18 @@ export function registerUpsertAlertFlowTool(server: McpToolRegistrar) {
 					new AlertFlowUpsertRequest({
 						name,
 						graph,
-						...(params.description === undefined
-							? undefined
-							: { description: params.description }),
-						...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-						...(params.mode === undefined ? undefined : { mode: params.mode }),
+						...Option.match(Option.fromUndefinedOr(params.description), {
+							onNone: () => undefined,
+							onSome: (description) => ({ description }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.enabled), {
+							onNone: () => undefined,
+							onSome: (enabled) => ({ enabled }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.mode), {
+							onNone: () => undefined,
+							onSome: (mode) => ({ mode }),
+						}),
 					}),
 				)
 				.pipe(Effect.mapError(toError))
@@ -382,7 +402,10 @@ export function registerUpsertAlertFlowTool(server: McpToolRegistrar) {
 			return {
 				flow: toAlertFlowRow(created),
 				created: true,
-				...(fromRule === undefined ? undefined : { fromRuleId: fromRule.rule.id }),
+				...Option.match(Option.fromUndefinedOr(fromRule), {
+					onNone: () => undefined,
+					onSome: (fromRule) => ({ fromRuleId: fromRule.rule.id }),
+				}),
 			}
 		}),
 		render: (output) => ({

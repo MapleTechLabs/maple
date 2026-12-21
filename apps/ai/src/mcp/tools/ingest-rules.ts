@@ -170,7 +170,10 @@ const sampleRecords = Effect.fnUntraced(function* (
 		end_time: window.et,
 		limit,
 		offset: 0,
-		...(service === undefined ? undefined : { service }),
+		...Option.match(Option.fromUndefinedOr(service), {
+			onNone: () => undefined,
+			onSome: (service) => ({ service }),
+		}),
 	}
 	if (signal === "logs") {
 		const result = yield* executor.query("list_logs", params, { profile: "list" })
@@ -520,8 +523,14 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 				const created = yield* service
 					.create(tenant.orgId, {
 						name: params.name,
-						...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-						...(params.position === undefined ? undefined : { position: params.position }),
+						...Option.match(Option.fromUndefinedOr(params.enabled), {
+							onNone: () => undefined,
+							onSome: (enabled) => ({ enabled }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.position), {
+							onNone: () => undefined,
+							onSome: (position) => ({ position }),
+						}),
 						spec: {
 							signals: yield* decodeSignals(params.signals),
 							conditions: params.conditions ?? [],

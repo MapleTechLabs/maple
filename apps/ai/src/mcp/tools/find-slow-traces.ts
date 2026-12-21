@@ -44,21 +44,37 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 			const { st, et } = yield* WINDOW.resolve(params, "find_slow_traces")
 
 			// The stored spelling (`Client`, `Error`): what the root-span columns hold.
-			const spanKind =
-				params.span_kind === undefined
-					? undefined
-					: spanFieldFilter("span.kind", params.span_kind).value
-			const statusCode =
-				params.status_code === undefined
-					? undefined
-					: spanFieldFilter("status.code", params.status_code).value
+			const spanKind = Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(params.span_kind),
+					(span_kind) => spanFieldFilter("span.kind", span_kind).value,
+				),
+			)
+			const statusCode = Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(params.status_code),
+					(status_code) => spanFieldFilter("status.code", status_code).value,
+				),
+			)
 			const result = yield* withTenantExecutor(
 				findSlowTraces({
 					timeRange: { startTime: st, endTime: et },
-					...(params.service === undefined ? undefined : { service: params.service }),
-					...(params.environment === undefined ? undefined : { environment: params.environment }),
-					...(spanKind === undefined ? undefined : { spanKind }),
-					...(statusCode === undefined ? undefined : { statusCode }),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environment }),
+					}),
+					...Option.match(Option.fromUndefinedOr(spanKind), {
+						onNone: () => undefined,
+						onSome: (spanKind) => ({ spanKind }),
+					}),
+					...Option.match(Option.fromUndefinedOr(statusCode), {
+						onNone: () => undefined,
+						onSome: (statusCode) => ({ statusCode }),
+					}),
 					limit: params.limit,
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("find_slow_traces")))
@@ -84,10 +100,22 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 					...(t.timestamp ? { startTime: t.timestamp } : undefined),
 					resourceAttributes: t.resourceAttributes,
 				})),
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
-				...(spanKind === undefined ? undefined : { spanKind }),
-				...(statusCode === undefined ? undefined : { statusCode }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
+				...Option.match(Option.fromUndefinedOr(spanKind), {
+					onNone: () => undefined,
+					onSome: (spanKind) => ({ spanKind }),
+				}),
+				...Option.match(Option.fromUndefinedOr(statusCode), {
+					onNone: () => undefined,
+					onSome: (statusCode) => ({ statusCode }),
+				}),
 			}
 		}),
 		render: (output) => {
@@ -145,7 +173,9 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 						"inspect_trace",
 						{
 							trace_id: t.traceId,
-							timestamp: t.startTime === undefined ? undefined : toSecondTimestamp(t.startTime),
+							timestamp: Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(t.startTime), toSecondTimestamp),
+							),
 						},
 						"find bottleneck spans",
 					),

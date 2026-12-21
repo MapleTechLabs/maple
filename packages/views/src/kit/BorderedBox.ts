@@ -1,8 +1,5 @@
 import type { Html } from "effect/ui/html"
-import {
-	borderedBoxClass,
-	type BorderedBoxOptions as BorderedBoxBaseOptions,
-} from "./bordered-box.helpers"
+import { borderedBoxClass, type BorderedBoxOptions as BorderedBoxBaseOptions } from "./bordered-box.helpers"
 
 // `BorderedBox` (Effect UI): a rounded bordered box around a list, table or band, as
 // `../ui/bordered-box`.

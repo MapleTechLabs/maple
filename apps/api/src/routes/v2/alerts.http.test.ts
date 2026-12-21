@@ -42,6 +42,7 @@ import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -184,6 +185,7 @@ const makeHarness = (
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
 	const bucketCacheLive = BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))
 	const queryEngineLive = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+		Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 		Layer.provide(warehouseLive),
 		Layer.provide(edgeCacheLive),
 		Layer.provide(bucketCacheLive),
@@ -414,17 +416,21 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "alerts-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(permissions === undefined
-						? undefined
-						: {
-								metadataJson: {
-									source: "maple_cli",
-									roles: ["org:custom"],
-									deviceName: "laptop",
-									permissions: Policy.encodePermissions(permissions),
-								},
-							}),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(permissions), {
+						onNone: () => undefined,
+						onSome: (permissions) => ({
+							metadataJson: {
+								source: "maple_cli",
+								roles: ["org:custom"],
+								deviceName: "laptop",
+								permissions: Policy.encodePermissions(permissions),
+							},
+						}),
+					}),
 				})
 			}),
 		)
@@ -452,7 +458,10 @@ const makeHarness = (
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 					...headers,
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -1495,8 +1504,11 @@ describe("v2 alerts over HTTP", () => {
 				const limit = Number(/LIMIT\s+(\d+)/i.exec(compiledQueryOf(compiled).sql)?.[1] ?? 100)
 				const before = /Timestamp < '([^']+)'/i.exec(compiledQueryOf(compiled).sql)?.[1]
 				const status = /Status = '([^']+)'/i.exec(compiledQueryOf(compiled).sql)?.[1]
-				const beforeMs =
-					before === undefined ? undefined : Date.parse(`${Str.replace(" ", "T")(before)}Z`)
+				const beforeMs = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(before), (before) =>
+						Date.parse(`${Str.replace(" ", "T")(before)}Z`),
+					),
+				)
 				const rows = Arr.filter(
 					checkRows,
 					(row) =>

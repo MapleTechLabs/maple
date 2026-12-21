@@ -1,6 +1,6 @@
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
-import { Context, Random, Number as Num, Effect, Array as Arr } from "effect"
+import { Context, Random, Number as Num, Effect, Array as Arr, Option } from "effect"
 import { MCP_TOOL_MODULES } from "../tool-modules.generated"
 import { surfaceAdmits } from "./types"
 import { collectToolDefinitions, type McpToolLookup, type McpToolModule } from "./registry-core"
@@ -49,7 +49,11 @@ export const makeModuleToolLookup = Effect.gen(function* () {
 	const lookup: McpToolLookup = {
 		find: (name) => {
 			const entry = modulesByName.get(name)
-			return (entry === undefined ? undefined : loaders.get(entry.tool)) ?? Effect.undefined
+			return (
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(entry), (entry) => loaders.get(entry.tool)),
+				) ?? Effect.undefined
+			)
 		},
 		namesFor: (surface: McpToolSurface) =>
 			Arr.map(

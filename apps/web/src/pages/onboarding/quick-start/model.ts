@@ -8,6 +8,7 @@ import {
 	storageKeyOf,
 } from "../model/quick-start-state"
 import { Option } from "effect"
+import { LoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, SignalPresenceData } from "@maple/views/data/signal-presence"
 import * as AsyncData from "@maple/views/data/async-data"
 import { TestTrace } from "../model/quick-start-connect"
@@ -69,12 +70,13 @@ export const QuickStartProps = Schema.Struct({
 })
 export type QuickStartProps = typeof QuickStartProps.Type
 
-/** The ingest keys as the connect step reads them: still out, read, or not readable. */
+/** The ingest keys as the connect step reads them: still out, read, denied, or failed. */
 export const ConnectKeys = Schema.Union([
 	Schema.TaggedStruct("Pending", {}),
 	/** `privateKey` is null for a member: they read the public key only, which sends from servers too. */
 	Schema.TaggedStruct("Ready", { privateKey: Schema.NullOr(Schema.String), publicKey: Schema.String }),
-	Schema.TaggedStruct("Failed", {}),
+	Schema.TaggedStruct("Denied", {}),
+	Schema.TaggedStruct("Failed", { failure: LoadFailure }),
 ])
 
 /** The connect and live steps' state: the test trace, what is arriving, which providers are connected. */

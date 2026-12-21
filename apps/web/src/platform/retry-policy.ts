@@ -17,14 +17,11 @@ export const isRetryableTransportError = (error: unknown): boolean => {
 	return isIdempotentRequest(error.request)
 }
 
-const isV2Request = (request: HttpClientRequest.HttpClientRequest): boolean => {
-	try {
-		const pathname = new URL(request.url).pathname
-		return pathname === "/v2" || Str.startsWith("/v2/")(pathname)
-	} catch {
-		return false
-	}
-}
+const isV2Request = (request: HttpClientRequest.HttpClientRequest): boolean =>
+	Option.match(Option.liftThrowable(() => new URL(request.url).pathname)(), {
+		onNone: () => false,
+		onSome: (pathname) => pathname === "/v2" || Str.startsWith("/v2/")(pathname),
+	})
 
 // v2 retryability lives in the decoded public error body. This transport layer
 // cannot consume that body without stealing it from HttpApi decoding, so it

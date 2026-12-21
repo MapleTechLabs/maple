@@ -4,6 +4,7 @@ import {
 	membershipProductEvent,
 	signupCompletedEvent,
 } from "./clerk-events"
+import { Option } from "effect"
 
 const TIMESTAMP = 1_700_000_000_000
 
@@ -50,11 +51,17 @@ const membership = (member: {
 }): ClerkOrganizationMembershipData => ({
 	organization: {
 		id: "org_1",
-		...(member.createdBy === undefined ? undefined : { created_by: member.createdBy }),
+		...Option.match(Option.fromUndefinedOr(member.createdBy), {
+			onNone: () => undefined,
+			onSome: (createdBy) => ({ created_by: createdBy }),
+		}),
 	},
 	public_user_data: {
 		user_id: member.userId,
-		...(member.identifier === undefined ? undefined : { identifier: member.identifier }),
+		...Option.match(Option.fromUndefinedOr(member.identifier), {
+			onNone: () => undefined,
+			onSome: (identifier) => ({ identifier }),
+		}),
 	},
 	role: "org:member",
 })

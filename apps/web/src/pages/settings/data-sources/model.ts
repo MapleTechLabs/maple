@@ -81,6 +81,8 @@ export const DataSourcesTabMessage = UiSchema.TaggedEnum({
 	TestedSource: { id: Schema.String, outcome: TestOutcome.fields.result },
 	FailedTest: { id: Schema.String, error: LoadFailure },
 	ClickedRefreshCatalog: {},
+	ClickedRetrySources: {},
+	ClickedRetryCatalog: {},
 	RefreshedCatalog: { id: Schema.String, source: V2DataSourceSchema },
 	FailedRefreshCatalog: { id: Schema.String, error: LoadFailure },
 	ToggledEntryExposed: { name: Schema.String },

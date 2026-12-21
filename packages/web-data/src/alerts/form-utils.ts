@@ -53,6 +53,7 @@ import {
 	formatTimestampInTimezone,
 } from "@maple/ui/lib/timezone-format"
 import type { Tone } from "@maple/ui/lib/tone"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 const asUserId = Schema.decodeUnknownSync(UserId)
 
@@ -645,9 +646,7 @@ export function buildRuleCreateParamsV2(form: RuleFormState): V2AlertRuleCreateP
 		consecutive_healthy_required: parsePositiveNumber(form.consecutiveHealthyRequired, 2),
 		renotify_interval_minutes: parsePositiveNumber(form.renotifyIntervalMinutes, 30),
 		apdex_threshold_ms: signalType === "apdex" ? parsePositiveNumber(form.apdexThresholdMs, 500) : null,
-		query_builder_draft:
-			// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
-			signalType === "builder_query" ? Rec.fromEntries(Object.entries(form.queryBuilderDraft)) : null,
+		query_builder_draft: signalType === "builder_query" ? { ...form.queryBuilderDraft } : null,
 		raw_query_sql: signalType === "raw_query" ? Str.trim(form.rawQuerySql) || null : null,
 		raw_query_reducer: signalType === "raw_query" ? form.rawQueryReducer : null,
 		destination_ids: Arr.dedupe(Arr.flatMap(thresholds, (tier) => tier.destination_ids)),
@@ -1048,13 +1047,18 @@ export function v2PreviewToResponse(result: V2AlertRulePreviewResult): AlertRule
 								value: point.value,
 								sampleCount: point.sample_count,
 								status: point.status,
-								...(point.skip_reason !== undefined
-									? { skipReason: point.skip_reason }
-									: undefined),
-								...(point.provisional !== undefined
-									? { provisional: point.provisional }
-									: undefined),
-								...(point.level !== undefined ? { level: point.level } : undefined),
+								...Option.match(Option.fromUndefinedOr(point.skip_reason), {
+									onNone: () => undefined,
+									onSome: (skip_reason) => ({ skipReason: skip_reason }),
+								}),
+								...Option.match(Option.fromUndefinedOr(point.provisional), {
+									onNone: () => undefined,
+									onSome: (provisional) => ({ provisional }),
+								}),
+								...Option.match(Option.fromUndefinedOr(point.level), {
+									onNone: () => undefined,
+									onSome: (level) => ({ level }),
+								}),
 							}),
 					),
 				}),
@@ -1069,19 +1073,23 @@ export function v2PreviewToResponse(result: V2AlertRulePreviewResult): AlertRule
 					severity: span.severity,
 				}),
 		),
-		...(result.series_failure === undefined ? undefined : { seriesFailure: result.series_failure }),
-		...(result.query_timing === undefined
-			? undefined
-			: {
-					queryTiming: new AlertQueryTiming({
-						elapsedMs: result.query_timing.elapsed_ms,
-						failure: result.query_timing.failure,
-						probeLimitMs: result.query_timing.probe_limit_ms,
-						intervalMinutes: result.query_timing.interval_minutes,
-						limitMs: result.query_timing.limit_ms,
-						fitsIntervalMinutes: result.query_timing.fits_interval_minutes,
-					}),
+		...Option.match(Option.fromUndefinedOr(result.series_failure), {
+			onNone: () => undefined,
+			onSome: (series_failure) => ({ seriesFailure: series_failure }),
+		}),
+		...Option.match(Option.fromUndefinedOr(result.query_timing), {
+			onNone: () => undefined,
+			onSome: (query_timing) => ({
+				queryTiming: new AlertQueryTiming({
+					elapsedMs: query_timing.elapsed_ms,
+					failure: query_timing.failure,
+					probeLimitMs: query_timing.probe_limit_ms,
+					intervalMinutes: query_timing.interval_minutes,
+					limitMs: query_timing.limit_ms,
+					fitsIntervalMinutes: query_timing.fits_interval_minutes,
 				}),
+			}),
+		}),
 	})
 }
 
@@ -1134,17 +1142,17 @@ export function v2DeliveryToDocument(delivery: V2AlertDelivery): AlertDeliveryEv
 
 export function computeIncidentStats(incidents: AlertIncidentDocument[]) {
 	const totalTriggered = incidents.length
-	const resolvedIncidents = Arr.filter(incidents, (i) => Boolean(i.resolvedAt && i.firstTriggeredAt))
+	const resolvedIncidents = Arr.flatMap(incidents, (i) =>
+		i.resolvedAt !== null && i.resolvedAt.length > 0 && i.firstTriggeredAt.length > 0
+			? [{ firstTriggeredAt: i.firstTriggeredAt, resolvedAt: i.resolvedAt }]
+			: [],
+	)
 	const avgResolutionMs =
 		resolvedIncidents.length > 0
 			? Num.divideUnsafe(
 					Arr.reduce(resolvedIncidents, 0, (sum, i) => {
-						const start =
-							Option.getOrUndefined(DateTime.make(i.firstTriggeredAt))?.epochMilliseconds ??
-							Number.NaN
-						const end =
-							Option.getOrUndefined(DateTime.make(i.resolvedAt!))?.epochMilliseconds ??
-							Number.NaN
+						const start = parseEpochMs(i.firstTriggeredAt)
+						const end = parseEpochMs(i.resolvedAt)
 						return Num.sum(sum, Num.subtract(end, start))
 					}),
 					resolvedIncidents.length,
@@ -1254,7 +1262,7 @@ export function groupDeliveryEventsByDay(
 ): DeliveryEventDayGroup[] {
 	const groups: DeliveryEventDayGroup[] = []
 	for (const event of events) {
-		const key = String(startOfDay(Date.parse(event.scheduledAt), timeZone))
+		const key = String(startOfDay(parseEpochMs(event.scheduledAt), timeZone))
 		const last = groups[Num.decrement(groups.length)]
 		if (last !== undefined && last.key === key) {
 			last.events.push(event)

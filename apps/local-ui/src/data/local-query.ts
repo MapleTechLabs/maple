@@ -1,25 +1,152 @@
 import type { CompiledQuery, CompiledQueryInput } from "@maple/query-engine/ch"
-import { executeLocalQuery, LOCAL_ORG_ID, type LocalQueryError } from "@maple/query-engine/local"
-import { Duration, Effect, type Option, Schedule } from "effect"
+import {
+	executeLocalQuery,
+	LOCAL_ORG_ID,
+	LocalQueryFailed,
+	LocalQueryMalformedResponse,
+	LocalQueryUnreachable,
+	type LocalQueryError,
+} from "@maple/query-engine/local"
+import { Duration, Effect, type Option, Schedule, Schema } from "effect"
 import type { HttpClient } from "effect/http"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import type { TimeBounds } from "../lib/time"
 
 // Local queries as Effects: compile, POST `/local/query`, decode the rows.
 
-/**
- * A failed local load: the query's own message, and Try again without the auto-retry (the query
- * already retried a dropped request). Views name the subject in `errorState`'s title.
- */
-export const localFailure = (error: { readonly message: string }): LoadFailure => ({
-	_tag: "@maple/local/errors/LoadFailed",
+const isLocalQueryUnreachable = Schema.is(LocalQueryUnreachable)
+const isLocalQueryFailed = Schema.is(LocalQueryFailed)
+const isLocalQueryMalformed = Schema.is(LocalQueryMalformedResponse)
+
+const localDecodeFailure = (): LoadFailure => ({
+	_tag: "@maple/local/errors/DecodeFailed",
 	type: "api_error",
-	code: "local_query_failed",
-	title: "Couldn't load data",
-	message: error.message,
+	code: "local_decode_failed",
+	title: "Couldn't read local response",
+	message: "Maple Local returned data in an unexpected format.",
 	retryable: false,
-	recovery: "retry",
+	recovery: "contact_support",
 })
+
+/**
+ * Classify a local query failure into a structured `LoadFailure`:
+ * - `LocalQueryUnreachable`: retryable outage, enabling `ErrorState` auto-retry when `maple local` restarts
+ * - 400/422 `LocalQueryFailed`: `invalid_request_error` with `fix_request` recovery
+ * - 5xx `LocalQueryFailed`: retryable outage
+ * - `LocalQueryMalformedResponse` / decode failures: non-retryable decode error
+ */
+export const localFailure = (error: unknown): LoadFailure => {
+	if (isLocalQueryUnreachable(error)) {
+		return {
+			_tag: "@maple/local/errors/Unreachable",
+			type: "api_error",
+			code: "local_server_unreachable",
+			title: "Maple Local is unreachable",
+			message: "Maple Local isn't responding. Check that `maple local` is running.",
+			retryable: true,
+			recovery: "retry",
+		}
+	}
+	if (isLocalQueryFailed(error)) {
+		const message = error.detail || error.message
+		if (error.status === 400 || error.status === 422) {
+			return {
+				_tag: "@maple/local/errors/InvalidQuery",
+				type: "invalid_request_error",
+				code: "local_query_invalid",
+				title: "Invalid query",
+				message,
+				retryable: false,
+				recovery: "fix_request",
+			}
+		}
+		if (error.status >= 500) {
+			return {
+				_tag: "@maple/local/errors/ServerError",
+				type: "api_error",
+				code: "local_server_error",
+				title: "Local query failed",
+				message,
+				retryable: true,
+				recovery: "retry",
+			}
+		}
+		if (error.status === 401) {
+			return {
+				_tag: "@maple/local/errors/Unauthenticated",
+				type: "authentication_error",
+				code: "local_unauthenticated",
+				title: "Authentication required",
+				message,
+				retryable: false,
+				recovery: "reauthenticate",
+			}
+		}
+		if (error.status === 403) {
+			return {
+				_tag: "@maple/local/errors/Forbidden",
+				type: "permission_error",
+				code: "local_forbidden",
+				title: "Query not allowed",
+				message,
+				retryable: false,
+				recovery: "request_access",
+			}
+		}
+		if (error.status === 404) {
+			return {
+				_tag: "@maple/local/errors/NotFound",
+				type: "not_found_error",
+				code: "local_not_found",
+				title: "Not found",
+				message,
+				retryable: false,
+				recovery: "none",
+			}
+		}
+		if (error.status === 429) {
+			return {
+				_tag: "@maple/local/errors/RateLimited",
+				type: "rate_limit_error",
+				code: "local_rate_limited",
+				title: "Too many requests",
+				message,
+				retryable: true,
+				recovery: "retry",
+			}
+		}
+		return {
+			_tag: "@maple/local/errors/LoadFailed",
+			type: "api_error",
+			code: "local_query_failed",
+			title: "Couldn't load data",
+			message,
+			retryable: false,
+			recovery: "retry",
+		}
+	}
+	if (isLocalQueryMalformed(error) || Schema.isSchemaError(error)) {
+		return localDecodeFailure()
+	}
+	if (
+		typeof error === "object" &&
+		error !== null &&
+		"message" in error &&
+		typeof (error as { readonly message: unknown }).message === "string" &&
+		!("_tag" in error)
+	) {
+		return {
+			_tag: "@maple/local/errors/LoadFailed",
+			type: "api_error",
+			code: "local_query_failed",
+			title: "Couldn't load data",
+			message: (error as { readonly message: string }).message,
+			retryable: false,
+			recovery: "retry",
+		}
+	}
+	return toLoadFailure(error)
+}
 
 const resolve = <T>(compiled: CompiledQueryInput<T>): Effect.Effect<CompiledQuery<T>, LoadFailure> =>
 	(Effect.isEffect(compiled) ? compiled : Effect.succeed(compiled)).pipe(Effect.mapError(localFailure))
@@ -47,7 +174,7 @@ export const queryRows = <T>(
 	Effect.gen(function* () {
 		const query = yield* resolve(compiled)
 		const rows = yield* run(query.sql, apiBase)
-		return yield* query.decodeRows(rows).pipe(Effect.mapError(localFailure))
+		return yield* query.decodeRows(rows).pipe(Effect.mapError(localDecodeFailure))
 	})
 
 /**
@@ -66,7 +193,7 @@ export const queryRowsIfTableExists = <T>(
 			),
 			Effect.mapError(localFailure),
 		)
-		return yield* query.decodeRows(rows).pipe(Effect.mapError(localFailure))
+		return yield* query.decodeRows(rows).pipe(Effect.mapError(localDecodeFailure))
 	})
 
 /** The first row of a compiled query, if any. */
@@ -77,7 +204,7 @@ export const queryFirstRow = <T>(
 	Effect.gen(function* () {
 		const query = yield* resolve(compiled)
 		const rows = yield* run(query.sql, apiBase)
-		return yield* query.decodeFirstRow(rows).pipe(Effect.mapError(localFailure))
+		return yield* query.decodeFirstRow(rows).pipe(Effect.mapError(localDecodeFailure))
 	})
 
 /** `localParams`: the org and window nearly every local query compiles with. */

@@ -12,7 +12,7 @@ import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type:
 import { Chdb } from "@maple/local-server/chdb"
 import { OrgId } from "@maple/domain"
 import { SEARCH_TYPE_WEB, SEARCH_TYPE_WEB_COMPLETE } from "@maple/domain/search-console"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Schema, String as Str, Option } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_search"
@@ -36,7 +36,10 @@ const row = (seed: Seed) =>
 const marker = (site: string, at: string, grain?: "site"): Seed => ({
 	site,
 	at,
-	...(grain === undefined ? undefined : { grain }),
+	...Option.match(Option.fromUndefinedOr(grain), {
+		onNone: () => undefined,
+		onSome: (grain) => ({ grain }),
+	}),
 	marker: true,
 })
 

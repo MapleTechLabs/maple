@@ -377,9 +377,15 @@ export function listWarehouseTables(): ReadonlyArray<TableSummary> {
 		const description = ds.options.description
 		return {
 			name: ds._name,
-			...(description === undefined ? undefined : { description }),
+			...Option.match(Option.fromUndefinedOr(description), {
+				onNone: () => undefined,
+				onSome: (description) => ({ description }),
+			}),
 			columnCount: Rec.keys(ds._schema).length,
-			...(timeColumn === undefined ? undefined : { timeColumn }),
+			...Option.match(Option.fromUndefinedOr(timeColumn), {
+				onNone: () => undefined,
+				onSome: (timeColumn) => ({ timeColumn }),
+			}),
 		}
 	}).sort((a, b) => Str.localeCompare(b.name)(a.name))
 }
@@ -454,7 +460,9 @@ export function describeWarehouseTable(name: string): TableInfo | null {
 	const engine = ds.options.engine
 	const keys = engine === undefined || engine.type === "Null" ? undefined : engine
 	const timeColumn = timeColumnOf(Arr.map(columns, (c) => c.name))
-	const engineNote = engine?.type === undefined ? undefined : ENGINE_NOTES.get(engine.type)
+	const engineNote = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(engine?.type), (type) => ENGINE_NOTES.get(type)),
+	)
 	const notes = [
 		...(timeColumn === undefined
 			? []
@@ -468,12 +476,24 @@ export function describeWarehouseTable(name: string): TableInfo | null {
 	const partitionKey = keys?.partitionKey
 	return {
 		name: ds._name,
-		...(description === undefined ? undefined : { description }),
+		...Option.match(Option.fromUndefinedOr(description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
 		columnCount: columns.length,
-		...(timeColumn === undefined ? undefined : { timeColumn }),
+		...Option.match(Option.fromUndefinedOr(timeColumn), {
+			onNone: () => undefined,
+			onSome: (timeColumn) => ({ timeColumn }),
+		}),
 		columns,
 		...(notes.length > 0 ? { notes } : undefined),
-		...(sortingKey === undefined ? undefined : { sortingKey }),
-		...(partitionKey === undefined ? undefined : { partitionKey }),
+		...Option.match(Option.fromUndefinedOr(sortingKey), {
+			onNone: () => undefined,
+			onSome: (sortingKey) => ({ sortingKey }),
+		}),
+		...Option.match(Option.fromUndefinedOr(partitionKey), {
+			onNone: () => undefined,
+			onSome: (partitionKey) => ({ partitionKey }),
+		}),
 	}
 }

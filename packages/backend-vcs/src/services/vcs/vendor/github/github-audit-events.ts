@@ -43,17 +43,33 @@ const idAt = (value: Json | undefined, key: string): string | undefined => {
 type Target = NonNullable<AuditTrailEvent["target"]>
 
 const userTarget = (user: Json | undefined): Target | undefined =>
-	user === undefined ? undefined : { type: "user", id: idAt(user, "id"), name: textAt(user, "login") }
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(user), (user) => ({
+			type: "user",
+			id: idAt(user, "id"),
+			name: textAt(user, "login"),
+		})),
+	)
 
 const repositoryTarget = (payload: Json): Target | undefined => {
 	const repository = objectAt(payload, "repository")
-	return repository === undefined
-		? undefined
-		: { type: "repository", id: idAt(repository, "id"), name: textAt(repository, "full_name") }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(repository), (repository) => ({
+			type: "repository",
+			id: idAt(repository, "id"),
+			name: textAt(repository, "full_name"),
+		})),
+	)
 }
 
 const named = (type: string, value: Json | undefined, nameKey: string): Target | undefined =>
-	value === undefined ? undefined : { type, id: idAt(value, "id"), name: textAt(value, nameKey) }
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) => ({
+			type,
+			id: idAt(value, "id"),
+			name: textAt(value, nameKey),
+		})),
+	)
 
 const withRepository = (payload: Json, name: string | undefined) => {
 	const repository = textAt(objectAt(payload, "repository"), "full_name")
@@ -97,7 +113,9 @@ const refTarget = (payload: Json): Target | undefined => {
 /** `refs/heads/<default branch>` of the payload's repository. */
 const defaultBranchRef = (payload: Json): string | undefined => {
 	const branch = textAt(objectAt(payload, "repository"), "default_branch")
-	return branch === undefined ? undefined : `refs/heads/${branch}`
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(branch), (branch) => `refs/heads/${branch}`),
+	)
 }
 
 /**
@@ -229,9 +247,12 @@ const AUDITED_WEBHOOKS = {
 		category: (action) => (action === "edited" ? "permission" : "membership"),
 		target: (payload) => {
 			const member = userTarget(objectAt(payload, "member"))
-			return member === undefined
-				? undefined
-				: { ...member, name: withRepository(payload, member.name) }
+			return Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(member), (member) => ({
+					...member,
+					name: withRepository(payload, member.name),
+				})),
+			)
 		},
 	},
 	membership: {
@@ -239,9 +260,12 @@ const AUDITED_WEBHOOKS = {
 		target: (payload) => {
 			const member = userTarget(objectAt(payload, "member"))
 			const team = textAt(objectAt(payload, "team"), "slug")
-			return member === undefined
-				? undefined
-				: { ...member, name: team === undefined ? member.name : `${member.name ?? "?"} in ${team}` }
+			return Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(member), (member) => ({
+					...member,
+					name: team === undefined ? member.name : `${member.name ?? "?"} in ${team}`,
+				})),
+			)
 		},
 	},
 	team: {
@@ -278,26 +302,26 @@ const AUDITED_WEBHOOKS = {
 		category: () => "configuration",
 		target: (payload) => {
 			const ruleset = objectAt(payload, "repository_ruleset")
-			return ruleset === undefined
-				? undefined
-				: {
-						type: "ruleset",
-						id: idAt(ruleset, "id"),
-						name: withRepository(payload, textAt(ruleset, "name")),
-					}
+			return Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(ruleset), (ruleset) => ({
+					type: "ruleset",
+					id: idAt(ruleset, "id"),
+					name: withRepository(payload, textAt(ruleset, "name")),
+				})),
+			)
 		},
 	},
 	deploy_key: {
 		category: () => "credential",
 		target: (payload) => {
 			const key = objectAt(payload, "key")
-			return key === undefined
-				? undefined
-				: {
-						type: "deploy_key",
-						id: idAt(key, "id"),
-						name: withRepository(payload, textAt(key, "title")),
-					}
+			return Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(key), (key) => ({
+					type: "deploy_key",
+					id: idAt(key, "id"),
+					name: withRepository(payload, textAt(key, "title")),
+				})),
+			)
 		},
 	},
 	security_and_analysis: {
@@ -312,13 +336,13 @@ const AUDITED_WEBHOOKS = {
 		category: () => "credential",
 		target: (payload) => {
 			const request = objectAt(payload, "personal_access_token_request")
-			return request === undefined
-				? undefined
-				: {
-						type: "personal_access_token_request",
-						id: idAt(request, "id"),
-						name: textAt(objectAt(request, "owner"), "login"),
-					}
+			return Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(request), (request) => ({
+					type: "personal_access_token_request",
+					id: idAt(request, "id"),
+					name: textAt(objectAt(request, "owner"), "login"),
+				})),
+			)
 		},
 	},
 	push: {
@@ -538,7 +562,11 @@ export const githubAuditEvent = (input: {
 	readonly payload: unknown
 	readonly receivedAtMs: number
 }): Option.Option<AuditTrailEvent> => {
-	const webhook = input.event === undefined ? undefined : Option.getOrUndefined(auditedWebhook(input.event))
+	const webhook = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(input.event), (event) =>
+			Option.getOrUndefined(auditedWebhook(event)),
+		),
+	)
 	if (webhook === undefined || input.deliveryId === undefined) return Option.none()
 	if (!Predicate.isObject(input.payload) || Arr.isArray(input.payload)) return Option.none()
 	const payload: Json = input.payload

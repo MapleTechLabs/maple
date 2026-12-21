@@ -55,7 +55,7 @@ export const commandScope = (options: {
 	const scope: CommandScopeDraft = {}
 	if (resolve(options.dataDir) !== resolve(defaultDataDir())) scope.dataDir = resolve(options.dataDir)
 	if (options.port !== undefined && options.port !== DEFAULT_LOCAL_PORT) scope.port = options.port
-	const host = options.host === undefined ? undefined : normalizeHost(options.host)
+	const host = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.host), normalizeHost))
 	if (host !== undefined && host !== defaultBindHost()) scope.host = host
 	return scope
 }

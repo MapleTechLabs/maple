@@ -60,6 +60,7 @@ import {
 	Result,
 	Schema,
 } from "effect"
+import { HttpClient } from "effect/http"
 import {
 	listHyperdriveConfigs as listAccountHyperdriveConfigs,
 	listWorkerScripts,
@@ -84,7 +85,7 @@ import {
 } from "@maple/backend-core/org/integration-sources"
 import { WORKERS_DATASET } from "./cloudflare-analytics/queries"
 import { anyFeatureOn, disabledDatasets } from "./cloudflare-analytics/features"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { pollFleet } from "./poll-fleet"
 import type { MapleDbError } from "@maple/db/client"
 import { type CloudflareAnalyticsStateRow, ACCOUNT_DATASETS } from "./cloudflare-analytics/datasets"
@@ -349,6 +350,8 @@ export class CloudflareAnalyticsService extends Context.Service<
 		const oauth = yield* CloudflareOAuthService
 		const ingestKeys = yield* OrgIngestKeysService
 		const orgClickHouse = yield* OrgClickHouseRuntimeConfig
+		const httpClient = yield* HttpClient.HttpClient
+		const provideHttp = Effect.provideService(HttpClient.HttpClient, httpClient)
 
 		const apiBaseUrl = yield* readCloudflareApiBaseUrl
 
@@ -360,12 +363,13 @@ export class CloudflareAnalyticsService extends Context.Service<
 		const state = makeAnalyticsState(dbExecute)
 		const { loadStateRows, loadZoneSettings, loadFeatures, updateRows, recordConnectionError } = state
 		const statusAndSettings = makeStatusAndSettings(dbExecute, state, oauth, warehouse, orgClickHouse)
-		const pollDatasetChunk = makeDatasetChunk(apiBaseUrl, ingest, state)
+		const pollDatasetChunk = makeDatasetChunk(apiBaseUrl, ingest, state, httpClient)
 		const executeDatasets = makeDatasetExecution(pollDatasetChunk, state)
 		const { reconcileZones, refreshSettings, reconcileHyperdriveConfigs } = makeAccountDiscovery(
 			dbExecute,
 			state,
 			apiBaseUrl,
+			httpClient,
 		)
 
 		/**
@@ -615,7 +619,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 								Num.subtract(now, anchor.discoveredAt) > DISCOVERY_TTL_MS
 							) {
 								const zonesResult = yield* Effect.result(
-									listZones(accessToken, accountId, apiBaseUrl),
+									listZones(accessToken, accountId, apiBaseUrl).pipe(provideHttp),
 								)
 								if (Result.isFailure(zonesResult)) {
 									const error = zonesResult.failure
@@ -649,7 +653,9 @@ export class CloudflareAnalyticsService extends Context.Service<
 									// the workers dataset; a failure (typically a pre-workers-scripts.read grant) degrades
 									// open: emit everything rather than wedge the org, and keep the last known set.
 									const scriptsResult = yield* Effect.result(
-										listWorkerScripts(accessToken, accountId, apiBaseUrl),
+										listWorkerScripts(accessToken, accountId, apiBaseUrl).pipe(
+											provideHttp,
+										),
 									)
 									if (Result.isFailure(scriptsResult)) {
 										yield* Effect.logWarning(
@@ -689,7 +695,9 @@ export class CloudflareAnalyticsService extends Context.Service<
 									// a pre-hyperdrive-scope grant surfacing as IntegrationsRevokedError) degrades
 									// open: log and keep the last-known rows, never disable the org's analytics.
 									const hyperdriveResult = yield* Effect.result(
-										listAccountHyperdriveConfigs(accessToken, accountId, apiBaseUrl),
+										listAccountHyperdriveConfigs(accessToken, accountId, apiBaseUrl).pipe(
+											provideHttp,
+										),
 									)
 									if (Result.isFailure(hyperdriveResult)) {
 										yield* Effect.logWarning(
@@ -819,7 +827,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 								// The ensuring must never fail (that would mask whatever this tick actually did),
 								// but a failed write here can wedge the connection behind a lease until the
 								// corrupt-lease escape hatch reclaims it, so log loudly instead of ignoring it.
-								Effect.catchCause((cause) =>
+								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 									Effect.logWarning("cloudflare-analytics lease release failed", {
 										orgId,
 										accountId,
@@ -1154,7 +1162,11 @@ export class CloudflareAnalyticsService extends Context.Service<
 						})
 						.where(($) => [
 							$.orgId.eq(orgId),
-							accountId === undefined ? undefined : $.accountId.eq(accountId),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(accountId), (accountId) =>
+									$.accountId.eq(accountId),
+								),
+							),
 						]),
 				),
 			)
