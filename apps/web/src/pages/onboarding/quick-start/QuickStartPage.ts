@@ -46,6 +46,7 @@ import {
 	TrackConnectEvent,
 	LoadConnectPresence,
 	LoadConnected,
+	SendSetupEmail,
 	SendTestTrace,
 	LoadLiveFindings,
 	LoadTeam,
@@ -174,8 +175,18 @@ const arrived = ($: Step, loaded: QuickStartState, hasPlan: boolean) => {
  */
 const openedDrawer = ($: Step, platform: StackPlatform) => {
 	const previous = $.model.drawer
-	if ($.props.connectContext === null || previous?.isOpen === true) return $.model
+	const current = $.model.state
+	if ($.props.connectContext === null || previous?.isOpen === true || current === null) return $.model
+	// A suggested provider becomes a pick, so its connection is read and counted like any other.
+	const isPicked = current.stack.platforms.includes(platform)
+	const state = isPicked
+		? current
+		: withStack(current, {
+				...current.stack,
+				platforms: Arr.append(current.stack.platforms, platform),
+			})
 	return $.evolve({
+		state,
 		drawer:
 			previous !== null && isResumable(previous, platform)
 				? { ...previous, isOpen: true }
@@ -186,7 +197,7 @@ const openedDrawer = ($: Step, platform: StackPlatform) => {
 						isExited: false,
 						hasCreated: false,
 					},
-	})
+	}).run(...(isPicked ? [] : [SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state })]))
 }
 
 /** The picked providers read again: a closed sheet may have connected one. */
@@ -238,6 +249,7 @@ export const QuickStartPage = QuickStartDef.make({
 			languageQuery: "",
 			isCheckoutReturn: $.props.isCheckoutReturn,
 			connect: initialConnect,
+			setupEmail: { _tag: "Idle" },
 			live: AsyncData.Idle(),
 			team: isClerkAuthEnabled ? loadingTeam() : selfHostedTeam(),
 			drawer: null,
@@ -413,6 +425,15 @@ export const QuickStartPage = QuickStartDef.make({
 			$.run(TrackConnectEvent.make({ event: "onboarding_snippet_copied", props: { snippet } })),
 		CopiedSetupLink: ($) =>
 			$.run(TrackConnectEvent.make({ event: "onboarding_setup_link_copied", props: {} })),
+		ClickedEmailSetup: ($, { surface }) =>
+			$.model.setupEmail._tag === "Sending"
+				? $.model
+				: $.evolve({ setupEmail: { _tag: "Sending" } }).run(SendSetupEmail.make({ surface })),
+		SucceededEmailSetup: ($, { surface }) =>
+			$.evolve({ setupEmail: { _tag: "Sent" } }).run(
+				TrackConnectEvent.make({ event: "onboarding_setup_emailed", props: { surface } }),
+			),
+		FailedEmailSetup: ($, { message }) => $.evolve({ setupEmail: { _tag: "Failed", message } }),
 		RequestedLiveFindings: ($) =>
 			$.evolve({ live: AsyncData.isSuccess($.model.live) ? $.model.live : AsyncData.Loading() }).run(
 				LoadLiveFindings.make({ timeZone: "UTC" }),
@@ -534,6 +555,7 @@ export const QuickStartPage = QuickStartDef.make({
 		const step = screenStepOf(state, props.needsRegion, hasPlan)
 		const isStarting = isTrialStarting(model, props)
 		const keys = keysOf(h.queries.keys)
+		const setupEmail = props.canEmailSetup && keys._tag !== "Denied" ? model.setupEmail : null
 		return QuickStartScreen(h, {
 			state,
 			step,
@@ -544,6 +566,7 @@ export const QuickStartPage = QuickStartDef.make({
 			showsPlan: !props.needsRegion && !hasPlan && !isStarting,
 			hasSmartAlerts: props.connectContext?.hasSmartAlerts === true,
 			connect: model.connect,
+			setupEmail,
 			keys,
 			live: model.live,
 			invited: model.team.invited.length,
@@ -564,6 +587,8 @@ export const QuickStartPage = QuickStartDef.make({
 				model.team,
 				props.orgName,
 				state.connectDeferred === true ? "connect" : "live",
+				// Someone who put the connect step off lands here: the setup can follow them by email.
+				state.connectDeferred === true ? setupEmail : null,
 			),
 			teamPreview: TeamPreview(h),
 			drawer: ConnectDrawerFrame(h, {

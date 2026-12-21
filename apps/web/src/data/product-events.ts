@@ -26,6 +26,8 @@ export type ProductEvent =
 	| "onboarding_snippet_copied"
 	/** The connect step's test trace reached ingest. */
 	| "onboarding_test_trace_sent"
+	/** The setup link and agent prompt went to the person's own inbox; `surface` is `connect_step` or `team_step`. */
+	| "onboarding_setup_emailed"
 	/** The phone note's link to this setup was copied, to carry on from a computer. */
 	| "onboarding_setup_link_copied"
 	/** The coding-agent setup prompt was shown; `surface` says where (the connect step, an empty state, ...). */

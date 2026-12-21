@@ -8,10 +8,16 @@ import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import type { StackPlatform } from "../model/onboarding-stack"
-import type { QuickStartState } from "../model/quick-start-state"
+import { type QuickStartState, withStack } from "../model/quick-start-state"
 import { ConnectDrawerFlow } from "../../sources/connect/ConnectPage"
 import { ConnectEvents } from "../../sources/connect/def"
-import { LoadConnected, LoadQuickStartState, PeekOAuthReturn, QuickStartMessage } from "./messages"
+import {
+	LoadConnected,
+	LoadQuickStartState,
+	PeekOAuthReturn,
+	QuickStartMessage,
+	SaveQuickStartState,
+} from "./messages"
 import type { QuickStartProps } from "./model"
 import { QuickStartPage } from "./QuickStartPage"
 import { atStep, entered, KEYS, PROPS, scene } from "./scene-fixtures"
@@ -70,11 +76,37 @@ it("onboarding connect drawer", async () => {
 					QuickStartMessage.LoadedQuickStartState({ state: atConnect([]) }),
 				)
 					.resolve(PeekOAuthReturn, QuickStartMessage.FoundOAuthReturn({ platform: "cloudflare" }))
+					// It was not picked on the stack step: it is now, so its connection is read.
+					.resolve(SaveQuickStartState, QuickStartMessage.Completed())
 					.expectMount(DrawDitherField())
 					.loaded("keys", KEYS)
 					.expect(HtmlLocator.role("dialog"))
 					.toExist()
 			}),
+		),
+	).resolves.toBeUndefined()
+
+	// setting up a suggested provider picks it, and its connection is read once the sheet closes
+	await expect(
+		scene(
+			entered(PROPS, atConnect(["kubernetes"]), (s) =>
+				s
+					.loaded("keys", KEYS)
+					.click(setUp("PlanetScale"))
+					.expectExact(
+						SaveQuickStartState.make({
+							key: "maple-onboarding-v6-org_1",
+							state: withStack(atConnect(["kubernetes"]), {
+								languages: ["nodejs"],
+								platforms: ["kubernetes", "planetscale"],
+							}),
+						}),
+					)
+					.resolve(SaveQuickStartState, QuickStartMessage.Completed())
+					.childEmit(ConnectDrawerFlow, flowKey(1), ConnectEvents.Exited())
+					.expectExact(reread(["kubernetes", "planetscale"]))
+					.resolve(LoadConnected, QuickStartMessage.LoadedConnected({ connected: {} })),
+			),
 		),
 	).resolves.toBeUndefined()
 

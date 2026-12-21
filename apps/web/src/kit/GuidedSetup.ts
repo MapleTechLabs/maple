@@ -99,6 +99,8 @@ export type ConnectInstructionsOptions<M, R = never> = Readonly<{
 	onSnippetCopy?: ((snippet: "install" | "instrument") => M) | undefined
 	/** The agent tab's prompt in place of the plain copy (quick start's hand-off with its run). */
 	agentPrompt?: View.Content<M, R> | undefined
+	/** Only Install and Instrument: the page draws the agent prompt on its own (quick start). */
+	isManualOnly?: boolean | undefined
 }>
 
 const PackageManagerBlock = <M, R>(
@@ -130,7 +132,7 @@ const PackageManagerBlock = <M, R>(
 			),
 	})
 
-const AGENT_COPY =
+export const AGENT_COPY =
 	"Paste this into Claude Code, Codex or Cursor. Your agent follows Maple's setup guide: it maps every service in the repo, wires traces, logs and metrics, and checks that a real request reaches Maple."
 
 const MISSING_KEY =
@@ -200,11 +202,11 @@ export const ConnectInstructions = <M, R = never>(
 	const tabs = TabsView<M, R>(h, {
 		key: "setup-tabs",
 		idBase: options.idBases?.setup ?? 40,
-		values: ["install", "instrument", "agent"],
+		values: ["install", "instrument", ...(options.isManualOnly === true ? [] : ["agent"])],
 		selected: options.setupTab,
 		onSelect: options.onSetupTab,
 		variant: "underline",
-		labels: ["Install", "Instrument", "Use my coding agent"],
+		labels: ["Install", "Instrument", ...(options.isManualOnly === true ? [] : ["Use my coding agent"])],
 		className: "flex flex-col",
 		listClassName: "h-9",
 		tabClassName: "gap-2 max-sm:px-1.5",

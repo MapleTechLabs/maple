@@ -20,6 +20,8 @@ import { isAlreadyInvited, type Team } from "../model/quick-start-team"
 import { AppRoute } from "../../../route/app-route"
 import { hrefOf } from "../../../route/routers"
 import { QuickStartMessage } from "./messages"
+import type { SetupEmail } from "./model"
+import { NoteRow, SetupEmailButton, SetupEmailText } from "./SetupEmail"
 import { STEP_BODY_CLASS } from "./Shell"
 import { PreviewHeadline, PreviewLabel, STEP_FOOTER_LAYOUT, StepLede } from "../../../kit/OnboardingParts"
 
@@ -148,14 +150,31 @@ const TeamSection = (h: H, team: Team, isBusy: boolean) =>
 		),
 	)
 
-/** The tools Maple plugs into, then teammates. Every part is optional. */
-export const TeamStep = (h: H, team: Team, orgName: string, backTo: StepId = "live") => {
+/** The tools Maple plugs into, then teammates. Every part is optional. `setupEmail` is set after a deferral. */
+export const TeamStep = (
+	h: H,
+	team: Team,
+	orgName: string,
+	backTo: StepId,
+	setupEmail: SetupEmail | null,
+) => {
 	const isBusy = team.pending !== null
 	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
 		VStack(h, { gap: "2.5" }).children(
 			Heading(h, { level: 1, variant: "display" }).children("Bring in your team and tools"),
 			StepLede(h).children("Maple shows up where you already work. Every one of these is optional."),
 		),
+		setupEmail !== null &&
+			h.div.children(
+				NoteRow(h).children(
+					SetupEmailText(
+						h,
+						setupEmail,
+						"Nothing is connected yet. We can email you the setup link and the prompt for your coding agent.",
+					),
+					SetupEmailButton(h, setupEmail, "team_step"),
+				),
+			),
 		// Wrapped, so the column's side padding lands outside the list's border, not inside it.
 		h.div.children(
 			DividedList(h, { as: "ul", className: "overflow-hidden bg-card" })

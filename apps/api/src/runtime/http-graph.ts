@@ -37,6 +37,8 @@ import { HttpDemoLive } from "@/routes/internal/demo.http"
 import { AwsOidcRouter } from "@/routes/aws-oidc.http"
 import { DiscoveryRouter, instanceApiV2, NotFoundRouter } from "@/routes/discovery.http"
 import { HttpDigestLive } from "@/routes/internal/digest.http"
+import { HttpSetupEmailLive } from "@/routes/internal/setup-email.http"
+import { SetupEmailService } from "@maple/backend-core/onboarding/SetupEmailService"
 import { HttpSavedViewsLive } from "@/routes/internal/saved-views.http"
 import { HttpRolesLive } from "@/routes/internal/roles.http"
 import { RolesService } from "@/services/roles/RolesService"
@@ -214,6 +216,7 @@ const ApiInternalRoutes = HttpApiBuilder.layer(MapleInternalApi).pipe(
 			HttpDependencyScanLive,
 			HttpRepoScanLive,
 			HttpDigestLive,
+			HttpSetupEmailLive.pipe(Layer.provide(SetupEmailService.layer)),
 			HttpSavedViewsLive,
 			// Provided here, like the Clerk webhook's revocation sweep: it needs the audit log, which
 			// the auth layers provide below the service graph.
