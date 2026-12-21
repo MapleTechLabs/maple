@@ -11,6 +11,7 @@ import * as path from "node:path"
 import { MapleConfig } from "../core/config"
 import { probeLocal, resolveLocalTargetUrl } from "../core/mode"
 import { jsonFormatRequested, writeJson } from "./json-output"
+import { LocalServerUnreachableError } from "../lib/errors"
 import { amber, bold, cyan, dim, green, red } from "../lib/style"
 
 /** Resolve the target local server URL honoring explicit `MAPLE_LOCAL_URL` and live discovery. */
@@ -367,6 +368,12 @@ const readNonBlankEnv = (name: string): Effect.Effect<string | undefined> =>
 const isLocalEndpointUrl = (url: string): boolean =>
 	/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(url)
 
+const isLocalIngestTarget = (
+	flagEndpoint: string | undefined,
+	explicitKey: string | undefined,
+	endpoint: string,
+): boolean => (flagEndpoint === undefined && explicitKey === undefined) || isLocalEndpointUrl(endpoint)
+
 /**
  * Resolve the target OTLP endpoint and ingest key for `send-test` / `run`.
  * `MAPLE_LOCAL_INGEST_KEY` is only applied after a local target is selected so it never switches
@@ -381,8 +388,7 @@ export const resolveIngestTarget = (opts: {
 }): Readonly<{ endpoint: string; key: string | undefined }> => {
 	const explicitKey = opts.flagKey ?? opts.envIngestKey
 	const endpoint = opts.flagEndpoint ?? (explicitKey ? "https://ingest.maple.dev" : opts.localUrl)
-	const isLocalTarget =
-		(opts.flagEndpoint === undefined && explicitKey === undefined) || isLocalEndpointUrl(endpoint)
+	const isLocalTarget = isLocalIngestTarget(opts.flagEndpoint, explicitKey, endpoint)
 	const key = explicitKey ?? (isLocalTarget ? opts.envLocalIngestKey : undefined)
 	return { endpoint, key }
 }
@@ -413,6 +419,7 @@ export const sendTest = Command.make("send-test", {
 				envLocalIngestKey,
 				localUrl,
 			})
+			const isLocalTarget = isLocalIngestTarget(flagEndpoint, flagKey ?? envIngestKey, baseUrl)
 			const url = `${Str.replace(/\/+$/, "")(baseUrl)}/v1/traces`
 			const { traceId, payload } = buildTestTracePayload(a.service)
 
@@ -424,7 +431,17 @@ export const sendTest = Command.make("send-test", {
 				request = HttpClientRequest.setHeader(request, "x-maple-ingest-key", key)
 			}
 
-			const response = yield* http.execute(request)
+			const response = yield* http.execute(request).pipe(
+				Effect.mapError((error) =>
+					isLocalTarget && error.reason._tag === "TransportError"
+						? new LocalServerUnreachableError({
+								url: baseUrl,
+								message: `could not reach the local Maple server at ${baseUrl}`,
+								hint: "start it with `maple start`, or set MAPLE_LOCAL_URL to the address it printed",
+							})
+						: error,
+				),
+			)
 			const body = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
 			const ok = response.status >= 200 && response.status < 300
 
