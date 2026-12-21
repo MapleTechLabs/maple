@@ -616,23 +616,39 @@ describe("error tick incident lifecycle reasons", () => {
 				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
 				yield* runTicksUntilCaughtUp()
 
-				// 4. Reopened flare-up starts quiet (2 < 5) -> stays deferred while open,
-				//    then crosses threshold (6 >= 5) on refresh -> alerts ONCE under notifyOnRegression.
-				const quietReopenMs = TICK_MS + 40 * 60_000
+				// 4. A loud flare-up on the pre-fix v1 build must NOT fire or consume the deferred
+				//    regression alert (both at open time and while open on refresh).
+				const preFixReopenMs = TICK_MS + 40 * 60_000
 				rows = [
 					scanRow({
 						fingerprintHash: SCAN_FINGERPRINT,
-						serviceVersions: ["v2"],
-						count: 2,
-						firstSeen: formatWarehouseDateTime(quietReopenMs - 120_000),
-						lastSeen: formatWarehouseDateTime(quietReopenMs - 61_000),
+						serviceVersions: ["v1"],
+						count: 6,
+						firstSeen: formatWarehouseDateTime(preFixReopenMs - 120_000),
+						lastSeen: formatWarehouseDateTime(preFixReopenMs - 61_000),
 					}),
 				]
-				yield* TestClock.setTime(quietReopenMs)
+				yield* TestClock.setTime(preFixReopenMs)
 				yield* runTicksUntilCaughtUp()
 				assert.lengthOf(sent, 0)
 
-				const loudRefreshMs = quietReopenMs + 5 * 60_000
+				const preFixRefreshMs = preFixReopenMs + 5 * 60_000
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						serviceVersions: ["v1"],
+						count: 8,
+						firstSeen: formatWarehouseDateTime(preFixRefreshMs - 120_000),
+						lastSeen: formatWarehouseDateTime(preFixRefreshMs - 61_000),
+					}),
+				]
+				yield* TestClock.setTime(preFixRefreshMs)
+				yield* runTicksUntilCaughtUp()
+				assert.lengthOf(sent, 0)
+
+				// 5. Once the new v2 build arrives above threshold (6 >= 5) on refresh,
+				//    it alerts ONCE under notifyOnRegression.
+				const loudRefreshMs = preFixRefreshMs + 5 * 60_000
 				rows = [
 					scanRow({
 						fingerprintHash: SCAN_FINGERPRINT,
@@ -652,7 +668,7 @@ describe("error tick incident lifecycle reasons", () => {
 				assert.strictEqual(openIncident?.reason, "reopened")
 				assert.lengthOf(sent, 1)
 
-				// 5. Next silence + loud flare-up does NOT re-alert.
+				// 6. Next silence + loud flare-up does NOT re-alert.
 				rows = []
 				yield* TestClock.setTime(loudRefreshMs + 35 * 60_000)
 				yield* runTicksUntilCaughtUp()

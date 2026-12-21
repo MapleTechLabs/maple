@@ -1015,6 +1015,33 @@ const deferredNotificationReason = (
 	return undefined
 }
 
+/**
+ * When a `reopened` incident carries a deferred `regression` notification, only
+ * occurrences from a build not already running at resolution (or unversioned
+ * telemetry) may trigger that regression alert. Pre-fix builds stay silent and
+ * keep `notificationDispatched = false` so the regression alert waits for a
+ * genuinely regressing build.
+ */
+const hasNewBuildForDeferredRegression = (
+	row: ErrorTickScanRow,
+	observations: ReadonlyArray<ErrorEnvironmentObservation>,
+	resolvedVersions: ReadonlyArray<string>,
+): boolean => {
+	if (resolvedVersions.length === 0) return true
+	if (observations.length > 0) {
+		return Arr.some(
+			observations,
+			(obs) =>
+				obs.serviceVersions.length === 0 ||
+				Arr.some(obs.serviceVersions, (version) => !resolvedVersions.includes(version)),
+		)
+	}
+	return (
+		row.serviceVersions.length === 0 ||
+		Arr.some(row.serviceVersions, (version) => !resolvedVersions.includes(version))
+	)
+}
+
 const buildPlannedNotificationRows = (
 	input: PersistErrorTickWindowInput,
 	planned: ReadonlyArray<PlannedErrorNotification>,
@@ -1602,13 +1629,21 @@ export const persistErrorTickWindow = (
 								: incident.reason
 						if (!openNotificationsEnabled(input.policy, effectiveReason, item.row.count)) continue
 						const rawObservations = item.row.environmentObservations ?? []
+						const mergedObservations = mergeEnvironmentObservations(rawObservations, [])
+						if (
+							incident.reason === "reopened" &&
+							effectiveReason === "regression" &&
+							!hasNewBuildForDeferredRegression(
+								item.row,
+								mergedObservations,
+								item.priorResolvedVersions,
+							)
+						)
+							continue
 						const triggeringObservations =
 							effectiveReason === "regression"
-								? filterRegressingEnvironments(
-										mergeEnvironmentObservations(rawObservations, []),
-										item.priorResolvedVersions,
-									)
-								: mergeEnvironmentObservations(rawObservations, [])
+								? filterRegressingEnvironments(mergedObservations, item.priorResolvedVersions)
+								: mergedObservations
 						const planned = planOpenErrorNotifications({
 							orgId: input.orgId,
 							incidentId: incident.id,
@@ -1725,19 +1760,28 @@ export const persistErrorTickWindow = (
 								? (deferredOpenReasonByIssue.get(item.entry.issueId) ?? item.reason)
 								: item.reason
 						const rawObservations = item.entry.row.environmentObservations ?? []
+						const mergedObservations = mergeEnvironmentObservations(rawObservations, [])
+						const deferredRegressionMatchesBuild =
+							item.reason !== "reopened" ||
+							effectiveReason !== "regression" ||
+							hasNewBuildForDeferredRegression(
+								item.entry.row,
+								mergedObservations,
+								item.entry.priorResolvedVersions,
+							)
 						const triggeringObservations =
 							effectiveReason === "regression"
 								? filterRegressingEnvironments(
-										mergeEnvironmentObservations(rawObservations, []),
+										mergedObservations,
 										item.entry.priorResolvedVersions,
 									)
-								: mergeEnvironmentObservations(rawObservations, [])
+								: mergedObservations
 						const openEventEnabled =
 							input.policy.enabled &&
 							((effectiveReason === "first_seen" && input.policy.notifyOnFirstSeen) ||
 								(effectiveReason === "regression" && input.policy.notifyOnRegression))
 						const inScopePlanned =
-							openEventEnabled && hasDestinations
+							openEventEnabled && hasDestinations && deferredRegressionMatchesBuild
 								? planOpenErrorNotifications({
 										orgId: input.orgId,
 										incidentId: item.incidentId,
