@@ -10,6 +10,7 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Panel } from "@maple/views/kit/Panel"
@@ -280,7 +281,7 @@ const traceRow = (h: H, view: TracesView, summary: TraceSummary) => {
 							variant: "ghost-muted",
 							className: "size-5 sm:size-5",
 						},
-						[Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon")],
+						[DisclosureChevron(h, { isOpen: isExpanded })],
 					)
 						.attr("aria-expanded", isExpanded ? "true" : "false")
 						.on(

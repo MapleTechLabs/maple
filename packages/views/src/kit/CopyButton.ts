@@ -134,13 +134,15 @@ export const CopyButtonView = <M>(h: Html.H<M>, options: CopyButtonViewOptions) 
 	const { status } = options
 	const copiedLabel = options.copiedLabel ?? "Copied"
 	const errorText = options.errorLabel ?? "Couldn't copy"
+	// The widest label sets the button's width, so the visible failure stays as short as "Copied".
+	const errorLabel = options.errorLabel ?? "Failed"
 	const labels: ReadonlyArray<readonly [CopyStatus, string]> =
 		options.idleLabel === undefined
 			? []
 			: [
 					["idle", options.idleLabel],
 					["copied", copiedLabel],
-					["error", errorText],
+					["error", errorLabel],
 				]
 	return Button(
 		h,

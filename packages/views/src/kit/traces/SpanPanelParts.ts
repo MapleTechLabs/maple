@@ -28,6 +28,7 @@ import { CollapsibleTrigger, CollapsibleView } from "../Collapsible"
 import { CopyButtonView } from "../CopyButton"
 import { Eyebrow } from "../Eyebrow"
 import { Heading } from "../Heading"
+import { DisclosureChevron } from "../DisclosureChevron"
 import { Icon } from "../Icon"
 import { KeyValue, KeyValueList } from "../KeyValue"
 import { TruncationNote } from "../logs/LogMessage"
@@ -186,11 +187,7 @@ const JsonValue = <M>(
 			.attr("title", isOpen ? "Collapse" : "Expand JSON")
 			.on("click", events.toggledCollapsible(id))
 			.children(
-				Icon(h, "ChevronRightIcon", {
-					size: 12,
-					// The icon kit trims its class as `cn` does.
-					className: cn("shrink-0 mt-0.5 transition-transform", isOpen && "rotate-90"),
-				}),
+				DisclosureChevron(h, { isOpen, size: 12, className: "mt-0.5" }),
 				isOpen
 					? Typography(h, { tone: "muted" }).children("JSON")
 					: h.span.children(value.length > 80 ? Str.slice(0, 80)(value) + "…" : value),

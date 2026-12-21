@@ -24,6 +24,7 @@ import { countDescendants, type TreeRow, treeLevel } from "../../traces/waterfal
 import { typographyClass } from "../typography.helpers"
 import { Badge } from "../Display"
 import { HttpMethodBadge } from "../HttpMethodBadge"
+import { DisclosureChevron } from "../DisclosureChevron"
 import { Icon } from "../Icon"
 import { IconButton } from "../IconButton"
 import { Pressable } from "../Pressable"
@@ -132,7 +133,7 @@ const Toggle = <M>(h: Html.H<M>, span: SpanNodeData, isExpanded: boolean, events
 						className: "z-10 after:absolute after:size-6",
 						hasTooltip: false,
 					},
-					[Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon", { className: "size-3.5" })],
+					[DisclosureChevron(h, { isOpen: isExpanded, className: "size-3.5" })],
 				)
 					.attr("aria-expanded", isExpanded ? "true" : "false")
 					.on("click", events.clickedToggle(span.spanId))

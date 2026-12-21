@@ -11,6 +11,7 @@ import { inputRecord } from "./tool-output"
 import { DashboardSummary } from "./view-approval"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@maple/views/kit/Item"
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
@@ -184,7 +185,7 @@ export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =
 				TextLinkButton(h, { tone: "muted", size: "ui", weight: "medium", className: "mt-3 gap-1.5" })
 					.on("click", options.onToggleRaw)
 					.children(
-						Icon(h, options.isRawOpen ? "ChevronDownIcon" : "ChevronRightIcon"),
+						DisclosureChevron(h, { isOpen: options.isRawOpen }),
 						options.isRawOpen ? "Hide raw input" : "Show raw input",
 					),
 				options.isRawOpen

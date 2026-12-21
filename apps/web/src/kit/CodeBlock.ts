@@ -4,6 +4,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -134,7 +135,7 @@ export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions<M>) => {
 			isFoldable
 				? HStack(h, { align: "center", className: "border-t border-border px-1.5 py-1" }).children(
 						Button(h, { variant: "ghost", size: "xs" }, [
-							Icon(h, fold.isOpen ? "ChevronUpIcon" : "ChevronDownIcon", { size: 12 }),
+							DisclosureChevron(h, { isOpen: fold.isOpen, direction: "down", size: 12 }),
 							fold.isOpen ? "Show fewer lines" : `Show all ${lines.length} lines`,
 						])
 							.attr("aria-expanded", fold.isOpen ? "true" : "false")

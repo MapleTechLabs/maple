@@ -19,6 +19,7 @@ import { AdvisorySeverityBadge } from "../Parts"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EmptyMessage } from "@maple/views/kit/Empty"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Panel } from "@maple/views/kit/Panel"
@@ -104,7 +105,8 @@ const bumpToggle = (h: H, step: UpgradeStep, isExpanded: boolean) =>
 		.attr("aria-expanded", isExpanded ? "true" : "false")
 		.on("click", Message.ClickedPackage({ key: step.key }))
 		.children(
-			Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon", {
+			DisclosureChevron(h, {
+				isOpen: isExpanded,
 				size: 12,
 				className: "shrink-0 text-muted-foreground",
 			}),

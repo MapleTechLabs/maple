@@ -185,6 +185,9 @@ const cellStyle = (
 		? { textAlign: column.align ?? defaultAlign, ...extra }
 		: { textAlign: column.align ?? defaultAlign, width: `${column.width}px`, ...extra }
 
+// The outer cells take the tile header's inset, so the first column starts under the title.
+const TILE_TABLE = "[&_:is(th,td):first-child]:ps-3 [&_:is(th,td):last-child]:pe-3"
+
 /** Sortable headers, unit-formatted cells, progressive column reveal. */
 const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const options = frame(ctx, widget, {
@@ -201,8 +204,8 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 		const textFields = Arr.filter(Rec.keys(rows[0] ?? {}), (field) => !isNumericCell(rows[0]?.[field]))
 		const sorted = sortRowsByField(rows, sort)
 		return [
-			Table(h, { scroll: false }).children(
-				TableHeader(h, { sticky: true }).children(
+			Table(h, { scroll: false, className: TILE_TABLE }).children(
+				TableHeader(h, { sticky: true, surface: "card" }).children(
 					TableRow(h).children(
 						Arr.map(columns, (column, index) => {
 							const isText = textFields.includes(column.field)
@@ -352,8 +355,8 @@ const listTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 				value === null || value === undefined || typeof value !== "object" || Arr.isArray(value),
 		)
 		return [
-			Table(h, { scroll: false }).children(
-				TableHeader(h, { sticky: true }).children(
+			Table(h, { scroll: false, className: TILE_TABLE }).children(
+				TableHeader(h, { sticky: true, surface: "card" }).children(
 					TableRow(h).children(
 						Arr.map(columns, (column, index) =>
 							TableHead(h, [column.header], cn("text-xs", columnVisibilityClass(index))).attr(

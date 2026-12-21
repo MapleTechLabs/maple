@@ -16,7 +16,8 @@ export const tabsIndicatorStyles =
 export const tabsIndicatorUnderlineStyles =
 	"z-10 bg-primary data-[orientation=horizontal]:h-0.5 data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px data-[orientation=horizontal]:translate-y-px"
 
-export const tabsIndicatorDefaultStyles = "-z-1 rounded-md bg-background shadow-raised dark:bg-input"
+export const tabsIndicatorDefaultStyles =
+	"-z-1 rounded-md border border-border-raised bg-background shadow-raised dark:bg-input"
 
 export const tabsTabStyles =
 	"relative flex h-9 shrink-0 grow cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent px-[calc(--spacing(2.5)-1px)] font-medium text-base tabular-nums outline-none hover:text-foreground active:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background data-disabled:pointer-events-none aria-disabled:cursor-not-allowed aria-disabled:opacity-64 data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start data-active:text-foreground data-disabled:opacity-64 sm:h-8 sm:text-ui [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0"

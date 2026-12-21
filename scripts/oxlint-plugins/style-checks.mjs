@@ -32,6 +32,7 @@ const SHADOW_TOKENS = new Set([
 	"backdrop-below",
 	"float",
 	"key",
+	"thumb",
 	"none",
 ])
 const INSET_SHADOW_TOKENS = new Set(["highlight", "pressed", "none"])
