@@ -36,8 +36,8 @@ const BUDGET_GUIDANCE = {
 } satisfies Record<WarehouseQuotaExceededError["setting"], string>
 
 /**
- * Curry the pipe label so call sites read as
- * `Effect.mapError(toMcpQueryError("service_overview"))`.
+ * Curry the pipe label so caller-authored SQL sites read as
+ * `Effect.mapError(toMcpQueryError("run_sql"))`.
  *
  * A budget breach gets its own error with guidance: the raw text is the vendor's ("Upgrade your
  * plan for higher capacity"), which no model can act on.
@@ -71,18 +71,17 @@ export const toMcpReadError =
 	}
 
 /** A missing table stays visible in logs: if it never clears, a misrouted token may be the cause. */
-const failRead = (
-	pipe: string,
-	error: WarehouseError,
-): Effect.Effect<never, McpQueryError | McpQueryBudgetError | McpNotReadyError> => {
-	const mapped = toMcpReadError(pipe)(error)
-	return mapped._tag === "@maple/mcp/errors/McpNotReadyError"
-		? Effect.logWarning("Maple warehouse table missing for org").pipe(
-				Effect.annotateLogs({ "maple.mcp.pipe": pipe, "error.message": error.message }),
-				Effect.andThen(Effect.fail(mapped)),
-			)
-		: Effect.fail(mapped)
-}
+export const failWarehouseRead =
+	(pipe: string) =>
+	(error: WarehouseError): Effect.Effect<never, McpQueryError | McpQueryBudgetError | McpNotReadyError> => {
+		const mapped = toMcpReadError(pipe)(error)
+		return mapped._tag === "@maple/mcp/errors/McpNotReadyError"
+			? Effect.logWarning("Maple warehouse table missing for org").pipe(
+					Effect.annotateLogs({ "maple.mcp.pipe": pipe, "error.message": error.message }),
+					Effect.andThen(Effect.fail(mapped)),
+				)
+			: Effect.fail(mapped)
+	}
 
 /** Long enough for a deploy to finish creating the table. */
 const MISSING_TABLE_RETRY_SECONDS = 120
@@ -98,7 +97,7 @@ const missingTableText = (table: string): string =>
  * residual error channel infers from the caught tags:
  * `effect.pipe(Effect.catchTags(warehouseToMcpHandlers("pipe_label")))`.
  */
-export const warehouseToMcpHandlers = (pipe: string) => warehouseHandlers((error) => failRead(pipe, error))
+export const warehouseToMcpHandlers = (pipe: string) => warehouseHandlers(failWarehouseRead(pipe))
 
 /**
  * The same, for reads that compile their own SQL (the AI agent-session and
@@ -106,5 +105,4 @@ export const warehouseToMcpHandlers = (pipe: string) => warehouseHandlers((error
  * `catchTags` refuses a handler table wider than the channel — so the full
  * {@link warehouseToMcpHandlers} does not typecheck against them.
  */
-export const warehouseReadToMcpHandlers = (pipe: string) =>
-	warehouseReadHandlers((error) => failRead(pipe, error))
+export const warehouseReadToMcpHandlers = (pipe: string) => warehouseReadHandlers(failWarehouseRead(pipe))

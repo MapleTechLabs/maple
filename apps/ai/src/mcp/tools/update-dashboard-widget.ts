@@ -1,14 +1,18 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Option, Ref, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import {
 	type DashboardWidget,
 	optionalJsonText,
 	optionalWidgetJson,
 	toDashboardRow,
-	withDashboardMutation,
+	withDashboardMutationResult,
 } from "../lib/dashboard-mutations"
 import { hasWidgetPatch, patchWidget, type WidgetPatch } from "../lib/dashboard-widget-patch"
-import { formatRenderIssues, validateWidgetRenderability } from "../lib/validate-widget-renderability"
+import {
+	collectStoredRawSql,
+	formatRenderIssues,
+	validateWidgetRenderability,
+} from "../lib/validate-widget-renderability"
 import { resolvePanelType } from "../lib/panel-type"
 import { withScalarReduction } from "../lib/raw-sql-widget"
 import {
@@ -74,6 +78,10 @@ const resolveReplacement = (
  */
 const prepareWidget = Effect.fn("McpUpdateDashboardWidget.prepare")(function* (
 	decodedWidget: DashboardWidget,
+	context: {
+		readonly storedRawSql: ReadonlySet<string>
+		readonly variableNames: ReadonlyArray<string>
+	},
 ) {
 	const panel = resolvePanelType({
 		visualization: decodedWidget.visualization,
@@ -95,7 +103,11 @@ const prepareWidget = Effect.fn("McpUpdateDashboardWidget.prepare")(function* (
 		})
 	}
 
-	const renderIssues = validateWidgetRenderability({ widget: parsedWidget })
+	const renderIssues = validateWidgetRenderability({
+		widget: parsedWidget,
+		storedRawSql: context.storedRawSql,
+		variableNames: context.variableNames,
+	})
 	if (renderIssues.fatal.length > 0) {
 		return yield* new McpInvalidInputError({
 			message: `This widget cannot render as configured (it was NOT updated):\n${formatRenderIssues({ fatal: renderIssues.fatal, warnings: [] })}`,
@@ -151,27 +163,28 @@ export function registerUpdateDashboardWidgetTool(server: McpToolRegistrar) {
 
 			// Resolved inside the CAS transform, so a patch merges onto the widget as it is
 			// stored at write time and a concurrent edit to it is kept, not overwritten.
-			const prepared = yield* Ref.make(Option.none<Effect.Success<ReturnType<typeof prepareWidget>>>())
-			const dashboard = yield* withDashboardMutation(dashboard_id, TOOL, (existingWidgets) =>
+			const {
+				dashboard,
+				result: { widget: parsedWidget, repairedScalar, renderWarnings },
+			} = yield* withDashboardMutationResult(dashboard_id, TOOL, (existingWidgets, existingDashboard) =>
 				Effect.gen(function* () {
 					const index = Arr.findFirstIndex(existingWidgets, (w) => w.id === widget_id)
 					const existing = Option.isSome(index) ? existingWidgets[index.value] : undefined
 					if (Option.isNone(index) || existing === undefined)
 						return yield* widgetNotFound(widget_id)
 					const replacement = yield* resolveReplacement(existing, widget_json, patch)
-					const result = yield* prepareWidget(replacement)
-					yield* Ref.set(prepared, Option.some(result))
-					return Arr.map(existingWidgets, (w, i) =>
-						i === index.value ? { ...result.widget, id: widget_id } : w,
-					)
+					const result = yield* prepareWidget(replacement, {
+						storedRawSql: collectStoredRawSql([existing]),
+						variableNames: Arr.map(existingDashboard.variables ?? [], (v) => v.name),
+					})
+					return {
+						widgets: Arr.map(existingWidgets, (w, i) =>
+							i === index.value ? { ...result.widget, id: widget_id } : w,
+						),
+						result,
+					}
 				}),
 			)
-			const {
-				widget: parsedWidget,
-				repairedScalar,
-				renderWarnings,
-				// oxlint-disable-next-line maple/no-effect-or-die -- the prepare step always fills the ref before execute runs
-			} = yield* Ref.get(prepared).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie)
 
 			const updated = dashboard.widgets.find((w) => w.id === widget_id)
 

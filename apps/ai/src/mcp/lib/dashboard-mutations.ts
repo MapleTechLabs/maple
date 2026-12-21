@@ -2,6 +2,8 @@ import {
 	Clock,
 	DateTime,
 	Effect,
+	Option,
+	Ref,
 	Result,
 	Schema,
 	SchemaIssue,
@@ -319,46 +321,80 @@ export const loadDashboard = Effect.fn("McpDashboardMutations.loadDashboard")(fu
  * receives a `DashboardConcurrencyError` (mapped here to `McpQueryError`),
  * which is preferable to a silent lost update.
  */
+/**
+ * Shared CAS workflow returning both the persisted dashboard and a typed value
+ * computed inside the transform (for example, render warnings or repair state)
+ * so callers do not need a side-channel `Ref` across retries.
+ */
+export const withDashboardMutationResult = Effect.fn("McpDashboardMutations.withDashboardMutationResult")(
+	function* <A>(
+		dashboardId: string,
+		tool: string,
+		transform: (
+			existingWidgets: ReadonlyArray<DashboardWidget>,
+			existingDashboard: DashboardDocument,
+		) => Effect.Effect<
+			{ readonly widgets: ReadonlyArray<DashboardWidget>; readonly result: A },
+			McpInvalidInputError | McpAuthInvalidError
+		>,
+	) {
+		const tenant = yield* CurrentMcpTenant
+		const persistence = yield* DashboardPersistenceService
+
+		const dashboardIdBranded = yield* decodeDashboardId(dashboardId).pipe(
+			Effect.mapError(
+				() =>
+					new McpInvalidInputError({
+						message: `Invalid dashboard_id: ${dashboardId}. Use list_dashboards to find available dashboard IDs.`,
+						parameter: "dashboard_id",
+					}),
+			),
+		)
+
+		const captured = yield* Ref.make(Option.none<A>())
+		const dashboard = yield* persistence
+			.mutate(tenant.orgId, tenant.userId, dashboardIdBranded, (existing) =>
+				Effect.gen(function* () {
+					const { widgets: nextWidgets, result } = yield* transform(existing.widgets, existing)
+					yield* requireRawSqlPermission(tenant.permissions, existing.widgets, nextWidgets)
+					yield* Ref.set(captured, Option.some(result))
+					const nowMillis = yield* Clock.currentTimeMillis
+					const now = decodeIsoDateTimeString(DateTime.formatIso(DateTime.makeUnsafe(nowMillis)))
+
+					// Everything but the widgets and `updatedAt` is carried forward
+					// wholesale. Naming the fields here is exactly what used to drop
+					// `sections`, `variables` and `refreshIntervalSeconds` from every
+					// dashboard an agent touched.
+					return withWidgets(existing, nextWidgets, now)
+				}),
+			)
+			.pipe(
+				Effect.mapBoth({
+					onSuccess: (stored) => stored.document,
+					onFailure: (error) =>
+						Schema.is(McpInvalidInputError)(error) ? error : toMcpDashboardError(tool)(error),
+				}),
+			)
+
+		// oxlint-disable-next-line maple/no-effect-or-die -- `mutate` only succeeds after `transform` runs and fills `captured`
+		const result = yield* Ref.get(captured).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie)
+		return { dashboard, result }
+	},
+)
+
 export const withDashboardMutation = Effect.fn("McpDashboardMutations.withDashboardMutation")(function* (
 	dashboardId: string,
 	tool: string,
 	transform: (
 		existingWidgets: ReadonlyArray<DashboardWidget>,
+		existingDashboard: DashboardDocument,
 	) => Effect.Effect<ReadonlyArray<DashboardWidget>, McpInvalidInputError | McpAuthInvalidError>,
 ) {
-	const tenant = yield* CurrentMcpTenant
-	const persistence = yield* DashboardPersistenceService
-
-	const dashboardIdBranded = yield* decodeDashboardId(dashboardId).pipe(
-		Effect.mapError(
-			() =>
-				new McpInvalidInputError({
-					message: `Invalid dashboard_id: ${dashboardId}. Use list_dashboards to find available dashboard IDs.`,
-					parameter: "dashboard_id",
-				}),
-		),
+	const { dashboard } = yield* withDashboardMutationResult(dashboardId, tool, (widgets, existing) =>
+		Effect.map(transform(widgets, existing), (nextWidgets) => ({
+			widgets: nextWidgets,
+			result: undefined,
+		})),
 	)
-
-	return yield* persistence
-		.mutate(tenant.orgId, tenant.userId, dashboardIdBranded, (existing) =>
-			Effect.gen(function* () {
-				const nextWidgets = yield* transform(existing.widgets)
-				yield* requireRawSqlPermission(tenant.permissions, existing.widgets, nextWidgets)
-				const nowMillis = yield* Clock.currentTimeMillis
-				const now = decodeIsoDateTimeString(DateTime.formatIso(DateTime.makeUnsafe(nowMillis)))
-
-				// Everything but the widgets and `updatedAt` is carried forward
-				// wholesale. Naming the fields here is exactly what used to drop
-				// `sections`, `variables` and `refreshIntervalSeconds` from every
-				// dashboard an agent touched.
-				return withWidgets(existing, nextWidgets, now)
-			}),
-		)
-		.pipe(
-			Effect.mapBoth({
-				onSuccess: (stored) => stored.document,
-				onFailure: (error) =>
-					Schema.is(McpInvalidInputError)(error) ? error : toMcpDashboardError(tool)(error),
-			}),
-		)
+	return dashboard
 })

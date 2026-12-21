@@ -1,7 +1,7 @@
 import type { McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, formatPercent, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseErrorText, warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
@@ -9,7 +9,6 @@ import { diagnoseService } from "@maple/query-engine/observability"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { serviceInfrastructure } from "../lib/infra"
 import { kindTable } from "../lib/infra-render"
-import { warehouseErrorText } from "../lib/map-warehouse-error"
 import { servicePlatform } from "../lib/service-platform"
 import { IntegrationInventoryService } from "@maple/backend-integrations/IntegrationInventoryService"
 import { orFallback } from "../lib/fallback"
@@ -75,7 +74,7 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 							: { environment: params.environment }),
 					}).pipe(
 						provideWarehouseExecutorFromTenant(tenant),
-						Effect.mapError(toMcpQueryError("service_overview")),
+						Effect.catchTags(warehouseToMcpHandlers("service_overview")),
 					),
 					// Optional context: a failed lookup is reported beside the diagnosis, never instead of it.
 					serviceInfrastructure(params.service, { startTime: st, endTime: et }).pipe(

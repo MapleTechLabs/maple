@@ -1,7 +1,7 @@
 import type { McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { formatPercent, formatDurationFromMs, formatNumber } from "../lib/format"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr } from "effect"
@@ -43,7 +43,7 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 				...(params.namespace === undefined ? undefined : { namespace: params.namespace }),
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("service_overview")),
+				Effect.catchTags(warehouseToMcpHandlers("service_overview")),
 			)
 
 			yield* Effect.annotateCurrentSpan("result.rowCount", services.length)

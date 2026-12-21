@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { queryWarehouse, withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
@@ -61,7 +61,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 							offset: params.offset,
 							limit: params.limit,
 						}),
-					).pipe(Effect.mapError(toMcpQueryError("list_metrics"))),
+					).pipe(Effect.catchTags(warehouseToMcpHandlers("list_metrics"))),
 					queryWarehouse<MetricSummaryRow>("metrics_summary", {
 						start_time: st,
 						end_time: et,

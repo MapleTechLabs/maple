@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatNumber, logAttributeLines, toSecondTimestamp, untrustedText } from "../lib/format"
@@ -94,7 +94,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				offset: params.offset,
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("search_logs")),
+				Effect.catchTags(warehouseToMcpHandlers("search_logs")),
 			)
 
 			yield* Effect.annotateCurrentSpan("result.rowCount", result.logs.length)

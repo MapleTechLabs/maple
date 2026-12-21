@@ -1,6 +1,8 @@
-import { rawSqlIssue } from "@maple/domain/raw-sql"
+import { Array as Arr, Record as Rec } from "effect"
+import { rawSqlIssue, type RawSqlWorkload } from "@maple/domain/raw-sql"
 import { widgetTypeByVisualization } from "@maple/domain/http"
 import type { RawSqlDisplayType, WidgetDataSourceSchema } from "@maple/domain/http"
+import { interpolateWidgetParams, type VariableValues } from "@maple/query-engine"
 import {
 	dataSourcePromql,
 	dataSourceQuerySet,
@@ -74,12 +76,39 @@ export function withScalarReduction(dataSource: WidgetDataSource, isScalar: bool
 	}
 }
 
+export interface ValidateRawSqlOptions {
+	/** Declared dashboard variable names substituted as SQL string literals before validation. */
+	readonly variableNames?: ReadonlyArray<string>
+	/** Defaults to `"dashboard"` (requires a time bound). */
+	readonly workload?: RawSqlWorkload
+}
+
+const standInVariables = (variableNames: ReadonlyArray<string>): VariableValues =>
+	Rec.fromEntries(
+		Arr.map(variableNames, (name) => [
+			name,
+			{ value: "maple_var", isAll: false, options: ["maple_var"] },
+		]),
+	)
+
+const substituteVariableStandIns = (sql: string, variableNames: ReadonlyArray<string>): string => {
+	if (variableNames.length === 0) return sql
+	const interpolated = interpolateWidgetParams({ sql }, standInVariables(variableNames))["sql"]
+	return typeof interpolated === "string" ? interpolated : sql
+}
+
 /**
  * Static raw-SQL validation for the widget tools, through the shared `rawSqlIssue`, so
  * deny-listed, SETTINGS or multi-statement SQL fails on save, not when the dashboard opens.
+ *
+ * When declared dashboard variable names are supplied, references (`$name` / `${name}`) are
+ * substituted with safe literal stand-ins through the runtime SQL interpolator first, so a
+ * variable named `settings` or `drop` does not collide with SQL keyword checks while `$__`
+ * macros and real keywords stay intact.
  */
-export function validateRawSql(sql: string): string | null {
-	const issue = rawSqlIssue(sql, { workload: "dashboard" })
+export function validateRawSql(sql: string, options: ValidateRawSqlOptions = {}): string | null {
+	const candidate = substituteVariableStandIns(sql, options.variableNames ?? [])
+	const issue = rawSqlIssue(candidate, { workload: options.workload ?? "dashboard" })
 	if (issue === null) return null
 	return issue.code === "MissingOrgFilter"
 		? `${issue.message} Add \`WHERE $__orgFilter\` (or \`AND $__orgFilter\`) to the query.`

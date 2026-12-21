@@ -8,7 +8,7 @@ import {
 	jsonText,
 	legacyWidgetDataSourceHint,
 	toDashboardRow,
-	withDashboardMutation,
+	withDashboardMutationResult,
 	type DashboardWidget,
 } from "../lib/dashboard-mutations"
 import {
@@ -17,7 +17,7 @@ import {
 	validationDoc,
 } from "../lib/inspect-widget"
 import { CurrentMcpTenant } from "../tenant"
-import { validateWidgetRenderability } from "../lib/validate-widget-renderability"
+import { collectStoredRawSql, validateWidgetRenderability } from "../lib/validate-widget-renderability"
 import { resolvePanelType } from "../lib/panel-type"
 import { withScalarReduction } from "../lib/raw-sql-widget"
 import * as P from "../lib/params"
@@ -132,25 +132,36 @@ export function registerReplaceDashboardWidgetsTool(server: McpToolRegistrar) {
 				)
 			}
 
-			// Same all-or-nothing guard for shapes the renderer can't draw: a batch of
-			// freshly-authored widgets, not a restore, so fatal issues block here.
-			const renderIssues = Arr.map(widgets, (widget) => ({
-				widget,
-				issues: validateWidgetRenderability({ widget }),
-			}))
-			const fatalRenderIssues = Arr.flatMap(renderIssues, ({ widget, issues }) =>
-				Arr.map(issues.fatal, (message) => `[${widget.id}] ${message}`),
+			// Same all-or-nothing guard for shapes the renderer can't draw, run inside
+			// the mutation so unchanged legacy raw SQL on the existing board stays
+			// non-blocking and declared dashboard variables are known.
+			const { dashboard, result: renderWarnings } = yield* withDashboardMutationResult(
+				dashboard_id,
+				TOOL,
+				(existingWidgets, existingDashboard) =>
+					Effect.gen(function* () {
+						const storedRawSql = collectStoredRawSql(existingWidgets)
+						const variableNames = Arr.map(existingDashboard.variables ?? [], (v) => v.name)
+						const renderIssues = Arr.map(widgets, (widget) => ({
+							widget,
+							issues: validateWidgetRenderability({ widget, storedRawSql, variableNames }),
+						}))
+						const fatalRenderIssues = Arr.flatMap(renderIssues, ({ widget, issues }) =>
+							Arr.map(issues.fatal, (message) => `[${widget.id}] ${message}`),
+						)
+						if (fatalRenderIssues.length > 0) {
+							return yield* invalid(
+								`Some widgets cannot render as configured; NOTHING was saved:\n- ${Arr.join(fatalRenderIssues, "\n- ")}`,
+							)
+						}
+						return {
+							widgets,
+							result: Arr.flatMap(renderIssues, ({ widget, issues }) =>
+								Arr.map(issues.warnings, (message) => `[${widget.id}] ${message}`),
+							),
+						}
+					}),
 			)
-			if (fatalRenderIssues.length > 0) {
-				return yield* invalid(
-					`Some widgets cannot render as configured; NOTHING was saved:\n- ${Arr.join(fatalRenderIssues, "\n- ")}`,
-				)
-			}
-			const renderWarnings = Arr.flatMap(renderIssues, ({ widget, issues }) =>
-				Arr.map(issues.warnings, (message) => `[${widget.id}] ${message}`),
-			)
-
-			const dashboard = yield* withDashboardMutation(dashboard_id, TOOL, () => Effect.succeed(widgets))
 
 			const tenant = yield* CurrentMcpTenant
 			const validation = yield* inspectWidgetsAfterMutation({
