@@ -4,7 +4,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { FINGERPRINT_VERSION } from "@maple/domain/tinybird/fingerprint"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorNotificationPolicies } from "@maple/db/tables"
+import { ErrorIncidents, ErrorNotificationPolicies } from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import type {
 	NotificationDispatcher,
@@ -17,6 +17,7 @@ import { ErrorsService } from "./ErrorsService"
 import { incidentReasonFor } from "./error-tick-persistence"
 import {
 	asDestinationId,
+	asIncidentId,
 	asIssueId,
 	backdateResolution,
 	createdDbs,
@@ -537,6 +538,137 @@ describe("error tick incident lifecycle reasons", () => {
 				yield* TestClock.setTime(secondProdMs)
 				yield* runTicksUntilCaughtUp()
 
+				assert.lengthOf(sent, 1)
+			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
+		},
+	)
+
+	it.effect(
+		"delivers a deferred regression notification once under notifyOnRegression when a quiet regression auto-resolves and later flares up",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let rows: ReadonlyArray<Record<string, unknown>> = []
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIngestKey(ORG)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							destinationIdsJson: [DEST],
+							notifyOnFirstSeen: false,
+							notifyOnRegression: true,
+							notifyOnResolve: false,
+							minOccurrenceCount: 5,
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// 1. Seed a previously alerted issue that was marked done in v1.
+				const issueId = asIssueId(randomUUID())
+				yield* seedIssue(issueId, {
+					fingerprintHash: SCAN_FINGERPRINT,
+					workflowState: "done",
+					serviceName: "checkout-api",
+					exceptionType: "TypeError",
+				})
+				yield* backdateResolution(issueId, TICK_MS - 2 * 60 * 60 * 1000)
+				yield* setResolvedVersions(issueId, ["v1"])
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIncidents).values({
+							id: asIncidentId(randomUUID()),
+							orgId: ORG,
+							issueId,
+							status: "resolved",
+							reason: "first_seen",
+							firstTriggeredAt: TICK_MS - 4 * 60 * 60 * 1000,
+							lastTriggeredAt: TICK_MS - 4 * 60 * 60 * 1000,
+							resolvedAt: TICK_MS - 3 * 60 * 60 * 1000,
+							occurrenceCount: 10,
+							notificationDispatched: true,
+							createdAt: TICK_MS - 4 * 60 * 60 * 1000,
+							updatedAt: TICK_MS - 3 * 60 * 60 * 1000,
+						}),
+					),
+				)
+
+				// 2. Regression opens in v2 below min_occurrence_count (1 < 5) -> deferred.
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						serviceVersions: ["v2"],
+						count: 1,
+						firstSeen: formatWarehouseDateTime(TICK_MS - 120_000),
+						lastSeen: formatWarehouseDateTime(TICK_MS - 61_000),
+					}),
+				]
+				yield* errors.runTick
+				assert.lengthOf(sent, 0)
+
+				// 3. Silence auto-resolves the deferred regression incident.
+				rows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				// 4. Reopened flare-up starts quiet (2 < 5) -> stays deferred while open,
+				//    then crosses threshold (6 >= 5) on refresh -> alerts ONCE under notifyOnRegression.
+				const quietReopenMs = TICK_MS + 40 * 60_000
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						serviceVersions: ["v2"],
+						count: 2,
+						firstSeen: formatWarehouseDateTime(quietReopenMs - 120_000),
+						lastSeen: formatWarehouseDateTime(quietReopenMs - 61_000),
+					}),
+				]
+				yield* TestClock.setTime(quietReopenMs)
+				yield* runTicksUntilCaughtUp()
+				assert.lengthOf(sent, 0)
+
+				const loudRefreshMs = quietReopenMs + 5 * 60_000
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						serviceVersions: ["v2"],
+						count: 6,
+						firstSeen: formatWarehouseDateTime(loudRefreshMs - 120_000),
+						lastSeen: formatWarehouseDateTime(loudRefreshMs - 61_000),
+					}),
+				]
+				yield* TestClock.setTime(loudRefreshMs)
+				yield* runTicksUntilCaughtUp()
+
+				const afterLoud = yield* loadIncidentsForIssue(issueId)
+				const openIncident = Option.getOrUndefined(
+					Arr.findFirst(afterLoud, (i) => i.status === "open"),
+				)
+				assert.strictEqual(openIncident?.reason, "reopened")
+				assert.lengthOf(sent, 1)
+
+				// 5. Next silence + loud flare-up does NOT re-alert.
+				rows = []
+				yield* TestClock.setTime(loudRefreshMs + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const laterMs = loudRefreshMs + 40 * 60_000
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						serviceVersions: ["v2"],
+						count: 10,
+						firstSeen: formatWarehouseDateTime(laterMs - 120_000),
+						lastSeen: formatWarehouseDateTime(laterMs - 61_000),
+					}),
+				]
+				yield* TestClock.setTime(laterMs)
+				yield* runTicksUntilCaughtUp()
 				assert.lengthOf(sent, 1)
 			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
 		},
