@@ -135,6 +135,21 @@ export const fallbackCanonical = (pathname: string, html: string): string | null
 }
 
 /**
+ * Check whether the `.md` twin actually exists in `assets`. Uses `HEAD` so no
+ * body is transferred in production, and cancels any body a mock binding sends.
+ * Workers Assets with SPA not-found handling can answer a missing asset with
+ * `200 text/html`, so `Content-Type` is the real existence test.
+ */
+const isMarkdownResponse = (response: Response): boolean =>
+	response.ok && response.headers.get("Content-Type")?.includes("text/markdown") === true
+
+const hasMarkdownTwin = async (twinUrl: URL, assets: AssetsBinding): Promise<boolean> => {
+	const res = await assets.fetch(new Request(twinUrl, { method: "HEAD" }))
+	await res.body?.cancel()
+	return isMarkdownResponse(res)
+}
+
+/**
  * Serve one request over the assets: the markdown twin when asked for, the
  * asset itself, or the representation of "not found" the caller can use.
  */
@@ -143,25 +158,31 @@ export const handleRequest = async (request: Request, assets: AssetsBinding): Pr
 	const twin = markdownTwin(url.pathname)
 	const twinUrl = twin ? new URL(twin, url) : null
 
+	let twinExists: boolean | undefined
 	if (twinUrl && wantsMarkdown(request)) {
 		const candidate = await assets.fetch(new Request(twinUrl, request))
-		// Workers Assets with SPA not-found handling (`notFoundHandling`) can
-		// answer a missing asset with the SPA shell at status 200, so the
-		// content-type is the real test of whether the twin exists.
-		const isMarkdown = candidate.headers.get("Content-Type")?.includes("text/markdown")
-		if (candidate.ok && isMarkdown) return withHeaders(candidate, { Vary: "Accept" })
+		if (isMarkdownResponse(candidate)) return withHeaders(candidate, { Vary: "Accept" })
+		await candidate.body?.cancel()
+		twinExists = false
 	}
 
 	const moved = movedTo(url)
 	if (moved !== null) return new Response(null, { status: 301, headers: { Location: moved } })
 
-	const assetResponse = await assets.fetch(request)
+	const [assetResponse, hasTwin] = await Promise.all([
+		assets.fetch(request),
+		twinUrl
+			? twinExists !== undefined
+				? Promise.resolve(twinExists)
+				: hasMarkdownTwin(twinUrl, assets)
+			: Promise.resolve(false),
+	])
 	// Workers Assets answers `/pricing` with a 307 to `/pricing/`. A temporary redirect
 	// keeps both URLs in Google's index; a permanent one folds them into the canonical.
 	if (assetResponse.status === 307) {
 		const redirect = new Response(null, { status: 308, headers: assetResponse.headers })
-		// A markdown request never gets here, but a shared cache must not replay this to one.
-		return twinUrl ? withHeaders(redirect, { Vary: "Accept" }) : redirect
+		// A markdown request never gets here when a twin exists, so a shared cache must not replay this to one.
+		return hasTwin ? withHeaders(redirect, { Vary: "Accept" }) : redirect
 	}
 	const isHtml = assetResponse.headers.get("Content-Type")?.includes("text/html") === true
 	if (assetResponse.ok && isHtml && LOCALE_PATH.test(url.pathname)) {
@@ -172,15 +193,15 @@ export const handleRequest = async (request: Request, assets: AssetsBinding): Pr
 				status: 301,
 				headers: { Location: `${canonical}${url.search}` },
 			})
-			return twinUrl ? withHeaders(redirect, { Vary: "Accept" }) : redirect
+			return hasTwin ? withHeaders(redirect, { Vary: "Accept" }) : redirect
 		}
 		const page = new Response(html, assetResponse)
-		return twinUrl ? withHeaders(page, { Vary: "Accept", Link: alternateLink(twinUrl) }) : page
+		return hasTwin && twinUrl ? withHeaders(page, { Vary: "Accept", Link: alternateLink(twinUrl) }) : page
 	}
-	// Vary only on the paths that actually have two representations. Putting
-	// it on hashed CSS/JS/images would split their cache entries for nothing.
+	// Vary and advertise the alternate only on paths that actually have a `.md` twin.
+	// Putting them on hashed assets or routes without twins splits caches and sends crawlers to 404s.
 	if (assetResponse.status !== 404) {
-		return twinUrl
+		return hasTwin && twinUrl
 			? withHeaders(assetResponse, { Vary: "Accept", Link: alternateLink(twinUrl) })
 			: assetResponse
 	}
