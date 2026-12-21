@@ -23,6 +23,10 @@ import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
 import { AwsIngestService } from "@maple/backend-integrations/AwsIngestService"
 import { HttpV2AwsIntegrationsLive } from "./integrations-aws.http"
+import {
+	IntegrationCostLifecycle,
+	IntegrationSecurityLifecycle,
+} from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 /**
  * `/v2/integrations/aws` over an embedded PGlite with the real connection service: the wire shape a
@@ -100,6 +104,8 @@ const makeHarness = (
 						Layer.effect(AwsConnectionService, AwsConnectionService.make).pipe(
 							Layer.provide([
 								FetchHttpClient.layer,
+								IntegrationCostLifecycle.noop,
+								IntegrationSecurityLifecycle.noop,
 								options.rolledOut === true
 									? OrganizationFeatureFlagsService.allEnabled
 									: OrganizationFeatureFlagsService.fixed(

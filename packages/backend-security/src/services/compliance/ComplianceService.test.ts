@@ -32,6 +32,10 @@ import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQu
 import { executeSql, useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 import { ComplianceService } from "./ComplianceService"
+import {
+	IntegrationCostLifecycle,
+	IntegrationSecurityLifecycle,
+} from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -72,6 +76,8 @@ const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled, plan = fa
 		Layer.provide(Layer.succeed(WarehouseQueryService, warehouseDown)),
 		Layer.provide(Layer.succeed(RuntimeReleaseCatalog, { releases: () => Effect.succeed({}) })),
 		Layer.provideMerge(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(IntegrationSecurityLifecycle.noop),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),

@@ -26,6 +26,7 @@ import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 import { GcpConnectorService } from "@maple/backend-integrations/GcpConnectorService"
 import { HttpV2GcpIntegrationsLive } from "./integrations-gcp.http"
+import { IntegrationSecurityLifecycle } from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 /**
  * `/v2/integrations/gcp` over an embedded PGlite with the real connector service: the wire shape
@@ -73,7 +74,12 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 	const routes = HttpApiBuilder.layer(
 		HttpApi.make("MapleApiV2").add(MapleApiV2.groups.gcpIntegration),
 	).pipe(
-		Layer.provide(HttpV2GcpIntegrationsLive.pipe(Layer.provide(GcpConnectorService.layer))),
+		Layer.provide(
+			HttpV2GcpIntegrationsLive.pipe(
+				Layer.provide(GcpConnectorService.layer),
+				Layer.provide(IntegrationSecurityLifecycle.noop),
+			),
+		),
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provideMerge(ApiAuthorizationV2Live),
 		Layer.provideMerge(Layer.succeed(AuditLogService, auditLog)),

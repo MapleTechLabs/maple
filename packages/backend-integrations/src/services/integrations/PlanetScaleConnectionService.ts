@@ -207,7 +207,7 @@ export class PlanetScaleConnectionService extends Context.Service<
 >()("@maple/backend/services/PlanetScaleConnectionService", {
 	make: Effect.gen(function* () {
 		const database = yield* Database
-		const costLifecycle = yield* Effect.serviceOption(IntegrationCostLifecycle)
+		const costLifecycle = yield* IntegrationCostLifecycle
 		const dbExecute = makeDbExecute(database, "PlanetScaleConnectionService", toPersistenceError)
 		const env = yield* Env
 		const planetScaleApiBaseUrl = yield* readPlanetScaleApiBaseUrl
@@ -666,13 +666,11 @@ export class PlanetScaleConnectionService extends Context.Service<
 								// The Cost page's source reads this connection, and another organization's
 								// invoices are not its history. Decided by the source's own account, here in
 								// the transaction, not by the connection as it was read before it.
-								if (Option.isSome(costLifecycle)) {
-									yield* costLifecycle.value.removePlanetScaleCostSourcesOfOthers(
-										db,
-										orgId,
-										organization,
-									)
-								}
+								yield* costLifecycle.removePlanetScaleCostSourcesOfOthers(
+									db,
+									orgId,
+									organization,
+								)
 
 								const previousTargetId = existing.scrapeTargetId
 								if (previousTargetId === null || previousTargetId === scrapeTargetId) {
@@ -947,9 +945,7 @@ export class PlanetScaleConnectionService extends Context.Service<
 								PG.deleteFrom(PlanetscalePollState).where(($) => [$.orgId.eq(orgId)]),
 							)
 							// The Cost page's source read through this connection.
-							if (Option.isSome(costLifecycle)) {
-								yield* costLifecycle.value.removePlanetScaleCostSources(db, orgId)
-							}
+							yield* costLifecycle.removePlanetScaleCostSources(db, orgId)
 							yield* deleteSourcesOf(db, orgId, [connection])
 						}),
 					),

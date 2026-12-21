@@ -78,6 +78,7 @@ import { compiledQueryOf } from "@maple/query-engine/execution"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { SloReadService } from "@maple/backend-alerting/slos/SloReadService"
 import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
+import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -149,7 +150,7 @@ const makeHarness = () => {
 	// Held by AlertsService only to hand an autonomous investigation turn its `submit_diagnosis`
 	// tool; nothing in these tests starts one. The real layer is cheap — Env plus the database.
 	const investigationsLive = InvestigationService.layer.pipe(
-		Layer.provide(Layer.mergeAll(envLive, testDb.layer)),
+		Layer.provide(Layer.mergeAll(envLive, testDb.layer, InvestigationAlertHooks.noop)),
 	)
 	const orgChSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),

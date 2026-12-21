@@ -233,7 +233,7 @@ export class PlanetScaleOAuthService extends Context.Service<
 >()("@maple/backend/services/PlanetScaleOAuthService", {
 	make: Effect.gen(function* () {
 		const database = yield* Database
-		const costLifecycle = yield* Effect.serviceOption(IntegrationCostLifecycle)
+		const costLifecycle = yield* IntegrationCostLifecycle
 		const env = yield* Env
 		const psConfig = yield* readPlanetScaleOAuthConfig
 		const clientSecret = yield* PlanetScaleOAuthClientSecret
@@ -250,9 +250,7 @@ export class PlanetScaleOAuthService extends Context.Service<
 			onUpsert: (db, orgId, currentTime) =>
 				Effect.andThen(
 					resetPlanetScaleInventory(db, orgId, currentTime),
-					Option.isSome(costLifecycle)
-						? costLifecycle.value.releasePlanetScaleCostSources(db, orgId, currentTime)
-						: Effect.void,
+					costLifecycle.releasePlanetScaleCostSources(db, orgId, currentTime),
 				),
 		})
 

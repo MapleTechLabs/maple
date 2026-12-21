@@ -17,6 +17,10 @@ import { GcpConnectorService } from "@maple/backend-integrations/GcpConnectorSer
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "@maple/backend-integrations/aws/fake-aws"
 import { affectedServicesOf, CloudSecurityReadService } from "./CloudSecurityReadService"
 import { type AwsFindingWrite, CloudSecurityStore } from "./CloudSecurityStore"
+import {
+	IntegrationCostLifecycle,
+	IntegrationSecurityLifecycle,
+} from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -97,6 +101,8 @@ const makeWorld = (warehouse: Warehouse = "answers") => {
 		),
 		Layer.provide(Layer.succeed(WarehouseQueryService, warehouseStub)),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(IntegrationSecurityLifecycle.noop),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),

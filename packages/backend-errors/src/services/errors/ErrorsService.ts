@@ -35,6 +35,7 @@ import { ErrorPolicyService } from "./ErrorPolicyService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
 import { ErrorTick } from "./error-tick"
 import { ErrorIssueNotifications } from "./error-issue-notifications"
+import { InvestigationAlertHooks } from "./investigation-alert-hooks"
 
 export { CANDIDATE_RETENTION_MS, NOTIFICATION_DELIVERY_PRUNE_BATCH } from "./error-org-evaluation"
 
@@ -131,6 +132,7 @@ const make: Effect.Effect<
 	| ErrorIssueWorkflowService
 	| ErrorPolicyService
 	| InvestigationStarter
+	| InvestigationAlertHooks
 	| IssueFixVerificationService
 > = Effect.gen(function* () {
 	const database = yield* Database

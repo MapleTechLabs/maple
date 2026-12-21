@@ -21,6 +21,7 @@ import { PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from "@maple/backend-
 import { PlanetScaleConnectionService } from "@maple/backend-integrations/PlanetScaleConnectionService"
 import { PlanetScaleWebhookService } from "@maple/backend-integrations/PlanetScaleWebhookService"
 import { PlanetScaleWebhookRouter } from "./planetscale.http"
+import { IntegrationCostLifecycle } from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -60,6 +61,7 @@ const makeRouterLayer = (
 		Layer.provide(Layer.mergeAll(PlanetScaleConnectionService.layer, PlanetScaleWebhookService.layer)),
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(
 			Layer.succeed(PlanetScaleWebhookQueue, {
 				// The queue carries the encoded body; decode it back to the job the producer built.
