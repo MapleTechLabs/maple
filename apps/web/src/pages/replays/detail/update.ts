@@ -28,6 +28,7 @@ import {
 	reportProgress,
 	requestSeek,
 	retryAt,
+	seedShiftMs,
 	skipFailed,
 	subscribedRange,
 } from "./loader"
@@ -152,12 +153,7 @@ const syncRange = (model: Model, context: Context, mode: Keyed.RequestMode = "Lo
 		}
 		const advanced = withMeta(model, advance(answered, Option.some(cached)))
 		const sought = applyPendingSeek(advanced, context)
-		if (
-			sought.commands !== undefined ||
-			sought.model.loader.seek?.isLoading === true ||
-			sought.model.loader.seedVersion !== advanced.loader.seedVersion
-		)
-			return sought
+		if (sought.commands !== undefined) return sought
 		return rangeKey(subscribedRange(sought.model)) === rangeKey(range)
 			? sought
 			: syncRange(sought.model, context)
@@ -176,11 +172,22 @@ const syncRange = (model: Model, context: Context, mode: Keyed.RequestMode = "Lo
 	})
 }
 
-/** After a commit: the recording's markers and gaps, from every range loaded so far. */
+/** After a commit: the recording's markers, gaps and event-clock duration from every loaded range. */
 const withMeta = (before: Model, after: Model): Model => {
 	const { originMs, rangeMetas } = after.loader
 	if (rangeMetas === before.loader.rangeMetas || originMs === null) return after
-	return { ...after, meta: combineRangeMetas(originMs, rangeMetas) }
+	const meta = combineRangeMetas(originMs, rangeMetas)
+	// Batched error-triggered uploads share receipt timestamps, so manifest duration can underreport
+	// actual captured footage; expand totalMs when loaded events reach further on the recording clock.
+	const loadedEndMs = Arr.reduce(rangeMetas, 0, (max, range) =>
+		range.lastMs === null ? max : Num.ReducerMax.combine(max, range.lastMs),
+	)
+	const totalMs = Num.ReducerMax.combine(after.player.totalMs, loadedEndMs)
+	return {
+		...after,
+		meta,
+		player: totalMs === after.player.totalMs ? after.player : { ...after.player, totalMs },
+	}
 }
 
 const instruct = (
@@ -432,7 +439,10 @@ export const update = (model: Model, message: Message, context: Context): Return
 				return { model }
 			const startMs = model.loader.seek?.targetMs ?? 0
 			const { playback } = model.player
-			const duration = nonZeroOr(manifestTotalMs(model), totalMs)
+			const duration = Num.ReducerMax.combine(
+				nonZeroOr(manifestTotalMs(model), totalMs),
+				Num.ReducerMax.combine(model.player.totalMs, Num.sum(seedShiftMs(model.loader), totalMs)),
+			)
 			const ready: Model = {
 				...model,
 				player: {

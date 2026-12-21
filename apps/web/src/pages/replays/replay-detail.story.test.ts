@@ -590,6 +590,83 @@ describe("replay detail", () => {
 			expect.soft(invalid.loader.seek).toBeNull()
 			expect.soft(invalid.player.currentMs).toBe(0)
 		}
+
+		// 5. A multi-range seek rebuild whose first range hits rangeCache keeps draining instead of stalling
+		{
+			const multiRangeManifest: Manifest = {
+				...spread([
+					{ seconds: 0, bytes: 1_000_000, isCheckpoint: true },
+					{ seconds: 60, bytes: 1_000_000, isCheckpoint: false },
+					{ seconds: 120, bytes: 1_000_000, isCheckpoint: false },
+				]),
+				maxBytesPerRequest: 1_500_000,
+			}
+			// Opening seed requires both [0..0] and [1..1] (2 MB budget); chunk 2 has no newer checkpoint.
+			const { model } = openAt({ at: "2026-10-01 11:20:05.000" }, multiRangeManifest)
+			const after0 = answerWith(model, chunkRows(0, 0)).model
+			expect.soft(after0.loader.seedCount).toBe(0)
+			// Completing [1..1] cuts the opening seed, triggers requestSeek from checkpoint 0, and drains
+			// both cached ranges [0..0] and [1..1] synchronously before queueing [2..2].
+			const after1 = answerWith(after0, chunkRows(1, 60))
+			expect.soft(after1.model.pendingSeekAt).toBeNull()
+			expect.soft(after1.model.loader.seek).toEqual({ targetMs: 125_000, isLoading: false })
+			expect.soft(after1.model.loader.seedCount).toBe(2)
+			expect.soft(after1.model.loader.queue).toEqual([{ fromChunkSeq: 2, toChunkSeq: 2 }])
+			expect.soft(names(after1.commands)).toEqual([FetchReplayRange.key])
+		}
+
+		// 6. A buffered error-triggered replay whose chunks share receipt timestamps seeks to the real event offset
+		{
+			const bufferedManifest: Manifest = {
+				chunks: [
+					{
+						chunk_seq: 0,
+						timestamp: "2026-10-01T11:18:42.000Z",
+						duration_ms: 20_000,
+						event_count: 2,
+						byte_size: 1_000,
+						is_checkpoint: true,
+					},
+					{
+						chunk_seq: 1,
+						timestamp: "2026-10-01T11:18:42.050Z",
+						duration_ms: 12_000,
+						event_count: 2,
+						byte_size: 1_000,
+						is_checkpoint: true,
+					},
+				],
+				maxBytesPerRequest: 6_000_000,
+				maxChunksPerRequest: 16,
+			}
+			const { model } = openAt({ at: "2026-10-01 11:18:40.000" }, bufferedManifest)
+			expect.soft(model.player.totalMs).toBe(32_000)
+			const rows = [
+				{
+					chunk_seq: 0,
+					events: [
+						{ type: 4, timestamp: epochAt(0), data: {} },
+						{ type: 3, timestamp: epochAt(20), data: { source: 2, type: 2 } },
+					],
+				},
+				{
+					chunk_seq: 1,
+					events: [
+						{ type: 4, timestamp: epochAt(30), data: {} },
+						{ type: 3, timestamp: epochAt(42), data: { source: 2, type: 2 } },
+					],
+				},
+			]
+			const committed = answerWith(model, rows).model
+			expect.soft(committed.player.totalMs).toBe(42_000)
+			expect.soft(committed.player.currentMs).toBe(40_000)
+			const ready = pageUpdate(
+				committed,
+				Message.ReadiedEngine({ seedVersion: committed.loader.seedVersion, totalMs: 42_000 }),
+			).model
+			expect.soft(playheadOf(ready)).toEqual({ currentMs: 40_000, totalMs: 42_000 })
+			expect.soft(ready.player.playback._tag).toBe("Paused")
+		}
 	})
 })
 

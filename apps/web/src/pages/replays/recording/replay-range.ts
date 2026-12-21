@@ -155,10 +155,16 @@ export const manifestStartMs = (chunks: ReadonlyArray<ReplayChunkMeta>): number 
 export const manifestDurationMs = (chunks: ReadonlyArray<ReplayChunkMeta>): number => {
 	const last = chunks[Num.decrement(chunks.length)]
 	if (last === undefined) return 0
-	return Num.ReducerMax.combine(
+	const receiptSpan = Num.ReducerMax.combine(
 		0,
 		Num.subtract(Num.sum(chunkStartMs(last), last.duration_ms), manifestStartMs(chunks)),
 	)
+	// Buffered error-triggered replays upload multiple chunks in one batch, collapsing receipt gaps;
+	// the total duration is at least the sum of each chunk's captured duration.
+	const sumDuration = Arr.reduce(chunks, 0, (sum, chunk) =>
+		Num.sum(sum, Num.ReducerMax.combine(0, chunk.duration_ms)),
+	)
+	return Num.ReducerMax.combine(receiptSpan, sumDuration)
 }
 
 /**
