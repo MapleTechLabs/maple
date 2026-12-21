@@ -157,8 +157,8 @@ export function incidentValues(incident: IncidentLine): Readonly<{ now: string; 
 				incident.status === "resolved"
 					? "Resolved"
 					: incident.severity === "critical"
-						? "Paged"
-						: "Warned",
+						? "Critical"
+						: "Warning",
 			threshold: null,
 		}
 	return {
@@ -266,7 +266,12 @@ export function fireLanes(
 		}
 		const lane = lanes.get(incident.ruleId)
 		if (lane) lane.bars.push(bar)
-		else lanes.set(incident.ruleId, { ruleName: incident.ruleName, signalType: incident.signalType, bars: [bar] })
+		else
+			lanes.set(incident.ruleId, {
+				ruleName: incident.ruleName,
+				signalType: incident.signalType,
+				bars: [bar],
+			})
 	}
 	return Arr.map([...lanes.entries()], ([ruleId, lane]) => ({
 		ruleId,

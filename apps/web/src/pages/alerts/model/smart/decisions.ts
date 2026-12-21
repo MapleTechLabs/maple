@@ -1,6 +1,6 @@
 import type { V2SmartAlertsShadow, V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
-import { formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
+import { countLabel, formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Array as Arr, Number as Num, String as Str } from "effect"
 
 // What each Smart Alerts decision and status is called, and how its badge is toned.
@@ -18,7 +18,7 @@ export const DECISION_KINDS: ReadonlyArray<SmartAlertsShadowDecisionKind> = [
 
 /** A kind as the filter names it, whether or not its decisions were sent. */
 export const DECISION_KIND_LABEL = {
-	page: "Pages",
+	page: "Critical",
 	update: "Updates",
 	warn: "Warnings",
 	held: "Held",
@@ -27,10 +27,14 @@ export const DECISION_KIND_LABEL = {
 	diagnostic: "Diagnostic",
 } as const satisfies Record<SmartAlertsShadowDecisionKind, string>
 
+/** The API calls a critical alert a `page`. Show the same severity as the incident it opens. */
+export const alertCountSummary = (counts: V2SmartAlertsShadow["decision_counts"]): string =>
+	`${formatNumber(counts.page)} critical · ${countLabel(counts.warn, "warning")}`
+
 /** One line per kind, under the filter that lists it. */
 export const DECISION_KIND_MEANING = {
-	page: "A page for the service. It goes to the Pages destinations, when any are set",
-	update: "An update on an open page. It goes to the Pages destinations, when any are set",
+	page: "A critical alert for the service. Maple sends it to the destinations set under Critical",
+	update: "An update on an open critical incident. It goes to the same destinations as the critical alert",
 	warn: "A low-urgency warning. It goes to the Warnings destinations, when any are set",
 	held: "A candidate that was held back, with no notification",
 	database_review: "A database signal flagged for review, with no notification",
@@ -40,17 +44,17 @@ export const DECISION_KIND_MEANING = {
 
 type Words = Readonly<{ label: string; meaning: string }>
 
-/** A page, update or warning that reached a destination. */
+/** A critical alert, update or warning that reached a destination. */
 const SENT = {
-	page: { label: "Paged", meaning: "Paged for the service" },
-	update: { label: "Updated", meaning: "Posted an update on an open page" },
+	page: { label: "Critical · sent", meaning: "Sent a critical alert for the service" },
+	update: { label: "Updated", meaning: "Posted an update on an open critical incident" },
 	warn: { label: "Warned", meaning: "Sent a low-urgency warning" },
 } as const
 
-/** The same kinds while nothing was sent: no destination was set for them. */
+/** The same decisions without a notification. */
 const UNSENT = {
-	page: { label: "Would page", meaning: "Would have paged for the service" },
-	update: { label: "Would update", meaning: "Would have posted an update on an open page" },
+	page: { label: "Critical · unsent", meaning: "Recorded a critical alert without sending a notification" },
+	update: { label: "Would update", meaning: "Would have posted an update on an open critical incident" },
 	warn: { label: "Would warn", meaning: "Would have sent a low-urgency warning" },
 } as const satisfies Record<keyof typeof SENT, Words>
 
@@ -63,13 +67,13 @@ const wordsOf = ({ decision, notified_at }: Sendable): Words =>
 		? (notified_at === null ? UNSENT : SENT)[decision]
 		: { label: DECISION_KIND_LABEL[decision], meaning: DECISION_KIND_MEANING[decision] }
 
-/** A row's badge: "Paged" once it was sent to a destination, "Would page" while it was not. */
+/** A row's badge distinguishes sent notifications from recorded decisions. */
 export const decisionLabel = (decision: Sendable): string => wordsOf(decision).label
 
 /** The badge's tooltip, in the same tense as its label. */
 export const decisionMeaning = (decision: Sendable): string => wordsOf(decision).meaning
 
-/** A page is the strongest tone, a warning the warning tone, the rest neutral. */
+/** A critical alert is the strongest tone, a warning the warning tone, the rest neutral. */
 export const DECISION_BADGE = {
 	page: "crit",
 	update: "muted",

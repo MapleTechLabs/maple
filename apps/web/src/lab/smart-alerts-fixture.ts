@@ -27,7 +27,7 @@ type RowSpec = readonly [
 	kind: SmartAlertsShadowDecisionKind,
 	service: string,
 	reason: string,
-	/** Sent to a destination: the row reads "Paged", not "Would page". */
+	/** Whether a destination received the notification. */
 	sent?: "sent",
 ]
 

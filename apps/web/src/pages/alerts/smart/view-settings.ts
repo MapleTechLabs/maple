@@ -1,4 +1,4 @@
-/** The Smart Alerts page's Notifications card: where pages and warnings are sent. */
+/** The Smart Alerts page's Notifications card: where critical alerts and warnings are sent. */
 import type { AlertDestinationDocument } from "@maple/domain/http"
 import { SMART_ALERTS_MAX_DESTINATIONS } from "@maple/domain/http/v2"
 import type { AlertDestinationId } from "@maple/primitives"
@@ -63,14 +63,14 @@ export type SettingsState =
 
 const ROW_COPY = {
 	pages: {
-		title: "Pages",
-		help: "When Maple AI Alerts pages for a service, and for each update on that page.",
-		noun: "pages",
-		empty: "No destination. Pages are recorded and not sent.",
+		title: "Critical",
+		help: "Urgent alerts and updates on open critical incidents.",
+		noun: "critical alerts",
+		empty: "No destination. Critical alerts are recorded and not sent.",
 	},
 	warnings: {
 		title: "Warnings",
-		help: "Lower urgency. Sent without paging anyone.",
+		help: "Lower-urgency alerts that can wait for review.",
 		noun: "warnings",
 		empty: "No destination. Warnings are recorded and not sent.",
 	},
@@ -319,7 +319,9 @@ const Ready = (h: H, form: SettingsForm) => {
 			isOrgEmpty
 				? NoDestinations(h, form)
 				: h.div
-						.class("grid grid-cols-1 divide-y divide-border-subtle md:grid-cols-2 md:divide-x md:divide-y-0")
+						.class(
+							"grid grid-cols-1 divide-y divide-border-subtle md:grid-cols-2 md:divide-x md:divide-y-0",
+						)
 						.children(Arr.map(SETTINGS_ROWS, (row) => FormRow(h, form, row))),
 			// Also under the empty state: removing the last, deleted destination leaves an edit to save.
 			(form.isDirty || form.isSaving || form.saveError !== null) && Footer(h, form),
@@ -373,12 +375,10 @@ const body = (h: H, state: SettingsState) => {
 	}
 }
 
-/** Where Smart Alerts sends pages and warnings: two lists of the org's destinations, saved together. */
+/** Where Smart Alerts sends critical alerts and warnings: two lists of the org's destinations, saved together. */
 export const Notifications = (h: H, state: SettingsState) => {
 	const canCreate =
-		state._tag === "Ready" &&
-		state.form.access === "manage" &&
-		state.form.destinations.length > 0
+		state._tag === "Ready" && state.form.access === "manage" && state.form.destinations.length > 0
 	return SettingsSection(
 		h,
 		{

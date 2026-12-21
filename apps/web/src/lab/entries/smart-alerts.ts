@@ -94,7 +94,7 @@ const answersOf = (item: Item, data: LabData): SmartAlertsAnswers => {
 	const all = [...rows, ...SMART_ALERTS_OLDER_ROWS]
 	const paged = pagesOf(rows, SMART_ALERTS_OLDER_ROWS)
 	const none = pagesOf([])
-	// With no destination set nothing was sent: every row reads "Would page".
+	// With no destination set, all decisions are unsent.
 	const recorded = {
 		status: Effect.succeed(shadowScoring(all)),
 		page: (...args: Parameters<typeof paged>) =>

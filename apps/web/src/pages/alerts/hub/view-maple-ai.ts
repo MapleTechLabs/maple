@@ -20,7 +20,6 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { ToneGlyph } from "@maple/views/kit/ToneGlyph"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num, Option } from "effect"
 import { alertsHref, incidentHref } from "../../../kit/alert-links"
@@ -28,7 +27,7 @@ import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { MutedRelativeTime } from "../../../kit/RelativeTime"
 import { smartAlertsHref } from "../model/smart/data"
-import { STATUS_BADGE, STATUS_LABEL } from "../model/smart/decisions"
+import { alertCountSummary, STATUS_BADGE, STATUS_LABEL } from "../model/smart/decisions"
 import type { HubState, Read } from "./state"
 
 const destinationsFor = (
@@ -57,7 +56,7 @@ const routingSummary = (
 			disabledCount: 0,
 			pages: [] as ReadonlyArray<AlertDestinationDocument>,
 			warnings: [] as ReadonlyArray<AlertDestinationDocument>,
-			text: "Loading destinations",
+			text: null,
 		}
 	if (settingsRead._tag === "Failed")
 		return {
@@ -93,7 +92,7 @@ const routingSummary = (
 			disabledCount: 0,
 			pages: [] as ReadonlyArray<AlertDestinationDocument>,
 			warnings: [] as ReadonlyArray<AlertDestinationDocument>,
-			text: "Loading destinations",
+			text: null,
 		}
 	const allPages = destinationsFor(settings.page_destination_ids, destinations)
 	const allWarnings = destinationsFor(settings.warning_destination_ids, destinations)
@@ -114,7 +113,7 @@ const routingSummary = (
 			disabledCount: 0,
 			pages,
 			warnings,
-			text: "Shadow mode · no destinations set",
+			text: "Recording only — add a destination to start alerting",
 		}
 	if (pages.length === 0 && warnings.length === 0)
 		return {
@@ -127,25 +126,6 @@ const routingSummary = (
 			warnings,
 			text: `${countLabel(disabledCount, "destination")} disabled — alerts paused`,
 		}
-	const parts = [
-		...(pages.length > 0
-			? [
-					`Pages → ${Arr.join(
-						Arr.map(pages, (d) => d.name),
-						", ",
-					)}`,
-				]
-			: []),
-		...(warnings.length > 0
-			? [
-					`Warnings → ${Arr.join(
-						Arr.map(warnings, (d) => d.name),
-						", ",
-					)}`,
-				]
-			: []),
-		...(disabledCount > 0 ? [`${disabledCount} disabled`] : []),
-	]
 	return {
 		isLoading: false,
 		isUnavailable: false,
@@ -154,7 +134,7 @@ const routingSummary = (
 		disabledCount,
 		pages,
 		warnings,
-		text: Arr.join(parts, " · "),
+		text: null,
 	}
 }
 
@@ -424,8 +404,8 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 										size: "md",
 										caption:
 											suppressedPct !== null
-												? `${suppressedPct}% noise suppressed · ${formatNumber(counts.page)} paged · ${formatNumber(counts.warn)} warned`
-												: `${formatNumber(counts.page)} paged · ${formatNumber(counts.warn)} warned`,
+												? `${suppressedPct}% noise suppressed · ${alertCountSummary(counts)}`
+												: alertCountSummary(counts),
 									})
 								: StatFigure(h, {
 										label: "Noise filtered · 30d",
@@ -475,7 +455,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 												)
 											: VStack(h, { gap: "1.5" }).children(
 													routing.pages.length > 0 &&
-														DestinationPills(h, "Pages", routing.pages),
+														DestinationPills(h, "Critical", routing.pages),
 													routing.warnings.length > 0 &&
 														DestinationPills(h, "Warnings", routing.warnings),
 													routing.disabledCount > 0 &&
@@ -516,10 +496,103 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 		)
 }
 
-/**
- * Compact Maple AI Alerts sentinel bar on the Inbox: shows live scoring status, noise suppressed,
- * routing destinations, and jumps straight to the decision log & settings.
- */
+const InboxRoute = <M>(
+	h: Html.H<M>,
+	label: "Critical" | "Warnings" | "Critical & warning alerts",
+	destinations: ReadonlyArray<AlertDestinationDocument>,
+) => {
+	const names = Arr.join(
+		Arr.map(destinations, (d) => d.name),
+		", ",
+	)
+	return HStack(h, { gap: "1.5", shrink: true }).children(
+		Typography(h, {
+			size: "xs",
+			tone: "muted",
+			className: label === "Critical & warning alerts" ? "shrink-0" : "w-14 shrink-0",
+		}).children(label),
+		Icon(h, "ArrowRightIcon", { size: 12, className: "shrink-0 text-muted-foreground" }),
+		Typography(h, { size: "xs", weight: "medium", truncate: true }).attr("title", names).children(names),
+	)
+}
+
+const InboxRouting = <M>(h: Html.H<M>, routing: ReturnType<typeof routingSummary>) => {
+	if (routing.isLoading) return Skeleton(h, { className: "h-4 w-40 max-w-full" })
+	if (routing.text !== null)
+		return Typography(h, { size: "xs", tone: routing.isUnavailable ? "muted" : "warning" }).children(
+			routing.text,
+		)
+
+	const { pages, warnings, disabledCount } = routing
+	const shared =
+		pages.length === warnings.length &&
+		Arr.every(pages, (page) => Arr.some(warnings, (warning) => warning.id === page.id))
+	return VStack(h, { gap: "1", shrink: true }).children(
+		shared && InboxRoute(h, "Critical & warning alerts", pages),
+		!shared && pages.length > 0 && InboxRoute(h, "Critical", pages),
+		!shared && warnings.length > 0 && InboxRoute(h, "Warnings", warnings),
+		disabledCount > 0 &&
+			HStack(h, { gap: "1.5" }).children(
+				Icon(h, "BellSlashIcon", { size: 12, className: "text-muted-foreground" }),
+				Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
+					`${countLabel(disabledCount, "destination")} disabled`,
+				),
+			),
+	)
+}
+
+const InboxScoring = <M>(h: Html.H<M>, s: HubState, shadow: V2SmartAlertsShadow | null) =>
+	HStack(h, { gap: "3", shrink: true }).children(
+		HStack(h, {
+			as: "span",
+			justify: "center",
+			className: "size-9 shrink-0 rounded-lg bg-primary-a2 text-primary",
+		}).children(Icon(h, "MagicShieldIcon", { size: 20 })),
+		VStack(h, { gap: "0.5", shrink: true }).children(
+			HStack(h, { gap: "2", wrap: true }).children(
+				Typography(h, { size: "sm", weight: "semibold" }).children("Maple AI Alerts"),
+				shadow !== null
+					? Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(
+							STATUS_LABEL[shadow.status],
+						)
+					: s.smartAlertsStatus._tag === "Loading"
+						? Skeleton(h, { className: "h-4 w-14" })
+						: Badge(h, { variant: "muted", size: "sm" }).children("Status unavailable"),
+			),
+			HStack(h, { gap: "2", wrap: true }).children(
+				shadow?.status === "warming_up" && WarmupMeter(h, shadow),
+				shadow?.processed_through != null &&
+					s.nowMs > 0 &&
+					MutedRelativeTime(h, {
+						value: shadow.processed_through,
+						nowMs: s.nowMs,
+						timeZone: s.props.context.timeZone,
+						prefix: "Last scored",
+					}),
+			),
+		),
+	)
+
+const InboxFiltered = <M>(h: Html.H<M>, held: number) =>
+	held > 0 &&
+	h.div
+		.class(
+			"flex shrink-0 flex-wrap items-baseline gap-2 @lg/ai:flex-col @lg/ai:gap-0.5 @lg/ai:border-r @lg/ai:pr-6",
+		)
+		.children(
+			Typography(h, {
+				size: "ui",
+				weight: "medium",
+				numeric: true,
+			}).children(`${countLabel(held, "spike")} filtered`),
+			Typography(h, {
+				size: "xs",
+				tone: "muted",
+				className: "@max-lg/ai:border-l @max-lg/ai:pl-2",
+			}).children("Last 30 days"),
+		)
+
+/** The Inbox keeps scoring, noise filtering and delivery separate so a stalled scorer is easy to spot. */
 export const MapleAiInboxStrip = <M>(h: Html.H<M>, s: HubState) => {
 	const shadow = statusOf(s.smartAlertsStatus)
 	const routing = routingSummary(
@@ -528,68 +601,37 @@ export const MapleAiInboxStrip = <M>(h: Html.H<M>, s: HubState) => {
 		s.isDestinationsLoaded,
 		s.isDestinationsFailed,
 	)
-	const counts = shadow?.decision_counts ?? null
+	const held = shadow?.decision_counts?.held ?? 0
 
-	return h.div
-		.class("relative overflow-hidden rounded-lg border border-primary-a4 bg-card px-4 py-3")
+	return BorderedBox(h, { as: "section", card: true, overflow: "hidden", className: "@container/ai" })
+		.attrs({ "aria-label": "Maple AI Alerts" })
 		.children(
 			h.div
-				.attrs({ "aria-hidden": "true" })
 				.class(
-					"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-primary-a4 via-primary-a3 to-transparent",
-				),
-			h.div
-				.attrs({ "aria-hidden": "true" })
-				.class(
-					"pointer-events-none absolute inset-0 bg-linear-to-r from-primary-a1 via-transparent to-transparent",
-				),
-			HStack(h, {
-				gap: "3",
-				align: "center",
-				justify: "between",
-				wrap: true,
-				className: "relative z-10",
-			}).children(
-				HStack(h, { gap: "2.5", align: "center", wrap: true, className: "min-w-0" }).children(
-					ToneGlyph(h, { iconName: "MagicShieldIcon", tone: "live" }),
-					Typography(h, { size: "sm", weight: "semibold" }).children("Maple AI Alerts"),
-					shadow !== null
-						? Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(
-								STATUS_LABEL[shadow.status],
-							)
-						: s.smartAlertsStatus._tag === "Loading"
-							? Skeleton(h, { className: "h-4 w-14" })
-							: null,
-					shadow?.status === "warming_up" && WarmupMeter(h, shadow),
-					shadow?.processed_through != null &&
-						s.nowMs > 0 &&
-						MutedRelativeTime(h, {
-							value: shadow.processed_through,
-							nowMs: s.nowMs,
-							timeZone: s.props.context.timeZone,
-							prefix: "scored",
-						}),
-					counts !== null &&
-						counts.held > 0 &&
-						Badge(h, { variant: "outline", size: "sm" }).children(
-							`${countLabel(counts.held, "noisy spike")} held (30d)`,
-						),
-					Typography(h, {
-						size: "xs",
-						tone: routing.isShadowOnly ? "warning" : "muted",
-						truncate: true,
-					}).children(
-						routing.isShadowOnly
-							? "Recording only — add a destination to start alerting"
-							: routing.text,
+					"grid grid-cols-1 items-center gap-x-6 gap-y-3 px-4 py-3 @lg/ai:grid-cols-[1fr_auto] @4xl/ai:grid-cols-[auto_1fr_auto]",
+				)
+				.children(
+					InboxScoring(h, s, shadow),
+					h.div
+						.class(
+							"flex min-w-0 flex-col gap-3 border-t pt-3 @lg/ai:col-span-2 @lg/ai:flex-row @lg/ai:items-center @lg/ai:gap-6 @4xl/ai:col-span-1 @4xl/ai:min-h-9 @4xl/ai:border-t-0 @4xl/ai:border-l @4xl/ai:pt-0 @4xl/ai:pl-6",
+						)
+						.children(InboxFiltered(h, held), InboxRouting(h, routing)),
+					LinkButton(
+						h,
+						{
+							href: smartAlertsHref(),
+							variant: routing.isShadowOnly ? "default" : "outline",
+							size: "sm",
+							className: "@lg/ai:col-start-2 @lg/ai:row-start-1 @4xl/ai:col-start-3",
+						},
+						[
+							Typography(h, { size: "ui" }).children(
+								routing.isShadowOnly ? "Enable alerting" : "Decision log & settings",
+							),
+							Icon(h, "ArrowRightIcon", { size: 14 }),
+						],
 					),
 				),
-				TextLink(h, {
-					href: smartAlertsHref(),
-					size: "xs",
-					tone: "foreground",
-					isPrimaryOnHover: true,
-				}).children(routing.isShadowOnly ? "Enable alerting →" : "Decision log & settings →"),
-			),
 		)
 }
