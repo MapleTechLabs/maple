@@ -242,9 +242,7 @@ const RuleSection = <M>(
 								size: "sm",
 								className: "block",
 							}).children("Maple AI Alerts")
-						: Typography(h, { size: "sm", weight: "medium", as: "p" }).children(
-								"Maple AI Alerts",
-							)
+						: Typography(h, { size: "sm", weight: "medium", as: "p" }).children("Maple AI Alerts")
 					: !isManaged &&
 							TextLink(h, {
 								href: ruleHref(rule.id),
@@ -259,7 +257,7 @@ const RuleSection = <M>(
 							as: "p",
 							className: "leading-relaxed",
 						}).children(
-							"Continuously scores every service every minute against learned baselines and pages when something breaks.",
+							"Checks every service against its learned baseline each minute and raises critical alerts or warnings.",
 						)
 					: !isManaged &&
 							Typography(h, {
@@ -373,6 +371,7 @@ export const IncidentRail = <M>(
 				Arr.filter(options.ruleIncidents, (i) => i.status === "open"),
 			),
 		EvidenceSection(h, rule, incident, options.window),
-		rule !== null && RuleSection(h, rule, options.ruleIncidents, options.now, options.hasSmartAlerts === true),
+		rule !== null &&
+			RuleSection(h, rule, options.ruleIncidents, options.now, options.hasSmartAlerts === true),
 	)
 }

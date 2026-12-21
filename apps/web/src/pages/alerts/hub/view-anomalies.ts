@@ -256,7 +256,7 @@ const smartAlertsEmpty = (h: H, status: IncidentStatusFilter, serviceName: strin
 				serviceName === undefined ? [] : [` on ${serviceName}`],
 			),
 			EmptyDescription(h).children(
-				`Maple AI Alerts scores ${serviceName ?? "every service"} every minute against learned baselines and opens an incident here whenever it pages or warns.`,
+				`Maple AI Alerts scores ${serviceName ?? "every service"} every minute against learned baselines and opens an incident here for each critical alert or warning.`,
 			),
 		),
 		EmptyActions(h).children(

@@ -84,6 +84,19 @@ const table = HtmlLocator.role("table", { name: "Maple AI Alerts decisions" })
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
+it("distinguishes sent and unsent critical alerts in the decision log", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				given(s, shadowScoring(ROWS), ROWS)
+				s.expect(Locator.inside(table, Locator.text("Critical · sent"))).toHaveCount(1)
+				s.expect(Locator.inside(table, Locator.text("Critical · unsent"))).toHaveCount(1)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("shows the signal, hold reason and evidence together", async () => {
 	await expect(
 		run(
@@ -246,9 +259,9 @@ describe("smart alerts destinations", () => {
 				Effect.gen(function* () {
 					const s = yield* configured()
 					pick(s, "warnings", EMAIL)
-					s.click(button("Stop sending pages to #incidents"))
+					s.click(button("Stop sending critical alerts to #incidents"))
 					s.expect(Locator.text("Unsaved changes")).toExist()
-					s.expect(list("Pages destinations")).toHaveText(/^((?!#incidents).)*$/)
+					s.expect(list("Critical destinations")).toHaveText(/^((?!#incidents).)*$/)
 					const params = {
 						page_destination_ids: [PAGERDUTY.id],
 						warning_destination_ids: [PLATFORM.id, LEGACY.id, EMAIL.id],
@@ -274,7 +287,9 @@ describe("smart alerts destinations", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* configured({ grants: Policy.grantsOf(["org:analyst"]) })
-					s.expect(list("Pages destinations")).toHaveText(/PagerDuty Platform on-call.*#incidents/)
+					s.expect(list("Critical destinations")).toHaveText(
+						/PagerDuty Platform on-call.*#incidents/,
+					)
 					s.expect(button(/^Stop sending/)).toHaveCount(0)
 					s.expect(button(/^Add destination/)).toHaveCount(0)
 					s.expect(button("Save")).toHaveCount(0)
@@ -303,11 +318,11 @@ describe("smart alerts destinations", () => {
 					unread.loaded("destinations", { _tag: "Rows", rows: SMART_ALERTS_DESTINATIONS })
 					unread.loaded("incidents", { _tag: "Rows", rows: [] })
 					unread.loaded("grants", null)
-					unread.expect(button("Stop sending pages to #incidents")).toExist()
+					unread.expect(button("Stop sending critical alerts to #incidents")).toExist()
 					unread.expect(Locator.text(Policy.denialFor("alerts:manage").message)).toHaveCount(0)
 
 					const engineer = yield* configured({ grants: Policy.grantsOf(["org:engineer"]) })
-					engineer.expect(button("Stop sending pages to #incidents")).toExist()
+					engineer.expect(button("Stop sending critical alerts to #incidents")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -354,10 +369,12 @@ describe("smart alerts destinations", () => {
 					const unset = yield* configured({ settings: SMART_ALERTS_NO_SETTINGS })
 					// Each row says it for itself, so the line under the card is not repeated.
 					unset.expect(NOTHING_SENT).toHaveCount(0)
-					unset.expect(Locator.text("No destination. Pages are recorded and not sent.")).toExist()
+					unset
+						.expect(Locator.text("No destination. Critical alerts are recorded and not sent."))
+						.toExist()
 					pick(unset, "pages", PAGERDUTY)
 					unset
-						.expect(Locator.text("No destination. Pages are recorded and not sent."))
+						.expect(Locator.text("No destination. Critical alerts are recorded and not sent."))
 						.toHaveCount(0)
 				}),
 			),
@@ -390,7 +407,7 @@ describe("smart alerts destinations", () => {
 						),
 						warning_destination_ids: [LEGACY.id],
 					})
-					s.expect(button("Add destination for pages")).toHaveCount(0)
+					s.expect(button("Add destination for critical alerts")).toHaveCount(0)
 					s.expect(
 						Locator.text(
 							`${SMART_ALERTS_MAX_DESTINATIONS} destinations is the limit. Remove one to add another.`,

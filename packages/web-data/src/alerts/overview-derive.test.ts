@@ -2,7 +2,8 @@ import { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
-import { blindSpots, fireLanes, ruleConditionSummary, ruleHeadroom } from "./overview-derive"
+import { formatSignalValue } from "./form-utils"
+import { blindSpots, fireLanes, incidentValues, ruleConditionSummary, ruleHeadroom } from "./overview-derive"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 import type { DerivedRuleStatus } from "./rule-status"
@@ -102,6 +103,14 @@ const derived = (overrides: Partial<DerivedRuleStatus> = {}): DerivedRuleStatus 
 	attention: { noDestinations: false, recentDeliveryFailure: false, slowedDown: false },
 	reason: null,
 	...overrides,
+})
+
+it("labels AI alerts by severity regardless of notification delivery", () => {
+	const incident = makeIncident({ signalType: "smart_alert", status: "open", resolvedAt: null })
+	expect(incidentValues(incident).now).toBe("Critical")
+	expect(incidentValues({ ...incident, severity: "warning" }).now).toBe("Warning")
+	expect(incidentValues({ ...incident, status: "resolved" }).now).toBe("Resolved")
+	expect(formatSignalValue("smart_alert", 2)).toBe("Critical")
 })
 
 describe("fireLanes", () => {

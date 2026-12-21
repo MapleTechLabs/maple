@@ -214,9 +214,9 @@ export function formatSignalValue(signalType: AlertSignalType, value: number | n
 		// A cost budget observes the percent of its amount that is spent or forecast.
 		case "cost_budget":
 			return `${Num.round(value, 0)}%`
-		// Maple AI Alerts observes severity: 0 quiet, 1 warning, 2 page (critical).
+		// Maple AI Alerts observes severity: 0 quiet, 1 warning, 2 critical.
 		case "smart_alert":
-			return value >= 2 ? "Page" : value >= 1 ? "Warning" : "Quiet"
+			return value >= 2 ? "Critical" : value >= 1 ? "Warning" : "Quiet"
 	}
 }
 

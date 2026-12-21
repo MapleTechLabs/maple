@@ -278,7 +278,7 @@ const settingsStateOf = (
 const HEADER = {
 	title: "Maple AI Alerts",
 	description:
-		"Auto-detects issues across every service and alerts you when something goes wrong in production. Choose where urgent pages and warnings go; with no destination it records decisions only.",
+		"Auto-detects issues across every service and alerts you when something goes wrong in production. Choose where to send critical alerts and warnings. Without a destination, Maple only records decisions.",
 	gap: "lg",
 } as const
 
@@ -353,7 +353,7 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 			const stored = storedDraftOf($.queries)
 			const base = $.model.edits ?? stored ?? { pages: [], warnings: [] }
 			// If opened from a specific row, assign there; if opened from the zero-setup state
-			// (or with both lists empty), assign straight to Pages and Warnings and save immediately.
+			// (or with both lists empty), assign straight to Critical and Warnings and save immediately.
 			const withDefaultTarget = (): SettingsDraft => {
 				if (base.pages.length === 0 && base.warnings.length === 0) {
 					return withDestination(withDestination(base, "pages", id), "warnings", id)

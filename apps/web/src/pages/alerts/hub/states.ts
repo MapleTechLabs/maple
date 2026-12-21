@@ -293,12 +293,16 @@ const MAPLE_AI_STATUS: V2SmartAlertsShadow = {
 
 const MAPLE_AI_SETTINGS: V2SmartAlertsSettings = {
 	object: "smart_alerts_settings",
-	page_destination_ids: [Schema.decodeSync(AlertDestinationId)(chainDestinations[0]?.id ?? destinationRow().id)],
-	warning_destination_ids: [Schema.decodeSync(AlertDestinationId)(chainDestinations[1]?.id ?? destinationRow().id)],
+	page_destination_ids: [
+		Schema.decodeSync(AlertDestinationId)(chainDestinations[0]?.id ?? destinationRow().id),
+	],
+	warning_destination_ids: [
+		Schema.decodeSync(AlertDestinationId)(chainDestinations[1]?.id ?? destinationRow().id),
+	],
 	updated_at: isoTimestamp(Num.subtract(NOW, 3_600_000)),
 }
 
-const MAPLE_AI: HubAnswers = {
+export const MAPLE_AI = {
 	...LOADED,
 	hasSmartAlerts: true,
 	rules: [SMART_ALERT_RULE, ...RULES, defaultAnomalyRuleRow(), scopedAnomalyRuleRow()],
@@ -306,7 +310,7 @@ const MAPLE_AI: HubAnswers = {
 	destinations: chainDestinations,
 	smartAlertsStatus: ok(MAPLE_AI_STATUS),
 	smartAlertsSettings: ok(MAPLE_AI_SETTINGS),
-}
+} satisfies HubAnswers
 
 const MAPLE_AI_FIRST_RUN: HubAnswers = {
 	...FIRST_RUN,

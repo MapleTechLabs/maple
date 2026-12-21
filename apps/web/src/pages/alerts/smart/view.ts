@@ -48,6 +48,7 @@ import {
 	DECISION_KIND_LABEL,
 	DECISION_KIND_MEANING,
 	DECISION_KINDS,
+	alertCountSummary,
 	decisionKey,
 	decisionLabel,
 	decisionMeaning,
@@ -187,7 +188,7 @@ export const StatusLine = (
 						label: "Real alerts · 30d",
 						value: formatNumber(realAlerts),
 						size: "md",
-						caption: `${formatNumber(counts.page)} ${pluralize(counts.page, "page")} · ${formatNumber(counts.warn)} ${pluralize(counts.warn, "warning")}`,
+						caption: alertCountSummary(counts),
 					}),
 				),
 				VStack(h, {
@@ -303,7 +304,7 @@ export const DecisionFilter = (
 export const Legend = (h: H, selected: Kind | null) =>
 	Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 		selected === null
-			? "Pages, updates and warnings go to the destinations above, when any are set. Held, review and diagnostic rows never notify."
+			? "Critical alerts, updates and warnings go to the destinations above, when any are set. Held, review and diagnostic rows never notify."
 			: `${DECISION_KIND_MEANING[selected]}.`,
 	)
 

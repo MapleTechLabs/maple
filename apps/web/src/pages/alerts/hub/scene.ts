@@ -58,6 +58,8 @@ type Name =
 	| "silences"
 	| "windows"
 	| "flows"
+	| "smartAlertsStatus"
+	| "smartAlertsSettings"
 
 const NAMES: ReadonlyArray<Name> = [
 	"rules",
@@ -79,6 +81,8 @@ const NAMES: ReadonlyArray<Name> = [
 	"silences",
 	"windows",
 	"flows",
+	"smartAlertsStatus",
+	"smartAlertsSettings",
 ]
 
 const failureOf = (answer: Answer<unknown>) =>
@@ -136,6 +140,8 @@ const seedOf = (s: Seeded, options: Given) => {
 		silences: valueOf(options.silences),
 		windows: valueOf(options.windows),
 		flows: valueOf(options.flows),
+		smartAlertsStatus: valueOf(options.smartAlertsStatus),
+		smartAlertsSettings: valueOf(options.smartAlertsSettings),
 	} satisfies Record<Name, unknown>
 	const failed = {
 		rules: undefined,
@@ -157,6 +163,8 @@ const seedOf = (s: Seeded, options: Given) => {
 		silences: options.silences,
 		windows: options.windows,
 		flows: options.flows,
+		smartAlertsStatus: options.smartAlertsStatus,
+		smartAlertsSettings: options.smartAlertsSettings,
 	} satisfies Record<Name, Answer<unknown>>
 	const failedOf = (name: Name): Answer<unknown> => failed[name]
 	const model = { ...hubSeed(options), ...options.model }
