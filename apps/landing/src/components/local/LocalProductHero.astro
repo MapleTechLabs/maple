@@ -17,7 +17,7 @@ const banner: Array<{ key?: string; value: string; tone?: "amber" | "green" | "d
 	{ value: "" },
 	{ key: "OTLP/HTTP", value: "POST /v1/{traces,logs,metrics}" },
 	{ key: "query", value: "POST /local/query" },
-	{ key: "dashboard", value: "https://local.maple.dev", tone: "amber" },
+	{ key: "dashboard", value: "http://127.0.0.1:4318/", tone: "amber" },
 	{ key: "data", value: "~/.maple/data" },
 	{ key: "pid", value: "48213  · stop with `maple stop`", tone: "dim" },
 ];
@@ -43,7 +43,7 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 				<p class="mt-6 max-w-[54ch] text-base leading-relaxed text-fg-muted">
 					Point any OpenTelemetry exporter at localhost and see traces, logs, metrics, errors, sessions,
 					and a service map while you build. One process instead of a compose file, with no containers
-					and no account to create. The dashboard loads from local.maple.dev by default. Run <code>maple start --offline</code> to use the bundled UI.
+					and no account to create. The dashboard is bundled in the binary and served from localhost by default.
 				</p>
 
 				<div class="lph__install mt-8" data-copy={INSTALL}>
