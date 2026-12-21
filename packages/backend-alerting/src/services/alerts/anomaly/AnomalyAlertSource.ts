@@ -20,6 +20,7 @@ import {
 	Array as Arr,
 	Clock,
 	Context,
+	Duration,
 	Effect,
 	HashMap,
 	HashSet,
@@ -356,6 +357,8 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 				)
 
 			const backfillDefaultRules = Effect.gen(function* () {
+				const nowMs = yield* Clock.currentTimeMillis
+				const smartAlertActiveCutoff = Num.subtract(nowMs, Duration.toMillis(Duration.minutes(15)))
 				// System path across orgs: orgs with an open anomaly, then those already defaulted.
 				const { anomalyOrgs, anomalyRules, smartAlertOrgs } = yield* dbExecute((db) =>
 					Effect.all({
@@ -370,7 +373,12 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 								.select("orgId", "serviceNamesJson", "environmentsJson", "anomalySignalsJson")
 								.where(($) => [$.signalType.eq("anomaly")]),
 						),
-						smartAlertOrgs: db.run(PG.from(SmartAlertsShadowState).select("orgId").distinct()),
+						smartAlertOrgs: db.run(
+							PG.from(SmartAlertsShadowState)
+								.select("orgId")
+								.distinct()
+								.where(($) => [$.reportedAt.gte(smartAlertActiveCutoff)]),
+						),
 					}),
 				)
 				const smartAlerted = HashSet.fromIterable(Arr.map(smartAlertOrgs, (row) => row.orgId))

@@ -1,4 +1,3 @@
-import { OrgId } from "@maple/domain"
 import { describe, expect, test } from "vitest"
 import { type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
 import { canReadSmartAlerts } from "./state"
@@ -98,16 +97,18 @@ describe("navGroups", () => {
 				)?.subItems ?? []
 			const titles = (flags: NavFlags) => Arr.map(alertsSubs(flags), (sub) => sub.title)
 			expect.soft(titles(OFF)).not.toContain("Smart Alerts")
-			expect.soft(titles({ ...OFF, smartAlertsShadow: true })).not.toContain("Smart Alerts")
-			expect.soft(titles({ ...OFF, smartAlertsShadow: true })).not.toContain("Maple AI Alerts")
-			const both = { ...OFF, alertFlows: true, smartAlertsShadow: true }
+			expect.soft(titles({ ...OFF, smartAlerts: true })).not.toContain("Smart Alerts")
+			expect.soft(titles({ ...OFF, smartAlerts: true })).not.toContain("Maple AI Alerts")
+			const both = { ...OFF, alertFlows: true, smartAlerts: true }
 			expect.soft(Arr.take(titles(both), 3)).toEqual(["Inbox", "Rules", "Flows"])
 			const rulesWithout = Arr.findFirst(alertsSubs(OFF), (sub) => sub.href === "/alerts/rules")
 			const rulesWith = Arr.findFirst(alertsSubs(both), (sub) => sub.href === "/alerts/rules")
 			expect.soft(Option.getOrUndefined(rulesWithout)?.views).toBeUndefined()
-			expect.soft(Option.getOrUndefined(rulesWith)?.views).toMatchObject([
-				{ href: "/alerts/smart", title: "Maple AI Alerts", paletteTitle: "Maple AI Alerts" },
-			])
+			expect
+				.soft(Option.getOrUndefined(rulesWith)?.views)
+				.toMatchObject([
+					{ href: "/alerts/smart", title: "Maple AI Alerts", paletteTitle: "Maple AI Alerts" },
+				])
 			// An analyst's Incidents section has no setup pages, Maple AI Alerts included.
 			expect
 				.soft(
@@ -159,37 +160,17 @@ describe("navGroups", () => {
 })
 
 describe("canReadSmartAlerts", () => {
-	const viewer = (
-		smartAlertsShadow: boolean,
-		grants: ReadonlyArray<"telemetry:read" | "billing:manage">,
-	) => ({
-		maybeOrganization: Option.some({
-			id: OrgId.make("org_1"),
-			name: "Acme",
-			imageUrl: "",
-			homeRegion: "us" as const,
-			isServedHere: true,
-			isRegionOpen: false,
-			flags: {
-				aiAutoTriage: false,
-				alertFlows: false,
-				dataSources: false,
-				deployments: false,
-				llmEvals: false,
-				securityAudit: false,
-				securityPosture: false,
-				smartAlertsShadow,
-			},
-		}),
+	const viewer = (grants: ReadonlyArray<"telemetry:read" | "billing:manage">) => ({
 		maybeGrants: Option.some(grants),
 	})
 
-	test("needs the pilot and a role that reads telemetry", () => {
-		expect(canReadSmartAlerts(viewer(true, ["telemetry:read"]))).toBe(true)
-		expect(canReadSmartAlerts(viewer(false, ["telemetry:read"]))).toBe(false)
+	test("needs a role that reads telemetry when Clerk auth is enabled", () => {
+		expect(canReadSmartAlerts(viewer(["telemetry:read"]), true)).toBe(true)
 		// The API refuses the page's reads without it, so the nav never offers the page.
-		expect(canReadSmartAlerts(viewer(true, ["billing:manage"]))).toBe(false)
-		expect(canReadSmartAlerts({ ...viewer(true, []), maybeGrants: Option.none() })).toBe(false)
-		expect(canReadSmartAlerts(null)).toBe(false)
+		expect(canReadSmartAlerts(viewer(["billing:manage"]), true)).toBe(false)
+		expect(canReadSmartAlerts({ maybeGrants: Option.none() }, true)).toBe(false)
+		expect(canReadSmartAlerts(null, true)).toBe(false)
+		// Self-hosted holds every permission.
+		expect(canReadSmartAlerts(null, false)).toBe(true)
 	})
 })

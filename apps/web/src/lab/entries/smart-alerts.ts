@@ -62,7 +62,7 @@ const PILOT_CLERK: ShellClerk = {
 	maybeUser: Option.none(),
 	maybeOrganization: Option.some({
 		...orgOf(ORG_ID, "Acme Inc"),
-		flags: { ...orgOf(ORG_ID, "Acme Inc").flags, smartAlertsShadow: true },
+		flags: orgOf(ORG_ID, "Acme Inc").flags,
 	}),
 	memberships: [],
 	customer: undefined,
@@ -111,7 +111,11 @@ const answersOf = (item: Item, data: LabData): SmartAlertsAnswers => {
 				severity: "critical",
 				status: "open",
 				group_key: "checkout-api",
-				labels_json: { service: "checkout-api", env: "production", reason: "severe_errors, http_5xx" },
+				labels_json: {
+					service: "checkout-api",
+					env: "production",
+					reason: "severe_errors, http_5xx",
+				},
 				first_triggered_at: DateTime.formatIso(
 					DateTime.makeUnsafe(Num.subtract(SMART_ALERTS_NOW, Num.multiply(6, 60_000))),
 				),

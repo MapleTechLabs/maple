@@ -271,7 +271,6 @@ export const ClerkOrganization = Schema.Struct({
 		llmEvals: Schema.Boolean,
 		securityAudit: Schema.Boolean,
 		securityPosture: Schema.Boolean,
-		smartAlertsShadow: Schema.Boolean,
 	}),
 })
 export type ClerkOrganization = typeof ClerkOrganization.Type
@@ -314,11 +313,9 @@ export const organizationFlagsOf = (publicMetadata: unknown): OrganizationFeatur
 	...APP.enabledFeatures,
 })
 
-/** The flags as the snapshot carries them: the optional pilot flag read as on or off. */
-const clerkFlagsOf = (publicMetadata: unknown): ClerkOrganization["flags"] => {
-	const flags = organizationFlagsOf(publicMetadata)
-	return { ...flags, smartAlertsShadow: flags.smartAlertsShadow === true }
-}
+/** The flags as the snapshot carries them. */
+const clerkFlagsOf = (publicMetadata: unknown): ClerkOrganization["flags"] =>
+	organizationFlagsOf(publicMetadata)
 
 const toOrganization = (organization: ClerkOrganizationResource, nowMs: number): ClerkOrganization => ({
 	id: OrgId.make(organization.id),

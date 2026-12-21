@@ -112,7 +112,7 @@ export type HubState = Readonly<
 		windows: Read<ReadonlyArray<V2AlertMaintenanceWindow>>
 		/** The org's alert flows (`alertFlows` rollout); `null` until read, none route outside it. */
 		routingFlows: RoutingFlows | null
-		/** The org has Maple AI Alerts enabled (`smartAlertsShadow` rollout and `telemetry:read`). */
+		/** The viewer can read Maple AI Alerts (`telemetry:read`, or self-hosted). */
 		hasSmartAlerts: boolean
 		smartAlertsStatus: Read<V2SmartAlertsShadow>
 		smartAlertsSettings: Read<V2SmartAlertsSettings>

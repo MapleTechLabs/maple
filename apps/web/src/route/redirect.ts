@@ -250,15 +250,11 @@ const codeFindingsOf = ({ search }: typeof AppRoute.SecurityFindings.Type) =>
  * Where a rollout decides the page: `/security` opens All findings with `securityPosture`, the code
  * audit without it, which also takes `/security/findings` (its old address). A route an org outside
  * its rollout cannot open goes home (`/agent-sessions/evals` without `llmEvals`, `/alerts/flows`
- * without `alertFlows`, `/alerts/smart` without `smartAlertsShadow`, `/code-review/deployments` without
- * `deployments`).
+ * without `alertFlows`, `/code-review/deployments` without `deployments`).
  */
 export const flaggedRouteRedirect = (
 	route: AppRoute,
-	flags: Pick<
-		OrganizationFeatureFlags,
-		"llmEvals" | "securityPosture" | "alertFlows" | "smartAlertsShadow" | "deployments"
-	>,
+	flags: Pick<OrganizationFeatureFlags, "llmEvals" | "securityPosture" | "alertFlows" | "deployments">,
 ): Option.Option<Redirect> => {
 	if (route._tag === "Security")
 		return redirect(
@@ -276,7 +272,6 @@ export const flaggedRouteRedirect = (
 		return redirect(AppRoute.SecurityCode(), true)
 	return (!flags.llmEvals && isLlmEvalsRoute(route)) ||
 		(!flags.alertFlows && isAlertFlowsRoute(route)) ||
-		(flags.smartAlertsShadow !== true && route._tag === "SmartAlerts") ||
 		(!flags.deployments && route._tag === "Deployments")
 		? redirect(AppRoute.Home({ search: {} }), true)
 		: Option.none()

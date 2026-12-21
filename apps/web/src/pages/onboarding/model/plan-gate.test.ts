@@ -21,7 +21,6 @@ const organization: ClerkOrganization = {
 		securityAudit: false,
 		alertFlows: false,
 		securityPosture: false,
-		smartAlertsShadow: false,
 	},
 }
 

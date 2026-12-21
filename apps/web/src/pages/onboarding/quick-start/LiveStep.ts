@@ -205,9 +205,12 @@ const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean)
 							Badge(h, { variant: "outline", size: "sm" }).children("Built-in · Always on"),
 							isLive && Badge(h, { variant: "info", size: "sm" }).children("Calibrating"),
 						),
-						Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
-							description,
-						),
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							as: "p",
+							className: "leading-relaxed",
+						}).children(description),
 					),
 				),
 				LinkButton(
@@ -248,7 +251,7 @@ export type LiveInputs = Readonly<{
 	orgName: string
 	/** Invitations sent from the team step (or pending from before). */
 	invited: number
-	/** The org has Maple AI Alerts enabled (`smartAlertsShadow` rollout and `telemetry:read`). */
+	/** The viewer can read Maple AI Alerts (`telemetry:read`, or self-hosted). */
 	hasSmartAlerts: boolean
 }>
 
@@ -329,9 +332,15 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 										Chip(
 											h,
 											"maple-ai",
-											Num.sum(Num.sum(arriving.length, connected.length), invited === 0 ? 0 : 1),
+											Num.sum(
+												Num.sum(arriving.length, connected.length),
+												invited === 0 ? 0 : 1,
+											),
 										).children(
-											Icon(h, "MagicShieldIcon", { size: 12, className: "text-primary" }),
+											Icon(h, "MagicShieldIcon", {
+												size: 12,
+												className: "text-primary",
+											}),
 											"Maple AI Alerts · calibrating",
 										),
 									]

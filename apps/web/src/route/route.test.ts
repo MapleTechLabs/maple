@@ -123,20 +123,11 @@ describe("routes", () => {
 		}
 	})
 
-	test("an org outside the Smart Alerts pilot is sent home from /alerts/smart", () => {
+	test("Smart Alerts is not gated by a rollout flag; it only requires telemetry:read", () => {
 		{
 			const flags = { llmEvals: true, securityPosture: true, alertFlows: true, deployments: true }
 			for (const path of ["/alerts/smart", "/alerts/smart?decision=warn"]) {
-				// Self-hosted carries no such flag at all: absent reads as off.
-				expect
-					.soft(flaggedRouteRedirect(parse(path), flags))
-					.toEqual(Option.some({ url: "/", isReplace: true }))
-				expect
-					.soft(flaggedRouteRedirect(parse(path), { ...flags, smartAlertsShadow: false }))
-					.toEqual(Option.some({ url: "/", isReplace: true }))
-				expect
-					.soft(flaggedRouteRedirect(parse(path), { ...flags, smartAlertsShadow: true }))
-					.toEqual(Option.none())
+				expect.soft(flaggedRouteRedirect(parse(path), flags)).toEqual(Option.none())
 			}
 		}
 

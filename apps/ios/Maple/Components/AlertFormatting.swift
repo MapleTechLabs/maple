@@ -60,6 +60,8 @@ struct SignalDisplay: Codable {
 		case .audit: self.init(label: "Audit log", unit: .count)
 		// A cost budget's hidden rule: the value is the percent of the amount spent or forecast.
 		case .costBudget: self.init(label: "Cost budget", unit: .plain)
+		// Maple AI Alerts: the value is a severity code, shown as Warning or Critical.
+		case .smartAlert: self.init(label: "Maple AI Alerts", unit: .anomalySeverity)
 		}
 	}
 
