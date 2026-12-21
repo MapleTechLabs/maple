@@ -5,6 +5,7 @@ import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDe
 import { ApnsClient } from "@maple/backend-platform/Apns"
 import { MobilePushService } from "@maple/backend-notifications/push/MobilePushService"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
 import { AlertMemberNotifier } from "@maple/backend-alerting/AlertMemberNotifier"
 import { ChatAlertPoster } from "@maple/backend-notifications/ChatAlertPoster"
 /**
@@ -195,6 +196,31 @@ const makeHarness = () => {
 			),
 		),
 	)
+	const alertDeliveryLive = Layer.effect(AlertDeliveryService, AlertDeliveryService.make).pipe(
+		Layer.provide(ChatAlertPoster.layer),
+		Layer.provide(
+			Layer.mergeAll(
+				envLive,
+				testDb.layer,
+				runtimeLive,
+				destinationDeliveryLive,
+				Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
+					Layer.provide(ChatAlertPoster.layer),
+					Layer.provide(mobilePushLive),
+					Layer.provide(
+						Layer.mergeAll(
+							envLive,
+							testDb.layer,
+							runtimeLive,
+							emailLive,
+							orgMembersLive,
+							orgProductLive,
+						),
+					),
+				),
+			),
+		),
+	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
 		Layer.provide(Layer.mergeAll(InvestigationStarter.layer, OrganizationFeatureFlagsService.allEnabled)),
 		Layer.provide(FetchHttpClient.layer),
@@ -216,20 +242,7 @@ const makeHarness = () => {
 				alertDestinationsLive,
 				alertReadModelsLive,
 				alertRulesLive,
-				Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
-					Layer.provide(ChatAlertPoster.layer),
-					Layer.provide(mobilePushLive),
-					Layer.provide(
-						Layer.mergeAll(
-							envLive,
-							testDb.layer,
-							runtimeLive,
-							emailLive,
-							orgMembersLive,
-							orgProductLive,
-						),
-					),
-				),
+				alertDeliveryLive,
 				UptimeAlertSource.layer.pipe(Layer.provide(testDb.layer)),
 				AnomalyAlertSource.layer.pipe(Layer.provide(testDb.layer)),
 				Layer.effect(SloAlertSource, SloAlertSource.make).pipe(

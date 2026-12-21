@@ -2,7 +2,9 @@ import { describe, expect, it } from "@effect/vitest"
 import { AlertingClusterWake } from "@maple/backend-platform/cluster-wake"
 import { AlertFlowRunner } from "@maple/backend-alerting/AlertFlowRunner"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
 import { CostBudgetSource } from "@maple/backend-alerting/cost-budget-port"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 import { ServiceMapRollupService } from "@maple/backend-observability/service-map/ServiceMapRollupService"
@@ -12,6 +14,7 @@ import { env as workerEnv } from "../test/stubs/cloudflare-workers"
 import { ALERTING_CRONS, ALERTING_SCHEDULE, scheduleFor, type TickLane } from "./schedule"
 import {
 	catchTickFailure,
+	layerAlertDeliveryWake,
 	layerAlertFlowWake,
 	layerTick,
 	scheduledTickNames,
@@ -57,6 +60,21 @@ describe("alerting Effect root", () => {
 
 					const errorCtx = yield* Layer.build(layerTick("error", workerEnv))
 					expect(Option.isSome(Context.getOption(errorCtx, InvestigationAlertHooks))).toBe(true)
+				}),
+			)
+
+			// alertDelivery entity layer builds delivery without rule evaluation or the warehouse
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const ctx = yield* Layer.build(
+						layerAlertDeliveryWake.pipe(
+							Layer.provideMerge(layerTick("cluster_reconcile", workerEnv)),
+						),
+					)
+					expect(Option.isSome(Context.getOption(ctx, AlertDeliveryService))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, AlertsService))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, CostBudgetSource))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, WarehouseQueryService))).toBe(true)
 				}),
 			)
 
