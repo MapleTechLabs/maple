@@ -158,7 +158,12 @@ const renderMonitor = (title: string, row: typeof UptimeMonitorRow.Type) => ({
 				row.kind === "heartbeat" ? undefined : `${row.failuresToDown} failed checks in a row`,
 			],
 			["Service", row.serviceName ?? undefined],
-			["Destinations", row.destinationIds.length === 0 ? "none" : Arr.join(row.destinationIds, ", ")],
+			[
+				"Destinations",
+				row.destinationIds.length === 0
+					? "none (incidents still open in the inbox)"
+					: Arr.join(row.destinationIds, ", "),
+			],
 			["Last check", lastCheckCell(row)],
 			[
 				"Recent uptime",
@@ -349,7 +354,7 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 				...configParameters,
 				destination_ids: P.optionalResourceIdList(
 					"alertDestination",
-					"Alert destinations notified when the monitor goes down (list_alert_destinations lists them)",
+					"Alert destinations notified when down (list_alert_destinations lists them); omit or [] to open inbox incidents without notifying anyone",
 				),
 			}),
 			aliases: ALIASES,
@@ -405,7 +410,7 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 				clear_expected: P.optionalFlag("dns: true removes the expected answer; not with `expected`"),
 				destination_ids: P.optionalResourceIdList(
 					"alertDestination",
-					"Replaces the alert destinations notified when the monitor goes down; [] notifies none",
+					"Replaces alert destinations notified when down; [] still opens inbox incidents without notifying anyone",
 				),
 			}),
 			aliases: ALIASES,

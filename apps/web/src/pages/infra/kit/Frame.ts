@@ -60,6 +60,7 @@ export type FrameControlsOptions<M> = Readonly<{
 	search: TimeSearch
 	defaultPreset: PresetValue
 	window: InfraWindow | null
+	timeZone: string
 	isReloading: boolean
 	/** True while the page's failure card shows, so its Try again is the only retry. */
 	isFailed: boolean
@@ -81,6 +82,7 @@ export const FrameControls = <M>(h: Html.H<M>, options: FrameControlsOptions<M>)
 		search: options.search,
 		defaultPreset: options.defaultPreset,
 		window: options.window?.window ?? null,
+		timeZone: options.timeZone,
 		onReset,
 		onReload,
 		isReloading: options.isReloading,

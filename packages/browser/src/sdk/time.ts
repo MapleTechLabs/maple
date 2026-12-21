@@ -30,15 +30,6 @@ export function isTimeInput(value: unknown): value is TimeInput {
 	return isHrTime(value) || typeof value === "number" || value instanceof Date
 }
 
-/** Epoch ms, `performance.now()` ms (anything under half the time origin), a Date or an HrTime. */
-export function timeInputToHrTime(time: TimeInput): HrTime {
-	if (isHrTime(time)) return time
-	if (typeof time === "number") {
-		return time < performance.timeOrigin / 2 ? hrTime(time) : millisToHrTime(time)
-	}
-	return millisToHrTime(time.getTime())
-}
-
 export function hrTimeDuration(start: HrTime, end: HrTime): HrTime {
 	const nanos = end[1] - start[1]
 	return nanos < 0 ? [end[0] - start[0] - 1, nanos + NANOS_PER_SECOND] : [end[0] - start[0], nanos]

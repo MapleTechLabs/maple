@@ -3,6 +3,7 @@ import { Clock, ConfigProvider, Effect, Exit, Layer, Option, Schema, String as S
 import { FetchHttpClient } from "effect/http"
 import {
 	AlertDeliveryError,
+	AlertDeliveryRejectedError,
 	AlertDestinationDecryptionError,
 	AlertDestinationId,
 	AlertDestinationStoredConfigInvalidError,
@@ -12,13 +13,21 @@ import {
 } from "@maple/domain/http"
 import { MAPLE_PRODUCT_ID, ProductId } from "@maple/domain/product"
 import { EmailSender } from "@maple/backend-platform/bindings"
-import { EmailService } from "@maple/backend-platform/EmailService"
+import {
+	EmailDeliveryError,
+	EmailService,
+	isPermanentEmailRejection,
+} from "@maple/backend-platform/EmailService"
 import { destinationTestKey, sealTestDestination } from "./alert-destination-test-support"
 import { OrgProductService, type OrgLinks } from "@maple/backend-core/org/OrgProductService"
 import { requestBodyText } from "@maple/backend-core/warehouse/warehouse-driver-test-support"
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
-import { AlertDestinationDelivery, type DeliverableDestination } from "./AlertDestinationDelivery"
+import {
+	AlertDestinationDelivery,
+	emailDeliverySender,
+	type DeliverableDestination,
+} from "./AlertDestinationDelivery"
 import { makeAlertNotificationPayload } from "./AlertNotificationPayload"
 import { AlertRuntime, type AlertRuntimeApi } from "./AlertRuntime"
 import { ChatAlertPoster } from "./ChatAlertPoster"
@@ -481,4 +490,51 @@ describe("AlertDestinationDelivery service", () => {
 			assert.strictEqual(sentEmails[0]?.to, "ops@acme.test")
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect("maps permanent email rejections to non-retryable AlertDeliveryRejectedError", () =>
+		Effect.gen(function* () {
+			const suppressedMessage =
+				"Cannot send emails to this recipient. This email address has been suppressed due to repeated bounces or because it reported your emails as spam"
+			assert.isTrue(isPermanentEmailRejection(suppressedMessage))
+			assert.isFalse(isPermanentEmailRejection("Cloudflare Email send timed out after 15s"))
+
+			const permanentSender = emailDeliverySender({
+				isConfigured: true,
+				send: () =>
+					Effect.fail(
+						new EmailDeliveryError({
+							message: `Cloudflare Email send failed: ${suppressedMessage}`,
+							permanent: true,
+						}),
+					),
+			})
+			const rejected = yield* Effect.flip(permanentSender("bounced@acme.test", "Subj", "<p>hi</p>"))
+			assert.instanceOf(rejected, AlertDeliveryRejectedError)
+			assert.strictEqual(rejected.error.retryable, false)
+
+			const transientSender = emailDeliverySender({
+				isConfigured: true,
+				send: () =>
+					Effect.fail(
+						new EmailDeliveryError({ message: "Cloudflare Email send timed out after 15s" }),
+					),
+			})
+			const transient = yield* Effect.flip(transientSender("ops@acme.test", "Subj", "<p>hi</p>"))
+			assert.instanceOf(transient, AlertDeliveryError)
+			assert.strictEqual(transient.error.retryable, true)
+
+			const unconfiguredSender = emailDeliverySender({
+				isConfigured: false,
+				send: () =>
+					Effect.fail(
+						new EmailDeliveryError({
+							message: "Email not configured: EMAIL binding is missing",
+						}),
+					),
+			})
+			const unconfigured = yield* Effect.flip(unconfiguredSender("ops@acme.test", "Subj", "<p>hi</p>"))
+			assert.instanceOf(unconfigured, AlertDeliveryError)
+			assert.strictEqual(unconfigured.error.retryable, true)
+		}),
+	)
 })

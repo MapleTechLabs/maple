@@ -2,7 +2,7 @@
 // deploy and endpoint drawers, the tabs, the tables and the URL writes.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+import { Locator, Scene, Story } from "effect/ui/testing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
 import {
@@ -21,6 +21,7 @@ import { V2SourceMap } from "@maple/domain/http/v2"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 
 import { Navigate } from "../../app-requests"
+import { TimeRangePicker, TimeRangePickerProps } from "../../kit/TimeRangePicker"
 import type { Endpoint, Operation, OverviewData, RuntimeMetrics, ServiceDeploys } from "./data"
 import { serviceDetailFixtureProps } from "./fixtures"
 import { ServiceDetailMessage as Msg } from "./messages"
@@ -37,8 +38,15 @@ const SHA = "f8f3f66ef8f3f66ef8f3f66ef8f3f66ef8f3f66e"
 
 type Results = Readonly<Record<string, unknown>>
 
-const props = (search: Search = {}, extra: Readonly<{ serviceName?: string }> = {}) =>
-	serviceDetailFixtureProps("org_acme", { serviceName: extra.serviceName ?? "payment-svc", search })
+const props = (search: Search = {}, extra: Readonly<{ serviceName?: string; timeZone?: string }> = {}) => {
+	const base = serviceDetailFixtureProps("org_acme", {
+		serviceName: extra.serviceName ?? "payment-svc",
+		search,
+	})
+	return extra.timeZone === undefined
+		? base
+		: { ...base, context: { ...base.context, timeZone: extra.timeZone } }
+}
 
 /** The names of the reads the page asks for now (a `queryMany` with keys counts). */
 const enabled = (s: {
@@ -103,7 +111,7 @@ const drawn = (search: Search = {}, results: Results = {}, extra: Parameters<typ
 		keepRest(s, given)
 		// The golden-signal grid's linked cursor, on every Overview that draws it.
 		if (tabOf(search, props(search, extra).context) === "overview")
-			s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+			s.expectMount(MountLinkedZoom({ timeZone: extra.timeZone ?? "UTC" }))
 		return s
 	})
 
@@ -457,6 +465,84 @@ describe("service detail tabs", () => {
 				assert.include(asked?.url, '/traces?services=["payment-svc"]')
 				assert.include(asked?.url, "db.system.name")
 				assert.include(asked?.url, "postgresql")
+			}),
+		)
+
+		for (const key of ["Enter", " "] as const) {
+			await ok(
+				Effect.gen(function* () {
+					const s = yield* drawn({ tab: "dependencies" })
+					s.loaded("dependencies", DEPENDENCIES)
+					const row = Locator.and(Locator.tag("tr"), Locator.attr("tabindex", "0"))
+					s.keydown(row, key).expectDefaultPrevented()
+					const [asked] = navigated(s)
+					assert.include(asked?.url, '/traces?services=["payment-svc"]')
+					assert.include(asked?.url, "db.system.name")
+					assert.include(asked?.url, "postgresql")
+				}),
+			)
+		}
+
+		// sampled dependency rows explain their multiplier on hover
+		await ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "dependencies" })
+				s.loaded("dependencies", {
+					...DEPENDENCIES,
+					serviceEdges: [
+						{
+							...DEPENDENCIES.serviceEdges[0]!,
+							callCount: 8640,
+							estimatedCallCount: 86_400,
+							hasSampling: true,
+							samplingWeight: 10,
+						},
+					],
+					dbEdges: [
+						{
+							...DEPENDENCIES.dbEdges[0]!,
+							callCount: 4320,
+							estimatedCallCount: 43_200,
+							hasSampling: true,
+							samplingWeight: 10,
+						},
+					],
+					externalEdges: [
+						{
+							sourceService: "payment-svc",
+							targetType: "http",
+							targetName: "ledger-svc.internal",
+							targetSystem: "",
+							p95DurationMs: 8,
+							...DEPENDENCY_EDGE,
+							callCount: 8640,
+							estimatedCallCount: 17_280,
+							hasSampling: true,
+							samplingWeight: 2,
+						},
+					],
+				})
+				s.expect(Locator.attr("title", "Estimated ×10 from 0.1 traced req/s")).toExist()
+				s.expect(Locator.attr("title", "Estimated ×6 from 0.4 traced req/s")).toExist()
+				s.expect(Locator.attr("aria-label", "Open ledger-svc, 2.4 req/s estimated")).toExist()
+			}),
+		)
+
+		// custom absolute time range labels format in the selected time zone rather than the browser zone
+		await ok(
+			Effect.gen(function* () {
+				const s = yield* drawn(
+					{
+						tab: "dependencies",
+						startTime: "2026-10-01 00:00:00",
+						endTime: "2026-10-01 02:30:00",
+					},
+					{},
+					{ timeZone: "Asia/Tokyo" },
+				)
+				const picker = Scene.children(s.view, TimeRangePicker)[0]
+				const pickerProps = Schema.decodeUnknownSync(TimeRangePickerProps)(picker?.props)
+				assert.strictEqual(pickerProps.label, "Oct 1, 09:00 - 11:30")
 			}),
 		)
 

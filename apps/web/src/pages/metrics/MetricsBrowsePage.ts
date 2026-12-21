@@ -608,6 +608,7 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 							search,
 							defaultPreset: DEFAULT_PRESET,
 							window,
+							timeZone: props.context.timeZone,
 							onReset: MetricsBrowseMessage.ClickedResetTimeRange(),
 							onReload: MetricsBrowseMessage.ClickedReload(),
 							isReloading: model.isReloading,

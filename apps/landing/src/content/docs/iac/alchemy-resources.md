@@ -176,15 +176,15 @@ Effect.gen(function* () {
 })
 ```
 
-| Prop               | Type       | Notes                                                                                                  |
-| ------------------ | ---------- | ------------------------------------------------------------------------------------------------------ |
-| `name`             | `string`   | Required                                                                                               |
-| `config`           | `object`   | Required. `type` is `http`, `tcp`, `dns`, `multistep` or `heartbeat`; the rest as the API documents it |
-| `interval_seconds` | `number`   | 30 to 3600. Unset keeps Maple's value                                                                  |
-| `failures_to_down` | `number`   | 1 to 10. Unset keeps Maple's value                                                                     |
-| `service_name`     | `string`   | Attach the monitor to a service. Unset means none                                                      |
-| `enabled`          | `boolean`  | Defaults to `true`                                                                                     |
-| `destination_ids`  | `string[]` | Notified when the monitor goes down or recovers. Unset means none                                      |
+| Prop               | Type       | Notes                                                                                                                     |
+| ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `name`             | `string`   | Required                                                                                                                  |
+| `config`           | `object`   | Required. `type` is `http`, `tcp`, `dns`, `multistep` or `heartbeat`; the rest as the API documents it                    |
+| `interval_seconds` | `number`   | 30 to 3600. Unset keeps Maple's value                                                                                     |
+| `failures_to_down` | `number`   | 1 to 10. Unset keeps Maple's value                                                                                        |
+| `service_name`     | `string`   | Attach the monitor to a service. Unset means none                                                                         |
+| `enabled`          | `boolean`  | Defaults to `true`                                                                                                        |
+| `destination_ids`  | `string[]` | Notified when the monitor goes down or recovers. Unset or empty still opens inbox incidents without sending notifications |
 
 Outputs: `monitorId` (`upm_…`), `name`, `kind`, `heartbeatUrl` (heartbeats: the URL your job pings), `alertRuleId`. See [Uptime monitoring](/docs/alerting/uptime-monitoring).
 
@@ -334,17 +334,17 @@ The client retries `429` and `5xx` responses with bounded exponential backoff an
 
 Failures surface as typed errors in Effect's error channel:
 
-| Error tag / class | When it occurs |
-| --- | --- |
+| Error tag / class                        | When it occurs                                                                                                       |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `@maple/http/…` (`Maple.MapleErrorTags`) | Server API error; carries HTTP `status` and the [error body](/docs/reference/api#errors) (`type`, `code`, `message`) |
-| `MapleApiTransportError` | Network or transport failure reaching the Maple API |
-| `MapleApiResponseDecodeError` | Unexpected response payload shape |
-| `MapleApiProtocolError` | HTTP protocol-level error |
-| `MapleApiRequestEncodingError` | Failed to serialize request payload |
-| `MapleAlertRuleOwnershipError` | Alert rule ownership conflict |
-| `MapleAlertRuleTagsError` | Invalid or reserved alert rule tags |
-| `MapleDashboardIdentityError` | Changed a deployed dashboard's `dashboardId` (declare a separate resource instead) |
-| `MapleSourceMapsReadError` | `Maple.SourceMaps` directory or manifest could not be read |
+| `MapleApiTransportError`                 | Network or transport failure reaching the Maple API                                                                  |
+| `MapleApiResponseDecodeError`            | Unexpected response payload shape                                                                                    |
+| `MapleApiProtocolError`                  | HTTP protocol-level error                                                                                            |
+| `MapleApiRequestEncodingError`           | Failed to serialize request payload                                                                                  |
+| `MapleAlertRuleOwnershipError`           | Alert rule ownership conflict                                                                                        |
+| `MapleAlertRuleTagsError`                | Invalid or reserved alert rule tags                                                                                  |
+| `MapleDashboardIdentityError`            | Changed a deployed dashboard's `dashboardId` (declare a separate resource instead)                                   |
+| `MapleSourceMapsReadError`               | `Maple.SourceMaps` directory or manifest could not be read                                                           |
 
 ## Next steps
 

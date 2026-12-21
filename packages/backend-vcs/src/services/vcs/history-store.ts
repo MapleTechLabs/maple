@@ -21,7 +21,7 @@ import {
 	type VcsRepositoryBranchRow,
 	VcsRepositories,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Number as Num, Option, Schema } from "effect"
 import {
 	INARRAY_CHUNK_SIZE,
 	INSERT_CHUNK_SIZE,
@@ -83,6 +83,67 @@ const rowToBranch = (row: VcsRepositoryBranchRow): VcsBranch =>
 		updatedAt: row.updatedAt,
 	})
 
+/** Cap each `vcs_commits` INSERT chunk by both row count and estimated bytes so large messages never drop Hyperdrive connections. */
+export const COMMIT_INSERT_MAX_ROWS = 200
+export const COMMIT_INSERT_MAX_BYTES = 256_000
+
+const estimateCommitRowBytes = (row: {
+	readonly message: string
+	readonly authorName: string | null
+	readonly authorEmail: string | null
+	readonly authorLogin: string | null
+	readonly authorAvatarUrl: string | null
+	readonly htmlUrl: string
+}): number =>
+	Num.sum(
+		Num.sum(
+			Num.sum(Buffer.byteLength(row.message), Buffer.byteLength(row.htmlUrl)),
+			Num.sum(
+				row.authorName === null ? 0 : Buffer.byteLength(row.authorName),
+				row.authorEmail === null ? 0 : Buffer.byteLength(row.authorEmail),
+			),
+		),
+		Num.sum(
+			Num.sum(
+				row.authorLogin === null ? 0 : Buffer.byteLength(row.authorLogin),
+				row.authorAvatarUrl === null ? 0 : Buffer.byteLength(row.authorAvatarUrl),
+			),
+			256,
+		),
+	)
+
+/** Split commit upsert rows into bounded batches, always placing at least one row per batch. */
+export const chunkCommitRows = <
+	Row extends {
+		readonly message: string
+		readonly authorName: string | null
+		readonly authorEmail: string | null
+		readonly authorLogin: string | null
+		readonly authorAvatarUrl: string | null
+		readonly htmlUrl: string
+	},
+>(
+	rows: ReadonlyArray<Row>,
+	maxRows: number = COMMIT_INSERT_MAX_ROWS,
+	maxBytes: number = COMMIT_INSERT_MAX_BYTES,
+): Array<Array<Row>> => {
+	const chunks: Array<Array<Row>> = []
+	let current: Array<Row> = []
+	let currentBytes = 0
+	for (const row of rows) {
+		const rowBytes = estimateCommitRowBytes(row)
+		if (current.length > 0 && (current.length >= maxRows || Num.sum(currentBytes, rowBytes) > maxBytes)) {
+			chunks.push(current)
+			current = []
+			currentBytes = 0
+		}
+		current.push(row)
+		currentBytes = Num.sum(currentBytes, rowBytes)
+	}
+	if (current.length > 0) chunks.push(current)
+	return chunks
+}
+
 export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 	// Persist commits for an already-resolved repository. Commits belong to the
 	// repo only (no commit↔branch link — a repo tracks one branch at a time).
@@ -138,7 +199,7 @@ export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 					const parent = yield* db.run(lockRepositoryRow(repository.orgId, repository.id))
 					if (parent.length === 0) return 0
 					yield* Effect.forEach(
-						Arr.chunksOf(values, INSERT_CHUNK_SIZE),
+						chunkCommitRows(values),
 						(chunk) =>
 							db.run(
 								PG.insertInto(VcsCommits)

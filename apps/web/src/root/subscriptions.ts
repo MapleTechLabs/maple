@@ -39,6 +39,7 @@ import {
 	onCallWakes,
 	sidebarShortcut,
 	smallViewportChanges,
+	unsavedEditsPrompt,
 	viewportChanges,
 } from "./shell/streams"
 import { BUILT_COMMIT, staleBuildRecovery, versionChecks } from "./shell/version"
@@ -253,6 +254,10 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			),
 		),
 		...when(isBlocking, Subscription.make("unload-guard", unloadPrompt)),
+		...when(
+			shellOpen && !isBlocking && !isLab,
+			Subscription.make("unsaved-edits-guard", unsavedEditsPrompt),
+		),
 		// `defaultPreload: "intent"`: link hover, focus and touch, while a shell page is open.
 		...when(
 			shellOpen && !isLab,

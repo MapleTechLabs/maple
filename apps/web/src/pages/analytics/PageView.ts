@@ -181,6 +181,7 @@ export const PageView = (
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window: model.window,
+						timeZone,
 						onReset: Message.ClickedResetTimeRange(),
 						onReload: Message.ClickedReload(),
 						isReloading: model.isReloading,

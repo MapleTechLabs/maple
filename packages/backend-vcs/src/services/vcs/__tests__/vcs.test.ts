@@ -57,6 +57,12 @@ import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive
 import { ANY_REPO_SYNC_STATUS, VcsRepository } from "@maple/backend-vcs/VcsRepository"
 
 import { VcsWebhookDedupeService } from "@maple/backend-vcs/VcsWebhookDedupeService"
+import { QUEUE_MESSAGE_LIMIT_BYTES } from "@maple/backend-vcs/VcsSyncQueue"
+import {
+	chunkCommitRows,
+	COMMIT_INSERT_MAX_BYTES,
+	COMMIT_INSERT_MAX_ROWS,
+} from "@maple/backend-vcs/history-store"
 import { MAX_BACKFILL_STALL_RETRIES, VcsSyncService } from "@maple/backend-vcs/VcsSyncService"
 import {
 	asOrgId,
@@ -242,6 +248,64 @@ describe("GithubProvider.webhookToJobs", () => {
 			assert.strictEqual(job.authorLogin, "octocat")
 			assert.strictEqual(job.authorAssociation, "CONTRIBUTOR")
 			assert.strictEqual(job.mergedAtMs, Date.parse("2026-01-02T03:04:05Z"))
+		}).pipe(Effect.provide(providerLayer())),
+	)
+
+	it.effect("caps oversized pull request and comment bodies below the queue message byte limit", () =>
+		Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			// Mix multi-byte emoji and newlines to exercise UTF-8 and JSON escaping near the cap.
+			const issueRef = "maple-issue:11111111-2222-4333-8444-555555555555"
+			const hugePrBody = `Fixes issue-123\n${Str.repeat(34_000)("界")}\n${Str.repeat(10_000)('🚀"line"\n')}\n${issueRef}`
+			const prPayload = pullRequestBody({ pull_request: { body: hugePrBody } })
+			const prJobs = yield* provider.webhookToJobs({
+				headers: { "x-github-event": "pull_request", "x-hub-signature-256": sign(prPayload) },
+				rawBody: prPayload,
+			})
+			assert.strictEqual(prJobs.length, 1)
+			const prJob = nth(prJobs, 0)
+			assert.strictEqual(prJob.kind, "pull-request-event")
+			if (prJob.kind !== "pull-request-event") return
+			assert.isTrue(Buffer.byteLength(JSON.stringify(prJob)) < QUEUE_MESSAGE_LIMIT_BYTES)
+			if (prJob.body === null) return assert.fail("expected truncated PR body")
+			assert.isTrue(Str.startsWith("Fixes issue-123\n")(prJob.body))
+			assert.isTrue(Str.includes(issueRef)(prJob.body))
+			assert.isTrue(prJob.body.length < hugePrBody.length)
+			// Never leave a dangling UTF-16 high surrogate at the cut point.
+			assert.isFalse(
+				Option.exists(
+					Str.charCodeAt(prJob.body.length - 1)(prJob.body),
+					(code) => code >= 0xd800 && code <= 0xdbff,
+				),
+			)
+
+			const hugeComment = `\`\`\`\n@maple fix\n${Str.repeat(200_000)("x")}\n\`\`\`\n@maple review`
+			const issuePayload = commentBody("issue_comment", { body: hugeComment })
+			const issueJobs = yield* provider.webhookToJobs({
+				headers: { "x-github-event": "issue_comment", "x-hub-signature-256": sign(issuePayload) },
+				rawBody: issuePayload,
+			})
+			assert.strictEqual(issueJobs.length, 1)
+			const issueJob = nth(issueJobs, 0)
+			assert.strictEqual(issueJob.kind, "pull-request-comment")
+			if (issueJob.kind !== "pull-request-comment") return
+			assert.isTrue(Buffer.byteLength(JSON.stringify(issueJob)) < QUEUE_MESSAGE_LIMIT_BYTES)
+			assert.strictEqual(issueJob.command, "review")
+
+			const reviewPayload = commentBody("pull_request_review_comment", { body: hugeComment })
+			const reviewJobs = yield* provider.webhookToJobs({
+				headers: {
+					"x-github-event": "pull_request_review_comment",
+					"x-hub-signature-256": sign(reviewPayload),
+				},
+				rawBody: reviewPayload,
+			})
+			assert.strictEqual(reviewJobs.length, 1)
+			const reviewJob = nth(reviewJobs, 0)
+			assert.strictEqual(reviewJob.kind, "pull-request-comment")
+			if (reviewJob.kind !== "pull-request-comment") return
+			assert.isTrue(Buffer.byteLength(JSON.stringify(reviewJob)) < QUEUE_MESSAGE_LIMIT_BYTES)
+			assert.strictEqual(reviewJob.command, "review")
 		}).pipe(Effect.provide(providerLayer())),
 	)
 
@@ -1188,6 +1252,26 @@ describe("VcsRepository", () => {
 					assert.strictEqual(dupCount, 1)
 					const updated = yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA))
 					assert.strictEqual(Option.getOrThrow(updated).message, "second")
+
+					// Large commit messages split into byte-bounded INSERT batches rather than one oversized SQL statement.
+					const hugeRows = Arr.makeBy(5, (index) => pushed(`${index}:${Str.repeat(100_000)("m")}`))
+					const chunks = chunkCommitRows(hugeRows)
+					assert.isAbove(chunks.length, 1)
+					for (const chunk of chunks) {
+						assert.isAtMost(chunk.length, COMMIT_INSERT_MAX_ROWS)
+						if (chunk.length > 1) {
+							const totalMessageBytes = Arr.reduce(
+								chunk,
+								0,
+								(acc, row) => acc + Buffer.byteLength(row.message),
+							)
+							assert.isAtMost(totalMessageBytes, COMMIT_INSERT_MAX_BYTES)
+						}
+					}
+					assert.strictEqual(
+						Arr.reduce(chunks, 0, (acc, chunk) => acc + chunk.length),
+						hugeRows.length,
+					)
 				}).pipe(Effect.provide(repoLayer(testDb)))
 			}
 			{

@@ -314,7 +314,7 @@ export const DialogPanel = <M>(
 	h.div
 		.attrs({ class: cn(contentStyles[kind].panel, options.className), "data-slot": `${kind}-panel` })
 		.forward((panel) => {
-			const isMeasured = options.isMeasured ?? true
+			const isMeasured = options.isMeasured === true
 			const viewport = ScrollArea(h, {
 				idPrefix: `${id}-panel`,
 				scrollFade: true,

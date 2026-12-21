@@ -55,6 +55,7 @@ export const ReplayDetailMessage = UiSchema.TaggedEnum({
 	ClickedRetryDetail: {},
 	PickedRailTab: { tab: RailTab },
 	PickedEventFilter: { filter: EventFilter },
+	ChangedEventLegendOpen: { open: Schema.Boolean },
 	ClickedEvent: { index: Schema.Number, timestamp: Schema.String },
 	ToggledTraceSpans: { traceId: Schema.String, startTime: Schema.String },
 })

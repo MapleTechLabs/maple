@@ -21,7 +21,7 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 	server.define({
 		name: "update_error_notification_policy",
 		title: "Update Error Notification Policy",
-		description: `Configure the org-wide error notification policy: whether error incidents (first seen, regression, auto-resolve) are delivered to alert destinations, and which ones. Org admins and engineers only. Omit a field to leave it unchanged; get_error_notification_policy reads the current policy. A new error becomes an issue (and can notify) on its first occurrence while the org has opened fewer than ${EARLY} error issues in the last day, and after ${THRESHOLD} occurrences past that; min_occurrence_count cannot lower the ${THRESHOLD}.`,
+		description: `Configure the org-wide error notification policy: whether error incidents (first seen, regression, auto-resolve) are delivered to alert destinations, which environments and services are in scope or excluded, and which destinations receive them. Org admins and engineers only. Omit a field to leave it unchanged; get_error_notification_policy reads the current policy. Scope filters (environments, exclude_environments, services, exclude_services) gate notifications before destination routing and support case-insensitive '*' wildcards (e.g. 'preview-*'). A new error becomes an issue (and can notify) on its first occurrence while the org has opened fewer than ${EARLY} error issues in the last day, and after ${THRESHOLD} occurrences past that; min_occurrence_count cannot lower the ${THRESHOLD}.`,
 		parameters: Schema.Struct({
 			enabled: P.optionalFlag("Enable notifications overall"),
 			destination_ids: P.optionalResourceIdList(
@@ -45,6 +45,30 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 						"Optional deployment-environment routing rules replacing the current ones. Pass [] to clear and use destination_ids for all environments",
 				}),
 			),
+			environments: Schema.optionalKey(
+				Schema.Array(Schema.String).annotate({
+					description:
+						"Optional deployment.environment allowlist (case-insensitive, supports '*' wildcards, e.g. ['production']). When non-empty, only matching environments notify (missing environment is suppressed). Pass [] to clear and allow all environments",
+				}),
+			),
+			exclude_environments: Schema.optionalKey(
+				Schema.Array(Schema.String).annotate({
+					description:
+						"Optional deployment.environment denylist (case-insensitive, supports '*' wildcards, e.g. ['qa', 'preview-*']). Applied after environments; matching environments never notify. Pass [] to clear",
+				}),
+			),
+			services: Schema.optionalKey(
+				Schema.Array(Schema.String).annotate({
+					description:
+						"Optional service.name allowlist (case-insensitive, supports '*' wildcards, e.g. ['checkout-api']). When non-empty, only matching services notify. Pass [] to clear and allow all services",
+				}),
+			),
+			exclude_services: Schema.optionalKey(
+				Schema.Array(Schema.String).annotate({
+					description:
+						"Optional service.name denylist (case-insensitive, supports '*' wildcards, e.g. ['noisy-worker', 'cron-*']). Applied after services; matching services never notify. Pass [] to clear",
+				}),
+			),
 			notify_on_first_seen: P.optionalFlag("Notify when a new error becomes an issue"),
 			notify_on_regression: P.optionalFlag("Notify when a resolved issue re-occurs"),
 			notify_on_resolve: P.optionalFlag(
@@ -57,6 +81,7 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 		}),
 		// Setting the same fields again changes nothing; omitted fields are left as they are.
 		hints: { readOnly: false, destructive: false, idempotent: true },
+		aliases: { service_names: "services", exclude_service_names: "exclude_services" },
 		permission: "error_policy:manage",
 		phrases: ["Updating the notification policy"],
 		handler: Effect.fn("McpTool.updateErrorNotificationPolicy")(function* (params) {
@@ -99,6 +124,22 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 					onNone: () => undefined,
 					onSome: (routes) => ({ environmentRoutes: routes }),
 				}),
+				...Option.match(Option.fromUndefinedOr(params.environments), {
+					onNone: () => undefined,
+					onSome: (environments) => ({ environments }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.exclude_environments), {
+					onNone: () => undefined,
+					onSome: (excludeEnvironments) => ({ excludeEnvironments }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.services), {
+					onNone: () => undefined,
+					onSome: (serviceNames) => ({ serviceNames }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.exclude_services), {
+					onNone: () => undefined,
+					onSome: (excludeServiceNames) => ({ excludeServiceNames }),
+				}),
 				...Option.match(Option.fromUndefinedOr(params.notify_on_first_seen), {
 					onNone: () => undefined,
 					onSome: (notifyOnFirstSeen) => ({ notifyOnFirstSeen }),
@@ -120,13 +161,23 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 					onSome: (severity) => ({ severity }),
 				}),
 			}).pipe(
-				Effect.mapError(
-					(error) =>
-						new McpInvalidInputError({
-							message: `Invalid notification policy: ${error.message}`,
-							parameter: "min_occurrence_count",
-						}),
-				),
+				Effect.mapError((error) => {
+					const parameter = error.message.includes("excludeEnvironments")
+						? "exclude_environments"
+						: error.message.includes("environmentRoutes")
+							? "environment_routes"
+							: error.message.includes("environments")
+								? "environments"
+								: error.message.includes("excludeServiceNames")
+									? "exclude_services"
+									: error.message.includes("serviceNames")
+										? "services"
+										: "min_occurrence_count"
+					return new McpInvalidInputError({
+						message: `Invalid notification policy: ${error.message}`,
+						parameter,
+					})
+				}),
 			)
 
 			const policy = yield* policies

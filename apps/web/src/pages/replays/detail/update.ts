@@ -280,6 +280,7 @@ export const init = (route: Route, context: Context): Return => {
 		player: initialPlayer,
 		railTab: "events",
 		eventFilter: "all",
+		isEventLegendOpen: false,
 		openEventIndex: null,
 		expandedTraces: [],
 		spans: {},
@@ -450,9 +451,12 @@ export const update = (model: Model, message: Message, context: Context): Return
 		},
 		// `Load` asks again only for a failed slot; loaded or in-flight reads are kept.
 		ClickedRetryDetail: () => requestEntry(model, context, "Load"),
-		PickedRailTab: ({ tab }) => ({ model: { ...model, railTab: tab } }),
+		PickedRailTab: ({ tab }) => ({ model: { ...model, railTab: tab, isEventLegendOpen: false } }),
 		PickedEventFilter: ({ filter }) => ({
 			model: { ...model, eventFilter: filter, openEventIndex: null },
+		}),
+		ChangedEventLegendOpen: ({ open }) => ({
+			model: { ...model, isEventLegendOpen: open },
 		}),
 		ClickedEvent: ({ index, timestamp }) => {
 			const toggled = { ...model, openEventIndex: model.openEventIndex === index ? null : index }

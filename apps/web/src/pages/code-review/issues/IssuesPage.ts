@@ -239,6 +239,7 @@ export const issuesImpl: Impl = {
 		const filters = CodeReviewFilters(h, {
 			id: FRAME_ID,
 			search,
+			timeZone: context.timeZone,
 			githubStatus: valueOf(queries.github),
 			reviewedOnly: true,
 			kind: "author",

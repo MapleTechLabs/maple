@@ -106,6 +106,14 @@ export interface SessionRecord {
 const OPTIONAL_NUMBERS = ["metaVersion", "pageViews", "clickCount", "errorCount"] as const
 /** Optional keys carrying a plain string. */
 const OPTIONAL_STRINGS = ["entryUrl", "entryReferrer", "lastUrl"] as const
+/** Optional keys carrying a plain boolean. */
+const OPTIONAL_BOOLEANS = [
+	"visitorIsNew",
+	"billable",
+	"replaySampled",
+	"replayBuffered",
+	"replayHalted",
+] as const
 
 /**
  * Validate a persisted session record. Deliberately still accepts records
@@ -145,25 +153,11 @@ function parseSessionRecord(raw: string): SessionRecord | undefined {
 		if (typeof entry !== "string") return undefined
 		record[key] = entry
 	}
-	if (value.visitorIsNew !== undefined) {
-		if (typeof value.visitorIsNew !== "boolean") return undefined
-		record.visitorIsNew = value.visitorIsNew
-	}
-	if (value.billable !== undefined) {
-		if (typeof value.billable !== "boolean") return undefined
-		record.billable = value.billable
-	}
-	if (value.replaySampled !== undefined) {
-		if (typeof value.replaySampled !== "boolean") return undefined
-		record.replaySampled = value.replaySampled
-	}
-	if (value.replayBuffered !== undefined) {
-		if (typeof value.replayBuffered !== "boolean") return undefined
-		record.replayBuffered = value.replayBuffered
-	}
-	if (value.replayHalted !== undefined) {
-		if (typeof value.replayHalted !== "boolean") return undefined
-		record.replayHalted = value.replayHalted
+	for (const key of OPTIONAL_BOOLEANS) {
+		const entry = value[key]
+		if (entry === undefined) continue
+		if (typeof entry !== "boolean") return undefined
+		record[key] = entry
 	}
 	// An unknown trigger (from a newer SDK) is dropped, not fatal: rejecting the record would split the session.
 	if (value.replayTrigger === "error") record.replayTrigger = value.replayTrigger
@@ -253,7 +247,7 @@ function freshRecord(now: number): SessionRecord {
 	}
 }
 
-function readRecord(): SessionRecord | undefined {
+export function readRecord(): SessionRecord | undefined {
 	if (!mayUseStorage() || (writesFailed && ephemeral)) return ephemeral
 	try {
 		const storage = window.sessionStorage
@@ -270,7 +264,7 @@ function readRecord(): SessionRecord | undefined {
 	}
 }
 
-function writeRecord(record: SessionRecord): void {
+export function writeRecord(record: SessionRecord): void {
 	ephemeral = record
 	rememberCounters(record)
 	if (!mayUseStorage()) return
@@ -504,16 +498,7 @@ function installRotatedRecord(previous: SessionRecord | undefined, next: Session
  * shared by OTel traces and replay events.
  */
 export function getSession(): SessionRecord {
-	const now = Date.now()
-	const existing = readRecord()
-	if (existing && !isSessionExpired(existing, now) && !ownedByAnotherTab(existing, now)) {
-		const record = { ...migrateRecord(existing), lastActivityAt: now }
-		writeRecord(record)
-		return record
-	}
-	const record = freshRecord(now)
-	installRotatedRecord(existing, record)
-	return record
+	return touchSession(Date.now(), true)
 }
 
 /** Force a new session boundary (used after a consent revoke/re-grant cycle). */
@@ -528,16 +513,18 @@ export function rotateSession(): SessionRecord | undefined {
 /**
  * Resolve the active session, rotating when the stored one has expired, and
  * persist the activity bump only once it has gone stale by
- * `ACTIVITY_TOUCH_THROTTLE_MS`. Shared by the two hot-path entry points so a
- * chatty page doesn't pay a sessionStorage read *and* write per span/event:
- * the write is throttled, and an unchanged record is not parsed again.
+ * `ACTIVITY_TOUCH_THROTTLE_MS` (or unconditionally when `alwaysWrite` is set).
+ * Shared by the hot-path entry points so a chatty page doesn't pay a
+ * sessionStorage read *and* write per span/event: the write is throttled, and
+ * an unchanged record is not parsed again.
  */
-function touchSession(now: number): SessionRecord {
+function touchSession(now: number, alwaysWrite = false): SessionRecord {
 	const existing = readRecord()
 	if (existing && !isSessionExpired(existing, now) && !ownedByAnotherTab(existing, now)) {
 		const migrated = migrateRecord(existing)
 		const touched = { ...migrated, lastActivityAt: now }
 		if (
+			alwaysWrite ||
 			migrated !== existing ||
 			verifiedSessionId !== existing.id ||
 			now - existing.lastActivityAt > ACTIVITY_TOUCH_THROTTLE_MS
@@ -681,7 +668,7 @@ function rememberCounters(record: SessionRecord): void {
  * stored one, else on this document's memory of it. Undefined for a session
  * this document never wrote, whose counters it cannot know.
  */
-function takeCounter(
+export function takeCounter(
 	sessionId: string,
 	take: (counters: SessionCounters) => { value: number; next: SessionCounters },
 ): number | undefined {
@@ -700,19 +687,6 @@ function takeCounter(
 	const { value, next } = take(remembered)
 	recentCounters.set(sessionId, next)
 	return value
-}
-
-/**
- * Take the next replay chunk sequence number of `sessionId`. Monotonic across
- * reloads (persisted on the session record), so a refresh continues the
- * sequence instead of restarting at 0 and overwriting the previous load's blobs.
- * Undefined when the session's counter is unknown: the chunk must be dropped.
- */
-export function nextChunkSeq(sessionId: string): number | undefined {
-	return takeCounter(sessionId, (counters) => ({
-		value: counters.chunkSeq,
-		next: { ...counters, chunkSeq: counters.chunkSeq + 1 },
-	}))
 }
 
 /**
@@ -767,25 +741,6 @@ export function claimReplayMode(sampleRate: number, onErrorSampleRate: number): 
 		return buffered ? "buffer" : "off"
 	}
 	return record.replayBuffered ? "buffer" : "off"
-}
-
-/** Recording of `sessionId` stopped for good: later recorder starts of it do nothing. */
-export function markReplayHalted(sessionId: string): void {
-	const record = readRecord()
-	if (!record || record.id !== sessionId || record.replayHalted) return
-	writeRecord({ ...record, replayHalted: true })
-}
-
-export function isReplayHalted(sessionId: string): boolean {
-	const record = readRecord()
-	return record?.id === sessionId && record.replayHalted === true
-}
-
-/** An error made this buffered session a recorded one: later loads record it from the start. */
-export function markReplayTriggered(sessionId: string): void {
-	const record = readRecord()
-	if (!record || record.id !== sessionId) return
-	writeRecord({ ...record, replaySampled: true, replayTrigger: "error" })
 }
 
 /**

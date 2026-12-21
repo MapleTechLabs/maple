@@ -187,6 +187,7 @@ export const NodesListPageNoDeps = NodesListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(nodes),
 						messages: Msg,

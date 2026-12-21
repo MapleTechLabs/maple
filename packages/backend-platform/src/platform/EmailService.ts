@@ -4,8 +4,18 @@ import { Env } from "./Env"
 
 export class EmailDeliveryError extends Schema.TaggedError<EmailDeliveryError>()(
 	"@maple/backend/platform/EmailDeliveryError",
-	{ message: Schema.String },
+	{
+		message: Schema.String,
+		/** True when the email provider rejected the recipient permanently (suppressed/bounced address). */
+		permanent: Schema.optionalKey(Schema.Boolean),
+	},
 ) {}
+
+const PERMANENT_EMAIL_REJECTION =
+	/cannot send emails to this recipient|address has been suppressed|suppressed due to repeated bounces|reported your emails as spam/i
+
+/** True when the provider rejected the recipient permanently rather than transiently. */
+export const isPermanentEmailRejection = (message: string): boolean => PERMANENT_EMAIL_REJECTION.test(message)
 
 export interface EmailSendOptions {
 	/** The sender's display name (a product's); the address stays `EMAIL_FROM`'s. */
@@ -83,6 +93,9 @@ export class EmailService extends Context.Service<EmailService, EmailServiceApi>
 						(error) =>
 							new EmailDeliveryError({
 								message: `Cloudflare Email send failed: ${error.message}`,
+								...(isPermanentEmailRejection(error.message)
+									? { permanent: true }
+									: undefined),
 							}),
 					),
 					Effect.timeoutOrElse({

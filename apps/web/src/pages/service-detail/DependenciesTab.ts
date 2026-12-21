@@ -41,8 +41,6 @@ import { RowLink, Table, TableBody, TableCell, TableHeader, TableRow } from "@ma
 import { Typography } from "@maple/views/kit/Typography"
 import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 
-// TODO(sampled-tooltip): an estimated rate's "Estimated ×N" tooltip is not ported (trigger only).
-
 type H = Html.H<Message>
 
 type KindBadge = Readonly<{ label: string; variant: NonNullable<BadgeOptions["variant"]>; icon: IconName }>
@@ -63,11 +61,29 @@ const typeBadge = (h: H, kind: DependencyKind) => {
 	)
 }
 
-/** "~" when estimated; an estimate carries its tooltip trigger. */
-const sampledRate = (h: H, row: DependencyRow) =>
-	h.span
+/** "~" when estimated, with a hover title showing the sampling multiplier and traced rate. */
+const sampledRate = (h: H, row: DependencyRow, serviceHref: string | undefined) => {
+	const value = h.span
 		.class(cn(row.hasSampling && "cursor-help", "tabular-nums text-xs text-foreground"))
 		.children(row.hasSampling ? ["~"] : [], formatRate(row.callsPerSec))
+	if (!row.hasSampling) return value
+	const multiplier =
+		row.tracedCallsPerSec > 0
+			? Num.divideUnsafe(row.callsPerSec, row.tracedCallsPerSec)
+			: row.samplingWeight
+	const title = `Estimated ×${multiplier.toFixed(0)} from ${formatRate(row.tracedCallsPerSec)} traced req/s`
+	return serviceHref === undefined
+		? value.attr("title", title)
+		: h.a
+				.attrs({
+					href: serviceHref,
+					title,
+					"aria-label": `Open ${row.name}, ${formatRate(row.callsPerSec)} req/s estimated`,
+					tabindex: "-1",
+					class: "pointer-events-auto",
+				})
+				.children(value)
+}
 
 const ROW_CLASS =
 	"group/row h-11 cursor-pointer border-b last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken"
@@ -144,7 +160,7 @@ const dependencyCells = (
 		barCell(
 			h,
 			{ value: row.callsPerSec, max: maxima.calls, tone: "calls", className: through },
-			sampledRate(h, row),
+			sampledRate(h, row, serviceHref),
 		),
 		barCell(
 			h,
@@ -168,16 +184,22 @@ const dependencyRow = (
 	model: Detail,
 	row: DependencyRow,
 	maxima: Readonly<{ calls: number; p95: number }>,
-) =>
-	row.kind === "service"
-		? TableRow(h, ROW_CLASS)
-				.key(row.id)
-				.children(dependencyCells(h, row, maxima, dependencyServiceHref(row.name, model.search)))
-		: TableRow(h, cn(ROW_CLASS, ROW_FOCUS_CLASS))
-				.attr("tabindex", "0")
-				.key(row.id)
-				.on("click", Message.ClickedDependency({ whereClause: row.whereClause }))
-				.children(dependencyCells(h, row, maxima, undefined))
+) => {
+	if (row.kind === "service") {
+		return TableRow(h, ROW_CLASS)
+			.key(row.id)
+			.children(dependencyCells(h, row, maxima, dependencyServiceHref(row.name, model.search)))
+	}
+	const open = Message.ClickedDependency({ whereClause: row.whereClause })
+	return TableRow(h, cn(ROW_CLASS, ROW_FOCUS_CLASS))
+		.attr("tabindex", "0")
+		.key(row.id)
+		.on("click", open)
+		.on("keydown", ({ key }) => (key === "Enter" || key === " " ? open : undefined), {
+			preventDefault: true,
+		})
+		.children(dependencyCells(h, row, maxima, undefined))
+}
 
 /** The span attributes a dependency is read from, in the order a span is typed by them. */
 const NAMING_ATTRIBUTES = [

@@ -360,6 +360,7 @@ export const SupabaseListPageNoDeps = SupabaseListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window: windowOf(queries.window),
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: false,
 						messages: SupabaseListMessage,

@@ -888,6 +888,29 @@ describe("dispatchDelivery", () => {
 				// classification (timeout detection) keeps working upstream.
 				assert.include(error.message, "timed out")
 			}
+			{
+				// email: fails non-retryable when every member is permanently rejected (suppressed recipient)
+				const deps: EffectTransportDeps = {
+					postChatAlert: failingChatPost,
+					linear: unusedLinear,
+					sendEmail: () =>
+						Effect.fail(
+							new AlertDeliveryRejectedError({
+								message:
+									"Cloudflare Email send failed: Cannot send emails to this recipient. This email address has been suppressed due to repeated bounces",
+								destinationType: "email",
+							}),
+						),
+				}
+
+				const error = yield* Effect.flip(
+					dispatchDelivery(emailContext, "{}", failingFetch, 5_000, LINK, CHAT, deps),
+				)
+
+				assert.instanceOf(error, AlertDeliveryRejectedError)
+				assert.strictEqual(error.error.retryable, false)
+				assert.include(error.message, "suppressed due to repeated bounces")
+			}
 		}),
 	)
 

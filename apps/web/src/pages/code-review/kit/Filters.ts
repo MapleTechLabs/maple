@@ -46,6 +46,7 @@ export type FiltersOptions<M> = Readonly<{
 	onRejectWindow: (maxRangeSeconds: number) => M
 	onResetWindow: M
 	onReload: M
+	timeZone: string
 }>
 
 export const item = (value: string, label: string): SelectEntry => ({ _tag: "Item", item: { value, label } })
@@ -119,6 +120,7 @@ export const CodeReviewFilters = <M>(h: Html.H<M>, options: FiltersOptions<M>) =
 			search,
 			defaultPreset: options.defaultPreset,
 			window: options.window,
+			timeZone: options.timeZone,
 			onReset: options.onResetWindow,
 			onReload: options.onReload,
 			isReloading: options.isReloading,

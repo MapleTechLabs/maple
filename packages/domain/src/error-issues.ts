@@ -6,11 +6,23 @@ import { Schema } from "effect"
 export const MAX_ERROR_NOTIFICATION_ENV_ROUTES = 50
 export const MAX_ERROR_NOTIFICATION_ENVS_PER_ROUTE = 50
 export const MAX_ERROR_NOTIFICATION_ENV_NAME_CHARS = 128
+export const MAX_ERROR_NOTIFICATION_SCOPE_ITEMS = 100
+export const MAX_ERROR_NOTIFICATION_SCOPE_PATTERN_CHARS = 128
 
 const DeploymentEnvironmentName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_ERROR_NOTIFICATION_ENV_NAME_CHARS),
 	Schema.isPattern(/\S/),
+)
+
+export const ErrorNotificationScopePattern = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_ERROR_NOTIFICATION_SCOPE_PATTERN_CHARS),
+	Schema.isPattern(/\S/),
+)
+
+export const ErrorNotificationScopeList = Schema.Array(ErrorNotificationScopePattern).check(
+	Schema.isMaxLength(MAX_ERROR_NOTIFICATION_SCOPE_ITEMS),
 )
 
 /**

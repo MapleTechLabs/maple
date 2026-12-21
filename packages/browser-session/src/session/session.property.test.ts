@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseJsonObject } from "../platform/json"
 import { resetPersistenceForTests } from "../platform/persistence"
 import { resetVisitorCacheForTests } from "../identity/visitor"
+import { nextChunkSeq } from "./replay-session-state"
 import {
 	getSession,
-	nextChunkSeq,
 	nextMetaVersion,
 	peekSession,
 	resetSessionStorageStateForTests,

@@ -86,6 +86,7 @@ it("create_uptime_monitor enforces permissions and returns defaults for HTTP and
 		// Rendered text may be relayed to chat channels: the credential stays out of it.
 		expect(markdown(result)).not.toContain("/hb/")
 		expect(markdown(result)).toContain("structured output")
+		expect(markdown(result)).toContain("none (incidents still open in the inbox)")
 	}
 })
 

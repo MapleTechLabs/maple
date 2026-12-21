@@ -35,6 +35,12 @@ import {
 import { Schema } from "effect"
 
 const StringList = Schema.Array(Schema.String)
+const StoredTriggeringScope = Schema.Struct({
+	serviceName: Schema.String,
+	deploymentEnv: Schema.String,
+})
+const StoredTriggeringScopeList = Schema.Array(StoredTriggeringScope)
+export type StoredErrorIncidentTriggeringScope = typeof StoredTriggeringScope.Type
 const StoredEnvironmentRoute = Schema.Struct({
 	environments: StringList,
 	destinationIds: StringList,
@@ -367,6 +373,16 @@ export const ErrorIncidents = PG.table("error_incidents", {
 			name: "deployment_envs_json",
 			default: [],
 		}),
+		/** Distinct (reporting service, deployment environment) pairs that opened this incident, for scoped auto-resolve filtering across cross-service merges. */
+		triggeringScopesJson: PG.column(PG.jsonb(StoredTriggeringScopeList), {
+			name: "triggering_scopes_json",
+			default: [],
+		}),
+		/** False only when an incident opened outside the org's notification scope, keeping it eligible to alert on its first later in-scope occurrence. */
+		notificationDispatched: PG.column(PG.bool, {
+			name: "notification_dispatched",
+			default: true,
+		}),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 	},
@@ -383,6 +399,10 @@ export const ERROR_NOTIFICATION_POLICY_DEFAULTS = {
 	enabled: true,
 	destinationIdsJson: [],
 	environmentRoutesJson: [],
+	environmentsJson: [],
+	excludeEnvironmentsJson: [],
+	serviceNamesJson: [],
+	excludeServiceNamesJson: [],
 	notifyOnFirstSeen: true,
 	notifyOnRegression: true,
 	notifyOnResolve: false,
@@ -409,6 +429,22 @@ export const ErrorNotificationPolicies = PG.table("error_notification_policies",
 		environmentRoutesJson: PG.column(PG.jsonb(StoredEnvironmentRouteList), {
 			name: "environment_routes_json",
 			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.environmentRoutesJson,
+		}),
+		environmentsJson: PG.column(PG.jsonb(StringList), {
+			name: "environments_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.environmentsJson,
+		}),
+		excludeEnvironmentsJson: PG.column(PG.jsonb(StringList), {
+			name: "exclude_environments_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.excludeEnvironmentsJson,
+		}),
+		serviceNamesJson: PG.column(PG.jsonb(StringList), {
+			name: "service_names_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.serviceNamesJson,
+		}),
+		excludeServiceNamesJson: PG.column(PG.jsonb(StringList), {
+			name: "exclude_service_names_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.excludeServiceNamesJson,
 		}),
 		notifyOnFirstSeen: PG.column(PG.bool, {
 			name: "notify_on_first_seen",

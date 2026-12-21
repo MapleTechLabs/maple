@@ -196,6 +196,7 @@ const Actions = (h: H, props: UserDetailProps, model: Model, queries: Queries) =
 		search,
 		defaultPreset: DEFAULT_PRESET,
 		window: valueOf(queries.window)?.window ?? null,
+		timeZone: props.context.timeZone,
 		onReset: UserDetailMessage.ClickedResetTimeRange(),
 		onReload: UserDetailMessage.ClickedReload(),
 		isReloading: model.isReloading,

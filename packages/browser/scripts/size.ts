@@ -56,8 +56,11 @@ const BUDGET = {
 	/**
 	 * 68.5 since 2026-12: rrweb 2.2.2 → 2.4.0 (recorder stylesheet leak fix,
 	 * idempotent replay mutations) took main's 67.86 kB to 68.08 kB.
+	 * 70 since 2026-12: replay-only gzip/blob transport, replay session state, and
+	 * `withStartedTraceId` moved out of the eager chunk into the sampled-only lazy
+	 * chunk (saving ~1.6 kB on every page load; lazy grew 68.08 → 69.31 kB on CI).
 	 */
-	lazy: 68.5,
+	lazy: 70,
 	/**
 	 * Our own eager code, with `@opentelemetry/api` and rrweb left external.
 	 *

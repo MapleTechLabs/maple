@@ -9,12 +9,22 @@ import {
 	isSpanContextValid,
 	type LogRecord,
 	type SpanContext,
+	type TimeInput,
 	trace,
 } from "@opentelemetry/api"
 import { addAttribute } from "./attributes"
 import { type BatchExporter, BatchQueue } from "./batch"
 import type { InstrumentationScope, Resource } from "./span"
-import { timeInputToHrTime } from "./time"
+import { hrTime, isHrTime, millisToHrTime } from "./time"
+
+/** Epoch ms, `performance.now()` ms (anything under half the time origin), a Date or an HrTime. */
+function timeInputToHrTime(time: TimeInput): HrTime {
+	if (isHrTime(time)) return time
+	if (typeof time === "number") {
+		return time < performance.timeOrigin / 2 ? hrTime(time) : millisToHrTime(time)
+	}
+	return millisToHrTime(time.getTime())
+}
 
 export interface ReadableLogRecord {
 	readonly hrTime: HrTime

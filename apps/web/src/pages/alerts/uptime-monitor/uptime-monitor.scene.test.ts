@@ -170,9 +170,10 @@ describe("uptime monitor page", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* given({ monitor: heartbeatMonitor() })
+					const s = yield* given({ monitor: { ...heartbeatMonitor(), destination_ids: [] } })
 					s.expect(text("Response time")).toBeAbsent()
 					s.expect(text("every 1d, 30m grace")).toExist()
+					s.expect(text("Nobody, the incident still opens in the inbox")).toExist()
 					s.expect(HtmlLocator.label("Ping URL")).toHaveValue(
 						"https://ingest.maple.dev/uptime/hb/abc123",
 					)

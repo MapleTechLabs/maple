@@ -28,4 +28,9 @@ describe("share link time zone", () => {
 	test.each(["1w", "7d"])("%s from Los Angeles opened in Tokyo starts at Los Angeles midnight", (range) => {
 		expect(windowOf({ range, tz: LA }, TOKYO)?.startTime).toBe("2026-09-25 07:00:00")
 	})
+
+	test("formats explicit ?from/?to bounds in the link's timezone", () => {
+		const window = windowOf({ from: "2026-10-01 06:00:00", to: "2026-10-01 08:00:00", tz: LA }, TOKYO)
+		expect(window?.label).toBe("Sep 30, 23:00 - Oct 1, 01:00")
+	})
 })

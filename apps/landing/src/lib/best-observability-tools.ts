@@ -25,7 +25,7 @@ export interface BestTool {
 	alternativesPath?: string
 }
 
-export const lastUpdated = "June 2026"
+export const lastUpdated = "December 2026"
 
 export const methodology =
 	"We build Maple, so it sits at #1. Factor that bias in; the rest of the list is played straight. " +
@@ -44,16 +44,16 @@ export const bestObservabilityTools: BestTool[] = [
 		bestFor: "OpenTelemetry-native teams who want AI-agent workflows and per-GB pricing",
 		license: "Source-available (FSL-1.1 → Apache 2.0)",
 		summary:
-			"Maple is an OpenTelemetry-native observability platform covering traces, logs, metrics, and browser session replay in one app. It ships a hosted MCP server so AI agents can search traces, find errors, and propose fixes, and it prices on usage with no per-host or per-seat fees. Its source is available under FSL-1.1 (which converts to Apache 2.0), so you can read it, fork it, and self-host.",
+			"Maple is an OpenTelemetry-native observability platform covering traces, logs, metrics, error tracking, uptime, on-call, and browser session replay in one app. It ships a hosted MCP server so AI agents can search traces, find errors, and propose fixes. Cloud starts at $39/month (100 GB per signal included, then $0.15/GB with no per-seat or per-host fees), and its source is available under FSL-1.1 (converting to Apache 2.0 after two years) for local or Docker self-hosting.",
 		pros: [
 			"OpenTelemetry-native, with no proprietary agent",
-			"Hosted MCP server for AI agents",
+			"Hosted MCP server for AI agents plus single-binary local mode (maple start)",
 			"Session replay linked to the backend traces behind each session",
-			"Usage-based pricing with published rates; self-hostable",
+			"Published per-GB cloud pricing ($39/mo base, no seat or host fees)",
 		],
 		cons: [
-			"Younger project with a smaller ecosystem than the incumbents",
-			"Fewer turnkey integrations than the Grafana stack today",
+			"Self-hosted Docker container is currently one team, without alerting or dashboards yet",
+			"Younger project with fewer turnkey integrations than the Grafana stack",
 		],
 	},
 	{
@@ -93,22 +93,26 @@ export const bestObservabilityTools: BestTool[] = [
 			"ClickHouse storage for fast queries",
 		],
 		cons: ["Self-hosting still means operating ClickHouse", "Younger than the Grafana ecosystem"],
+		comparePath: "/compare/signoz",
 	},
 	{
 		rank: 4,
-		name: "HyperDX",
+		name: "ClickStack (formerly HyperDX)",
 		slug: "hyperdx",
-		url: "https://www.hyperdx.io/",
-		bestFor: "Full-stack debugging with session replay alongside logs and traces",
+		url: "https://clickhouse.com/clickstack",
+		bestFor: "Full-stack debugging with session replay alongside logs and traces on ClickHouse",
 		license: "MIT",
 		summary:
-			"HyperDX is an open-source, OpenTelemetry + ClickHouse platform that correlates session replay with logs, traces, and metrics, so you can jump from a user's broken session to the span behind it. Good fit for product and full-stack teams.",
+			"ClickStack is ClickHouse's open-source observability stack, built from HyperDX after ClickHouse acquired it. It pairs the HyperDX UI with a preconfigured OpenTelemetry Collector and ClickHouse, correlating session replay with logs, traces, and metrics using full-text search and SQL.",
 		pros: [
 			"Session replay correlated with traces and logs",
-			"OpenTelemetry-native, ClickHouse-backed",
-			"Clean search-first UX",
+			"Permissive MIT license, backed by ClickHouse",
+			"Full-text search plus SQL over the same OpenTelemetry data",
 		],
-		cons: ["Younger project, smaller community", "Fewer prebuilt integrations than incumbents"],
+		cons: [
+			"At scale you operate ClickHouse yourself, or move to ClickHouse Cloud",
+			"No PromQL; metrics are queried with SQL or the UI builder",
+		],
 	},
 	{
 		rank: 5,
@@ -117,15 +121,15 @@ export const bestObservabilityTools: BestTool[] = [
 		alternativesPath: "/alternatives/openobserve",
 		url: "https://openobserve.ai/",
 		bestFor: "Cost-sensitive teams with very high log volume",
-		license: "AGPLv3",
+		license: "AGPL-3.0",
 		summary:
-			"OpenObserve is a Rust-based observability platform designed for cheap, S3-backed storage at high volume. It is strongest for logs and is simple to run, with traces and metrics support that's maturing.",
+			"OpenObserve is a Rust-based observability platform built for cheap, S3-backed storage across logs, metrics, traces, RUM, and session replay. It supports SQL and PromQL, ships an AGPL-3.0 open-source edition, and offers its self-hosted Enterprise edition free up to 50 GB/day.",
 		pros: [
-			"Very low storage cost (object storage / S3)",
-			"Fast and simple to operate",
-			"Strong logs experience",
+			"Very low storage cost on object storage (S3)",
+			"SQL and PromQL in one lightweight Rust deployment",
+			"Self-hosted Enterprise edition free up to 50 GB/day",
 		],
-		cons: ["Tracing and metrics less mature than logs", "Smaller community than Grafana or SigNoz"],
+		cons: ["OpenObserve Cloud bills queries per GB scanned", "Smaller community than Grafana or SigNoz"],
 	},
 	{
 		rank: 6,
@@ -184,7 +188,7 @@ export const listicleFaqs: Array<{ question: string; answer: string }> = [
 	},
 	{
 		question: "Can I self-host all of these tools?",
-		answer: "Yes. Every tool in this roundup can be self-hosted. SigNoz, HyperDX, and Uptrace run on ClickHouse; the Grafana stack uses Loki, Tempo, and Mimir; Jaeger and Prometheus are CNCF projects. Several, Maple included, also offer a managed cloud option if you would rather not run the infrastructure.",
+		answer: "Yes. Every tool in this roundup can be self-hosted. SigNoz, ClickStack (formerly HyperDX), and Uptrace run on ClickHouse; the Grafana stack uses Loki, Tempo, and Mimir; Jaeger and Prometheus are CNCF projects. Several, Maple included, also offer a managed cloud option if you would rather not run the infrastructure.",
 	},
 	{
 		question: "Is open-source observability cheaper than SaaS tools like Datadog?",

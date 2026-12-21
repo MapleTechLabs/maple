@@ -144,5 +144,43 @@ it.effect("error notification policy tools", () =>
 			])
 			expect(policy.text).toContain("qa, uat -> On-call")
 		}).pipe(Effect.provide(makeLayer()))
+
+		// persists, renders, and clears environment and service scoping filters
+		yield* Effect.gen(function* () {
+			yield* setup
+			const publicId = encodePublicId(PublicIdPrefixes.alertDestination, DEST)
+			yield* call("update_error_notification_policy", {
+				destination_ids: [publicId],
+				environments: ["production", "PRODUCTION"],
+				exclude_environments: ["qa", "preview-*"],
+				services: ["checkout-api"],
+				exclude_services: ["noisy-worker"],
+			})
+			const policy = yield* readPolicy
+			expect(policy.output.environments).toEqual(["production"])
+			expect(policy.output.excludeEnvironments).toEqual(["qa", "preview-*"])
+			expect(policy.output.serviceNames).toEqual(["checkout-api"])
+			expect(policy.output.excludeServiceNames).toEqual(["noisy-worker"])
+			expect(policy.text).toContain("production")
+			expect(policy.text).toContain("qa, preview-*")
+			expect(policy.text).toContain("checkout-api")
+			expect(policy.text).toContain("noisy-worker")
+
+			// rejects blank scope patterns as invalid input on the offending parameter
+			expect(yield* failureOf({ exclude_environments: ["   "] })).toMatchObject({
+				_tag: "@maple/mcp/errors/McpInvalidInputError",
+				parameter: "exclude_environments",
+			})
+
+			// passing [] clears a scoping list while leaving others untouched
+			yield* call("update_error_notification_policy", {
+				services: [],
+			})
+			const cleared = yield* readPolicy
+			expect(cleared.output.environments).toEqual(["production"])
+			expect(cleared.output.excludeEnvironments).toEqual(["qa", "preview-*"])
+			expect(cleared.output.serviceNames).toEqual([])
+			expect(cleared.output.excludeServiceNames).toEqual(["noisy-worker"])
+		}).pipe(Effect.provide(makeLayer()))
 	}),
 )

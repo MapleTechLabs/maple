@@ -1,11 +1,11 @@
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
-import { GroupingConfigDocument } from "@maple/domain/http"
+import { ErrorNotificationPolicyDocument, GroupingConfigDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 
 import { GroupingConfig, OrgGroupingRule } from "@maple/domain/tinybird/grouping-rules"
-import { Array as Arr, Effect, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Schema, String as Str, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import {
@@ -263,5 +263,104 @@ describe("Error tracking notifications", () => {
 				expect(s.model.edits).toBeNull()
 			}),
 		)
+
+		// edits and saves environment and service scoping filters normalized and deduplicated
+		await run(
+			Effect.gen(function* () {
+				const s = yield* notifications()
+				s.send(Notif.ChangedEnvironments({ value: " production , PRODUCTION " }))
+				s.send(Notif.ChangedExcludeEnvironments({ value: " qa , preview-* , QA " }))
+				s.send(Notif.ChangedServiceNames({ value: " checkout-api , payments " }))
+				s.send(Notif.ChangedExcludeServiceNames({ value: " noisy-worker , cron-* " }))
+				s.send(Notif.ClickedSave()).expectExact(SaveErrorNotificationPolicy)
+				expect(argsOf(s)).toMatchObject({
+					request: {
+						environments: ["production"],
+						excludeEnvironments: ["qa", "preview-*"],
+						serviceNames: ["checkout-api", "payments"],
+						excludeServiceNames: ["noisy-worker", "cron-*"],
+					},
+				})
+				s.resolve(SaveErrorNotificationPolicy, Notif.Saved({ policy: fx.errorNotificationPolicy() }))
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.edits).toBeNull()
+			}),
+		)
+
+		// flags the offending scope field when an entry exceeds the max pattern length
+		await run(
+			Effect.gen(function* () {
+				const s = yield* notifications()
+				s.send(Notif.ChangedExcludeEnvironments({ value: Str.repeat(129)("a") }))
+				s.send(Notif.ClickedSave()).expectNone()
+				expect(s.model.validationError).toContain("Exclude environments")
+				expect(s.model.validationField).toBe("excludeEnvironments")
+			}),
+		)
+
+		// preserves literal commas in untouched scope patterns on unrelated edits and round-trips escaped commas when edited
+		await run(
+			Effect.gen(function* () {
+				const withComma = new ErrorNotificationPolicyDocument({
+					...fx.errorNotificationPolicy(),
+					environments: ["prod,canary"],
+				})
+				const s = yield* Story.make(ErrorNotifications, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isKnownMember: true,
+				})
+				s.loaded("policy", withComma)
+				s.loaded("destinations", fx.escalationDestinations())
+				// Unrelated edit: omits untouched scope arrays so saved literal commas are never rewritten
+				s.send(Notif.ChangedSeverity({ value: "critical" }))
+				s.send(Notif.ClickedSave()).expectExact(SaveErrorNotificationPolicy)
+				const unrelatedArgs = argsOf(s)
+				expect(unrelatedArgs).toMatchObject({ request: { severity: "critical" } })
+				expect(unrelatedArgs).not.toMatchObject({ request: { environments: expect.anything() } })
+				expect(unrelatedArgs).not.toMatchObject({
+					request: { excludeEnvironments: expect.anything() },
+				})
+				expect(unrelatedArgs).not.toMatchObject({ request: { serviceNames: expect.anything() } })
+				expect(unrelatedArgs).not.toMatchObject({
+					request: { excludeServiceNames: expect.anything() },
+				})
+				s.resolve(SaveErrorNotificationPolicy, Notif.Saved({ policy: withComma }))
+				s.resolve(ShowToast, Component.noop)
+
+				// Editing the escaped value preserves the literal comma when appending another pattern
+				s.send(Notif.ChangedEnvironments({ value: "prod\\,canary, staging" }))
+				s.send(Notif.ChangedServiceNames({ value: "team\\worker, a\\\\b" }))
+				s.send(Notif.ClickedSave()).expectExact(SaveErrorNotificationPolicy)
+				expect(argsOf(s)).toMatchObject({
+					request: {
+						environments: ["prod,canary", "staging"],
+						serviceNames: ["team\\worker", "a\\b"],
+					},
+				})
+				s.resolve(SaveErrorNotificationPolicy, Notif.Saved({ policy: withComma }))
+				s.resolve(ShowToast, Component.noop)
+			}),
+		)
+
+		// renders the environment & service scope inputs in the form
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(ErrorNotifications, {
+						orgId: "org_parity",
+						grants: ADMIN,
+						isKnownMember: true,
+					})
+					s.loaded("policy", fx.errorNotificationPolicy())
+					s.loaded("destinations", fx.escalationDestinations())
+					s.expect(Locator.text("Environment & service scope")).toExist()
+					s.expect(HtmlLocator.role("textbox", { name: "Only environments" })).toExist()
+					s.expect(HtmlLocator.role("textbox", { name: "Exclude environments" })).toExist()
+					s.expect(HtmlLocator.role("textbox", { name: "Only services" })).toExist()
+					s.expect(HtmlLocator.role("textbox", { name: "Exclude services" })).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
 	})
 })

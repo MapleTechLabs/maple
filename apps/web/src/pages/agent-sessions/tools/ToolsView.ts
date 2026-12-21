@@ -283,6 +283,7 @@ export const ToolsView = (h: H, data: ViewData) => {
 					pickerId: "agent-tools-time-range",
 					search: props.search,
 					window,
+					timeZone: props.context.timeZone,
 					isReloading: model.isReloading,
 					isFailed: false,
 					onReset: ToolsMessage.ClickedResetTimeRange(),

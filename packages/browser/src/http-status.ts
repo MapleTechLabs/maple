@@ -27,25 +27,10 @@ function isStatusOnlyError(span: ReadableSpan): boolean {
 }
 
 function withStatus(span: ReadableSpan, status: SpanStatus, attributes: Attributes): ReadableSpan {
-	return {
-		name: span.name,
-		kind: span.kind,
-		spanContext: () => span.spanContext(),
-		parentSpanContext: span.parentSpanContext,
-		startTime: span.startTime,
-		endTime: span.endTime,
-		status,
-		attributes,
-		links: span.links,
-		events: span.events,
-		duration: span.duration,
-		ended: span.ended,
-		resource: span.resource,
-		instrumentationScope: span.instrumentationScope,
-		droppedAttributesCount: span.droppedAttributesCount,
-		droppedEventsCount: span.droppedEventsCount,
-		droppedLinksCount: span.droppedLinksCount,
-	}
+	return Object.create(span, {
+		status: { value: status, enumerable: true },
+		attributes: { value: attributes, enumerable: true },
+	}) as ReadableSpan
 }
 
 /**
