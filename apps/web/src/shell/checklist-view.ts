@@ -109,11 +109,8 @@ export const RewardCallout = <M>(
 const OptionalTag = <M>(h: Html.H<M>) =>
 	Badge(h, { variant: "meta", size: "xs", pill: true }).children("Optional")
 
-const resolveStep = (
-	step: V2OnboardingChecklistStep,
-	hasSmartAlerts: boolean,
-): V2OnboardingChecklistStep =>
-	step.id === "create_alert_rule" && hasSmartAlerts
+const resolveStep = (step: V2OnboardingChecklistStep, hasSmartAlerts: boolean): V2OnboardingChecklistStep =>
+	step.id === "create_alert_rule" && !step.completed && hasSmartAlerts
 		? { ...step, title: "Turn on Maple AI Alerts", href: "/alerts/smart" }
 		: step
 

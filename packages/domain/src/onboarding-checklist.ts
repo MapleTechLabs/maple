@@ -68,6 +68,8 @@ export interface OnboardingChecklistStep {
 	readonly id: OnboardingChecklistStepId
 	readonly completed: boolean
 	readonly optional: boolean
+	/** For `create_alert_rule`, true when Maple AI Alerts routing (not only a manual rule) satisfied the step. */
+	readonly completedViaSmartAlerts?: boolean | undefined
 }
 
 export interface OnboardingChecklistEvaluation {
@@ -141,6 +143,9 @@ export const evaluateOnboardingChecklist = (
 			id,
 			completed: stepCompleted(id, inputs),
 			optional: ONBOARDING_OPTIONAL_STEP_IDS.has(id),
+			...(id === "create_alert_rule" && (inputs.smartAlertsDestinationCount ?? 0) > 0
+				? { completedViaSmartAlerts: true }
+				: undefined),
 		}),
 	)
 	const required = Arr.filter(steps, (step) => !step.optional)
