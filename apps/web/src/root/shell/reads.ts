@@ -124,6 +124,7 @@ export const enterOrg =
 			onCallBackoffMs: 0,
 			namespaces: NamespacesData.Idle(),
 			sources: SourcesData.Idle(),
+			lastApiTrace: null,
 		}
 		return entered.isMobile ? stayShell(entered) : requestSidebarData(entered)
 	}

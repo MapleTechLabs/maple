@@ -305,6 +305,18 @@ const errorIncidentFixture = new ErrorIncidentDocument({
 	occurrenceCount: 12,
 })
 
+const REOPENED_INCIDENT_UUID = "00000000-0000-4000-8000-000000000022"
+const reopenedIncidentFixture = new ErrorIncidentDocument({
+	id: Schema.decodeSync(ErrorIncidentDocument.fields.id)(REOPENED_INCIDENT_UUID),
+	issueId: decodeIssueId(ISS_UUID),
+	status: "open",
+	reason: "reopened",
+	firstTriggeredAt: decodeIso("2026-07-15T10:12:00.000Z"),
+	lastTriggeredAt: decodeIso("2026-07-15T10:18:00.000Z"),
+	resolvedAt: null,
+	occurrenceCount: 3,
+})
+
 const errorIssueFixture = new ErrorIssueDocument({
 	id: decodeIssueId(ISS_UUID),
 	kind: "error",
@@ -375,7 +387,7 @@ const errorIssueDetailFixture = new ErrorIssueDetailResponse({
 			userId: "",
 		}),
 	],
-	incidents: [errorIncidentFixture],
+	incidents: [errorIncidentFixture, reopenedIncidentFixture],
 	environments: [new ErrorIssueEnvironment({ name: "production", count: 12 })],
 	latestStacktrace: null,
 	latestStack: null,
@@ -886,6 +898,10 @@ describe("v2 error_issues over HTTP", () => {
 		// A sample with no span answers with null ids beside the one that has them.
 		expect(detail.body.sample_traces[1]).toMatchObject({ trace_id: null, span_id: null })
 		expect(detail.body.incidents[0].id).toBe(ERROR_INCIDENT_ID)
+		expect(detail.body.incidents[0]).toMatchObject({ reason: "first_seen", open_reason: "first_seen" })
+		// Reopened incidents keep `reason` within the pre-change closed enum for shipped iOS builds
+		// while exposing the exact reason via the additive `open_reason` field.
+		expect(detail.body.incidents[1]).toMatchObject({ reason: "first_seen", open_reason: "reopened" })
 		expect(harness.lastIssueDetailCall()).toMatchObject({
 			orgId: ORG,
 			options: {

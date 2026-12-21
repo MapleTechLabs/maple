@@ -4,6 +4,7 @@ import { V2Source } from "@maple/domain/http/v2"
 import { PopupPosition } from "@maple/views/kit/anchor"
 import { Schema } from "effect"
 import { INTEGRATION_IDS } from "../../data/infra-surfaces"
+import { LastApiTrace } from "../../platform/last-api-trace"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { OnCallSnapshot } from "./oncall"
 import { Menu } from "../../shell/menu"
@@ -91,6 +92,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
 	PressedShortcutsKey: {},
 	ClickedKeyboardShortcuts: {},
 	ClickedSupportChannel: {},
+	/** The most recent API request's trace recorded for `orgId`, or `null` when cleared. */
+	ChangedLastApiTrace: { orgId: Schema.String, trace: Schema.NullOr(LastApiTrace) },
 	/** A write finished with nothing to report. */
 	Completed: {},
 })

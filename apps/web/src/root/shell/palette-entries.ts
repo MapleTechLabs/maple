@@ -1,5 +1,9 @@
 import type { ChatConnectorManifest } from "@maple/chat-platform/manifests"
+import { formatDuration } from "@maple/ui/lib/format"
+import { shortId } from "@maple/ui/lib/ids"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
+import type { LastApiTrace } from "../../platform/last-api-trace"
+import { WEB_SERVICE_NAME } from "../../platform/service-identity"
 import { Array as Arr, Option, Schema } from "effect"
 import { DashboardId } from "@maple/domain/http"
 import { CATALOG } from "../../pages/integrations/model/catalog"
@@ -27,6 +31,12 @@ export type Target =
 	| Readonly<{ _tag: "Href"; href: string }>
 	| Readonly<{ _tag: "Action"; action: PaletteAction }>
 
+export type PaletteEntryMeta = Readonly<{
+	path: string
+	duration: string
+	status: number | null
+}>
+
 export type PaletteEntry = Readonly<{
 	id: string
 	title: string
@@ -34,6 +44,7 @@ export type PaletteEntry = Readonly<{
 	keywords: string
 	glyph: Glyph
 	target: Target
+	meta?: PaletteEntryMeta
 	shortcut?: string
 	/** A provider only advertised while browsing when it is new (`catalogEntry(id).isNew`). */
 	isAdvertised?: boolean
@@ -47,6 +58,7 @@ export type EntryInputs = Readonly<{
 	dashboards: ReadonlyArray<PinnedDashboardRow>
 	favorites: ReadonlyArray<string>
 	theme: Theme
+	lastApiTrace?: LastApiTrace | null | undefined
 }>
 
 /** What fuse indexes (`FUSE_OPTIONS.keys`), sent to the search Command. */
@@ -238,9 +250,44 @@ const dashboardEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => {
 	)
 }
 
-const actionEntries = (theme: Theme): ReadonlyArray<PaletteEntry> => {
+/**
+ * Services emitting Maple's own API/web telemetry. Only an org whose trace warehouse ingests these
+ * (Maple's internal dogfood org, or a self-hosted org ingesting its own telemetry) can resolve
+ * `/traces/:traceId` for a dashboard API call; customer orgs would only hit "Trace not found".
+ */
+const SELF_TRACE_SERVICES: ReadonlySet<string> = new Set([WEB_SERVICE_NAME, "maple-api", "maple-web-worker"])
+
+const canInspectSelfTraces = (serviceNames: ReadonlyArray<string>): boolean =>
+	Arr.some(serviceNames, (name) => SELF_TRACE_SERVICES.has(name))
+
+const actionEntries = (
+	theme: Theme,
+	serviceNames: ReadonlyArray<string>,
+	lastApiTrace?: LastApiTrace | null,
+): ReadonlyArray<PaletteEntry> => {
 	const isDark = theme === "dark"
+	const traceRoute =
+		lastApiTrace == null || !canInspectSelfTraces(serviceNames)
+			? null
+			: AppRoute.Trace({ traceId: lastApiTrace.traceId, search: {} })
 	return [
+		...(lastApiTrace == null || traceRoute === null || Option.isSome(APP.redirect(traceRoute))
+			? []
+			: [
+					{
+						id: "action:inspect-last-api-trace",
+						title: "Inspect trace for last API request",
+						group: "Actions" as const,
+						keywords: `inspect trace last api request slow latency debug dogfood ${lastApiTrace.method} ${lastApiTrace.path} ${shortId(lastApiTrace.traceId, "trace")} ${lastApiTrace.traceId}`,
+						glyph: icon("PulseIcon"),
+						target: href(hrefOf(traceRoute)),
+						meta: {
+							path: lastApiTrace.path,
+							duration: formatDuration(lastApiTrace.durationMs),
+							status: lastApiTrace.status,
+						},
+					},
+				]),
 		{
 			id: "action:toggle-theme",
 			title: isDark ? "Switch to light mode" : "Switch to dark mode",
@@ -278,7 +325,7 @@ export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry>
 	})),
 	...dashboardEntries(inputs),
 	...integrationEntries(),
-	...actionEntries(inputs.theme),
+	...actionEntries(inputs.theme, inputs.serviceNames, inputs.lastApiTrace),
 ]
 
 export const searchEntriesOf = (entries: ReadonlyArray<PaletteEntry>): ReadonlyArray<SearchEntry> =>

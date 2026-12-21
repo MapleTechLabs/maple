@@ -201,6 +201,7 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	profilesAccess:
 		isClerkAuthEnabled && !isLabMode() ? getProfilesAccess(customerOf(model.customer)) : "unknown",
 	requiresSession: isClerkAuthEnabled,
+	platform: model.shell.platform,
 })
 
 export const pageContextOf = (model: RootModel): Option.Option<NativePageContext> => {
@@ -218,6 +219,7 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 		aiCardGate: null,
 		profilesAccess: "unknown" as const,
 		requiresSession: isClerkAuthEnabled,
+		platform: model.shell.platform,
 	})
 	if (model.session._tag === "Resolving") return Option.none()
 	if (isBarePageRoute(model.route))

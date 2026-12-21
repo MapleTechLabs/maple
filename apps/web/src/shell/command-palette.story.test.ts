@@ -1,0 +1,133 @@
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
+import { MeasureCommandList } from "@maple/views/kit/Command"
+import { Effect, type Scope } from "effect"
+import { describe, it } from "vitest"
+import type { LastApiTrace } from "../platform/last-api-trace"
+import { CommandPaletteNoDeps, PaletteEvents, PaletteMessage, type PaletteProps } from "./CommandPalette"
+
+const expectPalette = <E>(steps: Effect.Effect<void, E, Scope.Scope>) =>
+	Effect.runPromise(Effect.scoped(steps))
+
+const TRACE: LastApiTrace = {
+	traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+	method: "POST",
+	path: "/internal/query-engine/execute-batch",
+	durationMs: 1420,
+	status: 200,
+}
+
+const BASE_PROPS: PaletteProps = {
+	orgId: "org_palette",
+	dashboards: [
+		{
+			id: "018f2b3c-4d5e-6f70-8192-a3b4c5d6e7f8",
+			name: "Slow queries",
+			updated_at: "2026-10-01T00:00:00Z",
+		},
+	],
+	favorites: [],
+	theme: "dark",
+	visibleFlagged: [],
+	audience: "operator",
+}
+
+const CUSTOMER_SERVICES = { data: [{ name: "checkout", count: 42 }] }
+const DOGFOOD_SERVICES = {
+	data: [
+		{ name: "maple-api", count: 120 },
+		{ name: "slow-worker", count: 10 },
+	],
+}
+
+describe("CommandPalette: inspect trace for last API request", () => {
+	it("omits the action without a trace or in a customer org, and renders link + metadata when Maple self-telemetry is present", async () => {
+		await expectPalette(
+			Effect.gen(function* () {
+				const withoutTrace = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: null,
+				})
+				withoutTrace.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				withoutTrace.expect(Locator.text("Inspect trace for last API request")).toBeAbsent()
+			}),
+		)
+
+		await expectPalette(
+			Effect.gen(function* () {
+				const customerOrg = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: TRACE,
+				})
+				customerOrg.expectMount(MeasureCommandList()).loaded("services", CUSTOMER_SERVICES)
+				customerOrg.expect(Locator.text("Inspect trace for last API request")).toBeAbsent()
+			}),
+		)
+
+		await expectPalette(
+			Effect.gen(function* () {
+				const withTrace = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: { ...TRACE, status: 503 },
+				})
+				withTrace.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				const option = HtmlLocator.role("option", { name: /Inspect trace for last API request/ })
+				withTrace.expect(option).toExist()
+				withTrace.expect(option).toHaveAttribute("href", `/traces/${TRACE.traceId}`)
+				withTrace.expect(option).toHaveText(/\/internal\/query-engine\/execute-batch/)
+				withTrace.expect(option).toHaveText(/503/)
+				withTrace.expect(option).toHaveText(/1\.42s/)
+			}),
+		)
+	})
+
+	it("finds the trace action when searching 'slow' or mixed title + endpoint tokens", async () => {
+		await expectPalette(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: TRACE,
+					initialQuery: "slow",
+				})
+				s.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				s.expect(HtmlLocator.role("option", { name: /Slow queries/ })).toExist()
+				s.expect(HtmlLocator.role("option", { name: /Inspect trace for last API request/ })).toExist()
+			}),
+		)
+
+		await expectPalette(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: TRACE,
+					initialQuery: "trace for execute batch",
+				})
+				s.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				s.expect(HtmlLocator.role("option", { name: /Inspect trace for last API request/ })).toExist()
+			}),
+		)
+	})
+
+	it("emits Navigated on keyboard pick and Closed on direct link click", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const picked = yield* Story.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: TRACE,
+				})
+				picked
+					.loaded("services", DOGFOOD_SERVICES)
+					.send(PaletteMessage.PickedEntry({ id: "action:inspect-last-api-trace" }))
+					.emitted(PaletteEvents.Navigated({ href: `/traces/${TRACE.traceId}` }))
+
+				const clicked = yield* Story.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: TRACE,
+				})
+				clicked
+					.loaded("services", DOGFOOD_SERVICES)
+					.send(PaletteMessage.ClickedEntry({ id: "action:inspect-last-api-trace" }))
+					.emitted(PaletteEvents.Closed())
+			}),
+		))
+})

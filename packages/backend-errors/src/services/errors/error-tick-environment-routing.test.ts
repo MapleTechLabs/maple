@@ -17,6 +17,7 @@ import {
 	asIssueId,
 	backdateResolution,
 	createdDbs,
+	loadIncidentsForIssue,
 	makeErrorsLayer,
 	ORG,
 	runTicksUntilCaughtUp,
@@ -615,17 +616,22 @@ describe("Error tick environment routing", () => {
 				const checkoutIssueId = asIssueId(randomUUID())
 				yield* seedIssue(checkoutIssueId, {
 					fingerprintHash: fpCheckout,
-					workflowState: "triage",
+					workflowState: "done",
 					serviceName: "checkout-api",
 					exceptionType: "TypeError",
 				})
+				yield* backdateResolution(checkoutIssueId, TICK_MS - 2 * 60 * 60 * 1000)
+				yield* setResolvedVersions(checkoutIssueId, ["v1"])
+
 				const excludedOwnerIssueId = asIssueId(randomUUID())
 				yield* seedIssue(excludedOwnerIssueId, {
 					fingerprintHash: fpExcludedOwner,
-					workflowState: "triage",
+					workflowState: "done",
 					serviceName: "noisy-cron",
 					exceptionType: "RangeError",
 				})
+				yield* backdateResolution(excludedOwnerIssueId, TICK_MS - 2 * 60 * 60 * 1000)
+				yield* setResolvedVersions(excludedOwnerIssueId, ["v1"])
 
 				yield* database.execute((db) =>
 					db.run(
@@ -673,6 +679,8 @@ describe("Error tick environment routing", () => {
 				// Open tick: noisy-worker alias is suppressed even though its surviving issue is checkout-api;
 				// payments alias notifies even though its surviving issue is noisy-cron.
 				yield* errors.runTick
+				const excludedOwnerIncidents = yield* loadIncidentsForIssue(excludedOwnerIssueId)
+				expect(Arr.map(excludedOwnerIncidents, (row) => row.reason)).toEqual(["regression"])
 				assert.lengthOf(sent, 1)
 				expect(sent[0]?.request.eventType).toBe("trigger")
 				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] RangeError in noisy-cron")

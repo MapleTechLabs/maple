@@ -338,14 +338,12 @@ export const issuePageImpl: Impl = {
 			),
 		ClickedShowEarlier: ($) => $.evolve({ isShowingEarlier: true }),
 		ChangedCommentDraft: ($, { value }) => $.evolve({ commentDraft: value }),
-		ClickedComment: ($) => {
-			const body = Str.trim($.model.commentDraft)
-			return body.length === 0 || $.model.isCommenting
+		ClickedComment: ($) =>
+			Str.trim($.model.commentDraft).length === 0 || $.model.isCommenting
 				? $.model
 				: $.evolve({ isCommenting: true }).run(
-						CommentOnIssue.make({ issueId: $.props.issueId, body }),
-					)
-		},
+						CommentOnIssue.make({ issueId: $.props.issueId, body: $.model.commentDraft }),
+					),
 		SucceededComment: ($) =>
 			$.evolve({ isCommenting: false, commentDraft: "" }).run(
 				toast("success", "Comment added"),

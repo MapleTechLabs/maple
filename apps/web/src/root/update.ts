@@ -16,6 +16,7 @@ import {
 	preloadLazyRoute,
 	publishToPage,
 	reconnectOrgCollections,
+	resetLastApiTrace,
 	restoreDashboardWidgets,
 	run,
 	saveToken,
@@ -81,7 +82,18 @@ const signedIn = (model: RootModel, maybeOrgId: RootModel["session"], entries: R
 	settle(entries)({ ...model, session: maybeOrgId })
 
 const signedOut = (model: RootModel, entries: ReadonlyArray<PageEntry>) =>
-	settle(entries)({ ...model, session: Session.SignedOut() })
+	andThen(
+		stay(
+			{
+				...model,
+				session: Session.SignedOut(),
+				shell:
+					model.shell.lastApiTrace === null ? model.shell : { ...model.shell, lastApiTrace: null },
+			},
+			model.session._tag === "SignedOut" ? [] : [run("ClearLastApiTrace", resetLastApiTrace)],
+		),
+		settle(entries),
+	)
 
 /** `useClerkAuthSettled`: a signed-out first answer waits for a refreshing session, except on public pages. */
 const appliedClerkSnapshot = (

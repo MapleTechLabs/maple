@@ -3,6 +3,7 @@ import { MapleApiV2 } from "@maple/domain/http/v2"
 import { isResignedOnUnauthorized, transformMapleApiClient } from "./api-client-transform"
 import { apiBaseUrl } from "./api-base-url"
 import { withRequestTimeout } from "./http-client"
+import { withLastApiTrace } from "./last-api-trace"
 import { withUnauthorizedResign } from "./retry-policy"
 import { Context, Effect, Layer, Option, String as Str } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
@@ -32,11 +33,14 @@ const MapleHttpClientLive = Layer.effect(
 		// The base URL is prepended here, not by HttpApiClient: its `baseUrl` is applied after this
 		// client's request mapping, so `authorize` would only ever see relative URLs.
 		const absolute = HttpClient.mapRequest(client, HttpClientRequest.prependUrl(apiBaseUrl))
-		return withUnauthorizedResign(withRequestTimeout(HttpClient.mapRequestEffect(absolute, authorize)), {
-			shouldRetry: (request) =>
-				Str.startsWith(apiBaseUrl)(request.url) && isResignedOnUnauthorized(request),
-			freshToken: bearer.freshToken,
-		})
+		return withUnauthorizedResign(
+			withLastApiTrace(withRequestTimeout(HttpClient.mapRequestEffect(absolute, authorize))),
+			{
+				shouldRetry: (request) =>
+					Str.startsWith(apiBaseUrl)(request.url) && isResignedOnUnauthorized(request),
+				freshToken: bearer.freshToken,
+			},
+		)
 	}),
 ).pipe(Layer.provide([FetchHttpClient.layer, SessionBearer.layer]))
 
