@@ -22,6 +22,7 @@ import {
 	runTicksUntilCaughtUp,
 	SCAN_FINGERPRINT,
 	scanRow,
+	seedIngestKey,
 	seedIssue,
 	setResolvedVersions,
 	TICK_MS,
@@ -448,6 +449,113 @@ describe("Error tick environment routing", () => {
 				expect(sent[0]?.request.eventType).toBe("resolve")
 				expect(sent[0]?.destinationIds).toEqual([DEST_QA])
 				expect(sent[0]?.request.ruleName).toBe("[QA] TypeError in checkout-api")
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"suppresses QA/preview environments and excluded services across open and auto-resolve notifications",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			const fpQa = "20000000000000000001"
+			const fpPreview = "20000000000000000002"
+			const fpProd = "20000000000000000003"
+			const fpNoisyService = "20000000000000000004"
+
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: fpQa,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 3,
+				}),
+				scanRow({
+					fingerprintHash: fpPreview,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 2,
+				}),
+				scanRow({
+					fingerprintHash: fpProd,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 4,
+				}),
+				scanRow({
+					fingerprintHash: fpNoisyService,
+					exceptionType: "TimeoutError",
+					serviceName: "noisy-cron",
+					serviceVersions: ["v2"],
+					count: 6,
+				}),
+			]
+
+			tickEnvironments.rows = [
+				{ fingerprintHash: fpQa, deploymentEnv: "qa", serviceVersions: ["v2"], count: 3 },
+				{
+					fingerprintHash: fpPreview,
+					deploymentEnv: "preview-pr-88",
+					serviceVersions: ["v2"],
+					count: 2,
+				},
+				{ fingerprintHash: fpProd, deploymentEnv: "production", serviceVersions: ["v2"], count: 4 },
+				{
+					fingerprintHash: fpNoisyService,
+					deploymentEnv: "production",
+					serviceVersions: ["v2"],
+					count: 6,
+				},
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIngestKey(ORG)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: true,
+							destinationIdsJson: [DEST_ALERTS],
+							environmentRoutesJson: [],
+							environmentsJson: ["production"],
+							excludeEnvironmentsJson: ["qa", "preview-*"],
+							serviceNamesJson: [],
+							excludeServiceNamesJson: ["noisy-*"],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Open tick: only checkout-api in production notifies DEST_ALERTS; qa, preview-pr-88, and noisy-cron are silenced.
+				yield* errors.runTick
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.request.eventType).toBe("trigger")
+				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(sent[0]?.destinationIds).toEqual([DEST_ALERTS])
+
+				// Auto-resolve tick: only checkout-api in production sends a resolve notification.
+				currentRows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const resolves = Arr.filter(sent, (entry) => entry.request.eventType === "resolve")
+				assert.lengthOf(resolves, 1)
+				expect(resolves[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(resolves[0]?.destinationIds).toEqual([DEST_ALERTS])
 			}).pipe(
 				Effect.provide(
 					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),

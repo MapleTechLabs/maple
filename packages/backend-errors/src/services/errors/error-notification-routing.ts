@@ -1,7 +1,21 @@
 import type { AlertDestinationId, ErrorNotificationEnvironmentRoute } from "@maple/domain/http"
 import type { StoredErrorNotificationEnvironmentRoute } from "@maple/db/tables"
-import { Array as Arr, Number as Num, Order, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, String as Str } from "effect"
 import { mergeVersions } from "./issue-versions"
+
+export interface ErrorNotificationScope {
+	readonly environments: ReadonlyArray<string>
+	readonly excludeEnvironments: ReadonlyArray<string>
+	readonly serviceNames: ReadonlyArray<string>
+	readonly excludeServiceNames: ReadonlyArray<string>
+}
+
+export const EMPTY_ERROR_NOTIFICATION_SCOPE: ErrorNotificationScope = {
+	environments: [],
+	excludeEnvironments: [],
+	serviceNames: [],
+	excludeServiceNames: [],
+}
 
 export interface ErrorEnvironmentObservation {
 	readonly deploymentEnv: string
@@ -17,6 +31,105 @@ export interface PlannedErrorNotification {
 }
 
 export const normalizeEnvKey = (env: string): string => Str.toLowerCase(Str.trim(env))
+
+/**
+ * Clean user-supplied scope patterns before persisting: trim whitespace, drop blanks,
+ * and deduplicate case-insensitively while preserving the first-seen casing.
+ */
+export const normalizeScopePatterns = (values: ReadonlyArray<string>): ReadonlyArray<string> => {
+	const seen = new Set<string>()
+	const result: Array<string> = []
+	for (const raw of values) {
+		const trimmed = Str.trim(raw)
+		const key = Str.toLowerCase(trimmed)
+		if (key === "" || seen.has(key)) continue
+		seen.add(key)
+		result.push(trimmed)
+	}
+	return result
+}
+
+/**
+ * Case-insensitive whole-value glob matcher where `*` matches any run of characters
+ * and everything else is literal. Linear-time segment scan so hostile patterns cannot backtrack.
+ */
+export const matchesScopePattern = (pattern: string, value: string): boolean => {
+	const normalizedPattern = normalizeEnvKey(pattern)
+	if (normalizedPattern === "") return false
+	const normalizedValue = normalizeEnvKey(value)
+	const segments = Str.split("*")(normalizedPattern)
+	const first = segments[0] ?? ""
+	const last = segments[Num.decrement(segments.length)] ?? ""
+	if (segments.length === 1) return normalizedValue === first
+	if (
+		!Str.startsWith(first)(normalizedValue) ||
+		normalizedValue.length < Num.sum(first.length, last.length)
+	) {
+		return false
+	}
+	const end = Num.subtract(normalizedValue.length, last.length)
+	if (!Str.endsWith(last)(normalizedValue)) return false
+	const middle = segments.slice(1, -1)
+	const reached = Arr.reduce(middle, first.length as number | undefined, (at, segment) => {
+		if (at === undefined) return undefined
+		const found = Option.map(Str.indexOf(segment)(Str.slice(at)(normalizedValue)), (offset) =>
+			Num.sum(at, offset),
+		)
+		return Option.isNone(found) || Num.sum(found.value, segment.length) > end
+			? undefined
+			: Num.sum(found.value, segment.length)
+	})
+	return reached !== undefined
+}
+
+/**
+ * Whether `serviceName` is eligible to notify under `scope`.
+ * - Empty `serviceNames` allows every service; non-empty requires a match (missing service fails closed).
+ * - `excludeServiceNames` is applied afterwards and suppresses any matching service.
+ */
+export const matchesServiceScope = (
+	serviceName: string,
+	scope: Pick<ErrorNotificationScope, "serviceNames" | "excludeServiceNames">,
+): boolean => {
+	const key = normalizeEnvKey(serviceName)
+	if (scope.serviceNames.length > 0) {
+		if (key === "") return false
+		if (!Arr.some(scope.serviceNames, (pattern) => matchesScopePattern(pattern, key))) return false
+	}
+	if (
+		key !== "" &&
+		scope.excludeServiceNames.length > 0 &&
+		Arr.some(scope.excludeServiceNames, (pattern) => matchesScopePattern(pattern, key))
+	) {
+		return false
+	}
+	return true
+}
+
+/**
+ * Whether `deploymentEnv` is eligible to notify under `scope`.
+ * - Empty `environments` allows every environment (including missing/null); non-empty requires
+ *   a matching environment (missing/null fails closed).
+ * - `excludeEnvironments` is applied afterwards and suppresses any matching environment.
+ */
+export const matchesEnvironmentScope = (
+	deploymentEnv: string | null,
+	scope: Pick<ErrorNotificationScope, "environments" | "excludeEnvironments">,
+): boolean => {
+	const key = deploymentEnv === null ? "" : normalizeEnvKey(deploymentEnv)
+	if (scope.environments.length > 0) {
+		if (key === "") return false
+		if (!Arr.some(scope.environments, (pattern) => matchesScopePattern(pattern, key))) return false
+	}
+	if (
+		key !== "" &&
+		scope.excludeEnvironments.length > 0 &&
+		Arr.some(scope.excludeEnvironments, (pattern) => matchesScopePattern(pattern, key))
+	) {
+		return false
+	}
+	return true
+}
 
 /**
  * Clean user-supplied environment routes before persisting: trim environment names,
@@ -144,11 +257,17 @@ export const deliveryKeyForErrorNotification = (
 export const planOpenErrorNotifications = (input: {
 	readonly orgId: string
 	readonly incidentId: string
+	readonly serviceName?: string | undefined
 	readonly totalCount: number
 	readonly observations: ReadonlyArray<ErrorEnvironmentObservation>
 	readonly defaultDestinationIds: ReadonlyArray<AlertDestinationId>
 	readonly environmentRoutes: ReadonlyArray<ErrorNotificationEnvironmentRoute>
+	readonly scope?: ErrorNotificationScope | undefined
 }): ReadonlyArray<PlannedErrorNotification> => {
+	const scope = input.scope ?? EMPTY_ERROR_NOTIFICATION_SCOPE
+	if (input.serviceName !== undefined && !matchesServiceScope(input.serviceName, scope)) {
+		return []
+	}
 	const merged = mergeEnvironmentObservations(input.observations, [])
 	const [single] = merged
 	const observedSum = Num.sumAll(Arr.map(merged, (obs) => obs.count))
@@ -171,8 +290,12 @@ export const planOpenErrorNotifications = (input: {
 						count: useTotalCount ? input.totalCount : obs.count,
 					}))
 
+	const inScopeTargets = Arr.filter(targets, (target) =>
+		matchesEnvironmentScope(target.deploymentEnv, scope),
+	)
+
 	return Arr.filter(
-		Arr.map(targets, (target) => ({
+		Arr.map(inScopeTargets, (target) => ({
 			deploymentEnv: target.deploymentEnv,
 			deliveryKey: deliveryKeyForErrorNotification(
 				input.orgId,
@@ -194,11 +317,17 @@ export const planOpenErrorNotifications = (input: {
 export const planResolveErrorNotifications = (input: {
 	readonly orgId: string
 	readonly incidentId: string
+	readonly serviceName?: string | undefined
 	readonly totalCount: number
 	readonly deploymentEnvs: ReadonlyArray<string>
 	readonly defaultDestinationIds: ReadonlyArray<AlertDestinationId>
 	readonly environmentRoutes: ReadonlyArray<ErrorNotificationEnvironmentRoute>
+	readonly scope?: ErrorNotificationScope | undefined
 }): ReadonlyArray<PlannedErrorNotification> => {
+	const scope = input.scope ?? EMPTY_ERROR_NOTIFICATION_SCOPE
+	if (input.serviceName !== undefined && !matchesServiceScope(input.serviceName, scope)) {
+		return []
+	}
 	const seen = new Set<string>()
 	const envs: Array<string | null> = []
 	for (const raw of input.deploymentEnvs) {
@@ -208,7 +337,9 @@ export const planResolveErrorNotifications = (input: {
 		seen.add(key)
 		envs.push(trimmed === "" ? null : trimmed)
 	}
-	const targets: ReadonlyArray<string | null> = envs.length === 0 ? [null] : envs
+	const targets: ReadonlyArray<string | null> = Arr.filter(envs.length === 0 ? [null] : envs, (env) =>
+		matchesEnvironmentScope(env, scope),
+	)
 
 	return Arr.filter(
 		Arr.map(targets, (deploymentEnv) => ({

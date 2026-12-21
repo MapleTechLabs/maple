@@ -382,6 +382,10 @@ export const ERROR_NOTIFICATION_POLICY_DEFAULTS = {
 	enabled: true,
 	destinationIdsJson: [],
 	environmentRoutesJson: [],
+	environmentsJson: [],
+	excludeEnvironmentsJson: [],
+	serviceNamesJson: [],
+	excludeServiceNamesJson: [],
 	notifyOnFirstSeen: true,
 	notifyOnRegression: true,
 	notifyOnResolve: false,
@@ -408,6 +412,22 @@ export const ErrorNotificationPolicies = PG.table("error_notification_policies",
 		environmentRoutesJson: PG.column(PG.jsonb(StoredEnvironmentRouteList), {
 			name: "environment_routes_json",
 			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.environmentRoutesJson,
+		}),
+		environmentsJson: PG.column(PG.jsonb(StringList), {
+			name: "environments_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.environmentsJson,
+		}),
+		excludeEnvironmentsJson: PG.column(PG.jsonb(StringList), {
+			name: "exclude_environments_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.excludeEnvironmentsJson,
+		}),
+		serviceNamesJson: PG.column(PG.jsonb(StringList), {
+			name: "service_names_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.serviceNamesJson,
+		}),
+		excludeServiceNamesJson: PG.column(PG.jsonb(StringList), {
+			name: "exclude_service_names_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.excludeServiceNamesJson,
 		}),
 		notifyOnFirstSeen: PG.column(PG.bool, {
 			name: "notify_on_first_seen",

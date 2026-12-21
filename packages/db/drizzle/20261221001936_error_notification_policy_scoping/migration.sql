@@ -1,0 +1,11 @@
+-- metadata
+ALTER TABLE "error_notification_policies" ADD COLUMN IF NOT EXISTS "environments_json" jsonb NOT NULL DEFAULT '[]';
+--> statement-breakpoint
+-- metadata
+ALTER TABLE "error_notification_policies" ADD COLUMN IF NOT EXISTS "exclude_environments_json" jsonb NOT NULL DEFAULT '[]';
+--> statement-breakpoint
+-- metadata
+ALTER TABLE "error_notification_policies" ADD COLUMN IF NOT EXISTS "service_names_json" jsonb NOT NULL DEFAULT '[]';
+--> statement-breakpoint
+-- metadata
+ALTER TABLE "error_notification_policies" ADD COLUMN IF NOT EXISTS "exclude_service_names_json" jsonb NOT NULL DEFAULT '[]';

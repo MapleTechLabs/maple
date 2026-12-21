@@ -38,6 +38,7 @@ import { snoozeHolds, SYSTEM_WORKFLOW_MOVES } from "@maple/domain/error-issue-li
 import { regressedColumns } from "./issue-reopen"
 import {
 	type ErrorEnvironmentObservation,
+	type ErrorNotificationScope,
 	type PlannedErrorNotification,
 	filterRegressingEnvironments,
 	mergeEnvironmentObservations,
@@ -93,6 +94,7 @@ export interface PersistErrorTickWindowInput {
 	readonly policy: ErrorNotificationPolicyRow
 	readonly destinationIds: ReadonlyArray<AlertDestinationId>
 	readonly environmentRoutes?: ReadonlyArray<ErrorNotificationEnvironmentRoute> | undefined
+	readonly notificationScope?: ErrorNotificationScope | undefined
 	readonly windowEndMs: number
 	readonly autoResolveMinutes: number
 	readonly claimToken: string
@@ -1500,10 +1502,12 @@ export const persistErrorTickWindow = (
 							const planned = planOpenErrorNotifications({
 								orgId: input.orgId,
 								incidentId: item.incidentId,
+								serviceName: item.entry.row.serviceName,
 								totalCount: item.entry.row.count,
 								observations: triggeringObservations,
 								defaultDestinationIds: input.destinationIds,
 								environmentRoutes: input.environmentRoutes ?? [],
+								scope: input.notificationScope,
 							})
 							notifications.push(
 								...buildPlannedNotificationRows(input, planned, {
@@ -1601,10 +1605,12 @@ export const persistErrorTickWindow = (
 							const planned = planResolveErrorNotifications({
 								orgId: input.orgId,
 								incidentId: incident.id,
+								serviceName: issue.serviceName,
 								totalCount: incident.occurrenceCount,
 								deploymentEnvs: incident.deploymentEnvsJson,
 								defaultDestinationIds: input.destinationIds,
 								environmentRoutes: input.environmentRoutes ?? [],
+								scope: input.notificationScope,
 							})
 							notifications.push(
 								...buildPlannedNotificationRows(input, planned, {

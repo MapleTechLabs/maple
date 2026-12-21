@@ -6,9 +6,13 @@ import {
 	ErrorNotificationPolicyUpsertRequest,
 	MAX_ERROR_NOTIFICATION_ENV_NAME_CHARS,
 	MAX_ERROR_NOTIFICATION_ENVS_PER_ROUTE,
+	MAX_ERROR_NOTIFICATION_SCOPE_ITEMS,
+	MAX_ERROR_NOTIFICATION_SCOPE_PATTERN_CHARS,
 } from "@maple/domain/http"
 import { AlertDestinationId } from "@maple/primitives"
 import { Array as Arr, Number as Num, Schema, String as Str } from "effect"
+
+export type ScopeFieldKey = "environments" | "excludeEnvironments" | "serviceNames" | "excludeServiceNames"
 
 export const EnvironmentRouteDraft = Schema.Struct({
 	id: Schema.String,
@@ -26,6 +30,10 @@ export const ErrorNotificationDraft = Schema.Struct({
 	severity: AlertSeverity,
 	destinationIds: Schema.Array(Schema.String),
 	environmentRoutes: Schema.Array(EnvironmentRouteDraft),
+	environmentsText: Schema.String,
+	excludeEnvironmentsText: Schema.String,
+	serviceNamesText: Schema.String,
+	excludeServiceNamesText: Schema.String,
 })
 export type ErrorNotificationDraft = typeof ErrorNotificationDraft.Type
 
@@ -44,6 +52,10 @@ export const draftOfNotificationPolicy = (
 		environmentsText: Arr.join(route.environments, ", "),
 		destinationIds: [...route.destinationIds],
 	})),
+	environmentsText: Arr.join(policy.environments, ", "),
+	excludeEnvironmentsText: Arr.join(policy.excludeEnvironments, ", "),
+	serviceNamesText: Arr.join(policy.serviceNames, ", "),
+	excludeServiceNamesText: Arr.join(policy.excludeServiceNames, ", "),
 })
 
 export const nextRouteId = (routes: ReadonlyArray<EnvironmentRouteDraft>): string => {
@@ -72,7 +84,37 @@ const decodeDestinationIds = Schema.decodeUnknownSync(Schema.Array(AlertDestinat
 
 export type NotificationDraftValidation =
 	| { readonly _tag: "Valid"; readonly request: ErrorNotificationPolicyUpsertRequest }
-	| { readonly _tag: "Invalid"; readonly message: string; readonly routeId?: string | undefined }
+	| {
+			readonly _tag: "Invalid"
+			readonly message: string
+			readonly routeId?: string | undefined
+			readonly field?: ScopeFieldKey | undefined
+	  }
+
+const validateScopeList = (
+	field: ScopeFieldKey,
+	label: string,
+	text: string,
+):
+	| { readonly _tag: "Ok"; readonly values: ReadonlyArray<string> }
+	| { readonly _tag: "Invalid"; readonly message: string; readonly field: ScopeFieldKey } => {
+	const values = parseEnvironmentNames(text)
+	if (values.length > MAX_ERROR_NOTIFICATION_SCOPE_ITEMS) {
+		return {
+			_tag: "Invalid",
+			message: `${label} has too many entries (max ${MAX_ERROR_NOTIFICATION_SCOPE_ITEMS}).`,
+			field,
+		}
+	}
+	if (Arr.some(values, (entry) => entry.length > MAX_ERROR_NOTIFICATION_SCOPE_PATTERN_CHARS)) {
+		return {
+			_tag: "Invalid",
+			message: `${label} has an entry longer than ${MAX_ERROR_NOTIFICATION_SCOPE_PATTERN_CHARS} characters.`,
+			field,
+		}
+	}
+	return { _tag: "Ok", values }
+}
 
 export const validateNotificationDraft = (draft: ErrorNotificationDraft): NotificationDraftValidation => {
 	const trimmedCount = Str.trim(draft.minOccurrenceCountText)
@@ -83,6 +125,23 @@ export const validateNotificationDraft = (draft: ErrorNotificationDraft): Notifi
 			message: "Minimum occurrence count must be a whole number between 1 and 100,000.",
 		}
 	}
+
+	const environmentsCheck = validateScopeList("environments", "Only environments", draft.environmentsText)
+	if (environmentsCheck._tag === "Invalid") return environmentsCheck
+	const excludeEnvironmentsCheck = validateScopeList(
+		"excludeEnvironments",
+		"Exclude environments",
+		draft.excludeEnvironmentsText,
+	)
+	if (excludeEnvironmentsCheck._tag === "Invalid") return excludeEnvironmentsCheck
+	const serviceNamesCheck = validateScopeList("serviceNames", "Only services", draft.serviceNamesText)
+	if (serviceNamesCheck._tag === "Invalid") return serviceNamesCheck
+	const excludeServiceNamesCheck = validateScopeList(
+		"excludeServiceNames",
+		"Exclude services",
+		draft.excludeServiceNamesText,
+	)
+	if (excludeServiceNamesCheck._tag === "Invalid") return excludeServiceNamesCheck
 
 	const routes: Array<ErrorNotificationEnvironmentRoute> = []
 	for (const route of draft.environmentRoutes) {
@@ -123,6 +182,10 @@ export const validateNotificationDraft = (draft: ErrorNotificationDraft): Notifi
 			enabled: draft.enabled,
 			destinationIds: decodeDestinationIds(draft.destinationIds),
 			environmentRoutes: routes,
+			environments: environmentsCheck.values,
+			excludeEnvironments: excludeEnvironmentsCheck.values,
+			serviceNames: serviceNamesCheck.values,
+			excludeServiceNames: excludeServiceNamesCheck.values,
 			notifyOnFirstSeen: draft.notifyOnFirstSeen,
 			notifyOnRegression: draft.notifyOnRegression,
 			notifyOnResolve: draft.notifyOnResolve,

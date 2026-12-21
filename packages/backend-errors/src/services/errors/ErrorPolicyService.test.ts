@@ -94,6 +94,10 @@ describe("ErrorPolicyService", () => {
 				assert.isTrue(initial.enabled)
 				assert.deepStrictEqual(initial.destinationIds, [])
 				assert.deepStrictEqual(initial.environmentRoutes, [])
+				assert.deepStrictEqual(initial.environments, [])
+				assert.deepStrictEqual(initial.excludeEnvironments, [])
+				assert.deepStrictEqual(initial.serviceNames, [])
+				assert.deepStrictEqual(initial.excludeServiceNames, [])
 				assert.isTrue(initial.notifyOnFirstSeen)
 				assert.strictEqual(initial.updatedBy, "system")
 
@@ -113,6 +117,10 @@ describe("ErrorPolicyService", () => {
 								destinationIds: [qaDestinationId, qaDestinationId],
 							}),
 						],
+						environments: [" production ", "PRODUCTION"],
+						excludeEnvironments: [" qa ", "preview-*", "QA"],
+						serviceNames: [" checkout-api ", "Checkout-API"],
+						excludeServiceNames: [" noisy-worker "],
 						notifyOnResolve: true,
 						minOccurrenceCount: 7,
 					}),
@@ -125,10 +133,30 @@ describe("ErrorPolicyService", () => {
 						destinationIds: [qaDestinationId],
 					}),
 				])
+				assert.deepStrictEqual(updated.environments, ["production"])
+				assert.deepStrictEqual(updated.excludeEnvironments, ["qa", "preview-*"])
+				assert.deepStrictEqual(updated.serviceNames, ["checkout-api"])
+				assert.deepStrictEqual(updated.excludeServiceNames, ["noisy-worker"])
 				assert.isTrue(updated.notifyOnFirstSeen)
 				assert.isTrue(updated.notifyOnResolve)
 				assert.strictEqual(updated.minOccurrenceCount, 7)
 				assert.strictEqual(updated.updatedBy, USER)
+
+				// Omitting scoping fields on a subsequent partial update preserves them; passing [] clears them.
+				const partial = yield* policies.upsertNotificationPolicy(
+					ORG,
+					USER,
+					ADMIN_ROLES,
+					new ErrorNotificationPolicyUpsertRequest({
+						excludeServiceNames: [],
+						minOccurrenceCount: 8,
+					}),
+				)
+				assert.deepStrictEqual(partial.environments, ["production"])
+				assert.deepStrictEqual(partial.excludeEnvironments, ["qa", "preview-*"])
+				assert.deepStrictEqual(partial.serviceNames, ["checkout-api"])
+				assert.deepStrictEqual(partial.excludeServiceNames, [])
+				assert.strictEqual(partial.minOccurrenceCount, 8)
 
 				const row = yield* policies.loadNotificationPolicyRow(ORG)
 				assert.isNotNull(row)
@@ -143,6 +171,20 @@ describe("ErrorPolicyService", () => {
 							destinationIds: [qaDestinationId],
 						}),
 					],
+				)
+				assert.deepStrictEqual(policies.parseNotificationScopePatterns(row?.environmentsJson), [
+					"production",
+				])
+				assert.deepStrictEqual(
+					policies.parseNotificationScopePatterns(row?.excludeEnvironmentsJson),
+					["qa", "preview-*"],
+				)
+				assert.deepStrictEqual(policies.parseNotificationScopePatterns(row?.serviceNamesJson), [
+					"checkout-api",
+				])
+				assert.deepStrictEqual(
+					policies.parseNotificationScopePatterns(row?.excludeServiceNamesJson),
+					[],
 				)
 			}).pipe(Effect.provide(makeLayer()))
 
