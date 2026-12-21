@@ -10,13 +10,15 @@ import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { AlertDestinationRows, RecentServiceNames, RetrieveSlo } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { SaveSlo, TrackSloCreated } from "./messages"
+import { RetryServices, SaveSlo, TrackSloCreated } from "./messages"
 import { ENTRY_MODEL, SloFormDef, type SloFormModel, sloFormImpl } from "./SloFormPage"
 
 /** What each read answers; a missing one never answers (still loading). */
 export type SloFormAnswers = Readonly<{
 	existing?: Effect.Effect<V2Slo, LoadFailure>
 	services?: ReadonlyArray<string>
+	/** The services read fails with this instead. */
+	servicesFailure?: LoadFailure
 	destinations?: ReadonlyArray<AlertDestinationRow>
 	/** The session's grants; with none the viewer holds every permission (no session). */
 	grants?: ReadonlyArray<Policy.Permission> | null
@@ -28,7 +30,11 @@ const fixtureData = (answers: SloFormAnswers) =>
 	Layer.mergeAll(
 		RetrieveSlo.toLayer(() => answers.existing ?? Effect.never),
 		RecentServiceNames.toLayer(() =>
-			answers.services === undefined ? Effect.never : Effect.succeed(answers.services),
+			answers.servicesFailure !== undefined
+				? Effect.fail(answers.servicesFailure)
+				: answers.services === undefined
+					? Effect.never
+					: Effect.succeed(answers.services),
 		),
 		AlertDestinationRows.toLayer(() =>
 			answers.destinations === undefined ? Stream.never : Stream.make(answers.destinations),
@@ -38,6 +44,7 @@ const fixtureData = (answers: SloFormAnswers) =>
 				? Effect.never
 				: Effect.succeed(answers.grants),
 		),
+		RetryServices.toLayer(() => Effect.void),
 		SaveSlo.toLayer(() => Effect.never),
 		TrackSloCreated.toLayer(() => Effect.void),
 	)
