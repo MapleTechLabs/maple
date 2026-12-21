@@ -5,6 +5,7 @@ import { countLabel, formatDuration } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { SubtleSeparator } from "@maple/views/kit/Display"
 import { Heading } from "@maple/views/kit/Heading"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { FillRule } from "@maple/views/kit/Rule"
@@ -226,7 +227,7 @@ export const UserBlock = (h: H, host: BodyHost, user: UserRow, timeZone: string,
 	])
 
 const Chevron = (h: H, isOpen: boolean, className: string) =>
-	Icon(h, isOpen ? "ChevronDownIcon" : "ChevronRightIcon", { size: 12, className })
+	DisclosureChevron(h, { isOpen, size: 12, className })
 
 const systemCoverage = (calls: number, turnCalls: number): string =>
 	calls >= turnCalls

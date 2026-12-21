@@ -72,7 +72,7 @@ export const copyIndicatorCopiedStyles = "text-severity-info"
 
 export const copyIndicatorErrorStyles = "text-destructive-foreground"
 
-export const copyLabelStyles = "relative grid"
+export const copyLabelStyles = "relative grid justify-items-start"
 
 export const copyButtonStyles =
 	"group/copy text-muted-foreground hover:text-foreground active:text-foreground"

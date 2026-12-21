@@ -233,7 +233,10 @@
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	box-shadow: 0 0 0 10px var(--background);
+	/* Covers the index padding above it too, where scrolled links would show. */
+	box-shadow:
+		0 0 0 10px var(--background),
+		0 -14px 0 10px var(--background);
 	display: flex;
 	align-items: center;
 	gap: 8px;

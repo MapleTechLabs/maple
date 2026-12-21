@@ -12,6 +12,7 @@ import type { LogChip, LogRowView, PinnedCell } from "./log-row-view"
 import { CHIP_CLASS, CHIP_KEY_TONE_CLASSES, CHIP_TONE_CLASSES } from "./styles.helpers"
 import type { Density } from "./viewer"
 import type { AttributesPanelEvents } from "../attributes/AttributesPanel"
+import { DisclosureChevron } from "../DisclosureChevron"
 import { Icon } from "../Icon"
 import { styleText } from "../style-text"
 import { timestampTrigger } from "../TooltipTrigger"
@@ -307,12 +308,7 @@ export const LogRow = <M>(
 						})
 						.on("click", events.clickedExpand(index))
 						.on("keydown", ownKeys)
-						.children(
-							Icon(h, "ChevronRightIcon", {
-								size: 12,
-								className: cn("transition-transform", state.isExpanded && "rotate-90"),
-							}),
-						),
+						.children(DisclosureChevron(h, { isOpen: state.isExpanded, size: 12 })),
 					h.time
 						.attrs({
 							class: "shrink-0 w-24 text-foreground-soft tabular-nums",

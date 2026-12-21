@@ -19,7 +19,8 @@ import { Number as Num, Array as Arr } from "effect"
 import { buildSessionAxis, type SessionAxis } from "../model/kit/session-axis"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { ErrorChip } from "../Marks"
-import { DisclosureChevron, openSpan } from "./Kit"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
+import { openSpan } from "./Kit"
 import { SessionMessage as Msg } from "./messages"
 
 type H = Html.H<Msg>

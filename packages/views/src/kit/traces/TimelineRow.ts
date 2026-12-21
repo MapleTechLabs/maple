@@ -10,6 +10,7 @@ import type { Bar } from "../../traces/timeline/layout"
 import { DEPTH_INDENT, ROW_HEIGHT } from "../../traces/trace-timeline-types"
 import { hstackClass } from "../stack.helpers"
 import { typographyClass } from "../typography.helpers"
+import { DisclosureChevron } from "../DisclosureChevron"
 import { Icon } from "../Icon"
 import { IconButton } from "../IconButton"
 import { styleText } from "../style-text"
@@ -150,7 +151,7 @@ const LabelCell = <M>(
 							variant: "ghost-muted",
 							className: "pointer-coarse:after:hidden",
 						},
-						[Icon(h, bar.isCollapsed ? "ChevronRightIcon" : "ChevronDownIcon", { size: 12 })],
+						[DisclosureChevron(h, { isOpen: !bar.isCollapsed, size: 12 })],
 					)
 						.attrs({
 							tabindex: "-1",

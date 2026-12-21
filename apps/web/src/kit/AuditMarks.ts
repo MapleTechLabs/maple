@@ -2,6 +2,7 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { type DayClock, dayLabel } from "./day-label"
 
@@ -12,10 +13,7 @@ export { prettyJson } from "./json-block"
 
 /** The chevron at the start of a row that opens in place: right when closed, down when open. */
 export const ExpandChevron = <M>(h: Html.H<M>, isExpanded: boolean) =>
-	Icon(h, "ChevronRightIcon", {
-		size: 12,
-		className: cn("text-foreground-subtle shrink-0 transition-transform", isExpanded && "rotate-90"),
-	})
+	DisclosureChevron(h, { isOpen: isExpanded, size: 12, className: "text-foreground-subtle" })
 
 /** The mark on an audit entry that did not go through: a crossed circle and what happened ("Denied", "Failed"). */
 export const RefusedBadge = <M>(h: Html.H<M>, label: string) =>

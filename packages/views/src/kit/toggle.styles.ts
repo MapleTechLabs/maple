@@ -41,9 +41,8 @@ export const toggleVariants = variants(
 				 * variant is only meaningful with a track behind it.
 				 */
 				segment: cn(
-					// One step tighter than the track's radius, so the pill nests inside
-					// the frame instead of tracing the same curve as it.
-					"rounded-md border-transparent bg-transparent font-normal text-muted-foreground shadow-none active:scale-100!",
+					// Concentric with the track: its 8px less the 1px border and 2px padding.
+					"rounded-md-inset border-transparent bg-transparent font-normal text-muted-foreground shadow-none active:scale-100!",
 					// Hover tints the label, not the surface: a background on hover
 					// competes with the selected pill sitting right next to it.
 					"hover:bg-transparent active:bg-transparent hover:text-foreground active:text-foreground",
