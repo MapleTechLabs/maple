@@ -7,6 +7,13 @@
 # has had time to catch yet.
 minimumReleaseAge = 0
 
+# Link packages from bun's shared global store instead of copying them into
+# every checkout: a worktree's node_modules drops from ~110k files to ~60k,
+# which keeps fseventsd and Spotlight from churning when agents create and
+# delete worktrees. Patched dependencies still install locally. To author a
+# new patch with `bun patch`, set this to false first.
+globalStore = true
+
 [test]
 # Vitest suites fail fast under `bun test`; see scripts/bun-test-guard.ts.
 preload = ["./scripts/bun-test-guard.ts"]
