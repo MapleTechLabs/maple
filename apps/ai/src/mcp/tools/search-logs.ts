@@ -35,7 +35,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 		name: "search_logs",
 		title: "Search Logs",
 		description:
-			"Individual log entries, newest first, filtered by service, environment, severity, body text, trace, span, event name, or any log or resource attribute (attribute_filters: k8s.pod.name, host.name, http.route). An entry that is an OTel event (a named, structured occurrence such as a checkout or a feature flag evaluation, sent with an event name) carries `eventName` and is shown with `event=<name>`; an ordinary log carries none. The name is read from the record itself, so entries of any age have it. Cause-bearing attributes (log.error, error.*, exception.*) are shown under each entry; include_attributes shows the whole record. When the match is too large to read, use mine_log_patterns instead. inspect_trace shows the full trace behind an entry.",
+			"Individual log entries, newest first, filtered by service, environment, severity, body text, trace, span, event name, or any log or resource attribute (attribute_filters: k8s.pod.name, host.name, http.route). An entry that is an OTel event (a named, structured occurrence such as a checkout or a feature flag evaluation, sent with an event name) carries `eventName` and is shown with `event=<name>`; an ordinary log carries none. The name is read from the record itself, so entries of any age have it. Cause-bearing attributes (log.error, error.*, exception.*) are shown under each entry; include_attributes shows the whole record. When the match is too large to read, use mine_log_patterns instead. inspect_trace shows the full trace behind an entry. Freshly ingested logs take ~30s to appear.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),

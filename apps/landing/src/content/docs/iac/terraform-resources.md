@@ -126,15 +126,15 @@ resource "maple_uptime_monitor" "nightly_backup" {
 }
 ```
 
-| Argument           | Type         | Notes                                                                           |
-| ------------------ | ------------ | ------------------------------------------------------------------------------- |
-| `name`             | string       | Required                                                                        |
-| `config`           | JSON         | Required. `type` is `http`, `tcp`, `dns`, `multistep` or `heartbeat`; see below |
-| `interval_seconds` | number       | **default**. 30 to 3600                                                         |
-| `failures_to_down` | number       | **default**. 1 to 10                                                            |
-| `service_name`     | string       | Attach the monitor to a service                                                 |
-| `enabled`          | bool         | **default** `true`                                                              |
-| `destination_ids`  | list(string) | Notified when the monitor goes down or recovers                                 |
+| Argument           | Type         | Notes                                                                                                            |
+| ------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `name`             | string       | Required                                                                                                         |
+| `config`           | JSON         | Required. `type` is `http`, `tcp`, `dns`, `multistep` or `heartbeat`; see below                                  |
+| `interval_seconds` | number       | **default**. 30 to 3600                                                                                          |
+| `failures_to_down` | number       | **default**. 1 to 10                                                                                             |
+| `service_name`     | string       | Attach the monitor to a service                                                                                  |
+| `enabled`          | bool         | **default** `true`                                                                                               |
+| `destination_ids`  | list(string) | Notified when the monitor goes down or recovers; empty still opens inbox incidents without sending notifications |
 
 | `config.type` | Fields                                                                                                           |
 | ------------- | ---------------------------------------------------------------------------------------------------------------- |
