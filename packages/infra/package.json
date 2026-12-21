@@ -13,7 +13,7 @@
 		"./dev-urls": "./src/dev-urls.ts",
 		"./env": "./src/env.ts",
 		"./isolate-age": "./src/cloudflare/isolate-age.ts",
-		"./ingest-role-membership": "./src/planetscale/ingest-role-membership.ts",
+		"./role-membership": "./src/planetscale/role-membership.ts",
 		"./profile": "./src/profile.ts",
 		"./r2-credentials": "./src/cloudflare/r2-credentials.ts",
 		"./secret": "./src/secret.ts",

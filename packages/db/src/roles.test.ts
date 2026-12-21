@@ -9,7 +9,11 @@ import {
 	type DbAccess,
 	INGEST_GATEWAY_GRANTS,
 	INGEST_GATEWAY_ROLE,
-	ingestRoleMembershipSql,
+	POLLERS_GRANTS,
+	POLLERS_ROLE,
+	roleMembershipSql,
+	type TableGrant,
+	type TablePrivilege,
 } from "./roles"
 
 // The real schema, migrated as the owner; each check runs as a login holding only the given roles.
@@ -29,7 +33,9 @@ beforeAll(async () => {
 	await pg.exec("CREATE ROLE login_owner NOLOGIN IN ROLE postgres")
 	// The gateway's login: no built-in role, then the deploy's membership grant.
 	await pg.exec("CREATE ROLE login_ingest NOLOGIN")
-	await pg.exec(ingestRoleMembershipSql("login_ingest"))
+	await pg.exec(roleMembershipSql(INGEST_GATEWAY_ROLE, "login_ingest"))
+	await pg.exec("CREATE ROLE login_pollers NOLOGIN")
+	await pg.exec(roleMembershipSql(POLLERS_ROLE, "login_pollers"))
 }, 120_000)
 
 afterAll(() => pg.close())
@@ -151,27 +157,46 @@ const outsideTheGateway = [
 	"CREATE TABLE public.injected (id int)",
 ]
 
+const pollersStatements = [
+	// Per-org advisory locks, and the raw page the secret reseal reads and writes.
+	"SELECT pg_advisory_xact_lock(hashtext('o'), hashtext('sources'))",
+	"SELECT pg_advisory_xact_lock_shared(hashtext('org_billing_links'))",
+	"SELECT jsonb_build_array(org_id, id)::text FROM alert_destinations WHERE NOT starts_with(secret_ciphertext, 'x') ORDER BY org_id LIMIT 1",
+	"UPDATE alert_destinations SET secret_ciphertext = 'x' WHERE (org_id, id) = ('o', 'x') RETURNING 1 AS written",
+	// `sources` rows are cleared through foreign keys on tables that reference it.
+	"INSERT INTO sources (id, org_id, name, platform, kind, created_at, updated_at) VALUES ('s', 'o', 'n', 'aws', 'integration', now(), now()) ON CONFLICT DO NOTHING; DELETE FROM sources WHERE id = 's'",
+	// Its checks cascade from here; the pollers hold nothing on them.
+	"DELETE FROM scrape_targets WHERE id = 'x'",
+]
+
 const PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"]
 
+/** Every table-wide privilege `role` holds in the schema, sorted. */
+const heldPrivileges = async (role: string) => {
+	const result = await pg.query<{ grant: string }>(
+		`SELECT t.tablename || ' ' || p.privilege AS grant
+		 FROM pg_tables t CROSS JOIN unnest($1::text[]) AS p(privilege)
+		 WHERE t.schemaname = 'public'
+		   AND has_table_privilege($2, format('public.%I', t.tablename), p.privilege)`,
+		[PRIVILEGES, role],
+	)
+	return Arr.sort(
+		Arr.map(result.rows, (row) => row.grant),
+		Order.String,
+	)
+}
+
+const listedPrivileges = (grants: ReadonlyArray<TableGrant>) =>
+	Arr.sort(
+		Arr.flatMap(grants, ({ table, privileges }) =>
+			Arr.map(privileges, (privilege) => `${table.name} ${privilege}`),
+		),
+		Order.String,
+	)
+
 it("ingest gateway role", async () => {
-	{
-		// holds exactly the grants the gateway's tables list, on every table in the schema
-		const result = await pg.query<{ grant: string }>(
-			`SELECT t.tablename || ' ' || p.privilege AS grant
-			 FROM pg_tables t CROSS JOIN unnest($1::text[]) AS p(privilege)
-			 WHERE t.schemaname = 'public'
-			   AND has_table_privilege($2, format('public.%I', t.tablename), p.privilege)
-			 ORDER BY 1`,
-			[PRIVILEGES, INGEST_GATEWAY_ROLE],
-		)
-		const expected = Arr.sort(
-			Arr.flatMap(INGEST_GATEWAY_GRANTS, ({ table, privileges }) =>
-				Arr.map(privileges, (privilege) => `${table.name} ${privilege}`),
-			),
-			Order.String,
-		)
-		expect(Arr.map(result.rows, (row) => row.grant)).toEqual(expected)
-	}
+	// holds exactly the grants the gateway's tables list, on every table in the schema
+	expect(await heldPrivileges(INGEST_GATEWAY_ROLE)).toEqual(listedPrivileges(INGEST_GATEWAY_GRANTS))
 	{
 		// holds column-scoped UPDATE grants on exactly the listed health columns
 		const result = await pg.query<{ grant: string }>(
@@ -209,20 +234,59 @@ it("ingest gateway role", async () => {
 
 	// finds the login's role when the connection username carries a branch suffix
 	await pg.exec("CREATE ROLE login_suffixed NOLOGIN")
-	await pg.exec(ingestRoleMembershipSql("login_suffixed.branch123"))
+	await pg.exec(roleMembershipSql(INGEST_GATEWAY_ROLE, "login_suffixed.branch123"))
 	expect(await runAs("login_suffixed", "SELECT count(*) FROM org_ingest_keys")).toBe("ok")
 
 	// grants as `postgres` when the admin login is only a member of it, as on the hosted branch
 	await pg.exec("CREATE ROLE admin_member NOLOGIN IN ROLE postgres; CREATE ROLE login_hosted NOLOGIN")
 	await pg.exec("BEGIN; SET LOCAL ROLE admin_member")
-	await pg.exec(ingestRoleMembershipSql("login_hosted"))
+	await pg.exec(roleMembershipSql(INGEST_GATEWAY_ROLE, "login_hosted"))
 	await pg.exec("COMMIT")
 	expect(await runAs("login_hosted", "UPDATE sources SET last_used_at = now() WHERE id = 'x'")).toBe("ok")
 
 	// refuses to grant the role to a login that still reads every table
-	await expect(pg.exec(ingestRoleMembershipSql(loginFor.readWrite))).rejects.toThrow(
+	await expect(pg.exec(roleMembershipSql(INGEST_GATEWAY_ROLE, loginFor.readWrite))).rejects.toThrow(
 		"still inherits pg_read_all_data or pg_write_all_data",
 	)
+})
+
+it("pollers role", async () => {
+	// holds exactly the listed grants, on every table in the schema
+	expect(await heldPrivileges(POLLERS_ROLE)).toEqual(listedPrivileges(POLLERS_GRANTS))
+
+	const tables = await pg.query<{ name: string; column: string }>(
+		`SELECT c.table_name AS name, min(c.column_name) AS column
+		 FROM information_schema.columns c JOIN pg_tables t ON t.tablename = c.table_name
+		 WHERE t.schemaname = 'public' AND c.table_schema = 'public' AND c.is_generated = 'NEVER'
+		 GROUP BY 1`,
+	)
+	expect(tables.rows.length).toBeGreaterThan(POLLERS_GRANTS.length)
+	// One statement of each kind on every table: allowed where the privilege is listed, else denied.
+	const granted = new Set(listedPrivileges(POLLERS_GRANTS))
+	const mismatches: Array<string> = []
+	for (const { name, column } of tables.rows) {
+		const kinds: ReadonlyArray<readonly [TablePrivilege, string]> = [
+			["SELECT", `SELECT count(*) FROM "${name}"`],
+			["INSERT", `INSERT INTO "${name}" SELECT * FROM "${name}" WHERE false`],
+			["UPDATE", `UPDATE "${name}" SET "${column}" = "${column}" WHERE false`],
+			["UPDATE", `SELECT 1 FROM "${name}" WHERE false FOR UPDATE`],
+			["UPDATE", `SELECT 1 FROM "${name}" WHERE false FOR SHARE`],
+			["DELETE", `DELETE FROM "${name}" WHERE false`],
+		]
+		for (const [privilege, statement] of kinds) {
+			const expected = granted.has(`${name} ${privilege}`) ? "ok" : "denied"
+			if ((await runAs("login_pollers", statement)) !== expected) mismatches.push(statement)
+		}
+	}
+	expect(mismatches).toEqual([])
+
+	// allows the statement shapes a table grant alone does not show
+	for (const statement of pollersStatements) {
+		expect(await runAs("login_pollers", statement), statement).toBe("ok")
+	}
+	for (const statement of [...ddl, "TRUNCATE org_onboarding_state"]) {
+		expect(await runAs("login_pollers", statement), statement).toBe("denied")
+	}
 })
 
 describe("cookieless visit claim", () => {

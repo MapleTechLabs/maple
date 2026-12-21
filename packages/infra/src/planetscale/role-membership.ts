@@ -1,6 +1,6 @@
-// Grants the ingest gateway's login its group role on a hosted Postgres branch, at deploy time.
-// The hosted roles API only lets a login inherit built-in roles, so membership in `maple_ingest`
-// (created by a migration) is a GRANT run as a short-lived admin login, the way migrations run.
+// Grants a service's login its group role on a hosted Postgres branch, at deploy time. The hosted
+// roles API only lets a login inherit built-in roles, so membership in a role a migration creates
+// (`maple_ingest`, `maple_pollers`) is a GRANT run as a short-lived admin login, the way migrations run.
 import { type SqlExecutor, withPgExecutor } from "@alchemy.run/sql/Migrations"
 import { stripSslQueryParams } from "@alchemy.run/sql/PostgresDriver"
 import * as planetscale from "@distilled.cloud/planetscale"
@@ -14,44 +14,47 @@ import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 
-/** The membership grant failed: the deploy stops before the gateway switches logins. */
-export class IngestRoleGrantError extends Schema.TaggedError<IngestRoleGrantError>()(
-	"@maple/infra/IngestRoleGrantError",
+/** The membership grant failed: the deploy stops before the service switches logins. */
+export class DbRoleGrantError extends Schema.TaggedError<DbRoleGrantError>()(
+	"@maple/infra/DbRoleGrantError",
 	{ message: Schema.String, login: Schema.String, cause: Schema.Defect() },
 ) {}
 
 /** Seconds the admin login lives if its delete is lost. */
 const ADMIN_LOGIN_TTL_SECONDS = 600
 
-export interface IngestRoleMembershipProps {
+export interface DbRoleMembershipProps {
 	/** The hosted database's name. */
 	database: string
 	/** The branch the login and the migrated group role live on. */
 	branch: string
-	/** The login's id; echoed so the gateway's env orders it after this grant. */
+	/** The migrated group role to grant. */
+	groupRole: string
+	/** The login's id; echoed so what uses the login orders after this grant. */
 	loginId: string
 	/** The login's Postgres role name. */
 	login: string
-	/** The login's connection URL; echoed so the gateway's secret is written only after the grant. */
+	/** The login's connection URL; echoed so a secret made from it is written only after the grant. */
 	url: Redacted.Redacted
 }
 
-export interface IngestRoleMembershipAttributes {
+export interface DbRoleMembershipAttributes {
 	loginId: string
 	login: string
 	groupRole: string
 	url: Redacted.Redacted
 }
 
-export type IngestRoleMembership = Resource<
+export type DbRoleMembership = Resource<
 	"Maple.IngestRoleMembership",
-	IngestRoleMembershipProps,
-	IngestRoleMembershipAttributes,
+	DbRoleMembershipProps,
+	DbRoleMembershipAttributes,
 	never,
 	MapleDbProviders
 >
 
-export const IngestRoleMembership = Resource<IngestRoleMembership>("Maple.IngestRoleMembership")
+/** The type id predates the pollers' role; deployed state is keyed by it. */
+export const DbRoleMembership = Resource<DbRoleMembership>("Maple.IngestRoleMembership")
 
 /** A verified-TLS session as an admin login that is deleted when `use` ends. */
 const withAdminSession = <A, E, R>(
@@ -97,9 +100,8 @@ const withAdminSession = <A, E, R>(
 				),
 	)
 
-export interface IngestRoleMembershipConfig {
-	readonly groupRole: string
-	readonly grantSql: (login: string) => string
+export interface DbRoleMembershipConfig {
+	readonly grantSql: (groupRole: string, login: string) => string
 }
 
 export type AdminQueryRunner<E = never, R = never> = <A, E2>(
@@ -123,23 +125,23 @@ const defaultAdminQueryRunner: AdminQueryRunner<DefaultAdminSessionError, Defaul
 	})
 
 const grant = <E, R>(
-	props: IngestRoleMembershipProps,
-	config: IngestRoleMembershipConfig,
+	props: DbRoleMembershipProps,
+	config: DbRoleMembershipConfig,
 	runAdminQuery: AdminQueryRunner<E, R>,
 ) =>
 	runAdminQuery({ database: props.database, branch: props.branch }, (executor) =>
-		executor.query(config.grantSql(props.login)),
+		executor.query(config.grantSql(props.groupRole, props.login)),
 	).pipe(
 		Effect.mapBoth({
 			onSuccess: () => ({
 				loginId: props.loginId,
 				login: props.login,
-				groupRole: config.groupRole,
+				groupRole: props.groupRole,
 				url: props.url,
 			}),
 			onFailure: (cause) =>
-				new IngestRoleGrantError({
-					message: `could not grant ${config.groupRole} to the ingest login`,
+				new DbRoleGrantError({
+					message: `could not grant ${props.groupRole} to its login`,
 					login: props.login,
 					cause,
 				}),
@@ -151,24 +153,23 @@ const grant = <E, R>(
  * Cast both sides to `text` so Postgres deduces one parameter type for `$1` across
  * `pg_roles.rolname` (`name`) and `split_part` (`text`).
  */
-export const INGEST_ROLE_MEMBERSHIP_CHECK_SQL = `SELECT pg_has_role(rolname, $2::text, 'MEMBER') AS is_member FROM pg_roles
+export const ROLE_MEMBERSHIP_CHECK_SQL = `SELECT pg_has_role(rolname, $2::text, 'MEMBER') AS is_member FROM pg_roles
 WHERE rolname::text IN ($1::text, split_part($1::text, '.', 1))
 ORDER BY rolname::text = $1::text DESC LIMIT 1`
 
 const checkMembership = <E, R>(
-	olds: IngestRoleMembershipProps,
-	output: IngestRoleMembershipAttributes,
-	config: IngestRoleMembershipConfig,
+	olds: DbRoleMembershipProps,
+	output: DbRoleMembershipAttributes,
 	runAdminQuery: AdminQueryRunner<E, R>,
 ) =>
 	runAdminQuery({ database: olds.database, branch: olds.branch }, (executor) =>
-		executor.query(INGEST_ROLE_MEMBERSHIP_CHECK_SQL, [output.login, config.groupRole]),
+		executor.query(ROLE_MEMBERSHIP_CHECK_SQL, [output.login, output.groupRole]),
 	).pipe(
 		Effect.mapBoth({
 			onSuccess: (rows) => rows[0]?.["is_member"] === true,
 			onFailure: (cause) =>
-				new IngestRoleGrantError({
-					message: `could not verify ${config.groupRole} membership for the ingest login`,
+				new DbRoleGrantError({
+					message: `could not verify ${output.groupRole} membership for its login`,
 					login: output.login,
 					cause,
 				}),
@@ -176,11 +177,11 @@ const checkMembership = <E, R>(
 	)
 
 /** Provider factory with an injectable admin query runner (used directly by tests). */
-export const IngestRoleMembershipProviderWith = <E, R>(
-	config: IngestRoleMembershipConfig,
+export const DbRoleMembershipProviderWith = <E, R>(
+	config: DbRoleMembershipConfig,
 	runAdminQuery: AdminQueryRunner<E, R>,
 ) =>
-	Provider.succeed(IngestRoleMembership, {
+	Provider.succeed(DbRoleMembership, {
 		// Nothing to delete on nuke; the login goes with its own role resource.
 		nuke: { skip: true },
 		diff: Effect.fn(function* ({ news, olds, output }) {
@@ -195,15 +196,17 @@ export const IngestRoleMembershipProviderWith = <E, R>(
 				Redacted.value(news.url) === Redacted.value(olds.url)
 			if (!same) return { action: "update" } as const
 			if (output === undefined) return undefined
+			// From the output: state written before `groupRole` was a prop has it only there.
+			if (news.groupRole !== output.groupRole) return { action: "update" } as const
 			// Alchemy does not call `read` on a converged resource during normal deploys, so
 			// verify live membership here to repair out-of-band revocations. Operational errors
-			// propagate as IngestRoleGrantError instead of being misclassified as missing grants.
-			const isMember = yield* checkMembership(olds, output, config, runAdminQuery)
+			// propagate as DbRoleGrantError instead of being misclassified as missing grants.
+			const isMember = yield* checkMembership(olds, output, runAdminQuery)
 			return isMember ? undefined : ({ action: "update" } as const)
 		}),
 		read: Effect.fn(function* ({ olds, output }) {
 			if (output === undefined || olds === undefined) return undefined
-			const isMember = yield* checkMembership(olds, output, config, runAdminQuery)
+			const isMember = yield* checkMembership(olds, output, runAdminQuery)
 			return isMember ? output : undefined
 		}),
 		reconcile: Effect.fn(function* ({ news }) {
@@ -213,13 +216,13 @@ export const IngestRoleMembershipProviderWith = <E, R>(
 		delete: () => Effect.void,
 	})
 
-export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig) =>
-	IngestRoleMembershipProviderWith(config, defaultAdminQueryRunner)
+export const DbRoleMembershipProvider = (config: DbRoleMembershipConfig) =>
+	DbRoleMembershipProviderWith(config, defaultAdminQueryRunner)
 
 export class MapleDbProviders extends Provider.ProviderCollection<MapleDbProviders>()("MapleDb") {}
 
 /** Needs the hosted database's credentials and HTTP client, which its own providers layer exports. */
-export const mapleDbProviders = (config: IngestRoleMembershipConfig) =>
-	Layer.effect(MapleDbProviders, Provider.collection([IngestRoleMembership])).pipe(
-		Layer.provide(IngestRoleMembershipProvider(config)),
+export const mapleDbProviders = (config: DbRoleMembershipConfig) =>
+	Layer.effect(MapleDbProviders, Provider.collection([DbRoleMembership])).pipe(
+		Layer.provide(DbRoleMembershipProvider(config)),
 	)

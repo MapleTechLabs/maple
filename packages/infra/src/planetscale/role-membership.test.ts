@@ -15,12 +15,12 @@ import { PlatformServices } from "alchemy/Util/PlatformServices"
 import { Effect, Exit, Layer, Redacted, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import {
-	IngestRoleGrantError,
-	IngestRoleMembership,
-	IngestRoleMembershipProviderWith,
+	DbRoleGrantError,
+	DbRoleMembership,
+	DbRoleMembershipProviderWith,
 	MapleDbProviders,
 	type AdminQueryRunner,
-} from "./ingest-role-membership.ts"
+} from "./role-membership.ts"
 
 const testRuntime = (state: Layer.Layer<State.State>) =>
 	Layer.mergeAll(
@@ -35,8 +35,7 @@ const testRuntime = (state: Layer.Layer<State.State>) =>
 	).pipe(Layer.provideMerge(PlatformServices))
 
 const config = {
-	groupRole: "maple_ingest",
-	grantSql: (login: string) => `GRANT maple_ingest TO "${login}"`,
+	grantSql: (groupRole: string, login: string) => `GRANT ${groupRole} TO "${login}"`,
 }
 
 it.live(
@@ -68,22 +67,22 @@ it.live(
 					},
 				})
 
-			const providers = Layer.effect(
-				MapleDbProviders,
-				Provider.collection([IngestRoleMembership]),
-			).pipe(Layer.provide(IngestRoleMembershipProviderWith(config, runAdminQuery)))
+			const providers = Layer.effect(MapleDbProviders, Provider.collection([DbRoleMembership])).pipe(
+				Layer.provide(DbRoleMembershipProviderWith(config, runAdminQuery)),
+			)
 
 			const state = State.inMemoryState()
 			const runtime = testRuntime(state)
 
-			const deployOnce = () =>
+			const deployOnce = (groupRole = "maple_ingest") =>
 				Deploy.deploy({
 					stage: "test",
 					stack: Stack.make({ name: "ingest-membership-test", providers, state })(
 						Effect.gen(function* () {
-							const membership = yield* IngestRoleMembership("ingest-gateway-membership", {
+							const membership = yield* DbRoleMembership("ingest-gateway-membership", {
 								database: "maple",
 								branch: "main",
+								groupRole,
 								loginId: "role_1",
 								login: "ingest_login_1",
 								url: Redacted.make("postgresql://ingest_login_1:pw@host:5432/postgres"),
@@ -110,10 +109,19 @@ it.live(
 			expect(grants).toHaveLength(2)
 			expect(isMember).toBe(true)
 
-			// 4. Operational failure during verification surfaces as IngestRoleGrantError (not silently swallowed).
+			// 4. A different group role is granted without waiting for the membership check.
+			const switched = yield* deployOnce("maple_pollers")
+			expect(switched.groupRole).toBe("maple_pollers")
+			expect(grants).toEqual([
+				'GRANT maple_ingest TO "ingest_login_1"',
+				'GRANT maple_ingest TO "ingest_login_1"',
+				'GRANT maple_pollers TO "ingest_login_1"',
+			])
+
+			// 5. Operational failure during verification surfaces as DbRoleGrantError (not silently swallowed).
 			failChecks = true
-			const failed = yield* Effect.exit(deployOnce())
+			const failed = yield* Effect.exit(deployOnce("maple_pollers"))
 			expect(Exit.isFailure(failed)).toBe(true)
-			expect(String(failed)).toContain(IngestRoleGrantError.name)
+			expect(String(failed)).toContain(DbRoleGrantError.name)
 		}),
 )

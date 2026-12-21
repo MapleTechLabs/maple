@@ -374,6 +374,7 @@
         "@maple-dev/effect-sdk": "workspace:*",
         "@maple/backend-testing": "workspace:*",
         "@types/node": "catalog:tooling",
+        "oxc-parser": "0.163.0",
         "typescript": "catalog:tooling",
         "vitest": "catalog:",
       },

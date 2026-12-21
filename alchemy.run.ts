@@ -43,9 +43,9 @@ import {
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
-import { DB_ACCESS_ROLES, INGEST_GATEWAY_ROLE, ingestRoleMembershipSql } from "@maple/db/roles"
+import { DB_ACCESS_ROLES, INGEST_GATEWAY_ROLE, POLLERS_ROLE, roleMembershipSql } from "@maple/db/roles"
 import { INGEST_APPEND_TOKEN } from "@maple/domain/tinybird/ingest-token"
-import { IngestRoleMembership, mapleDbProviders } from "@maple/infra/ingest-role-membership"
+import { DbRoleMembership, mapleDbProviders } from "@maple/infra/role-membership"
 import { deployedDomains, type MapleProfile, resolveMapleProfile } from "@maple/infra/profile"
 import * as Acm from "@maple/infra/acm"
 import { createAwsSecurityBaseline } from "@maple/infra/security-baseline"
@@ -182,15 +182,38 @@ const scopedIngestLogin = (database: string, schema: Planetscale.PostgresBranch)
 			branch: schema,
 			inheritedRoles: [],
 		})
-		const membership = yield* IngestRoleMembership("ingest-gateway-membership", {
+		const membership = yield* DbRoleMembership("ingest-gateway-membership", {
 			database,
 			branch: schema.name,
+			groupRole: INGEST_GATEWAY_ROLE,
 			loginId: login.id,
 			login: login.username,
 			url: login.connectionUrlPooled,
 		})
 		// The URL comes back from the grant, so a failed grant never reaches the task secret.
 		return { id: membership.loginId, url: membership.url }
+	})
+
+/**
+ * The pollers' login with no built-in role, granted `maple_pollers` (`POLLERS_GRANTS`) before its
+ * Hyperdrive config connects with it: the origin waits for the grant.
+ */
+const scopedPollersOrigin = (database: string, schema: Planetscale.PostgresBranch) =>
+	Effect.gen(function* () {
+		const login = yield* Planetscale.PostgresRole("db-pollers-scoped-role", {
+			database,
+			branch: schema,
+			inheritedRoles: [],
+		})
+		const membership = yield* DbRoleMembership("db-pollers-membership", {
+			database,
+			branch: schema.name,
+			groupRole: POLLERS_ROLE,
+			loginId: login.id,
+			login: login.username,
+			url: login.connectionUrl,
+		})
+		return Output.all(login.origin, membership.loginId).pipe(Output.map(([origin]) => origin))
 	})
 
 /**
@@ -237,16 +260,31 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 		if (profile.database !== "declared" || profile.dbPools === undefined)
 			return { ...resources, hyperdrives: undefined } satisfies MapleDbResources
 		// Distinct ids on purpose: alchemy keys state by id alone, across resource types.
-		const hyperdrive = (consumer: MapleDbConsumer, originConnectionLimit: number) =>
-			Effect.gen(function* () {
-				const role = yield* Planetscale.PostgresRole(`db-${consumer}-role`, {
+		const readWriteOrigin = (consumer: MapleDbConsumer) =>
+			Effect.map(
+				Planetscale.PostgresRole(`db-${consumer}-role`, {
 					database,
 					branch: schema,
 					inheritedRoles: [...DB_ACCESS_ROLES.readWrite],
-				})
+				}),
+				(role) => role.origin,
+			)
+		// Opt-in, unlike the gateway's: unset keeps the all-tables login (docs/infra.md).
+		const pollersScopedOpt = (yield* optionalPlain("MAPLE_POLLERS_DB_SCOPED_ROLE"))
+			.MAPLE_POLLERS_DB_SCOPED_ROLE
+		const useScopedPollersRole = Arr.contains(
+			["1", "true", "yes", "on"],
+			Str.toLowerCase(Str.trim(pollersScopedOpt ?? "")),
+		)
+		const hyperdrive = (consumer: MapleDbConsumer, originConnectionLimit: number) =>
+			Effect.gen(function* () {
+				const origin =
+					consumer === "pollers" && useScopedPollersRole
+						? yield* scopedPollersOrigin(database, schema)
+						: yield* readWriteOrigin(consumer)
 				return yield* Cloudflare.Hyperdrive.Connection(`db-${consumer}`, {
 					name: resolveWorkerName(`db-${consumer}`, stage, region),
-					origin: role.origin,
+					origin,
 					caching: { disabled: true },
 					originConnectionLimit,
 				})
@@ -357,14 +395,13 @@ const providers =
 		Layer.provideMerge(Cloudflare.providers()),
 		Layer.provideMerge(AWS.providers()),
 		// Its credential lookup runs when the layer is built, and `bun dev` never yields the branch.
-		// The ingest login's membership grant reuses the hosted database's credentials.
+		// The scoped logins' membership grants reuse the hosted database's credentials.
 		Layer.provideMerge(
 			isDevServer
 				? Layer.empty
-				: mapleDbProviders({
-						groupRole: INGEST_GATEWAY_ROLE,
-						grantSql: ingestRoleMembershipSql,
-					}).pipe(Layer.provideMerge(Planetscale.providers())),
+				: mapleDbProviders({ grantSql: roleMembershipSql }).pipe(
+						Layer.provideMerge(Planetscale.providers()),
+					),
 		),
 		// Previews only; prd and dev deploys carry no NEON_API_KEY.
 		Layer.provideMerge(!isDevServer && process.env.NEON_API_KEY ? Neon.providers() : Layer.empty),

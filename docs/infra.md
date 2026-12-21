@@ -602,13 +602,31 @@ The ingest gateway runs on a login scoped to its own tables by default on prd. T
 `MAPLE_INGEST_DB_SCOPED_ROLE` per region, read by the prd deploy, is unset or anything other than
 `0`, `false`, `no`, or `off`, ignoring case and surrounding whitespace), the prd deploy creates a
 login that inherits no built-in role, grants it `maple_ingest` as a short-lived admin login
-(`IngestRoleMembership`, `@maple/infra/ingest-role-membership`), and only then rolls the
+(`DbRoleMembership`, `@maple/infra/role-membership`), and only then rolls the
 gateway onto it; the all-tables login is deleted at the end of that deploy. Setting the GitHub
 environment variable `MAPLE_INGEST_DB_SCOPED_ROLE=0` (or `false`, `no`, `off`, case-insensitive)
 for the region restores the all-tables login on the next prd deploy. A table the gateway starts
 using needs a grant
 migration, an `INGEST_GATEWAY_GRANTS` entry and a new statement in `roles.test.ts`'s gateway
 fixtures; the test checks the grants and runs those fixed statements, not the gateway's own queries.
+
+The pollers Worker can run on a login of its own the same way, and does not by default. The
+`pollers_role` migration creates `maple_pollers` with exactly `POLLERS_GRANTS`, which nothing uses
+until it is turned on:
+
+- **Enable**: set the GitHub environment variable `MAPLE_POLLERS_DB_SCOPED_ROLE=1` (or `true`, `yes`,
+  `on`) for the region and run the prd deploy. It creates the login, grants it `maple_pollers`, and
+  only then points the `db-pollers` Hyperdrive config at it. Then watch the `pollers` service for
+  `permission denied for table`.
+- **Roll back**: unset the variable (or set `0`) and deploy again. The all-tables login is created
+  again and the scoped one is deleted. The migration stays; an unused role changes nothing.
+- It applies only where the pollers have their own pool (`profile.dbPools.pollers`, US). In EU they
+  share alerting's config and login, so the variable does nothing there.
+
+`apps/pollers/src/db-access.test.ts` reads the modules the Worker loads and fails when they use a table
+or privilege `POLLERS_GRANTS` lacks, or use a table in a way it cannot classify. Fix it with an entry
+there and a new migration that grants it; `roles.test.ts` fails until the two match. With the switch on,
+ship that migration in the same deploy as the code that needs it.
 
 ## Hyperdrive: why api and alerting have separate configs
 

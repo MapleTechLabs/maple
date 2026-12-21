@@ -49,9 +49,7 @@
 			"@maple/infra/config-helpers": ["./packages/infra/src/config-helpers.ts"],
 			"@maple/infra/dev-urls": ["./packages/infra/src/dev-urls.ts"],
 			"@maple/infra/env": ["./packages/infra/src/env.ts"],
-			"@maple/infra/ingest-role-membership": [
-				"./packages/infra/src/planetscale/ingest-role-membership.ts"
-			],
+			"@maple/infra/role-membership": ["./packages/infra/src/planetscale/role-membership.ts"],
 			"@maple/infra/isolate-age": ["./packages/infra/src/cloudflare/isolate-age.ts"],
 			"@maple/infra/profile": ["./packages/infra/src/profile.ts"],
 			"@maple/infra/r2-credentials": ["./packages/infra/src/cloudflare/r2-credentials.ts"],
