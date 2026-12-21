@@ -2097,6 +2097,17 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				},
 			),
 	},
+	{
+		module: "audit-log",
+		name: "auditLogEntriesQuery",
+		label: "cursor",
+		compile: () =>
+			CH.compileUnsafe(CH.auditLogEntriesQuery({ before: true, limit: 51, offset: 0 }), {
+				orgId: ORG_ID,
+				beforeOccurredAt: END_TIME,
+				beforeId: "entry_1",
+			}),
+	},
 	// Audit trail listing (packages/backend/src/services/audit-trail/AuditTrailService.ts `list`).
 	{
 		module: "audit-trail",
