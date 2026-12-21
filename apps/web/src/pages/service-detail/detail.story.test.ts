@@ -2,7 +2,7 @@
 // deploy and endpoint drawers, the tabs, the tables and the URL writes.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+import { Locator, Scene, Story } from "effect/ui/testing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
 import {
@@ -21,6 +21,7 @@ import { V2SourceMap } from "@maple/domain/http/v2"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 
 import { Navigate } from "../../app-requests"
+import { TimeRangePicker } from "../../kit/TimeRangePicker"
 import type { Endpoint, Operation, OverviewData, RuntimeMetrics, ServiceDeploys } from "./data"
 import { serviceDetailFixtureProps } from "./fixtures"
 import { ServiceDetailMessage as Msg } from "./messages"
@@ -37,8 +38,15 @@ const SHA = "f8f3f66ef8f3f66ef8f3f66ef8f3f66ef8f3f66e"
 
 type Results = Readonly<Record<string, unknown>>
 
-const props = (search: Search = {}, extra: Readonly<{ serviceName?: string }> = {}) =>
-	serviceDetailFixtureProps("org_acme", { serviceName: extra.serviceName ?? "payment-svc", search })
+const props = (search: Search = {}, extra: Readonly<{ serviceName?: string; timeZone?: string }> = {}) => {
+	const base = serviceDetailFixtureProps("org_acme", {
+		serviceName: extra.serviceName ?? "payment-svc",
+		search,
+	})
+	return extra.timeZone === undefined
+		? base
+		: { ...base, context: { ...base.context, timeZone: extra.timeZone } }
+}
 
 /** The names of the reads the page asks for now (a `queryMany` with keys counts). */
 const enabled = (s: {
@@ -103,7 +111,7 @@ const drawn = (search: Search = {}, results: Results = {}, extra: Parameters<typ
 		keepRest(s, given)
 		// The golden-signal grid's linked cursor, on every Overview that draws it.
 		if (tabOf(search, props(search, extra).context) === "overview")
-			s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+			s.expectMount(MountLinkedZoom({ timeZone: extra.timeZone ?? "UTC" }))
 		return s
 	})
 
@@ -503,6 +511,23 @@ describe("service detail tabs", () => {
 				s.expect(Locator.attr("title", "Estimated ×10 from 0.1 traced req/s")).toExist()
 				s.expect(Locator.attr("title", "Estimated ×10 from 0.2 traced req/s")).toExist()
 				s.expect(Locator.attr("aria-label", "Open ledger-svc, 2 req/s estimated")).toExist()
+			}),
+		)
+
+		// custom absolute time range labels format in the selected time zone rather than the browser zone
+		await ok(
+			Effect.gen(function* () {
+				const s = yield* drawn(
+					{
+						tab: "dependencies",
+						startTime: "2026-10-01 00:00:00",
+						endTime: "2026-10-01 02:30:00",
+					},
+					{},
+					{ timeZone: "Asia/Tokyo" },
+				)
+				const picker = Scene.children(s.view, TimeRangePicker)[0]
+				assert.strictEqual(picker?.props.label, "Oct 1, 09:00 - 11:30")
 			}),
 		)
 

@@ -530,6 +530,7 @@ const HeaderActions = (h: H, detail: Detail) => {
 		search,
 		defaultPreset: DEFAULT_PRESET,
 		window: detail.window,
+		timeZone: detail.context.timeZone,
 		onReset: Msg.ClickedResetTimeRange(),
 		onReload: Msg.ClickedReload(),
 		isReloading: detail.isReloading,

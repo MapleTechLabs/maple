@@ -176,6 +176,7 @@ export const PodsListPageNoDeps = PodsListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(pods),
 						messages: Msg,

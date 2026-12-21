@@ -108,6 +108,7 @@ export const McpServersPageNoDeps = McpServersDef.make({
 					actions: TimeActions(h, {
 						search,
 						window: window?.window ?? null,
+						timeZone: h.props.context.timeZone,
 						isReloading: model.isReloading,
 						onReset: McpServersMessage.ClickedResetTimeRange(),
 						onReload: McpServersMessage.ClickedReload(),

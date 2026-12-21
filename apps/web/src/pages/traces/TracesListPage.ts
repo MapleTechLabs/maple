@@ -728,6 +728,7 @@ const HeaderActions = (h: H, model: TracesListModel, props: TracesListProps, que
 			search,
 			defaultPreset: DEFAULT_PRESET,
 			window,
+			timeZone: props.context.timeZone,
 			onReset: TracesListMessage.ClickedResetTimeRange(),
 			onReload: TracesListMessage.ClickedReload(),
 			isReloading: model.isReloading,

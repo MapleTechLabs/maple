@@ -105,6 +105,7 @@ export const EvalsPageNoDeps = EvalsDef.make({
 					pickerId: "agent-evals-time-range",
 					search,
 					window: window?.window ?? null,
+					timeZone: h.props.context.timeZone,
 					isReloading: model.isReloading,
 					isFailed: AsyncResult.isFailure(evaluators),
 					onReset: EvalsMessage.ClickedResetTimeRange(),

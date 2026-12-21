@@ -24,8 +24,8 @@ export type TimeControlsOptions<M, R = never> = Readonly<{
 	reloadControls?: View.Content<M, R> | undefined
 	/** Drops Reload while the page's failure card offers Try again, so there is one retry. */
 	isReloadHidden?: boolean | undefined
-	/** IANA time zone for absolute range labels; defaults to the browser time zone. */
-	timeZone?: string | undefined
+	/** IANA time zone for absolute range labels; defaults to the browser time zone when omitted. */
+	timeZone: string | undefined
 }>
 
 export const TimeControls = <M, R = never>(h: Html.H<M>, options: TimeControlsOptions<M, R>) => {

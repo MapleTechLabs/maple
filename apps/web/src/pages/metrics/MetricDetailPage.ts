@@ -740,6 +740,7 @@ export const metricDetailImpl = {
 							search,
 							defaultPreset: DETAIL_DEFAULT_PRESET,
 							window,
+							timeZone: props.context.timeZone,
 							onReset: MetricDetailMessage.ClickedResetTimeRange(),
 							onReload: MetricDetailMessage.ClickedReload(),
 							isReloading: model.isReloading,

@@ -184,6 +184,7 @@ export const ReplaysListView = (
 					search,
 					defaultPreset: DEFAULT_PRESET,
 					window,
+					timeZone: props.context.timeZone,
 					onReset: Msg.ClickedResetTimeRange(),
 					onReload: Msg.ClickedReload(),
 					isReloading: model.isReloading,

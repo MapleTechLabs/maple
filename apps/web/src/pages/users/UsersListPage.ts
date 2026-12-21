@@ -695,6 +695,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 					search,
 					defaultPreset,
 					window,
+					timeZone: props.context.timeZone,
 					onReset: UsersListMessage.ClickedResetTimeRange(),
 					onReload: UsersListMessage.ClickedReload(),
 					isReloading: model.isReloading,

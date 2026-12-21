@@ -27,6 +27,7 @@ import { matchRead } from "../../queries/result"
 export type TimeActionsOptions<M> = Readonly<{
 	search: Search
 	window: TimeWindow | null
+	timeZone: string
 	isReloading: boolean
 	onReset: M
 	onReload: M
@@ -41,6 +42,7 @@ export const TimeActions = <M>(h: Html.H<M>, options: TimeActionsOptions<M>) =>
 			search: options.search,
 			defaultPreset: DEFAULT_MCP_PRESET,
 			window: options.window,
+			timeZone: options.timeZone,
 			onReset: options.onReset,
 			onReload: options.onReload,
 			isReloading: options.isReloading,
