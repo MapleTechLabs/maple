@@ -21,15 +21,19 @@ import {
 	PeekOAuthReturn,
 	SaveQuickStartState,
 	SendTestTrace,
+	StartTrial,
 	TrackConnectEvent,
 	TrackMemberInvited,
 	TrackStepCompleted,
+	TrackStepViewed,
 } from "../pages/onboarding/quick-start/messages"
 
 export const AgentHandoffLayers = [
 	LoadQuickStartState.layer,
 	SaveQuickStartState.layer,
 	TrackStepCompleted.layer,
+	TrackStepViewed.layer,
+	StartTrial.layer,
 	TrackConnectEvent.layer,
 	PeekOAuthReturn.layer,
 	ChooseRegion.layer,

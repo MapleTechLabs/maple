@@ -1,10 +1,11 @@
 /**
- * `/quick-start`: the region gate, then plan, stack, connect, live and team, one step at a time,
- * resumed from localStorage, then the app. The root draws it outside the shell and fills the
- * `account` slot.
+ * `/quick-start`: the region gate, then stack, connect, live and team, one step at a time, resumed
+ * from localStorage, then the app. A new org's trial starts by itself; the plan step shows only for a
+ * lapsed org, or when that start failed. The root draws it outside the shell and fills `account`.
  */
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
+import { TRIAL_DURATION_DAYS, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
 import { Number as Num, Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { connectPollTicks } from "../model/quick-start-connect"
@@ -27,7 +28,7 @@ import {
 } from "../model/quick-start-state"
 import { AppRoute } from "../../../route/app-route"
 import { hrefOf } from "../../../route/routers"
-import { Navigate } from "../../../app-requests"
+import { Navigate, RefreshCustomer } from "../../../app-requests"
 import { BootSplash } from "../../../kit/BootSplash"
 import { TrackCheckout } from "../pricing/messages"
 import { PricingCards } from "../pricing/PricingCards"
@@ -38,7 +39,10 @@ import {
 	LoadQuickStartState,
 	QuickStartMessage,
 	SaveQuickStartState,
+	StartTrial,
 	TrackStepCompleted,
+	TrackStepViewed,
+	WaitForTrial,
 	TrackConnectEvent,
 	LoadConnectPresence,
 	LoadConnected,
@@ -62,13 +66,14 @@ import {
 	flowSearchOf,
 	isPushPlatform,
 	isResumable,
+	isTrialStarting,
 	QuickStartModel,
 	QuickStartProps,
 	screenStepOf,
 	storageKeyFor,
 } from "./model"
 import type { ScreenStep } from "./Shell"
-import { PlanStep } from "./PlanStep"
+import { PlanStep, StartingTrial } from "./PlanStep"
 import { isLiveOnlyTestTrace } from "./LiveStep"
 import { QuickStartScreen } from "./QuickStartView"
 
@@ -120,6 +125,13 @@ const stepOf = (model: QuickStartModel, props: QuickStartProps): ScreenStep | nu
 	model.state === null || (props.hasPlan === null && !props.needsRegion)
 		? null
 		: screenStepOf(model.state, props.needsRegion, props.hasPlan ?? false)
+
+/** The step someone is looking at: not the trial starting, nor a finished save on its way to the app. */
+const viewedStepOf = (model: QuickStartModel, props: QuickStartProps): ScreenStep | null => {
+	const step = stepOf(model, props)
+	const isLeaving = step === "team" && model.state !== null && isQuickStartFinished(model.state)
+	return isLeaving || (step === "plan" && isTrialStarting(model, props)) ? null : step
+}
 
 /** The connect step and the live screen after it read what is arriving. */
 const isConnecting = (step: ScreenStep | null): boolean => step === "connect" || step === "live"
@@ -221,6 +233,7 @@ export const QuickStartPage = QuickStartDef.make({
 		$.set({
 			state: null,
 			saveEntry: "Reading",
+			trial: "Idle",
 			region: { selected: currentRegion, isSaving: false, errorMessage: null },
 			languageQuery: "",
 			isCheckoutReturn: $.props.isCheckoutReturn,
@@ -240,6 +253,24 @@ export const QuickStartPage = QuickStartDef.make({
 			$.model.saveEntry !== "AwaitingPlan" || $.model.state === null
 				? $.model
 				: arrived($, $.model.state, hasPlan),
+		RequestedTrial: ($) =>
+			$.model.trial === "Idle"
+				? $.evolve({ trial: "Starting" }).run(StartTrial.make(), WaitForTrial.make({}))
+				: $.model,
+		// The step moves on once the root has read the customer again and `hasPlan` turns true.
+		StartedTrial: ($) =>
+			$.run(
+				RefreshCustomer.make({
+					toast: {
+						type: "success",
+						title: `Your ${TRIAL_DURATION_DAYS}-day trial is on`,
+						description: `${TRIAL_SIGNAL_GB} GB each of logs, traces and metrics. No credit card needed.`,
+					},
+				}),
+			),
+		RefusedTrial: ($) => $.evolve({ trial: "Cards" }),
+		ElapsedTrialWait: ($) => (isTrialStarting($.model, $.props) ? $.evolve({ trial: "Cards" }) : $.model),
+		ViewedStep: ($, { step }) => $.run(TrackStepViewed.make({ step })),
 		ToggledLanguage: ($, { language }) =>
 			saved($, (state) =>
 				withStack(state, { ...state.stack, languages: toggled(state.stack.languages, language) }),
@@ -298,7 +329,8 @@ export const QuickStartPage = QuickStartDef.make({
 				: $.evolve({ region: { ...$.model.region, isSaving: true, errorMessage: null } }).run(
 						ChooseRegion.make({ region: $.model.region.selected }),
 					),
-		SucceededChooseRegion: ($, { region }) => $.run(FollowChosenRegion.make({ region })),
+		SucceededChooseRegion: ($, { region }) =>
+			$.run(TrackStepCompleted.make({ step: "region" }), FollowChosenRegion.make({ region })),
 		FailedChooseRegion: ($, { message }) =>
 			$.evolve({
 				region: {
@@ -450,7 +482,14 @@ export const QuickStartPage = QuickStartDef.make({
 		const step =
 			state === null || hasPlan === null ? null : screenStepOf(state, $.props.needsRegion, hasPlan)
 		const platforms = Arr.join(state?.stack.platforms ?? [], ",")
+		const viewed = viewedStepOf($.model, $.props)
 		return [
+			isTrialStarting($.model, $.props) &&
+				Subscription.make("trial", true, () => Stream.make(QuickStartMessage.RequestedTrial())),
+			viewed !== null &&
+				Subscription.make("step-viewed", viewed, (shown) =>
+					Stream.make(QuickStartMessage.ViewedStep({ step: shown })),
+				),
 			// Presence and the picked providers: at once, then on a backing-off poll while the step shows.
 			isConnecting(step) &&
 				Subscription.make("connect-poll", platforms, () =>
@@ -493,6 +532,7 @@ export const QuickStartPage = QuickStartDef.make({
 		if (state === null || (!props.needsRegion && props.hasPlan === null)) return BootSplash(h)
 		const hasPlan = props.hasPlan ?? false
 		const step = screenStepOf(state, props.needsRegion, hasPlan)
+		const isStarting = isTrialStarting(model, props)
 		const keys = keysOf(h.queries.keys)
 		return QuickStartScreen(h, {
 			state,
@@ -500,7 +540,8 @@ export const QuickStartPage = QuickStartDef.make({
 			region: model.region,
 			languageQuery: model.languageQuery,
 			orgName: props.orgName,
-			hasPlan,
+			// A lapsed org's cards, or a new one's whose trial did not start by itself.
+			showsPlan: !props.needsRegion && !hasPlan && !isStarting,
 			hasSmartAlerts: props.connectContext?.hasSmartAlerts === true,
 			connect: model.connect,
 			keys,
@@ -531,22 +572,23 @@ export const QuickStartPage = QuickStartDef.make({
 				flow: () => h.children.flow(),
 			}),
 			planStep:
-				step === "plan"
-					? PlanStep(
-							h,
-							props.hasPlan === null,
-							props.offer,
-							PricingCards(h, {
-								props: {
-									orgId: props.orgId,
-									offer: props.offer,
-									isCheckoutReturn: model.isCheckoutReturn,
-									isPlanActive: props.isPlanActive,
-									clearCheckoutUrl: clearCheckoutUrlOf(props.redirectUrl),
-								},
-							}),
-						)
-					: null,
+				step !== "plan"
+					? null
+					: isStarting
+						? StartingTrial(h, props.orgName)
+						: PlanStep(
+								h,
+								props.offer,
+								PricingCards(h, {
+									props: {
+										orgId: props.orgId,
+										offer: props.offer,
+										isCheckoutReturn: model.isCheckoutReturn,
+										isPlanActive: props.isPlanActive,
+										clearCheckoutUrl: clearCheckoutUrlOf(props.redirectUrl),
+									},
+								}),
+							),
 		})
 	},
 })
