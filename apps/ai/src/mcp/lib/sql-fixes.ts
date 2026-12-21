@@ -466,9 +466,9 @@ export const addMissingOrgFilter = (sql: string): SqlFix | undefined => {
 			{ start: to, end: to, text: ")" },
 		])
 	}
-	const fromKeyword = Str.indexOf("FROM")(Str.toUpperCase(masked))
-	if (Option.isNone(fromKeyword)) return undefined
-	const afterFrom = Num.sum(fromKeyword.value, 4)
+	const [fromMatch] = matchAllIndexed(masked, /\bFROM\b/gi)
+	if (fromMatch === undefined) return undefined
+	const afterFrom = Num.sum(fromMatch.index, fromMatch[0].length)
 	// Before the first clause after the table (GROUP BY, ORDER BY, LIMIT...), or the end.
 	const end = clauseEnd(masked, afterFrom)
 	const tail = Str.slice(afterFrom, end)(withoutComments(sql))
