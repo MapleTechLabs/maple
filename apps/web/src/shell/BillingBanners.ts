@@ -31,8 +31,13 @@ export interface BillingBannersInputs<M> {
 	/** `null` until the customer is known: no banner. */
 	readonly customer: BillingCustomer | null
 	readonly isQuotaApproachingDismissed: boolean
+	/** This org's "your data is flowing" ask was dismissed, for good. */
+	readonly isTrialOfferDismissed: boolean
+	/** The viewer may add the card (`billing:manage`): only they get the ask that is not a warning. */
+	readonly canManageBilling: boolean
 	readonly nowMs: number
 	readonly onDismissQuota: M
+	readonly onDismissTrialOffer: M
 	readonly onUpdatePaymentMethod: M
 }
 
@@ -41,10 +46,19 @@ type Banners<M> = ReadonlyArray<View.Content<M>>
 const BILLING_HREF = hrefOf(AppRoute.Settings({ search: { tab: "billing" } }))
 const SELECT_PLAN_HREF = hrefOf(AppRoute.SelectPlan({ search: {} }))
 
-const banner = <M>(h: Html.H<M>, variant: "crit" | "warn", children: ReadonlyArray<View.Content<M>>) =>
+const banner = <M>(
+	h: Html.H<M>,
+	variant: "crit" | "warn" | "default",
+	children: ReadonlyArray<View.Content<M>>,
+) =>
 	h.div
 		.class("px-4 pt-3")
-		.children(Alert(h, { variant }).children(Icon(h, "CircleWarningIcon", { size: 16 }), ...children))
+		.children(
+			Alert(h, { variant }).children(
+				Icon(h, variant === "default" ? "CircleCheckIcon" : "CircleWarningIcon", { size: 16 }),
+				...children,
+			),
+		)
 
 const dismiss = <M>(h: Html.H<M>, message: M) =>
 	IconButton(h, { label: "Dismiss" }, [Icon(h, "XmarkIcon")]).on("click", message)
@@ -93,26 +107,48 @@ const trialCopy = (notice: TrialNotice, endsOn: string) => {
 					: `Your free trial ends in ${notice.trial.daysRemaining} days`,
 			body: `Add a card to keep ingesting after ${endsOn}. Nothing is charged before then.`,
 		}
+	if (notice._tag === "Flowing")
+		return {
+			title: "Your data is flowing",
+			body: `Add a card to keep going after ${endsOn}, lift the ${TRIAL_SIGNAL_GB} GB caps and turn on Maple AI. Nothing is charged before then.`,
+		}
 	return {
 		title: `You're nearing the trial's ${TRIAL_SIGNAL_GB} GB of ${signalList(notice.featureIds)}`,
 		body: `Ingest for a signal pauses at its cap. Add a card to lift the caps.${noCharge}`,
 	}
 }
 
+const TRIAL_TONE = {
+	Capped: "crit",
+	Ending: "warn",
+	Approaching: "warn",
+	Flowing: "default",
+} as const satisfies Record<TrialNotice["_tag"], "crit" | "warn" | "default">
+
 const trialBanner = <M>(h: Html.H<M>, notice: TrialNotice, inputs: BillingBannersInputs<M>): Banners<M> => {
 	if (notice._tag === "Approaching" && inputs.isQuotaApproachingDismissed) return []
+	if (notice._tag === "Flowing" && (inputs.isTrialOfferDismissed || !inputs.canManageBilling)) return []
 	const endsOn = formatDateInTimezone(notice.trial.endsAt, {
 		timeZone: getBrowserTimeZone(),
 		withYear: false,
 	})
 	const copy = trialCopy(notice, endsOn)
 	return [
-		banner(h, notice._tag === "Capped" ? "crit" : "warn", [
+		banner(h, TRIAL_TONE[notice._tag], [
 			AlertTitle(h).children(copy.title),
 			AlertDescription(h).children(copy.body),
 			AlertAction(h, hstackClass({ gap: "2" })).children(
-				LinkButton(h, { size: "sm", href: BILLING_HREF }, ["Add card"]),
+				LinkButton(
+					h,
+					{
+						size: "sm",
+						variant: notice._tag === "Flowing" ? "outline" : "default",
+						href: BILLING_HREF,
+					},
+					["Add card"],
+				),
 				notice._tag === "Approaching" && dismiss(h, inputs.onDismissQuota),
+				notice._tag === "Flowing" && dismiss(h, inputs.onDismissTrialOffer),
 			),
 		]),
 	]

@@ -49,6 +49,8 @@ export const NativePageContext = Schema.Struct({
 	/** The viewer can read Maple AI Alerts (`telemetry:read`, or self-hosted). */
 	hasSmartAlerts: Schema.optionalKey(Schema.Boolean),
 	canReadDeployments: Schema.optionalKey(Schema.Boolean),
+	/** The viewer may change the plan or add a card (`billing:manage`). */
+	canManageBilling: Schema.optionalKey(Schema.Boolean),
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
 	/** Whether ingest takes the org's profiles: the Profiles tab's empty state says which case applies. */
 	profilesAccess: Schema.Literals(PROFILES_ACCESS),

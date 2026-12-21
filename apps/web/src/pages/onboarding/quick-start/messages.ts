@@ -1,9 +1,9 @@
 /** `/quick-start`'s Model, messages and the requests that answer them (progress, region, the step flow). */
 import { Command, type Query, UiSchema } from "effect/ui"
-import { TRIAL_PLAN_ID } from "@maple/domain/billing"
+import { STARTUP_PLAN_ID, TRIAL_PLAN_ID } from "@maple/domain/billing"
 import { AttachRequest, ChooseOrganizationRegionRequest } from "@maple/domain/http"
 import { MapleRegion } from "@maple/domain/organization-regions"
-import { Duration, Effect, Option, Schema } from "effect"
+import { Duration, Effect, Option, Schema, Stream } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../model/onboarding-stack"
 import {
@@ -12,7 +12,11 @@ import {
 	StepIdSchema,
 	writeQuickStartState,
 } from "../model/quick-start-state"
-import { buildCheckoutSuccessUrl } from "../../../kit/billing/checkout-return"
+import {
+	buildCheckoutSuccessUrl,
+	CHECKOUT_CONFIRM_POLL_MS,
+	CHECKOUT_CONFIRM_TIMEOUT_MS,
+} from "../../../kit/billing/checkout-return"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { loadTeam, runTeamOperation } from "../model/quick-start-team"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
@@ -122,6 +126,16 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	CreatedInConnectFlow: { instance: Schema.Finite },
 	/** The flow `instance` connected its integration: its row reads Connected. */
 	ConnectedInConnectFlow: { instance: Schema.Finite },
+	/** The live step's Add a card: a checkout that first charges when the trial would have ended. */
+	ClickedAddCard: {},
+	/** `null`: a card was already on file, so there is no checkout to open. */
+	SucceededCardCheckout: { url: Schema.NullOr(Schema.String) },
+	FailedCardCheckout: { message: Schema.String },
+	/** The browser's Back from the checkout showed this page again as it was left. */
+	RestoredPage: {},
+	/** Back from the checkout, the customer is read again until the card's plan shows. */
+	ElapsedCardPoll: {},
+	ElapsedCardWait: {},
 	/** The team step showed: its workspace and invitations are read. */
 	RequestedTeam: {},
 	LoadedTeam: { name: Schema.String, canManage: Schema.Boolean, invitations: Schema.Array(Schema.String) },
@@ -179,6 +193,48 @@ export class StartTrial extends Command.Service<StartTrial>()("onboarding/StartT
 		),
 	)
 }
+
+/** The paid plan over the running trial: its days carry over, so nothing is due at checkout. */
+export class StartCardCheckout extends Command.Service<StartCardCheckout>()("onboarding/StartCardCheckout", {
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleInternalApiClient,
+			(client) => () =>
+				Effect.sync(() => buildCheckoutSuccessUrl(window.location.href)).pipe(
+					Effect.flatMap((successUrl) =>
+						client.billing.attach({
+							payload: new AttachRequest({ planId: STARTUP_PLAN_ID, successUrl }),
+						}),
+					),
+					Effect.match({
+						onSuccess: (result) =>
+							QuickStartMessage.SucceededCardCheckout({ url: result.paymentUrl ?? null }),
+						onFailure: (error) =>
+							QuickStartMessage.FailedCardCheckout({ message: displayError(error).message }),
+					}),
+				),
+		),
+	)
+}
+
+/** The reads after a paid checkout, until the sync is given up on. */
+export const cardReturnTicks: Stream.Stream<QuickStartMessage> = Stream.tick(
+	Duration.millis(CHECKOUT_CONFIRM_POLL_MS),
+).pipe(
+	Stream.map(() => QuickStartMessage.ElapsedCardPoll()),
+	Stream.interruptWhen(Effect.sleep(Duration.millis(CHECKOUT_CONFIRM_TIMEOUT_MS))),
+	Stream.concat(Stream.make(QuickStartMessage.ElapsedCardWait())),
+)
+
+/** A page brought back by the browser's Back, with its state as it was left. */
+export const pageRestores: Stream.Stream<QuickStartMessage> = Stream.suspend(() =>
+	Stream.fromEventListener<PageTransitionEvent>(window, "pageshow"),
+).pipe(
+	Stream.filter((event) => event.persisted),
+	Stream.map(() => QuickStartMessage.RestoredPage()),
+)
 
 /** How long the trial may take to start and reach the customer read. */
 export const WaitForTrial = Command.make("onboarding/WaitForTrial", {}, () =>

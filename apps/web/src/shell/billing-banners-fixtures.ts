@@ -47,6 +47,9 @@ export interface BannerState {
 	readonly name: string
 	readonly customer: BillingCustomer | null
 	readonly isQuotaApproachingDismissed: boolean
+	readonly isTrialOfferDismissed?: boolean
+	/** Defaults to true. */
+	readonly canManageBilling?: boolean
 }
 
 /** Every branch `billingBanners` draws, named for its `__parity__/billing-<name>.html` baseline. */
@@ -94,5 +97,19 @@ export const BANNER_STATES: ReadonlyArray<BannerState> = [
 		customer: onTrial(9, { logs: 85 }),
 		isQuotaApproachingDismissed: true,
 	},
-	{ name: "trial-quiet", customer: onTrial(9, { logs: 10 }), isQuotaApproachingDismissed: false },
+	// Only onboarding's test trace: far too little to ask for a card over.
+	{ name: "trial-quiet", customer: onTrial(9, { traces: 0.0001 }), isQuotaApproachingDismissed: false },
+	{ name: "trial-flowing", customer: onTrial(9, { logs: 10 }), isQuotaApproachingDismissed: false },
+	{
+		name: "trial-flowing-dismissed",
+		customer: onTrial(9, { logs: 10 }),
+		isQuotaApproachingDismissed: false,
+		isTrialOfferDismissed: true,
+	},
+	{
+		name: "trial-flowing-member",
+		customer: onTrial(9, { logs: 10 }),
+		isQuotaApproachingDismissed: false,
+		canManageBilling: false,
+	},
 ]

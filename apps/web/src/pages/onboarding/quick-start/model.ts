@@ -58,6 +58,10 @@ export const QuickStartProps = Schema.Struct({
 	isPlanActive: Schema.Boolean,
 	/** A new org gets the no-card trial; one whose plan lapsed, a subscription. */
 	offer: Offer,
+	/** When the running no-card trial ends; `null` off it (a card is on file, or there is no billing). */
+	trialEndsAt: Schema.NullOr(Schema.Finite),
+	/** The viewer may add the card (`billing:manage`); others are not asked for one. */
+	canManageBilling: Schema.Boolean,
 	/** Opened with `?checkout=complete`. */
 	isCheckoutReturn: Schema.Boolean,
 	/** The org's name, or "Your team" without one. */
@@ -187,6 +191,8 @@ export const QuickStartModel = Schema.Struct({
 	isCheckoutReturn: Schema.Boolean,
 	connect: ConnectData,
 	setupEmail: SetupEmail,
+	/** The live step's Add a card spins; kept while the page leaves for the checkout. */
+	isAddingCard: Schema.Boolean,
 	/** The live step's findings from the org's last 24 hours, read when it shows. */
 	live: LiveData.schema,
 	/** The team step's workspace and invitations, read when the step shows. */
@@ -207,6 +213,10 @@ export const isTrialStarting = (model: QuickStartModel, props: QuickStartProps):
 	!props.needsRegion &&
 	props.hasPlan === false &&
 	props.offer === "Trial"
+
+/** Back from the live step's checkout while the customer still reads as the trial: the sync is out. */
+export const isConfirmingCard = (model: QuickStartModel, props: QuickStartProps): boolean =>
+	model.isCheckoutReturn && props.trialEndsAt !== null
 
 export const storageKeyFor = (orgId: string): string =>
 	storageKeyOf(orgId === "" ? Option.none() : Option.some(orgId))

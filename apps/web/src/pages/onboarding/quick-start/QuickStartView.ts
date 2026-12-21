@@ -27,6 +27,9 @@ export type ScreenInputs<R = never, RA = never, RD = never> = Readonly<{
 	setupEmail: SetupEmail | null
 	keys: ConnectKeys
 	live: LiveData
+	/** The running no-card trial's end: the live step offers the card once data arrives. */
+	trialEndsAt: number | null
+	isAddingCard: boolean
 	orgName: string
 	/** The plan cards are part of this visit: the trail names them and the stack step goes back to them. */
 	showsPlan: boolean
@@ -95,6 +98,8 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 					orgName: inputs.orgName,
 					invited: inputs.invited,
 					hasSmartAlerts: inputs.hasSmartAlerts,
+					trialEndsAt: inputs.trialEndsAt,
+					isAddingCard: inputs.isAddingCard,
 				}),
 			)
 		case "team":
