@@ -438,7 +438,14 @@ const ErrorRow = (h: H, error: TopError, nowMs: number) =>
 		divided: true,
 		leading: IssueSeverityIcon(h, error.severity, 16),
 		title: error.title,
-		meta: `${error.serviceName} · last seen ${formatRelativeTime(error.lastSeenAt, nowMs)}`,
+		meta: Arr.join(
+			[
+				error.serviceName,
+				...(error.detail === "" ? [] : [error.detail]),
+				`last seen ${formatRelativeTime(error.lastSeenAt, nowMs)}`,
+			],
+			" · ",
+		),
 		// The noun gives way on a narrow page, so the title keeps its room; a screen reader still gets it.
 		trailing: Typography(h, {
 			size: "xs",

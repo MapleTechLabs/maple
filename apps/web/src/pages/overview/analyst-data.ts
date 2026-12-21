@@ -27,6 +27,8 @@ export type SloRow = typeof SloRow.Type
 export const TopError = Schema.Struct({
 	id: ErrorIssueId,
 	title: Schema.String,
+	/** The type under a message title, or the namespace under a type; empty when there is neither. */
+	detail: Schema.String,
 	serviceName: Schema.String,
 	severity: Schema.NullOr(IssueSeverity),
 	count: Schema.Number,
@@ -279,7 +281,7 @@ export const topErrorsOf = (
 	const counted = Arr.filter(signals, (signal) => (signal.windowCount ?? 0) > 0)
 	return Arr.map(Arr.take(Arr.sort(counted, byWindowCount), SECTION_ROWS), (signal): TopError => ({
 		id: signal.id,
-		title: headlineOf(signal).title,
+		...headlineOf(signal),
 		serviceName: signal.serviceName,
 		severity: signal.severity,
 		count: signal.windowCount ?? 0,
