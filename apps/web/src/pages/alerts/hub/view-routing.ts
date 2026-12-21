@@ -41,8 +41,9 @@ import { deliveryLog, deliveryStrip, isLogCut } from "./view-routing-log"
 export const HEALTH_WINDOW = 20
 // Below 760px of list (a phone) the controls take a line under the destination; the type (the logo
 // says it), the delivery strip and the last delivery drop instead of the list scrolling sideways.
+// The head and each row are their own grids, so the controls' track is fixed to keep them in line.
 export const DESTINATION_ROW_GRID =
-	"grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-2 @min-[760px]/destinations:gap-y-4 @min-[760px]/destinations:grid-cols-[minmax(0,1fr)_110px_140px_110px_auto]"
+	"grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-2 @min-[760px]/destinations:gap-y-4 @min-[760px]/destinations:grid-cols-[minmax(0,1fr)_110px_140px_110px_9rem]"
 /** The classes of the box around the destination list: it is the container the rows measure. */
 export const DESTINATION_LIST_CONTAINER = "@container/destinations"
 const WIDE_ONLY = "hidden @min-[760px]/destinations:block"
@@ -180,7 +181,11 @@ const deliveryHealth = (
 			strip: Skeleton(h, { className: "h-3.5 w-20" }),
 			last: Skeleton(h, { className: "h-3.5 w-12" }),
 		}
-	if (log._tag === "Failed") return { strip: EMPTY_VALUE, last: EMPTY_VALUE }
+	if (log._tag === "Failed")
+		return {
+			strip: Typography(h, { size: "xs", tone: "muted" }).children(EMPTY_VALUE),
+			last: EMPTY_VALUE,
+		}
 	const isCut = isLogCut(log.value)
 	const failed = Arr.filter(recent, (event) => event.status === "failed").length
 	return {
