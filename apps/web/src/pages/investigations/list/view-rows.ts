@@ -172,6 +172,7 @@ export const Toolbar = (h: H, options: ToolbarOptions) => {
 				size: "sm",
 				className: "w-auto min-w-56 max-w-sm flex-1",
 				placeholder: "Search subjects and findings…",
+				shortcutFocus: "search",
 				value: options.draft,
 				onInput: (value) => ListMessage.ChangedSearchDraft({ value }),
 				onClear: ListMessage.ChangedSearchDraft({ value: "" }),

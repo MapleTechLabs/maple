@@ -304,6 +304,7 @@ export const UsersToolbar = <M>(
 				value: options.filters.search,
 				placeholder: "Search by id, name or email…",
 				ariaLabel: "Search users",
+				shortcutFocus: "search",
 				onInput: options.onSearch,
 				onClear: options.onClearSearch,
 				className: "w-72 max-w-full",
