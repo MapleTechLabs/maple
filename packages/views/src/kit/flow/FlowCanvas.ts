@@ -35,10 +35,7 @@ import { styleText } from "../style-text"
 
 const FILL = { position: "absolute", width: "100%", height: "100%", top: "0px", left: "0px" } as const
 
-const NODE_DESCRIPTION =
-	"Press enter or space to select a node. You can then use the arrow keys to move the node around. Press delete to remove it and escape to cancel."
-const EDGE_DESCRIPTION =
-	"Press enter or space to select an edge. You can then press delete to remove it or escape to cancel."
+const NODE_DESCRIPTION = "Press enter or space to select this node."
 
 /**
  * On `.react-flow__renderer`: d3-zoom gestures, the pane size and node measurement, reported as
@@ -102,7 +99,7 @@ export const FlowNode = <M>(h: Html.H<M>, node: FlowNodeOptions<M>) => {
 		tabindex: focusable ? "0" : undefined,
 		role: focusable ? "group" : undefined,
 		"aria-roledescription": "node",
-		"aria-describedby": "react-flow__node-desc-1",
+		"aria-describedby": node.onClick === undefined ? undefined : "react-flow__node-desc-1",
 	})
 	return node.onClick === undefined ? element : element.on("click", node.onClick)
 }
@@ -196,7 +193,6 @@ export const FlowEdge = <M, const C extends View.Children<M>>(
 					role: focusable ? "group" : "img",
 					"aria-label": edge.ariaLabel ?? `Edge from ${edge.source} to ${edge.target}`,
 					"aria-roledescription": "edge",
-					"aria-describedby": focusable ? "react-flow__edge-desc-1" : undefined,
 				})
 				.children(children),
 		)
@@ -302,7 +298,6 @@ export const FlowCanvas = <
 				),
 			canvas.panels,
 			h.div.attrs({ id: "react-flow__node-desc-1", style: "display: none" }).children(NODE_DESCRIPTION),
-			h.div.attrs({ id: "react-flow__edge-desc-1", style: "display: none" }).children(EDGE_DESCRIPTION),
 			h.div.attrs({
 				id: "react-flow__aria-live-1",
 				"aria-live": "assertive",
