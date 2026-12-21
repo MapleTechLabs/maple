@@ -28,6 +28,7 @@ import {
 	fixOrgFilterOr,
 	guardSelectStar,
 	orgFilterHint,
+	rewritePrewhere,
 } from "../lib/sql-fixes"
 import { attributeScanOf, checkAttributeScanBudget, withLowerBound } from "../lib/run-sql-span-budget"
 
@@ -463,9 +464,11 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				)
 
 			// Aggregate states are bytes no client can read; leave them out before the first run.
+			// Managed warehouse tables are wrapped in org-scoped subqueries where PREWHERE is illegal.
 			const guarded = guardSelectStar(params.sql)
-			const sql = guarded?.sql ?? params.sql
-			const initial = guarded?.rewrites ?? []
+			const prewhereFixed = rewritePrewhere(guarded?.sql ?? params.sql)
+			const sql = prewhereFixed?.sql ?? guarded?.sql ?? params.sql
+			const initial = [...(guarded?.rewrites ?? []), ...(prewhereFixed?.rewrites ?? [])]
 
 			// A raw attribute scan too large for the time limit fails now, naming a window that fits.
 			const scan = attributeScanOf(sql, {
