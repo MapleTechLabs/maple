@@ -70,7 +70,7 @@ export function instrumentXhr(config: XhrInstrumentationConfig): () => void {
 		if (entry.sendStartTime && entry.resources) {
 			const request = {
 				...entry.resources,
-				url: entry.url,
+				url: parseUrl(entry.url).href,
 				startTime: entry.sendStartTime,
 			}
 			addResourceTiming(config.tracer, span, request, performanceEndTime, used, "xmlhttprequest")
@@ -161,7 +161,7 @@ export function instrumentXhr(config: XhrInstrumentationConfig): () => void {
 		})
 		config.onRequestStart?.(span, parsed.href)
 		span.addEvent("open")
-		pending.set(xhr, { span, url: parsed.href })
+		pending.set(xhr, { span, url })
 	}
 
 	const beginSend = (xhr: XMLHttpRequest, entry: Pending): void => {
@@ -188,10 +188,11 @@ export function instrumentXhr(config: XhrInstrumentationConfig): () => void {
 			for (const [type, listener] of Object.entries(listeners)) xhr.removeEventListener(type, listener)
 			entry.detach = undefined
 		}
-		const headers = traceHeaders(entry.url, config.propagateTraceHeaderCorsUrls)
+		const resolvedUrl = parseUrl(entry.url).href
+		const headers = traceHeaders(resolvedUrl, config.propagateTraceHeaderCorsUrls)
 		for (const [name, value] of Object.entries(headers ?? {})) xhr.setRequestHeader(name, value)
 		if (typeof PerformanceResourceTiming === "function") {
-			entry.resources = observeResources(entry.url, "xmlhttprequest")
+			entry.resources = observeResources(resolvedUrl, "xmlhttprequest")
 		}
 	}
 
