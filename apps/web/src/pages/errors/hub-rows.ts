@@ -49,7 +49,8 @@ export const LANE = {
 	select: "w-4 shrink-0",
 	identity: "min-w-0 flex-1",
 	// Investigation, comments, PRs, assignee: they end the second line, so the title keeps the width.
-	activity: "ml-auto flex shrink-0 items-center gap-2 pl-3",
+	// A phone has no room for them beside the service and type.
+	activity: "ml-auto hidden shrink-0 items-center gap-2 pl-3 @lg/page:flex",
 	volume: "hidden w-[52px] shrink-0 items-center justify-end gap-2 @lg/page:flex @2xl/page:w-36",
 	spark: "hidden min-w-0 flex-1 @2xl/page:block",
 	count: "w-[52px] shrink-0 text-right",
@@ -347,7 +348,8 @@ const SecondLineLead = (h: H, signal: ErrorSignal, state: RowState) => {
 			dot: "sm",
 			size: "xs",
 			tone: "muted",
-			className: "flex max-w-44 shrink-0",
+			// On a narrow page it shortens with the type, so the marks after them stay in the row.
+			className: "flex min-w-0 max-w-44 @xl/page:shrink-0",
 		}),
 	]
 }
@@ -402,7 +404,7 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 								as: "span",
 								size: "xs",
 								tone: "subtle",
-								className: "line-clamp-1 min-w-0 flex-1 break-all",
+								className: "line-clamp-1 min-w-0 flex-auto break-all @xl/page:flex-1",
 							})
 								.attr("title", detail)
 								.children(detail)
