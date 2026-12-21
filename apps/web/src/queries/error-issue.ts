@@ -20,6 +20,8 @@ import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Clock, Effect, Schema, Stream } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
+import { parseMarkdownTexts } from "../kit/markdown"
+import { MarkdownDocument } from "../kit/markdown-document"
 import { MapleApiV2Client, MapleInternalApiClient } from "../platform/api-clients"
 import { liveRows, orgLiveQuery } from "./live"
 
@@ -324,5 +326,16 @@ export class ReadAlertDestinations extends Query.StreamService<ReadAlertDestinat
 				(rows) => Arr.map(rows, (row) => ({ id: row.id, name: row.name })),
 			),
 		),
+	)
+}
+
+/** An issue timeline message's markdown parse; `null` when the parser rejects it (rendered as plain text). */
+export class ParseIssueMarkdown extends Query.Service<ParseIssueMarkdown>()("maple/ParseIssueMarkdown", {
+	args: { text: Schema.String },
+	success: Schema.NullOr(MarkdownDocument),
+	staleTime: "Infinity",
+}) {
+	static readonly layer = this.toLayer(({ text }) =>
+		Effect.map(parseMarkdownTexts([text]), (parsed) => parsed[0]?.document ?? null),
 	)
 }

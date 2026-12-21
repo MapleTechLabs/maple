@@ -20,6 +20,8 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../data/time-range"
+import type { MarkdownDocument } from "../../kit/markdown-document"
+import type { Platform } from "../../root/shell/shortcuts"
 import type { Search } from "./issue-data"
 import type { IssueModel } from "./messages"
 
@@ -44,6 +46,8 @@ export type IssueView = Readonly<{
 	issueId: ErrorIssueId
 	search: Search
 	reads: IssueReads
+	/** Parsed markdown bodies for the activity timeline, keyed by raw text. */
+	markdown: (text: string) => MarkdownDocument | null
 	/** The linked detector incidents, decoded. */
 	anomalies: ReadonlyArray<AnomalyIncidentDocument>
 	grants: ReadonlyArray<Policy.Permission>
@@ -51,6 +55,7 @@ export type IssueView = Readonly<{
 	/** The clock the window was resolved at. */
 	nowMs: number
 	timeZone: string
+	platform: Platform
 	aiCardGate: AiCardGate | undefined
 	/** The chart's library and colours, once both are in. */
 	chartTheme: ThemeColors | null

@@ -85,36 +85,40 @@ const plainCodeBlock = <M>(
 		.attrs({ "data-language": language, "data-streamdown": "code-block", dir: "ltr" })
 		.attr("style", styleText({ contentVisibility: "auto", containIntrinsicSize: "auto 200px" }))
 		.children(
-			h.div
-				.class("flex h-8 items-center text-muted-foreground text-xs")
-				.attrs({ "data-language": language, "data-streamdown": "code-block-header" })
-				.children(h.span.class("ml-1 font-mono lowercase").children(language)),
-			h.div.class("pointer-events-none absolute top-2 right-2 z-10 flex items-center").children(
-				h.div
-					.class(
-						"pointer-events-auto flex shrink-0 items-center gap-2 rounded-md border bg-surface-float px-1.5 py-1 backdrop-blur-sm",
-					)
-					.attr("data-streamdown", "code-block-actions")
-					.children(
-						codeAction(
-							h,
-							"code-block-download-button",
-							"Download file",
-							DOWNLOAD_PATH,
-							actions?.onDownload(code, language),
-						),
-						codeAction(
-							h,
-							"code-block-copy-button",
-							"Copy Code",
-							isCopied ? CHECK_PATH : COPY_PATH,
-							actions?.onCopy(code),
-						),
-						isCopied
-							? h.output.attr("aria-live", "polite").class("sr-only").children("Copied")
-							: null,
+			language !== "" || actions !== undefined
+				? h.div
+						.class("flex h-8 items-center text-muted-foreground text-xs")
+						.attrs({ "data-language": language, "data-streamdown": "code-block-header" })
+						.children(h.span.class("ml-1 font-mono lowercase").children(language))
+				: null,
+			actions === undefined
+				? null
+				: h.div.class("pointer-events-none absolute top-2 right-2 z-10 flex items-center").children(
+						h.div
+							.class(
+								"pointer-events-auto flex shrink-0 items-center gap-2 rounded-md border bg-surface-float px-1.5 py-1 backdrop-blur-sm",
+							)
+							.attr("data-streamdown", "code-block-actions")
+							.children(
+								codeAction(
+									h,
+									"code-block-download-button",
+									"Download file",
+									DOWNLOAD_PATH,
+									actions.onDownload(code, language),
+								),
+								codeAction(
+									h,
+									"code-block-copy-button",
+									"Copy Code",
+									isCopied ? CHECK_PATH : COPY_PATH,
+									actions.onCopy(code),
+								),
+								isCopied
+									? h.output.attr("aria-live", "polite").class("sr-only").children("Copied")
+									: null,
+							),
 					),
-			),
 			h.div
 				.class(
 					"overflow-y-auto overflow-x-auto rounded-md border border-border bg-background p-4 text-sm",
@@ -152,7 +156,7 @@ const plainCodeBlock = <M>(
 const markdownLink = <M>(h: Html.H<M>, url: string, content: MdInline<M>) =>
 	h.a
 		.class("wrap-anywhere font-medium text-primary underline")
-		.attrs({ "data-streamdown": "link", href: url, rel: "noreferrer", target: "_blank" })
+		.attrs({ "data-streamdown": "link", href: url, rel: "noopener noreferrer", target: "_blank" })
 		.children(content)
 
 const imageLabel = (url: string, alt: string): string => (Str.trim(alt) === "" ? url : alt)
@@ -211,11 +215,19 @@ export const streamdownViews = <M>(
 				Option.getOrElse(maybeLanguage, () => ""),
 				actions,
 			),
-		List: ({ isOrdered }, items) =>
+		List: ({ isOrdered, maybeStartNumber }, items) =>
 			isOrdered
 				? h.ol
 						.class("list-inside list-decimal whitespace-normal [li_&]:pl-6")
-						.attr("data-streamdown", "ordered-list")
+						.attrs({
+							"data-streamdown": "ordered-list",
+							start: Option.getOrUndefined(
+								Option.map(
+									Option.filter(maybeStartNumber, (start) => start !== 1),
+									String,
+								),
+							),
+						})
 						.children(items)
 				: h.ul
 						.class("list-inside list-disc whitespace-normal [li_&]:pl-6")

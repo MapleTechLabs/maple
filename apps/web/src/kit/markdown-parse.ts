@@ -44,6 +44,9 @@ const processor = unified()
 	.use(remarkDirective)
 	.freeze()
 
+/** Same pipeline without `remark-directive`, for prose surfaces that do not render directives. */
+const proseProcessor = unified().use(remarkParse).use(remarkFrontmatter).use(remarkGfm).freeze()
+
 const URL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/
 const SAFE_URL_SCHEME = /^(?:https?|mailto|tel):/i
 
@@ -51,6 +54,8 @@ const SAFE_URL_SCHEME = /^(?:https?|mailto|tel):/i
 const safeUrl = (url: string): Option.Option<string> => {
 	// oxlint-disable-next-line no-control-regex -- the characters a browser strips from a URL
 	const compact = Str.replace(/[\x00-\x20]/g, "")(url)
+	if (Str.startsWith("//")(compact) || Str.startsWith("/\\")(compact) || Str.startsWith("\\")(compact))
+		return Option.none()
 	return URL_SCHEME.test(compact) && !SAFE_URL_SCHEME.test(compact) ? Option.none() : Option.some(url)
 }
 
@@ -168,6 +173,14 @@ const toBlock = (node: Mdast.RootContent): Option.Option<Block> => {
 	}
 }
 
-/** The document `source` holds, or `Option.none()` when it holds a node outside the vocabulary. */
-export const parseMarkdown = (source: string): Option.Option<MarkdownDocument> =>
-	Option.map(all(processor.parse(source).children, toBlock), (blocks) => ({ blocks }))
+/**
+ * The document `source` holds, or `Option.none()` when it holds a node outside the vocabulary.
+ * Set `directives: false` when parsing prose surfaces that do not support remark directives.
+ */
+export const parseMarkdown = (
+	source: string,
+	options?: Readonly<{ directives?: boolean }>,
+): Option.Option<MarkdownDocument> => {
+	const active = options?.directives === false ? proseProcessor : processor
+	return Option.map(all(active.parse(source).children, toBlock), (blocks) => ({ blocks }))
+}
