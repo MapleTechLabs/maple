@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
-import { noteStartedTraceId, withStartedTraceId } from "./trace-id"
+import { noteStartedTraceId } from "./trace-id"
+import { withStartedTraceId } from "./with-started-trace-id"
 
 it("withStartedTraceId", () => {
 	// returns the first trace id started during the call

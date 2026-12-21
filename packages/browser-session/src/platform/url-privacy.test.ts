@@ -31,6 +31,9 @@ describe("redactUrl", () => {
 		expect(redactUrl("https://b.s3.test/o?X-Amz-Signature=abc&X-Amz-Expires=60")).toBe(
 			"https://b.s3.test/o?X-Amz-Signature=REDACTED&X-Amz-Expires=60",
 		)
+		expect(redactUrl("https://b.s3.test/o?AWSAccessKeyId=AKIA&Signature=abc")).toBe(
+			"https://b.s3.test/o?AWSAccessKeyId=REDACTED&Signature=REDACTED",
+		)
 	})
 
 	it("keeps the host of a protocol-relative URL", () => {

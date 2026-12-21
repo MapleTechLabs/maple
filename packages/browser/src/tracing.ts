@@ -378,7 +378,7 @@ export function setupTracing(config: ResolvedConfig): () => Promise<void> {
 		ignoreUrls: [new RegExp(`${escapeRegExp(config.endpoint)}/v1/`)],
 		// `traceparent` goes to same-origin requests only, unless the app lists
 		// the cross-origin APIs that accept it.
-		propagateTraceHeaderCorsUrls: [...config.propagateTraceHeaderCorsUrls],
+		propagateTraceHeaderCorsUrls: config.propagateTraceHeaderCorsUrls,
 	}
 	const headers = config.captureHeaders
 	fetchInstrumentation = config.tracingInstrumentFetch
@@ -419,39 +419,36 @@ export function setupTracing(config: ResolvedConfig): () => Promise<void> {
 				},
 			})
 		: undefined
-	const unpatches = [
-		...(fetchInstrumentation ? [fetchInstrumentation.stop] : []),
-		...(config.tracingInstrumentXhr
-			? [
-					instrumentXhr({
-						...requestOptions,
-						tracer: requestTracer(XHR_SCOPE),
-						applyCustomAttributesOnSpan: (span, xhr) => {
-							noteSettled(span)
-							// Status 0 is no response: an error, timeout or abort. One the page went away
-							// or offline under stays Unset with the reason, as for fetch.
-							if (xhr.status === 0) {
-								const lost = connectionLost(span)
-								if (lost !== undefined) {
-									span.setAttribute("maple.connection_lost", lost)
-									lostXhrSpans.add(span)
-								} else if (ignoredRequests.has(span)) {
-									ignoredXhrSpans.add(span)
-								} else {
-									failedLive.add(span)
-								}
-							}
-							if (headers.response.length === 0) return
-							// One read of the exposed headers: asking for an unexposed one by name logs a console error.
-							const exposed = responseHeaders(xhr.getAllResponseHeaders())
-							setHeaderAttributes(span, "response", headers.response, (name) =>
-								exposed.get(name),
-							)
-						},
-					}),
-				]
-			: []),
-	]
+	const unpatches: Array<() => void> = []
+	if (fetchInstrumentation) unpatches.push(fetchInstrumentation.stop)
+	if (config.tracingInstrumentXhr) {
+		unpatches.push(
+			instrumentXhr({
+				...requestOptions,
+				tracer: requestTracer(XHR_SCOPE),
+				applyCustomAttributesOnSpan: (span, xhr) => {
+					noteSettled(span)
+					// Status 0 is no response: an error, timeout or abort. One the page went away
+					// or offline under stays Unset with the reason, as for fetch.
+					if (xhr.status === 0) {
+						const lost = connectionLost(span)
+						if (lost !== undefined) {
+							span.setAttribute("maple.connection_lost", lost)
+							lostXhrSpans.add(span)
+						} else if (ignoredRequests.has(span)) {
+							ignoredXhrSpans.add(span)
+						} else {
+							failedLive.add(span)
+						}
+					}
+					if (headers.response.length === 0) return
+					// One read of the exposed headers: asking for an unexposed one by name logs a console error.
+					const exposed = responseHeaders(xhr.getAllResponseHeaders())
+					setHeaderAttributes(span, "response", headers.response, (name) => exposed.get(name))
+				},
+			}),
+		)
+	}
 
 	return async () => {
 		if (canListen) {

@@ -1,6 +1,7 @@
 // A CLIENT span per `fetch()`, as OTel JS instrumentation-fetch 0.301 made it:
 // named after the method, `traceparent` to allowed URLs, ended 300ms after the
 // body is read so its resource timing can be attached.
+import { redactUrl } from "@maple/browser-session"
 import { context, diag, type Span, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
 import { hrTime, millisToHrTime } from "./time"
 import {
@@ -11,7 +12,6 @@ import {
 	observeResources,
 	parseUrl,
 	type RequestInstrumentationConfig,
-	redactUrl,
 	safely,
 	serverPort,
 	traceHeaders,

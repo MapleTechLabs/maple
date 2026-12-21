@@ -58,62 +58,6 @@ export function methodAttributes(method: string): Record<string, string> {
 		: { "http.request.method": normalized, "http.request.method_original": method }
 }
 
-const REDACTED_QUERY_KEYS = [
-	"sig",
-	"Signature",
-	"AWSAccessKeyId",
-	"X-Goog-Signature",
-	"X-Amz-Signature",
-	"X-Amz-Credential",
-	"X-Amz-Security-Token",
-]
-
-function decodeQueryKey(key: string): string {
-	try {
-		return decodeURIComponent(key.replace(/\+/g, " "))
-	} catch {
-		return key
-	}
-}
-
-/** Credentials and signed-URL query values replaced with `REDACTED`; anything else unchanged. */
-export function redactUrl(url: string): string {
-	const parsed = tryParse(url)
-	if (!parsed) return url
-	let redacted = false
-	if (parsed.username || parsed.password) {
-		parsed.username = "REDACTED"
-		parsed.password = "REDACTED"
-		redacted = true
-	}
-	if (parsed.search.length > 1) {
-		let queryRedacted = false
-		const pairs = parsed.search
-			.slice(1)
-			.split("&")
-			.map((pair) => {
-				const separator = pair.indexOf("=")
-				const key = separator === -1 ? pair : pair.slice(0, separator)
-				if (!REDACTED_QUERY_KEYS.includes(decodeQueryKey(key))) return pair
-				queryRedacted = true
-				return `${key}=REDACTED`
-			})
-		if (queryRedacted) {
-			parsed.search = `?${pairs.join("&")}`
-			redacted = true
-		}
-	}
-	return redacted ? parsed.href : url
-}
-
-function tryParse(url: string): URL | undefined {
-	try {
-		return new URL(url)
-	} catch {
-		return undefined
-	}
-}
-
 export function serverPort(url: URL): number | undefined {
 	const port = Number(
 		url.port || (url.protocol === "https:" ? "443" : url.protocol === "http:" ? "80" : ""),

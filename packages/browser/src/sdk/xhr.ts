@@ -1,6 +1,7 @@
 // A CLIENT span per XMLHttpRequest, as OTel JS instrumentation-xml-http-request
 // 0.301 made it: opened at `open()`, propagated at `send()`, ended 300ms after
 // the request settles so its resource timing can be attached.
+import { redactUrl } from "@maple/browser-session"
 import { context, diag, type HrTime, type Span, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
 import { hrTime } from "./time"
 import {
@@ -11,7 +12,6 @@ import {
 	observeResources,
 	parseUrl,
 	type RequestInstrumentationConfig,
-	redactUrl,
 	safely,
 	serverPort,
 	traceHeaders,
@@ -70,7 +70,7 @@ export function instrumentXhr(config: XhrInstrumentationConfig): () => void {
 		if (entry.sendStartTime && entry.resources) {
 			const request = {
 				...entry.resources,
-				url: parseUrl(entry.url).href,
+				url: entry.url,
 				startTime: entry.sendStartTime,
 			}
 			addResourceTiming(config.tracer, span, request, performanceEndTime, used, "xmlhttprequest")
@@ -160,7 +160,7 @@ export function instrumentXhr(config: XhrInstrumentationConfig): () => void {
 			},
 		})
 		span.addEvent("open")
-		pending.set(xhr, { span, url })
+		pending.set(xhr, { span, url: parsed.href })
 	}
 
 	const beginSend = (xhr: XMLHttpRequest, entry: Pending): void => {
@@ -187,10 +187,10 @@ export function instrumentXhr(config: XhrInstrumentationConfig): () => void {
 			for (const [type, listener] of Object.entries(listeners)) xhr.removeEventListener(type, listener)
 			entry.detach = undefined
 		}
-		const headers = traceHeaders(parseUrl(entry.url).href, config.propagateTraceHeaderCorsUrls)
+		const headers = traceHeaders(entry.url, config.propagateTraceHeaderCorsUrls)
 		for (const [name, value] of Object.entries(headers ?? {})) xhr.setRequestHeader(name, value)
 		if (typeof PerformanceResourceTiming === "function") {
-			entry.resources = observeResources(parseUrl(entry.url).href, "xmlhttprequest")
+			entry.resources = observeResources(entry.url, "xmlhttprequest")
 		}
 	}
 

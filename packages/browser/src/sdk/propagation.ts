@@ -8,6 +8,7 @@ import {
 	diag,
 	isSpanContextValid,
 	propagation,
+	type SpanContext,
 	type TextMapGetter,
 	type TextMapPropagator,
 	type TextMapSetter,
@@ -22,8 +23,23 @@ const SUPPRESS_TRACING = createContextKey("OpenTelemetry SDK Context Key SUPPRES
 export const suppressTracing = (context: Context): Context => context.setValue(SUPPRESS_TRACING, true)
 export const isTracingSuppressed = (context: Context): boolean => context.getValue(SUPPRESS_TRACING) === true
 
-const TRACEPARENT =
-	/^\s?((?!ff)[\da-f]{2})-((?![0]{32})[\da-f]{32})-((?![0]{16})[\da-f]{16})-([\da-f]{2})(-.*)?\s?$/
+/** W3C `version-traceid-parentid-flags`, shared by the propagator and server-rendered page loads. */
+const TRACEPARENT = /^([\da-f]{2})-([\da-f]{32})-([\da-f]{16})-([\da-f]{2})(-.*)?$/
+
+export function parseTraceparent(value: string | undefined): SpanContext | undefined {
+	const [, version, traceId, spanId, flags, extra] = value?.trim().match(TRACEPARENT) ?? []
+	if (version === undefined || traceId === undefined || spanId === undefined || flags === undefined)
+		return undefined
+	// Version ff is invalid; version 00 has exactly four fields.
+	if (version === "ff" || (version === "00" && extra !== undefined)) return undefined
+	const spanContext: SpanContext = {
+		traceId,
+		spanId,
+		traceFlags: Number.parseInt(flags, 16),
+		isRemote: true,
+	}
+	return isSpanContextValid(spanContext) ? spanContext : undefined
+}
 
 export class W3CTraceContextPropagator implements TextMapPropagator {
 	inject(context: Context, carrier: unknown, setter: TextMapSetter): void {
@@ -39,18 +55,14 @@ export class W3CTraceContextPropagator implements TextMapPropagator {
 	extract(context: Context, carrier: unknown, getter: TextMapGetter): Context {
 		const header = getter.get(carrier, "traceparent")
 		const value = Array.isArray(header) ? header[0] : header
-		if (typeof value !== "string") return context
-		const match = TRACEPARENT.exec(value)
-		if (!match || (match[1] === "00" && match[5]) || !match[2] || !match[3] || !match[4]) return context
+		const parsed = typeof value === "string" ? parseTraceparent(value) : undefined
+		if (!parsed) return context
 		const state = getter.get(carrier, "tracestate")
 		const joined = Array.isArray(state) ? state.join(",") : state
-		return trace.setSpanContext(context, {
-			traceId: match[2],
-			spanId: match[3],
-			traceFlags: Number.parseInt(match[4], 16),
-			isRemote: true,
-			...(joined ? { traceState: new TraceState(joined) } : undefined),
-		})
+		return trace.setSpanContext(
+			context,
+			joined ? { ...parsed, traceState: new TraceState(joined) } : parsed,
+		)
 	}
 
 	fields(): string[] {

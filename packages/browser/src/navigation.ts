@@ -11,18 +11,13 @@
 // (before `init()`, after `shutdown()`, tracing disabled, consent not yet
 // granted, or on a server) nothing is spanned and `traced` only runs `fn`.
 import { consentAllowedSince, hasConsent, scrubUrl } from "@maple/browser-session"
-import {
-	type Context,
-	context,
-	isSpanContextValid,
-	type Span,
-	type SpanContext,
-	trace,
-	type Tracer,
-} from "@opentelemetry/api"
+import { type Context, context, type Span, trace, type Tracer } from "@opentelemetry/api"
 import { captureFilteredException, passesErrorFilters, recordFailure } from "./errors"
+import { parseTraceparent } from "./sdk/propagation"
 import { liveMapleTracer } from "./tracing"
 import { SDK_NAME, SDK_VERSION } from "./version"
+
+export { parseTraceparent } from "./sdk/propagation"
 
 export interface TracedOptions {
 	/** Return `false` for throws that aren't errors, like redirects or not-found. Default: every throw is an error. */
@@ -200,26 +195,4 @@ function serverContext(): Context | undefined {
 		parseTraceparent(page?.serverTiming?.find((entry) => entry.name === "traceparent")?.description) ??
 		parseTraceparent(document.querySelector<HTMLMetaElement>('meta[name="traceparent"]')?.content)
 	return spanContext && trace.setSpanContext(context.active(), spanContext)
-}
-
-/**
- * W3C `version-traceid-parentid-flags`. Parsed here rather than through the
- * global propagator, which the host app may own, or may not have registered.
- */
-const TRACEPARENT = /^([\da-f]{2})-([\da-f]{32})-([\da-f]{16})-([\da-f]{2})(-.*)?$/
-
-export function parseTraceparent(value: string | undefined): SpanContext | undefined {
-	const [, version, traceId, spanId, flags, extra] = value?.trim().match(TRACEPARENT) ?? []
-	if (version === undefined || traceId === undefined || spanId === undefined || flags === undefined)
-		return undefined
-	// Version ff is invalid; version 00 has exactly four fields
-	if (version === "ff" || (version === "00" && extra !== undefined)) return undefined
-	const spanContext = {
-		traceId,
-		spanId,
-		traceFlags: Number.parseInt(flags, 16),
-		isRemote: true,
-	}
-	// All-zero ids are well-formed but invalid; rejecting them lets the meta tag stand in
-	return isSpanContextValid(spanContext) ? spanContext : undefined
 }
