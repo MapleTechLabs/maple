@@ -98,11 +98,12 @@ export const AlertsUnavailable = <M>(h: Html.H<M>, inputs: HealthInputs) =>
 		: null
 
 /** Independent of the layout, even when Services is hidden. */
-export const LiveAlerts = <M>(h: Html.H<M>, inputs: HealthInputs) => {
+export const LiveAlerts = <M>(h: Html.H<M>, inputs: HealthInputs, hasSmartAlerts = false) => {
 	if (!AsyncData.isSuccess(inputs.incidents)) return []
 	return AlertFiringHero(
 		h,
 		heroSummaryOf(inputs.incidents.data, AsyncData.isSuccess(inputs.rules) ? inputs.rules.data : []),
+		hasSmartAlerts,
 	)
 }
 

@@ -17,6 +17,7 @@ import {
 } from "@maple/web-data/alerts/incident-timeline"
 import { incidentTitle, isQueryIncident } from "@maple/web-data/alerts/overview-derive"
 import { Button, LinkButton } from "@maple/views/kit/Button"
+import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
@@ -93,7 +94,9 @@ const sublineOf = (incident: AlertIncidentDocument, rule: AlertRuleDocument | nu
 			: // An anomaly's severity badge says how bad it is: no threshold to read out.
 				incident.signalType === "anomaly"
 				? [`Rule ${rule?.name ?? incident.ruleName}`, "detected by Maple's anomaly detector"]
-				: isSloBudgetIncident(incident)
+				: incident.signalType === "smart_alert"
+					? ["Maple AI Alerts", "scored continuously against learned baselines"]
+					: isSloBudgetIncident(incident)
 					? [
 							// A spent budget is no burn: it reads the share used, never a factor.
 							"SLO error budget",
@@ -166,8 +169,9 @@ export const HeaderTitle = <M>(
 		incident.signalType === "uptime" ||
 		incident.signalType === "slo_burn_rate" ||
 		isQueryIncident(incident) ||
-		incident.signalType === "anomaly"
-	// An uptime or SLO incident names its monitor or SLO, a query incident its rule, an anomaly its group.
+		incident.signalType === "anomaly" ||
+		incident.signalType === "smart_alert"
+	// An uptime or SLO incident names its monitor or SLO, a query incident its rule, an anomaly or AI alert its service.
 	const title = isNamed
 		? incidentTitle(incident)
 		: `${signalTitle(incident.signalType)} ${formatSignalValue(incident.signalType, incident.lastObservedValue)}${group != null ? ` on ${group}` : ""}`
@@ -177,6 +181,14 @@ export const HeaderTitle = <M>(
 		description: [sublineOf(incident, rule)],
 		meta: [
 			AlertSeverityBadge(h, incident.severity),
+			...(incident.signalType === "smart_alert"
+				? [
+						Badge(h, { variant: "outline", size: "sm", className: "gap-1" }).children(
+							Icon(h, "SparkleStarIcon", { size: 11, className: "text-primary" }),
+							"Maple AI",
+						),
+					]
+				: []),
 			...badges,
 			Typography(h, { size: "xs", tone: "muted" }).children(StatusLine(h, incident, now, timeZone)),
 		],

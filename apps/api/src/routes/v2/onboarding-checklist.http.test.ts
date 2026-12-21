@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema, Array as Arr } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -19,7 +19,7 @@ import { DashboardPersistenceService } from "@maple/backend-observability/dashbo
 import { OnboardingChecklistService } from "@maple/backend-lifecycle/OnboardingChecklistService"
 import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
-import { HttpV2OnboardingChecklistLive } from "./onboarding-checklist.http"
+import { HttpV2OnboardingChecklistLive, toV2OnboardingChecklist } from "./onboarding-checklist.http"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
 
 /**
@@ -257,4 +257,32 @@ it("POST /v2/onboarding/checklist/claim", async () => {
 			await harness.dispose()
 		}
 	}
+})
+
+it("toV2OnboardingChecklist labels create_alert_rule by completion branch", () => {
+	const base = report("claimable")
+	const manual = Option.getOrUndefined(
+		Arr.findFirst(toV2OnboardingChecklist(base).steps, (step) => step.id === "create_alert_rule"),
+	)
+	expect(manual).toMatchObject({
+		completed: true,
+		title: "Create an alert with a destination",
+		href: "/alerts",
+	})
+	const viaAi = Option.getOrUndefined(
+		Arr.findFirst(
+			toV2OnboardingChecklist({
+				...base,
+				steps: Arr.map(base.steps, (step) =>
+					step.id === "create_alert_rule" ? { ...step, completedViaSmartAlerts: true } : step,
+				),
+			}).steps,
+			(step) => step.id === "create_alert_rule",
+		),
+	)
+	expect(viaAi).toMatchObject({
+		completed: true,
+		title: "Turn on Maple AI Alerts",
+		href: "/alerts/smart",
+	})
 })

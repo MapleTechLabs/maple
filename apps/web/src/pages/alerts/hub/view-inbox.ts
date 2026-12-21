@@ -29,7 +29,7 @@ import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack } from "@maple/views/kit/Stack"
-import { RowLink } from "@maple/views/kit/Table"
+import { RowNameLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { blindSpotsList, fireStrip, headroomList } from "./view-inbox-sections"
 
@@ -61,32 +61,41 @@ export const inboxTab = <M>(
 	acknowledge: InboxAcknowledge<M>,
 	/** The keyboard-focused open incident, when the page has one. */
 	focusedId: string | null = null,
+	/** When Maple AI Alerts is active, legacy anomaly rules and the synthetic backing rule stay out of blind spots. */
+	hasSmartAlerts = false,
+	/** Optional summary line override (e.g. for the Maple AI Alerts inbox, which has no manual rule rows). */
+	summaryOverride?: string,
 ) => {
 	const { rules, incidents, openIncidents, derivedByRuleId, statesByRule, timelineRange } = data
+	const visibleRules = hasSmartAlerts
+		? Arr.filter(rules, (r) => r.signalType !== "anomaly" && r.signalType !== "smart_alert")
+		: Arr.filter(rules, (r) => r.signalType !== "smart_alert")
 	const now = timelineRange.max
 	const sorted = inboxOrder(openIncidents)
-	const spots = deriveBlindSpots(rules, derivedByRuleId)
+	const spots = deriveBlindSpots(visibleRules, derivedByRuleId)
 	const lanes = fireLanes(incidents, timelineRange)
 	const held = Arr.filter(sorted, (i) => i.holdReason !== null).length
 	const acknowledged = Arr.filter(sorted, (i) => i.holdReason === null && isAcknowledged(i)).length
 	const firing = Num.subtract(Num.subtract(sorted.length, held), acknowledged)
 	const enabledRuleIds = Arr.map(
-		Arr.filter(rules, (r) => r.enabled),
+		Arr.filter(visibleRules, (r) => r.enabled),
 		(r) => r.id,
 	)
-	const disabled = Num.subtract(rules.length, enabledRuleIds.length)
+	const disabled = Num.subtract(visibleRules.length, enabledRuleIds.length)
 	const isQuiet = sorted.length === 0
 
-	const summary = Arr.join(
-		[
-			`${countLabel(enabledRuleIds.length, "rule")} watching`,
-			spots.length > 0
-				? `${spots.length} ${spots.length === 1 ? "needs" : "need"} a look`
-				: "all evaluating and routed",
-			...(disabled > 0 ? [`${disabled} disabled`] : []),
-		],
-		" · ",
-	)
+	const summary =
+		summaryOverride ??
+		Arr.join(
+			[
+				`${countLabel(enabledRuleIds.length, "rule")} watching`,
+				spots.length > 0
+					? `${spots.length} ${spots.length === 1 ? "needs" : "need"} a look`
+					: "all evaluating and routed",
+				...(disabled > 0 ? [`${disabled} disabled`] : []),
+			],
+			" · ",
+		)
 
 	const sections = h.div
 		.class(SECTIONS_GRID)
@@ -201,9 +210,16 @@ const openIncidentRow = <M>(
 				isHeld
 					? Badge(h, { variant: "meta" }).children("Held")
 					: AlertSeverityBadge(h, incident.severity),
-				RowLink(h, { href: incidentHref(incident.id), className: "min-w-0 truncate font-medium" })
-					.attr("title", incidentTitle(incident))
-					.children(isHeld ? `${incident.ruleName}: waiting on data` : incidentTitle(incident)),
+				incident.signalType === "smart_alert"
+					? Badge(h, { variant: "outline", size: "sm", className: "shrink-0 gap-1" }).children(
+							Icon(h, "SparkleStarIcon", { size: 11, className: "text-primary" }),
+							"Maple AI",
+						)
+					: [],
+				RowNameLink(h, {
+					href: incidentHref(incident.id),
+					name: isHeld ? `${incident.ruleName}: waiting on data` : incidentTitle(incident),
+				}),
 			),
 			Typography(h, { size: "xs", tone: "muted", truncate: true, as: "p" }).children(
 				acked === null ? incidentSubline(incident) : `${acked} · ${incidentSubline(incident)}`,

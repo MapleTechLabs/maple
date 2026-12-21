@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { queryWarehouse, withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
@@ -398,7 +398,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			const scope = params.scope ?? "span"
 			const tenant = yield* CurrentMcpTenant
 			const provideExecutor = provideWarehouseExecutorFromTenant(tenant)
-			const mapError = toMcpQueryError("explore_attributes")
+			const warehouseErrors = warehouseToMcpHandlers("explore_attributes")
 			const timeRange = { start: st, end: et }
 			const serviceField = Option.getOrUndefined(
 				Option.map(Option.fromUndefinedOr(params.service), (service) => ({ service })),
@@ -418,7 +418,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				if (params.key !== undefined) {
 					const rows = yield* withTenantExecutor(
 						personPropertyValues({ kind, key: params.key, limit: params.limit }),
-					).pipe(Effect.mapError(mapError))
+					).pipe(Effect.catchTags(warehouseErrors))
 					return {
 						source: params.source,
 						key: params.key,
@@ -428,7 +428,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				}
 				const rows = yield* withTenantExecutor(
 					personPropertyKeys({ kind, limit: params.limit }),
-				).pipe(Effect.mapError(mapError))
+				).pipe(Effect.catchTags(warehouseErrors))
 				return {
 					source: params.source,
 					timeRange,
@@ -459,7 +459,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				if (params.key !== undefined) {
 					const rows = yield* withTenantExecutor(
 						productEventAttributeValues({ ...events, key: params.key }),
-					).pipe(Effect.mapError(mapError))
+					).pipe(Effect.catchTags(warehouseErrors))
 					return {
 						source: params.source,
 						key: params.key,
@@ -472,7 +472,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 					}
 				}
 				const rows = yield* withTenantExecutor(productEventAttributeKeys(events)).pipe(
-					Effect.mapError(mapError),
+					Effect.catchTags(warehouseErrors),
 				)
 				return {
 					source: params.source,
@@ -497,7 +497,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				if (params.key !== undefined) {
 					const values = yield* exploreAttributeValues({ ...logs, key: params.key }).pipe(
 						provideExecutor,
-						Effect.mapError(mapError),
+						Effect.catchTags(warehouseErrors),
 					)
 					const notes = [...scopeNotes, ...serviceNote]
 					return {
@@ -511,7 +511,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				}
 				const keys = yield* exploreAttributeKeys(logs).pipe(
 					provideExecutor,
-					Effect.mapError(mapError),
+					Effect.catchTags(warehouseErrors),
 				)
 				return {
 					source: "logs",
@@ -556,7 +556,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			if (params.key !== undefined) {
 				const values = yield* exploreAttributeValues({ ...baseInput, key: params.key }).pipe(
 					provideExecutor,
-					Effect.mapError(mapError),
+					Effect.catchTags(warehouseErrors),
 				)
 				return {
 					source: params.source,
@@ -595,7 +595,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 
 			const keys = yield* exploreAttributeKeys(baseInput).pipe(
 				provideExecutor,
-				Effect.mapError(mapError),
+				Effect.catchTags(warehouseErrors),
 			)
 			return {
 				source: params.source,

@@ -122,6 +122,7 @@ export const ReplaysToolbar = (h: H, query: string, search: Search, queries: Rep
 			id: "replays-search",
 			value: query,
 			placeholder: "Search by URL…",
+			shortcutFocus: "search",
 			onInput: (value) => Msg.ChangedQuery({ value }),
 			onClear: Msg.ClickedClearQuery(),
 			size: "sm",

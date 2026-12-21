@@ -2,7 +2,7 @@ import type { McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatMetricValue } from "../lib/format-query-result"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
@@ -89,7 +89,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 						Effect.andThen(read(true)),
 					),
 				),
-				Effect.mapError(toMcpQueryError("top_operations")),
+				Effect.catchTags(warehouseToMcpHandlers("top_operations")),
 			)
 
 			return {

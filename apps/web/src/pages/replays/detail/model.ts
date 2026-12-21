@@ -193,6 +193,8 @@ export type Player = typeof Player.Type
 export const Model = Schema.Struct({
 	sessionId: Schema.String,
 	search: ReplaySearch,
+	/** URL `at` timestamp waiting to be applied once the recording's origin and duration are known. */
+	pendingSeekAt: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	detail: KeyedSchema(Schema.NullOr(ReplayDetail), LoadFailure),
 	manifest: KeyedSchema(Manifest, LoadFailure),

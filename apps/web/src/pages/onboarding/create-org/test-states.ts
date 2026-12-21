@@ -18,7 +18,6 @@ export const MEMBER: ClerkOrganization = {
 		llmEvals: false,
 		securityAudit: false,
 		securityPosture: false,
-		smartAlertsShadow: false,
 	},
 }
 

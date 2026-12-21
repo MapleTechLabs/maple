@@ -8,10 +8,11 @@ export const AlertSeverity = Schema.Literals(["warning", "critical"]).annotate({
 })
 export type AlertSeverity = typeof AlertSeverity.Type
 
-/** Facts about what an incident is about, for rules whose group key does not say (anomaly rules). */
+/** Facts about what an incident is about, for rules whose group key does not say (anomaly and Maple AI Alerts). */
 export const AlertIncidentLabels = Schema.Struct({
 	service: Schema.optionalKey(Schema.String),
 	environment: Schema.optionalKey(Schema.String),
+	reason: Schema.optionalKey(Schema.String),
 })
 export type AlertIncidentLabels = typeof AlertIncidentLabels.Type
 

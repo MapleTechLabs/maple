@@ -345,6 +345,24 @@ describe("POST /v1/sessionReplays/blob", () => {
 			)
 			expect(result.response.status).toBe(500)
 		}
+		{
+			// answers 503 when the insert fails because the server is shutting down
+			const shuttingDown = {
+				insert: () =>
+					Effect.fail(
+						new LocalInsertError({
+							message: "shutting down",
+							datasource: "session_replay_events",
+							accepted: 0,
+							cause: "local server is shutting down",
+						}),
+					),
+			}
+			const result = await run(
+				ingestSessionBlob(shuttingDown, chunkHeaders(), gzipSync(new TextEncoder().encode(events))),
+			)
+			expect(result.response.status).toBe(503)
+		}
 	})
 })
 

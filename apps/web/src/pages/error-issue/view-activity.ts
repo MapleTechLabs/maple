@@ -8,10 +8,13 @@ import { AGENT_ACCENT, TONE_FILL } from "@maple/ui/lib/tone"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
-import { paragraphs, ROOT_CLASS } from "../../kit/message-response-parts"
+import type { MarkdownDocument } from "../../kit/markdown-document"
+import type { MdChild } from "../../kit/markdown-fold"
+import { type MdOverrides, MessageResponse } from "../../kit/MessageResponse"
 import { type ActorIdentity, resolveActorIdentity } from "../../kit/issue-actor"
 import { ComposerPanel } from "../../kit/ComposerPanel"
 import { IdentityAvatar } from "../../kit/IssueActor"
+import { comboTokens, type Platform } from "../../root/shell/shortcuts"
 import {
 	DOT_CLASS,
 	EVENT_LABEL,
@@ -39,9 +42,22 @@ const RECENT_ITEMS = 50
 
 type H = Html.H<IssueMessage>
 type Clock = Readonly<{ nowMs: number; timeZone: string }>
+type MarkdownLookup = (text: string) => MarkdownDocument | null
 type Item =
 	| Readonly<{ kind: "event"; createdAt: string; event: ErrorIssueEventDocument }>
 	| Readonly<{ kind: "escalation"; createdAt: string; escalation: IssueEscalationAttemptDocument }>
+
+/** Preserve single newlines typed in comments as explicit `<br>` breaks. */
+const commentText = (h: H, value: string): MdChild<IssueMessage> => {
+	if (!Str.includes("\n")(value)) return value
+	return h.span(Arr.flatMap(Str.split("\n")(value), (line, index) => (index === 0 ? [line] : [h.br, line])))
+}
+
+const commentMarkdownOverrides =
+	(h: H): MdOverrides<IssueMessage> =>
+	() => ({
+		Text: ({ value }) => commentText(h, value),
+	})
 
 const ITEM = "group/row grid grid-cols-[4.25rem_1.75rem_minmax(0,1fr)] gap-x-3"
 const MESSAGE_ITEM = `${ITEM} first:pt-0`
@@ -152,6 +168,7 @@ const messageRow = (
 	body: string,
 	isContinued: boolean,
 	clock: Clock,
+	markdown: MarkdownLookup,
 ) => {
 	const isAgent = identity?.kind === "agent"
 	const verb = MESSAGE_VERB[event.type]
@@ -204,20 +221,31 @@ const messageRow = (
 					),
 				)
 				.children(
-					h.div
-						.class(cn(ROOT_CLASS, "text-sm leading-relaxed"))
-						.children(Arr.map(paragraphs(body), (paragraph) => h.p.children(paragraph))),
+					MessageResponse(
+						h,
+						markdown(body),
+						body,
+						"font-prose text-sm leading-relaxed",
+						undefined,
+						commentMarkdownOverrides(h),
+					),
 				),
 		),
 	)
 }
 
-const eventRow = (h: H, event: ErrorIssueEventDocument, previous: Item | undefined, clock: Clock) => {
+const eventRow = (
+	h: H,
+	event: ErrorIssueEventDocument,
+	previous: Item | undefined,
+	clock: Clock,
+	markdown: MarkdownLookup,
+) => {
 	const body = renderPayload(event)
 	if (MESSAGE_TYPES.has(event.type) && body) {
 		const before = previous?.kind === "event" ? previous.event : null
 		const identity = event.actor === null ? null : resolveActorIdentity(event.actor)
-		return messageRow(h, event, identity, body, isContinuation(before, event), clock)
+		return messageRow(h, event, identity, body, isContinuation(before, event), clock, markdown)
 	}
 	return ledgerRow(
 		h,
@@ -248,6 +276,7 @@ export const IssueTimeline = (
 	escalations: ReadonlyArray<IssueEscalationAttemptDocument>,
 	clock: Clock,
 	isShowingEarlier: boolean,
+	markdown: MarkdownLookup = () => null,
 ) => {
 	const unsorted: ReadonlyArray<Item> = [
 		...Arr.map(events, (event): Item => ({ kind: "event", createdAt: event.createdAt, event })),
@@ -288,7 +317,13 @@ export const IssueTimeline = (
 		Arr.map(items.slice(hiddenCount), (item, offset) =>
 			item.kind === "escalation"
 				? escalationRow(h, item.escalation, clock)
-				: eventRow(h, item.event, items[Num.decrement(Num.sum(hiddenCount, offset))], clock),
+				: eventRow(
+						h,
+						item.event,
+						items[Num.decrement(Num.sum(hiddenCount, offset))],
+						clock,
+						markdown,
+					),
 		),
 	)
 }
@@ -332,9 +367,11 @@ export const CommentComposer = (
 		participants: ReadonlyArray<ActorDocument>
 		/** Commenting is triage: a viewer without it keeps the participants and gets no box. */
 		canComment: boolean
+		platform: Platform
 	}>,
 ) => {
 	const canSubmit = !options.isPosting && Str.trim(options.draft).length > 0
+	const submitKeys = comboTokens({ modifiers: ["Mod"], key: "Enter" }, options.platform)
 	if (!options.canComment)
 		return h.div.class(cn("space-y-2", "mt-6")).children(participantStrip(h, options.participants))
 	return h.div.class(cn("space-y-2", "mt-6")).children(
@@ -368,8 +405,7 @@ export const CommentComposer = (
 					className: typographyClass({ size: "xs", tone: "muted" }),
 				}).children(
 					KbdGroup(h).children(
-						Kbd(h).children("⌘"),
-						Kbd(h).children("↵"),
+						...Arr.map(submitKeys, (token) => Kbd(h).children(token)),
 						h.span.class("ml-1").children("to comment"),
 					),
 					Button(h, { size: "sm", isDisabled: !canSubmit, isLoading: options.isPosting }, [

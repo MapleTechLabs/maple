@@ -2,13 +2,24 @@
 // for, the selection and the view written to the URL, Escape and the mobile span sheet. What
 // Foldkit tested of its own request bookkeeping (superseded keys) is the query cache's now.
 import { Component } from "effect/ui"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
+import { SpanId, TraceId } from "@maple/domain"
+import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
+import { TrackResizeDrag } from "@maple/views/kit/Resizable"
+import { SpanPanel, SpanPanelEvents } from "@maple/views/kit/traces/SpanPanel"
+import { LOG_LIMIT } from "@maple/views/kit/traces/SpanQueries"
+import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import { componentHtml } from "@maple/views/testing/render"
 import { shortId } from "@maple/ui/lib/ids"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"
 import { Navigate, ShowToast } from "../../app-requests"
+import { spanLogKey } from "../../data/trace-source"
+import { ReadSpanLog } from "../../queries/traces"
+import { AppRoute, urlToAppRoute } from "../../route"
+import { fromString } from "../../route/url"
 
 import {
 	FIXTURE_DB,
@@ -19,7 +30,13 @@ import {
 } from "./fixtures"
 import { snappedCorrelationWindow } from "./trace-route"
 import { TracePageNoDeps, traceBreadcrumbs } from "./TracePage"
-import { TraceViewComponent, TraceViewEvents, TraceViewMessage, type TraceViewProps } from "./TraceView"
+import {
+	MeasureSplit,
+	TraceViewComponent,
+	TraceViewEvents,
+	TraceViewMessage,
+	type TraceViewProps,
+} from "./TraceView"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -207,6 +224,141 @@ describe("trace", () => {
 			}),
 		)
 	})
+
+	it("clicking a log in the span panel opens the log sheet and handles sheet actions", async () => {
+		const LOG: LogRecord = {
+			timestamp: "2026-10-01 11:43:32.450",
+			exactTimestamp: "2026-10-01 11:43:32.450000000",
+			recordIdentity: "log-db-1",
+			severityText: "ERROR",
+			severityNumber: 17,
+			serviceName: "checkout",
+			body: "connection pool exhausted",
+			traceId: Schema.decodeSync(TraceId)(FIXTURE_TRACE),
+			spanId: Schema.decodeSync(SpanId)(FIXTURE_DB.spanId),
+			logAttributes: { "db.system": "postgresql" },
+			resourceAttributes: { "service.namespace": "shop" },
+		}
+		const SECOND_LOG: LogRecord = {
+			...LOG,
+			timestamp: "2026-10-01 11:43:32.460",
+			exactTimestamp: "2026-10-01 11:43:32.460000000",
+			recordIdentity: "log-db-2",
+			body: "retrying pool acquire",
+		}
+
+		const LOG_KEY = spanLogKey(LOG)
+
+		// spanLogKey stays stable when a newer same-millisecond log sorts ahead of the displayed row.
+		const NEWER_SAME_MS: LogRecord = {
+			...LOG,
+			exactTimestamp: "2026-10-01 11:43:32.450999000",
+			recordIdentity: "log-db-newer",
+			body: "later event in same millisecond",
+		}
+		assert.notStrictEqual(spanLogKey(NEWER_SAME_MS), LOG_KEY)
+		assert.strictEqual(
+			Option.getOrUndefined(Arr.findFirst([NEWER_SAME_MS, LOG], (row) => spanLogKey(row) === LOG_KEY))
+				?.body,
+			"connection pool exhausted",
+		)
+
+		// Emitting RequestedLog from SpanPanel runs ReadSpanLog and renders the LogSheet with the log body.
+		await story(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(TraceViewComponent, {
+					...PROPS,
+					spanId: FIXTURE_DB.spanId,
+				})
+				s.keepPending("clock")
+					.keepPending("replay")
+					.loaded("hierarchy", FIXTURE_TRACE_DATA)
+					.keepPending("logsCount")
+					.keepPending("productEvents")
+					.keepPending("spanEvents")
+					.expectMount(MeasureSplit())
+					.expectMount(TrackResizeDrag({ orientation: "horizontal" }))
+					.childEmit(
+						SpanPanel,
+						`span-panel:${FIXTURE_DB.spanId}`,
+						SpanPanelEvents.RequestedLog({ key: LOG_KEY }),
+					)
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === ReadSpanLog.key),
+				)?.command.args
+				assert.deepStrictEqual(args, {
+					traceId: FIXTURE_TRACE,
+					spanId: FIXTURE_DB.spanId,
+					startTime: FIXTURE_DB.startTime,
+					durationMs: FIXTURE_DB.durationMs,
+					limit: LOG_LIMIT,
+					key: LOG_KEY,
+				})
+				// Resolving ReadSpanLog mounts LogSheet with key "span-log-sheet" and wires its events.
+				s.resolve(ReadSpanLog, LOG)
+					.childEmit(
+						LogSheet,
+						"span-log-sheet",
+						LogSheetEvents.Copied({ label: "Log JSON", isOk: true }),
+					)
+					.resolve(ShowToast, Component.noop)
+					.childEmit(LogSheet, "span-log-sheet", LogSheetEvents.RequestedClose())
+			}),
+		)
+
+		// Missing log increments refresh version; sheet navigation, copy toast, attribute filter, and close all work.
+		await story(
+			Effect.gen(function* () {
+				const s = yield* entered({ spanId: FIXTURE_DB.spanId })
+				loaded(s)
+				s.send(TraceViewMessage.RequestedLog({ key: "0:missing" })).resolve(ReadSpanLog, null)
+				assert.strictEqual(s.model.spanLogsRefreshVersion, 1)
+				assert.isFalse(s.model.isSheetOpen)
+				assert.strictEqual(s.model.sheetLog, null)
+
+				s.send(TraceViewMessage.RequestedLog({ key: "0:2026-10-01 11:43:32.450" })).resolve(
+					ReadSpanLog,
+					LOG,
+				)
+				assert.isTrue(s.model.isSheetOpen)
+				assert.strictEqual(s.model.sheetSession, 1)
+				assert.strictEqual(s.model.sheetSpanId, FIXTURE_DB.spanId)
+				assert.strictEqual(s.model.sheetLog?.body, "connection pool exhausted")
+
+				s.send(TraceViewMessage.SelectedLogSheetLog({ log: SECOND_LOG }))
+				assert.strictEqual(s.model.sheetLog?.body, "retrying pool acquire")
+				assert.strictEqual(s.model.sheetSession, 1)
+
+				s.send(TraceViewMessage.CopiedInLogSheet({ label: "Log JSON", isOk: true }))
+				s.resolve(ShowToast, Component.noop)
+
+				s.send(
+					TraceViewMessage.ChoseLogSheetAttributeFilter({
+						source: "log",
+						key: "db.system",
+						value: "postgresql",
+						negated: false,
+					}),
+				)
+				const navArgs = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key),
+				)?.command.args
+				s.resolve(Navigate, Component.noop)
+				const url =
+					typeof navArgs === "object" && navArgs !== null && "url" in navArgs
+						? String(navArgs.url)
+						: ""
+				const parsed = new URL(url, "https://app.test")
+				assert.strictEqual(parsed.pathname, "/logs")
+				assert.deepStrictEqual(JSON.parse(parsed.searchParams.get("attrs") ?? "null"), [
+					"log:db.system=postgresql",
+				])
+
+				s.send(TraceViewMessage.RequestedCloseLogSheet())
+				assert.isFalse(s.model.isSheetOpen)
+			}),
+		)
+	})
 })
 
 it("trace page", async () => {
@@ -262,5 +414,25 @@ it("trace page", async () => {
 		assert.notInclude(loadedSpan, "The linked span is not shown")
 		assert.include(cut, "It is not among the spans this view loaded for the trace.")
 		assert.include(absent, "It is not among the spans this view loaded for the trace.")
+	}
+	{
+		// "View session replay" deep-links with `at` set to the trace's start (never `t`)
+		const sessionId = "a11ce5e55100c0ffee00000000000001"
+		const html = await componentHtml(
+			TracePageNoDeps,
+			traceFixtureProps(),
+			traceFixtureLayer({ replay: { ok: sessionId } }),
+		)
+		const match = /href="([^"]*\/replays\/[^"]*)"/.exec(html)
+		const rawHref = match?.[1]
+		assert.isDefined(rawHref)
+		const href = Str.replaceAll("&amp;", "&")(rawHref)
+		const url = new URL(href, "http://maple.test")
+		assert.isFalse(url.searchParams.has("t"))
+		const parsed = urlToAppRoute(Option.getOrThrow(fromString(url.href)))
+		assert.deepStrictEqual(
+			parsed,
+			AppRoute.Replay({ sessionId, search: { at: FIXTURE_TRACE_DATA.traceStartTime } }),
+		)
 	}
 })

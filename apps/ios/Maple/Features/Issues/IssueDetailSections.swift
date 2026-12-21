@@ -343,7 +343,8 @@ private struct IssueIncidents: View {
 	}
 
 	private func subtitle(for incident: ErrorIncident) -> String {
-		let reason = incident.reason.rawValue.replacingOccurrences(of: "_", with: " ").capitalized
+		let raw = incident.openReason ?? incident.reason.rawValue
+		let reason = raw.replacingOccurrences(of: "_", with: " ").capitalized
 		return "\(reason) · \(Format.count(incident.occurrenceCount)) events"
 	}
 }

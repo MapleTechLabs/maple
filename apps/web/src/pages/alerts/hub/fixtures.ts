@@ -31,6 +31,7 @@ import {
 } from "../../../queries/alerts-hub"
 import { ListOrgMembers } from "../../../queries/oncall"
 import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
+import { GetSmartAlertsShadow, ReadSmartAlertsSettings } from "../../../queries/smart-alerts"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSilence } from "../silence-dialog/messages"
@@ -117,6 +118,8 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		ListHubSilences.toLayer(() => read(answers.silences)),
 		ListMaintenanceWindows.toLayer(() => read(answers.windows)),
 		ListAlertFlows.toLayer(() => read(answers.flows)),
+		GetSmartAlertsShadow.toLayer(() => read(answers.smartAlertsStatus)),
+		ReadSmartAlertsSettings.toLayer(() => read(answers.smartAlertsSettings)),
 	)
 
 /** The writes: none answers, so a test resolves the ones it checks. */
@@ -147,6 +150,7 @@ export const hubFixtureProps = (orgId: string, answers: HubAnswers): HubProps =>
 		timeZone: "UTC",
 		requiresSession: true,
 		hasAlertFlows: answers.hasAlertFlows ?? false,
+		hasSmartAlerts: answers.hasSmartAlerts ?? false,
 	})
 	return {
 		tab: route._tag === "AlertsSection" ? route.section : "inbox",

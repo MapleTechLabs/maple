@@ -150,7 +150,12 @@ export const ErrorIncidentStatus = Schema.Literals(["open", "resolved"]).annotat
 })
 export type ErrorIncidentStatus = typeof ErrorIncidentStatus.Type
 
-export const ErrorIncidentReason = Schema.Literals(["first_seen", "regression", "manual"]).annotate({
+export const ErrorIncidentReason = Schema.Literals([
+	"first_seen",
+	"regression",
+	"reopened",
+	"manual",
+]).annotate({
 	identifier: "@maple/ErrorIncidentReason",
 	title: "Error Incident Reason",
 })

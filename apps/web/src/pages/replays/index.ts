@@ -59,5 +59,5 @@ export const replayDetailPageSpec: NativePageSpec<"Replay", ReplayDetailProps> =
 	},
 }
 
-/** `/replays/$sessionId`: one instance per session; `t` arrives as props. */
+/** `/replays/$sessionId`: one instance per session; `t` and `at` arrive as props. */
 export const detailPage = defineNativePage("ReplayDetail", ReplayDetailPage, replayDetailPageSpec)

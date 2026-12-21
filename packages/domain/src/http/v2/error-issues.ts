@@ -2,7 +2,6 @@ import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import {
 	ActorType,
-	ErrorIncidentReason,
 	ErrorIncidentStatus,
 	ErrorIssueNotFoundError,
 	ErrorPersistenceError,
@@ -127,12 +126,21 @@ export const V2ErrorIssueEnvironment = Schema.Struct({
 })
 export type V2ErrorIssueEnvironment = typeof V2ErrorIssueEnvironment.Type
 
+/**
+ * Pre-change closed enum on `V2ErrorIncident.reason` kept stable for already-shipped
+ * iOS builds whose generated Swift decoder rejects unknown enum cases. `reopened`
+ * incidents emit `reason: "first_seen"` alongside `open_reason: "reopened"`.
+ */
+export const V2ErrorIncidentLegacyReason = Schema.Literals(["first_seen", "regression", "manual"])
+
 export const V2ErrorIncident = Schema.Struct({
 	id: ErrorIncidentPublicId,
 	object: Schema.Literal("error_incident"),
 	issue_id: ErrorIssuePublicId,
 	status: Schema.Literals(ErrorIncidentStatus.literals),
-	reason: Schema.Literals(ErrorIncidentReason.literals),
+	reason: V2ErrorIncidentLegacyReason,
+	/** Exact incident open reason (e.g. `first_seen`, `regression`, `reopened`, `manual`); open string so future values stay additive. */
+	open_reason: Schema.optionalKey(Schema.String),
 	first_triggered_at: Timestamp,
 	last_triggered_at: Timestamp,
 	resolved_at: Schema.NullOr(Timestamp),

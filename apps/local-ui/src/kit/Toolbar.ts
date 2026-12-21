@@ -113,6 +113,7 @@ export const ToolbarSearch = <M>(
 		size: "default",
 		value: options.value,
 		placeholder: options.placeholder,
+		shortcutFocus: "search",
 		onInput: options.onInput,
 		onClear: options.onClear,
 		className: cn("max-w-sm", options.className),

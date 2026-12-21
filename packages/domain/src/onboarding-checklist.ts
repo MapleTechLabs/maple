@@ -54,6 +54,8 @@ export interface OnboardingChecklistInputs {
 	readonly prReviewEnabled: boolean
 	readonly alertRuleCount: number
 	readonly alertDestinationCount: number
+	/** Number of destinations routed on Maple AI Alerts (`page + warning`). */
+	readonly smartAlertsDestinationCount?: number | undefined
 	readonly memberCount: number
 	readonly mcpKeyUsed: boolean
 	/** The instance can create shared Slack channels; without it the Slack step is left out. */
@@ -66,6 +68,8 @@ export interface OnboardingChecklistStep {
 	readonly id: OnboardingChecklistStepId
 	readonly completed: boolean
 	readonly optional: boolean
+	/** For `create_alert_rule`, true when Maple AI Alerts routing (not only a manual rule) satisfied the step. */
+	readonly completedViaSmartAlerts?: boolean | undefined
 }
 
 export interface OnboardingChecklistEvaluation {
@@ -90,6 +94,7 @@ export const emptyOnboardingChecklistInputs = (
 	prReviewEnabled: false,
 	alertRuleCount: 0,
 	alertDestinationCount: 0,
+	smartAlertsDestinationCount: 0,
 	memberCount: 0,
 	mcpKeyUsed: false,
 	supportChannelAvailable: false,
@@ -107,7 +112,10 @@ const stepCompleted = (id: OnboardingChecklistStepId, inputs: OnboardingChecklis
 		case "review_pull_requests":
 			return inputs.prReviewEnabled
 		case "create_alert_rule":
-			return inputs.alertRuleCount > 0 && inputs.alertDestinationCount > 0
+			return (
+				(inputs.smartAlertsDestinationCount ?? 0) > 0 ||
+				(inputs.alertRuleCount > 0 && inputs.alertDestinationCount > 0)
+			)
 		case "invite_teammate":
 			return inputs.memberCount > 1
 		case "connect_mcp_agent":
@@ -135,6 +143,9 @@ export const evaluateOnboardingChecklist = (
 			id,
 			completed: stepCompleted(id, inputs),
 			optional: ONBOARDING_OPTIONAL_STEP_IDS.has(id),
+			...(id === "create_alert_rule" && (inputs.smartAlertsDestinationCount ?? 0) > 0
+				? { completedViaSmartAlerts: true }
+				: undefined),
 		}),
 	)
 	const required = Arr.filter(steps, (step) => !step.optional)

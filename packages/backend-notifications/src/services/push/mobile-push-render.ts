@@ -352,8 +352,8 @@ export const renderIncidentPush = (
 
 	// A budget has no rolling window: its check's own sentence says what was spent, of how much.
 	const breachBody =
-		event.signalType === "cost_budget" && event.detail != null
-			? `${event.detail}.`
+		(event.signalType === "cost_budget" || event.signalType === "smart_alert") && event.detail != null
+			? `${Str.replace(/[.!?]$/u, "")(event.detail)}.`
 			: `${label} ${observed} over ${formatWindow(event.windowMinutes)}.`
 	switch (event.eventType) {
 		case "resolve": {
@@ -368,10 +368,12 @@ export const renderIncidentPush = (
 					: held === null
 						? event.signalType === "anomaly"
 							? `The anomaly ended${after}.`
-							: // A budget's value is a bare percent: its check's sentence carries the money.
-								event.signalType === "cost_budget" && event.detail != null
-								? `${event.detail}${after}.`
-								: `${label} back to ${now}${after}.`
+							: event.signalType === "smart_alert"
+								? `Maple AI Alert resolved${after}.`
+								: // A budget's value is a bare percent: its check's sentence carries the money.
+									event.signalType === "cost_budget" && event.detail != null
+									? `${event.detail}${after}.`
+									: `${label} back to ${now}${after}.`
 						: `${describeHoldForPush(held.reason)} for ${humanDuration(held.heldForMs)} with no breach observed; resolved${after}.`
 			return {
 				alert: {

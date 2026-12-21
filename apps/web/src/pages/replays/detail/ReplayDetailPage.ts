@@ -4,6 +4,7 @@
  */
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
+import { encodeJson } from "@maple/views/data/request-key"
 import { Schema, Stream } from "effect"
 import { ReplaySearch } from "../../../route/search"
 import { reportBreadcrumbs } from "../../../chrome"
@@ -34,7 +35,7 @@ export const ReplayDetailPageNoDeps = ReplayDetailDef.make({
 		return $.set(next.model).run(...(next.commands ?? []))
 	},
 	subscriptions: ($) => [
-		Subscription.make("replay-route", $.props.search.t ?? "", () =>
+		Subscription.make("replay-route", encodeJson({ t: $.props.search.t, at: $.props.search.at }), () =>
 			Stream.make(Msg.ReadRoute({ search: $.props.search })),
 		),
 		reportBreadcrumbs(replayBreadcrumbs($.model)),

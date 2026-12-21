@@ -7,8 +7,7 @@
  */
 import * as Num from "effect/Number"
 export function safeUInt(value: number | undefined, fallback: number, max: number): number {
-	if (value == null || !Number.isFinite(value)) return fallback
+	if (value == null || !Number.isFinite(value) || value < 0) return fallback
 	const truncated = Math.trunc(value)
-	if (truncated < 0) return 0
-	return Num.ReducerMin.combine(truncated, max)
+	return Num.ReducerMin.combine(truncated === 0 ? 0 : truncated, max)
 }

@@ -11,7 +11,7 @@ import { documentTitleOf } from "../shell/chrome"
 import { initCustomer } from "../pages/onboarding/model/plan-gate"
 import { organizationFlagsOf } from "../platform/clerk"
 import { AppRoute, hrefOf } from "../route"
-import { ClerkPhase, type RootModel, Session } from "../root/model"
+import { ClerkPhase, PageChunkLoad, type RootModel, Session } from "../root/model"
 import { initPreload } from "../root/preload"
 import { redirectOf } from "../root/session"
 import { paletteEntries } from "../root/shell/palette-entries"
@@ -34,6 +34,7 @@ const modelAt = (route: AppRoute, session: RootModel["session"]): RootModel => (
 	toastActions: {},
 	toastRootActions: {},
 	page: null,
+	pageChunkLoad: PageChunkLoad.Idle(),
 	parked: [],
 	signInVisit: 0,
 	isPaletteOpen: false,

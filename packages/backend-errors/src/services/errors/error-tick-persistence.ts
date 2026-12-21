@@ -26,6 +26,7 @@ import { canonicalizeScanRows, mergeScanRows, withReportingService } from "./err
 import { EarlyPromotionsPerDay, PROMOTION_MIN_OCCURRENCES, promoteCandidates } from "./error-tick-candidates"
 import {
 	applyRegressions,
+	incidentReasonFor,
 	isRegression,
 	resolveStaleIncidents,
 	syncOpenIncidents,
@@ -39,7 +40,13 @@ export type {
 	PersistErrorTickWindowInput,
 	PersistErrorTickWindowResult,
 }
-export { EarlyPromotionsPerDay, PROMOTION_MIN_OCCURRENCES, applyRegressions, isRegression }
+export {
+	EarlyPromotionsPerDay,
+	PROMOTION_MIN_OCCURRENCES,
+	applyRegressions,
+	incidentReasonFor,
+	isRegression,
+}
 
 /**
  * The evaluator no longer holds this org's cursor row. Only reachable when the
@@ -305,7 +312,8 @@ export const persistErrorTickWindow = (
 				)
 
 				for (const { row, prior, regression, suppressed, issueId } of resolvedRows) {
-					if (!prior) {
+					const isNewIssue = prior === undefined
+					if (isNewIssue) {
 						events.push(
 							buildEvent(input, issueId, "created", {
 								toState: "triage",
@@ -343,6 +351,7 @@ export const persistErrorTickWindow = (
 					observed.push({
 						issueId,
 						row,
+						isNewIssue,
 						wasRegression,
 						priorSeverity: prior?.severity ?? null,
 						priorResolvedVersions: prior?.resolvedVersionsJson ?? [],

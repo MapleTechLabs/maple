@@ -59,6 +59,8 @@ export const AlertSignalType = Schema.Literals([
 	"audit",
 	/** The hidden rule behind a cost budget; managed only through the Cost page's budgets. */
 	"cost_budget",
+	/** The hidden rule behind Maple AI Alerts; managed only through Maple AI Alerts settings. */
+	"smart_alert",
 ]).annotate({
 	identifier: "@maple/AlertSignalType",
 	title: "Alert Signal Type",
@@ -71,6 +73,7 @@ export const MANAGED_SIGNAL_TYPES = [
 	"slo_burn_rate",
 	"audit",
 	"cost_budget",
+	"smart_alert",
 ] as const satisfies ReadonlyArray<AlertSignalType>
 export type ManagedSignalType = (typeof MANAGED_SIGNAL_TYPES)[number]
 export const isManagedSignalType = (signalType: string): signalType is ManagedSignalType =>

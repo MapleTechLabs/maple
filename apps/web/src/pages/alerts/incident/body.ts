@@ -28,6 +28,7 @@ import { uptimeTabHref } from "../../../kit/uptime/commands"
 import { RuleChart } from "../../../kit/RuleChart"
 import { AnomalyEvidenceSection, type AnomalyEvidenceInputs } from "./anomaly"
 import { type EscalationResult, IncidentRail } from "./rail"
+import { SmartAlertEvidenceSection, type SmartAlertEvidenceInputs } from "./smart-alert"
 import { IncidentTimeline } from "./timeline"
 
 /** What `IncidentBody` draws: the page reads it off its queries, the lab off a fixture. */
@@ -57,6 +58,8 @@ export type IncidentBodyInputs<M> = Readonly<{
 	colors: ThemeColors
 	/** An anomaly rule's incident: the detector's evidence, in place of the rule's chart. */
 	anomaly: AnomalyEvidenceInputs<M> | null
+	/** A Maple AI Alerts incident: the scorer's evidence and decisions in place of a threshold chart. */
+	smartAlert?: SmartAlertEvidenceInputs | null
 }>
 
 /** Where an audit detection's events are listed; only roles with `audit_log:read` can open it. */
@@ -125,6 +128,11 @@ const SignalContent = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => {
 				href: budgetsHref(),
 				label: "Open budgets",
 			})
+		case "smart_alert":
+			return muted(
+				h,
+				"Maple AI Alerts opened this incident after detecting abnormal behavior on this service.",
+			)
 		default:
 			return rule === null
 				? muted(h, "The rule behind this incident was deleted, so its signal cannot be replayed.")
@@ -155,21 +163,24 @@ export const IncidentBody = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => 
 	const group = incidentGroup(incident)
 	const heading = `${signalTitle(incident.signalType)}${group != null ? ` · ${group}` : ""}`
 	const anomaly = inputs.anomaly
+	const smartAlert = inputs.smartAlert ?? null
 	return h.div.class("grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]").children(
 		h.div.class("min-w-0 space-y-8").children(
-			incident.signalType === "anomaly" && anomaly !== null
-				? AnomalyEvidenceSection(h, heading, anomaly)
-				: h.section
-						.class("space-y-3")
-						.children(
-							Eyebrow(h, { as: "h2" }, [
-								isSloBudgetIncident(incident)
-									? "SLO error budget"
-									: signalTitle(incident.signalType),
-								...(group != null ? [` · ${group}`] : []),
-							]),
-							SignalContent(h, inputs),
-						),
+			incident.signalType === "smart_alert" && smartAlert !== null
+				? SmartAlertEvidenceSection(h, heading, smartAlert)
+				: incident.signalType === "anomaly" && anomaly !== null
+					? AnomalyEvidenceSection(h, heading, anomaly)
+					: h.section
+							.class("space-y-3")
+							.children(
+								Eyebrow(h, { as: "h2" }, [
+									isSloBudgetIncident(incident)
+										? "SLO error budget"
+										: signalTitle(incident.signalType),
+									...(group != null ? [` · ${group}`] : []),
+								]),
+								SignalContent(h, inputs),
+							),
 			IncidentTimeline(h, {
 				entries: inputs.entries,
 				timeZone: inputs.timeZone,
@@ -187,6 +198,7 @@ export const IncidentBody = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => 
 			now: inputs.now,
 			escalation: inputs.escalation,
 			timeZone: inputs.timeZone,
+			hasSmartAlerts: smartAlert !== null,
 		}),
 	)
 }

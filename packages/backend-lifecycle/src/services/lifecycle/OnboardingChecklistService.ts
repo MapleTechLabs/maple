@@ -196,6 +196,12 @@ class OnboardingStepReads extends Context.Service<OnboardingStepReads>()(
 							0,
 							alerts.destinationCount(orgId),
 						),
+						smartAlertsDestinationCount: degrade(
+							orgId,
+							"create_alert_rule",
+							0,
+							alerts.smartAlertsDestinationCount(orgId),
+						),
 						memberCount: degrade(
 							orgId,
 							"invite_teammate",

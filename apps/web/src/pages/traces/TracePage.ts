@@ -6,6 +6,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
+import { logQueriesLayer } from "@maple/views/logs/queries"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
@@ -112,6 +113,7 @@ export const TracePageNoDeps = TracePageDef.make({
 				dialogId: "trace-page",
 				listQuery: model.listQuery,
 				orgId: h.props.context.orgId,
+				pinnedNamespace: h.props.context.pinnedNamespace,
 				timeZone: h.props.context.timeZone,
 				isMobile: h.props.media.isMobile,
 			},
@@ -128,6 +130,7 @@ export const traceDataLayer = [
 	...traceDataLayers,
 	RefreshTraces.layer,
 	SpanQueriesLayer,
+	logQueriesLayer,
 	ResolveCorrelationWindow.layer,
 	ReadCorrelationSeries.layer,
 ] as const

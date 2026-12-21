@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_LOG_PATTERN_MAX_HOURS } from "../lib/time"
 import {
@@ -122,7 +122,10 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 				...resolved.input,
 				sampleSize: params.sample_size,
 				limit: params.limit,
-			}).pipe(provideWarehouseExecutorFromTenant(tenant), Effect.mapError(toMcpQueryError(TOOL)))
+			}).pipe(
+				provideWarehouseExecutorFromTenant(tenant),
+				Effect.catchTags(warehouseToMcpHandlers(TOOL)),
+			)
 
 			yield* Effect.annotateCurrentSpan("result.rowCount", result.patterns.length)
 

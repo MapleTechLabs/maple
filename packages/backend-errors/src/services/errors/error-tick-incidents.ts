@@ -14,11 +14,11 @@ import type { ErrorIncidentId, ErrorIncidentReason, ErrorIssueId, IssueSeverity 
 import { snoozeHolds, SYSTEM_WORKFLOW_MOVES } from "@maple/domain/error-issue-lifecycle"
 import { regressedColumns } from "./issue-reopen"
 import {
+	type ErrorEnvironmentObservation,
 	type PlannedErrorNotification,
 	EMPTY_ERROR_NOTIFICATION_SCOPE,
 	extractTriggeringScopes,
 	filterRegressingEnvironments,
-	hasAnyNotificationScope,
 	hasAnyPolicyDestinations,
 	mergeEnvironmentObservations,
 	mergeTriggeringScopes,
@@ -33,7 +33,7 @@ import {
 	type PendingErrorTriage,
 	type PersistErrorTickWindowInput,
 } from "./error-tick-types"
-import { Array as Arr, Effect, Number as Num } from "effect"
+import { Array as Arr, Effect, Number as Num, Order } from "effect"
 
 /**
  * How long after an issue is resolved before an occurrence counts as a
@@ -58,6 +58,7 @@ interface NotificationPayload {
 export interface ObservedIssue {
 	readonly issueId: ErrorIssueId
 	readonly row: ErrorTickScanRow
+	readonly isNewIssue: boolean
 	readonly wasRegression: boolean
 	readonly priorSeverity: IssueSeverity | null
 	readonly priorResolvedVersions: ReadonlyArray<string>
@@ -102,6 +103,17 @@ export const isRegression = (
 	return Arr.some(row.serviceVersions, (version) => !prior.resolvedVersionsJson.includes(version))
 }
 
+/**
+ * Why a newly claimed incident opened when an issue has no open incident:
+ * - `regression`: a resolved (`done`) issue actually reopened via `applyRegressions`.
+ * - `first_seen`: the issue itself was created in this window (`prior === undefined`).
+ * - `reopened`: an existing unresolved issue flared up again after a prior incident resolved.
+ */
+export const incidentReasonFor = (entry: {
+	readonly isNewIssue: boolean
+	readonly wasRegression: boolean
+}): ErrorIncidentReason => (entry.wasRegression ? "regression" : entry.isNewIssue ? "first_seen" : "reopened")
+
 const openNotificationsEnabled = (
 	policy: ErrorNotificationPolicyRow,
 	reason: ErrorIncidentReason,
@@ -111,6 +123,65 @@ const openNotificationsEnabled = (
 	count >= policy.minOccurrenceCount &&
 	((reason === "first_seen" && policy.notifyOnFirstSeen) ||
 		(reason === "regression" && policy.notifyOnRegression))
+
+const newestIncidentOrder = Order.combineAll<{
+	readonly id: ErrorIncidentId
+	readonly createdAt: number
+	readonly firstTriggeredAt: number
+}>([
+	Order.mapInput(Order.flip(Order.Number), (row) => row.createdAt),
+	Order.mapInput(Order.flip(Order.Number), (row) => row.firstTriggeredAt),
+	Order.mapInput(Order.flip(Order.String), (row) => row.id),
+])
+
+/**
+ * Walks an issue's incidents from newest to oldest to find whether the current
+ * unalerted incident chain carries a deferred `first_seen` or `regression` open
+ * notification. Stops as soon as any incident already dispatched (or a manual
+ * incident is reached), so issues that already alerted never re-alert.
+ */
+const deferredNotificationReason = (
+	incidentsNewestFirst: ReadonlyArray<{
+		readonly reason: ErrorIncidentReason
+		readonly notificationDispatched: boolean
+	}>,
+): "first_seen" | "regression" | undefined => {
+	for (const incident of incidentsNewestFirst) {
+		if (incident.notificationDispatched) return undefined
+		if (incident.reason === "first_seen" || incident.reason === "regression") {
+			return incident.reason
+		}
+		if (incident.reason !== "reopened") return undefined
+	}
+	return undefined
+}
+
+/**
+ * When a `reopened` incident carries a deferred `regression` notification, only
+ * occurrences from a build not already running at resolution (or unversioned
+ * telemetry) may trigger that regression alert. Pre-fix builds stay silent and
+ * keep `notificationDispatched = false` so the regression alert waits for a
+ * genuinely regressing build.
+ */
+const hasNewBuildForDeferredRegression = (
+	row: ErrorTickScanRow,
+	observations: ReadonlyArray<ErrorEnvironmentObservation>,
+	resolvedVersions: ReadonlyArray<string>,
+): boolean => {
+	if (resolvedVersions.length === 0) return true
+	if (observations.length > 0) {
+		return Arr.some(
+			observations,
+			(obs) =>
+				obs.serviceVersions.length === 0 ||
+				Arr.some(obs.serviceVersions, (version) => !resolvedVersions.includes(version)),
+		)
+	}
+	return (
+		row.serviceVersions.length === 0 ||
+		Arr.some(row.serviceVersions, (version) => !resolvedVersions.includes(version))
+	)
+}
 
 export const buildPlannedNotificationRows = (
 	input: PersistErrorTickWindowInput,
@@ -248,7 +319,7 @@ export const syncOpenIncidents = (
 			} else {
 				claiming.push({
 					incidentId: input.makeIncidentId(),
-					reason: entry.wasRegression ? "regression" : "first_seen",
+					reason: incidentReasonFor(entry),
 					entry,
 				})
 			}
@@ -296,11 +367,60 @@ export const syncOpenIncidents = (
 		const notificationScope = input.notificationScope ?? EMPTY_ERROR_NOTIFICATION_SCOPE
 		const environmentRoutes = input.environmentRoutes ?? []
 		const hasDestinations = hasAnyPolicyDestinations(input.destinationIds, environmentRoutes)
-		const hasScope = hasAnyNotificationScope(notificationScope)
 
-		// An incident that opened outside the policy's environment/service scope (e.g. QA)
-		// stays eligible to send its first notification if an in-scope occurrence (e.g. prod)
-		// arrives while the incident is still open.
+		const loadDeferredReasons = (issueIds: ReadonlyArray<ErrorIssueId>) =>
+			issueIds.length === 0 ||
+			!input.policy.enabled ||
+			(!input.policy.notifyOnFirstSeen && !input.policy.notifyOnRegression) ||
+			!hasDestinations
+				? Effect.succeed(new Map<ErrorIssueId, "first_seen" | "regression">())
+				: inChunks(issueIds, (chunk) =>
+						tx.run(
+							PG.from(ErrorIncidents)
+								.select(
+									"id",
+									"issueId",
+									"reason",
+									"notificationDispatched",
+									"createdAt",
+									"firstTriggeredAt",
+								)
+								.where(($) => [$.orgId.eq(input.orgId), $.issueId.in_(...chunk)]),
+						),
+					).pipe(
+						Effect.map((rows) => {
+							const byIssue = new Map<
+								ErrorIssueId,
+								Array<{
+									readonly id: ErrorIncidentId
+									readonly reason: ErrorIncidentReason
+									readonly notificationDispatched: boolean
+									readonly createdAt: number
+									readonly firstTriggeredAt: number
+								}>
+							>()
+							for (const row of rows) {
+								const list = byIssue.get(row.issueId)
+								if (list === undefined) {
+									byIssue.set(row.issueId, [row])
+								} else {
+									list.push(row)
+								}
+							}
+							const out = new Map<ErrorIssueId, "first_seen" | "regression">()
+							for (const [issueId, list] of byIssue) {
+								const trigger = deferredNotificationReason(
+									Arr.sort(list, newestIncidentOrder),
+								)
+								if (trigger !== undefined) out.set(issueId, trigger)
+							}
+							return out
+						}),
+					)
+
+		// An incident whose open notification was deferred (e.g. opened outside the policy's
+		// environment/service scope or below `min_occurrence_count`) stays eligible to send
+		// its first notification if a qualifying occurrence arrives while the incident is open.
 		if (refreshing.length > 0 && input.policy.enabled && hasDestinations) {
 			const pendingOpenIncidents = yield* inChunks(
 				Arr.dedupe(Arr.map(refreshing, (item) => item.incidentId)),
@@ -320,6 +440,12 @@ export const syncOpenIncidents = (
 				const pendingById = new Map(
 					Arr.map(pendingOpenIncidents, (incident) => [incident.id, incident]),
 				)
+				const pendingReopenedIssueIds = Arr.dedupe(
+					Arr.flatMap(pendingOpenIncidents, (incident) =>
+						incident.reason === "reopened" ? [incident.issueId] : [],
+					),
+				)
+				const deferredRefreshReasonByIssue = yield* loadDeferredReasons(pendingReopenedIssueIds)
 				const dispatchedUpdates: Array<{
 					readonly id: ErrorIncidentId
 					readonly deploymentEnvsJson: ReadonlyArray<string>
@@ -331,15 +457,27 @@ export const syncOpenIncidents = (
 				for (const item of refreshing) {
 					const incident = pendingById.get(item.incidentId)
 					if (incident === undefined) continue
-					if (!openNotificationsEnabled(input.policy, incident.reason, item.row.count)) continue
+					const effectiveReason =
+						incident.reason === "reopened"
+							? (deferredRefreshReasonByIssue.get(item.issueId) ?? incident.reason)
+							: incident.reason
+					if (!openNotificationsEnabled(input.policy, effectiveReason, item.row.count)) continue
 					const rawObservations = item.row.environmentObservations ?? []
+					const mergedObservations = mergeEnvironmentObservations(rawObservations, [])
+					if (
+						incident.reason === "reopened" &&
+						effectiveReason === "regression" &&
+						!hasNewBuildForDeferredRegression(
+							item.row,
+							mergedObservations,
+							item.priorResolvedVersions,
+						)
+					)
+						continue
 					const triggeringObservations =
-						incident.reason === "regression"
-							? filterRegressingEnvironments(
-									mergeEnvironmentObservations(rawObservations, []),
-									item.priorResolvedVersions,
-								)
-							: mergeEnvironmentObservations(rawObservations, [])
+						effectiveReason === "regression"
+							? filterRegressingEnvironments(mergedObservations, item.priorResolvedVersions)
+							: mergedObservations
 					const planned = planOpenErrorNotifications({
 						orgId: input.orgId,
 						incidentId: incident.id,
@@ -438,21 +576,44 @@ export const syncOpenIncidents = (
 			)
 
 			if (opened.length > 0) {
+				// If an issue's prior `first_seen` or `regression` incident was deferred (below
+				// `min_occurrence_count` or outside notification scope) and auto-resolved
+				// without ever notifying, let its first qualifying `reopened` flare-up
+				// deliver that deferred alert once under the originating policy toggle.
+				// Existing issues whose latest chain already notified never re-alert.
+				const reopenedIssueIds = Arr.dedupe(
+					Arr.flatMap(opened, (item) => (item.reason === "reopened" ? [item.entry.issueId] : [])),
+				)
+				const deferredOpenReasonByIssue = yield* loadDeferredReasons(reopenedIssueIds)
+
 				const openedWithPlans = Arr.map(opened, (item) => {
+					const effectiveReason =
+						item.reason === "reopened"
+							? (deferredOpenReasonByIssue.get(item.entry.issueId) ?? item.reason)
+							: item.reason
 					const rawObservations = item.entry.row.environmentObservations ?? []
+					const mergedObservations = mergeEnvironmentObservations(rawObservations, [])
+					const deferredRegressionMatchesBuild =
+						item.reason !== "reopened" ||
+						effectiveReason !== "regression" ||
+						hasNewBuildForDeferredRegression(
+							item.entry.row,
+							mergedObservations,
+							item.entry.priorResolvedVersions,
+						)
 					const triggeringObservations =
-						item.reason === "regression"
+						effectiveReason === "regression"
 							? filterRegressingEnvironments(
-									mergeEnvironmentObservations(rawObservations, []),
+									mergedObservations,
 									item.entry.priorResolvedVersions,
 								)
-							: mergeEnvironmentObservations(rawObservations, [])
+							: mergedObservations
 					const openEventEnabled =
 						input.policy.enabled &&
-						((item.reason === "first_seen" && input.policy.notifyOnFirstSeen) ||
-							(item.reason === "regression" && input.policy.notifyOnRegression))
+						((effectiveReason === "first_seen" && input.policy.notifyOnFirstSeen) ||
+							(effectiveReason === "regression" && input.policy.notifyOnRegression))
 					const inScopePlanned =
-						openEventEnabled && hasDestinations
+						openEventEnabled && hasDestinations && deferredRegressionMatchesBuild
 							? planOpenErrorNotifications({
 									orgId: input.orgId,
 									incidentId: item.incidentId,
@@ -466,13 +627,13 @@ export const syncOpenIncidents = (
 							: []
 					const planned =
 						item.entry.row.count >= input.policy.minOccurrenceCount ? inScopePlanned : []
-					const suppressedByScope =
-						openEventEnabled && hasDestinations && hasScope && inScopePlanned.length === 0
+					const deferredNotification =
+						openEventEnabled && hasDestinations && planned.length === 0
 					return {
 						item,
 						triggeringObservations,
 						planned,
-						notificationDispatched: !suppressedByScope,
+						notificationDispatched: !deferredNotification,
 					}
 				})
 

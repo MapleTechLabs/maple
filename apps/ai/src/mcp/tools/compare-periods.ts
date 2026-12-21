@@ -213,8 +213,9 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					const previous = statsOf(previousSvcMap.get(name), previousSeconds)
 					const flags: Array<RegressionFlag> = []
 					if (
-						previous.errorRate > 0 &&
-						Num.divideUnsafe(current.errorRate, previous.errorRate) > 1.5
+						(previous.errorRate > 0 &&
+							Num.divideUnsafe(current.errorRate, previous.errorRate) > 1.5) ||
+						(previous.throughput > 0 && previous.errorRate === 0 && current.errorRate > 0.01)
 					)
 						flags.push("error_rate_up")
 					if (previous.p95Ms > 0 && Num.divideUnsafe(current.p95Ms, previous.p95Ms) > 2)

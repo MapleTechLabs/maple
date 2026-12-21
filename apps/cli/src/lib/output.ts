@@ -100,8 +100,10 @@ export const formatDuration = (ms: number): string => {
 	if (abs < 100) return `${Number(ms.toFixed(2))}ms`
 	if (abs < 1000) return `${Number(ms.toFixed(1))}ms`
 	if (abs < 60_000) return `${Number(Num.divideUnsafe(ms, 1000).toFixed(2))}s`
-	const minutes = Math.floor(Num.divideUnsafe(ms, 60_000))
-	return `${minutes}m${Num.round(Num.divideUnsafe(Num.subtract(ms, Num.multiply(minutes, 60_000)), 1000), 0)}s`
+	const totalSeconds = Num.round(Num.divideUnsafe(abs, 1000), 0)
+	const minutes = Math.floor(Num.divideUnsafe(totalSeconds, 60))
+	const seconds = Num.remainder(totalSeconds, 60)
+	return `${ms < 0 ? "-" : ""}${minutes}m${seconds}s`
 }
 
 export const formatDecimal = (n: number): string => {

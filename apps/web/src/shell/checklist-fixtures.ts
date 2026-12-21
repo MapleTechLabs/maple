@@ -13,12 +13,13 @@ const step = (
 	title: string,
 	completed: boolean,
 	optional = false,
+	href = "/settings/billing",
 ): V2OnboardingChecklistStep => ({
 	object: "onboarding_checklist_step",
 	id,
 	title,
 	completed,
-	href: "/settings/billing",
+	href,
 	optional,
 })
 
@@ -29,11 +30,11 @@ export const checklistOf = (
 ): V2OnboardingChecklist => {
 	const steps = [
 		step("add_card", "Add a card", done[0] ?? false),
-		step("send_telemetry", "Send your first telemetry", done[1] ?? false),
-		step("connect_github", "Connect GitHub", done[2] ?? false),
-		step("review_pull_requests", "Review pull requests", done[5] ?? false, true),
-		step("create_alert_rule", "Create an alert with a destination", done[3] ?? false),
-		step("invite_teammate", "Invite a teammate", done[4] ?? false, true),
+		step("send_telemetry", "Send your first telemetry", done[1] ?? false, false, "/settings/ingestion"),
+		step("connect_github", "Connect GitHub", done[2] ?? false, false, "/sources/new?integration=github"),
+		step("review_pull_requests", "Review pull requests", done[5] ?? false, true, "/code-review/settings"),
+		step("create_alert_rule", "Turn on Maple AI Alerts", done[3] ?? false, false, "/alerts/smart"),
+		step("invite_teammate", "Invite a teammate", done[4] ?? false, true, "/settings/members"),
 	]
 	const required = Arr.filter(steps, (entry) => !entry.optional)
 	return {

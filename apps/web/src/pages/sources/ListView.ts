@@ -217,6 +217,7 @@ const Toolbar = (h: H, inputs: ListInputs) => {
 			value: inputs.search,
 			placeholder: "Search sources…",
 			ariaLabel: "Search sources",
+			shortcutFocus: "search",
 			className: "w-64",
 			onInput: (value) => Msg.ChangedSearch({ value }),
 			onClear: Msg.ChangedSearch({ value: "" }),

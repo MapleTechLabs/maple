@@ -454,10 +454,13 @@ describe("AuditLogService (warehouse-backed)", () => {
 			expect(plain).not.toContain("ActorType =")
 			expect(plain).not.toContain("has(ChangedFields")
 			expect(plain).not.toContain("endsWith(")
-			expect(plain).toContain("GROUP BY occurredAt, id")
-			expect(plain).toContain("max(audit_log.RecordedAt) AS recordedAt")
-			expect(plain).toContain("argMax(audit_log.Action, audit_log.RecordedAt) AS action")
-			expect(plain).toMatch(/GROUP BY occurredAt, id\s+ORDER BY occurredAt DESC, id DESC/)
+			expect(plain).not.toContain("GROUP BY")
+			expect(plain).not.toContain("argMax(")
+			expect(plain).toContain("SELECT DISTINCT ON (occurredAt, id)")
+			expect(plain).toContain(
+				"(audit_log.OccurredAt, audit_log.Id) IN (SELECT DISTINCT ON (occurredAt, id)",
+			)
+			expect(plain).toContain("ORDER BY occurredAt DESC, id DESC, recordedAt DESC")
 			expect(filtered).toContain("ActorType = 'api_key'")
 			expect(filtered).toContain("has(ChangedFields, 'scopes')")
 			expect(filtered).toContain("NOT (endsWith(audit_log.Action, '.called'))")

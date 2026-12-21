@@ -5,12 +5,14 @@
  * hovered link and the investigation chips share it.
  */
 import { Command, Query } from "effect/ui"
-import { TraceId } from "@maple/domain"
+import { SpanId, TraceId } from "@maple/domain"
 import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
 import { MAX_TRACE_INDEX_RANGE_SECONDS, parseWarehouseDateTime } from "@maple/query-client"
 import { LoadFailure } from "@maple/views/data/load-failure"
+import { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { SpanEvents, TraceData } from "@maple/views/traces/trace-data"
 import { getLogsCount } from "@maple/web-data/warehouse/logs"
+import { fetchSpanLogRecords, spanLogKey } from "../data/trace-source"
 import { getProductEventsForTrace } from "@maple/web-data/warehouse/product-events"
 import { getReplaysForTrace } from "@maple/web-data/warehouse/replays"
 import {
@@ -22,6 +24,7 @@ import {
 	type ListTracesInput,
 	type Trace,
 } from "@maple/web-data/warehouse/traces"
+import type { MapleInternalHttp } from "@maple/web-data/warehouse/warehouse-services"
 import { Number as Num, Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { TracesSearch } from "../route/search"
@@ -458,6 +461,36 @@ export class ReadTraceClock extends Query.Service<ReadTraceClock>()("maple/ReadT
 	static readonly layer = this.toLayer(() => Clock.currentTimeMillis)
 }
 
+/**
+ * A Logs-tab row's whole log, read again (the panel's read keeps only its rows). None when the
+ * source no longer has it (or the read failed).
+ */
+export class ReadSpanLog extends Command.Service<ReadSpanLog>()("traces/ReadSpanLog", {
+	args: {
+		traceId: TraceId,
+		spanId: SpanId,
+		startTime: Schema.String,
+		durationMs: Schema.Number,
+		limit: Schema.Number,
+		key: Schema.String,
+	},
+	success: Schema.NullOr(LogRecord),
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.context<MapleInternalHttp>(),
+			(context) =>
+				({ key, ...request }) =>
+					Effect.map(fetchSpanLogRecords(request), (logs) =>
+						Option.getOrNull(Arr.findFirst(logs, (log) => spanLogKey(log) === key)),
+					).pipe(
+						Effect.orElseSucceed(() => null),
+						Effect.provideContext(context),
+					),
+		),
+	)
+}
+
 /** The trace's reads; Try again invalidates them. */
 export const traceDataLayers = [
 	ReadSpanHierarchy.layer,
@@ -466,4 +499,5 @@ export const traceDataLayers = [
 	ReadTraceProductEvents.layer,
 	ReadTraceReplay.layer,
 	ReadTraceClock.layer,
+	ReadSpanLog.layer,
 ] as const

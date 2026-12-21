@@ -1544,6 +1544,154 @@ export const aiSpanAttributes = (
 		),
 	)
 
+/**
+ * Per-value UTF-8 character cap applied to projected span attributes in {@link spanProjection}.
+ *
+ * `aiSpanAttributes` drops non-GenAI keys, but a single `gen_ai.*` / `llm.*` value
+ * (tool outputs, repeated tool schemas, base64 payloads, long histories) can still run into
+ * megabytes and push a page past `MAX_AI_SESSION_SPANS_RESPONSE_BYTES` (10 MB) even though
+ * downstream readers clip large payloads or fetch event-backed content separately.
+ *
+ * For oversized structured message arrays (`gen_ai.input.messages`, `gen_ai.output.messages` and
+ * their vendor aliases), trim older middle messages and oversized individual messages in SQL while
+ * emitting valid JSON — preserving the opening messages, newest user prompt, recent tool calls and
+ * message roles so `decodeAttribute`, `lastUserMessageText` and `spanMessages` keep working.
+ * Non-message oversized attributes fall back to `leftUTF8` so a cut never splits a multi-byte char.
+ */
+export const AI_SPAN_ATTRIBUTE_MAX_CHARS = 65_536
+
+const AI_MESSAGE_ARRAY_HEAD_KEEP = 2
+const AI_MESSAGE_ARRAY_TAIL_KEEP = 6
+const AI_MESSAGE_ARRAY_TAIL_WITH_USER_KEEP = 5
+const AI_MESSAGE_ARRAY_MAX_KEEP = Num.sum(AI_MESSAGE_ARRAY_HEAD_KEEP, AI_MESSAGE_ARRAY_TAIL_KEEP)
+// 8 elements * 7,500 chars + 9 bytes of JSON brackets/commas = 60,009 <= AI_SPAN_ATTRIBUTE_MAX_CHARS (65,536).
+const AI_MESSAGE_ELEMENT_MAX_CHARS = 7_500
+const AI_MESSAGE_ELEMENT_TRUNCATE_CHARS = 2_400
+const AI_MESSAGE_META_MAX_CHARS = 64
+const AI_MESSAGE_ID_MAX_CHARS = 128
+const AI_MESSAGE_PARTS_MAX_KEEP = 4
+const AI_MESSAGE_PART_ARG_TRUNCATE_CHARS = 600
+const AI_MESSAGE_PART_TEXT_TRUNCATE_CHARS = 800
+const AI_COMPLETION_ENVELOPE_FIELD_CHARS = 24_000
+const AI_COMPLETION_ENVELOPE_FIELD_TIGHT_CHARS = 5_000
+const AI_COMPLETION_ENVELOPE_FIELD_MAX_ENCODED = 32_000
+
+const AI_MESSAGE_ATTRIBUTE_KEYS: readonly string[] = [
+	...new Set([
+		...aiFieldSourceKeys("inputMessages"),
+		...aiFieldSourceKeys("outputMessages"),
+		"input.value",
+		"output.value",
+	]),
+]
+
+const jsonStringTruncated = (expr: string, maxChars: number): string =>
+	`toJSONString(concat(leftUTF8(${expr}, ${maxChars}), if(lengthUTF8(${expr}) > ${maxChars}, '… [truncated]', '')))`
+
+const cappedJsonField = (expr: string, normalChars: number, tightChars: number, maxEncoded: number): string =>
+	`arrayMap(j -> if(lengthUTF8(j) > ${maxEncoded}, toJSONString(concat(leftUTF8(${expr}, ${tightChars}), '… [truncated]')), j), [${jsonStringTruncated(expr, normalChars)}])[1]`
+
+const boundAttributeValues = (
+	attributes: CH.Expr<Record<string, string>>,
+	maxChars: number,
+): CH.Expr<Record<string, string>> => {
+	const msgKeys = Arr.join(
+		Arr.map(AI_MESSAGE_ATTRIBUTE_KEYS, (key) => `'${key}'`),
+		", ",
+	)
+	const rootArr = "JSONExtractArrayRaw(v)"
+	const extractChoiceMsg =
+		"arrayMap(msg -> if(JSONExtractString(msg, 'role') != '' AND JSONExtractString(ch, 'finish_reason') != '' AND endsWith(trimRight(msg), '}'), " +
+		`concat(left(trimRight(msg), length(trimRight(msg)) - 1), ',"finish_reason":', toJSONString(leftUTF8(JSONExtractString(ch, 'finish_reason'), ${AI_MESSAGE_META_MAX_CHARS})), '}'), msg), ` +
+		"[JSONExtractRaw(ch, 'message')])[1]"
+	const choiceMsgs = `arrayFilter(x -> JSONExtractString(x, 'role') != '', arrayMap(ch -> ${extractChoiceMsg}, JSONExtractArrayRaw(v, 'choices')))`
+	const rootChoiceMsgs = `arrayFilter(x -> JSONExtractString(x, 'role') != '', arrayFlatten(arrayMap(obj -> arrayMap(ch -> ${extractChoiceMsg}, JSONExtractArrayRaw(obj, 'choices')), ${rootArr})))`
+	const msgArr =
+		`if(notEmpty(${rootArr}) AND JSONExtractString((${rootArr})[1], 'role') != '', ${rootArr}, ` +
+		`if(notEmpty(JSONExtractArrayRaw(v, 'messages')), JSONExtractArrayRaw(v, 'messages'), ` +
+		`if(notEmpty(${choiceMsgs}), ${choiceMsgs}, ` +
+		`if(notEmpty(${rootChoiceMsgs}), ${rootChoiceMsgs}, ` +
+		`if(JSONExtractString(v, 'role') != '', [v], CAST([], 'Array(String)'))))))`
+
+	// Reserve a slot for the newest readable user message in original order so `lastUserMessageText`
+	// never falls back to an older prompt when 6+ assistant/tool messages trail the latest turn.
+	const isReadableTextPart =
+		"JSONExtractString(p, 'type') IN ('', 'text', 'input_text', 'output_text') AND " +
+		"trimBoth(coalesce(nullIf(JSONExtractString(p, 'content'), ''), JSONExtractString(p, 'text'))) != ''"
+	const isReadableUser =
+		"lower(JSONExtractString(m, 'role')) = 'user' AND (" +
+		"trimBoth(JSONExtractString(m, 'content')) != '' OR " +
+		`arrayExists(p -> ${isReadableTextPart}, arrayConcat(JSONExtractArrayRaw(m, 'parts'), JSONExtractArrayRaw(m, 'content'))))`
+	const selectKept =
+		`if(length(arr) <= ${AI_MESSAGE_ARRAY_MAX_KEEP}, arr, ` +
+		`arrayMap(u -> if(u > ${AI_MESSAGE_ARRAY_HEAD_KEEP} AND u <= length(arr) - ${AI_MESSAGE_ARRAY_TAIL_KEEP}, ` +
+		`arrayConcat(arraySlice(arr, 1, ${AI_MESSAGE_ARRAY_HEAD_KEEP}), [arr[u]], arraySlice(arr, -${AI_MESSAGE_ARRAY_TAIL_WITH_USER_KEEP})), ` +
+		`arrayConcat(arraySlice(arr, 1, ${AI_MESSAGE_ARRAY_HEAD_KEEP}), arraySlice(arr, -${AI_MESSAGE_ARRAY_TAIL_KEEP}))), ` +
+		`[arrayLastIndex(m -> ${isReadableUser}, arr)])[1])`
+
+	const roleJson = `toJSONString(leftUTF8(if(JSONExtractString(m, 'role') != '', JSONExtractString(m, 'role'), 'user'), ${AI_MESSAGE_META_MAX_CHARS}))`
+	const toolCallIdJson = `if(JSONExtractString(m, 'tool_call_id') != '', concat(',"tool_call_id":', toJSONString(leftUTF8(JSONExtractString(m, 'tool_call_id'), ${AI_MESSAGE_ID_MAX_CHARS}))), '')`
+	const finishReasonJson = `if(JSONExtractString(m, 'finish_reason') != '', concat(',"finish_reason":', toJSONString(leftUTF8(JSONExtractString(m, 'finish_reason'), ${AI_MESSAGE_META_MAX_CHARS}))), '')`
+
+	// Preserve typed OTel semconv parts (tool_call / tool_call_response / reasoning / text),
+	// Anthropic/OpenAI `content` block arrays, and OpenAI `tool_calls` identities while clipping
+	// arguments and text payloads.
+	const partArgs =
+		"coalesce(nullIf(JSONExtractString(p, 'arguments'), ''), nullIf(nullIf(JSONExtractRaw(p, 'arguments'), ''), 'null'), '')"
+	const partResp =
+		"coalesce(nullIf(JSONExtractString(p, 'response'), ''), nullIf(JSONExtractString(p, 'result'), ''), nullIf(nullIf(JSONExtractRaw(p, 'response'), ''), 'null'), nullIf(nullIf(JSONExtractRaw(p, 'result'), ''), 'null'), '')"
+	const partText =
+		"coalesce(nullIf(JSONExtractString(p, 'content'), ''), nullIf(JSONExtractString(p, 'text'), ''), '')"
+	const trimPart =
+		`if(JSONExtractString(p, 'type') = 'tool_call', ` +
+		`concat('{"type":"tool_call","id":', toJSONString(leftUTF8(JSONExtractString(p, 'id'), ${AI_MESSAGE_ID_MAX_CHARS})), ',"name":', toJSONString(leftUTF8(JSONExtractString(p, 'name'), ${AI_MESSAGE_ID_MAX_CHARS})), ',"arguments":', ${jsonStringTruncated(partArgs, AI_MESSAGE_PART_ARG_TRUNCATE_CHARS)}, '}'), ` +
+		`if(JSONExtractString(p, 'type') = 'tool_call_response', ` +
+		`concat('{"type":"tool_call_response","id":', toJSONString(leftUTF8(JSONExtractString(p, 'id'), ${AI_MESSAGE_ID_MAX_CHARS})), ',"response":', ${jsonStringTruncated(partResp, AI_MESSAGE_PART_ARG_TRUNCATE_CHARS)}, '}'), ` +
+		`if(${partText} != '', ` +
+		`concat('{"type":', toJSONString(leftUTF8(if(JSONExtractString(p, 'type') != '', JSONExtractString(p, 'type'), 'text'), ${AI_MESSAGE_META_MAX_CHARS})), ',"content":', ${jsonStringTruncated(partText, AI_MESSAGE_PART_TEXT_TRUNCATE_CHARS)}, '}'), ` +
+		`concat('{"type":', toJSONString(leftUTF8(if(JSONExtractString(p, 'type') != '', JSONExtractString(p, 'type'), 'unknown'), ${AI_MESSAGE_META_MAX_CHARS})), '}'))))`
+	const selectParts = (field: string) =>
+		`arrayMap(ps -> if(length(ps) <= ${AI_MESSAGE_PARTS_MAX_KEEP}, ps, ` +
+		`arrayMap(ti -> if(ti > ${AI_MESSAGE_PARTS_MAX_KEEP}, arrayConcat(arraySlice(ps, 1, ${Num.decrement(AI_MESSAGE_PARTS_MAX_KEEP)}), [ps[ti]]), arraySlice(ps, 1, ${AI_MESSAGE_PARTS_MAX_KEEP})), ` +
+		`[arrayLastIndex(p -> ${isReadableTextPart}, ps)])[1]), [JSONExtractArrayRaw(m, '${field}')])[1]`
+	const trimmedParts = `concat(',"parts":[', arrayStringConcat(arrayMap(p -> ${trimPart}, ${selectParts("parts")}), ','), ']')`
+	const trimmedContentArray = `concat(',"content":[', arrayStringConcat(arrayMap(p -> ${trimPart}, ${selectParts("content")}), ','), ']')`
+
+	const callArgs =
+		"coalesce(nullIf(JSONExtractString(c, 'function', 'arguments'), ''), nullIf(nullIf(JSONExtractRaw(c, 'function', 'arguments'), ''), 'null'), '')"
+	const trimOpenAiCall =
+		`concat('{"id":', toJSONString(leftUTF8(JSONExtractString(c, 'id'), ${AI_MESSAGE_ID_MAX_CHARS})), ` +
+		`',"function":{"name":', toJSONString(leftUTF8(JSONExtractString(c, 'function', 'name'), ${AI_MESSAGE_ID_MAX_CHARS})), ` +
+		`',"arguments":', ${jsonStringTruncated(callArgs, AI_MESSAGE_PART_ARG_TRUNCATE_CHARS)}, '}}')`
+	const trimmedToolCalls = `if(notEmpty(JSONExtractArrayRaw(m, 'tool_calls')), concat(',"tool_calls":[', arrayStringConcat(arrayMap(c -> ${trimOpenAiCall}, arraySlice(JSONExtractArrayRaw(m, 'tool_calls'), 1, ${AI_MESSAGE_PARTS_MAX_KEEP})), ','), ']'), '')`
+	const minimalToolCalls = `if(notEmpty(JSONExtractArrayRaw(m, 'tool_calls')), concat(',"tool_calls":[', arrayStringConcat(arrayMap(c -> concat('{"id":', toJSONString(leftUTF8(JSONExtractString(c, 'id'), ${AI_MESSAGE_META_MAX_CHARS})), ',"function":{"name":', toJSONString(leftUTF8(JSONExtractString(c, 'function', 'name'), ${AI_MESSAGE_META_MAX_CHARS})), ',"arguments":"… [truncated]"}}'), arraySlice(JSONExtractArrayRaw(m, 'tool_calls'), 1, ${AI_MESSAGE_PARTS_MAX_KEEP})), ','), ']'), '')`
+	const contentExpr = `if(JSONExtractString(m, 'content') != '', ${jsonStringTruncated("JSONExtractString(m, 'content')", AI_MESSAGE_ELEMENT_TRUNCATE_CHARS)}, if(notEmpty(JSONExtractArrayRaw(m, 'tool_calls')), '""', ${jsonStringTruncated("m", AI_MESSAGE_ELEMENT_TRUNCATE_CHARS)}))`
+	const bodyJson = `if(notEmpty(JSONExtractArrayRaw(m, 'parts')), ${trimmedParts}, if(notEmpty(JSONExtractArrayRaw(m, 'content')), concat(${trimmedContentArray}, ${trimmedToolCalls}), concat(',"content":', ${contentExpr}, ${trimmedToolCalls})))`
+
+	const rebuiltElement = `concat('{"role":', ${roleJson}, ${toolCallIdJson}, ${finishReasonJson}, ${bodyJson}, '}')`
+	const fallbackElement = `concat('{"role":', ${roleJson}, ${toolCallIdJson}, ${finishReasonJson}, ',"content":"… [truncated]"', ${minimalToolCalls}, '}')`
+	const trimElement =
+		`if(lengthUTF8(m) > ${AI_MESSAGE_ELEMENT_MAX_CHARS}, ` +
+		`arrayMap(rebuilt -> if(lengthUTF8(rebuilt) > ${AI_MESSAGE_ELEMENT_MAX_CHARS}, ` +
+		`${fallbackElement}, rebuilt), [${rebuiltElement}])[1], m)`
+
+	// Preserve OpenRouter Broadcast `{ completion, reasoning }` envelopes as valid JSON so
+	// `unwrapOutputMessages` still decodes assistant text and reasoning instead of raw text.
+	const trimmedCompletionEnvelope =
+		`concat('{"completion":', ${cappedJsonField("JSONExtractString(v, 'completion')", AI_COMPLETION_ENVELOPE_FIELD_CHARS, AI_COMPLETION_ENVELOPE_FIELD_TIGHT_CHARS, AI_COMPLETION_ENVELOPE_FIELD_MAX_ENCODED)}, ` +
+		`if(JSONExtractString(v, 'reasoning') != '', concat(',"reasoning":', ${cappedJsonField("JSONExtractString(v, 'reasoning')", AI_COMPLETION_ENVELOPE_FIELD_CHARS, AI_COMPLETION_ENVELOPE_FIELD_TIGHT_CHARS, AI_COMPLETION_ENVELOPE_FIELD_MAX_ENCODED)}), ''), '}')`
+
+	const boundMessageValue =
+		`arrayMap(arr -> if(notEmpty(arr) AND JSONExtractString(arr[1], 'role') != '', ` +
+		`concat('[', arrayStringConcat(arrayMap(m -> ${trimElement}, ${selectKept}), ','), ']'), ` +
+		`if(JSONType(v, 'completion') = 'String', ${trimmedCompletionEnvelope}, leftUTF8(v, ${maxChars}))), [${msgArr}])[1]`
+
+	return CH.rawExpr(
+		`mapApply((k, v) -> (k, if(lengthUTF8(v) > ${maxChars}, if(k IN (${msgKeys}), ${boundMessageValue}, leftUTF8(v, ${maxChars})), v)), ${compile(attributes.toFragment())})`,
+		T.map(T.string, T.string),
+	)
+}
+
 /** Shared by both span reads, so a session keyed by id and one keyed by trace
  *  cannot drift apart in shape — {@link aiSessionSpansRowSchema} decodes both. */
 const spanProjection = ($: ColumnAccessor<typeof Datasources.traces.columns>) => ({
@@ -1557,7 +1705,7 @@ const spanProjection = ($: ColumnAccessor<typeof Datasources.traces.columns>) =>
 	statusCode: $.StatusCode,
 	statusMessage: $.StatusMessage,
 	timestamp: CH.toString_($.Timestamp),
-	spanAttributes: aiSpanAttributes($.SpanAttributes),
+	spanAttributes: boundAttributeValues(aiSpanAttributes($.SpanAttributes), AI_SPAN_ATTRIBUTE_MAX_CHARS),
 })
 
 /**

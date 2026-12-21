@@ -3,10 +3,15 @@ import {
 	makeProductEventsFunnelDataSource,
 	makePromqlDataSource,
 	makeQueryDataSource,
+	makeRawSqlDataSource,
 } from "@maple/widgets/dashboard"
 import { makeQueryDraft } from "@maple/dashboard-templates/helpers"
 import type { PanelType } from "@maple/domain/http"
-import { collectDocumentRenderWarnings, validateWidgetRenderability } from "./validate-widget-renderability"
+import {
+	collectDocumentRenderWarnings,
+	collectStoredRawSql,
+	validateWidgetRenderability,
+} from "./validate-widget-renderability"
 import { Array as Arr } from "effect"
 
 const querySource = (
@@ -99,5 +104,127 @@ describe("a promql data source", () => {
 		expect(Arr.join(stat.fatal, " ")).toContain("reduceToValue")
 		const list = validateWidgetRenderability(widget("list", makePromqlDataSource({ query: "up" })))
 		expect(Arr.join(list.fatal, " ")).toContain("cannot draw PromQL")
+	})
+})
+
+describe("a raw_sql data source", () => {
+	const VALID_SQL = "SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+
+	it("marks invalid dashboard raw SQL as fatal and accepts valid SQL", () => {
+		const missingOrg = validateWidgetRenderability(
+			widget(
+				"table",
+				makeRawSqlDataSource({ sql: "SELECT count() FROM traces", displayType: "table" }),
+			),
+		)
+		expect(Arr.join(missingOrg.fatal, " ")).toContain("$__orgFilter")
+
+		const missingTime = validateWidgetRenderability(
+			widget(
+				"table",
+				makeRawSqlDataSource({
+					sql: "SELECT count() FROM traces WHERE $__orgFilter",
+					displayType: "table",
+				}),
+			),
+		)
+		expect(Arr.join(missingTime.fatal, " ")).toContain("$__timeFilter")
+
+		const destructive = validateWidgetRenderability(
+			widget(
+				"table",
+				makeRawSqlDataSource({
+					sql: "DROP TABLE traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+					displayType: "table",
+				}),
+			),
+		)
+		expect(Arr.join(destructive.fatal, " ")).toContain("not allowed")
+
+		const valid = validateWidgetRenderability(
+			widget("table", makeRawSqlDataSource({ sql: VALID_SQL, displayType: "table" })),
+		)
+		expect(valid.fatal).toEqual([])
+	})
+
+	it("surfaces invalid raw SQL as an advisory warning on whole-document paths", () => {
+		const warnings = collectDocumentRenderWarnings([
+			{
+				id: "w-sql",
+				visualization: "table",
+				dataSource: makeRawSqlDataSource({ sql: "SELECT 1", displayType: "table" }),
+				display: {},
+			},
+		])
+		expect(Arr.join(warnings, " ")).toContain("[w-sql]")
+		expect(Arr.join(warnings, " ")).toContain("$__orgFilter")
+	})
+
+	it("exempts unchanged stored legacy raw SQL from fatal while still blocking edited SQL", () => {
+		const legacySql =
+			"SELECT count() FROM traces WHERE $__orgFilter AND Timestamp >= now() - INTERVAL 7 DAY"
+		const storedWidget = widget("table", makeRawSqlDataSource({ sql: legacySql, displayType: "table" }))
+		const storedRawSql = collectStoredRawSql([storedWidget.widget])
+
+		const unchanged = validateWidgetRenderability({ ...storedWidget, storedRawSql })
+		expect(unchanged.fatal).toEqual([])
+		expect(Arr.join(unchanged.warnings, " ")).toContain("$__timeFilter")
+
+		const edited = validateWidgetRenderability({
+			...widget(
+				"table",
+				makeRawSqlDataSource({
+					sql: "SELECT count() FROM traces WHERE $__orgFilter AND Timestamp >= now() - INTERVAL 1 DAY",
+					displayType: "table",
+				}),
+			),
+			storedRawSql,
+		})
+		expect(Arr.join(edited.fatal, " ")).toContain("$__timeFilter")
+	})
+
+	it("allows declared dashboard variables named after SQL keywords", () => {
+		const sql =
+			"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = $settings"
+		const withVar = validateWidgetRenderability({
+			...widget("table", makeRawSqlDataSource({ sql, displayType: "table" })),
+			variableNames: ["settings"],
+		})
+		expect(withVar.fatal).toEqual([])
+	})
+
+	it("validates raw SQL on a stat sparkline independently of the primary data source", () => {
+		const badSparkline = validateWidgetRenderability(
+			widget("stat", makeRawSqlDataSource({ sql: VALID_SQL, displayType: "stat" }), {
+				sparkline: {
+					enabled: true,
+					dataSource: makeRawSqlDataSource({
+						sql: "SELECT $__nope(Timestamp) AS bucket, count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+						displayType: "line",
+					}),
+				},
+			}),
+		)
+		expect(Arr.join(badSparkline.fatal, " ")).toContain("sparkline")
+		expect(Arr.join(badSparkline.fatal, " ")).toContain("Unknown macro")
+
+		const docWarnings = collectDocumentRenderWarnings([
+			{
+				id: "w-stat",
+				visualization: "stat",
+				dataSource: makeRawSqlDataSource({ sql: VALID_SQL, displayType: "stat" }),
+				display: {
+					sparkline: {
+						enabled: true,
+						dataSource: makeRawSqlDataSource({
+							sql: "SELECT count() FROM traces WHERE $__orgFilter",
+							displayType: "line",
+						}),
+					},
+				},
+			},
+		])
+		expect(Arr.join(docWarnings, " ")).toContain("[w-stat]")
+		expect(Arr.join(docWarnings, " ")).toContain("sparkline")
 	})
 })

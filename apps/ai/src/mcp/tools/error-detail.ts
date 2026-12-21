@@ -8,7 +8,7 @@ import {
 	truncate,
 	untrustedText,
 } from "../lib/format"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { bucketLabels, PARTIAL_BUCKET_NOTE } from "../lib/format-query-result"
@@ -380,7 +380,7 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 				limit: params.limit,
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("error_detail_traces")),
+				Effect.catchTags(warehouseToMcpHandlers("error_detail_traces")),
 			)
 
 			const summary = result.summary

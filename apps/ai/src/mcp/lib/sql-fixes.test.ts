@@ -6,6 +6,7 @@ import {
 	fixMacroTypos,
 	fixOrgFilterOr,
 	guardSelectStar,
+	rewritePrewhere,
 } from "./sql-fixes"
 
 const unknown = (name: string) => `Unknown expression or function identifier \`${name}\` in scope SELECT`
@@ -235,6 +236,10 @@ it("addMissingOrgFilter", () => {
 			"SELECT count() FROM logs WHERE $__timeFilter(Timestamp) -- recent\nLIMIT 1",
 			"SELECT count() FROM logs WHERE $__orgFilter AND ($__timeFilter(Timestamp)) -- recent\nLIMIT 1",
 		],
+		[
+			"SELECT from_service, count() AS format FROM traces GROUP BY from_service",
+			"SELECT from_service, count() AS format FROM traces WHERE $__orgFilter GROUP BY from_service",
+		],
 	] as const) {
 		const fix = addMissingOrgFilter(sql)
 		expect.soft(fix?.sql, sql).toBe(fixed)
@@ -279,6 +284,118 @@ describe("fixMacroTypos", () => {
 		] as const) {
 			expect(fixMacroTypos(sql)?.sql, sql).toBe(fixed)
 			expect(gate(fixed), sql).toBeNull()
+		}
+	})
+})
+
+describe("rewritePrewhere", () => {
+	it("rewrites standalone PREWHERE and merges PREWHERE + WHERE while preserving precedence and comments", () => {
+		for (const [sql, expected] of [
+			[
+				"SELECT count() FROM traces PREWHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY ServiceName",
+				"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY ServiceName",
+			],
+			[
+				"SELECT count() FROM traces PREWHERE $__orgFilter AND $__timeFilter(Timestamp) WHERE ServiceName = 'api' OR StatusCode = 'Error' GROUP BY SpanName",
+				"SELECT count() FROM traces WHERE ($__orgFilter AND $__timeFilter(Timestamp)) AND (ServiceName = 'api' OR StatusCode = 'Error') GROUP BY SpanName",
+			],
+			[
+				"SELECT count() FROM traces PREWHERE $__orgFilter WHERE ServiceName = 'api';",
+				"SELECT count() FROM traces WHERE ($__orgFilter) AND (ServiceName = 'api');",
+			],
+			[
+				"SELECT count() FROM traces\nPREWHERE $__orgFilter -- org scope\nWHERE ServiceName = 'api'",
+				"SELECT count() FROM traces\nWHERE ($__orgFilter) -- org scope\nAND (ServiceName = 'api')",
+			],
+			[
+				"SELECT count() FROM traces PREWHERE $__orgFilter WHERE (ServiceName = 'api' OR StatusCode = 'Error')",
+				"SELECT count() FROM traces WHERE ($__orgFilter) AND ((ServiceName = 'api' OR StatusCode = 'Error'))",
+			],
+			[
+				"SELECT count() FROM traces PREWHERE ($__orgFilter)WHERE (ServiceName = 'api')",
+				"SELECT count() FROM traces WHERE (($__orgFilter)) AND ((ServiceName = 'api'))",
+			],
+			[
+				"WITH recent AS (SELECT TraceId FROM traces PREWHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM logs PREWHERE $__orgFilter WHERE TraceId IN (SELECT TraceId FROM recent)",
+				"WITH recent AS (SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM logs WHERE ($__orgFilter) AND (TraceId IN (SELECT TraceId FROM recent))",
+			],
+			[
+				'SELECT count() FROM logs AS "l" PREWHERE $__orgFilter',
+				'SELECT count() FROM logs AS "l" WHERE $__orgFilter',
+			],
+			[
+				"SELECT Body FROM logs PREWHERE $__orgFilter WHERE SeverityNumber >= 17 OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY",
+				"SELECT Body FROM logs WHERE ($__orgFilter) AND (SeverityNumber >= 17) OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY",
+			],
+			[
+				"SELECT Body FROM logs PREWHERE $__orgFilter WHERE SeverityNumber >= 17 FETCH FIRST 5 ROWS ONLY",
+				"SELECT Body FROM logs WHERE ($__orgFilter) AND (SeverityNumber >= 17) FETCH FIRST 5 ROWS ONLY",
+			],
+			[
+				"SELECT count() FROM traces PREWHERE $__orgFilter AND TraceId IN (SELECT TraceId FROM logs PREWHERE $__orgFilter WHERE SeverityText = 'ERROR') WHERE ServiceName = 'api'",
+				"SELECT count() FROM traces WHERE ($__orgFilter AND TraceId IN (SELECT TraceId FROM logs WHERE ($__orgFilter) AND (SeverityText = 'ERROR'))) AND (ServiceName = 'api')",
+			],
+			[
+				"SELECT count() FROM logs PREWHERE 1 = 1 WHERE $__orgFilter",
+				"SELECT count() FROM logs WHERE (1 = 1) AND ($__orgFilter)",
+			],
+			[
+				'SELECT SeverityNumber AS "x--y" FROM logs PREWHERE $__orgFilter WHERE "x--y" >= 17',
+				'SELECT SeverityNumber AS "x--y" FROM logs WHERE ($__orgFilter) AND ("x--y" >= 17)',
+			],
+			[
+				"SELECT SeverityNumber AS `x--y` FROM logs PREWHERE $__orgFilter WHERE `x--y` >= 17",
+				"SELECT SeverityNumber AS `x--y` FROM logs WHERE ($__orgFilter) AND (`x--y` >= 17)",
+			],
+			[
+				"SELECT l.TraceId FROM logs l JOIN traces t ON t.TraceId = CASE WHEN 1 THEN l.TraceId ELSE '' END PREWHERE $__orgFilter(l) WHERE $__orgFilter(t)",
+				"SELECT l.TraceId FROM logs l JOIN traces t ON t.TraceId = CASE WHEN 1 THEN l.TraceId ELSE '' END WHERE ($__orgFilter(l)) AND ($__orgFilter(t))",
+			],
+			[
+				"SELECT count() FROM logs PREWHERE -SeverityNumber < 0 WHERE $__orgFilter",
+				"SELECT count() FROM logs WHERE (-SeverityNumber < 0) AND ($__orgFilter)",
+			],
+			[
+				"SELECT q.limit FROM (SELECT SeverityNumber AS limit FROM logs WHERE $__orgFilter) q PREWHERE q.limit > 0 WHERE q.limit >= 17 LIMIT 5",
+				"SELECT q.limit FROM (SELECT SeverityNumber AS limit FROM logs WHERE $__orgFilter) q WHERE (q.limit > 0) AND (q.limit >= 17) LIMIT 5",
+			],
+			[
+				"SELECT ServiceName, count() FROM logs PREWHERE $__orgFilter WHERE SeverityNumber >= 17 GROUP BY ServiceName HAVING (count() > 0)",
+				"SELECT ServiceName, count() FROM logs WHERE ($__orgFilter) AND (SeverityNumber >= 17) GROUP BY ServiceName HAVING (count() > 0)",
+			],
+			[
+				"SELECT count() FROM logs PREWHERE $__orgFilter WHERE SeverityNumber >= 17 HAVING (count() > 0)",
+				"SELECT count() FROM logs WHERE ($__orgFilter) AND (SeverityNumber >= 17) HAVING (count() > 0)",
+			],
+		] as const) {
+			const fix = rewritePrewhere(sql)
+			expect.soft(fix?.sql, sql).toBe(expected)
+			expect.soft(fix?.rewrites, sql).toEqual([
+				{
+					from: "PREWHERE",
+					to: "WHERE",
+					reason: "Maple wraps tables in org-scoped subqueries where ClickHouse does not allow PREWHERE",
+				},
+			])
+			expect.soft(gate(fix?.sql ?? ""), sql).toBeNull()
+		}
+	})
+
+	it("leaves queries without a PREWHERE clause alone", () => {
+		for (const sql of [
+			"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+			"SELECT count() FROM logs WHERE $__orgFilter AND Body = 'PREWHERE Timestamp > 0'",
+			"SELECT count() FROM logs WHERE $__orgFilter -- PREWHERE Timestamp > 0\nLIMIT 5",
+			"SELECT `prewhere` FROM traces WHERE $__orgFilter",
+			"SELECT 1 AS prewhere FROM traces WHERE $__orgFilter",
+			"SELECT SeverityNumber AS prewhere FROM logs WHERE $__orgFilter ORDER BY prewhere DESC LIMIT 5",
+			"SELECT SeverityNumber AS prewhere FROM logs WHERE $__orgFilter GROUP BY prewhere",
+			"SELECT t.prewhere FROM traces t WHERE $__orgFilter(t)",
+			"SELECT count() prewhere FROM traces WHERE $__orgFilter",
+			"SELECT count() FROM traces t JOIN logs l ON prewhere = 1 WHERE $__orgFilter(t)",
+			"SELECT l.prewhere FROM (SELECT TraceId AS prewhere FROM logs WHERE $__orgFilter) l JOIN traces t ON t.TraceId = CASE WHEN 1 THEN prewhere ELSE '' END WHERE $__orgFilter(t)",
+		]) {
+			expect.soft(rewritePrewhere(sql), sql).toBeUndefined()
 		}
 	})
 })

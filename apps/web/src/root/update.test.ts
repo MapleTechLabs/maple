@@ -1,8 +1,9 @@
 // The native root's update, as the Foldkit root's `update.test.ts` and `view.scene.test.ts` held the
 // Foldkit root: session and redirects, page entry, page reports, toasts and the page guard.
 import { OrgId } from "@maple/domain"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Toast from "@maple/views/kit/toast.helpers"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { describe, expect, test, vi } from "vitest"
 
 // The shell's favorites listener targets `window` at import; the root update never touches it here.
@@ -14,8 +15,9 @@ import { recommendationPageSpec } from "../pages/recommendations"
 import { listPage as servicesListPage } from "../pages/services"
 import { RecommendationPage } from "../pages/recommendations/RecommendationPage"
 import { defineNativePage } from "../island"
-import { ClerkPhase, RootMessage, type RootModel, Session } from "./model"
-import { commandNameOf } from "./commands"
+import { ClerkPhase, PageChunkLoad, RootMessage, type RootModel, Session } from "./model"
+import { commandNameOf, loadPageChunk } from "./commands"
+import { lazyModule, lazyPage, type PageEntry } from "./pages"
 
 import { initPreload } from "./preload"
 import { initShell } from "./shell/state"
@@ -42,6 +44,7 @@ const base: RootModel = {
 	toastActions: {},
 	toastRootActions: {},
 	page: null,
+	pageChunkLoad: PageChunkLoad.Idle(),
 	parked: [],
 	signInVisit: 0,
 	isPaletteOpen: false,
@@ -82,13 +85,29 @@ test("native root: session and pages", () => {
 		expect.soft(opened.model.page?.breadcrumbs).toEqual(recommendationPageSpec.breadcrumbs)
 	}
 	{
-		// a signed-out visit to a protected route is sent to sign-in
+		// a signed-out visit to a protected route is sent to sign-in and clears any held API trace
 		const step = update(
-			{ ...base, route: AppRoute.Home({ search: {} }), session: Session.Resolving() },
+			{
+				...base,
+				route: AppRoute.Home({ search: {} }),
+				session: Session.Resolving(),
+				shell: {
+					...base.shell,
+					lastApiTrace: {
+						traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+						method: "GET",
+						path: "/internal/traces",
+						durationMs: 120,
+						status: 200,
+					},
+				},
+			},
 			RootMessage.FailedCheckSession(),
 			entries,
 		)
 		expect.soft(step.model.session._tag).toBe("SignedOut")
+		expect.soft(step.model.shell.lastApiTrace).toBeNull()
+		expect.soft(namesOf(step.commands)).toContain("ClearLastApiTrace")
 		expect.soft(namesOf(step.commands)).toContain("ReplaceUrl")
 	}
 	{
@@ -261,5 +280,216 @@ describe("native root: page revive", () => {
 		// Parked, it is drawn from the route it last showed, not the open one.
 		expect(Arr.map(away.parked, (page) => page.route._tag)).toEqual(["Services"])
 		expect(Rec.keys(boundPagesOf({ ...away, parked: [] }, withServices))).toEqual([])
+	})
+})
+
+describe("native root: lazy route loading", () => {
+	const recommendationEntry = entries[0]!
+	const servicesEntry = servicesListPage.native
+
+	test("navigating to an unloaded lazy route loads its chunk once, then mounts synchronously", async () => {
+		let imports = 0
+		const lazyRec = lazyPage(["Recommendation"], async () => {
+			imports += 1
+			return recommendationEntry
+		})
+		const lazyEntries: ReadonlyArray<PageEntry> = [lazyRec]
+
+		// First navigation requests the chunk and marks pageChunkLoad as Loading.
+		const navigating = update(
+			{ ...base, route: AppRoute.Home({ search: {} }) },
+			RootMessage.ChangedUrl({ href: "http://app.test/recommendations/drop-debug-logs" }),
+			lazyEntries,
+		)
+		expect(navigating.model.page).toBeNull()
+		expect(navigating.model.pageChunkLoad).toEqual(PageChunkLoad.Loading({ routeTag: "Recommendation" }))
+		expect(namesOf(navigating.commands)).toContain("LoadPageChunk")
+
+		// Re-settling while still loading does not issue duplicate LoadPageChunk work.
+		const duplicate = update(navigating.model, RootMessage.Completed(), lazyEntries)
+		expect(duplicate.commands).toEqual([])
+
+		// Resolve the lazy chunk and notify the root: the page mounts and load state resets to Idle.
+		const loaded = await lazyRec.load()
+		expect(loaded).toEqual([recommendationEntry])
+		expect(imports).toBe(1)
+
+		const mounted = update(
+			navigating.model,
+			RootMessage.LoadedPageChunk({ routeTag: "Recommendation" }),
+			lazyEntries,
+		)
+		expect(mounted.model.page?.islandKey).toBe(ISLAND)
+		expect(mounted.model.pageChunkLoad).toEqual(PageChunkLoad.Idle())
+
+		// Subsequent navigation to the same lazy route mounts synchronously without LoadPageChunk.
+		const away = update(
+			mounted.model,
+			RootMessage.ChangedUrl({ href: "http://app.test/not-a-page" }),
+			lazyEntries,
+		)
+		const back = update(
+			away.model,
+			RootMessage.ChangedUrl({ href: "http://app.test/recommendations/drop-debug-logs" }),
+			lazyEntries,
+		)
+		expect(back.model.page?.islandKey).toBe(ISLAND)
+		expect(back.model.pageChunkLoad).toEqual(PageChunkLoad.Idle())
+		expect(namesOf(back.commands)).not.toContain("LoadPageChunk")
+		expect(imports).toBe(1)
+	})
+
+	test("hover/intent preloading warms a lazy chunk so clicking mounts synchronously with zero loading state", async () => {
+		let imports = 0
+		const lazyRec = lazyPage(["Recommendation"], async () => {
+			imports += 1
+			return recommendationEntry
+		})
+		const lazyEntries: ReadonlyArray<PageEntry> = [lazyRec]
+		const href = "http://app.test/recommendations/drop-debug-logs"
+
+		const hovered = update(
+			{ ...base, route: AppRoute.Home({ search: {} }) },
+			RootMessage.IntendedLink({ href, isImmediate: false }),
+			lazyEntries,
+		)
+		const version = hovered.model.preload.intents[href] ?? -1
+		const preloading = update(
+			hovered.model,
+			RootMessage.ElapsedPreloadDelay({ href, version, nowMs: 0 }),
+			lazyEntries,
+		)
+		expect(namesOf(preloading.commands)).toContain("Preload")
+
+		// Once the preloaded chunk settles, navigating mounts immediately with no LoadPageChunk.
+		await lazyRec.load()
+		expect(imports).toBe(1)
+		const clicked = update(preloading.model, RootMessage.ChangedUrl({ href }), lazyEntries)
+		expect(clicked.model.page?.islandKey).toBe(ISLAND)
+		expect(clicked.model.pageChunkLoad).toEqual(PageChunkLoad.Idle())
+		expect(namesOf(clicked.commands)).not.toContain("LoadPageChunk")
+	})
+
+	test("a revivable lazy page stays parked and bound across another lazy route load and revives on Back", async () => {
+		const lazyServices = lazyPage(["Services"], async () => servicesEntry)
+		const lazyRec = lazyPage(["Recommendation"], async () => recommendationEntry)
+		const lazyEntries: ReadonlyArray<PageEntry> = [lazyServices, lazyRec]
+
+		// Load and open Services.
+		await lazyServices.load()
+		const onServices = update(
+			{ ...base, route: AppRoute.Home({ search: {} }) },
+			RootMessage.ChangedUrl({ href: "http://app.test/services" }),
+			lazyEntries,
+		).model
+		const servicesKey = onServices.page?.islandKey ?? ""
+		expect(Rec.keys(boundPagesOf(onServices, lazyEntries))).toEqual([servicesKey])
+
+		// Navigate to unloaded Recommendation: Services parks immediately and remains bound while loading.
+		const loadingRec = update(
+			onServices,
+			RootMessage.ChangedUrl({ href: "http://app.test/recommendations/drop-debug-logs" }),
+			lazyEntries,
+		)
+		expect(loadingRec.model.page).toBeNull()
+		expect(Arr.map(loadingRec.model.parked, (page) => page.islandKey)).toEqual([servicesKey])
+		expect(Rec.keys(boundPagesOf(loadingRec.model, lazyEntries))).toEqual([servicesKey])
+
+		// Finish loading Recommendation: Services stays parked and bound.
+		await lazyRec.load()
+		const onRec = update(
+			loadingRec.model,
+			RootMessage.LoadedPageChunk({ routeTag: "Recommendation" }),
+			lazyEntries,
+		).model
+		expect(onRec.page?.islandKey).toBe(ISLAND)
+		expect(Rec.keys(boundPagesOf(onRec, lazyEntries))).toEqual([servicesKey])
+
+		// Back to Services revives synchronously with PublishRevived and no LoadPageChunk.
+		const back = update(onRec, RootMessage.ChangedUrl({ href: "http://app.test/services" }), lazyEntries)
+		expect(back.model.page?.islandKey).toBe(servicesKey)
+		expect(namesOf(back.commands)).toContain("PublishRevived")
+		expect(namesOf(back.commands)).not.toContain("LoadPageChunk")
+	})
+
+	test("chunk load failure records Failed state, ignores stale failures, and recovers cleanly on retry", async () => {
+		let attempts = 0
+		const lazyRec = lazyPage(["Recommendation"], async () => {
+			attempts += 1
+			if (attempts === 1) throw new Error("Failed to fetch dynamically imported module")
+			return recommendationEntry
+		})
+		const lazyEntries: ReadonlyArray<PageEntry> = [lazyRec]
+
+		const navigating = update(
+			{ ...base, route: AppRoute.Home({ search: {} }) },
+			RootMessage.ChangedUrl({ href: "http://app.test/recommendations/drop-debug-logs" }),
+			lazyEntries,
+		)
+		const firstOutcome = await Effect.runPromise(loadPageChunk("Recommendation", lazyRec))
+		expect(firstOutcome._tag).toBe("FailedPageChunk")
+		if (firstOutcome._tag !== "FailedPageChunk") return
+		expect(firstOutcome.isStaleChunk).toBe(true)
+		expect(firstOutcome.failure.code).toBe("stale_chunk")
+
+		// Stale failure for a different route is ignored.
+		const ignored = update(
+			navigating.model,
+			RootMessage.FailedPageChunk({
+				routeTag: "Services",
+				failure: firstOutcome.failure,
+				isStaleChunk: true,
+			}),
+			lazyEntries,
+		)
+		expect(ignored.model.pageChunkLoad).toEqual(PageChunkLoad.Loading({ routeTag: "Recommendation" }))
+
+		// Active route records Failed state; navigating elsewhere clears it.
+		const failed = update(navigating.model, firstOutcome, lazyEntries)
+		expect(failed.model.pageChunkLoad).toEqual(
+			PageChunkLoad.Failed({ routeTag: "Recommendation", failure: firstOutcome.failure }),
+		)
+
+		// RetriedPageChunk resets to Loading and re-issues LoadPageChunk.
+		const retrying = update(failed.model, RootMessage.RetriedPageChunk(), lazyEntries)
+		expect(retrying.model.pageChunkLoad).toEqual(PageChunkLoad.Loading({ routeTag: "Recommendation" }))
+		expect(namesOf(retrying.commands)).toContain("LoadPageChunk")
+
+		// Second attempt succeeds because the failed inflight promise was evicted.
+		const secondOutcome = await Effect.runPromise(loadPageChunk("Recommendation", lazyRec))
+		expect(secondOutcome).toEqual(RootMessage.LoadedPageChunk({ routeTag: "Recommendation" }))
+		const recovered = update(retrying.model, secondOutcome, lazyEntries)
+		expect(recovered.model.page?.islandKey).toBe(ISLAND)
+		expect(recovered.model.pageChunkLoad).toEqual(PageChunkLoad.Idle())
+		expect(attempts).toBe(2)
+	})
+
+	test("lazyModule deduplicates concurrent loads and evicts failed promises", async () => {
+		let calls = 0
+		const mod = lazyModule(async () => {
+			calls += 1
+			if (calls === 1) throw new Error("network down")
+			return "ok"
+		})
+		await expect(mod.load()).rejects.toThrow("network down")
+		expect(mod.peek()).toBeUndefined()
+
+		const [a, b] = await Promise.all([mod.load(), mod.load()])
+		expect(a).toBe("ok")
+		expect(b).toBe("ok")
+		expect(mod.peek()).toBe("ok")
+		expect(calls).toBe(2)
+
+		// Failure while session is Resolving stays Idle so post-auth settle retries cleanly.
+		const resolving = update(
+			{ ...base, session: Session.Resolving() },
+			RootMessage.FailedPageChunk({
+				routeTag: "Recommendation",
+				failure: toLoadFailure(new Error("offline")),
+				isStaleChunk: false,
+			}),
+			[lazyPage(["Recommendation"], async () => recommendationEntry)],
+		)
+		expect(resolving.model.pageChunkLoad).toEqual(PageChunkLoad.Idle())
 	})
 })

@@ -8,7 +8,7 @@ import {
 } from "@maple/query-engine/observability"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import type { McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { formatNumber, truncate } from "../lib/format"
 import * as P from "../lib/params"
@@ -104,7 +104,7 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 				{ concurrency: "unbounded" },
 			).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("errors_by_type")),
+				Effect.catchTags(warehouseToMcpHandlers("errors_by_type")),
 			)
 
 			const emptyHints =

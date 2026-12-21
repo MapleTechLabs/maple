@@ -1,7 +1,7 @@
 import type { McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { formatNumber, formatDurationFromMs, formatPercent } from "../lib/format"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
@@ -52,7 +52,7 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 				}),
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("service_dependencies")),
+				Effect.catchTags(warehouseToMcpHandlers("service_dependencies")),
 			)
 
 			// The warehouse query does not scope by service, so filter to edges

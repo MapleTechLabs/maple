@@ -7,6 +7,7 @@ export const REDIRECTS = new Map<string, string>([
 	["/changelog/2026-07", "/changelog"],
 	["/changelog/2026-07.md", "/changelog.md"],
 	["/docs/sdks/overview", "/docs/instrumentation"],
+	["/docs/sdks/overview.md", "/docs/instrumentation.md"],
 	["/docs/session-replay/product-events-api", "/docs/product-events/api"],
 	["/docs/session-replay/product-events-api.md", "/docs/product-events/api.md"],
 	["/docs/api", "/docs/reference/api"],

@@ -15,6 +15,7 @@ import {
 import { FUNNEL_MAX_STEPS, PATHS_MAX_BRANCHES, PATHS_MAX_DEPTH } from "@maple/query-model"
 import { isGroupByRequested } from "./inspect-widget"
 import { stringifyJson } from "./json"
+import { validateRawSql } from "./raw-sql-widget"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 type DashboardWidget = typeof DashboardWidgetSchema.Type
@@ -52,6 +53,33 @@ export interface ValidateWidgetRenderabilityInput {
 	 * fine — none of the rules below differ across line/bar/area.
 	 */
 	readonly panelType?: PanelType
+	/**
+	 * Raw SQL texts already persisted on this dashboard before the edit. Unchanged
+	 * legacy SQL (for example, saved before the time-bound rule) is reported as a
+	 * warning rather than fatal so callers can rename or adjust other fields without
+	 * being blocked on untouched SQL, matching `DashboardPersistenceService`.
+	 */
+	readonly storedRawSql?: ReadonlySet<string>
+	/**
+	 * Declared dashboard variable names (`dashboard.variables`), substituted with
+	 * safe string literals before raw-SQL validation so names like `$settings` do
+	 * not collide with SQL keyword checks.
+	 */
+	readonly variableNames?: ReadonlyArray<string>
+}
+
+/** Every raw SQL text already persisted on a widget list (tile and stat sparkline). */
+export const collectStoredRawSql = (
+	widgets: ReadonlyArray<Pick<DashboardWidget, "dataSource" | "display">>,
+): ReadonlySet<string> => {
+	const found = new Set<string>()
+	for (const widget of widgets) {
+		for (const source of [widget.dataSource, widget.display.sparkline?.dataSource]) {
+			const rawSql = dataSourceRawSql(source)
+			if (rawSql !== null && rawSql.sql !== "") found.add(rawSql.sql)
+		}
+	}
+	return found
 }
 
 const panelTypeOf = (input: ValidateWidgetRenderabilityInput): PanelType => {
@@ -108,12 +136,43 @@ export const validateWidgetRenderability = (input: ValidateWidgetRenderabilityIn
 		)
 	}
 
-	// `list` deliberately has no raw-SQL display type, so the lookup falls back to
-	// `"line"` and the widget renders as a line chart.
-	if (panelType === "list" && rawSql !== null) {
-		fatal.push(
-			'`panel_type: "list"` has no raw-SQL rendering — a list is configured by its `display_json.listDataSource`, not by SQL. For tabular SQL results use `panel_type: "table"`.',
-		)
+	const rawSqlOptions = { variableNames: input.variableNames ?? [] }
+	const recordRawSqlIssue = (sql: string, prefix?: string) => {
+		const sqlError = validateRawSql(sql, rawSqlOptions)
+		if (sqlError === null) return
+		const message = prefix === undefined ? sqlError : `${prefix}: ${sqlError}`
+		// Unchanged SQL already stored on the board stays non-blocking (advisory warning),
+		// matching DashboardPersistenceService's exemption for legacy widgets.
+		if (input.storedRawSql?.has(sql) === true) {
+			warnings.push(message)
+		} else {
+			fatal.push(message)
+		}
+	}
+
+	if (rawSql !== null) {
+		// `list` deliberately has no raw-SQL display type, so the lookup falls back to
+		// `"line"` and the widget renders as a line chart.
+		if (panelType === "list") {
+			fatal.push(
+				'`panel_type: "list"` has no raw-SQL rendering — a list is configured by its `display_json.listDataSource`, not by SQL. For tabular SQL results use `panel_type: "table"`.',
+			)
+		}
+		// Reject invalid dashboard SQL on every widget write path (data_source_json,
+		// patch_json, widget_json, widgets_json), not only add_dashboard_widget's sql
+		// shorthand. Whole-document restores route through collectDocumentRenderWarnings
+		// and stay non-blocking.
+		recordRawSqlIssue(rawSql.sql)
+	}
+
+	// A stat widget's sparkline carries its own dataSource; validate its raw SQL too
+	// so invalid sparkline SQL cannot persist alongside a valid primary query.
+	const sparklineRawSql =
+		widget.display.sparkline?.dataSource !== undefined
+			? dataSourceRawSql(widget.display.sparkline.dataSource)
+			: null
+	if (sparklineRawSql !== null) {
+		recordRawSqlIssue(sparklineRawSql.sql, "`display_json.sparkline` raw SQL")
 	}
 
 	const promql = dataSourcePromql(widget.dataSource)
@@ -314,10 +373,14 @@ export const formatRenderIssues = (issues: WidgetRenderIssues, widgetLabel?: str
  */
 export const collectDocumentRenderWarnings = (
 	widgets: ReadonlyArray<Pick<DashboardWidget, "id" | "visualization" | "dataSource" | "display">>,
+	options?: { readonly variableNames?: ReadonlyArray<string> },
 ): ReadonlyArray<string> => {
 	const collected: string[] = []
 	for (const widget of widgets) {
-		const issues = validateWidgetRenderability({ widget })
+		const issues = validateWidgetRenderability({
+			widget,
+			variableNames: options?.variableNames ?? [],
+		})
 		for (const message of [...issues.fatal, ...issues.warnings]) {
 			collected.push(`[${widget.id}] ${message}`)
 		}

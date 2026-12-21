@@ -40,7 +40,9 @@ export const toV2OnboardingChecklist = (report: OnboardingChecklistReport): V2On
 		id: step.id,
 		completed: step.completed,
 		optional: step.optional,
-		...STEP_PRESENTATION[step.id],
+		...(step.id === "create_alert_rule" && step.completed && step.completedViaSmartAlerts === true
+			? { title: "Turn on Maple AI Alerts", href: "/alerts/smart" }
+			: STEP_PRESENTATION[step.id]),
 	})),
 })
 

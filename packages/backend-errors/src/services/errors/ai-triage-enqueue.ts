@@ -45,7 +45,7 @@ const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
  * incident kind knows a different slice; the snapshot and the classifier read what is there.
  */
 export interface TriageIncidentContext {
-	/** Why the incident opened (`first_seen`, `regression`): a token, never a title. */
+	/** Why the incident opened (`first_seen`, `regression`, `reopened`): a token, never a title. */
 	readonly reason?: string
 	readonly title?: string
 	readonly ruleName?: string

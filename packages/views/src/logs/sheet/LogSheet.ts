@@ -330,6 +330,7 @@ const stateOf = (
 			clickedLog: (picked) => LogSheetMessage.ClickedLog({ log: picked }),
 			clickedScope: (value, index) => LogSheetMessage.ClickedContextScope({ value, index }),
 			pressedScopeArrow: (index) => LogSheetMessage.PressedContextScopeArrow({ index }),
+			clickedTraceLink: props.isPage ? undefined : LogSheetMessage.RequestedCloseSheet(),
 		},
 	}
 }

@@ -220,4 +220,102 @@ describe("instrumentFetch", () => {
 		expect(await finished(0)).toEqual([])
 		expect(sent).toEqual([null])
 	})
+
+	it("leaves a caller's frozen or reused RequestInit untouched when injecting traceparent", async () => {
+		setup()
+		const init: RequestInit = Object.freeze({
+			method: "POST",
+			headers: { "x-app": "maple" },
+		})
+		const response = await fetch(`${location.origin}/api/frozen`, init)
+
+		expect(response.status).toBe(201)
+		expect(init.headers).toEqual({ "x-app": "maple" })
+		const [span] = await finished(1)
+		if (!span) throw new Error("no span")
+		expect(sent).toEqual([traceparentOf(span)])
+	})
+
+	it("preserves inherited and non-enumerable RequestInit options when injecting traceparent", async () => {
+		let built: Request | undefined
+		let bodyText: string | undefined
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			built = input instanceof Request ? input : new Request(input, init)
+			sent.push(built.headers.get("traceparent"))
+			bodyText = await built.text()
+			return new Response("ok", { status: 201 })
+		})
+		setup()
+		class InheritedInit {
+			#body = '{"hello":"world"}'
+			get method(): string {
+				return "POST"
+			}
+			get body(): string {
+				return this.#body
+			}
+		}
+		const init = new InheritedInit()
+		Object.defineProperty(init, "headers", {
+			value: { "x-app": "maple" },
+			enumerable: false,
+		})
+
+		const response = await fetch(`${location.origin}/api/inherited`, init)
+
+		expect(response.status).toBe(201)
+		expect(built?.method).toBe("POST")
+		expect(built?.headers.get("x-app")).toBe("maple")
+		expect(bodyText).toBe('{"hello":"world"}')
+		expect((init as RequestInit).headers).toEqual({ "x-app": "maple" })
+		const [span] = await finished(1)
+		if (!span) throw new Error("no span")
+		expect(span.name).toBe("POST")
+		expect(sent).toEqual([traceparentOf(span)])
+	})
+
+	it("preserves options on callable RequestInit dictionaries when injecting traceparent", async () => {
+		let built: Request | undefined
+		let bodyText: string | undefined
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			built = input instanceof Request ? input : new Request(input, init)
+			sent.push(built.headers.get("traceparent"))
+			bodyText = await built.text()
+			return new Response("ok", { status: 201 })
+		})
+		setup()
+		const init: RequestInit = Object.assign(() => {}, {
+			method: "POST",
+			body: '{"callable":true}',
+		})
+
+		const response = await fetch(`${location.origin}/api/callable`, init)
+
+		expect(response.status).toBe(201)
+		expect(built?.method).toBe("POST")
+		expect(bodyText).toBe('{"callable":true}')
+		const [span] = await finished(1)
+		if (!span) throw new Error("no span")
+		expect(span.name).toBe("POST")
+		expect(sent).toEqual([traceparentOf(span)])
+	})
+
+	it("does not consume a Request body when its URL is ignored", async () => {
+		let receivedBody: string | undefined
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			const req = input instanceof Request ? (init != null ? new Request(input, init) : input) : null
+			receivedBody = req ? await req.text() : undefined
+			return new Response("ok", { status: 201 })
+		})
+		setup({ ignore: [/\/v1\//] })
+		const request = new Request(`${location.origin}/v1/traces`, {
+			method: "POST",
+			body: '{"spans":[]}',
+		})
+		const response = await fetch(request, { headers: { "x-extra": "1" } })
+
+		expect(response.status).toBe(201)
+		expect(receivedBody).toBe('{"spans":[]}')
+		expect(await finished(0)).toEqual([])
+	})
 })

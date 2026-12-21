@@ -29,7 +29,13 @@ import {
 	smartAlertsRouteRedirect,
 	urlToAppRoute,
 } from "../route"
-import { canReadDeployments, presenceOf, type ShellClerk, shellAudience } from "./shell/state"
+import {
+	canReadDeployments,
+	canReadSmartAlerts,
+	presenceOf,
+	type ShellClerk,
+	shellAudience,
+} from "./shell/state"
 import type { NativePageContext } from "../context"
 import type { RootModel } from "./model"
 import { APP } from "@/app"
@@ -181,6 +187,7 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasSecurityPosture: flagOf(model, "securityPosture"),
 	hasSecurityAudit: flagOf(model, "securityAudit"),
 	hasAlertFlows: flagOf(model, "alertFlows"),
+	hasSmartAlerts: canReadSmartAlerts(shellClerkOf(model)),
 	canReadDeployments:
 		!isLabMode() &&
 		flagOf(model, "deployments") &&
@@ -194,6 +201,7 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	profilesAccess:
 		isClerkAuthEnabled && !isLabMode() ? getProfilesAccess(customerOf(model.customer)) : "unknown",
 	requiresSession: isClerkAuthEnabled,
+	platform: model.shell.platform,
 })
 
 export const pageContextOf = (model: RootModel): Option.Option<NativePageContext> => {
@@ -207,9 +215,11 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 		hasSecurityPosture: false,
 		hasSecurityAudit: false,
 		hasAlertFlows: false,
+		hasSmartAlerts: false,
 		aiCardGate: null,
 		profilesAccess: "unknown" as const,
 		requiresSession: isClerkAuthEnabled,
+		platform: model.shell.platform,
 	})
 	if (model.session._tag === "Resolving") return Option.none()
 	if (isBarePageRoute(model.route))

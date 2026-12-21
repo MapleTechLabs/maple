@@ -31,14 +31,26 @@ export const readShadowStatus = Effect.gen(function* () {
 }).pipe(Effect.mapError(toLoadFailure))
 
 /** A page of decisions: every kind or one, the first page or the one after `cursor`. */
-export const listShadowDecisions = (decision: SmartAlertsShadowDecisionKind | null, cursor: string | null) =>
+export const listShadowDecisions = (
+	decision: SmartAlertsShadowDecisionKind | null,
+	cursor: string | null,
+	filters?: Readonly<{
+		service?: string | undefined
+		since?: string | undefined
+		until?: string | undefined
+		limit?: number | undefined
+	}>,
+) =>
 	Effect.gen(function* () {
 		const client = yield* MapleApiV2Client
 		const page = yield* client.smartAlerts.listShadowDecisions({
 			query: {
-				limit: SMART_ALERTS_PAGE_SIZE,
+				limit: filters?.limit ?? SMART_ALERTS_PAGE_SIZE,
 				decision: decision ?? undefined,
 				cursor: cursor ?? undefined,
+				service: filters?.service,
+				since: filters?.since,
+				until: filters?.until,
 			},
 		})
 		return { data: page.data, hasMore: page.has_more, nextCursor: page.next_cursor }

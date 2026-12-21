@@ -246,7 +246,8 @@ export const makeAlertScheduler = (options: {
 		const enabledRows = yield* dbExecute((db) =>
 			db.run(
 				selectStoredAlertRules()
-					.where(($) => [$.enabled.eq(true)])
+					// Maple AI Alerts (`smart_alert`) is driven by its scorer reports, never this scheduler.
+					.where(($) => [$.enabled.eq(true), $.signalType.neq("smart_alert")])
 					.orderBy(["updatedAt", "asc"]),
 			),
 		)

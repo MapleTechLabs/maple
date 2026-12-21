@@ -53,7 +53,8 @@ export function ruleConditionSummary(rule: AlertRuleDocument): string {
 type IncidentLine = Pick<
 	AlertIncidentDocument,
 	"signalType" | "ruleName" | "groupKey" | "groupLabel" | "status" | "lastObservedValue" | "threshold"
->
+> &
+	Partial<Pick<AlertIncidentDocument, "severity" | "labels">>
 
 /** Uptime incidents name the monitor ("checkout-api is down"), not a signal and a value. */
 const isUptime = (incident: Pick<AlertIncidentDocument, "signalType">) => incident.signalType === "uptime"
@@ -67,6 +68,31 @@ export const sloNameOf = (ruleName: string): string => sloNameFromRuleName(ruleN
 /** Raw SQL and builder rules: "Raw SQL 5" says nothing, so the rule name is what fired. */
 export const isQueryIncident = (incident: Pick<AlertIncidentDocument, "signalType">) =>
 	incident.signalType === "raw_query" || incident.signalType === "builder_query"
+
+const SMART_REASON_TOKENS = new Map<string, string>([
+	["severe_errors", "Severe errors"],
+	["robust_errors", "Sustained errors"],
+	["request_errors", "Request errors"],
+	["http_5xx", "HTTP 5xx"],
+	["diluted_5xx", "Elevated HTTP 5xx"],
+	["database_latency", "Database latency"],
+	["latency", "Latency spike"],
+	["errors", "Error spike"],
+])
+
+const formatSmartAlertReason = (raw: string | undefined): string | null => {
+	if (raw === undefined) return null
+	const parts = Arr.filter(
+		Arr.map(Str.split(raw, ","), (part) => Str.trim(part)),
+		(part) => part !== "",
+	)
+	if (parts.length === 0) return null
+	const formatted = Arr.map(
+		parts,
+		(part) => SMART_REASON_TOKENS.get(part) ?? Str.capitalize(Str.replaceAll("_", " ")(part)),
+	)
+	return Arr.join(formatted, ", ")
+}
 
 /** "Error rate 8.4% on checkout", "checkout-api is down", or a query rule's name: what an incident is about, in one line. */
 export function incidentTitle(incident: IncidentLine): string {
@@ -83,6 +109,13 @@ export function incidentTitle(incident: IncidentLine): string {
 	if (incident.signalType === "anomaly") {
 		const group = incidentGroup(incident)
 		return group === null ? "Anomaly" : `Anomaly on ${group}`
+	}
+	if (incident.signalType === "smart_alert") {
+		const group = incidentGroup(incident)
+		const reason = formatSmartAlertReason(incident.labels?.reason)
+		if (group !== null && reason !== null) return `${group} — ${reason}`
+		if (reason !== null) return reason
+		return group === null ? "Maple AI Alert" : `Maple AI Alert on ${group}`
 	}
 	const value = formatSignalValue(incident.signalType, incident.lastObservedValue)
 	const base = `${signalLabels[incident.signalType]} ${value}`
@@ -117,6 +150,17 @@ export function incidentValues(incident: IncidentLine): Readonly<{ now: string; 
 	// An anomaly's threshold is the detector's, not the rule's: its severity is the whole reading.
 	if (incident.signalType === "anomaly")
 		return { now: anomalySeverityLabel(incident.lastObservedValue), threshold: null }
+	// Maple AI Alerts scores services against learned baselines rather than a fixed threshold.
+	if (incident.signalType === "smart_alert")
+		return {
+			now:
+				incident.status === "resolved"
+					? "Resolved"
+					: incident.severity === "critical"
+						? "Paged"
+						: "Warned",
+			threshold: null,
+		}
 	return {
 		now: formatSignalValue(incident.signalType, incident.lastObservedValue),
 		threshold: formatSignalValue(incident.signalType, incident.threshold),
@@ -190,6 +234,7 @@ export interface FireBar {
 export interface FireLane {
 	readonly ruleId: string
 	readonly ruleName: string
+	readonly signalType?: AlertIncidentDocument["signalType"]
 	readonly bars: ReadonlyArray<FireBar>
 }
 
@@ -201,7 +246,10 @@ export function fireLanes(
 	range: { readonly min: number; readonly max: number },
 ): FireLane[] {
 	const span = Num.ReducerMax.combine(1, Num.subtract(range.max, range.min))
-	const lanes = new Map<string, { ruleName: string; bars: FireBar[] }>()
+	const lanes = new Map<
+		string,
+		{ ruleName: string; signalType: AlertIncidentDocument["signalType"]; bars: FireBar[] }
+	>()
 	for (const incident of incidents) {
 		const start = parseEpochMs(incident.firstTriggeredAt)
 		const end = incident.resolvedAt === null ? range.max : parseEpochMs(incident.resolvedAt)
@@ -218,11 +266,12 @@ export function fireLanes(
 		}
 		const lane = lanes.get(incident.ruleId)
 		if (lane) lane.bars.push(bar)
-		else lanes.set(incident.ruleId, { ruleName: incident.ruleName, bars: [bar] })
+		else lanes.set(incident.ruleId, { ruleName: incident.ruleName, signalType: incident.signalType, bars: [bar] })
 	}
 	return Arr.map([...lanes.entries()], ([ruleId, lane]) => ({
 		ruleId,
 		ruleName: lane.ruleName,
+		signalType: lane.signalType,
 		bars: lane.bars,
 	})).sort((a, b) =>
 		b.bars.length !== a.bars.length

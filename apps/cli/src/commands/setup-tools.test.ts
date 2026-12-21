@@ -1,10 +1,20 @@
 import { describe, expect, test } from "bun:test"
+import * as BunServices from "@effect/platform-bun/BunServices"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { Redacted } from "effect"
-import { resolveEnvToken } from "../core/config"
-import { buildRunChildEnv, buildTestTracePayload, inferServiceName, resolveIngestTarget } from "./setup-tools"
+import * as Command from "effect/cli/Command"
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Redacted, Schema } from "effect"
+import { HttpClient, HttpClientError } from "effect/http"
+import { MapleConfig, resolveEnvToken, type MapleConfigValues } from "../core/config"
+import { LocalServerUnreachableError } from "../lib/errors"
+import {
+	buildRunChildEnv,
+	buildTestTracePayload,
+	inferServiceName,
+	resolveIngestTarget,
+	sendTest,
+} from "./setup-tools"
 
 const withTempDir = (run: (dir: string) => void) => {
 	const dir = mkdtempSync(path.join(os.tmpdir(), "maple-setup-tools-"))
@@ -157,5 +167,78 @@ describe("resolveEnvToken", () => {
 		expect(resolveEnvToken(Redacted.make("maple_tok_ok"), Redacted.make("maple_sk_ok"))).toBe(
 			"maple_tok_ok",
 		)
+	})
+})
+
+describe("sendTest", () => {
+	const stubConfig = (localUrl = "http://127.0.0.1:4318"): MapleConfigValues => ({
+		apiUrl: Option.none(),
+		token: Option.none(),
+		orgId: Option.none(),
+		userId: Option.none(),
+		credentialStore: Option.none(),
+		credentialManaged: false,
+		tokenSource: "none",
+		envTokenOverride: false,
+		localUrl,
+		defaultMode: Option.none(),
+		defaultApiUrl: "https://api.maple.dev",
+		lastUpdateCheck: Option.none(),
+		latestKnownVersion: Option.none(),
+		lastSeenVersion: Option.none(),
+		write: () => Effect.void,
+		saveRemoteCredential: () => Effect.succeed("file"),
+		clearRemoteCredential: Effect.void,
+		setDefaultMode: () => Effect.void,
+		clearDefaultMode: Effect.void,
+		recordUpdateCheck: () => Effect.void,
+	})
+
+	const runSendTest = (args: ReadonlyArray<string>, localUrl = "http://127.0.0.1:4318") => {
+		const failingHttp = HttpClient.make((request) =>
+			Effect.fail(
+				new HttpClientError.HttpClientError({
+					reason: new HttpClientError.TransportError({
+						request,
+						description: "connection refused",
+					}),
+				}),
+			),
+		)
+		const emptyFs = FileSystem.layerNoop({
+			readDirectory: () => Effect.succeed([]),
+		})
+		const layer = Layer.mergeAll(
+			BunServices.layer,
+			emptyFs,
+			Layer.succeed(MapleConfig, stubConfig(localUrl)),
+			Layer.succeed(HttpClient.HttpClient, failingHttp),
+			ConfigProvider.layer(ConfigProvider.fromUnknown({})),
+		)
+		return Effect.runPromise(
+			Effect.flip(Command.runWith(sendTest, { version: "0" })(args).pipe(Effect.provide(layer))),
+		)
+	}
+
+	test("maps local transport errors to LocalServerUnreachableError with maple start hint", async () => {
+		const error = await runSendTest([])
+		expect(Schema.is(LocalServerUnreachableError)(error)).toBe(true)
+		if (Schema.is(LocalServerUnreachableError)(error)) {
+			expect(error.url).toBe("http://127.0.0.1:4318")
+			expect(error.message).toContain("could not reach the local Maple server")
+			expect(error.hint).toContain("maple start")
+		}
+
+		const explicitLocalError = await runSendTest(["--endpoint", "http://127.0.0.1:4399"])
+		expect(Schema.is(LocalServerUnreachableError)(explicitLocalError)).toBe(true)
+		if (Schema.is(LocalServerUnreachableError)(explicitLocalError)) {
+			expect(explicitLocalError.url).toBe("http://127.0.0.1:4399")
+		}
+	})
+
+	test("leaves remote transport errors as HttpClientError", async () => {
+		const error = await runSendTest(["--endpoint", "https://ingest.eu.maple.dev"])
+		expect(Schema.is(LocalServerUnreachableError)(error)).toBe(false)
+		expect(HttpClientError.isHttpClientError(error)).toBe(true)
 	})
 })

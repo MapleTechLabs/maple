@@ -40,7 +40,7 @@ import {
 	readRawTelemetryRetentionDays,
 	rawTelemetryTtlStatements,
 } from "./chdb"
-import { InsertBatcher } from "./insert-batcher"
+import { InsertBatcher, isInsertShutdownError } from "./insert-batcher"
 import {
 	eventingControlSnapshotPath,
 	type EventConsumerFailure,
@@ -635,10 +635,12 @@ const ingest = (
 								Effect.andThen(
 									Effect.fail(
 										stopIngest(
-											text(
-												`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
-												500,
-											),
+											isInsertShutdownError(error)
+												? text("server is shutting down", 503)
+												: text(
+														`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
+														500,
+													),
 											requestBytes,
 											error.accepted,
 										),
@@ -750,10 +752,12 @@ const ingestProfiles = (
 					Effect.andThen(
 						Effect.fail(
 							stopIngest(
-								text(
-									`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
-									500,
-								),
+								isInsertShutdownError(error)
+									? text("server is shutting down", 503)
+									: text(
+											`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
+											500,
+										),
 								requestBytes,
 								error.accepted,
 							),

@@ -2,6 +2,8 @@ import {
 	Clock,
 	DateTime,
 	Effect,
+	Option,
+	Ref,
 	Result,
 	Schema,
 	SchemaIssue,
@@ -330,12 +332,18 @@ export const loadDashboard = Effect.fn("McpDashboardMutations.loadDashboard")(fu
  * receives a `DashboardConcurrencyError` (mapped here to `McpQueryError`),
  * which is preferable to a silent lost update.
  */
+/**
+ * Shared CAS workflow returning both the persisted dashboard and a typed value
+ * computed inside the transform (for example, render warnings or repair state)
+ * so callers do not need a side-channel `Ref` across retries.
+ */
 export const withDashboardMutationResult = Effect.fn("McpDashboardMutations.withDashboardMutationResult")(
 	function* <A>(
 		dashboardId: string,
 		tool: string,
 		transform: (
 			existingWidgets: ReadonlyArray<DashboardWidget>,
+			existingDashboard: DashboardDocument,
 		) => Effect.Effect<
 			{ readonly widgets: ReadonlyArray<DashboardWidget>; readonly result: A },
 			McpInvalidInputError | McpAuthInvalidError
@@ -357,7 +365,7 @@ export const withDashboardMutationResult = Effect.fn("McpDashboardMutations.with
 		return yield* persistence
 			.mutateWith(tenant.orgId, tenant.userId, dashboardIdBranded, (existing) =>
 				Effect.gen(function* () {
-					const { widgets: nextWidgets, result } = yield* transform(existing.widgets)
+					const { widgets: nextWidgets, result } = yield* transform(existing.widgets, existing)
 					yield* requireRawSqlPermission(tenant.permissions, existing.widgets, nextWidgets)
 					const nowMillis = yield* Clock.currentTimeMillis
 					const now = decodeIsoDateTimeString(DateTime.formatIso(DateTime.makeUnsafe(nowMillis)))
@@ -384,10 +392,14 @@ export const withDashboardMutation = Effect.fn("McpDashboardMutations.withDashbo
 	tool: string,
 	transform: (
 		existingWidgets: ReadonlyArray<DashboardWidget>,
+		existingDashboard: DashboardDocument,
 	) => Effect.Effect<ReadonlyArray<DashboardWidget>, McpInvalidInputError | McpAuthInvalidError>,
 ) {
-	const { dashboard } = yield* withDashboardMutationResult(dashboardId, tool, (existingWidgets) =>
-		Effect.map(transform(existingWidgets), (widgets) => ({ widgets, result: undefined })),
+	const { dashboard } = yield* withDashboardMutationResult(dashboardId, tool, (widgets, existing) =>
+		Effect.map(transform(widgets, existing), (nextWidgets) => ({
+			widgets: nextWidgets,
+			result: undefined,
+		})),
 	)
 	return dashboard
 })

@@ -83,7 +83,7 @@ const modifierTokens = (modifiers: ReadonlyArray<Modifier>, platform: Platform):
 }
 
 /** One token per Kbd chip ("Mod+K" is ["⌘", "K"] on a Mac). */
-const comboTokens = (combo: Combo, platform: Platform): ReadonlyArray<string> => [
+export const comboTokens = (combo: Combo, platform: Platform): ReadonlyArray<string> => [
 	...modifierTokens(combo.modifiers ?? [], platform),
 	combo.key === "Space" ? "Space" : (KEY_SYMBOLS.get(combo.key) ?? combo.key),
 ]

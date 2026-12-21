@@ -146,6 +146,7 @@ const Toolbar = (h: H, model: ListModel, search: ListProps["search"], state: Too
 			size: "sm",
 			className: "w-full max-w-sm",
 			placeholder: "Session or trace ID…",
+			shortcutFocus: "search",
 			value: model.searchInput,
 			onInput: (value) => Msg.ChangedSearchInput({ value }),
 			onClear: Msg.ChangedSearchInput({ value: "" }),

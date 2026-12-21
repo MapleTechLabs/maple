@@ -1,13 +1,10 @@
 import * as Clerk from "@distilled.cloud/clerk"
 import { clerkModeApi } from "@maple/auth"
-import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
 import { organizationHomeRegion } from "@maple/domain/organization-regions"
 import { Array as Arr, Effect, Number as Num } from "effect"
 import type { EnvApi } from "@maple/backend-platform/Env"
 
-export const shadowEligible = (metadata: unknown) =>
-	organizationHomeRegion(metadata) === "us" &&
-	organizationFeatureFlagsFrom(metadata).smartAlertsShadow === true
+export const shadowEligible = (metadata: unknown) => organizationHomeRegion(metadata) === "us"
 
 export const shadowDirectory = (
 	env: Pick<EnvApi, "MAPLE_REGION" | "MAPLE_ENVIRONMENT" | "MAPLE_AUTH_MODE" | "CLERK_SECRET_KEY">,

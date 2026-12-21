@@ -9,21 +9,21 @@ const pages = vi.hoisted(() => {
 		const url = new URL(request.url)
 		const offset = url.searchParams.get("offset") ?? "0"
 		calls.push(`${url.pathname}:${offset}:${url.searchParams.get("limit")}`)
-		const row = (id: string, optIn: boolean, region: string) => ({
+		const row = (id: string, region: string) => ({
 			object: "organization",
 			id,
 			name: id,
 			slug: id,
-			public_metadata: { smartalertsshadow: optIn, regions: [region] },
+			public_metadata: { regions: [region] },
 			private_metadata: {},
 			created_at: 0,
 			updated_at: 0,
 		})
 		const data =
 			offset === "0"
-				? [row("org_disabled", false, "us"), row("org_eu", true, "eu")]
+				? [row("org_eu_1", "eu"), row("org_eu_2", "eu")]
 				: offset === "2"
-					? [row("org_enabled", true, "us")]
+					? [row("org_us", "us")]
 					: []
 		return Response.json({ object: "list", data, total_count: 3 })
 	}
@@ -41,7 +41,7 @@ it("advances past a fully filtered Clerk page using the unfiltered offset", asyn
 	const first = await Effect.runPromise(directory.page(0))
 	expect(first).toEqual({ orgs: [], next: 2 })
 	const last = await Effect.runPromise(directory.page(first.next ?? 0))
-	expect(last).toEqual({ orgs: ["org_enabled"], next: null })
+	expect(last).toEqual({ orgs: ["org_us"], next: null })
 	expect(await Effect.runPromise(directory.page(3))).toEqual({ orgs: [], next: null })
 	expect(pages).toEqual(["/v1/organizations:0:100", "/v1/organizations:2:100", "/v1/organizations:3:100"])
 })

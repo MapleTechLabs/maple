@@ -40,6 +40,7 @@ import {
 	type AnomalySeverityCode,
 } from "./anomaly-rule"
 import { ALERTING_SYSTEM_USER_ID } from "@maple/backend-core/auth/system-tenant"
+import { listActiveSmartAlertOrgs } from "../smart-alerts-incidents"
 
 /** What an `anomaly` alert rule observes for one anomaly incident on a tick. */
 export interface AnomalyAlertObservation {
@@ -350,8 +351,9 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 				)
 
 			const backfillDefaultRules = Effect.gen(function* () {
+				const nowMs = yield* Clock.currentTimeMillis
 				// System path across orgs: orgs with an open anomaly, then those already defaulted.
-				const { anomalyOrgs, anomalyRules } = yield* dbExecute((db) =>
+				const { anomalyOrgs, anomalyRules, smartAlerted } = yield* dbExecute((db) =>
 					Effect.all({
 						anomalyOrgs: db.run(
 							PG.from(AnomalyIncidents)
@@ -364,6 +366,7 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 								.select("orgId", "serviceNamesJson", "environmentsJson", "anomalySignalsJson")
 								.where(($) => [$.signalType.eq("anomaly")]),
 						),
+						smartAlerted: listActiveSmartAlertOrgs(db, nowMs),
 					}),
 				)
 				const defaulted = HashSet.fromIterable(
@@ -374,7 +377,10 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 					),
 				)
 				const missing = Arr.take(
-					Arr.filter(anomalyOrgs, (row) => !HashSet.has(defaulted, row.orgId)),
+					Arr.filter(
+						anomalyOrgs,
+						(row) => !HashSet.has(defaulted, row.orgId) && !HashSet.has(smartAlerted, row.orgId),
+					),
 					MAX_DEFAULT_RULE_BACKFILL,
 				)
 				// One org's failure must not stop the rest; it is retried on the next pass.

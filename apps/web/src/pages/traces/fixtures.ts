@@ -4,6 +4,7 @@ import { SpanId, TraceId } from "@maple/domain"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
+import { logFixtureLayer } from "@maple/views/logs/fixture-layers"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import {
 	type SpanDetail,
@@ -37,6 +38,7 @@ import {
 	ListTraces,
 	ReadSpanAttributeKeys,
 	ReadSpanHierarchy,
+	ReadSpanLog,
 	ReadTraceClock,
 	ReadTraceRootCounts,
 	ReadTracesFacets,
@@ -302,6 +304,7 @@ const fixtureTraceSource = ({ spanDetail, spanProfile, spanLinkedFrom }: TraceFi
 export const traceFixtureData = (fixture: TraceFixture = {}) =>
 	Layer.mergeAll(
 		ReadSpanHierarchy.toLayer(() => answer(fixture.hierarchy ?? { ok: FIXTURE_TRACE_DATA })),
+		ReadSpanLog.toLayer(() => Effect.succeed(null)),
 		ReadTraceClock.toLayer(() => Effect.succeed(FIXTURE_NOW)),
 		ReadTraceSpanEvents.toLayer(() => Effect.never),
 		ReadTraceLogsCount.toLayer(() => answer(fixture.logsCount ?? "never")),
@@ -311,6 +314,7 @@ export const traceFixtureData = (fixture: TraceFixture = {}) =>
 		ResolveCorrelationWindow.toLayer(() => Effect.never),
 		ReadCorrelationSeries.toLayer(() => Effect.never),
 		SpanQueriesLayer.pipe(Layer.provide(fixtureTraceSource(fixture))),
+		logFixtureLayer({ panels: "never" }),
 	)
 
 /** The app requests, dropped: no root answers them in a test. */

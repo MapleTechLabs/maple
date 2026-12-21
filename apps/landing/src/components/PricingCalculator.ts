@@ -61,6 +61,7 @@ export const CalculatorMessage = UiSchema.TaggedEnum({
 		value: Schema.Finite,
 	},
 	ClickedCompetitorTab: { competitor: Competitor },
+	PressedCompetitorTabKey: { competitor: Competitor },
 })
 export type CalculatorMessage = typeof CalculatorMessage.Type
 
@@ -84,6 +85,16 @@ export const ReportCalculatorChange = Command.make(
 		Effect.sync(() =>
 			trackLanding("pricing_calculator_changed", { competitor, slider: key, value }),
 		).pipe(Effect.as(Component.noop)),
+)
+
+export const FocusCompetitorTab = Command.make(
+	"FocusCompetitorTab",
+	{ args: { competitor: Competitor } },
+	({ competitor }) =>
+		Effect.sync(() => {
+			document.getElementById(`pricing-tab-${competitor}`)?.focus()
+			return Component.noop
+		}),
 )
 
 // VIEW
@@ -322,6 +333,27 @@ const vendorMark = (h: H, id: BrandMarkId, isActive: boolean) => {
 		)
 }
 
+const PRICING_PANEL_ID = "pricing-panel"
+const competitorTabId = (competitor: Competitor) => `pricing-tab-${competitor}`
+
+const nextCompetitorTab = (current: Competitor, key: string): Competitor | undefined => {
+	const index = COMPETITORS.indexOf(current)
+	if (index < 0) return undefined
+	const last = Num.decrement(COMPETITORS.length)
+	switch (key) {
+		case "ArrowRight":
+			return COMPETITORS[index === last ? 0 : Num.increment(index)]
+		case "ArrowLeft":
+			return COMPETITORS[index === 0 ? last : Num.decrement(index)]
+		case "Home":
+			return COMPETITORS[0]
+		case "End":
+			return COMPETITORS[last]
+		default:
+			return undefined
+	}
+}
+
 const competitorTab = (h: H, competitor: Competitor, isActive: boolean) =>
 	h.button
 		.class(
@@ -331,9 +363,26 @@ const competitorTab = (h: H, competitor: Competitor, isActive: boolean) =>
 					: "border border-border bg-bg text-fg-muted hover:bg-bg-elevated hover:text-fg"
 			}`,
 		)
-		.attrs({ type: "button", role: "tab", "aria-selected": isActive ? "true" : "false" })
+		.attrs({
+			id: competitorTabId(competitor),
+			type: "button",
+			role: "tab",
+			"aria-selected": isActive ? "true" : "false",
+			"aria-controls": PRICING_PANEL_ID,
+			tabindex: isActive ? "0" : "-1",
+		})
 		.key(competitor)
 		.on("click", CalculatorMessage.ClickedCompetitorTab({ competitor }))
+		.on(
+			"keydown",
+			({ key }) => {
+				const next = nextCompetitorTab(competitor, key)
+				return next !== undefined
+					? CalculatorMessage.PressedCompetitorTabKey({ competitor: next })
+					: undefined
+			},
+			{ preventDefault: true },
+		)
 		.children(vendorMark(h, MARKS[competitor], isActive), vendorConfigs[competitor].name)
 
 const CalculatorView = (h: H, model: CalculatorModel, isCompact: boolean) => {
@@ -388,7 +437,13 @@ const SwitcherView = (h: H, model: CalculatorModel) =>
 				.attrs({ role: "tablist", "aria-label": "Compare against" })
 				.children(Arr.map(COMPETITORS, (c) => competitorTab(h, c, c === model.competitor))),
 		),
-		CalculatorView(h, model, false),
+		h.div
+			.attrs({
+				id: PRICING_PANEL_ID,
+				role: "tabpanel",
+				"aria-labelledby": competitorTabId(model.competitor),
+			})
+			.children(CalculatorView(h, model, false)),
 	)
 
 const seeded = (competitor: Competitor): CalculatorModel => ({
@@ -411,6 +466,10 @@ export const Calculator = Html.component({
 		CompletedWaitForSliderSettle: ($, args) => $.run(ReportCalculatorChange.make(args)),
 		// Re-seeds the sliders with the new vendor's defaults; a pending report still goes out.
 		ClickedCompetitorTab: ($, { competitor }) => $.set(seeded(competitor)),
+		PressedCompetitorTabKey: ($, { competitor }) =>
+			competitor === $.model.competitor
+				? $.model
+				: $.set(seeded(competitor)).run(FocusCompetitorTab.make({ competitor })),
 	},
 	view: (h, model) =>
 		h.props.hasSwitcher ? SwitcherView(h, model) : CalculatorView(h, model, h.props.isCompact),

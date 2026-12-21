@@ -18,9 +18,6 @@ const OrganizationPublicId = OrgId.annotate({
 
 export const V2Organization = Schema.Struct({
 	id: OrganizationPublicId,
-	smart_alerts_shadow: Schema.optionalKey(Schema.Boolean).annotate({
-		description: "Whether the managed Smart Alerts shadow pilot is enabled. Absent means off.",
-	}),
 	object: Schema.Literal("organization").annotate({
 		description: 'The object type — always `"organization"`.',
 		examples: ["organization"],
