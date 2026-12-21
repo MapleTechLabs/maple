@@ -51,15 +51,9 @@ export const example: Example = (h, model) => {
 								isDisabled: state === "Disabled",
 							},
 							[
-								placement === "leading" &&
-									Icon(h, glyph, {
-										className: state === "Loading" ? "invisible" : undefined,
-									}),
+								placement === "leading" && Icon(h, glyph),
 								label,
-								placement === "trailing" &&
-									Icon(h, glyph, {
-										className: state === "Loading" ? "invisible" : undefined,
-									}),
+								placement === "trailing" && Icon(h, glyph),
 							],
 						).on("click", Msg.Change({ value: options.variant })),
 						h.span.class("text-xs text-muted-foreground").children(state),

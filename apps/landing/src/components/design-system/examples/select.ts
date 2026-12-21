@@ -1,10 +1,12 @@
 import { SelectControl, selectOption, selectGroup, selectControlId } from "@maple/views/kit/SelectControl"
+import { Icon } from "@maple/views/kit/Icon"
 import { choice, Msg, type Example } from "../model"
 
 export const controls = {
 	Size: ["default", "sm", "lg"],
 	State: ["selected", "empty", "invalid", "disabled"],
 	Options: ["list", "grouped"],
+	Icons: ["show", "hide"],
 } as const
 
 export const example: Example = (h, model) => {
@@ -23,6 +25,15 @@ export const example: Example = (h, model) => {
 			placeholder: "Choose one",
 			value,
 			className: "w-48",
+			optionIcon:
+				choice(model, controls, "Icons") === "show"
+					? (id) =>
+							Icon(
+								h,
+								id === "prod" ? "ServerIcon" : id === "stage" ? "LayersIcon" : "LaptopIcon",
+								{ className: "size-4 text-muted-foreground" },
+							)
+					: undefined,
 			entries:
 				choice(model, controls, "Options") === "grouped"
 					? [

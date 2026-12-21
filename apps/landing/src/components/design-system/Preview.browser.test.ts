@@ -102,7 +102,10 @@ describe("component previews", () => {
 		expect(trigger?.querySelector("[data-slot=select-value] [aria-hidden=true] svg")).not.toBeNull()
 		expect(trigger?.textContent).toBe("outline")
 		expect(page.querySelector(".ds-example button")?.firstElementChild?.localName).toBe("svg")
-		expect(page.querySelector(".ds-example [data-loading] svg.invisible")).not.toBeNull()
+		const loading = page.querySelector(".ds-example [data-loading]")
+		expect(loading?.getAttribute("aria-busy")).toBe("true")
+		expect(loading?.querySelectorAll("svg")).toHaveLength(2)
+		expect(loading?.querySelector("[data-slot=button-loading-indicator]")).not.toBeNull()
 		await pick(page, "Icon", "trailing")
 		expect(page.querySelector(".ds-example button")?.lastChild?.nodeName).toBe("svg")
 	})
@@ -125,6 +128,51 @@ describe("component previews", () => {
 		await pick(page, "Group", "Metadata")
 		await pick(page, "Shape", "pill")
 		expect(page.querySelectorAll(".ds-example [data-slot=badge].rounded-full")).toHaveLength(5)
+	})
+
+	it("keeps the switch title separate from the description and toggles the entire card", async () => {
+		const page = await mount("switch")
+		const email = page.querySelector<HTMLElement>("#email-switch")
+		const digest = page.querySelector<HTMLElement>("#digest-switch")
+		const description = page.querySelector<HTMLElement>("#email-description")
+		assert(email && digest && description)
+		expect(email.getAttribute("aria-labelledby")).toBe("email-title")
+		expect(email.getAttribute("aria-describedby")).toBe(description.id)
+		description.click()
+		await vi.waitFor(() => expect(email.ariaChecked).toBe("false"))
+		expect(digest.ariaDisabled).toBe("true")
+		expect(digest.tabIndex).toBe(-1)
+		await pick(page, "Size", "sm")
+		expect(page.querySelector("#email-switch")?.getAttribute("data-size")).toBe("sm")
+		await pick(page, "Layout", "inline")
+		expect(page.querySelector("#email-switch")?.ariaChecked).toBe("false")
+	})
+
+	it("retains field values when toggling input addons", async () => {
+		const page = await mount("input")
+		for (const [id, value] of [
+			["service", "api"],
+			["threshold", "250"],
+		]) {
+			const input = page.querySelector<HTMLInputElement>("#" + id)
+			assert(input)
+			input.value = value
+			input.dispatchEvent(new Event("input", { bubbles: true }))
+		}
+		await pick(page, "Addons", "hide")
+		expect(page.querySelector<HTMLInputElement>("#service")?.value).toBe("api")
+		expect(page.querySelector<HTMLInputElement>("#threshold")?.value).toBe("250")
+		expect(page.querySelector("[data-slot=input-group]")).toBeNull()
+	})
+
+	it("keeps a checked radio card available when the last percentile is disabled", async () => {
+		const page = await mount("radio-group")
+		await pick(page, "Layout", "card")
+		page.querySelector<HTMLElement>("#p99")?.click()
+		await vi.waitFor(() => expect(page.querySelector("#p99")?.ariaChecked).toBe("true"))
+		await pick(page, "Availability", "p99 unavailable")
+		expect(page.querySelector("#p99")?.ariaDisabled).toBe("true")
+		expect(page.querySelector("#p95")?.ariaChecked).toBe("true")
 	})
 
 	it("accepts whole thresholds written with a decimal point", async () => {
@@ -171,16 +219,20 @@ describe("component previews", () => {
 		)
 	})
 
-	it("moves a mixed selection through all, none and partial", async () => {
-		const page = await mount("checkbox")
-		const boxes = page.querySelectorAll<HTMLElement>('[role="checkbox"]')
-		const states = () => Array.from(boxes, (box) => box.ariaChecked)
-		expect(states()).toEqual(["mixed", "true", "false"])
-		boxes[0]?.click()
-		await vi.waitFor(() => expect(states()).toEqual(["true", "true", "true"]))
-		boxes[0]?.click()
-		await vi.waitFor(() => expect(states()).toEqual(["false", "false", "false"]))
-		boxes[2]?.click()
-		await vi.waitFor(() => expect(states()).toEqual(["mixed", "false", "true"]))
-	})
+	it.each(["inline", "card"])(
+		"moves a mixed %s selection through all, none and partial",
+		async (layout) => {
+			const page = await mount("checkbox")
+			if (layout === "card") await pick(page, "Layout", layout)
+			const boxes = page.querySelectorAll<HTMLElement>('[role="checkbox"]')
+			const states = () => Array.from(boxes, (box) => box.ariaChecked)
+			expect(states()).toEqual(["mixed", "true", "false"])
+			boxes[0]?.click()
+			await vi.waitFor(() => expect(states()).toEqual(["true", "true", "true"]))
+			boxes[0]?.click()
+			await vi.waitFor(() => expect(states()).toEqual(["false", "false", "false"]))
+			boxes[2]?.click()
+			await vi.waitFor(() => expect(states()).toEqual(["mixed", "false", "true"]))
+		},
+	)
 })

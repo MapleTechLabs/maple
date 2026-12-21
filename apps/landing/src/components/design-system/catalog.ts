@@ -101,9 +101,9 @@ export const components = [
 		icon: "PenWritingIcon",
 		module: "Input",
 		description: "Collect a single value such as a service name or latency threshold.",
-		usage: "Put the unit in the label. Enter a positive integer in the threshold field to clear the error. Keep the field and the correction together.",
+		usage: "Keep the unit next to its value. Click the unit to focus the field, then enter a positive integer to clear the error.",
 		variants:
-			"Use text for a name and search for a filter query. Match the size to adjacent buttons. Disable the field only while editing is unavailable.",
+			"Show addons to put the service icon and time unit inside the fields. Hide them to move the unit into the label.",
 		accessibility:
 			"Associate the label with the input and connect the error using aria-describedby. Mark invalid values with aria-invalid.",
 	},
@@ -127,7 +127,7 @@ export const components = [
 		description: "Choose any combination of independent options.",
 		usage: "Use a checkbox for each item in a set. A parent checkbox can show a mixed state when only some children are selected.",
 		variants:
-			"All alerts starts in the mixed state. Select it to check both groups, then clear either child to see the mixed state again.",
+			"Use cards for larger targets or inline labels for compact lists. The “All alerts” checkbox starts in the mixed state. Select it to check both groups, then clear either child to see the mixed state again.",
 		accessibility:
 			'Make the label clickable. Tab moves between choices and Space toggles each one. A partially selected group uses aria-checked="mixed".',
 	},
@@ -139,7 +139,7 @@ export const components = [
 		description: "Turn a setting on or off immediately.",
 		usage: "Name the setting itself and keep that label stable. Use a checkbox when people need to review several choices before saving.",
 		variants:
-			"Turn off email notifications to disable the weekly summary. Keep dependent settings visible so people can see what will become available again.",
+			"Use a small switch in a toolbar or a card to explain a setting. Turn off email notifications to see why the weekly summary becomes unavailable.",
 		accessibility:
 			"Expose the current state with aria-checked. A focused switch responds to Space, and its thumb position reinforces the color change.",
 	},
@@ -151,7 +151,7 @@ export const components = [
 		description: "Pick one option from a short list that stays visible.",
 		usage: "Use a common label to explain the choice. Keep the options mutually exclusive and choose a sensible default where possible.",
 		variants:
-			"Choose an unavailable percentile in the preview settings to see how the group skips it. Keep an option visible when users need to know it exists.",
+			"Try cards to explain each percentile. Make p99 unavailable to see how the arrow keys skip it. Keep an option visible when users need to know it exists.",
 		accessibility:
 			"Tab enters at the selected radio. Arrow keys move focus and selection together, skipping unavailable options.",
 	},
@@ -163,7 +163,7 @@ export const components = [
 		description: "Choose one value from a list that opens on demand.",
 		usage: "Use a select when space is limited or the list is long. Keep a short label visible above the current selection.",
 		variants:
-			"Use a placeholder when there is no safe default. Group related options under headings when a single list becomes hard to scan.",
+			"Use a placeholder when there is no safe default. Add headings to group related options. Keep the same icon beside each option and its selected value.",
 		accessibility:
 			"Name the trigger and expose the chosen value. Use arrow keys to browse options, Enter to confirm and Escape to close.",
 	},

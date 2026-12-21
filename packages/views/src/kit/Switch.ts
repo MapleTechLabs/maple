@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { switchStyles, switchThumbStyles } from "./switch.styles"
+import { switchSizeStyles, switchThumbStyles } from "./switch.styles"
 import { HiddenInput, labelIdOf, spaceKey } from "./Choice"
 
 // `Switch` (Effect UI): on or off, with a thumb and a visually hidden checkbox, as `../ui/switch`.
@@ -12,6 +12,7 @@ export type SwitchControlOptions<M> = Readonly<{
 	/** Base UI's `useId` for the root; the hidden input takes the next one. */
 	id: string
 	inputId: string
+	size?: keyof typeof switchSizeStyles | undefined
 	isChecked: boolean
 	isDisabled?: boolean | undefined
 	ariaLabel?: string | undefined
@@ -43,7 +44,8 @@ export const SwitchControl = <M>(h: Html.H<M>, options: SwitchControlOptions<M>)
 			"aria-labelledby": options.labelledBy,
 			"aria-describedby": options.describedBy,
 			"aria-disabled": isDisabled ? "true" : undefined,
-			class: cn(switchStyles, options.className),
+			class: cn(switchSizeStyles[options.size ?? "default"], options.className),
+			"data-size": options.size ?? "default",
 			"data-slot": "switch",
 			tabindex: isDisabled ? "-1" : "0",
 		})
@@ -69,24 +71,12 @@ export const SwitchControl = <M>(h: Html.H<M>, options: SwitchControlOptions<M>)
 	] as const
 }
 
+export type SwitchOptions<M> = Pick<
+	SwitchControlOptions<M>,
+	"id" | "inputId" | "isChecked" | "isDisabled" | "size" | "className"
+> &
+	Readonly<{ onToggle: M }>
+
 /** A `<Switch>` labelled by the wrapping `<Label>` (`labelId(inputId)`). */
-export const Switch = <M>(
-	h: Html.H<M>,
-	options: Readonly<{
-		id: string
-		inputId: string
-		isChecked: boolean
-		onToggle: M
-		isDisabled?: boolean | undefined
-		className?: string | undefined
-	}>,
-) =>
-	SwitchControl(h, {
-		id: options.id,
-		inputId: options.inputId,
-		isChecked: options.isChecked,
-		isDisabled: options.isDisabled,
-		labelledBy: labelIdOf(options.inputId),
-		className: options.className,
-		onToggle: options.onToggle,
-	})
+export const Switch = <M>(h: Html.H<M>, options: SwitchOptions<M>) =>
+	SwitchControl(h, { ...options, labelledBy: labelIdOf(options.inputId) })

@@ -19,10 +19,16 @@ export const InputGroup = <M>(h: Html.H<M>, options: Readonly<{ className?: stri
 /** An addon: decorative text or icons, or a button. */
 export const InputGroupAddon = <M>(
 	h: Html.H<M>,
-	options: Readonly<{ align?: InputGroupAlign | undefined; className?: string | undefined }> = {},
+	options: Readonly<{
+		align?: InputGroupAlign | undefined
+		className?: string | undefined
+		/** Set only for a non-interactive addon so pressing it focuses the input. */
+		inputId?: string | undefined
+	}> = {},
 ) => {
 	const align = options.align ?? "inline-start"
-	return h.div.attrs({
+	const addon = options.inputId === undefined ? h.div : h.label.attr("for", options.inputId)
+	return addon.attrs({
 		class: cn(inputGroupAddonVariants({ align }), options.className),
 		"data-align": align,
 		"data-slot": "input-group-addon",
