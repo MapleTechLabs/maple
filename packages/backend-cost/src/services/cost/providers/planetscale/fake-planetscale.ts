@@ -7,6 +7,7 @@ import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { PlanetScaleOAuthService } from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
 import { executeSql, insertTestSource, type TestDb } from "@maple/backend-testing/test-pglite"
 import { fakeCostEnvConfig } from "@maple/backend-testing/fake-cost-env"
+import { IntegrationCostLifecycle } from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 export interface FakeInvoice {
 	readonly id: string
@@ -185,6 +186,7 @@ export const fakePlanetScaleFetch =
 export const fakePlanetScaleDeps = (testDb: TestDb, world: FakePlanetScale) =>
 	Layer.effect(PlanetScaleOAuthService, PlanetScaleOAuthService.make).pipe(
 		Layer.provideMerge(Layer.mergeAll(FetchHttpClient.layer, testDb.layer, EnvTestLive)),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fakePlanetScaleFetch(world))),
 		Layer.provide(
 			fakeCostEnvConfig(undefined, {

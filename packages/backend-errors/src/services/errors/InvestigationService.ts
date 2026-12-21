@@ -197,7 +197,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 		make: Effect.gen(function* () {
 			const database = yield* Database
 			const starter = yield* InvestigationStarter
-			const alertHooks = yield* Effect.serviceOption(InvestigationAlertHooks)
+			const alertHooks = yield* InvestigationAlertHooks
 
 			const dbExecute = makeDbExecute(database, "InvestigationService", makePersistenceError)
 
@@ -391,9 +391,9 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							: Option.none(),
 					),
 				)
-				if (first === undefined || Option.isNone(alertHooks)) return Effect.void
+				if (first === undefined) return Effect.void
 				return dbExecute((db) =>
-					alertHooks.value.setAnomalyTriageStatus(db, orgId, [first, ...rest], triageStatus, nowMs),
+					alertHooks.setAnomalyTriageStatus(db, orgId, [first, ...rest], triageStatus, nowMs),
 				).pipe(Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }))
 			}
 
@@ -829,26 +829,21 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						request.partial === true ? "inconclusive" : "diagnosed",
 						nowMs,
 					)
-					const wokenRunIds = Option.isNone(alertHooks)
-						? ([] as ReadonlyArray<AlertFlowRunId>)
-						: yield* dbExecute((db) =>
-								alertHooks.value.recordDiagnosisReady(db, orgId, id, nowMs),
-							).pipe(
-								Effect.tap((runIds) =>
-									Effect.annotateCurrentSpan({
-										"maple.alert_flow.woken_runs": runIds.length,
-									}),
-								),
-								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
-									Effect.logWarning(
-										"Failed to wake alert flow runs for diagnosis",
-										cause,
-									).pipe(Effect.as<ReadonlyArray<AlertFlowRunId>>([])),
-								),
-							)
-					if (Option.isSome(alertHooks)) {
-						yield* alertHooks.value.wakeFlowRunsAfterCommit(orgId, wokenRunIds)
-					}
+					const wokenRunIds = yield* dbExecute((db) =>
+						alertHooks.recordDiagnosisReady(db, orgId, id, nowMs),
+					).pipe(
+						Effect.tap((runIds) =>
+							Effect.annotateCurrentSpan({
+								"maple.alert_flow.woken_runs": runIds.length,
+							}),
+						),
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+							Effect.logWarning("Failed to wake alert flow runs for diagnosis", cause).pipe(
+								Effect.as<ReadonlyArray<AlertFlowRunId>>([]),
+							),
+						),
+					)
+					yield* alertHooks.wakeFlowRunsAfterCommit(orgId, wokenRunIds)
 				}
 
 				// Deliberately does NOT meter. `request.inputTokens`/`outputTokens` are persisted onto

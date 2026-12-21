@@ -122,13 +122,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const earlyPromotionsPerDay = yield* EarlyPromotionsPerDay
 	// Starts the investigation agent when an incident opens (org opt-in).
 	const starter = yield* InvestigationStarter
-	const alertHooksOption = yield* Effect.serviceOption(InvestigationAlertHooks)
-	const alertHooks = Option.getOrElse(alertHooksOption, () => ({
-		setAnomalyTriageStatus: () => Effect.void,
-		recordDiagnosisReady: () => Effect.succeed([]),
-		wakeFlowRunsAfterCommit: () => Effect.void,
-		deleteIssueEscalations: () => Effect.void,
-	}))
+	const alertHooks = yield* InvestigationAlertHooks
 	// Grouping keys read source-mapped frames where the host binds the source map bucket.
 	const symbolicator = yield* Effect.serviceOption(StackSymbolicator)
 

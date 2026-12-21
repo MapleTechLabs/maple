@@ -15,6 +15,7 @@ import {
 	CloudSecurityStore,
 } from "./CloudSecurityStore"
 import { IntegrationSecurityLifecycleLive } from "./IntegrationSecurityLifecycleLive"
+import { IntegrationCostLifecycle } from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 // The test that changes the schema needs a separate database.
@@ -50,6 +51,7 @@ const makeWorld = (testDb = freshDb()) => {
 		Layer.effect(GcpConnectorService, GcpConnectorService.make),
 	).pipe(
 		Layer.provide(IntegrationSecurityLifecycleLive),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(testDb.layer),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),

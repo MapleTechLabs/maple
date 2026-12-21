@@ -33,6 +33,7 @@ import { PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
 import { PlanetScaleOAuthService } from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
 import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
+import { IntegrationCostLifecycle } from "./integration-lifecycle-hooks"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -90,7 +91,12 @@ const makeLayer = (testDb: TestDb) => {
 		scrapeTargetsLive,
 		scrapeTargetRuntimeLive,
 		oauthLive,
-	).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
+	).pipe(
+		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(EnvTestLive),
+		Layer.provide(makeConfig()),
+	)
 }
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
