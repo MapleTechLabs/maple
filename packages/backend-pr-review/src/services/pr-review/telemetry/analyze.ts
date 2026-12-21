@@ -433,10 +433,12 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 }
 
 const MAX_MULTILINE_LOG_LINES = 8
+const REGEX_PREFIX = /^[(,=:[!&|?{;]$/
 
 /**
  * Normalized text of a complete single-line or multi-line log call starting at `index`.
- * Ignores parentheses inside string literals and comments, and stays within one diff hunk.
+ * Ignores parentheses inside string literals, regex literals, and comments, preserves whitespace
+ * inside template literals, and stays within one diff hunk.
  * Returns undefined when the call does not close within `MAX_MULTILINE_LOG_LINES` same-kind lines.
  */
 const logCallKey = (lines: ReadonlyArray<DiffLine>, index: number): string | undefined => {
@@ -447,18 +449,20 @@ const logCallKey = (lines: ReadonlyArray<DiffLine>, index: number): string | und
 	let opened = false
 	let quote: "'" | '"' | "`" | null = null
 	let inBlockComment = false
+	let lastNonSpace = ""
 	const limit = Num.ReducerMin.combine(lines.length, Num.sum(index, MAX_MULTILINE_LOG_LINES))
 	for (let i = index; i < limit; i = Num.increment(i)) {
 		const current = lines[i]
 		if (current === undefined || current.kind !== first.kind || current.hunk !== first.hunk) {
 			return undefined
 		}
-		const trimmed = Str.trim(current.text)
-		parts.push(trimmed)
+		const continuedTemplate = quote === "`"
+		const segment: string = continuedTemplate ? current.text : Str.trim(current.text)
+		parts.push(continuedTemplate ? `\n${segment}` : parts.length === 0 ? segment : ` ${segment}`)
 		let escaped = false
-		for (let j = 0; j < trimmed.length; j = Num.increment(j)) {
-			const ch = trimmed[j]
-			const next = trimmed[Num.increment(j)]
+		for (let j = 0; j < segment.length; j = Num.increment(j)) {
+			const ch = segment[j]
+			const next = segment[Num.increment(j)]
 			if (inBlockComment) {
 				if (ch === "*" && next === "/") {
 					inBlockComment = false
@@ -473,6 +477,7 @@ const logCallKey = (lines: ReadonlyArray<DiffLine>, index: number): string | und
 					escaped = true
 				} else if (ch === quote) {
 					quote = null
+					lastNonSpace = ch
 				}
 				continue
 			}
@@ -480,6 +485,30 @@ const logCallKey = (lines: ReadonlyArray<DiffLine>, index: number): string | und
 			if (ch === "/" && next === "*") {
 				inBlockComment = true
 				j = Num.increment(j)
+				continue
+			}
+			if (ch === "/" && (lastNonSpace === "" || REGEX_PREFIX.test(lastNonSpace))) {
+				let inClass = false
+				let regexEscaped = false
+				let closedRegex = false
+				for (let k = Num.increment(j); k < segment.length; k = Num.increment(k)) {
+					const rc = segment[k]
+					if (regexEscaped) {
+						regexEscaped = false
+					} else if (rc === "\\") {
+						regexEscaped = true
+					} else if (rc === "[" && !inClass) {
+						inClass = true
+					} else if (rc === "]" && inClass) {
+						inClass = false
+					} else if (rc === "/" && !inClass) {
+						j = k
+						lastNonSpace = "/"
+						closedRegex = true
+						break
+					}
+				}
+				if (!closedRegex) return undefined
 				continue
 			}
 			if (ch === "'" || ch === '"' || ch === "`") {
@@ -492,10 +521,11 @@ const logCallKey = (lines: ReadonlyArray<DiffLine>, index: number): string | und
 			} else if (ch === ")" && depth > 0) {
 				depth = Num.decrement(depth)
 			}
+			if (ch !== undefined && ch !== " " && ch !== "\t") lastNonSpace = ch
 		}
 		if (quote === "'" || quote === '"') quote = null
 		if (opened && depth === 0 && quote === null && !inBlockComment) {
-			return Arr.join(parts, " ")
+			return Arr.join(parts, "")
 		}
 	}
 	return undefined

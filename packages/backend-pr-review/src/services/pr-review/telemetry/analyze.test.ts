@@ -148,6 +148,31 @@ it("analyzeTelemetry", () => {
 		)
 	}
 	{
+		// ignores closing parentheses in regex literals and preserves newlines inside template literals
+		const telemetry = analyzeTelemetry({
+			files: [
+				file(
+					"src/routes/old.ts",
+					`@@ -1,5 +1,1 @@\n app.post("/checkout", handler)\n-console.log(/\\)/,\n-  "old")\n-console.log(\`alpha\n-beta\`)`,
+				),
+				file(
+					"src/routes/checkout.ts",
+					`@@ -1,1 +1,4 @@\n app.post("/checkout", handler)\n+console.log(/\\)/,\n+  "new")\n+console.log(\`alpha beta\`)`,
+				),
+			],
+			catalog: { ...catalog, bytesPerLogRecord: 1_000 },
+			sources: [],
+			issues: [],
+		})
+		assert.deepStrictEqual(
+			Arr.map(telemetry.costNotes, (note) => [note.path, note.line]),
+			[
+				["src/routes/checkout.ts", 2],
+				["src/routes/checkout.ts", 4],
+			],
+		)
+	}
+	{
 		// flags a span name built from a value
 		const telemetry = analyzeTelemetry({
 			files: [file("src/a.ts", "@@ -1,0 +1,1 @@\n+Effect.withSpan(`charge ${userId}`)")],

@@ -255,7 +255,8 @@ describe("GithubProvider.webhookToJobs", () => {
 		Effect.gen(function* () {
 			const provider = yield* GithubProvider
 			// Mix multi-byte emoji and newlines to exercise UTF-8 and JSON escaping near the cap.
-			const hugePrBody = `Fixes issue-123\n${Str.repeat(30_000)('🚀"line"\n')}`
+			const issueRef = "maple-issue:11111111-2222-4333-8444-555555555555"
+			const hugePrBody = `Fixes issue-123\n${Str.repeat(34_000)("界")}\n${Str.repeat(10_000)('🚀"line"\n')}\n${issueRef}`
 			const prPayload = pullRequestBody({ pull_request: { body: hugePrBody } })
 			const prJobs = yield* provider.webhookToJobs({
 				headers: { "x-github-event": "pull_request", "x-hub-signature-256": sign(prPayload) },
@@ -268,6 +269,7 @@ describe("GithubProvider.webhookToJobs", () => {
 			assert.isTrue(Buffer.byteLength(JSON.stringify(prJob)) < QUEUE_MESSAGE_LIMIT_BYTES)
 			if (prJob.body === null) return assert.fail("expected truncated PR body")
 			assert.isTrue(Str.startsWith("Fixes issue-123\n")(prJob.body))
+			assert.isTrue(Str.includes(issueRef)(prJob.body))
 			assert.isTrue(prJob.body.length < hugePrBody.length)
 			// Never leave a dangling UTF-16 high surrogate at the cut point.
 			assert.isFalse(

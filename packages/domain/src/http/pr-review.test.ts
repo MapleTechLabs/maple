@@ -141,6 +141,8 @@ describe("mentions", () => {
 		assert.equal(parseReplyCommand("hey @Maple-Review-Bot review", mention).command, "review")
 		assert.isFalse(mentionsReviewer("```\n@maple fix\ntruncated before closing fence"))
 		assert.equal(parseReplyCommand("```\n@maple fix\ntruncated before closing fence").command, "ask")
+		assert.isTrue(mentionsReviewer("> ```\n> example\n\n@maple review"))
+		assert.equal(parseReplyCommand("> ```\n> example\n\n@maple review").command, "review")
 	})
 })
 

@@ -67,7 +67,11 @@ const sampledRate = (h: H, row: DependencyRow, serviceHref: string | undefined) 
 		.class(cn(row.hasSampling && "cursor-help", "tabular-nums text-xs text-foreground"))
 		.children(row.hasSampling ? ["~"] : [], formatRate(row.callsPerSec))
 	if (!row.hasSampling) return value
-	const title = `Estimated ×${row.samplingWeight.toFixed(0)} from ${formatRate(row.tracedCallsPerSec)} traced req/s`
+	const multiplier =
+		row.tracedCallsPerSec > 0
+			? Num.divideUnsafe(row.callsPerSec, row.tracedCallsPerSec)
+			: row.samplingWeight
+	const title = `Estimated ×${multiplier.toFixed(0)} from ${formatRate(row.tracedCallsPerSec)} traced req/s`
 	return serviceHref === undefined
 		? value.attr("title", title)
 		: h.a

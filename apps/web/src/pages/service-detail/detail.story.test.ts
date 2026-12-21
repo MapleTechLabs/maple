@@ -21,7 +21,7 @@ import { V2SourceMap } from "@maple/domain/http/v2"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 
 import { Navigate } from "../../app-requests"
-import { TimeRangePicker } from "../../kit/TimeRangePicker"
+import { TimeRangePicker, TimeRangePickerProps } from "../../kit/TimeRangePicker"
 import type { Endpoint, Operation, OverviewData, RuntimeMetrics, ServiceDeploys } from "./data"
 import { serviceDetailFixtureProps } from "./fixtures"
 import { ServiceDetailMessage as Msg } from "./messages"
@@ -507,10 +507,24 @@ describe("service detail tabs", () => {
 							samplingWeight: 10,
 						},
 					],
+					externalEdges: [
+						{
+							sourceService: "payment-svc",
+							targetType: "http",
+							targetName: "ledger-svc.internal",
+							targetSystem: "",
+							p95DurationMs: 8,
+							...DEPENDENCY_EDGE,
+							callCount: 8640,
+							estimatedCallCount: 17_280,
+							hasSampling: true,
+							samplingWeight: 2,
+						},
+					],
 				})
 				s.expect(Locator.attr("title", "Estimated ×10 from 0.1 traced req/s")).toExist()
-				s.expect(Locator.attr("title", "Estimated ×10 from 0.2 traced req/s")).toExist()
-				s.expect(Locator.attr("aria-label", "Open ledger-svc, 2 req/s estimated")).toExist()
+				s.expect(Locator.attr("title", "Estimated ×6 from 0.4 traced req/s")).toExist()
+				s.expect(Locator.attr("aria-label", "Open ledger-svc, 2.4 req/s estimated")).toExist()
 			}),
 		)
 
@@ -527,7 +541,8 @@ describe("service detail tabs", () => {
 					{ timeZone: "Asia/Tokyo" },
 				)
 				const picker = Scene.children(s.view, TimeRangePicker)[0]
-				assert.strictEqual(picker?.props.label, "Oct 1, 09:00 - 11:30")
+				const pickerProps = Schema.decodeUnknownSync(TimeRangePickerProps)(picker?.props)
+				assert.strictEqual(pickerProps.label, "Oct 1, 09:00 - 11:30")
 			}),
 		)
 
