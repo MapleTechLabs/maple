@@ -813,4 +813,91 @@ describe("Error tick environment routing", () => {
 			)
 		},
 	)
+
+	it.effect(
+		"keeps a QA-opened incident eligible for production even when QA opened below minOccurrenceCount",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let currentRows: Array<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					exceptionType: "TypeError",
+					serviceName: "checkout-api",
+					serviceVersions: ["v2"],
+					count: 1,
+				}),
+			]
+			tickEnvironments.rows = [
+				{
+					fingerprintHash: SCAN_FINGERPRINT,
+					deploymentEnv: "qa",
+					serviceVersions: ["v2"],
+					count: 1,
+				},
+			]
+
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIngestKey(ORG)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							minOccurrenceCount: 3,
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: false,
+							destinationIdsJson: [DEST_ALERTS],
+							environmentRoutesJson: [],
+							environmentsJson: ["production"],
+							excludeEnvironmentsJson: [],
+							serviceNamesJson: [],
+							excludeServiceNamesJson: [],
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// Tick 1: QA opens incident with 1 occurrence (< minOccurrenceCount 3) -> stays eligible for prod
+				yield* errors.runTick
+				assert.lengthOf(sent, 0)
+
+				// Tick 2: Production hits 3 occurrences while incident is still open -> alerts production!
+				yield* TestClock.setTime(TICK_MS + 60_000)
+				currentRows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						exceptionType: "TypeError",
+						serviceName: "checkout-api",
+						serviceVersions: ["v2"],
+						count: 3,
+						firstSeen: formatWarehouseDateTime(TICK_MS),
+						lastSeen: formatWarehouseDateTime(TICK_MS + 10_000),
+					}),
+				]
+				tickEnvironments.rows = [
+					{
+						fingerprintHash: SCAN_FINGERPRINT,
+						deploymentEnv: "production",
+						serviceVersions: ["v2"],
+						count: 3,
+					},
+				]
+				yield* errors.runTick
+				assert.lengthOf(sent, 1)
+				expect(sent[0]?.request.eventType).toBe("trigger")
+				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] TypeError in checkout-api")
+				expect(sent[0]?.destinationIds).toEqual([DEST_ALERTS])
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(() => currentRows, undefined, undefined, undefined, dispatcher),
+				),
+			)
+		},
+	)
 })

@@ -330,9 +330,13 @@ describe("Error tracking notifications", () => {
 
 				// Editing the escaped value preserves the literal comma when appending another pattern
 				s.send(Notif.ChangedEnvironments({ value: "prod\\,canary, staging" }))
+				s.send(Notif.ChangedServiceNames({ value: "team\\worker, a\\\\b" }))
 				s.send(Notif.ClickedSave()).expectExact(SaveErrorNotificationPolicy)
 				expect(argsOf(s)).toMatchObject({
-					request: { environments: ["prod,canary", "staging"] },
+					request: {
+						environments: ["prod,canary", "staging"],
+						serviceNames: ["team\\worker", "a\\b"],
+					},
 				})
 				s.resolve(SaveErrorNotificationPolicy, Notif.Saved({ policy: withComma }))
 				s.resolve(ShowToast, Component.noop)

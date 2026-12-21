@@ -415,8 +415,7 @@ const withReportingService = (row: ErrorTickScanRow): ErrorTickScanRow => {
  */
 const mergeScanRows = (rows: ReadonlyArray<ErrorTickScanRow>): ReadonlyArray<ErrorTickScanRow> => {
 	const merged = new Map<string, ErrorTickScanRow>()
-	for (const raw of rows) {
-		const row = withReportingService(raw)
+	for (const row of rows) {
 		const prior = merged.get(row.fingerprintHash)
 		merged.set(
 			row.fingerprintHash,
@@ -1095,7 +1094,11 @@ export const persistErrorTickWindow = (
 			)
 			if (held.length === 0) return yield* claimLost(input.orgId, "preflight")
 
-			const { rows, peers } = yield* canonicalizeScanRows(tx, input, mergeScanRows(input.rows))
+			const { rows, peers } = yield* canonicalizeScanRows(
+				tx,
+				input,
+				mergeScanRows(Arr.map(input.rows, withReportingService)),
+			)
 			const fingerprints = Arr.map(rows, (row) => row.fingerprintHash)
 			const existingIssues = yield* inChunks(fingerprints, (chunk) =>
 				tx.run(
@@ -1609,30 +1612,32 @@ export const persistErrorTickWindow = (
 										item.entry.priorResolvedVersions,
 									)
 								: mergeEnvironmentObservations(rawObservations, [])
-						const eligibleAtOpen = openNotificationsEnabled(
-							input.policy,
-							item.reason,
-							item.entry.row.count,
-						)
-						const planned = eligibleAtOpen
-							? planOpenErrorNotifications({
-									orgId: input.orgId,
-									incidentId: item.incidentId,
-									serviceName: item.entry.row.serviceName,
-									totalCount: item.entry.row.count,
-									observations: triggeringObservations,
-									defaultDestinationIds: input.destinationIds,
-									environmentRoutes,
-									scope: notificationScope,
-								})
-							: []
-						const suppressedOnlyByScope =
-							eligibleAtOpen && hasDestinations && hasScope && planned.length === 0
+						const openEventEnabled =
+							input.policy.enabled &&
+							((item.reason === "first_seen" && input.policy.notifyOnFirstSeen) ||
+								(item.reason === "regression" && input.policy.notifyOnRegression))
+						const inScopePlanned =
+							openEventEnabled && hasDestinations
+								? planOpenErrorNotifications({
+										orgId: input.orgId,
+										incidentId: item.incidentId,
+										serviceName: item.entry.row.serviceName,
+										totalCount: item.entry.row.count,
+										observations: triggeringObservations,
+										defaultDestinationIds: input.destinationIds,
+										environmentRoutes,
+										scope: notificationScope,
+									})
+								: []
+						const planned =
+							item.entry.row.count >= input.policy.minOccurrenceCount ? inScopePlanned : []
+						const suppressedByScope =
+							openEventEnabled && hasDestinations && hasScope && inScopePlanned.length === 0
 						return {
 							item,
 							triggeringObservations,
 							planned,
-							notificationDispatched: !suppressedOnlyByScope,
+							notificationDispatched: !suppressedByScope,
 						}
 					})
 

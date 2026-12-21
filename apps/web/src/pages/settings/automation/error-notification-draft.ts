@@ -55,7 +55,11 @@ export const parseScopePatterns = (text: string): ReadonlyArray<string> => {
 	let escaped = false
 	for (const ch of text) {
 		if (escaped) {
-			chars.push(ch)
+			if (ch === "," || ch === "\\") {
+				chars.push(ch)
+			} else {
+				chars.push("\\", ch)
+			}
 			escaped = false
 		} else if (ch === "\\") {
 			escaped = true
