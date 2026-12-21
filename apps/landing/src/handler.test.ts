@@ -161,6 +161,14 @@ describe("redirects", () => {
 	})
 })
 
+describe("redirects", () => {
+	it("redirects /docs/sdks/overview.md to /docs/instrumentation.md", async () => {
+		const res = await get("/docs/sdks/overview.md", { Accept: "text/markdown" })
+		expect(res.status).toBe(301)
+		expect(res.headers.get("Location")).toBe("/docs/instrumentation.md")
+	})
+})
+
 describe("404 handling", () => {
 	it("returns a markdown 404 with recovery links to non-browser clients", async () => {
 		const acceptHeaders: ReadonlyArray<Record<string, string>> = [
