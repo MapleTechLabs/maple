@@ -574,6 +574,20 @@ const moveEntries = (
 	]
 }
 
+/** The headline and the full type: two types can carry the same message. */
+export const mergeLabel = (
+	signal: Parameters<typeof headlineOf>[0] & Pick<ErrorSignal, "title" | "serviceName" | "totalCount">,
+): string =>
+	Arr.join(
+		[
+			...(signal.detail === "" ? [] : [headlineOf(signal).title]),
+			signal.title,
+			signal.serviceName,
+			formatNumber(signal.totalCount),
+		],
+		" · ",
+	)
+
 /** One entry per selected issue: picking it keeps that issue and folds the rest into it. */
 const mergeEntries = (selected: ReadonlyArray<ErrorSignal>): ReadonlyArray<MenuEntry<HubMessage>> => [
 	{
@@ -590,7 +604,7 @@ const mergeEntries = (selected: ReadonlyArray<ErrorSignal>): ReadonlyArray<MenuE
 				(signal): MenuEntry<HubMessage> => ({
 					_tag: "Item",
 					value: signal.id,
-					label: `${headlineOf(signal).title} · ${signal.serviceName} · ${formatNumber(signal.totalCount)}`,
+					label: mergeLabel(signal),
 				}),
 			),
 		],

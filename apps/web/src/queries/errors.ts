@@ -14,7 +14,15 @@ import { Query } from "effect/ui"
 import { Number as Num, Array as Arr, Clock, Effect, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { MapleApiV2Client } from "../platform/api-clients"
-import { BusiestIssues, ErrorsSummary, IssuePage, SparkSeries, VolumeRow } from "../pages/errors/hub-data"
+import {
+	BusiestIssues,
+	busiestMatches,
+	ErrorsSummary,
+	IssuePage,
+	RANK_LOOKUP_LIMIT,
+	SparkSeries,
+	VolumeRow,
+} from "../pages/errors/hub-data"
 import { warehouseRead } from "./warehouse"
 
 /** Every issue read; a write re-reads them. */
@@ -114,7 +122,7 @@ export class ListErrorEnvironments extends Query.Service<ListErrorEnvironments>(
 }
 
 /**
- * The impact sort's head: the window's busiest fingerprints, then their issues in one page.
+ * The impact sort's head: the window's busiest fingerprints, then their issues.
  * `listKey` comes back with them, so rows kept from another filter are told apart.
  */
 export class ListBusiestErrorIssues extends Query.Service<ListBusiestErrorIssues>()(
@@ -141,12 +149,27 @@ export class ListBusiestErrorIssues extends Query.Service<ListBusiestErrorIssues
 						const ranked = yield* warehouseRead(
 							getErrorsByType({ data: { ...dataOf(filters), limit } }),
 						)
-						const hashes = Arr.map(ranked.data, (row) => row.fingerprintHash)
-						if (hashes.length === 0) return { listKey, hashes, issues: [] }
-						const page = yield* client.errorIssues
-							.list({ query: { ...query, limit, fingerprint_hash: Arr.join(hashes, ",") } })
-							.pipe(Effect.mapError(toLoadFailure))
-						return { listKey, hashes, issues: page.data }
+						const ranking = Arr.map(ranked.data, ({ fingerprintHash, count }) => ({
+							fingerprintHash,
+							count,
+						}))
+						const issues = yield* busiestMatches(ranking, (hashes) =>
+							client.errorIssues
+								.list({
+									query: {
+										...query,
+										limit: RANK_LOOKUP_LIMIT,
+										fingerprint_hash: Arr.join(hashes, ","),
+									},
+								})
+								.pipe(
+									Effect.mapBoth({
+										onSuccess: (page) => page.data,
+										onFailure: toLoadFailure,
+									}),
+								),
+						)
+						return { listKey, ranking, issues }
 					}),
 		),
 	)

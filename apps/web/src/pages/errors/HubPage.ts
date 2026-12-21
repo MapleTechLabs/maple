@@ -302,7 +302,7 @@ const canTriageOf = (props: ErrorsHubProps, queries: Pick<Queries, "grants">) =>
 
 type SignalInputs = Readonly<{
 	pages: ReadonlyArray<ReadonlyArray<V2ErrorIssue>>
-	ranking: ReadonlyArray<string>
+	ranking: BusiestIssues["ranking"]
 	sinceMs: number | null
 	volume: Parameters<typeof signalsOf>[1]["volume"]
 	spark: Parameters<typeof signalsOf>[1]["spark"]
@@ -335,7 +335,7 @@ let lastSignals: Readonly<{ inputs: SignalInputs; signals: ReadonlyArray<ErrorSi
 const signalsFrom = (props: ErrorsHubProps, queries: Queries): ReadonlyArray<ErrorSignal> => {
 	const inputs: SignalInputs = {
 		pages: issuePagesOf(props.search, queries),
-		ranking: busiestOf(props.search, queries.busiest)?.hashes ?? NO_ROWS,
+		ranking: busiestOf(props.search, queries.busiest)?.ranking ?? NO_ROWS,
 		sinceMs: sectionsSinceOf(props.search, queries.window),
 		volume: Option.getOrElse(resultOf(queries.volume), () => NO_ROWS),
 		spark: Option.getOrElse(resultOf(queries.spark), () => NO_ROWS),

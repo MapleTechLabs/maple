@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http/v2"
 import { encodeJson } from "@maple/views/data/request-key"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Number as Num, Array as Arr, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Order, Schema, String as Str } from "effect"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import type { TimeWindow } from "../../data/time-range"
 import { severityRank } from "../../kit/issue-severity"
@@ -59,10 +59,14 @@ export const IssuePage = Schema.Struct({
 })
 export type IssuePage = typeof IssuePage.Type
 
-/** The window's busiest issues, `hashes` busiest first, for the list `listKey` names. */
+/** A fingerprint's events in the window. */
+export const RankedFingerprint = Schema.Struct({ fingerprintHash: Schema.String, count: Schema.Number })
+export type RankedFingerprint = typeof RankedFingerprint.Type
+
+/** The window's busiest issues and the ranking they came from, for the list `listKey` names. */
 export const BusiestIssues = Schema.Struct({
 	listKey: Schema.String,
-	hashes: Schema.Array(Schema.String),
+	ranking: Schema.Array(RankedFingerprint),
 	issues: Schema.Array(V2ErrorIssue),
 })
 export type BusiestIssues = typeof BusiestIssues.Type
@@ -76,8 +80,10 @@ export const ERRORS_WINDOW = "24h"
 export const SPARK_BUCKETS = 32
 /** Rows per page. */
 export const PAGE_LIMIT = 50
-/** How many fingerprints the impact sort ranks; the issues API answers as many in one page. */
-export const VOLUME_RANK_LIMIT = 100
+/** How many fingerprints the impact sort ranks. */
+export const VOLUME_RANK_LIMIT = 500
+/** How many ranked fingerprints are looked up at once: the issues API's largest page. */
+export const RANK_LOOKUP_LIMIT = 100
 export const INVESTIGATIONS_LIMIT = 100
 
 export const viewOf = (search: Search): HubView => hubViewOf(search.view)
@@ -126,6 +132,25 @@ export const busiestArgsOf = (orgId: string, search: Search, window: TimeWindow)
 	query: listQueryOf(search),
 })
 
+/**
+ * Looks ranked fingerprints up busiest first until a page of issues matches. The warehouse cannot
+ * apply the list's severity, state or search, so the busiest may all be filtered out.
+ */
+export const busiestMatches = <E, R>(
+	ranking: ReadonlyArray<RankedFingerprint>,
+	lookUp: (hashes: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<V2ErrorIssue>, E, R>,
+): Effect.Effect<ReadonlyArray<V2ErrorIssue>, E, R> =>
+	Effect.reduce(
+		Arr.chunksOf(ranking, RANK_LOOKUP_LIMIT),
+		(): ReadonlyArray<V2ErrorIssue> => [],
+		(found, chunk) =>
+			found.length >= PAGE_LIMIT
+				? Effect.succeed(found)
+				: Effect.map(lookUp(Arr.map(chunk, (row) => row.fingerprintHash)), (issues) =>
+						Arr.dedupeWith([...found, ...issues], (a, b) => a.id === b.id),
+					),
+	)
+
 const VIEW_STATES = {
 	open: ["triage", "regressed", "todo", "in_progress", "in_review"],
 	closed: ["verifying", "done", "cancelled", "wontfix"],
@@ -161,26 +186,27 @@ export const isSectioned = (search: Search): boolean =>
 const byLastSeen = Order.flip(Order.mapInput(Order.String, (signal: ErrorSignal) => signal.lastSeenAt))
 
 export type ImpactOrder = Readonly<{
-	/** The ranked fingerprints: the order until the rows' own counts arrive. */
-	ranking: ReadonlyArray<string>
+	/** The ranking's counts, not the rows' own: those arrive later and would move drawn rows. */
+	ranking: ReadonlyArray<RankedFingerprint>
 	/** Where the "new" part starts; `null` keeps the list in one part. */
 	sinceMs: number | null
 }>
 
 const byImpact = (signals: ReadonlyArray<ErrorSignal>, { ranking, sinceMs }: ImpactOrder) => {
-	const ranks = new Map(Arr.map(ranking, (hash, index) => [hash, index]))
-	const rankOf = (signal: ErrorSignal) =>
-		Num.ReducerMin.combineAll(
-			Arr.map(signal.issue.fingerprintHashes, (hash) => ranks.get(hash) ?? ranking.length),
-		)
-	const isCounted = Arr.some(signals, (signal) => signal.windowCount !== null)
+	const counts = new Map(Arr.map(ranking, (row) => [row.fingerprintHash, row.count]))
+	const rankedCount = new Map(
+		Arr.map(signals, (signal) => [
+			signal.id,
+			Num.sumAll(Arr.map(signal.issue.fingerprintHashes, (hash) => counts.get(hash) ?? 0)),
+		]),
+	)
+	const byCount = Order.flip(
+		Order.mapInput(Order.Number, (signal: ErrorSignal) => rankedCount.get(signal.id) ?? 0),
+	)
 	const byPart = Order.mapInput(Order.Number, (signal: ErrorSignal) =>
 		sinceMs === null ? 0 : HUB_SECTIONS.indexOf(sectionOf(signal, sinceMs)),
 	)
-	return Order.combine(
-		Order.combine(byPart, isCounted ? byVolume : Order.mapInput(Order.Number, rankOf)),
-		byLastSeen,
-	)
+	return Order.combine(Order.combine(byPart, byCount), byLastSeen)
 }
 
 export const sortSignals = (

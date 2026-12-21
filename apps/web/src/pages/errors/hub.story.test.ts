@@ -1,5 +1,5 @@
 import type { IssueKind } from "@maple/domain/http"
-import type { V2ErrorIssue } from "@maple/domain/http/v2"
+import { encodePublicId, PublicIdPrefixes, type V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 
 import { Story } from "effect/ui/testing"
@@ -7,11 +7,11 @@ import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/testing/render"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, type Scope, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { ErrorsSearch } from "../../route/search"
 
-import { listKeyOf, listQueryOf, sortOf } from "./hub-data"
+import { busiestMatches, listKeyOf, listQueryOf, PAGE_LIMIT, RANK_LOOKUP_LIMIT, sortOf } from "./hub-data"
 import {
 	HUB_INVESTIGATIONS,
 	HUB_NOW,
@@ -21,6 +21,7 @@ import {
 	HUB_WINDOW,
 	hubIssue,
 	issuePage,
+	uuid,
 } from "./hub-fixture-wire"
 import {
 	type HubAnswers,
@@ -31,7 +32,7 @@ import {
 } from "./hub-fixtures"
 import { HubMessage } from "./hub-messages"
 import { headlineOf } from "./hub-signal"
-import { canMergeSelection } from "./hub-view"
+import { canMergeSelection, mergeLabel } from "./hub-view"
 import { ErrorsHubPageNoDeps } from "./HubPage"
 
 type Search = typeof ErrorsSearch.Type
@@ -71,7 +72,7 @@ const listArgs = (search: Search) => ({ orgId: HUB_ORG, query: listQueryOf(searc
 const withRows = (s: Scene, rows: ReadonlyArray<V2ErrorIssue> = ROWS, search: Search = {}) => {
 	s.loaded("pages", listArgs(search), issuePage(rows))
 	if (sortOf(search) === "volume")
-		s.loaded("busiest", { listKey: listKeyOf(search), hashes: [], issues: [] })
+		s.loaded("busiest", { listKey: listKeyOf(search), ranking: [], issues: [] })
 	s.keepPending("volume").keepPending("spark")
 	return s
 }
@@ -159,6 +160,52 @@ describe("errors hub by impact", () => {
 		expect(drawnIds(html)).toEqual([quiet.id, busy.id])
 	})
 
+	it("keeps the ranking's order when the rows' own counts arrive", async () => {
+		const seenAt = DateTime.toDate(DateTime.makeUnsafe(HUB_NOW))
+		const volumeOf = (issue: V2ErrorIssue, count: number) => ({
+			fingerprintHash: issue.fingerprint_hash,
+			errorLabel: "",
+			sampleMessage: "",
+			count,
+			affectedServicesCount: 1,
+			firstSeen: seenAt,
+			lastSeen: seenAt,
+		})
+		const answers = { ...rowsAnswers(), page, busiest: Effect.succeed([busy]) }
+		const before = await htmlOf({ ...answers, volume: null })
+		const after = await htmlOf({
+			...answers,
+			volume: Effect.succeed([volumeOf(quiet, 900), volumeOf(busy, 5)]),
+		})
+		expect(drawnIds(before)).toEqual([busy.id, quiet.id, alert.id])
+		expect(after).toContain("900")
+		expect(drawnIds(after)).toEqual(drawnIds(before))
+	})
+
+	it("looks past busy issues the filters drop, and stops once a page matches", async () => {
+		const ranking = Arr.makeBy(RANK_LOOKUP_LIMIT * 4, (index) => ({
+			fingerprintHash: String(index),
+			count: 1000 - index,
+		}))
+		const lookups: Array<ReadonlyArray<string>> = []
+		const matches = Arr.makeBy(PAGE_LIMIT, (index) =>
+			hubIssue(index, {
+				id: encodePublicId(PublicIdPrefixes.errorIssue, uuid(index)),
+				last_seen_at: "2026-10-01T11:00:00.000Z",
+			}),
+		)
+		const found = await Effect.runPromise(
+			busiestMatches(ranking, (hashes) =>
+				Effect.sync(() => {
+					lookups.push(hashes)
+					return lookups.length === 1 ? [] : matches
+				}),
+			),
+		)
+		expect(found.length).toBe(PAGE_LIMIT)
+		expect(Arr.map(lookups, (hashes) => hashes[0])).toEqual(["0", String(RANK_LOOKUP_LIMIT)])
+	})
+
 	it("waits for the ranking instead of drawing rows that would move", async () => {
 		const html = await htmlOf({ ...rowsAnswers([quiet]), busiest: null })
 		expect(drawnIds(html)).toEqual([])
@@ -200,6 +247,14 @@ describe("errors hub for an analyst", () => {
 describe("bulk merge", () => {
 	const signal = (kind: "error" | "alert" | "integration", archivedAt: string | null = null) => ({
 		issue: { kind, archivedAt },
+	})
+
+	it("tells two types with the same message apart", () => {
+		const target = { detail: "Timed out", serviceName: "api", totalCount: 5 }
+		const labelOf = (exceptionType: string) =>
+			mergeLabel({ ...target, title: exceptionType, issue: { kind: "error", exceptionType } })
+		expect(labelOf("@acme/a/PoolError")).toBe("Timed out · @acme/a/PoolError · api · 5")
+		expect(labelOf("@acme/b/PoolError")).not.toBe(labelOf("@acme/a/PoolError"))
 	})
 
 	it("never merges an alert or integration issue, or an archived one", () => {

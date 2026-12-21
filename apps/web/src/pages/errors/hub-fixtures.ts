@@ -4,7 +4,7 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num } from "effect"
 import type { ErrorsSearch } from "../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
@@ -63,7 +63,10 @@ const fixtureData = (answers: HubAnswers) =>
 				orNever(answers.busiest === undefined ? Effect.succeed([]) : answers.busiest),
 				(issues) => ({
 					listKey,
-					hashes: Arr.map(issues, (issue) => issue.fingerprint_hash),
+					ranking: Arr.map(issues, (issue, index) => ({
+						fingerprintHash: issue.fingerprint_hash,
+						count: Num.subtract(issues.length, index),
+					})),
 					issues,
 				}),
 			),
