@@ -33,23 +33,32 @@ const SEARCH_OPTIONS: FuzzyOptions<SearchEntry> = {
 	threshold: 0.35,
 }
 
-/** A title with a word starting with the query ("serv" in "Service Map", not in "Overview"). */
-const isWordStartMatch = (title: string, query: string): boolean => {
-	const needle = Str.toLowerCase(query)
-	const lowered = Str.toLowerCase(title)
+/** Whether `text` has a word starting with `needle` ("serv" in "Service Map", not in "Overview"). */
+const hasWordStart = (text: string, needle: string): boolean => {
+	const lowered = Str.toLowerCase(text)
 	return (
 		Str.startsWith(needle)(lowered) ||
-		Arr.some(Str.split(/[\s\-_./:]+/)(lowered), (word) => Str.startsWith(needle)(word))
+		Arr.some(Str.split(/[\s\-_./:]+/u)(lowered), (word) => Str.startsWith(needle)(word))
+	)
+}
+
+/** Every query token starts a word in the entry's title or keywords. */
+const isWordStartMatch = (entry: SearchEntry, query: string): boolean => {
+	const tokens = Arr.filter(Str.split(/\s+/u)(Str.toLowerCase(query)), Str.isNonEmpty)
+	return (
+		tokens.length > 0 &&
+		Arr.every(tokens, (token) => hasWordStart(entry.title, token) || hasWordStart(entry.keywords, token))
 	)
 }
 
 /**
- * The fuzzy search over the entries the viewer can be shown, best first. When some titles have
- * a word starting with the query, the fuzzy mid-word hits drop out; a typo still falls back to them.
+ * The fuzzy search over the entries the viewer can be shown, best first. When some entries have
+ * word-start matches (in title or keywords), the fuzzy mid-word hits drop out; a typo still falls
+ * back to them.
  */
 const rankedIds = (entries: ReadonlyArray<PaletteEntry>, query: string): ReadonlyArray<string> => {
 	const items = Arr.map(fuzzySearch(searchEntriesOf(entries), query, SEARCH_OPTIONS), ({ item }) => item)
-	const prefixed = Arr.filter(items, (item) => isWordStartMatch(item.title, query))
+	const prefixed = Arr.filter(items, (item) => isWordStartMatch(item, query))
 	return Arr.map(prefixed.length > 0 ? prefixed : items, (item) => item.id)
 }
 
@@ -77,6 +86,20 @@ export type ShownInputs = Readonly<{ query: string; serviceNames: ReadonlyArray<
 	Context &
 	Readonly<{ visibleFlagged: ReadonlyArray<string>; audience: NavAudience }>
 
+const sameLastApiTrace = (a: ShownInputs["lastApiTrace"], b: ShownInputs["lastApiTrace"]): boolean => {
+	const left = a ?? null
+	const right = b ?? null
+	if (left === right) return true
+	if (left === null || right === null) return false
+	return (
+		left.traceId === right.traceId &&
+		left.method === right.method &&
+		left.path === right.path &&
+		left.durationMs === right.durationMs &&
+		left.status === right.status
+	)
+}
+
 const sameInputs = (a: ShownInputs, b: ShownInputs) =>
 	a.query === b.query &&
 	a.theme === b.theme &&
@@ -84,7 +107,8 @@ const sameInputs = (a: ShownInputs, b: ShownInputs) =>
 	sameItems(a.dashboards, b.dashboards) &&
 	sameItems(a.favorites, b.favorites) &&
 	sameItems(a.visibleFlagged, b.visibleFlagged) &&
-	a.audience === b.audience
+	a.audience === b.audience &&
+	sameLastApiTrace(a.lastApiTrace, b.lastApiTrace)
 
 /** Every render rebuilds the context, so the last answer is kept by its inputs, not by reference. */
 let lastShown: { inputs: ShownInputs; shown: Shown } | null = null

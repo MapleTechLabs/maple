@@ -82,7 +82,11 @@ const signedIn = (
 ) => settle(entries)({ ...model, session: maybeOrgId })
 
 const signedOut = (model: RootModel, entries: ReadonlyArray<NativePageEntry>) =>
-	settle(entries)({ ...model, session: Session.SignedOut() })
+	settle(entries)({
+		...model,
+		session: Session.SignedOut(),
+		shell: model.shell.lastApiTrace === null ? model.shell : { ...model.shell, lastApiTrace: null },
+	})
 
 /** `useClerkAuthSettled`: a signed-out first answer waits for a refreshing session, except on public pages. */
 const appliedClerkSnapshot = (

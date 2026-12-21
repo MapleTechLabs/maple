@@ -19,6 +19,7 @@ import {
 } from "../../data/infra-surfaces"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
+import { LastApiTrace } from "../../platform/last-api-trace"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { APP } from "@/app"
 import { type NavAudience, type NavGroup, NavSurface } from "./nav"
@@ -104,6 +105,8 @@ export const ShellState = Schema.Struct({
 	iosPromptDismissedUsers: Schema.Array(Schema.String),
 	/** The server serves a newer build than this tab. */
 	isAppOutdated: Schema.Boolean,
+	/** The most recent API request's trace for this org, for one-click inspection in the palette. */
+	lastApiTrace: Schema.NullOr(LastApiTrace),
 	platform: Platform,
 })
 export type ShellState = typeof ShellState.Type
@@ -140,6 +143,7 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	isQuotaApproachingDismissed: flags.isQuotaApproachingDismissed ?? false,
 	iosPromptDismissedUsers: flags.iosPromptDismissedUsers ?? [],
 	isAppOutdated: false,
+	lastApiTrace: null,
 	platform: flags.platform ?? "mac",
 })
 

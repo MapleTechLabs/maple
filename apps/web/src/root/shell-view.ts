@@ -332,6 +332,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 						),
 					),
 					audience: shellAudience(clerk),
+					lastApiTrace: shell.lastApiTrace,
 				},
 				onEmit: (event) => {
 					switch (event._tag) {
