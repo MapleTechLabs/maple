@@ -52,6 +52,8 @@ const BENIGN_MESSAGES = [
 	// Firefox for iOS injects scripts (reader mode, autofill) that read its own `__firefox__`
 	// global. Only the engine's missing-global messages, so app errors naming it are kept.
 	/^(?:Can't find variable: __firefox__$|__firefox__ is not defined$|undefined is not an object \(evaluating '(?:window\.)?__firefox__\.)/,
+	// Microsoft's link scanner (Outlook Safe Links) rejects with this string from its own injected bridge.
+	/^Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+$/,
 ]
 
 const URL_SCHEME = /^[a-z][\w+.-]*:\/\//i
