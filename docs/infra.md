@@ -292,7 +292,7 @@ What each kind of Worker keeps beside the module:
   `ClickHouseSchemaApplyWorkflow` (`apps/api/src/workflows/*.ts`) is
   `Cloudflare.Workflow<Self>()(name, impl)` in the documented shape: the init resolves what
   the run needs, then returns an `Effect.fn` body. The body (`*.run.ts`) is an Effect on
-  alchemy's step API. `durableStep` (`packages/backend/src/platform/durable-step.ts`) is
+  alchemy's step API. `durableStep` (`packages/backend-platform/src/platform/durable-step.ts`) is
   `Cloudflare.Workflows.task` over an Effect whose failure rejects the step, so Cloudflare
   retries it per config. The body reads `Database`, `Cloudflare.WorkerEnvironment` and
   `Cloudflare.WorkflowStep` as services. The class wraps a run in `withPgConnectionScope` +
@@ -437,7 +437,7 @@ What each kind of Worker keeps beside the module:
   too, from its outer phase. The root yields `ManagedMapleDb` first on dev stages so its
   `MAPLE_PG_URL` read happens outside any init, where alchemy's plan-time ConfigProvider
   would bind it as a secret. Every Postgres layer reads the `MapleDbConnection` port
-  (`packages/backend/src/platform/bindings.ts`), never the env.
+  (`packages/backend-platform/src/platform/bindings.ts`), never the env.
 
 **web** is a `Cloudflare.Website.Vite` Worker (`apps/web/src/worker.ts`). Alchemy owns its
 vite build and its dev server, and the deployed entry is `src/worker-entry.ts`. Its props bind
@@ -514,7 +514,7 @@ list of yields. What it composes lives beside it:
   `Cloudflare.RateLimit(...)`s (`worker/bindings.ts`). Each yield attaches the native
   binding at plan time, under the resource's logical id (so the queue and bucket bindings
   are `vcs-sync`, `replay-blobs`, …), and resolves it from the env in the isolate. The
-  clients become the ports in `packages/backend/src/platform/bindings.ts` (`VcsSyncQueueProducer`,
+  clients become the ports in `packages/backend-platform/src/platform/bindings.ts` (`VcsSyncQueueProducer`,
   `ApiV2RateLimit`, `ReplayBlobBucket`, `McpSessionStore`, …), which is what the services
   depend on. No service reads a binding off `WorkerEnvironment` by name any more, tests
   provide fakes, and a host without the binding (alerting, the CLI) provides nothing. The

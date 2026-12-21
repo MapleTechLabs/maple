@@ -104,8 +104,12 @@ jobs:
                         - 'packages/**'
                         - 'lib/**'
                         - 'scripts/**'
-                        # scripts/instruction-refs.test.ts checks every script and path it names.
+                        # scripts/instruction-refs.test.ts checks every script, path and link they name.
                         - 'CLAUDE.md'
+                        - 'README.md'
+                        - 'docs/**/*.md'
+                        # Moving a file out of an app excluded above can still break a link.
+                        - deleted: 'apps/{ingest,ios}/**'
                         - 'skills/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'

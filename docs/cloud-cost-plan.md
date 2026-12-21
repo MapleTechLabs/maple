@@ -27,7 +27,7 @@ Non-goals for v1:
 
 | Piece                         | Where                                                                    | Reuse                            |
 | ----------------------------- | ------------------------------------------------------------------------ | -------------------------------- |
-| Provider connections          | `packages/backend/src/services/integrations/`                            | each gains a cost adapter        |
+| Provider connections          | `packages/backend-integrations/src/services/integrations/`               | each gains a cost adapter        |
 | AWS `cost` module (unoffered) | `AWS_MODULE_SPECS.cost`, `packages/domain/src/aws.ts`                    | turned on in phase 1             |
 | Poll leases and fleets        | `lease.ts`, `poll-fleet.ts`, `integration-sources.ts`                    | the sync lane                    |
 | Provider-polled daily table   | `search_console_daily` and `SearchConsoleImportService`                  | model for `cost_daily`           |
@@ -44,7 +44,7 @@ warehouse are not.
 
 ### Cost provider contract
 
-One adapter per provider, in `packages/backend/src/services/cost/providers/`, behind one port.
+One adapter per provider, in `packages/backend-cost/src/services/cost/providers/`, behind one port.
 The registry covers cost only. The integrations themselves are not refactored. A provider that is
 not read through an integration's connection keeps a pasted credential, and
 `cost_sources.connection_ref` points at its row. OpenRouter has a table of its own
