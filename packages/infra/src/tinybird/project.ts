@@ -105,7 +105,12 @@ const runTb = (
 			// Pass TB_TOKEN only in the child environment, never argv (visible in `ps`).
 			env: { ...process.env, TB_TOKEN: Redacted.value(adminToken), TB_VERSION_WARNING: "0" },
 		})
+		let stdout = ""
 		let stderr = ""
+		// Always drain stdout so verbose `tb deploy` output cannot fill the OS pipe buffer and deadlock.
+		child.stdout.on("data", (chunk: Buffer) => {
+			if (stdout.length < 4096) stdout = `${stdout}${chunk.toString("utf8")}`
+		})
 		child.stderr.on("data", (chunk: Buffer) => {
 			if (stderr.length < 4096) stderr = `${stderr}${chunk.toString("utf8")}`
 		})
@@ -124,7 +129,7 @@ const runTb = (
 			if (code === 0) {
 				resume(Effect.void)
 			} else {
-				const detail = Str.trim(stderr)
+				const detail = Str.trim(stderr) || Str.trim(stdout)
 				resume(
 					Effect.fail(
 						new TinybirdDeployError({
