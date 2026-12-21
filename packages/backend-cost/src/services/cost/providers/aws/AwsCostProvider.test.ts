@@ -12,6 +12,10 @@ import type { CostPullSource } from "../../CostProvider"
 import { AwsCostProvider } from "./AwsCostProvider"
 import { FIXTURE_ITEMS, FIXTURE_WINDOW } from "./cost-fixture"
 import { makeFakeCostExplorer } from "./fake-cost-explorer"
+import {
+	IntegrationCostLifecycle,
+	IntegrationSecurityLifecycle,
+} from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -46,6 +50,8 @@ const makeWorld = (config: Record<string, string> = mapleAws) => {
 	).pipe(
 		Layer.provide(OrganizationFeatureFlagsService.allEnabled),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(IntegrationSecurityLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, costExplorer.client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...baseConfig, ...config }))),

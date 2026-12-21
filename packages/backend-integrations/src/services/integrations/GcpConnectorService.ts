@@ -202,7 +202,7 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
-			const securityLifecycle = yield* Effect.serviceOption(IntegrationSecurityLifecycle)
+			const securityLifecycle = yield* IntegrationSecurityLifecycle
 			const env = yield* Env
 			const lookupKey = yield* CredentialLookupKey
 			const keyring = yield* secretKeyringFromEnv(
@@ -559,8 +559,8 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 									yield* reportPoll(db, current.sourceId, { _tag: "Ok" }, updatedAt)
 								}
 								// Security switched off: nothing reads its findings any more, so they would stay open.
-								if (disablingSecurity && Option.isSome(securityLifecycle)) {
-									yield* securityLifecycle.value.clearGcpSecurity(db, orgId, connectorId)
+								if (disablingSecurity) {
+									yield* securityLifecycle.clearGcpSecurity(db, orgId, connectorId)
 								}
 							}
 							return { row: { ...current, ...changes }, invalid }

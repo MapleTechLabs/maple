@@ -365,8 +365,8 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 			const database = yield* Database
 			const env = yield* Env
 			const lookupKey = yield* CredentialLookupKey
-			const costLifecycle = yield* Effect.serviceOption(IntegrationCostLifecycle)
-			const securityLifecycle = yield* Effect.serviceOption(IntegrationSecurityLifecycle)
+			const costLifecycle = yield* IntegrationCostLifecycle
+			const securityLifecycle = yield* IntegrationSecurityLifecycle
 			const httpClient = yield* HttpClient.HttpClient
 			const dbExecute = makeDbExecute(database, "AwsConnectionService", toPersistenceError)
 			const persistence = (message: string) => new IntegrationsPersistenceError({ message })
@@ -564,18 +564,17 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 									.returning(),
 							)
 							// Cost turned on or off shows on the Cost page at once, not at the next sync tick.
-							if (modules !== undefined && Option.isSome(costLifecycle)) {
-								yield* costLifecycle.value.reconcileAwsCostSources(db, updatedAt, orgId)
+							if (modules !== undefined) {
+								yield* costLifecycle.reconcileAwsCostSources(db, updatedAt, orgId)
 							}
 							// Security switched off: clear its findings and feed states in the same
 							// transaction under the connection row lock, keeping CloudTrail while audit stays on.
 							if (
 								modules !== undefined &&
 								Arr.contains(current.modules, "security") &&
-								!Arr.contains(modules, "security") &&
-								Option.isSome(securityLifecycle)
+								!Arr.contains(modules, "security")
 							) {
-								yield* securityLifecycle.value.clearAwsSecurity(
+								yield* securityLifecycle.clearAwsSecurity(
 									db,
 									orgId,
 									connectionId,
@@ -711,9 +710,7 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 								)
 								if (outcome !== null) yield* reportPoll(db, row.sourceId, outcome, now)
 								// A check can grant or lose cost: its source follows now, not at the next sync tick.
-								if (Option.isSome(costLifecycle)) {
-									yield* costLifecycle.value.reconcileAwsCostSources(db, now, row.orgId)
-								}
+								yield* costLifecycle.reconcileAwsCostSources(db, now, row.orgId)
 								return rows
 							}),
 						),
@@ -893,9 +890,7 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 							)
 							yield* deleteSourcesOf(db, orgId, deleted, "aws")
 							const now = yield* Clock.currentTimeMillis
-							if (Option.isSome(costLifecycle)) {
-								yield* costLifecycle.value.reconcileAwsCostSources(db, now, orgId)
-							}
+							yield* costLifecycle.reconcileAwsCostSources(db, now, orgId)
 							return deleted
 						}),
 					),

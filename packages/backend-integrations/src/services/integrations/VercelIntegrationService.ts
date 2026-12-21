@@ -283,7 +283,7 @@ export class VercelIntegrationService extends Context.Service<
 >()("@maple/api/services/VercelIntegrationService", {
 	make: Effect.gen(function* () {
 		const database = yield* Database
-		const costLifecycle = yield* Effect.serviceOption(IntegrationCostLifecycle)
+		const costLifecycle = yield* IntegrationCostLifecycle
 		const env = yield* Env
 		const lookupKey = yield* CredentialLookupKey
 		const httpClient = yield* HttpClient.HttpClient
@@ -355,9 +355,7 @@ export class VercelIntegrationService extends Context.Service<
 						)
 						if (rows.length === 0) return
 						yield* deleteSourcesOf(db, connection.orgId, rows)
-						if (Option.isSome(costLifecycle)) {
-							yield* costLifecycle.value.removeVercelCostSources(db, connection.orgId)
-						}
+						yield* costLifecycle.removeVercelCostSources(db, connection.orgId)
 						yield* db.run(
 							PG.deleteFrom(VercelDeployments).where(($) => [
 								$.orgId.eq(connection.orgId),
@@ -386,9 +384,7 @@ export class VercelIntegrationService extends Context.Service<
 						)
 						// The connection's source goes with it, and so does its cost source.
 						yield* deleteSourcesOf(db, orgId, rows)
-						if (Option.isSome(costLifecycle)) {
-							yield* costLifecycle.value.removeVercelCostSources(db, orgId)
-						}
+						yield* costLifecycle.removeVercelCostSources(db, orgId)
 						yield* db.run(PG.deleteFrom(VercelDeployments).where(($) => [$.orgId.eq(orgId)]))
 						yield* db.run(PG.deleteFrom(VercelProjects).where(($) => [$.orgId.eq(orgId)]))
 					}),
@@ -756,12 +752,8 @@ export class VercelIntegrationService extends Context.Service<
 						// A cost source reads one team: the new team's spend would overwrite its days.
 						// The same team with a new token keeps it, and makes it due again at once.
 						yield* keepsTeam
-							? Option.isSome(costLifecycle)
-								? Effect.asVoid(costLifecycle.value.releaseVercelCostSources(db, orgId, now))
-								: Effect.void
-							: Option.isSome(costLifecycle)
-								? Effect.asVoid(costLifecycle.value.removeVercelCostSources(db, orgId))
-								: Effect.void
+							? Effect.asVoid(costLifecycle.releaseVercelCostSources(db, orgId, now))
+							: Effect.asVoid(costLifecycle.removeVercelCostSources(db, orgId))
 						return { connection: saved, isFirstConnect }
 					}),
 				),

@@ -5,6 +5,7 @@ import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQu
 import { SandboxClient } from "@maple/backend-security/sandbox/client"
 import { CloudflareRepoSandboxLive } from "@maple/backend-security/sandbox/CloudflareRepoSandbox"
 import { CostBudgetSourceLive } from "@maple/backend-cost/CostBudgetSource"
+import { IntegrationCostLifecycleLive } from "@maple/backend-cost/IntegrationCostLifecycleLive"
 import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
@@ -138,6 +139,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 				Layer.provide(Layer.mergeAll(VcsSourceService.layer, SandboxClient.layer)),
 			),
 			CostBudgetSourceLive,
+			IntegrationCostLifecycleLive,
 			InvestigationAlertHooksLive,
 		),
 	),

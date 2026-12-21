@@ -8,6 +8,7 @@ import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AwsConnectionService, type AwsModuleInfo } from "./AwsConnectionService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws, OTHER_TEST_OIDC_KEY, type FakeAws } from "./aws/fake-aws"
+import { IntegrationCostLifecycle, IntegrationSecurityLifecycle } from "./integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -31,6 +32,8 @@ const mapleAws = { MAPLE_AWS_OIDC_SIGNING_KEY: MAPLE_TEST_OIDC_KEY.privateKey }
 const makeLayer = (testDb: TestDb, aws: FakeAws, config: Record<string, string> = mapleAws) =>
 	Layer.effect(AwsConnectionService, AwsConnectionService.make).pipe(
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(IntegrationSecurityLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, aws.client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...baseConfig, ...config }))),

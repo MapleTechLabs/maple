@@ -103,6 +103,21 @@ export const dispatchTick = Effect.fn("alerting.dispatch_tick")(function* (
 	)
 })
 
+/**
+ * Starts every lane of a fire at once, each in its own placed invocation. `dispatch` answers true
+ * for a lane that has to run here instead; those run one after another, in schedule order.
+ */
+export const fireLanes = <R, R2>(
+	lanes: ReadonlyArray<string>,
+	handlers: {
+		readonly dispatch: (lane: string) => Effect.Effect<boolean, never, R>
+		readonly runInline: (lane: string) => Effect.Effect<void, never, R2>
+	},
+) =>
+	Effect.filter(lanes, handlers.dispatch, { concurrency: 6 }).pipe(
+		Effect.flatMap((inline) => Effect.forEach(inline, handlers.runInline, { discard: true })),
+	)
+
 export interface PlacedTick {
 	readonly cron: string
 	readonly lane: TickLane

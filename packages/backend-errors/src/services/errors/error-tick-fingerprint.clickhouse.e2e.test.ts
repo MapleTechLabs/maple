@@ -55,6 +55,7 @@ import { InvestigationService } from "./InvestigationService"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorIssuePullRequestInvalidError } from "@maple/domain/http"
+import { InvestigationAlertHooks } from "./investigation-alert-hooks"
 /** Fix-verification as far as the errors tick reaches it: nothing is linked, nothing is verifying. */
 const fixVerificationStub = Layer.mock(IssueFixVerificationService)({
 	linkPullRequest: (_orgId, _actorId, _issueId, url) =>
@@ -233,6 +234,7 @@ const makeTickLayer = (database: string) => {
 		Layer.provide(errorIssueWorkflowLive),
 		Layer.provide(ErrorPolicyService.layer.pipe(Layer.provide(databaseLive))),
 		Layer.provide(InvestigationService.layer.pipe(Layer.provide(Layer.mergeAll(envLive, databaseLive)))),
+		Layer.provide(InvestigationAlertHooks.noop),
 		Layer.provideMerge(databaseLive),
 	)
 }

@@ -32,6 +32,8 @@ import { PlanetScaleService } from "./PlanetScaleService"
 
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
 import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
+import { IntegrationCostLifecycle } from "./integration-lifecycle-hooks"
+import { DetectedIssueWriter } from "./planetscale/detected-issue-port"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -95,7 +97,13 @@ const makeLayer = (
 		),
 		webhooksLive,
 		oauthLive,
-	).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
+	).pipe(
+		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(Layer.mock(DetectedIssueWriter)({})),
+		Layer.provide(EnvTestLive),
+		Layer.provide(makeConfig()),
+	)
 }
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)

@@ -6,6 +6,7 @@ import { GcpProjectId, GcpResourceNumber, OrgId, UserId } from "@maple/primitive
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { GcpConnectorService, type CreateGcpConnectorInput } from "./GcpConnectorService"
+import { IntegrationSecurityLifecycle } from "./integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -16,6 +17,7 @@ const MAPLE_ACCOUNT = "collector@maple-prod.iam.gserviceaccount.com"
 const makeLayer = (testDb: TestDb, mapleServiceAccount?: string) =>
 	Layer.effect(GcpConnectorService, GcpConnectorService.make).pipe(
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationSecurityLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(
 			ConfigProvider.layer(

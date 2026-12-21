@@ -659,13 +659,9 @@ export interface UpsertPlanetScaleIssueResult {
  */
 const upsertIssue = Effect.fn("PlanetScaleWebhookEvents.upsertIssue")(function* (
 	database: DatabaseApi,
-	issueWriter: Option.Option<DetectedIssueWriterApi>,
+	writer: DetectedIssueWriterApi,
 	input: UpsertPlanetScaleIssueInput,
 ): Effect.fn.Return<UpsertPlanetScaleIssueResult, DatabaseError> {
-	if (Option.isNone(issueWriter)) {
-		return { issueId: null, action: "skipped" as const }
-	}
-	const writer = issueWriter.value
 	const databaseName = input.payload.database ?? "unknown"
 	const fingerprintHash = planetScaleIssueFingerprint(databaseName, input.payload.event)
 	const serviceName = `planetscale/${databaseName}`
@@ -851,7 +847,7 @@ export class PlanetScaleWebhookEvents extends Context.Service<PlanetScaleWebhook
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
-			const issueWriter = yield* Effect.serviceOption(DetectedIssueWriter)
+			const issueWriter = yield* DetectedIssueWriter
 			return {
 				append: (input: InsertPlanetScaleEventInput) => insertEvent(database, input),
 				upsertIssue: (input: UpsertPlanetScaleIssueInput) =>

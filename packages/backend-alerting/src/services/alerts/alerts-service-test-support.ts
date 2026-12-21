@@ -81,6 +81,7 @@ import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehous
 import { ChatSessions, type ChatSessionsApi } from "@maple/backend-platform/bindings"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { SloReadService } from "@maple/backend-alerting/slos/SloReadService"
+import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 
 export const getError = <A, E>(exit: Exit.Exit<A, E>): unknown => {
 	if (!Exit.isFailure(exit)) return undefined
@@ -366,7 +367,7 @@ export const makeLayer = (
 	// tool; no test here starts one. The real layer is cheap — it depends on nothing beyond Env
 	// and the database already wired above.
 	const investigationsLive = InvestigationService.layer.pipe(
-		Layer.provide(Layer.mergeAll(envLive, databaseLive)),
+		Layer.provide(Layer.mergeAll(envLive, databaseLive, InvestigationAlertHooks.noop)),
 	)
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseStub)
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))

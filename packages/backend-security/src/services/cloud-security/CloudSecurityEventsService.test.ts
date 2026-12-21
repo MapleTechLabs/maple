@@ -10,6 +10,10 @@ import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionS
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "@maple/backend-integrations/aws/fake-aws"
 import { CloudSecurityEventsService } from "./CloudSecurityEventsService"
 import { CloudSecurityStore } from "./CloudSecurityStore"
+import {
+	IntegrationCostLifecycle,
+	IntegrationSecurityLifecycle,
+} from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -53,6 +57,8 @@ const makeWorld = () => {
 	).pipe(
 		Layer.provideMerge(CloudSecurityStore.layer),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(IntegrationSecurityLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),

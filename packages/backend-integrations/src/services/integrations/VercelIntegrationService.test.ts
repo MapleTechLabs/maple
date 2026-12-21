@@ -11,6 +11,7 @@ import { publicSourceId } from "@maple/backend-core/org/integration-sources"
 import { SourceId } from "@maple/primitives"
 import * as VendorFake from "@maple/backend-testing/vendor-fake"
 import { VercelIntegrationService } from "./VercelIntegrationService"
+import { IntegrationCostLifecycle } from "./integration-lifecycle-hooks"
 
 const now = Date.UTC(2026, 9, 19, 12, 0, 0)
 const minute = 60_000
@@ -289,6 +290,7 @@ const makeLayer = (testDb: TestDb, fake: VendorFake.VendorFake) =>
 		Layer.provideMerge(Layer.mergeAll(FetchHttpClient.layer, OrgIngestKeysService.layer)),
 		Layer.provide(fake.layer),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)
