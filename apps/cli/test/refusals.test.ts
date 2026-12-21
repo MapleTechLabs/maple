@@ -44,4 +44,10 @@ describe("store commands that refuse", () => {
 		expect(exitCode).toBe(1)
 		expect(stderr).toContain("Target not abandoned.")
 	})
+
+	test("archive list refuses a signal it does not know", async () => {
+		const { stderr, exitCode } = await maple("archive", "list", "--signal", "trace")
+		expect(exitCode).toBe(1)
+		expect(stderr).toContain("unknown signal 'trace'")
+	})
 })
