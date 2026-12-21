@@ -16,6 +16,7 @@ import {
 	readSmartAlertsSettings,
 	SmartAlertsDecisionPage,
 } from "../pages/alerts/model/smart/data"
+import { uniqueDecisions } from "../pages/alerts/model/smart/decisions"
 import { SmartAlertsMessage } from "../pages/alerts/smart/messages"
 
 /** Every read of Smart Alerts; Try again and the minute tick invalidate it. */
@@ -90,7 +91,7 @@ export class ListIncidentSmartAlertDecisions extends Query.Service<ListIncidentS
 				MapleApiV2Client
 			> =>
 				Effect.flatMap(listShadowDecisions(null, cursor, filters), (page) => {
-					const combined = [...acc, ...page.data]
+					const combined = uniqueDecisions([...acc, ...page.data])
 					const hasTrigger = Arr.some(
 						combined,
 						(d) => d.decision === "page" || d.decision === "warn",

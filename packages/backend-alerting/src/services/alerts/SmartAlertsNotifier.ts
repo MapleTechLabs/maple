@@ -45,6 +45,8 @@ import {
 export const SMART_ALERTS_NOTIFY_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
 /** Decisions that pick the services of one pass, for pages and updates and again for warnings. */
 const NOTIFY_BATCH = 10
+/** Window scan cap so suppressed (silenced or ack-held) decisions never crowd out unrelated pages. */
+const NOTIFY_SCAN_LIMIT = 200
 /** The most a pass reads of the services a full batch picked, oldest first. */
 const NOTIFY_SERVICE_ROWS = 50
 /** Services of one batch sent at once, so one slow destination does not hold the rest in line. */
@@ -165,9 +167,28 @@ export const smartAlertsNotification = (
 	kind: NotifiedKind,
 	pageMinute: number,
 	appBaseUrl: string,
-	incident?: Pick<AlertIncidentRow, "id" | "ruleId" | "dedupeKey" | "status"> | null,
+	incident?: Pick<
+		AlertIncidentRow,
+		"id" | "ruleId" | "dedupeKey" | "status" | "severity" | "peakSeverity"
+	> | null,
 ): NotificationRequest => {
 	const { label, severity, fallback } = NOTIFIED[kind]
+	const incidentSeverity =
+		incident == null
+			? undefined
+			: incident.severity === "critical"
+				? ("critical" as const)
+				: incident.severity === "warning"
+					? ("warning" as const)
+					: undefined
+	const incidentPeakSeverity =
+		incident == null
+			? undefined
+			: incident.peakSeverity === "critical"
+				? ("critical" as const)
+				: incident.peakSeverity === "warning"
+					? ("warning" as const)
+					: undefined
 	return {
 		deliveryKey: `smart:${orgId}:${row.minute}:${kind}:${digest(row.service, row.reason)}`,
 		ruleId: incident?.ruleId ?? (kind === "warn" ? "smart-alerts-warning" : "smart-alerts-page"),
@@ -180,6 +201,14 @@ export const smartAlertsNotification = (
 		signalDisplay: { label: "Maple AI Alerts", unit: "severity" },
 		severity,
 		ruleSeverities: ["warning", "critical"],
+		...Option.match(Option.fromUndefinedOr(incidentSeverity), {
+			onNone: () => undefined,
+			onSome: (value) => ({ incidentSeverity: value }),
+		}),
+		...Option.match(Option.fromUndefinedOr(incidentPeakSeverity), {
+			onNone: () => undefined,
+			onSome: (value) => ({ incidentPeakSeverity: value }),
+		}),
 		comparator: "gte",
 		threshold: kind === "warn" ? 1 : 2,
 		eventType: "trigger",
@@ -508,20 +537,83 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					// a destination that refused. Oldest first and a page ahead of an update of its minute,
 					// so the cut of a full batch never keeps an update and drops its page.
 					// A decision another pass holds is read too: it keeps its service's later ones back.
-					const picked = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SmartAlertsShadowDecisions)
-								.select()
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.minute.gte(oldest),
-									$.decision.in_(...kinds),
-									PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
-								])
-								.orderBy(["notifiedAt", "desc"], ["minute", "asc"], ["decision", "asc"])
-								.limit(NOTIFY_BATCH),
+					// Scan past suppressed (silenced or ack-held) rows before applying NOTIFY_BATCH so they
+					// stay retryable without starving unrelated services.
+					const [candidates, activeSilences, backingRule, ackedRows] = yield* Effect.all([
+						dbExecute((db) =>
+							db.run(
+								PG.from(SmartAlertsShadowDecisions)
+									.select()
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.minute.gte(oldest),
+										$.decision.in_(...kinds),
+										PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
+									])
+									.orderBy(["notifiedAt", "desc"], ["minute", "asc"], ["decision", "asc"])
+									.limit(NOTIFY_SCAN_LIMIT),
+							),
+						),
+						dbExecute((db) => selectActiveSilences(db, orgId, now)),
+						dbExecute((db) => findSmartAlertRule(db, orgId)),
+						Arr.contains(kinds, "update")
+							? dbExecute((db) =>
+									db.run(
+										PG.from(AlertIncidents)
+											.select("groupKey")
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.signalType.eq("smart_alert"),
+												$.status.eq("open"),
+												$.acknowledgedAt.isNotNull(),
+												$.flowId.isNull(),
+											]),
+									),
+								)
+							: Effect.succeed([] as ReadonlyArray<{ readonly groupKey: string | null }>),
+					])
+					const ackedServices = new Set(
+						Arr.filter(
+							Arr.map(ackedRows, (r) => r.groupKey),
+							(key): key is string => key !== null,
 						),
 					)
+					const silenceRuleId = backingRule?.id ?? AlertRuleId.make("smart-alerts")
+					const silencedInScan: Array<SmartAlertsShadowDecisionRow> = []
+					const unsuppressed: Array<SmartAlertsShadowDecisionRow> = []
+					for (const row of candidates) {
+						if (row.decision === "update" && ackedServices.has(row.service)) continue
+						const matched = firstMatchingSilence(activeSilences, {
+							ruleId: silenceRuleId,
+							serviceNames: [row.service],
+							environments: [],
+							tags: [],
+							groupBy: null,
+							groupKey: row.service,
+						})
+						if (matched !== null) {
+							silencedInScan.push(row)
+							continue
+						}
+						unsuppressed.push(row)
+					}
+					// Record deduplicated silenced delivery events without letting them consume NOTIFY_BATCH.
+					if (Arr.isReadonlyArrayNonEmpty(silencedInScan) && backingRule !== null) {
+						yield* Effect.forEach(
+							Arr.take(silencedInScan, NOTIFY_BATCH),
+							(row) =>
+								isNotifiedKind(row.decision)
+									? notifyOne(orgId, row, row.decision, row.minute, destinationIds).pipe(
+											Effect.ignore({
+												log: "Warn",
+												message: "Failed to record silenced Maple AI Alerts decision",
+											}),
+										)
+									: Effect.void,
+							{ concurrency: NOTIFY_CONCURRENCY, discard: true },
+						)
+					}
+					const picked = Arr.take(unsuppressed, NOTIFY_BATCH)
 					const services = Arr.dedupe(Arr.map(picked, (row) => row.service))
 					// A full batch can leave out a part-sent page and keep its unsent update, so its
 					// services are read again whole, oldest first: the cut can only drop the newest.
