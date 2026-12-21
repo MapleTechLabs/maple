@@ -309,6 +309,60 @@ describe("verifyTelegramCredentials", () => {
 			}
 		}),
 	)
+
+	it.effect("inspects ok and error_code on HTTP 200 responses", () =>
+		Effect.gen(function* () {
+			{
+				// rejects a bad token reported inside HTTP 200 without calling getChat
+				const { fetchFn, calls } = stub([
+					{ status: 200, body: { ok: false, error_code: 401, description: "Unauthorized" } },
+				])
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.deepStrictEqual(result, {
+					status: "invalid",
+					reason: "Telegram rejected the bot token",
+				})
+				assert.strictEqual(calls.length, 1)
+			}
+			{
+				// rejects an unreachable chat reported inside HTTP 200, quoting Telegram's reason
+				const { fetchFn } = stub([
+					ok,
+					{
+						status: 200,
+						body: { ok: false, error_code: 403, description: "Forbidden: bot was kicked" },
+					},
+				])
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.strictEqual(result.status, "invalid")
+				if (result.status === "invalid") assert.include(result.reason, "bot was kicked")
+			}
+			{
+				// fails open on HTTP 200 rate-limit / logical errors without claiming valid
+				const { fetchFn } = stub([
+					{ status: 200, body: { ok: false, error_code: 429, description: "Too Many Requests" } },
+				])
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.deepStrictEqual(result, { status: "unknown" })
+			}
+			{
+				// fails open on HTTP 200 non-JSON or missing ok: true rather than accepting credentials
+				const fetchFn: typeof fetch = async () =>
+					new Response("<html>502 Bad Gateway</html>", {
+						status: 200,
+						headers: { "content-type": "text/html" },
+					})
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.deepStrictEqual(result, { status: "unknown" })
+			}
+			{
+				// keeps transient non-2xx HTTP status failing open even if a body carries a 4xx error_code
+				const { fetchFn } = stub([{ status: 503, body: { ok: false, error_code: 401 } }])
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.deepStrictEqual(result, { status: "unknown" })
+			}
+		}),
+	)
 })
 
 describe("fetchTelegramChats", () => {

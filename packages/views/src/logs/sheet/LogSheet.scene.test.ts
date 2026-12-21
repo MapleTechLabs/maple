@@ -4,7 +4,7 @@ import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_ERROR_LOG, FIXTURE_EVENT_LOG } from "../fixtures"
-import { LogSheet, type LogSheetProps } from "./LogSheet"
+import { LogSheet, LogSheetEvents, type LogSheetProps } from "./LogSheet"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -81,6 +81,31 @@ describe("log sheet event name, observed time and dropped attributes", () => {
 						.toExist()
 						.expect(text("3 attributes dropped"))
 						.toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("closes the sheet on plain left-click of the trace badge, and keeps it open on modifier-click", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(LogSheet, propsOf(FIXTURE_ERROR_LOG))
+					const traceLink = Locator.attr("title", `View trace ${FIXTURE_ERROR_LOG.traceId ?? ""}`)
+					const CLICK = {
+						button: 0,
+						x: 0,
+						y: 0,
+						shift: false,
+						ctrl: false,
+						meta: false,
+						alt: false,
+						pointerId: 1,
+						pointerType: "mouse",
+					}
+					s.fire(traceLink, "click", { ...CLICK, meta: true })
+						.expectIgnored()
+						.fire(traceLink, "click", CLICK)
+						.emitted(LogSheetEvents.RequestedClose())
 				}),
 			),
 		).resolves.toBeUndefined())
