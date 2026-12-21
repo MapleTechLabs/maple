@@ -1,6 +1,7 @@
 // Every MCP tool runtime service a test does not exercise: unimplemented mocks that die when
 // used, plus the real layers of the four services whose sync members a mock cannot stub.
 import { Effect, Layer } from "effect"
+import { ProbeService } from "@maple/backend-core/org/ProbeService"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { AgentFeedbackService } from "@maple/backend-observability/feedback/AgentFeedbackService"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
@@ -109,6 +110,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(AiEvaluationReadService)({}),
 	Layer.mock(McpReadService)({}),
 	Layer.mock(IngestRuleService)({}),
+	Layer.mock(ProbeService)({}),
 	Layer.mock(StatusPagesService)({}),
 	Layer.mock(StatusPageSnapshotBuilder)({}),
 	Layer.mock(StatusPageCustomDomainsService)({}),

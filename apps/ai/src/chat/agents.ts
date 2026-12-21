@@ -45,10 +45,11 @@ import {
 } from "./budgets"
 import type { PermissionRuleset } from "@maple/domain/permission"
 import type { ResolvedModel } from "@maple/ai-platform/llm"
-import { DEFAULT_RULESET, PR_REVIEW_RULESETS } from "./permissions"
+import { DEFAULT_RULESET, PR_REVIEW_RULESETS, PROBE_FOLLOW_UP_RULESET } from "./permissions"
 import {
 	CLOSE_OUT_PROMPT,
 	INVESTIGATE_SYSTEM_PROMPT,
+	PROBE_FOLLOW_UP_PROMPT,
 	PR_REPLY_CLOSE_OUT_PROMPT,
 	PR_REPLY_SYSTEM_PROMPT,
 	PR_REVIEW_CLOSE_OUT_PROMPT,
@@ -232,6 +233,14 @@ export const sessionOf = (sessionId: string): ChatSessionOf => {
 }
 
 export const agentForSession = (sessionId: string): AgentDefinition => sessionOf(sessionId).agent
+
+/** After a capture the agent can only read the filed report and trace evidence. */
+export const probeFollowUpAgent = (agent: AgentDefinition): AgentDefinition => ({
+	...agent,
+	permission: PROBE_FOLLOW_UP_RULESET,
+	codeMode: false,
+	prompt: PROBE_FOLLOW_UP_PROMPT,
+})
 
 /**
  * A machine-started pass the runner closes out itself: an investigation's, a review's, a reply's.

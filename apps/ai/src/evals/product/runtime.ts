@@ -21,11 +21,11 @@ export interface ProductWorld {
 export const startSeededRuntime = async (inserts: ReadonlyArray<string>) => {
 	const scope = Scope.makeUnsafe()
 	const close = Effect.sync(restoreWarehouse).pipe(Effect.andThen(Scope.close(scope, Exit.void)))
-	const { rt, readCount } = await Effect.runPromise(
+	const { rt, warehouse } = await Effect.runPromise(
 		Effect.gen(function* () {
 			const warehouse = yield* startChdbWarehouse
 			yield* Effect.forEach(inserts, (insert) => warehouse.exec(insert), { discard: true })
-			return { rt: makeEvalRuntime(), readCount: warehouse.readCount }
+			return { rt: makeEvalRuntime(), warehouse }
 		}).pipe(
 			Scope.provide(scope),
 			Effect.onError(() => close),
@@ -34,7 +34,9 @@ export const startSeededRuntime = async (inserts: ReadonlyArray<string>) => {
 	)
 	return {
 		rt,
-		readCount,
+		readCount: warehouse.readCount,
+		ingestTraces: (json: string) =>
+			Effect.runPromise(warehouse.ingestTraces(json).pipe(Effect.provide(FetchHttpClient.layer))),
 		dispose: () => Effect.runPromise(Effect.promise(() => rt.dispose()).pipe(Effect.ensuring(close))),
 	}
 }

@@ -1,3 +1,4 @@
+import { investigationLimits, ProbeComparison } from "@maple/domain/http/probes"
 import { encodeJson } from "@maple/views/data/request-key"
 import { humanize } from "../humanize"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
@@ -14,7 +15,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@maple/views/kit/Item"
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { HStack } from "@maple/views/kit/Stack"
-import { TextLinkButton } from "@maple/views/kit/TextLink"
+import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 
@@ -55,7 +56,19 @@ const formatValue = (value: unknown): Formatted => {
 const RAW_CLASS =
 	"max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-surface-sunken p-2 font-mono text-2xs leading-snug"
 
-const approvalSummary = <M>(h: Html.H<M>, input: unknown, timeZone: string) =>
+const probeLabels = new Map<string, string>(
+	Rec.toEntries({
+		question: "Unanswered question",
+		if_supported: "If supported",
+		if_refuted: "If refuted",
+		trace_id: "Affected trace",
+		reference_trace_id: "Reference trace",
+		root_operation: "Request operation",
+		span_name: "Observed span",
+	}),
+)
+
+const approvalSummary = <M>(h: Html.H<M>, input: unknown, timeZone: string, tool: string) =>
 	Option.match(inputRecord(input), {
 		onNone: () => h.pre.class(RAW_CLASS).children(stringify(input)),
 		onSome: (record) => {
@@ -67,23 +80,50 @@ const approvalSummary = <M>(h: Html.H<M>, input: unknown, timeZone: string) =>
 				return Typography(h, { size: "xs", tone: "muted", as: "div" }).children("No input fields")
 			return KeyValueList(h, { layout: "grid", className: "gap-x-2 gap-y-1" }).children(
 				Arr.map(entries, ([key, value]) => {
-					const formatted = formatValue(value)
-					const label = argumentLabel(key)
+					const comparison =
+						tool === "investigate_probe" && key === "comparison"
+							? Schema.decodeUnknownOption(ProbeComparison)(value)
+							: Option.none()
+					const formatted = Option.isSome(comparison)
+						? formatValue(
+								comparison.value.kind === "error"
+									? "Error vs. no recorded error on the same root operation"
+									: `Same root operation, below vs. at or above ${comparison.value.threshold_ms} ms`,
+							)
+						: tool === "investigate_probe" && typeof value === "string" && value.length <= 320
+							? { kind: "scalar" as const, text: value }
+							: formatValue(value)
+					const label =
+						(tool === "investigate_probe" ? probeLabels.get(key) : undefined) ??
+						argumentLabel(key)
 					return KeyValue(h, { label, labelContent: h.span.class("font-prose").children(label) }, [
-						formatted.kind === "scalar"
-							? Typography(h, { weight: "medium" }).children(formatted.text)
-							: formatted.kind === "time"
-								? Timestamp(h, {
-										value: formatted.instant,
-										timeZone,
-										withYear: true,
-										className: "font-medium",
-									})
-								: Typography(h, { tone: "muted", className: "italic" }).children(
-										"JSON · ",
-										String(formatted.chars),
-										" chars",
-									),
+						tool === "investigate_probe" &&
+						(key === "trace_id" || key === "reference_trace_id") &&
+						typeof value === "string" &&
+						/^[0-9a-f]{32}$/.test(value)
+							? TextLink(h, {
+									href: `/traces/${value}`,
+									tone: "foreground",
+									isMono: true,
+									isUnderlined: true,
+									className: "break-all",
+								})
+									.attrs({ target: "_blank", rel: "noreferrer" })
+									.children(value)
+							: formatted.kind === "scalar"
+								? Typography(h, { weight: "medium" }).children(formatted.text)
+								: formatted.kind === "time"
+									? Timestamp(h, {
+											value: formatted.instant,
+											timeZone,
+											withYear: true,
+											className: "font-medium",
+										})
+									: Typography(h, { tone: "muted", className: "italic" }).children(
+											"JSON · ",
+											String(formatted.chars),
+											" chars",
+										),
 					])
 				}),
 			)
@@ -129,7 +169,18 @@ export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =
 			),
 			h.div.class("border-t border-severity-warn-a3 bg-surface-well p-3").children(
 				DashboardSummary(h, options.toolName, options.input) ??
-					approvalSummary(h, options.input, options.timeZone),
+					approvalSummary(h, options.input, options.timeZone, options.toolName),
+				options.toolName === "investigate_probe"
+					? [
+							Typography(h, {
+								as: "p",
+								size: "xs",
+								className: "mt-3 leading-relaxed",
+							}).children(
+								`For up to ${investigationLimits.duration_seconds} seconds, each opted-in process can record up to ${investigationLimits.max_events} events with the named argument and duration. Only approve values safe to store in traces and share with Maple AI. Maple requests an early stop once the requested event or comparison pair arrives and continues this investigation automatically.`,
+							),
+						]
+					: [],
 				TextLinkButton(h, { tone: "muted", size: "ui", weight: "medium", className: "mt-3 gap-1.5" })
 					.on("click", options.onToggleRaw)
 					.children(

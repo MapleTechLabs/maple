@@ -15629,6 +15629,14 @@
       "name": "Ingest Rules"
     },
     {
+      "description": "Temporary instrumentation for opted-in services.",
+      "name": "Probes"
+    },
+    {
+      "description": "SDK target discovery and binding status.",
+      "name": "Probe reports"
+    },
+    {
       "description": "The organization's append-only audit trail — allowed and denied actions performed through the dashboard, the public API, MCP, and any linked chat platform, attributed to the user, API key, or agent that performed them, with before/after diffs for updates. Reading it requires organization-administrator access (or the `audit_log:read` scope for API keys).",
       "name": "Audit Log"
     },

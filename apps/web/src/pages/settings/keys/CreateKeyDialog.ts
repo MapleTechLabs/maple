@@ -33,6 +33,10 @@ export const CreateKeyDialogDef = Html.component({
 type Impl = Parameters<typeof CreateKeyDialogDef.make>[0]
 
 const update: Impl["update"] = {
+	ChangedProbeScope: ($, { field, value }) =>
+		$.evolve({ [field]: Field.changedValue($.model[field], value) }),
+	FocusedProbeScope: ($, { field }) => $.evolve({ [field]: Field.focusedControl($.model[field]) }),
+	BlurredProbeScope: ($, { field }) => $.evolve({ [field]: Field.blurredControl($.model[field]) }),
 	ChangedName: ($, { value }) => $.evolve({ name: Field.changedValue($.model.name, value) }),
 	FocusedName: ($) => $.evolve({ name: Field.focusedControl($.model.name) }),
 	BlurredName: ($) => $.evolve({ name: Field.blurredControl($.model.name) }),

@@ -13,15 +13,16 @@ import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type:
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import { WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
-import { describeWithChdb } from "./libchdb-test-support"
+import { describeWithChdb, recentChdbDay } from "./libchdb-test-support"
 import { run } from "./funnel-scenarios-support"
 
 const ORG = "org_cookieless"
-const PARAMS = { orgId: ORG, startTime: "2026-12-01 00:00:00", endTime: "2026-12-01 23:59:59" }
+const { day, startTime } = recentChdbDay()
+const PARAMS = { orgId: ORG, startTime, endTime: `${day} 23:59:59` }
 
 const quote = (value: string) => `'${value}'`
 const at = (hour: number, minute: number) =>
-	`2026-12-01 ${Str.padStart(2, "0")(String(hour))}:${Str.padStart(2, "0")(String(minute))}:00.000`
+	`${day} ${Str.padStart(2, "0")(String(hour))}:${Str.padStart(2, "0")(String(minute))}:00.000`
 
 interface SessionRow {
 	readonly org?: string

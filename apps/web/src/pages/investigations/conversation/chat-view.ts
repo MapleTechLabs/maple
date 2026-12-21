@@ -247,46 +247,58 @@ const SuggestionPills = <M>(
 		),
 	)
 
+const FOOTER_COLUMN = "mx-auto w-full max-w-3xl shrink-0 px-4"
+
 /** The thread with its composer below it (left out when read-only or the viewer cannot reply). */
 export const ChatView = <M>(h: Html.H<M>, model: ChatModel, options: ChatViewOptions<M>) => {
 	const loading = isLoading(model)
 	const gate = options.aiCardGate
+	const canReply = model.readOnly === null && options.canReply !== false
 	return VStack(h, { className: "h-full min-h-0" }).children(
 		Transcript(h, transcriptHostOf(h, model, options), model.messages, () =>
 			emptyStateOf(h, model, options),
 		),
-		model.readOnly !== null || options.canReply === false
+		model.historyError !== null && (model.messages.length > 0 || options.fallback !== undefined)
+			? h.div.class(FOOTER_COLUMN).children(
+					FailureNotice(h, {
+						text: [
+							canReply && gate === undefined
+								? "Couldn't load the latest messages. Refresh this conversation to reply."
+								: "Couldn't load the latest messages.",
+						],
+						actionLabel: "Refresh",
+						onAction: options.onChat(ChatMessage.ClickedRetryHistory()),
+					}),
+				)
+			: null,
+		!canReply
 			? null
-			: h.div
-					.class(
-						"mx-auto w-full max-w-3xl shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]",
-					)
-					.children(
-						gate === undefined &&
-							model.historyReady &&
-							model.messages.length === 0 &&
-							options.suggestions !== undefined
-							? SuggestionPills(h, options.suggestions, options.onChat)
-							: null,
-						// Their retry and continue would send a turn; the gate notice says why not.
-						gate === undefined ? notices(h, model, options) : [],
-						gate !== undefined
-							? AiCardNotice(h, gate, { size: "sm" })
-							: ChatComposer(h, {
-									key: `composer-${options.textareaId}`,
-									props: {
-										textareaId: options.textareaId,
-										placeholder: options.placeholder,
-										status: model.status,
-										canStop: loading,
-										canSend: model.historyReady,
-									},
-									onEmit: {
-										Submitted: ({ text }) =>
-											options.onChat(ChatMessage.SubmittedComposer({ text })),
-										Stopped: () => options.onChat(ChatMessage.ClickedStop()),
-									},
-								}),
-					),
+			: h.div.class(`${FOOTER_COLUMN} pb-[max(1rem,env(safe-area-inset-bottom))]`).children(
+					gate === undefined &&
+						model.historyReady &&
+						model.messages.length === 0 &&
+						options.suggestions !== undefined
+						? SuggestionPills(h, options.suggestions, options.onChat)
+						: null,
+					// Their retry and continue would send a turn; the gate notice says why not.
+					gate === undefined ? notices(h, model, options) : [],
+					gate !== undefined
+						? AiCardNotice(h, gate, { size: "sm" })
+						: ChatComposer(h, {
+								key: `composer-${options.textareaId}`,
+								props: {
+									textareaId: options.textareaId,
+									placeholder: options.placeholder,
+									status: model.status,
+									canStop: loading,
+									canSend: model.historyReady,
+								},
+								onEmit: {
+									Submitted: ({ text }) =>
+										options.onChat(ChatMessage.SubmittedComposer({ text })),
+									Stopped: () => options.onChat(ChatMessage.ClickedStop()),
+								},
+							}),
+				),
 	)
 }

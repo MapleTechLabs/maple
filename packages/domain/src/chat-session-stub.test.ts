@@ -15,6 +15,7 @@ const rpcFailingWith = (cause: Error) => {
 	const rpc: ChatSessionRpc<unknown> = {
 		cursor: failing,
 		running: failing,
+		historySnapshot: failing,
 		history: failing,
 		since: failing,
 		subscribe: failing,

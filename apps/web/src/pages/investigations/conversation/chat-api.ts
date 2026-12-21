@@ -3,6 +3,7 @@ import {
 	type ChatEvent,
 	ChatSendResponse,
 	decodeChatEvent,
+	endsChatStream,
 } from "@maple/domain/chat-session"
 import { apiBaseUrl } from "../../../platform/api-base-url"
 import {
@@ -19,7 +20,6 @@ import {
 } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { MapleSyncHttpClient } from "../../../platform/api-clients"
-import { taskOf } from "./fold"
 
 // The chat transport: Maple's durable chat session at
 // `/api/chat/sessions/<orgId>:inv-<investigation id>`. Raw routes, so plain requests with the session bearer.
@@ -99,12 +99,19 @@ export const postMessage = (sessionId: string, text: string) =>
 		return yield* HttpClientResponse.schemaBodyJson(ChatSendResponse)(response)
 	}).pipe(failWith("Couldn't send message."))
 
-/** `POST .../abort`: best effort, the turn settles on its own if it never lands. */
-export const abortTurn = (sessionId: string) =>
+/** The session compares this assistant ID to its current claim before stopping a capture. */
+export const abortTurn = (sessionId: string, messageId: string | null) =>
 	Effect.gen(function* () {
 		const client = yield* MapleSyncHttpClient
-		yield* client.execute(HttpClientRequest.post(sessionUrl(sessionId, "/abort")))
-	}).pipe(Effect.ignore)
+		const path = messageId === null ? "/abort" : `/abort?messageId=${encodeURIComponent(messageId)}`
+		const response = yield* client.execute(HttpClientRequest.post(sessionUrl(sessionId, path)))
+		if (response.status === 403)
+			return yield* new ChatRequestError({ message: "You don't have permission to stop this turn." })
+		if (response.status === 409)
+			return yield* new ChatRequestError({ message: "The active turn changed. No stop was applied." })
+		if (response.status < 200 || response.status >= 300)
+			return yield* new ChatRequestError({ message: "Couldn't stop this turn." })
+	}).pipe(failWith("Couldn't stop this turn."))
 
 /** Consecutive-failure budget for a dropped events stream before it surfaces an error. */
 const MAX_STREAM_RETRIES = 3
@@ -127,9 +134,6 @@ const frameData = (frame: string): Option.Option<string> => {
 export type TailOutput =
 	| { readonly _tag: "Events"; readonly events: ReadonlyArray<ChatEvent> }
 	| { readonly _tag: "Failed"; readonly message: string }
-
-const isTopLevelTurnEnd = (event: ChatEvent): boolean =>
-	event.type === "turn-end" && taskOf(event) === undefined
 
 /**
  * `GET .../events?cursor=`, read as SSE frames until the top-level `turn-end`. A clean EOF without
@@ -201,9 +205,7 @@ export const tailEvents = (
 							),
 							Stream.filter((events) => events.length > 0),
 							Stream.mapEffect((events) => {
-								const endIndex = Arr.findFirstIndex(events, (event) =>
-									isTopLevelTurnEnd(event),
-								)
+								const endIndex = Arr.findFirstIndex(events, endsChatStream)
 								const kept = Option.match(endIndex, {
 									onNone: () => events,
 									onSome: (end) => events.slice(0, Num.increment(end)),
@@ -248,4 +250,4 @@ export const tailEvents = (
 		}),
 	)
 
-const isEndBatch = (events: ReadonlyArray<ChatEvent>): boolean => Arr.some(events, isTopLevelTurnEnd)
+const isEndBatch = (events: ReadonlyArray<ChatEvent>): boolean => Arr.some(events, endsChatStream)

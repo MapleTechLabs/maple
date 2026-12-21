@@ -55,6 +55,7 @@ import {
 	decidedBy,
 	decodeChatEventPayload,
 	encodeChatEventPayload,
+	endsChatStream,
 	type ChatEvent,
 	type ChatEventInput,
 	type ChatMessage,
@@ -65,7 +66,13 @@ import {
 	chatSessionKind,
 	orgIdFromChatSessionId,
 } from "@maple/domain/chat-session"
-import { type ChatAbortReason, type ChatSessionRpc, isChatAbortReason } from "@maple/domain/chat-session-stub"
+import { InvestigationProbe } from "@maple/domain/http/probes"
+import {
+	type ChatAbortReason,
+	type ChatAbortTarget,
+	type ChatSessionRpc,
+	isChatAbortReason,
+} from "@maple/domain/chat-session-stub"
 import { type ChatSessionNamespace, ChatSessionObject } from "@maple/backend-platform/chat-sessions"
 import type { ChatTranscript } from "@maple/domain/chat-transcript"
 import type { AppliedProposal, ApplyChatProposalInput } from "./apply-proposal"
@@ -220,7 +227,7 @@ const TURN_SETTLING = "Maple was restarted mid-review too often and is posting w
 /** How a conversation turn ended: its one `turn-end`, without the message it lands on. */
 export type TurnEnding = Omit<
 	Extract<ChatEventInput, { readonly type: "turn-end" }>,
-	"type" | "messageId" | "task"
+	"type" | "messageId" | "task" | "nextMessageId"
 >
 
 const TURN_FAILED: TurnEnding = { reason: "error", error: CHAT_TURN_FAILED }
@@ -251,6 +258,7 @@ type SlotChange =
 			readonly resumes: number
 			/** What the dead attempt's message is closed with. */
 			readonly notice: string
+			readonly continueStream?: true
 	  }
 
 /**
@@ -258,6 +266,13 @@ type SlotChange =
  * session row, decoded back through the same schemas that describe it on the wire.
  */
 const TurnInput = Schema.Struct({
+	probe: Schema.optionalKey(
+		Schema.Struct({
+			...InvestigationProbe.fields,
+			revision: Schema.Int,
+			expires_at_ms: Schema.Int,
+		}),
+	),
 	sessionId: Schema.String,
 	userMessageId: Schema.String,
 	text: Schema.String,
@@ -273,7 +288,7 @@ const encodeTurnOrigin = Schema.encodeSync(ChatTurnOriginSchema)
 const encodeTurnInput = Schema.encodeSync(Schema.fromJsonString(TurnInput))
 
 /**
- * Only an autonomous review is started again. Its kickoff is self-contained and its row guards
+ * Only an autonomous review restarts its original kickoff. Its row guards
  * against a second report; a person's chat turn is theirs to retry, and an investigation already
  * has its own abandoned-run sweep.
  */
@@ -382,7 +397,9 @@ export class ChatSession {
 	 * says its fiber still exists — an evicted object comes back with the claim and without the turn.
 	 * Its controller is how an abort interrupts the fiber instead of waiting for its next event.
 	 */
-	private liveTurn: { readonly messageId: string; readonly controller: AbortController } | undefined
+	private liveTurn:
+		| { readonly messageId: string; readonly controller: AbortController; assessingProbe?: boolean }
+		| undefined
 
 	/**
 	 * Proposals this activation is part-way through settling.
@@ -393,6 +410,8 @@ export class ChatSession {
 	 * and costs at most a tool run the reader asked for twice.
 	 */
 	private readonly settling = new Set<string>()
+	// Reserve the next turn while the approved activation is being published.
+	private startingProbe = false
 
 	/** Set by {@link erase}: the tables are gone, so a turn still draining must not write. */
 	private erased = false
@@ -498,6 +517,7 @@ export class ChatSession {
 					messageId: change.from,
 					reason: "error",
 					error: change.notice,
+					...(change.continueStream ? { nextMessageId: change.to } : undefined),
 				})
 				this.sql.exec(
 					"UPDATE session SET running_since = ?, running_message_id = ?, running_resumes = ? WHERE id = 1",
@@ -625,11 +645,7 @@ export class ChatSession {
 				const seen = appends()
 				const events = since(position)
 				yield* Effect.forEach(events, (event) => write(frameChatEvent(event)), { discard: true })
-				// Only the *conversation's* turn ending closes the stream. A sub-agent's `turn-end`
-				// is tagged with `task` and merely closes its card — treating it as terminal would
-				// cut the connection the moment the first delegated search finished, and the rest of
-				// the parent's answer would only arrive on the client's next reconnect.
-				if (Arr.some(events, (event) => event.type === "turn-end" && event.task === undefined)) return
+				if (Arr.some(events, endsChatStream)) return
 				const nextPosition = events.at(-1)?.seq ?? position
 				// A full page means more rows may already be waiting in SQLite: drain the next page
 				// immediately rather than waiting for a new append.
@@ -682,7 +698,7 @@ export class ChatSession {
 				readonly duplicate?: boolean
 		  }
 		| undefined {
-		if (!tenantOwnsSession(input)) return undefined
+		if (this.startingProbe || !tenantOwnsSession(input)) return undefined
 		// The origin decides what the turn may reach, so it is held to its schema here, whoever
 		// called: one that does not decode starts nothing, and unknown keys do not travel on.
 		const origin = Option.map(decodeTurnOrigin(input.origin), encodeTurnOrigin)
@@ -799,6 +815,18 @@ export class ChatSession {
 		// Two clicks on one control: the durable half catches the second once the first has written
 		// its result, and the in-memory half catches it while the first is still running the tool.
 		if (proposal.settled || this.settling.has(input.toolCallId)) return Effect.succeed("settled")
+		const probeApproval = input.decision === "approve" && proposal.name === "investigate_probe"
+		if (probeApproval) {
+			if (
+				!("tenant" in input) ||
+				!tenantOwnsSession(input) ||
+				chatSessionKind(input.sessionId).mode !== "investigate"
+			)
+				return Effect.succeed("unknown")
+			this.expireStale({ sessionId: input.sessionId, origin: input.approver })
+			if (this.startingProbe || this.slot()._tag !== "Idle") return Effect.succeed("busy")
+			this.startingProbe = true
+		}
 		this.settling.add(input.toolCallId)
 		// Only an explicit approve runs the tool. This arrives undecoded over RPC from other
 		// Workers, so a skewed or malformed decision declines rather than approving.
@@ -806,24 +834,89 @@ export class ChatSession {
 			input.decision === "approve"
 				? this.applyProposal(input, proposal)
 				: Effect.succeed({
-						output: `Declined ${decidedBy(input.approver)}. The tool did not run.`,
+						output:
+							proposal.name === "investigate_probe"
+								? `Declined ${decidedBy(input.approver)}. This decision did not start a capture.`
+								: `Declined ${decidedBy(input.approver)}. The tool did not run.`,
 						isError: true,
 					})
-		return decided.pipe(
-			Effect.map((result): ChatProposalOutcome => {
-				this.append({
-					type: "tool-result",
-					// The assistant message that issued the proposal: the transcript fold opens a message
-					// by id and only then finds the call in it, so anything else leaves the proposal open.
-					messageId: proposal.messageId,
-					callId: input.toolCallId,
-					output: result.output,
-					...(result.isError ? { isError: true } : undefined),
-				})
-				this.persistHistorySnapshot()
-				return "decided"
-			}),
-			Effect.ensuring(Effect.sync(() => this.settling.delete(input.toolCallId))),
+		let claimed: string | undefined
+		let controllerStarted = false
+		const record = (result: AppliedProposal): ChatProposalOutcome => {
+			// Leave an uncertain approval open. Retrying uses the same durable approval ID.
+			if (probeApproval && result.unconfirmed) return "unconfirmed"
+			this.append({
+				type: "tool-result",
+				// The assistant message that issued the proposal: the transcript fold opens a message
+				// by id and only then finds the call in it, so anything else leaves the proposal open.
+				messageId: proposal.messageId,
+				callId: input.toolCallId,
+				output: result.output,
+				...(result.isError ? { isError: true } : undefined),
+			})
+			this.persistHistorySnapshot()
+			if (probeApproval && "tenant" in input && !result.isError && result.probe !== undefined) {
+				// No synthetic user message. The recorded decision authorizes this exact revision.
+				const messageId = SecureRandom.uuidV4Unsafe()
+				const turn: TurnInput = {
+					sessionId: input.sessionId,
+					tenant: input.tenant,
+					origin: input.approver,
+					userMessageId: input.toolCallId,
+					probe: result.probe,
+					text: "",
+					startedAt: DateTime.nowUnsafe().epochMilliseconds,
+				}
+				if (this.transition({ _tag: "Begin", messageId, input: turn })) {
+					claimed = messageId
+					this.append({ type: "turn-start", messageId })
+					this.startTurn(messageId, turn)
+					controllerStarted = true
+				}
+			}
+			return "decided"
+		}
+		// Publication precedes the first durable write. Until the runner owns
+		// cleanup, compensate even for a failed INSERT or an interrupted handoff.
+		const settle = probeApproval
+			? Effect.acquireUseRelease(
+					decided,
+					(result) =>
+						Effect.sync(() => record(result)).pipe(
+							// No runner will release a claim left behind by a failed start.
+							// The outer release still compensates if closing the turn fails.
+							Effect.tapCause(() =>
+								Effect.sync(() => {
+									if (claimed && !controllerStarted) this.endTurn(claimed, TURN_FAILED)
+								}),
+							),
+						),
+					(result) => {
+						if (controllerStarted || result.isError || !result.probe) return Effect.void
+						const { service, environment, revision } = result.probe
+						return this.applyProposal(input, {
+							...proposal,
+							name: "stop_probe",
+							input: { service, environment, revision },
+						}).pipe(
+							Effect.flatMap((stop) =>
+								stop.isError
+									? Effect.logWarning(
+											"[chat.approval] Could not stop an unclaimed probe",
+										).pipe(Effect.annotateLogs({ revision }))
+									: Effect.void,
+							),
+						)
+					},
+				)
+			: Effect.map(decided, record)
+		return settle.pipe(
+			Effect.ensuring(
+				Effect.sync(() => {
+					this.settling.delete(input.toolCallId)
+					if (probeApproval) this.startingProbe = false
+				}),
+			),
 		)
 	}
 
@@ -862,7 +955,13 @@ export class ChatSession {
 		}).pipe(
 			Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
 				Effect.logError("[chat.approval] Failed to apply a proposal", error.cause).pipe(
-					Effect.as({ output: PROPOSAL_FAILED, isError: true }),
+					Effect.as({
+						output: PROPOSAL_FAILED,
+						isError: true,
+						...(proposal.name === "investigate_probe"
+							? { unconfirmed: true as const }
+							: undefined),
+					}),
 				),
 			),
 		)
@@ -875,6 +974,12 @@ export class ChatSession {
 	holdsTurn(messageId: string): boolean {
 		const slot = this.slot()
 		return slot._tag === "Held" && slot.messageId === messageId
+	}
+
+	// Only the live runner knows when cleanup has finished. Recovery starts
+	// with verification again, so this permission change must not be durable.
+	beginProbeAssessment(messageId: string): void {
+		if (this.liveTurn?.messageId === messageId) this.liveTurn.assessingProbe = true
 	}
 
 	/**
@@ -896,9 +1001,24 @@ export class ChatSession {
 	 * Taking the message id from the session rather than the caller is what makes the emitted
 	 * `turn-end` land on the assistant message the client is rendering.
 	 */
-	abort(reason?: ChatAbortReason): void {
-		// Over RPC from another Worker, so not trusted to be one of ours.
-		this.transition({ _tag: "Abort", reason: isChatAbortReason(reason) ? reason : "user" })
+	abort(reason?: ChatAbortReason, target?: ChatAbortTarget): void | "forbidden" | "stale" {
+		const cause = isChatAbortReason(reason) ? reason : "user"
+		if (cause === "user") {
+			// Compare against the durable claim in the same synchronous step as
+			// release. A delayed click cannot interrupt a later probe or its restart.
+			const row = this.sessionRow()
+			if (row.running !== 1) return
+			if (target?.messageId != null && target.messageId !== row.running_message_id) return "stale"
+			const turn = decodeTurnInput(row.running_input)
+			if (Option.isNone(turn)) return "stale"
+			if (turn.value.probe) {
+				const assessing =
+					this.liveTurn?.messageId === row.running_message_id && this.liveTurn?.assessingProbe
+				if (!assessing && target?.mayStopProbe !== true) return "forbidden"
+				if (!target?.messageId) return "stale"
+			}
+		}
+		this.transition({ _tag: "Abort", reason: cause })
 	}
 
 	/**
@@ -955,8 +1075,8 @@ export class ChatSession {
 	/**
 	 * The object came back holding a claim whose fiber is gone — almost always a deploy.
 	 *
-	 * An autonomous review is started again under a new turn id, from the kickoff `beginTurn`
-	 * stored, up to {@link MAX_TURN_RESUMES} times. Past that, or for any other turn, the slot is
+	 * A probe resumes verification for its saved revision. An autonomous review restarts its kickoff.
+	 * Both are limited to {@link MAX_TURN_RESUMES} retries. Otherwise the slot is
 	 * released; a review or a pull request reply is also told it failed, since nothing else would
 	 * move its row off `running`, its check run off in-progress, or tell the pull request.
 	 */
@@ -964,6 +1084,24 @@ export class ChatSession {
 		const row = this.sessionRow()
 		const turn = row.running_input === null ? Option.none() : decodeTurnInput(row.running_input)
 		const resumes = row.running_resumes ?? 0
+		if (Option.isSome(turn) && turn.value.probe && resumes < MAX_TURN_RESUMES) {
+			// Resume evidence collection only. Never re-run the approved mutation.
+			const turnId = SecureRandom.uuidV4Unsafe()
+			if (
+				this.transition({
+					_tag: "Resume",
+					from: messageId,
+					to: turnId,
+					resumes: Num.increment(resumes),
+					notice: "The session restarted. Resuming verification of the approved probe.",
+					continueStream: true,
+				})
+			) {
+				this.append({ type: "turn-start", messageId: turnId })
+				this.startTurn(turnId, turn.value)
+			}
+			return
+		}
 		if (Option.isSome(turn) && resumable(turn.value) && resumes <= MAX_TURN_RESUMES) {
 			// Attempts left: start the review again. Spent: one more run, with the slot and heartbeat
 			// held, files only what they found; if that run is reset too, the review is just failed.
@@ -1042,6 +1180,7 @@ export class ChatSession {
 			messageId,
 			tenant: turn.tenant,
 			origin: turn.origin,
+			...(turn.probe ? { probe: turn.probe } : undefined),
 			kickoff: {
 				userMessageId: turn.userMessageId,
 				...(turn.startedAt === undefined ? undefined : { startedAt: turn.startedAt }),
@@ -1296,6 +1435,12 @@ export const chatSessionRpc = (session: ChatSession) =>
 		cursor: () => Effect.sync(() => session.cursor()),
 		running: () => Effect.sync(() => session.running()),
 		history: () => Effect.sync(() => session.history()),
+		historySnapshot: () =>
+			Effect.sync(() => ({
+				messages: session.history(),
+				cursor: session.cursor(),
+				running: session.running(),
+			})),
 		since: (cursor) => Effect.sync(() => session.since(cursor)),
 		subscribe: (cursor) => Effect.sync(() => session.subscribe(cursor)),
 		append: (event) => Effect.sync(() => session.append(event)),
@@ -1313,7 +1458,7 @@ export const chatSessionRpc = (session: ChatSession) =>
 		holdsTurn: (messageId) => Effect.sync(() => session.holdsTurn(messageId)),
 		// A caller releasing a turn without saying how it ended is ending one that failed.
 		endTurn: (messageId) => Effect.sync(() => void session.endTurn(messageId, TURN_FAILED)),
-		abort: (reason) => Effect.sync(() => session.abort(reason)),
+		abort: (reason, target) => Effect.sync(() => session.abort(reason, target)),
 		// Over RPC like `beginTurn`: the object cannot read its own name, so the caller's id is checked.
 		erase: (input) =>
 			orgIdFromChatSessionId(input.sessionId) === input.orgId

@@ -73,6 +73,15 @@ test("chat conversation", () => {
 			]),
 		).model
 		expect.soft(streamed.status).toBe("streaming")
+		const stop = step(streamed, Message.ClickedStop())
+		expect(stop.commands[0]).toMatchObject({ args: { messageId: "msg_reply" } })
+		const refused = step(
+			stop.model,
+			Message.CompletedAbort({ generation: streamed.generation, error: "Not permitted" }),
+		)
+		expect(refused.toast).toEqual({ type: "error", title: "Not permitted" })
+		expect(refused.model.stream).toEqual(streamed.stream)
+		expect(refused.model.status).toBe("streaming")
 		expect
 			.soft(Arr.map(streamed.messages[1]?.parts ?? [], (part) => part._tag))
 			.toEqual(["dynamic-tool", "text"])
@@ -131,6 +140,96 @@ test("chat conversation", () => {
 		).model
 		expect.soft(lost.status).toBe("error")
 		expect.soft(lost.error).toBe("Lost connection to chat.")
+	}
+	{
+		// keeps the active stream between a superseded verification and its replacement
+		const running = step(ready(), history(1, 5, true)).model
+		const waiting = step(
+			running,
+			events(1, [
+				{ type: "turn-end", seq: 6, messageId: "old", reason: "error", nextMessageId: "resumed" },
+			]),
+		).model
+		expect(waiting.stream).toEqual(running.stream)
+		expect(waiting.status).toBe("streaming")
+		const done = step(
+			waiting,
+			events(1, [
+				{ type: "turn-start", seq: 7, messageId: "resumed" },
+				{ type: "text-delta", seq: 8, messageId: "resumed", text: "Evidence" },
+				{ type: "turn-end", seq: 9, messageId: "resumed", reason: "stop" },
+			]),
+		).model
+		expect(done.messages.at(-1)?.parts[0]).toMatchObject({ text: "Evidence", state: "done" })
+		expect(done.status).toBe("ready")
+		expect(done.stream).toBeNull()
+	}
+	{
+		// probe approval joins the session follow-up without posting a second message
+		const initial = step(ready(), history(ready().generation, 12, true)).model
+		const streaming = step(
+			initial,
+			events(initial.generation, [
+				{ type: "turn-start", seq: 13, messageId: "proposal" },
+				{
+					type: "tool-call",
+					seq: 14,
+					messageId: "proposal",
+					callId: "probe",
+					name: "investigate_probe",
+					input: {},
+					proposed: true,
+				},
+			]),
+		).model
+		const approve = (model: ChatModel) =>
+			step(
+				model,
+				Message.SucceededDecideApproval({
+					toolCallId: "probe",
+					tool: "investigate_probe",
+					decision: "approve",
+					isError: false,
+					content: "started",
+				}),
+			)
+		const applied = approve(streaming)
+		const disconnected = step(
+			streaming,
+			Message.FailedChatStream({ generation: streaming.generation, message: "Lost connection" }),
+		).model
+		expect(disconnected.error).toBe("Lost connection")
+		expect(approve(disconnected).model.error).toBeNull()
+		expect(applied.model.stream).toBeNull()
+		expect(step(applied.model, history(applied.model.generation, 15, false)).model.status).toBe("ready")
+		expect(names(applied.commands)).toEqual(["chat/LoadHistory"])
+		const failed = step(
+			applied.model,
+			Message.FailedLoadHistory({ generation: applied.model.generation, error: "Offline" }),
+		).model
+		expect(failed.historyError).toBe("Offline")
+		expect(failed.messages).toHaveLength(1)
+		const retry = step(failed, Message.ClickedRetryHistory())
+		expect(names(retry.commands)).toEqual(["chat/LoadHistory"])
+		expect(retry.model.historyError).toBeNull()
+		expect(step(retry.model, history(retry.model.generation, 16, true)).model.stream).toEqual({
+			generation: retry.model.generation,
+			cursor: 16,
+		})
+		const follow = step(applied.model, history(applied.model.generation, 15, true))
+		expect(follow.model.stream).toEqual({ generation: applied.model.generation, cursor: 15 })
+		expect(follow.model.status).toBe("streaming")
+		const denied = step(
+			ready(),
+			Message.SucceededDecideApproval({
+				toolCallId: "probe",
+				tool: "investigate_probe",
+				decision: "deny",
+				isError: true,
+				content: "declined",
+			}),
+		)
+		expect(denied.commands).toEqual([])
 	}
 	{
 		// approving a proposal applies it once and reports the outcome

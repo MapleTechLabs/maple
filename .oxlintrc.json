@@ -84,6 +84,16 @@
 		"require-yield": "off"
 	},
 	"overrides": [
+		// Only the probes /effect entry point requires its optional Effect peer.
+		// Keep the shared loader and OpenTelemetry runtime usable without Effect.
+		{
+			"files": ["packages/probes/src/{loader,poll,runtime,transform}.ts"],
+			"rules": {
+				"maple/no-native-date": "off",
+				"maple/no-native-math": "off",
+				"maple/no-native-arithmetic": "off"
+			}
+		},
 		// Benchmarks deliberately measure host operations. Tests can calculate expected values independently.
 		{
 			"files": ["**/bench/**", "**/bench-harness.ts"],
@@ -347,11 +357,16 @@
 			"rules": { "maple/no-date-parse": "off" }
 		},
 		// The rule points at an Effect primitive, so it only applies where Effect is on
-		// the dependency list. These ship to customers with no runtime deps at all
+		// the dependency list. These SDKs ship without Effect
 		// (`@maple/browser`, and `@maple/browser-session` and `@maple/sdk-core` bundled into
 		// it, are under a bundle-size budget), so `try`/`catch` is the only error handling they have.
 		{
-			"files": ["packages/browser/**", "packages/browser-session/**", "packages/sdk-core/**"],
+			"files": [
+				"packages/browser/**",
+				"packages/browser-session/**",
+				"packages/sdk-core/**",
+				"packages/probes/**"
+			],
 			"rules": {
 				"maple/no-try-catch": "off"
 			}

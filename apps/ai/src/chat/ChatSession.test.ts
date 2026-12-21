@@ -11,7 +11,7 @@ import { DateTime, Effect, Array as Arr, Option, String as Str } from "effect"
 import { encodeChatTurnTenant, type ChatTurnOrigin, type ChatTurnTenant } from "@maple/domain/chat-session"
 import { ChatSession, MAX_TURN_RESUMES, TURN_STALE_MS, chatSessionRpc } from "./ChatSession"
 import type { RunChatSessionTurnInput } from "./turn-runner"
-import { interruptOnAbort, makeTurnObservability } from "./turn-outcome"
+import { annotateConversationExit, interruptOnAbort, makeTurnObservability } from "./turn-outcome"
 import { makeRecordingTracer } from "@maple/backend-testing/recording-tracer"
 import { makeFakeDurableObjectState } from "../../test/chat/fake-do-state"
 
@@ -243,6 +243,129 @@ describe("ChatSession eviction recovery", () => {
 		return { session, state, runs }
 	}
 
+	it.each(["success", "assessment", "failed write", "failed turn-start"] as const)(
+		"hands off an approved revision or stops it on %s",
+		async (scenario) => {
+			const state = makeFakeDurableObjectState()
+			const probe = {
+				service: "api",
+				environment: "prod",
+				target: "charge",
+				parameter: "provider",
+				span_name: "payments.charge",
+				root_operation: "POST /checkout",
+				trace_id: "0123456789abcdef0123456789abcdef",
+				if_supported: "Check upstream latency",
+				if_refuted: "Review the retry policy",
+				question: "Which path is slower?",
+				revision: 7,
+				expires_at_ms: DateTime.nowUnsafe().epochMilliseconds + 60000,
+			}
+			const calls: Array<{ tool: string; input: unknown }> = []
+			const first = new ChatSession(
+				state,
+				{},
+				({ tool, input }) => {
+					calls.push({ tool, input })
+					return Effect.succeed({
+						output: "Applied",
+						isError: false,
+						...(tool === "investigate_probe" ? { probe } : undefined),
+					})
+				},
+				() => Effect.never,
+			)
+			first.append({ type: "turn-start", messageId: "a1" })
+			first.append({
+				type: "tool-call",
+				messageId: "a1",
+				callId: "p",
+				name: "investigate_probe",
+				input: probe,
+				proposed: true,
+			})
+			first.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+			const decision = {
+				sessionId: "org_test:inv-1",
+				toolCallId: "p",
+				decision: "approve",
+				approver: APP,
+				tenant: TENANT,
+			} as const
+			if (scenario === "failed write" || scenario === "failed turn-start") {
+				const append = first.append.bind(first)
+				const failure = scenario === "failed write" ? "tool-result" : "turn-start"
+				vi.spyOn(first, "append").mockImplementation((event) => {
+					if (event.type === failure) throw new Error("INSERT failed")
+					return append(event)
+				})
+				const exit = await Effect.runPromiseExit(first.settleProposal(decision))
+				assert.equal(exit._tag, "Failure")
+				assert.deepEqual(calls, [
+					{ tool: "investigate_probe", input: probe },
+					{
+						tool: "stop_probe",
+						input: { service: probe.service, environment: probe.environment, revision: 7 },
+					},
+				])
+				assert.isFalse(first.running())
+				if (scenario === "failed turn-start") {
+					assert.equal(await Effect.runPromise(first.settleProposal(decision)), "settled")
+					assert.isDefined(
+						first.beginTurn({
+							sessionId: decision.sessionId,
+							messageId: "next",
+							tenant: TENANT,
+							origin: APP,
+							text: "Continue",
+						}),
+					)
+				}
+				return
+			}
+			assert.equal(await Effect.runPromise(first.settleProposal(decision)), "decided")
+			assert.lengthOf(calls, 1)
+			const { cursor, messages, running } = await Effect.runPromise(
+				chatSessionRpc(first).historySnapshot(),
+			)
+			assert.isTrue(running)
+			assert.deepEqual(messages, first.history())
+			assert.equal(cursor, first.cursor())
+			const revived = recording(state)
+			revived.session.alarm()
+			assert.deepEqual(revived.runs[0]?.probe, probe)
+			const resumed = revived.runs[0]!.messageId
+			const [closed, started] = revived.session.since(cursor, 2)
+			assert.include(closed, { type: "turn-end", nextMessageId: resumed })
+			assert.include(started, { type: "turn-start", messageId: resumed })
+			assert.equal(revived.session.abort("user"), "forbidden")
+			assert.equal(
+				revived.session.abort("user", { messageId: resumed, mayStopProbe: false }),
+				"forbidden",
+			)
+			assert.equal(revived.session.abort("user", { messageId: null, mayStopProbe: true }), "stale")
+			assert.equal(
+				revived.session.abort("user", { messageId: messages.at(-1)!.id, mayStopProbe: true }),
+				"stale",
+			)
+			assert.isTrue(revived.session.holdsTurn(resumed))
+			if (scenario === "assessment") {
+				revived.session.beginProbeAssessment(messages.at(-1)!.id)
+				assert.equal(
+					revived.session.abort("user", { messageId: resumed, mayStopProbe: false }),
+					"forbidden",
+				)
+				revived.session.beginProbeAssessment(resumed)
+				assert.equal(revived.session.abort("user", { messageId: null, mayStopProbe: false }), "stale")
+				revived.session.abort("user", { messageId: resumed, mayStopProbe: false })
+			} else {
+				revived.session.abort("user", { messageId: resumed, mayStopProbe: true })
+			}
+			assert.isFalse(revived.session.running())
+			assert.equal(await Effect.runPromise(revived.session.settleProposal(decision)), "settled")
+		},
+	)
+
 	const beginReview = (session: ChatSession) =>
 		session.beginTurn({
 			sessionId: REVIEW_SESSION,
@@ -366,6 +489,27 @@ describe("ChatSession eviction recovery", () => {
 })
 
 describe("ChatSession abort interrupts the running turn", () => {
+	it.each([
+		{ phase: "collecting probe evidence", recordedTerminal: false, compactions: undefined },
+		{ phase: "assessing probe evidence", recordedTerminal: false, compactions: 1 },
+		{ phase: "after the terminal event", recordedTerminal: true, compactions: 1 },
+	])("records the outcome when the claim is released $phase", async ({ recordedTerminal, compactions }) => {
+		const { spans, tracer } = makeRecordingTracer()
+		const observation = makeTurnObservability()
+		if (recordedTerminal) observation.outcome = "stop"
+		if (compactions !== undefined) observation.compactions = compactions
+		await Effect.runPromise(
+			annotateConversationExit(observation, AbortSignal.abort("user"), {
+				recordedTerminal,
+				holdsTurn: () => false,
+			}).pipe(Effect.withSpan("chat.turn"), Effect.withTracer(tracer)),
+		)
+		const attributes = spans[0]?.attributes
+		assert.strictEqual(attributes?.get("maple.chat.outcome"), recordedTerminal ? "stop" : "aborted")
+		assert.strictEqual(attributes?.get("maple.chat.abort_reason"), recordedTerminal ? undefined : "user")
+		assert.strictEqual(attributes?.get("maple.chat.compactions"), compactions)
+	})
+
 	const recording = (state = makeFakeDurableObjectState()) => {
 		const runs: Array<RunChatSessionTurnInput> = []
 		const session = new ChatSession(state, {}, undefined, (input) =>

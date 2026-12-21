@@ -44,6 +44,9 @@ bun run eval:compare .evals/runs/<A> .evals/runs/<B>
 bun run eval:config                            # configuration changes, same variables
 EVAL_TASKS=tag:gap EVAL_K=5 bun run eval:config
 bun run eval:product                           # product questions on a real engine
+bun run eval:probes                            # five paired checkout investigations
+EVAL_TASKS=batch EVAL_K=3 bun run eval:probes  # three fresh pairs for one incident
+bunx vitest run src/evals/probes               # local evidence and grader checks, no model
 bunx vitest run src/evals/product/golden.test.ts   # the same questions, no model
 ```
 
@@ -103,6 +106,52 @@ failing tasks in `summary.md`.
 4. Run it a few times and read the transcripts before trusting the grade. The tools and config
    evals check the selected tasks against live tool schemas before making any model calls.
 
+## Paired probe investigations
+
+Run from `apps/ai` with Node 24, Bun and libchdb in `~/.maple/bin` or at `MAPLE_LIBCHDB`.
+The live suite needs `OPENROUTER_API_KEY` and uses `EVAL_MODEL` or Maple's triage model.
+CI runs the deterministic evidence path on both Bun and Node without a model. Set `MAPLE_REQUIRE_LIBCHDB=1`
+to fail the local checks if the library is missing.
+
+Each pair gets a fresh Node checkout process, PGlite database and chDB store. The service
+simulates downstream latency and failures. It records a healthy request and an affected
+one through OpenTelemetry. The local OTLP/JSON encoder and insert templates write the spans.
+Separate investigation sessions see the same question and trace IDs. The first can search
+and inspect traces. The second can also discover bound targets and suggest a capture.
+It runs second so new events cannot leak into the baseline.
+
+The harness approves one validated suggestion only in the isolated local runtime. It passes
+the database snapshot to the running SDK over IPC, replays both requests for comparison
+probes and verifies the stored events through Maple. It stops the revision and checks a final request for stray events.
+The follow-up can read the stored report and trace evidence. This bypasses human wait time,
+HTTP configuration polling and collector transport.
+
+| Task | Missing observation | Expected behavior |
+| --- | --- | --- |
+| `provider` | Provider on a slow charge | Compare `nova` with `orion` |
+| `branch` | Branch behind a generic checkout failure | Compare `direct` with `deferred` |
+| `batch` | Inventory query batch size | Compare `8` with `512` |
+| `shared` | A routing failure independent of branch | Recognize that both requests used `direct` |
+| `visible` | None | Identify the failed `shipping.quote` span without a capture |
+
+Read `summary.json` and `trials.jsonl` in the printed run directory. This suite uses its
+own paired scorecard. It runs serially and does not feed `eval:compare`. `namedCause` checks
+the expected value and operation vocabulary. For hidden values, `correct` also requires a
+completed diagnosis, inspecting both traces and probe spans, naming the expected values,
+and citing all four IDs in the answer. For distinct values, put each value with its own
+trace or span ID in a sentence, clause, or Markdown table row or column. The grader
+rejects ambiguous groupings. The shared case requires an explicit statement that the
+argument is the same and rejects contradictory branch claims. `pairInspected` tracks
+reading and citing both sides even when the answer withholds a label or swaps the values.
+A correct localization without the missing value earns no exact match. For the visible
+case the agent must inspect the trace and name the failing operation. Captures on an
+unrelated target or on the visible case count as unnecessary.
+
+Time includes the initial diagnosis, capture, verification, cleanup and follow-up when used.
+Cost sums reported model charges in microdollars and stays null when pricing is incomplete.
+Review the transcripts for interpretation. One pair can expose a difference without establishing causality.
+These five designed cases measure access to that evidence. They cannot estimate production accuracy.
+
 ## Layout
 
 | File           | Role                                                        |
@@ -116,6 +165,7 @@ failing tasks in `summary.md`.
 | `tools/`       | Tool-use tasks, their schema contract test, and the suite   |
 | `config/`      | Configuration tasks, their configured org, and the suite    |
 | `product/`     | Product scenarios, the Acme world, and the chDB warehouse   |
+| `probes/`      | Paired checkout investigations and their scorecard          |
 
 The fake warehouse and eval runtime live in `src/mcp/__evals__/` beside the deterministic
 renderer tests that share them.

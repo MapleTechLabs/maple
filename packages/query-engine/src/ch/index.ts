@@ -35,6 +35,7 @@ export * from "./pipe-rows"
 
 // Pre-built query templates, one module per surface.
 export * from "./queries/traces"
+export * from "./queries/probes"
 export * from "./queries/attribute-keys"
 export * from "./queries/metrics"
 export * from "./queries/promql"
