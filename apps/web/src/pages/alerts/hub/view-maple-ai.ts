@@ -280,7 +280,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 									}),
 							),
 							Typography(h, { size: "sm", tone: "muted", as: "p", className: "max-w-2xl" }).children(
-								"Autonomously scores every service every minute against learned baselines — catching real outages and filtering noisy spikes before paging.",
+								"Auto-detects outages, error spikes, and slowdowns across every service and alerts you when something goes wrong in production — filtering out noise before it wakes you.",
 							),
 						),
 					),
@@ -292,7 +292,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 							href: smartAlertsHref(),
 						},
 						[
-							routing.isShadowOnly ? "Enable paging" : "Configure & decision log",
+							routing.isShadowOnly ? "Enable alerting" : "Configure & decision log",
 							Icon(h, "ArrowRightIcon", { size: 13 }),
 						],
 					),
@@ -346,7 +346,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 												"Shadow mode",
 											),
 											Typography(h, { size: "xs", tone: "muted" }).children(
-												"Recording decisions only — connect Slack or PagerDuty to page.",
+												"Recording decisions only — connect a destination to receive alerts.",
 											),
 										)
 									: VStack(h, { gap: "1.5" }).children(
@@ -447,12 +447,12 @@ export const MapleAiInboxStrip = <M>(h: Html.H<M>, s: HubState) => {
 						truncate: true,
 					}).children(
 						routing.isShadowOnly
-							? "Recording only — add a destination to start paging"
+							? "Recording only — add a destination to start alerting"
 							: routing.text,
 					),
 				),
 				TextLink(h, { href: smartAlertsHref(), size: "xs", tone: "foreground", isPrimaryOnHover: true }).children(
-					routing.isShadowOnly ? "Enable paging →" : "Decision log & settings →",
+					routing.isShadowOnly ? "Enable alerting →" : "Decision log & settings →",
 				),
 			),
 		)

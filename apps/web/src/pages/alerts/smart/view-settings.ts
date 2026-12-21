@@ -297,7 +297,7 @@ const NoDestinations = (h: H, form: SettingsForm) =>
 				Typography(h, { size: "sm", tone: "muted", as: "p", className: "font-prose" }).children(
 					form.access === "read"
 						? "Maple AI Alerts sends to the destinations your alert rules use, and none exist yet."
-						: "Connect Slack, Discord, PagerDuty, email, or a webhook right here — Maple AI Alerts will start paging it immediately.",
+						: "Connect Slack, Discord, PagerDuty, email, or a webhook right here so Maple can alert you automatically when something goes wrong in production.",
 				),
 			),
 		form.access === "manage" &&

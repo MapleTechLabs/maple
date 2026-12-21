@@ -169,8 +169,8 @@ const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean)
 	const serviceCount = findings?.serviceCount ?? 0
 	const description =
 		serviceCount > 0
-			? `Learning normal baselines across your ${serviceCount} reporting ${serviceCount === 1 ? "service" : "services"} now — connect Slack or PagerDuty so Maple pages you automatically when something breaks.`
-			: "Automatically learns baselines for every service once data arrives — connect Slack or PagerDuty so Maple pages you without writing threshold rules."
+			? `Auto-detects issues across your ${serviceCount} ${serviceCount === 1 ? "service" : "services"} and alerts you the moment something goes wrong in production — no rules to configure.`
+			: "Auto-detects issues across every service and alerts you the moment something goes wrong in production — no rules to configure."
 	return h.div
 		.class("relative overflow-hidden rounded-lg border border-primary-a4 bg-card p-4 sm:p-5")
 		.children(
@@ -213,7 +213,7 @@ const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean)
 				LinkButton(
 					h,
 					{ size: "sm", variant: "default", href: hrefOf(AppRoute.SmartAlerts({ search: {} })) },
-					["Enable paging", Icon(h, "ArrowRightIcon", { size: 13 })],
+					["Enable alerting", Icon(h, "ArrowRightIcon", { size: 13 })],
 				),
 			),
 		)

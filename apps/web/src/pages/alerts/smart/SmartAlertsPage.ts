@@ -277,7 +277,7 @@ const settingsStateOf = (
 const HEADER = {
 	title: "Maple AI Alerts",
 	description:
-		"Maple scores every service every minute against learned baselines, opening incidents and paging when something genuinely breaks. Choose where pages and warnings go; with no destination it records decisions only.",
+		"Auto-detects issues across every service and alerts you when something goes wrong in production. Choose where urgent pages and warnings go; with no destination it records decisions only.",
 	gap: "lg",
 } as const
 
