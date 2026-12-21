@@ -11,7 +11,7 @@ export const skeletonListGapStyles = {
 // compositor — animating background-position on a `fixed`-attachment gradient
 // repaints every skeleton per frame and visibly lags busy loading screens.
 export const skeletonStyles =
-	"relative isolate overflow-hidden rounded-sm bg-muted before:absolute before:inset-0 before:animate-skeleton before:[background:linear-gradient(120deg,transparent_40%,var(--skeleton-highlight),transparent_60%)] [--skeleton-highlight:--alpha(var(--color-white)/64%)] dark:[--skeleton-highlight:--alpha(var(--color-white)/4%)] motion-reduce:before:animate-none"
+	"relative isolate overflow-hidden rounded-sm bg-muted before:absolute before:inset-0 before:animate-skeleton before:[background:linear-gradient(120deg,transparent_40%,var(--skeleton-highlight),transparent_60%)] [--skeleton-highlight:--alpha(var(--color-white)/64%)] dark:[--skeleton-highlight:--alpha(var(--color-white)/4%)] motion-reduce:before:animate-none motion-reduce:before:hidden"
 
 export const skeletonListRowDefaultStyles = "h-8"
 

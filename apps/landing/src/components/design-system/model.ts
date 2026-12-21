@@ -10,6 +10,7 @@ export const State = Schema.Struct({
 })
 export const Msg = UiSchema.TaggedEnum({
 	Toggle: {},
+	SetChecked: { checked: Schema.Boolean },
 	SetAll: { selected: Schema.Boolean },
 	Pick: { name: Schema.String, value: Schema.String },
 	Change: { value: Schema.String },

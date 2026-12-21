@@ -1,7 +1,7 @@
 import { variants } from "@maple/ui/lib/variants"
 
 export const buttonVariants = variants(
-	"relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium text-base outline-none transition-[scale] duration-150 ease-out active:scale-[0.97] before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-loading:select-none data-loading:text-transparent sm:text-ui [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0",
+	"relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium text-base outline-none transition-[scale] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-loading:select-none data-loading:text-transparent sm:text-ui [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0",
 	{
 		defaultVariants: {
 			mono: false,
@@ -40,9 +40,9 @@ export const buttonVariants = variants(
 				// Add-a-row affordances ("Add threshold", "New dashboard"): an outline that reads as an empty slot.
 				dashed: "active:scale-100! border-dashed border-input bg-transparent text-muted-foreground hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground data-pressed:bg-surface-sunken *:data-[slot=button-loading-indicator]:text-foreground",
 				// Inline code tokens, with a primary wash for user-defined values.
-				chip: "border-transparent bg-surface-sunken text-muted-foreground hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground",
+				chip: "border-transparent bg-surface-sunken text-muted-foreground hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground *:data-[slot=button-loading-indicator]:text-foreground",
 				"chip-primary":
-					"border-transparent bg-primary-a2 text-primary hover:bg-primary-a3 active:bg-primary-a3",
+					"border-transparent bg-primary-a2 text-primary hover:bg-primary-a3 active:bg-primary-a3 *:data-[slot=button-loading-indicator]:text-primary",
 				// A quiet toolbar or row action: muted ink that lifts to foreground on hover, press or open.
 				"ghost-muted":
 					"border-transparent text-muted-foreground hover:bg-accent active:bg-accent hover:text-foreground active:text-foreground data-pressed:bg-accent data-[popup-open]:text-foreground *:data-[slot=button-loading-indicator]:text-foreground",

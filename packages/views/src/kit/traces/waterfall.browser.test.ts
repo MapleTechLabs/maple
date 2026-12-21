@@ -160,11 +160,24 @@ describe("waterfall in the browser", () => {
 		await vi.waitFor(() => expect(inView()).toBe(true))
 	})
 
+	test("announces collapsed and expanded branches", async () => {
+		start()
+		const toggle = () =>
+			document.querySelector<HTMLButtonElement>('[data-index="0"] button[aria-expanded]')
+		await vi.waitFor(() => expect(toggle()?.ariaExpanded).toBe("true"))
+		toggle()?.click()
+		await vi.waitFor(() => expect(toggle()?.ariaExpanded).toBe("false"))
+		toggle()?.click()
+		await vi.waitFor(() => expect(toggle()?.ariaExpanded).toBe("true"))
+	})
+
 	test("a click on a row is reported to the page, whose selection marks the row", async () => {
 		start()
 		const button = () => document.querySelector<HTMLButtonElement>('button[aria-label="span s0003"]')
 		await vi.waitFor(() => expect(button()).not.toBeNull())
+		expect(button()?.ariaPressed).toBe("false")
 		button()?.click()
+		await vi.waitFor(() => expect(button()?.ariaPressed).toBe("true"))
 		await vi.waitFor(() =>
 			expect(document.getElementById("selected")?.textContent).toBe(spanIdOf(nameOf(3))),
 		)

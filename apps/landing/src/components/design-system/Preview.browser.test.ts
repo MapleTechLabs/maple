@@ -93,6 +93,32 @@ describe("component previews", () => {
 		expect(page.querySelector(".ds-example button")?.textContent).toContain("Delete filter")
 		expect(page.querySelectorAll(".ds-example button:disabled")).toHaveLength(2)
 	})
+
+	it("accepts whole thresholds written with a decimal point", async () => {
+		const page = await mount("input")
+		const threshold = page.querySelector<HTMLInputElement>("#threshold")
+		assert(threshold)
+		for (const value of ["250.0", "250.5", "1e2", "0"]) {
+			threshold.value = value
+			threshold.dispatchEvent(new Event("input", { bubbles: true }))
+			await vi.waitFor(() => expect(threshold.ariaInvalid).toBe(String(!threshold.validity.valid)))
+		}
+	})
+
+	it("keeps the dialog closed after repeated dismissals", async () => {
+		const page = await mount("dialog")
+		const trigger = page.querySelector<HTMLButtonElement>('[data-slot="dialog-trigger"]')
+		assert(trigger)
+		trigger.click()
+		await vi.waitFor(() => expect(trigger.ariaExpanded).toBe("true"))
+		const close = document.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+		assert(close)
+		close.click()
+		close.click()
+		await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+		expect(trigger.ariaExpanded).toBe("false")
+	})
+
 	it("preserves table sorting when changing variant and density", async () => {
 		const page = await mount("table")
 		const sort = page.querySelector<HTMLButtonElement>("#ds-sort")

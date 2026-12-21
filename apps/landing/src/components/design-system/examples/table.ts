@@ -32,7 +32,6 @@ export const example: Example = (h, model) => {
 			isActive,
 			direction,
 			align: "right",
-			className: "relative after:absolute after:-inset-y-2 after:inset-x-0 data-active:text-foreground",
 		},
 		["Duration"],
 	)

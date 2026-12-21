@@ -56,11 +56,12 @@ export const tableRowLinkLiftStyles = "relative z-10"
 // Sortable column label: keeps the head's case and tracking (buttons reset both). The arrow slot is
 // always reserved so activating a column never shifts its label; right-aligned heads put the arrow
 // first so the label's edge lines up with the numbers under it. The idle arrow is a reveal in a
-// quieter ink, never a dimmed icon.
+// quieter ink. Keep it visible on touch screens, where there is no hover.
 export const tableSortButtonStyles =
-	"group/sort inline-flex max-w-full items-center gap-1 rounded-xs [letter-spacing:inherit] [text-transform:inherit] text-muted-foreground hover:text-foreground active:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[active]:text-foreground data-[align=right]:flex-row-reverse"
+	"group/sort inline-flex min-h-6 pointer-coarse:min-h-8 max-w-full items-center gap-1 rounded-xs [letter-spacing:inherit] [text-transform:inherit] text-muted-foreground hover:text-foreground active:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[active]:text-foreground data-[align=right]:flex-row-reverse"
 
-export const tableSortIconStyles = "size-2.5 shrink-0 transition-[opacity,rotate] duration-150 ease-out"
+export const tableSortIconStyles =
+	"size-2.5 shrink-0 transition-[opacity,rotate] duration-150 ease-out motion-reduce:transition-none"
 
 export const tableSortIdleIconStyles =
-	"text-foreground-subtle opacity-0 group-hover/sort:opacity-100 group-active/sort:opacity-100 group-focus-visible/sort:opacity-100"
+	"text-foreground-subtle opacity-0 pointer-coarse:opacity-100 group-hover/sort:opacity-100 group-active/sort:opacity-100 group-focus-visible/sort:opacity-100"

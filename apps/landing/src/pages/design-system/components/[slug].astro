@@ -3,6 +3,7 @@ import { buttonVariants } from "@maple/views/kit/button.styles";
 import Shell from "../../../components/design-system/Shell.astro";
 import { components, dataDisplay, repository, type ComponentPage } from "../../../components/design-system/catalog";
 import modelCode from "../../../components/design-system/model.ts?raw";
+import { TooltipHost } from "../../../components/design-system/TooltipHost";
 import { Preview } from "../../../components/design-system/Preview";
 import Icon from "../../../components/Icon.astro";
 import { LiveProductFunnel } from "../../../components/live/LiveProductFunnel";
@@ -39,6 +40,7 @@ if (!standalone && !code) throw new Error(`Missing component example for ${slug}
 				</div>
 			</div>
 		)}
+		{slug === "trace-waterfall" && <TooltipHost client:load />}
 		{slug === "trace-waterfall" && (
 			<div class="grid min-w-0 gap-8 @container">
 				{[

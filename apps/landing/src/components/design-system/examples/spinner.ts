@@ -6,7 +6,7 @@ export const controls = { Size: ["18", "14", "24", "32"], Label: ["visible", "hi
 export const example: Example = (h, model) => {
 	const size = Number(choice(model, controls, "Size"))
 	const standalone = choice(model, controls, "Label") === "hidden"
-	const spinner = Spinner(h, "text-primary motion-reduce:animate-none", size, standalone)
+	const spinner = Spinner(h, "text-primary", size, standalone)
 	return standalone
 		? spinner
 		: h.div

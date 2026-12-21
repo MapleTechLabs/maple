@@ -14,7 +14,11 @@ import { Typography } from "./Typography"
 
 export type { PersonCardPerson } from "./person-avatar.helpers"
 
-const SIZE = { xs: "size-5", sm: "size-6", md: "size-8" } as const
+const SIZE = {
+	xs: { frame: "size-5", initials: "xs" },
+	sm: { frame: "size-6", initials: "sm" },
+	md: { frame: "size-8", initials: "default" },
+} as const
 
 export type PersonAvatarSize = keyof typeof SIZE
 
@@ -30,7 +34,8 @@ export const PersonAvatar = <M>(h: Html.H<M>, options: PersonAvatarOptions) =>
 	AvatarFallback(
 		h,
 		{
-			className: cn(SIZE[options.size ?? "sm"], "shrink-0", options.className),
+			className: cn(SIZE[options.size ?? "sm"].frame, "shrink-0", options.className),
+			size: SIZE[options.size ?? "sm"].initials,
 			fallbackClassName: `font-medium ${warmAvatarTone(options.name)}`,
 			imageUrl: options.imageUrl ?? "",
 		},
@@ -79,7 +84,7 @@ export type PersonAvatarStackOptions = Readonly<{
 }>
 
 const STACK_AVATAR =
-	"relative inline-flex rounded-full ring-2 ring-background outline-none transition-transform hover:z-10 active:z-10 hover:-translate-y-px active:-translate-y-px focus-visible:z-10 focus-visible:ring-ring"
+	"relative inline-flex rounded-full ring-2 ring-background outline-none motion-safe:transition-transform hover:z-10 active:z-10 motion-safe:hover:-translate-y-px motion-safe:active:-translate-y-px focus-visible:z-10 focus-visible:ring-ring"
 
 const STACK_REST =
 	"relative flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-2xs font-medium tabular-nums text-muted-foreground ring-2 ring-background"

@@ -129,11 +129,13 @@ const Toggle = <M>(h: Html.H<M>, span: SpanNodeData, isExpanded: boolean, events
 						label: isExpanded ? "Collapse span" : "Expand span",
 						size: "icon-2xs",
 						variant: "ghost-muted",
-						className: "z-10",
+						className: "z-10 after:absolute after:size-6",
 						hasTooltip: false,
 					},
 					[Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon", { className: "size-3.5" })],
-				).on("click", events.clickedToggle(span.spanId))
+				)
+					.attr("aria-expanded", isExpanded ? "true" : "false")
+					.on("click", events.clickedToggle(span.spanId))
 			: h.span.attrs({
 					class: leafMark(span.statusCode),
 					title: span.statusCode === "" ? "Unset" : span.statusCode,
@@ -544,7 +546,7 @@ export const WaterfallRow = <M>(
 	})
 		.on("click", events.clickedRow(span.spanId))
 		.children(
-			Pressable(h, { label: span.spanName, stretched: true }).on(
+			Pressable(h, { label: span.spanName, stretched: true, isSelected: ctx.isSelected }).on(
 				"click",
 				events.clickedRow(span.spanId),
 			),

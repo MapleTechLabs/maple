@@ -1,7 +1,7 @@
 import { tooltipPopupMotion } from "./overlay/motion"
 
 export const tooltipPositionerStyles =
-	"z-55 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom,transform] data-instant:transition-none"
+	"z-55 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) motion-safe:transition-[top,left,right,bottom,transform] data-instant:transition-none"
 
 export const tooltipPopupStyles = `${tooltipPopupMotion} relative flex h-(--popup-height,auto) w-(--popup-width,auto) text-balance rounded-md border bg-popover not-dark:bg-clip-padding text-popover-foreground text-xs shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-md-inset before:shadow-control`
 

@@ -21,6 +21,7 @@ const component = Html.component({
 	update: {
 		Pick: ($, { name, value }) => $.evolve({ settings: { ...$.model.settings, [name]: value } }),
 		Toggle: ($) => $.evolve({ checked: !$.model.checked }),
+		SetChecked: ($, { checked }) => $.evolve({ checked }),
 		SetAll: ($, { selected }) => $.evolve({ checked: !selected, value: selected ? "yes" : "" }),
 		Change: ($, { value }) => $.evolve({ value }),
 		Move: ($, { value, id }) => $.evolve({ value }).run(focusRadio(id, Msg.Focused())),

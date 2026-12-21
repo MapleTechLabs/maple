@@ -23,7 +23,7 @@ export type RadioGroupConfig<M> = Readonly<{
 	items: ReadonlyArray<RadioItem>
 	/** A click or Space on a radio. */
 	onSelect: (value: string) => M
-	/** An arrow key: the radio to check and focus. */
+	/** An arrow key or label activation: the radio to check and focus. */
 	onMove: (item: RadioItem) => M
 }>
 
@@ -41,7 +41,7 @@ export const RadioGroup = <M>(
 
 /** The tab stop: the checked radio, else the first enabled one. */
 const tabStop = (config: RadioGroupConfig<unknown>): Option.Option<string> =>
-	Option.isSome(config.value)
+	Arr.some(config.items, (item) => item.isDisabled !== true && Option.contains(config.value, item.value))
 		? config.value
 		: Option.map(
 				Arr.findFirst(config.items, (item) => item.isDisabled !== true),
@@ -139,7 +139,9 @@ export const Radio = <M, const C extends View.Children<M> = []>(
 						value,
 						isChecked: checked,
 						isDisabled,
-						onActivate: select,
+						// A label focuses this hidden input. Move focus to the visible
+						// radio so the next arrow key stays inside this group.
+						onActivate: isDisabled ? undefined : config.onMove(item),
 					}),
 				]
 			},

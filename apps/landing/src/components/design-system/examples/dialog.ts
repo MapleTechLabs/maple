@@ -18,7 +18,10 @@ export const example: Example = (h, model) => {
 	const alert = kind === "alert-dialog"
 	return Dialog(h, {
 		props: { id: "details", kind, open: model.checked },
-		onEmit: () => Msg.Toggle(),
+		onEmit: {
+			RequestedOpen: () => Msg.SetChecked({ checked: true }),
+			RequestedClose: () => Msg.SetChecked({ checked: false }),
+		},
 		view: (dialog) =>
 			h.div.children(
 				dialog

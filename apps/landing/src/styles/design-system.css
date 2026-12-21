@@ -121,14 +121,14 @@
 .ds-content {
 	padding-inline: var(--gutter);
 }
-.ds-content section {
+.ds-content > section {
 	padding-block: 48px;
 	scroll-margin-top: -12px;
 }
-.ds-content section + section {
+.ds-content > section + section {
 	border-top: 1px solid var(--border);
 }
-.ds-content section > h2 {
+.ds-content > section > h2 {
 	font-size: clamp(30px, 2.4vw, 36px);
 	line-height: 1.15;
 	letter-spacing: -0.035em;
@@ -177,12 +177,15 @@
 	border-radius: var(--radius);
 	padding: 6px;
 }
-.design-system :is(button, a):focus-visible {
-	outline: 2px solid var(--primary-ink);
-	outline-offset: 2px;
-}
-.design-system button:not(:disabled) {
-	cursor: pointer;
+/* Let kit controls use their own focus rings and disabled cursors. */
+@layer base {
+	.design-system :is(button, a):focus-visible {
+		outline: 2px solid var(--primary-ink);
+		outline-offset: 2px;
+	}
+	.design-system button:not(:disabled) {
+		cursor: pointer;
+	}
 }
 .design-system [hidden] {
 	display: none;
@@ -282,7 +285,7 @@
 	.ds-index a {
 		padding-block: 11px;
 	}
-	.ds-content section {
+	.ds-content > section {
 		scroll-margin-top: 12px;
 	}
 }
@@ -294,7 +297,7 @@
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 		row-gap: 24px;
 	}
-	.ds-content section {
+	.ds-content > section {
 		padding-block: 36px;
 	}
 	.ds-hero {
@@ -396,11 +399,13 @@
 	justify-content: center;
 	min-height: clamp(220px, 24vw, 320px);
 	padding: clamp(20px, 4vw, 48px);
-	background-image: radial-gradient(
-		color-mix(in oklab, var(--border) 65%, transparent) 1px,
-		transparent 1px
-	);
-	background-size: 16px 16px;
+	/* Keep the grid at the edges, clear of text and translucent controls. */
+	background-image:
+		radial-gradient(ellipse at center, var(--background) 15%, transparent 90%),
+		radial-gradient(color-mix(in oklab, var(--border) 60%, transparent) 1px, transparent 1px);
+	background-size:
+		100% 100%,
+		16px 16px;
 }
 .ds-notes {
 	max-width: 68ch;

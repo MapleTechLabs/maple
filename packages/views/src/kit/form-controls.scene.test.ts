@@ -290,10 +290,11 @@ describe("radio group", () => {
 	})
 	const Probe = Html.component({
 		name: "RadioProbe",
+		props: Schema.Struct({ initial: Schema.optionalKey(Schema.String) }),
 		model: Schema.Struct({ value: Schema.String }),
 		message: Message,
 	}).make({
-		init: () => ({ value: "p95" }),
+		init: ($) => ({ value: $.props.initial ?? "p95" }),
 		update: {
 			SelectedRadio: ($, { value }) => $.evolve({ value }),
 			PressedArrowKey: ($, { value, id }) =>
@@ -318,6 +319,37 @@ describe("radio group", () => {
 		},
 	})
 	const radio = (value: string) => role("radio", { name: new RegExp(value) })
+
+	it("keeps a tab stop when the checked radio is unavailable", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(Probe, { initial: "max" })
+					s.expect(radio("max"))
+						.toHaveAttribute("tabindex", "-1")
+						.expect(radio("p50"))
+						.toHaveAttribute("tabindex", "0")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("label activation hands focus from the hidden input to the visible radio", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(Probe, {})
+					s.click(Locator.attr("id", "r-p50-input")).expectExact(HtmlCommand.Focus)
+					expectFocus(s, RadioRef.at("r-p50").key)
+					s.resolve(HtmlCommand.Focus, { found: true })
+						.expect(radio("p50"))
+						.toHaveAttribute("aria-checked", "true")
+						.keydown(radio("p50"), "ArrowRight")
+						.expectExact(HtmlCommand.Focus)
+					expectFocus(s, RadioRef.at("r-p95").key)
+					s.resolve(HtmlCommand.Focus, { found: true })
+				}),
+			),
+		).resolves.toBeUndefined())
 
 	it("arrow keys check the next enabled radio, skipping disabled ones, and move focus", async () => {
 		await expect(

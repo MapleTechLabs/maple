@@ -46,22 +46,32 @@ export const controls = {
 	Weight: ["medium", "normal", "semibold"],
 } as const
 
+// Keep smaller groups on one row where they fit, and split larger ones evenly.
+const columns = {
+	Status: "@[26rem]:basis-1/4 @[46rem]:basis-1/7",
+	Interface: "@[23rem]:basis-1/3",
+	Metadata: "@[22rem]:basis-1/3 @[36rem]:basis-1/5",
+	Charts: "@[20rem]:basis-1/3 @[40rem]:basis-1/6",
+} as const
+
 export const example: Example = (h, model) => {
-	const group = groups[choice(model, controls, "Group")]
+	const group = choice(model, controls, "Group")
 	const text = choice(model, controls, "Text")
-	return h.div.class("flex flex-wrap gap-x-3 gap-y-6 justify-center items-start").children(
-		group.map(([variant, label]) =>
-			h.div.class("grid justify-items-center min-w-24 gap-2").children(
-				Badge(h, {
-					variant,
-					size: choice(model, controls, "Size"),
-					pill: choice(model, controls, "Shape") === "pill",
-					mono: text === "mono",
-					caps: text === "caps",
-					weight: choice(model, controls, "Weight"),
-				}).children(label),
-				h.code.class("text-xs text-muted-foreground").children(variant),
+	return h.div
+		.class("@container w-full max-w-3xl flex flex-wrap gap-y-6 justify-center items-start")
+		.children(
+			groups[group].map(([variant, label]) =>
+				h.div.class(`grid justify-items-center basis-1/2 gap-2 ${columns[group]}`).children(
+					Badge(h, {
+						variant,
+						size: choice(model, controls, "Size"),
+						pill: choice(model, controls, "Shape") === "pill",
+						mono: text === "mono",
+						caps: text === "caps",
+						weight: choice(model, controls, "Weight"),
+					}).children(label),
+					h.code.class("text-xs text-muted-foreground").children(variant),
+				),
 			),
-		),
-	)
+		)
 }

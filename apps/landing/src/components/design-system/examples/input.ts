@@ -10,7 +10,8 @@ export const controls = {
 export const example: Example = (h, model) => {
 	const size = choice(model, controls, "Size")
 	const isDisabled = choice(model, controls, "State") === "disabled"
-	const invalid = !/^[1-9]\d*$/.test(model.value)
+	const threshold = Number(model.value)
+	const invalid = !Number.isInteger(threshold) || threshold < 1
 	return h.div.class("w-full max-w-sm grid gap-5 text-ui").children(
 		h.label.class("grid gap-2").children(
 			"Service name",
@@ -31,6 +32,7 @@ export const example: Example = (h, model) => {
 			})
 				.attrs({
 					min: "1",
+					step: "1",
 					required: "",
 					"aria-invalid": invalid && !isDisabled ? "true" : "false",
 					"aria-describedby": "feedback",
