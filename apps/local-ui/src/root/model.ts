@@ -61,6 +61,7 @@ export const RootMessage = UiSchema.TaggedEnum({
 	PressedSidebarShortcut: {},
 	/** `/` outside a field: the page's search (`data-shortcut-focus="search"`) takes focus. */
 	PressedFocusSearchKey: {},
+	ClickedSkipToMain: {},
 	ChangedViewport: { isMobile: Schema.Boolean },
 	DismissedMobileNav: {},
 	ChangedConnectOpen: { open: Schema.Boolean },

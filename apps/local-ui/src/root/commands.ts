@@ -84,6 +84,14 @@ export const FocusShortcutSearch = Command.make("local/FocusShortcutSearch", {},
 	}),
 )
 
+/** Move keyboard focus to `#main-content` without overwriting the hash route. */
+export const FocusMainContent = Command.make("local/FocusMainContent", {}, () =>
+	Effect.sync(() => {
+		document.getElementById("main-content")?.focus()
+		return Component.noop
+	}),
+)
+
 /** The stale-data notice's Try again: every mounted page refetches as its own Refresh does. */
 export class RefreshPages extends Command.Service<RefreshPages>()("local/RefreshPages", {}) {
 	static readonly layer = this.toLayer(
