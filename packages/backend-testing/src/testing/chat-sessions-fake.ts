@@ -11,6 +11,7 @@ const notFaked = (method: string) => () => Promise.reject(`ChatSession.${method}
 const unfaked: ChatSessionStub = {
 	cursor: notFaked("cursor"),
 	running: notFaked("running"),
+	historySnapshot: notFaked("historySnapshot"),
 	history: notFaked("history"),
 	since: notFaked("since"),
 	subscribe: notFaked("subscribe"),

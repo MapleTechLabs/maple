@@ -1,6 +1,6 @@
 /** `chatUpdate`: one chat message folded into the chat's Model, as the Foldkit chat's update. */
 import { Command } from "effect/ui"
-import type { ChatEvent } from "@maple/domain/chat-session"
+import { type ChatEvent, endsChatStream } from "@maple/domain/chat-session"
 import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	AbortChatTurn,
@@ -57,7 +57,7 @@ const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel
 	const next = { ...model, lastSeq: event.seq, messages: applyChatEvent(model.messages, event, nowMs) }
 	if (taskOf(event) !== undefined) return next
 	if (event.type === "turn-start") return { ...next, status: "streaming" }
-	if (event.type !== "turn-end") return next
+	if (event.type !== "turn-end" || !endsChatStream(event)) return next
 	return event.reason === "error"
 		? { ...next, status: "error", error: event.error ?? "The chat turn failed.", stream: null }
 		: { ...next, status: "ready", stream: null }
@@ -130,19 +130,35 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 			return send(model, message.text)
 		case "ClickedContinue":
 			return send(model, "Continue.")
-		case "ClickedStop":
-			return isLoading(model)
-				? stepOf(
-						{
+		case "ClickedStop": {
+			if (!isLoading(model)) return stepOf(model)
+			const last = model.messages.at(-1)
+			const messageId = last?.role === "assistant" ? last.id : null
+			// Stay on the live tail until the server actually ends the turn. An
+			// approval may require more authority to stop than this viewer has.
+			const next: ChatModel =
+				model.stream !== null
+					? model
+					: {
 							...model,
-							stream: null,
 							generation: Num.increment(model.generation),
 							status: "ready",
 							messages: Arr.map(model.messages, finalizeStreamingText),
-						},
-						{ silent: [AbortChatTurn.make({ sessionId: model.sessionId }).pipe(Command.asNoop)] },
-					)
-				: stepOf(model)
+						}
+			return stepOf(next, {
+				commands: [
+					AbortChatTurn.make({
+						sessionId: model.sessionId,
+						messageId,
+						generation: next.generation,
+					}),
+				],
+			})
+		}
+		case "CompletedAbort":
+			return message.error === null || message.generation !== model.generation
+				? stepOf(model)
+				: stepOf(model, { toast: { type: "error", title: message.error } })
 		// A send outlives a Stop (the tail starts after the POST): its bubble still shown, it adopts the
 		// cursor under a fresh generation so the server's `turn-end` settles the turn.
 		case "SucceededPostMessage": {
@@ -228,6 +244,28 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 		case "SucceededDecideApproval": {
 			const { toolCallId, tool, decision } = message
 			if (decision === "deny") return stepOf(settleApproval(model, toolCallId, "denied"))
+			// The session starts the follow-up itself. Attach to the durable tail, including
+			// any verification events that arrived before the approval response.
+			if (tool === "investigate_probe") {
+				const generation = Num.increment(model.generation)
+				return stepOf(
+					{
+						...settleApproval(model, toolCallId, message.isError ? undefined : "applied"),
+						stream: null,
+						status: "ready",
+						error: null,
+						historyReady: false,
+						historyError: null,
+						generation,
+					},
+					{
+						commands: [LoadChatHistory.make({ sessionId: model.sessionId, generation })],
+						toast: message.isError
+							? { type: "error", title: message.content || "Couldn't start the probe" }
+							: { type: "success", title: "Probe approved. Checking for evidence." },
+					},
+				)
+			}
 			return message.isError
 				? stepOf(settleApproval(model, toolCallId), {
 						toast: { type: "error", title: message.content || `Couldn't apply ${tool}` },

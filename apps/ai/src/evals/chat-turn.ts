@@ -2,13 +2,14 @@
  * The solver: one production chat turn.
  *
  * Runs `runChatTurn` exactly as the Durable Object does: the session's agent and system prompt,
- * the `chat` surface's tools and permission ruleset, and the registry's own decoding. Only the
- * warehouse is fake. The transcript keeps every call the model made, how the registry read it,
+ * the `chat` surface's tools and permission ruleset, and the registry's own decoding. The eval
+ * supplies the backing services. The transcript keeps each call, how the registry read it,
  * and what it was shown back, so a grade can always be checked against the trial.
  */
 import { randomUUID } from "node:crypto"
 import { DateTime, Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { ChatTurnOrigin } from "@maple/domain/chat-session"
+import type { AgentDefinition } from "../chat/agents"
 import type { ChatTurnEvent } from "../chat/events"
 import { runChatTurn } from "../chat/run"
 import type { MakeCompletion } from "../chat/completion"
@@ -42,11 +43,12 @@ export interface ChatTurnInput {
 	readonly text: string
 	/** Session tab prefix; picks the agent (`eval-` is the default chat agent, `inv-` investigation). */
 	readonly tab?: string
+	readonly agent?: AgentDefinition
 	readonly origin?: ChatTurnOrigin
 	/** Stop the turn once this many tool results have come back. */
 	readonly maxToolCalls: number
 	/** The tool the turn answers through, for a session whose row the eval stands in for. */
-	readonly completion?: MakeCompletion
+	readonly completion?: MakeCompletion | undefined
 }
 
 const OUTPUT_CHARS = 4_000
@@ -118,8 +120,12 @@ export const solveChatTurn = (input: ChatTurnInput): Effect.Effect<Transcript> =
 		tenant: input.tenant,
 		origin: input.origin ?? { kind: "app" },
 		toolExecutor: input.executor,
+		...Option.match(Option.fromUndefinedOr(input.agent), {
+			onNone: () => undefined,
+			onSome: (agent) => ({ agent }),
+		}),
 		model,
-		...(input.completion === undefined ? undefined : { completion: input.completion }),
+		completion: input.completion,
 		text: input.text,
 		history: [],
 		usage,

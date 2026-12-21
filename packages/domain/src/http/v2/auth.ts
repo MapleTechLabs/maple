@@ -14,7 +14,8 @@ import {
 	isUnmarked,
 	ScopedTelemetry,
 } from "../endpoint-access"
-import { type Permission, SCOPED_READ } from "../../policy"
+import { probeReportScopeSource } from "../../probe-label"
+import { type Permission, SCOPED_READ, isProbeReportScope } from "../../policy"
 import {
 	V2InsufficientPermissions,
 	V2InsufficientScope,
@@ -87,14 +88,20 @@ export class V2SchemaErrors extends HttpApiMiddleware.Service<V2SchemaErrors>()(
 }) {}
 
 export const V2Scope = Schema.String.check(
-	Schema.isPattern(/^([a-z][a-z0-9_]*:(read|write)|\*)$/u, {
-		description: 'scope like "dashboards:read", "alerts:write", or "*"',
-	}),
+	Schema.isPattern(
+		new RegExp(
+			String.raw`^((?!probe_reports:)[a-z][a-z0-9_]*:(read|write)|${probeReportScopeSource}|\*)$`,
+			"u",
+		),
+		{
+			description: 'scope like "dashboards:read", "probe_reports~checkout~prod:write", or "*"',
+		},
+	),
 ).annotate({
 	identifier: "Scope",
 	title: "Scope",
 	description:
-		"Permission grant on a restricted API key. Grammar: `<family>:read`, `<family>:write`, or `*` (all). The family is the first path segment under `/v2` (e.g. `api_keys`, `dashboards`, `alerts`). `write` implies `read`; a key with no scopes has full access.",
+		"Permission grant on a restricted API key. Grammar: `<family>:read`, `<family>:write`, or `*` (all). Probe reports require probe_reports~SERVICE~ENVIRONMENT:write. The family is the first path segment under `/v2` (e.g. `api_keys`, `dashboards`, `alerts`). `write` implies `read`; a key with no scopes has full access.",
 	examples: ["api_keys:read", "dashboards:write", "*"],
 })
 export type V2Scope = typeof V2Scope.Type
@@ -238,6 +245,9 @@ export const scopeAllows = (
 ): boolean => {
 	if (scopes == null) return true
 	if (scopes.includes("*")) return true
+	// Route admission only. The handler also matches the deployment in the body.
+	if (required.family === "probe_reports")
+		return required.access === "write" && Arr.some(scopes, isProbeReportScope)
 	if (scopes.includes(`${required.family}:write`)) return true
 	return required.access === "read" && scopes.includes(`${required.family}:read`)
 }

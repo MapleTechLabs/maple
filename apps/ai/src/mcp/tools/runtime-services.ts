@@ -1,3 +1,4 @@
+import { ProbeService } from "@maple/backend-core/org/ProbeService"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { EmailSender } from "@maple/backend-platform/bindings"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -125,6 +126,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	AiEvaluationReadService.layer,
 	McpReadService.layer,
 	IngestRuleService.layer,
+	ProbeService.layer,
 	VcsCommitService.layer,
 	VcsSourceService.layer,
 	VercelIntegrationService.layer,

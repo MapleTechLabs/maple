@@ -78,18 +78,23 @@ export class PostChatMessage extends Command.Service<PostChatMessage>()("chat/Po
 	)
 }
 
-/** Stops the running turn; nothing to report. */
+/** The stream carries the actual turn-end. Report any refusal to the user. */
 export class AbortChatTurn extends Command.Service<AbortChatTurn>()("chat/AbortTurn", {
-	args: { sessionId: Schema.String },
+	args: { sessionId: Schema.String, messageId: Schema.NullOr(Schema.String), generation: Schema.Number },
+	success: ChatMessage,
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			Effect.service(MapleSyncHttpClient),
 			(client) =>
-				({ sessionId }) =>
-					abortTurn(sessionId).pipe(
+				({ sessionId, messageId, generation }) =>
+					abortTurn(sessionId, messageId).pipe(
 						Effect.provideService(MapleSyncHttpClient, client),
-						Effect.ignore,
+						Effect.match({
+							onSuccess: () => ChatMessage.CompletedAbort({ generation, error: null }),
+							onFailure: (error) =>
+								ChatMessage.CompletedAbort({ generation, error: error.message }),
+						}),
 					),
 		),
 	)

@@ -86,6 +86,7 @@ export const ChatMessage = UiSchema.TaggedEnum({
 	ClickedRetrySend: { text: Schema.String },
 	ClickedContinue: {},
 	ClickedStop: {},
+	CompletedAbort: { generation: Schema.Number, error: Schema.NullOr(Schema.String) },
 	SucceededPostMessage: {
 		generation: Schema.Number,
 		localId: Schema.String,

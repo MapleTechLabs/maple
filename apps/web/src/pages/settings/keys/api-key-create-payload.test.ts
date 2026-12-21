@@ -1,9 +1,35 @@
 import { V2ApiKeyCreateParams } from "@maple/domain/http/v2"
-import { Schema } from "effect"
+import { createRequest, emptyForm } from "./create-key"
+import { Schema, Option } from "effect"
 import { expect, it } from "vitest"
 import { buildApiKeyCreatePayload } from "./api-key-create-payload"
 
 it("buildApiKeyCreatePayload", () => {
+	{
+		// requires an exact deployment when issuing a reporting key
+		const props = { id: "test", kind: "standard", open: true, grants: ["probes:report"] } as const
+		const empty = emptyForm(false)
+		const model = {
+			...empty,
+			name: { ...empty.name, value: "SDK" },
+			scopeLevels: { probe_reports: "write", probes: "read" },
+		} as const
+		expect(Option.isNone(createRequest(model, props))).toBe(true)
+		const request = Option.getOrThrow(
+			createRequest(
+				{
+					...model,
+					probeService: { ...empty.probeService, value: "api:v2" },
+					probeEnvironment: { ...empty.probeEnvironment, value: "prod" },
+				},
+				props,
+			),
+		)
+		expect(Schema.decodeSync(V2ApiKeyCreateParams)(request.payload).scopes).toEqual([
+			"probe_reports~api:v2~prod:write",
+			"probes:read",
+		])
+	}
 	{
 		// omits absent optional JSON fields
 		const payload = buildApiKeyCreatePayload("  CI key  ", "   ", undefined)
