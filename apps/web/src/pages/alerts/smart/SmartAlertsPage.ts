@@ -430,19 +430,20 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 		const shadow = AsyncResult.isSuccess(status) ? status.value : null
 		const first = firstPageOf(pages)
 		const liveIncidents = latestValueOf(h.queries.incidents)
+		const isIncidentsUnavailable =
+			AsyncResult.isFailure(h.queries.incidents) || liveIncidents?._tag === "Unavailable"
 		const openAiIncidents =
-			liveIncidents?._tag === "Rows"
+			!isIncidentsUnavailable && liveIncidents?._tag === "Rows"
 				? Arr.filter(
 						rowsToAlertIncidentDocuments(liveIncidents.rows),
 						(incident) => incident.signalType === "smart_alert" && incident.status === "open",
 					)
 				: null
-		const openIncidentsStatus: OpenIncidentsStatus =
-			openAiIncidents !== null
+		const openIncidentsStatus: OpenIncidentsStatus = isIncidentsUnavailable
+			? { _tag: "Unavailable" }
+			: openAiIncidents !== null
 				? { _tag: "Ready", count: openAiIncidents.length }
-				: liveIncidents?._tag === "Unavailable" || AsyncResult.isFailure(h.queries.incidents)
-					? { _tag: "Unavailable" }
-					: { _tag: "Loading" }
+				: { _tag: "Loading" }
 		const filter = VStack(h, { gap: "2" }).children(
 			DecisionsHeading(h),
 			DecisionFilter(h, selected, shadow?.decision_counts ?? null),
