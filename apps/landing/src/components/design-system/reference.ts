@@ -5,19 +5,23 @@ import { writeClipboardText } from "@maple/ui/lib/clipboard"
 const all = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
 const status = document.getElementById("ds-status")
 let timeout: number
-function announce(message: string) {
+let copiedIcon: HTMLElement | undefined
+function announce(message: string, icon?: HTMLElement) {
 	if (!status) return
 	window.clearTimeout(timeout)
+	copiedIcon?.removeAttribute("data-copied")
+	copiedIcon = icon
+	copiedIcon?.setAttribute("data-copied", "")
 	status.textContent = message
 	timeout = window.setTimeout(() => {
+		copiedIcon?.removeAttribute("data-copied")
 		status.textContent = ""
 	}, 2200)
 }
 
-async function copy(value: string, label: string) {
-	announce(
-		(await writeClipboardText(value)) ? `Copied ${label}` : "Copy failed. Check clipboard permissions.",
-	)
+async function copy(value: string, label: string, icon?: HTMLElement) {
+	if (await writeClipboardText(value)) announce(`Copied ${label}`, icon)
+	else announce("Copy failed. Check clipboard permissions.")
 }
 
 // Let the browser resolve aliases and map wide-gamut colors to an sRGB pixel.
@@ -86,7 +90,8 @@ search?.addEventListener("input", () => {
 for (const icon of icons) {
 	icon.addEventListener("click", () => {
 		const svg = icon.querySelector("svg")
-		if (svg && icon.dataset.icon) void copy(new XMLSerializer().serializeToString(svg), icon.dataset.icon)
+		if (svg && icon.dataset.icon)
+			void copy(new XMLSerializer().serializeToString(svg), icon.dataset.icon, icon)
 	})
 }
 

@@ -67,13 +67,15 @@ if (!standalone && !code) throw new Error(`Missing component example for ${slug}
 				</div>
 				<Preview slug={slug} client:load />
 				<details class="border-t text-ui">
-					<summary class="cursor-pointer px-4 py-3 text-muted-foreground hover:text-foreground">Example code</summary>
-					<pre class="p-5 overflow-auto max-h-96 border-t bg-card"><code id="ds-code">{code.trim()}</code></pre>
+					<summary class="flex list-none cursor-pointer items-center gap-1.5 px-4 py-3 text-muted-foreground hover:text-foreground">
+						<Icon name="ChevronRightIcon" size={14} class="rtl:-scale-x-100"/> Example code
+					</summary>
+					<pre class="p-5 overflow-auto overscroll-contain max-h-96 border-t bg-card"><code id="ds-code">{code.trim()}</code></pre>
 					<div class="flex items-center justify-between border-t px-4 py-2 gap-3">
 						<span class="text-muted-foreground">Shared state and messages · <code>../model.ts</code></span>
 						<button class={buttonVariants({size:"sm",variant:"ghost-muted"})} data-copy-example="ds-model"><Icon name="CopyIcon" /> Copy</button>
 					</div>
-					<pre class="p-5 overflow-auto max-h-80 border-t bg-card"><code id="ds-model">{modelCode.trim()}</code></pre>
+					<pre class="p-5 overflow-auto overscroll-contain rounded-b-xl-inset max-h-80 border-t bg-card"><code id="ds-model">{modelCode.trim()}</code></pre>
 				</details>
 			</div>
 		)}

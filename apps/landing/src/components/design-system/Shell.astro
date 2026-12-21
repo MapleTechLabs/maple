@@ -70,7 +70,7 @@ const description = page?.description ?? "Explore Maple’s colors, typography, 
 					<div class="flex flex-wrap gap-3 justify-between items-center mb-5 text-ui text-muted-foreground">
 						<div class="flex items-center gap-2">
 							<a href="/design-system/" class="hover:text-foreground">Design system</a>
-							<Icon name="ChevronRightIcon" size={13} />
+							<Icon name="ChevronRightIcon" size={13} class="rtl:-scale-x-100" />
 							<a class="hover:text-foreground" href={`/design-system/#${page.group.toLowerCase().replace(" ", "-")}`}>{page.group}</a>
 						</div>
 						<slot name="source"/>
@@ -81,8 +81,8 @@ const description = page?.description ?? "Explore Maple’s colors, typography, 
 				<slot />
 				<footer id="ds-footer" class="border-t py-8 flex justify-between gap-6 text-sm text-muted-foreground">
 					{page ? <>
-						<a href={previous?.href ?? "/design-system/"} class="flex items-center gap-2 hover:text-foreground"><Icon name="ArrowLeftIcon" size={14} />{previous?.name ?? "Overview"}</a>
-						<a href={next?.href ?? "/design-system/"} class="flex items-center gap-2 text-right hover:text-foreground">{next?.name ?? "Overview"}<Icon name="ArrowRightIcon" size={14} /></a>
+						<a href={previous?.href ?? "/design-system/"} class="flex items-center gap-2 hover:text-foreground"><Icon name="ArrowLeftIcon" size={14} class="rtl:-scale-x-100" />{previous?.name ?? "Overview"}</a>
+						<a href={next?.href ?? "/design-system/"} class="flex items-center gap-2 text-right hover:text-foreground">{next?.name ?? "Overview"}<Icon name="ArrowRightIcon" size={14} class="rtl:-scale-x-100" /></a>
 					</> : <>
 						<a href={repository} class="hover:text-foreground">Maple on GitHub</a>
 						<a href="#content" class="flex items-center gap-2 hover:text-foreground">Back to top <Icon name="ArrowUpIcon" size={14} /></a>

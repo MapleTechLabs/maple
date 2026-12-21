@@ -8,7 +8,8 @@ import { inputControlLayoutStyles, inputControlChromeStyles, inputStyles } from 
 <Shell slug="icons">
 	<div class="ds-guide" id="icons">
 
-		<label class:list={[inputControlLayoutStyles,inputControlChromeStyles,"mb-4"]}>
+		<label class:list={[inputControlLayoutStyles,inputControlChromeStyles,"mb-4 items-center ps-3"]}>
+			<Icon name="MagnifierIcon" class="shrink-0 text-muted-foreground" size={16}/>
 			<input class={inputStyles} type="search" id="ds-search" aria-label="Search icons" placeholder={`Search ${icons.length} icons`} />
 		</label>
 		<a class="sr-only focus:not-sr-only" href="#ds-footer">Skip icon library</a>

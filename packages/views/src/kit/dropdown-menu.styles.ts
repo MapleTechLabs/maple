@@ -14,7 +14,7 @@ export const dropdownMenuLabelStyles =
 
 /** The row metrics every menu row shares: the select and combobox row size, 13px chrome. */
 const MENU_ROW =
-	"relative flex min-h-8 cursor-default select-none items-center gap-2 rounded-lg py-1 text-base outline-hidden sm:min-h-7 sm:text-ui [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+	"relative flex min-h-8 cursor-default select-none items-center gap-2 rounded-lg-inset py-1 text-base outline-hidden sm:min-h-7 sm:text-ui [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 export const dropdownMenuItemStyles = `group/dropdown-menu-item ${MENU_ROW} px-2 data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:data-highlighted:bg-destructive-a2 dark:data-[variant=destructive]:data-highlighted:bg-destructive-a3 data-[variant=destructive]:data-highlighted:text-destructive data-[variant=destructive]:*:[svg]:text-destructive data-disabled:pointer-events-none data-disabled:opacity-64 data-[inset]:pl-8`
 

@@ -1,4 +1,5 @@
 import { Button } from "@maple/views/kit/Button"
+import { Icon } from "@maple/views/kit/Icon"
 import { choice, Msg, type Example } from "../model"
 
 export const controls = {
@@ -20,6 +21,7 @@ export const controls = {
 	Size: ["default", "2xs", "xs", "sm", "lg", "xl"],
 	Shape: ["default", "pill"],
 	Font: ["sans", "mono"],
+	Icon: ["none", "leading", "trailing"],
 } as const
 
 export const example: Example = (h, model) => {
@@ -29,7 +31,10 @@ export const example: Example = (h, model) => {
 		shape: choice(model, controls, "Shape"),
 		mono: choice(model, controls, "Font") === "mono",
 	}
-	const label = options.variant.startsWith("destructive") ? "Delete filter" : "Save filter"
+	const placement = choice(model, controls, "Icon")
+	const destructive = options.variant.startsWith("destructive")
+	const glyph = destructive ? "TrashIcon" : "FloppyDiskIcon"
+	const label = destructive ? "Delete filter" : "Save filter"
 	return h.div.class("grid gap-6 justify-items-center").children(
 		h.div.class("grid gap-4 sm:flex sm:flex-wrap sm:justify-center sm:items-center sm:gap-5").children(
 			(["Ready", "Loading", "Disabled"] as const).map((state) =>
@@ -45,7 +50,17 @@ export const example: Example = (h, model) => {
 								isLoading: state === "Loading",
 								isDisabled: state === "Disabled",
 							},
-							[label],
+							[
+								placement === "leading" &&
+									Icon(h, glyph, {
+										className: state === "Loading" ? "invisible" : undefined,
+									}),
+								label,
+								placement === "trailing" &&
+									Icon(h, glyph, {
+										className: state === "Loading" ? "invisible" : undefined,
+									}),
+							],
 						).on("click", Msg.Change({ value: options.variant })),
 						h.span.class("text-xs text-muted-foreground").children(state),
 					),

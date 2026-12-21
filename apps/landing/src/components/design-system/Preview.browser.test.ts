@@ -94,6 +94,39 @@ describe("component previews", () => {
 		expect(page.querySelectorAll(".ds-example button:disabled")).toHaveLength(2)
 	})
 
+	it("previews the button style in the picker and keeps the icon out of the loading state", async () => {
+		const page = await mount("button")
+		await pick(page, "Variant", "outline")
+		await pick(page, "Icon", "leading")
+		const trigger = page.querySelector(".ds-picker [role=combobox]")
+		expect(trigger?.querySelector("[data-slot=select-value] [aria-hidden=true] svg")).not.toBeNull()
+		expect(trigger?.textContent).toBe("outline")
+		expect(page.querySelector(".ds-example button")?.firstElementChild?.localName).toBe("svg")
+		expect(page.querySelector(".ds-example [data-loading] svg.invisible")).not.toBeNull()
+		await pick(page, "Icon", "trailing")
+		expect(page.querySelector(".ds-example button")?.lastChild?.nodeName).toBe("svg")
+	})
+
+	it("shows the favorite state on the icon without changing the accessible name", async () => {
+		const page = await mount("icon-button")
+		await pick(page, "Variant", "outline")
+		const trigger = page.querySelector<HTMLButtonElement>(".ds-example button")
+		assert(trigger)
+		expect(trigger.ariaPressed).toBe("false")
+		expect(trigger.querySelector("svg")?.getAttribute("fill")).toBe("none")
+		trigger.click()
+		await vi.waitFor(() => expect(trigger.ariaPressed).toBe("true"))
+		expect(trigger.ariaLabel).toBe("Favorite trace")
+		expect(trigger.querySelector("svg")?.getAttribute("fill")).toBe("currentColor")
+	})
+
+	it("applies the requested pill shape to all metadata badges", async () => {
+		const page = await mount("badge")
+		await pick(page, "Group", "Metadata")
+		await pick(page, "Shape", "pill")
+		expect(page.querySelectorAll(".ds-example [data-slot=badge].rounded-full")).toHaveLength(5)
+	})
+
 	it("accepts whole thresholds written with a decimal point", async () => {
 		const page = await mount("input")
 		const threshold = page.querySelector<HTMLInputElement>("#threshold")

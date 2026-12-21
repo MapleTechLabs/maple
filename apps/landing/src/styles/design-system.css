@@ -26,6 +26,7 @@
 	height: calc(100dvh - var(--header-height) - 1px);
 	border-right: 1px solid var(--border);
 	overflow: auto;
+	overscroll-behavior: contain;
 	padding: 20px;
 	scrollbar-width: thin;
 	scroll-padding-block-start: 52px;
@@ -50,9 +51,11 @@
 	white-space: nowrap;
 	color: color-mix(in oklab, var(--foreground) 78%, var(--background));
 }
-.ds-index a:hover {
-	background: var(--muted);
-	color: var(--foreground);
+@media (hover: hover) {
+	.ds-index a:hover {
+		background: var(--muted);
+		color: var(--foreground);
+	}
 }
 .ds-index a[aria-current] {
 	color: var(--primary-ink);
@@ -66,6 +69,13 @@
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 }
+.ds-directory a,
+.ds-swatch,
+.ds-segment button,
+.ds-picker [role="combobox"],
+.ds-icons button {
+	-webkit-tap-highlight-color: transparent;
+}
 .ds-segment button {
 	display: grid;
 	place-items: center;
@@ -73,10 +83,12 @@
 	height: 26px;
 	font: 500 11px/1 var(--font-mono);
 	color: var(--muted-foreground);
-	border-radius: calc(var(--radius) - 3px);
+	border-radius: calc(var(--radius) - 4px);
 }
-.ds-segment button:hover {
-	color: var(--foreground);
+@media (hover: hover) {
+	.ds-segment button:hover {
+		color: var(--foreground);
+	}
 }
 .ds-segment button[aria-pressed="true"] {
 	color: var(--foreground);
@@ -163,18 +175,26 @@
 	border-radius: var(--radius);
 	box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent);
 }
-.ds-swatch:hover .ds-paint {
-	outline: 1px solid var(--muted-foreground);
+@media (hover: hover) {
+	.ds-swatch:hover .ds-paint {
+		outline: 1px solid var(--muted-foreground);
+		outline-offset: 2px;
+	}
+}
+.ds-swatch:active .ds-paint {
+	outline: 1px solid var(--primary-ink);
 	outline-offset: 2px;
+}
+@media (forced-colors: active) {
+	.ds-paint {
+		border: 1px solid CanvasText;
+	}
 }
 .ds-icons {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-
-	overflow-y: auto;
-	scrollbar-width: thin;
 	border: 1px solid var(--border);
-	border-radius: var(--radius);
+	border-radius: calc(var(--radius) + 7px);
 	padding: 6px;
 }
 /* Let kit controls use their own focus rings and disabled cursors. */
@@ -428,12 +448,19 @@
 }
 .ds-directory a {
 	display: block;
+	overflow: clip;
 	min-width: 0;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--card);
 }
-.ds-directory a:hover {
+@media (hover: hover) {
+	.ds-directory a:hover {
+		background: var(--accent);
+		border-color: var(--input);
+	}
+}
+.ds-directory a:active {
 	background: var(--accent);
 	border-color: var(--input);
 }
@@ -446,6 +473,12 @@
 }
 #icons {
 	padding-top: 12px;
+}
+.ds-stage summary::-webkit-details-marker {
+	display: none;
+}
+.ds-stage details[open] summary svg {
+	transform: rotate(90deg);
 }
 .ds-stage summary:focus-visible {
 	outline: 2px solid var(--primary-ink);
@@ -468,10 +501,32 @@
 .ds-icons button {
 	min-height: 98px;
 }
+.ds-icons button[data-copied] {
+	background: var(--color-primary-a2);
+	color: var(--primary-ink);
+}
+.ds-icons button[data-copied] span {
+	color: inherit;
+}
 .ds-icons button svg {
 	flex-shrink: 0;
 }
 
+#button .ds-stage {
+	container-type: inline-size;
+}
+@container (min-width: 32rem) and (max-width: 48rem) {
+	#button .ds-controls {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+	#button .ds-picker {
+		width: 100%;
+	}
+	#button .ds-picker[data-samples] {
+		grid-column: 1 / -1;
+	}
+}
 .ds-controls {
 	display: flex;
 	flex-wrap: wrap;
@@ -486,6 +541,9 @@
 	min-width: 0;
 	width: max(7.25rem, calc(var(--ds-characters) + 3.5rem));
 	font: 13px/1.4 var(--font-mono);
+}
+.ds-picker[data-samples] {
+	width: calc(var(--ds-characters) + 5.25rem);
 }
 .ds-picker label {
 	color: var(--muted-foreground);
@@ -503,15 +561,17 @@
 		background-color 120ms ease-out,
 		box-shadow 120ms ease-out;
 }
-.ds-picker [role="combobox"]:hover {
-	border-color: var(--muted-foreground);
-	background: var(--accent);
+@media (hover: hover) {
+	.ds-picker [role="combobox"]:hover {
+		border-color: var(--muted-foreground);
+		background: var(--accent);
+	}
 }
 .ds-picker [role="combobox"][aria-expanded="true"] {
 	border-color: var(--primary-ink);
 	box-shadow: 0 0 0 3px var(--color-primary-a2);
 }
-.ds-picker [data-popup-open] [data-slot="select-icon"],
+.ds-picker [aria-expanded="true"] [data-slot="select-icon"] svg,
 .ds-picker [role="option"][aria-selected="true"] {
 	color: var(--primary-ink);
 }
@@ -529,12 +589,13 @@
 .ds-picker [role="option"][data-highlighted] {
 	background: var(--accent);
 }
-@media (max-width: 560px) {
+@media (max-width: 576px) {
 	.ds-controls {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
-	.ds-picker {
+	.ds-picker,
+	.ds-picker[data-samples] {
 		width: 100%;
 	}
 	.ds-picker[data-wide],

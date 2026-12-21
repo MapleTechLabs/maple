@@ -26,21 +26,21 @@ export const example: Example = (h, model) => {
 		IconButton(
 			h,
 			{
-				label: "Pin trace",
+				label: "Favorite trace",
 				size: choice(model, controls, "Size"),
 				isDisabled: choice(model, controls, "State") === "disabled",
 				shape: choice(model, controls, "Shape"),
 				variant,
 				tone: variant === "ghost" ? (model.checked ? "primary" : "muted") : undefined,
 			},
-			[Icon(h, "ThumbtackIcon")],
+			[Icon(h, model.checked ? "StarFilledIcon" : "StarIcon")],
 		)
 			.attr("aria-pressed", model.checked ? "true" : "false")
 			.on("click", Msg.Toggle()),
 		h.span
-			.class("w-20")
+			.class("w-24")
 			.attr("role", "status")
-			.children(model.checked ? "Pinned" : "Unpinned"),
+			.children(model.checked ? "Favorited" : "Not favorited"),
 		AppTooltip(h, {}),
 	)
 }

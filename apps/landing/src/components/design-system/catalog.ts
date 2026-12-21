@@ -77,7 +77,7 @@ export const components = [
 		icon: "CursorPointerIcon",
 		module: "Button",
 		description: "Start an action with a short verb and a clear outcome.",
-		usage: "Give the main action the primary fill. Use outline for a secondary choice and reserve destructive styling for removing data. A loading button keeps its width while the request runs.",
+		usage: "Give the main action the primary fill. Use outline for a secondary choice and reserve destructive styling for removing data. Try a leading or trailing icon. A loading button keeps its width while the request runs.",
 		variants:
 			"Use ghost for a quiet toolbar action, dashed for adding an item to an empty slot and chip for a filter. A destructive outline keeps a delete action visible beside a more important save action.",
 		accessibility:
@@ -89,7 +89,7 @@ export const components = [
 		icon: "SquarePlusIcon",
 		module: "IconButton",
 		description: "Fit familiar actions into dense toolbars and table rows.",
-		usage: "Use a familiar glyph for a repeated action. Try pinning and unpinning the trace. The control keeps its position as the state changes.",
+		usage: "Use a familiar glyph for a repeated action. Mark the trace as a favorite. The star fills in and the button stays in place.",
 		variants:
 			"Start with ghost at icon-sm in a toolbar. Use outline when the button stands alone and pill for a round control floating over content.",
 		accessibility:
