@@ -102,15 +102,15 @@ export const CheckpointQuarantineId = CheckpointUuid.pipe(Schema.brand("@maple/c
 export type CheckpointQuarantineId = typeof CheckpointQuarantineId.Type
 
 const IsoDateTime = Schema.String.check(
-	Schema.makeFilter((value: string) => Number.isFinite(Date.parse(value)), {
+	Schema.makeFilter((value: string) => Option.isSome(DateTime.make(value)), {
 		description: "Expected an ISO date-time string",
 	}),
 )
 const NonNegativeInt = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
 /** A real UTC calendar day: "2026-99-99" matches the pattern but would break the date math. */
 const isCalendarDay = (value: string): boolean => {
-	const ms = Date.parse(`${value}T00:00:00Z`)
-	return Number.isFinite(ms) && Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(ms))) === value
+	const parsed = DateTime.make(`${value}T00:00:00Z`)
+	return Option.isSome(parsed) && Str.slice(0, 10)(DateTime.formatIso(parsed.value)) === value
 }
 /** Rows per UTC day for each raw table, with the table's TTL in days, measured on `countedOn`. */
 const RetainedDaysSchema = Schema.Struct({
@@ -847,7 +847,7 @@ const VALIDATION_DAY_MS = 86_400_000
  * so days near or past expiry are left out; every other day must match exactly. */
 export const retainedDaysMatch = (left: RetainedDays, right: RetainedDays): boolean => {
 	const comparedOn = left.countedOn > right.countedOn ? left.countedOn : right.countedOn
-	const comparedMs = Date.parse(`${comparedOn}T00:00:00Z`)
+	const comparedMs = DateTime.makeUnsafe(`${comparedOn}T00:00:00Z`).epochMilliseconds
 	return Arr.every(RAW_TELEMETRY_TTL_COLUMNS, ([table]) => {
 		const leftTable = left.tables[table]
 		const rightTable = right.tables[table]
@@ -2089,7 +2089,7 @@ export const assertCheckpointPinIdentityEffect = (
 		if ((expectedPurpose !== undefined && purpose !== expectedPurpose) || !PIN_PURPOSE.test(purpose))
 			return yield* mismatch
 		const createdAt = yield* requiredString(parsed, "createdAt")
-		if (!Number.isFinite(Date.parse(createdAt))) return yield* mismatch
+		if (Option.isNone(DateTime.make(createdAt))) return yield* mismatch
 		// SAFETY: the complete pin key set, identifiers, purpose, version, and timestamp were validated above.
 		return parsed as unknown as CheckpointPin
 	})

@@ -93,9 +93,18 @@ export const describeDataSource = Effect.fn("McpTool.describeDataSource")(functi
 				(entry) => ({
 					name: entry.name,
 					kind: entry.kind,
-					...(entry.rowEstimate === undefined ? undefined : { rowEstimate: entry.rowEstimate }),
-					...(entry.timeField === undefined ? undefined : { timeField: entry.timeField }),
-					...(entry.note === undefined ? undefined : { note: entry.note }),
+					...Option.match(Option.fromUndefinedOr(entry.rowEstimate), {
+						onNone: () => undefined,
+						onSome: (rowEstimate) => ({ rowEstimate }),
+					}),
+					...Option.match(Option.fromUndefinedOr(entry.timeField), {
+						onNone: () => undefined,
+						onSome: (timeField) => ({ timeField }),
+					}),
+					...Option.match(Option.fromUndefinedOr(entry.note), {
+						onNone: () => undefined,
+						onSome: (note) => ({ note }),
+					}),
 					fieldCount: entry.fields.length,
 				}),
 			),
@@ -138,9 +147,18 @@ export const describeDataSource = Effect.fn("McpTool.describeDataSource")(functi
 		described: Arr.map(described, (entry) => ({
 			name: entry.name,
 			kind: entry.kind,
-			...(entry.rowEstimate === undefined ? undefined : { rowEstimate: entry.rowEstimate }),
-			...(entry.timeField === undefined ? undefined : { timeField: entry.timeField }),
-			...(entry.note === undefined ? undefined : { note: entry.note }),
+			...Option.match(Option.fromUndefinedOr(entry.rowEstimate), {
+				onNone: () => undefined,
+				onSome: (rowEstimate) => ({ rowEstimate }),
+			}),
+			...Option.match(Option.fromUndefinedOr(entry.timeField), {
+				onNone: () => undefined,
+				onSome: (timeField) => ({ timeField }),
+			}),
+			...Option.match(Option.fromUndefinedOr(entry.note), {
+				onNone: () => undefined,
+				onSome: (note) => ({ note }),
+			}),
 			fields: [...entry.fields],
 		})),
 		examples,
@@ -188,23 +206,24 @@ export const renderDataSourceCatalog = (output: typeof DataSourceCatalog.Type): 
 				doc.list(output.cheatSheet ?? []),
 				...examples,
 			],
-			...(example === undefined
-				? undefined
-				: {
-						next: [
-							doc.next(
-								"query_data_source",
-								{
-									data_source: s.name,
-									...(s.queryLanguage === "resource"
-										? { resource: example }
-										: { sql: example }),
-									explain: true,
-								},
-								"plan the example query without running it, then drop explain to run it",
-							),
-						],
-					}),
+			...Option.match(Option.fromUndefinedOr(example), {
+				onNone: () => undefined,
+				onSome: (example) => ({
+					next: [
+						doc.next(
+							"query_data_source",
+							{
+								data_source: s.name,
+								...(s.queryLanguage === "resource"
+									? { resource: example }
+									: { sql: example }),
+								explain: true,
+							},
+							"plan the example query without running it, then drop explain to run it",
+						),
+					],
+				}),
+			}),
 		}
 	}
 	const entries = output.entries ?? []
@@ -244,16 +263,17 @@ export const renderDataSourceCatalog = (output: typeof DataSourceCatalog.Type): 
 					},
 				}
 			: undefined),
-		...(first === undefined
-			? undefined
-			: {
-					next: [
-						doc.next(
-							TOOL,
-							{ data_source: s.name, entries: [first.name] },
-							"an entry's fields and how to query it",
-						),
-					],
-				}),
+		...Option.match(Option.fromUndefinedOr(first), {
+			onNone: () => undefined,
+			onSome: (first) => ({
+				next: [
+					doc.next(
+						TOOL,
+						{ data_source: s.name, entries: [first.name] },
+						"an entry's fields and how to query it",
+					),
+				],
+			}),
+		}),
 	}
 }

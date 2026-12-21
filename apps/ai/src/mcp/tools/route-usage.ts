@@ -1,4 +1,4 @@
-import { Number as Num, DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, Option } from "effect"
 import { RouteUsageSort } from "@maple/domain/mcp-outputs"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -57,11 +57,18 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
 						CH.routeUsageQuery({
-							...(params.service === undefined ? undefined : { serviceName: params.service }),
-							...(params.environment === undefined
-								? undefined
-								: { environments: [params.environment] }),
-							...(params.search === undefined ? undefined : { search: params.search }),
+							...Option.match(Option.fromUndefinedOr(params.service), {
+								onNone: () => undefined,
+								onSome: (service) => ({ serviceName: service }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ environments: [environment] }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.search), {
+								onNone: () => undefined,
+								onSome: (search) => ({ search }),
+							}),
 							orderBy: ORDER[sort],
 							// One extra row says whether another page exists.
 							limit: Num.increment(params.limit),
@@ -80,9 +87,18 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 
 			return {
 				timeRange: { start: st, end: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
-				...(params.search === undefined ? undefined : { search: params.search }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.search), {
+					onNone: () => undefined,
+					onSome: (search) => ({ search }),
+				}),
 				sort,
 				truncated: rows.length > params.limit,
 				offset: params.offset,

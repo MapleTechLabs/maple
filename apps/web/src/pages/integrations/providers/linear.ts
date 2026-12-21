@@ -19,11 +19,7 @@ import {
 	shownSwitches,
 	toggledSwitches,
 } from "../model/feature-switches"
-import {
-	LinearFeatureFlag,
-	LinearFeatureSwitches,
-	savedLinearFeatures,
-} from "../model/linear"
+import { LinearFeatureFlag, LinearFeatureSwitches, savedLinearFeatures } from "../model/linear"
 import { successOf } from "../../infra-integrations/model/kit/success-of"
 import { providerBrand } from "../../../kit/providers"
 import { MapleInternalApiClient } from "../../../platform/api-clients"

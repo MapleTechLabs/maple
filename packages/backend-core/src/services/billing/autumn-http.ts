@@ -378,10 +378,22 @@ const customerDataFields = (data: AutumnCustomerData | undefined): Record<string
 	data === undefined
 		? {}
 		: {
-				...(data.name !== undefined ? { name: data.name } : undefined),
-				...(data.email !== undefined ? { email: data.email } : undefined),
-				...(data.fingerprint !== undefined ? { fingerprint: data.fingerprint } : undefined),
-				...(data.metadata !== undefined ? { metadata: data.metadata } : undefined),
+				...Option.match(Option.fromUndefinedOr(data.name), {
+					onNone: () => undefined,
+					onSome: (name) => ({ name }),
+				}),
+				...Option.match(Option.fromUndefinedOr(data.email), {
+					onNone: () => undefined,
+					onSome: (email) => ({ email }),
+				}),
+				...Option.match(Option.fromUndefinedOr(data.fingerprint), {
+					onNone: () => undefined,
+					onSome: (fingerprint) => ({ fingerprint }),
+				}),
+				...Option.match(Option.fromUndefinedOr(data.metadata), {
+					onNone: () => undefined,
+					onSome: (metadata) => ({ metadata }),
+				}),
 			}
 
 const callUpdateBillingControls = (
@@ -399,27 +411,29 @@ const callUpdateBillingControls = (
 					{
 						customer_id: customerId,
 						billing_controls: {
-							...(controls.spendLimits !== undefined
-								? {
-										spend_limits: Arr.map(controls.spendLimits, (limit) => ({
-											feature_id: limit.featureId,
-											enabled: limit.enabled,
-											limit_type: limit.limitType,
-											overage_limit: limit.overageLimit,
-										})),
-									}
-								: undefined),
-							...(controls.usageAlerts !== undefined
-								? {
-										usage_alerts: Arr.map(controls.usageAlerts, (alert) => ({
-											feature_id: alert.featureId,
-											enabled: alert.enabled,
-											threshold: alert.threshold,
-											threshold_type: alert.thresholdType,
-											...(alert.name ? { name: alert.name } : undefined),
-										})),
-									}
-								: undefined),
+							...Option.match(Option.fromUndefinedOr(controls.spendLimits), {
+								onNone: () => undefined,
+								onSome: (spendLimits) => ({
+									spend_limits: Arr.map(spendLimits, (limit) => ({
+										feature_id: limit.featureId,
+										enabled: limit.enabled,
+										limit_type: limit.limitType,
+										overage_limit: limit.overageLimit,
+									})),
+								}),
+							}),
+							...Option.match(Option.fromUndefinedOr(controls.usageAlerts), {
+								onNone: () => undefined,
+								onSome: (usageAlerts) => ({
+									usage_alerts: Arr.map(usageAlerts, (alert) => ({
+										feature_id: alert.featureId,
+										enabled: alert.enabled,
+										threshold: alert.threshold,
+										threshold_type: alert.thresholdType,
+										...(alert.name ? { name: alert.name } : undefined),
+									})),
+								}),
+							}),
 						},
 					},
 				).pipe(Effect.mapError(toBillingUpstreamError))
@@ -472,7 +486,10 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 						...customerDataFields(customerData),
 						// Only when asked: the default read path must stay byte-for-byte
 						// what production has always sent.
-						...(createInStripe !== undefined ? { create_in_stripe: createInStripe } : undefined),
+						...Option.match(Option.fromUndefinedOr(createInStripe), {
+							onNone: () => undefined,
+							onSome: (createInStripe) => ({ create_in_stripe: createInStripe }),
+						}),
 						// The SDK's custom handler appended this unconditionally, and the
 						// billing UI reads `balances` — keep appending it.
 						expand: [...expand, "balances.feature"],
@@ -485,7 +502,10 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 						custom_range: { start: customRange.start, end: customRange.end },
 						// Zod default on the SDK's outbound params — genuinely on the wire.
 						bin_size: "day",
-						...(groupBy !== undefined ? { group_by: groupBy } : undefined),
+						...Option.match(Option.fromUndefinedOr(groupBy), {
+							onNone: () => undefined,
+							onSome: (groupBy) => ({ group_by: groupBy }),
+						}),
 					}),
 
 				// `customer_data` is deliberately absent: `/v1/billing.attach` has no
@@ -501,20 +521,24 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 						// Only when the caller has one: Autumn falls back to its configured
 						// default otherwise, and an explicit `undefined` is not "absent" on
 						// the wire for every JSON encoder.
-						...(successUrl !== undefined ? { success_url: successUrl } : undefined),
+						...Option.match(Option.fromUndefinedOr(successUrl), {
+							onNone: () => undefined,
+							onSome: (successUrl) => ({ success_url: successUrl }),
+						}),
 						// Overrides the plan's trial and skips Autumn's once-per-customer check.
-						...(trialDays === undefined
-							? undefined
-							: {
-									free_trial:
-										trialDays === null
-											? null
-											: {
-													duration_length: trialDays,
-													duration_type: "day",
-													card_required: true,
-												},
-								}),
+						...Option.match(Option.fromUndefinedOr(trialDays), {
+							onNone: () => undefined,
+							onSome: (trialDays) => ({
+								free_trial:
+									trialDays === null
+										? null
+										: {
+												duration_length: trialDays,
+												duration_type: "day",
+												card_required: true,
+											},
+							}),
+						}),
 					}),
 
 				previewAttach: (customerId, { planId }) =>
@@ -527,7 +551,10 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 				openCustomerPortal: (customerId, { returnUrl }) =>
 					call("openCustomerPortal", {
 						customer_id: customerId,
-						...(returnUrl !== undefined ? { return_url: returnUrl } : undefined),
+						...Option.match(Option.fromUndefinedOr(returnUrl), {
+							onNone: () => undefined,
+							onSome: (returnUrl) => ({ return_url: returnUrl }),
+						}),
 					}),
 
 				// The only route Autumn marks customer-optional: an onboarding token gap
@@ -557,8 +584,14 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 				updateCustomerIdentity: (customerId, { name, email }) =>
 					call("updateCustomer", {
 						customer_id: customerId,
-						...(name !== undefined ? { name } : undefined),
-						...(email !== undefined ? { email } : undefined),
+						...Option.match(Option.fromUndefinedOr(name), {
+							onNone: () => undefined,
+							onSome: (name) => ({ name }),
+						}),
+						...Option.match(Option.fromUndefinedOr(email), {
+							onNone: () => undefined,
+							onSome: (email) => ({ email }),
+						}),
 					}),
 			} satisfies AutumnClientApi
 		}),

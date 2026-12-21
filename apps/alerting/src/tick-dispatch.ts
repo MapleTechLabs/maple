@@ -77,11 +77,26 @@ export const dispatchTick = Effect.fn("alerting.dispatch_tick")(function* (
 				Effect.fail(
 					new TickDispatchError({
 						message: error.message,
-						...(Option.match(Option.fromUndefinedOr(error.status), { onNone: () => undefined, onSome: (status) => ({ status }) })),
-						...(Option.match(Option.fromUndefinedOr(error.ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) })),
-						...(Option.match(Option.fromUndefinedOr(error.body), { onNone: () => undefined, onSome: (body) => ({ body }) })),
-						...(Option.match(Option.fromUndefinedOr(error.failure), { onNone: () => undefined, onSome: (failure) => ({ failure }) })),
-						...(Option.match(Option.fromUndefinedOr(error.cause), { onNone: () => undefined, onSome: (cause) => ({ cause }) })),
+						...Option.match(Option.fromUndefinedOr(error.status), {
+							onNone: () => undefined,
+							onSome: (status) => ({ status }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.ray), {
+							onNone: () => undefined,
+							onSome: (ray) => ({ ray }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.body), {
+							onNone: () => undefined,
+							onSome: (body) => ({ body }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.failure), {
+							onNone: () => undefined,
+							onSome: (failure) => ({ failure }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.cause), {
+							onNone: () => undefined,
+							onSome: (cause) => ({ cause }),
+						}),
 					}),
 				),
 		}),

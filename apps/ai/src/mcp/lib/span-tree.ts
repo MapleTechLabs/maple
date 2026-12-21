@@ -53,8 +53,8 @@ function forEachNode(
 		node,
 		parent: null,
 	}))
-	while (stack.length > 0) {
-		const { node, parent } = stack.pop()!
+	for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
+		const { node, parent } = entry
 		visit(node, parent)
 		for (const child of node.children) stack.push({ node: child, parent: node })
 	}

@@ -4,7 +4,7 @@ import { formatPercent, formatDurationFromMs, formatNumber } from "../lib/format
 import { toMcpQueryError } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { listServices } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -39,8 +39,14 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 
 			const services = yield* listServices({
 				timeRange: { startTime: st, endTime: et },
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
-				...(params.namespace === undefined ? undefined : { namespace: params.namespace }),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.namespace), {
+					onNone: () => undefined,
+					onSome: (namespace) => ({ namespace }),
+				}),
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
 				Effect.mapError(toMcpQueryError("service_overview")),
@@ -62,8 +68,14 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 						...(s.namespaces.length === 0 ? undefined : { namespaces: s.namespaces }),
 					}),
 				),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
-				...(params.namespace === undefined ? undefined : { namespace: params.namespace }),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.namespace), {
+					onNone: () => undefined,
+					onSome: (namespace) => ({ namespace }),
+				}),
 			}
 		}),
 		render: (output) => {

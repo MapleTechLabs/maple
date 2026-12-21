@@ -471,21 +471,30 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							const [row] = yield* db.run(
 								PG.update(AlertFlows)
 									.set({
-										...(request.name === undefined ? undefined : { name: request.name }),
-										...(request.description === undefined
-											? undefined
-											: { description: request.description }),
-										...(request.enabled === undefined
-											? undefined
-											: { enabled: request.enabled }),
-										...(request.mode === undefined ? undefined : { mode: request.mode }),
-										...(request.graph === undefined
-											? undefined
-											: {
-													graphJson: request.graph,
-													ruleIdsJson: flowRuleIds(request.graph),
-													version,
-												}),
+										...Option.match(Option.fromUndefinedOr(request.name), {
+											onNone: () => undefined,
+											onSome: (name) => ({ name }),
+										}),
+										...Option.match(Option.fromUndefinedOr(request.description), {
+											onNone: () => undefined,
+											onSome: (description) => ({ description }),
+										}),
+										...Option.match(Option.fromUndefinedOr(request.enabled), {
+											onNone: () => undefined,
+											onSome: (enabled) => ({ enabled }),
+										}),
+										...Option.match(Option.fromUndefinedOr(request.mode), {
+											onNone: () => undefined,
+											onSome: (mode) => ({ mode }),
+										}),
+										...Option.match(Option.fromUndefinedOr(request.graph), {
+											onNone: () => undefined,
+											onSome: (graph) => ({
+												graphJson: graph,
+												ruleIdsJson: flowRuleIds(graph),
+												version,
+											}),
+										}),
 										updatedAt: nowMs,
 										updatedBy: userId,
 									})

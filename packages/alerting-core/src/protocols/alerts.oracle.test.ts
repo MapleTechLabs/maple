@@ -10,18 +10,22 @@ const check = <S extends Schema.Json>(name: string, cases: Record<string, Scenar
 	describe(name, () => {
 		for (const [id, { model, invariants, expected }] of Rec.toEntries(cases)) {
 			// Exhaustive and CPU-bound: StalledMarkKeyed's 41,712 states take 1s locally, past 5s on CI.
-			it(id, () => {
-				const result = Oracle.explore(model, invariants)
-				if ("states" in expected) {
-					expect(result).toEqual({ _tag: "Passed", ...expected })
-					return
-				}
-				expect(result).toMatchObject({ _tag: "Violated", invariant: expected.invariant })
-				if (result._tag === "Violated") {
-					const actions = Arr.map(Arr.drop(result.trace, 1), (step) => step.action)
-					expect(Arr.join(actions, " ")).toBe(expected.actions)
-				}
-			}, 30_000)
+			it(
+				id,
+				() => {
+					const result = Oracle.explore(model, invariants)
+					if ("states" in expected) {
+						expect(result).toEqual({ _tag: "Passed", ...expected })
+						return
+					}
+					expect(result).toMatchObject({ _tag: "Violated", invariant: expected.invariant })
+					if (result._tag === "Violated") {
+						const actions = Arr.map(Arr.drop(result.trace, 1), (step) => step.action)
+						expect(Arr.join(actions, " ")).toBe(expected.actions)
+					}
+				},
+				30_000,
+			)
 		}
 	})
 

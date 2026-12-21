@@ -7,6 +7,8 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	Struct,
+	Option,
 } from "effect"
 import {
 	DEFAULT_PATHS_DEPTH,
@@ -164,10 +166,22 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const anchor = params.anchor_json
 			const filters = {
-				...(params.host === undefined ? undefined : { host: params.host }),
-				...(params.country === undefined ? undefined : { country: params.country }),
-				...(params.utm_source === undefined ? undefined : { utmSource: params.utm_source }),
-				...(params.device_type === undefined ? undefined : { deviceType: params.device_type }),
+				...Option.match(Option.fromUndefinedOr(params.host), {
+					onNone: () => undefined,
+					onSome: (host) => ({ host }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.country), {
+					onNone: () => undefined,
+					onSome: (country) => ({ country }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.utm_source), {
+					onNone: () => undefined,
+					onSome: (utm_source) => ({ utmSource: utm_source }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.device_type), {
+					onNone: () => undefined,
+					onSome: (device_type) => ({ deviceType: device_type }),
+				}),
 			}
 			const givenFilters = Rec.filter(
 				{
@@ -183,7 +197,7 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			const sessionNote = sessionRetentionNote(
 				{ startTime: st, endTime: et },
 				nowMs,
-				Object.keys(filters).length > 0,
+				Struct.keys(filters).length > 0,
 				sessionsKeptDays,
 			)
 			const direction = params.direction ?? "after"
@@ -249,7 +263,10 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 				depth,
 				keyBy,
 				windowSeconds,
-				...(sessionNote === undefined ? undefined : { sessionNote }),
+				...Option.match(Option.fromUndefinedOr(sessionNote), {
+					onNone: () => undefined,
+					onSome: (sessionNote) => ({ sessionNote }),
+				}),
 				...(Rec.isEmptyRecord({ ...givenFilters, ...propertyFilterArgs(params) })
 					? undefined
 					: { filters: { ...givenFilters, ...propertyFilterArgs(params) } }),
@@ -314,7 +331,10 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 					["Reached the anchor", `${formatNumber(total)} ${noun}`],
 				],
-				...(output.sessionNote === undefined ? undefined : { notices: [output.sessionNote] }),
+				...Option.match(Option.fromUndefinedOr(output.sessionNote), {
+					onNone: () => undefined,
+					onSome: (sessionNote) => ({ notices: [sessionNote] }),
+				}),
 				...(total === 0
 					? {
 							empty: {

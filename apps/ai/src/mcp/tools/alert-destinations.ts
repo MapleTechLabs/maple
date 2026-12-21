@@ -242,9 +242,18 @@ export function registerAlertDestinationTools(server: McpToolRegistrar) {
 						: yield* recipientIds(params.recipients, tenant.userId)
 				const request = yield* Schema.decodeEffect(AlertDestinationUpdateRequest)({
 					type: current.type,
-					...(params.name === undefined ? undefined : { name: params.name }),
-					...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-					...(memberUserIds === undefined ? undefined : { memberUserIds }),
+					...Option.match(Option.fromUndefinedOr(params.name), {
+						onNone: () => undefined,
+						onSome: (name) => ({ name }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.enabled), {
+						onNone: () => undefined,
+						onSome: (enabled) => ({ enabled }),
+					}),
+					...Option.match(Option.fromUndefinedOr(memberUserIds), {
+						onNone: () => undefined,
+						onSome: (memberUserIds) => ({ memberUserIds }),
+					}),
 				}).pipe(
 					Effect.mapError(
 						() =>

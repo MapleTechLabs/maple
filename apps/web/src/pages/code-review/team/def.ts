@@ -38,7 +38,9 @@ export const TeamMessage = UiSchema.TaggedEnum({
 export type TeamMessage = typeof TeamMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompleteTeamReloadSpin = reloadSpin("codeReview/CompleteTeamReloadSpin", (version) => TeamMessage.CompletedReloadSpin({ version }))
+export const CompleteTeamReloadSpin = reloadSpin("codeReview/CompleteTeamReloadSpin", (version) =>
+	TeamMessage.CompletedReloadSpin({ version }),
+)
 
 export const TeamModel = Schema.Struct({
 	/** Reload's count: the window re-reads up to now on each. */

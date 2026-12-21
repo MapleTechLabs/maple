@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -74,7 +74,13 @@ export const moveThroughClaim =
 			if (via !== undefined) yield* move(via, { expectedState: from })
 			// After a claim, the final move must still find the issue where the claim left it.
 			const issue = yield* move(to, via === undefined ? opts : { ...opts, expectedState: via })
-			return { issue, ...(via === undefined ? undefined : { via }) }
+			return {
+				issue,
+				...Option.match(Option.fromUndefinedOr(via), {
+					onNone: () => undefined,
+					onSome: (via) => ({ via }),
+				}),
+			}
 		})
 
 /**
@@ -128,8 +134,14 @@ export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 				params.issue_id,
 				params.to_state,
 				{
-					...(params.note === undefined ? undefined : { note: params.note }),
-					...(params.snooze_until === undefined ? undefined : { snoozeUntil: params.snooze_until }),
+					...Option.match(Option.fromUndefinedOr(params.note), {
+						onNone: () => undefined,
+						onSome: (note) => ({ note }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.snooze_until), {
+						onNone: () => undefined,
+						onSome: (snooze_until) => ({ snoozeUntil: snooze_until }),
+					}),
 				},
 			).pipe(
 				Effect.catchTags({
@@ -145,13 +157,19 @@ export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 				workflowState: issue.workflowState,
 				fromState,
 				toState: issue.workflowState,
-				...(via === undefined ? undefined : { via }),
+				...Option.match(Option.fromUndefinedOr(via), {
+					onNone: () => undefined,
+					onSome: (via) => ({ via }),
+				}),
 				assignedActorId: issue.assignedActor?.id ?? null,
 				leaseHolderActorId: issue.leaseHolder?.id ?? null,
 				snoozeUntil: issue.snoozeUntil,
 				serviceName: issue.serviceName,
 				exceptionType: issue.exceptionType,
-				...(params.note === undefined ? undefined : { note: params.note }),
+				...Option.match(Option.fromUndefinedOr(params.note), {
+					onNone: () => undefined,
+					onSome: (note) => ({ note }),
+				}),
 			}
 		}),
 		render: (output) => ({

@@ -1,5 +1,6 @@
 import { gcpInfraMetrics, type GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { ERROR_RATE_WARN } from "@maple/ui/lib/error-rate"
 import type { Tone } from "@maple/ui/lib/tone"
 import { GCP_METRICS_STATUS, gcpMetricsState } from "./connector-state"
@@ -50,7 +51,7 @@ export const NO_GCP_SPARKS: GcpSparks = new Map()
 /** About 24 buckets over the window, in whole minutes: the poller stores one point per minute. */
 export const GCP_SPARKLINE_BUCKETS = 24
 
-const utcMs = (time: string) => Date.parse(Str.includes("T")(time) ? time : `${Str.replace(" ", "T")(time)}Z`)
+const utcMs = (time: string) => parseWarehouseDateTime(time)
 
 export const gcpWindowSeconds = (startTime: string, endTime: string): number =>
 	Num.divideUnsafe(Num.subtract(utcMs(endTime), utcMs(startTime)), 1000)

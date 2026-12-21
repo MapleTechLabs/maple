@@ -14,7 +14,7 @@ import {
 	type ShareCase,
 } from "../dashboards/share-states"
 import { type ShareModel, SharedDashboard, type WidgetState } from "./def"
-import { FetchBatch } from "./messages"
+import { FetchBatch, RetryShareLink } from "./messages"
 import { seededSharePage } from "./SharePage"
 
 /** The board a case resolves to. */
@@ -59,6 +59,7 @@ const fixtureData = (c: ShareCase) =>
 		ReadThemeColors.toLayer(() => Stream.never),
 		LoadChartRuntime.toLayer(() => Effect.never),
 		FetchBatch.toLayer(() => Effect.never),
+		RetryShareLink.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */

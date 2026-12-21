@@ -7,6 +7,7 @@ import {
 	evaluateInvestigationQuota,
 	startOfUtcDay,
 } from "./investigation-quota"
+import { Option } from "effect"
 
 const NOW = Date.UTC(2026, 7, 9, 13, 30)
 const MIDNIGHT_TOMORROW = Date.UTC(2026, 7, 10)
@@ -31,7 +32,10 @@ const verdict = (input: {
 		limits: input.limits,
 		passCount: input.passCount,
 		nowMs: NOW,
-		...(input.severity === undefined ? undefined : { severity: input.severity }),
+		...Option.match(Option.fromUndefinedOr(input.severity), {
+			onNone: () => undefined,
+			onSome: (severity) => ({ severity }),
+		}),
 	})
 
 const reserved = (input: {

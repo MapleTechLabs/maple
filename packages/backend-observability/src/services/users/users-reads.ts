@@ -385,12 +385,30 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
 	const scope = yield* loadScope(tenant, payload)
 	const filter = {
-		...(payload.search !== undefined && { search: payload.search }),
-		...(payload.hasErrors !== undefined && { hasErrors: payload.hasErrors }),
-		...(payload.hasReplay !== undefined && { hasReplay: payload.hasReplay }),
-		...(payload.groups !== undefined && { groups: payload.groups }),
-		...(payload.userPropertyFilters !== undefined && { userProperties: payload.userPropertyFilters }),
-		...(payload.after !== undefined && { after: payload.after }),
+		...Option.match(Option.fromUndefinedOr(payload.search), {
+			onNone: () => undefined,
+			onSome: (search) => ({ search }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.hasErrors), {
+			onNone: () => undefined,
+			onSome: (hasErrors) => ({ hasErrors }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.hasReplay), {
+			onNone: () => undefined,
+			onSome: (hasReplay) => ({ hasReplay }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.groups), {
+			onNone: () => undefined,
+			onSome: (groups) => ({ groups }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.userPropertyFilters), {
+			onNone: () => undefined,
+			onSome: (userPropertyFilters) => ({ userProperties: userPropertyFilters }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.after), {
+			onNone: () => undefined,
+			onSome: (after) => ({ after }),
+		}),
 	}
 	const params = { orgId: tenant.orgId, startTime: payload.startTime, endTime: payload.endTime }
 	// The rollup keeps no name, so a search there first finds the MCP users whose span name matches.
@@ -432,10 +450,19 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 			const page = (scope: CH.UsersScope) =>
 				listPage(tenant, params, scope, scoped, limit, (bound) => listRows(scope, scoped, bound))
 			const rollup = scope.activityRollup
-			const channels = { ...scope, ...(rollup === undefined ? undefined : { requestChannels: rollup }) }
+			const channels = {
+				...scope,
+				...Option.match(Option.fromUndefinedOr(rollup), {
+					onNone: () => undefined,
+					onSome: (rollup) => ({ requestChannels: rollup }),
+				}),
+			}
 			return page({
 				...channels,
-				...(rollup === undefined ? undefined : { activityIdentity: rollup }),
+				...Option.match(Option.fromUndefinedOr(rollup), {
+					onNone: () => undefined,
+					onSome: (rollup) => ({ activityIdentity: rollup }),
+				}),
 			}).pipe(
 				// A rollup without migration 0065's identity: the users, named from replays and MCP only.
 				Effect.catchIf(isMissingUserActivityIdentity, () => page(channels)),
@@ -451,12 +478,18 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 	// between, so the cursor's tie-breaking id excludes none of them.
 	const next =
 		fetched.rows.length > limit || (fetched.resume !== undefined && last !== undefined)
-			? last === undefined
-				? undefined
-				: { lastSeen: last.lastSeenKey, userId: last.userId }
-			: fetched.resume !== undefined
-				? { lastSeen: fetched.resume, userId: payload.after?.userId ?? RESUME_USER_ID }
-				: undefined
+			? Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(last), (last) => ({
+						lastSeen: last.lastSeenKey,
+						userId: last.userId,
+					})),
+				)
+			: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(fetched.resume), (resume) => ({
+						lastSeen: resume,
+						userId: payload.after?.userId ?? RESUME_USER_ID,
+					})),
+				)
 	// The rollup keeps no name: a page's unnamed users take the one their MCP spans carry.
 	// A row missing either the name or the email takes the missing one from its MCP spans.
 	const unnamed = Arr.map(
@@ -531,7 +564,13 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 		"maple.users.with_requests": totals.length,
 		"maple.users.mcp_named": mcpNames.length,
 	})
-	return new UsersListResponse({ users, ...(next !== undefined && { next }) })
+	return new UsersListResponse({
+		users,
+		...Option.match(Option.fromUndefinedOr(next), {
+			onNone: () => undefined,
+			onSome: (next) => ({ next }),
+		}),
+	})
 })
 
 const GROUPS_LIMIT = 200
@@ -546,11 +585,26 @@ export const readUsersGroups = Effect.fn("UsersReads.groups")(function* (
 	const scope = yield* loadScope(tenant, payload)
 	const nowMs = yield* Clock.currentTimeMillis
 	const filter = {
-		...(payload.search !== undefined && { search: payload.search }),
-		...(payload.hasErrors !== undefined && { hasErrors: payload.hasErrors }),
-		...(payload.hasReplay !== undefined && { hasReplay: payload.hasReplay }),
-		...(payload.groups !== undefined && { groups: payload.groups }),
-		...(payload.userPropertyFilters !== undefined && { userProperties: payload.userPropertyFilters }),
+		...Option.match(Option.fromUndefinedOr(payload.search), {
+			onNone: () => undefined,
+			onSome: (search) => ({ search }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.hasErrors), {
+			onNone: () => undefined,
+			onSome: (hasErrors) => ({ hasErrors }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.hasReplay), {
+			onNone: () => undefined,
+			onSome: (hasReplay) => ({ hasReplay }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.groups), {
+			onNone: () => undefined,
+			onSome: (groups) => ({ groups }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.userPropertyFilters), {
+			onNone: () => undefined,
+			onSome: (userPropertyFilters) => ({ userProperties: userPropertyFilters }),
+		}),
 	}
 	const params = {
 		orgId: tenant.orgId,

@@ -144,7 +144,10 @@ export const utcTimestampReplacer = () => {
 /** An instant to epoch ms, reading a zoneless one as UTC; NaN when unparseable. */
 export const timestampMs = (value: string): number => {
 	const iso = Str.replace(/(\.\d{3})\d+/, "$1")(Str.replace(" ", "T")(Str.trim(value)))
-	return Date.parse(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`)
+	return Option.match(DateTime.make(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`), {
+		onNone: () => Number.NaN,
+		onSome: (dt) => dt.epochMilliseconds,
+	})
 }
 
 /** `2026-09-25 23:36:29.481465000` -> `2026-09-25 23:36:29Z` (UTC); anything else unchanged. */

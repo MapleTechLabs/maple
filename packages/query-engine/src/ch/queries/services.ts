@@ -2,7 +2,7 @@
 //
 // DSL-based query definitions for service overview, releases, apdex, and usage.
 
-import { Number as Num, type DateTime, Schema } from "effect"
+import { Number as Num, type DateTime, Schema, Option } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { param } from "@maple-dev/effect-orm/clickhouse"
@@ -290,8 +290,16 @@ export interface ServiceCatalogOutput {
 export function serviceCatalogQuery(opts: ServiceCatalogOpts) {
 	return serviceOverviewWindows({
 		serviceName: opts.serviceName,
-		environments: opts.deploymentEnvironment === undefined ? undefined : [opts.deploymentEnvironment],
-		namespaces: opts.serviceNamespace === undefined ? undefined : [opts.serviceNamespace],
+		environments: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(opts.deploymentEnvironment), (deploymentEnvironment) => [
+				deploymentEnvironment,
+			]),
+		),
+		namespaces: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(opts.serviceNamespace), (serviceNamespace) => [
+				serviceNamespace,
+			]),
+		),
 	})
 		.select(($) => ({
 			serviceName: $.bServiceName,

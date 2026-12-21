@@ -20,7 +20,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues } from "@maple/db/tables"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Number as Num, Clock, Context, Effect, Layer } from "effect"
+import { Array as Arr, Number as Num, Clock, Context, Effect, Layer, Option } from "effect"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { Env } from "@maple/backend-platform/Env"
@@ -252,7 +252,10 @@ const make: Effect.Effect<
 			}
 
 			const updated = yield* applyTransition(orgId, actorId, current, toState, {
-				...(opts?.note === undefined ? undefined : { note: opts.note }),
+				...Option.match(Option.fromUndefinedOr(opts?.note), {
+					onNone: () => undefined,
+					onSome: (note) => ({ note }),
+				}),
 				...(snoozeUntilMs === undefined ? undefined : { snoozeUntilMs }),
 				timestamp,
 			})
@@ -299,7 +302,11 @@ const make: Effect.Effect<
 							$.leaseHolderActorId.eq(actorId),
 							$.leaseExpiresAt.lt(timestamp),
 						),
-						opts?.whileState === undefined ? undefined : $.workflowState.eq(opts.whileState),
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(opts?.whileState), (whileState) =>
+								$.workflowState.eq(whileState),
+							),
+						),
 					])
 					.returning(),
 			),

@@ -138,7 +138,9 @@ const durable = <A>(write: Effect.Effect<A, DurableFileError>): Effect.Effect<A,
 
 /** Run a test fault seam; whatever it throws surfaces with its own message. */
 const fault = (hook: (() => void | Promise<void>) | undefined): Effect.Effect<void, ArchiveError> =>
-	hook === undefined ? Effect.void : Effect.tryPromise({ try: async () => hook(), catch: toArchiveError })
+	hook === undefined
+		? Effect.void
+		: Effect.tryPromise({ try: () => Promise.resolve(hook()), catch: toArchiveError })
 
 /** A failure's message, for the plan's exclusion reasons. */
 const reasonOf = <A>(effect: Effect.Effect<A, ArchiveError>) =>

@@ -12,12 +12,7 @@ import {
 	resolveCollectorEndpoint,
 	resolveIngestNamespaceName,
 } from "@maple/infra/aws"
-import {
-	type MapleRegion,
-	type MapleStage,
-	REGION_INFRA,
-	resolveWorkerName,
-} from "@maple/infra/cloudflare"
+import { type MapleRegion, type MapleStage, REGION_INFRA, resolveWorkerName } from "@maple/infra/cloudflare"
 import { requiredPlain } from "@maple/infra/env"
 import type { TaskSize } from "@maple/infra/profile"
 

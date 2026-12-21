@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -132,7 +132,10 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(org, USER, {
 					name: "aws-admin",
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 				})
 			}),
 		)
@@ -156,7 +159,10 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

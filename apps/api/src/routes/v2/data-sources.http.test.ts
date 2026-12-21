@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import type { CatalogEntry, ClickHouseDataSourceConfig } from "@maple/domain/data-sources"
@@ -166,9 +166,12 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				const created = yield* service.create(ORG, USER, {
 					name: roles === undefined ? "admin" : "member",
-					...(roles === undefined
-						? undefined
-						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: { source: "maple_cli", roles, deviceName: "laptop" },
+						}),
+					}),
 				})
 				return created.secret
 			}),
@@ -182,7 +185,10 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

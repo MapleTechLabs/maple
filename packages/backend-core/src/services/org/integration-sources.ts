@@ -17,7 +17,7 @@ import type { SourceResourceCount } from "@maple/domain/source-health"
 import { SourcePublicId } from "@maple/domain/http/v2"
 import type { OrgId, PullSourcePlatform, SourceId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Number as Num, Array as Arr, Effect, Schema, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, Record as Rec, Option } from "effect"
 import {
 	isPausedAt,
 	newSourceId,
@@ -106,7 +106,11 @@ export const deleteSourcesOf = (
 						$.orgId.eq(orgId),
 						PG.inList($.id, ids),
 						$.kind.eq("integration"),
-						platform === undefined ? undefined : $.platform.eq(platform),
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(platform), (platform) =>
+								$.platform.eq(platform),
+							),
+						),
 					]),
 				)
 				.pipe(Effect.asVoid)

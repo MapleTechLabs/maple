@@ -5,7 +5,7 @@ import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import { defaultStepSeconds, parseStepMs, toOutput } from "../lib/promql-result"
 import { renderPromqlOutput } from "../lib/promql-render"
 import * as P from "../lib/params"
-import { Number as Num, Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema, Option } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { MAX_STEPS, PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 
@@ -44,7 +44,9 @@ export function registerQueryPromqlTool(server: McpToolRegistrar) {
 			const instant = params.instant === true
 			const endMs = parseWarehouseDateTime(et)
 			const startMs = instant ? endMs : parseWarehouseDateTime(st)
-			const requested = params.step === undefined ? undefined : parseStepMs(params.step)
+			const requested = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.step), parseStepMs),
+			)
 			if (params.step !== undefined && requested === undefined) {
 				return yield* new McpInvalidInputError({
 					message: `step "${params.step}" is not a Prometheus duration or a number of seconds, in whole milliseconds.`,

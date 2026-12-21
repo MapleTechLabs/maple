@@ -10,7 +10,7 @@ import {
 	type ServiceEdgeData,
 	type ServiceNodeData,
 } from "./service-map-utils"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 
 export type { PreviousPositions }
 
@@ -29,6 +29,20 @@ export function toLayoutFailure(thrown: unknown): ServiceMapLayoutFailure {
 	return failure
 }
 
+/** Tagged Effect failure raised when ELK fails to load or lay out the service map. */
+export class ElkLayoutFailure extends Schema.TaggedError<ElkLayoutFailure>()(
+	"@maple/views/ElkLayoutFailure",
+	{
+		message: Schema.String,
+		cause: Schema.optionalKey(Schema.Defect()),
+	},
+) {}
+
+const toTaggedLayoutFailure = (thrown: unknown): ElkLayoutFailure => {
+	const failure = toLayoutFailure(thrown)
+	return new ElkLayoutFailure({ message: failure.message, cause: thrown })
+}
+
 /** Sink for degraded-path warnings (worker unavailable, worker layout failed). */
 export type ElkWarningReporter = (event: string, failure: ServiceMapLayoutFailure) => void
 
@@ -39,37 +53,90 @@ export type ElkWarningReporter = (event: string, failure: ServiceMapLayoutFailur
 // back to the main-thread bundled build; a layout() failure on the worker path
 // additionally demotes to the fallback and retries once, so a broken worker
 // chunk degrades to today's behavior instead of a blank map.
-let workerElk: Promise<ELK> | null = null
-let mainThreadElk: Promise<ELK> | null = null
-let workerBroken = false
-
-async function createWorkerElk(): Promise<ELK> {
-	if (typeof Worker === "undefined") throw new Error("Worker unavailable")
-	const [{ default: ElkConstructor }, { default: ElkWorker }] = await Promise.all([
-		import("elkjs/lib/elk-api.js"),
-		import("elkjs/lib/elk-worker.min.js?worker"),
-	])
-	return new ElkConstructor({ workerFactory: () => new ElkWorker() })
+interface ElkSingletonState {
+	worker: ELK | null
+	mainThread: ELK | null
+	workerBroken: boolean
 }
 
-function getMainThreadElk(): Promise<ELK> {
-	if (!mainThreadElk) {
-		mainThreadElk = import("elkjs/lib/elk.bundled.js").then((m) => new m.default())
+const elkState: ElkSingletonState = {
+	worker: null,
+	mainThread: null,
+	workerBroken: false,
+}
+
+const createWorkerElk: Effect.Effect<ELK, ElkLayoutFailure> = Effect.suspend(() => {
+	if (typeof Worker === "undefined") {
+		return Effect.fail(new ElkLayoutFailure({ message: "Worker unavailable" }))
 	}
-	return mainThreadElk
-}
+	return Effect.all(
+		[
+			Effect.tryPromise({
+				try: () => import("elkjs/lib/elk-api.js"),
+				catch: toTaggedLayoutFailure,
+			}),
+			Effect.tryPromise({
+				try: () => import("elkjs/lib/elk-worker.min.js?worker"),
+				catch: toTaggedLayoutFailure,
+			}),
+		],
+		{ concurrency: "unbounded" },
+	).pipe(
+		Effect.flatMap(([{ default: ElkConstructor }, { default: ElkWorker }]) =>
+			Effect.try({
+				try: () => new ElkConstructor({ workerFactory: () => new ElkWorker() }),
+				catch: toTaggedLayoutFailure,
+			}),
+		),
+	)
+})
 
-function getElk(onWarning: ElkWarningReporter | undefined): Promise<ELK> {
-	if (workerBroken) return getMainThreadElk()
-	if (!workerElk) {
-		workerElk = createWorkerElk().catch((error: unknown) => {
-			onWarning?.("service_map.elk_worker_unavailable", toLayoutFailure(error))
-			workerBroken = true
-			return getMainThreadElk()
-		})
-	}
-	return workerElk
-}
+const getMainThreadElk: Effect.Effect<ELK, ElkLayoutFailure> = Effect.suspend(() => {
+	if (elkState.mainThread !== null) return Effect.succeed(elkState.mainThread)
+	return Effect.tryPromise({
+		try: () => import("elkjs/lib/elk.bundled.js"),
+		catch: toTaggedLayoutFailure,
+	}).pipe(
+		Effect.flatMap(({ default: ElkConstructor }) =>
+			Effect.try({
+				try: () => {
+					const instance = new ElkConstructor()
+					elkState.mainThread = instance
+					return instance
+				},
+				catch: toTaggedLayoutFailure,
+			}),
+		),
+	)
+})
+
+const getElk = (onWarning: ElkWarningReporter | undefined): Effect.Effect<ELK, ElkLayoutFailure> =>
+	Effect.suspend(() => {
+		if (elkState.workerBroken) return getMainThreadElk
+		if (elkState.worker !== null) return Effect.succeed(elkState.worker)
+		return createWorkerElk.pipe(
+			Effect.tap((instance) =>
+				Effect.sync(() => {
+					elkState.worker = instance
+				}),
+			),
+			Effect.catch((failure) =>
+				Effect.sync(() => {
+					onWarning?.(
+						"service_map.elk_worker_unavailable",
+						toLayoutFailure(failure.cause ?? failure),
+					)
+					elkState.workerBroken = true
+				}).pipe(Effect.andThen(getMainThreadElk)),
+			),
+		)
+	})
+
+const runElkLayout = (elk: ELK, graph: ElkNode): Effect.Effect<ElkNode, ElkLayoutFailure> =>
+	Effect.tryPromise({
+		try: () => elk.layout(graph),
+		catch: toTaggedLayoutFailure,
+	})
 
 const ELK_CONTAINER_PREFIX = "elkns:"
 
@@ -254,42 +321,43 @@ export function buildElkGraph(
  * the result to the layout already on screen — still deterministic, but now a
  * function of (topology, previous) rather than topology alone.
  */
-export async function layoutServiceMapWithElk(
+export const layoutServiceMapWithElk = (
 	nodes: Node<ServiceNodeData>[],
 	edges: Edge<ServiceEdgeData>[],
 	config: LayoutConfig,
 	previous?: PreviousPositions,
 	onWarning?: ElkWarningReporter,
-): Promise<ElkLayoutResult> {
-	const graph = buildElkGraph(nodes, edges, config, previous)
+): Effect.Effect<ElkLayoutResult, ElkLayoutFailure> =>
+	Effect.gen(function* () {
+		const graph = buildElkGraph(nodes, edges, config, previous)
+		const elk = yield* getElk(onWarning)
+		const result = yield* runElkLayout(elk, graph).pipe(
+			Effect.catch((failure) => {
+				// A failure on the worker path (e.g. the worker chunk 404s at runtime)
+				// demotes to the main-thread build and retries once.
+				if (elkState.workerBroken) return Effect.fail(failure)
+				onWarning?.("service_map.elk_worker_layout_failed", toLayoutFailure(failure.cause ?? failure))
+				elkState.workerBroken = true
+				return Effect.flatMap(getMainThreadElk, (fallback) => runElkLayout(fallback, graph))
+			}),
+		)
 
-	const result: ElkNode = await getElk(onWarning)
-		.then((elk) => elk.layout(graph))
-		.catch((error: unknown) => {
-			// A failure on the worker path (e.g. the worker chunk 404s at runtime)
-			// demotes to the main-thread build and retries once.
-			if (workerBroken) return Promise.reject(error)
-			onWarning?.("service_map.elk_worker_layout_failed", toLayoutFailure(error))
-			workerBroken = true
-			return getMainThreadElk().then((elk) => elk.layout(graph))
-		})
+		const positions = new Map<string, { x: number; y: number }>()
 
-	const positions = new Map<string, { x: number; y: number }>()
-
-	// Walk the result tree accumulating absolute offsets. Leaf nodes get
-	// positions; container nodes are synthetic (recurse into them).
-	const walk = (node: ElkNode, offsetX: number, offsetY: number) => {
-		for (const child of node.children ?? []) {
-			const ax = Num.sum(offsetX, child.x ?? 0)
-			const ay = Num.sum(offsetY, child.y ?? 0)
-			if (child.children && child.children.length > 0) {
-				walk(child, ax, ay)
-			} else {
-				positions.set(child.id, { x: ax, y: ay })
+		// Walk the result tree accumulating absolute offsets. Leaf nodes get
+		// positions; container nodes are synthetic (recurse into them).
+		const walk = (node: ElkNode, offsetX: number, offsetY: number) => {
+			for (const child of node.children ?? []) {
+				const ax = Num.sum(offsetX, child.x ?? 0)
+				const ay = Num.sum(offsetY, child.y ?? 0)
+				if (child.children && child.children.length > 0) {
+					walk(child, ax, ay)
+				} else {
+					positions.set(child.id, { x: ax, y: ay })
+				}
 			}
 		}
-	}
-	walk(result, 0, 0)
+		walk(result, 0, 0)
 
-	return { positions }
-}
+		return { positions }
+	})

@@ -5,10 +5,7 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { styleText } from "@maple/views/kit/style-text"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Array as Arr, Option } from "effect"
-import {
-	tokenizeWhereClause,
-	WHERE_CLAUSE_TOKEN_COLOR,
-} from "./query-builder/where-clause-highlight"
+import { tokenizeWhereClause, WHERE_CLAUSE_TOKEN_COLOR } from "./query-builder/where-clause-highlight"
 import type { WhereClauseAutocompleteSuggestion } from "./query-builder/where-clause-autocomplete"
 import { type AnchorRect, listboxStyle } from "./where-autocomplete"
 

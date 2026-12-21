@@ -39,7 +39,10 @@ const link = (orgId: OrgId, userId: UserId, externalUserId = EXTERNAL, displayNa
 			connectorId: TESTCHAT,
 			externalUserId,
 			userId,
-			...(displayName === undefined ? undefined : { displayName }),
+			...Option.match(Option.fromUndefinedOr(displayName), {
+				onNone: () => undefined,
+				onSome: (displayName) => ({ displayName }),
+			}),
 			nowMs: 1_700_000_000_000,
 		}),
 	)

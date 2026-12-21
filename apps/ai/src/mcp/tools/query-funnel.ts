@@ -7,6 +7,7 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	Struct,
 } from "effect"
 import {
 	FUNNEL_MAX_EXCLUSIONS,
@@ -173,15 +174,42 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 			const breakdownBy = breakdownOption?.value
 
 			const filters = {
-				...(params.host === undefined ? undefined : { host: params.host }),
-				...(params.page_path === undefined ? undefined : { pagePath: params.page_path }),
-				...(params.referrer_host === undefined ? undefined : { referrerHost: params.referrer_host }),
-				...(params.country === undefined ? undefined : { country: params.country }),
-				...(params.utm_source === undefined ? undefined : { utmSource: params.utm_source }),
-				...(params.utm_medium === undefined ? undefined : { utmMedium: params.utm_medium }),
-				...(params.utm_campaign === undefined ? undefined : { utmCampaign: params.utm_campaign }),
-				...(params.device_type === undefined ? undefined : { deviceType: params.device_type }),
-				...(params.browser === undefined ? undefined : { browserName: params.browser }),
+				...Option.match(Option.fromUndefinedOr(params.host), {
+					onNone: () => undefined,
+					onSome: (host) => ({ host }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.page_path), {
+					onNone: () => undefined,
+					onSome: (page_path) => ({ pagePath: page_path }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.referrer_host), {
+					onNone: () => undefined,
+					onSome: (referrer_host) => ({ referrerHost: referrer_host }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.country), {
+					onNone: () => undefined,
+					onSome: (country) => ({ country }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.utm_source), {
+					onNone: () => undefined,
+					onSome: (utm_source) => ({ utmSource: utm_source }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.utm_medium), {
+					onNone: () => undefined,
+					onSome: (utm_medium) => ({ utmMedium: utm_medium }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.utm_campaign), {
+					onNone: () => undefined,
+					onSome: (utm_campaign) => ({ utmCampaign: utm_campaign }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.device_type), {
+					onNone: () => undefined,
+					onSome: (device_type) => ({ deviceType: device_type }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.browser), {
+					onNone: () => undefined,
+					onSome: (browser) => ({ browserName: browser }),
+				}),
 			}
 
 			const givenFilters = Rec.filter(
@@ -321,9 +349,10 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 								? { ...stat, ...detail }
 								: {
 										...stat,
-										...(detail.leavers === undefined
-											? undefined
-											: { leavers: detail.leavers }),
+										...Option.match(Option.fromUndefinedOr(detail.leavers), {
+											onNone: () => undefined,
+											onSome: (leavers) => ({ leavers }),
+										}),
 									}
 						})
 
@@ -336,7 +365,7 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 					!Str.startsWith("user:")(breakdownBy) &&
 					!Str.startsWith("group:")(breakdownBy) &&
 					breakdownBy !== "host") ||
-				Object.keys(filters).length > 0
+				Struct.keys(filters).length > 0
 			const nowMs = yield* Clock.currentTimeMillis
 			const sessionsKeptDays = yield* readHorizonDays("sessions")
 			const sessionNote = sessionRetentionNote(
@@ -399,14 +428,29 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 				windowSeconds,
 				steps: detailedSteps,
 				conversion,
-				...(breakdown === undefined ? undefined : { breakdown }),
+				...Option.match(Option.fromUndefinedOr(breakdown), {
+					onNone: () => undefined,
+					onSome: (breakdown) => ({ breakdown }),
+				}),
 				definition: steps,
 				...(exclusions.length > 0 ? { exclusions } : undefined),
 				...(Rec.isEmptyRecord(givenFilters) ? undefined : { filters: givenFilters }),
-				...(identity === undefined ? undefined : { identityNote: identity.note }),
-				...(identity?.keyBy === undefined ? undefined : { suggestedKeyBy: identity.keyBy }),
-				...(sessionNote === undefined ? undefined : { sessionNote }),
-				...(detailsNote === undefined ? undefined : { detailsNote }),
+				...Option.match(Option.fromUndefinedOr(identity), {
+					onNone: () => undefined,
+					onSome: (identity) => ({ identityNote: identity.note }),
+				}),
+				...Option.match(Option.fromUndefinedOr(identity?.keyBy), {
+					onNone: () => undefined,
+					onSome: (keyBy) => ({ suggestedKeyBy: keyBy }),
+				}),
+				...Option.match(Option.fromUndefinedOr(sessionNote), {
+					onNone: () => undefined,
+					onSome: (sessionNote) => ({ sessionNote }),
+				}),
+				...Option.match(Option.fromUndefinedOr(detailsNote), {
+					onNone: () => undefined,
+					onSome: (detailsNote) => ({ detailsNote }),
+				}),
 			}
 		}),
 		render: (output) => {
@@ -418,9 +462,10 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 			// The funnel as asked, so a follow-up changes one thing and not the population.
 			const sameFunnel = {
 				steps_json: stringifyJson(output.definition),
-				...(output.exclusions === undefined
-					? undefined
-					: { exclusions_json: stringifyJson(output.exclusions) }),
+				...Option.match(Option.fromUndefinedOr(output.exclusions), {
+					onNone: () => undefined,
+					onSome: (exclusions) => ({ exclusions_json: stringifyJson(exclusions) }),
+				}),
 				...(output.windowSeconds === DEFAULT_WINDOW_SECONDS
 					? undefined
 					: { window_seconds: output.windowSeconds }),
@@ -433,14 +478,16 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 					[
 						"Without",
-						output.exclusions === undefined
-							? undefined
-							: Arr.join(
-									Arr.map(output.exclusions, (exclusion) =>
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(output.exclusions), (exclusions) =>
+								Arr.join(
+									Arr.map(exclusions, (exclusion) =>
 										exclusionText(exclusion, steps.length),
 									),
 									"; ",
 								),
+							),
+						),
 					],
 				],
 				...(output.identityNote === undefined &&
@@ -584,9 +631,10 @@ export function registerQueryFunnelTool(server: McpToolRegistrar) {
 									{
 										...sameFunnel,
 										key_by: output.suggestedKeyBy,
-										...(breakdown === undefined
-											? undefined
-											: { breakdown_by: breakdown.by }),
+										...Option.match(Option.fromUndefinedOr(breakdown), {
+											onNone: () => undefined,
+											onSome: (breakdown) => ({ breakdown_by: breakdown.by }),
+										}),
 									},
 									`the same funnel counted by ${output.suggestedKeyBy}`,
 								),

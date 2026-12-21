@@ -45,6 +45,7 @@ export const GENERAL_TAB_ENTRY: GeneralTabModel = {
 const done = { error: Schema.String }
 
 export const GeneralTabMessage = UiSchema.TaggedEnum({
+	ClickedRetryOrg: {},
 	ReadOrganization: { name: Schema.String },
 	ChangedName: { value: Schema.String },
 	ClickedDiscardName: {},

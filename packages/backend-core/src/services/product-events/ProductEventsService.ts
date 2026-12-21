@@ -13,6 +13,7 @@ import {
 	String as Str,
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { Env } from "@maple/backend-platform/Env"
 import { ProductEventsIngestKey } from "@maple/infra/secrets"
 
@@ -140,8 +141,14 @@ export const toProductEventLine = (
 		service_name: serviceName,
 		...(event.userId !== undefined && event.userId.length > 0 ? { user_id: event.userId } : undefined),
 		...(hasGroup ? { group_id: event.groupId } : undefined),
-		...(attributes !== undefined ? { attributes } : undefined),
-		...(groupSetOnce !== undefined ? { group_set_once: groupSetOnce } : undefined),
+		...Option.match(Option.fromUndefinedOr(attributes), {
+			onNone: () => undefined,
+			onSome: (attributes) => ({ attributes }),
+		}),
+		...Option.match(Option.fromUndefinedOr(groupSetOnce), {
+			onNone: () => undefined,
+			onSome: (groupSetOnce) => ({ group_set_once: groupSetOnce }),
+		}),
 	}
 }
 
@@ -248,7 +255,7 @@ export const makeProductEvents = (options: {
 				duration: REQUEST_TIMEOUT,
 				orElse: () => new ProductEventsError({ message: `Product event gave up (${label})` }),
 			}),
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logDebug("Product event dropped").pipe(
 					Effect.annotateLogs({ event: label, cause: String(cause) }),
 					Effect.tap(() => Effect.annotateCurrentSpan({ "maple.product_events.dropped": true })),
@@ -275,7 +282,7 @@ const makeService = (serviceName: ProductEventServiceName) =>
 		return makeProductEvents({
 			httpClient,
 			endpoint,
-			ingestKey: ingestKey === undefined ? undefined : Redacted.value(ingestKey),
+			ingestKey: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(ingestKey), Redacted.value)),
 			environment: env.MAPLE_ENVIRONMENT,
 			serviceName,
 		})

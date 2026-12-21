@@ -287,10 +287,22 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 	const window = windowOf(payload)
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const filter: CH.McpCallFilter = {
-		...(payload.search === undefined ? undefined : { search: payload.search }),
-		...(payload.client === undefined ? undefined : { client: payload.client }),
-		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
-		...(payload.failingOnly === undefined ? undefined : { failingOnly: payload.failingOnly }),
+		...Option.match(Option.fromUndefinedOr(payload.search), {
+			onNone: () => undefined,
+			onSome: (search) => ({ search }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.client), {
+			onNone: () => undefined,
+			onSome: (client) => ({ client }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.kind), {
+			onNone: () => undefined,
+			onSome: (kind) => ({ kind }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.failingOnly), {
+			onNone: () => undefined,
+			onSome: (failingOnly) => ({ failingOnly }),
+		}),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const [
@@ -500,9 +512,18 @@ export const readMcpTool = Effect.fn("McpReads.tool")(function* (
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const filter: CH.McpCallFilter = {
 		tool: payload.tool,
-		...(payload.client === undefined ? undefined : { client: payload.client }),
-		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
-		...(payload.failingOnly === undefined ? undefined : { failingOnly: payload.failingOnly }),
+		...Option.match(Option.fromUndefinedOr(payload.client), {
+			onNone: () => undefined,
+			onSome: (client) => ({ client }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.kind), {
+			onNone: () => undefined,
+			onSome: (kind) => ({ kind }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.failingOnly), {
+			onNone: () => undefined,
+			onSome: (failingOnly) => ({ failingOnly }),
+		}),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const list = (order: CH.McpCallOrder) =>
@@ -864,9 +885,18 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 	const window = windowOf(payload)
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const selection: CH.McpSessionFilter = {
-		...(payload.client === undefined ? undefined : { client: payload.client }),
-		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
-		...(payload.search === undefined ? undefined : { search: payload.search }),
+		...Option.match(Option.fromUndefinedOr(payload.client), {
+			onNone: () => undefined,
+			onSome: (client) => ({ client }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.kind), {
+			onNone: () => undefined,
+			onSome: (kind) => ({ kind }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.search), {
+			onNone: () => undefined,
+			onSome: (search) => ({ search }),
+		}),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const [summary, allClients, totals, issued, activityRows, activity] = yield* Effect.all(
@@ -890,9 +920,10 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 					CH.mcpSessionListQuery(
 						{
 							...selection,
-							...(payload.failingOnly === undefined
-								? undefined
-								: { failingOnly: payload.failingOnly }),
+							...Option.match(Option.fromUndefinedOr(payload.failingOnly), {
+								onNone: () => undefined,
+								onSome: (failingOnly) => ({ failingOnly }),
+							}),
 						},
 						SESSION_LIST_LIMIT,
 					),

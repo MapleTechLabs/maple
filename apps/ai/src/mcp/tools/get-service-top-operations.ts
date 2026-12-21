@@ -5,7 +5,7 @@ import { formatMetricValue } from "../lib/format-query-result"
 import { toMcpQueryError } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { topOperations } from "@maple/query-engine/observability"
 import { TracesMetric } from "@maple/domain/query-engine"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -73,7 +73,10 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 					timeRange: { startTime: st, endTime: et },
 					limit: params.limit,
 					rawOnly,
-					...(params.environment === undefined ? undefined : { environment: params.environment }),
+					...Option.match(Option.fromUndefinedOr(params.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environment }),
+					}),
 				}).pipe(provideWarehouseExecutorFromTenant(tenant))
 			// A BYO cluster the capability probe could not inspect may lack the operation rollups.
 			const operations = yield* read(false).pipe(
@@ -92,7 +95,10 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 			return {
 				timeRange: { start: st, end: et },
 				serviceName: params.service,
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 				metric,
 				total: operations.length,
 				operations: Arr.map(operations, (op) => ({ name: op.name, value: op.value })),

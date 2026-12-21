@@ -18,7 +18,10 @@ export interface AccessDenial {
 const accessAttributes = (outcome: AccessOutcome, site: AccessSite, permission?: Policy.Permission) => ({
 	"maple.access.outcome": outcome,
 	"maple.access.site": site,
-	...(permission === undefined ? undefined : { "maple.access.permission": permission }),
+	...Option.match(Option.fromUndefinedOr(permission), {
+		onNone: () => undefined,
+		onSome: (permission) => ({ "maple.access.permission": permission }),
+	}),
 })
 
 /**

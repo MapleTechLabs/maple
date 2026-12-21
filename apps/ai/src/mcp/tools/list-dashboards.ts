@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
 import { DASHBOARD_TEMPLATES } from "@maple/dashboard-templates"
@@ -45,7 +45,10 @@ export function registerListDashboardsTool(server: McpToolRegistrar) {
 			return {
 				dashboards: Arr.map(dashboards, toDashboardRow),
 				total: dashboards.length,
-				...(search === undefined ? undefined : { search }),
+				...Option.match(Option.fromUndefinedOr(search), {
+					onNone: () => undefined,
+					onSome: (search) => ({ search }),
+				}),
 			}
 		}),
 		render: (output) => {

@@ -242,18 +242,19 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 
 	// A review's own pass may hand groups of a large pull request's files to child reviewers, who
 	// read with the same tools, `run_code` included.
-	const fanout =
-		review !== undefined
-			? buildReviewFanout(
-					Toolkit.merge(direct, ...(codeMode === undefined ? [] : [codeMode.toolkit])),
-					input.model,
-					input.usage,
-					Num.sum(startedAt, Duration.toMillis(Duration.fromInputUnsafe(agent.budget.maxDuration))),
-					codeMode === undefined ? undefined : CODE_MODE_GUIDANCE,
-					Rec.keys(codeTools),
-					review.childFindings,
-				)
-			: undefined
+	const fanout = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(review), (review) =>
+			buildReviewFanout(
+				Toolkit.merge(direct, ...(codeMode === undefined ? [] : [codeMode.toolkit])),
+				input.model,
+				input.usage,
+				Num.sum(startedAt, Duration.toMillis(Duration.fromInputUnsafe(agent.budget.maxDuration))),
+				codeMode === undefined ? undefined : CODE_MODE_GUIDANCE,
+				Rec.keys(codeTools),
+				review.childFindings,
+			),
+		),
+	)
 
 	const toolkit = Toolkit.merge(
 		direct,

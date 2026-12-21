@@ -15,10 +15,14 @@ const toError = (error: VendorHttp.VendorHttpError) =>
 	new AcmeError({
 		message: error.message,
 		kind: error.kind,
-		...(error.status === undefined ? undefined : { status: error.status }),
-		...(error.retryAfterSeconds === undefined
-			? undefined
-			: { retryAfterSeconds: error.retryAfterSeconds }),
+		...Option.match(Option.fromUndefinedOr(error.status), {
+			onNone: () => undefined,
+			onSome: (status) => ({ status }),
+		}),
+		...Option.match(Option.fromUndefinedOr(error.retryAfterSeconds), {
+			onNone: () => undefined,
+			onSome: (retryAfterSeconds) => ({ retryAfterSeconds }),
+		}),
 	})
 
 const Item = Schema.Struct({ id: Schema.String })

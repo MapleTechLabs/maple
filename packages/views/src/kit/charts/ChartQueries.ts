@@ -18,10 +18,13 @@ export class LoadChartRuntime extends Query.Service<LoadChartRuntime>()("maple/L
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
 			try: () => import("../../charts/chart-host"),
-			catch: (cause) => new ChartRuntimeLoadError({ message: String(cause), cause }),
+			catch: (cause) => {
+				const failure = toLoadFailure(cause)
+				return new ChartRuntimeLoadError({ message: failure.message, cause, failure })
+			},
 		}).pipe(
 			Effect.as({}),
-			Effect.mapError((error): LoadFailure => toLoadFailure(error)),
+			Effect.mapError((error): LoadFailure => error.failure ?? toLoadFailure(error)),
 		),
 	)
 }

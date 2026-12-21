@@ -1,10 +1,6 @@
 import { defineNativePage } from "../../island"
 import { tabsPageSpec } from "../../pages/security/tabs"
-import {
-	TABS_STATES,
-	tabsFixtureProps,
-	tabsIslandFixturePage,
-} from "../../pages/security/tabs/fixtures"
+import { TABS_STATES, tabsFixtureProps, tabsIslandFixturePage } from "../../pages/security/tabs/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { securityLabEnvelope, stateNamed } from "../security-lab/native"

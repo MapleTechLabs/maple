@@ -14,7 +14,7 @@ import {
 	statusOgCardNode,
 } from "@maple/status-page"
 import type { StatusPageThemeFont } from "@maple/domain/status-page"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec, Schema } from "effect"
 
 /** TrueType bytes per theme font and subset; takumi ignores woff2 without an error. */
 export type OgFonts = Readonly<
@@ -26,26 +26,51 @@ export type OgLogo =
 	| { readonly _tag: "none" }
 	| { readonly _tag: "fetched"; readonly src: string; readonly data: Uint8Array }
 
+export class OgRendererError extends Schema.TaggedError<OgRendererError>()("@maple/status/OgRendererError", {
+	message: Schema.String,
+	cause: Schema.optionalKey(Schema.Defect()),
+}) {}
+
 /** Instantiates takumi's wasm; how depends on the runtime. */
-export type OgWasmInit = () => Promise<void>
+export type OgWasmInit<E = OgRendererError> = Effect.Effect<void, E>
 
-export const makeOgRenderer = async (init: OgWasmInit, fonts: OgFonts) => {
-	await init()
-	const engine = new Renderer()
-	await Promise.all(
-		Arr.flatMap(Rec.toEntries(fonts), ([font, subsets]) =>
-			Arr.map(OG_FONT_SUBSETS, (subset) =>
-				engine.registerFont({ name: ogFontName(font, subset), data: subsets[subset] }),
-			),
-		),
-	)
-	return (card: StatusOgCard, logo: OgLogo): Promise<Uint8Array<ArrayBuffer>> =>
-		engine.render(statusOgCardNode(card, logo._tag !== "none"), {
-			width: OG_CARD_WIDTH,
-			height: OG_CARD_HEIGHT,
-			format: "png",
-			images: logo._tag === "fetched" ? [{ src: logo.src, data: logo.data }] : [],
-		})
-}
+export type OgRender = (
+	card: StatusOgCard,
+	logo: OgLogo,
+) => Effect.Effect<Uint8Array<ArrayBuffer>, OgRendererError>
 
-export type OgRender = Awaited<ReturnType<typeof makeOgRenderer>>
+export const makeOgRenderer = <E>(
+	init: OgWasmInit<E>,
+	fonts: OgFonts,
+): Effect.Effect<OgRender, E | OgRendererError> =>
+	Effect.gen(function* () {
+		yield* init
+		const engine = new Renderer()
+		const registrations = Arr.flatMap(Rec.toEntries(fonts), ([font, subsets]) =>
+			Arr.map(OG_FONT_SUBSETS, (subset) => ({
+				name: ogFontName(font, subset),
+				data: subsets[subset],
+			})),
+		)
+		yield* Effect.forEach(
+			registrations,
+			(font) =>
+				Effect.tryPromise({
+					try: () => engine.registerFont(font),
+					catch: (cause) =>
+						new OgRendererError({ message: `Registering font ${font.name} failed`, cause }),
+				}),
+			{ concurrency: "unbounded", discard: true },
+		)
+		return (card: StatusOgCard, logo: OgLogo): Effect.Effect<Uint8Array<ArrayBuffer>, OgRendererError> =>
+			Effect.tryPromise({
+				try: () =>
+					engine.render(statusOgCardNode(card, logo._tag !== "none"), {
+						width: OG_CARD_WIDTH,
+						height: OG_CARD_HEIGHT,
+						format: "png",
+						images: logo._tag === "fetched" ? [{ src: logo.src, data: logo.data }] : [],
+					}),
+				catch: (cause) => new OgRendererError({ message: "Rendering the preview failed", cause }),
+			})
+	})

@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpQueryBudgetError, McpQueryError, type McpToolRegistrar } from "./types"
-import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { RawSqlValidationError } from "@maple/domain/http"
 import { WarehouseInvalidSqlError } from "@maple/domain/http/warehouse-errors"
 import { CurrentMcpTenant } from "../tenant"
@@ -356,7 +356,11 @@ const narrowedRunSql = (
 			NARROWED_WHY,
 		)
 	const sql = withLowerBound(params.sql, window.startTime)
-	return sql === undefined ? undefined : doc.next("run_sql", { sql, limit: params.limit }, NARROWED_WHY)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(sql), (sql) =>
+			doc.next("run_sql", { sql, limit: params.limit }, NARROWED_WHY),
+		),
+	)
 }
 
 /** Says which query a failure belongs to when the server already rewrote the agent's SQL. */
@@ -480,7 +484,10 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				return yield* new McpInvalidInputError({
 					message,
 					parameter: scan.literalWindow ? "sql" : "start_time",
-					...(next === undefined ? undefined : { next: [next] }),
+					...Option.match(Option.fromUndefinedOr(next), {
+						onNone: () => undefined,
+						onSome: (next) => ({ next: [next] }),
+					}),
 				})
 			}
 
@@ -553,7 +560,10 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				!limitedWithinCap(params.sql)
 					? { atRowCap: true }
 					: undefined),
-				...(limit === undefined ? undefined : { limit }),
+				...Option.match(Option.fromUndefinedOr(limit), {
+					onNone: () => undefined,
+					onSome: (limit) => ({ limit }),
+				}),
 				...(rewrites.length === 0 ? undefined : { rewrites: [...rewrites] }),
 				...(params.show_sql === true ? { expandedSql } : undefined),
 				...(rowCount === 0 ? managedOnlyTablesOf(sql) : undefined),
@@ -596,20 +606,18 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 					? {
 							empty: {
 								message: "No rows returned.",
-								...(output.managedOnlyTables === undefined
-									? undefined
-									: {
-											hints: [
-												`${Arr.join(output.managedOnlyTables, ", ")} is filled only in Maple's managed warehouse; if this org runs its own ClickHouse, run_sql reads that cluster, where it stays empty.${
-													Arr.contains(
-														output.managedOnlyTables,
-														"search_console_daily",
-													)
-														? " search_console_queries and search_console_pages read it on any setup."
-														: ""
-												}`,
-											],
-										}),
+								...Option.match(Option.fromUndefinedOr(output.managedOnlyTables), {
+									onNone: () => undefined,
+									onSome: (managedOnlyTables) => ({
+										hints: [
+											`${Arr.join(managedOnlyTables, ", ")} is filled only in Maple's managed warehouse; if this org runs its own ClickHouse, run_sql reads that cluster, where it stays empty.${
+												Arr.contains(managedOnlyTables, "search_console_daily")
+													? " search_console_queries and search_console_pages read it on any setup."
+													: ""
+											}`,
+										],
+									}),
+								}),
 							},
 						}
 					: undefined),

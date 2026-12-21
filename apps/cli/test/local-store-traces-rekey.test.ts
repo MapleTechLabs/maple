@@ -67,7 +67,7 @@ describeWithChdb("v33 -> v34 traces re-sort", () => {
 		root = await mkdtemp(join(tmpdir(), "maple-traces-rekey-"))
 		sourceDataDir = join(root, "source", "data")
 		targetDataDir = join(root, "target", "data")
-		await configureRawTelemetryRetentionDays(sourceDataDir, RETENTION_DAYS)
+		await Effect.runPromise(configureRawTelemetryRetentionDays(sourceDataDir, RETENTION_DAYS))
 		const v33 = localSchemaSnapshot(33).sql
 		// One span is 60 days old: only the store's raised TTL, not the bundled 30 days, keeps it.
 		const ages = [0, 0.1, 1, 2, 5, 60]

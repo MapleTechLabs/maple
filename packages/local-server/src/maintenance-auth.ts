@@ -8,7 +8,7 @@ export const MAINTENANCE_TOKEN_HEADER = "x-maple-maintenance-token"
 
 export const maintenanceTokenPath = (dataDir: string): string => `${resolve(dataDir)}.maintenance-token`
 
-export const ensureMaintenanceToken = (dataDir: string): Promise<string> =>
+export const ensureMaintenanceToken = (dataDir: string) =>
 	ensureLocalToken(maintenanceTokenPath(dataDir), "maintenance token")
 
 /** The token a client sends; throws when the file is missing or not a real file. */

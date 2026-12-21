@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import type { ProductEventsFilters, ProductEventsMetric } from "@maple/domain/query-engine"
 import * as CH from "../ch"
 import { productEventsQueryOptions } from "../registry/product-events"
@@ -232,8 +232,14 @@ export interface ProductEventAttributesInput {
 }
 
 const attributeScope = (input: ProductEventAttributesInput) => ({
-	...(input.eventName === undefined ? undefined : { eventNames: [input.eventName] }),
-	...(input.service === undefined ? undefined : { serviceNames: [input.service] }),
+	...Option.match(Option.fromUndefinedOr(input.eventName), {
+		onNone: () => undefined,
+		onSome: (eventName) => ({ eventNames: [eventName] }),
+	}),
+	...Option.match(Option.fromUndefinedOr(input.service), {
+		onNone: () => undefined,
+		onSome: (service) => ({ serviceNames: [service] }),
+	}),
 })
 
 /** The `track()` prop keys in range, most used first: `{ attributeKey, usageCount }`. */

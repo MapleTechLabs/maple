@@ -21,7 +21,10 @@ const tenant = (sessionId: string | undefined): TenantContext => ({
 	roles: [],
 	permissions: Policy.grantsOf([]),
 	authMode: "clerk",
-	...(sessionId !== undefined ? { impersonation: { actorId: "user_support", sessionId } } : undefined),
+	...Option.match(Option.fromUndefinedOr(sessionId), {
+		onNone: () => undefined,
+		onSome: (sessionId) => ({ impersonation: { actorId: "user_support", sessionId } }),
+	}),
 })
 
 it.effect("recordImpersonation", () =>

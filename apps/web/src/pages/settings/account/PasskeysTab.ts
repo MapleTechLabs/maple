@@ -25,14 +25,15 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ClerkActionError, type ClerkPasskeyResource } from "../../../platform/clerk"
-import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
 import {
 	AccountTextField,
+	accountUserFallback,
 	AccountUserTag,
 	failureToasts,
 	ReadAccountUser,
+	RetryAccountUser,
 	successToast,
 	userOf,
 } from "./shared"
@@ -64,6 +65,7 @@ export const PASSKEYS_ENTRY: PasskeysModel = {
 }
 
 export const PasskeysMessage = UiSchema.TaggedEnum({
+	ClickedRetryUser: {},
 	ClickedAdd: {},
 	PickedRowAction: { id: Schema.String, value: Schema.String },
 	ClosedRename: {},
@@ -293,6 +295,7 @@ const Loaded = (h: H, model: PasskeysModel, user: AccountUser, isSupported: bool
 export const passkeysTabImpl: Impl = {
 	init: ($) => $.set(PASSKEYS_ENTRY),
 	update: {
+		ClickedRetryUser: ($) => $.run(RetryAccountUser.make({})),
 		ClickedAdd: ($) =>
 			$.model.isBusy || !AsyncResult.isSuccess($.queries.isSupported) || !$.queries.isSupported.value
 				? $.model
@@ -344,7 +347,9 @@ export const passkeysTabImpl: Impl = {
 	view: (h, model) => {
 		const user = userOf(h.queries)
 		const isSupported = AsyncResult.isSuccess(h.queries.isSupported) ? h.queries.isSupported.value : true
-		return user === null ? AccountSectionSkeleton(h) : Loaded(h, model, user, isSupported, h.props)
+		return user === null
+			? accountUserFallback(h, h.queries, Msg.ClickedRetryUser())
+			: Loaded(h, model, user, isSupported, h.props)
 	},
 }
 

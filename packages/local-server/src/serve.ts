@@ -7,6 +7,7 @@ import {
 	Number as Num,
 	BigInt as Big,
 	DateTime,
+	Duration,
 	Clock,
 	Config,
 	Context,
@@ -225,7 +226,7 @@ export const makeBrowserOriginPolicy = (options: {
 	readonly anySameOriginHost?: boolean
 }): Result.Result<BrowserOriginPolicy, LocalServerConfigError> => {
 	const trusted = new Set<string>()
-	const hosted = options.hostedOrigin === undefined ? undefined : Str.trim(options.hostedOrigin)
+	const hosted = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.hostedOrigin), Str.trim))
 	if (hosted) {
 		const origin = parseOrigin(hosted)
 		if (origin === undefined)
@@ -354,22 +355,25 @@ export const describeThrown = (error: unknown): string => {
 	if (error instanceof Error && error.message !== "") return error.message
 	if (typeof error === "string" && error !== "") return error
 	if (error !== null && typeof error === "object") {
-		// Both reads are inside the try: `message` may be a getter that throws, and
+		// Both reads are inside Result.try: `message` may be a getter that throws, and
 		// reading it outside would defeat the whole point of this function.
-		try {
-			// `in` narrows without invoking the getter; the read below is what can
-			// throw, and it is inside the try for exactly that reason.
-			if ("message" in error) {
-				const message = error.message
-				if (typeof message === "string" && message !== "") return message
-			}
-			const json = encodeJson(error)
-			// `{}` here means every own property was non-enumerable or unserializable
-			// (a `Response`, a class instance) — the empty object is the bug, so say so.
-			if (json !== undefined && json !== "{}") return json
-		} catch {
-			// Circular, or a getter that throws. Fall through to the constructor name.
-		}
+		const described = Result.try({
+			try: () => {
+				// `in` narrows without invoking the getter; the read below is what can
+				// throw, and it is inside Result.try for exactly that reason.
+				if ("message" in error) {
+					const message = error.message
+					if (typeof message === "string" && message !== "") return message
+				}
+				const json = encodeJson(error)
+				// `{}` here means every own property was non-enumerable or unserializable
+				// (a `Response`, a class instance) — the empty object is the bug, so say so.
+				if (json !== undefined && json !== "{}") return json
+				return undefined
+			},
+			catch: () => undefined,
+		})
+		if (Result.isSuccess(described) && described.success !== undefined) return described.success
 		return `non-serializable ${error.constructor?.name ?? "object"} thrown`
 	}
 	return `${typeof error} thrown: ${String(error)}`
@@ -541,9 +545,9 @@ const ingest = (
 		const eventing = yield* LocalEventingRuntime
 		// A client that hangs up mid-body rejects here. It is a caller outcome, so 400 it.
 		const raw = yield* Effect.tryPromise({
-			try: async () => new Uint8Array(await req.arrayBuffer()),
+			try: () => req.arrayBuffer(),
 			catch: (error) => stopIngest(text(`read ${signal} body: ${describeThrown(error)}`, 400), 0),
-		})
+		}).pipe(Effect.map((buffer) => new Uint8Array(buffer)))
 		const requestBytes = raw.length
 		const contentType = req.headers.get("content-type") ?? ""
 		const contentEncoding = req.headers.get("content-encoding")
@@ -704,9 +708,9 @@ const ingestProfiles = (
 				0,
 			)
 		const raw = yield* Effect.tryPromise({
-			try: async () => new Uint8Array(await req.arrayBuffer()),
+			try: () => req.arrayBuffer(),
 			catch: (error) => stopIngest(text(`read profiles body: ${describeThrown(error)}`, 400), 0),
-		})
+		}).pipe(Effect.map((buffer) => new Uint8Array(buffer)))
 		const requestBytes = raw.length
 		const contentType = req.headers.get("content-type") ?? ""
 		const decoded = yield* Effect.fromResult(
@@ -788,65 +792,70 @@ interface QueryResult {
 // A client-closed request status (nginx convention); the body is never read.
 const CLIENT_CLOSED = 499
 
-async function handleQuery(
+const handleQuery = (
 	db: Chdb,
 	authority: RetiredDayAuthority,
 	maintenanceToken: string,
 	req: Request,
-): Promise<QueryResult> {
-	const started = performance.now()
-	const finish = (response: Response, sqlLength: number | undefined, rowCount = 0): QueryResult => ({
-		response,
-		rowCount,
-		durationMs: Num.round(Num.subtract(performance.now(), started), 0),
-		sqlLength,
+): Effect.Effect<QueryResult> =>
+	Effect.gen(function* () {
+		const started = performance.now()
+		const finish = (response: Response, sqlLength: number | undefined, rowCount = 0): QueryResult => ({
+			response,
+			rowCount,
+			durationMs: Num.round(Num.subtract(performance.now(), started), 0),
+			sqlLength,
+		})
+		const body = yield* Effect.result(readBoundedJson(req, MAX_QUERY_SIZE_BYTES))
+		if (Result.isFailure(body)) return finish(bodyFailureResponse(body.failure), undefined)
+		const decoded = Schema.decodeUnknownResult(Schema.Struct({ sql: Schema.String }))(body.success)
+		if (Result.isFailure(decoded)) return finish(text("missing 'sql' string", 400), undefined)
+		const sql = decoded.success.sql
+		if (req.signal.aborted) return finish(text("client closed request", CLIENT_CLOSED), sql.length)
+		// Trusted local tooling (checkpoint probes, maintenance) authenticates with
+		// the maintenance token; browsers cannot read it and never send the header.
+		const allowWrites = hasMaintenanceToken(maintenanceToken, req)
+		const prepared = prepareLocalQuery(db, sql, { allowWrites })
+		if (Result.isFailure(prepared)) {
+			const failure = prepared.failure
+			return finish(
+				Schema.is(ReadOnlyQueryRejected)(failure)
+					? text(`${READ_ONLY_REJECTION_PREFIX}${failure.message}`, 400)
+					: text(`query failed: ${failure.message}`, 400),
+				sql.length,
+			)
+		}
+		const { kind, sql: statement } = prepared.success
+		if (kind === "write" && authority.hasRetiredDays())
+			return finish(
+				text("local SQL writes are disabled after the first UTC day is retired", 405),
+				sql.length,
+			)
+		// The engine call below blocks the thread; skip it for a caller that already left.
+		if (req.signal.aborted) return finish(text("client closed request", CLIENT_CLOSED), sql.length)
+		const output = Result.try({
+			try: () => db.queryBytes(statement, "JSONEachRow"),
+			catch: (error) => error,
+		})
+		if (Result.isFailure(output))
+			// 400, not 500: a failing statement is a problem with the submitted SQL,
+			// and a 5xx would make the shared warehouse executor retry it.
+			return finish(
+				Schema.is(ChdbClosedError)(output.failure)
+					? text("server is shutting down", 503)
+					: text(`query failed: ${describeThrown(output.failure)}`, 400),
+				sql.length,
+			)
+		const bytes = output.success
+		// Read statements already emit a JSON array (`output_format_json_array_of_rows`).
+		if (kind === "write" || bytes.length === 0)
+			return finish(text("[]", 200, "application/json"), sql.length)
+		return finish(
+			new Response(bytes, { status: 200, headers: { "content-type": "application/json" } }),
+			sql.length,
+			countArrayRows(bytes),
+		)
 	})
-	const body = await readBoundedJsonResult(req, MAX_QUERY_SIZE_BYTES)
-	if (Result.isFailure(body)) return finish(bodyFailureResponse(body.failure), undefined)
-	const decoded = Schema.decodeUnknownResult(Schema.Struct({ sql: Schema.String }))(body.success)
-	if (Result.isFailure(decoded)) return finish(text("missing 'sql' string", 400), undefined)
-	const sql = decoded.success.sql
-	if (req.signal.aborted) return finish(text("client closed request", CLIENT_CLOSED), sql.length)
-	// Trusted local tooling (checkpoint probes, maintenance) authenticates with
-	// the maintenance token; browsers cannot read it and never send the header.
-	const allowWrites = hasMaintenanceToken(maintenanceToken, req)
-	const prepared = prepareLocalQuery(db, sql, { allowWrites })
-	if (Result.isFailure(prepared)) {
-		const failure = prepared.failure
-		return finish(
-			Schema.is(ReadOnlyQueryRejected)(failure)
-				? text(`${READ_ONLY_REJECTION_PREFIX}${failure.message}`, 400)
-				: text(`query failed: ${failure.message}`, 400),
-			sql.length,
-		)
-	}
-	const { kind, sql: statement } = prepared.success
-	if (kind === "write" && authority.hasRetiredDays())
-		return finish(
-			text("local SQL writes are disabled after the first UTC day is retired", 405),
-			sql.length,
-		)
-	// The engine call below blocks the thread; skip it for a caller that already left.
-	if (req.signal.aborted) return finish(text("client closed request", CLIENT_CLOSED), sql.length)
-	const output = Result.try({ try: () => db.queryBytes(statement, "JSONEachRow"), catch: (error) => error })
-	if (Result.isFailure(output))
-		// 400, not 500: a failing statement is a problem with the submitted SQL,
-		// and a 5xx would make the shared warehouse executor retry it.
-		return finish(
-			Schema.is(ChdbClosedError)(output.failure)
-				? text("server is shutting down", 503)
-				: text(`query failed: ${describeThrown(output.failure)}`, 400),
-			sql.length,
-		)
-	const bytes = output.success
-	// Read statements already emit a JSON array (`output_format_json_array_of_rows`).
-	if (kind === "write" || bytes.length === 0) return finish(text("[]", 200, "application/json"), sql.length)
-	return finish(
-		new Response(bytes, { status: 200, headers: { "content-type": "application/json" } }),
-		sql.length,
-		countArrayRows(bytes),
-	)
-}
 
 // The UI is apps/local-ui's build, so this mirrors its worker's header set
 // (apps/local-ui/src/worker-entry.ts) minus HSTS, which plain-http loopback ignores.
@@ -1027,7 +1036,7 @@ const sessionIngestSpan = (
 ): Effect.Effect<Response> =>
 	recoverResponse(
 		Effect.gen(function* () {
-			const body = yield* Effect.promise(() => readBoundedBytes(req, sessionBodyLimit(route)))
+			const body = yield* Effect.result(readBoundedBytes(req, sessionBodyLimit(route)))
 			const { response, accepted, dropped } = Result.isFailure(body)
 				? { response: bodyFailureResponse(body.failure), accepted: 0, dropped: 0 }
 				: yield* ingestSession(route, inserts, req.headers, body.success)
@@ -1061,15 +1070,21 @@ const querySpan = (
 ): Effect.Effect<Response> =>
 	recoverResponse(
 		Effect.gen(function* () {
-			const { response, rowCount, durationMs, sqlLength } = yield* Effect.promise(() =>
-				handleQuery(db, authority, maintenanceToken, req),
+			const { response, rowCount, durationMs, sqlLength } = yield* handleQuery(
+				db,
+				authority,
+				maintenanceToken,
+				req,
 			)
 			yield* Effect.annotateCurrentSpan({
 				"db.system.name": "clickhouse",
 				"db.duration_ms": durationMs,
 				"result.rowCount": rowCount,
 				"http.response.status_code": response.status,
-				...(sqlLength !== undefined ? { "db.query.length": sqlLength } : undefined),
+				...Option.match(Option.fromUndefinedOr(sqlLength), {
+					onNone: () => undefined,
+					onSome: (sqlLength) => ({ "db.query.length": sqlLength }),
+				}),
 			})
 			return yield* recordServerResponse(response)
 		}).pipe(
@@ -1206,68 +1221,72 @@ class InvalidJsonBody extends Schema.TaggedError<InvalidJsonBody>()("@maple/cli/
 
 type BodyFailure = RequestBodyTooLargeError | InvalidJsonBody
 
-const readBoundedBytes = async (
-	req: Request,
-	maximumBytes: number,
-): Promise<Result.Result<Uint8Array, BodyFailure>> => {
-	const contentLength = req.headers.get("content-length")
-	if (contentLength !== null && /^[0-9]+$/.test(contentLength)) {
-		const declared = Number(contentLength)
-		if (!Number.isSafeInteger(declared) || declared > maximumBytes)
-			return Result.fail(RequestBodyTooLargeError.create(maximumBytes))
-	}
-	if (req.body === null) return Result.succeed(new Uint8Array(0))
-	const reader = req.body.getReader()
-	const chunks: Uint8Array[] = []
-	let total = 0
-	for (;;) {
-		const next = await reader.read().then(
-			(chunk) => Result.succeed(chunk),
-			(error: unknown) =>
-				Result.fail(new InvalidJsonBody({ message: `read request body: ${describeThrown(error)}` })),
+const readBoundedBytes = (req: Request, maximumBytes: number): Effect.Effect<Uint8Array, BodyFailure> =>
+	Effect.gen(function* () {
+		const contentLength = req.headers.get("content-length")
+		if (contentLength !== null && /^[0-9]+$/.test(contentLength)) {
+			const declared = Number(contentLength)
+			if (!Number.isSafeInteger(declared) || declared > maximumBytes)
+				return yield* RequestBodyTooLargeError.create(maximumBytes)
+		}
+		if (req.body === null) return new Uint8Array(0)
+		const body = req.body
+		return yield* Effect.acquireUseRelease(
+			Effect.sync(() => body.getReader()),
+			(reader) => {
+				const chunks: Uint8Array[] = []
+				const pump = (total: number): Effect.Effect<Uint8Array, BodyFailure> =>
+					Effect.tryPromise({
+						try: () => reader.read(),
+						catch: (error) =>
+							new InvalidJsonBody({ message: `read request body: ${describeThrown(error)}` }),
+					}).pipe(
+						Effect.flatMap((next): Effect.Effect<Uint8Array, BodyFailure> => {
+							if (next.done) return Effect.succeed(Buffer.concat(chunks, total))
+							// The host types body chunks as `any`; anything but bytes is not a body we read.
+							const value: unknown = next.value
+							if (!(value instanceof Uint8Array))
+								return Effect.fail(
+									new InvalidJsonBody({ message: "read request body: chunk is not bytes" }),
+								)
+							const nextTotal = Num.sum(total, value.byteLength)
+							if (nextTotal > maximumBytes)
+								return Effect.tryPromise({
+									try: () => reader.cancel(),
+									catch: () =>
+										new InvalidJsonBody({ message: "cancel request body failed" }),
+								}).pipe(
+									Effect.ignore,
+									Effect.andThen(
+										Effect.fail(RequestBodyTooLargeError.create(maximumBytes)),
+									),
+								)
+							chunks.push(value)
+							return pump(nextTotal)
+						}),
+					)
+				return pump(0)
+			},
+			(reader) => Effect.sync(() => reader.releaseLock()),
 		)
-		if (Result.isFailure(next)) {
-			reader.releaseLock()
-			return Result.fail(next.failure)
-		}
-		if (next.success.done) break
-		// The host types body chunks as `any`; anything but bytes is not a body we read.
-		const value: unknown = next.success.value
-		if (!(value instanceof Uint8Array)) {
-			reader.releaseLock()
-			return Result.fail(new InvalidJsonBody({ message: "read request body: chunk is not bytes" }))
-		}
-		total = Num.sum(total, value.byteLength)
-		if (total > maximumBytes) {
-			await reader.cancel().catch(() => undefined)
-			reader.releaseLock()
-			return Result.fail(RequestBodyTooLargeError.create(maximumBytes))
-		}
-		chunks.push(value)
-	}
-	reader.releaseLock()
-	return Result.succeed(Buffer.concat(chunks, total))
-}
+	})
 
 const decodeJsonText = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown))
-
-const readBoundedJsonResult = async (
-	req: Request,
-	maximumBytes: number,
-): Promise<Result.Result<unknown, BodyFailure>> => {
-	const bytes = await readBoundedBytes(req, maximumBytes)
-	if (Result.isFailure(bytes)) return bytes
-	return Result.mapError(
-		decodeJsonText(new TextDecoder().decode(bytes.success)),
-		() => new InvalidJsonBody({ message: "invalid JSON body" }),
-	)
-}
 
 const bodyFailureResponse = (failure: BodyFailure): Response =>
 	Schema.is(RequestBodyTooLargeError)(failure) ? text(failure.message, 413) : text("invalid JSON body", 400)
 
 const readBoundedJson = (req: Request, maximumBytes: number): Effect.Effect<unknown, BodyFailure> =>
-	Effect.promise(() => readBoundedJsonResult(req, maximumBytes)).pipe(Effect.flatMap(Effect.fromResult))
+	readBoundedBytes(req, maximumBytes).pipe(
+		Effect.flatMap((bytes) =>
+			Effect.fromResult(
+				Result.mapError(
+					decodeJsonText(new TextDecoder().decode(bytes)),
+					() => new InvalidJsonBody({ message: "invalid JSON body" }),
+				),
+			),
+		),
+	)
 
 /** The 409 and 413 a maintenance request reports on purpose; any other body failure is a 400. */
 const recoverBodyFailure = <R>(
@@ -1344,31 +1363,29 @@ class ReadinessRecovery implements ReadinessRetry {
 	}
 }
 
-const handleRetirement = async (
+const handleRetirement = (
 	db: Chdb,
 	authority: RetiredDayAuthority,
 	gate: RequestQuiescenceGate,
 	token: string,
 	req: Request,
-): Promise<Response> => {
+): Effect.Effect<Response> => {
 	const unauthorized = requireMaintenance(token, req)
-	if (unauthorized) return unauthorized
-	const read = await readBoundedJsonResult(req, MAX_RETIREMENT_BODY_BYTES)
-	if (Result.isFailure(read)) return bodyFailureResponse(read.failure)
-	const body = read.success
-	const decoded = Schema.decodeUnknownResult(
-		Schema.Struct({
-			archiveDir: Schema.NonEmptyString,
-			rangeDate: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
-			sealingLagHours: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
-		}),
-		{ onExcessProperty: "error" },
-	)(body)
-	if (Result.isFailure(decoded)) return text("invalid retirement fields", 400)
-	const record = decoded.success
-	try {
-		const retired = await gate.exclusive(() =>
-			Effect.runPromise(
+	if (unauthorized) return Effect.succeed(unauthorized)
+	return Effect.gen(function* () {
+		const body = yield* readBoundedJson(req, MAX_RETIREMENT_BODY_BYTES)
+		const decoded = Schema.decodeUnknownResult(
+			Schema.Struct({
+				archiveDir: Schema.NonEmptyString,
+				rangeDate: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
+				sealingLagHours: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+			}),
+			{ onExcessProperty: "error" },
+		)(body)
+		if (Result.isFailure(decoded)) return text("invalid retirement fields", 400)
+		const record = decoded.success
+		return yield* gate
+			.exclusiveEffect(
 				retireLiveDayInServer({
 					db,
 					authority,
@@ -1376,12 +1393,13 @@ const handleRetirement = async (
 					rangeDate: record.rangeDate,
 					sealingLagHours: record.sealingLagHours,
 				}),
-			),
-		)
-		return json(retired)
-	} catch (error) {
-		return text(`retirement failed: ${error instanceof Error ? error.message : String(error)}`, 409)
-	}
+				"wait",
+			)
+			.pipe(
+				Effect.map(json),
+				Effect.catch((error) => Effect.succeed(text(`retirement failed: ${error.message}`, 409))),
+			)
+	}).pipe(recoverBodyFailure)
 }
 
 class EventingStartupError extends Schema.TaggedError<EventingStartupError>()(
@@ -1815,7 +1833,7 @@ const loginSpan = (
 	Effect.gen(function* () {
 		const accessToken = auth.accessToken
 		if (accessToken === undefined) return text("not found", 404)
-		const body = yield* Effect.promise(() => readBoundedBytes(req, MAX_LOGIN_BODY_BYTES))
+		const body = yield* Effect.result(readBoundedBytes(req, MAX_LOGIN_BODY_BYTES))
 		if (Result.isFailure(body)) return bodyFailureResponse(body.failure)
 		const form = new URLSearchParams(new TextDecoder().decode(body.success))
 		const next = safeNextPath(form.get("next"))
@@ -1914,7 +1932,10 @@ const makeFetch =
 		if (req.method === "OPTIONS")
 			return new Response(null, {
 				status: 204,
-				...(corsHeaders === undefined ? undefined : { headers: corsHeaders }),
+				...Option.match(Option.fromUndefinedOr(corsHeaders), {
+					onNone: () => undefined,
+					onSome: (corsHeaders) => ({ headers: corsHeaders }),
+				}),
 			})
 		const denied = accessDenied(
 			context.auth,
@@ -2026,7 +2047,7 @@ const makeFetch =
 					),
 				)
 			if (url.pathname === "/local/retention/retire")
-				return respond(await handleRetirement(db, authority, gate, maintenanceToken, req))
+				return respond(await runSpan(handleRetirement(db, authority, gate, maintenanceToken, req)))
 		}
 		if (req.method === "GET" && Str.startsWith("/local/eventing/")(url.pathname))
 			return respond(await runSpan(handleEventingRead(maintenanceToken, req, url)))
@@ -2037,17 +2058,6 @@ const makeFetch =
 /** How long shutdown waits for interrupted requests and maintenance to stop
  *  before the engine closes anyway; `maple stop` gives the process 15s. */
 const SHUTDOWN_DRAIN_MS = 10_000
-
-/** Resolve when `work` settles or after `ms`, whichever is first. */
-const settleWithin = (work: Promise<unknown>, ms: number): Promise<void> => {
-	let timer: ReturnType<typeof setTimeout> | undefined
-	// @effect-diagnostics-next-line newPromise:off -- plain Promise helper for Bun's shutdown path
-	const timeout = new Promise<void>((resolve) => {
-		// @effect-diagnostics-next-line globalTimers:off -- plain Promise helper for Bun's shutdown path
-		timer = setTimeout(resolve, ms)
-	})
-	return Promise.race([work.then(() => undefined), timeout]).finally(() => clearTimeout(timer))
-}
 
 /** Start the server as a scoped resource. Opens chDB (bootstrapping the schema)
  *  before binding, so a failure surfaces before we accept traffic, and ties both
@@ -2133,10 +2143,14 @@ export const startServer = (
 			{
 				dataDir: options.dataDir,
 				schemaSql: LOCAL_SCHEMA_SQL,
-				...(options.configFile === undefined ? undefined : { configFile: options.configFile }),
-				...(retention.effective === undefined
-					? undefined
-					: { rawTelemetryRetentionDays: retention.effective }),
+				...Option.match(Option.fromUndefinedOr(options.configFile), {
+					onNone: () => undefined,
+					onSome: (configFile) => ({ configFile }),
+				}),
+				...Option.match(Option.fromUndefinedOr(retention.effective), {
+					onNone: () => undefined,
+					onSome: (effective) => ({ rawTelemetryRetentionDays: effective }),
+				}),
 			},
 			() => gate.leavesStoreClean(),
 		)
@@ -2186,13 +2200,14 @@ export const startServer = (
 		// durable configuration used by subsequent launches.
 		if (retention.requested !== undefined) {
 			const requested = retention.requested
-			yield* Effect.tryPromise({
-				try: () => configureRawTelemetryRetentionDays(options.dataDir, requested),
-				catch: (error) =>
-					new ChdbError({
-						message: `failed to persist raw telemetry retention: ${describeThrown(error)}`,
-					}),
-			})
+			yield* configureRawTelemetryRetentionDays(options.dataDir, requested).pipe(
+				Effect.mapError(
+					(error) =>
+						new ChdbError({
+							message: `failed to persist raw telemetry retention: ${error.message}`,
+						}),
+				),
+			)
 		}
 		const authority = yield* Effect.try({
 			try: () => new RetiredDayAuthority(options.dataDir),
@@ -2221,13 +2236,14 @@ export const startServer = (
 				Effect.logWarning(`interrupted scoped delete is still pending: ${error.message}`),
 			),
 		)
-		const maintenanceToken = yield* Effect.tryPromise({
-			try: () => ensureMaintenanceToken(options.dataDir),
-			catch: (error) =>
-				new ChdbError({
-					message: `failed to load maintenance token: ${describeThrown(error)}`,
-				}),
-		})
+		const maintenanceToken = yield* ensureMaintenanceToken(options.dataDir).pipe(
+			Effect.mapError(
+				(error) =>
+					new ChdbError({
+						message: `failed to load maintenance token: ${error.message}`,
+					}),
+			),
+		)
 		const consumerToken = yield* ensureEventConsumerToken(options.dataDir).pipe(
 			Effect.mapError(
 				(error) =>
@@ -2299,16 +2315,17 @@ export const startServer = (
 					}),
 			}),
 			(s) =>
-				Effect.promise(async () => {
+				Effect.gen(function* () {
 					// Queued exports are admitted requests: commit them now rather than on
 					// the next tick. Then stop admitting, interrupt queries and Effect
 					// maintenance, and wait for everything admitted. chDB closes after this.
 					readiness.stop()
 					inserts.flush()
-					const drained = gate.shutdown()
-					const stopped = s.stop(false)
-					await settleWithin(Promise.all([drained, stopped]), SHUTDOWN_DRAIN_MS)
-					await s.stop(true)
+					yield* Effect.all(
+						[Effect.promise(() => gate.shutdown()), Effect.promise(() => s.stop(false))],
+						{ concurrency: "unbounded" },
+					).pipe(Effect.timeoutOption(Duration.millis(SHUTDOWN_DRAIN_MS)))
+					yield* Effect.promise(() => s.stop(true))
 				}),
 		)
 		// Forked after the listener, so scope close interrupts it first; each hour

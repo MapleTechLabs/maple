@@ -133,7 +133,7 @@ const searchOf = (q: string | undefined) => {
 	const number = /^#?(\d{1,9})$/u.exec(term)?.[1]
 	return {
 		pattern: `%${Str.replace(/[\\%_]/g, "\\$&")(term)}%`,
-		number: number === undefined ? undefined : Number(number),
+		number: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(number), Number)),
 	}
 }
 
@@ -254,8 +254,14 @@ export class PrReviewAnalyticsService extends Context.Service<
 				$.orgId.eq(orgId),
 				$.createdAt.gte(window.start),
 				$.createdAt.lt(window.end),
-				query.repositoryId === undefined ? undefined : $.repositoryId.eq(query.repositoryId),
-				query.author === undefined ? undefined : $.authorLogin.eq(query.author),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(query.repositoryId), (repositoryId) =>
+						$.repositoryId.eq(repositoryId),
+					),
+				),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(query.author), (author) => $.authorLogin.eq(author)),
+				),
 			]
 		const findingFilter =
 			(
@@ -270,8 +276,14 @@ export class PrReviewAnalyticsService extends Context.Service<
 				$.orgId.eq(orgId),
 				$.createdAt.gte(window.start),
 				$.createdAt.lt(window.end),
-				query.repositoryId === undefined ? undefined : $.repositoryId.eq(query.repositoryId),
-				query.author === undefined ? undefined : reviewAuthor.eq(query.author),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(query.repositoryId), (repositoryId) =>
+						$.repositoryId.eq(repositoryId),
+					),
+				),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(query.author), (author) => reviewAuthor.eq(author)),
+				),
 			]
 
 		const reviewsWithRepositories = () =>
@@ -616,7 +628,9 @@ export class PrReviewAnalyticsService extends Context.Service<
 			const limit = query.limit ?? DEFAULT_PAGE
 			const sortBy = query.sortBy ?? "reviewed"
 			const sortDir = query.sortDir ?? "desc"
-			const cursor = query.cursor === undefined ? undefined : decodeSortedCursor(query.cursor)
+			const cursor = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(query.cursor), decodeSortedCursor),
+			)
 			const window: Window = { start: query.startTime, end: query.endTime }
 			const search = searchOf(query.q)
 			yield* Effect.annotateCurrentSpan({
@@ -653,16 +667,30 @@ export class PrReviewAnalyticsService extends Context.Service<
 						.select(($) => listColumns($, $.repo.fullName))
 						.where(($) => [
 							...reviewFilter(orgId, window, query)($),
-							query.status === undefined ? undefined : $.status.eq(query.status),
-							query.verdict === undefined ? undefined : verdictOf($).eq(query.verdict),
-							search === undefined
-								? undefined
-								: PG.or(
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(query.status), (status) =>
+									$.status.eq(status),
+								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(query.verdict), (verdict) =>
+									verdictOf($).eq(verdict),
+								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(search), (search) =>
+									PG.or(
 										$.title.ilike(search.pattern),
 										$.repo.fullName.ilike(search.pattern),
 										$.authorLogin.ilike(search.pattern),
-										search.number === undefined ? undefined : $.number.eq(search.number),
+										Option.getOrUndefined(
+											Option.map(Option.fromUndefinedOr(search.number), (number) =>
+												$.number.eq(number),
+											),
+										),
 									),
+								),
+							),
 							after($),
 						])
 						.orderBy(($) => {
@@ -794,7 +822,9 @@ export class PrReviewAnalyticsService extends Context.Service<
 			query: CodeReviewFindingsQuery,
 		) {
 			const limit = query.limit ?? DEFAULT_PAGE
-			const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor)
+			const cursor = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(query.cursor), decodeCursor),
+			)
 			const window: Window = { start: query.startTime, end: query.endTime }
 			const search = searchOf(query.q)
 			yield* Effect.annotateCurrentSpan({
@@ -808,24 +838,44 @@ export class PrReviewAnalyticsService extends Context.Service<
 						.select(($) => findingColumns($, $.r, $.repo.fullName))
 						.where(($) => [
 							...findingFilter(orgId, window, query)($, $.r.authorLogin),
-							query.severity === undefined ? undefined : $.severity.eq(query.severity),
-							query.category === undefined ? undefined : $.category.eq(query.category),
-							query.status === undefined ? undefined : $.status.eq(query.status),
-							search === undefined
-								? undefined
-								: PG.or(
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(query.severity), (severity) =>
+									$.severity.eq(severity),
+								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(query.category), (category) =>
+									$.category.eq(category),
+								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(query.status), (status) =>
+									$.status.eq(status),
+								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(search), (search) =>
+									PG.or(
 										$.title.ilike(search.pattern),
 										$.path.ilike(search.pattern),
 										$.r.title.ilike(search.pattern),
 										$.repo.fullName.ilike(search.pattern),
-										search.number === undefined ? undefined : $.number.eq(search.number),
+										Option.getOrUndefined(
+											Option.map(Option.fromUndefinedOr(search.number), (number) =>
+												$.number.eq(number),
+											),
+										),
 									),
-							cursor === undefined
-								? undefined
-								: PG.or(
+								),
+							),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(cursor), (cursor) =>
+									PG.or(
 										$.createdAt.lt(cursor.createdAt),
 										PG.and($.createdAt.eq(cursor.createdAt), $.id.lt(cursor.id)),
 									),
+								),
+							),
 						])
 						.orderBy(["createdAt", "desc"], ["id", "desc"])
 						.limit(Num.increment(limit)),

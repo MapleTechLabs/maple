@@ -6,9 +6,7 @@ import { fileURLToPath } from "node:url"
 import { String as Str } from "effect"
 import { expect, test } from "vitest"
 
-const ENTRYPOINT_PATH = fileURLToPath(
-	new URL("../../apps/ingest/docker/entrypoint.sh", import.meta.url),
-)
+const ENTRYPOINT_PATH = fileURLToPath(new URL("../../apps/ingest/docker/entrypoint.sh", import.meta.url))
 
 const writeStub = (dir: string, name: string, body: string) => {
 	const file = join(dir, name)

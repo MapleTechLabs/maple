@@ -1,6 +1,7 @@
 import { Command, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import type { PresenceState, TelemetrySignalKind } from "@maple/views/data/signal-presence"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { CopyButton } from "@maple/views/kit/CopyButton"
@@ -161,6 +162,16 @@ const ConnectGuideMessage = UiSchema.TaggedEnum({
 	FailedTestTrace: { message: Schema.String },
 })
 
+class TestTraceNeedsKeyError extends Schema.TaggedError<TestTraceNeedsKeyError>()(
+	"@maple/local/TestTraceNeedsKeyError",
+	{ message: Schema.String },
+) {}
+
+class TestTraceRequestError extends Schema.TaggedError<TestTraceRequestError>()(
+	"@maple/local/TestTraceRequestError",
+	{ message: Schema.String },
+) {}
+
 const SendLocalTestTrace = Command.make(
 	"local-ui/SendTestTrace",
 	{ args: { endpoint: Schema.String, ingestKey: Schema.String } },
@@ -236,16 +247,14 @@ const SendLocalTestTrace = Command.make(
 				Effect.timeout("10 seconds"),
 				Effect.mapError((err) =>
 					err._tag === "TimeoutError"
-						? {
-								_tag: "Error" as const,
+						? new TestTraceRequestError({
 								message: "Timed out waiting for the local server to answer.",
-							}
+							})
 						: err,
 				),
 			)
 			if (res.status === 401) {
-				return yield* Effect.fail({
-					_tag: "NeedsKey" as const,
+				return yield* new TestTraceNeedsKeyError({
 					message:
 						trimmedKey.length > 0
 							? "Ingest key rejected (401). Check your MAPLE_LOCAL_INGEST_KEY."
@@ -254,22 +263,22 @@ const SendLocalTestTrace = Command.make(
 			}
 			if (res.status < 200 || res.status >= 300) {
 				const text = yield* res.text.pipe(Effect.orElseSucceed(() => ""))
-				return yield* Effect.fail({ _tag: "Error" as const, message: text || `HTTP ${res.status}` })
+				return yield* new TestTraceRequestError({ message: text || `HTTP ${res.status}` })
 			}
 		}).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- standalone widget command runs its own FetchHttpClient
 			Effect.provide(FetchHttpClient.layer),
 			Effect.match({
 				onSuccess: () => ConnectGuideMessage.SucceededTestTrace(),
-				onFailure: (err) =>
-					typeof err === "object" && err !== null && "_tag" in err && err._tag === "NeedsKey"
-						? ConnectGuideMessage.NeedsIngestKey({ message: err.message })
-						: ConnectGuideMessage.FailedTestTrace({
-								message:
-									typeof err === "object" && err !== null && "message" in err
-										? String(err.message)
-										: String(err),
-							}),
+				onFailure: (err) => {
+					if (err._tag === "@maple/local/TestTraceNeedsKeyError") {
+						return ConnectGuideMessage.NeedsIngestKey({ message: err.message })
+					}
+					if (err._tag === "@maple/local/TestTraceRequestError") {
+						return ConnectGuideMessage.FailedTestTrace({ message: err.message })
+					}
+					return ConnectGuideMessage.FailedTestTrace({ message: toLoadFailure(err).message })
+				},
 			}),
 		),
 )

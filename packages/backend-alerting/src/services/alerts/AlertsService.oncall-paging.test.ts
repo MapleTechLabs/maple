@@ -204,17 +204,26 @@ const layerFor = (
 			makeWarehouseStub(state),
 			{
 				fetch: okFetch,
-				...(timeoutMs === undefined ? undefined : { deliveryTimeoutMs: () => timeoutMs }),
-				...(options.memberPages === undefined ? undefined : { memberPages: options.memberPages }),
-				...(options.memberPagesFail === undefined
-					? undefined
-					: { memberPagesFail: options.memberPagesFail }),
-				...(options.memberPagesUnconfigured === undefined
-					? undefined
-					: { memberPagesUnconfigured: options.memberPagesUnconfigured }),
-				...(options.memberPagesApple === undefined
-					? undefined
-					: { memberPagesApple: options.memberPagesApple }),
+				...Option.match(Option.fromUndefinedOr(timeoutMs), {
+					onNone: () => undefined,
+					onSome: (timeoutMs) => ({ deliveryTimeoutMs: () => timeoutMs }),
+				}),
+				...Option.match(Option.fromUndefinedOr(options.memberPages), {
+					onNone: () => undefined,
+					onSome: (memberPages) => ({ memberPages }),
+				}),
+				...Option.match(Option.fromUndefinedOr(options.memberPagesFail), {
+					onNone: () => undefined,
+					onSome: (memberPagesFail) => ({ memberPagesFail }),
+				}),
+				...Option.match(Option.fromUndefinedOr(options.memberPagesUnconfigured), {
+					onNone: () => undefined,
+					onSome: (memberPagesUnconfigured) => ({ memberPagesUnconfigured }),
+				}),
+				...Option.match(Option.fromUndefinedOr(options.memberPagesApple), {
+					onNone: () => undefined,
+					onSome: (memberPagesApple) => ({ memberPagesApple }),
+				}),
 			},
 			options.email ?? stubEmailService(emails),
 			ChatAlertPoster.layer.pipe(
@@ -430,7 +439,10 @@ const setup = (
 			new EscalationChainCreateRequest({
 				name: "API escalation",
 				steps,
-				...(options.repeatCount === undefined ? undefined : { repeatCount: options.repeatCount }),
+				...Option.match(Option.fromUndefinedOr(options.repeatCount), {
+					onNone: () => undefined,
+					onSome: (repeatCount) => ({ repeatCount }),
+				}),
 			}),
 		)
 		yield* alerts.createRule(

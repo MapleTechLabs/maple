@@ -6,7 +6,8 @@ import { countLabel, EMPTY_VALUE, formatDuration } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { hostFromUrl } from "@maple/ui/lib/replay"
 import { cn } from "@maple/ui/lib/utils"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { RevealIcon } from "@maple/views/kit/RevealIcon"
@@ -22,7 +23,7 @@ import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { parseClickHouseDateTime, type WarehouseTime } from "../../lib/time"
 import { hrefFor } from "../../route"
-import type { LocalSessionDetailMessage, SessionDetail, SessionTrace, TranscriptEvent } from "./def"
+import { LocalSessionDetailMessage, type SessionDetail, type SessionTrace, type TranscriptEvent } from "./def"
 import { Card } from "./view-hero"
 
 type H = Html.H<LocalSessionDetailMessage>
@@ -113,12 +114,21 @@ export const TracesCard = (
 			? Typography(h, { as: "p", size: "sm", tone: "muted" }).children("No backend traces correlated")
 			: AsyncResult.isInitial(traces) || (traces.waiting && Option.isNone(AsyncResult.value(traces)))
 				? Spinner(h, "size-4")
-				: h.ul.class("space-y-1.5").children(
-						Arr.map(
-							Option.getOrElse(AsyncResult.value(traces), () => []),
-							(trace) => TraceItem(h, trace),
+				: AsyncResult.isFailure(traces) && Option.isNone(AsyncResult.value(traces))
+					? ErrorState(h, {
+							failure: Option.getOrElse(AsyncResult.error(traces), () =>
+								toLoadFailure(traces.cause),
+							),
+							title: "Couldn't load correlated traces",
+							variant: "inline",
+							onRetry: LocalSessionDetailMessage.ClickedRetryDetail(),
+						})
+					: h.ul.class("space-y-1.5").children(
+							Arr.map(
+								Option.getOrElse(AsyncResult.value(traces), () => []),
+								(trace) => TraceItem(h, trace),
+							),
 						),
-					),
 	)
 
 const offsetLabel = (startTime: WarehouseTime, ts: WarehouseTime): string => {

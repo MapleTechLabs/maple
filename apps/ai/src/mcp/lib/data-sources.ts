@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str, Option } from "effect"
 import type { ExternalDataSourceServiceError } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import type { DataSourceForbiddenError } from "@maple/domain/data-sources"
 import { CONNECTOR_TENANT_USER_ID } from "@maple/domain/chat-session"
@@ -169,7 +169,10 @@ export const toMcpDataSourceError =
 				const field = toolParameter(error.field)
 				return new McpInvalidInputError({
 					message: error.message,
-					...(field === undefined ? undefined : { parameter: field }),
+					...Option.match(Option.fromUndefinedOr(field), {
+						onNone: () => undefined,
+						onSome: (field) => ({ parameter: field }),
+					}),
 				})
 			}
 			case "@maple/data-sources/Limit":

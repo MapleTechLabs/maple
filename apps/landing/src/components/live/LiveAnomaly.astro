@@ -11,30 +11,33 @@
  * threshold is the widest of the robust band, 1.5x the median and median + 50 ms.
  */
 
-const W = 300;
-const H = 120;
-const Y_MAX = 1400;
+const W = 300
+const H = 120
+const Y_MAX = 1400
 
 /** Hour-of-day baseline median for each 5-minute check, in ms. */
-const MEDIAN = Array.from({ length: 36 }, (_, i) => 300 + 20 * Math.sin(i / 7));
+const MEDIAN = Array.from({ length: 36 }, (_, i) => 300 + 20 * Math.sin(i / 7))
 /** At normal sensitivity the ratio guard (1.5x the median) is the widest bound here. */
-const THRESHOLD = MEDIAN.map((m) => m * 1.5);
+const THRESHOLD = MEDIAN.map((m) => m * 1.5)
 /** Observed p95 per check. The last two breach. */
 const OBSERVED = [
 	292, 318, 301, 287, 326, 309, 297, 331, 312, 290, 305, 322, 298, 316, 335, 304, 289, 311, 327, 300, 318,
 	296, 309, 333, 301, 314, 290, 324, 307, 319, 298, 312, 336, 352, 980, 1240,
-];
+]
 
-const x = (i: number) => (i / (OBSERVED.length - 1)) * W;
-const y = (v: number) => H - (v / Y_MAX) * H;
+const x = (i: number) => (i / (OBSERVED.length - 1)) * W
+const y = (v: number) => H - (v / Y_MAX) * H
 const line = (values: readonly number[]) =>
-	values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+	values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")
 
-const band = `${line(THRESHOLD)} ${MEDIAN.map((_, i) => MEDIAN.length - 1 - i)
-	.map((i) => `L${x(i).toFixed(1)},${y(MEDIAN[i]! - 40).toFixed(1)}`)
-	.join(" ")} Z`;
-const quiet = line(OBSERVED.slice(0, -2));
-const breach = `M${x(OBSERVED.length - 3).toFixed(1)},${y(OBSERVED.at(-3)!).toFixed(1)} L${x(OBSERVED.length - 2).toFixed(1)},${y(OBSERVED.at(-2)!).toFixed(1)} L${x(OBSERVED.length - 1).toFixed(1)},${y(OBSERVED.at(-1)!).toFixed(1)}`;
+const at = (values: readonly number[], index: number): number => values.at(index) ?? 0
+
+const band = `${line(THRESHOLD)} ${MEDIAN.slice()
+	.reverse()
+	.map((v, offset) => `L${x(MEDIAN.length - 1 - offset).toFixed(1)},${y(v - 40).toFixed(1)}`)
+	.join(" ")} Z`
+const quiet = line(OBSERVED.slice(0, -2))
+const breach = `M${x(OBSERVED.length - 3).toFixed(1)},${y(at(OBSERVED, -3)).toFixed(1)} L${x(OBSERVED.length - 2).toFixed(1)},${y(at(OBSERVED, -2)).toFixed(1)} L${x(OBSERVED.length - 1).toFixed(1)},${y(at(OBSERVED, -1)).toFixed(1)}`
 
 const FACTS = [
 	{ k: "service", v: "checkout" },
@@ -43,7 +46,7 @@ const FACTS = [
 	{ k: "baseline", v: "310 ms" },
 	{ k: "threshold", v: "465 ms" },
 	{ k: "deviation", v: "4.0× baseline", hot: true },
-];
+]
 ---
 
 <div class="live-frame">
@@ -69,8 +72,18 @@ const FACTS = [
 				<path class="an-median" d={line(MEDIAN)} />
 				<path class="an-observed" d={quiet} />
 				<path class="an-breach an-anim" d={breach} />
-				<circle class="an-dot an-dot--a an-anim" cx={x(OBSERVED.length - 2)} cy={y(OBSERVED.at(-2)!)} r="2.5" />
-				<circle class="an-dot an-dot--b an-anim" cx={x(OBSERVED.length - 1)} cy={y(OBSERVED.at(-1)!)} r="2.5" />
+				<circle
+					class="an-dot an-dot--a an-anim"
+					cx={x(OBSERVED.length - 2)}
+					cy={y(at(OBSERVED, -2))}
+					r="2.5"
+				/>
+				<circle
+					class="an-dot an-dot--b an-anim"
+					cx={x(OBSERVED.length - 1)}
+					cy={y(at(OBSERVED, -1))}
+					r="2.5"
+				/>
 			</svg>
 
 			<div class="an-status">
@@ -95,14 +108,12 @@ const FACTS = [
 				<span class="an-chip">no rule</span>
 			</div>
 			<div class="an-facts">
-				{
-					FACTS.map((f) => (
-						<div class="an-fact">
-							<span>{f.k}</span>
-							<span class:list={["an-fact__v", f.hot && "an-fact__v--hot"]}>{f.v}</span>
-						</div>
-					))
-				}
+				{FACTS.map((f) => (
+					<div class="an-fact">
+						<span>{f.k}</span>
+						<span class:list={["an-fact__v", f.hot && "an-fact__v--hot"]}>{f.v}</span>
+					</div>
+				))}
 			</div>
 			<div class="an-actions">
 				<span class="an-btn an-btn--primary">Open investigation</span>
@@ -111,9 +122,7 @@ const FACTS = [
 		</div>
 	</div>
 
-	<div
-		class="px-3.5 py-2.5 border-t border-border bg-bg-elevated text-[10px] uppercase tracking-caption text-fg-muted flex justify-between gap-4"
-	>
+	<div class="px-3.5 py-2.5 border-t border-border bg-bg-elevated text-[10px] uppercase tracking-caption text-fg-muted flex justify-between gap-4">
 		<span>checked every 5 min · opens after 2 breaches</span>
 		<span class="hidden sm:inline">resolves after 3 healthy checks</span>
 	</div>

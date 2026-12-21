@@ -239,7 +239,10 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 				)
 				const identity = {
 					...(org.name ? { name: org.name } : undefined),
-					...(email !== undefined ? { email } : undefined),
+					...Option.match(Option.fromUndefinedOr(email), {
+						onNone: () => undefined,
+						onSome: (email) => ({ email }),
+					}),
 				}
 				yield* Effect.annotateCurrentSpan({ "maple.billing.customer_email_set": email !== undefined })
 				if (identity.name === undefined && identity.email === undefined) return
@@ -507,9 +510,10 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 								current.billingControls?.spendLimits ?? [],
 								payload.spendLimits,
 							),
-							...(payload.usageAlerts !== undefined
-								? { usageAlerts: payload.usageAlerts }
-								: undefined),
+							...Option.match(Option.fromUndefinedOr(payload.usageAlerts), {
+								onNone: () => undefined,
+								onSome: (usageAlerts) => ({ usageAlerts }),
+							}),
 						})
 						// Caller input: a rejected control is about what THEY asked for, so
 						// the classified 4xx survives to the client instead of a blanket 502.
@@ -667,8 +671,14 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						const tenant = yield* CurrentTenant.Context
 						const stripeCustomerId = yield* stripeCustomerForWrite(tenant)
 						const result = yield* stripe.updateCustomer(stripeCustomerId, {
-							...(payload.name === undefined ? undefined : { name: payload.name }),
-							...(payload.address === undefined ? undefined : { address: payload.address }),
+							...Option.match(Option.fromUndefinedOr(payload.name), {
+								onNone: () => undefined,
+								onSome: (name) => ({ name }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.address), {
+								onNone: () => undefined,
+								onSome: (address) => ({ address }),
+							}),
 						})
 						yield* failIfCustomerMissing(result)
 						// Caller input: Stripe's rejection (a bad country code, say) is about

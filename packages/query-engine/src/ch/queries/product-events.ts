@@ -740,7 +740,11 @@ function eventsBranch(plan: FunnelPlan): FunnelBranch {
 		if (dim === "host") return $.Host
 		// The session-dimension join is attached only for a session breakdown.
 		const sd = $.sd
-		return sd === undefined ? undefined : compileFnCall<string>("coalesce", sd.Value, CH.lit(""))
+		return Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(sd), (sd) =>
+				compileFnCall<string>("coalesce", sd.Value, CH.lit("")),
+			),
+		)
 	}
 
 	return base

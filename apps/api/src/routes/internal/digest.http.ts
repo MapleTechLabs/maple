@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, DigestEmailUnavailableError, MapleInternalApi } from "@maple/domain/http"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { DigestService } from "@maple/backend-observability/digest/DigestService"
 import { WebAnalyticsDigestService } from "@maple/backend-observability/digest/WebAnalyticsDigestService"
@@ -31,19 +31,34 @@ export const HttpDigestLive = HttpApiBuilder.group(MapleInternalApi, "digest", (
 					}
 					return yield* digest.upsertSubscription(tenant.orgId, tenant.userId, {
 						email,
-						...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
-						...(payload.dayOfWeek === undefined ? undefined : { dayOfWeek: payload.dayOfWeek }),
-						...(payload.sendHour === undefined ? undefined : { sendHour: payload.sendHour }),
-						...(payload.timezone === undefined ? undefined : { timezone: payload.timezone }),
-						...(payload.namespaces === undefined
-							? undefined
-							: { namespaces: payload.namespaces }),
-						...(payload.environments === undefined
-							? undefined
-							: { environments: payload.environments }),
-						...(payload.webAnalyticsEnabled === undefined
-							? undefined
-							: { webAnalyticsEnabled: payload.webAnalyticsEnabled }),
+						...Option.match(Option.fromUndefinedOr(payload.enabled), {
+							onNone: () => undefined,
+							onSome: (enabled) => ({ enabled }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.dayOfWeek), {
+							onNone: () => undefined,
+							onSome: (dayOfWeek) => ({ dayOfWeek }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.sendHour), {
+							onNone: () => undefined,
+							onSome: (sendHour) => ({ sendHour }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.timezone), {
+							onNone: () => undefined,
+							onSome: (timezone) => ({ timezone }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.namespaces), {
+							onNone: () => undefined,
+							onSome: (namespaces) => ({ namespaces }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.environments), {
+							onNone: () => undefined,
+							onSome: (environments) => ({ environments }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.webAnalyticsEnabled), {
+							onNone: () => undefined,
+							onSome: (webAnalyticsEnabled) => ({ webAnalyticsEnabled }),
+						}),
 					})
 				}),
 			)

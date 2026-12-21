@@ -12,6 +12,7 @@ import { type ColumnAccessor, from, fromQuery, param } from "@maple-dev/effect-o
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { EVALUATION_SESSION_SCORES_TAIL_MS } from "@maple/domain/gen-ai-evaluation"
 import { orgIdParam } from "../tables"
+import { Option } from "effect"
 
 type Columns = ColumnAccessor<typeof Datasources.aiEvaluations.columns>
 
@@ -120,7 +121,10 @@ export interface AiEvaluationsSummaryOpts {
 export function aiEvaluationsSummaryQuery(opts: AiEvaluationsSummaryOpts = {}) {
 	return (
 		// A score with no `gen_ai.evaluation.name` belongs to no evaluator.
-		latestScores(($) => [$.Name.neq(""), opts.name === undefined ? undefined : $.Name.eq(opts.name)])
+		latestScores(($) => [
+			$.Name.neq(""),
+			Option.getOrUndefined(Option.map(Option.fromUndefinedOr(opts.name), (name) => $.Name.eq(name))),
+		])
 			.select(($) => ({
 				name: $.name,
 				...measures($),
@@ -222,11 +226,21 @@ export function aiEvaluationScoresQuery(opts: AiEvaluationScoresOpts = {}) {
 	const sessionId = opts.sessionId
 	const responseIds = opts.responseIds
 	return latestScores(($) => [
-		opts.name === undefined ? undefined : $.Name.eq(opts.name),
+		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(opts.name), (name) => $.Name.eq(name))),
 		opts.excludeNamedSessions === true ? $.Scope.neq("session").or($.SessionId.eq("")) : undefined,
-		traceIds === undefined ? undefined : CH.inList($.TraceId, traceIds),
-		sessionId === undefined ? undefined : $.Scope.eq("session").and($.SessionId.eq(sessionId)),
-		responseIds === undefined ? undefined : $.TraceId.eq("").and(CH.inList($.ResponseId, responseIds)),
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(traceIds), (traceIds) => CH.inList($.TraceId, traceIds)),
+		),
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(sessionId), (sessionId) =>
+				$.Scope.eq("session").and($.SessionId.eq(sessionId)),
+			),
+		),
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(responseIds), (responseIds) =>
+				$.TraceId.eq("").and(CH.inList($.ResponseId, responseIds)),
+			),
+		),
 	])
 		.select(($) => ({
 			timestamp: CH.toString_($.at),
@@ -249,8 +263,14 @@ export function aiEvaluationScoresQuery(opts: AiEvaluationScoresOpts = {}) {
 			serviceName: $.serviceName,
 		}))
 		.where(($) => [
-			opts.verdict === undefined ? undefined : $.verdict.eq(opts.verdict),
-			opts.excludeVerdict === undefined ? undefined : $.verdict.neq(opts.excludeVerdict),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.verdict), (verdict) => $.verdict.eq(verdict)),
+			),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.excludeVerdict), (excludeVerdict) =>
+					$.verdict.neq(excludeVerdict),
+				),
+			),
 		])
 		.orderBy(["timestamp", "desc"])
 		.limit(opts.limit ?? 200)

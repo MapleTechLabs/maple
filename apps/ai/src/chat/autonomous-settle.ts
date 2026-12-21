@@ -4,6 +4,7 @@
  */
 import type { PrReviewFailureReason } from "@maple/domain/http"
 import { Effect, Option } from "effect"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import type { AutonomousOutcome } from "./autonomous-outcome"
 import { abortReason, type TurnObservability } from "./turn-outcome"
 
@@ -25,7 +26,7 @@ export interface UnfinishedRows<EI, ER, EV> {
 export const settleRow = <E>(write: Effect.Effect<void, E>, failed: string) =>
 	write.pipe(
 		Effect.timeout(ROW_WRITE_TIMEOUT),
-		Effect.catchCause((cause) => Effect.logError(failed, cause)),
+		Effect.catchCauseFilter(nonInterruptCause, (cause) => Effect.logError(failed, cause)),
 	)
 
 /**

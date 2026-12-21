@@ -1,5 +1,5 @@
 import { TinybirdDateTime } from "@maple/domain/query-engine"
-import { resolveTimeRangeWindow, WarehouseTimeInput } from "@maple/query-client"
+import { formatWarehouseDateTime, resolveTimeRangeWindow, WarehouseTimeInput } from "@maple/query-client"
 import { Number as Num, Option, Schema, String as Str } from "effect"
 
 export interface TimeRange {
@@ -63,6 +63,9 @@ export function resolveTimeRangeAt(
 	const clock = { ...options, nowMs }
 	return (
 		resolveTimeRangeWindow({ type: "relative", value: defaultRange }, clock) ??
-		resolveTimeRangeWindow({ type: "relative", value: "12h" }, clock)!
+		resolveTimeRangeWindow({ type: "relative", value: "12h" }, clock) ?? {
+			startTime: formatWarehouseDateTime(Num.subtract(nowMs, Num.multiply(12, 3_600_000))),
+			endTime: formatWarehouseDateTime(nowMs),
+		}
 	)
 }

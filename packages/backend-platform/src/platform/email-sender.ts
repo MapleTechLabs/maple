@@ -13,8 +13,14 @@ const toPort = (client: Cloudflare.Email.SendClient): EmailSenderClient => ({
 		dischargeRuntimeContext(
 			client.send({
 				...message,
-				...(replyTo === undefined ? undefined : { replyTo }),
-				...(headers === undefined ? undefined : { headers: { ...headers } }),
+				...Option.match(Option.fromUndefinedOr(replyTo), {
+					onNone: () => undefined,
+					onSome: (replyTo) => ({ replyTo }),
+				}),
+				...Option.match(Option.fromUndefinedOr(headers), {
+					onNone: () => undefined,
+					onSome: (headers) => ({ headers: { ...headers } }),
+				}),
 			}),
 		).pipe(
 			Effect.mapBoth({

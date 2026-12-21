@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { FindErrorsOutput } from "@maple/domain/mcp-outputs"
 import {
 	findErrors,
@@ -78,12 +78,22 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 
 			const input = {
 				timeRange: { startTime: st, endTime: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
-				...(params.identity === undefined ? undefined : { identity: params.identity }),
-				...(params.namespace_prefix === undefined
-					? undefined
-					: { namespacePrefix: params.namespace_prefix }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.identity), {
+					onNone: () => undefined,
+					onSome: (identity) => ({ identity }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.namespace_prefix), {
+					onNone: () => undefined,
+					onSome: (namespace_prefix) => ({ namespacePrefix: namespace_prefix }),
+				}),
 			}
 			const [errors, totals] = yield* Effect.all(
 				[
@@ -102,8 +112,11 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 					? yield* emptyResultHints(
 							{
 								service: params.service,
-								environments:
-									params.environment === undefined ? undefined : [params.environment],
+								environments: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(params.environment), (environment) => [
+										environment,
+									]),
+								),
 							},
 							{ startTime: st, endTime: et },
 						)
@@ -134,7 +147,10 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 					lastSeen: error.lastSeen,
 				})),
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),
-				...(totals === undefined ? undefined : { totals }),
+				...Option.match(Option.fromUndefinedOr(totals), {
+					onNone: () => undefined,
+					onSome: (totals) => ({ totals }),
+				}),
 			}
 		}),
 		render: (output) => {

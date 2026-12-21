@@ -98,7 +98,10 @@ export const messageEventAttributes = (
 	"maple.effect_ui.event": "message",
 	"maple.effect_ui.message": tag,
 	"maple.effect_ui.source": source.kind,
-	...(source.name === undefined ? undefined : { "maple.effect_ui.source_name": source.name }),
+	...Option.match(Option.fromUndefinedOr(source.name), {
+		onNone: () => undefined,
+		onSome: (name) => ({ "maple.effect_ui.source_name": name }),
+	}),
 	"maple.effect_ui.component": component,
 })
 
@@ -396,7 +399,9 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 		}
 		// An instance stopped on purpose (unmount, switch) did not fail.
 		if (Cause.hasInterruptsOnly(entry.cause)) return
-		const message = entry.update === undefined ? undefined : messageTag(entry.update.message)
+		const message = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(entry.update), (update) => messageTag(update.message)),
+		)
 		options.captureException(Cause.squash(entry.cause), {
 			name: "effect_ui.failure",
 			attributes: {
@@ -405,8 +410,14 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 				"maple.effect_ui.component": componentName(entry),
 				"maple.effect_ui.path": scrubPath(entry.path),
 				"maple.effect_ui.recent_messages": recent.read(),
-				...(entry.name === undefined ? undefined : { "maple.effect_ui.failed_name": entry.name }),
-				...(message === undefined ? undefined : { "maple.effect_ui.message": message }),
+				...Option.match(Option.fromUndefinedOr(entry.name), {
+					onNone: () => undefined,
+					onSome: (name) => ({ "maple.effect_ui.failed_name": name }),
+				}),
+				...Option.match(Option.fromUndefinedOr(message), {
+					onNone: () => undefined,
+					onSome: (message) => ({ "maple.effect_ui.message": message }),
+				}),
 			},
 		})
 	}
@@ -470,7 +481,9 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 				// A stream's span lasts as long as its stream: once a value reached the page, the page
 				// has its data, so the stream stops holding the navigation open.
 				const name = declaredStreamQuery(entry)
-				const open = name === undefined ? undefined : openQueries.get(name)
+				const open = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(name), (name) => openQueries.get(name)),
+				)
 				return open?.forEach((span) => span.releaseNavigation())
 			}
 			case "Failed":

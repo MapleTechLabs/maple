@@ -627,7 +627,11 @@ export const compareView = (empty: string): View<ReadonlyArray<CompareRow>> => (
 		const merged = Array.from(pairs.values())
 		const pick = (p: { previous?: CompareRow; current?: CompareRow }) => p.current ?? p.previous
 		const rate = (r: CompareRow | undefined) =>
-			r === undefined ? undefined : r.throughput > 0 ? Num.divideUnsafe(r.errorCount, r.throughput) : 0
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(r), (r) =>
+					r.throughput > 0 ? Num.divideUnsafe(r.errorCount, r.throughput) : 0,
+				),
+			)
 		return [
 			{
 				body: renderTable(

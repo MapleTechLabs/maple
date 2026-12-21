@@ -8,11 +8,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/k
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Array as Arr } from "effect"
-import {
-	type LiveCheck,
-	metricsAuthOf,
-	metricsLastError,
-} from "../model/planetscale/setup-steps"
+import { type LiveCheck, metricsAuthOf, metricsLastError } from "../model/planetscale/setup-steps"
 import { providerBrand } from "../../../kit/providers"
 import { AppRoute, hrefOf } from "../../../route"
 import {

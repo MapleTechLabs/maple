@@ -313,15 +313,16 @@ const layerFor = (
 								: [{ key: comment.key, commentId: `c-${nextCommentId++}` }],
 						),
 						// What the provider answers when nothing stands in the way, unless a test says otherwise.
-						...(publication.approval === undefined
-							? undefined
-							: {
-									approval:
-										options.approvalOutcome ??
-										(publication.approval.action === "approve"
-											? ("approved" as const)
-											: ("withdrawn" as const)),
-								}),
+						...Option.match(Option.fromUndefinedOr(publication.approval), {
+							onNone: () => undefined,
+							onSome: (approval) => ({
+								approval:
+									options.approvalOutcome ??
+									(approval.action === "approve"
+										? ("approved" as const)
+										: ("withdrawn" as const)),
+							}),
+						}),
 					})
 			return Effect.suspend(() => options.duringPublish?.current ?? Effect.void).pipe(
 				Effect.andThen(answer),

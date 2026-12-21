@@ -2,7 +2,7 @@
 // used by both the web app and the local-mode UI so the two can't drift.
 
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
-import { Number as Num, String as Str } from "effect"
+import { DateTime, Number as Num, Option, String as Str } from "effect"
 
 /** The two columns that together say what a session is doing. */
 export interface SessionLiveness {
@@ -18,8 +18,8 @@ export interface SessionLiveness {
 const epochMs = (value: string | null): number | null => {
 	if (value === null) return null
 	const normalized = Str.includes("T")(value) ? value : Str.replace(" ", "T")(value)
-	const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(normalized) ? normalized : `${normalized}Z`)
-	return Number.isNaN(ms) ? null : ms
+	const withZone = /[zZ]|[+-]\d\d:?\d\d$/.test(normalized) ? normalized : `${normalized}Z`
+	return Option.getOrNull(Option.map(DateTime.make(withZone), (dt) => dt.epochMilliseconds))
 }
 
 /**

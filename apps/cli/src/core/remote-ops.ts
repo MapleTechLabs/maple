@@ -266,7 +266,7 @@ export const traceLogWindows = (
 	start: string,
 	end: string,
 ): ReadonlyArray<{ readonly start_time: string; readonly end_time: string }> => {
-	const endMs = Num.increment(Date.parse(end))
+	const endMs = Num.increment(DateTime.makeUnsafe(end).epochMilliseconds)
 	const from = (startMs: number): ReadonlyArray<{ start_time: string; end_time: string }> => {
 		const windowEndMs = Num.ReducerMin.combine(Num.sum(startMs, SEARCH_CAP_MS), endMs)
 		const window = {
@@ -275,7 +275,7 @@ export const traceLogWindows = (
 		}
 		return windowEndMs >= endMs ? [window] : [window, ...from(windowEndMs)]
 	}
-	return from(Date.parse(start))
+	return from(DateTime.makeUnsafe(start).epochMilliseconds)
 }
 
 export const inspectTrace = (client: MapleV2Client, p: { traceId: string }) =>

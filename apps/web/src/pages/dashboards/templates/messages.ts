@@ -113,7 +113,7 @@ export class AwaitCreatedDashboard extends Command.Service<AwaitCreatedDashboard
 			Effect.context<OrgCollections>(),
 			(context) =>
 				({ orgId, txid }) =>
-					awaitTxid(orgId, txid ?? undefined).pipe(Effect.provideContext(context)),
+					awaitTxid(orgId, txid ?? undefined).pipe(Effect.asVoid, Effect.provideContext(context)),
 		),
 	)
 }

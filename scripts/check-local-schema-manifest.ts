@@ -125,19 +125,27 @@ if (baseRefExists) {
 		const baseDeltas = gitShow(deltasPath)
 		const currentDeltas = readFileSync(deltasPath, "utf8")
 		if (readFileSync(v1Path, "utf8") !== baseV1 || !Str.startsWith(baseDeltas)(currentDeltas))
-			fail("local schema delta history changed or truncated previously shipped entries; history is append-only")
+			fail(
+				"local schema delta history changed or truncated previously shipped entries; history is append-only",
+			)
 		const baseVersions = reconstructSchemaVersions(baseV1, baseDeltas)
 		for (const [index, expectedSql] of baseVersions.entries()) {
 			const version = Num.increment(index)
 			if (version > LOCAL_SCHEMA_HISTORY_TIP || localSchemaSnapshot(version).sql !== expectedSql)
-				fail(`the shipped local schema snapshot v${version} changed or disappeared; snapshots are append-only`)
+				fail(
+					`the shipped local schema snapshot v${version} changed or disappeared; snapshots are append-only`,
+				)
 		}
 	} else {
 		const shipped = Arr.filter(baseFiles, (path) => /\/local-schema-v\d+\.sql$/.test(path))
 		for (const path of shipped) {
 			const match = /\/local-schema-v(\d+)\.sql$/.exec(path)
 			const version = match?.[1] !== undefined ? Number(match[1]) : 0
-			if (version < 1 || version > LOCAL_SCHEMA_HISTORY_TIP || localSchemaSnapshot(version).sql !== gitShow(path))
+			if (
+				version < 1 ||
+				version > LOCAL_SCHEMA_HISTORY_TIP ||
+				localSchemaSnapshot(version).sql !== gitShow(path)
+			)
 				fail(
 					`the shipped local schema snapshot ${path} changed or disappeared; snapshots are append-only`,
 				)

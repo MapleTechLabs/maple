@@ -2,7 +2,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MobileDeviceNotFoundError } from "@maple/domain/http"
 import type { V2MobileDevice } from "@maple/domain/http/v2"
 import { MapleApiV2, isoTimestamp } from "@maple/domain/http/v2"
-import { Effect, Array as Arr } from "effect"
+import { Effect, Array as Arr, Option } from "effect"
 import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
 import {
 	MobileDevicesService,
@@ -72,7 +72,9 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 					const device = yield* devices.register(tenant.orgId, tenant.userId, {
 						...toCamelKeys(rest),
 						token: params.token,
-						preferences: preferences === undefined ? undefined : toCamelKeys(preferences),
+						preferences: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(preferences), toCamelKeys),
+						),
 					})
 					return toV2(device)
 				}),

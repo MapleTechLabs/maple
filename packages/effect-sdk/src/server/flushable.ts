@@ -247,7 +247,11 @@ export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
 	const profiling =
 		config.profiling === true ? {} : config.profiling === false ? undefined : config.profiling
 	const timeline = profiling !== undefined && profiling.linkSpans !== false ? makeSpanTimeline() : undefined
-	const profiler = profiling === undefined ? undefined : makeProfiler(config, profiling, timeline)
+	const profiler = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(profiling), (profiling) =>
+			makeProfiler(config, profiling, timeline),
+		),
+	)
 	const layer = Layer.mergeAll(
 		instrumentedTracer(spans, timeline),
 		logs.loggerLayer,

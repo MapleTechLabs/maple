@@ -3,7 +3,7 @@
 
 import { HttpApiBuilder } from "effect/http-api"
 import { HttpServerResponse } from "effect/http"
-import { Number as Num, Clock, Effect, Record as Rec, Result, Schema } from "effect"
+import { Number as Num, Clock, Effect, Record as Rec, Result, Schema, Option } from "effect"
 import { parse, print, type QueryResult } from "@maple/promql"
 import { CurrentTenant, WarehouseQuotaExceededError } from "@maple/domain/http"
 import { MAX_PROMQL_QUERY_LENGTH } from "@maple/primitives"
@@ -256,7 +256,10 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 				return {
 					...window,
 					matches: params["match[]"] ?? [],
-					...(limit === undefined ? undefined : { limit }),
+					...Option.match(Option.fromUndefinedOr(limit), {
+						onNone: () => undefined,
+						onSome: (limit) => ({ limit }),
+					}),
 				}
 			})
 
@@ -284,8 +287,14 @@ export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus
 			const limit = yield* parseLimit(params.limit)
 			const found = yield* promql.metadata(tenant, {
 				...window,
-				...(params.metric === undefined ? undefined : { metric: params.metric }),
-				...(limit === undefined ? undefined : { limit }),
+				...Option.match(Option.fromUndefinedOr(params.metric), {
+					onNone: () => undefined,
+					onSome: (metric) => ({ metric }),
+				}),
+				...Option.match(Option.fromUndefinedOr(limit), {
+					onNone: () => undefined,
+					onSome: (limit) => ({ limit }),
+				}),
 			})
 			return Rec.fromEntries([...found])
 		})

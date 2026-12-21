@@ -234,7 +234,10 @@ const rowToResponse = (row: ApiKeyRow, txid?: PostgresTransactionId): ApiKeyResp
 		createdAt: row.createdAt,
 		createdBy: row.createdBy,
 		createdByEmail: row.createdByEmail ?? null,
-		...(txid !== undefined ? { txid } : undefined),
+		...Option.match(Option.fromUndefinedOr(txid), {
+			onNone: () => undefined,
+			onSome: (txid) => ({ txid }),
+		}),
 	})
 
 /**
@@ -453,10 +456,11 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const keyHash = hashApiKey(rawKey, hmacKey)
 				const keyPrefix = Str.slice(0, 12)(rawKey) + "..."
 				const now = yield* Clock.currentTimeMillis
-				const requestedExpiresAt =
-					params.expiresInSeconds !== undefined
-						? Num.sum(now, Num.multiply(params.expiresInSeconds, 1000))
-						: undefined
+				const requestedExpiresAt = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(params.expiresInSeconds), (expiresInSeconds) =>
+						Num.sum(now, Num.multiply(expiresInSeconds, 1000)),
+					),
+				)
 				// Applied to the stored time, so the clock moving between a caller's check and here cannot pass it.
 				const expiresAt =
 					params.expiresAtCeiling === undefined
@@ -507,7 +511,10 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 					createdBy: userId,
 					createdByEmail,
 					secret: rawKey,
-					...(txid !== undefined ? { txid } : undefined),
+					...Option.match(Option.fromUndefinedOr(txid), {
+						onNone: () => undefined,
+						onSome: (txid) => ({ txid }),
+					}),
 				})
 			})
 
@@ -644,7 +651,10 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 					createdBy: userId,
 					createdByEmail,
 					secret: rawKey,
-					...(txid !== undefined ? { txid } : undefined),
+					...Option.match(Option.fromUndefinedOr(txid), {
+						onNone: () => undefined,
+						onSome: (txid) => ({ txid }),
+					}),
 				})
 			})
 
@@ -761,7 +771,10 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 					createdBy: userId,
 					createdByEmail,
 					secret: rawKey,
-					...(txid !== undefined ? { txid } : undefined),
+					...Option.match(Option.fromUndefinedOr(txid), {
+						onNone: () => undefined,
+						onSome: (txid) => ({ txid }),
+					}),
 				})
 			})
 
@@ -842,9 +855,10 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 					scopes: row.value.scopes ?? null,
 					roles: roleMetadata.value.roles,
 					permissions: keyGrants(roleMetadata.value),
-					...(roleMetadata.value.namespaces !== undefined
-						? { namespaces: roleMetadata.value.namespaces }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(roleMetadata.value.namespaces), {
+						onNone: () => undefined,
+						onSome: (namespaces) => ({ namespaces }),
+					}),
 					cliManaged: roleMetadata.value.cliManaged,
 					mcpOAuthResource: roleMetadata.value.mcpOAuthResource,
 				} satisfies ResolvedApiKey)

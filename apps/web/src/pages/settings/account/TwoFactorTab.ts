@@ -22,12 +22,19 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema } from "effect"
 import { REPLAY_BLOCK_CLASS } from "../../../kit/replay-privacy"
-import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { StatusBadge } from "../../../kit/StatusBadge"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
 import { CodeField, editCode, initCode, isCodeComplete } from "./code-field"
-import { AccountUserTag, failureToasts, ReadAccountUser, successToast, userOf } from "./shared"
+import {
+	accountUserFallback,
+	AccountUserTag,
+	failureToasts,
+	ReadAccountUser,
+	RetryAccountUser,
+	successToast,
+	userOf,
+} from "./shared"
 import type { AccountUser } from "./user"
 
 const CODE_ID = "account-totp-code"
@@ -60,6 +67,7 @@ export const TWO_FACTOR_ENTRY: TwoFactorModel = {
 }
 
 export const TwoFactorMessage = UiSchema.TaggedEnum({
+	ClickedRetryUser: {},
 	ClickedSetUp: {},
 	/** `null`: Clerk returned no setup key. */
 	CreatedTotp: { totp: Schema.NullOr(Schema.Struct({ uri: Schema.String, secret: Schema.String })) },
@@ -345,6 +353,7 @@ const showCodes = ($: Dollar, codes: ReadonlyArray<string>) =>
 export const twoFactorTabImpl: Impl = {
 	init: ($) => $.set(TWO_FACTOR_ENTRY),
 	update: {
+		ClickedRetryUser: ($) => $.run(RetryAccountUser.make({})),
 		ClickedSetUp: ($) => ($.model.isBusy ? $.model : $.evolve({ isBusy: true }).run(CreateTotp.make({}))),
 		CreatedTotp: ($, { totp }) =>
 			totp === null
@@ -394,7 +403,9 @@ export const twoFactorTabImpl: Impl = {
 	},
 	view: (h, model) => {
 		const user = userOf(h.queries)
-		return user === null ? AccountSectionSkeleton(h) : Loaded(h, model, user)
+		return user === null
+			? accountUserFallback(h, h.queries, Msg.ClickedRetryUser())
+			: Loaded(h, model, user)
 	},
 }
 

@@ -14,6 +14,7 @@ import {
 } from "@maple/query-engine/runtime"
 import { CurrentDataScope } from "./data-scope"
 import { QueryEngineService } from "./QueryEngineService"
+import { PromqlQueryService } from "../promql/PromqlQueryService"
 import {
 	WarehouseQueryService,
 	type WarehouseQueryServiceApi,
@@ -310,6 +311,7 @@ describe("QueryEngineService.evaluate", () => {
 			}
 			const edgeLayer = Layer.succeed(EdgeCacheService, edge)
 			const layer = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+				Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 				Layer.provide(Layer.succeed(WarehouseQueryService, warehouse)),
 				Layer.provide(edgeLayer),
 				Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edgeLayer))),

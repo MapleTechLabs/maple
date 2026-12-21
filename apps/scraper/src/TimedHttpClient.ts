@@ -46,7 +46,10 @@ const transportError = (request: HttpClientRequest.HttpClientRequest, cause: unk
 		reason: new HttpClientError.TransportError({
 			request,
 			cause,
-			...(description === undefined ? undefined : { description }),
+			...Option.match(Option.fromUndefinedOr(description), {
+				onNone: () => undefined,
+				onSome: (description) => ({ description }),
+			}),
 		}),
 	})
 
@@ -137,7 +140,10 @@ const exchange = (
 			const connectAt = marks.get("connect")
 			const tlsAt = marks.get("tls")
 			return {
-				...(connectAt === undefined ? undefined : { connectMs: Num.subtract(connectAt, startedAt) }),
+				...Option.match(Option.fromUndefinedOr(connectAt), {
+					onNone: () => undefined,
+					onSome: (connectAt) => ({ connectMs: Num.subtract(connectAt, startedAt) }),
+				}),
 				...(connectAt === undefined || tlsAt === undefined
 					? undefined
 					: { tlsMs: Num.subtract(tlsAt, connectAt) }),
@@ -194,9 +200,10 @@ const toWeb = (request: HttpClientRequest.HttpClientRequest, response: http.Inco
 				request,
 				new Response(body === null ? null : Readable.toWeb(body), {
 					status,
-					...(response.statusMessage === undefined
-						? undefined
-						: { statusText: response.statusMessage }),
+					...Option.match(Option.fromUndefinedOr(response.statusMessage), {
+						onNone: () => undefined,
+						onSome: (statusMessage) => ({ statusText: statusMessage }),
+					}),
 					headers,
 				}),
 			)

@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, Record as Rec } from "effect"
+import { Schema, Array as Arr, Record as Rec, Option } from "effect"
 import * as Effect from "effect/Effect"
 import { deepEqual, isResolved } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
@@ -71,15 +71,34 @@ const decodeWireDashboard = Schema.decodeUnknownEffect(WireDashboard)
 /** The request body for create/update: exactly the props the user set. */
 const desiredBody = (props: DashboardProps) => ({
 	name: props.name,
-	...(props.description !== undefined ? { description: props.description } : undefined),
-	...(props.tags !== undefined ? { tags: props.tags } : undefined),
-	...(props.time_range !== undefined ? { time_range: props.time_range } : undefined),
-	...(props.widgets !== undefined ? { widgets: props.widgets } : undefined),
-	...(props.sections !== undefined ? { sections: props.sections } : undefined),
-	...(props.variables !== undefined ? { variables: props.variables } : undefined),
-	...(props.refresh_interval_seconds !== undefined
-		? { refresh_interval_seconds: props.refresh_interval_seconds }
-		: undefined),
+	...Option.match(Option.fromUndefinedOr(props.description), {
+		onNone: () => undefined,
+		onSome: (description) => ({ description }),
+	}),
+	...Option.match(Option.fromUndefinedOr(props.tags), {
+		onNone: () => undefined,
+		onSome: (tags) => ({ tags }),
+	}),
+	...Option.match(Option.fromUndefinedOr(props.time_range), {
+		onNone: () => undefined,
+		onSome: (time_range) => ({ time_range }),
+	}),
+	...Option.match(Option.fromUndefinedOr(props.widgets), {
+		onNone: () => undefined,
+		onSome: (widgets) => ({ widgets }),
+	}),
+	...Option.match(Option.fromUndefinedOr(props.sections), {
+		onNone: () => undefined,
+		onSome: (sections) => ({ sections }),
+	}),
+	...Option.match(Option.fromUndefinedOr(props.variables), {
+		onNone: () => undefined,
+		onSome: (variables) => ({ variables }),
+	}),
+	...Option.match(Option.fromUndefinedOr(props.refresh_interval_seconds), {
+		onNone: () => undefined,
+		onSome: (refresh_interval_seconds) => ({ refresh_interval_seconds }),
+	}),
 })
 
 /** Compare only the fields the user declared against the observed wire object. */

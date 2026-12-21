@@ -20,11 +20,7 @@ import {
 	gcpProjectShares,
 	gcpViewFailed,
 } from "../model/gcp/list-model"
-import {
-	GCP_RESOURCES_TAB,
-	GCP_VIEW_SERVICES,
-	type GcpView,
-} from "../model/gcp/tabs"
+import { GCP_RESOURCES_TAB, GCP_VIEW_SERVICES, type GcpView } from "../model/gcp/tabs"
 import { HeroFieldChip } from "../../../kit/InfraIntegrationParts"
 import { ViewTabStrip } from "../../../kit/InfraListParts"
 import {

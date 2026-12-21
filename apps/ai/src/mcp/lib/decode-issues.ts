@@ -377,7 +377,7 @@ export const formatDecodeFailure = (
 	const required = new Set(Arr.isArray(inputSchema.required) ? Arr.map(inputSchema.required, String) : [])
 	const lines = Arr.map(formatter(error.issue).issues, ({ path: rawPath, message }) => {
 		const path = rawPath ?? []
-		const name = path[0] === undefined ? undefined : segmentName(path[0])
+		const name = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(path[0]), segmentName))
 		if (name === undefined) return `- ${message}`
 		const nested = path.length > 1 ? ` at ${Arr.join(Arr.map(path.slice(1), segmentName), ".")}` : ""
 		return message === "Missing key"

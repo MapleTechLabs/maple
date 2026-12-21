@@ -120,14 +120,21 @@ const makeHarness = (
 			new Request(`http://maple.test${path}`, {
 				method,
 				headers: {
-					...(options.token !== undefined
-						? { authorization: `Bearer ${options.token}` }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(options.token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
-					...(options.origin !== undefined ? { origin: options.origin } : undefined),
+					...Option.match(Option.fromUndefinedOr(options.origin), {
+						onNone: () => undefined,
+						onSome: (origin) => ({ origin }),
+					}),
 					...options.headers,
 				},
-				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
+				...Option.match(Option.fromUndefinedOr(options.body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -152,14 +159,19 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, options.userId ?? USER, {
 					name: scopes === undefined ? "root-key" : `scoped:${Arr.join(scopes, ",")}`,
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 					kind,
-					...(options.metadataJson !== undefined
-						? { metadataJson: options.metadataJson }
-						: undefined),
-					...(options.expiresInSeconds !== undefined
-						? { expiresInSeconds: options.expiresInSeconds }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(options.metadataJson), {
+						onNone: () => undefined,
+						onSome: (metadataJson) => ({ metadataJson }),
+					}),
+					...Option.match(Option.fromUndefinedOr(options.expiresInSeconds), {
+						onNone: () => undefined,
+						onSome: (expiresInSeconds) => ({ expiresInSeconds }),
+					}),
 				})
 			}),
 		)
@@ -637,7 +649,13 @@ describe("v2 api_keys over HTTP", () => {
 			const create = (scopes?: ReadonlyArray<string>) =>
 				harness.request("POST", "/v2/api_keys", {
 					token: engineer.secret,
-					body: { name: "ci", ...(scopes !== undefined ? { scopes } : undefined) },
+					body: {
+						name: "ci",
+						...Option.match(Option.fromUndefinedOr(scopes), {
+							onNone: () => undefined,
+							onSome: (scopes) => ({ scopes }),
+						}),
+					},
 				})
 
 			const created = await create(["alerts:write", "traces:read", "ingest_keys:read"])
@@ -679,9 +697,10 @@ describe("v2 api_keys over HTTP", () => {
 					body: {
 						name: "ci",
 						scopes: ["traces:read"],
-						...(expiresInSeconds !== undefined
-							? { expires_in_seconds: expiresInSeconds }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(expiresInSeconds), {
+							onNone: () => undefined,
+							onSome: (expiresInSeconds) => ({ expires_in_seconds: expiresInSeconds }),
+						}),
 					},
 				})
 
@@ -744,9 +763,10 @@ describe("v2 api_keys over HTTP", () => {
 					token: admin.secret,
 					body: {
 						name: "service",
-						...(expiresInSeconds !== undefined
-							? { expires_in_seconds: expiresInSeconds }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(expiresInSeconds), {
+							onNone: () => undefined,
+							onSome: (expiresInSeconds) => ({ expires_in_seconds: expiresInSeconds }),
+						}),
 					},
 				})
 

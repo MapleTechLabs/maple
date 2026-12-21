@@ -252,9 +252,10 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const result = yield* planetscaleOAuth
 								.startConnect(tenant.orgId, tenant.userId, {
 									callbackUrl: `${origin}${PLANETSCALE_CALLBACK_PATH}`,
-									...(payload.return_to === undefined
-										? undefined
-										: { returnTo: payload.return_to }),
+									...Option.match(Option.fromUndefinedOr(payload.return_to), {
+										onNone: () => undefined,
+										onSome: (return_to) => ({ returnTo: return_to }),
+									}),
 								})
 								.pipe(startedFromDashboard(env), tapHttpErrors("PlanetScale connect failed"))
 							yield* recordHttpAudit("planetscale_integration.connect_started")
@@ -294,12 +295,14 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const status = yield* planetscale
 								.finalizeOrgSelection(tenant.orgId, {
 									organization: payload.organization,
-									...(payload.include_branches === undefined
-										? undefined
-										: { includeBranches: payload.include_branches }),
-									...(payload.exclude_branches === undefined
-										? undefined
-										: { excludeBranches: payload.exclude_branches }),
+									...Option.match(Option.fromUndefinedOr(payload.include_branches), {
+										onNone: () => undefined,
+										onSome: (include_branches) => ({ includeBranches: include_branches }),
+									}),
+									...Option.match(Option.fromUndefinedOr(payload.exclude_branches), {
+										onNone: () => undefined,
+										onSome: (exclude_branches) => ({ excludeBranches: exclude_branches }),
+									}),
 								})
 								.pipe(tapHttpErrors("PlanetScale organization selection failed"))
 							yield* recordHttpAudit("planetscale_integration.organization_selected", {
@@ -345,11 +348,17 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 								.setFeatures(
 									tenant.orgId,
 									new PlanetScaleFeaturesRequest({
-										...(payload.metrics_enabled !== undefined && {
-											metricsEnabled: payload.metrics_enabled,
+										...Option.match(Option.fromUndefinedOr(payload.metrics_enabled), {
+											onNone: () => undefined,
+											onSome: (metrics_enabled) => ({
+												metricsEnabled: metrics_enabled,
+											}),
 										}),
-										...(payload.events_enabled !== undefined && {
-											eventsEnabled: payload.events_enabled,
+										...Option.match(Option.fromUndefinedOr(payload.events_enabled), {
+											onNone: () => undefined,
+											onSome: (events_enabled) => ({
+												eventsEnabled: events_enabled,
+											}),
 										}),
 									}),
 								)

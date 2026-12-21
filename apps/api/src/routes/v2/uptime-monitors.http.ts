@@ -11,7 +11,7 @@ import {
 	V2InsufficientPermissions,
 } from "@maple/domain/http/v2"
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
-import { Effect, Array as Arr, Record as Rec } from "effect"
+import { Effect, Array as Arr, Record as Rec, Option } from "effect"
 import { UPTIME_REDACTED_HEADER_VALUE } from "@maple/domain/uptime"
 import { redactUrlCredentials } from "@maple/domain/url-redaction"
 import { auditDiff } from "@/routes/v2/audit-changes"
@@ -53,17 +53,16 @@ const toV2UptimeMonitor = (monitor: UptimeMonitorRecord): V2UptimeMonitor => ({
 						duration_ms: monitor.state.lastCheck.durationMs,
 						error: monitor.state.lastCheck.error,
 						trace_id: monitor.state.lastCheck.traceId,
-						...(monitor.state.lastCheck.certificate === undefined
-							? undefined
-							: {
-									certificate: {
-										expires_at: isoTimestamp(
-											monitor.state.lastCheck.certificate.expiresAt,
-										),
-										subject: monitor.state.lastCheck.certificate.subject,
-										issuer: monitor.state.lastCheck.certificate.issuer,
-									},
-								}),
+						...Option.match(Option.fromUndefinedOr(monitor.state.lastCheck.certificate), {
+							onNone: () => undefined,
+							onSome: (certificate) => ({
+								certificate: {
+									expires_at: isoTimestamp(certificate.expiresAt),
+									subject: certificate.subject,
+									issuer: certificate.issuer,
+								},
+							}),
+						}),
 					},
 		recent: Arr.map(monitor.state.recent, (check) => ({
 			at: isoTimestamp(check.at),
@@ -91,13 +90,14 @@ interface ReadableRequest {
 const redactRequest = <A extends ReadableRequest>(request: A) => ({
 	...request,
 	url: redactUrlCredentials(request.url, UPTIME_REDACTED_HEADER_VALUE),
-	...(request.headers === undefined
-		? undefined
-		: {
-				headers: Rec.fromEntries(
-					Arr.map(Rec.keys(request.headers), (name) => [name, UPTIME_REDACTED_HEADER_VALUE]),
-				),
-			}),
+	...Option.match(Option.fromUndefinedOr(request.headers), {
+		onNone: () => undefined,
+		onSome: (headers) => ({
+			headers: Rec.fromEntries(
+				Arr.map(Rec.keys(headers), (name) => [name, UPTIME_REDACTED_HEADER_VALUE]),
+			),
+		}),
+	}),
 	...(request.body === undefined ? undefined : { body: UPTIME_REDACTED_HEADER_VALUE }),
 })
 
@@ -201,7 +201,10 @@ export const HttpV2UptimeMonitorsLive = HttpApiBuilder.group(MapleApiV2, "uptime
 					const { config, ...rest } = payload
 					const updated = yield* service.update(tenant.orgId, params.id, {
 						...toCamelKeys(rest),
-						...(config === undefined ? undefined : { config: uptimeConfigFromWire(config) }),
+						...Option.match(Option.fromUndefinedOr(config), {
+							onNone: () => undefined,
+							onSome: (config) => ({ config: uptimeConfigFromWire(config) }),
+						}),
 						updatedBy: tenant.userId,
 					})
 					yield* recordHttpAudit("uptime_monitor.updated", {

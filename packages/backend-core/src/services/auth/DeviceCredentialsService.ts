@@ -300,9 +300,10 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 						keyId: attestation.keyId,
 						environment: result.environment,
 						counter: result.counter,
-						...(result.receipt === undefined
-							? undefined
-							: { receipt: Buffer.from(result.receipt).toString("base64") }),
+						...Option.match(Option.fromUndefinedOr(result.receipt), {
+							onNone: () => undefined,
+							onSome: (receipt) => ({ receipt: Buffer.from(receipt).toString("base64") }),
+						}),
 						verifiedAt: now,
 					},
 				}
@@ -422,9 +423,13 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 												// A scope added since this key registered reaches it here, and
 												// one the member's role no longer earns leaves.
 												scopes,
-												...(attestation === undefined
-													? undefined
-													: { attested: true, attestation: attestation.metadata }),
+												...Option.match(Option.fromUndefinedOr(attestation), {
+													onNone: () => undefined,
+													onSome: (attestation) => ({
+														attested: true,
+														attestation: attestation.metadata,
+													}),
+												}),
 											})
 											.where(($) => [$.id.eq(existing.id), $.revokedAt.isNull()])
 											.returning(),
@@ -582,7 +587,10 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 					method: request.method,
 					url: `${issuer}${request.path}`,
 					nowMs: now,
-					...(accessToken === undefined ? undefined : { accessToken }),
+					...Option.match(Option.fromUndefinedOr(accessToken), {
+						onNone: () => undefined,
+						onSome: (accessToken) => ({ accessToken }),
+					}),
 				}).pipe(Effect.catchTag("@maple/backend/auth/device/DpopProofRejected", proofFailure))
 			}
 

@@ -9,6 +9,7 @@ import {
 } from "@maple/domain/http"
 import { type Cause, Effect, Schema } from "effect"
 import { Tool, Toolkit } from "effect/ai"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { MapleToolFailure, summarizeToolFailure } from "../mcp/tools/llm-tools"
 import { toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import { type CompletionRun, type RunCompletion, SUBMIT_REPLY } from "./completion"
@@ -77,10 +78,12 @@ export const replyCompletion = (origin: ChatTurnOrigin, writes: ReplyWrites) => 
 							})
 							.pipe(
 								Effect.tap(() => Effect.sync(() => (submitted = true))),
-								Effect.catchCause(asToolFailure(SUBMIT_REPLY)),
+								Effect.catchCauseFilter(nonInterruptCause, asToolFailure(SUBMIT_REPLY)),
 							),
 					[PROPOSE_EDIT]: (edit: PrReviewEditSubmission) =>
-						writes.stageEdit(edit).pipe(Effect.catchCause(asToolFailure(PROPOSE_EDIT))),
+						writes
+							.stageEdit(edit)
+							.pipe(Effect.catchCauseFilter(nonInterruptCause, asToolFailure(PROPOSE_EDIT))),
 				},
 				run.content,
 				run.sessionAttributes,

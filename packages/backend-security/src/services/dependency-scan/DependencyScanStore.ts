@@ -674,13 +674,21 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 							.select()
 							.where(($) => [
 								$.orgId.eq(input.orgId),
-								input.repositoryId === undefined
-									? undefined
-									: $.repositoryId.eq(input.repositoryId),
-								repositoryIds === undefined
-									? undefined
-									: $.repositoryId.in_(...repositoryIds),
-								input.status === undefined ? undefined : $.status.eq(input.status),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(input.repositoryId), (repositoryId) =>
+										$.repositoryId.eq(repositoryId),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(repositoryIds), (repositoryIds) =>
+										$.repositoryId.in_(...repositoryIds),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(input.status), (status) =>
+										$.status.eq(status),
+									),
+								),
 							])
 							.orderBy(($) => [
 								[
@@ -756,9 +764,12 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 								.select()
 								.where(($) => [
 									$.orgId.eq(input.orgId),
-									input.repositoryId === undefined
-										? undefined
-										: $.repositoryId.eq(input.repositoryId),
+									Option.getOrUndefined(
+										Option.map(
+											Option.fromUndefinedOr(input.repositoryId),
+											(repositoryId) => $.repositoryId.eq(repositoryId),
+										),
+									),
 								])
 								.orderBy(($) => [
 									[$.startedAt, "desc"],
@@ -781,10 +792,17 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 								$.orgId.eq(input.orgId),
 								$.repositoryId.eq(input.repositoryId),
 								input.anyStatus === true ? undefined : $.status.eq("completed"),
-								input.commitSha === undefined ? undefined : $.commitSha.eq(input.commitSha),
-								input.defaultBranchHead === undefined
-									? undefined
-									: $.defaultBranchHead.eq(input.defaultBranchHead),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(input.commitSha), (commitSha) =>
+										$.commitSha.eq(commitSha),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(
+										Option.fromUndefinedOr(input.defaultBranchHead),
+										(defaultBranchHead) => $.defaultBranchHead.eq(defaultBranchHead),
+									),
+								),
 							])
 							.orderBy(($) => [
 								[$.startedAt, "desc"],

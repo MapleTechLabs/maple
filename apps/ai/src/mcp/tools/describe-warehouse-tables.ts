@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { DescribeWarehouseTablesOutput } from "@maple/domain/mcp-outputs"
 import {
 	describeWarehouseTable,
@@ -45,22 +45,33 @@ const describe = (name: string) => {
 			}),
 		)
 	}
-	const sortingKey =
-		info.sortingKey === undefined
-			? undefined
-			: typeof info.sortingKey === "string"
-				? [info.sortingKey]
-				: [...info.sortingKey]
+	const sortingKey = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(info.sortingKey), (sortingKey) =>
+			typeof sortingKey === "string" ? [sortingKey] : [...sortingKey],
+		),
+	)
 	return Effect.succeed<Described>({
 		name: info.name,
-		...(info.description === undefined ? undefined : { description: info.description }),
+		...Option.match(Option.fromUndefinedOr(info.description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
 		columns: Arr.map(info.columns, (c) => ({
 			name: c.name,
 			type: c.type,
-			...(c.jsonPath === undefined ? undefined : { jsonPath: c.jsonPath }),
+			...Option.match(Option.fromUndefinedOr(c.jsonPath), {
+				onNone: () => undefined,
+				onSome: (jsonPath) => ({ jsonPath }),
+			}),
 		})),
-		...(sortingKey === undefined ? undefined : { sortingKey }),
-		...(info.notes === undefined ? undefined : { notes: [...info.notes] }),
+		...Option.match(Option.fromUndefinedOr(sortingKey), {
+			onNone: () => undefined,
+			onSome: (sortingKey) => ({ sortingKey }),
+		}),
+		...Option.match(Option.fromUndefinedOr(info.notes), {
+			onNone: () => undefined,
+			onSome: (notes) => ({ notes: [...notes] }),
+		}),
 	})
 }
 
@@ -116,9 +127,15 @@ export function registerDescribeWarehouseTablesTool(server: McpToolRegistrar) {
 			return {
 				tables: Arr.map(listWarehouseTables(), (t) => ({
 					name: t.name,
-					...(t.description === undefined ? undefined : { description: t.description }),
+					...Option.match(Option.fromUndefinedOr(t.description), {
+						onNone: () => undefined,
+						onSome: (description) => ({ description }),
+					}),
 					columnCount: t.columnCount,
-					...(t.timeColumn === undefined ? undefined : { timeColumn: t.timeColumn }),
+					...Option.match(Option.fromUndefinedOr(t.timeColumn), {
+						onNone: () => undefined,
+						onSome: (timeColumn) => ({ timeColumn }),
+					}),
 				})),
 			}
 		}),

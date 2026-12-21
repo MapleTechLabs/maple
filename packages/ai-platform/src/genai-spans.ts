@@ -330,7 +330,10 @@ const contentAttributes = (prompt: Prompt.Prompt, message: SerializedMessage) =>
 	return {
 		"gen_ai.input.messages": input.json,
 		...(input.dropped > 0 ? { [MAPLE_GENAI_INPUT_MESSAGES_DROPPED_ATTR]: input.dropped } : undefined),
-		...(system === undefined ? undefined : { "gen_ai.system_instructions": system }),
+		...Option.match(Option.fromUndefinedOr(system), {
+			onNone: () => undefined,
+			onSome: (system) => ({ "gen_ai.system_instructions": system }),
+		}),
 		...(message.parts.length === 0
 			? undefined
 			: { "gen_ai.output.messages": messagesJson([message], OUTPUT_MESSAGES_BUDGET).json }),
@@ -353,7 +356,7 @@ const modelCallTransformer =
 		// Read before the serialization below, which is this side's work and not the model's.
 		const endedMs = timing.now()
 		const { message, finish, failed } = summarizeResponse(response)
-		const cost = finish === undefined ? undefined : reportedCost(finish)
+		const cost = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(finish), reportedCost))
 		// A finish part that reached the transformer without passing the tap was withheld: the run
 		// rejected the response before it, and the transformer runs as the drained stream ends, which
 		// is the moment the tap would have stamped.
@@ -363,24 +366,29 @@ const modelCallTransformer =
 			"gen_ai.provider.name": telemetry.providerName,
 			"gen_ai.request.stream": true,
 			...(timing.attempt === 1 ? undefined : { [MODEL_CALL_ATTEMPT_ATTR]: timing.attempt }),
-			...(telemetry.reasoningLevel === undefined
-				? undefined
-				: { "gen_ai.request.reasoning.level": telemetry.reasoningLevel }),
+			...Option.match(Option.fromUndefinedOr(telemetry.reasoningLevel), {
+				onNone: () => undefined,
+				onSome: (reasoningLevel) => ({ "gen_ai.request.reasoning.level": reasoningLevel }),
+			}),
 			...(telemetry.content === "record"
 				? contentAttributes(prompt, message)
 				: redactedContentAttributes(prompt, message)),
-			...(finish === undefined
-				? undefined
-				: {
-						// The provider already wrote these in Effect AI's hyphenated form; this runs after it.
-						"gen_ai.response.finish_reasons": [semconvFinishReason(finish.reason)],
-						"gen_ai.usage.input_tokens": finish.usage.inputTokens.total,
-						"gen_ai.usage.output_tokens": finish.usage.outputTokens.total,
-						"gen_ai.usage.cache_read.input_tokens": finish.usage.inputTokens.cacheRead,
-						"gen_ai.usage.cache_creation.input_tokens": finish.usage.inputTokens.cacheWrite,
-						"gen_ai.usage.reasoning.output_tokens": finish.usage.outputTokens.reasoning,
-						...(cost === undefined ? undefined : { "gen_ai.usage.cost": cost }),
+			...Option.match(Option.fromUndefinedOr(finish), {
+				onNone: () => undefined,
+				onSome: (finish) => ({
+					// The provider already wrote these in Effect AI's hyphenated form; this runs after it.
+					"gen_ai.response.finish_reasons": [semconvFinishReason(finish.reason)],
+					"gen_ai.usage.input_tokens": finish.usage.inputTokens.total,
+					"gen_ai.usage.output_tokens": finish.usage.outputTokens.total,
+					"gen_ai.usage.cache_read.input_tokens": finish.usage.inputTokens.cacheRead,
+					"gen_ai.usage.cache_creation.input_tokens": finish.usage.inputTokens.cacheWrite,
+					"gen_ai.usage.reasoning.output_tokens": finish.usage.outputTokens.reasoning,
+					...Option.match(Option.fromUndefinedOr(cost), {
+						onNone: () => undefined,
+						onSome: (cost) => ({ "gen_ai.usage.cost": cost }),
 					}),
+				}),
+			}),
 			// A provider failure surfaced as a stream part completes the stream, so the span exit stays
 			// green — these are the record of it, and what the session view's failure counting reads.
 			// A response the run rejected fails the stream, but it still carries the usage of a call the
@@ -401,9 +409,12 @@ const modelCallTransformer =
 							1000,
 						),
 					}),
-			...(finishedMs === undefined
-				? undefined
-				: { [MAPLE_GENAI_MODEL_DURATION_MS_ATTR]: Num.subtract(finishedMs, timing.startedMs) }),
+			...Option.match(Option.fromUndefinedOr(finishedMs), {
+				onNone: () => undefined,
+				onSome: (finishedMs) => ({
+					[MAPLE_GENAI_MODEL_DURATION_MS_ATTR]: Num.subtract(finishedMs, timing.startedMs),
+				}),
+			}),
 			...telemetry.sessionAttributes,
 		}
 		// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
@@ -684,7 +695,10 @@ const isReturnedToolFailure = (span: Tracer.Span, exit: Exit.Exit<unknown, unkno
  */
 export const withReturnedToolFailuresOk = (tracer: Tracer.Tracer): Tracer.Tracer =>
 	Tracer.make({
-		...(tracer.context === undefined ? undefined : { context: tracer.context }),
+		...Option.match(Option.fromUndefinedOr(tracer.context), {
+			onNone: () => undefined,
+			onSome: (context) => ({ context }),
+		}),
 		span(options) {
 			const span = tracer.span(options)
 			if (!Str.startsWith(EXECUTE_TOOL_SPAN_PREFIX)(options.name)) return span
@@ -714,7 +728,10 @@ export const withRunSessionAttributes = (
 	sessionAttributes: Readonly<Record<string, string>>,
 ): Tracer.Tracer =>
 	Tracer.make({
-		...(tracer.context === undefined ? undefined : { context: tracer.context }),
+		...Option.match(Option.fromUndefinedOr(tracer.context), {
+			onNone: () => undefined,
+			onSome: (context) => ({ context }),
+		}),
 		span(options) {
 			const span = tracer.span(options)
 			if (
@@ -888,7 +905,10 @@ export const toolHandlersWithContent = <
 						description: toolkit.tools[name]?.description,
 						params,
 						content,
-						...(sessionAttributes === undefined ? undefined : { sessionAttributes }),
+						...Option.match(Option.fromUndefinedOr(sessionAttributes), {
+							onNone: () => undefined,
+							onSome: (sessionAttributes) => ({ sessionAttributes }),
+						}),
 					},
 				),
 		]),

@@ -4,6 +4,7 @@ import { MapleApiV2Http } from "./warehouse-services"
 import { WarehouseDateTimeString, decodeInput, wireString, runWarehouseQueryV2 } from "./effect-utils"
 import { runInternalHttp } from "./internal-http"
 import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 /**
  * /infra/planetscale data access. The fleet view composes the polled inventory
@@ -122,7 +123,7 @@ export const getPlanetScaleQueryInsights = Effect.fn("Integrations.getPlanetScal
 			p50LatencyMillis: row.p50_latency_millis,
 			p99LatencyMillis: row.p99_latency_millis,
 			rowsReadPerQuery: row.rows_read_per_query,
-			lastRunAt: row.last_run_at === null ? null : Date.parse(row.last_run_at),
+			lastRunAt: row.last_run_at === null ? null : parseEpochMs(row.last_run_at),
 		})),
 	}
 })
@@ -176,7 +177,7 @@ export const getPlanetScaleEvents = Effect.fn("Integrations.getPlanetScaleEvents
 			source: row.source,
 			actorLogin: row.actor_login,
 			url: row.url,
-			occurredAt: Date.parse(row.occurred_at),
+			occurredAt: parseEpochMs(row.occurred_at),
 		})),
 		nextCursor: result.next_cursor,
 	}

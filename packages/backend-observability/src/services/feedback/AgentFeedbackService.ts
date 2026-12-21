@@ -227,11 +227,31 @@ export class AgentFeedbackService extends Context.Service<AgentFeedbackService, 
 						PG.from(AgentFeedbackTable)
 							.select()
 							.where(($) => [
-								filter.orgId === undefined ? undefined : $.orgId.eq(filter.orgId),
-								filter.kind === undefined ? undefined : $.kind.eq(filter.kind),
-								filter.impact === undefined ? undefined : $.impact.eq(filter.impact),
-								filter.sinceMs === undefined ? undefined : $.createdAt.gte(filter.sinceMs),
-								pattern === undefined ? undefined : $.relatedTo.ilike(pattern),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.orgId), (orgId) =>
+										$.orgId.eq(orgId),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.kind), (kind) =>
+										$.kind.eq(kind),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.impact), (impact) =>
+										$.impact.eq(impact),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.sinceMs), (sinceMs) =>
+										$.createdAt.gte(sinceMs),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(pattern), (pattern) =>
+										$.relatedTo.ilike(pattern),
+									),
+								),
 							])
 							.orderBy(["createdAt", "desc"], ["id", "desc"])
 							.limit(filter.limit)

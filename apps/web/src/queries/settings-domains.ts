@@ -2,11 +2,7 @@
 import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema } from "effect"
-import {
-	type ClerkOrganizationDomainResource,
-	clerkTry,
-	currentClerkOrganization,
-} from "../platform/clerk"
+import { type ClerkOrganizationDomainResource, clerkTry, currentClerkOrganization } from "../platform/clerk"
 
 /** Who joins from a verified domain, as Clerk holds it. */
 export const ClerkEnrollment = Schema.Literals([

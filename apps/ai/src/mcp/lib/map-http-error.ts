@@ -6,6 +6,7 @@ import {
 	McpQueryError,
 	McpUnavailableError,
 } from "../tools/types"
+import { Option } from "effect"
 
 export type McpHttpError =
 	| McpAuthInvalidError
@@ -33,7 +34,10 @@ export const toMcpHttpError =
 			case "conflict_error":
 				return new McpInvalidInputError({
 					message,
-					...(body.param === undefined ? undefined : { parameter: body.param }),
+					...Option.match(Option.fromUndefinedOr(body.param), {
+						onNone: () => undefined,
+						onSome: (param) => ({ parameter: param }),
+					}),
 				})
 			case "authentication_error":
 				return new McpAuthInvalidError({ message, reason: "invalid_credentials" })

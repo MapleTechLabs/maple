@@ -562,7 +562,10 @@ export const makeAlertRuleOperations = (options: {
 					series: [],
 					wouldFire: [],
 					seriesFailure: charted.failure,
-					...(timing === undefined ? undefined : { queryTiming: timing }),
+					...Option.match(Option.fromUndefinedOr(timing), {
+						onNone: () => undefined,
+						onSome: (timing) => ({ queryTiming: timing }),
+					}),
 				})
 			}
 			const observations = charted.observations
@@ -675,9 +678,10 @@ export const makeAlertRuleOperations = (options: {
 							sampleCount,
 							status: evaluation.status,
 							...(level === null ? undefined : { level }),
-							...(evaluation.skipReason === undefined
-								? undefined
-								: { skipReason: evaluation.skipReason }),
+							...Option.match(Option.fromUndefinedOr(evaluation.skipReason), {
+								onNone: () => undefined,
+								onSome: (skipReason) => ({ skipReason }),
+							}),
 							...(provisional ? { provisional } : undefined),
 						})
 					}),
@@ -720,7 +724,10 @@ export const makeAlertRuleOperations = (options: {
 			truncatedToStart,
 			series,
 			wouldFire,
-			...(timing === undefined ? undefined : { queryTiming: timing }),
+			...Option.match(Option.fromUndefinedOr(timing), {
+				onNone: () => undefined,
+				onSome: (timing) => ({ queryTiming: timing }),
+			}),
 		})
 	})
 

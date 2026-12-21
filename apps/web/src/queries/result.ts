@@ -11,6 +11,12 @@ export const successValueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A |
 export const latestValueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
 	Option.getOrNull(AsyncResult.value(result))
 
+/** The failure of a failed query result (converting defects via `toLoadFailure`), else `null`. */
+export const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>
+	AsyncResult.isFailure(result)
+		? Option.getOrElse(AsyncResult.error(result), () => toLoadFailure(result.cause))
+		: null
+
 /** Match a query result as empty (initial), failed (error or defect), or loaded data. */
 export const matchRead = <A, B>(
 	result: AsyncResult.AsyncResult<A, LoadFailure>,

@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActor } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -33,7 +33,10 @@ export function registerSetIssueSeverityTool(server: McpToolRegistrar) {
 			const workflow = yield* ErrorIssueWorkflowService
 			const issue = yield* workflow
 				.setSeverity(tenant.orgId, actorId, params.issue_id, target, {
-					...(params.note === undefined ? undefined : { note: params.note }),
+					...Option.match(Option.fromUndefinedOr(params.note), {
+						onNone: () => undefined,
+						onSome: (note) => ({ note }),
+					}),
 					source,
 				})
 				.pipe(
@@ -50,7 +53,10 @@ export function registerSetIssueSeverityTool(server: McpToolRegistrar) {
 				applied: issue.severity === target,
 				workflowState: issue.workflowState,
 				serviceName: issue.serviceName,
-				...(params.note === undefined ? undefined : { note: params.note }),
+				...Option.match(Option.fromUndefinedOr(params.note), {
+					onNone: () => undefined,
+					onSome: (note) => ({ note }),
+				}),
 			}
 		}),
 		render: (output) => ({

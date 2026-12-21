@@ -537,9 +537,10 @@ const make: Effect.Effect<
 						: {
 								type: request?.type ?? "user",
 								...(actor.userId === null ? undefined : { userId: actor.userId }),
-								...(request?.apiKeyId === undefined
-									? undefined
-									: { apiKeyId: request.apiKeyId }),
+								...Option.match(Option.fromUndefinedOr(request?.apiKeyId), {
+									onNone: () => undefined,
+									onSome: (apiKeyId) => ({ apiKeyId }),
+								}),
 								actorId,
 							},
 				source: isSystemActor
@@ -644,9 +645,11 @@ const make: Effect.Effect<
 						? { resolvedAt: null, resolvedByActorId: null }
 						: undefined),
 				...(toState === "wontfix"
-					? opts.snoozeUntilMs !== undefined
-						? { snoozeUntil: opts.snoozeUntilMs }
-						: undefined
+					? Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(opts.snoozeUntilMs), (snoozeUntilMs) => ({
+								snoozeUntil: snoozeUntilMs,
+							})),
+						)
 					: fromState === "wontfix"
 						? { snoozeUntil: null }
 						: undefined),
@@ -688,9 +691,12 @@ const make: Effect.Effect<
 								$.orgId.eq(orgId),
 								$.id.eq(row.id),
 								$.workflowState.in_(...from),
-								opts.snoozeElapsedBy === undefined
-									? undefined
-									: $.snoozeUntil.lte(opts.snoozeElapsedBy),
+								Option.getOrUndefined(
+									Option.map(
+										Option.fromUndefinedOr(opts.snoozeElapsedBy),
+										(snoozeElapsedBy) => $.snoozeUntil.lte(snoozeElapsedBy),
+									),
+								),
 								opts.unleased === true ? $.leaseHolderActorId.isNull() : undefined,
 							])
 							.returning("id"),

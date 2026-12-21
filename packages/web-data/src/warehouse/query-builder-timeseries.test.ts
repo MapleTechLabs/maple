@@ -1,5 +1,6 @@
 // TEST-SEAM: `executeQueryEngine` is this module's network boundary; the tests answer it in memory.
-import { Array as Arr, Effect, Exit } from "effect"
+import { Array as Arr, Cause, Effect, Exit, Option } from "effect"
+import { HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createQueryDraft } from "@maple/query-client/query-builder"
 import { mockedWarehouse } from "./testing"
@@ -11,7 +12,7 @@ vi.mock("./effect-utils", async (importOriginal) => ({
 	executeQueryEngine: (...args: ReadonlyArray<unknown>) => executeQueryEngineMock(...args),
 }))
 
-import { WarehouseQueryError } from "./effect-utils"
+import { WarehouseInvalidInputError, WarehouseQueryError } from "./effect-utils"
 import { getQueryBuilderTimeseries, type QueryBuilderTimeseriesInput } from "./query-builder-timeseries"
 
 const START = "2026-01-01 00:00:00"
@@ -59,6 +60,36 @@ describe("empty window", () => {
 		const exit = await run({ strategy: { enableEmptyRangeFallback: false } })
 
 		expect(Exit.isFailure(exit)).toBe(true)
+		const failure = Exit.isFailure(exit)
+			? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+			: undefined
+		expect(failure).toBeInstanceOf(WarehouseQueryError)
+		expect(failure).not.toBeInstanceOf(WarehouseInvalidInputError)
+	})
+
+	it("turns genuine 400 invalid-query failures into WarehouseInvalidInputError", async () => {
+		const req = HttpClientRequest.post("https://api.maple.dev/internal/execute-batch")
+		executeQueryEngineMock.mockImplementation(() =>
+			Effect.fail(
+				new WarehouseQueryError({
+					operation: "queryEngine.timeseriesQuery",
+					message: "bad query",
+					cause: new HttpClientError.HttpClientError({
+						reason: new HttpClientError.StatusCodeError({
+							request: req,
+							response: HttpClientResponse.fromWeb(req, new Response("", { status: 400 })),
+						}),
+					}),
+				}),
+			),
+		)
+
+		const exit = await run({ strategy: { enableEmptyRangeFallback: false } })
+		expect(Exit.isFailure(exit)).toBe(true)
+		const failure = Exit.isFailure(exit)
+			? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+			: undefined
+		expect(failure).toBeInstanceOf(WarehouseInvalidInputError)
 	})
 })
 

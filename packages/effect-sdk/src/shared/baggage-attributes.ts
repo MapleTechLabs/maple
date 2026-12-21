@@ -59,7 +59,7 @@ export const copyBaggageAttributes = (
 	keys: ReadonlyArray<string>,
 ): void => {
 	const fiber = Fiber.getCurrent()
-	const valueOf = fiber === undefined ? undefined : baggageOf(fiber)
+	const valueOf = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(fiber), baggageOf))
 	if (valueOf === undefined) return
 	Arr.forEach(keys, (key) => {
 		const value = valueOf(key)

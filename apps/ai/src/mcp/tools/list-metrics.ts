@@ -6,7 +6,7 @@ import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import { formatNumber, truncate, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { MetricType } from "@maple/domain/query-engine"
 import { listMetricsWithTemporality } from "@maple/query-engine/observability"
 import { examplePromqlFor, promqlNamesFor } from "@maple/query-engine/promql"
@@ -106,9 +106,18 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 					}),
 				})),
 				filters: {
-					...(params.service === undefined ? undefined : { service: params.service }),
-					...(params.search === undefined ? undefined : { search: params.search }),
-					...(params.metric_type === undefined ? undefined : { metricType: params.metric_type }),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.search), {
+						onNone: () => undefined,
+						onSome: (search) => ({ search }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.metric_type), {
+						onNone: () => undefined,
+						onSome: (metric_type) => ({ metricType: metric_type }),
+					}),
 				},
 			}
 		}),
@@ -122,9 +131,24 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 			const filterDesc = Arr.join(
 				Arr.filter(
 					[
-						filters.search === undefined ? undefined : `name contains "${filters.search}"`,
-						filters.metricType === undefined ? undefined : `type=${filters.metricType}`,
-						filters.service === undefined ? undefined : `service=${filters.service}`,
+						Option.getOrUndefined(
+							Option.map(
+								Option.fromUndefinedOr(filters.search),
+								(search) => `name contains "${search}"`,
+							),
+						),
+						Option.getOrUndefined(
+							Option.map(
+								Option.fromUndefinedOr(filters.metricType),
+								(metricType) => `type=${metricType}`,
+							),
+						),
+						Option.getOrUndefined(
+							Option.map(
+								Option.fromUndefinedOr(filters.service),
+								(service) => `service=${service}`,
+							),
+						),
 					],
 					(part) => part !== undefined,
 				),

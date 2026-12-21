@@ -16,7 +16,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertLinearIssues } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer } from "effect"
+import { Clock, Context, Effect, Layer, Option } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
@@ -75,7 +75,10 @@ const toDeliveryFailure = (
 			return new AlertDeliveryError({
 				message: error.message,
 				destinationType: "linear",
-				...(error.status === undefined ? undefined : { providerStatus: error.status }),
+				...Option.match(Option.fromUndefinedOr(error.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ providerStatus: status }),
+				}),
 			})
 		default:
 			return new AlertDeliveryError({ message: error.message, destinationType: "linear" })

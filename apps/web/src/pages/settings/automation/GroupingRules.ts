@@ -42,6 +42,7 @@ import { ShowToast } from "../../../app-requests"
 import { GatedControl } from "../../../kit/GatedControl"
 import { AdminOnlyNote, SettingsSection } from "../../../kit/SettingsSection"
 import { GroupingRulesTag, ReadGroupingRules } from "../../../queries/settings-automation"
+import { failureOf } from "../../../queries/result"
 
 export const GroupingRulesProps = Schema.Struct({
 	orgId: Schema.String,
@@ -399,8 +400,7 @@ const Editor = (
 
 const view: Impl["view"] = (h, model) => {
 	const draft = draftRules({ model, queries: h.queries })
-	const result = h.queries.rules
-	const failure = AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
+	const failure = failureOf(h.queries.rules)
 	return SettingsSection(
 		h,
 		{

@@ -22,7 +22,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindingEmbeddings, PrReviewFindings, PrReviews } from "@maple/db/tables"
 import { Array as Arr, Cause, Effect, Option, Result, Number as Num } from "effect"
 import type { Database } from "@maple/backend-platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import type { makeRepoUpstream } from "./repo-upstream"
 import {
 	applyFeedback,
@@ -352,7 +352,7 @@ export const makeFindingReconciliation = (
 			)
 			return untrustedSettlements(settlers, authorLogin, new Set(pushers.flat()))
 		}).pipe(
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("[PrReview] could not read who settled the findings").pipe(
 					Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
 					Effect.as(settled.length),

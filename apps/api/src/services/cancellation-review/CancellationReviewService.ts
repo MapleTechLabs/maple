@@ -21,7 +21,7 @@ import { Number as Num, Cause, Clock, Context, Effect, Layer, Option, Schema, Ar
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { FetchHttpClient } from "effect/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { ensureOk, subscriptionsOf } from "@maple/backend-core/billing/autumn-client"
 import { AutumnClient } from "@maple/backend-core/billing/autumn-http"
@@ -320,7 +320,7 @@ export class CancellationReviewService extends Context.Service<
 					)
 					.pipe(
 						// The report is out. Failing here would redeliver the job and post it again.
-						Effect.catchCause((cause) =>
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 							Effect.logError("cancellation review was posted but not recorded").pipe(
 								Effect.annotateLogs({ reviewId: claimed.id, error: summarizeCause(cause) }),
 							),

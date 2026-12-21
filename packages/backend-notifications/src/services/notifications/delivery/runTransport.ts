@@ -31,8 +31,14 @@ export interface TransportRuntime {
 export const makeDeliveryError = (message: string, destinationType?: AlertDestinationType, cause?: unknown) =>
 	new AlertDeliveryError({
 		message,
-		...(destinationType === undefined ? undefined : { destinationType }),
-		...(cause === undefined ? undefined : { cause }),
+		...Option.match(Option.fromUndefinedOr(destinationType), {
+			onNone: () => undefined,
+			onSome: (destinationType) => ({ destinationType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(cause), {
+			onNone: () => undefined,
+			onSome: (cause) => ({ cause }),
+		}),
 	})
 
 /** A failure body is read only this far: the message keeps 500 chars of it. */

@@ -29,7 +29,7 @@ import {
 	Array as Arr,
 } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import {
@@ -127,7 +127,7 @@ const orEmpty =
 	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A | Empty, never, R> =>
 		effect.pipe(
 			Effect.timeout("8 seconds"),
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning(`[PrReviewTelemetry] could not read ${what}`).pipe(
 					Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
 					Effect.as(empty),
@@ -343,7 +343,7 @@ export class PrReviewTelemetryService extends Context.Service<
 					: telemetry
 			}).pipe(
 				Effect.withSpan("PrReviewTelemetryService.analyze"),
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning("[PrReviewTelemetry] analysis failed; reviewing without it").pipe(
 						Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
 						Effect.as(undefined),
@@ -364,7 +364,10 @@ export class PrReviewTelemetryService extends Context.Service<
 						systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
 						CH.compile(
 							CH.serviceDeploymentsQuery({
-								...(serviceName === undefined ? undefined : { serviceName }),
+								...Option.match(Option.fromUndefinedOr(serviceName), {
+									onNone: () => undefined,
+									onSome: (serviceName) => ({ serviceName }),
+								}),
 								minutePrecision: true,
 								limit: 50,
 							}),

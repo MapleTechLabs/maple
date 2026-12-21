@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Array as Arr, Order, Result } from "effect"
+import { Number as Num, Effect, Array as Arr, Order, Result, Option } from "effect"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import { zScore, MIN_COUNT, MIN_RATIO, MIN_Z } from "./significance"
@@ -171,7 +171,9 @@ export const compareOperations = Effect.fn("Observability.compareOperations")(fu
 			CH.compile(
 				CH.serviceOperationsSummaryQuery({
 					serviceName: input.service,
-					environments: input.environment === undefined ? undefined : [input.environment],
+					environments: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(input.environment), (environment) => [environment]),
+					),
 					limit: OPERATIONS_PER_WINDOW,
 				}),
 				{ orgId: executor.orgId, startTime: range.startTime, endTime: range.endTime },

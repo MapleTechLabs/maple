@@ -93,10 +93,16 @@ const storedSpanFieldFilter = (field: SpanField, af: AttributeFilter): Attribute
 	af.mode === "equals" || af.mode === "in"
 		? {
 				...af,
-				...(af.value === undefined ? undefined : { value: storedSpanFieldValue(field, af.value) }),
-				...(af.values === undefined
-					? undefined
-					: { values: Arr.map(af.values, (value) => storedSpanFieldValue(field, value)) }),
+				...Option.match(Option.fromUndefinedOr(af.value), {
+					onNone: () => undefined,
+					onSome: (value) => ({ value: storedSpanFieldValue(field, value) }),
+				}),
+				...Option.match(Option.fromUndefinedOr(af.values), {
+					onNone: () => undefined,
+					onSome: (values) => ({
+						values: Arr.map(values, (value) => storedSpanFieldValue(field, value)),
+					}),
+				}),
 			}
 		: af
 

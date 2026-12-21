@@ -367,11 +367,15 @@ export class DashboardWidgetDataService extends Context.Service<
 			const plan = planWidgetRequest({
 				request: lowered,
 				dashboardWindow: window,
-				...(widget.timeRange === undefined ? undefined : { widgetTimeRange: widget.timeRange }),
+				...Option.match(Option.fromUndefinedOr(widget.timeRange), {
+					onNone: () => undefined,
+					onSome: (timeRange) => ({ widgetTimeRange: timeRange }),
+				}),
 				variableValues,
-				...(request.maxDataPoints === undefined
-					? undefined
-					: { maxDataPoints: request.maxDataPoints }),
+				...Option.match(Option.fromUndefinedOr(request.maxDataPoints), {
+					onNone: () => undefined,
+					onSome: (maxDataPoints) => ({ maxDataPoints }),
+				}),
 			})
 			if (plan.kind === "disabled") {
 				return yield* new ShareWidgetExecutionError({
@@ -409,9 +413,10 @@ export class DashboardWidgetDataService extends Context.Service<
 							request: lowered,
 							dashboardWindow: narrowToListCap(plan.window),
 							variableValues,
-							...(request.maxDataPoints === undefined
-								? undefined
-								: { maxDataPoints: request.maxDataPoints }),
+							...Option.match(Option.fromUndefinedOr(request.maxDataPoints), {
+								onNone: () => undefined,
+								onSome: (maxDataPoints) => ({ maxDataPoints }),
+							}),
 						})
 						return narrowed.kind === "request" ? narrowed : plan
 					})()
@@ -437,23 +442,35 @@ export class DashboardWidgetDataService extends Context.Service<
 					const result = yield* runQuerySet(makeServerQuerySetExecutor(tenant, queryEngine), {
 						querySet: {
 							queries: params.queries,
-							...(params.formulas === undefined ? undefined : { formulas: params.formulas }),
-							...(params.comparison === undefined
-								? undefined
-								: { comparison: params.comparison }),
+							...Option.match(Option.fromUndefinedOr(params.formulas), {
+								onNone: () => undefined,
+								onSome: (formulas) => ({ formulas }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.comparison), {
+								onNone: () => undefined,
+								onSome: (comparison) => ({ comparison }),
+							}),
 						},
 						resultShape: path.querySet.resultShape,
 						startTime: executed.window.startTime,
 						endTime: executed.window.endTime,
-						...(params.defaultLimit === undefined
-							? undefined
-							: { defaultLimit: params.defaultLimit }),
-						...(params.limit === undefined ? undefined : { limit: params.limit }),
-						...(params.columns === undefined ? undefined : { columns: params.columns }),
+						...Option.match(Option.fromUndefinedOr(params.defaultLimit), {
+							onNone: () => undefined,
+							onSome: (defaultLimit) => ({ defaultLimit }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.limit), {
+							onNone: () => undefined,
+							onSome: (limit) => ({ limit }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.columns), {
+							onNone: () => undefined,
+							onSome: (columns) => ({ columns }),
+						}),
 						fallback: fallbackStrategyFromWire(params.strategy),
-						...(params.maxDataPoints === undefined
-							? undefined
-							: { maxDataPoints: params.maxDataPoints }),
+						...Option.match(Option.fromUndefinedOr(params.maxDataPoints), {
+							onNone: () => undefined,
+							onSome: (maxDataPoints) => ({ maxDataPoints }),
+						}),
 					})
 					return result.rows
 				}).pipe(
@@ -509,18 +526,22 @@ export class DashboardWidgetDataService extends Context.Service<
 						query: params.promql,
 						startTime: executed.window.startTime,
 						endTime: executed.window.endTime,
-						...(params.legendFormat === undefined
-							? undefined
-							: { legendFormat: params.legendFormat }),
-						...(params.minStepSeconds === undefined
-							? undefined
-							: { minStepSeconds: params.minStepSeconds }),
-						...(params.maxDataPoints === undefined
-							? undefined
-							: { maxDataPoints: params.maxDataPoints }),
-						...(params.displayType === undefined
-							? undefined
-							: { displayType: params.displayType }),
+						...Option.match(Option.fromUndefinedOr(params.legendFormat), {
+							onNone: () => undefined,
+							onSome: (legendFormat) => ({ legendFormat }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.minStepSeconds), {
+							onNone: () => undefined,
+							onSome: (minStepSeconds) => ({ minStepSeconds }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.maxDataPoints), {
+							onNone: () => undefined,
+							onSome: (maxDataPoints) => ({ maxDataPoints }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.displayType), {
+							onNone: () => undefined,
+							onSome: (displayType) => ({ displayType }),
+						}),
 					})
 					return { rows: result.rows, warnings: result.warnings }
 				}).pipe(

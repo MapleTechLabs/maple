@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import {
 	MetricDistributionRequest,
 	type MetricDistributionRow,
@@ -54,7 +54,9 @@ const chartScope = Effect.fn("QueryEngine.metricChartScope")(function* (
 		built.query,
 		input.startTime,
 		input.endTime,
-		input.maxDataPoints === undefined ? undefined : { maxDataPoints: input.maxDataPoints },
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(input.maxDataPoints), (maxDataPoints) => ({ maxDataPoints })),
+		),
 	)
 	if (spec.kind !== "timeseries" || spec.source !== "metrics") {
 		return yield* invalidWarehouseInput(operation, "Not a metrics query")
@@ -102,7 +104,10 @@ export const getMetricExemplars = Effect.fn("QueryEngine.getMetricExemplars")(fu
 					bucketSeconds: scope.bucketSeconds,
 					filters: scope.filters,
 					// A cell lists more than a bucket's top three: it is what the reader picked.
-					...(input.cell === undefined ? undefined : { cell: input.cell, perBucket: 20 }),
+					...Option.match(Option.fromUndefinedOr(input.cell), {
+						onNone: () => undefined,
+						onSome: (cell) => ({ cell, perBucket: 20 }),
+					}),
 				}),
 			}),
 		),

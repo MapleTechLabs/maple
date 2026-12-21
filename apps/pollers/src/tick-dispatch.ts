@@ -71,7 +71,12 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 		tickLabel: "poller tick",
 		cron,
 		lane,
-		...(Option.match(Option.fromUndefinedOr(timeoutMs), { onNone: () => undefined, onSome: (timeoutMs) => ({ extraParams: { timeoutMs: String(Num.ReducerMax.combine(0, Math.floor(timeoutMs))) } }) })),
+		...Option.match(Option.fromUndefinedOr(timeoutMs), {
+			onNone: () => undefined,
+			onSome: (timeoutMs) => ({
+				extraParams: { timeoutMs: String(Num.ReducerMax.combine(0, Math.floor(timeoutMs))) },
+			}),
+		}),
 	}).pipe(
 		Effect.catchTags({
 			"@maple/infra/SelfHopUnavailable": (error) =>
@@ -82,11 +87,26 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 				Effect.fail(
 					new PollerTickDispatchError({
 						message: error.message,
-						...(Option.match(Option.fromUndefinedOr(error.status), { onNone: () => undefined, onSome: (status) => ({ status }) })),
-						...(Option.match(Option.fromUndefinedOr(error.ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) })),
-						...(Option.match(Option.fromUndefinedOr(error.body), { onNone: () => undefined, onSome: (body) => ({ body }) })),
-						...(Option.match(Option.fromUndefinedOr(error.failure), { onNone: () => undefined, onSome: (failure) => ({ failure }) })),
-						...(Option.match(Option.fromUndefinedOr(error.cause), { onNone: () => undefined, onSome: (cause) => ({ cause }) })),
+						...Option.match(Option.fromUndefinedOr(error.status), {
+							onNone: () => undefined,
+							onSome: (status) => ({ status }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.ray), {
+							onNone: () => undefined,
+							onSome: (ray) => ({ ray }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.body), {
+							onNone: () => undefined,
+							onSome: (body) => ({ body }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.failure), {
+							onNone: () => undefined,
+							onSome: (failure) => ({ failure }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.cause), {
+							onNone: () => undefined,
+							onSome: (cause) => ({ cause }),
+						}),
 					}),
 				),
 		}),
@@ -128,6 +148,9 @@ export const authorizePollerTickRequest = Effect.fnUntraced(function* (
 	return {
 		cron,
 		lane,
-		...(Option.match(Option.fromUndefinedOr(parsedTimeout), { onNone: () => undefined, onSome: (parsedTimeout) => ({ timeoutMs: clampDeadlineMs(cron, parsedTimeout) }) })),
+		...Option.match(Option.fromUndefinedOr(parsedTimeout), {
+			onNone: () => undefined,
+			onSome: (parsedTimeout) => ({ timeoutMs: clampDeadlineMs(cron, parsedTimeout) }),
+		}),
 	} satisfies PlacedPollerTick
 })

@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { OnCallScheduleCreateRequest } from "@maple/domain/http"
 import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../tenant"
@@ -35,7 +35,10 @@ export const createOnCallScheduleAction = (family: McpToolFamilyBuilder<"manage_
 				name: params.name,
 				timeZone: params.time_zone,
 				layers: toLayers(params.layers),
-				...(params.description === undefined ? undefined : { description: params.description }),
+				...Option.match(Option.fromUndefinedOr(params.description), {
+					onNone: () => undefined,
+					onSome: (description) => ({ description }),
+				}),
 			}).pipe(
 				Effect.mapError(
 					(error) =>

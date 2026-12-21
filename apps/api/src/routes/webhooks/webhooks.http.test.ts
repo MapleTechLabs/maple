@@ -92,9 +92,10 @@ const recordingAudit = () => {
 						actor: input.actor,
 						source: input.source,
 						action: input.action,
-						...(input.affectedUserId === undefined
-							? undefined
-							: { affectedUserId: input.affectedUserId }),
+						...Option.match(Option.fromUndefinedOr(input.affectedUserId), {
+							onNone: () => undefined,
+							onSome: (affectedUserId) => ({ affectedUserId }),
+						}),
 					}),
 			),
 		list: () => Effect.succeed([]),
@@ -198,7 +199,10 @@ const matchingRoles = Layer.mock(RolesService)({
 	settleMembership: (_orgId, _userId, held) =>
 		Effect.succeed({
 			permissions: Policy.decodeCustomPermissions(held.permissions),
-			...(held.namespaces === undefined ? undefined : { namespaces: held.namespaces }),
+			...Option.match(Option.fromUndefinedOr(held.namespaces), {
+				onNone: () => undefined,
+				onSome: (namespaces) => ({ namespaces }),
+			}),
 		}),
 })
 
@@ -835,7 +839,10 @@ describe("ClerkWebhookRouter", () => {
 						data: {
 							organization: { id: "org_9" },
 							public_user_data: { user_id: "user_9" },
-							...(role === undefined ? undefined : { role }),
+							...Option.match(Option.fromUndefinedOr(role), {
+								onNone: () => undefined,
+								onSome: (role) => ({ role }),
+							}),
 						},
 					})
 

@@ -11,7 +11,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 // BOUNDARY: This module owns unparsed external values and narrows them before domain use.
 import type { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { Number as Num, Context, Effect, Layer, Predicate, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Context, Effect, Layer, Predicate, Array as Arr, Record as Rec, Option } from "effect"
 import {
 	FEEDBACK_TOOL,
 	type McpInvalidInputError,
@@ -158,9 +158,10 @@ const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 					Num.sum(total, block.text.length),
 				),
 				"maple.mcp.result.structured": result.structuredContent !== undefined,
-				...(result.failureCategory === undefined
-					? undefined
-					: { "maple.mcp.error.category": result.failureCategory }),
+				...Option.match(Option.fromUndefinedOr(result.failureCategory), {
+					onNone: () => undefined,
+					onSome: (failureCategory) => ({ "maple.mcp.error.category": failureCategory }),
+				}),
 			}),
 		),
 		// A real failure leaves the span through the error channel so it exports as Error; the caller
@@ -285,7 +286,10 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 				yield* Effect.annotateCurrentSpan({
 					"maple.mcp.tool": name,
 					"maple.mcp.surface": surface,
-					...(action === undefined ? undefined : { "maple.mcp.tool.action": action }),
+					...Option.match(Option.fromUndefinedOr(action), {
+						onNone: () => undefined,
+						onSome: (action) => ({ "maple.mcp.tool.action": action }),
+					}),
 				})
 				// A public MCP call is also Maple's own `mcp_tool_called` product event,
 				// projected from this span. Agent turns (`chat`, `bot`) are not: the
@@ -294,7 +298,10 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 					const base = {
 						tool: name,
 						source: "mcp",
-						...(action === undefined ? undefined : { action }),
+						...Option.match(Option.fromUndefinedOr(action), {
+							onNone: () => undefined,
+							onSome: (action) => ({ action }),
+						}),
 					}
 					const props =
 						tenant.mcpClientName === undefined ? base : { ...base, client: tenant.mcpClientName }
@@ -320,7 +327,10 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 					tenant,
 					name,
 					title: mcpToolTitle(name),
-					...(action === undefined ? undefined : { action }),
+					...Option.match(Option.fromUndefinedOr(action), {
+						onNone: () => undefined,
+						onSome: (action) => ({ action }),
+					}),
 					input,
 					surface,
 					isError: result.isError === true,

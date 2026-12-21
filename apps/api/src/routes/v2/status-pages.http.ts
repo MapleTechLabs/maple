@@ -189,7 +189,9 @@ const DEFAULT_IMPACT = {
 } as const satisfies Record<StatusPageIncidentKind, StatusPageIncidentImpact>
 
 const parseTimestamp = (value: string | null | undefined) =>
-	value === undefined ? undefined : value === null ? null : timestampMs(value)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) => (value === null ? null : timestampMs(value))),
+	)
 
 const publishFailed = (error: { readonly message: string }) =>
 	new StatusPagePersistenceError({ message: error.message, cause: error })
@@ -293,9 +295,10 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 					const { theme, publish, ...rest } = payload
 					const created = yield* service.create(tenant.orgId, {
 						...toCamelKeys(rest),
-						...(theme === undefined
-							? undefined
-							: { theme: { ...DEFAULT_STATUS_PAGE_THEME, ...theme } }),
+						...Option.match(Option.fromUndefinedOr(theme), {
+							onNone: () => undefined,
+							onSome: (theme) => ({ theme: { ...DEFAULT_STATUS_PAGE_THEME, ...theme } }),
+						}),
 						draft: publish === false,
 						createdBy: tenant.userId,
 					})
@@ -573,17 +576,26 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 					)
 					const created = yield* service.createComponent(tenant.orgId, params.id, {
 						name: payload.name,
-						...(payload.description === undefined
-							? undefined
-							: { description: payload.description }),
-						...(payload.group === undefined ? undefined : { groupName: payload.group }),
-						...(payload.monitor_id === undefined ? undefined : { monitorId: payload.monitor_id }),
-						...(payload.manual_status === undefined
-							? undefined
-							: { manualStatus: payload.manual_status }),
-						...(payload.show_uptime === undefined
-							? undefined
-							: { showUptime: payload.show_uptime }),
+						...Option.match(Option.fromUndefinedOr(payload.description), {
+							onNone: () => undefined,
+							onSome: (description) => ({ description }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.group), {
+							onNone: () => undefined,
+							onSome: (group) => ({ groupName: group }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.monitor_id), {
+							onNone: () => undefined,
+							onSome: (monitor_id) => ({ monitorId: monitor_id }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.manual_status), {
+							onNone: () => undefined,
+							onSome: (manual_status) => ({ manualStatus: manual_status }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.show_uptime), {
+							onNone: () => undefined,
+							onSome: (show_uptime) => ({ showUptime: show_uptime }),
+						}),
 					})
 					yield* recordHttpAudit("status_page_component.created", {
 						resourceId: created.id,
@@ -624,18 +636,30 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 						params.component_id,
 					)
 					const updated = yield* service.updateComponent(tenant.orgId, params.component_id, {
-						...(payload.name === undefined ? undefined : { name: payload.name }),
-						...(payload.description === undefined
-							? undefined
-							: { description: payload.description }),
-						...(payload.group === undefined ? undefined : { groupName: payload.group }),
-						...(payload.monitor_id === undefined ? undefined : { monitorId: payload.monitor_id }),
-						...(payload.manual_status === undefined
-							? undefined
-							: { manualStatus: payload.manual_status }),
-						...(payload.show_uptime === undefined
-							? undefined
-							: { showUptime: payload.show_uptime }),
+						...Option.match(Option.fromUndefinedOr(payload.name), {
+							onNone: () => undefined,
+							onSome: (name) => ({ name }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.description), {
+							onNone: () => undefined,
+							onSome: (description) => ({ description }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.group), {
+							onNone: () => undefined,
+							onSome: (group) => ({ groupName: group }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.monitor_id), {
+							onNone: () => undefined,
+							onSome: (monitor_id) => ({ monitorId: monitor_id }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.manual_status), {
+							onNone: () => undefined,
+							onSome: (manual_status) => ({ manualStatus: manual_status }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.show_uptime), {
+							onNone: () => undefined,
+							onSome: (show_uptime) => ({ showUptime: show_uptime }),
+						}),
 					})
 					yield* recordHttpAudit("status_page_component.updated", {
 						resourceId: updated.id,
@@ -713,21 +737,28 @@ export const HttpV2StatusPageIncidentsLive = HttpApiBuilder.group(
 							status: payload.status ?? DEFAULT_STATUS[kind],
 							body: payload.body,
 							componentIds: payload.component_ids ?? [],
-							...(payload.published === undefined
-								? undefined
-								: { published: payload.published }),
-							...(payload.scheduled_start === undefined
-								? undefined
-								: { scheduledStart: timestampMs(payload.scheduled_start) }),
-							...(payload.scheduled_end === undefined
-								? undefined
-								: { scheduledEnd: timestampMs(payload.scheduled_end) }),
-							...(payload.auto_complete === undefined
-								? undefined
-								: { autoComplete: payload.auto_complete }),
-							...(payload.started_at === undefined
-								? undefined
-								: { startedAt: timestampMs(payload.started_at) }),
+							...Option.match(Option.fromUndefinedOr(payload.published), {
+								onNone: () => undefined,
+								onSome: (published) => ({ published }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.scheduled_start), {
+								onNone: () => undefined,
+								onSome: (scheduled_start) => ({
+									scheduledStart: timestampMs(scheduled_start),
+								}),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.scheduled_end), {
+								onNone: () => undefined,
+								onSome: (scheduled_end) => ({ scheduledEnd: timestampMs(scheduled_end) }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.auto_complete), {
+								onNone: () => undefined,
+								onSome: (auto_complete) => ({ autoComplete: auto_complete }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.started_at), {
+								onNone: () => undefined,
+								onSome: (started_at) => ({ startedAt: timestampMs(started_at) }),
+							}),
 							source: "api",
 							createdBy: tenant.userId,
 						})
@@ -750,25 +781,42 @@ export const HttpV2StatusPageIncidentsLive = HttpApiBuilder.group(
 						const scheduledStart = parseTimestamp(payload.scheduled_start)
 						const scheduledEnd = parseTimestamp(payload.scheduled_end)
 						const updated = yield* service.updateIncident(tenant.orgId, params.id, {
-							...(payload.title === undefined ? undefined : { title: payload.title }),
-							...(payload.impact === undefined ? undefined : { impact: payload.impact }),
-							...(payload.published === undefined
-								? undefined
-								: { published: payload.published }),
-							...(scheduledStart === undefined ? undefined : { scheduledStart }),
-							...(scheduledEnd === undefined ? undefined : { scheduledEnd }),
-							...(payload.auto_complete === undefined
-								? undefined
-								: { autoComplete: payload.auto_complete }),
-							...(payload.started_at === undefined
-								? undefined
-								: { startedAt: timestampMs(payload.started_at) }),
-							...(payload.resolved_at === undefined
-								? undefined
-								: { resolvedAt: timestampMs(payload.resolved_at) }),
-							...(payload.component_ids === undefined
-								? undefined
-								: { componentIds: payload.component_ids }),
+							...Option.match(Option.fromUndefinedOr(payload.title), {
+								onNone: () => undefined,
+								onSome: (title) => ({ title }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.impact), {
+								onNone: () => undefined,
+								onSome: (impact) => ({ impact }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.published), {
+								onNone: () => undefined,
+								onSome: (published) => ({ published }),
+							}),
+							...Option.match(Option.fromUndefinedOr(scheduledStart), {
+								onNone: () => undefined,
+								onSome: (scheduledStart) => ({ scheduledStart }),
+							}),
+							...Option.match(Option.fromUndefinedOr(scheduledEnd), {
+								onNone: () => undefined,
+								onSome: (scheduledEnd) => ({ scheduledEnd }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.auto_complete), {
+								onNone: () => undefined,
+								onSome: (auto_complete) => ({ autoComplete: auto_complete }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.started_at), {
+								onNone: () => undefined,
+								onSome: (started_at) => ({ startedAt: timestampMs(started_at) }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.resolved_at), {
+								onNone: () => undefined,
+								onSome: (resolved_at) => ({ resolvedAt: timestampMs(resolved_at) }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.component_ids), {
+								onNone: () => undefined,
+								onSome: (component_ids) => ({ componentIds: component_ids }),
+							}),
 						})
 						yield* recordHttpAudit("status_page_incident.updated", {
 							resourceId: updated.id,
@@ -804,13 +852,18 @@ export const HttpV2StatusPageIncidentsLive = HttpApiBuilder.group(
 						const updated = yield* service.postUpdate(tenant.orgId, params.id, {
 							status: payload.status,
 							body: payload.body,
-							...(payload.impact === undefined ? undefined : { impact: payload.impact }),
-							...(payload.component_ids === undefined
-								? undefined
-								: { componentIds: payload.component_ids }),
-							...(payload.resolved_at === undefined
-								? undefined
-								: { resolvedAt: timestampMs(payload.resolved_at) }),
+							...Option.match(Option.fromUndefinedOr(payload.impact), {
+								onNone: () => undefined,
+								onSome: (impact) => ({ impact }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.component_ids), {
+								onNone: () => undefined,
+								onSome: (component_ids) => ({ componentIds: component_ids }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.resolved_at), {
+								onNone: () => undefined,
+								onSome: (resolved_at) => ({ resolvedAt: timestampMs(resolved_at) }),
+							}),
 							source: "api",
 							createdBy: tenant.userId,
 						})

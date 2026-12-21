@@ -72,17 +72,21 @@ const zoneRow = (
 		errors: counters.errors5xx,
 		errors4xx: counters.errors4xx,
 		errorRate: ratio(counters.errors5xx, counters.requests) ?? 0,
-		...(cacheHitRate === undefined ? undefined : { cacheHitRate }),
+		...Option.match(Option.fromUndefinedOr(cacheHitRate), {
+			onNone: () => undefined,
+			onSome: (cacheHitRate) => ({ cacheHitRate }),
+		}),
 		bytes: counters.bytes,
 		visits: counters.visits,
-		...(latency === undefined
-			? undefined
-			: {
-					latencyP50Ms: latency.ttfbP50Ms,
-					latencyP95Ms: latency.ttfbP95Ms,
-					latencyP99Ms: latency.ttfbP99Ms,
-					originP95Ms: latency.originP95Ms,
-				}),
+		...Option.match(Option.fromUndefinedOr(latency), {
+			onNone: () => undefined,
+			onSome: (latency) => ({
+				latencyP50Ms: latency.ttfbP50Ms,
+				latencyP95Ms: latency.ttfbP95Ms,
+				latencyP99Ms: latency.ttfbP99Ms,
+				originP95Ms: latency.originP95Ms,
+			}),
+		}),
 	}
 }
 
@@ -99,14 +103,15 @@ const workerRow = (
 	errors: counters.errors,
 	errorRate: ratio(counters.errors, counters.requests) ?? 0,
 	subrequests: counters.subrequests,
-	...(latency === undefined
-		? undefined
-		: {
-				latencyP50Ms: latency.durationP50Ms,
-				latencyP99Ms: latency.durationP99Ms,
-				cpuTimeP50Ms: latency.cpuP50Ms,
-				cpuTimeP99Ms: latency.cpuP99Ms,
-			}),
+	...Option.match(Option.fromUndefinedOr(latency), {
+		onNone: () => undefined,
+		onSome: (latency) => ({
+			latencyP50Ms: latency.durationP50Ms,
+			latencyP99Ms: latency.durationP99Ms,
+			cpuTimeP50Ms: latency.cpuP50Ms,
+			cpuTimeP99Ms: latency.cpuP99Ms,
+		}),
+	}),
 })
 
 const railwayRow = (row: Integrations.RailwayServicesOutput): InfraEntityRow => {
@@ -156,7 +161,10 @@ const vercelRow = (row: VercelProjectRequests): InfraEntityRow => {
 		errors: row.requests5xx,
 		errors4xx: row.requests4xx,
 		errorRate: ratio(row.requests5xx, row.requests) ?? 0,
-		...(cacheHitRate === undefined ? undefined : { cacheHitRate }),
+		...Option.match(Option.fromUndefinedOr(cacheHitRate), {
+			onNone: () => undefined,
+			onSome: (cacheHitRate) => ({ cacheHitRate }),
+		}),
 		errorLogs: row.errorLogs,
 	}
 }
@@ -178,13 +186,21 @@ const planetscaleRow = (database: string, parts: PlanetScaleParts): InfraEntityR
 	const memoryPeak = gauges === undefined ? 0 : Num.divideUnsafe(gauges.memMaxPercent, 100)
 	return {
 		name: database,
-		...(gauges === undefined
-			? undefined
-			: { cpuPeak, memoryPeak, replicaLagSeconds: gauges.replicaLagMaxSeconds }),
-		...(disk === undefined ? undefined : { disk }),
-		...(connections === undefined
-			? undefined
-			: { connections: connections.connectionsAvg, connectionsPeak: connections.connectionsMax }),
+		...Option.match(Option.fromUndefinedOr(gauges), {
+			onNone: () => undefined,
+			onSome: (gauges) => ({ cpuPeak, memoryPeak, replicaLagSeconds: gauges.replicaLagMaxSeconds }),
+		}),
+		...Option.match(Option.fromUndefinedOr(disk), {
+			onNone: () => undefined,
+			onSome: (disk) => ({ disk }),
+		}),
+		...Option.match(Option.fromUndefinedOr(connections), {
+			onNone: () => undefined,
+			onSome: (connections) => ({
+				connections: connections.connectionsAvg,
+				connectionsPeak: connections.connectionsMax,
+			}),
+		}),
 		saturation: Num.ReducerMax.combineAll([cpuPeak, memoryPeak, disk ?? 0]),
 	}
 }

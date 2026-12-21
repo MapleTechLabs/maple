@@ -1,10 +1,6 @@
 import { defineNativePage } from "../../island"
 import { cloudPageSpec } from "../../pages/security/cloud"
-import {
-	CLOUD_STATES,
-	cloudFixtureProps,
-	cloudIslandFixturePage,
-} from "../../pages/security/cloud/fixtures"
+import { CLOUD_STATES, cloudFixtureProps, cloudIslandFixturePage } from "../../pages/security/cloud/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { securityLabEnvelope, stateNamed } from "../security-lab/native"

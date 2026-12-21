@@ -335,14 +335,15 @@ const uint64Literal = (value: string, label: string): Effect.Effect<string, Loca
 const retentionStartAt = (
 	cutoffAt: string,
 	retentionDays: number,
-): Effect.Effect<string, LocalStoreMigrationFailedError> => {
-	const cutoff = Date.parse(cutoffAt)
-	return Number.isFinite(cutoff)
-		? Effect.succeed(
+): Effect.Effect<string, LocalStoreMigrationFailedError> =>
+	Option.match(DT.make(cutoffAt), {
+		onNone: () => Effect.fail(migrationFailed(`invalid migration cutoff: ${cutoffAt}`)),
+		onSome: (cutoff) =>
+			Effect.succeed(
 				DT.formatIso(
 					DT.makeUnsafe(
 						Num.subtract(
-							cutoff,
+							cutoff.epochMilliseconds,
 							Num.multiply(
 								Num.multiply(Num.multiply(Num.multiply(retentionDays, 24), 60), 60),
 								1000,
@@ -350,9 +351,8 @@ const retentionStartAt = (
 						),
 					),
 				),
-			)
-		: Effect.fail(migrationFailed(`invalid migration cutoff: ${cutoffAt}`))
-}
+			),
+	})
 
 const numberString = (value: unknown): string => String(value)
 
@@ -1042,7 +1042,7 @@ const legacyPreflight = Effect.fnUntraced(function* (context: MigrationModuleCon
 const decodeLegacyState = strictDecoder(LegacyStateSchema)
 
 const decodeLegacyProgress = (value: unknown): RawReplayProgress | undefined =>
-	value === undefined ? undefined : decodeRawReplayProgress(value)
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), decodeRawReplayProgress))
 
 const assertV1TargetSchema = (context: MigrationModuleContext, bootstrapSchema: boolean) =>
 	context.openTarget(

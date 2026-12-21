@@ -1,4 +1,4 @@
-import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CompareCommitsOutput } from "@maple/domain/mcp-outputs"
 import { VCS_COMMIT_RANGE_COMMITS_MAX } from "@maple/domain/http"
 import { VcsCommitService } from "@maple/backend-vcs/VcsCommitService"
@@ -19,7 +19,9 @@ type Output = typeof CompareCommitsOutput.Type
 /** GitHub's compare view for two SHAs, from a commit's GitHub URL; undefined for another host. */
 const githubCompareUrl = (commitUrl: string, base: string, head: string): string | undefined => {
 	const match = /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/commit\/[0-9a-f]{40}$/.exec(commitUrl)
-	return match?.[1] === undefined ? undefined : `${match[1]}/compare/${base}...${head}`
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(match?.[1]), (value) => `${value}/compare/${base}...${head}`),
+	)
 }
 
 /** The service's two newest versions in one environment: the given one, or the newest deploy's. */
@@ -112,8 +114,14 @@ export function registerCompareCommitsTool(server: McpToolRegistrar) {
 				: yield* latestTwoVersions(params.service ?? "", params.environment, st, et)
 			const where: Pick<Output, "source" | "service" | "environment"> = {
 				source: given ? "given" : "service_deployments",
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(ends?.environment === undefined ? undefined : { environment: ends.environment }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(ends?.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 			}
 			if (ends === undefined) {
 				return {
@@ -145,7 +153,12 @@ export function registerCompareCommitsTool(server: McpToolRegistrar) {
 				const base = knows(ends.base)
 				const head = knows(ends.head)
 				const repository = head?.repoFullName || base?.repoFullName || undefined
-				const found = { ...(repository === undefined ? undefined : { repository }) }
+				const found = {
+					...Option.match(Option.fromUndefinedOr(repository), {
+						onNone: () => undefined,
+						onSome: (repository) => ({ repository }),
+					}),
+				}
 				if (base === undefined || head === undefined) {
 					return {
 						...found,
@@ -184,7 +197,10 @@ export function registerCompareCommitsTool(server: McpToolRegistrar) {
 							)} ${offBranch.length === 1 ? "is" : "are"} not on ${repository}'s tracked branch (deployed from another branch, or pushed after the last sync)`
 				return {
 					...found,
-					...(compareUrl === undefined ? undefined : { compareUrl }),
+					...Option.match(Option.fromUndefinedOr(compareUrl), {
+						onNone: () => undefined,
+						onSome: (compareUrl) => ({ compareUrl }),
+					}),
 					reason: `${which}, so Maple cannot list the commits between them.${compareUrl === undefined ? "" : ` GitHub compares them at ${compareUrl}.`}`,
 				}
 			})
@@ -207,14 +223,16 @@ export function registerCompareCommitsTool(server: McpToolRegistrar) {
 					committedAt: DateTime.formatIso(DateTime.makeUnsafe(commit.committedAt)),
 					url: commit.htmlUrl,
 				})),
-				...(missing === undefined
-					? undefined
-					: {
-							reason: missing.reason,
-							...(missing.compareUrl === undefined
-								? undefined
-								: { compareUrl: missing.compareUrl }),
+				...Option.match(Option.fromUndefinedOr(missing), {
+					onNone: () => undefined,
+					onSome: (missing) => ({
+						reason: missing.reason,
+						...Option.match(Option.fromUndefinedOr(missing.compareUrl), {
+							onNone: () => undefined,
+							onSome: (compareUrl) => ({ compareUrl }),
 						}),
+					}),
+				}),
 			}
 		}),
 		render: (output) => {

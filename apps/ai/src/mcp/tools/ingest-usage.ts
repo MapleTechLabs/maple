@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { IngestUsageOutput } from "@maple/domain/mcp-outputs"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -116,7 +116,10 @@ export function registerIngestUsageTool(server: McpToolRegistrar) {
 			const services = Arr.map(rows, toUsageRow)
 			return {
 				timeRange: { start: st, end: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
 				totals: sumRows(services),
 				services,
 			}

@@ -82,7 +82,10 @@ export const recordAccessDenial =
 								onNone: () => undefined,
 								onSome: (template) => ({ path: template }),
 							})),
-					...(denial.permission === undefined ? undefined : { permission: denial.permission }),
+					...Option.match(Option.fromUndefinedOr(denial.permission), {
+						onNone: () => undefined,
+						onSome: (permission) => ({ permission }),
+					}),
 				},
 				...httpRequestForensics(request),
 			})

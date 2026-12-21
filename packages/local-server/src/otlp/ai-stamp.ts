@@ -11,7 +11,7 @@ import {
 	MAPLE_GENAI_MODEL_DURATION_MS_ATTR,
 	MAPLE_NATIVE_TURN_ID_ATTR,
 } from "@maple/domain/gen-ai"
-import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { formatDouble } from "./format-double"
 
 type Attrs = Record<string, string>
@@ -255,7 +255,7 @@ function isModelCall(
 function stampUsage(attrs: Attrs, out: Attrs): void {
 	const count = (keys: readonly string[]) => {
 		const value = firstNumber(attrs, keys)
-		return value === undefined ? undefined : Math.trunc(value)
+		return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), Math.trunc))
 	}
 	const prompt = count(INPUT_KEYS) ?? 0
 	const cacheRead = count(CACHE_READ_KEYS) ?? 0

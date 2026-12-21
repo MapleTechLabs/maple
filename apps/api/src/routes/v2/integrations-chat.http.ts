@@ -8,7 +8,7 @@ import {
 	V2CallbackHostUnavailable,
 	V2InsufficientPermissions,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec, Option } from "effect"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import { Env } from "@maple/backend-platform/Env"
@@ -47,17 +47,16 @@ const toConnector = (status: ChatConnectorStatus): V2ChatConnector => ({
 	supports_identity: status.supportsIdentity,
 	// Spread rather than an explicit `undefined`: the field is an optional key,
 	// so "not linked" is an absent key on the wire rather than a null.
-	...(status.identity === undefined
-		? undefined
-		: {
-				identity: {
-					external_user_id: status.identity.externalUserId,
-					...(status.identity.displayName === null
-						? undefined
-						: { display_name: status.identity.displayName }),
-					created_at: isoTimestamp(status.identity.createdAtMs),
-				},
-			}),
+	...Option.match(Option.fromUndefinedOr(status.identity), {
+		onNone: () => undefined,
+		onSome: (identity) => ({
+			identity: {
+				external_user_id: identity.externalUserId,
+				...(identity.displayName === null ? undefined : { display_name: identity.displayName }),
+				created_at: isoTimestamp(identity.createdAtMs),
+			},
+		}),
+	}),
 })
 
 export const HttpV2ChatIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "chatIntegration", (handlers) =>
@@ -185,7 +184,10 @@ export const HttpV2ChatIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "chat
 						const features = toCamelKeys(rawFeatures)
 						// One statement for both: a refused setting leaves the switches unsaved too.
 						const workspace = yield* chat.updateWorkspace(tenant.orgId, params.id, {
-							...(settings !== undefined && { settings }),
+							...Option.match(Option.fromUndefinedOr(settings), {
+								onNone: () => undefined,
+								onSome: (settings) => ({ settings }),
+							}),
 							features,
 						})
 						if (payload.settings !== undefined) {

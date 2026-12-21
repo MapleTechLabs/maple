@@ -249,7 +249,10 @@ export class UptimeMultiStepProbe extends Context.Service<UptimeMultiStepProbe, 
 					return {
 						...base,
 						steps: progress.runs,
-						...(certificate === undefined ? undefined : { certificate }),
+						...Option.match(Option.fromUndefinedOr(certificate), {
+							onNone: () => undefined,
+							onSome: (certificate) => ({ certificate }),
+						}),
 					} satisfies ProbeOutcome
 				})
 

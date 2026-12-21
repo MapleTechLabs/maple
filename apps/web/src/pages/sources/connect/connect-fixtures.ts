@@ -55,7 +55,7 @@ import { type ConnectCase, createdSource } from "./connect-states"
 import { ConnectDef, type ConnectProps } from "./def"
 import { genericFlowOf, hasOwnFlow } from "./generic-flow"
 import type { FlowSpec } from "./flow"
-import { CreateSource, PollCreatedSource, ReadCreatedSource } from "./messages"
+import { CreateSource, PollCreatedSource, ReadCreatedSource, RetryConnectGrants } from "./messages"
 
 const grantsOf = (c: ConnectCase) =>
 	c.grants === "loading"
@@ -92,6 +92,7 @@ export const connectFixtureData = (c: ConnectCase) => {
 		}),
 		CreateSource.toLayer(() => Effect.never),
 		PollCreatedSource.toLayer(() => Effect.void),
+		RetryConnectGrants.toLayer(() => Effect.void),
 		RetrySources.toLayer(() => Effect.void),
 		unansweredCardWrites,
 	)

@@ -133,7 +133,10 @@ export const makeResolveRoute = (deps: RouteDependencies): WarehouseRouteResolve
 					username: override.value.user,
 					password: override.value.password,
 					database: override.value.database,
-					...(accessHeaders !== undefined ? { headers: accessHeaders } : undefined),
+					...Option.match(Option.fromUndefinedOr(accessHeaders), {
+						onNone: () => undefined,
+						onSome: (accessHeaders) => ({ headers: accessHeaders }),
+					}),
 				},
 				clientCacheKey: purpose === "raw" ? `raw:${tenant.orgId}` : `read:${tenant.orgId}`,
 			}

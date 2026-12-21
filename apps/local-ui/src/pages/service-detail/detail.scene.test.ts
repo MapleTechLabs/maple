@@ -4,8 +4,25 @@ import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { TEST_NOW_MS } from "../../testing/context"
 import { FIXTURE_OPERATIONS, FIXTURE_PROFILE, SERVICE_NAME } from "./detail-data"
+
+const OVERVIEW = {
+	stats: {
+		serviceName: SERVICE_NAME,
+		serviceNamespaces: ["payments"],
+		deploymentEnvironments: ["production"],
+		spanCount: 12_400,
+		errorCount: 124,
+		errorRate: 0.01,
+		p50LatencyMs: 31,
+		p95LatencyMs: 180,
+		p99LatencyMs: 920,
+		logCount: 0,
+	},
+	firstSeenMs: null,
+}
 import { detailProps } from "./fixtures"
 import { LocalServiceDetailPageNoDeps } from "./LocalServiceDetailPage"
 
@@ -62,6 +79,19 @@ it("local service detail", async () => {
 			s.expect(Locator.text("No spans from this service in this window")).toExist()
 			s.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
 			assert.strictEqual(argsOf(s, "timeseries"), undefined)
+		}),
+	)
+
+	// a failed timeseries query renders ErrorState instead of an empty chart
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.loaded("overview", OVERVIEW)
+				.loaded("operations", FIXTURE_OPERATIONS)
+				.keepPending("golden")
+				.keepPending("profile")
+			s.loadFailed("timeseries", toLoadFailure(new Error("boom")))
+			s.expect(Locator.text("Couldn't load throughput by operation")).toExist()
 		}),
 	)
 })

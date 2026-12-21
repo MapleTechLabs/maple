@@ -10,7 +10,7 @@ import { VcsInstallations } from "@maple/db/tables"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Number as Num, Clock, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { WorkflowEventSink, type WorkflowEventSinkApi } from "@maple/backend-vcs/WorkflowEventSink"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
@@ -189,7 +189,7 @@ const make = Effect.gen(function* () {
 				}),
 			),
 			Effect.withSpan("CiTraceService.emit", { attributes: { "maple.cicd.kind": kind } }),
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("[CI traces] failed to ingest CI spans").pipe(
 					Effect.annotateLogs({ orgId, kind, cause: summarizeCause(cause) }),
 				),
@@ -233,7 +233,7 @@ const make = Effect.gen(function* () {
 			Effect.withSpan("CiTraceService.emitLog", {
 				attributes: { "cicd.pipeline.task.run.id": job.jobId },
 			}),
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("[CI traces] failed to ingest a CI job's log").pipe(
 					Effect.annotateLogs({ orgId, jobId: job.jobId, cause: summarizeCause(cause) }),
 				),

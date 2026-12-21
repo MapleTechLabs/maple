@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
 import {
 	PullRequestChecklistSink,
 	PullRequestCiApprovalSink,
@@ -21,9 +21,10 @@ export const PullRequestCommentSinkLive = Layer.effect(
 					Effect.flatMap((outcome) =>
 						Effect.annotateCurrentSpan({
 							"maple.pr_reply.trigger": outcome.outcome,
-							...(outcome.skipReason === undefined
-								? undefined
-								: { "maple.pr_reply.skip_reason": outcome.skipReason }),
+							...Option.match(Option.fromUndefinedOr(outcome.skipReason), {
+								onNone: () => undefined,
+								onSome: (skipReason) => ({ "maple.pr_reply.skip_reason": skipReason }),
+							}),
 						}),
 					),
 				),

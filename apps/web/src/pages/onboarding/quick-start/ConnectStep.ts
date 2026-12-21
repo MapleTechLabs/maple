@@ -7,6 +7,7 @@ import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { Badge } from "@maple/views/kit/Display"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
@@ -259,15 +260,21 @@ const YourAppSection = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<type
 }
 
 const KeysNote = (h: H, keys: ConnectKeys) =>
-	keys._tag === "Failed"
+	keys._tag === "Denied"
 		? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-				"Couldn't read your ingest key. Try again in a minute, or ask an engineer or admin to copy it from Settings, Ingestion.",
+				"Ask an engineer or admin to copy your ingest key from Settings, Ingestion.",
 			)
-		: keys._tag === "Ready" && keys.privateKey === null
-			? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-					"This is your org's public key. It works from servers too. For production servers, an engineer or admin can give you the private key from Settings, Ingestion.",
-				)
-			: null
+		: keys._tag === "Failed"
+			? ErrorState(h, {
+					variant: "inline",
+					failure: keys.failure,
+					title: "Couldn't read your ingest key",
+				})
+			: keys._tag === "Ready" && keys.privateKey === null
+				? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+						"This is your org's public key. It works from servers too. For production servers, an engineer or admin can give you the private key from Settings, Ingestion.",
+					)
+				: null
 
 export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 	const { state, connect } = inputs

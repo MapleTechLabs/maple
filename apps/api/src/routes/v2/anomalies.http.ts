@@ -14,7 +14,7 @@ import {
 } from "@maple/domain/http"
 import { MapleApiV2, paginateOffsetQuery, timestamp } from "@maple/domain/http/v2"
 import type { V2AnomalyIncident, V2AnomalyIncidentTimeseries, V2AnomalySettings } from "@maple/domain/http/v2"
-import { Effect, Array as Arr } from "effect"
+import { Effect, Array as Arr, Option } from "effect"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { toCamelKeys } from "@/routes/v2/wire-keys"
 import * as Policy from "@maple/domain/policy"
@@ -115,27 +115,38 @@ export const HttpV2AnomaliesLive = HttpApiBuilder.group(MapleApiV2, "anomalies",
 					const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 						anomalies
 							.listIncidents(tenant.orgId, {
-								...(query.status !== undefined ? { status: query.status } : undefined),
-								...(query.signal_type !== undefined
-									? { signalType: query.signal_type }
-									: undefined),
-								...(query.service_name !== undefined
-									? { service: query.service_name }
-									: undefined),
-								...(query.deployment_env !== undefined
-									? {
-											deploymentEnv: query.deployment_env,
-										}
-									: undefined),
-								...(query.error_issue_id !== undefined
-									? {
-											errorIssueId: query.error_issue_id,
-										}
-									: undefined),
-								...(query.start_time !== undefined
-									? { startTime: query.start_time }
-									: undefined),
-								...(query.end_time !== undefined ? { endTime: query.end_time } : undefined),
+								...Option.match(Option.fromUndefinedOr(query.status), {
+									onNone: () => undefined,
+									onSome: (status) => ({ status }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.signal_type), {
+									onNone: () => undefined,
+									onSome: (signal_type) => ({ signalType: signal_type }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.service_name), {
+									onNone: () => undefined,
+									onSome: (service_name) => ({ service: service_name }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.deployment_env), {
+									onNone: () => undefined,
+									onSome: (deployment_env) => ({
+										deploymentEnv: deployment_env,
+									}),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.error_issue_id), {
+									onNone: () => undefined,
+									onSome: (error_issue_id) => ({
+										errorIssueId: error_issue_id,
+									}),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.start_time), {
+									onNone: () => undefined,
+									onSome: (start_time) => ({ startTime: start_time }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.end_time), {
+									onNone: () => undefined,
+									onSome: (end_time) => ({ endTime: end_time }),
+								}),
 								limit,
 								offset,
 							})
@@ -180,8 +191,14 @@ export const HttpV2AnomaliesLive = HttpApiBuilder.group(MapleApiV2, "anomalies",
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
 					const response = yield* anomalies.getIncidentTimeseries(tenant, params.id, {
-						...(query.start_time !== undefined ? { startTime: query.start_time } : undefined),
-						...(query.end_time !== undefined ? { endTime: query.end_time } : undefined),
+						...Option.match(Option.fromUndefinedOr(query.start_time), {
+							onNone: () => undefined,
+							onSome: (start_time) => ({ startTime: start_time }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.end_time), {
+							onNone: () => undefined,
+							onSome: (end_time) => ({ endTime: end_time }),
+						}),
 					})
 
 					return toV2Timeseries(response)

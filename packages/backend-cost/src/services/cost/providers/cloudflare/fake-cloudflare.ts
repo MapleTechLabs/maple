@@ -1,7 +1,7 @@
 // A fake Cloudflare for tests: the accounts, billable usage and subscription calls answered from
 // a mutable world, with every call recorded. Usage is served the way the real API was seen to:
 // a billing period's days before `to`, and only when the period starts inside `[from, to)`.
-import { Number as Num, DateTime, Layer, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Layer, Array as Arr, String as Str, Option } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend-platform/Env"
 import type { TestDb } from "@maple/backend-testing/test-pglite"
@@ -107,7 +107,10 @@ const envelope = (result: unknown, info?: Record<string, unknown>) =>
 		errors: [],
 		messages: [],
 		result,
-		...(info === undefined ? undefined : { result_info: info }),
+		...Option.match(Option.fromUndefinedOr(info), {
+			onNone: () => undefined,
+			onSome: (info) => ({ result_info: info }),
+		}),
 	})
 
 const refused = (status: number) =>

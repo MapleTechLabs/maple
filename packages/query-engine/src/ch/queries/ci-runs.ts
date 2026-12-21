@@ -133,16 +133,16 @@ export const ciRedStreak = <R extends { readonly result: string }>(
 	const greenAt = Arr.findFirstIndex(judged, (run) => run.result === "success")
 	const streak = Option.match(greenAt, { onNone: () => judged, onSome: (index) => judged.slice(0, index) })
 	const firstFailed = streak[Num.decrement(streak.length)]
-	return firstFailed === undefined
-		? undefined
-		: {
-				failedRuns: streak.length,
-				firstFailed,
-				lastGreen: Option.match(greenAt, {
-					onNone: () => undefined,
-					onSome: (index) => judged[index],
-				}),
-			}
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(firstFailed), (firstFailed) => ({
+			failedRuns: streak.length,
+			firstFailed,
+			lastGreen: Option.match(greenAt, {
+				onNone: () => undefined,
+				onSome: (index) => judged[index],
+			}),
+		})),
+	)
 }
 
 /**

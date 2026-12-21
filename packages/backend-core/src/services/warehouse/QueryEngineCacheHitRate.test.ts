@@ -8,6 +8,7 @@ import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { makeRecordingTracer, spansNamed } from "@maple/backend-testing/recording-tracer"
 import { RETENTION_SIGNALS } from "@maple/domain/retention"
 import { QueryEngineService } from "./QueryEngineService"
+import { PromqlQueryService } from "../promql/PromqlQueryService"
 import {
 	DEFAULT_READ_HORIZON,
 	RetentionService,
@@ -159,6 +160,7 @@ const makeLayer = (
 	readHorizon?: (orgId: string) => RetentionReadHorizon,
 ) => {
 	const base = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+		Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 		Layer.provide(Layer.succeed(WarehouseQueryService, makeStub(counter, rows))),
 		Layer.provide(edge.layer),
 		Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edge.layer))),
@@ -693,6 +695,7 @@ describe("QueryEngineService caches partition by org retention read horizon", ()
 			}
 
 			const layer = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+				Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 				Layer.provide(Layer.succeed(WarehouseQueryService, warehouse)),
 				Layer.provide(edge.layer),
 				Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edge.layer))),

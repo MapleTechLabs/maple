@@ -59,18 +59,19 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 				Effect.map((r) => r.destinations),
 				Effect.orElseSucceed(() => undefined),
 			)
-			const destinations =
-				known === undefined
-					? undefined
-					: Arr.map(rule.destinationIds, (id) => {
-							const match = known.find((d) => d.id === id)
-							return {
-								id,
-								name: match?.name ?? null,
-								type: match?.type ?? null,
-								enabled: match?.enabled ?? false,
-							}
-						})
+			const destinations = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(known), (known) =>
+					Arr.map(rule.destinationIds, (id) => {
+						const match = known.find((d) => d.id === id)
+						return {
+							id,
+							name: match?.name ?? null,
+							type: match?.type ?? null,
+							enabled: match?.enabled ?? false,
+						}
+					}),
+				),
+			)
 
 			const row = toAlertRuleRow(rule)
 			// Chain names decorate the ids too; only a rule that uses a chain reads them.
@@ -95,7 +96,10 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 			return {
 				rule: {
 					...row,
-					...(escalationChains === undefined ? undefined : { escalationChains }),
+					...Option.match(Option.fromUndefinedOr(escalationChains), {
+						onNone: () => undefined,
+						onSome: (escalationChains) => ({ escalationChains }),
+					}),
 					excludeServiceNames: [...rule.excludeServiceNames],
 					groupBy: rule.groupBy ? [...rule.groupBy] : null,
 					minimumSampleCount: rule.minimumSampleCount,
@@ -124,7 +128,10 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 					lastEvaluationErrorKind: rule.lastEvaluationErrorKind,
 					slowedAt: rule.slowedAt,
 					lastEvaluatedAt: rule.lastEvaluatedAt,
-					...(destinations === undefined ? undefined : { destinations }),
+					...Option.match(Option.fromUndefinedOr(destinations), {
+						onNone: () => undefined,
+						onSome: (destinations) => ({ destinations }),
+					}),
 				},
 			}
 		}),
@@ -147,7 +154,12 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 						"Recovers past",
 						rule.thresholds === undefined ? (rule.recoveryValue ?? undefined) : undefined,
 					],
-					["Tags", rule.tags === undefined ? undefined : Arr.join(rule.tags, ", ")],
+					[
+						"Tags",
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(rule.tags), (tags) => Arr.join(tags, ", ")),
+						),
+					],
 					["Slowed down at", rule.slowedAt ?? undefined],
 					["Last evaluated", rule.lastEvaluatedAt ?? undefined],
 					["Escalation", formatEscalationChains(rule.escalationChains)],

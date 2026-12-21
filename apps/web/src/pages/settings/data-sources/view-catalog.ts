@@ -1,9 +1,8 @@
 import type { V2CatalogEntry, V2DataSource, V2DataSourceCatalog } from "@maple/domain/http/v2"
 import { Array as Arr } from "effect"
-import { AsyncResult } from "effect/reactivity"
-import { Option } from "effect"
 import { formatNumber } from "@maple/ui/lib/format"
 import { SectionNote, SettingsSection } from "../../../kit/SettingsSection"
+import { failureOf } from "../../../queries/result"
 import { catalogOf, type DsCtx, isSavingEntry, DataSourcesTabMessage as Msg } from "./model"
 import { entryEditor } from "./view-catalog-entry"
 import { gatedSourceControl, HIDING_IS_BY_NAME, type Inputs } from "./view-parts"
@@ -110,9 +109,9 @@ const entriesBody = (h: H, ctx: DsCtx, catalog: V2DataSourceCatalog, inputs: Inp
 const entriesView = (h: H, ctx: DsCtx, inputs: Inputs) => {
 	const catalog = catalogOf(ctx.queries)
 	if (catalog !== null) return entriesBody(h, ctx, catalog, inputs)
-	const result = ctx.queries.catalog
-	return AsyncResult.isFailure(result)
-		? ErrorState(h, { failure: Option.getOrThrow(AsyncResult.error(result)), variant: "inline" })
+	const failure = failureOf(ctx.queries.catalog)
+	return failure !== null
+		? ErrorState(h, { failure, variant: "inline", onRetry: Msg.ClickedRetryCatalog() })
 		: SkeletonList(h, { rows: 3, className: "p-4" })
 }
 

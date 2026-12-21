@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Number as Num, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Schema, String as Str } from "effect"
 import { AI_SESSION_SPANS_MAX_SPANS, AiAgentSpanSchema, AiGenAiValuesSchema } from "../gen-ai"
 import { BucketSeconds, TinybirdDateTime } from "../query-engine"
 import { SessionAuthorization } from "./current-tenant"
@@ -212,7 +212,11 @@ export const AI_SESSION_DETAILS_MAX_SESSIONS = 100
 export const AI_SESSION_DETAILS_MAX_EXTENT_MS = Num.multiply(Num.multiply(Num.multiply(31, 24), 60), 60_000)
 
 /** `TinybirdDateTime` is UTC without a zone marker. */
-const tinybirdDateTimeMs = (value: string): number => Date.parse(`${Str.replace(" ", "T")(value)}Z`)
+const tinybirdDateTimeMs = (value: string): number =>
+	Option.match(DateTime.make(`${Str.replace(" ", "T")(value)}Z`), {
+		onNone: () => Number.NaN,
+		onSome: (dt) => dt.epochMilliseconds,
+	})
 
 export class ListAiSessionDetailsRequest extends Schema.Class<ListAiSessionDetailsRequest>(
 	"ListAiSessionDetailsRequest",

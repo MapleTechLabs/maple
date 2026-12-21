@@ -425,6 +425,8 @@ const update: Update = {
 							}),
 						),
 				}),
+	ClickedRetrySources: ($) => $.run(RefreshDataSources.make({ read: "list" })),
+	ClickedRetryCatalog: ($) => $.run(RefreshDataSources.make({ read: "catalog" })),
 	RefreshedCatalog: ($, { id }) => {
 		const pending = $.model.refreshingId === id ? null : $.model.refreshingId
 		// A refresh for a source the admin left only clears its pending state.

@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, ErrorForbiddenError, MapleInternalApi } from "@maple/domain/http"
-import { Number as Num, Effect } from "effect"
+import { Number as Num, Effect, Option } from "effect"
 import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { ErrorGroupingService } from "@maple/backend-errors/ErrorGroupingService"
 import { ErrorIssueMergeService } from "@maple/backend-errors/ErrorIssueMergeService"
@@ -38,13 +38,18 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 						params.issueId,
 						payload.toState,
 						{
-							...(payload.note === undefined ? undefined : { note: payload.note }),
-							...(payload.snoozeUntil === undefined
-								? undefined
-								: { snoozeUntil: payload.snoozeUntil }),
-							...(payload.expectedState === undefined
-								? undefined
-								: { expectedState: payload.expectedState }),
+							...Option.match(Option.fromUndefinedOr(payload.note), {
+								onNone: () => undefined,
+								onSome: (note) => ({ note }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.snoozeUntil), {
+								onNone: () => undefined,
+								onSome: (snoozeUntil) => ({ snoozeUntil }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.expectedState), {
+								onNone: () => undefined,
+								onSome: (expectedState) => ({ expectedState }),
+							}),
 						},
 					)
 				}).pipe(Effect.withSpan("HttpErrors.transitionIssue")),
@@ -53,17 +58,20 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
 					const actor = yield* actors.ensureUserActor(tenant.orgId, tenant.userId)
-					const leaseDurationMs =
-						payload.leaseDurationSeconds !== undefined
-							? Num.multiply(payload.leaseDurationSeconds, 1000)
-							: undefined
+					const leaseDurationMs = Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(payload.leaseDurationSeconds),
+							(leaseDurationSeconds) => Num.multiply(leaseDurationSeconds, 1000),
+						),
+					)
 					yield* Effect.annotateCurrentSpan({
 						orgId: tenant.orgId,
 						"maple.issue.id": params.issueId,
 						"maple.errors.lease_defaulted": leaseDurationMs === undefined,
-						...(leaseDurationMs === undefined
-							? undefined
-							: { "maple.errors.lease_ms": leaseDurationMs }),
+						...Option.match(Option.fromUndefinedOr(leaseDurationMs), {
+							onNone: () => undefined,
+							onSome: (leaseDurationMs) => ({ "maple.errors.lease_ms": leaseDurationMs }),
+						}),
 					})
 					return yield* errors.claimIssue(tenant.orgId, actor.id, params.issueId, leaseDurationMs)
 				}).pipe(Effect.withSpan("HttpErrors.claimIssue")),
@@ -80,10 +88,14 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 					const tenant = yield* CurrentTenant.Context
 					const actor = yield* actors.ensureUserActor(tenant.orgId, tenant.userId)
 					return yield* workflow.releaseIssue(tenant.orgId, actor.id, params.issueId, {
-						...(payload.transitionTo === undefined
-							? undefined
-							: { transitionTo: payload.transitionTo }),
-						...(payload.note === undefined ? undefined : { note: payload.note }),
+						...Option.match(Option.fromUndefinedOr(payload.transitionTo), {
+							onNone: () => undefined,
+							onSome: (transitionTo) => ({ transitionTo }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.note), {
+							onNone: () => undefined,
+							onSome: (note) => ({ note }),
+						}),
 					})
 				}).pipe(Effect.withSpan("HttpErrors.releaseIssue")),
 			)
@@ -97,10 +109,14 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 						params.issueId,
 						payload.body,
 						{
-							...(payload.visibility === undefined
-								? undefined
-								: { visibility: payload.visibility }),
-							...(payload.kind === undefined ? undefined : { kind: payload.kind }),
+							...Option.match(Option.fromUndefinedOr(payload.visibility), {
+								onNone: () => undefined,
+								onSome: (visibility) => ({ visibility }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.kind), {
+								onNone: () => undefined,
+								onSome: (kind) => ({ kind }),
+							}),
 						},
 					)
 				}).pipe(Effect.withSpan("HttpErrors.commentOnIssue")),
@@ -178,7 +194,10 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 						params.issueId,
 						payload.severity,
 						{
-							...(payload.note === undefined ? undefined : { note: payload.note }),
+							...Option.match(Option.fromUndefinedOr(payload.note), {
+								onNone: () => undefined,
+								onSome: (note) => ({ note }),
+							}),
 							source: "manual",
 						},
 					)
@@ -211,7 +230,10 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 						"maple.issue.id": params.issueId,
 					})
 					const response = yield* workflow.listIssueEvents(tenant.orgId, params.issueId, {
-						...(query.limit === undefined ? undefined : { limit: query.limit }),
+						...Option.match(Option.fromUndefinedOr(query.limit), {
+							onNone: () => undefined,
+							onSome: (limit) => ({ limit }),
+						}),
 					})
 					yield* Effect.annotateCurrentSpan("result.eventCount", response.events.length)
 					return response

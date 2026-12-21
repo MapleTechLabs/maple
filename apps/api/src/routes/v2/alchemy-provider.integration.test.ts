@@ -118,6 +118,7 @@ const makeHarness = () => {
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
 	const bucketCacheLive = BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))
 	const queryEngineLive = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+		Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 		Layer.provide(warehouseLive),
 		Layer.provide(edgeCacheLive),
 		Layer.provide(bucketCacheLive),

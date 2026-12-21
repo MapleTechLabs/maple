@@ -44,6 +44,7 @@ import {
 } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 import { AlertRuntime, type AlertRuntimeApi, AlertsService, type AlertsServiceApi } from "./AlertsService"
 import { AlertIncidentLifecycle, type AlertIncidentLifecycleApi } from "./AlertIncidentLifecycle"
 import { AlertDestinationDelivery } from "@maple/backend-notifications/AlertDestinationDelivery"
@@ -371,6 +372,7 @@ export const makeLayer = (
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
 	const bucketCacheLive = BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))
 	const queryEngineLive = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+		Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 		Layer.provide(warehouseLive),
 		Layer.provide(edgeCacheLive),
 		Layer.provide(bucketCacheLive),

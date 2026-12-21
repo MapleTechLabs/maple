@@ -48,7 +48,9 @@ const decodeIdTokenClaims = Schema.decodeUnknownEffect(Schema.fromJsonString(IdT
  * without verifying the signature (Google's OpenID guidance for server-side code flows).
  */
 const idTokenClaims = (idToken: string | undefined) => {
-	const payload = idToken === undefined ? undefined : Str.split(".")(idToken)[1]
+	const payload = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(idToken), (idToken) => Str.split(".")(idToken)[1]),
+	)
 	return payload === undefined
 		? Effect.fail(toUpstreamError("Google did not return an id_token for the connected account"))
 		: decodeIdTokenClaims(Buffer.from(payload, "base64url").toString("utf8")).pipe(

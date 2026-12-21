@@ -1,12 +1,7 @@
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import type { ServiceWorkload } from "@maple/web-data/warehouse/service-infra"
 import { AppRoute, hrefOf } from "../../route"
-import {
-	type RuntimeLink,
-	runtimeLink,
-	type ServiceRuntime,
-	workloadLink,
-} from "../../kit/service-runtimes"
+import { type RuntimeLink, runtimeLink, type ServiceRuntime, workloadLink } from "../../kit/service-runtimes"
 import type { TimeSearch } from "../../kit/time-controls"
 import { PageDocsLink } from "../../kit/SignalEmptyState"
 import { CodeBlock } from "../../kit/CodeBlock"

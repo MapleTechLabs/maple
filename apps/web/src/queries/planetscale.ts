@@ -36,7 +36,6 @@ export class RefreshPlanetscaleStats extends Command.Service<RefreshPlanetscaleS
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-
 /** Each database's connections, CPU, memory, storage and replica lag over the window. */
 export class ListPlanetscaleStats extends Query.Service<ListPlanetscaleStats>()(
 	"maple/ListPlanetscaleStats",

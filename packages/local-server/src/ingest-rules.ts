@@ -328,7 +328,7 @@ const applyToLogs = (request: LogsRequest, run: Run) => {
 		const kept: Array<RuleRecord> = []
 		resourceLogs.scopeLogs = Arr.filter(resourceLogs.scopeLogs ?? [], (scopeLogs) => {
 			scopeLogs.logRecords = Arr.filter(scopeLogs.logRecords ?? [], (log) => {
-				const body = log.body === undefined ? undefined : toValue(log.body)
+				const body = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(log.body), toValue))
 				const attributes = toMap(log.attributes)
 				const named = withEventName(attributes, log.eventName)
 				const output = run({

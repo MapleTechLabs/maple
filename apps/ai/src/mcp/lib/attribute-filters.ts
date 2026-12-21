@@ -1,6 +1,6 @@
 // Attribute predicates as a model writes them, and their engine shape: shared by query_data's
 // `attribute_filters` and every product-analytics tool's user and account property filters.
-import { Effect, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Result, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { McpInvalidInputError } from "../tools/types"
 import { stringifyJson } from "./json"
 import * as P from "./params"
@@ -49,7 +49,10 @@ const scoped = (
 	entry: AttributeFilterParam,
 	filter: EngineAttributeFilter,
 ): { readonly scope?: AttributeScope; readonly filter: EngineAttributeFilter } => ({
-	...(entry.scope === undefined ? undefined : { scope: entry.scope }),
+	...Option.match(Option.fromUndefinedOr(entry.scope), {
+		onNone: () => undefined,
+		onSome: (scope) => ({ scope }),
+	}),
 	filter: entry.negated === true ? { ...filter, negated: true } : filter,
 })
 
@@ -150,14 +153,12 @@ export const propertyFilterArgs = (params: {
 }): Record<string, string> =>
 	Rec.filter(
 		{
-			user_property_filters:
-				params.user_property_filters === undefined
-					? undefined
-					: stringifyJson(params.user_property_filters),
-			group_property_filters:
-				params.group_property_filters === undefined
-					? undefined
-					: stringifyJson(params.group_property_filters),
+			user_property_filters: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.user_property_filters), stringifyJson),
+			),
+			group_property_filters: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.group_property_filters), stringifyJson),
+			),
 		},
 		(value): value is string => value !== undefined,
 	)

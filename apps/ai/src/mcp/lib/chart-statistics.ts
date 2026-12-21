@@ -1,6 +1,6 @@
 import type { BreakdownItem, TimeseriesPoint } from "@maple/domain"
 import type { QueryBuilderDataSource, QueryResultContract } from "@maple/query-model"
-import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 
 export type ChartFlag =
 	| "EMPTY"
@@ -149,8 +149,14 @@ export function computeTimeseriesStats(
 	return {
 		rowCount: points.length,
 		seriesCount: seriesStats.length,
-		...(first === undefined ? undefined : { firstBucket: first.bucket }),
-		...(last === undefined ? undefined : { lastBucket: last.bucket }),
+		...Option.match(Option.fromUndefinedOr(first), {
+			onNone: () => undefined,
+			onSome: (first) => ({ firstBucket: first.bucket }),
+		}),
+		...Option.match(Option.fromUndefinedOr(last), {
+			onNone: () => undefined,
+			onSome: (last) => ({ lastBucket: last.bucket }),
+		}),
 		seriesStats,
 	}
 }
@@ -281,7 +287,7 @@ function classifyUnit(unit?: string): UnitClass {
  * Returns the advice string to surface, or `null` when the scale looks right.
  */
 export function percentScaleAdvice(stats: QueryStats, ctx: FlagContext = {}): string | null {
-	const unit = ctx.displayUnit === undefined ? undefined : Str.trim(ctx.displayUnit)
+	const unit = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(ctx.displayUnit), Str.trim))
 	if (unit !== "percent" && unit !== "percent_100") return null
 
 	let observedMax: number | null = null

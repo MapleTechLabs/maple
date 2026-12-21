@@ -30,7 +30,14 @@ import { GatedControl } from "../../../kit/GatedControl"
 import { SettingsSection } from "../../../kit/SettingsSection"
 import { MeaningBadge, StatusBadge } from "../../../kit/StatusBadge"
 import { DetailsDialog, TaxIdValue } from "./DetailsDialog"
-import { type BillingCtx, BillingTabMessage as Msg, canManage, failureOf, valueOf } from "./model"
+import {
+	type BillingCtx,
+	BillingTabMessage as Msg,
+	canManage,
+	failureOf,
+	profileFailureOf,
+	valueOf,
+} from "./model"
 
 /** The permission that pays and reads invoices, as the roles editor names it. */
 const BILLING_LABEL = Policy.permissions["billing:manage"].label
@@ -229,7 +236,7 @@ const DetailsSkeleton = (h: H) =>
 	)
 
 const DetailsBody = (h: H, ctx: BillingCtx) => {
-	const failure = failureOf(ctx.queries.profile)
+	const failure = profileFailureOf(ctx.queries.profile)
 	if (failure !== null)
 		return failure.isNotConfigured
 			? Panel(h, { padded: true }).children(

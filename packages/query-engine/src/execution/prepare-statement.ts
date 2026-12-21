@@ -11,6 +11,7 @@ import { BackendDialect, type WarehouseBackendKind } from "./backend"
 import type { SqlQueryOptions } from "./ports"
 import type { WarehouseResponseLimits } from "./response-limits"
 import { clientTimeoutMs } from "./retry-policy"
+import { Option } from "effect"
 
 /**
  * How a statement reached the driver. `trusted` is a compiled read that passed the tenant-scope
@@ -59,10 +60,14 @@ export const prepareStatement = (
 		settings,
 		attemptTimeoutMs: clientTimeoutMs(options?.profile, settings?.maxExecutionTime),
 		driverOptions: {
-			...(effectiveResponseLimits === undefined
-				? undefined
-				: { responseLimits: effectiveResponseLimits }),
-			...(readOnly === undefined ? undefined : { readOnly }),
+			...Option.match(Option.fromUndefinedOr(effectiveResponseLimits), {
+				onNone: () => undefined,
+				onSome: (effectiveResponseLimits) => ({ responseLimits: effectiveResponseLimits }),
+			}),
+			...Option.match(Option.fromUndefinedOr(readOnly), {
+				onNone: () => undefined,
+				onSome: (readOnly) => ({ readOnly }),
+			}),
 		},
 	}
 }

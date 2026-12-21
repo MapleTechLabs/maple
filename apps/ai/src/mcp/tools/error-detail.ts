@@ -187,8 +187,20 @@ const summaryBlock = (output: Output): DocBlock | undefined => {
 		summary === undefined ? 0 : Num.subtract(summary.serviceCount, summary.services.length)
 	const routes = topRoutes(output.traces)
 	return doc.fields([
-		["Exception", error === undefined ? undefined : error.exceptionType || "none recorded"],
-		["Message", error === undefined ? undefined : untrustedText(error.message || NO_EXCEPTION, 400)],
+		[
+			"Exception",
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(error), (error) => error.exceptionType || "none recorded"),
+			),
+		],
+		[
+			"Message",
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(error), (error) =>
+					untrustedText(error.message || NO_EXCEPTION, 400),
+				),
+			),
+		],
 		[
 			"Services",
 			summary === undefined
@@ -197,9 +209,13 @@ const summaryBlock = (output: Output): DocBlock | undefined => {
 		],
 		[
 			"Occurrences",
-			summary === undefined
-				? undefined
-				: `${formatNumber(summary.occurrences)} between ${summary.timeRange.start} and ${summary.timeRange.end}`,
+			Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(summary),
+					(summary) =>
+						`${formatNumber(summary.occurrences)} between ${summary.timeRange.start} and ${summary.timeRange.end}`,
+				),
+			),
 		],
 		[
 			"Without exception",
@@ -230,7 +246,12 @@ const traceBlocks =
 				// failing spans (the callers the error propagated through), and those are not it.
 				[
 					"Error span (this fingerprint)",
-					span === undefined ? undefined : `${span.name} (${span.serviceName}) span=${span.spanId}`,
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(span),
+							(span) => `${span.name} (${span.serviceName}) span=${span.spanId}`,
+						),
+					),
 				],
 				["Error", untrustedText(message, 160)],
 			]),
@@ -347,8 +368,14 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 			const result = yield* errorDetail({
 				fingerprintHash: target.fingerprint,
 				timeRange: { startTime: st, endTime: et },
-				...(anchorWithin === undefined ? undefined : { anchorWithin }),
-				...(params.service === undefined ? undefined : { service: params.service }),
+				...Option.match(Option.fromUndefinedOr(anchorWithin), {
+					onNone: () => undefined,
+					onSome: (anchorWithin) => ({ anchorWithin }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
 				includeTimeseries: params.include_timeseries ?? false,
 				limit: params.limit,
 			}).pipe(
@@ -360,27 +387,34 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 			return {
 				timeRange: { start: result.timeRange.startTime, end: result.timeRange.endTime },
 				fingerprintHash: target.fingerprint,
-				...(target.issueId === undefined ? undefined : { issueId: target.issueId }),
+				...Option.match(Option.fromUndefinedOr(target.issueId), {
+					onNone: () => undefined,
+					onSome: (issueId) => ({ issueId }),
+				}),
 				...(target.otherFingerprints.length === 0
 					? undefined
 					: { otherFingerprints: target.otherFingerprints }),
-				...(result.error === undefined ? undefined : { error: result.error }),
-				...(summary === undefined
-					? undefined
-					: {
-							summary: {
-								timeRange: {
-									start: summary.timeRange.startTime,
-									end: summary.timeRange.endTime,
-								},
-								occurrences: summary.occurrences,
-								firstSeen: summary.firstSeen,
-								lastSeen: summary.lastSeen,
-								services: summary.services,
-								serviceCount: summary.serviceCount,
-								noExceptionCount: summary.noExceptionCount,
+				...Option.match(Option.fromUndefinedOr(result.error), {
+					onNone: () => undefined,
+					onSome: (error) => ({ error }),
+				}),
+				...Option.match(Option.fromUndefinedOr(summary), {
+					onNone: () => undefined,
+					onSome: (summary) => ({
+						summary: {
+							timeRange: {
+								start: summary.timeRange.startTime,
+								end: summary.timeRange.endTime,
 							},
-						}),
+							occurrences: summary.occurrences,
+							firstSeen: summary.firstSeen,
+							lastSeen: summary.lastSeen,
+							services: summary.services,
+							serviceCount: summary.serviceCount,
+							noExceptionCount: summary.noExceptionCount,
+						},
+					}),
+				}),
 				...(result.anchored === true ? { anchored: true } : undefined),
 				...(result.related === undefined || result.related.length === 0
 					? undefined
@@ -393,21 +427,35 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 					services: t.services,
 					startTime: t.startTime,
 					...(t.errorMessage ? { errorMessage: t.errorMessage } : undefined),
-					...(t.errorSpan === undefined ? undefined : { errorSpan: t.errorSpan }),
+					...Option.match(Option.fromUndefinedOr(t.errorSpan), {
+						onNone: () => undefined,
+						onSome: (errorSpan) => ({ errorSpan }),
+					}),
 					logs: t.logs,
 				})),
 				...Option.match(Option.fromUndefinedOr(result.spanlessOccurrences), {
 					onNone: () => undefined,
 					onSome: (spanlessOccurrences) => ({ spanlessOccurrences }),
 				}),
-				...(result.timeseries === undefined ? undefined : { timeseries: result.timeseries }),
-				...(params.service === undefined ? undefined : { service: params.service }),
+				...Option.match(Option.fromUndefinedOr(result.timeseries), {
+					onNone: () => undefined,
+					onSome: (timeseries) => ({ timeseries }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
 			}
 		}),
 		render: (output) => {
 			const window = `${output.timeRange.start} to ${output.timeRange.end}`
 			const scope: ReadonlyArray<readonly [string, string | undefined]> = [
-				["Error", output.error === undefined ? undefined : errorIdentityLine(output.error)],
+				[
+					"Error",
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(output.error), (error) => errorIdentityLine(error)),
+					),
+				],
 				["Issue", output.issueId],
 				[
 					"Sample window",

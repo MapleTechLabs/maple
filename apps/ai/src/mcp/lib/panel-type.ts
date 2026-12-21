@@ -10,7 +10,7 @@ import {
 	type WidgetTypeMeta,
 } from "@maple/domain/http"
 import { stringifyJson } from "./json"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 
 /**
  * One decision, one field.
@@ -55,8 +55,10 @@ const panelTypeList = Arr.join(
 )
 
 export const resolvePanelType = (input: PanelTypeInput): PanelTypeResolution => {
-	const panelTypeRaw = input.panel_type === undefined ? undefined : Str.trim(input.panel_type)
-	const visualizationRaw = input.visualization === undefined ? undefined : Str.trim(input.visualization)
+	const panelTypeRaw = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(input.panel_type), Str.trim))
+	const visualizationRaw = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(input.visualization), Str.trim),
+	)
 
 	if (!panelTypeRaw && !visualizationRaw) {
 		return {
@@ -115,7 +117,7 @@ export const resolvePanelType = (input: PanelTypeInput): PanelTypeResolution => 
 	// legitimately means line.
 	const meta: WidgetTypeMeta = panelTypeRaw
 		? WIDGET_TYPES[panelTypeRaw as PanelType]
-		: resolveFromVisualization(visualizationRaw!, input.chartId)
+		: resolveFromVisualization(visualizationRaw ?? "", input.chartId)
 
 	return {
 		ok: true,

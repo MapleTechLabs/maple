@@ -3,7 +3,7 @@
  * delete it. Engineers and admins only, like the REST routes. Creating a source and rolling its
  * token stay in Sources: both show the token once, and no secret passes through a model.
  */
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, Struct, Option } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { SourceSignal, type OrgId } from "@maple/primitives"
 import { type Source, UpdateSourceRequest } from "@maple/domain/http"
@@ -205,22 +205,33 @@ export function registerIngestSourceTools(server: McpToolRegistrar) {
 				const service = yield* SourcesService
 				const source = yield* resolveSource(tenant.orgId, params.source)
 				const request = yield* decodeUpdate({
-					...(params.name === undefined ? undefined : { name: params.name }),
+					...Option.match(Option.fromUndefinedOr(params.name), {
+						onNone: () => undefined,
+						onSome: (name) => ({ name }),
+					}),
 					...(params.clear_description === true
 						? { description: null }
-						: params.description === undefined
-							? undefined
-							: { description: params.description }),
+						: Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(params.description), (description) => ({
+									description,
+								})),
+							)),
 					...(params.allow_all_signals === true
 						? { allowedSignals: null }
-						: params.allowed_signals === undefined
-							? undefined
-							: { allowedSignals: params.allowed_signals }),
+						: Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(params.allowed_signals),
+									(allowed_signals) => ({ allowedSignals: allowed_signals }),
+								),
+							)),
 					...(params.clear_rate_limit === true
 						? { rateLimitRps: null }
-						: params.rate_limit_rps === undefined
-							? undefined
-							: { rateLimitRps: params.rate_limit_rps }),
+						: Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(params.rate_limit_rps),
+									(rate_limit_rps) => ({ rateLimitRps: rate_limit_rps }),
+								),
+							)),
 				}).pipe(
 					Effect.mapError(
 						() =>
@@ -230,7 +241,7 @@ export function registerIngestSourceTools(server: McpToolRegistrar) {
 							}),
 					),
 				)
-				if (Object.keys(request).length === 0) {
+				if (Struct.keys(request).length === 0) {
 					return yield* new McpInvalidInputError({
 						message: `Nothing to change: pass name, description, allowed_signals or rate_limit_rps. To pause "${source.name}" use ${TOOL} action=pause.`,
 						parameter: "name",

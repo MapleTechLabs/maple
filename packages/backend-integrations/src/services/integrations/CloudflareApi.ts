@@ -17,7 +17,7 @@ import {
 	Schema,
 	String as Str,
 } from "effect"
-import { FetchHttpClient, HttpClient } from "effect/http"
+import { HttpClient } from "effect/http"
 import * as VendorHttp from "@maple/backend-platform/vendor-http"
 
 /**
@@ -106,7 +106,10 @@ const toCloudflareError = (error: VendorHttp.VendorHttpError): CloudflareApiErro
 			})
 		: new IntegrationsUpstreamError({
 				message: Str.slice(0, 500)(error.detail ?? error.message),
-				...(error.status === undefined ? undefined : { status: error.status }),
+				...Option.match(Option.fromUndefinedOr(error.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ status }),
+				}),
 				cause: error,
 			})
 
@@ -157,8 +160,14 @@ const refusedEnvelope = (request: VendorHttp.VendorRequest, errors: ReadonlyArra
 		message: `cloudflare answered success: false${request.operation === undefined ? "" : ` while ${request.operation}`}`,
 		kind: envelopeKind(errors) ?? "upstream",
 		peerService: "cloudflare",
-		...(request.operation === undefined ? undefined : { operation: request.operation }),
-		...(detail === undefined ? undefined : { detail }),
+		...Option.match(Option.fromUndefinedOr(request.operation), {
+			onNone: () => undefined,
+			onSome: (operation) => ({ operation }),
+		}),
+		...Option.match(Option.fromUndefinedOr(detail), {
+			onNone: () => undefined,
+			onSome: (detail) => ({ detail }),
+		}),
 	})
 }
 
@@ -189,27 +198,25 @@ const restResult = <S extends Schema.Top>(
 					message: `cloudflare answered success with no result${request.operation === undefined ? "" : ` while ${request.operation}`}`,
 					kind: "invalid_response",
 					peerService: "cloudflare",
-					...(request.operation === undefined ? undefined : { operation: request.operation }),
+					...Option.match(Option.fromUndefinedOr(request.operation), {
+						onNone: () => undefined,
+						onSome: (operation) => ({ operation }),
+					}),
 				}),
 		),
 		// Inside the retry, so a 200 auth blip is retried like a 400 one.
 		Effect.retry({ schedule: AUTH_BLIP_RETRY, while: isAuthBlip }),
 	)
 
-/** Runs a call over the fetch client; tests replace `FetchHttpClient.Fetch`. */
+/** Runs a call over the ambient `HttpClient`. */
 const withClient = <A, R>(
 	accessToken: string,
 	apiBaseUrl: string | undefined,
 	use: (cloudflare: CloudflareClient) => Effect.Effect<A, VendorHttp.VendorHttpError, R>,
-): Effect.Effect<A, CloudflareApiError, R> =>
+): Effect.Effect<A, CloudflareApiError, R | HttpClient.HttpClient> =>
 	Effect.flatMap(HttpClient.HttpClient, (httpClient) =>
 		use(client(httpClient, accessToken, apiBaseUrl)),
-	).pipe(
-		Effect.mapError(toCloudflareError),
-		// Callers pass no client; the fetch client reads `FetchHttpClient.Fetch` at request time.
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(FetchHttpClient.layer),
-	)
+	).pipe(Effect.mapError(toCloudflareError))
 
 /**
  * A bounded listing. `truncated` means the cap was hit and more items exist
@@ -280,7 +287,7 @@ const Account = Schema.Struct({ id: Schema.String, name: Schema.String, type: Sc
 export const listAccounts: (
 	accessToken: string,
 	apiBaseUrl?: string,
-) => Effect.Effect<ReadonlyArray<CloudflareAccount>, CloudflareApiError> = Effect.fn(
+) => Effect.Effect<ReadonlyArray<CloudflareAccount>, CloudflareApiError, HttpClient.HttpClient> = Effect.fn(
 	"CloudflareApi.listAccounts",
 )(function* (accessToken: string, apiBaseUrl?: string) {
 	const response = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
@@ -319,38 +326,38 @@ export const listZones: (
 	accessToken: string,
 	accountId: string,
 	apiBaseUrl?: string,
-) => Effect.Effect<BoundedListing<CloudflareZone>, CloudflareApiError> = Effect.fn("CloudflareApi.listZones")(
-	function* (accessToken: string, accountId: string, apiBaseUrl?: string) {
-		yield* Effect.annotateCurrentSpan("maple.cloudflare.account_id", accountId)
-		const zones = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
-			listPages(
-				cloudflare,
-				Zone,
-				(page) => ({
-					path: "/zones",
-					query: {
-						"account.id": accountId,
-						status: "active",
-						page: String(page),
-						per_page: String(PAGE_SIZE),
-					},
-					operation: "listing zones",
-				}),
-				MAX_ZONES,
-			),
-		)
-		yield* Effect.annotateCurrentSpan("maple.cloudflare.zone_count", zones.items.length)
-		yield* Effect.annotateCurrentSpan("maple.cloudflare.zone_listing_truncated", zones.truncated)
-		return {
-			items: Arr.map(zones.items, (zone) => ({
-				id: zone.id,
-				name: zone.name,
-				status: zone.status ?? null,
-			})),
-			truncated: zones.truncated,
-		}
-	},
-)
+) => Effect.Effect<BoundedListing<CloudflareZone>, CloudflareApiError, HttpClient.HttpClient> = Effect.fn(
+	"CloudflareApi.listZones",
+)(function* (accessToken: string, accountId: string, apiBaseUrl?: string) {
+	yield* Effect.annotateCurrentSpan("maple.cloudflare.account_id", accountId)
+	const zones = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
+		listPages(
+			cloudflare,
+			Zone,
+			(page) => ({
+				path: "/zones",
+				query: {
+					"account.id": accountId,
+					status: "active",
+					page: String(page),
+					per_page: String(PAGE_SIZE),
+				},
+				operation: "listing zones",
+			}),
+			MAX_ZONES,
+		),
+	)
+	yield* Effect.annotateCurrentSpan("maple.cloudflare.zone_count", zones.items.length)
+	yield* Effect.annotateCurrentSpan("maple.cloudflare.zone_listing_truncated", zones.truncated)
+	return {
+		items: Arr.map(zones.items, (zone) => ({
+			id: zone.id,
+			name: zone.name,
+			status: zone.status ?? null,
+		})),
+		truncated: zones.truncated,
+	}
+})
 
 // Script enumeration is bounded like zone discovery: the poller only needs a membership set to
 // filter stale scriptName dimensions, so a pathological account can't fan out unbounded work.
@@ -367,34 +374,34 @@ export const listWorkerScripts: (
 	accessToken: string,
 	accountId: string,
 	apiBaseUrl?: string,
-) => Effect.Effect<BoundedListing<string>, CloudflareApiError> = Effect.fn("CloudflareApi.listWorkerScripts")(
-	function* (accessToken: string, accountId: string, apiBaseUrl?: string) {
-		yield* Effect.annotateCurrentSpan("maple.cloudflare.account_id", accountId)
-		// Paged as the SDK paged it; ids are de-duplicated in case a page number is ignored.
-		const scripts = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
-			listPages(
-				cloudflare,
-				Script,
-				(page) => ({
-					path: `/accounts/${encodeURIComponent(accountId)}/workers/scripts`,
-					query: { page: String(page), per_page: String(PAGE_SIZE) },
-					operation: "listing worker scripts",
-				}),
-				MAX_SCRIPTS,
+) => Effect.Effect<BoundedListing<string>, CloudflareApiError, HttpClient.HttpClient> = Effect.fn(
+	"CloudflareApi.listWorkerScripts",
+)(function* (accessToken: string, accountId: string, apiBaseUrl?: string) {
+	yield* Effect.annotateCurrentSpan("maple.cloudflare.account_id", accountId)
+	// Paged as the SDK paged it; ids are de-duplicated in case a page number is ignored.
+	const scripts = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
+		listPages(
+			cloudflare,
+			Script,
+			(page) => ({
+				path: `/accounts/${encodeURIComponent(accountId)}/workers/scripts`,
+				query: { page: String(page), per_page: String(PAGE_SIZE) },
+				operation: "listing worker scripts",
+			}),
+			MAX_SCRIPTS,
+		),
+	)
+	yield* Effect.annotateCurrentSpan("maple.cloudflare.script_count", scripts.items.length)
+	yield* Effect.annotateCurrentSpan("maple.cloudflare.script_listing_truncated", scripts.truncated)
+	return {
+		items: Arr.dedupe(
+			Arr.flatMap(scripts.items, (script) =>
+				script.id === undefined || script.id === null || script.id === "" ? [] : [script.id],
 			),
-		)
-		yield* Effect.annotateCurrentSpan("maple.cloudflare.script_count", scripts.items.length)
-		yield* Effect.annotateCurrentSpan("maple.cloudflare.script_listing_truncated", scripts.truncated)
-		return {
-			items: Arr.dedupe(
-				Arr.flatMap(scripts.items, (script) =>
-					script.id === undefined || script.id === null || script.id === "" ? [] : [script.id],
-				),
-			),
-			truncated: scripts.truncated,
-		}
-	},
-)
+		),
+		truncated: scripts.truncated,
+	}
+})
 
 export interface CloudflareHyperdriveConfig {
 	readonly id: string
@@ -438,43 +445,46 @@ export const listHyperdriveConfigs: (
 	accessToken: string,
 	accountId: string,
 	apiBaseUrl?: string,
-) => Effect.Effect<BoundedListing<CloudflareHyperdriveConfig>, CloudflareApiError> = Effect.fn(
-	"CloudflareApi.listHyperdriveConfigs",
-)(function* (accessToken: string, accountId: string, apiBaseUrl?: string) {
-	yield* Effect.annotateCurrentSpan("maple.cloudflare.account_id", accountId)
-	const configs = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
-		listPages(
-			cloudflare,
-			HyperdriveConfig,
-			(page) => ({
-				path: `/accounts/${encodeURIComponent(accountId)}/hyperdrive/configs`,
-				query: { page: String(page) },
-				operation: "listing hyperdrive configs",
+) => Effect.Effect<BoundedListing<CloudflareHyperdriveConfig>, CloudflareApiError, HttpClient.HttpClient> =
+	Effect.fn("CloudflareApi.listHyperdriveConfigs")(function* (
+		accessToken: string,
+		accountId: string,
+		apiBaseUrl?: string,
+	) {
+		yield* Effect.annotateCurrentSpan("maple.cloudflare.account_id", accountId)
+		const configs = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
+			listPages(
+				cloudflare,
+				HyperdriveConfig,
+				(page) => ({
+					path: `/accounts/${encodeURIComponent(accountId)}/hyperdrive/configs`,
+					query: { page: String(page) },
+					operation: "listing hyperdrive configs",
+				}),
+				MAX_HYPERDRIVE_CONFIGS,
+			),
+		)
+		yield* Effect.annotateCurrentSpan("maple.cloudflare.hyperdrive_config_count", configs.items.length)
+		yield* Effect.annotateCurrentSpan("maple.cloudflare.hyperdrive_listing_truncated", configs.truncated)
+		return {
+			items: Arr.map(configs.items, (config): CloudflareHyperdriveConfig => {
+				const { origin } = config
+				const vpc = origin.serviceId !== undefined && origin.serviceId !== null
+				return {
+					id: config.id,
+					name: config.name,
+					origin: {
+						host: vpc ? null : (origin.host ?? null),
+						port: vpc ? null : (origin.port ?? null),
+						database: origin.database,
+						scheme: origin.scheme,
+						user: origin.user ?? null,
+					},
+				}
 			}),
-			MAX_HYPERDRIVE_CONFIGS,
-		),
-	)
-	yield* Effect.annotateCurrentSpan("maple.cloudflare.hyperdrive_config_count", configs.items.length)
-	yield* Effect.annotateCurrentSpan("maple.cloudflare.hyperdrive_listing_truncated", configs.truncated)
-	return {
-		items: Arr.map(configs.items, (config): CloudflareHyperdriveConfig => {
-			const { origin } = config
-			const vpc = origin.serviceId !== undefined && origin.serviceId !== null
-			return {
-				id: config.id,
-				name: config.name,
-				origin: {
-					host: vpc ? null : (origin.host ?? null),
-					port: vpc ? null : (origin.port ?? null),
-					database: origin.database,
-					scheme: origin.scheme,
-					user: origin.user ?? null,
-				},
-			}
-		}),
-		truncated: configs.truncated,
-	}
-})
+			truncated: configs.truncated,
+		}
+	})
 
 const GraphqlErrorItem = Schema.Struct({
 	message: Schema.String,
@@ -512,26 +522,29 @@ export const graphqlQuery: (
 	accessToken: string,
 	request: { readonly query: string; readonly variables?: Record<string, unknown> },
 	apiBaseUrl?: string,
-) => Effect.Effect<CloudflareGraphqlResult, CloudflareApiError> = Effect.fn("CloudflareApi.graphqlQuery")(
-	function* (
-		accessToken: string,
-		request: { readonly query: string; readonly variables?: Record<string, unknown> },
-		apiBaseUrl?: string,
-	) {
-		const response = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
-			read(cloudflare, GraphqlResponse, {
-				method: "POST",
-				path: "/graphql",
-				body: {
-					query: request.query,
-					...(request.variables === undefined ? undefined : { variables: request.variables }),
-				},
-				operation: "querying analytics",
-				retry: true,
-			}),
-		)
-		const errors = response.errors ?? []
-		yield* Effect.annotateCurrentSpan("maple.cloudflare.graphql_error_count", errors.length)
-		return { data: response.data ?? null, errors }
-	},
-)
+) => Effect.Effect<CloudflareGraphqlResult, CloudflareApiError, HttpClient.HttpClient> = Effect.fn(
+	"CloudflareApi.graphqlQuery",
+)(function* (
+	accessToken: string,
+	request: { readonly query: string; readonly variables?: Record<string, unknown> },
+	apiBaseUrl?: string,
+) {
+	const response = yield* withClient(accessToken, apiBaseUrl, (cloudflare) =>
+		read(cloudflare, GraphqlResponse, {
+			method: "POST",
+			path: "/graphql",
+			body: {
+				query: request.query,
+				...Option.match(Option.fromUndefinedOr(request.variables), {
+					onNone: () => undefined,
+					onSome: (variables) => ({ variables }),
+				}),
+			},
+			operation: "querying analytics",
+			retry: true,
+		}),
+	)
+	const errors = response.errors ?? []
+	yield* Effect.annotateCurrentSpan("maple.cloudflare.graphql_error_count", errors.length)
+	return { data: response.data ?? null, errors }
+})

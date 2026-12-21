@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Effect, String as Str } from "effect"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import type { OAuthFlowInitiator } from "@maple/backend-core/auth/oauth-state"
 import { CloudflareOAuthService } from "@maple/backend-integrations/oauth/CloudflareOAuthService"
 import { GoogleOAuthService } from "@maple/backend-integrations/oauth/GoogleOAuthService"
@@ -120,7 +120,7 @@ export const makeOAuthCompleter = Effect.gen(function* () {
 			// state must never fail the connect.
 			Effect.tap((result) =>
 				cloudflareAnalytics.resetOrgState(result.orgId).pipe(
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logWarning("cloudflare post-connect state reset failed", {
 							orgId: result.orgId,
 							error: summarizeCause(cause),

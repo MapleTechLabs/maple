@@ -263,7 +263,10 @@ describe("GithubProvider publishing a review", () => {
 				status: "modified",
 				additions: 1,
 				deletions: 1,
-				...(patch === undefined ? undefined : { patch }),
+				...Option.match(Option.fromUndefinedOr(patch), {
+					onNone: () => undefined,
+					onSome: (patch) => ({ patch }),
+				}),
 			})),
 		)
 	const written = (id: number) =>
@@ -437,7 +440,10 @@ describe("GithubProvider publishing a review", () => {
 			approval: {
 				action: "approve",
 				body: "Approved by Maple's review.",
-				...(baseSha === undefined ? undefined : { baseSha }),
+				...Option.match(Option.fromUndefinedOr(baseSha), {
+					onNone: () => undefined,
+					onSome: (baseSha) => ({ baseSha }),
+				}),
 			},
 		})
 

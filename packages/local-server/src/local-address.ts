@@ -1,5 +1,5 @@
 import { encodeJson } from "./json"
-import { Config, Effect, Option, String as Str } from "effect"
+import { Config, Effect, Option, Result, String as Str } from "effect"
 
 export const DEFAULT_LOCAL_HOST = "127.0.0.1"
 export const DEFAULT_LOCAL_PORT = 4318
@@ -19,7 +19,8 @@ export const optionalEnvString = (key: string): Effect.Effect<string | undefined
 /** The dashboard origin `maple start` and the embedded runtime trust and advertise, not yet validated. */
 export const configuredLocalUiUrl: Effect.Effect<string> = Effect.map(
 	optionalEnvString("MAPLE_LOCAL_UI_URL"),
-	(raw) => (raw === undefined ? undefined : Str.trim(raw)) || DEFAULT_REMOTE_UI_URL,
+	(raw) =>
+		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(raw), Str.trim)) || DEFAULT_REMOTE_UI_URL,
 )
 
 /** Bun expects bare IPv6 listener addresses, while users commonly copy the
@@ -114,12 +115,11 @@ export const configuredLocalUrl: Effect.Effect<string> = Effect.gen(function* ()
 export const canonicalUrlHostname = (host: string): string => new URL(serverUrl(host, 80)).hostname
 
 const parseHostedUiUrl = (baseUrl: string): URL => {
-	let url: URL
-	try {
-		url = new URL(baseUrl)
-	} catch {
+	const parsed = Result.try(() => new URL(baseUrl))
+	if (Result.isFailure(parsed)) {
 		throw new Error(`invalid hosted UI URL ${encodeJson(baseUrl)}: expected an absolute HTTP(S) URL`)
 	}
+	const url = parsed.success
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
 		throw new Error(`invalid hosted UI URL ${encodeJson(baseUrl)}: expected an absolute HTTP(S) URL`)
 	}

@@ -620,10 +620,10 @@ const takeCheckpointQuietly = (
 			),
 		(child) =>
 			child.exitCode === null && child.signalCode === null
-				? Effect.promise(async () => {
-						child.kill("SIGTERM")
-						await child.exited
-					})
+				? Effect.sync(() => child.kill("SIGTERM")).pipe(
+						Effect.andThen(Effect.promise(() => child.exited)),
+						Effect.asVoid,
+					)
 				: Effect.void,
 	).pipe(
 		Effect.matchEffect({
@@ -1339,17 +1339,27 @@ export const start = Command.make("start", {
 							),
 						),
 						// None when offline: only the same-origin bundled UI is trusted.
-						...(hostedUiUrl === undefined
-							? undefined
-							: { corsOrigin: hostedUiOrigin(hostedUiUrl) }),
+						...Option.match(Option.fromUndefinedOr(hostedUiUrl), {
+							onNone: () => undefined,
+							onSome: (hostedUiUrl) => ({ corsOrigin: hostedUiOrigin(hostedUiUrl) }),
+						}),
 						advertiseHost,
 						port: targetPort,
 						dataDir,
-						...(chdbConfigFile === undefined ? undefined : { configFile: chdbConfigFile }),
-						...(requestedRetentionDays === undefined
-							? undefined
-							: { minimumRawTelemetryRetentionDays: requestedRetentionDays }),
-						...(assets === undefined ? undefined : { assets }),
+						...Option.match(Option.fromUndefinedOr(chdbConfigFile), {
+							onNone: () => undefined,
+							onSome: (chdbConfigFile) => ({ configFile: chdbConfigFile }),
+						}),
+						...Option.match(Option.fromUndefinedOr(requestedRetentionDays), {
+							onNone: () => undefined,
+							onSome: (requestedRetentionDays) => ({
+								minimumRawTelemetryRetentionDays: requestedRetentionDays,
+							}),
+						}),
+						...Option.match(Option.fromUndefinedOr(assets), {
+							onNone: () => undefined,
+							onSome: (assets) => ({ assets }),
+						}),
 						auth,
 						projectors,
 						telemetryLayer: TelemetryLayer,

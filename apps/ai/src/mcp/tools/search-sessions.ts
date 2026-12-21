@@ -1,4 +1,4 @@
-import { Number as Num, DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, Option } from "effect"
 import { SearchSessionsOutput } from "@maple/domain/mcp-outputs"
 import { searchSessions } from "@maple/query-engine/observability"
 import { SESSION_TAGS, sessionTagsOf } from "@maple/domain/query-engine"
@@ -127,41 +127,81 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 				searchSessions({
 					startTime: st,
 					endTime: et,
-					...(params.user_id === undefined ? undefined : { userId: params.user_id }),
-					...(params.user_search === undefined ? undefined : { userSearch: params.user_search }),
-					...(params.group_name === undefined ? undefined : { groupName: params.group_name }),
-					...(params.service === undefined ? undefined : { serviceName: params.service }),
-					...(params.browser === undefined ? undefined : { browser: params.browser }),
-					...(params.country === undefined ? undefined : { country: params.country }),
-					...(params.device_type === undefined ? undefined : { deviceType: params.device_type }),
+					...Option.match(Option.fromUndefinedOr(params.user_id), {
+						onNone: () => undefined,
+						onSome: (user_id) => ({ userId: user_id }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.user_search), {
+						onNone: () => undefined,
+						onSome: (user_search) => ({ userSearch: user_search }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.group_name), {
+						onNone: () => undefined,
+						onSome: (group_name) => ({ groupName: group_name }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ serviceName: service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.browser), {
+						onNone: () => undefined,
+						onSome: (browser) => ({ browser }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.country), {
+						onNone: () => undefined,
+						onSome: (country) => ({ country }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.device_type), {
+						onNone: () => undefined,
+						onSome: (device_type) => ({ deviceType: device_type }),
+					}),
 					...(errorsViaEvents || params.has_errors === undefined
 						? undefined
 						: { hasErrors: params.has_errors }),
-					...(params.tags === undefined ? undefined : { tags: params.tags }),
-					...(params.duration_min_ms === undefined
-						? undefined
-						: { durationMinMs: params.duration_min_ms }),
-					...(params.duration_max_ms === undefined
-						? undefined
-						: { durationMaxMs: params.duration_max_ms }),
-					...(params.active_min_ms === undefined
-						? undefined
-						: { activeTimeMinMs: params.active_min_ms }),
-					...(params.active_max_ms === undefined
-						? undefined
-						: { activeTimeMaxMs: params.active_max_ms }),
-					...(eventType === undefined ? undefined : { eventType }),
-					...(params.level === undefined ? undefined : { eventLevel: params.level }),
-					...(params.http_status_min === undefined
-						? undefined
-						: { eventMinStatus: params.http_status_min }),
-					...(params.url_contains === undefined
-						? undefined
-						: { eventUrlSearch: params.url_contains }),
-					...(params.message_contains === undefined
-						? undefined
-						: { eventMessageSearch: params.message_contains }),
-					...(params.trace_id === undefined ? undefined : { eventTraceId: params.trace_id }),
+					...Option.match(Option.fromUndefinedOr(params.tags), {
+						onNone: () => undefined,
+						onSome: (tags) => ({ tags }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.duration_min_ms), {
+						onNone: () => undefined,
+						onSome: (duration_min_ms) => ({ durationMinMs: duration_min_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.duration_max_ms), {
+						onNone: () => undefined,
+						onSome: (duration_max_ms) => ({ durationMaxMs: duration_max_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.active_min_ms), {
+						onNone: () => undefined,
+						onSome: (active_min_ms) => ({ activeTimeMinMs: active_min_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.active_max_ms), {
+						onNone: () => undefined,
+						onSome: (active_max_ms) => ({ activeTimeMaxMs: active_max_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(eventType), {
+						onNone: () => undefined,
+						onSome: (eventType) => ({ eventType }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.level), {
+						onNone: () => undefined,
+						onSome: (level) => ({ eventLevel: level }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.http_status_min), {
+						onNone: () => undefined,
+						onSome: (http_status_min) => ({ eventMinStatus: http_status_min }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.url_contains), {
+						onNone: () => undefined,
+						onSome: (url_contains) => ({ eventUrlSearch: url_contains }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.message_contains), {
+						onNone: () => undefined,
+						onSome: (message_contains) => ({ eventMessageSearch: message_contains }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.trace_id), {
+						onNone: () => undefined,
+						onSome: (trace_id) => ({ eventTraceId: trace_id }),
+					}),
 					limit: lim,
 					offset: off,
 				}),
@@ -207,39 +247,81 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 					...(hasMore ? { nextOffset: Num.sum(off, lim) } : undefined),
 				},
 				filters: {
-					...(params.user_id === undefined ? undefined : { userId: params.user_id }),
-					...(params.user_search === undefined ? undefined : { userSearch: params.user_search }),
-					...(params.group_name === undefined ? undefined : { groupName: params.group_name }),
-					...(params.service === undefined ? undefined : { service: params.service }),
-					...(params.browser === undefined ? undefined : { browser: params.browser }),
-					...(params.country === undefined ? undefined : { country: params.country }),
-					...(params.device_type === undefined ? undefined : { deviceType: params.device_type }),
-					...(params.has_errors === undefined ? undefined : { hasErrors: params.has_errors }),
+					...Option.match(Option.fromUndefinedOr(params.user_id), {
+						onNone: () => undefined,
+						onSome: (user_id) => ({ userId: user_id }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.user_search), {
+						onNone: () => undefined,
+						onSome: (user_search) => ({ userSearch: user_search }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.group_name), {
+						onNone: () => undefined,
+						onSome: (group_name) => ({ groupName: group_name }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.browser), {
+						onNone: () => undefined,
+						onSome: (browser) => ({ browser }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.country), {
+						onNone: () => undefined,
+						onSome: (country) => ({ country }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.device_type), {
+						onNone: () => undefined,
+						onSome: (device_type) => ({ deviceType: device_type }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.has_errors), {
+						onNone: () => undefined,
+						onSome: (has_errors) => ({ hasErrors: has_errors }),
+					}),
 					...(params.tags === undefined || params.tags.length === 0
 						? undefined
 						: { tags: params.tags }),
-					...(params.duration_min_ms === undefined
-						? undefined
-						: { durationMinMs: params.duration_min_ms }),
-					...(params.duration_max_ms === undefined
-						? undefined
-						: { durationMaxMs: params.duration_max_ms }),
-					...(params.active_min_ms === undefined
-						? undefined
-						: { activeMinMs: params.active_min_ms }),
-					...(params.active_max_ms === undefined
-						? undefined
-						: { activeMaxMs: params.active_max_ms }),
-					...(params.event_type === undefined ? undefined : { eventType: params.event_type }),
-					...(params.level === undefined ? undefined : { level: params.level }),
-					...(params.http_status_min === undefined
-						? undefined
-						: { httpStatusMin: params.http_status_min }),
-					...(params.url_contains === undefined ? undefined : { urlContains: params.url_contains }),
-					...(params.message_contains === undefined
-						? undefined
-						: { messageContains: params.message_contains }),
-					...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
+					...Option.match(Option.fromUndefinedOr(params.duration_min_ms), {
+						onNone: () => undefined,
+						onSome: (duration_min_ms) => ({ durationMinMs: duration_min_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.duration_max_ms), {
+						onNone: () => undefined,
+						onSome: (duration_max_ms) => ({ durationMaxMs: duration_max_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.active_min_ms), {
+						onNone: () => undefined,
+						onSome: (active_min_ms) => ({ activeMinMs: active_min_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.active_max_ms), {
+						onNone: () => undefined,
+						onSome: (active_max_ms) => ({ activeMaxMs: active_max_ms }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.event_type), {
+						onNone: () => undefined,
+						onSome: (event_type) => ({ eventType: event_type }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.level), {
+						onNone: () => undefined,
+						onSome: (level) => ({ level }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.http_status_min), {
+						onNone: () => undefined,
+						onSome: (http_status_min) => ({ httpStatusMin: http_status_min }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.url_contains), {
+						onNone: () => undefined,
+						onSome: (url_contains) => ({ urlContains: url_contains }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.message_contains), {
+						onNone: () => undefined,
+						onSome: (message_contains) => ({ messageContains: message_contains }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.trace_id), {
+						onNone: () => undefined,
+						onSome: (trace_id) => ({ traceId: trace_id }),
+					}),
 				},
 				eventFiltered,
 			}

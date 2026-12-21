@@ -33,7 +33,7 @@
 import { spawnSync } from "node:child_process"
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { Number as Num, DateTime, Predicate, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { WORKER_COMPATIBILITY_DATE } from "@maple/infra/worker-build"
 
@@ -87,8 +87,8 @@ const uid = (prefix: string): string => {
 
 // A TaggedError shaped exactly like the real WarehouseQueryError (6 fields, one
 // a 6-member Literals union) — the unit the comment says is expensive.
-const defineTaggedError = () =>
-	Schema.TaggedError<any>()(
+const defineTaggedError = () => {
+	class BenchTaggedError extends Schema.TaggedError<BenchTaggedError>()(
 		uid("err"),
 		{
 			message: Schema.String,
@@ -101,10 +101,14 @@ const defineTaggedError = () =>
 			clickhouseType: Schema.optional(Schema.String),
 		},
 		{ httpApiStatus: 502 },
-	)
+	) {}
+	return BenchTaggedError
+}
 
-const defineTaggedErrors = (n: number) => {
-	const out: unknown[] = []
+type BenchErrorSchema = ReturnType<typeof defineTaggedError>
+
+const defineTaggedErrors = (n: number): BenchErrorSchema[] => {
+	const out: BenchErrorSchema[] = []
 	for (let i = 0; i < n; i = Num.increment(i)) out.push(defineTaggedError())
 	return out
 }
@@ -130,8 +134,12 @@ const defineStructs = (n: number) => {
 // `errorsPerEndpoint` error classes drawn from a PRE-BUILT pool (so we measure
 // only the union-assembly cost the "×30 endpoints" claim is about, not the
 // one-time class construction).
-const buildApiGroup = (endpoints: number, errorsPerEndpoint: number, pool: ReadonlyArray<any>) => {
-	let g: any = HttpApiGroup.make(uid("grp"))
+const buildApiGroup = (
+	endpoints: number,
+	errorsPerEndpoint: number,
+	pool: ReadonlyArray<BenchErrorSchema>,
+) => {
+	let g: HttpApiGroup.Any = HttpApiGroup.make(uid("grp"))
 	for (let i = 0; i < endpoints; i = Num.increment(i)) {
 		const ep = HttpApiEndpoint.post(`op${i}`, `/p${i}`, {
 			payload: Schema.Struct({ a: Schema.String, b: Schema.Number }),
@@ -155,7 +163,7 @@ const runMicro = (opts: {
 
 	// Pre-build a pool of error classes for the union experiment (one-time, not
 	// part of the union measurement).
-	const pool = defineTaggedErrors(Num.ReducerMax.combine(errors, 7)) as any[]
+	const pool = defineTaggedErrors(Num.ReducerMax.combine(errors, 7))
 
 	const rTagged = bench(`define ${classes} TaggedError classes`, reps, () => defineTaggedErrors(classes))
 	const rStructs = bench(`define ${classes} Schema.Struct`, reps, () => defineStructs(classes))
@@ -199,9 +207,7 @@ const runMicro = (opts: {
 	const row = (r: BenchResult) =>
 		`  ${Str.padEnd(44)(r.label)} cpu ${fmt(r.cpuMs)} ms   wall ${fmt(r.wallMs)} ms`
 
-	const engine = Predicate.isNotUndefined((globalThis as any).Bun)
-		? "Bun/JSC"
-		: Str.trim(`Node/V8 ${process.versions?.v8 ?? ""}`)
+	const engine = "Bun" in globalThis ? "Bun/JSC" : Str.trim(`Node/V8 ${process.versions?.v8 ?? ""}`)
 	console.log(`\nbench-startup-cpu — micro (median of ${reps} reps, ${engine})\n`)
 	console.log(row(rTagged))
 	console.log(row(rStructs))

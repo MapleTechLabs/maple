@@ -5,7 +5,7 @@
 import type { AiModelSpend } from "@maple/backend-core/billing/autumn-tracker"
 import type { RunBudgetHook, RunUsageDelta } from "@yielded/agent/run-options"
 import type { ModelCallUsage } from "@yielded/agent/usage"
-import { Array as Arr, Effect, Number as Num } from "effect"
+import { Array as Arr, Effect, Number as Num, Option } from "effect"
 import { autumnModelId } from "../platform/ai-credits"
 
 /**
@@ -65,7 +65,10 @@ const recordCharge = (usage: RunUsage, call: ModelCallUsage) => {
 		cacheReadTokens: call.inputTokens.cacheRead,
 		cacheWriteTokens: call.inputTokens.cacheWrite,
 		reasoningTokens: call.outputTokens.reasoning,
-		...(providerCostMicrousd === undefined ? undefined : { providerCostMicrousd }),
+		...Option.match(Option.fromUndefinedOr(providerCostMicrousd), {
+			onNone: () => undefined,
+			onSome: (providerCostMicrousd) => ({ providerCostMicrousd }),
+		}),
 	}
 	const last = usage.charges.at(-1)
 	if (

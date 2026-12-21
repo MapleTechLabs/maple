@@ -6,12 +6,7 @@ import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Predicate } from "effect"
 import { ORG } from "../../../kit/alert-test-rows"
-import {
-	memberId,
-	ONCALL_NOW,
-	oncallMembers,
-	schedulePublicId,
-} from "../model/shared/oncall-test-fixtures"
+import { memberId, ONCALL_NOW, oncallMembers, schedulePublicId } from "../model/shared/oncall-test-fixtures"
 import { emptyForm, type Form } from "../model/shared/schedule-draft"
 import { ENTRY_MODEL, type ScheduleFormModel } from "./def"
 import { addParticipant } from "./edit"

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { Number as Num, Clock, Context, Effect, Layer, Metric } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Metric, Option } from "effect"
 import { UptimeCheckReport, type UptimeProbeTarget } from "@maple/domain/uptime"
 import { uptimeChecksTotal } from "./Metrics"
 import { UptimeDnsProbe } from "./UptimeDnsProbe"
@@ -111,8 +111,14 @@ export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>
 					statusCode: outcome.statusCode,
 					error: outcome.error,
 					traceId: trace.traceId,
-					...(target.revision === undefined ? undefined : { targetRevision: target.revision }),
-					...(outcome.certificate === undefined ? undefined : { certificate: outcome.certificate }),
+					...Option.match(Option.fromUndefinedOr(target.revision), {
+						onNone: () => undefined,
+						onSome: (revision) => ({ targetRevision: revision }),
+					}),
+					...Option.match(Option.fromUndefinedOr(outcome.certificate), {
+						onNone: () => undefined,
+						onSome: (certificate) => ({ certificate }),
+					}),
 				})
 			})
 

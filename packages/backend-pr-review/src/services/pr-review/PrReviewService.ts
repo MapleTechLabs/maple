@@ -759,7 +759,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					yield* postReviewStatus(orgId, reviewId, repository.value, review.value.number, {
 						kind: "failed",
 						headSha: review.value.headSha,
-						...(reason === undefined ? undefined : { reason }),
+						...Option.match(Option.fromUndefinedOr(reason), {
+							onNone: () => undefined,
+							onSome: (reason) => ({ reason }),
+						}),
 					})
 				},
 			)

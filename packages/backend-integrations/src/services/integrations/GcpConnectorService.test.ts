@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Option } from "effect"
 import { hashIngestKey } from "@maple/backend-platform/credential-tokens"
 import { gcpConnectorResourceNames } from "@maple/domain/gcp"
 import { GcpProjectId, GcpResourceNumber, OrgId, UserId } from "@maple/primitives"
@@ -30,9 +30,12 @@ const makeLayer = (testDb: TestDb, mapleServiceAccount?: string) =>
 					// Padded: the gateway trims this key before hashing, so the API must too.
 					MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: ` ${LOOKUP_HMAC_KEY} `,
 					MAPLE_INGEST_PUBLIC_URL: "https://ingest.test/",
-					...(mapleServiceAccount === undefined
-						? undefined
-						: { MAPLE_GCP_SERVICE_ACCOUNT_EMAIL: mapleServiceAccount }),
+					...Option.match(Option.fromUndefinedOr(mapleServiceAccount), {
+						onNone: () => undefined,
+						onSome: (mapleServiceAccount) => ({
+							MAPLE_GCP_SERVICE_ACCOUNT_EMAIL: mapleServiceAccount,
+						}),
+					}),
 				}),
 			),
 		),

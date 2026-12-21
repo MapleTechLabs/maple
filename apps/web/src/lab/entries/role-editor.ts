@@ -2,10 +2,7 @@ import * as Policy from "@maple/domain/policy"
 import { defineNativePage } from "../../island"
 import { roleEditorPageSpec } from "../../pages/settings/role"
 import { toggled, toggledLimit } from "../../pages/settings/role/derive"
-import {
-	type RoleEditorAnswers,
-	roleEditorIslandFixturePage,
-} from "../../pages/settings/role/fixtures"
+import { type RoleEditorAnswers, roleEditorIslandFixturePage } from "../../pages/settings/role/fixtures"
 import {
 	CHECKOUT_TEAM,
 	ON_CALL,

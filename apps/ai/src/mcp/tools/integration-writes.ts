@@ -4,7 +4,7 @@
  * it needs an OAuth consent or a pasted token. Scrape credentials stay there too, so no secret
  * passes through a model.
  */
-import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { ScrapeTargetMutationOutput } from "@maple/domain/mcp-outputs"
 import { CreateScrapeTargetRequest, UpdateScrapeTargetRequest } from "@maple/domain/http"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
@@ -371,8 +371,14 @@ export function registerIntegrationWriteTools(server: McpToolRegistrar) {
 						url: params.url,
 						targetType: "prometheus",
 						authType: "none",
-						...(params.service === undefined ? undefined : { serviceName: params.service }),
-						...(interval === undefined ? undefined : { scrapeIntervalSeconds: interval }),
+						...Option.match(Option.fromUndefinedOr(params.service), {
+							onNone: () => undefined,
+							onSome: (service) => ({ serviceName: service }),
+						}),
+						...Option.match(Option.fromUndefinedOr(interval), {
+							onNone: () => undefined,
+							onSome: (interval) => ({ scrapeIntervalSeconds: interval }),
+						}),
 					}),
 				).pipe(
 					Effect.catchTags({
@@ -433,11 +439,26 @@ export function registerIntegrationWriteTools(server: McpToolRegistrar) {
 						tenant.orgId,
 						target.id,
 						new UpdateScrapeTargetRequest({
-							...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-							...(params.url === undefined ? undefined : { url: params.url }),
-							...(params.name === undefined ? undefined : { name: params.name }),
-							...(params.service === undefined ? undefined : { serviceName: params.service }),
-							...(interval === undefined ? undefined : { scrapeIntervalSeconds: interval }),
+							...Option.match(Option.fromUndefinedOr(params.enabled), {
+								onNone: () => undefined,
+								onSome: (enabled) => ({ enabled }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.url), {
+								onNone: () => undefined,
+								onSome: (url) => ({ url }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.name), {
+								onNone: () => undefined,
+								onSome: (name) => ({ name }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.service), {
+								onNone: () => undefined,
+								onSome: (service) => ({ serviceName: service }),
+							}),
+							...Option.match(Option.fromUndefinedOr(interval), {
+								onNone: () => undefined,
+								onSome: (interval) => ({ scrapeIntervalSeconds: interval }),
+							}),
 						}),
 					)
 					.pipe(

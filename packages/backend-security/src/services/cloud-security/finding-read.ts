@@ -17,9 +17,11 @@ const DETAIL_LIMIT_BYTES = Num.multiply(16, 1024)
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 export const msOf = (value: string | Date | undefined): number | undefined =>
-	value === undefined
-		? undefined
-		: Option.getOrUndefined(Option.map(DateTime.make(value), DateTime.toEpochMillis))
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) =>
+			Option.getOrUndefined(Option.map(DateTime.make(value), DateTime.toEpochMillis)),
+		),
+	)
 
 /** The service's record, unless it is too large to keep. */
 const detailOf = (detail: Record<string, unknown>): Record<string, unknown> | null =>

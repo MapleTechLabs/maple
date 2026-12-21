@@ -133,7 +133,9 @@ const bitStringBytes = (bytes: Uint8Array, tlv: Tlv): Uint8Array | undefined =>
 
 const parseExtension = (der: Uint8Array, entry: Tlv): readonly [string, Uint8Array] | undefined => {
 	const parts = children(der, entry) ?? []
-	const oid = parts[0] === undefined ? undefined : decodeOid(der, parts[0])
+	const oid = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(parts[0]), (value) => decodeOid(der, value)),
+	)
 	const octets = parts[Num.decrement(parts.length)]
 	return oid === undefined || octets?.tag !== TAG.octetString ? undefined : [oid, value(der, octets)]
 }
@@ -141,7 +143,9 @@ const parseExtension = (der: Uint8Array, entry: Tlv): readonly [string, Uint8Arr
 const parseExtensions = (der: Uint8Array, wrapper: Tlv | undefined): Map<string, Uint8Array> | undefined => {
 	if (wrapper === undefined) return new Map()
 	const [list] = children(der, wrapper) ?? []
-	const entries = list === undefined ? undefined : children(der, list)
+	const entries = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(list), (list) => children(der, list)),
+	)
 	if (entries === undefined) return undefined
 	const parsed = Arr.map(entries, (entry) => parseExtension(der, entry))
 	return Arr.every(parsed, (entry) => entry !== undefined) ? new Map(parsed) : undefined
@@ -176,11 +180,21 @@ export const parseCertificate = (der: Uint8Array): Certificate | undefined => {
 		der,
 		Option.getOrUndefined(Arr.findFirst(rest, (field) => field.tag === TAG.context3)),
 	)
-	const notBeforeMs = notBefore === undefined ? undefined : decodeTime(der, notBefore)
-	const notAfterMs = notAfter === undefined ? undefined : decodeTime(der, notAfter)
-	const curve = curveOid === undefined ? undefined : decodeOid(der, curveOid)
-	const signatureAlgorithmOid = signatureOid === undefined ? undefined : decodeOid(der, signatureOid)
-	const publicKeyPoint = point === undefined ? undefined : bitStringBytes(der, point)
+	const notBeforeMs = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(notBefore), (notBefore) => decodeTime(der, notBefore)),
+	)
+	const notAfterMs = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(notAfter), (notAfter) => decodeTime(der, notAfter)),
+	)
+	const curve = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(curveOid), (curveOid) => decodeOid(der, curveOid)),
+	)
+	const signatureAlgorithmOid = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(signatureOid), (signatureOid) => decodeOid(der, signatureOid)),
+	)
+	const publicKeyPoint = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(point), (point) => bitStringBytes(der, point)),
+	)
 	const signature = bitStringBytes(der, signatureValue)
 	if (
 		extensions === undefined ||

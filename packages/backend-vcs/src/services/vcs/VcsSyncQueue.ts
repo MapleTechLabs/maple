@@ -165,10 +165,11 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 					if (routed) return
 				}
 				const body = encodeJob(job)
-				const delay =
-					options?.delaySeconds === undefined
-						? undefined
-						: { delaySeconds: clampQueueDelaySeconds(options.delaySeconds) }
+				const delay = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(options?.delaySeconds), (delaySeconds) => ({
+						delaySeconds: clampQueueDelaySeconds(delaySeconds),
+					})),
+				)
 				yield* queues[destination].sendBatch([{ body, ...delay }]).pipe(Effect.mapError(toQueueError))
 			})
 

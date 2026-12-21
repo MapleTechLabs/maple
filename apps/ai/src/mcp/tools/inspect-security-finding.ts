@@ -667,17 +667,18 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 								doc.heading("What was checked"),
 								doc.list(output.coverage.slice(1)),
 							],
-				...(probe === undefined
-					? undefined
-					: {
-							next: [
-								doc.next(
-									"inspect_trace",
-									{ trace_id: probe.sampleTraceId },
-									"the probe request that got the answer",
-								),
-							],
-						}),
+				...Option.match(Option.fromUndefinedOr(probe), {
+					onNone: () => undefined,
+					onSome: (probe) => ({
+						next: [
+							doc.next(
+								"inspect_trace",
+								{ trace_id: probe.sampleTraceId },
+								"the probe request that got the answer",
+							),
+						],
+					}),
+				}),
 				...(output.notSearched.length === 0
 					? undefined
 					: { notices: output.notSearched.map((r) => `Not searched: ${r}`) }),

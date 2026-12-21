@@ -31,8 +31,7 @@ export const parseSchemaDeltas = (text: string): ReadonlyArray<SchemaDeltaBlock>
 	const blocks: Array<SchemaDeltaBlock> = []
 	let currentVersion: number | undefined = undefined
 	let currentHunks: Array<LineDeltaHunk> = []
-	let currentHunk: { start: number; deleteCount: number; insert: Array<string> } | undefined =
-		undefined
+	let currentHunk: { start: number; deleteCount: number; insert: Array<string> } | undefined = undefined
 
 	const flushHunk = () => {
 		if (currentHunk !== undefined) {
@@ -112,10 +111,7 @@ export const applyLineDelta = (
  * Reconstructs every version from v1 through the tip of `deltasText` as raw SQL strings.
  * Index `version - 1` holds the exact byte-for-byte SQL for `version`.
  */
-export const reconstructSchemaVersions = (
-	v1Sql: string,
-	deltasText: string,
-): ReadonlyArray<string> => {
+export const reconstructSchemaVersions = (v1Sql: string, deltasText: string): ReadonlyArray<string> => {
 	const blocks = parseSchemaDeltas(deltasText)
 	const normalizedV1 = normalizeLf(v1Sql)
 	const versions: Array<string> = [normalizedV1]
@@ -123,9 +119,7 @@ export const reconstructSchemaVersions = (
 	for (const [index, block] of blocks.entries()) {
 		const expectedVersion = Num.sum(index, 2)
 		if (block.version !== expectedVersion)
-			throw new Error(
-				`schema delta log expected v${expectedVersion}, found v${block.version}`,
-			)
+			throw new Error(`schema delta log expected v${expectedVersion}, found v${block.version}`)
 		lines = applyLineDelta(lines, block.hunks)
 		versions.push(Arr.join(lines, "\n"))
 	}
@@ -179,8 +173,7 @@ export const computeLineDelta = (
 			const down =
 				k === -d ||
 				(k !== d &&
-					(v[Num.sum(Num.decrement(k), offset)] ?? 0) <
-						(v[Num.sum(Num.increment(k), offset)] ?? 0))
+					(v[Num.sum(Num.decrement(k), offset)] ?? 0) < (v[Num.sum(Num.increment(k), offset)] ?? 0))
 			let x = down
 				? (v[Num.sum(Num.increment(k), offset)] ?? 0)
 				: Num.increment(v[Num.sum(Num.decrement(k), offset)] ?? 0)
@@ -270,11 +263,7 @@ export const computeLineDelta = (
 	return hunks
 }
 
-export const formatSchemaDeltaBlock = (
-	version: number,
-	prevSql: string,
-	nextSql: string,
-): string => {
+export const formatSchemaDeltaBlock = (version: number, prevSql: string, nextSql: string): string => {
 	const hunks = computeLineDelta(Str.split("\n")(prevSql), Str.split("\n")(nextSql))
 	const out: Array<string> = [`-- === v${version} ===`]
 	for (const hunk of hunks) {

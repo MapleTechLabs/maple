@@ -20,8 +20,9 @@ import {
 	SubmitPrReviewRequest,
 } from "@maple/domain/http"
 import { mergeSavedFindings } from "@maple/backend-pr-review/findings"
-import { Number as Num, Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, Option } from "effect"
 import { Tool, Toolkit } from "effect/ai"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { MapleToolFailure, summarizeToolFailure } from "../../mcp/tools/llm-tools"
 import { toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import type { AutonomousOutcome } from "../autonomous-outcome"
@@ -132,7 +133,10 @@ export const savedFindingsRequest = (input: {
 		inputTokens: input.usage.input,
 		outputTokens: input.usage.output,
 		partial: true,
-		...(input.reason === undefined ? undefined : { partialReason: input.reason }),
+		...Option.match(Option.fromUndefinedOr(input.reason), {
+			onNone: () => undefined,
+			onSome: (reason) => ({ partialReason: reason }),
+		}),
 	})
 
 /** A partial carries why the pass before it stopped, so the pull request is told that. */
@@ -170,14 +174,17 @@ export const fileSavedFindings = <E>(input: {
 					unreviewed: review.coverage.unread(),
 					modelName: input.modelName,
 					usage: input.usage,
-					...(failure === undefined ? undefined : { reason: failure }),
+					...Option.match(Option.fromUndefinedOr(failure), {
+						onNone: () => undefined,
+						onSome: (failure) => ({ reason: failure }),
+					}),
 				}),
 			)
 			.pipe(
 				Effect.as(true),
 				// Settling is uninterruptible, so a hung submit is bounded; `failReview` skips a filed review.
 				Effect.timeout(SUBMIT_SAVED_TIMEOUT),
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logError("Could not file the saved findings", cause).pipe(Effect.as(false)),
 				),
 			)
@@ -295,9 +302,10 @@ const buildReviewCompletion = (
 					outputTokens: usage.output,
 					...(partial ? { partial: true } : undefined),
 					submitted: {
-						...(normalized.submittedVerdict === undefined
-							? undefined
-							: { verdict: normalized.submittedVerdict }),
+						...Option.match(Option.fromUndefinedOr(normalized.submittedVerdict), {
+							onNone: () => undefined,
+							onSome: (submittedVerdict) => ({ verdict: submittedVerdict }),
+						}),
 						droppedFindings,
 					},
 					...(resolved.length > 0 ? { resolved } : undefined),
@@ -341,7 +349,7 @@ const buildReviewCompletion = (
 				),
 				Effect.tap(() => Effect.sync(() => (submitted = true))),
 				Effect.as("Review recorded."),
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.fail(
 						new MapleToolFailure({
 							message: `${SUBMIT_REVIEW} failed: ${summarizeToolFailure(cause)}`,

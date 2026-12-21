@@ -4,7 +4,8 @@
  */
 import { CreateOrganizationRequest } from "@maple/domain/http"
 import type { MapleRegion } from "@maple/domain/organization-regions"
-import { Cause, Effect, Option, Schema, String as Str } from "effect"
+import { displayError } from "@maple/web-data/lib/error-messages"
+import { Effect, Schema, String as Str } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { activateOrganization, type ClerkActionError, setActiveOrganization } from "../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../platform/region"
@@ -63,15 +64,11 @@ export const createOrganization = (
 		})
 		return result.orgId
 	}).pipe(
-		Effect.catchCause((cause) =>
-			Effect.fail(
+		Effect.mapError(
+			(error) =>
 				new OrganizationCreateError({
-					message: Option.match(Cause.findErrorOption(cause), {
-						onNone: () => "Couldn't create organization",
-						onSome: (error) => error.message,
-					}),
-					cause,
+					message: displayError(error).message,
+					cause: error,
 				}),
-			),
 		),
 	)

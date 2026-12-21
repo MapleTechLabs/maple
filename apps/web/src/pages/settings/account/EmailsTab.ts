@@ -28,16 +28,17 @@ import {
 	clerkTry,
 	type ClerkUserResource,
 } from "../../../platform/clerk"
-import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { StatusBadge } from "../../../kit/StatusBadge"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
 import { CodeField, editCode, initCode, isCodeComplete } from "./code-field"
 import {
 	AccountTextField,
+	accountUserFallback,
 	AccountUserTag,
 	failureToasts,
 	ReadAccountUser,
+	RetryAccountUser,
 	successToast,
 	userOf,
 } from "./shared"
@@ -71,6 +72,7 @@ export const EMAILS_ENTRY: EmailsModel = {
 }
 
 export const EmailsMessage = UiSchema.TaggedEnum({
+	ClickedRetryUser: {},
 	ClickedAdd: {},
 	ClosedAdd: {},
 	ChangedEmail: { value: Schema.String },
@@ -378,6 +380,7 @@ const codeStep = (addressId: string, email: string): AddStep => ({ _tag: "Code",
 export const emailsTabImpl: Impl = {
 	init: ($) => $.set(EMAILS_ENTRY),
 	update: {
+		ClickedRetryUser: ($) => $.run(RetryAccountUser.make({})),
 		ClickedAdd: ($) =>
 			$.evolve({ isAddOpen: true, add: { _tag: "Email", value: "" }, code: initCode(CODE_ID) }),
 		ClosedAdd: ($) => ($.model.isBusy ? $.model : $.evolve({ isAddOpen: false })),
@@ -444,7 +447,9 @@ export const emailsTabImpl: Impl = {
 	},
 	view: (h, model) => {
 		const user = userOf(h.queries)
-		return user === null ? AccountSectionSkeleton(h) : Loaded(h, model, user)
+		return user === null
+			? accountUserFallback(h, h.queries, Msg.ClickedRetryUser())
+			: Loaded(h, model, user)
 	},
 }
 

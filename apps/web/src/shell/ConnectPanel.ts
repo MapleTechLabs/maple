@@ -1,11 +1,12 @@
 import { Command, Component, Subscription, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Popover, PopoverPortal, PopoverWithTrigger } from "@maple/views/kit/Popover"
 import { Array as Arr, Duration, Effect, Schema, Stream } from "effect"
-import { retrieveSetupKeys } from "../data/ingest-keys"
+import { isPermissionDenied, retrieveSetupKeys } from "../data/ingest-keys"
 import { pollTicks } from "../data/poll"
 import { currentWindow, TimeWindow } from "../data/time-range"
 import { readEffectiveTimeZone } from "../platform/time-zone"
@@ -28,7 +29,7 @@ export const ConnectMessage = UiSchema.TaggedEnum({
 })
 export type ConnectMessage = typeof ConnectMessage.Type
 
-/** The setup keys; a member who cannot read them gets `Failed` (the settings note). */
+/** The setup keys; a 403 refusal becomes `Denied` (the settings note), any other failure stays `Failed`. */
 export class FetchConnectKeys extends Command.Service<FetchConnectKeys>()("shell/FetchConnectKeys", {
 	success: ConnectMessage,
 }) {
@@ -42,7 +43,15 @@ export class FetchConnectKeys extends Command.Service<FetchConnectKeys>()("shell
 							keys: { _tag: "Ready", publicKey: keys.publicKey, privateKey: keys.privateKey },
 						}),
 					),
-					Effect.orElseSucceed(() => ConnectMessage.LoadedKeys({ keys: { _tag: "Failed" } })),
+					Effect.catch((error) =>
+						Effect.succeed(
+							ConnectMessage.LoadedKeys({
+								keys: isPermissionDenied(error)
+									? { _tag: "Denied" }
+									: { _tag: "Failed", failure: toLoadFailure(error) },
+							}),
+						),
+					),
 					Effect.provideContext(context),
 				),
 		),

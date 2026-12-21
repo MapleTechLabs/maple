@@ -159,14 +159,16 @@ const revokeToken = Effect.fn("Slack.request", { kind: "client" })(function* (to
 		"url.template": "/api/auth.revoke",
 	})
 	const httpClient = yield* HttpClient.HttpClient
-	const response = yield* httpClient
-		.execute(
-			HttpClientRequest.post(AUTH_REVOKE_URL, {
-				headers: { accept: "application/json", authorization: `Bearer ${Redacted.value(token)}` },
-			}),
-		)
-		// The reason only: the request carries the token.
-		.pipe(Effect.mapError((error) => revokeFailed(`Slack token revoke failed: ${error.reason._tag}`)))
+	const response = yield* (
+		httpClient
+			.execute(
+				HttpClientRequest.post(AUTH_REVOKE_URL, {
+					headers: { accept: "application/json", authorization: `Bearer ${Redacted.value(token)}` },
+				}),
+			)
+			// The reason only: the request carries the token.
+			.pipe(Effect.mapError((error) => revokeFailed(`Slack token revoke failed: ${error.reason._tag}`)))
+	)
 	yield* Effect.annotateCurrentSpan({ "http.response.status_code": response.status })
 	if (response.status < 200 || response.status >= 300) {
 		return yield* revokeFailed(`Slack token revoke failed with HTTP ${response.status}`)

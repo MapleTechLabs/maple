@@ -3,6 +3,7 @@ import { buildBreakdownQuerySpec } from "@maple/query-engine/query-builder"
 import { dataSourceQuerySet } from "@maple/widgets/dashboard"
 
 import { buildSimpleWidgets, normalizeGroupBy } from "./create-dashboard"
+import { Option } from "effect"
 
 describe("normalizeGroupBy", () => {
 	it("leaves builder tokens and aliases invalid for the source alone", () => {
@@ -67,7 +68,9 @@ describe("buildSimpleWidgets", () => {
 			])
 			const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
 			const query = draft?.queries[0]
-			const spec = query === undefined ? undefined : buildBreakdownQuerySpec(query)
+			const spec = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(query), buildBreakdownQuerySpec),
+			)
 			expect.soft(spec?.error ?? null).toBeNull()
 			expect.soft(spec?.query).toMatchObject({
 				source: "traces",

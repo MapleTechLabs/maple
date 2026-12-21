@@ -1,5 +1,6 @@
 import { Context, Duration, Effect, Layer, Ref, Schema } from "effect"
 import { AfterResponse, runAfterResponse } from "@maple/backend-platform/after-response"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import type { McpToolExecutor, McpToolExecutorApi } from "./dispatcher"
 import type { McpServicesLive } from "../runtime/mcp-tool-graph"
@@ -118,7 +119,7 @@ export class McpToolExecutorLoader extends Context.Service<
 					Effect.provideService(PrewarmBuild, true),
 					Effect.asVoid,
 					// The build span already records the failure; a later `tools/call` builds again.
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logWarning("MCP tool executor prewarm failed", cause),
 					),
 				)

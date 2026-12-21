@@ -46,6 +46,7 @@ import {
 	ReadErrorNotificationPolicy,
 	ReadEscalationDestinations,
 } from "../../../queries/settings-automation"
+import { failureOf } from "../../../queries/result"
 import {
 	draftOfNotificationPolicy,
 	type EnvironmentRouteDraft,
@@ -760,13 +761,9 @@ const PolicyForm = (
 
 const view: Impl["view"] = (h, model) => {
 	const draft = draftOf({ model, queries: h.queries })
-	const failure = AsyncResult.isFailure(h.queries.policy)
-		? Option.getOrNull(AsyncResult.error(h.queries.policy))
-		: null
+	const failure = failureOf(h.queries.policy)
 	const destinations = Option.getOrNull(AsyncResult.value(h.queries.destinations))
-	const destinationsFailure = AsyncResult.isFailure(h.queries.destinations)
-		? toLoadFailure(Option.getOrUndefined(AsyncResult.error(h.queries.destinations)))
-		: null
+	const destinationsFailure = failureOf(h.queries.destinations)
 	return SettingsSection(
 		h,
 		{

@@ -220,9 +220,10 @@ const make: Effect.Effect<
 						mergedAt: seen.mergedAtMs,
 						mergeCommitSha: seen.mergeCommitSha,
 						...(seenAt === null ? undefined : { providerUpdatedAt: seenAt }),
-						...(seen.externalRepoId === undefined
-							? undefined
-							: { externalRepoId: seen.externalRepoId }),
+						...Option.match(Option.fromUndefinedOr(seen.externalRepoId), {
+							onNone: () => undefined,
+							onSome: (externalRepoId) => ({ externalRepoId }),
+						}),
 						updatedAt: nowMs,
 					})
 					.where(($) => {
@@ -235,12 +236,18 @@ const make: Effect.Effect<
 							$.provider.eq(pr.provider),
 							$.repoFullName.eq(pr.repoFullName),
 							$.number.eq(pr.number),
-							pr.issueId === undefined ? undefined : $.issueId.eq(pr.issueId),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(pr.issueId), (issueId) =>
+									$.issueId.eq(issueId),
+								),
+							),
 							// A merge always lands on an unmerged link; once merged, only a newer merged view does.
 							seen.state === "merged"
-								? notOlder === undefined
-									? undefined
-									: PG.or($.state.neq("merged"), notOlder)
+								? Option.getOrUndefined(
+										Option.map(Option.fromUndefinedOr(notOlder), (notOlder) =>
+											PG.or($.state.neq("merged"), notOlder),
+										),
+									)
 								: $.state.neq("merged"),
 							seen.state === "merged" ? undefined : notOlder,
 						]

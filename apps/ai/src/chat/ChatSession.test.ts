@@ -388,7 +388,10 @@ describe("ChatSession eviction recovery", () => {
 			// Every restart answers the same kickoff, so it reads the same checkpoint and clock.
 			assert.deepEqual(revived.runs[0]?.kickoff, {
 				userMessageId: "kickoff",
-				...(startedAt === undefined ? undefined : { startedAt }),
+				...Option.match(Option.fromUndefinedOr(startedAt), {
+					onNone: () => undefined,
+					onSome: (startedAt) => ({ startedAt }),
+				}),
 			})
 			state = revived.state
 		}

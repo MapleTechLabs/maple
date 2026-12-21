@@ -253,16 +253,55 @@ describe("MapleFlush.make (client)", () => {
 		const traceCall = Option.getOrThrow(
 			Arr.findFirst(calls, (call) => Str.endsWith("/v1/traces")(call.url)),
 		)
-		const spans = (traceCall.body as any).resourceSpans[0].scopeSpans[0].spans
-		expect(spans.map((span: { name: string }) => span.name)).toEqual(["after-consent"])
+		const tracePayload = Schema.decodeUnknownSync(
+			Schema.Struct({
+				resourceSpans: Schema.Array(
+					Schema.Struct({
+						scopeSpans: Schema.Array(
+							Schema.Struct({
+								spans: Schema.Array(Schema.Struct({ name: Schema.String })),
+							}),
+						),
+					}),
+				),
+			}),
+		)(traceCall.body)
+		const spans = tracePayload.resourceSpans[0]?.scopeSpans[0]?.spans ?? []
+		expect(Arr.map(spans, (span) => span.name)).toEqual(["after-consent"])
 		expect(recordTraceId).toHaveBeenCalledTimes(1)
 		const metricCall = Option.getOrThrow(
 			Arr.findFirst(calls, (call) => Str.endsWith("/v1/metrics")(call.url)),
 		)
-		const metrics = (metricCall.body as any).resourceMetrics[0].scopeMetrics[0].metrics
+		const metricPayload = Schema.decodeUnknownSync(
+			Schema.Struct({
+				resourceMetrics: Schema.Array(
+					Schema.Struct({
+						scopeMetrics: Schema.Array(
+							Schema.Struct({
+								metrics: Schema.Array(
+									Schema.Struct({
+										name: Schema.String,
+										sum: Schema.optional(
+											Schema.Struct({
+												dataPoints: Schema.Array(
+													Schema.Struct({
+														asDouble: Schema.optional(Schema.Number),
+													}),
+												),
+											}),
+										),
+									}),
+								),
+							}),
+						),
+					}),
+				),
+			}),
+		)(metricCall.body)
+		const metrics = metricPayload.resourceMetrics[0]?.scopeMetrics[0]?.metrics ?? []
 		expect(
-			metrics.find((metric: { name: string }) => metric.name === "consent_counter").sum.dataPoints[0]
-				.asDouble,
+			Option.getOrUndefined(Arr.findFirst(metrics, (metric) => metric.name === "consent_counter"))?.sum
+				?.dataPoints[0]?.asDouble,
 		).toBe(2)
 		await telemetry.dispose()
 	})

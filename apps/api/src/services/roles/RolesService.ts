@@ -798,7 +798,10 @@ const make = Effect.gen(function* () {
 		}
 		return {
 			permissions: Policy.decodeCustomPermissions(role.value.permissions),
-			...(role.value.namespaces === undefined ? undefined : { namespaces: role.value.namespaces }),
+			...Option.match(Option.fromUndefinedOr(role.value.namespaces), {
+				onNone: () => undefined,
+				onSome: (namespaces) => ({ namespaces }),
+			}),
 		} satisfies SettledMembership
 	})
 

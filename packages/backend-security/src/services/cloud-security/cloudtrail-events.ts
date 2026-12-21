@@ -78,8 +78,11 @@ const actorOf = (identity: Json | undefined): AuditTrailEvent["actor"] => {
 	const kind = textAt(identity, "type")
 	const arn = textAt(identity, "arn")
 	const issuer = objectAt(objectAt(identity, "sessionContext"), "sessionIssuer")
-	const sessionName =
-		arn === undefined ? undefined : Arr.last(Str.split(arn, "/")).pipe(Option.getOrUndefined)
+	const sessionName = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(arn), (arn) =>
+			Arr.last(Str.split(arn, "/")).pipe(Option.getOrUndefined),
+		),
+	)
 	const user = (type: AuditTrailActorType, name: string | undefined) => ({ type, id: arn, name })
 	switch (kind) {
 		case "Root":
@@ -93,7 +96,11 @@ const actorOf = (identity: Json | undefined): AuditTrailEvent["actor"] => {
 			const store = textAt(onBehalfOf, "identityStoreArn")
 			const id =
 				arn ??
-				(userId === undefined ? undefined : store === undefined ? userId : `${store}/${userId}`)
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(userId), (userId) =>
+						store === undefined ? userId : `${store}/${userId}`,
+					),
+				)
 			return { type: "user", id, name: textAt(identity, "userName") ?? userId }
 		}
 		case "FederatedUser":
@@ -179,10 +186,13 @@ export const cloudTrailAuditEvent = (
 			category: categoryOf(service, eventName),
 			outcome,
 			outcomeReason: reason,
-			target:
-				resource === undefined
-					? undefined
-					: { type: textAt(resource, "type"), id: targetName, name: targetName },
+			target: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(resource), (resource) => ({
+					type: textAt(resource, "type"),
+					id: targetName,
+					name: targetName,
+				})),
+			),
 			originIp: sourceIp !== undefined && IP.test(sourceIp) ? sourceIp : undefined,
 			userAgent,
 			raw: rawOf(record),

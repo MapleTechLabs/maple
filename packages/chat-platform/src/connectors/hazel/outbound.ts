@@ -26,6 +26,7 @@ import {
 	Number as Num,
 	Array as Arr,
 	Clock,
+	DateTime,
 	Duration,
 	Effect,
 	Option,
@@ -251,7 +252,10 @@ export const hazelOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 				const reason = reasonForStatus(response.status)
 				return yield* failed(operation, `Hazel answered ${response.status}`, {
 					status: response.status,
-					...(reason === undefined ? undefined : { reason }),
+					...Option.match(Option.fromUndefinedOr(reason), {
+						onNone: () => undefined,
+						onSome: (reason) => ({ reason }),
+					}),
 				})
 			}
 			return response
@@ -548,21 +552,21 @@ export const hazelOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 					Effect.orElseSucceed((): ReadonlyMap<string, Person> => new Map()),
 				)
 				return Arr.getSomes(
-					Arr.map(messages, (message): Option.Option<ChatHistoryMessage> => {
-						const at = Date.parse(message.createdAt)
-						if (Number.isNaN(at)) return Option.none()
-						const author = names.get(message.authorId)
-						return Option.some({
-							displayName: author?.displayName ?? "Someone",
-							isBot: author?.isBot ?? false,
-							text: replaceWith(
-								message.content,
-								MENTION,
-								(_, id = "") => `@${names.get(id)?.displayName ?? "someone"}`,
-							),
-							at,
-						})
-					}),
+					Arr.map(messages, (message): Option.Option<ChatHistoryMessage> =>
+						Option.map(DateTime.make(message.createdAt), (at) => {
+							const author = names.get(message.authorId)
+							return {
+								displayName: author?.displayName ?? "Someone",
+								isBot: author?.isBot ?? false,
+								text: replaceWith(
+									message.content,
+									MENTION,
+									(_, id = "") => `@${names.get(id)?.displayName ?? "someone"}`,
+								),
+								at: at.epochMilliseconds,
+							}
+						}),
+					),
 				)
 			}),
 
@@ -674,6 +678,11 @@ export const headerRetryAfter = (value: string | undefined, now: number): Durati
 	const trimmed = value === undefined ? "" : Str.trim(value)
 	if (trimmed === "") return DEFAULT_RETRY_AFTER
 	if (/^\d+$/u.test(trimmed)) return Duration.seconds(Number(trimmed))
-	const at = Date.parse(trimmed)
-	return Number.isNaN(at) || at <= now ? DEFAULT_RETRY_AFTER : Duration.millis(Num.subtract(at, now))
+	return Option.match(DateTime.make(trimmed), {
+		onNone: () => DEFAULT_RETRY_AFTER,
+		onSome: (at) =>
+			at.epochMilliseconds <= now
+				? DEFAULT_RETRY_AFTER
+				: Duration.millis(Num.subtract(at.epochMilliseconds, now)),
+	})
 }

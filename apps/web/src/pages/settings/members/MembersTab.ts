@@ -11,6 +11,10 @@ import {
 	InviteMember,
 	RemoveMember,
 	ResendInvitation,
+	RetryInvitations,
+	RetryMembers,
+	RetryMembersOrg,
+	RetryRoles,
 	RevokeInvitation,
 	SetMemberRole,
 	TrackMemberInvited,
@@ -64,6 +68,10 @@ const isSensitiveChange = (role: RoleEntry): boolean => role.key === "admin"
 const changeOf = ({ _tag, ...change }: PendingRoleChange) => change
 
 const update: MembersTabImpl["update"] = {
+	ClickedRetryOrg: ($) => $.run(RetryMembersOrg.make({})),
+	ClickedRetryMembers: ($) => $.run(RetryMembers.make({})),
+	ClickedRetryInvitations: ($) => $.run(RetryInvitations.make({})),
+	ClickedRetryRoles: ($) => $.run(RetryRoles.make({})),
 	ClickedLoadMoreMembers: ($) => (canLoadMore($.queries.members) ? $.loadMore("members") : $.model),
 	ClickedLoadMoreInvitations: ($) =>
 		canLoadMore($.queries.invitations) ? $.loadMore("invitations") : $.model,
@@ -221,6 +229,10 @@ export const membersTabLayers = [
 	ListMembers.layer,
 	ListInvitations.layer,
 	ListOrgRoles.layer,
+	RetryMembersOrg.layer,
+	RetryMembers.layer,
+	RetryInvitations.layer,
+	RetryRoles.layer,
 	InviteMember.layer,
 	TrackMemberInvited.layer,
 	SetMemberRole.layer,

@@ -13,32 +13,16 @@ import {
 	type GcpStatement,
 	gcpStatements,
 } from "../model/gcp/cloud-sql-signals"
-import type {
-	BucketPoint,
-	FleetRead,
-	OverviewRow,
-	Resources,
-	Statement,
-	TraceSide,
-} from "../model/gcp/data"
+import type { BucketPoint, FleetRead, OverviewRow, Resources, Statement, TraceSide } from "../model/gcp/data"
 import {
 	type GcpCloudSqlInstance,
 	gcpCloudSqlInstances,
 	gcpMatchResource,
 	gcpWorkloadTelemetry,
 } from "../model/gcp/inventory"
-import {
-	gcpDatabaseRows,
-	type GcpReplica,
-	gcpSqlEngineOf,
-	NO_GCP_SPARKS,
-} from "../model/gcp/list-model"
+import { gcpDatabaseRows, type GcpReplica, gcpSqlEngineOf, NO_GCP_SPARKS } from "../model/gcp/list-model"
 import { gcpWorkload, gcpWorkloadKeys, gcpWorkloadTone } from "../model/gcp/tabs"
-import {
-	gcpRailFacts,
-	gcpTraceGap,
-	gcpTracedErrors,
-} from "../model/gcp/workload-signals"
+import { gcpRailFacts, gcpTraceGap, gcpTracedErrors } from "../model/gcp/workload-signals"
 import type { InfraGcpResourceSearch } from "../../../route/search"
 import { type QueryPeek, resolveQueryPeek } from "./peek"
 

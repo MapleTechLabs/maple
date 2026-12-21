@@ -15,10 +15,7 @@ import { Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { shownSwitches } from "../model/feature-switches"
 import { savedPlanetscaleFeatures } from "../../infra-integrations/model/planetscale/integration/planetscale"
-import {
-	derivePlanetScaleSetup,
-	metricsAuthOf,
-} from "../../infra-integrations/model/planetscale/setup-steps"
+import { derivePlanetScaleSetup, metricsAuthOf } from "../../infra-integrations/model/planetscale/setup-steps"
 import {
 	CHANGE_LATER_NOTE,
 	connectionTabItem,

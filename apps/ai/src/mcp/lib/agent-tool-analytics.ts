@@ -3,7 +3,7 @@ import type { AgentToolSelection } from "@maple/domain/mcp-outputs"
 import { formatDurationFromMs, tableCell, truncate } from "./format"
 import { MCP_SEARCH_MAX_HOURS } from "./time"
 import * as P from "./params"
-import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str, Option } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 
 // What `get_agent_tools_overview` and `get_agent_tool_error` share: the window,
@@ -47,10 +47,19 @@ export const agentToolSelection = (
 	params: AgentToolSelectionInput,
 	tool: string | undefined,
 ): typeof AgentToolSelection.Type => ({
-	...(tool === undefined ? undefined : { tool }),
-	...(params.model === undefined ? undefined : { model: params.model }),
-	...(params.service === undefined ? undefined : { service: params.service }),
-	...(params.tool_contains === undefined ? undefined : { toolContains: params.tool_contains }),
+	...Option.match(Option.fromUndefinedOr(tool), { onNone: () => undefined, onSome: (tool) => ({ tool }) }),
+	...Option.match(Option.fromUndefinedOr(params.model), {
+		onNone: () => undefined,
+		onSome: (model) => ({ model }),
+	}),
+	...Option.match(Option.fromUndefinedOr(params.service), {
+		onNone: () => undefined,
+		onSome: (service) => ({ service }),
+	}),
+	...Option.match(Option.fromUndefinedOr(params.tool_contains), {
+		onNone: () => undefined,
+		onSome: (tool_contains) => ({ toolContains: tool_contains }),
+	}),
 })
 
 /** The selection as the request classes take it. */

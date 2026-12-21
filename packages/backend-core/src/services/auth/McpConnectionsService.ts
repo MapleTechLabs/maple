@@ -98,7 +98,11 @@ export class McpConnectionsService extends Context.Service<McpConnectionsService
 							.where(($) => [
 								$.orgId.eq(orgId),
 								viewer.seesAll ? undefined : $.userId.eq(viewer.userId),
-								familyId === undefined ? undefined : $.familyId.eq(familyId),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(familyId), (familyId) =>
+										$.familyId.eq(familyId),
+									),
+								),
 								$.revokedAt.isNull(),
 								$.expiresAt.gt(now),
 							])

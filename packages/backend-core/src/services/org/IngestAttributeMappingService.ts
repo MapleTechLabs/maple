@@ -222,10 +222,14 @@ export class IngestAttributeMappingService extends Context.Service<
 			const now = yield* Clock.currentTimeMillis
 			const updates = {
 				updatedAt: now,
-				name: request.name === undefined ? undefined : Str.trim(request.name),
+				name: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(request.name), Str.trim)),
 				sourceContext: request.sourceContext,
-				sourceKey: request.sourceKey === undefined ? undefined : Str.trim(request.sourceKey),
-				targetKey: request.targetKey === undefined ? undefined : Str.trim(request.targetKey),
+				sourceKey: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(request.sourceKey), Str.trim),
+				),
+				targetKey: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(request.targetKey), Str.trim),
+				),
 				operation: request.operation,
 				enabled: request.enabled,
 			}

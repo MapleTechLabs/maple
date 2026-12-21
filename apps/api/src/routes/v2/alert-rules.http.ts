@@ -125,7 +125,10 @@ const ruleAuditDiff = auditDiff<keyof V2AlertRuleUpdateParams & keyof V2AlertRul
 
 const toV2RuleMutationResponse = (doc: AlertRuleDocument): V2AlertRuleMutationResponse => ({
 	...toV2Rule(doc),
-	...(doc.txid !== undefined ? { txid: doc.txid } : undefined),
+	...Option.match(Option.fromUndefinedOr(doc.txid), {
+		onNone: () => undefined,
+		onSome: (txid) => ({ txid }),
+	}),
 })
 
 const toV2Check = (check: AlertCheckDocument): V2AlertCheck => ({
@@ -159,7 +162,10 @@ const toUpsertRequest = (
 					: { queryBuilderDraft: yield* decodeDraft(query_builder_draft) }
 		return new AlertRuleUpsertRequest({
 			...toCamelKeys(rest),
-			...(thresholds !== undefined ? { thresholds: Arr.map(thresholds, fromV2Threshold) } : undefined),
+			...Option.match(Option.fromUndefinedOr(thresholds), {
+				onNone: () => undefined,
+				onSome: (thresholds) => ({ thresholds: Arr.map(thresholds, fromV2Threshold) }),
+			}),
 			...draftField,
 		})
 	})
@@ -223,7 +229,10 @@ const mergeThresholds = (
 			...fitBound(only),
 			severity: patch.severity ?? only.severity,
 			value: patch.threshold ?? only.value,
-			...(patch.threshold_upper !== undefined ? { upper: patch.threshold_upper } : undefined),
+			...Option.match(Option.fromUndefinedOr(patch.threshold_upper), {
+				onNone: () => undefined,
+				onSome: (threshold_upper) => ({ upper: threshold_upper }),
+			}),
 			destinationIds: patch.destination_ids ?? only.destinationIds,
 		}),
 	)
@@ -283,9 +292,11 @@ const mergeUpsertRequest = (
 			// Only an anomaly rule has a signal scope; a patch that omits it keeps the rule's.
 			...(signalType === "anomaly"
 				? { anomalySignals: patch.anomaly_signals ?? doc.anomalySignals ?? [] }
-				: patch.anomaly_signals !== undefined
-					? { anomalySignals: patch.anomaly_signals }
-					: undefined),
+				: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(patch.anomaly_signals), (anomaly_signals) => ({
+							anomalySignals: anomaly_signals,
+						})),
+					)),
 			tags: patch.tags ?? doc.tags,
 			groupBy: patch.group_by !== undefined ? patch.group_by : doc.groupBy,
 			signalType,
@@ -339,7 +350,10 @@ const toV2PreviewResult = (preview: AlertRulePreviewResponse): V2AlertRulePrevie
 			points: Arr.map(item.points, toSnakeKeys),
 		})),
 		would_fire: Arr.map(wouldFire, toSnakeKeys),
-		...(queryTiming === undefined ? undefined : { query_timing: toSnakeKeys(queryTiming) }),
+		...Option.match(Option.fromUndefinedOr(queryTiming), {
+			onNone: () => undefined,
+			onSome: (queryTiming) => ({ query_timing: toSnakeKeys(queryTiming) }),
+		}),
 	}
 }
 
@@ -428,7 +442,10 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 						id: deleted.id,
 						object: "alert_rule" as const,
 						deleted: true as const,
-						...(deleted.txid !== undefined ? { txid: deleted.txid } : undefined),
+						...Option.match(Option.fromUndefinedOr(deleted.txid), {
+							onNone: () => undefined,
+							onSome: (txid) => ({ txid }),
+						}),
 					}
 				}),
 			)
@@ -497,12 +514,13 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 					const { cursor: _cursor, limit: _limit, ...filters } = query
 					const response = yield* readModels.listRuleChecks(tenant.orgId, params.id, {
 						...toCamelKeys(filters),
-						...(cursor !== undefined
-							? {
-									beforeTimestamp: cursor[0],
-									beforeGroupKey: cursor[1],
-								}
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({
+								beforeTimestamp: cursor[0],
+								beforeGroupKey: cursor[1],
+							}),
+						}),
 						limit: Num.increment(limit),
 						publicApi: true,
 					})

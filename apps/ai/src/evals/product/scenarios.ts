@@ -106,7 +106,10 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 		tags,
 		question,
 		facts,
-		...(golden === undefined ? undefined : { golden }),
+		...Option.match(Option.fromUndefinedOr(golden), {
+			onNone: () => undefined,
+			onSome: (golden) => ({ golden }),
+		}),
 		maxToolCalls: 6,
 	})
 

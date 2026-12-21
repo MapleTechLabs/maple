@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import type { RawSqlValidationError, TenantContext } from "@maple/domain/http"
 import type { WarehouseExecutionError } from "@maple/query-engine/execution"
 import { computeBucketSecondsForRange } from "@maple/query-engine"
@@ -48,7 +48,10 @@ export const makeRunAuditedRawSql = (warehouse: WarehouseQueryServiceApi) => {
 				input.granularitySeconds ??
 				computeBucketSecondsForRange(input.startTime, input.endTime, "rawSql"),
 			...(input.truncateAtCap === true ? { truncateAtCap: true } : undefined),
-			...(input.rowCap === undefined ? undefined : { rowCap: input.rowCap }),
+			...Option.match(Option.fromUndefinedOr(input.rowCap), {
+				onNone: () => undefined,
+				onSome: (rowCap) => ({ rowCap }),
+			}),
 			workload: "interactive",
 			context: input.context,
 		}).pipe(

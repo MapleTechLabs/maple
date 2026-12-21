@@ -4,5 +4,12 @@
  * the domain Document's branded `IsoDateTimeString`. Shared by every
  * timestamptz-bearing shape (alerts, errors).
  */
-import * as DateTime from "effect/DateTime"
-export const timestamptzParser = { timestamptz: (v: string) => DateTime.formatIso(DateTime.makeUnsafe(v)) }
+import { DateTime, Option } from "effect"
+
+export const timestamptzParser = {
+	timestamptz: (v: string) =>
+		Option.match(DateTime.make(v), {
+			onNone: () => v,
+			onSome: (dt) => DateTime.formatIso(dt),
+		}),
+}

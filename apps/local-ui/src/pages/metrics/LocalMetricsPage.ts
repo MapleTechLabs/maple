@@ -70,7 +70,12 @@ const Rail = (
 	filters: Filters,
 	activeFilterCount: number,
 ) => {
-	const summary = Option.getOrElse(AsyncResult.value(queries.summary), () => [])
+	const summaryResult = queries.summary
+	const summary = Option.getOrElse(AsyncResult.value(summaryResult), () => [])
+	const summaryFailure =
+		AsyncResult.isFailure(summaryResult) && Option.isNone(AsyncResult.value(summaryResult))
+			? Option.getOrElse(AsyncResult.error(summaryResult), () => toLoadFailure(summaryResult.cause))
+			: null
 	// A stable sort: equal counts keep the summary's order.
 	const typeFacets = Arr.sort(
 		Arr.map(summary, (row) => ({ name: row.metricType, count: row.metricCount })),
@@ -86,16 +91,23 @@ const Rail = (
 			activeFilterCount > 0 ? { onClear: LocalMetricsMessage.ClickedClearSidebarFilters() } : {},
 		),
 		...FilterSidebarBody(h, "metrics-filters", [
-			FilterSection(h, {
-				title: "Type",
-				options: typeFacets,
-				selected: filters.type ? [filters.type] : [],
-				sections: model.sections,
-				toSectionsMessage: toSections,
-				onToggle: (name) => LocalMetricsMessage.ToggledFacetOption({ param: "type", name }),
-				getOptionLabel: metricTypeLabel,
-				colorOf: (name) => METRIC_TYPE_COLORS.get(name),
-			}),
+			summaryFailure !== null
+				? ErrorState(h, {
+						failure: summaryFailure,
+						title: "Couldn't load metric types",
+						variant: "inline",
+						onRetry: LocalMetricsMessage.ClickedRefresh(),
+					})
+				: FilterSection(h, {
+						title: "Type",
+						options: typeFacets,
+						selected: filters.type ? [filters.type] : [],
+						sections: model.sections,
+						toSectionsMessage: toSections,
+						onToggle: (name) => LocalMetricsMessage.ToggledFacetOption({ param: "type", name }),
+						getOptionLabel: metricTypeLabel,
+						colorOf: (name) => METRIC_TYPE_COLORS.get(name),
+					}),
 			FilterSection(h, {
 				title: "Service",
 				options: serviceFacets,
@@ -186,8 +198,13 @@ export const LocalMetricsView = (
 	const range = rangeOf(props.context)
 	const entries = visibleEntriesOf(props, queries.list)
 	const activeFilterCount = Arr.filter([filters.service, filters.type], Boolean).length
+	const summaryResult = queries.summary
+	const summaryFailure =
+		AsyncResult.isFailure(summaryResult) && Option.isNone(AsyncResult.value(summaryResult))
+			? Option.getOrElse(AsyncResult.error(summaryResult), () => toLoadFailure(summaryResult.cause))
+			: null
 	const totalDataPoints = Arr.reduce(
-		Option.getOrElse(AsyncResult.value(queries.summary), () => []),
+		Option.getOrElse(AsyncResult.value(summaryResult), () => []),
 		0,
 		(sum, row) => Num.sum(sum, row.dataPointCount),
 	)
@@ -208,7 +225,14 @@ export const LocalMetricsView = (
 					}),
 					ToolbarStats(h, "shrink-0").children(
 						ToolbarStat(h, { value: entries.length, label: "metrics" }),
-						ToolbarStat(h, { value: totalDataPoints, label: "datapoints" }),
+						summaryFailure !== null
+							? ErrorState(h, {
+									failure: summaryFailure,
+									title: "Couldn't load datapoints",
+									variant: "quiet",
+									onRetry: LocalMetricsMessage.ClickedRefresh(),
+								})
+							: ToolbarStat(h, { value: totalDataPoints, label: "datapoints" }),
 						RefreshButton(h, {
 							isSpinning: model.isReloading,
 							hasNewData: hasNewDataSince(props.context, windowNowMs),

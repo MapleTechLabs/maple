@@ -6,7 +6,7 @@ import { PasskeysTab, passkeysTabLayers } from "./PasskeysTab"
 import { PasswordTab, passwordTabLayers } from "./PasswordTab"
 import { ProfileTab, profileTabLayers } from "./ProfileTab"
 import { SessionsTab, sessionsTabLayers } from "./SessionsTab"
-import { ReadAccountUser } from "./shared"
+import { ReadAccountUser, RetryAccountUser } from "./shared"
 import { TwoFactorTab, twoFactorTabLayers } from "./TwoFactorTab"
 
 /** The tab components the page mounts: the real ones, or seeded ones in tests and labs. */
@@ -34,6 +34,7 @@ export const ACCOUNT_TABS: AccountTabs = {
 
 export const accountTabsLayers = [
 	ReadAccountUser.layer,
+	RetryAccountUser.layer,
 	...profileTabLayers,
 	...passwordTabLayers,
 	...emailsTabLayers,

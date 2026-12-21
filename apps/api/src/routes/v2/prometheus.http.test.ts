@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId, WarehouseQueryError, WarehouseQuotaExceededError } from "@maple/domain/http"
 import { AuthorizationV2, MapleApiV2 } from "@maple/domain/http/v2"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Env } from "@maple/backend-platform/Env"
@@ -175,10 +175,16 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "prometheus-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(roles === undefined
-						? undefined
-						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: { source: "maple_cli", roles, deviceName: "laptop" },
+						}),
+					}),
 				})
 			}),
 		)
@@ -193,7 +199,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => 
 						? undefined
 						: { "content-type": "application/x-www-form-urlencoded" }),
 				},
-				...(form === undefined ? undefined : { body: form.toString() }),
+				...Option.match(Option.fromUndefinedOr(form), {
+					onNone: () => undefined,
+					onSome: (form) => ({ body: form.toString() }),
+				}),
 			}),
 			Context.empty(),
 		)

@@ -13,7 +13,7 @@ import {
 	type AnomalyIncidentSeverity,
 	type AnomalySignalType,
 } from "@maple/domain/http"
-import { Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Layer, Schema, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { fakeChatSessions } from "@maple/backend-testing/chat-sessions-fake"
@@ -153,7 +153,10 @@ const anomalyRule = (input: {
 		comparator: "gte",
 		windowMinutes: 5,
 		thresholds: input.thresholds,
-		...(input.serviceNames === undefined ? undefined : { serviceNames: input.serviceNames }),
+		...Option.match(Option.fromUndefinedOr(input.serviceNames), {
+			onNone: () => undefined,
+			onSome: (serviceNames) => ({ serviceNames }),
+		}),
 	})
 
 /** The org's state row keys, heartbeat first. */

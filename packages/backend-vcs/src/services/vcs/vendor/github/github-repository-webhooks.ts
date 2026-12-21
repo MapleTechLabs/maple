@@ -6,6 +6,7 @@ import {
 } from "@maple/domain/http"
 import { Number as N, Effect, Schema, String as Str, Array as Arr } from "effect"
 import { QUEUE_MESSAGE_LIMIT_BYTES } from "@maple/backend-vcs/VcsSyncQueue"
+import { encodePlainJson } from "@maple/backend-platform/json"
 import { timestampMs } from "@maple/backend-platform/time"
 import { GITHUB_PROVIDER as PROVIDER } from "./github-connection"
 import { finiteOrNull, githubAvatarUrl } from "./github-provider-values"
@@ -67,9 +68,6 @@ const RefEventPayload = Schema.Struct({
 const decodePush = Schema.decodeUnknownEffect(PushPayload)
 const decodeInstallationEvent = Schema.decodeUnknownEffect(InstallationPayload)
 const decodeRefEvent = Schema.decodeUnknownEffect(RefEventPayload)
-const JsonText = Schema.fromJsonString(Schema.Unknown)
-const encodeJsonSync = Schema.encodeSync(JsonText)
-const encodeJson = Schema.encodeEffect(JsonText)
 
 const installationReason = (action: string): VcsInstallationSyncReason | null => {
 	switch (action) {
@@ -98,7 +96,7 @@ const packCommits = (
 	let slice: CommitUpsertInput[] = []
 	let sliceBytes = envelopeBytes
 	for (const c of commits) {
-		const commitBytes = N.increment(Buffer.byteLength(encodeJsonSync(c))) // +1: array comma
+		const commitBytes = N.increment(Buffer.byteLength(encodePlainJson(c))) // +1: array comma
 		if (slice.length > 0 && N.sum(sliceBytes, commitBytes) > PUSH_JOB_MAX_BYTES) {
 			slices.push(slice)
 			slice = []
@@ -193,8 +191,7 @@ export const mapPush = (raw: unknown, now: number) =>
 		// job (guaranteed progress), so a lone commit bigger than the budget — a
 		// pathologically huge message, which the branch's commit backfill re-fetches
 		// in full anyway — gets its own job rather than stalling the loop.
-		// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
-		const envelopeJson = yield* encodeJson(makeJob([])).pipe(Effect.orDie)
+		const envelopeJson = encodePlainJson(makeJob([]))
 		const jobs = Arr.map(packCommits(commits, Buffer.byteLength(envelopeJson)), makeJob)
 		yield* Effect.annotateCurrentSpan({
 			"vcs.webhook.outcome": "handled",

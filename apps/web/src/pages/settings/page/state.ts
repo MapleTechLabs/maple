@@ -42,7 +42,8 @@ export const visibilityOf = (reads: SettingsReads): Visibility => {
 		grants,
 		canAccessDataPlatform: canManageWarehouse && hasByoc,
 		hasDataSources: AsyncResult.isSuccess(reads.session) && reads.session.value.hasDataSources,
-		isDataPlatformLocked: reads.requiresSession && canManageWarehouse && !hasByoc,
+		isDataPlatformLocked:
+			reads.requiresSession && canManageWarehouse && AsyncResult.isSuccess(reads.customer) && !hasByoc,
 	}
 }
 
@@ -52,6 +53,9 @@ export const isKnownMember = (reads: SettingsReads): boolean =>
 
 export const isRoleUnknown = (reads: SettingsReads): boolean =>
 	reads.requiresSession && AsyncResult.isFailure(reads.session)
+
+export const isCustomerUnknown = (reads: SettingsReads): boolean =>
+	reads.requiresSession && AsyncResult.isFailure(reads.customer)
 
 /** The skeleton: the session (Clerk), or the customer while a deep link waits on the gated tab. */
 export const isSettingsLoading = (reads: SettingsReads): boolean =>
@@ -76,7 +80,9 @@ const gatedTabReason = (reads: SettingsReads, tab: SettingsTab): string => {
 	const visibility = visibilityOf(reads)
 	if (!visibility.isClerk) return `${label} isn't available on this deployment.`
 	if (tab === "data-platform" && Policy.can(visibility.grants, "warehouse:manage"))
-		return `${label} needs the Bring your own cloud add-on.`
+		return isCustomerUnknown(reads)
+			? `Couldn't confirm your plan, so ${label} isn't available right now. Reload the page to try again.`
+			: `${label} needs the Bring your own cloud add-on.`
 	return `Your role can't view ${label}.`
 }
 
@@ -117,6 +123,7 @@ export const pageNoteOf = (reads: SettingsReads, deniedTab: SettingsTab | null):
 	// The add-on gate is the one a viewer can lift themselves, so it links to the plans.
 	const linksToPlans =
 		!roleUnknown &&
+		!isCustomerUnknown(reads) &&
 		deniedTab === "data-platform" &&
 		Policy.can(visibilityOf(reads).grants, "warehouse:manage")
 	return reason === null ? null : { reason, linksToPlans }

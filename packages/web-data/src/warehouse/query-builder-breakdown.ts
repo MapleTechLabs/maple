@@ -9,8 +9,8 @@ import {
 	decodeInput,
 	invalidWarehouseInput,
 	querySetFailure,
-	type WarehouseInvalidInputError,
-	type WarehouseUnreachableError,
+	type BackendError,
+	type WarehouseApiError,
 } from "./effect-utils"
 import { makeWarehouseExecutor } from "./query-set-executor"
 
@@ -44,10 +44,11 @@ export type QueryBuilderBreakdownInput = typeof QueryBuilderBreakdownInputSchema
  */
 const onNoData = (
 	error: QuerySetNoDataError,
-): Effect.Effect<BreakdownQuerySetResult, WarehouseInvalidInputError | WarehouseUnreachableError> =>
+	causes: ReadonlyArray<WarehouseApiError | BackendError>,
+): Effect.Effect<BreakdownQuerySetResult, WarehouseApiError | BackendError> =>
 	error.details.length === 0
 		? Effect.succeed({ rows: [], diagnostics: [] })
-		: querySetFailure("getQueryBuilderBreakdown", error.message)
+		: querySetFailure("getQueryBuilderBreakdown", error.message, causes)
 
 export function getQueryBuilderBreakdown({ data }: { data: QueryBuilderBreakdownInput }) {
 	return getQueryBuilderBreakdownEffect({ data })
@@ -70,7 +71,8 @@ const getQueryBuilderBreakdownEffect = Effect.fn("QueryEngine.getQueryBuilderBre
 		Effect.catchTags({
 			"@maple/query-engine/query-set/QuerySetInputError": (error) =>
 				invalidWarehouseInput("getQueryBuilderBreakdown", error.message),
-			"@maple/query-engine/query-set/QuerySetNoDataError": onNoData,
+			"@maple/query-engine/query-set/QuerySetNoDataError": (error) =>
+				onNoData(error, queryExecutor.recordedFailures()),
 		}),
 	)
 

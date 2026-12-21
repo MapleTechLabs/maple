@@ -64,7 +64,10 @@ export const toSourceMapStorageError = (error: DatabaseError | ObjectStoreError)
 	const cause = describeCause(error.cause)
 	return new SourceMapStorageError({
 		message: error.message,
-		...(cause === undefined ? undefined : { cause }),
+		...Option.match(Option.fromUndefinedOr(cause), {
+			onNone: () => undefined,
+			onSome: (cause) => ({ cause }),
+		}),
 	})
 }
 

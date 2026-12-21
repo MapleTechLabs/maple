@@ -13,7 +13,7 @@ import type {
 	V2MaintenanceSchedule,
 } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateOffsetQuery, timestamp, V2ParameterInvalid } from "@maple/domain/http/v2"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Schema, Option } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
@@ -156,8 +156,14 @@ export const HttpV2AlertMaintenanceWindowsLive = HttpApiBuilder.group(
 							params.id,
 							new AlertMaintenanceWindowUpdateRequest({
 								...toCamelKeys(rest),
-								...(matchers === undefined ? undefined : { matchers: toMatchers(matchers) }),
-								...(schedule === undefined ? undefined : { schedule }),
+								...Option.match(Option.fromUndefinedOr(matchers), {
+									onNone: () => undefined,
+									onSome: (matchers) => ({ matchers: toMatchers(matchers) }),
+								}),
+								...Option.match(Option.fromUndefinedOr(schedule), {
+									onNone: () => undefined,
+									onSome: (schedule) => ({ schedule }),
+								}),
 							}),
 						)
 						yield* recordHttpAudit("alert_maintenance_window.updated", {

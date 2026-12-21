@@ -15,19 +15,25 @@ export const RunElkLayout = Command.make(
 	{ args: { signature: Schema.String, graph: EffectiveGraphSchema, previous: Schema.Option(Positions) } },
 	({ signature, graph, previous }) =>
 		Effect.tryPromise({
-			try: () =>
-				import("../../service-map/graph/service-map-elk").then((elk) =>
-					elk.layoutServiceMapWithElk(
+			try: () => import("../../service-map/graph/service-map-elk"),
+			catch: (cause) => new ElkLayoutError({ message: "The ELK layout failed", cause }),
+		}).pipe(
+			Effect.flatMap((elk) =>
+				elk
+					.layoutServiceMapWithElk(
 						[...graph.nodes],
 						[...graph.edges],
 						{ ...DEFAULT_LAYOUT_CONFIG },
 						Option.getOrUndefined(
 							Option.map(previous, (positions) => new Map(Rec.toEntries(positions))),
 						),
+					)
+					.pipe(
+						Effect.mapError(
+							(cause) => new ElkLayoutError({ message: "The ELK layout failed", cause }),
+						),
 					),
-				),
-			catch: (cause) => new ElkLayoutError({ message: "The ELK layout failed", cause }),
-		}).pipe(
+			),
 			Effect.map((result) =>
 				Message.SucceededElkLayout({ signature, positions: Rec.fromEntries(result.positions) }),
 			),

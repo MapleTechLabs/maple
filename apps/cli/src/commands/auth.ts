@@ -152,15 +152,18 @@ const revokeManagedToken = (apiUrl: string, token: string) =>
 		headers: { authorization: `Bearer ${token}` },
 	}).pipe(Effect.asVoid)
 
-const openBrowser = (url: string) =>
-	Effect.tryPromise({
-		try: async () => {
-			const command = process.platform === "darwin" ? ["open", url] : ["xdg-open", url]
-			const child = Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" })
-			if ((await child.exited) !== 0) throw new Error("browser launcher exited unsuccessfully")
-		},
-		catch: () => new CliAuthError({ message: "Could not open a browser" }),
-	})
+const openBrowser = (url: string) => {
+	const command = process.platform === "darwin" ? ["open", url] : ["xdg-open", url]
+	const fail = () => new CliAuthError({ message: "Could not open a browser" })
+	return Effect.try({
+		try: () => Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+		catch: fail,
+	}).pipe(
+		Effect.flatMap((child) => Effect.tryPromise({ try: () => child.exited, catch: fail })),
+		Effect.filterOrFail((code) => code === 0, fail),
+		Effect.asVoid,
+	)
+}
 
 const saveCredential = (apiUrl: string, token: string, session: Session, managed: boolean) =>
 	Effect.gen(function* () {
@@ -454,7 +457,10 @@ export const whoami = Command.make("whoami", {}).pipe(
 					mode: "none",
 					defaultMode,
 					message: resolved.message,
-					...(resolved.hint === undefined ? undefined : { hint: resolved.hint }),
+					...Option.match(Option.fromUndefinedOr(resolved.hint), {
+						onNone: () => undefined,
+						onSome: (hint) => ({ hint }),
+					}),
 				})
 				return
 			}

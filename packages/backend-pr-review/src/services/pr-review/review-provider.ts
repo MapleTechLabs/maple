@@ -14,7 +14,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviews } from "@maple/db/tables"
 import { Array as Arr, Cause, Effect, Exit, Option, Result, String as Str } from "effect"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import type { VcsProviderRegistry } from "@maple/backend-vcs/VcsProviderRegistry"
 import type { makeRepoUpstream } from "./repo-upstream"
 import { threadForFinding } from "./findings"
@@ -184,14 +184,14 @@ export const makeReviewProvider = (
 					body: () => renderWithdrawalFailure(reason),
 				})
 				.pipe(
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logError("[PrReview] could not say that the approval was not withdrawn").pipe(
 							Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
 						),
 					),
 				)
 		}).pipe(
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logError("[PrReview] could not withdraw the review's approval").pipe(
 					Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
 				),
@@ -217,7 +217,7 @@ export const makeReviewProvider = (
 				pausedCheckFor(headSha, limit, provider.reviewerMention, outsideAuthor),
 			)
 		}).pipe(
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("[PrReview] could not post the paused check").pipe(
 					Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
 				),
@@ -415,7 +415,7 @@ export const makeReviewProvider = (
 							body: () => explained.summaryComment.body,
 						})
 						.pipe(
-							Effect.catchCause((cause) =>
+							Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 								Effect.logWarning(
 									"[PrReview] could not say why the approval was refused",
 								).pipe(
@@ -473,7 +473,7 @@ export const makeReviewProvider = (
 						keep: publication.summaryComment.marker,
 					})
 					.pipe(
-						Effect.catchCause((cause) =>
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 							Effect.logWarning("[PrReview] could not hide earlier review comments").pipe(
 								Effect.annotateLogs({
 									orgId,
@@ -506,7 +506,7 @@ export const makeReviewProvider = (
 						reply: `Fixed in \`${Str.slice(0, 7)(review.headSha)}\`.`,
 					})
 					.pipe(
-						Effect.catchCause((cause) =>
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 							Effect.logWarning("[PrReview] could not resolve a fixed finding's thread").pipe(
 								Effect.annotateLogs({
 									orgId,

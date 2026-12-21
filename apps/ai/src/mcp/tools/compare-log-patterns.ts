@@ -130,25 +130,32 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 				timeRange: { start: w.timeRange.startTime, end: w.timeRange.endTime },
 				totalLogs: w.totalLogs,
 				sampled: w.sampled,
-				...(w.sampleCoverage === undefined
-					? undefined
-					: {
-							sampleCoverage: {
-								start: w.sampleCoverage.startTime,
-								end: w.sampleCoverage.endTime,
-							},
-						}),
+				...Option.match(Option.fromUndefinedOr(w.sampleCoverage), {
+					onNone: () => undefined,
+					onSome: (sampleCoverage) => ({
+						sampleCoverage: {
+							start: sampleCoverage.startTime,
+							end: sampleCoverage.endTime,
+						},
+					}),
+				}),
 			})
 			return {
 				before: window(result.before),
 				after: window(result.after),
-				...(deploy === undefined ? undefined : { deploy }),
+				...Option.match(Option.fromUndefinedOr(deploy), {
+					onNone: () => undefined,
+					onSome: (deploy) => ({ deploy }),
+				}),
 				sampleSize: result.sampleSize,
 				patterns: result.patterns,
 				changed: result.changed,
 				unchanged: result.unchanged,
 				filters: resolved.filters,
-				...(environment === undefined ? undefined : { environment }),
+				...Option.match(Option.fromUndefinedOr(environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 				...(trimmed.length === 0 ? undefined : { trimmed }),
 			}
 		}),
@@ -162,9 +169,13 @@ const renderComparison = (output: Output) => {
 	const scope: ReadonlyArray<readonly [string, string | undefined]> = [
 		[
 			"Deploy",
-			output.deploy === undefined
-				? undefined
-				: `${output.deploy.service} ${output.deploy.serviceVersion ?? Str.slice(0, 7)(output.deploy.commitSha)} in ${output.deploy.environment}, first seen ${output.deploy.firstSeen}`,
+			Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(output.deploy),
+					(deploy) =>
+						`${deploy.service} ${deploy.serviceVersion ?? Str.slice(0, 7)(deploy.commitSha)} in ${deploy.environment}, first seen ${deploy.firstSeen}`,
+				),
+			),
 		],
 		["Before", w(output.before)],
 		["After", w(output.after)],

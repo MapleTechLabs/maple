@@ -1,9 +1,6 @@
 import { Array as Arr, Record as Rec, Schema } from "effect"
 import { createOrgFixturePage } from "../../pages/onboarding/create-org/fixtures"
-import {
-	type QuickStartFixture,
-	quickStartFixturePage,
-} from "../../pages/onboarding/quick-start/fixtures"
+import { type QuickStartFixture, quickStartFixturePage } from "../../pages/onboarding/quick-start/fixtures"
 import type { QuickStartProps } from "../../pages/onboarding/quick-start/model"
 import {
 	DEFAULT_QUICK_START_STATE,

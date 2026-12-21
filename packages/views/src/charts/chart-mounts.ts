@@ -1,6 +1,7 @@
 import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { Message } from "./chart"
 import type { ChartBounds } from "@tanstack/charts"
+import { LoadFailure, toLoadFailure } from "../data/load-failure"
 import type { ChartHost, CreateChartHost, TimeAxis, ValueAxis } from "./chart-host-base"
 import { CHART_LABEL_ATTRIBUTE, CHART_SPEC_ATTRIBUTE, decodeChartSpec } from "./chart-spec"
 import { encodePlotTimeAxis, PLOT_TIME_AXIS_ATTRIBUTE } from "./plot-time-axis"
@@ -27,7 +28,13 @@ export type ChartMountMessage = typeof ChartMountMessage.Type
 export class ChartMountError extends Schema.TaggedError<ChartMountError>()("@maple/web/ChartMountError", {
 	message: Schema.String,
 	cause: Schema.Defect(),
+	failure: Schema.optionalKey(LoadFailure),
 }) {}
+
+const toChartMountError = (cause: unknown): ChartMountError => {
+	const failure = toLoadFailure(cause)
+	return new ChartMountError({ message: failure.message, cause, failure })
+}
 
 const failed = (reason: string) => Message.FailedMountChart({ reason })
 
@@ -86,7 +93,7 @@ export const chartHostStream = (
 		Effect.acquireRelease(
 			Effect.tryPromise({
 				try: maybeLoad.value,
-				catch: (cause) => new ChartMountError({ message: String(cause), cause }),
+				catch: toChartMountError,
 			}).pipe(
 				Effect.flatMap(({ createChartHost }) =>
 					Effect.try({
@@ -264,7 +271,7 @@ export const chartHostStream = (
 								state.chart.destroy()
 							}
 						},
-						catch: (cause) => new ChartMountError({ message: String(cause), cause }),
+						catch: toChartMountError,
 					}),
 				),
 				Effect.catch((error) =>

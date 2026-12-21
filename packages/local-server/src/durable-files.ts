@@ -53,7 +53,7 @@ const refuse = (path: string, message: string): Effect.Effect<never, DurableFile
 	Effect.fail(new DurableFileError({ path, message, cause: undefined }))
 
 const runFault = (path: string, hook: (() => void | Promise<void>) | undefined) =>
-	hook === undefined ? Effect.void : attempt(path, async () => hook())
+	hook === undefined ? Effect.void : attempt(path, () => Promise.resolve(hook()))
 
 // APFS and the target Linux filesystems support directory fsync. Keep the
 // fallback deliberately narrow for filesystems that explicitly report that
@@ -99,11 +99,9 @@ export const ensurePrivateDirectory = (
 	)
 
 const isWritableDirectory = (path: string): Effect.Effect<boolean> =>
-	Effect.promise(() =>
-		access(path, constants.W_OK | constants.X_OK).then(
-			() => true,
-			() => false,
-		),
+	attempt(path, () => access(path, constants.W_OK | constants.X_OK)).pipe(
+		Effect.as(true),
+		Effect.orElseSucceed(() => false),
 	)
 
 const warnedDirectories = new Set<string>()
@@ -128,11 +126,11 @@ export const ensureParentDirectory = (path: string): Effect.Effect<void, Durable
 /** Succeeds with whether the directory already existed. */
 const ensureRealDirectory = (path: string): Effect.Effect<boolean, DurableFileError> =>
 	Effect.gen(function* () {
-		const before = yield* attempt(path, () =>
-			lstat(path).catch((error: unknown) => {
-				if (errnoCode(error) === "ENOENT") return null
-				return Promise.reject(error)
-			}),
+		const before = yield* attempt(path, () => lstat(path)).pipe(
+			Effect.catchIf(
+				(error) => errnoCode(error.cause) === "ENOENT",
+				() => Effect.succeed(null),
+			),
 		)
 		if (before?.isSymbolicLink()) return yield* refuse(path, `refusing symlink directory: ${path}`)
 		if (before && !before.isDirectory())
@@ -146,10 +144,10 @@ const ensureRealDirectory = (path: string): Effect.Effect<boolean, DurableFileEr
 	})
 
 const closeQuietly = (handle: FileHandle): Effect.Effect<void> =>
-	Effect.promise(() => handle.close().catch(() => undefined))
+	attempt("", () => handle.close()).pipe(Effect.ignore)
 
 const removeQuietly = (path: string): Effect.Effect<void> =>
-	Effect.promise(() => rm(path, { force: true }).catch(() => undefined))
+	attempt(path, () => rm(path, { force: true })).pipe(Effect.ignore)
 
 export const syncDirectory = (
 	path: string,

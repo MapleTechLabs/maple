@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Schema, String as Str, Option } from "effect"
 import { gcpSetupPlan, type GcpSetupPlanInput } from "@maple/domain/gcp"
 import { GcpConnectorId, GcpProjectId, GcpResourceNumber } from "@maple/primitives"
 import { renderGcpAlchemy } from "./alchemy"
@@ -31,7 +31,9 @@ const plan = (overrides: Partial<GcpSetupPlanInput> = {}) => gcpSetupPlan({ ...i
 /** A value as HCL or TypeScript reads a string literal without templates: JSON's escapes. */
 const literal = (rendered: string | null, pattern: string) => {
 	const value = new RegExp(pattern, "m").exec(rendered ?? "")?.[1]
-	return value === undefined ? undefined : (JSON.parse(value) as unknown)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) => JSON.parse(value) as unknown),
+	)
 }
 
 it("renderGcpTerraform", () => {

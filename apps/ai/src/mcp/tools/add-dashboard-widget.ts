@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, Option } from "effect"
 import {
 	MCP_PANEL_TYPES,
 	MCP_VISUALIZATIONS,
@@ -37,8 +37,14 @@ const TOOL = "add_dashboard_widget"
 const invalid = (message: string, example?: string, parameter?: string) =>
 	new McpInvalidInputError({
 		message,
-		...(example === undefined ? undefined : { example }),
-		...(parameter === undefined ? undefined : { parameter }),
+		...Option.match(Option.fromUndefinedOr(example), {
+			onNone: () => undefined,
+			onSome: (example) => ({ example }),
+		}),
+		...Option.match(Option.fromUndefinedOr(parameter), {
+			onNone: () => undefined,
+			onSome: (parameter) => ({ parameter }),
+		}),
 	})
 
 export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
@@ -182,9 +188,10 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 					visualization: panel.visualization,
 					sql,
 					displayType,
-					...(granularity_seconds === undefined
-						? undefined
-						: { granularitySeconds: granularity_seconds }),
+					...Option.match(Option.fromUndefinedOr(granularity_seconds), {
+						onNone: () => undefined,
+						onSome: (granularity_seconds) => ({ granularitySeconds: granularity_seconds }),
+					}),
 				})
 			} else if (funnelDefinition !== undefined && !data_source_json) {
 				if (panel.visualization !== "funnel") {
@@ -319,16 +326,17 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 				...(validation.ran ? { validation } : undefined),
 				panelType: panel.panelType,
 				visualization: panel.visualization,
-				...(added === undefined
-					? undefined
-					: {
-							layout: {
-								x: added.layout.x,
-								y: added.layout.y,
-								w: added.layout.w,
-								h: added.layout.h,
-							},
-						}),
+				...Option.match(Option.fromUndefinedOr(added), {
+					onNone: () => undefined,
+					onSome: (added) => ({
+						layout: {
+							x: added.layout.x,
+							y: added.layout.y,
+							w: added.layout.w,
+							h: added.layout.h,
+						},
+					}),
+				}),
 				...(timeRange ? { widgetTimeRange: timeRange } : undefined),
 				renderWarnings: [...renderIssues.warnings],
 			}
@@ -348,15 +356,22 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 						["Panel type", `${output.panelType} (visualization: ${output.visualization})`],
 						[
 							"Time range",
-							pinned === undefined
-								? undefined
-								: `pinned to ${pinned.type === "relative" ? `last ${pinned.value}` : `${pinned.startTime} to ${pinned.endTime}`} (not the dashboard's)`,
+							Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(pinned),
+									(pinned) =>
+										`pinned to ${pinned.type === "relative" ? `last ${pinned.value}` : `${pinned.startTime} to ${pinned.endTime}`} (not the dashboard's)`,
+								),
+							),
 						],
 						[
 							"Layout",
-							output.layout === undefined
-								? undefined
-								: `x=${output.layout.x} y=${output.layout.y} w=${output.layout.w} h=${output.layout.h}`,
+							Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(output.layout),
+									(layout) => `x=${layout.x} y=${layout.y} w=${layout.w} h=${layout.h}`,
+								),
+							),
 						],
 						["Total widgets", output.dashboard.widgetCount],
 					]),

@@ -3,19 +3,10 @@ import { StatusPageCleanups, StatusPageCustomDomains, StatusPages } from "@maple
 import type { StatusPageCleanupRow } from "@maple/db/tables"
 import type { StatusPageId } from "@maple/primitives"
 import { statusPageAddress } from "@maple/domain/status-page"
-import {
-	Number as Num,
-	Clock,
-	Context,
-	Effect,
-	Layer,
-	Result,
-	Schema,
-	Array as Arr,
-	String as Str,
-} from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Result, Array as Arr, String as Str } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
+import { encodePlainJson } from "@maple/backend-platform/json"
 import { CloudflareCustomHostnames, type CustomHostnamesApiError } from "./CloudflareCustomHostnames"
 import {
 	CLEANUP_DELETE_LEASE_MS,
@@ -71,10 +62,6 @@ export interface StatusPagePublisherApi {
 		nowMs: number,
 	) => Effect.Effect<void, StatusPagePublishDbError | StatusPageStoreError>
 }
-
-const encodeJson = (value: unknown) =>
-	// oxlint-disable-next-line maple/no-effect-or-die -- encoding a built snapshot cannot fail
-	Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(value).pipe(Effect.orDie)
 
 const toHex = (buffer: ArrayBuffer) =>
 	Arr.join(
@@ -195,7 +182,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 				// The read revision, not the build's: a bump during the build republishes next sweep.
 				const revision = current.revision
 				// What a visitor sees: a bump or a stale republish with no visible change writes nothing.
-				const contentJson = yield* encodeJson({ ...snapshot, generatedAt: 0, revision: 0 })
+				const contentJson = encodePlainJson({ ...snapshot, generatedAt: 0, revision: 0 })
 				const hash = yield* sha256Hex(contentJson)
 				const written = hash !== current.publishedHash
 				// An active custom domain routes here too; the snapshot carries it, so its hash covers it.
@@ -205,7 +192,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					hostnames: customDomain === null ? [] : [customDomain],
 				}
 				if (written) {
-					const snapshotJson = yield* encodeJson(snapshot)
+					const snapshotJson = encodePlainJson(snapshot)
 					yield* store.putSnapshot(pageId, snapshotJson).pipe(
 						Effect.andThen(store.putRoutes(pageId, routes)),
 						Effect.catch((error) => recordFailure(pageId, nowMs, error)),
@@ -268,24 +255,13 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					if (still === undefined) {
 						// Deleted mid-publish, maybe after its cleanup drained: take back what we wrote.
 						if (written)
-							yield* cleanEdge(
-								{
-									orgId: current.orgId,
-									pageId,
-									slug: snapshot.page.slug,
-									deleteSnapshot: true,
-									hostname: customDomain,
-									cloudflareHostnameId: null,
-									cloudflareRouteId: null,
-								},
-								nowMs,
-							).pipe(
-								Effect.catchTag(
-									"@maple/backend/status-pages/CustomHostnamesApiError",
-									// oxlint-disable-next-line maple/no-effect-die -- no Cloudflare ids, so no Cloudflare call is made
-									Effect.die,
-								),
-							)
+							yield* cleanEdgeSnapshot({
+								orgId: current.orgId,
+								pageId,
+								slug: snapshot.page.slug,
+								deleteSnapshot: true,
+								hostname: customDomain,
+							})
 						return yield* new StatusPageGoneError({
 							message: `Status page ${pageId} not found`,
 							pageId,
@@ -315,58 +291,86 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 				yield* store.retireSnapshot(pageId)
 			})
 
-			/**
-			 * Removes one cleanup's edge data; a slug or hostname another live page now uses is left alone.
-			 * A page that still exists keeps its snapshot: its delete never committed (an org purge that
-			 * failed later on). Returns false when another worker still holds an active Cloudflare delete lease.
-			 */
-			const cleanEdge = (
-				row: Pick<
-					StatusPageCleanupRow,
-					| "orgId"
-					| "pageId"
-					| "slug"
-					| "deleteSnapshot"
-					| "hostname"
-					| "cloudflareHostnameId"
-					| "cloudflareRouteId"
-				> & { readonly id?: string | undefined },
-				nowMs: number,
-			) =>
+			const cleanSlugRoutes = (row: Pick<StatusPageCleanupRow, "orgId" | "pageId" | "slug">) =>
 				Effect.gen(function* () {
-					const alive = yield* dbExecute((db) =>
+					if (row.slug === null) return
+					const slug = row.slug
+					const owners = yield* dbExecute((db) =>
 						db.run(
 							PG.from(StatusPages)
 								.select(($) => ({ id: $.id }))
-								.where(($) => [$.id.eq(row.pageId)])
+								.where(($) => [$.orgId.eq(row.orgId), $.slug.eq(slug)])
 								.limit(1),
 						),
 					)
-					if (row.slug !== null) {
-						const slug = row.slug
-						const owners = yield* dbExecute((db) =>
-							db.run(
-								PG.from(StatusPages)
-									.select(($) => ({ id: $.id }))
-									.where(($) => [$.orgId.eq(row.orgId), $.slug.eq(slug)])
-									.limit(1),
-							),
-						)
-						const address = yield* statusPageAddress(row.orgId, slug)
-						const routedTo = yield* store.readSlugRoute(address)
-						const slugIsOurs =
-							owners.length === 0 && (routedTo === null || routedTo === row.pageId)
-						if (slugIsOurs) yield* store.deleteRoutes({ address, hostnames: [] })
-						// The bare-slug route of a page published before slugs were per org; nothing writes those now.
-						const legacyTo = yield* store.readSlugRoute(slug)
-						if (legacyTo === row.pageId)
-							yield* store.deleteRoutes({ address: slug, hostnames: [] })
+					const address = yield* statusPageAddress(row.orgId, slug)
+					const routedTo = yield* store.readSlugRoute(address)
+					const slugIsOurs = owners.length === 0 && (routedTo === null || routedTo === row.pageId)
+					if (slugIsOurs) yield* store.deleteRoutes({ address, hostnames: [] })
+					// The bare-slug route of a page published before slugs were per org; nothing writes those now.
+					const legacyTo = yield* store.readSlugRoute(slug)
+					if (legacyTo === row.pageId) yield* store.deleteRoutes({ address: slug, hostnames: [] })
+				})
+
+			const cleanHostRoute = (pageId: StatusPageId, hostname: string) =>
+				Effect.gen(function* () {
+					const [claimed] = yield* dbExecute((db) =>
+						db.run(
+							PG.from(StatusPageCustomDomains)
+								.select(($) => ({ pageId: $.pageId }))
+								.where(($) => [$.hostname.eq(hostname)])
+								.limit(1),
+						),
+					)
+					// A route at the page claiming the hostname stays, even when that is the removed page
+					// itself (removed and added back before this drained); one still at a page that let the
+					// hostname go is dropped, so it never serves on a hostname another page is claiming.
+					const routedTo = yield* store.readHostRoute(hostname)
+					if (routedTo !== claimed?.pageId && (routedTo === null || routedTo === pageId)) {
+						yield* store.deleteHostRoute(hostname)
 					}
+				})
+
+			const isPageAlive = (pageId: StatusPageId) =>
+				dbExecute((db) =>
+					db.run(
+						PG.from(StatusPages)
+							.select(($) => ({ id: $.id }))
+							.where(($) => [$.id.eq(pageId)])
+							.limit(1),
+					),
+				).pipe(Effect.map((rows) => rows.length > 0))
+
+			/**
+			 * Removes edge snapshot and KV routes only (no Cloudflare API calls, so no
+			 * `CustomHostnamesApiError` in the error channel). Used when rolling back a
+			 * mid-publish delete.
+			 */
+			const cleanEdgeSnapshot = (
+				row: Pick<StatusPageCleanupRow, "orgId" | "pageId" | "slug" | "deleteSnapshot" | "hostname">,
+			) =>
+				Effect.gen(function* () {
+					const alive = yield* isPageAlive(row.pageId)
+					yield* cleanSlugRoutes(row)
+					if (row.hostname !== null) yield* cleanHostRoute(row.pageId, row.hostname)
+					if (row.deleteSnapshot && !alive) yield* store.deletePage(row.pageId)
+				})
+
+			/**
+			 * Removes one cleanup row's edge data and Cloudflare custom hostname/route resources; a
+			 * slug or hostname another live page now uses is left alone. A page that still exists keeps
+			 * its snapshot: its delete never committed (an org purge that failed later on). Returns
+			 * false when another worker still holds an active Cloudflare delete lease.
+			 */
+			const cleanEdgeCloudflare = (row: StatusPageCleanupRow, nowMs: number) =>
+				Effect.gen(function* () {
+					const alive = yield* isPageAlive(row.pageId)
+					yield* cleanSlugRoutes(row)
 					let completed = true
 					if (row.hostname !== null) {
 						completed = yield* cleanCustomDomain({ ...row, hostname: row.hostname }, nowMs)
 					}
-					if (row.deleteSnapshot && alive.length === 0) yield* store.deletePage(row.pageId)
+					if (row.deleteSnapshot && !alive) yield* store.deletePage(row.pageId)
 					return completed
 				})
 
@@ -378,7 +382,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 			 */
 			const cleanCustomDomain = Effect.fn("StatusPagePublisher.cleanCustomDomain")(function* (
 				row: {
-					readonly id?: string | undefined
+					readonly id: string
 					readonly pageId: StatusPageId
 					readonly hostname: string
 					readonly cloudflareHostnameId: string | null
@@ -391,82 +395,76 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 				// and a crash/interrupt before deletion completes never loses the IDs.
 				const cleanupId = row.id
 				const leaseUntilMs = Num.sum(nowMs, CLEANUP_DELETE_LEASE_MS)
-				const { routePlan, hostnamePlan } =
-					cleanupId === undefined
-						? { routePlan: NONE_PLAN, hostnamePlan: NONE_PLAN }
-						: yield* dbExecute((db) =>
-								db.transaction(
-									Effect.gen(function* () {
-										const [fresh] = yield* db.run(
-											PG.from(StatusPageCleanups)
-												.select(($) => ({
-													cloudflareHostnameId: $.cloudflareHostnameId,
-													cloudflareRouteId: $.cloudflareRouteId,
-												}))
-												.where(($) => [$.id.eq(cleanupId)])
-												.limit(1)
-												.forUpdate(),
-										)
-										if (fresh === undefined) {
-											return { routePlan: NONE_PLAN, hostnamePlan: NONE_PLAN }
-										}
-										const [claimed] = yield* db.run(
-											PG.from(StatusPageCustomDomains)
-												.select(($) => ({
-													cloudflareHostnameId: $.cloudflareHostnameId,
-													cloudflareRouteId: $.cloudflareRouteId,
-												}))
-												.where(($) => [$.hostname.eq(row.hostname)])
-												.limit(1),
-										)
-										const route = planCleanupColumn(
-											fresh.cloudflareRouteId,
-											claimed?.cloudflareRouteId ?? null,
-											nowMs,
-											leaseUntilMs,
-										)
-										const hostname = planCleanupColumn(
-											fresh.cloudflareHostnameId,
-											claimed?.cloudflareHostnameId ?? null,
-											nowMs,
-											leaseUntilMs,
-										)
-										if (
-											route.action === "delete" ||
-											route.action === "claimed" ||
-											hostname.action === "delete" ||
-											hostname.action === "claimed"
-										) {
-											const nextRouteId =
-												route.action === "delete"
-													? route.lease
-													: route.action === "claimed"
-														? null
-														: fresh.cloudflareRouteId
-											const nextHostnameId =
-												hostname.action === "delete"
-													? hostname.lease
-													: hostname.action === "claimed"
-														? null
-														: fresh.cloudflareHostnameId
-											yield* db.run(
-												PG.update(StatusPageCleanups)
-													.set({
-														cloudflareRouteId: nextRouteId,
-														cloudflareHostnameId: nextHostnameId,
-													})
-													.where(($) => [$.id.eq(cleanupId)]),
-											)
-										}
-										return { routePlan: route, hostnamePlan: hostname }
-									}),
-								),
+				const { routePlan, hostnamePlan } = yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const [fresh] = yield* db.run(
+								PG.from(StatusPageCleanups)
+									.select(($) => ({
+										cloudflareHostnameId: $.cloudflareHostnameId,
+										cloudflareRouteId: $.cloudflareRouteId,
+									}))
+									.where(($) => [$.id.eq(cleanupId)])
+									.limit(1)
+									.forUpdate(),
 							)
+							if (fresh === undefined) {
+								return { routePlan: NONE_PLAN, hostnamePlan: NONE_PLAN }
+							}
+							const [claimed] = yield* db.run(
+								PG.from(StatusPageCustomDomains)
+									.select(($) => ({
+										cloudflareHostnameId: $.cloudflareHostnameId,
+										cloudflareRouteId: $.cloudflareRouteId,
+									}))
+									.where(($) => [$.hostname.eq(row.hostname)])
+									.limit(1),
+							)
+							const route = planCleanupColumn(
+								fresh.cloudflareRouteId,
+								claimed?.cloudflareRouteId ?? null,
+								nowMs,
+								leaseUntilMs,
+							)
+							const hostname = planCleanupColumn(
+								fresh.cloudflareHostnameId,
+								claimed?.cloudflareHostnameId ?? null,
+								nowMs,
+								leaseUntilMs,
+							)
+							if (
+								route.action === "delete" ||
+								route.action === "claimed" ||
+								hostname.action === "delete" ||
+								hostname.action === "claimed"
+							) {
+								const nextRouteId =
+									route.action === "delete"
+										? route.lease
+										: route.action === "claimed"
+											? null
+											: fresh.cloudflareRouteId
+								const nextHostnameId =
+									hostname.action === "delete"
+										? hostname.lease
+										: hostname.action === "claimed"
+											? null
+											: fresh.cloudflareHostnameId
+								yield* db.run(
+									PG.update(StatusPageCleanups)
+										.set({
+											cloudflareRouteId: nextRouteId,
+											cloudflareHostnameId: nextHostnameId,
+										})
+										.where(($) => [$.id.eq(cleanupId)]),
+								)
+							}
+							return { routePlan: route, hostnamePlan: hostname }
+						}),
+					),
+				)
 				const stillPending = routePlan.action === "busy" || hostnamePlan.action === "busy"
-				if (
-					cleanupId !== undefined &&
-					(routePlan.action === "delete" || hostnamePlan.action === "delete")
-				) {
+				if (routePlan.action === "delete" || hostnamePlan.action === "delete") {
 					const [routeResult, hostnameResult] = yield* Effect.all(
 						[
 							routePlan.action === "delete"
@@ -538,35 +536,11 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 						).pipe(Effect.annotateLogs({ "maple.status_page.custom_domain": row.hostname }))
 					}
 					if (stillPending) return false
-					const [claimed] = yield* dbExecute((db) =>
-						db.run(
-							PG.from(StatusPageCustomDomains)
-								.select(($) => ({ pageId: $.pageId }))
-								.where(($) => [$.hostname.eq(row.hostname)])
-								.limit(1),
-						),
-					)
-					const routedTo = yield* store.readHostRoute(row.hostname)
-					if (routedTo !== claimed?.pageId && (routedTo === null || routedTo === row.pageId)) {
-						yield* store.deleteHostRoute(row.hostname)
-					}
+					yield* cleanHostRoute(row.pageId, row.hostname)
 					return !notConfigured
 				}
 				if (stillPending) return false
-				const [claimed] = yield* dbExecute((db) =>
-					db.run(
-						PG.from(StatusPageCustomDomains)
-							.select(($) => ({ pageId: $.pageId }))
-							.where(($) => [$.hostname.eq(row.hostname)])
-							.limit(1),
-					),
-				)
-				// A route at the page claiming the hostname stays, even when that is the removed page
-				// itself (removed and added back before this drained); one still at a page that let the
-				// hostname go is dropped, so it never serves on a hostname another page is claiming.
-				const routedTo = yield* store.readHostRoute(row.hostname)
-				if (routedTo === claimed?.pageId) return true
-				if (routedTo === null || routedTo === row.pageId) yield* store.deleteHostRoute(row.hostname)
+				yield* cleanHostRoute(row.pageId, row.hostname)
 				return true
 			})
 
@@ -599,7 +573,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					)
 					// In order: a rename's slug cleanup lands before a later delete of the same page.
 					const outcomes = yield* Effect.forEach(rows, (row) =>
-						cleanEdge(row, nowMs).pipe(
+						cleanEdgeCloudflare(row, nowMs).pipe(
 							Effect.flatMap((completed) =>
 								completed
 									? dbExecute((db) =>

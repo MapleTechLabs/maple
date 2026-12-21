@@ -42,6 +42,7 @@ import {
 	ReadFrame,
 	ReadReloadClock,
 	ReadShareClock,
+	RetryShareLink,
 	WaitFlushFrame,
 } from "./messages"
 import { EmbedShell, ErrorCard, NotEmbeddableCard, ShareBody, ShareSkeleton, Shell } from "./view"
@@ -135,6 +136,7 @@ const impl = {
 		ClickedSectionTab: ($, { sectionId, tabId }) =>
 			$.evolve({ sectionView: (view) => localSectionView(withActiveTab(view, sectionId, tabId)) }),
 		ClickedSignIn: ($) => $.run(GoToSignIn.make({}).pipe(Command.asNoop)),
+		ClickedRetryResolve: ($) => $.run(RetryShareLink.make({})),
 	},
 	subscriptions: ($) => {
 		const share = shareOf($.queries)
@@ -165,7 +167,17 @@ const impl = {
 		const isEmbed = search.embed === true
 		const appearance = appearanceOf(search)
 		const timeZone = shareTimeZoneOf(search, props.context.timeZone)
-		const resolved = AsyncResult.isSuccess(queries.share) ? queries.share.value : null
+		const resolved = AsyncResult.isSuccess(queries.share)
+			? queries.share.value
+			: AsyncResult.isFailure(queries.share)
+				? ({
+						_tag: "Failed",
+						error: {
+							_tag: "Unavailable",
+							message: "Couldn't load this dashboard. Try again later.",
+						},
+					} as const)
+				: null
 		const share = resolved?._tag === "Ready" ? resolved.share : null
 		const wrap = <C extends View.Children<ShareMessage>>(children: C, title?: string) =>
 			isEmbed
@@ -221,6 +233,7 @@ export const seededSharePage = (seed: Partial<ShareModel>) =>
 
 export const sharePageLayers = [
 	ResolveShareLink.layer,
+	RetryShareLink.layer,
 	ReadThemeColors.layer,
 	LoadChartRuntime.layer,
 	FetchBatch.layer,

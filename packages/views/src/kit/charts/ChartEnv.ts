@@ -2,6 +2,7 @@ import { Command, Mount } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { ChartRuntimeLoadError, ChartRuntimeMessage } from "../../charts/chart-runtime"
 import { themeColorsStream } from "../../charts/theme-colors"
+import { toLoadFailure } from "../../data/load-failure"
 
 // What a page with charts keeps beside its data (Effect UI), as `../../charts/chart-env`: the
 // chart library's load state (`LoadChartRuntime`) and the theme colours its canvases draw with
@@ -15,7 +16,10 @@ export { resolveColor, ThemeColors, ThemeMessage } from "../../charts/theme-colo
 export const LoadChartRuntime = Command.make("LoadChartRuntime", {}, () =>
 	Effect.tryPromise({
 		try: () => import("../../charts/chart-host"),
-		catch: (cause) => new ChartRuntimeLoadError({ message: String(cause), cause }),
+		catch: (cause) => {
+			const failure = toLoadFailure(cause)
+			return new ChartRuntimeLoadError({ message: failure.message, cause, failure })
+		},
 	}).pipe(
 		Effect.as(ChartRuntimeMessage.CompletedLoadChartRuntime()),
 		Effect.catch((error) =>

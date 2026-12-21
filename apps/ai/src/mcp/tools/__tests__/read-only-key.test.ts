@@ -20,7 +20,10 @@ const tenant = (readOnly: boolean, scopes?: ReadonlyArray<string>, role = "root"
 	permissions: Policy.grantsOf([Schema.decodeSync(RoleName)(role)]),
 	authMode: "self_hosted",
 	...(readOnly ? { readOnly: true as const } : undefined),
-	...(scopes === undefined ? undefined : { scopes }),
+	...Option.match(Option.fromUndefinedOr(scopes), {
+		onNone: () => undefined,
+		onSome: (scopes) => ({ scopes }),
+	}),
 })
 
 const makeLayer = (readOnly: boolean, scopes?: ReadonlyArray<string>, role?: string) => {

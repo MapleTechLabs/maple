@@ -1,4 +1,4 @@
-import { Number as Num, DateTime, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, Option } from "effect"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
@@ -45,11 +45,18 @@ export function registerDbQueryVolumeTool(server: McpToolRegistrar) {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
 						CH.dbQueryVolumeQuery({
-							...(params.service === undefined ? undefined : { serviceName: params.service }),
-							...(params.db_system === undefined ? undefined : { dbSystem: params.db_system }),
-							...(params.environment === undefined
-								? undefined
-								: { deploymentEnv: params.environment }),
+							...Option.match(Option.fromUndefinedOr(params.service), {
+								onNone: () => undefined,
+								onSome: (service) => ({ serviceName: service }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.db_system), {
+								onNone: () => undefined,
+								onSome: (db_system) => ({ dbSystem: db_system }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ deploymentEnv: environment }),
+							}),
 							limit: params.limit,
 						}),
 						{ orgId: executor.orgId, startTime: st, endTime: et },
@@ -65,9 +72,18 @@ export function registerDbQueryVolumeTool(server: McpToolRegistrar) {
 
 			return {
 				timeRange: { start: st, end: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.db_system === undefined ? undefined : { dbSystem: params.db_system }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.db_system), {
+					onNone: () => undefined,
+					onSome: (db_system) => ({ dbSystem: db_system }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 				truncated: rows.length >= params.limit,
 				queries: Arr.map(rows, (row) => ({
 					service: row.serviceName,

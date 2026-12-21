@@ -424,10 +424,16 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 	const output: ErrorDetailOutput = {
 		fingerprintHash: input.fingerprintHash,
 		timeRange: sampleRange,
-		...(summary !== undefined && { summary }),
+		...Option.match(Option.fromUndefinedOr(summary), {
+			onNone: () => undefined,
+			onSome: (summary) => ({ summary }),
+		}),
 		anchored: anchoredRange !== undefined,
 		related,
-		...(error !== undefined && { error }),
+		...Option.match(Option.fromUndefinedOr(error), {
+			onNone: () => undefined,
+			onSome: (error) => ({ error }),
+		}),
 		traces: pipe(
 			traces,
 			Arr.map((t, i): ErrorDetailTrace => ({

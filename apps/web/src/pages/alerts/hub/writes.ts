@@ -22,10 +22,7 @@ import {
 	updateDestination,
 } from "../model/shared/commands"
 import { deleteEscalationChain } from "../model/shared/escalation-chains"
-import {
-	deleteMaintenanceWindow,
-	updateMaintenanceWindow,
-} from "../model/shared/maintenance-windows"
+import { deleteMaintenanceWindow, updateMaintenanceWindow } from "../model/shared/maintenance-windows"
 import { deleteOnCallSchedule } from "../model/shared/oncall-schedules"
 import { endSilence } from "../model/shared/silences"
 import { deleteMonitor, setMonitorEnabled } from "../../../kit/uptime/commands"

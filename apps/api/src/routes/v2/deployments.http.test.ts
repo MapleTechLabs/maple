@@ -9,6 +9,7 @@ import {
 	ManagedRuntime,
 	Schema,
 	String as Str,
+	Option,
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -90,16 +91,20 @@ const makeHarness = (flags: OrganizationFeatureFlags = ENABLED_ORGANIZATION_FEAT
 				const keys = yield* ApiKeysService
 				return yield* keys.create(options.org ?? ORG, USER, {
 					name: "deployments-test",
-					...(options.scopes === undefined ? undefined : { scopes: options.scopes }),
-					...(options.roles === undefined
-						? undefined
-						: {
-								metadataJson: {
-									source: "maple_cli",
-									roles: options.roles,
-									deviceName: "laptop",
-								},
-							}),
+					...Option.match(Option.fromUndefinedOr(options.scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(options.roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: {
+								source: "maple_cli",
+								roles,
+								deviceName: "laptop",
+							},
+						}),
+					}),
 				})
 			}),
 		)
@@ -119,12 +124,19 @@ const makeHarness = (flags: OrganizationFeatureFlags = ENABLED_ORGANIZATION_FEAT
 				method,
 				headers: {
 					authorization: `Bearer ${token}`,
-					...(body === undefined ? undefined : { "content-type": body.contentType }),
-					...(body?.contentLength === undefined
-						? undefined
-						: { "content-length": String(body.contentLength) }),
+					...Option.match(Option.fromUndefinedOr(body), {
+						onNone: () => undefined,
+						onSome: (body) => ({ "content-type": body.contentType }),
+					}),
+					...Option.match(Option.fromUndefinedOr(body?.contentLength), {
+						onNone: () => undefined,
+						onSome: (contentLength) => ({ "content-length": String(contentLength) }),
+					}),
 				},
-				...(body === undefined ? undefined : { body: body.bytes }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: body.bytes }),
+				}),
 			}),
 			Context.empty(),
 		)

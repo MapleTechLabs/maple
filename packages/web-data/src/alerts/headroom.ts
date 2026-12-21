@@ -2,6 +2,7 @@ import { UNGROUPED_GROUP_KEY, type AlertIncidentDocument, type AlertRuleDocument
 
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { ruleHeadroom as thresholdHeadroom } from "./overview-derive"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { Number as Num, Array as Arr, Order, Struct } from "effect"
 
 /** How close one enabled rule's nearest group sits to firing, from its last recorded check. */
@@ -93,7 +94,7 @@ export function ruleHeadroom(
 								checkedAt:
 									state.last_evaluated_at === null
 										? null
-										: Date.parse(state.last_evaluated_at),
+										: parseEpochMs(state.last_evaluated_at),
 							},
 						],
 			)
@@ -112,7 +113,7 @@ export function quietForMs(incidents: ReadonlyArray<AlertIncidentDocument>, now:
 	const lastResolve = Arr.reduce(incidents, Number.NEGATIVE_INFINITY, (latest, incident) =>
 		incident.resolvedAt === null
 			? latest
-			: Num.ReducerMax.combine(latest, Date.parse(incident.resolvedAt)),
+			: Num.ReducerMax.combine(latest, parseEpochMs(incident.resolvedAt)),
 	)
 	return Number.isFinite(lastResolve) ? Num.ReducerMax.combine(0, Num.subtract(now, lastResolve)) : null
 }

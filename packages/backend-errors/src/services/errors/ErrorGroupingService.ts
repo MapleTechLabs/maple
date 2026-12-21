@@ -38,6 +38,7 @@ import {
 	Order,
 	Schema,
 	String as Str,
+	Option,
 } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { timestampMs } from "@maple/backend-platform/time"
@@ -257,7 +258,11 @@ const make: Effect.Effect<
 			const key = storedOf.get(fingerprintHash)
 			// The stored rule is the one that grouped the hash; a pin-only row keyed nothing.
 			const keyed = key !== undefined && !Str.startsWith("pinned:")(key.groupingKey)
-			const mappedWhy = entry === undefined ? undefined : explainGrouping(entry.input, grouping.rules)
+			const mappedWhy = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(entry), (entry) =>
+					explainGrouping(entry.input, grouping.rules),
+				),
+			)
 			// Mapped frames explain a stored key only when they produce it (a key stored before the
 			// maps came is still the raw one); otherwise the raw stack is the evidence.
 			const why =

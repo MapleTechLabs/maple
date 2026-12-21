@@ -84,21 +84,49 @@ const listQueryInputs = (orgId: OrgId, filters: AuditTrailListFilters) => {
 	}
 	const values = {
 		orgId,
-		...(filters.provider !== undefined ? { provider: filters.provider } : undefined),
-		...(filters.account !== undefined ? { account: filters.account } : undefined),
-		...(filters.category !== undefined ? { category: filters.category } : undefined),
-		...(filters.outcome !== undefined ? { outcome: filters.outcome } : undefined),
-		...(filters.action !== undefined ? CH.auditTrailActionParams(filters.action) : undefined),
-		...(filters.actor !== undefined ? { actor: filters.actor } : undefined),
-		...(filters.actorAlias !== undefined ? { actorAlias: filters.actorAlias } : undefined),
-		...(filters.sinceMs !== undefined ? { since: DateTime.makeUnsafe(filters.sinceMs) } : undefined),
-		...(filters.untilMs !== undefined ? { until: DateTime.makeUnsafe(filters.untilMs) } : undefined),
-		...(filters.before !== undefined
-			? {
-					beforeOccurredAt: DateTime.makeUnsafe(filters.before.occurredAtMs),
-					beforeId: filters.before.id,
-				}
-			: undefined),
+		...Option.match(Option.fromUndefinedOr(filters.provider), {
+			onNone: () => undefined,
+			onSome: (provider) => ({ provider }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.account), {
+			onNone: () => undefined,
+			onSome: (account) => ({ account }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.category), {
+			onNone: () => undefined,
+			onSome: (category) => ({ category }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.outcome), {
+			onNone: () => undefined,
+			onSome: (outcome) => ({ outcome }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.action), {
+			onNone: () => undefined,
+			onSome: (action) => CH.auditTrailActionParams(action),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.actor), {
+			onNone: () => undefined,
+			onSome: (actor) => ({ actor }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.actorAlias), {
+			onNone: () => undefined,
+			onSome: (actorAlias) => ({ actorAlias }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.sinceMs), {
+			onNone: () => undefined,
+			onSome: (sinceMs) => ({ since: DateTime.makeUnsafe(sinceMs) }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.untilMs), {
+			onNone: () => undefined,
+			onSome: (untilMs) => ({ until: DateTime.makeUnsafe(untilMs) }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.before), {
+			onNone: () => undefined,
+			onSome: (before) => ({
+				beforeOccurredAt: DateTime.makeUnsafe(before.occurredAtMs),
+				beforeId: before.id,
+			}),
+		}),
 	}
 	return { opts, values }
 }
@@ -174,9 +202,10 @@ export class AuditTrailService extends Context.Service<AuditTrailService, AuditT
 								{
 									orgId,
 									...filters,
-									...(filters.action !== undefined
-										? CH.auditTrailActionParams(filters.action)
-										: undefined),
+									...Option.match(Option.fromUndefinedOr(filters.action), {
+										onNone: () => undefined,
+										onSome: (action) => CH.auditTrailActionParams(action),
+									}),
 									start: DateTime.makeUnsafe(window.startMs),
 									end: DateTime.makeUnsafe(window.endMs),
 								},

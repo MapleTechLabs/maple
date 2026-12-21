@@ -4,7 +4,7 @@ import {
 	MicrosoftTeamsAlertDestinationConfig,
 } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import {
 	adminGrants,
@@ -53,7 +53,9 @@ const layer = (testDb: TestDb, fetchImpl?: typeof fetch) =>
 	makeLayer(
 		testDb,
 		makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
-		fetchImpl === undefined ? undefined : { fetch: fetchImpl },
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(fetchImpl), (fetchImpl) => ({ fetch: fetchImpl })),
+		),
 	)
 
 describe("AlertsService: Microsoft Teams destinations", () => {

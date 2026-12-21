@@ -938,17 +938,25 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 								Arr.isReadonlyArrayNonEmpty(providers)
 									? $.provider.in_(...providers)
 									: undefined,
-								filters.accountId === undefined
-									? undefined
-									: $.accountId.eq(filters.accountId),
-								filters.region === undefined ? undefined : $.region.eq(filters.region),
-								pattern === undefined
-									? undefined
-									: PG.or(
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filters.accountId), (accountId) =>
+										$.accountId.eq(accountId),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filters.region), (region) =>
+										$.region.eq(region),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(pattern), (pattern) =>
+										PG.or(
 											$.title.ilike(pattern),
 											$.type.ilike(pattern),
 											$.resourceId.ilike(pattern),
 										),
+									),
+								),
 							])
 							.orderBy(($) => [
 								[

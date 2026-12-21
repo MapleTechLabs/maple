@@ -32,7 +32,7 @@ import {
 	parseWarehouseDateTime,
 	timeWindowViolation,
 } from "@maple/query-engine"
-import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, Schema, String as Str, Option } from "effect"
 import { UsersReadService } from "@maple/backend-observability/users/UsersReadService"
 import { decodeKeysetCursor, encodeKeysetCursor } from "@/routes/v2/keyset-cursor"
 
@@ -223,10 +223,16 @@ export const HttpV2UsersLive = HttpApiBuilder.group(MapleApiV2, "users", (handle
 					const request = yield* listRequest({
 						...window,
 						limit: query.limit ?? LIST_LIMIT_DEFAULT,
-						...(cursor !== undefined && {
-							after: { lastSeen: cursor[0] ?? "", userId: cursor[1] ?? "" },
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({
+								after: { lastSeen: cursor[0] ?? "", userId: cursor[1] ?? "" },
+							}),
 						}),
-						...(query.q !== undefined && { search: query.q }),
+						...Option.match(Option.fromUndefinedOr(query.q), {
+							onNone: () => undefined,
+							onSome: (q) => ({ search: q }),
+						}),
 						...(query.has_errors === "true" && { hasErrors: true }),
 						...(groups.length > 0 && { groups }),
 					})

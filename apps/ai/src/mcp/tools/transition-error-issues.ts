@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -31,8 +31,14 @@ export function registerTransitionErrorIssuesTool(server: McpToolRegistrar) {
 			const actorId = yield* resolveActorId(tenant)
 			const results = yield* runIssueBatch(entries, (id) =>
 				transitionIssueFrom(tenant.orgId, actorId, id, params.to_state, {
-					...(params.note === undefined ? undefined : { note: params.note }),
-					...(params.snooze_until === undefined ? undefined : { snoozeUntil: params.snooze_until }),
+					...Option.match(Option.fromUndefinedOr(params.note), {
+						onNone: () => undefined,
+						onSome: (note) => ({ note }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.snooze_until), {
+						onNone: () => undefined,
+						onSome: (snooze_until) => ({ snoozeUntil: snooze_until }),
+					}),
 				}).pipe(
 					Effect.map(({ issue, fromState }) => ({
 						fromState,
@@ -46,7 +52,10 @@ export function registerTransitionErrorIssuesTool(server: McpToolRegistrar) {
 				succeeded,
 				failed: Num.subtract(results.length, succeeded),
 				results,
-				...(params.note === undefined ? undefined : { note: params.note }),
+				...Option.match(Option.fromUndefinedOr(params.note), {
+					onNone: () => undefined,
+					onSome: (note) => ({ note }),
+				}),
 			}
 		}),
 		render: (output) => {

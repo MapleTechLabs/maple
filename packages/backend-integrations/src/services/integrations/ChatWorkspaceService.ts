@@ -621,7 +621,10 @@ const make: Effect.Effect<
 			connectorId,
 			externalUserId: account.externalUserId,
 			userId: initiatedBy,
-			...(account.displayName === undefined ? undefined : { displayName: account.displayName }),
+			...Option.match(Option.fromUndefinedOr(account.displayName), {
+				onNone: () => undefined,
+				onSome: (displayName) => ({ displayName }),
+			}),
 			nowMs: now,
 		})
 		yield* Effect.logInfo("Chat account linked", {
@@ -675,12 +678,24 @@ const make: Effect.Effect<
 		const features = update.features ?? {}
 		// Only the columns sent: a concurrent save of another switch keeps its value.
 		const set = {
-			...(settings !== undefined && { settings }),
-			...(features.alertsEnabled !== undefined && { alertsEnabled: features.alertsEnabled }),
-			...(features.directMessagesEnabled !== undefined && {
-				directMessagesEnabled: features.directMessagesEnabled,
+			...Option.match(Option.fromUndefinedOr(settings), {
+				onNone: () => undefined,
+				onSome: (settings) => ({ settings }),
 			}),
-			...(features.assistantEnabled !== undefined && { assistantEnabled: features.assistantEnabled }),
+			...Option.match(Option.fromUndefinedOr(features.alertsEnabled), {
+				onNone: () => undefined,
+				onSome: (alertsEnabled) => ({ alertsEnabled }),
+			}),
+			...Option.match(Option.fromUndefinedOr(features.directMessagesEnabled), {
+				onNone: () => undefined,
+				onSome: (directMessagesEnabled) => ({
+					directMessagesEnabled,
+				}),
+			}),
+			...Option.match(Option.fromUndefinedOr(features.assistantEnabled), {
+				onNone: () => undefined,
+				onSome: (assistantEnabled) => ({ assistantEnabled }),
+			}),
 		}
 		if (Rec.isEmptyRecord<string, unknown>(set)) return toSummary(row)
 		const updated = yield* dbExecute((db) =>
@@ -900,7 +915,10 @@ const make: Effect.Effect<
 					default:
 						return new IntegrationsUpstreamError({
 							message: error.message,
-							...(error.status === undefined ? undefined : { status: error.status }),
+							...Option.match(Option.fromUndefinedOr(error.status), {
+								onNone: () => undefined,
+								onSome: (status) => ({ status }),
+							}),
 							cause: error,
 						})
 				}

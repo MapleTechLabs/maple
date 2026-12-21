@@ -418,12 +418,14 @@ export class StatusPageCustomDomainsService extends Context.Service<
 						...(error._tag === "@maple/backend/status-pages/CustomHostnamesApiError"
 							? {
 									"maple.cloudflare.operation": error.operation,
-									...(error.status === undefined
-										? undefined
-										: { "http.response.status_code": error.status }),
-									...(error.detail === undefined
-										? undefined
-										: { "maple.cloudflare.error_detail": error.detail }),
+									...Option.match(Option.fromUndefinedOr(error.status), {
+										onNone: () => undefined,
+										onSome: (status) => ({ "http.response.status_code": status }),
+									}),
+									...Option.match(Option.fromUndefinedOr(error.detail), {
+										onNone: () => undefined,
+										onSome: (detail) => ({ "maple.cloudflare.error_detail": detail }),
+									}),
 								}
 							: undefined),
 					}),

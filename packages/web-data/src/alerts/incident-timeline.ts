@@ -14,6 +14,7 @@ import type { V2AlertIncidentEvent, V2Investigation } from "@maple/domain/http/v
 import type { Tone } from "@maple/ui/lib/tone"
 import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
 import { formatAlertDuration, formatSignalValue, signalLabels } from "./form-utils"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 export interface IncidentTimelineEntry {
@@ -65,8 +66,8 @@ export function timeToAcknowledge(
 ): string | null {
 	if (incident.firstAcknowledgedAt == null) return null
 	const waitedMs = Num.subtract(
-		Date.parse(incident.firstAcknowledgedAt),
-		Date.parse(incident.firstTriggeredAt),
+		parseEpochMs(incident.firstAcknowledgedAt),
+		parseEpochMs(incident.firstTriggeredAt),
 	)
 	if (!(waitedMs >= 0)) return null
 	return waitedMs < 60_000
@@ -101,7 +102,7 @@ function activityEntry(event: V2AlertIncidentEvent): IncidentTimelineEntry {
 	const from = event.source != null ? `From ${ackSourceLabel[event.source]}` : null
 	const base = {
 		key: `activity:${event.id}`,
-		at: Date.parse(event.created_at),
+		at: parseEpochMs(event.created_at),
 		pending: false,
 		investigation: null,
 	}
@@ -266,7 +267,7 @@ function deliveryEntry(
 	]
 	return {
 		key: `delivery:${event.id}`,
-		at: Date.parse(event.attemptedAt ?? event.scheduledAt),
+		at: parseEpochMs(event.attemptedAt ?? event.scheduledAt),
 		tone: failed
 			? "crit"
 			: sending || silenced
@@ -328,7 +329,7 @@ export function pageEntry(page: IncidentPage): IncidentTimelineEntry {
 					: `Paged ${who} by ${by}`
 	return {
 		key: `page:${page.id}`,
-		at: Date.parse(page.at),
+		at: parseEpochMs(page.at),
 		tone: page.status === "failed" ? "crit" : page.status === "skipped" || sending ? "neutral" : "info",
 		pending: sending,
 		title,
@@ -347,7 +348,7 @@ export function pageEntry(page: IncidentPage): IncidentTimelineEntry {
 function investigationEntries(investigation: V2Investigation): ReadonlyArray<IncidentTimelineEntry> {
 	const started: IncidentTimelineEntry = {
 		key: `investigation:${investigation.id}:started`,
-		at: Date.parse(investigation.created_at),
+		at: parseEpochMs(investigation.created_at),
 		tone: "neutral",
 		pending: investigation.status === "investigating",
 		title:
@@ -363,7 +364,7 @@ function investigationEntries(investigation: V2Investigation): ReadonlyArray<Inc
 			started,
 			{
 				key: `investigation:${investigation.id}:failed`,
-				at: Date.parse(investigation.updated_at),
+				at: parseEpochMs(investigation.updated_at),
 				tone: "crit",
 				pending: false,
 				title: "Investigation failed",
@@ -377,7 +378,7 @@ function investigationEntries(investigation: V2Investigation): ReadonlyArray<Inc
 		started,
 		{
 			key: `investigation:${investigation.id}:diagnosed`,
-			at: Date.parse(investigation.diagnosed_at),
+			at: parseEpochMs(investigation.diagnosed_at),
 			tone: "warn",
 			pending: false,
 			title: "Investigation finished",
@@ -422,7 +423,7 @@ export function buildIncidentTimeline(input: {
 
 	const opened: IncidentTimelineEntry = {
 		key: "opened",
-		at: Date.parse(incident.firstTriggeredAt),
+		at: parseEpochMs(incident.firstTriggeredAt),
 		tone: incident.severity === "critical" ? "crit" : "warn",
 		pending: false,
 		title: "Incident opened",
@@ -450,7 +451,7 @@ export function buildIncidentTimeline(input: {
 	if (incident.status === "resolved" && incident.resolvedAt != null) {
 		events.push({
 			key: "resolved",
-			at: Date.parse(incident.resolvedAt),
+			at: parseEpochMs(incident.resolvedAt),
 			tone: "ok",
 			pending: false,
 			title: "Resolved",
@@ -463,7 +464,7 @@ export function buildIncidentTimeline(input: {
 	} else if (incident.holdReason != null && incident.heldSince != null) {
 		events.push({
 			key: "held",
-			at: Date.parse(incident.heldSince),
+			at: parseEpochMs(incident.heldSince),
 			tone: "neutral",
 			pending: true,
 			title: "Waiting on data",
@@ -482,7 +483,7 @@ export function buildIncidentTimeline(input: {
 						: null
 		events.push({
 			key: "breaching",
-			at: Date.parse(incident.lastTriggeredAt),
+			at: parseEpochMs(incident.lastTriggeredAt),
 			tone: isBudget ? "warn" : "crit",
 			pending: true,
 			title: isBudget ? "Budget still spent" : "Still breaching",

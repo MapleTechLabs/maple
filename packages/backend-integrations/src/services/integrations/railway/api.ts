@@ -74,9 +74,10 @@ const toRailwayError = (error: VendorHttp.VendorHttpError): RailwayApiError => {
 			return new RailwayApiError({
 				message: "Railway API rate limit reached",
 				kind: "rate_limited",
-				...(error.retryAfterSeconds === undefined
-					? undefined
-					: { retryAfterSeconds: error.retryAfterSeconds }),
+				...Option.match(Option.fromUndefinedOr(error.retryAfterSeconds), {
+					onNone: () => undefined,
+					onSome: (retryAfterSeconds) => ({ retryAfterSeconds }),
+				}),
 			})
 		case "unauthorized":
 		case "forbidden":

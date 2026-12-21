@@ -35,27 +35,24 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import {
-	Number as Num,
+	Array as Arr,
 	DateTime,
-	Cause,
 	Effect,
 	FileSystem,
 	Layer,
+	Number as Num,
 	Option,
 	Path,
 	Schedule,
 	Schema,
-	Array as Arr,
-	Record as Rec,
 } from "effect"
 import {
-	CHAT_EVENTS_PAGE_LIMIT,
 	ChatTurnOrigin as ChatTurnOriginSchema,
 	ChatTurnTenant,
-	decidedBy,
+	chatSessionKind,
 	decodeChatEventPayload,
 	encodeChatEventPayload,
-	endsChatStream,
+	orgIdFromChatSessionId,
 	type ChatEvent,
 	type ChatEventInput,
 	type ChatMessage,
@@ -63,8 +60,6 @@ import {
 	type ChatProposalSettlement,
 	type ChatTurnOrigin,
 	type ChatTurnTenantEncoded,
-	chatSessionKind,
-	orgIdFromChatSessionId,
 } from "@maple/domain/chat-session"
 import { InvestigationProbe } from "@maple/domain/http/probes"
 import {
@@ -74,117 +69,35 @@ import {
 	isChatAbortReason,
 } from "@maple/domain/chat-session-stub"
 import { type ChatSessionNamespace, ChatSessionObject } from "@maple/backend-platform/chat-sessions"
-import type { ChatTranscript } from "@maple/domain/chat-transcript"
-import type { AppliedProposal, ApplyChatProposalInput } from "./apply-proposal"
 import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 import { aiSessionPorts, BoundAiClients } from "../worker/bindings"
 import type { RunChatSessionTurnInput } from "./turn-runner"
-import { decodeHistorySnapshot, encodeHistorySnapshot, makeSeededTranscript } from "./transcript-snapshot"
+import {
+	addMissingSessionColumns,
+	attempt,
+	CHAT_SESSION_MIGRATIONS,
+	ChatSessionError,
+	EVENTS_PAGE_LIMIT,
+	tenantOwnsSession,
+	type ChatSessionSchema,
+	type ChatSessionState,
+	type CheckpointRow,
+	type CursorRow,
+	type EventRow,
+	type SessionRow,
+} from "./chat-session-schema"
+import { ChatSessionTranscriptCache } from "./chat-session-transcript"
+import { applyThroughWorker, settleChatProposal, type ProposalApplier } from "./chat-session-proposals"
+import { pumpChatEvents } from "./chat-session-stream"
 
-/** What the class reads off its Durable Object state: SQLite, the alarm, and the object's own `waitUntil`. */
-interface ChatSessionState {
-	readonly storage: {
-		readonly sql: SqlStorage
-		setAlarm(scheduledTime: number): Promise<void>
-		deleteAlarm(): Promise<void>
-		deleteAll(): Promise<void>
-	}
-	waitUntil(promise: Promise<unknown>): void
+export {
+	addMissingSessionColumns,
+	CHAT_SESSION_MIGRATIONS,
+	ChatSessionError,
+	EVENTS_PAGE_LIMIT,
+	tenantOwnsSession,
 }
-
-/** SQLite row shapes. `SqlStorage.exec` requires an index signature on its row type. */
-interface EventRow extends Record<string, SqlStorageValue> {
-	readonly seq: number
-	readonly created_at: number
-	readonly payload: string
-}
-interface CursorRow extends Record<string, SqlStorageValue> {
-	readonly seq: number | null
-}
-interface SessionRow extends Record<string, SqlStorageValue> {
-	readonly running: number
-	readonly running_since: number | null
-	readonly running_message_id: string | null
-	readonly running_input: string | null
-	readonly running_resumes: number | null
-}
-
-/**
- * The schema's migration files, relative to the repo root where alchemy runs. Alchemy embeds them
- * in the bundle at deploy; each activation applies the pending ones before the first call.
- */
-export const CHAT_SESSION_MIGRATIONS = "apps/ai/migrations/chat-session"
-
-/** Columns added after the first live objects were created, with their declared types. */
-const LATE_SESSION_COLUMNS = {
-	running_since: "INTEGER",
-	running_message_id: "TEXT",
-	running_input: "TEXT",
-	running_resumes: "INTEGER",
-} as const
-
-interface CheckpointRow extends Record<string, SqlStorageValue> {
-	readonly payload: string
-}
-interface HistorySnapshotRow extends Record<string, SqlStorageValue> {
-	readonly last_seq: number
-	readonly messages: string
-}
-interface ColumnRow extends Record<string, SqlStorageValue> {
-	readonly name: string
-}
-
-/** Max events fetched per SQLite query in `since`, `pumpFrom`, and incremental `history` folds. */
-export const EVENTS_PAGE_LIMIT = CHAT_EVENTS_PAGE_LIMIT
-
-/**
- * Cap persisted `history_snapshot` rows well under Cloudflare Durable Object SQLite's 2 MB row limit.
- * When a transcript grows beyond this size, snapshot persistence is skipped and cold starts fall back
- * to paginated event replay from the last valid snapshot.
- */
-export const MAX_HISTORY_SNAPSHOT_BYTES = 1_500_000
-const snapshotEncoder = new TextEncoder()
-
-/**
- * Bring a `session` table that predates the migration files up to the baseline's shape, which
- * `CREATE TABLE IF NOT EXISTS` alone cannot do. A fresh object has no table, so nothing runs.
- */
-export const addMissingSessionColumns = (sql: SqlStorage): void => {
-	const present = new Set(
-		Arr.map(
-			sql.exec<ColumnRow>("SELECT name FROM pragma_table_info('session')").toArray(),
-			(row) => row.name,
-		),
-	)
-	if (present.size === 0) return
-	for (const [column, type] of Rec.toEntries(LATE_SESSION_COLUMNS)) {
-		if (!present.has(column)) sql.exec(`ALTER TABLE session ADD COLUMN ${column} ${type}`)
-	}
-}
-
-/**
- * How long a subscription sits silent before the connection is recycled. Cloudflare caps a request
- * at a few minutes; 25s keeps it well inside that and inside typical proxy idle timeouts.
- *
- * This is a *silence* budget, not a connection lifetime: every batch that goes out resets it, so a
- * turn that streams for two minutes streams over one connection.
- */
-const SUBSCRIBE_IDLE_MS = 25_000
-
-/**
- * One SSE frame per event.
- *
- * Framed inside the Durable Object rather than at the route: the DO writes bytes straight into the
- * stream the route hands back, so the route does no per-event work at all.
- *
- * `id:` carries the seq so a client that drops mid-stream resumes from exactly where it stopped
- * rather than re-reading the whole log.
- */
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
-const frameChatEvent = (event: ChatEvent): string => `id: ${event.seq}\ndata: ${encodeJson(event)}\n\n`
-
-/** Sent once per connection so a browser falling back to its own reconnect logic paces itself. */
-const RETRY_HINT = "retry: 1000\n\n"
+export type { ChatSessionSchema, ProposalApplier }
 
 /**
  * How long a claimed turn may go unrefreshed before the claim is treated as abandoned. The
@@ -317,66 +230,9 @@ const runThroughWorker: TurnRunner = (input) =>
 		),
 	)
 
-/** What the copy says when applying an approved mutation fell over rather than failing in-band. */
-const PROPOSAL_FAILED = "Maple couldn't apply this change. Check whether it went through in Maple."
-
-/** A promise the session awaits (a stream write, the turn runner, the applier) rejected. */
-export class ChatSessionError extends Schema.TaggedError<ChatSessionError>()(
-	"@maple/ai/chat/ChatSessionError",
-	{
-		message: Schema.String,
-		cause: Schema.Defect(),
-	},
-) {}
-
-/** `thunk`'s rejection, or its synchronous throw, as a {@link ChatSessionError}. */
-const attempt = <A>(message: string, thunk: () => Promise<A>): Effect.Effect<A, ChatSessionError> =>
-	Effect.tryPromise({ try: thunk, catch: (cause) => new ChatSessionError({ message, cause }) })
-
-/**
- * How a session runs a mutation somebody approved.
- *
- * A port rather than a call, for the reason the whole module has: what actually runs the tool is
- * the MCP service graph, which must not be reachable from a class the worker entry exports
- * (Cloudflare error 10021). The Worker's own applier reaches it behind a dynamic import and is the
- * default; a test of the settling supplies its own rather than building that graph.
- *
- * The signature is the applier's own, through a type-only import — erased at compile time, so it
- * costs nothing at module scope; the ban is on the VALUE import below.
- */
-export type ProposalApplier = (
-	input: ApplyChatProposalInput,
-) => Effect.Effect<AppliedProposal, ChatSessionError>
-
-const applyThroughWorker: ProposalApplier = (input) =>
-	attempt("Failed to apply a proposal", () => import("./apply-proposal")).pipe(
-		Effect.flatMap(({ applyChatProposal }) =>
-			applyChatProposal(input).pipe(
-				// An interrupt or a runtime that would not build: settled with the session's own copy.
-				Effect.catchCause((cause) =>
-					Effect.fail(
-						new ChatSessionError({
-							message: "Failed to apply a proposal",
-							cause: Cause.squash(cause),
-						}),
-					),
-				),
-			),
-		),
-	)
-
-/** A proposed tool call, as the log holds it. */
-interface Proposal {
-	/** The assistant message that issued it — the id a `tool-result` has to be appended under. */
-	readonly messageId: string
-	readonly name: string
-	readonly input: unknown
-	/** Whether somebody has already decided it. */
-	readonly settled: boolean
-}
-
 export class ChatSession {
 	private readonly sql: SqlStorage
+	private readonly transcriptCache: ChatSessionTranscriptCache
 
 	/**
 	 * Subscribers parked on the next append — the Workers-native stand-in for an in-memory event bus.
@@ -416,16 +272,6 @@ export class ChatSession {
 	/** Set by {@link erase}: the tables are gone, so a turn still draining must not write. */
 	private erased = false
 
-	/** Incremental folded transcript cached for this activation, seeded from `history_snapshot`. */
-	private transcript: ChatTranscript | undefined
-
-	/** Cached check for whether the `history_snapshot` table exists (backwards compat with older DBs). */
-	private hasSnapshotTable: boolean | undefined
-
-	/** Emit at most one warning per activation when snapshot persistence degrades to event replay. */
-	private warnedOversizedSnapshot = false
-	private warnedSnapshotWriteFailure = false
-
 	constructor(
 		private readonly ctx: ChatSessionState,
 		private readonly env: Record<string, unknown>,
@@ -434,6 +280,7 @@ export class ChatSession {
 	) {
 		// The schema is the activation's to apply (`makeChatSessionActivation`), before this runs.
 		this.sql = ctx.storage.sql
+		this.transcriptCache = new ChatSessionTranscriptCache(this.sql)
 	}
 
 	/** Highest assigned seq, i.e. the cursor a client that has read everything holds. */
@@ -561,15 +408,9 @@ export class ChatSession {
 			)
 			.one()
 		const seq = row.seq ?? 0
-		if (this.transcript !== undefined && seq > 0) {
-			if (this.transcript.seq === Num.decrement(seq)) {
-				this.transcript.add(decodeChatEventPayload(encoded, seq), now)
-			} else {
-				this.foldPendingInto(this.transcript)
-			}
-		}
+		this.transcriptCache.onAppend(encoded, seq, now)
 		if (event.type === "turn-end" && event.task === undefined) {
-			this.persistHistorySnapshot()
+			this.transcriptCache.persistHistorySnapshot(this.erased)
 		}
 		this.notify()
 		return seq
@@ -628,44 +469,18 @@ export class ChatSession {
 	 */
 	subscribe(cursor: number): ReadableStream<Uint8Array> {
 		const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
-		this.ctx.waitUntil(this.pump(writable, cursor))
-		return readable
-	}
-
-	private pump(writable: WritableStream<Uint8Array>, cursor: number): Promise<void> {
-		const encoder = new TextEncoder()
-		const writer = writable.getWriter()
-		const write = (frame: string) =>
-			attempt("Could not write to the subscription", () => writer.write(encoder.encode(frame)))
-		const since = (position: number) => this.since(position, EVENTS_PAGE_LIMIT)
-		const appends = () => this.appends
-		const waitForAppend = (seen: number, timeoutMs: number) => this.waitForAppend(seen, timeoutMs)
-		const pumpFrom = (position: number): Effect.Effect<void, Effect.Error<ReturnType<typeof write>>> =>
-			Effect.gen(function* () {
-				const seen = appends()
-				const events = since(position)
-				yield* Effect.forEach(events, (event) => write(frameChatEvent(event)), { discard: true })
-				if (Arr.some(events, endsChatStream)) return
-				const nextPosition = events.at(-1)?.seq ?? position
-				// A full page means more rows may already be waiting in SQLite: drain the next page
-				// immediately rather than waiting for a new append.
-				if (events.length === EVENTS_PAGE_LIMIT) return yield* pumpFrom(nextPosition)
-				// The idle budget is spent on silence only: a batch that went out resets it, so a
-				// long turn streams over one connection instead of being recycled mid-answer.
-				if (!(yield* waitForAppend(seen, SUBSCRIBE_IDLE_MS))) return
-				return yield* pumpFrom(nextPosition)
-			})
-		const stream = write(RETRY_HINT).pipe(Effect.andThen(pumpFrom(cursor)))
-		return Effect.runPromise(
-			stream.pipe(
-				Effect.ensuring(
-					Effect.ignore(attempt("Could not close the subscription", () => writer.close())),
-				),
-				// The reader went away, or the stream was already closed. Either way the client resumes
-				// from its own cursor, so a dropped subscription costs a reconnect, not the conversation.
-				Effect.ignoreCause,
+		this.ctx.waitUntil(
+			pumpChatEvents(
+				{
+					since: (position, limit) => this.since(position, limit),
+					appends: () => this.appends,
+					waitForAppend: (seen, timeoutMs) => this.waitForAppend(seen, timeoutMs),
+				},
+				writable,
+				cursor,
 			),
 		)
+		return readable
 	}
 
 	/**
@@ -806,163 +621,29 @@ export class ChatSession {
 	 * `beginTurn` already runs on.
 	 */
 	settleProposal(input: ChatProposalSettlement): Effect.Effect<ChatProposalOutcome> {
-		return Effect.suspend(() => this.settle(input))
-	}
-
-	private settle(input: ChatProposalSettlement): Effect.Effect<ChatProposalOutcome> {
-		const proposal = this.findProposal(input.toolCallId)
-		if (proposal === undefined) return Effect.succeed("unknown")
-		// Two clicks on one control: the durable half catches the second once the first has written
-		// its result, and the in-memory half catches it while the first is still running the tool.
-		if (proposal.settled || this.settling.has(input.toolCallId)) return Effect.succeed("settled")
-		const probeApproval = input.decision === "approve" && proposal.name === "investigate_probe"
-		if (probeApproval) {
-			if (
-				!("tenant" in input) ||
-				!tenantOwnsSession(input) ||
-				chatSessionKind(input.sessionId).mode !== "investigate"
-			)
-				return Effect.succeed("unknown")
-			this.expireStale({ sessionId: input.sessionId, origin: input.approver })
-			if (this.startingProbe || this.slot()._tag !== "Idle") return Effect.succeed("busy")
-			this.startingProbe = true
-		}
-		this.settling.add(input.toolCallId)
-		// Only an explicit approve runs the tool. This arrives undecoded over RPC from other
-		// Workers, so a skewed or malformed decision declines rather than approving.
-		const decided: Effect.Effect<AppliedProposal> =
-			input.decision === "approve"
-				? this.applyProposal(input, proposal)
-				: Effect.succeed({
-						output:
-							proposal.name === "investigate_probe"
-								? `Declined ${decidedBy(input.approver)}. This decision did not start a capture.`
-								: `Declined ${decidedBy(input.approver)}. The tool did not run.`,
-						isError: true,
-					})
-		let claimed: string | undefined
-		let controllerStarted = false
-		const record = (result: AppliedProposal): ChatProposalOutcome => {
-			// Leave an uncertain approval open. Retrying uses the same durable approval ID.
-			if (probeApproval && result.unconfirmed) return "unconfirmed"
-			this.append({
-				type: "tool-result",
-				// The assistant message that issued the proposal: the transcript fold opens a message
-				// by id and only then finds the call in it, so anything else leaves the proposal open.
-				messageId: proposal.messageId,
-				callId: input.toolCallId,
-				output: result.output,
-				...(result.isError ? { isError: true } : undefined),
-			})
-			this.persistHistorySnapshot()
-			if (probeApproval && "tenant" in input && !result.isError && result.probe !== undefined) {
-				// No synthetic user message. The recorded decision authorizes this exact revision.
-				const messageId = SecureRandom.uuidV4Unsafe()
-				const turn: TurnInput = {
-					sessionId: input.sessionId,
-					tenant: input.tenant,
-					origin: input.approver,
-					userMessageId: input.toolCallId,
-					probe: result.probe,
-					text: "",
-					startedAt: DateTime.nowUnsafe().epochMilliseconds,
-				}
-				if (this.transition({ _tag: "Begin", messageId, input: turn })) {
-					claimed = messageId
-					this.append({ type: "turn-start", messageId })
-					this.startTurn(messageId, turn)
-					controllerStarted = true
-				}
-			}
-			return "decided"
-		}
-		// Publication precedes the first durable write. Until the runner owns
-		// cleanup, compensate even for a failed INSERT or an interrupted handoff.
-		const settle = probeApproval
-			? Effect.acquireUseRelease(
-					decided,
-					(result) =>
-						Effect.sync(() => record(result)).pipe(
-							// No runner will release a claim left behind by a failed start.
-							// The outer release still compensates if closing the turn fails.
-							Effect.tapCause(() =>
-								Effect.sync(() => {
-									if (claimed && !controllerStarted) this.endTurn(claimed, TURN_FAILED)
-								}),
-							),
-						),
-					(result) => {
-						if (controllerStarted || result.isError || !result.probe) return Effect.void
-						const { service, environment, revision } = result.probe
-						return this.applyProposal(input, {
-							...proposal,
-							name: "stop_probe",
-							input: { service, environment, revision },
-						}).pipe(
-							Effect.flatMap((stop) =>
-								stop.isError
-									? Effect.logWarning(
-											"[chat.approval] Could not stop an unclaimed probe",
-										).pipe(Effect.annotateLogs({ revision }))
-									: Effect.void,
-							),
-						)
+		return Effect.suspend(() =>
+			settleChatProposal(
+				{
+					env: this.env,
+					applier: this.applier,
+					settling: this.settling,
+					isStartingProbe: () => this.startingProbe,
+					setStartingProbe: (value) => {
+						this.startingProbe = value
 					},
-				)
-			: Effect.map(decided, record)
-		return settle.pipe(
-			Effect.ensuring(
-				Effect.sync(() => {
-					this.settling.delete(input.toolCallId)
-					if (probeApproval) this.startingProbe = false
-				}),
-			),
-		)
-	}
-
-	/** The open proposal with this call id, whether it is still open, and what it asked for. */
-	private findProposal(toolCallId: string): Proposal | undefined {
-		for (const message of this.history()) {
-			for (const call of message.toolCalls) {
-				if (call.id !== toolCallId || call.proposed !== true) continue
-				return {
-					messageId: message.id,
-					name: call.name,
-					input: call.input,
-					settled: "output" in call,
-				}
-			}
-		}
-		return undefined
-	}
-
-	/**
-	 * Run the proposed tool.
-	 *
-	 * A failure becomes an error result rather than being re-raised: the proposal is settled either
-	 * way, because leaving live controls on a mutation that may or may not have run is the worse of
-	 * the two — the reader is told it failed and can act in Maple.
-	 */
-	private applyProposal(
-		settlement: ChatProposalSettlement,
-		proposal: Proposal,
-	): Effect.Effect<AppliedProposal> {
-		return this.applier({
-			...settlement,
-			env: this.env,
-			tool: proposal.name,
-			input: proposal.input,
-		}).pipe(
-			Effect.catchTag("@maple/ai/chat/ChatSessionError", (error) =>
-				Effect.logError("[chat.approval] Failed to apply a proposal", error.cause).pipe(
-					Effect.as({
-						output: PROPOSAL_FAILED,
-						isError: true,
-						...(proposal.name === "investigate_probe"
-							? { unconfirmed: true as const }
-							: undefined),
-					}),
-				),
+					history: () => this.history(),
+					expireStale: (next) => this.expireStale(next),
+					isSlotIdle: () => this.slot()._tag === "Idle",
+					append: (event) => this.append(event),
+					persistHistorySnapshot: () => this.transcriptCache.persistHistorySnapshot(this.erased),
+					claimProbeTurn: (turn) =>
+						this.transition({ _tag: "Begin", messageId: turn.messageId, input: turn }),
+					launchProbeTurn: (turn) => this.startTurn(turn.messageId, turn),
+					failTurn: (messageId) => {
+						this.endTurn(messageId, TURN_FAILED)
+					},
+				},
+				input,
 			),
 		)
 	}
@@ -1029,8 +710,7 @@ export class ChatSession {
 		return Effect.suspend(() => {
 			if (!this.erased) this.transition({ _tag: "Abort", reason: "erased" })
 			this.erased = true
-			this.transcript = undefined
-			this.hasSnapshotTable = undefined
+			this.transcriptCache.reset()
 			return Effect.promise(() => this.ctx.storage.deleteAlarm()).pipe(
 				Effect.andThen(Effect.promise(() => this.ctx.storage.deleteAll())),
 			)
@@ -1183,7 +863,10 @@ export class ChatSession {
 			...(turn.probe ? { probe: turn.probe } : undefined),
 			kickoff: {
 				userMessageId: turn.userMessageId,
-				...(turn.startedAt === undefined ? undefined : { startedAt: turn.startedAt }),
+				...Option.match(Option.fromUndefinedOr(turn.startedAt), {
+					onNone: () => undefined,
+					onSome: (startedAt) => ({ startedAt }),
+				}),
 			},
 		}
 	}
@@ -1269,161 +952,15 @@ export class ChatSession {
 		this.sql.exec("DELETE FROM review_checkpoints WHERE kickoff_id = ?", kickoffId)
 	}
 
-	private snapshotTablePresent(): boolean {
-		if (this.hasSnapshotTable !== undefined) return this.hasSnapshotTable
-		const rows = this.sql
-			.exec<ColumnRow>(
-				"SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'history_snapshot'",
-			)
-			.toArray()
-		this.hasSnapshotTable = rows.length > 0
-		return this.hasSnapshotTable
-	}
-
-	/** Load the persisted snapshot if present and decodable, else start from seq 0. */
-	private ensureTranscript(): ChatTranscript {
-		if (this.transcript !== undefined) return this.transcript
-		if (this.snapshotTablePresent()) {
-			const row = this.sql
-				.exec<HistorySnapshotRow>("SELECT last_seq, messages FROM history_snapshot WHERE id = 1")
-				.toArray()[0]
-			if (row !== undefined) {
-				const decoded = decodeHistorySnapshot(row.messages)
-				if (Option.isSome(decoded)) {
-					this.transcript = makeSeededTranscript({
-						messages: decoded.value,
-						lastSeq: row.last_seq,
-					})
-					return this.transcript
-				}
-			}
-		}
-		this.transcript = makeSeededTranscript()
-		return this.transcript
-	}
-
-	/** Fold every event after `transcript.seq` in bounded pages so no query loads the whole log. */
-	private foldPendingInto(transcript: ChatTranscript): void {
-		let cursor = transcript.seq
-		for (;;) {
-			const rows = this.sql
-				.exec<EventRow>(
-					"SELECT seq, created_at, payload FROM events WHERE seq > ? ORDER BY seq ASC LIMIT ?",
-					cursor,
-					EVENTS_PAGE_LIMIT,
-				)
-				.toArray()
-			for (const row of rows) {
-				transcript.add(decodeChatEventPayload(row.payload, row.seq), row.created_at)
-			}
-			const last = rows.at(-1)
-			if (last === undefined || rows.length < EVENTS_PAGE_LIMIT) break
-			cursor = last.seq
-		}
-	}
-
-	/** Persist the folded transcript up to its current seq for fast cold starts. Best-effort only. */
-	private persistHistorySnapshot(): void {
-		if (this.erased || !this.snapshotTablePresent()) return
-		Effect.runSync(
-			Effect.try({
-				try: () => {
-					const transcript = this.ensureTranscript()
-					this.foldPendingInto(transcript)
-					const encoded = encodeHistorySnapshot(transcript.messages)
-					if (Option.isNone(encoded)) return { _tag: "skipped" as const }
-					const bytes = snapshotEncoder.encode(encoded.value).byteLength
-					if (bytes > MAX_HISTORY_SNAPSHOT_BYTES) {
-						return { _tag: "oversized" as const, bytes, seq: transcript.seq }
-					}
-					this.sql.exec(
-						"INSERT INTO history_snapshot (id, last_seq, messages) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET last_seq = excluded.last_seq, messages = excluded.messages",
-						transcript.seq,
-						encoded.value,
-					)
-					return { _tag: "written" as const }
-				},
-				catch: (cause) =>
-					new ChatSessionError({ message: "Failed to persist history snapshot", cause }),
-			}).pipe(
-				Effect.flatMap((outcome) => {
-					if (outcome._tag === "oversized" && !this.warnedOversizedSnapshot) {
-						this.warnedOversizedSnapshot = true
-						return Effect.logWarning(
-							"Chat history snapshot skipped: transcript exceeds row size limit",
-						).pipe(
-							Effect.annotateLogs({
-								bytes: outcome.bytes,
-								maxBytes: MAX_HISTORY_SNAPSHOT_BYTES,
-								seq: outcome.seq,
-							}),
-						)
-					}
-					return Effect.void
-				}),
-				// Best-effort cache: oversized rows or transient SQLite errors must never fail
-				// `append()` notifications or `settleProposal()`; cold starts fold remaining events.
-				Effect.catchCause((cause) => {
-					if (this.warnedSnapshotWriteFailure) return Effect.void
-					this.warnedSnapshotWriteFailure = true
-					return Effect.logWarning("Chat history snapshot not written").pipe(
-						Effect.annotateLogs({ cause: Cause.pretty(cause) }),
-					)
-				}),
-			),
-		)
-	}
-
 	/**
 	 * Fold the event log into a transcript incrementally: seeded from the persisted snapshot on
 	 * cold load and kept warm in memory across calls, reading only events after `transcript.seq`
 	 * in bounded pages. Returns a detached snapshot so later events cannot mutate a caller's view.
 	 */
 	history(): ReadonlyArray<ChatMessage> {
-		if (this.erased) return []
-		const transcript = this.ensureTranscript()
-		this.foldPendingInto(transcript)
-		return Arr.map(transcript.messages, snapshotMessage)
+		return this.transcriptCache.history(this.erased)
 	}
 }
-
-const snapshotMessage = (msg: ChatMessage): ChatMessage =>
-	// @effect-diagnostics-next-line schemaClassObjectLiteral:off
-	({
-		...msg,
-		toolCalls: Arr.map(msg.toolCalls, (call) =>
-			call.task === undefined
-				? // @effect-diagnostics-next-line schemaClassObjectLiteral:off
-					{ ...call }
-				: // @effect-diagnostics-next-line schemaClassObjectLiteral:off
-					{
-						...call,
-						// @effect-diagnostics-next-line schemaClassObjectLiteral:off
-						task: {
-							...call.task,
-							messages: Arr.map(call.task.messages, (sub) =>
-								// @effect-diagnostics-next-line schemaClassObjectLiteral:off
-								({
-									...sub,
-									toolCalls: Arr.map(sub.toolCalls, (subCall) =>
-										// @effect-diagnostics-next-line schemaClassObjectLiteral:off
-										({ ...subCall }),
-									),
-								}),
-							),
-						},
-					},
-		),
-	})
-
-/**
- * Whether a turn's tenant is the org its session belongs to. A session id is `<orgId>:<tabId>` and
- * names the object, so a turn under any other org would run that org's tools in this conversation.
- */
-export const tenantOwnsSession = (input: {
-	readonly sessionId: string
-	readonly tenant: ChatTurnTenantEncoded
-}): boolean => orgIdFromChatSessionId(input.sessionId) === input.tenant.orgId
 
 /**
  * The session's methods, one Effect each. alchemy runs the Effect per RPC call and hands its value
@@ -1478,12 +1015,6 @@ const isChatSessionNamespace = (
 	scope: Cloudflare.DurableObject,
 ): scope is Cloudflare.DurableObject<ChatSessionObject> => scope.name === "ChatSession"
 
-/** The part of alchemy's `SqlMigrations` the activation uses; a test applies the files itself. */
-export interface ChatSessionSchema<E, R> {
-	// @effect-diagnostics-next-line lazyEffect:off -- mirrors alchemy's SqlMigrations method
-	readonly apply: () => Effect.Effect<void, E, R>
-}
-
 /**
  * One activation, in alchemy's two phases: the outer Effect resolves the state, env, namespace and
  * migration files (it also runs at plan time, against a mock state, so it must not touch storage),
@@ -1511,10 +1042,14 @@ export const makeChatSessionActivation = <SE, SR, R>(
 			// The limiters and the audit queue the Worker bound: a turn's runtime has no init to read them from.
 			const bindingPorts = aiSessionPorts(clients)
 			// Always there in the isolate; absent only where a test builds the activation by hand.
-			const chatSessions: ChatSessionNamespace | undefined = Option.getOrUndefined(
-				Option.filter(scope, isChatSessionNamespace),
+			const chatSessions: Option.Option<ChatSessionNamespace> = Option.filter(
+				scope,
+				isChatSessionNamespace,
 			)
-			const sessionsBinding = chatSessions === undefined ? undefined : { chatSessions }
+			const sessionsBinding = Option.match(chatSessions, {
+				onNone: () => undefined,
+				onSome: (chatSessions) => ({ chatSessions }),
+			})
 			return Effect.gen(function* () {
 				yield* Effect.sync(() => addMissingSessionColumns(state.raw.storage.sql))
 				// oxlint-disable-next-line maple/no-effect-or-die -- an object whose schema cannot be brought current cannot serve a single call.

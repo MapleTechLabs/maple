@@ -105,9 +105,10 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 							...(yield* emptyResultHints(
 								{
 									service: params.service,
-									...(params.environment === undefined
-										? undefined
-										: { environments: [params.environment] }),
+									...Option.match(Option.fromUndefinedOr(params.environment), {
+										onNone: () => undefined,
+										onSome: (environment) => ({ environments: [environment] }),
+									}),
 								},
 								{ startTime: st, endTime: et },
 								{ source: "logs" },
@@ -141,10 +142,14 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 					...(Rec.keys(l.keyAttributes).length > 0
 						? { keyAttributes: l.keyAttributes }
 						: undefined),
-					...(l.attributes === undefined ? undefined : { attributes: l.attributes }),
-					...(l.resourceAttributes === undefined
-						? undefined
-						: { resourceAttributes: l.resourceAttributes }),
+					...Option.match(Option.fromUndefinedOr(l.attributes), {
+						onNone: () => undefined,
+						onSome: (attributes) => ({ attributes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(l.resourceAttributes), {
+						onNone: () => undefined,
+						onSome: (resourceAttributes) => ({ resourceAttributes }),
+					}),
 				})),
 				filters: resolved.filters,
 				...(decisions.length > 0 ? { decisions } : undefined),
@@ -214,27 +219,28 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				scope,
 				notices,
 				blocks: [doc.untrusted(Arr.join(lines, "\n"))],
-				...(nextOffset === undefined
-					? undefined
-					: {
-							truncation: {
-								shown: output.logs.length,
-								total: output.totalCount,
-								noun: "logs",
-								next: doc.next(
-									"search_logs",
-									{
-										start_time: output.timeRange.start,
-										end_time: output.timeRange.end,
-										...logFilterArgs(filters),
-										...(fullRecords ? { include_attributes: true } : undefined),
-										limit: pagination?.limit,
-										offset: nextOffset,
-									},
-									"the next page",
-								),
-							},
-						}),
+				...Option.match(Option.fromUndefinedOr(nextOffset), {
+					onNone: () => undefined,
+					onSome: (nextOffset) => ({
+						truncation: {
+							shown: output.logs.length,
+							total: output.totalCount,
+							noun: "logs",
+							next: doc.next(
+								"search_logs",
+								{
+									start_time: output.timeRange.start,
+									end_time: output.timeRange.end,
+									...logFilterArgs(filters),
+									...(fullRecords ? { include_attributes: true } : undefined),
+									limit: pagination?.limit,
+									offset: nextOffset,
+								},
+								"the next page",
+							),
+						},
+					}),
+				}),
 				next: [
 					...Arr.map(traceLogs, (l) =>
 						doc.next(

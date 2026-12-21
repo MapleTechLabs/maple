@@ -150,7 +150,10 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 							new BillingAccountOrg({
 								orgId,
 								...info,
-								...(linkedAt === undefined ? undefined : { linkedAt }),
+								...Option.match(Option.fromUndefinedOr(linkedAt), {
+									onNone: () => undefined,
+									onSome: (linkedAt) => ({ linkedAt }),
+								}),
 							}),
 					),
 				)

@@ -1,5 +1,6 @@
 import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
+import { LoadFailure } from "../data/load-failure"
 
 /**
  * The lazily loaded chart library (`./chart-host` and `@tanstack/charts`). A page loads it once and
@@ -23,7 +24,11 @@ export type ChartRuntimeMessage = typeof ChartRuntimeMessage.Type
 
 export class ChartRuntimeLoadError extends Schema.TaggedError<ChartRuntimeLoadError>()(
 	"@maple/web/ChartRuntimeLoadError",
-	{ message: Schema.String, cause: Schema.Defect() },
+	{
+		message: Schema.String,
+		cause: Schema.Defect(),
+		failure: Schema.optionalKey(LoadFailure),
+	},
 ) {}
 
 export const isChartRuntimeReady = (runtime: ChartRuntime): boolean => runtime._tag === "Ready"

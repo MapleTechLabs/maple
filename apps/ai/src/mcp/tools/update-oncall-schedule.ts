@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { OnCallScheduleUpdateRequest } from "@maple/domain/http"
 import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../tenant"
@@ -45,10 +45,22 @@ export const updateOnCallScheduleAction = (family: McpToolFamilyBuilder<"manage_
 				})
 			}
 			const request = yield* decodeUpdateRequest({
-				...(params.name === undefined ? undefined : { name: params.name }),
-				...(params.time_zone === undefined ? undefined : { timeZone: params.time_zone }),
-				...(params.layers === undefined ? undefined : { layers: toLayers(params.layers) }),
-				...(params.description === undefined ? undefined : { description: params.description }),
+				...Option.match(Option.fromUndefinedOr(params.name), {
+					onNone: () => undefined,
+					onSome: (name) => ({ name }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.time_zone), {
+					onNone: () => undefined,
+					onSome: (time_zone) => ({ timeZone: time_zone }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.layers), {
+					onNone: () => undefined,
+					onSome: (layers) => ({ layers: toLayers(layers) }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.description), {
+					onNone: () => undefined,
+					onSome: (description) => ({ description }),
+				}),
 			}).pipe(
 				Effect.mapError(
 					(error) =>

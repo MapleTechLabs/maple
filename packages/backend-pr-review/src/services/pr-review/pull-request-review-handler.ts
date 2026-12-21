@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import type { PullRequestEventHandler } from "@maple/backend-vcs/PullRequestEventSink"
 import { PrReviewService } from "./PrReviewService"
 
@@ -17,9 +17,10 @@ export const prReviewPullRequestHandler: PullRequestEventHandler<PrReviewService
 				Effect.flatMap((outcome) =>
 					Effect.annotateCurrentSpan({
 						"maple.pr_review.trigger": outcome.outcome,
-						...(outcome.skipReason === undefined
-							? undefined
-							: { "maple.pr_review.skip_reason": outcome.skipReason }),
+						...Option.match(Option.fromUndefinedOr(outcome.skipReason), {
+							onNone: () => undefined,
+							onSome: (skipReason) => ({ "maple.pr_review.skip_reason": skipReason }),
+						}),
 					}),
 				),
 			),

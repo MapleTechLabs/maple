@@ -134,10 +134,11 @@ const vercelPollFailure = (error: VercelApiError): PollFailure =>
 			? {
 					_tag: "RateLimited",
 					message: error.message,
-					retryAfterMs:
-						error.retryAfterSeconds === undefined
-							? undefined
-							: Num.multiply(error.retryAfterSeconds, 1000),
+					retryAfterMs: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(error.retryAfterSeconds), (retryAfterSeconds) =>
+							Num.multiply(retryAfterSeconds, 1000),
+						),
+					),
 				}
 			: { _tag: "Upstream", message: error.message }
 
@@ -158,7 +159,10 @@ const toListError = (error: VercelApiError) =>
 		? tokenRejected()
 		: new IntegrationsUpstreamError({
 				message: error.message,
-				...(error.status === undefined ? undefined : { status: error.status }),
+				...Option.match(Option.fromUndefinedOr(error.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ status }),
+				}),
 			})
 
 /** A refused drain in words the person connecting can act on; Vercel's own reason stays at the end. */
@@ -179,7 +183,10 @@ const toDrainError = (teamName: string, ingestUrl: string) => (error: VercelApiE
 	}
 	return new IntegrationsUpstreamError({
 		message: error.message,
-		...(error.status === undefined ? undefined : { status: error.status }),
+		...Option.match(Option.fromUndefinedOr(error.status), {
+			onNone: () => undefined,
+			onSome: (status) => ({ status }),
+		}),
 	})
 }
 
@@ -895,7 +902,11 @@ export class VercelIntegrationService extends Context.Service<
 						.select()
 						.where(($) => [
 							$.orgId.eq(orgId),
-							projectId === undefined ? undefined : $.projectId.eq(projectId),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(projectId), (projectId) =>
+									$.projectId.eq(projectId),
+								),
+							),
 						])
 						.orderBy(["createdAtVercel", "desc"])
 						.limit(limit),

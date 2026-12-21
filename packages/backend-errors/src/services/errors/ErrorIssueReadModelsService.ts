@@ -472,23 +472,39 @@ const make: Effect.Effect<
 			opts.exceptionType
 				? PG.or($.exceptionType.eq(opts.exceptionType), $.errorLabel.eq(opts.exceptionType))
 				: undefined,
-			pattern === undefined
-				? undefined
-				: PG.or(
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(pattern), (pattern) =>
+					PG.or(
 						$.exceptionType.ilike(pattern),
 						$.exceptionMessage.ilike(pattern),
 						$.errorLabel.ilike(pattern),
 						$.serviceName.ilike(pattern),
 					),
-			opts.fingerprintHashes === undefined ? undefined : ownsAnyHash($, orgId, opts.fingerprintHashes),
-			envHashes === undefined ? undefined : ownsAnyHash($, orgId, envHashes),
+				),
+			),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.fingerprintHashes), (fingerprintHashes) =>
+					ownsAnyHash($, orgId, fingerprintHashes),
+				),
+			),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(envHashes), (envHashes) =>
+					ownsAnyHash($, orgId, envHashes),
+				),
+			),
 			opts.assignedActorId ? $.assignedActorId.eq(opts.assignedActorId) : undefined,
 			opts.includeArchived ? undefined : $.archivedAt.isNull(),
-			endMs === undefined ? undefined : $.firstSeenAt.lt(endMs),
-			startMs === undefined ? undefined : $.lastSeenAt.gt(startMs),
-			sinceMs === undefined
-				? undefined
-				: PG.or($.firstSeenAt.gte(sinceMs), $.lastRegressedAt.gte(sinceMs)),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(endMs), (endMs) => $.firstSeenAt.lt(endMs)),
+			),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(startMs), (startMs) => $.lastSeenAt.gt(startMs)),
+			),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(sinceMs), (sinceMs) =>
+					PG.or($.firstSeenAt.gte(sinceMs), $.lastRegressedAt.gte(sinceMs)),
+				),
+			),
 		]
 		return conditions
 	})
@@ -510,21 +526,20 @@ const make: Effect.Effect<
 			return new ErrorIssuesListResponse({ issues: [] })
 		}
 		const cursor = opts.cursor
-		const keyset =
-			cursor === undefined
-				? undefined
-				: ($: IssueColumns) => {
-						const seenBefore = PG.or(
-							$.lastSeenAt.lt(cursor.lastSeenAt),
-							PG.and($.lastSeenAt.eq(cursor.lastSeenAt), $.id.lt(cursor.id)),
+		const keyset = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(cursor), (cursor) => ($: IssueColumns) => {
+				const seenBefore = PG.or(
+					$.lastSeenAt.lt(cursor.lastSeenAt),
+					PG.and($.lastSeenAt.eq(cursor.lastSeenAt), $.id.lt(cursor.id)),
+				)
+				return sort === "severity" && "severityRank" in cursor
+					? PG.or(
+							issueSeverityOrder($).gt(cursor.severityRank),
+							PG.and(issueSeverityOrder($).eq(cursor.severityRank), seenBefore),
 						)
-						return sort === "severity" && "severityRank" in cursor
-							? PG.or(
-									issueSeverityOrder($).gt(cursor.severityRank),
-									PG.and(issueSeverityOrder($).eq(cursor.severityRank), seenBefore),
-								)
-							: seenBefore
-					}
+					: seenBefore
+			}),
+		)
 
 		const limit = Num.ReducerMin.combine(Num.ReducerMax.combine(opts.limit ?? 100, 1), 500)
 		const fetched = yield* dbExecute((db) => {

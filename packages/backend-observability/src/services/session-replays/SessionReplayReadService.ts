@@ -171,10 +171,14 @@ const make = Effect.gen(function* () {
 				CH.compile(
 					CH.sessionReplayEventsQuery({
 						...window,
-						...(range.fromChunkSeq === undefined
-							? undefined
-							: { fromChunkSeq: range.fromChunkSeq }),
-						...(range.toChunkSeq === undefined ? undefined : { toChunkSeq: range.toChunkSeq }),
+						...Option.match(Option.fromUndefinedOr(range.fromChunkSeq), {
+							onNone: () => undefined,
+							onSome: (fromChunkSeq) => ({ fromChunkSeq }),
+						}),
+						...Option.match(Option.fromUndefinedOr(range.toChunkSeq), {
+							onNone: () => undefined,
+							onSome: (toChunkSeq) => ({ toChunkSeq }),
+						}),
 						limit: range.limit,
 						offset: range.offset,
 						unstampedPeriods,

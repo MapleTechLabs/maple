@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Schema, Array as Arr, String as Str, Option } from "effect"
 import type { ProductEventInput, ProductEventName } from "./ProductEventsService"
 
 /**
@@ -99,7 +99,10 @@ export const planEventsFromBillingUpdated = (
 					? { subscription_started_at: String(startedAt) }
 					: undefined),
 				...(change.subscription?.trial_ends_at != null ? { trial: "true" } : undefined),
-				...(envelope.id !== undefined ? { webhook_message_id: envelope.id } : undefined),
+				...Option.match(Option.fromUndefinedOr(envelope.id), {
+					onNone: () => undefined,
+					onSome: (id) => ({ webhook_message_id: id }),
+				}),
 				...(data.tags !== undefined && data.tags.length > 0
 					? { tags: Arr.join(data.tags, ",") }
 					: undefined),

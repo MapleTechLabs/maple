@@ -8,6 +8,7 @@ import {
 	Schema,
 	Array as Arr,
 	String as Str,
+	Option,
 } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -101,7 +102,10 @@ const makeHarness = (allowance: Layer.Layer<UptimeMonitorAllowance> = UptimeMoni
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -116,7 +120,10 @@ const makeHarness = (allowance: Layer.Layer<UptimeMonitorAllowance> = UptimeMoni
 				return yield* service.create(ORG, USER, {
 					name: "uptime-test",
 					metadataJson,
-					...(scopes === undefined ? undefined : { scopes: [...scopes] }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes: [...scopes] }),
+					}),
 				})
 			}),
 		)

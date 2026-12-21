@@ -151,7 +151,11 @@ const getQueryBuilderTimeseriesEffect = Effect.fn("QueryEngine.getQueryBuilderTi
 							rows: [],
 							diagnostics: emptyTimeseriesResponse(input).diagnostics,
 						} satisfies TimeseriesQuerySetResult)
-					: querySetFailure("getQueryBuilderTimeseries", error.message),
+					: querySetFailure(
+							"getQueryBuilderTimeseries",
+							error.message,
+							queryExecutor.recordedFailures(),
+						),
 		}),
 	)
 

@@ -248,17 +248,29 @@ export class LinearOAuthService extends Context.Service<LinearOAuthService, Line
 				yield* Effect.annotateCurrentSpan({ orgId })
 				// Only the switches sent: a concurrent save of another one keeps its value.
 				const set = {
-					...(update.openIssuesEnabled !== undefined && {
-						openIssuesEnabled: update.openIssuesEnabled,
+					...Option.match(Option.fromUndefinedOr(update.openIssuesEnabled), {
+						onNone: () => undefined,
+						onSome: (openIssuesEnabled) => ({
+							openIssuesEnabled,
+						}),
 					}),
-					...(update.updateCommentsEnabled !== undefined && {
-						updateCommentsEnabled: update.updateCommentsEnabled,
+					...Option.match(Option.fromUndefinedOr(update.updateCommentsEnabled), {
+						onNone: () => undefined,
+						onSome: (updateCommentsEnabled) => ({
+							updateCommentsEnabled,
+						}),
 					}),
-					...(update.reopenIssuesEnabled !== undefined && {
-						reopenIssuesEnabled: update.reopenIssuesEnabled,
+					...Option.match(Option.fromUndefinedOr(update.reopenIssuesEnabled), {
+						onNone: () => undefined,
+						onSome: (reopenIssuesEnabled) => ({
+							reopenIssuesEnabled,
+						}),
 					}),
-					...(update.resolveCommentsEnabled !== undefined && {
-						resolveCommentsEnabled: update.resolveCommentsEnabled,
+					...Option.match(Option.fromUndefinedOr(update.resolveCommentsEnabled), {
+						onNone: () => undefined,
+						onSome: (resolveCommentsEnabled) => ({
+							resolveCommentsEnabled,
+						}),
 					}),
 				}
 				if (Rec.isEmptyRecord<string, unknown>(set)) return yield* getFeatures(orgId)

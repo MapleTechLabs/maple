@@ -124,12 +124,18 @@ export const LocalTracesView = (h: H, model: LocalTracesModel, props: NativePage
 	const rows = AsyncResult.isSuccess(list) ? list.value.items : []
 	const hasNextPage = AsyncResult.isSuccess(list) && list.value.more._tag !== "End"
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
+	const facetsResult = queries.facets
+	const facetsFailure =
+		AsyncResult.isFailure(facetsResult) && Option.isNone(AsyncResult.value(facetsResult))
+			? Option.getOrElse(AsyncResult.error(facetsResult), () => toLoadFailure(facetsResult.cause))
+			: null
 	return PageShell(
 		h,
 		{
 			sidebar: TracesRail(h, model, {
 				filters,
 				facets: Option.getOrNull(AsyncResult.value(queries.facets)),
+				facetsFailure,
 				isWaiting: queries.facets.waiting,
 				activeFilterCount: count,
 				durationDraft: durationDraftShown(model, props),

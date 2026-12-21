@@ -44,7 +44,8 @@ export type InfraSort = "saturation" | "cpu" | "memory" | "name" | "last_seen"
 /** Same `YYYY-MM-DD HH:mm:ss` UTC as the window, so a peak reads against its bounds. */
 export const iso = (value: DateTime.Utc): string => formatWarehouseDateTime(DateTime.toEpochMillis(value))
 /** The `search` filter a list query takes, left out when nothing was searched. */
-const searchOf = (search: string | undefined) => (search === undefined ? undefined : { search })
+const searchOf = (search: string | undefined) =>
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(search), (search) => ({ search })))
 
 const compileParams = (orgId: OrgId, window: InfraWindow) => ({
 	orgId,
@@ -319,7 +320,10 @@ export const listInfraKind = (kind: CollectorKind, options: ListKindOptions) =>
 		const sorted = kind === "pods" || kind === "containers" ? filtered : sortRows(filtered, options.sort)
 		return {
 			kind,
-			...(summary === undefined ? undefined : { summary }),
+			...Option.match(Option.fromUndefinedOr(summary), {
+				onNone: () => undefined,
+				onSome: (summary) => ({ summary }),
+			}),
 			rows: sorted.slice(0, limit),
 			truncated: sorted.length > limit || (filtering && rows.length >= fetchLimit),
 		} satisfies InfraKindSection
@@ -345,21 +349,35 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 			}
 			case "pods": {
 				const podFilters = {
-					...(filters.search === undefined ? undefined : { search: filters.search }),
-					...(filters.namespace === undefined ? undefined : { namespaces: [filters.namespace] }),
-					...(filters.cluster === undefined ? undefined : { clusters: [filters.cluster] }),
-					...(filters.node === undefined ? undefined : { nodeNames: [filters.node] }),
-					...(filters.environment === undefined
-						? undefined
-						: { environments: [filters.environment] }),
+					...Option.match(Option.fromUndefinedOr(filters.search), {
+						onNone: () => undefined,
+						onSome: (search) => ({ search }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.namespace), {
+						onNone: () => undefined,
+						onSome: (namespace) => ({ namespaces: [namespace] }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.cluster), {
+						onNone: () => undefined,
+						onSome: (cluster) => ({ clusters: [cluster] }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.node), {
+						onNone: () => undefined,
+						onSome: (node) => ({ nodeNames: [node] }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environments: [environment] }),
+					}),
 					...(filters.includeEnded ? { lifecycle: "all" as const } : undefined),
 					...(filters.workload === undefined
 						? undefined
 						: {
 								workloadKind: filters.workloadKind ?? "deployment",
-								...(filters.workload === undefined
-									? undefined
-									: { workloadName: filters.workload }),
+								...Option.match(Option.fromUndefinedOr(filters.workload), {
+									onNone: () => undefined,
+									onSome: (workload) => ({ workloadName: workload }),
+								}),
 							}),
 				}
 				const [rows, counts] = yield* Effect.all(
@@ -399,16 +417,15 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 						const restarted = restarts.get(podKey(row.namespace, row.podName))
 						return restarted === undefined ? pod : { ...pod, restarts: restarted }
 					}),
-					summary:
-						count === undefined
-							? undefined
-							: {
-									total: count.livePods,
-									saturated: count.saturatedPods,
-									elevated: count.elevatedPods,
-									unbounded: count.unboundedPods,
-									ended: count.endedPods,
-								},
+					summary: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(count), (count) => ({
+							total: count.livePods,
+							saturated: count.saturatedPods,
+							elevated: count.elevatedPods,
+							unbounded: count.unboundedPods,
+							ended: count.endedPods,
+						})),
+					),
 				}
 			}
 			case "nodes": {
@@ -416,10 +433,14 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 					CH.compile(
 						CH.listNodesQuery({
 							...searchOf(filters.search ?? filters.node),
-							...(filters.cluster === undefined ? undefined : { clusters: [filters.cluster] }),
-							...(filters.environment === undefined
-								? undefined
-								: { environments: [filters.environment] }),
+							...Option.match(Option.fromUndefinedOr(filters.cluster), {
+								onNone: () => undefined,
+								onSome: (cluster) => ({ clusters: [cluster] }),
+							}),
+							...Option.match(Option.fromUndefinedOr(filters.environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ environments: [environment] }),
+							}),
 							limit,
 						}),
 						params,
@@ -440,15 +461,18 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 										kind: workloadKind,
 										tier,
 										...searchOf(filters.search ?? filters.workload),
-										...(filters.namespace === undefined
-											? undefined
-											: { namespaces: [filters.namespace] }),
-										...(filters.cluster === undefined
-											? undefined
-											: { clusters: [filters.cluster] }),
-										...(filters.environment === undefined
-											? undefined
-											: { environments: [filters.environment] }),
+										...Option.match(Option.fromUndefinedOr(filters.namespace), {
+											onNone: () => undefined,
+											onSome: (namespace) => ({ namespaces: [namespace] }),
+										}),
+										...Option.match(Option.fromUndefinedOr(filters.cluster), {
+											onNone: () => undefined,
+											onSome: (cluster) => ({ clusters: [cluster] }),
+										}),
+										...Option.match(Option.fromUndefinedOr(filters.environment), {
+											onNone: () => undefined,
+											onSome: (environment) => ({ environments: [environment] }),
+										}),
 										limit,
 									}),
 									rollupParams,
@@ -462,12 +486,22 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 			}
 			case "containers": {
 				const containerFilters = {
-					...(filters.search === undefined ? undefined : { search: filters.search }),
-					...(filters.host === undefined ? undefined : { hostNames: [filters.host] }),
-					...(filters.environment === undefined
-						? undefined
-						: { environments: [filters.environment] }),
-					...(filters.workload === undefined ? undefined : { composeServices: [filters.workload] }),
+					...Option.match(Option.fromUndefinedOr(filters.search), {
+						onNone: () => undefined,
+						onSome: (search) => ({ search }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.host), {
+						onNone: () => undefined,
+						onSome: (host) => ({ hostNames: [host] }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environments: [environment] }),
+					}),
+					...Option.match(Option.fromUndefinedOr(filters.workload), {
+						onNone: () => undefined,
+						onSome: (workload) => ({ composeServices: [workload] }),
+					}),
 				}
 				const [rows, counts] = yield* Effect.all(
 					[
@@ -496,15 +530,14 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 				const count = counts[0]
 				return {
 					rows: Arr.map(rows, containerRow),
-					summary:
-						count === undefined
-							? undefined
-							: {
-									total: count.totalContainers,
-									saturated: count.saturatedContainers,
-									elevated: count.elevatedContainers,
-									stale: count.staleContainers,
-								},
+					summary: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(count), (count) => ({
+							total: count.totalContainers,
+							saturated: count.saturatedContainers,
+							elevated: count.elevatedContainers,
+							stale: count.staleContainers,
+						})),
+					),
 				}
 			}
 		}
@@ -541,7 +574,10 @@ export const seriesStats = (
 		{
 			label: spec.label,
 			unit: spec.unit,
-			...(group === undefined ? undefined : { group }),
+			...Option.match(Option.fromUndefinedOr(group), {
+				onNone: () => undefined,
+				onSome: (group) => ({ group }),
+			}),
 			min: Num.ReducerMin.combineAll(values),
 			avg: Num.divideUnsafe(
 				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),

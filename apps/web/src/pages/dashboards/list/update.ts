@@ -75,26 +75,30 @@ const IMPORT_SOURCE_LABEL = { perses: "Perses", grafana: "Grafana" } as const
  */
 const importSucceeded = ($: $, created: CreatedDashboard) => {
 	const stats = created.stats
-	if (stats !== null && (created.warnings.length > 0 || stats.converted < stats.panels))
-		return $.evolve({
+	if (stats !== null && (created.warnings.length > 0 || stats.converted < stats.panels)) {
+		const opened = $.evolve({
 			importReport: { id: created.id, name: created.name, warnings: created.warnings, ...stats },
 			isImportReportOpen: true,
 		})
+		return created.sync === "Behind" ? opened.run(behindToast()) : opened
+	}
 	const title =
 		created.importedFrom === null
 			? `Dashboard "${created.name}" imported`
 			: `Dashboard "${created.name}" imported from ${IMPORT_SOURCE_LABEL[created.importedFrom]}`
 	const url = dashboardHref(created.id)
-	return created.warnings.length === 0
-		? $.run(openWithToast(url, title))
-		: $.run(
-				Navigate.make({
-					url,
-					isReplace: false,
-					toast: { type: "success", title, description: "" },
-					followUpToast: warningsToast(created.warnings),
-				}),
-			)
+	const navigated =
+		created.warnings.length === 0
+			? $.run(openWithToast(url, title))
+			: $.run(
+					Navigate.make({
+						url,
+						isReplace: false,
+						toast: { type: "success", title, description: "" },
+						followUpToast: warningsToast(created.warnings),
+					}),
+				)
+	return created.sync === "Behind" ? navigated.run(behindToast()) : navigated
 }
 
 /**
@@ -230,7 +234,10 @@ export const update: Update = {
 		isReadOnly($.model, $.queries) || $.model.isCreating || !canEdit($.props, $.queries)
 			? $.model
 			: $.evolve({ isCreating: true }).run(CreateDashboard.make({ orgId: $.props.context.orgId })),
-	SucceededCreate: ($, { id }) => $.evolve({ isCreating: false }).run(open(dashboardHref(id, "edit"))),
+	SucceededCreate: ($, { id, sync }) => {
+		const opened = $.evolve({ isCreating: false }).run(open(dashboardHref(id, "edit")))
+		return sync === "Behind" ? opened.run(behindToast()) : opened
+	},
 	ClickedImport: ($) =>
 		isReadOnly($.model, $.queries) || !canEdit($.props, $.queries)
 			? $.model

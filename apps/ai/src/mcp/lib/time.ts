@@ -157,7 +157,9 @@ export function resolveWindow(
 ): WindowResolution {
 	const now = warehouseDateTime(nowMs)
 	const notices: Array<string> = []
-	const askedStartMs = startTime === undefined ? undefined : parseWarehouseDateTime(startTime)
+	const askedStartMs = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(startTime), parseWarehouseDateTime),
+	)
 	if (askedStartMs !== undefined && Num.subtract(askedStartMs, nowMs) > FUTURE_START_TOLERANCE_MS) {
 		return {
 			_tag: "Rejected",

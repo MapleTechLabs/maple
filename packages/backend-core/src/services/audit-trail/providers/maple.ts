@@ -118,28 +118,35 @@ const categoryOf = (event: AuditLogEvent): AuditTrailCategory =>
 
 /** The actor's id in the public form the rest of the product shows. */
 const actorOf = (event: AuditLogEvent): AuditTrailEvent["actor"] => {
-	const name = event.actorLabel !== undefined ? { name: event.actorLabel } : undefined
+	const name = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(event.actorLabel), (actorLabel) => ({ name: actorLabel })),
+	)
 	switch (event.actorType) {
 		case "user":
 			return {
 				type: "user",
-				...(event.userId !== undefined ? { id: event.userId } : undefined),
+				...Option.match(Option.fromUndefinedOr(event.userId), {
+					onNone: () => undefined,
+					onSome: (userId) => ({ id: userId }),
+				}),
 				...name,
 			}
 		case "api_key":
 			return {
 				type: "service",
-				...(event.apiKeyId !== undefined
-					? { id: encodePublicId(PublicIdPrefixes.apiKey, event.apiKeyId) }
-					: undefined),
+				...Option.match(Option.fromUndefinedOr(event.apiKeyId), {
+					onNone: () => undefined,
+					onSome: (apiKeyId) => ({ id: encodePublicId(PublicIdPrefixes.apiKey, apiKeyId) }),
+				}),
 				...name,
 			}
 		case "agent":
 			return {
 				type: "service",
-				...(event.actorId !== undefined
-					? { id: encodePublicId(PublicIdPrefixes.actor, event.actorId) }
-					: undefined),
+				...Option.match(Option.fromUndefinedOr(event.actorId), {
+					onNone: () => undefined,
+					onSome: (actorId) => ({ id: encodePublicId(PublicIdPrefixes.actor, actorId) }),
+				}),
 				...name,
 			}
 		case "system":
@@ -150,10 +157,22 @@ const actorOf = (event: AuditLogEvent): AuditTrailEvent["actor"] => {
 /** What the trail's detail view shows of a Maple entry beyond the shared columns. */
 const rawOf = (event: AuditLogEvent): Record<string, unknown> => ({
 	source: event.source,
-	...(event.affectedUserId !== undefined ? { affectedUserId: event.affectedUserId } : undefined),
-	...(event.changes !== undefined ? { changes: event.changes } : undefined),
-	...(event.metadata !== undefined ? { metadata: event.metadata } : undefined),
-	...(event.requestId !== undefined ? { requestId: event.requestId } : undefined),
+	...Option.match(Option.fromUndefinedOr(event.affectedUserId), {
+		onNone: () => undefined,
+		onSome: (affectedUserId) => ({ affectedUserId }),
+	}),
+	...Option.match(Option.fromUndefinedOr(event.changes), {
+		onNone: () => undefined,
+		onSome: (changes) => ({ changes }),
+	}),
+	...Option.match(Option.fromUndefinedOr(event.metadata), {
+		onNone: () => undefined,
+		onSome: (metadata) => ({ metadata }),
+	}),
+	...Option.match(Option.fromUndefinedOr(event.requestId), {
+		onNone: () => undefined,
+		onSome: (requestId) => ({ requestId }),
+	}),
 })
 
 /** A refused API request has no resource: what it was aimed at is its method and path. */
@@ -178,9 +197,18 @@ const mapleAuditTrailEvent = (event: AuditLogEvent): AuditTrailEvent | null => {
 	const target =
 		event.resourceType !== undefined || targetId !== undefined
 			? {
-					...(event.resourceType !== undefined ? { type: event.resourceType } : undefined),
-					...(targetId !== undefined ? { id: targetId } : undefined),
-					...(targetName !== undefined ? { name: targetName } : undefined),
+					...Option.match(Option.fromUndefinedOr(event.resourceType), {
+						onNone: () => undefined,
+						onSome: (resourceType) => ({ type: resourceType }),
+					}),
+					...Option.match(Option.fromUndefinedOr(targetId), {
+						onNone: () => undefined,
+						onSome: (targetId) => ({ id: targetId }),
+					}),
+					...Option.match(Option.fromUndefinedOr(targetName), {
+						onNone: () => undefined,
+						onSome: (targetName) => ({ name: targetName }),
+					}),
 				}
 			: undefined
 	return {
@@ -192,10 +220,22 @@ const mapleAuditTrailEvent = (event: AuditLogEvent): AuditTrailEvent | null => {
 		action: event.action,
 		category: categoryOf(event),
 		outcome: event.outcome === "denied" ? "denied" : "success",
-		...(event.denialReason !== undefined ? { outcomeReason: event.denialReason } : undefined),
-		...(target !== undefined ? { target } : undefined),
-		...(event.originIp !== undefined ? { originIp: event.originIp } : undefined),
-		...(event.originCountry !== undefined ? { originCountry: event.originCountry } : undefined),
+		...Option.match(Option.fromUndefinedOr(event.denialReason), {
+			onNone: () => undefined,
+			onSome: (denialReason) => ({ outcomeReason: denialReason }),
+		}),
+		...Option.match(Option.fromUndefinedOr(target), {
+			onNone: () => undefined,
+			onSome: (target) => ({ target }),
+		}),
+		...Option.match(Option.fromUndefinedOr(event.originIp), {
+			onNone: () => undefined,
+			onSome: (originIp) => ({ originIp }),
+		}),
+		...Option.match(Option.fromUndefinedOr(event.originCountry), {
+			onNone: () => undefined,
+			onSome: (originCountry) => ({ originCountry }),
+		}),
 		raw: rawOf(event),
 	}
 }

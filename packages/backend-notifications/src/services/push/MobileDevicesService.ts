@@ -10,7 +10,7 @@ import {
 	type ResolvedMobileDevicePreferences,
 } from "@maple/domain/http"
 import { MobileDeviceId, type OrgId, type UserId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, Schema, Option } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
 
@@ -130,11 +130,26 @@ const mergePreferences = (
 	patch: RegisterMobileDeviceInput["preferences"],
 ): MobileDeviceRow["preferences"] => ({
 	...base,
-	...(patch?.criticalIncidents !== undefined ? { criticalIncidents: patch.criticalIncidents } : undefined),
-	...(patch?.warningIncidents !== undefined ? { warningIncidents: patch.warningIncidents } : undefined),
-	...(patch?.resolvedIncidents !== undefined ? { resolvedIncidents: patch.resolvedIncidents } : undefined),
-	...(patch?.newErrorIssues !== undefined ? { newErrorIssues: patch.newErrorIssues } : undefined),
-	...(patch?.anomalies !== undefined ? { anomalies: patch.anomalies } : undefined),
+	...Option.match(Option.fromUndefinedOr(patch?.criticalIncidents), {
+		onNone: () => undefined,
+		onSome: (criticalIncidents) => ({ criticalIncidents }),
+	}),
+	...Option.match(Option.fromUndefinedOr(patch?.warningIncidents), {
+		onNone: () => undefined,
+		onSome: (warningIncidents) => ({ warningIncidents }),
+	}),
+	...Option.match(Option.fromUndefinedOr(patch?.resolvedIncidents), {
+		onNone: () => undefined,
+		onSome: (resolvedIncidents) => ({ resolvedIncidents }),
+	}),
+	...Option.match(Option.fromUndefinedOr(patch?.newErrorIssues), {
+		onNone: () => undefined,
+		onSome: (newErrorIssues) => ({ newErrorIssues }),
+	}),
+	...Option.match(Option.fromUndefinedOr(patch?.anomalies), {
+		onNone: () => undefined,
+		onSome: (anomalies) => ({ anomalies }),
+	}),
 })
 
 export class MobileDevicesService extends Context.Service<MobileDevicesService, MobileDevicesServiceApi>()(

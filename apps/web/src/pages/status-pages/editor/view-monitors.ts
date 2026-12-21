@@ -11,11 +11,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { denialReason } from "../../../kit/session-grants"
 import { groupedOrder } from "../model/shared/component-order"
-import {
-	COMPONENT_STATUS_TONE,
-	componentStatus,
-	statusReason,
-} from "../model/shared/derive"
+import { COMPONENT_STATUS_TONE, componentStatus, statusReason } from "../model/shared/derive"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SaveBar } from "../../../kit/SaveBar"
 import { AdminOnlyNote, SettingsSection } from "../../../kit/SettingsSection"

@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { GetAiEvaluatorRequest, ListAiEvaluatorsRequest } from "@maple/domain/http"
 import { AI_EVALUATOR_NAME_MAX_UNITS } from "@maple/domain/http"
 import type { AiEvaluationMeasures, AiEvaluationScore } from "@maple/domain/http"
@@ -153,7 +153,10 @@ export function registerGetEvaluationScoresTool(server: McpToolRegistrar) {
 						name: params.name,
 						// No series is read (`series: false`); the request still names a bucket.
 						bucketSeconds: 3600,
-						...(params.verdict === undefined ? undefined : { verdict: params.verdict }),
+						...Option.match(Option.fromUndefinedOr(params.verdict), {
+							onNone: () => undefined,
+							onSome: (verdict) => ({ verdict }),
+						}),
 					}),
 					{ series: false },
 				)
@@ -167,8 +170,14 @@ export function registerGetEvaluationScoresTool(server: McpToolRegistrar) {
 			return {
 				timeRange: { start: st, end: et },
 				name: params.name,
-				...(params.verdict === undefined ? undefined : { verdict: params.verdict }),
-				...(result.summary === undefined ? undefined : { summary: result.summary }),
+				...Option.match(Option.fromUndefinedOr(params.verdict), {
+					onNone: () => undefined,
+					onSome: (verdict) => ({ verdict }),
+				}),
+				...Option.match(Option.fromUndefinedOr(result.summary), {
+					onNone: () => undefined,
+					onSome: (summary) => ({ summary }),
+				}),
 				breakdown: result.breakdown,
 				scores: result.scores,
 			}

@@ -564,9 +564,14 @@ export const privacyHitAt = (lines: ReadonlyArray<DiffLine>, index: number): Pri
 		named,
 		(hit) => hit.kind !== "contact" || !ownerSegments.has(segmentAt(hit.offset)),
 	).sort((a, b) => Num.subtract(KIND_RANK[a.kind], KIND_RANK[b.kind]))
-	return worst === undefined
-		? undefined
-		: { kind: worst.kind, subject: worst.subject, sink, byValue: false }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(worst), (worst) => ({
+			kind: worst.kind,
+			subject: worst.subject,
+			sink,
+			byValue: false,
+		})),
+	)
 }
 
 const SEVERITY = {

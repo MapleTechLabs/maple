@@ -6,10 +6,7 @@ import { defineNativePage } from "../../island"
 import { uptimeFormPageSpec } from "../../pages/alerts/uptime-form"
 import type { UptimeFormModel } from "../../pages/alerts/uptime-form/def"
 import { changedText, configKey, named } from "../../pages/alerts/uptime-form/edit"
-import {
-	type UptimeFormAnswers,
-	uptimeFormIslandFixturePage,
-} from "../../pages/alerts/uptime-form/fixtures"
+import { type UptimeFormAnswers, uptimeFormIslandFixturePage } from "../../pages/alerts/uptime-form/fixtures"
 import { FAILED_TEST, PASSED_TEST } from "../../pages/alerts/uptime-form/states"
 import { destinationRow } from "../../kit/alert-test-rows"
 import type { MonitorAllowance } from "../../kit/billing/uptime-allowance"

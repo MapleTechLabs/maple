@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
 import { BillingOrgService } from "@maple/backend-core/billing/BillingOrgService"
 import { PrReviewAnalyticsService } from "@maple/backend-pr-review/PrReviewAnalyticsService"
-import { DateTime, ConfigProvider, Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { DateTime, ConfigProvider, Context, Effect, Layer, Schema, Array as Arr, Option } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
@@ -111,7 +111,13 @@ describe("AutumnClient.updateCustomerBillingControls", () => {
 	it("uses Autumn's canonical customer update route and v2.3 wire shape", async () => {
 		let request: { readonly url: string; readonly init?: RequestInit } | undefined
 		const fetch = (async (input, init) => {
-			request = { url: new Request(input).url, ...(init === undefined ? undefined : { init }) }
+			request = {
+				url: new Request(input).url,
+				...Option.match(Option.fromUndefinedOr(init), {
+					onNone: () => undefined,
+					onSome: (init) => ({ init }),
+				}),
+			}
 			return new Response(JSON.stringify({ id: ORG }), { status: 200 })
 		}) as typeof globalThis.fetch
 
@@ -425,8 +431,14 @@ describe("sumDailySpend", () => {
 			tracesGB: 1,
 			metricsGB: 0,
 			browserSessions: 2,
-			...(productEvents === undefined ? undefined : { productEvents }),
-			...(profilesGB === undefined ? undefined : { profilesGB }),
+			...Option.match(Option.fromUndefinedOr(productEvents), {
+				onNone: () => undefined,
+				onSome: (productEvents) => ({ productEvents }),
+			}),
+			...Option.match(Option.fromUndefinedOr(profilesGB), {
+				onNone: () => undefined,
+				onSome: (profilesGB) => ({ profilesGB }),
+			}),
 		})
 	const series = (days: ReadonlyArray<DailyVolume>) =>
 		new DailySpendResponse({ cycleStart: 10, cycleEnd: 20, days })
@@ -777,7 +789,10 @@ describe("billing writes over HTTP", () => {
 				new Request(`http://maple.test${path}`, {
 					method,
 					headers: { authorization: "Bearer test-token", "content-type": "application/json" },
-					...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+					...Option.match(Option.fromUndefinedOr(body), {
+						onNone: () => undefined,
+						onSome: (body) => ({ body: JSON.stringify(body) }),
+					}),
 				}),
 				Context.empty(),
 			)

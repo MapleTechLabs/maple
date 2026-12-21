@@ -123,7 +123,10 @@ const toSearchConsoleError =
 	(error: VendorHttp.VendorHttpError): SearchConsoleError => {
 		const fields = {
 			kind: error.kind,
-			...(error.status === undefined ? undefined : { status: error.status }),
+			...Option.match(Option.fromUndefinedOr(error.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ status }),
+			}),
 		}
 		const detail = error.detail === undefined ? "" : `: ${Str.slice(0, 300)(error.detail)}`
 		switch (error.kind) {

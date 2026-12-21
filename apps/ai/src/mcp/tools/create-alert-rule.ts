@@ -165,7 +165,10 @@ const invalid = (message: string, parameter: string, example?: string) =>
 		new McpInvalidInputError({
 			message,
 			parameter,
-			...(example === undefined ? undefined : { example }),
+			...Option.match(Option.fromUndefinedOr(example), {
+				onNone: () => undefined,
+				onSome: (example) => ({ example }),
+			}),
 		}),
 	)
 
@@ -288,51 +291,86 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 							upper: thresholdUpper,
 							recoveryValue,
 							destinationIds: params.destination_ids,
-							...(escalationChainId === undefined ? undefined : { escalationChainId }),
+							...Option.match(Option.fromUndefinedOr(escalationChainId), {
+								onNone: () => undefined,
+								onSome: (escalationChainId) => ({ escalationChainId }),
+							}),
 						},
 					],
 				}),
 		...(params.tags === undefined || params.tags.length === 0 ? undefined : { tags: params.tags }),
-		...(params.breaches_out_of === undefined ? undefined : { breachesOutOf: params.breaches_out_of }),
-		...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-		...(services === undefined ? undefined : { serviceNames: services }),
+		...Option.match(Option.fromUndefinedOr(params.breaches_out_of), {
+			onNone: () => undefined,
+			onSome: (breaches_out_of) => ({ breachesOutOf: breaches_out_of }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.enabled), {
+			onNone: () => undefined,
+			onSome: (enabled) => ({ enabled }),
+		}),
+		...Option.match(Option.fromUndefinedOr(services), {
+			onNone: () => undefined,
+			onSome: (services) => ({ serviceNames: services }),
+		}),
 		...(params.environments === undefined || params.environments.length === 0
 			? undefined
 			: { environments: params.environments }),
-		...(params.anomaly_signals === undefined ? undefined : { anomalySignals: params.anomaly_signals }),
-		...(effectiveGroupBy === undefined ? undefined : { groupBy: effectiveGroupBy }),
-		...(params.minimum_sample_count === undefined
-			? undefined
-			: { minimumSampleCount: params.minimum_sample_count }),
-		...(params.alert_on_no_data === undefined ? undefined : { alertOnNoData: params.alert_on_no_data }),
-		...(params.consecutive_breaches === undefined
-			? undefined
-			: { consecutiveBreachesRequired: params.consecutive_breaches }),
-		...(params.consecutive_healthy === undefined
-			? undefined
-			: { consecutiveHealthyRequired: params.consecutive_healthy }),
-		...(params.renotify_interval_minutes === undefined
-			? undefined
-			: { renotifyIntervalMinutes: params.renotify_interval_minutes }),
-		...(apdexThresholdMs === undefined ? undefined : { apdexThresholdMs }),
-		...(params.query_builder_draft === undefined
-			? undefined
-			: { queryBuilderDraft: params.query_builder_draft }),
-		...(params.raw_query_sql === undefined ? undefined : { rawQuerySql: params.raw_query_sql }),
-		...(params.raw_query_reducer === undefined
-			? undefined
-			: { rawQueryReducer: params.raw_query_reducer }),
+		...Option.match(Option.fromUndefinedOr(params.anomaly_signals), {
+			onNone: () => undefined,
+			onSome: (anomaly_signals) => ({ anomalySignals: anomaly_signals }),
+		}),
+		...Option.match(Option.fromUndefinedOr(effectiveGroupBy), {
+			onNone: () => undefined,
+			onSome: (effectiveGroupBy) => ({ groupBy: effectiveGroupBy }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.minimum_sample_count), {
+			onNone: () => undefined,
+			onSome: (minimum_sample_count) => ({ minimumSampleCount: minimum_sample_count }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.alert_on_no_data), {
+			onNone: () => undefined,
+			onSome: (alert_on_no_data) => ({ alertOnNoData: alert_on_no_data }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.consecutive_breaches), {
+			onNone: () => undefined,
+			onSome: (consecutive_breaches) => ({ consecutiveBreachesRequired: consecutive_breaches }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.consecutive_healthy), {
+			onNone: () => undefined,
+			onSome: (consecutive_healthy) => ({ consecutiveHealthyRequired: consecutive_healthy }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.renotify_interval_minutes), {
+			onNone: () => undefined,
+			onSome: (renotify_interval_minutes) => ({ renotifyIntervalMinutes: renotify_interval_minutes }),
+		}),
+		...Option.match(Option.fromUndefinedOr(apdexThresholdMs), {
+			onNone: () => undefined,
+			onSome: (apdexThresholdMs) => ({ apdexThresholdMs }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.query_builder_draft), {
+			onNone: () => undefined,
+			onSome: (query_builder_draft) => ({ queryBuilderDraft: query_builder_draft }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.raw_query_sql), {
+			onNone: () => undefined,
+			onSome: (raw_query_sql) => ({ rawQuerySql: raw_query_sql }),
+		}),
+		...Option.match(Option.fromUndefinedOr(params.raw_query_reducer), {
+			onNone: () => undefined,
+			onSome: (raw_query_reducer) => ({ rawQueryReducer: raw_query_reducer }),
+		}),
 		// {{ variable }} substitution; omit both for the built-in format.
 		...(params.notification_title === undefined && params.notification_body === undefined
 			? undefined
 			: {
 					notificationTemplate: {
-						...(params.notification_title === undefined
-							? undefined
-							: { title: params.notification_title }),
-						...(params.notification_body === undefined
-							? undefined
-							: { body: params.notification_body }),
+						...Option.match(Option.fromUndefinedOr(params.notification_title), {
+							onNone: () => undefined,
+							onSome: (notification_title) => ({ title: notification_title }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.notification_body), {
+							onNone: () => undefined,
+							onSome: (notification_body) => ({ body: notification_body }),
+						}),
 					},
 				}),
 	}

@@ -3,7 +3,7 @@
 // splices. Raw trace and log reads take the services and window its slices name, so the sort-key
 // prefix prunes instead of a full-range attribute bloom scan.
 
-import { Number as Num, type DateTime, Array as Arr } from "effect"
+import { Number as Num, type DateTime, Array as Arr, Option } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
@@ -299,12 +299,14 @@ export function userTracesQuery(opts: UserTracesOpts) {
 			$.IsEntryPoint.eq(1),
 			traceUserCondition($, opts.userId),
 			opts.errorsOnly === true ? $.StatusCode.eq("Error") : undefined,
-			opts.notableSlowerThanMs === undefined
-				? undefined
-				: CH.or(
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.notableSlowerThanMs), (notableSlowerThanMs) =>
+					CH.or(
 						$.StatusCode.eq("Error"),
-						$.Duration.gte(Num.multiply(opts.notableSlowerThanMs, 1_000_000)),
+						$.Duration.gte(Num.multiply(notableSlowerThanMs, 1_000_000)),
 					),
+				),
+			),
 		])
 		.orderBy(["timestamp", "desc"])
 		.limit(opts.limit ?? 100)
@@ -380,7 +382,11 @@ export function userLogsQuery(opts: UserRawReadOpts & { readonly minSeverity?: n
 			servicesCondition($.ServiceName, opts.serviceNames),
 			namespaceCondition($.ResourceAttributes.get("service.namespace"), opts),
 			logUserCondition($, opts.userId),
-			opts.minSeverity !== undefined ? $.SeverityNumber.gte(opts.minSeverity) : undefined,
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.minSeverity), (minSeverity) =>
+					$.SeverityNumber.gte(minSeverity),
+				),
+			),
 		])
 		.orderBy(["timestamp", "desc"])
 		.limit(opts.limit ?? 200)
@@ -429,7 +435,11 @@ const userErrorRows = (
 	$.Timestamp.gte(utcSecondsParam("startTime")),
 	$.Timestamp.lte(utcSecondsParam("endTime")),
 	$.UserId.eq(opts.userId),
-	opts.serviceNames === undefined ? undefined : CH.inList($.ServiceName, opts.serviceNames),
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(opts.serviceNames), (serviceNames) =>
+			CH.inList($.ServiceName, serviceNames),
+		),
+	),
 ]
 
 /** The issues (by FingerprintHash, as the errors queries key them) one user hit, most hits first. */

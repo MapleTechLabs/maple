@@ -389,7 +389,11 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 							member.value.email,
 							subject,
 							content.html,
-							links.fromName === undefined ? undefined : { fromName: links.fromName },
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(links.fromName), (fromName) => ({
+									fromName,
+								})),
+							),
 						)
 						.pipe(
 							Effect.as<Attempt>({ status: "sent" }),

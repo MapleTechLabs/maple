@@ -164,7 +164,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "audit-test",
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 				})
 			}),
 		)

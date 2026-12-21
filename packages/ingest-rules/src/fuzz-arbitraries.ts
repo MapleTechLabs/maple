@@ -14,7 +14,7 @@ import {
 	SPAN_KINDS,
 	SPAN_STATUSES,
 } from "@maple/domain/ingest-rules"
-import { Number as Num, Arbitrary, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Arbitrary, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { present, type FixtureCase } from "./conformance"
 
 type Json = Schema.Json
@@ -279,12 +279,14 @@ export const recordOf = (signal: IngestRuleSignal): Arbitrary.Arbitrary<{ readon
 					["statusMessage", message],
 					[
 						"events",
-						events === undefined
-							? undefined
-							: Arr.map(events, ([eventName, eventAttributes]) => ({
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(events), (events) =>
+								Arr.map(events, ([eventName, eventAttributes]) => ({
 									name: eventName,
 									attributes: eventAttributes,
 								})),
+							),
+						),
 					],
 				]),
 		)

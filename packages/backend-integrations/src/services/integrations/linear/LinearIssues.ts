@@ -12,7 +12,7 @@ import type {
 	IntegrationsValidationError,
 } from "@maple/domain/http"
 import type { OrgId } from "@maple/primitives"
-import { Array as Arr, Context, Effect, Layer, Schema, String as Str } from "effect"
+import { Array as Arr, Context, Effect, Layer, Schema, String as Str, Option } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import {
 	LinearOAuthService,
@@ -279,7 +279,10 @@ export class LinearIssueService extends Context.Service<LinearIssueService, Line
 									title: draft.title,
 									description: draft.description,
 									priority: draft.priority,
-									...(draft.dueDate !== undefined && { dueDate: draft.dueDate }),
+									...Option.match(Option.fromUndefinedOr(draft.dueDate), {
+										onNone: () => undefined,
+										onSome: (dueDate) => ({ dueDate }),
+									}),
 								},
 							},
 						},
@@ -320,7 +323,10 @@ export class LinearIssueService extends Context.Service<LinearIssueService, Line
 									issueId: created.id,
 									url: link.url,
 									title: link.title,
-									...(link.subtitle !== undefined && { subtitle: link.subtitle }),
+									...Option.match(Option.fromUndefinedOr(link.subtitle), {
+										onNone: () => undefined,
+										onSome: (subtitle) => ({ subtitle }),
+									}),
 									iconUrl: MAPLE_ICON_URL,
 								},
 							},

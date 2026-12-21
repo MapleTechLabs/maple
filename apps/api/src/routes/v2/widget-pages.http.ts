@@ -77,6 +77,11 @@ export const HttpV2WidgetPagesLive = HttpApiBuilder.group(MapleApiV2, "widgetPag
 				Arr.map(docs, (doc) => toWidgetPage(doc, escalations, viewer)),
 			)
 
+		const rowOf = (orgId: OrgId, viewer: UserId, doc: AlertIncidentDocument) =>
+			Effect.map(loadIncidentEscalations(readModels, pagesService, orgId, [doc]), (escalations) =>
+				toWidgetPage(doc, escalations, viewer),
+			)
+
 		return handlers
 			.handle("list", () =>
 				Effect.gen(function* () {
@@ -140,9 +145,7 @@ export const HttpV2WidgetPagesLive = HttpApiBuilder.group(MapleApiV2, "widgetPag
 					if (result.changed) {
 						yield* recordHttpAudit("alert_incident.acknowledged", { resourceId: params.id })
 					}
-					const rows = yield* rowsOf(tenant.orgId, tenant.userId, [result.incident])
-					// oxlint-disable-next-line maple/no-effect-or-die -- the incident was just acknowledged, so its row exists
-					return yield* Effect.fromNullishOr(rows[0]).pipe(Effect.orDie)
+					return yield* rowOf(tenant.orgId, tenant.userId, result.incident)
 				}).pipe(Effect.withSpan("HttpV2WidgetPages.acknowledge")),
 			)
 	}),

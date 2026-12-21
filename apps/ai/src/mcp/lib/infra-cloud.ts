@@ -244,7 +244,10 @@ const awsRows = (kind: AwsInfraKindId, points: ReadonlyArray<AwsPoint>): Readonl
 					onSome: (lastSeen) => ({ lastSeen }),
 				}),
 				readings: Arr.map(measured, ([, reading]) => reading),
-				...(attention === undefined ? undefined : { attention }),
+				...Option.match(Option.fromUndefinedOr(attention), {
+					onNone: () => undefined,
+					onSome: (attention) => ({ attention }),
+				}),
 			},
 		}
 	})

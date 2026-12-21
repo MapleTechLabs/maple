@@ -100,7 +100,10 @@ export class SearchConsoleService extends Context.Service<SearchConsoleService, 
 							Effect.fail(
 								new IntegrationsUpstreamError({
 									message: error.message,
-									...(error.status === undefined ? undefined : { status: error.status }),
+									...Option.match(Option.fromUndefinedOr(error.status), {
+										onNone: () => undefined,
+										onSome: (status) => ({ status }),
+									}),
 								}),
 							),
 						),

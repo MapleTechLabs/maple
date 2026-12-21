@@ -141,7 +141,10 @@ export const startChdbWarehouse = Effect.gen(function* () {
 					reason: "server",
 					status: 400,
 					message: body,
-					...(type === undefined ? undefined : { type }),
+					...Option.match(Option.fromUndefinedOr(type), {
+						onNone: () => undefined,
+						onSome: (type) => ({ type }),
+					}),
 				})
 			}
 			const lines = Arr.filter(Str.split("\n")(body), (line) => Str.trim(line) !== "")

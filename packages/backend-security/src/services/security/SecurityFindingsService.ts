@@ -361,8 +361,9 @@ class SecurityFindingSources extends Context.Service<SecurityFindingSources>()(
 							capped: false,
 						} satisfies DependencyRead
 					}
-					const wanted =
-						options.repository === undefined ? undefined : Str.toLowerCase(options.repository)
+					const wanted = Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(options.repository), Str.toLowerCase),
+					)
 					const repository = Option.getOrUndefined(
 						Arr.findFirst(
 							repositories.repositories,
@@ -451,11 +452,15 @@ class SecurityFindingSources extends Context.Service<SecurityFindingSources>()(
 					)
 					const entries = Arr.map(rows, (row): RuntimeEntry => {
 						const target = advisoryTargetOf(row)
-						const key = target === undefined ? undefined : advisoryKey(target)
+						const key = Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(target), advisoryKey),
+						)
 						return {
 							row,
 							posture: runtimePosture(row, (product) => released[product]),
-							advisories: key === undefined ? undefined : advisories.advisories[key],
+							advisories: Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(key), (key) => advisories.advisories[key]),
+							),
 							advisoryKey: key,
 						}
 					})
@@ -619,14 +624,18 @@ export class SecurityFindingsService extends Context.Service<
 			// One result per source, in `SECURITY_AREAS` order.
 			const results: ReadonlyArray<AreaResult> = Arr.filter(
 				[
-					code === undefined ? undefined : codeArea(code, repositoryServicesOf(dependencies)),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(code), (code) =>
+							codeArea(code, repositoryServicesOf(dependencies)),
+						),
+					),
 					dependencies === undefined || !wanted.has("dependencies")
 						? undefined
 						: dependencyArea(dependencies),
-					exposure === undefined ? undefined : exposureArea(exposure),
-					runtimes === undefined ? undefined : runtimeArea(runtimes),
-					cloud === undefined ? undefined : cloudArea(cloud),
-					devices === undefined ? undefined : devicesArea(devices),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(exposure), exposureArea)),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(runtimes), runtimeArea)),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(cloud), cloudArea)),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(devices), devicesArea)),
 				],
 				(result) => result !== undefined,
 			)
@@ -786,8 +795,14 @@ export class SecurityFindingsService extends Context.Service<
 				tenant.orgId,
 				{ source: request.source, findingKey: request.findingKey },
 				{
-					...(ownerActorId !== undefined && { ownerActorId }),
-					...(request.dueAt !== undefined && { dueAt: request.dueAt }),
+					...Option.match(Option.fromUndefinedOr(ownerActorId), {
+						onNone: () => undefined,
+						onSome: (ownerActorId) => ({ ownerActorId }),
+					}),
+					...Option.match(Option.fromUndefinedOr(request.dueAt), {
+						onNone: () => undefined,
+						onSome: (dueAt) => ({ dueAt }),
+					}),
 				},
 				tenant.userId,
 			)
@@ -866,10 +881,9 @@ export class SecurityFindingsService extends Context.Service<
 		} satisfies SecurityFindingsServiceApi
 	}),
 }) {
-	/** `DependencyScanReader`, `Database` and `Env` come from the app root. */
+	/** `DependencyScanReader`, `OrganizationFeatureFlagsService`, `Database` and `Env` come from the app root. */
 	static readonly layer = Layer.effect(this, this.make).pipe(
 		Layer.provide([
-			OrganizationFeatureFlagsService.layer,
 			SecurityProductAccess.layer,
 			SecurityAuditStore.layer,
 			WarehouseQueryService.layer,

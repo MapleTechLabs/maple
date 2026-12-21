@@ -956,8 +956,12 @@ describe("AlertsService held incidents", () => {
 		startMs <= liveness.nowMs - 23 * 60 * 60_000
 			? liveness.priorDay
 			: startMs >= liveness.nowMs - 5 * 60_000 - 1_000
-				? ((service === undefined ? undefined : liveness.observedByService?.[service]) ??
-					liveness.observed)
+				? (Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(service),
+							(service) => liveness.observedByService?.[service],
+						),
+					) ?? liveness.observed)
 				: liveness.onset
 
 	interface LivenessState {

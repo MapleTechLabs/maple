@@ -1,7 +1,7 @@
 // Whether a Cloudflare token can do more than read billing. A token cannot be asked what it may
 // do (that needs the "API Tokens Read" permission), so a few things a billing token must not see
 // are asked for instead. A token with some other extra permission none of them touches passes.
-import { Effect, Redacted, Schema, Array as Arr } from "effect"
+import { Effect, Redacted, Schema, Array as Arr, Option } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { BASE_URL, CloudflareBillingError } from "./cloudflare-billing-api"
 
@@ -33,7 +33,10 @@ const unanswered = (probe: Probe, what: string, status?: number) =>
 	new CloudflareBillingError({
 		message: `Cloudflare ${what} when asked for ${probe.finds}`,
 		kind: "upstream",
-		...(status === undefined ? undefined : { status }),
+		...Option.match(Option.fromUndefinedOr(status), {
+			onNone: () => undefined,
+			onSome: (status) => ({ status }),
+		}),
 	})
 
 /** Whether the token reads what the probe asks for. A refusal is the answer wanted, not a failure. */

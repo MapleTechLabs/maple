@@ -137,22 +137,25 @@ export const verifyGooglePushToken = Effect.fn("GcpSecurityPush.verifyToken")(fu
 	if (Option.isNone(header) || Option.isNone(claims)) return yield* reject("malformed")
 	const jwk = keys.get(header.value.kid)
 	if (jwk === undefined) return yield* reject("unknown_key")
-	const valid = yield* Effect.tryPromise({
-		try: async () => {
-			const key = await crypto.subtle.importKey(
+	const key = yield* Effect.tryPromise({
+		try: () =>
+			crypto.subtle.importKey(
 				"jwk",
 				{ kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
 				RS256,
 				false,
 				["verify"],
-			)
-			return crypto.subtle.verify(
+			),
+		catch: () => reject("bad_signature"),
+	})
+	const valid = yield* Effect.tryPromise({
+		try: () =>
+			crypto.subtle.verify(
 				RS256,
 				key,
 				new Uint8Array(fromBase64url(rawSignature)),
 				new TextEncoder().encode(`${rawHeader}.${rawClaims}`),
-			)
-		},
+			),
 		catch: () => reject("bad_signature"),
 	})
 	if (!valid) return yield* reject("bad_signature")

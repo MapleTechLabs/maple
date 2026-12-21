@@ -124,12 +124,17 @@ const logBodies = (recorded: ReadonlyArray<RecordedRequest>): Array<string> => {
 
 /** One attribute as its rendered value — OTLP JSON carries ints as strings anyway. */
 const attributeOf = (span: ExportedSpan | undefined, key: string): string | undefined => {
-	const value =
-		span === undefined
-			? undefined
-			: Option.getOrUndefined(Arr.findFirst(span.attributes, (attribute) => attribute.key === key))
-					?.value
-	const rendered = value === undefined ? undefined : Rec.values(value)[0]
+	const value = Option.getOrUndefined(
+		Option.map(
+			Option.fromUndefinedOr(span),
+			(span) =>
+				Option.getOrUndefined(Arr.findFirst(span.attributes, (attribute) => attribute.key === key))
+					?.value,
+		),
+	)
+	const rendered = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) => Rec.values(value)[0]),
+	)
 	if (rendered === undefined) return undefined
 	return typeof rendered === "string" || typeof rendered === "number" || typeof rendered === "boolean"
 		? String(rendered)
@@ -147,7 +152,9 @@ const exceptionTypeOf = (span: ExportedSpan | undefined): string | undefined => 
 		: Option.getOrUndefined(
 				Arr.findFirst(event.value.attributes, (attribute) => attribute.key === "exception.type"),
 			)?.value
-	const rendered = value === undefined ? undefined : Rec.values(value)[0]
+	const rendered = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(value), (value) => Rec.values(value)[0]),
+	)
 	if (rendered === undefined) return undefined
 	return typeof rendered === "string" || typeof rendered === "number" || typeof rendered === "boolean"
 		? String(rendered)
@@ -284,7 +291,10 @@ const event = (
 			type: "fetch",
 			input: new Request(`http://api.maple.test${path}`, {
 				method,
-				...(headers === undefined ? undefined : { headers }),
+				...Option.match(Option.fromUndefinedOr(headers), {
+					onNone: () => undefined,
+					onSome: (headers) => ({ headers }),
+				}),
 			}),
 		})
 		assert.isDefined(fetchEvent)

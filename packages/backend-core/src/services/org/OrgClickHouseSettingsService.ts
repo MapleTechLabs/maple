@@ -809,7 +809,10 @@ export class OrgClickHouseSettingsService extends Context.Service<
 					user,
 					password: plainPassword,
 					database: dbName,
-					...(accessHeaders !== undefined ? { headers: accessHeaders } : undefined),
+					...Option.match(Option.fromUndefinedOr(accessHeaders), {
+						onNone: () => undefined,
+						onSome: (accessHeaders) => ({ headers: accessHeaders }),
+					}),
 				},
 				"SELECT 1",
 			)
@@ -879,7 +882,10 @@ export class OrgClickHouseSettingsService extends Context.Service<
 					user: row.chUser,
 					password,
 					database: row.chDatabase,
-					...(accessHeaders !== undefined ? { headers: accessHeaders } : undefined),
+					...Option.match(Option.fromUndefinedOr(accessHeaders), {
+						onNone: () => undefined,
+						onSome: (accessHeaders) => ({ headers: accessHeaders }),
+					}),
 				}
 			})
 

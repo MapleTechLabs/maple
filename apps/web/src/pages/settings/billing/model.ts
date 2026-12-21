@@ -16,13 +16,13 @@ import type { V2IngestRuleStats } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SpendFeatureId } from "./spend-feature"
 import { buildSpendModel, type SpendModel } from "./spend"
 import type { OrgChoice, ProfileFailure } from "../../../queries/settings-billing"
-import { latestValueOf as valueOf } from "../../../queries/result"
+import { failureOf as queryFailureOf, latestValueOf as valueOf } from "../../../queries/result"
 
 export { SpendFeatureId }
 
@@ -175,9 +175,16 @@ export const isPending = <A, E>(result: AsyncResult.AsyncResult<A, E>): boolean 
 	AsyncResult.isInitial(result)
 
 /** The read failed and holds no earlier answer. */
-export const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>
+export const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>
+	AsyncResult.isFailure(result) && Option.isNone(result.previousSuccess) ? queryFailureOf(result) : null
+
+/** The billing profile read failed (typed or defect) and holds no earlier answer. */
+export const profileFailureOf = (result: Read<BillingProfile, ProfileFailure>): ProfileFailure | null =>
 	AsyncResult.isFailure(result) && Option.isNone(result.previousSuccess)
-		? Option.getOrNull(AsyncResult.error(result))
+		? Option.getOrElse(AsyncResult.error(result), () => ({
+				isNotConfigured: false,
+				failure: toLoadFailure(result.cause),
+			}))
 		: null
 
 /** The viewer may change the plan and payment details (`billing:manage`). */

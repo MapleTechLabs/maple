@@ -47,7 +47,12 @@ describe("logsToOtlp", () => {
 	)
 	const severityOfRow = (id: string) => {
 		const record = byId.get(id)
-		return record === undefined ? undefined : [record.severityText, record.severityNumber]
+		return Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(record), (record) => [
+				record.severityText,
+				record.severityNumber,
+			]),
+		)
 	}
 
 	it("maps every fixture row, one record per row", () => {

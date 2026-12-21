@@ -11,11 +11,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Clock, Effect, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	editScheduleHref,
-	formatShiftEdge,
-	oncallTabHref,
-} from "../model/shared/oncall-schedules"
+import { editScheduleHref, formatShiftEdge, oncallTabHref } from "../model/shared/oncall-schedules"
 import { memberImageOf, memberName } from "../model/shared/org-members"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"

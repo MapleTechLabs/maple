@@ -2,10 +2,7 @@ import { Array as Arr, Option } from "effect"
 import { defineNativePage } from "../../island"
 import { pullRequestsPageSpec } from "../../pages/code-review/pull-requests"
 import { pullRequestsIslandFixturePage } from "../../pages/code-review/pull-requests/fixtures"
-import {
-	PULL_REQUESTS_STATES,
-	type PullRequestsAnswers,
-} from "../../pages/code-review/pull-requests/states"
+import { PULL_REQUESTS_STATES, type PullRequestsAnswers } from "../../pages/code-review/pull-requests/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

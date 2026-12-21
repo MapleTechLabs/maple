@@ -1267,9 +1267,10 @@ describe("EnterpriseSsoService", () => {
 					saml: new SsoSamlSettings({
 						ssoUrl: overrides.ssoUrl ?? "https://idp.acme.com/sso",
 						entityId: "https://idp.acme.com",
-						...(overrides.certificate === undefined
-							? undefined
-							: { certificate: overrides.certificate }),
+						...Option.match(Option.fromUndefinedOr(overrides.certificate), {
+							onNone: () => undefined,
+							onSome: (certificate) => ({ certificate }),
+						}),
 					}),
 				})
 			return Effect.gen(function* () {

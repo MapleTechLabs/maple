@@ -4,7 +4,7 @@ import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { SecurityFindingsService } from "@maple/backend-security/security/SecurityFindingsService"
 import { SecurityFindingTicketService } from "@maple/backend-security/security/SecurityFindingTicketService"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 
 /** The caller's tenant, once they hold `security:manage`, as every Security Center read requires. */
 const findingsTenant = Effect.tap(CurrentTenant.Context, (tenant) =>
@@ -73,8 +73,14 @@ export const HttpSecurityFindingsLive = HttpApiBuilder.group(
 							metadata: {
 								source: payload.source,
 								findingKey: payload.findingKey,
-								...(payload.owner !== undefined && { owner: payload.owner }),
-								...(payload.dueAt !== undefined && { dueAt: payload.dueAt }),
+								...Option.match(Option.fromUndefinedOr(payload.owner), {
+									onNone: () => undefined,
+									onSome: (owner) => ({ owner }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.dueAt), {
+									onNone: () => undefined,
+									onSome: (dueAt) => ({ dueAt }),
+								}),
 							},
 						})
 						return saved

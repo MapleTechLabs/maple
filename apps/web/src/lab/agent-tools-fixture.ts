@@ -286,7 +286,7 @@ export function rollup(
 
 	const out = new Map<string, ToolMeasures>()
 	for (const [key, value] of sums) {
-		const weight = weights.get(key)!
+		const weight = weights.get(key) ?? { p50: 0, p90: 0, p95: 0 }
 		out.set(key, {
 			...value,
 			p50: value.calls > 0 ? Num.divideUnsafe(weight.p50, value.calls) : 0,

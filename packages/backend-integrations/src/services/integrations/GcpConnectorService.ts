@@ -327,16 +327,25 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 											count: PG.countDistinct($.name),
 										}))
 										.where(($) => [
-											filter.assetType === undefined
-												? undefined
-												: $.assetType.eq(filter.assetType),
-											filter.projectId === undefined
-												? undefined
-												: $.projectId.eq(filter.projectId),
-											filter.name === undefined
-												? undefined
-												: PG.sql
-														.cond`split_part(${$.name}, '/', -1) = ${filter.name}`,
+											Option.getOrUndefined(
+												Option.map(
+													Option.fromUndefinedOr(filter.assetType),
+													(assetType) => $.assetType.eq(assetType),
+												),
+											),
+											Option.getOrUndefined(
+												Option.map(
+													Option.fromUndefinedOr(filter.projectId),
+													(projectId) => $.projectId.eq(projectId),
+												),
+											),
+											Option.getOrUndefined(
+												Option.map(
+													Option.fromUndefinedOr(filter.name),
+													(name) =>
+														PG.sql.cond`split_part(${$.name}, '/', -1) = ${name}`,
+												),
+											),
 										])
 										.groupBy("assetType"),
 								),
@@ -356,11 +365,22 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 							}))
 							.distinctOn("assetType", "name")
 							.where(($) => [
-								filter.assetType === undefined ? undefined : $.assetType.eq(filter.assetType),
-								filter.projectId === undefined ? undefined : $.projectId.eq(filter.projectId),
-								filter.name === undefined
-									? undefined
-									: PG.sql.cond`split_part(${$.name}, '/', -1) = ${filter.name}`,
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.assetType), (assetType) =>
+										$.assetType.eq(assetType),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.projectId), (projectId) =>
+										$.projectId.eq(projectId),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(
+										Option.fromUndefinedOr(filter.name),
+										(name) => PG.sql.cond`split_part(${$.name}, '/', -1) = ${name}`,
+									),
+								),
 							])
 							.orderBy(($) => [
 								[$.assetType, "asc"],

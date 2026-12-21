@@ -29,7 +29,7 @@ import {
 	EXTERNAL_TARGET_TYPE_SQL,
 } from "@maple/domain/tinybird/external-edge-sql"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { Number as Num, type DateTime, Schema, Effect } from "effect"
+import { Number as Num, type DateTime, Schema, Effect, Option } from "effect"
 import { utcAsWireString } from "./utc-bridge"
 import { compile, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { defineCondFn, defineFn } from "@maple-dev/effect-orm/clickhouse"
@@ -857,7 +857,11 @@ const signaturesHourlyFilters = (
 	// `undefined` = unscoped; `''` is a real value (the legacy/unknown node).
 	// Collapse sealed hex → sentinel so a `dbNamespace: "hyperdrive"` filter also
 	// matches pre-migration rows that still carry the raw Hyperdrive config ID.
-	params.dbNamespace !== undefined ? collapseHyperdriveNs($.DbNamespace).eq(params.dbNamespace) : undefined,
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(params.dbNamespace), (dbNamespace) =>
+			collapseHyperdriveNs($.DbNamespace).eq(dbNamespace),
+		),
+	),
 	params.sourceService ? $.ServiceName.eq(params.sourceService) : undefined,
 	params.deploymentEnv ? $.DeploymentEnv.eq(params.deploymentEnv) : undefined,
 ]
@@ -890,7 +894,11 @@ const serviceDbRawFilters = (
 	$.ServiceName.neq(""),
 	dbSystemExpr().eq(canonicalDbSystem(params.dbSystem)),
 	// Same undefined-vs-'' semantics as `signaturesHourlyFilters`.
-	params.dbNamespace !== undefined ? dbNamespaceExpr($).eq(params.dbNamespace) : undefined,
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(params.dbNamespace), (dbNamespace) =>
+			dbNamespaceExpr($).eq(dbNamespace),
+		),
+	),
 	params.sourceService ? $.ServiceName.eq(params.sourceService) : undefined,
 	params.deploymentEnv ? deploymentEnvExpr($.ResourceAttributes).eq(params.deploymentEnv) : undefined,
 ]

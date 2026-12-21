@@ -13,7 +13,7 @@ import type { OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviews, VcsRepositories } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Number as Num, Context, Effect, Layer, Order, Array as Arr, String as Str } from "effect"
+import { Number as Num, Context, Effect, Layer, Order, Array as Arr, String as Str, Option } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -319,7 +319,11 @@ export class CodeReviewTeamService extends Context.Service<CodeReviewTeamService
 								$.orgId.eq(orgId),
 								$.createdAt.gte(Num.subtract(window.start, FIRST_REVIEW_LOOKBACK_MS)),
 								$.createdAt.lt(window.end),
-								repositoryId === undefined ? undefined : $.repositoryId.eq(repositoryId),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(repositoryId), (repositoryId) =>
+										$.repositoryId.eq(repositoryId),
+									),
+								),
 							])
 							.groupBy("repositoryId", "number")
 							// First reviewed in the window: a re-review of an older pull request is not one.
@@ -356,7 +360,11 @@ export class CodeReviewTeamService extends Context.Service<CodeReviewTeamService
 								// Earlier reviews too, so a re-review is not read as the pull request opening.
 								$.createdAt.gte(Num.subtract(window.start, FIRST_REVIEW_LOOKBACK_MS)),
 								$.createdAt.lt(window.end),
-								repositoryId === undefined ? undefined : $.repositoryId.eq(repositoryId),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(repositoryId), (repositoryId) =>
+										$.repositoryId.eq(repositoryId),
+									),
+								),
 							])
 							.groupBy("repositoryId", "number")
 							.orderBy(["lastCreatedAt", "desc"])
@@ -385,7 +393,11 @@ export class CodeReviewTeamService extends Context.Service<CodeReviewTeamService
 								// The same reach as the pull requests; findings of ones not read are dropped.
 								$.createdAt.gte(Num.subtract(window.start, FIRST_REVIEW_LOOKBACK_MS)),
 								$.createdAt.lt(window.end),
-								repositoryId === undefined ? undefined : $.repositoryId.eq(repositoryId),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(repositoryId), (repositoryId) =>
+										$.repositoryId.eq(repositoryId),
+									),
+								),
 							])
 							.groupBy("repositoryId", "number"),
 					),

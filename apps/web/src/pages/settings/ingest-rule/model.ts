@@ -16,6 +16,7 @@ import * as Policy from "@maple/domain/policy"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { failureOf } from "../../../queries/result"
 import { IngestRuleNewSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
 import { ActionType, Draft, emptyDraft, StepKind, StepText, TextPart } from "./form"
@@ -183,16 +184,15 @@ export const canManage = (queries: Pick<IngestRuleQueries, "grants">): boolean =
 	Policy.can(grantsOf(queries), "ingest_rules:manage")
 
 /** A read's failure, once it failed. */
-export const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>
-	AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
+export { failureOf }
 
 /**
  * A read drawn as the Foldkit page drew its `AsyncData`: not answered yet, or asked again after a
  * failure, is empty; a failure; or its data.
  */
-export const matchRead = <A, E, R>(
-	result: AsyncResult.AsyncResult<A, E>,
-	cases: Readonly<{ onEmpty: () => R; onFailure: (error: E) => R; onData: (data: A) => R }>,
+export const matchRead = <A, _E extends LoadFailure, R>(
+	result: AsyncResult.AsyncResult<A, LoadFailure>,
+	cases: Readonly<{ onEmpty: () => R; onFailure: (error: LoadFailure) => R; onData: (data: A) => R }>,
 ): R => {
 	if (AsyncResult.isSuccess(result)) return cases.onData(result.value)
 	const failure = result.waiting ? null : failureOf(result)

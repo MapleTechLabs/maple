@@ -4,7 +4,7 @@
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { computeFingerprintInputs, resolveCustomFingerprint } from "@maple/domain/tinybird/fingerprint"
-import { DateTime, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str, Option } from "effect"
 import { msToDate } from "@maple/backend-platform/time"
 import {
 	applyRealMigrations,
@@ -186,7 +186,10 @@ const mirroredSql = Arr.join(
 			exceptionType: row.type,
 			exceptionStacktrace: row.stacktrace,
 			statusMessage: row.message,
-			...(customFingerprint === undefined ? undefined : { customFingerprint }),
+			...Option.match(Option.fromUndefinedOr(customFingerprint), {
+				onNone: () => undefined,
+				onSome: (customFingerprint) => ({ customFingerprint }),
+			}),
 		})
 		return `SELECT ${quote(row.spanId)} AS SpanId, toString(cityHash64(${Arr.join(Arr.map([ORG_ID, row.service, ...inputs.hashInputs], quote), ", ")})) AS Hash, ${quote(inputs.topFrame)} AS TopFrame, ${quote(inputs.label)} AS ErrorLabel`
 	}),

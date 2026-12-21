@@ -1,6 +1,6 @@
 // BOUNDARY-FILE: a merge patch is untyped JSON until the merged widget is decoded again.
 /** Partial widget edits: a JSON Merge Patch (RFC 7386) plus shorthand fields, over the saved widget. */
-import { Result, Schema, SchemaIssue, Array as Arr, Record as Rec } from "effect"
+import { Result, Schema, SchemaIssue, Array as Arr, Record as Rec, Option } from "effect"
 import { DashboardWidgetSchema } from "@maple/domain/http"
 import type { DashboardWidget } from "./dashboard-mutations"
 
@@ -40,8 +40,14 @@ export const patchWidget = (
 	if (Result.isFailure(encoded)) return Result.fail(formatIssue(encoded.failure.issue))
 	const shorthand = {
 		display: {
-			...(patch.title === undefined ? undefined : { title: patch.title }),
-			...(patch.chartId === undefined ? undefined : { chartId: patch.chartId }),
+			...Option.match(Option.fromUndefinedOr(patch.title), {
+				onNone: () => undefined,
+				onSome: (title) => ({ title }),
+			}),
+			...Option.match(Option.fromUndefinedOr(patch.chartId), {
+				onNone: () => undefined,
+				onSome: (chartId) => ({ chartId }),
+			}),
 		},
 	}
 	const merged = mergePatch(mergePatch(encoded.success, patch.patch ?? {}), shorthand)

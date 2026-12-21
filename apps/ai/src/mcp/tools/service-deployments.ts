@@ -214,10 +214,14 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
 						CH.serviceVersionsQuery({
-							...(params.service === undefined ? undefined : { serviceName: params.service }),
-							...(params.environment === undefined
-								? undefined
-								: { environments: [params.environment] }),
+							...Option.match(Option.fromUndefinedOr(params.service), {
+								onNone: () => undefined,
+								onSome: (service) => ({ serviceName: service }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ environments: [environment] }),
+							}),
 							minutePrecision,
 							limit: params.limit,
 						}),
@@ -262,8 +266,14 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 
 			return {
 				timeRange: { start: st, end: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 				lastSeenPrecision,
 				truncated:
 					rows.length >= params.limit ||

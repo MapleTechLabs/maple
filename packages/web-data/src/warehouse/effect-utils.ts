@@ -7,10 +7,10 @@ import {
 	type DurationStats,
 	type AttributeValueItem,
 } from "@maple/domain/query-engine"
-import { Number as Num, Clock, Effect, Schema, String as Str } from "effect"
+import { Array as Arr, Number as Num, Clock, Effect, Option, Schema, String as Str } from "effect"
 import { HttpClientError } from "effect/http"
 import { PublicHttpErrorBodySchema, type AnyPublicHttpErrorBody } from "@maple/domain/http"
-import { makeClientErrorBody, NetworkErrorBody } from "../lib/error-messages"
+import { displayError, makeClientErrorBody, NetworkErrorBody, TimeoutErrorBody } from "../lib/error-messages"
 import { ApiReachability, MapleApiV2Http, MapleInternalHttp, WarehouseExecutor } from "./warehouse-services"
 
 export const WarehouseDateTimeString = TinybirdDateTime
@@ -151,12 +151,25 @@ export class WarehouseUnreachableError extends Schema.TaggedError<WarehouseUnrea
 	readonly error = NetworkErrorBody
 }
 
+/** The client's own request deadline fired before the warehouse API answered. */
+export class WarehouseTimeoutError extends Schema.TaggedError<WarehouseTimeoutError>()(
+	"@maple/web/errors/WarehouseTimeoutError",
+	{
+		operation: Schema.String,
+		message: Schema.String,
+		cause: Schema.optional(Schema.Unknown),
+	},
+) {
+	readonly error = TimeoutErrorBody
+}
+
 export type WarehouseApiError =
 	| WarehouseDecodeError
 	| WarehouseQueryError
 	| WarehouseTransformError
 	| WarehouseInvalidInputError
 	| WarehouseUnreachableError
+	| WarehouseTimeoutError
 
 /** Backend failures are either a public body or an error carrying that same body. */
 export type BackendError = AnyPublicHttpErrorBody | { readonly error: AnyPublicHttpErrorBody }
@@ -242,7 +255,10 @@ const annotateUpstreamFailure = (cause: unknown) => {
 	const tag = body?._tag ?? tagOf(cause) ?? (cause instanceof Error ? cause.name : typeof cause)
 	return Effect.annotateCurrentSpan({
 		"error.type": tag,
-		...(body === undefined ? undefined : { "maple.upstream.error_code": body.code }),
+		...Option.match(Option.fromUndefinedOr(body), {
+			onNone: () => undefined,
+			onSome: (body) => ({ "maple.upstream.error_code": body.code }),
+		}),
 	})
 }
 
@@ -254,6 +270,9 @@ export const normalizeWarehouseError = (
 ): WarehouseApiError | BackendError => {
 	if (isBackendError(cause) || isWarehouseApiError(cause)) return cause
 	const message = toMessage(cause, `Warehouse query failed for ${operation}`)
+	if (isRequestTimeout(cause)) {
+		return new WarehouseTimeoutError({ operation, message, cause })
+	}
 	return isNetworkBlip(cause, blipping)
 		? new WarehouseUnreachableError({ operation, message, cause })
 		: new WarehouseQueryError({ operation, message, cause })
@@ -324,22 +343,31 @@ export function runWarehouseQueryV2<A, E>(
  * Raise a query-set failure whose per-query causes the runner has already
  * flattened to strings.
  *
- * `runQuerySetWindow` catches each executor failure into `result.error` text and
- * re-raises the batch as `QuerySetNoDataError`, so the type is gone by the time
- * an adapter sees it and only the live reachability clock still knows whether
- * the API answered. While it says the API is unreachable this is that, not a bad
- * query — which is what the user was previously told to fix.
+ * When `causes` carries the typed executor failures from the run, only genuine
+ * 400/422 invalid-query errors become `WarehouseInvalidInputError`; 5xx outages,
+ * 429 rate limits, 401/403 auth errors, timeouts, and network drops (even beyond
+ * the 15s blip window) preserve their typed failure instead of telling the user
+ * their query was invalid.
  */
 export function querySetFailure(
 	operation: string,
 	message: string,
-): Effect.Effect<never, WarehouseInvalidInputError | WarehouseUnreachableError> {
-	return Effect.flatMap(
-		isApiBlipping,
-		(blipping): Effect.Effect<never, WarehouseInvalidInputError | WarehouseUnreachableError> =>
-			blipping
-				? Effect.fail(new WarehouseUnreachableError({ operation, message }))
-				: invalidWarehouseInput(operation, message),
+	causes?: ReadonlyArray<WarehouseApiError | BackendError>,
+): Effect.Effect<never, WarehouseApiError | BackendError> {
+	if (causes !== undefined && causes.length > 0) {
+		const nonInputFailure = Arr.findFirst(causes, (cause) => {
+			const body = displayError(cause)
+			return body.type !== "invalid_request_error" && body.recovery !== "fix_request"
+		})
+		if (Option.isSome(nonInputFailure)) {
+			return Effect.fail(nonInputFailure.value)
+		}
+		return invalidWarehouseInput(operation, message)
+	}
+	return Effect.flatMap(isApiBlipping, (blipping): Effect.Effect<never, WarehouseApiError | BackendError> =>
+		blipping
+			? Effect.fail(new WarehouseUnreachableError({ operation, message }))
+			: invalidWarehouseInput(operation, message),
 	)
 }
 

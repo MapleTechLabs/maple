@@ -994,9 +994,10 @@ const hostInfraGaugeTimeseries = defineQuery({
 					CH.hostGaugeTimeseriesQuery({
 						hostName: payload.hostName,
 						metricName: spec.metricName,
-						...(spec.groupByAttributeKey === undefined
-							? undefined
-							: { groupByAttributeKey: spec.groupByAttributeKey }),
+						...Option.match(Option.fromUndefinedOr(spec.groupByAttributeKey), {
+							onNone: () => undefined,
+							onSome: (groupByAttributeKey) => ({ groupByAttributeKey }),
+						}),
 					}),
 					params,
 				)
@@ -1024,12 +1025,19 @@ const containerInfraSumTimeseries = defineQuery({
 		const spec = containerMetricSpec(payload.metric)
 		const baseOpts = {
 			containerName: payload.containerName,
-			...(payload.hostName === undefined ? undefined : { hostName: payload.hostName }),
+			...Option.match(Option.fromUndefinedOr(payload.hostName), {
+				onNone: () => undefined,
+				onSome: (hostName) => ({ hostName }),
+			}),
 			metricNames: spec.metricNames,
-			...(spec.metricLabels === undefined ? undefined : { metricLabels: spec.metricLabels }),
-			...(spec.groupByAttributeKey === undefined
-				? undefined
-				: { groupByAttributeKey: spec.groupByAttributeKey }),
+			...Option.match(Option.fromUndefinedOr(spec.metricLabels), {
+				onNone: () => undefined,
+				onSome: (metricLabels) => ({ metricLabels }),
+			}),
+			...Option.match(Option.fromUndefinedOr(spec.groupByAttributeKey), {
+				onNone: () => undefined,
+				onSome: (groupByAttributeKey) => ({ groupByAttributeKey }),
+			}),
 		}
 		const queryParams = {
 			...windowParams(payload, orgId),
@@ -1050,9 +1058,15 @@ const containerInfraGaugeTimeseries = defineQuery({
 		return CH.compile(
 			CH.containerGaugeTimeseriesQuery({
 				containerName: payload.containerName,
-				...(payload.hostName === undefined ? undefined : { hostName: payload.hostName }),
+				...Option.match(Option.fromUndefinedOr(payload.hostName), {
+					onNone: () => undefined,
+					onSome: (hostName) => ({ hostName }),
+				}),
 				metricName: Arr.headNonEmpty(spec.metricNames),
-				...(spec.divideBy === undefined ? undefined : { divideBy: spec.divideBy }),
+				...Option.match(Option.fromUndefinedOr(spec.divideBy), {
+					onNone: () => undefined,
+					onSome: (divideBy) => ({ divideBy }),
+				}),
 			}),
 			{
 				...windowParams(payload, orgId),
@@ -1146,8 +1160,14 @@ const compileGetLog = (payload: GetLogRequest, orgId: OrgId, fidelity: boolean) 
 	const { startTime, endTime } = partitionWindowAround(payload.timestamp)
 	const key = {
 		serviceName: payload.serviceName,
-		...(payload.traceId === undefined ? undefined : { traceId: payload.traceId }),
-		...(payload.spanId === undefined ? undefined : { spanId: payload.spanId }),
+		...Option.match(Option.fromUndefinedOr(payload.traceId), {
+			onNone: () => undefined,
+			onSome: (traceId) => ({ traceId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.spanId), {
+			onNone: () => undefined,
+			onSome: (spanId) => ({ spanId }),
+		}),
 	}
 	return CH.compile(CH.getLogByKeyQuery({ ...key, fidelity }), {
 		orgId,
@@ -1252,7 +1272,10 @@ export const Queries = {
 			CH.compile(
 				CH.podGaugeTimeseriesQuery({
 					podName: payload.podName,
-					...(payload.namespace === undefined ? undefined : { namespace: payload.namespace }),
+					...Option.match(Option.fromUndefinedOr(payload.namespace), {
+						onNone: () => undefined,
+						onSome: (namespace) => ({ namespace }),
+					}),
 					metricName: podMetricSpec(payload.metric).metricName,
 				}),
 				{
@@ -1292,9 +1315,15 @@ export const Queries = {
 				CH.workloadGaugeTimeseriesQuery({
 					kind: payload.kind,
 					workloadName: payload.workloadName,
-					...(payload.namespace === undefined ? undefined : { namespace: payload.namespace }),
+					...Option.match(Option.fromUndefinedOr(payload.namespace), {
+						onNone: () => undefined,
+						onSome: (namespace) => ({ namespace }),
+					}),
 					metricName: workloadMetricSpec(payload.metric).metricName,
-					...(payload.groupByPod === undefined ? undefined : { groupByPod: payload.groupByPod }),
+					...Option.match(Option.fromUndefinedOr(payload.groupByPod), {
+						onNone: () => undefined,
+						onSome: (groupByPod) => ({ groupByPod }),
+					}),
 				}),
 				{
 					...windowParams(payload, orgId),

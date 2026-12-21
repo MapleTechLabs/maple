@@ -294,7 +294,9 @@ export class IngestRuleService extends Context.Service<IngestRuleService>()(
 								PG.update(OrgIngestRules)
 									.set({
 										updatedAt: now,
-										name: patch.name === undefined ? undefined : Str.trim(patch.name),
+										name: Option.getOrUndefined(
+											Option.map(Option.fromUndefinedOr(patch.name), Str.trim),
+										),
 										enabled: patch.enabled,
 										position: patch.position,
 										specJson: spec,

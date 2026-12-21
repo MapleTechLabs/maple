@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
-import { Effect, Schema, String as Str } from "effect"
+import { Effect, Schema, String as Str, Option } from "effect"
 import { EscalationChainUpdateRequest } from "@maple/domain/http"
 import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import { CurrentMcpTenant } from "../tenant"
@@ -47,18 +47,25 @@ export const updateEscalationChainAction = (family: McpToolFamilyBuilder<"manage
 				})
 			}
 			const request = yield* decodeUpdateRequest({
-				...(params.name === undefined ? undefined : { name: params.name }),
-				...(steps === undefined ? undefined : { steps }),
-				...(params.repeat_count === undefined ? undefined : { repeatCount: params.repeat_count }),
-				...(params.description === undefined
-					? undefined
-					: // "none" clears the notes, as escalation_chain_id does on the rule tools.
-						{
-							description:
-								Str.toLowerCase(Str.trim(params.description)) === "none"
-									? null
-									: params.description,
-						}),
+				...Option.match(Option.fromUndefinedOr(params.name), {
+					onNone: () => undefined,
+					onSome: (name) => ({ name }),
+				}),
+				...Option.match(Option.fromUndefinedOr(steps), {
+					onNone: () => undefined,
+					onSome: (steps) => ({ steps }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.repeat_count), {
+					onNone: () => undefined,
+					onSome: (repeat_count) => ({ repeatCount: repeat_count }),
+				}),
+				// "none" clears the notes, as escalation_chain_id does on the rule tools.
+				...Option.match(Option.fromUndefinedOr(params.description), {
+					onNone: () => undefined,
+					onSome: (description) => ({
+						description: Str.toLowerCase(Str.trim(description)) === "none" ? null : description,
+					}),
+				}),
 			}).pipe(Effect.mapError(invalidChainRequest))
 			const tenant = yield* CurrentMcpTenant
 			const chains = yield* EscalationChainsService

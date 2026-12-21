@@ -35,7 +35,10 @@ export const serviceDeploysNewestFirst = (
 			const executor = yield* WarehouseExecutor
 			const opts = {
 				serviceName: service,
-				...(environment === undefined ? undefined : { environments: [environment] }),
+				...Option.match(Option.fromUndefinedOr(environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environments: [environment] }),
+				}),
 				minutePrecision: false,
 				limit: 100,
 			}
@@ -241,7 +244,10 @@ export const rejectBoundsWithDeploy = (params: {
 		: Effect.fail(
 				new McpInvalidInputError({
 					message: `\`since_deploy\` sets both windows from the deploy, so it cannot be combined with ${Arr.join(extra, ", ")}. Drop one or the other.`,
-					...(extra[0] === undefined ? undefined : { parameter: extra[0] }),
+					...Option.match(Option.fromUndefinedOr(extra[0]), {
+						onNone: () => undefined,
+						onSome: (value) => ({ parameter: value }),
+					}),
 				}),
 			)
 }

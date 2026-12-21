@@ -47,7 +47,10 @@ const props = Effect.gen(function* () {
 		// No hostname of its own. Its paths on api's hostname run here by zone route, ahead of
 		// api's custom domain, so they skip api's isolate; stages without one go through api's forward.
 		workersDev: false,
-		...(stack.domains.api !== undefined && { routes: aiZoneRoutes(stack.domains.api) }),
+		...Option.match(Option.fromUndefinedOr(stack.domains.api), {
+			onNone: () => undefined,
+			onSome: (api) => ({ routes: aiZoneRoutes(api) }),
+		}),
 		// Same as api: keeps DB graph init off the first Postgres dial (docs/infra.md).
 		build: mapleWorkerBuild({ strictExecutionOrder: false }),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.

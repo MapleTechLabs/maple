@@ -153,7 +153,10 @@ const snapshotOf = (
 	sections: dashboard.sections ?? [],
 	variables: dashboard.variables ?? [],
 	refreshIntervalSeconds: dashboard.refreshIntervalSeconds ?? null,
-	...(dashboard.importReport === undefined ? undefined : { importReport: dashboard.importReport }),
+	...Option.match(Option.fromUndefinedOr(dashboard.importReport), {
+		onNone: () => undefined,
+		onSome: (importReport) => ({ importReport }),
+	}),
 	createdAt: dashboard.createdAt,
 	updatedAt: dashboard.updatedAt,
 })
@@ -178,13 +181,19 @@ const toV2DashboardShare =
 		id: share.id,
 		object: "dashboard_share",
 		dashboardId: share.dashboardId,
-		...(share.widgetId === undefined ? undefined : { widgetId: share.widgetId }),
+		...Option.match(Option.fromUndefinedOr(share.widgetId), {
+			onNone: () => undefined,
+			onSome: (widgetId) => ({ widgetId }),
+		}),
 		mode: share.mode,
 		...(canReadTelemetry(scopes) ? { token: share.token } : undefined),
 		tokenSuffix: share.tokenSuffix,
 		createdAt: share.createdAt,
 		updatedAt: share.updatedAt,
-		...(share.expiresAt === undefined ? undefined : { expiresAt: share.expiresAt }),
+		...Option.match(Option.fromUndefinedOr(share.expiresAt), {
+			onNone: () => undefined,
+			onSome: (expiresAt) => ({ expiresAt }),
+		}),
 	})
 
 const toV2WidgetDataOutcome = (outcome: ShareWidgetDataOutcome): V2DashboardWidgetDataOutcome =>
@@ -193,16 +202,20 @@ const toV2WidgetDataOutcome = (outcome: ShareWidgetDataOutcome): V2DashboardWidg
 				widget_id: outcome.widgetId,
 				ok: true,
 				data: outcome.data,
-				...(outcome.narrowedToSeconds === undefined
-					? undefined
-					: { narrowed_to_seconds: outcome.narrowedToSeconds }),
+				...Option.match(Option.fromUndefinedOr(outcome.narrowedToSeconds), {
+					onNone: () => undefined,
+					onSome: (narrowedToSeconds) => ({ narrowed_to_seconds: narrowedToSeconds }),
+				}),
 			}
 		: { widget_id: outcome.widgetId, ok: false, reason: outcome.reason, message: outcome.message }
 
 const toV2DashboardMutation = (stored: StoredDashboard) =>
 	Effect.map(toV2Dashboard(stored), (dashboard): V2DashboardMutation => ({
 		...dashboard,
-		...(stored.document.txid !== undefined ? { txid: stored.document.txid } : undefined),
+		...Option.match(Option.fromUndefinedOr(stored.document.txid), {
+			onNone: () => undefined,
+			onSome: (txid) => ({ txid }),
+		}),
 	}))
 
 const toV2Version = (version: {
@@ -266,14 +279,23 @@ const toPortable = (payload: V2DashboardCreateParams): PortableDashboardDocument
 		...(payload.description !== undefined && payload.description !== null
 			? { description: payload.description }
 			: undefined),
-		...(payload.tags !== undefined ? { tags: payload.tags } : undefined),
+		...Option.match(Option.fromUndefinedOr(payload.tags), {
+			onNone: () => undefined,
+			onSome: (tags) => ({ tags }),
+		}),
 		timeRange:
 			payload.timeRange === undefined
 				? { type: "relative", value: "12h" }
 				: toInternalTimeRange(payload.timeRange),
 		widgets: toInternalWidgets(payload.widgets ?? []),
-		...(payload.sections !== undefined ? { sections: payload.sections } : undefined),
-		...(payload.variables !== undefined ? { variables: payload.variables } : undefined),
+		...Option.match(Option.fromUndefinedOr(payload.sections), {
+			onNone: () => undefined,
+			onSome: (sections) => ({ sections }),
+		}),
+		...Option.match(Option.fromUndefinedOr(payload.variables), {
+			onNone: () => undefined,
+			onSome: (variables) => ({ variables }),
+		}),
 		...(payload.refreshIntervalSeconds !== undefined && payload.refreshIntervalSeconds !== null
 			? {
 					refreshIntervalSeconds: payload.refreshIntervalSeconds,
@@ -304,15 +326,33 @@ const applyUpdate = (
 	return new DashboardDocument({
 		id: current.id,
 		name: payload.name ?? current.name,
-		...(description !== undefined ? { description } : undefined),
-		...(tags !== undefined ? { tags } : undefined),
+		...Option.match(Option.fromUndefinedOr(description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
+		...Option.match(Option.fromUndefinedOr(tags), {
+			onNone: () => undefined,
+			onSome: (tags) => ({ tags }),
+		}),
 		timeRange:
 			payload.timeRange === undefined ? current.timeRange : toInternalTimeRange(payload.timeRange),
 		widgets: payload.widgets ? toInternalWidgets(payload.widgets) : current.widgets,
-		...(sections !== undefined ? { sections } : undefined),
-		...(variables !== undefined ? { variables } : undefined),
-		...(refreshIntervalSeconds !== undefined ? { refreshIntervalSeconds } : undefined),
-		...(importReport !== undefined ? { importReport } : undefined),
+		...Option.match(Option.fromUndefinedOr(sections), {
+			onNone: () => undefined,
+			onSome: (sections) => ({ sections }),
+		}),
+		...Option.match(Option.fromUndefinedOr(variables), {
+			onNone: () => undefined,
+			onSome: (variables) => ({ variables }),
+		}),
+		...Option.match(Option.fromUndefinedOr(refreshIntervalSeconds), {
+			onNone: () => undefined,
+			onSome: (refreshIntervalSeconds) => ({ refreshIntervalSeconds }),
+		}),
+		...Option.match(Option.fromUndefinedOr(importReport), {
+			onNone: () => undefined,
+			onSome: (importReport) => ({ importReport }),
+		}),
 		createdAt: current.createdAt,
 		updatedAt,
 	})
@@ -471,11 +511,11 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 					context.tenant.userId,
 					context.scope,
 					params.mode,
-					params.expiresAt === undefined
-						? undefined
-						: params.expiresAt === null
-							? null
-							: timestampMs(params.expiresAt),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(params.expiresAt), (expiresAt) =>
+							expiresAt === null ? null : timestampMs(expiresAt),
+						),
+					),
 				)
 
 				yield* logShare("dashboard share upserted", context, {
@@ -486,7 +526,10 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 					resourceId: created.id,
 					metadata: {
 						mode: created.mode,
-						...(created.expiresAt === undefined ? undefined : { expires_at: created.expiresAt }),
+						...Option.match(Option.fromUndefinedOr(created.expiresAt), {
+							onNone: () => undefined,
+							onSome: (expiresAt) => ({ expires_at: expiresAt }),
+						}),
 						dashboard_id: encodePublicId(PublicIdPrefixes.dashboard, context.scope.dashboardId),
 						...(context.scope.widgetId === null
 							? undefined
@@ -562,7 +605,10 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 						const after = yield* decodeDashboardCursor(query.cursor)
 						const page = yield* persistence.listPage(tenant.orgId, {
 							limit: query.limit ?? LIST_LIMIT_DEFAULT,
-							...(after === undefined ? undefined : { after }),
+							...Option.match(Option.fromUndefinedOr(after), {
+								onNone: () => undefined,
+								onSome: (after) => ({ after }),
+							}),
 						})
 
 						return {
@@ -598,9 +644,10 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 								requests: Arr.map(payload.requests, (request) => ({
 									widgetId: request.widget_id,
 									source: request.source ?? "primary",
-									...(request.max_data_points === undefined
-										? undefined
-										: { maxDataPoints: request.max_data_points }),
+									...Option.match(Option.fromUndefinedOr(request.max_data_points), {
+										onNone: () => undefined,
+										onSome: (max_data_points) => ({ maxDataPoints: max_data_points }),
+									}),
 								})),
 								window,
 								variableValues: payload.variable_values ?? {},
@@ -666,9 +713,12 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 									Effect.as(next),
 								)
 							},
-							payload.expectedVersion === undefined
-								? undefined
-								: { expectedVersion: payload.expectedVersion },
+							Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(payload.expectedVersion),
+									(expectedVersion) => ({ expectedVersion }),
+								),
+							),
 						)
 						const dashboard = stored.document
 						const previousDashboard = yield* Ref.get(previous)
@@ -713,7 +763,10 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 							id: deleted.id,
 							object: "dashboard" as const,
 							deleted: true as const,
-							...(deleted.txid !== undefined ? { txid: deleted.txid } : undefined),
+							...Option.match(Option.fromUndefinedOr(deleted.txid), {
+								onNone: () => undefined,
+								onSome: (txid) => ({ txid }),
+							}),
 						}
 					}),
 				)
@@ -742,8 +795,9 @@ export const HttpV2DashboardsLive = HttpApiBuilder.group(MapleApiV2, "dashboards
 				)
 				.handle("listVersions", ({ params, query }) =>
 					Effect.gen(function* () {
-						const before =
-							query.cursor === undefined ? undefined : decodeVersionCursor(query.cursor)
+						const before = Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(query.cursor), decodeVersionCursor),
+						)
 						if (query.cursor !== undefined && before === null) {
 							return yield* V2ParameterInvalid.make("Invalid dashboard version cursor", {
 								param: "cursor",

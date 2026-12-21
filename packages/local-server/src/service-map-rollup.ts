@@ -129,14 +129,13 @@ const firstTraceHourMs = (db: LocalServiceMapRollupDeps["db"], sinceMs: number, 
 		)
 		const presenceText = yield* runQuery(db, sql, "signal presence")
 		const rows = yield* decodeRows(decodePresenceRows, presenceText, "presence")
-		const parsed = Option.match(
+		const parsed = Option.flatMap(
 			Arr.findFirst(rows, (row) => row.signal === "traces"),
-			{
-				onNone: () => Number.NaN,
-				onSome: (row) => Date.parse(`${Str.replace(" ", "T")(row.firstSeen)}Z`),
-			},
+			(row) => DateTime.make(`${Str.replace(" ", "T")(row.firstSeen)}Z`),
 		)
-		return Number.isFinite(parsed) && parsed >= sinceMs ? hourFloor(parsed) : undefined
+		return Option.isSome(parsed) && parsed.value.epochMilliseconds >= sinceMs
+			? hourFloor(parsed.value.epochMilliseconds)
+			: undefined
 	})
 
 /** Hour starts (Unix seconds) already sealed in `service_map_edges_hourly`. */

@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import {
 	funnelStepLabel,
 	PathsAnchor,
@@ -105,7 +105,10 @@ export function registerQueryCohortTool(server: McpToolRegistrar) {
 				productEventsCohort({
 					...properties,
 					did,
-					...(didNot === undefined ? undefined : { didNot }),
+					...Option.match(Option.fromUndefinedOr(didNot), {
+						onNone: () => undefined,
+						onSome: (didNot) => ({ didNot }),
+					}),
 					didNotScope,
 					keyBy,
 					limit: params.limit,
@@ -166,9 +169,18 @@ export function registerQueryCohortTool(server: McpToolRegistrar) {
 				timeRange: { start: st, end: et },
 				keyBy,
 				did,
-				...(didNot === undefined ? undefined : { didNot, didNotScope }),
-				...(identity === undefined ? undefined : { identityNote: identity.note }),
-				...(identity?.keyBy === undefined ? undefined : { suggestedKeyBy: identity.keyBy }),
+				...Option.match(Option.fromUndefinedOr(didNot), {
+					onNone: () => undefined,
+					onSome: (didNot) => ({ didNot, didNotScope }),
+				}),
+				...Option.match(Option.fromUndefinedOr(identity), {
+					onNone: () => undefined,
+					onSome: (identity) => ({ identityNote: identity.note }),
+				}),
+				...Option.match(Option.fromUndefinedOr(identity?.keyBy), {
+					onNone: () => undefined,
+					onSome: (keyBy) => ({ suggestedKeyBy: keyBy }),
+				}),
 				...(Rec.isEmptyRecord(propertyFilterArgs(params))
 					? undefined
 					: { filters: propertyFilterArgs(params) }),
@@ -186,7 +198,9 @@ export function registerQueryCohortTool(server: McpToolRegistrar) {
 		render: (output) => {
 			const noun = KEY_BY_NOUN[output.keyBy]
 			const didLabel = funnelStepLabel(output.did)
-			const notLabel = output.didNot === undefined ? undefined : funnelStepLabel(output.didNot)
+			const notLabel = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(output.didNot), funnelStepLabel),
+			)
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			const never = output.didNotScope === "window" ? "did not do, in the window," : "never did"
 			const summary =
@@ -216,7 +230,10 @@ export function registerQueryCohortTool(server: McpToolRegistrar) {
 								: "ever, up to the end of the window",
 					],
 				],
-				...(output.identityNote === undefined ? undefined : { notices: [output.identityNote] }),
+				...Option.match(Option.fromUndefinedOr(output.identityNote), {
+					onNone: () => undefined,
+					onSome: (identityNote) => ({ notices: [identityNote] }),
+				}),
 				...(output.didTotal === 0
 					? {
 							empty: {
@@ -266,9 +283,10 @@ export function registerQueryCohortTool(server: McpToolRegistrar) {
 									TOOL,
 									{
 										did_json: stringifyJson(output.did),
-										...(output.didNot === undefined
-											? undefined
-											: { did_not_json: stringifyJson(output.didNot) }),
+										...Option.match(Option.fromUndefinedOr(output.didNot), {
+											onNone: () => undefined,
+											onSome: (didNot) => ({ did_not_json: stringifyJson(didNot) }),
+										}),
 										...(output.didNotScope === "window"
 											? { did_not_scope: "window" }
 											: undefined),

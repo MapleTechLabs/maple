@@ -25,6 +25,7 @@ import {
 	POLL_SECONDS,
 	PollCreatedSource,
 	ReadCreatedSource,
+	RetryConnectGrants,
 	ScrollFlowToTop,
 } from "./messages"
 import { integrationMeta } from "./PickerView"
@@ -155,6 +156,7 @@ export const connectImpl = {
 				hasAddedTarget: (added && integrationOf($.props) === "warpstream") || $.model.hasAddedTarget,
 			}).run(RetrySources.make({ usage: false })),
 		TickedPoll: ($) => $.run(PollCreatedSource.make({})),
+		ClickedRetryGrants: ($) => $.run(RetryConnectGrants.make({})),
 	},
 	subscriptions: ($) => {
 		const isPolling = $.model.created !== null && !isReceiving($.model, $.queries)
@@ -188,6 +190,7 @@ export const connectLayers = [
 	ReadIntegrationsClock.layer,
 	CreateSource.layer,
 	PollCreatedSource.layer,
+	RetryConnectGrants.layer,
 	RetrySources.layer,
 	...connectCardLayers,
 ] as const

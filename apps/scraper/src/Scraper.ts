@@ -1,4 +1,15 @@
-import { Number as Num, Cause, Clock, Context, Duration, Effect, Layer, Result, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Result,
+	Array as Arr,
+	Option,
+} from "effect"
 import type { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import { SOURCE_ID_ATTRIBUTE } from "@maple/domain/http/sources"
 import {
@@ -78,7 +89,10 @@ export const otlpContext = (target: InternalScrapeTarget, scrapeTimeMs: number):
 			"service.name": serviceName,
 			maple_scrape_target_id: target.id,
 			maple_scrape_target_name: target.name,
-			...(target.sourceId === undefined ? undefined : { [SOURCE_ID_ATTRIBUTE]: target.sourceId }),
+			...Option.match(Option.fromUndefinedOr(target.sourceId), {
+				onNone: () => undefined,
+				onSome: (sourceId) => ({ [SOURCE_ID_ATTRIBUTE]: sourceId }),
+			}),
 		},
 		scopeName: "maple-prometheus-scraper",
 		job: serviceName,
@@ -168,9 +182,10 @@ export class Scraper extends Context.Service<Scraper, ScraperApi>()("@maple/scra
 						...(target.subTargetKey
 							? { "maple.scraper.sub_target_key": target.subTargetKey }
 							: undefined),
-						...(target.sourceId === undefined
-							? undefined
-							: { "maple.source.id": target.sourceId }),
+						...Option.match(Option.fromUndefinedOr(target.sourceId), {
+							onNone: () => undefined,
+							onSome: (sourceId) => ({ "maple.source.id": sourceId }),
+						}),
 					},
 				}),
 			)
@@ -240,7 +255,10 @@ export class Scraper extends Context.Service<Scraper, ScraperApi>()("@maple/scra
 						orgId: first.orgId,
 						"maple.scraper.target_id": first.id,
 						"maple.scraper.interval_seconds": first.scrapeIntervalSeconds,
-						...(first.sourceId === undefined ? undefined : { "maple.source.id": first.sourceId }),
+						...Option.match(Option.fromUndefinedOr(first.sourceId), {
+							onNone: () => undefined,
+							onSome: (sourceId) => ({ "maple.source.id": sourceId }),
+						}),
 					},
 				}),
 			)

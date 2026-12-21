@@ -3,14 +3,16 @@ import { chmodSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { execFileSync } from "node:child_process"
-import { String as Str } from "effect"
+import { Effect, String as Str } from "effect"
 import { ensureLocalToken, notPrivateReason } from "@maple/local-server/local-token"
 
 const TOKEN = Str.repeat(64)("a")
 const failure = (path: string) =>
-	ensureLocalToken(path, "maintenance token").then(
-		() => undefined,
-		(error: unknown) => error,
+	Effect.runPromise(
+		ensureLocalToken(path, "maintenance token").pipe(
+			Effect.as(undefined),
+			Effect.catch((error) => Effect.succeed(error)),
+		),
 	)
 let root = ""
 
@@ -22,16 +24,16 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 describe.skipIf(process.platform === "win32")("local credential files", () => {
 	test("creates a missing token private to this user and reads it back unchanged", async () => {
 		const path = join(root, "data.maintenance-token")
-		const token = await ensureLocalToken(path, "maintenance token")
+		const token = await Effect.runPromise(ensureLocalToken(path, "maintenance token"))
 		expect(token).toMatch(/^[0-9a-f]{64}$/)
 		expect(statSync(path).mode & 0o777).toBe(0o600)
-		expect(await ensureLocalToken(path, "maintenance token")).toBe(token)
+		expect(await Effect.runPromise(ensureLocalToken(path, "maintenance token"))).toBe(token)
 	})
 
 	test("refuses an existing token that group or other can access", async () => {
 		const path = join(root, "data.maintenance-token")
 		writeFileSync(path, `${TOKEN}\n`, { mode: 0o600 })
-		expect(await ensureLocalToken(path, "maintenance token")).toBe(TOKEN)
+		expect(await Effect.runPromise(ensureLocalToken(path, "maintenance token"))).toBe(TOKEN)
 		for (const mode of [0o640, 0o604, 0o666]) {
 			chmodSync(path, mode)
 			expect(await failure(path)).toMatchObject({

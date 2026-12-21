@@ -62,7 +62,7 @@ import {
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { EdgeCacheService } from "@maple/cache"
-import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import type { Database, DatabaseError } from "@maple/backend-platform/DatabaseLive"
 import {
 	invalidateOrgRuntimeConfigMemo,
@@ -98,17 +98,12 @@ import { readTextPrefix, readTextWithin } from "@maple/backend-core/auth/externa
  * `Effect.ignore` covers the case where this isolate has no Cache API at all.
  * A missed eviction costs an annotation, never a routing decision.
  */
-const bustRuntimeConfigCache = (orgId: OrgId): Effect.Effect<void> =>
+const bustRuntimeConfigCache = (orgId: OrgId): Effect.Effect<void, never, EdgeCacheService> =>
 	Effect.gen(function* () {
 		invalidateOrgRuntimeConfigMemo(orgId)
 		const cache = yield* EdgeCacheService
 		yield* cache.invalidate({ bucket: ORG_CH_CONFIG_CACHE_BUCKET, key: orgId })
-	}).pipe(
-		// The workflow isolate has no application runtime to own this cache layer.
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(EdgeCacheServiceLive),
-		Effect.ignore,
-	)
+	}).pipe(Effect.ignore)
 
 export interface SchemaApplyWorkflowPayload {
 	readonly orgId: string
@@ -406,7 +401,10 @@ const loadConfig = (
 			user: row.chUser,
 			password,
 			database: row.chDatabase,
-			...(headers !== undefined ? { headers } : undefined),
+			...Option.match(Option.fromUndefinedOr(headers), {
+				onNone: () => undefined,
+				onSome: (headers) => ({ headers }),
+			}),
 		}
 	})
 
@@ -562,7 +560,7 @@ export const runPlannedStep = <A, E, R, E2, R2>(
 			: Effect.exit(cleanup("restore-default", restore.sql)).pipe(
 					Effect.andThen(cleanup("verify-default", restore.verifySql)),
 					Effect.map((response) => defaultRestored(restore, response)),
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logError("[schema-apply] could not confirm the restored DEFAULT").pipe(
 							Effect.annotateLogs({
 								"maple.clickhouse.restore_sql": restore.sql,
@@ -624,7 +622,7 @@ export const runClickHouseSchemaApply = (
 	| ClickHouseExecError
 	| DatabaseError
 	| SchemaApplyMergesLeftStoppedError,
-	Database | Cloudflare.WorkflowStep | HttpClient.HttpClient
+	Database | Cloudflare.WorkflowStep | HttpClient.HttpClient | EdgeCacheService
 > =>
 	Effect.gen(function* () {
 		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId).pipe(

@@ -6,6 +6,7 @@ import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { DividedList } from "@maple/views/kit/Rule"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
@@ -15,6 +16,7 @@ import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SectionNote, SettingsSection } from "../../../kit/SettingsSection"
+import { failureOf } from "../../../queries/result"
 import { McpTabMessage, type McpTabModel, type McpTabProps } from "./McpTab"
 
 type H = Html.H<McpTabMessage>
@@ -60,16 +62,24 @@ const content = (
 	h: H,
 	props: McpTabProps,
 	connections: AsyncResult.AsyncResult<ReadonlyArray<V2McpConnection>, LoadFailure>,
-) =>
-	AsyncResult.isSuccess(connections)
+) => {
+	const failure = failureOf(connections)
+	return AsyncResult.isSuccess(connections)
 		? connections.value.length === 0
 			? SectionNote(h, "No clients connected yet. Connect one above.")
 			: DividedList(h, { as: "ul", bordered: false }).children(
 					Arr.map(connections.value, (row) => connectionRow(h, row, props)),
 				)
-		: AsyncResult.isFailure(connections)
-			? SectionNote(h, "Couldn't load connected clients")
+		: failure !== null
+			? ErrorState(h, {
+					failure,
+					variant: "inline",
+					title: "Couldn't load connected clients",
+					onRetry: McpTabMessage.ClickedRetryConnections(),
+					className: "px-4",
+				})
 			: h.div.class("p-4").children(SkeletonList(h, { rows: 2 }))
+}
 
 export const connectedClientsSection = (
 	h: H,

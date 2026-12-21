@@ -2,7 +2,7 @@
 // BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { AlertValidationError } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Clock, Effect, Array as Arr } from "effect"
+import { Clock, Effect, Array as Arr, Option } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { type AlertDestinationId, AlertRuleUpsertRequest, OrgId } from "@maple/domain/http"
@@ -114,9 +114,10 @@ const seedUptimeMonitor = (
 											statusCode: input.error === undefined ? 200 : 503,
 											error: input.error ?? null,
 											traceId: null,
-											...(input.certificate === undefined
-												? undefined
-												: { certificate: input.certificate }),
+											...Option.match(Option.fromUndefinedOr(input.certificate), {
+												onNone: () => undefined,
+												onSome: (certificate) => ({ certificate }),
+											}),
 										},
 							recentJson: [],
 							lastPingAt: input.lastPingAt ?? null,

@@ -1116,14 +1116,18 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 								$.orgId.eq(orgId),
 								$.occurredAt.gte(options.startTime),
 								$.occurredAt.lte(options.endTime),
-								options.database === undefined
-									? undefined
-									: $.databaseName.eq(options.database),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(options.database), (database) =>
+										$.databaseName.eq(database),
+									),
+								),
 								// A deploy request has no single branch, so a branch filter
 								// must not hide deploys — it narrows branch-scoped rows only.
-								options.branch === undefined
-									? undefined
-									: PG.or($.branchName.eq(options.branch), $.branchName.eq("")),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(options.branch), (branch) =>
+										PG.or($.branchName.eq(branch), $.branchName.eq("")),
+									),
+								),
 								options.categories === undefined || options.categories.length === 0
 									? undefined
 									: PG.inList($.category, options.categories),

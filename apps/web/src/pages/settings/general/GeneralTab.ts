@@ -11,6 +11,7 @@ import {
 	LeaveOrganization,
 	PickLogo,
 	RenameOrganization,
+	RetryOrganization,
 	SetLogo,
 	SwitchAwayFromOrganization,
 } from "./commands"
@@ -58,6 +59,7 @@ const savedNameOf = (queries: Parameters<typeof orgOf>[0]): string =>
 const orgIdOf = (queries: Parameters<typeof orgOf>[0]) => Option.map(orgOf(queries), (org) => org.id)
 
 const update: GeneralTabImpl["update"] = {
+	ClickedRetryOrg: ($) => $.run(RetryOrganization.make({})),
 	ReadOrganization: ($, { name }) => $.evolve({ name: Draft.settle($.model.name, name, sameString) }),
 	ChangedName: ($, { value }) => $.evolve({ name: Draft.setDraft($.model.name, value) }),
 	ClickedDiscardName: ($) => $.evolve({ name: Draft.discard() }),
@@ -158,6 +160,7 @@ export const seededGeneralTab = (seed: Partial<GeneralTabModel>) =>
 export const generalTabLayers = [
 	ReadClerkOrganization.layer,
 	ReadOrganizationAdmins.layer,
+	RetryOrganization.layer,
 	RenameOrganization.layer,
 	PickLogo.layer,
 	SetLogo.layer,

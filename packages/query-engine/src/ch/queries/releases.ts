@@ -6,7 +6,7 @@
 // splice the services list already reads. The optional service.version
 // fallback reads retained traces because the rollups only store revisions.
 
-import { Number as Num, Schema } from "effect"
+import { Number as Num, Schema, Option } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { param, from, fromQuery, fromUnion, inSubquery, unionAll } from "@maple-dev/effect-orm/clickhouse"
@@ -411,7 +411,11 @@ export function releaseVerificationQuery(opts: ReleaseVerificationOpts = {}) {
 	const filters = { serviceName: opts.serviceName, environments: opts.environments }
 	const windowMinutes = Num.divideUnsafe(DEPLOY_VERIFY_WINDOW_SECONDS, 60)
 	const inServices = <A extends { bServiceName: CH.Expr<string> }>($: A) =>
-		opts.serviceNames === undefined ? undefined : CH.inList($.bServiceName, opts.serviceNames)
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(opts.serviceNames), (serviceNames) =>
+				CH.inList($.bServiceName, serviceNames),
+			),
+		)
 
 	const deploys = serviceOverviewWindows(filters)
 		.select(($) => ({

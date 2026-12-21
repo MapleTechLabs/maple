@@ -278,6 +278,23 @@ export interface DashboardPersistenceServiceApi {
 		StoredDashboard,
 		DashboardPersistenceError | DashboardNotFoundError | DashboardStoredConfigInvalidError
 	>
+	readonly mutateWith: <A, E>(
+		orgId: OrgId,
+		userId: UserId,
+		dashboardId: DashboardId,
+		transform: (
+			dashboard: DashboardDocument,
+		) => Effect.Effect<{ readonly document: DashboardDocument; readonly result: A }, E>,
+		options?: MutateOptions,
+	) => Effect.Effect<
+		{ readonly stored: StoredDashboard; readonly result: A },
+		| E
+		| DashboardNotFoundError
+		| DashboardValidationError
+		| DashboardConcurrencyError
+		| DashboardPersistenceError
+		| DashboardStoredConfigInvalidError
+	>
 	readonly mutate: <E>(
 		orgId: OrgId,
 		userId: UserId,
@@ -489,12 +506,14 @@ export class DashboardPersistenceService extends Context.Service<
 						.select("id", "payloadJson", "version", "updatedAt")
 						.where(($) => [
 							$.orgId.eq(orgId),
-							after === undefined
-								? undefined
-								: PG.or(
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(after), (after) =>
+									PG.or(
 										$.updatedAt.lt(after.updatedAt),
 										PG.and($.updatedAt.eq(after.updatedAt), $.id.lt(after.id)),
 									),
+								),
+							),
 						])
 						.orderBy(($) => [
 							[$.updatedAt, "desc"],
@@ -625,11 +644,13 @@ export class DashboardPersistenceService extends Context.Service<
 		// A lost CAS re-reads and re-applies the transform, up to MUTATE_MAX_ATTEMPTS.
 		// With `expectedVersion` the caller's own read is the base instead, so a
 		// current version other than it fails at once rather than being merged over.
-		const mutate = Effect.fn("DashboardPersistenceService.mutate")(function* <E>(
+		const mutateWith = Effect.fn("DashboardPersistenceService.mutateWith")(function* <A, E>(
 			orgId: OrgId,
 			userId: UserId,
 			dashboardId: DashboardId,
-			transform: (dashboard: DashboardDocument) => Effect.Effect<DashboardDocument, E>,
+			transform: (
+				dashboard: DashboardDocument,
+			) => Effect.Effect<{ readonly document: DashboardDocument; readonly result: A }, E>,
 			options: MutateOptions = {},
 		) {
 			yield* Effect.annotateCurrentSpan({
@@ -660,7 +681,7 @@ export class DashboardPersistenceService extends Context.Service<
 					})
 				}
 
-				const next = yield* transform(current.document)
+				const { document: next, result } = yield* transform(current.document)
 				const txid = yield* writeVersioned(
 					orgId,
 					userId,
@@ -673,7 +694,8 @@ export class DashboardPersistenceService extends Context.Service<
 
 				const document = txid === undefined ? next : new DashboardDocument({ ...next, txid })
 				// writeVersioned committed `current.version + 1`.
-				return { document, version: Num.increment(current.version) } satisfies StoredDashboard
+				const stored: StoredDashboard = { document, version: Num.increment(current.version) }
+				return { stored, result }
 			})
 
 			return yield* attempt.pipe(
@@ -682,6 +704,24 @@ export class DashboardPersistenceService extends Context.Service<
 					while: (error) => error === conflict,
 				}),
 			)
+		})
+
+		const mutate = Effect.fn("DashboardPersistenceService.mutate")(function* <E>(
+			orgId: OrgId,
+			userId: UserId,
+			dashboardId: DashboardId,
+			transform: (dashboard: DashboardDocument) => Effect.Effect<DashboardDocument, E>,
+			options: MutateOptions = {},
+		) {
+			const { stored } = yield* mutateWith(
+				orgId,
+				userId,
+				dashboardId,
+				(dashboard) =>
+					Effect.map(transform(dashboard), (document) => ({ document, result: undefined })),
+				options,
+			)
+			return stored
 		})
 
 		const remove = Effect.fn("DashboardPersistenceService.delete")(function* (
@@ -714,7 +754,10 @@ export class DashboardPersistenceService extends Context.Service<
 			const txid = readTxid(rows)
 			return new DashboardDeleteResponse({
 				id: rows[0]?.id ?? dashboardId,
-				...(txid !== undefined ? { txid } : undefined),
+				...Option.match(Option.fromUndefinedOr(txid), {
+					onNone: () => undefined,
+					onSome: (txid) => ({ txid }),
+				}),
 			})
 		})
 
@@ -752,7 +795,11 @@ export class DashboardPersistenceService extends Context.Service<
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.dashboardId.eq(dashboardId),
-							before !== undefined ? $.versionNumber.lt(before) : undefined,
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(before), (before) =>
+									$.versionNumber.lt(before),
+								),
+							),
 						])
 						.orderBy(["versionNumber", "desc"])
 						.limit(Num.increment(limit)),
@@ -852,6 +899,7 @@ export class DashboardPersistenceService extends Context.Service<
 			list,
 			listPage,
 			get,
+			mutateWith,
 			mutate,
 			delete: remove,
 			listVersions,

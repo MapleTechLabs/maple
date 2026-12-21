@@ -1,4 +1,4 @@
-import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Predicate, Record as Rec, String as Str, Option } from "effect"
 
 /** An enum value or a family's action as it is read: case, spaces and hyphens are forgiven. */
 export const enumSpelling = (value: string): string =>
@@ -17,7 +17,10 @@ export interface ToolNameAlias {
 const action = (tool: string, name: string, renamed?: ToolNameAlias["renamed"]): ToolNameAlias => ({
 	tool,
 	args: { action: name },
-	...(renamed === undefined ? undefined : { renamed }),
+	...Option.match(Option.fromUndefinedOr(renamed), {
+		onNone: () => undefined,
+		onSome: (renamed) => ({ renamed }),
+	}),
 	// A family answers `{ action, result }`, and `result` is what the standalone tool answered.
 	output: "result",
 })

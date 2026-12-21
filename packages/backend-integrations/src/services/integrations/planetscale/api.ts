@@ -20,6 +20,8 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	Struct,
+	Option,
 } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 
@@ -55,8 +57,12 @@ const withRequestTimeout = (httpClient: HttpClient.HttpClient, timeoutRetries: n
 						request,
 						new Response(body.byteLength === 0 ? null : body, {
 							status: res.status,
-							// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
-							headers: new Headers(Object.entries(res.headers)),
+							headers: new Headers(
+								Arr.flatMap(Struct.keys(res.headers), (k) => {
+									const v = res.headers[k]
+									return v === undefined ? [] : ([[k, v]] as const)
+								}),
+							),
 						}),
 					),
 				),
@@ -134,7 +140,10 @@ const toApiError =
 		const detail = error.message === "" ? "" : `: ${error.message}`
 		return new IntegrationsUpstreamError({
 			message: Str.slice(0, 500)(`PlanetScale API ${operation} failed (${error._tag})${detail}`),
-			...(status === undefined ? undefined : { status }),
+			...Option.match(Option.fromUndefinedOr(status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ status }),
+			}),
 			cause: error,
 		})
 	}

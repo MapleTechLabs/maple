@@ -175,8 +175,14 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					const windowEnd = yield* optUtc(query.window_end, "window_end")
 					const { session: data, activity } = yield* replays
 						.retrieve(tenant, params.id, {
-							...(windowStart === undefined ? undefined : { startTime: windowStart }),
-							...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
+							...Option.match(Option.fromUndefinedOr(windowStart), {
+								onNone: () => undefined,
+								onSome: (windowStart) => ({ startTime: windowStart }),
+							}),
+							...Option.match(Option.fromUndefinedOr(windowEnd), {
+								onNone: () => undefined,
+								onSome: (windowEnd) => ({ endTime: windowEnd }),
+							}),
 						})
 						.pipe(Effect.flatMap(orNotFound))
 					const replay = {
@@ -232,8 +238,14 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					const windowEnd = yield* optUtc(query.window_end, "window_end")
 					const rows = yield* replays
 						.chunkIndex(tenant, params.id, {
-							...(windowStart === undefined ? undefined : { startTime: windowStart }),
-							...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
+							...Option.match(Option.fromUndefinedOr(windowStart), {
+								onNone: () => undefined,
+								onSome: (windowStart) => ({ startTime: windowStart }),
+							}),
+							...Option.match(Option.fromUndefinedOr(windowEnd), {
+								onNone: () => undefined,
+								onSome: (windowEnd) => ({ endTime: windowEnd }),
+							}),
 						})
 						.pipe(Effect.flatMap(orNotFound))
 					const truncated = rows.length > MAX_REPLAY_MANIFEST_CHUNKS
@@ -304,12 +316,21 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					}
 					const page = yield* decodeOffsetPage(pageQuery)
 					const window = {
-						...(windowStart === undefined ? undefined : { startTime: windowStart }),
-						...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
+						...Option.match(Option.fromUndefinedOr(windowStart), {
+							onNone: () => undefined,
+							onSome: (windowStart) => ({ startTime: windowStart }),
+						}),
+						...Option.match(Option.fromUndefinedOr(windowEnd), {
+							onNone: () => undefined,
+							onSome: (windowEnd) => ({ endTime: windowEnd }),
+						}),
 					}
 					const indexRows = yield* replays
 						.eventChunks(tenant, params.id, window, {
-							...(fromChunkSeq === undefined ? undefined : { fromChunkSeq }),
+							...Option.match(Option.fromUndefinedOr(fromChunkSeq), {
+								onNone: () => undefined,
+								onSome: (fromChunkSeq) => ({ fromChunkSeq }),
+							}),
 							...(toChunkSeq === Number.POSITIVE_INFINITY ? undefined : { toChunkSeq }),
 							limit: Num.ReducerMin.combine(
 								Num.increment(page.limit),
@@ -367,8 +388,14 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 								tenant,
 								params.id,
 								{
-									...(windowStart === undefined ? undefined : { startTime: windowStart }),
-									...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
+									...Option.match(Option.fromUndefinedOr(windowStart), {
+										onNone: () => undefined,
+										onSome: (windowStart) => ({ startTime: windowStart }),
+									}),
+									...Option.match(Option.fromUndefinedOr(windowEnd), {
+										onNone: () => undefined,
+										onSome: (windowEnd) => ({ endTime: windowEnd }),
+									}),
 								},
 								{ limit, offset },
 							)

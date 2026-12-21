@@ -6,6 +6,7 @@ import type {
 } from "@maple/domain/http"
 import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 /**
  * Everything the alert rule chart *decides* before it draws anything: which
@@ -163,7 +164,7 @@ export const resolveChartDomain = (
 	if (truncatedToStart == null || options.hasOverlays) {
 		return { domain: requested, clampedToPreview: false }
 	}
-	const truncatedStart = Date.parse(truncatedToStart)
+	const truncatedStart = parseEpochMs(truncatedToStart)
 	if (!Number.isFinite(truncatedStart)) return { domain: requested, clampedToPreview: false }
 	const min = Num.ReducerMax.combine(requested.min, truncatedStart)
 	return min < requested.max
@@ -225,7 +226,7 @@ export const projectPreview = (
 	for (const series of previewSeries) {
 		const key = single ? SINGLE_KEY : series.groupKey
 		for (const point of series.points) {
-			const open = Date.parse(point.bucket)
+			const open = parseEpochMs(point.bucket)
 			if (!Number.isFinite(open)) continue
 			const t = closeOf(point, open)
 

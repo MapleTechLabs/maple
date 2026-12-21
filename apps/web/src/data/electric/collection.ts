@@ -4,7 +4,17 @@ import { BTreeIndex } from "@tanstack/db"
 import type { ElectricCollectionUtils } from "@tanstack/electric-db-collection"
 import { electricCollectionOptions } from "@tanstack/electric-db-collection"
 import { createCollection as tanstackCreateCollection } from "@tanstack/db"
-import { Number as Num, Array as Arr, Effect, Random, Schema, String as Str, Struct, Option } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Fiber,
+	Random,
+	Schema,
+	String as Str,
+	Struct,
+	Option,
+} from "effect"
 import { convertDeleteHandler, convertUpdateHandler } from "./handlers"
 import type { BackoffConfig, EffectElectricCollectionConfig } from "./types"
 
@@ -41,16 +51,41 @@ const DEFAULT_BACKOFF_CONFIG: Required<BackoffConfig> = {
  */
 export const COLLECTION_SYNC_FAILED_EVENT = "collection:sync-failed"
 
+export type SyncFailedReason = "auth_error" | "client_error" | "schema_validation" | "max_retries"
+
+export interface SyncFailedDetail {
+	readonly collectionId: string | undefined
+	readonly reason: SyncFailedReason
+	readonly status?: number | undefined
+	readonly errorName?: string | undefined
+}
+
 /** Announces a terminally stopped stream (see {@link COLLECTION_SYNC_FAILED_EVENT}). */
-function dispatchSyncFailed(collectionId: string | undefined): void {
+function dispatchSyncFailed(
+	collectionId: string | undefined,
+	info: Omit<SyncFailedDetail, "collectionId">,
+): void {
 	if (typeof window !== "undefined") {
-		window.dispatchEvent(new CustomEvent(COLLECTION_SYNC_FAILED_EVENT, { detail: { collectionId } }))
+		const detail: SyncFailedDetail = { collectionId, ...info }
+		window.dispatchEvent(new CustomEvent(COLLECTION_SYNC_FAILED_EVENT, { detail }))
 	}
 }
 
-type LogRuntime = { readonly runFork: (log: Effect.Effect<void>) => void }
+class UserOnErrorFailure extends Schema.TaggedError<UserOnErrorFailure>()(
+	"@maple/effect-db/UserOnErrorFailure",
+	{ cause: Schema.Defect() },
+) {}
 
-function logVia(runtime: LogRuntime, log: Effect.Effect<void>, annotations: Record<string, unknown>): void {
+type BackoffRuntime = {
+	readonly runFork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, unknown>
+	readonly runPromise: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>
+}
+
+function logVia(
+	runtime: BackoffRuntime,
+	log: Effect.Effect<void>,
+	annotations: Record<string, unknown>,
+): void {
 	runtime.runFork(log.pipe(Effect.annotateLogs(annotations)))
 }
 
@@ -66,8 +101,12 @@ export interface SyncBackoff {
 	readonly onResponseRead: () => void
 	/** The client began reading a later body, so it applied the response read before it. */
 	readonly onResponseStarted: () => void
+	/** An ok response's body read rejected mid-stream; drop any unredeemed credit. */
+	readonly onResponseFailed: () => void
 	/** The client sent a request (a retry, the next poll, or a prefetch). */
 	readonly onRequest: () => void
+	/** Cancels pending timers and in-flight backoff sleeps when a collection is cleaned up. */
+	readonly dispose: () => void
 }
 
 /**
@@ -77,12 +116,13 @@ export interface SyncBackoff {
 export function createSyncBackoff(
 	collectionId: string | undefined,
 	backoffConfig: Required<BackoffConfig>,
-	runtime: LogRuntime,
+	runtime: BackoffRuntime,
 	userOnError?: OnErrorHandler,
 ): SyncBackoff {
 	const initial: BackoffState = { _tag: "Retrying", retryCount: 0, delayMs: backoffConfig.initialDelayMs }
 	let state: BackoffState = initial
 	let resetTimeout: ReturnType<typeof setTimeout> | null = null
+	const pendingSleeps = new Set<Fiber.Fiber<void, unknown>>()
 	// Credit for the last fully read ok body. Invariants:
 	// - "read": its parse or apply may still fail, so an onError now discards the credit
 	//   (malformed 200s keep counting and stop at maxRetries).
@@ -98,6 +138,12 @@ export function createSyncBackoff(
 		if (resetTimeout !== null) clearTimeout(resetTimeout)
 		resetTimeout = null
 	}
+	const cancelPendingSleeps = () => {
+		for (const fiber of pendingSleeps) {
+			runtime.runFork(Fiber.interrupt(fiber))
+		}
+		pendingSleeps.clear()
+	}
 	const scheduleReset = () => {
 		cancelReset()
 		// @effect-diagnostics-next-line globalTimers:off -- the sync client's callback API, outside Effect
@@ -110,10 +156,14 @@ export function createSyncBackoff(
 	const stop = () => {
 		state = { _tag: "Stopped" }
 		cancelReset()
+		cancelPendingSleeps()
 	}
 
 	const onResponseRead = () => {
 		credit = "read"
+	}
+	const onResponseFailed = () => {
+		credit = "none"
 	}
 	const onRequest = () => {
 		if (credit === "read") credit = "requested"
@@ -137,16 +187,19 @@ export function createSyncBackoff(
 		const retryCount = Num.increment(state.retryCount)
 		state = { ...state, retryCount }
 
-		// A 401 (stale stream token) or a schema mismatch (a pre-deploy shape) will not heal
+		// A 400/401/403/404 or a schema mismatch (a pre-deploy shape) will not heal
 		// by retrying, so stop and report the failure for the app to recover by recreating.
 		const errorStatus = (error as { status?: number })?.status
-		if (errorStatus === 401) {
-			logVia(runtime, Effect.logWarning("Authentication error (401), stopping sync"), {
+		if (errorStatus === 401 || errorStatus === 403 || errorStatus === 400 || errorStatus === 404) {
+			const reason: SyncFailedReason =
+				errorStatus === 401 || errorStatus === 403 ? "auth_error" : "client_error"
+			logVia(runtime, Effect.logWarning(`Non-retryable HTTP error (${errorStatus}), stopping sync`), {
 				collectionId,
-				status: 401,
+				status: errorStatus,
+				reason,
 			})
 			stop()
-			dispatchSyncFailed(collectionId)
+			dispatchSyncFailed(collectionId, { reason, status: errorStatus })
 			return
 		}
 
@@ -157,7 +210,7 @@ export function createSyncBackoff(
 				errorName,
 			})
 			stop()
-			dispatchSyncFailed(collectionId)
+			dispatchSyncFailed(collectionId, { reason: "schema_validation", errorName })
 			return
 		}
 
@@ -171,13 +224,13 @@ export function createSyncBackoff(
 			})
 			// Terminal: nothing will refetch this shape until the collection is
 			// recreated, so tell the app rather than leaving it on a skeleton.
-			dispatchSyncFailed(collectionId)
+			dispatchSyncFailed(collectionId, { reason: "max_retries", status: errorStatus })
 			return
 		}
 
 		const baseDelay = state.delayMs
 		const delay = backoffConfig.jitter
-			? await Effect.runPromise(
+			? await runtime.runPromise(
 					Effect.map(Random.next, (r) => Num.multiply(baseDelay, Num.sum(0.5, r))),
 				)
 			: baseDelay
@@ -191,19 +244,35 @@ export function createSyncBackoff(
 			cause: error,
 		})
 
-		await Effect.runPromise(Effect.sleep(delay))
+		const sleepFiber = runtime.runFork(Effect.sleep(delay))
+		pendingSleeps.add(sleepFiber)
+		await runtime.runPromise(Fiber.await(sleepFiber))
+		pendingSleeps.delete(sleepFiber)
 
-		// Another error may have stopped the stream during the sleep.
-		if (current()._tag === "Stopped") return
+		// Another error or disposal may have stopped the stream during the sleep; read fresh state.
+		const afterSleep = current()
+		if (afterSleep._tag === "Stopped") return
 		const delayMs = Num.ReducerMin.combine(
-			Num.multiply(state.delayMs, backoffConfig.multiplier),
+			Num.multiply(afterSleep.delayMs, backoffConfig.multiplier),
 			backoffConfig.maxDelayMs,
 		)
-		state = { ...state, delayMs }
+		state = { ...afterSleep, delayMs }
 		scheduleReset()
 
 		if (userOnError) {
-			const result = await userOnError(error)
+			const result = await runtime.runPromise(
+				Effect.tryPromise({
+					try: () => Promise.resolve(userOnError(error)),
+					catch: (cause) => new UserOnErrorFailure({ cause }),
+				}).pipe(
+					Effect.catch((userError) =>
+						Effect.logWarning("User onError handler threw during sync retry").pipe(
+							Effect.annotateLogs({ collectionId, cause: userError.cause }),
+							Effect.as(undefined),
+						),
+					),
+				),
+			)
 			if (result !== undefined) {
 				return result
 			}
@@ -212,15 +281,16 @@ export function createSyncBackoff(
 		return {}
 	}
 
-	return { onError, onResponseRead, onResponseStarted, onRequest }
+	return { onError, onResponseRead, onResponseStarted, onResponseFailed, onRequest, dispose: stop }
 }
 
 /** Only a query parameter named `subset__*` marks a snapshot, not the text in a table name or filter. */
 const hasSubsetParam = (url: string): boolean =>
-	Arr.some(
-		Arr.fromIterable(new URL(url, "http://localhost").searchParams.keys()),
-		Str.startsWith("subset__"),
-	)
+	Option.match(Option.liftThrowable(() => new URL(url, "http://localhost"))(), {
+		onNone: () => false,
+		onSome: (parsed) =>
+			Arr.some(Arr.fromIterable(parsed.searchParams.keys()), Str.startsWith("subset__")),
+	})
 
 /**
  * Wraps a fetch to report when the client starts reading an ok body and when it has read all of it.
@@ -228,7 +298,8 @@ const hasSubsetParam = (url: string): boolean =>
  */
 export function fetchReportingProgress(
 	fetchClient: typeof fetch,
-	backoff: Pick<SyncBackoff, "onResponseStarted" | "onResponseRead" | "onRequest">,
+	backoff: Pick<SyncBackoff, "onResponseStarted" | "onResponseRead" | "onRequest"> &
+		Partial<Pick<SyncBackoff, "onResponseFailed">>,
 ): typeof fetch {
 	return (input, init) => {
 		// Subset snapshots (GET with subset__ params, or POST) run beside the stream loop, which only
@@ -253,11 +324,17 @@ export function fetchReportingProgress(
 					pull: (controller) => {
 						if (!started) backoff.onResponseStarted()
 						started = true
-						return reader.read().then((chunk) => {
-							if (!chunk.done) return controller.enqueue(chunk.value)
-							controller.close()
-							backoff.onResponseRead()
-						})
+						return reader.read().then(
+							(chunk) => {
+								if (!chunk.done) return controller.enqueue(chunk.value)
+								controller.close()
+								backoff.onResponseRead()
+							},
+							(error: unknown) => {
+								backoff.onResponseFailed?.()
+								return Promise.reject(error)
+							},
+						)
 					},
 					cancel: (reason) => reader.cancel(reason),
 				},
@@ -319,5 +396,11 @@ export function createEffectCollection<R>(config: EffectElectricCollectionConfig
 	}
 
 	const options = electricCollectionOptions<typeof schema>({ ...electricConfig, schema })
-	return tanstackCreateCollection(options)
+	const collection = tanstackCreateCollection(options)
+	if (backoff !== undefined) {
+		collection.on("status:change", (event) => {
+			if (event.status === "cleaned-up") backoff.dispose()
+		})
+	}
+	return collection
 }

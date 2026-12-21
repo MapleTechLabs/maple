@@ -128,8 +128,14 @@ const toV2Event = (doc: AlertIncidentEventDocument, client: WireClient): V2Alert
 			? null
 			: { user_id: doc.actorUserId, name: doc.actorName },
 	source: client.ackSource(doc.source),
-	...(doc.page === undefined ? undefined : { page: toSnakeKeys(doc.page) }),
-	...(doc.detail === undefined ? undefined : { detail: doc.detail }),
+	...Option.match(Option.fromUndefinedOr(doc.page), {
+		onNone: () => undefined,
+		onSome: (page) => ({ page: toSnakeKeys(page) }),
+	}),
+	...Option.match(Option.fromUndefinedOr(doc.detail), {
+		onNone: () => undefined,
+		onSome: (detail) => ({ detail }),
+	}),
 	created_at: doc.createdAt,
 })
 
@@ -190,11 +196,18 @@ export const HttpV2AlertIncidentsLive = HttpApiBuilder.group(MapleApiV2, "alertI
 					const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 						readModels
 							.listIncidents(tenant.orgId, {
-								...(query.status !== undefined ? { status: query.status } : undefined),
-								...(query.rule_id !== undefined ? { ruleId: query.rule_id } : undefined),
-								...(query.acknowledged !== undefined
-									? { acknowledged: query.acknowledged === "true" }
-									: undefined),
+								...Option.match(Option.fromUndefinedOr(query.status), {
+									onNone: () => undefined,
+									onSome: (status) => ({ status }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.rule_id), {
+									onNone: () => undefined,
+									onSome: (rule_id) => ({ ruleId: rule_id }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.acknowledged), {
+									onNone: () => undefined,
+									onSome: (acknowledged) => ({ acknowledged: acknowledged === "true" }),
+								}),
 								...(query.paged === "me" ? { pagedUserId: tenant.userId } : undefined),
 								limit,
 								offset,

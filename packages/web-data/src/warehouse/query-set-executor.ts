@@ -20,19 +20,35 @@ export type QuerySetExecuteError = WarehouseApiError | BackendError
  * make the existing traces harder to read for no gain. The port takes no services, so the
  * app's `WarehouseExecutor` is captured when the executor is made.
  */
+export interface TrackedWarehouseExecutor extends QuerySetExecutor<QuerySetExecuteError> {
+	/** Typed failures recorded during this executor's runs, so query-set adapters don't lose them. */
+	readonly recordedFailures: () => ReadonlyArray<QuerySetExecuteError>
+}
+
 export const makeWarehouseExecutor = (
 	operation: string,
-): Effect.Effect<QuerySetExecutor<QuerySetExecuteError>, never, WarehouseExecutor> =>
-	Effect.map(Effect.context<WarehouseExecutor>(), (context) => ({
-		execute: (request) =>
-			Effect.gen(function* () {
-				const decoded = yield* decodeInput(
-					QueryEngineExecuteRequest,
-					{ startTime: request.startTime, endTime: request.endTime, query: request.query },
-					`${operation}.request`,
-				)
-				const response = yield* executeQueryEngine(operation, decoded)
-				return response.result
-			}).pipe(Effect.provide(context)),
-		describeError: (error) => displayError(error).message,
-	}))
+): Effect.Effect<TrackedWarehouseExecutor, never, WarehouseExecutor> =>
+	Effect.map(Effect.context<WarehouseExecutor>(), (context) => {
+		const failures: Array<QuerySetExecuteError> = []
+		return {
+			execute: (request) =>
+				Effect.gen(function* () {
+					const decoded = yield* decodeInput(
+						QueryEngineExecuteRequest,
+						{ startTime: request.startTime, endTime: request.endTime, query: request.query },
+						`${operation}.request`,
+					)
+					const response = yield* executeQueryEngine(operation, decoded)
+					return response.result
+				}).pipe(
+					Effect.tapError((error) =>
+						Effect.sync(() => {
+							failures.push(error)
+						}),
+					),
+					Effect.provide(context),
+				),
+			describeError: (error) => displayError(error).message,
+			recordedFailures: () => failures,
+		}
+	})

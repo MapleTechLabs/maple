@@ -21,7 +21,7 @@ import { interpolateWidgetParams, type VariableValues } from "./dashboard-variab
 import { interpolateTimeMacros } from "./dashboard-variables/time-macros"
 import { parseWarehouseDateTime, resolveTimeRangeWindow, type TimeRangeInput } from "./datetime"
 import { LIST_ENDPOINTS, MAX_LIST_RANGE_SECONDS } from "./limits"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 export interface WidgetWindow {
 	readonly startTime: string
@@ -143,7 +143,10 @@ export function planWidgetRequest(input: PlanWidgetRequestInput): WidgetRequestP
 	if (input.widgetTimeRange !== undefined) {
 		const resolved = resolveTimeRangeWindow(input.widgetTimeRange, {
 			snap: input.snap,
-			...(input.nowMs === undefined ? undefined : { nowMs: input.nowMs }),
+			...Option.match(Option.fromUndefinedOr(input.nowMs), {
+				onNone: () => undefined,
+				onSome: (nowMs) => ({ nowMs }),
+			}),
 		})
 		if (resolved === null) return { kind: "disabled", reason: "invalid_widget_time_range" }
 		window = resolved
@@ -158,7 +161,10 @@ export function planWidgetRequest(input: PlanWidgetRequestInput): WidgetRequestP
 		{
 			...params,
 			strategy: WIDGET_FETCH_STRATEGY,
-			...(maxDataPoints === undefined ? undefined : { maxDataPoints }),
+			...Option.match(Option.fromUndefinedOr(maxDataPoints), {
+				onNone: () => undefined,
+				onSome: (maxDataPoints) => ({ maxDataPoints }),
+			}),
 			startTime: window.startTime,
 			endTime: window.endTime,
 		},

@@ -6,6 +6,7 @@
 import { CustomerPortalRequest, InfraPresenceRequest } from "@maple/domain/http"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
+import { displayError } from "@maple/web-data/lib/error-messages"
 import { Number as Num, Array as Arr, Clock, Effect, Option, Record as Rec } from "effect"
 import { lastHourWindow } from "../../data/infra-surfaces"
 import { loadServicesFacets } from "../../queries/overview"
@@ -133,10 +134,7 @@ export const openCustomerPortal = Effect.gen(function* () {
 	Effect.catch((error) =>
 		Effect.succeed(
 			ShellMessage.FailedOpenCustomerPortal({
-				message:
-					"message" in error && typeof error.message === "string" && error.message !== ""
-						? error.message
-						: "Couldn't open the billing portal.",
+				message: displayError(error).message,
 			}),
 		),
 	),

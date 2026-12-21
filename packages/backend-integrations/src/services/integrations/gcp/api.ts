@@ -231,7 +231,10 @@ const toGcpApiError =
 			message: `${api} returned ${error.status}${code === "" ? "" : ` ${code}`}${reason === undefined ? "" : `, ${reason}`}`,
 			api,
 			kind,
-			...(reason === undefined ? undefined : { reason }),
+			...Option.match(Option.fromUndefinedOr(reason), {
+				onNone: () => undefined,
+				onSome: (reason) => ({ reason }),
+			}),
 		})
 	}
 
@@ -519,7 +522,10 @@ export const listTimeSeriesPage = (
 			],
 			view: "FULL",
 			pageSize: TIME_SERIES_PAGE_SIZE,
-			...(pageToken === undefined ? undefined : { pageToken }),
+			...Option.match(Option.fromUndefinedOr(pageToken), {
+				onNone: () => undefined,
+				onSome: (pageToken) => ({ pageToken }),
+			}),
 		}),
 		{ operation: "reading metrics" },
 	)
@@ -560,7 +566,10 @@ export const searchResourcesPage = (
 			assetTypes: [...GCP_ASSET_TYPES],
 			readMask: Arr.join(Rec.keys(ResourceSearchResult.fields), ","),
 			pageSize: RESOURCE_PAGE_SIZE,
-			...(pageToken === undefined ? undefined : { pageToken }),
+			...Option.match(Option.fromUndefinedOr(pageToken), {
+				onNone: () => undefined,
+				onSome: (pageToken) => ({ pageToken }),
+			}),
 		}),
 		{ operation: "listing resources" },
 	)
@@ -624,7 +633,10 @@ export const listSqlInstancesPage = (
 			assetTypes: ["sqladmin.googleapis.com/Instance"],
 			contentType: "RESOURCE",
 			pageSize: RESOURCE_PAGE_SIZE,
-			...(pageToken === undefined ? undefined : { pageToken }),
+			...Option.match(Option.fromUndefinedOr(pageToken), {
+				onNone: () => undefined,
+				onSome: (pageToken) => ({ pageToken }),
+			}),
 		}),
 		{ operation: "listing Cloud SQL instances" },
 	)

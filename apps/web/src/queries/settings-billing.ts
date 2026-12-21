@@ -14,17 +14,7 @@ import { V2IngestRuleStats } from "@maple/domain/http/v2"
 import { Query } from "effect/ui"
 import { NetworkErrorBody } from "@maple/web-data/lib/error-messages"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import {
-	Number as Num,
-	Array as Arr,
-	Cause,
-	Clock,
-	DateTime,
-	Duration,
-	Effect,
-	Schema,
-	String as Str,
-} from "effect"
+import { Number as Num, Array as Arr, Clock, DateTime, Duration, Effect, Schema, String as Str } from "effect"
 import { SPEND_FEATURES } from "../pages/settings/billing/spend"
 import { MapleApiClient, MapleApiV2Client, MapleInternalApiClient } from "../platform/api-clients"
 import { currentClerkUser } from "../platform/clerk"
@@ -92,7 +82,7 @@ export class ReadBillingUsage extends Query.Service<ReadBillingUsage>()("maple/R
 	)
 }
 
-/** Every failure settles as a defect: the spend chart shows a failed read as the unexpected body. */
+/** Daily spend for the current cycle's spend chart. */
 export class ReadDailySpend extends Query.Service<ReadDailySpend>()("maple/ReadDailySpend", {
 	args: orgArgs,
 	success: DailySpendResponse,
@@ -103,10 +93,7 @@ export class ReadDailySpend extends Query.Service<ReadDailySpend>()("maple/ReadD
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleInternalApiClient,
-			(client) => () =>
-				client.billing
-					.getDailySpend()
-					.pipe(Effect.mapError((error) => toLoadFailure(Cause.die(error)))),
+			(client) => () => client.billing.getDailySpend().pipe(Effect.mapError(toLoadFailure)),
 		),
 	)
 }

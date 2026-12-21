@@ -1,7 +1,7 @@
 import { HttpServerRequest } from "effect/http"
 import { API_KEY_PREFIX } from "@maple/backend-platform/credential-tokens"
 import { CurrentTenant } from "@maple/domain/http"
-import { Effect, Layer, String as Str } from "effect"
+import { Effect, Layer, String as Str, Option } from "effect"
 import { makeResolveTenant } from "@maple/auth"
 import { annotateAuthSpan } from "@maple/backend-core/auth/auth-span"
 import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
@@ -69,9 +69,10 @@ export const SessionAuthorizationLive = Layer.effect(
 						orgId: tenant.orgId,
 						actor: { type: "user", userId: tenant.userId },
 						source: auditActor.source,
-						...(tenant.impersonation !== undefined
-							? { impersonation: tenant.impersonation }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(tenant.impersonation), {
+							onNone: () => undefined,
+							onSome: (impersonation) => ({ impersonation }),
+						}),
 					}
 					const recordDenied = recordAccessDenial(audit, request, caller)
 					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)
@@ -114,9 +115,10 @@ export const RegionlessSessionAuthorizationLive = Layer.effect(
 						orgId: tenant.orgId,
 						actor: { type: "user", userId: tenant.userId },
 						source: auditActor.source,
-						...(tenant.impersonation !== undefined
-							? { impersonation: tenant.impersonation }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(tenant.impersonation), {
+							onNone: () => undefined,
+							onSome: (impersonation) => ({ impersonation }),
+						}),
 					}
 					const recordDenied = recordAccessDenial(audit, request, caller)
 					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)

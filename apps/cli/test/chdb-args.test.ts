@@ -10,7 +10,7 @@ import {
 	rawTelemetryTtlStatements,
 	readRawTelemetryRetentionDays,
 } from "@maple/local-server/chdb"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 
 describe("embedded chDB arguments", () => {
 	it("keeps an explicit config after the loader and restore safety settings", () => {
@@ -73,11 +73,14 @@ it("persistent raw telemetry retention floor", async () => {
 	const dataDir = join(root, "data")
 	try {
 		strictEqual(readRawTelemetryRetentionDays(dataDir), undefined)
-		await configureRawTelemetryRetentionDays(dataDir, 120)
+		await Effect.runPromise(configureRawTelemetryRetentionDays(dataDir, 120))
 		strictEqual(readRawTelemetryRetentionDays(dataDir), 120)
-		await configureRawTelemetryRetentionDays(dataDir, 180)
+		await Effect.runPromise(configureRawTelemetryRetentionDays(dataDir, 180))
 		strictEqual(readRawTelemetryRetentionDays(dataDir), 180)
-		await rejects(configureRawTelemetryRetentionDays(dataDir, 120), /refusing to shorten/)
+		await rejects(
+			Effect.runPromise(configureRawTelemetryRetentionDays(dataDir, 120)),
+			/refusing to shorten/,
+		)
 		strictEqual(readRawTelemetryRetentionDays(dataDir), 180)
 	} finally {
 		rmSync(root, { recursive: true, force: true })

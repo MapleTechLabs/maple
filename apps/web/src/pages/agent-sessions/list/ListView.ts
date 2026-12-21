@@ -11,7 +11,7 @@ import { Label } from "@maple/views/kit/Label"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { SwitchControl } from "@maple/views/kit/Switch"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AsyncResult } from "effect/reactivity"
 import { type DetectedModel, detectLookup } from "../model/kit/detected-models"
@@ -23,6 +23,7 @@ import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
 import { SignalEmptyState } from "../../../kit/SignalEmptyState"
 import type { ListWindow } from "../../../queries/agent-sessions-list"
 import type { Breakdowns, TotalsResult } from "../../../queries/agent-tools"
+import { failureOf } from "../../../queries/result"
 import { AgentSessionsTabs, matchRead } from "../Parts"
 import { FiltersRail } from "./ListFilters"
 import { ListSkeleton, SessionsTable } from "./ListTable"
@@ -181,9 +182,6 @@ const Toolbar = (h: H, model: ListModel, search: ListProps["search"], state: Too
 		],
 	})
 
-const failureOf = (result: SessionsResult) =>
-	AsyncResult.isFailure(result) ? Option.getOrUndefined(AsyncResult.error(result)) : undefined
-
 const ListArea = (h: H, model: ListModel, props: ListProps, reads: ListReads, nowMs: number) =>
 	matchRead(reads.list, {
 		onEmpty: () => ListSkeleton(h),
@@ -254,7 +252,7 @@ export const ListView = (h: H, model: ListModel, props: ListProps, reads: ListRe
 						evaluators: valueOf(reads.evaluators) ?? [],
 					},
 					reads.facets,
-					failureOf(reads.list),
+					failureOf(reads.list) ?? undefined,
 				),
 			),
 			tabs: AgentSessionsTabs(h, {

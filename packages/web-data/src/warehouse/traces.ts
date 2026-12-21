@@ -29,6 +29,7 @@ import {
 } from "@maple/domain/http"
 import type { SpanEventsBySpanId } from "@maple/ui/lib/span-event-markers"
 import { computeTraceTimeWindow } from "../lib/trace-time-window"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 import {
 	WarehouseDateTimeString,
 	WarehouseTransformError,
@@ -967,7 +968,7 @@ const getTraceSpanEventsEffect = Effect.fn("QueryEngine.getTraceSpanEvents")(fun
 	const input = yield* decodeInput(GetTraceSpanEventsInputSchema, data, "getTraceSpanEvents")
 	yield* Effect.annotateCurrentSpan("traceId", input.traceId)
 
-	const startMs = Date.parse(input.traceStartTime)
+	const startMs = parseEpochMs(input.traceStartTime)
 	if (Number.isNaN(startMs)) return new Map() satisfies SpanEventsBySpanId
 
 	const result = yield* runInternalHttp("traceSpanEvents", (client) =>

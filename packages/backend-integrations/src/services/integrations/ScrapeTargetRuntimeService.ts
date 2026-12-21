@@ -36,7 +36,7 @@ import {
 } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { Env } from "@maple/backend-platform/Env"
 import { forkRequestScoped } from "@maple/backend-platform/fork-request-scoped"
 import { msToSqlTimestamp } from "@maple/backend-platform/time"
@@ -597,7 +597,7 @@ export const createAndProbeScrapeTarget = Effect.fn("ScrapeTargetsService.create
 	// request's Postgres socket, which is released when the request ends.
 	yield* forkRequestScoped(
 		runtime.probe(orgId, created.id).pipe(
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("Initial scrape probe failed").pipe(
 					Effect.annotateLogs({
 						orgId,

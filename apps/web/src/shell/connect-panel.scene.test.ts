@@ -162,7 +162,7 @@ describe("connect panel scene", () => {
 			scene(
 				Effect.gen(function* () {
 					const s = yield* opened
-					s.resolve(FetchConnectKeys, ConnectMessage.LoadedKeys({ keys: { _tag: "Failed" } }))
+					s.resolve(FetchConnectKeys, ConnectMessage.LoadedKeys({ keys: { _tag: "Denied" } }))
 						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
 						.resolve(FetchConnectOverview, ConnectMessage.FailedLoadOverview())
 						.expect(HtmlLocator.role("link", { name: "Ingestion settings" }))

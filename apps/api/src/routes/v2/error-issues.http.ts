@@ -142,10 +142,14 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 					const sort = query.sort ?? "last_seen"
 					const cursor = yield* decodeCursor(query.cursor, sort)
 					const response = yield* readModels.listIssues(tenant.orgId, {
-						...(query.workflow_state === undefined
-							? undefined
-							: { workflowState: query.workflow_state }),
-						...(query.severity === undefined ? undefined : { severity: query.severity }),
+						...Option.match(Option.fromUndefinedOr(query.workflow_state), {
+							onNone: () => undefined,
+							onSome: (workflow_state) => ({ workflowState: workflow_state }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.severity), {
+							onNone: () => undefined,
+							onSome: (severity) => ({ severity }),
+						}),
 						kind: query.kind,
 						service: query.service_name,
 						fingerprintHashes: parseFingerprintHashes(query.fingerprint_hash),
@@ -156,11 +160,16 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 						actionable: query.actionable === "true",
 						stateGroup: query.state,
 						search:
-							(query.search === undefined ? undefined : Str.trim(query.search)) || undefined,
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(query.search), Str.trim),
+							) || undefined,
 						includeArchived: query.include_archived === "true",
 						sort,
 						limit: query.limit ?? 20,
-						...(cursor === undefined ? undefined : { cursor }),
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ cursor }),
+						}),
 					})
 
 					return {
@@ -218,10 +227,12 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 			.handle("claim", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const { orgId, actorId } = yield* callerActor
-					const leaseMs =
-						payload.lease_duration_seconds === undefined
-							? undefined
-							: Num.multiply(payload.lease_duration_seconds, 1000)
+					const leaseMs = Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(payload.lease_duration_seconds),
+							(lease_duration_seconds) => Num.multiply(lease_duration_seconds, 1000),
+						),
+					)
 					const issue = yield* errors.claimIssue(orgId, actorId, params.id, leaseMs)
 					return toV2Issue(issue)
 				}).pipe(
@@ -284,7 +295,10 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 						params.id,
 						payload.severity ?? null,
 						{
-							...(payload.note === undefined ? undefined : { note: payload.note }),
+							...Option.match(Option.fromUndefinedOr(payload.note), {
+								onNone: () => undefined,
+								onSome: (note) => ({ note }),
+							}),
 							source: "manual",
 						},
 					)

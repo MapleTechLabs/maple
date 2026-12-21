@@ -26,20 +26,22 @@
  * calls that die in the same instant.
  */
 
-import * as Num from "effect/Number"
+import { Number as Num, Option } from "effect"
 export const PEER_OUTAGE_GRACE_MS = 15_000
 
 /** When each origin's current run of transport failures began. */
 const unreachableSince = new Map<string, number>()
 
+const parseUrlOrigin = Option.liftThrowable(
+	(url: string, base: string | undefined) => new URL(url, base).origin,
+)
+
 /** The origin of `url`, or the whole string when it does not parse as one. */
-export const originOf = (url: string): string => {
-	try {
-		return new URL(url, typeof location === "undefined" ? undefined : location.href).origin
-	} catch {
-		return url
-	}
-}
+export const originOf = (url: string): string =>
+	Option.getOrElse(
+		parseUrlOrigin(url, typeof location === "undefined" ? undefined : location.href),
+		() => url,
+	)
 
 /**
  * Record a transport failure and answer how long the origin has been

@@ -81,7 +81,9 @@ export const pickDeploy = (input: {
 		const committed = input.commitTimes.get(Str.toLowerCase(version.commitSha))
 		return committed === undefined || DateTime.isGreaterThanOrEqualTo(committed, input.mergedAt)
 	}).sort((a, b) => DateTime.Order(a.firstSeen, b.firstSeen))[0]
-	return first === undefined ? undefined : { deploy: first, exact: false }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(first), (first) => ({ deploy: first, exact: false })),
+	)
 }
 
 const rate = (stats: WindowStats | undefined) =>

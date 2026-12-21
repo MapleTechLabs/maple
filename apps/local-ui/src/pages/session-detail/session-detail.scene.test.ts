@@ -1,5 +1,6 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/testing/render"
 import { CopyButtonMessage, WaitCopyStatus, WriteClipboard } from "@maple/views/kit/CopyButton"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
@@ -84,6 +85,16 @@ it("local session detail", async () => {
 			assert.deepStrictEqual(s.pending[0]?.command.args, { text: SESSION_ID, generation: 1 })
 			s.resolve(WriteClipboard, CopyButtonMessage.SucceededWriteClipboard({ generation: 1 }))
 			s.resolve(WaitCopyStatus, CopyButtonMessage.CompletedWaitCopyStatus({ generation: 1 }))
+		}),
+	)
+
+	// a failed correlated traces read renders ErrorState instead of an empty list
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.loaded("detail", FIXTURE_DETAIL).loaded("transcript", [])
+			s.loadFailed("traces", toLoadFailure(new Error("boom")))
+			s.expect(Locator.text("Couldn't load correlated traces")).toExist()
 		}),
 	)
 })

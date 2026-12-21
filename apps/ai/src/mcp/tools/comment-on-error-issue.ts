@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, String as Str } from "effect"
+import { Effect, Schema, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -43,7 +43,10 @@ export function registerCommentOnErrorIssueTool(server: McpToolRegistrar) {
 			const event = yield* workflow
 				.commentOnIssue(tenant.orgId, actorId, params.issue_id, params.body, {
 					kind,
-					...(params.visibility === undefined ? undefined : { visibility: params.visibility }),
+					...Option.match(Option.fromUndefinedOr(params.visibility), {
+						onNone: () => undefined,
+						onSome: (visibility) => ({ visibility }),
+					}),
 				})
 				.pipe(
 					Effect.catchTags({

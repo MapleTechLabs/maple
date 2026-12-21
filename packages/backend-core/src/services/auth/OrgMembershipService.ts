@@ -343,7 +343,10 @@ const make = Effect.gen(function* () {
 			Option.map(decodeMembershipRow(row), (membership): CurrentMembership => ({
 				id: row.id,
 				grants: membershipGrants(toVerified(membership)),
-				...(membership.namespaces === undefined ? undefined : { namespaces: membership.namespaces }),
+				...Option.match(Option.fromUndefinedOr(membership.namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
 			})),
 		)
 	})

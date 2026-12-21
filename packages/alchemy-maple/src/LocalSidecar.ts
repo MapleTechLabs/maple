@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect"
 import { FetchHttpClient } from "effect/http"
 import { LocalProviderLocal, type Local, type LocalSpec } from "./Local"
 import { localConfig, type LocalConfig } from "./LocalConfig"
+import { Option } from "effect"
 
 export const localSpec: LocalSpec = Effect.gen(function* () {
 	const context = yield* AlchemyContext
@@ -35,7 +36,10 @@ export const localSpec: LocalSpec = Effect.gen(function* () {
 			const { port, ...rest } = config
 			const local = yield* startLocal({
 				...rest,
-				...(port === undefined ? undefined : { port }),
+				...Option.match(Option.fromUndefinedOr(port), {
+					onNone: () => undefined,
+					onSome: (port) => ({ port }),
+				}),
 				libchdb,
 			})
 			return {

@@ -1,7 +1,7 @@
 import { entry } from "@maple/backend-testing/indexed"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Record as Rec, Schema, String as Str, Option } from "effect"
 import { assert, it } from "vitest"
 import { detectMergeSteps } from "./merge-checklist"
 import {
@@ -50,7 +50,7 @@ it("before-merge detectors on real pull requests", () => {
 	// The report is the point when a bar fails: which case missed or over-listed what.
 	console.log(`before-merge corpus, ${cases.length} cases\n${renderCorpusScore(score)}`)
 	const atLeast = (share: Fraction | undefined, min: number, what: string) => {
-		const value = share === undefined ? undefined : fractionValue(share)
+		const value = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(share), fractionValue))
 		if (value !== undefined) assert.isAtLeast(value, min, what)
 	}
 	for (const [kind, min] of Rec.toEntries(MIN_RECALL)) atLeast(score.recall[kind], min, `${kind} recall`)

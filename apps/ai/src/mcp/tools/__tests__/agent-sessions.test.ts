@@ -11,7 +11,7 @@ import {
 import { aiSpanRow } from "../../__evals__/fixtures"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import type { McpToolResult } from "../types"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Schema, Array as Arr, String as Str, Option } from "effect"
 
 import { GetAgentSessionOutput, GetAgentSessionTranscriptOutput } from "@maple/domain/mcp-outputs"
 
@@ -65,7 +65,10 @@ const sessionSpan = (
 		parentSpanId: spanId === "1111111111111111" ? "" : "1111111111111111",
 		timestamp,
 		durationMs: 900,
-		...(opts.statusCode === undefined ? undefined : { statusCode: opts.statusCode }),
+		...Option.match(Option.fromUndefinedOr(opts.statusCode), {
+			onNone: () => undefined,
+			onSome: (statusCode) => ({ statusCode }),
+		}),
 		attributes: {
 			"maple_ai.session.id": opts.sessionId ?? SESSION_ID,
 			"maple_ai.vendor.id": "eve",

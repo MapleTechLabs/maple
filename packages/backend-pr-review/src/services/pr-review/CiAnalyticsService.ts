@@ -203,9 +203,13 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 					),
 				)
 				const repository = rows[0]
-				return repository === undefined
-					? undefined
-					: { ...pipeline, owner: repository.owner, repository: repository.name }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(repository), (repository) => ({
+						...pipeline,
+						owner: repository.owner,
+						repository: repository.name,
+					})),
+				)
 			})
 
 			const read = <T>(tenant: TenantContext, compiled: CompiledQueryInput<T>, context: string) =>
@@ -410,7 +414,9 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 				const scope = yield* resolveScope(tenant.orgId, query)
 				if (scope === undefined) return new CodeReviewCiRunsResponse({ runs: [], nextCursor: null })
 
-				const before = query.cursor === undefined ? undefined : decodeCursor(query.cursor)
+				const before = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(query.cursor), decodeCursor),
+				)
 				const window = {
 					startTime: formatWarehouseDateTime(startTime),
 					endTime: formatWarehouseDateTime(endTime),
@@ -420,12 +426,22 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 					CH.compile(
 						CH.ciRunsQuery({
 							...scope,
-							...(query.branch === undefined ? undefined : { branch: query.branch }),
-							...(query.result === undefined ? undefined : { result: query.result }),
-							...(query.pullRequest === undefined
-								? undefined
-								: { pullRequest: query.pullRequest }),
-							...(before === undefined ? undefined : { before }),
+							...Option.match(Option.fromUndefinedOr(query.branch), {
+								onNone: () => undefined,
+								onSome: (branch) => ({ branch }),
+							}),
+							...Option.match(Option.fromUndefinedOr(query.result), {
+								onNone: () => undefined,
+								onSome: (result) => ({ result }),
+							}),
+							...Option.match(Option.fromUndefinedOr(query.pullRequest), {
+								onNone: () => undefined,
+								onSome: (pullRequest) => ({ pullRequest }),
+							}),
+							...Option.match(Option.fromUndefinedOr(before), {
+								onNone: () => undefined,
+								onSome: (before) => ({ before }),
+							}),
 							limit: Num.increment(limit),
 						}),
 						before === undefined

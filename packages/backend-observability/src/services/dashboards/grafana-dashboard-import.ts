@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http"
 import { MAX_QUERY_RANGE_SECONDS, validateRelativeRange } from "@maple/query-engine"
 import { MAX_IMPORT_REPORT_ITEMS } from "@maple/widgets/dashboard"
-import { Number as Num, Effect, Schema, Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Order, String as Str, Option } from "effect"
 import {
 	type DashboardWidget,
 	type UnknownRecord,
@@ -200,7 +200,10 @@ function convertPanels(placed: ReadonlyArray<PlacedPanel>, context: PanelContext
 			widgets.push({
 				...entry.widget,
 				layout: layouts[index] ?? entry.layout,
-				...(sectionId === undefined ? undefined : { sectionId, tabId: `${sectionId}-tab` }),
+				...Option.match(Option.fromUndefinedOr(sectionId), {
+					onNone: () => undefined,
+					onSome: (sectionId) => ({ sectionId, tabId: `${sectionId}-tab` }),
+				}),
 			})
 		})
 	}
@@ -248,10 +251,16 @@ function convertSync(input: unknown): GrafanaImportConversion | DashboardValidat
 	return {
 		dashboard: decodePortableDashboard({
 			name: Str.trim(asString(dashboard.title) ?? "") || "Imported Grafana dashboard",
-			...(description === undefined ? undefined : { description }),
+			...Option.match(Option.fromUndefinedOr(description), {
+				onNone: () => undefined,
+				onSome: (description) => ({ description }),
+			}),
 			tags: tags(dashboard),
 			timeRange: range,
-			...(refresh === undefined ? undefined : { refreshIntervalSeconds: refresh }),
+			...Option.match(Option.fromUndefinedOr(refresh), {
+				onNone: () => undefined,
+				onSome: (refresh) => ({ refreshIntervalSeconds: refresh }),
+			}),
 			...(variables.variables.length > 0 ? { variables: variables.variables } : undefined),
 			...(sections.length > 0 ? { sections } : undefined),
 			widgets,

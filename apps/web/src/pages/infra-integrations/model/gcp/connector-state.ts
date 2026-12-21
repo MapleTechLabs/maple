@@ -4,6 +4,7 @@
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { V2GcpCreateConnectorRequest, type V2GcpConnector } from "@maple/domain/http/v2"
 import { GcpProjectId, GcpResourceNumber, type GcpLogRuntime, type GcpScopeType } from "@maple/primitives"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import type { Tone } from "@maple/ui/lib/tone"
 
 const MINUTE_MS = 60_000
@@ -36,7 +37,7 @@ const RUNNING_MS = Num.multiply(2, MINUTE_MS)
 const SCRIPT_OVERDUE_MS = Num.multiply(5, MINUTE_MS)
 
 const ageMs = (iso: string | null, nowMs: number) =>
-	iso === null ? Number.POSITIVE_INFINITY : Num.subtract(nowMs, Date.parse(iso))
+	iso === null ? Number.POSITIVE_INFINITY : Num.subtract(nowMs, parseWarehouseDateTime(iso))
 
 /**
  * Whether the script still has to set a switched-on capability up: a run reported it removed, or
@@ -276,7 +277,7 @@ export const gcpScriptOverdue = (
 ): boolean =>
 	Num.subtract(
 		nowMs,
-		connector.setup_reported_at === null ? Date.parse(connector.created_at) : openedAtMs,
+		connector.setup_reported_at === null ? parseWarehouseDateTime(connector.created_at) : openedAtMs,
 	) > SCRIPT_OVERDUE_MS
 
 /** The page header and the hub row name a connection's state in these words. */

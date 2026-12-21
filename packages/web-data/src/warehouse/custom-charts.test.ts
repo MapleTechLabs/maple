@@ -4,15 +4,19 @@ import { Effect, Schema, Array as Arr } from "effect"
 import { strict as assert } from "node:assert"
 import { beforeEach, expect, vi } from "vitest"
 import { mockedWarehouse } from "./testing"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 const executeQueryEngineMock = vi.fn()
 
-vi.mock("./effect-utils", () => ({
+vi.mock("./effect-utils", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./effect-utils")>()),
 	WarehouseDateTimeString: Schema.String,
 	decodeInput: (_schema: unknown, data: unknown) => Effect.succeed(data),
 	invalidWarehouseInput: () => Effect.fail("invalid"),
 	executeQueryEngine: (...args: unknown[]) => executeQueryEngineMock(...args),
 }))
+
+import { WarehouseDecodeError } from "./effect-utils"
 
 import {
 	fillServiceDetailPoints,
@@ -99,6 +103,26 @@ describe("getCustomChartTimeSeries", () => {
 			assert.strictEqual(request.query.filters.minSeverity, 13)
 		}).pipe(mockedWarehouse),
 	)
+
+	it.effect("raises WarehouseDecodeError on unexpected result kind", () =>
+		Effect.gen(function* () {
+			executeQueryEngineMock.mockImplementation(() =>
+				Effect.succeed({ result: { kind: "breakdown", data: [] } }),
+			)
+			const error = yield* Effect.flip(
+				getCustomChartTimeSeries({
+					data: {
+						source: "logs",
+						metric: "count",
+						groupBy: "severity",
+						startTime: "2026-02-01 00:00:00",
+						endTime: "2026-02-01 01:00:00",
+					},
+				}),
+			)
+			expect(error).toBeInstanceOf(WarehouseDecodeError)
+		}).pipe(mockedWarehouse),
+	)
 })
 
 describe("getCustomChartBreakdown", () => {
@@ -124,6 +148,26 @@ describe("getCustomChartBreakdown", () => {
 
 			const request = Arr.getUnsafe(Arr.getUnsafe(executeQueryEngineMock.mock.calls, 0), 1)
 			assert.deepStrictEqual(request.query.filters.eventNames, ["cart.add"])
+		}).pipe(mockedWarehouse),
+	)
+
+	it.effect("raises WarehouseDecodeError on unexpected result kind", () =>
+		Effect.gen(function* () {
+			executeQueryEngineMock.mockImplementation(() =>
+				Effect.succeed({ result: { kind: "timeseries", data: [] } }),
+			)
+			const error = yield* Effect.flip(
+				getCustomChartBreakdown({
+					data: {
+						source: "logs",
+						metric: "count",
+						groupBy: "service",
+						startTime: "2026-02-01 00:00:00",
+						endTime: "2026-02-01 01:00:00",
+					},
+				}),
+			)
+			expect(error).toBeInstanceOf(WarehouseDecodeError)
 		}).pipe(mockedWarehouse),
 	)
 })
@@ -159,7 +203,7 @@ describe("fillServiceDetailPoints", () => {
 	it("flags nothing partial for a historical window ending well before now", () => {
 		const start = "2026-02-01 00:00:00"
 		const end = "2026-02-01 01:00:00"
-		const nowMs = Date.parse("2026-02-02T00:00:00Z") // a full day after the window
+		const nowMs = parseEpochMs("2026-02-02T00:00:00Z") // a full day after the window
 
 		const result = fillServiceDetailPoints([], start, end, 120, nowMs)
 

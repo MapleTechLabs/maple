@@ -8,7 +8,7 @@
  */
 import { codeSpan, fencedBlock, formatTable, tableCell } from "./format"
 import { stringifyJson } from "./json"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str, Option } from "effect"
 
 export type ToolArgValue = string | number | boolean | ReadonlyArray<string>
 
@@ -158,7 +158,7 @@ export const renderToolDoc = (tool: ToolDoc): string => {
 			),
 		)
 	}
-	const scope = tool.scope === undefined ? undefined : renderScope(tool.scope)
+	const scope = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(tool.scope), renderScope))
 	if (scope !== undefined) sections.push(scope)
 	if (tool.notices !== undefined && tool.notices.length > 0) {
 		sections.push(
@@ -205,24 +205,31 @@ export const nextCallsOf = (tool: ToolDoc): ReadonlyArray<NextCall> => [
 
 /** The doc with the calls `keep` rejects removed. */
 export const filterNextCalls = (tool: ToolDoc, keep: (call: NextCall) => boolean): ToolDoc => {
-	const next = tool.next === undefined ? undefined : Arr.filter(tool.next, keep)
+	const next = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(tool.next), (next) => Arr.filter(next, keep)),
+	)
 	const truncationNext = tool.truncation?.next
 	return {
 		...tool,
-		...(next === undefined ? undefined : { next }),
-		...(tool.truncation === undefined
-			? undefined
-			: {
-					truncation:
-						truncationNext === undefined || keep(truncationNext)
-							? tool.truncation
-							: {
-									shown: tool.truncation.shown,
-									noun: tool.truncation.noun,
-									...(tool.truncation.total === undefined
-										? undefined
-										: { total: tool.truncation.total }),
-								},
-				}),
+		...Option.match(Option.fromUndefinedOr(next), {
+			onNone: () => undefined,
+			onSome: (next) => ({ next }),
+		}),
+		...Option.match(Option.fromUndefinedOr(tool.truncation), {
+			onNone: () => undefined,
+			onSome: (truncation) => ({
+				truncation:
+					truncationNext === undefined || keep(truncationNext)
+						? truncation
+						: {
+								shown: truncation.shown,
+								noun: truncation.noun,
+								...Option.match(Option.fromUndefinedOr(truncation.total), {
+									onNone: () => undefined,
+									onSome: (total) => ({ total }),
+								}),
+							},
+			}),
+		}),
 	}
 }

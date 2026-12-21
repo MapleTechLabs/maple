@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { String as Str, Option } from "effect"
 import type { AuditActorType, AuditLogSource, SessionImpersonation } from "@maple/domain/http"
 import { CONNECTOR_TENANT_USER_ID, type ChatMode, type ChatTurnOrigin } from "@maple/domain/chat-session"
 import { mapleAgentLabel } from "@maple/domain/audit-actions"
@@ -43,12 +43,12 @@ export const originMetadata = (origin: ChatTurnOrigin | undefined) =>
 
 /** Who is acting behind an impersonated session, stamped onto audited reads and mutations. */
 export const impersonationMetadata = (impersonation: SessionImpersonation | undefined) =>
-	impersonation !== undefined
-		? {
-				impersonator_id: impersonation.actorId,
-				impersonation_session_id: impersonation.sessionId,
-			}
-		: undefined
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(impersonation), (impersonation) => ({
+			impersonator_id: impersonation.actorId,
+			impersonation_session_id: impersonation.sessionId,
+		})),
+	)
 
 /** The tenant facts attribution needs; both `TenantContext` and `TenantSchema` satisfy it. */
 export interface AuditTenant {
@@ -91,7 +91,10 @@ export const auditAttribution = (tenant: AuditTenant, info: AuditActorInfo | und
 		return {
 			actor: {
 				type: "agent",
-				...(tenant.actorId !== undefined ? { actorId: tenant.actorId } : undefined),
+				...Option.match(Option.fromUndefinedOr(tenant.actorId), {
+					onNone: () => undefined,
+					onSome: (actorId) => ({ actorId }),
+				}),
 				label: chatConnectorAgentName(origin.connectorId),
 			},
 			source: "chat_platform",
@@ -103,7 +106,10 @@ export const auditAttribution = (tenant: AuditTenant, info: AuditActorInfo | und
 				type: "agent",
 				actorId: tenant.actorId,
 				userId: tenant.userId,
-				...(tenant.mcpClientName !== undefined ? { label: tenant.mcpClientName } : undefined),
+				...Option.match(Option.fromUndefinedOr(tenant.mcpClientName), {
+					onNone: () => undefined,
+					onSome: (mcpClientName) => ({ label: mcpClientName }),
+				}),
 			},
 			source: info?.source ?? "mcp",
 		}
@@ -112,8 +118,14 @@ export const auditAttribution = (tenant: AuditTenant, info: AuditActorInfo | und
 		actor: {
 			type: info?.type ?? "user",
 			userId: tenant.userId,
-			...(info?.apiKeyId !== undefined ? { apiKeyId: info.apiKeyId } : undefined),
-			...(info?.label !== undefined ? { label: info.label } : undefined),
+			...Option.match(Option.fromUndefinedOr(info?.apiKeyId), {
+				onNone: () => undefined,
+				onSome: (apiKeyId) => ({ apiKeyId }),
+			}),
+			...Option.match(Option.fromUndefinedOr(info?.label), {
+				onNone: () => undefined,
+				onSome: (label) => ({ label }),
+			}),
 		},
 		source: info?.source ?? "dashboard",
 	}

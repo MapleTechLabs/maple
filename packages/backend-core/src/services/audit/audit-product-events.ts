@@ -1,5 +1,5 @@
 import type { AuditAction } from "@maple/domain/audit-actions"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import type { ProductEventInput } from "@maple/backend-core/product-events/ProductEventsService"
 import type { AuditLogEvent } from "./audit-event"
 
@@ -98,7 +98,10 @@ export const featureUsedEvent = (event: AuditLogEvent): ProductEventInput | unde
 	return {
 		name: "feature_used",
 		groupId: event.orgId,
-		...(event.userId === undefined ? undefined : { userId: event.userId }),
+		...Option.match(Option.fromUndefinedOr(event.userId), {
+			onNone: () => undefined,
+			onSome: (userId) => ({ userId }),
+		}),
 		timestamp: event.occurredAtMs,
 		attributes: {
 			feature,
@@ -106,7 +109,10 @@ export const featureUsedEvent = (event: AuditLogEvent): ProductEventInput | unde
 			source: event.source,
 			actor_type: event.actorType,
 			audit_entry_id: event.id,
-			...(event.resourceId === undefined ? undefined : { resource_id: event.resourceId }),
+			...Option.match(Option.fromUndefinedOr(event.resourceId), {
+				onNone: () => undefined,
+				onSome: (resourceId) => ({ resource_id: resourceId }),
+			}),
 			// An issue state change says where it went (`resolved`, `ignored`, ...).
 			...(typeof event.metadata?.to_state === "string"
 				? { to_state: event.metadata.to_state }

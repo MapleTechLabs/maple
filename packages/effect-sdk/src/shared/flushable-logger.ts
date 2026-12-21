@@ -14,6 +14,7 @@ import {
 	Number as Num,
 	Record as Rec,
 	References,
+	Option,
 } from "effect"
 import * as OtlpResource from "effect/observability/OtlpResource"
 import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from "./capture-state.js"
@@ -131,17 +132,24 @@ const makeLogRecord = (logOptions: Logger.Options<unknown>, excludeLogSpans: boo
 const fromSignalRecord = (record: SignalLogRecord): LogRecord => {
 	const nanos = String(millisToNanos(Num.round(record.timestamp ?? nowMillis(), 0)))
 	return {
-		...(record.eventName === undefined ? undefined : { eventName: record.eventName }),
+		...Option.match(Option.fromUndefinedOr(record.eventName), {
+			onNone: () => undefined,
+			onSome: (eventName) => ({ eventName }),
+		}),
 		severityNumber: record.severityNumber,
 		severityText: record.severityText,
 		timeUnixNano: nanos,
 		observedTimeUnixNano: nanos,
 		attributes: OtlpResource.entriesToAttributes(Rec.toEntries(record.attributes ?? {})),
-		...(record.body === undefined ? undefined : { body: { stringValue: record.body } }),
+		...Option.match(Option.fromUndefinedOr(record.body), {
+			onNone: () => undefined,
+			onSome: (body) => ({ body: { stringValue: body } }),
+		}),
 		droppedAttributesCount: 0,
-		...(record.link === undefined
-			? undefined
-			: { traceId: record.link.traceId, spanId: record.link.spanId, flags: record.link.traceFlags }),
+		...Option.match(Option.fromUndefinedOr(record.link), {
+			onNone: () => undefined,
+			onSome: (link) => ({ traceId: link.traceId, spanId: link.spanId, flags: link.traceFlags }),
+		}),
 	}
 }
 

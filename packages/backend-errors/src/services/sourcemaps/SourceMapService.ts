@@ -351,13 +351,21 @@ export class SourceMapService extends Context.Service<SourceMapService, SourceMa
 							.select()
 							.where(($) => [
 								$.orgId.eq(orgId),
-								filter.serviceName === undefined
-									? undefined
-									: $.serviceName.eq(filter.serviceName),
-								filter.version === undefined ? undefined : $.version.eq(filter.version),
-								filter.debugId === undefined
-									? undefined
-									: $.debugId.eq(Str.toLowerCase(filter.debugId)),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.serviceName), (serviceName) =>
+										$.serviceName.eq(serviceName),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.version), (version) =>
+										$.version.eq(version),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(filter.debugId), (debugId) =>
+										$.debugId.eq(Str.toLowerCase(debugId)),
+									),
+								),
 							])
 							.orderBy(($) => [
 								[$.createdAt, "desc"],

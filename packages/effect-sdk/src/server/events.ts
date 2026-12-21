@@ -365,12 +365,30 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				url: options.url ?? "",
 				page_path: options.pagePath ?? "",
 				attributes: coerceTrackProps(options.attributes),
-				...(set === undefined ? undefined : { set }),
-				...(setOnce === undefined ? undefined : { set_once: setOnce }),
-				...(unset === undefined ? undefined : { unset }),
-				...(groupSet === undefined ? undefined : { group_set: groupSet }),
-				...(groupSetOnce === undefined ? undefined : { group_set_once: groupSetOnce }),
-				...(groupUnset === undefined ? undefined : { group_unset: groupUnset }),
+				...Option.match(Option.fromUndefinedOr(set), {
+					onNone: () => undefined,
+					onSome: (set) => ({ set }),
+				}),
+				...Option.match(Option.fromUndefinedOr(setOnce), {
+					onNone: () => undefined,
+					onSome: (setOnce) => ({ set_once: setOnce }),
+				}),
+				...Option.match(Option.fromUndefinedOr(unset), {
+					onNone: () => undefined,
+					onSome: (unset) => ({ unset }),
+				}),
+				...Option.match(Option.fromUndefinedOr(groupSet), {
+					onNone: () => undefined,
+					onSome: (groupSet) => ({ group_set: groupSet }),
+				}),
+				...Option.match(Option.fromUndefinedOr(groupSetOnce), {
+					onNone: () => undefined,
+					onSome: (groupSetOnce) => ({ group_set_once: groupSetOnce }),
+				}),
+				...Option.match(Option.fromUndefinedOr(groupUnset), {
+					onNone: () => undefined,
+					onSome: (groupUnset) => ({ group_unset: groupUnset }),
+				}),
 			})
 			if (buffer.length > MAX_BUFFERED_EVENTS)
 				buffer.splice(0, Num.subtract(buffer.length, MAX_BUFFERED_EVENTS))

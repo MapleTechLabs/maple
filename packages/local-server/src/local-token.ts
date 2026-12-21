@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, type Stats } from "node:fs"
 import { Effect, Schema, String as Str } from "effect"
-import { durableFileError, durableWritePromise } from "./durable-files"
+import { durableFileError, durableWrite, type DurableFileError } from "./durable-files"
 import { errnoCode } from "./store-errors"
 
 /** A credential or ledger path that is a symlink or a non-file; refused rather than followed. */
@@ -37,43 +37,54 @@ export const notPrivateReason = (
 // O_NOFOLLOW refuses a symlink; O_NONBLOCK keeps a planted FIFO from blocking the open.
 const PRIVATE_READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
 
+const LocalTokenSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))
+
 /** Reads a credential only when it is a regular file owned by this user and closed to everyone else. */
-const readPrivateFile = (path: string, label: string): string =>
-	Effect.runSync(
-		Effect.acquireUseRelease(
-			Effect.try({
-				try: () => openSync(path, PRIVATE_READ_FLAGS),
-				catch: (cause) =>
-					errnoCode(cause) === "ELOOP"
-						? new LocalFileNotReal({ message: `${label} is not a real file: ${path}`, path })
-						: durableFileError(path, `open ${label}`)(cause),
+const readPrivateFile = (
+	path: string,
+	label: string,
+): Effect.Effect<string, LocalFileNotReal | LocalFileNotPrivate | DurableFileError> =>
+	Effect.acquireUseRelease(
+		Effect.try({
+			try: () => openSync(path, PRIVATE_READ_FLAGS),
+			catch: (cause) =>
+				errnoCode(cause) === "ELOOP"
+					? new LocalFileNotReal({ message: `${label} is not a real file: ${path}`, path })
+					: durableFileError(path, `open ${label}`)(cause),
+		}),
+		(fd) =>
+			Effect.gen(function* () {
+				const stat = fstatSync(fd)
+				if (!stat.isFile())
+					return yield* new LocalFileNotReal({
+						message: `${label} is not a real file: ${path}`,
+						path,
+					})
+				const reason = notPrivateReason(stat, process.getuid?.())
+				if (reason !== undefined)
+					return yield* new LocalFileNotPrivate({
+						message: `${label} ${path} ${reason}; remove it or restrict it to its owner (chmod 600)`,
+						path,
+					})
+				return readFileSync(fd, "utf8")
 			}),
-			(fd) =>
-				Effect.gen(function* () {
-					const stat = fstatSync(fd)
-					if (!stat.isFile())
-						return yield* new LocalFileNotReal({
-							message: `${label} is not a real file: ${path}`,
-							path,
-						})
-					const reason = notPrivateReason(stat, process.getuid?.())
-					if (reason !== undefined)
-						return yield* new LocalFileNotPrivate({
-							message: `${label} ${path} ${reason}; remove it or restrict it to its owner (chmod 600)`,
-							path,
-						})
-					return readFileSync(fd, "utf8")
-				}),
-			(fd) => Effect.sync(() => closeSync(fd)),
-		),
+		(fd) => Effect.sync(() => closeSync(fd)),
 	)
 
-export const ensureLocalToken = async (path: string, label: string): Promise<string> => {
-	if (lstatSync(path, { throwIfNoEntry: false }) === undefined)
-		await durableWritePromise(path, `${randomBytes(32).toString("hex")}\n`)
-	const token = Str.trim(readPrivateFile(path, label))
-	return Schema.decodeSync(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)))(token)
-}
+export const ensureLocalToken = (
+	path: string,
+	label: string,
+): Effect.Effect<string, DurableFileError | LocalFileNotReal | LocalFileNotPrivate | Schema.SchemaError> =>
+	Effect.gen(function* () {
+		const exists = yield* Effect.try({
+			try: () => lstatSync(path, { throwIfNoEntry: false }) !== undefined,
+			catch: durableFileError(path, `stat ${label}`),
+		})
+		if (!exists) yield* durableWrite(path, `${randomBytes(32).toString("hex")}\n`)
+		const raw = yield* readPrivateFile(path, label)
+		const token = Str.trim(raw)
+		return yield* Schema.decodeEffect(LocalTokenSchema)(token)
+	})
 
 export const localTokenMatches = (expected: string, supplied: string | null): boolean => {
 	if (supplied === null) return false

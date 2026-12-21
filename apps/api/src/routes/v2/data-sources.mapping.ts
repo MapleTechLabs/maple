@@ -26,7 +26,7 @@ import {
 	type V2DataSourceUpdateParams,
 } from "@maple/domain/http/v2"
 import type { ExternalDataSourceServiceError } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
-import { Number as Num, Array as Arr, Effect, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, String as Str, Option } from "effect"
 import { toCamelKeys } from "./wire-keys"
 
 // Service documents ⇄ the `/v2/data_sources` wire, and service errors → HTTP errors.
@@ -90,11 +90,17 @@ const toConnectionInput = (connection: V2DataSourceConnectionParams): DataSource
 				url: connection.url,
 				user: connection.user,
 				database: connection.database,
-				...(connection.password === undefined ? undefined : { password: connection.password }),
+				...Option.match(Option.fromUndefinedOr(connection.password), {
+					onNone: () => undefined,
+					onSome: (password) => ({ password }),
+				}),
 			}
 		: {
 				_tag: "clerk",
-				...(connection.secret_key === undefined ? undefined : { secretKey: connection.secret_key }),
+				...Option.match(Option.fromUndefinedOr(connection.secret_key), {
+					onNone: () => undefined,
+					onSome: (secret_key) => ({ secretKey: secret_key }),
+				}),
 			}
 
 export const toCreateInput = (params: V2DataSourceCreateParams): CreateExternalDataSourceInput => {
@@ -109,7 +115,10 @@ export const toUpdateInput = (params: V2DataSourceUpdateParams): UpdateExternalD
 	const { connection, ...rest } = params
 	return {
 		...toCamelKeys(rest),
-		...(connection === undefined ? undefined : { connection: toConnectionInput(connection) }),
+		...Option.match(Option.fromUndefinedOr(connection), {
+			onNone: () => undefined,
+			onSome: (connection) => ({ connection: toConnectionInput(connection) }),
+		}),
 	}
 }
 
@@ -130,7 +139,10 @@ const storage = (error: DataSourcePersistenceError) =>
 const invalidField = (error: DataSourceValidationError) =>
 	new DataSourceInvalidError({
 		message: error.message,
-		...(error.field === undefined ? undefined : { field: wireField(error.field) }),
+		...Option.match(Option.fromUndefinedOr(error.field), {
+			onNone: () => undefined,
+			onSome: (field) => ({ field: wireField(field) }),
+		}),
 	})
 const invalid = (error: DataSourceValidationError) => Effect.fail(invalidField(error))
 const invalidCuration = (error: DataSourceValidationError) =>
@@ -195,15 +207,13 @@ export const mapServiceErrors = <A, R>(effect: Effect.Effect<A, ExternalDataSour
 				Effect.fail(
 					new DataSourceRateLimitedHttpError({
 						message: error.message,
-						...(error.retryAfterSeconds === undefined
-							? undefined
-							: // A source may say `Retry-After: 0` or a fraction; the body promises whole seconds, at least 1.
-								{
-									retryAfterSeconds: Num.ReducerMax.combine(
-										1,
-										Math.ceil(error.retryAfterSeconds),
-									),
-								}),
+						// A source may say `Retry-After: 0` or a fraction; the body promises whole seconds, at least 1.
+						...Option.match(Option.fromUndefinedOr(error.retryAfterSeconds), {
+							onNone: () => undefined,
+							onSome: (retryAfterSeconds) => ({
+								retryAfterSeconds: Num.ReducerMax.combine(1, Math.ceil(retryAfterSeconds)),
+							}),
+						}),
 					}),
 				),
 		}),

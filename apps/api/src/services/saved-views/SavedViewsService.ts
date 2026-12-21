@@ -349,11 +349,18 @@ export class SavedViewsService extends Context.Service<SavedViewsService, SavedV
 					db.run(
 						PG.update(SavedViews)
 							.set({
-								...(input.name === undefined ? undefined : { name: input.name }),
-								...(input.state === undefined ? undefined : { state: input.state }),
-								...(input.visibility === undefined
-									? undefined
-									: { visibility: input.visibility }),
+								...Option.match(Option.fromUndefinedOr(input.name), {
+									onNone: () => undefined,
+									onSome: (name) => ({ name }),
+								}),
+								...Option.match(Option.fromUndefinedOr(input.state), {
+									onNone: () => undefined,
+									onSome: (state) => ({ state }),
+								}),
+								...Option.match(Option.fromUndefinedOr(input.visibility), {
+									onNone: () => undefined,
+									onSome: (visibility) => ({ visibility }),
+								}),
 								updatedAt: now,
 							})
 							// The owner is part of the match, so a row that changed hands is never written.

@@ -5,7 +5,7 @@
  * layer graph and one Postgres socket for the batch.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer, Stream, Option } from "effect"
 import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
 import { AuditEventsDlq, AuditEventsQueue } from "@maple/infra/cloudflare"
 import {
@@ -141,9 +141,10 @@ export const registerQueueConsumers = (
 			auditEventsQueue,
 			{
 				...AUDIT_EVENTS_CONSUMER,
-				...(auditEventsDlq.Props.name === undefined
-					? undefined
-					: { deadLetterQueue: auditEventsDlq.Props.name }),
+				...Option.match(Option.fromUndefinedOr(auditEventsDlq.Props.name), {
+					onNone: () => undefined,
+					onSome: (name) => ({ deadLetterQueue: name }),
+				}),
 			},
 			(stream) =>
 				Effect.flatMap(auditEventsModule, ({ AuditEventsLive, processAuditEventsBatch }) =>

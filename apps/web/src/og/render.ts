@@ -59,9 +59,9 @@ const makeRenderer = (assets: AssetFetcher): Effect.Effect<Renderer, OgRenderErr
 		})
 		const engine = new Renderer()
 
-		// A missing font is not a failed render: the card still draws, in the
-		// built-in face. Losing the preview entirely because an asset moved would be
-		// the worse failure.
+		// A missing or unreadable font is not a failed render: the card still draws, in the
+		// built-in face. Losing the preview entirely because an asset moved or transiently failed
+		// would be the worse failure.
 		yield* Effect.forEach(FONTS, (font) =>
 			loadFont(assets, font.path).pipe(
 				Effect.flatMap(
@@ -75,6 +75,17 @@ const makeRenderer = (assets: AssetFetcher): Effect.Effect<Renderer, OgRenderErr
 							}),
 					}),
 				),
+				Effect.tapError((error) =>
+					Effect.logWarning("Skipping OG font after load/register failure").pipe(
+						Effect.annotateLogs({
+							font: font.name,
+							path: font.path,
+							message: error.message,
+							cause: error.cause,
+						}),
+					),
+				),
+				Effect.orElseSucceed(() => undefined),
 			),
 		)
 
@@ -103,8 +114,9 @@ interface RenderSize {
  * The isolate's one takumi renderer.
  *
  * Built on the first render, with that request's assets binding (the same
- * binding every request sees), and cached with its outcome: a renderer that
- * failed to start keeps failing rather than retrying the wasm per request.
+ * binding every request sees). Only a successful renderer is cached; a failure
+ * leaves the slot empty so a transient error recovers on the next request
+ * instead of poisoning the isolate.
  */
 export class OgRenderer extends Context.Service<
 	OgRenderer,
@@ -125,19 +137,16 @@ export class OgRenderer extends Context.Service<
 	}
 >()("@maple/web/og/OgRenderer") {
 	static readonly make = Effect.gen(function* () {
-		const slot = yield* SynchronizedRef.make(Option.none<Effect.Effect<Renderer, OgRenderError>>())
+		const slot = yield* SynchronizedRef.make(Option.none<Renderer>())
 
 		const engineFor = (assets: AssetFetcher) =>
 			SynchronizedRef.modifyEffect(slot, (current) =>
 				Option.match(current, {
 					onSome: (engine) => Effect.succeed([engine, current] as const),
 					onNone: () =>
-						Effect.map(
-							Effect.cached(makeRenderer(assets)),
-							(engine) => [engine, Option.some(engine)] as const,
-						),
+						Effect.map(makeRenderer(assets), (engine) => [engine, Option.some(engine)] as const),
 				}),
-			).pipe(Effect.flatten)
+			)
 
 		return OgRenderer.of({
 			render: (node, assets, size, images = []) =>

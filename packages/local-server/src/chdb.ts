@@ -26,7 +26,7 @@ import { lstatSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { decodeJsonSync } from "./json"
-import { durableJsonPromise } from "./durable-files"
+import { durableJson, type DurableFileError } from "./durable-files"
 import { markStoreClosed, markStoreOpen, storeHasData } from "./store-version"
 import { MAPLE_VERSION } from "./version"
 
@@ -222,19 +222,28 @@ export const readRawTelemetryRetentionDays = (dataDir: string): number | undefin
 	return parseRawTelemetryRetentionDays(decodeJsonSync(readFileSync(path, "utf8")))
 }
 
-export const configureRawTelemetryRetentionDays = async (
+export const configureRawTelemetryRetentionDays = (
 	dataDir: string,
 	minimumDays: number,
-): Promise<void> => {
-	const days = parseRawTelemetryRetentionDays({ formatVersion: 1, minimumDays })
-	const existing = readRawTelemetryRetentionDays(dataDir)
-	if (existing !== undefined && days < existing)
-		throw new Error(
-			`refusing to shorten persistent raw telemetry retention from ${existing} to ${days} days`,
-		)
-	const config: RawTelemetryRetentionConfig = { formatVersion: 1, minimumDays: days }
-	await durableJsonPromise(rawTelemetryRetentionConfigPath(dataDir), config)
-}
+): Effect.Effect<void, ChdbError | DurableFileError> =>
+	Effect.gen(function* () {
+		const days = yield* Effect.try({
+			try: () => parseRawTelemetryRetentionDays({ formatVersion: 1, minimumDays }),
+			catch: (error) =>
+				new ChdbError({ message: error instanceof Error ? error.message : String(error) }),
+		})
+		const existing = yield* Effect.try({
+			try: () => readRawTelemetryRetentionDays(dataDir),
+			catch: (error) =>
+				new ChdbError({ message: error instanceof Error ? error.message : String(error) }),
+		})
+		if (existing !== undefined && days < existing)
+			return yield* new ChdbError({
+				message: `refusing to shorten persistent raw telemetry retention from ${existing} to ${days} days`,
+			})
+		const config: RawTelemetryRetentionConfig = { formatVersion: 1, minimumDays: days }
+		yield* durableJson(rawTelemetryRetentionConfigPath(dataDir), config)
+	})
 
 export const rawTelemetryTtlStatements = (days: number): ReadonlyArray<string> => {
 	const validated = parseRawTelemetryRetentionDays({ formatVersion: 1, minimumDays: days })
@@ -613,7 +622,7 @@ export const describeChdbOpenFailure = (raw: string, version: string = MAPLE_VER
 			: `Reinstall the verified bundle with \`maple update\` (or \`maple update --tag v${version}\` ` +
 				"to keep this version; Homebrew: `brew reinstall maple`)."
 	return (
-		`could not load libchdb at ${path}: the dynamic loader rejected it (${reason === undefined ? undefined : Str.trim(Str.split("\n")(reason)[0])}). ` +
+		`could not load libchdb at ${path}: the dynamic loader rejected it (${Option.getOrUndefined(Option.map(Option.fromUndefinedOr(reason), (reason) => Str.trim(Str.split("\n")(reason)[0])))}). ` +
 		`The file is damaged or not loadable on this system, so every start fails the same way. ${remedy}`
 	)
 }

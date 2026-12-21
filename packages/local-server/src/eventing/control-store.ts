@@ -20,6 +20,7 @@ import {
 	Context,
 	Effect,
 	Layer,
+	Option,
 	Result,
 	Schema,
 	type Scope,
@@ -27,10 +28,7 @@ import {
 	String as Str,
 } from "effect"
 import { encodeJson } from "../json"
-import {
-	durableWritePromise as durableWrite,
-	ensurePrivateDirectoryPromise as ensurePrivateDirectory,
-} from "../durable-files"
+import { durableWrite, ensurePrivateDirectory } from "../durable-files"
 import { observeEventing } from "./telemetry"
 
 const CONTROL_DIRECTORY = "control"
@@ -228,7 +226,13 @@ export class EventConsumerLeaseError extends Schema.TaggedError<EventConsumerLea
 		return new EventConsumerLeaseError({
 			message,
 			consumerId,
-			expiresAtMs: expiresAt === null ? null : Date.parse(expiresAt),
+			expiresAtMs:
+				expiresAt === null
+					? null
+					: Option.match(DateTime.make(expiresAt), {
+							onNone: () => Number.NaN,
+							onSome: (dt) => dt.epochMilliseconds,
+						}),
 		})
 	}
 }
@@ -333,6 +337,13 @@ const assertRealDatabaseFile = (path: string): void => {
 		throw storeError(`eventing control database is not a real file: ${path}`)
 }
 
+const withPrepared = <S extends { finalize(): void }, A>(statement: S, use: (statement: S) => A): A => {
+	const result = Result.try(() => use(statement))
+	statement.finalize()
+	if (Result.isFailure(result)) throw result.failure
+	return result.success
+}
+
 const configure = (db: Database): void => {
 	db.run("PRAGMA foreign_keys = ON")
 	db.run("PRAGMA trusted_schema = OFF")
@@ -386,13 +397,11 @@ const validateOpenDatabase = (
 		AND count = (SELECT count(*) FROM outbox_events)
 		AND bytes = (SELECT coalesce(sum(length(CAST(event_json AS BLOB))), 0) FROM outbox_events)
 	`)
-	try {
-		const row = accounting.get()
+	withPrepared(accounting, (stmt) => {
+		const row = stmt.get()
 		if (row === null || asNumber(row.count) !== 1)
 			throw storeError("eventing control outbox accounting is inconsistent")
-	} finally {
-		accounting.finalize()
-	}
+	})
 	const count = (where: string): number => {
 		const row = db.query<CountRow, []>(`SELECT count(*) AS count FROM outbox_events ${where}`).get()
 		if (!row) throw storeError("eventing control count query returned no row")
@@ -444,12 +453,7 @@ const validateOpenDatabase = (
 				       OR substr(source_fingerprint, 8) GLOB '*[^0-9a-f]*'
 				   )`,
 		)
-		let invalidFingerprints: CountRow | null
-		try {
-			invalidFingerprints = statement.get()
-		} finally {
-			statement.finalize()
-		}
+		const invalidFingerprints = withPrepared(statement, (stmt) => stmt.get())
 		if (invalidFingerprints === null)
 			throw storeError("eventing staged source-fingerprint validation returned no row")
 		if (asNumber(invalidFingerprints.count) > 0)
@@ -476,10 +480,10 @@ const validateConsumerId = (consumerId: string): string => {
 }
 
 const canonicalInstant = (value: string, label: string): number => {
-	const milliseconds = Date.parse(value)
-	if (Number.isNaN(milliseconds) || DateTime.formatIso(DateTime.makeUnsafe(milliseconds)) !== value)
+	const instant = DateTime.make(value)
+	if (Option.isNone(instant) || DateTime.formatIso(instant.value) !== value)
 		throw EventConsumerInputError.create(`${label} must be canonical ISO-8601`)
-	return milliseconds
+	return instant.value.epochMilliseconds
 }
 
 const tokenHash = (token: string): string => createHash("sha256").update(token).digest("hex")
@@ -1135,25 +1139,24 @@ export class LocalEventingControlStore extends Context.Service<
 			try: () => validateLimits(config.limits ?? DEFAULT_LIMITS),
 			catch: storeFailure,
 		})
-		yield* Effect.tryPromise({
-			try: () => ensurePrivateDirectory(eventingControlDirectory(config.dataDir)),
-			catch: storeFailure,
-		})
+		yield* ensurePrivateDirectory(eventingControlDirectory(config.dataDir)).pipe(
+			Effect.mapError(storeFailure),
+		)
 		const path = eventingControlPath(config.dataDir)
 		const db = yield* Effect.acquireRelease(openDatabase(path), closeDatabase)
 
-		const readStagedSourceKinds = (): Set<string> => {
-			const statement = db.prepare<{ tenant_id: string; source_kind: string }, []>(
-				"SELECT DISTINCT tenant_id, source_kind FROM outbox_events WHERE state = 'staged' AND source_kind IS NOT NULL",
+		const readStagedSourceKinds = (): Set<string> =>
+			withPrepared(
+				db.prepare<{ tenant_id: string; source_kind: string }, []>(
+					"SELECT DISTINCT tenant_id, source_kind FROM outbox_events WHERE state = 'staged' AND source_kind IS NOT NULL",
+				),
+				(statement) =>
+					new Set(
+						Arr.map(statement.all(), (row) =>
+							stagedSourceKindKey(row.tenant_id, row.source_kind),
+						),
+					),
 			)
-			try {
-				return new Set(
-					Arr.map(statement.all(), (row) => stagedSourceKindKey(row.tenant_id, row.source_kind)),
-				)
-			} finally {
-				statement.finalize()
-			}
-		}
 		// Read on every ingest request, so it is cached and refreshed after each committed write.
 		let stagedSourceKinds = yield* Effect.try({ try: readStagedSourceKinds, catch: storeFailure })
 		const refreshStagedSourceKinds = Effect.try({
@@ -1163,23 +1166,22 @@ export class LocalEventingControlStore extends Context.Service<
 			catch: storeFailure,
 		})
 
-		const readDeliveryGap = (tenantId: string): DeliveryGap => {
-			const statement = db.prepare<DeliveryGapRow, [string]>(
-				"SELECT generation, dropped_events, last_dropped_at FROM delivery_gaps WHERE tenant_id = ?",
+		const readDeliveryGap = (tenantId: string): DeliveryGap =>
+			withPrepared(
+				db.prepare<DeliveryGapRow, [string]>(
+					"SELECT generation, dropped_events, last_dropped_at FROM delivery_gaps WHERE tenant_id = ?",
+				),
+				(statement) => {
+					const row = statement.get(tenantId)
+					return row === null
+						? { generation: 0, droppedEvents: 0, lastDroppedAt: null }
+						: {
+								generation: asNumber(row.generation),
+								droppedEvents: asNumber(row.dropped_events),
+								lastDroppedAt: row.last_dropped_at,
+							}
+				},
 			)
-			try {
-				const row = statement.get(tenantId)
-				return row === null
-					? { generation: 0, droppedEvents: 0, lastDroppedAt: null }
-					: {
-							generation: asNumber(row.generation),
-							droppedEvents: asNumber(row.dropped_events),
-							lastDroppedAt: row.last_dropped_at,
-						}
-			} finally {
-				statement.finalize()
-			}
-		}
 		const recordDeliveryGap = (tenantId: string, count: number, at: string): void => {
 			if (count === 0) return
 			db.run(
@@ -1188,18 +1190,15 @@ export class LocalEventingControlStore extends Context.Service<
 				[tenantId, count, at],
 			)
 		}
-		const outboxUsage = (): OutboxUsageRow => {
-			const statement = db.prepare<OutboxUsageRow, []>(
-				"SELECT count, bytes FROM outbox_usage WHERE singleton = 1",
+		const outboxUsage = (): OutboxUsageRow =>
+			withPrepared(
+				db.prepare<OutboxUsageRow, []>("SELECT count, bytes FROM outbox_usage WHERE singleton = 1"),
+				(statement) => {
+					const usage = statement.get()
+					if (usage === null) throw storeError("event outbox usage query returned no row")
+					return usage
+				},
 			)
-			try {
-				const usage = statement.get()
-				if (usage === null) throw storeError("event outbox usage query returned no row")
-				return usage
-			} finally {
-				statement.finalize()
-			}
-		}
 		const listOutbox = (
 			state: "ready" | "staged",
 			limit = 100,
@@ -1512,18 +1511,18 @@ export class LocalEventingControlStore extends Context.Service<
 						})
 					return db
 						.transaction(() => {
-							const lookup = db.prepare<EventIdRow, [string, string]>(
-								"SELECT event_id FROM outbox_events WHERE tenant_id = ? AND event_id = ?",
+							withPrepared(
+								db.prepare<EventIdRow, [string, string]>(
+									"SELECT event_id FROM outbox_events WHERE tenant_id = ? AND event_id = ?",
+								),
+								(lookup) => {
+									for (const eventId of eventIds)
+										if (lookup.get(tenantId, eventId) === null)
+											throw new OutboxAdministrationInvalid({
+												message: `unknown event ID for abandonment: ${eventId}`,
+											})
+								},
 							)
-							try {
-								for (const eventId of eventIds)
-									if (lookup.get(tenantId, eventId) === null)
-										throw new OutboxAdministrationInvalid({
-											message: `unknown event ID for abandonment: ${eventId}`,
-										})
-							} finally {
-								lookup.finalize()
-							}
 							for (const eventId of eventIds) {
 								db.run("DELETE FROM outbox_ready_events WHERE event_id = ?", [eventId])
 								db.run("DELETE FROM outbox_events WHERE tenant_id = ? AND event_id = ?", [
@@ -1743,30 +1742,36 @@ export const openControlStore = (
 export const validateControlSnapshot = (
 	path: string,
 ): Effect.Effect<EventingControlSnapshotValidation, EventingControlStoreError> =>
-	Effect.try({
-		try: () => {
-			assertRealDatabaseFile(path)
-			if (!existsSync(path)) throw storeError(`eventing control snapshot is missing: ${path}`)
-			const uri = `${pathToFileURL(path).href}?immutable=1`
-			const db = new Database(
-				uri,
-				sqliteConstants.SQLITE_OPEN_READONLY | sqliteConstants.SQLITE_OPEN_URI,
-			)
-			try {
-				configure(db)
-				return validateOpenDatabase(db)
-			} finally {
-				db.close(true)
-			}
-		},
-		catch: storeFailure,
-	})
+	Effect.acquireUseRelease(
+		Effect.try({
+			try: () => {
+				assertRealDatabaseFile(path)
+				if (!existsSync(path)) throw storeError(`eventing control snapshot is missing: ${path}`)
+				const uri = `${pathToFileURL(path).href}?immutable=1`
+				return new Database(
+					uri,
+					sqliteConstants.SQLITE_OPEN_READONLY | sqliteConstants.SQLITE_OPEN_URI,
+				)
+			},
+			catch: storeFailure,
+		}),
+		(db) =>
+			Effect.try({
+				try: () => {
+					configure(db)
+					return validateOpenDatabase(db)
+				},
+				catch: storeFailure,
+			}),
+		(db) => Effect.sync(() => db.close(true)),
+	)
 
 export const writeControlSnapshot = (
 	path: string,
 	bytes: Uint8Array,
 ): Effect.Effect<EventingControlSnapshotValidation, EventingControlStoreError> =>
-	Effect.tryPromise({ try: () => durableWrite(path, bytes), catch: storeFailure }).pipe(
+	durableWrite(path, bytes).pipe(
+		Effect.mapError(storeFailure),
 		Effect.andThen(validateControlSnapshot(path)),
 	)
 
@@ -1784,10 +1789,8 @@ export const restoreControlSnapshot = (
 			}),
 			(directory) => Effect.sync(() => rmSync(directory, { recursive: true, force: true })),
 		)
-		yield* Effect.tryPromise({
-			try: () => durableWrite(eventingControlPath(stagingDataDir), readFileSync(snapshotPath)),
-			catch: storeFailure,
-		})
+		const bytes = yield* Effect.try({ try: () => readFileSync(snapshotPath), catch: storeFailure })
+		yield* durableWrite(eventingControlPath(stagingDataDir), bytes).pipe(Effect.mapError(storeFailure))
 		const restored = yield* openControlStore(stagingDataDir)
 		yield* restored.backupTo(eventingControlPath(dataDir))
 	}).pipe(Effect.scoped)

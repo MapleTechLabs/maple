@@ -87,6 +87,7 @@ const Loaded = (
 			? { theme: queries.themeColors.value, nowMs: window.nowMs }
 			: null
 	const goldenFailure = failureOf(queries.golden)
+	const timeseriesFailure = failureOf(queries.timeseries)
 	const charts =
 		window === null
 			? []
@@ -107,24 +108,31 @@ const Loaded = (
 							),
 					h.section.class("space-y-2").children(
 						Heading(h, { level: 3, variant: "subsection" }).children("Throughput by operation"),
-						SeriesChart(h, {
-							chartId: "operations-throughput",
-							points: Option.getOrElse(AsyncResult.value(queries.timeseries), () => []),
-							window: chartOf(window, queries.overview),
-							fill: "zero",
-							unit: "requests_per_sec",
-							isPending:
-								awaitingFirst(queries.timeseries) &&
-								topSpanNames(queries.operations).length > 0,
-							chart: model.charts["operations-throughput"] ?? Chart.init(),
-							onChartMessage: (message) =>
-								LocalServiceDetailMessage.GotChartMessage({
+						Option.isSome(timeseriesFailure)
+							? ErrorState(h, {
+									failure: timeseriesFailure.value,
+									title: "Couldn't load throughput by operation",
+									variant: "inline",
+									onRetry: LocalServiceDetailMessage.ClickedRetry({ slot: "timeseries" }),
+								})
+							: SeriesChart(h, {
 									chartId: "operations-throughput",
-									message,
+									points: Option.getOrElse(AsyncResult.value(queries.timeseries), () => []),
+									window: chartOf(window, queries.overview),
+									fill: "zero",
+									unit: "requests_per_sec",
+									isPending:
+										awaitingFirst(queries.timeseries) &&
+										topSpanNames(queries.operations).length > 0,
+									chart: model.charts["operations-throughput"] ?? Chart.init(),
+									onChartMessage: (message) =>
+										LocalServiceDetailMessage.GotChartMessage({
+											chartId: "operations-throughput",
+											message,
+										}),
+									theme: context === null ? null : context.theme,
+									nowMs: window.nowMs,
 								}),
-							theme: context === null ? null : context.theme,
-							nowMs: window.nowMs,
-						}),
 					),
 				]
 	return h.div

@@ -16,7 +16,7 @@ import { GCP_IDLE_IN_TRANSACTION, type GcpReplica } from "../pages/infra-integra
 /** Six hours of five-minute buckets, as `chartBucketSeconds` picks them for that window. */
 export const BUCKET_SECONDS = 300
 const BUCKETS = 72
-const START_MS = Date.parse("2026-10-14T09:00:00.000Z")
+const START_MS = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-14T09:00:00.000Z"))
 export const RANGE = {
 	startTime: "2026-10-14 09:00:00",
 	endTime: "2026-10-14 15:00:00",

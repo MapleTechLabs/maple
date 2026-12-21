@@ -69,27 +69,29 @@ function parseCookieNames(cookieHeader: string): string[] {
  * Delete foreign-instance `__client_uat*` cookies before ClerkJS boots.
  * Never throws — auth must not be blocked by the cleanup.
  */
-export async function purgeForeignClerkCookies(publishableKey: string): Promise<void> {
-	try {
-		if (typeof document === "undefined") return
-		const ownSuffix = await computeClerkCookieSuffix(publishableKey)
-		const stale = foreignClientUatCookieNames(parseCookieNames(document.cookie), ownSuffix)
-		if (stale.length === 0) return
-		const expiry = "expires=Thu, 01 Jan 1970 00:00:00 GMT"
-		for (const name of stale) {
-			// Host-only variant plus every possible Domain= attribute.
-			document.cookie = `${name}=;path=/;${expiry}`
-			for (const domain of cookieDomainCandidates(window.location.hostname)) {
-				document.cookie = `${name}=;path=/;domain=${domain};${expiry}`
+export function purgeForeignClerkCookies(publishableKey: string): Promise<void> {
+	return Promise.resolve()
+		.then(async () => {
+			if (typeof document === "undefined" || typeof window === "undefined") return
+			const ownSuffix = await computeClerkCookieSuffix(publishableKey)
+			const stale = foreignClientUatCookieNames(parseCookieNames(document.cookie), ownSuffix)
+			if (stale.length === 0) return
+			const expiry = "expires=Thu, 01 Jan 1970 00:00:00 GMT"
+			for (const name of stale) {
+				// Host-only variant plus every possible Domain= attribute.
+				document.cookie = `${name}=;path=/;${expiry}`
+				for (const domain of cookieDomainCandidates(window.location.hostname)) {
+					document.cookie = `${name}=;path=/;domain=${domain};${expiry}`
+				}
 			}
-		}
-	} catch (error) {
-		// Best-effort: a failed purge just means the pre-existing (broken)
-		// behavior — never block app boot on it. But a permanently-failing purge
-		// (e.g. `crypto.subtle` missing on an insecure origin) reproduces exactly
-		// the 403/redirect loop this guard exists to prevent, so leave a
-		// breadcrumb instead of failing silently.
-		// @effect-diagnostics-next-line globalConsole:off -- boot code that runs before the app's logger exists
-		console.warn("[clerk-cookie-guard] failed to purge foreign __client_uat cookies", error)
-	}
+		})
+		.catch((error: unknown) => {
+			// Best-effort: a failed purge just means the pre-existing (broken)
+			// behavior — never block app boot on it. But a permanently-failing purge
+			// (e.g. `crypto.subtle` missing on an insecure origin) reproduces exactly
+			// the 403/redirect loop this guard exists to prevent, so leave a
+			// breadcrumb instead of failing silently.
+			// @effect-diagnostics-next-line globalConsole:off -- boot code that runs before the app's logger exists
+			console.warn("[clerk-cookie-guard] failed to purge foreign __client_uat cookies", error)
+		})
 }

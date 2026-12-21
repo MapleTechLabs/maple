@@ -1,4 +1,4 @@
-import { Context, Effect } from "effect"
+import { Context, Effect, Layer } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { prunePlanetScaleEvents } from "./planetscale-event-retention"
 import { pruneScrapeChecks } from "./scrape-check-retention"
@@ -10,7 +10,7 @@ export class IntegrationRetention extends Context.Service<IntegrationRetention>(
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
-			const dedupe = yield* VcsWebhookDedupeService.make
+			const dedupe = yield* VcsWebhookDedupeService
 			const run = Effect.all(
 				[pruneScrapeChecks(database), prunePlanetScaleEvents(database), dedupe.pruneExpired],
 				{ mode: "result", discard: true, concurrency: 1 },
@@ -18,6 +18,8 @@ export class IntegrationRetention extends Context.Service<IntegrationRetention>(
 			return { run }
 		}),
 	},
-) {}
+) {
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(VcsWebhookDedupeService.layer))
+}
 
-export const runIntegrationRetention = Effect.flatMap(IntegrationRetention.make, (retention) => retention.run)
+export const runIntegrationRetention = IntegrationRetention.use((retention) => retention.run)

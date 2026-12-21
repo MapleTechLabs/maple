@@ -215,19 +215,26 @@ const makeHarness = (viewer?: Policy.Grants) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "dashboard-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(roles === undefined
-						? undefined
-						: {
-								metadataJson: {
-									source: "maple_cli",
-									roles,
-									deviceName: "laptop",
-									...(permissions === undefined
-										? undefined
-										: { permissions: Policy.encodePermissions(permissions) }),
-								},
-							}),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: {
+								source: "maple_cli",
+								roles,
+								deviceName: "laptop",
+								...Option.match(Option.fromUndefinedOr(permissions), {
+									onNone: () => undefined,
+									onSome: (permissions) => ({
+										permissions: Policy.encodePermissions(permissions),
+									}),
+								}),
+							},
+						}),
+					}),
 				})
 			}),
 		)
@@ -248,10 +255,16 @@ const makeHarness = (viewer?: Policy.Grants) => {
 			new Request(`http://maple.test${path}`, {
 				method,
 				headers: {
-					...(token === undefined ? undefined : { authorization: `Bearer ${token}` }),
+					...Option.match(Option.fromUndefinedOr(token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -534,7 +547,10 @@ describe("v2 dashboards over HTTP", () => {
 			data_source: { kind: "query", result_shape: "timeseries", queries: [] },
 			display: { title: id },
 			layout: { x: 0, y: 0, w: 3, h: 3 },
-			...(timeRange !== undefined ? { time_range: timeRange } : undefined),
+			...Option.match(Option.fromUndefinedOr(timeRange), {
+				onNone: () => undefined,
+				onSome: (timeRange) => ({ time_range: timeRange }),
+			}),
 		})
 
 		const created = await harness.request("POST", "/v2/dashboards", key.secret, {

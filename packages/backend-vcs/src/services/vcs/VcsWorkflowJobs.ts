@@ -8,7 +8,7 @@ import {
 import { Number as N, Duration, Effect, Context, Option, String as Str } from "effect"
 import type { VcsProviderClient } from "./VcsProviderClient"
 import { WorkflowEventSink } from "./WorkflowEventSink"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 
 /** CI job conclusions worth asking the provider why about. */
 const WORKFLOW_FAILED_CONCLUSIONS: ReadonlySet<string> = new Set(["failure", "timed_out", "startup_failure"])
@@ -83,7 +83,7 @@ export class VcsWorkflowJobs extends Context.Service<VcsWorkflowJobs>()(
 							"vcs.workflow.annotation_count": annotations.length,
 						}),
 					),
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.annotateCurrentSpan({
 							"vcs.workflow.annotations_error": summarizeCause(cause),
 						}).pipe(Effect.as<ReadonlyArray<WorkflowJobAnnotation>>([])),

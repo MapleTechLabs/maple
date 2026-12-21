@@ -1,6 +1,16 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Number as Num, Cause, Clock, Effect, Exit, Array as Arr, String as Str, DateTime } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	Effect,
+	Exit,
+	Array as Arr,
+	String as Str,
+	DateTime,
+	Option,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, WarehouseAuthError, WarehouseQueryError } from "@maple/domain/http"
 import { AlertDestinationId } from "@maple/primitives"
@@ -208,7 +218,10 @@ const makeIdleTickHarness = (
 		// would make the org active and scanned every tick.
 		layer: makeTickLayerOver(db, warehouse, {
 			edgeBackend,
-			...(opts.dispatcher === undefined ? undefined : { dispatcher: opts.dispatcher }),
+			...Option.match(Option.fromUndefinedOr(opts.dispatcher), {
+				onNone: () => undefined,
+				onSome: (dispatcher) => ({ dispatcher }),
+			}),
 			earlyPromotionsPerDay: 0,
 		}),
 		db,

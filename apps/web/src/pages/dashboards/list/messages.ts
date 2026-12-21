@@ -25,6 +25,7 @@ export const CreatedDashboard = Schema.Struct({
 	/** An import's conversion warnings (unsupported or changed panels). */
 	warnings: Schema.Array(Schema.String),
 	stats: Schema.NullOr(ImportStats),
+	sync: Schema.optionalKey(WriteSync),
 })
 export type CreatedDashboard = typeof CreatedDashboard.Type
 
@@ -53,7 +54,7 @@ export const ListMessage = UiSchema.TaggedEnum({
 	PickedSort: { value: Schema.String },
 	ClickedBrowseTemplates: {},
 	ClickedCreate: {},
-	SucceededCreate: { id: Schema.String },
+	SucceededCreate: { id: Schema.String, sync: Schema.optionalKey(WriteSync) },
 	ClickedImport: {},
 	ChoseImportFile: { files: Schema.Array(Schema.instanceOf(File)) },
 	SucceededImport: { created: CreatedDashboard },

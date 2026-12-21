@@ -53,7 +53,7 @@ import {
 import { ChatSessions } from "@maple/backend-platform/bindings"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
-import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { VcsProviderRegistry } from "@maple/backend-vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend-vcs/VcsRepository"
 import { resolvedByHandle } from "./findings"
@@ -314,7 +314,11 @@ export class PrReviewConversationService extends Context.Service<
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.id.eq(replyId),
-							fromStatuses === undefined ? undefined : $.status.in_(...fromStatuses),
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(fromStatuses), (fromStatuses) =>
+									$.status.in_(...fromStatuses),
+								),
+							),
 						])
 						.returning("id"),
 				),
@@ -379,7 +383,7 @@ export class PrReviewConversationService extends Context.Service<
 				})
 				.pipe(
 					Effect.map((posted) => Option.some(posted.url)),
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logWarning("[PrReply] could not post the answer").pipe(
 							Effect.annotateLogs({ orgId, replyId: row.id, cause: summarizeCause(cause) }),
 							Effect.as(Option.none<string>()),
@@ -590,18 +594,25 @@ export class PrReviewConversationService extends Context.Service<
 				command,
 				authorLogin: job.authorLogin,
 				text,
-				...(job.path === undefined ? undefined : { path: job.path }),
-				...(job.line === undefined ? undefined : { line: job.line }),
-				...(finding === undefined
-					? undefined
-					: {
-							finding: {
-								handle: finding.handle,
-								title: finding.title,
-								path: finding.path,
-								line: finding.line,
-							},
-						}),
+				...Option.match(Option.fromUndefinedOr(job.path), {
+					onNone: () => undefined,
+					onSome: (path) => ({ path }),
+				}),
+				...Option.match(Option.fromUndefinedOr(job.line), {
+					onNone: () => undefined,
+					onSome: (line) => ({ line }),
+				}),
+				...Option.match(Option.fromUndefinedOr(finding), {
+					onNone: () => undefined,
+					onSome: (finding) => ({
+						finding: {
+							handle: finding.handle,
+							title: finding.title,
+							path: finding.path,
+							line: finding.line,
+						},
+					}),
+				}),
 				...(lastReview[0]?.report?.summary
 					? { reviewSummary: lastReview[0].report.summary }
 					: undefined),
@@ -634,7 +645,7 @@ export class PrReviewConversationService extends Context.Service<
 
 		const onPullRequestComment: PrReviewConversationServiceApi["onPullRequestComment"] = (orgId, job) =>
 			trigger(orgId, job).pipe(
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logError("[PrReply] pull request comment could not be answered").pipe(
 						Effect.annotateLogs({ orgId, number: job.number, cause: summarizeCause(cause) }),
 						Effect.as<PrReplyOutcome>({ replyId: null, outcome: "failed" }),
@@ -696,9 +707,10 @@ export class PrReviewConversationService extends Context.Service<
 						const outcome = yield* reviews.onCiApproved(orgId, reviewJobFor(job, pr))
 						yield* annotate(outcome.outcome, {
 							"vcs.pull_request.number": number,
-							...(outcome.skipReason === undefined
-								? undefined
-								: { "maple.pr_review.skip_reason": outcome.skipReason }),
+							...Option.match(Option.fromUndefinedOr(outcome.skipReason), {
+								onNone: () => undefined,
+								onSome: (skipReason) => ({ "maple.pr_review.skip_reason": skipReason }),
+							}),
 						})
 					}),
 				{ discard: true },
@@ -707,7 +719,7 @@ export class PrReviewConversationService extends Context.Service<
 
 		const onCiApproved: PrReviewConversationServiceApi["onCiApproved"] = (orgId, job) =>
 			ciApproved(orgId, job).pipe(
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logError("[PrReview] CI approval could not be applied").pipe(
 						Effect.annotateLogs({ orgId, runId: job.runId, cause: summarizeCause(cause) }),
 					),

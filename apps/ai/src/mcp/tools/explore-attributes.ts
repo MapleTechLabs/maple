@@ -6,7 +6,7 @@ import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import { formatNumber } from "../lib/format"
 import * as P from "../lib/params"
 import { doc, type DocBlock, type NextCall, type ToolDoc } from "../lib/tool-doc"
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { ExploreAttributesOutput } from "@maple/domain/mcp-outputs"
 import {
 	exploreAttributeKeys,
@@ -89,8 +89,14 @@ const otherSourceLabel = (output: Output): string =>
 
 /** What narrows a product-event read: its event, the service that sent it, and the window. */
 const eventScope = (output: Output) => ({
-	...(output.eventName === undefined ? undefined : { event_name: [output.eventName] }),
-	...(output.service === undefined ? undefined : { service: output.service }),
+	...Option.match(Option.fromUndefinedOr(output.eventName), {
+		onNone: () => undefined,
+		onSome: (eventName) => ({ event_name: [eventName] }),
+	}),
+	...Option.match(Option.fromUndefinedOr(output.service), {
+		onNone: () => undefined,
+		onSome: (service) => ({ service }),
+	}),
 	start_time: output.timeRange.start,
 	end_time: output.timeRange.end,
 })
@@ -104,7 +110,10 @@ const logValueNext = (output: Output, key: string): NextCall => {
 			attribute_filters: stringifyJson([
 				{
 					key,
-					...(top === undefined ? undefined : { value: top.value }),
+					...Option.match(Option.fromUndefinedOr(top), {
+						onNone: () => undefined,
+						onSome: (top) => ({ value: top.value }),
+					}),
 					scope: output.scope === "resource" ? "resource" : "span",
 				},
 			]),
@@ -165,9 +174,10 @@ const renderValues = (output: Output, key: string): ToolDoc => {
 								source: "traces",
 								kind: "timeseries",
 								attribute_key: key,
-								...(values[0] === undefined
-									? undefined
-									: { attribute_value: values[0].value }),
+								...Option.match(Option.fromUndefinedOr(values[0]), {
+									onNone: () => undefined,
+									onSome: (value) => ({ attribute_value: value.value }),
+								}),
 							},
 							"chart traces filtered by this attribute",
 						)
@@ -291,11 +301,26 @@ const renderKeys = (output: Output): ToolDoc => {
 				{
 					source,
 					key: k.key,
-					...(output.scope === undefined ? undefined : { scope: output.scope }),
-					...(output.metricName === undefined ? undefined : { metric_name: output.metricName }),
-					...(output.metricType === undefined ? undefined : { metric_type: output.metricType }),
-					...(output.service === undefined ? undefined : { service: output.service }),
-					...(output.eventName === undefined ? undefined : { event_name: output.eventName }),
+					...Option.match(Option.fromUndefinedOr(output.scope), {
+						onNone: () => undefined,
+						onSome: (scope) => ({ scope }),
+					}),
+					...Option.match(Option.fromUndefinedOr(output.metricName), {
+						onNone: () => undefined,
+						onSome: (metricName) => ({ metric_name: metricName }),
+					}),
+					...Option.match(Option.fromUndefinedOr(output.metricType), {
+						onNone: () => undefined,
+						onSome: (metricType) => ({ metric_type: metricType }),
+					}),
+					...Option.match(Option.fromUndefinedOr(output.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
+					...Option.match(Option.fromUndefinedOr(output.eventName), {
+						onNone: () => undefined,
+						onSome: (eventName) => ({ event_name: eventName }),
+					}),
 					// A product question names its dates, and log keys are sparse: values come from the same window.
 					...(source === "product_events" || source === "logs"
 						? { start_time: output.timeRange.start, end_time: output.timeRange.end }
@@ -375,7 +400,9 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			const provideExecutor = provideWarehouseExecutorFromTenant(tenant)
 			const mapError = toMcpQueryError("explore_attributes")
 			const timeRange = { start: st, end: et }
-			const serviceField = params.service === undefined ? undefined : { service: params.service }
+			const serviceField = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.service), (service) => ({ service })),
+			)
 
 			if (params.source !== "product_events" && params.event_name !== undefined) {
 				return yield* new McpInvalidInputError({
@@ -413,11 +440,20 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 					startTime: st,
 					endTime: et,
 					limit: params.limit,
-					...(params.event_name === undefined ? undefined : { eventName: params.event_name }),
-					...(params.service === undefined ? undefined : { service: params.service }),
+					...Option.match(Option.fromUndefinedOr(params.event_name), {
+						onNone: () => undefined,
+						onSome: (event_name) => ({ eventName: event_name }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.service), {
+						onNone: () => undefined,
+						onSome: (service) => ({ service }),
+					}),
 				}
 				const eventField = {
-					...(params.event_name === undefined ? undefined : { eventName: params.event_name }),
+					...Option.match(Option.fromUndefinedOr(params.event_name), {
+						onNone: () => undefined,
+						onSome: (event_name) => ({ eventName: event_name }),
+					}),
 					...serviceField,
 				}
 				if (params.key !== undefined) {
@@ -491,9 +527,10 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				isMetrics && params.metric_name !== undefined
 					? {
 							metricName: params.metric_name,
-							...(params.metric_type === undefined
-								? undefined
-								: { metricType: params.metric_type }),
+							...Option.match(Option.fromUndefinedOr(params.metric_type), {
+								onNone: () => undefined,
+								onSome: (metric_type) => ({ metricType: metric_type }),
+							}),
 						}
 					: undefined
 			// Metric labels are one scope; a metrics output names `resource` only when the resource
@@ -507,7 +544,10 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			const baseInput = {
 				source: params.source,
 				scope,
-				...(params.service === undefined ? undefined : { service: params.service }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
 				timeRange: { startTime: st, endTime: et },
 				limit: params.limit,
 				...metricField,

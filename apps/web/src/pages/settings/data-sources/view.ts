@@ -4,7 +4,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Option } from "effect"
-import { AsyncResult } from "effect/reactivity"
+import { failureOf } from "../../../queries/result"
 import { type DsCtx, DataSourcesTabMessage as Msg, sourceById, sourcesOf } from "./model"
 import { detailView } from "./view-detail"
 import { formView } from "./view-form"
@@ -22,11 +22,12 @@ const Loading = (h: H) =>
 const listOrState = (h: H, ctx: DsCtx, inputs: Inputs) => {
 	const sources = sourcesOf(ctx.queries)
 	if (sources !== null) return listView(h, sources, inputs)
-	const result = ctx.queries.sources
-	return AsyncResult.isFailure(result)
+	const failure = failureOf(ctx.queries.sources)
+	return failure !== null
 		? ErrorState(h, {
-				failure: Option.getOrThrow(AsyncResult.error(result)),
+				failure,
 				title: "Could not load data sources",
+				onRetry: Msg.ClickedRetrySources(),
 			})
 		: Loading(h)
 }

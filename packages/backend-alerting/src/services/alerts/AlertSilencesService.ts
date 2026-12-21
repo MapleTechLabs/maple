@@ -18,7 +18,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertMaintenanceWindows, AlertRules, AlertSilences, type AlertSilenceRow } from "@maple/db/tables"
-import { Number as Num, Array as Arr, Context, Effect, Layer, Schema } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Layer, Schema, Option } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { timestampMs } from "@maple/backend-platform/time"
@@ -316,9 +316,10 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 						PG.update(AlertSilences)
 							.set({
 								reason: next.reason,
-								...(request.matchers === undefined
-									? undefined
-									: { matchersJson: request.matchers }),
+								...Option.match(Option.fromUndefinedOr(request.matchers), {
+									onNone: () => undefined,
+									onSome: (matchers) => ({ matchersJson: matchers }),
+								}),
 								startsAt: next.startsAt,
 								endsAt: next.endsAt,
 								updatedAt: next.updatedAt,

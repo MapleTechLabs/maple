@@ -163,8 +163,14 @@ export const signupCompletedEvent = (
 		timestamp: data.created_at ?? envelopeTimestamp,
 		attributes: {
 			sign_up_source: signUpSource(data),
-			...(domain !== undefined ? { email_domain: domain } : undefined),
-			...(emailClass !== undefined ? { email_class: emailClass } : undefined),
+			...Option.match(Option.fromUndefinedOr(domain), {
+				onNone: () => undefined,
+				onSome: (domain) => ({ email_domain: domain }),
+			}),
+			...Option.match(Option.fromUndefinedOr(emailClass), {
+				onNone: () => undefined,
+				onSome: (emailClass) => ({ email_class: emailClass }),
+			}),
 		},
 	}
 }
@@ -183,7 +189,11 @@ const signupEmailClass = (
 	if (event !== "organizationMembership.created") return undefined
 	if (data.organization.created_by !== data.public_user_data.user_id) return undefined
 	const emailClass = classifyEmailDomain(emailDomainOf(data.public_user_data.identifier))
-	return emailClass === undefined ? undefined : { [SIGNUP_EMAIL_CLASS_PROPERTY]: emailClass }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(emailClass), (emailClass) => ({
+			[SIGNUP_EMAIL_CLASS_PROPERTY]: emailClass,
+		})),
+	)
 }
 
 /**
@@ -205,7 +215,13 @@ export const membershipProductEvent = (
 		userId: data.public_user_data.user_id,
 		groupId: data.organization.id,
 		timestamp: envelopeTimestamp,
-		...(data.role !== undefined ? { attributes: { role: data.role } } : undefined),
-		...(groupSetOnce !== undefined ? { groupSetOnce } : undefined),
+		...Option.match(Option.fromUndefinedOr(data.role), {
+			onNone: () => undefined,
+			onSome: (role) => ({ attributes: { role } }),
+		}),
+		...Option.match(Option.fromUndefinedOr(groupSetOnce), {
+			onNone: () => undefined,
+			onSome: (groupSetOnce) => ({ groupSetOnce }),
+		}),
 	}
 }

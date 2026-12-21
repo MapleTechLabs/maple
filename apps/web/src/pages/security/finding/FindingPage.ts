@@ -22,6 +22,7 @@ import { DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { CONTEXT_RAIL, NO_RAILS } from "../../../outbox"
 import { ListSecurityFindings, ListSecurityTargets } from "../../../queries/security-code"
+import { failureOf } from "../../../queries/result"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { FindingBody } from "../kit/FindingBody"
 import { GateState } from "../kit/CodeParts"
@@ -209,9 +210,7 @@ export const makeFindingPage = (seed: Partial<FindingModel> = {}, isClockFixed =
 					const finding = findingOf(props, queries)
 					if (finding === null) return DashboardPage(h, { rails }, [notFound()])
 					// A failed targets read is not a removed target: show it, with a retry.
-					const targetsFailure = AsyncResult.isFailure(queries.targets)
-						? Option.getOrNull(AsyncResult.error(queries.targets))
-						: null
+					const targetsFailure = failureOf(queries.targets)
 					if (targetsFailure !== null)
 						return failed(targetsFailure, "Couldn't load the finding's target")
 					const target = targetOf(props, queries)

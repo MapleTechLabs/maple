@@ -157,22 +157,58 @@ const makeEvent = <A extends AuditAction>(input: AuditLogRecordInput<A>, nowMs: 
 		orgId: input.orgId,
 		id: decodeAuditLogEntryIdSync(randomUUID()),
 		actorType: input.actor.type,
-		...(input.actor.userId !== undefined ? { userId: input.actor.userId } : undefined),
-		...(input.actor.apiKeyId !== undefined ? { apiKeyId: input.actor.apiKeyId } : undefined),
-		...(input.actor.actorId !== undefined ? { actorId: input.actor.actorId } : undefined),
-		...(input.actor.label !== undefined ? { actorLabel: input.actor.label } : undefined),
-		...(input.affectedUserId !== undefined ? { affectedUserId: input.affectedUserId } : undefined),
+		...Option.match(Option.fromUndefinedOr(input.actor.userId), {
+			onNone: () => undefined,
+			onSome: (userId) => ({ userId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.actor.apiKeyId), {
+			onNone: () => undefined,
+			onSome: (apiKeyId) => ({ apiKeyId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.actor.actorId), {
+			onNone: () => undefined,
+			onSome: (actorId) => ({ actorId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.actor.label), {
+			onNone: () => undefined,
+			onSome: (label) => ({ actorLabel: label }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.affectedUserId), {
+			onNone: () => undefined,
+			onSome: (affectedUserId) => ({ affectedUserId }),
+		}),
 		source: input.source,
 		action: input.action,
 		outcome: input.outcome ?? "allowed",
-		...(input.denialReason !== undefined ? { denialReason: input.denialReason } : undefined),
+		...Option.match(Option.fromUndefinedOr(input.denialReason), {
+			onNone: () => undefined,
+			onSome: (denialReason) => ({ denialReason }),
+		}),
 		resourceType: resource.resourceType,
-		...(resource.resourceId !== undefined ? { resourceId: resource.resourceId } : undefined),
-		...(input.changes !== undefined ? { changes: input.changes } : undefined),
-		...(input.metadata !== undefined ? { metadata: input.metadata } : undefined),
-		...(input.requestId !== undefined ? { requestId: input.requestId } : undefined),
-		...(input.originIp !== undefined ? { originIp: input.originIp } : undefined),
-		...(input.originCountry !== undefined ? { originCountry: input.originCountry } : undefined),
+		...Option.match(Option.fromUndefinedOr(resource.resourceId), {
+			onNone: () => undefined,
+			onSome: (resourceId) => ({ resourceId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.changes), {
+			onNone: () => undefined,
+			onSome: (changes) => ({ changes }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.metadata), {
+			onNone: () => undefined,
+			onSome: (metadata) => ({ metadata }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.requestId), {
+			onNone: () => undefined,
+			onSome: (requestId) => ({ requestId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.originIp), {
+			onNone: () => undefined,
+			onSome: (originIp) => ({ originIp }),
+		}),
+		...Option.match(Option.fromUndefinedOr(input.originCountry), {
+			onNone: () => undefined,
+			onSome: (originCountry) => ({ originCountry }),
+		}),
 		occurredAtMs: nowMs,
 	})
 }
@@ -216,9 +252,10 @@ const actionSuffixOpts = (filters: AuditLogListFilters) => {
 			keepDeniedExcluded: true,
 		}
 	return {
-		...(filters.excludeActionSuffixes !== undefined
-			? { excludeActionSuffixes: filters.excludeActionSuffixes }
-			: undefined),
+		...Option.match(Option.fromUndefinedOr(filters.excludeActionSuffixes), {
+			onNone: () => undefined,
+			onSome: (excludeActionSuffixes) => ({ excludeActionSuffixes }),
+		}),
 		...(filters.actionKind === "access"
 			? { onlyActionSuffixes: AUDIT_ACCESS_ACTION_SUFFIXES }
 			: undefined),
@@ -227,10 +264,17 @@ const actionSuffixOpts = (filters: AuditLogListFilters) => {
 
 /** Which optional filters bind, and the parameter values behind them. */
 const listQueryInputs = (orgId: OrgId, filters: AuditLogListFilters) => {
-	const since = filters.sinceMs === undefined ? undefined : DateTime.makeUnsafe(filters.sinceMs)
-	const until = filters.untilMs === undefined ? undefined : DateTime.makeUnsafe(filters.untilMs)
-	const beforeOccurredAt =
-		filters.before === undefined ? undefined : DateTime.makeUnsafe(filters.before.occurredAtMs)
+	const since = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(filters.sinceMs), DateTime.makeUnsafe),
+	)
+	const until = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(filters.untilMs), DateTime.makeUnsafe),
+	)
+	const beforeOccurredAt = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(filters.before), (before) =>
+			DateTime.makeUnsafe(before.occurredAtMs),
+		),
+	)
 	const opts: CH.AuditLogEntriesOpts = {
 		actorType: filters.actorType !== undefined,
 		userId: filters.userId !== undefined,
@@ -252,19 +296,58 @@ const listQueryInputs = (orgId: OrgId, filters: AuditLogListFilters) => {
 	}
 	const values = {
 		orgId,
-		...(filters.actorType !== undefined ? { actorType: filters.actorType } : undefined),
-		...(filters.userId !== undefined ? { userId: filters.userId } : undefined),
-		...(filters.apiKeyId !== undefined ? { apiKeyId: filters.apiKeyId } : undefined),
-		...(filters.actorId !== undefined ? { actorId: filters.actorId } : undefined),
-		...(filters.affectedUserId !== undefined ? { affectedUserId: filters.affectedUserId } : undefined),
-		...(filters.action !== undefined ? { action: filters.action } : undefined),
-		...(filters.outcome !== undefined ? { outcome: filters.outcome } : undefined),
-		...(filters.resourceType !== undefined ? { resourceType: filters.resourceType } : undefined),
-		...(filters.resourceId !== undefined ? { resourceId: filters.resourceId } : undefined),
-		...(filters.changedField !== undefined ? { changedField: filters.changedField } : undefined),
-		...(filters.requestId !== undefined ? { requestId: filters.requestId } : undefined),
-		...(since !== undefined ? { since } : undefined),
-		...(until !== undefined ? { until } : undefined),
+		...Option.match(Option.fromUndefinedOr(filters.actorType), {
+			onNone: () => undefined,
+			onSome: (actorType) => ({ actorType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.userId), {
+			onNone: () => undefined,
+			onSome: (userId) => ({ userId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.apiKeyId), {
+			onNone: () => undefined,
+			onSome: (apiKeyId) => ({ apiKeyId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.actorId), {
+			onNone: () => undefined,
+			onSome: (actorId) => ({ actorId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.affectedUserId), {
+			onNone: () => undefined,
+			onSome: (affectedUserId) => ({ affectedUserId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.action), {
+			onNone: () => undefined,
+			onSome: (action) => ({ action }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.outcome), {
+			onNone: () => undefined,
+			onSome: (outcome) => ({ outcome }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.resourceType), {
+			onNone: () => undefined,
+			onSome: (resourceType) => ({ resourceType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.resourceId), {
+			onNone: () => undefined,
+			onSome: (resourceId) => ({ resourceId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.changedField), {
+			onNone: () => undefined,
+			onSome: (changedField) => ({ changedField }),
+		}),
+		...Option.match(Option.fromUndefinedOr(filters.requestId), {
+			onNone: () => undefined,
+			onSome: (requestId) => ({ requestId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(since), {
+			onNone: () => undefined,
+			onSome: (since) => ({ since }),
+		}),
+		...Option.match(Option.fromUndefinedOr(until), {
+			onNone: () => undefined,
+			onSome: (until) => ({ until }),
+		}),
 		...(beforeOccurredAt !== undefined && filters.before !== undefined
 			? { beforeOccurredAt, beforeId: filters.before.id }
 			: undefined),
@@ -459,13 +542,18 @@ export function makeMemoryAuditLog(): AuditLogServiceApi {
 
 /** Request forensics for an audit entry, read off the Cloudflare request headers. */
 export const httpRequestForensics = (request: HttpServerRequest.HttpServerRequest) => ({
-	...(request.headers["cf-ray"] !== undefined ? { requestId: request.headers["cf-ray"] } : undefined),
-	...(request.headers["cf-connecting-ip"] !== undefined
-		? { originIp: request.headers["cf-connecting-ip"] }
-		: undefined),
-	...(request.headers["cf-ipcountry"] !== undefined
-		? { originCountry: request.headers["cf-ipcountry"] }
-		: undefined),
+	...Option.match(Option.fromUndefinedOr(request.headers["cf-ray"]), {
+		onNone: () => undefined,
+		onSome: (value) => ({ requestId: value }),
+	}),
+	...Option.match(Option.fromUndefinedOr(request.headers["cf-connecting-ip"]), {
+		onNone: () => undefined,
+		onSome: (value) => ({ originIp: value }),
+	}),
+	...Option.match(Option.fromUndefinedOr(request.headers["cf-ipcountry"]), {
+		onNone: () => undefined,
+		onSome: (value) => ({ originCountry: value }),
+	}),
 })
 
 /** Forensics for the current request, or nothing outside an HTTP request. */
@@ -513,6 +601,9 @@ export const recordHttpAudit = <A extends AuditAction>(
 			action,
 			...context,
 			...opts,
-			...(metadata !== undefined ? { metadata } : undefined),
+			...Option.match(Option.fromUndefinedOr(metadata), {
+				onNone: () => undefined,
+				onSome: (metadata) => ({ metadata }),
+			}),
 		})
 	})

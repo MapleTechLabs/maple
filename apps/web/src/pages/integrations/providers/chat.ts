@@ -21,11 +21,7 @@ import {
 	savedChatFeatures,
 } from "../model/chat"
 import { disconnectSpec } from "../model/disconnect"
-import {
-	completedSwitches,
-	initFeatureSwitches,
-	toggledSwitches,
-} from "../model/feature-switches"
+import { completedSwitches, initFeatureSwitches, toggledSwitches } from "../model/feature-switches"
 import { ChatConnectors } from "../../../queries/integrations"
 import { TrackIntegration } from "../detail/detail-commands"
 import { type ProviderCardEvent, ProviderCardEvents, ProviderCardProps } from "../detail/provider-card"

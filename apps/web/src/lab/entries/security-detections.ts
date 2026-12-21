@@ -1,9 +1,6 @@
 import { defineNativePage } from "../../island"
 import { detectionsPageSpec } from "../../pages/security/detections"
-import {
-	DETECTIONS_STATES,
-	detectionsIslandFixturePage,
-} from "../../pages/security/detections/fixtures"
+import { DETECTIONS_STATES, detectionsIslandFixturePage } from "../../pages/security/detections/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { securityLabEnvelope, stateNamed } from "../security-lab/native"

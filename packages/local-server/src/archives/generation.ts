@@ -116,7 +116,7 @@ const durable = <A>(write: Effect.Effect<A, DurableFileError>): Effect.Effect<A,
 
 /** Run a test fault seam; whatever it throws surfaces with its own message. */
 const fault = (hook: (() => void | Promise<void>) | undefined): Effect.Effect<void, ArchiveError> =>
-	hook === undefined ? Effect.void : awaitPromise(async () => hook())
+	hook === undefined ? Effect.void : awaitPromise(() => Promise.resolve(hook()))
 
 const decodeJsonRecord = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -192,7 +192,10 @@ export const assertRangeWithinRetention = (
 	asOfMs: number,
 ): Effect.Effect<void, ArchiveCreateRefusedError> => {
 	if (retentionDays === null) return Effect.void
-	const expiresAtMs = Num.sum(Date.parse(`${rangeDate}T00:00:00.000Z`), Num.multiply(retentionDays, DAY_MS))
+	const expiresAtMs = Num.sum(
+		DateTime.makeUnsafe(`${rangeDate}T00:00:00.000Z`).epochMilliseconds,
+		Num.multiply(retentionDays, DAY_MS),
+	)
 	if (expiresAtMs <= asOfMs) {
 		return Effect.fail(
 			new ArchiveCreateRefusedError({
@@ -702,7 +705,10 @@ const exportRestored = (
 			signal.name,
 			rangeDate,
 			restoredDays,
-			Num.ReducerMax.combine(Date.parse(checkpointManifest.createdAt), nowMs),
+			Num.ReducerMax.combine(
+				DateTime.makeUnsafe(checkpointManifest.createdAt).epochMilliseconds,
+				nowMs,
+			),
 		)
 		const sourceRowCount = yield* countSignalRowsForDay(db, signal, rangeDate)
 		yield* assertNoArchiveShrink(

@@ -9,12 +9,13 @@ export class EventConsumerTokenError extends Schema.TaggedError<EventConsumerTok
 
 export const eventConsumerTokenPath = (dataDir: string): string => `${resolve(dataDir)}.event-consumer-token`
 export const ensureEventConsumerToken = (dataDir: string): Effect.Effect<string, EventConsumerTokenError> =>
-	Effect.tryPromise({
-		try: () => ensureLocalToken(eventConsumerTokenPath(dataDir), "event consumer token"),
-		catch: (cause) =>
-			new EventConsumerTokenError({
-				message: cause instanceof Error ? cause.message : String(cause),
-				cause,
-			}),
-	})
+	ensureLocalToken(eventConsumerTokenPath(dataDir), "event consumer token").pipe(
+		Effect.mapError(
+			(cause) =>
+				new EventConsumerTokenError({
+					message: cause.message,
+					cause,
+				}),
+		),
+	)
 export const eventConsumerTokenMatches = localTokenMatches

@@ -1,4 +1,4 @@
-import { Result, Array as Arr, DateTime, String as Str } from "effect"
+import { Result, Array as Arr, DateTime, String as Str, Option } from "effect"
 import { createHmac } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
@@ -69,7 +69,10 @@ describe("checkPlanetScaleWebhookTimestamp", () => {
 
 	const payloadWith = (timestamp?: number | null): PlanetScaleWebhookPayload => ({
 		event: "branch.out_of_memory",
-		...(timestamp === undefined ? undefined : { timestamp }),
+		...Option.match(Option.fromUndefinedOr(timestamp), {
+			onNone: () => undefined,
+			onSome: (timestamp) => ({ timestamp }),
+		}),
 	})
 
 	it("accepts timestamps within the tolerance window (inclusive)", () => {

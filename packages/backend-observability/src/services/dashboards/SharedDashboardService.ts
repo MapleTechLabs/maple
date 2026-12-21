@@ -395,7 +395,10 @@ export class SharedDashboardService extends Context.Service<
 									mode,
 									updatedAt: now,
 									updatedBy: userId,
-									...(expiresAt === undefined ? undefined : { expiresAt }),
+									...Option.match(Option.fromUndefinedOr(expiresAt), {
+										onNone: () => undefined,
+										onSome: (expiresAt) => ({ expiresAt }),
+									}),
 								})
 								.where(($) => [$.orgId.eq(orgId), $.id.eq(shareId), $.revokedAt.isNull()])
 								.returning(shareColumns),

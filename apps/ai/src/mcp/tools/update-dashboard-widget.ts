@@ -1,11 +1,11 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Option, Ref, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import {
 	type DashboardWidget,
 	optionalJsonText,
 	optionalWidgetJson,
 	toDashboardRow,
-	withDashboardMutation,
+	withDashboardMutationResult,
 } from "../lib/dashboard-mutations"
 import { hasWidgetPatch, patchWidget, type WidgetPatch } from "../lib/dashboard-widget-patch"
 import { formatRenderIssues, validateWidgetRenderability } from "../lib/validate-widget-renderability"
@@ -143,16 +143,27 @@ export function registerUpdateDashboardWidgetTool(server: McpToolRegistrar) {
 			chart_id,
 		}) {
 			const patch: WidgetPatch = {
-				...(patch_json === undefined ? undefined : { patch: patch_json }),
-				...(title === undefined ? undefined : { title }),
-				...(chart_id === undefined ? undefined : { chartId: chart_id }),
+				...Option.match(Option.fromUndefinedOr(patch_json), {
+					onNone: () => undefined,
+					onSome: (patch_json) => ({ patch: patch_json }),
+				}),
+				...Option.match(Option.fromUndefinedOr(title), {
+					onNone: () => undefined,
+					onSome: (title) => ({ title }),
+				}),
+				...Option.match(Option.fromUndefinedOr(chart_id), {
+					onNone: () => undefined,
+					onSome: (chart_id) => ({ chartId: chart_id }),
+				}),
 			}
 			yield* checkArguments(widget_json, patch)
 
 			// Resolved inside the CAS transform, so a patch merges onto the widget as it is
 			// stored at write time and a concurrent edit to it is kept, not overwritten.
-			const prepared = yield* Ref.make(Option.none<Effect.Success<ReturnType<typeof prepareWidget>>>())
-			const dashboard = yield* withDashboardMutation(dashboard_id, TOOL, (existingWidgets) =>
+			const {
+				dashboard,
+				result: { widget: parsedWidget, repairedScalar, renderWarnings },
+			} = yield* withDashboardMutationResult(dashboard_id, TOOL, (existingWidgets) =>
 				Effect.gen(function* () {
 					const index = Arr.findFirstIndex(existingWidgets, (w) => w.id === widget_id)
 					const existing = Option.isSome(index) ? existingWidgets[index.value] : undefined
@@ -160,18 +171,14 @@ export function registerUpdateDashboardWidgetTool(server: McpToolRegistrar) {
 						return yield* widgetNotFound(widget_id)
 					const replacement = yield* resolveReplacement(existing, widget_json, patch)
 					const result = yield* prepareWidget(replacement)
-					yield* Ref.set(prepared, Option.some(result))
-					return Arr.map(existingWidgets, (w, i) =>
-						i === index.value ? { ...result.widget, id: widget_id } : w,
-					)
+					return {
+						widgets: Arr.map(existingWidgets, (w, i) =>
+							i === index.value ? { ...result.widget, id: widget_id } : w,
+						),
+						result,
+					}
 				}),
 			)
-			const {
-				widget: parsedWidget,
-				repairedScalar,
-				renderWarnings,
-				// oxlint-disable-next-line maple/no-effect-or-die -- the prepare step always fills the ref before execute runs
-			} = yield* Ref.get(prepared).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie)
 
 			const updated = dashboard.widgets.find((w) => w.id === widget_id)
 

@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Number as Num, Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Record as Rec, Schema, String as Str, Option } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { ResourceExternalQuery, type ExternalQuery } from "@maple/domain/data-sources"
 import {
@@ -67,7 +67,7 @@ export function registerQueryDataSourceTool(server: McpToolRegistrar) {
 		untrustedOutput: true,
 		phrases: ["Querying a data source", "Running a data source query"],
 		handler: Effect.fn("McpTool.queryDataSource")(function* (params) {
-			const sql = params.sql === undefined ? undefined : Str.trim(params.sql)
+			const sql = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(params.sql), Str.trim))
 			const hasSql = sql !== undefined && sql !== ""
 			const resource = params.resource
 			if (hasSql === (resource !== undefined)) {
@@ -100,10 +100,11 @@ export function registerQueryDataSourceTool(server: McpToolRegistrar) {
 					parameter: wantsSql ? "resource" : "sql",
 				})
 			}
-			const granularity =
-				params.granularity_seconds === undefined
-					? undefined
-					: Num.ReducerMax.combine(1, Num.round(params.granularity_seconds, 0))
+			const granularity = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.granularity_seconds), (granularity_seconds) =>
+					Num.ReducerMax.combine(1, Num.round(granularity_seconds, 0)),
+				),
+			)
 			const result = yield* service
 				.query(
 					tenant.orgId,
@@ -114,7 +115,10 @@ export function registerQueryDataSourceTool(server: McpToolRegistrar) {
 						endMs: parseWarehouseDateTime(et),
 						workload: "interactive",
 						explain: params.explain === true,
-						...(granularity === undefined ? undefined : { granularitySeconds: granularity }),
+						...Option.match(Option.fromUndefinedOr(granularity), {
+							onNone: () => undefined,
+							onSome: (granularity) => ({ granularitySeconds: granularity }),
+						}),
 					},
 					AGENT_AUDIENCE,
 					queryCallerOf(tenant),
@@ -137,7 +141,10 @@ export function registerQueryDataSourceTool(server: McpToolRegistrar) {
 				...(query._tag === "sql" && !WINDOW_MACRO.test(maskLiteralsAndComments(query.sql))
 					? { windowApplied: false }
 					: undefined),
-				...(granularity === undefined ? undefined : { granularitySeconds: granularity }),
+				...Option.match(Option.fromUndefinedOr(granularity), {
+					onNone: () => undefined,
+					onSome: (granularity) => ({ granularitySeconds: granularity }),
+				}),
 				columns: [...result.columns],
 				rows: Arr.map(shown, (row) => Rec.map(row, toJson)),
 				rowCount: result.rows.length,
@@ -158,7 +165,12 @@ export function registerQueryDataSourceTool(server: McpToolRegistrar) {
 				],
 				[
 					"Granularity",
-					output.granularitySeconds === undefined ? undefined : `${output.granularitySeconds}s`,
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(output.granularitySeconds),
+							(granularitySeconds) => `${granularitySeconds}s`,
+						),
+					),
 				],
 			]
 			if (!output.executed) {

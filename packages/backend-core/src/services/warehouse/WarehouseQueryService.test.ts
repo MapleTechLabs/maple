@@ -757,7 +757,10 @@ describe("WarehouseQueryService org-scoped reads", () => {
 			rawCompiledQuery<Record<string, unknown>, "ingest" | undefined>({
 				sql: "SELECT OrgId FROM traces GROUP BY OrgId",
 				tenantScope: "cross-tenant",
-				...(route === undefined ? undefined : { route }),
+				...Option.match(Option.fromUndefinedOr(route), {
+					onNone: () => undefined,
+					onSome: (route) => ({ route }),
+				}),
 				reason: "test-fixture",
 				justification: "Synthetic SQL asserting executor behaviour, not a product query.",
 			})

@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { AiSessionReadService } from "@maple/backend-observability/ai-sessions/AiSessionReadService"
 import {
 	AiToolErrorsRequest,
@@ -91,8 +91,12 @@ export function registerGetAgentToolsOverviewTool(server: McpToolRegistrar) {
 			const endMs = parseWarehouseDateTime(et)
 			const tool = params.tool
 			// Only a selected tool reports failure groups, so only it has a trend to bucket.
-			const selected =
-				tool === undefined ? undefined : { tool, bucketSeconds: trendBucketSeconds(startMs, endMs) }
+			const selected = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(tool), (tool) => ({
+					tool,
+					bucketSeconds: trendBucketSeconds(startMs, endMs),
+				})),
+			)
 			const selection = agentToolSelection(params, tool)
 			const tenant = yield* CurrentMcpTenant
 			const reads = yield* AiSessionReadService
@@ -131,20 +135,38 @@ export function registerGetAgentToolsOverviewTool(server: McpToolRegistrar) {
 			).pipe(Effect.catchTags(warehouseReadToMcpHandlers("get_agent_tools_overview")))
 
 			yield* Effect.annotateCurrentSpan({
-				...(breakdowns !== undefined && { "result.rowCount": breakdowns.length }),
-				...(errorGroups !== undefined && { "result.errorGroupCount": errorGroups.length }),
+				...Option.match(Option.fromUndefinedOr(breakdowns), {
+					onNone: () => undefined,
+					onSome: (breakdowns) => ({ "result.rowCount": breakdowns.length }),
+				}),
+				...Option.match(Option.fromUndefinedOr(errorGroups), {
+					onNone: () => undefined,
+					onSome: (errorGroups) => ({ "result.errorGroupCount": errorGroups.length }),
+				}),
 			})
 
 			return {
 				timeRange: { start: st, end: et },
 				selection,
-				...(totals.description === undefined ? undefined : { description: totals.description }),
+				...Option.match(Option.fromUndefinedOr(totals.description), {
+					onNone: () => undefined,
+					onSome: (description) => ({ description }),
+				}),
 				firstSeen: totals.firstSeen,
 				lastSeen: totals.lastSeen,
 				current: totals.current,
-				...(totals.previous === undefined ? undefined : { previous: totals.previous }),
-				...(totals.allSessions === undefined ? undefined : { allSessions: totals.allSessions }),
-				...(breakdowns === undefined ? undefined : { tools: breakdowns }),
+				...Option.match(Option.fromUndefinedOr(totals.previous), {
+					onNone: () => undefined,
+					onSome: (previous) => ({ previous }),
+				}),
+				...Option.match(Option.fromUndefinedOr(totals.allSessions), {
+					onNone: () => undefined,
+					onSome: (allSessions) => ({ allSessions }),
+				}),
+				...Option.match(Option.fromUndefinedOr(breakdowns), {
+					onNone: () => undefined,
+					onSome: (breakdowns) => ({ tools: breakdowns }),
+				}),
 				...(selected === undefined || errorGroups === undefined
 					? undefined
 					: {
@@ -175,9 +197,11 @@ export function registerGetAgentToolsOverviewTool(server: McpToolRegistrar) {
 					["Selection", describeSelection(selection)],
 					[
 						"Description",
-						output.description === undefined
-							? undefined
-							: tableCell(output.description, DESCRIPTION_CHARS),
+						Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(output.description), (description) =>
+								tableCell(description, DESCRIPTION_CHARS),
+							),
+						),
 					],
 					["First call", formatSeen(output.firstSeen)],
 					["Last call", formatSeen(output.lastSeen)],

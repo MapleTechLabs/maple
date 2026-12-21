@@ -1,4 +1,4 @@
-import { HttpClientError, HttpClientRequest } from "effect/http"
+import { HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { describe, expect, it } from "vitest"
 import { QueryEngineExecutionError } from "@maple/domain"
 import {
@@ -7,6 +7,7 @@ import {
 	CostConnectionValidationError,
 } from "@maple/domain/http"
 import { UnexpectedErrorTag, displayError, isUnexpectedError } from "./error-messages"
+import { WarehouseQueryError, normalizeWarehouseError } from "../warehouse/effect-utils"
 
 it("displayError", () => {
 	{
@@ -89,5 +90,105 @@ describe("self-describing domain errors", () => {
 		expect(body.message).not.toContain("already attached")
 		expect(body.recovery).toBe("refresh")
 		expect(body.retryable).toBe(false)
+	})
+})
+
+describe("HttpClientError status classification and WarehouseQueryError unwrapping", () => {
+	const req = HttpClientRequest.get("https://api.maple.dev/v2/services")
+	const statusError = (status: number, headers?: Record<string, string>) =>
+		new HttpClientError.HttpClientError({
+			reason: new HttpClientError.StatusCodeError({
+				request: req,
+				response: HttpClientResponse.fromWeb(
+					req,
+					new Response("", headers === undefined ? { status } : { status, headers }),
+				),
+			}),
+		})
+
+	it("classifies HTTP status errors by status code", () => {
+		for (const status of [500, 502, 503, 504]) {
+			expect.soft(displayError(statusError(status)), `HTTP ${status}`).toMatchObject({
+				type: "api_error",
+				retryable: true,
+				recovery: "retry",
+			})
+		}
+
+		expect.soft(displayError(statusError(429, { "retry-after": "30" }))).toMatchObject({
+			type: "rate_limit_error",
+			retryable: true,
+			recovery: "retry",
+			retry_after_seconds: 30,
+		})
+
+		expect.soft(displayError(statusError(401))).toMatchObject({
+			type: "authentication_error",
+			retryable: false,
+			recovery: "reauthenticate",
+		})
+
+		expect.soft(displayError(statusError(403))).toMatchObject({
+			type: "permission_error",
+			retryable: false,
+			recovery: "request_access",
+		})
+
+		expect.soft(displayError(statusError(404))).toMatchObject({
+			type: "not_found_error",
+			retryable: false,
+			recovery: "none",
+		})
+
+		for (const status of [400, 422]) {
+			expect.soft(displayError(statusError(status)), `HTTP ${status}`).toMatchObject({
+				type: "invalid_request_error",
+				retryable: false,
+				recovery: "fix_request",
+			})
+		}
+	})
+
+	it("does not let WarehouseQueryError shadow nested TimeoutError or TransportError", () => {
+		const timeoutCause = new HttpClientError.HttpClientError({
+			reason: new HttpClientError.TransportError({
+				request: req,
+				cause: new DOMException("timed out", "TimeoutError"),
+			}),
+		})
+		const wrappedTimeout = new WarehouseQueryError({
+			operation: "test",
+			message: "timed out",
+			cause: timeoutCause,
+		})
+		expect.soft(displayError(wrappedTimeout)).toMatchObject({
+			_tag: "@maple/web/errors/TimeoutError",
+			retryable: true,
+			recovery: "retry",
+		})
+
+		const normalizedTimeout = normalizeWarehouseError("test", timeoutCause, false)
+		expect.soft(displayError(normalizedTimeout)).toMatchObject({
+			_tag: "@maple/web/errors/TimeoutError",
+			retryable: true,
+			recovery: "retry",
+		})
+
+		const transportCause = new HttpClientError.HttpClientError({
+			reason: new HttpClientError.TransportError({
+				request: req,
+				cause: new TypeError("Failed to fetch"),
+			}),
+		})
+		const wrappedTransport = new WarehouseQueryError({
+			operation: "test",
+			message: "Failed to fetch",
+			cause: transportCause,
+		})
+		expect.soft(displayError(wrappedTransport)).toMatchObject({
+			_tag: "@maple/web/errors/NetworkError",
+			retryable: true,
+			recovery: "retry",
+		})
 	})
 })

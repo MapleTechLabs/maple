@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { ProductEventKind } from "@maple/domain/mcp-outputs"
 import { productEventNames } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
@@ -66,17 +66,34 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 					endTime: et,
 					limit: narrowed ? QUERY_MAX : limit,
 					filters: {
-						...(params.host === undefined ? undefined : { host: params.host }),
-						...(params.page_path === undefined ? undefined : { pagePath: params.page_path }),
-						...(params.referrer_host === undefined
-							? undefined
-							: { referrerHost: params.referrer_host }),
-						...(params.country === undefined ? undefined : { country: params.country }),
-						...(params.utm_source === undefined ? undefined : { utmSource: params.utm_source }),
-						...(params.utm_medium === undefined ? undefined : { utmMedium: params.utm_medium }),
-						...(params.utm_campaign === undefined
-							? undefined
-							: { utmCampaign: params.utm_campaign }),
+						...Option.match(Option.fromUndefinedOr(params.host), {
+							onNone: () => undefined,
+							onSome: (host) => ({ host }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.page_path), {
+							onNone: () => undefined,
+							onSome: (page_path) => ({ pagePath: page_path }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.referrer_host), {
+							onNone: () => undefined,
+							onSome: (referrer_host) => ({ referrerHost: referrer_host }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.country), {
+							onNone: () => undefined,
+							onSome: (country) => ({ country }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.utm_source), {
+							onNone: () => undefined,
+							onSome: (utm_source) => ({ utmSource: utm_source }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.utm_medium), {
+							onNone: () => undefined,
+							onSome: (utm_medium) => ({ utmMedium: utm_medium }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.utm_campaign), {
+							onNone: () => undefined,
+							onSome: (utm_campaign) => ({ utmCampaign: utm_campaign }),
+						}),
 					},
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))
@@ -101,7 +118,10 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 			return {
 				timeRange: { start: st, end: et },
 				events,
-				...(params.kind === undefined ? undefined : { kind: params.kind }),
+				...Option.match(Option.fromUndefinedOr(params.kind), {
+					onNone: () => undefined,
+					onSome: (kind) => ({ kind }),
+				}),
 				narrowed,
 			}
 		}),
