@@ -110,6 +110,33 @@ it("validateRawSql", () => {
 			),
 		)
 		.toBeNull()
+
+	// declared dashboard variables named after SQL keywords do not collide with keyword checks
+	expect
+		.soft(
+			validateRawSql(
+				"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = $settings AND Operation = ${drop}",
+				{ variableNames: ["settings", "drop"] },
+			),
+		)
+		.toBeNull()
+	// real SETTINGS clauses still fail even when a `settings` variable is declared
+	expect
+		.soft(
+			validateRawSql(
+				"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) SETTINGS max_execution_time=3000",
+				{ variableNames: ["settings"] },
+			),
+		)
+		.toContain("SETTINGS is managed by Maple")
+	// undeclared $settings is not substituted away
+	expect
+		.soft(
+			validateRawSql(
+				"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = $settings",
+			),
+		)
+		.toContain("SETTINGS is managed by Maple")
 })
 
 it("withScalarReduction on PromQL", () => {

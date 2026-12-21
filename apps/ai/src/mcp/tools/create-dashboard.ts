@@ -598,7 +598,12 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 					...(portable.sections ? { sections: portable.sections } : undefined),
 					widgets: portable.widgets,
 				},
-				warnings: [...(imported?.warnings ?? []), ...collectDocumentRenderWarnings(portable.widgets)],
+				warnings: [
+					...(imported?.warnings ?? []),
+					...collectDocumentRenderWarnings(portable.widgets, {
+						variableNames: Arr.map(portable.variables ?? [], (v) => v.name),
+					}),
+				],
 			}
 		}),
 		render: ({ draft, warnings }) => ({
@@ -672,7 +677,9 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 							}),
 						}),
 				// Advisory across every creation path, including `dashboard_json`.
-				renderWarnings: collectDocumentRenderWarnings(dashboard.widgets),
+				renderWarnings: collectDocumentRenderWarnings(dashboard.widgets, {
+					variableNames: Arr.map(dashboard.variables ?? [], (v) => v.name),
+				}),
 			}
 		}),
 		render: (output) => {

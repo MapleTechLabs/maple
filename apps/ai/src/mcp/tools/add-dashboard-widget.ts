@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Ref, Schema, Array as Arr } from "effect"
 import {
 	MCP_PANEL_TYPES,
 	MCP_VISUALIZATIONS,
@@ -170,13 +170,6 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 						'{ "panel_type": "table", "sql": "SELECT ..." }',
 					)
 				}
-				const sqlError = validateRawSql(sql)
-				if (sqlError) {
-					return yield* invalid(
-						sqlError,
-						"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-					)
-				}
 				const displayType = display_type ?? panel.rawSqlDisplayType
 				dataSource = buildRawSqlDataSource({
 					visualization: panel.visualization,
@@ -243,16 +236,6 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 					? { ...decodedDisplay, chartId: panel.chartId }
 					: decodedDisplay
 
-			const renderIssues = validateWidgetRenderability({
-				widget: { visualization: panel.visualization, dataSource, display },
-				panelType: panel.panelType,
-			})
-			if (renderIssues.fatal.length > 0) {
-				return yield* invalid(
-					`This widget cannot render as configured (it was NOT saved):\n${formatRenderIssues({ fatal: renderIssues.fatal, warnings: [] })}`,
-				)
-			}
-
 			// Reject clauses the query engine can't honor BEFORE persisting, so a
 			// mis-scoped widget (dropped filter / group-by) can never be saved
 			// silently. Raw-SQL widgets short-circuit (no query-builder warnings).
@@ -267,41 +250,68 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 			const timeRange = time_range_json
 
 			const newId = widget_id ?? generateWidgetId()
+			const renderWarningsRef = yield* Ref.make<ReadonlyArray<string>>([])
 
-			const dashboard = yield* withDashboardMutation(dashboard_id, TOOL, (existingWidgets) =>
-				Effect.gen(function* () {
-					if (Arr.some(existingWidgets, (w) => w.id === newId)) {
-						return yield* invalid(
-							`Widget id "${newId}" already exists on dashboard ${dashboard_id}. To change that widget use update_dashboard_widget widget_id="${newId}" (title, chart_id or patch_json for a partial edit); to add another, pass a different widget_id or omit it.`,
-							undefined,
-							"widget_id",
-						)
-					}
+			const dashboard = yield* withDashboardMutation(
+				dashboard_id,
+				TOOL,
+				(existingWidgets, existingDashboard) =>
+					Effect.gen(function* () {
+						const variableNames = Arr.map(existingDashboard.variables ?? [], (v) => v.name)
+						if (useRawSql) {
+							const sqlError = validateRawSql(sql, { variableNames })
+							if (sqlError !== null) {
+								return yield* invalid(
+									sqlError,
+									"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+								)
+							}
+						}
+						const renderIssues = validateWidgetRenderability({
+							widget: { visualization: panel.visualization, dataSource, display },
+							panelType: panel.panelType,
+							variableNames,
+						})
+						if (renderIssues.fatal.length > 0) {
+							return yield* invalid(
+								`This widget cannot render as configured (it was NOT saved):\n${formatRenderIssues({ fatal: renderIssues.fatal, warnings: [] })}`,
+							)
+						}
+						yield* Ref.set(renderWarningsRef, renderIssues.warnings)
 
-					const layout =
-						explicitLayout ??
-						(() => {
-							// Keyed off the panel type, not the visualization: a gauge
-							// carries an `mcpWidth` override that `"chart"` would lose.
-							const size = defaultSizeForPanelType(panel.panelType)
-							const position = findNextWidgetPosition(existingWidgets, size.w)
-							return { ...position, w: size.w, h: size.h }
-						})()
+						if (Arr.some(existingWidgets, (w) => w.id === newId)) {
+							return yield* invalid(
+								`Widget id "${newId}" already exists on dashboard ${dashboard_id}. To change that widget use update_dashboard_widget widget_id="${newId}" (title, chart_id or patch_json for a partial edit); to add another, pass a different widget_id or omit it.`,
+								undefined,
+								"widget_id",
+							)
+						}
 
-					const widget: DashboardWidget = {
-						id: newId,
-						visualization: panel.visualization,
-						dataSource,
-						display,
-						layout,
-						// Absent unless asked for: the key must not exist at all, so the
-						// widget reads as "follows the dashboard range".
-						...(timeRange ? { timeRange } : undefined),
-					}
+						const layout =
+							explicitLayout ??
+							(() => {
+								// Keyed off the panel type, not the visualization: a gauge
+								// carries an `mcpWidth` override that `"chart"` would lose.
+								const size = defaultSizeForPanelType(panel.panelType)
+								const position = findNextWidgetPosition(existingWidgets, size.w)
+								return { ...position, w: size.w, h: size.h }
+							})()
 
-					return [...existingWidgets, widget]
-				}),
+						const widget: DashboardWidget = {
+							id: newId,
+							visualization: panel.visualization,
+							dataSource,
+							display,
+							layout,
+							// Absent unless asked for: the key must not exist at all, so the
+							// widget reads as "follows the dashboard range".
+							...(timeRange ? { timeRange } : undefined),
+						}
+
+						return [...existingWidgets, widget]
+					}),
 			)
+			const renderWarnings = yield* Ref.get(renderWarningsRef)
 
 			const added = dashboard.widgets.find((w) => w.id === newId)
 
@@ -330,7 +340,7 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 							},
 						}),
 				...(timeRange ? { widgetTimeRange: timeRange } : undefined),
-				renderWarnings: [...renderIssues.warnings],
+				renderWarnings: [...renderWarnings],
 			}
 		}),
 		render: (output) => {

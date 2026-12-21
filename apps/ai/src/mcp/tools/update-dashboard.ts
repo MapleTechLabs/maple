@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Clock, DateTime, Effect, Schema, String as Str } from "effect"
+import { Array as Arr, Clock, DateTime, Effect, Schema, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
 import {
@@ -109,7 +109,9 @@ export function registerUpdateDashboardTool(server: McpToolRegistrar) {
 				replaced: portable !== undefined,
 				// Advisory only. This tool is the full-replacement / restore escape hatch, so a
 				// legacy board carrying an ungrouped pie or a `"GB"` unit must still round-trip.
-				renderWarnings: collectDocumentRenderWarnings(dashboard.widgets),
+				renderWarnings: collectDocumentRenderWarnings(dashboard.widgets, {
+					variableNames: Arr.map(dashboard.variables ?? [], (v) => v.name),
+				}),
 			}
 		}),
 		render: (output) => ({

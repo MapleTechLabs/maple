@@ -324,6 +324,7 @@ export const withDashboardMutation = Effect.fn("McpDashboardMutations.withDashbo
 	tool: string,
 	transform: (
 		existingWidgets: ReadonlyArray<DashboardWidget>,
+		existingDashboard: DashboardDocument,
 	) => Effect.Effect<ReadonlyArray<DashboardWidget>, McpInvalidInputError | McpAuthInvalidError>,
 ) {
 	const tenant = yield* CurrentMcpTenant
@@ -342,7 +343,7 @@ export const withDashboardMutation = Effect.fn("McpDashboardMutations.withDashbo
 	return yield* persistence
 		.mutate(tenant.orgId, tenant.userId, dashboardIdBranded, (existing) =>
 			Effect.gen(function* () {
-				const nextWidgets = yield* transform(existing.widgets)
+				const nextWidgets = yield* transform(existing.widgets, existing)
 				yield* requireRawSqlPermission(tenant.permissions, existing.widgets, nextWidgets)
 				const nowMillis = yield* Clock.currentTimeMillis
 				const now = decodeIsoDateTimeString(DateTime.formatIso(DateTime.makeUnsafe(nowMillis)))
