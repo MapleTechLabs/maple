@@ -11,6 +11,7 @@ import {
 	aiSessionPageQuery,
 	aiSessionPageRanksOnIndex,
 	aiSessionRankQuery,
+	AI_SPAN_ATTRIBUTE_MAX_CHARS,
 	aiSessionSpansQuery,
 	aiSessionSpansRowSchema,
 	aiSessionSummaryQuery,
@@ -521,6 +522,23 @@ it("aiTraceSpansQuery", () => {
 
 		expect.soft(row?.durationMs).toBe(250)
 		expect.soft(row?.spanAttributes).toEqual({ "maple_ai.vendor.id": "llamaindex" })
+	}
+	{
+		// bounds oversized attribute values in SQL while preserving valid JSON for message arrays
+		const sessionSql = compileUnsafe(aiSessionSpansQuery(), spanParams).sql
+		const traceSql = compileUnsafe(aiTraceSpansQuery({ traceIds: [TRACE_ID] }), params).sql
+		const boundPrefix = `mapApply((k, v) -> (k, if(lengthUTF8(v) > ${AI_SPAN_ATTRIBUTE_MAX_CHARS}, `
+		for (const sql of [sessionSql, traceSql]) {
+			expect.soft(sql).toContain(boundPrefix)
+			expect.soft(sql).toContain("JSONExtractArrayRaw(v)")
+			expect.soft(sql).toContain("JSONExtractArrayRaw(v, 'messages')")
+			expect.soft(sql).toContain("arrayLastIndex(")
+			expect.soft(sql).toContain("lengthUTF8(m) > 7500")
+			expect.soft(sql).toContain("JSONType(v, 'completion') = 'String'")
+			expect.soft(sql).toContain("toJSONString(")
+			expect.soft(sql).toContain(`leftUTF8(v, ${AI_SPAN_ATTRIBUTE_MAX_CHARS})`)
+			expect.soft(sql).toContain("), mapFilter(")
+		}
 	}
 })
 

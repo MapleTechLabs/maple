@@ -30,6 +30,7 @@ export {
 	aiSessionsOfTracesQuery,
 	aiResponseSpansQuery,
 	AI_RESPONSE_SPANS_LIMIT,
+	AI_SPAN_ATTRIBUTE_MAX_CHARS,
 	idSearchPattern,
 	type AiSessionDistributionMeasure,
 	type AiSessionFacetType,
