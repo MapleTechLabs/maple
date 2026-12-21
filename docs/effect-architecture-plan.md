@@ -70,6 +70,14 @@ Use `--score` (with optional `--json`, `--limit <n>`, and `--baseline <path>`) t
 - **`review`**: Zero hard violations, moderate advisory pressure (`advisory.score` in `60..84`), at least one high-priority advisory item, or `low` scan confidence (`stoppingRule.canAutoStop` is `false`). Inspect the top ranked reasons against actual source (`--focus` / `--graph writes --search ...`); when `coverage.confidence` is `low`, resolve the coverage gaps as well as confirming remaining advisory items are intentional before stopping without editing.
 - **`stop`**: Zero hard violations, `advisory.score >= 85`, zero high-priority advisory items, and `high` or `medium` scan confidence (`stoppingRule.canAutoStop` is `true`).
 
+**Offenders outside the score**: The score covers Effect service factories and Postgres table writes. Three more rules run beside it and never change the score:
+
+- **Large factories**: a function or Effect of 700+ lines at the top level of a backend package, `apps/api`, `apps/ai`, `apps/alerting` or `apps/pollers` that is not itself a service. HTTP group registrations, data tables and tests are excluded. The report names the service when exactly one uses it.
+- **Optional domain reads**: `Effect.serviceOption` on a domain service. Platform bindings and cluster wakes do not count.
+- **Backend package graph** (`scripts/workspace-layers.test.ts`): declared layers, no cycles, no undeclared or unused `@maple/backend-*` dependency, and `backend-testing` only in `devDependencies` when only tests use it.
+
+The first two are compared with `scripts/lib/effect-coverage-baseline.ts`, which gives a reason per entry. `--check` fails on a new offender, one more optional read, or a factory that grew by more than 25 lines. Improvements are only reported, so lower the entry when convenient. While offenders remain the action is `review`, not `stop`.
+
 **Comparing before and after (`--baseline <path>`)**: Save a snapshot in a private directory with `dir=$(mktemp -d) && bun run audit:effect --score --json > "$dir/before.json"` (a full `--json` report also works), make one focused change, and run `bun run audit:effect --score --baseline "$dir/before.json"`. The comparison returns `improved`, `mixed`, `unchanged`, or `regressed` by checking every axis independently. Any new hard finding fingerprint forces `regressed` even when another finding was fixed, and the diff flags new or swapped cross-domain writers, worsened sprawl, increased unattributed writes, direct dependencies shifted into `Layer.provide` on any service, and new same-domain sibling services added when a hotspot shrinks.
 
 ### Reading the evidence
