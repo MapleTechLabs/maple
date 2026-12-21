@@ -17,10 +17,9 @@ use serde::Serialize;
 use tracing::{debug, warn, Instrument, Span};
 
 use crate::key_store::OnDenied;
+use crate::payload::decode_busy;
 use crate::sources::SourceSignal;
-use crate::{
-    current_time_millis, decode_busy, AppState, IngestKeyType, ResolvedIngestKey, SENTINEL_ORG_ID,
-};
+use crate::{current_time_millis, AppState, IngestKeyType, ResolvedIngestKey, SENTINEL_ORG_ID};
 
 /// Meter `value` units of `feature_id` around a WAL enqueue: gate on the cached
 /// entitlement decision, run `enqueue`, then record the quantity through the
