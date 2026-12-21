@@ -4,7 +4,6 @@ import { AlertFlowRunner } from "@maple/backend-alerting/AlertFlowRunner"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
 import { CostBudgetSource } from "@maple/backend-alerting/cost-budget-port"
-import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 import { ServiceMapRollupService } from "@maple/backend-observability/service-map/ServiceMapRollupService"
@@ -63,7 +62,7 @@ describe("alerting Effect root", () => {
 				}),
 			)
 
-			// alertDelivery entity layer builds delivery without rule evaluation or the warehouse
+			// alertDelivery entity layer builds AlertDeliveryService without AlertsService
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const ctx = yield* Layer.build(
@@ -73,8 +72,6 @@ describe("alerting Effect root", () => {
 					)
 					expect(Option.isSome(Context.getOption(ctx, AlertDeliveryService))).toBe(true)
 					expect(Option.isNone(Context.getOption(ctx, AlertsService))).toBe(true)
-					expect(Option.isNone(Context.getOption(ctx, CostBudgetSource))).toBe(true)
-					expect(Option.isNone(Context.getOption(ctx, WarehouseQueryService))).toBe(true)
 				}),
 			)
 

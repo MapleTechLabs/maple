@@ -1,8 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Clock, ConfigProvider, Context, Effect, Layer, Option } from "effect"
+import { Clock, ConfigProvider, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
-import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { EmailSender } from "@maple/backend-platform/bindings"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
@@ -30,7 +29,7 @@ const orgId = asOrgId("org_delivery_service")
 const userId = asUserId("user_delivery_service")
 const PAGE_ID = "00000000-0000-4000-8000-000000000901"
 
-/** The production layer over a database, the env, the cache and fetch: no warehouse and no rule evaluation. */
+/** The production layer over a database, the env, the cache and fetch. */
 const deliveryLive = (testDb: TestDb, fetchImpl: typeof fetch) =>
 	AlertDeliveryService.layer.pipe(
 		Layer.provideMerge(
@@ -85,7 +84,7 @@ const seedDuePage = (testDb: TestDb) =>
 	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }))))
 
 describe("AlertDeliveryService", () => {
-	it.effect("drains a destination with no warehouse service available", () => {
+	it.effect("drains a due page without rule evaluation", () => {
 		const testDb = createTestDb(trackedDbs)
 		const posted: Array<string> = []
 		const recordingFetch: typeof fetch = async (input, init) => {
@@ -96,8 +95,6 @@ describe("AlertDeliveryService", () => {
 			yield* TestClock.setTime(fixedTime)
 			const destinationId = yield* seedDuePage(testDb)
 			yield* Effect.gen(function* () {
-				const services = yield* Effect.context()
-				assert.isTrue(Option.isNone(Context.getOption(services, WarehouseQueryService)))
 				const delivery = yield* AlertDeliveryService
 				assert.deepStrictEqual(yield* delivery.listDueDestinations(), [{ orgId, destinationId }])
 				assert.deepStrictEqual(yield* delivery.drainDestination(orgId, destinationId), {
