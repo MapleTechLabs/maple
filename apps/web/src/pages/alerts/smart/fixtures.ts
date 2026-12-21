@@ -1,5 +1,6 @@
 /** The Smart Alerts page on fixture data, for its tests and lab entry: no API. */
 import type { AlertDestinationDocument } from "@maple/domain/http"
+import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import type {
 	V2SmartAlertsSettings,
 	V2SmartAlertsSettingsParams,
@@ -14,6 +15,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { AlertIncidentRows } from "../../../queries/overview"
 import { WatchEscalationDestinations } from "../../../queries/settings-automation"
 import {
 	GetSmartAlertsShadow,
@@ -48,6 +50,8 @@ export type SmartAlertsAnswers = Readonly<{
 	destinations: ReadonlyArray<AlertDestinationDocument> | "unavailable" | null
 	/** The session's grants; every permission without. */
 	grants?: ReadonlyArray<Policy.Permission> | undefined
+	/** Open or recent incidents from the live collection. */
+	incidents?: ReadonlyArray<AlertIncidentRow> | undefined
 	/** What a save answers; without one the API stores the lists and answers them back. */
 	save?: Answer<V2SmartAlertsSettings> | undefined
 }>
@@ -78,6 +82,7 @@ const fixtureData = (answers: SmartAlertsAnswers) =>
 			)
 		}),
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
+		AlertIncidentRows.toLayer(() => Stream.make({ _tag: "Rows" as const, rows: answers.incidents ?? [] })),
 		RefreshSmartAlerts.toLayer(() => Effect.void),
 		SaveSmartAlertsSettings.toLayer(({ params }) =>
 			(answers.save === undefined ? stored(params, null) : orNever(answers.save)).pipe(

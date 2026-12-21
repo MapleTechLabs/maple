@@ -3,6 +3,7 @@ import {
 	V2SmartAlertsSettings,
 	V2SmartAlertsSettingsParams,
 	V2SmartAlertsShadow,
+	V2SmartAlertsShadowDecision,
 } from "@maple/domain/http/v2"
 import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import { Command, Query } from "effect/ui"
@@ -50,6 +51,28 @@ export class ListSmartAlertsDecisionsPage extends Query.Service<ListSmartAlertsD
 	},
 ) {
 	static readonly layer = this.toLayer(({ decision, cursor }) => listShadowDecisions(decision, cursor))
+}
+
+/** Decisions for one service inside an incident's time window, newest first. */
+export class ListIncidentSmartAlertDecisions extends Query.Service<ListIncidentSmartAlertDecisions>()(
+	"maple/ListIncidentSmartAlertDecisions",
+	{
+		args: {
+			orgId: Schema.String,
+			service: Schema.String,
+			since: Schema.String,
+			until: Schema.String,
+			version: Schema.String,
+		},
+		success: Schema.Array(V2SmartAlertsShadowDecision),
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [SmartAlertsTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ service, since, until }) =>
+		Effect.map(listShadowDecisions(null, null, { service, since, until, limit: 50 }), (page) => page.data),
+	)
 }
 
 /** The destinations Smart Alerts notifies for pages and for warnings. */

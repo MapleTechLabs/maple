@@ -7,6 +7,7 @@ import type {
 import { SMART_ALERTS_MAX_DESTINATIONS } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
+import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -60,7 +61,7 @@ const entered = (search: typeof SmartAlertsSearch.Type = {}, seed: SmartAlertsSe
 			seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW, ...seed }),
 			smartAlertsFixtureProps(ORG, search),
 		),
-		(s) => s.keepPending("settings").keepPending("destinations"),
+		(s) => s.keepPending("settings").keepPending("destinations").keepPending("incidents"),
 	)
 
 type Scene = Effect.Success<ReturnType<typeof entered>>
@@ -73,10 +74,11 @@ const given = (
 	nextCursor: string | null = null,
 ) => {
 	s.loaded("status", shadow)
+	s.expectMount(DrawDitherField())
 	s.loaded("pages", pageArgs(), decisionPage(rows, nextCursor))
 }
 
-const table = HtmlLocator.role("table", { name: "Smart Alerts decisions" })
+const table = HtmlLocator.role("table", { name: "Maple AI Alerts decisions" })
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
@@ -168,7 +170,7 @@ it("smart alerts", async () => {
 					SmartAlertsMessage.ReadClock({ nowMs: SMART_ALERTS_NOW }),
 				)
 				s.keepPending("status").keepPending("pages")
-				s.keepPending("settings").keepPending("destinations")
+				s.keepPending("settings").keepPending("destinations").keepPending("incidents")
 				s.send(SmartAlertsMessage.TickedLive({ nowMs: SMART_ALERTS_NOW + 60_000 })).expectExact(
 					RefreshSmartAlerts.make({}),
 				)
@@ -189,7 +191,7 @@ it("smart alerts", async () => {
 					smartAlertsFixtureProps(ORG, { decision: "held" }),
 				)
 				filtered.keepPending("status").keepPending("pages")
-				filtered.keepPending("settings").keepPending("destinations")
+				filtered.keepPending("settings").keepPending("destinations").keepPending("incidents")
 				expect(
 					Option.getOrUndefined(Arr.findFirst(filtered.queryInfo, (info) => info.name === "pages"))
 						?.args,
@@ -223,6 +225,7 @@ const configured = (
 		given(s, shadowScoring(ALL), ROWS)
 		s.loaded("settings", options.settings ?? SMART_ALERTS_SETTINGS)
 		s.loaded("destinations", { _tag: "Rows", rows: options.destinations ?? SMART_ALERTS_DESTINATIONS })
+		s.loaded("incidents", { _tag: "Rows", rows: [] })
 		if (options.grants !== undefined) s.loaded("grants", options.grants)
 		return s
 	})
@@ -231,7 +234,7 @@ const list = (name: string) => HtmlLocator.role("region", { name })
 /** A destination picked in a row's "Add destination" menu. */
 const pick = (s: Scene, row: SettingsRow, destination: AlertDestinationDocument) =>
 	s.childEmit(Menu, addMenuIdOf(row), MenuEvents.SelectedItem({ value: destination.id }))
-const savedToast = toast("success", "Smart Alerts destinations saved")
+const savedToast = toast("success", "Maple AI Alerts destinations saved")
 const NOTHING_SENT = Locator.text("No destination set. Decisions are recorded and nothing is sent.")
 
 describe("smart alerts destinations", () => {
@@ -283,6 +286,7 @@ describe("smart alerts destinations", () => {
 					given(waiting, shadowScoring(ALL), ROWS)
 					waiting.loaded("settings", SMART_ALERTS_SETTINGS)
 					waiting.loaded("destinations", { _tag: "Rows", rows: SMART_ALERTS_DESTINATIONS })
+					waiting.loaded("incidents", { _tag: "Rows", rows: [] })
 					waiting.keepPending("grants")
 					waiting.expect(button(/^Stop sending/)).toHaveCount(0)
 					waiting.expect(Locator.text(Policy.denialFor("alerts:manage").message)).toHaveCount(0)
@@ -295,6 +299,7 @@ describe("smart alerts destinations", () => {
 					given(unread, shadowScoring(ALL), ROWS)
 					unread.loaded("settings", SMART_ALERTS_SETTINGS)
 					unread.loaded("destinations", { _tag: "Rows", rows: SMART_ALERTS_DESTINATIONS })
+					unread.loaded("incidents", { _tag: "Rows", rows: [] })
 					unread.loaded("grants", null)
 					unread.expect(button("Stop sending pages to #incidents")).toExist()
 					unread.expect(Locator.text(Policy.denialFor("alerts:manage").message)).toHaveCount(0)
@@ -348,6 +353,7 @@ describe("smart alerts destinations", () => {
 					)
 					given(s, shadowScoring(ALL), ROWS)
 					s.loaded("destinations", { _tag: "Rows", rows: many })
+					s.loaded("incidents", { _tag: "Rows", rows: [] })
 					s.loaded("settings", {
 						...SMART_ALERTS_NO_SETTINGS,
 						page_destination_ids: Arr.map(

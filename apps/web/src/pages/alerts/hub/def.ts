@@ -36,6 +36,7 @@ import {
 } from "../../../queries/alerts-hub"
 import { ListOrgMembers } from "../../../queries/oncall"
 import { ListAlertFlows } from "../../../queries/alert-flows"
+import { GetSmartAlertsShadow, ReadSmartAlertsSettings } from "../../../queries/smart-alerts"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { HubMessage as Msg, UptimeKindFilter, UptimeStatusFilter } from "./messages"
@@ -245,6 +246,20 @@ export const HubDef = Html.component({
 		flows: {
 			query: ListAlertFlows,
 			args: ({ props }) => (props.context.hasAlertFlows ? byOrg(props) : undefined),
+		},
+		smartAlertsStatus: {
+			query: GetSmartAlertsShadow,
+			args: ({ props }) =>
+				props.context.hasSmartAlerts === true && (props.tab === "inbox" || props.tab === "rules")
+					? byOrg(props)
+					: undefined,
+		},
+		smartAlertsSettings: {
+			query: ReadSmartAlertsSettings,
+			args: ({ props }) =>
+				props.context.hasSmartAlerts === true && (props.tab === "inbox" || props.tab === "rules")
+					? byOrg(props)
+					: undefined,
 		},
 		windows: {
 			query: ListMaintenanceWindows,

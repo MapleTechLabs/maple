@@ -183,7 +183,7 @@ const alertsItem: NavItem = {
 			href: "/alerts/rules",
 			icon: "ChartLineIcon",
 			paletteTitle: "Alert rules",
-			alsoActive: ["/alerts/create"],
+			alsoActive: ["/alerts/create", "/alerts/smart"],
 			startsGroup: true,
 		},
 		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime checks" },
@@ -222,22 +222,21 @@ const flowsSubItem: NavSubItem = {
 	badge: "Beta",
 }
 
-const smartAlertsSubItem: NavSubItem = {
-	title: "Smart Alerts",
+const mapleAiAlertsView = {
+	title: "Maple AI Alerts",
 	href: "/alerts/smart",
-	icon: "RadarIcon",
-	badge: "Beta",
-}
+	paletteTitle: "Maple AI Alerts",
+	paletteIcon: "SquareSparkleIcon",
+} as const
 
-/** The Alerts row; after Rules, `alertFlows` adds Flows and `smartAlertsShadow` Smart Alerts. */
+/** The Alerts row; `alertFlows` adds Flows after Rules, and `smartAlertsShadow` wires Maple AI Alerts under Rules. */
 const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlertsShadow">): NavItem => ({
 	...alertsItem,
 	subItems: Arr.flatMap(alertsItem.subItems ?? [], (sub) =>
 		sub.href === "/alerts/rules"
 			? [
-					sub,
+					flags.smartAlertsShadow === true ? { ...sub, views: [mapleAiAlertsView] } : sub,
 					...(flags.alertFlows ? [flowsSubItem] : []),
-					...(flags.smartAlertsShadow === true ? [smartAlertsSubItem] : []),
 				]
 			: [sub],
 	),

@@ -11,6 +11,7 @@ import { ANOMALY_CHART_TOKENS } from "../../../kit/AnomalyEvidence"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { ruleHref } from "../../../kit/alert-links"
 import { flowHref } from "../model/flows/data"
+import { smartAlertsHref } from "../model/smart/data"
 import { type IncidentView, incidentViewOf, patchedRows, type RowPatch } from "./derive"
 
 /** The rule chart's tokens and the anomaly chart's, which an anomaly rule's incident draws instead. */
@@ -146,10 +147,12 @@ export const breadcrumbsOf = ($: StateInputs): ReadonlyArray<BreadcrumbEntry> =>
 		],
 		onSome: ({ incident, rule, flow }) => [
 			{ label: "Alerts", href: "/alerts" },
-			// A flow's incident is named after the flow; once its rollout is withdrawn, the rule's.
-			flow === null || !$.props.context.hasAlertFlows
-				? { label: rule?.name ?? incident.ruleName, href: ruleHref(incident.ruleId) }
-				: { label: incident.ruleName, href: flowHref(flow.id) },
+			incident.signalType === "smart_alert"
+				? { label: "Maple AI Alerts", href: smartAlertsHref() }
+				: // A flow's incident is named after the flow; once its rollout is withdrawn, the rule's.
+					flow === null || !$.props.context.hasAlertFlows
+					? { label: rule?.name ?? incident.ruleName, href: ruleHref(incident.ruleId) }
+					: { label: incident.ruleName, href: flowHref(flow.id) },
 			{ label: "Incident" },
 		],
 	})

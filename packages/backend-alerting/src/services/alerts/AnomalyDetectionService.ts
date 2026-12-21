@@ -26,6 +26,7 @@ import {
 	AnomalyIncidents,
 	OrgClickHouseSettings,
 	OrgIngestKeys,
+	SmartAlertsShadowState,
 } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { EdgeCacheService } from "@maple/cache"
@@ -544,7 +545,14 @@ const make: Effect.Effect<
 			),
 		)
 		const mustProcess = new Set<OrgId>(Arr.map(openIncidentRows, (r) => decodeOrgIdSync(r.orgId)))
-		const candidates = new Set<OrgId>([...knownOrgs, ...mustProcess])
+		// Orgs running Maple AI Alerts replace legacy statistical anomaly detection.
+		const smartAlertRows = yield* dbExecute((db) =>
+			db.run(PG.from(SmartAlertsShadowState).select("orgId").distinct()),
+		)
+		const smartAlertOrgs = new Set<OrgId>(Arr.map(smartAlertRows, (r) => decodeOrgIdSync(r.orgId)))
+		const candidates = new Set<OrgId>(
+			Arr.filter([...knownOrgs, ...mustProcess], (org) => !smartAlertOrgs.has(org)),
+		)
 
 		const activeOrgs = yield* resolveActiveOrgs([...candidates], nowMs)
 		const orgsToProcess = Arr.filter(

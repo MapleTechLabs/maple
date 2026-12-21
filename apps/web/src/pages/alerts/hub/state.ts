@@ -5,6 +5,8 @@ import type {
 	V2AlertSilence,
 	V2EscalationChain,
 	V2OnCallSchedule,
+	V2SmartAlertsSettings,
+	V2SmartAlertsShadow,
 	V2UptimeMonitor,
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
@@ -110,6 +112,10 @@ export type HubState = Readonly<
 		windows: Read<ReadonlyArray<V2AlertMaintenanceWindow>>
 		/** The org's alert flows (`alertFlows` rollout); `null` until read, none route outside it. */
 		routingFlows: RoutingFlows | null
+		/** The org has Maple AI Alerts enabled (`smartAlertsShadow` rollout and `telemetry:read`). */
+		hasSmartAlerts: boolean
+		smartAlertsStatus: Read<V2SmartAlertsShadow>
+		smartAlertsSettings: Read<V2SmartAlertsSettings>
 		nowMs: number
 	}
 >
@@ -193,6 +199,9 @@ export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): 
 		silences: readOf(queries.silences),
 		windows: readOf(queries.windows),
 		routingFlows,
+		hasSmartAlerts: props.context.hasSmartAlerts === true,
+		smartAlertsStatus: readOf(queries.smartAlertsStatus),
+		smartAlertsSettings: readOf(queries.smartAlertsSettings),
 		nowMs: model.nowMs ?? 0,
 	}
 }

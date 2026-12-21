@@ -2,7 +2,13 @@ import { assert, describe, it } from "@effect/vitest"
 import { Clock, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertDestinations, OrgErasures, SmartAlertsShadowDecisions } from "@maple/db/tables"
+import {
+	AlertDestinations,
+	AlertIncidents,
+	AlertRules,
+	OrgErasures,
+	SmartAlertsShadowDecisions,
+} from "@maple/db/tables"
 import { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -11,6 +17,7 @@ import {
 	SmartAlertsShadowService,
 	type SmartAlertsShadowReport,
 } from "./SmartAlertsShadowService"
+import { SMART_ALERT_AUTO_RESOLVE_QUIET_MS } from "./smart-alerts-incidents"
 
 const freshDb = useFreshTestDb()
 
@@ -356,6 +363,117 @@ describe("SmartAlertsShadowService", () => {
 					pageDestinationIds: [PAGER],
 					warningDestinationIds: [],
 				})
+			}),
+		),
+	)
+
+	it.effect("opens, escalates, and auto-resolves real alert incidents and syncs rule destinations", () =>
+		provide(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				const service = yield* SmartAlertsShadowService
+				const database = yield* Database
+				yield* addDestination(ORG, PAGER)
+				yield* addDestination(ORG, CHANNEL)
+				yield* service.saveSettings(ORG, USER, {
+					pageDestinationIds: [PAGER],
+					warningDestinationIds: [CHANNEL],
+				})
+
+				// Backing smart_alert rule is created with synced tier destinations.
+				const rules = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertRules)
+							.select()
+							.where(($) => [$.orgId.eq(ORG), $.signalType.eq("smart_alert")]),
+					),
+				)
+				assert.strictEqual(rules.length, 1)
+				assert.strictEqual(rules[0]?.name, "Maple AI Alerts")
+
+				// A warn decision opens a warning incident; a later page escalates it to critical.
+				yield* service.recordReport(
+					ORG,
+					report({
+						through: NOW - 120,
+						events: [
+							{
+								minute: NOW - 180,
+								decision: "warn",
+								service: "checkout-api",
+								reason: "latency_spike",
+							},
+						],
+					}),
+				)
+				const afterWarn = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidents)
+							.select()
+							.where(($) => [$.orgId.eq(ORG), $.signalType.eq("smart_alert")]),
+					),
+				)
+				assert.strictEqual(afterWarn.length, 1)
+				assert.strictEqual(afterWarn[0]?.severity, "warning")
+				assert.strictEqual(afterWarn[0]?.status, "open")
+				assert.strictEqual(afterWarn[0]?.groupKey, "checkout-api")
+
+				yield* service.recordReport(
+					ORG,
+					report({
+						through: NOW - 60,
+						events: [
+							{
+								minute: NOW - 120,
+								decision: "page",
+								service: "checkout-api",
+								reason: "severe_errors",
+							},
+						],
+					}),
+				)
+				const afterPage = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidents)
+							.select()
+							.where(($) => [$.orgId.eq(ORG), $.signalType.eq("smart_alert")]),
+					),
+				)
+				assert.strictEqual(afterPage.length, 1)
+				assert.strictEqual(afterPage[0]?.severity, "critical")
+				assert.strictEqual(afterPage[0]?.peakSeverity, "critical")
+
+				// Service and time-window filters work on listDecisions.
+				const filtered = yield* service.listDecisions(ORG, {
+					limit: 10,
+					offset: 0,
+					service: "checkout-api",
+					sinceMs: (NOW - 120) * 1000,
+					untilMs: (NOW - 120) * 1000,
+				})
+				assert.deepStrictEqual(
+					Arr.map(filtered, (d) => d.decision),
+					["page"],
+				)
+
+				// Quiet scoring past SMART_ALERT_AUTO_RESOLVE_QUIET_MS auto-resolves the open incident.
+				const quietLater = NOW + SMART_ALERT_AUTO_RESOLVE_QUIET_MS / 1000
+				yield* TestClock.setTime(quietLater * 1000)
+				yield* service.recordReport(
+					ORG,
+					report({
+						through: quietLater,
+						events: [],
+					}),
+				)
+				const afterQuiet = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidents)
+							.select()
+							.where(($) => [$.orgId.eq(ORG), $.signalType.eq("smart_alert")]),
+					),
+				)
+				assert.strictEqual(afterQuiet[0]?.status, "resolved")
 			}),
 		),
 	)

@@ -45,6 +45,8 @@ export const NativePageContext = Schema.Struct({
 	hasSecurityAudit: Schema.Boolean,
 	/** The org is in the `alertFlows` rollout: rule pages show the flow that routes a rule. */
 	hasAlertFlows: Schema.Boolean,
+	/** The org has Maple AI Alerts enabled (`smartAlertsShadow` rollout and `telemetry:read`). */
+	hasSmartAlerts: Schema.optionalKey(Schema.Boolean),
 	canReadDeployments: Schema.optionalKey(Schema.Boolean),
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
 	/** Whether ingest takes the org's profiles: the Profiles tab's empty state says which case applies. */
@@ -107,6 +109,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	hasSecurityPosture: context.hasSecurityPosture ?? false,
 	hasSecurityAudit: context.hasSecurityAudit ?? false,
 	hasAlertFlows: context.hasAlertFlows ?? false,
+	hasSmartAlerts: context.hasSmartAlerts ?? false,
 	aiCardGate: context.aiCardGate ?? null,
 	profilesAccess: context.profilesAccess ?? "unknown",
 	requiresSession: isClerkAuthEnabled,
@@ -123,6 +126,7 @@ export const fixtureNativeContext = (fields: {
 	readonly hasSecurityPosture?: boolean
 	readonly hasSecurityAudit?: boolean
 	readonly hasAlertFlows?: boolean
+	readonly hasSmartAlerts?: boolean
 	readonly profilesAccess?: ProfilesAccess
 }): NativePageContext => ({
 	orgId: OrgId.make(fields.orgId),
@@ -134,6 +138,7 @@ export const fixtureNativeContext = (fields: {
 	hasSecurityPosture: fields.hasSecurityPosture ?? false,
 	hasSecurityAudit: fields.hasSecurityAudit ?? false,
 	hasAlertFlows: fields.hasAlertFlows ?? false,
+	hasSmartAlerts: fields.hasSmartAlerts ?? false,
 	aiCardGate: null,
 	profilesAccess: fields.profilesAccess ?? "unknown",
 	requiresSession: fields.requiresSession ?? false,

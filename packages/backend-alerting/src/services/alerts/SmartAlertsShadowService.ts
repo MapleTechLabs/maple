@@ -25,6 +25,7 @@ import {
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { AlertingClusterWake } from "@maple/backend-platform/cluster-wake"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
+import { syncReportIncidents, syncSmartAlertRuleDestinations } from "./smart-alerts-incidents"
 
 /** How long a stored decision is kept, counted from the minute it is about. */
 export const SMART_ALERTS_SHADOW_RETENTION_MS = Duration.toMillis(Duration.days(30))
@@ -116,6 +117,9 @@ export interface SmartAlertsShadowServiceApi {
 			readonly limit: number
 			readonly offset: number
 			readonly decision?: SmartAlertsShadowDecisionKind | undefined
+			readonly service?: string | undefined
+			readonly sinceMs?: number | undefined
+			readonly untilMs?: number | undefined
 		},
 	) => Effect.Effect<ReadonlyArray<SmartAlertsShadowDecision>, SmartAlertsShadowPersistenceError>
 	/** The saved destinations that still exist; an org that never saved has none. */
@@ -270,6 +274,7 @@ export class SmartAlertsShadowService extends Context.Service<
 				)
 				return { stored: 0 }
 			}
+			yield* dbExecute((db) => syncReportIncidents(db, orgId, report.through, report.events, now))
 			if (inserted.length > 0) {
 				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
 				if (Option.isSome(alertingWake)) {
@@ -342,11 +347,17 @@ export class SmartAlertsShadowService extends Context.Service<
 				readonly limit: number
 				readonly offset: number
 				readonly decision?: SmartAlertsShadowDecisionKind | undefined
+				readonly service?: string | undefined
+				readonly sinceMs?: number | undefined
+				readonly untilMs?: number | undefined
 			},
 		) {
 			yield* Effect.annotateCurrentSpan({ orgId })
 			const oldest = yield* oldestKeptMinute
 			const decision = Option.fromUndefinedOr(page.decision)
+			const service = Option.fromUndefinedOr(page.service)
+			const sinceMs = Option.fromUndefinedOr(page.sinceMs)
+			const untilMs = Option.fromUndefinedOr(page.untilMs)
 			const rows = yield* dbExecute((db) =>
 				db.run(
 					PG.from(SmartAlertsShadowDecisions)
@@ -355,6 +366,9 @@ export class SmartAlertsShadowService extends Context.Service<
 							$.orgId.eq(orgId),
 							$.minute.gte(oldest),
 							Option.getOrUndefined(Option.map(decision, (kind) => $.decision.eq(kind))),
+							Option.getOrUndefined(Option.map(service, (name) => $.service.eq(name))),
+							Option.getOrUndefined(Option.map(sinceMs, (ms) => $.minute.gte(ms))),
+							Option.getOrUndefined(Option.map(untilMs, (ms) => $.minute.lte(ms))),
 						])
 						.orderBy(
 							["minute", "desc"],
@@ -459,6 +473,12 @@ export class SmartAlertsShadowService extends Context.Service<
 						.values({ orgId, ...saved })
 						.onConflictDoUpdate({ target: ["orgId"], set: () => saved }),
 				),
+			)
+			yield* dbExecute((db) =>
+				syncSmartAlertRuleDestinations(db, orgId, userId, now, {
+					pageDestinationIds,
+					warningDestinationIds,
+				}),
 			)
 			return {
 				pageDestinationIds,

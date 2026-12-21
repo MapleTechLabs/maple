@@ -61,20 +61,25 @@ export const inboxTab = <M>(
 	acknowledge: InboxAcknowledge<M>,
 	/** The keyboard-focused open incident, when the page has one. */
 	focusedId: string | null = null,
+	/** When Maple AI Alerts is active, legacy anomaly rules and the synthetic backing rule stay out of blind spots. */
+	hasSmartAlerts = false,
 ) => {
 	const { rules, incidents, openIncidents, derivedByRuleId, statesByRule, timelineRange } = data
+	const visibleRules = hasSmartAlerts
+		? Arr.filter(rules, (r) => r.signalType !== "anomaly" && r.signalType !== "smart_alert")
+		: Arr.filter(rules, (r) => r.signalType !== "smart_alert")
 	const now = timelineRange.max
 	const sorted = inboxOrder(openIncidents)
-	const spots = deriveBlindSpots(rules, derivedByRuleId)
+	const spots = deriveBlindSpots(visibleRules, derivedByRuleId)
 	const lanes = fireLanes(incidents, timelineRange)
 	const held = Arr.filter(sorted, (i) => i.holdReason !== null).length
 	const acknowledged = Arr.filter(sorted, (i) => i.holdReason === null && isAcknowledged(i)).length
 	const firing = Num.subtract(Num.subtract(sorted.length, held), acknowledged)
 	const enabledRuleIds = Arr.map(
-		Arr.filter(rules, (r) => r.enabled),
+		Arr.filter(visibleRules, (r) => r.enabled),
 		(r) => r.id,
 	)
-	const disabled = Num.subtract(rules.length, enabledRuleIds.length)
+	const disabled = Num.subtract(visibleRules.length, enabledRuleIds.length)
 	const isQuiet = sorted.length === 0
 
 	const summary = Arr.join(
@@ -201,6 +206,12 @@ const openIncidentRow = <M>(
 				isHeld
 					? Badge(h, { variant: "meta" }).children("Held")
 					: AlertSeverityBadge(h, incident.severity),
+				incident.signalType === "smart_alert"
+					? Badge(h, { variant: "outline", size: "sm", className: "shrink-0 gap-1" }).children(
+							Icon(h, "SparkleStarIcon", { size: 11, className: "text-primary" }),
+							"Maple AI",
+						)
+					: [],
 				RowLink(h, { href: incidentHref(incident.id), className: "min-w-0 truncate font-medium" })
 					.attr("title", incidentTitle(incident))
 					.children(isHeld ? `${incident.ruleName}: waiting on data` : incidentTitle(incident)),

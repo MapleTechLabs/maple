@@ -25,6 +25,7 @@ export const ruleReadFamilies = (
 		case "slo_burn_rate":
 		case "audit":
 		case "cost_budget":
+		case "smart_alert":
 			return []
 		case "builder_query": {
 			const source = rule.queryBuilderDraft?.dataSource

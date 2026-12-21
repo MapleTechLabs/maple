@@ -418,7 +418,11 @@ export function buildIncidentTimeline(input: {
 					? `SLO burning its error budget at ${formatSignalValue(incident.signalType, incident.threshold)} or more`
 					: incident.signalType === "anomaly"
 						? "Maple detected an anomaly"
-						: `${signalTitle(incident.signalType)} ${conditionPhrase(incident)}`
+						: incident.signalType === "smart_alert"
+							? incident.severity === "critical"
+								? "Maple AI Alerts paged"
+								: "Maple AI Alerts warned"
+							: `${signalTitle(incident.signalType)} ${conditionPhrase(incident)}`
 
 	const opened: IncidentTimelineEntry = {
 		key: "opened",
@@ -480,18 +484,21 @@ export function buildIncidentTimeline(input: {
 					: input.renotifyIntervalMinutes != null
 						? `reminders every ${input.renotifyIntervalMinutes}m while open`
 						: null
+		const isSmartAlert = incident.signalType === "smart_alert"
 		events.push({
 			key: "breaching",
 			at: Date.parse(incident.lastTriggeredAt),
-			tone: isBudget ? "warn" : "crit",
+			tone: isBudget ? "warn" : incident.severity === "critical" ? "crit" : "warn",
 			pending: true,
-			title: isBudget ? "Budget still spent" : "Still breaching",
+			title: isBudget ? "Budget still spent" : isSmartAlert ? "Still active" : "Still breaching",
 			detail: Arr.join(
 				Arr.filter(
 					[
 						isBudget
 							? budgetUsedLabel(incident.lastObservedValue)
-							: `Last value ${formatSignalValue(incident.signalType, incident.lastObservedValue)}`,
+							: isSmartAlert
+								? "Monitoring baseline continuously"
+								: `Last value ${formatSignalValue(incident.signalType, incident.lastObservedValue)}`,
 						reminder,
 					],
 					(part) => part != null,

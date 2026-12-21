@@ -64,7 +64,7 @@ export type SettingsState =
 const ROW_COPY = {
 	pages: {
 		title: "Pages",
-		help: "When Smart Alerts pages for a service, and for each update on that page.",
+		help: "When Maple AI Alerts pages for a service, and for each update on that page.",
 		noun: "pages",
 		empty: "No destination. Pages are recorded and not sent.",
 	},
@@ -253,12 +253,11 @@ const DestinationList = (h: H, form: SettingsForm, row: SettingsRow) => {
 }
 
 const FormRow = (h: H, form: SettingsForm, row: SettingsRow) =>
-	h.div
+	VStack(h, { gap: "2.5", className: "min-w-0 p-4" })
 		.key(row)
-		.class("grid gap-x-8 gap-y-3 p-4 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]")
 		.children(
 			h.div
-				.class("space-y-1")
+				.class("space-y-0.5")
 				.children(
 					Heading(h, { level: 3, variant: "subsection" }).children(ROW_COPY[row].title),
 					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(ROW_COPY[row].help),
@@ -297,8 +296,8 @@ const NoDestinations = (h: H, form: SettingsForm) =>
 				Heading(h, { level: 3, variant: "subsection" }).children("No destinations yet"),
 				Typography(h, { size: "sm", tone: "muted", as: "p", className: "font-prose" }).children(
 					form.access === "read"
-						? "Smart Alerts sends to the destinations your alert rules use, and none exist yet."
-						: "Smart Alerts sends to the destinations your alert rules use. Add a chat channel, PagerDuty service, webhook or email first, then choose it here.",
+						? "Maple AI Alerts sends to the destinations your alert rules use, and none exist yet."
+						: "Maple AI Alerts sends to the destinations your alert rules use. Add a chat channel, PagerDuty service, webhook or email first, then choose it here.",
 				),
 			),
 		form.access !== "read" &&
@@ -309,9 +308,11 @@ const Ready = (h: H, form: SettingsForm) => {
 	const isOrgEmpty = form.destinations.length === 0 && isDraftEmpty(form.draft)
 	return [
 		Panel(h, { divided: true }).children(
-			...(isOrgEmpty
-				? [NoDestinations(h, form)]
-				: Arr.map(SETTINGS_ROWS, (row) => FormRow(h, form, row))),
+			isOrgEmpty
+				? NoDestinations(h, form)
+				: h.div
+						.class("grid grid-cols-1 divide-y divide-border-subtle md:grid-cols-2 md:divide-x md:divide-y-0")
+						.children(Arr.map(SETTINGS_ROWS, (row) => FormRow(h, form, row))),
 			// Also under the empty state: removing the last, deleted destination leaves an edit to save.
 			(form.isDirty || form.isSaving || form.saveError !== null) && Footer(h, form),
 		),
@@ -371,7 +372,7 @@ export const Notifications = (h: H, state: SettingsState) =>
 		{
 			id: NOTIFICATIONS_HEADING_ID,
 			title: "Notifications",
-			description: ["Where Smart Alerts sends what it decides. A destination can be in both lists."],
+			description: ["Where Maple AI Alerts sends what it decides. A destination can be in both lists."],
 			framed: false,
 		},
 		body(h, state),

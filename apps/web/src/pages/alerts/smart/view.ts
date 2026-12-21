@@ -1,16 +1,26 @@
 /** The Smart Alerts page's decision parts: the status line, the filter, the table and its empties. */
+import type { AlertIncidentDocument } from "@maple/domain/http"
 import type { V2SmartAlertsShadow, V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import type { Html } from "effect/ui/html"
-import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
+import { EMPTY_VALUE, formatNumber, pluralize } from "@maple/ui/lib/format"
+import { incidentTitle } from "@maple/web-data/alerts/overview-derive"
+import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
+import { DrawDitherField } from "@maple/views/kit/DitherField"
+import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
+import { DividedList } from "@maple/views/kit/Rule"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { StatFigure } from "@maple/views/kit/StatFigure"
+import { StatusDot } from "@maple/views/kit/StatusDot"
 import {
+	RowLink,
 	Table,
 	TableBody,
 	TableCell,
@@ -25,7 +35,9 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Number as Num, Option } from "effect"
+import { incidentHref } from "../../../kit/alert-links"
+import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { ListEmpty } from "../../../kit/ListEmpty"
 import { ListToolbar } from "../../../kit/ListToolbar"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -78,28 +90,145 @@ const Warmup = (h: H, shadow: V2SmartAlertsShadow) => {
 	)
 }
 
-/** Where the worker stands: the status, how far it has scored, and its version. */
-export const StatusLine = (h: H, shadow: V2SmartAlertsShadow, clock: Clock) =>
-	HStack(h, { gap: "3", wrap: true, className: "min-h-5 gap-y-1.5" })
-		.attrs({ role: "group", "aria-label": "Smart Alerts status" })
+/** Where the AI engine stands: signature dithered summary bar with live status, active count, alerts and noise held. */
+export const StatusLine = (
+	h: H,
+	shadow: V2SmartAlertsShadow,
+	clock: Clock,
+	openIncidentsCount = 0,
+) => {
+	const counts = shadow.decision_counts
+	const realAlerts = Num.sum(counts.page, counts.warn)
+	const evaluated = Num.sum(realAlerts, counts.held)
+	const suppressedPct =
+		evaluated > 0 ? Math.round(Num.multiply(Num.divideUnsafe(counts.held, evaluated), 100)) : null
+
+	return h.div
+		.attrs({ role: "group", "aria-label": "Maple AI Alerts status" })
+		.class("relative overflow-hidden rounded-xl border border-primary-a4 bg-card")
 		.children(
-			Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(
-				STATUS_LABEL[shadow.status],
-			),
-			shadow.status === "warming_up" && Warmup(h, shadow),
-			shadow.status === "stalled" &&
-				shadow.reported_at !== null &&
-				Since(h, "Last report", shadow.reported_at, clock),
-			shadow.processed_through !== null && Since(h, "Scored through", shadow.processed_through, clock),
-			shadow.version !== null &&
-				Typography(h, { size: "xs", tone: "subtle", mono: true })
-					.attrs(tooltipTrigger("Worker version"))
-					.children(shadow.version),
+			h.div
+				.attrs({ "aria-hidden": "true" })
+				.class(
+					"pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/80 to-transparent",
+				),
+			h.canvas
+				.attrs({ "aria-hidden": "true", "data-reach": "0.45" })
+				.class("pointer-events-none absolute inset-0 size-full opacity-20")
+				.onMount(DrawDitherField()),
+			h.div
+				.attrs({ "aria-hidden": "true" })
+				.class(
+					"pointer-events-none absolute inset-0 bg-gradient-to-r from-card/65 via-card/90 to-card/95",
+				),
+			h.div
+				.class("relative z-10 grid grid-cols-2 gap-4 p-4 sm:p-5 lg:grid-cols-4")
+				.children(
+					VStack(h, { gap: "1.5", className: "min-w-0" }).children(
+						Eyebrow(h, { as: "span" }, ["Engine status"]),
+						HStack(h, { gap: "2", align: "center", wrap: true }).children(
+							HStack(h, {
+								align: "center",
+								justify: "center",
+								as: "span",
+								className:
+									"size-6 shrink-0 rounded-md border border-primary-a4 bg-primary-a2 text-primary",
+							}).children(Icon(h, "MagicShieldIcon", { size: 15 })),
+							Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(
+								STATUS_LABEL[shadow.status],
+							),
+						),
+						shadow.status === "warming_up" && Warmup(h, shadow),
+						shadow.status === "stalled" &&
+							shadow.reported_at !== null &&
+							Since(h, "Last report", shadow.reported_at, clock),
+						shadow.processed_through !== null &&
+							Since(h, "Scored through", shadow.processed_through, clock),
+					),
+					VStack(h, { gap: "1", className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4" }).children(
+						StatFigure(h, {
+							label: "Active now",
+							value: openIncidentsCount > 0 ? String(openIncidentsCount) : "Quiet",
+							unit:
+								openIncidentsCount > 0
+									? pluralize(openIncidentsCount, "incident")
+									: undefined,
+							size: "md",
+							valueClassName:
+								openIncidentsCount > 0 ? "text-severity-error" : "text-severity-ok",
+							caption:
+								openIncidentsCount > 0
+									? "Unified with Alerts Inbox"
+									: "All services within baseline",
+						}),
+					),
+					VStack(h, { gap: "1", className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4" }).children(
+						StatFigure(h, {
+							label: "Real alerts · 30d",
+							value: formatNumber(realAlerts),
+							size: "md",
+							caption: `${formatNumber(counts.page)} ${pluralize(counts.page, "page")} · ${formatNumber(counts.warn)} ${pluralize(counts.warn, "warning")}`,
+						}),
+					),
+					VStack(h, { gap: "1", className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4" }).children(
+						StatFigure(h, {
+							label: "Noise held back · 30d",
+							value: formatNumber(counts.held),
+							unit: pluralize(counts.held, "spike"),
+							size: "md",
+							caption:
+								suppressedPct !== null
+									? `${suppressedPct}% of spikes suppressed`
+									: "Suppressed before waking anyone",
+						}),
+					),
+				),
 		)
+}
 
 /** The status line's place while the status is read. */
 export const StatusLineSkeleton = (h: H) =>
-	HStack(h, { className: "min-h-5" }).children(Skeleton(h, { className: "h-4 w-72" }))
+	Skeleton(h, { className: "h-24 w-full rounded-xl" })
+
+/** Open Maple AI Alerts incidents, linking straight to their incident detail pages. */
+export const OpenIncidentsCard = (
+	h: H,
+	incidents: ReadonlyArray<AlertIncidentDocument>,
+	clock: Clock,
+) =>
+	VStack(h, { gap: "2", as: "section" }).children(
+		HStack(h, { gap: "2", align: "center" }).children(
+			StatusDot(h, {
+				tone: Arr.some(incidents, (i) => i.severity === "critical") ? "crit" : "warn",
+			}),
+			Eyebrow(h, { as: "h2" }, [`Open incidents · ${incidents.length}`]),
+		),
+		BorderedBox(h, { overflow: "hidden" }).children(
+			DividedList(h, { as: "ul", bordered: false }).children(
+				Arr.map(incidents, (incident) =>
+					HStack(h, {
+						as: "li",
+						gap: "3",
+						align: "center",
+						justify: "between",
+						wrap: true,
+						className: "relative px-4 py-3 hover:bg-surface-sunken",
+					})
+						.key(incident.id)
+						.children(
+							HStack(h, { gap: "2", align: "center", className: "min-w-0 flex-1" }).children(
+								AlertSeverityBadge(h, incident.severity),
+								RowLink(h, {
+									href: incidentHref(incident.id),
+									className: "min-w-0 truncate font-medium",
+								}).children(incidentTitle(incident)),
+							),
+							Since(h, "Opened", incident.firstTriggeredAt, clock),
+						),
+				),
+			),
+		),
+	)
 
 const ALL = "all"
 const FILTER_VALUES: ReadonlyArray<string> = [ALL, ...DECISION_KINDS]
@@ -214,7 +343,7 @@ export const DecisionsTable = (
 	decisions: ReadonlyArray<V2SmartAlertsShadowDecision>,
 	timeZone: string,
 ) =>
-	Table(h, { ariaLabel: "Smart Alerts decisions" }).children(
+	Table(h, { ariaLabel: "Maple AI Alerts decisions" }).children(
 		TableHeader(h).children(TableRow(h).children(Arr.map(HEADS, (head) => TableHead(h, [head])))),
 		TableBody(h).children(Arr.map(decisions, (decision) => DecisionRow(h, decision, timeZone))),
 	)

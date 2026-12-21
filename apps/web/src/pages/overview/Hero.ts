@@ -10,11 +10,13 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, Order, Record as Rec } from "effect"
 import { alertsHref, ruleHref } from "../../kit/alert-links"
 import type { HealthIncident } from "../../kit/service-health"
+import { smartAlertsHref } from "../alerts/model/smart/data"
 
 /** One rule with open incidents: its worst severity and how many of its groups are open. */
 export type FiringRule = Readonly<{
 	ruleId: string
 	ruleName: string
+	signalType?: HealthIncident["signalType"]
 	severity: HealthIncident["severity"]
 	openGroups: number
 }>
@@ -52,6 +54,7 @@ export const heroSummaryOf = (
 			return {
 				ruleId: first.ruleId,
 				ruleName: first.ruleName,
+				signalType: first.signalType,
 				severity: Arr.some(group, (incident) => incident.severity === "critical")
 					? "critical"
 					: "warning",
@@ -86,7 +89,11 @@ const AnomalyLink = <M>(h: Html.H<M>, count: number) =>
 /** A firing rule: its name to its page, then its severity and, past one, its open groups. */
 const RuleItem = <M>(h: Html.H<M>, rule: FiringRule) =>
 	HStack(h, { gap: "1.5", shrink: true, className: "min-w-0" }).children(
-		TextLink(h, { href: ruleHref(rule.ruleId), tone: "inherit", className: "min-w-0" }).children(
+		TextLink(h, {
+			href: rule.signalType === "smart_alert" ? smartAlertsHref() : ruleHref(rule.ruleId),
+			tone: "inherit",
+			className: "min-w-0",
+		}).children(
 			Typography(h, { size: "sm", weight: "medium", truncate: true }).children(rule.ruleName),
 		),
 		Typography(h, { size: "xs", tone: "muted", numeric: true, className: "shrink-0" }).children(

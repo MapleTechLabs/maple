@@ -24,6 +24,7 @@ import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import { createHref, incidentHref, ruleHref } from "../../../kit/alert-links"
 import { routingTabHref, runView } from "../model/shared/escalation-chains"
+import { smartAlertsHref } from "../model/smart/data"
 
 const GROUP_ROW_LIMIT = 8
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
@@ -208,34 +209,58 @@ const RuleSection = <M>(
 			? `Pages on anomalies in ${anomalyScopeSummary(rule)}.`
 			: `${signalTitle(rule.signalType)} ${conditionPhrase(rule)} over ${rule.windowMinutes}m, ${breaches} ${breaches === 1 ? "check" : "checks in a row"} to open${scope.length > 0 ? `, ${Arr.join(scope, ", ")}` : ""}.`
 	// A monitor's or SLO's rule is edited through its owner, so it keeps only the history.
+	const isSmartAlert = rule.signalType === "smart_alert"
 	const isManaged = isManagedSignalType(rule.signalType)
 	return RailSection(
 		h,
 		"Rule",
-		isManaged
-			? null
-			: TextLink(h, {
-					href: createHref({ ruleId: rule.id }),
+		isSmartAlert
+			? TextLink(h, {
+					href: smartAlertsHref(),
 					tone: "primary",
 					weight: "normal",
 					size: "xs",
-				}).children("Edit rule"),
+				}).children("Configure")
+			: isManaged
+				? null
+				: TextLink(h, {
+						href: createHref({ ruleId: rule.id }),
+						tone: "primary",
+						weight: "normal",
+						size: "xs",
+					}).children("Edit rule"),
 		[
 			h.div.class("space-y-2").children(
-				!isManaged &&
-					TextLink(h, {
-						href: ruleHref(rule.id),
-						tone: "inherit",
-						size: "sm",
-						className: "block",
-					}).children(rule.name),
-				!isManaged &&
-					Typography(h, {
-						size: "xs",
-						tone: "muted",
-						as: "p",
-						className: "leading-relaxed",
-					}).children(summary),
+				isSmartAlert
+					? TextLink(h, {
+							href: smartAlertsHref(),
+							tone: "inherit",
+							size: "sm",
+							className: "block",
+						}).children("Maple AI Alerts")
+					: !isManaged &&
+							TextLink(h, {
+								href: ruleHref(rule.id),
+								tone: "inherit",
+								size: "sm",
+								className: "block",
+							}).children(rule.name),
+				isSmartAlert
+					? Typography(h, {
+							size: "xs",
+							tone: "muted",
+							as: "p",
+							className: "leading-relaxed",
+						}).children(
+							"Continuously scores every service every minute against learned baselines and pages when something breaks.",
+						)
+					: !isManaged &&
+							Typography(h, {
+								size: "xs",
+								tone: "muted",
+								as: "p",
+								className: "leading-relaxed",
+							}).children(summary),
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 					"Fired ",
 					String(recent.length),

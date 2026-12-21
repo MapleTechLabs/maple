@@ -1,15 +1,17 @@
 /** The alerts hub's states, as the answers its reads give and what the viewer did; both versions draw each one. */
-import type { AlertDeliveryEventDocument } from "@maple/domain/http"
+import { AlertDestinationId, type AlertDeliveryEventDocument } from "@maple/domain/http"
 import type {
 	V2AlertFlow,
 	V2AlertMaintenanceWindow,
 	V2AlertSilence,
 	V2EscalationChain,
 	V2OnCallSchedule,
+	V2SmartAlertsSettings,
+	V2SmartAlertsShadow,
 	V2UptimeMonitor,
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { DateTime, Number as Num, Array as Arr, Option } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, Schema } from "effect"
 import type {
 	AlertDestinationRow,
 	AlertIncidentRow,
@@ -34,6 +36,7 @@ import type { OrgMember } from "../model/shared/org-members"
 import type { SloListRow } from "../model/shared/slo-commands"
 import { checkoutSlo, searchSlo, sloStatus } from "../model/shared/slo-test-fixtures"
 import { destinationRow, type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../kit/alert-test-rows"
+import { isoTimestamp } from "@maple/domain/http/v2"
 import { downMonitor, httpMonitor, pausedMonitor } from "../../../kit/uptime/test-monitors"
 import type { ServiceNamespaces } from "./uptime-groups"
 
@@ -86,6 +89,10 @@ export type HubAnswers = Readonly<{
 	/** The org is in the `alertFlows` rollout, and what its flows read answered. */
 	hasAlertFlows?: boolean | undefined
 	flows?: Answer<ReadonlyArray<V2AlertFlow>>
+	/** The org has Maple AI Alerts enabled, and what its status/settings answered. */
+	hasSmartAlerts?: boolean | undefined
+	smartAlertsStatus?: Answer<V2SmartAlertsShadow>
+	smartAlertsSettings?: Answer<V2SmartAlertsSettings>
 	/** The Rules search box. */
 	rulesQuery?: string | undefined
 	uptimeQuery?: string | undefined
@@ -230,6 +237,107 @@ const ROUTING: HubAnswers = {
 	chains: ok(populatedChains([RULES[0]?.id ?? "", RULES[1]?.id ?? ""])),
 }
 
+const SMART_ALERT_RULE = ruleRow(9, {
+	name: "Maple AI Alerts",
+	signal_type: "smart_alert",
+	severity: "critical",
+	threshold: 0,
+	destination_ids_json: [chainDestinations[0]?.id ?? destinationRow().id],
+})
+
+const SMART_ALERT_INCIDENTS: ReadonlyArray<AlertIncidentRow> = [
+	incidentRow({
+		id: "0199a003-0000-7000-8000-000000000091",
+		rule_id: SMART_ALERT_RULE.id,
+		rule_name: "Maple AI Alerts",
+		signal_type: "smart_alert",
+		severity: "critical",
+		status: "open",
+		group_key: "checkout-api",
+		labels_json: { service: "checkout-api", env: "production", reason: "severe_errors, http_5xx" },
+		first_triggered_at: minutesAgo(6),
+		last_triggered_at: minutesAgo(3),
+	}),
+	incidentRow({
+		id: "0199a003-0000-7000-8000-000000000092",
+		rule_id: SMART_ALERT_RULE.id,
+		rule_name: "Maple AI Alerts",
+		signal_type: "smart_alert",
+		severity: "warning",
+		status: "open",
+		group_key: "payments-worker",
+		labels_json: { service: "payments-worker", env: "production", reason: "latency" },
+		first_triggered_at: minutesAgo(21),
+		last_triggered_at: minutesAgo(21),
+	}),
+]
+
+const MAPLE_AI_STATUS: V2SmartAlertsShadow = {
+	object: "smart_alerts_shadow",
+	status: "scoring",
+	processed_through: isoTimestamp(Num.subtract(NOW, 120_000)),
+	warmup_minutes: 120,
+	warmup_required_minutes: 120,
+	version: "25.0.0",
+	reported_at: isoTimestamp(Num.subtract(NOW, 60_000)),
+	decision_counts: {
+		page: 2,
+		update: 1,
+		warn: 3,
+		held: 4,
+		database_review: 1,
+		recurrence_review: 0,
+		diagnostic: 0,
+	},
+}
+
+const MAPLE_AI_SETTINGS: V2SmartAlertsSettings = {
+	object: "smart_alerts_settings",
+	page_destination_ids: [Schema.decodeSync(AlertDestinationId)(chainDestinations[0]?.id ?? destinationRow().id)],
+	warning_destination_ids: [Schema.decodeSync(AlertDestinationId)(chainDestinations[1]?.id ?? destinationRow().id)],
+	updated_at: isoTimestamp(Num.subtract(NOW, 3_600_000)),
+}
+
+const MAPLE_AI: HubAnswers = {
+	...LOADED,
+	hasSmartAlerts: true,
+	rules: [SMART_ALERT_RULE, ...RULES, defaultAnomalyRuleRow(), scopedAnomalyRuleRow()],
+	incidents: [...SMART_ALERT_INCIDENTS, ...INCIDENTS],
+	destinations: chainDestinations,
+	smartAlertsStatus: ok(MAPLE_AI_STATUS),
+	smartAlertsSettings: ok(MAPLE_AI_SETTINGS),
+}
+
+const MAPLE_AI_FIRST_RUN: HubAnswers = {
+	...FIRST_RUN,
+	hasSmartAlerts: true,
+	destinations: [],
+	smartAlertsStatus: ok({
+		object: "smart_alerts_shadow",
+		status: "warming_up",
+		processed_through: isoTimestamp(Num.subtract(NOW, 120_000)),
+		warmup_minutes: 42,
+		warmup_required_minutes: 120,
+		version: "25.0.0",
+		reported_at: isoTimestamp(Num.subtract(NOW, 60_000)),
+		decision_counts: {
+			page: 0,
+			update: 0,
+			warn: 0,
+			held: 0,
+			database_review: 0,
+			recurrence_review: 0,
+			diagnostic: 0,
+		},
+	}),
+	smartAlertsSettings: ok({
+		object: "smart_alerts_settings",
+		page_destination_ids: [],
+		warning_destination_ids: [],
+		updated_at: null,
+	}),
+}
+
 /** Every state the baselines hold, by file name. */
 export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["inbox-loading", { grants: ENGINEER }],
@@ -242,7 +350,11 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["inbox-anomalies", { ...ANOMALIES, at: { signal: "anomaly" } }],
 	["inbox-anomalies-resolved", { ...ANOMALIES, at: { signal: "anomaly", anomalyStatus: "resolved" } }],
 	["inbox-anomalies-service", { ...ANOMALIES, at: { signal: "anomaly", serviceName: "checkout" } }],
+	["inbox-maple-ai", MAPLE_AI],
+	["inbox-maple-ai-first-run", MAPLE_AI_FIRST_RUN],
 	["rules", { ...LOADED, at: { tab: "rules" } }],
+	["rules-maple-ai", { ...MAPLE_AI, at: { tab: "rules" } }],
+	["rules-maple-ai-first-run", { ...MAPLE_AI_FIRST_RUN, at: { tab: "rules" } }],
 	["rules-first-run", { ...FIRST_RUN, at: { tab: "rules" } }],
 	["rules-firing", { ...LOADED, at: { tab: "rules", status: "firing" } }],
 	["rules-search", { ...LOADED, at: { tab: "rules" }, rulesQuery: "checkout" }],

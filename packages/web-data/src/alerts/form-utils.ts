@@ -145,6 +145,7 @@ export const signalLabels: Record<AlertSignalType, string> = {
 	anomaly: "Anomaly",
 	audit: "Audit log",
 	cost_budget: "Cost budget",
+	smart_alert: "Maple AI Alerts",
 } satisfies Record<AlertSignalType, string>
 
 export const RAW_QUERY_REDUCER_LABELS: Record<QueryEngineAlertReducer, string> = {
@@ -212,6 +213,9 @@ export function formatSignalValue(signalType: AlertSignalType, value: number | n
 		// A cost budget observes the percent of its amount that is spent or forecast.
 		case "cost_budget":
 			return `${Num.round(value, 0)}%`
+		// Maple AI Alerts observes severity: 0 quiet, 1 warning, 2 page (critical).
+		case "smart_alert":
+			return value >= 2 ? "Page" : value >= 1 ? "Warning" : "Quiet"
 	}
 }
 

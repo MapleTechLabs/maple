@@ -326,7 +326,13 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 					visibleFlagged: Arr.flatMap(shellNavGroups(clerk), (group) =>
 						Arr.flatMap(group.items, (item) =>
 							Arr.filter(
-								[item.href, ...Arr.map(item.subItems ?? [], (sub) => sub.href)],
+								[
+									item.href,
+									...Arr.flatMap(item.subItems ?? [], (sub) => [
+										sub.href,
+										...Arr.map(sub.views ?? [], (view) => view.href),
+									]),
+								],
 								(href) => FLAGGED_HREFS.has(href),
 							),
 						),

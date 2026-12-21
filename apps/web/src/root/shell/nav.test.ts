@@ -88,7 +88,7 @@ describe("navGroups", () => {
 				.toEqual(["Inbox", "Rules", "Flows"])
 		}
 		{
-			// Alerts lists Smart Alerts after Rules, and after Flows, only for an org in its pilot
+			// Maple AI Alerts lives inside Alerts -> Rules (not a separate sidebar row) and stays searchable via Rules.views
 			const alertsSubs = (flags: NavFlags) =>
 				Option.getOrUndefined(
 					Arr.findFirst(
@@ -98,16 +98,17 @@ describe("navGroups", () => {
 				)?.subItems ?? []
 			const titles = (flags: NavFlags) => Arr.map(alertsSubs(flags), (sub) => sub.title)
 			expect.soft(titles(OFF)).not.toContain("Smart Alerts")
-			expect.soft(titles({ ...OFF, alertFlows: true })).not.toContain("Smart Alerts")
-			expect
-				.soft(Arr.take(titles({ ...OFF, smartAlertsShadow: true }), 3))
-				.toEqual(["Inbox", "Rules", "Smart Alerts"])
+			expect.soft(titles({ ...OFF, smartAlertsShadow: true })).not.toContain("Smart Alerts")
+			expect.soft(titles({ ...OFF, smartAlertsShadow: true })).not.toContain("Maple AI Alerts")
 			const both = { ...OFF, alertFlows: true, smartAlertsShadow: true }
-			expect.soft(Arr.take(titles(both), 4)).toEqual(["Inbox", "Rules", "Flows", "Smart Alerts"])
-			expect
-				.soft(Arr.findFirst(alertsSubs(both), (sub) => sub.title === "Smart Alerts"))
-				.toMatchObject(Option.some({ href: "/alerts/smart", badge: "Beta" }))
-			// An analyst's Incidents section has no setup pages, the pilot's included.
+			expect.soft(Arr.take(titles(both), 3)).toEqual(["Inbox", "Rules", "Flows"])
+			const rulesWithout = Arr.findFirst(alertsSubs(OFF), (sub) => sub.href === "/alerts/rules")
+			const rulesWith = Arr.findFirst(alertsSubs(both), (sub) => sub.href === "/alerts/rules")
+			expect.soft(Option.getOrUndefined(rulesWithout)?.views).toBeUndefined()
+			expect.soft(Option.getOrUndefined(rulesWith)?.views).toMatchObject([
+				{ href: "/alerts/smart", title: "Maple AI Alerts", paletteTitle: "Maple AI Alerts" },
+			])
+			// An analyst's Incidents section has no setup pages, Maple AI Alerts included.
 			expect
 				.soft(
 					Arr.flatMap(navGroups(both, "analyst"), (group) =>

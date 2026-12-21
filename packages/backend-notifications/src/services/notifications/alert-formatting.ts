@@ -227,7 +227,8 @@ export const signalCarriesDetail = (signalType: string): boolean =>
 	signalType === "slo_burn_rate" ||
 	signalType === "anomaly" ||
 	signalType === "audit" ||
-	signalType === "cost_budget"
+	signalType === "cost_budget" ||
+	signalType === "smart_alert"
 
 /** An anomaly rule's value is its severity code; what it says is the detector's sentence. */
 const anomalyObserved = (context: Pick<ObservedContext, "value" | "detail">): string =>
@@ -255,7 +256,8 @@ export const formatObservedSummary = (context: ObservedContext): string =>
 			? anomalyObserved(context)
 			: (context.signalType === "slo_burn_rate" ||
 						context.signalType === "audit" ||
-						context.signalType === "cost_budget") &&
+						context.signalType === "cost_budget" ||
+						context.signalType === "smart_alert") &&
 				  context.detail != null
 				? context.detail
 				: context.value === null

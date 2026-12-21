@@ -1,4 +1,5 @@
 /** The incident page's states, as the answers its reads give; the parity test draws each one. */
+import * as Arr from "effect/Array"
 import * as DateTime from "effect/DateTime"
 import * as Num from "effect/Number"
 import type { AlertDeliveryEventDocument, AlertRulePreviewResponse } from "@maple/domain/http"
@@ -10,6 +11,7 @@ import type {
 	V2AnomalyIncidentTimeseries,
 	V2Investigation,
 	V2Slo,
+	V2SmartAlertsShadowDecision,
 	V2UptimeMonitor,
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
@@ -29,6 +31,7 @@ import { budgetIncidentRow, checkoutSlo } from "../model/shared/slo-test-fixture
 import { incidentRow, INCIDENT_ID, NOW, ruleRow, stateRow } from "../../../kit/alert-test-rows"
 import { httpMonitor, MONITOR_RULE } from "../../../kit/uptime/test-monitors"
 import { incidentChecks, incidentInvestigation, incidentPreview, incidentSilence } from "./fixture-wire"
+import { smartAlertsRows } from "../../../lab/smart-alerts-fixture"
 
 /** A read that answered, failed, or has not answered yet (`undefined`). */
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: string }> | undefined
@@ -54,6 +57,7 @@ export type IncidentAnswers = Readonly<{
 	monitors?: Answer<ReadonlyArray<V2UptimeMonitor>> | undefined
 	anomaly?: Answer<V2AnomalyIncident> | undefined
 	anomalyTimeseries?: Answer<V2AnomalyIncidentTimeseries> | undefined
+	smartAlertDecisions?: Answer<ReadonlyArray<V2SmartAlertsShadowDecision>> | undefined
 	/** A dialog the header's buttons opened. */
 	open?: "resolve" | "silence" | undefined
 	aiCardGate?: "trial" | "no_plan" | undefined
@@ -184,5 +188,58 @@ export const INCIDENT_STATES: ReadonlyArray<readonly [string, IncidentAnswers]> 
 		},
 	],
 	["anomaly-loading", anomalyBase],
+	[
+		"maple-ai",
+		{
+			...LOADED,
+			incidents: [
+				incidentRow({
+					rule_name: "Maple AI Alerts",
+					signal_type: "smart_alert",
+					severity: "critical",
+					peak_severity: "critical",
+					group_key: "checkout-api",
+					group_label: "checkout-api",
+					labels_json: { service: "checkout-api", reason: "severe_errors, http_5xx" },
+					threshold: 2,
+					last_observed_value: 2,
+				}),
+			],
+			rules: [ruleRow(2, { signal_type: "smart_alert", name: "Maple AI Alerts" })],
+			smartAlertDecisions: ok(
+				Arr.map(smartAlertsRows().slice(0, 3), (row) =>
+					row.decision === "page"
+						? {
+								...row,
+								evidence: {
+									signal: "errors",
+									metric: "error rate",
+									unit: "ratio" as const,
+									value: 0.142,
+									baseline: 0.004,
+									sample_count: 12480,
+									window_minutes: 5,
+									target: "POST /v1/checkout",
+								},
+							}
+						: row.decision === "update"
+							? {
+									...row,
+									evidence: {
+										signal: "latency",
+										metric: "p95 latency",
+										unit: "ms" as const,
+										value: 2840,
+										baseline: 210,
+										sample_count: 9320,
+										window_minutes: 5,
+										target: "POST /v1/checkout",
+									},
+								}
+							: row,
+				),
+			),
+		},
+	],
 	["ai-card-gate", { ...LOADED, aiCardGate: "trial" }],
 ]

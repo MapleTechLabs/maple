@@ -86,6 +86,8 @@ export const makeAlertRuleEvaluator = (options: {
 		| WarehouseQueryPathError
 	> {
 		yield* Effect.annotateCurrentSpan({ orgId, "maple.alert.rule_id": rule.id })
+		// Maple AI Alerts is driven by the scorer's reports, never the alert scheduler.
+		if (rule.signalType === "smart_alert") return []
 		// An uptime rule observes its monitor, never the warehouse: 1 while down, 0 otherwise,
 		// and its certificate as a group of its own (0.5 inside the expiry window). A probe with
 		// no recent check has no data, so it skips and shows as a blind spot instead of reading

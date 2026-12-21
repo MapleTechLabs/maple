@@ -147,10 +147,21 @@ export const V2SmartAlertsShadowDecisionsListQuery = Schema.Struct({
 	decision: Schema.optional(
 		SmartAlertsShadowDecisionKind.annotate({ description: "Only decisions of this kind." }),
 	),
+	service: Schema.optional(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+			description: "Only decisions for this service.",
+		}),
+	),
+	since: Schema.optional(
+		Timestamp.annotate({ description: "Only decisions at or after this ISO-8601 timestamp." }),
+	),
+	until: Schema.optional(
+		Timestamp.annotate({ description: "Only decisions at or before this ISO-8601 timestamp." }),
+	),
 }).annotate({
 	identifier: "SmartAlertsShadowDecisionsListQuery",
 	title: "Smart Alerts shadow decisions list query",
-	description: "Pagination plus an optional filter by decision kind.",
+	description: "Pagination plus optional filters by decision kind, service, and time window.",
 })
 export type V2SmartAlertsShadowDecisionsListQuery = typeof V2SmartAlertsShadowDecisionsListQuery.Type
 

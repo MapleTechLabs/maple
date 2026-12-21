@@ -53,6 +53,7 @@ const PRESET_SIGNALS: Record<string, SignalDisplay> = {
 	anomaly: { label: "Anomaly", unit: "severity" },
 	audit: { label: "Audit log", unit: "count" },
 	cost_budget: { label: "Cost budget", unit: "plain" },
+	smart_alert: { label: "Maple AI Alerts", unit: "severity" },
 } satisfies Record<string, SignalDisplay>
 
 /**

@@ -17,8 +17,10 @@ import { nativePageProps } from "../../../context"
 import { pollTicks } from "../../../data/poll"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { latestValueOf } from "../../../queries/result"
+import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { WatchEscalationDestinations } from "../../../queries/settings-automation"
+import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
 import {
 	GetSmartAlertsShadow,
 	ListSmartAlertsDecisionsPage,
@@ -48,6 +50,7 @@ import {
 	kindOfFilter,
 	Legend,
 	LoadMore,
+	OpenIncidentsCard,
 	type Paging,
 	StatusLine,
 	StatusLineSkeleton,
@@ -59,7 +62,8 @@ export type SmartAlertsProps = typeof SmartAlertsProps.Type
 
 export const SMART_ALERTS_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [
 	{ label: "Alerts", href: "/alerts" },
-	{ label: "Smart Alerts" },
+	{ label: "Rules", href: "/alerts/rules" },
+	{ label: "Maple AI Alerts" },
 ]
 
 export const SmartAlertsModel = Schema.Struct({
@@ -126,6 +130,13 @@ export const SmartAlertsDef = Html.component({
 			query: ReadSessionGrants,
 			args: ({ props }) => (props.context.requiresSession ? { orgId: props.context.orgId } : undefined),
 		},
+		incidents: {
+			query: AlertIncidentRows,
+			args: ({ props }) => ({
+				orgId: props.context.orgId,
+				loadTimeoutMs: DESTINATIONS_LOAD_TIMEOUT_MS,
+			}),
+		},
 	},
 })
 
@@ -135,7 +146,7 @@ type PagesRead = Queries["pages"]
 /** How long the destinations' live sync may load before the card says it is unavailable. */
 const DESTINATIONS_LOAD_TIMEOUT_MS = 10_000
 
-const READ_FAILURE = toLoadFailure("Smart Alerts couldn't be loaded.")
+const READ_FAILURE = toLoadFailure("Maple AI Alerts couldn't be loaded.")
 
 /** A read's failure, whether it failed or died. */
 const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure =>
@@ -248,9 +259,9 @@ const settingsStateOf = (
 }
 
 const HEADER = {
-	title: "Smart Alerts",
+	title: "Maple AI Alerts",
 	description:
-		"Maple scores your services every minute and decides when to page or warn. Choose where that goes; with no destination it only records what it decided.",
+		"Maple scores every service every minute against learned baselines, opening incidents and paging when something genuinely breaks. Choose where pages and warnings go; with no destination it records decisions only.",
 	gap: "lg",
 } as const
 
@@ -325,7 +336,7 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 		// The saved lists are what is stored now: the form follows them again.
 		SavedSettings: ($) =>
 			$.evolve({ isSaving: false, edits: null, saveError: null }).run(
-				toast("success", "Smart Alerts destinations saved"),
+				toast("success", "Maple AI Alerts destinations saved"),
 			),
 		// The edits stay, so Save sends them again.
 		FailedSaveSettings: ($, { error }) => $.evolve({ isSaving: false, saveError: error }),
@@ -340,19 +351,28 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 			return DashboardPage(h, HEADER, [
 				ErrorState(h, {
 					failure: failureOf(status),
-					title: "Couldn't load Smart Alerts",
+					title: "Couldn't load Maple AI Alerts",
 					onRetry: retry,
 				}),
 			])
 		const shadow = AsyncResult.isSuccess(status) ? status.value : null
 		const first = firstPageOf(pages)
+		const liveIncidents = latestValueOf(h.queries.incidents)
+		const openAiIncidents =
+			liveIncidents?._tag === "Rows"
+				? Arr.filter(
+						rowsToAlertIncidentDocuments(liveIncidents.rows),
+						(incident) => incident.signalType === "smart_alert" && incident.status === "open",
+					)
+				: []
 		const filter = VStack(h, { gap: "2" }).children(
 			DecisionsHeading(h),
 			DecisionFilter(h, selected, shadow?.decision_counts ?? null),
 			Legend(h, selected),
 		)
 		const head = [
-			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock),
+			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock, openAiIncidents.length),
+			...(openAiIncidents.length > 0 ? [OpenIncidentsCard(h, openAiIncidents, clock)] : []),
 			Notifications(h, settingsStateOf(h.props, model, h.queries)),
 		]
 		/** The list under its heading and filter, as one section below the destinations. */
@@ -406,6 +426,7 @@ export const SmartAlertsPage = SmartAlertsPageNoDeps.pipe(
 		ListSmartAlertsDecisionsPage.layer,
 		ReadSmartAlertsSettings.layer,
 		WatchEscalationDestinations.layer,
+		AlertIncidentRows.layer,
 		ReadSessionGrants.layer,
 		RefreshSmartAlerts.layer,
 		SaveSmartAlertsSettings.layer,

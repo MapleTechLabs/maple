@@ -2,6 +2,7 @@ import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option } from "effect"
 import { defineNativePage } from "../../island"
+import { incidentRow } from "../../kit/alert-test-rows"
 import { orgOf } from "../../kit/org-switcher-fixtures"
 import { smartAlertsPageSpec } from "../../pages/alerts/smart"
 import {
@@ -101,6 +102,30 @@ const answersOf = (item: Item, data: LabData): SmartAlertsAnswers => {
 	const scoring = {
 		status: Effect.succeed(shadowScoring(all)),
 		page: (...args: Parameters<typeof paged>) => Effect.succeed(paged(...args)),
+		incidents: [
+			incidentRow({
+				id: "0199a003-0000-7000-8000-000000000091",
+				rule_name: "Maple AI: checkout-api",
+				signal_type: "smart_alert",
+				severity: "critical",
+				status: "open",
+				group_key: "checkout-api",
+				labels_json: { service: "checkout-api", env: "production", reason: "severe_errors, http_5xx" },
+				first_triggered_at: new Date(SMART_ALERTS_NOW - 6 * 60_000).toISOString(),
+				last_triggered_at: new Date(SMART_ALERTS_NOW - 3 * 60_000).toISOString(),
+			}),
+			incidentRow({
+				id: "0199a003-0000-7000-8000-000000000092",
+				rule_name: "Maple AI: payments-worker",
+				signal_type: "smart_alert",
+				severity: "warning",
+				status: "open",
+				group_key: "payments-worker",
+				labels_json: { service: "payments-worker", env: "production", reason: "latency" },
+				first_triggered_at: new Date(SMART_ALERTS_NOW - 21 * 60_000).toISOString(),
+				last_triggered_at: new Date(SMART_ALERTS_NOW - 21 * 60_000).toISOString(),
+			}),
+		],
 	}
 	switch (item) {
 		case "no-destinations":

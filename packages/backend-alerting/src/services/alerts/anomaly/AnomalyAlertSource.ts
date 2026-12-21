@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertIncidents, AlertRules, AnomalyDetectorSettings, AnomalyIncidents } from "@maple/db/tables"
+import {
+	AlertIncidents,
+	AlertRules,
+	AnomalyDetectorSettings,
+	AnomalyIncidents,
+	SmartAlertsShadowState,
+} from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import {
 	AlertPersistenceError,
@@ -351,7 +357,7 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 
 			const backfillDefaultRules = Effect.gen(function* () {
 				// System path across orgs: orgs with an open anomaly, then those already defaulted.
-				const { anomalyOrgs, anomalyRules } = yield* dbExecute((db) =>
+				const { anomalyOrgs, anomalyRules, smartAlertOrgs } = yield* dbExecute((db) =>
 					Effect.all({
 						anomalyOrgs: db.run(
 							PG.from(AnomalyIncidents)
@@ -364,8 +370,10 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 								.select("orgId", "serviceNamesJson", "environmentsJson", "anomalySignalsJson")
 								.where(($) => [$.signalType.eq("anomaly")]),
 						),
+						smartAlertOrgs: db.run(PG.from(SmartAlertsShadowState).select("orgId").distinct()),
 					}),
 				)
+				const smartAlerted = HashSet.fromIterable(Arr.map(smartAlertOrgs, (row) => row.orgId))
 				const defaulted = HashSet.fromIterable(
 					Arr.filterMap(anomalyRules, (rule) =>
 						isDefaultAnomalyScope(storedAnomalyScope(rule))
@@ -374,7 +382,10 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 					),
 				)
 				const missing = Arr.take(
-					Arr.filter(anomalyOrgs, (row) => !HashSet.has(defaulted, row.orgId)),
+					Arr.filter(
+						anomalyOrgs,
+						(row) => !HashSet.has(defaulted, row.orgId) && !HashSet.has(smartAlerted, row.orgId),
+					),
 					MAX_DEFAULT_RULE_BACKFILL,
 				)
 				// One org's failure must not stop the rest; it is retried on the next pass.

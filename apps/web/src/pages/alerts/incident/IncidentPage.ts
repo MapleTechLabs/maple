@@ -4,7 +4,7 @@ import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
-import { Number as Num, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Clock, DateTime, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { AppRoute, hrefOf } from "../../../route"
@@ -27,6 +27,7 @@ import {
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListIncidentSmartAlertDecisions } from "../../../queries/smart-alerts"
 import { Scope } from "../silence-dialog/form"
 import { SaveSilence } from "../silence-dialog/messages"
 import { investigationPayload, minuteOf, silenceScopeOf } from "./derive"
@@ -209,6 +210,24 @@ export const IncidentDef = Html.component({
 							version: anomalyVersion(incident),
 						})),
 					),
+				),
+		},
+		smartAlertDecisions: {
+			query: ListIncidentSmartAlertDecisions,
+			args: ($) =>
+				Option.getOrUndefined(
+					Option.flatMap(viewOf($), ({ incident, range }) => {
+						if (incident.signalType !== "smart_alert") return Option.none()
+						const service = incident.labels?.service ?? incident.groupLabel ?? incident.groupKey
+						if (service === null || service === "") return Option.none()
+						return Option.some({
+							orgId: $.props.context.orgId,
+							service,
+							since: DateTime.formatIso(DateTime.makeUnsafe(range.start)),
+							until: DateTime.formatIso(DateTime.makeUnsafe(range.end)),
+							version: anomalyVersion(incident),
+						})
+					}),
 				),
 		},
 	},
@@ -418,6 +437,7 @@ export const incidentDataLayers = [
 	ListMonitors.layer,
 	AlertAnomaly.layer,
 	AlertAnomalyTimeseries.layer,
+	ListIncidentSmartAlertDecisions.layer,
 	SetAcknowledged.layer,
 	ResolveIncident.layer,
 	TrackAcknowledged.layer,

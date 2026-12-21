@@ -21,6 +21,7 @@ import {
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListIncidentSmartAlertDecisions } from "../../../queries/smart-alerts"
 import { SaveSilence } from "../silence-dialog/messages"
 import { incidentViewOf, silenceScopeOf } from "./derive"
 import { ENTRY_MODEL, IncidentDef, type IncidentModel, incidentPageImpl } from "./IncidentPage"
@@ -68,6 +69,7 @@ const fixtureData = (answers: IncidentAnswers) =>
 		ListMonitors.toLayer(() => read(answers.monitors)),
 		AlertAnomaly.toLayer(() => read(answers.anomaly)),
 		AlertAnomalyTimeseries.toLayer(() => read(answers.anomalyTimeseries)),
+		ListIncidentSmartAlertDecisions.toLayer(() => read(answers.smartAlertDecisions)),
 		SetAcknowledged.toLayer(() => Effect.never),
 		ResolveIncident.toLayer(() => Effect.never),
 		TrackAcknowledged.toLayer(() => Effect.void),

@@ -31,6 +31,7 @@ import {
 } from "../../../queries/alerts-hub"
 import { ListOrgMembers } from "../../../queries/oncall"
 import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
+import { GetSmartAlertsShadow, ReadSmartAlertsSettings } from "../../../queries/smart-alerts"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSilence } from "../silence-dialog/messages"
@@ -115,6 +116,8 @@ export const hubDataLayers = [
 	ListHubSilences.layer,
 	ListMaintenanceWindows.layer,
 	ListAlertFlows.layer,
+	GetSmartAlertsShadow.layer,
+	ReadSmartAlertsSettings.layer,
 	RefreshHubReads.layer,
 	RefreshAlertFlows.layer,
 	SaveSilence.layer,

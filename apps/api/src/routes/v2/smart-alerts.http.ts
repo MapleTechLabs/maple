@@ -98,9 +98,17 @@ export const HttpV2SmartAlertsLive = HttpApiBuilder.group(MapleApiV2, "smartAler
 			.handle("listShadowDecisions", ({ query }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
+					const sinceMs = query.since === undefined ? undefined : Date.parse(query.since)
+					const untilMs = query.until === undefined ? undefined : Date.parse(query.until)
 					const page = yield* paginateOffsetQuery(query, (window) =>
 						shadow
-							.listDecisions(tenant.orgId, { ...window, decision: query.decision })
+							.listDecisions(tenant.orgId, {
+								...window,
+								decision: query.decision,
+								service: query.service,
+								sinceMs,
+								untilMs,
+							})
 							.pipe(Effect.map((rows) => Arr.map(rows, toV2Decision))),
 					)
 					return { object: "list" as const, ...page }
