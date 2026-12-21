@@ -50,6 +50,10 @@ export const toV2Issue = (issue: ErrorIssueDocument): V2ErrorIssue => {
 const toV2Incident = (incident: ErrorIncidentDocument): V2ErrorIncident => ({
 	object: "error_incident",
 	...toSnakeKeys(incident),
+	// Keep `reason` within the pre-change closed enum so shipped iOS builds never
+	// fail to decode issue details; newer clients read `open_reason` for `reopened`.
+	reason: incident.reason === "reopened" ? "first_seen" : incident.reason,
+	open_reason: incident.reason,
 })
 
 export const toV2IssueDetail = (detail: ErrorIssueDetailResponse): V2ErrorIssueDetail => ({

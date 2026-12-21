@@ -4363,6 +4363,9 @@
           "occurrence_count": {
             "type": "number"
           },
+          "open_reason": {
+            "type": "string"
+          },
           "reason": {
             "enum": [
               "first_seen",

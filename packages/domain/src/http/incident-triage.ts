@@ -82,7 +82,7 @@ export class IncidentTriageVerdict extends Schema.Class<IncidentTriageVerdict>("
 export class IncidentTriageRequest extends Schema.Class<IncidentTriageRequest>("IncidentTriageRequest")({
 	title: Schema.String,
 	incidentKind: Schema.String,
-	/** Why the incident opened, when the producer knows: `first_seen`, `regression`. */
+	/** Why the incident opened, when the producer knows: `first_seen`, `regression`, `reopened`. */
 	reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	/** The detector's severity, when it set one. The model may disagree. */
 	detectorSeverity: Schema.NullOr(IssueSeverity),

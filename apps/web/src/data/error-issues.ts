@@ -1,6 +1,7 @@
 import {
 	ActorDocument,
 	ErrorIncidentDocument,
+	ErrorIncidentReason,
 	ErrorIssueDetailResponse,
 	ErrorIssueDocument,
 	ErrorIssueSampleTrace,
@@ -19,6 +20,7 @@ import { Option, Schema, Array as Arr } from "effect"
 
 const asIso = Schema.decodeUnknownSync(IsoDateTimeString)
 const asIsoOrNull = (value: string | null) => (value === null ? null : asIso(value))
+const decodeIncidentReason = Schema.decodeUnknownOption(ErrorIncidentReason)
 
 export type ErrorIssueListQuery = typeof V2ErrorIssueListQuery.Type
 
@@ -133,7 +135,10 @@ export const errorIssueDetailFromV2 = (detail: V2ErrorIssueDetail): ErrorIssueDe
 					id: incident.id,
 					issueId: incident.issue_id,
 					status: incident.status,
-					reason: incident.reason,
+					reason: Option.getOrElse(
+						decodeIncidentReason(incident.open_reason),
+						() => incident.reason,
+					),
 					firstTriggeredAt: asIso(incident.first_triggered_at),
 					lastTriggeredAt: asIso(incident.last_triggered_at),
 					resolvedAt: asIsoOrNull(incident.resolved_at),
