@@ -258,13 +258,15 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 				.pipe(Effect.mapError(toMcpUptimeError("list_uptime_monitors")))
 			const canWrite = canWriteUptimeMonitors(tenant)
 			const rows = Arr.map(monitors, (monitor) => toMonitorRow(monitor, canWrite))
-			const count = (status: keyof typeof STATUS_ORDER) =>
-				Arr.filter(rows, (row) => row.status === status).length
-			const shown = Arr.filter(
+			const serviceScoped = Arr.filter(
 				rows,
-				(row) =>
-					(params.status === undefined || row.status === params.status) &&
-					(params.service === undefined || row.serviceName === params.service),
+				(row) => params.service === undefined || row.serviceName === params.service,
+			)
+			const count = (status: keyof typeof STATUS_ORDER) =>
+				Arr.filter(serviceScoped, (row) => row.status === status).length
+			const shown = Arr.filter(
+				serviceScoped,
+				(row) => params.status === undefined || row.status === params.status,
 			).toSorted((a, b) => Num.subtract(STATUS_ORDER[a.status], STATUS_ORDER[b.status]))
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "result.rowCount": shown.length })
 			return {
