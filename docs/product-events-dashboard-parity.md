@@ -221,7 +221,7 @@ hangs off the `QuerySpec` arms from phase 1.
 - `describe-dashboard-schema.ts` is generated from `AGGREGATIONS_BY_SOURCE` / `GROUP_BY_TOKENS`,
   so it updates itself; verify with its test.
 - `explore_attributes`: `source: "product_events"` backed by the phase-1 attribute-keys query.
-- `mcp-structured-types.ts`: `source` union on the `query_data` structured output.
+- `packages/mcp-outputs/src/structured-types.ts`: `source` union on the `query_data` structured output.
 - `inspect-widget.ts` and `add-dashboard-widget.ts`: nothing structural; update the
   `data_source_json` description string.
 - v2 public API: `packages/domain/src/http/v2/telemetry-signals.ts` already lists the signal.

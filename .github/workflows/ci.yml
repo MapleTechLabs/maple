@@ -193,7 +193,7 @@ jobs:
                         - 'packages/local-server/src/libchdb-provision.ts'
                         - 'packages/local-server/libchdb.json'
                         - 'packages/local-server/test/fixtures/chdb-sql-server.ts'
-                        - 'packages/domain/src/mcp-outputs/**'
+                        - 'packages/mcp-outputs/src/**'
                         - 'scripts/ci/provision-libchdb.ts'
                       # The query engine's org isolation and metamorphic laws on chDB: the compiler,
                       # the spec schemas, the local schema it runs on, the engine's workspace deps and the
