@@ -72,8 +72,10 @@ query() {
 }
 
 wait_health() {
-	for _ in $(seq 1 200); do
+	# Five probes bootstrap chDB side by side on a 4-vCPU runner; 20s was not enough.
+	for _ in $(seq 1 600); do
 		if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then return; fi
+		kill -0 "$SERVER_PID" 2>/dev/null || break
 		sleep 0.1
 	done
 	fail "native Maple server did not become healthy"
