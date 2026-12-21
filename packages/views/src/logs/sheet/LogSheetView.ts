@@ -86,6 +86,7 @@ export type SheetState<M> = Readonly<{
 		clickedLog: (log: LogRecord) => M
 		clickedScope: (value: string, index: number) => M
 		pressedScopeArrow: (index: number) => M
+		clickedTraceLink?: M | undefined
 	}>
 }>
 
@@ -290,6 +291,11 @@ export const MetaStrip = <M>(
 				href: state.traceHref(log.traceId, log.spanId, log.timestamp),
 			})
 				.attr("title", `View trace ${log.traceId}`)
+				.on("click", ({ button, meta, ctrl, shift, alt }) =>
+					button === 0 && !meta && !ctrl && !shift && !alt
+						? state.messages.clickedTraceLink
+						: undefined,
+				)
 				.children(
 					Icon(h, "PulseIcon", { size: 12, className: "size-3" }),
 					"trace:",
