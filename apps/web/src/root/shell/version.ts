@@ -7,6 +7,7 @@ import { onUndecodableRow } from "@maple/web-data/collections/live-row"
 import { isChunkLoadError } from "@maple/web-data/lib/chunk-reload"
 import { Clock, Duration, Effect, Option, Queue, Result, Schedule, Schema, Stream } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
+import { hasUnsavedEdits } from "../../kit/save-bar"
 import { ShellMessage } from "./message"
 
 /** The commit this bundle was built from; empty (dev builds) turns the probe off. */
@@ -154,7 +155,7 @@ const sessionGuard: Pick<Storage, "getItem" | "setItem"> = {
 
 /**
  * Probes on a stale-build signal; a burst (many bad rows at once) probes once. Reloads by
- * itself only a hidden tab whose page holds no unsaved work (`isBlockingUnload`).
+ * itself only a hidden tab whose page holds no unsaved work (`isBlockingUnload`, a save bar).
  */
 export const staleBuildRecovery = (
 	isBlockingUnload: boolean,
@@ -165,7 +166,7 @@ export const staleBuildRecovery = (
 			probeStaleBuild(
 				signal,
 				sessionGuard,
-				Effect.sync(() => document.hidden && !isBlockingUnload),
+				Effect.sync(() => document.hidden && !isBlockingUnload && !hasUnsavedEdits()),
 				reloadPage,
 			),
 		),
