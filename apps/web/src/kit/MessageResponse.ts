@@ -215,11 +215,19 @@ export const streamdownViews = <M>(
 				Option.getOrElse(maybeLanguage, () => ""),
 				actions,
 			),
-		List: ({ isOrdered }, items) =>
+		List: ({ isOrdered, maybeStartNumber }, items) =>
 			isOrdered
 				? h.ol
 						.class("list-inside list-decimal whitespace-normal [li_&]:pl-6")
-						.attr("data-streamdown", "ordered-list")
+						.attrs({
+							"data-streamdown": "ordered-list",
+							start: Option.getOrUndefined(
+								Option.map(
+									Option.filter(maybeStartNumber, (start) => start !== 1),
+									String,
+								),
+							),
+						})
 						.children(items)
 				: h.ul
 						.class("list-inside list-disc whitespace-normal [li_&]:pl-6")

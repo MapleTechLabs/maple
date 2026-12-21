@@ -257,11 +257,15 @@ it("attach and comment", async () => {
 				{ text: "Thanks, a fix is on the way." },
 			])
 			s.keepPending("markdown")
-			s.send(IssueMessage.ChangedCommentDraft({ value: "  **Found it** in `plan.ts`  " }))
+			// Whitespace-only drafts are ignored, while leading code indentation is preserved verbatim.
+			s.send(IssueMessage.ChangedCommentDraft({ value: "   \n\t  " }))
+			s.send(IssueMessage.ClickedComment()).expectNone()
+			const indented = "    const a = 1\n    const b = 2"
+			s.send(IssueMessage.ChangedCommentDraft({ value: indented }))
 			s.send(IssueMessage.ClickedComment()).expectExact(CommentOnIssue)
 			expect(commandArgs(s, CommentOnIssue.key)).toEqual({
 				issueId: ISSUE_ID,
-				body: "**Found it** in `plan.ts`",
+				body: indented,
 			})
 			expect(s.model.isCommenting).toBe(true)
 			s.resolve(CommentOnIssue, IssueMessage.SucceededComment())

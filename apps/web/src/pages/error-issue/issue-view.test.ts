@@ -160,8 +160,8 @@ describe("error issue activity markdown", () => {
 				"- First bullet",
 				"- Second bullet",
 				"",
-				"1. Step one",
-				"2. Step two",
+				"3. Step three",
+				"4. Step four",
 				"",
 				"```ts",
 				"const plan = sub?.plan ?? 'trial'",
@@ -170,11 +170,16 @@ describe("error issue activity markdown", () => {
 				"```",
 				"plain fence line",
 				"```",
+				"",
+				"> ```json",
+				'> {"timeout":30}',
+				"> ```",
 			],
 			"\n",
 		)
 		const html = await activityHtmlWith([
 			{ type: "comment", payload: { body } },
+			{ type: "comment", payload: { body: "    const a = 1\n    const b = 2" } },
 			{ type: "verification_verdict", payload: { verdict: "verified", autoClosed: true } },
 		])
 
@@ -192,10 +197,17 @@ describe("error issue activity markdown", () => {
 			'data-streamdown="link" href="/errors/issues/iss_2" rel="noopener noreferrer" target="_blank"',
 		)
 		expect(html).toContain('data-streamdown="unordered-list"')
-		expect(html).toContain('data-streamdown="ordered-list"')
+		expect(html).toContain('data-streamdown="ordered-list" start="3"')
 		expect(html).toContain('data-language="ts" data-streamdown="code-block"')
 		expect(html).toContain("const plan = sub?.plan ?? 'trial'")
 		expect(html).toContain("plain fence line")
+		// Quoted JSON fence preserves exact colons without inserting backslashes.
+		expect(html).toContain('data-streamdown="blockquote"')
+		expect(html).toContain('{"timeout":30}')
+		expect(html).not.toContain('{"timeout"\\:30}')
+		// Leading 4-space indented code block renders as a code block.
+		expect(html).toContain("const a = 1")
+		expect(html).toContain("const b = 2")
 		// No dead code-block action buttons when the comment view passes no code actions.
 		expect(html).not.toContain('data-streamdown="code-block-actions"')
 		// Bare code fence without actions omits an empty header bar.
@@ -214,6 +226,9 @@ describe("error issue activity markdown", () => {
 			"Click [data](data:text/html,<script>alert(1)</script>)",
 			"Click [vb](vbscript:msgbox(1))",
 			"Click [proto](//evil.example/phish)",
+			"Click [slash-backslash](/\\evil.example/phish)",
+			"Click [backslashes](\\\\evil.example/phish)",
+			"Click [backslash-slash](\\\\/evil.example/phish)",
 			"![bad](javascript:alert(1))",
 		]
 		const html = await activityHtmlWith(
@@ -227,6 +242,9 @@ describe("error issue activity markdown", () => {
 		expect(html).not.toContain('href="data:')
 		expect(html).not.toContain('href="vbscript:')
 		expect(html).not.toContain('href="//evil.example')
+		expect(html).not.toContain('href="/\\evil.example')
+		expect(html).not.toContain('href="\\\\evil.example')
+		expect(html).not.toContain('href="\\/evil.example')
 		expect(html).not.toContain('data-streamdown="link"')
 		expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;")
 		expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;")
