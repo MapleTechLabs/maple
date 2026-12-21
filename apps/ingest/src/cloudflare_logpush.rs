@@ -307,7 +307,7 @@ pub(crate) async fn handle_cloudflare_logpush_inner(
     // as in `handle_signal_inner`. Cloudflare's destination-validation ping is
     // gated with everything else: it can only be told apart from a log batch
     // by decoding it.
-    let _org_inflight_permit = admit_org_request_for_connector(
+    let org_admission = admit_org_request_for_connector(
         state,
         &resolved.org_id,
         &resolved.connector_id,
@@ -327,6 +327,7 @@ pub(crate) async fn handle_cloudflare_logpush_inner(
         body.into(),
         state.config.max_request_body_bytes,
         &state.decode_memory,
+        &org_admission,
     )
     .await
     {

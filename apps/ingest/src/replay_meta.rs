@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use maple_ingest::cookieless;
-use maple_ingest::decode_budget::{self, DecodeReservation};
+use maple_ingest::decode_budget::DecodeReservation;
 use maple_ingest::metrics;
 use maple_ingest::retention::RetentionSignal;
 use maple_ingest::session_analytics::{
@@ -15,16 +15,12 @@ use maple_ingest::session_analytics::{
 use maple_ingest::telemetry::TelemetrySignal;
 use tracing::{error, warn, Instrument, Span};
 
-use crate::admission::{
-    admit_org_request, metered_enqueue, read_body_limited, ApiError, InFlightGuard,
-};
+use crate::admission::{metered_enqueue, ApiError, InFlightGuard};
 use crate::cookieless_visitors::CookielessRow;
-use crate::delivery::{api_error_from_pipeline, native_destination_for, native_rows_pipeline_for};
+use crate::delivery::api_error_from_pipeline;
 use crate::key_store::OnDenied;
-use crate::payload::{decode_busy, over_decode_budget};
-use crate::row_ingest::{
-    reserve_rows_and_wal_frame, resolve_replay_key, stamp_retention, AcceptedBody,
-};
+use crate::payload::decode_busy;
+use crate::row_ingest::{admit_rows, reserve_rows_and_wal_frame, stamp_retention, AcceptedBody};
 use crate::sources::SourceSignal;
 use crate::{
     record_client_identity, record_rejection_reason, replay_header, AppState,
@@ -125,29 +121,22 @@ pub(crate) async fn handle_replay_meta_inner(
     headers: &HeaderMap,
     body: impl Into<axum::body::Body>,
 ) -> Result<usize, ApiError> {
-    let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Sessions]).await?
+    // Gated on every request, not only on a billable session start: a denied org
+    // must not keep storing the continuation rows and chunks of its sessions.
+    let Some(admitted) = admit_rows(
+        state,
+        headers,
+        &[SourceSignal::Sessions],
+        Some(BROWSER_SESSIONS_FEATURE_ID),
+        "Session replay storage is not configured",
+    )
+    .await?
     else {
         return Ok(0);
     };
+    let resolved_key = &admitted.resolved_key;
     let org_id = resolved_key.org_id.clone();
-    Span::current().record("maple.org_id", org_id.as_str());
-    Span::current().record(
-        "maple.ingest.clickhouse_ready",
-        resolved_key.clickhouse_ready,
-    );
-    let destination = native_destination_for(&resolved_key);
-    Span::current().record("maple.ingest.destination", destination.as_str());
-
-    // Gated on every request, not only on a billable session start: a denied org
-    // must not keep storing the continuation rows and chunks of its sessions.
-    let _org_inflight_permit =
-        admit_org_request(state, &org_id, Some(BROWSER_SESSIONS_FEATURE_ID)).await?;
-
-    let pipeline = native_rows_pipeline_for(
-        state,
-        destination,
-        "Session replay storage is not configured",
-    )?;
+    let (destination, pipeline) = (admitted.destination, admitted.pipeline);
 
     // NDJSON: one session-metadata object per line. The org_id is always taken
     // from the authenticated key, never from the client-supplied body.
@@ -158,14 +147,7 @@ pub(crate) async fn handle_replay_meta_inner(
     // `BillableSessionStarts` for the rule and its per-request bound.
     let country = derive_country(headers, state.config.trust_proxy_geo);
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
-    let heap_budget = state.config.max_decode_heap_bytes;
-    let (body, mut reservation) = read_body_limited(
-        body.into(),
-        state.config.max_request_body_bytes,
-        &state.decode_memory,
-    )
-    .await?;
-    Span::current().record("http.request.body.size", body.len());
+    let body = admitted.read_body(state, body.into()).await?;
     let parse_org_id = org_id.clone();
 
     enum ParsedReplayMeta {
@@ -180,98 +162,92 @@ pub(crate) async fn handle_replay_meta_inner(
         },
     }
 
-    let parsed = tokio::task::spawn_blocking(move || {
-        let estimate = decode_budget::json_cost(&body, heap_budget)
-            .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
-        if !reservation.try_add(estimate) {
-            return Err(decode_busy());
-        }
-        let mut objects: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
-        let mut has_cookieless = false;
-        for line in body.split(|&b| b == b'\n') {
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
+    let parsed = body
+        .decode_json(state, "Session replay metadata", move |mut reservation, estimate, body| {
+            let mut objects: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
+            let mut has_cookieless = false;
+            for line in body.split(|&b| b == b'\n') {
+                if line.iter().all(u8::is_ascii_whitespace) {
+                    continue;
+                }
+                let value: serde_json::Value = serde_json::from_slice(line)
+                    .map_err(|e| {
+                        ApiError::bad_request(format!("invalid session metadata JSON: {e}"))
+                    })?;
+                let serde_json::Value::Object(mut obj) = value else {
+                    return Err(ApiError::bad_request(
+                        "session metadata must be a JSON object",
+                    ));
+                };
+                obj.insert(
+                    "org_id".to_owned(),
+                    serde_json::Value::String(parse_org_id.clone()),
+                );
+                // Server-derived fields, forced alongside org_id so the three stay
+                // visibly paired: whatever the client sent is overwritten, including
+                // with an empty string. Both the active and ended rows get them, which
+                // matters because ReplacingMergeTree replaces the whole row — a country
+                // present only on v1 would be erased by the v2 merge.
+                obj.insert(
+                    "country".to_owned(),
+                    serde_json::Value::String(country.clone()),
+                );
+                let referrer = obj
+                    .get("referrer")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let current_host = obj
+                    .get("host")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let referrer_host = derive_referrer_host(&referrer, &current_host);
+                obj.insert(
+                    "referrer_host".to_owned(),
+                    serde_json::Value::String(referrer_host),
+                );
+                // Everything else on this row is client-supplied, including six
+                // LowCardinality columns. Clamp before it reaches the warehouse — the
+                // SDK's own trimming ships in customer JavaScript.
+                sanitize_session_meta(&mut obj);
+                // The mode marker is the gateway's to set, never the client's.
+                cookieless::clear_metadata_mark(&mut obj);
+                if cookieless::is_cookieless(&obj) {
+                    has_cookieless = true;
+                }
+                stamp_retention(&mut obj, retention_days);
+                objects.push(obj);
             }
-            let value: serde_json::Value = serde_json::from_slice(line)
-                .map_err(|e| ApiError::bad_request(format!("invalid session metadata JSON: {e}")))?;
-            let serde_json::Value::Object(mut obj) = value else {
-                return Err(ApiError::bad_request(
-                    "session metadata must be a JSON object",
-                ));
-            };
-            obj.insert(
-                "org_id".to_owned(),
-                serde_json::Value::String(parse_org_id.clone()),
-            );
-            // Server-derived fields, forced alongside org_id so the three stay
-            // visibly paired: whatever the client sent is overwritten, including
-            // with an empty string. Both the active and ended rows get them, which
-            // matters because ReplacingMergeTree replaces the whole row — a country
-            // present only on v1 would be erased by the v2 merge.
-            obj.insert(
-                "country".to_owned(),
-                serde_json::Value::String(country.clone()),
-            );
-            let referrer = obj
-                .get("referrer")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_owned();
-            let current_host = obj
-                .get("host")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_owned();
-            let referrer_host = derive_referrer_host(&referrer, &current_host);
-            obj.insert(
-                "referrer_host".to_owned(),
-                serde_json::Value::String(referrer_host),
-            );
-            // Everything else on this row is client-supplied, including six
-            // LowCardinality columns. Clamp before it reaches the warehouse — the
-            // SDK's own trimming ships in customer JavaScript.
-            sanitize_session_meta(&mut obj);
-            // The mode marker is the gateway's to set, never the client's.
-            cookieless::clear_metadata_mark(&mut obj);
-            if cookieless::is_cookieless(&obj) {
-                has_cookieless = true;
+            drop(body);
+            if has_cookieless {
+                reservation.shrink_to(estimate);
+                return Ok(ParsedReplayMeta::NeedsCookieless {
+                    objects,
+                    reservation,
+                });
             }
-            stamp_retention(&mut obj, retention_days);
-            objects.push(obj);
-        }
-        drop(body);
-        if has_cookieless {
-            reservation.shrink_to(estimate);
-            return Ok(ParsedReplayMeta::NeedsCookieless {
-                objects,
+            let mut session_starts = BillableSessionStarts::default();
+            let mut rows = Vec::with_capacity(objects.len());
+            let mut row_bytes = 0u64;
+            for mut obj in objects {
+                session_starts.note(&mut obj);
+                let serialized = serde_json::to_vec(&obj).map_err(|e| {
+                    ApiError::bad_request(format!("failed to re-serialize metadata: {e}"))
+                })?;
+                row_bytes = row_bytes.saturating_add(serialized.len() as u64);
+                rows.push(serialized);
+            }
+            if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
+                return Err(decode_busy());
+            }
+            Ok(ParsedReplayMeta::Ready {
+                rows,
+                session_starts,
                 reservation,
-            });
-        }
-        let mut session_starts = BillableSessionStarts::default();
-        let mut rows = Vec::with_capacity(objects.len());
-        let mut row_bytes = 0u64;
-        for mut obj in objects {
-            session_starts.note(&mut obj);
-            let serialized = serde_json::to_vec(&obj).map_err(|e| {
-                ApiError::bad_request(format!("failed to re-serialize metadata: {e}"))
-            })?;
-            row_bytes = row_bytes.saturating_add(serialized.len() as u64);
-            rows.push(serialized);
-        }
-        if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
-            return Err(decode_busy());
-        }
-        Ok(ParsedReplayMeta::Ready {
-            rows,
-            session_starts,
-            reservation,
+            })
         })
-    })
-    .await
-    .map_err(|join_error| {
-        error!(error = %join_error, "Session replay metadata decode task failed");
-        ApiError::service_unavailable("Ingest gateway failed to decode the request")
-    })??;
+        .await?;
 
     // A heartbeat from an open page: it keeps the visitor's visit from going idle.
     let mut cookieless_start: Option<(String, String)> = None;
@@ -401,6 +377,6 @@ pub(crate) async fn handle_replay_meta_inner(
     )
     .await?;
 
-    state.resolver.note_source_use(&resolved_key, false);
+    state.resolver.note_source_use(resolved_key, false);
     Ok(count)
 }

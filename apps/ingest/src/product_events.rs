@@ -5,22 +5,17 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use maple_ingest::cookieless;
-use maple_ingest::decode_budget;
 use maple_ingest::metrics;
 use maple_ingest::retention::RetentionSignal;
 use maple_ingest::session_analytics::sanitize_product_event;
 use maple_ingest::telemetry::TelemetrySignal;
-use tracing::{error, warn, Instrument, Span};
+use tracing::{warn, Instrument, Span};
 
-use crate::admission::{
-    admit_org_request, metered_enqueue, read_body_limited, ApiError, InFlightGuard,
-};
-use crate::delivery::{api_error_from_pipeline, native_destination_for, native_rows_pipeline_for};
+use crate::admission::{metered_enqueue, ApiError, InFlightGuard};
+use crate::delivery::api_error_from_pipeline;
 use crate::key_store::OnDenied;
-use crate::payload::{decode_busy, over_decode_budget};
-use crate::row_ingest::{
-    reserve_rows_and_wal_frame, resolve_replay_key, stamp_retention, AcceptedBody,
-};
+use crate::payload::decode_busy;
+use crate::row_ingest::{admit_rows, reserve_rows_and_wal_frame, stamp_retention, AcceptedBody};
 use crate::sources::SourceSignal;
 use crate::{record_rejection_reason, AppState, PRODUCT_EVENTS_FEATURE_ID};
 
@@ -92,22 +87,6 @@ pub(crate) async fn handle_product_events_inner(
     headers: &HeaderMap,
     body: impl Into<axum::body::Body>,
 ) -> Result<usize, ApiError> {
-    let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Events]).await?
-    else {
-        return Ok(0);
-    };
-    let retention_days = resolved_key.retention.get(RetentionSignal::Events);
-    let org_id = resolved_key.org_id.clone();
-    Span::current().record("maple.org_id", org_id.as_str());
-    Span::current().record(
-        "maple.ingest.clickhouse_ready",
-        resolved_key.clickhouse_ready,
-    );
-    let destination = native_destination_for(&resolved_key);
-    Span::current().record("maple.ingest.destination", destination.as_str());
-
-    let _org_inflight_permit = admit_org_request(state, &org_id, None).await?;
-
     // Product events are their own metered feature, but they are NOT gated on
     // it — same reasoning as the `type == "custom"` rows on `/v1/sessionEvents`.
     // Autumn answers `allowed: false` for a customer that simply has no balance
@@ -118,78 +97,77 @@ pub(crate) async fn handle_product_events_inner(
     // and `decide_allowed` reads a well-formed `allowed: false` as a real
     // denial, so the fail-open in `is_allowed` never rescues it. The quantity is
     // still reserved and recorded per accepted row below.
-    let pipeline = native_rows_pipeline_for(
+    let Some(admitted) = admit_rows(
         state,
-        destination,
+        headers,
+        &[SourceSignal::Events],
+        None,
         "Product event storage is not configured",
-    )?;
+    )
+    .await?
+    else {
+        return Ok(0);
+    };
+    let resolved_key = &admitted.resolved_key;
+    let retention_days = resolved_key.retention.get(RetentionSignal::Events);
+    let org_id = resolved_key.org_id.clone();
+    let (destination, pipeline) = (admitted.destination, admitted.pipeline);
 
     // One receipt time for the whole batch: rows without a `timestamp` all
     // land at the moment the request arrived, not spread across the parse.
     // Each line adds its index in nanoseconds, so two property writes in one
     // batch (`set` plan free, then pro) keep their order: the newest wins.
     let received_at = chrono::Utc::now();
-    let heap_budget = state.config.max_decode_heap_bytes;
-    let (body, mut reservation) = read_body_limited(
-        body.into(),
-        state.config.max_request_body_bytes,
-        &state.decode_memory,
-    )
-    .await?;
-    Span::current().record("http.request.body.size", body.len());
+    let body = admitted.read_body(state, body.into()).await?;
     let parse_org_id = org_id.clone();
-    let (rows, dropped, _decode_reservation) = tokio::task::spawn_blocking(move || {
-        let estimate = decode_budget::json_cost(&body, heap_budget)
-            .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
-        if !reservation.try_add(estimate) {
-            return Err(decode_busy());
-        }
-        let mut rows: Vec<Vec<u8>> = Vec::new();
-        let mut row_bytes = 0u64;
-        let mut dropped: u64 = 0;
-        let mut line_index: i64 = 0;
-        for line in body.split(|&b| b == b'\n') {
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
+    let (rows, dropped, _decode_reservation) = body
+        .decode_json(state, "Product events", move |mut reservation, _estimate, body| {
+            let mut rows: Vec<Vec<u8>> = Vec::new();
+            let mut row_bytes = 0u64;
+            let mut dropped: u64 = 0;
+            let mut line_index: i64 = 0;
+            for line in body.split(|&b| b == b'\n') {
+                if line.iter().all(u8::is_ascii_whitespace) {
+                    continue;
+                }
+                let line_received_at = received_at + chrono::TimeDelta::nanoseconds(line_index);
+                line_index += 1;
+                let mut value: serde_json::Value = serde_json::from_slice(line)
+                    .map_err(|e| {
+                        ApiError::bad_request(format!("invalid product event JSON: {e}"))
+                    })?;
+                let obj = value
+                    .as_object_mut()
+                    .ok_or_else(|| ApiError::bad_request("product event must be a JSON object"))?;
+                if !sanitize_product_event(obj, line_received_at) {
+                    dropped += 1;
+                    continue;
+                }
+                // Server and mobile senders only: their IP is a backend's, never a visitor's.
+                if cookieless::is_cookieless(obj) {
+                    cookieless::apply(obj, None);
+                }
+                // org_id comes from the authenticated key, never the body — the
+                // sanitizer already discarded whatever the client sent under that name.
+                obj.insert(
+                    "org_id".to_owned(),
+                    serde_json::Value::String(parse_org_id.clone()),
+                );
+                stamp_retention(obj, retention_days);
+                let serialized = serde_json::to_vec(&value)
+                    .map_err(|e| {
+                        ApiError::bad_request(format!("failed to re-serialize event: {e}"))
+                    })?;
+                row_bytes = row_bytes.saturating_add(serialized.len() as u64);
+                rows.push(serialized);
             }
-            let line_received_at = received_at + chrono::TimeDelta::nanoseconds(line_index);
-            line_index += 1;
-            let mut value: serde_json::Value = serde_json::from_slice(line)
-                .map_err(|e| ApiError::bad_request(format!("invalid product event JSON: {e}")))?;
-            let obj = value
-                .as_object_mut()
-                .ok_or_else(|| ApiError::bad_request("product event must be a JSON object"))?;
-            if !sanitize_product_event(obj, line_received_at) {
-                dropped += 1;
-                continue;
+            drop(body);
+            if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
+                return Err(decode_busy());
             }
-            // Server and mobile senders only: their IP is a backend's, never a visitor's.
-            if cookieless::is_cookieless(obj) {
-                cookieless::apply(obj, None);
-            }
-            // org_id comes from the authenticated key, never the body — the
-            // sanitizer already discarded whatever the client sent under that name.
-            obj.insert(
-                "org_id".to_owned(),
-                serde_json::Value::String(parse_org_id.clone()),
-            );
-            stamp_retention(obj, retention_days);
-            let serialized = serde_json::to_vec(&value)
-                .map_err(|e| ApiError::bad_request(format!("failed to re-serialize event: {e}")))?;
-            row_bytes = row_bytes.saturating_add(serialized.len() as u64);
-            rows.push(serialized);
-        }
-        drop(body);
-        if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
-            return Err(decode_busy());
-        }
-        Ok::<_, ApiError>((rows, dropped, reservation))
-    })
-    .await
-    .map_err(|join_error| {
-        error!(error = %join_error, "Product events decode task failed");
-        ApiError::service_unavailable("Ingest gateway failed to decode the request")
-    })??;
+            Ok((rows, dropped, reservation))
+        })
+        .await?;
 
     if dropped > 0 {
         Span::current().record("maple.product_events.dropped", dropped);
@@ -235,6 +213,6 @@ pub(crate) async fn handle_product_events_inner(
         },
     )
     .await?;
-    state.resolver.note_source_use(&resolved_key, false);
+    state.resolver.note_source_use(resolved_key, false);
     Ok(count)
 }

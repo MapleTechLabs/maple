@@ -6,7 +6,9 @@ use maple_ingest::ingest_rules;
 use maple_ingest::otel::auth_internal_span;
 use maple_ingest::vercel_event_drains::EventDrain;
 
-use crate::admission::{read_body_limited, KeyAdmission, INGEST_SIGNAL_NOT_ALLOWED};
+use crate::admission::{
+    read_body_limited, KeyAdmission, OrgAdmission, INGEST_SIGNAL_NOT_ALLOWED,
+};
 use crate::cloudflare_logpush::{
     handle_cloudflare_logpush_inner, LogpushOutcome, CONNECTOR_SECRET_HEADER,
 };
@@ -37,6 +39,7 @@ use crate::{build_http_app, AUTUMN_SHUTDOWN_DEADLINE, SENTINEL_ORG_ID, SENTINEL_
 
 #[tokio::test]
 async fn read_body_limited_streams_enforces_cap_and_decode_memory() {
+    let admission = OrgAdmission::for_test();
     // `DecodeMemory` rounds each reservation up to 1 KiB units; a multi-chunk
     // body temporarily holds both the chunk reservation and the contiguous copy
     // reservation (2 KiB peak) before releasing the chunk reservation.
@@ -46,7 +49,7 @@ async fn read_body_limited_streams_enforces_cap_and_decode_memory() {
         Ok(Bytes::from_static(b"world")),
     ]);
     let (bytes, reservation) =
-        read_body_limited(axum::body::Body::from_stream(stream), 32, &decode_memory)
+        read_body_limited(axum::body::Body::from_stream(stream), 32, &decode_memory, &admission)
             .await
             .expect("multi-chunk body within limits must succeed");
     assert_eq!(bytes, Bytes::from_static(b"hello world"));
@@ -62,7 +65,7 @@ async fn read_body_limited_streams_enforces_cap_and_decode_memory() {
         Ok(Bytes::from_static(b"world")),
     ]);
     let tight_err =
-        read_body_limited(axum::body::Body::from_stream(tight_stream), 32, &tight_memory)
+        read_body_limited(axum::body::Body::from_stream(tight_stream), 32, &tight_memory, &admission)
             .await
             .expect_err("multi-chunk copy exceeding peak decode memory must shed 503");
     assert_eq!(tight_err.status, StatusCode::SERVICE_UNAVAILABLE);
@@ -74,7 +77,7 @@ async fn read_body_limited_streams_enforces_cap_and_decode_memory() {
         Ok(Bytes::from(vec![b'b'; 16])),
     ]);
     let err =
-        read_body_limited(axum::body::Body::from_stream(oversized), 20, &decode_memory)
+        read_body_limited(axum::body::Body::from_stream(oversized), 20, &decode_memory, &admission)
             .await
             .expect_err("oversized stream must return 413");
     assert_eq!(err.status, StatusCode::PAYLOAD_TOO_LARGE);
@@ -87,6 +90,7 @@ async fn read_body_limited_streams_enforces_cap_and_decode_memory() {
         axum::body::Body::from(Bytes::from_static(b"abc")),
         32,
         &decode_memory,
+        &admission,
     )
     .await
     .expect_err("saturated decode memory must shed with 503");

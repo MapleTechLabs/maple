@@ -599,7 +599,7 @@ pub(crate) async fn handle_signal_inner(
     // After header-only format checks (so unsupported formats still return 415)
     // and before the body is read or decoded (so a denied org's request is never
     // buffered, gunzipped, or parsed only to be refused).
-    let _org_inflight_permit = admit_org_request(state, &resolved_key.org_id, Some(signal.path()))
+    let org_admission = admit_org_request(state, &resolved_key.org_id, Some(signal.path()))
         .await
         .map_err(|error| {
             let kind = if error.status == StatusCode::PAYMENT_REQUIRED {
@@ -614,6 +614,7 @@ pub(crate) async fn handle_signal_inner(
         body.into(),
         state.config.max_request_body_bytes,
         &state.decode_memory,
+        &org_admission,
     )
     .await
     .map_err(|error| {
