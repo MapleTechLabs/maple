@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
-import { Effect, Exit } from "effect"
+import { Cause, Effect, Exit, Schema } from "effect"
 import { ChdbClosedError } from "./chdb"
-import { InsertBatcher } from "./insert-batcher"
+import { InsertBatcher, isInsertShutdownError, LocalInsertError } from "./insert-batcher"
 
 /** A connection that refuses statements once closed, as `Chdb` does. */
 const fakeDb = () => {
@@ -44,6 +44,31 @@ it("InsertBatcher.close", async () => {
 		const exit = await Effect.runPromiseExit(batcher.insert([{ datasource: "traces", ndjson: row }]))
 
 		expect(Exit.isFailure(exit)).toBe(true)
+		if (Exit.isFailure(exit)) {
+			const error = Cause.squash(exit.cause)
+			expect(Schema.is(LocalInsertError)(error)).toBe(true)
+			if (Schema.is(LocalInsertError)(error)) expect(isInsertShutdownError(error)).toBe(true)
+		}
 		expect(db.executed).toEqual([])
+		expect(
+			isInsertShutdownError(
+				new LocalInsertError({
+					message: "failed",
+					datasource: "traces",
+					accepted: 0,
+					cause: new ChdbClosedError({ message: "closed" }),
+				}),
+			),
+		).toBe(true)
+		expect(
+			isInsertShutdownError(
+				new LocalInsertError({
+					message: "failed",
+					datasource: "traces",
+					accepted: 0,
+					cause: new Error("memory limit exceeded"),
+				}),
+			),
+		).toBe(false)
 	}
 })
