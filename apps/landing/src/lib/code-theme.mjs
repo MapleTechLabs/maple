@@ -11,11 +11,16 @@ const replacements = {
 	"#b8a96577": "#b8a965",
 }
 
+// The theme's .d.mts imports @shikijs/core, which it never declares, so bun's global store
+// leaves it untyped. Type the one shape this file reads.
+/** @type {{ tokenColors?: Array<{ settings: { foreground?: string } }> }} */
+const base = vitesseDark
+
 export const codeTheme = {
 	...vitesseDark,
 	name: "maple-vitesse-dark",
-	...(vitesseDark.tokenColors !== undefined && {
-		tokenColors: vitesseDark.tokenColors.map((token) => {
+	...(base.tokenColors !== undefined && {
+		tokenColors: base.tokenColors.map((token) => {
 			const fg = token.settings.foreground?.toLowerCase()
 			return fg && fg in replacements
 				? { ...token, settings: { ...token.settings, foreground: replacements[fg] } }

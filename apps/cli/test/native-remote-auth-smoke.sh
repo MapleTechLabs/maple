@@ -42,10 +42,12 @@ pass() {
 }
 
 wait_health() {
-	for _ in $(seq 1 200); do
+	# Five probes bootstrap chDB side by side on a 4-vCPU runner; 20s was not enough.
+	for _ in $(seq 1 600); do
 		if curl -fsS --max-time 2 "$BASE/health" >/dev/null 2>&1; then
 			return
 		fi
+		kill -0 "$SERVER_PID" 2>/dev/null || break
 		sleep 0.1
 	done
 	fail "server did not become healthy; log follows: $(tail -80 "$ROOT/server.log" 2>/dev/null)"
