@@ -274,6 +274,32 @@ describe("instrumentFetch", () => {
 		expect(sent).toEqual([traceparentOf(span)])
 	})
 
+	it("preserves options on callable RequestInit dictionaries when injecting traceparent", async () => {
+		let built: Request | undefined
+		let bodyText: string | undefined
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			built = input instanceof Request ? input : new Request(input, init)
+			sent.push(built.headers.get("traceparent"))
+			bodyText = await built.text()
+			return new Response("ok", { status: 201 })
+		})
+		setup()
+		const init: RequestInit = Object.assign(() => {}, {
+			method: "POST",
+			body: '{"callable":true}',
+		})
+
+		const response = await fetch(`${location.origin}/api/callable`, init)
+
+		expect(response.status).toBe(201)
+		expect(built?.method).toBe("POST")
+		expect(bodyText).toBe('{"callable":true}')
+		const [span] = await finished(1)
+		if (!span) throw new Error("no span")
+		expect(span.name).toBe("POST")
+		expect(sent).toEqual([traceparentOf(span)])
+	})
+
 	it("does not consume a Request body when its URL is ignored", async () => {
 		let receivedBody: string | undefined
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {

@@ -187,12 +187,12 @@ function addTraceHeaders(
 	return withHeaders(options, target)
 }
 
-const isObject = (value: unknown): value is Record<PropertyKey, unknown> =>
-	typeof value === "object" && value !== null
+const isInitObject = (value: unknown): value is Record<PropertyKey, unknown> =>
+	(typeof value === "object" && value !== null) || typeof value === "function"
 
 /** Override `headers` on `init` while preserving prototype lookup, non-enumerable properties, and immutability. */
 function withHeaders(init: RequestInit, headers: Headers): RequestInit {
-	if (!isObject(init)) return { headers }
+	if (!isInitObject(init)) return { headers }
 	const overrides: RequestInit = { headers }
 	return new Proxy(overrides, {
 		get: (target, prop) => (prop === "headers" ? target.headers : init[prop]),

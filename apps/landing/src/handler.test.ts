@@ -159,9 +159,7 @@ describe("redirects", () => {
 			expect(res.headers.get("Location"), from).toBe(expected)
 		}
 	})
-})
 
-describe("redirects", () => {
 	it("redirects /docs/sdks/overview.md to /docs/instrumentation.md", async () => {
 		const res = await get("/docs/sdks/overview.md", { Accept: "text/markdown" })
 		expect(res.status).toBe(301)

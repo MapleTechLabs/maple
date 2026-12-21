@@ -82,6 +82,9 @@ describe("compare_periods", () => {
 		const noise = output.services.find((service) => service.name === "noise")
 		const brandNew = output.services.find((service) => service.name === "brand-new")
 
+		expect(checkout).toBeDefined()
+		expect(noise).toBeDefined()
+		expect(brandNew).toBeDefined()
 		expect(checkout?.flags).toContain("error_rate_up")
 		expect(noise?.flags).not.toContain("error_rate_up")
 		expect(brandNew?.flags).not.toContain("error_rate_up")
