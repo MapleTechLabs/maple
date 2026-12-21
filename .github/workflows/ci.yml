@@ -641,6 +641,7 @@ jobs:
                         bun run --filter=@maple/backend-core test -- --maxWorkers=3 \
                           src/services/warehouse/WarehouseQueryService.clickhouse.e2e.test.ts \
                           src/services/warehouse/alert-window-alignment.clickhouse.e2e.test.ts \
+                          src/services/warehouse/audit-log.clickhouse.e2e.test.ts \
                           src/services/warehouse/web-analytics-parity.clickhouse.e2e.test.ts \
                           src/services/warehouse/trace-facets-hourly-materialization.clickhouse.e2e.test.ts \
                           src/services/warehouse/ci-runs.clickhouse.e2e.test.ts \
@@ -729,6 +730,7 @@ jobs:
                   MAPLE_TELEMETRY: off
               run: >-
                   bunx vitest run
+                  src/ch/queries/audit-log.chdb.e2e.test.ts
                   src/runtime/org-isolation.effect-oracle.chdb.e2e.test.ts
                   src/runtime/query-metamorphic.effect-oracle.chdb.e2e.test.ts
 
