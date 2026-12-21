@@ -45,6 +45,7 @@ export const AnalyticsMessage = UiSchema.TaggedEnum({
 	ClickedResetTimeRange: {},
 	ClickedRetrySummary: {},
 	ClickedRetryBreakdowns: {},
+	ClickedRetryPages: {},
 	/** The one page block shown when summary and breakdowns fail the same way: retries both. */
 	ClickedRetrySummaryAndBreakdowns: {},
 	ClickedRetryAiReferrals: {},

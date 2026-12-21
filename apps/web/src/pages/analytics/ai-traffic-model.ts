@@ -100,8 +100,8 @@ export interface AiReferralRank {
 	readonly visits: number
 	/** Share of all AI visits in the window, 0-1. */
 	readonly share: number
-	/** Change in share since the previous window, in percentage points. `null` when new. */
-	readonly shareDeltaPoints: number | null
+	/** Change in share since the previous window, in percentage points. `null` when new, `undefined` while it is not read. */
+	readonly shareDeltaPoints: number | null | undefined
 }
 
 /** Products that sent visits, most first, with their change in share. */
@@ -122,9 +122,11 @@ export function rankReferrals(
 				visits: summary.visits,
 				share,
 				shareDeltaPoints:
-					before > 0 && previousTotal > 0
-						? Num.multiply(Num.subtract(share, Num.divideUnsafe(before, previousTotal)), 100)
-						: null,
+					previous === undefined
+						? undefined
+						: before > 0 && previousTotal > 0
+							? Num.multiply(Num.subtract(share, Num.divideUnsafe(before, previousTotal)), 100)
+							: null,
 			},
 		]
 	}).sort((a, b) => Num.subtract(b.visits, a.visits))

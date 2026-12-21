@@ -38,10 +38,10 @@ export const tabOf = (search: Search): AnalyticsTab =>
 
 export const filtersOf = (search: Search): AnalyticsFilters => filtersFromSearch({ ...search })
 
-const PAGES_LIMIT = 100
-const EVENTS_LIMIT = 100
-const BREAKDOWN_LIMIT = 50
-const CRAWLED_PAGES_LIMIT = 50
+export const PAGES_LIMIT = 100
+export const EVENTS_LIMIT = 100
+export const BREAKDOWN_LIMIT = 50
+export const CRAWLED_PAGES_LIMIT = 50
 const TRACE_SAMPLES_LIMIT = 10
 const SEARCH_LIST_LIMIT = 100
 
