@@ -261,6 +261,26 @@ describe("AutumnClient request construction", () => {
 			assert.deepStrictEqual(anonymous.captured?.body, {})
 		}
 		{
+			// listCustomers reads the next page by start_cursor, the only name Autumn honours
+			const first = await withFetch({ body: JSON.stringify({ list: [] }) }, (autumn) =>
+				autumn.listCustomers({}),
+			)
+			assert.strictEqual(first.captured?.url, "https://api.useautumn.com/v1/customers.list")
+			assert.deepStrictEqual(first.captured?.body, {
+				limit: 1000,
+				expand: ["subscriptions.plan"],
+			})
+
+			const next = await withFetch({ body: JSON.stringify({ list: [] }) }, (autumn) =>
+				autumn.listCustomers({ cursor: "abc" }),
+			)
+			assert.deepStrictEqual(next.captured?.body, {
+				limit: 1000,
+				expand: ["subscriptions.plan"],
+				start_cursor: "abc",
+			})
+		}
+		{
 			// applyReward adds the reward as a discount on the customer's subscription
 			const { captured } = await withFetch({ body: JSON.stringify({}) }, (autumn) =>
 				autumn.applyReward(ORG, { planId: "startup", rewardId: "onboarding_checklist" }),

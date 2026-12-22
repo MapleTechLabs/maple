@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDestinations,
+	AlertIncidentEvents,
 	AlertIncidents,
 	AlertRules,
 	OrgErasures,
@@ -14,10 +15,11 @@ import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import {
 	SMART_ALERTS_SHADOW_RETENTION_MS,
+	SMART_ALERTS_UNSCORED_AFTER_MS,
 	SmartAlertsShadowService,
 	type SmartAlertsShadowReport,
 } from "./SmartAlertsShadowService"
-import { SMART_ALERT_AUTO_RESOLVE_QUIET_MS } from "./smart-alerts-incidents"
+import { SMART_ALERT_AUTO_RESOLVE_QUIET_MS, UNSCORED_RESOLVE_DETAIL } from "./smart-alerts-incidents"
 
 const freshDb = useFreshTestDb()
 
@@ -506,6 +508,75 @@ describe("SmartAlertsShadowService", () => {
 					),
 				)
 				assert.strictEqual(afterQuiet[0]?.status, "resolved")
+			}),
+		),
+	)
+
+	it.effect("closes incidents and drops old decisions of an org no longer scored", () =>
+		provide(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW_MS)
+				const service = yield* SmartAlertsShadowService
+				const database = yield* Database
+				yield* service.recordReport(ORG, report())
+				yield* service.recordReport(OTHER_ORG, report())
+				const openIncidents = (orgId: OrgId) =>
+					Effect.map(
+						database.execute((db) =>
+							db.run(
+								PG.from(AlertIncidents)
+									.select("id")
+									.where(($) => [$.orgId.eq(orgId), $.status.eq("open")]),
+							),
+						),
+						(rows) => rows.length,
+					)
+				const decisions = (orgId: OrgId) =>
+					Effect.map(
+						database.execute((db) =>
+							db.run(
+								PG.from(SmartAlertsShadowDecisions)
+									.select("minute")
+									.where(($) => [$.orgId.eq(orgId)]),
+							),
+						),
+						(rows) => rows.length,
+					)
+
+				// A day without a report could still be the worker restarting.
+				yield* TestClock.adjust(SMART_ALERTS_UNSCORED_AFTER_MS)
+				assert.deepStrictEqual(yield* service.settleUnscored, { orgs: 0, closedFor: 0 })
+				assert.strictEqual(yield* openIncidents(ORG), 2)
+
+				yield* TestClock.adjust(1)
+				const minute = NOW + SMART_ALERTS_UNSCORED_AFTER_MS / 1000 - 60
+				yield* service.recordReport(
+					OTHER_ORG,
+					report({
+						through: minute + 60,
+						events: [{ minute, decision: "warn", service: "maple-api", reason: "error_rate" }],
+					}),
+				)
+				const scoredOpen = yield* openIncidents(OTHER_ORG)
+				assert.isAbove(scoredOpen, 0)
+				assert.deepStrictEqual(yield* service.settleUnscored, { orgs: 1, closedFor: 1 })
+				assert.strictEqual(yield* openIncidents(ORG), 0)
+				assert.strictEqual(yield* openIncidents(OTHER_ORG), scoredOpen)
+				assert.strictEqual(yield* decisions(ORG), 3)
+
+				const [event] = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidentEvents)
+							.select("type", "detail")
+							.where(($) => [$.orgId.eq(ORG)])
+							.limit(1),
+					),
+				)
+				assert.deepStrictEqual(event, { type: "resolved", detail: UNSCORED_RESOLVE_DETAIL })
+
+				yield* TestClock.adjust(SMART_ALERTS_SHADOW_RETENTION_MS)
+				yield* service.settleUnscored
+				assert.strictEqual(yield* decisions(ORG), 0)
 			}),
 		),
 	)

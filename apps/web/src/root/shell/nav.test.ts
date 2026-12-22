@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
-import { canReadSmartAlerts } from "./state"
+import { canReadSmartAlerts, hasSmartAlerts } from "./state"
 import { Array as Arr, Option } from "effect"
 
 const OFF: NavFlags = { security: false, alertFlows: false }
@@ -172,5 +172,14 @@ describe("canReadSmartAlerts", () => {
 		expect(canReadSmartAlerts(null, true)).toBe(false)
 		// Self-hosted holds every permission.
 		expect(canReadSmartAlerts(null, false)).toBe(true)
+	})
+
+	test("runs only for an org the AI card gate lets through", () => {
+		const reader = viewer(["telemetry:read"])
+		expect(hasSmartAlerts(reader, null, true)).toBe(true)
+		expect(hasSmartAlerts(reader, "trial", true)).toBe(false)
+		expect(hasSmartAlerts(reader, "no_plan", true)).toBe(false)
+		expect(hasSmartAlerts(viewer(["billing:manage"]), null, true)).toBe(false)
+		expect(hasSmartAlerts(null, null, false)).toBe(true)
 	})
 })

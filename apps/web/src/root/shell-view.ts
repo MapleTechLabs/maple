@@ -39,7 +39,6 @@ import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { ShellMessage } from "./shell/message"
 import {
-	canReadSmartAlerts,
 	hidesTopbarConnect,
 	iosPromptUser,
 	pinnedNamespaceOf,
@@ -172,6 +171,8 @@ export interface ShellInputs {
 	readonly clerk: ShellClerk | null
 	readonly currentPath: string
 	readonly orgId: string
+	/** As the page context has it, so the checklist and the page agree. */
+	readonly hasSmartAlerts: boolean
 	/** The page body and its top bar actions, as the root draws them. */
 	readonly page: View.Content<RootMessage, RootServices>
 	readonly pageActions: View.Content<RootMessage, RootServices> | null
@@ -226,7 +227,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 							props: {
 								orgId,
 								path: currentPath,
-								hasSmartAlerts: canReadSmartAlerts(clerk),
+								hasSmartAlerts: inputs.hasSmartAlerts,
 							},
 						}),
 			connect:

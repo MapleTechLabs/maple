@@ -206,7 +206,8 @@ const laneLayerFactories = (
 				Layer.provideMerge(base),
 				Layer.provideMerge(dbConnection),
 			),
-		cluster_reconcile: baseLane,
+		cluster_reconcile: () =>
+			SmartAlertsShadowService.layer.pipe(Layer.provideMerge(base), Layer.provideMerge(dbConnection)),
 	}
 }
 
@@ -401,6 +402,15 @@ const statusPagesTick = Effect.gen(function* () {
 
 const clusterReconcileNoopTick = Effect.void
 
+const smartAlertsUnscoredTick = makeTick(
+	SmartAlertsShadowService.use((shadow) => shadow.settleUnscored),
+	"smart_alerts_unscored",
+	(result) =>
+		result.closedFor > 0
+			? { smartAlertsUnscoredOrgs: result.orgs, smartAlertsClosedForOrgs: result.closedFor }
+			: undefined,
+)
+
 /** Every periodic cron tick the alerting Worker still runs, by name. */
 export const scheduledTicks = {
 	aiOutboxWake: aiOutboxWakeTick,
@@ -412,6 +422,7 @@ export const scheduledTicks = {
 	serviceMapRollup: serviceMapRollupTick,
 	statusPages: statusPagesTick,
 	clusterReconcile: clusterReconcileNoopTick,
+	smartAlertsUnscored: smartAlertsUnscoredTick,
 }
 
 export type ScheduledTickName = keyof typeof scheduledTicks
@@ -435,7 +446,7 @@ const LANE_TICKS = {
 	anomaly: ["anomaly"],
 	service_map_rollup: ["serviceMapRollup"],
 	maintenance_windows: ["maintenanceWindows"],
-	cluster_reconcile: ["clusterReconcile"],
+	cluster_reconcile: ["clusterReconcile", "smartAlertsUnscored"],
 } as const satisfies Record<TickLane, ReadonlyArray<ScheduledTickName>>
 
 const laneProgram =
@@ -668,6 +679,7 @@ const runLane = (
 			return runWith(lane, layers.maintenance_windows(), scheduledTicks)
 		case "cluster_reconcile":
 			return runWith(lane, layers.cluster_reconcile(), {
+				smartAlertsUnscored: scheduledTicks.smartAlertsUnscored,
 				clusterReconcile:
 					seedCluster === undefined
 						? Effect.void

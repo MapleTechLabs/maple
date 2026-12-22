@@ -23,6 +23,7 @@ import { OrgMembersService } from "./services/org/OrgMembersService"
 import { OrgOpenRouterKeyService } from "./services/org/OrgOpenRouterKeyService"
 import { OrganizationFeatureFlagsService } from "./services/org/OrganizationFeatureFlagsService"
 import { OrganizationService } from "./services/org/OrganizationService"
+import { PaidOrgs } from "./services/billing/PaidOrgs"
 import { PreviewSignInService } from "./services/auth/PreviewSignInService"
 import { ProbeService } from "./services/org/ProbeService"
 import { PromqlQueryService } from "./services/promql/PromqlQueryService"
@@ -68,6 +69,7 @@ export const CoreServicesLive = Layer.mergeAll(
 	DailySpendService.layer,
 	BillingCustomerResolver.layer,
 	BillingOrgService.layer,
+	PaidOrgs.layer,
 	AuditLogService.layer,
 	AuditTrailService.layer,
 	WarehouseQueryService.layer,

@@ -10,13 +10,13 @@ export const BILLING_HREF = hrefOf(AppRoute.Settings({ search: { tab: "billing" 
 export const AI_CARD_COPY = {
 	trial: {
 		title: "Add a card to turn on Maple AI",
-		body: "Investigations, chat, code review and security audits start once a card is on file. Nothing is charged until your free trial ends.",
+		body: "Alerts, investigations, chat, code review and security audits start once a card is on file. Nothing is charged until your free trial ends.",
 		action: "Add card",
 		short: "Add card to use AI",
 	},
 	no_plan: {
 		title: "Maple AI needs an active plan",
-		body: "Subscribe to run investigations, chat, code review and security audits again.",
+		body: "Subscribe to run alerts, investigations, chat, code review and security audits again.",
 		action: "Subscribe",
 		short: "Subscribe to use AI",
 	},

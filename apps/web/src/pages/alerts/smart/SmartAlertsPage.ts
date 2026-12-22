@@ -16,6 +16,7 @@ import { reportBreadcrumbs } from "../../../chrome"
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import { nativePageProps } from "../../../context"
 import { pollTicks } from "../../../data/poll"
+import { AiCardNotice } from "../../../kit/AiCardGate"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { destinationDataLayers } from "../../../kit/destination-dialog/data"
 import { DestinationDialogNoDeps } from "../../../kit/destination-dialog/DestinationDialog"
@@ -415,6 +416,9 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 	},
 	subscriptions: () => [reportBreadcrumbs(SMART_ALERTS_BREADCRUMBS), liveRefresh],
 	view: (h, model) => {
+		// Only paying orgs are scored: for the others every status below would read as a fault.
+		const gate = h.props.context.aiCardGate
+		if (gate !== null) return DashboardPage(h, HEADER, [AiCardNotice(h, gate)])
 		const selected = selectedOf(h.props)
 		const clock = { nowMs: model.nowMs, timeZone: h.props.context.timeZone }
 		const { status, pages } = h.queries

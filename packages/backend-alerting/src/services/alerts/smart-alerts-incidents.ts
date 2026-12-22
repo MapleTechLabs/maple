@@ -321,11 +321,14 @@ const findLatestResolvedServiceIncident = (db: MapleDb, orgId: OrgId, ruleId: Al
 		.pipe(Effect.map((rows) => rows[0] ?? null))
 
 const AUTO_RESOLVE_DETAIL = "Auto-resolved after 60 minutes of quiet scoring."
+/** For an org no longer scored: its service was not seen to recover. */
+export const UNSCORED_RESOLVE_DETAIL = "Closed because Maple AI Alerts no longer checks this service."
 
 const buildSmartAlertResolvePayload = (
 	orgId: OrgId,
 	incident: AlertIncidentRow,
 	nowMs: number,
+	detail: string,
 ): Record<string, unknown> => {
 	const severity = incident.severity === "critical" ? "critical" : "warning"
 	const event = Result.getSuccess(
@@ -369,7 +372,7 @@ const buildSmartAlertResolvePayload = (
 			thresholdUpper: null,
 			windowMinutes: 1,
 		},
-		observed: { value: null, sampleCount: null, detail: AUTO_RESOLVE_DETAIL },
+		observed: { value: null, sampleCount: null, detail },
 		chart: null,
 		sentAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 	}
@@ -388,6 +391,7 @@ export const syncReportIncidents = (
 	throughSeconds: number,
 	events: ReadonlyArray<SyncReportEvent>,
 	nowMs: number,
+	resolveDetail: string = AUTO_RESOLVE_DETAIL,
 ) =>
 	db.transaction(
 		Effect.gen(function* () {
@@ -578,7 +582,7 @@ export const syncReportIncidents = (
 								actorUserId: null,
 								actorName: null,
 								source: null,
-								detail: AUTO_RESOLVE_DETAIL,
+								detail: resolveDetail,
 								createdAt: nowMs,
 							}),
 						)
@@ -598,7 +602,12 @@ export const syncReportIncidents = (
 						const destinationIds = Arr.dedupe(Arr.map(paged, (row) => row.destinationId))
 						if (!Arr.isReadonlyArrayNonEmpty(destinationIds)) return
 
-						const payload = buildSmartAlertResolvePayload(orgId, resolvedRow, nowMs)
+						const payload = buildSmartAlertResolvePayload(
+							orgId,
+							resolvedRow,
+							nowMs,
+							resolveDetail,
+						)
 						yield* db.run(
 							PG.insertInto(AlertDeliveryEvents)
 								.values(

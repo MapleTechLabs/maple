@@ -12,6 +12,7 @@ import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { isValidInternalBearer } from "@maple/backend-core/auth/internal-auth"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
+import { PaidOrgs } from "@maple/backend-core/billing/PaidOrgs"
 import { shadowDirectory } from "@maple/backend-core/org/shadow-directory"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { SmartAlertsNotifier } from "@maple/backend-alerting/SmartAlertsNotifier"
@@ -215,7 +216,8 @@ export const shadowHandler =
 export const ShadowInternalRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
 		const env = yield* Env
-		const directory = shadowDirectory(env)
+		const paid = yield* PaidOrgs
+		const directory = shadowDirectory(env, paid)
 		const token = Option.isSome(env.SHADOW_INTERNAL_TOKEN)
 			? Redacted.value(env.SHADOW_INTERNAL_TOKEN.value)
 			: undefined

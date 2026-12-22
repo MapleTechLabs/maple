@@ -125,6 +125,26 @@ it("shows the signal, hold reason and evidence together", async () => {
 	).resolves.toBeUndefined()
 })
 
+it("asks an org without a paid plan for a card, where its status would read as a fault", async () => {
+	const props = smartAlertsFixtureProps(ORG)
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const gated = yield* HtmlScene.make(seededSmartAlertsPage({ nowMs: SMART_ALERTS_NOW }), {
+					...props,
+					context: { ...props.context, aiCardGate: "trial" as const },
+				})
+				gated.keepPending("settings").keepPending("destinations").keepPending("incidents")
+				gated.loaded("status", SHADOW_WAITING)
+				gated.loaded("pages", pageArgs(), decisionPage([]))
+				gated.expect(Locator.text("Add a card to turn on Maple AI")).toExist()
+				gated.expect(HtmlLocator.role("link", { name: "Add card" })).toExist()
+				gated.expect(Locator.text("Waiting for first report")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("smart alerts", async () => {
 	// says why nothing is stored while the worker waits, warms up or scores a quiet org
 	await expect(

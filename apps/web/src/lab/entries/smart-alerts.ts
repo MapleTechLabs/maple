@@ -44,6 +44,7 @@ const ITEMS = [
 	"read-only",
 	"loading",
 	"sync-unavailable",
+	"ai-card-gate",
 	"waiting",
 	"warming-up",
 	"quiet",
@@ -254,6 +255,7 @@ export const lab = nativeShellLab("Smart Alerts", {
 					context: {
 						...envelope.context,
 						requiresSession: item === "read-only" || envelope.context.requiresSession,
+						aiCardGate: item === "ai-card-gate" ? ("trial" as const) : null,
 					},
 				}),
 			},

@@ -468,6 +468,7 @@ describe("OrganizationDeletionService.delete", () => {
 							attach: die,
 							previewAttach: die,
 							openCustomerPortal: die,
+							listCustomers: die,
 							listPlans: die,
 							applyReward: die,
 							updateCustomerBillingControls: die,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { Array as Arr, Deferred, Effect, Fiber, Option, Redacted, DateTime, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
+import type { OrgId } from "@maple/domain/http"
 import { shadowDirectory, shadowEligible } from "@maple/backend-core/org/shadow-directory"
 import { compileShadow } from "@maple/backend-core/warehouse/shadow-queries"
 import { makeRecordingTracer } from "@maple/backend-testing/recording-tracer"
@@ -95,11 +96,12 @@ describe("internal shadow aggregates", () => {
 				MAPLE_AUTH_MODE: "clerk",
 				CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_shadow")),
 			} as const
-			expect(shadowDirectory(env)).toBeDefined()
-			expect(shadowDirectory({ ...env, MAPLE_REGION: "eu" })).toBeUndefined()
-			expect(shadowDirectory({ ...env, MAPLE_ENVIRONMENT: "pr-1" })).toBeUndefined()
-			expect(shadowDirectory({ ...env, MAPLE_AUTH_MODE: "self_hosted" })).toBeUndefined()
-			expect(shadowDirectory({ ...env, CLERK_SECRET_KEY: Option.none() })).toBeUndefined()
+			const paid = { list: Effect.succeed(new Set<OrgId>()) }
+			expect(shadowDirectory(env, paid)).toBeDefined()
+			expect(shadowDirectory({ ...env, MAPLE_REGION: "eu" }, paid)).toBeUndefined()
+			expect(shadowDirectory({ ...env, MAPLE_ENVIRONMENT: "pr-1" }, paid)).toBeUndefined()
+			expect(shadowDirectory({ ...env, MAPLE_AUTH_MODE: "self_hosted" }, paid)).toBeUndefined()
+			expect(shadowDirectory({ ...env, CLERK_SECRET_KEY: Option.none() }, paid)).toBeUndefined()
 			const h = harness(token, false, false)
 			expect((await h.send(request)).status).toBe(401)
 			expect((await h.send({ kind: "discover", offset: 0 })).status).toBe(401)

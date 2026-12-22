@@ -32,6 +32,7 @@ import {
 import {
 	canReadDeployments,
 	canReadSmartAlerts,
+	hasSmartAlerts,
 	presenceOf,
 	canManageBilling,
 	type ShellClerk,
@@ -182,6 +183,10 @@ const overviewViewer = (clerk: ShellClerk | null) => {
 	}
 }
 
+/** Read from the live customer only, so everything the plan gates on a page agrees. */
+const aiCardGateIn = (model: RootModel) =>
+	isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null
+
 /** What every page reads from the root: a signed-in org on a shell route, or a bare public page. */
 const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext => ({
 	orgId,
@@ -200,7 +205,8 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasSecurityPosture: flagOf(model, "securityPosture"),
 	hasSecurityAudit: flagOf(model, "securityAudit"),
 	hasAlertFlows: flagOf(model, "alertFlows"),
-	hasSmartAlerts: canReadSmartAlerts(shellClerkOf(model)),
+	hasSmartAlerts: hasSmartAlerts(shellClerkOf(model), aiCardGateIn(model)),
+	canReadSmartAlerts: canReadSmartAlerts(shellClerkOf(model)),
 	canManageBilling: canManageBilling(shellClerkOf(model)),
 	canReadDeployments:
 		!isLabMode() &&
@@ -210,8 +216,7 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 				Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (s) => s.maybeGrants),
 				(grants) => Policy.can(grants, "deployments:read") && !Policy.isScoped(grants),
 			)),
-	aiCardGate:
-		isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
+	aiCardGate: aiCardGateIn(model),
 	profilesAccess:
 		isClerkAuthEnabled && !isLabMode() ? getProfilesAccess(customerOf(model.customer)) : "unknown",
 	requiresSession: isClerkAuthEnabled,

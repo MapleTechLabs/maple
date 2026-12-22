@@ -169,6 +169,7 @@ const stubs = (world: World) =>
 			previewAttach: die,
 			cancelPlans: die,
 			openCustomerPortal: die,
+			listCustomers: die,
 			listPlans: die,
 			applyReward: (customerId, options) =>
 				Effect.sync(() => {
