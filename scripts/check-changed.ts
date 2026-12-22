@@ -44,6 +44,15 @@ const workspaceOf = (path: string): string | null => {
 }
 const workspaces = [...new Set(linted.map(workspaceOf))].filter((dir) => dir !== null).sort()
 
+// The root's own programs, as CI typechecks them; no workspace's typecheck covers these files.
+const programs = [
+	{ tsconfig: "scripts/tsconfig.json", covers: /^scripts\/.*\.ts$/ },
+	{
+		tsconfig: "tsconfig.alchemy.json",
+		covers: /^(?:(?:apps\/[^/]+\/)?alchemy\.run\.ts|test\/alchemy\/.*\.ts|tsconfig\.alchemy\.json)$/,
+	},
+].filter(({ covers }) => changed.some((path) => covers.test(path)))
+
 // oxfmt given no files formats the whole repo, and oxlint lints it.
 if (process.argv.includes("--fix") && formatted.length > 0) {
 	const run = Bun.spawnSync(["bunx", "oxfmt", ...formatted], {
@@ -73,6 +82,10 @@ const checks = [
 	...workspaces.map((dir) => ({
 		name: `typecheck ${dir}`,
 		command: ["bun", "run", "--cwd", dir, "typecheck"],
+	})),
+	...programs.map(({ tsconfig }) => ({
+		name: `typecheck ${tsconfig}`,
+		command: ["bunx", "tsrs", "-p", tsconfig],
 	})),
 ]
 if (checks.length === 0) console.log("Nothing changed since origin/main.")
