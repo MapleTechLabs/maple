@@ -1,14 +1,15 @@
 // The Foldkit role editor's custom, built-in and members scene tests, on the native page.
+import { CustomRoleResponse, RoleListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
-import { Effect, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { customRole, ON_CALL, STATUS_EDITOR } from "../roles/test-roles"
 import { SaveRole } from "./commands"
 import { RoleEditorMessage as Msg } from "./model"
-import { argsOf, button, checkbox, given, MEMBER, run, story, text, tick } from "./scene"
+import { argsOf, button, checkbox, given, LIST, MEMBER, run, story, text, tick } from "./scene"
 
 describe("custom role editor", () => {
 	it("a permission ticked counts as an unsaved change for the role's holders", async () => {
@@ -48,6 +49,31 @@ describe("custom role editor", () => {
 					s.resolve(ShowToast, Component.noop)
 					const v = yield* given(ON_CALL.id, { model: s.model })
 					v.expect(text("unsaved change")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a save refused because another admin saved first stays refused, though the list has their version by now
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(ON_CALL.id)
+					s.send(tick("uptime_monitors:manage"))
+					s.loaded(
+						"list",
+						new RoleListResponse({
+							...LIST,
+							custom: Arr.map(LIST.custom, (role) =>
+								role.id === ON_CALL.id
+									? new CustomRoleResponse({ ...role, updatedAt: 5 })
+									: role,
+							),
+						}),
+					)
+					s.send(Msg.ClickedSave()).expectExact(SaveRole)
+					expect(argsOf(s)).toMatchObject({ expectedUpdatedAt: ON_CALL.updatedAt })
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Another admin saved this role." }))
+					s.resolve(ShowToast, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

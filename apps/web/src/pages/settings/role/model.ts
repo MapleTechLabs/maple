@@ -61,6 +61,8 @@ export type CreateDraft = typeof CreateDraft.Type
 export const RoleEditorModel = Schema.Struct({
 	/** The drafts once edited; until then they read from the role. */
 	draft: Schema.NullOr(Draft),
+	/** The role's `updatedAt` when the drafts began, so a save is refused over a change made since. */
+	draftBase: Schema.NullOr(Schema.Number),
 	/** The role as the last save answered, over the list until the list catches up. */
 	saved: Schema.NullOr(CustomRoleResponse),
 	tab: EditorTab,
@@ -87,6 +89,7 @@ export const CLOSED_CREATE: CreateDraft = {
 
 export const ROLE_EDITOR_ENTRY: RoleEditorModel = {
 	draft: null,
+	draftBase: null,
 	saved: null,
 	tab: "permissions",
 	filter: "",
