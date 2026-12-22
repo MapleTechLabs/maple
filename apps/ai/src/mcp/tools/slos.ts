@@ -363,7 +363,12 @@ export function registerSloTools(server: McpToolRegistrar) {
 					...ruleNext(output.slo),
 					doc.next(
 						"diagnose_service",
-						{ service: output.slo.serviceName },
+						{
+							service: output.slo.serviceName,
+							// The tool reads one environment; an SLO over several is diagnosed across all.
+							environment:
+								output.slo.environments.length === 1 ? output.slo.environments[0] : undefined,
+						},
 						`what is wrong with ${output.slo.serviceName}`,
 					),
 				],

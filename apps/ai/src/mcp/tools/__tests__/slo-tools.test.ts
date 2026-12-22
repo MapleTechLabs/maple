@@ -266,6 +266,8 @@ it("inspect_slo", async () => {
 	])
 	expect(output.status).toMatchObject({ total: 1_000_000, good: 999_500 })
 	expect(markdown(result)).toContain("The critical tier is breaching")
+	// The SLO counts production only, so the diagnosis does too.
+	expect(markdown(result)).toContain('diagnose_service service="checkout" environment="production"')
 	expect(markdown(result)).toContain(
 		`get_incident_timeline rule_id="${output.slo.alerting.alertRuleId ?? "missing"}"`,
 	)
