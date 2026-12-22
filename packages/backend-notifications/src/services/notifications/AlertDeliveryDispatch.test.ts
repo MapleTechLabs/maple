@@ -239,13 +239,18 @@ describe("buildSummaryLine", () => {
 				flowHandoffNote(["Checkout"]),
 				"Resolved: the flow was deleted",
 			]
-			const lines = Arr.map(notes, (detail) =>
-				buildSummaryLine(
-					{ ...baseContext, eventType: "resolve", value: null, detail },
-					(value) => value,
-				),
+			const resolves = Arr.map(notes, (detail) => ({
+				...baseContext,
+				eventType: "resolve" as const,
+				value: null,
+				detail,
+			}))
+			assert.deepStrictEqual(
+				Arr.map(resolves, (context) => buildSummaryLine(context, (value) => value)),
+				notes,
 			)
-			assert.deepStrictEqual(lines, notes)
+			// Email and Discord have no summary line: their "Observed" row says it.
+			assert.deepStrictEqual(Arr.map(resolves, formatObservedSummary), notes)
 		}
 	})
 })

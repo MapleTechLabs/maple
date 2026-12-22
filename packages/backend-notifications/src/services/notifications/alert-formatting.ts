@@ -6,6 +6,7 @@ import {
 	type AlertSignalType,
 } from "@maple/domain/http"
 import { Number as Num, Match, Option, String as Str } from "effect"
+import { isResolutionNote } from "./delivery/resolution-notes"
 import { resolveSignalDisplay, type SignalDisplay } from "./alert-signal-display"
 import type { NotificationTemplateConfig } from "./alert-templating/renderer"
 import { UPTIME_CERTIFICATE_GROUP_KEY } from "@maple/domain/uptime"
@@ -248,7 +249,7 @@ export const anomalySummaryLine = (
 		? "This is a test notification. Live alerts fire when the anomaly detector opens an anomaly in this rule's scope."
 		: asSentence(anomalyObserved(context))
 
-/** A breach without a value is a rule alerting on an empty window. */
+/** A breach without a value is a rule alerting on an empty window; a resolve by hand carries a note. */
 export const formatObservedSummary = (context: ObservedContext): string =>
 	context.signalType === "uptime"
 		? uptimeObserved(context)
@@ -257,7 +258,8 @@ export const formatObservedSummary = (context: ObservedContext): string =>
 			: (context.signalType === "slo_burn_rate" ||
 						context.signalType === "audit" ||
 						context.signalType === "cost_budget" ||
-						context.signalType === "smart_alert") &&
+						context.signalType === "smart_alert" ||
+						isResolutionNote(context.detail)) &&
 				  context.detail != null
 				? context.detail
 				: context.value === null
