@@ -362,6 +362,8 @@ like a real alert rule as well as a dashboard query.
 5. Write the numbered migration in `packages/domain/src/clickhouse/migrations/`.
    **`DROP VIEW` before `DROP TABLE`, always**. The inverse leaves an MV pointing at a
    missing target and wedges ingest with `Code: 60 UNKNOWN_TABLE`.
+   A view whose columns stay the same needs no drop: `ALTER TABLE <view> MODIFY QUERY` swaps it in
+   place, so rows inserted meanwhile are not missed. Migration 0087 is the example.
 6. Set `requiredForIngest: false` unless the Rust gateway writes the table directly.
    Bumping `clickHouseSchemaVersion` un-readies ingest routing for every BYO-ClickHouse org.
 7. `bun run local-schema:bump <slug>` to bump `LOCAL_SCHEMA_VERSION`, retain the snapshot,
@@ -372,6 +374,12 @@ like a real alert rule as well as a dashboard query.
 8. A one-shot `forwardQuery` (a re-key copy, a defaulted new column) is removed in the
    PR right after its deploy goes live. Left in, the next rebuild of that table runs it
    again.
+
+A view's query is analysed on every insert into its source, whether or not a row matches, and most
+inserts are small. Aliases that build on each other in one `WITH` block are expanded wherever they
+are used, so the cost grows with the depth: the three error views took 1,605 ms of CPU for a
+one-row insert, and 568 ms with the same expressions in nested subqueries. Use `steppedSelectSql`
+(`packages/domain/src/tinybird/stepped-select.ts`) for a view like that.
 
 Steps 5 and 6 are expensive, so **batch removals into one migration** instead of shipping
 them one at a time. Migration `0019_mv_sweep` is the worked example.

@@ -2857,6 +2857,42 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			},
 		],
 	},
+	{
+		// The error and lineage views are recreated with the same expressions in nested steps:
+		// every hash and label is the same. No column change; nothing is backfilled.
+		slug: "error-view-steps",
+		description:
+			"Recreate the error_events and lineage views so they derive the fingerprint in nested steps",
+		clonedBefore: "the views are replaced",
+		beforeBootstrap: [
+			dropViews("error_events_mv", "error_events_by_time_mv", "error_fingerprint_lineage_mv"),
+		],
+		plan: [
+			[
+				"rebuild-error-events-views",
+				"Drop and recreate the error-events and lineage views so they derive the fingerprint in nested steps",
+			],
+		],
+		dispositions: [
+			TRACES_UNDER_REPLACED_VIEWS,
+			{
+				name: "error_events",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched, and new occurrences hash and label exactly as before.",
+				...ERROR_RETENTION,
+			},
+			{
+				name: "error_events_by_time",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched, and new occurrences hash and label exactly as before.",
+				...ERROR_RETENTION,
+			},
+		],
+	},
 	// local-schema:bump appends the next step above this line.
 ]
 

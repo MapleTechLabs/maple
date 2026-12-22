@@ -6,6 +6,7 @@ import {
 	INFRA_ROLLUP_RESOURCE_KEYS_SQL,
 } from "../infra-rollup"
 import { ALTER_AFTER_RETENTION_ROLLOUT } from "./retention-rollout"
+import { steppedSelectSql, type SqlStep } from "./stepped-select"
 import {
 	chPattern,
 	chRedactChain,
@@ -1053,54 +1054,78 @@ export const servicePlatformsHourlyMv = defineMaterializedView("service_platform
  * the shared constants. The tests exercise the TypeScript mirror; without this
  * they would prove nothing about what the warehouse actually computes.
  */
-export { errorEventsSelectSql as ERROR_EVENTS_MV_SQL }
+export {
+	errorEventsSelectSql as ERROR_EVENTS_MV_SQL,
+	errorFingerprintLineageSelectSql as ERROR_FINGERPRINT_LINEAGE_MV_SQL,
+}
 
 const jsonStringIsSet = (key: string) =>
 	`JSONType(_msgText, '${key}') = 'String' AND JSONExtractString(_msgText, '${key}') != ''`
 
 /**
- * The frames one FINGERPRINT_VERSION hashes, as WITH entries. Lines are matched by SHAPE
+ * The frames one FINGERPRINT_VERSION hashes, one expression per stage. Lines are matched by SHAPE
  * (the old "contains :NUMBER" rule let Drizzle's `params:` line and `Type: message`
  * headers in: 23,035 fingerprints for six real call sites), then stripped of volatile
  * tokens, read from the raise site, collapsed where they repeat, and cut to the
- * application's own. `alias` names each entry, so two versions can sit in one query.
+ * application's own. `alias` names each stage, so two versions can sit in one query.
  */
 const hashedFramesSql = (
 	alias: (name: string) => string,
 	rules: { readonly linePattern: string; readonly redactions: Redactions; readonly msgSig: string },
 ) => {
-	const [lines, norm, distinct, app, max, top] = Arr.map(
-		["frameLines", "normFrames", "distinctFrames", "appFrames", "maxFrames", "topFrames"],
-		alias,
-	)
-	return `
-          arrayFilter(
+	const lines = alias("frameLines")
+	const norm = alias("normFrames")
+	const distinct = alias("distinctFrames")
+	const app = alias("appFrames")
+	const max = alias("maxFrames")
+	return {
+		lines: {
+			[lines]: `arrayFilter(
             line -> match(line, ${chPattern(rules.linePattern)})
               AND position(line, ${chPattern(EFFECT_SPAN_FRAME_MARKER)}) = 0
               AND NOT match(line, ${chPattern(SCHEMA_PATH_LINE_PATTERN)})
               AND NOT match(line, ${chPattern(SPAN_NAME_FRAME_PATTERN)})
               AND NOT match(line, ${chPattern(INTERNAL_FRAME_PATTERN)}),
             splitByChar('\\n', _exStack)
-          ) AS ${lines},
-          arrayMap(
+          )`,
+		},
+		normalized: {
+			// Python prints the outermost frame first: read it from the raise site.
+			[norm]: `arrayMap(
             line -> ${chRedactChain("line", rules.redactions)},
             arraySlice(
-              -- Python prints the outermost frame first: read it from the raise site.
               if(match(${lines}[1], ${chPattern(PYTHON_FRAME_PATTERN)}), arrayReverse(${lines}), ${lines}),
               1, ${MAX_NORMALIZED_FRAMES}
             )
-          ) AS ${norm},
-          -- A repeat (two anonymous closures in one bundle, or recursion) collapses
-          -- so it does not use up the frames the hash keeps.
-          arrayFilter((frame, i) -> i = 1 OR frame != ${norm}[i - 1], ${norm}, arrayEnumerate(${norm})) AS ${distinct},
-          -- The application's own frames: a dependency's or a runtime's frames vary with
-          -- its internals and version. A stack with none keeps every frame.
-          arrayFilter(frame -> NOT match(frame, ${chPattern(LIBRARY_FRAME_PATTERN)}), ${distinct}) AS ${app},
-          -- A namespaced type plus its message names one failure: keep only the
-          -- throw site. With no message the frames are all that is left; keep 3.
-          if(position(_exType, '/') > 0 AND ${rules.msgSig} != '', ${NAMESPACED_TYPE_MAX_FRAMES}, ${MAX_FINGERPRINT_FRAMES}) AS ${max},
-          arraySlice(if(length(${app}) > 0, ${app}, ${distinct}), 1, ${max}) AS ${top}`
+          )`,
+		},
+		application: {
+			// A repeat (two anonymous closures in one bundle, or recursion) collapses
+			// so it does not use up the frames the hash keeps.
+			[distinct]: `arrayFilter((frame, i) -> i = 1 OR frame != ${norm}[i - 1], ${norm}, arrayEnumerate(${norm}))`,
+			// The application's own frames: a dependency's or a runtime's frames vary with
+			// its internals and version. A stack with none keeps every frame.
+			[app]: `arrayFilter(frame -> NOT match(frame, ${chPattern(LIBRARY_FRAME_PATTERN)}), ${distinct})`,
+		},
+		top: {
+			// A namespaced type plus its message names one failure: keep only the
+			// throw site. With no message the frames are all that is left; keep 3.
+			[max]: `if(position(_exType, '/') > 0 AND ${rules.msgSig} != '', ${NAMESPACED_TYPE_MAX_FRAMES}, ${MAX_FINGERPRINT_FRAMES})`,
+			[alias("topFrames")]: `arraySlice(if(length(${app}) > 0, ${app}, ${distinct}), 1, ${max})`,
+		},
+	}
 }
+
+const currentFrames = hashedFramesSql((name) => `_${name}`, {
+	linePattern: FRAME_LINE_PATTERN,
+	redactions: FRAME_REDACTIONS,
+	msgSig: "_msgSig",
+})
+const previousFrames = hashedFramesSql((name) => `_prev${Str.capitalize(name)}`, {
+	linePattern: PREVIOUS_FRAME_LINE_PATTERN,
+	redactions: PREVIOUS_FRAME_REDACTIONS,
+	msgSig: "_prevMsgSig",
+})
 
 /** The redacted prefix of a plain-text message, under one version's redactions. */
 const textSignatureSql = (text: string, redactions: Redactions) => `substringUTF8(
@@ -1108,54 +1133,93 @@ const textSignatureSql = (text: string, redactions: Redactions) => `substringUTF
               1, ${MSG_SIGNATURE_CHARS}
             )`
 
-const errorEventsWithSql = `
-        WITH
-          arrayFirstIndex(n -> n = 'exception', EventsName) AS _ei,
-          -- Span attributes are read only when the span has neither an exception
-          -- event nor a status message.
-          _ei = 0 AND StatusMessage = '' AS _useAttrs,
-          if(
+/**
+ * Everything the error projections derive from a span, in the order it is derived. Each step is
+ * its own subquery. As one WITH block ClickHouse expanded every alias wherever it was used, and
+ * analysing the result cost more than two CPU seconds on every insert into `traces`, errors or not.
+ * An expression reads names from earlier steps, or from above it in its own.
+ */
+export const ERROR_SPAN_STEPS: ReadonlyArray<SqlStep> = [
+	{
+		where: "StatusCode = 'Error'",
+		columns: {
+			_ei: "arrayFirstIndex(n -> n = 'exception', EventsName)",
+			// Span attributes are read only when the span has neither an exception
+			// event nor a status message.
+			_useAttrs: "_ei = 0 AND StatusMessage = ''",
+			// Both semconv spellings; the current key wins when both are present.
+			_httpStatus: `toUInt16OrZero(
+            if(
+              SpanAttributes['http.response.status_code'] != '',
+              SpanAttributes['http.response.status_code'],
+              SpanAttributes['http.status_code']
+            )
+          )`,
+		},
+	},
+	{
+		// Client-side runtimes (notably the native Cloudflare Workers
+		// observability) mark ANY non-2xx fetch span as Error, so 404s from bot
+		// traffic arrived here as unlabelled "Unknown Error" issues. Drop a
+		// span only when all hold: 4xx, no exception event, no exception.type
+		// attribute, and no error.type beyond the status code itself (HTTP
+		// semconv sets error.type to the bare status on a non-2xx response,
+		// which carries no exception). 5xx and anything carrying a real
+		// exception still count, and SpanKind is deliberately not consulted:
+		// these are Client spans.
+		where: `NOT (
+            _httpStatus >= 400 AND _httpStatus < 500
+            AND _ei = 0
+            AND SpanAttributes['exception.type'] = ''
+            AND (SpanAttributes['error.type'] = '' OR SpanAttributes['error.type'] = toString(_httpStatus))
+          )`,
+		columns: {
+			_exType: `if(
             _ei > 0, EventsAttributes[_ei]['exception.type'],
             if(_useAttrs, coalesce(nullIf(SpanAttributes['exception.type'], ''), SpanAttributes['error.type']), '')
-          ) AS _exType,
-          if(
+          )`,
+			_exMsg: `if(
             _ei > 0, EventsAttributes[_ei]['exception.message'],
             if(_useAttrs, coalesce(nullIf(SpanAttributes['exception.message'], ''), SpanAttributes['error.message']), StatusMessage)
-          ) AS _exMsg,
-          if(
+          )`,
+			_exStack: `if(
             _ei > 0, EventsAttributes[_ei]['exception.stacktrace'],
             if(_useAttrs, SpanAttributes['exception.stacktrace'], '')
-          ) AS _exStack,
-          -- The status message, else the exception's own: an event's message went
-          -- unread, so one throw site with four different failures was one issue.
-          if(StatusMessage = '', _exMsg, StatusMessage) AS _msgText,
-          -- Nothing names this failure but its span (a status code in the type is a
-          -- class, not a name). Without it every such error in a service hashed alike.
-          (_exType = '' OR match(_exType, ${chPattern(STATUS_ONLY_TYPE_PATTERN)}))
-            AND _msgText = '' AND _exStack = '' AND SpanName != '' AS _spanKeyed,
-          if(_spanKeyed, SpanName, _msgText) AS _sigText,
-          -- A user key replaces type, frames, message and salt in the hash: the
-          -- exception event's value unless blank after trimming, then the span's.
-          -- Trimmed and capped.
-          substringUTF8(
+          )`,
+			// The status message, else the exception's own: an event's message went
+			// unread, so one throw site with four different failures was one issue.
+			_msgText: "if(StatusMessage = '', _exMsg, StatusMessage)",
+			// A user key replaces type, frames, message and salt in the hash: the
+			// exception event's value unless blank after trimming, then the span's.
+			// Trimmed and capped.
+			_customFp: `substringUTF8(
             ${chRedactChain(
 				`coalesce(nullIf(${chRedactChain(`if(_ei > 0, EventsAttributes[_ei][${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}], '')`, CUSTOM_FINGERPRINT_REDACTIONS)}, ''), SpanAttributes[${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}])`,
 				CUSTOM_FINGERPRINT_REDACTIONS,
 			)},
             1, ${CUSTOM_FINGERPRINT_MAX_CHARS}
-          ) AS _customFp,
-          -- A user key holding the default placeholder keeps the default grouping and adds the rest.
-          match(_customFp, ${chPattern(CUSTOM_FINGERPRINT_DEFAULT_PATTERN)}) AS _customExtends,
-          ${chRedactChain("_customFp", CUSTOM_FINGERPRINT_EXTENSION_REDACTIONS)} AS _customExtension,
-          -- JSON detection for the message signature below.
-          isValidJSON(_msgText) AS _isJson,
-          _isJson AND JSONType(_msgText) = 'Object' AS _isJsonObj,
-          -- General, KEY-NAME-AGNOSTIC canonical signature: iterate ALL top-level
-          -- keys, redact volatile tokens (long hex / numbers) in each raw value, then
-          -- sort by "key=value" so key order & whitespace don't matter. No assumption
-          -- about which keys exist — works for any producer's JSON shape. (Nested
-          -- objects are hashed as their raw substring; only top-level is canonicalized.)
-          arrayStringConcat(
+          )`,
+			_customExtension: chRedactChain("_customFp", CUSTOM_FINGERPRINT_EXTENSION_REDACTIONS),
+			...currentFrames.lines,
+			...previousFrames.lines,
+		},
+	},
+	{
+		columns: {
+			// Nothing names this failure but its span (a status code in the type is a
+			// class, not a name). Without it every such error in a service hashed alike.
+			_spanKeyed: `(_exType = '' OR match(_exType, ${chPattern(STATUS_ONLY_TYPE_PATTERN)}))
+            AND _msgText = '' AND _exStack = '' AND SpanName != ''`,
+			// A user key holding the default placeholder keeps the default grouping and adds the rest.
+			_customExtends: `match(_customFp, ${chPattern(CUSTOM_FINGERPRINT_DEFAULT_PATTERN)})`,
+			// JSON detection for the message signature below.
+			_isJson: "isValidJSON(_msgText)",
+			// General, KEY-NAME-AGNOSTIC canonical signature: iterate ALL top-level
+			// keys, redact volatile tokens (long hex / numbers) in each raw value, then
+			// sort by "key=value" so key order & whitespace don't matter. No assumption
+			// about which keys exist, so it works for any producer's JSON shape. (Nested
+			// objects are hashed as their raw substring; only top-level is canonicalized.)
+			_jsonSig: `arrayStringConcat(
             arraySort(
               arrayMap(
                 kv -> concat(kv.1, '=', if(
@@ -1167,60 +1231,13 @@ const errorEventsWithSql = `
               )
             ),
             '|'
-          ) AS _jsonSig,
-          -- The message signature is folded in ALWAYS, not only when there are no
-          -- frames. Bundled runtimes minify every module into one file, so the top
-          -- three frames of a Worker error are \`toDatabaseError (worker.js)\` for
-          -- every failing query alike: on frames alone, 25 distinct DatabaseError
-          -- bugs (316k occurrences) collapse into a single issue. Everything
-          -- variable is redacted first, so it cannot reinflate cardinality. See
-          -- ERROR_MSG_REDACTIONS for the order and what is deliberately kept.
-          multiIf(
-            _isJsonObj, _jsonSig,
-            concat(
-              if(_spanKeyed, concat(${chPattern(SPAN_SIGNATURE_PREFIX)}, SpanKind, ' '), ''),
-              ${textSignatureSql("_sigText", ERROR_MSG_REDACTIONS)}
-            )
-          ) AS _msgSig,
-          -- The previous version's signature, for the re-key: it read no message
-          -- from an exception event, and nothing from the span.
-          multiIf(
-            _ei > 0 AND StatusMessage = '', '',
-            _isJsonObj, _jsonSig,
-            ${textSignatureSql("_msgText", PREVIOUS_ERROR_MSG_REDACTIONS)}
-          ) AS _prevMsgSig,${hashedFramesSql((name) => `_${name}`, {
-				linePattern: FRAME_LINE_PATTERN,
-				redactions: FRAME_REDACTIONS,
-				msgSig: "_msgSig",
-			})},${hashedFramesSql((name) => `_prev${Str.capitalize(name)}`, {
-				linePattern: PREVIOUS_FRAME_LINE_PATTERN,
-				redactions: PREVIOUS_FRAME_REDACTIONS,
-				msgSig: "_prevMsgSig",
-			})},
-          if(length(_topFrames) > 0, _topFrames[1], '') AS _topFrame,
-          arrayStringConcat(_topFrames, '\\n') AS _fpFrames,
-          arrayStringConcat(_prevTopFrames, '\\n') AS _prevFpFrames,
-          multiIf(
-            _customExtends AND _customExtension != '',
-            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, ${chPattern(FINGERPRINT_HASH_SALT)}, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customExtension),
-            _customFp != '' AND NOT _customExtends,
-            cityHash64(OrgId, ServiceName, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customFp),
-            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, ${chPattern(FINGERPRINT_HASH_SALT)})
-          ) AS _hash,
-          -- A span-keyed error leaves a bucket that held every span: no previous hash.
-          multiIf(
-            (_customFp != '' AND NOT _customExtends) OR _spanKeyed,
-            _hash,
-            _customExtends AND _customExtension != '',
-            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, ${chPattern(PREVIOUS_FINGERPRINT_HASH_SALT)}, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customExtension),
-            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, ${chPattern(PREVIOUS_FINGERPRINT_HASH_SALT)})
-          ) AS _prevHash,
-          -- Display-only, best-effort human label (decoupled from the fingerprint:
-          -- many labels may map to one hash). The broad key list here is a DISPLAY
-          -- heuristic only; the fingerprint above makes no key-name assumption.
-          -- Only string values: JSONExtractString renders a number or an object
-          -- as its JSON text, which titled \`{"error":{"code":5}}\` with the object.
-          multiIf(
+          )`,
+			// Display-only, best-effort human label (decoupled from the fingerprint:
+			// many labels may map to one hash). The broad key list here is a DISPLAY
+			// heuristic only; the fingerprint makes no key-name assumption.
+			// Only string values: JSONExtractString renders a number or an object
+			// as its JSON text, which titled `{"error":{"code":5}}` with the object.
+			_jsonLabel: `multiIf(
             ${Arr.join(
 				Arr.map(
 					JSON_LABEL_KEYS,
@@ -1230,8 +1247,39 @@ const errorEventsWithSql = `
 			)}
             ${jsonStringIsSet("type")}, extract(JSONExtractString(_msgText, 'type'), '([^/]+)$'),
             'JSON error'
-          ) AS _jsonLabel,
-          multiIf(
+          )`,
+			...currentFrames.normalized,
+			...previousFrames.normalized,
+		},
+	},
+	{
+		columns: {
+			_sigText: "if(_spanKeyed, SpanName, _msgText)",
+			_isJsonObj: "_isJson AND JSONType(_msgText) = 'Object'",
+			// The message signature is folded in ALWAYS, not only when there are no
+			// frames. Bundled runtimes minify every module into one file, so the top
+			// three frames of a Worker error are `toDatabaseError (worker.js)` for
+			// every failing query alike: on frames alone, 25 distinct DatabaseError
+			// bugs (316k occurrences) collapse into a single issue. Everything
+			// variable is redacted first, so it cannot reinflate cardinality. See
+			// ERROR_MSG_REDACTIONS for the order and what is deliberately kept.
+			_msgSig: `multiIf(
+            _isJsonObj, _jsonSig,
+            concat(
+              if(_spanKeyed, concat(${chPattern(SPAN_SIGNATURE_PREFIX)}, SpanKind, ' '), ''),
+              ${textSignatureSql("_sigText", ERROR_MSG_REDACTIONS)}
+            )
+          )`,
+			// The previous version's signature, for the re-key: it read no message
+			// from an exception event, and nothing from the span.
+			_prevMsgSig: `multiIf(
+            _ei > 0 AND StatusMessage = '', '',
+            _isJsonObj, _jsonSig,
+            ${textSignatureSql("_msgText", PREVIOUS_ERROR_MSG_REDACTIONS)}
+          )`,
+			// UTF8 variants throughout: a byte cut split a character and
+			// left U+FFFD at the end of a non-ASCII title.
+			_statusLabel: `multiIf(
             _spanKeyed, concat(
               leftUTF8(SpanName, ${SPAN_LABEL_CHARS}),
               ' (', if(_exType = '', ${chPattern(SPAN_LABEL_NO_TYPE)}, _exType), ')'
@@ -1244,47 +1292,67 @@ const errorEventsWithSql = `
                 'Schema parse error'
               ),
             _isJsonObj OR position(_msgText, '[') = 1, _jsonLabel,
-            -- UTF8 variants throughout: a byte cut split a character and
-            -- left U+FFFD at the end of a non-ASCII title.
             leftUTF8(_msgText, multiIf(
               positionUTF8(_msgText, ': ')  > 3, toInt64(positionUTF8(_msgText, ': '))  - 1,
               positionUTF8(_msgText, ' (')  > 3, toInt64(positionUTF8(_msgText, ' (')) - 1,
               positionUTF8(_msgText, '\\n') > 3, toInt64(positionUTF8(_msgText, '\\n')) - 1,
               150
             ))
-          ) AS _statusLabel,
-          if(_exType != '' AND NOT _spanKeyed, _exType, _statusLabel) AS _errorLabel,
-          -- Both semconv spellings; the current key wins when both are present.
-          toUInt16OrZero(
-            if(
-              SpanAttributes['http.response.status_code'] != '',
-              SpanAttributes['http.response.status_code'],
-              SpanAttributes['http.status_code']
-            )
-          ) AS _httpStatus`
+          )`,
+			...currentFrames.application,
+			...previousFrames.application,
+		},
+	},
+	{
+		columns: {
+			...currentFrames.top,
+			...previousFrames.top,
+			_topFrame: "if(length(_topFrames) > 0, _topFrames[1], '')",
+			_fpFrames: "arrayStringConcat(_topFrames, '\\n')",
+			_prevFpFrames: "arrayStringConcat(_prevTopFrames, '\\n')",
+			_hash: `multiIf(
+            _customExtends AND _customExtension != '',
+            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, ${chPattern(FINGERPRINT_HASH_SALT)}, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customExtension),
+            _customFp != '' AND NOT _customExtends,
+            cityHash64(OrgId, ServiceName, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customFp),
+            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, ${chPattern(FINGERPRINT_HASH_SALT)})
+          )`,
+			// A span-keyed error leaves a bucket that held every span: no previous hash.
+			_prevHash: `multiIf(
+            (_customFp != '' AND NOT _customExtends) OR _spanKeyed,
+            _hash,
+            _customExtends AND _customExtension != '',
+            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, ${chPattern(PREVIOUS_FINGERPRINT_HASH_SALT)}, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customExtension),
+            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, ${chPattern(PREVIOUS_FINGERPRINT_HASH_SALT)})
+          )`,
+			_errorLabel: "if(_exType != '' AND NOT _spanKeyed, _exType, _statusLabel)",
+		},
+	},
+]
 
-/** The error spans the projections read: `traces` with the 4xx client-noise filter. */
-const errorEventsSourceSql = `
-        FROM traces
-        WHERE StatusCode = 'Error'
-          -- Client-side runtimes (notably the native Cloudflare Workers
-          -- observability) mark ANY non-2xx fetch span as Error, so 404s from bot
-          -- traffic arrived here as unlabelled "Unknown Error" issues. Drop a
-          -- span only when all hold: 4xx, no exception event, no exception.type
-          -- attribute, and no error.type beyond the status code itself (HTTP
-          -- semconv sets error.type to the bare status on a non-2xx response,
-          -- which carries no exception). 5xx and anything carrying a real
-          -- exception still count, and SpanKind is deliberately not consulted —
-          -- these are Client spans.
-          AND NOT (
-            _httpStatus >= 400 AND _httpStatus < 500
-            AND _ei = 0
-            AND SpanAttributes['exception.type'] = ''
-            AND (SpanAttributes['error.type'] = '' OR SpanAttributes['error.type'] = toString(_httpStatus))
-          )`
+/** The `traces` columns the steps and the projections read. */
+const ERROR_SPAN_COLUMNS = [
+	"OrgId",
+	"Timestamp",
+	"TraceId",
+	"SpanId",
+	"ParentSpanId",
+	"ServiceName",
+	"SpanName",
+	"SpanKind",
+	"StatusMessage",
+	"Duration",
+	"ResourceAttributes",
+	"SpanAttributes",
+	"EventsName",
+	"EventsAttributes",
+]
 
-const errorEventsSelectSql = `${errorEventsWithSql}
-        SELECT
+const errorEventsSelectSql = steppedSelectSql({
+	table: "traces",
+	tableColumns: ERROR_SPAN_COLUMNS,
+	steps: ERROR_SPAN_STEPS,
+	select: `
           OrgId,
           toDateTime(Timestamp) AS Timestamp,
           TraceId,
@@ -1301,8 +1369,20 @@ const errorEventsSelectSql = `${errorEventsWithSql}
           Duration,
           _errorLabel AS ErrorLabel,
           ResourceAttributes['service.version'] AS ServiceVersion,
-          ${SPAN_USER_ID_SQL} AS UserId${errorEventsSourceSql}
-      `
+          ${SPAN_USER_ID_SQL} AS UserId`,
+})
+
+const errorFingerprintLineageSelectSql = steppedSelectSql({
+	table: "traces",
+	tableColumns: ERROR_SPAN_COLUMNS,
+	steps: ERROR_SPAN_STEPS,
+	select: `
+          OrgId,
+          toStartOfMinute(toDateTime(Timestamp)) AS Minute,
+          _hash AS FingerprintHash,
+          _prevHash AS PreviousFingerprintHash`,
+	where: "_hash != _prevHash",
+})
 
 export const errorEventsMv = defineMaterializedView("error_events_mv", {
 	description:
@@ -1385,20 +1465,13 @@ export const errorFingerprintLineageMv = defineMaterializedView("error_fingerpri
 	description:
 		"Records the previous-version fingerprint hashes of each error fingerprint a version bump re-keyed, for the issue evaluator.",
 	datasource: errorFingerprintLineage,
-	// Shares the error views' WITH block, so a fingerprint change reaches it too: swap the
+	// Shares the error views' steps, so a fingerprint change reaches it too: swap the
 	// query in place rather than replay `traces`, the same as error_events_mv.
 	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "error_fingerprint_lineage_mv_node",
-			sql: `${errorEventsWithSql}
-        SELECT
-          OrgId,
-          toStartOfMinute(toDateTime(Timestamp)) AS Minute,
-          _hash AS FingerprintHash,
-          _prevHash AS PreviousFingerprintHash${errorEventsSourceSql}
-          AND _hash != _prevHash
-      `,
+			sql: errorFingerprintLineageSelectSql,
 		}),
 	],
 })

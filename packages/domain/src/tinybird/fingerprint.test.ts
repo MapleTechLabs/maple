@@ -25,8 +25,8 @@ import {
 	SCHEMA_PATH_LINE_PATTERN,
 	SPAN_NAME_FRAME_PATTERN,
 } from "./fingerprint"
-import { ERROR_EVENTS_MV_SQL } from "./materializations"
-import { Array as Arr, Option, String as Str } from "effect"
+import { ERROR_EVENTS_MV_SQL, ERROR_FINGERPRINT_LINEAGE_MV_SQL, ERROR_SPAN_STEPS } from "./materializations"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 
 describe("maple.fingerprint override", () => {
 	it("reads the span's key when the event's is absent, empty or blank after trimming", () => {
@@ -521,20 +521,20 @@ describe("SQL parity", () => {
 	// from the same constants — it used to carry hand-copied duplicates, which
 	// nothing could see drift. Assert the rendered SQL really does contain them.
 	const sql = ERROR_EVENTS_MV_SQL
+	// The previous version's rules are only in the lineage view: nothing else reads them.
+	const lineageSql = ERROR_FINGERPRINT_LINEAGE_MV_SQL
 
 	it("escapes every quote and backslash when embedding a pattern in a string literal", () => {
 		expect.soft(chPattern("it's \\d+'\\")).toBe("'it\\'s \\\\d+\\'\\\\'")
 
 		// renders the frame matcher and every redaction from the shared constants
 		expect.soft(sql).toContain(`match(line, ${chPattern(FRAME_LINE_PATTERN)})`)
-		expect.soft(sql).toContain(`match(line, ${chPattern(PREVIOUS_FRAME_LINE_PATTERN)})`)
+		expect.soft(lineageSql).toContain(`match(line, ${chPattern(PREVIOUS_FRAME_LINE_PATTERN)})`)
+		expect.soft(sql).not.toContain("_prev")
 		expect.soft(sql).toContain(`position(line, ${chPattern(EFFECT_SPAN_FRAME_MARKER)}) = 0`)
 		expect.soft(sql).toContain(`NOT match(line, ${chPattern(SCHEMA_PATH_LINE_PATTERN)})`)
 		expect.soft(sql).toContain(`NOT match(line, ${chPattern(SPAN_NAME_FRAME_PATTERN)})`)
 		expect.soft(sql).toContain(`NOT match(line, ${chPattern(INTERNAL_FRAME_PATTERN)})`)
-		// The frame limit reads _msgSig, so the signature must be defined first.
-		const indexIn = (needle: string) => Option.getOrElse(Str.indexOf(needle)(sql), () => -1)
-		expect.soft(indexIn("AS _msgSig")).toBeLessThan(indexIn("AS _topFrames"))
 		for (const [pattern, replacement] of [
 			...FRAME_REDACTIONS,
 			...JSON_TYPE_VALUE_REDACTIONS,
@@ -550,7 +550,7 @@ describe("SQL parity", () => {
 		// ClickHouse `substring` counts bytes while JS `slice` counts UTF-16 units,
 		// so a non-ASCII message would truncate at a different point on each side.
 		expect.soft(sql).toContain(`substringUTF8(_sigText, 1, ${MSG_SCAN_CHARS})`)
-		expect.soft(sql).toContain(`substringUTF8(_msgText, 1, ${MSG_SCAN_CHARS})`)
+		expect.soft(lineageSql).toContain(`substringUTF8(_msgText, 1, ${MSG_SCAN_CHARS})`)
 		expect.soft(sql).toContain(`1, ${MSG_SIGNATURE_CHARS}`)
 		expect.soft(sql).not.toMatch(/substring\((StatusMessage|_msgText|_sigText|SpanName)/)
 
@@ -579,15 +579,32 @@ describe("SQL parity", () => {
 
 		// renders the previous version's hash from the previous version's rules, in their order
 		// Whole chains: a previous hash built from this version's rules names no issue.
-		expect.soft(sql).toContain(`line -> ${chRedactChain("line", PREVIOUS_FRAME_REDACTIONS)},`)
+		expect.soft(lineageSql).toContain(`line -> ${chRedactChain("line", PREVIOUS_FRAME_REDACTIONS)},`)
 		expect
-			.soft(sql)
+			.soft(lineageSql)
 			.toContain(
 				chRedactChain(`substringUTF8(_msgText, 1, ${MSG_SCAN_CHARS})`, PREVIOUS_ERROR_MSG_REDACTIONS),
 			)
 		expect
 			.soft(chRedactChain("line", PREVIOUS_FRAME_REDACTIONS))
 			.not.toBe(chRedactChain("line", FRAME_REDACTIONS))
+	})
+
+	it("reads each derived name only from an earlier step, or from above it in its own", () => {
+		// Out of order, a name is unknown in its subquery and the view fails to create.
+		const entries = Arr.flatMap(ERROR_SPAN_STEPS, (step) => Rec.toEntries(step.columns))
+		const names = Arr.map(entries, ([name]) => name)
+		expect(new Set(names).size).toBe(names.length)
+		Arr.forEach(entries, ([name, expression], position) => {
+			const read = Arr.map(
+				Arr.fromIterable(
+					Str.matchAll(/\b_[a-z]\w*/g)(Str.replace(/'(?:[^'\\]|\\.)*'/g, "''")(expression)),
+				),
+				(m) => m[0],
+			)
+			const unknown = Arr.filter(read, (other) => !names.slice(0, position).includes(other))
+			expect.soft(unknown, name).toEqual([])
+		})
 	})
 
 	it("uses no replacement syntax beyond a group reference both engines share", () => {

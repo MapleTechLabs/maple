@@ -86,6 +86,7 @@ import { migration_0083_dependency_edge_targets } from "./0083_dependency_edge_t
 import { migration_0084_metric_catalog_key_rollups } from "./0084_metric_catalog_key_rollups"
 import { migration_0085_span_log_fidelity } from "./0085_span_log_fidelity"
 import { migration_0086_ai_trace_index_provider_operation } from "./0086_ai_trace_index_provider_operation"
+import { migration_0087_error_view_steps } from "./0087_error_view_steps"
 import { Number as Num, Array as Arr } from "effect"
 
 /**
@@ -214,6 +215,7 @@ export const migrations: ReadonlyArray<ClickHouseMigration> = [
 	migration_0084_metric_catalog_key_rollups,
 	migration_0085_span_log_fidelity,
 	migration_0086_ai_trace_index_provider_operation,
+	migration_0087_error_view_steps,
 ] as const
 
 /** Highest migration `version` bundled — i.e. the schema level a fully-applied
