@@ -12,7 +12,7 @@ import { INTEGRATIONS_NOW } from "../fixture-data"
 
 import { PlanetscaleCardMessage as Msg } from "./planetscale"
 import { planetscaleProps, seededPlanetscaleCard } from "./planetscale-fixtures"
-import { SavePlanetscaleFeatures } from "./planetscale-model"
+import { SavePlanetscaleFeatures, selectOrganizationRequest } from "./planetscale-model"
 import {
 	PS_DATABASES,
 	PS_DEGRADED,
@@ -187,5 +187,15 @@ describe("PlanetScale card grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+})
+
+it("a cleared branch filter is sent empty, so the saved one goes", () => {
+	expect(
+		selectOrganizationRequest({ organization: "acme", includeBranches: [], excludeBranches: [] }),
+	).toEqual({
+		organization: "acme",
+		include_branches: [],
+		exclude_branches: [],
 	})
 })
