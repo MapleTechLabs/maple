@@ -14,15 +14,13 @@ import { AsyncResult } from "effect/reactivity"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow, type ResolvedWindow } from "../../data/window"
 import { Catalog, fetchCatalog, type ServiceCatalogEntry } from "./fetch"
-import { searchParamsOf, hashSearchOf, paramsHash } from "../page-helpers"
+import { searchFields, searchParamsOf, paramsHash } from "../page-helpers"
 
 export const FacetParam = Schema.Literals(["env", "ns"])
 export type FacetParam = typeof FacetParam.Type
 
 export const LocalServicesModel = Schema.Struct({
-	searchText: Schema.String,
-	searchSent: Schema.String,
-	searchVersion: Schema.Number,
+	...searchFields,
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
 	sections: FilterSectionsModel,
@@ -38,6 +36,7 @@ export const LocalServicesMessage = UiSchema.TaggedEnum({
 	ChangedSearch: { text: Schema.String },
 	ClickedClearSearch: {},
 	ElapsedSearchDebounce: { version: Schema.Number },
+	SettledSearch: { q: Schema.String },
 	ToggledFacetOption: { param: FacetParam, name: Schema.String },
 	ClickedClearFacets: {},
 	ClickedClearFilters: {},
@@ -213,4 +212,4 @@ export const localServicesDataLayers = [
 	RefreshServices.layer,
 ] as const
 
-export { searchParamsOf, hashSearchOf, paramsHash }
+export { searchParamsOf, paramsHash }

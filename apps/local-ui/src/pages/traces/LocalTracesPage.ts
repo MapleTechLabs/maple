@@ -36,7 +36,6 @@ import {
 	durationDraftOf,
 	durationDraftShown,
 	durationKey,
-	hashSearchOf,
 	LocalTracesDef,
 	type LocalTracesModel,
 	LocalTracesMessage,
@@ -52,7 +51,13 @@ import {
 import { activeFilterCount, clearedFilters, filtersOf, type TraceFilters } from "./filters"
 import { TracesToolbar, TraceTableRow } from "./TraceListParts"
 import { TracesRail } from "./TracesRail"
-import { replaceHash as replace, searchTextOf } from "../page-helpers"
+import {
+	initialSearch,
+	replaceHash as replace,
+	searchSubscription,
+	searchTextOf,
+	settledSearch,
+} from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalTracesDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalTracesMessage>
@@ -175,10 +180,10 @@ const durationParams = (range: ReturnType<typeof committedRange>) => ({
 	maxDur: range.maxDurationMs === undefined ? null : String(range.maxDurationMs),
 })
 
-const typed = (model: LocalTracesModel, props: NativePageProps, text: string) => {
+const typed = (model: LocalTracesModel, text: string) => {
 	const searchVersion = Num.increment(model.searchVersion)
 	return {
-		next: { searchText: text, searchSent: hashSearchOf(props), searchVersion },
+		next: { searchText: text, searchVersion },
 		wait: WaitTracesSearch.make({ version: searchVersion }),
 	}
 }
@@ -191,9 +196,7 @@ const ReadTracesSections = () =>
 export const initialLocalTracesModel = (props: NativePageProps): LocalTracesModel => {
 	const filters = traceFiltersOf(props)
 	return {
-		searchText: hashSearchOf(props),
-		searchSent: hashSearchOf(props),
-		searchVersion: 0,
+		...initialSearch(props),
 		durationDraft: durationDraftOf(filters),
 		durationFor: durationKey(filters),
 		durationVersion: 0,
@@ -245,13 +248,14 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 			),
 		ClickedLoadMore: ($) => $.loadMore("list"),
 		ChangedSearch: ($, { text }) => {
-			const { next, wait } = typed($.model, $.props, text)
+			const { next, wait } = typed($.model, text)
 			return $.evolve(next).run(wait)
 		},
 		ClickedClearSearch: ($) => {
-			const { next, wait } = typed($.model, $.props, "")
+			const { next, wait } = typed($.model, "")
 			return $.evolve(next).run(wait)
 		},
+		SettledSearch: ($, { q }) => $.evolve(settledSearch($.model, q)),
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
@@ -319,6 +323,7 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 	subscriptions: ($) => [
 		// The stale-data notice's Try again refetches as Refresh does.
 		onRefreshRequested(LocalTracesMessage.ClickedRefresh()),
+		searchSubscription($.props, (q) => LocalTracesMessage.SettledSearch({ q })),
 		emptyListSubscription($.props, $.queries),
 	],
 	view: (h, model) => LocalTracesView(h, model, h.props, h.queries),

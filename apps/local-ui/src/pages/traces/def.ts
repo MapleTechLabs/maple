@@ -17,7 +17,7 @@ import { fetchTraceFacets } from "./fetch-facets"
 import { fetchTracePage, nextCursor } from "./fetch-traces"
 import { FILTER_KEYS, filtersOf, type TraceFilters } from "./filters"
 import { TraceFacets, TraceRow } from "./rows"
-import { searchParamsOf, hashSearchOf, paramsHash } from "../page-helpers"
+import { searchFields, searchParamsOf, paramsHash } from "../page-helpers"
 
 /** A sidebar facet the list takes one value of: its URL param. */
 export const FacetParam = Schema.Literals(["env", "ns", "service", "span", "method", "status"])
@@ -26,9 +26,7 @@ export type FacetParam = typeof FacetParam.Type
 const DurationDraft = Schema.Struct({ min: Schema.String, max: Schema.String })
 
 export const LocalTracesModel = Schema.Struct({
-	searchText: Schema.String,
-	searchSent: Schema.String,
-	searchVersion: Schema.Number,
+	...searchFields,
 	/** The range filter's draft, and the committed range (`durationKey`) it was typed against. */
 	durationDraft: DurationDraft,
 	durationFor: Schema.String,
@@ -49,6 +47,7 @@ export const LocalTracesMessage = UiSchema.TaggedEnum({
 	ChangedSearch: { text: Schema.String },
 	ClickedClearSearch: {},
 	ElapsedSearchDebounce: { version: Schema.Number },
+	SettledSearch: { q: Schema.String },
 	ToggledErrorsOnly: {},
 	ToggledFacetOption: { param: FacetParam, name: Schema.String },
 	ChangedDurationDraft: { min: Schema.String, max: Schema.String },
@@ -222,4 +221,4 @@ export const localTracesDataLayers = [
 	RefreshTraces.layer,
 ] as const
 
-export { searchParamsOf, hashSearchOf, paramsHash }
+export { searchParamsOf, paramsHash }

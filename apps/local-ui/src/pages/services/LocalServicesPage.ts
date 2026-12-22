@@ -43,7 +43,6 @@ import {
 	type FacetParam,
 	facetsOf,
 	filtersOf,
-	hashSearchOf,
 	LocalServicesDef,
 	type LocalServicesModel,
 	LocalServicesMessage,
@@ -56,7 +55,13 @@ import {
 	WaitServicesSearch,
 } from "./def"
 import { ServicesSkeleton, ServicesTable } from "./ServicesTable"
-import { replaceHash as replace, searchTextOf } from "../page-helpers"
+import {
+	initialSearch,
+	replaceHash as replace,
+	searchSubscription,
+	searchTextOf,
+	settledSearch,
+} from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalServicesDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalServicesMessage>
@@ -165,10 +170,10 @@ export const LocalServicesView = (
 	)
 }
 
-const typed = (model: LocalServicesModel, props: NativePageProps, text: string) => {
+const typed = (model: LocalServicesModel, text: string) => {
 	const searchVersion = Num.increment(model.searchVersion)
 	return {
-		next: { searchText: text, searchSent: hashSearchOf(props), searchVersion },
+		next: { searchText: text, searchVersion },
 		wait: WaitServicesSearch.make({ version: searchVersion }),
 	}
 }
@@ -179,9 +184,7 @@ const ReadServicesSections = () =>
 	)
 
 export const initialLocalServicesModel = (props: NativePageProps): LocalServicesModel => ({
-	searchText: hashSearchOf(props),
-	searchSent: hashSearchOf(props),
-	searchVersion: 0,
+	...initialSearch(props),
 	refreshVersion: 0,
 	isReloading: false,
 	sections: initFilterSections(),
@@ -227,13 +230,14 @@ export const LocalServicesPageNoDeps = LocalServicesDef.make({
 				}),
 			),
 		ChangedSearch: ($, { text }) => {
-			const { next, wait } = typed($.model, $.props, text)
+			const { next, wait } = typed($.model, text)
 			return $.evolve(next).run(wait)
 		},
 		ClickedClearSearch: ($) => {
-			const { next, wait } = typed($.model, $.props, "")
+			const { next, wait } = typed($.model, "")
 			return $.evolve(next).run(wait)
 		},
+		SettledSearch: ($, { q }) => $.evolve(settledSearch($.model, q)),
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
@@ -264,6 +268,7 @@ export const LocalServicesPageNoDeps = LocalServicesDef.make({
 	subscriptions: ($) => [
 		// The stale-data notice's Try again refetches as Refresh does.
 		onRefreshRequested(LocalServicesMessage.ClickedRefresh()),
+		searchSubscription($.props, (q) => LocalServicesMessage.SettledSearch({ q })),
 		emptyListSubscription($.props, $.queries),
 	],
 	view: (h, model) => LocalServicesView(h, model, h.props, h.queries),

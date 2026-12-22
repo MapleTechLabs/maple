@@ -24,16 +24,13 @@ import {
 	SparklineGroup,
 	SummaryRow,
 } from "./fetch"
-import { searchParamsOf, hashSearchOf, paramsHash } from "../page-helpers"
+import { searchFields, searchParamsOf, paramsHash } from "../page-helpers"
 
 export const FacetParam = Schema.Literals(["type", "service"])
 export type FacetParam = typeof FacetParam.Type
 
 export const LocalMetricsModel = Schema.Struct({
-	/** The search box: what is typed, a version that retires debounce timers, the last sent value. */
-	searchText: Schema.String,
-	searchSent: Schema.String,
-	searchVersion: Schema.Number,
+	...searchFields,
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
 	sections: FilterSectionsModel,
@@ -51,6 +48,7 @@ export const LocalMetricsMessage = UiSchema.TaggedEnum({
 	ChangedSearch: { text: Schema.String },
 	ClickedClearSearch: {},
 	ElapsedSearchDebounce: { version: Schema.Number },
+	SettledSearch: { q: Schema.String },
 	ToggledFacetOption: { param: FacetParam, name: Schema.String },
 	ClickedClearSidebarFilters: {},
 	ClickedClearFilters: {},
@@ -265,4 +263,4 @@ export const localMetricsDataLayers = [
 	RefreshMetrics.layer,
 ] as const
 
-export { searchParamsOf, hashSearchOf, paramsHash }
+export { searchParamsOf, paramsHash }

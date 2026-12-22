@@ -54,15 +54,33 @@ describe("local traces", () => {
 				s.expect(search).toHaveValue("checkout")
 				s.props(tracesProps())
 				s.keepPending("list").keepPending("facets")
+				s.subscription("search|", LocalTracesMessage.SettledSearch({ q: "" }))
 				s.expect(search).toHaveValue("")
 				s.type(search, "pay").expectExact(WaitTracesSearch)
 				s.expect(search).toHaveValue("pay")
-				s.resolve(WaitTracesSearch, LocalTracesMessage.ElapsedSearchDebounce({ version: 1 }))
+				s.resolve(WaitTracesSearch, LocalTracesMessage.ElapsedSearchDebounce({ version: 2 }))
+				// Sent, and the hash has not moved yet.
+				s.expect(search).toHaveValue("pay")
 				assert.deepStrictEqual(s.pending[0]?.command.args, {
 					hash: "#/traces?q=pay",
 					isReplace: true,
 				})
 				s.resolve(Navigate, Component.noop)
+				// Typed on in that moment, the text stays once the hash catches up.
+				s.type(search, "paym").expectExact(WaitTracesSearch)
+				s.keepPending(WaitTracesSearch)
+				s.props(tracesProps("q=pay"))
+				s.keepPending("list").keepPending("facets")
+				s.subscription("search|pay", LocalTracesMessage.SettledSearch({ q: "pay" }))
+				s.expect(search).toHaveValue("paym")
+				// Cleared from outside, the box empties and the typed text is never sent.
+				s.props(tracesProps())
+				s.keepPending("list").keepPending("facets")
+				s.expect(search).toHaveValue("")
+				s.subscription("search|", LocalTracesMessage.SettledSearch({ q: "" }))
+				s.resolve(WaitTracesSearch, LocalTracesMessage.ElapsedSearchDebounce({ version: 3 }))
+				s.expectNone()
+				s.expect(search).toHaveValue("")
 			}),
 		))
 })

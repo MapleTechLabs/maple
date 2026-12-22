@@ -41,7 +41,6 @@ import {
 } from "../../requests"
 import {
 	CompleteMetricsReloadSpin,
-	hashSearchOf,
 	LocalMetricsDef,
 	type LocalMetricsModel,
 	LocalMetricsMessage,
@@ -54,7 +53,13 @@ import {
 	WaitMetricsSearch,
 } from "./def"
 import { MetricGrid } from "./MetricGrid"
-import { replaceHash as replace, searchTextOf } from "../page-helpers"
+import {
+	initialSearch,
+	replaceHash as replace,
+	searchSubscription,
+	searchTextOf,
+	settledSearch,
+} from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalMetricsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalMetricsMessage>
@@ -253,10 +258,10 @@ export const LocalMetricsView = (
 	)
 }
 
-const typed = (model: LocalMetricsModel, props: NativePageProps, text: string) => {
+const typed = (model: LocalMetricsModel, text: string) => {
 	const searchVersion = Num.increment(model.searchVersion)
 	return {
-		next: { searchText: text, searchSent: hashSearchOf(props), searchVersion },
+		next: { searchText: text, searchVersion },
 		wait: WaitMetricsSearch.make({ version: searchVersion }),
 	}
 }
@@ -267,9 +272,7 @@ const ReadMetricsSections = () =>
 	)
 
 export const initialLocalMetricsModel = (props: NativePageProps): LocalMetricsModel => ({
-	searchText: hashSearchOf(props),
-	searchSent: hashSearchOf(props),
-	searchVersion: 0,
+	...initialSearch(props),
 	refreshVersion: 0,
 	isReloading: false,
 	sections: initFilterSections(),
@@ -315,13 +318,14 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 				}),
 			),
 		ChangedSearch: ($, { text }) => {
-			const { next, wait } = typed($.model, $.props, text)
+			const { next, wait } = typed($.model, text)
 			return $.evolve(next).run(wait)
 		},
 		ClickedClearSearch: ($) => {
-			const { next, wait } = typed($.model, $.props, "")
+			const { next, wait } = typed($.model, "")
 			return $.evolve(next).run(wait)
 		},
+		SettledSearch: ($, { q }) => $.evolve(settledSearch($.model, q)),
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
@@ -355,6 +359,7 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 	subscriptions: ($) => [
 		// The stale-data notice's Try again refetches as Refresh does.
 		onRefreshRequested(LocalMetricsMessage.ClickedRefresh()),
+		searchSubscription($.props, (q) => LocalMetricsMessage.SettledSearch({ q })),
 		emptyGridSubscription($.props, $.queries),
 	],
 	view: (h, model) => LocalMetricsView(h, model, h.props, h.queries),
