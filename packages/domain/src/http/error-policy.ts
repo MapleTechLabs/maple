@@ -402,9 +402,9 @@ export const publicHttpErrorBody = <Error extends SelfDescribingHttpError>(
 	}
 }
 
-/** A reason the message already states is not repeated. */
+/** Each reason once, and none the message already states. */
 const explainedMessage = (message: string, details: ReadonlyArray<string>): string => {
-	const reasons = Arr.filter(details, (detail) => !Str.includes(detail)(message))
+	const reasons = Arr.filter(Arr.dedupe(details), (detail) => !Str.includes(detail)(message))
 	return Arr.isReadonlyArrayNonEmpty(reasons) ? `${message}: ${Arr.join(reasons, "; ")}` : message
 }
 

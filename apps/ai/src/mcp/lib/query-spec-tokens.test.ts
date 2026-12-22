@@ -186,6 +186,18 @@ it("resolveTokenAliases", () => {
 	expect
 		.soft(resolveTokenAliases({ source: "traces", kind: "breakdown", group_by: "status" }))
 		.toMatchObject({ group_by: "status_code", decisions: [expect.stringContaining("status_code")] })
+	// beside it, attribute_key is a filter and stays
+	expect
+		.soft(
+			resolveTokenAliases({
+				source: "traces",
+				kind: "breakdown",
+				group_by: "status",
+				attribute_key: "http.route",
+				attribute_value: "/checkout",
+			}),
+		)
+		.toMatchObject({ group_by: "status_code", attribute_key: "http.route" })
 	expect
 		.soft(resolveTokenAliases({ source: "logs", kind: "breakdown", group_by: "status" }))
 		.toMatchObject({ group_by: "status", decisions: [] })

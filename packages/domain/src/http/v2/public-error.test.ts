@@ -85,7 +85,10 @@ describe("HttpTaggedError public body", () => {
 	it("says why a validation failed, without repeating a reason or publishing the cause", () => {
 		const headline = new QueryEngineValidationError({
 			message: "Invalid raw SQL alert query",
-			details: ["Raw SQL alert queries must return a column named value."],
+			details: [
+				"Raw SQL alert queries must return a column named value.",
+				"Raw SQL alert queries must return a column named value.",
+			],
 		})
 		const stated = new AlertValidationError({
 			message: "Invalid alert rule: name is required",
