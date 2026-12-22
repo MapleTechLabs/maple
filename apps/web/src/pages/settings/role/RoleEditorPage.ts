@@ -21,6 +21,7 @@ import {
 	savePayload,
 	toggled,
 	toggledLimit,
+	hasSaveToFinish,
 	unsavedChanges,
 } from "./derive"
 import {
@@ -121,12 +122,13 @@ const update: Impl["update"] = {
 	PickedCompare: ($, { value }) => $.evolve({ compare: value }),
 	PickedTab: ($, { value }) => (isEditorTab(value) ? $.evolve({ tab: value }) : $.model),
 	// The drafts read from the role again.
-	ClickedDiscard: ($) => ($.model.isSaving ? $.model : $.evolve({ draft: null, draftBase: null })),
+	ClickedDiscard: ($) =>
+		$.model.isSaving ? $.model : $.evolve({ draft: null, draftBase: null, isSaveUnfinished: false }),
 	ClickedSave: ($) => {
 		const ctx = ctxOf($)
 		const draft = currentDraft(ctx)
-		if (!isEditable(ctx) || $.model.isSaving || unsavedChanges(ctx) === 0 || !isValidDraft(draft))
-			return $.model
+		const hasNothingToSave = unsavedChanges(ctx) === 0 && !hasSaveToFinish(ctx)
+		if (!isEditable(ctx) || $.model.isSaving || hasNothingToSave || !isValidDraft(draft)) return $.model
 		return Option.match(customRoleOf($), {
 			onNone: () => $.model,
 			onSome: (custom) =>
@@ -141,11 +143,17 @@ const update: Impl["update"] = {
 	},
 	// The saved role stands in for the listed one, so the drafts read from it at once.
 	SucceededSave: ($, { role }) =>
-		$.evolve({ isSaving: false, saved: role, draft: null, draftBase: null }).run(
-			toast("success", `${role.name} saved`),
-		),
+		$.evolve({
+			isSaving: false,
+			isSaveUnfinished: false,
+			saved: role,
+			draft: null,
+			draftBase: null,
+		}).run(toast("success", `${role.name} saved`)),
 	FailedSave: ($, { error }) =>
-		$.evolve({ isSaving: false }).run(toast("error", "Couldn't save the role", error)),
+		$.evolve({ isSaving: false, isSaveUnfinished: true }).run(
+			toast("error", "Couldn't save the role", error),
+		),
 	ClickedDuplicate: ($) => {
 		if (!canManageRoles(grantsOf($.queries))) return $.model
 		const source = roleOf(ctxOf($))

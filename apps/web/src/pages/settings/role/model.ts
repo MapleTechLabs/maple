@@ -74,6 +74,8 @@ export const RoleEditorModel = Schema.Struct({
 	/** What the namespace picker's input holds: a namespace typed there is offered too. */
 	typedNamespace: Schema.String,
 	isSaving: Schema.Boolean,
+	/** The last save failed. It may have stored the role before reaching every member. */
+	isSaveUnfinished: Schema.Boolean,
 	create: CreateDraft,
 })
 export type RoleEditorModel = typeof RoleEditorModel.Type
@@ -98,6 +100,7 @@ export const ROLE_EDITOR_ENTRY: RoleEditorModel = {
 	collapsedGroups: [],
 	typedNamespace: "",
 	isSaving: false,
+	isSaveUnfinished: false,
 	create: CLOSED_CREATE,
 }
 

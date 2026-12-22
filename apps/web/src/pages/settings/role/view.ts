@@ -28,7 +28,15 @@ import {
 	type RoleEntry,
 } from "../roles/roles"
 import { RoleTextField, RoleTypeBadge } from "../roles/view-parts"
-import { type Ctx, currentDraft, isEditable, isValidDraft, roleOf, unsavedChanges } from "./derive"
+import {
+	type Ctx,
+	currentDraft,
+	isEditable,
+	hasSaveToFinish,
+	isValidDraft,
+	roleOf,
+	unsavedChanges,
+} from "./derive"
 import { canManageRoles, entriesOf, grantsOf, RoleEditorMessage as Msg, TABS } from "./model"
 import { MembersPanel, PermissionsPanel } from "./view-panels"
 
@@ -102,10 +110,14 @@ const RoleTabs = (h: H, ctx: Ctx, role: RoleEntry) =>
 
 const UnsavedBar = (h: H, ctx: Ctx, role: RoleEntry) =>
 	SaveBar(h, {
-		isDirty: unsavedChanges(ctx) > 0,
+		isDirty: unsavedChanges(ctx) > 0 || hasSaveToFinish(ctx),
 		isPending: ctx.model.isSaving,
-		changeCount: unsavedChanges(ctx),
-		context: `Applies to ${memberCountLabel(role.memberCount)} on their next request.`,
+		...(hasSaveToFinish(ctx)
+			? { context: "Some members may still have the old permissions. Save again to finish." }
+			: {
+					changeCount: unsavedChanges(ctx),
+					context: `Applies to ${memberCountLabel(role.memberCount)} on their next request.`,
+				}),
 		onDiscard: Msg.ClickedDiscard(),
 		onSave: Msg.ClickedSave(),
 		saveLabel: "Save role",

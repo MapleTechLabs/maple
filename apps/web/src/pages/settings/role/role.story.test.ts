@@ -78,6 +78,33 @@ describe("custom role editor", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// a save that stored the role and then failed can be sent again, though nothing differs any more
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(ON_CALL.id)
+					s.send(tick("uptime_monitors:manage"))
+					const permissions = s.model.draft?.permissions ?? []
+					const list = new RoleListResponse({
+						...LIST,
+						custom: Arr.map(LIST.custom, (role) =>
+							role.id === ON_CALL.id
+								? new CustomRoleResponse({ ...role, permissions, updatedAt: 5 })
+								: role,
+						),
+					})
+					s.send(Msg.ClickedSave()).loaded("list", list)
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+					const v = yield* given(ON_CALL.id, { model: s.model, list })
+					v.expect(button("Save role")).toExist()
+					s.send(Msg.ClickedSave()).expectExact(SaveRole)
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// a failed save says why and keeps the drafts
 		await expect(
 			run(
