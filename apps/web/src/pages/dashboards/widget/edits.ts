@@ -55,7 +55,10 @@ export const setDataSource = (
 		),
 	)
 
-/** The letter after the highest one in use, past any removed letter a formula still names. */
+/**
+ * The letter after the highest one in use, past any removed letter a formula still names. Past Z it
+ * is the first free letter, since a formula can only name A to Z.
+ */
 const nextQueryIndex = ({ queries, formulas, removedLetters }: EditorState): number => {
 	const names = Arr.map(queries, (query) => query.name)
 	const first = Option.match(
@@ -66,13 +69,13 @@ const nextQueryIndex = ({ queries, formulas, removedLetters }: EditorState): num
 		},
 	)
 	const reserved = Arr.intersection(removedLetters, formulaLetters(formulas))
-	return Option.getOrElse(
-		Arr.findFirst(
-			Arr.range(first, Num.sum(first, reserved.length)),
-			(index) => !reserved.includes(queryLabel(index)),
-		),
+	const isFree = (index: number) =>
+		!names.includes(queryLabel(index)) && !reserved.includes(queryLabel(index))
+	const next = Option.getOrElse(
+		Arr.findFirst(Arr.range(first, Num.sum(first, reserved.length)), isFree),
 		() => first,
 	)
+	return next <= 25 ? next : Option.getOrElse(Arr.findFirst(Arr.range(0, 25), isFree), () => next)
 }
 
 /** A default draft under the next letter. */

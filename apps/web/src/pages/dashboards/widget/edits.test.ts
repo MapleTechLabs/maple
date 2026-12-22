@@ -33,6 +33,20 @@ describe("a query's letter", () => {
 		expect(namesOf(addQuery({ ...left, formulas: [] }, "new"))).toEqual(["A", "B", "C"])
 	})
 
+	test("goes back to a free letter after Z", () => {
+		const last = {
+			...three,
+			queries: [
+				{ ...createQueryDraft(1), id: "b" },
+				{ ...createQueryDraft(25), id: "z" },
+			],
+		}
+		expect(namesOf(addQuery(last, "new"))).toEqual(["B", "Z", "A"])
+		const formula = { ...createFormulaDraft(0, ["A", "B"]), id: "f0" }
+		const reserved = { ...last, formulas: [formula], removedLetters: ["A"] }
+		expect(namesOf(addQuery(reserved, "new"))).toEqual(["B", "Z", "C"])
+	})
+
 	test("follows a new formula that names the query to add next", () => {
 		const one = addFormula({ ...three, queries: three.queries.slice(0, 1) }, "f0")
 		expect(namesOf(addQuery(one, "new"))).toEqual(["A", "B"])
