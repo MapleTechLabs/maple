@@ -2040,6 +2040,76 @@ const isPureSourceFreeSubquery = (rawSql: string, maskedSql: string, depth = 0):
 	})
 }
 
+const CONSTANT_SELECT_MACROS = new Set(["__starttime", "__endtime", "__interval_s"])
+const CONSTANT_SELECT_OPERATORS = new Set(["and", "or", "not"])
+const CONSTANT_SELECT_WORDS = new Set(["as", "null", "true", "false"])
+/** What the lexer leaves after the first digit of `1e3` and `0xFF`. */
+const NUMBER_SUFFIX_RE = /^(?:e\d*|x[0-9a-f]+)$/
+const CONSTANT_SELECT_FUNCTIONS = new Set([
+	"array",
+	"arrayjoin",
+	"cast",
+	"now",
+	"now64",
+	"nullable",
+	"range",
+	"today",
+	"todate",
+	"todatetime",
+	"todatetime64",
+	"tofloat32",
+	"tofloat64",
+	"toint32",
+	"toint64",
+	"tonullable",
+	"tostring",
+	"touint8",
+	"touint32",
+	"touint64",
+	"tuple",
+])
+
+/**
+ * Whether a set branch is one `SELECT` of constants. An allow-list, so any name it does not know (a
+ * column, a table, another keyword or function) makes the branch need its own `$__orgFilter`.
+ * A dashboard `$variable` counts as a constant: it becomes a literal, and the result is checked again.
+ */
+const isConstantSelect = (rawBranch: string): boolean => {
+	const tokens = Arr.filter(lexSql(rawBranch, true).tokens, (t) => t.ident || t.v !== ";")
+	const first = Arr.findFirstIndex(tokens, (t) => t.ident || t.v !== "(")
+	if (Option.isNone(first)) return false
+	const isWord = (t: SqlToken | undefined, word: string) =>
+		t !== undefined && t.ident && t.quoted !== true && t.v === word
+	if (!isWord(tokens[first.value], "select")) return false
+	const last = Num.decrement(tokens.length)
+	return Arr.every(Arr.drop(tokens, Num.increment(first.value)), (t, offset) => {
+		if (!t.ident) return true
+		const index = Num.sum(first.value, Num.increment(offset))
+		const prev = tokens[Num.decrement(index)]
+		const next = tokens[Num.increment(index)]
+		if (next !== undefined && !next.ident && next.v === "(") {
+			return (
+				t.quoted !== true &&
+				(CONSTANT_SELECT_FUNCTIONS.has(t.v) || CONSTANT_SELECT_OPERATORS.has(t.v))
+			)
+		}
+		if (isWord(prev, "as")) return true
+		if (t.quoted === true) return false
+		// The statement's output format, which the runtime strips.
+		if (isWord(t, "format")) return Num.increment(index) === last
+		if (isWord(prev, "format")) return index === last
+		if (prev !== undefined && !prev.ident && prev.end === t.start) {
+			const beforePrev = tokens[Num.subtract(index, 2)]
+			if (prev.v === "$") return !Str.startsWith("__")(t.v) || CONSTANT_SELECT_MACROS.has(t.v)
+			if (prev.v === "{" && next?.v === "}") return beforePrev?.v === "$" && !Str.startsWith("__")(t.v)
+			if (/^\d$/.test(prev.v)) return NUMBER_SUFFIX_RE.test(t.v)
+			// The type in `CAST(0 AS Nullable(Float64))`.
+			if (prev.v === "(" && next?.v === ")" && isWord(beforePrev, "nullable")) return true
+		}
+		return CONSTANT_SELECT_WORDS.has(t.v) || CONSTANT_SELECT_OPERATORS.has(t.v)
+	})
+}
+
 const peelOuterParens = (raw: string, masked: string): { readonly raw: string; readonly masked: string } => {
 	let lo = 0
 	let hi = masked.length
@@ -2176,9 +2246,22 @@ const allBranchesSatisfy = (
 		}
 		return hasValidatedSource
 	}
-	const ok = Arr.every(branchSpans, branchOk)
+	// A constant branch such as `UNION ALL SELECT arrayJoin(['a', 'b'])` has nothing to scope, but it
+	// cannot stand in for a checked one: at least one branch must pass on its own.
+	let hasCheckedBranch = false
+	const ok = Arr.every(branchSpans, (span) => {
+		if (branchOk(span)) {
+			hasCheckedBranch = true
+			return true
+		}
+		return (
+			budgetExceeded === null &&
+			branchSpans.length > 1 &&
+			isConstantSelect(Str.slice(span.start, span.end)(mainRaw))
+		)
+	})
 	return {
-		ok: budgetExceeded === null && ok,
+		ok: budgetExceeded === null && ok && hasCheckedBranch,
 		branchCount: branchSpans.length,
 		budgetExceeded,
 	}

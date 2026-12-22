@@ -83,6 +83,8 @@ import {
 
 const HOUR_MS = 3_600_000
 const LOOKAROUND_MS = 15 * DAY_MS
+// Undecoded input with a zone the runtime cannot resolve.
+const UNKNOWN_ZONE = "Mars/Olympus_Mons"
 const ZONES = [
 	"Europe/Berlin",
 	"America/New_York",
@@ -91,8 +93,7 @@ const ZONES = [
 	"Pacific/Apia",
 	"UTC",
 	"Asia/Kolkata",
-	// Undecoded input with a zone the runtime cannot resolve.
-	"Mars/Olympus_Mons",
+	UNKNOWN_ZONE,
 ] as const
 const USERS = ["ana", "ben", "cara", "dev", "eli"] as const
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const
@@ -208,7 +209,8 @@ const cutArbitrary: Arbitrary.Arbitrary<Cut> = Arbitrary.all({
 
 /**
  * Edges 0 to 2 put the first override's end on the range start, its start on the range end, or the
- * first layer's start there; edge 3 plants a cut past the lookaround. Other edges keep the history.
+ * first layer's start there; edges 3 and 4 plant a cut past the lookaround; edge 5 takes the unknown
+ * zone; edge 6 has everyone in the second layer leave; edge 7 empties the range. Other edges keep the history.
  */
 const snapToEdge = (h: History, edge: number, cut: Cut): History => {
 	const end = h.fromHours + h.spanHours
@@ -223,7 +225,7 @@ const snapToEdge = (h: History, edge: number, cut: Cut): History => {
 		return { ...h, overrides: [{ ...first, startHalfHours: 2 * end }, ...rest] }
 	if (edge === 2)
 		return { ...h, layers: Arr.map(h.layers, (l, i) => (i === 0 ? { ...l, startHours: end } : l)) }
-	if (edge === 3)
+	if (edge === 3 || edge === 4)
 		return {
 			...h,
 			overrides: [
@@ -237,6 +239,10 @@ const snapToEdge = (h: History, edge: number, cut: Cut): History => {
 				...Arr.take(h.overrides, 2),
 			],
 		}
+	if (edge === 5) return { ...h, zone: UNKNOWN_ZONE }
+	if (edge === 7) return { ...h, spanHours: Num.ReducerMin.combine(0, h.spanHours) }
+	const second = h.layers[1]
+	if (edge === 6 && second !== undefined) return { ...h, absent: Arr.dedupe(second.participants) }
 	return h
 }
 
@@ -256,13 +262,16 @@ const inDstWeek = (
 const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.map(
 	Arbitrary.all({
 		history: anyHistory,
-		// One history in three moves to a DST week, so the other zones (the unknown one too) stay common.
+		// Half the histories move to a DST week, so the other zones stay common.
 		dstWeek: Gen.weighted(
-			{ arbitrary: Arbitrary.Constant(null), weight: 2 },
+			{ arbitrary: Arbitrary.Constant(null), weight: 1 },
 			{ arbitrary: Gen.pick(DST_WEEKS), weight: 1 },
 		),
-		// Half the DST-week histories hand the first layer off daily at the changing wall time.
-		onChange: Gen.boolean,
+		// Most DST-week histories hand the first layer off daily at the changing wall time.
+		onChange: Gen.weighted(
+			{ arbitrary: Arbitrary.Constant(true), weight: 3 },
+			{ arbitrary: Arbitrary.Constant(false), weight: 1 },
+		),
 		edge: Gen.int(0, 11),
 		cut: cutArbitrary,
 	}),
