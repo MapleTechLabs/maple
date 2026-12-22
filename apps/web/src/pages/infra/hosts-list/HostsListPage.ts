@@ -17,6 +17,7 @@ import {
 import {
 	FilterSidebarBody,
 	FilterSidebarEmpty,
+	FilterSidebarError,
 	FilterSidebarFrame,
 	FilterSidebarHeader,
 	FilterSidebarLoading,
@@ -66,7 +67,7 @@ import {
 } from "../kit/Frame"
 import { InstallModal } from "../kit/InstallModal"
 import { FleetBandLoading, HostsViewTabs, SearchToolbar, SetupEmpty } from "../../../kit/InfraListParts"
-import { valueOf } from "../kit/results"
+import { failureOf, valueOf } from "../kit/results"
 import { HostSummaryBand } from "./HostSummaryBand"
 import { HostsTable, HostsTableLoading } from "./HostsTable"
 
@@ -170,7 +171,11 @@ const HostsRail = (
 	hosts: AsyncResult.AsyncResult<ReadonlyArray<HostRow>, LoadFailure>,
 ) => {
 	const loaded = valueOf(hosts)
-	if (loaded === null) return AsyncResult.isFailure(hosts) ? undefined : FilterSidebarLoading(h, 4)
+	const failure = failureOf(hosts)
+	if (loaded === null)
+		return failure !== null
+			? FilterSidebarError(h, failure, undefined, failure)
+			: FilterSidebarLoading(h, 4)
 	if (loaded.length === 0) return undefined
 	const facets = deriveHostFacets(loaded)
 	const isFiltered = hasHostFacetFilters(search)

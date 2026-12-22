@@ -164,9 +164,9 @@ export const FilterSidebarError = <M>(
 	onRetry?: M,
 	mainFailure?: LoadFailure,
 ) => {
-	// The main panel shows the same failure, so the inline rail steps aside.
 	const isEchoed = mainFailure !== undefined && isSameFailure(mainFailure, failure)
-	return FilterSidebarFrame(h, { isIdle: isEchoed }).children(
+	// Never idle: a rail that left would move the whole page twice, on the failure and on its retry.
+	return FilterSidebarFrame(h, {}).children(
 		FilterSidebarHeader(h),
 		RailRule(h),
 		isEchoed
