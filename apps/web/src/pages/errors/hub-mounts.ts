@@ -19,6 +19,14 @@ export const MountRowSelect = Mount.makeStream("MountErrorsRowSelect", {}, (elem
 					// A picker trigger inside the row's link opens its popover, never the issue.
 					if (event.target instanceof Element && event.target.closest("[data-picker]") !== null)
 						event.preventDefault()
+					// A screen reader's click has no pointer and lands on the box, which toggles itself.
+					if (
+						event instanceof MouseEvent &&
+						event.detail === 0 &&
+						event.target instanceof Element &&
+						event.target.closest('[role="checkbox"]') !== null
+					)
+						return
 					const id = laneOf(event)?.getAttribute("data-row-select")
 					if (!(event instanceof MouseEvent) || id === null || id === undefined) return
 					event.preventDefault()

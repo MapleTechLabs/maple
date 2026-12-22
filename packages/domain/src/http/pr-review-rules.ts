@@ -20,6 +20,8 @@ import {
 	PrReviewSubmission,
 	PrReviewTelemetryDismissalSubmission,
 	PrReviewTestSignal,
+	PrReviewTraceStep,
+	PrReviewTraceStepSubmission,
 	PrReviewVerdict,
 } from "./pr-review"
 import {
@@ -213,6 +215,9 @@ const MAX_KEY_CHANGES = 4
 const MAX_CHECKED = 3
 const MAX_BEFORE_MERGE = 6
 const MAX_BULLET = 200
+const MAX_TRACE_STEPS = 5
+/** A step is one line of a preformatted block: longer ones scroll sideways on GitHub. */
+const MAX_TRACE_TEXT = 90
 /** Removed names the reviewer may claim are still emitted; one per contract break is plenty. */
 const MAX_DISMISSALS = 20
 
@@ -232,6 +237,9 @@ const decodeFindings = Schema.decodeUnknownOption(
 )
 const decodeCoverage = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Array(PrReviewCoverageSubmission)),
+)
+const decodeTrace = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Array(PrReviewTraceStepSubmission)),
 )
 const decodeHandles = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
 const decodeDismissals = Schema.decodeUnknownOption(
@@ -290,6 +298,28 @@ const bulletsOf = (
 		(item) => clip(item, MAX_BULLET),
 	)
 
+/** Repo-relative with no `.` or `..` segment, which a browser would resolve out of the file link. */
+const isPlainPath = (path: string): boolean =>
+	Arr.every(Str.split("/")(path), (segment) => segment !== "" && segment !== "." && segment !== "..")
+
+/**
+ * The steps to a failure that name a line and say what happens there. Fewer than two is no trace,
+ * and a trace over the cap keeps its end, where the failure is.
+ */
+const failureTraceOf = (
+	value: PrReviewFindingSubmission["failureTrace"],
+): ReadonlyArray<PrReviewTraceStep> => {
+	const steps = Arr.flatMap(listOf(value, decodeTrace), (raw) => {
+		const path = trimmedPath(raw.path)
+		const line = toNumber(raw.line)
+		const what = trimmed(raw.what)
+		return !path || !isPlainPath(path) || line === undefined || line < 1 || !what
+			? []
+			: [new PrReviewTraceStep({ path, line: Math.floor(line), what: clip(what, MAX_TRACE_TEXT) })]
+	})
+	return steps.length < 2 ? [] : steps.slice(-MAX_TRACE_STEPS)
+}
+
 /**
  * One submitted finding as a postable one, or `undefined` when it has no path and positive line,
  * or is an observability finding without a check id from the audit.
@@ -319,6 +349,7 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 	const startLine = Math.floor(line)
 	const suggestion = trimmed(raw.suggestion)
 	const source = trimmed(raw.source)
+	const failureTrace = failureTraceOf(raw.failureTrace)
 	const endLine =
 		rawEndLine !== undefined && Math.floor(rawEndLine) > startLine ? Math.floor(rawEndLine) : undefined
 	return new PrReviewFinding({
@@ -341,6 +372,7 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 		...(typeof raw.replacement === "string" && raw.replacement.length <= MAX_TEXT
 			? { replacement: Str.replace(/\n+$/, "")(raw.replacement) }
 			: undefined),
+		...(failureTrace.length > 0 ? { failureTrace } : undefined),
 		// Not clipped for display: a citation past the first 200 characters must survive the check.
 		...(source ? { source: clip(source) } : undefined),
 	})

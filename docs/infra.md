@@ -124,10 +124,11 @@ because the EU Workers are bound to none. Plan and rationale: `docs/eu-region-pl
   environment, the stage and the AWS region from one `region` input, and the stack refuses
   an `AWS_REGION` that disagrees with the stage. The EU deploy is opt-in through the
   `MAPLE_DEPLOY_EU` repository variable until its accounts exist.
-- **Both prd databases are declared, not pasted.** `database` in `resolveMapleProfile` is `"declared"` for
-  both US and EU prd. The deploy adopts `main`, declares `Planetscale.PostgresRole` +
-  `Cloudflare.Hyperdrive.Connection` pools sized from `profile.dbPools` (`api`, `ai`, `alerting`,
-  `pollers` on US; `api`, `alerting` on EU), and the Workers bind theirs via `mapleDbEnv`.
+- **EU prd declares its Hyperdrive configs; US prd looks its own up.** `database` in
+  `resolveMapleProfile` is `"declared"` on EU: the deploy declares `Planetscale.PostgresRole` +
+  `Cloudflare.Hyperdrive.Connection` pools sized from `profile.dbPools` (`api`, `alerting`). On US it is
+  `"ref"`: the dashboard-managed configs, by id (`resolveHyperdriveRefId`). Both adopt `main`, and
+  the Workers bind theirs via `mapleDbEnv`.
 - **AI on the EU instance goes through OpenRouter's EU endpoint** (`eu.openrouter.ai`,
   `apps/ai/src/platform/Llm.ts`, #1052). Workers AI has no region pin, so
   `MAPLE_LLM_PROVIDER` stays unset there.
@@ -430,10 +431,9 @@ What each kind of Worker keeps beside the module:
 - **The application database** (`api`, `ai`, `alerting`, `pollers`, `security-audit`, `chat-bot`): on dev stages,
   `yield* MapleDb` in the init binds `MAPLE_DB` with
   `Hyperdrive.Connect(ManagedMapleDb)`. Everywhere else the props bind it through
-  `mapleDbEnv`: declared per-pool `Cloudflare.Hyperdrive.Connection` configs on US and EU prd,
-  and one shared config on the Neon branch for previews. Every Hyperdrive's `origin` references
-  the migrated branch (via `Planetscale.PostgresRole` or `Neon.Branch`), so Worker uploads
-  automatically wait for Drizzle migrations. The api's Workflow yields `MapleDb`
+  `mapleDbEnv`: dashboard configs looked up by id on US prd, declared per-pool configs on EU prd,
+  and one shared config on the Neon branch for previews. `mapleDbEnv` also binds the migrated
+  branch's name (`MAPLE_DB_BRANCH`), so Worker uploads wait for Drizzle migrations. The api's Workflow yields `MapleDb`
   too, from its outer phase. The root yields `ManagedMapleDb` first on dev stages so its
   `MAPLE_PG_URL` read happens outside any init, where alchemy's plan-time ConfigProvider
   would bind it as a secret. Every Postgres layer reads the `MapleDbConnection` port
@@ -585,8 +585,8 @@ same VPC with no inbound traffic; its single-file bundle is built inside Alchemy
 
 The instance's PlanetScale `main` branch (`maple`, `maple-eu`) is a `Planetscale.PostgresBranch`
 yielded into `MapleStack` on prd (`declarePrdDb`), with `migrations` at `packages/db/drizzle`.
-Every Worker Hyperdrive config's `origin` comes from a `Planetscale.PostgresRole` on that branch,
-so Alchemy orders Worker uploads after Drizzle migrations automatically. The ingest gateway's
+Every Worker binds that branch's name (`MAPLE_DB_BRANCH`), so Alchemy orders Worker uploads after
+Drizzle migrations. The ingest gateway's
 and Electric's Postgres credentials are `Planetscale.PostgresRole`s on the same branch. See
 `docs/persistence.md` for both.
 
@@ -624,10 +624,15 @@ the database rather than at the pool.
 `parseMapleStage` rejects `stg`; a new shared stage needs its own PlanetScale branch and
 `profile.dbPools` sizing before it gets a `MAPLE_DB` binding.
 
-Each prd region's `profile.dbPools` (`packages/infra/src/profile.ts`) declares per-consumer
+EU prd's `profile.dbPools` (`packages/infra/src/profile.ts`) declares per-consumer
 `Planetscale.PostgresRole` logins and `Cloudflare.Hyperdrive.Connection` configs
-(`MapleDbResources.hyperdrives` in `alchemy.run.ts`), adopting pre-existing Hyperdrive configs by
-name so origin connection limits and credentials are tracked in code without recreating live configs.
+(`MapleDbResources.hyperdrives` in `alchemy.run.ts`).
+
+US prd binds two dashboard-managed configs by id (`resolveHyperdriveRefId`): `maple-prd` (limit 60,
+request-facing Workers) and `maple-alerting-prd` (limit 10, `alerting` and `pollers`). Declaring US
+pools creates new configs, it does not adopt these: on 2026-12-21 that cut api's limit to 16, the
+scheduled repository sync timed out waiting for connections, and background queries took about 3x
+as long. Before trying again, size the api pool for that sync and compare query latency.
 
 ## Products besides Maple
 

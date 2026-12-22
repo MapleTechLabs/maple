@@ -14,7 +14,15 @@ import { Query } from "effect/ui"
 import { Number as Num, Array as Arr, Clock, Effect, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { MapleApiV2Client } from "../platform/api-clients"
-import { ErrorsSummary, IssuePage, SparkSeries, VolumeRow } from "../pages/errors/hub-data"
+import {
+	BusiestIssues,
+	busiestMatches,
+	ErrorsSummary,
+	IssuePage,
+	RANK_LOOKUP_LIMIT,
+	SparkSeries,
+	VolumeRow,
+} from "../pages/errors/hub-data"
 import { warehouseRead } from "./warehouse"
 
 /** Every issue read; a write re-reads them. */
@@ -113,19 +121,56 @@ export class ListErrorEnvironments extends Query.Service<ListErrorEnvironments>(
 	)
 }
 
-/** The volume sort's ranking: fingerprints by window volume, the busiest first. */
-export class GetErrorsRanking extends Query.Service<GetErrorsRanking>()("maple/GetErrorsRanking", {
-	args: { ...WarehouseFilters.fields, limit: Schema.Number },
-	success: Schema.Array(Schema.String),
-	error: LoadFailure,
-	staleTime: "30 seconds",
-	tags: [ErrorsWarehouseTag],
-}) {
-	static readonly layer = this.toLayer(({ limit, ...filters }) =>
-		warehouseRead(
-			Effect.map(getErrorsByType({ data: { ...dataOf(filters), limit } }), (response) =>
-				Arr.map(response.data, (row) => row.fingerprintHash),
-			),
+/**
+ * The impact sort's head: the window's busiest fingerprints, then their issues.
+ * `listKey` comes back with them, so rows kept from another filter are told apart.
+ */
+export class ListBusiestErrorIssues extends Query.Service<ListBusiestErrorIssues>()(
+	"maple/ListBusiestErrorIssues",
+	{
+		args: {
+			...WarehouseFilters.fields,
+			listKey: Schema.String,
+			limit: Schema.Number,
+			query: V2ErrorIssueListQuery,
+		},
+		success: BusiestIssues,
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [ErrorsWarehouseTag, ErrorIssuesTag],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleApiV2Client,
+			(client) =>
+				({ listKey, limit, query, ...filters }) =>
+					Effect.gen(function* () {
+						const ranked = yield* warehouseRead(
+							getErrorsByType({ data: { ...dataOf(filters), limit } }),
+						)
+						const ranking = Arr.map(ranked.data, ({ fingerprintHash, count }) => ({
+							fingerprintHash,
+							count,
+						}))
+						const issues = yield* busiestMatches(ranking, (hashes) =>
+							client.errorIssues
+								.list({
+									query: {
+										...query,
+										limit: RANK_LOOKUP_LIMIT,
+										fingerprint_hash: Arr.join(hashes, ","),
+									},
+								})
+								.pipe(
+									Effect.mapBoth({
+										onSuccess: (page) => page.data,
+										onFailure: toLoadFailure,
+									}),
+								),
+						)
+						return { listKey, ranking, issues }
+					}),
 		),
 	)
 }

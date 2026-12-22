@@ -161,6 +161,13 @@ export const PrReviewRisk = Schema.Literals(["low", "medium", "high"]).annotate(
 })
 export type PrReviewRisk = typeof PrReviewRisk.Type
 
+/** One step on the way to a failure: the line, and what happens there. */
+export class PrReviewTraceStep extends Schema.Class<PrReviewTraceStep>("PrReviewTraceStep")({
+	path: Schema.String,
+	line: Schema.Number,
+	what: Schema.String,
+}) {}
+
 /**
  * One issue, anchored to a line of the pull request's diff.
  *
@@ -180,6 +187,8 @@ export class PrReviewFinding extends Schema.Class<PrReviewFinding>("PrReviewFind
 	body: Schema.String,
 	suggestion: Schema.optionalKey(Schema.String),
 	replacement: Schema.optionalKey(Schema.String),
+	/** How the code reaches the failure, in execution order; the last step is where it goes wrong. */
+	failureTrace: Schema.optionalKey(Schema.Array(PrReviewTraceStep)),
 	/**
 	 * For a credential in telemetry: the code that assigns the value (`path:line` and the expression),
 	 * showing it is secret material. A reviewer's PII-01 critical without one is filed as a warning.
@@ -231,7 +240,8 @@ export const PR_REVIEW_MODELS = [
 	{ id: "openai/gpt-5.6-luna", label: "GPT-5.6 Luna", eu: false },
 	{ id: "openai/gpt-6-luna", label: "GPT-6 Luna", eu: true },
 	{ id: "openai/gpt-6.1-sol", label: "GPT-6.1 Sol", eu: true },
-	{ id: "openai/gpt-6.3-astra", label: "GPT-6.3 Astra", eu: false },
+	{ id: "openai/gpt-6.3-astra", label: "GPT-6.3 Astra", eu: true },
+	{ id: "anthropic/claude-sonnet-5.6", label: "Claude Sonnet 5.6", eu: true },
 	{ id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5", eu: true },
 	{ id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", eu: true },
 	{ id: "meta/muse-ember-1.1:free", label: "Muse Ember 1.1 (free)", eu: false },
@@ -393,6 +403,12 @@ const LenientBoolean = Schema.Union([Schema.Boolean, Schema.String])
 /** A list sent as its JSON text: the kept string is parsed by the normalizer, not rejected here. */
 const LenientArray = <S extends Schema.Top>(item: S) => Schema.Union([Schema.Array(item), Schema.String])
 
+export const PrReviewTraceStepSubmission = Schema.Struct({
+	path: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	line: Schema.optionalKey(Schema.NullOr(LenientNumber)),
+	what: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+
 export const PrReviewFindingSubmission = Schema.Struct({
 	path: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	line: Schema.optionalKey(Schema.NullOr(LenientNumber)),
@@ -404,6 +420,7 @@ export const PrReviewFindingSubmission = Schema.Struct({
 	body: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	suggestion: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	replacement: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	failureTrace: Schema.optionalKey(Schema.NullOr(LenientArray(PrReviewTraceStepSubmission))),
 	source: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type PrReviewFindingSubmission = typeof PrReviewFindingSubmission.Type

@@ -1207,7 +1207,7 @@ describe("PrReviewService.submitReview", () => {
 				Arr.map(at(published, 0).comments, (comment) =>
 					Option.getOrUndefined(
 						Option.flatMapNullishOr(
-							Str.match(/<sub>(F\d+) · /)(comment.body),
+							Str.match(/^<picture>.* · (F\d+)\n/)(comment.body),
 							(match) => match[1],
 						),
 					),
@@ -1372,7 +1372,7 @@ describe("PrReviewService.submitReview", () => {
 					Arr.map(publication.comments, (comment) => comment.path),
 					["b.ts"],
 				)
-				assert.include(at(publication.comments, 0).body, "F2 · Warning")
+				assert.match(at(publication.comments, 0).body, /\*\*Warning\*\* · .* · F2\n/)
 				// Reopened F1 appears as open in the PR summary comment and check run under its original handle.
 				assert.include(publication.summaryComment.body, "F1 · Off-by-one")
 				assert.include(publication.summaryComment.body, "F2 · unchecked null")
@@ -1507,7 +1507,7 @@ describe("PrReviewService.submitReview", () => {
 				const publication = at(published, 2)
 				assert.lengthOf(publication.comments, 1)
 				assert.equal(at(publication.comments, 0).path, "a.ts")
-				assert.include(at(publication.comments, 0).body, "F1 · Warning")
+				assert.match(at(publication.comments, 0).body, /\*\*Warning\*\* · .* · F1\n/)
 				assert.include(publication.summaryComment.body, "F1 · off by one")
 				// Postgres row keeps its id & handle, is reopened, and updates commentId to the newly posted comment.
 				assert.deepEqual(yield* loadF1(), [
@@ -1579,7 +1579,7 @@ describe("PrReviewService.submitReview", () => {
 				assert.lengthOf(unresolvedThreads, 0)
 				const publication = at(published, 2)
 				assert.lengthOf(publication.comments, 1)
-				assert.include(at(publication.comments, 0).body, "F1 · Warning")
+				assert.match(at(publication.comments, 0).body, /\*\*Warning\*\* · .* · F1\n/)
 				const rows = yield* database.execute((db) =>
 					db.run(PG.from(PrReviewFindings).select("handle", "status", "resolvedSha", "commentId")),
 				)
@@ -1652,7 +1652,7 @@ describe("PrReviewService.submitReview", () => {
 			assert.lengthOf(unresolvedThreads, 0)
 			const publication = at(published, 2)
 			assert.lengthOf(publication.comments, 1)
-			assert.include(at(publication.comments, 0).body, "F1 · Warning")
+			assert.match(at(publication.comments, 0).body, /\*\*Warning\*\* · .* · F1\n/)
 			const rows = yield* database.execute((db) =>
 				db.run(PG.from(PrReviewFindings).select("handle", "status", "resolvedSha", "commentId")),
 			)
@@ -2060,7 +2060,10 @@ it("buildPublication", () => {
 			Option.getOrElse(Str.indexOf("<b>Note</b>")(comment), () => -1),
 		)
 		assert.include(comment, "<code>listKeys</code> skips the &lt;tenant&gt; filter</summary>")
-		assert.include(comment, "Adds one route.\n\n- `listKeys` reads from the new table")
+		assert.include(
+			comment,
+			"<summary>What changed (1)</summary>\n\n- `listKeys` reads from the new table",
+		)
 		assert.include(comment, "1 critical −3 · 1 note")
 	}
 	{
@@ -2089,10 +2092,118 @@ it("buildPublication", () => {
 		assert.equal(comment.startLine, 3)
 		assert.equal(comment.line, 4)
 		assert.include(comment.body, "```suggestion\nfor (let i = 0; i <= n; i++) {\n\tvisit(i)\n```")
-		assert.include(comment.body, "> [!WARNING]\n> **off by one**")
-		assert.include(comment.body, "<sub>Warning · correctness</sub>")
+		assert.include(comment.body, "**Warning** · Correctness\n\n**off by one**\n\nThe loop skips")
 		assert.include(comment.body, "In `a.ts:3-4`: off by one.")
 		assert.notInclude(publication.summaryComment.body, "instrumentation audit")
+	}
+	{
+		// a finding says its file's production traffic and draws the trace that leads to the failure
+		const publication = buildPublication({
+			reviewId: UNKNOWN_REVIEW,
+			number: 1,
+			headSha: HEAD,
+			partial: false,
+			repositoryUrl: REPO_URL,
+			isPrivate: false,
+			report: new PrReviewReport({
+				...report([
+					new PrReviewFinding({
+						handle: "F1",
+						path: "src/a.ts",
+						line: 9,
+						category: "correctness",
+						severity: "warn",
+						title: "rows move",
+						body: "The list reorders.",
+						suggestion: "Hold the list until `isCounted` settles.",
+						failureTrace: [
+							{ path: "src/pages/list.ts", line: 120, what: "rows draw in `rankOf` order" },
+							{
+								path: "src/a.ts",
+								line: 9,
+								what: "sort flips </pre><img src=x> ![](https://evil.example/p)",
+							},
+						],
+					}),
+				]),
+				telemetry: new PrReviewTelemetry({
+					windowDays: 7,
+					services: ["secret-service"],
+					contractBreaks: [],
+					hotFiles: [
+						{
+							path: "src/a.ts",
+							perDay: 12_400,
+							operations: [
+								{
+									service: "secret-service",
+									spanName: "op",
+									perDay: 12_400,
+									errorRate: 0,
+									p95Ms: 1,
+								},
+							],
+						},
+					],
+					linkedIssues: [],
+					costNotes: [],
+					added: [],
+					removed: [],
+				}),
+			}),
+		})
+		const inline = at(publication.comments, 0).body
+		for (const body of [inline, publication.summaryComment.body, publication.summary]) {
+			assert.include(body, "Correctness · ~12k calls/day in production")
+			assert.include(body, "Trace the failure · 2 steps")
+			assert.include(
+				body,
+				`┌ <a href="${REPO_URL}/blob/${HEAD}/src/pages/list.ts#L120" title="src/pages/list.ts">list.ts:120</a>  rows draw in rankOf order`,
+			)
+			assert.include(body, "a.ts:9</a>       ✕ sort flips")
+			assert.include(body, "**Fix:** Hold the list until `isCounted` settles.")
+			assert.notInclude(body, "evil.example")
+			assert.notInclude(body, "<img src=x>")
+			assert.notInclude(body, "secret-service")
+			// The step cannot close the block it is drawn in.
+			assert.equal(Str.split("</pre>")(body).length, 2)
+		}
+		assert.include(inline, "How it fails:\n1. src/pages/list.ts:120 rows draw in `rankOf` order")
+	}
+	{
+		// code, or prose holding a bare tag, stays in a fence where nothing is lost
+		const body = (suggestion: string) =>
+			at(
+				buildPublication({
+					reviewId: UNKNOWN_REVIEW,
+					number: 1,
+					headSha: HEAD,
+					partial: false,
+					repositoryUrl: REPO_URL,
+					isPrivate: true,
+					report: report([
+						new PrReviewFinding({
+							path: "a.ts",
+							line: 3,
+							category: "correctness",
+							severity: "warn",
+							title: "t",
+							body: "",
+							suggestion,
+						}),
+					]),
+				}).comments,
+				0,
+			).body
+		for (const sentence of [
+			"A null check belongs in `listKeys`.",
+			"Re-read the row after the write.",
+			"`listKeys` should filter by tenant.",
+		])
+			assert.include(body(sentence), `**Fix:** ${sentence}`)
+		assert.include(body("T = 1"), "```\nT = 1\n```")
+		assert.include(body("const a = 1"), "**Fix**\n\n```\nconst a = 1\n```")
+		assert.include(body("Return an Array<string> here"), "```\nReturn an Array<string> here\n```")
 	}
 	{
 		// escapes a backslash before a pipe so a cell cannot break the table

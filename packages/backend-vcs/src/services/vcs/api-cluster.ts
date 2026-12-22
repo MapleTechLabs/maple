@@ -5,7 +5,8 @@
  *     re-schedules failed deferred reviews cleanly.
  *   - `VcsBackfillEntity` (`${scope}:${externalInstallationId}:${externalRepoId}`): serializes
  *     commit/branch backfills and rate-limited continuations per repository without coalescing
- *     distinct jobs into the same time slot.
+ *     distinct jobs into the same time slot. Nothing enqueues here any more: it had no limit across
+ *     repositories, so backfills went back to the `vcs-backfill` queue. Kept to drain persisted jobs.
  */
 import { GitCommitSha, VcsProviderId, VcsRepositoryId } from "@maple/domain/vcs"
 import { OrgId } from "@maple/primitives"

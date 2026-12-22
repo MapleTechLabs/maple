@@ -22,12 +22,11 @@ export const hubViewOf = (view: HubView | LegacyHubView | undefined): HubView =>
 			? "closed"
 			: view
 
-/** `last_seen` leads because it is the default: newest activity first, paged
- *  back through older issues. `volume` is the one sort only the warehouse can
- *  answer, so it is the one scoped to the time range. */
-export const HUB_SORTS = ["last_seen", "volume", "severity"] as const
+/** `volume` leads because it is the default: the window's busiest issues first,
+ *  then the rest by last activity. */
+export const HUB_SORTS = ["volume", "last_seen", "severity"] as const
 export type HubSort = (typeof HUB_SORTS)[number]
-export const DEFAULT_HUB_SORT: HubSort = "last_seen"
+export const DEFAULT_HUB_SORT: HubSort = "volume"
 
 export const SEVERITY_FILTERS = ["all", "critical", "high", "medium", "low", "unset"] as const
 export type SeverityFilter = (typeof SEVERITY_FILTERS)[number]

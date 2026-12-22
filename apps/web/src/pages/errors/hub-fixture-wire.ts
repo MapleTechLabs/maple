@@ -9,7 +9,7 @@ export const HUB_WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-
 const decodeIssue = Schema.decodeUnknownSync(V2ErrorIssue)
 const decodeInvestigation = Schema.decodeUnknownSync(V2Investigation)
 
-const uuid = (n: number) => `018f2b3c-4d5e-6f70-8192-a3b4c5d6e7${Str.padStart(2, "0")(String(n))}`
+export const uuid = (n: number) => `018f2b3c-4d5e-6f70-8192-a3b4c5d6e7${Str.padStart(2, "0")(String(n))}`
 
 const PUBLIC_ISSUE_IDS = [
 	encodePublicId(PublicIdPrefixes.errorIssue, uuid(1)),

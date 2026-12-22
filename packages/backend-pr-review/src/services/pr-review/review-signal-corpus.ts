@@ -84,6 +84,13 @@ const replaceAll = (text: string, pattern: RegExp, replacement: string): string 
 	return next === text ? text : replaceAll(next, pattern, replacement)
 }
 
+/** A finding's trace folds inside the finding, and neither fold pattern below reads nested ones. */
+const withoutTraces = (body: string): string =>
+	Str.replace(/<details><summary>Trace the failure[\s\S]*?<\/details>\n*/g, "")(body)
+
+/** The start of a line's mark: an emoji in older comments, a `<picture>` since. */
+const MARK = String.raw`(?:<picture>.*?</picture>|\S+)`
+
 /**
  * The text a reader sees: HTML comments gone, each `<details>` folded to its summary line, links
  * to their label, tags dropped. The same measure is applied to published and re-rendered comments.
@@ -96,7 +103,7 @@ export const visibleText = (body: string): string =>
 				Str.replace(
 					/<details(?: open)?>\s*<summary>([\s\S]*?)<\/summary>[\s\S]*?<\/details>/g,
 					"▸ $1",
-				)(replaceAll(body, /<!--[\s\S]*?-->/g, "")),
+				)(replaceAll(withoutTraces(body), /<!--[\s\S]*?-->/g, "")),
 				/\[([^\]]*)\]\([^)]*\)/g,
 				"$1",
 			),
@@ -107,9 +114,9 @@ export const visibleText = (body: string): string =>
 		Str.trim,
 	)
 
-/** A body as the corpus keeps it: the "Prompt to fix" blocks restate the findings, so they go. */
+/** A body as the corpus keeps it: the "Prompt to fix" blocks (older ones open with 🤖) restate the findings, so they go. */
 export const withoutAgentPrompts = (body: string): string =>
-	Str.replace(/<details><summary>🤖[\s\S]*?<\/details>\n*/g, "")(body)
+	Str.replace(/<details><summary>(?:🤖 <b>)?Prompt to fix[\s\S]*?<\/details>\n*/g, "")(body)
 
 export const snapshotComment = (createdAt: string, body: string): ReviewSignalComment => ({
 	createdAt,
@@ -230,22 +237,30 @@ export interface ParsedReview {
 }
 
 const parseFindings = (body: string): ReadonlyArray<PrReviewFinding> => {
-	const findings = section(body, "Findings") ?? ""
+	const findings = withoutTraces(section(body, "Findings") ?? "")
 	const matches = Str.matchAll(
-		/<details><summary>\S+ <b>(\w+)<\/b> · (?:(F\d+) · )?([\s\S]*?)<\/summary>\n\n([\s\S]*?)\n<\/details>/g,
+		new RegExp(
+			String.raw`<details><summary>${MARK} <b>(\w+)</b> · (?:(F\d+) · )?([\s\S]*?)</summary>\n\n([\s\S]*?)\n</details>`,
+			"g",
+		),
 	)(findings)
 	return Arr.flatMap([...matches], (match) => {
 		const [, label = "", handle, title = "", inner = ""] = match
 		const [meta, ...rest] = Str.split("\n\n")(inner)
-		const [, category, checkId, location = ""] =
-			/^([a-z]+)(?: · ([A-Z]+-[A-Z0-9]+))? · \[`([^`]+)`\]/.exec(meta) ?? []
+		const [, categoryName = "", checkId, location = ""] =
+			/^([A-Za-z]+)(?: · ([A-Z]+-[A-Z0-9]+))?(?: · ~\S+ calls\/day in production)? · \[`([^`]+)`\]/.exec(
+				meta,
+			) ?? []
+		const category = Str.toLowerCase(categoryName)
 		const where = parseWhere(location)
 		const severity = SEVERITY_BY_LABEL.get(label)
 		if (where === undefined || severity === undefined || !isCategory(category)) return []
 		const text = Arr.join(rest, "\n\n")
-		const fence = /\n?(`{3,})\n([\s\S]*?)\n\1\s*$/.exec(text)
-		const fix = fence?.[2]
-		const findingBody = Str.trim(fence === null ? text : Str.slice(0, fence.index)(text))
+		const fence = /\n?(?:\*\*Fix\*\*\n\n)?(`{3,})\n([\s\S]*?)\n\1\s*$/.exec(text)
+		const sentence = /(?:^|\n)\*\*Fix:\*\* (.*)\s*$/.exec(text)
+		const fix = fence?.[2] ?? sentence?.[1]
+		const fixAt = fence?.index ?? sentence?.index
+		const findingBody = Str.trim(fixAt === undefined ? text : Str.slice(0, fixAt)(text))
 		return [
 			new PrReviewFinding({
 				...where,
@@ -400,7 +415,7 @@ export const parseSummary = (body: string): ParsedReview | undefined => {
 			Arr.filter(Str.split("\n")(text), (line) => Str.startsWith("- ")(line)),
 			(line) => Str.slice(2)(line),
 		)
-	const keyChanges = listItems(Arr.join(keyChangeBlocks, "\n"))
+	const keyChanges = listItems(detailsBody(body, "What changed") ?? Arr.join(keyChangeBlocks, "\n"))
 	const checked = listItems(detailsBody(body, "What was checked") ?? "")
 	const coverage = Arr.map(
 		tableRows(detailsBody(body, "Observability coverage")),
@@ -424,9 +439,9 @@ export const parseSummary = (body: string): ParsedReview | undefined => {
 	const findings = parseFindings(body)
 	const beforeMerge = parseMergeSteps(body)
 	const telemetry = parseTelemetry(body)
-	const carriedMatches = Str.matchAll(/^- \S+ \*\*(\w+)\*\* · (F\d+) · (.*) · \[`([^`]+)`\]/gm)(
-		section(body, "Still open from earlier reviews") ?? "",
-	)
+	const carriedMatches = Str.matchAll(
+		new RegExp(String.raw`^- ${MARK} \*\*(\w+)\*\* · (F\d+) · (.*) · \[\x60([^\x60]+)\x60\]`, "gm"),
+	)(section(body, "Still open from earlier reviews") ?? "")
 	const carriedOpen = Arr.flatMap(
 		[...carriedMatches],
 		([, label = "", handle = "", title = "", location = ""]) => {
@@ -437,7 +452,7 @@ export const parseSummary = (body: string): ParsedReview | undefined => {
 				: [{ handle, severity, title, path: where.path, line: where.line }]
 		},
 	)
-	const resolvedMatches = Str.matchAll(/^- ✅ ~~(F\d+) · /gm)(
+	const resolvedMatches = Str.matchAll(new RegExp(String.raw`^- ${MARK} ~~(F\d+) · `, "gm"))(
 		section(body, "Fixed since the last review") ?? "",
 	)
 	const resolved = Arr.flatMap([...resolvedMatches], ([, handle]) => (handle === undefined ? [] : [handle]))
