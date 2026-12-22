@@ -10,7 +10,7 @@ import { initFilterSections } from "@maple/views/kit/filters/FilterSections"
 import * as AsyncData from "@maple/views/data/async-data"
 import { draftFromFunnelStep } from "../dashboards/widget/funnel-filters"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, HashSet, Option, Schema, type Scope } from "effect"
 import { fromString } from "@/route/url"
 import { assert, describe, expect, it } from "vitest"
 import { urlToAppRoute } from "../../route"
@@ -20,6 +20,7 @@ import type { Search } from "./definition"
 import { FIXTURE_WINDOW } from "./fixture-data"
 import { productAnalyticsFixtureProps } from "./fixtures"
 import { pageViewHtml } from "./page-view-html"
+import { anchorOf } from "./PathsTab"
 import { ProductAnalyticsMessage, WaitForTypingPause } from "./messages"
 import { ProductAnalyticsPageNoDeps } from "./ProductAnalyticsPage"
 import type { EventRow, FunnelRow } from "./rows"
@@ -357,4 +358,17 @@ describe("product analytics previous period", () => {
 		expect(await drawn(AsyncData.Success({ data: BEFORE }))).toContain(COMPARED)
 		expect(await drawn(AsyncData.Refreshing({ data: BEFORE }))).not.toContain(COMPARED)
 	})
+})
+
+it("starts new paths from a page or an event, by what the window's event list holds", () => {
+	const events = HashSet.make("$screen", "add_to_cart", "/odd-event")
+	expect(anchorOf("add_to_cart", events)).toEqual({ kind: "event", eventName: "add_to_cart" })
+	expect(anchorOf("/odd-event", events)).toEqual({ kind: "event", eventName: "/odd-event" })
+	expect(anchorOf("/pricing", events)).toEqual({ kind: "page", pagePath: "/pricing" })
+	// A mobile screen has no leading slash.
+	expect(anchorOf("Checkout", events)).toEqual({ kind: "page", pagePath: "Checkout" })
+	// A list that is missing or cut at its limit proves nothing about a name it lacks.
+	expect(anchorOf("Checkout", HashSet.empty())).toEqual({ kind: "event", eventName: "Checkout" })
+	const cut = HashSet.fromIterable(Arr.makeBy(201, (index) => `event_${index}`))
+	expect(anchorOf("rare_event", cut)).toEqual({ kind: "event", eventName: "rare_event" })
 })

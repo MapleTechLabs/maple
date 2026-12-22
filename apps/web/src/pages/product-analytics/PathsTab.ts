@@ -41,6 +41,7 @@ import {
 	pageSuggestions,
 	type ViewState,
 } from "./Parts"
+import { EVENTS_LIMIT } from "./reads"
 import type { PathsRow } from "./rows"
 
 const DIRECTIONS: ReadonlyArray<{ value: PathsDirection; label: string }> = [
@@ -114,12 +115,15 @@ const nodeLabel = (name: string): string => (name === PATHS_OTHER ? "Other" : na
 
 /**
  * A node as the anchor of a new paths view. The query names page views by path and events by name,
- * so a known event name is an event and anything else starting with `/` is a page.
+ * so a known event name is an event. A mobile screen's path has no leading `/`: under a complete
+ * event list, any name that is not on it is a page.
  */
-const anchorOf = (name: string, eventNames: HashSet.HashSet<string>): PathsAnchor =>
-	!HashSet.has(eventNames, name) && Str.startsWith("/")(name)
-		? { kind: "page", pagePath: name }
-		: { kind: "event", eventName: name }
+export const anchorOf = (name: string, eventNames: HashSet.HashSet<string>): PathsAnchor => {
+	const known = HashSet.size(eventNames)
+	const isPage =
+		!HashSet.has(eventNames, name) && (Str.startsWith("/")(name) || (known > 0 && known <= EVENTS_LIMIT))
+	return isPage ? { kind: "page", pagePath: name } : { kind: "event", eventName: name }
+}
 
 type Tally = Readonly<{ name: string; count: number }>
 
