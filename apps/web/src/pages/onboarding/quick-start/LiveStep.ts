@@ -194,7 +194,7 @@ const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean)
 				wrap: true,
 				className: "relative z-10",
 			}).children(
-				HStack(h, { gap: "3", align: "start", className: "min-w-64 flex-1" }).children(
+				HStack(h, { gap: "3", align: "start", className: "min-w-48 flex-1" }).children(
 					HStack(h, {
 						align: "center",
 						justify: "center",
@@ -235,7 +235,7 @@ const CardOffer = (h: H, orgName: string, trialEndsAt: number, isAddingCard: boo
 		wrap: true,
 		className: "rounded-md border border-border bg-card p-5",
 	}).children(
-		VStack(h, { gap: "1", className: "min-w-64 flex-1" }).children(
+		VStack(h, { gap: "1", className: "min-w-48 flex-1" }).children(
 			StartCardTitle(h).children(`Keep ${orgName} running after ${endsOn}`),
 			Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
 				`$0 today, and nothing is charged before ${endsOn}. A card lifts the trial's ${TRIAL_SIGNAL_GB} GB caps and turns on Maple AI.`,
