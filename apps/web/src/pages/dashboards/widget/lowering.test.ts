@@ -3,6 +3,7 @@ import { createQueryDraft } from "@maple/query-client/query-builder"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import { EDITOR_BOARD } from "../widget-states"
+import { setAggregation } from "./edits"
 import { buildDataSource, buildDisplay, toInitialState } from "./lowering"
 import { boardWith, storedOf } from "./widget.testing"
 
@@ -38,4 +39,17 @@ test("a preset table keeps its columns when only its title changes", () => {
 		title: "Top errors",
 		columns: preset.display.columns,
 	})
+})
+
+test("a pie, bar list or heatmap takes the unit of its new metric", () => {
+	const widget = storedOf(EDITOR_BOARD, "throughput")
+	const queryId = base.queries[0]?.id ?? ""
+	const p95 = setAggregation(base, queryId, "p95_duration", {})
+	const unitOf = (panel: "pie" | "hbar" | "heatmap") =>
+		buildDisplay(widget, { ...p95, visualization: panel, chartId: `query-builder-${panel}` }).unit
+	expect(Arr.map(["pie", "hbar", "heatmap"] as const, unitOf)).toEqual([
+		"duration_ms",
+		"duration_ms",
+		"duration_ms",
+	])
 })

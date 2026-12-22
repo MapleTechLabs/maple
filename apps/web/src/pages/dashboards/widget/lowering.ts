@@ -545,6 +545,7 @@ const ownDisplayOf = (
 			}
 		case "heatmap":
 			return {
+				unit: state.unit,
 				heatmap: {
 					...(state.heatmapColorScale === null
 						? undefined
@@ -568,6 +569,7 @@ const ownDisplayOf = (
 		}
 		case "pie":
 		case "hbar":
+			return { unit: state.unit }
 		case "histogram":
 			return {}
 		default:
