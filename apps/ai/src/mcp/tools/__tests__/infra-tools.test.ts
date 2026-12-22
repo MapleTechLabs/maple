@@ -303,6 +303,10 @@ it("diagnose_service", async () => {
 		expect(output.infrastructure?.workloads[0]?.name).toBe("checkout")
 		expect(output.infrastructure?.pods[0]?.name).toBe(INFRA_WORLD.oomPod)
 		expect(markdown(result)).toContain(`inspect_infra kind="pod" name="${INFRA_WORLD.oomPod}"`)
+		// the next call looks at the window that was diagnosed, not its own default
+		expect(markdown(result)).toContain(
+			`service_map service="checkout" start_time="${output.timeRange.start}" end_time="${output.timeRange.end}"`,
+		)
 	}
 	{
 		// omits infrastructure for a service with no Kubernetes context

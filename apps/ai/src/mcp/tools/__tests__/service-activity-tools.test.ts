@@ -23,6 +23,20 @@ const sqlSeen: string[] = []
 // Each tool reads one distinctive table; the probe and history unions of ingest_freshness differ by table.
 const fixtures: FixtureRule[] = [
 	{
+		match: (sql) => (Str.includes("bucketCallCount")(sql) ? (sqlSeen.push(sql), true) : false),
+		rows: [
+			{
+				sourceService: "cron",
+				targetService: "billing",
+				callCount: "12",
+				errorCount: "6",
+				avgDurationMs: 40,
+				maxDurationMs: 90,
+				estimatedSpanCount: "12",
+			},
+		],
+	},
+	{
 		match: (sql) => (Str.includes("totalSizeBytes")(sql) ? (sqlSeen.push(sql), true) : false),
 		rows: [
 			{
@@ -384,6 +398,9 @@ describe("get_service_top_operations", () => {
 		expect(result.isError).toBeUndefined()
 		expect(sqlSeen.at(-1)).toContain("FROM traces")
 		expect(sqlSeen.at(-1)).not.toContain("service_operations_")
+		expect(markdown(result)).toContain(
+			`span_name="GET /v1/users/{id}" start_time="2026-10-01 06:00:00" end_time="${END}"`,
+		)
 	})
 })
 
@@ -445,5 +462,25 @@ describe("ingest_usage", () => {
 		})
 		expect(output.totals).toMatchObject({ traceCount: 220, logCount: 11, totalBytes: 23200 })
 		expect(markdown(result)).toContain("| (all) | 220 |")
+	})
+})
+
+describe("service_map", () => {
+	it("reads one service's own edges and carries the window into the next calls", async () => {
+		sqlSeen.length = 0
+		const result = await call("service_map", {
+			service: "cron",
+			environment: "production",
+			start_time: "2026-10-01 06:00:00",
+			end_time: END,
+		})
+		const [sql = ""] = sqlSeen
+		expect(sql).toContain("SourceService = 'cron'")
+		expect(sql).toContain("TargetService = 'cron'")
+		const text = markdown(result)
+		expect(text).toContain("cron → billing")
+		expect(text).toContain(
+			`diagnose_service service="billing" environment="production" start_time="2026-10-01 06:00:00" end_time="${END}"`,
+		)
 	})
 })

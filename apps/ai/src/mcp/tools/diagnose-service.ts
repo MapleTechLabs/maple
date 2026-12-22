@@ -3,7 +3,7 @@ import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, formatPercent, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
 import { warehouseErrorText, warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
-import { doc, type DocBlock } from "../lib/tool-doc"
+import { doc, type DocBlock, windowArgs } from "../lib/tool-doc"
 import { Effect, Result, Schema, Array as Arr, String as Str, Option } from "effect"
 import { diagnoseService } from "@maple/query-engine/observability"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -256,6 +256,7 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 			)
 			const workload = infra?.workloads.find((w) => w.kind !== "unknown")
 			const hotPod = infra?.pods.find((p) => (p.saturation ?? 0) >= 0.9)
+			const scope = { service: output.serviceName, ...windowArgs(output) }
 			return {
 				title: `Diagnosis: ${output.serviceName}`,
 				scope: [
@@ -265,11 +266,9 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 				blocks,
 				next: [
 					...(output.topErrors.length > 0
-						? [doc.next("find_errors", { service: output.serviceName }, "see all error types")]
+						? [doc.next("find_errors", scope, "see all error types")]
 						: []),
-					...(h.p95Ms > 500
-						? [doc.next("find_slow_traces", { service: output.serviceName }, "find slow traces")]
-						: []),
+					...(h.p95Ms > 500 ? [doc.next("find_slow_traces", scope, "find slow traces")] : []),
 					...Arr.map(Arr.filter(output.recentTraces, (t) => t.hasError).slice(0, 2), (t) =>
 						doc.next(
 							"inspect_trace",
@@ -306,11 +305,7 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 								),
 							]),
 					...platformNext,
-					doc.next(
-						"service_map",
-						{ service: output.serviceName },
-						"see upstream/downstream dependencies",
-					),
+					doc.next("service_map", scope, "see upstream/downstream dependencies"),
 				],
 			}
 		},
