@@ -114,19 +114,6 @@ export const pickTemplate = (model: Model, timing: Timing, id: string): Model =>
 export const suggestName = (model: Model, timing: Timing): Model =>
 	editForm(model, timing, (form) => ({ ...form, name: suggestedName(form) ?? form.name }))
 
-export const pressTagKey = (model: Model, timing: Timing, key: string): Model => {
-	if (key === "Backspace") {
-		const last = model.form?.tags.at(-1)
-		return model.tagDraft.length > 0 || last === undefined
-			? model
-			: editForm(model, timing, (form) => F.removeTag(form, last))
-	}
-	return commitTagDraft(model, timing)
-}
-
-export const commitTagDraft = (model: Model, timing: Timing): Model =>
-	editForm({ ...model, tagDraft: "" }, timing, (form) => F.commitTag(form, model.tagDraft))
-
 export const expandCard = (model: Model, card: Model["expandedCards"][number]): Model => ({
 	...model,
 	expandedCards: Arr.union(model.expandedCards, [card]),

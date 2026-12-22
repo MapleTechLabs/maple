@@ -1,6 +1,6 @@
 import { Mount, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Array as Arr, Option, Schema, Stream } from "effect"
+import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
 import {
 	escapeContained,
 	escapeContainedIn,
@@ -52,6 +52,11 @@ export const ComboboxProps = Schema.Struct({
 	highlightsSelected: Schema.optional(Schema.Boolean),
 	/** `autoHighlight="always"` (the command palette): the first match stays highlighted. */
 	autoHighlight: Schema.optional(Schema.Boolean),
+	/**
+	 * A multiple combobox that takes any text: Enter with nothing highlighted, a comma or leaving the
+	 * field adds what is typed, and Backspace in an empty input removes the last chip.
+	 */
+	acceptsTyped: Schema.optional(Schema.Boolean),
 	/** `defaultOpen`: read once, at mount. */
 	initialOpen: Schema.optional(Schema.Boolean),
 	/** An autocomplete's text at mount (an edit form's saved value); read once. */
@@ -79,6 +84,8 @@ export const ComboboxMessage = UiSchema.TaggedEnum({
 	ClickedPickerTrigger: {},
 	HighlightedItem: { index: Schema.NullOr(Schema.Finite) },
 	PressedInputKey: { key: Schema.String },
+	/** Focus left an input that takes typed text. */
+	BlurredInput: {},
 	ClickedItem: { value: Schema.String },
 	RemovedChip: { value: Schema.String },
 	/** The multi-select's clear button emptied the selection. */
@@ -98,7 +105,8 @@ export type SelectionCause = typeof SelectionCause.Type
 export const ComboboxEvents = UiSchema.TaggedEnum({
 	/**
 	 * A multiple combobox's new selection, and what changed it: a list item clicked (`Picked`), Enter
-	 * on the highlighted one (`Entered`), a chip's remove button (`RemovedChip`) or the clear button.
+	 * on the highlighted one or typed text added (`Entered`), a chip removed (`RemovedChip`) or the
+	 * clear button.
 	 */
 	ChangedSelection: { selected: Schema.Array(Schema.String), cause: SelectionCause },
 	/** A single combobox's pick, or the text an autocomplete pick filled in. */
@@ -390,6 +398,18 @@ export const Combobox = ComboboxDef.make({
 						ComboboxEvents.ChangedSelection({ selected: toggle(props.selected, value), cause }),
 					)
 				: close(value).emit(ComboboxEvents.ChangedValue({ value }))
+		/** Adds the text as typed; the caller normalizes it. */
+		const addTyped = () => {
+			const typed = Str.trim($.model.inputValue)
+			return props.acceptsTyped !== true || typed === ""
+				? $.model
+				: $.evolve({ inputValue: "", highlighted: null }).emit(
+						ComboboxEvents.ChangedSelection({
+							selected: Arr.dedupe([...props.selected, typed]),
+							cause: "Entered",
+						}),
+					)
+		}
 		return ComboboxMessage.match(message, {
 			ChangedInput: ({ value }) =>
 				open({ inputValue: value, highlighted: props.autoHighlight === true ? 0 : null }).emit(
@@ -410,6 +430,14 @@ export const Combobox = ComboboxDef.make({
 			PressedInputKey: ({ key }) => {
 				const values = visibleItems({ ...props, inputValue: $.model.inputValue })
 				if (key === "Escape") return close()
+				if (key === ",") return addTyped()
+				if (key === "Backspace")
+					return $.emit(
+						ComboboxEvents.ChangedSelection({
+							selected: Arr.dropRight(props.selected, 1),
+							cause: "RemovedChip",
+						}),
+					)
 				if (isRovingKey(key)) {
 					const next = nextIndex(
 						Arr.map(values, () => true),
@@ -422,9 +450,10 @@ export const Combobox = ComboboxDef.make({
 					Option.flatMap(Option.fromNullishOr($.model.highlighted), (index) =>
 						Arr.get(values, index),
 					),
-					{ onNone: () => $.model, onSome: (value) => pick(value, "Entered") },
+					{ onNone: addTyped, onSome: (value) => pick(value, "Entered") },
 				)
 			},
+			BlurredInput: addTyped,
 			ClickedItem: ({ value }) => pick(value, "Picked"),
 			RemovedChip: ({ value }) =>
 				$.emit(
@@ -451,12 +480,16 @@ export const Combobox = ComboboxDef.make({
 			selected: p.props.selected,
 			isUnfiltered: p.props.isUnfiltered,
 		}
+		/** Keys that only typed text needs; Backspace edits the text while there is any. */
+		const isTypedKey = (key: string): boolean =>
+			p.props.acceptsTyped === true &&
+			(key === "," || (key === "Backspace" && model.inputValue === "" && p.props.selected.length > 0))
 		return {
 			...state,
 			query: queryOf(state),
 			/** The input: typing filters and opens, arrows move the highlight, Enter picks it. */
-			input: p.part("input", (b, options: ComboboxInputOptions) =>
-				b
+			input: p.part("input", (b, options: ComboboxInputOptions) => {
+				const input = b
 					.attrs(comboboxInputAttributes(state, options))
 					.value(comboboxInputValue(state, options))
 					.on("input", ({ value }) => ComboboxMessage.ChangedInput({ value }))
@@ -464,12 +497,16 @@ export const Combobox = ComboboxDef.make({
 					.on(
 						"keydown",
 						({ key }) =>
-							INPUT_KEYS.has(key) && !(options.isInline === true && key === "Escape")
+							isTypedKey(key) ||
+							(INPUT_KEYS.has(key) && !(options.isInline === true && key === "Escape"))
 								? ComboboxMessage.PressedInputKey({ key })
 								: undefined,
 						{ preventDefault: true },
-					),
-			),
+					)
+				return p.props.acceptsTyped === true
+					? input.on("blur", ComboboxMessage.BlurredInput())
+					: input
+			}),
 			/** The chevron beside the input toggles the list. */
 			trigger: p.part("button", (b) =>
 				b.attrs(comboboxTriggerAttributes(state)).on("click", ComboboxMessage.ClickedTrigger()),

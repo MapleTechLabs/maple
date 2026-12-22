@@ -1,11 +1,9 @@
 /** "Name": the name with a one-click suggestion, tags, and notes behind a button. */
-import { cn } from "@maple/ui/lib/utils"
-import { BareInput } from "@maple/views/kit/BareInput"
 import { Button } from "@maple/views/kit/Button"
-import { Badge } from "@maple/views/kit/Display"
+import { Combobox, inputId } from "@maple/views/kit/Combobox"
+import { ComboboxChipsView } from "@maple/views/kit/ComboboxView"
 import { Field, FieldDescription, FieldError, FieldInput, FieldLabel } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
-import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
@@ -16,59 +14,33 @@ import { tagSuggestionsOf } from "./state"
 import { fieldStateOf, idsOf } from "./view-fields"
 import type { EditorView, H } from "./view-state"
 
-const TAG_LIST_ID = "rule-tags-suggestions"
+const TAGS_ID = "rule-tags"
+const TAG_FIELD_IDS = {
+	control: inputId(TAGS_ID),
+	label: `${TAGS_ID}-label`,
+	error: `${TAGS_ID}-error`,
+	description: `${TAGS_ID}-description`,
+}
 
-/** Chips, a free-text input committing on Enter or comma, and the org's tags as a datalist. */
+/** The rule's tags as chips: any text is a tag, and the org's other tags are suggested. */
 const TagInput = (h: H, v: EditorView) => {
-	const form = v.form
-	const draft = v.model.tagDraft
-	const available = Arr.filter(tagSuggestionsOf(v.rules), (tag) => !form.tags.includes(tag))
-	return HStack(h, {
-		wrap: true,
-		gap: "1.5",
-		className: cn(
-			"min-h-8.5 w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm",
-			"ring-ring/24 transition-shadow focus-within:border-ring focus-within:ring-[3px] dark:bg-input/32",
-		),
-	}).children(
-		...Arr.map(form.tags, (tag) =>
-			Badge(h, { variant: "secondary", size: "sm", className: "gap-1 pr-1" }).children(
-				tag,
-				IconButton(
-					h,
-					{
-						size: "icon-2xs",
-						label: `Remove ${tag}`,
-						hasTooltip: false,
-						variant: "ghost-muted",
-						className: "-mr-0.5",
-					},
-					[Icon(h, "XmarkIcon")],
-				).on("click", Msg.ClickedRemoveTag({ tag })),
+	const { tags } = v.form
+	const items = Arr.filter(tagSuggestionsOf(v.rules), (tag) => !tags.includes(tag))
+	return Combobox(h, {
+		key: TAGS_ID,
+		props: { id: TAGS_ID, mode: "multiple", items, selected: tags, acceptsTyped: true },
+		onEmit: (event) =>
+			event._tag === "ChangedSelection" ? Msg.ChangedTags({ selected: event.selected }) : undefined,
+		view: (combobox) =>
+			h.div.children(
+				ComboboxChipsView(h, combobox, {
+					items,
+					ariaLabelledBy: TAG_FIELD_IDS.label,
+					ariaDescribedBy: TAG_FIELD_IDS.description,
+					placeholder: tags.length === 0 ? "prod, payments, team-checkout…" : "",
+				}),
 			),
-		),
-		BareInput(h, { id: "rule-tags", className: "min-w-[80px] flex-1 leading-6" })
-			.attrs({
-				list: available.length > 0 ? TAG_LIST_ID : undefined,
-				placeholder: form.tags.length === 0 ? "prod, payments, team-checkout…" : undefined,
-			})
-			.value(draft)
-			.on("input", ({ value }) => Msg.ChangedTagDraft({ value }))
-			// Backspace on an empty draft removes the last chip; otherwise it edits the draft.
-			.on(
-				"keydown",
-				({ key }) =>
-					key === "Enter" || key === "," || (key === "Backspace" && draft.length === 0)
-						? Msg.PressedTagKey({ key })
-						: undefined,
-				{ preventDefault: true },
-			)
-			.on("blur", () => Msg.BlurredTagInput()),
-		available.length > 0 &&
-			h.datalist
-				.attr("id", TAG_LIST_ID)
-				.children(...Arr.map(available, (tag) => h.option.attr("value", tag))),
-	)
+	})
 }
 
 const NameField = (h: H, v: EditorView, isNameInvalid: boolean) => {
@@ -130,16 +102,15 @@ export const DetailsSection = (h: H, v: EditorView) => {
 	const isNameInvalid =
 		Str.trim(v.form.name).length === 0 &&
 		(v.model.hasAttemptedSave || v.model.touchedFields.includes("rule-name"))
-	const tagIds = idsOf("rule-tags", true)
 	const tagState = fieldStateOf("", undefined)
 	return h.div
 		.class("space-y-3")
 		.children(
 			NameField(h, v, isNameInvalid),
 			Field(h, { className: "items-stretch gap-1.5", state: tagState }).children(
-				FieldLabel(h, { ids: tagIds, state: tagState }).children("Tags"),
+				FieldLabel(h, { ids: TAG_FIELD_IDS, state: tagState }).children("Tags"),
 				TagInput(h, v),
-				FieldDescription(h, { ids: tagIds, state: tagState }).children(
+				FieldDescription(h, { ids: TAG_FIELD_IDS, state: tagState }).children(
 					"Group and filter rules in the alerts list. Press Enter to add.",
 				),
 			),

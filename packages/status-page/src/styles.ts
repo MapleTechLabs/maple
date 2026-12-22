@@ -169,10 +169,16 @@ ${dialogStyles}
 export const manageStyles = `
 form{display:grid;gap:16px}
 label{display:grid;gap:6px;font-size:14px;font-weight:500}
-input[type=text],input[type=password],select,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius)*.75);padding:8px 10px;width:100%}
+input[type=text],input[type=password],textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius)*.75);padding:8px 10px;width:100%}
 textarea{min-height:140px;resize:vertical}
 fieldset{border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px;margin:0}
 legend{font-size:14px;font-weight:500;padding:0 4px}
+fieldset{display:flex;flex-wrap:wrap;gap:8px 16px}
+fieldset.stack{display:grid}
+fieldset.kind{flex-basis:100%;border:0;padding:0}
+fieldset.kind legend{font-size:13px;font-weight:400;color:var(--muted);padding:0 0 4px}
+fieldset:disabled{opacity:.5}
+input[type=radio],input[type=checkbox]{accent-color:var(--primary);flex:none;margin:0}
 .check{display:flex;gap:8px;align-items:center;font-weight:400}
 button{font:inherit;font-weight:500;padding:10px 16px;border-radius:calc(var(--radius)*.75);border:1px solid var(--fg);background:var(--fg);color:var(--bg);cursor:pointer;justify-self:start}
 `

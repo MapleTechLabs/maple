@@ -112,6 +112,35 @@ it("combobox scene (chips)", async () => {
 	)
 })
 
+it("combobox scene (typed text as chips)", async () => {
+	await run(
+		Effect.gen(function* () {
+			const typed = (selected: ReadonlyArray<string>) => ({ ...services(selected), acceptsTyped: true })
+			const added = (selected: ReadonlyArray<string>) =>
+				ComboboxEvents.ChangedSelection({ selected, cause: "Entered" })
+			const s = yield* chips(typed([]))
+			// Enter adds the text itself, not a suggestion that contains it. So does a comma.
+			s.type(input("Services"), "svc")
+				.emitted(ComboboxEvents.ChangedInput({ value: "svc" }))
+				.expectMount(chipsMount("services"))
+				.resolve(HtmlCommand.WaitForPaint, undefined)
+				.keydown(input("Services"), "Enter")
+				.emitted(added(["svc"]))
+				.props(typed(["svc"]))
+				.type(input("Services"), "edge")
+				.emitted(ComboboxEvents.ChangedInput({ value: "edge" }))
+				.keydown(input("Services"), ",")
+				.emitted(added(["svc", "edge"]))
+				.props(typed(["svc", "edge"]))
+			expect(s.get(input("Services")).props?.value).toBe("")
+			// Backspace in the empty input removes the last chip.
+			s.keydown(input("Services"), "Backspace").emitted(
+				ComboboxEvents.ChangedSelection({ selected: ["svc"], cause: "RemovedChip" }),
+			)
+		}),
+	)
+})
+
 const searchMount = MountCombobox({
 	slot: "autocomplete",
 	anchorSelector: "[data-slot=autocomplete-input-group]:has(#search-input)",

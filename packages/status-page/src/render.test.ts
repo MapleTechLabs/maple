@@ -122,11 +122,11 @@ it("renderPage", () => {
 				],
 			}),
 		)
-		expect.soft(html).toContain(`<option value="new" data-kind="incident">New incident</option>`)
+		expect.soft(html).toContain(`value="new" data-kind="incident" checked>New incident</label>`)
+		expect.soft(html).toContain(`value="db" data-kind="maintenance">Maintenance: DB upgrade</label>`)
 		expect
 			.soft(html)
-			.toContain(`<option value="db" data-kind="maintenance">Maintenance: DB upgrade</option>`)
-		expect.soft(html).toContain(`<optgroup label="For maintenance" data-kind="maintenance">`)
+			.toContain(`<fieldset class="kind" data-kind="maintenance"><legend>For maintenance</legend>`)
 	}
 	{
 		// lists active incidents with updates, upcoming maintenance and past incidents in their sections
@@ -497,7 +497,7 @@ describe("renderManagePage", () => {
 		})
 		const html = renderManagePage(snapshot, { tone: "error", text: HOSTILE })
 		const incidentOptions = Arr.map(
-			allMatches(between(html, `name="incidentId"`, "</select>"), /<option value="([^"]+)"[^>]*>/gu),
+			allMatches(html, /name="incidentId" value="([^"]+)"/gu),
 			(match) => match[1],
 		)
 		expect(incidentOptions).toEqual(["new", "open"])

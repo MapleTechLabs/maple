@@ -160,17 +160,20 @@ export const pickTemplate = (form: RuleForm, templateId: string): RuleForm => {
 const MAX_TAGS = 20
 const MAX_TAG_LENGTH = 32
 
-/** The draft as a canonical tag, unless empty, already there, or over the limit. */
-export const commitTag = (form: RuleForm, raw: string): RuleForm => {
+/** Text as a canonical tag, unless empty, already there, or over the limit. */
+const addTag = (form: RuleForm, raw: string): RuleForm => {
 	const tag = Str.slice(0, MAX_TAG_LENGTH)(Str.toLowerCase(Str.trim(raw)))
 	if (tag.length === 0 || form.tags.includes(tag) || form.tags.length >= MAX_TAGS) return form
 	return { ...form, tags: [...form.tags, tag] }
 }
 
-export const removeTag = (form: RuleForm, tag: string): RuleForm => ({
-	...form,
-	tags: Arr.filter(form.tags, (existing) => existing !== tag),
-})
+/** The form's tags that are still selected, then the added ones. */
+export const setTags = (form: RuleForm, selected: ReadonlyArray<string>): RuleForm =>
+	Arr.reduce(
+		Arr.filter(selected, (tag) => !form.tags.includes(tag)),
+		{ ...form, tags: Arr.filter(form.tags, (tag) => selected.includes(tag)) },
+		addTag,
+	)
 
 /** A variable token after the body, space-separated. */
 export const appendVariable = (form: RuleForm, key: string): RuleForm => {

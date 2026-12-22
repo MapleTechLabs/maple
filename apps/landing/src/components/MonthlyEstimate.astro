@@ -3,6 +3,7 @@ import { DEFAULT_RETENTION_DAYS, RETENTION_PERIODS } from "@maple/domain/retenti
 import { getOffer } from "../lib/pricing-offer"
 import { mapleBill, signals } from "../lib/maple-bill"
 import * as m from "../paraglide/messages.js"
+import { FormSelect } from "./FormSelect"
 
 const offer = await getOffer()
 const initial = { logs: 100, traces: 100, metrics: 100, sessions: 5000, events: 1000000 }
@@ -47,16 +48,18 @@ const rows = [
 								value={initial[key]}
 							/>
 						</label>
-						<select
+						<FormSelect
+							id={key + "-days"}
 							name={key + "Days"}
-							aria-label={labels[key] + " · " + m.pricing_col_storage()}
-						>
-							{RETENTION_PERIODS.map((days) => (
-								<option value={days} selected={days === DEFAULT_RETENTION_DAYS[key]}>
-									{m.pricing_direct_days({ days: String(days) })}
-								</option>
-							))}
-						</select>
+							ariaLabel={labels[key] + " · " + m.pricing_col_storage()}
+							initialValue={String(DEFAULT_RETENTION_DAYS[key])}
+							options={RETENTION_PERIODS.map((days) => ({
+								value: String(days),
+								label: m.pricing_direct_days({ days: String(days) }),
+							}))}
+							className="h-11 min-w-30 border-border bg-bg px-2.5 text-base shadow-none dark:bg-bg sm:text-base"
+							client:load
+						/>
 					</div>
 				))}
 				{(["sessions", "events"] as const).map((key) => (
@@ -128,8 +131,7 @@ const rows = [
 	label {
 		font-size: 14px;
 	}
-	input,
-	select {
+	input {
 		display: block;
 		min-width: 0;
 		margin-top: 5px;
@@ -140,14 +142,12 @@ const rows = [
 		padding: 0 10px;
 		font-size: 16px;
 		font-variant-numeric: tabular-nums;
-	}
-	input {
 		width: 100%;
 	}
 	input:invalid {
 		border-color: var(--destructive);
 	}
-	:is(input, select, summary):focus-visible {
+	:is(input, summary):focus-visible {
 		outline: 2px solid var(--primary);
 		outline-offset: 3px;
 	}
@@ -162,7 +162,7 @@ const rows = [
 		const { offer: rawOffer, invalid } = root.dataset
 		if (!total || rawOffer === undefined || invalid === undefined) continue
 		const offer: Offer = JSON.parse(rawOffer)
-		const inputs = Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input,select"))
+		const inputs = Array.from(root.querySelectorAll<HTMLInputElement>("input[name]"))
 		const example = examples.get(new URLSearchParams(location.search).get("example") ?? "")
 		const update = () => {
 			const values = Object.fromEntries(inputs.map((input) => [input.name, Number(input.value)]))

@@ -1,4 +1,6 @@
 ---
+import { selectControlId } from "@maple/views/kit/SelectControl";
+import { FormSelect } from "../FormSelect";
 import DocsFigure from "./DocsFigure.astro";
 
 const requestCount = 5_000;
@@ -10,12 +12,17 @@ const format = new Intl.NumberFormat("en-US");
 
 <DocsFigure caption={`${format.format(requestCount)} requests in ${windowSeconds} seconds`}>
     <div class="sampling" data-sampling-example data-requests={requestCount} style={`--sample-rate: ${defaultRate}%`}>
-        <label class="sampling__control" hidden>
-            Sampling rate
-            <select>
-                {rates.map((rate) => <option value={rate} selected={rate === defaultRate}>{rate}%</option>)}
-            </select>
-        </label>
+        <div class="sampling__control" data-control hidden>
+            <label for={selectControlId("sampling-rate")}>Sampling rate</label>
+            <FormSelect
+                id="sampling-rate"
+                name="rate"
+                initialValue={String(defaultRate)}
+                options={rates.map((rate) => ({ value: String(rate), label: `${rate}%` }))}
+                className="h-11 min-w-24 text-base sm:text-base"
+                client:visible
+            />
+        </div>
         <div class="sampling__bar" aria-hidden="true"><div class="sampling__received"></div></div>
         <dl class="sampling__stats" aria-live="polite" aria-atomic="true">
             <div>
@@ -38,22 +45,22 @@ const format = new Intl.NumberFormat("en-US");
     const format = new Intl.NumberFormat("en-US");
 
     for (const example of document.querySelectorAll<HTMLElement>("[data-sampling-example]")) {
-        const control = example.querySelector("label");
-        const select = example.querySelector("select");
+        const control = example.querySelector<HTMLElement>("[data-control]");
+        const field = example.querySelector<HTMLInputElement>("input[name=rate]");
         const sampled = example.querySelector("[data-sampled]");
         const weight = example.querySelector("[data-weight]");
-        if (!control || !select || !sampled || !weight) continue;
+        if (!control || !field || !sampled || !weight) continue;
 
         const requestCount = Number(example.dataset.requests);
         const update = () => {
-            const rate = Number(select.value);
+            const rate = Number(field.value);
             example.style.setProperty("--sample-rate", `${rate}%`);
             sampled.textContent = format.format(requestCount * rate / 100);
             weight.textContent = `×${100 / rate}`;
         };
 
         update();
-        select.addEventListener("change", update);
+        field.addEventListener("change", update);
         control.hidden = false;
     }
 </script>
@@ -70,19 +77,6 @@ const format = new Intl.NumberFormat("en-US");
         gap: 12px;
         color: var(--foreground);
         font-size: 14px;
-    }
-    .sampling__control select {
-        min-height: 44px;
-        padding-inline: 10px;
-        border: 1px solid var(--input);
-        border-radius: 4px;
-        background: var(--card);
-        color: var(--foreground);
-        font-size: 16px;
-    }
-    .sampling__control select:focus-visible {
-        outline: 2px solid var(--ring);
-        outline-offset: 2px;
     }
     .sampling__bar {
         height: 12px;
