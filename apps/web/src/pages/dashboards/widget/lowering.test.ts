@@ -2,6 +2,7 @@ import { tablePresets } from "@maple/web-data/dashboards/widget-presets"
 import { createQueryDraft } from "@maple/query-client/query-builder"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
+import { gaugeGeometry } from "../kit/gauge"
 import { EDITOR_BOARD } from "../widget-states"
 import { setAggregation } from "./edits"
 import { buildDataSource, buildDisplay, toInitialState } from "./lowering"
@@ -52,4 +53,14 @@ test("a pie, bar list or heatmap takes the unit of its new metric", () => {
 		"duration_ms",
 		"duration_ms",
 	])
+})
+
+test("an error-rate gauge runs to 100%, any other to 100", () => {
+	const widget = storedOf(EDITOR_BOARD, "throughput")
+	const gaugeOf = (unit: string) =>
+		buildDisplay(widget, { ...base, visualization: "gauge", unit, gaugeMax: "" }).gauge
+	expect(gaugeOf("percent")).toEqual({ min: 0, max: 1 })
+	expect(gaugeOf("number")).toEqual({ min: 0, max: 100 })
+	const ends = Arr.map(gaugeGeometry(0.05, { unit: "percent" }).labels, (label) => label.text)
+	expect(ends).toContain("100%")
 })

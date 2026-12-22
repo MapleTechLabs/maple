@@ -210,11 +210,14 @@ const scale = (min: number, max: number, span: number, options: GaugeOptions) =>
 	return { ticks, boundLabels, labels }
 }
 
+/** A full arc when none is set: `percent` values are a 0 to 1 share. */
+export const defaultGaugeMax = (unit: string | undefined): number => (unit === "percent" ? 1 : 100)
+
 /** Everything the dial draws. */
 export const gaugeGeometry = (rawValue: unknown, options: GaugeOptions) => {
 	const value = toNumber(rawValue)
 	const min = options.min ?? 0
-	const max = options.max ?? 100
+	const max = options.max ?? defaultGaugeMax(options.unit)
 	const span = Num.subtract(max, min) > 0 ? Num.subtract(max, min) : 1
 	const fraction =
 		value !== null

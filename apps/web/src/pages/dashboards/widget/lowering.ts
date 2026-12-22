@@ -18,6 +18,7 @@ import {
 	makeStaticDataSource,
 } from "@maple/widgets/dashboard"
 import { chartCategoryOf, fromPanelType, toPanelType } from "../model/kit/chart-registry"
+import { defaultGaugeMax } from "../kit/gauge"
 import { exemplarQueryOf } from "../kit/tile-overlays"
 import {
 	deriveDefaultWidgetTitle,
@@ -532,7 +533,7 @@ const ownDisplayOf = (
 				unit: state.unit,
 				gauge: {
 					min: parseFiniteNumber(state.gaugeMin) ?? 0,
-					max: parseFiniteNumber(state.gaugeMax) ?? 100,
+					max: parseFiniteNumber(state.gaugeMax) ?? defaultGaugeMax(state.unit),
 				},
 				thresholds: thresholdsOf(state),
 			}
