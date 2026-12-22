@@ -255,4 +255,4 @@ Changing anything but `rotate` revokes the key and creates a new one. Read-only:
 data "maple_ingest_keys" "this" {}
 ```
 
-Read-only: `public_key` and `private_key` (both sensitive), `public_rotated_at`, `private_rotated_at`. Needs an API key created by an org admin. See [Authentication](/docs/reference/authentication).
+Read-only: `public_key` and `private_key` (both sensitive), `public_rotated_at`, `private_rotated_at`. Needs an API key created by an engineer or admin. See [Authentication](/docs/reference/authentication).

@@ -20,7 +20,7 @@ The Maple provider for [Terraform](https://developer.hashicorp.com/terraform) ma
 
 ### 1. Create an API key
 
-In Maple, open **Settings → Keys** and create an API key. Alert rules, alert destinations, API keys and ingest keys can only be changed with a key created by an org admin. A key with scopes needs the matching `:write` scope for every resource type it manages, for example `dashboards:write` and `alerts:write`.
+In Maple, open **Settings → Keys** and create an API key. API keys can only be changed with a key created by an org admin. Alert rules, alert destinations and ingest keys need a key created by an engineer or admin. A key with scopes needs the matching `:write` scope for every resource type it manages, for example `dashboards:write` and `alerts:write`.
 
 Export it where you run Terraform:
 
@@ -150,7 +150,7 @@ resource "kubernetes_secret" "otel" {
 }
 ```
 
-Reading ingest keys needs a key created by an org admin.
+Reading ingest keys needs a key created by an engineer or admin.
 
 ## Removing things
 
