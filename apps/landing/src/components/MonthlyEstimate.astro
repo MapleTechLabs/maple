@@ -3,6 +3,7 @@ import { DEFAULT_RETENTION_DAYS, RETENTION_PERIODS } from "@maple/domain/retenti
 import { getOffer } from "../lib/pricing-offer"
 import { mapleBill, signals } from "../lib/maple-bill"
 import * as m from "../paraglide/messages.js"
+import Icon from "./Icon.astro"
 
 const offer = await getOffer()
 const initial = { logs: 100, traces: 100, metrics: 100, sessions: 5000, events: 1000000 }
@@ -47,16 +48,23 @@ const rows = [
 								value={initial[key]}
 							/>
 						</label>
-						<select
-							name={key + "Days"}
-							aria-label={labels[key] + " · " + m.pricing_col_storage()}
-						>
-							{RETENTION_PERIODS.map((days) => (
-								<option value={days} selected={days === DEFAULT_RETENTION_DAYS[key]}>
-									{m.pricing_direct_days({ days: String(days) })}
-								</option>
-							))}
-						</select>
+						<div class="relative shrink-0">
+							<select
+								name={key + "Days"}
+								aria-label={labels[key] + " · " + m.pricing_col_storage()}
+							>
+								{RETENTION_PERIODS.map((days) => (
+									<option value={days} selected={days === DEFAULT_RETENTION_DAYS[key]}>
+										{m.pricing_direct_days({ days: String(days) })}
+									</option>
+								))}
+							</select>
+							<Icon
+								name="ChevronDownIcon"
+								size={14}
+								class="pointer-events-none absolute end-3 bottom-[15px] text-fg-muted"
+							/>
+						</div>
 					</div>
 				))}
 				{(["sessions", "events"] as const).map((key) => (
@@ -143,6 +151,12 @@ const rows = [
 	}
 	input {
 		width: 100%;
+	}
+	/* The native arrow ignores padding and sits against the border, so we draw our own. */
+	select {
+		appearance: none;
+		padding-inline-end: 36px;
+		cursor: pointer;
 	}
 	input:invalid {
 		border-color: var(--destructive);
