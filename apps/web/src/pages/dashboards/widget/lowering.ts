@@ -537,7 +537,12 @@ const ownDisplayOf = (
 				thresholds: thresholdsOf(state),
 			}
 		case "table":
-			return { columns: tableColumnsOf(state, units) }
+			// Columns stored with a source the edit leaves alone still describe its rows.
+			return {
+				columns:
+					(state.keepsStoredSource ? widget.display.columns : undefined) ??
+					tableColumnsOf(state, units),
+			}
 		case "heatmap":
 			return {
 				heatmap: {
