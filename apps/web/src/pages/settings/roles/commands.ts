@@ -6,6 +6,8 @@ import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { createRole, deleteRole, RoleDraft } from "./roles"
+import { OrganizationAdminsTag } from "../../../queries/settings-general"
+import { MembersTag } from "../../../queries/settings-members"
 import { RolesTag } from "../../../queries/settings-roles"
 import { RolesTabMessage as Msg } from "./model"
 
@@ -34,7 +36,8 @@ export class CreateRole extends Command.Service<CreateRole>()("roles/CreateRole"
 export class DeleteRole extends Command.Service<DeleteRole>()("roles/DeleteRole", {
 	args: { roleId: Policy.CustomRoleId, name: Schema.String, reassignTo: Schema.NullOr(RoleRef) },
 	success: Msg,
-	invalidates: () => [RolesTag],
+	// Its holders move to another role.
+	invalidates: () => [RolesTag, MembersTag, OrganizationAdminsTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

@@ -52,6 +52,9 @@ export class ReadClerkOrganization extends Query.Service<ReadClerkOrganization>(
 	)
 }
 
+/** The admins read; a role change or a removal invalidates it. */
+export const OrganizationAdminsTag = Query.Tag("organizationAdmins")
+
 /** How many admins (leaving needs another) and one who is not the viewer, for the notice. */
 export class ReadOrganizationAdmins extends Query.Service<ReadOrganizationAdmins>()(
 	"maple/ReadOrganizationAdmins",
@@ -60,6 +63,7 @@ export class ReadOrganizationAdmins extends Query.Service<ReadOrganizationAdmins
 		success: AdminsInfo,
 		error: LoadFailure,
 		staleTime: "30 seconds",
+		tags: [OrganizationAdminsTag],
 	},
 ) {
 	static readonly layer = this.toLayer(
