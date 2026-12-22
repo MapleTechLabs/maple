@@ -198,6 +198,13 @@ describe("explore_attributes source=logs", () => {
 		expect(markdown(result)).toContain("search_logs attribute_filters=")
 	})
 
+	it("says when the listing stops at the limit", async () => {
+		const cut = markdown(await call("explore_attributes", { source: "logs", limit: 2 }))
+		expect(cut).toContain("Showing the 2 most frequent keys")
+		const whole = markdown(await call("explore_attributes", { source: "logs", limit: 3 }))
+		expect(whole).not.toContain("most frequent keys")
+	})
+
 	it("answers scope=resource with the log resource keys the rollup holds", async () => {
 		recordKeys = ["service.version", "k8s.namespace.name"]
 		const result = await call("explore_attributes", { source: "logs", scope: "resource" })
