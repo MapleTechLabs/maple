@@ -1,7 +1,7 @@
 import { variants } from "@maple/ui/lib/variants"
 
 export const sidebarMenuButtonVariants = variants(
-	"peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-lg p-2 text-start text-ui outline-hidden ring-sidebar-ring transition-[width,height,padding] duration-200 ease-move motion-reduce:transition-none group-data-instant:transition-none hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-inset active:bg-sidebar-accent/50 active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-64 group-has-data-[sidebar=menu-action]/menu-item:pe-8 aria-disabled:pointer-events-none aria-disabled:opacity-64 data-[active=child]:font-medium data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground data-[state=open]:hover:bg-sidebar-accent data-[state=open]:active:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground data-[state=open]:active:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&>span:last-child]:truncate [&>svg:not([class*='size-'])]:size-4 [&>svg]:shrink-0",
+	"peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-lg p-2 text-start text-ui outline-hidden ring-sidebar-ring transition-[width,height,padding] duration-200 ease-move motion-reduce:transition-none hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-inset active:bg-sidebar-accent/50 active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-64 group-has-data-[sidebar=menu-action]/menu-item:pe-8 aria-disabled:pointer-events-none aria-disabled:opacity-64 data-[active=child]:font-medium data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground data-[state=open]:hover:bg-sidebar-accent data-[state=open]:active:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground data-[state=open]:active:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&>span:last-child]:truncate [&>svg:not([class*='size-'])]:size-4 [&>svg]:shrink-0",
 	{
 		defaultVariants: {
 			size: "default",
@@ -38,7 +38,7 @@ export const sidebarMobileInnerStyles = "flex h-full w-full flex-col"
 export const sidebarDesktopStyles = "group peer hidden text-sidebar-foreground md:block"
 
 export const sidebarGapStyles = [
-	"relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-move motion-reduce:transition-none group-data-instant:transition-none",
+	"relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-move motion-reduce:transition-none",
 	"group-data-[collapsible=offcanvas]:w-0",
 	"group-data-[side=right]:rotate-180",
 ] as const
@@ -46,7 +46,7 @@ export const sidebarGapStyles = [
 export const sidebarGapDefaultStyles = "group-data-[collapsible=icon]:w-(--sidebar-width-icon)"
 
 export const sidebarContainerStyles =
-	"fixed inset-y-0 z-10 hidden h-dvh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-move motion-reduce:transition-none group-data-instant:transition-none md:flex"
+	"fixed inset-y-0 z-10 hidden h-dvh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-move motion-reduce:transition-none md:flex"
 
 export const sidebarContainerLeftStyles =
 	"left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
@@ -87,7 +87,7 @@ export const sidebarContentStyles =
 export const sidebarGroupStyles = "relative flex w-full min-w-0 flex-col p-2"
 
 export const sidebarGroupLabelStyles = [
-	"flex h-8 shrink-0 items-center rounded-lg px-2 font-medium text-xs text-sidebar-foreground outline-hidden ring-sidebar-ring transition-[margin,opacity] duration-200 ease-move motion-reduce:transition-none group-data-instant:transition-none focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
+	"flex h-8 shrink-0 items-center rounded-lg px-2 font-medium text-xs text-sidebar-foreground outline-hidden ring-sidebar-ring transition-[margin,opacity] duration-200 ease-move motion-reduce:transition-none focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
 	"group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0",
 ] as const
 

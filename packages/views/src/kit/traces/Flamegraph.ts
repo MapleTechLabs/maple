@@ -355,7 +355,7 @@ const Footer = (h: H, services: ReadonlyArray<string>) =>
 		justify: "between",
 		className: "border-t bg-surface-sunken px-3 py-2 text-2xs text-muted-foreground",
 	}).children(
-		HStack(h, { gap: "3", align: "center", className: "text-foreground-faint" }).children(
+		HStack(h, { gap: "3", align: "center", className: "text-foreground-subtle" }).children(
 			h.span.children(Kbd(h, "h-4 font-mono text-3xs").children("Click"), " select"),
 			h.span.children(Kbd(h, "h-4 font-mono text-3xs").children("Shift+Click"), " zoom"),
 		),

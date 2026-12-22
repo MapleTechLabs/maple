@@ -1,7 +1,7 @@
 import { variants } from "@maple/ui/lib/variants"
 
 export const inputGroupAddonVariants = variants(
-	"flex h-auto cursor-text select-none items-center justify-center gap-2 leading-4 [&>kbd]:rounded-xs in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4 sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-3.5 [&_svg]:-mx-0.5 not-has-[button]:**:[svg:not([class*='text-'])]:text-muted-foreground",
+	"flex h-auto cursor-text select-none items-center justify-center gap-2 leading-4 in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4 sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-3.5 [&_svg]:-mx-0.5 not-has-[button]:**:[svg:not([class*='text-'])]:text-muted-foreground",
 	{
 		defaultVariants: {
 			align: "inline-start",

@@ -31,6 +31,7 @@ import { Button } from "../Button"
 import { CompactSearchInput } from "../CompactSearchInput"
 import { Kbd } from "../Display"
 import { EmptyMessage } from "../Empty"
+import { popupSurfaceStyles } from "../popup-surface.styles"
 import { IconTree } from "../IconTree"
 import { SegmentedSelect } from "../SegmentedSelect"
 import { HStack, VStack } from "../Stack"
@@ -126,12 +127,18 @@ const ProfileFlamegraphDef = Html.component({
 	events: ProfileFlamegraphEvents,
 })
 
+/** The hover box the chart moves itself: hidden until a frame is under the pointer. */
+const FLAME_TOOLTIP_CLASS = cn(
+	popupSurfaceStyles,
+	"pointer-events-none absolute z-20 hidden max-w-md rounded-md px-2 py-1.5 font-sans text-xs before:rounded-md-inset",
+)
+
 /** Builds the canvas chart inside its element and keeps it on the props published for `chartId`. */
 export const MountFlameChart = Mount.makeStream(
 	"MountProfileFlameChart",
 	{ args: { chartId: Schema.String, maxRows: Schema.Number } },
 	(element: HTMLElement, { chartId, maxRows }) =>
-		flameChartStream(element, chartId, maxRows, (report) =>
+		flameChartStream(element, chartId, { maxRows, tooltipClass: FLAME_TOOLTIP_CLASS }, (report) =>
 			report._tag === "SelectedFrame"
 				? ProfileFlamegraphMessage.SelectedFrame({ nodeId: report.nodeId })
 				: ProfileFlamegraphMessage.ChangedZoom({ isZoomed: report.isZoomed }),
@@ -186,7 +193,7 @@ const Header = (h: H, model: ProfileFlamegraphModel, scope: FrameScope, root: Pr
 			}),
 			CompactSearchInput(h, {
 				value: model.search,
-				placeholder: "Search functions",
+				placeholder: "Search functions…",
 				ariaLabel: "Search functions in the flame graph",
 				onInput: (value) => ProfileFlamegraphMessage.ChangedSearch({ value }),
 				onClear: ProfileFlamegraphMessage.ClearedSearch(),

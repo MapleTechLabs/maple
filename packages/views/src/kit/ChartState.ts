@@ -1,9 +1,10 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { TONE_BORDER, TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
+import type { LoadFailure } from "../data/load-failure"
 import { ChartSkeleton, type ChartSkeletonVariant } from "./ChartSkeleton"
+import { ErrorState } from "./ErrorState"
 import { styleText } from "./style-text"
 
 // A chart's loading, empty and error states (Effect UI), standalone (no `ChartPlotArea`): an
@@ -85,18 +86,29 @@ export const ChartEmpty = <M, const C extends View.Children<M>>(
 			),
 	)
 
-/** A chart whose query failed; the caller adds the message as children. */
-export const ChartError = <M>(h: Html.H<M>, options: BoxOptions = {}) =>
+/** A chart whose query failed. `title` names the metric; `quiet` is one line, for a short box. */
+export const ChartError = <M>(
+	h: Html.H<M>,
+	options: BoxOptions &
+		Readonly<{
+			failure: LoadFailure
+			title: string
+			onRetry?: M | undefined
+			quiet?: boolean | undefined
+		}>,
+) =>
 	StateBox(h, {
 		height: options.height,
-		className: cn(
-			MESSAGE_BASE,
-			"border bg-severity-error-a1",
-			TONE_BORDER.crit,
-			TONE_TEXT.crit,
-			options.className,
-		),
-	})
+		className: cn("flex items-center justify-center px-3", options.className),
+	}).children(
+		ErrorState(h, {
+			failure: options.failure,
+			title: options.title,
+			onRetry: options.onRetry,
+			variant: options.quiet === true ? "quiet" : "inline",
+			className: options.quiet === true ? undefined : "py-0",
+		}),
+	)
 
 /** Loading outside a `ChartPlotArea`: an explicit height, else the parent owns it. */
 export const ChartLoading = <M>(

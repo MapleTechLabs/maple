@@ -35,8 +35,8 @@ const SIZE = {
 	xs: "text-xs",
 	"2xs": "text-2xs",
 	"3xs": "text-3xs",
-	/** The canvas's caption links: the smallest type on the caption tracking. */
-	caption: "text-4xs tracking-caption",
+	/** The canvas's caption links. */
+	caption: "text-2xs",
 } as const satisfies Record<TextLinkSize, string>
 
 const WEIGHT = { normal: "font-normal", medium: "font-medium" } as const satisfies Record<

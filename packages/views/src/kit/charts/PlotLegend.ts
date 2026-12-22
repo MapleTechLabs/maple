@@ -44,7 +44,7 @@ const LegendItem = <M>(
 			"aria-pressed": isHighlighted ? "true" : "false",
 			class: cn(
 				// Labels sit one step under the card title; the focused series reads full strength.
-				"flex cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground transition-opacity duration-150 hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground",
+				"flex cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground",
 				isMuted && "opacity-40",
 				(isActive || (!hovering && isHighlighted)) && "bg-surface-sunken text-foreground",
 			),

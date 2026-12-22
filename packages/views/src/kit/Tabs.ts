@@ -15,11 +15,13 @@ import {
 	tabsIndicatorStyles,
 	tabsIndicatorUnderlineStyles,
 	tabsListDefaultStyles,
+	tabsListHorizontalStyles,
 	tabsListStyles,
 	tabsListUnderlineStyles,
 	tabsListVerticalStyles,
 	tabsPanelStyles,
 	tabsStyles,
+	tabsTabDefaultStyles,
 	tabsTabStyles,
 } from "./tabs.styles"
 import { Badge } from "./Display"
@@ -245,6 +247,8 @@ export type TabsLook<M, R = never> = Readonly<{
 	ariaLabel?: string | undefined
 	/** Panel content for a value; a value without one renders no panel. */
 	panel: (value: string) => Children<M, R> | undefined
+	/** False when the panel's own content holds the tab stop (a listbox), so the panel takes none. */
+	isPanelTabStop?: ((value: string) => boolean) | undefined
 	/** Which values have a panel, without building them. */
 	hasPanel?: ((value: string) => boolean) | undefined
 	/** Why the viewer may not pick a value's tab; the selected tab never locks. */
@@ -279,7 +283,8 @@ export const TabsMarkup = <M, R = never>(
 			"aria-label": look.ariaLabel,
 			class: cn(
 				tabsListStyles,
-				tabsListVerticalStyles,
+				props.orientation === "vertical" ? tabsListVerticalStyles : tabsListHorizontalStyles,
+				look.wrapList === undefined && "shrink-0",
 				variant === "default" ? tabsListDefaultStyles : tabsListUnderlineStyles,
 				look.listClassName,
 			),
@@ -296,7 +301,8 @@ export const TabsMarkup = <M, R = never>(
 						class: cn(
 							tabsTabStyles,
 							look.size === "sm" && "h-8 sm:h-7 text-sm sm:text-xs",
-							look.size === "lg" && "h-11 sm:h-10 px-3 sm:text-sm",
+							variant === "default" && tabsTabDefaultStyles,
+							look.size === "lg" && "h-11 sm:h-10 pointer-coarse:h-11 px-3 sm:text-sm",
 							look.tabClassName,
 						),
 						"data-slot": "tabs-tab",
@@ -340,6 +346,7 @@ export const TabsMarkup = <M, R = never>(
 							look.panelClassNameFor?.(props.selected),
 						),
 						"data-slot": "tabs-content",
+						tabindex: look.isPanelTabStop?.(props.selected) === false ? "-1" : "0",
 					})
 					.children(content),
 		)

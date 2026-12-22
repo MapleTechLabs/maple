@@ -1,4 +1,5 @@
 import { anchoredPopupMotion } from "./overlay/motion"
+import { popupSurfaceStyles } from "./popup-surface.styles"
 
 export const comboboxChipsInputStyles =
 	"min-w-12 flex-1 text-base outline-none placeholder:text-foreground-subtle sm:text-ui [[data-slot=combobox-chip]+&]:ps-0.5"
@@ -33,13 +34,13 @@ export const comboboxTriggerDefaultStyles = "end-0.5"
 
 export const comboboxPositionerStyles = "z-55 select-none"
 
-export const comboboxPopupFrameStyles = `${anchoredPopupMotion} relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) rounded-lg border bg-popover not-dark:bg-clip-padding shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control`
+export const comboboxPopupFrameStyles = `${anchoredPopupMotion} ${popupSurfaceStyles} relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) rounded-lg before:rounded-lg-inset`
 
 export const comboboxPopupStyles =
 	"flex max-h-[min(var(--available-height),23rem)] flex-1 flex-col text-foreground"
 
 export const comboboxItemStyles =
-	"grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-default grid-cols-[1fr_1rem] items-center gap-2 rounded-sm-inset py-1 ps-2 pe-2 text-base outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-ui [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+	"grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-default grid-cols-[1fr_1rem] items-center gap-2 rounded-sm-inset py-1 ps-2 pe-2 text-base outline-none data-disabled:pointer-events-none data-highlighted:bg-surface-highlight data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-ui [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 export const comboboxItemIndicatorStyles = "col-start-2 row-start-1"
 

@@ -66,23 +66,19 @@ export type FlameChartReport =
 export const flameChartStream = <A>(
 	element: Element,
 	chartId: string,
-	maxRows: number,
+	/** The rows shown before it scrolls, and the kit's classes for the hover box. */
+	options: Readonly<{ maxRows: number; tooltipClass: string }>,
 	report: (report: FlameChartReport) => A,
 ): Stream.Stream<A> =>
 	Stream.callback<A>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				if (!(element instanceof HTMLElement)) return () => undefined
-				const chart = createFlameChart(
-					element,
-					{ maxRows },
-					{
-						onSelect: (nodeId) =>
-							Queue.offerUnsafe(queue, report({ _tag: "SelectedFrame", nodeId })),
-						onZoomChange: (isZoomed) =>
-							Queue.offerUnsafe(queue, report({ _tag: "ChangedZoom", isZoomed })),
-					},
-				)
+				const chart = createFlameChart(element, options, {
+					onSelect: (nodeId) => Queue.offerUnsafe(queue, report({ _tag: "SelectedFrame", nodeId })),
+					onZoomChange: (isZoomed) =>
+						Queue.offerUnsafe(queue, report({ _tag: "ChangedZoom", isZoomed })),
+				})
 				retainFlameProps(chartId)
 				const sync = (): void => {
 					const props = publishedFlameProps(chartId)

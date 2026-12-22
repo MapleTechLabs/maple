@@ -1,12 +1,12 @@
 import type { Html } from "effect/ui/html"
-import { getServiceColor } from "@maple/ui/lib/colors"
+import { getServiceInk } from "@maple/ui/lib/colors"
 import { countLabel, formatDuration } from "@maple/ui/lib/format"
 import { spanEventMarkers, type TimelineSpanEvent } from "@maple/ui/lib/span-event-markers"
 import { TONE_FILL, TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, Option } from "effect"
 import { describeSpan } from "../../service-map/trace-flow/span-category"
-import type { Bar } from "../../traces/timeline/layout"
+import { type Bar, ROW_PITCH } from "../../traces/timeline/layout"
 import { DEPTH_INDENT, ROW_HEIGHT } from "../../traces/trace-timeline-types"
 import { hstackClass } from "../stack.helpers"
 import { typographyClass } from "../typography.helpers"
@@ -29,7 +29,10 @@ export type TimelineRowEvents<M> = Readonly<{
 }>
 
 export type TimelineRowState = Readonly<{
-	top: number
+	/** The option's DOM id, which the listbox names while the row has the keyboard focus. */
+	id: string
+	index: number
+	rowCount: number
 	isSelected: boolean
 	isFocused: boolean
 	isHovered: boolean
@@ -180,7 +183,7 @@ const LabelCell = <M>(
 				h.span
 					.attrs({
 						class: "min-w-0 max-w-[40%] truncate text-3xs @max-[240px]/label:hidden",
-						style: styleText({ color: getServiceColor(bar.span.serviceName) }),
+						style: styleText({ color: getServiceInk(bar.span.serviceName) }),
 					})
 					.children(bar.span.serviceName),
 			cacheInfo?.result !== undefined &&
@@ -293,7 +296,7 @@ const TimelineCell = <M>(h: Html.H<M>, bar: Bar, state: TimelineRowState, durati
 							.children(bar.span.spanName),
 						h.span
 							.class(
-								"ml-auto hidden shrink-0 px-1.5 text-foreground-subtle tabular-nums @min-[140px]/bar:inline",
+								"ml-auto hidden shrink-0 px-1.5 text-muted-foreground tabular-nums @min-[140px]/bar:inline",
 							)
 							.children(durationLabel),
 					),
@@ -341,8 +344,17 @@ export const TimelineRow = <M>(
 				state.isFocused && "ring-1 ring-inset ring-primary/60",
 				state.isDimmed && "opacity-40",
 			),
+			id: state.id,
+			role: "option",
+			"aria-label": `${bar.span.spanName}, ${bar.span.serviceName}, ${durationLabel}${bar.isError ? ", error" : ""}`,
+			"aria-posinset": String(Num.increment(state.index)),
+			"aria-selected": state.isSelected ? "true" : "false",
+			"aria-setsize": String(state.rowCount),
 			"data-row-id": spanId,
-			style: styleText({ transform: `translateY(${state.top}px)`, height: `${ROW_HEIGHT}px` }),
+			style: styleText({
+				transform: `translateY(${Num.multiply(state.index, ROW_PITCH)}px)`,
+				height: `${ROW_HEIGHT}px`,
+			}),
 		})
 		.on("click", events.clickedRow(spanId))
 		.on("dblclick", events.doubleClickedRow(spanId))

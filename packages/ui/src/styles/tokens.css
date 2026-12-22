@@ -21,12 +21,13 @@
 	--primary-foreground: oklch(0.2 0.01 60);
 	/* Ink: a tone as text. The fills above are tuned to be seen, and on a white canvas that
 	   leaves them just over 3:1 as type, so `text-primary` and `text-severity-*` read these deeper
-	   steps of the same hue (the `--text-color-*` block below). Each clears 4.5:1 on white and
-	   on its own `-a2` wash. In dark the fills read as type already, so the inks there are the
+	   steps of the same hue (the `--text-color-*` block below). Each clears 4.5:1 on white, on its
+	   own `-a2` and `-a3` washes, and on `-a2` over `muted`. In dark the fills read as type already, so the inks there are the
 	   fills (trace, error and fatal aside). */
 	--primary-ink: oklch(0.52 0.128 55);
 	--muted: oklch(0.96 0.002 80);
 	--secondary: var(--muted);
+	--secondary-hover: oklch(0.925 0.003 80);
 	--secondary-foreground: var(--foreground);
 	/* Deeper than zinc-500, so the subtle step mixed from it still clears 4.5:1 on white. */
 	--muted-foreground: oklch(0.5 0.01 70);
@@ -42,7 +43,7 @@
 	--chart-3: oklch(0.65 0.133 85);
 	--chart-4: oklch(0.58 0.16 310);
 	--chart-5: oklch(0.58 0.1 210);
-	--chart-p99: oklch(0.55 0.2 30);
+	--chart-p99: oklch(0.62 0.17 40);
 	--chart-p95: oklch(0.62 0.139 65);
 	--chart-p50: oklch(0.62 0.14 250);
 	--chart-error: var(--destructive);
@@ -56,6 +57,8 @@
 	--chart-4-ink: oklch(0.53 0.16 310);
 	--chart-5-ink: oklch(0.5 0.086 210);
 	--chart-p50-ink: oklch(0.51 0.14 250);
+	--chart-p95-ink: oklch(0.52 0.117 65);
+	--chart-apdex-ink: oklch(0.5 0.123 155);
 	--chart-throughput-ink: oklch(0.52 0.14 285);
 	--chart-ai-ttft-ink: oklch(0.52 0.118 65);
 	--chart-ai-tool-ink: oklch(0.5 0.123 155);
@@ -178,32 +181,32 @@
 	--brand-email: #e8872a;
 	--brand-email-text: light-dark(#9a4e10, #e8872a);
 	--brand-chat: light-dark(#3f3a33, #d8d2c8);
-	--workflow-triage: oklch(0.7 0.11 225);
+	--workflow-triage: oklch(0.62 0.11 225);
 	--workflow-todo: oklch(0.6 0.02 286);
-	--workflow-in-progress: oklch(0.7 0.14 248);
-	--workflow-in-review: oklch(0.65 0.16 290);
-	--workflow-verifying: oklch(0.68 0.13 190);
+	--workflow-in-progress: oklch(0.62 0.14 248);
+	--workflow-in-review: oklch(0.62 0.16 290);
+	--workflow-verifying: oklch(0.62 0.105 190);
 	--workflow-cancelled: oklch(0.55 0.01 286);
 	--workflow-wontfix: oklch(0.55 0.01 286);
-	--ai-chatgpt-light: oklch(0.6 0.12 170);
+	--ai-chatgpt-light: oklch(0.6 0.118 170);
 	--ai-chatgpt-dark: oklch(0.72 0.13 170);
 	--ai-claude-light: oklch(0.63 0.14 40);
 	--ai-claude-dark: oklch(0.72 0.13 42);
 	--ai-gemini-light: oklch(0.6 0.18 258);
-	--ai-gemini-dark: oklch(0.7 0.16 258);
+	--ai-gemini-dark: oklch(0.7 0.157 258);
 	--ai-perplexity-light: oklch(0.56 0.09 205);
 	--ai-perplexity-dark: oklch(0.74 0.11 205);
-	--ai-copilot-light: oklch(0.62 0.15 235);
+	--ai-copilot-light: oklch(0.62 0.131 235);
 	--ai-copilot-dark: oklch(0.72 0.14 235);
 	--ai-meta-light: oklch(0.56 0.21 262);
-	--ai-meta-dark: oklch(0.68 0.18 262);
-	--ai-doubao-light: oklch(0.62 0.12 200);
+	--ai-meta-dark: oklch(0.68 0.168 262);
+	--ai-doubao-light: oklch(0.62 0.105 200);
 	--ai-doubao-dark: oklch(0.76 0.12 200);
 	--ai-deepseek-light: oklch(0.56 0.2 274);
-	--ai-deepseek-dark: oklch(0.68 0.17 274);
-	--ai-mistral-light: oklch(0.65 0.19 48);
+	--ai-deepseek-dark: oklch(0.68 0.168 274);
+	--ai-mistral-light: oklch(0.65 0.177 48);
 	--ai-mistral-dark: oklch(0.72 0.17 50);
-	--ai-amazon-light: oklch(0.7 0.16 70);
+	--ai-amazon-light: oklch(0.7 0.151 70);
 	--ai-amazon-dark: oklch(0.78 0.16 72);
 	--ai-cohere-light: oklch(0.58 0.08 165);
 	--ai-cohere-dark: oklch(0.72 0.09 165);
@@ -212,14 +215,14 @@
 	--map-kubernetes: oklch(0.62 0.16 250);
 	--map-gcp: oklch(0.63 0.2 27);
 	--map-vercel: oklch(0.6 0.16 300);
-	--map-lambda: oklch(0.7 0.18 60);
+	--map-lambda: oklch(0.7 0.164 60);
 	--map-web: oklch(0.65 0.15 145);
 	--map-unknown: oklch(0.55 0.02 270);
 	--map-cloudflare: oklch(0.7 0.16 50);
 	--map-database: oklch(0.62 0.12 255);
 	--map-cache: oklch(0.62 0.19 30);
 	--map-queue: oklch(0.64 0.15 300);
-	--map-search: oklch(0.68 0.12 195);
+	--map-search: oklch(0.68 0.116 195);
 	--map-namespace: oklch(0.66 0.12 0);
 	--minimap-neutral: oklch(0.5 0.02 0);
 	--minimap-error: oklch(0.62 0.22 25);
@@ -323,7 +326,7 @@
 	--http-head: #776959;
 	--http-options: #5a5248;
 	/* The tinted chat bubble: a pale wash of the primary hue, and its hover. */
-	--bubble-tinted: oklch(from var(--primary) 0.93 calc(c * 0.4) h);
+	--bubble-tinted: oklch(from var(--primary) 0.93 calc(c * 0.28) h);
 	--bubble-tinted-hover: oklch(from var(--primary) 0.88 calc(c * 0.5) h);
 	--severity-trace: oklch(0.552 0.016 70);
 	--severity-debug: oklch(0.623 0.203 259.815); /* blue-500, sRGB-clamped */
@@ -334,19 +337,20 @@
 	--severity-error: oklch(0.637 0.237 25.331); /* red-500 */
 	--severity-fatal: oklch(0.505 0.206 27.518); /* red-700, sRGB-clamped */
 	--severity-trace-ink: oklch(0.5 0.016 70);
-	--severity-debug-ink: oklch(0.52 0.2 260);
-	--severity-info-ink: oklch(0.51 0.115 160);
-	--severity-warn-ink: oklch(0.52 0.109 75);
-	--severity-error-ink: oklch(0.53 0.215 27);
-	--severity-fatal-ink: var(--severity-fatal);
+	--severity-debug-ink: oklch(0.505 0.2 260);
+	--severity-info-ink: oklch(0.49 0.11 160);
+	/* Olive, 35 degrees off `--primary-ink`: a warning beside a link must not share its brown. */
+	--severity-warn-ink: oklch(0.51 0.103 90);
+	--severity-error-ink: oklch(0.51 0.207 27);
+	--severity-fatal-ink: oklch(0.48 0.195 28);
 	/* The urgent priority mark's square: red-orange >=25° off primary amber, sRGB-safe. */
 	--priority-urgent: oklch(0.66 0.17 35);
-	--service-1: oklch(0.58 0.17 250); /* Blue */
-	--service-2: oklch(0.56 0.12 185); /* Teal */
-	--service-3: oklch(0.58 0.15 155); /* Green */
+	--service-1: oklch(0.58 0.164 250); /* Blue */
+	--service-2: oklch(0.56 0.098 185); /* Teal */
+	--service-3: oklch(0.58 0.143 155); /* Green */
 	--service-4: oklch(0.58 0.15 130); /* Lime */
-	--service-5: oklch(0.62 0.14 90); /* Yellow */
-	--service-6: oklch(0.6 0.16 60); /* Amber */
+	--service-5: oklch(0.62 0.126 90); /* Yellow */
+	--service-6: oklch(0.6 0.14 60); /* Amber */
 	--service-7: oklch(0.56 0.15 45); /* Orange */
 	--service-8: oklch(0.56 0.18 25); /* Red */
 	--service-9: oklch(0.54 0.16 0); /* Rose */
@@ -355,7 +359,7 @@
 	--service-12: oklch(0.54 0.14 290); /* Purple */
 	--service-13: oklch(0.54 0.16 270); /* Violet */
 	--service-14: oklch(0.56 0.16 260); /* Indigo */
-	--service-15: oklch(0.56 0.13 210); /* Cyan */
+	--service-15: oklch(0.56 0.096 210); /* Cyan */
 	--service-16: oklch(0.52 0.1 230); /* Slate */
 
 	/* Heatmap sequential ramps — five stops each, interpolated in OKLCH by the
@@ -439,6 +443,8 @@
 	--media-idle-stripe: oklch(0 0 0 / 18%);
 	/* A track recessed into whatever it sits on (toggle groups): darkens the surface behind it. */
 	--surface-recessed: oklch(0 0 0 / 4%);
+	/* The edge of a menu, popover or select. Dividers inside one keep `--border`. */
+	--popup-edge: var(--border);
 	/* The edge of a pill raised out of a recessed track: the subtle hairline, a line of light in dark. */
 	--border-raised: color-mix(in oklab, var(--border) 60%, transparent);
 	/* The 1px edge drawn inside a photo or logo, so it never bleeds into the surface: pure black
@@ -488,6 +494,7 @@
 	--primary-foreground: oklch(0.18 0.01 62);
 	--primary-ink: var(--primary);
 	--secondary: oklch(0.245 0.005 70);
+	--secondary-hover: oklch(0.28 0.005 70);
 	--secondary-foreground: var(--foreground);
 	--muted: oklch(0.245 0.005 70);
 	--muted-foreground: oklch(0.7 0.009 75);
@@ -523,6 +530,8 @@
 	--chart-4-ink: var(--chart-4);
 	--chart-5-ink: var(--chart-5);
 	--chart-p50-ink: var(--chart-p50);
+	--chart-p95-ink: var(--chart-p95);
+	--chart-apdex-ink: var(--chart-apdex);
 	--chart-throughput-ink: var(--chart-throughput);
 	--chart-ai-ttft-ink: var(--chart-ai-ttft);
 	--chart-ai-tool-ink: var(--chart-ai-tool);
@@ -551,6 +560,10 @@
 	--sidebar-ring: var(--ring);
 	--bubble-tinted: oklch(from var(--primary) 0.3 calc(c * 0.4) h);
 	--bubble-tinted-hover: oklch(from var(--primary) 0.35 calc(c * 0.5) h);
+	--workflow-triage: oklch(0.7 0.11 225);
+	--workflow-in-progress: oklch(0.7 0.14 248);
+	--workflow-in-review: oklch(0.65 0.16 290);
+	--workflow-verifying: oklch(0.68 0.117 190);
 	--severity-trace: oklch(0.603 0.023 72); /* warm gray #8A7F72 */
 	--severity-debug: oklch(0.693 0.165 254); /* blue #4A9EFF */
 	--severity-info: oklch(0.658 0.134 151); /* green #4AA865 */
@@ -568,7 +581,7 @@
 	/* The fatal fill is the one dark tone too deep to read as type (3.4:1). */
 	--severity-fatal-ink: oklch(0.66 0.2 26);
 	--service-1: oklch(0.68 0.17 250); /* Blue */
-	--service-2: oklch(0.65 0.12 185); /* Teal */
+	--service-2: oklch(0.65 0.114 185); /* Teal */
 	--service-3: oklch(0.65 0.15 155); /* Green */
 	--service-4: oklch(0.65 0.15 130); /* Lime */
 	--service-5: oklch(0.7 0.14 90); /* Yellow */
@@ -581,7 +594,7 @@
 	--service-12: oklch(0.62 0.14 290); /* Purple */
 	--service-13: oklch(0.62 0.16 270); /* Violet */
 	--service-14: oklch(0.64 0.16 260); /* Indigo */
-	--service-15: oklch(0.65 0.13 210); /* Cyan */
+	--service-15: oklch(0.65 0.112 210); /* Cyan */
 	--service-16: oklch(0.6 0.1 230); /* Slate */
 
 	/* Heatmap ramps, dark. Card is oklch(0.21 0.005 70) and the grout sits below
@@ -636,6 +649,8 @@
 	/* A dark page needs more black to read as set back; still far lighter than the dialog's. */
 	--scrim-panel: oklch(0 0 0 / 24%);
 	--scrim: oklch(0.08 0.004 70 / 40%);
+	/* `--border` on a dark popup is 1.13:1, so the popup melts into the card under it. */
+	--popup-edge: oklch(1 0 0 / 10%);
 	--border-raised: oklch(1 0 0 / 10%);
 	--border-image: oklch(1 0 0 / 10%);
 	--raised-shade: oklch(0 0 0 / 35%);
@@ -681,6 +696,8 @@
 	--color-chart-error: var(--chart-error);
 	--color-chart-throughput: var(--chart-throughput);
 	--color-chart-apdex: var(--chart-apdex);
+	/* The trace flow's Platform spans: `chart-p95` is Server's amber in dark. */
+	--color-chart-platform: var(--chart-tok-cache-write);
 	--color-chart-ai-ttft: var(--chart-ai-ttft);
 	--color-chart-ai-tool: var(--chart-ai-tool);
 	--color-chart-ai-inference: var(--chart-ai-inference);
@@ -701,6 +718,7 @@
 	--color-muted: var(--muted);
 	--color-secondary-foreground: var(--secondary-foreground);
 	--color-secondary: var(--secondary);
+	--color-secondary-hover: var(--secondary-hover);
 	--color-primary-foreground: var(--primary-foreground);
 	--color-primary: var(--primary);
 	--color-popover-foreground: var(--popover-foreground);
@@ -733,6 +751,9 @@
 	--text-color-chart-4: var(--chart-4-ink);
 	--text-color-chart-5: var(--chart-5-ink);
 	--text-color-chart-p50: var(--chart-p50-ink);
+	--text-color-chart-p95: var(--chart-p95-ink);
+	--text-color-chart-apdex: var(--chart-apdex-ink);
+	--text-color-chart-platform: var(--chart-tok-cache-write-ink);
 	--text-color-chart-throughput: var(--chart-throughput-ink);
 	--text-color-chart-ai-ttft: var(--chart-ai-ttft-ink);
 	--text-color-chart-ai-tool: var(--chart-ai-tool-ink);
@@ -765,8 +786,6 @@
 	--radius-lg: var(--radius);
 	--radius-xl: calc(var(--radius) + 4px);
 	--radius-2xl: calc(var(--radius) + 8px);
-	--radius-3xl: calc(var(--radius) + 12px);
-	--radius-4xl: calc(var(--radius) + 16px);
 	/* Concentric corners: a fill inset 1px inside a bordered box (a `before:` layer) takes its
 	   parent's radius minus that 1px. `rounded-2xs` is for hairline bars and ticks. */
 	--radius-2xs: 1px;
@@ -851,8 +870,6 @@
 	--ease-move: cubic-bezier(0.77, 0, 0.175, 1);
 	--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 	--animate-skeleton: skeleton 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-	--animate-caret-blink: 1s ease-out infinite caret-blink;
-	--animate-tile-in: tile-in 0.35s ease both;
 	--color-warning-foreground: var(--warning-foreground);
 	--color-warning: var(--warning);
 	--color-success-foreground: var(--success-foreground);
@@ -921,6 +938,7 @@
 	--color-scrim: var(--scrim);
 	--color-scrim-panel: var(--scrim-panel);
 	--color-surface-recessed: var(--surface-recessed);
+	--color-popup-edge: var(--popup-edge);
 	--color-border-raised: var(--border-raised);
 	--color-border-image: var(--border-image);
 	/* Service-map namespace boxes: one hue per namespace, set on the box as `--namespace-hue`.
@@ -951,7 +969,8 @@
 	--color-bubble-tinted: var(--bubble-tinted);
 	--color-bubble-tinted-hover: var(--bubble-tinted-hover);
 	/* Tone alpha steps: -a1 a faint wash, -a2 a toned box's fill, -a3 its edge, -a4 a strong edge.
-	   Use these instead of `/NN` modifiers on a tone (design/tone-alpha-steps). */
+	   Use these instead of `/NN` modifiers on a tone (design/tone-alpha-steps). `success` and `info` have
+	   none (write `severity-info` and `severity-debug`), and a step nothing draws is not defined. */
 	--color-primary-a1: color-mix(in oklab, var(--color-primary) var(--tone-a1), transparent);
 	--color-primary-a2: color-mix(in oklab, var(--color-primary) var(--tone-a2), transparent);
 	--color-primary-a3: color-mix(in oklab, var(--color-primary) var(--tone-a3), transparent);
@@ -960,27 +979,10 @@
 	--color-destructive-a2: color-mix(in oklab, var(--color-destructive) var(--tone-a2), transparent);
 	--color-destructive-a3: color-mix(in oklab, var(--color-destructive) var(--tone-a3), transparent);
 	--color-destructive-a4: color-mix(in oklab, var(--color-destructive) 40%, transparent);
-	--color-success-a1: color-mix(in oklab, var(--color-success) var(--tone-a1), transparent);
-	--color-success-a2: color-mix(in oklab, var(--color-success) var(--tone-a2), transparent);
-	--color-success-a3: color-mix(in oklab, var(--color-success) var(--tone-a3), transparent);
-	--color-success-a4: color-mix(in oklab, var(--color-success) 40%, transparent);
-	--color-warning-a1: color-mix(in oklab, var(--color-warning) var(--tone-a1), transparent);
-	--color-warning-a2: color-mix(in oklab, var(--color-warning) var(--tone-a2), transparent);
-	--color-warning-a3: color-mix(in oklab, var(--color-warning) var(--tone-a3), transparent);
-	--color-warning-a4: color-mix(in oklab, var(--color-warning) 40%, transparent);
-	--color-info-a1: color-mix(in oklab, var(--color-info) var(--tone-a1), transparent);
-	--color-info-a2: color-mix(in oklab, var(--color-info) var(--tone-a2), transparent);
-	--color-info-a3: color-mix(in oklab, var(--color-info) var(--tone-a3), transparent);
-	--color-info-a4: color-mix(in oklab, var(--color-info) 40%, transparent);
-	--color-severity-trace-a1: color-mix(in oklab, var(--color-severity-trace) var(--tone-a1), transparent);
 	--color-severity-trace-a2: color-mix(in oklab, var(--color-severity-trace) var(--tone-a2), transparent);
-	--color-severity-trace-a3: color-mix(in oklab, var(--color-severity-trace) var(--tone-a3), transparent);
-	--color-severity-trace-a4: color-mix(in oklab, var(--color-severity-trace) 40%, transparent);
-	--color-severity-debug-a1: color-mix(in oklab, var(--color-severity-debug) var(--tone-a1), transparent);
 	--color-severity-debug-a2: color-mix(in oklab, var(--color-severity-debug) var(--tone-a2), transparent);
 	--color-severity-debug-a3: color-mix(in oklab, var(--color-severity-debug) var(--tone-a3), transparent);
 	--color-severity-debug-a4: color-mix(in oklab, var(--color-severity-debug) 40%, transparent);
-	--color-severity-info-a1: color-mix(in oklab, var(--color-severity-info) var(--tone-a1), transparent);
 	--color-severity-info-a2: color-mix(in oklab, var(--color-severity-info) var(--tone-a2), transparent);
 	--color-severity-info-a3: color-mix(in oklab, var(--color-severity-info) var(--tone-a3), transparent);
 	--color-severity-info-a4: color-mix(in oklab, var(--color-severity-info) 40%, transparent);
@@ -992,10 +994,7 @@
 	--color-severity-error-a2: color-mix(in oklab, var(--color-severity-error) var(--tone-a2), transparent);
 	--color-severity-error-a3: color-mix(in oklab, var(--color-severity-error) var(--tone-a3), transparent);
 	--color-severity-error-a4: color-mix(in oklab, var(--color-severity-error) 40%, transparent);
-	--color-severity-fatal-a1: color-mix(in oklab, var(--color-severity-fatal) var(--tone-a1), transparent);
 	--color-severity-fatal-a2: color-mix(in oklab, var(--color-severity-fatal) var(--tone-a2), transparent);
-	--color-severity-fatal-a3: color-mix(in oklab, var(--color-severity-fatal) var(--tone-a3), transparent);
-	--color-severity-fatal-a4: color-mix(in oklab, var(--color-severity-fatal) 40%, transparent);
 	/* Same timing as `chart-skeleton-sweep`: the band crosses, then rests. `syncSkeletonSweeps`
 	   puts every sweep on one clock. */
 	@keyframes skeleton {
@@ -1005,27 +1004,6 @@
 		70%,
 		to {
 			transform: translateX(100%);
-		}
-	}
-	@keyframes tile-in {
-		from {
-			opacity: 0;
-			transform: translateY(4px);
-		}
-		to {
-			opacity: 1;
-			transform: translateY(0);
-		}
-	}
-	@keyframes caret-blink {
-		0%,
-		70%,
-		to {
-			opacity: 1;
-		}
-		20%,
-		50% {
-			opacity: 0;
 		}
 	}
 }
@@ -1179,9 +1157,7 @@
 @media (prefers-reduced-motion: reduce) {
 	.animate-spin,
 	[role="status"].animate-spin,
-	.animate-skeleton,
-	.animate-caret-blink,
-	.animate-tile-in {
+	.animate-skeleton {
 		animation: none;
 	}
 }

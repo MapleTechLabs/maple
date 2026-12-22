@@ -53,7 +53,7 @@ const NodeGroup = <M>(
 	)
 	return h.g
 		.attrs({
-			style: styleText({ opacity: dim ? "0.45" : "1", transition: "opacity 140ms ease" }),
+			style: styleText({ opacity: dim ? "0.45" : "1" }),
 			"data-slot": "paths-node",
 		})
 		.on("pointerenter", onMessage(Message.EnteredLegendItem({ key: node.id })))
@@ -155,7 +155,6 @@ export const PathsChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & Paths
 								class: ribbonClass(kind),
 								style: styleText({
 									"fill-opacity": String(fillOpacity(kind, lit, hover !== null && !lit)),
-									transition: "fill-opacity 140ms ease",
 								}),
 							})
 						}),

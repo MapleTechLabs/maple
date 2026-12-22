@@ -76,7 +76,7 @@ export const badgeVariants = variants(
 				outline:
 					"border-input bg-background text-foreground dark:bg-input/32 [button&,a&]:hover:bg-surface-sunken [button&,a&]:active:bg-surface-sunken dark:[button&,a&]:hover:bg-input/48 dark:[button&,a&]:active:bg-input/48",
 				secondary:
-					"bg-secondary text-secondary-foreground [button&,a&]:hover:bg-secondary/90 [button&,a&]:active:bg-secondary/90",
+					"bg-secondary text-secondary-foreground [button&,a&]:hover:bg-secondary-hover [button&,a&]:active:bg-secondary-hover",
 				ok: TONE_SOFT.ok,
 				warn: TONE_SOFT.warn,
 				// Tiny uppercase label chip (System, Current, Pinned). Sizes itself, so it

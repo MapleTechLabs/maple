@@ -50,6 +50,6 @@ export const panelHeaderTitleRowStyles = "flex min-w-0 flex-wrap items-center ga
 
 export const panelHeaderActionStyles = "flex flex-wrap items-center gap-x-3 gap-y-1"
 
-export const panelTitleStyles = "truncate text-2xs font-medium text-muted-foreground"
+export const panelTitleStyles = "truncate text-ui font-medium text-foreground"
 
 export const panelBodyStyles = "min-h-0 flex-1"

@@ -1,4 +1,5 @@
 import { anchoredPopupMotion } from "./overlay/motion"
+import { popupSurfaceStyles } from "./popup-surface.styles"
 
 export const autocompleteInputGroupStyles =
 	"relative not-has-[>*.w-full]:w-fit w-full text-foreground has-disabled:opacity-64"
@@ -19,13 +20,13 @@ export const autocompleteInputClearDefaultStyles = "end-0.5"
 
 export const autocompletePositionerStyles = "z-55 select-none"
 
-export const autocompletePopupSurfaceStyles = `${anchoredPopupMotion} relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) rounded-lg border bg-popover not-dark:bg-clip-padding shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control`
+export const autocompletePopupSurfaceStyles = `${anchoredPopupMotion} ${popupSurfaceStyles} relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) rounded-lg before:rounded-lg-inset`
 
 export const autocompletePopupStyles =
 	"flex max-h-[min(var(--available-height),23rem)] flex-1 flex-col text-foreground"
 
 export const autocompleteItemStyles =
-	"flex min-h-8 cursor-default select-none items-center rounded-sm-inset px-2 py-1 text-base outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-ui"
+	"flex min-h-8 cursor-default select-none items-center rounded-sm-inset px-2 py-1 text-base outline-none data-disabled:pointer-events-none data-highlighted:bg-surface-highlight data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-ui"
 
 export const autocompleteGroupStyles = "[[role=group]+&]:mt-1.5"
 

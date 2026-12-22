@@ -137,7 +137,7 @@ const bodyScroller = () => document.querySelector<HTMLElement>("[data-timeline-s
 const bodyWrapper = () => document.querySelector<HTMLElement>("[data-timeline-body]")
 const minimapEl = () => document.querySelector<HTMLElement>("[data-timeline-minimap]")
 const dividerEl = () => document.querySelector<HTMLElement>("[data-timeline-divider]")
-const timeline = () => document.querySelector<HTMLElement>("[tabindex='0'].outline-none")
+const timeline = () => document.querySelector<HTMLElement>('[role="listbox"]')
 
 const press = (target: HTMLElement, key: string, options: Partial<KeyboardEventInit> = {}) =>
 	target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }))
@@ -195,6 +195,38 @@ describe("trace timeline in the browser", () => {
 			expect(top).toBeGreaterThanOrEqual(scroller.scrollTop)
 			expect(top + row.offsetHeight).toBeLessThanOrEqual(scroller.scrollTop + scroller.clientHeight)
 		})
+	})
+
+	test("keys still work after a click outside the row list", async () => {
+		start()
+		await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0))
+		const root = bodyWrapper()?.parentElement?.closest<HTMLElement>('[tabindex="-1"]')
+		if (root === null || root === undefined) throw new Error("no focusable root")
+		root.focus()
+		press(root, "ArrowDown")
+		await vi.waitFor(() =>
+			expect(document.querySelector<HTMLElement>(".ring-primary\\/60")?.dataset.rowId).toBe(
+				spanIdOf("root"),
+			),
+		)
+	})
+
+	test("names the focused row to assistive tech and keeps it mounted when scrolled away", async () => {
+		start()
+		await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0))
+		const list = timeline()
+		if (list === null) throw new Error("no timeline")
+		const active = () => document.getElementById(list.getAttribute("aria-activedescendant") ?? "")
+		expect(active()).toBeNull()
+		list.focus()
+		press(list, "ArrowDown")
+		await vi.waitFor(() => expect(active()?.dataset.rowId).toBe(spanIdOf("root")))
+		expect(active()?.getAttribute("role")).toBe("option")
+		list.scrollTop = list.scrollHeight / 2
+		list.dispatchEvent(new Event("scroll"))
+		await vi.waitFor(() => expect(rowIds()).toContain(spanIdOf(nameOf(150))))
+		expect(active()?.dataset.rowId).toBe(spanIdOf("root"))
+		expect(rowIds()).not.toContain(spanIdOf(nameOf(50)))
 	})
 
 	test("minimap supports drag-to-select, edge-resize, click-to-jump, hover guide and double-click fit", async () => {

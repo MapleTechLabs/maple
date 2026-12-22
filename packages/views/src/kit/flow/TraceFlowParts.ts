@@ -122,7 +122,7 @@ const MissingCard = <M>(h: Html.H<M>, nodeId: string, data: FlowNodeData, isSele
 					})
 					.children(shortId(data.span.spanId, "span")),
 			),
-			Typography(h, { size: "3xs", tone: "faint", as: "div", className: "italic" }).children(
+			Typography(h, { size: "3xs", tone: "subtle", as: "div", className: "italic" }).children(
 				"Not ingested or dropped",
 			),
 		),
@@ -310,7 +310,6 @@ export const TraceFlowEdge = <M>(
 			stroke: data.isError ? "var(--severity-error)" : "var(--flow-edge, var(--border))",
 			"stroke-width": String(hovered ? Num.sum(baseWidth, 0.5) : baseWidth),
 			"stroke-dasharray": data.isMissing ? "4 4" : undefined,
-			style: "transition: stroke-width 150ms",
 		}),
 		h.path
 			.attrs({ d: path, fill: "none", stroke: "transparent", "stroke-width": "16" })

@@ -185,7 +185,7 @@ it("filter section", async () => {
 })
 
 describe("range filter", () => {
-	it.each(["Enter", " "])("the clear button answers %j like a button", (key) =>
+	it("the collapsed section's clear button clears the range and leaves the section closed", () =>
 		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(Rail, { optionCount: 0 })
@@ -195,14 +195,13 @@ describe("range filter", () => {
 					.click(trigger)
 					.expectExact(SaveRememberedFilterSection.make({ key: "Duration", isOpen: false }))
 					.resolve(SaveRememberedFilterSection, Component.noop)
-					.keydown(clear, key)
+					.click(clear)
 					.expect(clear)
 					.toBeAbsent()
 					.expect(trigger)
 					.toHaveAttribute("aria-expanded", "false")
 			}),
-		),
-	)
+		))
 
 	it("the histogram's pointer reports name the hovered bucket and a drag selects a range", () =>
 		expectSteps(

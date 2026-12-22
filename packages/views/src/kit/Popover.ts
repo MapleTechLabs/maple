@@ -9,6 +9,7 @@ import { Align, positionDefaults, Side } from "./overlay/position"
 import { SR_ONLY_STYLE } from "./overlay/transition.helpers"
 import {
 	popoverDescriptionStyles,
+	popoverPaddingStyles,
 	popoverPopupStyles,
 	popoverPositionerStyles,
 	popoverTitleStyles,
@@ -315,6 +316,8 @@ export type PopoverParts = Component.Headless.Parts<typeof Popover>
 
 export type PopoverPortalOptions = Readonly<{
 	className?: string | undefined
+	/** The content's inset: `none` for a list or footer that runs to the popup's edge. */
+	padding?: "none" | "sm" | "default" | undefined
 	/** With `isBare`: the Positioner's and the Popup's own classes. */
 	bare?: Readonly<{ positionerClassName: string; popupClassName: string }> | undefined
 	/** The content renders `PopoverTitle`, which then names the popup. */
@@ -370,7 +373,11 @@ export const PopoverPortal = <M>(h: Html.H<M>, popover: PopoverParts, options: P
 					popup.children(
 						h.div
 							.attrs({
-								class: cn(popoverViewportStyles, popoverViewportScrollStyles),
+								class: cn(
+									popoverViewportStyles,
+									popoverPaddingStyles[options.padding ?? "default"],
+									popoverViewportScrollStyles,
+								),
 								"data-slot": "popover-viewport",
 							})
 							.children(current),
@@ -380,9 +387,8 @@ export const PopoverPortal = <M>(h: Html.H<M>, popover: PopoverParts, options: P
 }
 
 /**
- * The trigger with Base UI's focus guards and `aria-owns` owner around it, and the portal last,
- * while the popover is drawn; the trigger alone once it is closed and settled. The trigger is keyed,
- * so the guards coming and going never rebuild it (focus returns to the same node).
+ * The trigger with its `aria-owns` owner and the portal while the popover is drawn; the trigger
+ * alone once it is closed and settled. It is keyed, so focus returns to the same node.
  */
 export const PopoverWithTrigger = <M, T extends { readonly key: (key: string) => T }, P>(
 	h: Html.H<M>,
@@ -393,10 +399,7 @@ export const PopoverWithTrigger = <M, T extends { readonly key: (key: string) =>
 	const keyed = trigger.key("trigger")
 	return popover.isMounted
 		? [
-				FocusGuard(h, undefined).key("guard-before"),
 				keyed,
-				FocusGuard(h, undefined).key("guard-after"),
-				FocusGuard(h, "outside").key("guard-outside-before"),
 				h.span.key("owner").attrs({
 					"aria-owns": portalId(popover.id),
 					style: styleText({
@@ -406,7 +409,6 @@ export const PopoverWithTrigger = <M, T extends { readonly key: (key: string) =>
 						left: "0px",
 					}),
 				}),
-				FocusGuard(h, "outside").key("guard-outside-after"),
 				portal,
 			]
 		: [keyed]

@@ -31,7 +31,9 @@ export const alertVariants = variants(
 
 export const alertTitleStyles = "font-medium [svg~&]:col-start-2"
 
-export const alertDescriptionStyles = "flex flex-col gap-2.5 text-muted-foreground [svg~&]:col-start-2"
+// Text with a link or a date in it flows as one sentence; only block children stack, 10px apart.
+export const alertDescriptionStyles =
+	"text-muted-foreground [svg~&]:col-start-2 [&>:is(p,div,ul)+:is(p,div,ul)]:mt-2.5"
 
 export const alertActionStyles =
 	"flex gap-1 max-sm:col-start-2 max-sm:mt-2 sm:row-start-1 sm:row-end-3 sm:self-center sm:[[data-slot=alert-description]~&]:col-start-2 sm:[[data-slot=alert-title]~&]:col-start-2 sm:[svg~&]:col-start-2 sm:[svg~[data-slot=alert-description]~&]:col-start-3 sm:[svg~[data-slot=alert-title]~&]:col-start-3"

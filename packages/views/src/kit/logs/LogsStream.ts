@@ -709,10 +709,7 @@ export const LogsStream = LogsStreamDef.make({
 				props.isBare === true
 					? { class: "contents" }
 					: {
-							class: cn(
-								"flex min-h-0 flex-1 flex-col",
-								props.isWaiting ? "opacity-60 transition-opacity" : "transition-opacity",
-							),
+							class: cn("flex min-h-0 flex-1 flex-col", props.isWaiting && "opacity-60"),
 							"aria-busy": props.isWaiting ? "true" : undefined,
 						},
 			)
@@ -738,7 +735,7 @@ export const LogsStream = LogsStreamDef.make({
 											height: `${model.totalSize}px`,
 											position: "relative",
 										}),
-										role: "log",
+										role: "list",
 									})
 									.children(findable.before, ...rows, findable.after),
 							),

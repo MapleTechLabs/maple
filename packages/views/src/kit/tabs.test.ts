@@ -21,10 +21,13 @@ const look: TabsLook<never> = { labels, panel: (value) => [`${value} panel`] }
 /** A Scene run in its own scope, so the end check runs when the test's steps are done. */
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
-const scene = (lockedReason?: (value: string) => string | undefined) =>
+const scene = (
+	lockedReason?: (value: string) => string | undefined,
+	isPanelTabStop?: (value: string) => boolean,
+) =>
 	HtmlScene.make(Tabs, props, {
 		elements: Html,
-		view: (tabs, h) => TabsMarkup(h, tabs, h.props, { ...look, lockedReason }),
+		view: (tabs, h) => TabsMarkup(h, tabs, h.props, { ...look, lockedReason, isPanelTabStop }),
 	})
 
 it("tabs scene", async () => {
@@ -53,6 +56,19 @@ it("tabs scene", async () => {
 				.toHaveText("inbox panel")
 			expect(tabStops(s.all(tabs))).toEqual(["0", "-1", "-1"])
 			expect(s.all(panel)).toHaveLength(1)
+		}),
+	)
+
+	// a panel is a tab stop, unless its own content holds one
+	await run(
+		Effect.gen(function* () {
+			const s = yield* scene(undefined, (value) => value !== "routing")
+			s.mounted(MeasureTabIndicator, RECT)
+				.expect(panel)
+				.toHaveAttribute("tabindex", "0")
+				.props({ ...props, selected: "routing" })
+				.expect(panel)
+				.toHaveAttribute("tabindex", "-1")
 		}),
 	)
 

@@ -14,7 +14,6 @@ import {
 	traceTitleStyles,
 } from "./trace.styles"
 import { Icon } from "./Icon"
-import { styleText } from "./style-text"
 
 // `Trace` (Effect UI): an agent run's tool calls as a list of lines, each with an icon, a title, a
 // description and an optional collapsible body. Each part returns its builder.
@@ -56,8 +55,6 @@ export type TraceCollapsibleOptions<M> = Readonly<{
 	className?: string | undefined
 }>
 
-const PANEL_STYLE = styleText({ "--collapsible-panel-height": "auto", "--collapsible-panel-width": "auto" })
-
 /** A Base UI Collapsible: the trigger line and, while open, its detail panel. The parent owns `isOpen`. */
 export const TraceCollapsible = <M>(h: Html.H<M>, options: TraceCollapsibleOptions<M>) =>
 	h.div
@@ -91,7 +88,6 @@ export const TraceCollapsible = <M>(h: Html.H<M>, options: TraceCollapsibleOptio
 						"data-open": "",
 						"data-slot": "trace-collapsible-content",
 						id: options.panelId,
-						style: PANEL_STYLE,
 					})
 					.children(
 						h.div

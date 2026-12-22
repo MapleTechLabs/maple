@@ -32,8 +32,6 @@ export type ColumnBaseOptions = Readonly<{
 	shrink?: boolean
 	/** `pl-4` or `pl-6`, room from the column before it. */
 	inset?: "4" | "6"
-	/** Hidden below this breakpoint (`hidden md:block`). */
-	from?: "md"
 	className?: string
 }>
 
@@ -45,6 +43,5 @@ export const columnClass = (options: ColumnBaseOptions): string =>
 		options.shrink === false && "shrink-0",
 		options.inset === "4" && "pl-4",
 		options.inset === "6" && "pl-6",
-		options.from === "md" && "hidden md:block",
 		options.className,
 	)

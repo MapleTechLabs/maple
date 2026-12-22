@@ -2,6 +2,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Separator } from "./Display"
+import { popupSurfaceStyles } from "./popup-surface.styles"
 import { HStack, VStack } from "./Stack"
 // `ActionBar` (Effect UI): the one sticky bar a form, editor or step flow pins to the bottom of
 // its scroll area, as `../ui/action-bar`. `card` spans the column; `pill` is a compact centred
@@ -10,8 +11,7 @@ import { HStack, VStack } from "./Stack"
 // The `after` strip covers the bar's offset and its shadow the scroll padding below, so rows
 // scrolling past never show under the bar; a shadow adds no scroll height. A surface that is not
 // `background` sets `--action-bar-backdrop`.
-const ACTION_BAR_CARD_BASE =
-	"z-10 mt-auto rounded-2xl border bg-popover not-dark:bg-clip-padding py-2 pe-2 ps-4 text-popover-foreground shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-2xl-inset before:shadow-control"
+const ACTION_BAR_CARD_BASE = `${popupSurfaceStyles} z-10 mt-auto rounded-2xl before:rounded-2xl-inset py-2 pe-2 ps-4`
 
 const ACTION_BAR_CARD_STATIC = `relative ${ACTION_BAR_CARD_BASE}`
 
@@ -21,7 +21,7 @@ const ACTION_BAR_CARD = `sticky bottom-[calc(--spacing(4)+env(safe-area-inset-bo
 // a step in dark (the popover barely clears the page) and takes a deeper shade, so rows scrolling
 // under it stay behind it without a backdrop strip. It rises in once; reduced motion just shows it.
 const ACTION_BAR_PILL_BASE =
-	"z-10 mt-auto mx-auto w-fit max-w-full self-center rounded-full border border-input bg-popover py-1 pe-1 ps-3.5 text-popover-foreground shadow-float before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary animate-in fade-in-0 slide-in-from-bottom-3 zoom-in-97 duration-300 ease-out motion-reduce:animate-none"
+	"z-10 mt-auto mx-auto w-fit max-w-full self-center rounded-full border border-input bg-popover py-1 pe-1 ps-3.5 text-popover-foreground shadow-float before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary animate-in fade-in-0 slide-in-from-bottom-3 zoom-in-97 [animation-duration:200ms] ease-out transition-none motion-reduce:animate-none"
 
 const ACTION_BAR_PILL_STATIC = `relative ${ACTION_BAR_PILL_BASE}`
 

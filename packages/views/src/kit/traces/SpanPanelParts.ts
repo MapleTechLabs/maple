@@ -26,6 +26,7 @@ import type { IconName } from "../icon.helpers"
 import { AttributeFilterAction } from "../attributes/AttributeRow"
 import { CollapsibleTrigger, CollapsibleView } from "../Collapsible"
 import { CopyButtonView } from "../CopyButton"
+import { disclosureChevronStyles } from "../DisclosureChevron"
 import { Eyebrow } from "../Eyebrow"
 import { Heading } from "../Heading"
 import { DisclosureChevron } from "../DisclosureChevron"
@@ -148,7 +149,7 @@ export const SelectableValue = <M>(
 			label: options.label ?? "value",
 			iconSize: 10,
 			className:
-				"-my-1 ml-1 size-5 shrink-0 align-middle opacity-0 transition-opacity group-hover/sel:opacity-100 group-hover/attr:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 sm:size-5",
+				"-my-1 ml-1 size-5 shrink-0 align-middle opacity-0 group-hover/sel:opacity-100 group-hover/attr:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 sm:size-5",
 		}),
 	)
 
@@ -209,7 +210,7 @@ const JsonValue = <M>(
 						iconSize: 10,
 						tooltipId: `${id}:json-tooltip`,
 						className:
-							"absolute top-1 right-1 border-border-subtle bg-surface-float opacity-0 backdrop-blur-sm transition-opacity focus-visible:opacity-100 group-hover/json:opacity-100 pointer-coarse:opacity-100",
+							"absolute top-1 right-1 border-border-subtle bg-surface-float opacity-0 backdrop-blur-sm focus-visible:opacity-100 group-hover/json:opacity-100 pointer-coarse:opacity-100",
 					}),
 				),
 	)
@@ -303,7 +304,7 @@ const AttributeRowView = <M>(
 						inline: true,
 						as: "span",
 						className:
-							"ml-2 align-middle opacity-0 transition-opacity group-hover/attr:opacity-100 group-focus-within/attr:opacity-100 pointer-coarse:opacity-100",
+							"ml-2 align-middle opacity-0 group-hover/attr:opacity-100 group-focus-within/attr:opacity-100 pointer-coarse:opacity-100",
 					}).children(
 						AttributeFilterAction(h, {
 							label: `Filter by ${row.attrKey} = ${row.value}`,
@@ -444,7 +445,7 @@ export const AttributesSection = <M>(
 					trigger: [
 						Icon(h, "ChevronRightIcon", {
 							size: 10,
-							className: "transition-transform group-data-[panel-open]:rotate-90",
+							className: cn(disclosureChevronStyles, "group-data-[panel-open]:rotate-90"),
 						}),
 						"Maple internal (",
 						String(internalCount),
@@ -523,7 +524,7 @@ const StackTrace = <M>(
 				.children(
 					Icon(h, "ChevronRightIcon", {
 						size: 10,
-						className: "transition-transform group-data-[panel-open]:rotate-90",
+						className: cn(disclosureChevronStyles, "group-data-[panel-open]:rotate-90"),
 					}),
 					"Stack trace",
 				),
@@ -878,7 +879,7 @@ export const SpanErrorSection = <M>(
 				label: "Copy error message",
 				className: cn(
 					"mt-1.5 block w-full cursor-copy rounded-sm text-left font-mono text-2xs text-foreground-soft leading-relaxed",
-					"duration-150 hover:text-foreground active:text-foreground motion-reduce:transition-none",
+					"hover:text-foreground active:text-foreground",
 					"data-[copy-status=copied]:text-severity-info",
 				),
 			})

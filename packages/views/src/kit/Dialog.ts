@@ -121,8 +121,8 @@ const DialogDef = Html.component({
  * `DialogPortal(h, dialog, options).children(content)`.
  */
 export const Dialog = DialogDef.make({
-	// A dialog mounted open is `defaultOpen`: shown at once, with no entry transition.
-	init: ($) => ({ isShowing: $.props.open }),
+	// Mounted open (a caller that keys it per opening) it still enters: a sheet's slide shows its edge.
+	init: () => ({ isShowing: false }),
 	update: {
 		ClickedTrigger: ($) =>
 			$.emit($.props.open ? DialogEvents.RequestedClose() : DialogEvents.RequestedOpen()),

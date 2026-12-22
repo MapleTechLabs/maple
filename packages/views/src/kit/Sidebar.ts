@@ -110,8 +110,6 @@ export type SidebarDesktopOptions = Readonly<{
 	state: SidebarState
 	/** Lands on the fixed container. */
 	className?: string | undefined
-	/** Snap to `state` without the width transition (keyboard toggles). */
-	isInstant?: boolean | undefined
 }>
 
 /** `<Sidebar collapsible="icon">` above `md`: the gap that reserves width and the fixed container. */
@@ -123,7 +121,6 @@ export const SidebarDesktop = <M, R = never>(
 	h.div
 		.attrs({
 			class: sidebarDesktopStyles,
-			"data-instant": options.isInstant === true ? "" : undefined,
 			"data-collapsible": options.state === "collapsed" ? "icon" : "",
 			"data-side": "left",
 			"data-slot": "sidebar",
@@ -193,8 +190,12 @@ export const SidebarContent = <M, R = never>(h: Html.H<M>, children: View.Childr
 		scrollFade: true,
 		idPrefix: "sidebar-content",
 	}).children(
-		h.div
-			.attrs({ class: cn(sidebarContentStyles, "overflow-visible"), ...slot("content") })
+		h.nav
+			.attrs({
+				"aria-label": "Main",
+				class: cn(sidebarContentStyles, "overflow-visible"),
+				...slot("content"),
+			})
 			.children(children),
 	)
 

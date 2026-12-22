@@ -117,9 +117,9 @@ export const FilterSidebarLoading = <M>(h: Html.H<M>, sectionCount = 3) =>
 								),
 							}),
 						),
-						h.div.class("space-y-1.5").children(
+						h.div.children(
 							Arr.map(Arr.range(0, Num.decrement(section === 0 ? 2 : 4)), (row) =>
-								h.div.class("flex h-4 items-center gap-2").children(
+								h.div.class("flex h-6 items-center gap-2").children(
 									Skeleton(h, { className: "size-3.5 shrink-0 rounded-sm" }),
 									Skeleton(h, {
 										className: cn(
@@ -179,6 +179,6 @@ export const FilterSidebarError = <M>(
 					hidesRetryButton: true,
 					className: "py-2",
 				})
-			: ErrorState(h, { failure, onRetry, variant: "inline" }),
+			: ErrorState(h, { failure, title: "Couldn't load filters", onRetry, variant: "inline" }),
 	)
 }

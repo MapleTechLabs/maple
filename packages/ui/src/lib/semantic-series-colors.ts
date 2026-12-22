@@ -1,5 +1,5 @@
 import { getIdentityColorBySlot, getIdentitySlot, IDENTITY_HUE_COUNT, IDENTITY_SLOT_COUNT } from "./colors"
-import { HTTP_METHOD_SERIES_HEX } from "./http"
+import { HTTP_METHOD_SERIES_COLORS } from "./http"
 import { SEVERITY_COLORS } from "./severity"
 import { Number as Num, Option, String as Str } from "effect"
 
@@ -23,38 +23,39 @@ const AGGREGATE_COLORS: Record<string, string> = {
 	p99: "var(--chart-p99)",
 } satisfies Record<string, string>
 
-// Base OKLCH parameters for each status code class
-// Each individual code gets a unique variation within its class
-const STATUS_CLASS_BASES: Record<number, { l: number; c: number; h: number }> = {
-	1: { l: 0.62, c: 0.04, h: 265 }, // low-chroma slate: informational, reads as background
-	2: { l: 0.696, c: 0.17, h: 162 }, // green (matches --severity-info)
-	3: { l: 0.62, c: 0.14, h: 250 }, // blue (matches --chart-p50)
-	4: { l: 0.769, c: 0.188, h: 70 }, // amber (matches --severity-warn)
-	5: { l: 0.637, c: 0.237, h: 25 }, // red (matches --severity-error)
-} satisfies Record<number, { l: number; c: number; h: number }>
+/** A status class ("4xx") and its plain code ("400") wear the token its tone has everywhere else. */
+const STATUS_CLASS_COLORS: Record<string, string> = {
+	1: "var(--severity-trace)",
+	2: "var(--severity-info)",
+	3: "var(--chart-p50)",
+	4: "var(--severity-warn)",
+	5: "var(--severity-error)",
+} satisfies Record<string, string>
+
+// The other codes vary around a base in their class's hue. Literals, since a canvas cannot resolve
+// `oklch(from var(…))`, and one set for both themes: every variant clears 3:1 on white and on a dark
+// card and stays in sRGB. 4xx sits at 92 so its ±12 never reaches the hue-60 primary.
+const STATUS_CODE_BASES: Record<string, { l: number; c: number; h: number }> = {
+	1: { l: 0.59, c: 0.04, h: 265 },
+	2: { l: 0.59, c: 0.1, h: 162 },
+	3: { l: 0.6, c: 0.12, h: 250 },
+	4: { l: 0.6, c: 0.108, h: 92 },
+	5: { l: 0.6, c: 0.187, h: 25 },
+} satisfies Record<string, { l: number; c: number; h: number }>
 
 function getHttpStatusColor(code: number): string | null {
 	const classDigit = Math.floor(Num.divideUnsafe(code, 100))
-	const base = STATUS_CLASS_BASES[classDigit]
-	if (base === undefined) return null
-
-	if (Num.remainder(code, 100) === 0 && code === Num.multiply(classDigit, 100)) return statusOklch(base, 0)
-
 	const offset = Num.remainder(code, 100)
-	return statusOklch(base, offset)
+	if (offset === 0) return STATUS_CLASS_COLORS[classDigit] ?? null
+	const base = STATUS_CODE_BASES[classDigit]
+	return base === undefined ? null : statusOklch(base, offset)
 }
 
+/** Lightness ±0.06 and hue ±12° from the last two digits, so codes within a class stay distinct. */
 function statusOklch(base: { l: number; c: number; h: number }, offset: number): string {
-	// offset === 0 means the literal class label (e.g. "200" or "2xx") — use the
-	// base color directly so it matches its --severity-* CSS variable exactly.
-	// Otherwise shift lightness ±0.06 and hue ±12° based on the last two digits
-	// to keep individual codes within a class visually distinct.
-	if (offset === 0) {
-		return `oklch(${base.l.toFixed(3)} ${base.c} ${base.h.toFixed(1)})`
-	}
 	const lShift = Num.multiply(Num.subtract(Num.remainder(Num.multiply(offset, 7), 13), 6), 0.01) // -0.06 to +0.06
 	const hShift = Num.subtract(Num.remainder(Num.multiply(offset, 11), 25), 12) // -12 to +12 degrees
-	const l = Num.ReducerMin.combine(0.85, Num.ReducerMax.combine(0.45, Num.sum(base.l, lShift)))
+	const l = Num.sum(base.l, lShift)
 	const h = Num.sum(base.h, hShift)
 	return `oklch(${l.toFixed(3)} ${base.c} ${h.toFixed(1)})`
 }
@@ -71,17 +72,13 @@ function detectColor(key: string): string | null {
 	const severity = SEVERITY_COLORS[Str.toUpperCase(lower)]
 	if (severity) return severity
 
-	const method = HTTP_METHOD_SERIES_HEX[Str.toUpperCase(lower)]
+	const method = HTTP_METHOD_SERIES_COLORS[Str.toUpperCase(lower)]
 	if (method) return method
 
 	if (lower in AGGREGATE_COLORS) return AGGREGATE_COLORS[lower] ?? null
 
 	const classMatch = Str.match(STATUS_CLASS_PATTERN)(key)
-	if (Option.isSome(classMatch)) {
-		const classDigit = Number(classMatch.value[1])
-		const base = STATUS_CLASS_BASES[classDigit]
-		if (base !== undefined) return statusOklch(base, 0)
-	}
+	if (Option.isSome(classMatch)) return STATUS_CLASS_COLORS[classMatch.value[1] ?? ""] ?? null
 
 	if (/^\d{3}$/.test(key)) {
 		return getHttpStatusColor(Number(key))

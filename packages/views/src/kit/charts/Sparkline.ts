@@ -10,7 +10,7 @@ import {
 } from "../../charts/sparkline"
 
 // A sparkline (Effect UI), as `../../charts/sparkline`: one small SVG drawn by `../../charts/spark-svg`
-// with its sprung hover. The data rides on `data-sparkline`, so new values redraw the same SVG.
+// with its own hover. The data rides on `data-sparkline`, so new values redraw the same SVG.
 // The hovered point is the chart Model's `activeKey` (`hoveredIndex`).
 
 export { hoveredIndex, hoveredPointLabel, type SparklineInputs } from "../../charts/sparkline"

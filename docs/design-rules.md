@@ -85,9 +85,16 @@ only shrink (`bun run ui:patterns:check` in CI).
 - The body's spacing is the `gap` option: `lg` on hubs and lists, `md` on detail pages. No
   `space-y-*` or gap wrapper around the top-level blocks in its place. The one exception is cost's
   `grid gap-6`: its panels shrink in the flex column.
+- The description is its own full-width row under the title. Header actions wrap under the title when
+  they run out of room; they never shorten it. A chip or status that describes the title sits beside it
+  (`titleAdornment`, or `meta` in `pageHeroParts`), not in a row of its own.
 - Width: `settings` for settings pages and their sub-pages, `full` for a canvas, the default for the rest.
 - Search, filters and view switches above a list are `listToolbar`: view switches lead, search and
-  filters trail.
+  filters trail. With no view switch, search leads.
+- Filter rails and right panels dock at `xl` (1280px); below it they open as a sheet.
+- Inside the page column, layout answers to the column (`@…/page`), never to the window (`md:`, `lg:`):
+  the sidebar and a rail take up to half of it. `StatRail` and `FleetBand` are containers of their own
+  (`@…/rail`, `@…/band`), and a caller that overrides their columns uses those steps.
 - The primary "New X" button sits in the header actions once rows exist, and in the empty state
   before; never both, and never as a row inside the list.
 
@@ -98,7 +105,8 @@ only shrink (`bun run ui:patterns:check` in CI).
   `dividedList`. A hub inbox of rich rows is `gridListRow` in `borderedBox` + `dividedList`; a hub tab
   that is columnar (SLOs) keeps a table, framed in the same `borderedBox`.
 - A titled section on a detail page is `panel` + `panelHeader` (its `description` is the quiet line
-  under the title). A chart section is `chartCard`. A settings form section is `settingsSection`; a
+  under the title). Its title is 13px medium in `foreground`, a step above the rows it names; only
+  eyebrows and column heads are 11px and muted. A chart section is `chartCard`. A settings form section is `settingsSection`; a
   create or edit form section is `formSection`. A free-standing section title is `sectionHeading`; a
   group label inside one is `eyebrow`.
 
@@ -121,7 +129,10 @@ only shrink (`bun run ui:patterns:check` in CI).
 - The interface reads in Geist. Chrome (nav rows, buttons, inputs, selects, tabs, breadcrumbs) is
   13px (`text-ui`). Numbers stay in Geist and line up with `tabular-nums` (`numeric` on
   `typography`); `font-mono` (`mono`) is for machine text: log lines, ids, code, queries, versions,
-  hostnames. Both on one string or options object is flagged (`maple/no-mono-numbers`).
+  hostnames. Both on one string or options object is flagged, and so is mono around a formatted number
+  or a list's size (`maple/no-mono-numbers`).
+- Units follow the number with no space (`156ms`, `2.5s`), counts take an uppercase suffix (`4.6K`), and
+  byte sizes keep their space (`9.9 GB`).
 - A group, column or stat label is the `eyebrow` kit: sentence case, no tracking. Uppercase is for a
   machine tag (a badge `tag`, a log level, the `mono` eyebrow) and takes `tracking-caption` (0.08em)
   or `tracking-overline` (0.12em).
@@ -140,14 +151,19 @@ things that move: a popup or sheet entering, a chevron turning, a height opening
 - A colour never eases: no `transition-colors` and no colour property inside `transition-[…]`,
   even when the change comes from a parent (`group-hover:`), selection or focus. Bare `transition`
   and `transition-shadow` are banned on a string with `hover:` or `active:` (`maple/instant-state`).
+- A reveal on hover or press is instant too: no `transition-opacity` beside `hover:opacity-*` or
+  `group-hover:opacity-*` (`maple/instant-state`).
 - Never `transition-all`; name what moves (`maple/no-transition-all`).
 - Anything that folds open uses the kit's `DisclosureChevron`: one glyph that turns, never a right and
-  a down chevron that swap.
+  a down chevron that swap. Where only a parent attribute knows the state, use its exported
+  `disclosureChevronStyles`.
 - A mark that draws itself in (a check, a radio dot) does so only under the user's own press
   (`in-focus:starting:`), so a page or a scrolled list that mounts checked boxes stays still.
 - Every `hover:` has an `active:` twin in the same string, so a press on touch shows what a hover
   shows (`maple/hover-needs-active`).
 - UI entrances, exits and state transitions stay at or under 300ms (`maple/max-animation-duration`).
+- `animate-in` and `animate-out` carry `motion-reduce:animate-none`, or sit behind `motion-safe:`, in
+  the same string (`maple/reduced-motion`).
 - Anchored popups and menus that scale in set an `origin-*` utility (`origin-(--transform-origin)` or
   an explicit corner) so they grow from their trigger rather than their center (`maple/origin-aware-scale`).
 - Blur and backdrop-blur radii stay at or under 20px (`blur-lg`, 16px); larger glows use a radial
@@ -178,6 +194,11 @@ A filled button (`default`, `destructive`) carries `before:bg-sheen`: the `--fil
 a faint light falling from the top edge. It drops when the button is pressed or disabled. Nothing
 else takes a gradient fill.
 
+A menu, popover, select or listbox is drawn by `popupSurfaceStyles`: `border-popup-edge`, the popover
+fill, `shadow-popup` and the lit top edge; the caller adds the radius. The popup edge is `border` in
+light and a line of light in dark, where `border` on a popup is 1.13:1. Dividers inside keep `border`.
+A flush popover sets `PopoverPortal`'s `padding`, never a `p-*` class.
+
 Corners come from the radius scale (`maple/no-arbitrary-radius`). A fill inset 1px inside a
 bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` inside `rounded-lg`.
 `rounded-2xs` (1px) is for hairline bars, `rounded-dot` for service and severity dots.
@@ -188,12 +209,16 @@ bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` insi
   `foreground-subtle`, `foreground-faint`. They read the same on a tinted row. Text never takes a
   `/NN` opacity, grey or tone (`maple/no-faded-text`). `foreground-subtle` is the last step that
   carries information (4.5:1 on the page, a card and a wash); `foreground-faint` is near 2:1, so it is
-  for separators and empty cells, never a value, a label or a placeholder.
+  for separators and empty cells, never a value, a label or a placeholder (`maple/no-faint-text`).
 - A tone as text is its ink. `text-primary`, `text-severity-*`, `text-success`, `text-warning` and
   `text-info` resolve to the tone's `--*-ink` (the `--text-color-*` block in tokens.css): a deeper
   step of the hue in light, where the fill itself is near 3:1 as type, and the fill in dark. Fills,
   borders and strokes keep the tone. Write the utility; never a fill token as `color` in a style
   object.
+- A service's name as text is `getServiceInk(name)`; its dot, bar or line is `getServiceColor(name)`.
+  The fill is near 3:1 as type on white.
+- One status, one colour: a status class (`4xx`) and its tone wear the same token on every page. A change
+  with no good direction (log volume, traffic) is a `neutral` `Delta`, never green or red.
 - Selected text is `primary-foreground` on `primary`, set once in tokens.css: an opaque pair, so it
   reads the same over muted text or a tone. A chip keeps its own look when selected (a kit `badge`,
   or a label on a solid fill: `text-on-fill`, `text-primary-foreground`): a band inside a fill
@@ -214,7 +239,8 @@ bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` insi
 - Hover fills: a row, list item or chip hovers `bg-surface-sunken`, and a chip already on
   `surface-sunken` hovers `surface-strong`. A control (ghost button, toggle, tab, menu trigger)
   hovers `bg-accent`, and only the kit in `packages/ui` draws one. `hover:bg-muted` is never right
-  (`maple/surface-washes`). A sidebar row hovers `bg-sidebar-accent/50`, half its selected tint:
+  (`maple/surface-washes`). The highlighted row of a menu, select or listbox is `bg-surface-highlight`:
+  `accent` on a dark popup is 1.08:1. A sidebar row hovers `bg-sidebar-accent/50`, half its selected tint:
   the sidebar is already grey in the light theme, where a neutral wash does not show.
 - Hover outlines: a pickable card or chip hovers `border-border-strong`, a toned one its tone's
   `-a4` edge. `ring` is focus only, and `foreground` or a `/NN` tone is never a hover edge
@@ -246,8 +272,9 @@ bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` insi
   (`maple/tone-alpha-steps`): `-a1` a faint wash, `-a2` a toned box's fill, `-a3` its edge, `-a4`
   a strong edge. The steps run lighter in dark (`--tone-a1`..`--tone-a3`), where a saturated
   tone mixed into a dark card turns muddy at the light theme's strength. A toned box takes its tone's edge, not the grey hairline:
-  `bg-severity-error-a2 border-severity-error-a3`. Tones: `primary`, `destructive`, `success`,
-  `warning`, `info`, `severity-*`.
+  `bg-severity-error-a2 border-severity-error-a3`. Tones: `primary`, `destructive`,
+  `severity-*`. `success` and `info` have no steps of their own: write `severity-info` and
+  `severity-debug`. tokens.css defines only the steps in use, so add one there when a view first needs it.
 
 ## Icons
 
@@ -259,7 +286,8 @@ instead. Only a reveal (`opacity-0` → `opacity-100`) sets opacity (`maple/no-d
 ## Waiting
 
 A skeleton, bar or chart ghost, shows at once, with no delay or fade-in; every sweep runs on one
-clock (`syncSkeletonSweeps`). A navigation draws the page entered at once, never holding the page
+clock (`syncSkeletonSweeps`). Data lands the same way: no fade, slide, stagger, chart wipe or rolling
+number when a page, panel or chart fills in. A navigation draws the page entered at once, never holding the page
 left while it loads. Every tooltip waits the one open delay, `Tooltip.OPEN_DELAY`
 (`maple/single-tooltip-delay`).
 
@@ -267,16 +295,25 @@ left while it loads. Every tooltip waits the one open delay, `Tooltip.OPEN_DELAY
 
 `maple/ui-copy` and `maple/empty-copy` hold the rules below that can be read from a string.
 
-- Failures read "Couldn't {verb} {object}", never "Failed to …" (`maple/couldnt-copy`).
+- Failures read "Couldn't {verb} {object}", never "Failed to …", "Could not …", "Unable to …" or
+  "… failed to load" (`maple/couldnt-copy`).
 - A button is a verb and its object: "Create dashboard", not "Submit".
-- No em dashes and no exclamation marks in UI strings.
+- No em dashes and no exclamation marks in UI strings. A lone "—" is the empty value.
+- The word is "organization", never "org".
 - A one-line empty message has no trailing period: "No spans in this window". Multi-sentence
   descriptions keep their periods.
 - A time-window empty says "in this window", never "in the selected range" or "in window".
 - A failed load offers "Try again" (the kit error-state's label), never "Retry" or a "Retry …" label. It is an
-  `errorState`, never a "Couldn't …" line in an `emptyMessage` (`maple/failure-not-empty`).
+  `errorState`, never a "Couldn't …" line in an `emptyMessage` (`maple/failure-not-empty`). A read that
+  crashed draws the same failure: `onDefect` never returns a skeleton (`maple/defect-not-loading`). A chart's
+  failure names its metric ("Couldn't load memory"). An editor holding unsaved work never says only "reload
+  the page": it offers "Try again" where the read can run again, else "Save first, then reload the page".
+- A time preset names its window: "Last hour", "Last 24 hours", "Last 7 days", never "Last 1 week".
+- A missing permission reads "This needs the {label} permission", then who has it and to ask an admin
+  (`denialFor`).
 - A picker with no hits says "No {noun} match" ("No matches" without a noun).
 - Apostrophes are straight (`'`).
 - A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `packages/views/src/kit/signal-empty-state.helpers.ts`).
-- Search placeholders end in "…": "Search services…".
+- Search placeholders end in "…": "Search services…". The placeholder is also the field's accessible
+  name unless the caller gives one.
 - A loading line ends in an ellipsis character: "Loading…", not "Loading...".

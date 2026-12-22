@@ -12,12 +12,13 @@ import { type FilterOption, visibleFilterOptions } from "./filter-section.helper
 import type { IconName } from "../icons.generated"
 import { Button } from "../Button"
 import { Checkbox, labelId } from "../Checkbox"
+import { DisclosureChevron } from "../DisclosureChevron"
 import { Badge } from "../Display"
 import { Icon } from "../Icon"
+import { InfoHint } from "../InfoHint"
 import { Label } from "../Label"
 import { SearchInput } from "../SearchInput"
 import { styleText } from "../style-text"
-import { tooltipTrigger } from "../TooltipTrigger"
 import { FilterSectionsMessage, type FilterSectionsModel, sectionOf } from "./FilterSections"
 
 // A filter rail section of checkbox values (Effect UI), as `../../ui/filters/filter-section` draws
@@ -117,7 +118,7 @@ const CountText = <M>(
 	h.span
 		.attrs({
 			class: cn(
-				"text-xs text-muted-foreground tabular-nums transition-opacity",
+				"text-xs text-muted-foreground tabular-nums",
 				isTriState &&
 					"group-hover/option:opacity-0 group-focus-within/option:opacity-0 pointer-coarse:opacity-0",
 			),
@@ -125,18 +126,8 @@ const CountText = <M>(
 		})
 		.children(format(option.count))
 
-/** The info mark beside a filter's title, its description in a tooltip. */
-export const FilterDescriptionMark = <M>(h: Html.H<M>, title: string, description: string) =>
-	h.span
-		.attrs({
-			"aria-label": `About ${title}`,
-			...tooltipTrigger(description),
-			class: "inline-flex shrink-0 text-foreground-faint hover:text-muted-foreground active:text-muted-foreground",
-			"data-base-ui-tooltip-trigger": "",
-			"data-slot": "tooltip-trigger",
-			tabindex: "0",
-		})
-		.children(Icon(h, "CircleInfoIcon", { className: "size-3" }))
+/** An id with no spaces: ARIA references and `for` read a space as the gap between two ids. */
+const idOf = (text: string): string => Str.replaceAll(/\s/g, "%20")(text)
 
 const Swatch = <M>(h: Html.H<M>, color: string | undefined, isExcluded: boolean) =>
 	color !== undefined &&
@@ -165,12 +156,12 @@ const OptionIcon = <M>(h: Html.H<M>, config: FilterSectionConfig<M>, name: strin
 }
 
 const ROW_ACTIONS_CLASS =
-	"pointer-events-none absolute inset-y-0 right-0 flex items-center gap-1 bg-background opacity-0 transition-opacity before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-6 before:bg-linear-to-r before:from-transparent before:to-background group-hover/option:pointer-events-auto group-hover/option:opacity-100 group-focus-within/option:pointer-events-auto group-focus-within/option:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
+	"pointer-events-none absolute inset-y-0 right-0 flex items-center gap-1 bg-background opacity-0 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-6 before:bg-linear-to-r before:from-transparent before:to-background group-hover/option:pointer-events-auto group-hover/option:opacity-100 group-focus-within/option:pointer-events-auto group-focus-within/option:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
 
 const OptionRow = <M>(h: Html.H<M>, config: FilterSectionConfig<M>, option: FilterOption) => {
 	const excluded = config.excluded ?? []
 	const isExcluded = excluded.includes(option.name)
-	const inputId = `${config.title}-${option.name}`
+	const inputId = idOf(`${config.title}-${option.name}`)
 	const text = config.getOptionLabel?.(option.name) ?? option.name
 	const optionLabel = isExcluded ? `${text} (excluded)` : text
 	const title = isExcluded ? optionLabel : (config.getOptionDescription?.(option.name) ?? text)
@@ -183,7 +174,7 @@ const OptionRow = <M>(h: Html.H<M>, config: FilterSectionConfig<M>, option: Filt
 	return h.div
 		.key(option.name)
 		.attrs({
-			class: cn("group/option flex items-center gap-2", isBelow && "opacity-45"),
+			class: cn("group/option flex min-h-6 items-center gap-2", isBelow && "opacity-45"),
 			"data-excluded": isExcluded ? "" : undefined,
 			"data-threshold": isThreshold ? "" : undefined,
 			"data-below-threshold": isBelow ? "" : undefined,
@@ -203,7 +194,7 @@ const OptionRow = <M>(h: Html.H<M>, config: FilterSectionConfig<M>, option: Filt
 			}),
 			Label(h, {
 				className: cn(
-					"flex-1 min-w-0 flex items-center gap-1.5 cursor-pointer text-xs font-normal sm:text-xs",
+					"flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-xs font-normal sm:text-xs",
 					isExcluded
 						? "text-foreground-subtle line-through decoration-1 decoration-muted-foreground/50"
 						: "text-foreground",
@@ -269,29 +260,18 @@ const CollapsedBadges = <M>(
 				thresholdLabel,
 			),
 		selected > 0 &&
-			Badge(h, { variant: "muted", size: "xs", mono: true, className: "tracking-normal" }).children(
-				String(selected),
-			),
+			Badge(h, { variant: "muted", size: "xs", className: "tabular-nums" }).children(String(selected)),
 		excluded > 0 &&
-			Badge(h, { variant: "crit", size: "xs", mono: true, className: "tracking-normal" }).children(
-				`−${excluded}`,
-			),
+			Badge(h, { variant: "crit", size: "xs", className: "tabular-nums" }).children(`−${excluded}`),
 	] as const
 
-const PANEL_STYLE = styleText({
-	"--collapsible-panel-height": "auto",
-	"--collapsible-panel-width": "auto",
-	"animation-name": "none",
-})
-
-/** Base UI's settled Collapsible panel, as the filter sections draw it. */
+/** An open section's panel. */
 export const SectionPanel = <M>(h: Html.H<M>, id: string) =>
 	h.div.attrs({
 		class: collapsiblePanelStyles,
 		"data-open": "",
 		"data-slot": "collapsible-panel",
 		id,
-		style: PANEL_STYLE,
 	})
 
 /** The section's root and trigger attributes, shared with the range section. */
@@ -302,41 +282,52 @@ export const SectionRoot = <M>(h: Html.H<M>, isOpen: boolean) =>
 		"data-slot": "collapsible",
 	})
 
-export const SectionTrigger = <M>(h: Html.H<M>, isOpen: boolean, panelId: string) =>
-	h.button.attrs({
-		"aria-controls": isOpen ? panelId : undefined,
-		"aria-disabled": "false",
-		"aria-expanded": `${isOpen}`,
-		class: cn(
-			"group flex w-full items-center justify-between gap-2 py-1.5 hover:text-foreground active:text-foreground text-muted-foreground",
-			eyebrowVariants({ variant: "label" }),
-		),
-		"data-panel-open": isOpen ? "" : undefined,
-		"data-slot": "collapsible-trigger",
-		tabindex: "0",
-		type: "button",
-	})
-
-/** The title and its info mark, the left of a section's trigger. */
-export const SectionTitle = <M>(h: Html.H<M>, title: string, description: string | undefined) =>
-	h.span
-		.class("flex min-w-0 items-center gap-1.5")
-		.children(
-			h.span.class("truncate").children(title),
-			description !== undefined && FilterDescriptionMark(h, title, description),
+/** A section's heading row: the title button covers it, and its info mark and `trailing` sit beside it. */
+export const SectionHeader = <M, const C extends View.Children<M>>(
+	h: Html.H<M>,
+	options: Readonly<{
+		title: string
+		description: string | undefined
+		isOpen: boolean
+		panelId: string
+		onToggle: M
+		trailing: C
+	}>,
+) =>
+	h.div
+		.class(
+			cn(
+				"group relative flex w-full items-center gap-1.5 py-1.5 hover:text-foreground active:text-foreground text-muted-foreground",
+				eyebrowVariants({ variant: "label" }),
+			),
 		)
-
-export const SectionChevron = <M>(h: Html.H<M>, isOpen: boolean) =>
-	Icon(h, "ChevronDownIcon", {
-		className: cn(
-			"size-3.5 shrink-0 text-foreground-faint transition-transform duration-200 ease-out group-hover:text-muted-foreground",
-			isOpen && "rotate-180",
-		),
-	})
+		.children(
+			h.button
+				.attrs({
+					"aria-controls": options.isOpen ? options.panelId : undefined,
+					"aria-expanded": `${options.isOpen}`,
+					class: "min-w-0 truncate text-left after:absolute after:inset-0",
+					"data-panel-open": options.isOpen ? "" : undefined,
+					"data-slot": "collapsible-trigger",
+					type: "button",
+				})
+				.on("click", options.onToggle)
+				.children(options.title),
+			options.description !== undefined &&
+				h.span.class("relative inline-flex shrink-0").children(InfoHint(h, options.description)),
+			h.span.class("pointer-events-none relative ml-auto flex shrink-0 items-center gap-1.5").children(
+				options.trailing,
+				DisclosureChevron(h, {
+					isOpen: options.isOpen,
+					direction: "down",
+					className: "size-3.5 text-foreground-faint group-hover:text-muted-foreground",
+				}),
+			),
+		)
 
 const SectionSearch = <M>(h: Html.H<M>, config: FilterSectionConfig<M>, search: string) =>
 	SearchInput(h, {
-		id: `filter-section-${config.title}-search`,
+		id: idOf(`filter-section-${config.title}-search`),
 		size: "sm",
 		className: "mb-1.5",
 		placeholder: `Search ${Str.toLowerCase(config.title)}…`,
@@ -377,32 +368,29 @@ export const FilterSection = <M>(h: Html.H<M>, config: FilterSectionConfig<M>) =
 			onSome: (getOptionLabel) => ({ labelOf: getOptionLabel }),
 		}),
 	})
-	const panelId = `filter-section-${config.title}-panel`
+	const panelId = idOf(`filter-section-${config.title}-panel`)
 	const toSections = config.toSectionsMessage
 	return SectionRoot(h, state.isOpen).children(
-		SectionTrigger(h, state.isOpen, panelId)
-			.on("click", toSections(FilterSectionsMessage.ToggledSection({ key: config.title, defaultOpen })))
-			.children(
-				SectionTitle(h, config.title, config.description),
-				h.span
-					.class("flex items-center gap-1.5")
-					.children(
-						...(state.isOpen
-							? []
-							: CollapsedBadges(
-									h,
-									config.selected.length,
-									excluded.length,
-									config.threshold?.collapsedLabel,
-								)),
-						SectionChevron(h, state.isOpen),
+		SectionHeader(h, {
+			title: config.title,
+			description: config.description,
+			isOpen: state.isOpen,
+			panelId,
+			onToggle: toSections(FilterSectionsMessage.ToggledSection({ key: config.title, defaultOpen })),
+			trailing: state.isOpen
+				? []
+				: CollapsedBadges(
+						h,
+						config.selected.length,
+						excluded.length,
+						config.threshold?.collapsedLabel,
 					),
-			),
+		}),
 		state.isOpen &&
 			SectionPanel(h, panelId).children(
 				h.div.class("pb-2").children(
 					isSearchable && SectionSearch(h, config, state.search),
-					h.div.class("space-y-1.5").children(
+					h.div.children(
 						...(visible.length === 0
 							? [
 									h.div
@@ -444,8 +432,7 @@ export const SingleCheckboxFilter = <M>(
 	h: Html.H<M>,
 	config: Readonly<{ title: string; isChecked: boolean; onToggle: M; count?: number | undefined }>,
 ) => {
-	// No spaces: `aria-labelledby` reads a space as the gap between two ids, and neither exists.
-	const inputId = `filter-${Str.replaceAll(/\s+/g, "-")(config.title)}`
+	const inputId = idOf(`filter-${config.title}`)
 	return h.div.class("flex items-center gap-2 py-1.5").children(
 		...Checkbox(h, {
 			id: `${inputId}-checkbox`,

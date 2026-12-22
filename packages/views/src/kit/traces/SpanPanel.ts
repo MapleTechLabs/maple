@@ -3,7 +3,7 @@ import { Html } from "effect/ui/html"
 import { warehouseDateTimeToIso } from "@maple/query-client"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cacheResultStyles, getCacheInfo } from "@maple/ui/lib/cache"
-import { calculateSelfTime, getServiceColor } from "@maple/ui/lib/colors"
+import { calculateSelfTime, getServiceColor, getServiceInk } from "@maple/ui/lib/colors"
 import { formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { getSpanKindLabel, getSpanStatusBadgeClass } from "@maple/ui/lib/span-kind"
 import { cn } from "@maple/ui/lib/utils"
@@ -329,7 +329,7 @@ const PanelHeader = (h: H, span: SpanNodeData, state: SpanPanelViewState) => {
 					[
 						ServiceLabel(h, { serviceName: span.serviceName, dot: "sm", size: "3xs" }).attr(
 							"style",
-							styleText({ color: serviceColor }),
+							styleText({ color: getServiceInk(span.serviceName) }),
 						),
 					],
 				),
@@ -370,12 +370,12 @@ const SummaryStats = (
 	}).children(
 		HStack(h, { gap: "1.5" }).children(
 			Icon(h, "ClockIcon", { size: 12, className: "text-muted-foreground" }),
-			Typography(h, { mono: true }).children(
+			Typography(h, { numeric: true }).children(
 				CopyableValue(h, state, VIEW_EVENTS, { id: "duration", value: duration }, [duration]),
 			),
 		),
 		selfTimeMs !== null &&
-			Typography(h, { tone: "muted", mono: true })
+			Typography(h, { tone: "muted", numeric: true })
 				.attr("title", "Time not spent in child spans")
 				.children(
 					"self ",
@@ -383,7 +383,7 @@ const SummaryStats = (
 				),
 		traceShare !== null &&
 			span.isMissing !== true &&
-			Typography(h, { tone: "muted", mono: true }).children(
+			Typography(h, { tone: "muted", numeric: true }).children(
 				formatPercent(traceShare, { floor: 0.001 }),
 				" of trace",
 			),
@@ -402,7 +402,7 @@ const SummaryStats = (
 		Option.match(sampled, {
 			onNone: () => null,
 			onSome: (label) =>
-				Typography(h, { tone: "muted", mono: true })
+				Typography(h, { tone: "muted", numeric: true })
 					.attr("title", "This span was kept by sampling and stands for that many spans")
 					.children(label),
 		}),
@@ -947,7 +947,7 @@ export const SpanPanel = SpanPanelDef.make({
 					variant: "underline",
 					labels: Arr.map(values, (value) => TAB_LABELS[value].text),
 					listClassName:
-						"sticky top-0 z-10 w-full justify-start overflow-x-auto overflow-y-hidden bg-background px-4 *:data-[slot=tabs-tab]:grow-0",
+						"sticky top-0 z-10 w-full bg-background px-4 *:data-[slot=tabs-tab]:grow-0",
 					panelClassName: "mt-0",
 					tabContent: (value, label) => {
 						const shown = Option.getOrElse(

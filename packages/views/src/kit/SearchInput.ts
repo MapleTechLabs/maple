@@ -11,6 +11,7 @@ export type SearchInputOptions<M> = Readonly<{
 	id: string
 	value: string
 	placeholder?: string | undefined
+	/** The placeholder when absent. */
 	ariaLabel?: string | undefined
 	onInput: (value: string) => M
 	onClear: M
@@ -38,7 +39,7 @@ export const SearchInput = <M>(h: Html.H<M>, options: SearchInputOptions<M>) => 
 		InputGroupInput(h, { id: options.id, size: options.size ?? "sm", type: "text" })
 			.attrs({
 				placeholder: options.placeholder,
-				"aria-label": options.ariaLabel,
+				"aria-label": options.ariaLabel ?? options.placeholder,
 				"aria-keyshortcuts": options.shortcutFocus === "search" ? "/" : undefined,
 				"data-shortcut-focus": options.shortcutFocus,
 				autofocus: options.autoFocus === true ? "" : undefined,

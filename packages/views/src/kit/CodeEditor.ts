@@ -2,6 +2,7 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, String as Str } from "effect"
 import { type CodeSuggestion, type CodeToken, markedTokens } from "./code-editor.helpers"
+import { PopupSurface } from "./PopupSurface"
 
 // `CodeEditor` (Effect UI): a textarea whose text is drawn, syntax-highlighted, by a `<pre>` laid
 // under it, with an optional suggestion list, as `../ui/code-editor`. The owner keeps the value,
@@ -116,25 +117,24 @@ const SuggestionLayer = <M>(h: Html.H<M>, options: CodeEditorOptions<M>, complet
 			.attrs({ "aria-hidden": "true", class: "text-transparent" })
 			.children(Str.slice(0, completion.caret)(options.value)),
 		h.span.class("relative inline-block w-0").children(
-			h.div
-				.class(
-					"pointer-events-auto absolute top-1.5 left-0 w-max min-w-64 max-w-[min(32rem,80vw)] overflow-hidden rounded-lg border bg-popover text-foreground shadow-popup",
-				)
-				.children(
-					h.ul
-						.attrs({
-							id: suggestionListId(options.id),
-							role: "listbox",
-							"aria-label": `${options.label} suggestions`,
-							class: "max-h-60 overflow-y-auto p-1",
-						})
-						.children(
-							Arr.map(completion.items, (suggestion, index) =>
-								Item(h, options.id, completion, suggestion, index),
-							),
+			PopupSurface(h, {
+				className:
+					"pointer-events-auto absolute top-1.5 left-0 w-max min-w-64 max-w-[min(32rem,80vw)] overflow-hidden",
+			}).children(
+				h.ul
+					.attrs({
+						id: suggestionListId(options.id),
+						role: "listbox",
+						"aria-label": `${options.label} suggestions`,
+						class: "max-h-60 overflow-y-auto p-1",
+					})
+					.children(
+						Arr.map(completion.items, (suggestion, index) =>
+							Item(h, options.id, completion, suggestion, index),
 						),
-					ItemDoc(h, completion.items[completion.activeIndex]),
-				),
+					),
+				ItemDoc(h, completion.items[completion.activeIndex]),
+			),
 		),
 	)
 

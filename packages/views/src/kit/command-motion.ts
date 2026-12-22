@@ -1,26 +1,15 @@
 /**
  * The command list's motion, written onto the mounted elements: one highlight pill that slides to
- * the highlighted option (`command-motion.css` draws it), and the list easing to its new height
- * as the results change. Returns its cleanup.
+ * the highlighted option (`command-motion.css` draws it), and the list as tall as its results.
+ * Returns its cleanup.
  */
 import * as Num from "effect/Number"
-export const trackCommandMotion = (
-	viewport: HTMLElement,
-	isResizing: (value: boolean) => void,
-): (() => void) => {
+export const trackCommandMotion = (viewport: HTMLElement): (() => void) => {
 	const list = viewport.querySelector<HTMLElement>(':scope > [data-slot="command-list"]')
 	const root = viewport.parentElement
 	const popup = root?.closest<HTMLElement>('[role="dialog"]') ?? null
 	// Read live: the preference can change while the palette stays open.
 	const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
-	const frames = new Set<number>()
-	const nextFrame = (run: () => void) => {
-		const id = requestAnimationFrame(() => {
-			frames.delete(id)
-			run()
-		})
-		frames.add(id)
-	}
 
 	const placeHighlight = () => {
 		if (list === null) return
@@ -55,29 +44,15 @@ export const trackCommandMotion = (
 		if (root.style.height !== height) root.style.height = height
 	}
 
-	const onTransition = (event: TransitionEvent) => {
-		if (event.target !== root || event.propertyName !== "height") return
-		isResizing(event.type === "transitionrun")
-	}
-
 	list?.toggleAttribute("data-highlight", true)
 	placeHighlight()
 	fitHeight()
-	const applyHeightMotion = () => {
-		if (root !== null) root.style.transition = reducedMotion.matches ? "" : "height 120ms var(--ease-out)"
-	}
 	const onReducedMotionChange = () => {
-		applyHeightMotion()
 		if (reducedMotion.matches) list?.removeAttribute("data-highlight-moving")
 	}
-	// The first height lands in place; later ones ease.
-	nextFrame(applyHeightMotion)
 	reducedMotion.addEventListener("change", onReducedMotionChange)
 	list?.addEventListener("pointermove", onPointerMove, { passive: true })
 	document.addEventListener("keydown", onKeyDown, { capture: true })
-	root?.addEventListener("transitionrun", onTransition)
-	root?.addEventListener("transitionend", onTransition)
-	root?.addEventListener("transitioncancel", onTransition)
 
 	const update = () => {
 		fitHeight()
@@ -92,12 +67,8 @@ export const trackCommandMotion = (
 	return () => {
 		mutations.disconnect()
 		sizes.disconnect()
-		frames.forEach((id) => cancelAnimationFrame(id))
 		list?.removeEventListener("pointermove", onPointerMove)
 		reducedMotion.removeEventListener("change", onReducedMotionChange)
 		document.removeEventListener("keydown", onKeyDown, { capture: true })
-		root?.removeEventListener("transitionrun", onTransition)
-		root?.removeEventListener("transitionend", onTransition)
-		root?.removeEventListener("transitioncancel", onTransition)
 	}
 }

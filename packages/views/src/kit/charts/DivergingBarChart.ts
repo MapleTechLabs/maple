@@ -19,6 +19,7 @@ import {
 	valueHeight,
 	valueTop,
 } from "../../charts/diverging-bars"
+import { popupSurfaceStyles } from "../popup-surface.styles"
 import { typographyClass } from "../typography.helpers"
 import { ChartNoData } from "../ChartFrame"
 import { Separator } from "../Display"
@@ -86,7 +87,7 @@ const Legend = <M>(
 					type: "button",
 					"aria-pressed": isPinned ? "true" : "false",
 					class: cn(
-						"-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground transition-opacity duration-150 hover:text-foreground active:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+						"-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground hover:text-foreground active:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
 						isFocused && "text-foreground",
 						isMuted && "opacity-40",
 					),
@@ -166,7 +167,7 @@ const Stack = <M>(
 	h.div
 		.attrs({
 			class: cn(
-				"absolute left-1/2 flex -translate-x-1/2 gap-0.5 transition-opacity duration-150",
+				"absolute left-1/2 flex -translate-x-1/2 gap-0.5",
 				side === "up" ? "flex-col-reverse" : "flex-col",
 			),
 			style: styleText({
@@ -187,7 +188,7 @@ const Stack = <M>(
 					h.div.key(entry.key).attrs({
 						"data-series": entry.key,
 						class: cn(
-							"w-full rounded-sm transition-opacity duration-150",
+							"w-full rounded-sm",
 							side === "up" ? "first:rounded-b-2xs" : "first:rounded-t-2xs",
 						),
 						style: styleText({
@@ -331,7 +332,10 @@ const Tooltip = <M>(
 			// Announced as the arrows move it, so a keyboard reads each column as it is reached.
 			role: "status",
 			"aria-live": "polite",
-			class: "pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-lg border bg-popover px-3 py-2.5 text-2xs shadow-popup",
+			class: cn(
+				popupSurfaceStyles,
+				"pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-lg px-3 py-2.5 text-2xs",
+			),
 			style: styleText({
 				width: `min(${TIP_WIDTH}px, 100%)`,
 				...(isRight

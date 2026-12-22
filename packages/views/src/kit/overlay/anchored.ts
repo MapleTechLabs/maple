@@ -1,12 +1,13 @@
 import { Array, Effect, Option, Queue, type Scope, Stream } from "effect"
 import { anchorPosition, type Placed, type PositionConfig, type Side } from "./position"
-import { lockBodyScroll, manageFocus, markOutside, portalToBody } from "./portal"
+import { focusEdgeGuards, lockBodyScroll, manageFocus, markOutside, portalToBody } from "./portal"
 import { openOrder } from "./top-layer"
 
 /**
  * The Mount body every anchored popup shares (popover, hover card, menus, select, combobox):
  * portal to `<body>`, Base UI's outside marking, optional scroll lock and focus moves, the
- * positioner placed by `anchorPosition`, and presses outside the popup and its trigger.
+ * positioner placed by `anchorPosition`, and presses outside the popup and its trigger. One that
+ * takes focus also leaves on Tab past its edges and on an Escape no control took.
  */
 export type AnchoredEvent =
 	| Readonly<{ _tag: "Mounted" }>
@@ -36,6 +37,7 @@ export type AnchoredOptions = Readonly<{
 }>
 
 const MOUNTED: AnchoredEvent = { _tag: "Mounted" }
+const PRESSED_OUTSIDE: AnchoredEvent = { _tag: "PressedOutside" }
 
 /** The root's own modal backdrop: it covers the page, so a press on it is a press outside. */
 const isOwnBackdrop = (root: Element, target: Node): boolean =>
@@ -68,6 +70,22 @@ export const outsidePresses = (
 		).pipe(Effect.andThen(Effect.never)),
 	)
 
+/** Tab past either edge of `popup`: focus goes back to the trigger, and the popup is dismissed. */
+const tabsOut = (
+	root: Element,
+	popup: HTMLElement,
+	returnFocusId: Option.Option<string>,
+): Stream.Stream<void> =>
+	Stream.callback<void>((queue) =>
+		focusEdgeGuards(root, popup, () => {
+			Option.map(returnFocusId, (id) => document.getElementById(id)?.focus({ preventScroll: true }))
+			// No trigger took it: the popup holds focus until it closes and hands it back.
+			if (document.activeElement?.hasAttribute("data-base-ui-focus-guard") === true)
+				popup.focus({ preventScroll: true })
+			Queue.offerUnsafe(queue, undefined)
+		}).pipe(Effect.andThen(Effect.never)),
+	)
+
 export const anchoredPopup = (root: Element, options: AnchoredOptions): Stream.Stream<AnchoredEvent> =>
 	Stream.unwrap(
 		Effect.gen(function* () {
@@ -79,7 +97,14 @@ export const anchoredPopup = (root: Element, options: AnchoredOptions): Stream.S
 			if (!(positioner instanceof HTMLElement) || !(popup instanceof HTMLElement)) {
 				return Stream.make(MOUNTED)
 			}
-			if (Option.isSome(options.focus)) yield* manageFocus(popup, options.focus.value)
+			const dismissals = yield* Option.match(options.focus, {
+				onNone: () => Effect.succeed(Stream.empty),
+				onSome: (focus) =>
+					Effect.as(
+						manageFocus(popup, focus),
+						Stream.merge(tabsOut(root, popup, focus.returnFocusId), unclaimedEscapes(root)),
+					),
+			})
 			const { afterPlace, placeInstead } = options
 			const placements = anchorPosition(
 				positioner,
@@ -89,7 +114,14 @@ export const anchoredPopup = (root: Element, options: AnchoredOptions): Stream.S
 			).pipe(Stream.map((placed): AnchoredEvent => ({ _tag: "Placed", placed })))
 			return Stream.concat(
 				Stream.make(MOUNTED),
-				Stream.merge(placements, outsidePresses(root, options.insideSelectors)),
+				Stream.mergeAll(
+					[
+						placements,
+						outsidePresses(root, options.insideSelectors),
+						Stream.map(dismissals, () => PRESSED_OUTSIDE),
+					],
+					{ concurrency: "unbounded" },
+				),
 			)
 		}),
 	)
@@ -139,28 +171,6 @@ export const unclaimedEscapes = (root: Element): Stream.Stream<void> =>
 					if (event.key !== "Escape" || event.defaultPrevented) return
 					const inRoot = event.target instanceof Node && root.contains(event.target)
 					if (!inRoot && isInsidePortal(event.target)) return
-					if (topmostPortal() !== root) return
-					event.preventDefault()
-					Queue.offerUnsafe(queue, undefined)
-				}
-				document.addEventListener("keydown", onKeyDown)
-				return onKeyDown
-			}),
-			(onKeyDown) => Effect.sync(() => document.removeEventListener("keydown", onKeyDown)),
-		).pipe(Effect.andThen(Effect.never)),
-	)
-
-/**
- * Escape pressed while focus sits outside every portal (on `<body>` after the focused control
- * re-rendered away): Base UI's dismiss listens on the document, so the topmost `root` still closes.
- */
-export const strayEscapes = (root: EventTarget): Stream.Stream<void> =>
-	Stream.callback<void>((queue) =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				const onKeyDown = (event: KeyboardEvent) => {
-					if (event.key !== "Escape" || event.defaultPrevented) return
-					if (isInsidePortal(event.target)) return
 					if (topmostPortal() !== root) return
 					event.preventDefault()
 					Queue.offerUnsafe(queue, undefined)

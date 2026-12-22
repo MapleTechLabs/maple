@@ -12,8 +12,9 @@ import { Button } from "../Button"
 import { Badge } from "../Display"
 import { Icon } from "../Icon"
 import { Input } from "../Input"
+import { Pressable } from "../Pressable"
 import { TogglePrimitive } from "../Toggle"
-import { SectionChevron, SectionPanel, SectionRoot, SectionTitle, SectionTrigger } from "./FilterSection"
+import { SectionHeader, SectionPanel, SectionRoot } from "./FilterSection"
 import { FilterSectionsMessage, type FilterSectionsModel, sectionOf } from "./FilterSections"
 import { RangeHistogram, type RangeBucket, type RangeHistogramEvent } from "./RangeHistogram"
 
@@ -150,47 +151,29 @@ const PanelBody = <M>(h: Html.H<M>, config: RangeFilterSectionConfig<M>) => {
 
 const Trigger = <M>(h: Html.H<M>, config: RangeFilterSectionConfig<M>, isOpen: boolean) => {
 	const hasActiveRange = config.minValue !== undefined || config.maxValue !== undefined
-	return SectionTrigger(h, isOpen, config.ids.panel)
-		.on(
-			"click",
-			config.toSectionsMessage(
-				FilterSectionsMessage.ToggledSection({ key: config.title, defaultOpen: true }),
-			),
-		)
-		.children(
-			SectionTitle(h, config.title, config.description),
-			h.span.class("flex items-center gap-1.5").children(
-				!isOpen &&
-					hasActiveRange &&
-					Badge(h, {
-						variant: "muted",
-						size: "xs",
-						mono: true,
-						className: "tracking-normal",
-					}).children(
-						formatRange(config.minValue, config.maxValue, config.unit),
-						h.span
-							.attrs({
-								role: "button",
-								tabindex: "0",
-								"aria-label": `Clear ${Str.toLowerCase(config.title)} filter`,
-								class: "rounded-xs hover:text-muted-foreground active:text-muted-foreground",
-							})
-							.on("click", config.onApply(undefined, undefined))
-							// A `role="button"` answers Enter and Space as a native button does.
-							.on(
-								"keydown",
-								({ key }) =>
-									key === "Enter" || key === " "
-										? config.onApply(undefined, undefined)
-										: undefined,
-								{ preventDefault: true },
-							)
-							.children(Icon(h, "XmarkIcon", { className: "size-3" })),
-					),
-				SectionChevron(h, isOpen),
-			),
-		)
+	return SectionHeader(h, {
+		title: config.title,
+		description: config.description,
+		isOpen,
+		panelId: config.ids.panel,
+		onToggle: config.toSectionsMessage(
+			FilterSectionsMessage.ToggledSection({ key: config.title, defaultOpen: true }),
+		),
+		trailing: [
+			!isOpen &&
+				hasActiveRange &&
+				Badge(h, { variant: "muted", size: "xs", mono: true, className: "tracking-normal" }).children(
+					formatRange(config.minValue, config.maxValue, config.unit),
+					Pressable(h, {
+						label: `Clear ${Str.toLowerCase(config.title)} filter`,
+						className:
+							"pointer-events-auto relative rounded-xs after:absolute after:-inset-1.5 hover:text-muted-foreground active:text-muted-foreground",
+					})
+						.on("click", config.onApply(undefined, undefined))
+						.children(Icon(h, "XmarkIcon", { className: "size-3" })),
+				),
+		],
+	})
 }
 
 /** A collapsible min/max range with shortcut presets. */

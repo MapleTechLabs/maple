@@ -51,7 +51,7 @@ export const CopyableValue = (
 }
 
 const SELECTABLE_COPY_CLASS =
-	"-my-1 ml-1 size-5 shrink-0 align-middle opacity-0 transition-opacity group-hover/sel:opacity-100 group-hover/attr:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 sm:size-5"
+	"-my-1 ml-1 size-5 shrink-0 align-middle opacity-0 group-hover/sel:opacity-100 group-hover/attr:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 sm:size-5"
 
 /** Selectable text with a trailing copy button for the whole value. */
 const SelectableValue = <const C extends View.Children<AttributesPanelMessage>>(
@@ -71,7 +71,7 @@ const SelectableValue = <const C extends View.Children<AttributesPanelMessage>>(
 	)
 
 const JSON_COPY_CLASS =
-	"absolute top-1 right-1 border-border-subtle bg-surface-float opacity-0 backdrop-blur-sm transition-opacity focus-visible:opacity-100 group-hover/json:opacity-100 pointer-coarse:opacity-100"
+	"absolute top-1 right-1 border-border-subtle bg-surface-float opacity-0 backdrop-blur-sm focus-visible:opacity-100 group-hover/json:opacity-100 pointer-coarse:opacity-100"
 
 /** `CollapsibleJsonValue`: an 80-char preview that expands into highlighted, copyable JSON. */
 const JsonValue = (h: H, model: AttributesPanelModel, id: string, value: string) => {
@@ -158,7 +158,7 @@ export type RowContext = Readonly<{
 }>
 
 const FILTER_ACTIONS_CLASS =
-	"ml-2 inline-flex items-center gap-1 align-middle opacity-0 transition-opacity group-hover/attr:opacity-100 group-focus-within/attr:opacity-100 pointer-coarse:opacity-100"
+	"ml-2 inline-flex items-center gap-1 align-middle opacity-0 group-hover/attr:opacity-100 group-focus-within/attr:opacity-100 pointer-coarse:opacity-100"
 
 export type AttributeRowOptions = Readonly<{
 	displayValue?: string | undefined

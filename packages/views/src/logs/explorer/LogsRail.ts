@@ -10,7 +10,7 @@ import { getServiceColor } from "@maple/ui/lib/colors"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
 import { Number as Num, Array as Arr, Effect, Option, Order, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { isSameFailure, LoadFailure } from "../../data/load-failure"
+import { isSameFailure, LoadFailure, toLoadFailure } from "../../data/load-failure"
 import { SEARCH_DEBOUNCE } from "../../data/timing.helpers"
 import { Badge, Kbd } from "../../kit/Display"
 import { ErrorState } from "../../kit/ErrorState"
@@ -417,6 +417,7 @@ const FailedRail = (h: H, model: LogsRailModel, props: LogsRailProps, failure: L
 						failure,
 						onRetry: LogsRailMessage.ClickedRetryFacets(),
 						variant: "inline",
+						title: "Couldn't load filters",
 					}),
 		]),
 	)
@@ -470,7 +471,7 @@ export const LogsRailBody = (h: H, model: LogsRailModel, props: LogsRailProps, q
 		AsyncResult.matchWithError(queries.facets, {
 			onInitial: () => FilterSidebarLoading(h, 3),
 			onError: (failure) => FailedRail(h, model, props, failure),
-			onDefect: () => FilterSidebarLoading(h, 3),
+			onDefect: (defect) => FailedRail(h, model, props, toLoadFailure(defect)),
 			onSuccess: ({ value, waiting }) => LoadedRail(h, model, props, value, waiting),
 		}),
 	)

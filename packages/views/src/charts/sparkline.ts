@@ -3,8 +3,8 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { Message, type Model } from "./chart"
 
-// A sparkline: one small SVG drawn by `MountSparkline` (`spark-svg.ts`), with bklit's hover
-// (sprung crosshair and dot, the series dimmed around a bright band). Embed it with `h.submodel`.
+// A sparkline: one small SVG drawn by `MountSparkline` (`spark-svg.ts`), whose hover puts a
+// crosshair and dot on the point and dims the series around a bright band. Embed it with `h.submodel`.
 
 export interface SparklineInputs {
 	readonly chartId: string
@@ -19,8 +19,6 @@ export interface SparklineInputs {
 	readonly fillOpacity?: readonly [start: number, end: number]
 	/** Frame an empty series too, where the gradient sparkline draws nothing. */
 	readonly isFramedWhenEmpty?: boolean
-	/** Wipe in on first paint (default). Tables pass `false`: their rows remount on every filter. */
-	readonly animatesEntrance?: boolean
 }
 
 export const SPARKLINE_ATTRIBUTE = "data-sparkline"
@@ -31,7 +29,6 @@ const SparkData = Schema.Struct({
 	curve: Schema.Literals(["linear", "monotone"]),
 	fillStart: Schema.Number,
 	fillEnd: Schema.Number,
-	animatesEntrance: Schema.Boolean,
 })
 const SparkDataJson = Schema.fromJsonString(SparkData)
 const encodeSparkData = Schema.encodeSync(SparkDataJson)
@@ -119,8 +116,7 @@ export const sparklineData = (inputs: SparklineInputs): string => {
 	const curve = inputs.curve ?? "linear"
 	const fillStart = inputs.fillOpacity?.[0] ?? 0.3
 	const fillEnd = inputs.fillOpacity?.[1] ?? 0
-	const animatesEntrance = inputs.animatesEntrance ?? true
-	const key = `${inputs.color}|${curve}|${fillStart}|${fillEnd}|${animatesEntrance}`
+	const key = `${inputs.color}|${curve}|${fillStart}|${fillEnd}`
 	const known = sparkDataByValues.get(inputs.values)
 	if (known?.key === key) return known.data
 	const data = encodeSparkData({
@@ -129,7 +125,6 @@ export const sparklineData = (inputs: SparklineInputs): string => {
 		curve,
 		fillStart,
 		fillEnd,
-		animatesEntrance,
 	})
 	sparkDataByValues.set(inputs.values, { key, data })
 	return data

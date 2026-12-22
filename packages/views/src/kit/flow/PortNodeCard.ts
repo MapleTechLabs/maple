@@ -201,7 +201,7 @@ export const PortNodeCard = <M>(h: Html.H<M>, card: PortNodeCardOptions<M>): Vie
 				isMulti ? "pb-6" : "pb-2.5",
 				card.isSelected && "border-primary",
 				!card.isSelected && card.problem?.severity === "error" && "border-destructive-a4",
-				!card.isSelected && card.problem?.severity === "warning" && "border-warning-a4",
+				!card.isSelected && card.problem?.severity === "warning" && "border-severity-warn-a4",
 				card.emphasis === "cold" && "opacity-64",
 			),
 		}).children(

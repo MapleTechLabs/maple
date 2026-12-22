@@ -89,7 +89,7 @@ const CompactLegend = <M>(
 				return Pressable(h, {
 					className: cn(
 						// Labels sit one step under the card title, like the diverging chart's; hovered reads full strength.
-						"-mx-1 flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground transition-opacity duration-150 hover:text-foreground active:text-foreground select-none",
+						"-mx-1 flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground hover:text-foreground active:text-foreground select-none",
 						isFocused && "text-foreground",
 						isPinned && "bg-foreground/[0.06] text-foreground",
 						isMuted && "opacity-40",

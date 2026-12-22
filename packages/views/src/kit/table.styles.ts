@@ -2,7 +2,8 @@ import { ROW_FOCUSED_CLASS } from "./row-focus.helpers"
 
 export const tableContainerStyles = "relative w-full"
 
-export const tableContainerScrollStyles = "overflow-x-auto"
+// The edge fades while there is more to scroll to.
+export const tableContainerScrollStyles = "overflow-x-auto scroll-fade-x"
 
 export const tableStyles =
 	"w-full caption-bottom in-data-[variant=card]:border-separate in-data-[variant=card]:border-spacing-0 text-sm"
@@ -63,7 +64,7 @@ export const tableSortButtonStyles =
 	"group/sort inline-flex min-h-6 pointer-coarse:min-h-8 max-w-full items-center gap-1 rounded-xs [letter-spacing:inherit] [text-transform:inherit] text-muted-foreground hover:text-foreground active:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[active]:text-foreground data-[align=right]:flex-row-reverse"
 
 export const tableSortIconStyles =
-	"size-2.5 shrink-0 transition-[opacity,rotate] duration-150 ease-out motion-reduce:transition-none"
+	"size-2.5 shrink-0 transition-[rotate] duration-150 ease-out motion-reduce:transition-none"
 
 export const tableSortIdleIconStyles =
 	"text-foreground-subtle opacity-0 pointer-coarse:opacity-100 group-hover/sort:opacity-100 group-active/sort:opacity-100 group-focus-visible/sort:opacity-100"

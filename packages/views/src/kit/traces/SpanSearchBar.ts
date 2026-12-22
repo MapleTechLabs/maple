@@ -29,7 +29,8 @@ export const SpanSearchBar = <M>(h: Html.H<M>, state: SpanSearchState, events: S
 	HStack(h, {
 		gap: "2",
 		align: "center",
-		className: "shrink-0 border-b border-border bg-surface-faint px-3 py-1.5",
+		className:
+			"shrink-0 border-b border-border bg-surface-faint px-3 py-1.5 has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-inset has-[input:focus-visible]:ring-ring",
 	}).children(
 		Icon(h, "MagnifierIcon", { size: 14, className: "text-muted-foreground shrink-0" }),
 		BareInput(h, {

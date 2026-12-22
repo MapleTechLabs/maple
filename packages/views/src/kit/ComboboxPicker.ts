@@ -90,7 +90,7 @@ export const ComboboxPickerView = <M>(
 					inputs.popupWidth === "trigger" ? "w-(--anchor-width)" : "w-90",
 					"max-w-[calc(100vw-2rem)] overflow-hidden",
 				),
-				listClassName: "max-h-72 overflow-y-auto p-1 scroll-py-1",
+				listClassName: "max-h-72 overflow-y-auto overscroll-contain p-1 scroll-py-1",
 				itemClassName: (value) => cn("min-h-7 text-xs", inputs.itemClassName?.(value)),
 				renderItem: inputs.renderItem,
 				trigger: { returnFocusId: triggerId, header },
