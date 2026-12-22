@@ -5,6 +5,7 @@
  */
 import { CostBudgetSourceLive } from "@maple/backend-cost/CostBudgetSource"
 import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
+import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
 import { AlertsService, type AlertSchedulerLane } from "@maple/backend-alerting/AlertsService"
 import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
 import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
@@ -558,6 +559,11 @@ export const runAlertFlowWake = (
 		Effect.provide(layerAlertFlowWake(deps)),
 	)
 
+/** What a drain needs: destinations, chat and phones, without rule evaluation or the warehouse. */
+export const layerAlertDeliveryWake = AlertDeliveryService.layer.pipe(
+	Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+)
+
 export const runAlertDeliveryWake = (
 	deps: AlertingClusterEnvDeps,
 	orgId: OrgId,
@@ -565,12 +571,8 @@ export const runAlertDeliveryWake = (
 ) =>
 	runWake(
 		deps,
-		Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-			Layer.provide(
-				Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer, CostBudgetSourceLive),
-			),
-		),
-		AlertsService.use((alerts) => alerts.drainDestination(orgId, destinationId)),
+		layerAlertDeliveryWake,
+		AlertDeliveryService.use((delivery) => delivery.drainDestination(orgId, destinationId)),
 	)
 
 export const runAlertMemberDeliveryWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =>

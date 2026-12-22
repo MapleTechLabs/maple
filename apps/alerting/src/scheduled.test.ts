@@ -3,6 +3,7 @@ import { AlertingClusterWake, type AlertingClusterTrigger } from "@maple/backend
 import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import { AlertFlowRunner } from "@maple/backend-alerting/AlertFlowRunner"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
 import { CostBudgetSource } from "@maple/backend-alerting/cost-budget-port"
 import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
@@ -15,6 +16,7 @@ import { ALERTING_CRONS, ALERTING_SCHEDULE, scheduleFor, type TickLane } from ".
 import { fireLanes } from "./tick-dispatch"
 import {
 	catchTickFailure,
+	layerAlertDeliveryWake,
 	layerAlertFlowWake,
 	layerTick,
 	scheduledTickNames,
@@ -138,6 +140,19 @@ describe("alerting Effect root", () => {
 
 					const errorCtx = yield* Layer.build(layerTick("error", workerEnv))
 					expect(Option.isSome(Context.getOption(errorCtx, InvestigationAlertHooks))).toBe(true)
+				}),
+			)
+
+			// alertDelivery entity layer builds AlertDeliveryService without AlertsService
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const ctx = yield* Layer.build(
+						layerAlertDeliveryWake.pipe(
+							Layer.provideMerge(layerTick("cluster_reconcile", workerEnv)),
+						),
+					)
+					expect(Option.isSome(Context.getOption(ctx, AlertDeliveryService))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, AlertsService))).toBe(true)
 				}),
 			)
 

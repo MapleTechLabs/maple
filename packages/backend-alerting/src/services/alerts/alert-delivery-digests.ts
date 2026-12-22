@@ -21,13 +21,13 @@ import { ledgerResult, type makeDeliverySendLedger } from "@maple/backend-notifi
 import { Array as Arr, Cause, Effect, Metric, Number as Num, Option, Predicate, Record, Ref } from "effect"
 import { DELIVERY_LEASE_TTL_MS, type DeliveryLeaseOps } from "./alert-delivery-leases"
 import type { LatePageOps } from "./alert-delivery-late-pages"
-import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import { decodeStoredAlertRuleMetadata, type StoredAlertRuleRow } from "./AlertRuleModel"
 import {
 	type AlertDestinationStorageError,
 	decodeAlertRuleIdSync,
 	decodeAlertSeveritySync,
 	isolate,
+	type makeNotificationLinkUrl,
 	parseDeliveryPayload,
 } from "./alert-service-shared"
 
@@ -115,7 +115,7 @@ export interface DeliveryDigestDeps {
 	readonly now: Effect.Effect<number>
 	readonly destinationDelivery: AlertDestinationDeliveryApi
 	readonly chatAlertPoster: ChatAlertPosterApi
-	readonly resolveNotificationLinkUrl: AlertIncidentNotifications["resolveNotificationLinkUrl"]
+	readonly resolveNotificationLinkUrl: ReturnType<typeof makeNotificationLinkUrl>
 	readonly sendLedger: DeliverySendLedger
 	readonly leases: DeliveryLeaseOps
 	readonly latePages: LatePageOps
