@@ -165,11 +165,7 @@ const validatePayload = Effect.fnUntraced(function* (
 				Arr.dedupe(Arr.map(unboundedWidgets, ([id]) => id)),
 				", ",
 			)}`,
-			details: Arr.map(
-				unboundedWidgets,
-				([id]) =>
-					`Widget ${id}: add \`AND $__timeFilter(Timestamp)\` (or the table's time column) to the WHERE clause`,
-			),
+			details: ["add `AND $__timeFilter(Timestamp)` (or the table's time column) to the WHERE clause"],
 		})
 	}
 
