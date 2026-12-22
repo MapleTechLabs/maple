@@ -168,6 +168,7 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 		"status",
 		"web",
 		"scraper",
+		"smart-alerts",
 		"workers-observability",
 	],
 	boundAs: "MAPLE_INGEST_KEY",

@@ -31,6 +31,7 @@ import {
 import { landingBuildSecrets } from "../../apps/landing/src/resources/env.ts"
 import { sandboxSecrets } from "../../apps/sandbox/alchemy/secrets.ts"
 import { scraperSecrets } from "../../apps/scraper/alchemy/secrets.ts"
+import { smartAlertsSecrets } from "../../apps/smart-alerts/alchemy/secrets.ts"
 
 const catalog = Rec.values(Catalog)
 const catalogKeys = new Set<string>(Arr.map(catalog, (secret) => secret.envKey))
@@ -116,7 +117,7 @@ const DEPLOYABLES = {
 	landing: [landingBuildSecrets],
 	ingest: [ingestSecrets],
 	scraper: [scraperSecrets],
-	"smart-alerts": [],
+	"smart-alerts": [smartAlertsSecrets],
 	electric: [electricSecrets],
 	"workers-observability": [workersObservabilitySecrets],
 	"managed-db": [managedDbSecrets],

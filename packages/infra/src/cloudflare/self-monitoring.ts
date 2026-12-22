@@ -59,6 +59,30 @@ export const buildAuditDroppedSql = (region: MapleRegion): string =>
 		"\n",
 	)
 
+/** Minutes of delay at which Maple AI Alerts decisions start to expire unsent. */
+const SMART_ALERTS_MAX_DELAY_MINUTES = 15
+
+/**
+ * ClickHouse SQL for how far behind Maple AI Alerts scoring is, in minutes: nine in ten orgs are at
+ * most this late. Reads the API's report log, so a worker that sends nothing at all reads as a day.
+ */
+export const buildSmartAlertsDelaySql = (): string =>
+	Arr.join(
+		[
+			"SELECT if(count() = 0, 1440, quantile(0.9)(behind)) AS value",
+			"FROM (",
+			"  SELECT (toUnixTimestamp($__endTime) - max(toUInt32OrZero(LogAttributes['through']))) / 60 AS behind",
+			"  FROM logs",
+			"  WHERE $__orgFilter",
+			"    AND $__timeFilter(TimestampTime)",
+			"    AND ServiceName = 'maple-api'",
+			"    AND Body = 'Smart Alerts shadow report'",
+			"  GROUP BY LogAttributes['orgId']",
+			")",
+		],
+		"\n",
+	)
+
 const parseDestinationIds = (raw: string | undefined): Array<string> =>
 	raw === undefined ? [] : Arr.filter(Arr.map(Str.split(raw, ","), Str.trim), Str.isNonEmpty)
 
@@ -109,6 +133,24 @@ export const declareSelfMonitoring = (input: {
 				tags: ["self-ops", "audit", `region:${input.region}`],
 				notes: "Managed by alchemy.run.ts. Fires on any non-zero maple.audit.dropped span attribute (docs/infra.md).",
 			}).pipe(adopt(true))
+
+			// The worker runs in the US alone.
+			if (input.region === "us") {
+				yield* Maple.AlertRule("self-alert-smart-alerts-delay", {
+					name: "Maple AI Alerts worker late or silent",
+					severity: "critical",
+					signal_type: "raw_query",
+					raw_query_sql: buildSmartAlertsDelaySql(),
+					raw_query_reducer: "max",
+					comparator: "gt",
+					threshold: SMART_ALERTS_MAX_DELAY_MINUTES,
+					window_minutes: 60,
+					consecutive_breaches_required: 4,
+					destination_ids: destinationIds,
+					tags: ["self-ops", "smart-alerts"],
+					notes: "Managed by alchemy.run.ts. Decisions older than 15 minutes are never sent. See the maple-smart-alerts service's smart_alerts.schedule spans for how many orgs are behind.",
+				}).pipe(adopt(true))
+			}
 		}
 
 		const monitors: ReadonlyArray<{

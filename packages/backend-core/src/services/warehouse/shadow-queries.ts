@@ -17,8 +17,11 @@ const end = sql(T.dateTime)`toDateTime(${utcSecondsParam("endTime")})`
 const finish = ($: Span) => sql(T.int64)`toUnixTimestamp64Nano(${$.Timestamp}) + toInt64(${$.Duration})`
 const minute = ($: Span) => sql(T.int64)`intDiv(${finish($)}, 60000000000) * 60`
 const bucket = ($: Span) => CH.compileTypedFnCall(TRACE_BUCKET_FN, T.dateTime.schema, $.Timestamp)
+/** The worker reading these rows, in Maple's own org: scored, its slow rounds would alert on themselves. */
+const WORKER_SERVICE = "maple-smart-alerts"
 const completion = ($: Span) => [
 	$.OrgId.eq(orgIdParam),
+	$.ServiceName.neq(WORKER_SERVICE),
 	$.Timestamp.gte(sql(T.dateTime)`${start} - INTERVAL 3600 SECOND`),
 	$.Timestamp.lt(end),
 	$.Duration.lte(3600000000000),

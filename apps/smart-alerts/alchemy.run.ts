@@ -10,11 +10,14 @@ import {
 	S3_PUBLIC_ACCESS_BLOCK,
 } from "@maple/infra/aws"
 import {
+	prdOrigin,
 	resolveDeploymentEnvironment,
 	resolveWorkerName,
 	type MapleStackContext,
 } from "@maple/infra/cloudflare"
-import { optionalPlain, requiredPlain } from "@maple/infra/env"
+import { optionalPlain, plainWithDefault, requiredPlain } from "@maple/infra/env"
+import { resolveAs } from "@maple/infra/secret-guard"
+import { smartAlertsSecrets } from "./alchemy/secrets.ts"
 
 const invalid = (message: string) =>
 	Effect.fail(new ConfigError(new SourceError({ message, cause: message })))
@@ -89,7 +92,15 @@ export const createShadowWorker = (
 		if (phase === "bootstrap") return
 		const digest = yield* requiredPlain("MAPLE_SHADOW_DIGEST")
 		if (!token) return yield* invalid("Missing shadow service identity")
-		const key = yield* ecsSecrets("shadow", name("shadow"), tags)("shadow-internal-token", token)
+		const secret = ecsSecrets("shadow", name("shadow"), tags)
+		const key = yield* secret("shadow-internal-token", token)
+		// Its own traces go to Maple's own org. The key only writes telemetry.
+		const { otelIngestKey } = yield* resolveAs("smart-alerts", smartAlertsSecrets)
+		const telemetryKey = yield* secret("otel-ingest-key", otelIngestKey)
+		const { MAPLE_ENDPOINT: telemetryEndpoint } = yield* plainWithDefault(
+			"MAPLE_ENDPOINT",
+			prdOrigin("ingest"),
+		)
 		if (!/^sha256:[a-f0-9]{64}$/.test(digest)) {
 			return yield* invalid("Invalid shadow image digest")
 		}
@@ -152,6 +163,7 @@ export const createShadowWorker = (
 			taskRoleManagedPolicyArns: [access.policyArn],
 			env: {
 				MAPLE_ENVIRONMENT: resolveDeploymentEnvironment(stage),
+				MAPLE_ENDPOINT: telemetryEndpoint,
 				OTEL_RESOURCE_ATTRIBUTES: `maple.region=${region},cloud.provider=aws`,
 				// Stamp the pinned image digest (or explicit SHADOW_COMMIT_SHA) instead of the
 				// repo-wide commit SHA so unrelated merges do not restart this singleton.
@@ -160,7 +172,7 @@ export const createShadowWorker = (
 				CHECKPOINT_BUCKET: bucket.bucketName,
 				OPENBLAS_NUM_THREADS: "1",
 			},
-			secrets: { SHADOW_INTERNAL_TOKEN: key.secretArn },
+			secrets: { SHADOW_INTERNAL_TOKEN: key.secretArn, MAPLE_INGEST_KEY: telemetryKey.secretArn },
 			vpcId: network.vpcId,
 			subnets: network.publicSubnetIds,
 			securityGroups: [sg.groupId],
