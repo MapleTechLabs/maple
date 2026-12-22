@@ -105,6 +105,33 @@ describe("custom role editor", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// ... and edited further, it saves over the version it stored itself
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(ON_CALL.id)
+					s.send(tick("uptime_monitors:manage"))
+					const permissions = s.model.draft?.permissions ?? []
+					const list = new RoleListResponse({
+						...LIST,
+						custom: Arr.map(LIST.custom, (role) =>
+							role.id === ON_CALL.id
+								? new CustomRoleResponse({ ...role, permissions, updatedAt: 5 })
+								: role,
+						),
+					})
+					s.send(Msg.ClickedSave()).loaded("list", list)
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+					s.send(Msg.ChangedName({ value: "Responder" }))
+					s.send(Msg.ClickedSave()).expectExact(SaveRole)
+					expect(argsOf(s)).toMatchObject({ expectedUpdatedAt: 5, payload: { name: "Responder" } })
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// a failed save says why and keeps the drafts
 		await expect(
 			run(

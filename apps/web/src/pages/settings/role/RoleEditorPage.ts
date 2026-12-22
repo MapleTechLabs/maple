@@ -16,6 +16,7 @@ import {
 	type Ctx,
 	currentDraft,
 	isEditable,
+	isStoredAs,
 	isValidDraft,
 	roleOf,
 	savePayload,
@@ -123,7 +124,9 @@ const update: Impl["update"] = {
 	PickedTab: ($, { value }) => (isEditorTab(value) ? $.evolve({ tab: value }) : $.model),
 	// The drafts read from the role again.
 	ClickedDiscard: ($) =>
-		$.model.isSaving ? $.model : $.evolve({ draft: null, draftBase: null, isSaveUnfinished: false }),
+		$.model.isSaving
+			? $.model
+			: $.evolve({ draft: null, draftBase: null, submitted: null, isSaveUnfinished: false }),
 	ClickedSave: ($) => {
 		const ctx = ctxOf($)
 		const draft = currentDraft(ctx)
@@ -131,14 +134,16 @@ const update: Impl["update"] = {
 		if (!isEditable(ctx) || $.model.isSaving || hasNothingToSave || !isValidDraft(draft)) return $.model
 		return Option.match(customRoleOf($), {
 			onNone: () => $.model,
-			onSome: (custom) =>
-				$.evolve({ isSaving: true }).run(
-					SaveRole.make({
-						roleId: custom.id,
-						payload: savePayload(draft),
-						expectedUpdatedAt: $.model.draftBase ?? custom.updatedAt,
-					}),
-				),
+			onSome: (custom) => {
+				const { draftBase, submitted } = $.model
+				// This editor's own failed save moved the role on, so the next one starts from there.
+				const isOwnSave = submitted !== null && isStoredAs(custom, submitted)
+				const expectedUpdatedAt = isOwnSave ? custom.updatedAt : (draftBase ?? custom.updatedAt)
+				const payload = savePayload(draft)
+				return $.evolve({ isSaving: true, draftBase: expectedUpdatedAt, submitted: payload }).run(
+					SaveRole.make({ roleId: custom.id, payload, expectedUpdatedAt }),
+				)
+			},
 		})
 	},
 	// The saved role stands in for the listed one, so the drafts read from it at once.
@@ -149,6 +154,7 @@ const update: Impl["update"] = {
 			saved: role,
 			draft: null,
 			draftBase: null,
+			submitted: null,
 		}).run(toast("success", `${role.name} saved`)),
 	FailedSave: ($, { error }) =>
 		$.evolve({ isSaving: false, isSaveUnfinished: true }).run(

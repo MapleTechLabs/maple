@@ -6,7 +6,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nativePageProps } from "../../../context"
-import { builtInEntries, type RoleEntry, roleEntries } from "../roles/roles"
+import { builtInEntries, RoleDraft, type RoleEntry, roleEntries } from "../roles/roles"
 import { NO_TEMPLATE } from "../roles/model"
 
 // `/settings/roles/:roleId`: one role's name, description, permissions and holders. A custom role
@@ -63,6 +63,8 @@ export const RoleEditorModel = Schema.Struct({
 	draft: Schema.NullOr(Draft),
 	/** The role's `updatedAt` when the drafts began, so a save is refused over a change made since. */
 	draftBase: Schema.NullOr(Schema.Number),
+	/** What the last save sent, until one succeeds: a failed save may have stored it all the same. */
+	submitted: Schema.NullOr(RoleDraft),
 	/** The role as the last save answered, over the list until the list catches up. */
 	saved: Schema.NullOr(CustomRoleResponse),
 	tab: EditorTab,
@@ -92,6 +94,7 @@ export const CLOSED_CREATE: CreateDraft = {
 export const ROLE_EDITOR_ENTRY: RoleEditorModel = {
 	draft: null,
 	draftBase: null,
+	submitted: null,
 	saved: null,
 	tab: "permissions",
 	filter: "",
