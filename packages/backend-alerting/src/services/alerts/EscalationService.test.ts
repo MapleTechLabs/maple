@@ -280,6 +280,31 @@ describe("EscalationService.runEscalationTick", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("a retry the policy now skips stays sent when an earlier attempt reached someone", () => {
+		const { calls, layer } = makeHarness(undefined, { failing: [SECOND_DESTINATION_ID] })
+		return Effect.gen(function* () {
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId)
+			yield* seedEscalation(issueId)
+			yield* seedPolicy(highRule({ destinationIds: [DESTINATION_ID, SECOND_DESTINATION_ID] }))
+			const service = yield* EscalationService
+			assert.strictEqual((yield* service.runEscalationTick).retried, 1)
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(IssueEscalationPolicies)
+						.set({ enabled: false })
+						.where(($) => [$.orgId.eq(ORG)]),
+				),
+			)
+			assert.strictEqual((yield* service.runEscalationTick).sent, 1)
+			assert.lengthOf(calls, 1)
+			const [row] = yield* loadEscalations
+			assert.strictEqual(row?.status, "sent")
+			assert.isNull(row?.error)
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("an escalation out of attempts stays sent when an earlier attempt reached someone", () => {
 		const { calls, layer } = makeHarness()
 		return Effect.gen(function* () {

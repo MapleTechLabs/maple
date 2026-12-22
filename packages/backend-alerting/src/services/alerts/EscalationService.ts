@@ -273,6 +273,11 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				"maple.escalation.destination_count": decision.destinationIds.length,
 			})
 			if (decision.outcome === "skip") {
+				// Nobody is left to ask, but an earlier attempt already reached someone.
+				if (reached.length > 0) {
+					const moved = yield* finalize(claim, ["queued"], "sent", timestamp)
+					return moved ? ("sent" as const) : ("contended" as const)
+				}
 				const moved = yield* finalize(claim, ["queued"], "skipped", timestamp, decision.skipReason)
 				return moved ? ("skipped" as const) : ("contended" as const)
 			}
