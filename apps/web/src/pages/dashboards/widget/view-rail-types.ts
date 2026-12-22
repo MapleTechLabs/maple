@@ -12,7 +12,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, String as Str } from "effect"
 import { defaultGaugeMax } from "../kit/gauge"
-import { hasActiveGroupBy, toSeriesFieldOptions } from "./drafts"
+import { hasActiveGroupBy, isVisibleQuery, toSeriesFieldOptions } from "./drafts"
 import type { EditorState } from "./editor-state"
 import { GROUP_LIMIT_MAX, ROW_LIMIT_MAX, statValueFieldOf } from "./lowering"
 import { ProductEdit } from "./product-edit"
@@ -120,7 +120,11 @@ const rowLimit = (h: EditorH, state: EditorState) =>
 	railSetting(h, "row-limit", "Row limit", state.tableLimit !== "", [
 		numberInput(h, "row-limit", state.tableLimit, "50", (value) => Msg.ChangedTableLimit({ value }), {
 			min: "1",
-			max: String(Arr.some(state.queries, hasActiveGroupBy) ? GROUP_LIMIT_MAX : ROW_LIMIT_MAX),
+			max: String(
+				Arr.some(Arr.filter(state.queries, isVisibleQuery), hasActiveGroupBy)
+					? GROUP_LIMIT_MAX
+					: ROW_LIMIT_MAX,
+			),
 		}),
 	])
 
