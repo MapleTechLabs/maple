@@ -48,6 +48,8 @@ export const NativePageContext = Schema.Struct({
 	hasAlertFlows: Schema.Boolean,
 	/** Maple AI Alerts runs for the org (a paid plan) and the viewer can read it; always on self-hosted. */
 	hasSmartAlerts: Schema.optionalKey(Schema.Boolean),
+	/** The viewer can read what Maple AI Alerts already found, which outlives the plan. */
+	canReadSmartAlerts: Schema.optionalKey(Schema.Boolean),
 	canReadDeployments: Schema.optionalKey(Schema.Boolean),
 	/** The viewer may change the plan or add a card (`billing:manage`). */
 	canManageBilling: Schema.optionalKey(Schema.Boolean),
@@ -132,6 +134,8 @@ export const fixtureNativeContext = (fields: {
 	readonly hasSecurityAudit?: boolean
 	readonly hasAlertFlows?: boolean
 	readonly hasSmartAlerts?: boolean
+	/** Defaults to `hasSmartAlerts`; true alone is an org whose plan ended. */
+	readonly canReadSmartAlerts?: boolean
 	readonly profilesAccess?: ProfilesAccess
 	readonly platform?: Platform
 }): NativePageContext => ({
@@ -145,6 +149,7 @@ export const fixtureNativeContext = (fields: {
 	hasSecurityAudit: fields.hasSecurityAudit ?? false,
 	hasAlertFlows: fields.hasAlertFlows ?? false,
 	hasSmartAlerts: fields.hasSmartAlerts ?? false,
+	canReadSmartAlerts: fields.canReadSmartAlerts ?? fields.hasSmartAlerts ?? false,
 	aiCardGate: null,
 	profilesAccess: fields.profilesAccess ?? "unknown",
 	requiresSession: fields.requiresSession ?? false,

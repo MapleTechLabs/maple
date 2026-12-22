@@ -7,6 +7,7 @@ import { Locator } from "effect/ui/testing"
 import { DateTime, Effect, type Scope } from "effect"
 import { expect, it } from "vitest"
 import { incidentRow, NOW, ORG, ruleRow } from "../../../kit/alert-test-rows"
+import { smartAlertsRows } from "../../../lab/smart-alerts-fixture"
 import { AppRoute, hrefOf } from "../../../route"
 import { incidentChecks, incidentInvestigation, incidentPreview } from "./fixture-wire"
 import { incidentFixtureProps, incidentSeed } from "./fixtures"
@@ -62,6 +63,43 @@ const ACKNOWLEDGED = {
 }
 const denied = (permission: Policy.Permission) =>
 	HtmlLocator.role("group", { name: Policy.denialFor(permission).message })
+
+it("keeps what Maple AI Alerts found on an incident after the org's plan ended", async () => {
+	const props = incidentFixtureProps(ORG, {})
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(IncidentPageNoDeps, {
+					...props,
+					context: { ...props.context, hasSmartAlerts: false, canReadSmartAlerts: true },
+				})
+				s.given(incidentSeed({}, NOW), {
+					incidents: rows([
+						incidentRow({
+							signal_type: "smart_alert",
+							rule_name: "Maple AI Alerts",
+							group_key: "checkout-api",
+							group_label: "checkout-api",
+							labels_json: { service: "checkout-api", reason: "severe_errors" },
+						}),
+					]),
+					rules: rows([ruleRow(2, { signal_type: "smart_alert", name: "Maple AI Alerts" })]),
+					states: [],
+					grants: ADMIN,
+					chartRuntime: {},
+					themeColors: {},
+					silences: [],
+					deliveries: [],
+					escalation: null,
+					activity: [],
+					investigation: null,
+					smartAlertDecisions: smartAlertsRows().slice(0, 1),
+				})
+				s.expect(Locator.text("Maple AI diagnosis · checkout-api")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
 
 it("alert incident grants", async () => {
 	// an analyst sees Acknowledge, Resolve, Silence and Investigate locked with who can use them

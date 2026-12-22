@@ -105,6 +105,7 @@ const Host = Html.component({
 				clerk: null,
 				currentPath: Arr.headNonEmpty(Str.split(hrefOf(model.root.route), "?")),
 				orgId: ORG,
+				hasSmartAlerts: true,
 				page: h.main.children("Page"),
 				pageActions: null,
 			}),

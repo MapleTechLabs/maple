@@ -166,6 +166,7 @@ const ShellRoute = (h: H, model: RootModel, pages: Pages) =>
 				clerk: shellClerkOf(model),
 				currentPath: Arr.headNonEmpty(Str.split(hrefOf(model.route), "?")),
 				orgId: context.orgId,
+				hasSmartAlerts: context.hasSmartAlerts === true,
 				page: PageBody(h, model, pages),
 				pageActions: PageActions(h, model, pages),
 			}),

@@ -1,6 +1,7 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDestinations,
+	AlertIncidents,
 	OrgErasures,
 	SmartAlertsSettings,
 	SmartAlertsShadowDecisions,
@@ -26,10 +27,16 @@ import { Database } from "@maple/backend-platform/DatabaseLive"
 import { AlertingClusterWake } from "@maple/backend-platform/cluster-wake"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
 import { lockOrgAlertRules } from "@maple/backend-notifications/alert-persistence"
-import { syncReportIncidents, syncSmartAlertRuleDestinationsLocked } from "./smart-alerts-incidents"
+import {
+	syncReportIncidents,
+	syncSmartAlertRuleDestinationsLocked,
+	UNSCORED_RESOLVE_DETAIL,
+} from "./smart-alerts-incidents"
 
 /** How long a stored decision is kept, counted from the minute it is about. */
 export const SMART_ALERTS_SHADOW_RETENTION_MS = Duration.toMillis(Duration.days(30))
+/** Without a report for this long, an org is no longer scored: its plan ended, not a worker restart. */
+export const SMART_ALERTS_UNSCORED_AFTER_MS = Duration.toMillis(Duration.days(1))
 
 export interface SmartAlertsShadowReportEvent {
 	/** Start of the minute, epoch seconds. */
@@ -108,6 +115,14 @@ export interface SmartAlertsShadowServiceApi {
 		orgId: OrgId,
 		report: SmartAlertsShadowReport,
 	) => Effect.Effect<{ readonly stored: number }, SmartAlertsShadowPersistenceError>
+	/**
+	 * What reports do for a scored org, for those that no longer get any: closes their open
+	 * incidents and drops their decisions past retention.
+	 */
+	readonly settleUnscored: Effect.Effect<
+		{ readonly orgs: number; readonly closedFor: number },
+		SmartAlertsShadowPersistenceError
+	>
 	readonly status: (
 		orgId: OrgId,
 	) => Effect.Effect<SmartAlertsShadowStatus, SmartAlertsShadowPersistenceError>
@@ -181,7 +196,7 @@ const storableEvidence = (evidence: SmartAlertsEvidence | null): SmartAlertsEvid
 	})
 }
 
-/** The oldest minute still kept. Reads apply it too: an org that stopped reporting is never pruned. */
+/** The oldest minute still kept. Reads apply it too: an org that stopped reporting is pruned hourly. */
 const oldestKeptMinute = Effect.map(Clock.currentTimeMillis, (now) =>
 	Num.subtract(now, SMART_ALERTS_SHADOW_RETENTION_MS),
 )
@@ -204,6 +219,26 @@ export class SmartAlertsShadowService extends Context.Service<
 	make: Effect.gen(function* () {
 		const database = yield* Database
 		const dbExecute = makeDbExecute(database, "SmartAlertsShadowService", makePersistenceError)
+
+		const wakeDestinations = (orgId: OrgId, destinationIds: ReadonlyArray<AlertDestinationId>) =>
+			Effect.gen(function* () {
+				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+				if (Option.isNone(alertingWake)) return
+				yield* Effect.forEach(
+					destinationIds,
+					(destinationId) =>
+						alertingWake.value
+							.trigger({ _tag: "AlertDeliveryDestination", orgId, destinationId })
+							.pipe(
+								Effect.ignore({
+									log: "Warn",
+									message:
+										"Failed to wake AlertDeliveryDestinationEntity after Maple AI auto-resolve",
+								}),
+							),
+					{ concurrency: 4, discard: true },
+				)
+			})
 
 		const recordReport = Effect.fn("SmartAlertsShadowService.recordReport")(function* (
 			orgId: OrgId,
@@ -279,35 +314,67 @@ export class SmartAlertsShadowService extends Context.Service<
 				syncReportIncidents(db, orgId, report.through, report.events, now),
 			)
 			const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
-			if (Option.isSome(alertingWake)) {
-				if (inserted.length > 0) {
-					yield* alertingWake.value.trigger({ _tag: "SmartAlertsNotify", orgId }).pipe(
-						Effect.ignore({
-							log: "Warn",
-							message:
-								"Failed to wake SmartAlertsDeliveryEntity after storing shadow decisions",
-						}),
-					)
-				}
-				if (Arr.isReadonlyArrayNonEmpty(resolvedDestinations)) {
-					yield* Effect.forEach(
-						resolvedDestinations,
-						(destinationId) =>
-							alertingWake.value
-								.trigger({ _tag: "AlertDeliveryDestination", orgId, destinationId })
-								.pipe(
-									Effect.ignore({
-										log: "Warn",
-										message:
-											"Failed to wake AlertDeliveryDestinationEntity after Maple AI auto-resolve",
-									}),
-								),
-						{ concurrency: 4, discard: true },
-					)
-				}
+			if (Option.isSome(alertingWake) && inserted.length > 0) {
+				yield* alertingWake.value.trigger({ _tag: "SmartAlertsNotify", orgId }).pipe(
+					Effect.ignore({
+						log: "Warn",
+						message: "Failed to wake SmartAlertsDeliveryEntity after storing shadow decisions",
+					}),
+				)
 			}
+			yield* wakeDestinations(orgId, resolvedDestinations)
 			return { stored: inserted.length }
 		})
+
+		const settleUnscored = Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis
+			const states = yield* dbExecute((db) =>
+				db.run(
+					PG.from(SmartAlertsShadowState)
+						.select("orgId")
+						.where(($) => [$.reportedAt.lt(Num.subtract(now, SMART_ALERTS_UNSCORED_AFTER_MS))]),
+				),
+			)
+			const orgIds = Arr.map(states, (state) => state.orgId)
+			if (!Arr.isReadonlyArrayNonEmpty(orgIds)) return { orgs: 0, closedFor: 0 }
+			yield* dbExecute((db) =>
+				db.run(
+					PG.deleteFrom(SmartAlertsShadowDecisions).where(($) => [
+						$.orgId.in_(...orgIds),
+						$.minute.lt(Num.subtract(now, SMART_ALERTS_SHADOW_RETENTION_MS)),
+					]),
+				),
+			)
+			const open = yield* dbExecute((db) =>
+				db.run(
+					PG.from(AlertIncidents)
+						.select("orgId")
+						.where(($) => [
+							$.orgId.in_(...orgIds),
+							$.signalType.eq("smart_alert"),
+							$.status.eq("open"),
+							$.flowId.isNull(),
+						]),
+				),
+			)
+			const openOrgs = Arr.dedupe(Arr.map(open, (incident) => incident.orgId))
+			yield* Effect.forEach(
+				openOrgs,
+				(orgId) =>
+					dbExecute((db) =>
+						syncReportIncidents(
+							db,
+							orgId,
+							Num.divideUnsafe(now, 1000),
+							[],
+							now,
+							UNSCORED_RESOLVE_DETAIL,
+						),
+					).pipe(Effect.flatMap((destinationIds) => wakeDestinations(orgId, destinationIds))),
+				{ discard: true },
+			)
+			return { orgs: orgIds.length, closedFor: openOrgs.length }
+		}).pipe(Effect.withSpan("SmartAlertsShadowService.settleUnscored"))
 
 		const status = Effect.fn("SmartAlertsShadowService.status")(function* (orgId: OrgId) {
 			yield* Effect.annotateCurrentSpan({ orgId })
@@ -511,6 +578,7 @@ export class SmartAlertsShadowService extends Context.Service<
 
 		return {
 			recordReport,
+			settleUnscored,
 			status,
 			listDecisions,
 			settings,

@@ -505,6 +505,8 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 				listCustomers: ({ cursor }) =>
 					call("listCustomers", {
 						limit: CUSTOMER_LIST_PAGE_SIZE,
+						// A legacy free plan is only told by its name.
+						expand: ["subscriptions.plan"],
 						// The name matters: Autumn ignores `cursor` and answers page one again.
 						...Option.match(Option.fromUndefinedOr(cursor), {
 							onNone: () => undefined,

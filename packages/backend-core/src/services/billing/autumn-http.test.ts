@@ -266,12 +266,19 @@ describe("AutumnClient request construction", () => {
 				autumn.listCustomers({}),
 			)
 			assert.strictEqual(first.captured?.url, "https://api.useautumn.com/v1/customers.list")
-			assert.deepStrictEqual(first.captured?.body, { limit: 1000 })
+			assert.deepStrictEqual(first.captured?.body, {
+				limit: 1000,
+				expand: ["subscriptions.plan"],
+			})
 
 			const next = await withFetch({ body: JSON.stringify({ list: [] }) }, (autumn) =>
 				autumn.listCustomers({ cursor: "abc" }),
 			)
-			assert.deepStrictEqual(next.captured?.body, { limit: 1000, start_cursor: "abc" })
+			assert.deepStrictEqual(next.captured?.body, {
+				limit: 1000,
+				expand: ["subscriptions.plan"],
+				start_cursor: "abc",
+			})
 		}
 		{
 			// applyReward adds the reward as a discount on the customer's subscription

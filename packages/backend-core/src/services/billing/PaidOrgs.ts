@@ -19,8 +19,10 @@ export const PAID_ORGS_CACHE_BUCKET = "paid-orgs"
 const PAID_ORGS_CACHE_KEY = "all"
 /** How long a list is served before it is read again: a new plan counts within this window. */
 export const PAID_ORGS_FRESH_MS = 300_000
+/** How long after a failed read before the next one, so an outage does not cost every caller a wait. */
+export const PAID_ORGS_RETRY_MS = 60_000
 /** How long the last good list stands in while billing cannot be read. */
-const PAID_ORGS_KEPT_SECONDS = 86_400
+const PAID_ORGS_KEPT_MS = 86_400_000
 // A miss costs a whole customer list, so wait longer for the cache than the 40 ms default.
 const PAID_ORGS_READ_TIMEOUT_MS = 1_000
 
@@ -31,6 +33,11 @@ const CustomerPage = Schema.Struct({
 			subscriptions: Schema.Array(
 				Schema.Struct({
 					planId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+					plan: Schema.optionalKey(
+						Schema.NullOr(
+							Schema.Struct({ name: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+						),
+					),
 					status: Schema.optionalKey(Schema.NullOr(Schema.String)),
 					addOn: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 					autoEnable: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
@@ -41,7 +48,12 @@ const CustomerPage = Schema.Struct({
 	nextCursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
-const Snapshot = Schema.Struct({ readAt: Schema.Number, orgIds: Schema.Array(OrgId) })
+const Snapshot = Schema.Struct({
+	readAt: Schema.Number,
+	/** When it is next read again: later than usual after a failed read. */
+	refreshAt: Schema.Number,
+	orgIds: Schema.Array(OrgId),
+})
 const decodeSnapshot = Schema.decodeUnknownOption(Snapshot)
 const decodeOrgId = Schema.decodeUnknownOption(OrgId)
 
@@ -122,36 +134,55 @@ export class PaidOrgs extends Context.Service<PaidOrgs, PaidOrgsApi>()(
 					Effect.orElseSucceed(() => Option.none<typeof Snapshot.Type>()),
 				)
 
-			const refresh = Effect.gen(function* () {
-				const orgIds = yield* read
-				const readAt = yield* Clock.currentTimeMillis
-				yield* edgeCache
+			/** Kept until a day after it was read, however often it is written again. */
+			const keep = (snapshot: typeof Snapshot.Type, now: number) =>
+				edgeCache
 					.rawPut(
 						PAID_ORGS_CACHE_BUCKET,
 						PAID_ORGS_CACHE_KEY,
-						{ readAt, orgIds },
-						PAID_ORGS_KEPT_SECONDS,
+						snapshot,
+						Math.ceil(
+							Num.divideUnsafe(
+								Num.subtract(Num.sum(snapshot.readAt, PAID_ORGS_KEPT_MS), now),
+								1000,
+							),
+						),
 					)
 					.pipe(Effect.ignore)
+
+			const refresh = Effect.gen(function* () {
+				const orgIds = yield* read
+				const readAt = yield* Clock.currentTimeMillis
+				yield* keep({ readAt, refreshAt: Num.sum(readAt, PAID_ORGS_FRESH_MS), orgIds }, readAt)
 				return orgIds
 			})
 
+			const isUsableAt =
+				(now: number) =>
+				({ readAt }: typeof Snapshot.Type) =>
+					now < Num.sum(readAt, PAID_ORGS_KEPT_MS)
+
 			const list = Effect.gen(function* () {
-				const snapshot = yield* cached
 				const now = yield* Clock.currentTimeMillis
-				if (Option.isSome(snapshot) && Num.subtract(now, snapshot.value.readAt) < PAID_ORGS_FRESH_MS)
+				const snapshot = yield* cached
+				if (Option.isSome(snapshot) && now < snapshot.value.refreshAt)
 					return new Set(snapshot.value.orgIds)
-				const orgIds = yield* refresh.pipe(
-					Effect.catch((error) =>
-						Option.match(snapshot, {
-							onNone: () => Effect.fail(error),
-							onSome: ({ orgIds: kept }) =>
-								Effect.logWarning(
-									"Paying organizations could not be read; using the last list",
-								).pipe(Effect.annotateLogs({ error: error._tag }), Effect.as(kept)),
-						}),
-					),
-				)
+				const fallback = (error: PaidOrgsError) =>
+					Effect.gen(function* () {
+						// The failed read can take a while, so the list's age is checked again.
+						const failedAt = yield* Clock.currentTimeMillis
+						const last = Option.filter(snapshot, isUsableAt(failedAt))
+						if (Option.isNone(last)) return yield* error
+						yield* Effect.logWarning(
+							"Paying organizations could not be read; using the last list",
+						).pipe(Effect.annotateLogs({ error: error._tag }))
+						yield* keep(
+							{ ...last.value, refreshAt: Num.sum(failedAt, PAID_ORGS_RETRY_MS) },
+							failedAt,
+						)
+						return last.value.orgIds
+					})
+				const orgIds = yield* refresh.pipe(Effect.catch(fallback))
 				return new Set(orgIds)
 			}).pipe(Effect.withSpan("PaidOrgs.list"))
 

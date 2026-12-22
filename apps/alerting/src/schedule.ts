@@ -45,7 +45,8 @@ export const ALERTING_SCHEDULE = {
 		lanes: ["maintenance_windows"],
 		deadline: "10 minutes",
 	},
-	// `cluster_reconcile` idempotently seeds any pre-existing/orphaned rows onto Effect Cluster.
+	// `cluster_reconcile` idempotently seeds any pre-existing/orphaned rows onto Effect Cluster,
+	// then settles the orgs Maple AI Alerts no longer scores.
 	"0 * * * *": {
 		lanes: ["service_map_rollup", "cluster_reconcile"],
 		deadline: "15 minutes",

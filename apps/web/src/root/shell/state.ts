@@ -17,7 +17,7 @@ import {
 	probeOf,
 	resolveInfraSurfaces,
 } from "../../data/infra-surfaces"
-import { getAiCardGate } from "../../kit/billing/plan-gating"
+import type { AiCardGate } from "@maple/domain/billing"
 import { RememberedBilling } from "../../kit/billing/remembered-billing"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
@@ -267,9 +267,10 @@ export const canReadSmartAlerts = (
  * others keep the anomaly alerts and threshold rules that do run for them.
  */
 export const hasSmartAlerts = (
-	clerk: Pick<ShellClerk, "maybeGrants" | "customer"> | null,
+	clerk: Pick<ShellClerk, "maybeGrants"> | null,
+	aiCardGate: AiCardGate | null,
 	isClerk: boolean = isClerkAuthEnabled,
-) => canReadSmartAlerts(clerk, isClerk) && (!isClerk || getAiCardGate(clerk?.customer) === null)
+) => canReadSmartAlerts(clerk, isClerk) && aiCardGate === null
 
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's

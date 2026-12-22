@@ -8,7 +8,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { AutumnClient, type AutumnResult } from "@maple/backend-core/billing/autumn-http"
-import { PAID_ORGS_FRESH_MS, PaidOrgs } from "./PaidOrgs"
+import { PAID_ORGS_FRESH_MS, PAID_ORGS_RETRY_MS, PaidOrgs } from "./PaidOrgs"
 
 const freshDb = useFreshTestDb()
 const orgId = Schema.decodeUnknownSync(OrgId)
@@ -92,6 +92,7 @@ describe("PaidOrgs", () => {
 			],
 			[
 				customer("org_free", { ...STARTUP, planId: "free" }),
+				customer("org_legacy_free", { ...STARTUP, planId: "free_v1", plan: { name: "Free" } }),
 				customer("org_addon", { ...STARTUP, planId: "openrouter_byok", addOn: true }),
 				customer(null, STARTUP),
 				customer("org_second_page", { planId: "starter", status: "active" }),
@@ -141,13 +142,39 @@ describe("PaidOrgs", () => {
 				world.isDown = true
 				yield* TestClock.adjust(1)
 				assert.deepStrictEqual(yield* paidOrgs, [orgId("org_a")])
+				assert.strictEqual(world.cursors.length, 2)
+				// The outage costs one caller a minute the wait, not every one.
+				yield* TestClock.adjust(PAID_ORGS_RETRY_MS - 1)
+				assert.deepStrictEqual(yield* paidOrgs, [orgId("org_a")])
+				assert.strictEqual(world.cursors.length, 2)
+
+				yield* TestClock.adjust(1)
 				// An answer with nobody paying is as broken as no answer.
 				world.isDown = false
 				world.pages = [[customer("org_a")]]
 				assert.deepStrictEqual(yield* paidOrgs, [orgId("org_a")])
 
+				assert.strictEqual(world.cursors.length, 3)
+
+				yield* TestClock.adjust(PAID_ORGS_RETRY_MS)
 				world.pages = [[customer("org_b", STARTUP)]]
 				assert.deepStrictEqual(yield* paidOrgs, [orgId("org_b")])
+			}),
+		)
+	})
+
+	it.effect("stops using a list a day after it was read, however often a refresh failed", () => {
+		const world = makeWorld([customer("org_a", STARTUP)])
+		return run(
+			world,
+			Effect.gen(function* () {
+				yield* paidOrgs
+				world.isDown = true
+				yield* TestClock.adjust("23 hours")
+				assert.deepStrictEqual(yield* paidOrgs, [orgId("org_a")])
+				yield* TestClock.adjust("1 hour")
+				const error = yield* Effect.flip(paidOrgs)
+				assert.strictEqual(error._tag, "@maple/http/errors/BillingUpstreamError")
 			}),
 		)
 	})
