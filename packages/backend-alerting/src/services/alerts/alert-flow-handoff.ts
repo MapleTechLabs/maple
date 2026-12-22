@@ -6,6 +6,7 @@
  */
 import type { AlertLifecyclePlan } from "@maple/alerting-core"
 import type { AlertIncidentRow, AlertRuleStateRow } from "@maple/db/tables"
+import { flowHandoffNote } from "@maple/backend-notifications/delivery/resolution-notes"
 import { Array as Arr, Effect, Schema } from "effect"
 import {
 	closeSignalEpisode,
@@ -80,10 +81,7 @@ export const handleLiveFlowHandover = Effect.fnUntraced(function* (input: LiveFl
 	yield* Effect.annotateCurrentSpan({ "maple.alert_flow.handover": true })
 	yield* closeIncident(row.orgId, openIncident.id, {
 		actor: null,
-		note: `Handed to alert flow ${Arr.join(
-			Arr.map(routedFlows, (flow) => flow.name),
-			", ",
-		)}`,
+		note: flowHandoffNote(Arr.map(routedFlows, (flow) => flow.name)),
 	}).pipe(
 		Effect.catchTags({
 			"@maple/http/errors/AlertIncidentResolvedError": () => Effect.void,

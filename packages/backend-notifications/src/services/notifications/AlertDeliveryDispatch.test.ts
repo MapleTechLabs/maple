@@ -20,7 +20,12 @@ import {
 	type DispatchContext,
 } from "./AlertDeliveryDispatch"
 import { dispatchDelivery as dispatchDeliveryRaw } from "./delivery/dispatch"
-import { SILENT_GROUP_RESOLVE_DETAIL } from "./delivery/resolution-notes"
+import {
+	flowHandoffNote,
+	manualResolveNote,
+	RULE_CHANGED_RESOLVE_DETAIL,
+	SILENT_GROUP_RESOLVE_DETAIL,
+} from "./delivery/resolution-notes"
 import { FetchHttpClient } from "effect/http"
 import type { EffectTransportDeps } from "./delivery/Transport"
 import { formatAlertHeadline, formatObservedSummary, type TemplateRenderContext } from "./alert-formatting"
@@ -226,17 +231,21 @@ describe("buildSummaryLine", () => {
 			assert.include(line, "above the 500,000 threshold")
 		}
 		{
-			// says a silent group's incident closed for no data, not that it is back within its threshold
-			const resolved = {
-				...baseContext,
-				eventType: "resolve" as const,
-				value: null,
-				detail: SILENT_GROUP_RESOLVE_DETAIL,
-			}
-			assert.strictEqual(
-				buildSummaryLine(resolved, (value) => value),
+			// says why an incident closed when no check said so, not that it is back within its threshold
+			const notes = [
 				SILENT_GROUP_RESOLVE_DETAIL,
+				RULE_CHANGED_RESOLVE_DETAIL,
+				manualResolveNote("Dana Kim"),
+				flowHandoffNote(["Checkout"]),
+				"Resolved: the flow was deleted",
+			]
+			const lines = Arr.map(notes, (detail) =>
+				buildSummaryLine(
+					{ ...baseContext, eventType: "resolve", value: null, detail },
+					(value) => value,
+				),
 			)
+			assert.deepStrictEqual(lines, notes)
 		}
 	})
 })
