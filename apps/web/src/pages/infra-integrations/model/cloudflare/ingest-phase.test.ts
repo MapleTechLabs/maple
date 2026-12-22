@@ -14,3 +14,19 @@ test("a connection whose zones are all switched off is not reported as stalled",
 	expect(cloudflareIngestPhase(off, CF_USAGE_EMPTY, LATER).kind).toBe("live")
 	expect(cloudflareIngestPhase(withoutWorkers, CF_USAGE_EMPTY, LATER).kind).toBe("live")
 })
+
+test("zones a failed connection switched off are reported as stalled, unless nobody watches them", () => {
+	const failedWith = (watched: boolean) =>
+		new CloudflareIntegrationStatus({
+			...CF_LIVE,
+			zones: Arr.map(CF_LIVE.zones, (zone) => ({
+				...zone,
+				enabled: false,
+				watched,
+				lastError: "Authentication error",
+			})),
+			workers: null,
+		})
+	expect(cloudflareIngestPhase(failedWith(true), CF_USAGE_EMPTY, LATER).kind).toBe("stalled")
+	expect(cloudflareIngestPhase(failedWith(false), CF_USAGE_EMPTY, LATER).kind).toBe("live")
+})
