@@ -16,7 +16,7 @@ export { TestTrace }
 import { LiveData } from "../model/quick-start-live"
 import { Team } from "../model/quick-start-team"
 import { Offer } from "../pricing/messages"
-import { Platform, RegionChoice, SaveEntry } from "./messages"
+import { Platform, RegionChoice, SaveEntry, TrialStart } from "./messages"
 import type { ScreenStep } from "./Shell"
 import type { StackPlatform } from "../model/onboarding-stack"
 import { NativePageContext } from "../../../context"
@@ -167,6 +167,7 @@ export const QuickStartModel = Schema.Struct({
 	/** `null` until the saved progress is read. */
 	state: Schema.NullOr(QuickStartState),
 	saveEntry: SaveEntry,
+	trial: TrialStart,
 	region: RegionChoice,
 	/** The stack step's language search; not saved, it starts empty each visit. */
 	languageQuery: Schema.String,
@@ -181,6 +182,18 @@ export const QuickStartModel = Schema.Struct({
 	drawer: Schema.NullOr(ConnectDrawer),
 })
 export type QuickStartModel = typeof QuickStartModel.Type
+
+/**
+ * The trial is starting (or about to): a new org past its region, with no plan, not back from Stripe.
+ * No screen asks for it; the plan cards show only once this gave up.
+ */
+export const isTrialStarting = (model: QuickStartModel, props: QuickStartProps): boolean =>
+	model.state !== null &&
+	model.trial !== "Cards" &&
+	!model.isCheckoutReturn &&
+	!props.needsRegion &&
+	props.hasPlan === false &&
+	props.offer === "Trial"
 
 export const storageKeyFor = (orgId: string): string =>
 	storageKeyOf(orgId === "" ? Option.none() : Option.some(orgId))

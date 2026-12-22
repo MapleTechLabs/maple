@@ -27,7 +27,8 @@ export type ScreenInputs<R = never, RA = never, RD = never> = Readonly<{
 	keys: ConnectKeys
 	live: LiveData
 	orgName: string
-	hasPlan: boolean
+	/** The plan cards are part of this visit: the trail names them and the stack step goes back to them. */
+	showsPlan: boolean
 	hasSmartAlerts: boolean
 	invited: number
 	resumable: ReadonlyArray<StackPlatform>
@@ -49,7 +50,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 			h,
 			{
 				state: inputs.state,
-				trail: { hasPlan: inputs.hasPlan },
+				trail: { showsPlan: inputs.showsPlan },
 				step: inputs.step,
 				account: inputs.account,
 				aside,
@@ -65,7 +66,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 		case "stack":
 			return shell(
 				StackPreview(h, inputs.orgName, inputs.state),
-				StackStep(h, inputs.state, inputs.languageQuery, inputs.hasPlan),
+				StackStep(h, inputs.state, inputs.languageQuery, inputs.showsPlan),
 			)
 		case "connect":
 			return shell(

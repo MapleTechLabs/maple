@@ -13,11 +13,12 @@ import { fixtureNativeContext } from "../../context"
 
 // `/lab/onboarding`: the quick-start screen (Effect UI) over fake requests, with a sample catalog;
 // checkout, the region save and invites are simulated and nothing is saved. `?step=stack` opens a
-// later step (`org` is the create-org screen, `region` the region step). `&agent=waiting|progress|
+// later step (`org` is the create-org screen, `region` the region step, `trial` the trial starting,
+// `plan` the cards when it could not). `&agent=waiting|progress|
 // completed|expired|unclaimed|control` seeds the connect step's agent run; `&data=arriving` has
 // traces, logs and Cloudflare arrive. Reload the page to start over.
 
-const LAB_STEPS = ["org", "region", ...STEP_IDS] as const
+const LAB_STEPS = ["org", "region", "trial", ...STEP_IDS] as const
 const Step = Schema.Literals(LAB_STEPS)
 type LabStep = typeof Step.Type
 
@@ -56,6 +57,7 @@ const fixtureOf = (step: StepId, agent: LabAgentState, isArriving: boolean): Qui
 	present: isArriving ? ["traces", "logs"] : [],
 	connected: isArriving ? { cloudflare: true } : {},
 	invitations: [],
+	trial: "refused",
 })
 
 const Flags = Schema.Struct({ step: Step, agent: LabAgentState, isArriving: Schema.Boolean })
@@ -76,6 +78,12 @@ const buildPage = (flags: Flags) => {
 				needsRegion: true,
 				hasPlan: false,
 			})
+		case "trial":
+			return labMount(
+				"onboarding-trial",
+				quickStartFixturePage({ ...fixtureOf("plan", "none", false), trial: "starting" }),
+				{ ...PROPS, hasPlan: false, isPlanActive: false },
+			)
 		case "plan":
 			return labMount("onboarding-plan", quickStartFixturePage(fixtureOf("plan", "none", false)), {
 				...PROPS,

@@ -1,8 +1,9 @@
 /** `/quick-start`'s Model, messages and the requests that answer them (progress, region, the step flow). */
 import { Command, type Query, UiSchema } from "effect/ui"
-import { ChooseOrganizationRegionRequest } from "@maple/domain/http"
+import { TRIAL_PLAN_ID } from "@maple/domain/billing"
+import { AttachRequest, ChooseOrganizationRegionRequest } from "@maple/domain/http"
 import { MapleRegion } from "@maple/domain/organization-regions"
-import { Effect, Option, Schema } from "effect"
+import { Duration, Effect, Option, Schema } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../model/onboarding-stack"
 import {
@@ -11,6 +12,7 @@ import {
 	StepIdSchema,
 	writeQuickStartState,
 } from "../model/quick-start-state"
+import { buildCheckoutSuccessUrl } from "../../../kit/billing/checkout-return"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { loadTeam, runTeamOperation } from "../model/quick-start-team"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
@@ -47,6 +49,10 @@ export type RegionChoice = typeof RegionChoice.Type
 export const SaveEntry = Schema.Literals(["Reading", "AwaitingPlan", "Entered"])
 export type SaveEntry = typeof SaveEntry.Type
 
+/** A new org's trial starts on its own: not asked for yet, being started, or left to the plan cards. */
+export const TrialStart = Schema.Literals(["Idle", "Starting", "Cards"])
+export type TrialStart = typeof TrialStart.Type
+
 export const Platform = Schema.Literals(STACK_PLATFORM_IDS)
 export const Language = Schema.Literals(STACK_LANGUAGE_IDS)
 
@@ -58,6 +64,15 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	LoadedQuickStartState: { state: QuickStartState },
 	/** The root's `hasPlan` arrived: a save that loaded before it is settled now. */
 	SettledPlan: { hasPlan: Schema.Boolean },
+	/** A new org without a plan is here: its no-card trial starts without a click. */
+	RequestedTrial: {},
+	StartedTrial: {},
+	/** The trial could not start on its own (no billing permission, already used): the cards take over. */
+	RefusedTrial: {},
+	/** The plan has not shown up in time: the cards take over. */
+	ElapsedTrialWait: {},
+	/** A step showed, for its funnel event. */
+	ViewedStep: { step: Schema.String },
 	ToggledLanguage: { language: Language },
 	ToggledPlatform: { platform: Platform },
 	ChangedLanguageQuery: { query: Schema.String },
@@ -138,6 +153,48 @@ export class SaveQuickStartState extends Command.Service<SaveQuickStartState>()(
 ) {
 	static readonly layer = this.toLayer(({ key, state }) =>
 		writeQuickStartState(key, state).pipe(Effect.as(QuickStartMessage.Completed())),
+	)
+}
+
+/** Attaches the no-card trial. An org already on it gets the same answer, so a second tab is safe. */
+export class StartTrial extends Command.Service<StartTrial>()("onboarding/StartTrial", {
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleInternalApiClient,
+			(client) => () =>
+				Effect.sync(() => buildCheckoutSuccessUrl(window.location.href)).pipe(
+					Effect.flatMap((successUrl) =>
+						client.billing.attach({
+							payload: new AttachRequest({ planId: TRIAL_PLAN_ID, successUrl }),
+						}),
+					),
+					Effect.match({
+						// A checkout link means a card is wanted after all: that stays the person's click.
+						onSuccess: (result) =>
+							result.paymentUrl == null
+								? QuickStartMessage.StartedTrial()
+								: QuickStartMessage.RefusedTrial(),
+						onFailure: () => QuickStartMessage.RefusedTrial(),
+					}),
+				),
+		),
+	)
+}
+
+/** How long the trial may take to start and reach the customer read. */
+export const WaitForTrial = Command.make("onboarding/WaitForTrial", {}, () =>
+	Effect.sleep(Duration.seconds(15)).pipe(Effect.as(QuickStartMessage.ElapsedTrialWait())),
+)
+
+/** A step's view, so the funnel shows where people stop and not only what they finish. */
+export class TrackStepViewed extends Command.Service<TrackStepViewed>()("onboarding/TrackStepViewed", {
+	args: { step: Schema.String },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(({ step }) =>
+		trackProduct("onboarding_step_viewed", { step }).pipe(Effect.as(QuickStartMessage.Completed())),
 	)
 }
 

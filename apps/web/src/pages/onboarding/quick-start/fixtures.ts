@@ -30,8 +30,10 @@ import {
 	SaveQuickStartState,
 	RefreshSetupKeys,
 	SendTestTrace,
+	StartTrial,
 	TrackMemberInvited,
 	TrackStepCompleted,
+	TrackStepViewed,
 	TrackConnectEvent,
 } from "./messages"
 import { QuickStartProps } from "./model"
@@ -48,6 +50,8 @@ export type QuickStartFixture = Readonly<{
 	present: ReadonlyArray<string>
 	connected: Readonly<Record<string, boolean>>
 	invitations: ReadonlyArray<string>
+	/** A new org's trial never answers, or is refused, so the plan cards take over. */
+	trial: "starting" | "refused"
 }>
 
 const PRESENT: SignalPresence = { status: "present", lastSeenMs: 1 }
@@ -66,6 +70,10 @@ const layersOf = (fixture: QuickStartFixture) =>
 		),
 		SaveQuickStartState.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		TrackStepCompleted.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		TrackStepViewed.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		StartTrial.toLayer(() =>
+			fixture.trial === "refused" ? Effect.succeed(QuickStartMessage.RefusedTrial()) : Effect.never,
+		),
 		TrackConnectEvent.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		PeekOAuthReturn.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		// The region is chosen, then the step stays saving: a real one reloads the org or leaves.

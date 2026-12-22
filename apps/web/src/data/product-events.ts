@@ -14,6 +14,9 @@
  */
 
 export type ProductEvent =
+	/** A quick-start step showed; `step` is `region`, `plan` (only when its cards do), `stack`, `connect`, `live` or `team`. */
+	| "onboarding_step_viewed"
+	/** A quick-start step was finished; `step` as in `onboarding_step_viewed`. */
 	| "onboarding_step_completed"
 	/** A step was left undone on purpose ("I'll do this later" on connect); `sent_test_trace` and `setup_tab` say what was tried. */
 	| "onboarding_step_deferred"
