@@ -242,7 +242,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 			status !== null
 				? ConnectedBody(h, status, data, inputs)
 				: statusFailure !== null
-					? ErrorState(h, { failure: statusFailure })
+					? ErrorState(h, { failure: statusFailure, onRetry: Msg.ClickedRetryStatus() })
 					: BandLoading(h)
 		return h.div.class("contents").children(
 			DashboardPage(
