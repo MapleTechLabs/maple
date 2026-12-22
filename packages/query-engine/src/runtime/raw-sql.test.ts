@@ -453,6 +453,23 @@ describe("$__timeFilter(Timestamp) on logs", () => {
 		}),
 	)
 
+	it.effect("drops the bounds when inlined copies of them would pass the size limit", () =>
+		Effect.gen(function* () {
+			const chained = (depth: number) => {
+				const ctes = Arr.makeBy(
+					depth,
+					(i) => `c${i + 1} AS (SELECT a.x FROM c${i} a JOIN c${i} b ON a.x = b.x)`,
+				)
+				return `WITH c0 AS (SELECT Body AS x FROM logs WHERE ${filter}), ${Arr.join(ctes, ", ")} SELECT * FROM c${depth}`
+			}
+			assert.include((yield* prepareOk(chained(4))).sql, pruned)
+			const { sql } = yield* prepareOk(chained(8))
+			assert.include(sql, plain)
+			assert.notInclude(sql, "TimestampTime")
+			assert.strictEqual((yield* prepareFail(chained(9))).code, "ResourceLimit")
+		}),
+	)
+
 	it.effect("keeps an alert window half-open", () =>
 		Effect.gen(function* () {
 			const { sql } = yield* prepareRawSql({
