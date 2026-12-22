@@ -5,6 +5,7 @@ import {
 	FunnelStep,
 	PathsAnchor,
 	PathsDirection,
+	PathsInclude,
 	RetentionInterval,
 	RetentionKeyBy,
 } from "@maple/query-model"
@@ -217,6 +218,10 @@ export const QueryPathsOutput = Schema.Struct({
 	depth: Schema.Number,
 	keyBy: FunnelKeyBy,
 	windowSeconds: Schema.Number,
+	branches: Schema.Number,
+	include: PathsInclude,
+	/** The names left out, so a follow-up call leaves them out too. */
+	exclude: Schema.optionalKey(StringList),
 	/** Everyone who reached the anchor in the window. */
 	total: Schema.Number,
 	/** Set when a session filter is used and the window starts before sessions are kept. */
@@ -321,6 +326,10 @@ export const ListProductEventsOutput = Schema.Struct({
 	kind: Schema.optionalKey(ProductEventKind),
 	/** Whether a kind or name filter narrowed the list. */
 	narrowed: Schema.Boolean,
+	/** The session filters as given, by parameter name, so a follow-up call keeps them. */
+	filters: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+	/** More names matched than the list shows. Absent from servers older than the field. */
+	truncated: Schema.optionalKey(Schema.Boolean),
 })
 
 /** The filters a list_agent_sessions call applied, echoed so a next page repeats them. */

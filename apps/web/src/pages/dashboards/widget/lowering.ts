@@ -18,9 +18,11 @@ import {
 	makeStaticDataSource,
 } from "@maple/widgets/dashboard"
 import { chartCategoryOf, fromPanelType, toPanelType } from "../model/kit/chart-registry"
+import { defaultGaugeMax } from "../kit/gauge"
 import { exemplarQueryOf } from "../kit/tile-overlays"
 import {
 	deriveDefaultWidgetTitle,
+	formulaLetters,
 	hasActiveGroupBy,
 	hiddenSeriesBaseNames,
 	inferDefaultUnitForQueries,
@@ -76,6 +78,8 @@ const toStatAggregate = (value: unknown): EditorState["statAggregate"] =>
 
 /** The table's row limit input caps at this many rows. */
 export const ROW_LIMIT_MAX = 1000
+/** The most groups one breakdown query returns. */
+export const GROUP_LIMIT_MAX = 100
 
 export const parseRowLimit = (raw: string): number | undefined => {
 	const parsed = parsePositiveNumber(raw)
@@ -147,6 +151,8 @@ export const toInitialState = (widget: Widget): EditorState => {
 				: isProductFunnel
 					? [resetQueryForDataSource(createQueryDraft(0), "product_events")]
 					: [standInQuery]
+	const formulas = panel === "list" ? [] : (loaded?.formulas ?? [])
+	const letters = Arr.map(queries, (query) => Str.toUpperCase(query.name))
 	return {
 		visualization: normalized.visualization,
 		title: widget.display.title ?? "",
@@ -156,9 +162,11 @@ export const toInitialState = (widget: Widget): EditorState => {
 		stacked: widget.display.stacked ?? false,
 		curveType: widget.display.curveType ?? "linear",
 		queries,
+		// A stored formula naming no query lost it before this edit.
+		removedLetters: Arr.difference(formulaLetters(formulas), letters),
 		keepsStoredSource: isStandIn && !isSql,
 		queryFixed: routeStandIn?.kind === "fixed",
-		formulas: panel === "list" ? [] : (loaded?.formulas ?? []),
+		formulas,
 		comparisonMode: comparison.mode === "previous_period" ? "previous_period" : "none",
 		includePercentChange: comparison.includePercentChange ?? true,
 		unit: widget.display.unit ?? inferDefaultUnitForQueries(loaded?.queries ?? []) ?? "number",
@@ -295,6 +303,8 @@ const tableOf = (state: EditorState): DataSource => {
 		return makeQueryDataSource({
 			resultShape: "breakdown",
 			queries: visible,
+			// The limit in the transform only trims what was read, so the read has to reach it.
+			defaultLimit: Num.min(limit ?? BREAKDOWN_TAIL_LIMIT, GROUP_LIMIT_MAX),
 			...Option.match(Option.fromUndefinedOr(limit), {
 				onNone: () => undefined,
 				onSome: (limit) => ({ transform: { limit } }),
@@ -528,14 +538,20 @@ const ownDisplayOf = (
 				unit: state.unit,
 				gauge: {
 					min: parseFiniteNumber(state.gaugeMin) ?? 0,
-					max: parseFiniteNumber(state.gaugeMax) ?? 100,
+					max: parseFiniteNumber(state.gaugeMax) ?? defaultGaugeMax(state.unit),
 				},
 				thresholds: thresholdsOf(state),
 			}
 		case "table":
-			return { columns: tableColumnsOf(state, units) }
+			// Columns stored with a source the edit leaves alone still describe its rows.
+			return {
+				columns:
+					(state.keepsStoredSource ? widget.display.columns : undefined) ??
+					tableColumnsOf(state, units),
+			}
 		case "heatmap":
 			return {
+				unit: state.unit,
 				heatmap: {
 					...(state.heatmapColorScale === null
 						? undefined
@@ -559,6 +575,7 @@ const ownDisplayOf = (
 		}
 		case "pie":
 		case "hbar":
+			return { unit: state.unit }
 		case "histogram":
 			return {}
 		default:

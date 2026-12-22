@@ -57,4 +57,15 @@ it("local services", async () => {
 			s.expect(Locator.text("No services yet")).toExist()
 		}),
 	)
+
+	// clearing the filters clears the search box with them
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened("q=checkout")
+			s.keepPending("catalog").keepPending("unfiltered")
+			s.expect(Locator.attr("id", "services-search")).toHaveValue("checkout")
+			s.props(servicesProps())
+			s.expect(Locator.attr("id", "services-search")).toHaveValue("")
+		}),
+	)
 })

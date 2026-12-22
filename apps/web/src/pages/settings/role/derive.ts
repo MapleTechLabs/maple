@@ -1,4 +1,5 @@
 /** What the role editor derives from its Model, props and reads: the drafts, the rules on ticking. */
+import type { CustomRoleResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -72,6 +73,10 @@ export const draftNamespaces = (draft: Draft): ReadonlyArray<string> =>
 
 const sameNamespaces = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
 	a.length === b.length && Arr.every(a, (namespace, index) => namespace === b[index])
+
+/** A failed save can store the role and miss some members: saving the same drafts again finishes it. */
+export const hasSaveToFinish = (ctx: Ctx): boolean =>
+	ctx.model.isSaveUnfinished && ctx.model.draft !== null && unsavedChanges(ctx) === 0
 
 /** Changes not saved yet: each permission added or removed, a new name, a new description and a new namespace limit. */
 export const unsavedChanges = (ctx: Ctx): number => {
@@ -194,6 +199,13 @@ export const savePayload = (draft: Draft): RoleDraft => ({
 	permissions: draft.permissions,
 	namespaces: draftNamespaces(draft),
 })
+
+/** Whether the listed role is what `submitted` asked for: that save was stored, whatever it answered. */
+export const isStoredAs = (role: CustomRoleResponse, submitted: RoleDraft): boolean =>
+	role.name === submitted.name &&
+	role.description === submitted.description &&
+	differs(tickedPermissions(role.permissions), submitted.permissions).length === 0 &&
+	sameNamespaces(Policy.normalizeNamespaces(role.namespaces ?? []), submitted.namespaces)
 
 /** Member is the usual baseline; the member role itself is compared with analyst. */
 export const compareKeyOf = (ctx: Pick<Ctx, "model" | "props">): string =>

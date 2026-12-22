@@ -35,6 +35,10 @@ let rt: EvalRuntime
 
 beforeAll(() => {
 	installFakeWarehouse([
+		{
+			match: (sql) => Str.includes("facetType")(sql),
+			rows: () => [{ name: "production", count: 12, facetType: "environment" }],
+		},
 		// Values first: a resource value read also counts the key rollup's rows to pick its scope.
 		{
 			match: (sql) => Str.includes("FROM attribute_values_hourly")(sql) && (rollupSql.push(sql), true),
@@ -156,6 +160,19 @@ describe("log pattern tools take environment and min_severity", () => {
 		expect(output.filters).toEqual({ environment: "production", minSeverity: "ERROR" })
 	})
 
+	it("mine_log_patterns points at the level of the pattern it found", async () => {
+		logRows = [{ ...logRow, severityText: "FATAL" }]
+		expect(markdown(await call("mine_log_patterns", {}))).toContain('severity="FATAL"')
+		logRows = [{ ...logRow, severityText: "Error" }]
+		expect(markdown(await call("mine_log_patterns", {}))).toContain('severity="ERROR"')
+		// One template logged at both levels, mostly FATAL: the hint still names ERROR.
+		logRows = Arr.map(["FATAL", "FATAL", "ERROR"], (severityText) => ({ ...logRow, severityText }))
+		const both = await call("mine_log_patterns", {})
+		const output = Schema.decodeUnknownSync(MineLogPatternsOutput)(both.structuredContent)
+		expect(Arr.map(output.patterns, (p) => p.severityCounts)).toEqual([{ FATAL: 2, ERROR: 1 }])
+		expect(markdown(both)).toContain('severity="ERROR"')
+	})
+
 	it("compare_log_patterns filters both samples and both counts by the severity floor", async () => {
 		await runToolDirect(rt, "compare_log_patterns", {
 			around_time: "2026-09-24 06:00:00",
@@ -191,6 +208,13 @@ describe("explore_attributes source=logs", () => {
 		expect(markdown(result)).toContain("search_logs attribute_filters=")
 	})
 
+	it("says when the listing stops at the limit", async () => {
+		const cut = markdown(await call("explore_attributes", { source: "logs", limit: 2 }))
+		expect(cut).toContain("Showing the 2 most frequent keys")
+		const whole = markdown(await call("explore_attributes", { source: "logs", limit: 3 }))
+		expect(whole).not.toContain("most frequent keys")
+	})
+
 	it("answers scope=resource with the log resource keys the rollup holds", async () => {
 		recordKeys = ["service.version", "k8s.namespace.name"]
 		const result = await call("explore_attributes", { source: "logs", scope: "resource" })
@@ -221,5 +245,13 @@ describe("explore_attributes source=logs", () => {
 		expect(output.scope).toBe("resource")
 		expect(output.values).toEqual([{ value: "payment.failed", count: 4 }])
 		expect(markdown(result)).toContain(String.raw`\"scope\":\"resource\"`)
+	})
+})
+
+describe("explore_attributes source=services", () => {
+	it("lists environments and commits even when a key is passed", async () => {
+		const result = await call("explore_attributes", { source: "services", key: "environment" })
+		expect(rollupSql).toHaveLength(0)
+		expect(markdown(result)).toContain("| production | 12 |")
 	})
 })

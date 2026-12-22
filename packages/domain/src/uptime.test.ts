@@ -173,13 +173,17 @@ describe("describeCertificateExpiry", () => {
 				describeCertificateExpiry(certificate(9), now),
 				describeCertificateExpiry(certificate(1), now),
 				describeCertificateExpiry(certificate(0.5), now),
+				describeCertificateExpiry(certificate(0.1), now),
+				describeCertificateExpiry(certificate(-0.9), now),
 				describeCertificateExpiry(certificate(-2), now),
 				describeCertificateExpiry(certificate(9, ""), now),
 			])
 			.toEqual([
 				"Certificate for api.example.com expires in 9 days (2026-11-24)",
 				"Certificate for api.example.com expires in 1 day (2026-11-16)",
-				"Certificate for api.example.com expires today (2026-11-16)",
+				"Certificate for api.example.com expires tomorrow (2026-11-16)",
+				"Certificate for api.example.com expires today (2026-11-15)",
+				"Certificate for api.example.com expired yesterday (2026-11-14)",
 				"Certificate for api.example.com expired 2 days ago (2026-11-13)",
 				"Certificate expires in 9 days (2026-11-24)",
 			])

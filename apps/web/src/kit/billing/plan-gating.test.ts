@@ -17,6 +17,7 @@ import {
 	getTrialNotice,
 	hasEndedNoCardTrial,
 	hasPaidPlan,
+	isCheckoutConfirmed,
 	getLegacyPlanInfo,
 	getPastDueSubscription,
 	getProfilesAccess,
@@ -496,6 +497,15 @@ describe("the no-card trial", () => {
 			expect.soft(paid({ planId: "trial" })).toBe(false)
 			expect.soft(paid({ planId: "bringyourowncloud", addOn: true })).toBe(true)
 			expect.soft(paid({ planId: "startup", status: "expired" })).toBe(false)
+		}
+		{
+			// a checkout for an add-on waits for the add-on, not the plan it is bought on top of
+			const startup = buildSubscription({ planId: "startup" })
+			const addOn = buildSubscription({ planId: "bringyourowncloud", addOn: true })
+			const before = buildCustomer([startup])
+			expect.soft(isCheckoutConfirmed(before, "bringyourowncloud")).toBe(false)
+			expect.soft(isCheckoutConfirmed(before, null)).toBe(true)
+			expect.soft(isCheckoutConfirmed(buildCustomer([startup, addOn]), "bringyourowncloud")).toBe(true)
 		}
 		{
 			// tells an ended trial from an ended subscription

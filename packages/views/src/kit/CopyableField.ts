@@ -44,7 +44,10 @@ export const CopyableField = <M>(h: Html.H<M>, options: CopyableFieldOptions<M>)
 			h.label.attrs({ class: copyableFieldLabelStyles, for: options.id }).children(options.label),
 		InputGroup(h).children(
 			InputGroupInput(h, { id: options.id, className: copyableFieldInputStyles })
-				.attr("readonly", "")
+				.attrs({
+					readonly: "",
+					"aria-label": options.label === undefined ? nonEmpty(options.copyLabel) : undefined,
+				})
 				.value(isHidden ? maskKey(options.value) : options.value),
 			InputGroupAddon(h, { align: "inline-end" }).children(
 				masked !== undefined &&

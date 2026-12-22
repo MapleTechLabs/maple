@@ -95,7 +95,7 @@ On **Settings → Integrations → Slack**, click **Disconnect** next to the wor
 - **"This needs the Manage integrations permission. Admin and Engineer have it. Ask an admin for access."** Ask an admin or engineer in your organization to install it.
 - **The bot does not reply.** Make sure you mentioned it, that it is in the channel (`/invite @Maple`) and that the workspace shows **Connected** in Maple.
 - **"Maple's agent can't be reached from here right now."** The assistant is temporarily unavailable. Try again later.
-- **The channel list for alerts is empty or asks you to reinstall.** The workspace was linked before the alert scopes were added. Click **Open Slack integration** and reinstall with **Add to Slack**.
+- **The channel list for alerts is empty or asks you to reinstall.** The workspace was linked before the alert scopes were added. Open **Settings → Integrations → Slack**, click **Add another workspace** and approve the same workspace again.
 
 ## Next steps
 

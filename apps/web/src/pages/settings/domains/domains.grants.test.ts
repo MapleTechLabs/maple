@@ -18,7 +18,7 @@ const ORG_KEEPER: ReadonlyArray<Policy.Permission> = [
 	"organization:manage",
 ]
 const PLAIN = new BillingCustomer({ id: "org_parity", subscriptions: [] })
-const ACME = { id: "org_parity", name: "Acme", hasImage: false, region: "us" as const }
+const ACME = { id: "org_parity", name: "Acme", hasImage: false, imageUrl: "", region: "us" as const }
 
 describe("/settings Domains grants", () => {
 	it("opens Verified domains and its Add domain only with `organization:manage`", async () => {

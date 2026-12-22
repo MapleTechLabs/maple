@@ -87,6 +87,7 @@ export class SecurityFindingOverdueService extends Context.Service<
 					windowMinutes: 0,
 					value: null,
 					sampleCount: null,
+					detail: `This ${finding.severity} finding was due on ${DateTime.formatIsoDateUtc(DateTime.makeUnsafe(dueAt))}`,
 					linkUrl: linkOf(baseUrl, finding),
 					// The due time is in the key, so a re-claimed notice sends the same body.
 					occurredAtMs: dueAt,

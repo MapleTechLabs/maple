@@ -13,6 +13,7 @@ import { nativeShellLab } from "../native-shell-lab"
 const ITEMS = [
 	"profile-loaded",
 	"profile-edited",
+	"profile-with-image",
 	"profile-delete-typed",
 	"password-loaded",
 	"password-mismatch",
@@ -20,6 +21,7 @@ const ITEMS = [
 	"emails-code",
 	"passkeys-list",
 	"passkeys-empty",
+	"passkeys-unsupported-list",
 	"connections-linked",
 	"sessions-list",
 	"sessions-failed",

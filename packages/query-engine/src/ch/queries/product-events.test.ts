@@ -128,7 +128,7 @@ it("productEventsFunnelBreakdownQuery", () => {
 		),
 		params,
 	)
-	expect.soft(oneLine(sql)).toContain("0 AS s4, s.Country AS dim FROM session_replays AS s")
+	expect.soft(oneLine(sql)).toContain("0 AS s4, session_replays.Country AS dim FROM session_replays")
 
 	// bounds the group limit
 	expect(() =>
@@ -236,7 +236,7 @@ it("funnel drop-off details", () => {
 		expect
 			.soft(sql)
 			.toContain(
-				"if((e.Kind IN ('navigation', 'screen') AND e.PagePath != ''), e.PagePath, e.EventName) AS name",
+				"if((product_events.Kind IN ('navigation', 'screen') AND product_events.PagePath != ''), product_events.PagePath, product_events.EventName) AS name",
 			)
 		expect.soft(sql).toContain("groupArray(tuple(next, count))), 1, 6) AS head")
 		expect.soft(sql).toContain("ORDER BY step ASC, count DESC, next ASC")

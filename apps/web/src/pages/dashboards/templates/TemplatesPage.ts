@@ -192,6 +192,7 @@ const view: Impl["view"] = (h, model) => {
 			searchDraft: model.searchDraft,
 			filter: model.filter,
 			selectedId: props.search.template,
+			grants: grantsOf(props, queries),
 		},
 		readiness,
 		metrics !== null,

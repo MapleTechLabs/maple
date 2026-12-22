@@ -11,8 +11,10 @@ import {
 	widgetCountLabel,
 } from "./data"
 import type { ReadinessFilter } from "./data"
+import { GatedControl } from "../../../kit/GatedControl"
 import { TemplatesMessage } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
+import type * as Policy from "@maple/domain/policy"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -38,6 +40,7 @@ export type ListInputs = Readonly<{
 	searchDraft: string
 	filter: ReadinessFilter
 	selectedId: string | undefined
+	grants: ReadonlyArray<Policy.Permission>
 }>
 
 const READINESS_OPTIONS = [
@@ -283,23 +286,31 @@ export const templateList = (
 									.attr("aria-hidden", "true"),
 							],
 		),
-		Pressable(h, {
-			className:
-				"flex shrink-0 items-center gap-2.5 border-t border-border bg-sidebar py-3 pr-4 pl-4 text-left hover:bg-surface-sunken active:bg-surface-sunken",
-		})
-			.on("click", Message.ClickedCreate({ templateId: BLANK_TEMPLATE_ID }))
-			.children(
-				HStack(h, {
-					align: "center",
-					justify: "center",
-					as: "span",
-					className: "size-5.5 shrink-0 rounded-sm border border-input border-dashed",
-				}).children(Icon(h, "PlusIcon", { size: 12, className: "text-muted-foreground" })),
-				HStack(h, { align: "baseline", shrink: true, as: "span", className: "grow gap-2" }).children(
-					Typography(h, { size: "sm", tone: "foreground" }).children("Blank dashboard"),
-					Typography(h, { size: "2xs", tone: "muted" }).children("start from nothing"),
+		GatedControl(h, inputs, "dashboards:edit", (isDisabled) =>
+			Pressable(h, {
+				isDisabled,
+				className:
+					"flex w-full shrink-0 items-center gap-2.5 border-t border-border bg-sidebar py-3 pr-4 pl-4 text-left hover:bg-surface-sunken active:bg-surface-sunken",
+			})
+				.on("click", Message.ClickedCreate({ templateId: BLANK_TEMPLATE_ID }))
+				.children(
+					HStack(h, {
+						align: "center",
+						justify: "center",
+						as: "span",
+						className: "size-5.5 shrink-0 rounded-sm border border-input border-dashed",
+					}).children(Icon(h, "PlusIcon", { size: 12, className: "text-muted-foreground" })),
+					HStack(h, {
+						align: "baseline",
+						shrink: true,
+						as: "span",
+						className: "grow gap-2",
+					}).children(
+						Typography(h, { size: "sm", tone: "foreground" }).children("Blank dashboard"),
+						Typography(h, { size: "2xs", tone: "muted" }).children("start from nothing"),
+					),
+					Icon(h, "ArrowRightIcon", { size: 14, className: "text-muted-foreground shrink-0" }),
 				),
-				Icon(h, "ArrowRightIcon", { size: 14, className: "text-muted-foreground shrink-0" }),
-			),
+		),
 	)
 }

@@ -35,6 +35,8 @@ const pathWithoutLocale = Astro.url.pathname
         {locales.map((locale) => (
             <a
                 href={getRelativeLocaleUrl(locale.code, pathWithoutLocale)}
+                hreflang={locale.code}
+                data-home={getRelativeLocaleUrl(locale.code, "/")}
                 class:list={[
                     "block px-3 py-1.5 text-xs",
                     locale.code === currentLocale
@@ -53,6 +55,13 @@ const pathWithoutLocale = Astro.url.pathname
         const trigger = switcher.querySelector("[data-switcher-trigger]");
         const menu = switcher.querySelector("[data-switcher-menu]");
         if (!trigger || !menu) return;
+
+        // A page with no translation redirects back to itself, so go to that language's home page.
+        menu.querySelectorAll<HTMLAnchorElement>("a[data-home]").forEach((link) => {
+            if (!document.querySelector(`head link[rel="alternate"][hreflang="${link.hreflang}"]`)) {
+                link.href = link.dataset.home ?? link.href;
+            }
+        });
 
         trigger.addEventListener("click", () => {
             menu.classList.toggle("hidden");

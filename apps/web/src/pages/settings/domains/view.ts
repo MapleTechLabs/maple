@@ -41,7 +41,7 @@ type H = Html.H<Msg>
 export type DomainsCtx = Readonly<{ model: DomainsTabModel; props: DomainsTabProps; queries: DomainsQueries }>
 
 export const DOMAINS_DESCRIPTION =
-	"Claim the email domains your team uses. Anyone who signs up with a verified domain can join without waiting for an invite."
+	"Claim the email domains your team uses, then choose for each whether people who sign up with it are invited automatically or wait for an invite."
 
 const ENROLLMENT_LABELS = {
 	automatic_invitation: "Invite automatically",

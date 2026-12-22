@@ -494,7 +494,12 @@ export const makeAlertFlowActions = (options: {
 		const timestamp = yield* now
 		yield* dbExecute((db) =>
 			db.transaction(
-				resolveForAlertIncident(db, { orgId, alertIncidentId: incidentId, at: timestamp }),
+				resolveForAlertIncident(db, {
+					orgId,
+					alertIncidentId: incidentId,
+					at: timestamp,
+					recovered: false,
+				}),
 			),
 		)
 	}, Effect.mapError(toFlowPersistenceError))

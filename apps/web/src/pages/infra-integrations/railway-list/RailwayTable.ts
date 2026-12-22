@@ -17,6 +17,7 @@ import { ColumnHead, DataTable, DataTableRowLink, SkeletonRows } from "../../../
 import { AvgPeak } from "../../../kit/InfraCells"
 import { MeterRows } from "../../../kit/InfraRowParts"
 import { RelativeTime } from "../../../kit/RelativeTime"
+import type { TimeSearch } from "../../../kit/time-controls"
 
 export type Clock = Readonly<{ nowMs: number; timeZone: string }>
 
@@ -109,7 +110,7 @@ const Row = <M>(h: Html.H<M>, view: RailwayRowView, inputs: RailwayTableInputs<M
 		hrefOf(
 			AppRoute.InfraRailwayService({
 				serviceId: view.serviceId,
-				search: { environmentId: view.environmentId },
+				search: { ...inputs.timeSearch, environmentId: view.environmentId },
 			}),
 		),
 	)
@@ -181,6 +182,8 @@ export type RailwayTableInputs<M> = Readonly<{
 	sort: Sort<SortKey>
 	clock: Clock
 	tooltip: TooltipParts
+	/** The list's own time params, carried to the page a row opens. */
+	timeSearch: TimeSearch
 	onSort: (key: SortKey) => M
 }>
 

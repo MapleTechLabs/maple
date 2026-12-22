@@ -41,6 +41,16 @@ describe("compilePipeQuery", () => {
 		})
 	})
 
+	it("reads one service's edges both ways, so the row limit is not spent on the rest of the org", () => {
+		const scoped = compilePipeQuery("service_dependencies", {
+			...baseParams(),
+			service_name: "cron",
+		})!.sql
+		expect.soft(scoped).toContain("SourceService = 'cron'")
+		expect.soft(scoped).toContain("TargetService = 'cron'")
+		expect.soft(compilePipeQuery("service_dependencies", baseParams())!.sql).not.toContain("'cron'")
+	})
+
 	describe("list_traces filter arrays", () => {
 		const bloom: WarehouseCapabilities = {
 			...baselineWarehouseCapabilities(),

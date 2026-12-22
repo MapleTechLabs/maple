@@ -16,6 +16,7 @@ export const ADA: AccountUser = {
 	lastName: "Lovelace",
 	fullName: "Ada Lovelace",
 	hasImage: false,
+	imageUrl: "",
 	primaryEmail: "ada@acme.test",
 	primaryEmailAddressId: "email_primary",
 	emails: [

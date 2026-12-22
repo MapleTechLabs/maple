@@ -186,6 +186,16 @@ export const WhereClauseEditor = (
 }
 
 /** A controlled text input that reports each keystroke. */
+/** What a screen reader calls each text field: the visible label is loose text beside it. */
+const TEXT_FIELD_LABELS = {
+	having: "Having",
+	legend: "Legend",
+	limit: "Limit",
+	orderBy: "Order by",
+	stepInterval: "Step interval in seconds",
+	whereClause: "Where",
+} satisfies Readonly<Record<QueryTextField, string>>
+
 export const TextInput = (
 	h: H,
 	options: Readonly<{
@@ -198,7 +208,11 @@ export const TextInput = (
 	}>,
 ) =>
 	Input(h, { id: options.id, className: options.className, type: options.type })
-		.attrs({ value: options.value, placeholder: options.placeholder })
+		.attrs({
+			value: options.value,
+			placeholder: options.placeholder,
+			"aria-label": TEXT_FIELD_LABELS[options.field],
+		})
 		.on("input", ({ value }) => Msg.ChangedText({ field: options.field, value }))
 
 export const AddOnToggles = (
@@ -245,6 +259,7 @@ const GroupBySelect = (h: H, props: QueryPanelProps) => {
 			h.div.class("flex-1 min-w-[140px]").children(
 				ComboboxChipsView(h, combobox, {
 					items,
+					ariaLabel: "Group by",
 					placeholder: selected.length === 0 ? "service.name" : "",
 					emptyText: "No fields match",
 					className: "text-xs font-mono",

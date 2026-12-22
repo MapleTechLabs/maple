@@ -281,6 +281,8 @@ export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme
 `otelsql` and `otelpgx` wrap `database/sql` and `pgx` and set the `db.*` attributes for you. For a driver without instrumentation, set them on a `Client` span:
 
 ```go
+import "go.opentelemetry.io/otel/trace"
+
 ctx, span := tracer.Start(ctx, "SELECT users",
 	trace.WithSpanKind(trace.SpanKindClient),
 	trace.WithAttributes(

@@ -4,7 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { hasPaidPlan } from "../../../kit/billing/plan-gating"
+import { isCheckoutConfirmed } from "../../../kit/billing/plan-gating"
 import { parseCapInput, spendLimitFor, uncappedFeatures } from "./controls"
 import { RefreshCustomer, toast } from "../../../app-requests"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
@@ -331,12 +331,12 @@ const initWith =
 
 const subscriptions: Impl["subscriptions"] = ($) => {
 	const customer = valueOf($.queries.customer)
-	// The customer now carries a paid plan (the trial is not one): the wait is over.
+	// The customer now carries what was bought (a trial is not a paid plan): the wait is over.
 	const isConfirmed =
 		$.model.checkoutReturn === "Confirming" &&
 		customer !== null &&
 		!isPending($.queries.customer) &&
-		hasPaidPlan(customer)
+		isCheckoutConfirmed(customer, $.props.returningPlanId)
 	return [
 		isConfirmed &&
 			Subscription.make("checkout-confirmed", true, () =>

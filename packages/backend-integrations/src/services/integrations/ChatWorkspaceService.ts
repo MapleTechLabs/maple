@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import {
 	ChatConnectorId,
 	ChatIdentityId,
@@ -23,6 +23,7 @@ import {
 	type ChatWorkspaceSettings,
 } from "@maple/chat-platform"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -123,8 +124,19 @@ export interface ChatUninstallAllResult {
 	readonly unlinkFailures: number
 }
 
-/** The row id is a UUID we mint, so the brand is a decode that cannot fail. */
-const newWorkspaceId = () => Schema.decodeSync(ChatWorkspaceId)(randomUUID())
+/**
+ * The same workspace linked again by the same org gets the same id, so the alert destinations that
+ * hold it work again. Hashed into UUIDv5 shape, so the brand is a decode that cannot fail.
+ */
+const workspaceIdOf = (orgId: OrgId, connector: ChatConnectorId, externalWorkspaceId: string) => {
+	const hex = createHash("sha256")
+		.update(Arr.join(["chat-workspace", orgId, connector, externalWorkspaceId], "\n"))
+		.digest("hex")
+	const part = (from: number, to: number) => Str.slice(from, to)(hex)
+	return Schema.decodeSync(ChatWorkspaceId)(
+		`${part(0, 8)}-${part(8, 12)}-5${part(13, 16)}-8${part(17, 20)}-${part(20, 32)}`,
+	)
+}
 
 /** Same for the identity row. */
 const newChatIdentityId = () => Schema.decodeSync(ChatIdentityId)(randomUUID())
@@ -499,7 +511,7 @@ const make: Effect.Effect<
 			db.run(
 				PG.insertInto(ChatWorkspaces)
 					.values({
-						id: newWorkspaceId(),
+						id: workspaceIdOf(orgId, connectorId, installed.externalWorkspaceId),
 						orgId,
 						connector: connectorId,
 						externalWorkspaceId: installed.externalWorkspaceId,
@@ -791,13 +803,25 @@ const make: Effect.Effect<
 		return outcome
 	})
 
-	/** Revokes at the platform, then drops the row whatever the platform answered. */
+	/**
+	 * Revokes at the platform, then drops the row whatever the platform answered. A re-install that
+	 * landed meanwhile stays: its row is new, or holds the credential the platform just issued.
+	 */
 	const unlinkRow = Effect.fn("ChatWorkspaceService.unlinkRow")(function* (row: ChatWorkspaceRow) {
 		const revoke = yield* revokeAtPlatform(row)
 		const deleted = yield* dbExecute((db) =>
 			db.run(
 				PG.deleteFrom(ChatWorkspaces)
-					.where(($) => [$.id.eq(row.id), $.orgId.eq(row.orgId)])
+					.where(($) => [
+						$.id.eq(row.id),
+						$.orgId.eq(row.orgId),
+						// The row was read to the millisecond; the column can hold a finer time.
+						$.createdAt.gte(row.createdAt),
+						$.createdAt.lt(Num.increment(row.createdAt)),
+						row.credentialsIv === null
+							? $.credentialsIv.isNull()
+							: $.credentialsIv.eq(row.credentialsIv),
+					])
 					.returning("id"),
 			),
 		)

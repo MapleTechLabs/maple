@@ -31,6 +31,7 @@ import {
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"
+import type { TimeSearch } from "../../../kit/time-controls"
 
 // The server caps the list at 500 rows, so the row area scrolls rather than growing the page.
 // Capped: a short zone name on a wide page otherwise opens a gulf before its numbers.
@@ -178,6 +179,7 @@ type RowOptions<M> = Readonly<{
 	accounts: ReadonlyMap<string, string> | undefined
 	showLatency: boolean
 	spark: SparkContext
+	timeSearch: TimeSearch
 	onSpark: () => M
 }>
 
@@ -187,7 +189,10 @@ const ZoneRowView = <M>(h: Html.H<M>, zone: ZoneRow, options: RowOptions<M>) => 
 		zone.visits > 0 ? `${formatNumber(zone.visits)} visits` : "",
 		rated ? "" : "too few requests to rate",
 	])
-	return DataTableRowLink(h, hrefOf(AppRoute.InfraCloudflareZone({ zoneName: zone.zoneName, search: {} })))
+	return DataTableRowLink(
+		h,
+		hrefOf(AppRoute.InfraCloudflareZone({ zoneName: zone.zoneName, search: options.timeSearch })),
+	)
 		.key(zone.serviceName)
 		.children(
 			h.div.class(cn(NAME, "space-y-0.5")).children(
@@ -261,6 +266,8 @@ export type ZoneTableOptions<M> = Readonly<{
 	onSort: (key: ZoneSortKey) => M
 	emptyMessage: string | undefined
 	spark: SparkContext
+	/** The list's own time params, carried to the page a row opens. */
+	timeSearch: TimeSearch
 	onSpark: () => M
 }>
 
@@ -280,6 +287,7 @@ export const ZoneTable = <M>(h: Html.H<M>, options: ZoneTableOptions<M>) => {
 						accounts: options.accounts,
 						showLatency,
 						spark: options.spark,
+						timeSearch: options.timeSearch,
 						onSpark: options.onSpark,
 					}),
 				),

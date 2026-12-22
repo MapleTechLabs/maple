@@ -21,7 +21,7 @@ import { ServiceDetailMessage as Message, type RetryTarget } from "./messages"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { Detail } from "./state"
 import type { Issue } from "./data"
-import { DEPLOYS_EXPANDED, DEPLOYS_RAIL } from "./state"
+import { DEPLOYS_EXPANDED, DEPLOYS_RAIL, serviceIssuesHref } from "./state"
 import { sectionCard } from "./panels"
 import { SeverityBadge } from "../../kit/IssueSeverity"
 import { firstLine, isResolvableSha } from "../../kit/commit-card"
@@ -97,14 +97,19 @@ const issueLine = (
 		),
 	})
 
-const issuesFrame = (h: H, isLimited: boolean, children: ReadonlyArray<View.Content<Message>>) =>
+const issuesFrame = (
+	h: H,
+	issuesHref: string,
+	isLimited: boolean,
+	children: ReadonlyArray<View.Content<Message>>,
+) =>
 	sectionCard(
 		h,
 		{
 			title: "Open issues",
 			action: HStack(h, { gap: "3" }).children(
 				isLimited ? [Typography(h, { size: "2xs", tone: "muted" }).children("Latest 90 days")] : [],
-				TextLink(h, { size: "xs", href: "/errors" }).children("View all →"),
+				TextLink(h, { size: "xs", href: issuesHref }).children("View all →"),
 			),
 		},
 		children,
@@ -126,20 +131,25 @@ export const issuesPanel = (
 	clock: Clock,
 	isLimited: boolean,
 	deploys: ReadonlyArray<DeployCheck>,
-) =>
-	AsyncData.match(model.issues, {
-		onIdle: () => issuesFrame(h, false, [SkeletonList(h, { rows: 4, className: "p-2" })]),
-		onLoading: () => issuesFrame(h, false, [SkeletonList(h, { rows: 4, className: "p-2" })]),
+) => {
+	const issuesHref = serviceIssuesHref(model.serviceName, model.search)
+	return AsyncData.match(model.issues, {
+		onIdle: () => issuesFrame(h, issuesHref, false, [SkeletonList(h, { rows: 4, className: "p-2" })]),
+		onLoading: () => issuesFrame(h, issuesHref, false, [SkeletonList(h, { rows: 4, className: "p-2" })]),
 		onFailure: (failure) =>
-			issuesFrame(h, false, [loadError(h, failure, "Couldn't load issues", "Issues")]),
+			issuesFrame(h, issuesHref, false, [loadError(h, failure, "Couldn't load issues", "Issues")]),
 		onStale: ({ error: failure }) =>
-			issuesFrame(h, false, [loadError(h, failure, "Couldn't load issues", "Issues")]),
-		onRefreshing: (issues) => issuesReady(h, issues, clock, isLimited, deploys, deployDataEndOf(model)),
-		onSuccess: (issues) => issuesReady(h, issues, clock, isLimited, deploys, deployDataEndOf(model)),
+			issuesFrame(h, issuesHref, false, [loadError(h, failure, "Couldn't load issues", "Issues")]),
+		onRefreshing: (issues) =>
+			issuesReady(h, issuesHref, issues, clock, isLimited, deploys, deployDataEndOf(model)),
+		onSuccess: (issues) =>
+			issuesReady(h, issuesHref, issues, clock, isLimited, deploys, deployDataEndOf(model)),
 	})
+}
 
 const issuesReady = (
 	h: H,
+	issuesHref: string,
 	issues: ReadonlyArray<Issue>,
 	clock: Clock,
 	isLimited: boolean,
@@ -147,7 +157,7 @@ const issuesReady = (
 	dataEndMs: number,
 ) => {
 	const hasSeverity = Arr.some(issues, (issue) => issue.severity !== null)
-	return issuesFrame(h, isLimited, [
+	return issuesFrame(h, issuesHref, isLimited, [
 		issues.length === 0
 			? EmptyMessage(h).children("No open issues for this service")
 			: h.div

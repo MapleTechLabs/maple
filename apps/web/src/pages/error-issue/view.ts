@@ -115,14 +115,16 @@ const MergedNotice = (h: H, view: IssueView, issue: Detail["issue"]) =>
 				Alert(h, { variant: "info", size: "sm", role: "status" }).children(
 					AlertTitle(h).children("Merged into another issue"),
 					AlertDescription(h).children(
-						"New occurrences of this error land on ",
-						TextLink(h, {
-							href: hrefOf(
-								AppRoute.ErrorIssue({ issueId: issue.mergedIntoIssueId, search: {} }),
-							),
-							tone: "primary",
-						}).children("the issue it was merged into"),
-						canTriage(view) ? ". Unmerge it to track it on its own again." : ".",
+						h.span.children(
+							"New occurrences of this error land on ",
+							TextLink(h, {
+								href: hrefOf(
+									AppRoute.ErrorIssue({ issueId: issue.mergedIntoIssueId, search: {} }),
+								),
+								tone: "primary",
+							}).children("the issue it was merged into"),
+							canTriage(view) ? ". Unmerge it to track it on its own again." : ".",
+						),
 					),
 					// Unmerging is triage: a viewer without it sees Unmerge locked with who can.
 					AlertAction(h).children(

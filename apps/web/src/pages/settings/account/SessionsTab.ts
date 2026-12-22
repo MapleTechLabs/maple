@@ -85,7 +85,12 @@ export class ListAccountSessions extends Query.Service<ListAccountSessions>()("m
 				user.getSessions(),
 			).pipe(
 				Effect.mapBoth({
-					onSuccess: (list) => Arr.map(list, toRow),
+					// Clerk keeps the list it read first, so a session signed out here stays in it as revoked.
+					onSuccess: (list) =>
+						Arr.map(
+							Arr.filter(list, (session) => session.status !== "revoked"),
+							toRow,
+						),
 					onFailure: (error) => error.message,
 				}),
 			)

@@ -349,11 +349,13 @@ export const UnpaidInvoicesNotice = (h: H, ctx: BillingCtx): ReadonlyArray<View.
 			Icon(h, "CircleWarningIcon"),
 			AlertTitle(h).children(title),
 			AlertDescription(h).children(
-				issued,
-				since,
-				manages
-					? ". Pay it with a card or bank transfer on the invoice page; it updates here once Stripe confirms the payment."
-					: `. A role with ${BILLING_LABEL} can pay it from this page.`,
+				h.span.children(
+					issued,
+					since,
+					manages
+						? ". Pay it with a card or bank transfer on the invoice page; it updates here once Stripe confirms the payment."
+						: `. A role with ${BILLING_LABEL} can pay it from this page.`,
+				),
 			),
 			AlertAction(h).children(
 				!manages

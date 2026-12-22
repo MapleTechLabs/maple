@@ -11,9 +11,10 @@ import { Input } from "@maple/views/kit/Input"
 import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, String as Str } from "effect"
-import { toSeriesFieldOptions } from "./drafts"
+import { defaultGaugeMax } from "../kit/gauge"
+import { hasActiveGroupBy, isVisibleQuery, toSeriesFieldOptions } from "./drafts"
 import type { EditorState } from "./editor-state"
-import { ROW_LIMIT_MAX, statValueFieldOf } from "./lowering"
+import { GROUP_LIMIT_MAX, ROW_LIMIT_MAX, statValueFieldOf } from "./lowering"
 import { ProductEdit } from "./product-edit"
 import { SQL_VALUE_FIELD, sqlValueFieldOf } from "./raw-sql"
 import { isPromqlSource, isSqlSource } from "./data"
@@ -102,7 +103,7 @@ const gaugeRange = (h: EditorH, state: EditorState) =>
 			),
 		]),
 		railSetting(h, "gauge-max", "Max", state.gaugeMax !== "", [
-			numberInput(h, "gauge-max", state.gaugeMax, "100", (value) =>
+			numberInput(h, "gauge-max", state.gaugeMax, String(defaultGaugeMax(state.unit)), (value) =>
 				Msg.ChangedGaugeBound({ bound: "max", value }),
 			),
 		]),
@@ -119,7 +120,11 @@ const rowLimit = (h: EditorH, state: EditorState) =>
 	railSetting(h, "row-limit", "Row limit", state.tableLimit !== "", [
 		numberInput(h, "row-limit", state.tableLimit, "50", (value) => Msg.ChangedTableLimit({ value }), {
 			min: "1",
-			max: String(ROW_LIMIT_MAX),
+			max: String(
+				Arr.some(Arr.filter(state.queries, isVisibleQuery), hasActiveGroupBy)
+					? GROUP_LIMIT_MAX
+					: ROW_LIMIT_MAX,
+			),
 		}),
 	])
 

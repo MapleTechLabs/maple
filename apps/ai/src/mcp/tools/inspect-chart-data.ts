@@ -319,6 +319,9 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 						onNone: () => undefined,
 						onSome: (variables) => ({ variables: stringifyJson(variables) }),
 					}),
+					...(output.timeRange.source === "override"
+						? { start_time: output.timeRange.startTime, end_time: output.timeRange.endTime }
+						: undefined),
 				},
 				"re-verify after fixing it with update_dashboard_widget",
 			)

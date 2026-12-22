@@ -9,7 +9,7 @@ import { optionsSourceOf } from "../model/kit/variables"
 import { AppRoute, hrefOf } from "../../../route"
 import { pickDashboardControlParams, variableValuesFromSearch } from "../../../route/dashboard-controls"
 import { Navigate } from "../../../app-requests"
-import { documentOf, type ViewDef, writeGateOf } from "./def"
+import { shownDocumentOf, type ViewDef, writeGateOf } from "./def"
 import { planContextOf, timeRangeOf, windowOf } from "./plan"
 
 type Impl = Parameters<typeof ViewDef.make>[0]
@@ -18,7 +18,7 @@ type $ = Parameters<Update["ReadClock"]>[0]
 
 /** The board's resolved variable values now. */
 const valuesOf = ($: $) => {
-	const document = documentOf($.model, $.queries)
+	const document = shownDocumentOf($.model, $.queries)
 	if (document === null) return {}
 	const isEditing = writeGateOf($.props, $.model, $.queries).isEditing
 	return planContextOf(
@@ -71,7 +71,7 @@ export const variableUpdate = {
 			result,
 		}: { readonly name: string; readonly result: Result.Result<ReadonlyArray<string>, WidgetFailure> },
 	) => {
-		const document = documentOf($.model, $.queries)
+		const document = shownDocumentOf($.model, $.queries)
 		const variable = Option.getOrUndefined(
 			Arr.findFirst(document?.variables ?? [], (candidate) => candidate.name === name),
 		)

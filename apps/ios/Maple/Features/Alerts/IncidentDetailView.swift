@@ -20,6 +20,8 @@ struct IncidentDetail {
 	var deliveries: [AlertDelivery]
 	/// Acknowledgements, pages and on-call gaps, oldest first.
 	var events: [AlertIncidentEvent]
+	/// A read behind the timeline failed, so its silence proves nothing.
+	var isTimelinePartial: Bool
 }
 
 /// The rule's evaluated signal: one value per evaluation bucket, each marked
@@ -109,6 +111,9 @@ final class IncidentDetailModel {
 			topIssue = await issuesTask.first
 		}
 
+		let deliveries = try? await deliveriesTask
+		let events = try? await eventsTask
+
 		return IncidentDetail(
 			incident: incident,
 			rule: rule,
@@ -120,8 +125,9 @@ final class IncidentDetailModel {
 			linkedIssue: await linkedIssueTask,
 			topIssue: topIssue,
 			failingOperations: failing,
-			deliveries: (try? await deliveriesTask) ?? [],
-			events: (try? await eventsTask) ?? []
+			deliveries: deliveries ?? [],
+			events: events ?? [],
+			isTimelinePartial: deliveries == nil || events == nil
 		)
 	}
 

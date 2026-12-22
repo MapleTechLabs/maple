@@ -39,6 +39,8 @@ export interface ResolveForAlertIncidentInput {
 	readonly orgId: OrgId
 	readonly alertIncidentId: AlertIncidentId
 	readonly at: number
+	/** A check read well again. False for a resolve by hand, an edited rule or an ended flow. */
+	readonly recovered: boolean
 }
 
 interface PageComponents {
@@ -282,6 +284,7 @@ const announceResolved = (
 	orgId: OrgId,
 	resolved: ReadonlyArray<{ readonly id: StatusPageIncidentId; readonly pageId: StatusPageId }>,
 	at: number,
+	recovered: boolean,
 ) =>
 	Effect.forEach(
 		resolved,
@@ -293,7 +296,9 @@ const announceResolved = (
 						orgId,
 						incidentId: incident.id,
 						status: "resolved",
-						body: "Automated checks are passing again. This incident has been resolved.",
+						body: recovered
+							? "Automated checks are passing again. This incident has been resolved."
+							: "This incident has been resolved.",
 						source: "auto",
 						createdBy: null,
 						overlayEntryId: null,
@@ -317,7 +322,7 @@ export const resolveForAlertIncident = (db: MapleDb, input: ResolveForAlertIncid
 				])
 				.returning(($) => ({ id: $.id, pageId: $.pageId })),
 		)
-		yield* announceResolved(db, input.orgId, resolved, input.at)
+		yield* announceResolved(db, input.orgId, resolved, input.at, input.recovered)
 		return resolved.length
 	})
 
@@ -409,7 +414,7 @@ export const repairOrphanedAutoIncidents = (db: MapleDb, at: number) =>
 							])
 							.returning(($) => ({ id: $.id, pageId: $.pageId })),
 					)
-					yield* announceResolved(db, orphan.orgId, resolved, at)
+					yield* announceResolved(db, orphan.orgId, resolved, at, false)
 					return resolved.length
 				}),
 			),

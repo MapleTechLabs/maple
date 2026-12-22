@@ -78,6 +78,8 @@ describe("emptyResultHints", () => {
 			assert.deepStrictEqual(called, ["services_facets"])
 			assert.lengthOf(hints, 1)
 			assert.include(hints[0] ?? "", 'Did you mean "traced-api"?')
+			// A service that only sends metrics may be there: say which signal was checked.
+			assert.include(hints[0] ?? "", "was not seen in this window's traces")
 		}),
 	)
 })

@@ -30,7 +30,7 @@ const localDecodeFailure = (): LoadFailure => ({
 
 /**
  * Classify a local query failure into a structured `LoadFailure`:
- * - `LocalQueryUnreachable`: retryable outage, enabling `ErrorState` auto-retry when `maple local` restarts
+ * - `LocalQueryUnreachable`: retryable outage, enabling `ErrorState` auto-retry when `maple start` restarts
  * - 400/422 `LocalQueryFailed`: `invalid_request_error` with `fix_request` recovery
  * - 5xx `LocalQueryFailed`: retryable outage
  * - `LocalQueryMalformedResponse` / decode failures: non-retryable decode error
@@ -42,7 +42,7 @@ export const localFailure = (error: unknown): LoadFailure => {
 			type: "api_error",
 			code: "local_server_unreachable",
 			title: "Maple Local is unreachable",
-			message: "Maple Local isn't responding. Check that `maple local` is running.",
+			message: "Maple Local isn't responding. Check that `maple start` is running.",
 			retryable: true,
 			recovery: "retry",
 		}

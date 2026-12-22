@@ -12,6 +12,7 @@ import {
 	AlertPersistenceError,
 	AlertSignalType,
 	EscalationConfidence,
+	EscalationDestinationOutcome,
 	IssueEscalationPolicyRule,
 	type AlertSeverity,
 	type IssueSeverity,
@@ -37,12 +38,14 @@ import {
 	Ref,
 	Schema,
 	Array as Arr,
+	String as Str,
 } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import { evaluateEscalationPolicy } from "@maple/backend-notifications/escalation-policy"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
+import { truncate } from "@maple/backend-notifications/alert-formatting"
 import {
 	NotificationDispatcher,
 	type NotificationRequest,
@@ -67,6 +70,15 @@ interface EscalationClaim {
 const decodePolicyRules = Schema.decodeUnknownOption(Schema.Array(IssueEscalationPolicyRule))
 const decodeSignalType = Schema.decodeUnknownOption(AlertSignalType)
 const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))
+const decodeTriage = Schema.decodeUnknownOption(Schema.Struct({ summary: Schema.NonEmptyString }))
+/** Fits a chat card's summary line; the issue page has the rest. */
+const DETAIL_LIMIT = 300
+/** A stored outcome; `skipped` marks a chat workspace whose alerts were off, so nothing was sent. */
+const StoredOutcome = Schema.Struct({
+	...EscalationDestinationOutcome.fields,
+	skipped: Schema.optionalKey(Schema.Boolean),
+})
+const decodeOutcomes = Schema.decodeUnknownOption(Schema.Array(StoredOutcome))
 const decodeConfidence = Schema.decodeUnknownOption(EscalationConfidence)
 
 const chatSeverityFor = (severity: IssueSeverity): AlertSeverity =>
@@ -173,16 +185,22 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 
 			// Lease claim: only a queued row with no live lease, at the attempts this tick read. A
 			// concurrent tick loses the CAS and skips; an expired lease (a claim that died) is fair game.
-			// A claim that died still spent its attempt, so an exhausted row fails instead.
+			// A claim that died still spent its attempt, so an exhausted row settles instead.
 			const exhausted = row.attempts >= MAX_ATTEMPTS
+			// Who an earlier attempt reached: a retry leaves them out and still counts them.
+			const reached = Arr.filter(
+				Option.getOrElse(decodeOutcomes(row.deliveryResultsJson), () => []),
+				(outcome) => outcome.status === "delivered" && outcome.skipped !== true,
+			)
+			const exhaustedStatus = reached.length > 0 ? ("sent" as const) : ("failed" as const)
 			const claimed = yield* dbExecute((db) =>
 				db.run(
 					PG.update(IssueEscalations)
 						.set(
 							exhausted
 								? {
-										status: "failed",
-										error: "max_attempts_exceeded",
+										status: exhaustedStatus,
+										error: exhaustedStatus === "sent" ? null : "max_attempts_exceeded",
 										processedAt: timestamp,
 									}
 								: { attempts: Num.increment(row.attempts), claimedAt: timestamp },
@@ -205,7 +223,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				return "contended" as const
 			}
 			if (exhausted) {
-				return "failed" as const
+				return exhaustedStatus
 			}
 			if (claimedAtRef !== undefined) {
 				yield* Ref.set(claimedAtRef, timestamp)
@@ -255,6 +273,11 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				"maple.escalation.destination_count": decision.destinationIds.length,
 			})
 			if (decision.outcome === "skip") {
+				// Nobody is left to ask, but an earlier attempt already reached someone.
+				if (reached.length > 0) {
+					const moved = yield* finalize(claim, ["queued"], "sent", timestamp)
+					return moved ? ("sent" as const) : ("contended" as const)
+				}
 				const moved = yield* finalize(claim, ["queued"], "skipped", timestamp, decision.skipReason)
 				return moved ? ("skipped" as const) : ("contended" as const)
 			}
@@ -281,6 +304,11 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			const { baseUrl } = yield* orgProduct.links(row.orgId)
 
 			const linkUrl = `${baseUrl}/errors/issues/${issue.id}`
+			const what = Option.match(decodeTriage(payload.triage), {
+				onNone: () => issue.exceptionMessage,
+				onSome: (triage) => triage.summary,
+			})
+			const where = issue.serviceName === "" ? "" : ` in ${issue.serviceName}`
 			const request: NotificationRequest = {
 				// Stable across retries (no attempt suffix) so any downstream
 				// consumer that dedupes on the key absorbs a re-send.
@@ -303,6 +331,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				windowMinutes: 0,
 				value: null,
 				sampleCount: null,
+				detail: truncate(`${Str.capitalize(row.severity)} severity${where}: ${what}`, DETAIL_LIMIT),
 				linkUrl,
 				occurredAtMs: row.createdAt,
 				escalation: {
@@ -345,10 +374,18 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			if (!flipped) {
 				return "contended" as const
 			}
-			const result = yield* dispatcher.dispatch(row.orgId, decision.destinationIds, request)
-			yield* finalize(claim, ["sent"], "sent", timestamp, undefined, result.destinations)
+			const remaining = Arr.filter(
+				decision.destinationIds,
+				(id) => !Arr.some(reached, (outcome) => outcome.destinationId === id),
+			)
+			const result = yield* dispatcher.dispatch(row.orgId, remaining, request)
+			yield* finalize(claim, ["sent"], "sent", timestamp, undefined, [
+				...reached,
+				...result.destinations,
+			])
+			const delivered = Num.sum(reached.length, result.delivered)
 
-			if (result.delivered > 0) {
+			if (result.failed === 0 && delivered > 0) {
 				return "sent" as const
 			}
 			if (result.failed === 0) {
@@ -357,12 +394,13 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				return "skipped" as const
 			}
 			if (claim.attempt >= MAX_ATTEMPTS) {
+				if (delivered > 0) return "sent" as const
 				yield* finalize(claim, ["sent"], "failed", timestamp, "delivery_failed")
 				return "failed" as const
 			}
-			// Genuine delivery failure (dispatch reported it, nothing was sent):
-			// surrender the early "sent" and requeue; next tick retries with the
-			// already-bumped attempts counter.
+			// Genuine delivery failure (dispatch reported it): surrender the early
+			// "sent" and requeue; next tick retries with the already-bumped attempts
+			// counter, for the destinations this one did not reach.
 			yield* finalize(claim, ["sent"], "queued", timestamp, "delivery_failed_will_retry")
 			return "retried" as const
 		})

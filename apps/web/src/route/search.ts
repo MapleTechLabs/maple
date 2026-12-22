@@ -321,6 +321,7 @@ const INGESTION_SETUP_TABS = ["install", "instrument", "agent"] as const
 
 const settingsSearchFields = {
 	checkout: Schema.optional(Schema.Literal("complete")),
+	checkout_plan: StringParam,
 	range: StringParam,
 	since: StringParam,
 	until: StringParam,

@@ -87,11 +87,10 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 					},
 				}
 			}
-			const errorPattern = output.patterns.find((p) =>
-				Arr.some(
-					Rec.keys(p.severityCounts),
-					(k) => Str.toUpperCase(k) === "ERROR" || Str.toUpperCase(k) === "FATAL",
-				),
+			const hasSeverity = (p: (typeof output.patterns)[number], severity: string) =>
+				Arr.some(Rec.keys(p.severityCounts), (k) => Str.toUpperCase(k) === severity)
+			const errorPattern = output.patterns.find(
+				(p) => hasSeverity(p, "ERROR") || hasSeverity(p, "FATAL"),
 			)
 			return {
 				title: `Log Patterns (${output.patterns.length} templates from ${formatNumber(output.totalSampled)} sampled logs)`,
@@ -117,7 +116,7 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 									{
 										// The filters it was mined under, narrowed to its service and to errors.
 										...logFilterArgs(output.filters),
-										severity: "ERROR",
+										severity: hasSeverity(errorPattern, "ERROR") ? "ERROR" : "FATAL",
 										min_severity: undefined,
 										service: topKey(errorPattern.serviceCounts),
 										start_time: output.timeRange.start,

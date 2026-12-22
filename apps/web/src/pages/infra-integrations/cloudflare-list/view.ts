@@ -4,6 +4,8 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { DocsLink } from "@maple/views/kit/DocsLink"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { Label } from "@maple/views/kit/Label"
@@ -12,6 +14,7 @@ import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { ZoneRow } from "../model/cloudflare/data"
 import type { CloudflareIngestPhase } from "../model/cloudflare/ingest-phase"
 import {
+	type CloudflareView,
 	CPU_HEAVY_P99_MS,
 	MIN_RATED_REQUESTS,
 	sortWorkersByAttention,
@@ -44,6 +47,7 @@ import { accountCounts, accountShares, type ListData, type ListScope } from "./d
 import { IngestBanner } from "./ingest"
 import { QueueTable, WorkerTable, WorkerTableLoading } from "./WorkerTables"
 import { type SparkContext, ZoneTable, ZoneTableLoading } from "./ZoneTable"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 
 const PLACEHOLDER = { zones: "Filter zones…", workers: "Filter Workers…" } as const
 
@@ -189,6 +193,8 @@ export type BodyInputs = Readonly<{
 	queueSort: Sort<QueueSortKey>
 	spark: SparkContext
 	waiting: Readonly<{ zones: boolean; workers: boolean; platform: boolean }>
+	/** Each view's read that failed with nothing loaded before. */
+	failures: Readonly<Record<CloudflareView, LoadFailure | null>>
 }>
 
 const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
@@ -223,6 +229,7 @@ const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
 			onSort: (key) => Msg.ClickedZoneSort({ key }),
 			emptyMessage: filtered.length === zones.length ? undefined : "No zones match these filters",
 			spark: inputs.spark,
+			timeSearch: pickTimeSearch(search),
 			onSpark: () => Msg.GotSparklineMessage(),
 		}),
 	)
@@ -273,28 +280,38 @@ const WorkersView = (h: H, inputs: BodyInputs, rows: ReadonlyArray<WorkerListRow
 			accounts: scope.showAccountColumn ? scope.accountNames : undefined,
 			emptyMessage:
 				filtered.length === 0 && rows.length > 0 ? "No Workers match these filters" : undefined,
+			timeSearch: pickTimeSearch(search),
 		}),
 	)
 }
 
+const LIST_FAILED = {
+	zones: "Couldn't load zones",
+	workers: "Couldn't load Workers",
+	queues: "Couldn't load queues",
+} as const
+
 /** Banner, accounts strip and the current view. */
 export const ListBody = (h: H, inputs: BodyInputs) => {
 	const { data, scope } = inputs
+	const failure = inputs.failures[scope.view]
 	const body =
-		scope.view === "zones"
-			? scope.zones === null
-				? ViewLoading(h, { ...inputs.search, view: "zones" })
-				: ZonesView(h, inputs, scope.zones)
-			: scope.view === "workers"
-				? scope.workerRows === null
-					? ViewLoading(h, { ...inputs.search, view: "workers" })
-					: WorkersView(h, inputs, scope.workerRows)
-				: QueueTable(h, {
-						queues: scope.queues ?? [],
-						sort: inputs.queueSort,
-						onSort: (key) => Msg.ClickedQueueSort({ key }),
-						isWaiting: inputs.waiting.platform,
-					})
+		failure !== null
+			? ErrorState(h, { failure, title: LIST_FAILED[scope.view], onRetry: Msg.ClickedRetryLists() })
+			: scope.view === "zones"
+				? scope.zones === null
+					? ViewLoading(h, { ...inputs.search, view: "zones" })
+					: ZonesView(h, inputs, scope.zones)
+				: scope.view === "workers"
+					? scope.workerRows === null
+						? ViewLoading(h, { ...inputs.search, view: "workers" })
+						: WorkersView(h, inputs, scope.workerRows)
+					: QueueTable(h, {
+							queues: scope.queues ?? [],
+							sort: inputs.queueSort,
+							onSort: (key) => Msg.ClickedQueueSort({ key }),
+							isWaiting: inputs.waiting.platform,
+						})
 	return h.div
 		.class("space-y-6")
 		.children(

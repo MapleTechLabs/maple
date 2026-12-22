@@ -755,7 +755,6 @@ Send a request to any Maple API endpoint as the signed-in user and print the res
 A response outside the `2xx` range exits with an error that names the status and the API's error message. Redirects are reported, not followed.
 
 ```bash
-maple get /v2/services
 maple get /v2/dashboards -d limit=5
 maple post /v2/dashboards -d name="Checkout" --include
 maple api delete /v2/dashboards/dash_…

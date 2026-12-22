@@ -27,7 +27,7 @@ const MEMBER = Policy.grantsOf(["org:member"])
 const ANALYST = Policy.grantsOf(["org:analyst"])
 /** A custom role holding `members:manage` and little else: the permission opens the controls, not the role. */
 const PEOPLE_OPS: ReadonlyArray<Policy.Permission> = [...ANALYST, "members:manage"]
-const ACME = { id: "org_parity", name: "Acme", hasImage: false, region: "us" as const }
+const ACME = { id: "org_parity", name: "Acme", hasImage: false, imageUrl: "", region: "us" as const }
 const PLAIN = new BillingCustomer({ id: "org_parity", subscriptions: [] })
 const PAGE_MODEL = SETTINGS_PAGE_ENTRY
 

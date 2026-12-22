@@ -12,7 +12,15 @@ import { describe, expect, it } from "vitest"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import type { ErrorsSearch } from "../../route/search"
 
-import { busiestMatches, listKeyOf, listQueryOf, PAGE_LIMIT, RANK_LOOKUP_LIMIT, sortOf } from "./hub-data"
+import {
+	busiestMatches,
+	listKeyOf,
+	listQueryOf,
+	PAGE_LIMIT,
+	RANK_LOOKUP_LIMIT,
+	sortOf,
+	warehouseFiltersOf,
+} from "./hub-data"
 import {
 	HUB_INVESTIGATIONS,
 	HUB_NOW,
@@ -311,4 +319,12 @@ describe("bulk merge", () => {
 		expect(canMergeSelection([signal("error"), signal("integration")])).toBe(false)
 		expect(canMergeSelection([signal("error"), signal("error", "2026-01-01T00:00:00.000Z")])).toBe(false)
 	})
+})
+
+it("the unknown environment asks for the events that name none", () => {
+	expect(listQueryOf({ env: "unknown" }).deployment_environment).toBe("")
+	expect(warehouseFiltersOf(HUB_ORG, { env: "unknown" }, HUB_WINDOW).deploymentEnvs).toEqual([""])
+	expect(listQueryOf({ env: "production" }).deployment_environment).toBe("production")
+	expect(listQueryOf({})).not.toHaveProperty("deployment_environment")
+	expect(warehouseFiltersOf(HUB_ORG, {}, HUB_WINDOW).deploymentEnvs).toBeUndefined()
 })

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import * as Predicate from "effect/Predicate"
 import { warehouseQueries } from "@maple/domain"
 import {
+	aliasedAndBareReads,
 	collectQueryCatalog,
 	mergeQueryCatalogs,
 	pipeFixtures,
@@ -120,6 +121,14 @@ describe("sql catalog", () => {
 				unsplicedTwoTierQueries(entries),
 				"these queries read a rollup AND a raw table but compute their own boundary — " +
 					"use `utcInteriorConditions` / `edgeCondition` from ch/queries/rollup-splice",
+			)
+			.toEqual([])
+
+		// reads no table both under an alias and bare
+		expect
+			.soft(
+				aliasedAndBareReads(entries),
+				"the managed warehouse refuses these: read the table under its own name, or alias every read",
 			)
 			.toEqual([])
 

@@ -8,9 +8,9 @@ import {
 } from "@maple/query-client/query-builder"
 import { fromPanelType } from "../model/kit/chart-registry"
 import { switchDataSource } from "../../../kit/query-builder/change"
-import { inferDefaultUnitForQueries, type MetricUnits } from "./drafts"
+import { formulaLetters, inferDefaultUnitForQueries, type MetricUnits } from "./drafts"
 import type { EditorState, QueryDraft } from "./editor-state"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 export const updateQuery = (
 	state: EditorState,
@@ -55,35 +55,63 @@ export const setDataSource = (
 		),
 	)
 
+/**
+ * The letter after the highest one in use, past any removed letter a formula still names. Past Z it
+ * is the first free letter, since a formula can only name A to Z.
+ */
+const nextQueryIndex = ({ queries, formulas, removedLetters }: EditorState): number => {
+	// A formula reads names in upper case, so a stored `a` takes the letter A.
+	const names: ReadonlyArray<string> = Arr.map(queries, (query) => Str.toUpperCase(query.name))
+	const first = Option.match(
+		Arr.findLastIndex(Arr.range(0, 25), (index) => names.includes(queryLabel(index))),
+		{
+			onNone: () => queries.length,
+			onSome: (highest) => Num.max(queries.length, Num.increment(highest)),
+		},
+	)
+	const reserved = Arr.intersection(removedLetters, formulaLetters(formulas))
+	const isFree = (index: number) =>
+		!names.includes(queryLabel(index)) && !reserved.includes(queryLabel(index))
+	const next = Option.getOrElse(
+		Arr.findFirst(Arr.range(first, Num.sum(first, reserved.length)), isFree),
+		() => first,
+	)
+	return next <= 25 ? next : Option.getOrElse(Arr.findFirst(Arr.range(0, 25), isFree), () => next)
+}
+
 /** A default draft under the next letter. */
 export const addQuery = (state: EditorState, id: string): EditorState => ({
 	...state,
-	queries: [...state.queries, { ...createQueryDraft(state.queries.length), id }],
+	queries: [...state.queries, { ...createQueryDraft(nextQueryIndex(state)), id }],
 })
 
-/** A copy appended, then every query relettered in order. */
+/** A copy appended under the next letter. */
 export const cloneQuery = (state: EditorState, sourceId: string, id: string): EditorState => {
 	const found = Arr.findFirst(state.queries, (query) => query.id === sourceId)
 	if (Option.isNone(found)) return state
 	const source = found.value
 	return {
 		...state,
-		queries: Arr.map([...state.queries, { ...source, id }], (query, index) => ({
-			...query,
-			name: queryLabel(index),
-		})),
+		queries: [...state.queries, { ...source, id, name: queryLabel(nextQueryIndex(state)) }],
 	}
 }
 
-/** The last query stays. */
+/** The last query stays. The others keep their letters: formulas name them. */
 export const removeQuery = (state: EditorState, queryId: string): EditorState =>
 	state.queries.length === 1
 		? state
 		: {
 				...state,
-				queries: Arr.map(
-					Arr.filter(state.queries, (query) => query.id !== queryId),
-					(query, index) => ({ ...query, name: queryLabel(index) }),
+				queries: Arr.filter(state.queries, (query) => query.id !== queryId),
+				removedLetters: Arr.union(
+					state.removedLetters,
+					Arr.intersection(
+						Arr.map(
+							Arr.filter(state.queries, (query) => query.id === queryId),
+							(query) => Str.toUpperCase(query.name),
+						),
+						formulaLetters(state.formulas),
+					),
 				),
 			}
 

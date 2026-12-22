@@ -479,7 +479,6 @@ const update: Update = {
 	ClickedSaveEntry: ($) => {
 		const draft = $.model.entryDraft
 		if (draft === null || isSavingEntry({ model: $.model, props: $.props }, draft.name)) return $.model
-		const fieldNotes = Rec.filter(draft.fieldNotes, (note) => Str.trim(note) !== "")
 		// The draft stays until the write lands, so a failure keeps the edits.
 		return curate(
 			$,
@@ -487,7 +486,8 @@ const update: Update = {
 			{
 				...notePatch(entryNamed($, draft.name), draft.note),
 				time_field: draft.timeField,
-				field_notes: fieldNotes,
+				// An emptied note is sent as "", which hides the source's own comment.
+				field_notes: Rec.map(draft.fieldNotes, Str.trim),
 			},
 			true,
 			{ entryError: null },
@@ -497,17 +497,21 @@ const update: Update = {
 		const key = savingKey(id, name)
 		const savingEntries = Arr.filter($.model.savingEntries, (saving) => saving !== key)
 		const isEditorSave = isOpenDetail($, id) && fromEditor && $.model.entryDraft?.name === name
-		return $.evolve(
+		const saved = $.evolve(
 			isEditorSave ? { savingEntries, entryDraft: null, entryError: null } : { savingEntries },
 		)
+		// Each save writes the catalog as it was at its click, so of several at once the last to land undoes the others.
+		return savingEntries.length === 0 ? saved.run(RefreshDataSources.make({ read: "catalog" })) : saved
 	},
 	FailedUpdateEntry: ($, { id, name, fromEditor, error }) => {
 		const key = savingKey(id, name)
 		const savingEntries = Arr.filter($.model.savingEntries, (saving) => saving !== key)
 		const isEditorSave = isOpenDetail($, id) && fromEditor && $.model.entryDraft?.name === name
-		return isEditorSave
+		const failed = isEditorSave
 			? $.evolve({ savingEntries, entryError: error })
 			: $.evolve({ savingEntries }).run(toast("error", `Couldn't update ${name}`, error.message))
+		// A save that landed while this one ran left the read to it.
+		return savingEntries.length === 0 ? failed.run(RefreshDataSources.make({ read: "catalog" })) : failed
 	},
 	ClickedDelete: ($) => $.evolve({ isDeleteOpen: true }),
 	ClosedDelete: ($) => ($.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false })),

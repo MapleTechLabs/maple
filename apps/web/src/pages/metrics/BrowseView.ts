@@ -360,10 +360,10 @@ export const MetricsTable = <M>(h: Html.H<M>, options: TableOptions<M>) => {
 						TableHeader(h).children(
 							TableRow(h).children(
 								TableHead(h, ["Metric name"], "w-[40%]"),
-								TableHead(h, ["Type"], TYPE_COLUMN),
-								TableHead(h, ["Service"], "w-32"),
-								TableHead(h, ["Points"], "w-24"),
-								TableHead(h, ["Last seen"], "w-24"),
+								TableHead(h, ["Type"], `${MD_CELL} ${TYPE_COLUMN}`),
+								TableHead(h, ["Service"], `${MD_CELL} w-32`),
+								TableHead(h, ["Points"], `${MD_CELL} w-24`),
+								TableHead(h, ["Last seen"], `${MD_CELL} w-24`),
 							),
 						),
 						TableBody(h).children(

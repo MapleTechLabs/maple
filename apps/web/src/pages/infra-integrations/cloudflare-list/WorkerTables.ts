@@ -31,6 +31,7 @@ import {
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"
+import type { TimeSearch } from "../../../kit/time-controls"
 
 // Workers: 600px of row at its shortest, 696 with CPU, 824 with the account. Queues: 640, 768 with
 // the size. Each lane shows once the page holds its row plus 56px of gutter and scrollbar.
@@ -58,6 +59,7 @@ const WorkerRowView = <M>(
 	h: Html.H<M>,
 	row: WorkerListRow,
 	accounts: ReadonlyMap<string, string> | undefined,
+	timeSearch: TimeSearch,
 ) => {
 	const health = workerHealth(row)
 	const invocationsOnly = row.requests > 0
@@ -68,6 +70,7 @@ const WorkerRowView = <M>(
 				scriptName: row.scriptName,
 				// A shared name is only one Worker once the account is pinned.
 				search: {
+					...timeSearch,
 					account: row.nameInOtherAccounts && row.accountId !== "" ? row.accountId : undefined,
 				},
 			}),
@@ -165,6 +168,8 @@ export const WorkerTable = <M>(
 		rows: ReadonlyArray<WorkerListRow>
 		accounts: ReadonlyMap<string, string> | undefined
 		emptyMessage: string | undefined
+		/** The list's own time params, carried to the page a row opens. */
+		timeSearch: TimeSearch
 	}>,
 ) =>
 	DataTable(
@@ -173,7 +178,7 @@ export const WorkerTable = <M>(
 		workerColumns(h, options.accounts !== undefined),
 		options.rows.length === 0
 			? [DataTableEmpty(h, [options.emptyMessage ?? "No Worker invocations in this window"])]
-			: Arr.map(options.rows, (row) => WorkerRowView(h, row, options.accounts)),
+			: Arr.map(options.rows, (row) => WorkerRowView(h, row, options.accounts, options.timeSearch)),
 	)
 
 const NumCell = <M>(h: Html.H<M>, value: string, hidden?: boolean) =>

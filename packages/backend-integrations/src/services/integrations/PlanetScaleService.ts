@@ -284,6 +284,24 @@ const parseTimestamp = (value: string | null | undefined): number | null => {
 	return Number.isNaN(parsed) ? null : parsed
 }
 
+/** What a finished deployment came to; `null` when it changed no schema. */
+const finishedDeploymentEvent = (state: string) => {
+	switch (state) {
+		case "error":
+		case "errored":
+		case "complete_error":
+			return "errored"
+		case "complete_revert":
+			return "reverted"
+		case "cancelled":
+		case "complete_cancel":
+		case "no_changes":
+			return null
+		default:
+			return "schema_applied"
+	}
+}
+
 /**
  * One deploy request → the timeline rows its timestamps prove happened.
  *
@@ -311,19 +329,13 @@ export const deployRequestTimelineRows = (
 	push("opened", parseTimestamp(request.created_at))
 	push("in_progress", parseTimestamp(request.deployment?.started_at))
 
-	const finishedAt = parseTimestamp(request.deployment?.finished_at)
-	if (finishedAt !== null) {
-		const deploymentState = request.deployment?.state ?? ""
-		push(
-			deploymentState === "error" || deploymentState === "errored" ? "errored" : "schema_applied",
-			finishedAt,
-		)
-	}
-
+	const outcome = finishedDeploymentEvent(request.deployment?.state ?? "")
+	if (outcome !== null) push(outcome, parseTimestamp(request.deployment?.finished_at))
 	const closedAt = parseTimestamp(request.closed_at)
-	if (closedAt !== null) {
-		push(request.state === "reverted" ? "reverted" : "closed", closedAt)
-	}
+	// Without a deployment that says when, closing is the only time a revert carries.
+	if (request.state === "reverted" && !Arr.some(rows, (row) => row.state === "reverted"))
+		push("reverted", closedAt)
+	else push("closed", closedAt)
 	return rows
 }
 

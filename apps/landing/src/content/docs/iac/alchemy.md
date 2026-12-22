@@ -239,9 +239,9 @@ The key needs these scopes, depending on which resources the stack declares. Som
 
 | Resource                                    | Scope                   | Needs an org admin's key |
 | ------------------------------------------- | ----------------------- | ------------------------ |
-| `Maple.IngestKeys` (used by `Telemetry`)    | `ingest_keys:read`      | Yes                      |
+| `Maple.IngestKeys` (used by `Telemetry`)    | `ingest_keys:read`      | No (engineer or admin)   |
 | `Maple.Dashboard`                           | `dashboards:write`      | No                       |
-| `Maple.AlertRule`, `Maple.AlertDestination` | `alerts:write`          | Yes                      |
+| `Maple.AlertRule`, `Maple.AlertDestination` | `alerts:write`          | No (engineer or admin)   |
 | `Maple.UptimeMonitor`                       | `uptime_monitors:write` | No                       |
 | `Maple.StatusPage`                          | `status_pages:write`    | No                       |
 | `Maple.SourceMaps`                          | `source_maps:write`     | No                       |

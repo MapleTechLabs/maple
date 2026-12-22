@@ -645,6 +645,17 @@ export const dependencyServiceHref = (serviceName: string, search: Search) =>
 		}),
 	)
 
+/** The error hub on this service, in the environment the open issues panel reads. */
+export const serviceIssuesHref = (serviceName: string, search: Search) => {
+	const environments = environmentsOf(search)
+	const environment = environments?.length === 1 ? environments[0] : undefined
+	return hrefOf(
+		AppRoute.Errors({
+			search: { service: serviceName, env: environment },
+		}),
+	)
+}
+
 /** "ingest · production · last 12 hours": what the drawer's numbers are scoped to. */
 export const scopeLabel = (serviceName: string, search: Search): string => {
 	const environments = environmentsOf(search)

@@ -4,7 +4,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatMetricValue } from "../lib/format-query-result"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
-import { doc } from "../lib/tool-doc"
+import { doc, windowArgs } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { topOperations } from "@maple/query-engine/observability"
 import { TracesMetric } from "@maple/domain/query-engine"
@@ -131,7 +131,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 					? [
 							doc.next(
 								"search_traces",
-								{ service: output.serviceName },
+								{ service: output.serviceName, ...windowArgs(output) },
 								"search for traces from this service",
 							),
 							doc.next("list_services", {}, "verify the service name"),
@@ -140,7 +140,11 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 							...Arr.map(output.operations.slice(0, 3), (op) =>
 								doc.next(
 									"search_traces",
-									{ service: output.serviceName, span_name: op.name },
+									{
+										service: output.serviceName,
+										span_name: op.name,
+										...windowArgs(output),
+									},
 									`find traces for ${op.name}`,
 								),
 							),
@@ -151,6 +155,14 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 									kind: "timeseries",
 									metric: output.metric,
 									service: output.serviceName,
+									environments: Option.getOrUndefined(
+										Option.map(
+											Option.fromUndefinedOr(output.environment),
+											(environment) => [environment],
+										),
+									),
+									start_time: output.timeRange.start,
+									end_time: output.timeRange.end,
 								},
 								"chart trend over time",
 							),

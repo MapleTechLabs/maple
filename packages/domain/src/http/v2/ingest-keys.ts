@@ -84,7 +84,7 @@ export class V2IngestKeysApiGroup extends HttpApiGroup.make("ingestKeys")
 					identifier: "getIngestKeys",
 					summary: "Retrieve ingest keys",
 					description:
-						"Returns your organization's ingest keys, creating them on first access. Requires an org-admin role and the `ingest_keys:read` scope.",
+						"Returns your organization's ingest keys, creating them on first access. Requires an org-admin or engineer role and the `ingest_keys:read` scope.",
 				}),
 			),
 	)
@@ -112,7 +112,7 @@ export class V2IngestKeysApiGroup extends HttpApiGroup.make("ingestKeys")
 				identifier: "rollPublicIngestKey",
 				summary: "Roll the public ingest key",
 				description:
-					"Replaces the public ingest key with a new one, **immediately invalidating the previous key** — telemetry senders still using it will be rejected. Requires an org-admin role and the `ingest_keys:write` scope.",
+					"Replaces the public ingest key with a new one, **immediately invalidating the previous key** — telemetry senders still using it will be rejected. Requires an org-admin or engineer role and the `ingest_keys:write` scope.",
 			}),
 		),
 	)
@@ -125,7 +125,7 @@ export class V2IngestKeysApiGroup extends HttpApiGroup.make("ingestKeys")
 				identifier: "rollPrivateIngestKey",
 				summary: "Roll the private ingest key",
 				description:
-					"Replaces the private ingest key with a new one, **immediately invalidating the previous key** — telemetry senders still using it will be rejected. Requires an org-admin role and the `ingest_keys:write` scope.",
+					"Replaces the private ingest key with a new one, **immediately invalidating the previous key** — telemetry senders still using it will be rejected. Requires an org-admin or engineer role and the `ingest_keys:write` scope.",
 			}),
 		),
 	)

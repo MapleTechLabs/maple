@@ -3,6 +3,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { AlertIncidents, AlertRuleStates, type AlertIncidentRow } from "@maple/db/tables"
 import { Array as Arr, Effect, Number as Num } from "effect"
+import { RULE_CHANGED_RESOLVE_DETAIL } from "@maple/backend-notifications/delivery/resolution-notes"
 import { closeSignalEpisodes } from "./alert-flow-routing"
 import {
 	clearedAcknowledgement,
@@ -181,7 +182,10 @@ const resolveAndQueue = Effect.fnUntraced(function* (
 				$.id.in_(...Arr.map(incidents, (incident) => incident.id)),
 			]),
 	)
-	const evaluation = makeSyntheticResolveEvaluation(normalized, "Auto-resolved: rule configuration changed")
+	const evaluation = {
+		...makeSyntheticResolveEvaluation(normalized, "Auto-resolved: rule configuration changed"),
+		resolutionNote: RULE_CHANGED_RESOLVE_DETAIL,
+	}
 	const items = Arr.map(incidents, (incident) => ({
 		incident,
 		evaluation,

@@ -91,6 +91,15 @@ export function hasPaidPlan(customer: Customer | null | undefined): boolean {
 	)
 }
 
+/** The customer carries what checkout sold: `planId`, or any paid plan when the return names none. */
+export function isCheckoutConfirmed(customer: Customer | null | undefined, planId: string | null): boolean {
+	if (planId === null) return hasPaidPlan(customer)
+	return (
+		isUsableCustomer(customer) &&
+		Arr.some(customer.subscriptions, (sub) => sub.status === "active" && sub.planId === planId)
+	)
+}
+
 /**
  * The lapsed subscription row, when Autumn kept one: the plan's name for the "ended" banner.
  * When several lapsed, the one that ended last wins. Null for an ended no-card trial, whose row

@@ -156,7 +156,7 @@ export class PlanetScaleMetricsService extends Context.Service<
 			).pipe(Effect.map((rows) => rows[0] ?? null))
 		}
 
-		/** Every ready branch of every live database, through the connection's branch filters. */
+		/** Every ready branch of every live database, through the connection's branch filters, production first. */
 		const branchesOf = Effect.fnUntraced(function* (
 			connection: PlanetScaleConnectionRow,
 			target: ScrapeTargetRow | null,
@@ -170,21 +170,29 @@ export class PlanetScaleMetricsService extends Context.Service<
 						.where(($) => [$.orgId.eq(connection.orgId), $.deletedAt.isNull()]),
 				),
 			)
-			return Arr.flatMap(databases, (row) =>
+			const ready = Arr.flatMap(databases, (row) =>
 				Arr.map(
 					Arr.filter(
 						row.branchesJson ?? [],
 						(branch) => branch.ready && branchPassesFilters(branch.name, filters),
 					),
-					(branch): ApiMetricBranch => ({
-						organization: connection.psOrganization,
-						database: row.name,
-						kind: row.kind,
-						branch: branch.name,
-						branchId: branch.id,
-						serviceName,
-					}),
+					(branch) => ({ row, branch }),
 				),
+			)
+			// Past the limit the list is cut, and that must not cost a production branch.
+			return Arr.map(
+				[
+					...Arr.filter(ready, ({ branch }) => branch.production),
+					...Arr.filter(ready, ({ branch }) => !branch.production),
+				],
+				({ row, branch }): ApiMetricBranch => ({
+					organization: connection.psOrganization,
+					database: row.name,
+					kind: row.kind,
+					branch: branch.name,
+					branchId: branch.id,
+					serviceName,
+				}),
 			)
 		})
 

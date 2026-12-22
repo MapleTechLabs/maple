@@ -173,6 +173,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 		ClickedQueueSort: ($, { key }) =>
 			$.evolve({ queueSort: nextSort($.model.queueSort, key, { stringKeys: ["queueName"] }) }),
 		ClickedRetryStatus: ($) => $.run(RefreshCloudflareIngest.make({})),
+		ClickedRetryLists: ($) => $.run(RefreshCloudflareInfra.make({})),
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
@@ -230,6 +231,11 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 			spark: {
 				theme: valueOf(queries.themeColors),
 				isChartReady: AsyncResult.isSuccess(queries.chartRuntime),
+			},
+			failures: {
+				zones: failureOf(queries.zones),
+				workers: failureOf(queries.workers),
+				queues: failureOf(queries.platform),
 			},
 			waiting: {
 				zones: isRefreshing(queries.zones),

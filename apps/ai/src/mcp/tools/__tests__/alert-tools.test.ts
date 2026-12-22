@@ -2,6 +2,7 @@
  * The alert tools through the registry: parameter vocabulary (aliases, enums, lists, JSON), the
  * typed output on `structuredContent`, the rendered text, and input errors naming the parameter.
  */
+import { olderPageEnd } from "../list-alert-checks"
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import {
@@ -768,6 +769,14 @@ describe("alert tools", () => {
 			expect(output.timeRange).toEqual({ start: "2026-09-24 00:00:00", end: "2026-09-24 12:00:00" })
 			expect(text(result)).toContain("Time range: 2026-09-24 00:00:00 to 2026-09-24 12:00:00")
 			expect(text(result)).toContain(`\`get_alert_rule rule_id="${RULE_ID}"\``)
+
+			// the older page keeps the rest of a second it was cut in, and still moves on
+			expect(olderPageEnd("2026-09-24T10:05:00.200Z", "2026-09-24T10:00:59.700Z")).toBe(
+				"2026-09-24 10:01:00",
+			)
+			expect(olderPageEnd("2026-09-24 10:00:59.900", "2026-09-24 10:00:59.700")).toBe(
+				"2026-09-24 10:00:59",
+			)
 
 			const bad = await run("list_alert_checks", { rule_id: "nope" })
 			expect(bad._tag === "Failure" && bad.failure._tag).toBe("@maple/mcp/errors/McpInvalidInputError")

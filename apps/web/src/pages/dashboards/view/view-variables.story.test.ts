@@ -104,6 +104,21 @@ describe("dashboard variables", () => {
 		))
 })
 
+describe("dashboard variables in a previewed version", () => {
+	it("a variable only the previewed version has gets its options", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered(boardOf([], []))
+				s.send(ViewMessage.PickedMoreAction({ value: "history" }))
+				s.loaded("versions", { rows: [], hasMore: false, listedAtMs: VIEW_NOW })
+				s.send(ViewMessage.ClickedVersion({ versionId: "0192a3b4-0000-7000-8000-000000000002" }))
+				s.loaded("versionSnapshot", boardOf([SERVICE], [THROUGHPUT]))
+				s.send(ViewMessage.ReadVariableOptions({ name: "service", result: Result.succeed(["api"]) }))
+				assert.strictEqual(s.model.variableOptions["service"]?.data._tag, "Success")
+			}),
+		))
+})
+
 describe("dashboard variables manager", () => {
 	const props = { id: "dashboard-variables-dialog", open: true, variables: [] }
 

@@ -1133,7 +1133,7 @@ export function webAnalyticsPageviewsTimeseriesQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsPageviewsTimeseriesOutput> {
 	const bucketSeconds = opts.bucketSeconds ?? 3600
 	return opts.useProductEvents
-		? from(Datasources.productEvents, "e")
+		? from(Datasources.productEvents)
 				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
 					e.SessionId.eq(v.sessionId),
 				)
@@ -1146,7 +1146,7 @@ export function webAnalyticsPageviewsTimeseriesQuery(
 				.groupBy("bucket")
 				.orderBy(["bucket", "asc"])
 				.format("JSON")
-		: from(Datasources.sessionEvents, "e")
+		: from(Datasources.sessionEvents)
 				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
 					e.SessionId.eq(v.sessionId),
 				)
@@ -1189,7 +1189,7 @@ export function webAnalyticsPagesQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsPagesOutput> {
 	const limit = opts.limit ?? 100
 	return opts.useProductEvents
-		? from(Datasources.productEvents, "e")
+		? from(Datasources.productEvents)
 				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
 					e.SessionId.eq(v.sessionId),
 				)
@@ -1204,7 +1204,7 @@ export function webAnalyticsPagesQuery(
 				.orderBy(["pageViews", "desc"])
 				.limit(limit)
 				.format("JSON")
-		: from(Datasources.sessionEvents, "e")
+		: from(Datasources.sessionEvents)
 				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
 					e.SessionId.eq(v.sessionId),
 				)

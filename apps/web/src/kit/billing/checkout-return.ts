@@ -14,6 +14,8 @@ const CHECKOUT_RETURN_PARAM = "checkout"
 
 const CHECKOUT_RETURN_VALUE = "complete"
 
+const CHECKOUT_PLAN_PARAM = "checkout_plan"
+
 /** How often the return page re-reads the customer while waiting on the sync. */
 export const CHECKOUT_CONFIRM_POLL_MS = 2_000
 
@@ -24,15 +26,21 @@ export const CHECKOUT_CONFIRM_POLL_MS = 2_000
  */
 export const CHECKOUT_CONFIRM_TIMEOUT_MS = 60_000
 
-/** The page the buyer is on, with the return marker added — Autumn's `success_url`. */
-export function buildCheckoutSuccessUrl(href: string): string {
+/**
+ * The page the buyer is on, with the return marker added: Autumn's `success_url`. `planId` names
+ * what was bought, for a buyer who already pays for something else.
+ */
+export function buildCheckoutSuccessUrl(href: string, planId?: string): string {
 	const url = new URL(href)
 	url.searchParams.set(CHECKOUT_RETURN_PARAM, CHECKOUT_RETURN_VALUE)
+	if (planId !== undefined) url.searchParams.set(CHECKOUT_PLAN_PARAM, planId)
 	return url.toString()
 }
 
 /** The route search without the return marker, for the `replace` that clears it. */
-export function withoutCheckoutReturn<T extends Record<string, unknown>>(search: T): Omit<T, "checkout"> {
-	const { [CHECKOUT_RETURN_PARAM]: _checkout, ...rest } = search
+export function withoutCheckoutReturn<T extends Record<string, unknown>>(
+	search: T,
+): Omit<T, "checkout" | "checkout_plan"> {
+	const { [CHECKOUT_RETURN_PARAM]: _checkout, [CHECKOUT_PLAN_PARAM]: _plan, ...rest } = search
 	return rest
 }

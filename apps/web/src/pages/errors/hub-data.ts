@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http/v2"
 import { encodeJson } from "@maple/views/data/request-key"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Number as Num, Array as Arr, Effect, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Order, Schema, String as Str } from "effect"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import type { TimeWindow } from "../../data/time-range"
 import { severityRank } from "../../kit/issue-severity"
@@ -90,13 +90,19 @@ export const viewOf = (search: Search): HubView => hubViewOf(search.view)
 export const sortOf = (search: Search): HubSort => search.sort ?? DEFAULT_HUB_SORT
 export const severityOf = (search: Search): SeverityFilter => search.severity ?? DEFAULT_SEVERITY_FILTER
 
+/** The environment as telemetry carries it: "unknown" stands for events that name none. */
+const environmentOf = (search: Search): Option.Option<string> =>
+	Option.map(Option.liftPredicate(search.env ?? "", Str.isNonEmpty), (env) =>
+		env === "unknown" ? "" : env,
+	)
+
 /** The sidebar's service and environment narrow the warehouse side too. */
 export const warehouseFiltersOf = (orgId: string, search: Search, window: TimeWindow) => ({
 	orgId,
 	startTime: window.startTime,
 	endTime: window.endTime,
 	services: search.service ? [search.service] : undefined,
-	deploymentEnvs: search.env ? [search.env] : undefined,
+	deploymentEnvs: Option.getOrUndefined(Option.map(environmentOf(search), Arr.of)),
 })
 
 /** Every param a filter the issues API applies itself. */
@@ -104,12 +110,16 @@ export const listQueryOf = (search: Search): ListQuery => {
 	const view = viewOf(search)
 	const sort = sortOf(search)
 	const severity = severityOf(search)
+	const environment = environmentOf(search)
 	return {
 		limit: PAGE_LIMIT,
 		sort: sort === "severity" ? "severity" : "last_seen",
 		...(severity !== "all" ? { severity } : undefined),
 		...(search.service ? { service_name: search.service } : undefined),
-		...(search.env ? { deployment_environment: search.env } : undefined),
+		...Option.match(environment, {
+			onNone: () => undefined,
+			onSome: (deployment_environment) => ({ deployment_environment }),
+		}),
 		...(search.kind ? { kind: search.kind } : undefined),
 		...(search.regressed === true
 			? { workflow_state: "regressed" as const }

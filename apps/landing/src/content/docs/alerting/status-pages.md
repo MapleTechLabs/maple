@@ -114,7 +114,7 @@ A component's status follows its monitor whether or not this setting is on.
 
 **Settings → Appearance** holds:
 
-- **Branding**: **Logo URL** (also the image when the page is shared), **Dark mode logo URL** and **Favicon URL**.
+- **Branding**: **Logo** (also the image when the page is shared), **Dark mode logo** and **Favicon**. Upload an image or link to one.
 - **Preset**: **Default**, **Maple**, **Mono**, **Cosmic Night** or **Vintage Paper**. Picking a preset also resets the font and corners to the ones it is designed around.
 - **Mode**: **Auto** follows each visitor's light or dark setting. **Light** or **Dark** forces one, and only then can you set your own **Background**, **Text**, **Card** and **Border** colors. **Accent** colors links and highlights in every mode.
 - **Corners**: **Square**, **Small**, **Medium** or **Large**.
@@ -126,7 +126,7 @@ It also holds **Show powered by Maple** and the links: **Website URL**, **Privac
 
 ## Private pages
 
-**Settings → Basic settings → Who can view** has three options. Changing it needs the admin role.
+**Settings → Basic settings → Who can view** has three options. Changing it needs the engineer or admin role.
 
 | Option                 | Who can read it                                                                                                                        |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -134,7 +134,7 @@ It also holds **Show powered by Maple** and the links: **Website URL**, **Privac
 | **Password-protected** | Visitors who enter the page password. No subscribe link, feeds need the password, and search engines leave it out.                     |
 | **Internal**           | Members of your organization, signed in to Maple. The page's address and custom domain answer not found; members read it inside Maple. |
 
-Set the password first, under **New password** and **Save password**: 8 to 256 characters. Visitors enter it once per browser and stay signed in for 30 days. Saving a new password signs every visitor out.
+Pick **Password-protected**, type a **Password** of 8 to 256 characters and save. Visitors enter it once per browser and stay signed in for 30 days. Saving a new password signs every visitor out.
 
 An internal page cannot have a custom domain, so remove the domain before switching to internal. An internal page has no public address, so the editor offers no break-glass token for it either.
 
@@ -231,7 +231,7 @@ In the [REST API](/docs/reference/api), pages live under `/v2/status_pages` (sco
 | `GET`, `PATCH`, `DELETE /v2/status_page_incidents/{id}`    | Read, edit or delete one                                                         |
 | `POST /v2/status_page_incidents/{id}/updates`              | Post an update; `resolved` or `completed` closes it                              |
 
-Writes to a page need the engineer role; the password and break-glass endpoints, and any change to `visibility`, need an admin. The custom domain is not part of the config document. To declare a page in code, use [`Maple.StatusPage`](/docs/iac/alchemy-resources#maplestatuspage) in Alchemy or [`maple_status_page`](/docs/iac/terraform-resources#maple_status_page) in Terraform; there is no Pulumi resource.
+Writes to a page, its password and its `visibility` need the engineer or admin role; the break-glass endpoints need an admin. The custom domain is not part of the config document. To declare a page in code, use [`Maple.StatusPage`](/docs/iac/alchemy-resources#maplestatuspage) in Alchemy or [`maple_status_page`](/docs/iac/terraform-resources#maple_status_page) in Terraform; there is no Pulumi resource.
 
 ## Limits
 

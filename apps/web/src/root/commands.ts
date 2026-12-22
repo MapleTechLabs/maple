@@ -4,7 +4,8 @@
  * every piece reads the app's resources and the page channels from the root's context.
  */
 import { Command, type Query } from "effect/ui"
-import { type BillingCustomer, DashboardWidgetSchema } from "@maple/domain/http"
+import type { BillingCustomer } from "@maple/domain/http"
+import type { IsoDateTimeString } from "@maple/primitives"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { isChunkLoadError } from "@maple/web-data/lib/chunk-reload"
 import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
@@ -13,7 +14,7 @@ import { clearRememberedBilling, saveRememberedBilling } from "../kit/billing/re
 import { identifySession } from "../data/analytics"
 import { OrgCollections } from "../data/collections/org-collections"
 import { IntegrationStatuses } from "../data/integration-statuses"
-import { errorMessageOf, mutateDashboard } from "../pages/dashboards/model/kit/store"
+import { type DocumentFields, errorMessageOf, mutateDashboard } from "../pages/dashboards/model/kit/store"
 import { saveSelectedPlanKnown } from "../pages/onboarding/model/plan-gate"
 import { clearSessionToken, MapleAuthApi, readSessionToken, saveSessionToken } from "../platform/auth-api"
 import { clearLastApiTrace, scopeLastApiTraceTo } from "../platform/last-api-trace"
@@ -25,6 +26,7 @@ import type { SessionTimeRange } from "../route/session-time-range"
 import type { NativePageEnvelope } from "../context"
 import type { IslandEvent } from "../outbox"
 import { signOutClearingSaved } from "../queries/persistence"
+import type { RootToastAction } from "../page-context"
 import type { AppRoute, RouteTag } from "../route"
 import { RootMessage } from "./model"
 import { entryFor, type LazyModule, type LazyPageEntry, PageChannels } from "./pages"
@@ -118,21 +120,40 @@ export const reconnectOrgCollections: RootEffect = completed(
 	Effect.flatMap(Effect.service(OrgCollections), (collections) => collections.recreate),
 )
 
-/** A dashboard toast's Undo: the removed widgets back on the board, wherever the user is now. */
+type RestoreAction = Extract<RootToastAction, { readonly _tag: "RestoreDashboardWidgets" }>
+
+/** The removed widgets back on the board, in their group when it was deleted with them. */
+export const withRestored = (
+	document: DocumentFields,
+	{ widgets, section }: Pick<RestoreAction, "widgets" | "section">,
+	nowIso: IsoDateTimeString,
+): DocumentFields => {
+	const missing = Arr.filter(widgets, (widget) => !Arr.some(document.widgets, (w) => w.id === widget.id))
+	if (missing.length === 0) return document
+	const sections = document.sections ?? []
+	return {
+		...document,
+		widgets: [...document.widgets, ...missing],
+		...(section !== undefined && !Arr.some(sections, (current) => current.id === section.group.id)
+			? {
+					sections: [
+						...Arr.take(sections, section.index),
+						section.group,
+						...Arr.drop(sections, section.index),
+					],
+				}
+			: undefined),
+		updatedAt: nowIso,
+	}
+}
+
+/** A dashboard toast's Undo, wherever the user is now. */
 export const restoreDashboardWidgets = (
-	orgId: string,
-	dashboardId: string,
-	widgets: ReadonlyArray<typeof DashboardWidgetSchema.Type>,
+	action: RestoreAction,
 ): Effect.Effect<string | null, never, RootServices> =>
-	mutateDashboard(orgId, dashboardId, (document, nowIso) => {
-		const missing = Arr.filter(
-			widgets,
-			(widget) => !Arr.some(document.widgets, (w) => w.id === widget.id),
-		)
-		return missing.length === 0
-			? document
-			: { ...document, widgets: [...document.widgets, ...missing], updatedAt: nowIso }
-	}).pipe(
+	mutateDashboard(action.orgId, action.dashboardId, (document, nowIso) =>
+		withRestored(document, action, nowIso),
+	).pipe(
 		Effect.as(null),
 		Effect.catch((error) => Effect.succeed(errorMessageOf(error))),
 	)

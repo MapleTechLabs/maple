@@ -11,6 +11,7 @@ import { BOARD, EDITOR, RESPONSES, VIEW_NOW } from "../view-states"
 import { boardOf } from "./def"
 import { viewFixtureProps } from "./fixtures"
 import { CompleteViewReloadSpin, ReadViewClock, ViewMessage } from "./messages"
+import { SaveBoardTimeRange } from "./writes"
 
 import { ViewPageNoDeps } from "./ViewPage"
 import { ViewTile, ViewTileEvents, ViewTileMessage, type ViewTileProps } from "./ViewTile"
@@ -170,6 +171,20 @@ describe("dashboard view: time range and refresh picks", () => {
 				scene.s.resolve(ReadViewClock, ViewMessage.ReadClock({ nowMs: VIEW_NOW }))
 				withSearch(scene, { range: "6h" })
 				scene.s.send(pickPreset("6h")).expectNone()
+			}),
+		))
+
+	it("a range picked while editing reads the clock again", () =>
+		run(
+			Effect.gen(function* () {
+				const { s } = yield* entered({ mode: "edit" })
+				s.send(pickPreset("30m")).expectExact(SaveBoardTimeRange, ReadViewClock)
+				assert.strictEqual(s.model.clockRead, "Navigation")
+				s.resolve(
+					SaveBoardTimeRange,
+					ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }),
+				)
+				s.resolve(ReadViewClock, ViewMessage.ReadClock({ nowMs: VIEW_NOW }))
 			}),
 		))
 })

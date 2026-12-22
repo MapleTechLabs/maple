@@ -1016,7 +1016,7 @@ export class V2PlanetScaleIntegrationsApiGroup extends HttpApiGroup.make("planet
 				identifier: "disconnectPlanetScaleIntegration",
 				summary: "Disconnect PlanetScale",
 				description:
-					"Removes the OAuth grant, the managed scrape target, and the stored metrics token. Polled inventory and recorded events are kept. Requires an org-admin or engineer role and the `integrations:write` scope.",
+					"Removes the OAuth grant, the managed scrape target, and the stored metrics token. The polled inventory is deleted and recorded events are kept. Requires an org-admin or engineer role and the `integrations:write` scope.",
 			}),
 		),
 	)

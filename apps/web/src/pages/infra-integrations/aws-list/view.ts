@@ -37,6 +37,7 @@ import type { InfraWindow } from "../../../queries/infra"
 import { failureOf, valueOf } from "../../infra/kit/results"
 import { type AwsListMessage, AwsListMessage as Msg, type AwsSearch, type H, activeKind } from "./def"
 import { AwsTable, AwsTableLoading, type TableContext } from "./AwsTable"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 
 const nameLabel = (kind: AwsInfraKindId) => AWS_INFRA_KINDS[kind].identity[0]?.[0] ?? "Resource"
 
@@ -94,7 +95,8 @@ const Band = (h: H, search: AwsSearch, kind: AwsInfraKindId, views: ReadonlyArra
 }
 
 const RegionButtons = (h: H, search: AwsSearch, regions: ReadonlyArray<string>) =>
-	regions.length < 2
+	// A region picked on another kind stays clearable here.
+	regions.length < 2 && search.region === undefined
 		? []
 		: Arr.map([undefined, ...regions], (region) =>
 				Button(h, { size: "sm", variant: search.region === region ? "secondary" : "outline" }, [
@@ -110,7 +112,7 @@ export type BodyReads = Readonly<{
 	traced: ReadonlyArray<TracedService> | null
 }>
 
-const tableContext = (reads: BodyReads): TableContext => {
+const tableContext = (reads: BodyReads, search: AwsSearch): TableContext => {
 	const window = reads.window?.window ?? null
 	const startMs = window === null ? 0 : toEpochMs(window.startTime)
 	const endMs = window === null ? 0 : toEpochMs(window.endTime)
@@ -126,6 +128,7 @@ const tableContext = (reads: BodyReads): TableContext => {
 					: Num.multiply(chartBucketSeconds(window.startTime, window.endTime), 1000),
 		},
 		windowMs: Num.subtract(endMs, startMs),
+		timeSearch: pickTimeSearch(search),
 	}
 }
 
@@ -154,7 +157,7 @@ const KindView = (h: H, search: AwsSearch, read: FleetRead, reads: BodyReads, is
 					nameLabel: nameLabel(read.kind),
 					views: shown,
 					allViews: views,
-					context: tableContext(reads),
+					context: tableContext(reads, search),
 					isWaiting,
 				}),
 	)

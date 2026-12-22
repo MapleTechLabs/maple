@@ -30,4 +30,12 @@ describe("withClone", () => {
 		expect(copy?.sectionId).toBeUndefined()
 		expect(copy?.layout.y).toBeGreaterThanOrEqual(4)
 	})
+
+	test("a copy keeps the tile's own time range", () => {
+		const timeRange = { type: "relative", value: "30m" } as const
+		const pinned = { ...board, widgets: Arr.map(board.widgets, (widget) => ({ ...widget, timeRange })) }
+		const cloned = withClone(pinned, "a", "copy", IsoDateTimeString.make("2026-10-01T00:00:00.000Z"))
+		const copy = Option.getOrUndefined(Arr.findFirst(cloned.widgets, (widget) => widget.id === "copy"))
+		expect(copy?.timeRange).toEqual(timeRange)
+	})
 })

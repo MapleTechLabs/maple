@@ -41,6 +41,8 @@ export const BillingTabProps = Schema.Struct({
 	timeZone: Schema.String,
 	/** Opened with `?checkout=complete`: back from Stripe, waiting on the Autumn sync. */
 	isReturning: Schema.Boolean,
+	/** The plan or add-on that checkout was for; `null` on a link that names none. */
+	returningPlanId: Schema.NullOr(Schema.String),
 })
 export type BillingTabProps = typeof BillingTabProps.Type
 

@@ -511,6 +511,24 @@ describe("ChatWorkspaceService", () => {
 		}),
 	)
 
+	it.effect("gives a workspace linked again its old id, so its alert destinations work again", () =>
+		Effect.gen(function* () {
+			const chat = yield* ChatWorkspaceService
+			const link = Effect.gen(function* () {
+				const { url } = yield* chat.beginInstall(ORG, USER, TEST_CONNECTOR, CALLBACK)
+				yield* chat.completeInstall(
+					TEST_CONNECTOR,
+					callback(stateFrom(url), "workspace-again", "Acme"),
+					ME,
+				)
+				return Option.getOrThrow(yield* chat.resolve(TEST_CONNECTOR, "workspace-again")).workspaceId
+			})
+			const first = yield* link
+			yield* chat.uninstall(ORG, first)
+			assert.strictEqual(yield* link, first)
+		}).pipe(Effect.provide(makeLayer(freshDb()))),
+	)
+
 	it.effect("scopes settings and unlink to the owning org", () =>
 		Effect.gen(function* () {
 			const testDb = freshDb()
@@ -566,6 +584,39 @@ describe("ChatWorkspaceService", () => {
 				Effect.provide(
 					makeLayer(testDb, { registry: [revokingConnector(calls)], environment: "production" }),
 				),
+			)
+		}),
+	)
+
+	it.effect("keeps a workspace that was linked again while its old install was revoked", () =>
+		Effect.gen(function* () {
+			const testDb = freshDb()
+			const calls: Array<ChatInstallRevocation> = []
+			const relinks = {
+				"a re-install over the row": "update chat_workspaces set credentials_iv = 'new-iv'",
+				"a new row": "update chat_workspaces set created_at = created_at + interval '1 second'",
+			}
+			yield* Effect.forEach(Rec.toEntries(relinks), ([name, sql], index) =>
+				Effect.gen(function* () {
+					const id = yield* insertWorkspace(
+						testDb,
+						`55555555-5555-4555-8555-55555555556${index}`,
+						ORG,
+						`workspace-relinked-${index}`,
+					)
+					const connector = revokingConnector(calls, () =>
+						Effect.promise(() => executeSql(testDb, `${sql} where id = $1`, [id])),
+					)
+					yield* Effect.gen(function* () {
+						const chat = yield* ChatWorkspaceService
+						yield* Effect.flip(chat.uninstall(ORG, id))
+						assert.strictEqual(yield* workspaceRows(testDb, ORG), index + 1, name)
+					}).pipe(
+						Effect.provide(
+							makeLayer(testDb, { registry: [connector], environment: "production" }),
+						),
+					)
+				}),
 			)
 		}),
 	)

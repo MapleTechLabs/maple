@@ -2,6 +2,7 @@
 import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { AuditActorType, AuditOutcome } from "@maple/domain/http"
+import { isAuditAccessAction } from "@maple/domain/audit-actions"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { Array as Arr, DateTime, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { readToday } from "../../../kit/custom-range"
@@ -124,6 +125,9 @@ const warehouseToIso = (value: string): string =>
 const toggled = (values: ReadonlyArray<string>, value: string) =>
 	values.includes(value) ? Arr.filter(values, (entry) => entry !== value) : [...values, value]
 
+/** The default view leaves reads and tool calls out, so an action among them needs the full one. */
+const kindShowing = (action: string) => (isAuditAccessAction(action) ? { kind: "all" as const } : undefined)
+
 const update: Update = {
 	ClickedRefresh: ($) => $.run(RefreshAuditLog.make({})),
 	// A failed Load more asks for that page again; a failed first page reads the list again.
@@ -143,7 +147,8 @@ const update: Update = {
 		$.run(navigate($, { ...filtersOf($), actorId: value === ANYONE ? undefined : value })),
 	PickedResourceType: ($, { value }) =>
 		$.run(navigate($, { ...filtersOf($), resourceType: orAny(value), action: undefined })),
-	PickedAction: ($, { value }) => $.run(navigate($, { ...filtersOf($), action: orAny(value) })),
+	PickedAction: ($, { value }) =>
+		$.run(navigate($, { ...filtersOf($), action: orAny(value), ...kindShowing(value) })),
 	PickedAffected: ($, { value }) => $.run(navigate($, { ...filtersOf($), affectedUserId: orAny(value) })),
 	ClickedKind: ($, { value }) =>
 		$.run(
@@ -160,7 +165,10 @@ const update: Update = {
 						...filtersOf($),
 						[lookup.key]: lookup.value,
 						// A looked-up action names its resource type; a stale one would hide it.
-						...(lookup.key === "action" && { resourceType: undefined }),
+						...(lookup.key === "action" && {
+							resourceType: undefined,
+							...kindShowing(lookup.value),
+						}),
 					}),
 				),
 		}),

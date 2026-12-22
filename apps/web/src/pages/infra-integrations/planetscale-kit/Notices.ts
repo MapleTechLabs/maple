@@ -76,16 +76,18 @@ export const InventoryNotice = <M>(
 					"The database and branch list may be out of date. Metrics are unaffected.",
 				)
 			: AlertDescription(h).children(
-					"The database and branch list may be out of date. Last refreshed",
-					" ",
-					options.lastInventoryAt === null
-						? "never"
-						: RelativeTime(h, {
-								value: options.lastInventoryAt,
-								nowMs: options.nowMs,
-								timeZone: options.timeZone,
-							}),
-					".",
+					h.span.children(
+						"The database and branch list may be out of date. Last refreshed",
+						" ",
+						options.lastInventoryAt === null
+							? "never"
+							: RelativeTime(h, {
+									value: options.lastInventoryAt,
+									nowMs: options.nowMs,
+									timeZone: options.timeZone,
+								}),
+						".",
+					),
 				),
 	)
 }

@@ -51,7 +51,7 @@ In CI, set `MAPLE_API_KEY` to a Maple API key with the **Source maps** write sco
       MAPLE_API_KEY: ${{ secrets.MAPLE_API_KEY }}
 ```
 
-The variable is `MAPLE_API_KEY`, not the `MAPLE_API_TOKEN` the Maple CLI reads.
+`MAPLE_API_TOKEN`, which the Maple CLI reads, works too when `MAPLE_API_KEY` is not set.
 
 Without a key, or without `service`, the plugin logs a warning and keeps the maps on disk, so a
 local build works with no setup. Add `.maple` to your `.gitignore`.
@@ -62,7 +62,7 @@ local build works with no setup. Add `.maple` to your `.gitignore`.
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `service`      | The `service.name` your app reports. Required to upload.                                                                          |
 | `release`      | The `service.version` your app reports, such as a commit SHA. Required with `matchBy: "release"`. There is no default.            |
-| `apiKey`       | The API key. Defaults to `MAPLE_API_KEY`.                                                                                         |
+| `apiKey`       | The API key. Defaults to `MAPLE_API_KEY`, then `MAPLE_API_TOKEN`.                                                                 |
 | `apiUrl`       | The Maple API base URL. Defaults to `MAPLE_API_URL`, then `https://api.maple.dev`.                                                |
 | `urlPrefix`    | The path the files are served under, prepended to each file path. Set `static/` when `dist/app.js` is served as `/static/app.js`. |
 | `matchBy`      | `"debugId"` (default) or `"release"`. See below.                                                                                  |
@@ -147,9 +147,9 @@ Point the browser SDK at the server. `import.meta.env.VITE_MAPLE_ENDPOINT` is se
 `vite dev`, so a build keeps sending to Maple's hosted ingest:
 
 ```typescript
-import { init } from "@maple-dev/browser"
+import { MapleBrowser } from "@maple-dev/browser"
 
-init({
+MapleBrowser.init({
 	serviceName: "web",
 	ingestKey: import.meta.env.VITE_MAPLE_INGEST_KEY,
 	endpoint: import.meta.env.VITE_MAPLE_ENDPOINT,

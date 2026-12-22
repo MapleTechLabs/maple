@@ -49,6 +49,8 @@ export const TimeRangePickerProps = Schema.Struct({
 	maxRangeSeconds: Schema.optional(Schema.Number),
 	/** Quick-select ranges shorter than this are not offered. */
 	minRangeSeconds: Schema.optional(Schema.Number),
+	/** False where only presets apply: no "Custom range…" (default true). */
+	hasCustomRange: Schema.optional(Schema.Boolean),
 	/** Opens at mount (Base UI's `defaultOpen`): read once. */
 	initialOpen: Schema.optional(Schema.Boolean),
 })
@@ -213,17 +215,24 @@ const PresetList = (h: H, props: TimeRangePickerProps) =>
 					)
 			}),
 		),
-		h.div.class("mx-3 mt-1 h-px bg-border-subtle"),
-		h.button
-			.attrs({
-				type: "button",
-				class: "mt-1 flex h-7 items-center gap-2 pl-3 pr-2 text-left text-xs text-foreground-soft outline-hidden hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
-			})
-			.on("click", TimeRangePickerMessage.ClickedCustomRange())
-			.children(
-				Icon(h, "CalendarIcon", { size: 12, className: "shrink-0 text-muted-foreground" }),
-				"Custom range…",
-			),
+		props.hasCustomRange === false
+			? []
+			: [
+					h.div.class("mx-3 mt-1 h-px bg-border-subtle"),
+					h.button
+						.attrs({
+							type: "button",
+							class: "mt-1 flex h-7 items-center gap-2 pl-3 pr-2 text-left text-xs text-foreground-soft outline-hidden hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+						})
+						.on("click", TimeRangePickerMessage.ClickedCustomRange())
+						.children(
+							Icon(h, "CalendarIcon", {
+								size: 12,
+								className: "shrink-0 text-muted-foreground",
+							}),
+							"Custom range…",
+						),
+				],
 	)
 
 const QuickSelect = (h: H, props: TimeRangePickerProps) =>

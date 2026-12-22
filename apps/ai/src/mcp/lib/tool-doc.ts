@@ -99,6 +99,16 @@ export const doc = {
 	}),
 }
 
+/** The window and environment a result covers, for a next call that has to look at the same data. */
+export const windowArgs = (output: {
+	readonly timeRange: { readonly start: string; readonly end: string }
+	readonly environment?: string
+}) => ({
+	environment: output.environment,
+	start_time: output.timeRange.start,
+	end_time: output.timeRange.end,
+})
+
 const formatArg = (value: ToolArgValue): string =>
 	typeof value === "string" || Arr.isArray(value) ? (stringifyJson(value) ?? String(value)) : String(value)
 

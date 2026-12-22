@@ -58,6 +58,9 @@ These permissions don't include Read telemetry:
 - Join the support channel
 - Post status page updates
 - View public ingest key
+- Read probe configuration
+- Report probe targets
+- Record deployments
 - Manage billing
 
 A role that holds only these can't see traces, logs, metrics or errors. That fits a role for billing or for posting status updates, and nothing else.

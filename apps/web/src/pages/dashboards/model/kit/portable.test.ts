@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest"
-import { isGrafanaDashboardJson, isPersesDashboardJson } from "./portable"
+import { Effect } from "effect"
+import { createPayload, isGrafanaDashboardJson, isPersesDashboardJson } from "./portable"
 
 const grafana = { title: "Node", schemaVersion: 39, panels: [{ type: "stat" }] }
 
@@ -13,4 +14,18 @@ describe("which importer a dashboard file goes to", () => {
 		expect(isGrafanaDashboardJson([grafana])).toBe(false)
 		expect(isPersesDashboardJson(grafana)).toBe(false)
 	})
+})
+
+test("an import or a duplicate keeps the groups and the refresh interval", async () => {
+	const sections = [{ id: "s1", title: "Latency", collapsed: false, tabs: [] }]
+	const payload = await Effect.runPromise(
+		createPayload({
+			name: "Checkout",
+			timeRange: { type: "relative", value: "6h" },
+			widgets: [],
+			sections,
+			refreshIntervalSeconds: 30,
+		}),
+	)
+	expect(payload).toMatchObject({ sections, refreshIntervalSeconds: 30 })
 })

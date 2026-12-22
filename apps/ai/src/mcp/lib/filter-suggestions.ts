@@ -82,6 +82,8 @@ export interface RequestedFilters {
 
 /** Values that exist in the window. A missing list means "unknown": no hint for it. */
 export interface KnownValues {
+	/** The signal `services` and `environments` were read from: a metrics-only service sends no traces. */
+	readonly signal?: "traces" | "logs"
 	readonly services?: ReadonlyArray<string>
 	/** False when `services` is a capped top-N, so absence from it proves nothing. */
 	readonly servicesComplete?: boolean
@@ -104,12 +106,13 @@ const hintFor = (
 	known: ReadonlyArray<string> | undefined,
 	complete: boolean,
 	whereToLook: string,
+	signal?: KnownValues["signal"],
 ): string | undefined => {
 	if (known === undefined || known.includes(value)) return undefined
 	const close = closestMatches(value, known)
-	if (close.length > 0)
-		return `${label} "${value}" was not seen in this window. Did you mean ${quoted(close)}?`
-	return complete ? `${label} "${value}" was not seen in this window; ${whereToLook}.` : undefined
+	const unseen = `${label} "${value}" was not seen in ${signal === undefined ? "this window" : `this window's ${signal}`}`
+	if (close.length > 0) return `${unseen}. Did you mean ${quoted(close)}?`
+	return complete ? `${unseen}; ${whereToLook}.` : undefined
 }
 
 /** One hint per requested filter value that does not exist in the window. */
@@ -126,6 +129,7 @@ export const missingFilterHints = (
 				known.services,
 				known.servicesComplete ?? true,
 				"list_services lists the services that reported",
+				known.signal,
 			),
 		)
 	}
@@ -137,6 +141,7 @@ export const missingFilterHints = (
 				known.environments,
 				known.environmentsComplete ?? true,
 				"explore_attributes source=services lists the environments",
+				known.signal,
 			),
 		)
 	}

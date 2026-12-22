@@ -141,6 +141,11 @@ export const resolveShareVariables = Effect.fn("ShareVariables.resolveShareVaria
 			return definition.includeAll !== true ? invalid(definition.name) : accept(true)
 		}
 
+		// The board's own fallback: its default, or the first live option. A default outside the
+		// current options still applies, as it does on the signed-in board.
+		const fallback = resolveDashboardVariableValue(definition, undefined, { options, loading: false })
+		if (value === fallback) return accept(false)
+
 		switch (definition.type) {
 			case "custom": {
 				if (!options.includes(value)) return invalid(definition.name)
@@ -165,11 +170,9 @@ export const resolveShareVariables = Effect.fn("ShareVariables.resolveShareVaria
 			}
 		}
 
-		// A value that would reshape a clause is refused unless it is the board's own
-		// fallback (its default, or the first live option): refusing that would blank the
-		// share, and the interpolator keeps the reference literal for it instead.
-		const fallback = resolveDashboardVariableValue(definition, undefined, { options, loading: false })
-		if (value !== fallback && !keepsBoardPredicates(whereClauseTemplates, definition.name, value)) {
+		// A value that would reshape a clause is refused. The fallback returned above: refusing it
+		// would blank the share, and the interpolator keeps the reference literal for it instead.
+		if (!keepsBoardPredicates(whereClauseTemplates, definition.name, value)) {
 			return invalid(definition.name)
 		}
 

@@ -148,7 +148,10 @@ export const make = Effect.gen(function* () {
 		body?: unknown,
 		raw?: { readonly bytes: Uint8Array; readonly contentType: string },
 	) => {
-		const canAutomaticallyRetry = method === "GET" || method === "DELETE"
+		// A 429 was refused before the API acted on it, so a write is safe to send again. After a 5xx it may
+		// already have been applied.
+		const canAutomaticallyRetry = (status: number) =>
+			method === "GET" || method === "DELETE" || status === 429
 		const execute: (attempt: number) => Effect.Effect<unknown, MapleError> = Effect.fn(
 			"MapleApi.requestAttempt",
 		)(function* (attempt: number) {
@@ -208,7 +211,7 @@ export const make = Effect.gen(function* () {
 				return yield* Effect.fail(error)
 			}).pipe(
 				Effect.catchIf(isMapleApiResponseError, (error) =>
-					canAutomaticallyRetry && error.error.retryable && attempt < 6
+					canAutomaticallyRetry(error.status) && error.error.retryable && attempt < 6
 						? retryDelay(error, attempt).pipe(
 								Effect.flatMap((delay) => Effect.sleep(delay)),
 								Effect.andThen(execute(Num.increment(attempt))),

@@ -54,7 +54,7 @@ import {
 	type KeyedMap,
 	type PartialColumns,
 } from "./infra-partials"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 const HOSTMETRIC_NAMES = [
 	"system.cpu.utilization",
@@ -899,8 +899,7 @@ export interface ListPodsOpts {
 	excludedJobs?: ReadonlyArray<string> | undefined
 	excludedEnvironments?: ReadonlyArray<string> | undefined
 	excludedComputeTypes?: ReadonlyArray<string> | undefined
-	// Single-value filters retained for backward compat with the workload detail
-	// page, which still narrows by a single workload owner.
+	// Single-value owner filters, for the workload detail page and the MCP pod list. Either works alone.
 	workloadKind?: WorkloadKind | undefined
 	workloadName?: string | undefined
 	/** Defaults to `saturation` — see PodSortKey. */
@@ -1105,6 +1104,30 @@ const POD_FACETS = [
 	attr: InfraResourceKey | null
 }>
 
+/** The pod's owner: a name without a kind matches any kind, a kind without a name matches all of that kind. */
+const podOwnerCondition = (series: InfraSeries, opts: ListPodsOpts): CH.Condition | undefined => {
+	const owner = (kind: WorkloadKind) => series.resource.get(workloadAttrKey(kind))
+	const kind = Option.fromUndefinedOr(opts.workloadKind)
+	return Option.getOrUndefined(
+		Option.match(Option.fromUndefinedOr(opts.workloadName), {
+			onNone: () => Option.map(kind, (kind) => owner(kind).neq("")),
+			onSome: (name) =>
+				Option.some(
+					Option.match(kind, {
+						onNone: () =>
+							CH.or(
+								owner("deployment").eq(name),
+								owner("statefulset").eq(name),
+								owner("daemonset").eq(name),
+								owner("job").eq(name),
+							),
+						onSome: (kind) => owner(kind).eq(name),
+					}),
+				),
+		}),
+	)
+}
+
 /** The pod list's filters on a series: raw points and rollup rows alike. */
 const podFilterSeries = (series: InfraSeries, opts: ListPodsOpts): Array<CH.Condition | undefined> => [
 	CH.when(opts.search, (v: string) =>
@@ -1119,12 +1142,7 @@ const podFilterSeries = (series: InfraSeries, opts: ListPodsOpts): Array<CH.Cond
 			excluded !== undefined && excluded.length > 0 ? CH.notInList(expr, excluded) : undefined,
 		]
 	}),
-	CH.when(
-		opts.workloadKind !== undefined && opts.workloadName !== undefined
-			? { kind: opts.workloadKind, name: opts.workloadName }
-			: undefined,
-		(workload) => series.resource.get(workloadAttrKey(workload.kind)).eq(workload.name),
-	),
+	podOwnerCondition(series, opts),
 ]
 
 const podFilterConditions = (

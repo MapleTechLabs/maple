@@ -50,12 +50,19 @@ export const resolveShareWindow = (
 		nowMs: model.nowMs,
 		timeZone: shareTimeZoneOf(search, pageTimeZone),
 	}
-	if (search.from !== undefined && search.to !== undefined)
+	// A link sent after a drag-zoom carries ISO bounds, which the share API refuses.
+	const pinned = Option.flatMapNullishOr(
+		decodeTimeRange({ type: "absolute", startTime: search.from, endTime: search.to }),
+		(range) => resolveTimeRangeWindow(range, options),
+	)
+	if (Option.isSome(pinned)) {
+		const { startTime, endTime } = pinned.value
 		return {
-			startTime: search.from,
-			endTime: search.to,
-			label: formatTimeRangeInTimezone(search.from, search.to, { timeZone: options.timeZone }),
+			startTime,
+			endTime,
+			label: formatTimeRangeInTimezone(startTime, endTime, { timeZone: options.timeZone }),
 		}
+	}
 	if (search.range !== undefined) {
 		const range = resolveTimeRangeWindow({ type: "relative", value: search.range }, options)
 		if (range !== null) return { ...range, label: presetLabel(search.range) }

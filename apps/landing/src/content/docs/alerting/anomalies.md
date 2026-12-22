@@ -91,7 +91,7 @@ To route anomalies to Slack, PagerDuty, email, or an escalation chain, create an
 
 ## Tuning
 
-Detection is on for every organization with **normal** sensitivity. An organization admin can change it over the [API](/docs/reference/api) with `PATCH /v2/anomalies/settings`:
+Detection is on for every organization with **normal** sensitivity. An engineer or admin can change it over the [API](/docs/reference/api) with `PATCH /v2/anomalies/settings`:
 
 | Field                   | Values                                                                 | What it does                                                                                                                        |
 | ----------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
