@@ -12,6 +12,7 @@ import {
 	line,
 	ms,
 	paint,
+	picker,
 	stamp,
 	warning,
 	type Actions,
@@ -208,13 +209,14 @@ export function logs(data: Output<"search_logs">, actions: Actions) {
 	search.placeholder = "Filter messages or services"
 	search.type = "search"
 	search.setAttribute("aria-label", search.placeholder)
-	const levels = el("select")
-	levels.setAttribute("aria-label", "Severity")
-	for (const severity of new Set(["", ...data.logs.map((l) => l.severityText)])) {
-		const option = el("option", "", severity || "All levels")
-		option.value = severity
-		levels.append(option)
-	}
+	const levels = picker(
+		"Severity",
+		[...new Set(["", ...data.logs.map((l) => l.severityText)])].map((severity) => ({
+			value: severity,
+			text: severity || "All levels",
+		})),
+		render,
+	)
 	const list = div("scroll")
 	const count = div("muted")
 	function render() {
@@ -238,11 +240,11 @@ export function logs(data: Output<"search_logs">, actions: Actions) {
 		count.textContent = `${list.childElementCount} of ${data.logs.length} returned · ${data.totalCount}${data.totalIsLowerBound ? "+" : ""} matched`
 		if (list.childElementCount === 0) list.append(empty("No matching logs."))
 	}
-	search.oninput = levels.onchange = render
+	search.oninput = render
 	render()
 	box.append(
 		heading("Logs", data.timeRange.start + " – " + data.timeRange.end + " UTC"),
-		line(search, levels),
+		line(search, levels.root),
 		count,
 		list,
 	)

@@ -8,6 +8,7 @@ import {
 	readHome,
 	recordVisit,
 	saveLayout,
+	saveShown,
 	sectionForRoute,
 	suggestedSections,
 	sizeOf,
@@ -69,6 +70,16 @@ describe("Overview preferences", () => {
 		])
 		for (const other of [homeKey("org_a", "viewer_b"), homeKey("org_b", "viewer_a")])
 			expect(readHome(other, today)).toEqual({ layout: AUTO, visits: [] })
+	})
+	it("keeps the suggested cards of the last visit until the user picks their own", () => {
+		storage()
+		saveShown(key, ["web", "deployments"])
+		const state = readHome(key, today)
+		expect(state.shown).toEqual(["web", "deployments"])
+		expect(activeSections(state, connected, connected)).toEqual(["web"])
+		expect(activeSections(state, connected, ["cost"])).toEqual(suggestedSections(state, connected))
+		const picked = { ...state, layout: { ...AUTO, order: ["cost"] } } as const
+		expect(activeSections(picked, connected, connected)).toEqual(["cost"])
 	})
 	it("recovers from invalid or unavailable storage", () => {
 		const data = storage()

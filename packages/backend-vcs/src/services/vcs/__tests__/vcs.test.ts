@@ -1459,6 +1459,54 @@ describe("VcsRepository", () => {
 		},
 	)
 
+	// Regression: every scheduled sync rewrote each repository's last 90 days of commits, and the WAL
+	// from that filled the database volume. `ctid` moves on an update and `xmax` is set by a row lock.
+	it.effect("re-syncing stored commits writes only the new and changed ones", () => {
+		const testDb = freshDb()
+		const commit = (char: string, message: string) => ({
+			sha: Str.repeat(40)(char),
+			message,
+			authorName: "Octo",
+			authorEmail: null,
+			authorLogin: "octocat",
+			authorAvatarUrl: null,
+			authoredAt: 1_700_000_000_000,
+			committedAt: 1_700_000_001_000,
+			htmlUrl: `https://github.com/octo/repo/commit/${char}`,
+		})
+		const rowVersion = (char: string) =>
+			Effect.promise(() =>
+				queryFirstRow<{ version: string; message: string }>(
+					testDb,
+					"SELECT concat_ws(' ', id, ctid, xmin, xmax) AS version, message FROM vcs_commits WHERE sha = $1",
+					[Str.repeat(40)(char)],
+				),
+			)
+		return Effect.gen(function* () {
+			const repo = yield* VcsRepository
+			const orgId = asOrgId("org_resync")
+			yield* repo.upsertInstallation({ orgId, ...installationSeed("42", "100") })
+			yield* upsertReposFor(repo, "42", [repoFixture()])
+			yield* upsertCommitsFor(repo, orgId, "7", [commit("a", "same"), commit("b", "before")])
+			const unchanged = yield* rowVersion("a")
+			const before = yield* rowVersion("b")
+			assert.isDefined(unchanged)
+
+			const count = yield* upsertCommitsFor(repo, orgId, "7", [
+				commit("a", "same"),
+				commit("b", "after"),
+				commit("c", "new"),
+			])
+
+			assert.strictEqual(count, 3)
+			assert.deepStrictEqual(yield* rowVersion("a"), unchanged)
+			const after = yield* rowVersion("b")
+			assert.strictEqual(after?.message, "after")
+			assert.notStrictEqual(after?.version, before?.version)
+			assert.strictEqual((yield* rowVersion("c"))?.message, "new")
+		}).pipe(Effect.provide(repoLayer(testDb)))
+	})
+
 	// Regression: a queue worker resolved its installation/repo, waited on GitHub,
 	// and raced a purge — its late writes used to recreate rows under a deleted
 	// parent, and a purged private commit stayed queryable by (org, sha). With no

@@ -7,13 +7,15 @@
 	"ignoreDependencies": ["@effect/language-service"],
 	"workspaces": {
 		".": {
-			// effect-audit.ts embeds both browser scripts into the dashboard HTML at runtime.
+			// effect-audit.ts embeds these browser scripts into the dashboard HTML at runtime.
 			"entry": [
 				"alchemy.run.ts",
 				"scripts/**/*.ts",
 				"scripts/oxlint-plugins/*.mjs",
 				"scripts/lib/effect-nodes.js",
-				"scripts/lib/effect-overview.js"
+				"scripts/lib/effect-overview.js",
+				"scripts/lib/pick-list.js",
+				"scripts/lib/suggest.js"
 			],
 			// These two fixtures run in a temporary project with its own dependencies (see the adjacent README).
 			"ignore": [

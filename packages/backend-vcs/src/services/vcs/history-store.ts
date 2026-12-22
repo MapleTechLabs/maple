@@ -13,6 +13,7 @@ import {
 	VcsRepoPersistenceError,
 	VcsRepositoryId,
 } from "@maple/domain/http"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	VcsCommits,
@@ -112,6 +113,23 @@ const estimateCommitRowBytes = (row: {
 		),
 	)
 
+/** The columns an upsert refreshes on a commit that is already stored. */
+const COMMIT_REFRESHED_COLUMNS = [
+	"message",
+	"authorName",
+	"authorEmail",
+	"authorLogin",
+	"authorAvatarUrl",
+	"authoredAt",
+	"committedAt",
+	"htmlUrl",
+] as const satisfies ReadonlyArray<keyof VcsCommitRow>
+
+type CommitContent = Pick<VcsCommitRow, (typeof COMMIT_REFRESHED_COLUMNS)[number]>
+
+const sameCommitContent = (stored: CommitContent, incoming: CommitContent): boolean =>
+	Arr.every(COMMIT_REFRESHED_COLUMNS, (column) => stored[column] === incoming[column])
+
 /** Split commit upsert rows into bounded batches, always placing at least one row per batch. */
 export const chunkCommitRows = <
 	Row extends {
@@ -198,8 +216,33 @@ export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 				Effect.gen(function* () {
 					const parent = yield* db.run(lockRepositoryRow(repository.orgId, repository.id))
 					if (parent.length === 0) return 0
+					// One commit writer per repository at a time, so the comparison below never reads rows a
+					// concurrent push is about to replace.
+					yield* db.execute(
+						Orm.sql`select pg_advisory_xact_lock(hashtext(${repository.id}), hashtext('vcs_commits'))`,
+					)
+					// The scheduled sync re-reads 90 days of commits, nearly all stored already. Filter here,
+					// not with a WHERE on the conflict: that still locks, and so writes, every row it skips.
+					const stored = yield* Effect.forEach(Arr.chunksOf(values, INARRAY_CHUNK_SIZE), (chunk) =>
+						db.run(
+							PG.from(VcsCommits)
+								.select("sha", ...COMMIT_REFRESHED_COLUMNS)
+								.where(($) => [
+									$.repositoryId.eq(repository.id),
+									$.sha.in_(...Arr.map(chunk, (row) => row.sha)),
+								]),
+						),
+					)
+					const storedBySha = new Map(
+						Arr.map(Arr.flatten(stored), (row) => [row.sha, row] as const),
+					)
+					const changed = Arr.filter(values, (row) => {
+						const existing = storedBySha.get(row.sha)
+						return existing === undefined || !sameCommitContent(existing, row)
+					})
+					yield* Effect.annotateCurrentSpan({ "vcs.commits.written": changed.length })
 					yield* Effect.forEach(
-						chunkCommitRows(values),
+						chunkCommitRows(changed),
 						(chunk) =>
 							db.run(
 								PG.insertInto(VcsCommits)

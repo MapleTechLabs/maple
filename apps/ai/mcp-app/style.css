@@ -115,8 +115,7 @@ dd,
 	text-align: center;
 }
 button,
-input,
-select {
+input {
 	font: inherit;
 	color: inherit;
 	background: transparent;
@@ -127,7 +126,6 @@ select {
 	letter-spacing: -0.01em;
 }
 button,
-select,
 summary,
 input[type="range"] {
 	cursor: pointer;
@@ -146,8 +144,7 @@ summary:hover,
 }
 button:focus-visible,
 summary:focus-visible,
-input:focus-visible,
-select:focus-visible {
+input:focus-visible {
 	outline: 2px solid var(--fire);
 	outline-offset: -2px;
 }
@@ -162,8 +159,40 @@ select:focus-visible {
 input {
 	flex: 1;
 }
-select {
+.picker {
+	position: relative;
 	max-width: 45%;
+}
+.picker > button {
+	width: 100%;
+	justify-content: space-between;
+}
+.choices {
+	position: absolute;
+	top: calc(100% + 4px);
+	right: 0;
+	z-index: 2;
+	min-width: 100%;
+	width: max-content;
+	max-width: min(280px, 80vw);
+	max-height: 240px;
+	overflow: auto;
+	padding: 4px;
+	border: 1px solid var(--rule);
+	border-radius: 7px;
+	background: var(--background, light-dark(#fff, #202125));
+	box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+}
+.choice {
+	padding: 5px 8px;
+	border-radius: 4px;
+	cursor: pointer;
+}
+.choice.active {
+	background: var(--wash);
+}
+.choice[aria-selected="true"] {
+	font-weight: 600;
 }
 .scroll {
 	overflow: auto;

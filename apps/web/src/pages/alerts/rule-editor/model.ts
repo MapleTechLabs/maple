@@ -48,7 +48,6 @@ export const RuleEditorModel = Schema.Struct({
 	touchedFields: Schema.Array(Schema.String),
 	isSqlCollapsed: Schema.Boolean,
 	isMessageTemplateOpen: Schema.Boolean,
-	tagDraft: Schema.String,
 	isTemplatesOpen: Schema.Boolean,
 	/** The Add destination menus' workspace connect popup, and the menu it was started from. */
 	chatConnect: ChatConnect.Model,
@@ -88,7 +87,6 @@ export const ENTRY_MODEL: RuleEditorModel = {
 	touchedFields: [],
 	isSqlCollapsed: false,
 	isMessageTemplateOpen: false,
-	tagDraft: "",
 	isTemplatesOpen: false,
 	chatConnect: ChatConnect.init(),
 	chatConnectMenuId: null,

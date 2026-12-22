@@ -372,14 +372,18 @@ export const PageMenu = (h: H, home: Home) => {
 
 export const OverviewDescription = (h: H, model: HomeModel, home: Home, hasFilters: boolean) => {
 	const hint = hasFilters ? "Filters apply to services and telemetry charts." : undefined
-	if (!home.ready) return hint
-	return HStack(h, { as: "span", wrap: true, className: "gap-x-3 gap-y-1" }).children(
+	// Unseen for the frame the stored layout takes to read, so its line is already there.
+	return HStack(h, {
+		as: "span",
+		wrap: true,
+		className: cn("gap-x-3 gap-y-1", !home.ready && "invisible"),
+	}).children(
 		hint,
 		home.isArranged
 			? HStack(h, { as: "span", wrap: true, className: "gap-x-1.5" }).children(
 					model.isUnsaved
 						? "Your layout, for this visit only: this browser could not save it."
-						: "Your layout, saved in this browser.",
+						: "Your layout.",
 					TextLinkButton(h, { tone: "muted", size: "ui" })
 						.children("Go back to suggested")
 						.on("click", Msg.RestoredDefaults()),

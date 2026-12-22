@@ -35,7 +35,6 @@ import { ENTRY_MODEL } from "./model"
 import { isHoldingEdits, editForm, followRows, touched, withMissingCardsOpen, switchKind } from "./state"
 import {
 	changeChips,
-	commitTagDraft,
 	connectorsAnswered,
 	destinationCreated,
 	expandCard,
@@ -47,7 +46,6 @@ import {
 	pickSignal,
 	pickTemplate,
 	pressSave,
-	pressTagKey,
 	removeDestination,
 	startTest,
 	suggestName,
@@ -201,10 +199,7 @@ export const ruleEditorUpdate: Handlers = {
 	ClickedStartBlank: ($) => $.evolve({ isTemplatesOpen: false }),
 	ClickedTemplate: ($, { id }) => $.set(pickTemplate($.model, timing($), id)),
 	ClickedSuggestName: ($) => $.set(suggestName($.model, timing($))),
-	ChangedTagDraft: ($, { value }) => $.evolve({ tagDraft: value }),
-	PressedTagKey: ($, { key }) => $.set(pressTagKey($.model, timing($), key)),
-	BlurredTagInput: ($) => $.set(commitTagDraft($.model, timing($))),
-	ClickedRemoveTag: ($, { tag }) => edit($, (form) => F.removeTag(form, tag)),
+	ChangedTags: ($, { selected }) => edit($, (form) => F.setTags(form, selected)),
 	ClickedAddNotes: ($) => $.evolve({ isNotesOpen: true }),
 	ClickedExpandCard: ($, { card }) =>
 		$.set(expandCard($.model, card)).run(focus(sentenceCardHeadingId(card))),

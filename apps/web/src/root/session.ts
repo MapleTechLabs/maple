@@ -98,21 +98,33 @@ export const shellClerkOf = (model: RootModel): ShellClerk | null =>
 		: isClerkAuthEnabled
 			? Option.match(onboardingInputsOf(model), {
 					onNone: () => null,
-					onSome: (inputs) => ({
-						maybeUserId: Option.flatMap(
-							Option.fromNullishOr(model.clerkSnapshot),
-							(s) => s.maybeUserId,
-						),
-						maybeUser: inputs.maybeUser,
-						maybeOrganization: inputs.maybeOrganization,
-						memberships: inputs.memberships,
-						customer: customerOf(model.customer),
-						customerReadAtMs: model.customer.readAtMs ?? 0,
-						maybeGrants: Option.flatMap(
-							Option.fromNullishOr(model.clerkSnapshot),
-							(s) => s.maybeGrants,
-						),
-					}),
+					onSome: (inputs) => {
+						const live = customerOf(model.customer)
+						const billing =
+							live === undefined
+								? Option.getOrUndefined(
+										Option.flatMapNullishOr(
+											inputs.maybeOrgId,
+											(orgId) => model.shell.rememberedBilling[orgId],
+										),
+									)
+								: { customer: live, readAtMs: model.customer.readAtMs ?? 0 }
+						return {
+							maybeUserId: Option.flatMap(
+								Option.fromNullishOr(model.clerkSnapshot),
+								(s) => s.maybeUserId,
+							),
+							maybeUser: inputs.maybeUser,
+							maybeOrganization: inputs.maybeOrganization,
+							memberships: inputs.memberships,
+							customer: billing?.customer,
+							customerReadAtMs: billing?.readAtMs ?? 0,
+							maybeGrants: Option.flatMap(
+								Option.fromNullishOr(model.clerkSnapshot),
+								(s) => s.maybeGrants,
+							),
+						}
+					},
 				})
 			: null
 

@@ -102,8 +102,6 @@ const act =
 				return { ...model, isMessageTemplateOpen: !model.isMessageTemplateOpen }
 			case "ToggleSql":
 				return { ...model, isSqlCollapsed: !model.isSqlCollapsed }
-			case "TagDraft":
-				return { ...model, tagDraft: action.value }
 		}
 	}
 
