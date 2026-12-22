@@ -1,4 +1,4 @@
-import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { ProductEventKind } from "@maple/mcp-outputs"
 import { productEventNames } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
@@ -64,7 +64,7 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 				productEventNames({
 					startTime: st,
 					endTime: et,
-					limit: narrowed ? QUERY_MAX : limit,
+					limit: narrowed ? QUERY_MAX : Num.increment(limit),
 					filters: {
 						...Option.match(Option.fromUndefinedOr(params.host), {
 							onNone: () => undefined,
@@ -99,19 +99,29 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))
 
 			const search = params.search?.toLowerCase()
-			const events = Arr.map(
-				Arr.filter(
-					Arr.filter(rows, (row) => params.kind === undefined || row.kind === params.kind),
-					(row) => search === undefined || Str.includes(search)(Str.toLowerCase(row.eventName)),
-				).slice(0, limit),
-				(row) => ({
-					eventName: row.eventName,
-					kind: row.kind,
-					count: row.count,
-					sessions: row.sessions,
-					persons: row.persons,
-					groups: row.groups,
-				}),
+			const matched = Arr.filter(
+				Arr.filter(rows, (row) => params.kind === undefined || row.kind === params.kind),
+				(row) => search === undefined || Str.includes(search)(Str.toLowerCase(row.eventName)),
+			)
+			const events = Arr.map(matched.slice(0, limit), (row) => ({
+				eventName: row.eventName,
+				kind: row.kind,
+				count: row.count,
+				sessions: row.sessions,
+				persons: row.persons,
+				groups: row.groups,
+			}))
+			const filters = Rec.filter(
+				{
+					host: params.host,
+					page_path: params.page_path,
+					referrer_host: params.referrer_host,
+					country: params.country,
+					utm_source: params.utm_source,
+					utm_medium: params.utm_medium,
+					utm_campaign: params.utm_campaign,
+				},
+				(value): value is string => value !== undefined,
 			)
 			yield* Effect.annotateCurrentSpan("result.rowCount", events.length)
 
@@ -123,6 +133,8 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 					onSome: (kind) => ({ kind }),
 				}),
 				narrowed,
+				...(Rec.isEmptyRecord(filters) ? undefined : { filters }),
+				truncated: matched.length > limit,
 			}
 		}),
 		render: (output) => {
@@ -132,6 +144,12 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 				kind: "event",
 				eventName: event.eventName,
 			}))
+			// The window and people the suggested funnel has to keep to match the counts above it.
+			const samePopulation = {
+				...output.filters,
+				start_time: output.timeRange.start,
+				end_time: output.timeRange.end,
+			}
 			const expectsCustom = output.kind === undefined || output.kind === "custom"
 			// Sent for the account alone, as a billing webhook does: no person key will ever count these.
 			const accountOnly = Arr.filter(events, (event) => event.persons === 0 && event.groups > 0)
@@ -191,7 +209,18 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 												)} ${accountOnly.length === 1 ? "carries" : "carry"} a group (account) id and no user or visitor id: counted by person ${accountOnly.length === 1 ? "it reads" : "they read"} as nobody. Count ${accountOnly.length === 1 ? "it" : "them"} by group: \`key_by="group"\` in query_funnel, query_cohort and query_retention, \`metric="groups"\` in query_data.`,
 											),
 										]),
-								...(customEvents.length === 0
+								...(output.truncated
+									? [
+											doc.text(
+												`The ${formatNumber(events.length)} most frequent names; more matched. Raise \`limit\`, or narrow with \`search\` or \`kind\`.`,
+											),
+										]
+									: []),
+								// Only a full, unfiltered list can say no custom event exists.
+								...(customEvents.length === 0 &&
+								!output.narrowed &&
+								!output.truncated &&
+								output.filters === undefined
 									? [
 											doc.text(
 												"Only page views so far, no `track()` events. Page steps still work in `query_funnel`; custom events come from `maple.track(name, props)` in the browser SDK or `MapleEvents.track()` server-side.",
@@ -206,7 +235,7 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 								suggested.length > 0
 									? doc.next(
 											"query_funnel",
-											{ steps_json: stringifyJson(suggested) },
+											{ steps_json: stringifyJson(suggested), ...samePopulation },
 											"measure conversion between them",
 										)
 									: doc.next(
@@ -216,6 +245,7 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 													{ kind: "page", pagePath: "/" },
 													{ kind: "page", pagePath: "/pricing" },
 												]),
+												...samePopulation,
 											},
 											"a page-to-page funnel",
 										),

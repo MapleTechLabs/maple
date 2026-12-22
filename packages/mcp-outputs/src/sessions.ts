@@ -321,6 +321,10 @@ export const ListProductEventsOutput = Schema.Struct({
 	kind: Schema.optionalKey(ProductEventKind),
 	/** Whether a kind or name filter narrowed the list. */
 	narrowed: Schema.Boolean,
+	/** The session filters as given, by parameter name, so a follow-up call keeps them. */
+	filters: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+	/** More names matched than the list shows. */
+	truncated: Schema.Boolean,
 })
 
 /** The filters a list_agent_sessions call applied, echoed so a next page repeats them. */
