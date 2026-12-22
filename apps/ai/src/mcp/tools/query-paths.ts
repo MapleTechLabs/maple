@@ -204,6 +204,7 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			const depth = params.depth ?? DEFAULT_PATHS_DEPTH
 			const branches = params.branches ?? DEFAULT_BRANCHES
 			const keyBy = params.key_by ?? "person"
+			const include = params.include ?? "all"
 			const windowSeconds = params.window_seconds ?? DEFAULT_WINDOW_SECONDS
 			if (Str.trim(anchor.kind === "event" ? anchor.eventName : anchor.pagePath) === "") {
 				return yield* new McpInvalidInputError({
@@ -230,7 +231,7 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 					branches,
 					keyBy,
 					windowSeconds,
-					include: params.include ?? "all",
+					include,
 					...(exclude.length > 0 ? { exclude } : undefined),
 					filters,
 					...(yield* propertyFiltersOf(params)),
@@ -263,6 +264,9 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 				depth,
 				keyBy,
 				windowSeconds,
+				branches,
+				include,
+				...(exclude.length > 0 ? { exclude } : undefined),
 				...Option.match(Option.fromUndefinedOr(sessionNote), {
 					onNone: () => undefined,
 					onSome: (sessionNote) => ({ sessionNote }),
@@ -305,6 +309,13 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 									formatNumber(edge.count),
 								]),
 							),
+							...(hop.edges.length > EDGE_ROWS
+								? [
+										doc.text(
+											`The ${EDGE_ROWS} most common of ${formatNumber(hop.edges.length)} transitions; the structured output has them all.`,
+										),
+									]
+								: []),
 						]),
 			])
 			// The busiest real next step, for the funnel that measures it.
@@ -370,6 +381,10 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 						{
 							anchor_json: anchorJson,
 							direction: direction === "after" ? "before" : "after",
+							depth: output.depth === DEFAULT_PATHS_DEPTH ? undefined : output.depth,
+							branches: output.branches === DEFAULT_BRANCHES ? undefined : output.branches,
+							include: output.include === "all" ? undefined : output.include,
+							exclude: output.exclude,
 							...samePopulation,
 						},
 						direction === "after" ? "what led up to it" : "what followed it",
