@@ -61,6 +61,12 @@ test("draws its own dropdowns and works them from the keyboard", async () => {
 	await grouping.press("End")
 	await grouping.press("Enter")
 	expect(await page.getByRole("button", { name: "packages/core, 2 keys" }).count()).toBe(1)
+	// Tab keeps the highlighted option and moves on.
+	await grouping.press("Enter")
+	await grouping.press("Home")
+	await grouping.press("Tab")
+	expect(await grouping.locator("#text").innerText()).toBe("Domain")
+	expect(await grouping.evaluate((list) => document.activeElement === list)).toBe(false)
 	await page.close()
 })
 

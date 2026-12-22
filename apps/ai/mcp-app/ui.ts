@@ -116,7 +116,11 @@ export function picker(
 		else if (key === "Home") move(0)
 		else if (key === "End") move(options.length - 1)
 		else if (key === "Enter" || key === " ") pick(active)
-		else if (key === "Escape") close()
+		else if (key === "Tab") {
+			// The highlighted choice is kept, and focus moves on.
+			pick(active)
+			return
+		} else if (key === "Escape") close()
 		else if (key.length === 1) {
 			// A letter goes to the next choice that starts with it.
 			const next = choices

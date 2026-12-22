@@ -139,7 +139,11 @@
 			else if (key === "Home") this.#move(options[0])
 			else if (key === "End") this.#move(options.at(-1))
 			else if (key === "Enter" || key === " ") this.#pick(this.#active)
-			else if (key === "Escape") this.#close()
+			else if (key === "Tab") {
+				// The highlighted option is kept, and focus moves on.
+				this.#pick(this.#active)
+				return
+			} else if (key === "Escape") this.#close()
 			else if (key.length === 1) {
 				// A letter goes to the next option that starts with it.
 				const after = [...options.slice(at + 1), ...options.slice(0, at + 1)]
