@@ -1,5 +1,6 @@
 /** The Paths tab: what people did in the steps after (or before) one event or page. */
 import {
+	FUNNEL_POPULATION_FILTER_FIELDS,
 	PATHS_MAX_BRANCHES,
 	PATHS_MAX_DEPTH,
 	PATHS_OTHER,
@@ -116,12 +117,18 @@ const nodeLabel = (name: string): string => (name === PATHS_OTHER ? "Other" : na
 /**
  * A node as the anchor of a new paths view. The query names page views by path and events by name,
  * so a known event name is an event. A mobile screen's path has no leading `/`: under a complete
- * event list, any name that is not on it is a page.
+ * event list, any name that is not on it is a page. A population filter narrows the list to those
+ * sessions' events, so it is not complete then.
  */
-export const anchorOf = (name: string, eventNames: HashSet.HashSet<string>): PathsAnchor => {
+export const anchorOf = (
+	name: string,
+	eventNames: HashSet.HashSet<string>,
+	isFiltered: boolean,
+): PathsAnchor => {
 	const known = HashSet.size(eventNames)
 	const isPage =
-		!HashSet.has(eventNames, name) && (Str.startsWith("/")(name) || (known > 0 && known <= EVENTS_LIMIT))
+		!HashSet.has(eventNames, name) &&
+		(Str.startsWith("/")(name) || (!isFiltered && known > 0 && known <= EVENTS_LIMIT))
 	return isPage ? { kind: "page", pagePath: name } : { kind: "event", eventName: name }
 }
 
@@ -173,6 +180,7 @@ const TallyTable = (
 			(row) => row.eventName,
 		),
 	)
+	const isFiltered = Arr.some(FUNNEL_POPULATION_FILTER_FIELDS, (field) => state.search[field] !== undefined)
 	return Table(h, { variant: "bare", size: "sm", ariaLabel: options.label }).children(
 		TableHeader(h).children(
 			TableRow(h).children(
@@ -208,7 +216,7 @@ const TallyTable = (
 									.on(
 										"click",
 										ProductAnalyticsMessage.ClickedStartPaths({
-											anchor: anchorOf(row.name, eventNames),
+											anchor: anchorOf(row.name, eventNames, isFiltered),
 										}),
 									),
 						),
