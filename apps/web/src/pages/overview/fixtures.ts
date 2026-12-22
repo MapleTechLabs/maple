@@ -17,6 +17,8 @@ import {
 	TrackAgentEvent,
 } from "../onboarding/quick-start/agent-messages"
 
+import type { LiveRows } from "../../queries/live"
+import type { SetupKeys } from "../../queries/overview"
 import { ReadHome, RecentAgentSessions } from "../../queries/overview-home"
 import { ListCostSources, GetCostTimeseries, GetCostTotals } from "../../queries/cost-page"
 import { ListCostBudgets } from "../../queries/cost"
@@ -94,6 +96,7 @@ import {
 } from "./fixture-data"
 import {
 	SaveLayout,
+	SaveShown,
 	TrackOverview,
 	SendOverviewTestTrace,
 	OverviewMessage,
@@ -142,7 +145,38 @@ export type OverviewAnswers = Readonly<{
 	presence?: SignalPresences | "failed" | null
 	/** The setup card's reads; set, the page runs in Clerk mode. */
 	setup?: SetupAnswers | null
+	/** Each read answers after its own delay, as on a cold load: what the layout-shift check drives. */
+	isArriving?: boolean
 }>
+
+/** A cold load's answers in milliseconds, out of order on purpose: the slowest cards sit highest. */
+const ARRIVAL_MS = {
+	facets: 250,
+	presence: 400,
+	costSources: 550,
+	github: 700,
+	incidents: 850,
+	rules: 950,
+	anomalies: 600,
+	usage: 800,
+	snapshot: 1500,
+	series: 1200,
+	logs: 1800,
+	refinement: 1900,
+	costTotals: 500,
+	costSeries: 900,
+	budgets: 300,
+	reviewStats: 600,
+	reviews: 1000,
+	reviewSettings: 400,
+	infra: 700,
+	deployments: 500,
+	errors: 1100,
+	web: 900,
+	agents: 1000,
+	setupKeys: 500,
+	setupServices: 1300,
+} as const
 
 const answered = <A>(answer: Answer<A> | undefined): Effect.Effect<A, LoadFailure> =>
 	answer === null || answer === undefined ? Effect.never : Effect.fromResult(answer)
@@ -172,103 +206,151 @@ const incidentRows = (incidents: ReadonlyArray<HealthIncident>) =>
 		}),
 	)
 
-const live = <A>(rows: ReadonlyArray<A> | "failed" | null | undefined) =>
+const live = <A>(rows: ReadonlyArray<A> | "failed" | null | undefined): Stream.Stream<LiveRows<A>> =>
 	rows === null || rows === undefined
 		? Stream.never
 		: rows === "failed"
-			? Stream.make({ _tag: "Unavailable" } as const)
-			: Stream.make({ _tag: "Rows", rows } as const)
+			? Stream.make({ _tag: "Unavailable" })
+			: Stream.make({ _tag: "Rows", rows })
 
-const SETUP_KEY_ANSWERS = {
-	pending: Effect.never,
-	failed: Effect.succeed({ _tag: "Failed", failure: toLoadFailure("boom") } as const),
-	member: Effect.succeed({ _tag: "Ready", publicKey: SETUP_KEYS.publicKey, privateKey: null } as const),
-	engineer: Effect.succeed({ _tag: "Ready", ...SETUP_KEYS } as const),
-} as const
+const setupKeysAnswer = (keys: SetupAnswers["keys"]): Effect.Effect<SetupKeys> => {
+	switch (keys) {
+		case "pending":
+			return Effect.never
+		case "failed":
+			return Effect.succeed({ _tag: "Failed", failure: toLoadFailure("boom") })
+		case "member":
+			return Effect.succeed({ _tag: "Ready", publicKey: SETUP_KEYS.publicKey, privateKey: null })
+		case "engineer":
+			return Effect.succeed({ _tag: "Ready", ...SETUP_KEYS })
+	}
+}
 
 /** The page's reads answered as given, its writes dropped. */
 const fixtureData = (answers: OverviewAnswers) => {
 	const setup = answers.setup ?? null
 	const readings: Partial<Record<SourceId, SourceReading>> = answers.infraReadings ?? READINGS
 	const period = { days: 14, filters: undefined }
+	const after = <A, E>(read: keyof typeof ARRIVAL_MS, answer: Effect.Effect<A, E>) =>
+		answers.isArriving ? Effect.delay(answer, ARRIVAL_MS[read]) : answer
 	return Layer.mergeAll(
 		ReadHome.toLayer(({ key }) =>
 			Effect.succeed({ key, state: answers.home ?? { layout: AUTO, visits: [] } }),
 		),
-		RecentAgentSessions.toLayer(() => Effect.succeed(Arr.take(buildRows(OVERVIEW_NOW), 4))),
+		RecentAgentSessions.toLayer(() =>
+			after("agents", Effect.succeed(Arr.take(buildRows(OVERVIEW_NOW), 4))),
+		),
 		ListCostSources.toLayer(() =>
-			answers.isProbing
-				? Effect.never
-				: Effect.succeed(
-						answers.costSources ??
-							(answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
-					),
+			after(
+				"costSources",
+				answers.isProbing
+					? Effect.never
+					: Effect.succeed(
+							answers.costSources ??
+								(answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
+						),
+			),
 		),
 		GetCostTimeseries.toLayer(() =>
-			Effect.succeed({
-				key: "0:provider",
-				value: labTimeseries({ ...period, limit: 3, groupBy: "provider" }),
-			}),
+			after(
+				"costSeries",
+				Effect.succeed({
+					key: "0:provider",
+					value: labTimeseries({ ...period, limit: 3, groupBy: "provider" }),
+				}),
+			),
 		),
-		GetCostTotals.toLayer(() => Effect.succeed({ key: "0:", value: labTotals(period) })),
-		ListCostBudgets.toLayer(() => Effect.succeed({ budgets: [] })),
+		GetCostTotals.toLayer(() =>
+			after("costTotals", Effect.succeed({ key: "0:", value: labTotals(period) })),
+		),
+		ListCostBudgets.toLayer(() => after("budgets", Effect.succeed({ budgets: [] }))),
 		GithubStatus.toLayer(() =>
-			answers.isProbing
-				? Effect.never
-				: Effect.succeed(answers.isUnconnected ? GITHUB_NOT_CONNECTED : GITHUB),
+			after(
+				"github",
+				answers.isProbing
+					? Effect.never
+					: Effect.succeed(answers.isUnconnected ? GITHUB_NOT_CONNECTED : GITHUB),
+			),
 		),
-		GetCodeReviewAnalytics.toLayer(() => Effect.succeed(ANALYTICS)),
+		GetCodeReviewAnalytics.toLayer(() => after("reviewStats", Effect.succeed(ANALYTICS))),
 		ListCodeReviewReviews.toLayer(() =>
-			Effect.succeed({ ...REVIEWS, reviews: Arr.take(REVIEWS.reviews, 3) }),
+			after("reviews", Effect.succeed({ ...REVIEWS, reviews: Arr.take(REVIEWS.reviews, 3) })),
 		),
-		GetPrReviewSettings.toLayer(() => Effect.succeed(EMPTY_SETTINGS)),
-		ReadInfraSource.toLayer(({ source }) => Effect.succeed(readings[source] ?? { summary: null })),
-		ListDeployments.toLayer(() => Effect.succeed(deploymentsList)),
-		ListTopErrors.toLayer(() => Effect.succeed(TOP_ERRORS)),
-		GetAnalyticsSummary.toLayer(() => Effect.succeed(SUMMARY)),
+		GetPrReviewSettings.toLayer(() => after("reviewSettings", Effect.succeed(EMPTY_SETTINGS))),
+		ReadInfraSource.toLayer(({ source }) =>
+			after("infra", Effect.succeed(readings[source] ?? { summary: null })),
+		),
+		ListDeployments.toLayer(() => after("deployments", Effect.succeed(deploymentsList))),
+		ListTopErrors.toLayer(() => after("errors", Effect.succeed(TOP_ERRORS))),
+		GetAnalyticsSummary.toLayer(() => after("web", Effect.succeed(SUMMARY))),
 		SaveLayout.toLayer(() => Effect.succeed(OverviewMessage.StoredLayout({ ok: true }))),
+		SaveShown.toLayer(() => Effect.void),
 		TrackOverview.toLayer(() => Effect.void),
 		ReadOverviewEntry.toLayer(() => Effect.succeed({ nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })),
 		ResolveOverviewClock.toLayer(() => Effect.succeed(OVERVIEW_NOW)),
-		GetOverviewFacets.toLayer(() => Effect.map(answered(answers.facets), facetsResponse)),
-		ListOpenAnomalies.toLayer(() => answered(answers.anomalies)),
-		GetOverviewUsage.toLayer(() => answered(answers.usage)),
-		GetHealthSnapshot.toLayer(() => answered(answers.snapshot)),
-		GetOverviewSeries.toLayer(() => answered(answers.series)),
-		GetLogVolume.toLayer(() => answered(answers.logs)),
-		GetThroughputRefinement.toLayer(() => answered(answers.refinement)),
+		GetOverviewFacets.toLayer(() =>
+			after("facets", Effect.map(answered(answers.facets), facetsResponse)),
+		),
+		ListOpenAnomalies.toLayer(() => after("anomalies", answered(answers.anomalies))),
+		GetOverviewUsage.toLayer(() => after("usage", answered(answers.usage))),
+		GetHealthSnapshot.toLayer(() => after("snapshot", answered(answers.snapshot))),
+		GetOverviewSeries.toLayer(() => after("series", answered(answers.series))),
+		GetLogVolume.toLayer(() => after("logs", answered(answers.logs))),
+		GetThroughputRefinement.toLayer(() => after("refinement", answered(answers.refinement))),
 		AlertIncidentRows.toLayer(() =>
-			live(
-				answers.incidents === "failed" || answers.incidents == null
-					? answers.incidents
-					: incidentRows(answers.incidents),
+			Stream.unwrap(
+				after(
+					"incidents",
+					Effect.succeed(
+						live(
+							answers.incidents === "failed" || answers.incidents == null
+								? answers.incidents
+								: incidentRows(answers.incidents),
+						),
+					),
+				),
 			),
 		),
 		AlertRuleRows.toLayer(() =>
-			live(
-				answers.rules === "failed" || answers.rules == null
-					? answers.rules
-					: Arr.map(answers.rules, (id, index) =>
-							ruleRow(Num.increment(index), { id, enabled: true }),
+			Stream.unwrap(
+				after(
+					"rules",
+					Effect.succeed(
+						live(
+							answers.rules === "failed" || answers.rules == null
+								? answers.rules
+								: Arr.map(answers.rules, (id, index) =>
+										ruleRow(Num.increment(index), { id, enabled: true }),
+									),
 						),
+					),
+				),
 			),
 		),
 		AlertRuleStateRows.toLayer(() => Stream.never),
 		ReadOverviewPresence.toLayer(() =>
-			answers.presence === null || answers.presence === undefined
-				? Effect.never
-				: answers.presence === "failed"
-					? Effect.fail(toLoadFailure("boom"))
-					: Effect.succeed(answers.presence),
+			after(
+				"presence",
+				answers.presence === null || answers.presence === undefined
+					? Effect.never
+					: answers.presence === "failed"
+						? Effect.fail(toLoadFailure("boom"))
+						: Effect.succeed(answers.presence),
+			),
 		),
 		ReadQuickStart.toLayer(() => (setup === null ? Effect.never : Effect.succeed(setup.state))),
-		ReadSetupKeys.toLayer(() => (setup === null ? Effect.never : SETUP_KEY_ANSWERS[setup.keys])),
+		ReadSetupKeys.toLayer(() =>
+			after("setupKeys", setup === null ? Effect.never : setupKeysAnswer(setup.keys)),
+		),
 		GetSetupServices.toLayer(() =>
-			setup === null
-				? Effect.never
-				: Effect.map(answered(setup.services), (names) =>
-						Arr.map(names, (serviceName) => ({ serviceName, spanCount: 10 })),
-					),
+			after(
+				"setupServices",
+				setup === null
+					? Effect.never
+					: Effect.map(answered(setup.services), (names) =>
+							Arr.map(names, (serviceName) => ({ serviceName, spanCount: 10 })),
+						),
+			),
 		),
 		RefreshOverview.toLayer(() => Effect.void),
 		RetryOverviewReads.toLayer(() => Effect.void),
@@ -374,6 +456,113 @@ const QUIET: OverviewAnswers = {
 
 /** Each state: its name, its search and its answers. */
 export const OPERATOR_STATES: ReadonlyArray<readonly [string, Search, OverviewAnswers]> = [
+	["arriving", {}, { ...LOADED, home: { layout: AUTO, visits: [] }, isArriving: true }],
+	[
+		"arriving-all",
+		{},
+		{
+			...LOADED,
+			home: {
+				layout: {
+					...AUTO,
+					order: [
+						"cost",
+						"infra",
+						"reviews",
+						"services",
+						"web",
+						"errors",
+						"agents",
+						"deployments",
+						"telemetry",
+					],
+				},
+				visits: [],
+			},
+			isArriving: true,
+		},
+	],
+	[
+		"arriving-clear",
+		{},
+		{ ...LOADED, home: { layout: AUTO, visits: [] }, incidents: [], anomalies: ok([]), isArriving: true },
+	],
+	["arriving-quiet", {}, { ...QUIET, isArriving: true }],
+	// A return visit: the cards the last one settled on, before any probe answers.
+	[
+		"arriving-again",
+		{},
+		{
+			...LOADED,
+			home: { layout: AUTO, visits: [], shown: ["services", "cost", "infra", "telemetry"] },
+			isArriving: true,
+		},
+	],
+	[
+		"arriving-telemetry",
+		{},
+		{
+			...LOADED,
+			home: { layout: { ...AUTO, order: ["telemetry", "services", "cost"] }, visits: [] },
+			isArriving: true,
+		},
+	],
+	[
+		"arriving-sparse",
+		{},
+		{
+			...LOADED,
+			home: { layout: AUTO, visits: [] },
+			isUnconnected: true,
+			snapshot: ok(Arr.take(SNAPSHOT, 1)),
+			isArriving: true,
+		},
+	],
+	[
+		"arriving-failed",
+		{},
+		{
+			...LOADED,
+			home: { layout: AUTO, visits: [] },
+			facets: fail(outage),
+			snapshot: fail(outage),
+			usage: fail(outage),
+			series: fail(outage),
+			logs: fail(outage),
+			incidents: "failed",
+			rules: "failed",
+			isArriving: true,
+		},
+	],
+	[
+		"arriving-setup",
+		{},
+		{
+			...LOADED,
+			home: { layout: AUTO, visits: [] },
+			isUnconnected: true,
+			infraPresence: [],
+			facets: ok(EMPTY_FACETS),
+			snapshot: ok([]),
+			series: ok([]),
+			logs: ok([]),
+			incidents: [],
+			anomalies: ok([]),
+			presence: ABSENT,
+			setup: { state: waiting, keys: "engineer", services: ok([]) },
+			isArriving: true,
+		},
+	],
+	[
+		"arriving-connected",
+		{},
+		{
+			...LOADED,
+			home: { layout: AUTO, visits: [] },
+			setup: { state: waiting, keys: "engineer", services: ok(["checkout-api"]) },
+			isArriving: true,
+		},
+	],
 	["loading", {}, {}],
 	["facets-loaded", {}, { facets: ok(FACETS) }],
 	["loaded", {}, LOADED],

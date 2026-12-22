@@ -1,4 +1,4 @@
-/** The service health overview: a layout-independent alert strip and a worst-first service summary. */
+/** The Services card: a worst-first service summary over the page's health reads. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
 import { Array as Arr, Number as Num, Order } from "effect"
@@ -14,8 +14,6 @@ import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { DividedList } from "@maple/views/kit/Rule"
-import { SkeletonList } from "@maple/views/kit/Skeleton"
-
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 
@@ -33,8 +31,7 @@ import {
 	type ServiceHealth,
 	type ServiceHealthCause,
 } from "./derive"
-import { AlertFiringHero, heroSummaryOf } from "./Hero"
-import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
+import { RowsSkeleton, TextSkeleton } from "./Skeletons"
 
 export type HealthData = readonly [
 	ReadonlyArray<HealthSnapshot>,
@@ -88,25 +85,6 @@ const RailAction = <M>(h: Html.H<M>, slice: SliceSearch, health?: ServiceHealth)
 		.attr("aria-label", health === undefined ? "View all services" : `View ${health} services`)
 		.children(Icon(h, "ArrowRightIcon", { className: "size-3" }))
 
-/** A failed alert read, said at page level when the Services card that carries the notice is hidden. */
-export const AlertsUnavailable = <M>(h: Html.H<M>, inputs: HealthInputs) =>
-	AsyncData.isFailure(inputs.incidents)
-		? Alert(h, { variant: "warn", size: "sm", role: "status" }).children(
-				AlertTitle(h).children("Couldn't load alert status"),
-				AlertDescription(h).children("Firing alerts are not shown."),
-			)
-		: null
-
-/** Independent of the layout, even when Services is hidden. */
-export const LiveAlerts = <M>(h: Html.H<M>, inputs: HealthInputs, hasSmartAlerts = false) => {
-	if (!AsyncData.isSuccess(inputs.incidents)) return []
-	return AlertFiringHero(
-		h,
-		heroSummaryOf(inputs.incidents.data, AsyncData.isSuccess(inputs.rules) ? inputs.rules.data : []),
-		hasSmartAlerts,
-	)
-}
-
 export type HealthListInputs<M> = Readonly<{
 	inputs: HealthInputs
 	slice: SliceSearch
@@ -132,11 +110,18 @@ export const HealthList = <M>(
 		})
 		.children(
 			AsyncData.matchData(data, {
+				// Each state is keyed: the skeleton's elements would otherwise be reused, and slide into place.
 				onEmpty: () =>
 					isNeverReceived
 						? emptyState
-						: SkeletonList(h, { rows: 4, rowClassName: "h-6", gap: "2" }),
-				onFailure: (failure) => ErrorState(h, { failure }),
+						: h.div
+								.key("loading")
+								.class("space-y-2")
+								.children(
+									TextSkeleton(h, "w-64"),
+									h.div.children(trend, RowsSkeleton(h, limit)),
+								),
+				onFailure: (failure) => h.div.key("failed").children(ErrorState(h, { failure })),
 				onData: ([snapshot, anomalies, alerts]) => {
 					const rows = enrichServices(
 						snapshot,
@@ -158,34 +143,39 @@ export const HealthList = <M>(
 							h.strong.class("font-medium text-foreground").children(String(value)),
 							RailAction(h, slice, health),
 						)
-					return h.div.class("space-y-2").children(
-						gap ? HealthGapNotice(h, gap) : null,
-						HStack(h, {
-							wrap: true,
-							className: "gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums",
-						}).children(
-							count("Services", rows.length),
-							count("Healthy", counts.healthy, "healthy"),
-							count("Degraded", counts.degraded, "degraded"),
-							count("Unhealthy", counts.unhealthy, "unhealthy"),
-						),
-						rows.length === 0
-							? emptyState
-							: h.div.children(
-									trend,
-									DividedList(h, { as: "ul", bordered: false }).children(
-										Arr.map(ranked.slice(0, limit), (row) =>
-											ServiceRow(h, row, slice, gap === null),
+					return h.div
+						.key("loaded")
+						.class("space-y-2")
+						.children(
+							gap ? HealthGapNotice(h, gap) : null,
+							HStack(h, {
+								wrap: true,
+								className: "gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums",
+							})
+								// With a gap, the notice above already says what health leaves out.
+								.attr(
+									"title",
+									gap === null
+										? "Status reflects active alerts and baseline anomalies."
+										: undefined,
+								)
+								.children(
+									count("Services", rows.length),
+									count("Healthy", counts.healthy, "healthy"),
+									count("Degraded", counts.degraded, "degraded"),
+									count("Unhealthy", counts.unhealthy, "unhealthy"),
+								),
+							rows.length === 0
+								? emptyState
+								: h.div.children(
+										trend,
+										DividedList(h, { as: "ul", bordered: false }).children(
+											Arr.map(ranked.slice(0, limit), (row) =>
+												ServiceRow(h, row, slice, gap === null),
+											),
 										),
 									),
-								),
-						// With a gap, the notice above already says what health leaves out.
-						gap === null
-							? Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
-									"Status reflects active alerts and baseline anomalies.",
-								)
-							: null,
-					)
+						)
 				},
 			}),
 		)

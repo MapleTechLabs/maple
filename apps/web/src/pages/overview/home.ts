@@ -9,6 +9,7 @@ import {
 	activeDays,
 	activeSections,
 	homeKey,
+	suggestedSections,
 	SectionId,
 	Layout,
 	Idea,
@@ -33,7 +34,13 @@ export const HomeModel = Schema.Struct({
 	/** The card just removed and the layout to go back to, until Undo or the next change. */
 	removed: Schema.NullOr(
 		// `id` is `null` after going back to the suggested layout.
-		Schema.Struct({ id: Schema.NullOr(SectionId), index: Schema.Number, previous: Layout }),
+		Schema.Struct({
+			id: Schema.NullOr(SectionId),
+			index: Schema.Number,
+			previous: Layout,
+			/** The suggested cards on screen before, which Undo brings back with the layout. */
+			shown: Schema.NullOr(Schema.Array(SectionId)),
+		}),
 	),
 	/** The card an add or Undo just put back; it takes the focus its tile or button gave up. */
 	arrived: Schema.NullOr(SectionId),
@@ -41,6 +48,8 @@ export const HomeModel = Schema.Struct({
 	returned: Schema.NullOr(Idea),
 	/** Counts removals, so an older Undo timer cannot expire a newer one. */
 	undoVersion: Schema.Number,
+	/** The suggested cards this visit settled on, so a late probe never reorders what is on screen. */
+	shown: Schema.NullOr(Schema.Array(SectionId)),
 	explaining: Schema.Boolean,
 	snoozed: Schema.Boolean,
 	preview: Schema.NullOr(Idea),
@@ -56,6 +65,7 @@ export const initHome: HomeModel = {
 	arrived: null,
 	returned: null,
 	undoVersion: 0,
+	shown: null,
 	explaining: false,
 	snoozed: false,
 	preview: null,
@@ -76,12 +86,14 @@ type Inputs = {
 	}
 }
 export const loaded = <A>(result: Result<A>) => (AsyncResult.isSuccess(result) ? result.value : null)
-export const viewerKey = ({ orgId, overviewViewer }: NativePageContext) =>
+export const viewerKey = ({ orgId, overviewViewer }: Pick<NativePageContext, "orgId" | "overviewViewer">) =>
 	overviewViewer ? homeKey(orgId, overviewViewer.userId) : null
-const canReadWorkspace = (context: NativePageContext) =>
+type AccessContext = Pick<NativePageContext, "overviewViewer" | "audience">
+const canReadWorkspace = (context: AccessContext) =>
 	context.overviewViewer?.telemetry === true && context.audience === "operator"
 
-const allowedOf = (context: NativePageContext) =>
+/** The sections this viewer may see. */
+export const allowedOf = (context: AccessContext) =>
 	Arr.filter(
 		SectionId.literals,
 		(id) =>
@@ -99,6 +111,7 @@ const preferences = ({ props: { context }, model, queries: q }: PreferenceInputs
 	const state: HomeState = {
 		...current,
 		layout: model.home.saved?.key === key ? model.home.saved.layout : current.layout,
+		...(model.home.shown === null ? undefined : { shown: model.home.shown }),
 	}
 	return { key, ready, state }
 }
@@ -154,7 +167,7 @@ const isMissing = (s: Inputs, id: SectionId): boolean => {
 }
 /** A read that is not asked for counts as answered; a refresh keeps the answer it had. */
 const hasAnswered = (result: Result<unknown>, isAsked: boolean) => !isAsked || !AsyncResult.isInitial(result)
-export const homeOf = (s: Inputs) => {
+const computeHome = (s: Inputs) => {
 	const {
 		props: { context },
 		queries: q,
@@ -180,15 +193,15 @@ export const homeOf = (s: Inputs) => {
 	// A new installation still needs the service setup state.
 	if (available.length === 1 && available[0] === "telemetry") available.unshift("services")
 	const order = activeSections(state, available, allowed)
-	// An automatic order ranks by the probes, so it holds until each asked one answered once;
-	// cards drawn sooner jump as Cost, Reviews or Web land ahead of them.
 	const isPicked = Arr.some(state.layout.order ?? [], (id) => allowed.includes(id))
-	const isRanked =
-		isPicked ||
-		(hasAnswered(q.presence, true) &&
-			hasAnswered(q.costSources, workspaceArgs(s, "cost") !== undefined) &&
-			hasAnswered(q.github, workspaceArgs(s, "reviews") !== undefined) &&
-			infra !== null)
+	const isProbed =
+		hasAnswered(q.presence, true) &&
+		hasAnswered(q.costSources, workspaceArgs(s, "cost") !== undefined) &&
+		hasAnswered(q.github, workspaceArgs(s, "reviews") !== undefined) &&
+		infra !== null
+	// A first visit has no cards to open on, so it holds until the probes that rank them answered;
+	// cards drawn sooner jump as Cost, Reviews or Web land ahead of them.
+	const isRanked = isPicked || isProbed || Arr.some(state.shown ?? [], (id) => allowed.includes(id))
 	// A saved order with no card this viewer may still see shows the suggested cards, and reads as such.
 	const isArranged = isPicked || Arr.some(state.layout.cards ?? [], (card) => allowed.includes(card.id))
 	const hidden = Arr.filter(allowed, (id) => !order.includes(id))
@@ -202,6 +215,9 @@ export const homeOf = (s: Inputs) => {
 	return {
 		ready,
 		isRanked,
+		isProbed,
+		/** The ranking as the probes stand now, whatever is on screen. */
+		suggested: suggestedSections(state, available),
 		key,
 		state,
 		allowed,
@@ -214,7 +230,37 @@ export const homeOf = (s: Inputs) => {
 		addable,
 	}
 }
-export type Home = ReturnType<typeof homeOf>
+export type Home = ReturnType<typeof computeHome>
+
+const IDLE = AsyncResult.initial(false)
+const WAITING = AsyncResult.initial(true)
+/** A read without an answer is a new object on each access; one per kind lets `h.lazy` compare it. */
+export const steady = <A, E>(result: AsyncResult.AsyncResult<A, E>): AsyncResult.AsyncResult<A, E> =>
+	AsyncResult.isInitial(result) ? (result.waiting ? WAITING : IDLE) : result
+
+type HomeMemo = { inputs: ReadonlyArray<unknown>; home: Home | null }
+const lastHome: HomeMemo = { inputs: [], home: null }
+/**
+ * Every read's args and the view ask for it on each message, so the last answer is kept while what
+ * it reads is unchanged. The same object also lets the cards' `h.lazy` see that nothing moved.
+ */
+export const homeOf = (s: Inputs): Home => {
+	const { home, costSources, github, presence } = s.queries
+	const inputs = [
+		s.props.context,
+		s.model.home,
+		steady(home),
+		steady(costSources),
+		steady(github),
+		steady(presence),
+	]
+	if (lastHome.home !== null && Arr.every(inputs, (input, i) => input === lastHome.inputs[i]))
+		return lastHome.home
+	const next = computeHome(s)
+	lastHome.inputs = inputs
+	lastHome.home = next
+	return next
+}
 
 /** A read that is not asked for counts as answered; so does a failed one. */
 const answered = (result: Result<unknown>, isAsked: boolean) =>
@@ -226,6 +272,15 @@ export const isSettled = (s: Inputs) =>
 	answered(s.queries.presence, true) &&
 	answered(s.queries.costSources, workspaceArgs(s, "cost") !== undefined) &&
 	answered(s.queries.github, workspaceArgs(s, "reviews") !== undefined)
+
+/** Every probe answered without a failure: a ranking worth opening the next visit on. */
+export const isSuggestionSound = (s: Inputs) =>
+	isSettled(s) &&
+	homeOf(s).isProbed &&
+	s.props.context.infra?.isConfirmed !== false &&
+	!AsyncResult.isFailure(s.queries.presence) &&
+	!AsyncResult.isFailure(s.queries.costSources) &&
+	!AsyncResult.isFailure(s.queries.github)
 
 /** `overview_viewed`'s props: which cards showed, and what was offered beside them. */
 export const viewedProps = (home: Home, context: NativePageContext) => ({
@@ -258,11 +313,14 @@ export const sourceArgs = (source: SourceId, s: Inputs) => {
 }
 export const spendArgs = (s: Inputs) => {
 	const window = windowArgs(s, "cost", "2w")
-	return window && homeOf(s).connected.cost ? { ...window, generation: 0 } : undefined
+	// The card is on the page, so its reads start beside the probe that confirms the source.
+	return window && (homeOf(s).connected.cost || AsyncResult.isInitial(s.queries.costSources))
+		? { ...window, generation: 0 }
+		: undefined
 }
 export const reviewsArgs = (s: Inputs) => {
 	const window = windowArgs(s, "reviews", "30d")
-	if (!window || !homeOf(s).connected.reviews) return undefined
+	if (!window || !(homeOf(s).connected.reviews || AsyncResult.isInitial(s.queries.github))) return undefined
 	return {
 		orgId: window.orgId,
 		query: { startTime: toEpochMs(window.startTime), endTime: toEpochMs(window.endTime) },

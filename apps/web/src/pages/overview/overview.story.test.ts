@@ -13,7 +13,7 @@ import { Array as Arr, Effect, Option, type Scope, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state"
-import { LAB_SOURCES, labTotals } from "../../lab/cost-fixture"
+import { LAB_SOURCES, labTimeseries, labTotals } from "../../lab/cost-fixture"
 import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
 import { Navigate, RefreshInfraSurfaces, ShowToast } from "../../app-requests"
@@ -33,6 +33,7 @@ import {
 	SaveFacetsHint,
 	SaveLayout,
 	SaveSetupState,
+	SaveShown,
 	TrackOverview,
 } from "./messages"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
@@ -204,7 +205,6 @@ describe("overview reads", () => {
 					page.expect(preview).toExist()
 					const budgetLink = HtmlLocator.role("button", { name: /Preview budget alerts/ })
 					page.expect(budgetLink).toBeAbsent()
-					page.keepPending("spend")
 					// Closed, its link comes back to take the focus, ahead of the suggestion that would lead.
 					page.click(HtmlLocator.role("button", { name: "Close preview" }))
 					page.expect(mapLink).toExist()
@@ -260,7 +260,11 @@ describe("overview reads", () => {
 						key: "0:",
 						value: new CostTotalsResponse({ ...totals, currencies: ["EUR", "USD"] }),
 					})
-					const loadedNow = ["entry", "home", "costSources", "totals"]
+					page.loaded("spend", {
+						key: "0:provider",
+						value: labTimeseries({ days: 14, filters: undefined, limit: 3, groupBy: "provider" }),
+					})
+					const loadedNow = ["entry", "home", "costSources", "totals", "spend"]
 					for (const { name, args } of page.queryInfo)
 						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
@@ -284,13 +288,18 @@ describe("overview reads", () => {
 					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
 					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
 					page.loaded("home", { key, state: home })
+					// What is not set up is offered only once every probe has answered.
 					page.loaded("costSources", LAB_SOURCES.none)
+						.loaded("github", GITHUB)
+						.loaded("presence", PRESENT)
 					for (const { name, args } of page.queryInfo)
 						if (
 							args !== undefined &&
 							name !== "entry" &&
 							name !== "home" &&
-							name !== "costSources"
+							name !== "costSources" &&
+							name !== "github" &&
+							name !== "presence"
 						)
 							page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
@@ -303,6 +312,7 @@ describe("overview reads", () => {
 					page.expect(HtmlLocator.role("link", { name: /Connect a billing source/ })).toExist()
 					page.expect(button("Add Cloud cost")).toBeAbsent()
 					page.expect(button("Add Code reviews")).toBeAbsent()
+					page.resolve(TrackOverview, Component.noop)
 					page.click(button("Add Deployments")).keepPending("deployments")
 					page.expect(button("Reorder Deployments")).toExist()
 					page.expect(button("Add Deployments")).toBeAbsent()
@@ -329,9 +339,13 @@ describe("overview reads", () => {
 					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
 					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
 					page.loaded("home", { key, state: home })
+					page.loaded("costSources", LAB_SOURCES.none)
+						.loaded("github", GITHUB)
+						.loaded("presence", PRESENT)
+					page.resolve(TrackOverview, Component.noop)
+					const loadedNow = ["entry", "home", "costSources", "github", "presence"]
 					for (const { name, args } of page.queryInfo)
-						if (args !== undefined && name !== "entry" && name !== "home")
-							page.keepPending(name as never)
+						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
 					const button = (name: string) => HtmlLocator.role("button", { name })
 					page.childEmit(
@@ -443,6 +457,9 @@ describe("overview reads", () => {
 						.pipe(waiting)
 						.expectExact(ExpireUndo, SaveLayout, TrackOverview)
 					s.keepPending("web")
+						.keepPending("reviewStats")
+						.keepPending("reviews")
+						.keepPending("reviewSettings")
 					saved(sized)
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 					s.send(OverviewMessage.PickedCardView({ id: "cost", view: "provider" })).expectExact(
@@ -501,6 +518,38 @@ describe("overview reads", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	it("opens on the cards the last visit settled on, before any probe answers", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const home = { layout: AUTO, visits: [], shown: ["web", "errors"] } as const
+					const key = homeKey("org_story", "user_fixture")
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key, state: home }).pipe(waiting)
+					for (const name of ["web", "errors"]) assert.isTrue(isReading(s, name))
+					for (const name of ["totals", "reviews", "snapshot"]) assert.isFalse(isReading(s, name))
+					// The probes rank other cards first: those wait for the next visit, and nothing moves now.
+					s.loaded("costSources", LAB_SOURCES.synced)
+						.loaded("github", GITHUB)
+						.loaded("presence", PRESENT)
+						.pipe(waiting, tracked)
+					s.send(OverviewMessage.RankedCards()).expectExact(SaveShown)
+					expect(pendingArgs(s, SaveShown.key)).toEqual({
+						key,
+						shown: ["cost", "infra", "reviews", "services"],
+					})
+					s.resolve(SaveShown, Component.noop)
+					expect(s.model.home.shown).toEqual(["web", "errors"])
+					assert.isFalse(isReading(s, "totals"))
+				}),
+			),
+		).resolves.toBeUndefined())
 
 	it("the log volume carries the pinned namespace", () =>
 		expect(

@@ -18,6 +18,9 @@ import {
 	ReadOverviewEntry,
 	ReadOverviewPresence,
 } from "../../queries/overview"
+import { ReadHome } from "../../queries/overview-home"
+import { activeSections, type SectionId } from "../../data/overview-layout"
+import { allowedOf, viewerKey } from "./home"
 import {
 	canFetch,
 	environmentFilter,
@@ -29,47 +32,72 @@ import {
 	windowOf,
 } from "./derive"
 
-type Context = Pick<NativePageContext, "overviewViewer" | "orgId" | "timeZone" | "pinnedNamespace">
+type Context = Pick<
+	NativePageContext,
+	"overviewViewer" | "audience" | "orgId" | "timeZone" | "pinnedNamespace"
+>
 
-/** The reads the page starts once `entry` answered (a fresh mount, before the facets). */
-export const overviewReadsAt = (
+/** The filtered reads of the telemetry cards in `sections`, as the page asks for them before its facets. */
+export const telemetryReads = (
 	context: Context,
 	search: Search,
 	entry: OverviewEntry,
+	sections: ReadonlyArray<SectionId>,
 ): ReadonlyArray<AppPreload> => {
 	const { orgId, timeZone, pinnedNamespace } = context
 	const facetsState: FacetsState = { search, hint: entry.hint, facets: AsyncData.Loading() }
 	const window = windowOf(facetsState, timeZone, entry.nowMs, true)
-	const facetsWindow = facetsWindowAt(entry.nowMs)
-	// Personalized sections depend on local activity and the live integration probes.
-	if (context.overviewViewer)
-		return [
-			preloadQuery(GetOverviewFacets, { orgId, ...facetsWindow }),
-			preloadQuery(ReadOverviewPresence, { orgId }),
-		]
+	const hasServices = sections.includes("services")
+	const hasTelemetry = sections.includes("telemetry")
 	const always: ReadonlyArray<AppPreload> = [
-		preloadQuery(GetOverviewFacets, { orgId, ...facetsWindow }),
-		preloadQuery(ListOpenAnomalies, { orgId }),
-		preloadQuery(ReadOverviewPresence, { orgId }),
-		preloadQuery(GetOverviewUsage, { orgId, ...usageWindow(window) }),
+		...(hasServices ? [preloadQuery(ListOpenAnomalies, { orgId })] : []),
+		...(hasTelemetry ? [preloadQuery(GetOverviewUsage, { orgId, ...usageWindow(window) })] : []),
 	]
-	if (!canFetch(facetsState)) return always
+	if (!(hasServices || hasTelemetry) || !canFetch(facetsState)) return always
 	const scoped = {
 		orgId,
 		startTime: window.startTime,
 		endTime: window.endTime,
 		environments: environmentFilter(facetsState),
 	}
-	const refinement = refinementArgs(scoped, Option.none(), entry.hint)
+	const refinement = hasTelemetry ? refinementArgs(scoped, Option.none(), entry.hint) : undefined
 	return [
 		...always,
-		preloadQuery(GetHealthSnapshot, scoped),
 		preloadQuery(GetOverviewSeries, scoped),
-		preloadQuery(GetLogVolume, {
-			...scoped,
-			namespaces: pinnedNamespace === null ? undefined : [pinnedNamespace],
-		}),
+		...(hasServices ? [preloadQuery(GetHealthSnapshot, scoped)] : []),
+		...(hasTelemetry
+			? [
+					preloadQuery(GetLogVolume, {
+						...scoped,
+						namespaces: pinnedNamespace === null ? undefined : [pinnedNamespace],
+					}),
+				]
+			: []),
 		...(refinement === undefined ? [] : [preloadQuery(GetThroughputRefinement, refinement)]),
+	]
+}
+
+/**
+ * The reads the page starts once `entry` answered (a fresh mount, before the facets). A signed-in
+ * viewer's cards come from this browser: with an order picked or remembered, its reads are known too.
+ */
+export const overviewReadsAt = (
+	context: Context,
+	search: Search,
+	entry: OverviewEntry,
+): ReadonlyArray<AppPreload> => {
+	const { orgId } = context
+	const base: ReadonlyArray<AppPreload> = [
+		preloadQuery(GetOverviewFacets, { orgId, ...facetsWindowAt(entry.nowMs) }),
+		preloadQuery(ReadOverviewPresence, { orgId }),
+	]
+	const key = viewerKey(context)
+	if (key === null) return [...base, ...telemetryReads(context, search, entry, ["services", "telemetry"])]
+	return [
+		...base,
+		preloadThen(ReadHome, { key, visit: 0 }, ({ state }) =>
+			telemetryReads(context, search, entry, activeSections(state, [], allowedOf(context))),
+		),
 	]
 }
 

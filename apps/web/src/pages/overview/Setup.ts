@@ -76,6 +76,8 @@ export type SetupData = Readonly<{
 	services: AsyncData.AsyncData<ReadonlyArray<SetupServiceRow>, LoadFailure>
 	/** Traces reached the org before; `null` until presence settles, so no card flashes first. */
 	hasTraces: boolean | null
+	/** Presence could not say, so `hasTraces` is a guess the services must confirm. */
+	isPresenceUnknown: boolean
 }>
 
 const ROLE_DEFAULT_FRAMEWORK = {
@@ -109,15 +111,27 @@ const hasOnlyTestTraces = (data: SetupData): boolean =>
 	realServices(data).length === 0 &&
 	Arr.some(servicesOf(data), (row) => row.serviceName === TEST_TRACE_SERVICE)
 
-/** The card waits for a first trace once presence says the org has sent none of its own. */
-export const isWaitingForFirstTrace = (data: SetupData): boolean =>
-	(data.hasTraces === false || hasOnlyTestTraces(data)) && realServices(data).length === 0
-
 /** The card polls only while it waits for the first real service: the celebration needs no reads. */
 export const isPolling = (model: SetupModel, data: SetupData): boolean =>
 	isMounted(model) &&
 	realServices(data).length === 0 &&
 	(data.hasTraces !== true || hasOnlyTestTraces(data))
+
+/** What the card shows. `Undecided` could still go any way, so the page holds the cards below it. */
+export type ChecklistState = "Hidden" | "Undecided" | "Connected" | "Waiting"
+
+export const checklistStateOf = (model: SetupModel | null, data: SetupData): ChecklistState => {
+	if (model === null) return "Hidden"
+	if (model.state === null) return "Undecided"
+	if (model.state.checklistDismissed) return "Hidden"
+	if (realServices(data).length > 0) return "Connected"
+	if (data.hasTraces === null) return "Undecided"
+	if (hasOnlyTestTraces(data)) return "Waiting"
+	if (data.hasTraces === false && !data.isPresenceUnknown) return "Waiting"
+	// Traces arrived once, or nobody can say: only the last hour's services tell which card fits.
+	if (AsyncData.hasData(data.services)) return data.isPresenceUnknown ? "Waiting" : "Hidden"
+	return AsyncData.isFailure(data.services) ? "Hidden" : "Undecided"
+}
 
 /** The first read's failure while the card is mounted; the page's error strip shows it. */
 export const setupFailure = (model: SetupModel, data: SetupData): LoadFailure | undefined =>
@@ -256,7 +270,7 @@ const WatchingStrip = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<Se
 }
 
 /** The celebration, shown once non-demo telemetry is observed. */
-const Celebration = (h: H, serviceName: string | undefined) =>
+const Celebration = (h: H, serviceName: string) =>
 	Card(h, "shrink-0 overflow-hidden").children(
 		CardPanel(h, "flex flex-wrap items-center gap-4 p-5").children(
 			HStack(h, {
@@ -271,11 +285,13 @@ const Celebration = (h: H, serviceName: string | undefined) =>
 					as: "p",
 					className: "tracking-tight",
 				}).children("First trace received"),
-				Typography(h, { size: "xs", tone: "muted", as: "p", className: "mt-0.5" }).children(
-					serviceName === undefined
-						? "Your telemetry is arriving."
-						: `${serviceName} is sending telemetry.`,
-				),
+				Typography(h, {
+					size: "xs",
+					tone: "muted",
+					as: "p",
+					truncate: true,
+					className: "mt-0.5",
+				}).children(`${serviceName} is sending telemetry.`),
 			),
 			Button(h, { size: "sm", className: "gap-2 shrink-0 max-sm:order-last max-sm:w-full" }, [
 				"Explore your traces",
@@ -331,16 +347,23 @@ const WaitingCard = (h: H, model: SetupModel, data: SetupData, state: QuickStart
 	)
 }
 
-/**
- * `SetupChecklist`: nothing once dismissed, until the first read says whether data arrived, or
- * when it failed (the page's strip says so), the celebration once connected, else the card.
- */
-export const SetupChecklist = (h: H, model: SetupModel, data: SetupData) => {
-	const state = model.state
-	if (state === null || !isMounted(model)) return null
-	if (!AsyncData.hasData(data.services)) return null
-	const first = Arr.head(realServices(data))
-	if (Option.isSome(first)) return Celebration(h, first.value.serviceName)
-	if (!isWaitingForFirstTrace(data)) return null
-	return WaitingCard(h, model, data, state)
+/** The checklist for its state; `null` when there is none to show or nothing is known yet. */
+export const SetupChecklist = (h: H, model: SetupModel | null, data: SetupData) => {
+	const state = model?.state ?? null
+	if (model === null || state === null) return null
+	switch (checklistStateOf(model, data)) {
+		case "Hidden":
+		case "Undecided":
+			return null
+		case "Connected":
+			return Celebration(
+				h,
+				Arr.join(
+					Arr.map(Arr.take(realServices(data), 1), (row) => row.serviceName),
+					"",
+				),
+			)
+		case "Waiting":
+			return WaitingCard(h, model, data, state)
+	}
 }
