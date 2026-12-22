@@ -5,7 +5,7 @@ import {
 	type StatusPageSnapshot,
 	type StatusPageTheme,
 } from "@maple/domain/status-page"
-import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {
 	FIXTURE_NOW,
@@ -484,6 +484,25 @@ describe("renderRssFeed", () => {
 		expect(xml).toContain("<description>Fixed &amp;lt;now&amp;gt;</description>")
 		expect(xml).toContain("<link>https://status.acme.example/#incident-a</link>")
 		expect(xml).toContain('<atom:link href="https://status.acme.example/feed.rss" rel="self"')
+	})
+})
+
+describe("feed dates", () => {
+	it("never dates the feed at a maintenance still to come", () => {
+		const start = Num.sum(FIXTURE_NOW, 3_600_000)
+		const snapshot = makeSnapshot({
+			incidents: [
+				makeIncident("m", {
+					kind: "maintenance",
+					status: "scheduled",
+					startedAt: start,
+					updates: [],
+				}),
+			],
+		})
+		expect(renderAtomFeed(snapshot, "https://status.acme.example")).toContain(
+			`<updated>${DateTime.formatIso(DateTime.makeUnsafe(snapshot.generatedAt))}</updated>`,
+		)
 	})
 })
 
