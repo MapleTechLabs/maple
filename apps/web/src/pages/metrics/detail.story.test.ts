@@ -124,6 +124,25 @@ it("metric page steps", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// clearing the box and picking the value the URL already filters on fills the box again
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* page({ where: 'service.name = "checkout"' })
+				s.send(MetricDetailMessage.RequestedWhere({ expression: "" })).keepPending(
+					DebounceMetricWhere,
+				)
+				s.send(
+					MetricDetailMessage.ClickedBreakdownValue({ groupBy: "service.name", value: "checkout" }),
+				)
+				assert.strictEqual(s.model.whereInput, 'service.name = "checkout"')
+				navigated(s)
+				s.resolve(DebounceMetricWhere, MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }))
+				assert.lengthOf(s.pending, 0)
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// a histogram's display toggle writes the URL, and an exemplar dot opens its trace at its span
 	await expect(
 		story(

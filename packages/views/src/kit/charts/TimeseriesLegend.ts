@@ -232,7 +232,11 @@ const StatsTable = <M>(
 										Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 										h.span
 											.attrs({
-												class: cn("truncate", allZero && "text-muted-foreground"),
+												class: cn(
+													"truncate",
+													allZero && "text-muted-foreground",
+													!isIsolate && isHidden && "line-through",
+												),
 												title: entry.name ?? entry.label,
 											})
 											.children(entry.name ?? entry.label),

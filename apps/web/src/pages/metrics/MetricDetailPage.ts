@@ -560,9 +560,11 @@ export const metricDetailImpl = {
 			),
 		ClickedBreakdownValue: ($, { groupBy, value }) => {
 			const where = appendWhereFilter($.model.whereInput, groupBy, value)
-			return $.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
-				navigateTo($.props, { ...$.props.search, where: where === "" ? undefined : where }),
-			)
+			// The box too: a filter the URL already has is no route change to read it back from.
+			return $.evolve({
+				whereInput: where,
+				whereGeneration: Num.increment($.model.whereGeneration),
+			}).run(navigateTo($.props, { ...$.props.search, where: where === "" ? undefined : where }))
 		},
 		ClickedCreateAlert: ($) => {
 			const summary = summaryOf($.queries, $.props)

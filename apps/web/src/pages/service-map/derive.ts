@@ -43,8 +43,9 @@ export const deploymentEnvOf = (environment: string): string | undefined =>
 /** What the map shows: its links open the next page on the same range and environment. */
 type LinkScope = Readonly<{ window: TimeSearch; environment: string }>
 
+/** The map's reads take an empty environment as no filter, so its links do too. */
 const environmentsOf = (environment: string): ReadonlyArray<string> | undefined =>
-	environment === ALL_ENVIRONMENTS ? undefined : [environment]
+	environment === ALL_ENVIRONMENTS || environment === "" ? undefined : [environment]
 
 export const serviceHrefOf =
 	({ window, environment }: LinkScope) =>

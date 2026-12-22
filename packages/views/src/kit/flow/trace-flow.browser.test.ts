@@ -107,6 +107,8 @@ describe("trace flow in the browser", () => {
 		const [first, second] = drawn()
 		const selected = () => document.getElementById("selected")?.textContent
 		press(first, "a")
+		await new Promise((resolve) => setTimeout(resolve, 100))
+		expect(selected()).toBe("")
 		press(first, "Enter")
 		await vi.waitFor(() => expect(selected()).toBe(first?.dataset.id))
 		press(second, " ")

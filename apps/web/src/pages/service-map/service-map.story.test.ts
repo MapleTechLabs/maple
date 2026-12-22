@@ -175,4 +175,6 @@ it("the panel's links keep the map's range and environment", () => {
 	])
 	const everywhere = { window, environment: ALL_ENVIRONMENTS }
 	expect(paramsOf(serviceHrefOf(everywhere)("checkout"))).toEqual([["timePreset", "7d"]])
+	const unset = { window, environment: "" }
+	expect(paramsOf(serviceHrefOf(unset)("checkout"))).toEqual([["timePreset", "7d"]])
 })
