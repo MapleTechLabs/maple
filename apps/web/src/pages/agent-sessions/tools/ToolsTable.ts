@@ -66,16 +66,16 @@ const Head = <M>(h: Html.H<M>, options: ToolsTableOptions<M>) => {
 	const sortable = (label: string, width: string, key: string, align?: "right", hidden?: string) =>
 		Th(h, { label, width, sortKey: key, sort: options.sort, onSort: options.onSort, align, hidden })
 	return ToolTableHead(h).children(
-		sortable("Tool", columnClass({ min: "0" }), "key"),
+		sortable("Tool", columnClass({ min: "32" }), "key"),
 		Th(h, { label: "Volume", width: "w-28 shrink-0", hidden: "hidden @min-[720px]/panel:flex" }),
 		sortable("Calls", "w-20 shrink-0", "calls", "right"),
-		sortable("P50", "w-20 shrink-0", "p50", "right", "hidden @min-[900px]/panel:flex"),
+		sortable("P50", "w-20 shrink-0", "p50", "right", "hidden @min-[1120px]/panel:flex"),
 		sortable("P90", "w-20 shrink-0", "p90", "right"),
-		sortable("P95", "w-20 shrink-0", "p95", "right", "hidden @min-[900px]/panel:flex"),
+		sortable("P95", "w-20 shrink-0", "p95", "right", "hidden @min-[1120px]/panel:flex"),
 		sortable("Error rate", columnClass({ width: "36", shrink: false, inset: "6" }), "errorRate"),
-		sortable("Errors", "w-20 shrink-0", "errors", "right", "hidden @min-[640px]/panel:flex"),
-		sortable("Sessions", "w-20 shrink-0", "sessions", "right", "hidden @min-[640px]/panel:flex"),
-		sortable("Last call", "w-24 shrink-0", "lastSeen", "right", "hidden @min-[800px]/panel:flex"),
+		sortable("Errors", "w-20 shrink-0", "errors", "right", "hidden @min-[828px]/panel:flex"),
+		sortable("Sessions", "w-20 shrink-0", "sessions", "right", "hidden @min-[828px]/panel:flex"),
+		sortable("Last call", "w-24 shrink-0", "lastSeen", "right", "hidden @min-[940px]/panel:flex"),
 		h.span.attrs({ "aria-hidden": "true", class: "w-3.5 shrink-0" }),
 	)
 }
@@ -114,7 +114,7 @@ const Cells = <M>(
 	const color = options.colorFor(row.key)
 	const label = breakdownKeyLabel(row.key)
 	return [
-		HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0" }).children(
+		HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0 min-w-32" }).children(
 			Swatch(h, {
 				ariaHidden: true,
 				color,
@@ -140,9 +140,9 @@ const Cells = <M>(
 		h.span
 			.class("w-20 shrink-0 text-right text-xs tabular-nums text-foreground")
 			.children(formatNumber(row.calls)),
-		Duration(h, row.p50, options.percentile === "p50", "hidden @min-[900px]/panel:block"),
+		Duration(h, row.p50, options.percentile === "p50", "hidden @min-[1120px]/panel:block"),
 		Duration(h, row.p90, options.percentile === "p90"),
-		Duration(h, row.p95, options.percentile === "p95", "hidden @min-[900px]/panel:block"),
+		Duration(h, row.p95, options.percentile === "p95", "hidden @min-[1120px]/panel:block"),
 		ShareCell(h, {
 			ratio: row.errorRate,
 			max: maxErrorRate,
@@ -152,7 +152,7 @@ const Cells = <M>(
 		h.span
 			.class(
 				cn(
-					"hidden w-20 shrink-0 text-right text-xs tabular-nums @min-[640px]/panel:block",
+					"hidden w-20 shrink-0 text-right text-xs tabular-nums @min-[828px]/panel:block",
 					// The count takes the rate's tone, so one threshold colours both.
 					row.errors > 0 ? errorTone(row.errorRate).text : "text-foreground-subtle",
 				),
@@ -160,7 +160,7 @@ const Cells = <M>(
 			.children(formatNumber(row.errors)),
 		h.span
 			.class(
-				"hidden w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground @min-[640px]/panel:block",
+				"hidden w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground @min-[828px]/panel:block",
 			)
 			.children(formatNumber(row.sessions)),
 		RelativeTime(h, {
@@ -169,7 +169,7 @@ const Cells = <M>(
 			nowMs: options.nowMs,
 			timeZone: options.timeZone,
 			className:
-				"hidden w-24 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle @min-[800px]/panel:block",
+				"hidden w-24 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle @min-[940px]/panel:block",
 		}),
 		HStack(h, {
 			justify: "end",

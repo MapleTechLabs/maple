@@ -50,7 +50,7 @@ const ServerRow = <M>(h: Html.H<M>, row: McpServerItem, maxRate: number, options
 			serviceName: row.service,
 			size: "xs",
 			tone: "foreground",
-			className: "w-0 flex-1",
+			className: "w-0 min-w-32 flex-1",
 		}),
 		h.span
 			.class("hidden w-24 shrink-0 font-mono text-2xs text-muted-foreground @min-[1120px]/panel:block")
@@ -115,7 +115,7 @@ const AddServerStrip = <M>(h: Html.H<M>, onInstrument: M) =>
 
 const ListHead = <M>(h: Html.H<M>) =>
 	ToolTableHead(h).children(
-		Th(h, { label: "Server", width: columnClass({ min: "0" }) }),
+		Th(h, { label: "Server", width: columnClass({ min: "32" }) }),
 		Th(h, {
 			label: "Protocol",
 			width: "w-24 shrink-0",

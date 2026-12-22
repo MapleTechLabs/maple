@@ -27,6 +27,7 @@ import { failRate } from "../model/kit/ci-format"
 import { formatSpan } from "../model/kit/code-review-format"
 import { AppRoute, hrefOf } from "../../../route"
 import { ListRelativeTime, RelativeTime } from "../../../kit/RelativeTime"
+import { JOB_LANE, WORKFLOW_LANE } from "../kit/ci-lanes"
 import { CiResultBadge, traceKept } from "../kit/Parts"
 import { CiMessage as Msg, type H } from "./def"
 
@@ -38,6 +39,9 @@ const ciTimeOf = (ms: number) => formatSpan(Num.divideUnsafe(ms, 1000))
 /** `owner/name`, as GitHub writes it; a repository without an owner is just its name. */
 const repositoryLabel = (row: { readonly owner: string; readonly repository: string }) =>
 	row.owner === "" ? row.repository : `${row.owner}/${row.repository}`
+
+const FIGURE = "px-3 text-right tabular-nums"
+const FIGURE_HEAD = "w-24 px-3 text-right font-normal"
 
 const NUMERIC = typographyClass({ numeric: true, className: "px-3 text-right" })
 
@@ -133,16 +137,10 @@ const WorkflowRow = (h: H, row: CodeReviewCiPipeline, selected: string | undefin
 			),
 			TableCell(h, NUMERIC).children(formatNumber(row.runs)),
 			TableCell(h, rateClass(rate)).children(rateOf(rate)),
-			TableCell(h, "hidden px-3 text-right tabular-nums lg:table-cell").children(
-				formatDuration(row.p50DurationMs),
-			),
-			TableCell(h, "hidden px-3 text-right tabular-nums lg:table-cell").children(
-				formatDuration(row.p95DurationMs),
-			),
-			TableCell(h, "hidden px-3 text-right tabular-nums md:table-cell").children(
-				ciTimeOf(row.totalDurationMs),
-			),
-			TableCell(h, "hidden px-4 sm:table-cell").children(
+			TableCell(h, cn(FIGURE, WORKFLOW_LANE.percentile)).children(formatDuration(row.p50DurationMs)),
+			TableCell(h, cn(FIGURE, WORKFLOW_LANE.percentile)).children(formatDuration(row.p95DurationMs)),
+			TableCell(h, cn(FIGURE, WORKFLOW_LANE.ciTime)).children(ciTimeOf(row.totalDurationMs)),
+			TableCell(h, cn("px-4", WORKFLOW_LANE.lastRun)).children(
 				HStack(h, { gap: "2", as: "span" }).children(
 					CiResultBadge(h, row.lastResult),
 					ListRelativeTime(h, {
@@ -171,17 +169,16 @@ export const WorkflowsTable = (
 						["Workflow", "px-4 font-normal"],
 						["Runs", "w-20 px-3 text-right font-normal"],
 						["Fail rate", "w-24 px-3 text-right font-normal"],
-						["p50", "hidden px-3 text-right font-normal lg:table-cell lg:w-24"],
-						["p95", "hidden px-3 text-right font-normal lg:table-cell lg:w-24"],
-						["CI time", "hidden px-3 text-right font-normal md:table-cell md:w-24"],
-						["Last run", "hidden px-4 font-normal sm:table-cell sm:w-44"],
+						["p50", cn(FIGURE_HEAD, WORKFLOW_LANE.percentile)],
+						["p95", cn(FIGURE_HEAD, WORKFLOW_LANE.percentile)],
+						["CI time", cn(FIGURE_HEAD, WORKFLOW_LANE.ciTime)],
+						["Last run", cn("w-44 px-4 font-normal", WORKFLOW_LANE.lastRun)],
 					]),
 					TableBody(h).children(Arr.map(pipelines, (row) => WorkflowRow(h, row, selected, time))),
 				),
 	)
 
 const WAIT_TITLE = "How long the job waited for a runner"
-const FIGURE = "hidden px-3 text-right tabular-nums"
 
 const JobRow = (h: H, row: CodeReviewCiJob) => {
 	const rate = failRate(row.failed, row.runs)
@@ -200,13 +197,15 @@ const JobRow = (h: H, row: CodeReviewCiJob) => {
 			),
 			TableCell(h, NUMERIC).children(formatNumber(row.runs)),
 			TableCell(h, rateClass(rate)).children(rateOf(rate)),
-			TableCell(h, `${FIGURE} text-muted-foreground md:table-cell`).children(formatNumber(row.retried)),
-			TableCell(h, `${FIGURE} lg:table-cell`).children(formatDuration(row.p50DurationMs)),
-			TableCell(h, `${FIGURE} lg:table-cell`).children(formatDuration(row.p95DurationMs)),
-			TableCell(h, `${FIGURE} text-muted-foreground xl:table-cell`).children(
+			TableCell(h, cn(FIGURE, "text-muted-foreground", JOB_LANE.retried)).children(
+				formatNumber(row.retried),
+			),
+			TableCell(h, cn(FIGURE, JOB_LANE.percentile)).children(formatDuration(row.p50DurationMs)),
+			TableCell(h, cn(FIGURE, JOB_LANE.percentile)).children(formatDuration(row.p95DurationMs)),
+			TableCell(h, cn(FIGURE, "text-muted-foreground", JOB_LANE.wait)).children(
 				formatDuration(row.p50QueueMs),
 			),
-			TableCell(h, "hidden px-4 text-right tabular-nums text-muted-foreground xl:table-cell").children(
+			TableCell(h, cn(FIGURE, "px-4 text-muted-foreground", JOB_LANE.wait)).children(
 				formatDuration(row.p95QueueMs),
 			),
 		)
@@ -222,11 +221,11 @@ export const JobsTable = (h: H, jobs: ReadonlyArray<CodeReviewCiJob>) =>
 						["Job", "px-4 font-normal"],
 						["Runs", "w-20 px-3 text-right font-normal"],
 						["Fail rate", "w-24 px-3 text-right font-normal"],
-						["Retried", "hidden px-3 text-right font-normal md:table-cell md:w-20"],
-						["p50", "hidden px-3 text-right font-normal lg:table-cell lg:w-24"],
-						["p95", "hidden px-3 text-right font-normal lg:table-cell lg:w-24"],
-						["Wait p50", "hidden px-3 text-right font-normal xl:table-cell xl:w-24", WAIT_TITLE],
-						["Wait p95", "hidden px-4 text-right font-normal xl:table-cell xl:w-24", WAIT_TITLE],
+						["Retried", cn("w-20 px-3 text-right font-normal", JOB_LANE.retried)],
+						["p50", cn(FIGURE_HEAD, JOB_LANE.percentile)],
+						["p95", cn(FIGURE_HEAD, JOB_LANE.percentile)],
+						["Wait p50", cn(FIGURE_HEAD, JOB_LANE.wait), WAIT_TITLE],
+						["Wait p95", cn(FIGURE_HEAD, "px-4", JOB_LANE.wait), WAIT_TITLE],
 					]),
 					TableBody(h).children(Arr.map(jobs, (row) => JobRow(h, row))),
 				),

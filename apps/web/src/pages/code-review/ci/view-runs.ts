@@ -1,6 +1,7 @@
 /** The CI tab's runs list (Effect UI): its pages, each run's meta and failed jobs, and its footer. */
 import type { CodeReviewCiRun } from "@maple/domain/http"
 import { formatDuration } from "@maple/ui/lib/format"
+import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -19,6 +20,7 @@ import { AsyncResult } from "effect/reactivity"
 import { externalUrl, pullRequestUrl } from "../model/kit/ci-format"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import { RunsTableSkeleton } from "../kit/CiSkeletons"
+import { RUN_LANE } from "../kit/ci-lanes"
 import { CiResultBadge, TraceLink } from "../kit/Parts"
 import { CiMessage as Msg, type H, type Queries } from "./def"
 import type { TimeContext } from "./view-tables"
@@ -57,7 +59,7 @@ const RunMeta = (h: H, run: CodeReviewCiRun, prUrl: string | null) =>
 								.children("#", String(run.pullRequest)),
 				],
 		run.actor === "" ? null : [Dot(h), Typography(h, { truncate: true }).children(run.actor)],
-		h.span.class("sm:hidden").children("· ", formatDuration(run.durationMs)),
+		h.span.class(RUN_LANE.durationInline).children("· ", formatDuration(run.durationMs)),
 	)
 
 const FailedJobs = (h: H, run: CodeReviewCiRun) => {
@@ -108,17 +110,20 @@ const RunRow = (h: H, run: CodeReviewCiRun, time: TimeContext) => {
 					.children(run.pipeline),
 				RunMeta(h, run, prUrl),
 				FailedJobs(h, run),
-				TraceLink(h, run, time.nowMs, "mt-1 -ml-2 sm:hidden"),
+				TraceLink(h, run, time.nowMs, cn("mt-1 -ml-2", RUN_LANE.linksInline)),
 			),
 			TableCell(
 				h,
-				"hidden px-3 py-2.5 text-right align-top leading-normal tabular-nums sm:table-cell",
+				cn("px-3 py-2.5 text-right align-top leading-normal tabular-nums", RUN_LANE.duration),
 			).children(h.span.class("leading-normal").children(formatDuration(run.durationMs))),
 			TableCell(
 				h,
-				"hidden px-3 py-2.5 text-right align-top leading-normal text-muted-foreground tabular-nums md:table-cell",
+				cn(
+					"px-3 py-2.5 text-right align-top leading-normal text-muted-foreground tabular-nums",
+					RUN_LANE.started,
+				),
 			).children(ListRelativeTime(h, { value: run.startedAt, variant: "short", ...time })),
-			TableCell(h, "hidden px-4 py-2.5 text-right align-top leading-normal sm:table-cell").children(
+			TableCell(h, cn("px-4 py-2.5 text-right align-top leading-normal", RUN_LANE.links)).children(
 				HStack(h, {
 					gap: "1",
 					align: "center",
@@ -189,14 +194,14 @@ export const RunsList = (
 				Table(h, { size: "sm", className: "table-fixed" }).children(
 					TableHeader(h, { className: "bg-surface-sunken" }).children(
 						TableRow(h).children(
-							TableHead(h, ["Result"], "w-24 px-3 sm:w-36 sm:px-4"),
+							TableHead(h, ["Result"], cn("px-3 sm:px-4", RUN_LANE.result)),
 							TableHead(h, ["Run"], "px-3"),
-							TableHead(h, ["Duration"], "hidden px-3 text-right sm:table-cell sm:w-24"),
-							TableHead(h, ["Started"], "hidden px-3 text-right md:table-cell md:w-24"),
+							TableHead(h, ["Duration"], cn("w-24 px-3 text-right", RUN_LANE.duration)),
+							TableHead(h, ["Started"], cn("w-24 px-3 text-right", RUN_LANE.started)),
 							TableHead(
 								h,
 								[h.span.class("sr-only").children("Links")],
-								"hidden px-4 text-right sm:table-cell sm:w-48",
+								cn("w-48 px-4 text-right", RUN_LANE.links),
 							),
 						),
 					),

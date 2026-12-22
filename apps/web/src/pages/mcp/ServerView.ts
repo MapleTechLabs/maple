@@ -306,7 +306,7 @@ const ToolRow = <M>(
 ) => {
 	const rate = errorRate(row)
 	return ToolTableRow(h, { onClick: options.onOpenTool(row.tool) }).children(
-		HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0" }).children(
+		HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0 min-w-32" }).children(
 			Swatch(h, { ariaHidden: true, color: toolColor(index) }),
 			Typography(h, {
 				size: "xs",
@@ -318,9 +318,9 @@ const ToolRow = <M>(
 		),
 		VolumeSpark(h, options.env.spark, `mcp-tool-spark-${row.tool}`, row.spark),
 		NumberCell(h, formatNumber(row.calls), "w-20 text-foreground"),
-		Duration(h, row.p50, options.percentile === "p50", "hidden @min-[900px]/panel:block"),
+		Duration(h, row.p50, options.percentile === "p50", "hidden @min-[1120px]/panel:block"),
 		Duration(h, row.p90, options.percentile === "p90"),
-		Duration(h, row.p95, options.percentile === "p95", "hidden @min-[900px]/panel:block"),
+		Duration(h, row.p95, options.percentile === "p95", "hidden @min-[1120px]/panel:block"),
 		ShareCell(h, { ratio: rate, max: maxRate, label: formatErrorRate(rate), tone: errorTone(rate) }),
 		h.span
 			.class(cn(RESULT_LANE, "hidden @min-[640px]/panel:block"))
@@ -346,7 +346,7 @@ const ToolsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerB
 			SectionTitle(h, "Tools", String(data.tools.length)),
 			ToolTable(h).children(
 				ToolTableHead(h).children(
-					Th(h, { label: "Tool", width: columnClass({ min: "0" }) }),
+					Th(h, { label: "Tool", width: columnClass({ min: "32" }) }),
 					Th(h, {
 						label: "Volume",
 						width: "w-28 shrink-0",
@@ -357,14 +357,14 @@ const ToolsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerB
 						label: "P50",
 						width: "w-20 shrink-0",
 						align: "right",
-						hidden: "hidden @min-[900px]/panel:flex",
+						hidden: "hidden @min-[1120px]/panel:flex",
 					}),
 					Th(h, { label: "P90", width: "w-20 shrink-0", align: "right" }),
 					Th(h, {
 						label: "P95",
 						width: "w-20 shrink-0",
 						align: "right",
-						hidden: "hidden @min-[900px]/panel:flex",
+						hidden: "hidden @min-[1120px]/panel:flex",
 					}),
 					Th(h, {
 						label: "Failed",

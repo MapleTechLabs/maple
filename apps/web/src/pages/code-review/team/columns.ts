@@ -18,7 +18,7 @@ export type Column = Readonly<{
 	metric: Metric
 	label: string
 	hint: string
-	/** Width and the breakpoint it shows from. */
+	/** Width, and the page width it joins from: one that leaves the ranked view's name 160px. */
 	className: string
 	format: (value: number | null) => string
 	/** The counts behind a member's value. */
@@ -43,7 +43,7 @@ export const COLUMNS: ReadonlyArray<Column> = [
 		metric: "merged",
 		label: "Merged",
 		hint: "Pull requests merged, of the ones first reviewed in this window",
-		className: "hidden w-24 sm:table-cell",
+		className: "hidden w-24 @min-[640px]/page:table-cell",
 		format: (value) => (value === null ? EMPTY_VALUE : formatNumber(value)),
 		detail: (member) =>
 			`${member.mergedPullRequests} of ${member.pullRequests} reviewed pull requests merged`,
@@ -52,7 +52,7 @@ export const COLUMNS: ReadonlyArray<Column> = [
 		metric: "mergeTime",
 		label: "To merge",
 		hint: "Median time from a pull request's first review to its merge",
-		className: "hidden w-24 md:table-cell",
+		className: "hidden w-24 @min-[730px]/page:table-cell",
 		format: spanOf,
 		detail: (member) => `Median over ${member.mergedPullRequests} merged pull requests`,
 	},
@@ -69,7 +69,7 @@ export const COLUMNS: ReadonlyArray<Column> = [
 		metric: "criticalPerPr",
 		label: "Critical / PR",
 		hint: "Critical findings per reviewed pull request",
-		className: "hidden w-28 lg:table-cell",
+		className: "hidden w-28 @min-[940px]/page:table-cell",
 		format: (value) => (value === null ? EMPTY_VALUE : value.toFixed(2)),
 		detail: (member) => `${member.criticalFindings} critical over ${member.pullRequests} pull requests`,
 	},
@@ -77,7 +77,7 @@ export const COLUMNS: ReadonlyArray<Column> = [
 		metric: "firstTryGreen",
 		label: "First-try green",
 		hint: "CI runs that passed on their first attempt, over first attempts that passed or failed",
-		className: "w-32",
+		className: "hidden w-32 @min-[540px]/page:table-cell",
 		format: rateOf,
 		detail: (member) => `${member.firstTryGreen} of ${member.firstTryRuns} first attempts passed`,
 	},
@@ -85,7 +85,7 @@ export const COLUMNS: ReadonlyArray<Column> = [
 		metric: "rerunRate",
 		label: "Reruns",
 		hint: "Runs that were a rerun of a workflow, over every run the person started",
-		className: "hidden w-24 xl:table-cell",
+		className: "hidden w-24 @min-[1150px]/page:table-cell",
 		format: rateOf,
 		detail: (member) => `${countLabel(member.reruns, "rerun")} over ${countLabel(member.ciRuns, "run")}`,
 	},
@@ -93,7 +93,7 @@ export const COLUMNS: ReadonlyArray<Column> = [
 		metric: "shippedClean",
 		label: "Shipped clean",
 		hint: "Merged pull requests the post-merge look found clean, over those it judged",
-		className: "hidden w-28 lg:table-cell",
+		className: "hidden w-28 @min-[1050px]/page:table-cell",
 		format: rateOf,
 		detail: (member) =>
 			`${member.shippedClean} clean, ${member.shippedRegressed} regressed after the deploy`,
@@ -102,7 +102,7 @@ export const COLUMNS: ReadonlyArray<Column> = [
 		metric: "ciTime",
 		label: "CI time",
 		hint: "Time the person's jobs spent on a runner, queue left out",
-		className: "hidden w-24 md:table-cell",
+		className: "hidden w-24 @min-[830px]/page:table-cell",
 		format: (value) => (value === null ? EMPTY_VALUE : runnerTimeOf(value)),
 		detail: (member) => `${countLabel(member.ciRuns, "run")}, ${member.cancelledRuns} cancelled`,
 	},
