@@ -370,15 +370,8 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 						onSome: (environment) => ({ environments: [environment] }),
 					}),
 					...(filters.includeEnded ? { lifecycle: "all" as const } : undefined),
-					...(filters.workload === undefined
-						? undefined
-						: {
-								workloadKind: filters.workloadKind ?? "deployment",
-								...Option.match(Option.fromUndefinedOr(filters.workload), {
-									onNone: () => undefined,
-									onSome: (workload) => ({ workloadName: workload }),
-								}),
-							}),
+					workloadKind: filters.workloadKind,
+					workloadName: filters.workload,
 				}
 				const [rows, counts] = yield* Effect.all(
 					[

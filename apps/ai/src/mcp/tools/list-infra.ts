@@ -128,11 +128,11 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 			node: P.optionalText("Only pods on this Kubernetes node"),
 			host: P.optionalText("Only containers on this host"),
 			workload: P.optionalText(
-				"Only pods owned by this workload (with workload_kind), or containers of this compose service",
+				"Only pods owned by this workload (of any kind unless workload_kind is set), or containers of this compose service",
 			),
 			workload_kind: P.optionalOneOf(
 				WORKLOAD_KINDS,
-				"Kubernetes workload kind (workloads, and pods with `workload`)",
+				"Kubernetes workload kind (workloads, and the pods they own)",
 			),
 			environment: P.environment(
 				"Only this deployment environment (pods, nodes, workloads, containers), or Railway environment name",
