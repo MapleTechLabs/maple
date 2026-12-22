@@ -64,7 +64,7 @@ export function cloudflareIngestPhase(
 
 	// No state rows at all: discovery hasn't run (or found nothing). The connect callback primes
 	// it, so this is normally a few seconds; long enough and it's the same dead end as no data.
-	if (zones.length === 0 && status.workers == null) {
+	if (status.zones.length === 0 && status.workers == null) {
 		return stalled ? { kind: "stalled" } : { kind: "discovering" }
 	}
 
@@ -85,6 +85,8 @@ export function cloudflareIngestPhase(
 		)
 
 	if (live === 0 && !workersLive) {
+		// Every known zone is off by choice, so silence is what was asked for.
+		if (stalled && zones.length === 0 && status.zones.length > 0) return { kind: "live" }
 		return stalled ? { kind: "stalled" } : { kind: "collecting" }
 	}
 	// A zone with no traffic at all is indistinguishable from one still catching up, so only
