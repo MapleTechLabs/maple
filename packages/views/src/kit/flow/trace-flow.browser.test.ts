@@ -96,4 +96,22 @@ describe("trace flow in the browser", () => {
 		await vi.waitFor(() => expect(document.getElementById("selected")?.textContent).toBe(id))
 		await vi.waitFor(() => expect(card(id)?.querySelector(".ring-2")).not.toBeNull())
 	})
+
+	test("Enter or Space on a focused card selects its span; other keys do not", async () => {
+		start()
+		const drawn = () =>
+			Array.from(document.querySelectorAll<HTMLElement>('.react-flow__node[style*="visible"]'))
+		await vi.waitFor(() => expect(drawn().length).toBeGreaterThan(1))
+		const press = (node: HTMLElement | undefined, key: string) =>
+			node?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+		const [first, second] = drawn()
+		const selected = () => document.getElementById("selected")?.textContent
+		press(first, "a")
+		await new Promise((resolve) => setTimeout(resolve, 100))
+		expect(selected()).toBe("")
+		press(first, "Enter")
+		await vi.waitFor(() => expect(selected()).toBe(first?.dataset.id))
+		press(second, " ")
+		await vi.waitFor(() => expect(selected()).toBe(second?.dataset.id))
+	})
 })

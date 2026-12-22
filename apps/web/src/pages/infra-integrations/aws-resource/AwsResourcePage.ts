@@ -28,6 +28,7 @@ import { DetailTitle } from "../../../kit/DetailHeader"
 import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
 import { MetricChartsLoading } from "../../../kit/MetricChartCards"
 import { StatRailLoading } from "../../../kit/StatRail"
+import { shownTimeSearch } from "../../../kit/view-tabs"
 import {
 	ReadAwsSeries,
 	ReadTracedServices,
@@ -226,6 +227,7 @@ export const AwsResourcePageNoDeps = AwsResourceDef.make({
 							name: props.name,
 							rows,
 							windowMs,
+							linkWindow: shownTimeSearch(props.search, DEFAULT_PRESET),
 							traced: queries.traced,
 							theme: charted ? valueOf(queries.themeColors) : null,
 							charts: model.charts,

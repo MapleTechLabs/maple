@@ -5,7 +5,7 @@
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/testing/render"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Navigate, PinNamespace } from "../../app-requests"
@@ -116,6 +116,26 @@ it("traces list", async () => {
 		}),
 	)
 })
+
+it("clearing the filter rail keeps the time range and the sort", () =>
+	story(
+		Effect.gen(function* () {
+			const s = yield* entered({
+				timePreset: "7d",
+				sortBy: "durationMs",
+				sortDir: "desc",
+				services: ["checkout"],
+				hasError: true,
+			})
+			s.send(TracesListMessage.ClickedClearSidebarFilters())
+			const { params } = navigated(s)
+			assert.deepEqual(Rec.fromEntries(params), {
+				timePreset: "7d",
+				sortBy: "durationMs",
+				sortDir: "desc",
+			})
+		}),
+	))
 
 it("traces list: span count and the root state", async () => {
 	// Missing root span keeps the services and drops what a trace with no root cannot be filtered on
