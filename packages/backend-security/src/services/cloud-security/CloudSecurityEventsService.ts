@@ -7,7 +7,7 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "eff
 import { ingestKeyLookupHmacKey } from "@maple/backend-platform/Crypto"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
-import { Env } from "@maple/backend-platform/Env"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { CloudSecurityStore } from "./CloudSecurityStore"
 import { findingEvent } from "./eventbridge-findings"
 import { awsEventsKey } from "@maple/backend-integrations/aws/events-key"
@@ -96,7 +96,7 @@ export class CloudSecurityEventsService extends Context.Service<
 	CloudSecurityEventsServiceApi
 >()("@maple/backend/services/CloudSecurityEventsService", {
 	make: Effect.gen(function* () {
-		const env = yield* Env
+		const lookupKey = yield* CredentialLookupKey
 		const database = yield* Database
 		const store = yield* CloudSecurityStore
 		const dbExecute = makeDbExecute(database, "CloudSecurityEventsService", toPersistenceError)
@@ -122,7 +122,7 @@ export class CloudSecurityEventsService extends Context.Service<
 			)
 
 		const keyOf = (connectionId: AwsConnectionId, salt: string | null) =>
-			Effect.map(ingestKeyLookupHmacKey(env, persistence), (hmacKey) =>
+			Effect.map(ingestKeyLookupHmacKey(lookupKey, persistence), (hmacKey) =>
 				awsEventsKey(hmacKey, connectionId, salt),
 			)
 

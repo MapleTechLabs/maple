@@ -5,7 +5,7 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -52,7 +52,9 @@ const makeHarness = () => {
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig())), testDb.layer)))
+	).pipe(
+		Layer.provideMerge(Layer.mergeAll(EnvTestLive.pipe(Layer.provideMerge(testConfig())), testDb.layer)),
+	)
 
 	const supportLayer = Layer.succeed(SupportChannelService, {
 		retrieve: () => Effect.succeed(activeChannel),

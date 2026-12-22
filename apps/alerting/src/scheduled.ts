@@ -27,6 +27,7 @@ import {
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import {
 	ApnsPrivateKey,
 	GithubAppClientSecret,
@@ -130,7 +131,13 @@ const baseLayer = (
 	clusterWake: Option.Option<AlertingClusterWakeApi> = Option.none(),
 ) => {
 	const dbConnection = layerMapleDbConnection(env)
-	const base = Layer.mergeAll(Env.layer, DatabasePgLive, EdgeCacheServiceLive, FetchHttpClient.layer).pipe(
+	const base = Layer.mergeAll(
+		Env.layer,
+		WarehouseConfig.layer,
+		DatabasePgLive,
+		EdgeCacheServiceLive,
+		FetchHttpClient.layer,
+	).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
 				dbConnection,

@@ -10,7 +10,7 @@ export interface EncryptedValue {
 	readonly tag: string
 }
 
-/** `MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY`, trimmed and checked once with `Env`. */
+/** `MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY`, trimmed and checked once with `CredentialLookupKey`. */
 export const ingestKeyLookupHmacKey = <E>(
 	env: { readonly ingestKeyLookupHmacKey: Result.Result<string, string> },
 	onError: (message: string) => E,

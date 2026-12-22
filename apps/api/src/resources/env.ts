@@ -9,16 +9,20 @@ import {
 	apnsEnv,
 	cloudflareOAuthEnv,
 	configKeysEnv,
+	coreServerEnv,
+	credentialLookupEnv,
 	devOrgOverrideEnv,
+	githubAppSourceEnv,
 	linearOAuthEnv,
-	mapleServerEnv,
 	merge,
 	optionalPlain,
 	planetScaleOAuthEnv,
 	plainWithDefault,
 	searchConsoleOAuthEnv,
+	sessionEnv,
 	statusDomainsEnv,
 	supabaseOAuthEnv,
+	warehouseEnv,
 } from "@maple/infra/env"
 import * as Secrets from "@maple/infra/secrets"
 
@@ -30,7 +34,10 @@ export const apiConfiguredEnv = (
 	options: { readonly sandbox: boolean } = { sandbox: false },
 ) =>
 	merge(
-		mapleServerEnv(stage, region, domains),
+		coreServerEnv(stage, region, domains),
+		sessionEnv,
+		warehouseEnv,
+		credentialLookupEnv,
 		Secrets.InternalServiceToken.optional,
 		searchConsoleOAuthEnv,
 		...(options.sandbox ? [Secrets.SandboxInternalServiceToken.required] : []),
@@ -69,7 +76,8 @@ export const apiConfiguredEnv = (
 		// Each connector's declared install and outbound config.
 		configKeysEnv([...chatConnectorConfigKeys, ...chatConnectorOutboundConfigKeys]),
 		apnsEnv,
-		// The GitHub App's reader is in `mapleServerEnv`; install and webhooks are api's alone.
+		githubAppSourceEnv,
+		// The GitHub App's install and webhooks are api's alone.
 		optionalPlain("GITHUB_APP_CLIENT_ID"),
 		Secrets.GithubAppClientSecret.optional,
 		Secrets.GithubAppWebhookSecret.optional,

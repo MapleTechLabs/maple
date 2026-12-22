@@ -10,7 +10,7 @@ import {
 	type WarehouseSqlClient,
 } from "@maple/query-engine/execution"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
-import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import { TinybirdOrgTokenService } from "@maple/backend-core/warehouse/TinybirdOrgTokenService"
 import { RetentionService } from "@maple/backend-core/retention/RetentionService"
@@ -42,7 +42,7 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 			// `executeSql` is the database span; the drivers' round-trips add none.
 			const baseHttp = yield* HttpClient.HttpClient
 			const http = warehouseHttpClient(baseHttp)
-			const env = yield* Env
+			const env = yield* WarehouseConfig
 			const orgClickHouseSettings = yield* OrgClickHouseRuntimeConfig
 			const orgTokens = yield* TinybirdOrgTokenService
 			const retention = yield* RetentionService

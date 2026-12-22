@@ -16,13 +16,13 @@ import {
 	makeResolveTenant,
 } from "@maple/auth"
 import { Context, Effect, Layer, Option } from "effect"
-import { Env } from "@maple/backend-platform/Env"
+import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 
 // The pure tenant-resolution + self-hosted login primitives live in the shared
 // `@maple/auth` package (consumed by apps/api AND the standalone
 // `apps/electric-sync` worker). This module is the apps/api-flavoured wrapper: an
-// `AuthService` Context.Service that binds those primitives to the app's `Env`.
+// `AuthService` Context.Service that binds those primitives to the app's `SessionAuthConfig`.
 
 type HeaderRecord = Record<string, string | undefined>
 
@@ -60,7 +60,7 @@ export class AuthService extends Context.Service<AuthService, AuthServiceApi>()(
 	"@maple/backend/services/AuthService",
 	{
 		make: Effect.gen(function* () {
-			const env = yield* Env
+			const env = yield* SessionAuthConfig
 			// Optional on purpose. Where it is absent (tests, and any runtime that
 			// has not wired it), `makeResolveTenant` rejects `x-maple-org-id`
 			// outright rather than ignoring it, which is the safe half of the

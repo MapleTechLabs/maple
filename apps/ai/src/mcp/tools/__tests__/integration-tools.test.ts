@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId, ScrapeTargetProbeResponse, UserId } from "@maple/domain/http"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { createTestDb } from "@maple/backend-testing/test-pglite"
 import { ScrapeTargetsService } from "@maple/backend-integrations/ScrapeTargetsService"
@@ -236,7 +236,7 @@ describe("create_scrape_target", () => {
 			}),
 		).pipe(
 			Layer.provide(Layer.mergeAll(testDb.layer, EdgeCacheServiceLive)),
-			Layer.provideMerge(Env.layer),
+			Layer.provideMerge(EnvTestLive),
 			Layer.provide(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({

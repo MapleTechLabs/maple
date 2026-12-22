@@ -40,7 +40,7 @@ import {
 import type { SourceHealthResult } from "@maple/domain/source-health"
 import { Database, type DatabaseError } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
-import { Env } from "@maple/backend-platform/Env"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { readSourceOwners } from "@maple/backend-core/org/integration-sources"
 import {
 	defaultSourceRow,
@@ -224,9 +224,9 @@ export class SourcesService extends Context.Service<SourcesService>()(
 		make: Effect.gen(function* () {
 			const database = yield* Database
 			const dbExecute = makeDbExecute(database, "SourcesService", toPersistenceError)
-			const env = yield* Env
+			const lookupKey = yield* CredentialLookupKey
 			const lookupHmacKey = yield* ingestKeyLookupHmacKey(
-				env,
+				lookupKey,
 				(message) => new IngestKeyEncryptionError({ message }),
 			)
 

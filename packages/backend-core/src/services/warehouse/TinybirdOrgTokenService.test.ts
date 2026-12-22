@@ -16,7 +16,7 @@ import { OrgId, UserId } from "@maple/domain/http"
 import { Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { JWT_CACHE_MAX_ENTRIES, TinybirdOrgTokenService } from "./TinybirdOrgTokenService"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import type { Database } from "@maple/backend-platform/DatabaseLive"
 import { mintOrgReadJwt } from "@maple/backend-core/auth/tinybird-jwt"
 import {
@@ -64,7 +64,7 @@ const testConfig = (extra: Record<string, string> = {}, includeSigning = true) =
 /** The service as an app root builds it, over a database of its own unless one is given. */
 const tokenLayer = (config = testConfig(), database: Layer.Layer<Database> = freshDb().layer) =>
 	TinybirdOrgTokenService.layer.pipe(
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(config),
 		Layer.provide(database),
 		Layer.provide(TestEdgeCacheLive),
@@ -301,7 +301,7 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 		return run(db).pipe(
 			Effect.provide(
 				Layer.merge(TinybirdOrgTokenService.layer, RetentionService.layer).pipe(
-					Layer.provide(Env.layer),
+					Layer.provide(EnvTestLive),
 					Layer.provide(testConfig()),
 					Layer.provide(Layer.mergeAll(db.layer, testEdgeCache(db), TestReadHorizonMemoLive)),
 				),

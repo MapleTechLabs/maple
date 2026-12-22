@@ -27,6 +27,7 @@ import { bindHandoffKey } from "@maple/backend-core/onboarding/agent-run-handoff
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { ingestKeyLookupHmacKey } from "@maple/backend-platform/Crypto"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend-platform/SecretBox"
 import { cliDeviceTokenSlot } from "@maple/backend-platform/secret-slots"
@@ -147,10 +148,11 @@ export class CliDeviceAuthService extends Context.Service<
 		const database = yield* Database
 		const dbExecute = makeDbExecute(database, "CliDeviceAuthService", persistenceError)
 		const env = yield* Env
+		const lookupKey = yield* CredentialLookupKey
 		// Absent outside the api Worker (tests, the CLI): the check then passes.
 		const rateLimit = yield* Effect.serviceOption(CliAuthRateLimit)
 		const apiKeyHmacKey = yield* ingestKeyLookupHmacKey(
-			env,
+			lookupKey,
 			(message) => new CliDevicePersistenceError({ message }),
 		)
 		const keyring = yield* secretKeyringFromEnv(

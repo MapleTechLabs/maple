@@ -13,7 +13,9 @@ import { ProductEventsService } from "@maple/backend-core/product-events/Product
 import { WebAnalyticsDigestService } from "@maple/backend-observability/digest/WebAnalyticsDigestService"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { Database } from "@maple/backend-platform/DatabaseLive"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import {
 	CloudflareOAuthClientSecret,
 	GcpServiceAccountKey,
@@ -90,6 +92,8 @@ const baseLayer = (env: PollersWorkerEnv, email: Option.Option<EmailSenderClient
 	const dbConnection = layerMapleDbConnection(env)
 	const base = Layer.mergeAll(
 		Env.layer,
+		WarehouseConfig.layer,
+		CredentialLookupKey.layer,
 		DatabasePgLive,
 		EdgeCacheServiceLive,
 		FetchHttpClient.layer,

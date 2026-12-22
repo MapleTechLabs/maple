@@ -4,7 +4,7 @@ import { Array as Arr, ConfigProvider, Effect, Layer, Option, Schema } from "eff
 import { HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { type AwsConnectionId, AwsAccountId, AwsRegion, OrgId, UserId } from "@maple/primitives"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
 import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "@maple/backend-integrations/aws/fake-aws"
@@ -59,7 +59,7 @@ const makeWorld = () => {
 		Layer.provide(testDb.layer),
 		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(IntegrationSecurityLifecycle.noop),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),
 	)

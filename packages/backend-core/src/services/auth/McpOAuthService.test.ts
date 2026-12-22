@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { describe, expect, it } from "@effect/vitest"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Exit, Layer, Option, Schema, Tracer, DateTime, Array as Arr } from "effect"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { AuthService } from "./AuthService"
@@ -27,7 +27,7 @@ const config = () =>
 	)
 
 const makeLayer = (testDb: TestDb) => {
-	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config())))
+	const base = Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config())))
 	const apiKeys = ApiKeysService.layer.pipe(Layer.provide(base))
 	const auth = AuthService.layer.pipe(Layer.provide(base))
 	return Layer.mergeAll(McpOAuthService.layer.pipe(Layer.provide(base)), apiKeys, auth, base)

@@ -16,7 +16,7 @@ import { ApiKeyResponse, OrgId, RoleName, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { API_CORS_OPTIONS } from "@maple/backend-platform/http/api-cors"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
@@ -67,7 +67,7 @@ const makeHarness = (
 	// One instance shared by the router and the test, so a test can read what a request recorded.
 	const audit = makeMemoryAuditLog()
 	const auditLive = Layer.succeed(AuditLogService, audit)
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const apiKeysLayer =
 		options.decorateApiKeys === undefined
 			? ApiKeysService.layer

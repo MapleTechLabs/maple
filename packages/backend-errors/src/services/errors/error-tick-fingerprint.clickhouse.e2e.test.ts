@@ -25,7 +25,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -165,7 +165,7 @@ const prepareWarehouse = async (): Promise<string> => {
 const makeTickLayer = (database: string) => {
 	const testDb = createTestDb(createdDbs)
 	const databaseLive = testDb.layer
-	const envLive = Env.layer.pipe(
+	const envLive = EnvTestLive.pipe(
 		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
