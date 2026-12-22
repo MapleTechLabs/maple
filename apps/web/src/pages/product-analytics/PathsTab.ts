@@ -115,12 +115,13 @@ const Editor = (h: H, state: ViewState) => {
 const nodeLabel = (name: string): string => (name === PATHS_OTHER ? "Other" : name === "" ? "(ended)" : name)
 
 /**
- * Whether a list of `rows` events names every event in the window: it loaded, was not cut at its
+ * Whether the event list names every event in the window: it answers this search, was not cut at its
  * limit, and no population filter narrowed it to some sessions. A name can take a row per kind.
  */
-export const isCompleteEventList = (rows: number, search: Search): boolean =>
-	rows > 0 &&
-	rows <= EVENTS_LIMIT &&
+export const isCompleteEventList = (events: ViewState["data"]["events"], search: Search): boolean =>
+	// While it is read again, the rows shown answer the search before this one.
+	!AsyncData.isRefreshing(events) &&
+	Option.exists(AsyncData.getData(events), (rows) => rows.length > 0 && rows.length <= EVENTS_LIMIT) &&
 	!Arr.some(FUNNEL_POPULATION_FILTER_FIELDS, (field) => search[field] !== undefined)
 
 /**
@@ -181,7 +182,7 @@ const TallyTable = (
 	if (options.rows.length === 0) return EmptyMessage(h, { className: "py-6" }).children(options.empty)
 	const events = Option.getOrElse(AsyncData.getData(state.data.events), () => [])
 	const eventNames = HashSet.fromIterable(Arr.map(events, (row) => row.eventName))
-	const isComplete = isCompleteEventList(events.length, state.search)
+	const isComplete = isCompleteEventList(state.data.events, state.search)
 	return Table(h, { variant: "bare", size: "sm", ariaLabel: options.label }).children(
 		TableHeader(h).children(
 			TableRow(h).children(

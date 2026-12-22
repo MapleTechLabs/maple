@@ -373,8 +373,13 @@ it("starts new paths from a page or an event, by what the window's event list ho
 })
 
 it("trusts an event list only when it loaded, was not cut and is not filtered", () => {
-	expect(isCompleteEventList(200, {})).toBe(true)
-	expect(isCompleteEventList(0, {})).toBe(false)
-	expect(isCompleteEventList(201, {})).toBe(false)
-	expect(isCompleteEventList(3, { country: "DE" })).toBe(false)
+	const row: EventRow = { eventName: "add_to_cart", kind: "custom", count: 1, sessions: 1, persons: 1 }
+	const listOf = (rows: number) => Arr.makeBy(rows, () => row)
+	const loaded = (rows: number) => AsyncData.Success({ data: listOf(rows) })
+	expect(isCompleteEventList(loaded(200), {})).toBe(true)
+	expect(isCompleteEventList(AsyncData.Success({ data: [] }), {})).toBe(false)
+	expect(isCompleteEventList(loaded(201), {})).toBe(false)
+	expect(isCompleteEventList(loaded(3), { country: "DE" })).toBe(false)
+	// Rows kept from the search before this one.
+	expect(isCompleteEventList(AsyncData.Refreshing({ data: listOf(3) }), {})).toBe(false)
 })
