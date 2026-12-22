@@ -26,6 +26,7 @@ import {
 import type { OrgId } from "@maple/domain"
 import { pruneRollingQuantileFilter } from "./rolling-quantile-filter"
 import { MAX_EXPANDED_RAW_SQL_LENGTH, tryInlineNestedCteReads } from "./raw-sql-ctes"
+import { logTimeBounds } from "./raw-sql-log-bounds"
 
 // User-authored ClickHouse SQL: validation, macro expansion, and execution.
 //
@@ -221,7 +222,8 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 			parts.push(alias === undefined ? `(OrgId = ${orgLiteral})` : `(${alias}.OrgId = ${orgLiteral})`)
 		} else if (Str.startsWith("$__timeFilter(")(token)) {
 			const column = Str.trim(match[2] ?? "")
-			parts.push(`(${column} >= ${startLiteral} AND ${column} ${endOperator} ${endLiteral})`)
+			const pruning = logTimeBounds(source, masked, index, column, startLiteral, endLiteral)
+			parts.push(`(${column} >= ${startLiteral} AND ${column} ${endOperator} ${endLiteral}${pruning})`)
 		} else if (Str.startsWith("$__timeGroup(")(token)) {
 			// Bucketing macro. An alert query that selects `$__timeGroup(Timestamp) AS bucket`
 			// returns one row per evaluation window, so the preview chart renders a real
