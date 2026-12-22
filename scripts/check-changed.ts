@@ -64,10 +64,22 @@ const checks = [
 					command: ["bunx", "oxlint", "-c", ".oxlintrc.effect.json", "--quiet", ...linted],
 				},
 			]),
-	...workspaces.map((dir) => ({
-		name: `typecheck ${dir}`,
-		command: ["bun", "run", "--cwd", dir, "typecheck"],
-	})),
+	// Through turbo, which first builds the packages whose types come from `dist`.
+	...(workspaces.length === 0
+		? []
+		: [
+				{
+					name: `typecheck ${workspaces.join(", ")}`,
+					command: [
+						"bunx",
+						"turbo",
+						"run",
+						"typecheck",
+						"--output-logs=errors-only",
+						...workspaces.map((dir) => `--filter=./${dir}`),
+					],
+				},
+			]),
 	...programsOf(changed).map((tsconfig) => ({
 		name: `typecheck ${tsconfig}`,
 		command: ["bunx", "tsrs", "-p", tsconfig],

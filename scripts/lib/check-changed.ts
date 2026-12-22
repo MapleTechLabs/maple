@@ -2,14 +2,19 @@
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
-/** The nearest directory above `path` whose package.json has a typecheck script. */
+/**
+ * The nearest directory above `path` whose package.json has a typecheck script, or null when that
+ * script is not TypeScript's: the ingest gateway's is a Rust build, which CI leaves out as well.
+ */
 export const workspaceOf = (root: string, path: string): string | null => {
 	const dir = dirname(path)
 	if (dir === ".") return null
 	const manifest = join(root, dir, "package.json")
-	return existsSync(manifest) && /"typecheck"\s*:/.test(readFileSync(manifest, "utf8"))
-		? dir
-		: workspaceOf(root, dir)
+	const script = existsSync(manifest)
+		? /"typecheck"\s*:\s*"([^"]*)"/.exec(readFileSync(manifest, "utf8"))?.[1]
+		: undefined
+	if (script === undefined) return workspaceOf(root, dir)
+	return script.startsWith("cargo") ? null : dir
 }
 
 // The root's own programs, as CI typechecks them; no workspace's typecheck covers these files.

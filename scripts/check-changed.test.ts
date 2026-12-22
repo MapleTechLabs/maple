@@ -9,6 +9,8 @@ test("a file is typechecked by the nearest workspace that has a typecheck script
 	expect(workspaceOf(root, "packages/domain/src/http/alerts.ts")).toBe("packages/domain")
 	expect(workspaceOf(root, "scripts/ci/plan-tests.ts")).toBeNull()
 	expect(workspaceOf(root, "alchemy.run.ts")).toBeNull()
+	// Its typecheck is `cargo check`.
+	expect(workspaceOf(root, "apps/ingest/alchemy.run.ts")).toBeNull()
 })
 
 test("root scripts and alchemy entrypoints get the root programs CI runs", () => {
