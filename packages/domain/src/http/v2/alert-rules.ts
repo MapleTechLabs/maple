@@ -971,7 +971,7 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 					identifier: "createAlertRule",
 					summary: "Create an alert rule",
 					description:
-						"Creates an alert rule. Referenced `destination_ids` must exist. Requires an org-admin role and the `alerts:write` scope.",
+						"Creates an alert rule. Referenced `destination_ids` must exist. Requires an org-admin or engineer role and the `alerts:write` scope.",
 				}),
 			),
 	)
@@ -1010,7 +1010,7 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 					identifier: "updateAlertRule",
 					summary: "Update an alert rule",
 					description:
-						'Updates an alert rule. Omitted fields are left unchanged — `{"enabled": false}` pauses a rule without touching its condition. Requires an org-admin role and the `alerts:write` scope.',
+						'Updates an alert rule. Omitted fields are left unchanged — `{"enabled": false}` pauses a rule without touching its condition. Requires an org-admin or engineer role and the `alerts:write` scope.',
 				}),
 			),
 	)
@@ -1024,7 +1024,7 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 				identifier: "deleteAlertRule",
 				summary: "Delete an alert rule",
 				description:
-					"Permanently deletes an alert rule and its incident history linkage. Requires an org-admin role and the `alerts:write` scope.",
+					"Permanently deletes an alert rule and its incident history linkage. Requires an org-admin or engineer role and the `alerts:write` scope.",
 			}),
 		),
 	)
@@ -1055,7 +1055,7 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 					identifier: "testAlertRule",
 					summary: "Test an alert rule",
 					description:
-						"Evaluates a rule definition once against live data without saving it, optionally delivering a test notification. Requires an org-admin role, the `alerts:write` scope, and read scopes for the telemetry the rule queries (`traces:read` for the built-in signals, the draft's source for `builder_query`, and all of `traces:read`, `logs:read`, `metrics:read` for `raw_query`).",
+						"Evaluates a rule definition once against live data without saving it, optionally delivering a test notification. Requires an org-admin or engineer role, the `alerts:write` scope, and read scopes for the telemetry the rule queries (`traces:read` for the built-in signals, the draft's source for `builder_query`, and all of `traces:read`, `logs:read`, `metrics:read` for `raw_query`).",
 				}),
 			),
 	)

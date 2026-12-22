@@ -74,7 +74,7 @@ export class V2DataSourcesApiGroup extends HttpApiGroup.make("dataSources")
 			doc(
 				"createDataSource",
 				"Connect a data source",
-				"Tests the connection first and saves nothing when it fails, then reads the source's catalog. Requires an org-admin role and `data_sources:write`.",
+				"Tests the connection first and saves nothing when it fails, then reads the source's catalog. Requires an org-admin or engineer role and `data_sources:write`.",
 			),
 		),
 	)
@@ -95,7 +95,7 @@ export class V2DataSourcesApiGroup extends HttpApiGroup.make("dataSources")
 			doc(
 				"updateDataSource",
 				"Update a data source",
-				"Omitted fields are unchanged. A new `connection` is tested before it is saved; omit its password or key to keep the stored one. Requires an org-admin role and `data_sources:write`.",
+				"Omitted fields are unchanged. A new `connection` is tested before it is saved; omit its password or key to keep the stored one. Requires an org-admin or engineer role and `data_sources:write`.",
 			),
 		),
 	)
@@ -108,7 +108,7 @@ export class V2DataSourcesApiGroup extends HttpApiGroup.make("dataSources")
 			doc(
 				"deleteDataSource",
 				"Delete a data source",
-				"Removes the source, its stored secret and its catalog. Requires an org-admin role and `data_sources:write`.",
+				"Removes the source, its stored secret and its catalog. Requires an org-admin or engineer role and `data_sources:write`.",
 			),
 		),
 	)
@@ -121,7 +121,7 @@ export class V2DataSourcesApiGroup extends HttpApiGroup.make("dataSources")
 			doc(
 				"testDataSource",
 				"Test a data source",
-				"Reaches the source with the stored credentials and records the outcome. A failed test is a result with `ok: false`. Requires an org-admin role and `data_sources:write`.",
+				"Reaches the source with the stored credentials and records the outcome. A failed test is a result with `ok: false`. Requires an org-admin or engineer role and `data_sources:write`.",
 			),
 		),
 	)
@@ -134,7 +134,7 @@ export class V2DataSourcesApiGroup extends HttpApiGroup.make("dataSources")
 			doc(
 				"refreshDataSourceCatalog",
 				"Refresh a data source's catalog",
-				"Reads the source's tables or resources again. Curation (exposed entries, notes, time fields) is kept. Requires an org-admin role and `data_sources:write`.",
+				"Reads the source's tables or resources again. Curation (exposed entries, notes, time fields) is kept. Requires an org-admin or engineer role and `data_sources:write`.",
 			),
 		),
 	)
@@ -161,7 +161,7 @@ export class V2DataSourcesApiGroup extends HttpApiGroup.make("dataSources")
 			doc(
 				"updateDataSourceCatalogEntry",
 				"Curate a catalog entry",
-				"Expose or hide an entry from agents, and set its note, time field and field notes. Survives catalog refreshes. Requires an org-admin role and `data_sources:write`.",
+				"Expose or hide an entry from agents, and set its note, time field and field notes. Survives catalog refreshes. Requires an org-admin or engineer role and `data_sources:write`.",
 			),
 		),
 	)
