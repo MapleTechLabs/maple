@@ -187,7 +187,7 @@ describe("Data sources tab", () => {
 					}),
 				)
 				expect(argsOf(s)).toMatchObject({ type: "error", title: "Could not update shop.payments" })
-				s.resolve(ShowToast, Component.noop)
+				s.resolve(ShowToast, Component.noop).resolve(RefreshDataSources, Component.noop)
 				expect(s.model.savingEntries).toEqual([])
 			}),
 		)
@@ -210,6 +210,22 @@ describe("Data sources tab", () => {
 				s.resolve(UpdateCatalogEntry, saved("shop.payments"))
 				s.resolve(UpdateCatalogEntry, saved("shop.sessions"))
 				s.expectExact(RefreshDataSources).resolve(RefreshDataSources, Component.noop)
+
+				// ... and when that last one fails
+				s.send(Msg.ToggledEntryExposed({ name: "shop.payments" })).keepPending(UpdateCatalogEntry)
+				s.send(Msg.ToggledEntryExposed({ name: "shop.sessions" })).keepPending(UpdateCatalogEntry)
+				s.resolve(UpdateCatalogEntry, saved("shop.payments"))
+				s.resolve(
+					UpdateCatalogEntry,
+					Msg.FailedUpdateEntry({
+						id: fx.SHOP_ID,
+						name: "shop.sessions",
+						fromEditor: false,
+						error: toLoadFailure("offline"),
+					}),
+				)
+				s.expectExact(ShowToast, RefreshDataSources)
+				s.resolve(ShowToast, Component.noop).resolve(RefreshDataSources, Component.noop)
 			}),
 		)
 
@@ -237,6 +253,7 @@ describe("Data sources tab", () => {
 						error: toLoadFailure(new Error("x")),
 					}),
 				)
+				s.resolve(RefreshDataSources, Component.noop)
 				// A failed editor save keeps the edits open with the error.
 				expect(s.model.entryDraft?.note).toBe("  ")
 				expect(s.model.entryError).not.toBeNull()

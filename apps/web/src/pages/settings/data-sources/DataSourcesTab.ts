@@ -507,9 +507,11 @@ const update: Update = {
 		const key = savingKey(id, name)
 		const savingEntries = Arr.filter($.model.savingEntries, (saving) => saving !== key)
 		const isEditorSave = isOpenDetail($, id) && fromEditor && $.model.entryDraft?.name === name
-		return isEditorSave
+		const failed = isEditorSave
 			? $.evolve({ savingEntries, entryError: error })
 			: $.evolve({ savingEntries }).run(toast("error", `Could not update ${name}`, error.message))
+		// A save that landed while this one ran left the read to it.
+		return savingEntries.length === 0 ? failed.run(RefreshDataSources.make({ read: "catalog" })) : failed
 	},
 	ClickedDelete: ($) => $.evolve({ isDeleteOpen: true }),
 	ClosedDelete: ($) => ($.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false })),
