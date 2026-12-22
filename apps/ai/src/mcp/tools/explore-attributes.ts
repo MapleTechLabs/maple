@@ -569,7 +569,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 					...metricField,
 				}
 
-				if (params.key !== undefined) {
+				if (params.key !== undefined && params.source !== "services") {
 					const values = yield* exploreAttributeValues({ ...baseInput, key: params.key }).pipe(
 						provideExecutor,
 						Effect.catchTags(warehouseErrors),

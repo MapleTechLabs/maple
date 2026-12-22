@@ -35,6 +35,10 @@ let rt: EvalRuntime
 
 beforeAll(() => {
 	installFakeWarehouse([
+		{
+			match: (sql) => Str.includes("facetType")(sql),
+			rows: () => [{ name: "production", count: 12, facetType: "environment" }],
+		},
 		// Values first: a resource value read also counts the key rollup's rows to pick its scope.
 		{
 			match: (sql) => Str.includes("FROM attribute_values_hourly")(sql) && (rollupSql.push(sql), true),
@@ -235,5 +239,13 @@ describe("explore_attributes source=logs", () => {
 		expect(output.scope).toBe("resource")
 		expect(output.values).toEqual([{ value: "payment.failed", count: 4 }])
 		expect(markdown(result)).toContain(String.raw`\"scope\":\"resource\"`)
+	})
+})
+
+describe("explore_attributes source=services", () => {
+	it("lists environments and commits even when a key is passed", async () => {
+		const result = await call("explore_attributes", { source: "services", key: "environment" })
+		expect(rollupSql).toHaveLength(0)
+		expect(markdown(result)).toContain("| production | 12 |")
 	})
 })
