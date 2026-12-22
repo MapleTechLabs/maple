@@ -97,6 +97,11 @@ it("resolveShareVariables", async () => {
 		)
 		if (byDefault._tag === "Success") expect(byDefault.success.env?.value).toBe("stg")
 
+		// A default with no data in the window still applies, as on the signed-in board.
+		const quiet = await run(resolveShareVariables([{ ...env, defaultValue: "qa" }], {}, options))
+		expect(quiet._tag).toBe("Success")
+		if (quiet._tag === "Success") expect(quiet.success.env?.value).toBe("qa")
+
 		const empty = await run(resolveShareVariables([env], {}, { env: [] }))
 		if (empty._tag === "Success") expect(empty.success.env?.value).toBe("")
 
