@@ -77,7 +77,7 @@ Failures come back as gRPC status codes instead of HTTP ones:
 - An invalid key is `UNAUTHENTICATED` (16).
 - A signal the source token does not allow is `PERMISSION_DENIED` (7).
 - Rate limits, a reached plan limit and an oversized request are `RESOURCE_EXHAUSTED` (8).
-- A malformed request is `INVALID_ARGUMENT` (3).
+- A malformed request, or a batch whose stored rows would be too large, is `INVALID_ARGUMENT` (3).
 - An unsupported `grpc-encoding` is `UNIMPLEMENTED` (12).
 - Temporary server-side failures are `UNAVAILABLE` (14), which exporters retry.
 - A batch that cannot be encoded for storage is `INTERNAL` (13), which exporters do not retry.
