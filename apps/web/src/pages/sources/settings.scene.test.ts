@@ -20,6 +20,7 @@ import { SettingsTabDef, settingsTabImpl } from "./detail/SettingsTab"
 import { CLOUDFLARE, OWN_WAREHOUSE, RETENTION, RULED } from "./detail-fixture-data"
 import { SOURCES_NOW } from "./fixture-data"
 import { argsOf, run, text } from "./detail-scene"
+import * as Rules from "./model/kit/rules"
 
 const FAILURE = toLoadFailure(new Error("The API is down"))
 const ADMIN = Policy.allPermissions
@@ -157,4 +158,14 @@ it("source settings", async () => {
 			}),
 		),
 	).resolves.toBeUndefined()
+})
+
+it("an attribute with a value but no key is refused, not dropped", () => {
+	const attribute = { rowId: "new-0", key: " ", value: "checkout", mode: "default" as const }
+	const named = { ...Rules.init(RULED), attributes: [attribute] }
+	expect(Rules.rulesOutcome(named)).toMatchObject({
+		valid: false,
+		attributeProblem: "Give every attribute a key, or remove it.",
+	})
+	expect(Rules.rulesOutcome({ ...named, attributes: [{ ...attribute, value: "" }] }).valid).toBe(true)
 })
