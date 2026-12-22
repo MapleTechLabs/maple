@@ -69,7 +69,8 @@ const Band = (h: H, search: AwsSearch, kind: AwsInfraKindId, views: ReadonlyArra
 }
 
 const RegionButtons = (h: H, search: AwsSearch, regions: ReadonlyArray<string>) =>
-	regions.length < 2
+	// A region picked on another kind stays clearable here.
+	regions.length < 2 && search.region === undefined
 		? []
 		: Arr.map([undefined, ...regions], (region) =>
 				Button(h, { size: "sm", variant: search.region === region ? "secondary" : "outline" }, [

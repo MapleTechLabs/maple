@@ -128,6 +128,17 @@ it("aws list", async () => {
 	expect(html).toContain('d="M0 2 L')
 })
 
+it("a region picked on another kind can be cleared where only one region reports", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn([connection(STREAM)], ECS, { region: "eu-central-1" })
+				s.expect(HtmlLocator.role("button", { name: "All regions" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("the header promises metrics only when an account streams them", async () => {
 	await expect(
 		run(
