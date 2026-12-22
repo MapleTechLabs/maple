@@ -12,7 +12,7 @@ import { cloudflareAccounts } from "../model/cloudflare/accounts"
 import { CloudflareListPageNoDeps } from "./CloudflareListPage"
 import { CloudflareListMessage as Msg, type CloudflareSearch, CompleteCloudflareReloadSpin } from "./def"
 import { listDataOf, listScopeOf } from "./derive"
-import { NOW, status } from "./fixture-data"
+import { FAILURE, NOW, status } from "./fixture-data"
 import { cloudflareFixtureProps } from "./fixtures"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -222,6 +222,21 @@ describe("cloudflare list", () => {
 						"href",
 						/timePreset=7d/,
 					)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a failed zones read says so and can be tried again", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn({ view: "zones" })
+					s.loadFailed("zones", FAILURE)
+					s.click(HtmlLocator.role("button", { name: "Try again" })).expectHas(
+						RefreshCloudflareInfra,
+					)
+					s.resolve(RefreshCloudflareInfra, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

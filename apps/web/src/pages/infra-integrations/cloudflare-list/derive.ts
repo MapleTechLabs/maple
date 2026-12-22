@@ -30,7 +30,7 @@ export type ListData = Readonly<{
 	workerRows: ReadonlyArray<WorkerListRow> | null
 }>
 
-/** Null while loading (a failed read stays loading). */
+/** Null while loading, and for a read that failed. */
 export const listDataOf = (reads: {
 	readonly zones: ReadonlyArray<ZoneRow> | null
 	readonly timeseries: ReadonlyArray<ZoneBucket> | null

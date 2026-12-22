@@ -60,6 +60,7 @@ export const CloudflareListMessage = UiSchema.TaggedEnum({
 	ClickedZoneSort: { key: ZoneSortKey },
 	ClickedQueueSort: { key: QueueSortKey },
 	ClickedRetryStatus: {},
+	ClickedRetryLists: {},
 	...FrameMessageFields,
 	/** A sparkline's own chart messages: nothing to keep. */
 	GotSparklineMessage: {},

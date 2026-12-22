@@ -4,6 +4,8 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { DocsLink } from "@maple/views/kit/DocsLink"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { Label } from "@maple/views/kit/Label"
@@ -12,6 +14,7 @@ import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { ZoneRow } from "../model/cloudflare/data"
 import type { CloudflareIngestPhase } from "../model/cloudflare/ingest-phase"
 import {
+	type CloudflareView,
 	CPU_HEAVY_P99_MS,
 	MIN_RATED_REQUESTS,
 	sortWorkersByAttention,
@@ -154,6 +157,8 @@ export type BodyInputs = Readonly<{
 	queueSort: Sort<QueueSortKey>
 	spark: SparkContext
 	waiting: Readonly<{ zones: boolean; workers: boolean; platform: boolean }>
+	/** Each view's read that failed with nothing loaded before. */
+	failures: Readonly<Record<CloudflareView, LoadFailure | null>>
 }>
 
 const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
@@ -257,21 +262,24 @@ const WorkersView = (h: H, inputs: BodyInputs, rows: ReadonlyArray<WorkerListRow
 /** Banner, accounts strip and the current view. */
 export const ListBody = (h: H, inputs: BodyInputs) => {
 	const { data, scope } = inputs
+	const failure = inputs.failures[scope.view]
 	const body =
-		scope.view === "zones"
-			? scope.zones === null
-				? h.div.class("space-y-4").children(BandLoading(h), ZoneTableLoading(h))
-				: ZonesView(h, inputs, scope.zones)
-			: scope.view === "workers"
-				? scope.workerRows === null
-					? BandLoading(h)
-					: WorkersView(h, inputs, scope.workerRows)
-				: QueueTable(h, {
-						queues: scope.queues ?? [],
-						sort: inputs.queueSort,
-						onSort: (key) => Msg.ClickedQueueSort({ key }),
-						isWaiting: inputs.waiting.platform,
-					})
+		failure !== null
+			? ErrorState(h, { failure, onRetry: Msg.ClickedRetryLists() })
+			: scope.view === "zones"
+				? scope.zones === null
+					? h.div.class("space-y-4").children(BandLoading(h), ZoneTableLoading(h))
+					: ZonesView(h, inputs, scope.zones)
+				: scope.view === "workers"
+					? scope.workerRows === null
+						? BandLoading(h)
+						: WorkersView(h, inputs, scope.workerRows)
+					: QueueTable(h, {
+							queues: scope.queues ?? [],
+							sort: inputs.queueSort,
+							onSort: (key) => Msg.ClickedQueueSort({ key }),
+							isWaiting: inputs.waiting.platform,
+						})
 	return h.div
 		.class("space-y-6")
 		.children(
