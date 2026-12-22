@@ -13,7 +13,7 @@ test("BillingCustomerCache loader", async () => {
 		Effect.scoped(
 			Effect.gen(function* () {
 				const { runs, load } = yield* counting
-				const get = yield* orgLoader(load)
+				const { get } = yield* orgLoader(load)
 				expect(yield* get({ orgId: "org_a" })).toBe(1)
 				expect(yield* get()).toBe(1)
 				expect(yield* get({ orgId: "org_a" })).toBe(1)
@@ -27,12 +27,27 @@ test("BillingCustomerCache loader", async () => {
 		Effect.scoped(
 			Effect.gen(function* () {
 				const { runs, load } = yield* counting
-				const get = yield* orgLoader(load)
+				const { get } = yield* orgLoader(load)
 				expect(yield* get({ orgId: "org_a" })).toBe(1)
 				expect(yield* get({ orgId: "org_b" })).toBe(2)
 				expect(yield* get({ refresh: true })).toBe(3)
 				expect(yield* get({ orgId: "org_b" })).toBe(3)
 				expect(yield* Ref.get(runs)).toBe(3)
+			}),
+		),
+	)
+
+	// a dropped answer is read again, once for every reader of the org
+	await Effect.runPromise(
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { runs, load } = yield* counting
+				const { get, drop } = yield* orgLoader(load)
+				expect(yield* get({ orgId: "org_a" })).toBe(1)
+				yield* drop
+				expect(yield* get({ orgId: "org_a" })).toBe(2)
+				expect(yield* get({ orgId: "org_a" })).toBe(2)
+				expect(yield* Ref.get(runs)).toBe(2)
 			}),
 		),
 	)
@@ -48,7 +63,7 @@ test("BillingCustomerCache loader", async () => {
 						() => "unreachable",
 					),
 				)
-				const get = yield* orgLoader(load)
+				const { get } = yield* orgLoader(load)
 				expect(yield* Effect.flip(get({ orgId: "org_a" }))).toBe("unreachable")
 				expect(yield* get({ orgId: "org_a" })).toBe(2)
 				expect(yield* get({ orgId: "org_a" })).toBe(2)

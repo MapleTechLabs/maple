@@ -130,6 +130,20 @@ const desiredBody = (props: AlertDestinationProps): Record<string, unknown> => {
 	return body
 }
 
+/** The API keeps a secret the body leaves out, so a signing secret removed from the props is cleared. */
+const updateBody = (
+	props: AlertDestinationProps,
+	previous: AlertDestinationProps | undefined,
+): Record<string, unknown> => ({
+	...desiredBody(props),
+	...(props.type === "webhook" &&
+	props.signing_secret === undefined &&
+	previous?.type === "webhook" &&
+	previous.signing_secret !== undefined
+		? { signing_secret: "" }
+		: undefined),
+})
+
 /**
  * Observable drift only — secrets are write-only, so the server can never
  * disagree with them; they change via prop changes (caught in `diff`).
@@ -198,7 +212,7 @@ export const AlertDestinationProvider = () =>
 						// Write-only secrets must be pushed because they cannot be compared.
 						const updated = yield* api.patch(
 							`/v2/alerts/destinations/${observed.id}`,
-							desiredBody(news),
+							updateBody(news, olds),
 						)
 						observed = yield* decodeWireDestination(updated)
 					}

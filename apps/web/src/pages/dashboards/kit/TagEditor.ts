@@ -24,20 +24,26 @@ import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 const MAX_TAG_LENGTH = 32
 
-/** Trimmed, lower-cased, capped, deduped, sorted. */
-export const normalizeTags = (input: ReadonlyArray<string>): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.dedupe(
-			Arr.filter(
-				Arr.map(input, (raw) => Str.slice(0, MAX_TAG_LENGTH)(Str.toLowerCase(Str.trim(raw)))),
-				(tag) => tag !== "",
-			),
+/** What was typed as tags: split at commas and newlines, trimmed, lower-cased, capped. */
+export const typedTags = (value: string): ReadonlyArray<string> =>
+	Arr.filter(
+		Arr.map(Str.split(/[,\n]/)(value), (raw) =>
+			Str.slice(0, MAX_TAG_LENGTH)(Str.toLowerCase(Str.trim(raw))),
 		),
-		Str.Order,
+		(tag) => tag !== "",
 	)
 
-/** Commas and newlines separate tags. */
-export const splitTagInput = (value: string): ReadonlyArray<string> => Str.split(/[,\n]/)(value)
+/** Each tag up to its limit, spaces before it aside, then the rest of it. */
+const TAG_WITH_EXCESS = new RegExp(`([^\\S\\n]*[^,\\n]{1,${MAX_TAG_LENGTH}})[^,\\n]*`, "g")
+
+/** The box stops each tag at its limit, so what it shows is what gets added. */
+export const cappedInput = (value: string): string => Str.replace(TAG_WITH_EXCESS, "$1")(value)
+
+const isSameTag = (a: string, b: string) => Str.toLowerCase(a) === Str.toLowerCase(b)
+
+/** `added` joins the tags already there, which keep their spelling: an import or the API may use capitals. */
+export const withTags = (tags: ReadonlyArray<string>, added: ReadonlyArray<string>): ReadonlyArray<string> =>
+	Arr.sort(Arr.dedupeWith([...tags, ...added], isSameTag), Str.Order)
 
 export const TagEditorProps = Schema.Struct({
 	id: Schema.String,
@@ -74,12 +80,10 @@ export const TagEditorEvents = UiSchema.TaggedEnum({
 	Closed: {},
 })
 
-const commitInput = (model: TagEditorModel, value: string): TagEditorModel => {
-	const added = normalizeTags(splitTagInput(value))
-	return added.length === 0
-		? { ...model, input: "" }
-		: { drafts: normalizeTags([...model.drafts, ...added]), input: "" }
-}
+const commitInput = (model: TagEditorModel): TagEditorModel => ({
+	drafts: withTags(model.drafts, typedTags(model.input)),
+	input: "",
+})
 
 const TagEditorDef = Html.component({
 	name: "DashboardTagEditor",
@@ -94,22 +98,22 @@ type H = Html.H<TagEditorMessage>
 
 const update: Impl["update"] = {
 	ClosedDialog: ($) => $.emit(TagEditorEvents.Closed()),
-	ChangedTagInput: ($, { value }) => $.evolve({ input: value }),
+	ChangedTagInput: ($, { value }) => $.evolve({ input: cappedInput(value) }),
 	PressedTagInputKey: ($, { key }) => {
-		if (key === "Enter" || key === ",") return $.set(commitInput($.model, $.model.input))
+		if (key === "Enter" || key === ",") return $.set(commitInput($.model))
 		const last = $.model.drafts[Num.decrement($.model.drafts.length)]
 		return key === "Backspace" && $.model.input === "" && last !== undefined
 			? $.evolve({ drafts: Arr.filter($.model.drafts, (tag) => tag !== last) })
 			: $.model
 	},
-	ClickedAddTag: ($) => $.set(commitInput($.model, $.model.input)),
+	ClickedAddTag: ($) => $.set(commitInput($.model)),
 	ClickedRemoveTag: ($, { tag }) =>
 		$.evolve({ drafts: Arr.filter($.model.drafts, (draft) => draft !== tag) }),
-	ClickedSuggestedTag: ($, { tag }) => $.set(commitInput($.model, tag)),
+	ClickedSuggestedTag: ($, { tag }) => $.evolve({ drafts: withTags($.model.drafts, [tag]) }),
 	ClickedSaveTags: ($) =>
 		$.emit(
 			TagEditorEvents.Saved({
-				tags: normalizeTags([...$.model.drafts, ...splitTagInput($.model.input)]),
+				tags: withTags($.model.drafts, typedTags($.model.input)),
 			}),
 		),
 }
@@ -186,7 +190,7 @@ const TagInput = (h: H, value: string) =>
 		FieldLabel(h, { ids: TAG_IDS, className: "text-xs", state: IDLE }).children("Add a tag"),
 		HStack(h, { gap: "1.5" }).children(
 			Input(h, { id: TAG_INPUT_ID, size: "sm" })
-				.attrs({ placeholder: "slo, api, team-platform", maxlength: String(MAX_TAG_LENGTH) })
+				.attrs({ placeholder: "slo, api, team-platform" })
 				.value(value)
 				.on("input", ({ value: next }) => Msg.ChangedTagInput({ value: next }))
 				.on(
@@ -203,7 +207,7 @@ const TagInput = (h: H, value: string) =>
 				{
 					variant: "outline",
 					label: "Add tag",
-					isDisabled: normalizeTags(splitTagInput(value)).length === 0,
+					isDisabled: typedTags(value).length === 0,
 				},
 				[Icon(h, "PlusIcon")],
 			).on("click", Msg.ClickedAddTag()),
@@ -212,7 +216,10 @@ const TagInput = (h: H, value: string) =>
 
 const view: Impl["view"] = (h, model) => {
 	const props = h.props
-	const unused = Arr.filter(normalizeTags(props.allTags), (tag) => !model.drafts.includes(tag))
+	const unused = Arr.filter(
+		withTags(props.allTags, []),
+		(tag) => !Arr.some(model.drafts, (draft) => isSameTag(draft, tag)),
+	)
 	return FormDialog(h, {
 		id: props.id,
 		open: props.open,
@@ -240,7 +247,7 @@ const view: Impl["view"] = (h, model) => {
 
 /** Starts on the dashboard's tags, the input empty. */
 export const TagEditor = TagEditorDef.make({
-	init: ($) => $.set({ drafts: normalizeTags($.props.tags), input: "" }),
+	init: ($) => $.set({ drafts: $.props.tags, input: "" }),
 	update,
 	view,
 })

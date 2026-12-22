@@ -1357,6 +1357,8 @@ export class SupabaseDisconnectResponse extends Schema.Class<SupabaseDisconnectR
 	"SupabaseDisconnectResponse",
 )({
 	disconnected: Schema.Boolean,
+	/** False when a known log drain could not be deleted at Supabase, which bills it until someone does. */
+	drainsRemoved: Schema.Boolean,
 }) {}
 
 export class SupabaseAdvisorsByLevel extends Schema.Class<SupabaseAdvisorsByLevel>("SupabaseAdvisorsByLevel")(

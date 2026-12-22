@@ -282,9 +282,8 @@ const clickedToastAction = (model: RootModel, toastId: string): Step => {
 	return stay(model, [
 		run(
 			"RestoreDashboardWidgets",
-			Effect.map(
-				restoreDashboardWidgets(rootAction.orgId, rootAction.dashboardId, rootAction.widgets),
-				(error) => RootMessage.CompletedRestoreDashboardWidgets({ error }),
+			Effect.map(restoreDashboardWidgets(rootAction), (error) =>
+				RootMessage.CompletedRestoreDashboardWidgets({ error }),
 			),
 		),
 	])

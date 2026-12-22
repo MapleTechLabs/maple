@@ -306,18 +306,22 @@ export interface ListKindOptions {
 	readonly limit: number
 }
 
+/** Rows read before a filter or a sort this module applies itself. */
+const RANK_ROWS = 500
+
 /**
  * One page of a kind, ready to render. A status page over-fetches and filters, since those
- * thresholds are not scopes every warehouse query takes.
+ * thresholds are not scopes every warehouse query takes. So does a kind its query cannot rank.
  */
 export const listInfraKind = (kind: CollectorKind, options: ListKindOptions) =>
 	Effect.gen(function* () {
 		const { filters, limit } = options
-		const filtering = filters.status !== undefined
-		const fetchLimit = filtering ? 500 : Num.increment(limit)
+		// The other kinds come newest first: a short read would leave out the one closest to its limit.
+		const ranked = kind === "pods" || kind === "containers"
+		const fetchLimit = ranked && filters.status === undefined ? Num.increment(limit) : RANK_ROWS
 		const { rows, summary } = yield* fetchKind(kind, { ...options, limit: fetchLimit })
 		const filtered = Arr.filter(rows, matchesStatus(filters.status))
-		const sorted = kind === "pods" || kind === "containers" ? filtered : sortRows(filtered, options.sort)
+		const sorted = ranked ? filtered : sortRows(filtered, options.sort)
 		return {
 			kind,
 			...Option.match(Option.fromUndefinedOr(summary), {
@@ -325,7 +329,7 @@ export const listInfraKind = (kind: CollectorKind, options: ListKindOptions) =>
 				onSome: (summary) => ({ summary }),
 			}),
 			rows: sorted.slice(0, limit),
-			truncated: sorted.length > limit || (filtering && rows.length >= fetchLimit),
+			truncated: sorted.length > limit || rows.length >= fetchLimit,
 		} satisfies InfraKindSection
 	})
 
@@ -370,15 +374,8 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 						onSome: (environment) => ({ environments: [environment] }),
 					}),
 					...(filters.includeEnded ? { lifecycle: "all" as const } : undefined),
-					...(filters.workload === undefined
-						? undefined
-						: {
-								workloadKind: filters.workloadKind ?? "deployment",
-								...Option.match(Option.fromUndefinedOr(filters.workload), {
-									onNone: () => undefined,
-									onSome: (workload) => ({ workloadName: workload }),
-								}),
-							}),
+					workloadKind: filters.workloadKind,
+					workloadName: filters.workload,
 				}
 				const [rows, counts] = yield* Effect.all(
 					[

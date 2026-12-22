@@ -12,7 +12,7 @@ import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { formatNumber, truncate } from "../lib/format"
 import * as P from "../lib/params"
-import { doc } from "../lib/tool-doc"
+import { doc, windowArgs } from "../lib/tool-doc"
 import { emptyResultHints } from "../lib/empty-result-hints"
 import { orFallback } from "../lib/fallback"
 
@@ -199,7 +199,7 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 					...Arr.map(output.errors.slice(0, 3), (error) =>
 						doc.next(
 							"error_detail",
-							{ fingerprint: error.fingerprintHash },
+							{ fingerprint: error.fingerprintHash, ...windowArgs(output) },
 							`sample traces and logs for "${error.label}"`,
 						),
 					),
@@ -208,7 +208,12 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 						: [
 								doc.next(
 									"query_data",
-									{ source: "traces", kind: "timeseries", metric: "error_rate" },
+									{
+										source: "traces",
+										kind: "timeseries",
+										metric: "error_rate",
+										...windowArgs(output),
+									},
 									"chart the error rate trend",
 								),
 							]),

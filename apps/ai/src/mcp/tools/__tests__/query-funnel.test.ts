@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
-import { Context, Effect, Schema, String as Str } from "effect"
+import { Array as Arr, Context, Effect, Number as Num, Schema, String as Str } from "effect"
 import { WarehouseExecutor, productEventsFunnel } from "@maple/query-engine/observability"
 import { CH } from "@maple/query-engine"
 import { OrgId } from "@maple/domain/http"
@@ -111,10 +111,34 @@ const fixtures: FixtureRule[] = [
 		],
 	},
 	{
+		match: (sql) => /product_events/i.test(sql) && Str.includes("fromNode")(sql),
+		rows: [
+			{ hop: 1, fromNode: "", toNode: "/pricing", count: 90 },
+			...Arr.makeBy(14, (index) => ({
+				hop: 2,
+				fromNode: "/pricing",
+				toNode: `/page-${index}`,
+				count: Num.subtract(40, index),
+			})),
+		],
+	},
+	{
 		match: (sql) => /product_events/i.test(sql) && Str.includes("collapsed.test")(sql),
 		rows: [
 			{ eventName: "page_view", kind: "navigation", count: 40, sessions: 12, persons: 0, groups: 0 },
 		],
+	},
+	// More names than the tool reads.
+	{
+		match: (sql) => /product_events/i.test(sql) && Str.includes("busy.test")(sql),
+		rows: Arr.makeBy(201, (index) => ({
+			eventName: `event_${index}`,
+			kind: "custom",
+			count: Num.subtract(500, index),
+			sessions: 1,
+			persons: 1,
+			groups: 0,
+		})),
 	},
 	// The breakdown read names the attribute it groups by.
 	{
@@ -192,6 +216,40 @@ describe("list_product_events output", () => {
 		expect(markdown(result)).toContain("carry no VisitorId or UserId")
 		const healthy = await call("list_product_events", {})
 		expect(markdown(healthy)).not.toContain("carry no VisitorId")
+	})
+
+	it("claims there are no custom events only for a full, unfiltered list", async () => {
+		const filtered = markdown(await call("list_product_events", { host: "collapsed.test" }))
+		expect(filtered).not.toContain("Only page views so far")
+		expect(filtered).toContain('host="collapsed.test"')
+		expect(filtered).toContain("start_time=")
+	})
+
+	it("says when more names matched than it lists", async () => {
+		const cut = await call("list_product_events", { limit: 1 })
+		expect(markdown(cut)).toContain("more matched")
+		expect(markdown(await call("list_product_events", {}))).not.toContain("more matched")
+		// A search only sees the most frequent names, so its list is not complete either.
+		const searched = await call("list_product_events", { host: "busy.test", search: "event", limit: 200 })
+		expect(markdown(searched)).toContain("there may be more")
+		const few = await call("list_product_events", { host: "collapsed.test", search: "page" })
+		expect(markdown(few)).not.toContain("there may be more")
+	})
+})
+
+describe("query_paths output", () => {
+	it("walks the other way with the same settings", async () => {
+		const text = markdown(
+			await call("query_paths", {
+				anchor_json: '{"kind":"event","eventName":"signup_completed"}',
+				depth: 2,
+				branches: 4,
+				include: "pages",
+				exclude: ["/"],
+			}),
+		)
+		expect(text).toContain('direction="before" depth=2 branches=4 include="pages" exclude=["/"]')
+		expect(text).toContain("The 12 most common of 14 transitions")
 	})
 })
 

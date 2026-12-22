@@ -10,7 +10,7 @@ import { initFilterSections } from "@maple/views/kit/filters/FilterSections"
 import * as AsyncData from "@maple/views/data/async-data"
 import { draftFromFunnelStep } from "../dashboards/widget/funnel-filters"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, HashSet, Option, Schema, type Scope } from "effect"
 import { fromString } from "@/route/url"
 import { assert, describe, expect, it } from "vitest"
 import { urlToAppRoute } from "../../route"
@@ -20,6 +20,7 @@ import type { Search } from "./definition"
 import { FIXTURE_WINDOW } from "./fixture-data"
 import { productAnalyticsFixtureProps } from "./fixtures"
 import { pageViewHtml } from "./page-view-html"
+import { anchorOf, isCompleteEventList } from "./PathsTab"
 import { ProductAnalyticsMessage, WaitForTypingPause } from "./messages"
 import { ProductAnalyticsPageNoDeps } from "./ProductAnalyticsPage"
 import type { EventRow, FunnelRow } from "./rows"
@@ -357,4 +358,28 @@ describe("product analytics previous period", () => {
 		expect(await drawn(AsyncData.Success({ data: BEFORE }))).toContain(COMPARED)
 		expect(await drawn(AsyncData.Refreshing({ data: BEFORE }))).not.toContain(COMPARED)
 	})
+})
+
+it("starts new paths from a page or an event, by what the window's event list holds", () => {
+	const events = HashSet.make("$screen", "add_to_cart", "/odd-event")
+	expect(anchorOf("add_to_cart", events, true)).toEqual({ kind: "event", eventName: "add_to_cart" })
+	expect(anchorOf("/odd-event", events, true)).toEqual({ kind: "event", eventName: "/odd-event" })
+	expect(anchorOf("/pricing", events, true)).toEqual({ kind: "page", pagePath: "/pricing" })
+	// A mobile screen has no leading slash.
+	expect(anchorOf("Checkout", events, true)).toEqual({ kind: "page", pagePath: "Checkout" })
+	// An incomplete list proves nothing about a name it lacks.
+	expect(anchorOf("Checkout", events, false)).toEqual({ kind: "event", eventName: "Checkout" })
+	expect(anchorOf("/pricing", events, false)).toEqual({ kind: "page", pagePath: "/pricing" })
+})
+
+it("trusts an event list only when it loaded, was not cut and is not filtered", () => {
+	const row: EventRow = { eventName: "add_to_cart", kind: "custom", count: 1, sessions: 1, persons: 1 }
+	const listOf = (rows: number) => Arr.makeBy(rows, () => row)
+	const loaded = (rows: number) => AsyncData.Success({ data: listOf(rows) })
+	expect(isCompleteEventList(loaded(200), {})).toBe(true)
+	expect(isCompleteEventList(AsyncData.Success({ data: [] }), {})).toBe(false)
+	expect(isCompleteEventList(loaded(201), {})).toBe(false)
+	expect(isCompleteEventList(loaded(3), { country: "DE" })).toBe(false)
+	// Rows kept from the search before this one.
+	expect(isCompleteEventList(AsyncData.Refreshing({ data: listOf(3) }), {})).toBe(false)
 })

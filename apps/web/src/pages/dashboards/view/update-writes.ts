@@ -86,8 +86,9 @@ const pickTimeRange = ($: $, timeRange: TimeRange) => {
 		gate.isEditing && !isSameTimeRange(document?.timeRange ?? null, timeRange)
 			? [SaveBoardTimeRange.make({ ...targetOf($), timeRange })]
 			: []
-	if (gate.isEditing || isSameTimeRange(viewerTimeRangeOf($.props, gate.isEditing), timeRange))
-		return $.run(...save)
+	// Auto-refresh pauses while editing, so the clock can be as old as the session.
+	if (gate.isEditing) return $.evolve({ clockRead: "Navigation" }).run(...save, ReadViewClock.make({}))
+	if (isSameTimeRange(viewerTimeRangeOf($.props, false), timeRange)) return $.run(...save)
 	const controls = { ...pickDashboardControlParams($.props.search), ...timeRangeParams(timeRange) }
 	const search = $.props.search.mode === "edit" ? { ...controls, mode: "edit" as const } : controls
 	// A new range plans on a fresh clock, as Foldkit read it on every range change.

@@ -173,6 +173,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 		ClickedQueueSort: ($, { key }) =>
 			$.evolve({ queueSort: nextSort($.model.queueSort, key, { stringKeys: ["queueName"] }) }),
 		ClickedRetryStatus: ($) => $.run(RefreshCloudflareIngest.make({})),
+		ClickedRetryLists: ($) => $.run(RefreshCloudflareInfra.make({})),
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
@@ -231,6 +232,11 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 				theme: valueOf(queries.themeColors),
 				isChartReady: AsyncResult.isSuccess(queries.chartRuntime),
 			},
+			failures: {
+				zones: failureOf(queries.zones),
+				workers: failureOf(queries.workers),
+				queues: failureOf(queries.platform),
+			},
 			waiting: {
 				zones: isRefreshing(queries.zones),
 				workers: isRefreshing(queries.workers),
@@ -242,7 +248,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 			status !== null
 				? ConnectedBody(h, status, data, inputs)
 				: statusFailure !== null
-					? ErrorState(h, { failure: statusFailure })
+					? ErrorState(h, { failure: statusFailure, onRetry: Msg.ClickedRetryStatus() })
 					: BandLoading(h)
 		return h.div.class("contents").children(
 			DashboardPage(

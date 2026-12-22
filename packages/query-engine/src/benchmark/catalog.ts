@@ -1458,6 +1458,30 @@ export function unsplicedTwoTierQueries(entries: ReadonlyArray<CatalogEntry>): R
 	)
 }
 
+const TABLE_READ_RE = /\b(?:FROM|JOIN)\s+([a-z]\w*)(\s+AS\s+\w+)?/g
+
+/**
+ * Queries that read one table both under an alias and bare.
+ *
+ * The managed warehouse gateway puts the alias in place of the table name in the whole statement, so a
+ * bare read inside a subquery turns into a reference to the outer row and the query is refused.
+ * ClickHouse itself accepts it, so the DESCRIBE sweep cannot catch this.
+ */
+export function aliasedAndBareReads(entries: ReadonlyArray<CatalogEntry>): ReadonlyArray<string> {
+	return Arr.map(
+		Arr.filter(entries, (entry) => {
+			const reads = [...Str.matchAll(TABLE_READ_RE)(entry.sql)]
+			const tables = (aliased: boolean) =>
+				Arr.map(
+					Arr.filter(reads, (read) => (read[2] !== undefined) === aliased),
+					(read) => read[1],
+				)
+			return Arr.intersection(tables(false), tables(true)).length > 0
+		}),
+		(entry) => entry.id,
+	)
+}
+
 export function uncoveredPipes(entries: ReadonlyArray<CatalogEntry>): ReadonlyArray<WarehouseQueryName> {
 	const covered = new Set(Arr.map(entries, (entry) => entry.name))
 	return Arr.filter(warehouseQueries, (name) => !covered.has(name))

@@ -511,7 +511,11 @@ struct IncidentTimeline: View {
 					}
 					.accessibilityElement(children: .combine)
 				}
-				if detail.deliveries.isEmpty, !detail.events.contains(where: { $0._type == .paged }) {
+				if detail.isTimelinePartial {
+					Text("Part of this timeline couldn't be loaded. Pull to refresh.")
+						.font(Typo.tiny)
+						.foregroundStyle(Token.mutedForeground)
+				} else if detail.deliveries.isEmpty, !detail.events.contains(where: { $0._type == .paged }) {
 					Text("No notifications were sent for this incident.")
 						.font(Typo.tiny)
 						.foregroundStyle(Token.mutedForeground)

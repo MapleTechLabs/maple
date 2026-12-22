@@ -236,15 +236,20 @@ const DAY_MS = 86_400_000
 export const isCertificateExpiring = (certificate: UptimeCertificate, nowMs: number): boolean =>
 	Num.subtract(certificate.expiresAt, nowMs) < Num.multiply(UPTIME_CERTIFICATE_WARNING_DAYS, DAY_MS)
 
+export const isSameUtcDay = (a: number, b: number): boolean =>
+	Math.floor(Num.divideUnsafe(a, DAY_MS)) === Math.floor(Num.divideUnsafe(b, DAY_MS))
+
 /** `Certificate for api.example.com expires in 9 days (2026-11-24)`, or `... expired 2 days ago (...)`. */
 export const describeCertificateExpiry = (certificate: UptimeCertificate, nowMs: number): string => {
 	const date = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(certificate.expiresAt)))
 	const days = Math.floor(Num.divideUnsafe(Math.abs(Num.subtract(certificate.expiresAt, nowMs)), DAY_MS))
 	const span = days === 1 ? "1 day" : `${days} days`
+	// Under a day away can still be the other side of midnight UTC, and the date is printed beside it.
+	const sameDay = isSameUtcDay(certificate.expiresAt, nowMs)
 	const subject = certificate.subject === "" ? "Certificate" : `Certificate for ${certificate.subject}`
 	if (certificate.expiresAt <= nowMs)
-		return `${subject} expired ${days === 0 ? "today" : `${span} ago`} (${date})`
-	return `${subject} expires ${days === 0 ? "today" : `in ${span}`} (${date})`
+		return `${subject} expired ${days === 0 ? (sameDay ? "today" : "yesterday") : `${span} ago`} (${date})`
+	return `${subject} expires ${days === 0 ? (sameDay ? "today" : "tomorrow") : `in ${span}`} (${date})`
 }
 
 /** The latest check's detail, kept on the monitor state for the detail page. */

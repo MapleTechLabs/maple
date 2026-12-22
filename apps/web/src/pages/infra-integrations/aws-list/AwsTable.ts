@@ -42,12 +42,15 @@ import { formatUtilizationPercent } from "../../infra/kit/format"
 import { AppRoute, hrefOf } from "../../../route"
 import { ColumnHead, DataTable, NUMERIC_CELL, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 import { joinDot, WindowSparkline } from "../../../kit/InfraIntegrationParts"
+import type { TimeSearch } from "../../../kit/time-controls"
 
 export type TableContext = Readonly<{
 	sparks: SparkIndex
 	traced: ReadonlyArray<TracedService> | null
 	window: SparkWindow
 	windowMs: number
+	/** The list's own time params, carried to the page a row opens. */
+	timeSearch: TimeSearch
 }>
 
 type Cell = <M>(h: Html.H<M>, view: ResourceView, context: TableContext) => View.Content<M>
@@ -359,7 +362,13 @@ const subline = (view: ResourceView): string => joinDot([view.cluster, view.regi
 const row = <M>(h: Html.H<M>, view: ResourceView, context: TableContext, showTraced: boolean) =>
 	DataTableRowLink(
 		h,
-		hrefOf(AppRoute.InfraAwsResource({ kind: view.kind, name: view.name, search: resourceSearch(view) })),
+		hrefOf(
+			AppRoute.InfraAwsResource({
+				kind: view.kind,
+				name: view.name,
+				search: { ...context.timeSearch, ...resourceSearch(view) },
+			}),
+		),
 	)
 		.key(encodeJson(view.keys))
 		.children(

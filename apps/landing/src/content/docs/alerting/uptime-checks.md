@@ -23,7 +23,7 @@ For a cron job or worker that should report in, use a [heartbeat monitor](/docs/
 
 You need the engineer or admin role in the organization.
 
-1. Open **Alerts → Uptime** and click **New monitor** (**New uptime check** when there are none yet).
+1. Open **Alerts → Uptime** and click **New monitor**.
 2. Under **Type**, pick **HTTP**, **TCP port** or **DNS record**. **Multi-step** checks are created through the API (see [Multi-step checks](#multi-step-checks)), and **Heartbeat** has [its own page](/docs/alerting/heartbeat-monitors).
 3. Enter a **Name**, such as `checkout-api`.
 4. Enter the target:

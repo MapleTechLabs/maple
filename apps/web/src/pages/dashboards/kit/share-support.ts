@@ -51,5 +51,5 @@ export const unsupportedShareWidgets = (
 ): ReadonlyArray<UnsupportedShareWidget> =>
 	Arr.map(
 		Arr.filter(widgets, (widget) => !isShareSupported(widget.dataSource)),
-		(widget) => ({ id: widget.id, title: widget.display?.title ?? widget.id }),
+		(widget) => ({ id: widget.id, title: widget.display?.title ?? "Untitled widget" }),
 	)

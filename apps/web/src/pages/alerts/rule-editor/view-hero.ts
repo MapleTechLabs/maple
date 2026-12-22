@@ -124,10 +124,11 @@ const Header = (h: H, v: EditorView, form: RuleForm) => {
 					presets: PRESET_VALUES,
 					timeZone: v.props.context.timeZone,
 					hasHotkey: false,
+					// Only a preset sets the preview's lookback.
+					hasCustomRange: false,
 				},
 				onEmit: (event) =>
 					TimeRangePickerEvents.match(event, {
-						// A custom range is not kept: only a preset sets the preview's lookback.
 						PickedRange: ({ patch }) =>
 							Option.getOrUndefined(
 								Option.map(Option.fromUndefinedOr(patch.timePreset), (timePreset) =>

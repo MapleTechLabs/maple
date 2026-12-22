@@ -5,7 +5,11 @@ import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
-import { ResendInvitation, SetMemberRole } from "./commands"
+import { OrganizationAdminsTag } from "../../../queries/settings-general"
+import { MembersTag } from "../../../queries/settings-members"
+import { RolesTag } from "../../../queries/settings-roles"
+import { DeleteRole } from "../roles/commands"
+import { RemoveMember, ResendInvitation, SetMemberRole } from "./commands"
 import { fixtureInvitations, fixtureMembers, fixtureRoles, MEMBERS_NOW, ON_CALL } from "./fixture-members"
 import { MembersTab } from "./MembersTab"
 import { MANAGE_ROLES, MembersTabMessage as Msg } from "./model"
@@ -13,7 +17,7 @@ import { MANAGE_ROLES, MembersTabMessage as Msg } from "./model"
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const ADMIN = Policy.grantsOf(["org:admin"])
-const ACME = { id: "org_parity", name: "Acme", hasImage: false, region: "us" as const }
+const ACME = { id: "org_parity", name: "Acme", hasImage: false, imageUrl: "", region: "us" as const }
 const props = (isInviteOpen = false) => ({
 	orgId: "org_parity",
 	grants: ADMIN,
@@ -154,4 +158,13 @@ it("Members tab", async () => {
 			}),
 		),
 	).resolves.toBeUndefined()
+})
+
+it("a removal or a deleted role reads the members, the roles and the admins again", () => {
+	const targets = [MembersTag, RolesTag, OrganizationAdminsTag]
+	const removal = RemoveMember.make({ memberId: "mem_grace", name: "Grace Hopper" })
+	const deletion = DeleteRole.make({ roleId: ON_CALL.id, name: ON_CALL.name, reassignTo: null })
+	expect(removal.invalidates).toEqual(expect.arrayContaining(targets))
+	expect(deletion.invalidates).toEqual(expect.arrayContaining(targets))
+	expect(SetMemberRole.make(GRACE_TO_ADMIN).invalidates).toEqual(expect.arrayContaining(targets))
 })

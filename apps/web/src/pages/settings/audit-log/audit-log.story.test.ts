@@ -115,6 +115,18 @@ describe("Audit log tab", () => {
 				expect(navigatedTo(s)).toMatchObject({ url: "/settings/audit-log?action=dashboard.updated" })
 				expect(s.model.lookup).toBe("")
 				s.resolve(Navigate, Component.noop)
+				// Reads and tool calls are not in the default list, so their actions open the full one.
+				s.send(Msg.ChangedLookup({ value: "audit_log.read" }))
+				s.send(Msg.SubmittedLookup()).expectExact(Navigate)
+				expect(navigatedTo(s)).toMatchObject({
+					url: "/settings/audit-log?kind=all&action=audit_log.read",
+				})
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.PickedAction({ value: "ingest_key.private_read" })).expectExact(Navigate)
+				expect(navigatedTo(s)).toMatchObject({
+					url: "/settings/audit-log?kind=all&action=ingest_key.private_read",
+				})
+				s.resolve(Navigate, Component.noop)
 			}),
 		)
 

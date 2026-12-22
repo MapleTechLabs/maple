@@ -415,7 +415,7 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 				identifier: "createScrapeTarget",
 				summary: "Create a scrape target",
 				description:
-					"Creates a scrape target. `prometheus` targets need a `url`; `planetscale` targets need an `organization` (the URL is derived). Fails with 409 when the organization already has the most scrape targets one organization can hold (50). Requires the `scrape_targets:write` scope and an org-admin caller.",
+					"Creates a scrape target. `prometheus` targets need a `url`; `planetscale` targets need an `organization` (the URL is derived). Fails with 409 when the organization already has the most scrape targets one organization can hold (50). Requires the `scrape_targets:write` scope and an org-admin or engineer caller.",
 			}),
 		),
 	)
@@ -453,7 +453,7 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 				identifier: "updateScrapeTarget",
 				summary: "Update a scrape target",
 				description:
-					"Updates a target's configuration; omitted fields are unchanged. Changing the scheme, host, or port of a target that stores credentials requires re-supplying `auth_credentials` in the same request — stored credentials are never carried to a new origin. Targets owned by an integration (`managed_by` set) are edited through that integration. Requires the `scrape_targets:write` scope and an org-admin caller.",
+					"Updates a target's configuration; omitted fields are unchanged. Changing the scheme, host, or port of a target that stores credentials requires re-supplying `auth_credentials` in the same request — stored credentials are never carried to a new origin. Targets owned by an integration (`managed_by` set) are edited through that integration. Requires the `scrape_targets:write` scope and an org-admin or engineer caller.",
 			}),
 		),
 	)
@@ -467,7 +467,7 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 				identifier: "deleteScrapeTarget",
 				summary: "Delete a scrape target",
 				description:
-					"Permanently deletes a scrape target and stops scraping it. Already-ingested metrics are unaffected. Targets owned by an integration (`managed_by` set) are removed through that integration. Requires the `scrape_targets:write` scope and an org-admin caller.",
+					"Permanently deletes a scrape target and stops scraping it. Already-ingested metrics are unaffected. Targets owned by an integration (`managed_by` set) are removed through that integration. Requires the `scrape_targets:write` scope and an org-admin or engineer caller.",
 			}),
 		),
 	)
@@ -487,7 +487,7 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 				identifier: "probeScrapeTarget",
 				summary: "Probe a scrape target",
 				description:
-					"Runs an on-demand scrape against the target and reports the outcome without waiting for the schedule. Requires the `scrape_targets:write` scope and an org-admin caller.",
+					"Runs an on-demand scrape against the target and reports the outcome without waiting for the schedule. Requires the `scrape_targets:write` scope and an org-admin or engineer caller.",
 			}),
 		),
 	)

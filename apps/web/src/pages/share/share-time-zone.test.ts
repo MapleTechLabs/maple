@@ -33,4 +33,9 @@ describe("share link time zone", () => {
 		const window = windowOf({ from: "2026-10-01 06:00:00", to: "2026-10-01 08:00:00", tz: LA }, TOKYO)
 		expect(window?.label).toBe("Sep 30, 23:00 - Oct 1, 01:00")
 	})
+
+	test("asks for a drag-zoomed link's ISO bounds in the format the share API takes", () => {
+		const window = windowOf({ from: "2026-10-01T06:00:00.000Z", to: "2026-10-01T08:00:00.000Z" }, TOKYO)
+		expect(window).toMatchObject({ startTime: "2026-10-01 06:00:00", endTime: "2026-10-01 08:00:00" })
+	})
 })

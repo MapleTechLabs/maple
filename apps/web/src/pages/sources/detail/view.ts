@@ -11,6 +11,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
@@ -178,13 +179,24 @@ export type DetailParts = Readonly<{ Settings: typeof SettingsTab }>
 
 const DEFAULT_PARTS: DetailParts = { Settings: SettingsTab }
 
+/** Rebuilds the form when what it edits changed; a pause or a rolled token keeps the draft. */
+export const settingsKeyOf = (source: V2Source): string =>
+	`source-settings-${source.id}-${encodeJson([
+		source.name,
+		source.description,
+		source.allowed_signals,
+		source.rate_limit_rps,
+		source.resource_attributes,
+		source.expires_at,
+	])}`
+
 const SettingsBody = (h: H, ctx: Ctx) => {
 	const grants = grantsOf(ctx.props, ctx.queries.grants)
 	// Settings waits for the grants: an engineer gets the form, a member the overview.
 	if (grants === null || !canManageOf(grants)) return Loading(h)
 	const { source } = ctx
 	return ctx.parts.Settings(h, {
-		key: `source-settings-${source.id}-${source.updated_at}`,
+		key: settingsKeyOf(source),
 		props: {
 			source,
 			orgId: ctx.props.context.orgId,
@@ -285,7 +297,9 @@ const Body = (
 ) => {
 	if (Option.isNone(sourceIdOf(props))) return DashboardPage(h, {}, [NotFound(h)])
 	const failed = (failure: ReturnType<typeof toLoadFailure>) =>
-		DashboardPage(h, {}, [ErrorState(h, { failure, title: "Couldn't load this source" })])
+		DashboardPage(h, {}, [
+			ErrorState(h, { failure, title: "Couldn't load this source", onRetry: Msg.ClickedRetry() }),
+		])
 	return AsyncResult.matchWithError(queries.list, {
 		onInitial: () => DashboardPage(h, {}, [Loading(h)]),
 		onError: (failure) => failed(failure),

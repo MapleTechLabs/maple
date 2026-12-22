@@ -129,6 +129,19 @@ export class PlanetscaleOrganizations extends Query.Service<PlanetscaleOrganizat
 	)
 }
 
+/** Empty lists are sent too: the API keeps a list it is not sent, so a cleared filter would stay. */
+export const selectOrganizationRequest = (
+	selection: Readonly<{
+		organization: string
+		includeBranches: ReadonlyArray<string>
+		excludeBranches: ReadonlyArray<string>
+	}>,
+) => ({
+	organization: selection.organization,
+	include_branches: selection.includeBranches,
+	exclude_branches: selection.excludeBranches,
+})
+
 /** Binds the grant to one organization with its branch globs; re-submitting edits them. */
 export class SelectPlanetscaleOrganization extends Command.Service<SelectPlanetscaleOrganization>()(
 	"integrations/SelectPlanetscaleOrganization",
@@ -145,12 +158,10 @@ export class SelectPlanetscaleOrganization extends Command.Service<SelectPlanets
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const client = yield* MapleApiV2Client
-			return ({ organization, includeBranches, excludeBranches }) =>
-				Schema.decodeEffect(V2PlanetScaleSelectOrganizationRequest)({
-					organization,
-					...(includeBranches.length > 0 && { include_branches: includeBranches }),
-					...(excludeBranches.length > 0 && { exclude_branches: excludeBranches }),
-				}).pipe(
+			return (selection) =>
+				Schema.decodeEffect(V2PlanetScaleSelectOrganizationRequest)(
+					selectOrganizationRequest(selection),
+				).pipe(
 					Effect.flatMap((payload) =>
 						client.planetscaleIntegration.selectOrganization({ payload }),
 					),

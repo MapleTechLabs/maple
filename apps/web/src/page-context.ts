@@ -6,6 +6,7 @@ import { UiSchema } from "effect/ui"
 import type { OrgId } from "@maple/domain"
 import type { AiCardGate } from "@maple/domain/billing"
 import { DashboardWidgetSchema, type InfraSurfaceLiteral } from "@maple/domain/http"
+import { DashboardSectionSchema } from "@maple/widgets/dashboard"
 import { ToastType } from "@maple/views/kit/toast.helpers"
 import { Schema } from "effect"
 import type { IntegrationFlags } from "./data/infra-surfaces"
@@ -60,6 +61,8 @@ export const RootToastAction = Schema.Union([
 		orgId: Schema.String,
 		dashboardId: Schema.String,
 		widgets: Schema.Array(DashboardWidgetSchema),
+		/** The group they were deleted with, and where it stood. */
+		section: Schema.optionalKey(Schema.Struct({ group: DashboardSectionSchema, index: Schema.Number })),
 	}),
 ])
 export type RootToastAction = typeof RootToastAction.Type

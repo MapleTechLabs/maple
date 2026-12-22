@@ -217,11 +217,13 @@ const PasskeyLine = (h: H, model: PasskeysModel, passkey: AccountPasskey, inputs
 		)
 }
 
+const UnsupportedNote = (h: H) =>
+	Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+		"This browser does not support passkeys. Open Maple in a recent version of Chrome, Safari, Edge or Firefox over HTTPS to register one.",
+	)
+
 const Body = (h: H, model: PasskeysModel, user: AccountUser, isSupported: boolean, inputs: Inputs) => {
-	if (!isSupported)
-		return Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-			"This browser does not support passkeys. Open Maple in a recent version of Chrome, Safari, Edge or Firefox over HTTPS to register one.",
-		)
+	if (user.passkeys.length === 0 && !isSupported) return UnsupportedNote(h)
 	if (user.passkeys.length === 0)
 		return Empty(h).children(
 			EmptyHeader(h).children(
@@ -254,10 +256,16 @@ const Loaded = (h: H, model: PasskeysModel, user: AccountUser, isSupported: bool
 				description: [
 					"Sign in with Touch ID, Windows Hello, a phone or a hardware key instead of a password.",
 				],
-				padded: !isSupported || user.passkeys.length === 0,
+				padded: user.passkeys.length === 0,
 				actions: AddButton(h, model.isBusy || !isSupported),
 			},
-			[Body(h, model, user, isSupported, inputs)],
+			[
+				Body(h, model, user, isSupported, inputs),
+				// Passkeys made elsewhere can still be renamed and removed here.
+				...(!isSupported && user.passkeys.length > 0
+					? [h.div.class("border-t p-4").children(UnsupportedNote(h))]
+					: []),
+			],
 		),
 		FormDialog(h, {
 			id: "passkey-rename",

@@ -14,7 +14,7 @@ import { fetchSessionFacets, fetchSessionPage, filtersOf, nextCursor } from "./f
 import { SessionFacets, SessionRow } from "./model"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
-import { searchParamsOf, hashSearchOf, paramsHash } from "../page-helpers"
+import { searchFields, searchParamsOf, paramsHash } from "../page-helpers"
 
 export { SessionFacets, SessionRow }
 
@@ -22,10 +22,7 @@ export const FacetParam = Schema.Literals(["service", "browser", "device"])
 export type FacetParam = typeof FacetParam.Type
 
 export const LocalSessionsModel = Schema.Struct({
-	/** What is typed; `searchSent` is the hash's `q` it was typed over, so a new `q` replaces it. */
-	searchText: Schema.String,
-	searchSent: Schema.String,
-	searchVersion: Schema.Number,
+	...searchFields,
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
 	sections: FilterSectionsModel,
@@ -41,6 +38,7 @@ export const LocalSessionsMessage = UiSchema.TaggedEnum({
 	ChangedSearch: { text: Schema.String },
 	ClickedClearSearch: {},
 	ElapsedSearchDebounce: { version: Schema.Number },
+	SettledSearch: { q: Schema.String },
 	ToggledErrorsOnly: {},
 	ToggledFacetOption: { param: FacetParam, name: Schema.String },
 	ClickedClearFilters: {},
@@ -207,4 +205,4 @@ export const localSessionsDataLayers = [
 	RefreshSessions.layer,
 ] as const
 
-export { searchParamsOf, hashSearchOf, paramsHash }
+export { searchParamsOf, paramsHash }

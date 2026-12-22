@@ -118,6 +118,24 @@ describe("AwsConnectionService", () => {
 				}).pipe(Effect.provide(makeLayer(testDb, aws)))
 			}
 			{
+				// a throttled check leaves a verified connection as it was, and says so on a new one
+				const testDb = freshDb()
+				const aws = makeFakeAws()
+				yield* Effect.gen(function* () {
+					const service = yield* AwsConnectionService
+					const created = yield* service.create(orgId, userId, { accountId: account, modules: [] })
+					aws.failWith = { status: 400, code: "Throttling" }
+					assert.isNotNull((yield* later(service.check(orgId, created.id))).lastCheckError)
+					aws.failWith = undefined
+					aws.deploy(account, (yield* service.setup(orgId, created.id)).cloudformationTemplate)
+					assert.isNull((yield* later(service.check(orgId, created.id))).lastCheckError)
+					aws.failWith = { status: 400, code: "Throttling" }
+					const throttled = yield* later(service.check(orgId, created.id))
+					assert.isNotNull(throttled.verifiedAt)
+					assert.isNull(throttled.lastCheckError)
+				}).pipe(Effect.provide(makeLayer(testDb, aws)))
+			}
+			{
 				// never lets one connection's token assume another's role
 				const testDb = freshDb()
 				const aws = makeFakeAws()

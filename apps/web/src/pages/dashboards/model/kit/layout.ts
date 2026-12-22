@@ -159,6 +159,10 @@ export const withClone = (
 			minW: source.layout.minW ?? 2,
 			minH: source.layout.minH ?? 2,
 		},
+		...Option.match(Option.fromUndefinedOr(source.timeRange), {
+			onNone: () => undefined,
+			onSome: (timeRange) => ({ timeRange }),
+		}),
 	}
 	return {
 		...document,

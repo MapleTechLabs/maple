@@ -16,11 +16,13 @@ import {
 	type Ctx,
 	currentDraft,
 	isEditable,
+	isStoredAs,
 	isValidDraft,
 	roleOf,
 	savePayload,
 	toggled,
 	toggledLimit,
+	hasSaveToFinish,
 	unsavedChanges,
 } from "./derive"
 import {
@@ -72,10 +74,25 @@ type Dollar = Parameters<Extract<Impl["update"], { readonly ClickedRetry: unknow
 
 const ctxOf = ($: Dollar): Ctx => ({ model: $.model, props: $.props, queries: $.queries })
 
+/** The custom role this page edits, as the list has it. */
+const customRoleOf = ($: Dollar) =>
+	Option.flatMap(roleOf(ctxOf($)), ({ ref }) =>
+		ref._tag === "Custom"
+			? Arr.findFirst(listOf($.model, $.queries)?.custom ?? [], (custom) => custom.id === ref.id)
+			: Option.none(),
+	)
+
 /** An edit to the drafts, only for a viewer who may change this custom role. */
 const editDraft = ($: Dollar, edit: (draft: Draft) => Draft) => {
 	const ctx = ctxOf($)
-	return isEditable(ctx) ? $.evolve({ draft: edit(currentDraft(ctx)) }) : $.model
+	if (!isEditable(ctx)) return $.model
+	return $.evolve({
+		draft: edit(currentDraft(ctx)),
+		draftBase:
+			$.model.draft === null
+				? Option.getOrNull(Option.map(customRoleOf($), (custom) => custom.updatedAt))
+				: $.model.draftBase,
+	})
 }
 
 const withCreate = ($: Dollar, fields: Partial<RoleEditorModel["create"]>) =>
@@ -106,42 +123,45 @@ const update: Impl["update"] = {
 	PickedCompare: ($, { value }) => $.evolve({ compare: value }),
 	PickedTab: ($, { value }) => (isEditorTab(value) ? $.evolve({ tab: value }) : $.model),
 	// The drafts read from the role again.
-	ClickedDiscard: ($) => ($.model.isSaving ? $.model : $.evolve({ draft: null })),
+	ClickedDiscard: ($) =>
+		$.model.isSaving
+			? $.model
+			: $.evolve({ draft: null, draftBase: null, submitted: [], isSaveUnfinished: false }),
 	ClickedSave: ($) => {
 		const ctx = ctxOf($)
-		const role = roleOf(ctx)
 		const draft = currentDraft(ctx)
-		if (
-			!isEditable(ctx) ||
-			$.model.isSaving ||
-			unsavedChanges(ctx) === 0 ||
-			!isValidDraft(draft) ||
-			Option.isNone(role) ||
-			role.value.ref._tag !== "Custom"
-		)
-			return $.model
-		const roleId = role.value.ref.id
-		const loaded = Arr.findFirst(
-			listOf($.model, $.queries)?.custom ?? [],
-			(custom) => custom.id === roleId,
-		)
-		return Option.match(loaded, {
+		const hasNothingToSave = unsavedChanges(ctx) === 0 && !hasSaveToFinish(ctx)
+		if (!isEditable(ctx) || $.model.isSaving || hasNothingToSave || !isValidDraft(draft)) return $.model
+		return Option.match(customRoleOf($), {
 			onNone: () => $.model,
-			onSome: (custom) =>
-				$.evolve({ isSaving: true }).run(
-					SaveRole.make({
-						roleId,
-						payload: savePayload(draft),
-						expectedUpdatedAt: custom.updatedAt,
-					}),
-				),
+			onSome: (custom) => {
+				const { draftBase, submitted } = $.model
+				// This editor's own failed save moved the role on, so the next one starts from there.
+				const isOwnSave = Arr.some(submitted, (sent) => isStoredAs(custom, sent))
+				const expectedUpdatedAt = isOwnSave ? custom.updatedAt : (draftBase ?? custom.updatedAt)
+				const payload = savePayload(draft)
+				return $.evolve({
+					isSaving: true,
+					draftBase: expectedUpdatedAt,
+					submitted: [...submitted, payload],
+				}).run(SaveRole.make({ roleId: custom.id, payload, expectedUpdatedAt }))
+			},
 		})
 	},
 	// The saved role stands in for the listed one, so the drafts read from it at once.
 	SucceededSave: ($, { role }) =>
-		$.evolve({ isSaving: false, saved: role, draft: null }).run(toast("success", `${role.name} saved`)),
+		$.evolve({
+			isSaving: false,
+			isSaveUnfinished: false,
+			saved: role,
+			draft: null,
+			draftBase: null,
+			submitted: [],
+		}).run(toast("success", `${role.name} saved`)),
 	FailedSave: ($, { error }) =>
-		$.evolve({ isSaving: false }).run(toast("error", "Couldn't save the role", error)),
+		$.evolve({ isSaving: false, isSaveUnfinished: true }).run(
+			toast("error", "Couldn't save the role", error),
+		),
 	ClickedDuplicate: ($) => {
 		if (!canManageRoles(grantsOf($.queries))) return $.model
 		const source = roleOf(ctxOf($))

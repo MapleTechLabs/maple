@@ -157,6 +157,9 @@ const summary = (h: H, session: ReplayDetail) => {
 
 const DAY_MS = 86_400_000
 
+/** Replays are kept for 30 days: these links list every session, whatever range the list last had. */
+const ALL_SESSIONS_PRESET = "1mo"
+
 /** The user page over a day either side of this session, so the session is in its window. */
 export const sessionUserHref = (
 	userId: string,
@@ -201,7 +204,7 @@ const identity = (h: H, session: ReplayDetail) => {
 					row(h, { icon: "IdBadgeIcon", label: "User ID", title: userId }, [
 						link(
 							h,
-							hrefOf(AppRoute.Replays({ search: { userId } })),
+							hrefOf(AppRoute.Replays({ search: { userId, timePreset: ALL_SESSIONS_PRESET } })),
 							userId,
 							true,
 							"All sessions from this user",
@@ -233,12 +236,26 @@ const identity = (h: H, session: ReplayDetail) => {
 							groupName
 								? link(
 										h,
-										hrefOf(AppRoute.Replays({ search: { group: groupName } })),
+										hrefOf(
+											AppRoute.Replays({
+												search: { group: groupName, timePreset: ALL_SESSIONS_PRESET },
+											}),
+										),
 										groupName,
 										false,
 										"All sessions from this group",
 									)
-								: value(h, groupId, { isMono: true, className: "truncate" }),
+								: link(
+										h,
+										hrefOf(
+											AppRoute.Replays({
+												search: { groupId, timePreset: ALL_SESSIONS_PRESET },
+											}),
+										),
+										groupId,
+										true,
+										"All sessions from this group",
+									),
 						],
 					),
 				]
@@ -411,7 +428,11 @@ export const sessionTab = (h: H, model: SessionView, session: ReplayDetail) =>
 					row(h, { icon: "FingerprintIcon", label: "Visitor ID", title: session.visitorId }, [
 						link(
 							h,
-							hrefOf(AppRoute.Replays({ search: { visitorId: session.visitorId } })),
+							hrefOf(
+								AppRoute.Replays({
+									search: { visitorId: session.visitorId, timePreset: ALL_SESSIONS_PRESET },
+								}),
+							),
 							shortId(session.visitorId, "generic", { ellipsis: true }),
 							true,
 							"All sessions from this visitor",

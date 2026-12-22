@@ -263,5 +263,37 @@ describe("dashboard tools", () => {
 			expect(markdown(result)).toContain("not yet supported by inspect_chart_data")
 			expect(markdown(result)).toContain('"kind": "static"')
 		}
+		{
+			// rechecks the window it was asked to override, not the board's own
+			const created = await call("create_dashboard", {
+				name: "Empty query",
+				dashboard_json: JSON.stringify({
+					name: "Empty query",
+					timeRange: { type: "relative", value: "6h" },
+					widgets: [
+						{
+							...note("w-sql", 0),
+							visualization: "stat",
+							dataSource: {
+								kind: "raw_sql",
+								sql: "SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+								displayType: "stat",
+							},
+						},
+					],
+				}),
+				validate: "false",
+			})
+			const board = Schema.decodeUnknownSync(CreateDashboardOutput)(created.structuredContent)
+			const result = await call("inspect_chart_data", {
+				dashboard_id: board.dashboard.id,
+				widget_id: "w-sql",
+				start_time: "2026-10-01 06:00:00",
+				end_time: "2026-10-01 07:00:00",
+			})
+			expect(markdown(result)).toContain(
+				'start_time="2026-10-01 06:00:00" end_time="2026-10-01 07:00:00"',
+			)
+		}
 	})
 })

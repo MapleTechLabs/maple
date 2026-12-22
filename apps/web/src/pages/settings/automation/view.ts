@@ -93,7 +93,7 @@ const destinationOptions = (
 ) =>
 	Arr.map(destinations, (destination) => ({
 		value: destination.id,
-		ariaLabel: destination.id,
+		ariaLabel: `${destination.name} (${providerOf(destination.type).label})`,
 		icon: ProviderLogo(h, {
 			type: destination.type,
 			size: 24,

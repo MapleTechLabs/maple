@@ -204,6 +204,21 @@ describe("listPodsSummaryQuery", () => {
 	})
 })
 
+describe("listPodsQuery owner filter", () => {
+	it("matches a workload name of any kind when no kind is given", () => {
+		const { sql } = compileUnsafe(listPodsQuery({ workloadName: "db" }), baseParams)
+		expect.soft(sql).toContain("Resource['k8s.deployment.name'] = 'db'")
+		expect.soft(sql).toContain("Resource['k8s.statefulset.name'] = 'db'")
+		expect.soft(sql).toContain("Resource['k8s.job.name'] = 'db'")
+	})
+
+	it("keeps every pod of a kind when no name is given", () => {
+		const { sql } = compileUnsafe(listPodsQuery({ workloadKind: "statefulset" }), baseParams)
+		expect.soft(sql).toContain("Resource['k8s.statefulset.name'] != ''")
+		expect.soft(sql).not.toContain("k8s.deployment.name'] != ''")
+	})
+})
+
 describe("podFacetsQuery", () => {
 	it("scans only the single probe metric, not the full pod metric set", () => {
 		const { sql } = compileUnionUnsafe(podFacetsQuery({}), baseParams)

@@ -22,6 +22,7 @@ import {
 import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { currentWindow } from "../data/time-range"
 import { MapleApiV2Client } from "../platform/api-clients"
+import { IngestRulesTag } from "./settings-ingestion"
 import { ESTIMATE_DEBOUNCE_MS } from "../pages/settings/ingest-rule/estimate"
 import { hourWindow, IMPACT_HOURS, ImpactWindow } from "../pages/settings/ingest-rule/impact"
 import { PreviewSignal, Samples, type SpanSample } from "../pages/settings/ingest-rule/preview"
@@ -40,6 +41,8 @@ export class ReadIngestRule extends Query.Service<ReadIngestRule>()("maple/ReadI
 	success: V2IngestRule,
 	error: LoadFailure,
 	staleTime: "30 seconds",
+	// A save or a switch elsewhere: the form writes every field back, so it must not open on the old rule.
+	tags: [IngestRulesTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

@@ -200,6 +200,12 @@ const webAnalyticsFixtures: ReadonlyArray<BuilderFixture> = [
 	...webAnalyticsVariants("webAnalyticsPagesQuery", "semi-joined", (useProductEvents) =>
 		CH.compileUnsafe(CH.webAnalyticsPagesQuery({ limit: 100, country: "DE", useProductEvents }), window),
 	),
+	...webAnalyticsVariants("webAnalyticsPagesQuery", "event-filtered", (useProductEvents) =>
+		CH.compileUnsafe(
+			CH.webAnalyticsPagesQuery({ limit: 100, eventName: "signup_started", useProductEvents }),
+			window,
+		),
+	),
 	...webAnalyticsVariants("webAnalyticsEventsQuery", "default", (useProductEvents) =>
 		CH.compileUnsafe(CH.webAnalyticsEventsQuery({ limit: 100, useProductEvents }), window),
 	),

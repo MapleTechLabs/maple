@@ -636,6 +636,12 @@ describe("AlertsService", () => {
 				yield* alerts.runSchedulerTick()
 				assert.strictEqual((yield* alerts.listIncidents(orgId)).incidents[0]?.status, "resolved")
 				assert.deepStrictEqual(requests.slice(1), ["resolve https://example.com/warn"])
+				const resolves = yield* Effect.promise(() =>
+					testDb.pglite.query<{ detail: string }>(
+						"SELECT payload_json -> 'observed' ->> 'detail' AS detail FROM alert_delivery_events WHERE event_type = 'resolve'",
+					),
+				)
+				assert.deepStrictEqual(resolves.rows, [{ detail: "Resolved by a change to the alert" }])
 			}).pipe(
 				Effect.provide(
 					makeLayer(testDb, makeWarehouseStub(state), { fetch: recordingFetch(requests) }),

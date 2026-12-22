@@ -104,6 +104,10 @@ export const rulesOutcome = (model: Model): RulesOutcome => {
 		rateLimit === null ||
 		(Number.isInteger(rateLimit) && rateLimit >= 1 && rateLimit <= MAX_RATE_LIMIT_RPS)
 	const filled = Arr.filter(model.attributes, (attribute) => Str.trim(attribute.key).length > 0)
+	const hasUnnamedValue = Arr.some(
+		model.attributes,
+		(attribute) => Str.trim(attribute.key).length === 0 && attribute.value.length > 0,
+	)
 	const keys = Arr.map(filled, (attribute) => Str.trim(attribute.key))
 	const reserved = Arr.findFirst(keys, (key) => {
 		const lower = Str.toLowerCase(key)
@@ -119,6 +123,7 @@ export const rulesOutcome = (model: Model): RulesOutcome => {
 				missingValue,
 				(attribute) => `Give "${Str.trim(attribute.key)}" a value, or remove it.`,
 			),
+			hasUnnamedValue ? Option.some("Give every attribute a key, or remove it.") : Option.none(),
 		]),
 	)
 	const valid = model.signals.length > 0 && rateLimitValid && attributeProblem === null

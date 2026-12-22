@@ -564,7 +564,7 @@ export class V2AlertDestinationsApiGroup extends HttpApiGroup.make("alertDestina
 				identifier: "createAlertDestination",
 				summary: "Create an alert destination",
 				description:
-					"Creates a notification channel that alert rules can deliver to. The request body is discriminated on `type`; channel secrets are write-only. Requires an org-admin role and the `alerts:write` scope.",
+					"Creates a notification channel that alert rules can deliver to. The request body is discriminated on `type`; channel secrets are write-only. Requires an org-admin or engineer role and the `alerts:write` scope.",
 			}),
 		),
 	)
@@ -578,7 +578,7 @@ export class V2AlertDestinationsApiGroup extends HttpApiGroup.make("alertDestina
 				identifier: "listTelegramChats",
 				summary: "List the chats a Telegram bot can see",
 				description:
-					"Reads a bot's pending updates and returns the chats it can currently post to, so a destination can be created by picking a chat instead of transcribing its numeric ID. The token is used for one read and never stored. Telegram retains updates for about 24 hours; a bot with a webhook registered cannot be inspected this way. Requires an org-admin role and the `alerts:write` scope.",
+					"Reads a bot's pending updates and returns the chats it can currently post to, so a destination can be created by picking a chat instead of transcribing its numeric ID. The token is used for one read and never stored. Telegram retains updates for about 24 hours; a bot with a webhook registered cannot be inspected this way. Requires an org-admin or engineer role and the `alerts:write` scope.",
 			}),
 		),
 	)
@@ -616,7 +616,7 @@ export class V2AlertDestinationsApiGroup extends HttpApiGroup.make("alertDestina
 				identifier: "updateAlertDestination",
 				summary: "Update an alert destination",
 				description:
-					"Updates a destination's configuration. `type` must match the destination's existing type; omitted fields are unchanged. Requires an org-admin role and the `alerts:write` scope.",
+					"Updates a destination's configuration. `type` must match the destination's existing type; omitted fields are unchanged. Requires an org-admin or engineer role and the `alerts:write` scope.",
 			}),
 		),
 	)
@@ -636,7 +636,7 @@ export class V2AlertDestinationsApiGroup extends HttpApiGroup.make("alertDestina
 				identifier: "deleteAlertDestination",
 				summary: "Delete an alert destination",
 				description:
-					"Permanently deletes a destination. Fails with a `conflict_error` if any alert rule still references it — detach it from those rules first. Requires an org-admin role and the `alerts:write` scope.",
+					"Permanently deletes a destination. Fails with a `conflict_error` if any alert rule still references it — detach it from those rules first. Requires an org-admin or engineer role and the `alerts:write` scope.",
 			}),
 		),
 	)
@@ -656,7 +656,7 @@ export class V2AlertDestinationsApiGroup extends HttpApiGroup.make("alertDestina
 				identifier: "testAlertDestination",
 				summary: "Test an alert destination",
 				description:
-					"Sends a test notification through the destination and reports the delivery outcome. Requires an org-admin role and the `alerts:write` scope.",
+					"Sends a test notification through the destination and reports the delivery outcome. Requires an org-admin or engineer role and the `alerts:write` scope.",
 			}),
 		),
 	)

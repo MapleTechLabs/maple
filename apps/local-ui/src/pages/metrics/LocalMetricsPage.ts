@@ -41,7 +41,6 @@ import {
 } from "../../requests"
 import {
 	CompleteMetricsReloadSpin,
-	hashSearchOf,
 	LocalMetricsDef,
 	type LocalMetricsModel,
 	LocalMetricsMessage,
@@ -54,7 +53,13 @@ import {
 	WaitMetricsSearch,
 } from "./def"
 import { MetricGrid } from "./MetricGrid"
-import { replaceHash as replace } from "../page-helpers"
+import {
+	initialSearch,
+	replaceHash as replace,
+	searchSubscription,
+	searchTextOf,
+	settledSearch,
+} from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalMetricsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalMetricsMessage>
@@ -217,7 +222,7 @@ export const LocalMetricsView = (
 				toolbar: Toolbar(h).children(
 					ToolbarSearch(h, {
 						id: "metrics-search",
-						value: model.searchText,
+						value: searchTextOf(model, props),
 						placeholder: "Filter by metric name…",
 						onInput: (text) => LocalMetricsMessage.ChangedSearch({ text }),
 						onClear: LocalMetricsMessage.ClickedClearSearch(),
@@ -267,9 +272,7 @@ const ReadMetricsSections = () =>
 	)
 
 export const initialLocalMetricsModel = (props: NativePageProps): LocalMetricsModel => ({
-	searchText: hashSearchOf(props),
-	searchSent: hashSearchOf(props),
-	searchVersion: 0,
+	...initialSearch(props),
 	refreshVersion: 0,
 	isReloading: false,
 	sections: initFilterSections(),
@@ -322,10 +325,11 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 			const { next, wait } = typed($.model, "")
 			return $.evolve(next).run(wait)
 		},
+		SettledSearch: ($, { q }) => $.evolve(settledSearch($.model, q)),
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
-			return $.evolve({ searchSent: trimmed }).run(
+			return $.evolve({ searchSent: [...$.model.searchSent, trimmed] }).run(
 				replace(paramsHash($.props, { q: trimmed === "" ? null : trimmed })),
 			)
 		},
@@ -355,6 +359,7 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 	subscriptions: ($) => [
 		// The stale-data notice's Try again refetches as Refresh does.
 		onRefreshRequested(LocalMetricsMessage.ClickedRefresh()),
+		searchSubscription($.props, (q) => LocalMetricsMessage.SettledSearch({ q })),
 		emptyGridSubscription($.props, $.queries),
 	],
 	view: (h, model) => LocalMetricsView(h, model, h.props, h.queries),

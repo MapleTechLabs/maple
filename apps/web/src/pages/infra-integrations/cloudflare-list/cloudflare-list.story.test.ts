@@ -12,7 +12,7 @@ import { cloudflareAccounts } from "../model/cloudflare/accounts"
 import { CloudflareListPageNoDeps } from "./CloudflareListPage"
 import { CloudflareListMessage as Msg, type CloudflareSearch, CompleteCloudflareReloadSpin } from "./def"
 import { listDataOf, listScopeOf } from "./derive"
-import { NOW, status } from "./fixture-data"
+import { FAILURE, NOW, status } from "./fixture-data"
 import { cloudflareFixtureProps } from "./fixtures"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -190,6 +190,53 @@ describe("cloudflare list", () => {
 					s.resolve(CompleteCloudflareReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
 					assert.isFalse(s.model.isReloading)
 					s.keepPending("window")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	const drawn = (search: CloudflareSearch) =>
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(
+				CloudflareListPageNoDeps,
+				cloudflareFixtureProps("org_acme", search),
+			)
+			s.loaded("chartRuntime", {})
+			s.loaded("themeColors", {})
+			s.loaded("window", WINDOW_ANSWER)
+			s.keepPending("usage")
+			s.loaded("status", status({ accounts: cloudflareStatusAccounts }))
+			s.loaded("timeseries", [])
+			s.loaded("workers", MAKI_WORKERS)
+			s.loaded("platform", { queues: [], durableObjects: [] })
+			return s
+		})
+
+	it("a zone opens on the list's own window", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn({ timePreset: "7d" })
+					s.loaded("zones", MAKI_ZONES)
+					s.expect(HtmlLocator.role("link", { name: /maple\.dev/ })).toHaveAttribute(
+						"href",
+						/timePreset=7d/,
+					)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a failed zones read says so and can be tried again", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn({ view: "zones" })
+					s.loadFailed("zones", FAILURE)
+					s.click(HtmlLocator.role("button", { name: "Try again" })).expectHas(
+						RefreshCloudflareInfra,
+					)
+					s.resolve(RefreshCloudflareInfra, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

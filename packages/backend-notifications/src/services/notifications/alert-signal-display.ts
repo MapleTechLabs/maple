@@ -151,8 +151,8 @@ export const mapSignalUnit = (unit: SignalUnit): ChartUnit => {
 			return "percent"
 		case "ms":
 			return "duration_ms"
+		// The chart has no per-minute unit, and `requests_per_sec` would print 600 rpm as "600/s".
 		case "rpm":
-			return "requests_per_sec"
 		case "apdex":
 		case "count":
 		case "plain":

@@ -20,10 +20,20 @@ import {
 	type DispatchContext,
 } from "./AlertDeliveryDispatch"
 import { dispatchDelivery as dispatchDeliveryRaw } from "./delivery/dispatch"
-import { SILENT_GROUP_RESOLVE_DETAIL } from "./delivery/resolution-notes"
+import {
+	flowHandoffNote,
+	manualResolveNote,
+	RULE_CHANGED_RESOLVE_DETAIL,
+	SILENT_GROUP_RESOLVE_DETAIL,
+} from "./delivery/resolution-notes"
 import { FetchHttpClient } from "effect/http"
 import type { EffectTransportDeps } from "./delivery/Transport"
-import { formatAlertHeadline, formatObservedSummary, type TemplateRenderContext } from "./alert-formatting"
+import {
+	formatAlertHeadline,
+	formatObservedSummary,
+	formatRuleWindow,
+	type TemplateRenderContext,
+} from "./alert-formatting"
 import { resolveSignalDisplay } from "./alert-signal-display"
 import { renderTemplate } from "./alert-templating/renderer"
 import { DEFAULT_BODY_TEMPLATE, DEFAULT_TITLE_TEMPLATE } from "./alert-templating/defaultTemplates"
@@ -226,17 +236,26 @@ describe("buildSummaryLine", () => {
 			assert.include(line, "above the 500,000 threshold")
 		}
 		{
-			// says a silent group's incident closed for no data, not that it is back within its threshold
-			const resolved = {
+			// says why an incident closed when no check said so, not that it is back within its threshold
+			const notes = [
+				SILENT_GROUP_RESOLVE_DETAIL,
+				RULE_CHANGED_RESOLVE_DETAIL,
+				manualResolveNote("Dana Kim"),
+				flowHandoffNote(["Checkout"]),
+				"Resolved: the flow was deleted",
+			]
+			const resolves = Arr.map(notes, (detail) => ({
 				...baseContext,
 				eventType: "resolve" as const,
 				value: null,
-				detail: SILENT_GROUP_RESOLVE_DETAIL,
-			}
-			assert.strictEqual(
-				buildSummaryLine(resolved, (value) => value),
-				SILENT_GROUP_RESOLVE_DETAIL,
+				detail,
+			}))
+			assert.deepStrictEqual(
+				Arr.map(resolves, (context) => buildSummaryLine(context, (value) => value)),
+				notes,
 			)
+			// Email and Discord have no summary line: their "Observed" row says it.
+			assert.deepStrictEqual(Arr.map(resolves, formatObservedSummary), notes)
 		}
 	})
 })
@@ -336,6 +355,21 @@ describe("anomaly notifications", () => {
 		assert.strictEqual(
 			buildSummaryLine(resolved, (value) => value),
 			"The anomaly ended.",
+		)
+	})
+})
+
+describe("notices that measured nothing", () => {
+	it("shows an escalated issue's own sentence, not a missing error rate", () => {
+		const detail = "High severity in checkout-api: upstream timed out"
+		const notice = { ...baseContext, value: null, windowMinutes: 0, detail }
+		assert.deepStrictEqual(
+			[
+				buildSummaryLine(notice, (value) => value),
+				formatObservedSummary(notice),
+				formatRuleWindow(notice),
+			],
+			[detail, detail, "n/a"],
 		)
 	})
 })

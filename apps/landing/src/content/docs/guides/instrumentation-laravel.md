@@ -179,7 +179,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 ```
 
-- Maple Local needs no `Authorization` header, so drop the headers variable.
+- Without `MAPLE_LOCAL_INGEST_KEY`, Maple Local needs no `Authorization` header, so drop the headers variable. With it, send that key, percent-encoded if it has special characters (`,` as `%2C`): `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_LOCAL_KEY"`. If you set the three per-signal header variables for an older release, drop or change those the same way.
 - On Linux hosts where `host.docker.internal` does not resolve, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the service in `docker-compose.yml`.
 
 ## Sampling

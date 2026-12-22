@@ -12,7 +12,10 @@ export interface GetOptions {
 	readonly orgId?: string
 }
 
-/** One shared `load` per org; a reader that names no org reads under the org last asked for. */
+/**
+ * One shared `load` per org; a reader that names no org reads under the org last asked for.
+ * `drop` forgets the answer, so the next reader asks again.
+ */
 export const orgLoader = <A, E>(load: Effect.Effect<A, E>) =>
 	Effect.gen(function* () {
 		const scope = yield* Effect.scope
@@ -35,8 +38,11 @@ export const orgLoader = <A, E>(load: Effect.Effect<A, E>) =>
 					return [entry, Option.some(entry)] as const
 				})
 			})
-		return (options?: GetOptions) =>
-			Effect.flatMap(entryFor(options), (entry) => Deferred.await(entry.result))
+		return {
+			get: (options?: GetOptions) =>
+				Effect.flatMap(entryFor(options), (entry) => Deferred.await(entry.result)),
+			drop: SynchronizedRef.set(current, Option.none()),
+		}
 	})
 
 /**
@@ -46,13 +52,16 @@ export const orgLoader = <A, E>(load: Effect.Effect<A, E>) =>
  */
 export class BillingCustomerCache extends Context.Service<
 	BillingCustomerCache,
-	{ readonly get: (options?: GetOptions) => Effect.Effect<Customer, CustomerError> }
+	{
+		readonly get: (options?: GetOptions) => Effect.Effect<Customer, CustomerError>
+		readonly drop: Effect.Effect<void>
+	}
 >()("@maple/web/BillingCustomerCache") {
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
 			const client = yield* MapleInternalApiClient
-			return { get: yield* orgLoader(client.billing.getCustomer()) }
+			return yield* orgLoader(client.billing.getCustomer())
 		}),
 	).pipe(Layer.provide(MapleInternalApiClient.layer))
 }

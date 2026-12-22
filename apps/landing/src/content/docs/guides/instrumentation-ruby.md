@@ -77,19 +77,18 @@ The Ruby exporter speaks OTLP over HTTP with protobuf encoding only. Leave `OTEL
 
 ## Sinatra and plain Ruby
 
-Outside Rails, configure the SDK before your app is defined. For Sinatra, add `gem "sinatra"` as usual and put the setup at the top of the app file or in `config.ru`:
+Outside Rails, load your libraries first, then configure the SDK before your app is defined. For Sinatra, add `gem "sinatra"` as usual and put the setup at the top of the app file or in `config.ru`:
 
 ```ruby
 # app.rb
 require "opentelemetry/sdk"
 require "opentelemetry/exporter/otlp"
 require "opentelemetry/instrumentation/all"
+require "sinatra"
 
 OpenTelemetry::SDK.configure do |c|
   c.use_all
 end
-
-require "sinatra"
 
 get "/hello" do
   "hello"

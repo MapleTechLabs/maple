@@ -309,6 +309,33 @@ describe("StatusPagesService", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("maintenance started ahead of its window counts from the moment it started", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			const now = Date.UTC(2026, 10, 11, 15)
+			yield* TestClock.setTime(now)
+			const service = yield* StatusPagesService
+			const page = yield* createPage("acme")
+			const maintenance = yield* service.createIncident(ORG, page.id, {
+				kind: "maintenance",
+				title: "Database upgrade",
+				impact: "none",
+				status: "scheduled",
+				body: "Planned",
+				componentIds: [],
+				source: "dashboard",
+				scheduledStart: now + 3_600_000,
+				scheduledEnd: now + 7_200_000,
+			})
+			const started = yield* service.postUpdate(ORG, maintenance.id, {
+				status: "in_progress",
+				body: "Started",
+				source: "dashboard",
+			})
+			assert.strictEqual(started.startedAt, now)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("lists an org's incidents across pages, filtered by state and paged newest first", () => {
 		const testDb = freshDb()
 		return Effect.gen(function* () {

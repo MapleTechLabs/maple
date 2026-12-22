@@ -1,5 +1,6 @@
 /** The Paths tab: what people did in the steps after (or before) one event or page. */
 import {
+	FUNNEL_POPULATION_FILTER_FIELDS,
 	PATHS_MAX_BRANCHES,
 	PATHS_MAX_DEPTH,
 	PATHS_OTHER,
@@ -29,7 +30,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, HashSet, Option, Order, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { StepBuilder } from "../../kit/FunnelSteps"
-import { anchorNameOf, pathsOf, pathsParamsOf } from "./definition"
+import { anchorNameOf, pathsOf, pathsParamsOf, type Search } from "./definition"
 import { ProductAnalyticsMessage } from "./messages"
 import {
 	ControlsBar,
@@ -41,6 +42,7 @@ import {
 	pageSuggestions,
 	type ViewState,
 } from "./Parts"
+import { EVENTS_LIMIT } from "./reads"
 import type { PathsRow } from "./rows"
 
 const DIRECTIONS: ReadonlyArray<{ value: PathsDirection; label: string }> = [
@@ -113,13 +115,28 @@ const Editor = (h: H, state: ViewState) => {
 const nodeLabel = (name: string): string => (name === PATHS_OTHER ? "Other" : name === "" ? "(ended)" : name)
 
 /**
- * A node as the anchor of a new paths view. The query names page views by path and events by name,
- * so a known event name is an event and anything else starting with `/` is a page.
+ * Whether the event list names every event in the window: it answers this search, was not cut at its
+ * limit, and no population filter narrowed it to some sessions. A name can take a row per kind.
  */
-const anchorOf = (name: string, eventNames: HashSet.HashSet<string>): PathsAnchor =>
-	!HashSet.has(eventNames, name) && Str.startsWith("/")(name)
-		? { kind: "page", pagePath: name }
-		: { kind: "event", eventName: name }
+export const isCompleteEventList = (events: ViewState["data"]["events"], search: Search): boolean =>
+	// While it is read again, the rows shown answer the search before this one.
+	!AsyncData.isRefreshing(events) &&
+	Option.exists(AsyncData.getData(events), (rows) => rows.length > 0 && rows.length <= EVENTS_LIMIT) &&
+	!Arr.some(FUNNEL_POPULATION_FILTER_FIELDS, (field) => search[field] !== undefined)
+
+/**
+ * A node as the anchor of a new paths view. The query names page views by path and events by name,
+ * so a known event name is an event. A mobile screen's path has no leading `/`: under a complete
+ * event list, any name that is not on it is a page.
+ */
+export const anchorOf = (
+	name: string,
+	eventNames: HashSet.HashSet<string>,
+	isComplete: boolean,
+): PathsAnchor => {
+	const isPage = !HashSet.has(eventNames, name) && (Str.startsWith("/")(name) || isComplete)
+	return isPage ? { kind: "page", pagePath: name } : { kind: "event", eventName: name }
+}
 
 type Tally = Readonly<{ name: string; count: number }>
 
@@ -163,12 +180,9 @@ const TallyTable = (
 	options: Readonly<{ label: string; rows: ReadonlyArray<Tally>; total: number; empty: string }>,
 ) => {
 	if (options.rows.length === 0) return EmptyMessage(h, { className: "py-6" }).children(options.empty)
-	const eventNames = HashSet.fromIterable(
-		Arr.map(
-			Option.getOrElse(AsyncData.getData(state.data.events), () => []),
-			(row) => row.eventName,
-		),
-	)
+	const events = Option.getOrElse(AsyncData.getData(state.data.events), () => [])
+	const eventNames = HashSet.fromIterable(Arr.map(events, (row) => row.eventName))
+	const isComplete = isCompleteEventList(state.data.events, state.search)
 	return Table(h, { variant: "bare", size: "sm", ariaLabel: options.label }).children(
 		TableHeader(h).children(
 			TableRow(h).children(
@@ -204,7 +218,7 @@ const TallyTable = (
 									.on(
 										"click",
 										ProductAnalyticsMessage.ClickedStartPaths({
-											anchor: anchorOf(row.name, eventNames),
+											anchor: anchorOf(row.name, eventNames, isComplete),
 										}),
 									),
 						),

@@ -10,6 +10,7 @@ export const OrgInfo = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 	hasImage: Schema.Boolean,
+	imageUrl: Schema.String,
 	region: MapleRegion,
 })
 export type OrgInfo = typeof OrgInfo.Type
@@ -45,12 +46,16 @@ export class ReadClerkOrganization extends Query.Service<ReadClerkOrganization>(
 							id: organization.id,
 							name: organization.name,
 							hasImage: organization.hasImage,
+							imageUrl: organization.hasImage ? (organization.imageUrl ?? "") : "",
 							region: organizationHomeRegion(organization.publicMetadata),
 						}
 			}),
 		),
 	)
 }
+
+/** The admins read; a role change or a removal invalidates it. */
+export const OrganizationAdminsTag = Query.Tag("organizationAdmins")
 
 /** How many admins (leaving needs another) and one who is not the viewer, for the notice. */
 export class ReadOrganizationAdmins extends Query.Service<ReadOrganizationAdmins>()(
@@ -60,6 +65,7 @@ export class ReadOrganizationAdmins extends Query.Service<ReadOrganizationAdmins
 		success: AdminsInfo,
 		error: LoadFailure,
 		staleTime: "30 seconds",
+		tags: [OrganizationAdminsTag],
 	},
 ) {
 	static readonly layer = this.toLayer(

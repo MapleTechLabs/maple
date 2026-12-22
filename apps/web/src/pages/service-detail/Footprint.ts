@@ -19,7 +19,7 @@ import { pickTimeSearch } from "../../kit/view-tabs"
 import { type RuntimeLink, runtimeLink, workloadLink } from "../../kit/service-runtimes"
 import { type DependencyKind, type StripTarget, stripTargets } from "./derive-panels"
 import { ServiceDetailMessage as Message } from "./messages"
-import { SNAPSHOT_BATCH, type Detail } from "./state"
+import { dependencyServiceHref, SNAPSHOT_BATCH, type Detail } from "./state"
 import type { UsageTotals } from "./data"
 import { sectionCard, viewAllButton } from "./panels"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -265,9 +265,9 @@ const CHIP = {
 	className: "h-auto max-w-[220px] gap-1.5 px-2 py-0.5 sm:h-auto",
 } as const
 
-const stripChip = (h: H, target: StripTarget, onClick: Message) =>
+const stripChip = (h: H, model: Detail, target: StripTarget, onClick: Message) =>
 	target.kind === "service"
-		? BadgeLink(h, { ...CHIP, href: hrefOf(AppRoute.Service({ serviceName: target.name, search: {} })) })
+		? BadgeLink(h, { ...CHIP, href: dependencyServiceHref(target.name, model.search) })
 				.key(target.id)
 				.children(ServiceLabel(h, { serviceName: target.name }))
 		: BadgeButton(h, { ...CHIP, variant: "meta" })
@@ -286,7 +286,7 @@ const talksToBody = (h: H, model: Detail) => {
 	const hiddenCount = Num.subtract(targets.length, visible.length)
 	const onViewAll = Message.ClickedTab({ tab: "dependencies" })
 	return HStack(h, { wrap: true, className: "gap-x-2 gap-y-1.5" }).children(
-		Arr.map(visible, (target) => stripChip(h, target, onViewAll)),
+		Arr.map(visible, (target) => stripChip(h, model, target, onViewAll)),
 		hiddenCount > 0 ? [MoreChipsButton(h, hiddenCount).on("click", onViewAll)] : [],
 	)
 }

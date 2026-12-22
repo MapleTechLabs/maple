@@ -43,7 +43,6 @@ import {
 } from "../../requests"
 import {
 	CompleteSessionsReloadSpin,
-	hashSearchOf,
 	LocalSessionsDef,
 	type LocalSessionsModel,
 	LocalSessionsMessage,
@@ -54,18 +53,18 @@ import {
 	WaitSessionsSearch,
 } from "./def"
 import { SessionCard, SessionsRail } from "./view-parts"
-import { replaceHash as replace } from "../page-helpers"
+import {
+	initialSearch,
+	replaceHash as replace,
+	searchSubscription,
+	searchTextOf,
+	settledSearch,
+} from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalSessionsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalSessionsMessage>
 
 const SIDEBAR_FILTERS = { service: null, browser: null, device: null, errors: null }
-
-/** The search box's text: what is typed, unless the hash's `q` moved since. */
-export const searchTextOf = (model: LocalSessionsModel, props: NativePageProps): string => {
-	const q = hashSearchOf(props)
-	return q === model.searchSent ? model.searchText : q
-}
 
 const Content = (h: H, props: NativePageProps, queries: Queries) => {
 	const query = searchParamsOf(props)
@@ -174,10 +173,10 @@ export const LocalSessionsView = (
 	)
 }
 
-const typed = (model: LocalSessionsModel, props: NativePageProps, text: string) => {
+const typed = (model: LocalSessionsModel, text: string) => {
 	const searchVersion = Num.increment(model.searchVersion)
 	return {
-		next: { searchText: text, searchSent: hashSearchOf(props), searchVersion },
+		next: { searchText: text, searchVersion },
 		wait: WaitSessionsSearch.make({ version: searchVersion }),
 	}
 }
@@ -188,9 +187,7 @@ const ReadSessionsSections = () =>
 	)
 
 export const initialLocalSessionsModel = (props: NativePageProps): LocalSessionsModel => ({
-	searchText: hashSearchOf(props),
-	searchSent: hashSearchOf(props),
-	searchVersion: 0,
+	...initialSearch(props),
 	refreshVersion: 0,
 	isReloading: false,
 	sections: initFilterSections(),
@@ -220,17 +217,18 @@ export const LocalSessionsPageNoDeps = LocalSessionsDef.make({
 				}),
 			),
 		ChangedSearch: ($, { text }) => {
-			const { next, wait } = typed($.model, $.props, text)
+			const { next, wait } = typed($.model, text)
 			return $.evolve(next).run(wait)
 		},
 		ClickedClearSearch: ($) => {
-			const { next, wait } = typed($.model, $.props, "")
+			const { next, wait } = typed($.model, "")
 			return $.evolve(next).run(wait)
 		},
+		SettledSearch: ($, { q }) => $.evolve(settledSearch($.model, q)),
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
-			return $.evolve({ searchSent: trimmed }).run(
+			return $.evolve({ searchSent: [...$.model.searchSent, trimmed] }).run(
 				replace(paramsHash($.props, { q: trimmed === "" ? null : trimmed })),
 			)
 		},
@@ -264,7 +262,10 @@ export const LocalSessionsPageNoDeps = LocalSessionsDef.make({
 		SettledEmpty: ($) => $.run(RequestPresence.make({})),
 	},
 	// The stale-data notice's Try again refetches as Refresh does.
-	subscriptions: () => [onRefreshRequested(LocalSessionsMessage.ClickedRefresh())],
+	subscriptions: ($) => [
+		onRefreshRequested(LocalSessionsMessage.ClickedRefresh()),
+		searchSubscription($.props, (q) => LocalSessionsMessage.SettledSearch({ q })),
+	],
 	view: (h, model) => LocalSessionsView(h, model, h.props, h.queries),
 })
 

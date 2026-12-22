@@ -1,5 +1,6 @@
 import { Component } from "effect/ui"
-import { Story } from "effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
@@ -8,7 +9,7 @@ import { RefreshCustomer, ShowToast } from "../../../app-requests"
 import { AttachSsoAddOn, IssueScimToken, OpenSsoAddOnCheckout, RefreshSso, WriteSso } from "./commands"
 import * as fx from "./fixture-sso"
 import { type ConnectionDraft, draftProblem, newDraft, requestOf, SsoTabMessage as Msg } from "./model"
-import { SsoTab } from "./SsoTab"
+import { seededSsoTab, SsoTab } from "./SsoTab"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const argsOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }) =>
@@ -39,6 +40,39 @@ const typed = (draft: ConnectionDraft, fields: Partial<ConnectionDraft["fields"]
 })
 
 describe("SSO & SCIM tab", () => {
+	it("a domain the identity provider uses cannot be removed until it is taken off there", async () => {
+		const opened = (domain: string, document = fx.connectedSsoDocument()) =>
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					seededSsoTab({ isRemoveDomainOpen: true, removingDomain: domain }),
+					{ orgId: "org_parity", grants: ADMIN, isKnownMember: true },
+				)
+				s.loaded("document", document).loaded("members", fx.SSO_MEMBERS)
+				return s
+			})
+		const confirm = HtmlLocator.role("button", { name: "Remove domain" })
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const used = yield* opened("acme.com")
+					used.expect(confirm).toBeDisabled()
+					// Its only domain cannot be taken off the provider, so the provider goes first.
+					used.expect(Locator.text("Remove the provider first")).toExist()
+					const connection = { ...fx.SSO_CONNECTION, domains: ["acme.com", "acme.dev"] }
+					const shared = yield* opened("acme.com", fx.ssoDocument({ connection }))
+					shared.expect(Locator.text("Edit the provider and take it off there first.")).toExist()
+					const lapsed = yield* opened(
+						"acme.com",
+						fx.ssoDocument({ connection, ssoEntitled: false }),
+					)
+					lapsed.expect(Locator.text("Remove the provider first")).toExist()
+					const unused = yield* opened("unused.example.test")
+					unused.expect(Locator.text("nobody's sign-in changes")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("a member reads the settings but cannot change them", async () => {
 		await run(
 			Effect.gen(function* () {

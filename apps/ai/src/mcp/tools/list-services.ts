@@ -3,7 +3,7 @@ import { CurrentMcpTenant } from "../tenant"
 import { formatPercent, formatDurationFromMs, formatNumber } from "../lib/format"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
-import { doc } from "../lib/tool-doc"
+import { doc, windowArgs } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { listServices } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -135,7 +135,7 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 					...Arr.map((unhealthy.length > 0 ? unhealthy : output.services).slice(0, 3), (s) =>
 						doc.next(
 							"diagnose_service",
-							{ service: s.name },
+							{ service: s.name, ...windowArgs(output) },
 							s.errorRate > 0
 								? `deep-dive into ${s.name} (${formatPercent(s.errorRate)} errors)`
 								: `deep-dive into ${s.name}, the busiest service`,
@@ -144,7 +144,7 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 					...Arr.map(output.services.slice(0, 1), (s) =>
 						doc.next(
 							"get_service_top_operations",
-							{ service: s.name },
+							{ service: s.name, ...windowArgs(output) },
 							`see top endpoints of ${s.name}, the busiest service`,
 						),
 					),

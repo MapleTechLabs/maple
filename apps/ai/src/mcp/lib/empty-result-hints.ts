@@ -49,6 +49,7 @@ const logFacets = (window: Window) =>
 				(name) => name !== "",
 			)
 			return {
+				signal: "logs",
 				services,
 				servicesComplete: services.length < LOGS_SERVICE_FACET_CAP,
 				environments,
@@ -71,6 +72,7 @@ const facets = (window: Window) =>
 			const services = of("service")
 			const environments = of("environment")
 			return {
+				signal: "traces",
 				services,
 				servicesComplete: services.length < FACET_CAP,
 				environments,

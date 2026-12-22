@@ -1,7 +1,7 @@
 // What `/infra/aws` draws and asks for, ported from the Foldkit page's scene tests.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Story } from "effect/ui/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/testing/render"
 import { DateTime, Array as Arr, Effect, Option, type Scope } from "effect"
 
@@ -126,4 +126,42 @@ it("aws list", async () => {
 	)
 	// A flat line over a 0 floor sits at the top; a broken one would draw lone dots (`h0.01`).
 	expect(html).toContain('d="M0 2 L')
+})
+
+it("a row opens its resource on the list's own window", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn([connection(STREAM)], ECS, { timePreset: "7d" })
+				s.expect(HtmlLocator.role("link", { name: /payments-api/ })).toHaveAttribute(
+					"href",
+					/timePreset=7d/,
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("a region picked on another kind can be cleared where only one region reports", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn([connection(STREAM)], ECS, { region: "eu-central-1" })
+				s.expect(HtmlLocator.role("button", { name: "All regions" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("the header promises metrics only when an account streams them", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const off = yield* drawn([connection(null)], [])
+				off.expect(Locator.text("metrics every minute")).toBeAbsent()
+				const on = yield* drawn([connection(STREAM)], ECS)
+				on.expect(Locator.text("metrics every minute")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

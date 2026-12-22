@@ -63,7 +63,7 @@ export const ACCOUNT_STATES: ReadonlyArray<readonly [string, AccountAnswers]> = 
 	["profile-loading", at("profile", undefined)],
 	["profile-loaded", at("profile", ADA)],
 	["profile-signed-out", at("profile", null)],
-	["profile-with-image", at("profile", { ...ADA, hasImage: true })],
+	["profile-with-image", at("profile", { ...ADA, hasImage: true, imageUrl: "/favicon.svg" })],
 	["profile-no-delete", at("profile", { ...ADA, deleteSelfEnabled: false })],
 	["profile-edited", at("profile", ADA, { profile: { draft: PROFILE_DRAFT } })],
 	[
@@ -127,6 +127,7 @@ export const ACCOUNT_STATES: ReadonlyArray<readonly [string, AccountAnswers]> = 
 	["passkeys-loading", at("passkeys", undefined)],
 	["passkeys-empty", at("passkeys", ADA)],
 	["passkeys-unsupported", { ...at("passkeys", ADA), isPasskeySupported: false }],
+	["passkeys-unsupported-list", { ...at("passkeys", ADA_SECURED), isPasskeySupported: false }],
 	["passkeys-list", at("passkeys", ADA_SECURED)],
 	["passkeys-adding", at("passkeys", ADA_SECURED, { passkeys: { isBusy: true } })],
 	[

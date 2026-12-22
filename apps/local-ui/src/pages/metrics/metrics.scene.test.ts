@@ -3,6 +3,7 @@
 // search that re-keys the catalog, and presence on an empty grid (a service filter included).
 import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, it } from "vitest"
@@ -67,6 +68,18 @@ it("local metrics", async () => {
 			s.expectExact(RequestPresence)
 			assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
 			s.resolve(RequestPresence, Component.noop)
+		}),
+	)
+
+	// clearing the filters clears the search box with them
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened("q=checkout")
+			s.keepPending("list").keepPending("summary")
+			s.expect(Locator.attr("id", "metrics-search")).toHaveValue("checkout")
+			s.props(metricsProps())
+			s.keepPending("list")
+			s.expect(Locator.attr("id", "metrics-search")).toHaveValue("")
 		}),
 	)
 })

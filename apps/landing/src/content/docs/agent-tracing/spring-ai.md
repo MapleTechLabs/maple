@@ -74,7 +74,7 @@ public static void main(String[] args) {
 
 Spring Boot doesn't read `.env` files, so set `MAPLE_INGEST_KEY` in the environment that starts the JVM.
 
-For an EU organization, use `https://ingest.eu.maple.dev` for both properties—keep `/v1/traces` on `management.otlp.tracing.endpoint` and `/v1/metrics` on `management.otlp.metrics.export.url`.
+For an EU organization, use `https://ingest.eu.maple.dev` for both properties: keep `/v1/traces` on `management.opentelemetry.tracing.export.otlp.endpoint` and `/v1/metrics` on `management.otlp.metrics.export.url`.
 
 To skip metrics, replace the two metrics lines with `management.otlp.metrics.export.enabled=false`.
 

@@ -77,7 +77,7 @@ The main tables are below. Run `describe_warehouse_tables` from the [MCP server]
 | `SampleRate`                                        | `Float64`                             | 1.0 when unsampled. Multiply counts by it to estimate throughput. |
 | `IsEntryPoint`                                      | `UInt8`                               | 1 for server, consumer and root spans                             |
 
-For per-service request rate, error rate and latency, query `service_overview_spans` instead. It has the same core columns, holds only entry-point spans, and is much smaller, but it has no attribute maps.
+For per-service request rate, error rate and latency, query `service_overview_spans` instead. It holds only entry-point spans and is much smaller. Its columns are `Timestamp`, `ServiceName`, `ServiceNamespace`, `DeploymentEnv`, `CommitSha`, `SpanKind`, `IsRoot`, `Duration`, `StatusCode`, `TraceState` and `SampleRate`. For span names, trace ids, status messages or attributes, query `traces`.
 
 ### `logs`
 

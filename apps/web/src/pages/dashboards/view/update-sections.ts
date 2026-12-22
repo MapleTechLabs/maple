@@ -168,13 +168,16 @@ export const sectionUpdate = {
 		const closed = $.evolve({ isSectionDialogOpen: false })
 		if (sectionId === null) return closed
 		const writes = writeOf($, SectionEdit.DeleteSection({ sectionId, action }))
+		const document = documentOf($.model, $.queries)
 		const removed =
 			action === "delete"
-				? Arr.filter(
-						documentOf($.model, $.queries)?.widgets ?? [],
-						(widget) => widget.sectionId === sectionId,
-					)
+				? Arr.filter(document?.widgets ?? [], (widget) => widget.sectionId === sectionId)
 				: []
+		const sections = document?.sections ?? []
+		const section = Option.map(
+			Arr.findFirstWithIndex(sections, (group) => group.id === sectionId),
+			([group, index]) => ({ section: { group, index } }),
+		)
 		const toast =
 			removed.length === 0 || writes.length === 0
 				? []
@@ -191,6 +194,7 @@ export const sectionUpdate = {
 									orgId: $.props.context.orgId,
 									dashboardId: $.props.dashboardId,
 									widgets: removed,
+									...Option.getOrUndefined(section),
 								},
 							},
 						}),

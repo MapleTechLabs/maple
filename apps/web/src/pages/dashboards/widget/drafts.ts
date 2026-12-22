@@ -88,6 +88,17 @@ export const loadQueryDrafts = (set: {
 	})),
 })
 
+/** The query letters a formula names, as the evaluator reads them: upper case. */
+export const formulaLetters = (formulas: ReadonlyArray<FormulaDraft>): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(formulas, (formula) =>
+			Arr.map(
+				Option.getOrElse(Str.match(/[A-Za-z][A-Za-z0-9_]*/g)(formula.expression), () => []),
+				Str.toUpperCase,
+			),
+		),
+	)
+
 export const isVisibleQuery = (query: QueryDraft): boolean => query.enabled !== false && !query.hidden
 
 export const hasActiveGroupBy = (query: QueryDraft): boolean =>

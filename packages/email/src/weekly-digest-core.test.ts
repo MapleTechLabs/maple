@@ -186,4 +186,21 @@ it("deriveDigestStatus", () => {
 		expect.soft(deriveDigestStatus(watchDigestProps).subject).toContain("Heads up: error rate")
 		expect.soft(deriveDigestStatus(criticalDigestProps).subject).toContain("Action needed: error rate")
 	}
+	{
+		// names what raised the level when the overall error rate is low
+		const quiet = props({}).summary
+		const oneBadService = deriveDigestStatus(
+			props({ services: [service({ name: "payments", errorRate: 45 })] }),
+		)
+		expect.soft(oneBadService.subject).toContain("Action needed: payments error rate 45")
+		expect.soft(oneBadService.headline).toContain("payments error rate at 45")
+		const slower = deriveDigestStatus(
+			props({ summary: { ...quiet, p95Latency: { valueMs: 140, delta: pct(40) } } }),
+		)
+		expect.soft(slower.subject).toContain("Heads up: p95 latency up 40.0%")
+		const moreErrors = deriveDigestStatus(
+			props({ summary: { ...quiet, errors: { value: 13, delta: pct(30) } } }),
+		)
+		expect.soft(moreErrors.headline).toContain("errors up 30.0%")
+	}
 })

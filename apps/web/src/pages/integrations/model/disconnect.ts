@@ -124,6 +124,17 @@ export const DISCONNECTS: ReadonlyMap<string, DisconnectSpec> = new Map<string, 
 				"Maple couldn't delete them. In the team's drain settings, delete every drain whose name starts with Maple.",
 		},
 	],
+	[
+		/** Disconnected, but Maple could not delete the drains at Supabase, which bills each one. */
+		"supabase-drains-left",
+		{
+			...SPECS.supabase,
+			success: "Remove the log drains in Supabase",
+			successType: "warning",
+			successDescription:
+				"Maple couldn't delete them, and Supabase bills each one. In each project's log drain settings, delete the drain that sends to Maple.",
+		},
+	],
 ])
 
 /** The disconnect; answers the `DISCONNECTS` key its toast and refreshes come from. */
@@ -151,9 +162,10 @@ export const disconnectMutation = (integration: string) =>
 			case "fleet":
 				yield* internal.integrations.fleetDisconnect()
 				return integration
-			case "supabase":
-				yield* internal.integrations.supabaseDisconnect()
-				return integration
+			case "supabase": {
+				const result = yield* internal.integrations.supabaseDisconnect()
+				return result.drainsRemoved ? integration : "supabase-drains-left"
+			}
 			case "google-search-console":
 				yield* internal.integrations.searchConsoleDisconnect()
 				return integration

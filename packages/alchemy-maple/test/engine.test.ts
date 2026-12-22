@@ -387,6 +387,25 @@ describe("Alchemy engine lifecycle", () => {
 		},
 	)
 
+	it.live("clears a webhook signing secret that was removed from the props", () => {
+		const h = makeHarness()
+		const stack = h.stack("destination-unsigned")
+		const hook = { type: "webhook", name: "Hook", url: "https://example.com/hook" } as const
+		return h.run(
+			Effect.gen(function* () {
+				const { destinationId } = yield* stack.deploy(
+					AlertDestination("hook", { ...hook, signing_secret: "shh" }),
+				)
+				yield* stack.deploy(AlertDestination("hook", hook))
+				expect(h.documents.get(`/v2/alerts/destinations/${destinationId}`)?.signing_secret).toBe("")
+				h.calls.length = 0
+				yield* stack.deploy(AlertDestination("hook", { ...hook, name: "Renamed" }))
+				const patch = Option.getOrThrow(Arr.findFirst(h.calls, (call) => call.method === "PATCH"))
+				expect(patch.body).not.toHaveProperty("signing_secret")
+			}),
+		)
+	})
+
 	it.live(
 		"fits ownership into the API tag limits and rejects reserved or excess tags before writing",
 		() => {

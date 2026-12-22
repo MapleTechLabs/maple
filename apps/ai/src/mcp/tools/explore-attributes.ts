@@ -87,6 +87,22 @@ const otherSourceLabel = (output: Output): string =>
 					: "account properties (current values, by accounts holding them)"
 				: `${output.source} (${output.scope ?? "span"})`
 
+const MAX_LISTED = 500
+
+/** A listing as long as the limit is most likely cut at it, busiest first. */
+const withLimitNote = (output: Output, limit: number): Output => {
+	const listed = output.key === undefined ? output.keys : output.values
+	return output.source === "services" || listed === undefined || listed.length < limit
+		? output
+		: {
+				...output,
+				notes: [
+					...(output.notes ?? []),
+					`Showing the ${limit} most frequent ${output.key === undefined ? "keys" : "values"}; there may be more.${limit < MAX_LISTED ? ` Raise limit (up to ${MAX_LISTED}) to see them.` : ""}`,
+				],
+			}
+}
+
 /** What narrows a product-event read: its event, the service that sent it, and the window. */
 const eventScope = (output: Output) => ({
 	...Option.match(Option.fromUndefinedOr(output.eventName), {
@@ -381,7 +397,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			}),
 			limit: P.limit({
 				default: 50,
-				max: 500,
+				max: MAX_LISTED,
 				noun: "keys or values (not applied for source=services)",
 			}),
 		}),
@@ -390,222 +406,227 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Exploring attributes", "Looking up attribute values"],
-		handler: Effect.fn("McpTool.exploreAttributes")(function* (params) {
-			const { st, et } = yield* (params.source === "product_events" ? EVENTS_WINDOW : WINDOW).resolve(
-				params,
-				"explore_attributes",
-			)
-			const scope = params.scope ?? "span"
-			const tenant = yield* CurrentMcpTenant
-			const provideExecutor = provideWarehouseExecutorFromTenant(tenant)
-			const warehouseErrors = warehouseToMcpHandlers("explore_attributes")
-			const timeRange = { start: st, end: et }
-			const serviceField = Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(params.service), (service) => ({ service })),
-			)
+		handler: Effect.fn("McpTool.exploreAttributes")(
+			function* (params) {
+				const { st, et } = yield* (
+					params.source === "product_events" ? EVENTS_WINDOW : WINDOW
+				).resolve(params, "explore_attributes")
+				const scope = params.scope ?? "span"
+				const tenant = yield* CurrentMcpTenant
+				const provideExecutor = provideWarehouseExecutorFromTenant(tenant)
+				const warehouseErrors = warehouseToMcpHandlers("explore_attributes")
+				const timeRange = { start: st, end: et }
+				const serviceField = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(params.service), (service) => ({ service })),
+				)
 
-			if (params.source !== "product_events" && params.event_name !== undefined) {
-				return yield* new McpInvalidInputError({
-					message:
-						params.source === "logs"
-							? '`event_name` applies to source=product_events only; for log event names use source=logs key="event.name".'
-							: `\`event_name\` applies to source=product_events only; source=${params.source} has no events to narrow to.`,
-					parameter: "event_name",
-				})
-			}
-			if (params.source === "user_properties" || params.source === "group_properties") {
-				const kind = params.source === "user_properties" ? "user" : "group"
-				if (params.key !== undefined) {
+				if (params.source !== "product_events" && params.event_name !== undefined) {
+					return yield* new McpInvalidInputError({
+						message:
+							params.source === "logs"
+								? '`event_name` applies to source=product_events only; for log event names use source=logs key="event.name".'
+								: `\`event_name\` applies to source=product_events only; source=${params.source} has no events to narrow to.`,
+						parameter: "event_name",
+					})
+				}
+				if (params.source === "user_properties" || params.source === "group_properties") {
+					const kind = params.source === "user_properties" ? "user" : "group"
+					if (params.key !== undefined) {
+						const rows = yield* withTenantExecutor(
+							personPropertyValues({ kind, key: params.key, limit: params.limit }),
+						).pipe(Effect.catchTags(warehouseErrors))
+						return {
+							source: params.source,
+							key: params.key,
+							timeRange,
+							values: Arr.map(rows, (row) => ({ value: row.value, count: row.ids })),
+						}
+					}
 					const rows = yield* withTenantExecutor(
-						personPropertyValues({ kind, key: params.key, limit: params.limit }),
+						personPropertyKeys({ kind, limit: params.limit }),
 					).pipe(Effect.catchTags(warehouseErrors))
 					return {
 						source: params.source,
-						key: params.key,
 						timeRange,
-						values: Arr.map(rows, (row) => ({ value: row.value, count: row.ids })),
+						keys: Arr.map(rows, (row) => ({ key: row.key, count: row.ids })),
 					}
 				}
-				const rows = yield* withTenantExecutor(
-					personPropertyKeys({ kind, limit: params.limit }),
-				).pipe(Effect.catchTags(warehouseErrors))
-				return {
-					source: params.source,
-					timeRange,
-					keys: Arr.map(rows, (row) => ({ key: row.key, count: row.ids })),
+				if (params.source === "product_events") {
+					const events = {
+						startTime: st,
+						endTime: et,
+						limit: params.limit,
+						...Option.match(Option.fromUndefinedOr(params.event_name), {
+							onNone: () => undefined,
+							onSome: (event_name) => ({ eventName: event_name }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.service), {
+							onNone: () => undefined,
+							onSome: (service) => ({ service }),
+						}),
+					}
+					const eventField = {
+						...Option.match(Option.fromUndefinedOr(params.event_name), {
+							onNone: () => undefined,
+							onSome: (event_name) => ({ eventName: event_name }),
+						}),
+						...serviceField,
+					}
+					if (params.key !== undefined) {
+						const rows = yield* withTenantExecutor(
+							productEventAttributeValues({ ...events, key: params.key }),
+						).pipe(Effect.catchTags(warehouseErrors))
+						return {
+							source: params.source,
+							key: params.key,
+							timeRange,
+							values: Arr.map(rows, (row) => ({
+								value: row.attributeValue,
+								count: row.usageCount,
+							})),
+							...eventField,
+						}
+					}
+					const rows = yield* withTenantExecutor(productEventAttributeKeys(events)).pipe(
+						Effect.catchTags(warehouseErrors),
+					)
+					return {
+						source: params.source,
+						timeRange,
+						keys: Arr.map(rows, (row) => ({ key: row.attributeKey, count: row.usageCount })),
+						...eventField,
+					}
 				}
-			}
-			if (params.source === "product_events") {
-				const events = {
-					startTime: st,
-					endTime: et,
-					limit: params.limit,
-					...Option.match(Option.fromUndefinedOr(params.event_name), {
-						onNone: () => undefined,
-						onSome: (event_name) => ({ eventName: event_name }),
-					}),
+
+				if (params.source === "logs") {
+					// The log's own scopes: `log` for the record, `log_resource` for its resource.
+					const isResource = scope === "resource"
+					const logs = {
+						source: "logs",
+						...(isResource ? { scope } : undefined),
+						timeRange: { startTime: st, endTime: et },
+						limit: params.limit,
+					} satisfies ExploreAttributesInput
+					const scopeOf = isResource ? { scope } : undefined
+					const serviceNote = params.service === undefined ? [] : [LOG_SERVICE_NOTE]
+					const scopeNotes = isResource ? [LOG_RESOURCE_SCOPE_NOTE] : []
+					if (params.key !== undefined) {
+						const values = yield* exploreAttributeValues({ ...logs, key: params.key }).pipe(
+							provideExecutor,
+							Effect.catchTags(warehouseErrors),
+						)
+						const notes = [...scopeNotes, ...serviceNote]
+						return {
+							source: "logs",
+							...scopeOf,
+							key: params.key,
+							timeRange,
+							values: Arr.map(values, (v) => ({ value: v.value, count: v.count })),
+							...(notes.length > 0 ? { notes } : undefined),
+						}
+					}
+					const keys = yield* exploreAttributeKeys(logs).pipe(
+						provideExecutor,
+						Effect.catchTags(warehouseErrors),
+					)
+					return {
+						source: "logs",
+						...scopeOf,
+						timeRange,
+						keys: Arr.map(keys, (k) => ({ key: k.key, count: k.count })),
+						notes: [...(isResource ? scopeNotes : [LOG_RESOURCE_NOTE]), ...serviceNote],
+					}
+				}
+
+				const isMetrics = params.source === "metrics"
+				const metricField =
+					isMetrics && params.metric_name !== undefined
+						? {
+								metricName: params.metric_name,
+								...Option.match(Option.fromUndefinedOr(params.metric_type), {
+									onNone: () => undefined,
+									onSome: (metric_type) => ({ metricType: metric_type }),
+								}),
+							}
+						: undefined
+				// Metric labels are one scope; a metrics output names `resource` only when the resource
+				// rollup answered, which a metric name or a service rules out (`signalResourceScope`).
+				const isMetricResources =
+					isMetrics &&
+					scope === "resource" &&
+					params.metric_name === undefined &&
+					params.service === undefined
+				const scopeField = params.source === "traces" || isMetricResources ? { scope } : undefined
+				const baseInput = {
+					source: params.source,
+					scope,
 					...Option.match(Option.fromUndefinedOr(params.service), {
 						onNone: () => undefined,
 						onSome: (service) => ({ service }),
 					}),
-				}
-				const eventField = {
-					...Option.match(Option.fromUndefinedOr(params.event_name), {
-						onNone: () => undefined,
-						onSome: (event_name) => ({ eventName: event_name }),
-					}),
-					...serviceField,
-				}
-				if (params.key !== undefined) {
-					const rows = yield* withTenantExecutor(
-						productEventAttributeValues({ ...events, key: params.key }),
-					).pipe(Effect.catchTags(warehouseErrors))
-					return {
-						source: params.source,
-						key: params.key,
-						timeRange,
-						values: Arr.map(rows, (row) => ({
-							value: row.attributeValue,
-							count: row.usageCount,
-						})),
-						...eventField,
-					}
-				}
-				const rows = yield* withTenantExecutor(productEventAttributeKeys(events)).pipe(
-					Effect.catchTags(warehouseErrors),
-				)
-				return {
-					source: params.source,
-					timeRange,
-					keys: Arr.map(rows, (row) => ({ key: row.attributeKey, count: row.usageCount })),
-					...eventField,
-				}
-			}
-
-			if (params.source === "logs") {
-				// The log's own scopes: `log` for the record, `log_resource` for its resource.
-				const isResource = scope === "resource"
-				const logs = {
-					source: "logs",
-					...(isResource ? { scope } : undefined),
 					timeRange: { startTime: st, endTime: et },
 					limit: params.limit,
-				} satisfies ExploreAttributesInput
-				const scopeOf = isResource ? { scope } : undefined
-				const serviceNote = params.service === undefined ? [] : [LOG_SERVICE_NOTE]
-				const scopeNotes = isResource ? [LOG_RESOURCE_SCOPE_NOTE] : []
-				if (params.key !== undefined) {
-					const values = yield* exploreAttributeValues({ ...logs, key: params.key }).pipe(
+					...metricField,
+				}
+
+				if (params.key !== undefined && params.source !== "services") {
+					const values = yield* exploreAttributeValues({ ...baseInput, key: params.key }).pipe(
 						provideExecutor,
 						Effect.catchTags(warehouseErrors),
 					)
-					const notes = [...scopeNotes, ...serviceNote]
 					return {
-						source: "logs",
-						...scopeOf,
+						source: params.source,
+						...scopeField,
 						key: params.key,
 						timeRange,
 						values: Arr.map(values, (v) => ({ value: v.value, count: v.count })),
-						...(notes.length > 0 ? { notes } : undefined),
+						...serviceField,
+						...metricField,
 					}
 				}
-				const keys = yield* exploreAttributeKeys(logs).pipe(
-					provideExecutor,
-					Effect.catchTags(warehouseErrors),
-				)
-				return {
-					source: "logs",
-					...scopeOf,
-					timeRange,
-					keys: Arr.map(keys, (k) => ({ key: k.key, count: k.count })),
-					notes: [...(isResource ? scopeNotes : [LOG_RESOURCE_NOTE]), ...serviceNote],
+
+				if (params.source === "services") {
+					const result = yield* queryWarehouse<ServicesFacetRow>("services_facets", {
+						start_time: st,
+						end_time: et,
+					})
+					const facet = (type: string) =>
+						Arr.map(
+							Arr.filter(result.data, (r) => r.facetType === type),
+							(r) => ({ name: r.name, count: Number(r.count ?? 0) }),
+						)
+					const environments = facet("environment")
+					const commitShas = facet("commit_sha")
+					return {
+						source: "services",
+						timeRange,
+						keys: [
+							...Arr.map(environments, (r) => ({
+								key: `environment:${r.name}`,
+								count: r.count,
+							})),
+							...Arr.map(commitShas, (r) => ({ key: `commit_sha:${r.name}`, count: r.count })),
+						],
+						environments,
+						commitShas,
+					}
 				}
-			}
 
-			const isMetrics = params.source === "metrics"
-			const metricField =
-				isMetrics && params.metric_name !== undefined
-					? {
-							metricName: params.metric_name,
-							...Option.match(Option.fromUndefinedOr(params.metric_type), {
-								onNone: () => undefined,
-								onSome: (metric_type) => ({ metricType: metric_type }),
-							}),
-						}
-					: undefined
-			// Metric labels are one scope; a metrics output names `resource` only when the resource
-			// rollup answered, which a metric name or a service rules out (`signalResourceScope`).
-			const isMetricResources =
-				isMetrics &&
-				scope === "resource" &&
-				params.metric_name === undefined &&
-				params.service === undefined
-			const scopeField = params.source === "traces" || isMetricResources ? { scope } : undefined
-			const baseInput = {
-				source: params.source,
-				scope,
-				...Option.match(Option.fromUndefinedOr(params.service), {
-					onNone: () => undefined,
-					onSome: (service) => ({ service }),
-				}),
-				timeRange: { startTime: st, endTime: et },
-				limit: params.limit,
-				...metricField,
-			}
-
-			if (params.key !== undefined) {
-				const values = yield* exploreAttributeValues({ ...baseInput, key: params.key }).pipe(
+				const keys = yield* exploreAttributeKeys(baseInput).pipe(
 					provideExecutor,
 					Effect.catchTags(warehouseErrors),
 				)
 				return {
 					source: params.source,
 					...scopeField,
-					key: params.key,
 					timeRange,
-					values: Arr.map(values, (v) => ({ value: v.value, count: v.count })),
+					keys: Arr.map(keys, (k) => ({ key: k.key, count: k.count })),
 					...serviceField,
 					...metricField,
 				}
-			}
-
-			if (params.source === "services") {
-				const result = yield* queryWarehouse<ServicesFacetRow>("services_facets", {
-					start_time: st,
-					end_time: et,
-				})
-				const facet = (type: string) =>
-					Arr.map(
-						Arr.filter(result.data, (r) => r.facetType === type),
-						(r) => ({ name: r.name, count: Number(r.count ?? 0) }),
-					)
-				const environments = facet("environment")
-				const commitShas = facet("commit_sha")
-				return {
-					source: "services",
-					timeRange,
-					keys: [
-						...Arr.map(environments, (r) => ({ key: `environment:${r.name}`, count: r.count })),
-						...Arr.map(commitShas, (r) => ({ key: `commit_sha:${r.name}`, count: r.count })),
-					],
-					environments,
-					commitShas,
-				}
-			}
-
-			const keys = yield* exploreAttributeKeys(baseInput).pipe(
-				provideExecutor,
-				Effect.catchTags(warehouseErrors),
-			)
-			return {
-				source: params.source,
-				...scopeField,
-				timeRange,
-				keys: Arr.map(keys, (k) => ({ key: k.key, count: k.count })),
-				...serviceField,
-				...metricField,
-			}
-		}),
+			},
+			(effect, params) => Effect.map(effect, (output) => withLimitNote(output, params.limit)),
+		),
 		render: (output) =>
 			output.key !== undefined
 				? renderValues(output, output.key)

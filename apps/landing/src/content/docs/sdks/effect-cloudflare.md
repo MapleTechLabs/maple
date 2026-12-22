@@ -50,9 +50,9 @@ Against any other endpoint, such as a local `maple start` or your own collector,
 
 ## Failure handling
 
-A flush fails when the request throws (for example a network error) or the ingest answers with any non-2xx status, including `401` and `429`.
+A batch is kept for another try when the request throws (for example a network error) or the ingest answers `408`, `429` or `5xx`. The batch goes back into the buffer ahead of newer telemetry, and that signal waits 60 seconds, or as long as the response's `Retry-After` says, kept between 1 second and 10 minutes. Flushes in that time skip the signal without logging. Traces, logs and metrics each wait on their own. The SDK sets no timer: the batch goes out with the first `flush()` after the wait, and is lost if Cloudflare discards the isolate before then.
 
-The failed batch goes back into the buffer ahead of newer telemetry, and that signal enters a 60-second cooldown. During the cooldown, flushes for that signal skip the request and log a warning. Traces, logs and metrics each have their own cooldown.
+Any other `4xx`, including a `401` from a wrong key, drops the batch, because sending it again gets the same answer. A `413` is split into smaller requests first, and the items that are too large on their own are dropped. One request is split at most 16 times; whatever is still refused after that is dropped too.
 
 Errors are logged to `console.error` and never reach your handler.
 
@@ -97,7 +97,7 @@ Head sampling is set with the `traceSampleRate` option ([Sampling](/docs/sdks/ef
 Run `wrangler tail` and look for lines starting with `[MapleCloudflareSDK]`:
 
 - **`no ingest key configured`.** The Worker has no `MAPLE_INGEST_KEY` in `env`. Set it with `wrangler secret put MAPLE_INGEST_KEY`.
-- **`flush failed; cooldown 60s`** with `OTLP 401`. The key is wrong, or it belongs to the other region. An EU key needs `MAPLE_REGION=eu`.
+- **`rejected with 401`**. The key is wrong, or it belongs to the other region. An EU key needs `MAPLE_REGION=eu`. The line appears once per status, and telemetry is dropped until the key is fixed.
 - **Only one `flush failed` line.** An outage is logged once per signal. Retries every 60s stay silent, and `flush recovered` follows when export works again.
 - **No lines and no data.** `ctx.waitUntil(telemetry.flush(env))` is not being called, so the isolate stops before the request is sent. Or `telemetry.layer` is provided to a different runtime than your routes.
 

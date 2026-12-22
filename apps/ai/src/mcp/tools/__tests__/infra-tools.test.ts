@@ -116,6 +116,26 @@ it("list_infra", async () => {
 		expect(markdown(result)).toContain("no limits")
 	}
 	{
+		// refuses a filter hosts do not carry, instead of listing every host
+		const result = await call("list_infra", { kind: "hosts", namespace: "shop" })
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("Hosts cannot be filtered by namespace")
+	}
+	{
+		// reads past the page before ranking nodes, which the query returns newest first
+		const seen: Array<string> = []
+		rules.unshift({
+			match: (sql) => {
+				seen.push(sql)
+				return false
+			},
+			rows: [],
+		})
+		await call("list_infra", { kind: "nodes", limit: 5 })
+		rules.shift()
+		expect(Arr.some(seen, (sql) => /k8s\.node\.[\s\S]*LIMIT 500\b/.test(sql))).toBe(true)
+	}
+	{
 		// says which kinds report when the asked-for kind does not
 		rules.unshift({ match: (sql) => Str.includes(" AS surface")(sql), rows: [{ surface: "hosts" }] })
 		const text = markdown(await call("list_infra", { kind: "pods" }))
@@ -174,6 +194,13 @@ describe("inspect_infra", () => {
 			expect(text).toContain(`Cluster: ${INFRA_WORLD.cluster}`)
 			expect(text).toContain(
 				String.raw`search_logs attribute_filters="[{\"key\":\"k8s.node.name\",\"value\":\"${INFRA_WORLD.hotNode}\",\"scope\":\"resource\"},{\"key\":\"k8s.cluster.name\",\"value\":\"${INFRA_WORLD.cluster}\",\"scope\":\"resource\"}]"`,
+			)
+		}
+		{
+			// looks for a missing pod in the same window, among the ended ones too
+			const text = markdown(await call("inspect_infra", { kind: "pod", name: "gone-7f9c" }))
+			expect(text).toContain(
+				`list_infra kind="pods" search="gone-7f9c" include_ended=true start_time="${WINDOW.start_time}" end_time="${WINDOW.end_time}"`,
 			)
 		}
 		{
@@ -303,6 +330,10 @@ it("diagnose_service", async () => {
 		expect(output.infrastructure?.workloads[0]?.name).toBe("checkout")
 		expect(output.infrastructure?.pods[0]?.name).toBe(INFRA_WORLD.oomPod)
 		expect(markdown(result)).toContain(`inspect_infra kind="pod" name="${INFRA_WORLD.oomPod}"`)
+		// the next call looks at the window that was diagnosed, not its own default
+		expect(markdown(result)).toContain(
+			`service_map service="checkout" start_time="${output.timeRange.start}" end_time="${output.timeRange.end}"`,
+		)
 	}
 	{
 		// omits infrastructure for a service with no Kubernetes context

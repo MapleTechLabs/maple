@@ -41,7 +41,7 @@ const VERSION = {
 	createdBy: "user_ada",
 }
 
-const VERSIONS = { rows: [VERSION], listedAtMs: VIEW_NOW }
+const VERSIONS = { rows: [VERSION], hasMore: false, listedAtMs: VIEW_NOW }
 
 const failedWrite = ViewMessage.CompletedWrite({ result: Result.fail("Conflict") })
 
@@ -142,6 +142,18 @@ describe("an edit whose write failed", () => {
 					ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }),
 				)
 				s.send(ViewMessage.ClickedRetryPersistence()).expectNone()
+			}),
+		))
+
+	it("the banner offers Try again only while the failed edit is still held", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const lost = yield* drawn(previewV2(yield* afterFailedWrite()).model, false)
+				lost.expect(role("button", { name: "Resume editing" })).toExist()
+				const s = yield* opened()
+				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failedWrite)
+				const held = yield* drawn(previewV2(s).model, false)
+				held.expect(role("button", { name: "Try again" })).toExist()
 			}),
 		))
 

@@ -64,7 +64,7 @@ A drop rule removes the records its conditions match.
 - Metrics can only be dropped entirely. A drop rule that includes metrics must keep 0%.
 - When several drop rules match one record, it survives only if every one of them keeps it.
 - Dropped spans are missing from service metrics and the service map.
-- Spans a drop rule keeps by sampling carry no sample weight, so throughput for that traffic is underestimated. See [Sampling and throughput](/docs/concepts/sampling-throughput#limitations).
+- Maple multiplies the `SampleRate` of the spans a drop rule keeps by 100 / the kept percent, so estimated throughput still covers the spans it dropped. A rule that keeps 0% leaves no span to carry the estimate, so that traffic is not counted. See [Sampling and throughput](/docs/concepts/sampling-throughput).
 
 ## Redact rules
 
@@ -89,11 +89,11 @@ Arrays and maps are searched all the way down. Detectors and patterns scan at mo
 
 **Replace with**:
 
-| Method     | A key match                                                                                                                                                                                                                                                                                                                                                 | A detector or pattern match                                                                  |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **Mask**   | The value becomes `[REDACTED]`.                                                                                                                                                                                                                                                                                                                             | The text becomes `[REDACTED:email]` (or the detector's name), or `[REDACTED]` for a pattern. |
-| **Hash**   | A text value becomes `hash:<hex16>`. Other types are masked.                                                                                                                                                                                                                                                                                                | The text becomes `hash:<hex16>`.                                                             |
-| **Remove** | Removes the attribute. See note below on `maple.redacted.keys`. | Same as **Mask**. |
+| Method     | A key match                                                     | A detector or pattern match                                                                  |
+| ---------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **Mask**   | The value becomes `[REDACTED]`.                                 | The text becomes `[REDACTED:email]` (or the detector's name), or `[REDACTED]` for a pattern. |
+| **Hash**   | A text value becomes `hash:<hex16>`. Other types are masked.    | The text becomes `hash:<hex16>`.                                                             |
+| **Remove** | Removes the attribute. See note below on `maple.redacted.keys`. | Same as **Mask**.                                                                            |
 
 > When **Remove** drops a top-level span or log attribute as originally sent (not a resource or event attribute, nested map key, or parsed key), Maple adds the rule's matched key pattern (lower-cased, such as `user.*`, never the original key name) to [`maple.redacted.keys`](/docs/ingestion/redaction#remove-an-attribute-list-it-in-mapleredactedkeys) so the trace or log shows a **Removed before sending** indicator.
 
@@ -126,12 +126,12 @@ Parsing never changes what you are billed: a log is metered on the size it was s
 
 Rules execute in four stages on each incoming batch:
 
-| Stage | Rule type | What conditions see | Output passed forward |
-| --- | --- | --- | --- |
-| **1. Drop** | Drop rules | Each record as it arrived | Matching records are discarded before storage or billing |
-| **2. Redact** | Redact rules (in list order) | Each record as it arrived | Surviving records with masked, hashed, or removed values (each rule sees earlier redactions) |
-| **3. Parse** | Parse rules (logs only, in list order) | Body/attributes after redaction & earlier parse rules; resource attributes as arrived | Parsed attributes extracted only from already-redacted text (resource redaction applies afterward) |
-| **4. Post-parse redact** | Redact rules targeting **Attributes** or **Log body** | Newly parsed attributes | Masks, hashes, or removes sensitive values inside parsed attributes |
+| Stage                    | Rule type                                             | What conditions see                                                                   | Output passed forward                                                                              |
+| ------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| **1. Drop**              | Drop rules                                            | Each record as it arrived                                                             | Matching records are discarded before storage or billing                                           |
+| **2. Redact**            | Redact rules (in list order)                          | Each record as it arrived                                                             | Surviving records with masked, hashed, or removed values (each rule sees earlier redactions)       |
+| **3. Parse**             | Parse rules (logs only, in list order)                | Body/attributes after redaction & earlier parse rules; resource attributes as arrived | Parsed attributes extracted only from already-redacted text (resource redaction applies afterward) |
+| **4. Post-parse redact** | Redact rules targeting **Attributes** or **Log body** | Newly parsed attributes                                                               | Masks, hashes, or removes sensitive values inside parsed attributes                                |
 
 Drop and redact conditions never see a value parsing produces. To redact a parsed value, rely on stage 4 instead of a condition.
 

@@ -56,7 +56,7 @@ const ReadsRail = (h: H) =>
 			},
 			{ icon: "BellIcon", title: "Deploy events", detail: "Webhooks Maple registers on each database" },
 		],
-		trust: "Read-only. Maple never changes your databases or schema. Revoke the grant in PlanetScale or disconnect from the source page.",
+		trust: "Maple never changes your schema or data. It asks for write access only to add its own webhooks. Revoke the grant in PlanetScale or disconnect from the source page.",
 		timeNote: "Takes about 3 minutes",
 		docs: DOCS,
 	})
@@ -89,7 +89,7 @@ const AuthorizePart = (h: H, props: ProviderCardProps, status: V2PlanetScaleInte
 		return VStack(h, { gap: "3" }).children(
 			Muted(
 				h,
-				"PlanetScale opens in a new window. Approve read access for your organization. If the grant covers several organizations, you pick one on the next step.",
+				"PlanetScale opens in a new window. Approve access for your organization. If the grant covers several organizations, you pick one on the next step.",
 			),
 			ConnectButton(h, props, "Continue with PlanetScale", "default"),
 		)
@@ -280,7 +280,7 @@ const ConnectStatus = (
 	if (model.tokenError !== null)
 		return StatusRow(h, {
 			tone: "error",
-			text: `PlanetScale rejected this token: ${model.tokenError} Nothing was saved; the authorization is kept.`,
+			text: `Couldn't check this token. ${model.tokenError} Nothing was saved; the authorization is kept.`,
 		})
 	if (!status.connected)
 		return StatusRow(h, {
@@ -311,10 +311,18 @@ export const ConnectStep = (
 	return FlowColumns(
 		h,
 		[
-			StepCard(h, { icon: "PlanetScaleIcon", title: "Authorize PlanetScale", note: "Read-only" }, [
-				AuthorizePart(h, props, status),
-				canPickMetrics && status !== null && MetricsPart(h, model, status),
-			]),
+			StepCard(
+				h,
+				{
+					icon: "PlanetScaleIcon",
+					title: "Authorize PlanetScale",
+					note: "Reads data, adds webhooks",
+				},
+				[
+					AuthorizePart(h, props, status),
+					canPickMetrics && status !== null && MetricsPart(h, model, status),
+				],
+			),
 			ConnectStatus(h, props, model, status, databases),
 		],
 		ReadsRail(h),

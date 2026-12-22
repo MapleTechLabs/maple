@@ -43,7 +43,6 @@ import {
 	type FacetParam,
 	facetsOf,
 	filtersOf,
-	hashSearchOf,
 	LocalServicesDef,
 	type LocalServicesModel,
 	LocalServicesMessage,
@@ -56,7 +55,13 @@ import {
 	WaitServicesSearch,
 } from "./def"
 import { ServicesSkeleton, ServicesTable } from "./ServicesTable"
-import { replaceHash as replace } from "../page-helpers"
+import {
+	initialSearch,
+	replaceHash as replace,
+	searchSubscription,
+	searchTextOf,
+	settledSearch,
+} from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalServicesDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalServicesMessage>
@@ -137,7 +142,7 @@ export const LocalServicesView = (
 			toolbar: Toolbar(h).children(
 				ToolbarSearch(h, {
 					id: "services-search",
-					value: model.searchText,
+					value: searchTextOf(model, props),
 					placeholder: "Filter by service name…",
 					onInput: (text) => LocalServicesMessage.ChangedSearch({ text }),
 					onClear: LocalServicesMessage.ClickedClearSearch(),
@@ -179,9 +184,7 @@ const ReadServicesSections = () =>
 	)
 
 export const initialLocalServicesModel = (props: NativePageProps): LocalServicesModel => ({
-	searchText: hashSearchOf(props),
-	searchSent: hashSearchOf(props),
-	searchVersion: 0,
+	...initialSearch(props),
 	refreshVersion: 0,
 	isReloading: false,
 	sections: initFilterSections(),
@@ -234,10 +237,11 @@ export const LocalServicesPageNoDeps = LocalServicesDef.make({
 			const { next, wait } = typed($.model, "")
 			return $.evolve(next).run(wait)
 		},
+		SettledSearch: ($, { q }) => $.evolve(settledSearch($.model, q)),
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
-			return $.evolve({ searchSent: trimmed }).run(
+			return $.evolve({ searchSent: [...$.model.searchSent, trimmed] }).run(
 				replace(paramsHash($.props, { q: trimmed === "" ? null : trimmed })),
 			)
 		},
@@ -264,6 +268,7 @@ export const LocalServicesPageNoDeps = LocalServicesDef.make({
 	subscriptions: ($) => [
 		// The stale-data notice's Try again refetches as Refresh does.
 		onRefreshRequested(LocalServicesMessage.ClickedRefresh()),
+		searchSubscription($.props, (q) => LocalServicesMessage.SettledSearch({ q })),
 		emptyListSubscription($.props, $.queries),
 	],
 	view: (h, model) => LocalServicesView(h, model, h.props, h.queries),

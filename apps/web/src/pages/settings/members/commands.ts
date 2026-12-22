@@ -13,7 +13,7 @@ import {
 	currentClerkOrganization,
 } from "../../../platform/clerk"
 import { setMemberRole } from "../roles/roles"
-import { ClerkOrganizationTag } from "../../../queries/settings-general"
+import { ClerkOrganizationTag, OrganizationAdminsTag } from "../../../queries/settings-general"
 import {
 	CLERK_PAGE_SIZE,
 	InvitationsTag,
@@ -130,8 +130,8 @@ export class TrackMemberInvited extends Command.Service<TrackMemberInvited>()("m
 export class SetMemberRole extends Command.Service<SetMemberRole>()("members/SetMemberRole", {
 	args: RoleChange.fields,
 	success: Msg,
-	// The role counts change too.
-	invalidates: () => [MembersTag, RolesTag],
+	// The role counts change too, and whether the viewer is the only admin.
+	invalidates: () => [MembersTag, RolesTag, OrganizationAdminsTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -152,7 +152,7 @@ export class SetMemberRole extends Command.Service<SetMemberRole>()("members/Set
 export class RemoveMember extends Command.Service<RemoveMember>()("members/RemoveMember", {
 	args: { memberId: Schema.String, name: Schema.String },
 	success: Msg,
-	invalidates: () => [MembersTag],
+	invalidates: () => [MembersTag, RolesTag, OrganizationAdminsTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.succeed(({ memberId, name }) =>

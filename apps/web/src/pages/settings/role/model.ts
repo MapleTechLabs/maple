@@ -6,7 +6,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nativePageProps } from "../../../context"
-import { builtInEntries, type RoleEntry, roleEntries } from "../roles/roles"
+import { builtInEntries, RoleDraft, type RoleEntry, roleEntries } from "../roles/roles"
 import { NO_TEMPLATE } from "../roles/model"
 
 // `/settings/roles/:roleId`: one role's name, description, permissions and holders. A custom role
@@ -61,6 +61,10 @@ export type CreateDraft = typeof CreateDraft.Type
 export const RoleEditorModel = Schema.Struct({
 	/** The drafts once edited; until then they read from the role. */
 	draft: Schema.NullOr(Draft),
+	/** The role's `updatedAt` when the drafts began, so a save is refused over a change made since. */
+	draftBase: Schema.NullOr(Schema.Number),
+	/** What each save sent, until one succeeds: a failed save may have stored it all the same. */
+	submitted: Schema.Array(RoleDraft),
 	/** The role as the last save answered, over the list until the list catches up. */
 	saved: Schema.NullOr(CustomRoleResponse),
 	tab: EditorTab,
@@ -72,6 +76,8 @@ export const RoleEditorModel = Schema.Struct({
 	/** What the namespace picker's input holds: a namespace typed there is offered too. */
 	typedNamespace: Schema.String,
 	isSaving: Schema.Boolean,
+	/** The last save failed. It may have stored the role before reaching every member. */
+	isSaveUnfinished: Schema.Boolean,
 	create: CreateDraft,
 })
 export type RoleEditorModel = typeof RoleEditorModel.Type
@@ -87,6 +93,8 @@ export const CLOSED_CREATE: CreateDraft = {
 
 export const ROLE_EDITOR_ENTRY: RoleEditorModel = {
 	draft: null,
+	draftBase: null,
+	submitted: [],
 	saved: null,
 	tab: "permissions",
 	filter: "",
@@ -95,6 +103,7 @@ export const ROLE_EDITOR_ENTRY: RoleEditorModel = {
 	collapsedGroups: [],
 	typedNamespace: "",
 	isSaving: false,
+	isSaveUnfinished: false,
 	create: CLOSED_CREATE,
 }
 

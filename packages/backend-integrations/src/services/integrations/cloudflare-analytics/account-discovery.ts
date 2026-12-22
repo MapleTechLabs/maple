@@ -134,6 +134,21 @@ export const makeAccountDiscovery = (
 			{ discard: true },
 		)
 
+		// A 401 or 403 turns every row of the account off. Zone rows come back above; the account's
+		// own (Workers, queues, Durable Objects) have nothing else that turns them on again.
+		const regained = Arr.filter(
+			rows,
+			(row) =>
+				DATASET_BY_ID.get(row.dataset)?.scope === "account" &&
+				!row.enabled &&
+				!cloudflareDatasetUnavailable(row.settingsJson),
+		)
+		yield* updateRows(
+			Arr.map(regained, (row) => row.id),
+			{ enabled: true, updatedAt: now },
+		)
+		for (const row of regained) row.enabled = true
+
 		// `rows` is already scoped to this connection's account, so a zone that moved to a
 		// sibling account is disabled here and freshly discovered by that account's tick.
 		// Never off a truncated listing: a zone past the discovery cap was unseen, not

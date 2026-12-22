@@ -265,6 +265,8 @@ export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme
 The Java agent instruments JDBC, R2DBC, Hibernate and the Mongo and Redis clients, and sets the `db.*` attributes for you. Without the agent, set them on a `Client` span:
 
 ```java
+import io.opentelemetry.api.trace.SpanKind;
+
 Span span = tracer.spanBuilder("SELECT users")
     .setSpanKind(SpanKind.CLIENT)
     .setAttribute("db.system.name", "postgresql")

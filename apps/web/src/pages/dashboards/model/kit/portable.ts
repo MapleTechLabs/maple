@@ -45,7 +45,7 @@ export const toPortable = (document: DashboardDocument): PortableDashboard => ({
 	}),
 })
 
-/** The import's create body: name, description, tags, range, widgets, variables. */
+/** The import's create body: name, description, tags, range, widgets, groups, variables, refresh interval. */
 export const createPayload = (portable: PortableDashboard) =>
 	Effect.map(v2WidgetsFromStored(portable.widgets), (widgets): V2DashboardCreateParams => ({
 		name: portable.name,
@@ -62,6 +62,14 @@ export const createPayload = (portable: PortableDashboard) =>
 		...Option.match(Option.fromUndefinedOr(portable.variables), {
 			onNone: () => undefined,
 			onSome: (variables) => ({ variables }),
+		}),
+		...Option.match(Option.fromUndefinedOr(portable.sections), {
+			onNone: () => undefined,
+			onSome: (sections) => ({ sections }),
+		}),
+		...Option.match(Option.fromUndefinedOr(portable.refreshIntervalSeconds), {
+			onNone: () => undefined,
+			onSome: (refreshIntervalSeconds) => ({ refreshIntervalSeconds }),
 		}),
 	}))
 

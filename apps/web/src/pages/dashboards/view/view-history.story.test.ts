@@ -50,8 +50,11 @@ describe("dashboard view: history", () => {
 							createdAt: DateTime.formatIso(DateTime.makeUnsafe(VIEW_NOW + 4 * MINUTE)),
 						},
 					],
+					hasMore: true,
 					listedAtMs: VIEW_NOW + 5 * MINUTE,
 				})
+				// One row of a longer history: the count says it is not all of them.
+				s.expect(Locator.text("1+")).toExist()
 				s.expect(Locator.tag("time")).toHaveText("1m ago")
 			}),
 		))
@@ -80,7 +83,7 @@ const argsOf = (s: Scene, name: string) =>
 /** The history panel opened from More (as its menu item sends) and its first list read answered with `VERSION`. */
 const listed = (s: Scene) => {
 	s.send(ViewMessage.PickedMoreAction({ value: "history" }))
-	s.loaded("versions", { rows: [VERSION], listedAtMs: VIEW_NOW })
+	s.loaded("versions", { rows: [VERSION], hasMore: false, listedAtMs: VIEW_NOW })
 	return s
 }
 
