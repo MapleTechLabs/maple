@@ -197,6 +197,13 @@ describe("inspect_infra", () => {
 			)
 		}
 		{
+			// looks for a missing pod in the same window, among the ended ones too
+			const text = markdown(await call("inspect_infra", { kind: "pod", name: "gone-7f9c" }))
+			expect(text).toContain(
+				`list_infra kind="pods" search="gone-7f9c" include_ended=true start_time="${WINDOW.start_time}" end_time="${WINDOW.end_time}"`,
+			)
+		}
+		{
 			// returns not found when inspect_infra filters a node to another cluster
 			const output = decode(
 				InspectInfraOutput,

@@ -293,7 +293,14 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					next: [
 						doc.next(
 							"list_infra",
-							{ kind: LIST_KIND[output.kind], search: output.name },
+							{
+								kind: LIST_KIND[output.kind],
+								search: output.name,
+								// A pod that ended in the window is listed only when asked for.
+								include_ended: output.kind === "pod" ? true : undefined,
+								start_time: output.timeRange.start,
+								end_time: output.timeRange.end,
+							},
 							"find the exact name",
 						),
 					],
