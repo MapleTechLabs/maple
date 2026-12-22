@@ -58,13 +58,13 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 			})
 
 			// The query ranks every name; kind and name filters apply here so the limit still means
-			// "names shown". Fetch the full cap when narrowing.
+			// "names shown". Fetch the full cap when narrowing. One row past either says names were left out.
 			const narrowed = params.kind !== undefined || params.search !== undefined
 			const rows = yield* withTenantExecutor(
 				productEventNames({
 					startTime: st,
 					endTime: et,
-					limit: narrowed ? QUERY_MAX : Num.increment(limit),
+					limit: Num.increment(narrowed ? QUERY_MAX : limit),
 					filters: {
 						...Option.match(Option.fromUndefinedOr(params.host), {
 							onNone: () => undefined,
@@ -100,7 +100,10 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 
 			const search = params.search?.toLowerCase()
 			const matched = Arr.filter(
-				Arr.filter(rows, (row) => params.kind === undefined || row.kind === params.kind),
+				Arr.filter(
+					rows.slice(0, QUERY_MAX),
+					(row) => params.kind === undefined || row.kind === params.kind,
+				),
 				(row) => search === undefined || Str.includes(search)(Str.toLowerCase(row.eventName)),
 			)
 			const events = Arr.map(matched.slice(0, limit), (row) => ({
@@ -134,7 +137,7 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 				}),
 				narrowed,
 				...(Rec.isEmptyRecord(filters) ? undefined : { filters }),
-				truncated: matched.length > limit,
+				truncated: rows.length > QUERY_MAX || matched.length > limit,
 			}
 		}),
 		render: (output) => {
@@ -212,7 +215,9 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 								...(output.truncated
 									? [
 											doc.text(
-												`The ${formatNumber(events.length)} most frequent names; more matched. Raise \`limit\`, or narrow with \`search\` or \`kind\`.`,
+												output.narrowed
+													? `${formatNumber(events.length)} matches among the ${QUERY_MAX} most frequent names in the window; there may be more. Raise \`limit\`, or shorten the window.`
+													: `The ${formatNumber(events.length)} most frequent names; more matched. Raise \`limit\`, or narrow with \`search\` or \`kind\`.`,
 											),
 										]
 									: []),

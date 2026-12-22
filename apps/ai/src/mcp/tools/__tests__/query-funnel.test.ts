@@ -128,6 +128,18 @@ const fixtures: FixtureRule[] = [
 			{ eventName: "page_view", kind: "navigation", count: 40, sessions: 12, persons: 0, groups: 0 },
 		],
 	},
+	// More names than the tool reads.
+	{
+		match: (sql) => /product_events/i.test(sql) && Str.includes("busy.test")(sql),
+		rows: Arr.makeBy(201, (index) => ({
+			eventName: `event_${index}`,
+			kind: "custom",
+			count: Num.subtract(500, index),
+			sessions: 1,
+			persons: 1,
+			groups: 0,
+		})),
+	},
 	// The breakdown read names the attribute it groups by.
 	{
 		match: (sql) => isFunnelRead(sql) && Str.includes("'plan'")(sql),
@@ -217,6 +229,11 @@ describe("list_product_events output", () => {
 		const cut = await call("list_product_events", { limit: 1 })
 		expect(markdown(cut)).toContain("more matched")
 		expect(markdown(await call("list_product_events", {}))).not.toContain("more matched")
+		// A search only sees the most frequent names, so its list is not complete either.
+		const searched = await call("list_product_events", { host: "busy.test", search: "event", limit: 200 })
+		expect(markdown(searched)).toContain("there may be more")
+		const few = await call("list_product_events", { host: "collapsed.test", search: "page" })
+		expect(markdown(few)).not.toContain("there may be more")
 	})
 })
 
