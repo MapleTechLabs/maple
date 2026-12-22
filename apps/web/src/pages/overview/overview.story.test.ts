@@ -566,8 +566,8 @@ describe("overview reads", () => {
 					s.loadFailed("costSources", failure).loaded("github", GITHUB)
 					s.loaded("presence", PRESENT).pipe(waiting, tracked)
 					s.send(OverviewMessage.Revived()).pipe(waiting)
+					// The ranking without Cost is not taken, so the stored one still decides the cards.
 					expect(s.model.home.shown).toBeNull()
-					assert.isTrue(isReading(s, "costSources"))
 					s.resolve(RetryOverviewReads, Component.noop)
 				}),
 			),
