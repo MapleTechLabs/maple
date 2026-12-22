@@ -2040,13 +2040,29 @@ const isPureSourceFreeSubquery = (rawSql: string, maskedSql: string, depth = 0):
 	})
 }
 
-const CONSTANT_SELECT_KEYWORDS = new Set(["as", "null", "true", "false", "and", "or", "not"])
+const CONSTANT_SELECT_OPERATORS = new Set(["and", "or", "not"])
+const CONSTANT_SELECT_WORDS = new Set([
+	"as",
+	"null",
+	"true",
+	"false",
+	// Type names, for `CAST(0 AS Nullable(Float64))`.
+	"float32",
+	"float64",
+	"int32",
+	"int64",
+	"string",
+	"uint8",
+	"uint32",
+	"uint64",
+])
 const CONSTANT_SELECT_FUNCTIONS = new Set([
 	"array",
 	"arrayjoin",
 	"cast",
 	"now",
 	"now64",
+	"nullable",
 	"range",
 	"today",
 	"todate",
@@ -2056,6 +2072,7 @@ const CONSTANT_SELECT_FUNCTIONS = new Set([
 	"tofloat64",
 	"toint32",
 	"toint64",
+	"tonullable",
 	"tostring",
 	"touint8",
 	"touint32",
@@ -2066,29 +2083,36 @@ const CONSTANT_SELECT_FUNCTIONS = new Set([
 /**
  * Whether a set branch is one `SELECT` of constants. An allow-list, so any name it does not know (a
  * column, a table, another keyword or function) makes the branch need its own `$__orgFilter`.
+ * A dashboard `$variable` counts as a constant: it becomes a literal, and the result is checked again.
  */
 const isConstantSelect = (rawBranch: string): boolean => {
-	const { tokens } = lexSql(rawBranch, true)
+	const tokens = Arr.filter(lexSql(rawBranch, true).tokens, (t) => t.ident || t.v !== ";")
 	const first = Arr.findFirstIndex(tokens, (t) => t.ident || t.v !== "(")
 	if (Option.isNone(first)) return false
-	const head = tokens[first.value]
-	if (head === undefined || !head.ident || head.quoted === true || head.v !== "select") return false
+	const isWord = (t: SqlToken | undefined, word: string) =>
+		t !== undefined && t.ident && t.quoted !== true && t.v === word
+	if (!isWord(tokens[first.value], "select")) return false
+	const last = Num.decrement(tokens.length)
 	return Arr.every(Arr.drop(tokens, Num.increment(first.value)), (t, offset) => {
 		if (!t.ident) return true
 		const index = Num.sum(first.value, Num.increment(offset))
 		const prev = tokens[Num.decrement(index)]
 		const next = tokens[Num.increment(index)]
-		const isCall = next !== undefined && !next.ident && next.v === "("
-		const isAlias = prev?.ident === true && prev.quoted !== true && prev.v === "as"
-		if (isAlias) return !isCall
+		if (next !== undefined && !next.ident && next.v === "(") {
+			return (
+				t.quoted !== true &&
+				(CONSTANT_SELECT_FUNCTIONS.has(t.v) || CONSTANT_SELECT_OPERATORS.has(t.v))
+			)
+		}
+		if (isWord(prev, "as")) return true
 		if (t.quoted === true) return false
-		if (isCall) return CONSTANT_SELECT_FUNCTIONS.has(t.v)
-		const isTimeMacro =
-			prev !== undefined &&
-			!prev.ident &&
-			prev.v === "$" &&
-			(t.v === "__starttime" || t.v === "__endtime")
-		return isTimeMacro || CONSTANT_SELECT_KEYWORDS.has(t.v)
+		// The statement's output format, which the runtime strips.
+		if (isWord(t, "format")) return Num.increment(index) === last
+		if (isWord(prev, "format")) return index === last
+		if (prev !== undefined && !prev.ident && prev.v === "$" && prev.end === t.start) {
+			return !Str.startsWith("__")(t.v) || t.v === "__starttime" || t.v === "__endtime"
+		}
+		return CONSTANT_SELECT_WORDS.has(t.v) || CONSTANT_SELECT_OPERATORS.has(t.v)
 	})
 }
 

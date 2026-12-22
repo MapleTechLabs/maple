@@ -474,6 +474,10 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 				`${scoped} UNION ALL (SELECT 'x', 0)`,
 				`SELECT 'x' AS env, 0 AS hit UNION ALL ${scoped}`,
 				`${scoped} UNION ALL SELECT toString($__startTime), -1.5`,
+				`${scoped} UNION ALL SELECT $environment, 0`,
+				`${scoped} UNION ALL SELECT 'x', 0 FORMAT JSONEachRow;`,
+				`${scoped} UNION ALL SELECT 'x', CAST(0 AS Nullable(Float64))`,
+				`${scoped} UNION ALL SELECT 'x', NOT (false)`,
 			]) {
 				expect.soft(rawSqlIssue(sql, { workload }), `${workload}: ${sql}`).toBeNull()
 			}
@@ -489,6 +493,16 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 				"SELECT 'x', 1 ORDER BY 1 WITH FILL FROM logs",
 				"SELECT 'x', number FROM numbers(3)",
 				"SELECT OrgId, 1",
+				"SELECT 1 FORMAT FROM logs",
+				"SELECT 1 AS format FROM logs",
+				"SELECT 'x', NOT (SELECT count() FROM logs)",
+				"SELECT 'x', $environment IN logs",
+				"SELECT 'x', $in('a', logs)",
+				"SELECT 'x', $x FROM logs",
+				"SELECT 'x', 1 AS as FROM logs",
+				"SELECT CAST(1 AS FROM logs)",
+				"SELECT 'x', tuple(1)FROM logs",
+				"SELECT 'x', 1 AS `a` FROM `logs`",
 			]) {
 				const sql = `${scoped} UNION ALL ${branch}`
 				expect
