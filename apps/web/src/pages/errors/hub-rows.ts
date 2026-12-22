@@ -29,7 +29,7 @@ import {
 } from "../../kit/IssueTriage"
 import { PICKER_HOTKEY, severityPickItems, statePickItems } from "../../kit/issue-pick-items"
 import { QuickPick } from "../../kit/QuickPick"
-import { WorkflowRingIcon } from "../../kit/WorkflowRing"
+import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
 import {
 	formatLastSeen,
 	hasActivity,
@@ -191,7 +191,7 @@ const rowMenuEntries = (
 			case "submenu":
 				return {
 					_tag: "Submenu",
-					content: [WorkflowRingIcon(h, current), h.span.children("Change status")],
+					content: [WorkflowStateIcon(h, current), h.span.children("Change status")],
 					className: "w-56 p-1",
 					entries: [
 						{
@@ -199,7 +199,7 @@ const rowMenuEntries = (
 							label: WORKFLOW_LABEL[current],
 							isDisabled: true,
 							content: [
-								WorkflowRingIcon(h, current),
+								WorkflowStateIcon(h, current),
 								h.span.class("flex-1").children(WORKFLOW_LABEL[current]),
 								Icon(h, "CheckIcon", { className: "text-muted-foreground" }),
 							],
@@ -221,7 +221,7 @@ const rowMenuEntries = (
 									_tag: "Item" as const,
 									label: WORKFLOW_LABEL[state],
 									content: [
-										WorkflowRingIcon(h, state),
+										WorkflowStateIcon(h, state),
 										h.span.class("flex-1").children(WORKFLOW_LABEL[state]),
 									],
 								}))),

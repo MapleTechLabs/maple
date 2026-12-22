@@ -13,7 +13,7 @@ import { INVESTIGATION_STATUS } from "./investigation-status"
 import { isIssueSeverity, SEVERITY_FILL, SEVERITY_LABEL } from "./issue-severity"
 import { WORKFLOW_LABEL } from "./issue-workflow"
 import { IssueSeverityIcon } from "./AlertMarks"
-import { WorkflowRingIcon } from "./WorkflowRing"
+import { WorkflowStateIcon } from "./WorkflowStateIcon"
 
 // An error issue's triage marks (Effect UI): the severity and status picker triggers and their
 // read-only forms, as `page/errors/kit/pickers`; the severity dot, as `page/kit/issue-severity`;
@@ -70,7 +70,7 @@ export const SeverityPickerTrigger = <M>(
 			"data-picker": "severity",
 			title: `${label} · click to change`,
 		})
-		.children(IssueSeverityIcon(h, value, 16))
+		.children(IssueSeverityIcon(h, value))
 }
 
 /** The status lane's button; closed, chain `.on("click", message)`. */
@@ -92,7 +92,7 @@ export const StatePickerTrigger = <M>(
 			title: `Status: ${WORKFLOW_LABEL[current]} · click to change`,
 		})
 		.children(
-			WorkflowRingIcon(h, current, 12, "shrink-0"),
+			WorkflowStateIcon(h, current, 12, "shrink-0"),
 			Typography(h, { truncate: true }).children(WORKFLOW_LABEL[current]),
 		)
 
@@ -100,9 +100,9 @@ export const StatePickerTrigger = <M>(
 export const SeverityReadout = <M>(h: Html.H<M>, value: IssueSeverity | null) =>
 	HStack(h, { as: "span", justify: "center" })
 		.attr("title", value === null ? "Severity not set" : `Severity: ${SEVERITY_LABEL[value]}`)
-		.children(IssueSeverityIcon(h, value, 16))
+		.children(IssueSeverityIcon(h, value))
 
-/** The status lane's ring and label for a viewer who cannot change it. */
+/** The status lane's glyph and label for a viewer who cannot change it. */
 export const StateReadout = <M>(h: Html.H<M>, current: WorkflowState) =>
 	HStack(h, {
 		as: "span",
@@ -112,7 +112,7 @@ export const StateReadout = <M>(h: Html.H<M>, current: WorkflowState) =>
 	})
 		.attr("title", `Status: ${WORKFLOW_LABEL[current]}`)
 		.children(
-			WorkflowRingIcon(h, current, 12, "shrink-0"),
+			WorkflowStateIcon(h, current, 12, "shrink-0"),
 			Typography(h, { truncate: true }).children(WORKFLOW_LABEL[current]),
 		)
 

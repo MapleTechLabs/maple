@@ -62,7 +62,7 @@ import {
 	ToolTableHead,
 	ToolTableRow,
 } from "../../kit/ToolTable"
-import { WorkflowRingIcon } from "../../kit/WorkflowRing"
+import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
 import { ActivityCalendar, type ActivityCalendarOptions } from "./ActivityCalendar"
 import type { ActivityItem, ActivityKind, UserDetail, UserProfile, UserTab } from "./data"
 import { foldRepeats, namespacesOf, perUserText, USER_TABS, userLabel } from "./data"
@@ -987,7 +987,7 @@ const issueStatus = <M>(h: Html.H<M>, status: UserDetail["issues"][number]["stat
 		: HStack(h, { gap: "1.5", as: "span" }).children(
 				HStack(h, { align: "stretch", inline: true, as: "span" })
 					.attr("aria-hidden", "true")
-					.children(WorkflowRingIcon(h, status, 12)),
+					.children(WorkflowStateIcon(h, status, 12)),
 				Typography(h, { size: "xs", tone: "soft", truncate: true, as: "span" }).children(
 					WORKFLOW_LABEL[status],
 				),

@@ -2891,6 +2891,22 @@ export const ICON_TREES = {
 			],
 		],
 	],
+	/** Nucleo Pixel 24 `circle-half-dotted-clock`: work that has started and not finished. */
+	ClockHalfDottedIcon: strokeIcon(
+		"M20 6L20 6.01",
+		"M18 4L18 4.01",
+		"M22 8L22 16",
+		"M16 2L12 2",
+		"M12 22H16",
+		"M18.01 20L18 20",
+		"M20.01 18L20 18",
+		"M12.0001 12L12.0001 8",
+		"M16.01 16L16 16",
+		"M14.01 14L14 14",
+		"M2.00507 11.9951L2.00497 11.9951",
+		"M5 5L5 5.0001",
+		"M5 19L5 19.0001",
+	),
 	PixelBracketsCurlyIcon: strokeIcon(
 		"M12 16.01V16",
 		"M16 16.01V16",
