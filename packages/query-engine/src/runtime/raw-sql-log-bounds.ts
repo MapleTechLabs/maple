@@ -1,4 +1,4 @@
-import { Array as Arr, Number as Num, Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 
 // `logs` is partitioned by `TimestampTime` and sorted by `(OrgId, 5-minute bucket, ServiceName,
 // Timestamp)`. A filter on `Timestamp` alone prunes neither: ClickHouse binds it to the last key
@@ -13,37 +13,36 @@ const QUOTED_NAME_RE = /["`](?:Timestamp|TimestampTime|logs)["`]/i
 /** `Timestamp` as an alias, which a filter on the column would then read. */
 const TIME_ALIAS_RE =
 	/(?:[)\]}'"`]\s*|\*\/\s*|\b(?!(?:SELECT|DISTINCT|AND|OR|NOT|BY|WHERE|PREWHERE|HAVING|WHEN|THEN|ELSE|CASE|BETWEEN|IN|LIKE|ILIKE)\b)\w+\s+)(?:Timestamp|TimestampTime)\b/i
-const TIME_NAME_RE = /\b(?:Timestamp|TimestampTime)\b/i
-/** What stands before a lambda's arrow: `(a, b)` or a single name. */
-const LAMBDA_PARAMETERS_RE = /(?:\([^()]*\)|\b\w+)$/
 const LOGS_CTE_RE = /\blogs\s+AS\s*\(/i
 const QUERY_START_RE = /^\(\s*(?:SELECT|WITH)\b/i
-const LOGS_ONLY_RE = /\bFROM\s+logs\s+(?:PREWHERE|WHERE)\b/i
+/** What may stand before a parenthesis that only groups conditions. Anything else is a call or a list. */
+const GROUPING_RE = /(?:\b(?:AND|OR|NOT|WHERE|PREWHERE)|\()$/i
+const LOGS_CONDITION_RE = /\bFROM\s+logs\s+(?:PREWHERE|WHERE)\b/i
+const LATER_CLAUSE_RE = /\b(?:SELECT|GROUP|HAVING|WINDOW|QUALIFY|ORDER|LIMIT|OFFSET|SETTINGS)\b/i
 const OTHER_SOURCE_RE = /\b(?:JOIN|UNION|INTERSECT|EXCEPT)\b/i
 
-/** Whether a lambda names a parameter `Timestamp`. Takes masked SQL, where comments are blank. */
-const lambdaTakesTime = (masked: string): boolean =>
-	Arr.some(Arr.dropRight(Str.split("->")(masked), 1), (before) =>
-		Option.exists(Str.match(LAMBDA_PARAMETERS_RE)(Str.trimEnd(before)), ([parameters]) =>
-			TIME_NAME_RE.test(parameters),
-		),
-	)
-
-/** The clauses of the query level holding `index`, with everything in nested parentheses blanked. */
-const enclosingLevel = (masked: string, index: number): string => {
-	let start = 0
+/**
+ * Where the query level holding `index` starts, or undefined when `index` is inside a call or a
+ * list on the way there: a lambda body, `countIf(…)`, or a subquery spelled in a way not known here.
+ */
+const levelStart = (masked: string, index: number): number | undefined => {
 	let depth = 0
 	for (let i = Num.decrement(index); i >= 0; i = Num.decrement(i)) {
 		const c = masked[i]
 		if (c === ")") depth = Num.increment(depth)
 		else if (c === "(" && depth > 0) depth = Num.decrement(depth)
-		else if (c === "(" && QUERY_START_RE.test(Str.slice(i)(masked))) {
-			start = Num.increment(i)
-			break
+		else if (c === "(") {
+			if (QUERY_START_RE.test(Str.slice(i)(masked))) return Num.increment(i)
+			if (!GROUPING_RE.test(Str.slice(-9)(Str.trimEnd(Str.slice(0, i)(masked))))) return undefined
 		}
 	}
+	return 0
+}
+
+/** The query level from `start`, position for position, with nested parentheses blanked. */
+const levelFrom = (masked: string, start: number): string => {
 	let level = ""
-	depth = 0
+	let depth = 0
 	for (let i = start; i < masked.length; i = Num.increment(i)) {
 		const c = masked[i] ?? ""
 		if (c === ")" && depth === 0) break
@@ -52,6 +51,20 @@ const enclosingLevel = (masked: string, index: number): string => {
 		if (c === "(") depth = Num.increment(depth)
 	}
 	return level
+}
+
+/** Whether the macro at `index` is a condition in the WHERE or PREWHERE of a query over `logs` alone. */
+const filtersLogs = (masked: string, index: number): boolean => {
+	const start = levelStart(masked, index)
+	if (start === undefined) return false
+	const level = levelFrom(masked, start)
+	const before = Str.slice(0, Num.subtract(index, start))(level)
+	return Option.exists(
+		Str.match(LOGS_CONDITION_RE)(before),
+		(found) =>
+			!LATER_CLAUSE_RE.test(Str.slice(Num.sum(found.index ?? 0, found[0].length))(before)) &&
+			!OTHER_SOURCE_RE.test(level),
+	)
 }
 
 /**
@@ -67,11 +80,9 @@ export const logTimeBounds = (
 	endLiteral: string,
 ): string => {
 	if (source.length > MAX_REWRITE_SQL_LENGTH) return ""
-	if (column !== "Timestamp" || !LOGS_ONLY_RE.test(masked) || LOGS_CTE_RE.test(masked)) return ""
-	if (QUOTED_NAME_RE.test(source) || lambdaTakesTime(masked)) return ""
+	if (column !== "Timestamp" || LOGS_CTE_RE.test(masked) || QUOTED_NAME_RE.test(source)) return ""
 	if (TIME_ALIAS_RE.test(source) || TIME_ALIAS_RE.test(masked)) return ""
-	const level = enclosingLevel(masked, index)
-	if (!LOGS_ONLY_RE.test(level) || OTHER_SOURCE_RE.test(level)) return ""
+	if (!filtersLogs(masked, index)) return ""
 	const bucket = (value: string) => `toStartOfFiveMinutes(${value})`
 	return (
 		` AND TimestampTime >= ${startLiteral} AND TimestampTime <= ${endLiteral}` +
