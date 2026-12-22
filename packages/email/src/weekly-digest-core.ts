@@ -290,6 +290,28 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 							? `errors up ${fmtDeltaAbs(errorsDelta.value)}`
 							: "errors flat"
 
+	// What set the level. A low overall error rate is not why the reader should act.
+	const cause =
+		level === "critical" && overallErrRate < 5
+			? {
+					headline: `${worstSvc.label} error rate at ${fmtErrRate(worstSvc.rate)}`,
+					subject: `${worstSvc.label} error rate ${fmtErrRate(worstSvc.rate)}`,
+				}
+			: overallErrRate >= 1
+				? {
+						headline: `error rate at ${fmtErrRate(overallErrRate)}${worstSvc.rate >= 1 ? `, led by ${worstSvc.label}` : ""}`,
+						subject: `error rate ${fmtErrRate(overallErrRate)}`,
+					}
+				: errorsUp >= 25
+					? {
+							headline: `errors up ${fmtDeltaAbs(errorsUp)}`,
+							subject: `errors up ${fmtDeltaAbs(errorsUp)}`,
+						}
+					: {
+							headline: `p95 latency up ${fmtDeltaAbs(p95Up)}`,
+							subject: `p95 latency up ${fmtDeltaAbs(p95Up)}`,
+						}
+
 	let headline: string
 	if (level === "healthy") {
 		headline =
@@ -298,8 +320,7 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 				: "Quiet week — not much traffic this period."
 	} else {
 		const lead = level === "watch" ? "Heads up" : "Action needed"
-		const ledBy = worstSvc.rate >= 1 ? `, led by ${worstSvc.label}` : ""
-		headline = `${lead} — error rate at ${fmtErrRate(overallErrRate)}${ledBy}.`
+		headline = `${lead} — ${cause.headline}.`
 	}
 
 	// Org name first so a member of several orgs can tell the emails apart, then
@@ -311,9 +332,9 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 	if (level === "healthy") {
 		subject = `${brand} · ${fmtNum(reqs)} requests, ${errDir}`
 	} else if (level === "watch") {
-		subject = `${brand} · Heads up: error rate ${fmtErrRate(overallErrRate)}`
+		subject = `${brand} · Heads up: ${cause.subject}`
 	} else {
-		subject = `${brand} · Action needed: error rate ${fmtErrRate(overallErrRate)}`
+		subject = `${brand} · Action needed: ${cause.subject}`
 	}
 
 	return { level, label, headline, biggestMover, subject }
