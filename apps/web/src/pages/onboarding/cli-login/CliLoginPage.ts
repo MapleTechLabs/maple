@@ -75,7 +75,7 @@ export const CliLoginPageNoDeps = CliLoginDef.make({
 		})
 	},
 	update: {
-		// The code is inspected once, when the field first reaches its full length.
+		// Each full code is inspected once: the first, and any other typed or pasted over it.
 		EditedCode: ($, { edit }) => {
 			const step = OtpField.applyOtpEdit($.model.otp, edit)
 			const focus = Option.match(step.focus, {
@@ -84,7 +84,9 @@ export const CliLoginPageNoDeps = CliLoginDef.make({
 					OtpField.focusOtpSlot(CODE_FIELD_ID, index, CliLoginMessage.FocusedCodeSlot()),
 				],
 			})
-			const isNewlyComplete = !OtpField.isComplete($.model.otp) && OtpField.isComplete(step.model)
+			const isNewlyComplete =
+				OtpField.isComplete(step.model) &&
+				OtpField.valueOf(step.model) !== OtpField.valueOf($.model.otp)
 			const maybeCode = isNewlyComplete
 				? inspection(OtpField.valueOf(step.model))
 				: Option.none<string>()

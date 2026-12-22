@@ -71,6 +71,18 @@ it("CLI login", async () => {
 					.toHaveText("This CLI login code is invalid or expired.")
 					.expect(HtmlLocator.role("group"))
 					.toHaveAttribute("aria-invalid", "true")
+				// Another full code pasted over the refused one, dash and all, is checked too.
+				s.type(codeField, "WDJB-MJHT")
+					.expectHas(InspectCliDevice.make({ userCode: "WDJB-MJHT" }))
+					.resolve(HtmlCommand.Focus, { found: true })
+				s.resolve(
+					InspectCliDevice,
+					CliLoginMessage.SucceededInspectCliDevice({
+						userCode: "WDJB-MJHT",
+						info,
+						status: "complete",
+					}),
+				)
 			}),
 		),
 	).resolves.toBeUndefined()
