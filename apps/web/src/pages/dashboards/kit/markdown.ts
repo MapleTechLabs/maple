@@ -10,7 +10,7 @@ import { Typography } from "@maple/views/kit/Typography"
 
 const HEADING_RE = /^(#{1,6})\s+(.*)$/
 const LIST_RE = /^[-*]\s+(.*)$/
-const ORDERED_LIST_RE = /^\d+\.\s+(.*)$/
+const ORDERED_LIST_RE = /^(\d+)\.\s+(.*)$/
 const INLINE_RE = /(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(`[^`]+`)/g
 const LINK_RE = /^\[([^\]]+)\]\(([^)]+)\)$/
 
@@ -61,15 +61,18 @@ const inlineToken = <M>(h: Html.H<M>, segment: string): ReadonlyArray<View.Conte
 	return [InlineCode(h).children(Str.slice(1, -1)(segment))]
 }
 
+/** `start`: the number typed on an ordered list's first item. */
+type List = Readonly<{ isOrdered: boolean; start: number; items: ReadonlyArray<string> }>
+
 type Block =
 	| Readonly<{ kind: "paragraph"; text: string }>
-	| Readonly<{ kind: "list"; isOrdered: boolean; items: ReadonlyArray<string> }>
+	| Readonly<{ kind: "list" } & List>
 	| Readonly<{ kind: "heading"; level: number; text: string }>
 
 type ParseState = Readonly<{
 	blocks: ReadonlyArray<Block>
 	paragraph: ReadonlyArray<string>
-	list: Readonly<{ isOrdered: boolean; items: ReadonlyArray<string> }> | null
+	list: List | null
 }>
 
 const flushParagraph = (state: ParseState): ParseState =>
@@ -100,18 +103,21 @@ const parseLine = (state: ParseState, rawLine: string): ParseState => {
 			],
 		}
 	}
-	const item = LIST_RE.exec(line) ?? ORDERED_LIST_RE.exec(line)
-	if (item !== null) {
-		const isOrdered = ORDERED_LIST_RE.test(line)
+	const numbered = ORDERED_LIST_RE.exec(line)
+	const item = LIST_RE.exec(line)?.[1] ?? numbered?.[2]
+	if (item !== undefined) {
+		const isOrdered = numbered !== null
 		const flushed = flushParagraph(state)
 		const continued =
 			flushed.list !== null && flushed.list.isOrdered === isOrdered
 				? flushed
 				: { ...flushList(flushed), list: null }
-		const items = continued.list?.items ?? []
-		return { ...continued, list: { isOrdered, items: [...items, item[1] ?? ""] } }
+		const list = continued.list ?? { isOrdered, start: Number(numbered?.[1] ?? 1), items: [] }
+		return { ...continued, list: { ...list, items: [...list.items, item] } }
 	}
-	return { ...state, paragraph: [...state.paragraph, line] }
+	// The list above ends here, so the text stays below it.
+	const flushed = flushList(state)
+	return { ...flushed, paragraph: [...flushed.paragraph, line] }
 }
 
 const HEADING_SIZES = ["text-lg", "text-base", "text-sm", "text-sm", "text-xs", "text-xs"]
@@ -130,7 +136,7 @@ const renderBlock = <M>(h: Html.H<M>, block: Block) => {
 			const className = `pl-5 ${block.isOrdered ? "list-decimal" : "list-disc"} space-y-0.5`
 			const items = Arr.map(block.items, (item) => h.li(renderInline(h, item)))
 			return block.isOrdered
-				? h.ol.class(className).children(items)
+				? h.ol.class(className).attr("start", String(block.start)).children(items)
 				: h.ul.class(className).children(items)
 		}
 	}
