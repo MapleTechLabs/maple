@@ -10,6 +10,7 @@ import type { FixedMetricChartInputs } from "@maple/views/charts/fixed-metric-ch
 import {
 	fixedMetricModel,
 	type FixedMetricSeries,
+	hasRequests,
 	LATENCY_SERIES,
 	throughputLegend,
 	throughputPlot,
@@ -215,7 +216,7 @@ const gridItem = <M>(
 	const overviewBody = (spec: () => Spec, ariaLabel: string) =>
 		chart(
 			bodyOf(data.overviewSeries, "Overview", (): CardBody =>
-				rows.length === 0 || isNeverReceived(data, "traces")
+				!hasRequests(rows) || isNeverReceived(data, "traces")
 					? emptyBody(data, "traces")
 					: { _tag: "Chart", spec: spec(), ariaLabel },
 			),

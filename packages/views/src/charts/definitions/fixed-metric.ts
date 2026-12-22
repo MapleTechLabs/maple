@@ -260,75 +260,6 @@ const errorRateCeiling = (rows: ReadonlyArray<Record<string, unknown>>): number 
 	return Num.ReducerMin.combine(1, Num.ReducerMax.combine(Num.multiply(dataMax, 1.2), 0.01))
 }
 
-const errorRateChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartValue, number> => {
-	const model = fixedMetricModel(spec.rows, spec.timeZone, spec.nowMs)
-	const focus = tooltipFocusCapture()
-	const { plotRows } = model
-	const color = colorOf(spec, "errorRate")
-	const chrome = chromeOf(spec)
-	const { solid, dashed } = splitAtFirstPartial(plotRows, ["errorRate"], model.trimOptions)
-	const partialDash = roundCapDasharray(4, 4, STROKE_WIDTH)
-	const fillId = gradientId(spec.gradientPrefix, "fill")
-	const fadedFillId = gradientId(spec.gradientPrefix, "fill", "partial")
-	const value = valueOf("errorRate")
-	const band = (slice: ReadonlyArray<TimeseriesRow>, fill: GradientId) =>
-		areaY(slice, {
-			id: fill === fillId ? "error-rate-area" : "error-rate-area-partial",
-			x: at,
-			y: value,
-			y1: () => 0,
-			fill: gradientUrl(fill),
-			fillOpacity: 1,
-			curve,
-			stroke: "none",
-		})
-	const edge = (slice: ReadonlyArray<TimeseriesRow>, partial: boolean) =>
-		lineY(slice, {
-			curve,
-			id: partial ? "error-rate-partial" : "error-rate",
-			x: at,
-			y: value,
-			stroke: color,
-			strokeWidth: STROKE_WIDTH,
-			...(partial ? { strokeDasharray: partialDash } : undefined),
-		})
-	const hasDashed = dashed.length > 0
-	const definition = defineChart({
-		...marginOf(spec),
-		gradients: [
-			verticalGradient(fillId, color),
-			...(hasDashed ? [verticalGradient(fadedFillId, color, AREA_FILL_PARTIAL, AREA_FILL_END)] : []),
-		],
-		marks: [
-			band(solid, fillId),
-			...(hasDashed ? [band(dashed, fadedFillId)] : []),
-			edge(solid, false),
-			...(hasDashed ? [edge(dashed, true)] : []),
-			focusDot(plotRows, at, value, color, chrome),
-			focusCrosshair(chrome),
-		],
-		scales: {
-			x: xAxisOf(spec, model),
-			y: timeseriesYAxis({
-				rows: plotRows,
-				visibleKeys: ["errorRate"],
-				softMin: 0,
-				softMax: errorRateCeiling(plotRows),
-				unit: "percent",
-			}).y,
-		},
-		focus: "group-x",
-		focusRing: false,
-		tooltip: spec.showTooltip ? cursorTooltip<TimeseriesRow>(focus.anchor) : false,
-	})
-	const series = [{ label: "Error rate", color, value: read("errorRate"), format: formatErrorRate }]
-	return {
-		definition,
-		focusKeyOf: (point) => point.datum.bucket,
-		tooltipOf: bucketTooltip(model, series, focus),
-	}
-}
-
 /**
  * A run split at the first in-flight bucket. Like `splitAtFirstPartial`, the last closed reading
  * belongs to both halves, so the dashed tail starts where the solid line ends.
@@ -449,41 +380,62 @@ export const apdexAxisFloor = (rows: ReadonlyArray<TimeseriesRow>): number => {
 	)
 }
 
-/** The apdex chart: the band and its top edge on an axis zoomed to the scores, the in-flight tail dashed. */
-const apdexChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartValue, number> => {
-	const model = fixedMetricModel(spec.rows, spec.timeZone, spec.nowMs)
+/**
+ * One rate as a band and its top edge, the in-flight tail dashed. A bucket without requests has no
+ * rate, so the band breaks there and a faint dashed line crosses it, as in the latency chart.
+ */
+const rateChart = (
+	spec: FixedMetricSpec,
+	model: FixedMetricModel,
+	rate: Readonly<{
+		key: string
+		/** The marks' ids. */
+		id: string
+		label: string
+		format: (value: number) => string
+		/** Where the band stands. */
+		floor: number
+		y: ReturnType<typeof timeseriesYAxis>["y"]
+	}>,
+): BuiltChart<TimeseriesRow, ChartValue, number> => {
 	const focus = tooltipFocusCapture()
 	const { plotRows } = model
-	const color = colorOf(spec, "apdexScore")
+	const color = colorOf(spec, rate.key)
 	const chrome = chromeOf(spec)
-	const { solid, dashed } = splitAtFirstPartial(plotRows, ["apdexScore"], model.trimOptions)
 	const partialDash = roundCapDasharray(4, 4, STROKE_WIDTH)
 	const fillId = gradientId(spec.gradientPrefix, "fill")
 	const fadedFillId = gradientId(spec.gradientPrefix, "fill", "partial")
-	const value = valueOf("apdexScore")
-	const floor = apdexAxisFloor(plotRows)
-	const band = (slice: ReadonlyArray<TimeseriesRow>, fill: GradientId) =>
+	const value = gapValueOf(rate.key)
+	const { runs, lone, silences } = seriesRuns(plotRows, value, at)
+	const partialFromMs = plotRows[findFirstPartialIndex(plotRows, model.trimOptions)]?.date.getTime() ?? null
+	const parts = Arr.map(runs, (run) => splitRunAt(run, partialFromMs))
+	const band = (slice: ReadonlyArray<TimeseriesRow>, partial: boolean, run: number) =>
 		areaY(slice, {
-			id: fill === fillId ? "apdex-area" : "apdex-area-partial",
+			id: `${rate.id}-area${partial ? "-partial" : ""}:${run}`,
 			x: at,
 			y: value,
-			y1: () => floor,
-			fill: gradientUrl(fill),
+			y1: () => rate.floor,
+			fill: gradientUrl(partial ? fadedFillId : fillId),
 			fillOpacity: 1,
 			curve,
 			stroke: "none",
 		})
-	const edge = (slice: ReadonlyArray<TimeseriesRow>, partial: boolean) =>
+	const edge = (slice: ReadonlyArray<TimeseriesRow>, partial: boolean, run: number) =>
 		lineY(slice, {
 			curve,
-			id: partial ? "apdex-partial" : "apdex",
+			id: `${rate.id}${partial ? "-partial" : ""}:${run}`,
 			x: at,
 			y: value,
 			stroke: color,
 			strokeWidth: STROKE_WIDTH,
 			...(partial ? { strokeDasharray: partialDash } : undefined),
 		})
-	const hasDashed = dashed.length > 0
+	const drawn = (mark: typeof band | typeof edge) =>
+		Arr.flatMap(parts, ({ solid, dashed }, run) => [
+			mark(solid, false, run),
+			...(dashed.length > 0 ? [mark(dashed, true, run)] : []),
+		])
+	const hasDashed = Arr.some(parts, ({ dashed }) => dashed.length > 0)
 	const definition = defineChart({
 		...marginOf(spec),
 		gradients: [
@@ -491,28 +443,57 @@ const apdexChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartValue
 			...(hasDashed ? [verticalGradient(fadedFillId, color, AREA_FILL_PARTIAL, AREA_FILL_END)] : []),
 		],
 		marks: [
-			band(solid, fillId),
-			...(hasDashed ? [band(dashed, fadedFillId)] : []),
-			edge(solid, false),
-			...(hasDashed ? [edge(dashed, true)] : []),
+			...drawn(band),
+			silenceBridges(`${rate.id}-silence`, silences, at, value, color),
+			...drawn(edge),
+			dot(lone, { x: at, y: value, r: Num.increment(STROKE_WIDTH), fill: color }),
 			focusDot(plotRows, at, value, color, chrome),
 			focusCrosshair(chrome),
 		],
-		scales: {
-			x: xAxisOf(spec, model),
-			y: timeseriesYAxis({ rows: plotRows, visibleKeys: ["apdexScore"], softMin: floor, softMax: 1 }).y,
-		},
+		scales: { x: xAxisOf(spec, model), y: rate.y },
 		focus: "group-x",
 		focusRing: false,
 		tooltip: spec.showTooltip ? cursorTooltip<TimeseriesRow>(focus.anchor) : false,
 	})
-	const format = (score: number) => score.toFixed(2)
-	const series = [{ label: "Apdex", color, value: read("apdexScore"), format }]
+	const series = [{ label: rate.label, color, value: read(rate.key), format: rate.format }]
 	return {
 		definition,
 		focusKeyOf: (point) => point.datum.bucket,
 		tooltipOf: bucketTooltip(model, series, focus),
 	}
+}
+
+const errorRateChart = (spec: FixedMetricSpec) => {
+	const model = fixedMetricModel(spec.rows, spec.timeZone, spec.nowMs)
+	return rateChart(spec, model, {
+		key: "errorRate",
+		id: "error-rate",
+		label: "Error rate",
+		format: formatErrorRate,
+		floor: 0,
+		y: timeseriesYAxis({
+			rows: model.plotRows,
+			visibleKeys: ["errorRate"],
+			softMin: 0,
+			softMax: errorRateCeiling(model.plotRows),
+			unit: "percent",
+		}).y,
+	})
+}
+
+/** On an axis zoomed to the scores. */
+const apdexChart = (spec: FixedMetricSpec) => {
+	const model = fixedMetricModel(spec.rows, spec.timeZone, spec.nowMs)
+	const floor = apdexAxisFloor(model.plotRows)
+	return rateChart(spec, model, {
+		key: "apdexScore",
+		id: "apdex",
+		label: "Apdex",
+		format: (score) => score.toFixed(2),
+		floor,
+		y: timeseriesYAxis({ rows: model.plotRows, visibleKeys: ["apdexScore"], softMin: floor, softMax: 1 })
+			.y,
+	})
 }
 
 export const buildFixedMetric = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartValue, number> => {
