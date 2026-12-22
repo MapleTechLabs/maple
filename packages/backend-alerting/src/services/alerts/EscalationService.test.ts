@@ -46,6 +46,8 @@ const makeHarness = (
 		readonly baseUrl?: string
 		/** Destinations that always fail; the others deliver. Replaces `dispatchResult`. */
 		readonly failing?: ReadonlyArray<string>
+		/** With `failing`: destinations whose alerts are off, so nothing is sent to them. */
+		readonly skipping?: ReadonlyArray<string>
 	} = {},
 ) => {
 	const calls: DispatchCall[] = []
@@ -65,6 +67,9 @@ const makeHarness = (
 							? ("failed" as const)
 							: ("delivered" as const),
 						error: failing.includes(destinationId) ? "delivery_failed" : null,
+						...(options.skipping?.includes(destinationId) === true
+							? { skipped: true as const }
+							: undefined),
 					}))
 					const failed = Arr.filter(destinations, ({ status }) => status === "failed").length
 					return { delivered: destinations.length - failed, failed, destinations }
@@ -248,6 +253,55 @@ describe("EscalationService.runEscalationTick", () => {
 				Arr.map(Arr.isArray(outcomes) ? outcomes : [], (outcome) => asRecord(outcome).status),
 				["delivered", "failed"],
 			)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("asks a destination that skipped the escalation again on a retry", () => {
+		const { calls, layer } = makeHarness(undefined, {
+			failing: [SECOND_DESTINATION_ID],
+			skipping: [DESTINATION_ID],
+		})
+		return Effect.gen(function* () {
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId)
+			yield* seedEscalation(issueId)
+			yield* seedPolicy(highRule({ destinationIds: [DESTINATION_ID, SECOND_DESTINATION_ID] }))
+			const service = yield* EscalationService
+			yield* service.runEscalationTick
+			yield* TestClock.adjust(LEASE_PASSED)
+			yield* service.runEscalationTick
+			assert.deepStrictEqual(
+				Arr.map(calls, (call) => call.destinationIds),
+				[
+					[DESTINATION_ID, SECOND_DESTINATION_ID],
+					[DESTINATION_ID, SECOND_DESTINATION_ID],
+				],
+			)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("an escalation out of attempts stays sent when an earlier attempt reached someone", () => {
+		const { calls, layer } = makeHarness()
+		return Effect.gen(function* () {
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId)
+			yield* seedEscalation(issueId, {
+				attempts: 3,
+				deliveryResultsJson: [
+					{
+						destinationId: DESTINATION_ID,
+						destinationName: "On-call",
+						status: "delivered",
+						error: null,
+					},
+				],
+			})
+			const service = yield* EscalationService
+			assert.strictEqual((yield* service.runEscalationTick).sent, 1)
+			assert.lengthOf(calls, 0)
+			const [row] = yield* loadEscalations
+			assert.strictEqual(row?.status, "sent")
+			assert.isNull(row?.error)
 		}).pipe(Effect.provide(layer))
 	})
 

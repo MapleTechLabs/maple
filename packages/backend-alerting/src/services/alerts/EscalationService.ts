@@ -73,7 +73,12 @@ const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String,
 const decodeTriage = Schema.decodeUnknownOption(Schema.Struct({ summary: Schema.NonEmptyString }))
 /** Fits a chat card's summary line; the issue page has the rest. */
 const DETAIL_LIMIT = 300
-const decodeOutcomes = Schema.decodeUnknownOption(Schema.Array(EscalationDestinationOutcome))
+/** A stored outcome; `skipped` marks a chat workspace whose alerts were off, so nothing was sent. */
+const StoredOutcome = Schema.Struct({
+	...EscalationDestinationOutcome.fields,
+	skipped: Schema.optionalKey(Schema.Boolean),
+})
+const decodeOutcomes = Schema.decodeUnknownOption(Schema.Array(StoredOutcome))
 const decodeConfidence = Schema.decodeUnknownOption(EscalationConfidence)
 
 const chatSeverityFor = (severity: IssueSeverity): AlertSeverity =>
@@ -180,16 +185,22 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 
 			// Lease claim: only a queued row with no live lease, at the attempts this tick read. A
 			// concurrent tick loses the CAS and skips; an expired lease (a claim that died) is fair game.
-			// A claim that died still spent its attempt, so an exhausted row fails instead.
+			// A claim that died still spent its attempt, so an exhausted row settles instead.
 			const exhausted = row.attempts >= MAX_ATTEMPTS
+			// Who an earlier attempt reached: a retry leaves them out and still counts them.
+			const reached = Arr.filter(
+				Option.getOrElse(decodeOutcomes(row.deliveryResultsJson), () => []),
+				(outcome) => outcome.status === "delivered" && outcome.skipped !== true,
+			)
+			const exhaustedStatus = reached.length > 0 ? ("sent" as const) : ("failed" as const)
 			const claimed = yield* dbExecute((db) =>
 				db.run(
 					PG.update(IssueEscalations)
 						.set(
 							exhausted
 								? {
-										status: "failed",
-										error: "max_attempts_exceeded",
+										status: exhaustedStatus,
+										error: exhaustedStatus === "sent" ? null : "max_attempts_exceeded",
 										processedAt: timestamp,
 									}
 								: { attempts: Num.increment(row.attempts), claimedAt: timestamp },
@@ -212,7 +223,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				return "contended" as const
 			}
 			if (exhausted) {
-				return "failed" as const
+				return exhaustedStatus
 			}
 			if (claimedAtRef !== undefined) {
 				yield* Ref.set(claimedAtRef, timestamp)
@@ -358,11 +369,6 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			if (!flipped) {
 				return "contended" as const
 			}
-			// Who an earlier attempt reached: a retry leaves them out and still counts them.
-			const reached = Arr.filter(
-				Option.getOrElse(decodeOutcomes(row.deliveryResultsJson), () => []),
-				(outcome) => outcome.status === "delivered",
-			)
 			const remaining = Arr.filter(
 				decision.destinationIds,
 				(id) => !Arr.some(reached, (outcome) => outcome.destinationId === id),
