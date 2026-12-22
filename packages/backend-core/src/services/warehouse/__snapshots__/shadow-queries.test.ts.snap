@@ -48,7 +48,7 @@ exports[`shadow aggregate contract > scopes every context scan and preserves lon
           AND traces.Duration <= 3600000000000
           AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:00:00')))))
-          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
+          AND traces.DeploymentEnv = 'production'
           AND ((traces.SpanKind = 'Server' AND traces.ParentSpanId = '') OR (traces.SpanKind = 'Client' AND (traces.SpanAttributes['db.system.name'] != '' OR traces.SpanAttributes['db.system'] != '')))
           AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) < (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:03:00'))))) * 1000000000)) AS obs
         GROUP BY ts, svc, op) AS g
@@ -116,7 +116,7 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           AND traces.Duration <= 3600000000000
           AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:00:00')))))
-          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
+          AND traces.DeploymentEnv = 'production'
           AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) < (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:03:00'))))) * 1000000000)) AS c
         LEFT JOIN (SELECT DISTINCT ON (tid, sid)
           traces.TraceId AS tid,
@@ -141,7 +141,7 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           AND traces.Duration <= 3600000000000
           AND (toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) >= (toInt64(toUnixTimestamp((toDateTime(('2026-01-01 10:00:00'))))) * 1000000000)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:00:00')))))
-          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production') AS p ON (c.tid = p.tid AND c.parent = p.sid)) AS links) AS e
+          AND traces.DeploymentEnv = 'production') AS p ON (c.tid = p.tid AND c.parent = p.sid)) AS links) AS e
         GROUP BY ts, service, entry, op, peer) AS g
         GROUP BY shard
         FORMAT JSON"

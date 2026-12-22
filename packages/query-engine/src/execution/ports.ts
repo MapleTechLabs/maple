@@ -295,7 +295,7 @@ export interface WarehouseQueryServiceApi {
 	 */
 	readonly compiledQueryBounded: <T>(
 		tenant: ExecutionTenant,
-		compiled: CompiledQueryInput<T>,
+		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
 		options: SqlQueryOptions & {
 			readonly responseLimits: WarehouseResponseLimits
 		},
