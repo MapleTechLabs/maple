@@ -2,7 +2,7 @@
  * `/sources/$id?tab=settings` (Effect UI): General for every source; rules for token sources,
  * pausing for integrations, deleting for both; retention beside either. One save bar sends the
  * source's PATCH and the retention PATCH, each answering on its own, with one toast between them.
- * The page keys it by the source's `updated_at`, so a saved source rebuilds the form.
+ * The page keys it by the source's editable fields, so a saved source rebuilds the form.
  */
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

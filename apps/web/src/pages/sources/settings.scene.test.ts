@@ -20,6 +20,7 @@ import { SettingsTabDef, settingsTabImpl } from "./detail/SettingsTab"
 import { CLOUDFLARE, OWN_WAREHOUSE, RETENTION, RULED } from "./detail-fixture-data"
 import { SOURCES_NOW } from "./fixture-data"
 import { argsOf, run, text } from "./detail-scene"
+import { settingsKeyOf } from "./detail/view"
 import * as Rules from "./model/kit/rules"
 
 const FAILURE = toLoadFailure(new Error("The API is down"))
@@ -168,4 +169,10 @@ it("an attribute with a value but no key is refused, not dropped", () => {
 		attributeProblem: "Give every attribute a key, or remove it.",
 	})
 	expect(Rules.rulesOutcome({ ...named, attributes: [{ ...attribute, value: "" }] }).valid).toBe(true)
+})
+
+it("a pause or a rolled token keeps the settings draft, an edit made elsewhere rebuilds it", () => {
+	const touched = { ...RULED, updated_at: "2026-10-02T12:00:00.000Z" }
+	expect(settingsKeyOf(touched)).toBe(settingsKeyOf(RULED))
+	expect(settingsKeyOf({ ...touched, name: "Renamed" })).not.toBe(settingsKeyOf(RULED))
 })
