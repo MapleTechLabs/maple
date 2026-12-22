@@ -28,7 +28,7 @@ curl https://api.maple.dev/v2/services \
   -H "Authorization: Bearer maple_ak_…"
 ```
 
-Keys can be **scoped** at creation. A scope is `<family>:read`, `<family>:write`, or `*`. The family is the first path segment under `/v2`; [Scope families](#scope-families) lists them. `write` implies `read`, and a key with no scopes has full access.
+Keys can be **scoped** at creation. A scope is `<family>:read`, `<family>:write`, or `*`; `probe_reports` has [its own form](#scope-families). The family is the first path segment under `/v2`; [Scope families](#scope-families) lists them. `write` implies `read`, and a key with no scopes has full access.
 
 `GET` requests need `read`. `POST`, `PATCH`, `PUT` and `DELETE` need `write`, with these exceptions:
 
@@ -69,7 +69,7 @@ These are the families offered when you create a restricted key under **Settings
 | `ingest_rules`          | Rules that drop or redact telemetry at ingest, their order, and per-rule stats                                                                                   |
 | `uptime_monitors`       | Hosted HTTP, TCP and DNS checks and heartbeats, and a test probe                                                                                                 |
 | `probes`                | The probe config a running service polls for                                                                                                                     |
-| `probe_reports`         | Write only: a running service reports on its probes                                                                                                              |
+| `probe_reports`         | Write only: a running service reports on its probes. The scope names both: `probe_reports~SERVICE~ENVIRONMENT:write`                                             |
 | `slos`                  | SLOs, their current status, and their history                                                                                                                    |
 | `status_pages`          | Status pages, their components and config, publishing, and preview                                                                                               |
 | `status_page_incidents` | Incidents and maintenance on a status page, and their updates                                                                                                    |
