@@ -13,6 +13,7 @@ import {
 	VcsRepoPersistenceError,
 	VcsRepositoryId,
 } from "@maple/domain/http"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	VcsCommits,
@@ -215,6 +216,11 @@ export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 				Effect.gen(function* () {
 					const parent = yield* db.run(lockRepositoryRow(repository.orgId, repository.id))
 					if (parent.length === 0) return 0
+					// One commit writer per repository at a time, so the comparison below never reads rows a
+					// concurrent push is about to replace.
+					yield* db.execute(
+						Orm.sql`select pg_advisory_xact_lock(hashtext(${repository.id}), hashtext('vcs_commits'))`,
+					)
 					// The scheduled sync re-reads 90 days of commits, nearly all stored already. Filter here,
 					// not with a WHERE on the conflict: that still locks, and so writes, every row it skips.
 					const stored = yield* Effect.forEach(Arr.chunksOf(values, INARRAY_CHUNK_SIZE), (chunk) =>
