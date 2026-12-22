@@ -198,6 +198,31 @@ const highRule = (overrides: Record<string, unknown> = {}) => [
 ]
 
 describe("EscalationService.runEscalationTick", () => {
+	it.effect("retries an escalation that reached only some destinations, then keeps it sent", () => {
+		const { calls, layer } = makeHarness({ delivered: 1, failed: 1 })
+		return Effect.gen(function* () {
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId)
+			yield* seedEscalation(issueId)
+			yield* seedPolicy(highRule())
+			const service = yield* EscalationService
+
+			assert.strictEqual((yield* service.runEscalationTick).retried, 1)
+			const queued = yield* loadEscalations
+			assert.strictEqual(queued[0]?.status, "queued")
+			assert.strictEqual(queued[0]?.error, "delivery_failed_will_retry")
+
+			// The same delivery key each time is what lets the ledger skip who already got it.
+			yield* Effect.repeat(Effect.andThen(TestClock.adjust(LEASE_PASSED), service.runEscalationTick), {
+				times: 5,
+			})
+			assert.isAbove(calls.length, 1)
+			assert.lengthOf(Arr.dedupe(Arr.map(calls, (call) => call.request.deliveryKey)), 1)
+			const settled = yield* loadEscalations
+			assert.strictEqual(settled[0]?.status, "sent")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("dispatches a queued escalation through the policy and marks it sent", () =>
 		Effect.gen(function* () {
 			{

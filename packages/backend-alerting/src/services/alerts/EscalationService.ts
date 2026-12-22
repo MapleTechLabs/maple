@@ -359,7 +359,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			const result = yield* dispatcher.dispatch(row.orgId, decision.destinationIds, request)
 			yield* finalize(claim, ["sent"], "sent", timestamp, undefined, result.destinations)
 
-			if (result.delivered > 0) {
+			if (result.failed === 0 && result.delivered > 0) {
 				return "sent" as const
 			}
 			if (result.failed === 0) {
@@ -368,12 +368,14 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				return "skipped" as const
 			}
 			if (claim.attempt >= MAX_ATTEMPTS) {
+				if (result.delivered > 0) return "sent" as const
 				yield* finalize(claim, ["sent"], "failed", timestamp, "delivery_failed")
 				return "failed" as const
 			}
-			// Genuine delivery failure (dispatch reported it, nothing was sent):
-			// surrender the early "sent" and requeue; next tick retries with the
-			// already-bumped attempts counter.
+			// Genuine delivery failure (dispatch reported it): surrender the early
+			// "sent" and requeue; next tick retries with the already-bumped attempts
+			// counter. Destinations that did get it are skipped by the send ledger,
+			// which knows them by the delivery key.
 			yield* finalize(claim, ["sent"], "queued", timestamp, "delivery_failed_will_retry")
 			return "retried" as const
 		})
