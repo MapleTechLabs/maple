@@ -38,6 +38,7 @@ import {
 	type MapleStackContext,
 	parseMapleDeploymentEffect,
 	prdOrigin,
+	refMapleDbHyperdrives,
 	resolveMapleDomains,
 	shouldMintShadowToken,
 	resolvePlanetscaleDatabase,
@@ -195,7 +196,8 @@ const scopedIngestLogin = (database: string, schema: Planetscale.PostgresBranch)
 
 /**
  * prd's `main` branch (its deploy applies migrations), the ECS services' roles, and declared
- * per-consumer PlanetScale roles + Hyperdrive configs sized from `profile.dbPools`.
+ * per-consumer PlanetScale roles + Hyperdrive configs sized from `profile.dbPools`. US prd looks
+ * up its dashboard configs by id instead.
  */
 const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile) =>
 	Effect.gen(function* () {
@@ -234,6 +236,8 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 			ingest,
 			electric: electricRole && { id: electricRole.id, url: electricRole.connectionUrl },
 		}
+		if (profile.database === "ref")
+			return { ...resources, hyperdrives: refMapleDbHyperdrives(stage) } satisfies MapleDbResources
 		if (profile.database !== "declared" || profile.dbPools === undefined)
 			return { ...resources, hyperdrives: undefined } satisfies MapleDbResources
 		// Distinct ids on purpose: alchemy keys state by id alone, across resource types.
