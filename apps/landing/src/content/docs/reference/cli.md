@@ -579,7 +579,7 @@ maple mcp overview maple-ai --tool run_sql --errors --since 6h
 
 Record deploys from CI and inspect what each one changed. Remote mode only (`--local` is refused; requires `maple auth login` or `MAPLE_API_URL` and `MAPLE_API_TOKEN`). For an Alchemy stack's resource graph, wrap its state store with `recordDeploys` from `@maple-dev/alchemy`.
 
-Recorded deploys are rolling out. Until they are on for your organization, `record` is refused; contact support to turn them on.
+Recorded deploys are rolling out. Until they are on for your organization, `record` is refused; contact support to turn them on. `record --dry-run` only prints the payload, so it needs neither a sign-in nor the rollout.
 
 | Subcommand              | What it does                                                                              |
 | ----------------------- | ----------------------------------------------------------------------------------------- |
