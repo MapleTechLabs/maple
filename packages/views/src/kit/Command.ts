@@ -344,7 +344,7 @@ export const CommandEmpty = <M, const C extends View.Children<M>>(h: Html.H<M>, 
 
 /**
  * On the list's ScrollArea viewport: its overflow (fades, gutter, scrollbar) kept current on scroll
- * and resize, the highlight pill and height motion running, and option presses keeping focus in
+ * and resize, the highlight pill and list height tracked, and option presses keeping focus in
  * the input. It reports nothing.
  */
 export const MeasureCommandList = Mount.makeStream("MeasureCommandList", {}, (element: HTMLElement) =>
@@ -352,11 +352,7 @@ export const MeasureCommandList = Mount.makeStream("MeasureCommandList", {}, (el
 		Effect.map(
 			Effect.acquireRelease(
 				Effect.sync(() => {
-					// While the list eases to a new height its overflow is in flux; measure once it lands.
-					const resizing = { value: false }
-					const measure = () => {
-						if (!resizing.value) applyScrollOverflow(element)
-					}
+					const measure = () => applyScrollOverflow(element)
 					// Base UI keeps focus in the input while an option is pressed.
 					const keepFocus = (event: Event) => {
 						if (
@@ -372,10 +368,7 @@ export const MeasureCommandList = Mount.makeStream("MeasureCommandList", {}, (el
 					element.addEventListener("scroll", measure, { passive: true })
 					measure()
 					const untrack = trackScrollbar(element)
-					const untrackMotion = trackCommandMotion(element, (value) => {
-						resizing.value = value
-						measure()
-					})
+					const untrackMotion = trackCommandMotion(element)
 					return { observer, measure, keepFocus, untrack, untrackMotion }
 				}),
 				(handles) =>

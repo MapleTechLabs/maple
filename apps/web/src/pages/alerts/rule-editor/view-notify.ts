@@ -278,9 +278,7 @@ export const DestinationList = (
 			unresolved.length === 0 &&
 			h.p
 				.class("px-3 py-2.5 text-sm text-muted-foreground")
-				.children(
-					canAdd ? emptyText : "No destinations exist yet, and only an org admin can add one.",
-				),
+				.children(canAdd ? emptyText : "No destinations yet. An admin or engineer can add one."),
 		AddMenu(h, v, tier, available),
 	)
 }

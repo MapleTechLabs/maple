@@ -56,9 +56,12 @@ export const PANEL_SHEET_ID = "dashboard-template-panel"
 
 const summary = (h: H, readyCount: number, catalogueCount: number) =>
 	HStack(h, { gap: "2", align: "center", className: "text-xs" }).children(
-		Typography(h, { tone: "primary", mono: true }).children(String(readyCount), " ready for your data"),
+		Typography(h, { tone: "primary", numeric: true }).children(
+			String(readyCount),
+			" ready for your data",
+		),
 		Typography(h, { tone: "muted" }).children("·"),
-		Typography(h, { tone: "muted", mono: true }).children(String(catalogueCount), " templates"),
+		Typography(h, { tone: "muted", numeric: true }).children(String(catalogueCount), " templates"),
 	)
 
 const failed = (h: H, failure: LoadFailure) =>
@@ -210,7 +213,7 @@ const view: Impl["view"] = (h, model) => {
 					: HStack(h, { align: "stretch", className: "h-full min-h-0" }).children(
 							VStack(h, {
 								className:
-									"min-h-0 w-full border-border lg:w-[500px] lg:shrink-0 lg:border-r",
+									"min-h-0 w-full border-border xl:w-[500px] xl:shrink-0 xl:border-r",
 							}).children(list),
 							!isSheet &&
 								h.div

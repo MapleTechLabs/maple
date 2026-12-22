@@ -268,7 +268,7 @@ export const WidgetPicker = (h: H, options: PickerOptions) =>
 					variant: "underline",
 					labels: Arr.map(PICKER_TABS, (tab) => tab.label),
 					className: "min-w-0 gap-0 border-b border-border",
-					listClassName: "max-w-full justify-start overflow-x-auto gap-x-0 px-3 py-0",
+					listClassName: "gap-x-0 px-3 py-0",
 					tabClassName:
 						"h-auto shrink-0 whitespace-nowrap grow-0 px-3 py-2.5 text-xs sm:h-auto sm:text-xs",
 					panel: () => undefined,

@@ -262,7 +262,7 @@ const update: Update = {
 	FailedLink: ($, { rejection, error }) =>
 		rejection === null
 			? $.evolve({ isLinking: false, isLinkOpen: false }).run(
-					toast("error", "Couldn't change how this org is billed", error),
+					toast("error", "Couldn't change how this organization is billed", error),
 				)
 			: $.evolve({ isLinking: false, isLinkOpen: false, linkRejection: rejection }),
 	ClickedUnlink: ($, { orgId }) =>
@@ -280,7 +280,9 @@ const update: Update = {
 	},
 	Unlinked: ($, { isSelf }) => {
 		const closed = $.evolve({ isUnlinking: false, isUnlinkOpen: false, unlinkOrgId: null })
-		const title = isSelf ? "This org now has its own billing" : "Organization removed from billing"
+		const title = isSelf
+			? "This organization now has its own billing"
+			: "Organization removed from billing"
 		// Only this org's own payer changes when it leaves; a removed member's is not ours.
 		return isSelf
 			? closed.run(refreshCustomer({ type: "success", title }))

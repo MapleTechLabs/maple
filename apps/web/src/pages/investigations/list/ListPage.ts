@@ -354,15 +354,20 @@ export const listPageImpl: ListImpl = {
 			{
 				title: "Investigations",
 				description: "AI runs that read your telemetry to find the cause of an alert or error.",
-				sticky: h.div.class("contents").children(
-					notice,
-					// Only for who may start one: the card notice takes the bar's place, nothing more.
-					canRun
-						? gate === null
-							? Bar(h, bar)
-							: AiCardNotice(h, gate, { className: "mb-4" })
-						: null,
-				),
+				// Only for who may start one: the card notice takes the bar's place, nothing more.
+				sticky:
+					notice === null && !canRun
+						? undefined
+						: h.div
+								.class("contents")
+								.children(
+									notice,
+									canRun
+										? gate === null
+											? Bar(h, bar)
+											: AiCardNotice(h, gate, { className: "mb-4" })
+										: null,
+								),
 			},
 			[
 				h.div.class("shrink-0").children(

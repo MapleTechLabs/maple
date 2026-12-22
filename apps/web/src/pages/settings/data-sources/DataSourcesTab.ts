@@ -409,7 +409,7 @@ const update: Update = {
 		}).run(RefreshDataSources.make({ read: "list" })),
 	FailedTest: ($, { id, error }) =>
 		$.evolve({ testingIds: Arr.filter($.model.testingIds, (testing) => testing !== id) }).run(
-			toast("error", "Could not run the test", error.message),
+			toast("error", "Couldn't run the test", error.message),
 		),
 	ClickedRefreshCatalog: ($) =>
 		$.model.refreshingId !== null
@@ -441,7 +441,7 @@ const update: Update = {
 	FailedRefreshCatalog: ($, { id, error }) =>
 		$.evolve({ refreshingId: $.model.refreshingId === id ? null : $.model.refreshingId }).run(
 			RefreshDataSources.make({ read: "list" }),
-			toast("error", "Could not refresh the catalog", error.message),
+			toast("error", "Couldn't refresh the catalog", error.message),
 		),
 	ToggledEntryExposed: ($, { name }) =>
 		Option.match(entryNamed($, name), {
@@ -509,7 +509,7 @@ const update: Update = {
 		const isEditorSave = isOpenDetail($, id) && fromEditor && $.model.entryDraft?.name === name
 		const failed = isEditorSave
 			? $.evolve({ savingEntries, entryError: error })
-			: $.evolve({ savingEntries }).run(toast("error", `Could not update ${name}`, error.message))
+			: $.evolve({ savingEntries }).run(toast("error", `Couldn't update ${name}`, error.message))
 		// A save that landed while this one ran left the read to it.
 		return savingEntries.length === 0 ? failed.run(RefreshDataSources.make({ read: "catalog" })) : failed
 	},
@@ -539,7 +539,7 @@ const update: Update = {
 	},
 	FailedDelete: ($, { error }) =>
 		$.evolve({ isDeleting: false, isDeleteOpen: false }).run(
-			toast("error", "Could not delete the data source", error.message),
+			toast("error", "Couldn't delete the data source", error.message),
 		),
 }
 

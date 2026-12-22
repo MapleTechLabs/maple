@@ -61,7 +61,7 @@ export const reportTopbar = <A, I>(schema: Schema.Codec<A, I>, props: A) => {
 
 /**
  * The rails the page draws (`DashboardPage`'s `filters` and `rightPanel`), reported whenever they
- * change. Below `lg` the shell shows a trigger for each, holds which sheet is open and hands it to
+ * change. Below `xl` the shell shows a trigger for each, holds which sheet is open and hands it to
  * the page as `openRail`; the page draws the sheet and closes it with `CloseRailSheet`.
  */
 export const reportRails = (rails: PageRails) =>

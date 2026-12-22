@@ -51,7 +51,7 @@ const readLayout = (scroller: HTMLElement): Layout => {
 }
 
 const rowsOf = (scroller: HTMLElement): ReadonlyArray<HTMLElement> =>
-	Arr.fromIterable(scroller.querySelectorAll<HTMLElement>("[role='log'] > [data-index]"))
+	Arr.fromIterable(scroller.querySelectorAll<HTMLElement>("[role='list'] > [data-index]"))
 
 type VirtualizerState = {
 	layout: Layout
@@ -121,7 +121,7 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<VirtualizeEvent> =>
 
 		const rowObserver = rowMountObserver(virtualizer, measure)
 		const observeLog = () => {
-			const log = scroller.querySelector("[role='log']")
+			const log = scroller.querySelector("[role='list']")
 			if (log !== null) rowObserver.observe(log, { childList: true })
 		}
 

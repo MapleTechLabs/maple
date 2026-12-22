@@ -62,7 +62,13 @@ export const LeftSheet = <M>(h: Html.H<M>, options: SheetOptions<M>) =>
 			"aria-describedby": `${options.id}-description`,
 			"aria-labelledby": `${options.id}-title`,
 			"aria-modal": "true",
-			class: cn(sheetPopupStyles, sheetPopupLeftStyles, "pointer-events-auto", options.className),
+			class: cn(
+				sheetPopupStyles,
+				sheetPopupLeftStyles,
+				// Its caller draws it only while open: it slides in from its edge and leaves at once.
+				"pointer-events-auto starting:opacity-0 starting:-translate-x-8 motion-reduce:starting:translate-x-0",
+				options.className,
+			),
 			"data-base-ui-focusable": "",
 			"data-open": "",
 			"data-slot": options.slot ?? "sheet-popup",

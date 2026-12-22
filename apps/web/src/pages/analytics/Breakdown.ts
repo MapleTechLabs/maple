@@ -260,7 +260,7 @@ export const breakdownTable = (
 								"row",
 								"group flex w-full items-center gap-3 px-3 text-left @min-[420px]/panel:gap-4 @min-[420px]/panel:px-4",
 							),
-							"hover:bg-foreground/[0.06] active:bg-foreground/[0.06] focus-visible:bg-foreground/[0.06] focus-visible:outline-none",
+							"hover:bg-foreground/[0.06] active:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 						),
 					})
 						.key(row.secondary ? `${row.secondary}${row.name}` : row.name)

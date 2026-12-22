@@ -13,10 +13,11 @@ import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesPodSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
@@ -48,6 +49,7 @@ export const PodDetailProps = nativePageProps({ podName: Schema.String, search: 
 export type PodDetailProps = typeof PodDetailProps.Type
 
 export const PodDetailMessage = UiSchema.TaggedEnum({
+	ClosedRailSheet: {},
 	ClickedRetrySummary: {},
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
@@ -154,6 +156,7 @@ const INIT_CHART = Chart.init()
 export const PodDetailPageNoDeps = PodDetailDef.make({
 	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		ClickedRetrySummary: ($) => $.run(RetryPodSummary.make({})),
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
@@ -182,6 +185,7 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(kubernetesBreadcrumbs("pods", $.props.search, [{ label: $.props.podName }])),
+		reportRails(CONTEXT_RAIL),
 		reportSource(idSource(valueOf($.queries.summary)?.sourceId ?? "")),
 	],
 	view: (h, model) => {
@@ -260,43 +264,43 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 						isFailed: false,
 						messages: Msg,
 					}),
+					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 					rightPanel: RightPanel(h, {
 						podName: props.podName,
 						namespace,
 						summary: queries.summary,
 						timeSearch,
 					}),
+					gap: "md",
 				},
 				[
-					h.div.class("space-y-6").children(
-						hero.body,
-						SummaryArea(h, queries.summary, queries.restarts, Msg.ClickedRetrySummary()),
-						MetricsArea(h, {
-							podName: props.podName,
-							namespace,
-							timeSearch,
-							summary,
-							series: {
-								cpu_limit: queries.cpu_limit,
-								memory_limit: queries.memory_limit,
-								cpu_usage: queries.cpu_usage,
-								cpu_request: queries.cpu_request,
-								memory_request: queries.memory_request,
-							},
-							charts: model.charts,
-							initChart: INIT_CHART,
-							theme:
-								AsyncResult.isSuccess(queries.themeColors) && isChartReady
-									? queries.themeColors.value
-									: null,
-							runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
-							timeZone: props.context.timeZone,
-							onOpenInstall: Msg.ClickedOpenInstall(),
-							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
-							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
-						}),
-						ContainerRestarts(h, queries.restarts),
-					),
+					SummaryArea(h, queries.summary, queries.restarts, Msg.ClickedRetrySummary()),
+					MetricsArea(h, {
+						podName: props.podName,
+						namespace,
+						timeSearch,
+						summary,
+						series: {
+							cpu_limit: queries.cpu_limit,
+							memory_limit: queries.memory_limit,
+							cpu_usage: queries.cpu_usage,
+							cpu_request: queries.cpu_request,
+							memory_request: queries.memory_request,
+						},
+						charts: model.charts,
+						initChart: INIT_CHART,
+						theme:
+							AsyncResult.isSuccess(queries.themeColors) && isChartReady
+								? queries.themeColors.value
+								: null,
+						runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
+						timeZone: props.context.timeZone,
+						onOpenInstall: Msg.ClickedOpenInstall(),
+						onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
+						onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
+						onRetry: Msg.ClickedReload(),
+					}),
+					ContainerRestarts(h, queries.restarts),
 					InstallModal(h, {
 						key: "infra-pod-install",
 						props: {

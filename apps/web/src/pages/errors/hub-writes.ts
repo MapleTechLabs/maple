@@ -120,26 +120,26 @@ const singleToast = (write: HubWrite, outcome: WriteOutcome): HubToast => {
 		case "Transition":
 			return failure === null
 				? toast("success", `Moved to ${WORKFLOW_LABEL[write.toState]}`)
-				: toast("error", "State change failed", failure.message)
+				: toast("error", "Couldn't change the status", failure.message)
 		case "Claim":
 			return failure === null
 				? toast("success", "Claimed")
-				: toast("error", "Claim failed", failure.message)
+				: toast("error", "Couldn't claim the issue", failure.message)
 		case "Release":
 			return failure === null
 				? toast("success", "Released")
-				: toast("error", "Release failed", failure.message)
+				: toast("error", "Couldn't release the issue", failure.message)
 		case "SetSeverity":
 			return failure === null
 				? toast(
 						"success",
 						write.severity === null ? "Severity cleared" : `Severity set to ${write.severity}`,
 					)
-				: toast("error", "Severity change failed", failure.message)
+				: toast("error", "Couldn't change the severity", failure.message)
 		case "Merge":
 			return failure === null
 				? toast("success", "Merged")
-				: toast("error", "Merge failed", failure.message)
+				: toast("error", "Couldn't merge the issues", failure.message)
 	}
 }
 
@@ -175,11 +175,11 @@ const bulkPartial = (write: HubWrite, outcome: WriteOutcome, total: number): str
 }
 
 const BULK_FAILED = {
-	Transition: "State change failed",
-	Claim: "Claim failed",
-	Release: "Release failed",
-	SetSeverity: "Severity change failed",
-	Merge: "Merge failed",
+	Transition: "Couldn't change the status",
+	Claim: "Couldn't claim the issues",
+	Release: "Couldn't release the issues",
+	SetSeverity: "Couldn't change the severity",
+	Merge: "Couldn't merge the issues",
 } satisfies Record<HubWrite["_tag"], string>
 
 /** A bulk write's toast: all, some (a warning), or none. */

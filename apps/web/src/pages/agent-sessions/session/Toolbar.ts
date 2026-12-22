@@ -6,7 +6,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Label } from "@maple/views/kit/Label"
 import { Popover, PopoverEvents, PopoverPortal, PopoverWithTrigger } from "@maple/views/kit/Popover"
 import { SearchInput } from "@maple/views/kit/SearchInput"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Stream } from "effect"
@@ -120,8 +120,10 @@ const DisplayOptions = (h: H, model: SessionModel, view: SessionView) => {
 							),
 						)
 						.attr("aria-label", `Display options, ${on} of ${rows.length} shown`),
-					PopoverPortal(h, popover, { className: "w-72 space-y-3" }).children(
-						...Arr.map(rows, (row) => OptionRowView(h, model, row)),
+					PopoverPortal(h, popover, { className: "w-72" }).children(
+						VStack(h, { gap: "3" }).children(
+							Arr.map(rows, (row) => OptionRowView(h, model, row)),
+						),
 					),
 				),
 			),
@@ -168,7 +170,7 @@ export const ControlBar = (h: H, model: SessionModel, view: SessionView, tabList
 						id: "agent-session-filter",
 						size: "sm",
 						className: "w-56",
-						placeholder: view === "transcript" ? "Filter transcript" : "Filter spans",
+						placeholder: view === "transcript" ? "Filter transcript…" : "Filter spans…",
 						value: model.query,
 						onInput: (value) => Msg.ChangedQuery({ value }),
 						onClear: Msg.ChangedQuery({ value: "" }),

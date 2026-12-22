@@ -134,7 +134,7 @@ const BreakGlassStep = (h: H, c: Ctx, page: V2StatusPage) =>
 				]
 			: [
 					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						"Ask an org admin to issue one.",
+						"Ask an organization admin to issue one.",
 					),
 				],
 		extra: RevealedToken(h, c),

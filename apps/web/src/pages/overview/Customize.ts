@@ -69,15 +69,11 @@ const SIZES = [
  * A card's control stays out of sight until the card is pointed at, holds keyboard focus or has
  * its menu open. Touch has no hover, so it always shows.
  */
-export const QUIET = cn(
-	"transition-[scale,opacity] duration-150 ease-out motion-reduce:transition-none",
-	"[@media(hover:hover)_and_(pointer:fine)]:group-[:not(:hover,:has(:focus-visible),:has([aria-expanded=true]))]/card:opacity-0",
-)
-/** The header text beside the card menu sits where the menu is until the menu shows. */
-export const QUIET_SHIFT = cn(
-	"transition-transform duration-150 ease-out motion-reduce:transition-none",
-	"[@media(hover:hover)_and_(pointer:fine)]:group-[:not(:hover,:has(:focus-visible),:has([aria-expanded=true]))]/card:translate-x-9",
-)
+export const QUIET =
+	"[@media(hover:hover)_and_(pointer:fine)]:group-[:not(:hover,:has(:focus-visible),:has([aria-expanded=true]))]/card:opacity-0"
+/** The header text beside the card menu sits on the card's edge until the menu shows, then steps aside at once. */
+export const QUIET_SHIFT =
+	"[@media(hover:hover)_and_(pointer:fine)]:group-[:not(:hover,:has(:focus-visible),:has([aria-expanded=true]))]/card:translate-x-9"
 
 /** A card's own menu: what it shows, its size, its place and removing it. */
 export const CardMenu = (h: H, home: Home, id: SectionId) => {

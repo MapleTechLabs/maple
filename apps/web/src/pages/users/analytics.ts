@@ -133,7 +133,7 @@ export const changeText = (figure: Figure): string | undefined => {
 export const sampleNote = (data: UsersActivityData): string | null =>
 	data.sampleRate >= 1 || data.sampleRate <= 0
 		? null
-		: `Estimated from 1 in ${Num.round(Num.divideUnsafe(1, data.sampleRate), 0)} users: this org has too many to count each one.`
+		: `Estimated from 1 in ${Num.round(Num.divideUnsafe(1, data.sampleRate), 0)} users: this organization has too many to count each one.`
 
 /** Whether nobody was active on any day: the identify on-ramp, not a page of zeros. */
 export const hasNoActivity = (data: UsersActivityData): boolean =>

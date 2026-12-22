@@ -8,6 +8,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
+import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { errorRate, formatDurationNs } from "@maple/web-data/lib/tool-analytics"
 import { Number as Num, Array as Arr } from "effect"
@@ -52,7 +53,7 @@ const ServerRow = <M>(h: Html.H<M>, row: McpServerItem, maxRate: number, options
 			className: "w-0 flex-1",
 		}),
 		h.span
-			.class("hidden w-24 shrink-0 font-mono text-2xs text-muted-foreground @min-[900px]/panel:block")
+			.class("hidden w-24 shrink-0 font-mono text-2xs text-muted-foreground @min-[1120px]/panel:block")
 			.children(row.protocolVersion),
 		VolumeSpark(h, options.spark, `mcp-server-spark-${row.service}`, row.spark),
 		NumberCell(h, formatNumber(row.calls), "w-20 text-foreground"),
@@ -60,7 +61,9 @@ const ServerRow = <M>(h: Html.H<M>, row: McpServerItem, maxRate: number, options
 		NumberCell(h, formatDurationNs(row.p95), "w-20 text-foreground-soft"),
 		NumberCell(h, String(row.tools), "hidden w-14 text-muted-foreground @min-[640px]/panel:block"),
 		h.span
-			.class("hidden w-40 shrink-0 items-center gap-1.5 pl-4 font-mono text-xs @min-[800px]/panel:flex")
+			.class(
+				"hidden w-40 shrink-0 items-center gap-1.5 pl-4 font-mono text-xs @min-[1000px]/panel:flex",
+			)
 			.children(
 				ClientIcon(h, row.topClient, 12),
 				row.topClient,
@@ -110,6 +113,61 @@ const AddServerStrip = <M>(h: Html.H<M>, onInstrument: M) =>
 		),
 	)
 
+const ListHead = <M>(h: Html.H<M>) =>
+	ToolTableHead(h).children(
+		Th(h, { label: "Server", width: columnClass({ min: "0" }) }),
+		Th(h, {
+			label: "Protocol",
+			width: "w-24 shrink-0",
+			hidden: "hidden @min-[1120px]/panel:flex",
+		}),
+		Th(h, {
+			label: "Volume",
+			width: "w-28 shrink-0",
+			hidden: "hidden @min-[720px]/panel:flex",
+		}),
+		Th(h, { label: "Tool calls", width: "w-20 shrink-0", align: "right" }),
+		Th(h, {
+			label: "Failed",
+			width: columnClass({ width: "36", shrink: false, inset: "6" }),
+		}),
+		Th(h, { label: "P95", width: "w-20 shrink-0", align: "right" }),
+		Th(h, {
+			label: "Tools",
+			width: "w-14 shrink-0",
+			align: "right",
+			hidden: "hidden @min-[640px]/panel:flex",
+		}),
+		Th(h, {
+			label: "Top client",
+			width: "w-40 shrink-0 pl-4",
+			hidden: "hidden @min-[1000px]/panel:flex",
+		}),
+		Th(h, {
+			label: "Last call",
+			width: "w-24 shrink-0",
+			align: "right",
+			hidden: "hidden @min-[800px]/panel:flex",
+		}),
+		h.span.attrs({ "aria-hidden": "true", class: "w-3.5 shrink-0" }),
+	)
+
+/** The servers list while its read or its charts are out: the table, with bars for rows. */
+export const ServersLoading = <M>(h: Html.H<M>) =>
+	h.section
+		.attrs({
+			"aria-label": "Servers",
+			"aria-busy": "true",
+			class: "@container/panel min-w-0 border-t border-border px-(--page-gutter) pt-5 pb-6",
+		})
+		.children(
+			SectionTitle(h, "Servers", undefined),
+			ToolTable(h).children(
+				ListHead(h),
+				SkeletonList(h, { rows: 8, rowClassName: "h-[38px]", className: "gap-1.5 py-1.5" }),
+			),
+		)
+
 export const ListBody = <M>(
 	h: Html.H<M>,
 	rows: ReadonlyArray<McpServerItem>,
@@ -121,48 +179,12 @@ export const ListBody = <M>(
 	return h.section
 		.attrs({
 			"aria-label": "Servers",
-			class: "@container/panel min-w-0 border-t border-border px-6 pt-5 pb-6",
+			class: "@container/panel min-w-0 border-t border-border px-(--page-gutter) pt-5 pb-6",
 		})
 		.children(
 			SectionTitle(h, "Servers", String(rows.length)),
 			ToolTable(h).children(
-				ToolTableHead(h).children(
-					Th(h, { label: "Server", width: columnClass({ min: "0" }) }),
-					Th(h, {
-						label: "Protocol",
-						width: "w-24 shrink-0",
-						hidden: "hidden @min-[900px]/panel:flex",
-					}),
-					Th(h, {
-						label: "Volume",
-						width: "w-28 shrink-0",
-						hidden: "hidden @min-[720px]/panel:flex",
-					}),
-					Th(h, { label: "Tool calls", width: "w-20 shrink-0", align: "right" }),
-					Th(h, {
-						label: "Failed",
-						width: columnClass({ width: "36", shrink: false, inset: "6" }),
-					}),
-					Th(h, { label: "P95", width: "w-20 shrink-0", align: "right" }),
-					Th(h, {
-						label: "Tools",
-						width: "w-14 shrink-0",
-						align: "right",
-						hidden: "hidden @min-[640px]/panel:flex",
-					}),
-					Th(h, {
-						label: "Top client",
-						width: "w-40 shrink-0 pl-4",
-						hidden: "hidden @min-[800px]/panel:flex",
-					}),
-					Th(h, {
-						label: "Last call",
-						width: "w-24 shrink-0",
-						align: "right",
-						hidden: "hidden @min-[800px]/panel:flex",
-					}),
-					h.span.attrs({ "aria-hidden": "true", class: "w-3.5 shrink-0" }),
-				),
+				ListHead(h),
 				ToolTableBody(h).children(Arr.map(rows, (row) => ServerRow(h, row, maxRate, options))),
 			),
 			ToolTableFooter(

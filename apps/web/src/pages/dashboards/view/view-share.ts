@@ -1,7 +1,7 @@
 /** The share dialog: who can open the board, its link and expiry, and what viewers cannot see. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
@@ -179,20 +179,22 @@ export type ShareDialogOptions = Readonly<{
 }>
 
 /** Who can open the board is stated only once the list is read: a public board must not look private. */
-const PanelContent = (h: H, options: ShareDialogOptions) =>
-	AsyncResult.matchWithError(options.shares, {
+const PanelContent = (h: H, options: ShareDialogOptions) => {
+	const failed = (failure: LoadFailure) => [
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load sharing settings",
+			variant: "inline",
+			onRetry: ViewMessage.ClickedRetryShares(),
+		}),
+	]
+	return AsyncResult.matchWithError(options.shares, {
 		onInitial: () => [Skeleton(h, { className: "h-48 w-full" })],
-		onDefect: () => [Skeleton(h, { className: "h-48 w-full" })],
-		onError: (failure) => [
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load sharing settings",
-				variant: "inline",
-				onRetry: ViewMessage.ClickedRetryShares(),
-			}),
-		],
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onError: failed,
 		onSuccess: ({ value }) => ShareSettings(h, options, value),
 	})
+}
 
 const ShareSettings = (h: H, options: ShareDialogOptions, shares: ReadonlyArray<ShareRow>) => {
 	const boardShare = Option.getOrUndefined(Arr.findFirst(shares, (share) => share.widgetId === null))

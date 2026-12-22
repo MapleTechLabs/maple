@@ -9,8 +9,8 @@ import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Panel } from "@maple/views/kit/Panel"
 import { type ChartAbsolute, formatSeriesValue } from "@maple/views/lib/infra-chart-units"
 import { AsyncResult } from "effect/reactivity"
-import { Array as Arr, Option } from "effect"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, Option, String as Str } from "effect"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { SeriesData } from "./series"
 import { SeriesLegend, type SeriesLegendItem } from "./SeriesLegend"
 
@@ -116,16 +116,29 @@ export type K8sChartOptions<M> = Chart.ChartViewOptions<M> &
 		theme: ThemeColors | null
 		runtime: ChartRuntime
 		timeZone: string
+		/** Try again on a failed read; without one there is nothing to re-read. */
+		onRetry?: M | undefined
 	}>
+
+/** "Couldn't load memory": the metric's name mid-sentence, an acronym left as it is. */
+export const chartFailureTitle = (label: string): string =>
+	`Couldn't load ${/^[A-Z][a-z]/.test(label) ? Str.uncapitalize(label) : label}`
 
 /** One Kubernetes metric in a chart card, 280 tall, with its series legend. */
 export const K8sChart = <M>(h: Html.H<M>, options: K8sChartOptions<M>) => {
 	const height = options.height ?? K8S_CHART_HEIGHT
 	const { theme } = options
+	const failed = (failure: LoadFailure) =>
+		ChartError(h, {
+			height,
+			failure,
+			title: chartFailureTitle(options.title ?? options.seriesLabel),
+			onRetry: options.onRetry,
+		})
 	return AsyncResult.matchWithError(options.series, {
 		onInitial: () => ChartLoading(h, { variant: "area", height }),
-		onDefect: () => ChartLoading(h, { variant: "area", height }),
-		onError: (failure) => ChartError(h, { height }).children(failure.message),
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onError: failed,
 		onSuccess: ({ value: series, waiting }) =>
 			theme === null || options.runtime._tag === "Loading"
 				? ChartLoading(h, { variant: "area", height })

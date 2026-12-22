@@ -85,7 +85,7 @@ const saveErrorAlert = (h: H, ctx: DsCtx): ReadonlyArray<View.Content<Msg>> => {
 	return [
 		Alert(h, { variant: "crit" }).children(
 			Icon(h, "CircleWarningIcon"),
-			AlertTitle(h).children(error.param === "connection" ? "Maple could not connect" : error.title),
+			AlertTitle(h).children(error.param === "connection" ? "Couldn't connect" : error.title),
 			AlertDescription(h).children(error.message),
 		),
 	]

@@ -94,7 +94,7 @@ type Tile = Readonly<{
 
 // Same anatomy as the shared `statRailItem`: sentence-case label, figure with its unit, caption.
 const kpiTile = (h: H, tile: Tile, theme: ThemeColors | null) =>
-	VStack(h, { shrink: true, className: "px-5 py-4 last:col-span-2 md:last:col-span-1" })
+	VStack(h, { shrink: true, className: "px-5 py-4 last:col-span-2 @2xl/rail:last:col-span-1" })
 		.key(tile.label)
 		.children(
 			HStack(h, { gap: "1.5" }).children(
@@ -402,7 +402,7 @@ const toolbar = (h: H, model: Detail, count: number) =>
 			AsyncData.isFailure(model.endpointSeries)
 				? [
 						Typography(h, { size: "2xs", tone: "error" }).children(
-							"Trends failed to load; Reload to retry.",
+							"Couldn't load the trends. Reload to try again.",
 						),
 					]
 				: [],
@@ -640,6 +640,7 @@ const loaded = (
 							ErrorState(h, {
 								failure: overviewFailure,
 								title: "Couldn't load responses",
+								onRetry: Message.ClickedRetry({ target: "ApiOverview" }),
 							}),
 						)
 					: Option.match(overview, {

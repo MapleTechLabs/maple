@@ -11,13 +11,7 @@ import { Number as Num, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { countLabel } from "../model/kit/page-parts"
 import { OffsetPager, pageRangeLabel } from "../../../kit/InfraCells"
-import {
-	FLEET_BAND_BOXED,
-	FleetBand,
-	FleetBandLoading,
-	SearchToolbar,
-	SetupEmpty,
-} from "../../../kit/InfraListParts"
+import { FleetBand, FleetBandLoading, SearchToolbar, SetupEmpty } from "../../../kit/InfraListParts"
 import type { ContainerCounts, ContainersPage, ReadInstallIngestKey } from "../../../queries/infra"
 import { failureOf, valueOf } from "../kit/results"
 import { type ContainersListMessage, ContainersListMessage as Msg, type H } from "./def"
@@ -25,9 +19,9 @@ import { type ContainerScope, hasFilters, PAGE_SIZE, type Search, sortOf } from 
 import { ContainersTable, ContainersTableLoading } from "./ContainersTable"
 
 const SCOPE_LABEL = new Map<ContainerScope, string>([
-	["saturated", "at or above 90% of CPU or its memory limit"],
-	["elevated", "at or above 60% of CPU or its memory limit"],
-	["stale", "whose agent has gone quiet"],
+	["saturated", "are at or above 90% of CPU or their memory limit"],
+	["elevated", "are at or above 60% of CPU or their memory limit"],
+	["stale", "have a stale agent"],
 ])
 
 export type BodyState = Readonly<{
@@ -47,7 +41,7 @@ export const SummaryBand = (
 	search: Search,
 ) => {
 	const counts = valueOf(summary)
-	if (counts === null) return failureOf(summary) === null ? FleetBandLoading(h, 3, FLEET_BAND_BOXED) : null
+	if (counts === null) return failureOf(summary) === null ? FleetBandLoading(h, 3) : null
 	const healthy = Num.ReducerMax.combine(
 		Num.subtract(
 			Num.subtract(counts.totalContainers, counts.saturatedContainers),
@@ -90,7 +84,6 @@ export const SummaryBand = (
 		activeScope: search.scope,
 		onScopeChange: (scope) => Msg.ChangedScope({ scope }),
 		isWaiting: AsyncResult.isSuccess(summary) && summary.waiting,
-		className: FLEET_BAND_BOXED,
 	})
 }
 
@@ -137,7 +130,7 @@ const TableArea = (h: H, state: BodyState, page: ContainersPage, isWaiting: bool
 						description:
 							scope === undefined
 								? "Try a different name, or clear the filters to see the whole fleet."
-								: `Nothing is ${SCOPE_LABEL.get(scope) ?? ""} in this window, which is good news.`,
+								: `No containers ${SCOPE_LABEL.get(scope) ?? "are in this scope"} in this window.`,
 						onClear: Msg.ClickedClearFilters(),
 						clearLabel: "Clear all filters",
 						className: "py-12",

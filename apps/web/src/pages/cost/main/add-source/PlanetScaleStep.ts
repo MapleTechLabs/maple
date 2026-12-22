@@ -129,8 +129,7 @@ const ReconnectLink = (h: H) =>
 	TextLink(h, {
 		href: PLANETSCALE_INTEGRATION_HREF,
 		tone: "inherit",
-		// The description is a column: the link keeps its own width.
-		className: "self-start underline",
+		className: "underline",
 	}).children(RECONNECT)
 
 const content = (h: H, error: AddError | null, step: PlanetScaleStepState) => {
@@ -164,7 +163,10 @@ const content = (h: H, error: AddError | null, step: PlanetScaleStepState) => {
 				),
 				// Only a grant to authorize again is fixed on the connection.
 				error !== null &&
-					StepAlert(h, "crit", [error.message, error.needsReconnect && ReconnectLink(h)]),
+					StepAlert(h, "crit", [
+						error.message,
+						...(error.needsReconnect ? [" ", ReconnectLink(h)] : []),
+					]),
 			]
 	}
 }

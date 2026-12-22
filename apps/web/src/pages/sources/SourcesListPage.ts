@@ -4,7 +4,6 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Skeleton } from "@maple/views/kit/Skeleton"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { SourceId } from "@maple/primitives"
 import { Array as Arr, Schema } from "effect"
@@ -17,7 +16,13 @@ import { DashboardPage } from "../../kit/DashboardPage"
 import { ListSources, ListSourcesUsage, ReadSourcesClock } from "../../queries/sources"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { ResumeSource, RetrySources, SourcesListMessage as Msg } from "./list-messages"
-import { ConnectButton, hasNoAddedSources, SourceGroups, type UsageBySource } from "./ListView"
+import {
+	ConnectButton,
+	hasNoAddedSources,
+	SourceGroups,
+	SourcesLoading,
+	type UsageBySource,
+} from "./ListView"
 
 export const SourcesListProps = nativePageProps({ search: SourcesSearch })
 
@@ -78,7 +83,7 @@ export const sourcesListImpl: Parameters<typeof SourcesListDef.make>[0] = {
 	view: (h, model) => {
 		const { queries, props } = h
 		const grants = grantsOf(props.context.requiresSession, queries.grants)
-		const loading = Skeleton(h, { className: "h-48 w-full" })
+		const loading = SourcesLoading(h)
 		const failed = (failure: LoadFailure) =>
 			ErrorState(h, { failure, title: "Couldn't load sources", onRetry: Msg.ClickedRetry() })
 		const clock = queries.clock
@@ -105,7 +110,8 @@ export const sourcesListImpl: Parameters<typeof SourcesListDef.make>[0] = {
 			h,
 			{
 				title: "Sources",
-				description: "Everything sending telemetry to this org, and when each last reported.",
+				description:
+					"Everything sending telemetry to this organization, and when each last reported.",
 				// With no source added yet, the empty state offers it instead.
 				actions: showsEmptyState(queries) ? undefined : ConnectButton(h, grants),
 			},

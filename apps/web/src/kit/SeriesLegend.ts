@@ -32,7 +32,7 @@ const STYLES = {
 	root: "flex flex-wrap items-center justify-end gap-x-3.5 gap-y-1",
 	item: "inline-flex min-w-0 items-center gap-1.5",
 	interactive:
-		"-mx-1 inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 py-0.5 transition-opacity duration-150 select-none hover:bg-foreground/[0.05] active:bg-foreground/[0.08]",
+		"-mx-1 inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 py-0.5 select-none hover:bg-foreground/[0.05] active:bg-foreground/[0.08]",
 	swatch: "size-1.5",
 	label: "max-w-[24ch] truncate text-2xs text-muted-foreground",
 	value: "text-2xs text-foreground-soft tabular-nums",

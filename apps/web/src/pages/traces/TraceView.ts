@@ -12,7 +12,7 @@ import { countLabel } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { AttributeSource } from "@maple/views/kit/attributes/AttributesPanelMessage"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogDescription, DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
@@ -431,11 +431,12 @@ const TraceViewTabs = (
 		variant: "underline",
 		labels: ["Waterfall", "Timeline", "Flow"],
 		className: vstackClass({ className: "h-full" }),
-		// A phone scrolls the tabs sideways rather than cut the last one off.
-		listClassName: "min-w-0 max-w-full shrink-0 overflow-x-auto [scrollbar-width:none]",
+		listClassName: "shrink-0",
 		panelClassName: "flex-1 min-h-0",
 		tabContent: (value, label) => [Icon(h, TAB_ICON.get(value) ?? "MenuIcon", { size: 14 }), label],
 		panel: (value) => TabPanel(h, model, props, queries, trace, value),
+		// The timeline's rows are a tree with its own tab stop.
+		isPanelTabStop: (value) => value !== "timeline",
 		onSelect: (value) => TraceViewMessage.SelectedTab({ value }),
 	})
 
@@ -621,6 +622,13 @@ const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queri
 		)
 }
 
+const LoadFailed = (h: H, failure: LoadFailure) =>
+	ErrorState(h, {
+		failure,
+		title: "Couldn't load trace details",
+		onRetry: TraceViewMessage.ClickedRetry(),
+	})
+
 const PageBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) => {
 	const backHref = backToTracesHref(props.listQuery)
 	if (Option.isNone(decodeTraceId(props.traceId)))
@@ -630,13 +638,8 @@ const PageBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Q
 		})
 	return AsyncResult.matchWithError(queries.hierarchy, {
 		onInitial: () => DetailLoading(h),
-		onError: (failure) =>
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load trace details",
-				onRetry: TraceViewMessage.ClickedRetry(),
-			}),
-		onDefect: () => DetailLoading(h),
+		onError: (failure) => LoadFailed(h, failure),
+		onDefect: (defect) => LoadFailed(h, toLoadFailure(defect)),
 		onSuccess: ({ value }) =>
 			Option.match(selectTrace(value), {
 				onNone: () =>
@@ -661,7 +664,7 @@ const PageBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Q
 const HeaderActions = (h: H, props: TraceViewProps, queries: Queries, trace: LoadedTrace) =>
 	trace.rootSpan === undefined
 		? undefined
-		: HStack(h, { gap: "2" }).children(
+		: HStack(h, { gap: "2", wrap: true }).children(
 				LogsLink(h, props.traceId, trace, valueOf(queries.logsCount)),
 				ReplayLink(h, valueOf(queries.replay), trace.traceStartTime),
 			)
@@ -806,27 +809,23 @@ const PeekLoaded = (
 	]
 }
 
+const PeekFailed = (h: H, props: TraceViewProps, failure: LoadFailure) => [
+	SheetDetailHeader(h, {
+		dialogId: props.dialogId,
+		kind: "Trace",
+		title: [shortId(props.traceId, "trace")],
+		description: "Couldn't load trace",
+	}),
+	h.div.class("flex-1 overflow-auto p-4").children(LoadFailed(h, failure)),
+]
+
 /** The trace inside the list's peek sheet; the sheet, its footer and the keys are the list's. */
 const PeekView = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) =>
 	h.div.class("contents").children(
 		AsyncResult.matchWithError(queries.hierarchy, {
 			onInitial: () => PeekLoading(h, props),
-			onDefect: () => PeekLoading(h, props),
-			onError: (failure) => [
-				SheetDetailHeader(h, {
-					dialogId: props.dialogId,
-					kind: "Trace",
-					title: [shortId(props.traceId, "trace")],
-					description: "Couldn't load trace",
-				}),
-				h.div.class("flex-1 overflow-auto p-4").children(
-					ErrorState(h, {
-						failure,
-						title: "Couldn't load trace details",
-						onRetry: TraceViewMessage.ClickedRetry(),
-					}),
-				),
-			],
+			onDefect: (defect) => PeekFailed(h, props, toLoadFailure(defect)),
+			onError: (failure) => PeekFailed(h, props, failure),
 			onSuccess: ({ value, waiting }) =>
 				Option.match(selectTrace(value), {
 					onNone: () => PeekMissing(h, props, value.spans.length),

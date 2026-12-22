@@ -14,6 +14,7 @@ import {
 import { Badge, Separator } from "../Display"
 import { Eyebrow } from "../Eyebrow"
 import { Icon } from "../Icon"
+import { popupSurfaceStyles } from "../popup-surface.styles"
 import { HStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Swatch } from "../Swatch"
@@ -48,7 +49,10 @@ export const PathsTooltip = <M>(h: Html.H<M>, inputs: PathsTooltipInputs) => {
 	const { node, anchor, reverse } = inputs
 	return h.div
 		.attrs({
-			class: "pointer-events-none absolute z-10 rounded-lg border bg-popover px-3 py-2.5 text-2xs shadow-popup",
+			class: cn(
+				popupSurfaceStyles,
+				"pointer-events-none absolute z-10 rounded-lg px-3 py-2.5 text-2xs",
+			),
 			style: styleText(pathsTooltipPlacement(inputs)),
 			"data-slot": "paths-tooltip",
 		})

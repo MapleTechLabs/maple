@@ -434,9 +434,7 @@ describe("security detection editor: saving", () => {
 					expect(sentPayload(s).payload.destinationIds).toEqual([ON_CALL_ID])
 					s.fail(SaveDetection, INVALID_FAILURE)
 					const shown = yield* freshScene({ template: "refused" })
-					shown
-						.expect(Locator.text("Nobody yet. The incident still opens, and no one is told."))
-						.toExist()
+					shown.expect(Locator.text("Nobody yet. The incident still opens in the inbox.")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

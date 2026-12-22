@@ -50,7 +50,7 @@ const BranchContent = (h: H, model: GithubCardModel, repo: GithubRepoSummary) =>
 					onClear: Msg.ChangedBranchQuery({ value: "" }),
 				}),
 			),
-		h.div.class("max-h-56 overflow-y-auto p-1").children(
+		h.div.class("max-h-56 overflow-y-auto overscroll-contain p-1").children(
 			...(filtered.length === 0
 				? [
 						Typography(h, {
@@ -120,7 +120,7 @@ export const BranchSelector = (h: H, model: GithubCardModel, repo: GithubRepoSum
 							),
 						)
 						.attr("data-pressed", open ? "" : undefined),
-					PopoverPortal(h, popover, { className: "w-72 p-0" }).children(
+					PopoverPortal(h, popover, { padding: "none", className: "w-72" }).children(
 						...BranchContent(h, model, repo),
 					),
 				),
@@ -130,7 +130,8 @@ export const BranchSelector = (h: H, model: GithubCardModel, repo: GithubRepoSum
 
 /** The repository-delete and branch-change confirmations. */
 export const RepoDialogs = (h: H, model: GithubCardModel, status: GithubIntegrationStatus | null) => {
-	const repoName = (repoId: string | null | undefined) => repoOf(status, repoId ?? null)?.fullName ?? ""
+	const repoName = (repoId: string | null | undefined) =>
+		repoOf(status, repoId ?? null)?.fullName ?? "this repository"
 	const pending = model.pendingBranch
 	const strong = (text: string) => Typography(h, { tone: "foreground", weight: "medium" }).children(text)
 	return [
@@ -138,14 +139,10 @@ export const RepoDialogs = (h: H, model: GithubCardModel, status: GithubIntegrat
 			id: "github-repo-delete",
 			open: model.isDeleteOpen,
 			onClose: Msg.ClosedRepoDelete(),
-			title: "Delete repository from Maple?",
-			description: [
-				"This permanently removes",
-				" ",
-				strong(repoName(model.repoToDelete)),
-				" and all of its synced commits from Maple. This cannot be undone. If you re-enable access in GitHub later, the repository will be re-synced from scratch.",
-			],
-			confirmLabel: "Delete repository",
+			title: `Remove ${repoName(model.repoToDelete)} from Maple?`,
+			description:
+				"Its synced commits are deleted from Maple. This cannot be undone. The repository on GitHub stays, and syncs from scratch if you allow access again.",
+			confirmLabel: "Remove repository",
 			isPending: model.deletingRepo !== null,
 			onConfirm: Msg.ConfirmedRepoDelete(),
 		}),

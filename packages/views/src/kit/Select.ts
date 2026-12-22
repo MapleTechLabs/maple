@@ -694,7 +694,7 @@ const SelectPortal = <M>(h: Html.H<M>, select: SelectViewParts, inputs: SelectVi
 }
 
 /**
- * `<SelectTrigger><SelectValue /></SelectTrigger>` and, while open, its guards and portal: the
+ * `<SelectTrigger><SelectValue /></SelectTrigger>` and, while open, its portal: the
  * parts in order, for the caller to place (Base UI renders them as siblings).
  */
 export const SelectView = <M>(
@@ -728,6 +728,11 @@ export const SelectView = <M>(
 					"data-placeholder":
 						inputs.renderValue === undefined && Option.isNone(selected) ? "" : undefined,
 					"data-slot": "select-value",
+					// The trigger truncates a long value.
+					title:
+						inputs.renderValue === undefined
+							? Option.getOrUndefined(Option.map(selected, (item) => item.label))
+							: undefined,
 				})
 				.children(
 					inputs.renderValue?.(select.value) ??
@@ -757,7 +762,6 @@ export const SelectView = <M>(
 	return isPopupMounted(select.phase)
 		? [
 				trigger,
-				FocusGuard(h, "outside").key("guard-before"),
 				h.span.key("owner").attrs({
 					"aria-owns": `${select.id}-portal`,
 					style: styleText({
@@ -767,7 +771,6 @@ export const SelectView = <M>(
 						left: "0px",
 					}),
 				}),
-				FocusGuard(h, "outside").key("guard-after"),
 				hiddenInput,
 				SelectPortal(h, select, inputs),
 			]

@@ -38,6 +38,7 @@ export const IncidentMessage = UiSchema.TaggedEnum({
 	GotAnomalyChartMessage: { message: Chart.Message },
 	/** The incidents' sync stalled: ask the app to reconnect it. */
 	ClickedReconnect: {},
+	ClosedRailSheet: {},
 })
 export type IncidentMessage = typeof IncidentMessage.Type
 

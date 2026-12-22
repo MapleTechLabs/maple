@@ -62,7 +62,7 @@ export const GET: APIRoute = ({ site }) => {
 					["Ink", "`#171410`", "tiles and dark grounds"],
 					["Bone", "`#E8E0D6`", "type on dark grounds"],
 					["`--primary` (dark)", "`oklch(0.74 0.15 62)`", "brand accent in the product"],
-					["`--primary` (light)", "`oklch(0.7 0.155 60)`", "brand accent, light theme"],
+					["`--primary` (light)", "`oklch(0.68 0.155 60)`", "brand accent, light theme"],
 					["`--background` (dark)", "`oklch(0.19 0.005 70)`", "app ground"],
 				],
 			),

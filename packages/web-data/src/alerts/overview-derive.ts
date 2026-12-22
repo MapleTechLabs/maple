@@ -113,7 +113,7 @@ export function incidentTitle(incident: IncidentLine): string {
 	if (incident.signalType === "smart_alert") {
 		const group = incidentGroup(incident)
 		const reason = formatSmartAlertReason(incident.labels?.reason)
-		if (group !== null && reason !== null) return `${group} — ${reason}`
+		if (group !== null && reason !== null) return `${group}: ${reason}`
 		if (reason !== null) return reason
 		return group === null ? "Maple AI Alert" : `Maple AI Alert on ${group}`
 	}

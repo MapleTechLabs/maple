@@ -5,6 +5,7 @@ import { DragGrip } from "@maple/views/kit/DragGrip"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
+import { PopupSurface } from "@maple/views/kit/PopupSurface"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { Number as Num, Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
@@ -51,11 +52,8 @@ const ALIGN_OPTIONS = [
 ]
 
 const suggestionList = (h: EditorH, column: ListColumn, index: number, fields: ReadonlyArray<string>) =>
-	h.div
-		.class(
-			"absolute top-full left-0 z-50 mt-1 w-full max-h-48 overflow-auto rounded-lg border bg-popover shadow-popup",
-		)
-		.children(
+	PopupSurface(h, { className: "absolute top-full left-0 z-50 mt-1 w-full" }).children(
+		h.div.class("max-h-48 overflow-auto overscroll-contain p-1").children(
 			...Arr.map(
 				Arr.filter(
 					fields,
@@ -65,12 +63,13 @@ const suggestionList = (h: EditorH, column: ListColumn, index: number, fields: R
 				(field) =>
 					Pressable(h, {
 						className:
-							"w-full px-2 py-1 text-left text-xs hover:bg-surface-sunken active:bg-surface-sunken truncate",
+							"w-full truncate rounded-sm-inset px-2 py-1 text-left text-xs hover:bg-surface-highlight active:bg-surface-highlight",
 					})
 						.on("mousedown", product(ProductEdit.PickedListField({ index, field })))
 						.children(field),
 			),
-		)
+		),
+	)
 
 export const listColumnRow = (
 	h: EditorH,

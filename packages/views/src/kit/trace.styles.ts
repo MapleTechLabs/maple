@@ -17,7 +17,7 @@ export const traceCollapsibleTriggerStyles =
 	"group/trace-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-none text-left text-muted-foreground outline-none hover:text-foreground active:text-foreground focus-visible:ring-1 focus-visible:ring-ring has-[[data-status=error]]:text-destructive"
 
 export const traceCollapsibleTriggerIconStyles =
-	"transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90"
+	"shrink-0 transition-[rotate] duration-150 ease-out motion-reduce:transition-none group-aria-expanded/trace-collapsible-trigger:rotate-90"
 
 export const traceCollapsibleContentStyles =
 	"mt-2 mb-1 ml-1.5 min-w-0 border-l pr-1 pl-[calc(--spacing(4)-1px)] leading-relaxed wrap-break-word text-muted-foreground"

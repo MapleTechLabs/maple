@@ -4,6 +4,7 @@ import { cn } from "@maple/ui/lib/utils"
 import {
 	pageDescriptionStyles,
 	pageHeaderActionsStyles,
+	pageHeaderDescriptionStyles,
 	pageHeaderStyles,
 	pageHeaderTextStyles,
 	pageLayoutStyles,
@@ -58,7 +59,8 @@ export const PageDescription = <M>(h: Html.H<M>, className?: string) =>
 export type PageHeaderOptions<M, R = never> = Readonly<{
 	title?: string | undefined
 	titleContent?: View.Content<M, R> | undefined
-	description?: string | undefined
+	/** One line under the title and actions row, as wide as the header. */
+	description?: View.Content<M, R> | string | undefined
 	className?: string | undefined
 }>
 
@@ -69,8 +71,9 @@ export const PageHeader = <M, R = never>(
 	children: ReadonlyArray<View.Content<M, R>> = [],
 ) => {
 	const title = options.title ?? ""
-	const description = options.description ?? ""
-	if (title === "" && options.titleContent === undefined && description === "" && children.length === 0)
+	const { description } = options
+	const hasDescription = description !== undefined && description !== null && description !== ""
+	if (title === "" && options.titleContent === undefined && !hasDescription && children.length === 0)
 		return null
 	return h.div
 		.attrs({ "data-slot": "page-header", class: cn(pageHeaderStyles, options.className) })
@@ -81,8 +84,8 @@ export const PageHeader = <M, R = never>(
 					options.titleContent !== undefined
 						? options.titleContent
 						: title !== "" && PageTitle(h, { title }).children(title),
-					description !== "" && PageDescription(h).children(description),
 				),
+			hasDescription && PageDescription(h, pageHeaderDescriptionStyles).children(description),
 			children,
 		)
 }

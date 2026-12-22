@@ -98,7 +98,7 @@ const Content = (h: H, props: NativePageProps, queries: Queries) => {
 			guide: { id: "sessions-empty", endpoint: props.context.env.otlpEndpoint },
 		})
 	const more = list.value.more._tag
-	return h.div.class(cn("p-4", list.waiting && "opacity-60 transition-opacity")).children(
+	return h.div.class(cn("p-4", list.waiting && "opacity-60")).children(
 		VStack(h, { gap: "2" }).children(
 			Arr.map(sessions, (session) =>
 				SessionCard(

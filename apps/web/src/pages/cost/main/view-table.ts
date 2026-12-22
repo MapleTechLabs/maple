@@ -198,10 +198,9 @@ const Row = (
 				detail,
 			),
 	)
-	const baseRow = TableRow(
-		h,
-		cn("transition-opacity duration-150", isFocused && "bg-foreground/[0.045]", isDimmed && "opacity-50"),
-	).key(entry.key)
+	const baseRow = TableRow(h, cn(isFocused && "bg-foreground/[0.045]", isDimmed && "opacity-50")).key(
+		entry.key,
+	)
 	const interactiveRow =
 		chartLabel === undefined
 			? baseRow

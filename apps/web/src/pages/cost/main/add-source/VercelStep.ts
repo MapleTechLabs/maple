@@ -147,11 +147,11 @@ const content = (h: H, error: string | null, step: VercelStepState) => {
 				error !== null &&
 					StepAlert(h, "crit", [
 						error,
+						" ",
 						TextLink(h, {
 							href: VERCEL_INTEGRATION_HREF,
 							tone: "inherit",
-							// The description is a column: the link keeps its own width.
-							className: "self-start underline",
+							className: "underline",
 						}).children("Open the Vercel connection"),
 					]),
 			]

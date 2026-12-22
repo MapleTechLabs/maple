@@ -1,5 +1,5 @@
 /** The AWS list's body (Effect UI), as the Foldkit `aws/list/view`: band, toolbar, table, empty states. */
-import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
+import { AWS_INFRA_KIND_IDS, AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
 import type { V2AwsIntegration } from "@maple/domain/http/v2"
 import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -26,26 +26,51 @@ import type { TracedService } from "../model/kit/traced"
 import { providerBrand } from "../../../kit/providers"
 import { AppRoute, hrefOf } from "../../../route"
 import { DataTableEmpty } from "../../../kit/DataTable"
-import { IntegrationConnectCta, IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
-import { FLEET_BAND_BOXED, FleetBand, FleetBandLoading, SearchToolbar } from "../../../kit/InfraListParts"
+import { IntegrationConnectCta, IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
+import {
+	FleetBand,
+	FleetBandLoading,
+	SearchToolbar,
+	type SearchToolbarOptions,
+} from "../../../kit/InfraListParts"
 import type { InfraWindow } from "../../../queries/infra"
 import { failureOf, valueOf } from "../../infra/kit/results"
 import { type AwsListMessage, AwsListMessage as Msg, type AwsSearch, type H, activeKind } from "./def"
 import { AwsTable, AwsTableLoading, type TableContext } from "./AwsTable"
 import { pickTimeSearch } from "../../../kit/view-tabs"
 
-export const AwsLoading = (h: H) =>
-	h.div
-		.class("space-y-4")
-		.children(FleetBandLoading(h, 2, FLEET_BAND_BOXED), AwsTableLoading(h, "ecs", "Service"))
-
 const nameLabel = (kind: AwsInfraKindId) => AWS_INFRA_KINDS[kind].identity[0]?.[0] ?? "Resource"
+
+const Toolbar = (
+	h: H,
+	search: AwsSearch,
+	kind: AwsInfraKindId,
+	options: Pick<SearchToolbarOptions<AwsListMessage>, "children" | "trailing"> = {},
+) =>
+	SearchToolbar(h, {
+		id: "aws-search",
+		value: search.q ?? "",
+		placeholder: `Filter ${pluralize(2, AWS_INFRA_KINDS[kind].noun)}…`,
+		onInput: (value) => Msg.ChangedSearch({ value }),
+		onClear: Msg.ClickedClearSearch(),
+		...options,
+	})
+
+/** The kind in the URL, or the first tab's: the band, the live search and the table's columns. */
+export const AwsLoading = (h: H, search: AwsSearch) => {
+	const kind = Option.getOrElse(
+		Arr.findFirst(AWS_INFRA_KIND_IDS, (id) => id === search.tab),
+		() => "ecs" as const,
+	)
+	return h.div
+		.class("space-y-4")
+		.children(FleetBandLoading(h, 2), Toolbar(h, search, kind), AwsTableLoading(h, kind, nameLabel(kind)))
+}
 
 const Band = (h: H, search: AwsSearch, kind: AwsInfraKindId, views: ReadonlyArray<ResourceView>) => {
 	const summary = summaryOf(views)
 	const noun = AWS_INFRA_KINDS[kind].noun
 	return FleetBand(h, {
-		className: FLEET_BAND_BOXED,
 		total: summary.total,
 		noun,
 		caption:
@@ -118,12 +143,7 @@ const KindView = (h: H, search: AwsSearch, read: FleetRead, reads: BodyReads, is
 	const noun = AWS_INFRA_KINDS[read.kind].noun
 	return h.div.class("space-y-4").children(
 		Band(h, search, read.kind, views),
-		SearchToolbar(h, {
-			id: "aws-search",
-			value: search.q ?? "",
-			placeholder: `Filter ${pluralize(2, noun)}…`,
-			onInput: (value) => Msg.ChangedSearch({ value }),
-			onClear: Msg.ClickedClearSearch(),
+		Toolbar(h, search, read.kind, {
 			children: RegionButtons(h, search, regionsOf(views)),
 			trailing:
 				shown.length === views.length
@@ -243,13 +263,13 @@ export const AwsBody = (
 	const statusFailure = failureOf(status)
 	if (statusValue === null)
 		return statusFailure === null
-			? AwsLoading(h)
+			? AwsLoading(h, search)
 			: failureCard(h, statusFailure, "Couldn't load the AWS integration", Msg.ClickedRetryStatus())
 	const fleetValue = valueOf(fleet)
 	const fleetFailure = failureOf(fleet)
 	if (fleetValue === null)
 		return fleetFailure === null
-			? AwsLoading(h)
+			? AwsLoading(h, search)
 			: failureCard(h, fleetFailure, "Couldn't load AWS metrics", Msg.ClickedRetryFleet())
 	return FleetView(h, search, statusValue, fleetValue, reads, fleet.waiting)
 }

@@ -1,21 +1,12 @@
 /**
  * The integration infra pages' shared pieces (Effect UI), as `page/infra/kit/hero-chip`'s
- * `heroFieldChip`, `page/infra-integrations/kit/window-sparkline`, `kit/empty-states` and
- * `page/kit/integration-empty`'s `integrationConnectCta`.
+ * `heroFieldChip`, `page/infra-integrations/kit/window-sparkline` and `kit/empty-states`.
  */
-import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { type ButtonOptions, LinkButton } from "@maple/views/kit/Button"
-import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Typography } from "@maple/views/kit/Typography"
@@ -29,14 +20,6 @@ import {
 	type SparkWindow,
 } from "../pages/infra-integrations/model/kit/window-sparkline"
 import { type DocsPage, docsUrl } from "./docs"
-import type { IntegrationBrand, IntegrationFeature } from "./integration-empty"
-import {
-	IntegrationEmpty,
-	IntegrationEmptyCard,
-	IntegrationEmptyFeatures,
-	IntegrationEmptyHint,
-	IntegrationEmptyMedia,
-} from "./IntegrationEmpty"
 
 /** The muted label, the value at full contrast and, for a picker, the caret. */
 export const HeroFieldChipParts = <M>(h: Html.H<M>, options: HeroFieldChipOptions) => {
@@ -120,40 +103,15 @@ export const IntegrationLinkActions = <M>(h: Html.H<M>, options: IntegrationLink
 		options.docsPage === undefined ? null : DocsLink(h, docsUrl(options.docsPage)),
 	)
 
-export type IntegrationNotConnectedOptions<M> = IntegrationLinkActionsOptions &
-	Readonly<{ icon: View.Content<M>; title: string; description: string }>
-
-/** An integration page's state that a step on its integration page resolves. */
-export const IntegrationNotConnected = <M>(h: Html.H<M>, options: IntegrationNotConnectedOptions<M>) =>
-	Empty(h, "py-16").children(
-		EmptyHeader(h).children(
-			EmptyMedia(h, { variant: "icon" }).children(options.icon),
-			EmptyTitle(h).children(options.title),
-			EmptyDescription(h).children(options.description),
-		),
-		EmptyContent(h).children(IntegrationLinkActions(h, options)),
-	)
-
-export type IntegrationConnectCtaOptions = Readonly<{
-	brand: IntegrationBrand
-	features: ReadonlyArray<IntegrationFeature>
-	hint: string
-	/** "Connect Railway". */
-	label: string
-	/** The connect flow, opened at the source's Connect step (`/sources/new?integration=`). */
-	href: string
-}>
-
-/** An infra page with nothing connected: what it will show, and one way to the connect flow. */
-export const IntegrationConnectCta = <M>(h: Html.H<M>, options: IntegrationConnectCtaOptions) =>
-	IntegrationEmpty(h).children(
-		IntegrationEmptyFeatures(h, options.features),
-		IntegrationEmptyCard(h).children(
-			IntegrationEmptyMedia(h, options.brand),
-			IntegrationEmptyHint(h, [options.hint]),
-			LinkButton(h, { href: options.href }, [options.label, Icon(h, "ArrowRightIcon", { size: 14 })]),
-		),
-	)
+/** A tab strip's place while its tabs load: its height and rule, so the page below stays put. */
+export const TabStripLoading = <M>(h: Html.H<M>) =>
+	h.div
+		.attrs({ "aria-hidden": "true", class: "box-content flex h-9 items-center gap-6 border-b" })
+		.children(
+			Skeleton(h, { className: "h-3.5 w-20" }),
+			Skeleton(h, { className: "h-3.5 w-16" }),
+			Skeleton(h, { className: "h-3.5 w-16" }),
+		)
 
 /** A row's facts, the empty ones dropped, joined with middle dots ("prod · us-east-1"). */
 export const joinDot = (parts: ReadonlyArray<string>) =>

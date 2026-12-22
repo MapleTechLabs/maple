@@ -48,7 +48,7 @@ const detachButton = (h: H, pr: ErrorIssuePullRequestDocument, state: PanelState
 				label: `Detach ${pr.repoFullName}#${pr.number}`,
 				className: isLocked
 					? "size-7 shrink-0"
-					: "size-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100",
+					: "size-7 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
 				isDisabled: isLocked || state.isBusy,
 			},
 			[Icon(h, "TrashIcon")],

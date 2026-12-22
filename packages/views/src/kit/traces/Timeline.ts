@@ -41,7 +41,7 @@ import {
 } from "../../traces/trace-timeline-types"
 import { EmptyMessage } from "../Empty"
 import { SpanSearchBar } from "./SpanSearchBar"
-import { Select, selectLabelId, SelectView } from "../Select"
+import { Select, SelectView } from "../Select"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Typography } from "../Typography"
@@ -309,11 +309,20 @@ const ROW_EVENTS: TimelineRowEvents<TimelineMessage> = {
 			: TimelineMessage.ClickedToggleCollapse({ spanId }),
 }
 
-// Primitive args so `h.lazy` reuses an unchanged row; `top` is an arg, so a reused row never moves.
+const rowIdOf = (idPrefix: string, spanId: string): string => `${idPrefix}-row-${spanId}`
+
+/** The rows in view plus the focused one, which `aria-activedescendant` needs mounted. */
+const mountedRows = (inView: ReadonlyArray<number>, focused: number | null): ReadonlyArray<number> => {
+	const first = inView[0]
+	if (focused === null || first === undefined || Arr.contains(inView, focused)) return inView
+	return focused < first ? [focused, ...inView] : [...inView, focused]
+}
+
+// Primitive args so `h.lazy` reuses an unchanged row; `index` is an arg, so a reused row never moves.
 const PlacedRow = (
 	h: Html.H<TimelineMessage>,
 	bar: Bar,
-	top: number,
+	index: number,
 	isSelected: boolean,
 	isFocused: boolean,
 	isHovered: boolean,
@@ -329,7 +338,8 @@ const PlacedRow = (
 		h,
 		bar,
 		{
-			top,
+			id: rowIdOf(idPrefix, bar.span.spanId),
+			index,
 			isSelected,
 			isFocused,
 			isHovered,
@@ -373,7 +383,9 @@ const Body = (
 	const visible = Num.subtract(model.viewport.endMs, model.viewport.startMs)
 	const vp0 = Num.subtract(model.viewport.startMs, chrome.traceStartMs)
 	const k = Num.divideUnsafe(100, visible)
-	const rows = Arr.flatMap(virtualRange(bars.length, model.scrollTop, model.scrollerHeight), (index) => {
+	const focusedBar = Option.flatMap(Option.fromNullOr(model.focusedIndex), (index) => Arr.get(bars, index))
+	const inView = virtualRange(bars.length, model.scrollTop, model.scrollerHeight)
+	const rows = Arr.flatMap(mountedRows(inView, model.focusedIndex), (index) => {
 		const bar = bars[index]
 		if (bar === undefined) return []
 		const spanId = bar.span.spanId
@@ -382,7 +394,7 @@ const Body = (
 			h.lazy(
 				PlacedRow,
 				bar,
-				Num.multiply(index, ROW_PITCH),
+				index,
 				props.selectedSpanId === spanId,
 				model.focusedIndex === index,
 				model.hoveredSpanId === spanId,
@@ -427,9 +439,15 @@ const Body = (
 		.children(
 			h.div
 				.attrs({
-					class: "flex-1 overflow-auto select-none ",
+					"aria-activedescendant": Option.getOrUndefined(
+						Option.map(focusedBar, (bar) => rowIdOf(props.idPrefix, bar.span.spanId)),
+					),
+					"aria-label": "Spans",
+					class: "flex-1 overflow-auto select-none outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
 					"data-timeline-scroller": "",
+					role: "tree",
 					style: styleText({ "scrollbar-gutter": "stable" }),
+					tabindex: "0",
 				})
 				.on("scroll", ({ top }) => TimelineMessage.ScrolledBody({ scrollTop: top }))
 				.onMount(
@@ -515,7 +533,7 @@ const ColorByPicker = (h: Html.H<TimelineMessage>, props: TimelineProps) => {
 				SelectView(h, select, {
 					entries,
 					size: "sm",
-					labelledBy: selectLabelId(COLOR_BY_SELECT_ID),
+					ariaLabel: "Color by",
 					className: "h-5 min-w-0 text-3xs gap-1 px-2 py-0 rounded-md",
 					leading: [Typography(h, { tone: "muted" }).children("Color:")],
 					renderValue: (value) => [colorBySelectLabel(value)],
@@ -778,11 +796,12 @@ export const Timeline = TimelineDef.make({
 			totalSpanCount: facts.totalSpanCount,
 			skew: facts.skew,
 		}
-		return VStack(h, {
-			className:
-				"@container/timeline border h-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset relative",
-		})
-			.attrs({ style: styleText({ "--sidebar-w": `${sidebarWidth}px` }), tabindex: "0" })
+		return VStack(h, { className: "@container/timeline border h-full relative outline-none" })
+			.attrs({
+				style: styleText({ "--sidebar-w": `${sidebarWidth}px` }),
+				// A click on the ruler or the bars around it keeps the keys; Tab still stops on the row list.
+				tabindex: "-1",
+			})
 			.onMount(
 				TrackTimelineKeys().pipe(
 					Mount.map(({ key, isShift, isAlt, cursorTimeMs }) =>

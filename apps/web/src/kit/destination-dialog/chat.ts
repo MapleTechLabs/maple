@@ -91,7 +91,7 @@ const status = (
 		return HStack(h, { gap: "2" }).children(
 			FieldError(h, { ids: IDS, className: "text-2xs", state: IDLE }).children(
 				isPermission
-					? "Listing a workspace's channels is limited to org admins."
+					? "Listing a workspace's channels is limited to organization admins."
 					: `Couldn't load ${connectorName} channels.`,
 			),
 			!isPermission &&

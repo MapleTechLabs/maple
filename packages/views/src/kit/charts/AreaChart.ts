@@ -23,7 +23,7 @@ export const AreaChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & AreaCh
 			PlotFrame(h, {
 				chartId: options.chartId,
 				className: "h-full w-full",
-				ariaLabel: "Time series",
+				ariaLabel: options.ariaLabel ?? "Time series",
 				spec: parts.spec,
 				reportPlot: options.reportPlot,
 				onMessage,

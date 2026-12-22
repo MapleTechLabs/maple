@@ -382,7 +382,7 @@ export const TraceRowView = <M>(
 				ServicePills(h, row.services) ?? "",
 			),
 			TableCell(h, cn(CELL, "hidden @min-[560px]/page:table-cell")).children(
-				Typography(h, { size: "xs", tone: "muted", mono: true }).children(
+				Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
 					formatNumber(row.spanCount),
 				),
 			),

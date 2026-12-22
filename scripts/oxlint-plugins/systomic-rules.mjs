@@ -260,6 +260,28 @@ const maxAnimationDuration = {
 	},
 }
 
+const MOTION_PREFERENCE = /^motion-(?:reduce|safe)$/
+
+const reducedMotion = {
+	meta: {
+		type: "problem",
+		docs: { description: "An entrance or exit animation says what it does under reduced motion." },
+		messages: {
+			bad: "`{{token}}` plays whatever the reader's motion setting. Add `motion-reduce:animate-none` (or gate it with `motion-safe:`) in the same string.",
+		},
+	},
+	create(context) {
+		return classStrings((node, tokens) => {
+			const parsed = tokens.map(splitToken)
+			if (parsed.some(({ variants }) => variants.some((v) => MOTION_PREFERENCE.test(v)))) return
+			parsed.forEach(({ utility }, i) => {
+				if (/^animate-(?:in|out)$/.test(utility))
+					context.report({ node, messageId: "bad", data: { token: tokens[i] } })
+			})
+		})
+	},
+}
+
 const SMALL_SQUARE = /^size-(?:3|3\.5|4|4\.5|5)$/
 const SMALL_H = /^h-(?:3|3\.5|4|4\.5|5)$/
 const SMALL_W = /^w-(?:3|3\.5|4|4\.5|5)$/
@@ -451,4 +473,5 @@ export const systomicRules = {
 	"max-blur": maxBlur,
 	"origin-aware-scale": originAwareScale,
 	"prefer-dvh": preferDvh,
+	"reduced-motion": reducedMotion,
 }

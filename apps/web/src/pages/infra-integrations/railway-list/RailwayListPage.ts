@@ -257,12 +257,16 @@ const StatusView = (
 			? ServicesView(h, { ...state, status: loaded }, services)
 			: RailwayConnectCta(h)
 	const failed = (failure: LoadFailure) =>
-		ErrorState(h, { failure, onRetry: RailwayListMessage.ClickedRetryStatus() })
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load the Railway integration",
+			onRetry: RailwayListMessage.ClickedRetryStatus(),
+		})
 	return AsyncResult.matchWithError(status, {
-		onInitial: () => RailwayFleetBandLoading(h),
-		onError: (failure) => failed(failure),
+		onInitial: () => ServicesLoading(h),
+		onError: failed,
 		onDefect: (defect) => failed(toLoadFailure(defect)),
-		onSuccess: () => RailwayFleetBandLoading(h),
+		onSuccess: () => ServicesLoading(h),
 	})
 }
 

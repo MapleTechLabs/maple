@@ -1,5 +1,4 @@
 /** The replay detail page's view: the studio (identity, player, timeline, rail) or its entry states. */
-import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
 import { initialsFrom } from "@maple/ui/lib/initials"
@@ -16,7 +15,6 @@ import { Skeleton, SkeletonBlock } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { warmAvatarTone } from "@maple/views/kit/avatar-tone"
 import * as AsyncData from "@maple/views/data/async-data"
@@ -49,15 +47,6 @@ export const replayBreadcrumbs = (model: Model): ReadonlyArray<BreadcrumbEntry> 
 		}),
 	},
 ]
-
-/** The one-shot entrance (frozen at its end state when motion is reduced). */
-const reveal = (h: H, delay: number, child: View.Content<Message>) =>
-	h.div
-		.class(
-			"animate-in fade-in slide-in-from-bottom-2 [animation-duration:300ms] [animation-timing-function:ease-out] motion-reduce:animate-none",
-		)
-		.attr("style", styleText({ animationDelay: `${delay}s`, animationFillMode: "backwards" }))
-		.children(child)
 
 const identityBar = (h: H, model: Model, session: ReplayDetail, timeZone: string) => {
 	const label = labelOf(session)
@@ -142,7 +131,7 @@ const studio = (h: H, model: Model, session: ReplayDetail, timeZone: string) => 
 		.onMount(WatchReplayPlayer())
 		.children(
 			VStack(h, { shrink: true, grow: true, className: "gap-3.5 overflow-y-auto p-4" }).children(
-				reveal(h, 0, identityBar(h, model, session, timeZone)),
+				identityBar(h, model, session, timeZone),
 				VStack(h).children(
 					replaySurface(h, model, session, {
 						status,
@@ -151,7 +140,7 @@ const studio = (h: H, model: Model, session: ReplayDetail, timeZone: string) => 
 					}),
 					transport,
 				),
-				reveal(h, 0.08, replayTimeline(h, model, session.traceIds)),
+				replayTimeline(h, model, session.traceIds),
 			),
 			sessionRail(h, model, session),
 		)

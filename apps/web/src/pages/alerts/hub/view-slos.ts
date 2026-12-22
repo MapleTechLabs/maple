@@ -36,6 +36,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
+import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import {
 	NumericTableCell,
 	RowLink,
@@ -212,6 +213,15 @@ const slosTable = (h: H, model: Model, rows: ReadonlyArray<SloListRow>) =>
 		),
 	)
 
+const SKELETON_COLUMNS = [
+	{ header: "SLO", skeleton: "h-8 w-48" },
+	{ header: "Indicator", headClassName: WIDE_ONLY, cellClassName: WIDE_ONLY },
+	{ header: "Current SLI", headClassName: "text-right" },
+	{ header: "Budget left" },
+	{ header: "Fastest burn", headClassName: cn("text-right", WIDE_ONLY), cellClassName: WIDE_ONLY },
+	{ header: "Alerting", headClassName: WIDE_ONLY, cellClassName: WIDE_ONLY },
+]
+
 export const slosTab = (h: H, model: Model) => {
 	const read = model.slos
 	if (read._tag === "Failed")
@@ -222,9 +232,11 @@ export const slosTab = (h: H, model: Model) => {
 			className: "py-12",
 		})
 	if (read._tag === "Loading")
-		return VStack(h, { gap: "4" }).children(
-			Skeleton(h, { className: "h-9 w-2/3" }),
-			Skeleton(h, { className: "h-64 w-full" }),
+		return VStack(h, { gap: "4", className: "@container/slos" }).children(
+			Skeleton(h, { className: "h-7 w-64" }),
+			BorderedBox(h, { overflow: "hidden" }).children(
+				TableSkeleton(h, { columns: SKELETON_COLUMNS, rows: 6 }),
+			),
 		)
 	const rows = read.value
 	return rows.length === 0

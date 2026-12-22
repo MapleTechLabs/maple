@@ -266,12 +266,16 @@ export const WhereFieldNoDeps = WhereFieldDef.make({
 			case "TypedExpression":
 				return $.emit(WhereFieldEvents.RequestedExpression({ expression: message.value }))
 			case "FocusedEditor":
-				return syncedCaret(
-					{ ...caret, isFocused: true, isDismissed: false, anchor: message.anchor },
-					message.text,
-					message.cursor,
-					props.dataSource,
-				)
+				return {
+					...syncedCaret(
+						{ ...caret, isFocused: true, anchor: message.anchor },
+						message.text,
+						message.cursor,
+						props.dataSource,
+					),
+					// An empty field waits for a click, a key or Ctrl+Space, so the list never covers the form it opens in.
+					isDismissed: message.text === "",
+				}
 			case "BlurredEditor":
 				return { ...caret, isFocused: false }
 			case "MeasuredAnchor":
@@ -281,6 +285,9 @@ export const WhereFieldNoDeps = WhereFieldDef.make({
 				// Escape that dismissed it does not reopen it.
 				const isArrow = message.keyUp === "ArrowDown" || message.keyUp === "ArrowUp"
 				if ((isArrow && isOpen()) || message.keyUp === "Escape") return caret
+				// The keyup of the Enter or Tab that brought the focus here does not open an empty field.
+				const isArrival = message.keyUp !== null && message.keyUp !== " " && !isArrow
+				if (caret.isDismissed && message.text === "" && isArrival) return caret
 				return syncedCaret(
 					{ ...caret, anchor: message.anchor },
 					message.text,

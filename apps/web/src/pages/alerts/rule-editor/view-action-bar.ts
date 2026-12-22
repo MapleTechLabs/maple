@@ -1,6 +1,5 @@
 /** The sticky bar: the rule in one sentence, what is still missing, and Cancel / Save. */
 import { pluralize } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { diffRuleForms } from "@maple/web-data/alerts/preview-insights"
 import { ActionBar } from "@maple/views/kit/ActionBar"
 import { Button, LinkButton } from "@maple/views/kit/Button"
@@ -92,7 +91,7 @@ export const ActionBarView = (h: H, v: EditorView) => {
 	const summary = describeRuleCondition(form, v.isDefault)
 	return ActionBar(h, {
 		label: "Rule actions",
-		className: cn("mx-auto mt-6 w-full", "max-w-[1400px]"),
+		className: "mt-6 w-full max-w-[1400px]",
 		leading: [
 			...(isEditing
 				? []

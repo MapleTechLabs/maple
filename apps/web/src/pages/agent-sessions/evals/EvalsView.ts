@@ -92,9 +92,9 @@ const byScoresDesc = Order.flip(Order.mapInput(Order.Number, (row: AiEvaluatorSu
 /** Every evaluator in the window, most scores first; each row opens its detail page. */
 export const EvaluatorsTable = <M>(h: Html.H<M>, inputs: EvaluatorsTableInputs) =>
 	h.section
-		.attrs({ "aria-label": "Evaluators", class: "@container/panel min-w-0 px-6 pt-5 pb-6" })
+		.attrs({ "aria-label": "Evaluators", class: "@container/panel min-w-0 px-(--page-gutter) pt-5 pb-6" })
 		.children(
-			HStack(h, { gap: "2.5", align: "baseline", className: "pb-3 font-mono" }).children(
+			HStack(h, { gap: "2.5", align: "baseline", className: "pb-3" }).children(
 				Typography(h, { size: "xs", tone: "foreground", weight: "medium" }).children("Evaluators"),
 				Typography(h, { size: "2xs", tone: "subtle", numeric: true }).children(
 					formatNumber(inputs.rows.length),

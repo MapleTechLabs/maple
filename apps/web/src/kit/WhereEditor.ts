@@ -2,6 +2,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { popupSurfaceStyles } from "@maple/views/kit/popup-surface.styles"
 import { styleText } from "@maple/views/kit/style-text"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Array as Arr, Option } from "effect"
@@ -132,7 +133,7 @@ export const SuggestionListbox = <M>(h: Html.H<M>, options: SuggestionListboxOpt
 		.attrs({
 			role: "listbox",
 			"aria-label": "Where clause suggestions",
-			class: "fixed z-60 overflow-auto rounded-lg border bg-popover text-popover-foreground shadow-popup",
+			class: `${popupSurfaceStyles} fixed z-60 overflow-auto overscroll-contain rounded-lg p-1 scroll-py-1 before:rounded-lg-inset`,
 			style: options.anchor === null ? undefined : styleText(listboxStyle(options.anchor)),
 			"data-base-ui-portal": options.isPortaled === true ? "" : undefined,
 		})
@@ -145,9 +146,9 @@ export const SuggestionListbox = <M>(h: Html.H<M>, options: SuggestionListboxOpt
 						role: "option",
 						"aria-selected": `${index === options.activeIndex}`,
 						class: cn(
-							"flex w-full items-center justify-between gap-2 px-2 py-1 text-left text-xs",
+							"flex min-h-7 w-full items-center justify-between gap-2 rounded-sm-inset px-2 py-1 text-left text-xs",
 							index === options.activeIndex
-								? "bg-accent text-accent-foreground"
+								? "bg-surface-highlight text-accent-foreground"
 								: "hover:bg-surface-sunken active:bg-surface-sunken",
 						),
 					})

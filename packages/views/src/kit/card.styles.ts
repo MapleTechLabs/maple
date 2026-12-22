@@ -6,7 +6,7 @@ export const cardHeaderStyles =
 
 export const cardTitleStyles = "font-semibold text-title leading-tight text-balance"
 
-export const cardDescriptionStyles = "text-muted-foreground text-sm"
+export const cardDescriptionStyles = "text-pretty text-muted-foreground text-sm"
 
 export const cardActionStyles = "col-start-2 row-span-2 row-start-1 inline-flex self-start justify-self-end"
 

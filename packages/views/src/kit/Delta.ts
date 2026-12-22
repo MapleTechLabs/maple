@@ -30,6 +30,8 @@ interface DeltaBaseOptions {
 	readonly flatThreshold?: number
 	readonly format?: (magnitude: number) => string
 	readonly muteWorse?: boolean
+	/** For metrics with no good direction (a volume): the arrow and percent stay grey. */
+	readonly neutral?: boolean
 	/** What the change is measured against, for the hover text. Default "the previous period". */
 	readonly comparedWith?: string
 	readonly className?: string
@@ -53,7 +55,7 @@ export const Delta = <M>(h: Html.H<M>, options: DeltaOptions<M>) => {
 	const good = (options.invert ?? false) ? !rose : rose
 	const magnitude = (options.format ?? formatPercent)(Math.abs(change))
 	const tone =
-		flat || (!good && options.muteWorse === true)
+		flat || options.neutral === true || (!good && options.muteWorse === true)
 			? deltaMutedStyles
 			: good
 				? deltaGoodStyles

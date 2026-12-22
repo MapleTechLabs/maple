@@ -2,6 +2,7 @@ import { Number as Num, Effect, Option, Queue, Schema, Stream } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { type Hsv, hexToHsv, hsvToHex, normalizeHex } from "./color-hsv"
 import { anchorPosition, positionDefaults } from "./overlay/position"
+import { popupSurfaceStyles } from "./popup-surface.styles"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -287,8 +288,7 @@ export const colorPickerInput = (
 
 export const TRIGGER =
 	"relative size-8 shrink-0 cursor-pointer rounded-sm border bg-transparent p-0.5 outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-export const POPUP =
-	"inset-auto m-0 w-60 origin-top-left overflow-visible rounded-lg border bg-popover p-3 text-popover-foreground shadow-popup outline-none transition-[opacity,scale] duration-100 starting:scale-98 starting:opacity-0"
+export const POPUP = `${popupSurfaceStyles} inset-auto m-0 w-60 overflow-visible rounded-lg p-3 outline-none before:rounded-lg-inset`
 export const PRESET =
 	"relative size-5 cursor-pointer rounded-xs border outline-none after:absolute after:-inset-1 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
 export const SLIDER_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring"

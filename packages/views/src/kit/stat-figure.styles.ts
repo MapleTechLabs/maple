@@ -3,7 +3,7 @@ import { eyebrowVariants } from "./eyebrow.styles"
 export type StatFigureSize = "sm" | "md" | "lg"
 
 export const statFigureValueSizeStyles: Record<StatFigureSize, string> = {
-	sm: "text-xl",
+	sm: "text-xl tracking-tight",
 	md: "text-2xl tracking-tight",
 	lg: "text-figure tracking-figure",
 } satisfies Record<StatFigureSize, string>

@@ -41,8 +41,10 @@ export const QUOTA_DISMISS_KEY = "quota-banner-approaching"
 
 /** `max-md`: below 768px the sidebar is a sheet. */
 export const MOBILE_QUERY = "(max-width: 767px)"
-/** `PageLayout`'s `useMediaQuery("max-lg")`: below 1024px the page rails are sheets. */
-export const FILTER_COLLAPSED_QUERY = "(max-width: 1023px)"
+/** Below `xl` (1280px) the page rails are sheets: docked sooner, they leave the page under 500px. */
+export const FILTER_COLLAPSED_QUERY = "(max-width: 1279px)"
+/** Below `lg` (1024px) an open sidebar leaves the page under two thirds of the window. */
+export const NARROW_QUERY = "(max-width: 1023px)"
 /** `useMediaQuery("max-sm")`, which a few page layouts branch on. */
 export const SMALL_QUERY = "(max-width: 639px)"
 
@@ -57,7 +59,7 @@ export class ShellStorageError extends Schema.TaggedError<ShellStorageError>()(
 
 /** Persisted shell state, read before the first render. */
 export type ShellFlags = Readonly<{
-	/** The `sidebar_state` cookie; absent is open. */
+	/** The `sidebar_state` cookie; absent is open, or collapsed below `lg`. */
 	isSidebarOpen?: boolean
 	isMobile: boolean
 	isFilterCollapsed?: boolean
@@ -130,9 +132,13 @@ export const readQuotaApproachingDismissed: Effect.Effect<boolean> = Effect.sync
 	() => window.sessionStorage.getItem(QUOTA_DISMISS_KEY) === "1",
 ).pipe(Effect.orElseSucceed(() => false))
 
-/** `SaveSidebarState`'s cookie: open unless the last toggle collapsed it (as Maple Local reads it). */
-export const isSidebarOpenIn = (cookie: string): boolean =>
-	!Arr.contains(Str.split("; ")(cookie), "sidebar_state=false")
+/** `SaveSidebarState`'s cookie; with no toggle saved, open unless the window is narrow (as Maple Local reads it). */
+export const isSidebarOpenIn = (cookie: string, isNarrow: boolean): boolean => {
+	const entries = Str.split("; ")(cookie)
+	return isNarrow
+		? Arr.contains(entries, "sidebar_state=true")
+		: !Arr.contains(entries, "sidebar_state=false")
+}
 
 /** Persisted shell UI state, read once before the first render. */
 export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* () {
@@ -142,7 +148,7 @@ export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* ()
 	const nowMs = yield* Clock.currentTimeMillis
 	const dismissedTrialOffers = yield* readPrefixed(TRIAL_OFFER_STORAGE_PREFIX, isMarked)
 	return {
-		isSidebarOpen: isSidebarOpenIn(document.cookie),
+		isSidebarOpen: isSidebarOpenIn(document.cookie, window.matchMedia(NARROW_QUERY).matches),
 		isMobile: window.matchMedia(MOBILE_QUERY).matches,
 		isFilterCollapsed: window.matchMedia(FILTER_COLLAPSED_QUERY).matches,
 		isBelowSm: window.matchMedia(SMALL_QUERY).matches,

@@ -136,7 +136,8 @@ export const planWidget = (input: PlanInput): WidgetGate => {
 		hasUnresolvedVariableRefs(request.params, input.variables.names, input.variables.values)
 	)
 		return { _tag: "WaitingOnVariables" }
-	if (input.window === null) return { _tag: "Disabled", message: "Unable to resolve dashboard time range" }
+	if (input.window === null)
+		return { _tag: "Disabled", message: "Couldn't resolve the dashboard's time range" }
 	const planned = planWidgetRequest({
 		request,
 		dashboardWindow: input.window,
@@ -185,7 +186,7 @@ export const planWidget = (input: PlanInput): WidgetGate => {
 					title: "No metric selected",
 					message: "Pick a metric in the query editor to run this tile.",
 				}
-			: { _tag: "Disabled", message: "Unable to resolve this widget's time range" }
+			: { _tag: "Disabled", message: "Couldn't resolve this widget's time range" }
 	}
 	if (getWidgetServerFunction(request.endpoint) === undefined)
 		return { _tag: "Disabled", message: `Unknown data source endpoint: ${request.endpoint}` }

@@ -167,7 +167,7 @@ export const TriagePanel = (h: H, model: FindingModel, finding: SecurityAuditFin
 						.on("blur", Msg.BlurredReason()),
 					reasonError === null
 						? Field.FieldDescription(h, { ids, state }).children(
-								"Required. Recorded in the org audit log with your name.",
+								"Required. Recorded in the organization's audit log with your name.",
 							)
 						: Field.FieldError(h, { ids, state }).attr("role", "alert").children(reasonError),
 				),

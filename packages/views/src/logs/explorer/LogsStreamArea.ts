@@ -11,7 +11,7 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, DateTime, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { LoadFailure } from "../../data/load-failure"
+import { type LoadFailure, toLoadFailure } from "../../data/load-failure"
 import { encodeJson } from "../../data/request-key"
 import { AttributeSource } from "../../kit/attributes/AttributesPanelMessage"
 import { ErrorState } from "../../kit/ErrorState"
@@ -390,6 +390,9 @@ const StreamArea = (
 	)
 }
 
+const FailedArea = (h: H, title: string, failure: LoadFailure) =>
+	ErrorState(h, { failure, title, onRetry: LogsStreamAreaMessage.ClickedRetry() })
+
 const ListArea = (
 	h: H,
 	model: LogsStreamAreaModel,
@@ -398,13 +401,8 @@ const ListArea = (
 ) =>
 	AsyncResult.matchWithError(queries.list, {
 		onInitial: () => LoadingState(h),
-		onError: (failure) =>
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load logs",
-				onRetry: LogsStreamAreaMessage.ClickedRetry(),
-			}),
-		onDefect: () => LoadingState(h),
+		onError: (failure) => FailedArea(h, "Couldn't load logs", failure),
+		onDefect: (defect) => FailedArea(h, "Couldn't load logs", toLoadFailure(defect)),
 		onSuccess: ({ waiting }) => StreamArea(h, model, props, queries, waiting),
 	})
 
@@ -418,13 +416,8 @@ const PatternsArea = (
 		Toolbar(h, model, props, queries),
 		AsyncResult.matchWithError(queries.patterns, {
 			onInitial: () => LoadingState(h),
-			onError: (failure) =>
-				ErrorState(h, {
-					failure,
-					title: "Couldn't load log patterns",
-					onRetry: LogsStreamAreaMessage.ClickedRetry(),
-				}),
-			onDefect: () => LoadingState(h),
+			onError: (failure) => FailedArea(h, "Couldn't load log patterns", failure),
+			onDefect: (defect) => FailedArea(h, "Couldn't load log patterns", toLoadFailure(defect)),
 			onSuccess: ({ value, waiting }) =>
 				VStack(h, { grow: true, className: "min-h-0 overflow-hidden rounded-md border" }).children(
 					PatternsList(h, {

@@ -197,7 +197,7 @@ export const ShiftTimeline = <M>(h: Html.H<M>, options: ShiftTimelineOptions<M>)
 							.children(
 								Typography(h, {
 									size: "2xs",
-									tone: "faint",
+									tone: "subtle",
 									className: "leading-3",
 								}).children(Str.slice(0, 1)(day.weekday)),
 								Typography(h, {
@@ -238,7 +238,7 @@ export const ShiftTimeline = <M>(h: Html.H<M>, options: ShiftTimelineOptions<M>)
 						? [
 								Typography(h, {
 									size: "xs",
-									tone: "faint",
+									tone: "subtle",
 									className: "block px-2 leading-8",
 								}).children(row.emptyText),
 							]

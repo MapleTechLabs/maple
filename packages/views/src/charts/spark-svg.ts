@@ -1,9 +1,9 @@
 import { area, curveLinear, curveMonotoneX, line } from "d3-shape"
 import { Number as Num, Array as Arr, Record } from "effect"
 
-// The sparkline as one small SVG that owns its hover motion, after bklit's sparkline: the crosshair
-// and dot spring between points, the series fades while a clipped band around the hovered point
-// stays bright, the area wipes in once and morphs on new data. Imported lazily by `MountSparkline`.
+// The sparkline as one small SVG that draws its own hover: the crosshair and dot sit on the hovered
+// point, and the series dims around a clipped band that stays bright. Everything lands in the frame
+// it changes. Imported lazily by `MountSparkline`.
 
 export interface SparkData {
 	readonly values: ReadonlyArray<number>
@@ -11,7 +11,6 @@ export interface SparkData {
 	readonly curve: "linear" | "monotone"
 	readonly fillStart: number
 	readonly fillEnd: number
-	readonly animatesEntrance: boolean
 }
 
 interface SparkPoint {
@@ -24,48 +23,12 @@ interface SparkLayout {
 	readonly baselineY: number
 }
 
-interface Spring {
-	value: number
-	velocity: number
-	target: number
-}
-
 const SVG_NS = "http://www.w3.org/2000/svg"
 const PADDING = { top: 4, right: 3, bottom: 2, left: 3 }
 const STROKE_WIDTH = 1.5
 const INACTIVE_OPACITY = 0.5
-const HOVER_FADE = "opacity 300ms ease-in-out"
-/** The crosshair and dot (bklit's tooltip spring) and the highlight band. */
-const HOVER_SPRING = { stiffness: 300, damping: 30 }
-const BAND_SPRING = { stiffness: 180, damping: 28 }
-const ENTER_MS = 900
-const MORPH_MS = 500
-const EASING = [0.85, 0, 0.15, 1] as const
-const SETTLED = 0.01
 /** The bright band never narrows below this, so a dense series in a small cell still shows it. */
 const MIN_BAND_WIDTH = 12
-
-const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
-
-/** `cubic-bezier(x1, y1, x2, y2)` at progress `t`, solved for x by bisection. */
-const cubicBezier = ([x1, y1, x2, y2]: readonly [number, number, number, number], t: number) => {
-	const at = (a: number, b: number, s: number) =>
-		Num.sum(
-			Num.sum(
-				Num.multiply(Num.multiply(Num.multiply(3, a), s), Num.subtract(1, s) ** 2),
-				Num.multiply(Num.multiply(Num.multiply(Num.multiply(3, b), s), s), Num.subtract(1, s)),
-			),
-			s ** 3,
-		)
-	const solve = (low: number, high: number, depth: number): number => {
-		const mid = Num.divideUnsafe(Num.sum(low, high), 2)
-		if (depth === 0) return mid
-		return at(x1, x2, mid) < t
-			? solve(mid, high, Num.decrement(depth))
-			: solve(low, mid, Num.decrement(depth))
-	}
-	return at(y1, y2, solve(0, 1, 20))
-}
 
 /**
  * From zero (or the lowest negative value) to the highest, so the area reads as an amount and a
@@ -106,14 +69,6 @@ const layoutOf = (values: ReadonlyArray<number>, width: number, height: number):
 	}
 }
 
-const lerpLayout = (from: SparkLayout, to: SparkLayout, t: number): SparkLayout => ({
-	points: Arr.map(to.points, (point, index) => {
-		const start = from.points[index]?.y ?? point.y
-		return { x: point.x, y: Num.sum(start, Num.multiply(Num.subtract(point.y, start), t)) }
-	}),
-	baselineY: Num.sum(from.baselineY, Num.multiply(Num.subtract(to.baselineY, from.baselineY), t)),
-})
-
 const svgElement = <K extends keyof SVGElementTagNameMap>(
 	tag: K,
 	attributes: Record<string, string | number>,
@@ -123,47 +78,14 @@ const svgElement = <K extends keyof SVGElementTagNameMap>(
 	return element
 }
 
-/** One spring step (semi-implicit Euler at unit mass); true once it has settled on its target. */
-const stepSpring = (
-	spring: Spring,
-	config: { readonly stiffness: number; readonly damping: number },
-	dt: number,
-) => {
-	const force = Num.subtract(
-		Num.multiply(-config.stiffness, Num.subtract(spring.value, spring.target)),
-		Num.multiply(config.damping, spring.velocity),
-	)
-	spring.velocity = Num.sum(spring.velocity, Num.multiply(force, dt))
-	spring.value = Num.sum(spring.value, Num.multiply(spring.velocity, dt))
-	const settled =
-		Math.abs(Num.subtract(spring.value, spring.target)) < SETTLED && Math.abs(spring.velocity) < SETTLED
-	if (settled) {
-		spring.value = spring.target
-		spring.velocity = 0
-	}
-	return settled
-}
-
-const jump = (spring: Spring, value: number) => {
-	spring.value = value
-	spring.target = value
-	spring.velocity = 0
-}
-
 let nextId = 0
 
 interface SparkState {
 	data: SparkData
 	width: number
 	height: number
-	/** The layout drawn once a morph settles, and the one on screen now. */
-	target: SparkLayout | null
-	shown: SparkLayout | null
+	layout: SparkLayout | null
 	hoverIndex: number | null
-	entered: boolean
-	morph: number
-	springFrame: number
-	lastTime: number
 	/** Where the pointer last was, so a redraw under a still pointer re-picks its point. */
 	pointerX: number | null
 }
@@ -197,9 +119,6 @@ export const createSparkSvg = (
 	defs.append(gradient, clip)
 
 	const series = svgElement("g", {})
-	// Reduced motion snaps the dim and the band instead of fading them.
-	const hoverFade = prefersReducedMotion() ? "none" : HOVER_FADE
-	series.style.transition = hoverFade
 	const areaPath = svgElement("path", { fill: `url(#${id}-fill)` })
 	const linePath = svgElement("path", {
 		fill: "none",
@@ -218,7 +137,6 @@ export const createSparkSvg = (
 		"pointer-events": "none",
 	})
 	highlight.style.opacity = "0"
-	highlight.style.transition = hoverFade
 
 	const crosshair = svgElement("line", {
 		x1: 0,
@@ -246,20 +164,9 @@ export const createSparkSvg = (
 		data: initial,
 		width: 0,
 		height: 0,
-		target: null,
-		shown: null,
+		layout: null,
 		hoverIndex: null,
-		entered: false,
-		morph: 0,
-		springFrame: 0,
-		lastTime: 0,
 		pointerX: null,
-	}
-	const springs = {
-		x: { value: 0, velocity: 0, target: 0 },
-		y: { value: 0, velocity: 0, target: 0 },
-		bandX: { value: 0, velocity: 0, target: 0 },
-		bandWidth: { value: 0, velocity: 0, target: 0 },
 	}
 
 	const pathsOf = (layout: SparkLayout) => {
@@ -280,7 +187,7 @@ export const createSparkSvg = (
 	}
 
 	const paint = (layout: SparkLayout) => {
-		state.shown = layout
+		state.layout = layout
 		const paths = pathsOf(layout)
 		linePath.setAttribute("d", paths.line)
 		highlight.setAttribute("d", paths.line)
@@ -298,47 +205,8 @@ export const createSparkSvg = (
 		dot.setAttribute("fill", color)
 	}
 
-	const paintHoverMarks = () => {
-		hoverMarks.setAttribute("transform", `translate(${springs.x.value} 0)`)
-		dot.setAttribute("cy", String(springs.y.value))
-		band.setAttribute("x", String(springs.bandX.value))
-		band.setAttribute("width", String(Num.ReducerMax.combine(0, springs.bandWidth.value)))
-	}
-
-	const tickSprings = (time: number) => {
-		const dt = Num.ReducerMin.combine(
-			Num.divideUnsafe(1, 30),
-			state.lastTime === 0
-				? Num.divideUnsafe(1, 60)
-				: Num.divideUnsafe(Num.subtract(time, state.lastTime), 1000),
-		)
-		state.lastTime = time
-		// Fixed substeps keep a stiff spring stable on a slow frame.
-		const steps = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(dt, Num.divideUnsafe(1, 240))))
-		const results = Arr.map(Arr.range(1, steps), () =>
-			Arr.every(
-				[
-					stepSpring(springs.x, HOVER_SPRING, Num.divideUnsafe(dt, steps)),
-					stepSpring(springs.y, HOVER_SPRING, Num.divideUnsafe(dt, steps)),
-					stepSpring(springs.bandX, BAND_SPRING, Num.divideUnsafe(dt, steps)),
-					stepSpring(springs.bandWidth, BAND_SPRING, Num.divideUnsafe(dt, steps)),
-				],
-				(done) => done,
-			),
-		)
-		const settled = results.at(-1) ?? true
-		paintHoverMarks()
-		state.springFrame = settled ? 0 : requestAnimationFrame(tickSprings)
-	}
-
-	const startSprings = () => {
-		if (state.springFrame !== 0) return
-		state.lastTime = 0
-		state.springFrame = requestAnimationFrame(tickSprings)
-	}
-
 	const showHover = (index: number | null) => {
-		const layout = state.target
+		const layout = state.layout
 		const point = index === null || layout === null ? undefined : layout.points[index]
 		if (point === undefined || layout === null || index === null) {
 			if (state.hoverIndex !== null) onHover(null)
@@ -348,7 +216,6 @@ export const createSparkSvg = (
 			hoverMarks.style.display = "none"
 			return
 		}
-		const first = state.hoverIndex === null
 		if (state.hoverIndex !== index) onHover(index)
 		state.hoverIndex = index
 		const neighbourStart = layout.points[Num.ReducerMax.combine(0, Num.decrement(index))]?.x ?? point.x
@@ -372,20 +239,10 @@ export const createSparkSvg = (
 		band.setAttribute("height", String(Num.sum(state.height, Num.multiply(STROKE_WIDTH, 2))))
 		crosshair.setAttribute("y1", String(Num.divideUnsafe(PADDING.top, 2)))
 		crosshair.setAttribute("y2", String(Num.subtract(state.height, Num.divideUnsafe(PADDING.bottom, 2))))
-		if (first || prefersReducedMotion()) {
-			// The springs start at the first hovered point rather than sliding in.
-			jump(springs.x, point.x)
-			jump(springs.y, y)
-			jump(springs.bandX, bandStart)
-			jump(springs.bandWidth, Num.subtract(bandEnd, bandStart))
-			paintHoverMarks()
-			return
-		}
-		springs.x.target = point.x
-		springs.y.target = y
-		springs.bandX.target = bandStart
-		springs.bandWidth.target = Num.subtract(bandEnd, bandStart)
-		startSprings()
+		hoverMarks.setAttribute("transform", `translate(${point.x} 0)`)
+		dot.setAttribute("cy", String(y))
+		band.setAttribute("x", String(bandStart))
+		band.setAttribute("width", String(Num.subtract(bandEnd, bandStart)))
 	}
 
 	const indexAt = (clientX: number) => {
@@ -412,48 +269,9 @@ export const createSparkSvg = (
 	svg.addEventListener("pointermove", onPointerMove)
 	svg.addEventListener("pointerleave", onPointerLeave)
 
-	const morphTo = (from: SparkLayout, to: SparkLayout) => {
-		cancelAnimationFrame(state.morph)
-		const start = performance.now()
-		const frame = (time: number) => {
-			const t = Num.ReducerMin.combine(1, Num.divideUnsafe(Num.subtract(time, start), MORPH_MS))
-			paint(lerpLayout(from, to, cubicBezier(EASING, t)))
-			state.morph = t < 1 ? requestAnimationFrame(frame) : 0
-		}
-		state.morph = requestAnimationFrame(frame)
-	}
-
-	const enter = () => {
-		if (typeof series.animate !== "function") return
-		if (prefersReducedMotion()) {
-			series.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" })
-			return
-		}
-		series.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)" }], {
-			duration: ENTER_MS,
-			easing: `cubic-bezier(${Arr.join(Arr.map(EASING, String), ", ")})`,
-		})
-	}
-
-	const render = (reason: "data" | "resize") => {
+	const render = () => {
 		if (state.width <= 0 || state.height <= 0) return
-		const next = layoutOf(state.data.values, state.width, state.height)
-		const from = state.shown
-		state.target = next
-		const morph =
-			reason === "data" &&
-			from !== null &&
-			from.points.length === next.points.length &&
-			!prefersReducedMotion()
-		if (morph) morphTo(from, next)
-		else {
-			cancelAnimationFrame(state.morph)
-			paint(next)
-		}
-		if (!state.entered) {
-			state.entered = true
-			if (state.data.animatesEntrance) enter()
-		}
+		paint(layoutOf(state.data.values, state.width, state.height))
 		// New data or a new size moves the points: re-pick the one under a pointer still over the
 		// sparkline, including when data returns after an empty series cleared the hover.
 		if (state.pointerX !== null) showHover(indexAt(state.pointerX))
@@ -466,7 +284,7 @@ export const createSparkSvg = (
 		if (width === state.width && height === state.height) return
 		state.width = width
 		state.height = height
-		render("resize")
+		render()
 	})
 	resizeObserver.observe(root)
 	paintColors()
@@ -475,14 +293,12 @@ export const createSparkSvg = (
 		update: (data) => {
 			state.data = data
 			paintColors()
-			render("data")
+			render()
 		},
 		destroy: () => {
 			// A sparkline torn down under the pointer still reports the leave, so no page keeps its point.
 			if (state.hoverIndex !== null) onHover(null)
 			resizeObserver.disconnect()
-			cancelAnimationFrame(state.morph)
-			cancelAnimationFrame(state.springFrame)
 			svg.removeEventListener("pointermove", onPointerMove)
 			svg.removeEventListener("pointerleave", onPointerLeave)
 			svg.remove()

@@ -5,7 +5,7 @@ import { shortIssueId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import { deviation, formatSignalValue, isStaleOpenIncident } from "@maple/web-data/anomalies/format"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { severityToneFor } from "@maple/views/lib/anomaly-display"
 import { ChartEmpty, ChartError, ChartLoading } from "@maple/views/kit/ChartState"
 import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
@@ -56,7 +56,7 @@ export const AnomalySummary = <M>(
 	const isStale = isStaleOpenIncident(incident, nowMs)
 	const dev = deviation(incident)
 	const accent = cn(
-		typographyClass({ weight: "medium", mono: true }),
+		typographyClass({ weight: "medium", numeric: true }),
 		incident.status === "open" && !isStale ? tone.text : "text-foreground",
 	)
 	const fmt = (value: number) => formatSignalValue(incident.signalType, value)
@@ -68,13 +68,13 @@ export const AnomalySummary = <M>(
 			h.span.class(accent).children(fmt(incident.lastObservedValue)),
 			" ",
 			"against a ",
-			Typography(h, { tone: "foreground", mono: true }).children(fmt(incident.baselineMedian)),
+			Typography(h, { tone: "foreground", numeric: true }).children(fmt(incident.baselineMedian)),
 			" 7-day baseline:",
 			" ",
 			h.span.class(accent).children(dev.label),
 			dev.kind === "sigma" ? " above median" : dev.kind === "percent" ? " vs baseline" : "",
 			", threshold ",
-			Typography(h, { tone: "foreground", mono: true }).children(fmt(incident.thresholdValue)),
+			Typography(h, { tone: "foreground", numeric: true }).children(fmt(incident.thresholdValue)),
 			".",
 			isStale && " Last triggered ",
 			isStale && RelativeTime(h, { value: incident.lastTriggeredAt, nowMs, timeZone }),
@@ -91,10 +91,11 @@ export type AnomalySignalChartInputs<M> = ChartViewOptions<M> &
 		colors: ThemeColors | null
 		chartRuntime: ChartRuntime
 		timeZone: string
+		/** Reads the series again. */
+		onRetry?: M | undefined
 	}>
 
 const loading = <M>(h: Html.H<M>) => ChartLoading(h, { variant: "line", height: 256 })
-const failed = <M>(h: Html.H<M>) => ChartError(h, { height: 256 }).children("Couldn't load signal data")
 
 /** The observed signal with its baseline and threshold; loading until the series, theme and runtime are in. */
 export const AnomalySignalChart = <M>(h: Html.H<M>, inputs: AnomalySignalChartInputs<M>) => {
@@ -157,10 +158,17 @@ export const AnomalySignalChart = <M>(h: Html.H<M>, inputs: AnomalySignalChartIn
 			}),
 		)
 	}
+	const failed = (failure: LoadFailure) =>
+		ChartError(h, {
+			height: 256,
+			failure,
+			title: "Couldn't load the signal",
+			onRetry: inputs.onRetry,
+		})
 	return AsyncResult.matchWithError(inputs.timeseries, {
 		onInitial: () => loading(h),
-		onError: () => failed(h),
-		onDefect: () => failed(h),
+		onError: failed,
+		onDefect: (defect) => failed(toLoadFailure(defect)),
 		onSuccess: (result) => loaded(result.value),
 	})
 }

@@ -116,10 +116,13 @@ const RowView = (h: H, row: CheckRow, index: number, timeOf: (iso: string) => st
 		.key(`${row.at}-${index}`)
 		.class(cn(CHECK_GRID, "px-4 py-2 text-sm"))
 		.children(
-			Typography(h, { size: "xs", tone: "muted", mono: true }).children(timeOf(row.at)),
+			Typography(h, { size: "xs", tone: "muted", numeric: true }).children(timeOf(row.at)),
 			h.span
 				.class(
-					cn(typographyClass({ size: "xs", mono: true }), row.ok ? TONE_TEXT.info : TONE_TEXT.crit),
+					cn(
+						typographyClass({ size: "xs", numeric: true }),
+						row.ok ? TONE_TEXT.info : TONE_TEXT.crit,
+					),
 				)
 				.children(row.statusCode === null ? (row.ok ? "Pass" : "Fail") : String(row.statusCode)),
 			Typography(h, { size: "xs", numeric: true }).children(formatMs(row.durationMs)),
@@ -251,7 +254,7 @@ export const SetupPanel = (h: H, v: UptimeView) => {
 	// `null` until destinations sync: the count, rather than calling every one unavailable.
 	const notifies =
 		count === 0
-			? "Nobody, the incident still opens in the inbox"
+			? "Nobody yet. The incident still opens in the inbox."
 			: destinations === null
 				? countLabel(count, "destination")
 				: Arr.join(

@@ -4,6 +4,7 @@ import type { Html } from "effect/ui/html"
 import { errorRateClass } from "@maple/ui/lib/error-rate"
 import { EMPTY_VALUE, formatBytes, formatErrorRate, formatLatency, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
@@ -21,9 +22,22 @@ import {
 import type { QueueSortKey } from "./def"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
-import { ColumnHead, DataTable, DataTableEmpty, NUMERIC_CELL, DataTableRowLink } from "../../../kit/DataTable"
+import {
+	ColumnHead,
+	DataTable,
+	DataTableEmpty,
+	NUMERIC_CELL,
+	DataTableRowLink,
+	SkeletonRows,
+} from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"
 import type { TimeSearch } from "../../../kit/time-controls"
+
+// Workers: 600px of row at its shortest, 696 with CPU, 824 with the account. Queues: 640, 768 with
+// the size. Each lane shows once the page holds its row plus 56px of gutter and scrollbar.
+const CPU_LANE = "hidden @min-[752px]/page:flex"
+const ACCOUNT_LANE = "hidden @min-[880px]/page:flex"
+const QUEUE_SIZE_LANE = "hidden @min-[824px]/page:block"
 
 const workerMeta = <M>(h: Html.H<M>, row: WorkerListRow) => [
 	row.nameInOtherAccounts ? "name shared with another account" : "",
@@ -81,9 +95,11 @@ const WorkerRowView = <M>(
 			),
 			accounts === undefined
 				? null
-				: h.div
-						.class("hidden w-28 truncate font-mono text-2xs text-muted-foreground lg:block")
-						.children(accounts.get(row.accountId) ?? EMPTY_VALUE),
+				: h.div.class(cn("w-28", ACCOUNT_LANE)).children(
+						Typography(h, { size: "2xs", tone: "muted", mono: true, truncate: true })
+							.attr("title", accounts.get(row.accountId))
+							.children(accounts.get(row.accountId) ?? EMPTY_VALUE),
+					),
 			h.div
 				.class(cn("w-24 text-foreground-soft", NUMERIC_CELL))
 				.children(invocationsOnly ? formatNumber(row.requests) : EMPTY_VALUE),
@@ -99,8 +115,9 @@ const WorkerRowView = <M>(
 			h.div
 				.class(
 					cn(
-						"hidden w-20 md:block",
+						"w-20 justify-end",
 						NUMERIC_CELL,
+						CPU_LANE,
 						row.cpuP99Ms >= CPU_HEAVY_P99_MS ? "text-severity-warn" : "text-foreground-soft",
 					),
 				)
@@ -117,6 +134,33 @@ const WorkerRowView = <M>(
 		)
 }
 
+const workerColumns = <M>(h: Html.H<M>, showAccount: boolean) => [
+	h.div.class("w-2 shrink-0"),
+	ColumnHead(h, { label: "Worker", width: columnClass({ min: "56" }) }),
+	...(showAccount ? [ColumnHead(h, { label: "Account", width: "w-28", hidden: ACCOUNT_LANE })] : []),
+	ColumnHead(h, { label: "Invocations", align: "right", width: "w-24" }),
+	ColumnHead(h, { label: "Errors", align: "right", width: "w-20" }),
+	ColumnHead(h, { label: "CPU p99", align: "right", width: "w-20", hidden: CPU_LANE }),
+	ColumnHead(h, { label: "Duration p99", align: "right", width: "w-24" }),
+]
+
+export const WorkerTableLoading = <M>(h: Html.H<M>) =>
+	DataTable(
+		h,
+		{ ariaLabel: "Workers" },
+		workerColumns(h, false),
+		SkeletonRows(h, 4, () => [
+			h.div.class("w-2 shrink-0"),
+			h.div
+				.class("w-0 min-w-56 flex-1 space-y-1.5")
+				.children(Skeleton(h, { className: "h-3.5 w-40" }), Skeleton(h, { className: "h-2.5 w-24" })),
+			Skeleton(h, { className: "h-3 w-24" }),
+			Skeleton(h, { className: "h-3 w-20" }),
+			Skeleton(h, { className: cn("h-3 w-20", CPU_LANE) }),
+			Skeleton(h, { className: "h-3 w-24" }),
+		]),
+	)
+
 /** Rows arrive already ordered (problems first); the table doesn't re-sort them. */
 export const WorkerTable = <M>(
 	h: Html.H<M>,
@@ -131,17 +175,7 @@ export const WorkerTable = <M>(
 	DataTable(
 		h,
 		{ ariaLabel: "Cloudflare Workers" },
-		[
-			h.div.class("w-2 shrink-0"),
-			ColumnHead(h, { label: "Worker", width: columnClass({ min: "56" }) }),
-			...(options.accounts === undefined
-				? []
-				: [ColumnHead(h, { label: "Account", width: "w-28", hidden: "hidden lg:flex" })]),
-			ColumnHead(h, { label: "Invocations", align: "right", width: "w-24" }),
-			ColumnHead(h, { label: "Errors", align: "right", width: "w-20" }),
-			ColumnHead(h, { label: "CPU p99", align: "right", width: "w-20", hidden: "hidden md:flex" }),
-			ColumnHead(h, { label: "Duration p99", align: "right", width: "w-24" }),
-		],
+		workerColumns(h, options.accounts !== undefined),
 		options.rows.length === 0
 			? [DataTableEmpty(h, [options.emptyMessage ?? "No Worker invocations in this window"])]
 			: Arr.map(options.rows, (row) => WorkerRowView(h, row, options.accounts, options.timeSearch)),
@@ -153,7 +187,7 @@ const NumCell = <M>(h: Html.H<M>, value: string, hidden?: boolean) =>
 		size: "xs",
 		tone: "soft",
 		numeric: true,
-		className: cn("w-28 text-right", hidden === true && "hidden md:block"),
+		className: cn("w-28 text-right", hidden === true && QUEUE_SIZE_LANE),
 	}).children(value)
 
 export const QueueTable = <M>(
@@ -181,7 +215,12 @@ export const QueueTable = <M>(
 			head("Queue", "queueName", columnClass({ min: "56" })),
 			head("Backlog avg", "backlogMessages", "w-28", "right"),
 			head("Backlog peak", "backlogMessagesMax", "w-28", "right"),
-			ColumnHead(h, { label: "Backlog size", align: "right", width: "w-28", hidden: "hidden md:flex" }),
+			ColumnHead(h, {
+				label: "Backlog size",
+				align: "right",
+				width: "w-28",
+				hidden: "hidden @min-[824px]/page:flex",
+			}),
 			head("Consumers", "consumerConcurrency", "w-28", "right"),
 		],
 		sorted.length === 0

@@ -51,7 +51,7 @@ const TagTrigger = (h: H, combobox: ComboboxViewParts) => {
 				[
 					"Tags",
 					selected.length > 0 &&
-						Badge(h, { mono: true, size: "xs", className: "ml-1.5 px-1.5" }).children(
+						Badge(h, { size: "xs", className: "ml-1.5 px-1.5 tabular-nums" }).children(
 							String(selected.length),
 						),
 					Icon(h, "ChevronDownIcon", { className: "text-muted-foreground" }),

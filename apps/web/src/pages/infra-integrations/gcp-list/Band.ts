@@ -11,7 +11,7 @@ import { TONE_FILL, type Tone } from "@maple/ui/lib/tone"
 import { Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import { FLEET_BAND_BOXED, FleetBand, FleetBandLoading } from "../../../kit/InfraListParts"
+import { FleetBand, FleetBandLoading } from "../../../kit/InfraListParts"
 
 interface CellSpec {
 	readonly label: string
@@ -165,8 +165,7 @@ export const gcpBand = <R, S extends string, M>(
 		})),
 		activeScope: options.activeScope,
 		onScopeChange: options.onScopeChange,
-		className: FLEET_BAND_BOXED,
 	})
 }
 
-export const gcpBandLoading = <M>(h: Html.H<M>) => FleetBandLoading(h, 3, FLEET_BAND_BOXED)
+export const gcpBandLoading = <M>(h: Html.H<M>) => FleetBandLoading(h, 3)

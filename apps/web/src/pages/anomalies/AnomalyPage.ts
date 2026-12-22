@@ -223,7 +223,7 @@ export const anomalyPageImpl: Parameters<typeof AnomalyDef.make>[0] = {
 		SucceededResolve: ($) =>
 			$.evolve({ busy: null, resolveOpen: false }).run(toast("success", "Anomaly resolved")),
 		FailedResolve: ($, { failure }) =>
-			$.evolve({ busy: null }).run(toast("error", "Resolve failed", failure.message)),
+			$.evolve({ busy: null }).run(toast("error", "Couldn't resolve the anomaly", failure.message)),
 		ClickedLinkIssue: ($) =>
 			$.evolve({ linkOpen: true, linkQuery: "", linkOpening: (n) => Num.increment(n) }),
 		ClosedLinkDialog: ($) => $.evolve({ linkOpen: false }),
@@ -245,7 +245,11 @@ export const anomalyPageImpl: Parameters<typeof AnomalyDef.make>[0] = {
 				: $.evolve({ busy: null, linkOpen: false }).run(toast("success", "Linked to issue")),
 		FailedSetIssue: ($, { issueId, failure }) =>
 			$.evolve({ busy: null }).run(
-				toast("error", issueId === null ? "Unlink failed" : "Link failed", failure.message),
+				toast(
+					"error",
+					issueId === null ? "Couldn't unlink the issue" : "Couldn't link the issue",
+					failure.message,
+				),
 			),
 		CompletedLoadChartRuntime: ($) => $.evolve({ chartRuntime: { _tag: "Ready" } }),
 		FailedLoadChartRuntime: ($, { reason }) => $.evolve({ chartRuntime: { _tag: "Failed", reason } }),
@@ -279,7 +283,7 @@ export const anomalyPageImpl: Parameters<typeof AnomalyDef.make>[0] = {
 					return DashboardPage(
 						h,
 						{
-							titleContent: AnomalyTitle(h, state.incident),
+							titleContent: AnomalyTitle(h, loaded),
 							actions: HeaderActions(h, loaded, h.props.context.aiCardGate),
 							rightPanel: Sidebar(h, loaded),
 							rails: railSheetsOf(h.props, AnomalyMessage.ClosedRailSheet()),

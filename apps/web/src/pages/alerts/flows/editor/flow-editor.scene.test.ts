@@ -187,7 +187,8 @@ describe("alert flow canvas editor", () => {
 					// A sync that gave up says so instead of loading for good.
 					s.loaded("destinations", { _tag: "Unavailable" })
 					s.expect(button("Remove Unknown destination")).toExist()
-					s.expect(text("Couldn't load destinations. Reload the page")).toExist()
+					s.expect(text("Couldn't load destinations")).toExist()
+					s.expect(text("Save first, then reload the page.")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

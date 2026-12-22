@@ -30,7 +30,7 @@ import {
 	gcpBandLoading,
 	gcpWorkloadBand,
 } from "./Band"
-import { ListBody, ProjectsStrip, SHARE_UNIT } from "./Body"
+import { ListBody, ProjectsStrip, SHARE_UNIT, ViewToolbar } from "./Body"
 import type { GcpListMessage, H } from "./def"
 import { ProjectMenu } from "./ProjectMenu"
 import type { RowsContext, TimeSearch } from "./Rows"
@@ -130,6 +130,18 @@ export type ListPageInput = Readonly<{
 	viewHref: (view: GcpView) => string
 }>
 
+/** The band, search and table a view will show; the resources view stands in as the services. */
+export const gcpViewLoading = (h: H, view: GcpView, query: string | undefined): Html => {
+	const shown = view === GCP_RESOURCES_TAB ? "services" : view
+	return h.div
+		.class("space-y-4")
+		.children(
+			gcpBandLoading(h),
+			ViewToolbar(h, query, ROWS_NOUN[shown]),
+			serviceTableLoading(h, GCP_VIEW_SERVICES[shown][0] ?? "cloudRun"),
+		)
+}
+
 export const gcpListPageParts = (h: H, input: ListPageInput): PageParts => {
 	const { fleet, state, isWaiting } = input
 	const allRows =
@@ -157,11 +169,7 @@ export const gcpListPageParts = (h: H, input: ListPageInput): PageParts => {
 			.children(...children)
 	const body = (): Html => {
 		if (view === GCP_RESOURCES_TAB) return input.resources(ctx.timeSearch)
-		if (fleet === null)
-			return section([
-				gcpBandLoading(h),
-				serviceTableLoading(h, GCP_VIEW_SERVICES[view][0] ?? "cloudRun"),
-			])
+		if (fleet === null) return gcpViewLoading(h, view, state.q)
 		const failed = gcpViewFailed(fleet, view)
 		switch (view) {
 			case "services":

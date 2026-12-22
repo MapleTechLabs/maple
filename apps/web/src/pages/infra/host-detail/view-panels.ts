@@ -198,6 +198,8 @@ export type MetricsPanelInputs<M> = Readonly<{
 	onOpenInstall: M
 	onChart: (metric: HostMetric, message: Chart.Message) => M
 	onLinkedCursor: (message: LinkedCursorMessage) => M
+	/** Try again on a failed chart. */
+	onRetry: M
 }>
 
 const normalizedSeries = (metric: HostMetric, series: SeriesRead): SeriesRead =>
@@ -244,4 +246,5 @@ export const MetricsPanel = <M>(h: Html.H<M>, inputs: MetricsPanelInputs<M>) =>
 		timeZone: inputs.timeZone,
 		onChart: inputs.onChart,
 		onLinkedCursor: inputs.onLinkedCursor,
+		onRetry: inputs.onRetry,
 	})

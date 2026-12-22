@@ -162,7 +162,7 @@ export const EvalsEmptyState = <M>(h: Html.H<M>, title: string) =>
 /** A table page's body while its read is out: `rows` skeleton rows at the table's row height. */
 export const TableLoading = <M>(h: Html.H<M>, rows: number) =>
 	h.div
-		.class("px-6 pt-5")
+		.class("px-(--page-gutter) pt-5")
 		.children(SkeletonList(h, { rows, rowClassName: "h-[38px]", className: "gap-1.5 py-3" }))
 
 export { matchRead }

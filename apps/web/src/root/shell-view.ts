@@ -210,7 +210,6 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 	const frame = ShellFrame<RootMessage, RootServices>(h, {
 		isMobile: shell.isMobile,
 		isSidebarOpen: shell.isSidebarOpen,
-		isSidebarToggleInstant: shell.isSidebarToggleInstant,
 		isMobileNavOpen: shell.isMobileNavOpen,
 		sidebar: (tip) => sidebarRegions(h, shell, clerk, currentPath, tip),
 		topbar: Topbar(h, {

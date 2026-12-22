@@ -18,7 +18,9 @@ import { styleText } from "../style-text"
 
 const findChip = (index: number, key: string): HTMLElement | undefined =>
 	Arr.findFirst(
-		document.querySelectorAll<HTMLElement>(`[role='log'] > [data-index="${index}"] button[aria-label]`),
+		document.querySelectorAll<HTMLElement>(
+			`[data-log-stream] > [role='list'] > [data-index="${index}"] button[aria-label]`,
+		),
 		(button) => {
 			const label = button.getAttribute("aria-label")
 			return label !== null && Str.startsWith(`Copy ${key}=`)(label)
@@ -70,7 +72,7 @@ export type ChipCardEvents<M> = Readonly<{
 }>
 
 const VALUE_COPY_CLASS =
-	"-my-1 ml-1 size-5 shrink-0 align-middle opacity-0 transition-opacity group-hover/sel:opacity-100 group-hover/attr:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 sm:size-5"
+	"-my-1 ml-1 size-5 shrink-0 align-middle opacity-0 group-hover/sel:opacity-100 group-hover/attr:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 sm:size-5"
 
 const CardEyebrow = <M>(h: Html.H<M>, text: string) => Eyebrow(h, { as: "div", className: "mb-0.5" }, [text])
 
@@ -113,7 +115,10 @@ export const ChipCardView = <M>(
 							tabindex: "-1",
 							"data-base-ui-focusable": "",
 							"data-slot": "hover-card-content",
-							class: cn(hoverCardContentStyles, "max-h-[60vh] w-80 overflow-auto p-0"),
+							class: cn(
+								hoverCardContentStyles,
+								"max-h-[60vh] w-80 overflow-auto overscroll-contain p-0",
+							),
 						})
 						.on("pointerenter", events.enteredCard)
 						.on("pointerleave", events.leftCard)

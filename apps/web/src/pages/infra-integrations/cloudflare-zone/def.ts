@@ -80,6 +80,7 @@ export const ZoneModel = Schema.Struct({
 export type ZoneModel = typeof ZoneModel.Type
 
 export const ZoneMessage = UiSchema.TaggedEnum({
+	ClosedRailSheet: {},
 	/** The poll reads the clock so the phase can advance to "stalled". */
 	TickedIngestPoll: { nowMs: Schema.Number },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },

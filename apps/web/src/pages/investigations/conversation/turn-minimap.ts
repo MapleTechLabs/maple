@@ -10,6 +10,7 @@ import { type MinimapEvent, MountTurnMinimap } from "./turn-minimap-mount"
 import { SubtleSeparator } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
+import { PopupSurface } from "@maple/views/kit/PopupSurface"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { Typography } from "@maple/views/kit/Typography"
 
@@ -145,7 +146,7 @@ const step = <M>(h: Html.H<M>, direction: "previous" | "next", target: Option.Op
 		inline: true,
 		align: "stretch",
 		className: cn(
-			"pointer-events-auto absolute start-0 z-10 opacity-0 transition-opacity duration-150 focus-within:opacity-100 hover:opacity-100 active:opacity-100",
+			"pointer-events-auto absolute start-0 z-10 opacity-0 focus-within:opacity-100 hover:opacity-100 active:opacity-100",
 			previous ? "bottom-[calc(100%+4px)]" : "top-[calc(100%+4px)]",
 		),
 	}).children(
@@ -191,7 +192,7 @@ export const TurnMinimap = <M>(
 				"pointer-events-none absolute inset-y-0 start-0 z-30 hidden w-full [@media(pointer:fine)]:block",
 				hasPersistentGutter(state.railWidth)
 					? "opacity-100"
-					: "opacity-0 transition-opacity duration-150 focus-within:opacity-100 hover:opacity-100 active:opacity-100",
+					: "opacity-0 focus-within:opacity-100 hover:opacity-100 active:opacity-100",
 			),
 		)
 		.attr("data-slot", "turn-minimap")
@@ -230,7 +231,7 @@ export const TurnMinimap = <M>(
 								h.span
 									.class(
 										cn(
-											"pointer-events-none absolute start-0 h-0.5 -translate-y-1/2 rounded-full transition-[width] duration-150",
+											"pointer-events-none absolute start-0 h-0.5 -translate-y-1/2 rounded-full",
 											visibleTurns.has(index)
 												? "bg-foreground/80"
 												: "bg-foreground-faint",
@@ -263,27 +264,25 @@ export const TurnMinimap = <M>(
 												}),
 											)
 											.children(
-												h.span
-													.class(
-														"block rounded-lg border border-border bg-popover p-3 text-start text-popover-foreground shadow-popup",
-													)
-													.children(
-														Typography(h, {
-															size: "sm",
-															weight: "medium",
-															truncate: true,
-															className: "block leading-5",
-														}).children(activeItem.userText ?? "User message"),
-														activeItem.assistantText === null
-															? []
-															: [
-																	h.span
-																		.class(
-																			"mt-1 line-clamp-3 block text-sm leading-5 text-muted-foreground",
-																		)
-																		.children(activeItem.assistantText),
-																],
-													),
+												PopupSurface(h, {
+													className: "relative p-3 text-start",
+												}).children(
+													Typography(h, {
+														size: "sm",
+														weight: "medium",
+														truncate: true,
+														className: "block leading-5",
+													}).children(activeItem.userText ?? "User message"),
+													activeItem.assistantText === null
+														? []
+														: [
+																h.span
+																	.class(
+																		"mt-1 line-clamp-3 block text-sm leading-5 text-muted-foreground",
+																	)
+																	.children(activeItem.assistantText),
+															],
+												),
 											),
 									],
 						),

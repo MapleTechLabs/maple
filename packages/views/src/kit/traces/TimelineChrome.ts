@@ -39,7 +39,7 @@ const skewTooltipText = (skew: ClockSkewSummary): string =>
 		skew.adjustedCount === 1
 			? "One span was recorded outside its parent"
 			: `${skew.adjustedCount} spans were recorded outside their parents`
-	} — impossible in real time, so the services' clocks disagree, here by up to ${formatDuration(Math.abs(skew.maxSkewMs))}. Positions are corrected to nest inside the parent; reported start times in the detail panel are untouched.`
+	}. That can't happen in real time, so the services' clocks disagree, here by up to ${formatDuration(Math.abs(skew.maxSkewMs))}. Positions are corrected to nest inside the parent; reported start times in the detail panel are untouched.`
 
 export type ToolbarIds = Readonly<{
 	depth: readonly [string, string, string, string]

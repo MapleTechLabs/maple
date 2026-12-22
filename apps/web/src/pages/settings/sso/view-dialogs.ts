@@ -284,7 +284,7 @@ const TokenDialog = (ctx: SsoCtx, h: H) => {
 						Alert(h, { variant: "warn", size: "sm", role: "status" }).children(
 							Icon(h, "AlertWarningIcon"),
 							AlertDescription(h).children(
-								"You will not see this token again. Rotate it to get a new one if you lose it.",
+								"You will not see this token again. Roll it to get a new one if you lose it.",
 							),
 						),
 					),
@@ -406,7 +406,7 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			title: "Remove identity provider?",
 			description:
 				"Members go back to signing in with their own email and password. SCIM provisioning stops too.",
-			confirmLabel: "Remove",
+			confirmLabel: "Remove provider",
 			isPending: model.pending === "deleteConnection",
 			onConfirm: Msg.ClickedConfirmRemoveConnection(),
 		}),
@@ -418,7 +418,7 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			title: "Remove break-glass access?",
 			description:
 				"This member will have to sign in through the identity provider when SSO is required.",
-			confirmLabel: "Remove",
+			confirmLabel: "Remove access",
 			isPending: model.pending === "removeBypass",
 			onConfirm: Msg.ClickedConfirmRemoveBypass(),
 		}),
@@ -426,10 +426,10 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			id: "sso-token-rotate",
 			open: model.isRotateOpen,
 			onClose: Msg.ClosedRotate(),
-			title: "Rotate the SCIM token?",
+			title: "Roll the SCIM token?",
 			description:
 				"The current token keeps working for a short grace period, then stops. Paste the new one into your identity provider before then.",
-			confirmLabel: "Rotate token",
+			confirmLabel: "Roll token",
 			isPending: model.pending === "rotateToken",
 			onConfirm: Msg.ClickedConfirmRotate(),
 		}),
@@ -456,7 +456,7 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			title: "Remove SCIM provisioning?",
 			description:
 				"Your identity provider stops adding and removing members. Members it already added keep their access.",
-			confirmLabel: "Remove",
+			confirmLabel: "Remove SCIM",
 			isPending: model.pending === "deleteDirectory",
 			onConfirm: Msg.ClickedConfirmRemoveDirectory(),
 		}),

@@ -378,7 +378,7 @@ const DataSections = (h: H, inputs: SectionsInputs) => {
 				),
 				Typography(h, { size: "2xs", tone: "muted" }).children("PlanetScale Query Insights"),
 			),
-			TopQueries(h, queries.insights, state.dbName, clock),
+			TopQueries(h, queries.insights, state.dbName, clock, Msg.ClickedReload()),
 		),
 	)
 }

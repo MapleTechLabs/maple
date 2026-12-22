@@ -174,12 +174,10 @@ export const GcpUsageBand = (
 	if (!logs && !metrics) return null
 	return VStack(h, { gap: "4" }).children(
 		logs && metrics
-			? StatRail(h, {
-					className: "md:grid-cols-2 md:divide-y @2xl/page:grid-cols-4 @2xl/page:divide-y-0",
-				}).children(...logTiles(h, reads, false), ...metricsTiles(h, reads, false))
-			: StatRail(h, {
-					className: "md:grid-cols-2 md:divide-y @md/page:grid-cols-3 @md/page:divide-y-0",
-				}).children(...(logs ? logTiles(h, reads, true) : metricsTiles(h, reads, true))),
+			? StatRail(h).children(...logTiles(h, reads, false), ...metricsTiles(h, reads, false))
+			: StatRail(h, { columns: 3 }).children(
+					...(logs ? logTiles(h, reads, true) : metricsTiles(h, reads, true)),
+				),
 		metrics &&
 			VStack(h, { gap: "4", className: "lg:flex-row lg:items-start" }).children(
 				GcpWorkloadsPanel(h, fleetOf(reads), workloadFilter, "min-w-0 flex-1"),

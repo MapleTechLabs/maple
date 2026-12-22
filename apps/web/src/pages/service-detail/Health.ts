@@ -145,7 +145,7 @@ export const deployCallout = (h: H, model: Detail, deploys: ReadonlyArray<Deploy
 	return Alert(h, { variant: ALERT_VARIANT[deploy.verdict], role: "status" }).children(
 		Icon(h, deploy.verdict === "verifying" ? "ClockIcon" : "CircleWarningIcon"),
 		AlertTitle(h).children(headline(deploy)),
-		AlertDescription(h).children(deployName(h, model, deploy), h.span(detail(deploy, newIssues))),
+		AlertDescription(h).children(deployName(h, model, deploy), h.div(detail(deploy, newIssues))),
 		AlertAction(h).children(
 			Button(h, { variant: "outline", size: "sm" }, ["What changed", Icon(h, "ArrowRightIcon")]).on(
 				"click",

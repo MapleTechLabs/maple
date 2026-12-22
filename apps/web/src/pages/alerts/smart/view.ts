@@ -303,7 +303,6 @@ export const DecisionFilter = (
 			labels: FILTER_LABELS,
 			ariaLabel: "Filter decisions",
 			className: "min-w-0 max-w-full",
-			wrapList: (list) => h.div.class("max-w-full overflow-x-auto").children(list),
 			size: "sm",
 			count: (value) => (counts === null ? undefined : formatNumber(countOf(counts, value))),
 			panel: () => undefined,

@@ -7,12 +7,9 @@ const ANCHORED_STATES =
 /** An anchored popup (menu, select, combobox, autocomplete, hover card): scale 0.96 and fade from its anchor. */
 export const anchoredPopupMotion = `transition-[scale,opacity] ${ANCHORED_STATES}`
 
-/** `anchoredPopupMotion` for a popup that also animates its size between views (popover). */
-export const anchoredPopupResizeMotion = `transition-[width,height,scale,opacity] ${ANCHORED_STATES}`
-
 /** A tooltip: the anchored recipe at 100ms both ways, instant when Base UI marks it `data-instant`. */
 export const tooltipPopupMotion =
-	"origin-(--transform-origin) transition-[width,height,scale,opacity] duration-100 ease-out data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 data-instant:duration-0 motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100"
+	"origin-(--transform-origin) transition-[scale,opacity] duration-100 ease-out data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 data-instant:duration-0 motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100"
 
 /** The scrim behind a dialog or sheet. */
 export const scrimMotion =

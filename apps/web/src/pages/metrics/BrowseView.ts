@@ -336,7 +336,7 @@ const MetricTableRow = <M>(
 						ServiceLabel(h, { serviceName: metric.serviceName, dot: "sm" }),
 					),
 		),
-		TableCell(h, `${MD_CELL} font-mono text-xs`).children(formatNumber(metric.dataPointCount)),
+		TableCell(h, `${MD_CELL} text-xs tabular-nums`).children(formatNumber(metric.dataPointCount)),
 		TableCell(h, `${MD_CELL} text-xs text-muted-foreground`).children(
 			RelativeTime(h, { value: metric.lastSeen, nowMs, timeZone }),
 		),

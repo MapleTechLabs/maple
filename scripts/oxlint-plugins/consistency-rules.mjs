@@ -113,6 +113,13 @@ const COPY = [
 		pattern: /\bNo matching \w|\bNo matches found\b/,
 		fix: '"No {noun} match" ("No matches" without a noun)',
 	},
+	// A lone "—" is the empty value; one beside words, or spaced as a join, is punctuation.
+	{ pattern: /\S\s*—|—\s*\S|\s—\s/, fix: "a comma, a colon or two sentences, with no em dash" },
+	// The word in a phrase, not a key, a path, a domain or code (`org`, `org.id`, `per-org`, `w3.org`).
+	{
+		pattern: /^(?=[\s\S]*\S\s\S)[\s\S]*(?<![\w./@-])orgs?(?![\w./:=(-])/i,
+		fix: '"organization"',
+	},
 ]
 
 /** Calls whose children are a control's label. */
@@ -302,6 +309,64 @@ const failureNotEmpty = ratcheted("failure-not-empty", {
 	}),
 })
 
+const LOADING_NAME = /(?:skeleton|loading)$/i
+
+/** The last name of `ChartSkeleton`, `AsyncData.Loading` or `options.loading`. */
+const nameOf = (node) =>
+	node?.type === "Identifier"
+		? node.name
+		: node?.type === "MemberExpression" && !node.computed
+			? node.property.name
+			: undefined
+
+/** A loading state on every path: a condition that still draws the failure on one is fine. */
+const isLoadingView = (node) => {
+	if (node?.type === "ConditionalExpression")
+		return isLoadingView(node.consequent) && isLoadingView(node.alternate)
+	if (node?.type === "ArrayExpression")
+		return node.elements.length > 0 && node.elements.every(isLoadingView)
+	if (node?.type === "ObjectExpression")
+		return node.properties.some(
+			(property) =>
+				property.type === "Property" &&
+				property.key.name === "_tag" &&
+				property.value.value === "Loading",
+		)
+	if (node?.type !== "CallExpression") return LOADING_NAME.test(nameOf(node) ?? "")
+	if (node.callee.property?.name === "children")
+		return (
+			(node.arguments.length > 0 && node.arguments.every(isLoadingView)) ||
+			isLoadingView(node.callee.object)
+		)
+	if (LOADING_NAME.test(nameOf(node.callee) ?? "")) return true
+	return node.callee.type === "MemberExpression" && isLoadingView(node.callee.object)
+}
+
+const defectNotLoading = {
+	meta: {
+		type: "problem",
+		docs: { description: "A crashed read draws its failure, never a loading state." },
+		messages: {
+			bad: "`onDefect` draws a loading state, so a read that crashed looks like one that never ends. Draw what `onError` draws, from `toLoadFailure(defect)`.",
+		},
+	},
+	create(context) {
+		return {
+			Property(node) {
+				if (nameOf(node.key) !== "onDefect") return
+				const value = node.value
+				const returned =
+					value.type !== "ArrowFunctionExpression" && value.type !== "FunctionExpression"
+						? value
+						: value.body.type === "BlockStatement"
+							? value.body.body.at(-1)?.argument
+							: value.body
+				if (isLoadingView(returned)) context.report({ node, messageId: "bad" })
+			},
+		}
+	},
+}
+
 const tokenRatchet = (name, description, message, isBad) =>
 	ratcheted(name, {
 		description,
@@ -423,6 +488,7 @@ const oneStepTrail = {
 }
 
 export const consistencyRules = {
+	"defect-not-loading": defectNotLoading,
 	"empty-copy": emptyCopy,
 	"failure-not-empty": failureNotEmpty,
 	"kit-class-layout-only": kitClassLayoutOnly,

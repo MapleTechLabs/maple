@@ -207,8 +207,7 @@ export const DetailRailMetaRow = <M, R = never>(h: Html.H<M>, options: DetailRai
 							value: options.copyValue ?? value,
 							label: options.label,
 							iconSize: 11,
-							className:
-								"size-5 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100",
+							className: "size-5 opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
 						},
 					}),
 			),

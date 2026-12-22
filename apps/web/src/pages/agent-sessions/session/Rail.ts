@@ -115,7 +115,7 @@ const CostSection = <M>(h: Html.H<M>, summary: SessionSummary, detect: (model: s
 		"Cost by model",
 		Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(summary.cost), (cost) =>
-				Typography(h, { size: "xs", tone: "primary", mono: true }).children(formatCost(cost)),
+				Typography(h, { size: "xs", tone: "primary", numeric: true }).children(formatCost(cost)),
 			),
 		),
 		[
@@ -135,7 +135,7 @@ const CostSection = <M>(h: Html.H<M>, summary: SessionSummary, detect: (model: s
 									Typography(h, {
 										size: "xs",
 										tone: "muted",
-										mono: true,
+										numeric: true,
 										className: "shrink-0",
 									}).children(
 										`${model.cost === undefined ? "no cost" : formatCost(model.cost)} · ${model.llmCalls} ${pluralize(model.llmCalls, "call")}`,
@@ -171,7 +171,7 @@ const TokensSection = <M>(h: Html.H<M>, summary: SessionSummary) => {
 		h,
 		"Tokens",
 		summary.tokens.total > 0
-			? Typography(h, { size: "xs", mono: true }).children(formatNumber(summary.tokens.total))
+			? Typography(h, { size: "xs", numeric: true }).children(formatNumber(summary.tokens.total))
 			: undefined,
 		summary.tokens.total === 0
 			? [Typography(h, { size: "xs", tone: "muted", as: "p" }).children("no token usage reported")]

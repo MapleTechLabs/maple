@@ -101,7 +101,7 @@ export const ActivitySection = <M>(
 	return h.section.class("space-y-2").children(
 		SectionHeading(h, {
 			title: "Activity",
-			actions: Typography(h, { size: "2xs", tone: "muted", mono: true }).children(
+			actions: Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
 				String(loaded.length),
 			),
 		}),
@@ -115,8 +115,13 @@ const InsightsNotice = <M>(h: Html.H<M>, children: ReadonlyArray<View.Content<M>
 const QueriesLoading = <M>(h: Html.H<M>) =>
 	SkeletonList(h, { rows: 3, rowClassName: "h-[52px] rounded-md", className: "gap-1.5" })
 
-const Unavailable = <M>(h: Html.H<M>, failure: LoadFailure) =>
-	ErrorState(h, { failure, title: "PlanetScale Query Insights are unavailable", variant: "inline" })
+const Unavailable = <M>(h: Html.H<M>, failure: LoadFailure, onRetry: M) =>
+	ErrorState(h, {
+		failure,
+		title: "Couldn't load PlanetScale Query Insights",
+		variant: "inline",
+		onRetry,
+	})
 
 const InsightsList = <M>(h: Html.H<M>, response: QueryInsights, database: string, clock: Clock) => {
 	if (response.unavailableReason !== null && response.unavailableReason !== "")
@@ -201,10 +206,11 @@ export const TopQueries = <M>(
 	insights: AsyncResult.AsyncResult<QueryInsights, LoadFailure>,
 	database: string,
 	clock: Clock,
+	onRetry: M,
 ) =>
 	AsyncResult.matchWithError(insights, {
 		onInitial: () => QueriesLoading(h),
-		onError: (failure) => Unavailable(h, failure),
-		onDefect: (defect) => Unavailable(h, toLoadFailure(defect)),
+		onError: (failure) => Unavailable(h, failure, onRetry),
+		onDefect: (defect) => Unavailable(h, toLoadFailure(defect), onRetry),
 		onSuccess: ({ value }) => InsightsList(h, value, database, clock),
 	})

@@ -100,7 +100,7 @@ const SessionTags = <M>(
 const SessionBadges = <M>(h: Html.H<M>, session: SessionRow): View.Children<M> => [
 	session.errorCount > 0 ? ErrorCountPill(h, { count: session.errorCount }) : null,
 	session.traceCount > 0
-		? Badge(h, { variant: "meta", pill: true, size: "xs", mono: true }).children(
+		? Badge(h, { variant: "meta", pill: true, size: "xs", className: "tabular-nums" }).children(
 				countLabel(session.traceCount, "trace"),
 			)
 		: null,

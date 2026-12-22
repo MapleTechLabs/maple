@@ -98,6 +98,7 @@ export const WorkloadBody = (h: H, inputs: BodyInputs, onRetry: WorkloadMessage)
 							showAll: inputs.showAllQueries,
 							onStatement: (queryHash) => Msg.ClickedStatement({ queryHash }),
 							onShowAll: Msg.ClickedShowAllQueries(),
+							onRetry: Msg.ClickedReload(),
 							peekHash: inputs.peekHash,
 						}),
 				h.section.class("space-y-3").children(

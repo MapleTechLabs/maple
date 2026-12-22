@@ -137,7 +137,7 @@ export const GcpWorkloadsPanel = (
 								isSelected: false,
 								className: stripClass(
 									"row",
-									"group flex items-center gap-3 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none",
+									"group flex items-center gap-3 hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 								),
 							}).children(
 								StatusDot(h, { tone: tone === "neutral" ? "ok" : tone }),
@@ -197,7 +197,7 @@ export const GcpWorkloadsPanel = (
 }
 
 const ROW_CLASS =
-	"flex items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-xs hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none"
+	"flex items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-xs hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 
 export const GcpResourcesPanel = (h: H, inventory: Loaded<Inventory>, className: string) => {
 	if (inventory === null) return Skeleton(h, { className: cn("h-40 rounded-md", className) })

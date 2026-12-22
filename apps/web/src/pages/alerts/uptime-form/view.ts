@@ -120,9 +120,11 @@ const TestResultBody = (h: H, form: Form, result: V2UptimeMonitorTestResult) => 
 		.class(hstackClass({ gap: "2", align: "baseline" }))
 		.children(
 			h.span
-				.class(cn("font-mono text-2xl font-semibold", TONE_TEXT[result.ok ? "ok" : "crit"]))
+				.class(cn("text-2xl font-semibold tabular-nums", TONE_TEXT[result.ok ? "ok" : "crit"]))
 				.children(result.status_code === null ? "No response" : String(result.status_code)),
-			Typography(h, { size: "xs", tone: "muted", mono: true }).children(formatMs(result.duration_ms)),
+			Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
+				formatMs(result.duration_ms),
+			),
 		),
 	result.error !== null && Typography(h, { as: "p", size: "sm", tone: "error" }).children(result.error),
 	VStack(h, { gap: "1.5", as: "ul", className: typographyClass({ size: "sm" }) }).children(

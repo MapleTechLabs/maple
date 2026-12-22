@@ -55,7 +55,7 @@ const ResizeHandle = (h: H) =>
 	h.div.attrs({
 		"data-grid-resize-handle": "",
 		"aria-hidden": "true",
-		class: "absolute right-0 bottom-0 size-5 cursor-se-resize touch-none opacity-45 transition-opacity group-hover/cell:opacity-100 group-[.is-layout-locked]/canvas:hidden after:absolute after:right-1.5 after:bottom-1.5 after:size-2 after:rounded-br-2xs after:border-r-2 after:border-b-2 after:border-foreground-subtle",
+		class: "absolute right-0 bottom-0 size-5 cursor-se-resize touch-none opacity-45 group-hover/cell:opacity-100 group-[.is-layout-locked]/canvas:hidden after:absolute after:right-1.5 after:bottom-1.5 after:size-2 after:rounded-br-2xs after:border-r-2 after:border-b-2 after:border-foreground-subtle",
 	})
 
 /** The tile in its cells and (editing) the resize corner. */

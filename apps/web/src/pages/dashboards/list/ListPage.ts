@@ -159,7 +159,7 @@ const view: Impl["view"] = (h, model) => {
 	})
 	// The counts join the page line once the list is in.
 	const description = h.span.children(
-		"Charts and tables over your telemetry, saved as boards.",
+		"Charts and tables over your telemetry.",
 		isReady && [
 			" ",
 			h.span.children(

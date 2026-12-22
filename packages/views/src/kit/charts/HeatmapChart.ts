@@ -92,10 +92,7 @@ export const HeatmapChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & Hea
 		onNone: () => EmptyState(h, options),
 		onSome: ({ spec, footnote, layout, legend, colorAt, tooltipX, label }) =>
 			h.div
-				.attrs({
-					class: chartFrameClass("plot", options.className),
-					style: styleText({ animation: "tile-in 300ms ease both" }),
-				})
+				.class(chartFrameClass("plot", options.className))
 				.onMount(MeasureChartContainer().pipe(Mount.map(options.onMessage)))
 				.children(
 					PlotFrame(h, {

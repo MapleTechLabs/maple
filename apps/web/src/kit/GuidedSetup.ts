@@ -208,7 +208,7 @@ export const ConnectInstructions = <M, R = never>(
 		variant: "underline",
 		labels: ["Install", "Instrument", ...(options.isManualOnly === true ? [] : ["Use my coding agent"])],
 		className: "flex flex-col",
-		listClassName: "h-9",
+		listClassName: "h-9 min-w-0",
 		tabClassName: "gap-2 max-sm:px-1.5",
 		tabContent: (value, label) => [
 			Icon(h, isSetupTab(value) ? SETUP_TAB_ICONS[value] : "CodeIcon", {
@@ -221,8 +221,7 @@ export const ConnectInstructions = <M, R = never>(
 			h.div
 				.class(cn("flex items-center justify-between gap-3 border-b", isBoxed ? "px-3" : "px-4"))
 				.children(
-					// On a phone the three tabs barely fit: they scroll rather than push the mark out.
-					h.div.class("min-w-0 overflow-x-auto [scrollbar-width:none]").children(list),
+					list,
 					h.span
 						.attrs({
 							role: "img",

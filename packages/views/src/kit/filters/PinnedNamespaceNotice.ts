@@ -37,7 +37,7 @@ export const PinnedNamespaceNotice = <M>(h: Html.H<M>, namespace: string, onClea
 				Icon(h, "LayersIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
 				h.span.class("truncate").children(namespace),
 				Badge(h, { variant: "tag", className: "ml-auto" })
-					.attr("title", "Pinned for the whole app in the org menu")
+					.attr("title", "Pinned for the whole app in the organization menu")
 					.children("Pinned"),
 			),
 	)

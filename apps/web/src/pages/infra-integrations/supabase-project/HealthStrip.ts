@@ -3,9 +3,9 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatBytes, formatPercent } from "@maple/ui/lib/format"
 import { formatClockInTimezone } from "@maple/ui/lib/timezone-format"
-import { cn } from "@maple/ui/lib/utils"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
+import { StatFigure } from "@maple/views/kit/StatFigure"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, String as Str } from "effect"
@@ -34,21 +34,18 @@ const Tile = <M>(h: Html.H<M>, window: SparkWindow, options: TileOptions<M>) =>
 		Typography(h, { size: "2xs", tone: "muted", weight: "medium", truncate: true }).children(
 			options.label,
 		),
-		h.span
-			.class(
-				cn(
-					"text-xl font-semibold tabular-nums",
-					VALUE_TONE[options.isWarn === true ? "warn" : "neutral"],
-				),
-			)
-			.children(options.value),
+		StatFigure(h, {
+			size: "sm",
+			value: options.value,
+			valueClassName: VALUE_TONE[options.isWarn === true ? "warn" : "neutral"],
+		}),
 		WindowSparkline(h, { points: options.spark, window, color: PROVIDERS.supabase.accent }),
 		Typography(h, { size: "2xs", tone: "muted", mono: true, truncate: true }).children(
 			options.caption ?? "",
 		),
 	)
 
-export const HEALTH_STRIP_GRID = "grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"
+export const HEALTH_STRIP_GRID = "grid grid-cols-2 gap-3 @lg/page:grid-cols-3 @4xl/page:grid-cols-6"
 
 export const HealthStripLoading = <M>(h: Html.H<M>) =>
 	h.div

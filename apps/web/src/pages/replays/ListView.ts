@@ -6,7 +6,7 @@ import { initialsFrom } from "@maple/ui/lib/initials"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { LinkButton } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -236,7 +236,7 @@ const presenceData = (
 ): AsyncData.AsyncData<SignalPresences, LoadFailure> =>
 	AsyncResult.matchWithError(presence, {
 		onInitial: () => AsyncData.Loading(),
-		onDefect: () => AsyncData.Loading(),
+		onDefect: (defect) => AsyncData.Failure({ error: toLoadFailure(defect) }),
 		onError: (error) => AsyncData.Failure({ error }),
 		onSuccess: ({ value }) => AsyncData.Success({ data: value }),
 	})
@@ -248,16 +248,17 @@ export type ListBodyState = Readonly<{
 	timeZone: string
 }>
 
-export const ListBody = (h: H, state: ListBodyState, queries: ReplaysListQueries) =>
-	AsyncResult.matchWithError(queries.list, {
+export const ListBody = (h: H, state: ListBodyState, queries: ReplaysListQueries) => {
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load session replays",
+			onRetry: Msg.ClickedRetryList(),
+		})
+	return AsyncResult.matchWithError(queries.list, {
 		onInitial: () => SessionsListSkeleton(h),
-		onDefect: () => SessionsListSkeleton(h),
-		onError: (failure) =>
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load session replays",
-				onRetry: Msg.ClickedRetryList(),
-			}),
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onError: failed,
 		onSuccess: () => {
 			const nowMs = nowMsOf(queries)
 			if (rowsOf(queries.list).length === 0)
@@ -290,3 +291,4 @@ export const ListBody = (h: H, state: ListBodyState, queries: ReplaysListQueries
 			)
 		},
 	})
+}

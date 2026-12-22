@@ -12,7 +12,6 @@ import {
 } from "@maple/ui/lib/latency-tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, String as Str } from "effect"
-import { RollingNumber } from "./RollingNumber"
 import {
 	LATENCY_UNIT,
 	NIL_VALUE,
@@ -22,8 +21,7 @@ import {
 } from "./values.helpers"
 import { styleText } from "./style-text"
 
-// Small value components (Effect UI): latency, error rate and the service dot, as `../ui/values`,
-// and `RollingNumber` (`../ui/rolling-number`), which the rolling error rate draws.
+// Small value components (Effect UI): latency, error rate and the service dot, as `../ui/values`.
 
 export { NIL_VALUE, type ServiceDotSize } from "./values.helpers"
 
@@ -63,21 +61,14 @@ export const LatencyValue = <M>(
 		.children(Measure(h, formatLatency(options.ms), LATENCY_UNIT[level]))
 }
 
-/** Re-exported for callers of the values family; the port lives with the rest of the feedback kit. */
-export { RollingNumber }
-
-/** An error rate in its severity tone; `isRolling` rolls the digits when the rate changes. */
+/** An error rate in its severity tone. */
 export const ErrorRateValue = <M>(
 	h: Html.H<M>,
-	options: Readonly<{ rate: number; isRolling?: boolean | undefined; className?: string | undefined }>,
+	options: Readonly<{ rate: number; className?: string | undefined }>,
 ) =>
 	h.span
 		.class(cn("tabular-nums", ERROR_RATE_TEXT[errorRateLevel(options.rate)], options.className))
-		.children(
-			options.isRolling === true
-				? RollingNumber(h, { text: formatErrorRate(options.rate) })
-				: formatErrorRate(options.rate),
-		)
+		.children(formatErrorRate(options.rate))
 
 /** The service's deterministic colour blob. */
 export const ServiceDot = <M>(

@@ -95,13 +95,20 @@ export type TrafficInputs<M> = Readonly<{
 	phase: CloudflareIngestPhase | null
 	signals: (detail: ZoneDetail, isWaiting: boolean) => View.Content<M>
 	breakdown: View.Content<M>
+	onRetry: M
 }>
 
 /** The strips over the breakdown; before any data is collected, the ingest state instead. */
 export const Traffic = <M>(h: Html.H<M>, inputs: TrafficInputs<M>) => {
 	const detail = inputs.detail
 	if (detail === null)
-		return inputs.failure === null ? TrafficLoading(h) : ErrorState(h, { failure: inputs.failure })
+		return inputs.failure === null
+			? TrafficLoading(h)
+			: ErrorState(h, {
+					failure: inputs.failure,
+					title: "Couldn't load zone traffic",
+					onRetry: inputs.onRetry,
+				})
 	if (detail.statusBuckets.length === 0 && !inputs.isWaiting) {
 		// Before any data is collected, "this zone has no traffic" would be the wrong thing to say.
 		const phase = inputs.phase

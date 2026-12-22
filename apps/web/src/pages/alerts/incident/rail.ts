@@ -13,7 +13,7 @@ import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
 import { conditionPhrase, incidentGroup, signalTitle } from "@maple/web-data/alerts/incident-timeline"
 import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { DetailRailGroup } from "@maple/views/kit/DetailRail"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
@@ -33,14 +33,8 @@ const RailSection = <M>(
 	h: Html.H<M>,
 	title: string,
 	action: View.Content<M> | null,
-	children: View.Children<M>,
-) =>
-	h.section
-		.class("space-y-3 border-b pb-5 last:border-b-0")
-		.children(
-			HStack(h, { gap: "2", justify: "between" }).children(Eyebrow(h, { as: "h2" }, [title]), action),
-			children,
-		)
+	children: View.Children<M, never>,
+) => DetailRailGroup(h, title).children(children, action)
 
 const byBreachThenValue = Order.combine(
 	Order.mapInput(Order.Number, (row: AlertRuleStateRow) => Number(row.last_status !== "breached")),
@@ -222,6 +216,7 @@ const RuleSection = <M>(
 						tone: "primary",
 						weight: "normal",
 						size: "xs",
+						className: "w-fit",
 					}).children("Configure")
 				: null
 			: isManaged
@@ -231,6 +226,7 @@ const RuleSection = <M>(
 						tone: "primary",
 						weight: "normal",
 						size: "xs",
+						className: "w-fit",
 					}).children("Edit rule"),
 		[
 			h.div.class("space-y-2").children(
@@ -298,7 +294,9 @@ export const EscalationSection = <M>(
 	return RailSection(
 		h,
 		"Escalation",
-		TextLink(h, { size: "xs", href: routingTabHref(), tone: "muted" }).children("View chains"),
+		TextLink(h, { size: "xs", href: routingTabHref(), tone: "muted", className: "w-fit" }).children(
+			"View chains",
+		),
 		[
 			VStack(h, { gap: "1.5" }).children(
 				HStack(h, { gap: "2" }).children(
@@ -359,7 +357,7 @@ export const IncidentRail = <M>(
 ) => {
 	const { rule, incident, states } = options
 	const isGrouped = rule != null && rule.groupBy != null && rule.groupBy.length > 0 && states.length > 1
-	return h.aside.class("space-y-5 lg:border-l lg:pl-6").children(
+	return VStack(h, {}).children(
 		EscalationBlock(h, options.escalation, incident, options.timeZone, options.now),
 		isGrouped &&
 			rule !== null &&

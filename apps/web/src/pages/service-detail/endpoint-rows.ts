@@ -362,7 +362,7 @@ export const groupRows = (
 						HStack(h, { gap: "4" }).children(
 							VStack(h, { gap: "0.5", shrink: true, grow: true }).children(
 								Typography(h, { size: "xs", tone: "muted" }).children(copy.explainer),
-								Typography(h, { size: "2xs", tone: "faint", truncate: true }).children(
+								Typography(h, { size: "2xs", tone: "subtle", truncate: true }).children(
 									Arr.join(sample, "  ·  "),
 									remaining > 0 ? `  ·  ${formatNumber(remaining)} more` : "",
 								),

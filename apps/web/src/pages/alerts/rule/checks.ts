@@ -110,7 +110,7 @@ const CheckRow = (
 			check.status === "error" && "bg-severity-warn/[0.05]",
 		),
 	).children(
-		TableCell(h, typographyClass({ size: "xs", mono: true }))
+		TableCell(h, typographyClass({ size: "xs", numeric: true }))
 			.attr("title", `Evaluated in ${check.evaluationDurationMs}ms`)
 			.children(Timestamp(h, { value: check.timestamp, timeZone, nowMs, withYear: true })),
 		TableCell(h).children(AlertStatusBadge(h, state, { label: LABEL[check.status] })),

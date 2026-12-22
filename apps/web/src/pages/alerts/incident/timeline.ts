@@ -36,7 +36,6 @@ const EntryRow = <M>(
 				label: sameDay(entry.at, firstAt, timeZone)
 					? formatTimeInTimezone(entry.at, { timeZone })
 					: `${formatDateInTimezone(entry.at, { timeZone })} ${formatTimeInTimezone(entry.at, { timeZone })}`,
-				mono: true,
 				className: "pt-px text-muted-foreground text-xs",
 			}),
 			HStack(h, { align: "stretch", justify: "center", as: "span", className: "pt-1.5" }).children(

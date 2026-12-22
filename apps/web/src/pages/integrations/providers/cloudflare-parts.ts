@@ -165,9 +165,9 @@ export const AccountBanner = (h: H, status: CloudflareIntegrationStatus, isStart
 		Icon(h, "CircleWarningIcon"),
 		AlertTitle(h).children("Traffic collection paused"),
 		AlertDescription(h).children(
-			h.span.children(error.summary),
+			h.p.children(error.summary),
 			error.summary !== error.raw
-				? h.span
+				? h.div
 						.attrs({
 							"data-base-ui-tooltip-trigger": "",
 							class: TOOLTIP_TRIGGER_CLASS,

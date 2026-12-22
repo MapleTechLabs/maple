@@ -398,6 +398,8 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						),
 						isReplace: false,
 					}),
+					// Below `xl` the nav is a sheet over the tab it opens.
+					CloseRailSheet.make({}),
 				),
 			DeniedTab: ($, { tab }) => {
 				const { tab: _hidden, ...search } = $.props.search

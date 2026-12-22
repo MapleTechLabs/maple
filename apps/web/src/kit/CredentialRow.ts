@@ -29,7 +29,7 @@ export const CredentialRowProps = Schema.Struct({
 	isVisible: Schema.optional(Schema.Boolean),
 	/** A reveal button that emits `ToggledVisibility`. */
 	hasReveal: Schema.optional(Schema.Boolean),
-	/** A regenerate button that emits `ClickedRegenerate`, or the same button locked with this reason. */
+	/** A roll button that emits `ClickedRegenerate`, or the same button locked with this reason. */
 	regenerate: Schema.optional(
 		Schema.Union([
 			Schema.TaggedStruct("Enabled", {}),
@@ -92,7 +92,7 @@ export const CredentialRow = CredentialRowDef.make({
 		const status = model.status
 		const isHidden = isMasked && !isVisible
 		const isUnknown = value === null && props.isFailed === true
-		const regenerateLabel = `Regenerate ${Str.toLowerCase(label)}`
+		const regenerateLabel = `Roll ${Str.toLowerCase(label)}`
 		const regenerateIcon = Icon(h, "ArrowPathIcon", { className: "text-destructive" })
 		const copyButton = IconButton(h, { variant: "outline", label: `Copy ${label}`, isDisabled }, [
 			CopyIndicator(h, { status, iconSize: 13 }),
@@ -130,7 +130,7 @@ export const CredentialRow = CredentialRowDef.make({
 										status,
 										iconSize: 12,
 										className: cn(
-											"shrink-0 transition-opacity group-hover/value:opacity-100",
+											"shrink-0 group-hover/value:opacity-100",
 											status === "idle" && "opacity-0",
 										),
 									}),
@@ -140,7 +140,7 @@ export const CredentialRow = CredentialRowDef.make({
 						.class("font-prose text-foreground-subtle text-2xs leading-3.5")
 						.children(props.description),
 			),
-			// Nothing to copy, reveal or rotate while the key is unknown.
+			// Nothing to copy, reveal or roll while the key is unknown.
 			HStack(h, { gap: "1.5", className: "shrink-0" }).children(
 				!isUnknown && [
 					props.hasReveal === true &&

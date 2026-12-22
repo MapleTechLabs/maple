@@ -138,6 +138,7 @@ const ChartSlot = (
 	h: H,
 	options: Readonly<{
 		chartId: string
+		title: string
 		chart: Chart.Model
 		rows: ReadonlyArray<Row>
 		axis: TimeseriesAxisSpec
@@ -150,6 +151,7 @@ const ChartSlot = (
 			model: options.chart,
 			onMessage: options.onMessage,
 			chartId: options.chartId,
+			ariaLabel: options.title,
 			data: options.rows,
 			theme: options.context.theme,
 			unit: "percent",
@@ -206,6 +208,7 @@ export const BudgetPanel = (h: H, v: SloView) =>
 				HistoryBody(h, v, "Couldn't load the budget history", (points, ready) =>
 					ChartSlot(h, {
 						chartId: "slo-budget",
+						title: "Error budget",
 						chart: v.model.budgetChart,
 						rows: Arr.map(points, (point) => ({
 							bucket: point.at,
@@ -245,6 +248,7 @@ export const SliPanel = (h: H, v: SloView) =>
 				HistoryBody(h, v, "Couldn't load the SLI history", (points, ready) =>
 					ChartSlot(h, {
 						chartId: "slo-sli",
+						title: "SLI",
 						chart: v.model.sliChart,
 						rows: Arr.flatMap(points, (point) =>
 							point.sli === null ? [] : [{ bucket: point.at, SLI: point.sli }],

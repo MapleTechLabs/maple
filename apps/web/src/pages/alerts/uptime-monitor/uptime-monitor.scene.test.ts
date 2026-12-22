@@ -88,7 +88,7 @@ describe("uptime monitor page", () => {
 					s.expect(hrefTo(traceHref(A))).toExist()
 					s.fire(hrefTo(traceHref(B)), "pointerenter")
 					s.expect(text("Failed")).toExist()
-					s.expect(text("10.00 s")).toExist()
+					s.expect(text("10.00s")).toExist()
 					s.expect(text("Click to open the trace")).toExist()
 				}),
 			),
@@ -103,8 +103,8 @@ describe("uptime monitor page", () => {
 						stats: checkStats({ samples: [sample(30, { traceId: C, phases })], checks: 1 }),
 					})
 					s.fire(hrefTo(traceHref(C)), "pointerenter")
-					s.expect(text("1.2 ms")).toExist()
-					s.expect(text("40 ms")).toExist()
+					s.expect(text("1.2ms")).toExist()
+					s.expect(text("40ms")).toExist()
 					s.expect(text("TTFB")).toExist()
 				}),
 			),
@@ -173,7 +173,7 @@ describe("uptime monitor page", () => {
 					const s = yield* given({ monitor: { ...heartbeatMonitor(), destination_ids: [] } })
 					s.expect(text("Response time")).toBeAbsent()
 					s.expect(text("every 1d, 30m grace")).toExist()
-					s.expect(text("Nobody, the incident still opens in the inbox")).toExist()
+					s.expect(text("Nobody yet. The incident still opens in the inbox.")).toExist()
 					s.expect(HtmlLocator.label("Ping URL")).toHaveValue(
 						"https://ingest.maple.dev/uptime/hb/abc123",
 					)

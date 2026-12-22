@@ -131,7 +131,10 @@ const stats = (h: H, peek: Peek, codes: ReturnType<typeof endpointStatusCodes>, 
 	const mix = knownStatusMix(endpoint)
 	const topClient = Option.getOrUndefined(Arr.findFirst(codes, (code) => Str.startsWith("4")(code.name)))
 	const serverShare = mix?.server ?? endpoint.errorRate
-	return StatRail(h, { columns: 4, className: "overflow-hidden sm:grid-cols-4" }).children(
+	return StatRail(h, {
+		columns: 2,
+		className: "overflow-hidden @max-md/rail:divide-y @md/rail:grid-cols-4",
+	}).children(
 		stat(
 			h,
 			"Req/s",

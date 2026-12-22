@@ -530,6 +530,7 @@ export const update = (model: Model, message: Message, context: Context): Return
 		},
 		// `Load` asks again only for a failed slot; loaded or in-flight reads are kept.
 		ClickedRetryDetail: () => requestEntry(model, context, "Load"),
+		ClickedRetryTraces: () => requestStudio(model, context),
 		PickedRailTab: ({ tab }) => ({ model: { ...model, railTab: tab, isEventLegendOpen: false } }),
 		PickedEventFilter: ({ filter }) => ({
 			model: { ...model, eventFilter: filter, openEventIndex: null },

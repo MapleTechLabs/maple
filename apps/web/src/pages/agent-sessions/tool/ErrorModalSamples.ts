@@ -90,7 +90,7 @@ export const samplesPane = (
 	const isLoading = first === undefined || (!AsyncData.hasData(first) && failure === undefined)
 	const body: ReadonlyArray<View.Content<Message>> =
 		failure !== undefined
-			? [ErrorState(h, { failure, title: "Couldn't load samples" })]
+			? [ErrorState(h, { failure, title: "Couldn't load samples", onRetry: Message.ClickedReload() })]
 			: isLoading && rows.length === 0
 				? [
 						VStack(h, { gap: "1.5", className: "px-6 py-3" }).children(

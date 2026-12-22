@@ -44,7 +44,7 @@ const PatternRow = <M>(
 						.children(
 							Arr.map(splitTemplate(pattern.template), (segment) =>
 								segment.variable
-									? Typography(h, { tone: "faint" }).children(segment.text)
+									? Typography(h, { tone: "subtle" }).children(segment.text)
 									: h.span(segment.text),
 							),
 						),

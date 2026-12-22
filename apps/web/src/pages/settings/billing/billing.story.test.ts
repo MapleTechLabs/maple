@@ -274,7 +274,9 @@ describe("Billing tab", () => {
 				s.send(Msg.ClickedConfirmUnlink()).expectExact(UnlinkBillingOrg)
 				expect(argsOf(s)).toEqual({ orgId: "org_parity", isSelf: true })
 				s.resolve(UnlinkBillingOrg, Msg.Unlinked({ isSelf: true })).expectExact(RefreshCustomer)
-				expect(argsOf(s)).toMatchObject({ toast: { title: "This org now has its own billing" } })
+				expect(argsOf(s)).toMatchObject({
+					toast: { title: "This organization now has its own billing" },
+				})
 				s.resolve(RefreshCustomer, Component.noop)
 				expect(s.model.isUnlinkOpen).toBe(false)
 			}),

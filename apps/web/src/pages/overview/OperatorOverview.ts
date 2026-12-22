@@ -628,6 +628,7 @@ const HeaderActions = (
 	})
 	return EnvironmentSwitcher(h, {
 		id: "overview-environment",
+		ariaLabel: "Environment",
 		value: selectedEnvironment(facetsState),
 		entries: environmentItems(facetsState),
 		onPick: (value) => OverviewMessage.PickedEnvironment({ value }),
@@ -706,6 +707,7 @@ const ServicesBody = (
 		isNeverReceived: presence.status === "absent",
 		sort,
 		rows,
+		onRetry: OverviewMessage.ClickedReload(),
 	})
 }
 

@@ -254,7 +254,7 @@ const view: Impl["view"] = (h, model) => {
 		return DashboardPage(h, header, [
 			ResourceNotFound(h, {
 				title: "Detection not found",
-				description: "It may have been deleted. The list shows the ones the org has now.",
+				description: "It may have been deleted. The list shows the ones the organization has now.",
 				back: BACK,
 			}),
 		])

@@ -32,7 +32,7 @@ const box = <M>(h: Html.H<M>, label: string, hue: number, onCollapse: M) =>
 			}).children(
 				Typography(h, { truncate: true }).children(label),
 				Pressable(h, {
-					className: "shrink-0 opacity-60 transition-opacity hover:opacity-100 active:opacity-100",
+					className: "shrink-0 opacity-60 hover:opacity-100 active:opacity-100",
 				})
 					.attr("title", `Collapse ${label} into one node`)
 					.on("click", onCollapse)

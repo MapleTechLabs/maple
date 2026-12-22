@@ -122,7 +122,6 @@ export const spark = (
 						color: resolveColor(ctx.theme, color),
 						className: "h-full w-full",
 						revision: 0,
-						animatesEntrance: false,
 						curve: "monotone",
 						fillOpacity: [0.35, 0],
 						onMessage: (message) => Msg.GotSparklineMessage({ chartId: slotId, message }),
@@ -156,7 +155,15 @@ export const volumeCell = (
 ) =>
 	HStack(h, VOLUME_CELL).children(
 		h.span
-			.class(cn(VOLUME_NUMBER_SLOT, "text-right text-xs tabular-nums text-foreground-soft"))
+			.class(
+				typographyClass({
+					size: "xs",
+					tone: "soft",
+					numeric: true,
+					align: "right",
+					className: VOLUME_NUMBER_SLOT,
+				}),
+			)
 			.children(formatVolume(value)),
 		spark(h, ctx, slotId, values, color),
 	)

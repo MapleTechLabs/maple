@@ -5,7 +5,7 @@ import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "effect/ui/html"
 import { Checkbox } from "@maple/views/kit/Checkbox"
-import { LaneLink } from "@maple/views/kit/LaneLink"
+import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { ContextMenu } from "@maple/views/kit/ContextMenu"
 import { type ContextMenuEntry, ContextMenuView } from "@maple/views/kit/ContextMenuView"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -13,7 +13,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Timestamp } from "@maple/views/kit/Timestamp"
-import { TruncatedText } from "@maple/views/kit/TruncatedText"
+import { ROW_LINK_LIFT, RowLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { formatExactCount } from "@maple/views/lib/locale"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -131,8 +131,8 @@ export type RowState = Readonly<{
 	canTriage: boolean
 }>
 
-/** The row link: the picker's anchor while its lane is hidden. */
-export const rowSelector = (id: string): string => `a[data-issue-id="${id}"]`
+/** The row: the picker's anchor while its lane is hidden. */
+export const rowSelector = (id: string): string => `[data-issue-id="${id}"]`
 
 /** What each top-level menu entry does, in entry order. */
 export type RowAction =
@@ -257,7 +257,6 @@ const SeverityLane = (h: H, signal: ErrorSignal, state: RowState) =>
 		: SeverityPickerTrigger(h, signal.severity, { isOpen: false }).on(
 				"click",
 				HubMessage.ClickedPickerTrigger({ id: signal.id, kind: "severity" }),
-				{ preventDefault: "always" },
 			)
 
 const StateLane = (h: H, signal: ErrorSignal, state: RowState) => {
@@ -283,7 +282,6 @@ const StateLane = (h: H, signal: ErrorSignal, state: RowState) => {
 		: StatePickerTrigger(h, current, { isOpen: false }).on(
 				"click",
 				HubMessage.ClickedPickerTrigger({ id: signal.id, kind: "state" }),
-				{ preventDefault: "always" },
 			)
 }
 
@@ -298,6 +296,12 @@ const RowCheckbox = (h: H, signal: ErrorSignal, state: RowState) =>
 		className: "pointer-events-none",
 	})
 
+/** "12 in the last 24 hours, surging · 340 all time". */
+const volumeTitle = (signal: ErrorSignal, isSurging: boolean): string =>
+	signal.windowCount === null
+		? `None in the last 24 hours · ${formatExactCount(signal.totalCount)} all time`
+		: `${formatExactCount(signal.windowCount)} in the last 24 hours${isSurging ? ", surging" : ""} · ${formatExactCount(signal.totalCount)} all time`
+
 const VolumeLane = (
 	h: H,
 	signal: ErrorSignal,
@@ -307,22 +311,14 @@ const VolumeLane = (
 ) =>
 	h.span.class(LANE.volume).children(
 		h.span.class(LANE.spark).children(h.lazy(SignalSpark, dense, signal, isSurging, label)),
-		h.span
-			.attrs({
-				class: cn(LANE.count, typographyClass({ size: "xs", numeric: true })),
-				title:
-					signal.windowCount === null
-						? `None in the last 24 hours · ${formatExactCount(signal.totalCount)} all time`
-						: `${formatExactCount(signal.windowCount)} in the last 24 hours${isSurging ? ", surging" : ""} · ${formatExactCount(signal.totalCount)} all time`,
-			})
-			.children(
-				signal.windowCount === null
-					? Typography(h, { tone: "faint" }).children(EMPTY_VALUE)
-					: Typography(h, {
-							weight: isSurging ? "medium" : undefined,
-							tone: isSurging ? "error" : "muted",
-						}).children(formatNumber(signal.windowCount)),
-			),
+		h.span.class(cn(LANE.count, typographyClass({ size: "xs", numeric: true }))).children(
+			signal.windowCount === null
+				? Typography(h, { tone: "faint" }).children(EMPTY_VALUE)
+				: Typography(h, {
+						weight: isSurging ? "medium" : undefined,
+						tone: isSurging ? "error" : "muted",
+					}).children(formatNumber(signal.windowCount)),
+		),
 	)
 
 /** Status and severity, each only once somebody set it or its picker is open, then the service. */
@@ -332,14 +328,23 @@ const SecondLineLead = (h: H, signal: ErrorSignal, state: RowState) => {
 	const isSeverityShown = signal.severity !== null || state.picker === "severity"
 	return [
 		isStateShown
-			? HStack(h, { as: "span", gap: "0", align: "center", className: "shrink-0" }).children(
+			? HStack(h, {
+					as: "span",
+					gap: "0",
+					align: "center",
+					className: cn("shrink-0", state.canTriage && ROW_LINK_LIFT),
+				}).children(
 					state.canTriage
 						? StateLane(h, signal, state)
 						: StateReadout(h, signal.issue.workflowState),
 				)
 			: null,
 		isSeverityShown
-			? HStack(h, { as: "span", justify: "center", className: "-mx-1 size-6 shrink-0" }).children(
+			? HStack(h, {
+					as: "span",
+					justify: "center",
+					className: cn("-mx-1 size-6 shrink-0", state.canTriage && ROW_LINK_LIFT),
+				}).children(
 					state.canTriage ? SeverityLane(h, signal, state) : SeverityReadout(h, signal.severity),
 				)
 			: null,
@@ -354,48 +359,58 @@ const SecondLineLead = (h: H, signal: ErrorSignal, state: RowState) => {
 	]
 }
 
-/** The row is the link; the checkbox and pickers sit inside it, the context menu around it. */
+/** The title's link covers the row; the checkbox, pickers and activity sit above it as siblings. */
 export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 	const href = hrefOf(AppRoute.ErrorIssue({ issueId: signal.id, search: {} }))
 	const { dense, isSurging, label } = sparkOf(signal, state.sparkWindow)
 	const { title, detail } = headlineOf(signal)
-	const link = LaneLink(h, {
-		href,
+	const row = SelectableRow(h, {
 		isSelected: state.isSelected,
+		isFocused: state.isFocused,
 		className: cn(
 			ROW_SHELL,
 			"h-12 text-sm",
 			"hover:bg-surface-sunken active:bg-surface-sunken data-focused:bg-surface-sunken",
 			"data-selected:bg-primary-a2 data-selected:hover:bg-primary-a3 data-selected:active:bg-primary-a3",
-			"focus-visible:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 		),
 	})
 		.attrs({
-			"data-focused": state.isFocused ? "true" : undefined,
 			"data-issue-id": signal.id,
 			"data-selected": state.isSelected ? "true" : undefined,
 		})
 		.children(
 			// Selection only feeds the bulk bar, so an analyst has none.
 			state.canTriage && state.isSelecting
-				? HStack(h, { as: "span", justify: "center", className: cn(LANE.select, "self-stretch") })
+				? HStack(h, {
+						as: "span",
+						justify: "center",
+						className: cn(LANE.select, ROW_LINK_LIFT, "self-stretch"),
+					})
 						.attrs({ "data-row-select": signal.id, role: "presentation" })
 						.children(RowCheckbox(h, signal, state))
 				: null,
 			// Title over details: every row's text starts on the same two lines, whatever their lengths.
 			VStack(h, { as: "span", gap: "0", className: LANE.identity }).children(
-				TruncatedText(
-					h,
-					{
-						// The tooltip keeps what the row leaves out: the whole message, the full type.
-						text: Arr.join(
-							Arr.filter([signal.issue.exceptionType, signal.detail], (part) => part !== ""),
+				RowLink(h, {
+					href,
+					className: cn(
+						"block truncate",
+						typographyClass({ weight: "medium", tone: "foreground" }),
+					),
+				})
+					// It covers the row, so its tooltip carries what the row leaves out: the full type,
+					// the whole message and the exact counts.
+					.attr(
+						"title",
+						Arr.join(
+							Arr.filter(
+								[signal.issue.exceptionType, signal.detail, volumeTitle(signal, isSurging)],
+								(part) => part !== "",
+							),
 							"\n",
 						),
-						className: typographyClass({ weight: "medium", tone: "foreground" }),
-					},
-					[title],
-				),
+					)
+					.children(title),
 				HStack(h, { as: "span", gap: "2", align: "center", className: "h-5 min-w-0" }).children(
 					...SecondLineLead(h, signal, state),
 					detail
@@ -405,13 +420,11 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 								size: "xs",
 								tone: "subtle",
 								className: "line-clamp-1 min-w-0 flex-auto break-all @xl/page:flex-1",
-							})
-								.attr("title", detail)
-								.children(detail)
+							}).children(detail)
 						: null,
 					// An untouched row keeps its whole second line.
 					hasActivity(signal)
-						? SignalActivity(h, signal, LANE.activity, (id) =>
+						? SignalActivity(h, signal, cn(LANE.activity, ROW_LINK_LIFT), (id) =>
 								HubMessage.ClickedInvestigation({ id }),
 							)
 						: null,
@@ -423,7 +436,13 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 				timeZone: state.timeZone,
 				nowMs: state.nowMs,
 				label: formatLastSeen(signal.lastSeenAt, state.timeZone, state.nowMs),
-				className: cn(LANE.lastSeen, "text-right text-xs tabular-nums text-muted-foreground"),
+				className: typographyClass({
+					size: "xs",
+					tone: "muted",
+					numeric: true,
+					align: "right",
+					className: LANE.lastSeen,
+				}),
 			}),
 		)
 	return ContextMenu(h, {
@@ -434,7 +453,7 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 			ContextMenuView(h, menu, {
 				entries: rowMenuEntries(h, signal.issue, state),
 				triggerClassName: "select-none",
-				triggerContent: [link],
+				triggerContent: [row],
 				className: "w-56 p-1",
 			}),
 	})

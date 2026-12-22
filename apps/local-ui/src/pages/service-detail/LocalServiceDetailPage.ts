@@ -116,6 +116,7 @@ const Loaded = (
 									onRetry: LocalServiceDetailMessage.ClickedRetry({ slot: "timeseries" }),
 								})
 							: SeriesChart(h, {
+									ariaLabel: "Throughput by operation",
 									chartId: "operations-throughput",
 									points: Option.getOrElse(AsyncResult.value(queries.timeseries), () => []),
 									window: chartOf(window, queries.overview),

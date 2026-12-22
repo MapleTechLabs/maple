@@ -59,7 +59,7 @@ const LOCKFILE_FALLBACK = {
 	parsed: "",
 	unsupported: "This lockfile format is not supported yet.",
 	too_large: "Too large to scan.",
-	failed: "Could not be read.",
+	failed: "Couldn't be read.",
 	skipped: "Past the lockfiles a scan reads.",
 } satisfies Record<DependencyLockfileStatus, string>
 

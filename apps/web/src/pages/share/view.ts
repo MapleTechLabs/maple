@@ -152,6 +152,7 @@ const SharedTile = (h: H, inputs: BoardInputs, widget: ShareWidget) =>
 		onEmit: {
 			Measured: ({ maxDataPoints }) =>
 				ShareMessage.MeasuredTile({ widgetId: widget.id, maxDataPoints }),
+			RequestedReload: () => ShareMessage.ClickedReload(),
 		},
 	})
 

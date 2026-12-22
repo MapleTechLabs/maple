@@ -46,7 +46,7 @@ export const PLANETSCALE_SUMMARY: ProviderSummary<V2PlanetScaleIntegration> = {
 			(status): IntegrationOverview => {
 				if (!status.connected) return scrapeOverview(statuses, "planetscale")
 				const issue = status.pending_org_selection
-					? "Finish org selection"
+					? "Finish organization selection"
 					: metricsLastError(status) !== null
 						? metricsAuthOf(status) === "api"
 							? "Metrics polling failing"

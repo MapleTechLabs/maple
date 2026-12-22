@@ -6,6 +6,7 @@ import { InfoHint } from "@maple/views/kit/InfoHint"
 import { MiniBars } from "@maple/views/kit/MiniBars"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { StatFigure } from "@maple/views/kit/StatFigure"
+import { titledByText } from "@maple/views/kit/Typography"
 import { rowSelectedClass } from "@maple/views/kit/list-row.styles"
 import { Array as Arr } from "effect"
 import { SPARK_COLOR, VALUE_TONE } from "./severity-tokens"
@@ -14,11 +15,17 @@ import { SPARK_COLOR, VALUE_TONE } from "./severity-tokens"
 
 export type StatRailColumns = 2 | 3 | 4 | 5
 
+// Two across, the rules stop at the frame: none on the right column or under the last row.
+const TWO_ACROSS_LG =
+	"@max-lg/rail:[&>*:nth-child(even)]:border-e-0 @max-lg/rail:[&>*:nth-last-child(-n+2):nth-child(odd)]:border-b-0"
+const TWO_ACROSS_2XL =
+	"@max-2xl/rail:[&>*:nth-child(even)]:border-e-0 @max-2xl/rail:[&>*:nth-last-child(-n+2):nth-child(odd)]:border-b-0"
+
 const COLUMNS_CLASS = new Map<StatRailColumns, string>([
-	[2, "md:grid-cols-2"],
-	[3, "md:grid-cols-3"],
-	[4, "md:grid-cols-4"],
-	[5, "md:grid-cols-5"],
+	[2, "divide-y-0"],
+	[3, cn("@lg/rail:grid-cols-3 @lg/rail:divide-y-0", TWO_ACROSS_LG)],
+	[4, cn("@2xl/rail:grid-cols-4 @2xl/rail:divide-y-0", TWO_ACROSS_2XL)],
+	[5, cn("@2xl/rail:grid-cols-5 @2xl/rail:divide-y-0", TWO_ACROSS_2XL)],
 ])
 
 export type StatRailOptions = Readonly<{
@@ -31,18 +38,23 @@ export type StatRailOptions = Readonly<{
 	isOnPageGutter?: boolean | undefined
 }>
 
-/** The rail's grid; the tiles are its children. */
+/**
+ * The rail's grid; the tiles are its children. Two across until the rail itself has room, so a
+ * caller's own columns key on `@…/rail` too.
+ */
 export const StatRail = <M>(h: Html.H<M>, options: StatRailOptions = {}) =>
-	h.div.attrs({
-		"aria-busy": options.isBusy === true ? "true" : undefined,
-		class: cn(
-			"grid grid-cols-2 divide-x divide-y divide-border md:divide-y-0",
-			options.isFlush === true ? "border-b border-border" : "rounded-md border bg-card",
-			COLUMNS_CLASS.get(options.columns ?? 4),
-			options.isOnPageGutter === true && "[&>*]:px-(--page-gutter)",
-			options.className,
-		),
-	})
+	h.div
+		.attrs({
+			"aria-busy": options.isBusy === true ? "true" : undefined,
+			class: cn(
+				"grid grid-cols-2 divide-x divide-y divide-border",
+				options.isFlush === true ? "border-b border-border" : "rounded-md border bg-card",
+				COLUMNS_CLASS.get(options.columns ?? 4),
+				options.isOnPageGutter === true && "[&>*]:px-(--page-gutter)",
+				options.className,
+			),
+		})
+		.forward((grid) => h.div.class("@container/rail w-full min-w-0").children(grid))
 
 type Content<M> = View.Content<M> | string
 
@@ -108,7 +120,7 @@ const TileBody = <M>(h: Html.H<M>, options: StatRailItemOptions<M>) => {
 				className: "min-w-0 flex-wrap",
 				valueClassName: cn(
 					VALUE_TONE[options.tone ?? "neutral"],
-					!isSmall && "max-sm:text-xl",
+					!isSmall && "max-sm:text-xl @max-[10.5rem]/stat:text-xl",
 					options.valueClassName,
 				),
 			}),
@@ -123,7 +135,10 @@ const TileBody = <M>(h: Html.H<M>, options: StatRailItemOptions<M>) => {
 		),
 		options.subline !== undefined &&
 			options.subline !== "" &&
-			h.div.class("mt-2 truncate text-2xs text-muted-foreground").children(options.subline),
+			h.div
+				.class("mt-2 truncate text-2xs text-muted-foreground")
+				.forward(titledByText)
+				.children(options.subline),
 	]
 }
 

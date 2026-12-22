@@ -147,7 +147,7 @@ it("install modal", async () => {
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(InstallModal, MODAL_PROPS)
 				s.loadFailed("key", toLoadFailure(new Error("Forbidden")))
-				s.expect(Locator.text("couldn't load your org's ingest key")).toHaveCount(1)
+				s.expect(Locator.text("couldn't load your organization's ingest key")).toHaveCount(1)
 			}),
 		),
 	).resolves.toBeUndefined()

@@ -74,7 +74,7 @@ const ROW_CHIP_LIMIT = 2
 const ROW_CLASS =
 	"hover:bg-surface-sunken active:bg-surface-sunken data-[expanded]:bg-surface-sunken data-[focused]:bg-surface-strong data-[focused]:ring-1 data-[focused]:ring-ring data-[focused]:ring-inset focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
 const EXPAND_BUTTON_CLASS =
-	"relative -mr-1.5 pointer-coarse:mr-1.5 shrink-0 flex h-4 items-center justify-center w-4 text-foreground-faint after:absolute after:-inset-1.5 pointer-coarse:after:inset-auto pointer-coarse:after:top-1/2 pointer-coarse:after:-left-3 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 group-hover/row:text-muted-foreground hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:text-foreground"
+	"relative -mr-1.5 pointer-coarse:mr-1.5 shrink-0 flex h-4 items-center justify-center w-4 text-foreground-faint after:absolute after:-inset-1.5 pointer-coarse:after:inset-auto pointer-coarse:after:top-1/2 pointer-coarse:after:-left-3 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 group-hover/row:text-muted-foreground hover:text-foreground active:text-foreground cursor-pointer rounded-sm outline-none focus-visible:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
 const ROW_ACTION_CLASS =
 	"relative inline-flex size-5 items-center justify-center rounded-sm text-3xs text-muted-foreground after:absolute after:-inset-1 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 const ACTIONS_CLASS =
@@ -142,7 +142,7 @@ const ChipButton = <M>(h: Html.H<M>, events: RowEvents<M>, index: number, chip: 
 				.attr("class", cn("min-w-[3ch] shrink-[4] truncate", CHIP_KEY_TONE_CLASSES[chip.tone]))
 				.children(chip.displayKey),
 			h.span.attr("class", "shrink-0 opacity-40").children(":"),
-			h.span.attr("class", "min-w-[6ch] max-w-[18ch] truncate").children(chip.displayValue),
+			h.span.attr("class", "min-w-[6ch] max-w-[18ch] truncate font-medium").children(chip.displayValue),
 		)
 
 /** The hover actions, overlaid on the message's tail so they take no width and never cover a chip. */

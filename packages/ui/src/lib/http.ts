@@ -246,7 +246,7 @@ export function getHttpInfo({ spanName, spanAttributes, spanKind }: HttpSpanInpu
 
 /**
  * Raw hex per HTTP method for badge fills under white labels (each clears 4.5:1).
- * Badges and the mobile app derive from these; chart lines use `HTTP_METHOD_SERIES_HEX`.
+ * Badges and the mobile app derive from these; chart lines use `HTTP_METHOD_SERIES_COLORS`.
  */
 export const HTTP_METHOD_HEX: Record<string, string> = {
 	GET: "#096ACB",
@@ -258,15 +258,18 @@ export const HTTP_METHOD_HEX: Record<string, string> = {
 	OPTIONS: "#5A5248",
 } satisfies Record<string, string>
 
-/** The same hues, brighter, for chart series: they must clear 3:1 on the dark canvas too. */
-export const HTTP_METHOD_SERIES_HEX: Record<string, string> = {
-	GET: "#4A9EFF",
-	POST: "#E8872B",
-	PUT: "#4AA865",
-	PATCH: "#8A7F72",
-	DELETE: "#E85D4A",
-	HEAD: "#8A7F72",
-	OPTIONS: "#5A5248",
+/**
+ * The same hues for chart series, each 3:1 or better on the canvas of both themes. POST has no
+ * token: a burnt orange, off the primary amber, that reads on white and on a dark card.
+ */
+export const HTTP_METHOD_SERIES_COLORS: Record<string, string> = {
+	GET: "var(--chart-p50)",
+	POST: "oklch(0.6 0.158 50)",
+	PUT: "var(--severity-info)",
+	PATCH: "var(--severity-trace)",
+	DELETE: "var(--severity-error)",
+	HEAD: "var(--severity-trace)",
+	OPTIONS: "var(--muted-foreground)",
 } satisfies Record<string, string>
 
 // The `--color-http-*` tokens in tokens.css carry the HTTP_METHOD_HEX values (`check:tokens` keeps

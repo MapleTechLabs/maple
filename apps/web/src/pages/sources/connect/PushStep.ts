@@ -7,6 +7,7 @@ import { isPublicSourcePlatform, isPushSourcePlatform, type SourcePlatform } fro
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
 import { CopyableField } from "@maple/views/kit/CopyableField"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Field, FieldInput, FieldLabel } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
@@ -58,14 +59,8 @@ const Advanced = (h: H, model: ConnectModel) =>
 			onToggle: Msg.ToggledAdvanced(),
 			panelId: ADVANCED_PANEL_ID,
 			triggerClassName:
-				"text-muted-foreground hover:text-foreground active:text-foreground group flex items-center gap-1.5 text-sm",
-			trigger: [
-				Icon(h, "ChevronRightIcon", {
-					size: 14,
-					className: "transition-transform group-data-[panel-open]:rotate-90",
-				}),
-				"Advanced",
-			],
+				"text-muted-foreground hover:text-foreground active:text-foreground flex items-center gap-1.5 text-sm",
+			trigger: [DisclosureChevron(h, { isOpen: model.isAdvancedOpen, size: 14 }), "Advanced"],
 		},
 		[
 			h.div.class("mt-4 border-t border-border pt-4").children(

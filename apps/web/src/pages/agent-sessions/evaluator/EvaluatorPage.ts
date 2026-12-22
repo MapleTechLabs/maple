@@ -142,7 +142,7 @@ export const EvaluatorPageNoDeps = EvaluatorDef.make({
 		const isWaiting = isRefreshing(detail)
 		const loaded = (data: EvaluatorDetail) =>
 			data.summary === undefined || window === null
-				? VStack(h, { className: "px-6 py-16" }).children(
+				? VStack(h, { className: "px-(--page-gutter) py-16" }).children(
 						EvalsEmptyState(h, "No scores from this evaluator in this window"),
 					)
 				: VStack(h, { className: "pb-6" }).children(

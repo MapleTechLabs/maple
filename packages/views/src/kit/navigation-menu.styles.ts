@@ -1,5 +1,6 @@
-import { anchoredPopupResizeMotion } from "./overlay/motion"
+import { anchoredPopupMotion } from "./overlay/motion"
 import { variants } from "@maple/ui/lib/variants"
+import { popupSurfaceStyles } from "./popup-surface.styles"
 
 export const navigationMenuTriggerStyle = variants(
 	"bg-background hover:bg-accent active:bg-accent focus-visible:bg-accent data-open:hover:bg-accent data-open:active:bg-accent data-open:focus-visible:bg-accent data-open:bg-surface-sunken data-popup-open:bg-surface-sunken data-popup-open:hover:bg-accent data-popup-open:active:bg-accent rounded-lg px-2.5 py-1.5 text-base font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:opacity-64 group/navigation-menu-trigger inline-flex h-9 w-max items-center justify-center disabled:pointer-events-none outline-none sm:h-8 sm:text-ui",
@@ -23,7 +24,7 @@ export const navigationMenuContentStyles =
 export const navigationMenuPositionerStyles =
 	"isolate z-55 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom] duration-200 ease-out data-instant:transition-none data-[side=bottom]:before:-top-2.5 data-[side=bottom]:before:right-0 data-[side=bottom]:before:left-0"
 
-export const navigationMenuPopupStyles = `${anchoredPopupResizeMotion} relative h-(--popup-height) w-(--popup-width) rounded-xl border bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-popup outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-xl-inset before:shadow-control`
+export const navigationMenuPopupStyles = `${anchoredPopupMotion} ${popupSurfaceStyles} relative h-(--popup-height) w-(--popup-width) rounded-xl before:rounded-xl-inset outline-none`
 
 export const navigationMenuViewportStyles = "relative size-full overflow-hidden"
 

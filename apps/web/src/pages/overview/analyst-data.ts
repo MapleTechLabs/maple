@@ -188,9 +188,9 @@ const incidentsLine = (part: Part<IncidentsSummary>): string => {
 const uptimeLine = (part: Part<UptimeSummary>): string => {
 	if (part._tag !== "Ready") return "Couldn't check uptime"
 	const { total, passing, isSetUp } = part.value
-	if (!isSetUp) return "No uptime checks"
-	if (total === 0) return "No uptime checks running"
-	return `${passing} of ${total} uptime ${pluralize(total, "check")} passing`
+	if (!isSetUp) return "No monitors"
+	if (total === 0) return "No monitors running"
+	return `${passing} of ${total} ${pluralize(total, "monitor")} passing`
 }
 
 const slosLine = (part: Part<SlosSummary>): string => {
@@ -264,7 +264,7 @@ export const verdictOf = (model: AnalystData): Verdict => {
 				_tag: "Ready",
 				tone: "neutral",
 				sentence: "Nothing is monitored yet.",
-				support: ["An engineer on your team can set up alert rules, uptime checks and SLOs."],
+				support: ["An engineer on your team can set up alert rules, uptime monitors and SLOs."],
 			}
 }
 

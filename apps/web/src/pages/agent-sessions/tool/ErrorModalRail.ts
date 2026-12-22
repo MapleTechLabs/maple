@@ -313,7 +313,13 @@ export const railView = (
 		)
 		.children(
 			failure !== undefined
-				? [ErrorState(h, { failure, title: "Couldn't load this error's details" })]
+				? [
+						ErrorState(h, {
+							failure,
+							title: "Couldn't load this error's details",
+							onRetry: Message.ClickedReload(),
+						}),
+					]
 				: [
 						...(detail.variants.length > 1
 							? [variantsSection(h, detail, inputs.group.variants, differences, inputs.variant)]

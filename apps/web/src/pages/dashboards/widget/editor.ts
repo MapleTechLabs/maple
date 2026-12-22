@@ -96,9 +96,7 @@ export const viewOf = (
 export const editorView = (h: EditorH, v: EditorView) =>
 	// Below `md` the rail stacks under the editor and the page scrolls; from `md` each pane scrolls.
 	h.div
-		.class(
-			"animate-in fade-in slide-in-from-bottom-2 duration-200 flex flex-col md:flex-row md:flex-1 md:min-h-0 -m-4",
-		)
+		.class("flex flex-col md:flex-row md:flex-1 md:min-h-0 -m-4")
 		.children(
 			h.div
 				.class("min-w-0 md:flex-1 md:overflow-y-auto")

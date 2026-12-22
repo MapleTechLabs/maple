@@ -15,8 +15,7 @@ import { platformSource } from "../../../root/shell/source-link"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { DetailTitle } from "../../../kit/DetailHeader"
-import { HeroFieldChip } from "../../../kit/InfraIntegrationParts"
+import { HeroFieldChip, TabStripLoading } from "../../../kit/InfraIntegrationParts"
 import { ViewTabStrip } from "../../../kit/InfraListParts"
 import {
 	ReadAwsFleet,
@@ -97,9 +96,12 @@ export const AwsListPageNoDeps = AwsListDef.make({
 		const accounts = status?.connections.length ?? 0
 		const active = activeKind(search, fleet)
 		// The kind tabs, once the status and the fleet have both read.
+		const isReading = AsyncResult.isInitial(h.queries.status) || AsyncResult.isInitial(h.queries.fleet)
 		const tabs =
 			status === null || fleet === null || active === undefined
-				? undefined
+				? isReading && !AsyncResult.isFailure(h.queries.status)
+					? TabStripLoading(h)
+					: undefined
 				: ViewTabStrip(
 						h,
 						"AWS resource kinds",
@@ -114,20 +116,16 @@ export const AwsListPageNoDeps = AwsListDef.make({
 			h,
 			{
 				gap: "lg",
-				titleContent: DetailTitle(h, {
-					title: ["AWS"],
-					description: [Description(h, status)],
-					trailing:
-						accounts === 0
-							? []
-							: [
-									HeroFieldChip(h, {
-										label: pluralize(accounts, "account"),
-										value: accounts.toLocaleString(),
-										isValueFirst: true,
-									}),
-								],
-				}),
+				title: "AWS",
+				titleAdornment:
+					accounts === 0
+						? undefined
+						: HeroFieldChip(h, {
+								label: pluralize(accounts, "account"),
+								value: accounts.toLocaleString(),
+								isValueFirst: true,
+							}),
+				description: Description(h, status),
 				tabs,
 				actions: HStack(h, { gap: "2", wrap: true }).children(
 					LinkButton(h, { size: "sm", variant: "outline", href: MANAGE_HREF }, [

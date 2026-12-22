@@ -141,7 +141,7 @@ const sidebar = Locator.attr("data-slot", "sidebar")
 const toggle = HtmlLocator.role("button", { name: "Toggle sidebar" })
 
 describe("native shell: sidebar collapse", () => {
-	it("the trigger folds the rail to icons and saves the cookie; ⌘B snaps it", () =>
+	it("the trigger folds the rail to icons and saves the cookie; ⌘B folds it too", () =>
 		expectShell(signedIn(HOME), (s) => {
 			const seen = { count: 0 }
 			s.expect(sidebar).toHaveAttribute("data-state", "expanded")
@@ -149,13 +149,11 @@ describe("native shell: sidebar collapse", () => {
 			expect(ranSince(s, seen)).toEqual(["SaveSidebarState"])
 			s.expect(sidebar).toHaveAttribute("data-state", "collapsed")
 			s.expect(sidebar).toHaveAttribute("data-collapsible", "icon")
-			s.expect(sidebar).toHaveAttribute("data-instant", false)
 			s.expect(HtmlLocator.role("button", { name: "Explore" })).toHaveAttribute("aria-haspopup", "menu")
 			s.click(toggle).expectMount(MeasureSidebarOverflow())
 			s.expect(sidebar).toHaveAttribute("data-state", "expanded")
 			send(s, ShellMessage.PressedSidebarShortcut()).expectMount(MeasureSidebarOverflow())
 			s.expect(sidebar).toHaveAttribute("data-state", "collapsed")
-			s.expect(sidebar).toHaveAttribute("data-instant", "")
 		}))
 })
 
@@ -234,6 +232,17 @@ describe("native shell: org switcher", () => {
 			s.expect(HtmlLocator.role("menuitem", { name: "shop" })).toExist()
 			s.click(HtmlLocator.role("menuitem", { name: "All namespaces" }))
 			s.expect(HtmlLocator.role("button", { name: "Self-hosted" })).toExist()
+		}))
+
+	it("Tab closes the menu and hands the focus back to its button", () =>
+		expectShell(signedIn(HOME), (s) => {
+			const seen = { count: 0 }
+			s.click(orgButton)
+			placed(s)
+			ranSince(s, seen)
+			s.keydown(menu, "Tab").expectDefaultPrevented()
+			expect(ranSince(s, seen)).toEqual(["FocusElement"])
+			s.expect(menu).toBeAbsent()
 		}))
 })
 

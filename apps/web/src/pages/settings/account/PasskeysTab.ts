@@ -272,7 +272,7 @@ const Loaded = (h: H, model: PasskeysModel, user: AccountUser, isSupported: bool
 			open: model.isRenameOpen,
 			onClose: Msg.ClosedRename(),
 			title: "Rename passkey",
-			description: 'Give it a name you will recognise, like "MacBook Touch ID".',
+			description: 'Give it a name you will recognize, like "MacBook Touch ID".',
 			onSubmit: Msg.SubmittedRename(),
 			submitLabel: "Save changes",
 			isPending: model.isBusy,

@@ -71,7 +71,7 @@ export const Forbidden = (h: H) =>
 	EmptyState(
 		h,
 		"LockIcon",
-		"Compliance is visible to org admins and engineers only",
+		"Compliance is visible to admins and engineers only",
 		"Controls list findings from every security source, so only admins and engineers can open them. Ask an admin of this organization for access.",
 	)
 

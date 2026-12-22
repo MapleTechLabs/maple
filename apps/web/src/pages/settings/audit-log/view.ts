@@ -271,12 +271,12 @@ const HeaderRow = (h: H) =>
 		.class("hidden items-center gap-3 px-4 py-2 @md:flex")
 		.attr("aria-hidden", "true")
 		.children(
-			Eyebrow(h, { variant: "mono", className: COL.time }, [h.span.class("w-3 shrink-0"), "Time"]),
-			Eyebrow(h, { variant: "mono", className: COL.actor }, ["Actor"]),
-			Eyebrow(h, { variant: "mono", className: COL.action }, ["Action"]),
-			Eyebrow(h, { variant: "mono", className: COL.resource }, ["Resource"]),
-			Eyebrow(h, { variant: "mono", className: COL.source }, ["Source"]),
-			Eyebrow(h, { variant: "mono", className: COL.outcome }, ["Outcome"]),
+			Eyebrow(h, { className: COL.time }, [h.span.class("w-3 shrink-0"), "Time"]),
+			Eyebrow(h, { className: COL.actor }, ["Actor"]),
+			Eyebrow(h, { className: COL.action }, ["Action"]),
+			Eyebrow(h, { className: COL.resource }, ["Resource"]),
+			Eyebrow(h, { className: COL.source }, ["Source"]),
+			Eyebrow(h, { className: COL.outcome }, ["Outcome"]),
 		)
 
 /** The rows with a heading wherever the day changes ("Today", "Yesterday", "Mon 2 Nov"). */

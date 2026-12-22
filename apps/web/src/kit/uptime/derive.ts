@@ -187,8 +187,8 @@ export const formatMs = (ms: number | null): string =>
 	ms === null
 		? "–"
 		: Num.round(ms, 0) >= 1000
-			? `${Num.divideUnsafe(ms, 1000).toFixed(2)} s`
-			: `${Num.round(ms, 0)} ms`
+			? `${Num.divideUnsafe(ms, 1000).toFixed(2)}s`
+			: `${Num.round(ms, 0)}ms`
 
 /** The status segments of the Uptime tab. */
 export type StatusFilter = "all" | "down" | "degraded" | "paused"

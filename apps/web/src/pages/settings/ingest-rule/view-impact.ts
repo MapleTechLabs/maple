@@ -1,6 +1,7 @@
 import type { V2IngestRule, V2IngestRuleStats } from "@maple/domain/http/v2"
 import { formatNumber, formatStorageBytes } from "@maple/ui/lib/format"
 import { SettingsSection } from "../../../kit/SettingsSection"
+import { StatRail, type StatRailColumns, StatRailItem } from "../../../kit/StatRail"
 import { Number as Num, Array as Arr, Option } from "effect"
 import {
 	bucketed,
@@ -26,7 +27,6 @@ import { MiniBars } from "@maple/views/kit/MiniBars"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { StatFigure } from "@maple/views/kit/StatFigure"
 import { Typography } from "@maple/views/kit/Typography"
 
 // The saved rule's impact: what the gateway counted it matching, dropping and redacting.
@@ -48,20 +48,8 @@ interface Tile {
 	readonly caption?: string
 }
 
-/** A figure on its own sunken tile: a readable label, the value, an optional caption. */
-const tile = (h: H, { label, value, unit, caption }: Tile, hero: boolean) =>
-	VStack(h, {
-		gap: "2",
-		className: hero
-			? "col-span-2 rounded-md border bg-surface-sunken p-4"
-			: "rounded-md border bg-surface-sunken p-4",
-	}).children(
-		Typography(h, { size: "ui", tone: "soft", weight: "medium" }).children(label),
-		StatFigure(h, { value, unit: unit ?? "", size: hero ? "lg" : "md" }),
-		caption === undefined
-			? []
-			: [Typography(h, { size: "ui", tone: "muted", numeric: true }).children(caption)],
-	)
+/** The rail's columns: the main figure and one to three beside it. */
+const railColumns = (count: number): StatRailColumns => (count >= 4 ? 4 : count === 3 ? 3 : 2)
 
 /** The rule's main effect, with how much of what it matched that is. */
 const heroTile = (effect: Effect, totals: RuleCounts, window: string): Tile =>
@@ -73,7 +61,7 @@ const heroTile = (effect: Effect, totals: RuleCounts, window: string): Tile =>
 				caption:
 					totals.dropped >= totals.matched
 						? "Every record it matched"
-						: `${percent(totals.dropped, totals.matched)} of the ${formatNumber(totals.matched)} records it matched`,
+						: `${percent(totals.dropped, totals.matched)} of ${formatNumber(totals.matched)} matched`,
 			}
 		: effect === "parse"
 			? {
@@ -86,7 +74,7 @@ const heroTile = (effect: Effect, totals: RuleCounts, window: string): Tile =>
 					label: `Redacted, ${window}`,
 					value: formatNumber(totals.redacted_values),
 					unit: "values",
-					caption: `In ${formatNumber(totals.matched)} records it matched`,
+					caption: `In ${formatNumber(totals.matched)} records`,
 				}
 
 /** Bytes, the busiest bar, and a second effect if the rule changed action in the window. */
@@ -152,7 +140,7 @@ const body = (h: H, v: V, rule: V2IngestRule, stats: V2IngestRuleStats) => {
 	const window = WINDOW_LABELS[v.model.impactWindow]
 	const effect = effectKind(rule.action, totals)
 	if (totals.matched === 0)
-		return VStack(h, { gap: "1", className: "px-4 pb-6" }).children(
+		return VStack(h, { gap: "1", className: "px-4 pt-4 pb-6" }).children(
 			Typography(h, { size: "sm", weight: "medium" }).children(`No records matched in the ${window}.`),
 			Typography(h, { size: "ui", tone: "muted" }).children(
 				rule.enabled
@@ -168,42 +156,45 @@ const body = (h: H, v: V, rule: V2IngestRule, stats: V2IngestRuleStats) => {
 		IMPACT_BAR_HOURS[v.model.impactWindow],
 	)
 	const peak = Arr.reduce(bars, 0, (max, value) => Num.ReducerMax.combine(max, value))
-	const side = sideTiles(effect, totals, peak, perBar)
-	return VStack(h, { gap: "6", className: "px-4 pb-4" }).children(
-		h.div
-			.class(
-				side.length > 1
-					? "grid grid-cols-2 gap-3 sm:grid-cols-4"
-					: "grid grid-cols-2 gap-3 sm:grid-cols-3",
-			)
-			.children(
-				tile(h, heroTile(effect, totals, window), true),
-				Arr.map(side, (entry) => tile(h, entry, false)),
-			),
-		VStack(h, { gap: "2" }).children(
-			h.div.class("border-b border-border").children(
-				MiniBars(h, {
-					values: bars,
-					floor: 3,
-					floorColor: "var(--input)",
-					gap: 1.2,
-					minHeight: 4,
-					className: "text-primary h-20 w-full",
-					label: `${rule.name}: ${EFFECT_UNITS[effect]} per ${perBar}`,
+	const tiles = [heroTile(effect, totals, window), ...sideTiles(effect, totals, peak, perBar)]
+	return [
+		StatRail(h, { isFlush: true, isOnPageGutter: true, columns: railColumns(tiles.length) }).children(
+			Arr.map(tiles, (tile) =>
+				StatRailItem(h, {
+					eyebrow: tile.label,
+					value: tile.value,
+					hint: tile.unit,
+					subline: tile.caption,
+					compact: true,
 				}),
 			),
-			HStack(h, { justify: "between" }).children(
-				Typography(h, { size: "xs", tone: "muted" }).children(
-					v.model.impactWindow === "24h" ? "24h ago" : "7d ago",
-				),
-				Typography(h, { size: "xs", tone: "muted" }).children(`Per ${perBar}, UTC`),
-				Typography(h, { size: "xs", tone: "muted" }).children("Now"),
-			),
 		),
-		totals.signals.length > 1
-			? [Separator(h, "horizontal", undefined), signalRows(h, rule, effect, totals)]
-			: [],
-	)
+		VStack(h, { gap: "6", className: "p-4" }).children(
+			VStack(h, { gap: "2" }).children(
+				h.div.class("border-b border-border").children(
+					MiniBars(h, {
+						values: bars,
+						floor: 3,
+						floorColor: "var(--input)",
+						gap: 1.2,
+						minHeight: 4,
+						className: "text-primary h-20 w-full",
+						label: `${rule.name}: ${EFFECT_UNITS[effect]} per ${perBar}`,
+					}),
+				),
+				HStack(h, { justify: "between" }).children(
+					Typography(h, { size: "xs", tone: "muted" }).children(
+						v.model.impactWindow === "24h" ? "24h ago" : "7d ago",
+					),
+					Typography(h, { size: "xs", tone: "muted" }).children(`Per ${perBar}, UTC`),
+					Typography(h, { size: "xs", tone: "muted" }).children("Now"),
+				),
+			),
+			totals.signals.length > 1
+				? [Separator(h, "horizontal", undefined), signalRows(h, rule, effect, totals)]
+				: [],
+		),
+	]
 }
 
 /** Shown above the editor for a saved rule; nothing while creating one. */
@@ -230,10 +221,10 @@ export const impactPanel = (h: H, v: V) => {
 				}),
 			},
 			[
-				VStack(h, { className: "pt-4" }).children(
+				VStack(h).children(
 					matchRead(v.queries.impact, {
 						onEmpty: () =>
-							VStack(h, { gap: "3", className: "px-4 pb-4" }).children(
+							VStack(h, { gap: "3", className: "p-4" }).children(
 								Skeleton(h, { className: "h-24 w-full" }),
 								Skeleton(h, { className: "h-20 w-full" }),
 							),

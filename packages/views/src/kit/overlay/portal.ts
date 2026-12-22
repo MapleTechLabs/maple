@@ -176,6 +176,28 @@ export const tabbables = (container: Element): ReadonlyArray<HTMLElement> =>
 	)
 
 /**
+ * Runs `onGuard` when focus reaches a guard at one of `popup`'s edges. The guards of a popup nested
+ * in it (a select in a dialog) sit inside `popup` and are that popup's own.
+ */
+export const focusEdgeGuards = (
+	container: Element,
+	popup: HTMLElement,
+	onGuard: (guard: HTMLElement) => void,
+): Effect.Effect<void, never, Scope.Scope> =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const onFocusIn = (event: Event) => {
+				const guard = event.target
+				if (!(guard instanceof HTMLElement) || !guard.hasAttribute("data-base-ui-focus-guard")) return
+				if (!popup.contains(guard)) onGuard(guard)
+			}
+			container.addEventListener("focusin", onFocusIn)
+			return onFocusIn
+		}),
+		(onFocusIn) => Effect.sync(() => container.removeEventListener("focusin", onFocusIn)),
+	).pipe(Effect.asVoid)
+
+/**
  * A modal popup's focus trap: focus reaching the guard before the popup wraps to its last
  * tabbable, the guard after it to its first.
  */
@@ -183,22 +205,12 @@ export const trapFocus = (
 	container: HTMLElement,
 	popup: HTMLElement,
 ): Effect.Effect<void, never, Scope.Scope> =>
-	Effect.acquireRelease(
-		Effect.sync(() => {
-			const onFocusIn = (event: FocusEvent) => {
-				const guard = event.target
-				if (!(guard instanceof HTMLElement) || !guard.hasAttribute("data-base-ui-focus-guard")) return
-				const inside = tabbables(popup)
-				const isBefore =
-					(guard.compareDocumentPosition(popup) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-				const target = isBefore ? inside[Num.decrement(inside.length)] : inside[0]
-				;(target ?? popup).focus({ preventScroll: true })
-			}
-			container.addEventListener("focusin", onFocusIn)
-			return onFocusIn
-		}),
-		(onFocusIn) => Effect.sync(() => container.removeEventListener("focusin", onFocusIn)),
-	).pipe(Effect.asVoid)
+	focusEdgeGuards(container, popup, (guard) => {
+		const inside = tabbables(popup)
+		const isBefore = (guard.compareDocumentPosition(popup) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+		const target = isBefore ? inside[Num.decrement(inside.length)] : inside[0]
+		;(target ?? popup).focus({ preventScroll: true })
+	})
 
 /**
  * `FloatingFocusManager`'s initial focus and return focus: the first tabbable (else the popup)

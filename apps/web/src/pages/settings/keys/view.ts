@@ -113,7 +113,7 @@ const Loading = (h: H, rows: number, rowClassName: string) =>
 /** Revoking a phone's key: what stops, and what can bring it back. */
 const RevokeDescription = (h: H, model: KeysTabModel) => {
 	if (model.revoking === null)
-		return "Any integrations using this key will stop working immediately. This action cannot be undone."
+		return "Any integrations using this key will stop working immediately. This cannot be undone."
 	const subject = [
 		Typography(h, { tone: "foreground", weight: "medium" }).children(model.revoking.name),
 		" (",
@@ -125,7 +125,7 @@ const RevokeDescription = (h: H, model: KeysTabModel) => {
 				...subject,
 				" stop refreshing on that phone immediately. The app mints a new key only while it stays signed in there.",
 			]
-		: [...subject, " will stop working immediately. This action cannot be undone."]
+		: [...subject, " will stop working immediately. This cannot be undone."]
 }
 
 /** The widget keys phones minted, revocable here when a phone is lost. */

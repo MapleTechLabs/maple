@@ -82,7 +82,7 @@ export const HeadlineStrip = (
 			hint: "Wall-clock time of every run added up",
 		},
 	]
-	return StatRail(h, { columns: 3, className: "xl:grid-cols-6" }).children(
+	return StatRail(h, { columns: 3, className: "@4xl/rail:grid-cols-6" }).children(
 		Arr.map(stats, (stat) =>
 			h.div
 				.key(stat.label)
@@ -127,6 +127,7 @@ export const ChartsRow = (h: H, model: CiModel, analytics: CodeReviewCiAnalytics
 					model: model.runsChart,
 					onMessage: onChart("runs"),
 					chartId: "code-review-ci-runs",
+					ariaLabel: "Runs by result",
 					data: runRows,
 					stacked: true,
 					className: "h-full w-full",
@@ -140,6 +141,7 @@ export const ChartsRow = (h: H, model: CiModel, analytics: CodeReviewCiAnalytics
 					model: model.durationChart,
 					onMessage: onChart("duration"),
 					chartId: "code-review-ci-duration",
+					ariaLabel: "Run time",
 					mark: "line",
 					data: durationRows,
 					unit: "duration_ms",

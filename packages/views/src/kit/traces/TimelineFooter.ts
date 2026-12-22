@@ -1,7 +1,9 @@
 import type { Html } from "effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import { Button } from "../Button"
 import { Kbd } from "../Display"
+import { popupSurfaceStyles } from "../popup-surface.styles"
 import { Pressable } from "../Pressable"
 import { ServiceLabel } from "../ServiceLabel"
 import { HStack } from "../Stack"
@@ -82,7 +84,10 @@ export const TimelineShortcuts = <M>(h: Html.H<M>, onClose: M) =>
 		}).on("click", onClose),
 		h.div
 			.class(
-				"relative max-h-[80%] w-[420px] max-w-[90%] overflow-y-auto rounded-2xl border border-border bg-popover p-4 shadow-popup",
+				cn(
+					popupSurfaceStyles,
+					"relative max-h-[80%] w-[420px] max-w-[90%] overflow-y-auto overscroll-contain rounded-2xl p-4",
+				),
 			)
 			.children(
 				HStack(h, { align: "center", justify: "between", className: "mb-3" }).children(

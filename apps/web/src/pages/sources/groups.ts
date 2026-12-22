@@ -28,7 +28,7 @@ const groupOf = (source: V2Source): SourceGroup =>
 
 /** The line under a source's name: its platform, or what it collects when the name already says the platform. */
 export const sourceKindLine = (source: V2Source): string => {
-	if (source.is_default) return "Everything sent with an org ingest key"
+	if (source.is_default) return "Everything sent with an organization ingest key"
 	const meta = platformMeta(source.platform)
 	return Str.toLowerCase(source.name) === Str.toLowerCase(meta.label) ? meta.description : meta.label
 }

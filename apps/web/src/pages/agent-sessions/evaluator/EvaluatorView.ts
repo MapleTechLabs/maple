@@ -24,9 +24,9 @@ export const Section = <M>(
 	children: ReadonlyArray<View.Content<M>>,
 ) =>
 	h.section
-		.attrs({ "aria-label": label, class: "@container/panel min-w-0 px-6 pt-5" })
+		.attrs({ "aria-label": label, class: "@container/panel min-w-0 px-(--page-gutter) pt-5" })
 		.children(
-			HStack(h, { gap: "2.5", align: "baseline", className: "pb-3 font-mono" }).children(
+			HStack(h, { gap: "2.5", align: "baseline", className: "pb-3" }).children(
 				Typography(h, { size: "xs", tone: "foreground", weight: "medium" }).children(label),
 				count !== undefined &&
 					Typography(h, { size: "2xs", tone: "subtle", numeric: true }).children(
@@ -37,7 +37,7 @@ export const Section = <M>(
 		)
 
 export const SummaryRow = <M>(h: Html.H<M>, summary: AiEvaluatorSummary) =>
-	HStack(h, { gap: "8", wrap: true, className: "px-6 pt-5" }).children(
+	HStack(h, { gap: "8", wrap: true, className: "px-(--page-gutter) pt-5" }).children(
 		StatFigure(h, { label: "Scores", value: formatNumber(summary.scoreCount) }),
 		StatFigure(h, { label: "Pass rate", value: passRateLabel(summary) }),
 		StatFigure(h, { label: "Mean score", value: meanScoreLabel(summary) }),

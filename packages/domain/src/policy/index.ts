@@ -106,7 +106,7 @@ export const exceeds = (pinned: Grants, current: Grants): boolean =>
 /** Why a check failed, with the message every forbidden error carries. */
 export interface Denial {
 	readonly permission: Permission
-	/** "You need Manage alerts to manage alerts. Admin and Engineer have it." */
+	/** "This needs the Manage alerts permission. Admin and Engineer have it. Ask an admin for access." */
 	readonly message: string
 }
 
@@ -116,7 +116,6 @@ const sentenceList = (items: ReadonlyArray<string>): string =>
 		: `${Arr.join(items.slice(0, -1), ", ")} and ${items[Num.decrement(items.length)]}`
 
 export const denialFor = (permission: Permission): Denial => {
-	const { label, action } = permissions[permission]
 	const holders = Arr.map(
 		Arr.reverse(
 			Arr.filter(builtInRoles, (entry) => Arr.contains<Permission>(entry.permissions, permission)),
@@ -125,9 +124,9 @@ export const denialFor = (permission: Permission): Denial => {
 	)
 	const who =
 		holders.length === builtInRoles.length
-			? "Every built-in role has it."
-			: `${sentenceList(holders)} ${holders.length === 1 ? "has" : "have"} it.`
-	return { permission, message: `You need ${label} to ${action}. ${who}` }
+			? "Every built-in role has it, so ask an admin about yours."
+			: `${sentenceList(holders)} ${holders.length === 1 ? "has" : "have"} it. Ask an admin for access.`
+	return { permission, message: `This needs the ${permissions[permission].label} permission. ${who}` }
 }
 
 /**

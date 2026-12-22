@@ -76,7 +76,9 @@ const morePopover = <M>(
 							className: "font-medium hover:text-foreground active:text-foreground",
 						}).children("+", String(Num.subtract(services.length, 3)), " more"),
 					),
-					PopoverPortal(h, popover, { className: "w-64 p-3" }).children(allServices(h, services)),
+					PopoverPortal(h, popover, { className: "w-64", padding: "sm" }).children(
+						allServices(h, services),
+					),
 				),
 			),
 	})

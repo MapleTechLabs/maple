@@ -4,7 +4,7 @@ import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { Navigate } from "../../../app-requests"
+import { CloseRailSheet, Navigate } from "../../../app-requests"
 import { AccountPageMessage as Msg, makeAccountPage, ReadAccountClock } from "./AccountPage"
 import { accountFixtureProps, seededAccountTabs } from "./fixtures"
 import { NOW } from "./fixture-account"
@@ -23,9 +23,9 @@ describe("/account page", () => {
 					s.expectExact(ReadAccountClock)
 					s.resolve(ReadAccountClock, Msg.ReadClock({ nowMs: NOW + 1 }))
 					expect(s.model.nowMs).toBe(NOW + 1)
-					s.send(Msg.ClickedTab({ tab: "sessions" })).expectExact(Navigate)
+					s.send(Msg.ClickedTab({ tab: "sessions" })).expectExact(Navigate, CloseRailSheet)
 					expect(argsOf(s)).toEqual({ url: "/account?tab=sessions", isReplace: false })
-					s.resolve(Navigate, Component.noop)
+					s.resolve(Navigate, Component.noop).resolve(CloseRailSheet, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

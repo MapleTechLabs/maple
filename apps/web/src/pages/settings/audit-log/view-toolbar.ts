@@ -130,8 +130,9 @@ export const DateRange = (h: H, ctx: AuditCtx, range: AuditDateRange) => {
 						)
 						.attr("aria-label", `Date range: ${label}`),
 					PopoverPortal(h, popover, {
+						padding: custom === null ? "none" : "default",
 						// `w-max`, not `w-auto`: the positioner keeps the presets' width, and auto would stay inside it.
-						className: custom === null ? "w-48 p-0" : "w-max max-w-(--available-width) p-0",
+						className: custom === null ? "w-48" : "w-max max-w-(--available-width)",
 					}).children(
 						custom !== null
 							? CustomRange(h, {

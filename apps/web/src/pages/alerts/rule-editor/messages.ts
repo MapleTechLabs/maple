@@ -89,6 +89,8 @@ export const RuleEditorMessage = UiSchema.TaggedEnum({
 	GotChatConnect: { message: ChatConnect.Message },
 	AnsweredConnectors: { connectors: Schema.Array(V2ChatConnector) },
 	ReturnedToTab: {},
+	/** The org's escalation chains could not be read: read them again. */
+	ClickedRetryChains: {},
 	/** The org's alert flows could not be read: read them again. */
 	ClickedRetryRoutingFlows: {},
 	FailedLoadProviderLogo: { type: Schema.String },

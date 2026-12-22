@@ -22,11 +22,11 @@ export type SloStatus = V2SloStatus
 
 export type SloTier = SloBurnTier
 
-/** `1000` as "1 s", `250` as "250 ms": a latency threshold the way the form's ladder names it. */
+/** `1000` as "1s", `250` as "250ms": a latency threshold the way the form's ladder names it. */
 export const formatThreshold = (ms: number): string =>
-	ms < 1000 ? `${ms} ms` : `${Num.divideUnsafe(ms, 1000)} s`
+	ms < 1000 ? `${ms}ms` : `${Num.divideUnsafe(ms, 1000)}s`
 
-/** "Availability", or "Latency < 500 ms". */
+/** "Availability", or "Latency < 500ms". */
 export const sliLabel = (sli: V2SloSli): string =>
 	sli.type === "availability" ? "Availability" : `Latency < ${formatThreshold(sli.threshold_ms)}`
 
@@ -53,15 +53,15 @@ export const formatBudget = (budget: number): string => `${Num.round(Num.multipl
 /** "2.3x", the rate at which the window spends the budget. */
 export const formatBurn = (rate: number): string => `${rate < 10 ? rate.toFixed(1) : Num.round(rate, 0)}x`
 
-/** "12.4k" events: counts are sampling-weighted, so they are rounded. */
+/** "12.4K" events: counts are sampling-weighted, so they are rounded. */
 export const formatEvents = (count: number): string =>
 	count >= 1_000_000
 		? `${Number(Num.divideUnsafe(count, 1_000_000).toFixed(1))}M`
 		: count >= 1000
-			? `${Number(Num.divideUnsafe(count, 1000).toFixed(1))}k`
+			? `${Number(Num.divideUnsafe(count, 1000).toFixed(1))}K`
 			: String(Num.round(count, 0))
 
-/** "1 event", "12.4k events": the count with its noun, singular only when it reads 1. */
+/** "1 event", "12.4K events": the count with its noun, singular only when it reads 1. */
 export const formatEventCount = (count: number): string => {
 	const shown = formatEvents(count)
 	return `${shown} ${shown === "1" ? "event" : "events"}`

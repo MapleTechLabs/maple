@@ -18,11 +18,12 @@ import { AppRoute, hrefOf } from "../../../route"
 import { InfraCloudflareWorkerSearch } from "../../../route/search"
 import type { WorkerDetail } from "../model/cloudflare/data"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { CorrelationStrips } from "../../../kit/CorrelationStrips"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadCloudflareReleases,
@@ -60,6 +61,7 @@ export const WorkerProps = nativePageProps({ scriptName: Schema.String, search: 
 export type WorkerProps = typeof WorkerProps.Type
 
 export const WorkerMessage = UiSchema.TaggedEnum({
+	ClosedRailSheet: {},
 	/** The poll reads the clock so the phase can advance to "stalled". */
 	TickedIngestPoll: { nowMs: Schema.Number },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
@@ -198,6 +200,7 @@ const LoadedBody = (h: Html.H<WorkerMessage>, inputs: LoadedInputs) => {
 export const WorkerPageNoDeps = WorkerDef.make({
 	init: ($) => $.set({ charts: {}, tickedMs: null, ...initFrame() }),
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		TickedIngestPoll: ($, { nowMs }) =>
 			$.evolve({ tickedMs: nowMs }).run(RefreshCloudflareIngest.make({})),
 		GotChartMessage: ($, { chartId, message }) =>
@@ -236,6 +239,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 						: Stream.empty,
 			),
 			reportBreadcrumbs(breadcrumbsOf($.props.scriptName)),
+			reportRails(CONTEXT_RAIL),
 			reportSource(platformSource("cloudflare")),
 		]
 	},
@@ -265,7 +269,11 @@ export const WorkerPageNoDeps = WorkerDef.make({
 			detail === null
 				? failure === null
 					? loading
-					: ErrorState(h, { failure })
+					: ErrorState(h, {
+							failure,
+							title: "Couldn't load this Worker's metrics",
+							onRetry: Msg.ClickedReload(),
+						})
 				: theme === null
 					? loading
 					: LoadedBody(h, {
@@ -293,6 +301,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 						isFailed: false,
 						messages: Msg,
 					}),
+					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 					rightPanel: Rail(h, data, timeZone, linkWindow),
 				},
 				[hero.body, body],

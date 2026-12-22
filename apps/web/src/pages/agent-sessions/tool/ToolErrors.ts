@@ -1,6 +1,5 @@
 import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { TONE_FILL } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import {
 	commonErrorPrefix,
 	type ErrorTextToken,
@@ -18,6 +17,7 @@ import { ShareCell, Th, ToolTable, ToolTableBody, ToolTableHead, ToolTableRow } 
 import { ToolMessage as Message } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { columnClass } from "@maple/views/kit/column.helpers"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { type SortState, sortRows } from "../../../kit/table-sort"
 import type { View } from "effect/ui"
@@ -207,7 +207,7 @@ const loadingRows = (h: H): ReadonlyArray<View.Content<Message>> =>
 		HStack(h, {
 			gap: "3",
 			align: "center",
-			className: "h-[38px] border-b border-border-subtle px-2.5 last:border-0",
+			className: "h-[38px] border-b border-border-subtle px-3 last:border-0",
 		})
 			.key(String(width))
 			.attr("style", styleText({ opacity: String(Num.subtract(1, Num.multiply(index, 0.2))) }))
@@ -261,9 +261,9 @@ const head = (h: H, inputs: ErrorsTableInputs, headHint: string) => {
 			align: "baseline",
 			shrink: true,
 			grow: true,
-			className: "w-0 font-mono text-2xs leading-3.5",
+			className: "w-0 text-2xs leading-3.5",
 		}).children(
-			Eyebrow(h, { variant: "mono" }, ["Error"]),
+			Eyebrow(h, {}, ["Error"]),
 			headHint === ""
 				? []
 				: [TruncatedText(h, { text: headHint, className: "text-foreground-subtle" })],
@@ -293,18 +293,16 @@ const showMore = (h: H, hidden: ReadonlyArray<Prepared>, isExpanded: boolean) =>
 	const hiddenCalls = Arr.reduce(hidden, 0, (sum, row) => Num.sum(sum, row.calls))
 	return Pressable(h, {
 		className:
-			"flex h-[38px] w-full items-center gap-2.5 px-2.5 text-left font-mono text-xs hover:bg-surface-sunken active:bg-surface-sunken",
+			"flex h-[38px] w-full items-center gap-2.5 px-3 text-left font-mono text-xs hover:bg-surface-sunken active:bg-surface-sunken",
 	})
 		.attr("aria-expanded", isExpanded ? "true" : "false")
 		.on("click", Message.ToggledErrorsExpanded())
 		.children(
-			Icon(h, "ChevronDownIcon", {
+			DisclosureChevron(h, {
+				isOpen: isExpanded,
+				direction: "down",
 				size: 12,
-				className: cn(
-					"shrink-0 transition-transform",
-					isExpanded && "rotate-180",
-					"text-muted-foreground",
-				),
+				className: "text-muted-foreground",
 			}).attr("aria-hidden", "true"),
 			Typography(h, { tone: "foreground" }).children(
 				isExpanded
@@ -380,14 +378,14 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 	const isEmpty = !inputs.isLoading && inputs.failure === undefined && inputs.rows.length === 0
 	const { startMs, endMs } = inputs.range
 	return h.section
-		.class("@container/panel min-w-0 border-b border-border px-6 pt-5 pb-4")
+		.class("@container/panel min-w-0 border-b border-border px-(--page-gutter) pt-5 pb-4")
 		.attr("aria-label", "Errors")
 		.children(
 			HStack(h, {
 				align: "baseline",
 				justify: "between",
 				wrap: true,
-				className: "gap-x-6 gap-y-1 pb-3 font-mono",
+				className: "gap-x-6 gap-y-1 pb-3",
 			}).children(
 				HStack(h, { gap: "2.5", align: "baseline" }).children(
 					Typography(h, { size: "xs", tone: "foreground", weight: "medium" }).children("Errors"),
@@ -424,7 +422,7 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 						],
 			),
 			isEmpty
-				? VStack(h, { gap: "2", className: "border-t border-border px-2.5 py-5 font-mono" }).children(
+				? VStack(h, { gap: "2", className: "border-t border-border px-3 py-5 font-mono" }).children(
 						HStack(h, {
 							gap: "2",
 							align: "center",
@@ -455,6 +453,7 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 										ErrorState(h, {
 											failure: inputs.failure,
 											title: `Couldn't load ${inputs.tool} errors`,
+											onRetry: Message.ClickedReload(),
 										}),
 									]
 								: inputs.isLoading
@@ -475,7 +474,7 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 										align: "center",
 										wrap: true,
 										className:
-											"border-t border-border px-2.5 pt-3 font-mono text-2xs leading-3.5 text-foreground-subtle",
+											"border-t border-border px-3 pt-3 font-mono text-2xs leading-3.5 text-foreground-subtle",
 									}).children(
 										h.span(
 											"Calls with the same message are grouped; changing values are masked:",

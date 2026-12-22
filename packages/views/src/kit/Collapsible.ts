@@ -3,7 +3,6 @@ import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Schema } from "effect"
 import { collapsiblePanelStyles } from "./collapsible.styles"
-import { styleText } from "./style-text"
 
 // Base UI's `Collapsible` (Effect UI), as `../ui/collapsible`: the trigger and, while open, its
 // panel (closed, Base UI renders none). `CollapsibleView` is the controlled face for a parent
@@ -28,19 +27,12 @@ export const CollapsibleTrigger = <M>(h: Html.H<M>, options: CollapsibleTriggerO
 		type: "button",
 	})
 
-const PANEL_STYLE = styleText({
-	"--collapsible-panel-height": "auto",
-	"--collapsible-panel-width": "auto",
-	"animation-name": "none",
-})
-
 const Panel = <M>(h: Html.H<M>, panelId: string, className: string | undefined) =>
 	h.div.attrs({
 		class: cn(collapsiblePanelStyles, className),
 		"data-open": "",
 		"data-slot": "collapsible-panel",
 		id: panelId,
-		style: PANEL_STYLE,
 	})
 
 const Root = <M>(h: Html.H<M>, isOpen: boolean, className?: string) =>

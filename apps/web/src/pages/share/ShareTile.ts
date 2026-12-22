@@ -35,12 +35,15 @@ export const ShareTileMessage = UiSchema.TaggedEnum({
 	MeasuredTile: { maxDataPoints: Schema.Number },
 	GotChartMessage: { message: Chart.Message },
 	ClickedSortColumn: { field: Schema.String, isText: Schema.Boolean },
+	ClickedRetry: {},
 })
 type Msg = typeof ShareTileMessage.Type
 
 export const ShareTileEvents = UiSchema.TaggedEnum({
 	/** The tile's width, as data points for its panel. */
 	Measured: { maxDataPoints: Schema.Number },
+	/** Try again on a failed tile: the page reads every tile again. */
+	RequestedReload: {},
 })
 
 const quantize = (widthPx: number): Option.Option<number> =>
@@ -116,6 +119,7 @@ export const ShareTile = Html.component({
 	update: {
 		MeasuredTile: ($, { maxDataPoints }) => $.emit(ShareTileEvents.Measured({ maxDataPoints })),
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
+		ClickedRetry: ($) => $.emit(ShareTileEvents.RequestedReload()),
 		ClickedSortColumn: ($, { field, isText }) =>
 			$.evolve({ tableSort: nextSort($.model.tableSort, field, isText) }),
 	},
@@ -145,6 +149,7 @@ export const ShareTile = Html.component({
 						timeZone: props.timeZone,
 						tableSort: model.tableSort,
 						variables: variableValuesOf(props.variables),
+						retry: ShareTileMessage.ClickedRetry(),
 						onChart: (message): Msg => ShareTileMessage.GotChartMessage({ message }),
 						onSort: (field, isText): Msg => ShareTileMessage.ClickedSortColumn({ field, isText }),
 					},

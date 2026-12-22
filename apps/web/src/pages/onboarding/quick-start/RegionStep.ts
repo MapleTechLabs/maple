@@ -51,7 +51,7 @@ const RegionCard = (h: H, choice: RegionChoice, region: MapleRegion) => {
 			h,
 			region,
 			cn(
-				"h-12 w-18 transition-[opacity,filter] duration-150 motion-reduce:transition-none",
+				"h-12 w-18",
 				!isActive && "opacity-70 saturate-50 group-hover:opacity-100 group-hover:saturate-100",
 			),
 		),

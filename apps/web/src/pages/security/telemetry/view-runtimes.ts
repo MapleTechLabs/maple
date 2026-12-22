@@ -8,7 +8,7 @@ import { RUNTIME_PRODUCTS } from "@maple/domain/runtime-posture"
 import { cn } from "@maple/ui/lib/utils"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
-import { NARROW_TWO_COLUMNS, ROOMY_COLUMN, WIDE_COLUMN } from "../sources"
+import { ROOMY_COLUMN, WIDE_COLUMN } from "../sources"
 import { AdvisorySeverityBadge } from "../Parts"
 import {
 	type CriticalUpgrade,
@@ -287,7 +287,7 @@ const runtimesTable = (h: H, entries: ReadonlyArray<RuntimeEntry>, nowMs: number
 const totalsRail = (h: H, entries: ReadonlyArray<RuntimeEntry>) => {
 	const totals = runtimeTotals(entries)
 	const services = (value: number) => (value === 1 ? "service" : "services")
-	return StatRail(h, { columns: 4, className: NARROW_TWO_COLUMNS }).children(
+	return StatRail(h, { columns: 4 }).children(
 		StatRailItem(h, {
 			eyebrow: "Services",
 			value: String(totals.services),

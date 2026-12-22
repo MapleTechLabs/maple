@@ -20,6 +20,7 @@ import { ChartNoData } from "../ChartFrame"
 import { Separator } from "../Display"
 import { Eyebrow } from "../Eyebrow"
 import { Icon } from "../Icon"
+import { popupSurfaceStyles } from "../popup-surface.styles"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Swatch } from "../Swatch"
@@ -96,7 +97,10 @@ const LeaversBlock = <M>(h: Html.H<M>, hovered: Step): ReadonlyArray<View.Conten
 const Tooltip = <M>(h: Html.H<M>, hovered: Step, prev: Step, left: number, unit: string | undefined) =>
 	h.div
 		.attrs({
-			class: "pointer-events-none absolute top-5 z-10 rounded-lg border bg-popover px-3 py-2.5 text-2xs shadow-popup",
+			class: cn(
+				popupSurfaceStyles,
+				"pointer-events-none absolute top-5 z-10 rounded-lg px-3 py-2.5 text-2xs",
+			),
 			style: styleText({ left: `${left}px`, width: `${DROPOFF_TIP_W}px` }),
 			"data-slot": "funnel-dropoff-tooltip",
 		})
@@ -209,10 +213,7 @@ const PlainBars = <M>(h: Html.H<M>, step: Step, prev: Step | undefined): Readonl
 			: []),
 		h.div.attrs({
 			class: "absolute inset-x-0 bottom-0 rounded-sm rounded-b-2xs bg-primary",
-			style: styleText({
-				height: `${barPct}%`,
-				transition: "height 220ms ease",
-			}),
+			style: styleText({ height: `${barPct}%` }),
 			"data-slot": "funnel-dropoff-bar",
 		}),
 	]
@@ -326,7 +327,7 @@ const StepBarColumn = <M>(
 	return h.div
 		.attrs({
 			class: cn("relative h-full min-w-0", isHovered && "rounded-sm bg-foreground/[0.035]"),
-			style: styleText({ opacity: String(fade), transition: "opacity 150ms ease" }),
+			style: styleText({ opacity: String(fade) }),
 			"data-slot": "funnel-dropoff-step",
 		})
 		.on("pointerenter", onMessage(Message.EnteredLegendItem({ key: String(index) })))

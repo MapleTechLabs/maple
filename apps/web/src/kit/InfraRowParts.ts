@@ -31,7 +31,7 @@ export const SeverityDot = <M>(
 	return h.span
 		.class(
 			cn(
-				"relative inline-flex items-center justify-center rounded-full ring-1 ring-inset",
+				"relative inline-flex items-center justify-center rounded-dot ring-1 ring-inset",
 				isSmall ? "size-2.5" : "size-3",
 				STATUS_RING[options.status],
 				options.className,
@@ -39,7 +39,7 @@ export const SeverityDot = <M>(
 		)
 		.children(
 			h.span.class(
-				cn("relative rounded-full", isSmall ? "size-1.5" : "size-2", STATUS_DOT[options.status]),
+				cn("relative rounded-dot", isSmall ? "size-1.5" : "size-2", STATUS_DOT[options.status]),
 			),
 			options.label !== undefined &&
 				options.label !== "" &&
@@ -207,18 +207,3 @@ export const MeterRows = <M>(
 		.class(cn(vstackClass({ gap: "1" }), options.className))
 		.children(Arr.map(meters, (row) => MeterLine(h, row, options.hideLabels === true, figureSlot)))
 }
-
-/** One unlabelled meter with its figure as a caption under it ("1.9 / 2 cores"); no caption without one. */
-export const CaptionedMeter = <M>(h: Html.H<M>, fraction: number, caption: string | undefined) =>
-	h.div.class("space-y-1").children(
-		MeterRows(h, [{ label: "usage", fraction }], { hideLabels: true }),
-		caption !== undefined &&
-			caption !== "" &&
-			Typography(h, {
-				size: "2xs",
-				tone: "muted",
-				numeric: true,
-				truncate: true,
-				as: "div",
-			}).children(caption),
-	)

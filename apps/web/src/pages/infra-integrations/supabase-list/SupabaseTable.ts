@@ -15,16 +15,27 @@ import { AppRoute, hrefOf } from "../../../route"
 import { ColumnHead, DataTable, NUMERIC_CELL, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 import { HealthPill } from "../supabase-kit/parts"
 
+// Each lane shows from the page width where the row still fits, last in first out: 536px of row with
+// the narrowest name, 648 with CPU, 832 with memory, 1016 with disk, 1128 with collecting, plus the
+// page's 56px of gutter and scrollbar.
+const LANE = {
+	traffic: "hidden @min-[592px]/page:flex",
+	cpu: "hidden @min-[704px]/page:flex",
+	memory: "hidden @min-[888px]/page:flex",
+	disk: "hidden @min-[1072px]/page:flex",
+	collecting: "hidden @min-[1184px]/page:flex",
+}
+
 const COLUMNS: ReadonlyArray<{ label: string; width: string; align?: "right"; hidden?: string }> = [
 	{ label: "Project", width: "w-0 flex-1 min-w-40" },
 	{ label: "Status", width: "w-20" },
-	{ label: "CPU", width: "w-24", hidden: "hidden lg:flex" },
-	{ label: "Memory", width: "w-44", hidden: "hidden lg:flex" },
-	{ label: "Disk", width: "w-44", hidden: "hidden lg:flex" },
+	{ label: "CPU", width: "w-24", hidden: LANE.cpu },
+	{ label: "Memory", width: "w-42", hidden: LANE.memory },
+	{ label: "Disk", width: "w-42", hidden: LANE.disk },
 	{ label: "Connections", width: "w-20", align: "right" },
-	{ label: "Req / min", width: "w-16", align: "right", hidden: "hidden md:flex" },
-	{ label: "Issues", width: "w-14", align: "right", hidden: "hidden md:flex" },
-	{ label: "Collecting", width: "w-28", align: "right" },
+	{ label: "Req / min", width: "w-16", align: "right", hidden: LANE.traffic },
+	{ label: "Issues", width: "w-14", align: "right", hidden: LANE.traffic },
+	{ label: "Collecting", width: "w-24", align: "right", hidden: LANE.collecting },
 ]
 
 const columns = <M>(h: Html.H<M>) =>
@@ -46,14 +57,14 @@ export const SupabaseTableLoading = <M>(h: Html.H<M>) =>
 			h.div
 				.class("w-0 min-w-40 flex-1 space-y-1.5")
 				.children(Skeleton(h, { className: "h-3.5 w-36" }), Skeleton(h, { className: "h-2.5 w-48" })),
-			Skeleton(h, { className: "h-4 w-16" }),
-			Skeleton(h, { className: "hidden h-1.5 w-24 lg:block" }),
-			Skeleton(h, { className: "hidden h-1.5 w-24 lg:block" }),
-			Skeleton(h, { className: "hidden h-1.5 w-24 lg:block" }),
-			Skeleton(h, { className: "ml-auto h-3 w-16" }),
-			Skeleton(h, { className: "ml-auto hidden h-3 w-12 md:block" }),
-			Skeleton(h, { className: "ml-auto hidden h-3 w-10 md:block" }),
-			Skeleton(h, { className: "ml-auto h-3 w-24" }),
+			Skeleton(h, { className: "h-4 w-20" }),
+			Skeleton(h, { className: cn("h-1.5 w-24", LANE.cpu) }),
+			Skeleton(h, { className: cn("h-1.5 w-42", LANE.memory) }),
+			Skeleton(h, { className: cn("h-1.5 w-42", LANE.disk) }),
+			Skeleton(h, { className: "h-3 w-20" }),
+			Skeleton(h, { className: cn("h-3 w-16", LANE.traffic) }),
+			Skeleton(h, { className: cn("h-3 w-14", LANE.traffic) }),
+			Skeleton(h, { className: cn("h-3 w-24", LANE.collecting) }),
 		]),
 	)
 
@@ -61,12 +72,12 @@ const MUTED = typographyClass({ size: "2xs", tone: "muted", mono: true })
 const NUMBER = cn(NUMERIC_CELL, typographyClass({ tone: "soft" }))
 
 /** A utilisation bar, its percent and, given a size, the bytes; a project without metrics shows an empty track. */
-const UsageCell = <M>(h: Html.H<M>, label: string, fraction: number | null, total = 0) =>
-	h.div.class(cn("hidden items-center gap-2 lg:flex", label === "CPU" ? "w-24" : "w-44")).children(
+const UsageCell = <M>(h: Html.H<M>, label: string, lane: string, fraction: number | null, total = 0) =>
+	h.div.class(cn("items-center gap-2", lane)).children(
 		Meter(h, {
 			value: fraction ?? 0,
 			tone: fraction !== null && fraction >= SATURATION ? "warn" : "ok",
-			className: "h-1 w-12 shrink-0",
+			className: "h-1 w-10 shrink-0",
 			label: fraction === null ? undefined : `${label} ${formatPercent(fraction)}`,
 		}),
 		Typography(h, { size: "2xs", numeric: true, tone: fraction === null ? "muted" : "soft" }).children(
@@ -139,17 +150,15 @@ const Row = <M>(h: Html.H<M>, view: ProjectView) => {
 				),
 			),
 			h.div.class("w-20").children(HealthPill(h, view.health)),
-			UsageCell(h, "CPU", metrics?.cpuAvg ?? null),
-			UsageCell(h, "Memory", metrics?.memoryAvg ?? null, metrics?.memoryTotal),
-			UsageCell(h, "Disk", metrics?.diskUsedMax ?? null, metrics?.diskSize),
+			UsageCell(h, "CPU", cn("w-24", LANE.cpu), metrics?.cpuAvg ?? null),
+			UsageCell(h, "Memory", cn("w-42", LANE.memory), metrics?.memoryAvg ?? null, metrics?.memoryTotal),
+			UsageCell(h, "Disk", cn("w-42", LANE.disk), metrics?.diskUsedMax ?? null, metrics?.diskSize),
 			HStack(h, { align: "stretch", justify: "end", className: "w-20" }).children(
 				ConnectionsCell(h, view),
 			),
-			NumberCell(h, logs(metrics?.requestsPerMinute ?? 0), "hidden w-16 md:flex"),
-			NumberCell(h, logs(metrics?.issueCount ?? 0), "hidden w-14 md:flex"),
-			HStack(h, { align: "stretch", justify: "end", className: "w-28" }).children(
-				CollectingCell(h, view),
-			),
+			NumberCell(h, logs(metrics?.requestsPerMinute ?? 0), cn("w-16", LANE.traffic)),
+			NumberCell(h, logs(metrics?.issueCount ?? 0), cn("w-14", LANE.traffic)),
+			h.div.class(cn("w-24 justify-end", LANE.collecting)).children(CollectingCell(h, view)),
 		)
 }
 

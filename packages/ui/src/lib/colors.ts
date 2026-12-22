@@ -168,6 +168,14 @@ export function getServiceColor(serviceName: string): string {
 }
 
 /**
+ * A service's name as text. The fill is near 3:1 as type on white, so the ink mixes it into
+ * `--foreground`: at least 4.5:1 on a card and its washes in both themes. Marks keep the fill.
+ */
+export function getServiceInk(serviceName: string): string {
+	return `color-mix(in oklab, ${getServiceColor(serviceName)} 60%, var(--foreground))`
+}
+
+/**
  * Get a color style for a span based on its service and class name.
  * - Each service gets a distinct base hue
  * - Each class within a service gets a lightness/saturation variation

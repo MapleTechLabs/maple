@@ -182,14 +182,11 @@ const rollKeyDialog = (h: H, ctx: IngestionCtx) =>
 		id: "ingestion-key-roll",
 		open: ctx.model.isRollOpen,
 		onClose: Msg.ClosedRoll(),
-		title: `Regenerate ${ctx.model.rollType} key?`,
-		description: [
-			"This action cannot be undone. All existing integrations using this key will stop working immediately. You will need to update your",
-			" ",
-			ctx.model.rollType === "public" ? "client-side SDKs" : "server configurations",
-			" with the new key.",
-		],
-		confirmLabel: "Regenerate key",
+		title: `Roll the ${ctx.model.rollType} key?`,
+		description: `The current key stops working right away. Update your ${
+			ctx.model.rollType === "public" ? "client-side SDKs" : "server configurations"
+		} with the new one. This cannot be undone.`,
+		confirmLabel: "Roll key",
 		onConfirm: Msg.ClickedConfirmRoll(),
 		isPending: ctx.model.isRolling,
 	})

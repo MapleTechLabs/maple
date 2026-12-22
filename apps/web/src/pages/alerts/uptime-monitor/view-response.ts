@@ -232,6 +232,7 @@ export const ResponseTimePanel = (h: H, v: UptimeView) => {
 				return ErrorState(h, {
 					failure: v.stats.failure,
 					title: "Couldn't load response times",
+					onRetry: Msg.ClickedRetryStats(),
 					className: "py-8",
 				})
 			case "Loading":

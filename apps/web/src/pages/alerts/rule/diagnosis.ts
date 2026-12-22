@@ -19,6 +19,7 @@ import { worstState } from "@maple/web-data/alerts/rule-status"
 import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Card } from "@maple/views/kit/Card"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { Strip } from "@maple/views/kit/Rule"
@@ -164,12 +165,11 @@ export const DiagnosisPanel = (h: H, model: RuleModel, inputs: DiagnosisInputs) 
 							),
 						),
 				),
-				Icon(h, "ChevronDownIcon", {
+				DisclosureChevron(h, {
+					isOpen,
+					direction: "down",
 					size: 16,
-					className: cn(
-						typographyClass({ tone: "muted", className: "shrink-0 transition-transform" }),
-						isOpen && "rotate-180",
-					),
+					className: "text-muted-foreground",
 				}),
 			),
 		isOpen &&
@@ -196,12 +196,7 @@ export const DiagnosisPanel = (h: H, model: RuleModel, inputs: DiagnosisInputs) 
 					TextLinkButton(h, { tone: "muted", size: "ui", weight: "medium", className: "mt-1.5" })
 						.on("click", Msg.ClickedShowAllStages())
 						.children(
-							Icon(h, "ChevronDownIcon", {
-								className: cn(
-									"shrink-0 transition-transform",
-									model.isShowingAllStages && "rotate-180",
-								),
-							}),
+							DisclosureChevron(h, { isOpen: model.isShowingAllStages, direction: "down" }),
 							model.isShowingAllStages
 								? "Show only issues"
 								: passingCount === hiddenCount

@@ -257,7 +257,7 @@ export const sessionsTabImpl: Impl = {
 					id: "account-sessions",
 					title: "Active sessions",
 					description: [
-						"Devices currently signed in to your account. Sign out any you do not recognise.",
+						"Devices currently signed in to your account. Sign out any you do not recognize.",
 					],
 					padded: !isReady,
 				},

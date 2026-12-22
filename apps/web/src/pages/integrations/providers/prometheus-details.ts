@@ -80,8 +80,8 @@ const checkRow = (h: H, props: Props, check: V2ScrapeTargetCheck) =>
 				h.span.children(check.success ? "up" : "down"),
 			),
 		),
-		TableCell(h, "font-mono").children(durationOf(check.duration_seconds)),
-		TableCell(h, "pr-3 font-mono").children(countOf(check.samples_scraped)),
+		TableCell(h, "tabular-nums").children(durationOf(check.duration_seconds)),
+		TableCell(h, "pr-3 tabular-nums").children(countOf(check.samples_scraped)),
 	)
 
 const checksRows = (h: H, props: Props, checks: ReadonlyArray<V2ScrapeTargetCheck>) =>
@@ -105,7 +105,12 @@ const checksRows = (h: H, props: Props, checks: ReadonlyArray<V2ScrapeTargetChec
 
 const checksTable = (h: H, props: Props, data: ChecksData, checks: ReadonlyArray<V2ScrapeTargetCheck>) =>
 	AsyncData.isFailure(data) || AsyncData.isStale(data)
-		? ErrorState(h, { failure: data.error, title: "Couldn't load scheduled checks", variant: "row" })
+		? ErrorState(h, {
+				failure: data.error,
+				title: "Couldn't load scheduled checks",
+				variant: "row",
+				onRetry: Msg.TickedChecksRefresh(),
+			})
 		: AsyncData.isSuccess(data) || AsyncData.isRefreshing(data)
 			? checksRows(h, props, checks)
 			: SkeletonList(h, { rows: 3, gap: "2" })

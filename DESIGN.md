@@ -4,7 +4,7 @@ description: Open-source OpenTelemetry observability platform — terminal-nativ
 colors:
     primary: "oklch(0.74 0.15 62)"
     primary-foreground: "oklch(0.18 0.01 62)"
-    primary-light: "oklch(0.7 0.155 60)"
+    primary-light: "oklch(0.68 0.155 60)"
     primary-light-foreground: "oklch(0.2 0.01 60)"
     background: "oklch(0.19 0.005 70)"
     foreground: "oklch(0.955 0.005 80)"
@@ -24,7 +24,7 @@ colors:
     severity-error: "oklch(0.654 0.176 30)"
     severity-fatal: "oklch(0.555 0.174 30)"
     service-1: "oklch(0.68 0.17 250)"
-    service-2: "oklch(0.65 0.12 185)"
+    service-2: "oklch(0.65 0.114 185)"
     service-3: "oklch(0.65 0.15 155)"
     service-4: "oklch(0.65 0.15 130)"
     service-5: "oklch(0.7 0.14 90)"
@@ -37,7 +37,7 @@ colors:
     service-12: "oklch(0.62 0.14 290)"
     service-13: "oklch(0.62 0.16 270)"
     service-14: "oklch(0.64 0.16 260)"
-    service-15: "oklch(0.65 0.13 210)"
+    service-15: "oklch(0.65 0.112 210)"
     service-16: "oklch(0.6 0.1 230)"
 typography:
     display:
@@ -76,8 +76,6 @@ rounded:
     lg: "8px"
     xl: "12px"
     "2xl": "16px"
-    "3xl": "20px"
-    "4xl": "24px"
 spacing:
     xs: "4px"
     sm: "8px"
@@ -154,7 +152,7 @@ The shared visual posture is **Linear / Vercel / Axiom adjacent**: compact app s
 
 ## 2. Colors: The Operator Palette
 
-The palette is **theme-tuned, same hue**. Both themes anchor on Maple's warm amber (hue ~60–62): dark mode uses `oklch(0.74 0.15 62)`, light mode the same hue tuned slightly deeper (`oklch(0.7 0.155 60)`) so it reads on a white canvas (and `--primary-ink` as text). The dark theme is canonical for the frontmatter (matches `<body class="dark">`); light tokens travel alongside in the `.dark` ↔ `:root` swap.
+The palette is **theme-tuned, same hue**. Both themes anchor on Maple's warm amber (hue ~60–62): dark mode uses `oklch(0.74 0.15 62)`, light mode the same hue tuned slightly deeper (`oklch(0.68 0.155 60)`) so it reads on a white canvas (and `--primary-ink` as text). The dark theme is canonical for the frontmatter (matches `<body class="dark">`); light tokens travel alongside in the `.dark` ↔ `:root` swap.
 
 ### Token source of truth
 
@@ -162,8 +160,8 @@ All shared design tokens (color, radius, fonts, severity/service/chart palettes,
 
 ### Primary
 
-- **Amber Signal** (`oklch(0.74 0.15 62)`, dark canonical): the accent used on primary actions, the active sidebar item, `chart-1` / `chart-p95`. Severity-warn is a separate yellow-amber (`oklch(0.8 0.15 84)`) so a WARN chip never reads as an action or a selected row. Warm enough to read at low ambient light without burning. (Note: `chart-throughput` used to share this hue, but was split to purple — `oklch(0.66 0.14 290)` — so the built-in alert signal chips can distinguish throughput from p95.)
-- **Amber Signal, daylight cut** (`oklch(0.7 0.155 60)`, light counterpart): the same role and hue under light theme, tuned for white; text uses `--primary-ink` (`oklch(0.52 0.14 55)`). (An earlier draft used a blue light primary; it shipped briefly as stale shadcn tokens and was rebased to amber.)
+- **Amber Signal** (`oklch(0.74 0.15 62)`, dark canonical): the accent used on primary actions, the active sidebar item, `chart-1` / `chart-p95`. Severity-warn is a separate yellow-amber (`oklch(0.8 0.15 84)`) so a WARN chip never reads as an action or a selected row. Warm enough to read at low ambient light without burning. (Note: `chart-throughput` used to share this hue, but was split to purple — `oklch(0.68 0.14 290)` — so the built-in alert signal chips can distinguish throughput from p95.)
+- **Amber Signal, daylight cut** (`oklch(0.68 0.155 60)`, light counterpart): the same role and hue under light theme, tuned for white; text uses `--primary-ink` (`oklch(0.52 0.128 55)`). (An earlier draft used a blue light primary; it shipped briefly as stale shadcn tokens and was rebased to amber.)
 
 ### Secondary: Severity Ramp (the system's loudest semantic color)
 
@@ -178,13 +176,13 @@ Six steps that always carry meaning. Use them only for log levels and incident s
 
 ### Tone as text: ink
 
-A tone's fill is tuned to be seen as a bar, a dot or a wash; on a white canvas that leaves it near 3:1 as type. So each tone has an **ink**: `text-primary`, `text-severity-*`, `text-success`, `text-warning` and `text-info` resolve to `--*-ink` (the `--text-color-*` block in tokens.css), a deeper step of the same hue that clears 4.5:1 on the page and on the tone's own `-a2` wash. In dark the fills read as type already, so the inks are the fills (trace and fatal aside). Fills, borders and strokes keep the tone itself. Never set a fill token as `color` in a style object.
+A tone's fill is tuned to be seen as a bar, a dot or a wash; on a white canvas that leaves it near 3:1 as type. So each tone has an **ink**: `text-primary`, `text-severity-*`, `text-success`, `text-warning` and `text-info` resolve to `--*-ink` (the `--text-color-*` block in tokens.css), a deeper step of the same hue that clears 4.5:1 on the page and on the tone's own `-a2` and `-a3` washes. In dark the fills read as type already, so the inks are the fills (trace, error and fatal aside). The light warn ink is olive (hue 90), so a warning beside a link never shares the link's brown. Fills, borders and strokes keep the tone itself. Never set a fill token as `color` in a style object.
 
-### Tertiary: Service Categorical Palette (16 hues, evenly distributed)
+### Tertiary: Identity Palette (48 colors: 16 hues in three lightness tiers)
 
-The service map and per-service charts. Each hue is roughly 22° apart on the OKLCH wheel, lightness ~0.6–0.7 in dark theme. Never repurpose a service color for a non-service role.
+A service, or any named series, takes its color from a hash of its name: `--identity-0..47`, read through `getServiceColor`. It is the same in both themes and everywhere the name appears. Neighboring hues sit 10° to 30° apart, so the tiers and the name beside the mark do the rest of the separating. As text a service name is `getServiceInk`: the fill mixed 60/40 into `--foreground`, at least 4.5:1 on a card and its washes.
 
-- `service-1` Blue (250°) → `service-16` Slate (230°): see frontmatter for full values.
+- `service-1` Blue (250°) → `service-16` Slate (230°) is the older 16-hue set, kept for the service map's loading and empty drawings and landing demos. Product code uses the identity palette.
 
 ### Neutral
 
@@ -202,7 +200,7 @@ The service map and per-service charts. Each hue is roughly 22° apart on the OK
 
 **The Severity-Owns-Color Rule.** The severity ramp is the system's most legible semantic color. Do not use red for "delete" if it sits within 0.05 chroma of `--severity-error` in the same context — it dilutes the signal. Destructive actions get red only when the severity ramp is not on screen.
 
-**The Service-Color-Is-Categorical Rule.** The 16-color service palette is for service identity only. Never for sentiment ("green = good"), state ("blue = active"), or charting metrics. Categorical color encoding fails for 16 hues under deuteranopia/protanopia, so service color always pairs with the service initial or icon.
+**The Service-Color-Is-Categorical Rule.** The service and identity palettes are for identity only. Never for sentiment ("green = good"), state ("blue = active"), or charting metrics. Categorical color encoding fails for this many hues under deuteranopia/protanopia, so service color always pairs with the service initial or icon.
 
 ## 3. Typography
 
@@ -214,7 +212,7 @@ The service map and per-service charts. Each hue is roughly 22° apart on the OK
 ### Hierarchy
 
 - **Display** (Geist Variable, 600, `tracking-tight`): the page title at 24px (`text-2xl`), a detail or card title at 15px (`text-title`) or 20px (`text-xl`).
-- **Chrome** (Geist Variable, 500): 13px (`text-ui`) for nav rows, buttons, inputs, selects, tabs and breadcrumbs.
+- **Chrome** (Geist Variable, 500): 13px (`text-ui`) for nav rows, buttons, inputs, selects, tabs, breadcrumbs and panel titles. A panel title is in `foreground`; eyebrows and column heads under it are 11px and muted.
 - **Body** (Geist Variable, 400): 12px (`text-xs`) in tables, panels and meta, 14px (`text-sm`) for row titles and descriptions.
 - **Label** (Geist Variable, 500): chip text, status pills and compact metadata at 10 to 12px. Eyebrows are sentence case with no tracking; uppercase is for machine tags (a badge `tag`, a log level, a `mono` eyebrow) at `tracking-caption` (0.08em) or `tracking-overline` (0.12em). Sizes under 12px (`text-2xs`, `-3xs`, `-4xs`) are for labels and meta.
 - **Code** (Geist Mono Variable, 400, `text-code` / `0.9em` inline or `text-xs` in blocks): span IDs, query snippets, log payloads. Sugar High syntax tokens (`--sh-class`, `--sh-string`, etc.) live in OKLCH and respect theme.
@@ -238,8 +236,11 @@ The lightness ladder in dark mode:
 | Card          | `--card` / `--popover` | 0.21 / 0.215 |
 | Muted (hover) | `--muted` / `--accent` | 0.245        |
 | Input         | `--input`              | 0.30         |
+| Control edge  | `--control-edge`       | 0.52         |
 
-Hover lands in the frame it happens, never eased: a row hovers `surface-sunken`, a control `accent`. Focus draws one `--ring` ring; an input takes the soft halo (`docs/design-rules.md`).
+A popup is one step from the card it opens over, so in dark its edge is `--popup-edge`, a line of light, not `--border`.
+
+Hover lands in the frame it happens, never eased: a row hovers `surface-sunken`, a control `accent`, and the highlighted row of a popup is `surface-highlight`. Focus draws one `--ring` ring; an input takes the soft halo (`docs/design-rules.md`).
 
 ### Named Rules
 
@@ -290,7 +291,8 @@ Hover lands in the frame it happens, never eased: a row hovers `surface-sunken`,
 
 ### Charts (`packages/views/src/charts`)
 
-- **Series colors:** `--chart-1` through `--chart-5` for arbitrary series; **percentile-specific tokens** for performance charts (`--chart-p50` blue, `--chart-p95` amber, `--chart-p99` red-orange). Use percentile tokens for percentile charts — do not pick from the generic ramp.
+- **Series colors:** `--chart-1` through `--chart-5` for arbitrary series, amber, blue, green, teal, purple in both themes; **percentile-specific tokens** for performance charts (`--chart-p50` blue, `--chart-p95` amber, `--chart-p99` orange in light and red-orange in dark, always apart from `--chart-error`). Use percentile tokens for percentile charts — do not pick from the generic ramp.
+- **HTTP status series:** 2xx, 4xx and 5xx wear the info, warn and error severity colors and 3xx the p50 blue; single codes vary around them (`semantic-series-colors.ts`).
 - **Reference lines:** dashed, never solid.
 - **Grid lines:** at `--border` lightness, hairline. Never bolder.
 

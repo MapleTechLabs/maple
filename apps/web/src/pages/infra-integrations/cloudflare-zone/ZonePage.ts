@@ -16,9 +16,10 @@ import { nextSort } from "../../../kit/table-sort"
 import { PROVIDERS } from "../../../kit/providers"
 import { AppRoute, hrefOf } from "../../../route"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadCloudflareUsage,
@@ -88,6 +89,7 @@ export const ZonePageNoDeps = ZoneDef.make({
 			...initFrame(),
 		}).run(ReadZoneFilterSections()),
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		TickedIngestPoll: ($, { nowMs }) =>
 			$.evolve({ tickedMs: nowMs }).run(RefreshCloudflareIngest.make({})),
 		GotChartMessage: ($, { chartId, message }) =>
@@ -167,6 +169,7 @@ export const ZonePageNoDeps = ZoneDef.make({
 						: Stream.empty,
 			),
 			reportBreadcrumbs(breadcrumbsOf($.props.zoneName)),
+			reportRails(CONTEXT_RAIL),
 			reportSource(platformSource("cloudflare")),
 		]
 	},
@@ -182,6 +185,7 @@ export const ZonePageNoDeps = ZoneDef.make({
 						parts.tabSwitch,
 						parts.timeControls,
 					),
+					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 					rightPanel: parts.rail,
 				},
 				[parts.hero, parts.zoneError, parts.body],

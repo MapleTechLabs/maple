@@ -148,7 +148,7 @@ const Content = (h: H, props: NativePageProps, queries: Queries, activeFilterCou
 				})
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
 	const args = errorsArgsOf(props, queries.window) ?? null
-	return h.div.class(cn("space-y-2 p-4", byType.waiting && "opacity-60 transition-opacity")).children(
+	return h.div.class(cn("space-y-2 p-4", byType.waiting && "opacity-60")).children(
 		Arr.map(rows, (row) =>
 			ErrorTypeCard(h, {
 				key: row.fingerprintHash,

@@ -10,4 +10,6 @@ export { hiddenNamesIn, init, Message, Model, PlotGeometry, update } from "../..
 export type ChartViewOptions<M> = Readonly<{
 	model: Model
 	onMessage: (message: Message) => M
+	/** What the plot shows, for a screen reader: the panel's title. */
+	ariaLabel?: string | undefined
 }>

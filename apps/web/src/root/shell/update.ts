@@ -6,7 +6,7 @@
 import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Record as Rec, Struct } from "effect"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
-import { isSameMenu, type Menu, popupIdOf, triggerIdOf } from "../../shell/menu"
+import { isMenuDismissKey, isSameMenu, type Menu, popupIdOf, triggerIdOf } from "../../shell/menu"
 import { integrationsAnswered, NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
 import {
 	checkDeployedCommit,
@@ -69,12 +69,12 @@ export const routeChanged =
 		openRail: isSamePage ? model.openRail : null,
 	})
 
-const toggleSidebar = (model: ShellState, isInstant: boolean): ShellStep =>
+const toggleSidebar = (model: ShellState): ShellStep =>
 	model.isMobile
 		? model.isMobileNavOpen
 			? stayShell({ ...model, isMobileNavOpen: false })
 			: requestSidebarData({ ...model, isMobileNavOpen: true })
-		: stayShell({ ...model, isSidebarOpen: !model.isSidebarOpen, isSidebarToggleInstant: isInstant }, [
+		: stayShell({ ...model, isSidebarOpen: !model.isSidebarOpen }, [
 				write("SaveSidebarState", saveSidebarState(!model.isSidebarOpen)),
 			])
 
@@ -93,7 +93,7 @@ const pressedMenuKey = (model: ShellState, key: string): ShellStep =>
 	Option.match(openMenuOf(model), {
 		onNone: () => stayShell(model),
 		onSome: (menu) => {
-			if (key === "Escape")
+			if (isMenuDismissKey(key))
 				return stayShell(closeMenu(model), [work("FocusElement", focusElement(triggerIdOf(menu)))])
 			if (key === "ArrowDown" || key === "ArrowUp")
 				return stayShell(model, [
@@ -139,9 +139,8 @@ const flip = (theme: Theme): Theme => (theme === "dark" ? "light" : "dark")
 const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 	switch (message._tag) {
 		case "ClickedSidebarTrigger":
-			return toggleSidebar(model, false)
 		case "PressedSidebarShortcut":
-			return toggleSidebar(model, true)
+			return toggleSidebar(model)
 		case "RequestedInfraSurfaces":
 			return requestInfraSurfaces(model, message.isRefresh)
 		case "RequestedSources":

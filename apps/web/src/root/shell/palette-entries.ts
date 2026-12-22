@@ -142,6 +142,9 @@ export const entriesFor = (
 					: [{ ...entry, title, keywords: `${entry.keywords} ${title}` }]
 			})
 
+/** Other words people search a page by, beside its titles. */
+const PAGE_KEYWORDS: ReadonlyMap<string, string> = new Map([["/alerts/uptime", "uptime checks"]])
+
 /** Every section, its children and their views, deduplicated by title and href. */
 const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
 	const rows = navRowsOf(APP.nav(EVERY_FLAG, "operator"))
@@ -158,7 +161,10 @@ const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
 			id: row.id,
 			title: row.title,
 			group: "Navigation",
-			keywords: `go to ${Arr.join(titlesByHref(row.href), " ")}`,
+			keywords: Arr.join(
+				["go to", ...titlesByHref(row.href), ...Arr.fromNullishOr(PAGE_KEYWORDS.get(row.href))],
+				" ",
+			),
 			glyph: icon(row.icon),
 			target: href(row.href),
 		}

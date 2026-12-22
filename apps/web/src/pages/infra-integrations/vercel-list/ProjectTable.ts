@@ -33,8 +33,12 @@ import { RelativeTime } from "../../../kit/RelativeTime"
 type H<M> = Html.H<M>
 
 const NAME = "w-0 flex-1 min-w-52"
-const DEPLOY = "hidden w-48 min-w-0 lg:flex"
-const MIX = "hidden w-28 md:flex"
+
+// Lanes show from the page width where the row still fits: 496px of row at its shortest, 672 with
+// the deploy, 800 with the mix, 960 in full, 992 with a wider deploy, plus 49px of gutter, panel border and scrollbar.
+const DEPLOY = "hidden w-40 min-w-0 @min-[721px]/page:flex @min-[1041px]/page:w-48"
+const MIX = "hidden w-28 @min-[849px]/page:flex"
+const EXTRA = "hidden w-16 justify-end @min-[1009px]/page:flex"
 
 export const HEALTH_TONE = {
 	erroring: "crit",
@@ -51,9 +55,9 @@ const columns = <M>(h: H<M>) => [
 	ColumnHead<M>(h, { label: "Requests", width: "w-20", align: "right" }),
 	ColumnHead<M>(h, { label: "Status mix", width: MIX }),
 	ColumnHead<M>(h, { label: "5xx", width: "w-16", align: "right" }),
-	ColumnHead<M>(h, { label: "Cache", width: "w-16", align: "right", hidden: "hidden 2xl:flex" }),
+	ColumnHead<M>(h, { label: "Cache", width: EXTRA, align: "right" }),
 	ColumnHead<M>(h, { label: "p95", width: "w-16", align: "right" }),
-	ColumnHead<M>(h, { label: "Cold", width: "w-16", align: "right", hidden: "hidden 2xl:flex" }),
+	ColumnHead<M>(h, { label: "Cold", width: EXTRA, align: "right" }),
 ]
 
 const DeployCell = <M>(h: H<M>, deployment: VercelDeploymentSummary | null, clock: Clock) => {
@@ -164,7 +168,7 @@ const Row = <M>(h: H<M>, view: VercelProjectRow, health: ProjectHealth, time: Ti
 				view.requests === 0 ? EMPTY_VALUE : formatNumber(view.requests5xx),
 				ERROR_RATE_TEXT[errorTone(view.errorPercent)],
 			),
-			Numeric(h, "hidden w-16 2xl:block", percentText(view.cacheHitPercent), "text-foreground-soft"),
+			Numeric(h, EXTRA, percentText(view.cacheHitPercent), "text-foreground-soft"),
 			Numeric(
 				h,
 				"w-16",
@@ -178,7 +182,7 @@ const Row = <M>(h: H<M>, view: VercelProjectRow, health: ProjectHealth, time: Ti
 			),
 			Numeric(
 				h,
-				"hidden w-16 2xl:block",
+				EXTRA,
 				percentText(view.coldStartPercent),
 				view.coldStartPercent !== null && view.coldStartPercent >= COLD_START_HEAVY_PERCENT
 					? "text-severity-warn"
@@ -260,13 +264,13 @@ export const ProjectTableLoading = <M>(h: H<M>) =>
 			columns(h),
 			SkeletonRows(h, 5, () => [
 				h.div.class(NAME).children(Skeleton(h, { className: "h-4 w-36" })),
-				Skeleton(h, { className: "hidden h-3 w-32 lg:block" }),
+				Skeleton(h, { className: cn("h-3", DEPLOY) }),
 				Skeleton(h, { className: "h-3 w-20" }),
-				Skeleton(h, { className: "hidden h-1.5 w-28 md:block" }),
+				Skeleton(h, { className: cn("h-1.5", MIX) }),
 				Skeleton(h, { className: "h-3 w-16" }),
-				Skeleton(h, { className: "hidden h-3 w-16 2xl:block" }),
+				Skeleton(h, { className: cn("h-3", EXTRA) }),
 				Skeleton(h, { className: "h-3 w-16" }),
-				Skeleton(h, { className: "hidden h-3 w-16 2xl:block" }),
+				Skeleton(h, { className: cn("h-3", EXTRA) }),
 			]),
 		),
 	)

@@ -43,11 +43,11 @@ export const matchRead = <A, B>(
 const STRIP = Arr.join(
 	[
 		"grid shrink-0 gap-y-5 px-1",
-		"grid-cols-2 xl:grid-cols-4",
+		"grid-cols-2 @4xl/page:grid-cols-4",
 		"[&>*]:border-l [&>*]:pl-6",
 		"[&>*:nth-child(odd)]:border-l-0 [&>*:nth-child(odd)]:pl-0",
-		"xl:[&>*:nth-child(odd)]:border-l xl:[&>*:nth-child(odd)]:pl-6",
-		"xl:[&>*:first-child]:border-l-0 xl:[&>*:first-child]:pl-0",
+		"@4xl/page:[&>*:nth-child(odd)]:border-l @4xl/page:[&>*:nth-child(odd)]:pl-6",
+		"@4xl/page:[&>*:first-child]:border-l-0 @4xl/page:[&>*:first-child]:pl-0",
 	],
 	" ",
 )
@@ -266,12 +266,12 @@ export const SignalsCard = <M>(h: Html.H<M>, investigation: V2Investigation, rea
 	if (window === null || service === null) return null
 	const logs = matchRead(reads.logs, {
 		onEmpty: () => RowSkeleton(h, "Logs", "h-10"),
-		onFailure: () => RowNote(h, "Logs", "Could not be loaded"),
+		onFailure: () => RowNote(h, "Logs", "Couldn't load logs"),
 		onData: (points) => LogsRow(h, points),
 	})
 	const traces = matchRead(reads.traces, {
 		onEmpty: () => RowSkeleton(h, "Traces", "h-5"),
-		onFailure: () => RowNote(h, "Traces", "Could not be loaded"),
+		onFailure: () => RowNote(h, "Traces", "Couldn't load traces"),
 		onData: (rows) => TracesFigures(h, busiestRowOf(rows, service)),
 	})
 	return Panel(h, { className: "shrink-0 gap-4 px-5 py-4" }).children(

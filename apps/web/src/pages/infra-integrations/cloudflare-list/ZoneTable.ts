@@ -13,7 +13,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
 import { SegmentedBar } from "@maple/views/kit/Meter"
-import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, String as Str, Option } from "effect"
@@ -37,6 +37,18 @@ import type { TimeSearch } from "../../../kit/time-controls"
 // Capped: a short zone name on a wide page otherwise opens a gulf before its numbers.
 const NAME = "w-0 flex-1 min-w-52 max-w-90"
 
+// Each lane shows from the page width where the row still fits: 528px of row at its shortest, 720
+// with the mix, 816 with bandwidth, 944 with cache, 1040 with latency, then 144 for the account,
+// plus the page's 56px of gutter and scrollbar.
+const LANE = {
+	mix: "hidden w-44 @min-[776px]/page:flex",
+	bandwidth: "hidden w-20 justify-end @min-[872px]/page:flex",
+	cache: "hidden w-28 @min-[1000px]/page:flex",
+	latency: "hidden w-20 justify-end @min-[1096px]/page:flex",
+}
+const accountLane = (showLatency: boolean) =>
+	showLatency ? "hidden w-32 @min-[1240px]/page:flex" : "hidden w-32 @min-[1144px]/page:flex"
+
 export type SparkContext = Readonly<{ theme: ThemeColors | null; isChartReady: boolean }>
 
 type HeadOptions<M> = Readonly<{
@@ -44,7 +56,6 @@ type HeadOptions<M> = Readonly<{
 	sort?: Sort<ZoneSortKey> | undefined
 	onSort?: ((key: ZoneSortKey) => M) | undefined
 	align?: "right" | undefined
-	hidden?: string | undefined
 }>
 
 const zoneHead = <M>(h: Html.H<M>, label: string, width: string, options: HeadOptions<M>) => {
@@ -53,7 +64,6 @@ const zoneHead = <M>(h: Html.H<M>, label: string, width: string, options: HeadOp
 		label,
 		width,
 		align: options.align,
-		hidden: options.hidden,
 		sort: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(key), (key) => ({
 				onSort: options.sort === undefined ? undefined : options.onSort?.(key),
@@ -73,35 +83,15 @@ const zoneColumns = <M>(
 	showLatency: boolean,
 ) => [
 	zoneHead(h, "Zone", NAME, { key: "zoneName", sort, onSort }),
-	...(showAccount ? [zoneHead(h, "Account", "w-32", { hidden: "hidden lg:flex" })] : []),
-	zoneHead(h, "Requests", "w-48", { key: "requests", sort, onSort }),
-	zoneHead(h, "Status mix", "w-52", { key: "clientErrorRate", sort, onSort, hidden: "hidden md:flex" }),
+	...(showAccount ? [zoneHead(h, "Account", accountLane(showLatency), {})] : []),
+	zoneHead(h, "Requests", "w-44", { key: "requests", sort, onSort }),
+	zoneHead(h, "Status mix", LANE.mix, { key: "clientErrorRate", sort, onSort }),
 	zoneHead(h, "5xx", "w-20", { key: "errorRate", sort, onSort, align: "right" }),
-	zoneHead(h, "Cache hit", "w-32", {
-		key: "cacheHitRate",
-		sort,
-		onSort,
-		align: "right",
-		hidden: "hidden lg:flex",
-	}),
+	zoneHead(h, "Cache hit", LANE.cache, { key: "cacheHitRate", sort, onSort, align: "right" }),
 	...(showLatency
-		? [
-				zoneHead(h, "TTFB p99", "w-20", {
-					key: "ttfbP99Ms",
-					sort,
-					onSort,
-					align: "right",
-					hidden: "hidden lg:flex",
-				}),
-			]
+		? [zoneHead(h, "TTFB p99", LANE.latency, { key: "ttfbP99Ms", sort, onSort, align: "right" })]
 		: []),
-	zoneHead(h, "Bandwidth", "w-24", {
-		key: "bytes",
-		sort,
-		onSort,
-		align: "right",
-		hidden: "hidden md:flex",
-	}),
+	zoneHead(h, "Bandwidth", LANE.bandwidth, { key: "bytes", sort, onSort, align: "right" }),
 ]
 
 export const ZoneTableLoading = <M>(h: Html.H<M>) =>
@@ -113,11 +103,11 @@ export const ZoneTableLoading = <M>(h: Html.H<M>) =>
 			h.div
 				.class(cn(NAME, "space-y-1.5"))
 				.children(Skeleton(h, { className: "h-3.5 w-40" }), Skeleton(h, { className: "h-2.5 w-24" })),
-			Skeleton(h, { className: "h-4 w-48" }),
-			Skeleton(h, { className: "hidden h-1.5 w-52 md:block" }),
+			Skeleton(h, { className: "h-4 w-44" }),
+			Skeleton(h, { className: cn("h-1.5", LANE.mix) }),
 			Skeleton(h, { className: "h-3 w-20" }),
-			SkeletonLine(h, { width: "32", visibleFrom: "lg" }),
-			Skeleton(h, { className: "hidden h-3 w-24 md:block" }),
+			Skeleton(h, { className: cn("h-3", LANE.cache) }),
+			Skeleton(h, { className: cn("h-3", LANE.bandwidth) }),
 		]),
 	)
 
@@ -137,7 +127,6 @@ const RequestSpark = <M>(
 					color: resolveColor(ctx.theme, "--chart-2"),
 					className: "h-full w-full",
 					revision: 0,
-					animatesEntrance: false,
 					curve: "monotone",
 					fillOpacity: [0.35, 0],
 					onMessage: onSpark,
@@ -167,7 +156,7 @@ const StatusMix = <M>(h: Html.H<M>, zone: ZoneRow, rated: boolean) => {
 						tone: "muted" as const,
 						title: undefined,
 					}
-	return h.div.class("hidden w-52 items-center gap-2.5 md:flex").children(
+	return h.div.class(cn("items-center gap-2.5", LANE.mix)).children(
 		SegmentedBar(h, {
 			className: "w-24 shrink-0 gap-px bg-transparent",
 			minVisible: 2,
@@ -222,10 +211,12 @@ const ZoneRowView = <M>(h: Html.H<M>, zone: ZoneRow, options: RowOptions<M>) => 
 			),
 			options.accounts === undefined
 				? null
-				: h.div
-						.class("hidden w-32 truncate font-mono text-2xs text-muted-foreground lg:block")
-						.children(options.accounts.get(zone.serviceName) ?? EMPTY_VALUE),
-			HStack(h, { gap: "3", align: "center", className: "w-48" }).children(
+				: h.div.class(accountLane(options.showLatency)).children(
+						Typography(h, { size: "2xs", tone: "muted", mono: true, truncate: true })
+							.attr("title", options.accounts.get(zone.serviceName))
+							.children(options.accounts.get(zone.serviceName) ?? EMPTY_VALUE),
+					),
+			HStack(h, { gap: "3", align: "center", className: "w-44" }).children(
 				Typography(h, {
 					size: "xs",
 					tone: "soft",
@@ -245,7 +236,7 @@ const ZoneRowView = <M>(h: Html.H<M>, zone: ZoneRow, options: RowOptions<M>) => 
 				)
 				.children(rated ? formatErrorRate(zone.errorRate) : EMPTY_VALUE),
 			h.div
-				.class("hidden w-32 flex-col items-end gap-0.5 lg:flex")
+				.class(cn("flex-col items-end gap-0.5", LANE.cache))
 				.children(
 					Typography(h, { size: "xs", tone: "soft", numeric: true }).children(
 						zone.cacheHitRate === null ? EMPTY_VALUE : formatPercentColumn(zone.cacheHitRate),
@@ -258,11 +249,11 @@ const ZoneRowView = <M>(h: Html.H<M>, zone: ZoneRow, options: RowOptions<M>) => 
 				),
 			options.showLatency
 				? h.div
-						.class(cn("hidden w-20 text-foreground-soft lg:block", NUMERIC_CELL))
+						.class(cn("text-foreground-soft", NUMERIC_CELL, LANE.latency))
 						.children(zone.ttfbP99Ms > 0 ? formatLatency(zone.ttfbP99Ms) : EMPTY_VALUE)
 				: null,
 			h.div
-				.class(cn("hidden w-24 text-foreground-soft md:block", NUMERIC_CELL))
+				.class(cn("text-foreground-soft", NUMERIC_CELL, LANE.bandwidth))
 				.children(formatBytes(zone.bytes)),
 		)
 }

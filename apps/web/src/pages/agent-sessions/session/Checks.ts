@@ -112,8 +112,7 @@ const EvidenceRow = (
 				gap: "1",
 				align: "center",
 				as: "span",
-				className:
-					"ml-auto shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100",
+				className: "ml-auto shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100",
 			}).children("inspect", Icon(h, "ArrowRightIcon", { size: 12 })),
 		)
 

@@ -173,6 +173,7 @@ export const HistoryPanel = (h: H, versions: VersionsState, previewedId: string 
 							failure: versions.failure,
 							variant: "inline",
 							title: "Couldn't load history",
+							onRetry: ViewMessage.ClickedRetryVersions(),
 							className: "px-4",
 						})
 					: List(h, versions.versions, previewedId, clock),

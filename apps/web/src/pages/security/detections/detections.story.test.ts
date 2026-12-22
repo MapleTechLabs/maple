@@ -147,7 +147,7 @@ describe("security detections", () => {
 					s.expect(inTable("Notifies no one")).toExist()
 					s.expect(
 						Locator.text(
-							"Every member of the org can see a detection's name and that it fired. Only roles that read the audit log see the events it counted.",
+							"Every member of the organization can see a detection's name and that it fired. Only roles that read the audit log see the events it counted.",
 						),
 					).toExist()
 				}),

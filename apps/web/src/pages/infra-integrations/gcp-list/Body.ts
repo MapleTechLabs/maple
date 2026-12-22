@@ -11,7 +11,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 import { type GcpProjectHealth, type RowRules, sortByAttention } from "../model/gcp/list-model"
 import type { GcpServiceView } from "../model/gcp/tabs"
-import { SearchToolbar } from "../../../kit/InfraListParts"
+import { SearchToolbar, type SearchToolbarOptions } from "../../../kit/InfraListParts"
 import { type GcpBandSpec, gcpBand } from "./Band"
 import { type GcpListMessage, GcpListMessage as Msg, type H } from "./def"
 
@@ -34,6 +34,22 @@ export const RegionChip = (h: H, region: string) => {
 				.children("Clear all"),
 		)
 }
+
+/** The search over a view's table; the loading state draws it too, so the table keeps its place. */
+export const ViewToolbar = (
+	h: H,
+	query: string | undefined,
+	noun: string,
+	options: Pick<SearchToolbarOptions<GcpListMessage>, "children" | "trailing"> = {},
+) =>
+	SearchToolbar(h, {
+		id: "gcp-search",
+		value: query ?? "",
+		placeholder: `Filter ${noun}…`,
+		onInput: (value) => Msg.ChangedSearch({ value }),
+		onClear: Msg.ClickedClearSearch(),
+		...options,
+	})
 
 /** One view's band, search and table; the band counts every row, the table what is left. */
 export const ListBody = <R extends { readonly keys: ReadonlyArray<string> }, S extends string>(
@@ -77,12 +93,7 @@ export const ListBody = <R extends { readonly keys: ReadonlyArray<string> }, S e
 			activeScope: scope,
 			onScopeChange: (next) => Msg.ClickedScope({ scope: next }),
 		}),
-		SearchToolbar(h, {
-			id: "gcp-search",
-			value: query,
-			placeholder: `Filter ${options.noun}…`,
-			onInput: (value) => Msg.ChangedSearch({ value }),
-			onClear: Msg.ClickedClearSearch(),
+		ViewToolbar(h, query, options.noun, {
 			trailing:
 				shown.length === rows.length
 					? `${rows.length} ${options.noun} · ${options.order ?? "problems first"}`

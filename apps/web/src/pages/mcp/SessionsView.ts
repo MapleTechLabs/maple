@@ -160,7 +160,7 @@ const SessionRow = <M>(h: Html.H<M>, row: McpSessionItem, options: SessionsBodyO
 			ArrowCell(h),
 		)
 
-const FootNote = <M>(h: Html.H<M>) => h.p.class("px-2.5 pt-3 font-prose text-xs text-muted-foreground")
+const FootNote = <M>(h: Html.H<M>) => h.p.class("px-3 pt-3 font-prose text-xs text-muted-foreground")
 
 /** The read of users' activity hit its limit, so older user sessions are missing or cut short. */
 const ActivityCut = <M>(h: Html.H<M>, data: SessionsData) =>
@@ -242,7 +242,10 @@ export const SessionsBody = <M>(h: Html.H<M>, data: SessionsData, options: Sessi
 		),
 		SessionsOverview(h, data, options),
 		h.section
-			.attrs({ "aria-label": "Sessions", class: "@container/panel min-w-0 px-6 pt-6 pb-6" })
+			.attrs({
+				"aria-label": "Sessions",
+				class: "@container/panel min-w-0 px-(--page-gutter) pt-6 pb-6",
+			})
 			.children(
 				SectionTitle(h, "Sessions", formatNumber(data.sessions.length)),
 				ToolTable(h).children(
@@ -359,48 +362,52 @@ const RequestRow = <M>(
 
 const AgentSessionsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions<M>) => {
 	const linked = linkedAgentSessions(data.requests)
-	return h.section.attrs({ "aria-label": "Agent sessions", class: "min-w-0 px-6 pt-6" }).children(
-		SectionTitle(h, "Agent sessions", formatNumber(linked.length)),
-		linked.length === 0
-			? h.p
-					.class("font-prose text-xs text-muted-foreground")
-					.children(
-						"No request carried an agent's trace. A client that sends its trace context in ",
-						Attr(h, "params._meta"),
-						" links each call to the Agent Session that made it.",
-					)
-			: HStack(h, { gap: "2", align: "stretch", wrap: true }).children(
-					Arr.map(linked, (entry) =>
-						Pressable(h, {
-							className:
-								"inline-flex max-w-full items-center gap-2 rounded-md border border-border px-2.5 py-1.5 font-mono text-xs hover:bg-surface-sunken active:bg-surface-sunken",
-						})
-							.key(entry.sessionId)
-							.on("click", options.onOpenAgentSession(entry.sessionId))
-							.children(
-								Icon(h, "SquareSparkleIcon", {
-									size: 12,
-									className: "shrink-0 text-muted-foreground",
-								}),
-								Typography(h, { tone: "foreground", mono: true, truncate: true }).children(
-									entry.sessionId,
+	return h.section
+		.attrs({ "aria-label": "Agent sessions", class: "min-w-0 px-(--page-gutter) pt-6" })
+		.children(
+			SectionTitle(h, "Agent sessions", formatNumber(linked.length)),
+			linked.length === 0
+				? h.p
+						.class("font-prose text-xs text-muted-foreground")
+						.children(
+							"No request carried an agent's trace. A client that sends its trace context in ",
+							Attr(h, "params._meta"),
+							" links each call to the Agent Session that made it.",
+						)
+				: HStack(h, { gap: "2", align: "stretch", wrap: true }).children(
+						Arr.map(linked, (entry) =>
+							Pressable(h, {
+								className:
+									"inline-flex max-w-full items-center gap-2 rounded-md border border-border px-2.5 py-1.5 font-mono text-xs hover:bg-surface-sunken active:bg-surface-sunken",
+							})
+								.key(entry.sessionId)
+								.on("click", options.onOpenAgentSession(entry.sessionId))
+								.children(
+									Icon(h, "SquareSparkleIcon", {
+										size: 12,
+										className: "shrink-0 text-muted-foreground",
+									}),
+									Typography(h, {
+										tone: "foreground",
+										mono: true,
+										truncate: true,
+									}).children(entry.sessionId),
+									Typography(h, {
+										size: "2xs",
+										tone: "subtle",
+										numeric: true,
+										className: "shrink-0",
+									}).children(
+										`${formatNumber(entry.requests)} ${pluralize(entry.requests, "request")}`,
+									),
+									Icon(h, "ArrowRightIcon", {
+										size: 12,
+										className: "shrink-0 text-foreground-subtle",
+									}),
 								),
-								Typography(h, {
-									size: "2xs",
-									tone: "subtle",
-									numeric: true,
-									className: "shrink-0",
-								}).children(
-									`${formatNumber(entry.requests)} ${pluralize(entry.requests, "request")}`,
-								),
-								Icon(h, "ArrowRightIcon", {
-									size: 12,
-									className: "shrink-0 text-foreground-subtle",
-								}),
-							),
+						),
 					),
-				),
-	)
+		)
 }
 
 const ToolRow = <M>(h: Html.H<M>, tool: SessionTool, max: number, options: SessionBodyOptions<M>) => {
@@ -434,7 +441,7 @@ const ToolsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOpti
 	const tools = sessionToolsOf(data.requests)
 	const max = Num.ReducerMax.combineAll([...Arr.map(tools, (tool) => tool.calls), 1])
 	return h.section
-		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-6 pt-6" })
+		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-(--page-gutter) pt-6" })
 		.children(
 			SectionTitle(h, "Tools", formatNumber(tools.length)),
 			ToolTable(h).children(
@@ -458,7 +465,7 @@ const RequestsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyO
 	const startMs = data.requests[0]?.timeMs ?? 0
 	const max = Num.ReducerMax.combineAll([...Arr.map(data.requests, (row) => row.durationNs), 1])
 	return h.section
-		.attrs({ "aria-label": "Requests", class: "@container/panel min-w-0 px-6 pt-6 pb-6" })
+		.attrs({ "aria-label": "Requests", class: "@container/panel min-w-0 px-(--page-gutter) pt-6 pb-6" })
 		.children(
 			SectionTitle(h, "Requests", formatNumber(data.requests.length), HeadingNote(h, "in order")),
 			ToolTable(h).children(

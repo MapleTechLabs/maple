@@ -32,7 +32,7 @@ import { chartRuntimeFailedState, headerLegendState, widgetEmptyState, widgetFra
 import type { TileContext, TileWidget } from "./tiles"
 import { PlotLayers } from "../../../kit/ServiceMetricsGrid"
 import { type PlottedOverlays, plottedOverlays } from "./tile-overlay-view"
-import { frame } from "./tiles-frame"
+import { frame, titleOf } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
 import { Number as Num, Array as Arr, Option, Predicate, Record as Rec } from "effect"
 import {
@@ -240,6 +240,7 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 					nowMs: ctx.nowMs,
 					className,
 					showTooltip: tooltip !== "hidden",
+					ariaLabel: titleOf(ctx, display.title, "Untitled"),
 					legend: render.legend ?? "hidden",
 					mark: render.category,
 					...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
@@ -274,6 +275,7 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 					stacked: display.stacked === true,
 					className,
 					showTooltip: tooltip !== "hidden",
+					ariaLabel: titleOf(ctx, display.title, "Untitled"),
 					legend: render.legend ?? "hidden",
 					seriesStats: presentation?.seriesStats === true,
 					axis: stretchedAxis(axisSpecOf(widget, theme), softMaxOf(plotted)),

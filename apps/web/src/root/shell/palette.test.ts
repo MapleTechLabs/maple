@@ -81,6 +81,10 @@ describe("command palette: last API request trace action", () => {
 })
 
 describe("command palette: settings pages", () => {
+	test("finds the monitors page by its other name", () => {
+		expect(idsOf({ query: "uptime checks" })[0]).toBe("nav:Alerts:Uptime")
+	})
+
 	test("finds a settings page by name or by what it holds, only once searched", () => {
 		expect.soft(idsOf({ query: "keys" })).toContain("settings:keys")
 		expect.soft(idsOf({ query: "api keys" })[0]).toBe("settings:keys")

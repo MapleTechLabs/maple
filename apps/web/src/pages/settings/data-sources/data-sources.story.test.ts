@@ -186,7 +186,7 @@ describe("Data sources tab", () => {
 						error: toLoadFailure(new Error("x")),
 					}),
 				)
-				expect(argsOf(s)).toMatchObject({ type: "error", title: "Could not update shop.payments" })
+				expect(argsOf(s)).toMatchObject({ type: "error", title: "Couldn't update shop.payments" })
 				s.resolve(ShowToast, Component.noop).resolve(RefreshDataSources, Component.noop)
 				expect(s.model.savingEntries).toEqual([])
 			}),

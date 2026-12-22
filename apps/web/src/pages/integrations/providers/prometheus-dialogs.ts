@@ -20,7 +20,6 @@ import {
 import * as Field from "@maple/views/kit/Field"
 import { FormDialogForm } from "@maple/views/kit/FormDialog"
 import { Select, SelectView } from "@maple/views/kit/Select"
-import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import type { PrometheusCardProps } from "./prometheus"
 import {
@@ -248,18 +247,14 @@ const deleteDialog = (h: H, model: PrometheusCardModel, targets: ReadonlyArray<V
 			Arr.findFirst(targets, (target) => target.id === model.deleteId),
 			(target) => target.name,
 		),
-		() => "",
+		() => "this scrape target",
 	)
 	return ConfirmDialog(h, {
 		id: "scrape-target-delete",
 		open: model.isDeleteOpen,
 		onClose: Msg.ClosedDelete(),
-		title: "Delete scrape target?",
-		description: [
-			"Maple stops scraping ",
-			Typography(h, { tone: "foreground", weight: "medium" }).children(name),
-			" and removes it from Sources. This cannot be undone.",
-		],
+		title: `Delete ${name}?`,
+		description: "Maple stops scraping it and removes it from Sources. This cannot be undone.",
 		confirmLabel: "Delete scrape target",
 		isPending: model.isDeleting,
 		onConfirm: Msg.ConfirmedTargetDelete(),

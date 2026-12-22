@@ -71,6 +71,8 @@ const ToolbarSelect = (
 		entries: ReadonlyArray<SelectEntry>
 		className: string
 		label: (value: string) => string
+		/** What the select changes, for a screen reader: the trigger only shows its value. */
+		name: string
 		onPick: (value: string) => ListMessage
 	}>,
 ) =>
@@ -82,6 +84,7 @@ const ToolbarSelect = (
 			h.div.class("contents").children(
 				SelectView(h, select, {
 					entries: options.entries,
+					ariaLabel: options.name,
 					size: "sm",
 					className: options.className,
 					renderValue: (value) => [options.label(value)],
@@ -163,6 +166,7 @@ export const Toolbar = (h: H, options: ToolbarOptions) => {
 				entries: KIND_ENTRIES,
 				className: "max-sm:flex-1 w-36",
 				label: kindLabel,
+				name: "Kind",
 				onPick: (value) => ListMessage.PickedKind({ value }),
 			}),
 			ToolbarSelect(h, {
@@ -171,6 +175,7 @@ export const Toolbar = (h: H, options: ToolbarOptions) => {
 				entries: SORT_ENTRIES,
 				className: "max-sm:flex-1 w-44",
 				label: sortLabel,
+				name: "Sort by",
 				onPick: (value) => ListMessage.PickedSort({ value }),
 			}),
 			ToolbarCount(h).children(

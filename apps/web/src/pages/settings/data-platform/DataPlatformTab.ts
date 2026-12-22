@@ -251,7 +251,7 @@ const update: Update = {
 	SawRunActive: ($) => $.evolve({ isWatchingRun: true }),
 	FinishedRun: ($, { isFailed, error }) =>
 		isFailed
-			? $.evolve({ isWatchingRun: false }).run(toast("error", "Schema apply failed", error))
+			? $.evolve({ isWatchingRun: false }).run(toast("error", "Couldn't apply the schema", error))
 			: $.evolve({ isWatchingRun: false }).run(
 					refresh("settings", "diff"),
 					toast("success", "Schema applied"),

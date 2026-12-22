@@ -66,7 +66,7 @@ export const TimeActions = <M>(h: Html.H<M>, options: TimeActionsOptions<M>) =>
 
 /** The page while its read or its charts are out. */
 export const PageLoading = <M>(h: Html.H<M>) =>
-	VStack(h, { gap: "5", className: "p-6" }).children(
+	VStack(h, { gap: "5", className: "px-(--page-gutter) py-6" }).children(
 		Skeleton(h, { className: "h-8 max-w-2xl" }),
 		Skeleton(h, { className: "h-56" }),
 		Skeleton(h, { className: "h-80" }),
@@ -80,11 +80,12 @@ export const ChartsReady = <M>(
 	chartRuntime: AsyncResult.AsyncResult<unknown, LoadFailure>,
 	themeColors: AsyncResult.AsyncResult<ThemeColors>,
 	body: (theme: ThemeColors) => View.Content<M>,
+	loading: View.Content<M> = PageLoading(h),
 ): View.Content<M> =>
 	AsyncResult.isFailure(chartRuntime)
 		? matchRead(chartRuntime, {
-				onEmpty: () => PageLoading(h),
-				onData: () => PageLoading(h),
+				onEmpty: () => loading,
+				onData: () => loading,
 				onFailure: (failure) =>
 					h.div
 						.class("p-4")
@@ -92,7 +93,7 @@ export const ChartsReady = <M>(
 			})
 		: AsyncResult.isSuccess(chartRuntime) && AsyncResult.isSuccess(themeColors)
 			? body(themeColors.value)
-			: PageLoading(h)
+			: loading
 
 export type Segment<M> = View.Content<M> | string
 

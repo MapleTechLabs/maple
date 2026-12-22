@@ -243,6 +243,7 @@ export const PodsListPageNoDeps = PodsListDef.make({
 				onStep: (step) => Msg.StepPeek({ step }),
 				onClose: Msg.ClosedPeek(),
 				onRetrySummary: Msg.ClickedRetryPeekSummary(),
+				onRetryCharts: Msg.ClickedReload(),
 				onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
 			}),
 		)

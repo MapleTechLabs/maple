@@ -39,7 +39,7 @@ export const parseMarkdownTextsWith =
 		Effect.tryPromise({
 			try: load,
 			catch: (cause) =>
-				new MarkdownParserLoadError({ message: "The markdown parser failed to load", cause }),
+				new MarkdownParserLoadError({ message: "Couldn't load the markdown parser", cause }),
 		}).pipe(
 			Effect.tapError((error) => Effect.logWarning(error.message)),
 			Effect.matchEffect({

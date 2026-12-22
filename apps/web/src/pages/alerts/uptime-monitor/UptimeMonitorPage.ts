@@ -1,7 +1,7 @@
 /** `/alerts/uptime/$monitorId`: one monitor's figures, charts, checks and setup. */
 import { Component } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Skeleton } from "@maple/views/kit/Skeleton"
+import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -13,6 +13,7 @@ import { reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
+import { StatRailLoading } from "../../../kit/StatRail"
 import { UptimeStatusChip } from "../../../kit/UptimeParts"
 import { AlertDestinationRows, RetrieveUptimeMonitor } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
@@ -36,7 +37,7 @@ import {
 } from "./messages"
 import { uptimeMonitorUpdate } from "./update"
 import { ChecksPanel, HeartbeatPanel, LastCheckPanel, SetupPanel } from "./view-checks"
-import { expectation, eyebrowLine, HeaderActions, IncidentBlock, KpiRail } from "./view-header"
+import { expectation, eyebrowLine, HeaderActions, IncidentBlock, KPI_COLUMNS, KpiRail } from "./view-header"
 import { PhaseBreakdownPanel, ResponseTimePanel } from "./view-response"
 import { ChecksScatterPanel } from "./view-scatter"
 import type { H, StatsRead, UptimeView } from "./view-shared"
@@ -116,8 +117,8 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 			const monitor = valueOf(h.queries.monitor)
 			if (monitor === null)
 				return DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [
-					Skeleton(h, { className: "h-40 w-full" }),
-					Skeleton(h, { className: "h-64 w-full" }),
+					StatRailLoading(h, 6, 3, KPI_COLUMNS),
+					h.div.class("h-56").children(ChartSkeleton(h, "line")),
 				])
 			const nowMs = model.nowMs ?? 0
 			const timeZone = props.context.timeZone

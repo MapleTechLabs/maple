@@ -358,7 +358,7 @@ export const QuickStartPage = QuickStartDef.make({
 				region: {
 					...$.model.region,
 					isSaving: false,
-					errorMessage: Str.trim(message) === "" ? "Could not save the data region" : message,
+					errorMessage: Str.trim(message) === "" ? "Couldn't save the data region" : message,
 				},
 			}),
 		CompletedReloadOrganization: ($) => $.evolve({ region: { ...$.model.region, isSaving: false } }),

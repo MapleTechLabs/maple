@@ -49,6 +49,9 @@ export interface Bar {
 	readonly fill: string
 	readonly borderColor: string
 	readonly hasChildren: boolean
+	/** Its place among its siblings, from 1: only the rows in view are mounted, so assistive tech cannot count them. */
+	readonly position: number
+	readonly siblingCount: number
 }
 
 export const countDescendants = (node: SpanNodeData): number =>
@@ -63,7 +66,7 @@ export const layoutSpans = (
 ): ReadonlyArray<Bar> => {
 	const statusPreset = isStatusCodePreset(colorBy)
 	const bars: Array<Bar> = []
-	const visit = (node: SpanNodeData): void => {
+	const visit = (node: SpanNodeData, index: number, siblings: ReadonlyArray<SpanNodeData>): void => {
 		const startMs = spanStartMs(node)
 		const endMs = Num.sum(startMs, node.durationMs)
 		const hasChildren = node.children.length > 0
@@ -83,11 +86,15 @@ export const layoutSpans = (
 			fill: barFillFromHue(hue, isError, statusPreset),
 			borderColor: barBorderFromHue(hue, isError, statusPreset),
 			hasChildren,
+			position: Num.increment(index),
+			siblingCount: siblings.length,
 		}
 		bars.push(bar)
-		if (!isCollapsed) Arr.forEach(node.children, visit)
+		if (!isCollapsed) visitAll(node.children)
 	}
-	Arr.forEach(rootSpans, visit)
+	const visitAll = (nodes: ReadonlyArray<SpanNodeData>): void =>
+		Arr.forEach(nodes, (node, index) => visit(node, index, nodes))
+	visitAll(rootSpans)
 	return bars
 }
 

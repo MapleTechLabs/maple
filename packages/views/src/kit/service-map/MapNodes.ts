@@ -88,7 +88,7 @@ const throughputRow = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput 
 				})
 				.children(
 					h.div
-						.class("h-full rounded-full motion-safe:transition-[width] motion-safe:duration-200")
+						.class("h-full rounded-full")
 						.attr(
 							"style",
 							styleText({ width: `${Num.multiply(fraction, 100)}%`, backgroundColor: color }),
@@ -333,5 +333,5 @@ export const ServiceMapNode = <M>(
 	serviceAction?: ServiceCardAction<M>,
 ) =>
 	h.div
-		.class(cn("transition-opacity duration-200", data.dimmed && "opacity-25"))
+		.class(cn(data.dimmed && "opacity-25"))
 		.children(...handles(h, id), card(h, data, peak, serviceAction))

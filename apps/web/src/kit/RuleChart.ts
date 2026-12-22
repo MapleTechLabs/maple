@@ -30,7 +30,7 @@ import type { ChartViewOptions } from "@maple/views/kit/charts/Chart"
 import { resolveColor, type ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { styleText } from "@maple/views/kit/style-text"
-import { Typography } from "@maple/views/kit/Typography"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { DateTime, Option, Number as Num, Array as Arr, Record as Rec } from "effect"
 import { RAIL_CELLS, RuleChartRail } from "./RuleChartRail"
 import { RuleChartNotes } from "./RuleChartNotes"
@@ -54,7 +54,7 @@ export const RULE_CHART_TOKENS: ReadonlyArray<string> = [
 	"--background",
 ]
 
-// Blue in both themes: `--chart-1` is the dark theme's orange, the warning threshold's colour.
+// Blue: `--chart-1` is an amber, the warning threshold's colour.
 const SIGNAL_TOKEN = "--chart-p50"
 const CHART_HEIGHT = 300
 
@@ -108,6 +108,15 @@ const incidentBandsOf = (
 	)
 
 const plain = (bands: ReadonlyArray<Band>) => Arr.map(bands, (band) => ({ x1: band.x1, x2: band.x2 }))
+
+/** The preview's own message (often the warehouse's), which a new draft answers rather than a retry. */
+const previewFailure = (message: string): LoadFailure => ({
+	...toLoadFailure(null),
+	code: "alert_preview_failed",
+	message,
+	recovery: "none",
+	retryable: false,
+})
 
 /** The signal chart, its threshold caption and notes, and the checks' rail when there are checks. */
 export const RuleChart = <M>(h: Html.H<M>, inputs: RuleChartInputs<M>) => {
@@ -268,18 +277,11 @@ export const RuleChart = <M>(h: Html.H<M>, inputs: RuleChartInputs<M>) => {
 				? ChartLoading(h, { variant: "area", height: CHART_HEIGHT })
 				: ChartEmpty(h, { height: CHART_HEIGHT }, [inputs.loadingText])
 			: inputs.error != null
-				? ChartError(h, { height: CHART_HEIGHT }).children(
-						h.div
-							.class("max-w-sm space-y-2")
-							.children(
-								Typography(h, { size: "sm", weight: "medium", as: "p" }).children(
-									"Preview query failed",
-								),
-								Typography(h, { tone: "muted", as: "p", className: "line-clamp-3" }).children(
-									inputs.error,
-								),
-							),
-					)
+				? ChartError(h, {
+						height: CHART_HEIGHT,
+						failure: previewFailure(inputs.error),
+						title: "Preview query failed",
+					})
 				: ChartEmpty(h, { height: CHART_HEIGHT, hint }, [
 						inputs.emptyText?.title ?? "No data in this window",
 					])

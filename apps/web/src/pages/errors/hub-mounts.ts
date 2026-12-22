@@ -7,7 +7,7 @@ import { HubMessage } from "./hub-messages"
 
 /**
  * The row checkbox's click, with Shift: the list listens in the capture phase and reports the row,
- * so the click never reaches the row's link and a Shift press starts no text selection.
+ * so the box does not toggle a second time and a Shift press starts no text selection.
  */
 export const MountRowSelect = Mount.makeStream("MountErrorsRowSelect", {}, (element: HTMLElement) =>
 	Stream.callback<HubMessage>((queue) =>
@@ -16,9 +16,6 @@ export const MountRowSelect = Mount.makeStream("MountErrorsRowSelect", {}, (elem
 				const laneOf = (event: Event) =>
 					event.target instanceof Element ? event.target.closest("[data-row-select]") : null
 				const onClick = (event: Event) => {
-					// A picker trigger inside the row's link opens its popover, never the issue.
-					if (event.target instanceof Element && event.target.closest("[data-picker]") !== null)
-						event.preventDefault()
 					// A screen reader's click has no pointer and lands on the box, which toggles itself.
 					if (
 						event instanceof MouseEvent &&

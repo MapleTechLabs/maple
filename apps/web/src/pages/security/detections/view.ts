@@ -204,7 +204,7 @@ export const AdminsOnly = (h: H) =>
 /** What a member sees of a detection, said once: its rule row syncs to every member's browser. */
 export const Footnote = (h: H) =>
 	Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-		"Every member of the org can see a detection's name and that it fired. Only roles that read the audit log see the events it counted.",
+		"Every member of the organization can see a detection's name and that it fired. Only roles that read the audit log see the events it counted.",
 	)
 
 export const NewDetectionButton = (h: H) =>

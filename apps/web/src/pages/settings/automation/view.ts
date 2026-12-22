@@ -235,7 +235,7 @@ const PolicySection = (h: H, ctx: AutomationCtx) => {
 			id: "automation-policy-heading",
 			title: "Severity and confidence routing",
 			description: [
-				"Confidence gates apply only to AI decisions. A manual severity change is explicit human intent and bypasses the confidence threshold.",
+				"The minimum confidence applies only to severities the AI sets. A severity a person sets always goes through.",
 			],
 			framed: false,
 		},

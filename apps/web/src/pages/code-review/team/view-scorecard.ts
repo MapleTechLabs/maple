@@ -194,7 +194,7 @@ export const TeamSkeleton = (h: H, search: Search) => {
 		),
 	)
 	return BusyPage(h, "Loading the team", [
-		HeadlineSkeleton(h, Rec.values(HEADLINE_LABELS), { columns: 3, className: "xl:grid-cols-6" }),
+		HeadlineSkeleton(h, Rec.values(HEADLINE_LABELS), { columns: 3, className: "@4xl/rail:grid-cols-6" }),
 		Panel(h).children(
 			PanelHeader(h, { title: scorecardTitle(search), action: PanelControl(h) }),
 			CodeReviewTableSkeleton(h, columns, { first: median }),

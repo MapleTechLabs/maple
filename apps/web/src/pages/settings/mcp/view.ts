@@ -273,7 +273,7 @@ const connectSection = (h: H, model: McpTabModel) =>
 	)
 
 /** The line under the MCP page title. */
-export const MCP_DESCRIPTION = "Let AI agents and editors query this org's telemetry over MCP."
+export const MCP_DESCRIPTION = "Let AI agents and editors query this organization's telemetry over MCP."
 
 export const mcpTabView = (h: H, model: McpTabModel, props: McpTabProps, queries: McpQueries) =>
 	SettingsSections(h, [

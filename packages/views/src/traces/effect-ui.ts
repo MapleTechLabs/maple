@@ -174,7 +174,7 @@ export const queryTriggerLabel = (trigger: string): string => QUERY_TRIGGERS.get
 export const phaseLabel = (phase: string): string =>
 	Str.toLowerCase(phase) === "flush" ? "render flush" : Str.toLowerCase(phase)
 
-export const formatMs = (ms: number): string => `${ms < 10 ? ms.toFixed(1) : Num.round(ms, 0)} ms`
+export const formatMs = (ms: number): string => `${ms < 10 ? ms.toFixed(1) : Num.round(ms, 0)}ms`
 
 type Command = Extract<EffectUiSpan, { kind: "command" }>
 

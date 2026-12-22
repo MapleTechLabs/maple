@@ -4,6 +4,8 @@ import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
+import { disclosureChevronStyles } from "@maple/views/kit/DisclosureChevron"
+import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
@@ -108,7 +110,7 @@ export const SelectField = (
 			id: options.id,
 			value: options.value,
 			// Fills its slot, so stacked rows line their controls up.
-			className: "w-full",
+			className: "min-w-0 w-full",
 			entries: selectOptions(options.entries),
 			onChange: options.onChange,
 		}),
@@ -177,7 +179,7 @@ export const RequestSection = (h: H, form: Form, isAdvancedOpen: boolean) => [
 					.children(
 						Icon(h, "ChevronRightIcon", {
 							size: 12,
-							className: "transition-transform group-open:rotate-90",
+							className: cn(disclosureChevronStyles, "group-open:rotate-90"),
 						}),
 						"Headers, body and auth",
 					),

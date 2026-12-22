@@ -20,6 +20,7 @@ import {
 	TimeseriesInput,
 	TimeseriesRow,
 } from "../pages/infra-integrations/model/planetscale/data"
+import { IntegrationStatusTag } from "./integrations"
 import { warehouseRead, WindowFields } from "./warehouse"
 
 export const PlanetscaleStatsTag = Query.Tag("planetscale/stats")
@@ -32,6 +33,14 @@ export const PlanetscaleInsightsTag = Query.Tag("planetscale/insights")
 export class RefreshPlanetscaleStats extends Command.Service<RefreshPlanetscaleStats>()(
 	"planetscale/RefreshStats",
 	{ invalidates: () => [PlanetscaleStatsTag] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Try again on the connection and its inventory: both read again. */
+export class RefreshPlanetscaleStatus extends Command.Service<RefreshPlanetscaleStatus>()(
+	"planetscale/RefreshStatus",
+	{ invalidates: () => [IntegrationStatusTag] },
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

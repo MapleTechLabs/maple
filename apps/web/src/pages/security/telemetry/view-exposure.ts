@@ -5,7 +5,7 @@ import { type BadgeBaseOptions } from "@maple/views/kit/display.helpers"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import { type IconName } from "@maple/views/kit/icon.helpers"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
-import { NARROW_TWO_COLUMNS, WIDE_COLUMN } from "../sources"
+import { WIDE_COLUMN } from "../sources"
 import { Placeholder } from "../Parts"
 import { TIMELINE_BUCKET_SECONDS } from "../../../queries/security-telemetry"
 import {
@@ -150,7 +150,7 @@ const totalsRail = (h: H, clock: Clock, exposure: Exposure) => {
 	const exposedCount = exposedRows(exposure).length
 	const catchAllCount = catchAllServices(exposure).length
 	const plus = isExposedCapped(exposure) ? "+" : ""
-	return StatRail(h, { columns: 4, className: NARROW_TWO_COLUMNS }).children(
+	return StatRail(h, { columns: 4 }).children(
 		StatRailItem(h, {
 			eyebrow: "Probe requests",
 			value: `${count(totals.probeRequests)}${floor}`,

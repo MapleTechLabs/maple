@@ -52,7 +52,7 @@ export const RULE_FORM_MAX_WIDTH = "max-w-[1400px]"
 
 const FormSkeleton = (h: H) =>
 	h.div
-		.class(cn("mx-auto w-full space-y-4", RULE_FORM_MAX_WIDTH))
+		.class(cn("w-full space-y-4", RULE_FORM_MAX_WIDTH))
 		.children(
 			Skeleton(h, { className: "h-64 w-full" }),
 			h.div
@@ -70,7 +70,7 @@ const FormSkeleton = (h: H) =>
 		)
 
 const Stopped = (h: H, title: string, message: string) =>
-	h.div.class(cn("mx-auto w-full", RULE_FORM_MAX_WIDTH)).children(
+	h.div.class(cn("w-full", RULE_FORM_MAX_WIDTH)).children(
 		ErrorState(h, {
 			failure: toLoadFailure(null),
 			title,
@@ -248,7 +248,7 @@ const Surface = (h: H, v: EditorView) => {
 	]
 	return [
 		h.div
-			.class(cn("mx-auto w-full space-y-6", RULE_FORM_MAX_WIDTH))
+			.class(cn("w-full space-y-6", RULE_FORM_MAX_WIDTH))
 			.children(
 				NoticeBanner(h, v.model.notices),
 				!isAnomaly && LiveChartHero(h, v, evaluated),

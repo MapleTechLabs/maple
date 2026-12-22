@@ -361,7 +361,12 @@ const PlanOffer = (h: H, ctx: BillingCtx, spend: SpendModel | null, customer: Bi
 	const isOnNoCardTrial = getActivePlan(customer)?.planId === TRIAL_PLAN_ID
 	const failure = failureOf(ctx.queries.plans)
 	if (failure !== null)
-		return ErrorState(h, { failure, title: "Unable to load pricing plans", variant: "row" })
+		return ErrorState(h, {
+			failure,
+			title: "Couldn't load pricing plans",
+			variant: "row",
+			onRetry: Msg.ClickedRetryCustomer(),
+		})
 	const plans = valueOf(ctx.queries.plans)
 	if (plans === null) return OfferSkeleton(h)
 	const offers = Arr.filter(plans, (plan) => plan.addOn !== true && plan.autoEnable !== true)

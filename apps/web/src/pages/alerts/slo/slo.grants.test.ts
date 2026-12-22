@@ -72,7 +72,10 @@ describe("SLO page actions and grants", () => {
 					const s = yield* given()
 					s.expect(inside(region("Alerting"), text("On-call webhook"))).toExist()
 					s.expect(
-						inside(region("Alerting"), text("Nobody, the incident still opens in the inbox")),
+						inside(
+							region("Alerting"),
+							text("Nobody yet. The incident still opens in the inbox."),
+						),
 					).toExist()
 					s.expect(alertingSwitch).toHaveAttribute("aria-checked", "true")
 				}),

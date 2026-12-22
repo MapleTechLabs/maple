@@ -16,10 +16,11 @@ import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraHostSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { PageHeroParts } from "../../../kit/InfraDetailParts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
@@ -53,6 +54,7 @@ export const HostDetailProps = nativePageProps({ hostName: Schema.String, search
 export type HostDetailProps = typeof HostDetailProps.Type
 
 export const HostDetailMessage = UiSchema.TaggedEnum({
+	ClosedRailSheet: {},
 	ClickedRetrySummary: {},
 	ClickedWidenRange: {},
 	ClickedOpenInstall: {},
@@ -153,6 +155,7 @@ const INIT_CHART = Chart.init()
 export const HostDetailPageNoDeps = HostDetailDef.make({
 	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		ClickedRetrySummary: ($) => $.run(RetryHostSummary.make({})),
 		ClickedWidenRange: ($) =>
 			$.run(
@@ -190,6 +193,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(breadcrumbsOf($.props.hostName, pickTimeSearch($.props.search))),
+		reportRails(CONTEXT_RAIL),
 		reportSource(idSource(valueOf($.queries.summary)?.sourceId ?? "")),
 	],
 	view: (h, model) => {
@@ -243,6 +247,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 						hero.actions.length === 0
 							? controls
 							: HStack(h, { gap: "2", wrap: true }).children(...hero.actions, controls),
+					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 					rightPanel: HostMetadataPanel(h, {
 						hostName: props.hostName,
 						summary,
@@ -250,37 +255,37 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 						timeZone,
 						timeSearch,
 					}),
+					gap: "md",
 				},
 				[
-					h.div.class("space-y-8").children(
-						hero.body,
-						MetricsPanel(h, {
-							hostName: props.hostName,
-							timeSearch,
-							summary: loaded,
-							series: {
-								cpu: queries.cpu,
-								memory: queries.memory,
-								filesystem: queries.filesystem,
-								network: queries.network,
-								load15: queries.load15,
-							},
-							charts: model.charts,
-							initChart: INIT_CHART,
-							theme:
-								AsyncResult.isSuccess(queries.themeColors) &&
-								AsyncResult.isSuccess(queries.chartRuntime)
-									? queries.themeColors.value
-									: null,
-							runtime: AsyncResult.isSuccess(queries.chartRuntime)
-								? ChartRuntime.Ready()
-								: ChartRuntime.Loading(),
-							timeZone,
-							onOpenInstall: Msg.ClickedOpenInstall(),
-							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
-							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
-						}),
-					),
+					hero.body,
+					MetricsPanel(h, {
+						hostName: props.hostName,
+						timeSearch,
+						summary: loaded,
+						series: {
+							cpu: queries.cpu,
+							memory: queries.memory,
+							filesystem: queries.filesystem,
+							network: queries.network,
+							load15: queries.load15,
+						},
+						charts: model.charts,
+						initChart: INIT_CHART,
+						theme:
+							AsyncResult.isSuccess(queries.themeColors) &&
+							AsyncResult.isSuccess(queries.chartRuntime)
+								? queries.themeColors.value
+								: null,
+						runtime: AsyncResult.isSuccess(queries.chartRuntime)
+							? ChartRuntime.Ready()
+							: ChartRuntime.Loading(),
+						timeZone,
+						onOpenInstall: Msg.ClickedOpenInstall(),
+						onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
+						onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
+						onRetry: Msg.ClickedReload(),
+					}),
 					InstallModal(h, {
 						key: "infra-host-install",
 						props: {

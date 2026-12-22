@@ -176,11 +176,6 @@ const maxRangeOf = (props: TimeRangePickerProps): number | undefined =>
 		? LONG_RANGE_MAX_SECONDS
 		: undefined)
 
-const LONG_LABELS = new Map([
-	["3mo", "Last 3 months"],
-	["6mo", "Last 6 months"],
-])
-
 /** Marks the page-level picker's trigger, the one "D" opens (the root's hotkey Subscription finds it). */
 const HOTKEY_ATTRIBUTE = "data-time-range-hotkey"
 
@@ -216,7 +211,7 @@ const PresetList = (h: H, props: TimeRangePickerProps) =>
 					.children(
 						h.span
 							.class(cn("tabular-nums", isActive && "font-medium"))
-							.children(LONG_LABELS.get(value) ?? presetLabel(value)),
+							.children(presetLabel(value)),
 					)
 			}),
 		),
@@ -324,7 +319,7 @@ const ZoneRowText = (h: H, row: ZoneRow) =>
 							? [h.span.children(row.zone)]
 							: [
 									h.span.children(row.city),
-									h.span.class("text-foreground-faint").children(` · ${row.region}`),
+									h.span.class("text-foreground-subtle").children(` · ${row.region}`),
 								],
 				),
 			h.span.class("shrink-0 text-2xs tabular-nums text-foreground-soft").children(row.clock),
@@ -406,7 +401,8 @@ const TimezoneFooter = (h: H, model: TimeRangePickerModel, id: string, fallbackZ
 								positionSelector: `#${anchorId}`,
 								className: "w-(--anchor-width)",
 								nestedIn: id,
-								listClassName: "max-h-80 overflow-y-auto p-1.5 scroll-py-1.5",
+								listClassName:
+									"max-h-80 overflow-y-auto overscroll-contain p-1.5 scroll-py-1.5",
 								// The zones group follows the pinned one: its first row draws a top rule.
 								itemClassName: (value) =>
 									cn(
@@ -560,10 +556,11 @@ export const TimeRangePicker = TimeRangePickerDef.make({
 									: { title: "Time range (D)", [HOTKEY_ATTRIBUTE]: "" },
 							),
 						PopoverPortal(h, popover, {
-							className:
-								custom !== null
-									? "w-auto max-w-[calc(100vw-1.5rem)] p-4"
-									: "w-[520px] max-w-[calc(100vw-1.5rem)] p-0",
+							padding: custom !== null ? "default" : "none",
+							className: cn(
+								"max-w-[calc(100vw-1.5rem)]",
+								custom !== null ? "w-auto" : "w-[520px]",
+							),
 						}).children(
 							custom !== null
 								? CustomRange(h, {

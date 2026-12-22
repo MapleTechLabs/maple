@@ -28,7 +28,6 @@ import type { SecurityAllFindingsSearch } from "../../../route/search"
 import { PanelToolbar } from "../../../kit/PanelToolbar"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SecuritySeverityBadge } from "../Parts"
-import { WIDE_COLUMN } from "../sources"
 import {
 	dueRelative,
 	isFiltered,
@@ -125,7 +124,7 @@ export const Toolbar = (h: H, view: FindingsView, sources: ReadonlyArray<Securit
 		]),
 		CompactSearchInput(h, {
 			value: view.searchText,
-			placeholder: "Search findings",
+			placeholder: "Search findings…",
 			ariaLabel: "Search findings",
 			onInput: (value) => Msg.ChangedSearchText({ value }),
 			onClear: Msg.ClearedSearch(),
@@ -158,11 +157,14 @@ const FirstSeenCell = (h: H, view: FindingsView, entry: SecurityFindingEntry) =>
 
 type Triage = ReturnType<typeof triageOf>
 
+/** Owner, due date and issue ride under the title until the page itself has room for them. */
+const TRIAGE_COLUMN = "hidden @min-[925px]/page:table-cell"
+
 /** Source, resource and first seen give way to owner, due date and issue below 2xl. */
 const XXL_COLUMN = "hidden 2xl:table-cell"
 
-/** "Ada · 4d overdue · SEC-12": owner, due date and issue for a phone, which has no columns for them. */
-const phoneTriageLine = (view: FindingsView, entry: SecurityFindingEntry, triage: Triage): string => {
+/** "Ada · 4d overdue · SEC-12": owner, due date and issue while they have no columns. */
+const compactTriageLine = (view: FindingsView, entry: SecurityFindingEntry, triage: Triage): string => {
 	const ticket = rowTicketOf(entry, view.model)
 	return Arr.join(
 		[
@@ -185,7 +187,7 @@ const OwnerCell = (h: H, view: FindingsView, entry: SecurityFindingEntry, triage
 	return SelectControl(h, {
 		id: `owner-${rowKeyOf(entry)}`,
 		size: "sm",
-		className: "w-32 min-w-0",
+		className: "w-28 min-w-0",
 		value: current,
 		isDisabled: isSaving(view, entry),
 		ariaLabel: `Owner of ${entry.title}`,
@@ -279,7 +281,7 @@ const FindingRow = (h: H, view: FindingsView, entry: SecurityFindingEntry) => {
 		.key(rowKeyOf(entry))
 		.children(
 			TableCell(h, "w-24").children(SeverityBadge(h, entry.severity)),
-			TableCell(h, "max-w-44 sm:max-w-96").children(
+			TableCell(h, "max-w-44 sm:max-w-88").children(
 				VStack(h, { shrink: true }).children(
 					Typography(h, { weight: "medium", truncate: true, as: "div" }).children(
 						TextLink(h, {
@@ -289,8 +291,7 @@ const FindingRow = (h: H, view: FindingsView, entry: SecurityFindingEntry) => {
 						}).children(entry.title),
 					),
 					TruncatedText(h, { text: entry.detail, tooltip: "overflow", className: small }),
-					// Without the Source and Resource columns, both ride under the title; a phone also
-					// loses the Owner and Due columns.
+					// What has no column at this width rides under the title.
 					TruncatedText(h, {
 						text: `${SOURCE_LABEL[entry.source]} · ${entry.resource}`,
 						mono: true,
@@ -299,8 +300,8 @@ const FindingRow = (h: H, view: FindingsView, entry: SecurityFindingEntry) => {
 					Typography(h, {
 						size: "2xs",
 						tone: triage.overdue ? "destructive" : "muted",
-						className: "sm:hidden",
-					}).children(phoneTriageLine(view, entry, triage)),
+						className: "@min-[925px]/page:hidden",
+					}).children(compactTriageLine(view, entry, triage)),
 				),
 			),
 			TableCell(h, `w-28 ${XXL_COLUMN}`).children(
@@ -315,10 +316,10 @@ const FindingRow = (h: H, view: FindingsView, entry: SecurityFindingEntry) => {
 				}),
 			),
 			TableCell(h, `w-24 ${XXL_COLUMN}`).children(FirstSeenCell(h, view, entry)),
-			TableCell(h, `w-36 ${WIDE_COLUMN}`).children(OwnerCell(h, view, entry, triage)),
-			TableCell(h, `w-32 ${WIDE_COLUMN}`).children(DueCell(h, view, entry, triage)),
-			TableCell(h, `w-24 ${WIDE_COLUMN}`).children(TicketCell(h, view, entry)),
-			TableCell(h, "w-28").children(Typography(h, { size: "xs" }).children(STATUS_LABEL[entry.status])),
+			TableCell(h, `w-32 ${TRIAGE_COLUMN}`).children(OwnerCell(h, view, entry, triage)),
+			TableCell(h, `w-32 ${TRIAGE_COLUMN}`).children(DueCell(h, view, entry, triage)),
+			TableCell(h, `w-24 ${TRIAGE_COLUMN}`).children(TicketCell(h, view, entry)),
+			TableCell(h, "w-24").children(Typography(h, { size: "xs" }).children(STATUS_LABEL[entry.status])),
 		)
 }
 
@@ -331,10 +332,10 @@ export const FindingsTable = (h: H, view: FindingsView, findings: ReadonlyArray<
 				TableHead(h, ["Source"], `w-28 ${XXL_COLUMN}`),
 				TableHead(h, ["Resource"], XXL_COLUMN),
 				TableHead(h, ["First seen"], `w-24 ${XXL_COLUMN}`),
-				TableHead(h, ["Owner"], `w-36 ${WIDE_COLUMN}`),
-				TableHead(h, ["Due"], `w-32 ${WIDE_COLUMN}`),
-				TableHead(h, ["Issue"], `w-24 ${WIDE_COLUMN}`),
-				TableHead(h, ["Status"], "w-28"),
+				TableHead(h, ["Owner"], `w-32 ${TRIAGE_COLUMN}`),
+				TableHead(h, ["Due"], `w-32 ${TRIAGE_COLUMN}`),
+				TableHead(h, ["Issue"], `w-24 ${TRIAGE_COLUMN}`),
+				TableHead(h, ["Status"], "w-24"),
 			),
 		),
 		TableBody(h).children(...Arr.map(findings, (entry) => FindingRow(h, view, entry))),

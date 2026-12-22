@@ -10,8 +10,9 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { appRequestsLayer, CloseRailSheet } from "../../app-requests"
-import { reportBreadcrumbs } from "../../chrome"
+import { reportBreadcrumbs, reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"
+import { NO_RAILS, type PageRails } from "../../outbox"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import { breadcrumbsOf, codeReviewHeader } from "../code-review/kit/Layout"
 import { RolloutPanel } from "./RolloutPanel"
@@ -52,6 +53,8 @@ const accessOf = (
 
 const canReadTraffic = (session: boolean, grants: Grants) =>
 	accessOf(session, grants, "telemetry:read") === "ask"
+
+const DEPLOYMENTS_RAIL: PageRails = { filters: { label: "Deployments" }, right: false }
 
 const decodeId = Schema.decodeUnknownOption(DeploymentId)
 
@@ -137,7 +140,10 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 		ClickedRetry: ($) => $.run(ReadClock.make({}), RetryDeployments.make({})),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
-	subscriptions: () => [reportBreadcrumbs(breadcrumbsOf("deployments"))],
+	subscriptions: ($) => [
+		reportBreadcrumbs(breadcrumbsOf("deployments")),
+		reportRails(rowsOf($.queries.list).length > 0 ? DEPLOYMENTS_RAIL : NO_RAILS),
+	],
 	view: (h, model) => {
 		const nowMs = model.nowMs ?? 0
 		const timeZone = h.props.context.timeZone
@@ -210,6 +216,7 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 							selectedId: selected,
 							nowMs,
 							timeZone,
+							onPick: Msg.ClosedRailSheet(),
 						}),
 						filtersLabel: "Deployments",
 						filtersWidth: "w-64",

@@ -3,6 +3,7 @@
  * Shares one linked hover cursor, synced multi-strip readout, and drag-to-zoom controller across
  * every strip in the panel, with per-signal live readout + avg/peak summary in each strip's rail.
  */
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
@@ -41,7 +42,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { ANY_SERIES, type ChartAbsolute, formatValueWithUnit } from "@maple/views/lib/infra-chart-units"
 import { Array as Arr, Number as Num } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { HostSeriesSummary, type SeriesRead } from "../../../kit/InfraCharts"
+import { chartFailureTitle, HostSeriesSummary, type SeriesRead } from "../../../kit/InfraCharts"
 import { unifiedBucketDomain } from "../service-lens/bucket-domain"
 import { formatBytesOfAllocatable, formatCoresOfAllocatable, severityLevel } from "./format"
 
@@ -72,6 +73,8 @@ export type StackedMetricsPanelInputs<K extends string, M> = Readonly<{
 	timeZone: string
 	onChart: (metric: K, message: Chart.Message) => M
 	onLinkedCursor: (message: LinkedCursorMessage) => M
+	/** Try again on a failed strip. */
+	onRetry: M
 }>
 
 const EMPTY_STRIP_HEIGHT = 148
@@ -191,10 +194,17 @@ const StripChart = <K extends string, M>(
 ) => {
 	const theme = inputs.theme
 	const chartId = `${inputs.idPrefix}-${strip.metric}`
+	const failed = (failure: LoadFailure) =>
+		ChartError(h, {
+			height: INFRA_METRIC_CHART_HEIGHT,
+			failure,
+			title: chartFailureTitle(strip.label),
+			onRetry: inputs.onRetry,
+		})
 	return AsyncResult.matchWithError(strip.series, {
 		onInitial: () => ChartLoading(h, { variant: "area", height: INFRA_METRIC_CHART_HEIGHT }),
-		onDefect: () => ChartLoading(h, { variant: "area", height: INFRA_METRIC_CHART_HEIGHT }),
-		onError: (failure) => ChartError(h, { height: INFRA_METRIC_CHART_HEIGHT }).children(failure.message),
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onError: failed,
 		onSuccess: ({ value: series, waiting }) =>
 			theme === null || inputs.runtime._tag === "Loading"
 				? ChartLoading(h, { variant: "area", height: INFRA_METRIC_CHART_HEIGHT })

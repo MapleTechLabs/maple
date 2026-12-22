@@ -1,5 +1,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import { disclosureChevronStyles } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 
 // A panel's last band that opens on a long block of monospace text (Effect UI), as
@@ -26,7 +28,7 @@ export const DisclosureStrip = <M>(
 			.children(
 				Icon(h, "ChevronRightIcon", {
 					size: 12,
-					className: "transition-transform group-open/disclosure:rotate-90",
+					className: cn(disclosureChevronStyles, "group-open/disclosure:rotate-90"),
 				}),
 				options.label,
 			),

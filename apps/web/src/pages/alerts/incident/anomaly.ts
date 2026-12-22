@@ -62,9 +62,9 @@ const Loaded = <M>(h: Html.H<M>, inputs: AnomalyEvidenceInputs<M>, wire: V2Anoma
 				anomaly.serviceName || EMPTY_VALUE,
 			]),
 			KeyValue(h, { label: "Environment" }, [anomaly.deploymentEnv || EMPTY_VALUE]),
-			KeyValue(h, { label: "Observed", mono: true }, [fmt(anomaly.lastObservedValue)]),
-			KeyValue(h, { label: "Baseline", mono: true }, [fmt(anomaly.baselineMedian)]),
-			KeyValue(h, { label: "Deviation", mono: true }, [deviation(anomaly).label]),
+			KeyValue(h, { label: "Observed" }, [fmt(anomaly.lastObservedValue)]),
+			KeyValue(h, { label: "Baseline" }, [fmt(anomaly.baselineMedian)]),
+			KeyValue(h, { label: "Deviation" }, [deviation(anomaly).label]),
 		),
 		anomaly.fingerprints.length > 0 &&
 			h.div

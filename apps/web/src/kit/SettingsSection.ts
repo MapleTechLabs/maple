@@ -60,7 +60,7 @@ export const SettingsSection = <M, R = never>(
 								size: "sm",
 								tone: "muted",
 								as: "p",
-								className: "font-prose",
+								className: "max-w-2xl text-pretty font-prose",
 							}).children(options.description),
 					),
 			(options.framed ?? true)

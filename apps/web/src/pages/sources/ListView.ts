@@ -12,6 +12,7 @@ import { SearchInput } from "@maple/views/kit/SearchInput"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import {
 	ROW_LINK_LIFT,
 	RowNameLink,
@@ -71,6 +72,20 @@ export const hasNoAddedSources = (rows: ReadonlyArray<V2Source>): boolean =>
 const NO_VOLUME: VolumeTotals = { spans: 0, logs: 0, metrics: 0, bytes: 0 }
 
 const COLUMN_COUNT = 3
+const STATUS_LANE = "w-32 @lg/page:w-56 @3xl/page:w-80"
+const SIZE_LANE = "w-10 text-right @2xl/page:w-36 @2xl/page:pr-10"
+
+/** The table while the sources load, in its own columns. */
+export const SourcesLoading = (h: H) =>
+	TableSkeleton(h, {
+		variant: "card",
+		tableClassName: "table-fixed",
+		columns: [
+			{ header: "Source", skeleton: "h-8 w-40 max-w-full" },
+			{ header: "Status", headClassName: STATUS_LANE, skeleton: "w-24 max-w-full" },
+			{ headClassName: SIZE_LANE, skeleton: null },
+		],
+	})
 
 /** The row's first cell: the source's mark, its name as the row's link (stretched over the row), and what it is. */
 const SourceCell = (h: H, source: V2Source) =>
@@ -129,13 +144,13 @@ const StatusCell = (h: H, inputs: ListInputs, source: V2Source) => {
 	)
 }
 
-/** The size is dropped below `md`, inside the cell: hiding a whole column would leave the label rows a column too wide. */
-const SIZE_TEXT = "hidden md:inline"
+/** The size is dropped on a narrow page, inside the cell: hiding a whole column would leave the label rows a column too wide. */
+const SIZE_TEXT = "hidden @2xl/page:inline"
 
 /** What the source stored. Its per-signal counts are its name and tooltip; the source page shows them in full. */
 const Size = (h: H, source: V2Source, inputs: ListInputs): Content => {
 	if (inputs.isUsageUnavailable) return EmptyValue(h, SIZE_TEXT)
-	if (inputs.usage === null) return Skeleton(h, { className: "hidden h-4 w-14 md:block" })
+	if (inputs.usage === null) return Skeleton(h, { className: "hidden h-4 w-14 @2xl/page:block" })
 	const totals = inputs.usage.get(source.id) ?? NO_VOLUME
 	return Typography(h, { tone: "foreground", numeric: true, className: SIZE_TEXT })
 		.attrs({
@@ -248,11 +263,11 @@ export const SourceGroups = (h: H, inputs: ListInputs) => {
 				TableHeader(h).children(
 					TableRow(h).children(
 						TableHead(h, ["Source"]),
-						TableHead(h, ["Status"], "w-40 sm:w-64 lg:w-80"),
+						TableHead(h, ["Status"], STATUS_LANE),
 						TableHead(
 							h,
 							[Typography(h, { className: SIZE_TEXT }).children("Last 24h")],
-							"w-10 text-right md:w-36 md:pr-10",
+							SIZE_LANE,
 						),
 					),
 				),

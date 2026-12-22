@@ -148,7 +148,7 @@ export const BurnPanel = (h: H, v: SloView) => {
 }
 
 const destinationNames = (v: SloView, ids: ReadonlyArray<string>): string => {
-	if (ids.length === 0) return "Nobody, the incident still opens in the inbox"
+	if (ids.length === 0) return "Nobody yet. The incident still opens in the inbox."
 	const fallback = v.destinations === null ? "Destination" : "Unavailable destination"
 	return Arr.join(
 		Arr.map(ids, (id) =>

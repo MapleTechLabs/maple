@@ -62,9 +62,6 @@ const ZOOM_STEP = 0.6
 const PAN_STEP = 0.25
 const ANIMATION_MS = 160
 
-const TOOLTIP_CLASS =
-	"pointer-events-none absolute z-20 hidden max-w-md rounded-md border bg-popover px-2 py-1.5 font-sans text-xs text-popover-foreground"
-
 interface Palette {
 	readonly foreground: string
 	readonly muted: string
@@ -106,7 +103,7 @@ const percent = (share: number): string =>
 
 export const createFlameChart = (
 	surface: HTMLElement,
-	options: { readonly maxRows: number },
+	options: { readonly maxRows: number; readonly tooltipClass: string },
 	callbacks: FlameChartCallbacks,
 ): FlameChart => {
 	surface.tabIndex = 0
@@ -121,7 +118,7 @@ export const createFlameChart = (
 	main.className = "block w-full cursor-grab touch-pan-y touch-pinch-zoom"
 	main.setAttribute("role", "img")
 	main.setAttribute("aria-label", "Flame chart")
-	tooltip.className = TOOLTIP_CLASS
+	tooltip.className = options.tooltipClass
 	tooltipName.className = "font-mono font-medium break-all"
 	tooltipBody.className = "whitespace-pre-line text-muted-foreground"
 	tooltip.append(tooltipName, tooltipBody)

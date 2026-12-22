@@ -51,6 +51,7 @@ export const frame = <M>(
 	loadingSkeleton: ChartSkeleton(ctx.h, "line"),
 	configure: ctx.configure,
 	narrowRange: ctx.narrowRange,
+	retry: ctx.retry,
 	errorDetails: ctx.errorDetails,
 	...overrides,
 })

@@ -10,11 +10,11 @@ import { Navigate } from "../../../app-requests"
 import { BOARD, EDITOR, RESPONSES, VIEW_NOW } from "../view-states"
 import { boardOf } from "./def"
 import { viewFixtureProps } from "./fixtures"
-import { ReadViewClock, ViewMessage } from "./messages"
+import { CompleteViewReloadSpin, ReadViewClock, ViewMessage } from "./messages"
 import { SaveBoardTimeRange } from "./writes"
 
 import { ViewPageNoDeps } from "./ViewPage"
-import { ViewTile, type ViewTileProps } from "./ViewTile"
+import { ViewTile, ViewTileEvents, ViewTileMessage, type ViewTileProps } from "./ViewTile"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -124,6 +124,20 @@ describe("dashboard view: entry and tiles", () => {
 				const data = s.queries.data
 				assert.isTrue(AsyncResult.isSuccess(data) && data.waiting, `got ${data._tag}`)
 				s.loaded("data", RESPONSES["total-errors"]).loaded("spark", { data: [] })
+				// A failed tile's "Try again" asks the page, whose Reload raises every tile's generation.
+				s.send(ViewTileMessage.ClickedRetry()).emitted(ViewTileEvents.RequestedReload())
+			}),
+		))
+
+	it("a reload raises the generation the tiles read at", () =>
+		run(
+			Effect.gen(function* () {
+				const { s } = yield* entered()
+				const before = s.model.reloadGeneration
+				s.send(ViewMessage.ClickedReload())
+				assert.strictEqual(s.model.reloadGeneration, before + 1)
+				s.resolve(ReadViewClock, ViewMessage.ReadClock({ nowMs: VIEW_NOW }))
+				s.resolve(CompleteViewReloadSpin, ViewMessage.CompletedReloadSpin({ version: 1 }))
 			}),
 		))
 })

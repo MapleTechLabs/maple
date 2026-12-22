@@ -8,7 +8,7 @@ export const toastViewportStyles = [
 ] as const
 
 export const toastRootStyles = [
-	"absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full rounded-lg border bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(1%*max(0,var(--toast-index,0))))] not-dark:bg-clip-padding text-popover-foreground shadow-popup [transition:transform_250ms_var(--ease-out),opacity_250ms_var(--ease-out),height_150ms_var(--ease-out)] data-ending-style:duration-150 motion-reduce:[transition:opacity_150ms_var(--ease-out)] before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control data-expanded:bg-popover dark:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*max(0,var(--toast-index,0))))] dark:data-expanded:bg-popover",
+	"absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full rounded-lg border border-popup-edge bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(1%*max(0,var(--toast-index,0))))] not-dark:bg-clip-padding text-popover-foreground shadow-popup [transition:transform_250ms_var(--ease-out),opacity_250ms_var(--ease-out),height_150ms_var(--ease-out)] data-ending-style:duration-150 motion-reduce:[transition:opacity_150ms_var(--ease-out)] before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control data-expanded:bg-popover dark:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*max(0,var(--toast-index,0))))] dark:data-expanded:bg-popover",
 	"data-[position*=right]:right-0 data-[position*=right]:left-auto",
 	"data-[position*=left]:right-auto data-[position*=left]:left-0",
 	"data-[position*=center]:right-0 data-[position*=center]:left-0",

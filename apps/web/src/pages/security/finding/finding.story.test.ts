@@ -108,7 +108,7 @@ describe("security finding", () => {
 					shown
 						.expect(
 							Locator.text(
-								"A reason is required. It is recorded in the org audit log with your name.",
+								"A reason is required. It is recorded in the organization's audit log with your name.",
 							),
 						)
 						.toExist()

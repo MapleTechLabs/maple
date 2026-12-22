@@ -323,7 +323,7 @@ describe("security devices", () => {
 						"devices",
 						toLoadFailure(new IntegrationsForbiddenError({ message: "Missing security:manage" })),
 					)
-					s.expect(text("Security is visible to org admins and engineers only")).toExist()
+					s.expect(text("Security is visible to admins and engineers only")).toExist()
 					s.expect(button("Try again")).toBeAbsent()
 				}),
 			),

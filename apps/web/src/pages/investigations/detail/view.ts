@@ -202,6 +202,7 @@ const ReadyPage = (h: H, inputs: PageInputs, investigation: V2Investigation) => 
 						: undefined,
 					tabs: Tabs(h, investigation, tab),
 					fill: true,
+					width: "wide",
 				},
 				[
 					...(isConversation

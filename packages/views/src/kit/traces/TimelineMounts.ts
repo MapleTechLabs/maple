@@ -80,7 +80,7 @@ export type TimelineKey = Readonly<{
 }>
 
 /**
- * On the timeline: its own keys, only while the timeline itself has focus (not a control in it),
+ * On the timeline: its own keys, only while it or its row list has focus (not a control in it),
  * as Foldkit's `OnKeyDownSelfPreventDefault`. Element handlers cannot tell the target apart.
  */
 export const TrackTimelineKeys = Mount.makeStream("TrackTimelineKeys", {}, (element: HTMLElement) =>
@@ -88,7 +88,10 @@ export const TrackTimelineKeys = Mount.makeStream("TrackTimelineKeys", {}, (elem
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				const onKeyDown = (event: KeyboardEvent) => {
-					if (event.target !== element || !TIMELINE_KEYS.has(Str.toLowerCase(event.key))) return
+					const isOwn =
+						event.target === element ||
+						(event.target instanceof Element && event.target.matches("[data-timeline-scroller]"))
+					if (!isOwn || !TIMELINE_KEYS.has(Str.toLowerCase(event.key))) return
 					event.preventDefault()
 					const body = element.querySelector<HTMLElement>("[data-timeline-body]")
 					const fracRaw = body?.dataset.cursorFrac

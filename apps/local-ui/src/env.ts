@@ -35,10 +35,13 @@ export const readRememberedRange: Effect.Effect<string> = Effect.sync(() =>
 	Option.getOrElse(Option.filter(readLocalStorage(RANGE_STORAGE_KEY), isRangeKey), () => DEFAULT_RANGE),
 )
 
-/** The shared provider persists the collapsed state in this cookie but leaves reading it to the app. */
-export const readSidebarOpen: Effect.Effect<boolean> = Effect.sync(
-	() => !Str.split("; ")(document.cookie).includes("sidebar_state=false"),
-)
+/** The last toggle's cookie; with none saved, open unless the window is below `lg` (as the web app reads it). */
+export const readSidebarOpen: Effect.Effect<boolean> = Effect.sync(() => {
+	const entries = Str.split("; ")(document.cookie)
+	return window.matchMedia("(max-width: 1023px)").matches
+		? entries.includes("sidebar_state=true")
+		: !entries.includes("sidebar_state=false")
+})
 
 export const Theme = Schema.Literals(["light", "dark"])
 export type Theme = typeof Theme.Type

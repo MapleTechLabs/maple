@@ -87,6 +87,8 @@ export type PeekInputs<M> = Readonly<{
 	onStep: (step: 1 | -1) => M
 	onClose: M
 	onRetrySummary: M
+	/** Try again on a failed chart. */
+	onRetryCharts: M
 	onChart: (metric: PodMetric, message: Chart.Message) => M
 }>
 
@@ -134,6 +136,7 @@ const Charts = <M>(h: Html.H<M>, inputs: PeekInputs<M>) =>
 				theme: inputs.theme,
 				runtime: inputs.runtime,
 				timeZone: inputs.timeZone,
+				onRetry: inputs.onRetryCharts,
 			}),
 		),
 	)

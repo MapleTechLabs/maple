@@ -294,6 +294,8 @@ export type MetricsAreaInputs<M> = Readonly<{
 	onOpenInstall: M
 	onChart: (metric: PodMetric, message: Chart.Message) => M
 	onLinkedCursor: (message: LinkedCursorMessage) => M
+	/** Try again on a failed chart. */
+	onRetry: M
 }>
 
 /** All pod metrics stacked in one linked-cursor, drag-to-zoom panel. */
@@ -328,6 +330,7 @@ export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
 		timeZone: inputs.timeZone,
 		onChart: inputs.onChart,
 		onLinkedCursor: inputs.onLinkedCursor,
+		onRetry: inputs.onRetry,
 	})
 
 const ContainerRow = <M>(h: Html.H<M>, row: RestartRow) =>

@@ -177,9 +177,7 @@ const NotEntitled = (ctx: SsoCtx, h: H) =>
 			Typography(h, { size: "sm", tone: "muted", as: "p", className: "font-prose" }).children(
 				"Sign in through Okta, Entra ID, Google Workspace or any SAML or OIDC provider. SCIM provisioning is a separate add-on once single sign-on is connected.",
 			),
-			HStack(h, { gap: "2", className: "mt-3" }).children(
-				AddOnAction(ctx, h, "sso", "Add single sign-on"),
-			),
+			HStack(h, { gap: "2" }).children(AddOnAction(ctx, h, "sso", "Add single sign-on")),
 		),
 	)
 
@@ -560,7 +558,7 @@ const DirectoryPanel = (
 						ActionButton(
 							h,
 							{ variant: "outline", size: "sm", isDisabled: isLocked || busy },
-							["Rotate token"],
+							["Roll token"],
 							isLocked,
 							Msg.ClickedRotateToken(),
 						),

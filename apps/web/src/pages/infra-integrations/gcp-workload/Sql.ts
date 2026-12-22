@@ -134,6 +134,7 @@ const notice = <M>(h: Html.H<M>, text: string) =>
 export type TopQueriesInputs<M> = Readonly<{
 	onStatement: (queryHash: string) => M
 	onShowAll: M
+	onRetry: M
 	/** The statements read: answered (refreshing or not), failed, or neither while it loads. */
 	read: Readonly<{ isLoaded: boolean; isWaiting: boolean; failure: LoadFailure | null }>
 	rows: ReadonlyArray<GcpStatement>
@@ -195,7 +196,12 @@ export const TopQueries = <M>(h: Html.H<M>, inputs: TopQueriesInputs<M>) => {
 		)
 	}
 	const failed = (failure: LoadFailure) =>
-		ErrorState(h, { failure, title: "Query Insights is unavailable", variant: "inline" })
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load Query Insights",
+			variant: "inline",
+			onRetry: inputs.onRetry,
+		})
 	return h.section
 		.class("space-y-3")
 		.children(

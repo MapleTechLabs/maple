@@ -42,7 +42,8 @@ export const goneFailure: LoadFailure = {
 export const forbiddenFailure: LoadFailure = {
 	...failure,
 	code: "cost_budget_forbidden",
-	message: "You need Manage SLOs and budgets to change budgets.",
+	message:
+		"This needs the Manage SLOs and budgets permission. Admin and Engineer have it. Ask an admin for access.",
 }
 export const takenFailure: LoadFailure = {
 	...failure,

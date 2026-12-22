@@ -341,7 +341,7 @@ const ToolRow = <M>(
 const ToolsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBodyOptions<M>) => {
 	const maxRate = Num.ReducerMax.combineAll([...Arr.map(data.tools, errorRate), 0.0001])
 	return h.section
-		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-6 pt-5 pb-6" })
+		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-(--page-gutter) pt-5 pb-6" })
 		.children(
 			SectionTitle(h, "Tools", String(data.tools.length)),
 			ToolTable(h).children(
@@ -409,7 +409,7 @@ const ErrorsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: Server
 	return h.section
 		.attrs({
 			"aria-label": "Errors",
-			class: "@container/panel min-w-0 border-t border-border px-6 pt-5 pb-6",
+			class: "@container/panel min-w-0 border-t border-border px-(--page-gutter) pt-5 pb-6",
 		})
 		.children(
 			SectionTitle(
@@ -500,7 +500,9 @@ const Half = <M>(
 	children: View.Children<M, never>,
 ) =>
 	h.section
-		.class("min-w-0 border-b border-border px-6 pt-5 pb-5 @min-[900px]/page:[&:nth-child(odd)]:border-r")
+		.class(
+			"min-w-0 border-b border-border px-(--page-gutter) pt-5 pb-5 @min-[900px]/page:[&:nth-child(odd)]:border-r",
+		)
 		.children(SectionTitle(h, title, undefined, right), children)
 
 const Note = <M>(h: Html.H<M>, children: View.Children<M, never>) =>
@@ -512,7 +514,7 @@ const CLIENT_ROWS = 8
 /** `hasConnects` is false on a stateless server: with no `initialize`, nothing to count. */
 const ClientsHead = <M>(h: Html.H<M>, hasConnects: boolean) => {
 	const label = (text: string, width: string, title?: string) =>
-		Eyebrow(h, { variant: "mono", className: width }, [text]).attr("title", title)
+		Eyebrow(h, { className: width }, [text]).attr("title", title)
 	return HStack(h, { gap: "3", align: "center", className: "h-8 border-y border-border" }).children(
 		label("Client", "w-0 flex-1"),
 		label("Calls", "w-14 text-right"),
@@ -606,7 +608,7 @@ const ClientRow = <M>(
 /** A label row between the callers and the clients that only connected. */
 const ClientGroupLabel = <M>(h: Html.H<M>, text: string) =>
 	HStack(h, { align: "end", className: "h-8 border-b border-border-subtle pb-1.5" }).children(
-		Eyebrow(h, { variant: "mono" }, [text]),
+		Eyebrow(h, {}, [text]),
 	)
 
 /** One `clientInfo.name` and how many requests sent it. */
@@ -735,7 +737,7 @@ const CoverageRow = <M>(h: Html.H<M>, row: McpCoverageRow) =>
 	)
 
 const MethodsHead = <M>(h: Html.H<M>) => {
-	const label = (text: string, width: string) => Eyebrow(h, { variant: "mono", className: width }, [text])
+	const label = (text: string, width: string) => Eyebrow(h, { className: width }, [text])
 	return HStack(h, { gap: "3", align: "center", className: "h-8 border-y border-border" }).children(
 		label("Method", "w-0 flex-1"),
 		label("Calls", "w-16 text-right"),

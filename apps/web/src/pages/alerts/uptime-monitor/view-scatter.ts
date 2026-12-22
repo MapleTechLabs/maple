@@ -7,6 +7,7 @@ import { TONE_COLOR, TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { View } from "effect/ui"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
+import { PopupSurface } from "@maple/views/kit/PopupSurface"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -167,16 +168,15 @@ const CardRow = (h: H, key: string, color: string, label: string, value: string)
 		)
 
 /** Phases are often under a millisecond, which whole-ms rounding would show as 0. */
-const formatPhaseMs = (ms: number): string => (ms < 10 ? `${ms.toFixed(1)} ms` : formatMs(ms))
+const formatPhaseMs = (ms: number): string => (ms < 10 ? `${ms.toFixed(1)}ms` : formatMs(ms))
 
 /** The hovered check's card: when, what it returned, and where its time went. */
 const HoverCard = (h: H, sample: CheckSample, domain: Domain, timeZone: string) => {
 	const left = Num.multiply(share(toEpochMs(sample.at), domain), 100)
 	const result = sample.statusCode === null ? (sample.ok ? "Passed" : "Failed") : String(sample.statusCode)
-	return VStack(h, {
-		gap: "1",
+	return PopupSurface(h, {
 		className: cn(
-			"pointer-events-none absolute top-1 z-30 w-48 rounded-md border bg-popover px-2.5 py-2 text-xs shadow-popup",
+			"pointer-events-none absolute top-1 z-30 flex w-48 flex-col gap-1 px-2.5 py-2 text-xs",
 			left > 60 ? "-translate-x-full -ml-2" : "ml-2",
 		),
 	})

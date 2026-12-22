@@ -141,8 +141,8 @@ it("GitHub repositories", async () => {
 		run(
 			Effect.gen(function* () {
 				const view = yield* given({ status: "many" })
-				view.click(role("button", { name: "Delete" }))
-				view.expect(Locator.text("Delete repository from Maple?")).toExist()
+				view.click(role("button", { name: "Remove" }))
+				view.expect(Locator.text("Remove acme-shop/legacy from Maple?")).toExist()
 				const s = yield* story({ status: "many" })
 				s.send(Msg.ClickedRepoDelete({ repoId: repoId(REPO_OLD) }))
 				s.send(Msg.ConfirmedRepoDelete()).expectExact(DeleteGithubRepository)
@@ -154,7 +154,7 @@ it("GitHub repositories", async () => {
 				s.resolve(DeleteGithubRepository, Component.noop)
 				expect(s.model.isDeleteOpen).toBe(false)
 				expect(argsOf(s)).toEqual([
-					{ type: "success", title: "Deleted acme-shop/legacy from Maple", description: "" },
+					{ type: "success", title: "Removed acme-shop/legacy from Maple", description: "" },
 					{ names: ["github"] },
 				])
 				s.resolve(ShowToast, Component.noop)

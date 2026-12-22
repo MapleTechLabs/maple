@@ -22,7 +22,7 @@ type H<M> = Html.H<M>
 
 /** `production · main · 71bd04f "message" · deployed 1h ago by maya`. */
 const ProductionLine = <M>(h: H<M>, production: VercelDeploymentSummary, clock: Clock) =>
-	Typography(h, { size: "2xs", tone: "muted", mono: true, truncate: true, className: "min-w-0" }).children(
+	Typography(h, { size: "2xs", tone: "muted", mono: true, className: "min-w-0" }).children(
 		Arr.join(
 			[
 				"production",

@@ -196,6 +196,7 @@ describe("the rule editor", () => {
 						const play = yield* HtmlPlay.make(RuleEditorPageNoDeps, editorProps())
 						// The template picker opens first; Cancel closes it on the default rule.
 						yield* play.expect(templatePicker).toExist()
+						yield* play.mounted(MountDialog, { _tag: "Entered" })
 						yield* play.click(HtmlLocator.role("button", { name: "Cancel" }))
 						// Only a browser plays the exit transition: its mount reports it over.
 						yield* play.mounted(MountDialog, { _tag: "Exited" })
@@ -234,6 +235,7 @@ describe("the rule editor", () => {
 				yield* visit(
 					Effect.gen(function* () {
 						const play = yield* HtmlPlay.make(RuleEditorPageNoDeps, editorProps())
+						yield* play.mounted(MountDialog, { _tag: "Entered" })
 						yield* play.click(HtmlLocator.role("button", { name: "Cancel" }))
 						yield* play.mounted(MountDialog, { _tag: "Exited" })
 						yield* play.click(HtmlLocator.role("button", { name: "SQL" }))

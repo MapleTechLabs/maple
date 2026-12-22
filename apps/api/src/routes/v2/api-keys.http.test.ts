@@ -632,7 +632,7 @@ describe("v2 api_keys over HTTP", () => {
 				code: "insufficient_permissions",
 				title: "Permission required",
 				message:
-					"You need Create restricted API keys to create restricted API keys. Admin and Engineer have it.",
+					"This needs the Create restricted API keys permission. Admin and Engineer have it. Ask an admin for access.",
 				retryable: false,
 				recovery: "request_access",
 			})

@@ -3,13 +3,14 @@ import type { Html } from "effect/ui/html"
 import { REDACTED_KEYS_ATTRIBUTE, removedKeysOf } from "@maple/domain/attribute-redaction"
 import { splitGenAiAttributes, type GenAiGroup } from "@maple/ui/lib/gen-ai"
 import { groupAttributesByNamespace } from "@maple/ui/lib/log-attributes"
+import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { Badge } from "../Display"
 import { Icon } from "../Icon"
 import { SearchInput } from "../SearchInput"
 import { CollapsibleTrigger } from "../Collapsible"
 import { collapsiblePanelStyles } from "../collapsible.styles"
-import { styleText } from "../style-text"
+import { disclosureChevronStyles } from "../DisclosureChevron"
 import { AttributeRow, type RowContext } from "./AttributeRow"
 import {
 	type AttributeSource,
@@ -23,13 +24,7 @@ import {
 
 type H = Html.H<AttributesPanelMessage>
 
-const PANEL_STYLE = styleText({
-	"--collapsible-panel-height": "auto",
-	"--collapsible-panel-width": "auto",
-	"animation-name": "none",
-})
-
-/** Base UI `Collapsible`: open renders the panel (with Base UI's settled style), closed drops it. */
+/** Base UI `Collapsible`: open renders the panel, closed drops it. */
 const Collapsible = <const C extends View.Children<AttributesPanelMessage>>(
 	h: H,
 	model: AttributesPanelModel,
@@ -68,7 +63,6 @@ const Collapsible = <const C extends View.Children<AttributesPanelMessage>>(
 						"data-open": "",
 						"data-slot": "collapsible-panel",
 						id: panelId,
-						style: PANEL_STYLE,
 					})
 					.children(h.div.attr("class", options.panelClassName).children(options.panel())),
 		)
@@ -145,7 +139,7 @@ const AttributesTable = (h: H, context: RowContext, options: TableOptions) => {
 						trigger: [
 							Icon(h, "ChevronRightIcon", {
 								size: 12,
-								className: "transition-transform group-data-[panel-open]:rotate-90",
+								className: cn(disclosureChevronStyles, "group-data-[panel-open]:rotate-90"),
 							}),
 							h.span
 								.class("font-mono font-semibold text-foreground-soft")
@@ -153,8 +147,7 @@ const AttributesTable = (h: H, context: RowContext, options: TableOptions) => {
 							Badge(h, {
 								variant: "muted",
 								size: "xs",
-								mono: true,
-								className: "ml-auto",
+								className: "ml-auto tabular-nums",
 							}).children(String(group.entries.length)),
 						],
 						panel: () =>
@@ -276,7 +269,7 @@ export const AttributesSection = (h: H, context: RowContext, options: TableOptio
 				trigger: [
 					Icon(h, "ChevronRightIcon", {
 						size: 10,
-						className: "transition-transform group-data-[panel-open]:rotate-90",
+						className: cn(disclosureChevronStyles, "group-data-[panel-open]:rotate-90"),
 					}),
 					"Maple internal (",
 					String(internalCount),

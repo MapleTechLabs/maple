@@ -91,7 +91,7 @@ const Bars = <M>(
 	state: BarChartState<M>,
 	chartId: string,
 	rows: BarRows,
-	options: Readonly<{ unit?: string; stacked?: boolean }>,
+	options: Readonly<{ title: string; unit?: string; stacked?: boolean }>,
 ) =>
 	state.theme === null
 		? ChartLoading(h, { variant: "bar" })
@@ -99,6 +99,7 @@ const Bars = <M>(
 				model: state.charts[chartId] ?? EMPTY_CHART,
 				onMessage: (message) => state.onChart(chartId, message),
 				chartId,
+				ariaLabel: options.title,
 				data: rows,
 				theme: state.theme,
 				timeZone: state.timeZone,
@@ -247,7 +248,7 @@ const Charts = <M>(h: H<M>, timeseries: ReadonlyArray<VercelAiGatewayBucket>, st
 					state,
 					AI_GATEWAY_CHART_IDS[0],
 					Arr.map(timeseries, (row) => ({ bucket: row.bucket, Spend: row.costUsd })),
-					{ unit: "usd" },
+					{ title: "Spend", unit: "usd" },
 				),
 			),
 		]),
@@ -262,7 +263,7 @@ const Charts = <M>(h: H<M>, timeseries: ReadonlyArray<VercelAiGatewayBucket>, st
 						Succeeded: Num.subtract(row.requests, row.errors),
 						Failed: row.errors,
 					})),
-					{ stacked: true },
+					{ title: "Requests", stacked: true },
 				),
 			),
 		]),

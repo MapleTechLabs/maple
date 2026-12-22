@@ -17,6 +17,7 @@ import {
 import {
 	FilterSidebarBody,
 	FilterSidebarEmpty,
+	FilterSidebarError,
 	FilterSidebarFrame,
 	FilterSidebarHeader,
 	FilterSidebarLoading,
@@ -65,14 +66,8 @@ import {
 	windowOf,
 } from "../kit/Frame"
 import { InstallModal } from "../kit/InstallModal"
-import {
-	FLEET_BAND_BOXED,
-	FleetBandLoading,
-	HostsViewTabs,
-	SearchToolbar,
-	SetupEmpty,
-} from "../../../kit/InfraListParts"
-import { valueOf } from "../kit/results"
+import { FleetBandLoading, HostsViewTabs, SearchToolbar, SetupEmpty } from "../../../kit/InfraListParts"
+import { failureOf, valueOf } from "../kit/results"
 import { HostSummaryBand } from "./HostSummaryBand"
 import { HostsTable, HostsTableLoading } from "./HostsTable"
 
@@ -176,7 +171,11 @@ const HostsRail = (
 	hosts: AsyncResult.AsyncResult<ReadonlyArray<HostRow>, LoadFailure>,
 ) => {
 	const loaded = valueOf(hosts)
-	if (loaded === null) return AsyncResult.isFailure(hosts) ? undefined : FilterSidebarLoading(h, 4)
+	const failure = failureOf(hosts)
+	if (loaded === null)
+		return failure !== null
+			? FilterSidebarError(h, failure, undefined, failure)
+			: FilterSidebarLoading(h, 4)
 	if (loaded.length === 0) return undefined
 	const facets = deriveHostFacets(loaded)
 	const isFiltered = hasHostFacetFilters(search)
@@ -202,6 +201,17 @@ const HostsRail = (
 	)
 }
 
+/** The search over the table; the loading state draws it too, so the table keeps its place. */
+const HostsToolbar = (h: H, query: string | undefined, trailing?: string) =>
+	SearchToolbar(h, {
+		id: "infra-hosts-search",
+		value: query ?? "",
+		onInput: (value) => HostsListMessage.ChangedQuery({ value }),
+		onClear: HostsListMessage.ChangedQuery({ value: "" }),
+		placeholder: "Search hosts…",
+		trailing,
+	})
+
 const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiting: boolean) => {
 	const scope = state.search.scope
 	const filtered = filterHosts(hosts, scope, state.search.q ?? "", state.referenceTime, state.search)
@@ -218,16 +228,8 @@ const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiti
 				referenceTime: state.referenceTime,
 				activeScope: scope,
 				onScopeChange: (next) => HostsListMessage.ChangedScope({ scope: next }),
-				className: FLEET_BAND_BOXED,
 			}),
-			SearchToolbar(h, {
-				id: "infra-hosts-search",
-				value: state.search.q ?? "",
-				onInput: (value) => HostsListMessage.ChangedQuery({ value }),
-				onClear: HostsListMessage.ChangedQuery({ value: "" }),
-				placeholder: "Search hosts…",
-				trailing: trailingOf(hosts, filtered),
-			}),
+			HostsToolbar(h, state.search.q, trailingOf(hosts, filtered)),
 			filtered.length === 0
 				? FilteredEmpty(h, {
 						noun: "hosts",
@@ -251,8 +253,8 @@ const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiti
 		)
 }
 
-const Loading = (h: H) =>
-	h.div.class("space-y-4").children(FleetBandLoading(h, 3, FLEET_BAND_BOXED), HostsTableLoading(h))
+const Loading = (h: H, search: Search) =>
+	h.div.class("space-y-4").children(FleetBandLoading(h, 3), HostsToolbar(h, search.q), HostsTableLoading(h))
 
 const NoHosts = (h: H) =>
 	SetupEmpty(h, {
@@ -267,7 +269,7 @@ const NoHosts = (h: H) =>
 
 const Body = (h: H, state: ListState, hosts: AsyncResult.AsyncResult<ReadonlyArray<HostRow>, LoadFailure>) =>
 	AsyncResult.matchWithError(hosts, {
-		onInitial: () => Loading(h),
+		onInitial: () => Loading(h, state.search),
 		onError: (failure) => Failed(h, failure),
 		onDefect: (defect) => Failed(h, toLoadFailure(defect)),
 		onSuccess: ({ value, waiting }) =>

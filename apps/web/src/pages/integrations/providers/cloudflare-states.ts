@@ -78,11 +78,11 @@ export const CLOUDFLARE_STATES: ReadonlyArray<readonly [string, CloudflareCase]>
 			...live,
 			zones: {
 				untick: { accountId: "acc_acme", zoneId: "z1" },
-				error: "Only org admins can manage integrations",
+				error: "Only organization admins can manage integrations",
 			},
 		},
 	],
 	["feature-saving", { ...live, isFeatureSaving: true }],
-	["feature-error", { ...live, featureError: "Only org admins can manage integrations" }],
+	["feature-error", { ...live, featureError: "Only organization admins can manage integrations" }],
 	["member", { ...live, grants: MEMBER }],
 ]

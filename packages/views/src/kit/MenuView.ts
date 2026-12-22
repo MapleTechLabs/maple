@@ -477,7 +477,7 @@ export type MenuTriggerRender<M> = Readonly<{
 		button: View.ElementBuilder<M, never, H, N, T>,
 	) => View.ElementBuilder<M, never, H, N, T>
 	/**
-	 * Adds Base UI's focus guards and the portal around the trigger while the menu is shown. The
+	 * Adds the `aria-owns` owner and the portal beside the trigger while the menu is shown. The
 	 * trigger is keyed, so it keeps its node (and focus) as they come and go.
 	 */
 	withTrigger: <B extends KeyedBuilder<M, B>>(button: B) => ReadonlyArray<Content<M>>
@@ -492,7 +492,7 @@ export type MenuViewOptions<M> = Readonly<{
 
 /**
  * The menu's markup from its parts: `toView` places the trigger, and `withTrigger(button)` the
- * guards and the portal beside it while the menu is shown.
+ * portal beside it while the menu is shown.
  */
 export const MenuView = <M>(h: Html.H<M>, menu: MenuParts, options: MenuViewOptions<M>) => {
 	const ctx: Ctx<M> = { h, menu, id: menu.id }
@@ -502,10 +502,7 @@ export const MenuView = <M>(h: Html.H<M>, menu: MenuParts, options: MenuViewOpti
 		openPortal === null
 			? [button.key("trigger")]
 			: [
-					FocusGuard(h, undefined).key("guard-before"),
 					button.key("trigger"),
-					FocusGuard(h, undefined).key("guard-after"),
-					FocusGuard(h, "outside").key("guard-outside-before"),
 					h.span.key("owner").attrs({
 						"aria-owns": portalId(menu.id),
 						style: styleText({
@@ -515,7 +512,6 @@ export const MenuView = <M>(h: Html.H<M>, menu: MenuParts, options: MenuViewOpti
 							left: "0px",
 						}),
 					}),
-					FocusGuard(h, "outside").key("guard-outside-after"),
 					openPortal,
 				]
 	return options.toView({

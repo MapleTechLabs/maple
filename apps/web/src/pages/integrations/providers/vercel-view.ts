@@ -87,9 +87,9 @@ const IssueAlert = (h: H, props: Props, model: VercelCardModel, issue: VercelIss
 		Icon(h, "CircleWarningIcon"),
 		AlertTitle(h).children(issue.title),
 		AlertDescription(h).children(
-			h.span.children(issue.description),
+			h.p.children(issue.description),
 			issue.vercelError !== null &&
-				h.span
+				h.p
 					.class("font-mono text-2xs [overflow-wrap:anywhere]")
 					.children("Vercel: ", issue.vercelError),
 		),

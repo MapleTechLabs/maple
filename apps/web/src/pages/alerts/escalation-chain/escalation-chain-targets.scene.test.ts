@@ -138,7 +138,7 @@ it("escalation chain targets", async () => {
 	expect(loading.labels).toEqual(expect.arrayContaining(["Loading destinations", "Loading schedules"]))
 	// A failed read is said, so an empty People group is not mistaken for an org of one.
 	const failed = await entriesOf({ members: null, isMembersFailed: true })
-	expect(failed.labels).toContain("People could not be loaded")
+	expect(failed.labels).toContain("Couldn't load people")
 	const nothing = await entriesOf({ destinations: [], members: [], schedules: [] })
 	expect(nothing.html).toContain("No destinations yet.")
 	expect(nothing.html).toContain('href="/alerts/routing"')

@@ -148,7 +148,7 @@ const update: Impl["update"] = {
 		failure !== null
 			? // Keep the ticks so a retry needs no rebuilding.
 				$.evolve({ isSavingReview: false }).run(
-					toast("error", "Couldn't turn on code review.", failure.message),
+					toast("error", "Couldn't turn on code review", failure.message),
 					reread,
 					TrackReviewReposToggled.make({ count, outcome: "failed" }),
 				)
@@ -182,7 +182,7 @@ const update: Impl["update"] = {
 	CompletedCiTraces: ($, { enabled, failure }) => {
 		const settled = $.evolve({ isSavingCiTraces: false, ciTraces: null, ciTracesServer: null })
 		return failure !== null
-			? settled.run(toast("error", "Couldn't change CI traces and logs.", failure.message))
+			? settled.run(toast("error", "Couldn't change CI traces and logs", failure.message))
 			: settled.run(
 					toast(
 						"success",
@@ -214,7 +214,7 @@ const update: Impl["update"] = {
 	CompletedAuditLog: ($, { enabled, failure }) => {
 		const settled = $.evolve({ isSavingAuditLog: false, auditLog: null, auditLogServer: null })
 		return failure !== null
-			? settled.run(toast("error", "Couldn't change the audit log.", failure.message), reread)
+			? settled.run(toast("error", "Couldn't change the audit log", failure.message), reread)
 			: settled.run(
 					toast(
 						"success",
@@ -242,7 +242,7 @@ const update: Impl["update"] = {
 		const settled = $.evolve({ auditCategories: withCategory($.model, id, null) })
 		return failure === null
 			? settled
-			: settled.run(toast("error", "Couldn't change that audit category.", failure.message), reread)
+			: settled.run(toast("error", "Couldn't change that audit category", failure.message), reread)
 	},
 	TickedPoll: ($) => $.run(reread),
 	EndedForcePoll: ($, { version }) =>
@@ -267,8 +267,8 @@ const update: Impl["update"] = {
 		const fullName = repoOf(statusOf($), repoId)?.fullName ?? ""
 		const closed = $.evolve({ deletingRepo: null, isDeleteOpen: false })
 		return failure === null
-			? closed.run(toast("success", `Deleted ${fullName} from Maple`), reread)
-			: closed.run(toast("error", `Couldn't delete ${fullName}`, failure.message))
+			? closed.run(toast("success", `Removed ${fullName} from Maple`), reread)
+			: closed.run(toast("error", `Couldn't remove ${fullName}`, failure.message))
 	},
 	// Another row's popover starts with an empty search.
 	ChangedBranchOpen: ($, { repoId, open }) =>

@@ -17,6 +17,8 @@ export const openHistory = ($: $) =>
 		: $.evolve({ isHistoryOpen: true, versionsGeneration: Num.increment($.model.versionsGeneration) })
 
 export const historyUpdate = {
+	ClickedRetryVersions: ($: $) =>
+		$.evolve({ versionsGeneration: Num.increment($.model.versionsGeneration) }),
 	ClickedCloseHistory: ($: $) => $.evolve({ ...closedPreview, isHistoryOpen: false }),
 	ClickedVersion: ($: $, { versionId }: { readonly versionId: string }) =>
 		$.model.previewedVersionId === versionId
@@ -48,7 +50,7 @@ export const historyUpdate = {
 	) =>
 		error !== null
 			? $.evolve({ isRestoring: false }).run(
-					ShowToast.make({ type: "error", title: "Restore failed", description: error }),
+					ShowToast.make({ type: "error", title: "Couldn't restore version", description: error }),
 				)
 			: $.evolve({
 					...closedPreview,

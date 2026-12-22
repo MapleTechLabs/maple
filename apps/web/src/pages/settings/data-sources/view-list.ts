@@ -95,7 +95,7 @@ const sourceRow = (h: H, source: V2DataSource) =>
 						Typography(h, {
 							size: "xs",
 							tone: "muted",
-							className: "line-clamp-2 font-prose",
+							className: "text-pretty",
 						}).children(source.description),
 					],
 		),

@@ -24,7 +24,7 @@ it("alert rule editor grants", async () => {
 		run(
 			Effect.gen(function* () {
 				const s = yield* given({ ...NEW, grants: ANALYST })
-				s.expect(text("No destinations exist yet, and only an org admin can add one.")).toExist()
+				s.expect(text("No destinations yet. An admin or engineer can add one.")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

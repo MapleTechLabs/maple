@@ -63,7 +63,7 @@ const LegendRow = <M>(
 				Arr.map(legend, (entry) =>
 					Pressable(h, {
 						className: cn(
-							"flex min-w-0 cursor-default items-center gap-1 transition-opacity",
+							"flex min-w-0 cursor-default items-center gap-1",
 							hoverGroup !== null && hoverGroup !== entry.name && "opacity-50",
 						),
 					})
@@ -119,7 +119,6 @@ const BarFill = <M>(h: Html.H<M>, widthPct: number, color: string, opacity: numb
 			width: `${Num.multiply(widthPct, 100)}%`,
 			"background-color": color,
 			opacity: String(opacity),
-			transition: "opacity 150ms ease, width 220ms ease",
 		}),
 	})
 

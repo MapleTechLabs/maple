@@ -51,7 +51,7 @@ export const parseRange = (text: string, unit: RangeUnit): number | undefined =>
 	return unit === "ms" ? totalMs : Num.divideUnsafe(totalMs, 1000)
 }
 
-/** "120k", "1.5M", "2B", and the bare number under a thousand. */
+/** "120K", "1.5M", "2B", and the bare number under a thousand. */
 export const formatCount = (value: number): string => {
 	const scaled = (divisor: number, suffix: string) => {
 		const n = Num.divideUnsafe(value, divisor)
@@ -59,7 +59,7 @@ export const formatCount = (value: number): string => {
 	}
 	if (value >= 1_000_000_000) return scaled(1_000_000_000, "B")
 	if (value >= 1_000_000) return scaled(1_000_000, "M")
-	if (value >= 1_000) return scaled(1_000, "k")
+	if (value >= 1_000) return scaled(1_000, "K")
 	return String(value)
 }
 

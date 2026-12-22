@@ -92,7 +92,6 @@ export const HbarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & HbarCh
 												width: `${Num.multiply(bar.widthPct, 100)}%`,
 												"background-color": bar.color,
 												opacity: String(fade),
-												transition: "opacity 150ms ease, width 220ms ease",
 											}),
 										}),
 									),

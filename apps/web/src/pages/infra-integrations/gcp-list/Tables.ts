@@ -82,6 +82,19 @@ const seconds = (value: number) => formatLatency(Num.multiply(value, 1000))
 const head = (h: H, label: string, width: string, align?: "right", hidden?: string) =>
 	ColumnHead(h, { label, width, align, hidden })
 
+// Lanes show from the page width where their row still fits (the row plus 56px of gutter and
+// scrollbar). Services: 664px at its shortest, 856 with the mix, 936 with CPU, 1032 in full.
+// Subscriptions: 824, 936 with dead-lettered, 1032. Databases: 728, 920 with queries, 1016.
+const LANE = {
+	mix: "hidden w-44 @min-[912px]/page:flex",
+	serviceCpu: "hidden w-16 justify-end @min-[992px]/page:flex",
+	instances: "hidden w-20 justify-end @min-[1088px]/page:flex",
+	deadLettered: "hidden w-24 justify-end @min-[992px]/page:flex",
+	pushFailed: "hidden w-20 justify-end @min-[1088px]/page:flex",
+	queries: "hidden @min-[976px]/page:flex",
+	memory: "hidden @min-[1072px]/page:flex",
+}
+
 const dotLane = (h: H) => h.div.class("w-2 shrink-0")
 
 const placeItems = (
@@ -99,10 +112,10 @@ const statusMix = (h: H, row: GcpServiceRow) => {
 	if (row.requests === 0)
 		return GCP_SERVICE_RULES.inScope(row, "idle")
 			? h.div
-					.class(cn(columnClass({ width: "44", from: "md" }), SUB))
+					.class(cn(SUB, LANE.mix))
 					.attr("title", "No requests, instance time billed")
 					.children("idle, still billed")
-			: h.div.class(cn(columnClass({ width: "44", from: "md" }), SUB)).children("no traffic")
+			: h.div.class(cn(SUB, LANE.mix)).children("no traffic")
 	const failedShare = Num.divideUnsafe(row.failed, row.requests)
 	const clientShare = Num.divideUnsafe(row.clientErrors, row.requests)
 	const rated = GCP_SERVICE_RULES.inScope(row, "serving5xx")
@@ -117,7 +130,7 @@ const statusMix = (h: H, row: GcpServiceRow) => {
 				? { text: `${formatPercentColumn(clientShare)} 4xx`, className: undefined }
 				: { text: row.service === "cloudRun" ? "no errors" : "all ok", className: undefined }
 	const ok = Num.subtract(Num.subtract(row.requests, row.clientErrors), row.failed)
-	return h.div.class("hidden w-44 items-center gap-2.5 md:flex").children(
+	return h.div.class(cn("items-center gap-2.5", LANE.mix)).children(
 		SegmentedBar(h, {
 			className: "w-20 shrink-0 gap-px bg-transparent",
 			minVisible: 2,
@@ -135,8 +148,8 @@ const statusMix = (h: H, row: GcpServiceRow) => {
 }
 
 /**
- * Below `md` the Status cell is hidden, so the idle billing note rides on the sub-line, inside the
- * last item with its separator, so hiding it at `md` leaves no stray dot.
+ * Where the Status cell is hidden, the idle billing note rides on the sub-line, inside the last
+ * item with its separator, so hiding it leaves no stray dot.
  */
 const serviceMeta = (h: H, row: GcpServiceRow, showProject: boolean): ReadonlyArray<MetaItem> => {
 	// Only items metaLine will draw: the note joins the last shown one, never an empty slot.
@@ -147,7 +160,7 @@ const serviceMeta = (h: H, row: GcpServiceRow, showProject: boolean): ReadonlyAr
 	if (!GCP_SERVICE_RULES.inScope(row, "idle")) return items
 	// Flex drops a leading space, so the note carries its own separator and gap, like metaLine's.
 	const note = h.span
-		.class("flex items-center gap-x-2 md:hidden")
+		.class("flex items-center gap-x-2 @min-[912px]/page:hidden")
 		.children(Typography(h, { tone: "faint" }).children("·"), "idle, still billed")
 	const last = items.at(-1)
 	if (last === undefined) return [note]
@@ -172,11 +185,11 @@ export const servicesTable = (
 			dotLane(h),
 			head(h, "Service", NAME),
 			volumeHead(h, "Requests"),
-			head(h, "Status mix", "w-44", undefined, "hidden md:flex"),
+			head(h, "Status mix", LANE.mix),
 			head(h, "5xx", "w-16", "right"),
 			head(h, "Latency p95", "w-24", "right"),
-			head(h, "Instances", "w-20", "right", "hidden lg:flex"),
-			head(h, "CPU p95", "w-16", "right", "hidden md:flex"),
+			head(h, "Instances", LANE.instances, "right"),
+			head(h, "CPU p95", LANE.serviceCpu, "right"),
 		],
 		rowsOrEmpty(
 			h,
@@ -222,14 +235,14 @@ export const servicesTable = (
 							)
 							.children(row.latencyP95 === undefined ? EMPTY_VALUE : seconds(row.latencyP95)),
 						h.div
-							.class(cn("hidden w-20 text-foreground-soft lg:block", NUMERIC_CELL))
+							.class(cn("text-foreground-soft", NUMERIC_CELL, LANE.instances))
 							.children(
 								row.instances === undefined
 									? EMPTY_VALUE
 									: row.instances.toLocaleString(ctx.locale, { maximumFractionDigits: 1 }),
 							),
 						h.div
-							.class(cn("hidden w-16 md:block", NUMERIC_CELL, BAR_VALUE_TONE[cpuLevel]))
+							.class(cn(NUMERIC_CELL, LANE.serviceCpu, BAR_VALUE_TONE[cpuLevel]))
 							.children(
 								row.cpuP95 === undefined ? EMPTY_VALUE : formatPercentColumn(row.cpuP95),
 							),
@@ -258,8 +271,8 @@ export const subscriptionsTable = (
 			volumeHead(h, "Delivered"),
 			head(h, "Backlog", "w-52"),
 			head(h, "Oldest unacked", "w-28", "right"),
-			head(h, "Push failed", "w-20", "right", "hidden md:flex"),
-			head(h, "Dead-lettered", "w-24", "right", "hidden md:flex"),
+			head(h, "Push failed", LANE.pushFailed, "right"),
+			head(h, "Dead-lettered", LANE.deadLettered, "right"),
 		],
 		rowsOrEmpty(
 			h,
@@ -332,8 +345,8 @@ export const subscriptionsTable = (
 						h.div
 							.class(
 								cn(
-									"hidden w-20 md:block",
 									NUMERIC_CELL,
+									LANE.pushFailed,
 									pushRate === undefined
 										? "text-muted-foreground"
 										: errorRateClass(pushRate),
@@ -349,8 +362,8 @@ export const subscriptionsTable = (
 						h.div
 							.class(
 								cn(
-									"hidden w-24 md:block",
 									NUMERIC_CELL,
+									LANE.deadLettered,
 									row.deadLettered > 0 ? TONE_TEXT.crit : "text-foreground-soft",
 								),
 							)
@@ -414,16 +427,14 @@ const isMysql = (row: GcpDatabaseRow) => {
 const queriesCell = (h: H, row: GcpDatabaseRow, ctx: RowsContext) =>
 	row.queries !== undefined
 		? h.div
-				.class("hidden md:block")
+				.class(LANE.queries)
 				.children(
 					volumeCell(h, ctx, rowSlot("gcp-sql-queries", row.keys), row.queries, row.queriesSpark),
 				)
 		: h.div
-				.class("hidden w-44 items-center gap-3 md:flex")
+				.class(cn("w-44 items-center gap-3", LANE.queries))
 				.children(
-					h.span
-						.class("w-[56px] shrink-0 font-mono text-xs text-muted-foreground")
-						.children(EMPTY_VALUE),
+					h.span.class("w-[56px] shrink-0 text-xs text-muted-foreground").children(EMPTY_VALUE),
 					...(gcpQueryInsightsOff(row) ? [h.span.class(SUB).children("Insights off")] : []),
 				)
 
@@ -520,10 +531,10 @@ export const databasesTable = (
 		[
 			dotLane(h),
 			head(h, "Instance", NAME),
-			volumeHead(h, "Queries", "hidden md:flex"),
+			volumeHead(h, "Queries", LANE.queries),
 			head(h, "Query p95", "w-20", "right"),
 			head(h, "CPU", "w-20", "right"),
-			head(h, "Memory", "w-20", "right", "hidden md:flex"),
+			head(h, "Memory", "w-20", "right", LANE.memory),
 			head(h, "Disk", "w-20", "right"),
 			head(h, "Connections", "w-36", "right"),
 		],
@@ -544,7 +555,7 @@ export const databasesTable = (
 							queriesCell(h, row, ctx),
 							queryP95Cell(h, row),
 							quotaCell(h, row.cpu),
-							quotaCell(h, row.memory, "hidden md:flex"),
+							quotaCell(h, row.memory, LANE.memory),
 							quotaCell(h, row.disk),
 							connectionsCell(h, row, ctx.locale),
 						],

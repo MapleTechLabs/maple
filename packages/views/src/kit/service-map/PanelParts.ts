@@ -11,6 +11,7 @@ import type { Html } from "effect/ui/html"
 import { styleText } from "../style-text"
 import { Badge } from "../Display"
 import { HStack } from "../Stack"
+import { StatFigure } from "../StatFigure"
 import { TextLink } from "../TextLink"
 import { Typography } from "../Typography"
 
@@ -23,12 +24,12 @@ export const sampled = (estimated: boolean, value: string): ReadonlyArray<string
 	estimated ? ["~", value] : [value]
 
 export const MetricValue = <M>(h: Html.H<M>, className: string | undefined, children: Children<M>) =>
-	h.p.class(cn("text-xl font-semibold tabular-nums text-foreground", className)).children(children)
+	StatFigure(h, { size: "sm", value: h.span.children(children), valueClassName: className })
 
 /** A label over a big value, with an optional caption under it. */
 export const MetricTile = <M>(h: Html.H<M>, label: string, value: View.Content<M>, caption?: Children<M>) =>
 	h.div
-		.class("space-y-0.5")
+		.class("space-y-1")
 		.children(
 			Typography(h, { size: "3xs", tone: "muted" }).children(label),
 			value,

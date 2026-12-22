@@ -395,11 +395,11 @@ const EnvironmentRouteCard = (
 			destinations.length === 0 &&
 				route.destinationIds.length > 0 &&
 				Typography(h, { size: "xs", tone: "muted" }).children(
-					`${route.destinationIds.length} saved ${route.destinationIds.length === 1 ? "destination" : "destinations"} unavailable — remove this route or add a destination.`,
+					`${route.destinationIds.length} saved ${route.destinationIds.length === 1 ? "destination" : "destinations"} unavailable. Remove this route or add a destination.`,
 				),
 			route.destinationIds.length === 0 &&
 				Typography(h, { size: "xs", tone: "muted" }).children(
-					"No destinations selected — notifications for matching environments will fall back to default destinations.",
+					"No destinations selected. Matching environments use the default destinations.",
 				),
 		)
 }

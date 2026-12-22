@@ -147,9 +147,7 @@ const PickCard = <M>(
 		PlatformTile(h, { label: entry.name, description: pick.description, icon: entry.icon }),
 		VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
 			Typography(h, { size: "sm", weight: "medium", truncate: true }).children(entry.name),
-			Typography(h, { size: "xs", tone: "muted", className: "line-clamp-2 font-prose" }).children(
-				pick.description,
-			),
+			Typography(h, { size: "xs", tone: "muted", className: "text-pretty" }).children(pick.description),
 		),
 		pick.isAdded && Badge(h, { variant: "muted", size: "sm" }).children("Added"),
 		!isDisabled && RevealIcon(h, "ChevronRightIcon"),

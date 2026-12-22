@@ -78,7 +78,7 @@ export const recipeKeyOf = (result: AsyncResult.AsyncResult<string, LoadFailure>
 		value: key,
 		masked: key === "" ? undefined : maskSecret(key),
 		unavailable: AsyncResult.isFailure(result)
-			? "Maple couldn't load your org's ingest key, so this command can't be shown. A member who can view ingest keys can copy it from Settings → Ingestion."
+			? "Maple couldn't load your organization's ingest key, so this command can't be shown. A member who can view ingest keys can copy it from Settings → Ingestion."
 			: undefined,
 	}
 }
@@ -86,9 +86,9 @@ export const recipeKeyOf = (result: AsyncResult.AsyncResult<string, LoadFailure>
 type H = Html.H<InstallModalMessage>
 
 const keyNote = (h: H) => [
-	"This command carries your org's ",
+	"This command carries your organization's ",
 	Typography(h, { weight: "medium", tone: "foreground" }).children("private ingest key"),
-	". Rotate it in Settings → Ingestion if it leaks.",
+	". Roll it in Settings → Ingestion if it leaks.",
 ]
 
 const docsOf = (tab: InstallTab) =>
@@ -145,7 +145,7 @@ export const InstallModal = InstallModalDef.make({
 					DialogHeader(h, "dialog").children(
 						DialogTitle(h, "dialog", id).children("Install a collector"),
 						DialogDescription(h, "dialog", id).children(
-							"Pick where your workloads run. Each path uses your org's ingest key and starts reporting within about a minute.",
+							"Pick where your workloads run. Each path uses your organization's ingest key and starts reporting within about a minute.",
 						),
 					),
 					DialogPanel(h, "dialog", id).children(

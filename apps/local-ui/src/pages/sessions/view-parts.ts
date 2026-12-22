@@ -107,7 +107,7 @@ export const SessionCard = (
 		isSelected: false,
 		href,
 		className:
-			"group flex w-full items-center gap-4 rounded-md border border-border bg-card px-4 py-3 text-left transition-[translate] hover:-translate-y-px active:-translate-y-px hover:border-primary-a4 active:border-primary-a4 hover:bg-surface-sunken active:bg-surface-sunken hover:shadow-raised active:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+			"group flex w-full items-center gap-4 rounded-md border border-border bg-card px-4 py-3 text-left hover:border-primary-a4 active:border-primary-a4 hover:bg-surface-sunken active:bg-surface-sunken hover:shadow-raised active:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
 	}).children(
 		h.div
 			.class(
@@ -134,7 +134,7 @@ export const SessionCard = (
 			),
 			h.span
 				.class(
-					"grid size-7 place-items-center rounded-full bg-primary-a2 text-primary opacity-0 transition-opacity group-hover:opacity-100",
+					"grid size-7 place-items-center rounded-full bg-primary-a2 text-primary opacity-0 group-hover:opacity-100",
 				)
 				.children(PlayGlyph(h)),
 		),

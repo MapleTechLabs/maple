@@ -35,7 +35,7 @@ const requireApiKeyRead = (permissions: Policy.Grants) =>
 		? Effect.void
 		: Effect.fail(
 				V2InsufficientPermissions.make(
-					"You need Read telemetry or an API key permission to view API keys.",
+					"This needs the Read telemetry permission or an API key permission. Ask an admin for access.",
 				),
 			)
 

@@ -9,10 +9,10 @@ export const CHIP_TONE_CLASSES = {
 	emphasis: "bg-muted text-foreground-soft border-border hover:bg-surface-strong active:bg-surface-strong",
 	muted: "bg-surface-sunken text-muted-foreground border-border-subtle hover:bg-surface-strong active:bg-surface-strong",
 } satisfies Record<ChipTone, string>
-/** The chip's key steps back from its value; error and warning keys keep their tone colour. */
+/** The chip's key steps back from its medium value; error and warning keys keep their full tone. */
 export const CHIP_KEY_TONE_CLASSES = {
-	crit: "opacity-70",
-	warn: "opacity-70",
+	crit: "",
+	warn: "",
 	// Full muted tone keeps the key at AA against the chip; the bright value carries the hierarchy.
 	emphasis: "text-muted-foreground",
 	muted: "text-foreground-subtle",

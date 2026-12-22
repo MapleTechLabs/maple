@@ -3,7 +3,7 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import { errorRate } from "@maple/web-data/lib/tool-analytics"
-import { Number as Num, Option, Array as Arr, Record as Rec, Order } from "effect"
+import { Number as Num, Option, Array as Arr, Record as Rec, Order, String as Str } from "effect"
 import * as Chart from "@maple/views/charts/chart"
 import { SeriesLegend } from "../../../kit/SeriesLegend"
 import { ToolPlot } from "../../../kit/ToolPlot"
@@ -102,7 +102,8 @@ const cell = (
 	return VStack(h, {
 		as: "section",
 		shrink: true,
-		className: "gap-3.5 border-b border-border px-6 py-5 @min-[900px]/page:[&:nth-child(odd)]:border-r",
+		className:
+			"gap-3.5 border-b border-border px-(--page-gutter) py-5 @min-[900px]/page:[&:nth-child(odd)]:border-r",
 	}).children(
 		PanelHeader(h, {
 			title: spec.title,
@@ -122,7 +123,12 @@ const cell = (
 		read.isLoading
 			? ChartLoading(h, { variant: "line", height: PLOT_HEIGHT })
 			: read.failure !== undefined && rows.length === 0
-				? ChartError(h, { height: PLOT_HEIGHT }).children("Couldn't load this chart")
+				? ChartError(h, {
+						height: PLOT_HEIGHT,
+						failure: read.failure,
+						title: `Couldn't load ${Str.toLowerCase(spec.title)}`,
+						onRetry: Message.ClickedReload(),
+					})
 				: rows.length === 0
 					? ChartEmpty(h, { height: PLOT_HEIGHT }, [CHART_EMPTY_MESSAGE])
 					: ToolPlot(h, {

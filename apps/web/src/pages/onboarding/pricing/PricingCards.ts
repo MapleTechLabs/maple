@@ -87,7 +87,7 @@ export const PricingCards = PricingCardsDef.make({
 				? $.evolve({ loadingPlanId: null }).run(
 						RefreshCatalogPlans.make(),
 						RefreshCustomer.make({
-							toast: { type: "success", title: "Plan updated successfully", description: "" },
+							toast: { type: "success", title: "Plan updated", description: "" },
 						}),
 					)
 				: $.run(

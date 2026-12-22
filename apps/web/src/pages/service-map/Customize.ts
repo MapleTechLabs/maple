@@ -40,7 +40,7 @@ const saveStatus = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message)
 						.children("Change not allowed, undone")
 				: Typography(h, { size: "2xs", tone: "muted" })
 						.attr("aria-live", "polite")
-						.children(model.isSaving ? "Saving…" : "Saved for your org")
+						.children(model.isSaving ? "Saving…" : "Saved for your organization")
 
 /** Customize (or, while customizing, undo, redo, reset, save state and Done) for the bar. */
 export const CustomizeControls = <M>(

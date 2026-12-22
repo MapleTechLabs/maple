@@ -232,6 +232,7 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 					SelectView(h, select, {
 						entries,
 						size: "sm",
+						ariaLabel: "Aggregation",
 						className: "w-28 text-xs",
 						renderItem: (option) => AggregationItem(h, options, option.value, option.label),
 					}),
@@ -288,7 +289,12 @@ const CompareSelect = (h: H, state: DetailState) =>
 		view: (select) =>
 			HStack(h, { gap: "2" }).children(
 				Label(h, "Compare"),
-				SelectView(h, select, { entries: COMPARISON_ENTRIES, size: "sm", className: "w-36 text-xs" }),
+				SelectView(h, select, {
+					entries: COMPARISON_ENTRIES,
+					size: "sm",
+					ariaLabel: "Compare",
+					className: "w-36 text-xs",
+				}),
 			),
 	})
 
@@ -411,6 +417,7 @@ const LineBody = (h: H, state: DetailState, draft: MetricsQueryDraft, unit: stri
 								model: state.chart,
 								onMessage: (message) => MetricDetailMessage.GotChartMessage({ message }),
 								chartId: "metric-explorer",
+								ariaLabel: queryLabel(draft),
 								data: rows,
 								theme: state.theme,
 								unit: chartUnitFromOtel(unit, draft.metricName),
@@ -517,7 +524,7 @@ export const MetricChart = (h: H, state: DetailState, draft: MetricsQueryDraft, 
 					comparisonError !== null &&
 						Typography(h, { tone: "warning" })
 							.attr("title", comparisonError)
-							.children("Previous period failed to load"),
+							.children("Couldn't load the previous period"),
 					capped && h.span.children(`Top ${GROUP_BY_SERIES_LIMIT} series`),
 					unit !== "" && h.span.children("unit: ", unit),
 				)
@@ -575,7 +582,7 @@ const ExemplarTable = (
 								),
 								label: `Open the trace behind ${format(row.value)}`,
 							}).children(
-								Typography(h, { mono: true, size: "xs" }).children(
+								Typography(h, { numeric: true, size: "xs" }).children(
 									exemplarTime(row.timestamp, timeZone),
 								),
 							),
@@ -633,6 +640,7 @@ export const ExemplarsPanel = (
 					failure,
 					title: "Couldn't load exemplars",
 					variant: "inline",
+					onRetry: MetricDetailMessage.ClickedRetryChart(),
 					className: "p-3",
 				}),
 			onData: (rows) => {
@@ -664,7 +672,12 @@ const BreakdownBars = (h: H, state: DetailState, filterKey: string, format: (val
 	matchRead(state.breakdown, {
 		onEmpty: () => SkeletonList(h, { rows: 5, rowClassName: "h-6", gap: "2" }),
 		onFailure: (failure) =>
-			ErrorState(h, { failure, title: "Couldn't load breakdown", variant: "inline" }),
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load breakdown",
+				variant: "inline",
+				onRetry: MetricDetailMessage.ClickedRetryChart(),
+			}),
 		onData: (rows) => {
 			if (rows.length === 0)
 				return EmptyMessage(h).children("No values for this attribute in this window")
@@ -696,7 +709,7 @@ const BreakdownBars = (h: H, state: DetailState, filterKey: string, format: (val
 								className: "relative z-10 text-xs",
 							}),
 							h.span
-								.class("relative z-10 shrink-0 font-mono text-xs text-muted-foreground")
+								.class("relative z-10 shrink-0 text-xs text-muted-foreground tabular-nums")
 								.children(format(row.value)),
 						),
 				),
@@ -758,7 +771,13 @@ const KeysList = (
 	matchRead(read, {
 		onEmpty: () => Skeleton(h, { className: "h-12 w-full" }),
 		onFailure: (failure) =>
-			ErrorState(h, { failure, title: text.failure, variant: "inline", className: "py-1" }),
+			ErrorState(h, {
+				failure,
+				title: text.failure,
+				variant: "inline",
+				className: "py-1",
+				onRetry: MetricDetailMessage.ClickedRetryChart(),
+			}),
 		onData: (rows) =>
 			rows.length === 0
 				? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(text.empty)
@@ -783,6 +802,7 @@ const ScopesList = (h: H, state: DetailState) =>
 				failure,
 				title: "Couldn't load the instrumentation scope",
 				variant: "inline",
+				onRetry: MetricDetailMessage.ClickedRetryChart(),
 				className: "py-1",
 			}),
 		onData: (rows) => {
@@ -857,8 +877,8 @@ export const MetadataPanel = (h: H, state: DetailState, summary: CatalogSummary)
 			),
 		PromqlSection(h, summary),
 		KeyValueList(h, { className: "gap-2" }).children(
-			KeyValue(h, { label: "Datapoints in range", mono: true }, [formatNumber(summary.dataPointCount)]),
-			KeyValue(h, { label: "First seen", mono: true }, [
+			KeyValue(h, { label: "Datapoints in range" }, [formatNumber(summary.dataPointCount)]),
+			KeyValue(h, { label: "First seen" }, [
 				Timestamp(h, {
 					value: summary.firstSeen,
 					timeZone: state.timeZone,
@@ -866,7 +886,7 @@ export const MetadataPanel = (h: H, state: DetailState, summary: CatalogSummary)
 					withYear: true,
 				}),
 			]),
-			KeyValue(h, { label: "Last seen", mono: true }, [
+			KeyValue(h, { label: "Last seen" }, [
 				Timestamp(h, {
 					value: summary.lastSeen,
 					timeZone: state.timeZone,

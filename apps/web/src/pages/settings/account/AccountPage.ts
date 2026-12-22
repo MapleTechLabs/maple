@@ -108,6 +108,8 @@ export const makeAccountPage = (tabs: AccountTabs, entryNowMs = 0, isClerk = isC
 			ClickedTab: ($, { tab }) =>
 				$.run(
 					Navigate.make({ url: hrefOf(AppRoute.Account({ search: { tab } })), isReplace: false }),
+					// Below `xl` the nav is a sheet over the tab it opens.
+					CloseRailSheet.make({}),
 				),
 			ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		},

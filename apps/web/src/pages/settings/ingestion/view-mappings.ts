@@ -180,7 +180,14 @@ export const recommendationsSection = (h: H, ctx: IngestionCtx): ReadonlyArray<V
 					description: [RECOMMENDATIONS_DESCRIPTION],
 					framed: false,
 				},
-				[ErrorState(h, { variant: "row", failure, title: "Couldn't check for recommendations" })],
+				[
+					ErrorState(h, {
+						variant: "row",
+						failure,
+						title: "Couldn't check for recommendations",
+						onRetry: Msg.ClickedRetryMappings(),
+					}),
+				],
 			),
 		]
 	if (!AsyncResult.isSuccess(result)) return []
@@ -328,12 +335,10 @@ const mappingRow = (h: H, ctx: IngestionCtx, mapping: V2AttributeMapping) => {
 const mappingsTable = (h: H, ctx: IngestionCtx, mappings: ReadonlyArray<V2AttributeMapping>) =>
 	h.div.children(
 		HStack(h, { gap: "3", align: "center", className: "px-4 py-1.5" }).children(
-			Eyebrow(h, { variant: "mono", className: "w-28 shrink-0 md:w-40", as: "div" }, ["Name"]),
-			Eyebrow(h, { variant: "mono", className: "min-w-0 flex-1", as: "div" }, ["Rule"]),
-			Eyebrow(h, { variant: "mono", className: "hidden w-36 shrink-0 md:block", as: "div" }, [
-				"Applies to",
-			]),
-			Eyebrow(h, { variant: "mono", className: "w-10 shrink-0", as: "div" }, ["On"]),
+			Eyebrow(h, { className: "w-28 shrink-0 md:w-40", as: "div" }, ["Name"]),
+			Eyebrow(h, { className: "min-w-0 flex-1", as: "div" }, ["Rule"]),
+			Eyebrow(h, { className: "hidden w-36 shrink-0 md:block", as: "div" }, ["Applies to"]),
+			Eyebrow(h, { className: "w-10 shrink-0", as: "div" }, ["On"]),
 			h.div.class("w-7 shrink-0"),
 		),
 		Arr.map(mappings, (mapping) => mappingRow(h, ctx, mapping)),
@@ -404,15 +409,11 @@ export const deleteMappingDialog = (h: H, ctx: IngestionCtx) =>
 		id: "mapping-delete",
 		open: ctx.model.isMappingDeleteOpen,
 		onClose: Msg.ClosedMappingDelete(),
-		title: "Delete attribute mapping?",
-		description: [
-			"Are you sure you want to delete",
-			" ",
-			Typography(h, { tone: "foreground", weight: "medium" }).children(
-				ctx.model.deletingMapping?.name ?? "",
-			),
-			"? This action cannot be undone.",
-		],
+		title:
+			ctx.model.deletingMapping === null
+				? "Delete this mapping?"
+				: `Delete "${ctx.model.deletingMapping.name}"?`,
+		description: "New data keeps its original attribute keys. This cannot be undone.",
 		confirmLabel: "Delete mapping",
 		onConfirm: Msg.ClickedConfirmMappingDelete(),
 		isPending: ctx.model.isDeletingMapping,

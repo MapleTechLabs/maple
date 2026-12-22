@@ -129,7 +129,7 @@ const ROOT_KEYS: ReadonlySet<string> = new Set([
 	"Escape",
 	"ArrowRight",
 ])
-const SUBMENU_KEYS: ReadonlySet<string> = new Set([...ROOT_KEYS, "ArrowLeft"])
+const SUBMENU_KEYS: ReadonlySet<string> = new Set([...ROOT_KEYS, "ArrowLeft", "Tab"])
 
 /** A printable key typeahead reads: one character, no modifier (Space picks instead). */
 const isTypeaheadKey = (key: string, modifier: boolean): boolean =>
@@ -285,7 +285,7 @@ const pressMenuKey = (model: MenuModel, key: string, items: ReadonlyArray<MenuIt
 const pressSubmenuKey = (model: MenuModel, key: string, values: ReadonlyArray<string | null>): Step => {
 	const submenu = model.submenu
 	if (submenu === null) return step(model)
-	if (key === "Escape") return close(model)
+	if (key === "Escape" || key === "Tab") return close(model)
 	if (key === "ArrowLeft") return highlight({ ...model, submenu: null }, submenu.index)
 	if (isRovingKey(key)) {
 		return Option.match(nextIndex(allEnabled(values.length), submenu.highlighted, key), {

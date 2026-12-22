@@ -39,7 +39,6 @@ export const example: Example = (h, model) =>
 		selected: model.value || "metrics",
 		onSelect: (value) => Msg.Change({ value }),
 		className: "w-full max-w-sm items-center",
-		listClassName: "max-w-full overflow-x-auto data-[orientation=vertical]:overflow-visible",
 		tabClassName: "max-sm:text-ui max-sm:px-1 max-sm:gap-1",
 		panelClassName: "min-w-0 w-full py-4 text-center text-ui font-mono wrap-anywhere",
 		panel: (value) => [

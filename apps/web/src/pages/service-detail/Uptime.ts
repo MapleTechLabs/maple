@@ -73,7 +73,7 @@ export const uptimePanel = (h: H, model: Detail) => {
 							href: newMonitorHref({ serviceName: model.serviceName }),
 							size: "xs",
 							className: "mt-3 gap-1.5",
-						}).children(Icon(h, "PlusIcon", { size: 14 }), "Add uptime check for this service"),
+						}).children(Icon(h, "PlusIcon", { size: 14 }), "Add a monitor for this service"),
 					]
 				: []),
 		),

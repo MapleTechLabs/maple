@@ -98,7 +98,7 @@ const REASON_MAX = 2000
 
 export const reasonErrorOf = (reason: string): string | null =>
 	Str.trim(reason) === ""
-		? "A reason is required. It is recorded in the org audit log with your name."
+		? "A reason is required. It is recorded in the organization's audit log with your name."
 		: Str.trim(reason).length > REASON_MAX
 			? `Keep the reason under ${REASON_MAX} characters.`
 			: null

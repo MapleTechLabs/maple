@@ -130,7 +130,7 @@ const ReviewRow = (h: H, review: CodeReviewListItem, context: RowContext) => {
 					? Typography(h, { tone: "muted" }).children(EMPTY_VALUE)
 					: HStack(h, { gap: "1.5", inline: true, as: "span" }).children(
 							review.criticalFindings > 0
-								? Badge(h, { size: "xs", mono: true, variant: "crit" })
+								? Badge(h, { size: "xs", variant: "crit", className: "tabular-nums" })
 										.attr("title", "Critical")
 										.children(String(review.criticalFindings))
 								: null,

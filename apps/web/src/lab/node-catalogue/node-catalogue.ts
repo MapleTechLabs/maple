@@ -188,7 +188,7 @@ const actionCell = (
 		text: string
 		kind: ActionKind
 		target?: ActionTarget | null
-		promise?: "AUTOFIX · SOON" | "PULL REQ · SOON"
+		promise?: "Autofix soon" | "Pull request soon"
 		ordinal?: string
 	},
 ) => {
@@ -205,7 +205,7 @@ const actionCell = (
 			text: data.text,
 			kind: data.kind,
 			target: data.target ?? null,
-			promise: data.promise ?? "AUTOFIX · SOON",
+			promise: data.promise ?? "Autofix soon",
 		},
 	})
 }
@@ -340,7 +340,7 @@ export function buildNodeCatalogue(): NodeCatalogue {
 		glyph: "issue",
 		eyebrow: "ISSUE",
 		title: "CheckoutTimeoutError",
-		status: "OPEN",
+		status: "Open",
 		detail: "1,284 events",
 		at: AT,
 	})
@@ -413,19 +413,19 @@ export function buildNodeCatalogue(): NodeCatalogue {
 	actionCell(g, "WITH TARGET", {
 		kind: "alert",
 		text: "Alert on pool_active / pool_max > 0.8",
-		target: { label: "CREATE ALERT", href: "/alerts" },
+		target: { label: "Create alert", href: "/alerts" },
 	})
 	actionCell(g, "PULL REQ PROMISE", {
 		kind: "code",
 		text: "Add a bounded retry to the payments client",
-		promise: "PULL REQ · SOON",
-		target: { label: "VIEW SERVICE", href: "/services/checkout-api" },
+		promise: "Pull request soon",
+		target: { label: "View service", href: "/services/checkout-api" },
 	})
 	actionCell(g, "OVERFLOW", {
 		kind: "config",
 		ordinal: "10",
 		text: LONG_ACTION,
-		target: { label: "OPEN DASHBOARDS", href: "/dashboards" },
+		target: { label: "Open dashboards", href: "/dashboards" },
 	})
 
 	g.section("ACTION · GHOST")

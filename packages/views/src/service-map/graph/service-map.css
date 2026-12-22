@@ -1,38 +1,8 @@
-/* Service-map loading: the topology wires itself up */
-@keyframes service-map-load-node {
-	from {
-		opacity: 0;
-		transform: scale(0.92) translateY(4px);
-	}
-	to {
-		opacity: 1;
-		transform: scale(1) translateY(0);
-	}
-}
-
-@keyframes service-map-load-edge {
-	from {
-		opacity: 0;
-	}
-	to {
-		opacity: 1;
-	}
-}
-
+/* Service-map loading: traffic travels along the ghost's edges */
 @keyframes service-map-load-flow {
 	to {
 		stroke-dashoffset: -35;
 	}
-}
-
-.sm-load-node {
-	transform-box: fill-box;
-	transform-origin: center;
-	animation: service-map-load-node 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.sm-load-edge {
-	animation: service-map-load-edge 300ms ease-out both;
 }
 
 .sm-load-particle {
@@ -40,16 +10,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	/* Settle to the end-state: graph drawn, no traveling pulse. */
-	.sm-load-node {
-		animation: none;
-		opacity: 1;
-		transform: none;
-	}
-	.sm-load-edge {
-		animation: none;
-		opacity: 1;
-	}
 	.sm-load-particle {
 		display: none;
 	}

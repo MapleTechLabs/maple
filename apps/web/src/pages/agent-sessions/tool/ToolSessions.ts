@@ -9,7 +9,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { AppRoute, hrefOf } from "../../../route"
 import { orderedSearch } from "../../../route/tanstack-search"
 import { vendorLabel } from "@maple/views/lib/ai-vendor"
-import type { ToolMessage as Message } from "./messages"
+import { ToolMessage as Message } from "./messages"
 import { Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -32,7 +32,7 @@ const sessionRow = (h: H, session: SessionRow, tool: string, nowMs: number, time
 	return SelectableRow(h, {
 		isSelected: false,
 		className:
-			"flex w-full items-center gap-4 border-b border-border px-3 py-2.5 text-left last:border-0 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none",
+			"flex w-full items-center gap-4 border-b border-border px-3 py-2.5 text-left last:border-0 hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 		href: `${hrefOf(AppRoute.AgentSession({ sessionId: session.sessionId, search: {} }))}${orderedSearch([
 			["t", sessionLinkWindow(session).t],
 			["end", sessionLinkWindow(session).end],
@@ -113,7 +113,7 @@ export type SessionsPanelInputs = Readonly<{
 
 export const sessionsPanel = (h: H, inputs: SessionsPanelInputs) =>
 	h.section
-		.class("@container/panel border-b border-border px-6 pt-5 pb-6")
+		.class("@container/panel border-b border-border px-(--page-gutter) pt-5 pb-6")
 		.attr("aria-label", `Sessions running ${inputs.tool}`)
 		.children(
 			HStack(h, {
@@ -163,6 +163,7 @@ export const sessionsPanel = (h: H, inputs: SessionsPanelInputs) =>
 								ErrorState(h, {
 									failure: inputs.failure,
 									title: `Couldn't load sessions running ${inputs.tool}`,
+									onRetry: Message.ClickedReload(),
 								}),
 							]
 						: inputs.isLoading

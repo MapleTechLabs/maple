@@ -6,7 +6,7 @@ import { filterRailTitle } from "@maple/views/kit/page-rails.helpers"
 import { Option, String as Str } from "effect"
 import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../root/shell/state"
 
-// The top bar's rail triggers below `lg` (Effect UI), as `shell/view-page-sheets`: an outline icon
+// The top bar's rail triggers below `xl` (Effect UI), as `shell/view-page-sheets`: an outline icon
 // button per rail the page draws. Native pages draw the sheets themselves (`DashboardPage`'s
 // `RailSheet`, sharing these ids so focus goes back to the trigger); the root only keeps which is open.
 

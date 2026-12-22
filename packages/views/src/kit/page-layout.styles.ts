@@ -7,14 +7,18 @@ export const pageTitleStyles =
 /** A title that is a sentence: it wraps instead of truncating, on a line height made for two lines. */
 export const pageTitleWrapStyles = "font-display text-2xl font-semibold tracking-tight text-balance leading-8"
 
-export const pageDescriptionStyles = "font-prose text-muted-foreground"
+export const pageDescriptionStyles = "font-prose text-pretty text-muted-foreground"
 
+/** Title and actions share a row, and the actions drop under a title they would leave less than 160px. */
 export const pageHeaderStyles =
-	"flex flex-col gap-2 @2xl/page:flex-row @2xl/page:items-start @2xl/page:justify-between @2xl/page:gap-4"
+	"flex flex-col gap-2 @2xl/page:flex-row @2xl/page:flex-wrap @2xl/page:items-start @2xl/page:gap-x-4"
 
-export const pageHeaderTextStyles = "min-w-0 flex-1"
+export const pageHeaderTextStyles = "min-w-0 flex-1 @2xl/page:basis-40"
 
-export const pageHeaderActionsStyles = "min-w-0 @2xl/page:shrink-0"
+/** Its own full-width row, 4px under the row above it: the actions never narrow it. */
+export const pageHeaderDescriptionStyles = "-mt-1 text-sm @2xl/page:order-last @2xl/page:w-full"
+
+export const pageHeaderActionsStyles = "min-w-0 *:flex-wrap @2xl/page:max-w-full @2xl/page:shrink-0"
 
 export const pageStickyAreaStyles =
 	"shrink-0 space-y-4 border-b border-transparent px-(--page-gutter) pt-(--page-gutter) pb-4"
@@ -45,4 +49,4 @@ export const pageRightSheetStyles = "max-w-80 overflow-y-auto overscroll-contain
 
 export const pageRightSheetHeaderStyles = "sr-only"
 
-export const pageRightSidebarStyles = "hidden shrink-0 overflow-y-auto border-l lg:block"
+export const pageRightSidebarStyles = "shrink-0 overflow-y-auto border-l"

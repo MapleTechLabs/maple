@@ -115,7 +115,7 @@ export const ErrorSection = <M>(h: Html.H<M>, options: ErrorSectionOptions<M>) =
 				"aria-label": "Copy error message",
 				class: cn(
 					"mt-1.5 block w-full cursor-copy rounded-sm text-left font-mono text-2xs text-foreground-soft leading-relaxed",
-					"duration-150 hover:text-foreground active:text-foreground motion-reduce:transition-none",
+					"hover:text-foreground active:text-foreground",
 					"data-[copy-status=copied]:text-severity-info",
 				),
 				"data-copy-status": options.bodyStatus,

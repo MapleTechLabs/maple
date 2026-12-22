@@ -1,7 +1,7 @@
 import type { Html } from "effect/ui/html"
 import { cacheResultStyles, getCacheInfo } from "@maple/ui/lib/cache"
 import { CLOUDFLARE_ACCENT_CLASS } from "@maple/ui/lib/cloud-platforms/accents"
-import { getServiceColor } from "@maple/ui/lib/colors"
+import { getServiceColor, getServiceInk } from "@maple/ui/lib/colors"
 import { formatDuration } from "@maple/ui/lib/format"
 import { getHttpInfo, httpStatusTone } from "@maple/ui/lib/http"
 import { getSpanKindLabel } from "@maple/ui/lib/span-kind"
@@ -240,7 +240,7 @@ const MissingRow = <M>(h: Html.H<M>, row: TreeRow, ctx: RowContext, events: Wate
 				TruncatedId(h, {
 					value: span.spanId,
 					kind: "span",
-					className: "w-16 text-right text-3xs text-foreground-faint truncate",
+					className: "w-16 text-right text-3xs text-foreground-subtle truncate",
 				}),
 				h.div.class("w-14"),
 			),
@@ -279,7 +279,7 @@ const ServiceEntry = <M>(h: Html.H<M>, row: TreeRow) => {
 				h.span
 					.class("hidden shrink-0 text-foreground-subtle @min-[720px]/row:inline")
 					.children(getSpanKindLabel(span.spanKind)),
-			]).attr("style", styleText({ color: getServiceColor(span.serviceName) })),
+			]).attr("style", styleText({ color: getServiceInk(span.serviceName) })),
 		),
 	]
 }

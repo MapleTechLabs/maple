@@ -26,11 +26,13 @@ export const isTransientOutage = (failure: LoadFailure): boolean =>
 export const isWarehouseFailure = (failure: LoadFailure): boolean =>
 	Str.startsWith("warehouse_")(failure.code)
 
-/** Server outages read as one sentence; the title already names the subject. */
+/** Server outages read as one sentence and the way out; the title already names the subject. */
 export const failureMessage = (failure: LoadFailure): string => {
 	if (!isTransientOutage(failure)) return failure.message
-	if (isWarehouseFailure(failure)) return FAILURE_SENTENCE.warehouse
-	return Str.startsWith("@maple/web/errors/")(failure._tag) ? failure.message : FAILURE_SENTENCE.backend
+	if (isWarehouseFailure(failure)) return `${FAILURE_SENTENCE.warehouse} Try again in a moment.`
+	return Str.startsWith("@maple/web/errors/")(failure._tag)
+		? failure.message
+		: `${FAILURE_SENTENCE.backend} Try again in a moment.`
 }
 
 export const toLoadFailure = (error: unknown): LoadFailure => {

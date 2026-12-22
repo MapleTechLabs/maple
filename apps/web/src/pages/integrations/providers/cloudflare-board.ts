@@ -142,7 +142,7 @@ const ResourceRow = (
 				href: hrefOf(AppRoute.InfraCloudflareZone({ zoneName: entry.name, search: {} })),
 				className: cn(
 					rowClass,
-					"hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none",
+					"hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 				),
 			}).children(...body)
 		: HStack(h, { align: "start", className: rowClass }).children(...body)
@@ -212,43 +212,49 @@ export const ZoneBoard = (
 		PanelHeader(h, {
 			className: "gap-2 border-border-subtle pl-4 pr-2.5",
 			content: [
-				PanelTitle(h).children("Zones"),
-				ToggleGroup(h, {
-					label: "Filter zones by status",
-					values: [filter],
-					highlightedIndex: model.zoneFilterIndex,
-					onClick: (value, index) => Msg.ClickedZoneFilter({ value, index }),
-					onArrow: (index) => Msg.ArrowedZoneFilter({ index }),
-					isConnected: false,
-					size: "xs",
-					className: "ml-auto gap-1.5",
-					items: [
-						FilterChipItem(h, { value: "all", label: "All", count: decorated.length }),
-						...Arr.map(
-							Arr.filter(CHIP_ORDER, (kind) => counts(kind) > 0),
-							(kind) =>
-								FilterChipItem(h, {
-									value: kind,
-									label: STATUS_META[kind].label,
-									count: counts(kind),
-									tone: STATUS_META[kind].tone,
-								}),
-						),
-					],
-				}),
-				SearchInput(h, {
-					id: "cloudflare-zone-search",
-					className: "w-full sm:w-44",
-					value: model.zoneSearch,
-					placeholder: "Filter zones…",
-					ariaLabel: "Filter zones by name",
-					onInput: (value) => Msg.ChangedZoneSearch({ value }),
-					onClear: Msg.ChangedZoneSearch({ value: "" }),
-				}),
-				GatedControl(h, inputs, "integrations:manage", (isDisabled) => {
-					const button = Button(h, { variant: "outline", size: "xs", isDisabled }, ["Manage zones"])
-					return isDisabled ? button : button.on("click", Msg.ClickedManageZones())
-				}),
+				HStack(h, { gap: "2" }).children(
+					PanelTitle(h).children("Zones"),
+					GatedControl(h, inputs, "integrations:manage", (isDisabled) => {
+						const button = Button(h, { variant: "outline", size: "xs", isDisabled }, [
+							"Manage zones",
+						])
+						return isDisabled ? button : button.on("click", Msg.ClickedManageZones())
+					}),
+				),
+				HStack(h, { gap: "2", wrap: true, className: "ml-auto" }).children(
+					ToggleGroup(h, {
+						label: "Filter zones by status",
+						values: [filter],
+						highlightedIndex: model.zoneFilterIndex,
+						onClick: (value, index) => Msg.ClickedZoneFilter({ value, index }),
+						onArrow: (index) => Msg.ArrowedZoneFilter({ index }),
+						isConnected: false,
+						size: "xs",
+						className: "gap-1.5",
+						items: [
+							FilterChipItem(h, { value: "all", label: "All", count: decorated.length }),
+							...Arr.map(
+								Arr.filter(CHIP_ORDER, (kind) => counts(kind) > 0),
+								(kind) =>
+									FilterChipItem(h, {
+										value: kind,
+										label: STATUS_META[kind].label,
+										count: counts(kind),
+										tone: STATUS_META[kind].tone,
+									}),
+							),
+						],
+					}),
+					SearchInput(h, {
+						id: "cloudflare-zone-search",
+						className: "w-full sm:w-44",
+						value: model.zoneSearch,
+						placeholder: "Filter zones…",
+						ariaLabel: "Filter zones by name",
+						onInput: (value) => Msg.ChangedZoneSearch({ value }),
+						onClear: Msg.ChangedZoneSearch({ value: "" }),
+					}),
+				),
 			],
 		}),
 		options.banner === null ? null : h.div.class("px-4 pt-3").children(options.banner),

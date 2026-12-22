@@ -50,7 +50,7 @@ export const StepPickerView = (
 			SearchInput(h, {
 				id: PICKER_SEARCH_ID,
 				value: picker.query,
-				placeholder: "Search steps",
+				placeholder: "Search steps…",
 				ariaLabel: "Search steps",
 				onInput: (value) => Msg.ChangedPickerQuery({ value }),
 				onClear: Msg.ChangedPickerQuery({ value: "" }),

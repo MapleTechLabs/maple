@@ -66,7 +66,7 @@ const isShowingRaw = (model: IssueModel, stack: StackKey) =>
 	isCurrentStack(model, stack) && model.isShowingRawStack
 
 const COPY_CLASS =
-	"-my-0.5 shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover/mono:opacity-100 pointer-coarse:opacity-100"
+	"-my-0.5 shrink-0 opacity-0 focus-visible:opacity-100 group-hover/mono:opacity-100 pointer-coarse:opacity-100"
 
 /** The top in-app frame as `function (file:line:column)`, when a map resolved that frame itself. */
 const mappedTopFrame = (stack: SymbolicatedStack | null): string | undefined => {
@@ -140,7 +140,7 @@ const missingMapHint = (h: H, stack: SymbolicatedStack | null): ReadonlyArray<Vi
 		? []
 		: [
 				Typography(h, { size: "xs", tone: "muted", as: "p", className: "break-all" }).children(
-					`Could not map ${file} to source. Upload this build's maps with `,
+					`Couldn't map ${file} to source. Upload this build's maps with `,
 					InlineCode(h).children("maple sourcemaps upload"),
 					", or check the uploaded map matches the build.",
 				),
@@ -324,13 +324,11 @@ export const IssueStats = <M>(
 			eyebrow: "First seen",
 			value: stamp(h, issue.firstSeenAt, inputs),
 			compact: true,
-			valueClassName: "text-xl",
 		}),
 		StatRailItem(h, {
 			eyebrow: "Last seen",
 			value: stamp(h, issue.lastSeenAt, inputs),
 			compact: true,
-			valueClassName: "text-xl",
 			subline:
 				issue.lastRegressedAt !== null && !isFixHeldSince(issue)
 					? Typography(h, { tone: "warning" }).children(

@@ -98,6 +98,7 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ClickedChartStyle: { chartId: Schema.String },
 	GotPickerChartMessage: { slot: Schema.String, message: Chart.Message },
 	ClickedCloseHistory: {},
+	ClickedRetryVersions: {},
 	ClickedVersion: { versionId: Schema.String },
 	ClickedCancelPreview: {},
 	ClickedRestoreVersion: {},

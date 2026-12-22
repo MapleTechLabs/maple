@@ -74,18 +74,21 @@ const ListBody = (h: H, v: BudgetsView, list: Queries["list"]) => {
 	]
 }
 
-const DeleteDialog = (h: H, model: BudgetsModel, list: Queries["list"]) =>
-	ConfirmDialog(h, {
+const DeleteDialog = (h: H, model: BudgetsModel, list: Queries["list"]) => {
+	const budget = budgetById(list, model.confirmDeleteId)
+	return ConfirmDialog(h, {
 		id: DELETE_DIALOG_ID,
 		open: model.confirmDeleteId !== null,
 		onClose: Msg.ClosedDeleteDialog(),
-		title: `Delete ${budgetById(list, model.confirmDeleteId)?.name ?? "this budget"}?`,
+		// Quoted: a budget called "All cloud spend" would read as an order to delete all of it.
+		title: budget === undefined ? "Delete this budget?" : `Delete "${budget.name}"?`,
 		description:
 			"It stops measuring this spend, and the incidents it opened are deleted with it. This cannot be undone.",
 		confirmLabel: "Delete budget",
 		isPending: model.deletingId !== null,
 		onConfirm: Msg.ClickedConfirmDelete(),
 	})
+}
 
 /** The page's init, update, subscriptions and view; tests make it again over a seeded Model. */
 export const budgetsImpl: Parameters<typeof BudgetsDef.make>[0] = {

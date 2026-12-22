@@ -13,14 +13,14 @@ import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as S
 import { AsyncResult } from "effect/reactivity"
 import { ChartTooltip, type ChartSpec } from "../../charts/chart-spec"
 import { resolveColor, ThemeColors } from "../../charts/theme-colors"
-import type { LoadFailure } from "../../data/load-failure"
+import { type LoadFailure, toLoadFailure } from "../../data/load-failure"
 import { ChartError, ChartLoading } from "../../kit/ChartState"
 import { HStack } from "../../kit/Stack"
 import { Swatch } from "../../kit/Swatch"
 import { Typography } from "../../kit/Typography"
 import { styleText } from "../../kit/style-text"
 import type { LogVolumeBucket } from "../log-source"
-import { ReadLogVolume } from "../queries"
+import { ReadLogVolume, RefreshLogs } from "../queries"
 import { brushRange, HISTOGRAM_TARGET_POINTS, volumeSeriesKeys, volumeTotal } from "./derive"
 import { ExplorerInput, volumeArgs } from "./input"
 import { type LogsWindow, VolumeBrush } from "./model"
@@ -35,7 +35,7 @@ export const LOGS_VOLUME_CHART_HEIGHT = 120
 const FALLBACK_SEVERITY_TOKEN = "var(--color-muted-foreground)"
 
 /** The custom properties the plot reads: every severity colour plus the chrome border. */
-const VOLUME_THEME_TOKENS = [
+export const VOLUME_THEME_TOKENS = [
 	...new Set([...Rec.values(SEVERITY_COLORS), FALLBACK_SEVERITY_TOKEN, "--border"]),
 ]
 
@@ -64,6 +64,7 @@ export const LogsVolumeMessage = UiSchema.TaggedEnum({
 	PressedVolumeChart: {},
 	ReleasedVolumeChart: {},
 	LeftVolumeChart: {},
+	ClickedRetryVolume: {},
 })
 export type LogsVolumeMessage = typeof LogsVolumeMessage.Type
 
@@ -143,9 +144,8 @@ const Header = (h: H, buckets: ReadonlyArray<LogVolumeBucket>, total: number) =>
 					HStack(h, { as: "li", gap: "1.5", align: "center" }).children(
 						Swatch(h, {
 							color: severityToken(severity),
-							round: true,
 							ariaHidden: true,
-							className: "size-1.5",
+							className: "size-1.5 rounded-dot",
 						}),
 						Typography(h, { size: "2xs", tone: "muted", className: "uppercase" }).children(
 							severity,
@@ -201,6 +201,17 @@ export type LogsVolumeQueries = Readonly<{
 	volume: AsyncResult.AsyncResult<ReadonlyArray<LogVolumeBucket>, LoadFailure>
 }>
 
+const FailedVolume = (h: H, failure: LoadFailure) =>
+	h.div.children(
+		HeaderPlaceholder(h),
+		ChartError(h, {
+			failure,
+			title: "Couldn't load log volume",
+			onRetry: LogsVolumeMessage.ClickedRetryVolume(),
+			height: LOGS_VOLUME_CHART_HEIGHT,
+		}),
+	)
+
 /** The strip for a Model, props and its read: the component's view. */
 export const LogsVolumeBody = (
 	h: H,
@@ -221,16 +232,8 @@ export const LogsVolumeBody = (
 						HeaderPlaceholder(h),
 						ChartLoading(h, { variant: "bar", height: LOGS_VOLUME_CHART_HEIGHT }),
 					),
-				onError: (failure) =>
-					h.div.children(
-						HeaderPlaceholder(h),
-						ChartError(h, { height: LOGS_VOLUME_CHART_HEIGHT }).children(failure.message),
-					),
-				onDefect: () =>
-					h.div.children(
-						HeaderPlaceholder(h),
-						ChartLoading(h, { variant: "bar", height: LOGS_VOLUME_CHART_HEIGHT }),
-					),
+				onError: (failure) => FailedVolume(h, failure),
+				onDefect: (defect) => FailedVolume(h, toLoadFailure(defect)),
 				onSuccess: ({ value: buckets, waiting }) => {
 					const root = h.div.class(refreshingClass(waiting))
 					return (waiting ? root.attr("aria-busy", "true") : root).children(
@@ -281,6 +284,7 @@ export const LogsVolume = Html.component({
 			return range === undefined ? cleared : cleared.emit(LogsVolumeEvents.ChoseTimeRange(range))
 		},
 		LeftVolumeChart: ($) => ($.model.brush.isSelecting ? $.evolve({ brush: NO_BRUSH }) : $.model),
+		ClickedRetryVolume: ($) => $.run(RefreshLogs.make({})),
 	},
 	view: (h, model) => LogsVolumeBody(h, model, h.props, h.queries),
 })

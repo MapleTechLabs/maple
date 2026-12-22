@@ -113,7 +113,7 @@ const routingSummary = (
 			disabledCount: 0,
 			pages,
 			warnings,
-			text: "Recording only — add a destination to start alerting",
+			text: "Recording only. Add a destination to start alerting",
 		}
 	if (pages.length === 0 && warnings.length === 0)
 		return {
@@ -124,7 +124,7 @@ const routingSummary = (
 			disabledCount,
 			pages,
 			warnings,
-			text: `${countLabel(disabledCount, "destination")} disabled — alerts paused`,
+			text: `${countLabel(disabledCount, "destination")} disabled, alerts paused`,
 		}
 	return {
 		isLoading: false,
@@ -281,7 +281,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 						: isWaiting
 							? "Send service telemetry to start baseline learning"
 							: shadow?.status === "stalled"
-								? "Scorer stalled — check telemetry"
+								? "Scoring stalled. Check that your services still send telemetry"
 								: "All services within learned baselines"
 			: Arr.join(
 					[
@@ -358,7 +358,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 								as: "p",
 								className: "max-w-2xl",
 							}).children(
-								"Auto-detects outages, error spikes, and slowdowns across every service and alerts you when something goes wrong in production — filtering out noise before it wakes you.",
+								"Watches every service for outages, error spikes and slowdowns, and alerts you when one starts.",
 							),
 						),
 					),
@@ -439,7 +439,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 													tone: "warning",
 												}).children("Shadow mode"),
 												Typography(h, { size: "xs", tone: "muted" }).children(
-													"Recording decisions only — connect a destination to receive alerts.",
+													"Recording decisions only. Connect a destination to receive alerts.",
 												),
 											)
 										: routing.isDisabledOnly
@@ -450,7 +450,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 														tone: "warning",
 													}).children("Destinations disabled"),
 													Typography(h, { size: "xs", tone: "muted" }).children(
-														`${countLabel(routing.disabledCount, "configured destination")} disabled — enable one to receive alerts.`,
+														`${countLabel(routing.disabledCount, "configured destination")} disabled. Enable one to receive alerts.`,
 													),
 												)
 											: VStack(h, { gap: "1.5" }).children(

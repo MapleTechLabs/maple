@@ -120,9 +120,7 @@ export const OverrideDialog = (h: H, v: ScheduleView) => {
 					value: model.overrideDraft.userId,
 					className: "w-full",
 					isDisabled: v.isMembersFailed,
-					placeholder: v.isMembersFailed
-						? "Couldn't load members, try reloading the page"
-						: "Pick a person",
+					placeholder: v.isMembersFailed ? "Couldn't load members" : "Pick a person",
 					entries: Arr.map(v.members ?? [], (member) => selectOption(member.userId, member.name)),
 					onChange: (value) => Msg.ChangedOverrideUser({ value }),
 				}),

@@ -35,8 +35,6 @@ export type SidebarRegions<M, R = never> = Readonly<{
 export interface FrameInputs<M, R = never> {
 	readonly isMobile: boolean
 	readonly isSidebarOpen: boolean
-	/** The last toggle came from ⌘B: the width snaps instead of animating. */
-	readonly isSidebarToggleInstant: boolean
 	readonly isMobileNavOpen: boolean
 	/** The sidebar's regions; `tip` makes a row the collapsed rail's tooltip trigger. */
 	readonly sidebar: (tip: RailTip) => SidebarRegions<M, R>
@@ -63,14 +61,13 @@ const regionsOf = <M, R>(h: Html.H<M>, regions: SidebarRegions<M, R>) => [
 
 /** The desktop rail; collapsed, its rows share one Tooltip naming the row (`tooltip={title}`). */
 const DesktopSidebar = <M, R>(h: Html.H<M>, inputs: FrameInputs<M, R>) => {
-	const isInstant = inputs.isSidebarToggleInstant
 	if (inputs.isSidebarOpen)
-		return SidebarDesktop(h, { state: "expanded", isInstant }, regionsOf(h, inputs.sidebar(NO_TIP)))
+		return SidebarDesktop(h, { state: "expanded" }, regionsOf(h, inputs.sidebar(NO_TIP)))
 	return Tooltip(h, {
 		key: RAIL_TIP_ID,
 		props: { id: RAIL_TIP_ID, side: "right", align: "center" },
 		view: (tooltip) =>
-			SidebarDesktop(h, { state: "collapsed", isInstant }, [
+			SidebarDesktop(h, { state: "collapsed" }, [
 				...regionsOf(
 					h,
 					inputs.sidebar((builder, title) =>
