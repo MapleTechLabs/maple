@@ -39,7 +39,7 @@ Maple tries these rules in order and uses the first that applies. The key is alw
 | ----------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Custom key                    | The error carries [`maple.fingerprint`](#set-the-grouping-yourself).                     | Every error with that value.                                           |
 | Span with no exception        | No exception, message or type beyond an HTTP status code.                                | Errors from the same span.                                             |
-| Org rule                      | One of your [grouping rules](#grouping-rules) merges it.                                 | Every error the rule matches.                                          |
+| Organization rule             | One of your [grouping rules](#grouping-rules) merges it.                                 | Every error the rule matches.                                          |
 | Chunk load failures           | The browser failed to load a code chunk (`ChunkLoadError`, failed dynamic imports).      | Every chunk load failure in the service, across deploys.               |
 | Same type and message         | A specific error type (not a generic one such as `Error` or `TypeError`) with a message. | Errors with that type and message signature, wherever they are thrown. |
 | Same type, first function     | A specific error type with no message.                                                   | Errors with that type and the same first named function in the stack.  |
@@ -126,7 +126,7 @@ The **Grouping** tab on an issue page explains why its errors are one issue. Iss
 
 **Fingerprints** lists every fingerprint the issue owns (up to 50 are explained). Each row shows:
 
-- The rule that grouped it, such as **Same type and message**, **Generic type, keyed on frames**, or **Org rule:** followed by the rule's title.
+- The rule that grouped it, such as **Same type and message**, **Generic type, keyed on frames**, or **Organization rule:** followed by the rule's title.
 - A badge for how it came to the issue (see below).
 - The message signature, the custom key when one was set, and the **Frames read**. Frames passed over as library or runtime code are listed under a collapsed "skipped as library or runtime frames" line.
 - **Pinned** when the fingerprint was split out or unmerged by hand. A pinned fingerprint is never grouped again.

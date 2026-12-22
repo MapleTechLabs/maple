@@ -49,7 +49,7 @@ Maple adds one drain per switch that is on:
 | `Maple Web Analytics`  | One event per page view and per custom event                  | Off     |
 | `Maple audit log`      | One event per change on the team, for the whole team          | Off     |
 
-Every drain sends to Maple's ingest endpoint and authenticates with your organization's ingest key. If you rotate the ingest key, Maple updates the drains.
+Every drain sends to Maple's ingest endpoint and authenticates with your organization's ingest key. If you roll the ingest key, Maple updates the drains.
 
 The sampling rate applies to logs and traces only. The other drains forward every event, so spend totals, Web Vitals percentiles and visitor counts stay exact. The audit log drain always covers the whole team, whatever projects you pick.
 

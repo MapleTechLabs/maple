@@ -339,7 +339,7 @@ Open **Explore → Traces** and filter **Service** to `quickstart` (or your `OTE
 - **The ingest endpoint answers 402.** Your organization has no active subscription, or its plan limit is reached. Check **Settings → Billing & usage**.
 - **Requests return 200 but some data never appears.** An [ingest rule](/docs/ingestion/ingest-rules) may drop it before it is stored. A dropped span or log is not an error, so the exporter reports no failure.
 - **Some traces appear, others never do.** Check your sampler. `OTEL_TRACES_SAMPLER_ARG=0` with a ratio sampler (`traceidratio` or `parentbased_traceidratio`) records no traces at all, and a low ratio records only a few.
-- **Data stopped after a key was regenerated.** The public key also works on servers, so a server set up with the public key stops sending when someone regenerates it, for example after it leaked in a browser bundle. Use the private key (`maple_sk_…`) on servers so the two can be rotated separately.
+- **Data stopped after a key was rolled.** The public key also works on servers, so a server set up with the public key stops sending when someone rolls it, for example after it leaked in a browser bundle. Use the private key (`maple_sk_…`) on servers so the two can be rolled separately.
 - **The service shows up, but the trace does not.** Check the **Environment** filter. It reads `deployment.environment`, so a filter set to `production` hides data from an app that reports `development` or no environment.
 - **Still nothing.** Check the time range on the Traces page. For the curl span, your machine's clock sets the timestamp.
 

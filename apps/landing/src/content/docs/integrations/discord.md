@@ -86,7 +86,7 @@ To unlink your own account, click **Unlink** under **Your Discord account**.
 ## Troubleshooting
 
 - **"This workspace isn't connected to a Maple organization yet."** The bot is in the server but the server is not linked. An admin or engineer runs **Add to Discord** from Maple.
-- **"You need Manage integrations to manage integrations. Admin and Engineer have it."** Ask an admin or engineer in your organization to install it.
+- **"This needs the Manage integrations permission. Admin and Engineer have it. Ask an admin for access."** Ask an admin or engineer in your organization to install it.
 - **"Link your Discord account to Maple to ask it questions."** Link your account in Maple, then mention the bot again.
 - **"Link your Discord account to Maple to approve this."** Link your account in Maple, then press **Run** again.
 - **"The Maple account this chat account is linked to is no longer in this organization."** Ask an admin to add you back, or link a different Maple account.
