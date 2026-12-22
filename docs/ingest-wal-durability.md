@@ -91,6 +91,14 @@ Ordering rules that matter:
   lets a sealed segment be shipped or deleted without coordinating with the appender.
 - A lost or unparseable cursor replays the lane from its oldest surviving segment. Everything here
   is **at-least-once**: replaying an exported frame is a duplicate row, skipping one is silent loss.
+- A lane opens to requests only once every segment left by the last process is read back. A segment
+  that cannot be read fails the boot, or, when the backlog is streaming in after boot, is retried with
+  its lane closed (requests get the retryable replay refusal). Skipping it would let the next live
+  export move the cursor past it, and past every segment after it, and delete them.
+  A lane is stuck only while `ingest_wal_replay_read_failures_total` keeps rising; a read that recovers
+  opens it. Replacing the host of a stuck lane loses acknowledged rows unless they are elsewhere: the
+  shutdown flush ships the segments it can read and skips the rest, and the instance store goes with
+  the host. Copy the lane's directory off the host, or check its segments are in the bucket, first.
 - Backlog is `committed - exported` bytes per lane, not anything derived from file sizes, so it
   stays exact across rotation and deletion. The shutdown drain and scale-in protection read it.
 
@@ -393,6 +401,7 @@ Frames waiting in a lane's channel are not in this budget: they are bounded per 
 | `ingest_wal_shipped_bytes_total`        | Bytes that reached the bucket                                         |
 | `ingest_wal_ship_outcomes_total`        | `outcome=exported_first` (healthy), `shipped`, `queue_full`, `failed` |
 | `ingest_wal_frames_recovered_total`     | Frames claimed from a dead task; non-zero means a task died dirty     |
+| `ingest_wal_replay_read_failures_total` | Failed segment reads in replay; still rising means a closed lane      |
 | `ingest_wal_commit_bytes`               | Per-append size; the `ingest.wal_commit` span carries the latency     |
 | `ingest_wal_sync_batch_frames`          | Frames per group-commit sync; its count is the fsync count            |
 | `ingest_wal_sync_wait_duration_seconds` | Write to covering sync, per append                                    |
