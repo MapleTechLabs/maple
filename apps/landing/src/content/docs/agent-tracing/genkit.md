@@ -94,7 +94,12 @@ export class GenkitForMaple implements SpanProcessor {
 		const attrs = span.attributes
 		const json = (key: string) => {
 			const value = attrs[key]
-			return typeof value === "string" ? JSON.parse(value) : undefined
+			if (typeof value !== "string") return undefined
+			try {
+				return JSON.parse(value)
+			} catch {
+				return undefined // Cut off by an attribute length limit
+			}
 		}
 		const name = String(attrs["genkit:name"])
 

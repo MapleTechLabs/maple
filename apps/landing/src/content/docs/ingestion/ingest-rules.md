@@ -64,7 +64,7 @@ A drop rule removes the records its conditions match.
 - Metrics can only be dropped entirely. A drop rule that includes metrics must keep 0%.
 - When several drop rules match one record, it survives only if every one of them keeps it.
 - Dropped spans are missing from service metrics and the service map.
-- Maple multiplies the `SampleRate` of the spans a drop rule keeps by 100 / the kept percent, so estimated throughput still covers the spans it dropped. See [Sampling and throughput](/docs/concepts/sampling-throughput).
+- Maple multiplies the `SampleRate` of the spans a drop rule keeps by 100 / the kept percent, so estimated throughput still covers the spans it dropped. A rule that keeps 0% leaves no span to carry the estimate, so that traffic is not counted. See [Sampling and throughput](/docs/concepts/sampling-throughput).
 
 ## Redact rules
 

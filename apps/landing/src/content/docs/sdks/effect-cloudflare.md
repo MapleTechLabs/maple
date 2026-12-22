@@ -52,7 +52,7 @@ Against any other endpoint, such as a local `maple start` or your own collector,
 
 A flush is retried when the request throws (for example a network error) or the ingest answers `408`, `429` or `5xx`. The batch goes back into the buffer ahead of newer telemetry, and that signal waits 60 seconds, or as long as the response's `Retry-After` says. Flushes in that time skip the signal without logging. Traces, logs and metrics each wait on their own.
 
-Any other `4xx`, including a `401` from a wrong key, drops the batch, because sending it again gets the same answer. A `413` is split into smaller requests first, and only the items that are too large are dropped.
+Any other `4xx`, including a `401` from a wrong key, drops the batch, because sending it again gets the same answer. A `413` is split into smaller requests first, and the items that are too large on their own are dropped. One request is split at most 16 times; whatever is still refused after that is dropped too.
 
 Errors are logged to `console.error` and never reach your handler.
 

@@ -125,7 +125,7 @@ The gateway answers CORS preflights from any origin, so a browser can export dir
 
 ## Status codes
 
-On the OTLP paths, a protobuf request gets its error as a protobuf `google.rpc.Status`, as OTLP/HTTP asks. Every other error carries a JSON body with the same envelope as the [Maple API](/docs/reference/api#errors), beside the `code` and `message` of the OTLP status when the request was OTLP/JSON:
+On the OTLP paths, a protobuf request gets its error as a protobuf `google.rpc.Status`, as OTLP/HTTP asks. Every other error the gateway itself raises carries a JSON body with the same envelope as the [Maple API](/docs/reference/api#errors), beside the `code` and `message` of the OTLP status when the request was OTLP/JSON:
 
 ```json
 {
