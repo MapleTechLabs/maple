@@ -359,6 +359,8 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 	const { model } = ctx
 	const document = documentOf(ctx.queries)
 	const connection = document?.connection ?? null
+	const isDomainInUse =
+		model.removingDomain !== null && (connection?.domains ?? []).includes(model.removingDomain)
 	return [
 		AddDomainDialog(ctx, h),
 		ConfirmDialog(h, {
@@ -366,8 +368,11 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			open: model.isRemoveDomainOpen,
 			onClose: Msg.ClosedRemoveDomain(),
 			title: `Remove ${model.removingDomain ?? "domain"}?`,
-			description: "Members on this domain can no longer sign in through your identity provider.",
+			description: isDomainInUse
+				? "Your identity provider uses this domain. Edit the provider and take it off there first."
+				: "Your identity provider doesn't use this domain, so nobody's sign-in changes.",
 			confirmLabel: "Remove domain",
+			isConfirmDisabled: isDomainInUse,
 			isPending: model.pending === "removeDomain",
 			onConfirm: Msg.ClickedConfirmRemoveDomain(),
 		}),
