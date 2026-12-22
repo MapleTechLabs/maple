@@ -3,6 +3,7 @@
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { CopyButton, CopyButtonEvents } from "@maple/views/kit/CopyButton"
+import { Tabs, TabsEvents } from "@maple/views/kit/Tabs"
 
 import type { SignalPresence } from "@maple/views/data/signal-presence"
 
@@ -180,7 +181,18 @@ describe("setting up by hand", () => {
 						.toExist()
 						.childEmit(CopyButton, "install:npm", CopyButtonEvents.Copied())
 						.expectExact(track("onboarding_snippet_copied", { snippet: "install" }))
-						.resolve(TrackConnectEvent, QuickStartMessage.Completed()),
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+						// Folding is not a pick, and the picked tab is still there when it opens again.
+						.childEmit(Tabs, "setup-tabs", TabsEvents.Selected({ value: "instrument" }))
+						.expectExact(track("onboarding_setup_tab_picked", { tab: "instrument" }))
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+						.click(HtmlLocator.role("button", { name: "Add it by hand instead" }))
+						.expectExact()
+						.click(HtmlLocator.role("button", { name: "Add it by hand instead" }))
+						.expectExact(track("onboarding_setup_tab_picked", { tab: "instrument" }))
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+						.expect(HtmlLocator.role("tab", { name: "Instrument" }))
+						.toHaveAttribute("aria-selected", "true"),
 				),
 			),
 		).resolves.toBeUndefined())
