@@ -9,6 +9,8 @@ import { alertIncidentCauseLabel, anomalyDirection, type ServiceHealthCause } fr
 
 /** The alert-incident fields service health reads (`rowToAlertIncidentDocument`). */
 export const HealthIncident = Schema.Struct({
+	/** The incident's own id, for a link to it. */
+	id: Schema.optionalKey(Schema.String),
 	ruleId: Schema.String,
 	/** The rule's name when the incident opened, so the overview strip can say what fires. */
 	ruleName: Schema.String,

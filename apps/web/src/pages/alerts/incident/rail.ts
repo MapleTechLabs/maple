@@ -116,6 +116,34 @@ const incidentServices = (
 	return rule?.serviceNames ?? []
 }
 
+const incidentEnvironments = (
+	rule: AlertRuleDocument | null,
+	incident: AlertIncidentDocument,
+): ReadonlyArray<string> =>
+	incident.labels?.environment === undefined ? (rule?.environments ?? []) : [incident.labels.environment]
+
+/**
+ * The spans the rule measured. A signal reads entry spans, and most services never own a trace's root,
+ * so the list is per span. A latency incident opens on the spans over its threshold, slowest first.
+ */
+export const evidenceSearch = (rule: AlertRuleDocument | null, incident: AlertIncidentDocument) => {
+	const services = incidentServices(rule, incident)
+	const environments = incidentEnvironments(rule, incident)
+	const isSlow =
+		(incident.signalType === "p95_latency" || incident.signalType === "p99_latency") &&
+		(incident.comparator === "gt" || incident.comparator === "gte")
+	return {
+		...(services.length > 0 && { services: [...services], rootOnly: false }),
+		...(environments.length > 0 && { deploymentEnvs: [...environments] }),
+		...(incident.signalType === "error_rate" && { hasError: true }),
+		...(isSlow && {
+			minDurationMs: incident.threshold,
+			sortBy: "durationMs" as const,
+			sortDir: "desc" as const,
+		}),
+	}
+}
+
 const EvidenceSection = <M>(
 	h: Html.H<M>,
 	rule: AlertRuleDocument | null,
@@ -127,8 +155,10 @@ const EvidenceSection = <M>(
 		startTime: formatWarehouseDateTime(window.start),
 		endTime: formatWarehouseDateTime(window.end),
 	}
-	const scope = services.length > 0 ? Arr.join(services, ", ") : "all services"
-	const servicesSearch = services.length > 0 ? [...services] : undefined
+	const environments = incidentEnvironments(rule, incident)
+	const named = services.length > 0 ? Arr.join(services, ", ") : "all services"
+	const scope = environments.length > 0 ? `${named} in ${Arr.join(environments, ", ")}` : named
+	const tracesSearch = evidenceSearch(rule, incident)
 	const isErrorRate = incident.signalType === "error_rate"
 	return RailSection(h, "Evidence", null, [
 		h.ul.class("space-y-3 text-sm").children(
@@ -137,7 +167,7 @@ const EvidenceSection = <M>(
 					h,
 					"The error issue behind this alert",
 					TextLink(h, {
-						href: hrefOf(AppRoute.ErrorIssue({ issueId: incident.errorIssueId, search: {} })),
+						href: hrefOf(AppRoute.ErrorIssue({ issueId: incident.errorIssueId, search: range })),
 						tone: "inherit",
 					}).children("Linked error issue"),
 				),
@@ -145,15 +175,7 @@ const EvidenceSection = <M>(
 				h,
 				`${scope}, incident window`,
 				TextLink(h, {
-					href: hrefOf(
-						AppRoute.Traces({
-							search: {
-								services: servicesSearch,
-								hasError: isErrorRate ? true : undefined,
-								...range,
-							},
-						}),
-					),
+					href: hrefOf(AppRoute.Traces({ search: { ...tracesSearch, ...range } })),
 					tone: "inherit",
 				}).children(isErrorRate ? "Error traces" : "Traces"),
 			),
@@ -161,7 +183,15 @@ const EvidenceSection = <M>(
 				h,
 				`${scope}, incident window`,
 				TextLink(h, {
-					href: hrefOf(AppRoute.Logs({ search: { services: servicesSearch, ...range } })),
+					href: hrefOf(
+						AppRoute.Logs({
+							search: {
+								services: tracesSearch.services,
+								deploymentEnvs: tracesSearch.deploymentEnvs,
+								...range,
+							},
+						}),
+					),
 					tone: "inherit",
 				}).children("Logs"),
 			),

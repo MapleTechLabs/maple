@@ -145,8 +145,8 @@ const valueOrEmpty = <M>(h: Html.H<M>, value: string, content: () => View.Conten
 	value === "" ? emptyMark(h) : content()
 
 // The trace link is stretched over its row, so a click anywhere opens the trace; the user
-// link sits above it.
-const STRETCHED_LINK = "after:absolute after:inset-0 after:content-['']"
+// link sits above it. A badge is positioned, which would hold the stretch to the badge itself.
+const STRETCHED_LINK = "static after:absolute after:inset-0 after:content-['']"
 const ABOVE_STRETCHED = "relative z-10"
 
 const occurrenceRow = <M>(
@@ -235,12 +235,13 @@ const occurrenceRow = <M>(
 			TableCell(h, "text-right").children(
 				Option.match(span, {
 					onNone: (): View.Content<M> => emptyMark(h),
-					onSome: ({ traceId }): View.Content<M> =>
+					onSome: ({ traceId, spanId }): View.Content<M> =>
 						BadgeLink(h, {
 							href: hrefOf(
 								AppRoute.Trace({
 									traceId,
-									search: { t: trace.timestamp },
+									// The span that failed, so the trace opens on it.
+									search: { spanId, t: trace.timestamp },
 								}),
 							),
 							variant: "trace",

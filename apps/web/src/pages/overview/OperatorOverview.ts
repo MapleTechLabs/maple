@@ -469,6 +469,7 @@ const incidentsData = (
 	if (live._tag === "Unavailable") return AsyncData.Failure({ error: "Unavailable" })
 	return AsyncData.Success({
 		data: Arr.map(rowsToAlertIncidentDocuments(live.rows), (incident) => ({
+			id: incident.id,
 			ruleId: incident.ruleId,
 			ruleName: incident.ruleName,
 			status: incident.status,
