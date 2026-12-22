@@ -41,7 +41,7 @@ const VERSION = {
 	createdBy: "user_ada",
 }
 
-const VERSIONS = { rows: [VERSION], listedAtMs: VIEW_NOW }
+const VERSIONS = { rows: [VERSION], hasMore: false, listedAtMs: VIEW_NOW }
 
 const failedWrite = ViewMessage.CompletedWrite({ result: Result.fail("Conflict") })
 

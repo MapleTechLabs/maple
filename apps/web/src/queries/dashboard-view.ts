@@ -198,7 +198,12 @@ export class ReadDashboardShares extends Query.Service<ReadDashboardShares>()("m
 
 /** The board's versions, newest first; `generation` reads them again when the panel reopens. */
 /** A board's versions, and when the list was read: a row saved after page load never reads as future. */
-export const VersionList = Schema.Struct({ rows: Schema.Array(VersionRow), listedAtMs: Schema.Number })
+export const VersionList = Schema.Struct({
+	rows: Schema.Array(VersionRow),
+	/** Older versions exist past the page read. */
+	hasMore: Schema.Boolean,
+	listedAtMs: Schema.Number,
+})
 export type VersionList = typeof VersionList.Type
 
 export class ReadDashboardVersions extends Query.Service<ReadDashboardVersions>()(
@@ -230,7 +235,7 @@ export class ReadDashboardVersions extends Query.Service<ReadDashboardVersions>(
 							createdAt: version.createdAt,
 							createdBy: version.createdBy,
 						}))
-						return { rows, listedAtMs: yield* Clock.currentTimeMillis }
+						return { rows, hasMore: page.has_more, listedAtMs: yield* Clock.currentTimeMillis }
 					}).pipe(Effect.mapError(toLoadFailure)),
 		),
 	)

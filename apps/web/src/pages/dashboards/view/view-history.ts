@@ -141,7 +141,7 @@ const List = (h: H, versions: ReadonlyArray<VersionRow>, previewedId: string | n
 export type VersionsState =
 	| Readonly<{ _tag: "Loading" }>
 	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
-	| Readonly<{ _tag: "Ready"; versions: ReadonlyArray<VersionRow> }>
+	| Readonly<{ _tag: "Ready"; versions: ReadonlyArray<VersionRow>; hasMore: boolean }>
 
 export const HistoryPanel = (h: H, versions: VersionsState, previewedId: string | null, clock: Clock) =>
 	VStack(h, { className: "h-full" }).children(
@@ -149,7 +149,10 @@ export const HistoryPanel = (h: H, versions: VersionsState, previewedId: string 
 			Icon(h, "HistoryIcon", { className: "size-4" }),
 			SectionHeading(h, {
 				title: "History",
-				count: String(versions._tag === "Ready" ? versions.versions.length : 0),
+				count:
+					versions._tag === "Ready"
+						? `${versions.versions.length}${versions.hasMore ? "+" : ""}`
+						: "0",
 			}),
 			IconButton(
 				h,

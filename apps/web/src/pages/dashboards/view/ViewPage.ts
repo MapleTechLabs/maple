@@ -233,7 +233,11 @@ const ExpandedWidgetDialog = (h: H, frame: Frame, document: DashboardDocument) =
 const versionsStateOf = (queries: Queries): VersionsState =>
 	AsyncResult.matchWithError(queries.versions, {
 		onInitial: (): VersionsState => ({ _tag: "Loading" }),
-		onSuccess: ({ value }): VersionsState => ({ _tag: "Ready", versions: value.rows }),
+		onSuccess: ({ value }): VersionsState => ({
+			_tag: "Ready",
+			versions: value.rows,
+			hasMore: value.hasMore,
+		}),
 		onError: (failure): VersionsState => ({ _tag: "Failed", failure }),
 		onDefect: (): VersionsState => ({ _tag: "Loading" }),
 	})
