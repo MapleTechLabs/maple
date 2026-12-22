@@ -353,6 +353,11 @@ const interpretCheck = (
 		}
 		// AWS itself, not the setup: the source keeps its last report, and goes stale if it lasts.
 		case "throttled":
+			// Asking too often says nothing about a role that has already verified.
+			return {
+				changes: row.verifiedAt === null ? { ...base, lastCheckError: error.message } : base,
+				outcome: null,
+			}
 		case "upstream":
 			return { changes: { ...base, lastCheckError: error.message }, outcome: null }
 	}
