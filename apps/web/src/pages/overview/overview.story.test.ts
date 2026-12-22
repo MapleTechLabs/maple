@@ -551,6 +551,61 @@ describe("overview reads", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("writes no layout before the stored one is read", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["web", "cost"] } as const
+					const home = { layout, visits: [] }
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT }).pipe(waiting)
+					s.send(OverviewMessage.ToggledSuggestions()).expectNone()
+					s.send(OverviewMessage.RestoredSuggestions()).expectNone()
+					s.loaded("home", { key: homeKey("org_story", "user_fixture"), state: home }).pipe(waiting)
+					s.send(OverviewMessage.ToggledSuggestions()).expectExact(SaveLayout, TrackOverview)
+					expect(pendingArgs(s, SaveLayout.key)).toMatchObject({
+						layout: { ...layout, suggestions: false },
+					})
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked, waiting)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a reset waits for the probes the saved layout skipped", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["services", "telemetry"], suggestions: false } as const
+					const home = { layout, visits: [], shown: ["services"] } as const
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key: homeKey("org_story", "user_fixture"), state: home })
+					s.loaded("presence", PRESENT).pipe(waiting, tracked)
+					assert.isFalse(isReading(s, "costSources"))
+					s.send(OverviewMessage.RestoredDefaults())
+						.pipe(waiting)
+						.expectExact(SaveLayout, TrackOverview, ExpireUndo)
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						.pipe(tracked)
+						.keepPending(ExpireUndo)
+					expect(s.model.home.shown).toEqual([])
+					s.loaded("costSources", LAB_SOURCES.synced).loaded("github", GITHUB).pipe(waiting)
+					s.send(OverviewMessage.RankedCards()).expectExact(ExpireUndo, SaveShown)
+					s.resolve(SaveShown, Component.noop)
+					expect(s.model.home.shown).toEqual(["cost", "infra", "reviews", "services"])
+					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 })).pipe(waiting)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("the log volume carries the pinned namespace", () =>
 		expect(
 			story(

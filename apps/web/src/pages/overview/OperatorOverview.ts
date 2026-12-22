@@ -863,7 +863,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				? $.model
 				: $.evolve({ home: { ...$.model.home, ...idleDrag } }),
 		RestoredDefaults: ($) => {
-			const { key, state, isArranged, isProbed, suggested } = homeOf($)
+			const { key, state, isArranged, isWhole, suggested } = homeOf($)
 			// Over the suggested cards a reset would only drop an order kept for when access returns.
 			if (key === null || !isArranged) return $.model
 			const { dismissed, suggestions } = state.layout
@@ -872,7 +872,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
 					// Asked for, so this one time the ranking on screen is today's, once it is whole.
-					shown: isProbed ? suggested : null,
+					shown: isWhole ? suggested : [],
 					removed: { id: null, index: 0, previous: state.layout, shown: $.model.home.shown },
 					undoVersion,
 					announcement: "Back to the suggested layout",
@@ -883,16 +883,17 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				.run(ExpireUndo.make({ version: undoVersion }))
 		},
 		RestoredSuggestions: ($) => {
-			const { key, state } = homeOf($)
-			if (key === null) return $.model
+			const { key, ready, state } = homeOf($)
+			if (key === null || !ready) return $.model
 			const layout = { ...state.layout, dismissed: [] }
 			return $.evolve({ home: stored($.model.home, key, layout, { snoozed: false }) })
 				.run(SaveLayout.make({ key, layout }))
 				.run(trackSuggestion({ action: "restored" }))
 		},
 		ToggledSuggestions: ($) => {
-			const { key, state } = homeOf($)
-			if (key === null) return $.model
+			const { key, ready, state } = homeOf($)
+			// The menu shows before the stored layout is read, and a write now would replace it.
+			if (key === null || !ready) return $.model
 			const layout = { ...state.layout, suggestions: !state.layout.suggestions }
 			return $.evolve({ home: stored($.model.home, key, layout, { preview: null }) })
 				.run(SaveLayout.make({ key, layout }))
@@ -979,7 +980,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			if (key === null) return $.model
 			const isAutomatic = state.layout.order === null
 			const next =
-				isAutomatic && $.model.home.shown === null
+				isAutomatic && ($.model.home.shown ?? []).length === 0
 					? $.evolve({ home: { ...$.model.home, shown: order } })
 					: $
 			// While the setup card waits, what a next visit shows depends on it, so none is kept.

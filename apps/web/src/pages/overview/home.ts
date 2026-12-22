@@ -48,7 +48,10 @@ export const HomeModel = Schema.Struct({
 	returned: Schema.NullOr(Idea),
 	/** Counts removals, so an older Undo timer cannot expire a newer one. */
 	undoVersion: Schema.Number,
-	/** The suggested cards this visit settled on, so a late probe never reorders what is on screen. */
+	/**
+	 * The suggested cards this visit settled on, so a late probe never reorders what is on screen.
+	 * Empty after a reset that still waits for its ranking: the last visit's cards are not it.
+	 */
 	shown: Schema.NullOr(Schema.Array(SectionId)),
 	explaining: Schema.Boolean,
 	snoozed: Schema.Boolean,
@@ -199,6 +202,11 @@ const computeHome = (s: Inputs) => {
 		hasAnswered(q.costSources, workspaceArgs(s, "cost") !== undefined) &&
 		hasAnswered(q.github, workspaceArgs(s, "reviews") !== undefined) &&
 		infra !== null
+	// A saved layout can skip a hidden card's probe, which leaves that card out of the ranking.
+	const isWhole =
+		isProbed &&
+		(!canReadWorkspace(context) ||
+			!(AsyncResult.isInitial(q.costSources) || AsyncResult.isInitial(q.github)))
 	// A first visit has no cards to open on, so it holds until the probes that rank them answered;
 	// cards drawn sooner jump as Cost, Reviews or Web land ahead of them.
 	const isRanked = isPicked || isProbed || Arr.some(state.shown ?? [], (id) => allowed.includes(id))
@@ -216,6 +224,8 @@ const computeHome = (s: Inputs) => {
 		ready,
 		isRanked,
 		isProbed,
+		/** Every probe the suggested cards are ranked by has answered, none was skipped. */
+		isWhole,
 		/** The ranking as the probes stand now, whatever is on screen. */
 		suggested: suggestedSections(state, available),
 		key,
@@ -276,7 +286,7 @@ export const isSettled = (s: Inputs) =>
 /** Every probe answered without a failure: a ranking worth opening the next visit on. */
 export const isSuggestionSound = (s: Inputs) =>
 	isSettled(s) &&
-	homeOf(s).isProbed &&
+	homeOf(s).isWhole &&
 	s.props.context.infra?.isConfirmed !== false &&
 	!AsyncResult.isFailure(s.queries.presence) &&
 	!AsyncResult.isFailure(s.queries.costSources) &&
