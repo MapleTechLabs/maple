@@ -183,6 +183,11 @@ describe("alert flow canvas editor", () => {
 					const s = yield* given({ ...editing(), destinations: undefined })
 					s.keepPending("destinations").click(card("tell_payments"))
 					s.expect(text("A deleted destination")).toBeAbsent()
+					s.expect(button("Remove Loading…")).toExist()
+					// A sync that gave up says so instead of loading for good.
+					s.loaded("destinations", { _tag: "Unavailable" })
+					s.expect(button("Remove Unknown destination")).toExist()
+					s.expect(text("Couldn't load destinations. Reload the page")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

@@ -50,7 +50,8 @@ describe("listPageIncidents", () => {
 	it.effect("keeps an open incident that is older than the latest page", () =>
 		Effect.gen(function* () {
 			const latest = [incident(3, { resolved_at: incident(3).started_at }), incident(2)]
-			const open = [incident(2), incident(1)]
+			// Rows shift between the pages of the open list: 2 comes again, and 1 out of order.
+			const open = [incident(1), incident(2), incident(2)]
 			const http = HttpClient.make((request) =>
 				Effect.succeed(
 					HttpClientResponse.fromWeb(

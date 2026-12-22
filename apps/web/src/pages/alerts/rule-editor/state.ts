@@ -185,6 +185,11 @@ export const applyDefaultDestination = (model: Model, inputs: EditorInputs): Mod
 		isDefaultDestinationApplied: true,
 		autoDestinationId: isApplied ? fallback : null,
 		form: isApplied ? { ...form, destinationIds: [fallback] } : form,
+		// Part of the form as it opened: removing it is an edit, and picking it again is none.
+		mountedForm:
+			isApplied && model.mountedForm !== null
+				? { ...model.mountedForm, destinationIds: [fallback] }
+				: model.mountedForm,
 	}
 }
 
@@ -312,16 +317,9 @@ export const isEvaluationChanged = (model: Pick<Model, "savedForm" | "form">): b
 	model.form !== null &&
 	previewIdentityKey(model.savedForm) !== previewIdentityKey(model.form)
 
-/** The form as nobody has touched it: the saved rule, or a new draft with its pre-selected destination. */
-const untouchedForm = (model: Model): RuleForm | null =>
-	model.savedForm ??
-	(model.mountedForm === null || model.autoDestinationId === null
-		? model.mountedForm
-		: { ...model.mountedForm, destinationIds: [model.autoDestinationId] })
-
 /** Leaving would lose edits. A save keeps this down until the page is gone. */
 export const isHoldingEdits = (model: Model): boolean => {
-	const untouched = untouchedForm(model)
+	const untouched = model.savedForm ?? model.mountedForm
 	return (
 		!model.isSaving &&
 		untouched !== null &&

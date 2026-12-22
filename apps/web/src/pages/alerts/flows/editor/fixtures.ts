@@ -23,7 +23,7 @@ import {
 } from "../../model/flows/test-fixtures"
 import { appRequestsLayer } from "../../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../../context"
-import { AlertDestinationRows } from "../../../../queries/alerts"
+import { AlertDestinationLiveRows } from "../../../../queries/alerts"
 import { ListAlertFlowRuns, ListStatusPageTargets, RetrieveAlertFlow } from "../../../../queries/alert-flows"
 import { AlertRuleRows } from "../../../../queries/overview"
 import { ListEscalationChains } from "../../../../queries/rule-editor"
@@ -72,8 +72,10 @@ const fixtureData = (answers: FlowAnswers) =>
 				? Stream.never
 				: Stream.make({ _tag: "Rows" as const, rows: answers.rules }),
 		),
-		AlertDestinationRows.toLayer(() =>
-			answers.destinations === undefined ? Stream.never : Stream.make(answers.destinations),
+		AlertDestinationLiveRows.toLayer(() =>
+			answers.destinations === undefined
+				? Stream.never
+				: Stream.make({ _tag: "Rows" as const, rows: answers.destinations }),
 		),
 		ListEscalationChains.toLayer(() => read(answers.chains)),
 		ListStatusPageTargets.toLayer(() => read(answers.statusPages)),

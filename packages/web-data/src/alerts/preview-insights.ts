@@ -196,6 +196,16 @@ export function diffRuleForms(saved: RuleFormState, draft: RuleFormState): RuleF
 	const critical = (params: typeof a) => params.thresholds?.[1]
 	const list = (values: readonly string[] | null | undefined) =>
 		values == null || values.length === 0 ? "all" : Arr.join(values, ", ")
+	// By value: a service may be called "none", or hold the ", " the display joins on.
+	const sameList = (
+		before: readonly string[] | null | undefined,
+		after: readonly string[] | null | undefined,
+	) => sameJson(before ?? [], after ?? [])
+	const sameIds = (before: readonly string[] | undefined, after: readonly string[] | undefined) =>
+		sameJson([...(before ?? [])].sort(), [...(after ?? [])].sort())
+	// `destination_ids` is every tier's, so with two tiers the warning tier's own are compared too.
+	const warningIds = (params: typeof a) =>
+		critical(params) === undefined ? undefined : params.thresholds?.[0]?.destination_ids
 	const excluded = (values: readonly string[] | undefined) =>
 		values === undefined || values.length === 0 ? "none" : Arr.join(values, ", ")
 	const query = (form: RuleFormState) =>
@@ -225,31 +235,31 @@ export function diffRuleForms(saved: RuleFormState, draft: RuleFormState): RuleF
 			field: "Services",
 			before: list(a.service_names),
 			after: list(b.service_names),
-			same: list(a.service_names) === list(b.service_names),
+			same: sameList(a.service_names, b.service_names),
 		},
 		{
 			field: "Excluded services",
 			before: excluded(a.exclude_service_names),
 			after: excluded(b.exclude_service_names),
-			same: excluded(a.exclude_service_names) === excluded(b.exclude_service_names),
+			same: sameList(a.exclude_service_names, b.exclude_service_names),
 		},
 		{
 			field: "Environments",
 			before: list(a.environments),
 			after: list(b.environments),
-			same: list(a.environments) === list(b.environments),
+			same: sameList(a.environments, b.environments),
 		},
 		{
 			field: "Signals",
 			before: list(a.anomaly_signals),
 			after: list(b.anomaly_signals),
-			same: list(a.anomaly_signals) === list(b.anomaly_signals),
+			same: sameList(a.anomaly_signals, b.anomaly_signals),
 		},
 		{
 			field: "Split by",
 			before: list(a.group_by),
 			after: list(b.group_by),
-			same: list(a.group_by) === list(b.group_by),
+			same: sameList(a.group_by, b.group_by),
 		},
 		{
 			field: "Condition",
@@ -353,17 +363,22 @@ export function diffRuleForms(saved: RuleFormState, draft: RuleFormState): RuleF
 			field: "Destinations",
 			before: String(a.destination_ids?.length ?? 0),
 			after: String(b.destination_ids?.length ?? 0),
+			same: sameIds(a.destination_ids, b.destination_ids),
+		},
+		{
+			field: "Warning destinations",
+			before: String(warningIds(a)?.length ?? 0),
+			after: String(warningIds(b)?.length ?? 0),
 			same:
-				Arr.join([...(a.destination_ids ?? [])].sort(), ",") ===
-				Arr.join([...(b.destination_ids ?? [])].sort(), ","),
+				warningIds(a) === undefined ||
+				warningIds(b) === undefined ||
+				sameIds(warningIds(a), warningIds(b)),
 		},
 		{
 			field: "Critical destinations",
 			before: String(critical(a)?.destination_ids.length ?? 0),
 			after: String(critical(b)?.destination_ids.length ?? 0),
-			same:
-				Arr.join([...(critical(a)?.destination_ids ?? [])].sort(), ",") ===
-				Arr.join([...(critical(b)?.destination_ids ?? [])].sort(), ","),
+			same: sameIds(critical(a)?.destination_ids, critical(b)?.destination_ids),
 		},
 		{
 			field: "Escalation chain",

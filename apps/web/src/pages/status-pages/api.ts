@@ -10,12 +10,13 @@ import {
 	StatusPagePublicId,
 	type V2StatusPageComponentCreateParams,
 	type V2StatusPageCreateParams,
+	type V2StatusPageIncident,
 	type V2StatusPageIncidentCreateParams,
 	type V2StatusPageIncidentPostUpdateParams,
 	type V2StatusPageIncidentUpdateParams,
 	type V2StatusPageUpdateParams,
 } from "@maple/domain/http/v2"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { readAllPages as readAll } from "../../platform/read-all-pages"
@@ -105,6 +106,11 @@ export const retrievePage = (id: StatusPageId) =>
 export const listComponents = (id: StatusPageId) =>
 	listPageComponents(id).pipe(Effect.mapError(toLoadFailure))
 
+const newestFirst = Order.mapInput(
+	Order.flip(Order.String),
+	(incident: V2StatusPageIncident) => incident.started_at,
+)
+
 /** The page's incidents and maintenance, newest first: the latest of any state, and every older open one. */
 export const listPageIncidents = (id: StatusPageId) =>
 	Effect.gen(function* () {
@@ -118,7 +124,11 @@ export const listPageIncidents = (id: StatusPageId) =>
 			],
 			{ concurrency: "unbounded" },
 		)
-		return Arr.unionWith(latest.data, open, (a, b) => a.id === b.id)
+		// Rows can shift between the reads, so a row may come twice or out of order.
+		return Arr.sort(
+			Arr.dedupeWith([...latest.data, ...open], (a, b) => a.id === b.id),
+			newestFirst,
+		)
 	}).pipe(Effect.mapError(toLoadFailure))
 
 /** The snapshot a draft would publish, with its monitors' real history; writes nothing. */

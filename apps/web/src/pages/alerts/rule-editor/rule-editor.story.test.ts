@@ -195,6 +195,20 @@ describe("alert rule editor steps", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("removing a new rule's default destination is an edit, and picking it again is none", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(TEMPLATED)
+					expect(s.model.form?.destinationIds).toEqual([DESTINATION])
+					send(s, Msg.ClickedRemoveDestination({ tier: "warning", id: DESTINATION }))
+					expect(isHoldingEdits(s.model)).toBe(true)
+					pickExisting(s, "warning")
+					expect(isHoldingEdits(s.model)).toBe(false)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it.each([
 		["a new rule", TEMPLATED],
 		["a saved rule", EDITING],

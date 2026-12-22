@@ -268,6 +268,10 @@ export const nextChips = (
 	return chipsOf(isTypedEntry ? chips : selected)
 }
 
+/** What the box still shows: a pick empties it, while removing a chip leaves the typed text. */
+export const nextDraft = (draft: string, cause: SelectionCause): string =>
+	cause === "RemovedChip" || cause === "Cleared" ? draft : ""
+
 /** A fresh form: nothing picked, an hour, no reason yet. */
 export const SILENCE_ENTRY: SilenceDialogModel = {
 	chips: { services: NO_CHIPS.services, tags: NO_CHIPS.tags, environments: NO_CHIPS.environments },
@@ -290,7 +294,7 @@ export const silenceDialogImpl: Parameters<typeof SilenceDialogDef.make>[0] = {
 		ChangedChips: ($, { field, selected, cause }) =>
 			$.evolve({
 				chips: { ...$.model.chips, [field]: nextChips($.model, field, selected, cause) },
-				drafts: { ...$.model.drafts, [field]: "" },
+				drafts: { ...$.model.drafts, [field]: nextDraft($.model.drafts[field], cause) },
 			}),
 		TypedChip: ($, { field, value }) => $.evolve({ drafts: { ...$.model.drafts, [field]: value } }),
 		ClickedSave: ($) => {

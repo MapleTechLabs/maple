@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { nextChips, SILENCE_ENTRY, unaddedError } from "./SilenceDialog"
+import { nextChips, nextDraft, SILENCE_ENTRY, unaddedError } from "./SilenceDialog"
 
 /** "checkout" picked, "check" typed in the services field. */
 const typing = {
@@ -13,6 +13,11 @@ const WITHOUT_CHECKOUT = ["payments"]
 describe("silence dialog chips", () => {
 	it("picking the matching item from the list keeps it too", () => {
 		expect(nextChips(typing, "services", WITHOUT_CHECKOUT, "Picked")).toEqual(["checkout", "payments"])
+	})
+
+	it("keeps the typed text when a chip is removed, as the box does", () => {
+		expect(nextDraft("staging", "RemovedChip")).toBe("staging")
+		expect(nextDraft("staging", "Entered")).toBe("")
 	})
 
 	it("names the text a scope box still holds, which a save would leave out", () => {

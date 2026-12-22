@@ -59,6 +59,7 @@ export type FieldsView = Readonly<{
 	/** The rules sync gave up: the picker says so instead of loading for good. */
 	isRulesUnavailable: boolean
 	destinations: ReadonlyArray<AlertDestinationRow> | null
+	isDestinationsUnavailable: boolean
 	chains: ReadonlyArray<V2EscalationChain> | null
 	statusPages: ReadonlyArray<StatusPageTarget> | null
 	failedLists: ReadonlyArray<FailedList>
@@ -736,7 +737,12 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 				Arr.findFirst(refs, (ref) => ref.id === id),
 				(ref) => ref.name,
 			),
-			() => (v.destinations === null ? "Loading…" : "A deleted destination"),
+			() =>
+				v.isDestinationsUnavailable
+					? "Unknown destination"
+					: v.destinations === null
+						? "Loading…"
+						: "A deleted destination",
 		)
 	return [
 		Labelled(
@@ -766,7 +772,11 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 					{
 						id: fieldId(node.id, "destinations"),
 						value: "",
-						placeholder: v.destinations === null ? "Loading…" : "Add a destination…",
+						placeholder: v.isDestinationsUnavailable
+							? "Couldn't load destinations. Reload the page"
+							: v.destinations === null
+								? "Loading…"
+								: "Add a destination…",
 						optionIcon: (id) => DestinationLogo(h, v, id),
 						onChange: (raw) =>
 							Option.match(decodeDestination(raw), {

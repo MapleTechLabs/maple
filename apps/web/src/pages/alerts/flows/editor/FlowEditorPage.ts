@@ -3,7 +3,7 @@ import { Component } from "effect/ui"
 import { appRequestsLayer } from "../../../../app-requests"
 import { onIslandEvents, reportBlocking, reportBreadcrumbs, reportRails } from "../../../../chrome"
 import { CONTEXT_RAIL, NO_RAILS } from "../../../../outbox"
-import { AlertDestinationRows } from "../../../../queries/alerts"
+import { AlertDestinationLiveRows } from "../../../../queries/alerts"
 import { ListAlertFlowRuns, ListStatusPageTargets, RetrieveAlertFlow } from "../../../../queries/alert-flows"
 import { AlertRuleRows } from "../../../../queries/overview"
 import { ListEscalationChains } from "../../../../queries/rule-editor"
@@ -18,7 +18,7 @@ export const flowEditorDataLayers = [
 	RetrieveAlertFlow.layer,
 	ListAlertFlowRuns.layer,
 	AlertRuleRows.layer,
-	AlertDestinationRows.layer,
+	AlertDestinationLiveRows.layer,
 	ListEscalationChains.layer,
 	ListStatusPageTargets.layer,
 	ReadSessionGrants.layer,

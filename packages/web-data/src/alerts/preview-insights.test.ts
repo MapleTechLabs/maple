@@ -26,4 +26,9 @@ it("a rule whose only edit is its chain or its excluded services has changed", (
 	expect
 		.soft(changed({ escalation: { ...tier, escalationChainId: chainB } }, { ...saved, escalation: tier }))
 		.toEqual([["Critical escalation chain", "none", "one chain"]])
+	// a service may be called what the row says when there is none
+	expect.soft(changed({ excludeServiceNames: ["none"] })).toEqual([["Excluded services", "none", "none"]])
+	// a destination both tiers page, taken off the warning tier alone
+	const both: RuleFormState = { ...saved, destinationIds: [destination], escalation: tier }
+	expect.soft(changed({ destinationIds: [] }, both)).toEqual([["Warning destinations", "1", "0"]])
 })
