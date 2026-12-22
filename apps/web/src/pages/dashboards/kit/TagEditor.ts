@@ -33,6 +33,12 @@ export const typedTags = (value: string): ReadonlyArray<string> =>
 		(tag) => tag !== "",
 	)
 
+/** Each tag up to its limit, spaces before it aside, then the rest of it. */
+const TAG_WITH_EXCESS = new RegExp(`([^\\S\\n]*[^,\\n]{1,${MAX_TAG_LENGTH}})[^,\\n]*`, "g")
+
+/** The box stops each tag at its limit, so what it shows is what gets added. */
+export const cappedInput = (value: string): string => Str.replace(TAG_WITH_EXCESS, "$1")(value)
+
 const isSameTag = (a: string, b: string) => Str.toLowerCase(a) === Str.toLowerCase(b)
 
 /** `added` joins the tags already there, which keep their spelling: an import or the API may use capitals. */
@@ -92,7 +98,7 @@ type H = Html.H<TagEditorMessage>
 
 const update: Impl["update"] = {
 	ClosedDialog: ($) => $.emit(TagEditorEvents.Closed()),
-	ChangedTagInput: ($, { value }) => $.evolve({ input: value }),
+	ChangedTagInput: ($, { value }) => $.evolve({ input: cappedInput(value) }),
 	PressedTagInputKey: ($, { key }) => {
 		if (key === "Enter" || key === ",") return $.set(commitInput($.model))
 		const last = $.model.drafts[Num.decrement($.model.drafts.length)]
