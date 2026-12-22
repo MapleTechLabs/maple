@@ -145,7 +145,7 @@ const valueOrEmpty = <M>(h: Html.H<M>, value: string, content: () => View.Conten
 	value === "" ? emptyMark(h) : content()
 
 // The trace link is stretched over its row, so a click anywhere opens the trace; the user
-// link sits above it. A badge is positioned, which would hold the stretch to the badge itself.
+// link sits above it, no wider than the id. A badge is positioned, which would hold the stretch to the badge itself.
 const STRETCHED_LINK = "static after:absolute after:inset-0 after:content-['']"
 const ABOVE_STRETCHED = "relative z-10"
 
@@ -212,7 +212,7 @@ const occurrenceRow = <M>(
 								TextLink(h, {
 									href: options.userHref(trace.userId),
 									isMono: true,
-									className: cn(ABOVE_STRETCHED, "block min-w-0"),
+									className: cn(ABOVE_STRETCHED, "block w-fit max-w-full min-w-0"),
 								})
 									.attr("title", trace.userId)
 									.children(
