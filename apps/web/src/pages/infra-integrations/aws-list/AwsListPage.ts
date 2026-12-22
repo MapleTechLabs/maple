@@ -63,7 +63,9 @@ const Description = (h: H, status: V2AwsIntegration | null) => {
 			),
 		),
 		...(regions.length === 0 ? [] : [" · ", mono(Arr.join(regions, ", "))]),
-		" · metrics every minute",
+		...(Arr.some(status.connections, (connection) => connection.metric_stream !== null)
+			? [" · metrics every minute"]
+			: []),
 	)
 }
 
