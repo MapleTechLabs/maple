@@ -87,8 +87,10 @@ export function cloudflareIngestPhase(
 	if (live === 0 && !workersLive) {
 		// Every known zone is off by choice, so silence is what was asked for. A failed connection
 		// also switches zones off, and leaves its error on the ones still watched.
+		// `status.workers` is only the first account's.
 		const hasFailed =
 			status.workers?.lastError != null ||
+			Arr.some(status.accounts ?? [], (account) => account.workers?.lastError != null) ||
 			Arr.some(status.zones, (zone) => zone.watched !== false && zone.lastError != null)
 		if (stalled && zones.length === 0 && status.zones.length > 0 && !hasFailed) return { kind: "live" }
 		return stalled ? { kind: "stalled" } : { kind: "collecting" }
