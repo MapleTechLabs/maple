@@ -9,11 +9,11 @@ import { ChartRuntimeMessage, LoadChartRuntime, ResolveThemeColors } from "@mapl
 import { CostTotalsResponse } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
-import { Array as Arr, Effect, Option, type Scope, Predicate } from "effect"
+import { Array as Arr, Effect, Option, type Scope, Predicate, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state"
-import { LAB_SOURCES, labTotals } from "../../lab/cost-fixture"
+import { LAB_SOURCES, labTimeseries, labTotals } from "../../lab/cost-fixture"
 import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
 import { Navigate, RefreshInfraSurfaces, ShowToast } from "../../app-requests"
@@ -33,6 +33,7 @@ import {
 	SaveFacetsHint,
 	SaveLayout,
 	SaveSetupState,
+	SaveShown,
 	TrackOverview,
 } from "./messages"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
@@ -204,7 +205,6 @@ describe("overview reads", () => {
 					page.expect(preview).toExist()
 					const budgetLink = HtmlLocator.role("button", { name: /Preview budget alerts/ })
 					page.expect(budgetLink).toBeAbsent()
-					page.keepPending("spend")
 					// Closed, its link comes back to take the focus, ahead of the suggestion that would lead.
 					page.click(HtmlLocator.role("button", { name: "Close preview" }))
 					page.expect(mapLink).toExist()
@@ -260,7 +260,11 @@ describe("overview reads", () => {
 						key: "0:",
 						value: new CostTotalsResponse({ ...totals, currencies: ["EUR", "USD"] }),
 					})
-					const loadedNow = ["entry", "home", "costSources", "totals"]
+					page.loaded("spend", {
+						key: "0:provider",
+						value: labTimeseries({ days: 14, filters: undefined, limit: 3, groupBy: "provider" }),
+					})
+					const loadedNow = ["entry", "home", "costSources", "totals", "spend"]
 					for (const { name, args } of page.queryInfo)
 						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
@@ -284,13 +288,18 @@ describe("overview reads", () => {
 					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
 					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
 					page.loaded("home", { key, state: home })
+					// What is not set up is offered only once every probe has answered.
 					page.loaded("costSources", LAB_SOURCES.none)
+						.loaded("github", GITHUB)
+						.loaded("presence", PRESENT)
 					for (const { name, args } of page.queryInfo)
 						if (
 							args !== undefined &&
 							name !== "entry" &&
 							name !== "home" &&
-							name !== "costSources"
+							name !== "costSources" &&
+							name !== "github" &&
+							name !== "presence"
 						)
 							page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
@@ -303,6 +312,7 @@ describe("overview reads", () => {
 					page.expect(HtmlLocator.role("link", { name: /Connect a billing source/ })).toExist()
 					page.expect(button("Add Cloud cost")).toBeAbsent()
 					page.expect(button("Add Code reviews")).toBeAbsent()
+					page.resolve(TrackOverview, Component.noop)
 					page.click(button("Add Deployments")).keepPending("deployments")
 					page.expect(button("Reorder Deployments")).toExist()
 					page.expect(button("Add Deployments")).toBeAbsent()
@@ -329,9 +339,13 @@ describe("overview reads", () => {
 					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
 					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
 					page.loaded("home", { key, state: home })
+					page.loaded("costSources", LAB_SOURCES.none)
+						.loaded("github", GITHUB)
+						.loaded("presence", PRESENT)
+					page.resolve(TrackOverview, Component.noop)
+					const loadedNow = ["entry", "home", "costSources", "github", "presence"]
 					for (const { name, args } of page.queryInfo)
-						if (args !== undefined && name !== "entry" && name !== "home")
-							page.keepPending(name as never)
+						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
 					const button = (name: string) => HtmlLocator.role("button", { name })
 					page.childEmit(
@@ -443,6 +457,9 @@ describe("overview reads", () => {
 						.pipe(waiting)
 						.expectExact(ExpireUndo, SaveLayout, TrackOverview)
 					s.keepPending("web")
+						.keepPending("reviewStats")
+						.keepPending("reviews")
+						.keepPending("reviewSettings")
 					saved(sized)
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 					s.send(OverviewMessage.PickedCardView({ id: "cost", view: "provider" })).expectExact(
@@ -502,6 +519,115 @@ describe("overview reads", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("opens on the cards the last visit settled on, before any probe answers", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const home = { layout: AUTO, visits: [], shown: ["web", "errors"] } as const
+					const key = homeKey("org_story", "user_fixture")
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key, state: home }).pipe(waiting)
+					for (const name of ["web", "errors"]) assert.isTrue(isReading(s, name))
+					for (const name of ["totals", "reviews", "snapshot"]) assert.isFalse(isReading(s, name))
+					// The probes rank other cards first: those wait for the next visit, and nothing moves now.
+					s.loaded("costSources", LAB_SOURCES.synced)
+						.loaded("github", GITHUB)
+						.loaded("presence", PRESENT)
+						.pipe(waiting, tracked)
+					s.send(OverviewMessage.RankedCards()).expectExact(SaveShown)
+					expect(pendingArgs(s, SaveShown.key)).toEqual({
+						key,
+						shown: ["cost", "infra", "reviews", "services"],
+					})
+					s.resolve(SaveShown, Component.noop)
+					expect(s.model.home.shown).toEqual(["web", "errors"])
+					assert.isFalse(isReading(s, "totals"))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a return keeps the cards on screen when a failed probe left one out of the ranking", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const home = { layout: AUTO, visits: [], shown: ["cost", "services"] } as const
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key: homeKey("org_story", "user_fixture"), state: home })
+					s.loadFailed("costSources", failure).loaded("github", GITHUB)
+					s.loaded("presence", PRESENT).pipe(waiting, tracked)
+					s.send(OverviewMessage.Revived()).pipe(waiting)
+					// The ranking without Cost is not taken, so the stored one still decides the cards.
+					expect(s.model.home.shown).toBeNull()
+					s.resolve(RetryOverviewReads, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("writes no layout before the stored one is read", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["web", "cost"] } as const
+					const home = { layout, visits: [] }
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT }).pipe(waiting)
+					s.send(OverviewMessage.ToggledSuggestions()).expectNone()
+					s.send(OverviewMessage.RestoredSuggestions()).expectNone()
+					s.loaded("home", { key: homeKey("org_story", "user_fixture"), state: home }).pipe(waiting)
+					s.send(OverviewMessage.ToggledSuggestions()).expectExact(SaveLayout, TrackOverview)
+					expect(pendingArgs(s, SaveLayout.key)).toMatchObject({
+						layout: { ...layout, suggestions: false },
+					})
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked, waiting)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a reset waits for the probes the saved layout skipped", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["services", "telemetry"], suggestions: false } as const
+					const home = { layout, visits: [], shown: ["services"] } as const
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key: homeKey("org_story", "user_fixture"), state: home })
+					s.loaded("presence", PRESENT).pipe(waiting, tracked)
+					assert.isFalse(isReading(s, "costSources"))
+					s.send(OverviewMessage.RestoredDefaults())
+						.pipe(waiting)
+						.expectExact(SaveLayout, TrackOverview, ExpireUndo)
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+						.pipe(tracked)
+						.keepPending(ExpireUndo)
+					expect(s.model.home.shown).toEqual([])
+					s.loaded("costSources", LAB_SOURCES.synced).loaded("github", GITHUB).pipe(waiting)
+					s.send(OverviewMessage.RankedCards()).expectExact(ExpireUndo, SaveShown)
+					s.resolve(SaveShown, Component.noop)
+					expect(s.model.home.shown).toEqual(["cost", "infra", "reviews", "services"])
+					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 })).pipe(waiting)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("the log volume carries the pinned namespace", () =>
 		expect(
 			story(
@@ -552,6 +678,22 @@ describe("overview retries and reload", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("Reload asks for a failed environment list again", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* entered()
+					s.loadFailed("facets", failure)
+						.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
+						.pipe(waiting)
+					s.send(OverviewMessage.ClickedReload()).pipe(waiting)
+					expect(pendingArgs(s, RetryOverviewReads.key)).toEqual({ reads: [], facets: true })
+					s.resolve(RefreshOverview, Component.noop).resolve(RetryOverviewReads, Component.noop)
+					s.resolve(CompleteOverviewReloadSpin, OverviewMessage.CompletedReloadSpin({ version: 1 }))
+				}),
+			),
+		).resolves.toBeUndefined())
 })
 
 /** Entered in Clerk mode, its stored quick-start state read. */
@@ -575,6 +717,43 @@ it("overview setup checklist", async () => {
 				s.send(OverviewMessage.ClickedExploreTraces()).expectExact(SaveSetupState, Navigate)
 				s.resolve(SaveSetupState, OverviewMessage.CompletedSaveSetupState())
 				assert.strictEqual(navigationParams(s).get("services"), '["checkout-api"]')
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// dismissing the waiting card ranks the same cards anew, which keeps them for the next visit
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const home = { layout: AUTO, visits: [] }
+				const s = yield* Story.make(
+					OperatorOverviewNoDeps,
+					overviewFixtureProps("org_story", {}, { ...CLERK, home }),
+				)
+				const ranking = () => Arr.findFirst(s.subscriptions, Str.startsWith("ranked-cards:"))
+				s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+				s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+				s.loaded("quickStart", DEFAULT_QUICK_START_STATE)
+				s.loaded("home", { key: homeKey("org_story", "user_fixture"), state: home })
+				s.loaded("costSources", LAB_SOURCES.synced).loaded("github", GITHUB)
+				s.loaded("presence", ABSENT).pipe(tracked).loaded("setupServices", []).pipe(waiting)
+				const held = Option.getOrThrow(ranking())
+				expect(held).toContain("waiting:")
+				s.send(OverviewMessage.RankedCards()).expectNone()
+				// a reset while it waits drops the order an earlier visit kept
+				s.send(OverviewMessage.ResizedCard({ id: "services", size: "l" })).pipe(waiting)
+				s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked)
+				s.send(OverviewMessage.RestoredDefaults()).pipe(waiting)
+				expect(pendingArgs(s, SaveShown.key)).toMatchObject({ shown: [] })
+				s.resolve(SaveShown, Component.noop)
+				s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked)
+				s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
+				s.send(OverviewMessage.ClickedDismissSetup()).pipe(waiting)
+				s.resolve(SaveSetupState, OverviewMessage.CompletedSaveSetupState())
+				s.resolve(ShowToast, Component.noop)
+				expect(Option.getOrThrow(ranking())).toBe(Str.replace("waiting:", "settled:")(held))
+				s.send(OverviewMessage.RankedCards()).expectExact(SaveShown)
+				s.resolve(SaveShown, Component.noop)
 			}),
 		),
 	).resolves.toBeUndefined()

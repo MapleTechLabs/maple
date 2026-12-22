@@ -43,6 +43,8 @@ export type ErrorStateOptions<M> = Readonly<{
 	message?: string | undefined
 	/** `quiet`: one muted line (the title) under a page-level error that already explains it. */
 	variant?: "panel" | "row" | "inline" | "quiet" | undefined
+	/** `quiet` alone: the message follows the title in sight, cut off where the line ends. */
+	hasVisibleMessage?: boolean | undefined
 	/** Overrides the glyph `failureKind` derives from the failure. */
 	kind?: FailureKind | undefined
 	/** A sentence after the message, e.g. what the failure leaves untouched. */
@@ -271,8 +273,18 @@ export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 			title: message,
 		}).children(
 			h.p
-				.class("font-prose text-xs text-muted-foreground")
-				.children(heading, h.span.class("sr-only").children(`. ${message}`)),
+				.class(
+					cn(
+						"font-prose text-xs text-muted-foreground",
+						options.hasVisibleMessage === true && "truncate",
+					),
+				)
+				.children(
+					heading,
+					h.span
+						.class(options.hasVisibleMessage === true ? "" : "sr-only")
+						.children(`. ${message}`),
+				),
 			retryButtons(
 				"ghost",
 				"h-6 px-2 font-prose text-xs text-muted-foreground hover:text-foreground active:text-foreground sm:text-xs",

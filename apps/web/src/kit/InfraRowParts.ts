@@ -207,18 +207,3 @@ export const MeterRows = <M>(
 		.class(cn(vstackClass({ gap: "1" }), options.className))
 		.children(Arr.map(meters, (row) => MeterLine(h, row, options.hideLabels === true, figureSlot)))
 }
-
-/** One unlabelled meter with its figure as a caption under it ("1.9 / 2 cores"); no caption without one. */
-export const CaptionedMeter = <M>(h: Html.H<M>, fraction: number, caption: string | undefined) =>
-	h.div.class("space-y-1").children(
-		MeterRows(h, [{ label: "usage", fraction }], { hideLabels: true }),
-		caption !== undefined &&
-			caption !== "" &&
-			Typography(h, {
-				size: "2xs",
-				tone: "muted",
-				numeric: true,
-				truncate: true,
-				as: "div",
-			}).children(caption),
-	)

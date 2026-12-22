@@ -18,6 +18,7 @@ import {
 	main,
 	ms,
 	number,
+	picker,
 	status,
 	warning,
 	type Actions,
@@ -105,18 +106,20 @@ function services(data: Output<"service_map">, actions: Actions) {
 	if (data.edges.length === 0) return empty("No service dependencies in this window.")
 	const box = div()
 	const names = [...new Set(data.edges.flatMap((e) => [e.sourceService, e.targetService]))].sort()
-	const picker = el("select")
-	picker.setAttribute("aria-label", "Focus service")
-	for (const n of names) picker.append(el("option", "", n))
+	const service = picker(
+		"Focus service",
+		names.map((n) => ({ value: n, text: n })),
+		focus,
+	)
 	const graph = div("network scroll")
 	const title = heading("Service map", `${names.length} services · ${data.edges.length} connections`)
 	box.append(
-		line(title, picker),
+		line(title, service.root),
 		div("muted", data.timeRange.start + " – " + data.timeRange.end + " UTC"),
 		graph,
 	)
 	function focus(name: string) {
-		picker.value = name
+		service.show(name)
 		const from = div(),
 			to = div()
 		for (const e of data.edges) {
@@ -151,7 +154,6 @@ function services(data: Output<"service_map">, actions: Actions) {
 		if (to.childElementCount === 0) to.append(empty("No callees"))
 		graph.replaceChildren(from, label("→"), center, label("→"), to)
 	}
-	picker.onchange = () => focus(picker.value)
 	const calls = new Map<string, number>()
 	for (const { sourceService } of data.edges) calls.set(sourceService, (calls.get(sourceService) ?? 0) + 1)
 	focus(data.service ?? names.reduce((a, b) => ((calls.get(b) ?? 0) > (calls.get(a) ?? 0) ? b : a)))

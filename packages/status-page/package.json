@@ -20,6 +20,8 @@
 	},
 	"devDependencies": {
 		"@types/node": "catalog:tooling",
+		"@vitest/browser-playwright": "catalog:",
+		"playwright": "catalog:",
 		"typescript": "catalog:tooling",
 		"vitest": "catalog:"
 	}

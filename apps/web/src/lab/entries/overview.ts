@@ -34,6 +34,16 @@ const ITEMS = [
 	"never-sent",
 	"empty-never",
 	"loading",
+	"arriving",
+	"arriving-all",
+	"arriving-clear",
+	"arriving-quiet",
+	"arriving-telemetry",
+	"arriving-again",
+	"arriving-sparse",
+	"arriving-failed",
+	"arriving-setup",
+	"arriving-connected",
 ] as const
 
 const stateOf = (item: (typeof ITEMS)[number]) =>

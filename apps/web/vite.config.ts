@@ -110,36 +110,35 @@ const earlyBoot = (): Plugin => {
 	}
 }
 
-/** The two latin faces the first frame reads, fetched with the scripts instead of after they draw. */
+/** Fetch the text font beside the stylesheet that names it, so a cold load never reflows as it swaps in. */
 const fontPreload = (): Plugin => {
 	let base = "/"
 	return {
 		name: "maple-font-preload",
+		apply: "build",
 		configResolved: (config) => {
 			base = config.base
 		},
 		transformIndexHtml: {
 			order: "post",
 			handler(_html, context) {
-				// The dev server has no bundle, and serves the faces from disk.
-				if (context.bundle === undefined) return []
-				const files = Rec.values(context.bundle).map((output) => output.fileName)
-				return ["geist-latin-wght-normal-", "geist-mono-latin-wght-normal-"].map((face) => {
-					const file = files.find((name) => path.basename(name).startsWith(face))
-					if (file === undefined) return this.error(`No \`${face}\` font in the build`)
-					return {
+				const font = Rec.values(context.bundle ?? {}).find((output) =>
+					/geist-latin-wght-normal[^/]*\.woff2$/.test(output.fileName),
+				)
+				if (font === undefined) return this.error("No Geist Latin font in the bundle")
+				return [
+					{
 						tag: "link",
 						attrs: {
 							rel: "preload",
 							as: "font",
 							type: "font/woff2",
-							href: `${base}${file}`,
-							crossorigin: true,
+							href: `${base}${font.fileName}`,
+							crossorigin: "anonymous",
 						},
-						// After the module preloads, so the fonts never delay the scripts.
-						injectTo: "head" as const,
-					}
-				})
+						injectTo: "head",
+					},
+				]
 			},
 		},
 	}

@@ -17,6 +17,7 @@ import {
 	probeOf,
 	resolveInfraSurfaces,
 } from "../../data/infra-surfaces"
+import { RememberedBilling } from "../../kit/billing/remembered-billing"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
 import { LastApiTrace } from "../../platform/last-api-trace"
@@ -83,6 +84,8 @@ export const ShellState = Schema.Struct({
 	isInfraConfirmed: Schema.Boolean,
 	/** Each org's last settled surfaces, so the sidebar lays out once. */
 	rememberedSurfaces: Schema.Record(Schema.String, Schema.Array(NavSurface)),
+	/** The billing answer of each org with a banner or trial chip, drawn until the live one is in. */
+	rememberedBilling: Schema.Record(Schema.String, RememberedBilling),
 	dashboards: DashboardsData.schema,
 	/** Read only while an alerts page is open; `null` until then. */
 	alertsInboxCount: Schema.NullOr(Schema.Number),
@@ -127,6 +130,7 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	integrations: PENDING_INTEGRATIONS,
 	isInfraConfirmed: false,
 	rememberedSurfaces: flags.rememberedSurfaces ?? {},
+	rememberedBilling: flags.rememberedBilling ?? {},
 	dashboards: DashboardsData.Idle(),
 	alertsInboxCount: null,
 	onCall: OnCallData.Idle(),

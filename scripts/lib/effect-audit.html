@@ -31,7 +31,7 @@
 			}
 			button,
 			input,
-			select {
+			pick-list {
 				font: inherit;
 				color: inherit;
 				background: transparent;
@@ -41,7 +41,7 @@
 				min-width: 0;
 			}
 			button,
-			select {
+			pick-list {
 				cursor: pointer;
 			}
 			button:disabled {
@@ -281,11 +281,36 @@
 				color: var(--violet);
 				font-weight: 600;
 			}
-			select {
+			pick-list {
 				font-size: 12px;
 				margin: 3px 0;
 				padding: 5px 6px;
 				background: var(--paper);
+			}
+			#services {
+				position: fixed;
+				inset: auto;
+				margin: 0;
+				padding: 4px;
+				max-height: 280px;
+				overflow: auto;
+				color: var(--ink);
+				background: var(--paper);
+				border: 1px solid var(--line);
+				border-radius: 8px;
+				box-shadow: 0 6px 20px #0003;
+			}
+			#services [role="option"] {
+				padding: 5px 8px;
+				border-radius: 4px;
+				font-size: 13px;
+				cursor: pointer;
+			}
+			#services [data-active] {
+				background: var(--soft);
+			}
+			#services small {
+				display: block;
 			}
 			#rows {
 				display: grid;
@@ -637,10 +662,10 @@
 							<div class="tools">
 								<label
 									>Group by
-									<select id="grouping">
+									<pick-list id="grouping" aria-label="Group by">
 										<option value="domain">Domain</option>
 										<option value="workspace">Workspace</option>
-									</select>
+									</pick-list>
 								</label>
 								<button
 									id="expand"
@@ -692,7 +717,7 @@
 								placeholder="Search keys or paths…"
 								aria-label="Search keys or paths"
 							/>
-							<select id="area" aria-label="Filter by group"></select>
+							<pick-list id="area" aria-label="Filter by group"></pick-list>
 						</div>
 						<div class="index-row" id="sort">
 							<button data-field="name">Name</button>
@@ -728,13 +753,13 @@
 			</section>
 			<section id="nodes" aria-label="Connected services" hidden>
 				<div id="review-tools" class="tools">
-					<select id="lens" aria-label="Review mode">
+					<pick-list id="lens" aria-label="Review mode">
 						<option value="split">Split review</option>
 						<option value="cross">Cross-domain dependencies</option>
 						<option value="issues">Audit findings</option>
 						<option value="writes">Shared table writes</option>
 						<option value="all">All services</option>
-					</select>
+					</pick-list>
 					<div id="limits" class="tools">
 						<label
 							>At least
@@ -759,8 +784,8 @@
 							lines</label
 						>
 					</div>
-					<select id="from-domain" aria-label="Caller domain"></select>
-					<select id="to-domain" aria-label="Dependency domain" hidden></select>
+					<pick-list id="from-domain" aria-label="Caller domain"></pick-list>
+					<pick-list id="to-domain" aria-label="Dependency domain" hidden></pick-list>
 					<input
 						type="search"
 						id="node-search"
@@ -810,12 +835,12 @@
 					<div id="crumbs" aria-label="Current path"></div>
 					<label class="muted"
 						>Size by
-						<select id="measure">
+						<pick-list id="measure" aria-label="Size by">
 							<option value="files">Files</option>
 							<option value="keys">Effect keys</option>
 							<option value="reads">Service reads</option>
 							<option value="issues">Findings</option>
-						</select></label
+						</pick-list></label
 					>
 				</div>
 				<div id="atlas" role="group" aria-label="Area by folder or file"></div>
@@ -854,12 +879,15 @@
 						<input
 							type="search"
 							aria-label="Find a service"
-							list="services"
+							role="combobox"
+							aria-autocomplete="list"
+							aria-expanded="false"
+							aria-controls="services"
 							placeholder="Find a service…"
 							required
 							autocomplete="off"
 						/>
-						<datalist id="services"></datalist>
+						<div id="services" role="listbox" aria-label="Services" popover="manual"></div>
 						<button>Go</button>
 					</form>
 				</header>
@@ -879,7 +907,7 @@
 				</div>
 				<nav aria-label="Audit details">
 					<div class="tools" id="tabs"></div>
-					<select id="rule" aria-label="Finding category"></select>
+					<pick-list id="rule" aria-label="Finding category"></pick-list>
 				</nav>
 				<div id="rows" aria-live="polite"></div>
 				<footer id="pages"></footer>
@@ -887,6 +915,8 @@
 		</main>
 		<script type="application/json" id="report"><!--audit-data--></script>
 		<script type="module">
+			/* pick list */
+			/* suggestions */
 			/* graph queries */
 			const {
 				files,
@@ -933,9 +963,15 @@
 				names.set(s.name, names.has(s.name) ? null : s)
 			}
 			const edges = graphIndex.directLinkCount
-			for (const s of services.toSorted((a, b) => a.name.localeCompare(b.name))) {
-				$("services").append(new Option(s.file, names.get(s.name) ? s.name : s.id))
-			}
+			// A name that two services share is offered as its file#name.
+			suggest(
+				input,
+				$("services"),
+				services
+					.toSorted((a, b) => a.name.localeCompare(b.name))
+					.map((s) => ({ value: names.get(s.name) ? s.name : s.id, note: s.file })),
+				() => $("search").requestSubmit(),
+			)
 			$("graph-summary").textContent =
 				format(services.length) +
 				" keys · " +
@@ -1094,7 +1130,7 @@
 			}
 			new ResizeObserver(() => draw()).observe($("graph"))
 			$("back").onclick = () => visit(trail.pop(), undefined, false)
-			input.oninput = () => input.setCustomValidity("")
+			input.addEventListener("input", () => input.setCustomValidity(""))
 			$("search").onsubmit = (event) => {
 				event.preventDefault()
 				const term = input.value.trim()

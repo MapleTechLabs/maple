@@ -26,6 +26,124 @@ export function button(text: string, action: () => void, cls = "") {
 	b.onclick = action
 	return b
 }
+let pickers = 0
+/** The app's dropdown: a button and its listbox. The button keeps the focus while the list is open. */
+export function picker(
+	name: string,
+	choices: readonly { value: string; text: string }[],
+	onpick: (value: string) => void,
+) {
+	const id = `picker-${++pickers}`
+	const root = div("picker")
+	const list = div("choices")
+	list.id = id
+	list.hidden = true
+	list.setAttribute("role", "listbox")
+	list.setAttribute("aria-label", name)
+	let picked = 0
+	let active = 0
+	const toggle = button("", () => {
+		if (list.hidden === true) open()
+		else close()
+	})
+	const text = label("", "clip")
+	toggle.append(text, label("⌄", "muted"))
+	toggle.setAttribute("role", "combobox")
+	toggle.setAttribute("aria-label", name)
+	toggle.setAttribute("aria-haspopup", "listbox")
+	toggle.setAttribute("aria-expanded", "false")
+	toggle.setAttribute("aria-controls", id)
+	const options = choices.map((choice, i) => {
+		const option = div("choice", choice.text)
+		option.id = `${id}-${i}`
+		option.setAttribute("role", "option")
+		option.setAttribute("aria-selected", "false")
+		option.onpointermove = () => highlight(i)
+		option.onclick = () => pick(i)
+		return option
+	})
+	list.append(...options)
+	// A press in the list must not take focus from the button, because losing it closes the list.
+	list.onmousedown = (event) => event.preventDefault()
+	function highlight(i: number) {
+		options[active]?.classList.remove("active")
+		active = i
+		const option = required(options[i])
+		option.classList.add("active")
+		toggle.setAttribute("aria-activedescendant", option.id)
+	}
+	function move(i: number) {
+		highlight(Math.max(0, Math.min(options.length - 1, i)))
+		required(options[active]).scrollIntoView({ block: "nearest" })
+	}
+	function open() {
+		list.hidden = false
+		toggle.setAttribute("aria-expanded", "true")
+		toggle.focus()
+		// The host sizes the frame to the body, and the list can hang below it.
+		const bottom = list.getBoundingClientRect().bottom + window.scrollY
+		document.body.style.minHeight = Math.ceil(bottom + 8) + "px"
+		move(picked)
+	}
+	function close() {
+		list.hidden = true
+		toggle.setAttribute("aria-expanded", "false")
+		toggle.removeAttribute("aria-activedescendant")
+		document.body.style.minHeight = ""
+	}
+	function set(i: number) {
+		required(options[picked]).setAttribute("aria-selected", "false")
+		picked = i
+		required(options[i]).setAttribute("aria-selected", "true")
+		text.textContent = required(choices[i]).text
+	}
+	function pick(i: number) {
+		close()
+		if (i === picked) return
+		set(i)
+		onpick(required(choices[i]).value)
+	}
+	toggle.onblur = close
+	toggle.onkeydown = (event) => {
+		const { key } = event
+		if (event.ctrlKey || event.metaKey || event.altKey) return
+		if (list.hidden === true) {
+			// Enter and Space already click the button.
+			if (key !== "ArrowDown" && key !== "ArrowUp") return
+			open()
+		} else if (key === "ArrowDown") move(active + 1)
+		else if (key === "ArrowUp") move(active - 1)
+		else if (key === "Home") move(0)
+		else if (key === "End") move(options.length - 1)
+		else if (key === "Enter" || key === " ") pick(active)
+		else if (key === "Tab") {
+			// The highlighted choice is kept, and focus moves on.
+			pick(active)
+			return
+		} else if (key === "Escape") close()
+		else if (key.length === 1) {
+			// A letter goes to the next choice that starts with it.
+			const next = choices
+				.map((_, i) => (active + 1 + i) % choices.length)
+				.find((i) => required(choices[i]).text.toLowerCase().startsWith(key.toLowerCase()))
+			if (next !== undefined) move(next)
+		} else return
+		event.preventDefault()
+	}
+	set(0)
+	root.append(toggle, list)
+	return {
+		root,
+		get value() {
+			return required(choices[picked]).value
+		},
+		/** Shows a value without calling `onpick`. */
+		show(value: string) {
+			const i = choices.findIndex((choice) => choice.value === value)
+			if (i >= 0) set(i)
+		},
+	}
+}
 export function line(...children: (Node | string)[]) {
 	const row = div("line")
 	row.append(...children)

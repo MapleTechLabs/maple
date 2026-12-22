@@ -95,7 +95,12 @@ export const spansOf = (slots: ReadonlyArray<ReturnType<typeof slotOf>>, tier: k
 }
 const Visit = Schema.Struct({ day: Schema.Int, section: SectionId })
 type Visit = typeof Visit.Type
-export const HomeState = Schema.Struct({ layout: Layout, visits: Schema.Array(Visit) })
+export const HomeState = Schema.Struct({
+	layout: Layout,
+	visits: Schema.Array(Visit),
+	/** The suggested cards the last visit settled on: this visit opens on them, before any probe. */
+	shown: Schema.optionalKey(Schema.Array(SectionId)),
+})
 export type HomeState = typeof HomeState.Type
 
 export const homeKey = (orgId: string, userId: string) =>
@@ -143,6 +148,8 @@ export const recentVisits = (rows: readonly Visit[], nowMs: number) => {
 }
 const layoutJson = Schema.fromJsonString(Layout)
 const visitsJson = Schema.fromJsonString(Schema.Array(Visit))
+const shownJson = Schema.fromJsonString(Schema.Array(SectionId))
+const decodeShown = Schema.decodeUnknownOption(shownJson)
 const decodeLayout = Schema.decodeUnknownOption(layoutJson)
 const decodeVisits = Schema.decodeUnknownOption(visitsJson)
 const visitsAt = (key: string, nowMs: number) =>
@@ -159,7 +166,14 @@ export const recordVisit = (key: string, section: SectionId, nowMs: number) => {
 export const readHome = (key: string, nowMs: number): HomeState => ({
 	layout: Option.getOrElse(Option.flatMap(readLocalStorage(key), decodeLayout), () => AUTO),
 	visits: visitsAt(key, nowMs),
+	...Option.match(Option.flatMap(readLocalStorage(key + ".shown"), decodeShown), {
+		onNone: () => undefined,
+		onSome: (shown) => ({ shown }),
+	}),
 })
+/** Keeps the suggested cards for the next visit; a refused write only costs it the early start. */
+export const saveShown = (key: string, shown: readonly SectionId[]) =>
+	writeLocalStorage(key + ".shown", Schema.encodeSync(shownJson)(shown))
 export const saveLayout = (key: string, layout: Layout) => {
 	const encoded = Schema.encodeSync(layoutJson)(layout)
 	writeLocalStorage(key, encoded)
@@ -178,13 +192,18 @@ export const suggestedSections = (state: HomeState, available: readonly SectionI
 		),
 		4,
 	)
+/** The user's order, else the suggested cards already on screen or shown last visit, else a new ranking. */
 export const activeSections = (
 	state: HomeState,
 	available: readonly SectionId[],
 	allowed: readonly SectionId[],
 ) => {
-	const picked = Arr.dedupe(Arr.filter(state.layout.order ?? [], (id) => allowed.includes(id)))
-	return picked.length > 0 ? picked : suggestedSections(state, available)
+	const visible = (order: readonly SectionId[] | null | undefined) =>
+		Arr.dedupe(Arr.filter(order ?? [], (id) => allowed.includes(id)))
+	const picked = visible(state.layout.order)
+	if (picked.length > 0) return picked
+	const shown = visible(state.shown)
+	return shown.length > 0 ? shown : suggestedSections(state, available)
 }
 export const EditAction = Schema.Literals(["add", "remove", "earlier", "later"])
 export const editSections = (order: readonly SectionId[], id: SectionId, action: typeof EditAction.Type) => {
