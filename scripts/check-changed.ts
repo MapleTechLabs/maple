@@ -49,29 +49,36 @@ if (process.argv.includes("--fix") && formatted.length > 0) {
 	if (run.exitCode !== 0) process.exit(run.exitCode ?? 1)
 }
 
-// Lint and the root programs read these packages' types from `dist`, and without it lint sees `any`.
 const programs = programsOf(changed)
-if (programs.length > 0 || linted.length > 0) {
-	const run = Bun.spawnSync(
-		[
-			"bunx",
-			"turbo",
-			"run",
-			"build",
-			"--output-logs=errors-only",
-			"--filter=@maple-dev/effect-sdk",
-			"--filter=@maple-dev/alchemy",
-			"--filter=@maple-dev/browser",
-		],
-		{ cwd: root, stdout: "pipe", stderr: "pipe" },
-	)
-	if (run.exitCode !== 0) {
-		console.log(`FAIL build\n${run.stdout.toString()}${run.stderr.toString()}`)
-		process.exit(1)
-	}
+const prerequisites = [
+	// Lint and the root programs read these packages' types from `dist`, and without it lint sees `any`.
+	...(programs.length > 0 || linted.length > 0
+		? [
+				[
+					"bunx",
+					"turbo",
+					"run",
+					"build",
+					"--output-logs=errors-only",
+					"--filter=@maple-dev/effect-sdk",
+					"--filter=@maple-dev/alchemy",
+					"--filter=@maple-dev/browser",
+				],
+			]
+		: []),
+	// Landing's messages are generated too.
+	...(linted.some((path) => path.startsWith("apps/landing/"))
+		? [["bun", "run", "--cwd", "apps/landing", "sync:i18n"]]
+		: []),
+]
+for (const command of prerequisites) {
+	const run = Bun.spawnSync(command, { cwd: root, stdout: "pipe", stderr: "pipe" })
+	if (run.exitCode === 0) continue
+	console.log(`FAIL ${command.join(" ")}\n${run.stdout.toString()}${run.stderr.toString()}`)
+	process.exit(1)
 }
 
-const checks = [
+const fileChecks = [
 	...(formatted.length === 0
 		? []
 		: [
@@ -88,6 +95,8 @@ const checks = [
 					command: ["bunx", "oxlint", "-c", ".oxlintrc.effect.json", "--quiet", ...linted],
 				},
 			]),
+]
+const typechecks = [
 	// Through turbo, which first builds the packages whose types come from `dist`.
 	...(workspaces.length === 0
 		? []
@@ -109,27 +118,33 @@ const checks = [
 		command: ["bunx", "tsrs", "-p", tsconfig],
 	})),
 ]
-if (checks.length === 0) console.log("No changed file here is one this formats, lints or typechecks.")
+if (fileChecks.length + typechecks.length === 0)
+	console.log("No changed file here is one this formats, lints or typechecks.")
 
 if (changed.some(isWholeRepo))
 	console.log("note A root manifest changed, which can affect every workspace: run `bun typecheck` too.")
 
-const queue = checks.values()
 let failures = 0
-await Promise.all(
-	Array.from({ length: LANES }, async () => {
-		for (const { name, command } of queue) {
-			const run = Bun.spawn(command, { cwd: root, stdout: "pipe", stderr: "pipe" })
-			const [stdout, stderr, code] = await Promise.all([
-				new Response(run.stdout).text(),
-				new Response(run.stderr).text(),
-				run.exited,
-			])
-			console.log(`${code === 0 ? "ok  " : "FAIL"} ${name}`)
-			if (code === 0) continue
-			failures += 1
-			console.log((stdout + stderr).trimEnd())
-		}
-	}),
-)
+const runAll = async (checks: ReadonlyArray<{ name: string; command: ReadonlyArray<string> }>) => {
+	const queue = checks.values()
+	await Promise.all(
+		Array.from({ length: LANES }, async () => {
+			for (const { name, command } of queue) {
+				const run = Bun.spawn([...command], { cwd: root, stdout: "pipe", stderr: "pipe" })
+				const [stdout, stderr, code] = await Promise.all([
+					new Response(run.stdout).text(),
+					new Response(run.stderr).text(),
+					run.exited,
+				])
+				console.log(`${code === 0 ? "ok  " : "FAIL"} ${name}`)
+				if (code === 0) continue
+				failures += 1
+				console.log((stdout + stderr).trimEnd())
+			}
+		}),
+	)
+}
+// In turn: a typecheck may regenerate files that lint reads.
+await runAll(fileChecks)
+await runAll(typechecks)
 process.exit(failures === 0 ? 0 : 1)
