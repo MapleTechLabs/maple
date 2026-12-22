@@ -29,10 +29,9 @@ export type TimelineRowEvents<M> = Readonly<{
 }>
 
 export type TimelineRowState = Readonly<{
-	/** The option's DOM id, which the listbox names while the row has the keyboard focus. */
+	/** The row's DOM id, which the tree names while the row has the keyboard focus. */
 	id: string
 	index: number
-	rowCount: number
 	isSelected: boolean
 	isFocused: boolean
 	isHovered: boolean
@@ -345,11 +344,13 @@ export const TimelineRow = <M>(
 				state.isDimmed && "opacity-40",
 			),
 			id: state.id,
-			role: "option",
+			role: "treeitem",
+			"aria-expanded": bar.hasChildren ? (bar.isCollapsed ? "false" : "true") : undefined,
+			"aria-level": String(Num.increment(bar.depth)),
 			"aria-label": `${bar.span.spanName}, ${bar.span.serviceName}, ${durationLabel}${bar.isError ? ", error" : ""}`,
-			"aria-posinset": String(Num.increment(state.index)),
+			"aria-posinset": String(bar.position),
 			"aria-selected": state.isSelected ? "true" : "false",
-			"aria-setsize": String(state.rowCount),
+			"aria-setsize": String(bar.siblingCount),
 			"data-row-id": spanId,
 			style: styleText({
 				transform: `translateY(${Num.multiply(state.index, ROW_PITCH)}px)`,

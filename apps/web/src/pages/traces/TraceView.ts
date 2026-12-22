@@ -435,7 +435,7 @@ const TraceViewTabs = (
 		panelClassName: "flex-1 min-h-0",
 		tabContent: (value, label) => [Icon(h, TAB_ICON.get(value) ?? "MenuIcon", { size: 14 }), label],
 		panel: (value) => TabPanel(h, model, props, queries, trace, value),
-		// The timeline's rows are a listbox with its own tab stop.
+		// The timeline's rows are a tree with its own tab stop.
 		isPanelTabStop: (value) => value !== "timeline",
 		onSelect: (value) => TraceViewMessage.SelectedTab({ value }),
 	})

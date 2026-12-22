@@ -137,7 +137,7 @@ const bodyScroller = () => document.querySelector<HTMLElement>("[data-timeline-s
 const bodyWrapper = () => document.querySelector<HTMLElement>("[data-timeline-body]")
 const minimapEl = () => document.querySelector<HTMLElement>("[data-timeline-minimap]")
 const dividerEl = () => document.querySelector<HTMLElement>("[data-timeline-divider]")
-const timeline = () => document.querySelector<HTMLElement>('[role="listbox"]')
+const timeline = () => document.querySelector<HTMLElement>('[role="tree"]')
 
 const press = (target: HTMLElement, key: string, options: Partial<KeyboardEventInit> = {}) =>
 	target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }))
@@ -221,7 +221,7 @@ describe("trace timeline in the browser", () => {
 		list.focus()
 		press(list, "ArrowDown")
 		await vi.waitFor(() => expect(active()?.dataset.rowId).toBe(spanIdOf("root")))
-		expect(active()?.getAttribute("role")).toBe("option")
+		expect(active()?.getAttribute("role")).toBe("treeitem")
 		list.scrollTop = list.scrollHeight / 2
 		list.dispatchEvent(new Event("scroll"))
 		await vi.waitFor(() => expect(rowIds()).toContain(spanIdOf(nameOf(150))))
@@ -395,8 +395,14 @@ describe("trace timeline in the browser", () => {
 				spanIdOf("root"),
 			),
 		)
+		const focused = () => document.getElementById(element.getAttribute("aria-activedescendant") ?? "")
+		expect(focused()?.getAttribute("aria-expanded")).toBe("true")
+		expect(document.querySelector(`[data-row-id="${spanIdOf("mid")}"]`)?.getAttribute("aria-level")).toBe(
+			"2",
+		)
 		press(element, "ArrowLeft", { altKey: true })
 		await vi.waitFor(() => expect(rowIds()).not.toContain(spanIdOf("mid")))
+		expect(focused()?.getAttribute("aria-expanded")).toBe("false")
 		press(element, "ArrowRight")
 		await vi.waitFor(() => expect(rowIds()).toContain(spanIdOf("mid")))
 		expect(rowIds()).not.toContain(spanIdOf("leaf"))

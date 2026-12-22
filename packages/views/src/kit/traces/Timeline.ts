@@ -323,7 +323,6 @@ const PlacedRow = (
 	h: Html.H<TimelineMessage>,
 	bar: Bar,
 	index: number,
-	rowCount: number,
 	isSelected: boolean,
 	isFocused: boolean,
 	isHovered: boolean,
@@ -341,7 +340,6 @@ const PlacedRow = (
 		{
 			id: rowIdOf(idPrefix, bar.span.spanId),
 			index,
-			rowCount,
 			isSelected,
 			isFocused,
 			isHovered,
@@ -397,7 +395,6 @@ const Body = (
 				PlacedRow,
 				bar,
 				index,
-				bars.length,
 				props.selectedSpanId === spanId,
 				model.focusedIndex === index,
 				model.hoveredSpanId === spanId,
@@ -448,7 +445,7 @@ const Body = (
 					"aria-label": "Spans",
 					class: "flex-1 overflow-auto select-none outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
 					"data-timeline-scroller": "",
-					role: "listbox",
+					role: "tree",
 					style: styleText({ "scrollbar-gutter": "stable" }),
 					tabindex: "0",
 				})
