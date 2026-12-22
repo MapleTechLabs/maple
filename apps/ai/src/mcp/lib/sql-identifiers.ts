@@ -63,11 +63,11 @@ interface AliasTarget {
 
 const plain = (column: string): AliasTarget => ({ column, expr: column })
 
-const DEPLOYMENT_ENV: AliasTarget = {
-	column: "ResourceAttributes",
-	// The expression the rollups' `DeploymentEnv` is materialized from.
-	expr: "coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment'])",
-}
+/** The expression every `DeploymentEnv` column is computed from; `of` is a qualifier with its dot. */
+const deploymentEnvOf = (of: string) =>
+	`coalesce(nullIf(${of}ResourceAttributes['deployment.environment.name'], ''), ${of}ResourceAttributes['deployment.environment'])`
+
+const DEPLOYMENT_ENV: AliasTarget = { column: "ResourceAttributes", expr: deploymentEnvOf("") }
 
 /**
  * Names agents write for a column or map key, by folded name, with what each means in order of
@@ -138,10 +138,10 @@ const identifierFix = (
 	const dot = lastDot.value
 	const qualified = Arr.findFirst(tables, (t) => t.name === qualifiers.get(Str.slice(0, dot)(written)))
 	if (Option.isNone(qualified)) return undefined
-	const [only, ...others] = Arr.filter(
-		qualified.value.columns,
-		(c) => fold(c.name) === fold(Str.slice(Num.increment(dot))(written)),
-	)
+	const column = fold(Str.slice(Num.increment(dot))(written))
+	if (qualified.value.name === "traces" && column === "deploymentenv")
+		return deploymentEnvOf(Str.slice(0, Num.increment(dot))(written))
+	const [only, ...others] = Arr.filter(qualified.value.columns, (c) => fold(c.name) === column)
 	return only !== undefined && others.length === 0
 		? `${Str.slice(0, Num.increment(dot))(written)}${only.name}`
 		: undefined
@@ -254,6 +254,9 @@ const withoutLateColumns = (table: TableInfo): TableInfo =>
 		? { ...table, columns: Arr.filter(table.columns, (c) => c.name !== "DeploymentEnv") }
 		: table
 
+const hasDeploymentEnv = (tables: ReadonlyArray<TableInfo>, name: string) =>
+	Arr.some(tables, (t) => t.name === name && Arr.some(t.columns, (c) => c.name === "DeploymentEnv"))
+
 /** The SQL with the identifier an error named replaced, or undefined when no single fix fits. */
 export const fixUnknownIdentifier = (
 	sql: string,
@@ -264,8 +267,18 @@ export const fixUnknownIdentifier = (
 	const qualifiers = tableQualifiers(sql)
 	// A table alias is a name the query defines, `AS` or not; renaming it breaks the FROM.
 	if (written === undefined || definedNames(sql).has(written) || qualifiers.has(written)) return undefined
-	const to = identifierFix(written, Arr.map(referencedTables(sql), withoutLateColumns), qualifiers)
-	if (to === undefined) return undefined
+	const tables = Arr.map(referencedTables(sql), withoutLateColumns)
+	const fix = identifierFix(written, tables, qualifiers)
+	if (fix === undefined) return undefined
+	// Joined to `traces`, whose own `DeploymentEnv` a migrated cluster would find ambiguous.
+	const owner =
+		fix === "DeploymentEnv" && Arr.some(tables, (t) => t.name === "traces")
+			? Arr.findLast(
+					[...qualifiers],
+					([, table]) => table !== "traces" && hasDeploymentEnv(tables, table),
+				)
+			: Option.none()
+	const to = Option.match(owner, { onNone: () => fix, onSome: ([qualifier]) => `${qualifier}.${fix}` })
 	const fixed = replaceIdentifier(sql, written, to)
 	return fixed === sql ? undefined : { sql: fixed, rewrite: { from: written, to } }
 }

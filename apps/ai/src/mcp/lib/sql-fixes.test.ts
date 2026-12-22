@@ -132,20 +132,27 @@ it("fixFromError", () => {
 			)?.sql,
 		)
 		.toContain("ResourceAttributes['deployment.environment.name']")
-	// in one pass from an alias, and from the other table's own column in a join
-	for (const [from, to] of [
-		["traces", expect.stringContaining("ResourceAttributes['deployment.environment.name']")],
-		["traces t JOIN service_map_spans s ON t.SpanId = s.SpanId", "DeploymentEnv"],
+	// in one pass from an alias or a qualified name, and never ambiguous with a joined table's column
+	const attributes = (of: string) =>
+		`coalesce(nullIf(${of}ResourceAttributes['deployment.environment.name'], ''), ${of}ResourceAttributes['deployment.environment'])`
+	const join = "traces t JOIN service_map_spans s ON t.SpanId = s.SpanId"
+	for (const [from, written, to] of [
+		["traces", "environment", attributes("")],
+		["traces t", "t.DeploymentEnv", attributes("t.")],
+		["traces t", "t.deployment_env", attributes("t.")],
+		[join, "t.DeploymentEnv", attributes("t.")],
+		[join, "environment", "s.DeploymentEnv"],
+		["traces JOIN service_map_spans USING (SpanId)", "environment", "service_map_spans.DeploymentEnv"],
 	] as const)
 		expect
 			.soft(
 				fixFromError(
-					`SELECT count() FROM ${from} WHERE $__orgFilter AND environment = 'production'`,
-					unknown("environment"),
+					`SELECT count() FROM ${from} WHERE $__orgFilter AND ${written} = 'production'`,
+					unknown(written),
 				)?.rewrites,
-				from,
+				`${written} on ${from}`,
 			)
-			.toEqual([{ from: "environment", to }])
+			.toEqual([{ from: written, to }])
 })
 
 it("guardSelectStar", () => {
