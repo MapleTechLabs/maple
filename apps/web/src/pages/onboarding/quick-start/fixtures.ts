@@ -28,6 +28,7 @@ import {
 	PeekOAuthReturn,
 	QuickStartMessage,
 	SaveQuickStartState,
+	SendSetupEmail,
 	RefreshSetupKeys,
 	SendTestTrace,
 	StartTrial,
@@ -93,6 +94,9 @@ const layersOf = (fixture: QuickStartFixture) =>
 		),
 		LoadConnected.toLayer(() =>
 			Effect.succeed(QuickStartMessage.LoadedConnected({ connected: fixture.connected })),
+		),
+		SendSetupEmail.toLayer(({ surface }) =>
+			Effect.succeed(QuickStartMessage.SucceededEmailSetup({ surface })),
 		),
 		SendTestTrace.toLayer(() => Effect.succeed(QuickStartMessage.SucceededSendTestTrace())),
 		LoadLiveFindings.toLayer(() =>

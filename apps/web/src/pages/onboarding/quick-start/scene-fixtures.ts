@@ -21,6 +21,7 @@ export const PROPS: QuickStartProps = {
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",
+	canEmailSetup: true,
 	connectContext: fixtureNativeContext({ orgId: "org_1", timeZone: "UTC" }),
 }
 

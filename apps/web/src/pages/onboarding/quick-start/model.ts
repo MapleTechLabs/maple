@@ -65,6 +65,8 @@ export const QuickStartProps = Schema.Struct({
 	timeZone: Schema.String,
 	/** Where the last step sends them (`redirect_url`, else home). */
 	redirectUrl: Schema.optional(Schema.String),
+	/** "Email me the setup" can work: self-hosted accounts have no address to send it to. */
+	canEmailSetup: Schema.Boolean,
 	/** The active org's page context, for the drawer's connect flow; `null` keeps the drawer shut. */
 	connectContext: Schema.NullOr(NativePageContext),
 })
@@ -79,12 +81,24 @@ export const ConnectKeys = Schema.Union([
 	Schema.TaggedStruct("Failed", { failure: LoadFailure }),
 ])
 
+/** "Email me the setup": not asked for, on its way, sent, or refused with the reason. */
+export const SetupEmail = Schema.Union([
+	Schema.TaggedStruct("Idle", {}),
+	Schema.TaggedStruct("Sending", {}),
+	Schema.TaggedStruct("Sent", {}),
+	Schema.TaggedStruct("Failed", { message: Schema.String }),
+])
+export type SetupEmail = typeof SetupEmail.Type
+
 /** The connect and live steps' state: the test trace, what is arriving, which providers are connected. */
 export const ConnectData = Schema.Struct({
 	testTrace: TestTrace,
 	presence: SignalPresenceData.schema,
 	/** Connected stays connected for the visit: a list read before a fresh create cannot untick it. */
 	connected: Schema.Record(Schema.String, Schema.Boolean),
+	/** The by-hand guide is unfolded: the agent prompt above it is the way in until then. */
+	isByHandOpen: Schema.Boolean,
+	/** The by-hand guide's tab: `install` or `instrument`. */
 	setupTab: Schema.String,
 	packageTab: Schema.String,
 	/** Polls so far this visit: how long the first reads have been given. */
@@ -96,7 +110,8 @@ export const initialConnect: ConnectData = {
 	testTrace: { _tag: "Idle" },
 	presence: AsyncData.Idle(),
 	connected: {},
-	setupTab: "agent",
+	isByHandOpen: false,
+	setupTab: "install",
 	packageTab: "npm",
 	polls: 0,
 }
@@ -174,6 +189,7 @@ export const QuickStartModel = Schema.Struct({
 	/** Back from Stripe, and the plan has not been seen yet: the plan step's cards wait on the sync. */
 	isCheckoutReturn: Schema.Boolean,
 	connect: ConnectData,
+	setupEmail: SetupEmail,
 	/** The live step's findings from the org's last 24 hours, read when it shows. */
 	live: LiveData.schema,
 	/** The team step's workspace and invitations, read when the step shows. */

@@ -8,7 +8,8 @@
 		"./alert-notification": "./src/alert-notification.ts",
 		"./web-analytics-digest": "./src/web-analytics-digest.ts",
 		"./web-analytics-digest-core": "./src/web-analytics-digest-core.ts",
-		"./brand": "./src/brand.ts"
+		"./brand": "./src/brand.ts",
+		"./setup-guide": "./src/setup-guide.ts"
 	},
 	"scripts": {
 		"build": "bun run ./scripts/build.ts",

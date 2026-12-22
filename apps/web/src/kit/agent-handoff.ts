@@ -10,7 +10,7 @@ import * as CopyButton from "@maple/views/kit/copy-button.helpers"
 import { ingestUrl } from "../platform/ingest-url"
 import { apiPublicUrl } from "../platform/api-base-url"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
-import { agentSetupPrompt } from "./onboard-skill"
+import { agentSetupPrompt } from "@maple/domain/agent-setup-prompt"
 
 /**
  * The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and

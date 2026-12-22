@@ -9,6 +9,7 @@
 import { renderAlertNotification } from "../src/alert-notification"
 import {
 	alertNotificationProps,
+	setupGuideProps,
 	criticalDigestProps,
 	healthyDigestProps,
 	multiEnvDigestProps,
@@ -17,6 +18,7 @@ import {
 	watchDigestProps,
 	webAnalyticsDigestProps,
 } from "../src/samples"
+import { renderSetupGuide } from "../src/setup-guide"
 import { renderWeeklyDigest } from "../src/weekly-digest"
 import { renderWebAnalyticsDigest } from "../src/web-analytics-digest"
 import { String as Str } from "effect"
@@ -32,6 +34,7 @@ const variants: ReadonlyArray<{ name: string; html: string }> = [
 	{ name: "web-analytics-digest", html: renderWebAnalyticsDigest(webAnalyticsDigestProps) },
 	{ name: "web-analytics-digest-quiet", html: renderWebAnalyticsDigest(quietWebAnalyticsDigestProps) },
 	{ name: "alert-notification", html: renderAlertNotification(alertNotificationProps) },
+	{ name: "setup-guide", html: renderSetupGuide(setupGuideProps) },
 ]
 
 // Icons are served from maple.dev once the landing site deploys; point the

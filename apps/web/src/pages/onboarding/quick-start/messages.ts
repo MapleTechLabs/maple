@@ -60,6 +60,10 @@ export const Language = Schema.Literals(STACK_LANGUAGE_IDS)
 export const SetupSnippet = Schema.Literals(["install", "instrument"])
 export type SetupSnippet = typeof SetupSnippet.Type
 
+/** Where "Email me the setup" was pressed. */
+export const SetupEmailSurface = Schema.Literals(["connect_step", "team_step"])
+export type SetupEmailSurface = typeof SetupEmailSurface.Type
+
 export const QuickStartMessage = UiSchema.TaggedEnum({
 	LoadedQuickStartState: { state: QuickStartState },
 	/** The root's `hasPlan` arrived: a save that loaded before it is settled now. */
@@ -96,6 +100,7 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	ClickedSendTestTrace: { apiKey: Schema.String },
 	SucceededSendTestTrace: {},
 	FailedSendTestTrace: { message: Schema.String },
+	ToggledByHand: {},
 	PickedSetupTab: { value: Schema.String },
 	PickedPackageTab: { value: Schema.String },
 	PickedFramework: { framework: Schema.String },
@@ -103,6 +108,9 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	CopiedSnippet: { snippet: SetupSnippet },
 	/** The phone note's Copy link wrote the clipboard. */
 	CopiedSetupLink: {},
+	ClickedEmailSetup: { surface: SetupEmailSurface },
+	SucceededEmailSetup: { surface: SetupEmailSurface },
+	FailedEmailSetup: { message: Schema.String },
 	/** The live step showed, or a signal arrived while it shows: its findings are read again. */
 	RequestedLiveFindings: {},
 	LoadedLiveFindings: { result: Schema.Result(LiveFindings, LoadFailure) },
@@ -217,6 +225,7 @@ export class TrackConnectEvent extends Command.Service<TrackConnectEvent>()("onb
 			"onboarding_snippet_copied",
 			"onboarding_test_trace_sent",
 			"onboarding_setup_link_copied",
+			"onboarding_setup_emailed",
 		]),
 		props: Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])),
 	},
@@ -224,6 +233,27 @@ export class TrackConnectEvent extends Command.Service<TrackConnectEvent>()("onb
 }) {
 	static readonly layer = this.toLayer(({ event, props }) =>
 		trackProduct(event, props).pipe(Effect.as(QuickStartMessage.Completed())),
+	)
+}
+
+/** The agent prompt and the setup link, to the person's own verified address. */
+export class SendSetupEmail extends Command.Service<SendSetupEmail>()("onboarding/SendSetupEmail", {
+	args: { surface: SetupEmailSurface },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleInternalApiClient,
+			(client) =>
+				({ surface }) =>
+					client.setupEmail.send().pipe(
+						Effect.match({
+							onSuccess: () => QuickStartMessage.SucceededEmailSetup({ surface }),
+							onFailure: (error) =>
+								QuickStartMessage.FailedEmailSetup({ message: displayError(error).message }),
+						}),
+					),
+		),
 	)
 }
 

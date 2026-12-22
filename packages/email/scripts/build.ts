@@ -93,9 +93,7 @@ function emitModule(output: string, page: string, fragments: ReadonlyMap<string,
 export const PAGE = ${asTemplateLiteral(page)}
 
 /** Repeated, optional and nested regions spliced into the page's slots. */
-export const FRAGMENTS = {
-${Arr.join(entries, "\n")}
-} as const
+export const FRAGMENTS = {${entries.length === 0 ? "" : `\n${Arr.join(entries, "\n")}\n`}} as const
 
 export type FragmentName = keyof typeof FRAGMENTS
 `

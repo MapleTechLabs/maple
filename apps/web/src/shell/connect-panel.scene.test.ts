@@ -8,7 +8,7 @@ import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { labHandoff } from "../lab/onboarding-agent-fixture"
 
-import { agentSetupPrompt } from "../kit/onboard-skill"
+import { agentSetupPrompt } from "@maple/domain/agent-setup-prompt"
 import { apiPublicUrl } from "../platform/api-base-url"
 import { ingestUrl } from "../platform/ingest-url"
 

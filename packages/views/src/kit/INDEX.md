@@ -386,7 +386,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/FunnelSteps.ts` `StepFilterLine`, `StepBuilder`: The funnel step builder (Effect UI), as `page/kit/funnel-steps`: an ordered list of steps, each an event name, a page path or (first step only) a session dimension.
 - `apps/web/src/kit/GatedControl.ts` `GatedControl`, `GatedButton`, `GatedSwitch`, `GatedLinkButton`, `GatedMenuEntries`: `GatedControl`, `GatedSwitch`, `GatedLinkButton` and `GatedMenuEntries`: controls behind a permission.
 - `apps/web/src/kit/GridListRow.ts` `GridListRow`: One `<li>` of a bordered grid list (Effect UI), as `page/kit/grid-list-row`: padded, tinted on hover and press, positioned so a stretched row link covers it.
-- `apps/web/src/kit/GuidedSetup.ts` `FrameworkIconStrip`, `FrameworkPicker`, `ConnectInstructions`: The SDK setup guide (Effect UI), as `page/kit/guided-setup`: the stack picker, then the Install / Instrument / coding-agent tabs filled in with the org's ingest keys.
+- `apps/web/src/kit/GuidedSetup.ts` `FrameworkIconStrip`, `FrameworkPicker`, `AGENT_COPY`, `ConnectInstructions`: The SDK setup guide (Effect UI), as `page/kit/guided-setup`: the stack picker, then the Install / Instrument / coding-agent tabs filled in with the org's ingest keys.
 - `apps/web/src/kit/HealthGapNotice.ts` `HealthGapNotice`: The partial-health warning (Effect UI), as `page/kit/health-gap-notice`.
 - `apps/web/src/kit/ImageDropzone.ts` `checkImageFile`, `clickFileInput`, `ImageDropzone`, `TypeToConfirmField`: `ImageDropzone` (Effect UI), as `page/kit/image-dropzone`: an image picker with a drop target and a preview.
 - `apps/web/src/kit/ImageSourceField.ts` `imageSourceInputId`, `ImageSourceField`, `ImageSourceDialog`: An image a user uploads or links (a logo, a favicon).
@@ -548,7 +548,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/markdown.ts` `ParsedMarkdown`, `parseMarkdownTextsWith`, `parseMarkdownTexts`: The one markdown parse every page uses (chat, agent sessions, issue comments).
 - `apps/web/src/kit/mcp-client-config.ts` `MCP_CLIENTS`, `isMcpClient`, `mcpClientConfig`, `claudeCodeCommand`, `cursorInstallUrl`, `vscodeInstallUrl`: MCP client setup: the config snippet, CLI command or install link for each supported client.
 - `apps/web/src/kit/message-response-parts.ts` `DOWNLOAD_PATH`, `CHECK_PATH`, `COPY_PATH`, `LINE_CLASS`, `ROOT_CLASS`, `paragraphs`: Streamdown's framework-free pieces: its action glyph paths, line class, root class and plain paragraphs.
-- `apps/web/src/kit/onboard-skill.ts` `IDENTIFY_USERS_PROMPT`, `HANDOFF_LINE_LABEL`, `MASKED_HANDOFF_CODE`, `agentSetupPrompt`: The coding-agent prompts that point at the setup guides maple.dev serves.
+- `apps/web/src/kit/onboard-skill.ts` `IDENTIFY_USERS_PROMPT`, `MASKED_HANDOFF_CODE`: The coding-agent prompts that point at the setup guides maple.dev serves.
 - `apps/web/src/kit/org-switcher-fixtures.ts` `orgOf`, `ORGS`: Sample Clerk orgs for the org switcher's tests and labs.
 - `apps/web/src/kit/org-switcher-messages.ts` `OrgSwitcherMessage`, `OrgSwitcherEvents`: The Clerk org switcher's messages and the requests behind a switch and a new org.
 - `apps/web/src/kit/org-switcher-namespaces.ts` `NamespaceScope`, `namespaceOfValue`, `namespaceSubmenu`: The sidebar org switcher's namespace submenu, drawn as `shell/clerk-org-switcher-view`'s `namespaceSubmenu`.

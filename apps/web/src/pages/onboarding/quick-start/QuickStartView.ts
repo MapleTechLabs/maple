@@ -10,7 +10,7 @@ import type { QuickStartState } from "../model/quick-start-state"
 import { type ConnectKeys, ConnectPreview, ConnectStep } from "./ConnectStep"
 import { LiveStep } from "./LiveStep"
 import type { QuickStartMessage, RegionChoice } from "./messages"
-import { type ConnectData, hasConnectArrived, hasOwnData, isConnectPending } from "./model"
+import { type ConnectData, type SetupEmail, hasConnectArrived, hasOwnData, isConnectPending } from "./model"
 import { RegionStep } from "./RegionStep"
 import { MotionStep, type ScreenStep, Shell } from "./Shell"
 import { StackPreview, StackStep } from "./StackStep"
@@ -24,6 +24,7 @@ export type ScreenInputs<R = never, RA = never, RD = never> = Readonly<{
 	region: RegionChoice
 	languageQuery: string
 	connect: ConnectData
+	setupEmail: SetupEmail | null
 	keys: ConnectKeys
 	live: LiveData
 	orgName: string
@@ -74,6 +75,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 				ConnectStep(h, {
 					state: inputs.state,
 					connect: inputs.connect,
+					setupEmail: inputs.setupEmail,
 					keys: inputs.keys,
 					agentPrompt: inputs.agentPrompt,
 					resumable: inputs.resumable,

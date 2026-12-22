@@ -205,6 +205,7 @@ export const OnboardingScreen = (
 						}),
 						timeZone: inputs.timeZone,
 						redirectUrl: search.redirect_url,
+						canEmailSetup: isClerkAuthEnabled,
 						connectContext,
 					},
 					{

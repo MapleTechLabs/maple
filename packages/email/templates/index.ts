@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * The three emails. Each is a page, with `[[token]]` values and `[[#slot]]`
+ * The four emails. Each is a page, with `[[token]]` values and `[[#slot]]`
  * holes, plus the fragments the runtime splices into those holes. Fragment
  * names are what `src/*.ts` looks up in the generated `FRAGMENTS`.
  */
@@ -140,4 +140,41 @@ const alertNotification: Template = {
 	fragments: { detailRow: one(C.detailRow) },
 }
 
-export const TEMPLATES: ReadonlyArray<Template> = [weeklyDigest, webAnalyticsDigest, alertNotification]
+const setupGuide: Template = {
+	output: "setup-guide.ts",
+	page: (h) =>
+		C.shell(h, [
+			C.header(h, "Finish setting up [[orgName]]", ["You asked for this from the setup page"]),
+			C.divider(h),
+			C.section(h, "px-6 pt-5", [
+				h.p
+					.class("m-0 mb-3 font-mono text-[13px] leading-[20px] text-maple-fg")
+					.children(
+						"Paste this into Claude Code, Codex or Cursor, in the repo you want to see. It adds traces, logs and metrics, and checks that a real request arrives.",
+					),
+				C.panel(h, [
+					h.div
+						.class("px-4 py-3 font-mono text-[12px] leading-[20px] text-maple-fg")
+						.attr("style", "white-space:pre-wrap;word-break:break-word")
+						.children("[[prompt]]"),
+				]),
+			]),
+			C.section(h, "px-6 pt-5", [
+				h.p
+					.class("m-0 font-mono text-[13px] leading-[20px] text-maple-fg-muted")
+					.children(
+						"Would you rather add it by hand, or connect a provider? Open the setup page on that computer.",
+					),
+			]),
+			C.section(h, "px-6 pb-2 pt-4", [C.cta(h, "[[setupUrl]]", "Open setup →")]),
+			C.footer(h, ["Sent once, because you asked for it in [[brandName]]."]),
+		]),
+	fragments: {},
+}
+
+export const TEMPLATES: ReadonlyArray<Template> = [
+	weeklyDigest,
+	webAnalyticsDigest,
+	alertNotification,
+	setupGuide,
+]

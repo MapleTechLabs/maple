@@ -1,4 +1,4 @@
-import { agentSetupPrompt } from "./onboard-skill"
+import { agentSetupPrompt } from "@maple/domain/agent-setup-prompt"
 import {
 	type FrameworkId,
 	fillSnippet,
