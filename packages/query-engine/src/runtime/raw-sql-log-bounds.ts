@@ -1,4 +1,4 @@
-import { Number as Num, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 // `logs` is partitioned by `TimestampTime` and sorted by `(OrgId, 5-minute bucket, ServiceName,
 // Timestamp)`. A filter on `Timestamp` alone prunes neither: ClickHouse binds it to the last key
@@ -13,12 +13,21 @@ const QUOTED_NAME_RE = /["`](?:Timestamp|TimestampTime|logs)["`]/i
 /** `Timestamp` as an alias, which a filter on the column would then read. */
 const TIME_ALIAS_RE =
 	/(?:[)\]}'"`]\s*|\*\/\s*|\b(?!(?:SELECT|DISTINCT|AND|OR|NOT|BY|WHERE|PREWHERE|HAVING|WHEN|THEN|ELSE|CASE|BETWEEN|IN|LIKE|ILIKE)\b)\w+\s+)(?:Timestamp|TimestampTime)\b/i
-/** `Timestamp` as a lambda argument. Tested on masked SQL, where a comment before the arrow is blank. */
-const TIME_LAMBDA_RE = /\b(?:Timestamp|TimestampTime)\b[\s\w,)]{0,200}->/i
+const TIME_NAME_RE = /\b(?:Timestamp|TimestampTime)\b/i
+/** What stands before a lambda's arrow: `(a, b)` or a single name. */
+const LAMBDA_PARAMETERS_RE = /(?:\([^()]*\)|\b\w+)$/
 const LOGS_CTE_RE = /\blogs\s+AS\s*\(/i
 const QUERY_START_RE = /^\(\s*(?:SELECT|WITH)\b/i
 const LOGS_ONLY_RE = /\bFROM\s+logs\s+(?:PREWHERE|WHERE)\b/i
 const OTHER_SOURCE_RE = /\b(?:JOIN|UNION|INTERSECT|EXCEPT)\b/i
+
+/** Whether a lambda names a parameter `Timestamp`. Takes masked SQL, where comments are blank. */
+const lambdaTakesTime = (masked: string): boolean =>
+	Arr.some(Arr.dropRight(Str.split("->")(masked), 1), (before) =>
+		Option.exists(Str.match(LAMBDA_PARAMETERS_RE)(Str.trimEnd(before)), ([parameters]) =>
+			TIME_NAME_RE.test(parameters),
+		),
+	)
 
 /** The clauses of the query level holding `index`, with everything in nested parentheses blanked. */
 const enclosingLevel = (masked: string, index: number): string => {
@@ -59,7 +68,7 @@ export const logTimeBounds = (
 ): string => {
 	if (source.length > MAX_REWRITE_SQL_LENGTH) return ""
 	if (column !== "Timestamp" || !LOGS_ONLY_RE.test(masked) || LOGS_CTE_RE.test(masked)) return ""
-	if (QUOTED_NAME_RE.test(source) || TIME_LAMBDA_RE.test(Str.replace(/\s+/g, " ")(masked))) return ""
+	if (QUOTED_NAME_RE.test(source) || lambdaTakesTime(masked)) return ""
 	if (TIME_ALIAS_RE.test(source) || TIME_ALIAS_RE.test(masked)) return ""
 	const level = enclosingLevel(masked, index)
 	if (!LOGS_ONLY_RE.test(level) || OTHER_SOURCE_RE.test(level)) return ""

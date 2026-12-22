@@ -445,6 +445,7 @@ describe("$__timeFilter(Timestamp) on logs", () => {
 		`WITH l AS (SELECT Body FROM logs WHERE ${filter}) SELECT count() FROM l`,
 		`SELECT count() FROM logs WHERE $__orgFilter AND (Body = '' OR $__timeFilter(Timestamp))`,
 		`Select count() From logs Where ${filter}`,
+		`SELECT count() FROM logs WHERE ${filter} AND arrayExists((k, v) -> v = '', mapKeys(LogAttributes), mapValues(LogAttributes))`,
 	])("adds partition and bucket bounds: %s", (sql) =>
 		Effect.gen(function* () {
 			assert.include((yield* prepareOk(sql)).sql, pruned)
@@ -479,6 +480,10 @@ describe("$__timeFilter(Timestamp) on logs", () => {
 		`SELECT Body AS /* sent */ Timestamp FROM logs WHERE ${filter}`,
 		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists(Timestamp /* item */ -> $__timeFilter(Timestamp), [now()])`,
 		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists(Timestamp /* ${Str.repeat(300)("x")} */ -> $__timeFilter(Timestamp), [now()])`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists((Timestamp, ${Arr.join(
+			Arr.makeBy(40, (i) => `parameter${i}`),
+			", ",
+		)}) -> $__timeFilter(Timestamp), [now()])`,
 		// the subquery starts far after its parenthesis
 		`SELECT count() FROM logs WHERE $__orgFilter AND TraceId IN (${Str.repeat(100)(" ")}SELECT TraceId FROM traces WHERE ${filter})`,
 		`SELECT count() FROM logs WHERE $__orgFilter AND TraceId IN (/* ${Str.repeat(100)("x")} */ SELECT TraceId FROM traces WHERE ${filter})`,
