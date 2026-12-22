@@ -373,6 +373,12 @@ like a real alert rule as well as a dashboard query.
    PR right after its deploy goes live. Left in, the next rebuild of that table runs it
    again.
 
+A view's query is analysed on every insert into its source, whether or not a row matches, and most
+inserts are small. Aliases that build on each other in one `WITH` block are expanded wherever they
+are used, so the cost grows with the depth: the three error views took 1,605 ms of CPU for a
+one-row insert, and 568 ms with the same expressions in nested subqueries. Use `steppedSelectSql`
+(`packages/domain/src/tinybird/stepped-select.ts`) for a view like that.
+
 Steps 5 and 6 are expensive, so **batch removals into one migration** instead of shipping
 them one at a time. Migration `0019_mv_sweep` is the worked example.
 
