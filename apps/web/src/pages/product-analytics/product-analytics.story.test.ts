@@ -20,7 +20,7 @@ import type { Search } from "./definition"
 import { FIXTURE_WINDOW } from "./fixture-data"
 import { productAnalyticsFixtureProps } from "./fixtures"
 import { pageViewHtml } from "./page-view-html"
-import { anchorOf } from "./PathsTab"
+import { anchorOf, isCompleteEventList } from "./PathsTab"
 import { ProductAnalyticsMessage, WaitForTypingPause } from "./messages"
 import { ProductAnalyticsPageNoDeps } from "./ProductAnalyticsPage"
 import type { EventRow, FunnelRow } from "./rows"
@@ -362,15 +362,19 @@ describe("product analytics previous period", () => {
 
 it("starts new paths from a page or an event, by what the window's event list holds", () => {
 	const events = HashSet.make("$screen", "add_to_cart", "/odd-event")
-	expect(anchorOf("add_to_cart", events, false)).toEqual({ kind: "event", eventName: "add_to_cart" })
-	expect(anchorOf("/odd-event", events, false)).toEqual({ kind: "event", eventName: "/odd-event" })
-	expect(anchorOf("/pricing", events, false)).toEqual({ kind: "page", pagePath: "/pricing" })
-	// A mobile screen has no leading slash.
-	expect(anchorOf("Checkout", events, false)).toEqual({ kind: "page", pagePath: "Checkout" })
-	// A list that is missing, narrowed by a filter or cut at its limit proves nothing about a name it lacks.
-	expect(anchorOf("Checkout", HashSet.empty(), false)).toEqual({ kind: "event", eventName: "Checkout" })
-	expect(anchorOf("Checkout", events, true)).toEqual({ kind: "event", eventName: "Checkout" })
+	expect(anchorOf("add_to_cart", events, true)).toEqual({ kind: "event", eventName: "add_to_cart" })
+	expect(anchorOf("/odd-event", events, true)).toEqual({ kind: "event", eventName: "/odd-event" })
 	expect(anchorOf("/pricing", events, true)).toEqual({ kind: "page", pagePath: "/pricing" })
-	const cut = HashSet.fromIterable(Arr.makeBy(201, (index) => `event_${index}`))
-	expect(anchorOf("rare_event", cut, false)).toEqual({ kind: "event", eventName: "rare_event" })
+	// A mobile screen has no leading slash.
+	expect(anchorOf("Checkout", events, true)).toEqual({ kind: "page", pagePath: "Checkout" })
+	// An incomplete list proves nothing about a name it lacks.
+	expect(anchorOf("Checkout", events, false)).toEqual({ kind: "event", eventName: "Checkout" })
+	expect(anchorOf("/pricing", events, false)).toEqual({ kind: "page", pagePath: "/pricing" })
+})
+
+it("trusts an event list only when it loaded, was not cut and is not filtered", () => {
+	expect(isCompleteEventList(200, {})).toBe(true)
+	expect(isCompleteEventList(0, {})).toBe(false)
+	expect(isCompleteEventList(201, {})).toBe(false)
+	expect(isCompleteEventList(3, { country: "DE" })).toBe(false)
 })

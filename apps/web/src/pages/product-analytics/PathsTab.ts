@@ -30,7 +30,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, HashSet, Option, Order, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { StepBuilder } from "../../kit/FunnelSteps"
-import { anchorNameOf, pathsOf, pathsParamsOf } from "./definition"
+import { anchorNameOf, pathsOf, pathsParamsOf, type Search } from "./definition"
 import { ProductAnalyticsMessage } from "./messages"
 import {
 	ControlsBar,
@@ -115,20 +115,25 @@ const Editor = (h: H, state: ViewState) => {
 const nodeLabel = (name: string): string => (name === PATHS_OTHER ? "Other" : name === "" ? "(ended)" : name)
 
 /**
+ * Whether a list of `rows` events names every event in the window: it loaded, was not cut at its
+ * limit, and no population filter narrowed it to some sessions. A name can take a row per kind.
+ */
+export const isCompleteEventList = (rows: number, search: Search): boolean =>
+	rows > 0 &&
+	rows <= EVENTS_LIMIT &&
+	!Arr.some(FUNNEL_POPULATION_FILTER_FIELDS, (field) => search[field] !== undefined)
+
+/**
  * A node as the anchor of a new paths view. The query names page views by path and events by name,
  * so a known event name is an event. A mobile screen's path has no leading `/`: under a complete
- * event list, any name that is not on it is a page. A population filter narrows the list to those
- * sessions' events, so it is not complete then.
+ * event list, any name that is not on it is a page.
  */
 export const anchorOf = (
 	name: string,
 	eventNames: HashSet.HashSet<string>,
-	isFiltered: boolean,
+	isComplete: boolean,
 ): PathsAnchor => {
-	const known = HashSet.size(eventNames)
-	const isPage =
-		!HashSet.has(eventNames, name) &&
-		(Str.startsWith("/")(name) || (!isFiltered && known > 0 && known <= EVENTS_LIMIT))
+	const isPage = !HashSet.has(eventNames, name) && (Str.startsWith("/")(name) || isComplete)
 	return isPage ? { kind: "page", pagePath: name } : { kind: "event", eventName: name }
 }
 
@@ -174,13 +179,9 @@ const TallyTable = (
 	options: Readonly<{ label: string; rows: ReadonlyArray<Tally>; total: number; empty: string }>,
 ) => {
 	if (options.rows.length === 0) return EmptyMessage(h, { className: "py-6" }).children(options.empty)
-	const eventNames = HashSet.fromIterable(
-		Arr.map(
-			Option.getOrElse(AsyncData.getData(state.data.events), () => []),
-			(row) => row.eventName,
-		),
-	)
-	const isFiltered = Arr.some(FUNNEL_POPULATION_FILTER_FIELDS, (field) => state.search[field] !== undefined)
+	const events = Option.getOrElse(AsyncData.getData(state.data.events), () => [])
+	const eventNames = HashSet.fromIterable(Arr.map(events, (row) => row.eventName))
+	const isComplete = isCompleteEventList(events.length, state.search)
 	return Table(h, { variant: "bare", size: "sm", ariaLabel: options.label }).children(
 		TableHeader(h).children(
 			TableRow(h).children(
@@ -216,7 +217,7 @@ const TallyTable = (
 									.on(
 										"click",
 										ProductAnalyticsMessage.ClickedStartPaths({
-											anchor: anchorOf(row.name, eventNames, isFiltered),
+											anchor: anchorOf(row.name, eventNames, isComplete),
 										}),
 									),
 						),
