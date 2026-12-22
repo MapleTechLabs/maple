@@ -16,6 +16,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 export { splitToken } from "./style-checks.mjs"
+import { chainAfter } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
 /** Calls `check(node, tokens)` for every string literal and template chunk. */
@@ -69,6 +70,7 @@ const instantState = {
 		messages: {
 			bad: "`{{token}}` eases a colour on a string with hover or press states. State is instant: drop it, and transition only properties that move (opacity, translate, scale, rotate, size).",
 			color: "`{{token}}` eases a colour. A colour changes with state (a parent's hover, selection, focus, open), and state is instant: drop it, and transition only properties that move (opacity, translate, scale, rotate, size).",
+			fade: "`{{token}}` eases an opacity that hover or press sets. State is instant: drop the transition, so the reveal lands with the pointer.",
 		},
 	},
 	create(context) {
@@ -99,7 +101,7 @@ const hoverNeedsActive = {
 
 const toneAlphaSteps = tokenRule(
 	"Washes and edges in a tone use the tone's alpha steps.",
-	"`{{token}}` is a hand-picked tone alpha. Use the tone's steps: `-a1` faint wash, `-a2` a toned box's fill, `-a3` its edge, `-a4` a strong edge.",
+	"`{{token}}` is a hand-picked tone alpha. Use the tone's steps: `-a1` faint wash, `-a2` a toned box's fill, `-a3` its edge, `-a4` a strong edge. `success`, `warning` and `info` have none: write `severity-info`, `severity-warn` and `severity-debug`.",
 	tokenChecks.toneAlphaSteps,
 )
 
@@ -107,11 +109,19 @@ const couldntCopy = {
 	meta: {
 		type: "problem",
 		docs: { description: "Failures read “Couldn't {verb} {object}”." },
-		messages: { bad: "Write failures as “Couldn't {verb} {object}”, not “Failed to …”." },
+		messages: {
+			bad: "Write failures as “Couldn't {verb} {object}”, not “Failed to …”, “Could not …”, “Unable to …” or “… failed to load”.",
+		},
 	},
 	create(context) {
+		const filename = (context.filename ?? context.getFilename()).replaceAll("\\", "/")
+		// Pages and the kit speak to people; `platform/`, `data/` and `og/` hold internal error messages.
+		const isView = /\/src\/(?:pages|kit)\//.test(filename) && !filename.endsWith(".test.ts")
 		const check = (node, text) => {
-			if (text.startsWith("Failed to ") && !text.startsWith("Failed to fetch"))
+			if (
+				(text.startsWith("Failed to ") && !text.startsWith("Failed to fetch")) ||
+				(isView && (/^(?:Could not|Unable to) /.test(text) || /\bfailed to load\b/.test(text)))
+			)
 				context.report({ node, messageId: "bad" })
 		}
 		return {
@@ -286,7 +296,25 @@ const isTrue = (property, name) =>
 	property.value.type === "Literal" &&
 	property.value.value === true
 
-/** `font-mono` with `tabular-nums` (or `mono` with `numeric` on `typography`) sets a number in mono. */
+/** Kit formatters whose result is a number with its unit; clock and date formatters are not here. */
+const NUMBER_FORMATTER =
+	/^format(?:Number|Percent|PercentColumn|Latency|Duration|Bytes|BytesPerSecond|StorageBytes|Throughput|Rate|RatePerHour|ErrorRate|Load|Uptime|Money|Cost|Tokens)$/
+/** `formatNumber(…)`, or a list's size: `String(rows.length)`. */
+const isNumberText = (node) =>
+	node?.type === "CallExpression" &&
+	node.callee.type === "Identifier" &&
+	(NUMBER_FORMATTER.test(node.callee.name) ||
+		(node.callee.name === "String" &&
+			node.arguments[0]?.type === "MemberExpression" &&
+			["length", "size"].includes(node.arguments[0].property.name)))
+/** A builder call whose own text opens with a number. */
+const opensWithNumber = (call) =>
+	chainAfter(call).calls.some(({ method, args }) => method === "children" && isNumberText(args[0]))
+
+/**
+ * `font-mono` with `tabular-nums` (or `mono` with `numeric` on `typography`), and either one around
+ * a formatted number, sets a number in mono.
+ */
 const noMonoNumbers = {
 	meta: {
 		type: "problem",
@@ -298,12 +326,21 @@ const noMonoNumbers = {
 		return {
 			...classStrings((node, tokens) => {
 				const found = utilities(tokens)
-				if (found.has("font-mono") && found.has("tabular-nums"))
+				const call = node.parent
+				if (
+					found.has("font-mono") &&
+					(found.has("tabular-nums") || (call?.type === "CallExpression" && opensWithNumber(call)))
+				)
 					context.report({ node, messageId: "bad" })
 			}),
 			ObjectExpression(node) {
 				const has = (name) => node.properties.some((property) => isTrue(property, name))
-				if (has("mono") && has("numeric")) context.report({ node, messageId: "bad" })
+				const call = node.parent
+				if (
+					has("mono") &&
+					(has("numeric") || (call?.type === "CallExpression" && opensWithNumber(call)))
+				)
+					context.report({ node, messageId: "bad" })
 			},
 		}
 	},
@@ -440,7 +477,80 @@ const hoverEdge = tokenRule(
 	tokenChecks.hoverEdge,
 )
 
+const FAINT_CALLS = new Set(["Typography", "typography"])
+/** Text a person has to read, as far as the source shows it: a word, a digit, a field or a formatted value. */
+const isReadText = (node) => {
+	if (node?.type === "Literal")
+		return (
+			typeof node.value === "number" ||
+			(typeof node.value === "string" && /[\p{L}\p{N}]/u.test(node.value))
+		)
+	if (node?.type === "TemplateLiteral")
+		return (
+			node.expressions.length > 0 ||
+			node.quasis.some((quasi) => /[\p{L}\p{N}]/u.test(quasi.value.cooked ?? ""))
+		)
+	if (node?.type === "ArrayExpression") return node.elements.some(isReadText)
+	if (node?.type === "ConditionalExpression")
+		return isReadText(node.consequent) || isReadText(node.alternate)
+	if (node?.type === "LogicalExpression") return isReadText(node.right)
+	if (node?.type === "MemberExpression") return true
+	return (
+		node?.type === "CallExpression" &&
+		node.callee.type === "Identifier" &&
+		/^(?:String|pluralize|format[A-Z]\w*)$/.test(node.callee.name)
+	)
+}
+
+/** `foreground-faint` is near 2:1: a separator or an empty cell, never a value, a label or a sentence. */
+const noFaintText = {
+	meta: {
+		type: "problem",
+		docs: { description: "Text people read is never the faint grey." },
+		messages: {
+			bad: "This text is set in `foreground-faint`, near 2:1, which is for separators (`·`, `→`) and `EMPTY_VALUE`. Use the `subtle` tone (`text-foreground-subtle`), the last grey that carries information.",
+		},
+	},
+	create(context) {
+		const check = (call) => {
+			const reads = chainAfter(call).calls.some(
+				({ method, args }) => method === "children" && args.some(isReadText),
+			)
+			if (reads) context.report({ node: call, messageId: "bad" })
+		}
+		return {
+			CallExpression(node) {
+				const { callee } = node
+				if (callee.type === "Identifier" && FAINT_CALLS.has(callee.name)) {
+					const options = node.arguments[1]
+					const isFaint =
+						options?.type === "ObjectExpression" &&
+						options.properties.some(
+							(property) =>
+								property.type === "Property" &&
+								property.key.name === "tone" &&
+								property.value.type === "Literal" &&
+								property.value.value === "faint",
+						)
+					if (isFaint) check(node)
+					return
+				}
+				const [classes] = node.arguments
+				if (
+					callee.type === "MemberExpression" &&
+					callee.property.name === "class" &&
+					classes?.type === "Literal" &&
+					typeof classes.value === "string" &&
+					classes.value.split(/\s+/).includes("text-foreground-faint")
+				)
+					check(node)
+			},
+		}
+	},
+}
+
 export const designRules = {
+	"no-faint-text": noFaintText,
 	"couldnt-copy": couldntCopy,
 	"disabled-opacity": disabledOpacity,
 	"focus-ring": focusRing,

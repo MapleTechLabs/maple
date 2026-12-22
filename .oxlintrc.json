@@ -122,11 +122,13 @@
 			],
 			"rules": {
 				"maple/couldnt-copy": "error",
+				"maple/defect-not-loading": "error",
 				"maple/disabled-opacity": "error",
 				"maple/focus-ring": "error",
 				"maple/hover-edge": "error",
 				"maple/font-weight-scale": "error",
 				"maple/no-legacy-utility": "error",
+				"maple/no-faint-text": "error",
 				"maple/no-mono-numbers": "error",
 				"maple/no-off-grid-spacing": "error",
 				"maple/no-unknown-color-token": "error",
@@ -154,7 +156,8 @@
 				"maple/max-animation-duration": "error",
 				"maple/max-blur": "error",
 				"maple/origin-aware-scale": "error",
-				"maple/prefer-dvh": "error"
+				"maple/prefer-dvh": "error",
+				"maple/reduced-motion": "error"
 			}
 		},
 		// Build from the kit (docs/design-rules.md): pages compose packages/views/src/kit and each app's src/kit.

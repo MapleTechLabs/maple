@@ -168,7 +168,7 @@ export const KIT_LOOKS = [
 export const MAX_UI_DURATION_MS = 300
 const DURATION_UTILITY = /^duration-(?:(\d+)|\[(\d*\.?\d+)(ms|s)\])$/
 export const UI_MOTION_SIGNAL =
-	/^(?:animate-in|animate-out|transition-opacity|transition-all|transition-\[(?:.*(?:opacity|scale|translate).*)\])$/
+	/^(?:animate-in|animate-out|transition(?:-(?:opacity|all|transform))?|transition-\[(?:.*(?:opacity|scale|translate|rotate|transform).*)\])$/
 
 export const parseDurationMs = (utility) => {
 	const match = DURATION_UTILITY.exec(utility)
@@ -254,13 +254,25 @@ const isInteractive = ({ variants }) => variants.includes("hover") || variants.i
 /** Colour-only properties: a colour never eases, wherever its change comes from. */
 const EASED_COLOR_PROPS = new Set([...COLOR_PROPS].filter((prop) => prop !== "box-shadow"))
 
+/** Properties that change a look and move nothing; `opacity` beside a `scale` is a movement. */
+const FADED_PROPS = new Set(["opacity", "filter"])
+const isHoverFade = ({ variants, utility }) =>
+	utility.startsWith("opacity-") && variants.some((v) => HOVER_VARIANT.test(v))
+
 export function checkTransitions(parsed, report) {
 	const interactive = parsed.some(isInteractive)
+	const hoverFades = parsed.some(isHoverFade)
 	parsed.forEach(({ variants, utility }, i) => {
 		const list = /^transition-\[([^\]]+)\]$/.exec(utility)
 		const props = list === null ? [] : list[1].split(",")
 		if (utility === "transition-colors" || props.some((prop) => EASED_COLOR_PROPS.has(prop)))
 			report(i, "color")
+		else if (
+			hoverFades &&
+			(utility === "transition-opacity" ||
+				(props.length > 0 && props.every((prop) => FADED_PROPS.has(prop))))
+		)
+			report(i, "fade")
 		else if (
 			variants.length === 0 &&
 			interactive &&
