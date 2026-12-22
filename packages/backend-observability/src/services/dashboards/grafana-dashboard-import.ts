@@ -14,6 +14,7 @@ import {
 	asArray,
 	asRecord,
 	asString,
+	convertOrRefuse,
 	uniqueWidgetId,
 } from "./dashboard-import-shared"
 import { convertGridPos, readGridPos, resolveOverlaps } from "./grafana-import-layout"
@@ -277,14 +278,7 @@ function convertSync(input: unknown): GrafanaImportConversion | DashboardValidat
 export const convertGrafanaDashboardToPortable = Effect.fn("GrafanaDashboardImport.convert")(function* (
 	input: unknown,
 ) {
-	const result = yield* Effect.try({
-		try: () => convertSync(input),
-		catch: (error) =>
-			new DashboardValidationError({
-				message: "Invalid Grafana dashboard",
-				details: [error instanceof Error ? error.message : String(error)],
-			}),
-	})
+	const result = yield* convertOrRefuse("Invalid Grafana dashboard", () => convertSync(input))
 	if (Schema.is(DashboardValidationError)(result)) return yield* result
 	return result
 })

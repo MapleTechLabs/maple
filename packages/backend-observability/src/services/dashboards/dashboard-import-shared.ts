@@ -1,9 +1,10 @@
 // Pure helpers the Perses and Grafana importers share: lenient readers over
 // untrusted JSON, widget ids, placeholder notes and ClickHouse SQL scoping.
 import { dashboardTimeBoundIssue } from "@maple/domain/raw-sql"
-import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, Number as Num, Option, String as Str } from "effect"
 import {
 	type DashboardWidgetSchema,
+	DashboardValidationError,
 	type RawSqlDisplayType,
 	widgetTypeByVisualization,
 } from "@maple/domain/http"
@@ -24,6 +25,23 @@ export const asString = (value: unknown): string | undefined =>
 
 export const asFiniteNumber = (value: unknown): number | undefined =>
 	typeof value === "number" && Number.isFinite(value) ? value : undefined
+
+/** Runs a converter. Callers read a refusal's details, so what it throws goes to the log instead. */
+export const convertOrRefuse = <A>(message: string, convert: () => A) =>
+	Effect.sync(convert).pipe(
+		Effect.catchDefect((defect) =>
+			Effect.logWarning("Dashboard import failed to convert", Cause.die(defect)).pipe(
+				Effect.andThen(
+					Effect.fail(
+						new DashboardValidationError({
+							message,
+							details: ["Maple could not convert this file."],
+						}),
+					),
+				),
+			),
+		),
+	)
 
 const sanitizeIdSegment = (value: string): string => {
 	const normalized = Str.replace(/^-+|-+$/g, "")(Str.replace(/[^a-z0-9_-]+/g, "-")(Str.toLowerCase(value)))
