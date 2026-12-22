@@ -15,7 +15,7 @@ const TIME_ALIAS_RE =
 	/(?:[)\]}'"`]\s*|\*\/\s*|\b(?!(?:SELECT|DISTINCT|AND|OR|NOT|BY|WHERE|PREWHERE|HAVING|WHEN|THEN|ELSE|CASE|BETWEEN|IN|LIKE|ILIKE)\b)\w+\s+)(?:Timestamp|TimestampTime)\b|\b(?:Timestamp|TimestampTime)\b[\s\w,)]{0,200}->/i
 const LOGS_CTE_RE = /\blogs\s+AS\s*\(/i
 const QUERY_START_RE = /^\(\s*(?:SELECT|WITH)\b/i
-const LOGS_ONLY_RE = /\b(?:FROM|from)\s+logs\s+(?:WHERE|where|PREWHERE|prewhere)\b/
+const LOGS_ONLY_RE = /\bFROM\s+logs\s+(?:PREWHERE|WHERE)\b/i
 const OTHER_SOURCE_RE = /\b(?:JOIN|UNION|INTERSECT|EXCEPT)\b/i
 
 /** The clauses of the query level holding `index`, with everything in nested parentheses blanked. */

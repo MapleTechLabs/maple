@@ -444,6 +444,7 @@ describe("$__timeFilter(Timestamp) on logs", () => {
 		`SELECT max(n) FROM (SELECT count() AS n FROM logs WHERE ${filter} GROUP BY ServiceName)`,
 		`WITH l AS (SELECT Body FROM logs WHERE ${filter}) SELECT count() FROM l`,
 		`SELECT count() FROM logs WHERE $__orgFilter AND (Body = '' OR $__timeFilter(Timestamp))`,
+		`Select count() From logs Where ${filter}`,
 	])("adds partition and bucket bounds: %s", (sql) =>
 		Effect.gen(function* () {
 			assert.include((yield* prepareOk(sql)).sql, pruned)
