@@ -8,7 +8,7 @@ import { expect, it } from "vitest"
 const CPU_LIMIT = "Error: Script startup exceeded CPU time limit."
 
 /** Uploads against an API that refuses the first `refusals` uploads with `message`, on a test clock. */
-const upload = (refusals: number, message: string) => {
+const upload = (refusals: number, message: string, dispatchNamespace?: string) => {
 	let uploads = 0
 	const client = HttpClient.make((request) =>
 		Effect.sync(() => {
@@ -35,7 +35,7 @@ const upload = (refusals: number, message: string) => {
 			putWorkerScript({
 				accountId: "account",
 				scriptName: "api",
-				dispatchNamespace: undefined,
+				dispatchNamespace,
 				metadata: { mainModule: "main.js" },
 				files: [
 					new File(["export default {}"], "main.js", { type: "application/javascript+module" }),
@@ -65,6 +65,7 @@ const upload = (refusals: number, message: string) => {
 // Guards the `@alchemy.run/cloudflare` patch in `patches/`: without it the first refusal is final.
 it("uploads a Worker again when Cloudflare refuses it for startup CPU time", async () => {
 	expect(await upload(2, CPU_LIMIT)).toEqual({ uploaded: true, uploads: 3 })
+	expect(await upload(2, CPU_LIMIT, "namespace")).toEqual({ uploaded: true, uploads: 3 })
 	expect(await upload(99, CPU_LIMIT)).toEqual({ uploaded: false, uploads: 5 })
 	// Same error code, but the script itself is broken.
 	expect(await upload(99, "Uncaught ReferenceError: x is not defined")).toEqual({
