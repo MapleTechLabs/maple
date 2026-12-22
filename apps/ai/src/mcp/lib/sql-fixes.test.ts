@@ -123,7 +123,7 @@ it("fixFromError", () => {
 		expect.soft(fix?.sql, sql).not.toMatch(new RegExp(`\\b${from}\\b`))
 	}
 
-	// reads DeploymentEnv on traces from the resource attributes
+	// reads DeploymentEnv from the resource attributes on a cluster whose traces predates the column
 	expect
 		.soft(
 			fixFromError(

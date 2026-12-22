@@ -115,7 +115,11 @@ const identifierFix = (
 ): string | undefined => {
 	const owners = (column: string) =>
 		Arr.filter(tables, (t) => Arr.some(t.columns, (c) => c.name === column)).length
-	if (owners(written) > 0) return undefined
+	if (owners(written) > 0) {
+		// The cluster rejected a column the catalog lists: `traces` predates it (migration 0088).
+		const behind = written === "DeploymentEnv" && tables.length === 1 && tables[0]?.name === "traces"
+		return behind ? DEPLOYMENT_ENV.expr : undefined
+	}
 	const byFold = (name: string, unqualified: boolean) => {
 		const columns = new Set(Arr.flatMap(tables, (t) => Arr.map(t.columns, (c) => c.name)))
 		const [only, ...others] = Arr.filter([...columns], (c) => fold(c) === fold(name))
