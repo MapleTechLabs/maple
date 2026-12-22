@@ -184,7 +184,7 @@ The script, the console steps and the generated files grant the same roles. Mapl
 Google bills two things to the host project:
 
 - Pub/Sub, for the log entries that pass through the topic and subscription. A narrower filter lowers the bill.
-- Cloud Monitoring reads. Each connection runs 46 `timeSeries.list` queries every 5 minutes, growing with the number of time series.
+- Cloud Monitoring reads. Each connection runs up to 66 `timeSeries.list` queries every 5 minutes, growing with the number of time series.
 
 Cloud Asset Inventory searches are free. See [Pub/Sub pricing](https://cloud.google.com/pubsub/pricing) and [Google Cloud Observability pricing](https://cloud.google.com/stackdriver/pricing).
 
