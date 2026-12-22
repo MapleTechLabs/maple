@@ -211,7 +211,9 @@ const computeHome = (s: Inputs) => {
 	// cards drawn sooner jump as Cost, Reviews or Web land ahead of them.
 	const isRanked = isPicked || isProbed || Arr.some(state.shown ?? [], (id) => allowed.includes(id))
 	// A saved order with no card this viewer may still see shows the suggested cards, and reads as such.
-	const isArranged = isPicked || Arr.some(state.layout.cards ?? [], (card) => allowed.includes(card.id))
+	const isArranged =
+		isPicked ||
+		Arr.some(state.layout.cards ?? [], (card) => card.view !== null && allowed.includes(card.id))
 	const hidden = Arr.filter(allowed, (id) => !order.includes(id))
 	// Without suggestions, a section that needs setup is one more card to add.
 	// So is Code reviews for a viewer who may not set it up: the card says why it is empty.

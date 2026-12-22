@@ -14,7 +14,7 @@ export class ReadHome extends Query.Service<ReadHome>()("maple/ReadHome", {
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer(({ key }) =>
-		Effect.map(Clock.currentTimeMillis, (now) => ({ key, state: readHome(key, now) })),
+		Effect.map(Clock.currentTimeMillis, (now) => ({ key, state: readHome(key, now, window.innerWidth) })),
 	)
 }
 
