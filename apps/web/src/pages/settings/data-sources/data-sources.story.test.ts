@@ -222,8 +222,12 @@ describe("Data sources tab", () => {
 				expect(s.model.entryDraft?.name).toBe("shop.payments")
 				s.send(Msg.ChangedEntryNote({ value: "  " }))
 				s.send(Msg.ChangedEntryTimeField({ value: "" }))
+				s.send(Msg.ChangedFieldNote({ field: "id", value: " " }))
 				s.send(Msg.ClickedSaveEntry()).expectExact(UpdateCatalogEntry)
-				expect(argsOf(s)).toMatchObject({ payload: { note: "", time_field: "" }, fromEditor: true })
+				expect(argsOf(s)).toMatchObject({
+					payload: { note: "", time_field: "", field_notes: { id: "" } },
+					fromEditor: true,
+				})
 				s.resolve(
 					UpdateCatalogEntry,
 					Msg.FailedUpdateEntry({

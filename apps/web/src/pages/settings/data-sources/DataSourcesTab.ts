@@ -479,7 +479,6 @@ const update: Update = {
 	ClickedSaveEntry: ($) => {
 		const draft = $.model.entryDraft
 		if (draft === null || isSavingEntry({ model: $.model, props: $.props }, draft.name)) return $.model
-		const fieldNotes = Rec.filter(draft.fieldNotes, (note) => Str.trim(note) !== "")
 		// The draft stays until the write lands, so a failure keeps the edits.
 		return curate(
 			$,
@@ -487,7 +486,8 @@ const update: Update = {
 			{
 				...notePatch(entryNamed($, draft.name), draft.note),
 				time_field: draft.timeField,
-				field_notes: fieldNotes,
+				// An emptied note is sent as "", which hides the source's own comment.
+				field_notes: Rec.map(draft.fieldNotes, Str.trim),
 			},
 			true,
 			{ entryError: null },
