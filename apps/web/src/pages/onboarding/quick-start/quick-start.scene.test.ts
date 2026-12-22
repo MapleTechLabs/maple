@@ -89,6 +89,7 @@ describe("quick start trial", () => {
 						.resolve(StartTrial, QuickStartMessage.StartedTrial())
 						.resolve(RefreshCustomer, Component.noop)
 						.props((current) => ({ ...current, hasPlan: true, isPlanActive: true }))
+						.expectMount(DrawDitherField())
 						.expect(HtmlLocator.role("heading", { name: "What are you running?" }))
 						.toExist()
 						.expect(settingUp)
