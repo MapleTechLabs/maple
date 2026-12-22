@@ -60,6 +60,7 @@ export const RailwayListMessage = UiSchema.TaggedEnum({
 	ClickedSort: { key: SortKey },
 	...FrameMessageFields,
 	ClickedRetryServices: {},
+	ClickedRetryStatus: {},
 	/** While the list is empty (and the status while environments sync). */
 	TickedEmptyRefresh: { includeStatus: Schema.Boolean },
 })
@@ -255,10 +256,12 @@ const StatusView = (
 		return loaded.connected
 			? ServicesView(h, { ...state, status: loaded }, services)
 			: RailwayConnectCta(h)
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, { failure, onRetry: RailwayListMessage.ClickedRetryStatus() })
 	return AsyncResult.matchWithError(status, {
 		onInitial: () => RailwayFleetBandLoading(h),
-		onError: (failure) => ErrorState(h, { failure }),
-		onDefect: (defect) => ErrorState(h, { failure: toLoadFailure(defect) }),
+		onError: (failure) => failed(failure),
+		onDefect: (defect) => failed(toLoadFailure(defect)),
 		onSuccess: () => RailwayFleetBandLoading(h),
 	})
 }
@@ -280,6 +283,7 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 			completeSpin: (version) => CompleteRailwayReloadSpin.make({ version }),
 		}),
 		ClickedRetryServices: ($) => $.run(RefreshRailway.make({})),
+		ClickedRetryStatus: ($) => $.run(RefreshRailwayStatus.make({})),
 		TickedEmptyRefresh: ($, { includeStatus }) =>
 			includeStatus
 				? $.run(RefreshRailway.make({})).run(RefreshRailwayStatus.make({}))
