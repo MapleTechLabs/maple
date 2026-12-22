@@ -479,7 +479,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/WhereField.ts` `WhereKeyLookup`, `WhereFieldProps`, `WhereFieldMessage`, `WhereFieldEvents`, `TrackWhereCaret`, `FollowWhereCaret`, `PlaceWhereCaret`, `autocompleteAt`, `requestOf`, `WhereFieldNoDeps`, `WhereField`, `WhereFieldWithoutLookups`: One where editor with suggestions (Effect UI), the per-field part of `page/kit/where-field*`: the caret, the open list and the active key's values (a query) live here; the expre...
 - `apps/web/src/kit/WidgetShell.ts` `WidgetShell`: A read-only widget shell (Effect UI), as `page/kit/widget-shell`: title, hint, hoisted legend chips, headline value, content and footer.
 - `apps/web/src/kit/WindowSparkline.ts` `WindowSparkline`: A thin line sparkline placed on the time window (Effect UI), as `page/infra-integrations/kit/window-sparkline`: a missing bucket breaks the line.
-- `apps/web/src/kit/WorkflowRing.ts` `WorkflowRingIcon`: An issue's workflow state as a ring that fills as the work progresses (Effect UI), as `page/kit/issue-workflow`'s `workflowRingIcon`.
+- `apps/web/src/kit/WorkflowStateIcon.ts` `WorkflowStateIcon`: An issue's workflow state as its glyph; 12px puts the 24-unit pixel grid on whole pixels.
 - `apps/web/src/kit/advanced-filter.ts` `ADVANCED_TEXTAREA_CLASS`: The where editor's box in the dialog: mono, resizable, a few lines tall.
 - `apps/web/src/kit/agent-debug-prompt.ts` `formatAgentDebugPrompt`, `agentPromptFromIssue`: The prompt an error issue hands a coding agent: the error, its counts and top frame, and the Maple tools to use.
 - `apps/web/src/kit/agent-handoff.ts` `AgentSurface`, `SETUP_PROMPT_HINT`, `ClipboardOutcome`, `Message`, `handoffPrompt`, `readArm`, `AgentEvent`: The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
@@ -537,7 +537,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/issue-actor.ts` `resolveActorIdentity`: Actor avatars and chips.
 - `apps/web/src/kit/issue-pick-items.ts` `PICKER_HOTKEY`, `severityPickItems`, `statePickItems`: The severity and status pickers' rows, as `page/errors/kit/pickers` lists them.
 - `apps/web/src/kit/issue-severity.ts` `SEVERITY_TONE`, `SEVERITY_FILL`, `SEVERITY_TOKEN`, `SEVERITY_TEXT`, `SEVERITY_LABEL`, `isIssueSeverity`: The severity badge's maps and marks.
-- `apps/web/src/kit/issue-workflow.ts` `WORKFLOW_LABEL`, `workflowRingMarks`: An error issue's workflow state: its label and the ring icon that fills as work progresses.
+- `apps/web/src/kit/issue-workflow.ts` `WORKFLOW_LABEL`, `WORKFLOW_COLOR`, `WORKFLOW_ICON`: An error issue's workflow state: its label, colour and glyph.
 - `apps/web/src/kit/json-block.ts` `prettyJson`: A value as indented JSON text, for `jsonBlock`.
 - `apps/web/src/kit/laptop-column.ts` `LAPTOP_COLUMN`, `BELOW_LAPTOP`: A table column a laptop screen has room for beside the sidebar.
 - `apps/web/src/kit/last-by.ts` `lastBy`: A derivation that views call on every message, recomputed only when one of its inputs changes.
