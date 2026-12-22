@@ -27,6 +27,7 @@ import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend-pla
 import { gcpConnectorSecretSlot } from "@maple/backend-platform/secret-slots"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { readGcpServiceAccountEmail } from "./gcp/config"
 import { ingestBaseUrl } from "@maple/backend-core/ingest/ingest-sender"
@@ -203,13 +204,14 @@ export class GcpConnectorService extends Context.Service<GcpConnectorService, Gc
 			const database = yield* Database
 			const securityLifecycle = yield* IntegrationSecurityLifecycle
 			const env = yield* Env
+			const lookupKey = yield* CredentialLookupKey
 			const keyring = yield* secretKeyringFromEnv(
 				env,
 				(message) => new IntegrationsPersistenceError({ message }),
 			)
 			// The ingest gateway hashes a pushed secret with this key and looks the row up by it.
 			const lookupHmacKey = yield* ingestKeyLookupHmacKey(
-				env,
+				lookupKey,
 				(message) => new IntegrationsPersistenceError({ message }),
 			)
 			const ingestBase = ingestBaseUrl(env)

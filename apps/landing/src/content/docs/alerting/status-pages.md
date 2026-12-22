@@ -24,15 +24,18 @@ You need the engineer or admin role in the organization.
 4. Under **Look**, pick a preset and a **Mode** (**Auto**, **Light** or **Dark**). The preview on the right shows the page as visitors get it, with your monitors' real uptime.
 5. Click **Publish page**, or **Save as draft** to keep it private.
 
-Nothing is public until you publish. A draft page shows the banner "This page is a draft" in the editor until you click **Publish page**. After that, saved changes go out within a minute. **Open page** in the page header opens the public page.
+Nothing is public until you publish. A draft page shows the banner "This page is a draft" in the editor until you click **Publish page**. After that, saved changes go out within a minute. **Open public page**, in the menu in the page header, opens the public page.
 
-If **Status pages** is missing from the sidebar, the feature is not enabled for your organization yet.
+A page has four tabs: **Live page** (the page as visitors get it), **Incidents**, **Maintenance** and **Settings**. **Settings** has four sections:
 
-The editor has four tabs: **Page** (the page itself, where you edit components and incidents), **Appearance**, **Settings** and **JSON** (the whole page as one config document).
+- **Basic settings**: the name, address and description, the custom domain, who can view the page, and what happens when a monitor goes down.
+- **Monitors**: the components on the page and their order.
+- **Appearance**: branding, theme and links.
+- **Advanced**: the break-glass token and **Page JSON**, the whole page as one config document.
 
 ## Components
 
-Click a component on the **Page** tab to edit it:
+Open **Settings → Monitors**. **Add monitors** adds components, and clicking one edits it:
 
 - **Shown as**: the name visitors see.
 - **Group**: components with the same group are listed under one heading.
@@ -74,7 +77,7 @@ The page shows "Live checks are delayed" with the time of the last known state, 
 
 Org members can post to a status page; analysts cannot.
 
-1. On the **Page** tab, click **Post incident**.
+1. On the **Incidents** tab, click **Declare incident**. For maintenance, click **Schedule maintenance** on the **Maintenance** tab.
 2. Pick the **Kind**: **Incident** or **Maintenance**.
 3. Enter a **Title**, such as `Elevated API errors`, and pick the **Affected components**.
 4. For an incident, set the **Status** and **Impact** (**None**, **Minor**, **Major** or **Critical**). For maintenance, set **Starts** and **Ends**.
@@ -82,7 +85,7 @@ Org members can post to a status page; analysts cannot.
 6. Click **Review**. The review step shows the post as it will appear and what changes on the page.
 7. Click **Publish** (**Schedule** for maintenance), or **Save as draft**.
 
-A draft is not on the public page. It is listed under **Incidents** in the editor's **On this page** list, where **Publish** puts it on the page.
+A draft is not on the public page. Open it from its tab and click **Publish** to put it on the page.
 
 To follow up, open the incident and click **Post update**. Each update has a status and a message and also goes through **Review**. Use **Resolve** (**Complete** for maintenance) to close it, and **Edit details** to change the title, impact, times or components without posting an update.
 
@@ -97,7 +100,7 @@ A resolved incident or completed maintenance stays listed, with its updates, for
 
 ### Automatic incidents from monitors
 
-Under **Settings → Behaviour**, **When a linked monitor goes down** sets what happens when a monitor behind a component goes down:
+Under **Settings → Basic settings**, **When a linked monitor goes down** sets what happens when a monitor behind a component goes down:
 
 - **Off** (the default): nothing is posted.
 - **Open a draft for me to publish**: a draft incident waits under **Incidents** in the editor.
@@ -109,7 +112,7 @@ A component's status follows its monitor whether or not this setting is on.
 
 ## Appearance
 
-The **Appearance** tab holds:
+**Settings → Appearance** holds:
 
 - **Branding**: **Logo URL** (also the image when the page is shared), **Dark mode logo URL** and **Favicon URL**.
 - **Preset**: **Default**, **Maple**, **Mono**, **Cosmic Night** or **Vintage Paper**. Picking a preset also resets the font and corners to the ones it is designed around.
@@ -119,11 +122,11 @@ The **Appearance** tab holds:
 
 Colors are `#rrggbb` hex values. Maple refuses a theme whose text would be hard to read: text on the background and on cards, and the status colors on both, need a WCAG contrast ratio of at least 4.5:1. The editor shows "Text is hard to read" with the ratio it found, and the API answers with the same message. An accent below 4.5:1 on the background is still used as a fill, but links keep the preset's link color.
 
-The page name, **Address**, description, **Website URL**, **Privacy policy URL**, **Terms of service URL**, **Support URL** (shown as Contact support in the header) and **Show powered by Maple** are on the **Settings** tab. Links must be `https`.
+It also holds **Show powered by Maple** and the links: **Website URL**, **Privacy policy URL**, **Terms of service URL** and **Support URL** (shown as Contact support in the header). Links must be `https`. The page name, **Address** and description are under **Settings → Basic settings**.
 
 ## Private pages
 
-**Settings → Who can view** has three options. Changing it needs the admin role.
+**Settings → Basic settings → Who can view** has three options. Changing it needs the admin role.
 
 | Option                 | Who can read it                                                                                                                        |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -139,7 +142,7 @@ An internal page cannot have a custom domain, so remove the domain before switch
 
 A page can answer on a subdomain you control, such as `status.acme.com`, with a certificate Maple issues and renews. You need the engineer or admin role.
 
-1. Open **Settings → Custom domain**, enter the **Hostname** and click **Add domain**.
+1. Open **Settings → Basic settings**. Under **Custom domain**, enter the **Hostname** and click **Add domain**.
 2. Add both records from the **DNS records to add** table at your DNS provider:
     - A `CNAME` from your hostname to the target Maple shows. It points the domain at Maple and is always needed.
     - A `TXT` record named `_maple-challenge.<your hostname>`. It proves you own the domain, and Maple sets the domain up only after it finds this record. You can remove it once the domain is active.
@@ -167,7 +170,7 @@ The rules for a custom domain:
 
 The page keeps serving its last published state even when the rest of Maple is unreachable. A break-glass token lets you post incident updates straight to the hosted page when Maple itself is down. Managing the token needs the admin role.
 
-1. Open **Settings → Break-glass token** and click **Issue token**.
+1. Open **Settings → Advanced**. Under **Break-glass token**, click **Issue token**.
 2. Copy the token, which starts with `mstat_`, into your password manager. It is not shown again. The panel then shows only its last 6 characters.
 
 During an outage:

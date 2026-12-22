@@ -12,7 +12,7 @@ import { QueryEngineExecuteResponse } from "@maple/domain/query-engine"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
@@ -161,7 +161,7 @@ const makeHarness = (options: {
 	readonly warehouse?: WarehouseQueryServiceApi
 }) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

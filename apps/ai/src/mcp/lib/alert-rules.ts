@@ -1,6 +1,6 @@
 /** Pieces the alert MCP tools share: parameter vocabularies, rule rows, and error mapping. */
 import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import type { AlertRuleFirstEvaluation, AlertRuleRow } from "@maple/domain/mcp-outputs"
+import type { AlertRuleFirstEvaluation, AlertRuleRow } from "@maple/mcp-outputs"
 import {
 	AlertCheckStatus,
 	AlertComparator,

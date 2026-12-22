@@ -2,8 +2,8 @@
 
 Credentials Maple holds for a customer (OAuth tokens, warehouse passwords, webhook secrets,
 alert destination secrets, ...) are sealed with AES-256-GCM before they reach Postgres. The
-code is `packages/backend/src/platform/SecretBox.ts`; the list of sealed columns is
-`packages/backend/src/platform/secret-slots.ts`.
+code is `packages/backend-platform/src/platform/SecretBox.ts`; the list of sealed columns is
+`packages/backend-platform/src/platform/secret-slots.ts`.
 
 ## Storage
 
@@ -92,7 +92,7 @@ fixture master's slot keys are pinned there and in the gateway's tests.
 3. Seal with `sealSecret(keyring, slot, ref, plaintext, onError)` and open with `openSecret`.
    Take the ref from the stored row or the authenticated tenant, never from request input.
 4. Add the column to `RESEAL_TARGETS` in
-   `packages/backend/src/services/secrets/reseal-targets.ts`. A slot without a target there does
+   `apps/pollers/src/services/secrets/reseal-targets.ts`. A slot without a target there does
    not compile: a column that is never resealed stops opening once its old key is retired.
 
 ## Resealing

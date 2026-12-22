@@ -8,7 +8,7 @@ import {
 	PublishStatusPageOutput,
 	SetStatusPageDomainOutput,
 	StatusPageIncidentMutationOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { executeSql } from "@maple/backend-testing/test-pglite"
 import type { McpToolResult } from "../types"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"

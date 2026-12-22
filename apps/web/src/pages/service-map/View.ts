@@ -18,7 +18,6 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { AsyncResult } from "effect/reactivity"
 import { LONG_RANGE_PRESET_VALUES } from "../../kit/time-range-picker"
 import { pickTimeSearch } from "../../kit/view-tabs"
-import { AppRoute, hrefOf } from "../../route"
 import { DashboardPage } from "../../kit/DashboardPage"
 import { environmentEntries } from "../../kit/EnvironmentSwitcher"
 import { TimeControls } from "../../kit/TimeControls"
@@ -33,6 +32,8 @@ import {
 	type ScopedRows,
 	scopedRows,
 	selectedEnvironment,
+	serviceHrefOf,
+	tracesHrefOf,
 } from "./derive"
 import { ServiceMapEmptyState } from "./EmptyState"
 import { ServiceMapMessage as Msg } from "./messages"
@@ -155,6 +156,8 @@ type MapState = Readonly<{
 /** The shared service panel, with the Infrastructure tab only the dashboard can back. */
 const serviceDetail = (h: H, state: MapState, serviceId: string) => {
 	const { rows, map, props } = state
+	const window = pickTimeSearch(props.search)
+	const scope = { window, environment: selectedEnvironment(props.search, heldOf(state.queries.facets)) }
 	const workloads = Arr.filter(rows.workloads, (workload) => workload.serviceName === serviceId)
 	const runtimes = Arr.filter(rows.runtimes, (runtime) => runtime.serviceName === serviceId)
 	return ServicePanel(h, {
@@ -170,15 +173,14 @@ const serviceDetail = (h: H, state: MapState, serviceId: string) => {
 		),
 		durationSeconds: state.durationSeconds,
 		dbEdges: rows.dbEdges,
-		serviceHref: (serviceName) => hrefOf(AppRoute.Service({ serviceName, search: {} })),
-		// Span scope: most services never own a trace's root span.
-		tracesHref: hrefOf(AppRoute.Traces({ search: { services: [serviceId], rootOnly: false } })),
+		serviceHref: serviceHrefOf(scope),
+		tracesHref: tracesHrefOf(scope, serviceId),
 		toMapMessage: toMap,
 		infrastructure: {
 			selected: state.model.serviceTab,
 			onSelect: (value) => Msg.PickedServiceTab({ value }),
 			count: Num.sum(workloads.length, runtimes.length),
-			content: () => InfrastructureTab(h, workloads, runtimes, pickTimeSearch(props.search)),
+			content: () => InfrastructureTab(h, workloads, runtimes, window),
 		},
 	})
 }

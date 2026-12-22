@@ -13,7 +13,7 @@ import {
 	String as Str,
 	DateTime,
 } from "effect"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { OnboardingAgentRunService } from "@maple/backend-core/onboarding/OnboardingAgentRunService"
@@ -37,7 +37,7 @@ const config = (overrides: Record<string, string> = {}) =>
 	)
 
 const makeLayer = (testDb: TestDb, overrides: Record<string, string> = {}) => {
-	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config(overrides))))
+	const base = Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config(overrides))))
 	const apiKeys = ApiKeysService.layer.pipe(Layer.provide(base))
 	const runs = OnboardingAgentRunService.layer.pipe(Layer.provide(base))
 	return CliDeviceAuthService.layer.pipe(

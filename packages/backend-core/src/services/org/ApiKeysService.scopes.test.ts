@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Layer, Option, Schema } from "effect"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { ApiKeysService } from "./ApiKeysService"
 
@@ -25,7 +25,7 @@ const testConfig = () =>
 
 const makeLayer = () => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	return ApiKeysService.layer.pipe(Layer.provide(Layer.mergeAll(envLive, testDb.layer)))
 }
 

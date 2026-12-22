@@ -3,7 +3,7 @@ import { API_KEY_PREFIX } from "@maple/backend-platform/credential-tokens"
 import { makeResolveClerkUser } from "@maple/auth"
 import { CurrentTenant } from "@maple/domain/http"
 import { Effect, Layer, String as Str } from "effect"
-import { Env } from "@maple/backend-platform/Env"
+import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
 import { getBearerToken } from "./bearer-token"
 
 /**
@@ -13,7 +13,7 @@ import { getBearerToken } from "./bearer-token"
 export const UserSessionAuthorizationLive = Layer.effect(
 	CurrentTenant.UserSessionAuthorization,
 	Effect.gen(function* () {
-		const env = yield* Env
+		const env = yield* SessionAuthConfig
 		const resolveUser = makeResolveClerkUser(env)
 
 		return CurrentTenant.UserSessionAuthorization.of({

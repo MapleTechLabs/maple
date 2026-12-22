@@ -6,6 +6,7 @@ import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { API_CORS_OPTIONS } from "@maple/backend-platform/http/api-cors"
 import { rawRoutes } from "@maple/backend-platform/http/raw-routes"
 import { Env } from "@maple/backend-platform/Env"
+import { ConfigLive } from "./config"
 import { HttpAiModelsInternalLive } from "@/routes/internal/ai-models.http"
 import { HttpAiEvaluationsInternalLive } from "@/routes/internal/ai-evaluations.http"
 import { HttpAiSessionsInternalLive } from "@/routes/internal/ai-sessions.http"
@@ -375,5 +376,5 @@ export const ApiAuthLive = Layer.mergeAll(
 	// it; without it that layer cannot build, which is deliberate — the header
 	// must never end up silently ignored in a runtime that forgot to wire this.
 	Layer.provideMerge(OrgMembershipService.layer),
-	Layer.provideMerge(Layer.mergeAll(Env.layer, EdgeCacheServiceLive)),
+	Layer.provideMerge(Layer.mergeAll(ConfigLive, EdgeCacheServiceLive)),
 )

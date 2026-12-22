@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { AuditSetupOutput } from "@maple/domain/mcp-outputs"
+import { AuditSetupOutput } from "@maple/mcp-outputs"
 import { PublicIdPrefixes, encodePublicId, type PublicIdPrefix } from "@maple/domain/http/v2"
 import { INTEGRATION_PROVIDERS } from "@maple/domain/integration-inventory"
 import { CurrentMcpTenant } from "../tenant"

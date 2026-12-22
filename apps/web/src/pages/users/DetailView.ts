@@ -1187,26 +1187,33 @@ const logsBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 		? unavailableTab(h, "FileIcon", "Logs are not indexed per user here", UNINDEXED_DESCRIPTION)
 		: Arr.isReadonlyArrayEmpty(detail.logs)
 			? noRows(h, "No logs from this user in this window")
-			: ToolTable(h).children(
-					ToolTableHead(h).children(
-						Th(h, { label: "Time", width: "w-20 shrink-0" }),
-						Th(h, { label: "Level", width: "w-16 shrink-0" }),
-						Th(h, { label: "Service", width: SERVICE_LANE }),
-						Th(h, { label: "Message", width: columnClass({ min: "0" }) }),
-					),
-					ToolTableBody(h).children(
-						Arr.map(detail.logs, (log) =>
-							ToolTableRow(h, log.href === null ? {} : { href: log.href }).children(
-								timeCell(h, log.atMs, clock),
-								h.span
-									.class("w-16 shrink-0")
-									.children(SeverityBadge(h, { severity: log.severity })),
-								serviceCell(h, log.service),
-								cellText(h, log.body, "w-0 flex-1"),
-							),
-						),
-					),
+			: CappedList(
+					h,
+					logsTable(h, detail, clock),
+					detail.logs.length,
+					detail.profile.logs ?? detail.logs.length,
+					"log",
 				)
+
+const logsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
+	ToolTable(h).children(
+		ToolTableHead(h).children(
+			Th(h, { label: "Time", width: "w-20 shrink-0" }),
+			Th(h, { label: "Level", width: "w-16 shrink-0" }),
+			Th(h, { label: "Service", width: SERVICE_LANE }),
+			Th(h, { label: "Message", width: columnClass({ min: "0" }) }),
+		),
+		ToolTableBody(h).children(
+			Arr.map(detail.logs, (log) =>
+				ToolTableRow(h, log.href === null ? {} : { href: log.href }).children(
+					timeCell(h, log.atMs, clock),
+					h.span.class("w-16 shrink-0").children(SeverityBadge(h, { severity: log.severity })),
+					serviceCell(h, log.service),
+					cellText(h, log.body, "w-0 flex-1"),
+				),
+			),
+		),
+	)
 
 const eventsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 	Arr.isReadonlyArrayEmpty(detail.events)

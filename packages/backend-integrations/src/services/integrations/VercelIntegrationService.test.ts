@@ -4,7 +4,7 @@ import { ConfigProvider, Deferred, Effect, Fiber, Layer, Schema, Array as Arr, S
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { OrgId, UserId, VercelConnectRequest, VercelSettingsRequest } from "@maple/domain/http"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import { publicSourceId } from "@maple/backend-core/org/integration-sources"
@@ -291,7 +291,7 @@ const makeLayer = (testDb: TestDb, fake: VendorFake.VendorFake) =>
 		Layer.provide(fake.layer),
 		Layer.provide(testDb.layer),
 		Layer.provide(IntegrationCostLifecycle.noop),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)
 

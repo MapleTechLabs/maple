@@ -27,6 +27,7 @@ import {
 	type RetainedInventory,
 	type RetainedLeftover,
 } from "@maple/local-server/retained-leftovers"
+import { ServerStateError } from "@maple/local-server/store-errors"
 import { isStoreDirty, readMarker } from "@maple/local-server/store-version"
 import { jsonFormatRequested, writeJson } from "./json-output"
 import { commandScope, mapleCommand } from "./server-args"
@@ -207,13 +208,10 @@ export const schemaMigrate = Command.make("migrate", {
 					return
 				}
 				if (!args.yes) {
-					if (json) return yield* writeJson({ started: false, plan: planJson(plan) })
-					yield* Effect.sync(() =>
-						process.stderr.write(
-							`${amber("Migration not started.")}\n${planSummary(plan)}Re-run with ${bold(mapleCommand("schema migrate --yes", commandScope({ dataDir })))} to confirm.\n`,
-						),
-					)
-					return
+					if (json) yield* writeJson({ started: false, plan: planJson(plan) })
+					return yield* new ServerStateError({
+						message: `Migration not started.\n${planSummary(plan)}Re-run with ${bold(mapleCommand("schema migrate --yes", commandScope({ dataDir })))} to confirm.`,
+					})
 				}
 			}
 			const result = yield* maintenanceEffect({
@@ -251,12 +249,9 @@ export const schemaAbandon = Command.make("abandon", {
 		Effect.fnUntraced(function* (args) {
 			const dataDir = resolvedDataDir(args.dataDir)
 			if (!args.yes) {
-				yield* Effect.sync(() =>
-					process.stderr.write(
-						`${amber("Target not abandoned.")} This moves only the journal-owned staged target into a recoverable quarantine and preserves the active source, checkpoints, and rollback data. Re-run with ${bold(mapleCommand("schema abandon --yes", commandScope({ dataDir })))} to confirm.\n`,
-					),
-				)
-				return
+				return yield* new ServerStateError({
+					message: `Target not abandoned. This moves only the journal-owned staged target into a recoverable quarantine and preserves the active source, checkpoints, and rollback data. Re-run with ${bold(mapleCommand("schema abandon --yes", commandScope({ dataDir })))} to confirm.`,
+				})
 			}
 			const quarantine = yield* maintenanceEffect({
 				operation: "schema.abandon",

@@ -23,7 +23,9 @@ import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { WarehouseQueryService, WarehouseSqlClientFactory } from "./WarehouseQueryService"
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import { TinybirdOrgTokenService } from "@maple/backend-core/warehouse/TinybirdOrgTokenService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import { RetentionService, TestReadHorizonMemoLive } from "@maple/backend-core/retention/RetentionService"
 import { cleanupTestDbs, createTestDb, testEdgeCache, type TestDb } from "@maple/backend-testing/test-pglite"
 import { CurrentDataScope } from "./data-scope"
@@ -51,7 +53,7 @@ const GATEWAY = {
 }
 
 const envLayer = (extra: Record<string, string>, signing: boolean) =>
-	Env.layer.pipe(
+	EnvTestLive.pipe(
 		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
@@ -78,7 +80,7 @@ const envLayer = (extra: Record<string, string>, signing: boolean) =>
 	)
 
 /** The org token service with the retention service whose read horizon it reads, as the app wires them. */
-const tokenLayers = <E>(envLive: Layer.Layer<Env, E>, testDb: TestDb) => {
+const tokenLayers = <E>(envLive: Layer.Layer<Env | WarehouseConfig, E>, testDb: TestDb) => {
 	const retentionLive = RetentionService.layer.pipe(
 		Layer.provide(Layer.mergeAll(testDb.layer, testEdgeCache(testDb), TestReadHorizonMemoLive)),
 	)

@@ -42,6 +42,7 @@ import {
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
 import { PodTable, PodTableLoading } from "../kit/PodTable"
+import { podsCount } from "../kit/pods-count"
 import { failureOf, valueOf } from "../kit/results"
 import { InfraNoDataGuide } from "../kit/InfraNoDataGuide"
 import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
@@ -333,4 +334,7 @@ export const WorkloadPods = <M>(
 ) =>
 	h.div
 		.class("space-y-3")
-		.children(SectionHeading(h, { as: "h3", title: "Pods" }), PodsBody(h, inputs, pods))
+		.children(
+			SectionHeading(h, { as: "h3", title: "Pods", count: podsCount(pods) }),
+			PodsBody(h, inputs, pods),
+		)

@@ -11,7 +11,7 @@ import {
 	type QueryResult,
 	valueTypeOf,
 } from "@maple/promql"
-import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/domain/mcp-outputs"
+import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/mcp-outputs"
 import { CliUsageError } from "../lib/errors"
 import { parseTimestampMs, type Range } from "./time"
 

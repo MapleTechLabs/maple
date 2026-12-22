@@ -4,7 +4,7 @@ import { AuthorizationV2, MapleApiV2 } from "@maple/domain/http/v2"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import {
 	WarehouseQueryService,
@@ -144,7 +144,7 @@ const basic = (user: string, password: string) =>
 
 const makeHarness = (warehouse: WarehouseQueryServiceApi = catalogWarehouse) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(ApiKeysService.layer, AuthService.layer).pipe(
 		Layer.provideMerge(Layer.mergeAll(envLive, testDb.layer)),
 	)

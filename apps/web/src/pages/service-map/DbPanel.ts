@@ -210,19 +210,20 @@ export const DatabasePanel = <M>(h: Html.H<M>, state: DatabasePanelState<M>, inp
 				inputs.planetscale === undefined
 					? []
 					: [PlanetscaleSection(h, state.branchStats, inputs.planetscale)],
-				h.div
-					.class("space-y-3")
-					.children(
-						Separator(h, "horizontal", undefined),
-						HStack(h, { gap: "2", justify: "between" }).children(
-							Eyebrow(h, { as: "h4" }, ["Query activity"]),
-							isWaiting && metrics.response !== null
-								? [Typography(h, { size: "3xs", tone: "muted" }).children("Refreshing")]
-								: [],
-						),
-						Option.toArray(FailureAlert(h, state.dbSummary)),
-						QueryActivity(h, state.charts, metrics.response, isWaiting),
+				h.div.class("space-y-3").children(
+					Separator(h, "horizontal", undefined),
+					HStack(h, { gap: "2", justify: "between" }).children(
+						Eyebrow(h, { as: "h4" }, ["Query activity"]),
+						isWaiting && metrics.response !== null
+							? [Typography(h, { size: "3xs", tone: "muted" }).children("Refreshing")]
+							: [],
 					),
+					Option.toArray(FailureAlert(h, state.dbSummary)),
+					// A failed read is not a window without spans.
+					metrics.response === null && Option.isSome(AsyncData.getError(state.dbSummary))
+						? []
+						: QueryActivity(h, state.charts, metrics.response, isWaiting),
+				),
 				TopQueries(h, metrics.response),
 				metrics.callers.length === 0
 					? []

@@ -49,6 +49,7 @@
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",
 		"@maple/ingest-rules": "workspace:*",
+		"@maple/mcp-outputs": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/query-engine": "workspace:*",
 		"@maple/query-engine-integrations": "workspace:*",

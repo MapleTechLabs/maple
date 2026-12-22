@@ -76,6 +76,7 @@ export const SettingsMessage = UiSchema.TaggedEnum({
 	ArrivedSettings: {},
 	ArrivedStatus: { status: GithubIntegrationStatus },
 	ClickedRetrySettings: {},
+	ClickedRetryRepoConfig: {},
 	ClickedRetryStatus: {},
 	PickedModel: { value: Schema.String },
 	SettledSaveSettings: {

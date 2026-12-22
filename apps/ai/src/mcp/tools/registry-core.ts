@@ -3,7 +3,7 @@ import * as Policy from "@maple/domain/policy"
 import { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import { scopeAllows } from "@maple/domain/http/v2"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { McpToolFamilyActions, McpToolOutputs } from "@maple/domain/mcp-outputs"
+import { McpToolFamilyActions, McpToolOutputs } from "@maple/mcp-outputs"
 import {
 	Clock,
 	Effect,

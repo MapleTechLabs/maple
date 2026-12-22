@@ -21,7 +21,7 @@ goes through `VcsSyncQueue` to `VcsSyncService` and the `PullRequestEventSink` p
 binding in `apps/api/src/vcs-sync-runtime.ts` is `pullRequestEventSinkFanout`: fix verification and
 the review trigger both run on every delivery, each isolated so one cannot starve the other.
 
-`PrReviewService.onPullRequestEvent` (`packages/backend/src/services/pr-review/`) then decides,
+`PrReviewService.onPullRequestEvent` (`packages/backend-pr-review/src/services/pr-review/`) then decides,
 in order, skipping with the reason in brackets:
 
 - the action is `opened`, `reopened`, `synchronize` or `ready_for_review` (`action`);
@@ -192,7 +192,7 @@ chat session, so Agent Sessions shows its transcript.
 
 A review reads the diff against the organization's own telemetry before the agent starts, so the
 facts are computed rather than asked of the model. `PrReviewTelemetryService.analyze`
-(`packages/backend/src/services/pr-review/telemetry/`) runs in `start` beside the rule-file read,
+(`packages/backend-pr-review/src/services/pr-review/telemetry/`) runs in `start` beside the rule-file read,
 best effort with a 20 s ceiling, and stores its result on `pr_reviews.telemetry_json`. It reads:
 
 - the last 7 days of per-operation traffic across services (`operationTrafficHourlyQuery`, the

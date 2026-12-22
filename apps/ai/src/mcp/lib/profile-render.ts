@@ -1,7 +1,7 @@
 // How `profile_hotspots` reads to a model: one body per mode over the same output. Function and
 // file names are the profiled program's own text: clipped into table cells (the table escapes
 // them), JSON-quoted anywhere else.
-import type { ProfileHotspotsOutput } from "@maple/domain/mcp-outputs"
+import type { ProfileHotspotsOutput } from "@maple/mcp-outputs"
 import { formatDuration, formatNumber } from "@maple/domain/format"
 import { CH } from "@maple/query-engine"
 import { Number as Num, Array as Arr, Option, Result, String as Str } from "effect"

@@ -8,7 +8,7 @@ import { Number as Num, Effect, Option, Schema, Struct, Array as Arr, String as 
 import { IsoDateTimeString } from "@maple/domain"
 import { AlertRulePreviewRequest, type AlertRulePreviewResponse } from "@maple/domain/http"
 import { scopeAllows } from "@maple/domain/http/v2"
-import { PreviewAlertRuleOutput } from "@maple/domain/mcp-outputs"
+import { PreviewAlertRuleOutput } from "@maple/mcp-outputs"
 import { rawAlertPerformanceHints, rawAlertSampleCountWarning } from "@maple/domain/raw-sql"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"

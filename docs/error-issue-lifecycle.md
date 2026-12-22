@@ -3,7 +3,7 @@
 How an error goes from "something threw in production" to "fixed, and we checked".
 
 This is the flow both humans and agents are meant to follow. If you are changing anything under
-`packages/backend/src/services/errors/`, this page is the contract you are changing.
+`packages/backend-errors/src/services/errors/`, this page is the contract you are changing.
 
 ## The pieces
 
@@ -223,7 +223,7 @@ loop in verification without a human ever seeing it.
 
 - **Every state write is guarded on the state it was decided from.** `applyTransition` and the
   alert/integration reopen go through `transitionRow`
-  (`packages/backend/src/platform/transition-row.ts`): the UPDATE carries
+  (`packages/backend-platform/src/platform/transition-row.ts`): the UPDATE carries
   `workflow_state IN (<what was read>)`, so a concurrent move wins and the late writer gets a 409.
   The errors tick's regression carries the same guard in its own bulk UPDATE (`applyRegressions`
   in `error-tick-persistence.ts`, `workflow_state = 'done'`) and skips the rows it lost. A fixed
@@ -321,22 +321,22 @@ loop in verification without a human ever seeing it.
 
 ## The files
 
-| Concern                                 | File                                                                                                             |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| State machine, transitions, labels      | `packages/domain/src/http/errors.ts`                                                                             |
-| Verification windows, verdicts          | `packages/domain/src/http/fix-verification.ts`                                                                   |
-| Transitions, leases, timeline events    | `packages/backend/src/services/errors/ErrorIssueWorkflowService.ts`                                              |
-| Merging and unmerging issues            | `packages/backend/src/services/errors/ErrorIssueMergeService.ts`                                                 |
-| Grouping keys (which hashes are one)    | `packages/domain/src/tinybird/grouping.ts`, `packages/backend/src/services/errors/grouping-keys.ts`              |
-| Org rules, why-grouped, similar issues  | `packages/domain/src/tinybird/grouping-rules.ts`, `packages/backend/src/services/errors/ErrorGroupingService.ts` |
-| The errors tick (incidents, regression) | `packages/backend/src/services/errors/error-tick-persistence.ts`                                                 |
-| Starting an investigation               | `packages/backend/src/services/errors/ai-triage-enqueue.ts`                                                      |
-| The gates in front of it                | `packages/backend/src/services/errors/investigation-gate.ts`, `IncidentClassifier.ts`, `apps/ai/src/triage/`     |
-| The investigate agent and its close-out | `apps/ai/src/chat/turn-runner.ts`, `apps/ai/src/chat/prompts.ts`                                                 |
-| Writing a diagnosis back                | `packages/backend/src/services/errors/apply-diagnosis.ts`                                                        |
-| PR links and verification windows       | `packages/backend/src/services/errors/IssueFixVerificationService.ts`                                            |
-| The verification tick                   | `packages/backend/src/services/errors/FixVerificationTickService.ts`                                             |
-| What agents are told                    | `apps/ai/src/mcp/resources/instructions.ts`                                                                      |
+| Concern                                 | File                                                                                                                    |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| State machine, transitions, labels      | `packages/domain/src/http/errors.ts`                                                                                    |
+| Verification windows, verdicts          | `packages/domain/src/http/fix-verification.ts`                                                                          |
+| Transitions, leases, timeline events    | `packages/backend-errors/src/services/errors/ErrorIssueWorkflowService.ts`                                              |
+| Merging and unmerging issues            | `packages/backend-errors/src/services/errors/ErrorIssueMergeService.ts`                                                 |
+| Grouping keys (which hashes are one)    | `packages/domain/src/tinybird/grouping.ts`, `packages/backend-errors/src/services/errors/grouping-keys.ts`              |
+| Org rules, why-grouped, similar issues  | `packages/domain/src/tinybird/grouping-rules.ts`, `packages/backend-errors/src/services/errors/ErrorGroupingService.ts` |
+| The errors tick (incidents, regression) | `packages/backend-errors/src/services/errors/error-tick-persistence.ts`                                                 |
+| Starting an investigation               | `packages/backend-errors/src/services/errors/ai-triage-enqueue.ts`                                                      |
+| The gates in front of it                | `packages/backend-errors/src/services/errors/investigation-gate.ts`, `IncidentClassifier.ts`, `apps/ai/src/triage/`     |
+| The investigate agent and its close-out | `apps/ai/src/chat/turn-runner.ts`, `apps/ai/src/chat/prompts.ts`                                                        |
+| Writing a diagnosis back                | `packages/backend-errors/src/services/errors/apply-diagnosis.ts`                                                        |
+| PR links and verification windows       | `packages/backend-errors/src/services/errors/IssueFixVerificationService.ts`                                            |
+| The verification tick                   | `packages/backend-errors/src/services/errors/FixVerificationTickService.ts`                                             |
+| What agents are told                    | `apps/ai/src/mcp/resources/instructions.ts`                                                                             |
 
 ## Testing it locally
 

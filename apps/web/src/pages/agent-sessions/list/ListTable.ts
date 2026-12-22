@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html"
 import type { AiSessionSortKey } from "@maple/domain/http"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { LoadingMoreRow } from "@maple/views/kit/ListFooter"
+import { ListFooter, LoadingMoreRow } from "@maple/views/kit/ListFooter"
 import {
 	ariaSort,
 	SortButton,
@@ -324,6 +324,7 @@ export type SessionsTableOptions<M> = Readonly<{
 	context: RowContext
 	hasMore: boolean
 	isLoadingMore: boolean
+	isMoreFailed: boolean
 	isCapped: boolean
 	window: VirtualWindow
 	/** The sentinel's remount key: it re-observes when the paging state changes. */
@@ -333,6 +334,7 @@ export type SessionsTableOptions<M> = Readonly<{
 	onRowClick: (url: string) => M
 	onWindow: (window: VirtualWindow) => M
 	onReachEnd: M
+	onRetryMore: M
 }>
 
 export const SessionsTable = <M>(h: Html.H<M>, options: SessionsTableOptions<M>) =>
@@ -370,6 +372,12 @@ export const SessionsTable = <M>(h: Html.H<M>, options: SessionsTableOptions<M>)
 				.key(options.endKey)
 				.attrs({ "aria-hidden": "true", class: "h-px w-full" })
 				.onMount(WatchSessionsEnd().pipe(Mount.map(() => options.onReachEnd))),
+		options.isMoreFailed &&
+			ListFooter(h, {
+				isFailed: true,
+				onLoadMore: options.onRetryMore,
+				children: [h.span.children("Couldn't load more sessions")],
+			}),
 		options.isCapped &&
 			h.p
 				.class("py-3 text-sm text-muted-foreground")

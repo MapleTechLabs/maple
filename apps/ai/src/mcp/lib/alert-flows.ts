@@ -8,7 +8,7 @@ import {
 	type SelfDescribingHttpError,
 } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2AlertFlowGraph } from "@maple/domain/http/v2"
-import type { AlertFlowRow, AlertFlowRunRow, BacktestAlertFlowOutput } from "@maple/domain/mcp-outputs"
+import type { AlertFlowRow, AlertFlowRunRow, BacktestAlertFlowOutput } from "@maple/mcp-outputs"
 import { Array as Arr, Schema } from "effect"
 import { McpInvalidInputError, McpUnavailableError } from "../tools/types"
 import { stringifyJsonPretty } from "./json"

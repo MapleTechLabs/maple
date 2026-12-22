@@ -6,7 +6,7 @@
  * verbatim put a report's headings and a dashboard's validation table into a thread. The record
  * stays as it is — the model reads it on its next turn — and a channel gets one sentence and a link.
  */
-import { TOOL_UI_MARKER } from "@maple/domain/mcp-outputs"
+import { TOOL_UI_MARKER } from "@maple/domain/mcp-tool-contract"
 import { truncate } from "@maple/strings"
 import { Number as Num, Option, Schema, String as Str } from "effect"
 import { MAX_APPROVAL_OUTCOME_CHARS, type ChatApprovalOutcome, type ChatRenderContext } from "./blocks"

@@ -1,5 +1,5 @@
 import type { V2IngestRule, V2IngestRuleStats } from "@maple/domain/http/v2"
-import { formatNumber, formatStorageBytes } from "@maple/ui/lib/format"
+import { formatNumber, formatStorageBytes, pluralize } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr, DateTime, Option, Schema } from "effect"
 
 // What a rule did, in words and per hour, from the gateway's per-rule counts.
@@ -50,8 +50,10 @@ export const EFFECT_UNITS = {
  * drop rules match to the first that drops it.
  */
 export const headline = (effect: Effect, counts: RuleCounts): string => {
-	if (effect === "parse") return `${formatNumber(counts.matched)} logs parsed`
-	if (effect === "redact") return `${formatNumber(counts.redacted_values)} values redacted`
+	if (effect === "parse")
+		return `${formatNumber(counts.matched)} ${pluralize(counts.matched, "log")} parsed`
+	if (effect === "redact")
+		return `${formatNumber(counts.redacted_values)} ${pluralize(counts.redacted_values, "value")} redacted`
 	return counts.matched > counts.dropped
 		? `${formatNumber(counts.dropped)} of ${formatNumber(counts.matched)} dropped`
 		: `${formatNumber(counts.dropped)} dropped`
@@ -67,10 +69,10 @@ export const detail = (effect: Effect, counts: RuleCounts): string => {
 	if (effect === "drop") {
 		const bytes = `${formatStorageBytes(counts.dropped_bytes)} dropped`
 		return counts.redacted_values > 0
-			? `${bytes} · ${formatNumber(counts.redacted_values)} values redacted`
+			? `${bytes} · ${formatNumber(counts.redacted_values)} ${pluralize(counts.redacted_values, "value")} redacted`
 			: bytes
 	}
-	const matched = `${formatNumber(counts.matched)} records matched`
+	const matched = `${formatNumber(counts.matched)} ${pluralize(counts.matched, "record")} matched`
 	return counts.dropped > 0 ? `${matched} · ${formatNumber(counts.dropped)} dropped` : matched
 }
 

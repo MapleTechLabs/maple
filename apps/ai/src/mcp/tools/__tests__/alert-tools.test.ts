@@ -51,7 +51,7 @@ import {
 	ListAlertRulesOutput,
 	PreviewAlertRuleOutput,
 	UpdateAlertRuleOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"

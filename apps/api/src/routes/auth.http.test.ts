@@ -15,7 +15,8 @@ import { Array as Arr, ConfigProvider, Context, Effect, Layer, Schema } from "ef
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
-import { Env } from "@maple/backend-platform/Env"
+import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { CliDeviceAuthService } from "@maple/backend-core/auth/CliDeviceAuthService"
@@ -72,7 +73,7 @@ const makeHarness = (
 				Layer.mock(OrgMembershipService)({ directory: "none" }),
 			),
 		),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(ConfigLive),
 		HttpRouter.provideRequest(auditLayer),
 	)
@@ -97,9 +98,9 @@ const makeHarness = (
 	const sessionToken = () =>
 		Effect.runPromise(
 			Effect.gen(function* () {
-				const env = yield* Env
+				const env = yield* SessionAuthConfig
 				return (yield* makeLoginSelfHosted(env)("test-root-password")).token
-			}).pipe(Effect.provide(Env.layer.pipe(Layer.provide(ConfigLive)))),
+			}).pipe(Effect.provide(EnvTestLive.pipe(Layer.provide(ConfigLive)))),
 		)
 
 	return { call, dispose, sessionToken }

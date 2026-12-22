@@ -5,7 +5,7 @@ import {
 	AI_SESSION_SORT_KEYS,
 	ListAiSessionsRequest,
 } from "@maple/domain/http"
-import { ListAgentSessionsOutput } from "@maple/domain/mcp-outputs"
+import { ListAgentSessionsOutput } from "@maple/mcp-outputs"
 import { formatCost } from "@maple/agent-sessions"
 import { AiSessionReadService } from "@maple/backend-observability/ai-sessions/AiSessionReadService"
 import { type McpToolRegistrar, McpUnavailableError } from "./types"

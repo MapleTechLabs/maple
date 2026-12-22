@@ -6,7 +6,7 @@ import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import * as OtpField from "@maple/views/kit/OtpField"
-import { Option, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { CODE_FIELD_ID, normalizeCliUserCode } from "../model/cli-login"
 import { currentRegion } from "../../../platform/region"
 import { CreateOrganization, SwitchOrganization } from "../../../kit/org-switcher-messages"
@@ -75,7 +75,7 @@ export const CliLoginPageNoDeps = CliLoginDef.make({
 		})
 	},
 	update: {
-		// The code is inspected once, when the field first reaches its full length.
+		// Each full code is inspected once: the first, and any other typed or pasted over it.
 		EditedCode: ($, { edit }) => {
 			const step = OtpField.applyOtpEdit($.model.otp, edit)
 			const focus = Option.match(step.focus, {
@@ -84,7 +84,12 @@ export const CliLoginPageNoDeps = CliLoginDef.make({
 					OtpField.focusOtpSlot(CODE_FIELD_ID, index, CliLoginMessage.FocusedCodeSlot()),
 				],
 			})
-			const isNewlyComplete = !OtpField.isComplete($.model.otp) && OtpField.isComplete(step.model)
+			const isChanged = OtpField.valueOf(step.model) !== OtpField.valueOf($.model.otp)
+			const isNewlyComplete = OtpField.isComplete(step.model) && isChanged
+			// Typing over a full code goes slot by slot: the field has to stay for the next one.
+			const isTypingOver =
+				OtpField.isComplete($.model.otp) &&
+				Arr.filter(step.model.slots, (slot, index) => slot !== $.model.otp.slots[index]).length === 1
 			const maybeCode = isNewlyComplete
 				? inspection(OtpField.valueOf(step.model))
 				: Option.none<string>()
@@ -94,12 +99,17 @@ export const CliLoginPageNoDeps = CliLoginDef.make({
 					state: CliLoginState.Failed({ message: ENTER_CODE }),
 				}).run(...focus)
 			return Option.match(maybeCode, {
-				onNone: () => $.evolve({ otp: step.model }).run(...focus),
-				onSome: (userCode) =>
-					$.evolve({ otp: step.model, state: CliLoginState.Loading(), pendingCode: userCode }).run(
+				// An edited code is no longer the one being checked.
+				onNone: () =>
+					$.evolve({ otp: step.model, pendingCode: isChanged ? null : $.model.pendingCode }).run(
 						...focus,
-						InspectCliDevice.make({ userCode }),
 					),
+				onSome: (userCode) =>
+					$.evolve({
+						otp: step.model,
+						state: isTypingOver ? CliLoginState.Entry() : CliLoginState.Loading(),
+						pendingCode: userCode,
+					}).run(...focus, InspectCliDevice.make({ userCode })),
 			})
 		},
 		FocusedCodeSlot: ($) => $.model,

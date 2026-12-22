@@ -8,7 +8,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { EmailService } from "@maple/backend-platform/EmailService"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import {
@@ -113,7 +113,7 @@ const makeHarness = (directory?: ReadonlyMap<string, DirectoryMember>) => {
 		send: (to) => Effect.sync(() => void sends.push(to)),
 	})
 	const base = createTestDb(createdDbs).layer.pipe(
-		Layer.provideMerge(Env.layer),
+		Layer.provideMerge(EnvTestLive),
 		Layer.provide(testConfig()),
 	)
 	const layer = Layer.effect(WebAnalyticsDigestService, WebAnalyticsDigestService.make).pipe(
@@ -183,7 +183,7 @@ describe("WebAnalyticsDigestService.runTick", () => {
 			send: (to) => Effect.sync(() => void sends.push(to)),
 		})
 		const testDb = createTestDb(createdDbs)
-		const base = testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
+		const base = testDb.layer.pipe(Layer.provideMerge(EnvTestLive), Layer.provide(testConfig()))
 		let mutated = false
 		const racingDirectory = Layer.mock(OrgMembershipService)({
 			directory: "clerk",

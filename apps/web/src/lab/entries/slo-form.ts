@@ -1,5 +1,6 @@
 import { SloPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { searchSlo } from "../../pages/alerts/model/shared/slo-test-fixtures"
 import { emptyForm, type Form } from "../../pages/alerts/slo-form/form"
@@ -13,9 +14,9 @@ import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/slo-form?item=<state>&data=worst`: the SLO form (Effect UI) inside the real shell, over
 // fixtures. `low-target` reads the capped burn factors of a 90% target; `invalid` a 100% one;
-// `member` is told which permission the form needs.
+// `member` is told which permission the form needs; `services-failed` could not read the services.
 
-const ITEMS = ["new", "low-target", "invalid", "edit", "member"] as const
+const ITEMS = ["new", "low-target", "invalid", "edit", "member", "services-failed"] as const
 type Item = (typeof ITEMS)[number]
 
 const EDITED = searchSlo({ target_percent: 99.7 })
@@ -28,6 +29,8 @@ const answersOf = (item: Item): SloFormAnswers => {
 		services: ["checkout", "search", "payments"],
 		destinations: [destinationRow()],
 	}
+	if (item === "services-failed")
+		return { ...answers, servicesFailure: toLoadFailure(new Error("The warehouse timed out")) }
 	return item === "edit" ? { ...answers, existing: Effect.succeed(EDITED) } : answers
 }
 
@@ -42,6 +45,8 @@ const formOf = (item: Item, data: LabData): Form | null => {
 			return named
 		case "low-target":
 			return { ...named, target: "custom", customTarget: "90" }
+		case "services-failed":
+			return emptyForm({ name: "Checkout API" })
 		case "invalid":
 			return emptyForm({ environments: "production", target: "custom", customTarget: "100" })
 		case "edit":

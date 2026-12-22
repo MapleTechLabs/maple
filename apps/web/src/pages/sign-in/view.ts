@@ -23,7 +23,7 @@ const failureMessage = (failure: SignInFailure): string =>
 	SignInFailure.match(failure, {
 		Rejected: ({ message }) => message,
 		Unreachable: () => "Couldn't reach the server",
-		Unexpected: () => "Invalid root password",
+		Unexpected: () => "Something went wrong signing in. Try again.",
 	})
 
 const maybeFailureOf = (submission: Submission): Option.Option<SignInFailure> =>

@@ -5,7 +5,7 @@ import { EdgeCacheService, type EdgeCacheServiceApi } from "@maple/cache"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Option, Order, Schema, Array as Arr } from "effect"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { parseSecretKeyring, sealSecret } from "@maple/backend-platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend-platform/secret-slots"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
@@ -84,7 +84,7 @@ const makeLayer = (
 	edgeCache: Layer.Layer<EdgeCacheService>,
 	audit: Layer.Layer<AuditLogService> = recordingAudit().layer,
 ) => {
-	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config())))
+	const base = Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config())))
 	const apiKeys = ApiKeysService.layer.pipe(Layer.provide(base))
 	return Layer.mergeAll(
 		MembershipRevocationService.layer.pipe(Layer.provide(Layer.mergeAll(base, edgeCache, audit))),
@@ -1409,7 +1409,7 @@ describe("MembershipRevocationService", () => {
 			Layer.provide(
 				Layer.mergeAll(
 					db.layer,
-					Env.layer.pipe(
+					EnvTestLive.pipe(
 						Layer.provideMerge(
 							ConfigProvider.layer(
 								ConfigProvider.fromUnknown({

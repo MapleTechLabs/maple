@@ -1,4 +1,4 @@
-import type { McpToolOutputs } from "@maple/domain/mcp-outputs"
+import type { McpToolOutputs } from "@maple/mcp-outputs"
 
 type TraceSearch = (typeof McpToolOutputs)["search_traces"]["Type"]
 

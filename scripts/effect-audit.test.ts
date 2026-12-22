@@ -12,8 +12,17 @@ import {
 	scoreCheckFailures,
 	scoreReport,
 	tree,
+	withCoverage,
 } from "./effect-audit"
-import { type Access, auditPath, type Provision, type Service, type Write } from "./lib/effect-audit-scan"
+import {
+	type Access,
+	auditPath,
+	type Factory,
+	type Provision,
+	type Service,
+	type Write,
+} from "./lib/effect-audit-scan"
+import { type CoverageBaseline, optionalDomainReads, reviewCoverage } from "./lib/effect-coverage"
 import {
 	compareScoreReports,
 	formatScoreReport,
@@ -2787,3 +2796,210 @@ test("snapshot queries preserve graph evidence without the source tree and rejec
 		fixture.cleanup()
 	}
 }, 90_000)
+
+const longBody = (lines: number) => "\n".repeat(lines - 2)
+
+test("measures large plain factories and optional domain reads, and skips declarative or owned code", () => {
+	const fixture = withFixture((write) => {
+		write(
+			"packages/backend-platform/src/bindings.ts",
+			`
+			import { Context } from "effect"
+			export class RateLimit extends Context.Service<RateLimit, {}>()("rate-limit") {}
+			`,
+		)
+		write(
+			"packages/backend-core/src/hooks.ts",
+			`
+			import { Context } from "effect"
+			export class Hooks extends Context.Service<Hooks, {}>()("hooks") {}
+			`,
+		)
+		write(
+			"packages/backend-core/src/big.ts",
+			`
+			import { Effect } from "effect"
+			import { HttpApiBuilder } from "effect/http-api"
+			import { Hooks } from "./hooks"
+			export const makeBig = () => {${longBody(720)}}
+			export const program = Effect.gen(function* () {
+				yield* Effect.serviceOption(Hooks)${longBody(710)}
+			}).pipe(Effect.scoped)
+			export function small() {${longBody(699)}}
+			export const table = {${longBody(900)}}
+			export const RoutesLive = HttpApiBuilder.group({} as never, "x" as never, () => {${longBody(900)}} as never)
+			`,
+		)
+		write(
+			"packages/backend-core/src/service.ts",
+			`
+			import { Context, Effect, Layer } from "effect"
+			import { RateLimit } from "../../backend-platform/src/bindings"
+			import { makeBig } from "./big"
+			import { Hooks } from "./hooks"
+			const make = Effect.gen(function* () {
+				yield* Effect.serviceOption(RateLimit)
+				yield* Effect.serviceOption(Hooks)
+				yield* Hooks
+				return makeBig()${longBody(800)}
+			})
+			export class Big extends Context.Service<Big, {}>()("big") {}
+			export const layer = Layer.effect(Big, make)
+			`,
+		)
+		write("packages/backend-core/src/big.test.ts", `export const makeTest = () => {${longBody(900)}}`)
+		write("packages/backend-testing/src/fake.ts", `export const makeFake = () => {${longBody(900)}}`)
+		write("packages/ui/src/view.ts", `export const makeView = () => {${longBody(900)}}`)
+	})
+	try {
+		const path = join(fixture.cwd, "report.json")
+		const report: ReturnType<typeof jsonReport> = JSON.parse(fixture.run("--json"))
+		writeFileSync(path, JSON.stringify(report))
+		expect(report.factories.map(({ name, usedBy }) => [name, usedBy])).toEqual([
+			["makeBig", ["packages/backend-core/src/service.ts#Big"]],
+			["program", []],
+		])
+		const reads = optionalDomainReads([
+			...report.consumers,
+			...report.services.flatMap((s) => s.accesses),
+		])
+		expect(reads.map(({ service, file }) => [service, file])).toEqual([
+			["Hooks", "packages/backend-core/src/big.ts"],
+			["Hooks", "packages/backend-core/src/service.ts"],
+		])
+		expect(() => fixture.run("--snapshot", path, "--score", "--check")).toThrow(
+			/new large factory: makeBig/,
+		)
+		const text = fixture.run("--snapshot", path, "--score")
+		expect(text).toContain(
+			"Scope: the score covers Effect service factories and Postgres table writes only",
+		)
+		expect(text).toContain("new large factory: makeBig")
+		expect(text).toContain(
+			"optional read of a domain service: Hooks from packages/backend-core, 2 sites (0 reviewed)",
+		)
+		expect(text).not.toContain("stop refactoring")
+	} finally {
+		fixture.cleanup()
+	}
+}, 60_000)
+
+test("the coverage ratchet fails new or grown offenders and only reports improved ones", () => {
+	const factory = (name: string, lines: number, file = "packages/backend-core/src/a.ts"): Factory => ({
+		id: `${file}#${name}`,
+		name,
+		file,
+		line: 1,
+		lines,
+		usedBy: [],
+	})
+	const read = (service: string, file: string, line = 1): Access => ({
+		target: `packages/backend-core/src/${service}.ts#${service}`,
+		via: "serviceOption",
+		file,
+		line,
+	})
+	const from = "packages/backend-errors"
+	const baseline: CoverageBaseline = {
+		factories: [{ id: "packages/backend-core/src/a.ts#makeKnown", lines: 900, reason: "" }],
+		reviewedOptionalReads: [{ service: "Safe", from, reads: 1, reason: "" }],
+		optionalReads: [{ service: "Hook", from, reads: 2, reason: "" }],
+	}
+	const known = {
+		factories: [factory("makeKnown", 900)],
+		accesses: [
+			read("Safe", `${from}/src/a.ts`),
+			read("Hook", `${from}/src/a.ts`),
+			read("Hook", `${from}/src/b.ts`),
+		],
+	}
+	const same = reviewCoverage(known, baseline)
+	expect(same.failures).toEqual([])
+	expect(same.improvements).toEqual([])
+	expect(same.offenders).toHaveLength(2)
+
+	const failures = (input: Partial<typeof known>) =>
+		reviewCoverage({ ...known, ...input }, baseline).failures
+	expect(failures({ factories: [factory("makeKnown", 925)] })).toEqual([])
+	expect(failures({ factories: [factory("makeKnown", 926)] })[0]).toContain("grew from 900 lines")
+	expect(
+		failures({ factories: [factory("makeKnown", 900, "packages/backend-core/src/moved.ts")] }),
+	).toEqual([])
+	expect(failures({ factories: [...known.factories, factory("makeNew", 700)] })[0]).toContain(
+		"new large factory: makeNew",
+	)
+	// A second factory with a baseline name is new, wherever it lives.
+	expect(
+		failures({ factories: [...known.factories, factory("makeKnown", 900, "apps/ai/src/b.ts")] }),
+	).toHaveLength(1)
+	expect(failures({ accesses: [...known.accesses, read("Hook", `${from}/src/c.ts`)] })[0]).toContain(
+		"Hook from",
+	)
+	expect(failures({ accesses: [...known.accesses, read("Safe", "apps/api/src/a.ts")] })[0]).toContain(
+		"Safe from apps/api",
+	)
+	// One site reported for two owners is one read.
+	expect(failures({ accesses: [...known.accesses, ...known.accesses] })).toEqual([])
+
+	const gone = reviewCoverage({ factories: [], accesses: [] }, baseline)
+	expect(gone.failures).toEqual([])
+	expect(gone.offenders).toEqual([])
+	expect(gone.improvements).toHaveLength(3)
+	expect(
+		reviewCoverage({ factories: [factory("makeKnown", 800)], accesses: [] }, baseline).improvements[0],
+	).toContain("down from 900 to 800")
+	const old = reviewCoverage({ accesses: [] }, baseline)
+	expect(old.factoriesScanned).toBe(false)
+	expect(old.failures).toEqual([expect.stringContaining("large factories were not checked")])
+})
+
+test("optional reads of platform bindings, cluster wakes and libraries are not domain reads", () => {
+	const access = (target: string, via = "serviceOption"): Access => ({
+		target,
+		via,
+		file: "apps/api/src/a.ts",
+		line: 1,
+	})
+	expect(
+		optionalDomainReads([
+			access("packages/backend-platform/src/platform/bindings.ts#ApiV2RateLimit"),
+			access("packages/backend-platform/src/platform/cluster-wake.ts#AlertingClusterWake"),
+			access("packages/infra/src/workers.ts#SandboxWorker"),
+			access("packages/backend-core/src/a.ts#Required", "yield*"),
+		]),
+	).toEqual([])
+	expect(
+		optionalDomainReads([
+			access("packages/backend-core/src/a.ts#Domain", "getOption"),
+			access("apps/api/src/services/roles/RolesService.ts#RolesService"),
+		]).map(({ service }) => service),
+	).toEqual(["Domain", "RolesService"])
+})
+
+test("offenders outside the score turn stop into review without changing the scores", () => {
+	const stop = scoreReport({
+		files: 1,
+		graph: Graph.directed<Service, Access>(),
+		consumers: [],
+		writes: [],
+	})
+	const report: ScoreReport = { ...stop, action: "stop", headline: "stop refactoring." }
+	const clean = reviewCoverage(
+		{ factories: [], accesses: [] },
+		{ factories: [], reviewedOptionalReads: [], optionalReads: [] },
+	)
+	expect(withCoverage(report, clean).action).toBe("stop")
+	const unchecked = reviewCoverage(
+		{ accesses: [] },
+		{ factories: [], reviewedOptionalReads: [], optionalReads: [] },
+	)
+	expect(withCoverage(report, unchecked).action).toBe("review")
+	const open = withCoverage(report, { ...clean, offenders: ["large factory: makeKnown"] })
+	expect(open.action).toBe("review")
+	expect(open.scores).toEqual(report.scores)
+	expect(open.stoppingRule.canAutoStop).toBe(false)
+	expect(formatScoreReport(open)).not.toContain("stop refactoring")
+	expect(withCoverage({ ...report, action: "continue" }, { ...clean, offenders: ["x"] }).action).toBe(
+		"continue",
+	)
+})

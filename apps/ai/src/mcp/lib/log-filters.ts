@@ -1,6 +1,6 @@
 // The filters the log tools share: their parameters, their engine shape, and how a result echoes them.
 import { Effect, Option, Record as Rec, Result, Schema, Array as Arr } from "effect"
-import type { LogAttributeFilter, LogSearchFilters } from "@maple/domain/mcp-outputs"
+import type { LogAttributeFilter, LogSearchFilters } from "@maple/mcp-outputs"
 import type { LogFilterInput } from "@maple/query-engine/observability"
 import { McpInvalidInputError } from "../tools/types"
 import {

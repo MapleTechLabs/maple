@@ -16,7 +16,7 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
 import { EmailService } from "@maple/backend-platform/EmailService"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
@@ -83,7 +83,7 @@ const authorizationStub = Layer.succeed(
 
 const makeHarness = (verifiedEmail: string | null) => {
 	const db = createTestDb(createdDbs)
-	const base = Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provideMerge(testConfig())))
+	const base = Layer.mergeAll(db.layer, EnvTestLive.pipe(Layer.provideMerge(testConfig())))
 	const deps = Layer.mergeAll(
 		Layer.succeed(EmailService, { isConfigured: false, send: () => Effect.void }),
 		Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub()),

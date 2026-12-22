@@ -6,6 +6,7 @@ import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema, type Scope } from "effect"
 import { expect, it } from "vitest"
 
@@ -13,7 +14,7 @@ import { searchSlo } from "../model/shared/slo-test-fixtures"
 import { DESTINATION_ID, destinationRow, ORG } from "../../../kit/alert-test-rows"
 import { Navigate } from "../../../app-requests"
 import { sloFormFixtureProps } from "./fixtures"
-import { SaveSlo, SloFormMessage } from "./messages"
+import { RetryServices, SaveSlo, SloFormMessage } from "./messages"
 import { ENTRY_MODEL, SloFormPageNoDeps } from "./SloFormPage"
 import { CRITICAL_MENU_ID, WARNING_MENU_ID } from "./view"
 
@@ -47,6 +48,25 @@ const named = Effect.gen(function* () {
 	s.childEmit(Select, "slo-serviceName", SelectEvents.ChangedValue({ value: "checkout" }))
 	return s
 })
+
+it("a services read that failed says so and can be retried, not that nothing is traced", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					SloFormPageNoDeps,
+					sloFormFixtureProps(ORG, {}, { grants: ENGINEER }),
+				)
+				s.given(ENTRY_MODEL, { destinations: [destinationRow()], grants: ENGINEER })
+				s.expect(text("Loading services…")).toExist()
+				s.loadFailed("services", toLoadFailure(new Error("upstream timed out")))
+				s.expect(text("No services traced in the last day")).toBeAbsent()
+				s.expect(text("Couldn't load services")).toExist()
+				s.click(button("Try again")).expectExact(RetryServices)
+				s.resolve(RetryServices, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined())
 
 it("SLO form", async () => {
 	// the destinations a tier notifies are picked from the org's and can be removed

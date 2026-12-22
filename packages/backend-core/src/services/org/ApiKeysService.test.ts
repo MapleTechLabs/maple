@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { pinAuthority } from "@maple/backend-core/auth/pinned-authority"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { ApiKeysService } from "./ApiKeysService"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { ORG_A, ORG_B, USER_A, USER_B } from "@maple/backend-testing/test-two-orgs"
@@ -37,7 +37,7 @@ const makeConfig = () =>
 const makeLayer = (testDb: TestDb) =>
 	ApiKeysService.layer.pipe(
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)
 

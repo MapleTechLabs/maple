@@ -7,6 +7,7 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { createArchiveGeneration, runArchiveReconciliation } from "@maple/local-server/archives/generation"
 import {
+	type ArchiveListing,
 	listActiveGenerations,
 	activeParquetPaths,
 	rebuildCatalogWithMaintenanceLock,
@@ -244,6 +245,22 @@ const signalFlag = Flag.optional(
 	),
 )
 
+const unknownSignal = (signal: string) =>
+	new ArchiveError({
+		message: `unknown signal '${signal}'; expected one of ${Arr.join(
+			Arr.map(ARCHIVE_SIGNALS, (s) => s.name),
+			", ",
+		)}`,
+	})
+
+/** The listing narrowed to one signal: a malformed range of another does not stop it. */
+export const listingOf = (listing: ArchiveListing, signal: ArchiveSignalName): ArchiveListing => ({
+	...listing,
+	active: Arr.filter(listing.active, (summary) => summary.signal === signal),
+	signals: Arr.filter(listing.signals, (name) => name === signal),
+	errors: Arr.filter(listing.errors, (error) => error.signal === signal),
+})
+
 export const archiveList = Command.make("list", {
 	archiveDir: archiveDirFlag,
 	output: outputFlag,
@@ -255,18 +272,19 @@ export const archiveList = Command.make("list", {
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
 			const archiveDir = Option.getOrUndefined(a.archiveDir) ?? defaultArchiveDir()
+			const signal = Option.getOrUndefined(a.signal)
+			if (signal !== undefined && !isArchiveSignalName(signal)) return yield* unknownSignal(signal)
 			const json = a.output === "json" || (a.output === "summary" && jsonFormatRequested())
 			if (a.output === "paths") {
-				const signalOpt = Option.getOrUndefined(a.signal)
-				if (!signalOpt || !isArchiveSignalName(signalOpt)) {
+				if (signal === undefined) {
 					return yield* new ArchiveError({
-						message: `--output paths requires a signal argument; expected one of ${Arr.join(
+						message: `--output paths requires --signal; expected one of ${Arr.join(
 							Arr.map(ARCHIVE_SIGNALS, (s) => s.name),
 							", ",
 						)}`,
 					})
 				}
-				const paths = yield* activeParquetPaths(archiveDir, signalOpt).pipe(
+				const paths = yield* activeParquetPaths(archiveDir, signal).pipe(
 					Effect.mapError(
 						(error) =>
 							new ArchiveError({
@@ -286,12 +304,13 @@ export const archiveList = Command.make("list", {
 				)
 				return
 			}
-			const listing = yield* listActiveGenerations(archiveDir).pipe(
+			const everySignal = yield* listActiveGenerations(archiveDir).pipe(
 				Effect.mapError(
 					(error) =>
 						new ArchiveError({ operation: "list", message: error.message, cause: error.stack }),
 				),
 			)
+			const listing = signal === undefined ? everySignal : listingOf(everySignal, signal)
 			if (json) return yield* writeJson(listing)
 			if (listing.errors.length > 0) {
 				const detail = Arr.join(
@@ -308,7 +327,9 @@ export const archiveList = Command.make("list", {
 			}
 			if (listing.active.length === 0) {
 				yield* Effect.sync(() =>
-					process.stderr.write(`No active archive generations in ${prettyPath(archiveDir)}\n`),
+					process.stderr.write(
+						`No active ${signal === undefined ? "" : `${signal} `}archive generations in ${prettyPath(archiveDir)}\n`,
+					),
 				)
 				return
 			}
@@ -338,14 +359,8 @@ export const archiveVerify = Command.make("verify", {
 		Effect.fnUntraced(function* (a) {
 			const archiveDir = Option.getOrUndefined(a.archiveDir) ?? defaultArchiveDir()
 			const signalOpt = Option.getOrUndefined(a.signal)
-			if (signalOpt !== undefined && !isArchiveSignalName(signalOpt)) {
-				return yield* new ArchiveError({
-					message: `unknown signal '${signalOpt}'; expected one of ${Arr.join(
-						Arr.map(ARCHIVE_SIGNALS, (s) => s.name),
-						", ",
-					)}`,
-				})
-			}
+			if (signalOpt !== undefined && !isArchiveSignalName(signalOpt))
+				return yield* unknownSignal(signalOpt)
 			const result = yield* verifyActiveGenerations(archiveDir, signalOpt)
 			if (jsonFormatRequested()) return yield* writeJson(result)
 			yield* Effect.sync(() =>

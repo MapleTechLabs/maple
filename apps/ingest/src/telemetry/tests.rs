@@ -7653,7 +7653,7 @@ mod scraper_contract {
             .expect("scraper OTLP JSON must deserialize with the gateway's serde types");
 
         // Org attribution is injected by the request handler
-        // (`enrich_metrics_request` in main.rs, binary-side) from the
+        // (`enrich_metrics_request` in enrichment.rs, binary-side) from the
         // resolved ingest key — mirror that here so the row assertions
         // match what production emits.
         for resource_metric in &mut request.resource_metrics {
@@ -8537,6 +8537,110 @@ async fn replay_committed_frames_spills_to_disk_and_streams_past_channel_capacit
     assert_eq!(pipeline.inner.export_queue_payload_budget.used_bytes(), 0);
     assert!(pipeline.inner.org_queue_bytes.is_empty());
 
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+/// A lane whose first segment is readable and whose second is missing, as a failed read
+/// would leave it, with the background replay about to stream both.
+async fn background_replay_with_unreadable_segment(
+    name: &str,
+) -> (BackgroundReplay, mpsc::Receiver<QueuedFrame>, PathBuf, PathBuf) {
+    let queue_dir = unique_test_dir(name);
+    std::fs::create_dir_all(&queue_dir).unwrap();
+    let mut cfg = test_cfg();
+    cfg.queue_dir.clone_from(&queue_dir);
+    cfg.wal_shards = 1;
+    // Every frame overshoots the threshold, so each lands in a segment of its own.
+    cfg.wal_segment_max_bytes = 1;
+    let lane = lane_index(0, ExportDestination::Tinybird);
+    let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+    let first = wal.lanes[lane].active_seq.load(Ordering::Acquire);
+    for offset in 0..3 {
+        wal.append(lane, &wal_test_frame(offset)).await.expect("append");
+    }
+    wal.seal_all();
+    let unreadable = segment_path(&wal.lanes[lane].dir, first + 1);
+    std::fs::rename(&unreadable, unreadable.with_extension("away")).unwrap();
+
+    let (sender, receiver) = mpsc::channel(16);
+    let replay = BackgroundReplay {
+        lane,
+        active_seq: wal.lanes[lane].active_seq.load(Ordering::Acquire),
+        cursor: SegmentCursor::default(),
+        remaining_frames: Vec::new(),
+        remaining_segments: vec![first, first + 1, first + 2],
+        sender,
+        org_queue_bytes: Arc::new(DashMap::new()),
+        payload_budget: Arc::new(ExportQueuePayloadBudget::new(u64::MAX)),
+        total_replayed: 0,
+        replaying: Arc::new(AtomicBool::new(true)),
+        shutdown: wal.subscribe_shutdown(),
+        read_failures: Arc::new(AtomicUsize::new(0)),
+        wal,
+    };
+    (replay, receiver, unreadable, queue_dir)
+}
+
+async fn wait_for_failed_read(failures: &AtomicUsize) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while failures.load(Ordering::Acquire) == 0 {
+            sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the unreadable segment is attempted");
+}
+
+#[tokio::test]
+async fn background_replay_keeps_the_lane_closed_until_a_failed_segment_reads() {
+    let (replay, mut frames, unreadable, queue_dir) =
+        background_replay_with_unreadable_segment("replay-read-error").await;
+    let replaying = Arc::clone(&replay.replaying);
+    let failures = Arc::clone(&replay.read_failures);
+    let task = tokio::spawn(replay.run());
+
+    let first = frames.recv().await.expect("the readable segment replays");
+    wait_for_failed_read(&failures).await;
+    assert!(
+        frames.try_recv().is_err(),
+        "nothing past the unreadable segment may be queued"
+    );
+    assert!(
+        replaying.load(Ordering::Acquire),
+        "the lane must refuse live frames while acknowledged ones are unread"
+    );
+
+    std::fs::rename(unreadable.with_extension("away"), &unreadable).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("the retry reads the segment")
+        .unwrap();
+    let rest = [
+        frames.try_recv().unwrap().segment,
+        frames.try_recv().unwrap().segment,
+    ];
+    assert_eq!(rest, [first.segment + 1, first.segment + 2]);
+    assert!(!replaying.load(Ordering::Acquire), "a finished replay opens the lane");
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+#[tokio::test]
+async fn shutdown_during_a_failed_replay_read_leaves_the_lane_closed() {
+    let (replay, mut frames, _unreadable, queue_dir) =
+        background_replay_with_unreadable_segment("replay-read-error-shutdown").await;
+    let replaying = Arc::clone(&replay.replaying);
+    let wal = Arc::clone(&replay.wal);
+    let failures = Arc::clone(&replay.read_failures);
+    let task = tokio::spawn(replay.run());
+    frames.recv().await.expect("the readable segment replays");
+    wait_for_failed_read(&failures).await;
+
+    wal.signal_shutdown();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("shutdown interrupts the retry")
+        .unwrap();
+    assert!(replaying.load(Ordering::Acquire));
     drop(std::fs::remove_dir_all(queue_dir));
 }
 

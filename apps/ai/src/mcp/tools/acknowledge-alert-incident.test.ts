@@ -3,7 +3,7 @@ import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AlertIncidentAckService } from "@maple/backend-alerting/AlertIncidentAckService"
@@ -58,7 +58,7 @@ const layerFor = (testDb: TestDb, role?: string) =>
 		}),
 	).pipe(
 		Layer.provide(Layer.mergeAll(testDb.layer, EdgeCacheServiceLive)),
-		Layer.provideMerge(Env.layer),
+		Layer.provideMerge(EnvTestLive),
 		Layer.provide(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({

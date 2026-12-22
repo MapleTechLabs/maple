@@ -22,7 +22,7 @@ import {
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { Number as Num, Clock, Effect, Schema, Array as Arr, Option } from "effect"
-import { ComparePeriodsOutput } from "@maple/domain/mcp-outputs"
+import { ComparePeriodsOutput } from "@maple/mcp-outputs"
 
 type Output = typeof ComparePeriodsOutput.Type
 type RegressionFlag = NonNullable<Output["services"][number]["flags"]>[number]

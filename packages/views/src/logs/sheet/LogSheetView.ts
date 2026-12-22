@@ -32,6 +32,7 @@ import { Pressable } from "../../kit/Pressable"
 import { ServiceLabel } from "../../kit/ServiceLabel"
 import { Skeleton, SkeletonList } from "../../kit/Skeleton"
 import { HStack, VStack } from "../../kit/Stack"
+import { hstackClass } from "../../kit/stack.helpers"
 import { TextLinkButton } from "../../kit/TextLink"
 import { Timestamp } from "../../kit/Timestamp"
 import { ToggleGroup } from "../../kit/ToggleGroup"
@@ -413,10 +414,10 @@ export const CenterContextRow = Mount.make("CenterLogContextRow", {}, (element: 
 	}),
 )
 
-/** `scrollIntoView({ block: "nearest" })` on the timeline's current log. */
+/** `scrollIntoView({ block: "nearest" })` on the timeline's current log, from its first cell. */
 export const RevealTimelineRow = Mount.make("RevealLogTimelineRow", {}, (element: HTMLElement) =>
 	Effect.sync(() => {
-		element.scrollIntoView({ block: "nearest" })
+		element.parentElement?.scrollIntoView({ block: "nearest" })
 		return Component.noop
 	}),
 )
@@ -603,13 +604,19 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 			const previous = index > 0 ? logs[Num.decrement(index)] : undefined
 			const spanChanged =
 				previous !== undefined && previous.spanId !== log.spanId ? log.spanId : undefined
-			const row = HStack(h, {
+			const rowClass = hstackClass({
 				gap: "1.5",
 				className: cn(
-					"border-l-2 px-2 py-1 text-xs font-mono cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken",
-					isCurrent && "bg-primary-a1",
+					"w-full border-l-2 px-2 py-1 text-left text-xs font-mono border-b border-border last:border-b-0 focus-visible:bg-surface-strong focus-visible:outline-none",
+					isCurrent
+						? "cursor-default bg-primary-a1"
+						: "hover:bg-surface-sunken active:bg-surface-sunken",
 				),
-			}).attr("style", styleText({ borderLeftColor: getSeverityColor(log.severityText) }))
+			})
+			const row = Pressable(h, { className: rowClass }).attr(
+				"style",
+				styleText({ borderLeftColor: getSeverityColor(log.severityText) }),
+			)
 			return h.div
 				.key(`${log.timestamp}-${log.spanId}-${Str.slice(0, 20)(log.body)}-${index}`)
 				.children(
@@ -627,11 +634,15 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 								.children(spanNames.get(spanChanged) ?? shortId(spanChanged, "span")),
 							Separator(h, "horizontal", "flex-1"),
 						),
+					// One element either way, so opening a log by keyboard keeps focus on its row.
 					(isCurrent
-						? row.onMount(RevealTimelineRow({}))
+						? row.attr("aria-current", "true")
 						: row.on("click", state.messages.clickedLog(log))
 					).children(
-						h.span
+						(isCurrent
+							? h.span.key("current").onMount(RevealTimelineRow({}))
+							: h.span.key("other")
+						)
 							.attrs({
 								class: cn(
 									"text-3xs tabular-nums shrink-0 w-[56px] truncate text-right",

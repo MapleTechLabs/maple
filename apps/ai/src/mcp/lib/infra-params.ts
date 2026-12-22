@@ -2,7 +2,7 @@
  * The infra tools' `kind` parameters. list_infra lists kinds (plural) and inspect_infra names one
  * entity (singular); each accepts the other spelling, since models carry one over to the other.
  */
-import { InfraEntityKind, InfraKind } from "@maple/domain/mcp-outputs"
+import { InfraEntityKind, InfraKind } from "@maple/mcp-outputs"
 import { Schema, SchemaTransformation, Array as Arr } from "effect"
 
 /** The kinds list_infra lists and the entities inspect_infra names: the outputs' own literals. */

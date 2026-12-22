@@ -100,6 +100,31 @@ it("code review settings", async () => {
 			}),
 		),
 	).resolves.toBeUndefined()
+
+	// a save that fails after its dialog closed says so
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story()
+				s.send(Msg.ClickedConfigure({ repositoryId: CHECKOUT!.id })).loaded("repoConfig", REPO_CONFIG)
+				s.send(Msg.ClosedRepoDialog())
+				s.send(
+					Msg.SettledSaveRepoConfig({
+						repositoryId: CHECKOUT!.id,
+						fullName: CHECKOUT!.fullName,
+						failure,
+					}),
+				).expectExact(ShowToast)
+				expect(argsOf(s, "app/ShowToast")).toEqual([
+					expect.objectContaining({
+						type: "error",
+						title: `Couldn't save the rules for ${CHECKOUT!.fullName}`,
+					}),
+				])
+				s.resolve(ShowToast, noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 it("code review settings, drawn", async () => {

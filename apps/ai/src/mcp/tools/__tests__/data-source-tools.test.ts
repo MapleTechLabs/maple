@@ -13,7 +13,7 @@ import {
 	DataSourceTimeoutError,
 	DataSourceValidationError,
 } from "@maple/domain/data-sources"
-import { ListDataSourcesOutput, ListSourcesOutput, QueryDataSourceOutput } from "@maple/domain/mcp-outputs"
+import { ListDataSourcesOutput, ListSourcesOutput, QueryDataSourceOutput } from "@maple/mcp-outputs"
 import type { McpToolResult } from "../types"
 import { UNTRUSTED_TELEMETRY_NOTICE } from "../../lib/tool-doc"
 import { RoleName } from "@maple/domain/http"

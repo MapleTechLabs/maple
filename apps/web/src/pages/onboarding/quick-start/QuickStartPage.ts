@@ -47,6 +47,7 @@ import {
 	LoadConnectPresence,
 	LoadConnected,
 	SendSetupEmail,
+	RefreshSetupKeys,
 	SendTestTrace,
 	LoadLiveFindings,
 	LoadTeam,
@@ -363,6 +364,7 @@ export const QuickStartPage = QuickStartDef.make({
 					: [Navigate.make({ url: clearCheckoutUrlOf($.props.redirectUrl), isReplace: true })]),
 			)
 		},
+		ClickedRetryKeys: ($) => $.run(RefreshSetupKeys.make()),
 		ElapsedConnectPoll: ($) => {
 			const platforms = $.model.state?.stack.platforms ?? []
 			return $.evolve({

@@ -48,10 +48,12 @@ export const LoadingBody = <M>(h: Html.H<M>) =>
 			SkeletonList(h, { rows: 8, rowClassName: "h-12", gap: "2" }),
 		)
 
-export const FailureBody = <M>(h: Html.H<M>, failure: LoadFailure) =>
+export const FailureBody = <M>(h: Html.H<M>, failure: LoadFailure, onRetry: M) =>
 	ErrorState(h, {
 		failure,
 		title: failure._tag === SESSION_TOO_LARGE_TAG ? undefined : "Couldn't load this agent session",
+		// The same request over the size limit fails again.
+		onRetry: failure._tag === SESSION_TOO_LARGE_TAG ? undefined : onRetry,
 	})
 
 export const NotFoundBody = <M>(h: Html.H<M>, sessionId: string, isWindowed: boolean) =>

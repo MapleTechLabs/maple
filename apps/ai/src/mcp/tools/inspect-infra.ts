@@ -8,7 +8,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { type InfraSeriesStats } from "@maple/domain/mcp-outputs"
+import { type InfraSeriesStats } from "@maple/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"

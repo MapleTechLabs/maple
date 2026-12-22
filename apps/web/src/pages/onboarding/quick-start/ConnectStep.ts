@@ -282,6 +282,7 @@ const KeysNote = (h: H, keys: ConnectKeys) =>
 					variant: "inline",
 					failure: keys.failure,
 					title: "Couldn't read your ingest key",
+					onRetry: QuickStartMessage.ClickedRetryKeys(),
 				})
 			: keys._tag === "Ready" && keys.privateKey === null
 				? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(

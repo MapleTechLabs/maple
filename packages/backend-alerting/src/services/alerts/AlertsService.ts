@@ -1,6 +1,5 @@
 import {
 	type AlertDeliveryFailure,
-	type AlertDestinationId,
 	type AlertDestinationNotFoundError,
 	type AlertEvaluationResult,
 	type AlertForbiddenError,
@@ -45,17 +44,15 @@ import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineSer
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import * as Policy from "@maple/domain/policy"
 import { withAlertEvaluationScope } from "@maple/query-engine/runtime"
-import { makeAlertIncidentServices } from "./alert-incident-services"
 import { isolate, type AlertDestinationStorageError } from "./alert-service-shared"
-import { AlertMemberNotifier } from "./AlertMemberNotifier"
 import { AlertReadModelsService } from "./AlertReadModelsService"
 import type { AlertSchedulerLane } from "./AlertRuleModel"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
-import { ChatAlertPoster } from "@maple/backend-notifications/ChatAlertPoster"
 import { AlertDestinationDelivery } from "@maple/backend-notifications/AlertDestinationDelivery"
-import { AlertDelivery } from "./alert-delivery"
+import { AlertDeliveryService } from "./AlertDeliveryService"
 import { AlertEvaluation } from "./alert-evaluation"
+import { AlertIncidents } from "./alert-incidents"
 
 export { AlertRuntime, type AlertRuntimeApi } from "@maple/backend-notifications/AlertRuntime"
 export type { AlertSchedulerLane } from "./AlertRuleModel"
@@ -133,22 +130,6 @@ export interface AlertsServiceApi {
 		// inside the per-rule Effect.catch in the scheduler tick, so the tick
 		// itself never surfaces them.
 	>
-	/**
-	 * Single-destination delivery drain for the Effect Cluster `AlertDeliveryDestinationEntity`.
-	 * Returns the earliest `scheduledAt` of any remaining retrying/pending rows, or `null`.
-	 */
-	readonly drainDestination: (
-		orgId: OrgId,
-		destinationId: AlertDestinationId,
-	) => Effect.Effect<
-		{ readonly nextAtMs: number | null },
-		| AlertPersistenceError
-		| AlertDeliveryFailure
-		| AlertValidationError
-		| AlertRuleNotFoundError
-		| AlertDestinationNotFoundError
-		| AlertRuleStoredConfigInvalidError
-	>
 }
 
 export class AlertsService extends Context.Service<AlertsService, AlertsServiceApi>()(
@@ -159,16 +140,14 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			const warehouse = yield* WarehouseQueryService
 			const runtime = yield* AlertRuntime
 			const now = runtime.now
-			const deliveryFor = yield* AlertDelivery.make
-			const { env, readModels, mobilePush, destinationDelivery, workerId, makeWorkers } = deliveryFor(
-				database,
-				runtime,
-			)
-			const shared = { database, runtime, warehouse, mobilePush, destinationDelivery }
-			const incidents = makeAlertIncidentServices({ ...shared, env, readModels })
-			const delivery = makeWorkers(incidents.rulePersistence, incidents.notifications)
+			const delivery = yield* AlertDeliveryService
+			const incidentsFor = yield* AlertIncidents.make
+			const incidents = incidentsFor({ database, runtime, warehouse })
 			const evaluationFor = yield* AlertEvaluation.make
-			const { scheduler, ruleOperations } = evaluationFor({ ...shared, ...incidents, workerId })
+			const { scheduler, ruleOperations } = evaluationFor({
+				...incidents.services,
+				workerId: delivery.workerId,
+			})
 
 			// Deliveries drain even when evaluation fails, so a broken rule pass
 			// never holds back notifications already queued. The failure is raised
@@ -190,7 +169,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				// Escalations advance after evaluation (which may have resolved an incident) and before
 				// delivery dispatch (which sends the step immediately).
 				if (ownsQueues) {
-					yield* delivery.advanceEscalations().pipe(isolate("Escalation advance failed", {}))
+					yield* incidents.advanceEscalations().pipe(isolate("Escalation advance failed", {}))
 				}
 				const clusterWake = yield* Effect.serviceOption(AlertingClusterWake)
 				const deliveryExit = yield* Effect.exit(
@@ -314,12 +293,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				}
 			}, withAlertEvaluationScope)
 
-			const drainDestination: AlertsServiceApi["drainDestination"] = Effect.fn(
-				"AlertsService.drainDestination",
-			)(function* (orgId, destinationId) {
-				return yield* delivery.processDestinationDeliveries(orgId, destinationId)
-			})
-
 			// `AlertsService.of(...)` can't be used here — referencing the class inside
 			// its own `make` is a TS2506 circular base-expression error.
 			return {
@@ -327,7 +300,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				testRule: ruleOperations.testRule,
 				previewRule: ruleOperations.previewRule,
 				runSchedulerTick,
-				drainDestination,
 			} satisfies AlertsServiceApi
 		}),
 	},
@@ -336,10 +308,9 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 		Layer.provide(
 			Layer.mergeAll(
 				InvestigationStarter.layer,
-				AlertMemberNotifier.layer,
+				AlertDeliveryService.layer,
 				AlertDestinationDelivery.layer,
 				OrgMembersService.layer,
-				ChatAlertPoster.layer,
 				MobilePushService.layer,
 				OrgClickHouseRuntimeConfig.layer,
 				WarehouseQueryService.layer,

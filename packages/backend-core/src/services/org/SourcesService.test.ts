@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing"
 import { CreateSourceRequest, OrgId, UpdateSourceRequest, UserId } from "@maple/domain/http"
 
 import { hashIngestKey } from "@maple/backend-platform/credential-tokens"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { SourcesService } from "./SourcesService"
 
@@ -27,7 +27,7 @@ const config = ConfigProvider.layer(
 )
 
 const makeLayer = (testDb: TestDb) =>
-	SourcesService.layer.pipe(Layer.provide(testDb.layer), Layer.provide(Env.layer), Layer.provide(config))
+	SourcesService.layer.pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(config))
 
 const orgA = Schema.decodeSync(OrgId)("org_a")
 const orgB = Schema.decodeSync(OrgId)("org_b")

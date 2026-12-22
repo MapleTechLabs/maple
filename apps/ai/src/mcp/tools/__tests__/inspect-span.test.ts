@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Schema, String as Str } from "effect"
-import { McpToolOutputs, type InspectSpanOutput } from "@maple/domain/mcp-outputs"
+import { McpToolOutputs, type InspectSpanOutput } from "@maple/mcp-outputs"
 import type { SpanDetailResult } from "@maple/query-engine/observability"
 
 import { renderToolDoc } from "../../lib/tool-doc"

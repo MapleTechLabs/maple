@@ -30,6 +30,7 @@ import {
 } from "./fixture-data"
 import { analyticsFixtureProps } from "./fixtures"
 import { AnalyticsMessage, RefetchAnalytics } from "./messages"
+import { rankReferrals } from "./ai-traffic-model"
 import type { Search } from "./reads"
 
 /** A Search Console status as the page holds it, decoded from the wire fixture. */
@@ -367,5 +368,49 @@ describe("web analytics drawn", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+})
+
+describe("web analytics lists that are not the whole story", () => {
+	it("page views and events that failed to load are not called missing, and each is asked for again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					s.expect(text("No page views in this window")).toBeAbsent()
+					answered(s.loadFailed("pages", failure), "pages")
+					answered(s.loaded("events", EVENTS), "events")
+					s.expect(text("Couldn't load pages")).toExist()
+					s.expect(text("No page views in this window")).toBeAbsent()
+					s.click(HtmlLocator.role("button", { name: "Try again" }))
+					expect(refetched(s)).toEqual(["pages"])
+					answered(s.loaded("pages", []), "pages")
+					s.expect(text("Couldn't load pages")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a list cut at its limit says it is the top of a longer one", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					const referrerHosts = Arr.makeBy(50, (index) => ({
+						name: `site-${index}.test`,
+						count: 2,
+					}))
+					answered(s.loaded("breakdowns", { ...BREAKDOWNS, referrerHosts }), "breakdowns")
+					s.expect(text("Top 50 referrers")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("an assistant is new only against a previous period that was read", () => {
+		const current = new Map([["chatgpt", { visits: 3, spark: [], topLanding: null }]])
+		const change = (previous: ReadonlyMap<string, number> | undefined) =>
+			Arr.map(rankReferrals(current, previous), (rank) => rank.shareDeltaPoints)
+		expect(change(undefined)).toEqual([undefined])
+		expect(change(new Map([["claude", 4]]))).toEqual([null])
 	})
 })

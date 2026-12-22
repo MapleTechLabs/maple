@@ -9,6 +9,7 @@ import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 import { RefreshInfra } from "../../../queries/infra"
+import { RetryInfraPods } from "../../../queries/kubernetes"
 import { PODS_PAGE } from "../kit/k8s-fixture-data"
 import { CompleteNodeReloadSpin, NodeDetailMessage as Msg, NodeDetailPageNoDeps } from "./NodeDetailPage"
 import { NODE_NAME, type NodeDetailSearch, NOW, SERIES, SUMMARY, WINDOW } from "./fixture-data"
@@ -166,6 +167,20 @@ describe("kubernetes node", () => {
 					s.loadFailed("pods", PODS_FAILURE)
 					s.expect(Locator.text("Couldn't load pods on this node")).toHaveCount(1)
 					s.expect(Locator.text(failureSentence(PODS_FAILURE))).toHaveCount(1)
+					s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(RetryInfraPods)
+					s.resolve(RetryInfraPods, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a node with more pods than the read returns says how many the table leaves out
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const shownPods = PODS_PAGE.data.length
+					const s = yield* drawn()
+					s.loaded("pods", { data: PODS_PAGE.data, totalCount: 340 })
+					s.expect(Locator.text(`Top ${shownPods} of 340`)).toHaveCount(1)
 				}),
 			),
 		).resolves.toBeUndefined()

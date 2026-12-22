@@ -106,6 +106,7 @@ export const HubMessage = UiSchema.TaggedEnum({
 	FailedDeleteMonitor: { failure: LoadFailure },
 	ClickedRetrySlos: {},
 	ClickedRetryChains: {},
+	ClickedRetryDeliveries: {},
 	ClickedConfirmDeleteChain: {},
 	SucceededDeleteChain: {},
 	FailedDeleteChain: { chainId: EscalationChainId, failure: LoadFailure },

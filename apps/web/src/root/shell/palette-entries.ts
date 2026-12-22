@@ -4,9 +4,10 @@ import { shortId } from "@maple/ui/lib/ids"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { LastApiTrace } from "../../platform/last-api-trace"
 import { WEB_SERVICE_NAME } from "../../platform/service-identity"
-import { Array as Arr, Option, Schema } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { DashboardId } from "@maple/domain/http"
 import { CATALOG } from "../../pages/integrations/model/catalog"
+import { type SettingsTab, visibleSections } from "../../pages/settings/page/nav"
 import { AppRoute, hrefOf } from "../../route"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import type { PinnedDashboardRow } from "./dashboards-shape"
@@ -46,7 +47,7 @@ export type PaletteEntry = Readonly<{
 	target: Target
 	meta?: PaletteEntryMeta
 	shortcut?: string
-	/** A provider only advertised while browsing when it is new (`catalogEntry(id).isNew`). */
+	/** False keeps the row out of browse mode: a settings page, or a provider that is not new. */
 	isAdvertised?: boolean
 	/** The flagged nav row it opens (such as Status pages): listed only while the org's flag shows that row. */
 	flaggedBy?: string
@@ -207,6 +208,49 @@ const footerEntries: ReadonlyArray<PaletteEntry> = [
 		: []),
 ]
 
+/** What a settings page holds beyond its name. */
+const SETTINGS_KEYWORDS = {
+	general: "organization name",
+	members: "invite team users",
+	billing: "plan invoice subscription",
+	keys: "api keys tokens",
+	ingestion: "ingest keys endpoint attribute mappings rules",
+	automation: "error notifications grouping escalation",
+} as const satisfies { readonly [Tab in SettingsTab]?: string }
+
+const settingsKeywords = (tab: SettingsTab): string =>
+	Option.getOrElse(Rec.get<string, string>(SETTINGS_KEYWORDS, tab), () => "")
+
+/** The settings pages every member's rail shows: the palette reads no grants or flags to confirm the others. */
+const settingsEntries: ReadonlyArray<PaletteEntry> = Arr.flatMap(
+	visibleSections({
+		isClerk: isClerkAuthEnabled,
+		grants: [],
+		canAccessDataPlatform: false,
+		hasDataSources: false,
+	}),
+	(section) =>
+		Arr.flatMap(section.items, (row) =>
+			row.kind === "link"
+				? []
+				: [
+						{
+							id: `settings:${row.id}`,
+							title: `${row.label} settings`,
+							group: "Navigation" as const,
+							keywords: `go to settings ${settingsKeywords(row.id)}`,
+							glyph: icon(row.icon),
+							target: href(
+								row.id === "mcp"
+									? hrefOf(AppRoute.Mcp())
+									: hrefOf(AppRoute.Settings({ search: { tab: row.id } })),
+							),
+							isAdvertised: false,
+						},
+					],
+		),
+)
+
 /** `entry.monoIcon ?? entry.icon`: the chat marks and Google Cloud have a single-colour variant. */
 const integrationGlyph = (entry: (typeof CATALOG)[number]): Glyph =>
 	entry.icon._tag === "Manifest"
@@ -315,6 +359,7 @@ export const MAX_RESULTS = 12
 export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => [
 	...navigationEntries(),
 	...footerEntries,
+	...settingsEntries,
 	...Arr.map(inputs.serviceNames, (name): PaletteEntry => ({
 		id: `service:${name}`,
 		title: name,

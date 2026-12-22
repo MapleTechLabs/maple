@@ -7,7 +7,7 @@ import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
 import { ONBOARDING_REWARD_WINDOW_MS } from "@maple/domain/onboarding-checklist"
 import { CLAIM_LEASE_MS } from "@maple/backend-lifecycle/OnboardingChecklistService"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AlertSetupReads } from "@maple/backend-alerting/AlertSetupReads"
 import { AutumnClient, type AutumnResult } from "@maple/backend-core/billing/autumn-http"
@@ -198,7 +198,7 @@ const config = () =>
 	)
 
 const makeLayer = (world: World, testDb: TestDb, realAlerts = false) => {
-	const envLive = Env.layer.pipe(Layer.provide(config()))
+	const envLive = EnvTestLive.pipe(Layer.provide(config()))
 	return Layer.effect(OnboardingChecklistService, OnboardingChecklistService.make).pipe(
 		// `provideMerge` so tests can reach the real key service to mint and touch a key.
 		Layer.provideMerge(

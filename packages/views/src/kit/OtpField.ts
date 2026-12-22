@@ -211,7 +211,8 @@ export const OtpFieldInput = <M>(
 				enterkeyhint: index === Num.decrement(length) ? "done" : "next",
 				id: slotId(model.id, index),
 				inputmode: INPUT_MODE[model.validation],
-				maxlength: index === 0 ? String(length) : undefined,
+				// Room for a pasted code's separators (`ABCD-1234`): the browser cuts a paste to this.
+				maxlength: index === 0 ? String(Num.multiply(length, 2)) : undefined,
 				pattern: `${SLOT_PATTERN[model.validation]}{1}`,
 				spellcheck: "false",
 				tabindex: index === activeIndex(model) ? "0" : "-1",

@@ -22,7 +22,7 @@ import { StatusPagePublisher } from "@maple/backend-alerting/status-pages/Status
 import { StatusPageStore } from "@maple/backend-alerting/status-pages/StatusPageStore"
 import { cleanupRows } from "@maple/backend-alerting/status-pages/status-page-test-support"
 import { StatusPagePublishDbError } from "@maple/backend-alerting/status-pages/publish-errors"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -104,7 +104,7 @@ const makeHarness = (
 ) => {
 	const testDb = freshDb()
 	const audit = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

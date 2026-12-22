@@ -15,7 +15,7 @@ use maple_ingest::metrics;
 use moka::future::Cache;
 use tracing::warn;
 
-use crate::KeyStore;
+use crate::key_store::KeyStore;
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
 /// Rows per `INSERT`: 9 parameters each, far below Postgres' 65535 limit.

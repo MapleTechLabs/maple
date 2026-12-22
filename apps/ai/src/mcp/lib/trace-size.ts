@@ -11,7 +11,7 @@ import {
 	traceIndexMeasures,
 	type TraceIndexMeasure,
 } from "@maple/query-engine/observability"
-import { TraceGenAiSummary } from "@maple/domain/mcp-outputs"
+import { TraceGenAiSummary } from "@maple/mcp-outputs"
 import { McpInvalidInputError, McpQueryBudgetError } from "../tools/types"
 import { CurrentMcpTenant } from "../tenant"
 import { warehouseReadToMcpHandlers } from "./map-warehouse-error"

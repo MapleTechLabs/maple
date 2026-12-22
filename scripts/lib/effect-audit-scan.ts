@@ -3,6 +3,8 @@ import { Effect, Graph, Number as Num, Option, Schema } from "effect"
 import * as ts from "tsrs/ast"
 import { API, SymbolFlags, type Project, type Symbol as CompilerSymbol, type Type } from "tsrs/sync"
 
+import { LARGE_FACTORY_LINES } from "./effect-coverage.ts"
+
 export const MAX_HELPER_DEPTH = 6
 export const MAX_LAYER_DEPTH = 16
 
@@ -39,12 +41,29 @@ export interface Service extends Site {
 	implementations: (Site & { lines: number })[]
 }
 
+/** A top-level factory that implements no service itself. */
+export interface Factory extends Site {
+	id: string
+	name: string
+	lines: number
+	/** Services that reach it through static helper calls. */
+	usedBy: string[]
+}
+
+const FACTORY_SCOPE = /^(?:packages\/backend-(?!testing\/)[^/]+|apps\/(?:api|ai|alerting|pollers))\/src\//
+
 // Git and the audit rules use forward slashes. On POSIX a backslash can be part of a filename.
 export function auditPath(file: string, separator = sep) {
 	return separator === "/" ? file : file.replaceAll(separator, "/")
 }
 
 const workspacePath = (file: string) => auditPath(relative(process.cwd(), file))
+
+function lineCount(node: ts.Node) {
+	const source = node.getSourceFile()
+	const start = source.getLineAndCharacterOfPosition(node.getStart()).line
+	return Num.increment(Num.subtract(source.getLineAndCharacterOfPosition(node.end).line, start))
+}
 
 function site(node: ts.Node): Site {
 	const source = node.getSourceFile()
@@ -301,7 +320,10 @@ function mergeDecompositions(items: LayerDecomposition[]): LayerDecomposition {
 	return { provided, components }
 }
 
-function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }: Project) {
+function scan(
+	{ parsedCommandLine: { fileNames: rootFiles }, checker, program }: Project,
+	largeFactoryLines: number,
+) {
 	const graph = Graph.beginMutation(Graph.directed<Service, Access>())
 	const services = new Map<ts.Node, Graph.NodeIndex>()
 	const serviceAt = (index: Graph.NodeIndex) => Option.getOrThrow(Graph.getNode(graph, index))
@@ -436,10 +458,7 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		if (providers.has(service)) return
 		providers.add(service)
 		owners.set(body, providers)
-		const start = site(body)
-		const end = Num.increment(body.getSourceFile().getLineAndCharacterOfPosition(body.end).line)
-		const lines = Num.increment(Num.subtract(end, start.line))
-		serviceAt(service).implementations.push({ ...start, lines })
+		serviceAt(service).implementations.push({ ...site(body), lines: lineCount(body) })
 	}
 
 	function register(node: ts.ClassDeclaration | ts.VariableDeclaration, call: ts.CallExpression) {
@@ -803,6 +822,60 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		}
 		helperOwnersCache.set(helper, found)
 		return found
+	}
+
+	// Functions and Effect values only. Tables, schemas and HttpApiBuilder.group registrations are declarative.
+	function isFactory(decl: ts.Node) {
+		if (isFunctionValuedHelper(decl)) return true
+		let expr =
+			ts.isVariableDeclaration(decl) && decl.initializer
+				? unwrapExpression(decl.initializer)
+				: undefined
+		while (expr && ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression)) {
+			const { expression: receiver, name } = expr.expression
+			if (name.text !== "pipe") return importedModule(receiver) === "effect/Effect"
+			expr = unwrapExpression(receiver)
+		}
+		return false
+	}
+
+	// Lines inside a service's own factory already count toward that service.
+	function unownedLines(decl: ts.Node) {
+		let owned = 0
+		function visit(node: ts.Node) {
+			if (owners.has(node)) owned = Num.sum(owned, lineCount(node))
+			else node.forEachChild(visit)
+		}
+		visit(decl)
+		return Num.subtract(lineCount(decl), owned)
+	}
+
+	const factories: Factory[] = []
+	for (const file of rootFiles) {
+		if (!FACTORY_SCOPE.test(workspacePath(file))) continue
+		for (const statement of program.getSourceFile(file)?.statements ?? []) {
+			const declarations = ts.isVariableStatement(statement)
+				? statement.declarationList.declarations
+				: ts.isFunctionDeclaration(statement)
+					? [statement]
+					: []
+			for (const decl of declarations) {
+				if (
+					lineCount(decl) < largeFactoryLines ||
+					isOwnedFactoryDeclaration(decl) ||
+					!isFactory(decl)
+				)
+					continue
+				const lines = unownedLines(decl)
+				if (lines < largeFactoryLines) continue
+				const start = site(decl)
+				const name = helperName(decl)
+				const usedBy = [...resolveHelperOwners(decl).keys()]
+					.map((index) => serviceAt(index).id)
+					.sort()
+				factories.push({ ...start, id: `${start.file}#${name}`, name, lines, usedBy })
+			}
+		}
 	}
 
 	const rawMutations: RawMutation[] = []
@@ -1362,7 +1435,14 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		}
 	}
 
-	return { files: rootFiles.length, graph: Graph.endMutation(graph), consumers, writes, provisions }
+	return {
+		files: rootFiles.length,
+		graph: Graph.endMutation(graph),
+		consumers,
+		writes,
+		provisions,
+		factories,
+	}
 }
 
 export type Audit = ReturnType<typeof scan>
@@ -1390,7 +1470,7 @@ export const audit = (config: string) =>
 				const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config)
 				if (!project) throw new Error("Could not load " + config)
 				return {
-					...scan(project),
+					...scan(project, LARGE_FACTORY_LINES),
 					sourceFiles: project.parsedCommandLine.fileNames.map(workspacePath),
 				}
 			}),

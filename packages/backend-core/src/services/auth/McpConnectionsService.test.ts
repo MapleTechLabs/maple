@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { McpConnectionId, OrgId, RoleName, UserId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { McpConnectionsService } from "./McpConnectionsService"
@@ -28,7 +28,7 @@ const config = () =>
 	)
 
 const makeLayer = (testDb: TestDb) => {
-	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config())))
+	const base = Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config())))
 	return Layer.mergeAll(
 		McpConnectionsService.layer.pipe(Layer.provide(base)),
 		McpOAuthService.layer.pipe(Layer.provide(base)),

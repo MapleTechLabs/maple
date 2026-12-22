@@ -241,6 +241,44 @@ const neverFail =
 			),
 		)
 
+/**
+ * One queue send, retried once, is the whole write path wherever a queue exists:
+ * no direct-write fallback, which would add a warehouse round trip exactly when the
+ * platform is degraded. Direct writes are for runtimes with no queue binding at all.
+ */
+const sendToQueue = (queue: AuditEventsQueueProducer["Service"]) => (event: AuditLogEvent) =>
+	queue.sendBatch([{ body: encodeAuditLogEventSync(event) }]).pipe(
+		Effect.mapError((cause) => new AuditQueueSendError({ message: "Audit queue send failed", cause })),
+		// A Queues brown-out that stalls rather than rejects must not
+		// hang the response: 2s is far above a healthy send's latency
+		// yet bounds the worst case.
+		Effect.timeout(AUDIT_QUEUE_SEND_TIMEOUT),
+		Effect.catchTag("TimeoutError", (error) =>
+			Effect.fail(new AuditQueueSendError({ message: "Audit queue send timed out", cause: error })),
+		),
+		Effect.retry({ times: 1 }),
+		Effect.catchTag("@maple/backend/services/audit/AuditQueueSendError", (error) =>
+			reportDropped(event, error),
+		),
+	)
+
+const makeRecord = <E extends { readonly _tag: string }>(path: {
+	readonly publish: (event: AuditLogEvent) => Effect.Effect<void, E>
+	readonly deferred: boolean
+}): AuditLogServiceApi["record"] => {
+	const write = Effect.fn("AuditLogService.record")(function* (event: AuditLogEvent) {
+		yield* logDenied(event)
+		yield* path.publish(event).pipe(neverFail(event.action))
+	})
+	// Stamped now, sent after the response: the send was ~80 ms on every audited read.
+	// Only a queue send is deferred. A direct write retries for longer than the
+	// platform keeps `waitUntil` work alive, so it stays on the response path.
+	return (input) =>
+		Effect.flatMap(Clock.currentTimeMillis, (now) =>
+			path.deferred ? runAfterResponse(write(makeEvent(input, now))) : write(makeEvent(input, now)),
+		)
+}
+
 /** The suffix exclusion a listing applies: the caller's own, or the one `actionKind` implies. */
 const actionSuffixOpts = (filters: AuditLogListFilters) => {
 	if (filters.actionKind === "changes")
@@ -391,53 +429,12 @@ export class AuditLogService extends Context.Service<AuditLogService, AuditLogSe
 						)
 				})
 
-			/**
-			 * One queue send, retried once, is the whole write path wherever a queue exists:
-			 * no direct-write fallback, which would add a warehouse round trip exactly when the
-			 * platform is degraded. `writeDirect` is for runtimes with no queue binding at all.
-			 */
-			const publish = (
-				event: AuditLogEvent,
-			): Effect.Effect<void, Effect.Error<ReturnType<typeof writeDirect>>> =>
-				Option.isNone(queue)
-					? writeDirect(event)
-					: queue.value.sendBatch([{ body: encodeAuditLogEventSync(event) }]).pipe(
-							Effect.mapError(
-								(cause) =>
-									new AuditQueueSendError({ message: "Audit queue send failed", cause }),
-							),
-							// A Queues brown-out that stalls rather than rejects must not
-							// hang the response: 2s is far above a healthy send's latency
-							// yet bounds the worst case.
-							Effect.timeout(AUDIT_QUEUE_SEND_TIMEOUT),
-							Effect.catchTag("TimeoutError", (error) =>
-								Effect.fail(
-									new AuditQueueSendError({
-										message: "Audit queue send timed out",
-										cause: error,
-									}),
-								),
-							),
-							Effect.retry({ times: 1 }),
-							Effect.catchTag("@maple/backend/services/audit/AuditQueueSendError", (error) =>
-								reportDropped(event, error),
-							),
-						)
-
-			const write = Effect.fn("AuditLogService.record")(function* (event: AuditLogEvent) {
-				yield* logDenied(event)
-				yield* publish(event).pipe(neverFail(event.action))
-			})
-
-			// Stamped now, sent after the response: the send was ~80 ms on every audited read.
-			// Only a queue send is deferred. A direct write retries for longer than the
-			// platform keeps `waitUntil` work alive, so it stays on the response path.
-			const record: AuditLogServiceApi["record"] = (input) =>
-				Effect.flatMap(Clock.currentTimeMillis, (now) =>
-					Option.isSome(queue)
-						? runAfterResponse(write(makeEvent(input, now)))
-						: write(makeEvent(input, now)),
-				)
+			const record = makeRecord(
+				Option.match(queue, {
+					onNone: () => ({ publish: writeDirect, deferred: false }),
+					onSome: (bound) => ({ publish: sendToQueue(bound), deferred: true }),
+				}),
+			)
 
 			const list: AuditLogServiceApi["list"] = Effect.fn("AuditLogService.list")(
 				function* (orgId, filters) {
@@ -477,6 +474,23 @@ export class AuditLogService extends Context.Service<AuditLogService, AuditLogSe
 ) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
 		Layer.provide(Layer.mergeAll(WarehouseQueryService.layer, AuditTrailService.layer)),
+	)
+
+	/**
+	 * Records through the queue only, for a Worker that always binds it and never lists entries:
+	 * it needs no warehouse access.
+	 */
+	static readonly layerQueueOnly = Layer.effect(
+		this,
+		Effect.map(AuditEventsQueueProducer, (queue) =>
+			AuditLogService.of({
+				record: makeRecord({ publish: sendToQueue(queue), deferred: true }),
+				list: () =>
+					Effect.fail(
+						new AuditLogPersistenceError({ message: "This Worker does not read the audit log" }),
+					),
+			}),
+		),
 	)
 
 	/**

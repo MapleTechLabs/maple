@@ -17,7 +17,7 @@ import {
 	buildSessionTurns,
 	formatCost,
 } from "@maple/agent-sessions"
-import { GetAgentSessionOutput } from "@maple/domain/mcp-outputs"
+import { GetAgentSessionOutput } from "@maple/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, formatNumber, tableCell, truncate } from "../lib/format"

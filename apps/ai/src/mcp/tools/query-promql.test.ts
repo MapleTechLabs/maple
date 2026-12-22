@@ -3,7 +3,7 @@ import * as Policy from "@maple/domain/policy"
 import { Array as Arr, ConfigProvider, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import {
@@ -86,7 +86,7 @@ const run = (
 			).pipe(
 				Layer.provideMerge(unimplementedMcpToolServices),
 				Layer.provide(Layer.mergeAll(freshDb().layer, EdgeCacheServiceLive)),
-				Layer.provideMerge(Env.layer),
+				Layer.provideMerge(EnvTestLive),
 				Layer.provide(
 					ConfigProvider.layer(
 						ConfigProvider.fromUnknown({

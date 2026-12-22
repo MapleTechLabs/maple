@@ -4,7 +4,7 @@ import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { McpOAuthService } from "@maple/backend-core/auth/McpOAuthService"
 import { OAuthDiscoveryRouter } from "./oauth-discovery.http"
@@ -31,7 +31,7 @@ const testConfig = () =>
 
 const makeHarness = () => {
 	const db = freshDb()
-	const base = Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provideMerge(testConfig())))
+	const base = Layer.mergeAll(db.layer, EnvTestLive.pipe(Layer.provideMerge(testConfig())))
 	// `provideMerge`, so the router can read the same `Env` the service was built
 	// with — its canonical origin now comes from configuration.
 	const service = McpOAuthService.layer.pipe(Layer.provideMerge(base))

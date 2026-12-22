@@ -54,7 +54,7 @@ import type {
 	WidgetInspectionEntry,
 	WidgetInspectionSummary,
 	WidgetInspectionVerdict,
-} from "@maple/domain"
+} from "@maple/mcp-outputs/structured-types"
 import {
 	dataSourceEndpoint,
 	dataSourceQuerySet,
@@ -75,7 +75,7 @@ import {
 	type WidgetVariables,
 } from "./widget-variables"
 import { doc, type DocBlock, type NextCall } from "./tool-doc"
-import type { WidgetInspectionSummary as WidgetInspectionSummaryOutput } from "@maple/domain/mcp-outputs"
+import type { WidgetInspectionSummary as WidgetInspectionSummaryOutput } from "@maple/mcp-outputs"
 
 // `RAW_SQL_ENDPOINT` and `QUERY_RESULT_ENDPOINTS` are used here as LABELS, not as
 // dispatch keys: dispatch goes through `dataSourceRawSql` / `dataSourceQuerySet`,

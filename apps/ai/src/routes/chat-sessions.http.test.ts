@@ -6,7 +6,7 @@ import { envPorts } from "@maple/backend-platform/env-ports"
 import { ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import type { ChatSessionStub } from "@maple/domain/chat-session-stub"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -75,7 +75,7 @@ const makeRouterLayer = (
 	auth: Layer.Layer<AuthService, never, Layer.Services<typeof AuthService.layer>> = AuthService.layer,
 	stub: () => Partial<ChatSessionStub> = () => makeStub(turns),
 ) => {
-	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))
+	const base = Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config)))
 	const workerEnv = Layer.merge(envPorts({}), fakeChatSessionsLayer(stub))
 	return ChatSessionsRouter.pipe(
 		Layer.provide(
@@ -127,7 +127,7 @@ const mintApiKey = (testDb: TestDb) =>
 	}).pipe(
 		Effect.provide(
 			ApiKeysService.layer.pipe(
-				Layer.provide(Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))),
+				Layer.provide(Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config)))),
 			),
 		),
 	)
@@ -146,7 +146,7 @@ const mintSession = (testDb: TestDb) =>
 			}).pipe(
 				Effect.provide(
 					AuthService.layer.pipe(
-						Layer.provide(Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))),
+						Layer.provide(Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config)))),
 					),
 				),
 			),

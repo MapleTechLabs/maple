@@ -106,20 +106,27 @@ export const devOrgOverrideEnv = (stage: MapleStage): Config.Config<WorkerEnv> =
 			)
 		: merge()
 
-/** Session auth, shared by `api`, `alerting` and `electric-sync`. */
-export const authEnv: Config.Config<WorkerEnv> = merge(
+/** Which auth mode the deploy runs, and the Clerk directory (members, org names) behind it. */
+const identityEnv: Config.Config<WorkerEnv> = merge(
 	plainWithDefault("MAPLE_AUTH_MODE", "self_hosted"),
 	derived("CLERK_TELEMETRY_DISABLED", "1"),
 	plainWithDefault("MAPLE_DEFAULT_ORG_ID", "default"),
+	Secrets.ClerkSecretKey.optional,
+)
+
+/** What verifies and issues sessions (`SessionAuthConfig`), for Workers that serve signed-in requests. */
+export const sessionEnv: Config.Config<WorkerEnv> = merge(
 	Secrets.MapleRootPassword.optional,
 	Secrets.MapleSessionSigningSecret.optional,
-	Secrets.ClerkSecretKey.optional,
 	optionalPlain("CLERK_PUBLISHABLE_KEY"),
 	Secrets.ClerkJwtKey.optional,
 )
 
-/** Warehouse access. `SIGNING_KEY` + `WORKSPACE_ID` are required for raw-SQL alerts too. */
-export const tinybirdEnv: Config.Config<WorkerEnv> = merge(
+/** Session auth for a Worker outside the shared service graph (electric-sync). */
+export const authEnv: Config.Config<WorkerEnv> = merge(identityEnv, sessionEnv)
+
+/** `SIGNING_KEY` + `WORKSPACE_ID` are required for raw-SQL alerts too. */
+const tinybirdEnv: Config.Config<WorkerEnv> = merge(
 	requirePlainEntry("TINYBIRD_HOST"),
 	Secrets.TinybirdToken.required,
 	Secrets.TinybirdSigningKey.optional,
@@ -131,7 +138,7 @@ export const tinybirdEnv: Config.Config<WorkerEnv> = merge(
  * The managed ClickHouse read endpoint; `WarehouseQueryService` reads through it when
  * `CLICKHOUSE_URL` is set. Shared by every Worker that queries, so they all read one warehouse.
  */
-export const clickhouseEnv: Config.Config<WorkerEnv> = merge(
+const clickhouseEnv: Config.Config<WorkerEnv> = merge(
 	optionalPlain("CLICKHOUSE_URL"),
 	plainWithDefault("CLICKHOUSE_PROVIDER", "tinybird"),
 	optionalPlain("CLICKHOUSE_USER"),
@@ -141,12 +148,26 @@ export const clickhouseEnv: Config.Config<WorkerEnv> = merge(
 	Secrets.ClickhouseAccessClientSecret.optional,
 )
 
-/** Ingest-key envelope encryption + lookup HMAC. Required wherever ingest keys are read. */
-export const ingestKeyCryptoEnv: Config.Config<WorkerEnv> = merge(
+/** Warehouse access (`WarehouseConfig`), for Workers that query it or write rows to it. */
+export const warehouseEnv: Config.Config<WorkerEnv> = merge(
+	tinybirdEnv,
+	// One upstream for every Worker that queries, so each reads the warehouse the dashboard reads.
+	clickhouseEnv,
+	// Dev-only; the runtime ignores it outside MAPLE_ENVIRONMENT=development.
+	optionalPlain("MAPLE_IGNORE_ORG_CLICKHOUSE"),
+)
+
+/** The keyring stored secrets are sealed and opened with. */
+const secretKeyringEnv: Config.Config<WorkerEnv> = merge(
 	Secrets.IngestKeyEncryptionKey.required,
 	Secrets.IngestKeyDecryptionKeys.optional,
-	Secrets.IngestKeyLookupHmacKey.required,
 )
+
+/**
+ * The HMAC key credentials are looked up by and unsubscribe links are signed with
+ * (`CredentialLookupKey`), for Workers that resolve or mint them.
+ */
+export const credentialLookupEnv: Config.Config<WorkerEnv> = Secrets.IngestKeyLookupHmacKey.required
 
 /** Public URLs for links, defaulting to the deploy's own hostnames (else production's). */
 export const appUrlsEnv = (domains: MapleDomains = {}): Config.Config<WorkerEnv> =>
@@ -247,28 +268,23 @@ export const searchConsoleOAuthEnv: Config.Config<WorkerEnv> = merge(
 )
 
 /**
- * What every Worker running Maple's service graph (api, maple-ai, alerting, pollers, security-audit)
- * reads: warehouse, auth, ingest-key crypto, public URLs, self-telemetry, billing and the GitHub App
- * reader. MAPLE_ENVIRONMENT stays stage-derived: it gates the non-prod cron skip and `EmailService.emailAllowed`.
+ * What every Worker running Maple's service graph reads (`Env`): identity, the secret keyring,
+ * public URLs, self-telemetry and billing. The rest is per capability, added by the Workers that
+ * have it: `warehouseEnv`, `sessionEnv`, `credentialLookupEnv`, `githubAppSourceEnv`.
+ * MAPLE_ENVIRONMENT stays stage-derived: it gates the non-prod cron skip and `EmailService.emailAllowed`.
  */
-export const mapleServerEnv = (
+export const coreServerEnv = (
 	stage: MapleStage,
 	region: MapleRegion,
 	domains: MapleDomains,
 ): Config.Config<WorkerEnv> =>
 	merge(
-		tinybirdEnv,
-		// One upstream for every Worker that queries, so each reads the warehouse the dashboard reads.
-		clickhouseEnv,
-		authEnv,
-		ingestKeyCryptoEnv,
+		identityEnv,
+		secretKeyringEnv,
 		appUrlsEnv(domains),
 		selfObservabilityEnv(stage, region),
-		// Dev-only; the runtime ignores it outside MAPLE_ENVIRONMENT=development.
-		optionalPlain("MAPLE_IGNORE_ORG_CLICKHOUSE"),
 		// Without it billing and the BYOK entitlement fail open.
 		Secrets.AutumnSecretKey.optional,
-		githubAppSourceEnv,
 	)
 
 /** Cloudflare account integration (account OAuth — Authorization Code + PKCE). */
@@ -300,8 +316,8 @@ export const supabaseOAuthEnv: Config.Config<WorkerEnv> = merge(
 )
 
 /**
- * The GitHub App as a repository reader, for api, maple-ai and alerting. The install flow's client
- * id/secret and the webhook secret stay api-only.
+ * The GitHub App as a repository reader. The install flow's client id/secret and the webhook
+ * secret stay api-only.
  */
 export const githubAppSourceEnv: Config.Config<WorkerEnv> = merge(
 	optionalPlain("GITHUB_APP_ID"),

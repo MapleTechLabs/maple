@@ -1,0 +1,23 @@
+{
+	"name": "@maple/mcp-outputs",
+	"private": true,
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts",
+		"./structured-types": "./src/structured-types.ts"
+	},
+	"scripts": {
+		"typecheck": "tsrs --noEmit"
+	},
+	"dependencies": {
+		"@maple/domain": "workspace:*",
+		"@maple/primitives": "workspace:*",
+		"@maple/query-model": "workspace:*",
+		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:tooling",
+		"typescript": "catalog:tooling"
+	}
+}

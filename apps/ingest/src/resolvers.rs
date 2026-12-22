@@ -15,6 +15,8 @@ use moka::future::Cache;
 use tracing::{debug, warn, Instrument, Span};
 
 use crate::config::{hash_ingest_key, SecretKeyring};
+use crate::credentials::{MAX_CONNECTOR_SECRET_LEN, MAX_INGEST_KEY_LEN};
+use crate::gcp_logpush::{gcp_push_service_account, MAX_GCP_OIDC_TOKEN_LEN};
 use crate::key_store::{
     schema_revision_is_compatible, AttributeMappingRow, AwsConnectionIdentity,
     CloudflareConnectorIdentity, GcpConnectorIdentity, IngestKeyIdentity, KeyStore, OrgRouting,
@@ -22,9 +24,8 @@ use crate::key_store::{
 };
 use crate::sources::{self, PauseWindow, SourcePolicy, SourceRef, SOURCE_TOKEN_PREFIX};
 use crate::{
-    current_time_millis, gcp_push_service_account, IngestKeyType, ResolvedAwsConnection,
-    ResolvedCloudflareConnector, ResolvedGcpConnector, ResolvedIngestKey, MAX_CONNECTOR_SECRET_LEN,
-    MAX_GCP_OIDC_TOKEN_LEN, MAX_INGEST_KEY_LEN,
+    current_time_millis, IngestKeyType, ResolvedAwsConnection, ResolvedCloudflareConnector,
+    ResolvedGcpConnector, ResolvedIngestKey,
 };
 
 /// Caps concurrent cold (first-time / unknown) ingest-key DB lookups so an

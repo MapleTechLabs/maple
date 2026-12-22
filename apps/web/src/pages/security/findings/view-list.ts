@@ -6,7 +6,7 @@ import type {
 	SecurityFindingLinearResponse,
 	SecurityFindingSourceSummary,
 } from "@maple/domain/http"
-import type { SecuritySeverity } from "@maple/domain/mcp-outputs"
+import type { SecuritySeverity } from "@maple/domain/security-findings"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"

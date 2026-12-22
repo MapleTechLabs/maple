@@ -2,7 +2,7 @@
 import { DateTime, Number as Num, Effect } from "effect"
 import type { SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
 import type { TenantContext } from "@maple/domain/http"
-import type { SecurityAuditRunSummary } from "@maple/domain/mcp-outputs"
+import type { SecurityAuditRunSummary } from "@maple/mcp-outputs"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import {

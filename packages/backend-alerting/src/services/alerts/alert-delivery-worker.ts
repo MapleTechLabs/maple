@@ -35,7 +35,7 @@ import * as AlertingMetrics from "@maple/backend-platform/observability/Alerting
 import type { DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
-import { SKIPPED_POST_PREFIX } from "@maple/backend-notifications/alert-delivery-rows"
+import { queuedDeliveryEventRow, SKIPPED_POST_PREFIX } from "@maple/backend-notifications/alert-delivery-rows"
 import {
 	clearDestinationFailureStreakRow,
 	recordTerminalDestinationFailureRow,
@@ -53,7 +53,6 @@ import { ledgerResult, makeDeliverySendLedger } from "@maple/backend-notificatio
 import { EMAIL_DIGEST_THRESHOLD, makeDeliveryDigestOps, planBatchDigests } from "./alert-delivery-digests"
 import { makeLatePageOps } from "./alert-delivery-late-pages"
 import { claimableDeliveryWhere, DELIVERY_LEASE_TTL_MS, makeDeliveryLeaseOps } from "./alert-delivery-leases"
-import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import { decodeStoredAlertRuleMetadata, selectStoredAlertRules, storedRuleCondition } from "./AlertRuleModel"
 import {
 	type AlertDestinationStorageError,
@@ -67,6 +66,7 @@ import {
 	dispatchTierFields,
 	encodeJson,
 	isolate,
+	makeNotificationLinkUrl,
 	parseDeliveryPayload,
 } from "./alert-service-shared"
 
@@ -136,11 +136,10 @@ export const makeAlertDeliveryWorker = (options: {
 	readonly workerId: string
 	readonly destinationDelivery: AlertDestinationDeliveryApi
 	readonly chatAlertPoster: ChatAlertPosterApi
-	readonly notifications: AlertIncidentNotifications
 }) => {
-	const { database, runtime, workerId, destinationDelivery, chatAlertPoster, notifications } = options
-	const { hydrateDestination, dispatchDelivery } = destinationDelivery
-	const { insertDeliveryEventRecord, resolveNotificationLinkUrl } = notifications
+	const { database, runtime, workerId, destinationDelivery, chatAlertPoster } = options
+	const { hydrateDestination, dispatchDelivery, composeLinkUrl } = destinationDelivery
+	const resolveNotificationLinkUrl = makeNotificationLinkUrl(composeLinkUrl)
 	const now = runtime.now
 	const makeUuid = () => runtime.makeUuid()
 	const dbExecute = makeDbExecute(database, "AlertsService", makePersistenceError)
@@ -709,17 +708,25 @@ export const makeAlertDeliveryWorker = (options: {
 						)
 						if (finalized.length === 0) return false
 						if (retry !== null && Exit.isSuccess(retry)) {
-							yield* insertDeliveryEventRecord(
-								db,
-								row.orgId,
-								row.incidentId,
-								row.ruleId,
-								row.destinationId,
-								retry.value.eventType,
-								retry.value.payload,
-								retry.value.scheduledAt,
-								row.deliveryKey,
-								Num.increment(row.attemptNumber),
+							yield* db.run(
+								PG.insertInto(AlertDeliveryEvents)
+									.values(
+										queuedDeliveryEventRow({
+											id: makeUuid(),
+											orgId: row.orgId,
+											incidentId: row.incidentId,
+											ruleId: row.ruleId,
+											destinationId: row.destinationId,
+											eventType: retry.value.eventType,
+											payload: retry.value.payload,
+											scheduledAt: retry.value.scheduledAt,
+											deliveryKey: row.deliveryKey,
+											attemptNumber: Num.increment(row.attemptNumber),
+											status: "queued",
+											silenceId: null,
+										}),
+									)
+									.onConflictDoNothing(),
 							)
 						}
 						return true

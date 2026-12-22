@@ -9,7 +9,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { pickDashboardControlParams, timeRangeParams } from "../../../route/dashboard-controls"
 import type { DashboardSearch } from "../../../route/search"
 import { Navigate, ShowToast } from "../../../app-requests"
-import { documentOf, shownDocumentOf, type ViewDef, writeGateOf } from "./def"
+import { documentOf, shownDocumentOf, type ViewDef, type ViewModel, writeGateOf } from "./def"
 import { isSameTimeRange, viewerTimeRangeOf } from "./plan"
 import * as Chart from "@maple/views/charts/chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
@@ -19,12 +19,10 @@ import {
 	CloneBoardWidget,
 	DismissBoardImportReport,
 	RemoveBoardWidget,
-	RenameBoard,
 	SaveBoardRefreshInterval,
-	SaveBoardTags,
 	SaveBoardTimeRange,
-	SaveBoardVariables,
 } from "./writes"
+import { type UnsavedEdit, writeOfEdit } from "./unsaved-edit"
 import { EditBoardSections, ExportBoard } from "./writes-more"
 import { openEmbed, openShare } from "./update-share"
 import { openHistory } from "./update-history"
@@ -50,6 +48,13 @@ const navigate = (url: string, isReplace = false) => Navigate.make({ url, isRepl
 
 const gateOf = ($: $) => writeGateOf($.props, $.model, $.queries)
 const targetOf = ($: $) => ({ orgId: $.props.context.orgId, dashboardId: $.props.dashboardId })
+
+/** The dialog closes on Save, so the edit is held until its write lands. */
+const saveEdit = (
+	$: $,
+	unsavedEdit: UnsavedEdit,
+	closed: Partial<Pick<ViewModel, "titleDraft" | "isTagEditorOpen" | "isVariablesOpen">>,
+) => $.evolve({ ...closed, unsavedEdit }).run(writeOfEdit(targetOf($), unsavedEdit))
 
 /** Entering edit mode: the viewer controls survive, except a viewer's range (edit works on the board's). */
 export const editModeHref = ($: $): string => {
@@ -285,16 +290,16 @@ export const writeUpdate = {
 		const closed = $.evolve({ titleDraft: null })
 		return name === "" || document === null || name === document.name || !isTitleEditable($)
 			? closed
-			: closed.run(RenameBoard.make({ ...targetOf($), name }))
+			: saveEdit($, { _tag: "Name", name }, { titleDraft: null })
 	},
 	CancelledTitle: ($: $) => $.evolve({ titleDraft: null }),
 	// Not gated on a failed write, as Foldkit's: the editor closed on Save, and a success clears the banner.
 	SavedTags: ($: $, { tags }: { readonly tags: ReadonlyArray<string> }) =>
-		$.evolve({ isTagEditorOpen: false }).run(SaveBoardTags.make({ ...targetOf($), tags })),
+		saveEdit($, { _tag: "Tags", tags }, { isTagEditorOpen: false }),
 	ClosedTagEditor: ($: $) => $.evolve({ isTagEditorOpen: false }),
 	// One write for the whole session; not gated on a failed write: a success clears the banner.
 	SavedVariables: ($: $, { variables }: { readonly variables: ReadonlyArray<Variable> }) =>
-		$.evolve({ isVariablesOpen: false }).run(SaveBoardVariables.make({ ...targetOf($), variables })),
+		saveEdit($, { _tag: "Variables", variables }, { isVariablesOpen: false }),
 	ClosedVariablesManager: ($: $) => $.evolve({ isVariablesOpen: false }),
 	ToggledImportReport: ($: $) => $.evolve({ isImportReportOpen: !$.model.isImportReportOpen }),
 	ClickedDismissImportReport: ($: $) =>
@@ -308,10 +313,10 @@ export const writeUpdate = {
 				$.evolve({ persistenceError: error, isPickerOpen: false, pickerTarget: null }),
 			onSuccess: (sync) =>
 				sync === "Behind"
-					? $.run(ShowToast.make(behindToastContent))
+					? $.evolve({ unsavedEdit: null }).run(ShowToast.make(behindToastContent))
 					: $.model.layoutWrite?._tag === "Failed"
-						? $.model
-						: $.evolve({ persistenceError: null }),
+						? $.evolve({ unsavedEdit: null })
+						: $.evolve({ persistenceError: null, unsavedEdit: null }),
 		}),
 	CompletedExport: ($: $, { error }: { readonly error: string | null }) =>
 		error === null ? $.model : $.run(errorToast("Couldn't export the dashboard", error)),

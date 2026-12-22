@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { describe, expect, test } from "vitest"
 import type { LastApiTrace } from "../../platform/last-api-trace"
 import { shownFor, type ShownInputs } from "./palette"
@@ -77,6 +77,27 @@ describe("command palette: last API request trace action", () => {
 		expect
 			.soft(Arr.some(cleared.entries, (item) => item.id === "action:inspect-last-api-trace"))
 			.toBe(false)
+	})
+})
+
+describe("command palette: settings pages", () => {
+	test("finds a settings page by name or by what it holds, only once searched", () => {
+		expect.soft(idsOf({ query: "keys" })).toContain("settings:keys")
+		expect.soft(idsOf({ query: "api keys" })[0]).toBe("settings:keys")
+		expect.soft(idsOf({ query: "ingest keys" })[0]).toBe("settings:ingestion")
+		expect.soft(idsOf({ query: "settings" })[0]).toBe("nav:/settings")
+		expect.soft(Arr.filter(idsOf(), Str.startsWith("settings:"))).toEqual([])
+
+		const mcp = Arr.findFirst(
+			shownFor(inputs({ query: "mcp" })).entries,
+			(entry) => entry.id === "settings:mcp",
+		)
+		expect.soft(mcp).toMatchObject({ value: { target: { href: "/mcp" } } })
+	})
+
+	test("lists none for an analyst, whose sidebar has no settings", () => {
+		const ids = idsOf({ query: "keys", audience: "analyst" })
+		expect.soft(Arr.filter(ids, Str.startsWith("settings:"))).toEqual([])
 	})
 })
 
