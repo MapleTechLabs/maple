@@ -163,7 +163,7 @@ pub(crate) async fn handle_vercel_audit_trail_inner(
     }
 
     audit_trail_rate_gate(state, &org_id, "vercel", AUDIT_TRAIL_VERCEL_ORG_RPS).await?;
-    let _org_inflight_permit = admit_org_request(state, &org_id, None).await?;
+    let org_admission = admit_org_request(state, &org_id, None).await?;
     let pipeline = native_rows_pipeline_for(
         state,
         ExportDestination::Tinybird,
@@ -188,8 +188,13 @@ pub(crate) async fn handle_vercel_audit_trail_inner(
         .config
         .max_request_body_bytes
         .min(AUDIT_TRAIL_MAX_DECODED_BYTES);
-    let (body, reservation) =
-        read_body_limited(body.into(), max_body_bytes, &state.decode_memory).await?;
+    let (body, reservation) = read_body_limited(
+        body.into(),
+        max_body_bytes,
+        &state.decode_memory,
+        &org_admission,
+    )
+    .await?;
     Span::current().record("http.request.body.size", body.len());
     let (rows, skipped) =
         decode_vercel_audit_drain(state, body, reservation, gzip, org_id.clone()).await?;

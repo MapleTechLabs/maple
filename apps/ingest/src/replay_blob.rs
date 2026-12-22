@@ -16,12 +16,10 @@ use maple_ingest::telemetry::{ExportDestination, TelemetrySignal};
 use moka::future::Cache;
 use tracing::{error, warn, Instrument, Span};
 
-use crate::admission::{
-    admit_org_request, read_body_limited, ApiError, InFlightGuard, INGEST_REPLAY_BODY_NOT_GZIP,
-};
-use crate::delivery::{api_error_from_pipeline, native_destination_for, native_rows_pipeline_for};
+use crate::admission::{ApiError, InFlightGuard, INGEST_REPLAY_BODY_NOT_GZIP};
+use crate::delivery::api_error_from_pipeline;
 use crate::payload::decode_busy;
-use crate::row_ingest::resolve_replay_key;
+use crate::row_ingest::admit_rows;
 use crate::sources::SourceSignal;
 use crate::{
     record_client_identity, record_rejection_reason, replay_header, truncate_chars, AppState,
@@ -265,30 +263,23 @@ pub(crate) async fn handle_replay_blob_inner(
     headers: &HeaderMap,
     body: impl Into<axum::body::Body>,
 ) -> Result<ReplayBlobOutcome, ApiError> {
-    let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Sessions]).await?
+    // Gated on every request, not only on a billable session start: a denied org
+    // must not keep storing the continuation rows and chunks of its sessions.
+    let Some(admitted) = admit_rows(
+        state,
+        headers,
+        &[SourceSignal::Sessions],
+        Some(BROWSER_SESSIONS_FEATURE_ID),
+        "Session replay storage is not configured",
+    )
+    .await?
     else {
         return Ok(ReplayBlobOutcome::Accepted);
     };
+    let resolved_key = &admitted.resolved_key;
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
     let org_id = resolved_key.org_id.clone();
-    Span::current().record("maple.org_id", org_id.as_str());
-    Span::current().record(
-        "maple.ingest.clickhouse_ready",
-        resolved_key.clickhouse_ready,
-    );
-    let destination = native_destination_for(&resolved_key);
-    Span::current().record("maple.ingest.destination", destination.as_str());
-
-    // Gated on every request, not only on a billable session start: a denied org
-    // must not keep storing the continuation rows and chunks of its sessions.
-    let _org_inflight_permit =
-        admit_org_request(state, &org_id, Some(BROWSER_SESSIONS_FEATURE_ID)).await?;
-
-    let pipeline = native_rows_pipeline_for(
-        state,
-        destination,
-        "Session replay storage is not configured",
-    )?;
+    let (destination, pipeline) = (admitted.destination, admitted.pipeline);
 
     let session_id = replay_header(headers, "x-maple-session-id")
         .ok_or_else(|| ApiError::bad_request("missing x-maple-session-id header"))?;
@@ -338,13 +329,7 @@ pub(crate) async fn handle_replay_blob_inner(
     // What that avoids is the part that actually cost: materializing a
     // multi-megabyte String, JSON-escaping it, and pushing it through the WAL.
     // Both branches stop at the same decoded ceiling as the OTLP routes.
-    let (body, mut reservation) = read_body_limited(
-        body.into(),
-        state.config.max_request_body_bytes,
-        &state.decode_memory,
-    )
-    .await?;
-    Span::current().record("http.request.body.size", body.len());
+    let (body, mut reservation) = admitted.read_body(state, body.into()).await?.into_parts();
 
     let max_decoded = state.config.max_decoded_body_bytes;
     let gunzip_rejection = |e: GunzipError| match e {
@@ -569,7 +554,7 @@ pub(crate) async fn handle_replay_blob_inner(
             warn!(org_id = %org_id, error = %e, "session replay blob enqueue rejected");
             api_error_from_pipeline(&e)
         })?;
-    state.resolver.note_source_use(&resolved_key, false);
+    state.resolver.note_source_use(resolved_key, false);
     Ok(ReplayBlobOutcome::Accepted)
 }
 

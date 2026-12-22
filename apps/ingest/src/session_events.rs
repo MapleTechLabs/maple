@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use maple_ingest::cookieless;
-use maple_ingest::decode_budget::{self, DecodeReservation};
+use maple_ingest::decode_budget::DecodeReservation;
 use maple_ingest::metrics;
 use maple_ingest::retention::RetentionSignal;
 use maple_ingest::session_analytics::sanitize_session_event;
@@ -13,15 +13,11 @@ use maple_ingest::telemetry::TelemetrySignal;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use tracing::{error, warn, Instrument, Span};
 
-use crate::admission::{
-    admit_org_request, metered_enqueue, read_body_limited, ApiError, InFlightGuard,
-};
-use crate::delivery::{api_error_from_pipeline, native_destination_for, native_rows_pipeline_for};
+use crate::admission::{metered_enqueue, ApiError, InFlightGuard};
+use crate::delivery::api_error_from_pipeline;
 use crate::key_store::OnDenied;
-use crate::payload::{decode_busy, over_decode_budget};
-use crate::row_ingest::{
-    reserve_rows_and_wal_frame, resolve_replay_key, stamp_retention, AcceptedBody,
-};
+use crate::payload::decode_busy;
+use crate::row_ingest::{admit_rows, reserve_rows_and_wal_frame, stamp_retention, AcceptedBody};
 use crate::sources::SourceSignal;
 use crate::{
     record_client_identity, record_rejection_reason, AppState, BROWSER_SESSIONS_FEATURE_ID,
@@ -105,15 +101,29 @@ pub(crate) async fn handle_session_events_inner(
 ) -> Result<usize, ApiError> {
     // `custom` rows are browser `track()` product events, so a source token needs
     // `events` for those and `sessions` for the rest; disallowed rows are dropped.
-    let Some(resolved_key) = resolve_replay_key(
+    //
+    // Same Autumn gate as the metadata endpoint. Automatic session events
+    // (clicks, navigations, errors, ...) are not separately metered —
+    // `browser_sessions` remains their billed unit — but they must still be
+    // entitlement-gated: an out-of-quota org whose metadata rows are rejected
+    // while its event stream keeps writing is the incoherent half of the old
+    // design. `type == "custom"` rows are different: a browser `track()` call is
+    // a product event, and it is metered as `product_events` below (same unit as
+    // `/v1/events`). The REJECTION here deliberately stays on `browser_sessions`:
+    // an exhausted product-events allowance is billed as usage_based overage and
+    // must not 402 a whole session transcript.
+    let Some(admitted) = admit_rows(
         state,
         headers,
         &[SourceSignal::Sessions, SourceSignal::Events],
+        Some(BROWSER_SESSIONS_FEATURE_ID),
+        "Session event storage is not configured",
     )
     .await?
     else {
         return Ok(0);
     };
+    let resolved_key = &admitted.resolved_key;
     let allows = |signal| {
         resolved_key
             .source
@@ -127,43 +137,11 @@ pub(crate) async fn handle_session_events_inner(
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
     let events_retention_days = resolved_key.retention.get(RetentionSignal::Events);
     let org_id = resolved_key.org_id.clone();
-    Span::current().record("maple.org_id", org_id.as_str());
-    Span::current().record(
-        "maple.ingest.clickhouse_ready",
-        resolved_key.clickhouse_ready,
-    );
-    let destination = native_destination_for(&resolved_key);
-    Span::current().record("maple.ingest.destination", destination.as_str());
-
-    // Same Autumn gate as the metadata endpoint. Automatic session events
-    // (clicks, navigations, errors, ...) are not separately metered —
-    // `browser_sessions` remains their billed unit — but they must still be
-    // entitlement-gated: an out-of-quota org whose metadata rows are rejected
-    // while its event stream keeps writing is the incoherent half of the old
-    // design. `type == "custom"` rows are different: a browser `track()` call is
-    // a product event, and it is metered as `product_events` below (same unit as
-    // `/v1/events`). The REJECTION here deliberately stays on `browser_sessions`:
-    // an exhausted product-events allowance is billed as usage_based overage and
-    // must not 402 a whole session transcript.
-    let _org_inflight_permit =
-        admit_org_request(state, &org_id, Some(BROWSER_SESSIONS_FEATURE_ID)).await?;
-
-    let pipeline = native_rows_pipeline_for(
-        state,
-        destination,
-        "Session event storage is not configured",
-    )?;
+    let (destination, pipeline) = (admitted.destination, admitted.pipeline);
 
     // NDJSON: one distilled session-event object per line. As with replay
     // metadata, org_id is taken from the authenticated key, never the body.
-    let heap_budget = state.config.max_decode_heap_bytes;
-    let (body, mut reservation) = read_body_limited(
-        body.into(),
-        state.config.max_request_body_bytes,
-        &state.decode_memory,
-    )
-    .await?;
-    Span::current().record("http.request.body.size", body.len());
+    let body = admitted.read_body(state, body.into()).await?;
     let parse_org_id = org_id.clone();
 
     enum ParsedSessionEvents {
@@ -183,92 +161,88 @@ pub(crate) async fn handle_session_events_inner(
         },
     }
 
-    let parsed = tokio::task::spawn_blocking(move || {
-        let estimate = decode_budget::json_cost(&body, heap_budget)
-            .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
-        if !reservation.try_add(estimate) {
-            return Err(decode_busy());
-        }
-        let mut objects: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
-        let mut dropped: u64 = 0;
-        let mut custom_events: u64 = 0;
-        let mut denied: u64 = 0;
-        let mut has_cookieless = false;
-        for line in body.split(|&b| b == b'\n') {
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
+    let parsed = body
+        .decode_json(state, "Session events", move |mut reservation, estimate, body| {
+            let mut objects: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
+            let mut dropped: u64 = 0;
+            let mut custom_events: u64 = 0;
+            let mut denied: u64 = 0;
+            let mut has_cookieless = false;
+            for line in body.split(|&b| b == b'\n') {
+                if line.iter().all(u8::is_ascii_whitespace) {
+                    continue;
+                }
+                let value: serde_json::Value = serde_json::from_slice(line)
+                    .map_err(|e| {
+                        ApiError::bad_request(format!("invalid session event JSON: {e}"))
+                    })?;
+                let serde_json::Value::Object(mut obj) = value else {
+                    return Err(ApiError::bad_request("session event must be a JSON object"));
+                };
+                // Unknown `Type` values and oversized message/attribute payloads would
+                // bloat this table's LowCardinality dictionaries, which degrades every
+                // query on it for that org. Drop or clamp the row rather than failing
+                // the batch — see `sanitize_session_event`.
+                if !sanitize_session_event(&mut obj) {
+                    dropped += 1;
+                    continue;
+                }
+                let is_custom = obj.get("type").and_then(|v| v.as_str()) == Some("custom");
+                if !(if is_custom {
+                    allow_events
+                } else {
+                    allow_sessions
+                }) {
+                    denied += 1;
+                    continue;
+                }
+                if cookieless::is_cookieless(&obj) {
+                    has_cookieless = true;
+                }
+                if is_custom {
+                    custom_events += 1;
+                }
+                obj.insert(
+                    "org_id".to_owned(),
+                    serde_json::Value::String(parse_org_id.clone()),
+                );
+                stamp_retention(&mut obj, retention_days);
+                stamp_events_retention(&mut obj, events_retention_days);
+                objects.push(obj);
             }
-            let value: serde_json::Value = serde_json::from_slice(line)
-                .map_err(|e| ApiError::bad_request(format!("invalid session event JSON: {e}")))?;
-            let serde_json::Value::Object(mut obj) = value else {
-                return Err(ApiError::bad_request("session event must be a JSON object"));
-            };
-            // Unknown `Type` values and oversized message/attribute payloads would
-            // bloat this table's LowCardinality dictionaries, which degrades every
-            // query on it for that org. Drop or clamp the row rather than failing
-            // the batch — see `sanitize_session_event`.
-            if !sanitize_session_event(&mut obj) {
-                dropped += 1;
-                continue;
+            drop(body);
+            if has_cookieless {
+                reservation.shrink_to(estimate);
+                return Ok(ParsedSessionEvents::NeedsCookieless {
+                    objects,
+                    dropped,
+                    custom_events,
+                    denied,
+                    reservation,
+                });
             }
-            let is_custom = obj.get("type").and_then(|v| v.as_str()) == Some("custom");
-            if !(if is_custom {
-                allow_events
-            } else {
-                allow_sessions
-            }) {
-                denied += 1;
-                continue;
+            let mut rows = Vec::with_capacity(objects.len());
+            let mut row_bytes = 0u64;
+            for obj in objects {
+                let serialized = serde_json::to_vec(&obj)
+                    .map_err(|e| {
+                        ApiError::bad_request(format!("failed to re-serialize event: {e}"))
+                    })?;
+                row_bytes = row_bytes.saturating_add(serialized.len() as u64);
+                rows.push(serialized);
             }
-            if cookieless::is_cookieless(&obj) {
-                has_cookieless = true;
+            if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
+                return Err(decode_busy());
             }
-            if is_custom {
-                custom_events += 1;
-            }
-            obj.insert(
-                "org_id".to_owned(),
-                serde_json::Value::String(parse_org_id.clone()),
-            );
-            stamp_retention(&mut obj, retention_days);
-            stamp_events_retention(&mut obj, events_retention_days);
-            objects.push(obj);
-        }
-        drop(body);
-        if has_cookieless {
-            reservation.shrink_to(estimate);
-            return Ok(ParsedSessionEvents::NeedsCookieless {
-                objects,
+            Ok(ParsedSessionEvents::Ready {
+                rows,
                 dropped,
                 custom_events,
                 denied,
                 reservation,
-            });
-        }
-        let mut rows = Vec::with_capacity(objects.len());
-        let mut row_bytes = 0u64;
-        for obj in objects {
-            let serialized = serde_json::to_vec(&obj)
-                .map_err(|e| ApiError::bad_request(format!("failed to re-serialize event: {e}")))?;
-            row_bytes = row_bytes.saturating_add(serialized.len() as u64);
-            rows.push(serialized);
-        }
-        if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
-            return Err(decode_busy());
-        }
-        Ok(ParsedSessionEvents::Ready {
-            rows,
-            dropped,
-            custom_events,
-            denied,
-            reservation,
+            })
         })
-    })
-    .await
-    .map_err(|join_error| {
-        error!(error = %join_error, "Session events decode task failed");
-        ApiError::service_unavailable("Ingest gateway failed to decode the request")
-    })??;
+        .await?;
 
     let (rows, dropped, custom_events, denied, _decode_reservation) = match parsed {
         ParsedSessionEvents::Ready {
@@ -361,6 +335,6 @@ pub(crate) async fn handle_session_events_inner(
         },
     )
     .await?;
-    state.resolver.note_source_use(&resolved_key, false);
+    state.resolver.note_source_use(resolved_key, false);
     Ok(count)
 }

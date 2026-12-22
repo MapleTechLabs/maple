@@ -235,7 +235,7 @@ async fn handle_aws_firehose_inner(
     }
 
     // Before the body is decoded, so a denied org's delivery is not gunzipped.
-    let _org_inflight_permit =
+    let org_admission =
         match admit_org_request_for_connector(state, org_id, connection_id, Some(signal)).await {
         Ok(permit) => permit,
         Err(error) if error.status == StatusCode::PAYMENT_REQUIRED => {
@@ -252,6 +252,7 @@ async fn handle_aws_firehose_inner(
         body.into(),
         state.config.max_request_body_bytes,
         &state.decode_memory,
+        &org_admission,
     )
     .await
     .map_err(|error| {

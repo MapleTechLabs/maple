@@ -292,7 +292,7 @@ async fn handle_gcp_logpush_inner(
             )
         })?;
 
-    let _org_inflight_permit =
+    let org_admission =
         admit_org_request_for_connector(state, org_id, connector_id, None)
             .await
             .map_err(|error| (error, "throttle"))?;
@@ -301,6 +301,7 @@ async fn handle_gcp_logpush_inner(
         body.into(),
         state.config.max_request_body_bytes,
         &state.decode_memory,
+        &org_admission,
     )
     .await
     .map_err(|error| {

@@ -1,5 +1,8 @@
 use super::*;
 use crate::product_events::handle_product_events_inner;
+use crate::replay_blob::handle_replay_blob_inner;
+use crate::replay_meta::handle_replay_meta_inner;
+use crate::session_events::handle_session_events_inner;
 
 #[tokio::test]
 async fn product_events_endpoint_meters_each_enqueued_row_as_product_events() {
@@ -71,5 +74,47 @@ async fn product_events_sheds_when_decode_memory_is_exhausted() {
     assert_eq!(err.status, StatusCode::SERVICE_UNAVAILABLE);
     drop(hold);
     assert_eq!(state.decode_memory.reserved_bytes(), 0);
+    drop(std::fs::remove_dir_all(queue_dir));
+}
+
+/// The row routes share one admission step: each holds the org's in-flight slot while
+/// its body streams in, and gives it back when it returns.
+#[tokio::test]
+async fn row_routes_hold_the_org_slot_while_the_body_is_read() {
+    let raw_key = "maple_sk_row_slot";
+    let org_id = "org_row_slot";
+    let queue_dir = unique_main_test_dir("row-routes-slot");
+    let mut state = replay_blob_test_state(raw_key, org_id, queue_dir.clone()).await;
+    state.org_inflight_limiter = OrgInFlightLimiter::new(1);
+    let state = Arc::new(state);
+
+    for route in ["events", "sessionEvents", "meta", "blob"] {
+        let body_read = Arc::new(AtomicBool::new(false));
+        let (seen, stream_state) = (Arc::clone(&body_read), Arc::clone(&state));
+        let body = axum::body::Body::from_stream(futures_util::stream::once(async move {
+            let slot = stream_state.org_inflight_limiter.try_acquire(org_id);
+            assert!(slot.is_none(), "{route} read its body without the org's slot");
+            seen.store(true, Ordering::SeqCst);
+            Ok::<_, std::io::Error>(Bytes::from_static(b"not json"))
+        }));
+        let headers = replay_blob_headers(raw_key, "sess_slot", 0);
+        let status = match route {
+            "events" => handle_product_events_inner(&state, &headers, body)
+                .await
+                .err(),
+            "sessionEvents" => handle_session_events_inner(&state, &headers, body)
+                .await
+                .err(),
+            "meta" => handle_replay_meta_inner(&state, &headers, body).await.err(),
+            _ => handle_replay_blob_inner(&state, &headers, body).await.err(),
+        }
+        .map(|error| error.status);
+        assert_eq!(status, Some(StatusCode::BAD_REQUEST), "{route}");
+        assert!(body_read.load(Ordering::SeqCst), "{route} never read its body");
+        assert!(
+            state.org_inflight_limiter.try_acquire(org_id).is_some(),
+            "{route} kept the slot after it returned"
+        );
+    }
     drop(std::fs::remove_dir_all(queue_dir));
 }

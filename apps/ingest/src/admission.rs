@@ -734,13 +734,32 @@ pub(crate) async fn concurrency_limit_middleware(
     next.run(request).await
 }
 
-/// Streams an HTTP request body up to `max_bytes`, reserving received bytes
-/// against `decode_memory` as chunks arrive so unauthenticated or bursty uploads
-/// cannot buffer unbounded heap RAM before admission.
+/// Proof that a request passed org admission, needed to read its body. Only
+/// [`admit_org_request`] and its connector variant make one. Dropping it frees the
+/// org's in-flight slot, so a handler holds it until it returns.
+#[derive(Debug)]
+pub(crate) struct OrgAdmission {
+    _permit: OrgInFlightPermit,
+}
+
+#[cfg(test)]
+impl OrgAdmission {
+    pub(crate) fn for_test() -> Self {
+        let permit = OrgInFlightLimiter::new(1).try_acquire("org_test");
+        Self {
+            _permit: permit.expect("a new limiter has a free slot"),
+        }
+    }
+}
+
+/// Streams an admitted request's body up to `max_bytes`, reserving received bytes
+/// against `decode_memory` as chunks arrive so bursty uploads cannot buffer
+/// unbounded heap RAM.
 pub(crate) async fn read_body_limited(
     body: axum::body::Body,
     max_bytes: usize,
     decode_memory: &DecodeMemory,
+    _admission: &OrgAdmission,
 ) -> Result<(Bytes, DecodeReservation), ApiError> {
     use http_body_util::BodyExt as _;
 
@@ -921,7 +940,7 @@ pub(crate) async fn admit_org_request(
     state: &AppState,
     org_id: &str,
     entitlement_feature: Option<&'static str>,
-) -> Result<OrgInFlightPermit, ApiError> {
+) -> Result<OrgAdmission, ApiError> {
     admit_org_request_inner(state, org_id, None, entitlement_feature).await
 }
 
@@ -933,7 +952,7 @@ pub(crate) async fn admit_org_request_for_connector(
     org_id: &str,
     connector_id: &str,
     entitlement_feature: Option<&'static str>,
-) -> Result<OrgInFlightPermit, ApiError> {
+) -> Result<OrgAdmission, ApiError> {
     admit_org_request_inner(state, org_id, Some(connector_id), entitlement_feature).await
 }
 
@@ -942,7 +961,7 @@ async fn admit_org_request_inner(
     org_id: &str,
     connector_id: Option<&str>,
     entitlement_feature: Option<&'static str>,
-) -> Result<OrgInFlightPermit, ApiError> {
+) -> Result<OrgAdmission, ApiError> {
     let permit = state
         .org_inflight_limiter
         .try_acquire(org_id)
@@ -964,7 +983,7 @@ async fn admit_org_request_inner(
             }
         }
     }
-    Ok(permit)
+    Ok(OrgAdmission { _permit: permit })
 }
 
 /// Records accepted byte-based ingest usage across both the delta OTel usage

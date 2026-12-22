@@ -234,7 +234,7 @@ pub(super) async fn handle_profiles_inner(
     }
 
     // Before the body is read: an org without the feature, or past its cap, gets a 402.
-    let _org_inflight_permit = admit_org_request(state, &org_id, Some(PROFILES_FEATURE_ID)).await?;
+    let org_admission = admit_org_request(state, &org_id, Some(PROFILES_FEATURE_ID)).await?;
     let pipeline =
         native_rows_pipeline_for(state, destination, "Profile storage is not configured")?;
 
@@ -250,6 +250,7 @@ pub(super) async fn handle_profiles_inner(
         body.into(),
         state.config.max_request_body_bytes,
         &state.decode_memory,
+        &org_admission,
     )
     .await?;
     Span::current().record("http.request.body.size", body.len());
