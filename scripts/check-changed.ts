@@ -24,15 +24,17 @@ const git = (...args: ReadonlyArray<string>) => {
 const paths = (listing: string) => listing.split("\0").filter((path) => path.length > 0)
 
 const base = git("merge-base", "HEAD", "origin/main").trim()
+// Deleted files too, and both names of a renamed one: what imported them has to typecheck without them.
 const changed = [
 	...new Set([
-		...paths(git("diff", "--name-only", "-z", "--diff-filter=d", base)),
+		...paths(git("diff", "--name-only", "-z", "--no-renames", base)),
 		...paths(git("ls-files", "-z", "--others", "--exclude-standard")),
 	]),
-].filter((path) => existsSync(join(root, path)))
+]
+const present = changed.filter((path) => existsSync(join(root, path)))
 
-const formatted = changed.filter((path) => /\.(?:[cm]?[jt]sx?|jsonc?|css|md|mdx|ya?ml)$/.test(path))
-const linted = changed.filter((path) => /\.[cm]?[jt]sx?$/.test(path))
+const formatted = present.filter((path) => /\.(?:[cm]?[jt]sx?|jsonc?|css|md|mdx|ya?ml)$/.test(path))
+const linted = present.filter((path) => /\.[cm]?[jt]sx?$/.test(path))
 
 const workspaces = [...new Set(changed.filter(isTypechecked).map((path) => workspaceOf(root, path)))]
 	.filter((dir) => dir !== null)
@@ -45,6 +47,28 @@ if (process.argv.includes("--fix") && formatted.length > 0) {
 		stdio: ["ignore", "ignore", "inherit"],
 	})
 	if (run.exitCode !== 0) process.exit(run.exitCode ?? 1)
+}
+
+// The root programs read these packages' types from `dist`; a workspace's typecheck builds its own.
+const programs = programsOf(changed)
+if (programs.length > 0) {
+	const run = Bun.spawnSync(
+		[
+			"bunx",
+			"turbo",
+			"run",
+			"build",
+			"--output-logs=errors-only",
+			"--filter=@maple-dev/effect-sdk",
+			"--filter=@maple-dev/alchemy",
+			"--filter=@maple-dev/browser",
+		],
+		{ cwd: root, stdout: "pipe", stderr: "pipe" },
+	)
+	if (run.exitCode !== 0) {
+		console.log(`FAIL build\n${run.stdout.toString()}${run.stderr.toString()}`)
+		process.exit(1)
+	}
 }
 
 const checks = [
@@ -80,7 +104,7 @@ const checks = [
 					],
 				},
 			]),
-	...programsOf(changed).map((tsconfig) => ({
+	...programs.map((tsconfig) => ({
 		name: `typecheck ${tsconfig}`,
 		command: ["bunx", "tsrs", "-p", tsconfig],
 	})),

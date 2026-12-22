@@ -18,6 +18,7 @@ test("root scripts and alchemy entrypoints get the root programs CI runs", () =>
 		expect(programsOf([path])).toEqual(["scripts/tsconfig.json"])
 	for (const path of ["alchemy.run.ts", "apps/api/alchemy.run.ts", "test/alchemy/harness.ts"])
 		expect(programsOf([path])).toEqual(["tsconfig.alchemy.json"])
+	expect(programsOf(["tsconfig.alchemy.json"])).toEqual(["scripts/tsconfig.json", "tsconfig.alchemy.json"])
 	expect(programsOf(["apps/web/src/main.ts", "scripts/README.md"])).toEqual([])
 })
 

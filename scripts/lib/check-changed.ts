@@ -23,7 +23,11 @@ export const isTypechecked = (path: string): boolean =>
 
 // The root's own programs, as CI typechecks them; no workspace's typecheck covers these files.
 const PROGRAMS = [
-	{ tsconfig: "scripts/tsconfig.json", covers: /^scripts\/(?:.*\.ts|tsconfig\.json)$/ },
+	// Its tsconfig extends the alchemy one.
+	{
+		tsconfig: "scripts/tsconfig.json",
+		covers: /^(?:scripts\/(?:.*\.ts|tsconfig\.json)|tsconfig\.alchemy\.json)$/,
+	},
 	{
 		tsconfig: "tsconfig.alchemy.json",
 		covers: /^(?:(?:apps\/[^/]+\/)?alchemy\.run\.ts|test\/alchemy\/.*\.ts|tsconfig\.alchemy\.json)$/,
