@@ -14,6 +14,8 @@ import { VirtualizeSessionRows, WatchRowClicks, WatchTablePaint } from "./ListTa
 import { toolsTotalsOf } from "../tools/states"
 import { DebounceSessionsRange, ListMessage as Msg, type Search } from "./messages"
 import {
+	failure,
+	FULL_PAGE,
 	LIST_FACETS,
 	LIST_NOW,
 	LIST_ROWS,
@@ -111,6 +113,25 @@ it("agent sessions list reads", async () => {
 					[{ sessionId: ROW.sessionId, startTime: ROW.startTime, endTime: ROW.endTime }],
 				])
 				s.keepPending("details")
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("a failed next page waits for Try again, not the sentinel", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({})
+				s.loaded("list", [page(FULL_PAGE)])
+				s.keepPending("rowModels")
+				s.send(Msg.ReachedListEnd())
+				s.loadMoreFailed("list", failure)
+				s.send(Msg.ReachedListEnd())
+				assert.deepStrictEqual(s.loadingMore, [])
+				s.send(Msg.ClickedRetryMore())
+				assert.deepStrictEqual(s.loadingMore, ["list"])
+				s.loadedMore("list", page([]))
 			}),
 		),
 	).resolves.toBeUndefined()
