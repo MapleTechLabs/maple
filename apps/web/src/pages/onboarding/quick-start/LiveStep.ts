@@ -3,6 +3,9 @@
  * and what is still being waited on. As `page/onboarding/quick-start-view`'s `liveStep`.
  */
 import type { Html } from "effect/ui/html"
+import { TRIAL_SIGNAL_GB } from "@maple/domain/billing"
+import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
+import { getBrowserTimeZone } from "@maple/ui/lib/timezone"
 import { cn } from "@maple/ui/lib/utils"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Crossfade } from "@maple/views/kit/Crossfade"
@@ -191,7 +194,7 @@ const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean)
 				wrap: true,
 				className: "relative z-10",
 			}).children(
-				HStack(h, { gap: "3", align: "start", className: "min-w-0 flex-1" }).children(
+				HStack(h, { gap: "3", align: "start", className: "min-w-48 flex-1" }).children(
 					HStack(h, {
 						align: "center",
 						justify: "center",
@@ -220,6 +223,29 @@ const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean)
 				),
 			),
 		)
+}
+
+/** The card, asked for once there is something to keep: nothing is due until the trial ends. */
+const CardOffer = (h: H, orgName: string, trialEndsAt: number, isAddingCard: boolean) => {
+	const endsOn = formatDateInTimezone(trialEndsAt, { timeZone: getBrowserTimeZone(), withYear: false })
+	return HStack(h, {
+		gap: "4",
+		align: "center",
+		justify: "between",
+		wrap: true,
+		className: "rounded-md border border-border bg-card p-5",
+	}).children(
+		VStack(h, { gap: "1", className: "min-w-48 flex-1" }).children(
+			StartCardTitle(h).children(`Keep ${orgName} running after ${endsOn}`),
+			Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
+				`$0 today, and nothing is charged before ${endsOn}. A card lifts the trial's ${TRIAL_SIGNAL_GB} GB caps and turns on Maple AI.`,
+			),
+		),
+		Button(h, { variant: "outline", isLoading: isAddingCard }, ["Add a card"]).on(
+			"click",
+			QuickStartMessage.ClickedAddCard(),
+		),
+	)
 }
 
 const WaitingRow = (h: H, platform: StackPlatform) =>
@@ -253,6 +279,8 @@ export type LiveInputs = Readonly<{
 	invited: number
 	/** The viewer can read Maple AI Alerts (`telemetry:read`, or self-hosted). */
 	hasSmartAlerts: boolean
+	trialEndsAt: number | null
+	isAddingCard: boolean
 }>
 
 export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boolean => {
@@ -357,6 +385,9 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 					)
 					.children(...Arr.map(startCards(findings), (card) => StartCardLink(h, card))),
 			),
+			isLive &&
+				inputs.trialEndsAt !== null &&
+				CardOffer(h, orgName, inputs.trialEndsAt, inputs.isAddingCard),
 			// Its rows: providers not connected yet, and the first data while none has arrived.
 			FoldSection(h, isWaiting).children(
 				h.div

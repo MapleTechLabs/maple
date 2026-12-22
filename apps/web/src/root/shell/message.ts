@@ -81,6 +81,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
 	CompletedOpenCustomerPortal: {},
 	FailedOpenCustomerPortal: { message: Schema.String },
 	ClickedDismissQuotaBanner: {},
+	ClickedDismissTrialOffer: { orgId: Schema.String },
 	ClickedDismissIosPrompt: { userId: Schema.String },
 	/** `/` outside fields: the page's primary search. */
 	PressedFocusSearchKey: {},

@@ -1,6 +1,7 @@
-import { Effect, Predicate, Schema, Array as Arr } from "effect"
+import { Effect, Option, Predicate, Schema, Array as Arr } from "effect"
 import { type EdgeCacheServiceApi, unpartitioned } from "@maple/cache"
 import {
+	aiCardGateOf,
 	hasPlanHistory,
 	isActivePlanSubscription,
 	type PlanGatingSubscription,
@@ -48,6 +49,10 @@ export const CUSTOMER_CACHE_UNSETTLED_TTL_SECONDS = 5
 // visible promptly — `attach` also invalidates the entry outright — while
 // cutting the upstream call rate ~12x.
 export const CUSTOMER_CACHE_LAPSED_TTL_SECONDS = 60
+
+// A no-card trial can turn into a paid plan at any moment, and only Stripe's sync says so: the wait
+// after a checkout (60s) must see it, so its snapshot is held well under that.
+export const CUSTOMER_CACHE_TRIAL_TTL_SECONDS = 15
 
 /**
  * Does this raw `getOrCreateCustomer` response carry an active, non-add-on,
@@ -125,11 +130,13 @@ export const summariseSubscriptions = (response: unknown): Record<string, string
 }
 
 /**
- * How long a `getOrCreateCustomer` response stays cached. Three tiers, because
+ * How long a `getOrCreateCustomer` response stays cached. A running trial aside, three tiers, because
  * "no active plan" covers two states with opposite cache economics: an org
  * seconds away from its first checkout, and one that lapsed weeks ago.
  */
 const customerCacheTtl = (response: unknown): number => {
+	if (Option.contains(aiCardGateOf(subscriptionsOf(response)), "trial"))
+		return CUSTOMER_CACHE_TRIAL_TTL_SECONDS
 	if (responseHasActivePlan(response)) return CUSTOMER_CACHE_TTL_SECONDS
 	if (responseHasPlanHistory(response)) return CUSTOMER_CACHE_LAPSED_TTL_SECONDS
 	return CUSTOMER_CACHE_UNSETTLED_TTL_SECONDS

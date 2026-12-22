@@ -5,7 +5,7 @@
  */
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { TRIAL_DURATION_DAYS, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
+import { STARTUP_PLAN_ID, TRIAL_DURATION_DAYS, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
 import { Number as Num, Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { connectPollTicks } from "../model/quick-start-connect"
@@ -28,17 +28,20 @@ import {
 } from "../model/quick-start-state"
 import { AppRoute } from "../../../route/app-route"
 import { hrefOf } from "../../../route/routers"
-import { Navigate, RefreshCustomer } from "../../../app-requests"
+import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
 import { BootSplash } from "../../../kit/BootSplash"
-import { TrackCheckout } from "../pricing/messages"
+import { OpenCheckout, TrackCheckout } from "../pricing/messages"
 import { PricingCards } from "../pricing/PricingCards"
 import { currentRegion } from "../../../platform/region"
 import {
+	cardReturnTicks,
+	trialEnd,
 	ChooseRegion,
 	FollowChosenRegion,
 	LoadQuickStartState,
 	QuickStartMessage,
 	SaveQuickStartState,
+	StartCardCheckout,
 	StartTrial,
 	TrackStepCompleted,
 	TrackStepViewed,
@@ -53,6 +56,7 @@ import {
 	LoadTeam,
 	InviteTeammate,
 	TrackMemberInvited,
+	pageRestores,
 	PeekOAuthReturn,
 } from "./messages"
 import { ConnectDrawerFrame } from "./ConnectDrawer"
@@ -66,6 +70,8 @@ import {
 	initialConnect,
 	type ConnectDrawer,
 	flowSearchOf,
+	isConfirmingCard,
+	offeredTrialEnd,
 	isPushPlatform,
 	isResumable,
 	isTrialStarting,
@@ -251,6 +257,8 @@ export const QuickStartPage = QuickStartDef.make({
 			isCheckoutReturn: $.props.isCheckoutReturn,
 			connect: initialConnect,
 			setupEmail: { _tag: "Idle" },
+			isAddingCard: false,
+			endedTrialAt: null,
 			live: AsyncData.Idle(),
 			team: isClerkAuthEnabled ? loadingTeam() : selfHostedTeam(),
 			drawer: null,
@@ -281,7 +289,8 @@ export const QuickStartPage = QuickStartDef.make({
 					},
 				}),
 			),
-		RefusedTrial: ($) => $.evolve({ trial: "Cards" }),
+		// The start may have gone through with only its answer lost: the re-read then leaves the cards.
+		RefusedTrial: ($) => $.evolve({ trial: "Cards" }).run(RefreshCustomer.make({})),
 		ElapsedTrialWait: ($) => (isTrialStarting($.model, $.props) ? $.evolve({ trial: "Cards" }) : $.model),
 		ViewedStep: ($, { step }) => $.run(TrackStepViewed.make({ step })),
 		ToggledLanguage: ($, { language }) =>
@@ -460,6 +469,42 @@ export const QuickStartPage = QuickStartDef.make({
 				? $.model
 				: $.evolve({ live })
 		},
+		ClickedAddCard: ($) =>
+			$.model.isAddingCard ? $.model : $.evolve({ isAddingCard: true }).run(StartCardCheckout.make()),
+		SucceededCardCheckout: ($, { url }) =>
+			url === null
+				? $.evolve({ isAddingCard: false }).run(
+						RefreshCustomer.make({
+							toast: { type: "success", title: "Your plan is set", description: "" },
+						}),
+					)
+				: $.run(
+						TrackCheckout.make({
+							event: "plan_checkout_started",
+							props: { plan_id: STARTUP_PLAN_ID, surface: "live_step" },
+						}),
+						OpenCheckout.make({ url }),
+					),
+		FailedCardCheckout: ($, { message }) =>
+			$.evolve({ isAddingCard: false }).run(
+				ShowToast.make({ type: "error", title: "Couldn't open the checkout", description: message }),
+			),
+		RestoredPage: ($) => $.evolve({ isAddingCard: false }),
+		ElapsedCardPoll: ($) =>
+			isConfirmingCard($.model, $.props) ? $.run(RefreshCustomer.make({})) : $.model,
+		ElapsedCardWait: ($) =>
+			isConfirmingCard($.model, $.props)
+				? $.evolve({ isCheckoutReturn: false }).run(
+						TrackCheckout.make({ event: "plan_checkout_returned", props: { confirmed: false } }),
+						Navigate.make({ url: clearCheckoutUrlOf($.props.redirectUrl), isReplace: true }),
+						ShowToast.make({
+							type: "info",
+							title: "Your card is still being confirmed",
+							description: "This can take a few minutes. Your trial keeps running meanwhile.",
+						}),
+					)
+				: $.model,
+		EndedTrial: ($, { endsAt }) => $.evolve({ endedTrialAt: endsAt }).run(RefreshCustomer.make({})),
 		ClickedSetUp: ($, { platform }) => openedDrawer($, platform),
 		FoundOAuthReturn: ($, { platform }) => openedDrawer($, platform),
 		ClosedConnectDrawer: ($) => {
@@ -554,8 +599,17 @@ export const QuickStartPage = QuickStartDef.make({
 				Subscription.make("plan-known", hasPlan, (known) =>
 					Stream.make(QuickStartMessage.SettledPlan({ hasPlan: known })),
 				),
+			isConfirmingCard($.model, $.props) &&
+				Subscription.make("card-return", true, () => cardReturnTicks),
+			step === "live" &&
+				offeredTrialEnd($.model, $.props) !== null &&
+				Subscription.make("trial-end", offeredTrialEnd($.model, $.props), (endsAt) =>
+					endsAt === null ? Stream.empty : trialEnd(endsAt),
+				),
+			$.model.isAddingCard && Subscription.make("page-restores", true, () => pageRestores),
 			$.model.isCheckoutReturn &&
 				$.props.isPlanActive &&
+				!isConfirmingCard($.model, $.props) &&
 				step !== null &&
 				step !== "plan" &&
 				Subscription.make("plan-seen", true, () => Stream.make(QuickStartMessage.SawPlanUnwaited())),
@@ -584,6 +638,8 @@ export const QuickStartPage = QuickStartDef.make({
 			setupEmail,
 			keys,
 			live: model.live,
+			trialEndsAt: offeredTrialEnd(model, props),
+			isAddingCard: model.isAddingCard || isConfirmingCard(model, props),
 			invited: model.team.invited.length,
 			resumable: resumableOf(model.drawer),
 			setupLink: setupLinkOf(),

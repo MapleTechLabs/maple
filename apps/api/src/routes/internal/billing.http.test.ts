@@ -17,6 +17,7 @@ import {
 	CUSTOMER_CACHE_BUCKET,
 	CUSTOMER_CACHE_TTL_SECONDS,
 	CUSTOMER_CACHE_LAPSED_TTL_SECONDS,
+	CUSTOMER_CACHE_TRIAL_TTL_SECONDS,
 	CUSTOMER_CACHE_UNSETTLED_TTL_SECONDS,
 	readCustomerCached,
 	resolveAttachConflict,
@@ -320,6 +321,16 @@ it.effect("readCustomerCached", () =>
 			const run = Effect.succeed({ statusCode: 200, response: activePlanResponse })
 			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_TTL_SECONDS])
+		}
+		{
+			// holds a running trial briefly: a checkout's sync must show within the wait after it
+			const { cache, puts } = makeRecordingBackend()
+			const run = Effect.succeed({
+				statusCode: 200,
+				response: { id: ORG, subscriptions: [{ planId: "trial", status: "active" }], balances: {} },
+			})
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
+			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_TRIAL_TTL_SECONDS])
 		}
 		{
 			// caches a never-subscribed customer for the short TTL — checkout is imminent

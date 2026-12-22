@@ -28,6 +28,8 @@ const PROPS: QuickStartProps = {
 	hasPlan: true,
 	isPlanActive: true,
 	offer: "Trial",
+	trialEndsAt: Date.UTC(2027, 0, 5, 12),
+	canManageBilling: true,
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",

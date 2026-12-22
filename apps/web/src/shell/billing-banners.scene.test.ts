@@ -9,9 +9,10 @@ import { expect, it } from "vitest"
 import { BANNER_STATES, type BannerState, NOW } from "./billing-banners-fixtures"
 import { BillingBanners } from "./BillingBanners"
 
-const HostMessage = Schema.Literals(["DismissQuota", "UpdatePaymentMethod"])
+const HostMessage = Schema.Literals(["DismissQuota", "DismissTrialOffer", "UpdatePaymentMethod"])
 type HostMessage = typeof HostMessage.Type
 const DISMISS_QUOTA: HostMessage = "DismissQuota"
+const DISMISS_TRIAL_OFFER: HostMessage = "DismissTrialOffer"
 const UPDATE_PAYMENT_METHOD: HostMessage = "UpdatePaymentMethod"
 
 const Host = Html.component({
@@ -19,6 +20,8 @@ const Host = Html.component({
 	props: Schema.Struct({
 		customer: Schema.NullOr(BillingCustomer),
 		isQuotaApproachingDismissed: Schema.Boolean,
+		isTrialOfferDismissed: Schema.Boolean,
+		canManageBilling: Schema.Boolean,
 	}),
 	model: Schema.Struct({ asked: Schema.Array(Schema.String) }),
 	message: HostMessage,
@@ -30,8 +33,11 @@ const Host = Html.component({
 			...BillingBanners(h, {
 				customer: h.props.customer,
 				isQuotaApproachingDismissed: h.props.isQuotaApproachingDismissed,
+				isTrialOfferDismissed: h.props.isTrialOfferDismissed,
+				canManageBilling: h.props.canManageBilling,
 				nowMs: NOW,
 				onDismissQuota: DISMISS_QUOTA,
+				onDismissTrialOffer: DISMISS_TRIAL_OFFER,
 				onUpdatePaymentMethod: UPDATE_PAYMENT_METHOD,
 			}),
 			h.output.children(Arr.join(model.asked, ",")),
@@ -50,6 +56,8 @@ const run = (name: string, steps: (s: HtmlScene.Steps<typeof Host>) => void): Pr
 				const s = yield* HtmlScene.make(Host, {
 					customer: state.customer,
 					isQuotaApproachingDismissed: state.isQuotaApproachingDismissed,
+					isTrialOfferDismissed: state.isTrialOfferDismissed ?? false,
+					canManageBilling: state.canManageBilling ?? true,
 				})
 				steps(s)
 			}),
@@ -129,6 +137,20 @@ it("no-card trial banners", async () => {
 			.toHaveText("DismissQuota"),
 	)
 	await expectScene("trial-quiet", (s) => s.expect(addCard).toBeAbsent())
+
+	// once the org's own data flows it offers the card, until dismissed
+	await expectScene("trial-flowing", (s) =>
+		s
+			.expect(Locator.text("Your data is flowing"))
+			.toExist()
+			.expect(addCard)
+			.toHaveAttribute("href", "/settings/billing")
+			.click(dismiss)
+			.expect(asked)
+			.toHaveText("DismissTrialOffer"),
+	)
+	await expectScene("trial-flowing-dismissed", (s) => s.expect(addCard).toBeAbsent())
+	await expectScene("trial-flowing-member", (s) => s.expect(addCard).toBeAbsent())
 
 	// an ended trial asks to subscribe, not to pick a plan again
 	await expectScene("trial-ended", (s) =>

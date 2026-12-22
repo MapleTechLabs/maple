@@ -41,6 +41,7 @@ import {
 	dismissQuotaBanner,
 	saveCollapsedNavGroups,
 	saveIosPromptDismissed,
+	saveTrialOfferDismissed,
 	saveNamespace,
 	saveSidebarState,
 	saveTheme,
@@ -286,6 +287,16 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 			return stayShell({ ...model, isQuotaApproachingDismissed: true }, [
 				write("DismissQuotaBanner", dismissQuotaBanner),
 			])
+		case "ClickedDismissTrialOffer":
+			return stayShell(
+				{
+					...model,
+					trialOfferDismissedOrgs: Arr.dedupe(
+						Arr.append(model.trialOfferDismissedOrgs, message.orgId),
+					),
+				},
+				[write("SaveTrialOfferDismissed", saveTrialOfferDismissed(message.orgId))],
+			)
 		case "ClickedDismissIosPrompt":
 			return stayShell(
 				{

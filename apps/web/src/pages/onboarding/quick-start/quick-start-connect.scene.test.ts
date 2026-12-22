@@ -12,6 +12,8 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Record as Rec, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { QuickStartState } from "../model/quick-start-state"
+import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
+import { OpenCheckout, TrackCheckout } from "../pricing/messages"
 import {
 	LoadConnected,
 	LoadConnectPresence,
@@ -21,6 +23,7 @@ import {
 	SaveQuickStartState,
 	SendSetupEmail,
 	SendTestTrace,
+	StartCardCheckout,
 	TrackConnectEvent,
 } from "./messages"
 import { atStep, entered, KEYS, PROPS, scene, type Steps } from "./scene-fixtures"
@@ -320,6 +323,101 @@ const polled = (s: Steps, present: ReadonlyArray<string>, connected: Readonly<Re
 		)
 
 describe("you're live step", () => {
+	const ON_TRIAL = { ...PROPS, trialEndsAt: Date.UTC(2027, 0, 5, 12) }
+	const ADD_CARD = HtmlLocator.role("button", { name: "Add a card" })
+
+	it("a trial org is offered the card once its data arrives, and it opens the checkout", () =>
+		expect(
+			scene(
+				entered(ON_TRIAL, atLive, (s) =>
+					polled(s.expect(ADD_CARD).toBeAbsent(), ["traces", "logs"], {})
+						.click(ADD_CARD)
+						.expectExact(StartCardCheckout.make())
+						.resolve(
+							StartCardCheckout,
+							QuickStartMessage.SucceededCardCheckout({ url: "https://checkout.test" }),
+						)
+						.expectExact(
+							TrackCheckout.make({
+								event: "plan_checkout_started",
+								props: { plan_id: "startup", surface: "live_step" },
+							}),
+							OpenCheckout.make({ url: "https://checkout.test" }),
+						)
+						.resolve(TrackCheckout, Component.noop)
+						.resolve(OpenCheckout, Component.noop),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("back from the checkout the offer waits on the sync, and says so when it takes too long", () =>
+		expect(
+			scene(
+				entered({ ...ON_TRIAL, isCheckoutReturn: true }, atLive, (s) =>
+					polled(s, ["traces", "logs"], {})
+						.expect(ADD_CARD)
+						.toHaveAttribute("aria-busy", "true")
+						.subscription("card-return:true", QuickStartMessage.ElapsedCardPoll())
+						.expectExact(RefreshCustomer.make({}))
+						.resolve(RefreshCustomer, Component.noop)
+						.subscription("card-return:true", QuickStartMessage.ElapsedCardWait())
+						.expectHas(
+							TrackCheckout.make({
+								event: "plan_checkout_returned",
+								props: { confirmed: false },
+							}),
+						)
+						.resolve(TrackCheckout, Component.noop)
+						.resolve(Navigate, Component.noop)
+						.resolve(ShowToast, Component.noop)
+						.click(ADD_CARD)
+						.expectExact(StartCardCheckout.make())
+						.resolve(
+							StartCardCheckout,
+							QuickStartMessage.FailedCardCheckout({ message: "Declined" }),
+						)
+						.resolve(ShowToast, Component.noop),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("a trial that ends while the page is open takes its $0 offer with it", () =>
+		expect(
+			scene(
+				entered(ON_TRIAL, atLive, (s) =>
+					polled(s, ["traces", "logs"], {})
+						.expect(ADD_CARD)
+						.toExist()
+						.subscription(
+							`trial-end:${ON_TRIAL.trialEndsAt}`,
+							QuickStartMessage.EndedTrial({ endsAt: ON_TRIAL.trialEndsAt }),
+						)
+						.expectExact(RefreshCustomer.make({}))
+						.resolve(RefreshCustomer, Component.noop)
+						.expect(ADD_CARD)
+						.toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("a member who cannot manage billing is not asked for a card", () =>
+		expect(
+			scene(
+				entered({ ...ON_TRIAL, canManageBilling: false }, atLive, (s) =>
+					polled(s, ["traces", "logs"], {}).expect(ADD_CARD).toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("an org with a card on file is not asked for one", () =>
+		expect(
+			scene(
+				entered(PROPS, atLive, (s) =>
+					polled(s, ["traces", "logs"], {}).expect(ADD_CARD).toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	it("once a signal arrives the org is live and the wait for a first signal is gone", () =>
 		expect(
 			scene(

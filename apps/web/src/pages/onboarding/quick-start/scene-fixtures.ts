@@ -18,6 +18,8 @@ export const PROPS: QuickStartProps = {
 	hasPlan: true,
 	isPlanActive: true,
 	offer: "Trial",
+	trialEndsAt: null,
+	canManageBilling: true,
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",

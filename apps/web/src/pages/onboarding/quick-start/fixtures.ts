@@ -31,6 +31,7 @@ import {
 	SendSetupEmail,
 	RefreshSetupKeys,
 	SendTestTrace,
+	StartCardCheckout,
 	StartTrial,
 	TrackMemberInvited,
 	TrackStepCompleted,
@@ -72,6 +73,7 @@ const layersOf = (fixture: QuickStartFixture) =>
 		SaveQuickStartState.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		TrackStepCompleted.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		TrackStepViewed.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		StartCardCheckout.toLayer(() => Effect.never),
 		StartTrial.toLayer(() =>
 			fixture.trial === "refused" ? Effect.succeed(QuickStartMessage.RefusedTrial()) : Effect.never,
 		),

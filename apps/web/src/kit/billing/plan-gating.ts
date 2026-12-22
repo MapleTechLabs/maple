@@ -284,14 +284,19 @@ export function getProfilesAccess(customer: Customer | null | undefined): Profil
 /** The trial's last days, when the banner asks for a card. */
 const TRIAL_ENDING_DAYS = 3
 
+/** GB of one signal that say an app is sending; onboarding's test trace stays far below it. */
+const TRIAL_FLOWING_GB = 0.01
+
 /**
  * What the trial banner says, most urgent first: a signal at its cap (its ingest is refused), the
- * trial's last days, then a signal past 80% of its cap. `null` when there is nothing to ask for.
+ * trial's last days, a signal past 80% of its cap, then data simply arriving, which is when a card is
+ * worth asking for. `null` before that.
  */
 export type TrialNotice =
 	| Readonly<{ _tag: "Capped"; featureIds: ReadonlyArray<string>; trial: NoCardTrial }>
 	| Readonly<{ _tag: "Ending"; trial: NoCardTrial }>
 	| Readonly<{ _tag: "Approaching"; featureIds: ReadonlyArray<string>; trial: NoCardTrial }>
+	| Readonly<{ _tag: "Flowing"; trial: NoCardTrial }>
 
 export function getTrialNotice(customer: Customer | null | undefined, nowMs: number): TrialNotice | null {
 	const trial = getNoCardTrial(customer, nowMs)
@@ -306,7 +311,8 @@ export function getTrialNotice(customer: Customer | null | undefined, nowMs: num
 	if (capped.length > 0) return { _tag: "Capped", featureIds: capped, trial }
 	if (trial.daysRemaining <= TRIAL_ENDING_DAYS) return { _tag: "Ending", trial }
 	const approaching = atLevel("approaching")
-	return approaching.length > 0 ? { _tag: "Approaching", featureIds: approaching, trial } : null
+	if (approaching.length > 0) return { _tag: "Approaching", featureIds: approaching, trial }
+	return Arr.some(quotas, (quota) => quota.usage >= TRIAL_FLOWING_GB) ? { _tag: "Flowing", trial } : null
 }
 
 export function hasBringYourOwnCloudAddOn(customer: Customer | null | undefined): boolean {
