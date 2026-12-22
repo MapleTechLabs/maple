@@ -28,7 +28,12 @@ import {
 } from "./delivery/resolution-notes"
 import { FetchHttpClient } from "effect/http"
 import type { EffectTransportDeps } from "./delivery/Transport"
-import { formatAlertHeadline, formatObservedSummary, type TemplateRenderContext } from "./alert-formatting"
+import {
+	formatAlertHeadline,
+	formatObservedSummary,
+	formatRuleWindow,
+	type TemplateRenderContext,
+} from "./alert-formatting"
 import { resolveSignalDisplay } from "./alert-signal-display"
 import { renderTemplate } from "./alert-templating/renderer"
 import { DEFAULT_BODY_TEMPLATE, DEFAULT_TITLE_TEMPLATE } from "./alert-templating/defaultTemplates"
@@ -350,6 +355,21 @@ describe("anomaly notifications", () => {
 		assert.strictEqual(
 			buildSummaryLine(resolved, (value) => value),
 			"The anomaly ended.",
+		)
+	})
+})
+
+describe("notices that measured nothing", () => {
+	it("shows an escalated issue's own sentence, not a missing error rate", () => {
+		const detail = "High severity in checkout-api: upstream timed out"
+		const notice = { ...baseContext, value: null, windowMinutes: 0, detail }
+		assert.deepStrictEqual(
+			[
+				buildSummaryLine(notice, (value) => value),
+				formatObservedSummary(notice),
+				formatRuleWindow(notice),
+			],
+			[detail, detail, "n/a"],
 		)
 	})
 })

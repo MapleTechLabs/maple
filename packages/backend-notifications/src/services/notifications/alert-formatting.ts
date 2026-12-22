@@ -172,12 +172,17 @@ export const formatWindow = (minutes: number): string => {
 
 /**
  * A rule's window as a notification names it. A cost budget has no rolling one: its check
- * reads the period to date, which its detail names.
+ * reads the period to date, which its detail names. A notice that measured nothing has a zero window.
  */
 export const formatRuleWindow = (rule: {
 	readonly signalType: string
 	readonly windowMinutes: number
-}): string => (rule.signalType === "cost_budget" ? "budget period" : formatWindow(rule.windowMinutes))
+}): string =>
+	rule.signalType === "cost_budget"
+		? "budget period"
+		: rule.windowMinutes === 0
+			? "n/a"
+			: formatWindow(rule.windowMinutes)
 
 export const severityEmoji = (severity: AlertSeverity): string =>
 	Match.value(severity).pipe(
@@ -208,7 +213,8 @@ export const discordEmbedColor = (eventType: string, severity: string): number =
 }
 
 type ObservedContext = SignalContext &
-	Pick<TemplateRenderContext, "value" | "comparator" | "threshold" | "thresholdUpper" | "detail">
+	Pick<TemplateRenderContext, "value" | "comparator" | "threshold" | "thresholdUpper" | "detail"> &
+	Partial<Pick<TemplateRenderContext, "windowMinutes">>
 type ThresholdContext = Omit<ObservedContext, "value">
 
 export const formatThresholdSummary = (context: ThresholdContext): string => {
@@ -221,6 +227,11 @@ export const formatThresholdSummary = (context: ThresholdContext): string => {
 /** An uptime rule's value is 1 while down; what it says is the check's own error. */
 const uptimeObserved = (context: Pick<ObservedContext, "value" | "detail">): string =>
 	context.detail ?? (context.value === 1 ? "The check is failing" : "The check is passing")
+
+/** An escalated issue or an overdue finding: nothing was measured over a window, so its detail is the message. */
+export const isUnmeasuredNotice = <T extends { windowMinutes?: number; detail?: string | null }>(
+	context: T,
+): context is T & { readonly detail: string } => context.windowMinutes === 0 && context.detail != null
 
 /** Whether a rule's notifications carry the evaluator's reason as their `detail`. */
 export const signalCarriesDetail = (signalType: string): boolean =>
@@ -259,6 +270,7 @@ export const formatObservedSummary = (context: ObservedContext): string =>
 						context.signalType === "audit" ||
 						context.signalType === "cost_budget" ||
 						context.signalType === "smart_alert" ||
+						isUnmeasuredNotice(context) ||
 						isResolutionNote(context.detail)) &&
 				  context.detail != null
 				? context.detail

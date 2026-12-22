@@ -144,6 +144,7 @@ describe("SecurityFindingOverdueService", () => {
 
 				const [notice] = yield* Ref.get(h.sent)
 				assert.strictEqual(notice?.ruleName, "Overdue security finding: Finding f-1")
+				assert.strictEqual(notice?.detail, "This critical finding was due on 1970-01-08")
 				assert.strictEqual(
 					notice?.linkUrl,
 					"https://app.maple.test/security/findings?source=cloud&status=all&q=f-1",

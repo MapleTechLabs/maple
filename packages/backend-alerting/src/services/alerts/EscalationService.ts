@@ -37,12 +37,14 @@ import {
 	Ref,
 	Schema,
 	Array as Arr,
+	String as Str,
 } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import { evaluateEscalationPolicy } from "@maple/backend-notifications/escalation-policy"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
+import { truncate } from "@maple/backend-notifications/alert-formatting"
 import {
 	NotificationDispatcher,
 	type NotificationRequest,
@@ -67,6 +69,9 @@ interface EscalationClaim {
 const decodePolicyRules = Schema.decodeUnknownOption(Schema.Array(IssueEscalationPolicyRule))
 const decodeSignalType = Schema.decodeUnknownOption(AlertSignalType)
 const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))
+const decodeTriage = Schema.decodeUnknownOption(Schema.Struct({ summary: Schema.NonEmptyString }))
+/** Fits a chat card's summary line; the issue page has the rest. */
+const DETAIL_LIMIT = 300
 const decodeConfidence = Schema.decodeUnknownOption(EscalationConfidence)
 
 const chatSeverityFor = (severity: IssueSeverity): AlertSeverity =>
@@ -281,6 +286,11 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			const { baseUrl } = yield* orgProduct.links(row.orgId)
 
 			const linkUrl = `${baseUrl}/errors/issues/${issue.id}`
+			const what = Option.match(decodeTriage(payload.triage), {
+				onNone: () => issue.exceptionMessage,
+				onSome: (triage) => triage.summary,
+			})
+			const where = issue.serviceName === "" ? "" : ` in ${issue.serviceName}`
 			const request: NotificationRequest = {
 				// Stable across retries (no attempt suffix) so any downstream
 				// consumer that dedupes on the key absorbs a re-send.
@@ -303,6 +313,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				windowMinutes: 0,
 				value: null,
 				sampleCount: null,
+				detail: truncate(`${Str.capitalize(row.severity)} severity${where}: ${what}`, DETAIL_LIMIT),
 				linkUrl,
 				occurredAtMs: row.createdAt,
 				escalation: {
