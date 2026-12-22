@@ -478,10 +478,10 @@ Both server and client layers accept these options:
 | `repositoryUrl`         | No (server / Cloudflare only) | Repository URL, emitted as `vcs.repository.url.full`                                       |
 | `environment`           | No                            | Override auto-detected environment                                                         |
 | `attributes`            | No                            | Additional resource attributes (highest precedence)                                        |
-| `maxBatchSize`          | No                            | Max batch size for export                                                                  |
+| `maxBatchSize`          | No (server only)              | Max batch size for export                                                                  |
 | `tracerExportInterval`  | No                            | Trace export interval                                                                      |
 | `loggerExportInterval`  | No                            | Log export interval                                                                        |
-| `metricsExportInterval` | No                            | Metrics export interval                                                                    |
+| `metricsExportInterval` | No (server only)              | Metrics export interval                                                                    |
 | `shutdownTimeout`       | No                            | Graceful shutdown timeout                                                                  |
 | `traceSampleRate`       | No (server / Cloudflare only) | Share of new traces to export, `0` to `1`. Default: every trace. See [Sampling](#sampling) |
 | `onDrop`                | No                            | Called with `{ signal, count, total, reason }` when spans or log records are dropped       |
