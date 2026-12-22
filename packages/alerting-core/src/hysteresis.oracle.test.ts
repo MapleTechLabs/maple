@@ -108,10 +108,15 @@ const STATUSES: ReadonlyArray<FoldStatus> = ["breached", "healthy", "skipped"]
 const foldArbitrary: Gen.Arbitrary<FoldHistory> = Gen.all({
 	breachesToOpen: Gen.int(0, 4),
 	healthyToResolve: Gen.int(0, 4),
-	cooldownMs: Gen.oneOf(Gen.pick([0, -3]), Gen.int(1, 6)),
+	cooldownMs: Gen.weighted(
+		{ arbitrary: Gen.pick([0, -3]), weight: 1 },
+		{ arbitrary: Gen.int(1, 6), weight: 2 },
+	),
 	startRun: Gen.oneOf(Gen.int(-3, 3), Gen.int(-9, 9)),
 	startOpen: Gen.boolean,
-	resolvedAgo: Gen.option(Gen.int(-4, 8)),
+	// Resolves just after the first check (seen only with the cooldown off) and just before it (inside
+	// the cooldown) get their own branches, or some seeds never reach either edge.
+	resolvedAgo: Gen.oneOf(Gen.option(Gen.int(-4, 8)), Gen.int(-4, -1), Gen.int(0, 1)),
 	ticks: Gen.array(
 		Gen.all({
 			status: Gen.int(0, 2),
