@@ -11,8 +11,8 @@ import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Number as Num, Array as Arr, Order, Record as Rec } from "effect"
-import { alertsHref, ruleHref } from "../../kit/alert-links"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec } from "effect"
+import { alertsHref, incidentHref, ruleHref } from "../../kit/alert-links"
 import type { HealthIncident } from "../../kit/service-health"
 import { smartAlertsHref } from "../alerts/model/smart/data"
 
@@ -23,6 +23,8 @@ export type FiringRule = Readonly<{
 	signalType?: HealthIncident["signalType"]
 	severity: HealthIncident["severity"]
 	openGroups: number
+	/** Its worst open incident, whose page lists the rule's other open groups. */
+	incidentId?: string | undefined
 }>
 
 export type HeroSummary = Readonly<{
@@ -55,6 +57,7 @@ export const heroSummaryOf = (
 		Rec.values(Arr.groupBy(open, (incident) => incident.ruleId)),
 		(group): FiringRule => {
 			const first = Arr.headNonEmpty(group)
+			const worst = Arr.findFirst(group, (incident) => incident.severity === "critical")
 			return {
 				ruleId: first.ruleId,
 				ruleName: first.ruleName,
@@ -63,6 +66,7 @@ export const heroSummaryOf = (
 					? "critical"
 					: "warning",
 				openGroups: group.length,
+				incidentId: Option.getOrElse(worst, () => first).id,
 			}
 		},
 	)
@@ -90,7 +94,7 @@ const AnomalyLink = <M>(h: Html.H<M>, count: number) =>
 		`${count} ${pluralize(count, "open anomaly", "open anomalies")} →`,
 	)
 
-/** A firing rule: its name to its page, then its severity and, past one, its open groups. */
+/** A firing rule: its name to its open incident, then its severity and, past one, its open groups. */
 const RuleItem = <M>(h: Html.H<M>, rule: FiringRule, hasSmartAlerts: boolean, className?: string) =>
 	HStack(h, { gap: "1.5", shrink: true, className: cn("min-w-0", className) }).children(
 		TextLink(h, {
@@ -99,7 +103,9 @@ const RuleItem = <M>(h: Html.H<M>, rule: FiringRule, hasSmartAlerts: boolean, cl
 					? hasSmartAlerts
 						? smartAlertsHref()
 						: alertsHref({ signal: "smart_alert" })
-					: ruleHref(rule.ruleId),
+					: rule.incidentId === undefined
+						? ruleHref(rule.ruleId)
+						: incidentHref(rule.incidentId),
 			tone: "inherit",
 			className: "min-w-0",
 		}).children(Typography(h, { size: "sm", weight: "medium", truncate: true }).children(rule.ruleName)),

@@ -316,6 +316,8 @@ describe("occurrences", () => {
 		)
 
 		expect(spanRow).toContain('aria-label="Open trace 4bf92f3577b34da6a3ce929d0e0e4736"')
+		// It opens on the span that failed.
+		expect(spanRow).toMatch(/href="[^"]*spanId=/)
 		expect(textOf(spanRow)).toContain("1.5ms")
 		// The row recorded on a span renders as it does in a table of such rows alone.
 		expect(rowsOf(await tableHtml([onSpan]))).toEqual([spanRow])
