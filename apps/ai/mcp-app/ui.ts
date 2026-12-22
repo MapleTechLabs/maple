@@ -43,7 +43,7 @@ export function picker(
 	let picked = 0
 	let active = 0
 	const toggle = button("", () => {
-		if (list.hidden) open()
+		if (list.hidden === true) open()
 		else close()
 	})
 	const text = label("", "clip")
@@ -107,7 +107,7 @@ export function picker(
 	toggle.onkeydown = (event) => {
 		const { key } = event
 		if (event.ctrlKey || event.metaKey || event.altKey) return
-		if (list.hidden) {
+		if (list.hidden === true) {
 			// Enter and Space already click the button.
 			if (key !== "ArrowDown" && key !== "ArrowUp") return
 			open()

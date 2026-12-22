@@ -287,6 +287,31 @@
 				padding: 5px 6px;
 				background: var(--paper);
 			}
+			#services {
+				position: fixed;
+				inset: auto;
+				margin: 0;
+				padding: 4px;
+				max-height: 280px;
+				overflow: auto;
+				color: var(--ink);
+				background: var(--paper);
+				border: 1px solid var(--line);
+				border-radius: 8px;
+				box-shadow: 0 6px 20px #0003;
+			}
+			#services [role="option"] {
+				padding: 5px 8px;
+				border-radius: 4px;
+				font-size: 13px;
+				cursor: pointer;
+			}
+			#services [data-active] {
+				background: var(--soft);
+			}
+			#services small {
+				display: block;
+			}
 			#rows {
 				display: grid;
 			}
@@ -854,12 +879,15 @@
 						<input
 							type="search"
 							aria-label="Find a service"
-							list="services"
+							role="combobox"
+							aria-autocomplete="list"
+							aria-expanded="false"
+							aria-controls="services"
 							placeholder="Find a service…"
 							required
 							autocomplete="off"
 						/>
-						<datalist id="services"></datalist>
+						<div id="services" role="listbox" aria-label="Services" popover="manual"></div>
 						<button>Go</button>
 					</form>
 				</header>
@@ -888,6 +916,7 @@
 		<script type="application/json" id="report"><!--audit-data--></script>
 		<script type="module">
 			/* pick list */
+			/* suggestions */
 			/* graph queries */
 			const {
 				files,
@@ -934,9 +963,15 @@
 				names.set(s.name, names.has(s.name) ? null : s)
 			}
 			const edges = graphIndex.directLinkCount
-			for (const s of services.toSorted((a, b) => a.name.localeCompare(b.name))) {
-				$("services").append(new Option(s.file, names.get(s.name) ? s.name : s.id))
-			}
+			// A name that two services share is offered as its file#name.
+			suggest(
+				input,
+				$("services"),
+				services
+					.toSorted((a, b) => a.name.localeCompare(b.name))
+					.map((s) => ({ value: names.get(s.name) ? s.name : s.id, note: s.file })),
+				() => $("search").requestSubmit(),
+			)
 			$("graph-summary").textContent =
 				format(services.length) +
 				" keys · " +
@@ -1095,7 +1130,7 @@
 			}
 			new ResizeObserver(() => draw()).observe($("graph"))
 			$("back").onclick = () => visit(trail.pop(), undefined, false)
-			input.oninput = () => input.setCustomValidity("")
+			input.addEventListener("input", () => input.setCustomValidity(""))
 			$("search").onsubmit = (event) => {
 				event.preventDefault()
 				const term = input.value.trim()

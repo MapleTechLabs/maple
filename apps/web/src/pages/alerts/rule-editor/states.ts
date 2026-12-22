@@ -31,7 +31,6 @@ export type EditorAction =
 	| Readonly<{ _tag: "OpenNotes" }>
 	| Readonly<{ _tag: "ToggleTemplate" }>
 	| Readonly<{ _tag: "ToggleSql" }>
-	| Readonly<{ _tag: "TagDraft"; value: string }>
 
 /** A preview answer: fixed, or `"series"`, the fixture series over the preview window (`previewOf`). */
 export type PreviewAnswer = Answer<AlertRulePreviewResponse | "series">
@@ -212,7 +211,6 @@ export const EDITOR_STATES: ReadonlyArray<readonly [string, EditorAnswers]> = [
 				{ _tag: "Expand", card: "name" },
 				{ _tag: "Expand", card: "notify" },
 				{ _tag: "ToggleTemplate" },
-				{ _tag: "TagDraft", value: "pay" },
 			],
 		},
 	],

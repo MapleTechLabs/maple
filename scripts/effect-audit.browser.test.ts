@@ -95,6 +95,28 @@ test("following a read in either direction keeps its access site in the graph", 
 	}
 })
 
+test("suggests services while typing and opens the picked one", async () => {
+	const page = await browser.newPage({ offline: true })
+	await page.setContent(html)
+	expect(await page.locator("datalist").count()).toBe(0)
+	await page.getByRole("button", { name: "Service graph" }).click()
+	const find = page.getByRole("combobox", { name: "Find a service" })
+	const services = page.getByRole("listbox", { name: "Services" })
+	await find.fill("stor")
+	expect(await services.getByRole("option").count()).toBe(1)
+	await find.press("Escape")
+	expect(await services.isVisible()).toBe(false)
+	await find.press("ArrowDown")
+	await find.press("ArrowDown")
+	await find.press("Enter")
+	expect(await page.locator("#focus").innerText()).toContain("Storage")
+	await find.fill("ord")
+	await services.getByRole("option", { name: /^Orders/ }).click()
+	expect(await page.locator("#focus").innerText()).toContain("Orders")
+	expect(await services.isVisible()).toBe(false)
+	await page.close()
+})
+
 test("overview includes the full graph and preserves filters across drill-downs", async () => {
 	const page = await browser.newPage({ offline: true })
 	await page.setContent(html)
@@ -104,7 +126,7 @@ test("overview includes the full graph and preserves filters across drill-downs"
 	await pick(page, "Group by", "workspace")
 	await page.getByRole("button", { name: "packages/core, 2 keys" }).click()
 	const area = page.getByRole("combobox", { name: "Filter by group" })
-	expect(await area.evaluate((list) => Reflect.get(list, "value"))).toBe("packages/core")
+	expect(await area.locator("#text").innerText()).toBe("packages/core")
 	await page.getByLabel("Search keys or paths").fill("Storage")
 	expect(await page.locator("#index button").count()).toBe(1)
 	await page.locator("#index button").click()

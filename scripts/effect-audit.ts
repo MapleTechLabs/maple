@@ -563,6 +563,7 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 	const css = yield* asset("effect-overview.css")
 	const nodes = yield* asset("effect-nodes.js")
 	const pickList = yield* asset("pick-list.js")
+	const suggest = yield* asset("suggest.js")
 	const queries = yield* asset("effect-graph.mjs")
 	const mark = yield* asset("../../apps/landing/public/favicon.svg")
 	// Only the visual report needs the Git inventory. Include local sources seen by tsrs as well.
@@ -588,6 +589,7 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 		.replace("/* overview styles */", () => css)
 		.replace("/* overview script */", () => overview)
 		.replace("/* pick list */", () => pickList)
+		.replace("/* suggestions */", () => suggest)
 		.replace("/* graph queries */", () => queries)
 		.replace("/* node graph */", () => nodes)
 		.replace("<!--audit-data-->", () => data.replaceAll("<", "\\u003c"))

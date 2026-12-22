@@ -49,19 +49,16 @@ describe("alert rule editor steps", () => {
 			),
 		).resolves.toBeUndefined()
 
-		// a tag commits on Enter, canonical and once; Backspace on an empty draft removes the last
+		// an added tag is canonical and listed once; one no longer selected goes
 		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(TEMPLATED)
-					s.send(Msg.ChangedTagDraft({ value: " Payments " }))
-					s.send(Msg.PressedTagKey({ key: "Enter" }))
-					s.send(Msg.ChangedTagDraft({ value: "payments" }))
-					s.send(Msg.PressedTagKey({ key: "Enter" }))
-					expect(s.model.form?.tags).toEqual(["payments"])
-					expect(s.model.tagDraft).toBe("")
-					s.send(Msg.PressedTagKey({ key: "Backspace" }))
-					expect(s.model.form?.tags).toEqual([])
+					s.send(Msg.ChangedTags({ selected: [" Payments "] }))
+					s.send(Msg.ChangedTags({ selected: ["payments", "PAYMENTS", "prod"] }))
+					expect(s.model.form?.tags).toEqual(["payments", "prod"])
+					s.send(Msg.ChangedTags({ selected: ["prod"] }))
+					expect(s.model.form?.tags).toEqual(["prod"])
 				}),
 			),
 		).resolves.toBeUndefined()
