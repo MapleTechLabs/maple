@@ -41,13 +41,13 @@ const typed = (draft: ConnectionDraft, fields: Partial<ConnectionDraft["fields"]
 
 describe("SSO & SCIM tab", () => {
 	it("a domain the identity provider uses cannot be removed until it is taken off there", async () => {
-		const opened = (domain: string) =>
+		const opened = (domain: string, document = fx.connectedSsoDocument()) =>
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(
 					seededSsoTab({ isRemoveDomainOpen: true, removingDomain: domain }),
 					{ orgId: "org_parity", grants: ADMIN, isKnownMember: true },
 				)
-				s.loaded("document", fx.connectedSsoDocument()).loaded("members", fx.SSO_MEMBERS)
+				s.loaded("document", document).loaded("members", fx.SSO_MEMBERS)
 				return s
 			})
 		const confirm = HtmlLocator.role("button", { name: "Remove domain" })
@@ -56,6 +56,16 @@ describe("SSO & SCIM tab", () => {
 				Effect.gen(function* () {
 					const used = yield* opened("acme.com")
 					used.expect(confirm).toBeDisabled()
+					// Its only domain cannot be taken off the provider, so the provider goes first.
+					used.expect(Locator.text("Remove the provider first")).toExist()
+					const connection = { ...fx.SSO_CONNECTION, domains: ["acme.com", "acme.dev"] }
+					const shared = yield* opened("acme.com", fx.ssoDocument({ connection }))
+					shared.expect(Locator.text("Edit the provider and take it off there first.")).toExist()
+					const lapsed = yield* opened(
+						"acme.com",
+						fx.ssoDocument({ connection, ssoEntitled: false }),
+					)
+					lapsed.expect(Locator.text("Remove the provider first")).toExist()
 					const unused = yield* opened("unused.example.test")
 					unused.expect(Locator.text("nobody's sign-in changes")).toExist()
 				}),

@@ -361,6 +361,8 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 	const connection = document?.connection ?? null
 	const isDomainInUse =
 		model.removingDomain !== null && (connection?.domains ?? []).includes(model.removingDomain)
+	// A provider needs a domain, and cannot be edited without the plan: only removing it frees this one.
+	const mustRemoveProvider = connection?.domains.length === 1 || document?.ssoEntitled === false
 	return [
 		AddDomainDialog(ctx, h),
 		ConfirmDialog(h, {
@@ -369,7 +371,9 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			onClose: Msg.ClosedRemoveDomain(),
 			title: `Remove ${model.removingDomain ?? "domain"}?`,
 			description: isDomainInUse
-				? "Your identity provider uses this domain. Edit the provider and take it off there first."
+				? mustRemoveProvider
+					? "Your identity provider uses this domain. Remove the provider first, which also stops SCIM provisioning."
+					: "Your identity provider uses this domain. Edit the provider and take it off there first."
 				: "Your identity provider doesn't use this domain, so nobody's sign-in changes.",
 			confirmLabel: "Remove domain",
 			isConfirmDisabled: isDomainInUse,
