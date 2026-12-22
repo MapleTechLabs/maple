@@ -8575,9 +8575,20 @@ async fn background_replay_with_unreadable_segment(
         total_replayed: 0,
         replaying: Arc::new(AtomicBool::new(true)),
         shutdown: wal.subscribe_shutdown(),
+        read_failures: Arc::new(AtomicUsize::new(0)),
         wal,
     };
     (replay, receiver, unreadable, queue_dir)
+}
+
+async fn wait_for_failed_read(failures: &AtomicUsize) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while failures.load(Ordering::Acquire) == 0 {
+            sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the unreadable segment is attempted");
 }
 
 #[tokio::test]
@@ -8585,10 +8596,11 @@ async fn background_replay_keeps_the_lane_closed_until_a_failed_segment_reads() 
     let (replay, mut frames, unreadable, queue_dir) =
         background_replay_with_unreadable_segment("replay-read-error").await;
     let replaying = Arc::clone(&replay.replaying);
+    let failures = Arc::clone(&replay.read_failures);
     let task = tokio::spawn(replay.run());
 
     let first = frames.recv().await.expect("the readable segment replays");
-    sleep(Duration::from_millis(100)).await;
+    wait_for_failed_read(&failures).await;
     assert!(
         frames.try_recv().is_err(),
         "nothing past the unreadable segment may be queued"
@@ -8618,8 +8630,10 @@ async fn shutdown_during_a_failed_replay_read_leaves_the_lane_closed() {
         background_replay_with_unreadable_segment("replay-read-error-shutdown").await;
     let replaying = Arc::clone(&replay.replaying);
     let wal = Arc::clone(&replay.wal);
+    let failures = Arc::clone(&replay.read_failures);
     let task = tokio::spawn(replay.run());
     frames.recv().await.expect("the readable segment replays");
+    wait_for_failed_read(&failures).await;
 
     wal.signal_shutdown();
     tokio::time::timeout(Duration::from_secs(5), task)

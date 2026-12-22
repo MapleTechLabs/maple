@@ -1890,6 +1890,8 @@ impl TelemetryPipeline {
             total_replayed,
             replaying,
             shutdown: self.inner.wal.subscribe_shutdown(),
+            #[cfg(test)]
+            read_failures: Arc::new(AtomicUsize::new(0)),
         };
         let span = wal_replay_internal_span(lane);
         let handle = tokio::spawn(background.run().instrument(span));
@@ -1910,6 +1912,9 @@ struct BackgroundReplay {
     total_replayed: usize,
     replaying: Arc<AtomicBool>,
     shutdown: watch::Receiver<bool>,
+    /// Failed segment reads so far, for tests to wait on.
+    #[cfg(test)]
+    read_failures: Arc<AtomicUsize>,
 }
 
 impl BackgroundReplay {
@@ -2001,6 +2006,8 @@ impl BackgroundReplay {
             // The span exports only once the replay ends; the counter and log above are what
             // show a lane that is stuck now.
             record_stage_error(&tracing::Span::current(), "wal_replay", &error, true);
+            #[cfg(test)]
+            self.read_failures.fetch_add(1, Ordering::AcqRel);
             tokio::select! {
                 biased;
                 () = wait_for_shutdown(&mut self.shutdown) => return None,
