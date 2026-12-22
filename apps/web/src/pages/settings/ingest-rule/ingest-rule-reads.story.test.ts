@@ -1,12 +1,14 @@
 // The Foldkit editor's scene tests on the native page: a saved rule's impact, the 24 hour count
 // and a draft opened from a suggestion. The Foldkit page matched late answers by sequence numbers;
 // here each window and draft is its own read, so a late answer for another one cannot land.
-import { Component } from "effect/ui"
+import { Component, Query } from "effect/ui"
 import { IngestRuleValidationError } from "@maple/domain/http"
 import { V2IngestRule, V2IngestRulePreview, V2IngestRuleStats } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
+import { ReadIngestRule } from "../../../queries/settings-ingest-rule"
+import { IngestRulesTag } from "../../../queries/settings-ingestion"
 import { RetryImpact } from "./commands"
 import { IngestRuleMessage as Msg, startingDraft } from "./model"
 import { button, combobox, edit, given, queryArgs, run, story, text, textbox } from "./scene"
@@ -54,6 +56,12 @@ const impactOf = (logs: number, traces: number) => {
 		hourly: [],
 	})
 }
+
+it("a save makes the next open of the rule read it again", () => {
+	expect(
+		Query.invalidatesEntry({ invalidates: [IngestRulesTag] }, ReadIngestRule, { id: savedRule.id }),
+	).toBe(true)
+})
 
 it("ingest rule impact", async () => {
 	// a saved rule loads its last 24 hours of counts
