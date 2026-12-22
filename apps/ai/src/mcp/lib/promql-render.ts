@@ -9,7 +9,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/domain/mcp-outputs"
+import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/mcp-outputs"
 import { formatNumber, tableCell, truncate } from "./format"
 import { doc, type DocBlock, type NextCall, type ToolDoc } from "./tool-doc"
 import { MAX_POINTS } from "./promql-result"

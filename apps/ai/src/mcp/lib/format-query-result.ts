@@ -1,5 +1,5 @@
 import { formatDurationFromMs, formatNumber, formatPercent } from "./format"
-import type { QueryDataUnit } from "@maple/domain"
+import type { QueryDataUnit } from "@maple/mcp-outputs/structured-types"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 

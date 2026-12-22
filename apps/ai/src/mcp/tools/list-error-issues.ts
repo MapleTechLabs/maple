@@ -1,7 +1,7 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { formatNumber, truncate } from "../lib/format"
 import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { ListErrorIssuesOutput } from "@maple/domain/mcp-outputs"
+import { ListErrorIssuesOutput } from "@maple/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"

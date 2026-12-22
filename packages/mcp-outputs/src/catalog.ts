@@ -8,7 +8,7 @@ import {
 	ProbeConfiguration,
 	ProbeInventory,
 	ProbeVerification,
-} from "../http/probes"
+} from "@maple/domain/http/probes"
 import { familyOutput } from "./shared"
 import { ListMapleFeedbackOutput, SendMapleFeedbackOutput } from "./feedback"
 import { InspectInfraOutput, ListInfraOutput } from "./infra"

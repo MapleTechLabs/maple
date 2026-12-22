@@ -4,7 +4,7 @@
  */
 import { expect, it } from "vitest"
 import { mapleToolCatalog, inputSchemaOf } from "./registry"
-import { McpToolOutputs } from "@maple/domain/mcp-outputs"
+import { McpToolOutputs } from "@maple/mcp-outputs"
 import * as Policy from "@maple/domain/policy"
 import { FEEDBACK_TOOL } from "./types"
 import { Array as Arr, Record as Rec, String as Str } from "effect"

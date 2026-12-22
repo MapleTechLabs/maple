@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { Schema, Array as Arr, String as Str } from "effect"
-import { InspectSpanOutput, InspectTraceOutput, SearchLogsOutput } from "@maple/domain/mcp-outputs"
+import { InspectSpanOutput, InspectTraceOutput, SearchLogsOutput } from "@maple/mcp-outputs"
 import {
 	installFakeWarehouse,
 	readsTraceSignals,

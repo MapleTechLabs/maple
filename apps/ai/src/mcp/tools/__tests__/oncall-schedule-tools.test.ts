@@ -26,7 +26,7 @@ import {
 	type OnCallScheduleUpdateRequest,
 } from "@maple/domain/http"
 import { encodePublicId } from "@maple/domain/http/v2"
-import { WhoIsOnCallOutput } from "@maple/domain/mcp-outputs"
+import { WhoIsOnCallOutput } from "@maple/mcp-outputs"
 import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"

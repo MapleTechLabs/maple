@@ -3,7 +3,7 @@ import { Array as Arr, Context, Effect, Layer, Result, Schema, Option } from "ef
 import * as Policy from "@maple/domain/policy"
 import { OrgId, RoleName, UserId, type TenantContext } from "@maple/domain/http"
 import { ApiKeyId } from "@maple/primitives"
-import { GetIngestSetupOutput, OnboardingStatusUpdateOutput } from "@maple/domain/mcp-outputs"
+import { GetIngestSetupOutput, OnboardingStatusUpdateOutput } from "@maple/mcp-outputs"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { IngestSetupService } from "@maple/backend-core/onboarding/IngestSetupService"
 import { OnboardingAgentRunService } from "@maple/backend-core/onboarding/OnboardingAgentRunService"

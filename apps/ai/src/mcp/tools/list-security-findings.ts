@@ -1,5 +1,6 @@
 import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { ListSecurityFindingsOutput, SECURITY_AREAS, type SecurityArea } from "@maple/domain/mcp-outputs"
+import { SECURITY_AREAS, type SecurityArea } from "@maple/domain/security-findings"
+import { ListSecurityFindingsOutput } from "@maple/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { truncate } from "../lib/format"

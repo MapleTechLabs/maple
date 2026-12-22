@@ -1,7 +1,7 @@
 import { Schema } from "effect"
-import { AlertFlowMode, AlertFlowRunStatus, AlertFlowStepOutcome } from "../alert-flows"
-import { AlertFlowIssue } from "../http/alert-flows"
-import { V2AlertFlowGraph } from "../http/v2/alert-flows"
+import { AlertFlowMode, AlertFlowRunStatus, AlertFlowStepOutcome } from "@maple/domain/alert-flows"
+import { AlertFlowIssue } from "@maple/domain/http/alert-flows"
+import { V2AlertFlowGraph } from "@maple/domain/http/v2/alert-flows"
 
 const NullableString = Schema.NullOr(Schema.String)
 

@@ -21,7 +21,7 @@ import {
 	SecurityPostureDisabledError,
 	type TenantContext,
 } from "@maple/domain/http"
-import { SECURITY_AREAS, type SecurityArea } from "@maple/domain/mcp-outputs"
+import { SECURITY_AREAS, type SecurityArea } from "@maple/domain/security-findings"
 import { advisoryKey, advisoryTargetOf } from "@maple/domain/runtime-advisories"
 import { runtimePosture, type RuntimeProduct, runtimeProductOf } from "@maple/domain/runtime-posture"
 import { attackStagesOf } from "@maple/domain/security-telemetry"

@@ -5,7 +5,7 @@
  * passes through a model.
  */
 import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { ScrapeTargetMutationOutput } from "@maple/domain/mcp-outputs"
+import { ScrapeTargetMutationOutput } from "@maple/mcp-outputs"
 import { CreateScrapeTargetRequest, UpdateScrapeTargetRequest } from "@maple/domain/http"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { ScrapeIntervalSeconds } from "@maple/primitives"

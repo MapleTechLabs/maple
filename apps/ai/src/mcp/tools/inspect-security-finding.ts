@@ -1,6 +1,6 @@
 import { Number as Num, DateTime, Effect, Option, Schema } from "effect"
 import { DependencyFindingId } from "@maple/domain/dependency-scan"
-import { InspectSecurityFindingOutput } from "@maple/domain/mcp-outputs"
+import { InspectSecurityFindingOutput } from "@maple/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { truncate } from "../lib/format"

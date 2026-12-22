@@ -1,12 +1,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import {
-	DeleteSloOutput,
-	InspectSloOutput,
-	ListSlosOutput,
-	SloMutationOutput,
-} from "@maple/domain/mcp-outputs"
+import { DeleteSloOutput, InspectSloOutput, ListSlosOutput, SloMutationOutput } from "@maple/mcp-outputs"
 import { RoleName } from "@maple/primitives"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import type { McpToolResult } from "../types"

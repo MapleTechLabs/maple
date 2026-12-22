@@ -11,7 +11,7 @@ import {
 	UserMcpSessionItem,
 	UserProfileItem,
 	UserSessionItem,
-} from "../http/users"
+} from "@maple/domain/http/users"
 import { OutputTimeRange } from "./shared"
 
 /** The filters a list_users call applied, echoed so a next page repeats them. */

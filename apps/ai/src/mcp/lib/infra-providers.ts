@@ -8,12 +8,7 @@ import { Number as Num, DateTime, Effect, Option, Array as Arr, String as Str } 
 import { CH } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
-import type {
-	InfraBreakdown,
-	InfraEntityRow,
-	InfraKindSection,
-	InfraSeriesStats,
-} from "@maple/domain/mcp-outputs"
+import type { InfraBreakdown, InfraEntityRow, InfraKindSection, InfraSeriesStats } from "@maple/mcp-outputs"
 import type { ProviderKind } from "./infra-params"
 import {
 	inspectCloud,

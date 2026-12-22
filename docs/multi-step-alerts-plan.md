@@ -113,7 +113,7 @@ with compare-and-set on its position so each step is sent at most once
 - HTTP: `/api/alert-flows` CRUD, `/:id/backtest`, `/:id/runs`, `/runs/:runId`, `/runs/:runId/cancel`.
   `requires(alerts:write)` for writes, `alerts:read` for reads. v2: `alert_flows` resource.
 - MCP: `alert_flows_list`, `alert_flow_run_get` (read), `alert_flow_upsert` (write, permission
-  `alerts:write`), outputs in `packages/domain/src/mcp-outputs/`.
+  `alerts:write`), outputs in `packages/mcp-outputs/src/`.
 - Electric: sync `alert_flow_runs` for live run views (like incidents).
 
 ## UI

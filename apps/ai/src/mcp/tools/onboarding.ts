@@ -6,7 +6,7 @@ import {
 	ONBOARDING_SERVICE_NAME_MAX,
 	ONBOARDING_SERVICE_NAME_PATTERN,
 } from "@maple/domain/onboarding-agent-run"
-import type { OnboardingRunOutput, OnboardingStatusUpdateOutput } from "@maple/domain/mcp-outputs"
+import type { OnboardingRunOutput, OnboardingStatusUpdateOutput } from "@maple/mcp-outputs"
 import type { OnboardingAgentRunRow } from "@maple/db/tables"
 import { IngestSetupService } from "@maple/backend-core/onboarding/IngestSetupService"
 import { OnboardingAgentRunService } from "@maple/backend-core/onboarding/OnboardingAgentRunService"

@@ -3,7 +3,7 @@
  * a span with hundreds of events or a long stack trace stays readable, and the infrastructure
  * its resource names, as `inspect_infra` arguments.
  */
-import type { InspectSpanOutput } from "@maple/domain/mcp-outputs"
+import type { InspectSpanOutput } from "@maple/mcp-outputs"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { spanFlagsHex, type LinkedFromResult, type SpanDetailResult } from "@maple/query-engine/observability"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from "effect"

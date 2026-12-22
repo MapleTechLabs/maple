@@ -699,7 +699,7 @@ Where v2 has no resource for a command, remote mode calls the workspace's MCP
 tools instead (`POST /mcp`, one stateless `tools/call`, same API key). Those
 tools run the same `@maple/query-engine/observability` functions local mode runs,
 and the CLI decodes each answer with the tool's published output schema
-(`@maple/domain/mcp-outputs`). The branch lives in
+(`@maple/mcp-outputs`). The branch lives in
 `apps/cli/src/core/operations.ts`; the v2 implementations are in
 `core/remote-ops.ts`, the MCP ones in `core/remote-mcp-ops.ts`.
 

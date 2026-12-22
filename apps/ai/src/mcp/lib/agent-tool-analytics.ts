@@ -1,5 +1,5 @@
 import { AI_TOOLS_SELECTION_MAX_CHARS, AiToolErrorFingerprint } from "@maple/domain/http"
-import type { AgentToolSelection } from "@maple/domain/mcp-outputs"
+import type { AgentToolSelection } from "@maple/mcp-outputs"
 import { formatDurationFromMs, tableCell, truncate } from "./format"
 import { MCP_SEARCH_MAX_HOURS } from "./time"
 import * as P from "./params"

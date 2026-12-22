@@ -1,5 +1,5 @@
 import { Number as Num, DateTime, Effect, Schema, Array as Arr, Option } from "effect"
-import { SearchSessionsOutput } from "@maple/domain/mcp-outputs"
+import { SearchSessionsOutput } from "@maple/mcp-outputs"
 import { searchSessions } from "@maple/query-engine/observability"
 import { SESSION_TAGS, sessionTagsOf } from "@maple/domain/query-engine"
 import type { McpToolRegistrar } from "./types"

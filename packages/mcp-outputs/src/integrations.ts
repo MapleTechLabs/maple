@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { INTEGRATION_PROVIDERS, INTEGRATION_STATUSES } from "../integration-inventory"
+import { INTEGRATION_PROVIDERS, INTEGRATION_STATUSES } from "@maple/domain/integration-inventory"
 
 export const IntegrationProviderLiteral = Schema.Literals(INTEGRATION_PROVIDERS)
 export const IntegrationStatusLiteral = Schema.Literals(INTEGRATION_STATUSES)

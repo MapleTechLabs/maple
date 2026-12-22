@@ -7,7 +7,7 @@ import { formatNumber } from "../lib/format"
 import * as P from "../lib/params"
 import { doc, type DocBlock, type NextCall, type ToolDoc } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
-import { ExploreAttributesOutput } from "@maple/domain/mcp-outputs"
+import { ExploreAttributesOutput } from "@maple/mcp-outputs"
 import {
 	exploreAttributeKeys,
 	exploreAttributeValues,

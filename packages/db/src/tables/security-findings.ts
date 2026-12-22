@@ -1,5 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { SecurityAreaLiteral } from "@maple/domain/mcp-outputs"
+import { SecurityAreaLiteral } from "@maple/domain/security-findings"
 import { ActorId, AlertDestinationId, OrgId, UserId } from "@maple/primitives"
 import { Schema } from "effect"
 

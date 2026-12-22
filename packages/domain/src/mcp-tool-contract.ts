@@ -1,8 +1,11 @@
 /**
- * The two shapes a caller of Maple's MCP tool registry sees from outside it: a tool's advertised
- * shape, and the one failure any surface can provoke by naming a tool that does not exist.
+ * What a caller of Maple's MCP tool registry sees from outside it: a tool's advertised shape, the
+ * key on its chat UI payload, and the failure any surface can provoke by naming an unknown tool.
  */
 import { Schema } from "effect"
+
+/** The key that marks a tool's typed output as the chat UI's payload: `{ __maple_ui: true, tool, data }`. */
+export const TOOL_UI_MARKER = "__maple_ui"
 
 /** MCP tool annotations, spelled as the protocol spells them. */
 export interface McpToolAnnotations {

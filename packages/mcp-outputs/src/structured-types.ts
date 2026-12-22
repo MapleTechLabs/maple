@@ -1,10 +1,10 @@
 /**
  * The typed payload each MCP tool hands the chat UI, derived from the tools' output schemas in
- * `./mcp-outputs`. Never hand-write a shape here: the schema is the contract, and the registry
+ * `./index`. Never hand-write a shape here: the schema is the contract, and the registry
  * encodes every result through it.
  */
-import type * as Outputs from "./mcp-outputs"
-import type { McpToolOutputs } from "./mcp-outputs"
+import type * as Outputs from "./index"
+import type { McpToolOutputs } from "./index"
 
 /** One tool's payload, discriminated by the tool that produced it. */
 export type StructuredToolOutput = {

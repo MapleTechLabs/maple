@@ -13,7 +13,7 @@ import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../.
 import type { McpToolResult } from "../types"
 import { Schema, Array as Arr, String as Str, Option } from "effect"
 
-import { GetAgentSessionOutput, GetAgentSessionTranscriptOutput } from "@maple/domain/mcp-outputs"
+import { GetAgentSessionOutput, GetAgentSessionTranscriptOutput } from "@maple/mcp-outputs"
 
 const SESSION_ID = "wrun_01KZTEST"
 const EMPTY_SESSION_ID = "wrun_01KZEMPTY"

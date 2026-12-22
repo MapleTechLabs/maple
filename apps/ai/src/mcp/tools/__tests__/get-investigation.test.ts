@@ -9,7 +9,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { GetInvestigationOutput } from "@maple/domain/mcp-outputs"
+import { GetInvestigationOutput } from "@maple/mcp-outputs"
 import { InvestigationService } from "@maple/backend-errors/InvestigationService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"

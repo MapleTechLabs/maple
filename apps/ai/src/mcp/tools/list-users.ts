@@ -1,6 +1,6 @@
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { UsersListCursor, UsersListRequest } from "@maple/domain/http"
-import { ListUsersOutput } from "@maple/domain/mcp-outputs"
+import { ListUsersOutput } from "@maple/mcp-outputs"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { UsersReadService } from "@maple/backend-observability/users/UsersReadService"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"

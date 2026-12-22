@@ -11,7 +11,7 @@ import {
 	ListDashboardsOutput,
 	RemoveDashboardWidgetOutput,
 	ReorderDashboardWidgetsOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { makeEvalRuntime, runToolDirect, markdown, type EvalRuntime } from "./eval-runtime"
 import { installFakeWarehouse, restoreWarehouse } from "./fake-warehouse"
 import type { McpToolResult } from "../tools/types"

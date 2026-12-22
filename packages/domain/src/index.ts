@@ -1,7 +1,6 @@
 export * from "./glob"
 export * from "./http"
 export * from "./mcp-tool-contract"
-export * from "./mcp-structured-types"
 export * from "@maple/primitives"
 export * from "./query-engine"
 export * from "./raw-sql"

@@ -1,6 +1,6 @@
 import { McpAuthInvalidError, McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import { InspectChartDataOutput } from "@maple/domain/mcp-outputs"
+import { InspectChartDataOutput } from "@maple/mcp-outputs"
 import { dataSourceEndpoint } from "@maple/widgets/dashboard"
 import { CurrentMcpTenant } from "../tenant"
 import { inspectWidget, type InspectWidgetTimeRange } from "../lib/inspect-widget"

@@ -1,6 +1,6 @@
 import { Schema } from "effect"
-import { V2IngestRuleAction } from "../http/v2/ingest-rules"
-import { IngestRuleCondition, IngestRuleSignal } from "../ingest-rules"
+import { V2IngestRuleAction } from "@maple/domain/http/v2/ingest-rules"
+import { IngestRuleCondition, IngestRuleSignal } from "@maple/domain/ingest-rules"
 
 export const IngestRuleRow = Schema.Struct({
 	/** REST id (`irule_…`). */

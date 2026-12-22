@@ -6,7 +6,7 @@ import {
 	InspectSecurityFindingOutput,
 	ListSecurityAuditRunsOutput,
 	ListSecurityFindingsOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { OrgId, RoleName } from "@maple/primitives"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"

@@ -1,6 +1,6 @@
 /** Output schema for the list_ingest_sources MCP tool (formerly list_sources). */
 import { Schema } from "effect"
-import { SOURCE_HEALTH_STATUSES } from "../source-health"
+import { SOURCE_HEALTH_STATUSES } from "@maple/domain/source-health"
 import { SourceKind, SourcePlatform, SourceSignal } from "@maple/primitives"
 
 export const SourceRow = Schema.Struct({

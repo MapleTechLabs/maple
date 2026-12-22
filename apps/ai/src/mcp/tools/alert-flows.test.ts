@@ -14,7 +14,7 @@ import {
 	ListAlertFlowRunsOutput,
 	UpsertAlertFlowOutput,
 	ValidateAlertFlowOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import * as PG from "@maple-dev/effect-orm/postgres"
