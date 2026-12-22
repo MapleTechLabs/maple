@@ -87,6 +87,33 @@ it("CLI login", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// typing over a refused code keeps the field, and only the code it ends on counts
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* entered({ userCode: "ZZZZ-ZZZZ" })
+				const refused = (userCode: string) =>
+					s.resolve(
+						InspectCliDevice,
+						CliLoginMessage.FailedInspectCliDevice({ userCode, message: "Expired." }),
+					)
+				refused("ZZZZ-ZZZZ")
+				s.type(codeField, "W")
+					.expectHas(InspectCliDevice.make({ userCode: "WZZZ-ZZZZ" }))
+					.resolve(HtmlCommand.Focus, { found: true })
+					.expect(codeField)
+					.toExist()
+					.keepPending(InspectCliDevice)
+					.type(Locator.attr("id", "cli-login-code-2"), "D")
+					.resolve(HtmlCommand.Focus, { found: true })
+				refused("WZZZ-ZZZZ")
+				s.expect(Locator.text("Expired.")).toBeAbsent()
+				refused("WDZZ-ZZZZ")
+				s.expect(Locator.text("Expired.")).toExist().expect(codeField).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// a code from the URL is inspected on entry, normalised
 	await expect(
 		scene(
