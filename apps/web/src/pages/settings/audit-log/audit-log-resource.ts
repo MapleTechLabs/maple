@@ -108,8 +108,9 @@ function resourceLink(entry: AuditEntryResource): AuditResourceLink | null {
 		case "linear_integration":
 		case "chat_integration":
 			return { to: "/integrations", search: {} }
-		case "api_key":
 		case "ingest_key":
+			return { to: "/settings", search: { tab: "ingestion" } }
+		case "api_key":
 			return { to: "/settings", search: { tab: "keys" } }
 		case "member":
 			return { to: "/settings", search: { tab: "members" } }
