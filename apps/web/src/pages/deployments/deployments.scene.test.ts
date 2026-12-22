@@ -5,6 +5,7 @@ import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { deploymentDetail, deploymentsList, DEPLOYMENTS_NOW_MS } from "../../lab/deployments-fixture"
 import { securityFixtureEnvelope } from "../security/fixtures"
+import { DEPLOYMENTS_LIST_LIMIT } from "../../queries/deployments"
 import { DeploymentsPageNoDeps } from "./DeploymentsPage"
 import { DeploymentsMessage, ReadClock } from "./messages"
 
@@ -23,6 +24,27 @@ const detailOf = (id: string) => {
 }
 
 describe("deployments page", () => {
+	it("says so when it lists only the newest deploys", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					assert.isDefined(changed)
+					const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props(changed.id))
+					s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
+					s.loaded("grants", Policy.allPermissions)
+					s.loaded(
+						"list",
+						Arr.makeBy(DEPLOYMENTS_LIST_LIMIT, () => changed),
+					)
+					s.keepPending("detail")
+					s.expect(
+						Locator.text("Showing the newest 100 deploys. The API has the older ones."),
+					).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("opens the deploy the URL names and lists what it changed against the one before", async () => {
 		await expect(
 			run(

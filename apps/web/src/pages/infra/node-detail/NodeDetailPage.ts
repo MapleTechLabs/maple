@@ -20,7 +20,14 @@ import { DashboardPage } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
-import { ListInfraPods, NodeMetric, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
+import {
+	ListInfraPods,
+	NodeMetric,
+	ReadNodeSeries,
+	ReadNodeSummary,
+	RetryInfraPods,
+	RetryNodeSummary,
+} from "../../../queries/kubernetes"
 import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
 import { InstallModal } from "../kit/InstallModal"
 import {
@@ -42,6 +49,8 @@ export const NodeDetailProps = nativePageProps({ nodeName: Schema.String, search
 export type NodeDetailProps = typeof NodeDetailProps.Type
 
 export const NodeDetailMessage = UiSchema.TaggedEnum({
+	ClickedRetrySummary: {},
+	ClickedRetryPods: {},
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
@@ -181,6 +190,8 @@ const INIT_CHART = Chart.init()
 export const NodeDetailPageNoDeps = NodeDetailDef.make({
 	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
+		ClickedRetrySummary: ($) => $.run(RetryNodeSummary.make({})),
+		ClickedRetryPods: ($) => $.run(RetryInfraPods.make({})),
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		GotLinkedCursor: ($, { message }) =>
@@ -269,7 +280,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 				[
 					h.div.class("space-y-6").children(
 						hero.body,
-						SummaryArea(h, queries.summary),
+						SummaryArea(h, queries.summary, Msg.ClickedRetrySummary()),
 						MetricsArea(h, {
 							nodeName: props.nodeName,
 							cluster,
@@ -301,6 +312,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 								referenceTime: window?.window.endTime ?? "",
 								nowMs: window?.nowMs ?? 0,
 								timeZone: props.context.timeZone,
+								onRetry: Msg.ClickedRetryPods(),
 							},
 							queries.pods,
 						),
@@ -327,6 +339,8 @@ export const NodeDetailPage = NodeDetailPageNoDeps.pipe(
 		ReadNodeSummary.layer,
 		ListInfraPods.layer,
 		ReadNodeSeries.layer,
+		RetryNodeSummary.layer,
+		RetryInfraPods.layer,
 		ReadInstallIngestKey.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,

@@ -1,12 +1,15 @@
 // Share and embed links, ported from the Foldkit share scene test.
-import { Story } from "effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
+import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import type { ShareRow } from "./lib/share"
 import { BOARD, EDITOR, VIEW_NOW } from "../view-states"
 import { viewFixtureProps } from "./fixtures"
-import { ReadViewClock, ViewMessage } from "./messages"
+import { MeasureViewGrid, ReadViewClock, ViewMessage } from "./messages"
 import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
 import { ViewPageNoDeps } from "./ViewPage"
 
@@ -128,3 +131,22 @@ describe("dashboard view: embedding a chart", () => {
 			}),
 		))
 })
+
+it("a share list that failed to load never reads as Not shared, and can be read again", () =>
+	expectSteps(
+		Effect.gen(function* () {
+			const opened = openShare(yield* withShares([]))
+			const s = yield* HtmlScene.make(ViewPageNoDeps, viewFixtureProps("org_story"))
+			s.given(opened.model, { grants: EDITOR, board: { _tag: "Document", document: BOARD } })
+			s.keepPending("themeColors").keepPending("chartRuntime")
+			s.expectMount(MeasureViewGrid())
+			s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+			s.expect(Locator.text("Not shared")).toBeAbsent()
+			s.loadFailed("shares", toLoadFailure("offline"))
+			s.expect(Locator.text("Not shared")).toBeAbsent()
+			s.expect(Locator.text("Couldn't load sharing settings")).toExist()
+			s.click(HtmlLocator.role("button", { name: "Try again" }))
+			s.loaded("shares", [BOARD_PUBLIC])
+			s.expect(Locator.text("Anyone with the link")).toExist()
+		}),
+	))

@@ -17,6 +17,7 @@ import {
 	retryLayoutWrite,
 	settleLayoutWrite,
 } from "./gestures"
+import { writeOfEdit } from "./unsaved-edit"
 import { UpdateBoardLayouts } from "./writes-more"
 
 type Impl = Parameters<typeof ViewDef.make>[0]
@@ -29,22 +30,32 @@ const frameOf = ($: $): GridFrame => ({
 	isEditing: writeGateOf($.props, $.model, $.queries).isEditing,
 })
 
-/** The step's state, and its write when it sends one. */
-const apply = ($: $, step: GridStep, patch: Readonly<{ persistenceError?: null }> = {}) => {
-	const next = $.evolve({ ...step.state, ...patch })
-	return step.write === null
-		? next
-		: next.run(
+const targetOf = ($: $) => ({ orgId: $.props.context.orgId, dashboardId: $.props.dashboardId })
+
+const layoutWritesOf = ($: $, { write }: GridStep) =>
+	write === null
+		? []
+		: [
 				UpdateBoardLayouts.make({
-					orgId: $.props.context.orgId,
-					dashboardId: $.props.dashboardId,
-					generation: step.write.generation,
-					layouts: step.write.changes,
+					...targetOf($),
+					generation: write.generation,
+					layouts: write.changes,
 				}),
-			)
-}
+			]
+
+/** The step's state, and its write when it sends one. */
+const apply = ($: $, step: GridStep) => $.evolve(step.state).run(...layoutWritesOf($, step))
 
 const stateOf = ($: $): GridState => $.model
+
+const retry = ($: $) => {
+	const step = retryLayoutWrite(stateOf($))
+	const edit = $.model.unsavedEdit
+	return $.evolve({ ...step.state, persistenceError: null }).run(
+		...layoutWritesOf($, step),
+		...(edit === null ? [] : [writeOfEdit(targetOf($), edit)]),
+	)
+}
 
 type Pressed = { readonly widgetId: string; readonly clientX: number; readonly clientY: number }
 
@@ -102,9 +113,9 @@ export const gridUpdate = {
 					: $.evolve({ ...settled, persistenceError: null }),
 		})
 	},
-	/** The persistence banner's Try again: editing comes back, and a failed drop is sent again. */
-	ClickedRetryPersistence: ($: $) => apply($, retryLayoutWrite(stateOf($)), { persistenceError: null }),
+	/** The persistence banner's Try again: editing comes back, and a failed drop or edit is sent again. */
+	ClickedRetryPersistence: ($: $) => retry($),
 	/** Back online: the same as Try again. */
-	CameBackOnline: ($: $) => apply($, retryLayoutWrite(stateOf($)), { persistenceError: null }),
+	CameBackOnline: ($: $) => retry($),
 	LeftEditMode: ($: $) => apply($, cancelStaleMoves(stateOf($), frameOf($))),
 }

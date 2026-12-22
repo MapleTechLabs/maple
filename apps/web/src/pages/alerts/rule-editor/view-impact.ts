@@ -62,7 +62,7 @@ const FireRail = (
 		h.div
 			.attrs({
 				class: "relative h-2 rounded-sm bg-surface-sunken",
-				"aria-label": `${label}: ${marks.length} alerts`,
+				"aria-label": `${label}: ${countLabel(marks.length, "alert")}`,
 			})
 			.children(
 				...Arr.map(marks, (mark) =>

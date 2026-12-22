@@ -26,6 +26,7 @@ import { resourceKind, resourceName } from "../../kit/deployment-resources"
 import { DeploymentWiring } from "../../kit/DeploymentWiring"
 import { ListEmpty } from "../../kit/ListEmpty"
 import { RelativeTime } from "../../kit/RelativeTime"
+import { DEPLOYMENTS_LIST_LIMIT } from "../../queries/deployments"
 import type { DeploymentsMessage } from "./messages"
 
 type H = Html.H<DeploymentsMessage>
@@ -52,39 +53,45 @@ export const DeploymentList = (
 		timeZone: string
 	}>,
 ) =>
-	VStack(h, { as: "ul", className: "w-full", gap: "0" }).children(
-		...Arr.map(options.deployments, (d) =>
-			h.li.children(
-				ListRow(h, {
-					href: deploymentHref(d.id),
-					selected: d.id === options.selectedId,
-					density: "compact",
-					divided: true,
-					leading: OutcomeDot(h, d.outcome),
-					title: HStack(h, { gap: "1.5", shrink: true }).children(
-						Typography(h, { size: "sm", weight: "medium", truncate: true }).children(
-							`${d.stack}/${d.stage}`,
+	h.div.class("w-full").children(
+		VStack(h, { as: "ul", className: "w-full", gap: "0" }).children(
+			...Arr.map(options.deployments, (d) =>
+				h.li.children(
+					ListRow(h, {
+						href: deploymentHref(d.id),
+						selected: d.id === options.selectedId,
+						density: "compact",
+						divided: true,
+						leading: OutcomeDot(h, d.outcome),
+						title: HStack(h, { gap: "1.5", shrink: true }).children(
+							Typography(h, { size: "sm", weight: "medium", truncate: true }).children(
+								`${d.stack}/${d.stage}`,
+							),
+							Typography(h, { size: "xs", tone: "muted", mono: true, truncate: true }).children(
+								releaseLabel(d.release),
+							),
 						),
-						Typography(h, { size: "xs", tone: "muted", mono: true, truncate: true }).children(
-							releaseLabel(d.release),
+						meta: HStack(h, { gap: "1" }).children(
+							RelativeTime(h, {
+								value: d.finished_at,
+								nowMs: options.nowMs,
+								timeZone: options.timeZone,
+								variant: "short",
+							}),
+							Typography(h, { size: "xs", tone: "muted" }).children(
+								!(d.has_snapshot ?? d.resource_count > 0)
+									? "· release only"
+									: `· ${plural(d.resource_count, "resource")}`,
+							),
 						),
-					),
-					meta: HStack(h, { gap: "1" }).children(
-						RelativeTime(h, {
-							value: d.finished_at,
-							nowMs: options.nowMs,
-							timeZone: options.timeZone,
-							variant: "short",
-						}),
-						Typography(h, { size: "xs", tone: "muted" }).children(
-							!(d.has_snapshot ?? d.resource_count > 0)
-								? "· release only"
-								: `· ${plural(d.resource_count, "resource")}`,
-						),
-					),
-				}),
+					}),
+				),
 			),
 		),
+		options.deployments.length >= DEPLOYMENTS_LIST_LIMIT &&
+			Typography(h, { as: "p", size: "xs", tone: "muted", className: "px-3 py-3" }).children(
+				`Showing the newest ${DEPLOYMENTS_LIST_LIMIT} deploys. The API has the older ones.`,
+			),
 	)
 
 /** A deploy's title block: stack and stage, outcome, release, when. */

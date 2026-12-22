@@ -7,6 +7,7 @@ import { Locator, Story } from "effect/ui/testing"
 import { Effect, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ReconnectOrgCollections } from "../../../app-requests"
+import { SaveBoardTags, SaveBoardVariables } from "./writes"
 import { EDITOR, VIEW_NOW } from "../view-states"
 import type { ViewModel } from "./def"
 import { viewFixtureProps } from "./fixtures"
@@ -118,6 +119,42 @@ describe.each([
 				const page = yield* drawn(s.model, isSnapshot)
 				page.expect(role("button", { name: /Restore this version/ })).toBeDisabled()
 				page.expect(Locator.text("Restore is off while editing is unavailable")).toExist()
+			}),
+		))
+})
+
+describe("an edit whose write failed", () => {
+	it("Try again and coming back online send it again, until it lands", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				const variables = DOCUMENT.variables ?? []
+				s.send(ViewMessage.SavedVariables({ variables })).expectExact(SaveBoardVariables)
+				s.resolve(SaveBoardVariables, failedWrite)
+				assert.strictEqual(s.model.persistenceError, "Conflict")
+				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(
+					SaveBoardVariables.make({ orgId: "org_story", dashboardId: "dash_platform", variables }),
+				)
+				s.resolve(SaveBoardVariables, failedWrite)
+				s.send(ViewMessage.CameBackOnline()).expectExact(SaveBoardVariables)
+				s.resolve(
+					SaveBoardVariables,
+					ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }),
+				)
+				s.send(ViewMessage.ClickedRetryPersistence()).expectNone()
+			}),
+		))
+
+	it("only the newest edit is sent again", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				s.send(ViewMessage.SavedTags({ tags: ["old"] })).resolve(SaveBoardTags, failedWrite)
+				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failedWrite)
+				s.send(ViewMessage.ClickedRetryPersistence()).expectExact(
+					SaveBoardTags.make({ orgId: "org_story", dashboardId: "dash_platform", tags: ["new"] }),
+				)
+				s.resolve(SaveBoardTags, ViewMessage.CompletedWrite({ result: Result.succeed("Synced") }))
 			}),
 		))
 })

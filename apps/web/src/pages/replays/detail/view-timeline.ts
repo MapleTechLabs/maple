@@ -276,7 +276,9 @@ const traceRow = (h: H, view: TracesView, summary: TraceSummary) => {
 					IconButton(
 						h,
 						{
-							label: isExpanded ? "Hide spans" : `Show ${summary.spanCount} spans`,
+							label: isExpanded
+								? "Hide spans"
+								: `Show ${countLabel(summary.spanCount, "span")}`,
 							size: "icon-xs",
 							variant: "ghost-muted",
 							className: "size-5 sm:size-5",
