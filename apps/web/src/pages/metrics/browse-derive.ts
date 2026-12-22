@@ -54,6 +54,12 @@ export const toEntries = (rows: ReadonlyArray<MetricRow>): ReadonlyArray<Preview
 	return [...byMetric.values()]
 }
 
+/** The grid footer's total. The read stops at its cap, so a full one never counts every metric. */
+export const gridTotal = (rowCount: number, entryCount: number) =>
+	rowCount >= CATALOG_LIMIT
+		? { total: Number.POSITIVE_INFINITY, isCapped: true }
+		: { total: entryCount, isCapped: false }
+
 /** The mounted grid pages: `visiblePages` pages of `PAGE_SIZE` entries. */
 export const gridPages = (
 	entries: ReadonlyArray<PreviewEntry>,

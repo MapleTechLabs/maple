@@ -42,9 +42,11 @@ import {
 	entryKey,
 	FOOTER_CLASS,
 	gridPages,
+	gridTotal,
 	PAGE_SIZE,
 	type PreviewEntry,
 	sparklineValues,
+	TABLE_MAX_LIMIT,
 	toEntries,
 } from "./browse-derive"
 import type { MetricRow } from "./shared"
@@ -223,7 +225,7 @@ export const PreviewGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 		),
 		ListFooter(h, {
 			shown,
-			total: entries.length,
+			...gridTotal(options.rows.length, entries.length),
 			noun: "metrics",
 			hasMore: entries.length > shown,
 			onLoadMore: options.onLoadMore,
@@ -380,6 +382,7 @@ export const MetricsTable = <M>(h: Html.H<M>, options: TableOptions<M>) => {
 				),
 			ListFooter(h, {
 				shown: metrics.length,
+				isCapped: !hasMore && metrics.length >= TABLE_MAX_LIMIT,
 				noun: "metrics",
 				hasMore,
 				isLoading: options.isWaiting,
