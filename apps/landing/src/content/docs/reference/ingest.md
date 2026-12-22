@@ -76,10 +76,11 @@ Failures come back as gRPC status codes instead of HTTP ones:
 
 - An invalid key is `UNAUTHENTICATED` (16).
 - A signal the source token does not allow is `PERMISSION_DENIED` (7).
-- Rate limits are `RESOURCE_EXHAUSTED` (8).
+- Rate limits, a reached plan limit and an oversized request are `RESOURCE_EXHAUSTED` (8).
 - A malformed request is `INVALID_ARGUMENT` (3).
 - An unsupported `grpc-encoding` is `UNIMPLEMENTED` (12).
-- Server-side failures are `UNAVAILABLE` (14), which exporters retry.
+- Temporary server-side failures are `UNAVAILABLE` (14), which exporters retry.
+- A batch that cannot be encoded for storage is `INTERNAL` (13), which exporters do not retry.
 
 The status message says what went wrong.
 
@@ -120,11 +121,11 @@ For compression, send `Content-Encoding: gzip`. Omit the header (or send `identi
 
 ## Browsers
 
-The gateway answers CORS preflights from any origin, so a browser can export directly. Allowed request headers are `Authorization`, `Content-Type`, `Content-Encoding`, `x-maple-ingest-key`, the `x-maple-*` headers the browser SDK sends, and the W3C trace context headers `traceparent`, `tracestate` and `baggage`, which fetch instrumentation may add to every request. No response headers are exposed to scripts, so browser code cannot read `Retry-After`; back off on a fixed schedule instead.
+The gateway answers CORS preflights from any origin, so a browser can export directly. Allowed request headers are `Authorization`, `Content-Type`, `Content-Encoding`, `x-maple-ingest-key`, the `x-maple-*` headers the browser SDK sends, and the W3C trace context headers `traceparent`, `tracestate` and `baggage`, which fetch instrumentation may add to every request. Scripts can read the `Retry-After` response header; wait that long before you retry.
 
 ## Status codes
 
-Errors carry a JSON body with the same envelope as the [Maple API](/docs/reference/api#errors):
+On the OTLP paths, a protobuf request gets its error as a protobuf `google.rpc.Status`, as OTLP/HTTP asks. Every other error carries a JSON body with the same envelope as the [Maple API](/docs/reference/api#errors), beside the `code` and `message` of the OTLP status when the request was OTLP/JSON:
 
 ```json
 {
@@ -158,7 +159,7 @@ A successful request returns `200`: the batch is accepted and durably queued. Ch
 | `401`  | `ingest_unauthorized`           | `@maple/ingest/Unauthorized`           | Missing, malformed or unknown ingest key, or a key sent to the other region's ingest                                | No. Fix the key                          |
 | `401`  | `ingest_key_expired`            | `@maple/ingest/IngestKeyExpired`       | The source token is past its expiry                                                                                 | No. Issue a new token                    |
 | `403`  | `ingest_signal_not_allowed`     | `@maple/ingest/SignalNotAllowed`       | The source token does not allow this signal                                                                         | No                                       |
-| `429`  | `ingest_key_rate_limited`       | `@maple/ingest/IngestKeyRateLimited`   | The source token is over its requests-per-second limit                                                              | Yes, after 1 s                           |
+| `429`  | `ingest_key_rate_limited`       | `@maple/ingest/IngestKeyRateLimited`   | The source token, or the public ingest key, is over its requests-per-second limit                                   | Yes, after 1 s                           |
 | `429`  | `ingest_rate_limited`           | `@maple/ingest/RateLimited`            | More than 1,000 requests in flight for your organization                                                            | Yes, after 1 s                           |
 | `413`  | `ingest_payload_too_large`      | `@maple/ingest/PayloadTooLarge`        | Body over 20 MiB compressed, or over 160 MiB once decompressed                                                      | No. Send smaller batches                 |
 | `413`  | `ingest_row_expansion`          | `@maple/ingest/RowExpansion`           | The stored rows would be more than 512 times the decompressed batch (see [Batching](#batching))                     | No. Shorten shared attributes            |
@@ -179,7 +180,7 @@ A successful request returns `200`: the batch is accepted and durably queued. Ch
 | `503`  | `ingest_encode_failed`          | `@maple/ingest/PayloadEncodeFailed`    | The batch could not be encoded for storage. Resending the same batch fails the same way                             | No. Contact support                      |
 | `500`  | `ingest_internal_error`         | `@maple/ingest/InternalError`          | Unexpected gateway error                                                                                            | No. Contact support                      |
 
-OpenTelemetry SDKs and the Collector already retry `429` and `503` with backoff, and drop on other `4xx` codes. That is the right behavior for every code above except `ingest_encode_failed`, which an exporter retries even though it cannot succeed.
+OpenTelemetry SDKs and the Collector already retry `429` and `503` with backoff, and drop on other `4xx` codes. That is the right behavior for every code above except `ingest_encode_failed`, which an OTLP/HTTP exporter retries even though it cannot succeed.
 
 ## Batching
 
