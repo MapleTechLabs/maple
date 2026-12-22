@@ -874,7 +874,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const { dismissed, suggestions } = state.layout
 			const layout = { order: null, dismissed, suggestions }
 			const undoVersion = Num.increment($.model.home.undoVersion)
-			return $.evolve({
+			const reset = $.evolve({
 				home: stored($.model.home, key, layout, {
 					// Asked for, so this one time the ranking on screen is today's, once it is whole.
 					shown: isWhole ? suggested : [],
@@ -886,6 +886,8 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				.run(SaveLayout.make({ key, layout }))
 				.run(trackLayout({ action: "reset", card: "layout" }))
 				.run(ExpireUndo.make({ version: undoVersion }))
+			// No ranking is kept while the setup card waits, so the one from before the reset has to go.
+			return isSetupWaiting($) ? reset.run(SaveShown.make({ key, shown: [] })) : reset
 		},
 		RestoredSuggestions: ($) => {
 			const { key, ready, state } = homeOf($)
@@ -1041,16 +1043,16 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				}),
 			),
 		Revived: ($) => {
-			const { isProbed, suggested } = homeOf($)
 			const isRuntimeFailed = $.model.chartRuntime._tag === "Failed"
 			const revived = $.evolve({
 				visit: Num.increment($.model.visit),
 				// A timer from before the page was parked must not match the next removal's Undo.
-				// A return is the next visit, so it opens on the ranking the last one ended with.
+				// A return is the next visit, so it opens on the ranking the last one ended with; one a
+				// failed probe left a card out of does not replace what was on screen.
 				home: {
 					...initHome,
 					undoVersion: $.model.home.undoVersion,
-					shown: isProbed ? suggested : $.model.home.shown,
+					shown: isSuggestionSound($) ? homeOf($).suggested : $.model.home.shown,
 				},
 				refreshVersion: 0,
 				isReloading: false,

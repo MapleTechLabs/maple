@@ -551,6 +551,28 @@ describe("overview reads", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("a return keeps the cards on screen when a failed probe left one out of the ranking", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const home = { layout: AUTO, visits: [], shown: ["cost", "services"] } as const
+					const s = yield* Story.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key: homeKey("org_story", "user_fixture"), state: home })
+					s.loadFailed("costSources", failure).loaded("github", GITHUB)
+					s.loaded("presence", PRESENT).pipe(waiting, tracked)
+					s.send(OverviewMessage.Revived()).pipe(waiting)
+					expect(s.model.home.shown).toBeNull()
+					assert.isTrue(isReading(s, "costSources"))
+					s.resolve(RetryOverviewReads, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("writes no layout before the stored one is read", () =>
 		expect(
 			story(
@@ -718,6 +740,14 @@ it("overview setup checklist", async () => {
 				const held = Option.getOrThrow(ranking())
 				expect(held).toContain("waiting:")
 				s.send(OverviewMessage.RankedCards()).expectNone()
+				// a reset while it waits drops the order an earlier visit kept
+				s.send(OverviewMessage.ResizedCard({ id: "services", size: "l" })).pipe(waiting)
+				s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked)
+				s.send(OverviewMessage.RestoredDefaults()).pipe(waiting)
+				expect(pendingArgs(s, SaveShown.key)).toMatchObject({ shown: [] })
+				s.resolve(SaveShown, Component.noop)
+				s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked)
+				s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 				s.send(OverviewMessage.ClickedDismissSetup()).pipe(waiting)
 				s.resolve(SaveSetupState, OverviewMessage.CompletedSaveSetupState())
 				s.resolve(ShowToast, Component.noop)
