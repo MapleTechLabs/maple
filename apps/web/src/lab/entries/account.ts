@@ -20,6 +20,7 @@ const ITEMS = [
 	"emails-code",
 	"passkeys-list",
 	"passkeys-empty",
+	"passkeys-unsupported-list",
 	"connections-linked",
 	"sessions-list",
 	"sessions-failed",

@@ -127,6 +127,7 @@ export const ACCOUNT_STATES: ReadonlyArray<readonly [string, AccountAnswers]> = 
 	["passkeys-loading", at("passkeys", undefined)],
 	["passkeys-empty", at("passkeys", ADA)],
 	["passkeys-unsupported", { ...at("passkeys", ADA), isPasskeySupported: false }],
+	["passkeys-unsupported-list", { ...at("passkeys", ADA_SECURED), isPasskeySupported: false }],
 	["passkeys-list", at("passkeys", ADA_SECURED)],
 	["passkeys-adding", at("passkeys", ADA_SECURED, { passkeys: { isBusy: true } })],
 	[
