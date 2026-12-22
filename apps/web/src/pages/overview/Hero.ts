@@ -1,8 +1,12 @@
-/** The one-line alert strip above the health rail; nothing when all is clear. */
+/** The status line above the cards: alerts and page failures in one frame that never changes height. */
 import type { View } from "effect/ui"
+import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
-import { Card, CardPanel } from "@maple/views/kit/Card"
+import * as AsyncData from "@maple/views/data/async-data"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
@@ -87,8 +91,8 @@ const AnomalyLink = <M>(h: Html.H<M>, count: number) =>
 	)
 
 /** A firing rule: its name to its page, then its severity and, past one, its open groups. */
-const RuleItem = <M>(h: Html.H<M>, rule: FiringRule, hasSmartAlerts: boolean) =>
-	HStack(h, { gap: "1.5", shrink: true, className: "min-w-0" }).children(
+const RuleItem = <M>(h: Html.H<M>, rule: FiringRule, hasSmartAlerts: boolean, className?: string) =>
+	HStack(h, { gap: "1.5", shrink: true, className: cn("min-w-0", className) }).children(
 		TextLink(h, {
 			href:
 				rule.signalType === "smart_alert"
@@ -98,9 +102,7 @@ const RuleItem = <M>(h: Html.H<M>, rule: FiringRule, hasSmartAlerts: boolean) =>
 					: ruleHref(rule.ruleId),
 			tone: "inherit",
 			className: "min-w-0",
-		}).children(
-			Typography(h, { size: "sm", weight: "medium", truncate: true }).children(rule.ruleName),
-		),
+		}).children(Typography(h, { size: "sm", weight: "medium", truncate: true }).children(rule.ruleName)),
 		Typography(h, { size: "xs", tone: "muted", numeric: true, className: "shrink-0" }).children(
 			Typography(h, { tone: textToneOf(rule.severity) }).children(rule.severity),
 			rule.openGroups > 1 ? ` · ${rule.openGroups} groups` : null,
@@ -113,62 +115,134 @@ const firingShare = (summary: HeroSummary): string =>
 		? `${summary.enabledFiring} of ${summary.rulesEnabled} enabled ${pluralize(summary.rulesEnabled, "rule")} firing`
 		: "View alerts"
 
-const FiringStrip = <M>(
-	h: Html.H<M>,
-	firing: Arr.NonEmptyReadonlyArray<FiringRule>,
-	summary: HeroSummary,
-	hasSmartAlerts: boolean,
-) => {
+const FRAME = "@container/status h-10 shrink-0 overflow-hidden rounded-md border px-4"
+
+const Label = <M>(h: Html.H<M>, text: string) =>
+	Typography(h, { size: "sm", weight: "medium", className: "shrink-0" }).children(text)
+/** Links give way first on a narrow line: what is wrong matters more than where to read on. */
+const WIDE_ONLY = "hidden @2xl/status:flex"
+
+const InboxLink = <M>(h: Html.H<M>, text: string, className?: string) =>
+	TextLink(h, {
+		href: alertsHref({}),
+		tone: "muted",
+		size: "xs",
+		className: cn("shrink-0", className),
+	}).children(`${text} →`)
+
+const Firing = <M>(h: Html.H<M>, firing: Arr.NonEmptyReadonlyArray<FiringRule>, hasSmartAlerts: boolean) => {
 	const worst = Arr.headNonEmpty(firing).severity
 	const named = Arr.take(firing, NAMED_RULES)
-	const rest = Num.subtract(firing.length, named.length)
-	const inbox = alertsHref({})
-	return Card(
-		h,
-		worst === "critical"
-			? "border-severity-error-a3 bg-severity-error-a1"
-			: "border-severity-warn-a3 bg-severity-warn-a1",
-	).children(
-		CardPanel(h, "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2").children(
-			HStack(h, { gap: "2", shrink: true, wrap: true, className: "min-w-0 gap-y-1" }).children(
-				StatusDot(h, { tone: dotToneOf(worst) }),
-				Typography(h, { size: "sm", weight: "medium", tone: textToneOf(worst) }).children(
-					"Firing now",
-				),
-				HStack(h, { gap: "4", shrink: true, wrap: true, className: "min-w-0 gap-y-1" }).children(
-					Arr.map(named, (rule) => RuleItem(h, rule, hasSmartAlerts)),
-					rest > 0
-						? TextLink(h, {
-								href: inbox,
-								tone: "muted",
-								size: "xs",
-								className: "shrink-0",
-							}).children(`+${rest} more`)
-						: null,
-				),
+	return [
+		StatusDot(h, { tone: dotToneOf(worst) }),
+		Typography(h, {
+			size: "sm",
+			weight: "medium",
+			tone: textToneOf(worst),
+			className: "shrink-0",
+		}).children("Firing now"),
+		HStack(h, { gap: "4", shrink: true, className: "min-w-0" }).children(
+			// A narrow line names the worst rule and counts the rest from it.
+			Arr.map(named, (rule, i) =>
+				RuleItem(h, rule, hasSmartAlerts, i === 0 ? undefined : "hidden @3xl/status:flex"),
 			),
-			HStack(h, { gap: "4", className: "ml-auto" }).children(
-				summary.anomalyCount > 0 ? AnomalyLink(h, summary.anomalyCount) : null,
-				TextLink(h, { href: inbox, tone: "muted", size: "xs", className: "shrink-0" }).children(
-					`${firingShare(summary)} →`,
-				),
-			),
+			firing.length > 1
+				? InboxLink(h, `+${Num.decrement(firing.length)} more`, "@3xl/status:hidden")
+				: null,
+			firing.length > named.length
+				? InboxLink(
+						h,
+						`+${Num.subtract(firing.length, named.length)} more`,
+						"hidden @3xl/status:inline-flex",
+					)
+				: null,
 		),
-	)
+	]
 }
 
+export type StatusLineInputs<M> = Readonly<{
+	/** `Failure`: the live sync failed or stalled. */
+	incidents: AsyncData.AsyncData<ReadonlyArray<HealthIncident>, "Unavailable">
+	rules: AsyncData.AsyncData<ReadonlyArray<string>, "Unavailable">
+	hasSmartAlerts: boolean
+	/** The page-level read that failed, said here so it moves nothing. */
+	failure: Readonly<{ failure: LoadFailure; title: string; onRetry: M }> | null
+}>
+
 /**
- * The alert strip, absent when all clear. Firing rules get a card toned by the worst of them; open
- * anomalies are a muted link beside it, or alone on a line when nothing fires.
+ * One line that is always there: checking, all clear, firing, or unable to tell. Firing rules tone it
+ * by the worst of them; open anomalies stay a muted link.
  */
-export const AlertFiringHero = <M>(
-	h: Html.H<M>,
-	summary: HeroSummary,
-	hasSmartAlerts = false,
-): ReadonlyArray<View.Content<M>> => {
-	if (Arr.isReadonlyArrayNonEmpty(summary.firing))
-		return [FiringStrip(h, summary.firing, summary, hasSmartAlerts)]
-	if (summary.anomalyCount > 0)
-		return [HStack(h, { justify: "end" }).children(AnomalyLink(h, summary.anomalyCount))]
-	return []
+export const StatusLine = <M>(h: Html.H<M>, inputs: StatusLineInputs<M>) => {
+	const { incidents, hasSmartAlerts, failure } = inputs
+	const isKnown = AsyncData.isSuccess(incidents)
+	const summary = heroSummaryOf(
+		isKnown ? incidents.data : [],
+		AsyncData.isSuccess(inputs.rules) ? inputs.rules.data : [],
+	)
+	const firing = summary.firing
+	const isFiring = Arr.isReadonlyArrayNonEmpty(firing)
+	const left: ReadonlyArray<View.Content<M>> = isFiring
+		? Firing(h, firing, hasSmartAlerts)
+		: isKnown
+			? [StatusDot(h, { tone: "ok" }), Label(h, "No alerts firing")]
+			: AsyncData.isFailure(incidents)
+				? [
+						StatusDot(h, { tone: "warn" }),
+						Label(h, "Couldn't load alert status"),
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							truncate: true,
+							className: "hidden @2xl/status:inline",
+						}).children("Firing alerts are not shown."),
+					]
+				: [
+						StatusDot(h, { tone: "neutral" }),
+						HStack(h, { className: "h-5" })
+							.key("checking")
+							.children(Skeleton(h, { className: "h-3 w-32" })),
+					]
+	const share = isFiring
+		? firingShare(summary)
+		: AsyncData.isSuccess(inputs.rules)
+			? `${summary.rulesEnabled} enabled ${pluralize(summary.rulesEnabled, "rule")}`
+			: "View alerts"
+	const tone = !isFiring
+		? "bg-card"
+		: Arr.headNonEmpty(firing).severity === "critical"
+			? "border-severity-error-a3 bg-severity-error-a1"
+			: "border-severity-warn-a3 bg-severity-warn-a1"
+	return HStack(h, { gap: "4", className: cn(FRAME, tone) }).children(
+		HStack(h, {
+			gap: "2",
+			shrink: true,
+			grow: true,
+			// Unless a rule fires, a phone gives the whole line to the failure.
+			className: cn("overflow-hidden", failure !== null && !isFiring && WIDE_ONLY),
+		})
+			.attrs({
+				role: "status",
+				"aria-label": "Alert status",
+				"aria-busy": AsyncData.isLoading(incidents) ? "true" : undefined,
+			})
+			.children(left),
+		failure !== null
+			? ErrorState(h, {
+					...failure,
+					variant: "quiet",
+					hasVisibleMessage: true,
+					// On a phone a firing rule outranks it; Reload in the header asks again.
+					className: cn("min-w-0", isFiring && WIDE_ONLY),
+				})
+			: HStack(h, { gap: "4", className: cn("shrink-0", isFiring && WIDE_ONLY) }).children(
+					summary.anomalyCount > 0 && !AsyncData.isLoading(inputs.rules)
+						? AnomalyLink(h, summary.anomalyCount)
+						: null,
+					// Waits for the rules it counts, so the link never changes under the pointer.
+					isKnown && !AsyncData.isLoading(inputs.rules)
+						? InboxLink(h, share, summary.anomalyCount > 0 ? WIDE_ONLY : undefined)
+						: null,
+				),
+	)
 }

@@ -11,7 +11,6 @@ import {
 	type LoadFailure,
 } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
-import { ErrorState } from "@maple/views/kit/ErrorState"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
@@ -77,14 +76,8 @@ import {
 	usageWindow,
 	windowOf,
 } from "./derive"
-import {
-	AlertsUnavailable,
-	healthData,
-	HealthList,
-	LiveAlerts,
-	type HealthInputs,
-	type SliceSearch,
-} from "./Health"
+import { HealthList, type HealthInputs, type SliceSearch } from "./Health"
+import { StatusLine } from "./Hero"
 import {
 	CompleteOverviewReloadSpin,
 	LoadOverviewChartRuntime,
@@ -97,8 +90,9 @@ import {
 	SendOverviewTestTrace,
 } from "./messages"
 import { agentHandoffLayers } from "../onboarding/quick-start/AgentHandoff"
-import { CARD_IDS, MetricsGrid, type MetricsData, THEME_TOKENS } from "./Metrics"
+import { CARD_IDS, MetricsGrid, type MetricsHandlers, THEME_TOKENS } from "./Metrics"
 import {
+	checklistStateOf,
 	exploreHref,
 	initSetup,
 	isMounted,
@@ -119,7 +113,7 @@ import { ReadInfraSource } from "../../queries/infra-overview"
 import { ListDeployments } from "../../queries/deployments"
 import { ListTopErrors } from "../../queries/analyst-home"
 import { GetAnalyticsSummary } from "../../queries/analytics"
-import { ExpireUndo, SaveLayout, TrackOverview, trackLayout, trackSuggestion } from "./messages"
+import { ExpireUndo, SaveLayout, SaveShown, TrackOverview, trackLayout, trackSuggestion } from "./messages"
 import {
 	activeSections,
 	editSections,
@@ -137,11 +131,13 @@ import {
 	idleDrag,
 	viewerKey,
 	homeOf,
+	steady,
 	wants,
 	sourceArgs,
 	windowArgs,
 	workspaceArgs,
 	isSettled,
+	isSuggestionSound,
 	viewedProps,
 	spendArgs,
 	reviewsArgs,
@@ -466,7 +462,7 @@ export type Queries = Parameters<Parameters<typeof OverviewDef.view>[0]>[0]["que
 
 /** The live incidents as health reads them; `Failure` once the sync failed or stalled. */
 const incidentsData = (
-	queries: Queries,
+	queries: Pick<Queries, "incidents">,
 ): AsyncData.AsyncData<ReadonlyArray<HealthIncident>, "Unavailable"> => {
 	const live = AsyncResult.isSuccess(queries.incidents) ? queries.incidents.value : null
 	if (live === null) return AsyncData.Loading()
@@ -484,7 +480,9 @@ const incidentsData = (
 }
 
 /** The enabled alert rules' ids; `Failure` once the sync failed or stalled (no banner). */
-const rulesData = (queries: Queries): AsyncData.AsyncData<ReadonlyArray<string>, "Unavailable"> => {
+const rulesData = (
+	queries: Pick<Queries, "rules">,
+): AsyncData.AsyncData<ReadonlyArray<string>, "Unavailable"> => {
 	const live = AsyncResult.isSuccess(queries.rules) ? queries.rules.value : null
 	if (live === null) return AsyncData.Loading()
 	if (live._tag === "Unavailable") return AsyncData.Failure({ error: "Unavailable" })
@@ -499,11 +497,17 @@ const rulesData = (queries: Queries): AsyncData.AsyncData<ReadonlyArray<string>,
 const setupDataOf = (queries: Queries, setup: SetupModel | null): SetupData => ({
 	keys: queries.setupKeys,
 	services: servicesData(queries.setupServices, setup?.found ?? null),
-	// A failed presence read says nothing, so the card falls back to waiting.
+	// Presence that cannot say reads as no traces, for the services to correct.
 	hasTraces: AsyncResult.isInitial(queries.presence)
 		? null
 		: presenceOf(asData(queries.presence), "traces").status === "present",
+	isPresenceUnknown: presenceOf(asData(queries.presence), "traces").status === "unknown",
 })
+/** While the setup card waits, what a next visit shows depends on it. */
+const isSetupWaiting = ({ model, queries }: Readonly<{ model: Model; queries: Queries }>) => {
+	const setup = setupOf(model, queries.quickStart)
+	return checklistStateOf(setup, setupDataOf(queries, setup)) === "Waiting"
+}
 
 /** A failed poll over services found before keeps them, as a failed refresh keeps its data. */
 const servicesData = (
@@ -516,7 +520,8 @@ const servicesData = (
 		: data
 }
 
-const healthInputsOf = (queries: Queries): HealthInputs => ({
+type HealthReads = Pick<Queries, "snapshot" | "anomalies" | "incidents" | "rules">
+const healthInputsOf = (queries: HealthReads): HealthInputs => ({
 	snapshot: asData(queries.snapshot),
 	anomalies: asData(queries.anomalies),
 	incidents: incidentsData(queries),
@@ -536,7 +541,7 @@ const quietPage = (
 	window: TimeWindow | undefined,
 	hasChecklist: boolean,
 ): Quiet | null => {
-	if (!home.ready || window === undefined) return null
+	if (!home.ready || !home.isRanked || window === undefined) return null
 	if (!Arr.every(home.order, (id) => TELEMETRY_CARDS.includes(id))) return null
 	const quiet = quietOf(
 		AsyncResult.isSuccess(presence) ? presence.value : null,
@@ -548,30 +553,20 @@ const quietPage = (
 const navigateTo = (search: Search) =>
 	Navigate.make({ url: hrefOf(AppRoute.Home({ search })), isReplace: false })
 
-type PageFailure = Readonly<{ failure: LoadFailure; title: string; onRetry: OverviewMessage }>
-
-/** The page-level reads that failed; one strip when both failed the same way. */
-const pageFailures = (queries: Queries, model: Model, hasFilters: boolean): ReadonlyArray<PageFailure> => {
+/** The page-level reads that failed. The status line names the first; its Try again asks them all. */
+const pageFailures = (
+	queries: Queries,
+	model: Model,
+	hasFilters: boolean,
+): ReadonlyArray<Readonly<{ failure: LoadFailure; title: string }>> => {
 	const facets = hasFilters ? Option.getOrUndefined(AsyncData.getError(asData(queries.facets))) : undefined
 	const current = setupOf(model, queries.quickStart)
 	const setup = current === null ? undefined : setupFailure(current, setupDataOf(queries, current))
-	// The strip stands for every quiet card under it, so its Try again retries all failed reads.
-	const stripRetry = OverviewMessage.ClickedRetryPage()
 	if (facets !== undefined && setup !== undefined && isSameFailure(facets, setup))
-		return [{ failure: facets, title: "Couldn't load the overview", onRetry: stripRetry }]
+		return [{ failure: facets, title: "Couldn't load the overview" }]
 	return [
-		...(facets === undefined
-			? []
-			: [{ failure: facets, title: "Couldn't load environments", onRetry: stripRetry }]),
-		...(setup === undefined
-			? []
-			: [
-					{
-						failure: setup,
-						title: "Couldn't check whether your app is sending data",
-						onRetry: OverviewMessage.TickedSetupPoll(),
-					},
-				]),
+		...(facets === undefined ? [] : [{ failure: facets, title: "Couldn't load environments" }]),
+		...(setup === undefined ? [] : [{ failure: setup, title: "Couldn't check for your app's data" }]),
 	]
 }
 
@@ -603,7 +598,7 @@ const HeaderActions = (
 	isReloading: boolean,
 	facetsState: FacetsState,
 	/** The page menu, kept in the controls' row so it never wraps to a line of its own. */
-	menu: ReturnType<typeof PageMenu> | null,
+	menu: ReturnType<typeof PageMenu>,
 ) => {
 	const search = searchOf(props)
 	const preset = defaultPreset(facetsState)
@@ -651,6 +646,80 @@ const stored = (home: HomeModel, key: string, layout: Layout, patch: Partial<Hom
 	...patch,
 })
 
+/** The status line, built again only when an alert read or the failure it names changes. */
+const PageStatus = (
+	h: H,
+	incidents: Queries["incidents"],
+	rules: Queries["rules"],
+	hasSmartAlerts: boolean,
+	failure: LoadFailure | undefined,
+	title: string,
+) =>
+	StatusLine(h, {
+		incidents: incidentsData({ incidents }),
+		rules: rulesData({ rules }),
+		hasSmartAlerts,
+		failure:
+			failure === undefined ? null : { failure, title, onRetry: OverviewMessage.ClickedRetryPage() },
+	})
+
+/** The Services card's body, built again only when a read or the slice it draws changes. */
+const ServicesBody = (
+	h: H,
+	sort: string,
+	rows: number,
+	snapshot: Queries["snapshot"],
+	anomalies: Queries["anomalies"],
+	incidents: Queries["incidents"],
+	rules: Queries["rules"],
+	series: Queries["series"],
+	signals: Queries["presence"],
+	startTime: string | undefined,
+	endTime: string | undefined,
+	timePreset: string,
+	environment: string | undefined,
+	nowMs: number,
+	timeZone: string,
+) => {
+	const presence = presenceOf(asData(signals), "traces")
+	return HealthList(h, {
+		inputs: healthInputsOf({ snapshot, anomalies, incidents, rules }),
+		trend: errorTrend(h, series),
+		slice: {
+			startTime,
+			endTime,
+			timePreset,
+			environments: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(environment), (name) => [name]),
+			),
+		},
+		nowMs,
+		emptyState: SignalEmptyState(h, {
+			signal: "traces",
+			noun: "services",
+			guideDocs: "services",
+			presence,
+			nowMs,
+			timeZone,
+			className: "py-8",
+		}),
+		isNeverReceived: presence.status === "absent",
+		sort,
+		rows,
+	})
+}
+
+const METRICS_HANDLERS: MetricsHandlers<OverviewMessage> = {
+	onRetry: (target) => OverviewMessage.ClickedRetry({ target }),
+	onChart: (chartId, message) => OverviewMessage.GotChartMessage({ chartId, message }),
+	onLinkedCursor: (message) =>
+		LinkedCursorMessage.match(message, {
+			CompletedMountLinkedCursor: () => OverviewMessage.CompletedMountLinkedCursor(),
+			SelectedChartRange: (range) => OverviewMessage.SelectedChartRange(range),
+		}),
+}
+const NO_COLORS = {}
+
 const NO_HINT: FacetsHint = { environment: null, preset: "24h", seen: false }
 
 export const OperatorOverviewNoDeps = OverviewDef.make({
@@ -696,7 +765,12 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const undoVersion = Num.increment($.model.home.undoVersion)
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
-					removed: { id, index: order.indexOf(id), previous: state.layout },
+					removed: {
+						id,
+						index: order.indexOf(id),
+						previous: state.layout,
+						shown: $.model.home.shown,
+					},
 					undoVersion,
 					announcement: `Removed ${title}`,
 				}),
@@ -738,6 +812,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
 					arrived: removed.id,
+					shown: removed.shown,
 					announcement:
 						removed.id === null ? "Restored your layout" : `Restored ${sections[removed.id][0]}`,
 				}),
@@ -793,15 +868,17 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				? $.model
 				: $.evolve({ home: { ...$.model.home, ...idleDrag } }),
 		RestoredDefaults: ($) => {
-			const { key, state, isArranged } = homeOf($)
+			const { key, state, isArranged, isWhole, suggested } = homeOf($)
 			// Over the suggested cards a reset would only drop an order kept for when access returns.
 			if (key === null || !isArranged) return $.model
 			const { dismissed, suggestions } = state.layout
 			const layout = { order: null, dismissed, suggestions }
 			const undoVersion = Num.increment($.model.home.undoVersion)
-			return $.evolve({
+			const reset = $.evolve({
 				home: stored($.model.home, key, layout, {
-					removed: { id: null, index: 0, previous: state.layout },
+					// Asked for, so this one time the ranking on screen is today's, once it is whole.
+					shown: isWhole ? suggested : [],
+					removed: { id: null, index: 0, previous: state.layout, shown: $.model.home.shown },
 					undoVersion,
 					announcement: "Back to the suggested layout",
 				}),
@@ -809,18 +886,21 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				.run(SaveLayout.make({ key, layout }))
 				.run(trackLayout({ action: "reset", card: "layout" }))
 				.run(ExpireUndo.make({ version: undoVersion }))
+			// No ranking is kept while the setup card waits, so the one from before the reset has to go.
+			return isSetupWaiting($) ? reset.run(SaveShown.make({ key, shown: [] })) : reset
 		},
 		RestoredSuggestions: ($) => {
-			const { key, state } = homeOf($)
-			if (key === null) return $.model
+			const { key, ready, state } = homeOf($)
+			if (key === null || !ready) return $.model
 			const layout = { ...state.layout, dismissed: [] }
 			return $.evolve({ home: stored($.model.home, key, layout, { snoozed: false }) })
 				.run(SaveLayout.make({ key, layout }))
 				.run(trackSuggestion({ action: "restored" }))
 		},
 		ToggledSuggestions: ($) => {
-			const { key, state } = homeOf($)
-			if (key === null) return $.model
+			const { key, ready, state } = homeOf($)
+			// The menu shows before the stored layout is read, and a write now would replace it.
+			if (key === null || !ready) return $.model
 			const layout = { ...state.layout, suggestions: !state.layout.suggestions }
 			return $.evolve({ home: stored($.model.home, key, layout, { preview: null }) })
 				.run(SaveLayout.make({ key, layout }))
@@ -902,6 +982,16 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 							props: viewedProps(homeOf($), $.props.context),
 						}),
 					),
+		RankedCards: ($) => {
+			const { key, order, state, suggested } = homeOf($)
+			if (key === null) return $.model
+			const isAutomatic = state.layout.order === null
+			const next =
+				isAutomatic && ($.model.home.shown ?? []).length === 0
+					? $.evolve({ home: { ...$.model.home, shown: order } })
+					: $
+			return isSetupWaiting($) ? next.model : next.run(SaveShown.make({ key, shown: suggested }))
+		},
 		ClickedReload: ($) => {
 			const refreshVersion = Num.increment($.model.refreshVersion)
 			const reloaded = $.evolve({
@@ -911,8 +1001,12 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			})
 				.run(RefreshOverview.make({}))
 				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
+			// A phone hides the failure's own Try again while a rule fires, so Reload covers it.
+			const asked = AsyncResult.isFailure($.queries.facets)
+				? reloaded.run(RetryOverviewReads.make({ reads: [], facets: true }))
+				: reloaded
 			// The shell owns which infrastructure sources exist; the reads above only cover their detail.
-			return $.props.context.infra === null ? reloaded : reloaded.run(RefreshInfraSurfaces.make({}))
+			return $.props.context.infra === null ? asked : asked.run(RefreshInfraSurfaces.make({}))
 		},
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
@@ -953,7 +1047,13 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const revived = $.evolve({
 				visit: Num.increment($.model.visit),
 				// A timer from before the page was parked must not match the next removal's Undo.
-				home: { ...initHome, undoVersion: $.model.home.undoVersion },
+				// A return is the next visit, so it opens on the ranking the last one ended with; one a
+				// failed probe left a card out of does not replace what was on screen.
+				home: {
+					...initHome,
+					undoVersion: $.model.home.undoVersion,
+					shown: isSuggestionSound($) ? homeOf($).suggested : $.model.home.shown,
+				},
 				refreshVersion: 0,
 				isReloading: false,
 				charts: initCharts(),
@@ -1060,6 +1160,15 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		const polls = setup !== null && isPolling(setup, setupDataOf($.queries, setup))
 		return [
 			onIslandEvents<OverviewMessage>({ revived: () => OverviewMessage.Revived() }),
+			// Infrastructure presence arrives as a prop, so no read's `onChange` says when it is in.
+			Subscription.make(
+				"ranked-cards",
+				// Once the setup card stops waiting, the same ranking counts anew: only then is it kept.
+				isSuggestionSound($)
+					? `${isSetupWaiting($) ? "waiting" : "settled"}:${Arr.join(homeOf($).suggested, ",")}`
+					: "",
+				(ranking) => (ranking === "" ? Stream.empty : Stream.succeed(OverviewMessage.RankedCards())),
+			),
 			// Waits for the first real service: every 15 s for five minutes, then every minute.
 			Subscription.make("setup-poll", polls, (isOn) =>
 				isOn
@@ -1088,26 +1197,34 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			environments,
 		}
 		const home = homeOf({ props, model, queries })
-		const hasFilters = home.order.includes("services") || home.order.includes("telemetry")
-		const menu = home.ready ? PageMenu(h, home) : null
+		// Assumed until the cards are known: most orders hold a filtered card, and the controls stay put.
+		const hasFilters =
+			!home.isRanked || home.order.includes("services") || home.order.includes("telemetry")
+		const menu = PageMenu(h, home)
 		const failures = pageFailures(queries, model, hasFilters)
+		const named = Arr.take(failures, 1)
 		const pageFailureKeys = Arr.join(
-			Arr.map(failures, ({ failure }) => failureKey(failure)),
+			// Only the one the status line names is explained there; a card says any other itself.
+			Arr.map(named, ({ failure }) => failureKey(failure)),
 			FAILURE_KEY_SEPARATOR,
 		)
 		const isExplained = (failure: LoadFailure) =>
-			Arr.some(failures, (page) => isSameFailure(page.failure, failure))
-		const health = healthInputsOf(queries)
+			Arr.some(named, (page) => isSameFailure(page.failure, failure))
 		const setup = setupOf(model, queries.quickStart)
-		const presence = asData(queries.presence)
-		const metrics: MetricsData = {
-			overviewSeries: asData(queries.series),
-			logSeries: asData(queries.logs),
-			refinement: asData(queries.refinement),
-			presence,
-		}
-		const checklist = setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup))
-		const quiet = quietPage(home, queries.presence, resolved?.window, checklist !== null)
+		const setupData = setupDataOf(queries, setup)
+		const checklistState = checklistStateOf(setup, setupData)
+		const isTelemetryOnly = Arr.every(home.order, (id) => TELEMETRY_CARDS.includes(id))
+		// The setup card and the quiet panel would push or replace the cards, so those wait on them.
+		// Only for the first look: a later poll or reload that fails again must not hide them.
+		const isFirstLook = model.refreshVersion === 0 && (setup?.pollWindow ?? null) === null
+		const isHeld =
+			home.key !== null &&
+			(!home.ready ||
+				(isFirstLook && checklistState === "Undecided") ||
+				(isTelemetryOnly && AsyncResult.isInitial(queries.presence)))
+		const isShown = home.key === null || (home.isRanked && !isHeld)
+		const checklist = isShown ? SetupChecklist(h, setup, setupData) : null
+		const quiet = isHeld ? null : quietPage(home, queries.presence, resolved?.window, checklist !== null)
 		const widerHref =
 			quiet?._tag === "Stopped" && reachesLastData(quiet.lastSeenMs, nowMs)
 				? hrefOf(
@@ -1121,15 +1238,6 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						}),
 					)
 				: null
-		const emptyState = SignalEmptyState(h, {
-			signal: "traces",
-			noun: "services",
-			guideDocs: "services",
-			presence: presenceOf(presence, "traces"),
-			nowMs,
-			timeZone,
-			className: "py-8",
-		})
 		return h.div
 			.class("contents")
 			.onMount(
@@ -1144,31 +1252,42 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						title: "Overview",
 						gap: "md",
 						scrollClassName: "pt-0",
-						// An empty window has nothing to filter and no sections to explain.
+						// An empty window has no sections to explain. The line and the controls stay, so nothing moves.
 						description:
-							quiet === null ? OverviewDescription(h, model.home, home, hasFilters) : undefined,
-						actions:
-							hasFilters && quiet === null
-								? HeaderActions(h, props, resolved, model.isReloading, facetsState, menu)
-								: HStack(h, { gap: "2" }).children(
-										RefreshButton(h, {
-											onRefresh: OverviewMessage.ClickedReload(),
-											isPending: model.isReloading,
-											label: "Reload",
-										}),
-										menu,
+							quiet === null
+								? OverviewDescription(h, model.home, home, hasFilters)
+								: h.span.class("grid *:col-start-1 *:row-start-1").children(
+										h.span.children(
+											quiet._tag === "Never"
+												? "This page fills in once telemetry arrives."
+												: "No telemetry in this window.",
+										),
+										// Unseen, it keeps the lines it took while the page loaded.
+										h.span
+											.attrs({ class: "invisible", inert: "" })
+											.children(OverviewDescription(h, model.home, home, hasFilters)),
 									),
+						actions: hasFilters
+							? HeaderActions(h, props, resolved, model.isReloading, facetsState, menu)
+							: HStack(h, { gap: "2" }).children(
+									RefreshButton(h, {
+										onRefresh: OverviewMessage.ClickedReload(),
+										isPending: model.isReloading,
+										label: "Reload",
+									}),
+									menu,
+								),
 					},
 					[
-						...LiveAlerts(h, health, props.context.hasSmartAlerts === true),
-						// The Services card says it itself, but only once it has rows to say it over.
-						home.order.includes("services") && AsyncData.hasData(healthData(health))
-							? null
-							: AlertsUnavailable(h, health),
-						checklist,
-						...Arr.map(failures, ({ failure, title, onRetry }) =>
-							ErrorState(h, { failure, title, variant: "row", onRetry }),
+						h.lazy(
+							PageStatus,
+							steady(queries.incidents),
+							steady(queries.rules),
+							props.context.hasSmartAlerts === true,
+							failures[0]?.failure,
+							failures[0]?.title ?? "",
 						),
+						checklist,
 						Explanation(h, model.home, home),
 						quiet !== null
 							? QuietPanel(h, quiet, { nowMs, timeZone }, widerHref)
@@ -1181,26 +1300,38 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 									nowMs,
 									slice,
 									spendArgs({ props, model, queries })?.startTime,
+									isHeld,
 									(sort, rows) =>
-										HealthList(h, {
-											inputs: health,
-											trend: errorTrend(h, queries),
-											slice,
-											nowMs,
-											emptyState,
-											isNeverReceived:
-												presenceOf(presence, "traces").status === "absent",
+										h.lazy(
+											ServicesBody,
 											sort,
 											rows,
-										}),
+											steady(queries.snapshot),
+											steady(queries.anomalies),
+											steady(queries.incidents),
+											steady(queries.rules),
+											steady(queries.series),
+											steady(queries.presence),
+											slice.startTime,
+											slice.endTime,
+											slice.timePreset,
+											environments?.[0],
+											nowMs,
+											timeZone,
+										),
 									() =>
 										h.div.children(
 											UsageCards(h, asData(queries.usage), isExplained),
 											MetricsGrid(h, {
-												data: metrics,
+												reads: {
+													overviewSeries: steady(queries.series),
+													logSeries: steady(queries.logs),
+													refinement: steady(queries.refinement),
+													presence: steady(queries.presence),
+												},
 												charts: model.charts,
 												context: {
-													colors: model.themeColors ?? {},
+													colors: model.themeColors ?? NO_COLORS,
 													isChartReady:
 														model.themeColors !== null &&
 														isChartRuntimeReady(model.chartRuntime),
@@ -1209,26 +1340,15 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 													useRefinement: environments === undefined,
 													pageFailureKeys,
 												},
-												handlers: {
-													onRetry: (target) =>
-														OverviewMessage.ClickedRetry({ target }),
-													onChart: (chartId, message) =>
-														OverviewMessage.GotChartMessage({ chartId, message }),
-													onLinkedCursor: (message) =>
-														LinkedCursorMessage.match(message, {
-															CompletedMountLinkedCursor: () =>
-																OverviewMessage.CompletedMountLinkedCursor(),
-															SelectedChartRange: (range) =>
-																OverviewMessage.SelectedChartRange(range),
-														}),
-												},
+												handlers: METRICS_HANDLERS,
 											}),
 										),
 								),
-						home.ready && home.isRanked && quiet === null
+						// Both lists shrink and grow with the probes, so they wait for the last of them.
+						isShown && home.ready && home.isProbed && quiet === null
 							? MoreCards(h, home, model.home.removed?.id ?? null)
 							: null,
-						home.ready && home.isRanked ? NotSetUp(h, home, props.context) : null,
+						isShown && home.ready && home.isProbed ? NotSetUp(h, home, props.context) : null,
 					],
 				),
 			)
@@ -1262,6 +1382,7 @@ export const OperatorOverview = OperatorOverviewNoDeps.pipe(
 		ListTopErrors.layer,
 		GetAnalyticsSummary.layer,
 		SaveLayout.layer,
+		SaveShown.layer,
 		TrackOverview.layer,
 		ReadOverviewEntry.layer,
 		ResolveOverviewClock.layer,

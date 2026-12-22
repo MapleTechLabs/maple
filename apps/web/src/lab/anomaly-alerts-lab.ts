@@ -4,7 +4,8 @@ import { UiSchema } from "effect/ui"
 import { Html as EffectHtml } from "effect/ui/html"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { AlertFiringHero, heroSummaryOf } from "../pages/overview/Hero"
+import * as AsyncData from "@maple/views/data/async-data"
+import { StatusLine } from "../pages/overview/Hero"
 
 // `/lab/anomaly-alerts`: the Overview's alert banner with open anomalies. The Inbox's Anomalies view is
 // `/lab/alerts-hub?item=inbox-anomalies|inbox-anomalies-resolved|inbox-anomalies-service|rules-anomaly`,
@@ -77,7 +78,12 @@ export const OverviewBanners = EffectHtml.component({
 			Arr.map(BANNER_CASES, ([caption, incidents]) =>
 				VStack(h, { gap: "2" }).children(
 					Typography(h, { size: "xs", tone: "muted" }).children(caption),
-					...AlertFiringHero(h, heroSummaryOf(incidents, BANNER_RULES)),
+					StatusLine(h, {
+						incidents: AsyncData.Success({ data: incidents }),
+						rules: AsyncData.Success({ data: BANNER_RULES }),
+						hasSmartAlerts: false,
+						failure: null,
+					}),
 				),
 			),
 		),

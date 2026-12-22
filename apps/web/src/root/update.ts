@@ -2,9 +2,11 @@
  * The native root's `update` (pure): the Foldkit root's `update.ts` for the session, the route, the
  * shell and toasts, with native pages' reports in place of `PageOutMessage`s.
  */
-import { Number as Num, Clock, Duration, Effect, Option, Schema } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Record as Rec, Schema } from "effect"
 import { fromString as urlFromString } from "@/route/url"
+import type { BillingCustomer } from "@maple/domain/http"
 import { getActivePlan } from "../kit/billing/plan-gating"
+import { rememberedCustomerOf } from "../kit/billing/remembered-billing"
 import { accessOf, customerOf, CustomerData, type CustomerSlot } from "../pages/onboarding/model/plan-gate"
 import { ClerkSnapshot } from "../platform/clerk"
 import { identityOf, isSameIdentity, type SessionIdentity } from "../platform/session-identity"
@@ -12,6 +14,7 @@ import { hrefOf, isPublicRoute, urlToAppRoute } from "../route"
 import { type IslandReport } from "../outbox"
 import {
 	checkSession,
+	forgetBilling,
 	identify,
 	preloadLazyRoute,
 	publishToPage,
@@ -19,6 +22,7 @@ import {
 	resetLastApiTrace,
 	restoreDashboardWidgets,
 	run,
+	saveBilling,
 	saveToken,
 	savePlanKnown,
 	waitForAuthSettle,
@@ -87,10 +91,12 @@ const signedOut = (model: RootModel, entries: ReadonlyArray<PageEntry>) =>
 			{
 				...model,
 				session: Session.SignedOut(),
-				shell:
-					model.shell.lastApiTrace === null ? model.shell : { ...model.shell, lastApiTrace: null },
+				shell: { ...model.shell, lastApiTrace: null, rememberedBilling: {} },
 			},
-			model.session._tag === "SignedOut" ? [] : [run("ClearLastApiTrace", resetLastApiTrace)],
+			// Billing is cleared again here: a read still out when sign-out began may have saved its answer.
+			model.session._tag === "SignedOut"
+				? []
+				: [run("ClearLastApiTrace", resetLastApiTrace), run("ClearRememberedBilling", forgetBilling)],
 		),
 		settle(entries),
 	)
@@ -122,6 +128,26 @@ const appliedClerkSnapshot = (
 	return isPublicRoute(model.route)
 		? signedOut(model, entries)
 		: stay(model, [run("WaitForAuthSettle", waitForAuthSettle)])
+}
+
+/** The banners' memory of the org, brought up to a fresh answer; an org with nothing to say has none. */
+const rememberedBilling = (
+	model: RootModel,
+	orgId: string,
+	customer: BillingCustomer,
+	readAtMs: number,
+): Step => {
+	const { shell } = model
+	if (model.session._tag !== "SignedIn") return stay(model)
+	const kept = rememberedCustomerOf(customer, readAtMs)
+	const next =
+		kept === null
+			? Rec.remove(shell.rememberedBilling, orgId)
+			: Rec.set(shell.rememberedBilling, orgId, { customer: kept, readAtMs })
+	// Written even when this tab holds none: another tab may have saved one since it opened.
+	return stay({ ...model, shell: { ...shell, rememberedBilling: next } }, [
+		run("SaveRememberedBilling", saveBilling(orgId, kept)),
+	])
 }
 
 /** A customer read for the current org settled: remember the access, then re-run the gates. */
@@ -385,13 +411,19 @@ export const update = (model: RootModel, message: RootMessage, entries: Readonly
 		case "ElapsedAuthSettle":
 			return model.session._tag === "Resolving" ? signedOut(model, entries) : stay(model)
 		case "SucceededLoadCustomer":
-			return settledCustomer(
-				model,
-				message.orgId,
-				CustomerData.Success({ data: message.customer }),
-				entries,
-				message.readAtMs,
-			)
+			return model.customer.orgId !== message.orgId
+				? stay(model)
+				: andThen(
+						rememberedBilling(model, message.orgId, message.customer, message.readAtMs),
+						(next) =>
+							settledCustomer(
+								next,
+								message.orgId,
+								CustomerData.Success({ data: message.customer }),
+								entries,
+								message.readAtMs,
+							),
+					)
 		case "FailedLoadCustomer":
 			// A failed re-read keeps the plan already read: it says nothing about the org.
 			return model.customer.orgId === message.orgId && accessOf(model.customer) === "app"

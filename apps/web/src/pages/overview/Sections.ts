@@ -16,7 +16,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Card } from "@maple/views/kit/Card"
 import { DragGrip } from "@maple/views/kit/DragGrip"
 import { Icon } from "@maple/views/kit/Icon"
-import { Skeleton, SkeletonBlock, SkeletonList } from "@maple/views/kit/Skeleton"
+import { Skeleton, SkeletonMeter } from "@maple/views/kit/Skeleton"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
 import { styleText } from "@maple/views/kit/style-text"
 import { AppRoute, hrefOf } from "../../route"
@@ -37,7 +37,7 @@ import { sourceHref, findingHref } from "../infra/overview/links"
 import { HealthBar } from "../infra/overview/SourcesTable"
 import { sourceStateOf } from "../infra/overview/derive"
 import { OverviewMessage as Msg } from "./messages"
-import { loaded, type Home, type HomeModel } from "./home"
+import { loaded, steady, type Home, type HomeModel } from "./home"
 import {
 	CardMenu,
 	QUIET,
@@ -53,6 +53,8 @@ import {
 	UndoSlot,
 } from "./Customize"
 import { servicesHref, type SliceSearch } from "./Health"
+import { RowsSkeleton, StatsSkeleton, TextSkeleton } from "./Skeletons"
+import { SOURCE_IDS } from "../infra/overview/sources"
 import type { Queries } from "./OperatorOverview"
 
 type H = Html.H<Msg>
@@ -64,14 +66,18 @@ const split = { wrap: true, justify: "between", gap: "2" } as const
 const note = (h: H, text: string) => Typography(h, { as: "p", size: "xs", tone: "muted" }).children(text)
 const link = (h: H, url: string, label: string) =>
 	TextLink(h, { href: url, size: "xs", tone: "primary" }).children(label, " →")
-const loading = (h: H) => SkeletonList(h, { rows: 3, rowClassName: "h-8", gap: "3" })
+const loading = (h: H) => RowsSkeleton(h, 4)
 const failed = (h: H, text = "Couldn't load this section.") =>
 	HStack(h, split).children(
 		note(h, text),
 		Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on("click", Msg.ClickedReload()),
 	)
-const answer = <A>(h: H, q: AsyncResult.AsyncResult<A, unknown>, body: (data: A) => Content): Content =>
-	AsyncResult.isSuccess(q) ? body(q.value) : AsyncResult.isFailure(q) ? failed(h) : loading(h)
+const answer = <A>(
+	h: H,
+	q: AsyncResult.AsyncResult<A, unknown>,
+	body: (data: A) => Content,
+	pending: (h: H) => Content = loading,
+): Content => (AsyncResult.isSuccess(q) ? body(q.value) : AsyncResult.isFailure(q) ? failed(h) : pending(h))
 const stats = (h: H, items: ReadonlyArray<readonly [string, string]>) =>
 	h.div
 		.class("grid grid-cols-3 divide-x")
@@ -100,7 +106,7 @@ const row = (
 		isSelected: false,
 		className: "flex min-w-0 items-center justify-between gap-2 py-2",
 	}).children(
-		h.div.class("min-w-0").children(
+		h.div.class("min-w-0 flex-1").children(
 			h.div
 				.attr("title", title)
 				.class("line-clamp-2 text-ui font-medium wrap-anywhere")
@@ -123,161 +129,237 @@ const list = (h: H, rows: readonly Content[], empty: string) =>
 	rows.length === 0 ? note(h, empty) : h.div.class("divide-y").children(rows)
 
 const colors = ["bg-chart-throughput", "bg-chart-p95", "bg-chart-p50", "bg-foreground-subtle"]
-const cost = (h: H, q: Queries, startTime: string | undefined, view: string) =>
-	answer(h, q.costSources, ({ sources }) => {
-		if (sources.length === 0) return note(h, "Connect a billing source in Cloud cost to see daily spend.")
-		if (!hasSynced(sources)) return note(h, "Waiting for the first billing sync.")
-		return answer(h, q.totals, ({ value: totals }) => {
-			const { currency, days, estimatedDays } = totals
-			if (!currency) return note(h, "No billed spend in this period.")
-			const comparison =
-				startTime !== undefined && previousPeriodOf(sources, { startTime }, days, {}) === "synced"
-			return h.div.class("space-y-3").children(
-				HStack(h, { wrap: true, align: "baseline", gap: "2" }).children(
-					h.strong
-						.class("text-xl font-medium tracking-tight tabular-nums")
-						.children(formatMoney(totals.cost, currency)),
-					note(
-						h,
-						Arr.join(
-							Arr.filter(
-								[
-									currency,
-									estimatedDays > 0 ? countLabel(estimatedDays, "estimated day") : "",
-									totals.currencies.length > 1 ? "Other currencies excluded" : "",
-								],
-								Boolean,
+/** The daily chart, its axis and its legend, or the provider bars, before the spend answers. */
+const spendLoading = (h: H) =>
+	h.div
+		.attrs({ "aria-busy": "true", class: "space-y-2" })
+		.children(Skeleton(h, { className: "h-20" }), TextSkeleton(h, "w-full"), TextSkeleton(h, "w-3/4"))
+const costLoading = (h: H) =>
+	h.div
+		.class("space-y-3")
+		.children(
+			HStack(h, { className: "h-7" }).children(Skeleton(h, { className: "h-5 w-28" })),
+			spendLoading(h),
+		)
+const cost = (
+	h: H,
+	view: string,
+	costSources: Queries["costSources"],
+	costTotals: Queries["totals"],
+	spend: Queries["spend"],
+	startTime: string | undefined,
+) =>
+	answer(
+		h,
+		costSources,
+		({ sources }) => {
+			if (sources.length === 0)
+				return note(h, "Connect a billing source in Cloud cost to see daily spend.")
+			if (!hasSynced(sources)) return note(h, "Waiting for the first billing sync.")
+			return answer(
+				h,
+				costTotals,
+				({ value: totals }) => {
+					const { currency, days, estimatedDays } = totals
+					if (!currency) return note(h, "No billed spend in this period.")
+					const comparison =
+						startTime !== undefined &&
+						previousPeriodOf(sources, { startTime }, days, {}) === "synced"
+					return h.div.class("space-y-3").children(
+						HStack(h, { wrap: true, align: "baseline", gap: "2" }).children(
+							h.strong
+								.class("text-xl font-medium tracking-tight tabular-nums")
+								.children(formatMoney(totals.cost, currency)),
+							note(
+								h,
+								Arr.join(
+									Arr.filter(
+										[
+											currency,
+											estimatedDays > 0
+												? countLabel(estimatedDays, "estimated day")
+												: "",
+											totals.currencies.length > 1 ? "Other currencies excluded" : "",
+										],
+										Boolean,
+									),
+									" · ",
+								),
 							),
-							" · ",
 						),
-					),
-				),
-				answer(h, q.spend, ({ value: series }) => {
-					if (
-						series.currency !== currency ||
-						series.days.length === 0 ||
-						series.series.length === 0
-					)
-						return note(h, "Daily breakdown unavailable.")
-					const labels = seriesLabels("provider", series.series)
-					if (view === "provider") {
-						const spent = Num.sumAll(Arr.map(series.series, (s) => Num.max(0, s.total)))
-						const providers = Arr.map(series.series, (s, i) => ({
-							label: labels[i] ?? s.key,
-							total: s.total,
-							color: colors[i] ?? "bg-muted",
-							share: ratio(Num.max(0, s.total), spent),
-						})).sort(Order.mapInput(Order.flip(Num.Order), (provider) => provider.total))
-						return h.div.class("space-y-3").children(
-							Arr.map(providers, (provider) =>
-								h.div
-									.key(provider.label)
-									.class("space-y-1")
-									.children(
-										HStack(h, split).children(
-											h.span.class("text-ui font-medium").children(provider.label),
-											h.span
-												.class(muted)
+						answer(
+							h,
+							spend,
+							({ value: series }) => {
+								if (
+									series.currency !== currency ||
+									series.days.length === 0 ||
+									series.series.length === 0
+								)
+									return note(h, "Daily breakdown unavailable.")
+								const labels = seriesLabels("provider", series.series)
+								if (view === "provider") {
+									const spent = Num.sumAll(
+										Arr.map(series.series, (s) => Num.max(0, s.total)),
+									)
+									const providers = Arr.map(series.series, (s, i) => ({
+										label: labels[i] ?? s.key,
+										total: s.total,
+										color: colors[i] ?? "bg-muted",
+										share: ratio(Num.max(0, s.total), spent),
+									})).sort(
+										Order.mapInput(Order.flip(Num.Order), (provider) => provider.total),
+									)
+									return h.div.class("space-y-3").children(
+										Arr.map(providers, (provider) =>
+											h.div
+												.key(provider.label)
+												.class("space-y-1")
 												.children(
-													formatMoney(provider.total, currency),
-													" · ",
-													formatPercent(provider.share),
+													HStack(h, split).children(
+														h.span
+															.class("text-ui font-medium")
+															.children(provider.label),
+														h.span
+															.class(muted)
+															.children(
+																formatMoney(provider.total, currency),
+																" · ",
+																formatPercent(provider.share),
+															),
+													),
+													h.div
+														.class("h-1.5 overflow-hidden rounded-full bg-muted")
+														.children(
+															h.div.attrs({
+																class: cn(
+																	"h-full rounded-full",
+																	provider.color,
+																),
+																style: styleText({
+																	width: `${Num.multiply(100, provider.share)}%`,
+																}),
+															}),
+														),
 												),
 										),
-										h.div.class("h-1.5 overflow-hidden rounded-full bg-muted").children(
-											h.div.attrs({
-												class: cn("h-full rounded-full", provider.color),
-												style: styleText({
-													width: `${Num.multiply(100, provider.share)}%`,
-												}),
-											}),
-										),
-									),
-							),
-						)
-					}
-					const sums = Arr.map(series.days, (_, i) =>
-						Num.sumAll(Arr.map(series.series, (s) => s.points[i] ?? 0)),
-					)
-					const peak = Arr.reduce(sums, 0, Num.max)
-					const credits = Arr.some(series.series, (s) => Arr.some(s.points, (v) => v < 0))
-					return h.div.class("space-y-2").children(
-						credits
-							? note(h, "Daily chart omitted because the period includes credits.")
-							: HStack(h, { align: "end", gap: "1", className: "h-20 border-b" })
-									.attrs({ role: "img", "aria-label": "Daily cloud cost by provider" })
-									.children(
-										Arr.map(series.days, (day, i) =>
-											h.div
-												.key(day)
+									)
+								}
+								const sums = Arr.map(series.days, (_, i) =>
+									Num.sumAll(Arr.map(series.series, (s) => s.points[i] ?? 0)),
+								)
+								const peak = Arr.reduce(sums, 0, Num.max)
+								const credits = Arr.some(series.series, (s) =>
+									Arr.some(s.points, (v) => v < 0),
+								)
+								return h.div.class("space-y-2").children(
+									credits
+										? note(h, "Daily chart omitted because the period includes credits.")
+										: HStack(h, { align: "end", gap: "1", className: "h-20 border-b" })
 												.attrs({
-													class: cn(
-														"flex h-full flex-1 flex-col-reverse overflow-hidden rounded-t-xs",
-														series.estimatedFrom !== null &&
-															day >= series.estimatedFrom &&
-															"opacity-60",
-													),
-													title: `${formatDay(day)} · ${formatMoney(sums[i] ?? 0, currency)}`,
+													role: "img",
+													"aria-label": "Daily cloud cost by provider",
 												})
 												.children(
-													Arr.map(series.series, (s, j) =>
-														h.div.key(String(j)).attrs({
-															class: colors[j] ?? "bg-muted",
-															style: styleText({
-																height:
-																	peak === 0
-																		? "0%"
-																		: `${ratio(Num.multiply(100, s.points[i] ?? 0), peak)}%`,
-															}),
-														}),
+													Arr.map(series.days, (day, i) =>
+														h.div
+															.key(day)
+															.attrs({
+																class: cn(
+																	"flex h-full flex-1 flex-col-reverse overflow-hidden rounded-t-xs",
+																	series.estimatedFrom !== null &&
+																		day >= series.estimatedFrom &&
+																		"opacity-60",
+																),
+																title: `${formatDay(day)} · ${formatMoney(sums[i] ?? 0, currency)}`,
+															})
+															.children(
+																Arr.map(series.series, (s, j) =>
+																	h.div.key(String(j)).attrs({
+																		class: colors[j] ?? "bg-muted",
+																		style: styleText({
+																			height:
+																				peak === 0
+																					? "0%"
+																					: `${ratio(Num.multiply(100, s.points[i] ?? 0), peak)}%`,
+																		}),
+																	}),
+																),
+															),
 													),
+												),
+									HStack(h, { ...split, className: muted }).children(
+										h.span.children(formatDay(series.days[0] ?? "")),
+										h.span.children(formatDay(series.days.at(-1) ?? "")),
+									),
+									HStack(h, {
+										wrap: true,
+										className: "gap-x-4 gap-y-1 text-xs tabular-nums",
+									}).children(
+										Arr.map(series.series, (s, i) =>
+											HStack(h, { as: "span", align: "center", gap: "1.5" })
+												.key(String(i))
+												.children(
+													h.span.class(cn("size-2 rounded-xs", colors[i])),
+													labels[i] ?? s.key,
+													" ",
+													formatMoney(s.total, currency),
 												),
 										),
 									),
-						HStack(h, { ...split, className: muted }).children(
-							h.span.children(formatDay(series.days[0] ?? "")),
-							h.span.children(formatDay(series.days.at(-1) ?? "")),
+								)
+							},
+							spendLoading,
 						),
-						HStack(h, { wrap: true, className: "gap-x-4 gap-y-1 text-xs tabular-nums" }).children(
-							Arr.map(series.series, (s, i) =>
-								HStack(h, { as: "span", align: "center", gap: "1.5" })
-									.key(String(i))
-									.children(
-										h.span.class(cn("size-2 rounded-xs", colors[i])),
-										labels[i] ?? s.key,
-										" ",
-										formatMoney(s.total, currency),
-									),
-							),
-						),
+						// Under the chart, so it waits for the chart's height.
+						// Amounts in another currency are left out of both periods, so their difference says nothing.
+						AsyncResult.isInitial(spend)
+							? null
+							: totals.currencies.length > 1
+								? note(
+										h,
+										"Previous period not compared: spend was billed in more than one currency.",
+									)
+								: comparison
+									? note(
+											h,
+											`${formatMoneyChange(Num.subtract(totals.cost, totals.previousCost), currency)} vs previous ${countLabel(days, "day")}`,
+										)
+									: note(
+											h,
+											"Previous period unavailable until billing history is complete.",
+										),
 					)
-				}),
-				// Amounts in another currency are left out of both periods, so their difference says nothing.
-				totals.currencies.length > 1
-					? note(h, "Previous period not compared: spend was billed in more than one currency.")
-					: comparison
-						? note(
-								h,
-								`${formatMoneyChange(Num.subtract(totals.cost, totals.previousCost), currency)} vs previous ${countLabel(days, "day")}`,
-							)
-						: note(h, "Previous period unavailable until billing history is complete."),
+				},
+				costLoading,
 			)
-		})
-	})
+		},
+		costLoading,
+	)
 
-const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: string) => {
-	if (home.infra === null) return loading(h)
-	const probe = context.infra
+const infra = (
+	h: H,
+	view: string,
+	sources: Home["infra"],
+	probe: NativePageContext["infra"],
+	// One per `SOURCE_IDS`, in its order.
+	...reads: ReadonlyArray<Queries[(typeof SOURCE_IDS)[number]]>
+) => {
+	if (sources === null) return loading(h)
 	// A lookup or a refresh failed, so the answer that stands is not the whole one.
 	const isPartial = probe !== null && probe.presence !== null && !probe.isConfirmed
 	const partial = isPartial ? note(h, "Couldn't check every infrastructure source.") : null
-	if (home.infra.length === 0) {
+	if (sources.length === 0) {
 		if (probe?.isPresenceFailed) return note(h, "Couldn't check infrastructure sources.")
 		// An empty list remembered from the last visit is not an answer about now.
 		if (probe !== null && probe.presence === null) return loading(h)
 		return partial ?? note(h, "No infrastructure sources reported in the last hour.")
 	}
-	const rows = Arr.map(home.infra, (id) => ({ id, state: sourceStateOf(q[id]) }))
+	const rows = Arr.flatMap(SOURCE_IDS, (id, i) => {
+		const read = reads[i]
+		return read !== undefined && sources.includes(id) ? [{ id, state: sourceStateOf(read) }] : []
+	})
+	const isChecking = Arr.some(rows, ({ state }) => state.status === "loading")
 	const time = { timePreset: "1h" }
 	const findings = Arr.flatMap(rows, ({ state }) =>
 		state.status === "ready" ? state.summary.findings : [],
@@ -297,7 +379,7 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: s
 	if (view === "findings") {
 		const unchecked = Arr.filter(rows, ({ state }) => state.status === "error")
 		// "No findings" only holds for the sources that answered.
-		const empty = Arr.some(rows, ({ state }) => state.status === "loading")
+		const empty = isChecking
 			? loading(h)
 			: unchecked.length === 0
 				? note(
@@ -308,7 +390,8 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: s
 					)
 				: null
 		return h.div.class("space-y-3").children(
-			ranked.length > 0
+			// Findings rank across sources, so they wait for the last one instead of reshuffling.
+			ranked.length > 0 && !isChecking
 				? h.div.class("divide-y").children(Arr.map(ranked.slice(0, 5), finding))
 				: empty,
 			unchecked.length === 0
@@ -344,56 +427,86 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: s
 					),
 					state.status === "ready" && state.summary.segments.length > 0
 						? HealthBar(h, state.summary.segments)
-						: null,
+						: state.status === "loading"
+							? h.div
+									.class("space-y-1.5")
+									.children(SkeletonMeter(h), h.div.class("h-[0.9375rem]"))
+							: null,
 				),
 		),
-		worst.length > 0 ? h.div.class("divide-y border-t").children(Arr.map(worst, finding)) : null,
+		worst.length > 0 && !isChecking
+			? h.div.class("divide-y border-t").children(Arr.map(worst, finding))
+			: null,
 		partial,
 	)
 }
 
-const review = (h: H, q: Queries, time: Time, canConfigure: boolean) => {
-	if (AsyncResult.isFailure(q.github)) return failed(h)
-	const status = loaded(q.github)
-	if (!status) return loading(h)
+const REVIEW_STATS = ["PRs reviewed", "Reviews", "Issues fixed"]
+const REVIEW_ROWS = 3
+const reviewLoading = (h: H) =>
+	h.div.class("space-y-2").children(StatsSkeleton(h, REVIEW_STATS), RowsSkeleton(h, REVIEW_ROWS))
+const review = (
+	h: H,
+	github: Queries["github"],
+	reviewStats: Queries["reviewStats"],
+	reviewList: Queries["reviews"],
+	nowMs: number,
+	timeZone: string,
+	canConfigure: boolean,
+) => {
+	const time = { nowMs, timeZone }
+	if (AsyncResult.isFailure(github)) return failed(h)
+	const status = loaded(github)
+	if (!status) return reviewLoading(h)
 	if (!status.connected || !Arr.some(status.repositories, (r) => r.prReviewEnabled))
 		return canConfigure
 			? link(h, hrefOf(AppRoute.CodeReviewSettings()), "Set up GitHub reviews")
 			: note(h, "GitHub reviews are not enabled for this workspace.")
-	const current = loaded(q.reviewStats)?.current
+	const current = loaded(reviewStats)?.current
 	return h.div.class("space-y-2").children(
-		answer(h, q.reviewStats, ({ current: c }) =>
-			stats(h, [
-				["PRs reviewed", formatNumber(c.pullRequests)],
-				["Reviews", formatNumber(c.reviews)],
-				["Issues fixed", `${c.resolvedFindings}/${c.findings}`],
-			]),
+		answer(
+			h,
+			reviewStats,
+			({ current: c }) =>
+				stats(h, [
+					["PRs reviewed", formatNumber(c.pullRequests)],
+					["Reviews", formatNumber(c.reviews)],
+					["Issues fixed", `${c.resolvedFindings}/${c.findings}`],
+				]),
+			(h) => StatsSkeleton(h, REVIEW_STATS),
 		),
-		answer(h, q.reviews, ({ reviews }) =>
-			list(
-				h,
-				Arr.map(reviews, (r) => {
-					const outcome = outcomeOf(r)
-					return row(
-						h,
-						hrefOf(
-							AppRoute.CodeReviewPullRequests({ search: { review: r.id, timePreset: "30d" } }),
-						),
-						r.title ?? "Untitled pull request",
-						`${r.repositoryFullName} #${r.number}${r.authorLogin ? " · " + r.authorLogin : ""}`,
-						r.criticalFindings > 0 ? `${r.criticalFindings} critical` : outcome.label,
-						MutedRelativeTime(h, {
-							...time,
-							value: r.finishedAt ?? r.createdAt,
-							variant: "short",
-						}),
-						r.criticalFindings > 0 ? TONE_TEXT.crit : outcome.tone,
-					)
-				}),
-				"No pull requests reviewed in the last 30 days.",
-			),
+		answer(
+			h,
+			reviewList,
+			({ reviews }) =>
+				list(
+					h,
+					Arr.map(reviews, (r) => {
+						const outcome = outcomeOf(r)
+						return row(
+							h,
+							hrefOf(
+								AppRoute.CodeReviewPullRequests({
+									search: { review: r.id, timePreset: "30d" },
+								}),
+							),
+							r.title ?? "Untitled pull request",
+							`${r.repositoryFullName} #${r.number}${r.authorLogin ? " · " + r.authorLogin : ""}`,
+							r.criticalFindings > 0 ? `${r.criticalFindings} critical` : outcome.label,
+							MutedRelativeTime(h, {
+								...time,
+								value: r.finishedAt ?? r.createdAt,
+								variant: "short",
+							}),
+							r.criticalFindings > 0 ? TONE_TEXT.crit : outcome.tone,
+						)
+					}),
+					"No pull requests reviewed in the last 30 days.",
+				),
+			(h) => RowsSkeleton(h, REVIEW_ROWS),
 		),
-		current
+		// Under the rows, whose titles may wrap, so it waits for them.
+		current && !AsyncResult.isInitial(reviewList)
 			? note(
 					h,
 					`Avg push to review ${formatSpan(current.avgReviewSeconds)} · ${countLabel(current.mergedPullRequests, "PR")} merged`,
@@ -401,99 +514,108 @@ const review = (h: H, q: Queries, time: Time, canConfigure: boolean) => {
 			: null,
 	)
 }
-type Time = { nowMs: number; timeZone: string }
-const more = (h: H, key: "web" | "agents" | "deployments" | "errors", q: Queries, time: Time) => {
-	switch (key) {
-		case "web":
-			return answer(h, q.web, (s) =>
-				s.sessions === 0
-					? note(h, "No web sessions in the last 24 hours.")
-					: h.div.class("space-y-4").children(
-							stats(h, [
-								["Visitors", formatNumber(s.visitors)],
-								["Sessions", formatNumber(s.sessions)],
-								["Bounce rate", s.bounceRate === null ? "–" : formatPercent(s.bounceRate)],
-							]),
-							note(
-								h,
-								`${formatNumber(s.newSessions)} new sessions · ${Num.round(ratio(s.avgDurationMs, 1000), 0)}s average duration`,
-							),
-							// Visitors and bounce rate only count the sessions that identify a browser.
-							s.coverage < 0.98
-								? note(
-										h,
-										`Visitors and bounce rate cover ${formatPercent(s.coverage)} of sessions.`,
-									)
-								: null,
-						),
-			)
-		case "agents":
-			return answer(h, q.agents, (rows) =>
-				list(
-					h,
-					Arr.map(rows, (r) =>
-						row(
+const web = (h: H, summary: Queries["web"]) =>
+	answer(
+		h,
+		summary,
+		(s) =>
+			s.sessions === 0
+				? note(h, "No web sessions in the last 24 hours.")
+				: h.div.class("space-y-4").children(
+						stats(h, [
+							["Visitors", formatNumber(s.visitors)],
+							["Sessions", formatNumber(s.sessions)],
+							["Bounce rate", s.bounceRate === null ? "–" : formatPercent(s.bounceRate)],
+						]),
+						note(
 							h,
-							hrefOf(
-								AppRoute.AgentSession({
-									sessionId: r.sessionId,
-									search: sessionLinkWindow(r),
-								}),
-							),
-							r.firstAgentName || r.sessionId,
-							`${formatNumber(r.totalTokens)} tokens · ${countLabel(r.toolErrorCount, "tool error")}`,
-							r.cost > 0 ? formatMoney(r.cost, "USD") : "–",
-							MutedRelativeTime(h, { ...time, value: r.startTime, variant: "short" }),
+							`${formatNumber(s.newSessions)} new sessions · ${Num.round(ratio(s.avgDurationMs, 1000), 0)}s average duration`,
 						),
+						// Visitors and bounce rate only count the sessions that identify a browser.
+						s.coverage < 0.98
+							? note(
+									h,
+									`Visitors and bounce rate cover ${formatPercent(s.coverage)} of sessions.`,
+								)
+							: null,
 					),
-					"No agent sessions in the last 24 hours.",
-				),
-			)
-		case "errors":
-			return answer(h, q.errors, (rows) =>
-				list(
-					h,
-					Arr.map(rows.slice(0, 4), (r) =>
-						row(
-							h,
-							hrefOf(AppRoute.ErrorIssue({ issueId: r.id, search: { timePreset: "24h" } })),
-							r.title,
-							r.serviceName,
-							countLabel(r.count, "event"),
-							MutedRelativeTime(h, { ...time, value: r.lastSeenAt, variant: "short" }),
-						),
-					),
-					"No open error groups in the last 24 hours.",
-				),
-			)
-		case "deployments":
-			return answer(h, q.deployments, (rows) =>
-				list(
-					h,
-					Arr.map(rows.slice(0, 4), (d) =>
-						row(
-							h,
-							hrefOf(AppRoute.Deployments({ search: { id: d.id } })),
-							Arr.join(d.services, ", ") || d.stack,
-							`${d.environment ?? d.stage} · ${d.release ?? d.stack}`,
-							d.outcome,
-							MutedRelativeTime(h, { ...time, value: d.finished_at, variant: "short" }),
-						),
-					),
-					"No deployments recorded.",
-				),
-			)
-	}
-}
+		(h) =>
+			h.div
+				.class("space-y-4")
+				.children(StatsSkeleton(h, ["Visitors", "Sessions", "Bounce rate"]), TextSkeleton(h, "w-56")),
+	)
 
-export const errorTrend = (h: H, q: Queries) => {
-	const points = Arr.filter(loaded(q.series) ?? [], (p) => !p.partial)
-	if (points.length === 0) return null
+const agents = (h: H, sessions: Queries["agents"], nowMs: number, timeZone: string) =>
+	answer(h, sessions, (rows) =>
+		list(
+			h,
+			Arr.map(rows, (r) =>
+				row(
+					h,
+					hrefOf(AppRoute.AgentSession({ sessionId: r.sessionId, search: sessionLinkWindow(r) })),
+					r.firstAgentName || r.sessionId,
+					`${formatNumber(r.totalTokens)} tokens · ${countLabel(r.toolErrorCount, "tool error")}`,
+					r.cost > 0 ? formatMoney(r.cost, "USD") : "–",
+					MutedRelativeTime(h, { nowMs, timeZone, value: r.startTime, variant: "short" }),
+				),
+			),
+			"No agent sessions in the last 24 hours.",
+		),
+	)
+
+const errors = (h: H, groups: Queries["errors"], nowMs: number, timeZone: string) =>
+	answer(h, groups, (rows) =>
+		list(
+			h,
+			Arr.map(rows.slice(0, 4), (r) =>
+				row(
+					h,
+					hrefOf(AppRoute.ErrorIssue({ issueId: r.id, search: { timePreset: "24h" } })),
+					r.title,
+					r.serviceName,
+					countLabel(r.count, "event"),
+					MutedRelativeTime(h, { nowMs, timeZone, value: r.lastSeenAt, variant: "short" }),
+				),
+			),
+			"No open error groups in the last 24 hours.",
+		),
+	)
+
+const deployments = (h: H, latest: Queries["deployments"], nowMs: number, timeZone: string) =>
+	answer(h, latest, (rows) =>
+		list(
+			h,
+			Arr.map(rows.slice(0, 4), (d) =>
+				row(
+					h,
+					hrefOf(AppRoute.Deployments({ search: { id: d.id } })),
+					Arr.join(d.services, ", ") || d.stack,
+					`${d.environment ?? d.stage} · ${d.release ?? d.stack}`,
+					d.outcome,
+					MutedRelativeTime(h, { nowMs, timeZone, value: d.finished_at, variant: "short" }),
+				),
+			),
+			"No deployments recorded.",
+		),
+	)
+
+/** The Services card's error rate: one block of the same height with a trend, without one and loading. */
+export const errorTrend = (h: H, series: Queries["series"]) => {
+	const points = Arr.filter(loaded(series) ?? [], (p) => !p.partial)
 	const last = points.at(-1)
-	return h.div.class("space-y-1").children(
+	const frame = h.div.class("h-[4.25rem] space-y-1")
+	if (last === undefined)
+		return frame.children(
+			HStack(h, { ...split, className: muted }).children(
+				h.span.children("Error rate"),
+				AsyncResult.isInitial(series) ? null : h.span.children("No trend in this window"),
+			),
+			AsyncResult.isInitial(series) ? Skeleton(h, { className: "h-12" }) : null,
+		)
+	return frame.children(
 		HStack(h, { ...split, className: muted }).children(
 			h.span.children("Error rate"),
-			last ? h.span.children(`${formatErrorRate(last.errorRate)} latest complete interval`) : null,
+			h.span.children(`${formatErrorRate(last.errorRate)} latest complete interval`),
 		),
 		Sparkline(h, {
 			chartId: "overview-errors",
@@ -631,7 +753,7 @@ const preview = (h: H, idea: Idea, q: Queries, model: HomeModel, slice: SliceSea
 		)
 }
 const suggestion = (h: H, idea: Idea, isReturned: boolean) => {
-	const open = TextLinkButton(h, { size: "xs", tone: "primary", className: "py-1" })
+	const open = TextLinkButton(h, { size: "xs", tone: "primary", className: "shrink-0 py-1" })
 		.children(ideas[idea][2], " →")
 		.on("click", Msg.PreviewedIdea({ idea }))
 	return (
@@ -639,14 +761,17 @@ const suggestion = (h: H, idea: Idea, isReturned: boolean) => {
 			align: "center",
 			justify: "between",
 			gap: "2",
-			className: "mt-auto border-t pt-2",
+			className: "shrink-0 border-t pt-2",
 		})
 			// Dismissed while focused, it hands the focus to its card's menu.
 			.onMount(HandFocus({ to: `${sections[ideas[idea][0]][0]} options` }))
 			.children(
 				// Closing the preview brings the focus back to the link that opened it.
-				h.div.children(note(h, ideas[idea][1]), isReturned ? open.onMount(TakeFocus({})) : open),
-				Button(h, { variant: "ghost", size: "sm", className: "size-8 p-0" }, [
+				HStack(h, { gap: "2", shrink: true, className: "min-w-0" }).children(
+					Typography(h, { size: "xs", tone: "muted", truncate: true }).children(ideas[idea][1]),
+					isReturned ? open.onMount(TakeFocus({})) : open,
+				),
+				Button(h, { variant: "ghost", size: "sm", className: "size-7 shrink-0 p-0" }, [
 					Icon(h, "XmarkIcon", { size: 14 }),
 				])
 					.attr("aria-label", "Dismiss suggestion")
@@ -671,21 +796,32 @@ const spanClass = (mid: number, wide: number) =>
 					: "@5xl/page:col-span-12",
 	)
 
-/** Two cards over the telemetry row, the suggested layout's usual shape, while the order is unknown. */
+/**
+ * Each card's least height, sized to its own rows. The body fills the frame and scrolls past it, so
+ * a card is as tall while it loads as with its answer, whatever the answer holds.
+ */
+const FRAME = {
+	services: "min-h-[26rem]",
+	cost: "min-h-[22rem]",
+	infra: "min-h-[24rem]",
+	reviews: "min-h-[22rem]",
+	errors: "min-h-[17rem]",
+	agents: "min-h-[17rem]",
+	deployments: "min-h-[17rem]",
+	web: "min-h-[13rem]",
+} as const satisfies Record<Exclude<SectionId, "telemetry">, string>
+
+/** Four cards, the suggested layout's usual shape, while the order is unknown. */
 const placeholder = (h: H) =>
 	h.div
 		.attr("aria-busy", "true")
 		.class("grid min-w-0 grid-cols-12 gap-3")
 		.children(
-			Arr.map(["a", "b"], (key) =>
-				Card(h, "col-span-12 min-w-0 gap-3 p-4 @3xl/page:col-span-6")
+			Arr.map(["a", "b", "c", "d"], (key) =>
+				Card(h, cn("col-span-12 min-w-0 gap-3 p-4 @3xl/page:col-span-6", FRAME.infra))
 					.key(key)
 					.children(Skeleton(h, { className: "h-5 w-32" }), loading(h)),
 			),
-			h.div
-				.key("telemetry")
-				.class("col-span-12")
-				.children(SkeletonBlock(h, { height: "48" })),
 		)
 
 export const Sections = (
@@ -697,11 +833,13 @@ export const Sections = (
 	nowMs: number,
 	slice: SliceSearch,
 	costStart: string | undefined,
+	/** Something above or in place of the cards is still undecided, so none is drawn yet. */
+	isHeld: boolean,
 	services: (sort: string, rows: number) => Content,
 	telemetry: () => Content,
 ) => {
-	const time = { nowMs, timeZone: context.timeZone }
-	if (home.key !== null && !(home.ready && home.isRanked)) return placeholder(h)
+	const { timeZone } = context
+	if (home.key !== null && (isHeld || !home.isRanked)) return placeholder(h)
 	const layout = home.state.layout
 	const open = ideasFor(home, q, context)
 	// An open preview stays while it still applies, even when a read that lands would lead with another.
@@ -726,16 +864,46 @@ export const Sections = (
 	const body = (id: Exclude<SectionId, "telemetry">) => {
 		switch (id) {
 			case "services":
-				// A size changes the card's width only, so the list is as long at every size.
-				return services(cardView(home, id), 5)
+				// The service map suggestion takes the fifth row's place, known before anything loads.
+				return services(
+					cardView(home, id),
+					layout.suggestions && !layout.dismissed.includes("map") ? 4 : 5,
+				)
 			case "cost":
-				return cost(h, q, costStart, cardView(home, id))
+				return h.lazy(
+					cost,
+					cardView(home, id),
+					steady(q.costSources),
+					steady(q.totals),
+					steady(q.spend),
+					costStart,
+				)
 			case "infra":
-				return infra(h, home, q, context, cardView(home, id))
+				return h.lazy(
+					infra,
+					cardView(home, id),
+					home.infra,
+					context.infra,
+					...Arr.map(SOURCE_IDS, (source) => steady(q[source])),
+				)
 			case "reviews":
-				return review(h, q, time, context.overviewViewer?.reviews === true)
-			default:
-				return more(h, id, q, time)
+				return h.lazy(
+					review,
+					steady(q.github),
+					steady(q.reviewStats),
+					steady(q.reviews),
+					nowMs,
+					timeZone,
+					context.overviewViewer?.reviews === true,
+				)
+			case "web":
+				return h.lazy(web, steady(q.web))
+			case "agents":
+				return h.lazy(agents, steady(q.agents), nowMs, timeZone)
+			case "errors":
+				return h.lazy(errors, steady(q.errors), nowMs, timeZone)
+			case "deployments":
+				return h.lazy(deployments, steady(q.deployments), nowMs, timeZone)
 		}
 	}
 	/** The header is the drag handle; the grip beside the title also takes the arrow keys. */
@@ -783,8 +951,10 @@ export const Sections = (
 								)
 						: HStack(h, { as: "span", gap: "2" }).children(glyph, title),
 				),
-				HStack(h, { gap: "1", className: "ml-auto shrink-0" }).children(
+				// Fills the row, so a label that changes leaves the menu and its box in place.
+				HStack(h, { gap: "1", grow: true, justify: "end", className: "whitespace-nowrap" }).children(
 					h.span
+						.key(link?.[1] ?? "totals")
 						.class(cn(muted, "mr-1 hidden @sm/card:inline", QUIET_SHIFT))
 						.children(link?.[1] ?? "Totals across all environments"),
 					CardMenu(h, home, id),
@@ -794,20 +964,32 @@ export const Sections = (
 	const tile = (id: SectionId) => {
 		// Telemetry is a row of cards of its own, so it gets the header without a card around it.
 		if (id === "telemetry")
-			return h.section
-				.class("group/card @container/card min-w-0 space-y-3")
-				.children(head(id), telemetry())
+			return VStack(h, {
+				as: "section",
+				gap: "4",
+				className: "group/card @container/card min-w-0",
+			}).children(head(id), telemetry())
 		const tip = idea && ideas[idea][0] === id ? idea : null
-		return Card(h, "group/card @container/card h-full min-w-0 gap-3 p-4 tabular-nums").children(
+		const isPreviewing = tip !== null && model.preview === tip
+		return Card(
+			h,
+			cn("group/card @container/card h-full min-w-0 gap-3 p-4 tabular-nums", FRAME[id]),
+		).children(
 			head(id),
-			VStack(h, { gap: "3", className: "min-w-0 flex-1" }).children(
-				body(id),
-				tip === null
-					? null
-					: model.preview === tip
-						? preview(h, tip, q, model, slice)
-						: suggestion(h, tip, model.returned === tip),
-			),
+			// An opened preview is the reader's own doing, so only then does the card grow.
+			h.div
+				.class(
+					cn(
+						"-mx-1 min-w-0 px-1",
+						isPreviewing ? "flex-none" : "min-h-0 flex-1 basis-0 scroll-fade-b overflow-y-auto",
+					),
+				)
+				.children(body(id)),
+			tip === null
+				? null
+				: isPreviewing
+					? preview(h, tip, q, model, slice)
+					: suggestion(h, tip, model.returned === tip),
 		)
 	}
 	const cards = Arr.map(home.order, (id) => ({ id, isUndo: false, slot: slotOf(layout, id) }))
