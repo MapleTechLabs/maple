@@ -243,7 +243,7 @@ const CallRow = <M>(h: Html.H<M>, call: McpCallRow, max: number, options: ToolBo
 			shrink: true,
 			grow: true,
 			as: "span",
-			className: "w-0 font-mono text-xs",
+			className: "w-0 min-w-32 font-mono text-xs",
 		}).children(ClientIcon(h, call.client, 12), Typography(h, { truncate: true }).children(call.client)),
 		IdCell(h, `#${call.requestId}`, "hidden w-16 text-foreground-subtle @min-[640px]/panel:block"),
 		DurationMeterCell(h, { durationNs: call.durationNs, max, isFailed: call.errorType !== null }),
@@ -270,7 +270,7 @@ const Calls = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M>
 			ToolTable(h).children(
 				ToolTableHead(h).children(
 					Th(h, { label: "Time", width: "w-20 shrink-0" }),
-					Th(h, { label: "Client", width: columnClass({ min: "0" }) }),
+					Th(h, { label: "Client", width: columnClass({ min: "32" }) }),
 					Th(h, {
 						label: "Request",
 						width: "w-16 shrink-0",
