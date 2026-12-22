@@ -16,7 +16,7 @@ import { GatedControl } from "../../kit/GatedControl"
 import { ActorChip } from "../../kit/IssueActor"
 import { clampPriority, PRIORITY_LABEL, PriorityBarsIcon } from "../../kit/IssueMarks"
 import { SeverityDot } from "../../kit/IssueTriage"
-import { WorkflowRingIcon } from "../../kit/WorkflowRing"
+import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
 import { type Busy, IssueMessage } from "./messages"
 import { AffectedUsersGroup } from "./view-affected-users"
 import { canTriage as canTriageOf, type IssueView } from "./view-context"
@@ -104,13 +104,13 @@ const StateSelect = (h: H, view: IssueView, current: WorkflowState) => {
 					isDisabled: sidebarBusy(view.model.busy) === "state",
 					renderValue: (value) =>
 						isWorkflowState(value)
-							? withIcon(h, WorkflowRingIcon(h, value, 12), WORKFLOW_LABEL[value])
+							? withIcon(h, WorkflowStateIcon(h, value, 12), WORKFLOW_LABEL[value])
 							: ["State"],
 					renderItem: (option) =>
 						isWorkflowState(option.value)
 							? [
 									HStack(h, { gap: "2", as: "span" }).children(
-										WorkflowRingIcon(h, option.value),
+										WorkflowStateIcon(h, option.value),
 										option.label,
 										option.value === current ? " (current)" : null,
 									),
@@ -291,7 +291,7 @@ export const IssueSidebar = (
 					? StateSelect(h, view, issue.workflowState)
 					: readValue(
 							h,
-							WorkflowRingIcon(h, issue.workflowState, 12),
+							WorkflowStateIcon(h, issue.workflowState, 12),
 							WORKFLOW_LABEL[issue.workflowState],
 						),
 			),

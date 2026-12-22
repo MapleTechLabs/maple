@@ -1,5 +1,5 @@
 /** An error signal row's pieces: its spark, its activity marks and when it was last seen. */
-import * as Num from "effect/Number"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { zonedDateParts } from "@maple/query-client/datetime"
 import { countLabel } from "@maple/ui/lib/format"
 import { formatRelativeShortFrom, toEpochMs } from "@maple/ui/lib/time-format"
@@ -13,13 +13,44 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { densifySpark, type ErrorSignal, surgeRatio } from "./model/kit/error-signal"
 import { SEVERITY_TOKEN } from "../../kit/issue-severity"
+import { ActorAvatar } from "../../kit/IssueActor"
 import { InvestigationChip } from "../../kit/IssueTriage"
 
 const WEEK_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 /** A burst this far above the window's own average tail is worth calling out. */
 export const SURGE_THRESHOLD = 2.5
-/** Type names that say nothing on their own; the message makes a better row title. */
-export const GENERIC_TYPES = new Set(["Error", "Exception", "TypeError", "RuntimeError", "Unknown error"])
+/** A namespaced type tag, such as `@acme/billing/CardDeclined`. */
+const SCOPED_TYPE = /^([@~]?[\w.-]+(?:\/[\w.-]+)*)\/([\w.-]+)$/
+
+const splitType = (type: string): Readonly<{ scope: string; name: string }> => {
+	const match = SCOPED_TYPE.exec(type)
+	return { scope: match?.[1] ?? "", name: match?.[2] ?? type }
+}
+
+const firstLineOf = (text: string): string =>
+	Option.getOrElse(
+		Arr.findFirst(Arr.map(Str.split("\n")(text), Str.trim), (line) => line !== ""),
+		() => "",
+	)
+
+/**
+ * What a row is called and the quieter line under it. An exception is its message over its short
+ * type; one with no message is its type over the type's namespace. An alert or integration issue
+ * is named by its rule, its message below.
+ */
+export const headlineOf = (
+	signal: Pick<ErrorSignal, "detail"> & {
+		readonly issue: Pick<ErrorSignal["issue"], "kind" | "exceptionType">
+	},
+): Readonly<{ title: string; detail: string }> => {
+	const message = firstLineOf(signal.detail)
+	const { exceptionType, kind } = signal.issue
+	if (kind !== "error") return { title: exceptionType || message, detail: signal.detail }
+	const { scope, name } = splitType(exceptionType)
+	return message === ""
+		? { title: name || "Unknown error", detail: scope }
+		: { title: message, detail: name }
+}
 
 export type SparkWindow = Readonly<{ startMs: number; endMs: number; bucketMs: number }>
 
@@ -114,13 +145,6 @@ export const SignalSpark = <M>(
 	})
 }
 
-/** Fixed slots of the activity lane, so each kind of mark sits in the same column on every row. */
-export const ACTIVITY_SLOT = {
-	investigation: "w-3 shrink-0 min-w-0 @5xl/page:w-24",
-	comments: "w-8 shrink-0",
-	prs: "w-8 shrink-0",
-} as const
-
 const CountMark = <M>(
 	h: Html.H<M>,
 	iconName: "ChatBubbleIcon" | "PullRequestIcon",
@@ -144,13 +168,14 @@ const CountMark = <M>(
 			Typography(h, { as: "span", className: "sr-only" }).children(tooltip.title),
 		)
 
-/** Whether the row has any investigation, comment or PR mark to show. */
+/** Whether the row has any investigation, comment, PR or assignee to show. */
 export const hasActivity = (signal: ErrorSignal): boolean =>
 	signal.investigation !== null ||
 	signal.commentCount > 0 ||
+	signal.assignee !== null ||
 	Num.sum(signal.openPullRequestCount, signal.mergedPullRequestCount) > 0
 
-/** The investigation, comment and PR slots; an empty slot keeps its width. */
+/** The row's investigation, comments, PRs and assignee, each only when it has any. */
 export const SignalActivity = <M>(
 	h: Html.H<M>,
 	signal: ErrorSignal,
@@ -160,51 +185,46 @@ export const SignalActivity = <M>(
 	const prCount = Num.sum(signal.openPullRequestCount, signal.mergedPullRequestCount)
 	const merged = signal.mergedPullRequestCount
 	return h.span.class(className).children(
-		h.span.class(ACTIVITY_SLOT.investigation).children(
-			signal.investigation === null
-				? null
-				: InvestigationChip(h, signal.investigation, {
-						withConfidence: false,
-						// The dot alone until the page is wide enough for the label.
-						compact: true,
-						onOpen: onOpenInvestigation(signal.investigation.id),
-					}),
-		),
-		h.span.class(ACTIVITY_SLOT.comments).children(
-			signal.commentCount > 0
-				? CountMark(
-						h,
-						"ChatBubbleIcon",
-						signal.commentCount,
-						{
-							title: countLabel(signal.commentCount, "comment"),
-							description: "Notes from your team on this issue's timeline.",
-							tone: "info",
-						},
-						false,
-					)
-				: null,
-		),
-		h.span.class(ACTIVITY_SLOT.prs).children(
-			prCount > 0
-				? CountMark(
-						h,
-						"PullRequestIcon",
-						prCount,
-						{
-							title:
-								merged > 0
-									? `${countLabel(prCount, "pull request")} · ${merged} merged`
-									: countLabel(prCount, "open pull request"),
-							description:
-								merged > 0
-									? "Pull requests linked to this issue as fixes. A merged one should ship the fix."
-									: "Pull requests linked to this issue as fixes, still open.",
-							tone: merged > 0 ? "done" : "live",
-						},
-						merged > 0,
-					)
-				: null,
-		),
+		signal.investigation === null
+			? null
+			: InvestigationChip(h, signal.investigation, {
+					withConfidence: false,
+					// The dot alone until the page is wide enough for the label.
+					compact: true,
+					onOpen: onOpenInvestigation(signal.investigation.id),
+				}),
+		signal.commentCount > 0
+			? CountMark(
+					h,
+					"ChatBubbleIcon",
+					signal.commentCount,
+					{
+						title: countLabel(signal.commentCount, "comment"),
+						description: "Notes from your team on this issue's timeline.",
+						tone: "info",
+					},
+					false,
+				)
+			: null,
+		prCount > 0
+			? CountMark(
+					h,
+					"PullRequestIcon",
+					prCount,
+					{
+						title:
+							merged > 0
+								? `${countLabel(prCount, "pull request")} · ${merged} merged`
+								: countLabel(prCount, "open pull request"),
+						description:
+							merged > 0
+								? "Pull requests linked to this issue as fixes. A merged one should ship the fix."
+								: "Pull requests linked to this issue as fixes, still open.",
+						tone: merged > 0 ? "done" : "live",
+					},
+					merged > 0,
+				)
+			: null,
+		signal.assignee === null ? null : ActorAvatar(h, signal.assignee),
 	)
 }

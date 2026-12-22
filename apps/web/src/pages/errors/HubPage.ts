@@ -1,5 +1,6 @@
 /** `/errors`: the issues list. One instance per org; search changes arrive as props. */
 import { type ErrorIssueId, IssueKind, WORKFLOW_STATE_ORDER, type WorkflowState } from "@maple/domain/http"
+import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { pluralize } from "@maple/ui/lib/format"
 import { Command, Component, Subscription } from "effect/ui"
@@ -14,7 +15,6 @@ import {
 	updateFilterSections,
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
-import { encodeJson } from "@maple/views/data/request-key"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { Number as Num, Array as Arr, Option, Record as Rec, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -32,10 +32,10 @@ import { nativePageProps } from "../../context"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import {
 	ErrorsWindow,
-	GetErrorsRanking,
 	GetErrorsSpark,
 	GetErrorsSummary,
 	GetErrorsVolume,
+	ListBusiestErrorIssues,
 	ListErrorEnvironments,
 	ListErrorInvestigations,
 	ListErrorIssuesPage,
@@ -48,18 +48,21 @@ import { ReadSignalPresence } from "../../queries/users"
 import { sparkFingerprintHashes } from "./model/kit/error-signal"
 import {
 	bucketSecondsOf,
+	type BusiestIssues,
+	busiestArgsOf,
 	ERRORS_WINDOW,
 	errorFilterChips,
 	hasErrorFilters,
 	INVESTIGATIONS_LIMIT,
+	isSectioned,
 	issuesOf,
 	type IssuePage,
+	listKeyOf,
 	listQueryOf,
 	type Search,
 	signalsOf,
 	sortOf,
 	sparkWindowOf,
-	VOLUME_RANK_LIMIT,
 	warehouseFiltersOf,
 } from "./hub-data"
 import {
@@ -71,7 +74,6 @@ import {
 	PickerKind,
 	RefreshErrorIssues,
 	RetryErrorsPage,
-	RetryErrorsRanking,
 	RunHubWrite,
 } from "./hub-messages"
 import { listKeys, MountFilterRail } from "./hub-mounts"
@@ -87,12 +89,12 @@ import { rowActionsOf, rowTargetsOf } from "./hub-rows"
 import {
 	FilterRail,
 	HubEmpty,
+	HubSummary,
 	ListBody,
 	type ListState,
 	type PagingState,
 	railFailureOf,
 	type RailState,
-	StatStrip,
 	type SummaryState,
 	Toolbar,
 } from "./hub-view"
@@ -111,8 +113,6 @@ export const HubModel = Schema.Struct({
 	/** The search box's input and its debounce generation. */
 	searchDraft: Schema.String,
 	searchGeneration: Schema.Number,
-	/** The service and env filters the ranking on screen answers (`rankingFiltersOf`). */
-	rankedFilters: Schema.NullOr(Schema.String),
 	/** The filter rail has mounted: until then its counts and environments are not requested. */
 	isFilterRailMounted: Schema.Boolean,
 	/** Later pages asked for by "Load more", by cursor; page one has none. */
@@ -146,22 +146,21 @@ const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFail
 const windowOf = (result: AsyncResult.AsyncResult<ErrorsWindow, unknown>): ErrorsWindow | null =>
 	AsyncResult.isSuccess(result) ? result.value : null
 
-/** The ranking's filters without its window: a new window alone keeps the ranked rows usable. */
-const rankingFiltersOf = (search: Search): string =>
-	encodeJson([search.service ? search.service : null, search.env ? search.env : null])
+type BusiestRead = AsyncResult.AsyncResult<BusiestIssues, LoadFailure>
 
-/** The ranked hashes the list waits for: `Some(null)` when not ranking, `None` until ready. */
-const rankedHashesOf = (
-	search: Search,
-	ranking: AsyncResult.AsyncResult<ReadonlyArray<string>, LoadFailure>,
-	rankedFilters: string | null,
-): Option.Option<ReadonlyArray<string> | null> =>
-	sortOf(search) !== "volume"
-		? Option.some(null)
-		: // A ranking kept from other filters ranks the wrong issues: wait for the current one.
-			AsyncResult.isSuccess(ranking) && (!ranking.waiting || rankedFilters === rankingFiltersOf(search))
-			? Option.some(ranking.value)
-			: Option.none()
+/** The impact sort's busiest issues for this list; rows kept from another list are not its own. */
+const busiestOf = (search: Search, busiest: BusiestRead): BusiestIssues | null =>
+	sortOf(search) === "volume" &&
+	AsyncResult.isSuccess(busiest) &&
+	busiest.value.listKey === listKeyOf(search)
+		? busiest.value
+		: null
+
+/** Still ranking. A failed ranking is not waited for: the list falls back to last activity. */
+const isRanking = (search: Search, busiest: BusiestRead): boolean =>
+	sortOf(search) === "volume" &&
+	busiestOf(search, busiest) === null &&
+	(!AsyncResult.isFailure(busiest) || busiest.waiting)
 
 export const HubDef = Html.component({
 	name: "ErrorsHubPage",
@@ -213,38 +212,27 @@ export const HubDef = Html.component({
 			query: ListErrorInvestigations,
 			args: ({ props }) => ({ orgId: props.context.orgId, limit: INVESTIGATIONS_LIMIT }),
 		},
-		/** The volume sort ranks fingerprints first; every other sort asks nothing. */
-		ranking: {
-			query: GetErrorsRanking,
-			onChange: (result) =>
-				AsyncResult.isSuccess(result) && !result.waiting ? HubMessage.SettledRanking() : undefined,
+		/** The impact sort's head, over the pages below; every other sort asks nothing. */
+		busiest: {
+			query: ListBusiestErrorIssues,
 			args: ({ props, queries }) => {
 				const resolved = windowOf(queries.window)
 				return resolved === null || sortOf(props.search) !== "volume"
 					? undefined
-					: {
-							...warehouseFiltersOf(props.context.orgId, props.search, resolved.window),
-							limit: VOLUME_RANK_LIMIT,
-						}
+					: busiestArgsOf(props.context.orgId, props.search, resolved.window)
 			},
 		},
 		/** Page one, then each "Load more" cursor; a new list query starts at page one again. */
 		pages: {
 			queryMany: ListErrorIssuesPage,
-			args: ({ props, model, queries }) =>
-				Option.match(rankedHashesOf(props.search, queries.ranking, model.rankedFilters), {
-					onNone: () => [],
-					onSome: (hashes) => {
-						const query = listQueryOf(props.search, hashes)
-						return [
-							{ orgId: props.context.orgId, query },
-							...Arr.map(model.cursors, (cursor) => ({
-								orgId: props.context.orgId,
-								query: { ...query, cursor },
-							})),
-						]
-					},
-				}),
+			args: ({ props, model }) => {
+				const { orgId } = props.context
+				const query = listQueryOf(props.search)
+				return [
+					{ orgId, query },
+					...Arr.map(model.cursors, (cursor) => ({ orgId, query: { ...query, cursor } })),
+				]
+			},
 		},
 		volume: {
 			query: GetErrorsVolume,
@@ -267,17 +255,36 @@ type Queries = Parameters<Parameters<typeof HubDef.view>[0]>[0]["queries"]
 
 /** The page reads the query args read, typed apart from the component so the args do not loop. */
 type PagesRead = ReadonlyArray<Readonly<{ result: AsyncResult.AsyncResult<IssuePage, LoadFailure> }>>
-type ArgsReads = Readonly<{ pages: PagesRead; window: AsyncResult.AsyncResult<ErrorsWindow, unknown> }>
+type ArgsReads = Readonly<{
+	pages: PagesRead
+	busiest: BusiestRead
+	window: AsyncResult.AsyncResult<ErrorsWindow, unknown>
+}>
 
 /** The loaded pages, in order, while each has answered. */
 const loadedPages = (queries: Readonly<{ pages: PagesRead }>): ReadonlyArray<IssuePage> =>
 	Arr.flatMap(queries.pages, (entry) => (AsyncResult.isSuccess(entry.result) ? [entry.result.value] : []))
 
+/** Every issue read so far: the busiest first where the sort asks for them, then the pages. */
+const issuePagesOf = (
+	search: Search,
+	queries: Readonly<{ pages: PagesRead; busiest: BusiestRead }>,
+): ReadonlyArray<ReadonlyArray<V2ErrorIssue>> => {
+	const busiest = busiestOf(search, queries.busiest)
+	return [
+		...(busiest === null ? [] : [busiest.issues]),
+		...Arr.map(loadedPages(queries), (page) => page.data),
+	]
+}
+
 /** Volume and trend for the rows on screen, by fingerprint; nothing to ask while there are none. */
 function fingerprintArgs(props: ErrorsHubProps, queries: ArgsReads): FingerprintArgs | undefined {
 	const resolved = windowOf(queries.window)
-	if (resolved === null) return undefined
-	const fingerprintHashes = sparkFingerprintHashes(issuesOf(loadedPages(queries), props.search))
+	// One read for the whole list, not one for page one and another once the busiest arrive.
+	if (resolved === null || isRanking(props.search, queries.busiest)) return undefined
+	const fingerprintHashes = sparkFingerprintHashes(
+		issuesOf(issuePagesOf(props.search, queries), props.search),
+	)
 	return fingerprintHashes.length === 0
 		? undefined
 		: {
@@ -294,7 +301,9 @@ const canTriageOf = (props: ErrorsHubProps, queries: Pick<Queries, "grants">) =>
 	Policy.can(grantsOf(props.context.requiresSession, queries.grants), "error_issues:triage")
 
 type SignalInputs = Readonly<{
-	pages: ReadonlyArray<IssuePage>
+	pages: ReadonlyArray<ReadonlyArray<V2ErrorIssue>>
+	ranking: BusiestIssues["ranking"]
+	sinceMs: number | null
 	volume: Parameters<typeof signalsOf>[1]["volume"]
 	spark: Parameters<typeof signalsOf>[1]["spark"]
 	investigations: Parameters<typeof signalsOf>[1]["investigations"]
@@ -303,8 +312,16 @@ type SignalInputs = Readonly<{
 
 const NO_ROWS: ReadonlyArray<never> = []
 
+/** Where the impact list's "new" part starts, the window's start; `null` for a list in one part. */
+const sectionsSinceOf = (search: Search, window: Queries["window"]): number | null => {
+	const resolved = windowOf(window)
+	return resolved === null || !isSectioned(search) ? null : sparkWindowOf(resolved.window).startMs
+}
+
 const sameInputs = (a: SignalInputs, b: SignalInputs) =>
 	a.search === b.search &&
+	a.ranking === b.ranking &&
+	a.sinceMs === b.sinceMs &&
 	a.volume === b.volume &&
 	a.spark === b.spark &&
 	a.investigations === b.investigations &&
@@ -317,14 +334,16 @@ let lastSignals: Readonly<{ inputs: SignalInputs; signals: ReadonlyArray<ErrorSi
 /** Issues joined with volume, trend and investigations, sorted. */
 const signalsFrom = (props: ErrorsHubProps, queries: Queries): ReadonlyArray<ErrorSignal> => {
 	const inputs: SignalInputs = {
-		pages: loadedPages(queries),
+		pages: issuePagesOf(props.search, queries),
+		ranking: busiestOf(props.search, queries.busiest)?.ranking ?? NO_ROWS,
+		sinceMs: sectionsSinceOf(props.search, queries.window),
 		volume: Option.getOrElse(resultOf(queries.volume), () => NO_ROWS),
 		spark: Option.getOrElse(resultOf(queries.spark), () => NO_ROWS),
 		investigations: Option.getOrElse(resultOf(queries.investigations), () => NO_ROWS),
 		search: props.search,
 	}
 	if (lastSignals !== null && sameInputs(lastSignals.inputs, inputs)) return lastSignals.signals
-	const signals = signalsOf(issuesOf(inputs.pages, inputs.search), inputs, inputs.search)
+	const signals = signalsOf(issuesOf(inputs.pages, inputs.search), inputs, inputs.search, inputs)
 	lastSignals = { inputs, signals }
 	return signals
 }
@@ -336,17 +355,14 @@ type ListStatus =
 
 const LIST_FAILURE = toLoadFailure("The errors list couldn't be loaded.")
 
-const rankingFailed = (search: Search, queries: Pick<Queries, "ranking">): LoadFailure | undefined =>
-	sortOf(search) === "volume" ? failureOf(queries.ranking) : undefined
-
-const listStatusOf = (search: Search, queries: Pick<Queries, "ranking" | "pages">): ListStatus => {
-	const ranked = rankingFailed(search, queries)
-	if (ranked !== undefined) return { _tag: "Failed", failure: ranked }
+const listStatusOf = (search: Search, queries: Pick<Queries, "busiest" | "pages">): ListStatus => {
 	const first = queries.pages[0]
 	if (first === undefined) return { _tag: "Loading" }
 	if (AsyncResult.isFailure(first.result))
 		return { _tag: "Failed", failure: failureOf(first.result) ?? LIST_FAILURE }
-	return AsyncResult.isSuccess(first.result) ? { _tag: "Ready" } : { _tag: "Loading" }
+	return AsyncResult.isSuccess(first.result) && !isRanking(search, queries.busiest)
+		? { _tag: "Ready" }
+		: { _tag: "Loading" }
 }
 
 /** Where the list stands relative to the pages it has not shown yet. */
@@ -502,7 +518,6 @@ export const entryModel = (search: Search): HubModel => ({
 	routeHref: searchHref(search),
 	searchDraft: search.q ?? "",
 	searchGeneration: 0,
-	rankedFilters: null,
 	isFilterRailMounted: false,
 	cursors: [],
 	selectedIds: [],
@@ -541,7 +556,6 @@ export const hubPageImpl: HubImpl = {
 				picker: null,
 			})
 		},
-		SettledRanking: ($) => $.evolve({ rankedFilters: rankingFiltersOf($.props.search) }),
 		MountedFilterRail: ($) =>
 			$.model.isFilterRailMounted ? $.model : $.evolve({ isFilterRailMounted: true }),
 		ClickedReload: ($) => {
@@ -553,17 +567,6 @@ export const hubPageImpl: HubImpl = {
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 		ClickedRetry: ($) => {
-			const ranking = rankingFailed($.props.search, $.queries)
-			const resolved = windowOf($.queries.window)
-			if (ranking !== undefined)
-				return resolved === null
-					? $.model
-					: $.run(
-							RetryErrorsRanking.make({
-								...warehouseFiltersOf($.props.context.orgId, $.props.search, resolved.window),
-								limit: VOLUME_RANK_LIMIT,
-							}),
-						)
 			const first = $.queries.pages[0]
 			return first === undefined ? $.model : $.run(RetryErrorsPage.make(first.args))
 		},
@@ -680,6 +683,10 @@ export const hubPageImpl: HubImpl = {
 			}
 			const href = `/errors/issues/${issue.id}`
 			switch (rowActionsOf(issue, canTriage)[event.index]) {
+				case "severity":
+					return $.evolve(openedPicker($.model, id, "severity"))
+				case "select":
+					return $.evolve(toggledSelection($, id, false))
 				case "claim":
 					return apply($, startWrite($, $.model, [issue.id], { _tag: "Claim" }, false))
 				case "release":
@@ -790,6 +797,7 @@ export const hubPageImpl: HubImpl = {
 						selectedIds: model.selectedIds,
 						paging,
 						canTriage,
+						sinceMs: sectionsSinceOf(search, queries.window),
 						rowState: (signal) => ({
 							isSelected: model.selectedIds.includes(signal.id),
 							isSelecting,
@@ -818,7 +826,7 @@ export const hubPageImpl: HubImpl = {
 			h,
 			{
 				title: "Errors",
-				description: "Exceptions grouped into issues, with their events, severity and assignee.",
+				description: HubSummary(h, summaryStateOf(queries.summary)),
 				filters: h.div
 					.class("contents")
 					.onMount(MountFilterRail())
@@ -831,7 +839,7 @@ export const hubPageImpl: HubImpl = {
 						}),
 					),
 				rails: railSheetsOf(h.props, HubMessage.ClosedRailSheet()),
-				// Only the toolbar row is pinned; the stats scroll with the list.
+				// Only the toolbar row is pinned.
 				sticky: Toolbar(h, {
 					search,
 					draft: model.searchDraft,
@@ -856,7 +864,7 @@ export const hubPageImpl: HubImpl = {
 					})),
 					onClearAll: HubMessage.ClickedClearFilters(),
 				}),
-				h.div.children(StatStrip(h, summaryStateOf(queries.summary)), ...ListBody(h, listState)),
+				h.div.children(...ListBody(h, listState)),
 			],
 		)
 	},
@@ -1003,14 +1011,13 @@ export const errorsHubLayers = [
 	ListErrorServiceCounts.layer,
 	ListErrorEnvironments.layer,
 	ListErrorInvestigations.layer,
-	GetErrorsRanking.layer,
+	ListBusiestErrorIssues.layer,
 	ListErrorIssuesPage.layer,
 	GetErrorsVolume.layer,
 	GetErrorsSpark.layer,
 	RunHubWrite.layer,
 	RefreshErrorIssues.layer,
 	RetryErrorsPage.layer,
-	RetryErrorsRanking.layer,
 ] as const
 
 export const ErrorsHubPage = ErrorsHubPageNoDeps.pipe(

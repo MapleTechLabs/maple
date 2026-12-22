@@ -7,7 +7,7 @@ import { ContextMenuEvents } from "@maple/views/kit/ContextMenu"
 import { FilterSectionsMessage } from "@maple/views/kit/filters/FilterSections"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { ErrorIssuesTag, GetErrorsRanking, ListErrorIssuesPage } from "../../queries/errors"
+import { ErrorIssuesTag, ListErrorIssuesPage } from "../../queries/errors"
 import { HubWrite, runHubWrite, WriteOutcome } from "./hub-writes"
 
 export const FilterParam = Schema.Literals(["service", "env", "kind", "regressed"])
@@ -19,7 +19,6 @@ export const HubMessage = UiSchema.TaggedEnum({
 	ReadRoute: { href: Schema.String, q: Schema.String },
 	MountedFilterRail: {},
 	/** The volume ranking answered for the filters on screen. */
-	SettledRanking: {},
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
 	ClickedRetry: {},
@@ -139,14 +138,6 @@ export const OpenInNewTab = Command.make(
 export class RetryErrorsPage extends Command.Service<RetryErrorsPage>()("errors/RetryPage", {
 	args: ListErrorIssuesPage.args,
 	invalidates: (args) => [ListErrorIssuesPage.entry(args)],
-}) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
-
-/** Try again on a failed volume ranking: it is read again, and the list follows it. */
-export class RetryErrorsRanking extends Command.Service<RetryErrorsRanking>()("errors/RetryRanking", {
-	args: GetErrorsRanking.args,
-	invalidates: (args) => [GetErrorsRanking.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

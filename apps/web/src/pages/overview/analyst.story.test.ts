@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Layer, Option, type Scope, String as Str, Predica
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"
 
+import { TOP_ERRORS } from "./analyst-fixture-data"
 import { analystFixtureLayer, analystFixtureProps, analystIslandFixturePage } from "./analyst-fixtures"
 import {
 	AnalystMessage,
@@ -133,4 +134,16 @@ describe("the Overview picks its page by audience", () => {
 			expect(text).not.toContain("Open incidents")
 		}
 	})
+})
+
+it("shows a top error's type beside its service, so two types with one message stay apart", async () => {
+	const typed = Option.getOrThrow(Arr.findFirst(TOP_ERRORS, (error) => error.detail !== ""))
+	const text = textOf(
+		await componentHtml(
+			AnalystOverviewNoDeps,
+			analystFixtureProps(),
+			analystFixtureLayer("clear", { errors: [typed] }),
+		),
+	)
+	expect(text).toContain(`${typed.serviceName} · ${typed.detail} · last seen`)
 })

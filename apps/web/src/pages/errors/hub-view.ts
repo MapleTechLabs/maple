@@ -51,10 +51,20 @@ import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import { SeverityDot } from "../../kit/IssueTriage"
 import { ListToolbar, ToolbarCount } from "../../kit/ListToolbar"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
-import { KIND_LABEL, type Search, severityOf, viewOf } from "./hub-data"
+import {
+	HUB_SECTIONS,
+	type HubSection,
+	KIND_LABEL,
+	type Search,
+	sectionOf,
+	severityOf,
+	sortOf,
+	viewOf,
+} from "./hub-data"
 import { HUB_SORTS, HUB_VIEWS, SEVERITY_FILTERS, type SeverityFilter } from "./hub-params"
 import { HubMessage } from "./hub-messages"
 import { MountRowSelect } from "./hub-mounts"
+import { headlineOf } from "./hub-signal"
 import { type HeaderSelection, type RowState, SignalHeader, SignalRow, SignalRowSkeleton } from "./hub-rows"
 
 type H = Html.H<HubMessage>
@@ -71,36 +81,28 @@ export type SummaryState =
 			isRefreshing: boolean
 	  }>
 
-const Stat = (h: H, value: number | string, label: string) =>
-	HStack(h, { gap: "1.5", align: "center", as: "span", className: "whitespace-nowrap text-sm" }).children(
-		Typography(h, { weight: "medium", numeric: true }).children(
-			typeof value === "number" ? formatNumber(value) : value,
-		),
-		Typography(h, { tone: "muted" }).children(label),
-	)
-
-/** Window totals; a failed summary draws nothing rather than take the list down. */
-export const StatStrip = (h: H, state: SummaryState) => {
+/** The subtitle: the window's totals, or what the page is when they could not be read. */
+export const HubSummary = (h: H, state: SummaryState) => {
 	switch (state._tag) {
 		case "Loading":
-			return HStack(h, { gap: "4", align: "center", className: "px-3 py-2" }).children(
-				Skeleton(h, { className: "h-4 w-28" }),
-				Skeleton(h, { className: "h-4 w-28" }),
-			)
+			return Skeleton(h, { className: "inline-block h-3.5 w-72 max-w-full align-middle" })
 		case "Hidden":
-			return null
+			return "Exceptions, alerts and integration failures, grouped into issues."
 		case "Loaded":
-			return HStack(h, {
-				wrap: true,
-				className: cn("gap-x-4 gap-y-1 px-3 py-2", refreshingClass(state.isRefreshing)),
-			})
-				.attrs({ "aria-busy": state.isRefreshing ? "true" : undefined })
+			return h.span
+				.attrs({
+					class: refreshingClass(state.isRefreshing),
+					"aria-busy": state.isRefreshing ? "true" : undefined,
+				})
 				.children(
-					HStack(h, { gap: "4", align: "center", wrap: true, className: "gap-y-1" }).children(
-						Stat(h, state.summary.totalErrors, "error events"),
-						Stat(h, formatErrorRate(state.summary.errorRate), "of all spans"),
+					Typography(h, { weight: "medium", numeric: true, tone: "foreground" }).children(
+						formatNumber(state.summary.totalErrors),
 					),
-					Typography(h, { size: "xs", tone: "subtle" }).children("in the last 24 hours"),
+					" error events in the last 24 hours, ",
+					Typography(h, { weight: "medium", numeric: true, tone: "foreground" }).children(
+						formatErrorRate(state.summary.errorRate),
+					),
+					" of all spans",
 				)
 	}
 }
@@ -108,7 +110,7 @@ export const StatStrip = (h: H, state: SummaryState) => {
 // --- toolbar -------------------------------------------------------------------------------------
 
 const VIEW_LABELS = ["Open", "Closed", "All"]
-const SORT_LABEL = { last_seen: "Most recent", volume: "Most errors", severity: "Severity" } as const
+const SORT_LABEL = { last_seen: "Most recent", volume: "Impact", severity: "Severity" } as const
 
 const SEVERITY_FILTER_LABEL = {
 	all: "All severities",
@@ -222,7 +224,7 @@ export const Toolbar = (
 				onInput: (value) => HubMessage.ChangedSearchDraft({ value }),
 				onClear: HubMessage.ChangedSearchDraft({ value: "" }),
 			}),
-			SortSelect(h, options.search.sort ?? "last_seen"),
+			SortSelect(h, sortOf(options.search)),
 			SeveritySelect(h, severityOf(options.search)),
 			...(options.count === null ? [] : [ToolbarCount(h).children(options.count)]),
 		],
@@ -564,6 +566,20 @@ const moveEntries = (
 	]
 }
 
+/** The headline and the full type: two types can carry the same message. */
+export const mergeLabel = (
+	signal: Parameters<typeof headlineOf>[0] & Pick<ErrorSignal, "title" | "serviceName" | "totalCount">,
+): string =>
+	Arr.join(
+		[
+			...(signal.detail === "" ? [] : [headlineOf(signal).title]),
+			signal.title,
+			signal.serviceName,
+			formatNumber(signal.totalCount),
+		],
+		" · ",
+	)
+
 /** One entry per selected issue: picking it keeps that issue and folds the rest into it. */
 const mergeEntries = (selected: ReadonlyArray<ErrorSignal>): ReadonlyArray<MenuEntry<HubMessage>> => [
 	{
@@ -580,7 +596,7 @@ const mergeEntries = (selected: ReadonlyArray<ErrorSignal>): ReadonlyArray<MenuE
 				(signal): MenuEntry<HubMessage> => ({
 					_tag: "Item",
 					value: signal.id,
-					label: `${signal.title} · ${signal.serviceName} · ${formatNumber(signal.totalCount)}`,
+					label: mergeLabel(signal),
 				}),
 			),
 		],
@@ -679,15 +695,66 @@ export type ListState =
 			selectedIds: ReadonlyArray<string>
 			paging: PagingState
 			canTriage: boolean
+			/** Where the "new" part starts; `null` draws one unlabelled list. */
+			sinceMs: number | null
 			rowState: (signal: ErrorSignal) => RowState
 			empty: () => Content
 	  }>
+
+const SECTION_LABEL = {
+	new: ["New or regressed", "first seen in 24h, or back after a fix"],
+	earlier: ["Earlier", "first seen over a day ago"],
+	other: ["Alerts and integrations", "not ranked by events"],
+} satisfies Record<HubSection, readonly [string, string]>
+
+const SectionLabel = (h: H, section: HubSection) => {
+	const [label, hint] = SECTION_LABEL[section]
+	return HStack(h, {
+		gap: "2",
+		align: "baseline",
+		className: "border-b border-border-subtle px-3 pt-3 pb-1.5",
+	}).children(
+		Typography(h, { size: "xs", weight: "medium", tone: "foreground" }).children(label),
+		Typography(h, { size: "xs", tone: "muted" }).children(hint),
+	)
+}
+
+const RowList = (h: H, signals: ReadonlyArray<ErrorSignal>, rowState: (signal: ErrorSignal) => RowState) =>
+	h.div.attrs({ role: "list", class: "divide-y divide-border-subtle" }).children(
+		Arr.map(signals, (signal) =>
+			h.div
+				.key(signal.id)
+				.attr("role", "listitem")
+				.children(SignalRow(h, signal, rowState(signal))),
+		),
+	)
+
+/** The rows, under a thin label per part that has any when the list reads in parts. */
+const SignalRows = (
+	h: H,
+	signals: ReadonlyArray<ErrorSignal>,
+	sinceMs: number | null,
+	rowState: (signal: ErrorSignal) => RowState,
+): ReadonlyArray<Content> =>
+	sinceMs === null
+		? [RowList(h, signals, rowState)]
+		: Arr.flatMap(HUB_SECTIONS, (section) => {
+				const rows = Arr.filter(signals, (signal) => sectionOf(signal, sinceMs) === section)
+				return rows.length === 0
+					? []
+					: [
+							h.div
+								.key(section)
+								.attrs({ role: "group", "aria-label": SECTION_LABEL[section][0] })
+								.children(SectionLabel(h, section), RowList(h, rows, rowState)),
+						]
+			})
 
 export const ListBody = (h: H, state: ListState): ReadonlyArray<Content> => {
 	switch (state._tag) {
 		case "Loading":
 			return [
-				SignalHeader(h, null),
+				SignalHeader(h, "none"),
 				SkeletonList(h, {
 					rows: SKELETON_ROWS,
 					renderRow: (index) => SignalRowSkeleton(h, index),
@@ -723,21 +790,15 @@ export const ListBody = (h: H, state: ListState): ReadonlyArray<Content> => {
 						? "all"
 						: "some"
 			return [
-				h.div.key("rows").children(
-					SignalHeader(h, canTriage ? selection : null),
-					h.div
-						.attrs({ role: "list", class: "divide-y divide-border-subtle" })
-						.onMount(MountRowSelect())
-						.children(
-							Arr.map(signals, (signal) =>
-								h.div
-									.key(signal.id)
-									.attr("role", "listitem")
-									.children(SignalRow(h, signal, state.rowState(signal))),
-							),
-						),
-					PagingFooter(h, state.paging),
-				),
+				h.div
+					.key("rows")
+					.children(
+						SignalHeader(h, canTriage ? selection : "none"),
+						h.div
+							.onMount(MountRowSelect())
+							.children(SignalRows(h, signals, state.sinceMs, state.rowState)),
+						PagingFooter(h, state.paging),
+					),
 				bulk,
 			]
 		}
