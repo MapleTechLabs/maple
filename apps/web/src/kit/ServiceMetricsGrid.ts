@@ -7,12 +7,14 @@ import { ChartSpec, type FixedMetricRow } from "@maple/views/charts/chart-spec"
 import { latencySeries } from "@maple/views/charts/fixed-metric-legend"
 import {
 	fixedMetricModel,
+	hasRequests,
 	LATENCY_SERIES,
 	throughputLegend,
 	throughputPlot,
 } from "@maple/views/charts/fixed-metric-series"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { chartFrameClass } from "@maple/views/kit/ChartFrame"
+import { ChartEmpty } from "@maple/views/kit/ChartState"
 import { ChartSkeleton, type ChartSkeletonVariant } from "@maple/views/kit/ChartSkeleton"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { FixedMetricChart } from "@maple/views/kit/charts/FixedMetricChart"
@@ -582,6 +584,7 @@ export const ServiceMetricsGrid = <M>(
 	timeZone: string,
 ) => {
 	const hasOverlay = input.markers.length > 0
+	const isQuiet = !hasRequests(input.rows)
 	return h.div
 		.attrs({
 			"data-metrics-grid": "",
@@ -597,7 +600,8 @@ export const ServiceMetricsGrid = <M>(
 		.children(
 			Arr.map(CHARTS, (chart) => {
 				const context = state.context
-				const isChart = !state.isLoading && context !== null
+				const isReady = !state.isLoading && context !== null
+				const isChart = isReady && !isQuiet
 				return h.div
 					.key(chart.id)
 					.attrs({ "data-linked-cursor-chart": chart.id, class: "h-[240px] md:h-[280px]" })
@@ -612,7 +616,11 @@ export const ServiceMetricsGrid = <M>(
 									? "flex-1 min-h-0 p-2 overflow-visible"
 									: undefined,
 							},
-							isChart ? ChartBody(h, input, chart, context) : ChartSkeleton(h, chart.skeleton),
+							isChart
+								? ChartBody(h, input, chart, context)
+								: isReady
+									? ChartEmpty(h, {}, ["No requests in this window"])
+									: ChartSkeleton(h, chart.skeleton),
 						),
 					)
 			}),

@@ -4,7 +4,7 @@ import { bucketIntervalLabel, inferBucketSeconds, inferRangeMs, parseBucketMs } 
 // The series model of the fixed metric charts. No `@tanstack/charts` import: views read this too.
 
 import { rowsDomainMs, type TimeseriesAxisContext, type TimeseriesRow } from "./timeseries-rows"
-import { DateTime, Number as Num, Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr, Record as Rec } from "effect"
 
 /** `normaliseFixedRows`: rows with their bucket parsed; a row with no parseable bucket is dropped. */
 export const normaliseFixedRows = (data: ReadonlyArray<Record<string, unknown>>): Array<TimeseriesRow> =>
@@ -24,6 +24,19 @@ const reportedNothingPredicate = (
 		? (row) => (typeof row.totalCount === "number" ? row.totalCount === 0 : true)
 		: undefined
 
+/** What only a request can have. The series is filled with zeros, which here would read as an outage. */
+const REQUEST_KEYS = ["errorRate", "p50LatencyMs", "p95LatencyMs", "p99LatencyMs", "apdexScore"] as const
+
+const isSilent = (row: Readonly<Record<string, unknown>>) => row.totalCount === 0
+
+/** A bucket without requests keeps its volume of zero and loses the rates it cannot have. */
+const withoutSilentRates = (row: TimeseriesRow): TimeseriesRow =>
+	isSilent(row) ? { ...row, ...Rec.fromEntries(Arr.map(REQUEST_KEYS, (key) => [key, null] as const)) } : row
+
+/** Whether any bucket counted a request; rows that carry no count are taken to have. */
+export const hasRequests = (rows: ReadonlyArray<Readonly<Record<string, unknown>>>): boolean =>
+	Arr.some(rows, (row) => !isSilent(row) || (typeof row.throughput === "number" && row.throughput > 0))
+
 export interface FixedMetricModel {
 	readonly rows: ReadonlyArray<TimeseriesRow>
 	readonly plotRows: ReadonlyArray<TimeseriesRow>
@@ -38,7 +51,7 @@ export const fixedMetricModel = (
 	timeZone: string | null,
 	nowMs: number,
 ): FixedMetricModel => {
-	const rows = normaliseFixedRows(data)
+	const rows = Arr.map(normaliseFixedRows(data), withoutSilentRates)
 	const isEmpty = reportedNothingPredicate(rows)
 	const trimOptions = isEmpty === undefined ? { now: nowMs } : { isEmpty, now: nowMs }
 	const first = findFirstPartialIndex(rows, { now: nowMs })
