@@ -19,6 +19,7 @@ import {
 
 export const HUB_LAB_ITEMS = [
 	"loaded",
+	"sections",
 	"loading",
 	"failed",
 	"empty",
@@ -53,6 +54,22 @@ const worstIssues: ReadonlyArray<V2ErrorIssue> = Arr.map(Arr.range(0, 3), (index
 		open_pull_request_count: 37,
 	}),
 )
+
+/** One issue per part of the impact list: new, back after a fix, earlier, and an alert. */
+const sectionIssues: ReadonlyArray<V2ErrorIssue> = [
+	hubIssue(0, {
+		first_seen_at: "2026-10-01T09:00:00.000Z",
+		exception_type: "@acme/billing/CardDeclinedError",
+		exception_message: "card declined by issuer",
+	}),
+	hubIssue(1, { workflow_state: "regressed", regression_count: 1 }),
+	hubIssue(2, { exception_type: "@acme/http/PoolTimeoutError", exception_message: "" }),
+	hubIssue(3, {
+		kind: "alert",
+		exception_type: "High error rate",
+		exception_message: "error_rate gt 0.05",
+	}),
+]
 
 const failure = (data: HubLabData) =>
 	toLoadFailure(
@@ -92,6 +109,8 @@ export const hubLabState = (item: HubLabItem, data: HubLabData): HubLabState => 
 	switch (item) {
 		case "loaded":
 			return { search: {}, answers: loaded(issues), seed: RAIL }
+		case "sections":
+			return { search: {}, answers: loaded(sectionIssues), seed: RAIL }
 		case "loading":
 			return { search: {}, answers: {}, seed: {} }
 		case "failed":

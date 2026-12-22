@@ -1,16 +1,15 @@
 import { VcsQueueError, VcsSyncJob } from "@maple/domain/http"
-import { OrgId } from "@maple/primitives"
-import { Number as Num, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import {
 	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend-platform/bindings"
-import { ApiClusterWake } from "@maple/backend-platform/cluster-wake"
 
 // Vendor-agnostic queue producer sending Schema-encoded `VcsSyncJob`s for every
 // provider (discriminated by `job.provider`). Webhook deltas and bulk refreshes go
-// to separate queues, so a scheduled sync's thousands of jobs never delay a webhook.
+// to separate queues, so a scheduled sync's thousands of jobs never delay a webhook. Bulk refreshes
+// stay on a queue because its consumer's `maxConcurrency` is what caps them.
 
 const encodeJob = Schema.encodeSync(VcsSyncJob)
 
@@ -116,39 +115,8 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 				[VCS_BACKFILL_QUEUE]: yield* VcsBackfillQueueProducer,
 				[REPO_SCAN_QUEUE]: yield* RepoScanQueueProducer,
 			}
-			const apiCluster = yield* Effect.serviceOption(ApiClusterWake)
 			const toQueueError = (error: { readonly message: string }) =>
 				new VcsQueueError({ message: error.message })
-
-			const dispatchBackfillToCluster = (job: VcsSyncJob, delaySeconds?: number) =>
-				Effect.gen(function* () {
-					if (Option.isNone(apiCluster)) return false
-					const now = yield* Clock.currentTimeMillis
-					const dueAt =
-						delaySeconds === undefined
-							? now
-							: Num.sum(now, Num.multiply(clampQueueDelaySeconds(delaySeconds), 1000))
-					const externalRepoId = "externalRepoId" in job ? job.externalRepoId : "installation"
-					const branch = "branch" in job && typeof job.branch === "string" ? job.branch : undefined
-					const orgId =
-						"orgId" in job ? Schema.decodeUnknownOption(OrgId)(job.orgId) : Option.none<OrgId>()
-					return yield* apiCluster.value.trigger({
-						_tag: "VcsBackfill",
-						provider: job.provider,
-						...Option.match(orgId, {
-							onNone: () => undefined,
-							onSome: (value) => ({ orgId: value }),
-						}),
-						externalInstallationId: job.externalInstallationId,
-						externalRepoId,
-						...Option.match(Option.fromUndefinedOr(branch), {
-							onNone: () => undefined,
-							onSome: (value) => ({ branch: value }),
-						}),
-						dueAt,
-						jobJson: encodeJson(encodeJob(job)),
-					})
-				})
 
 			const send = Effect.fn("VcsSyncQueue.send", {
 				kind: "producer",
@@ -160,10 +128,6 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 					"vcs.job.kind": job.kind,
 					"vcs.provider": job.provider,
 				})
-				if (destination === VCS_BACKFILL_QUEUE) {
-					const routed = yield* dispatchBackfillToCluster(job, options?.delaySeconds)
-					if (routed) return
-				}
 				const body = encodeJob(job)
 				const delay = Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(options?.delaySeconds), (delaySeconds) => ({
@@ -215,30 +179,8 @@ export class VcsSyncQueue extends Context.Service<VcsSyncQueue, VcsSyncQueueApi>
 						[VCS_BACKFILL_QUEUE, backfill],
 						[REPO_SCAN_QUEUE, repoScans],
 					] as const,
-					([destination, group]) => {
-						if (group.length === 0) return Effect.void
-						if (destination === VCS_BACKFILL_QUEUE && Option.isSome(apiCluster)) {
-							return Effect.forEach(
-								group,
-								(job) =>
-									dispatchBackfillToCluster(job).pipe(
-										Effect.map((routed) => ({ job, routed })),
-									),
-								{ concurrency: 4 },
-							).pipe(
-								Effect.flatMap((results) => {
-									const failed = Arr.map(
-										Arr.filter(results, ({ routed }) => !routed),
-										({ job }) => job,
-									)
-									return Arr.isReadonlyArrayEmpty(failed)
-										? Effect.void
-										: sendBatchTo(VCS_BACKFILL_QUEUE, failed)
-								}),
-							)
-						}
-						return sendBatchTo(destination, group)
-					},
+					([destination, group]) =>
+						group.length === 0 ? Effect.void : sendBatchTo(destination, group),
 					{ discard: true },
 				)
 			}

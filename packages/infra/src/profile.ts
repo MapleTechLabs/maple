@@ -2,11 +2,11 @@ import { DEFAULT_MAPLE_REGION } from "./region.ts"
 import type { MapleDeployment, MapleDomains } from "./cloudflare/stage.ts"
 
 /**
- * How a deployment reaches the app database: `declared` (deploy-declared PlanetScale roles and
- * Hyperdrive configs on prd), `managed` (from `MAPLE_PG_URL`, dev), or `preview` (a Neon branch
- * per PR, migrated by its deploy). See docs/infra.md.
+ * How a deployment reaches the app database: `ref` (dashboard Hyperdrive configs by id, US prd),
+ * `declared` (deploy-declared PlanetScale roles and Hyperdrive configs, EU prd), `managed` (from
+ * `MAPLE_PG_URL`, dev), or `preview` (a Neon branch per PR, migrated by its deploy). See docs/infra.md.
  */
-export type MapleDatabaseMode = "declared" | "managed" | "preview"
+export type MapleDatabaseMode = "ref" | "declared" | "managed" | "preview"
 
 /** Per-Hyperdrive connection budgets for declared prd databases (`originConnectionLimit`). */
 export interface MapleDbPoolBudgets {
@@ -110,7 +110,7 @@ const scaling = (min: number, max: number): IngestScaling => ({
 
 /** US prd: sized from ~1,300 req/s per vCPU, with AZ redundancy. */
 const US_PRD: MapleProfile = {
-	database: "declared",
+	database: "ref",
 	migratesDatabase: true,
 	deploys: {
 		sharedApps: true,
@@ -135,8 +135,8 @@ const US_PRD: MapleProfile = {
 	electric: { taskSize: { cpu: 512, memory: 1024 }, dbPoolSize: undefined },
 	scraper: { taskSize: { cpu: 512, memory: 1024 } },
 	sandbox: { instanceType: "standard-2", maxInstances: 40, executorMaxInstances: 10 },
-	// Dedicated Hyperdrive pools for api, ai, alerting, and pollers (sum = 44, alongside Electric + ingest).
-	dbPools: { api: 16, ai: 8, alerting: 12, pollers: 8 },
+	// Sized in the Cloudflare dashboard (`resolveHyperdriveRefId`).
+	dbPools: undefined,
 }
 
 /**

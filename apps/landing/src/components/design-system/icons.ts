@@ -48,6 +48,7 @@ export const icons = [
 	"CircleQuestionIcon",
 	"CircleWarningIcon",
 	"CircleXmarkIcon",
+	"ClockHalfDottedIcon",
 	"ClockIcon",
 	"CloudNodesIcon",
 	"CodeCommitIcon",

@@ -28,10 +28,10 @@ export interface MapleDbLogin {
 
 /**
  * A deploy-declared database (PlanetScale on prd, Neon on previews): the migrated branch, the
- * declared Hyperdrive config each consumer binds as `MAPLE_DB`, and the ECS logins.
+ * Hyperdrive config each consumer binds as `MAPLE_DB` (US prd: lookups of its dashboard configs), and the ECS logins.
  */
 export interface MapleDbResources {
-	/** The migrated branch name. */
+	/** The branch's name. As Worker env it orders the upload after the migrations. */
 	readonly branch: Output.Output<string>
 	readonly hyperdrives: Record<MapleDbConsumer, Cloudflare.Hyperdrive.Connection> | undefined
 	/** The ingest gateway's pooled login. */
