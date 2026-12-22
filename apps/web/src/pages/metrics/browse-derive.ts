@@ -55,10 +55,11 @@ export const toEntries = (rows: ReadonlyArray<MetricRow>): ReadonlyArray<Preview
 }
 
 /** The grid footer's total. The read stops at its cap, so a full one never counts every metric. */
-export const gridTotal = (rowCount: number, entryCount: number) =>
-	rowCount >= CATALOG_LIMIT
-		? { total: Number.POSITIVE_INFINITY, isCapped: true }
-		: { total: entryCount, isCapped: false }
+export const gridTotal = (rowCount: number, entryCount: number, shown: number) =>
+	rowCount < CATALOG_LIMIT
+		? { total: entryCount, isCapped: false }
+		: // More to mount reads "more available"; with every entry mounted, the footer names the cap.
+			{ total: entryCount > shown ? Number.POSITIVE_INFINITY : undefined, isCapped: true }
 
 /** The mounted grid pages: `visiblePages` pages of `PAGE_SIZE` entries. */
 export const gridPages = (

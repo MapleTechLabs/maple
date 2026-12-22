@@ -225,7 +225,7 @@ export const PreviewGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 		),
 		ListFooter(h, {
 			shown,
-			...gridTotal(options.rows.length, entries.length),
+			...gridTotal(options.rows.length, entries.length, shown),
 			noun: "metrics",
 			hasMore: entries.length > shown,
 			onLoadMore: options.onLoadMore,
