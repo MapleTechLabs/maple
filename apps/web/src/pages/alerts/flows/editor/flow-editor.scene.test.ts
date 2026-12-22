@@ -176,6 +176,18 @@ describe("alert flow canvas editor", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("destinations still loading never read as deleted", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ ...editing(), destinations: undefined })
+					s.keepPending("destinations").click(card("tell_payments"))
+					s.expect(text("A deleted destination")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("a chain list that failed to load says so and reads again on Try again", async () => {
 		await expect(
 			run(
