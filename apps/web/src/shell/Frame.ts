@@ -107,11 +107,15 @@ export const ShellFrame = <M, R = never>(h: Html.H<M>, inputs: FrameInputs<M, R>
 				})
 				.children("Skip to main content"),
 			!inputs.isMobile && DesktopSidebar(h, inputs),
-			SidebarInset(h).children(
-				PageLayoutRoot(h).children(inputs.topbar, inputs.banners, inputs.page),
-				inputs.isAppOutdated && AppUpdatePill(h, inputs.onReload),
-				inputs.supportChannel,
-			),
+			// Keyed: the sidebar before it comes and goes at the phone breakpoint, and without a key the page
+			// was rebuilt with it, dropping what was typed when a phone turned.
+			SidebarInset(h)
+				.key("inset")
+				.children(
+					PageLayoutRoot(h).children(inputs.topbar, inputs.banners, inputs.page),
+					inputs.isAppOutdated && AppUpdatePill(h, inputs.onReload),
+					inputs.supportChannel,
+				),
 		)
 
 /** Base UI's sheet for the mobile nav; the root draws it after the frame while it is open. */
