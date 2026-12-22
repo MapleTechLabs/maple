@@ -2,6 +2,7 @@ import { column, defineDatasource, engine, type InferRow, t } from "@maple-dev/e
 import * as CH from "@maple-dev/effect-orm/clickhouse"
 import { OrgId, type SloLatencyThresholdMs, SpanId, TraceId } from "@maple/primitives"
 import { DEFAULT_RETENTION_DAYS, type RetentionSignal } from "../retention"
+import { DEPLOYMENT_ENV_SQL } from "./semconv-renames"
 import {
 	EVENTS_RETENTION_COLUMN_FORWARD,
 	PRODUCT_EVENTS_FORWARD_QUERY,
@@ -299,6 +300,11 @@ export const traces = defineDatasource("traces", {
 		DroppedAttributesCount: droppedCountColumn("$.dropped_attributes_count"),
 		DroppedEventsCount: droppedCountColumn("$.dropped_events_count"),
 		DroppedLinksCount: droppedCountColumn("$.dropped_links_count"),
+		/**
+		 * The deployment environment, so a filter on it does not read the whole attribute map. Computed:
+		 * a part from before the column reads it from the map, and gets no faster.
+		 */
+		DeploymentEnv: t.string().lowCardinality().defaultExpr(DEPLOYMENT_ENV_SQL),
 		// The `*AttributeItems` search arrays are ClickHouse-only: see
 		// `clickhouse/clickhouse-only-columns.ts`.
 	},

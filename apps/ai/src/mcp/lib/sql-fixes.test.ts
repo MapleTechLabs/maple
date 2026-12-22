@@ -123,7 +123,7 @@ it("fixFromError", () => {
 		expect.soft(fix?.sql, sql).not.toMatch(new RegExp(`\\b${from}\\b`))
 	}
 
-	// reads DeploymentEnv on traces from the resource attributes
+	// reads DeploymentEnv from the resource attributes on a cluster whose traces predates the column
 	expect
 		.soft(
 			fixFromError(
@@ -132,6 +132,27 @@ it("fixFromError", () => {
 			)?.sql,
 		)
 		.toContain("ResourceAttributes['deployment.environment.name']")
+	// in one pass from an alias or a qualified name, and never ambiguous with a joined table's column
+	const attributes = (of: string) =>
+		`coalesce(nullIf(${of}ResourceAttributes['deployment.environment.name'], ''), ${of}ResourceAttributes['deployment.environment'])`
+	const join = "traces t JOIN service_map_spans s ON t.SpanId = s.SpanId"
+	for (const [from, written, to] of [
+		["traces", "environment", attributes("")],
+		["traces t", "t.DeploymentEnv", attributes("t.")],
+		["traces t", "t.deployment_env", attributes("t.")],
+		[join, "t.DeploymentEnv", attributes("t.")],
+		[join, "environment", "s.DeploymentEnv"],
+		["traces JOIN service_map_spans USING (SpanId)", "environment", "service_map_spans.DeploymentEnv"],
+	] as const)
+		expect
+			.soft(
+				fixFromError(
+					`SELECT count() FROM ${from} WHERE $__orgFilter AND ${written} = 'production'`,
+					unknown(written),
+				)?.rewrites,
+				`${written} on ${from}`,
+			)
+			.toEqual([{ from: written, to }])
 })
 
 it("guardSelectStar", () => {

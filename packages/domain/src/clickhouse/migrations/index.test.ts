@@ -23,6 +23,8 @@ import { migration_0082_trace_index_span_count_and_links } from "./0082_trace_in
 import { migration_0083_dependency_edge_targets } from "./0083_dependency_edge_targets"
 import { migration_0084_metric_catalog_key_rollups } from "./0084_metric_catalog_key_rollups"
 import { migration_0085_span_log_fidelity } from "./0085_span_log_fidelity"
+import { migration_0088_traces_deployment_env } from "./0088_traces_deployment_env"
+import { DEPLOYMENT_ENV_SQL } from "../../tinybird/semconv-renames"
 import { migration_0086_ai_trace_index_provider_operation } from "./0086_ai_trace_index_provider_operation"
 import { gatewaySelfManagedOmittedColumns } from "../../tinybird/ingest-token"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
@@ -892,5 +894,20 @@ describe("migration 0086: provider and operation on ai_trace_index", () => {
 		expect.soft(sortingKey).not.toMatch(/\b(Provider|Operation)\b/)
 		expect.soft(migration_0086_ai_trace_index_provider_operation.failureIsFatal).toBe(true)
 		expect.soft(migration_0086_ai_trace_index_provider_operation.requiredForIngest).toBe(false)
+	})
+})
+
+describe("migration 0088: the deployment environment on traces", () => {
+	it("only adds the column the schema ships, computed so older rows read it too", () => {
+		const [statement, ...rest] = migration_0088_traces_deployment_env.statements
+		expect(rest).toEqual([])
+		const definition = Str.replace("ALTER TABLE traces ADD COLUMN IF NOT EXISTS ", "")(statement)
+		expect(definition).toBe(`DeploymentEnv LowCardinality(String) DEFAULT ${DEPLOYMENT_ENV_SQL}`)
+		const traces = Arr.findFirst(
+			latestSnapshotStatements,
+			Str.startsWith("CREATE TABLE IF NOT EXISTS traces ("),
+		)
+		expect(Option.getOrElse(traces, () => "")).toContain(`    ${definition}`)
+		expect(migration_0088_traces_deployment_env.requiredForIngest).toBe(false)
 	})
 })
