@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import {
+	AlertIncidents,
 	StatusPageComponents,
 	StatusPageIncidentComponents,
 	StatusPageIncidentUpdates,
@@ -17,6 +18,7 @@ import {
 import {
 	StatusPageIncidentId,
 	StatusPageIncidentUpdateId,
+	type AlertIncidentId,
 	type OrgId,
 	type StatusPageComponentId,
 	type StatusPageId,
@@ -58,6 +60,17 @@ export interface ListOrgStatusPageIncidentsOptions {
 	readonly limit: number
 	readonly offset: number
 }
+
+/** Whether the alert behind an incident still fires. The sweep closes an incident whose alert does not. */
+const isAlertOpen = (db: MapleDb, orgId: OrgId, id: AlertIncidentId) =>
+	db
+		.run(
+			PG.from(AlertIncidents)
+				.select("id")
+				.where(($) => [$.orgId.eq(orgId), $.id.eq(id), $.status.neq("resolved")])
+				.limit(1),
+		)
+		.pipe(Effect.map(Arr.isReadonlyArrayNonEmpty))
 
 export interface CreateStatusPageIncidentInput {
 	readonly kind: StatusPageIncidentKind
@@ -414,10 +427,15 @@ export const makeIncidentManagement = ({ dbExecute, findPage }: IncidentManageme
 						if (!closed) return yield* invalid("Only a closing update sets when it ended")
 						yield* validateResolvedAt(input.resolvedAt, current.startedAt, now)
 					}
+					const unlink =
+						!closed && isClosedStatus(current.status) && current.alertIncidentId !== null
+							? !(yield* isAlertOpen(db, orgId, current.alertIncidentId))
+							: false
 					const written = yield* db.run(
 						PG.update(StatusPageIncidents)
 							.set({
 								status: input.status,
+								...(unlink ? { alertIncidentId: null } : undefined),
 								...Option.match(Option.fromUndefinedOr(input.impact), {
 									onNone: () => undefined,
 									onSome: (impact) => ({ impact }),
