@@ -511,6 +511,24 @@ describe("ChatWorkspaceService", () => {
 		}),
 	)
 
+	it.effect("gives a workspace linked again its old id, so its alert destinations work again", () =>
+		Effect.gen(function* () {
+			const chat = yield* ChatWorkspaceService
+			const link = Effect.gen(function* () {
+				const { url } = yield* chat.beginInstall(ORG, USER, TEST_CONNECTOR, CALLBACK)
+				yield* chat.completeInstall(
+					TEST_CONNECTOR,
+					callback(stateFrom(url), "workspace-again", "Acme"),
+					ME,
+				)
+				return Option.getOrThrow(yield* chat.resolve(TEST_CONNECTOR, "workspace-again")).workspaceId
+			})
+			const first = yield* link
+			yield* chat.uninstall(ORG, first)
+			assert.strictEqual(yield* link, first)
+		}).pipe(Effect.provide(makeLayer(freshDb()))),
+	)
+
 	it.effect("scopes settings and unlink to the owning org", () =>
 		Effect.gen(function* () {
 			const testDb = freshDb()
