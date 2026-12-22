@@ -132,6 +132,36 @@ describe("custom role editor", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// ... also when the list shows it only after a second failed save with other edits
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(ON_CALL.id)
+					s.send(tick("uptime_monitors:manage"))
+					const permissions = s.model.draft?.permissions ?? []
+					s.send(Msg.ClickedSave())
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+					s.send(Msg.ChangedName({ value: "Responder" })).send(Msg.ClickedSave())
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+					const list = new RoleListResponse({
+						...LIST,
+						custom: Arr.map(LIST.custom, (role) =>
+							role.id === ON_CALL.id
+								? new CustomRoleResponse({ ...role, permissions, updatedAt: 5 })
+								: role,
+						),
+					})
+					s.loaded("list", list)
+					s.send(Msg.ClickedSave()).expectExact(SaveRole)
+					expect(argsOf(s)).toMatchObject({ expectedUpdatedAt: 5, payload: { name: "Responder" } })
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// a failed save says why and keeps the drafts
 		await expect(
 			run(

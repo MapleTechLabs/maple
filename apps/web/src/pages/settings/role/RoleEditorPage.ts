@@ -126,7 +126,7 @@ const update: Impl["update"] = {
 	ClickedDiscard: ($) =>
 		$.model.isSaving
 			? $.model
-			: $.evolve({ draft: null, draftBase: null, submitted: null, isSaveUnfinished: false }),
+			: $.evolve({ draft: null, draftBase: null, submitted: [], isSaveUnfinished: false }),
 	ClickedSave: ($) => {
 		const ctx = ctxOf($)
 		const draft = currentDraft(ctx)
@@ -137,12 +137,14 @@ const update: Impl["update"] = {
 			onSome: (custom) => {
 				const { draftBase, submitted } = $.model
 				// This editor's own failed save moved the role on, so the next one starts from there.
-				const isOwnSave = submitted !== null && isStoredAs(custom, submitted)
+				const isOwnSave = Arr.some(submitted, (sent) => isStoredAs(custom, sent))
 				const expectedUpdatedAt = isOwnSave ? custom.updatedAt : (draftBase ?? custom.updatedAt)
 				const payload = savePayload(draft)
-				return $.evolve({ isSaving: true, draftBase: expectedUpdatedAt, submitted: payload }).run(
-					SaveRole.make({ roleId: custom.id, payload, expectedUpdatedAt }),
-				)
+				return $.evolve({
+					isSaving: true,
+					draftBase: expectedUpdatedAt,
+					submitted: [...submitted, payload],
+				}).run(SaveRole.make({ roleId: custom.id, payload, expectedUpdatedAt }))
 			},
 		})
 	},
@@ -154,7 +156,7 @@ const update: Impl["update"] = {
 			saved: role,
 			draft: null,
 			draftBase: null,
-			submitted: null,
+			submitted: [],
 		}).run(toast("success", `${role.name} saved`)),
 	FailedSave: ($, { error }) =>
 		$.evolve({ isSaving: false, isSaveUnfinished: true }).run(
