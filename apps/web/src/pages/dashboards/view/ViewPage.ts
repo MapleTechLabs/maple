@@ -340,12 +340,14 @@ const view: Impl["view"] = (h, model) => {
 						]
 	const document = board._tag === "Ready" ? board.document : null
 	const displayedDocument = shownDocumentOf(model, queries)
+	// The controls follow what the canvas draws: a previewed version has its own variables and range.
+	const controlled = displayedDocument ?? document
 	const isReadOnly = gate.isWriteBlocked || model.previewedVersionId !== null
 	const clock = { nowMs: model.nowMs ?? 0, timeZone: props.context.timeZone }
 	return h.div.class("contents").children(
 		DashboardPage(
 			h,
-			document === null
+			document === null || controlled === null
 				? { width: "full" }
 				: {
 						width: "full",
@@ -377,31 +379,31 @@ const view: Impl["view"] = (h, model) => {
 						actions: Toolbar(h, {
 							gate,
 							isReadOnly,
-							timeRange: timeRangeOf(props, document, gate.isEditing),
+							timeRange: timeRangeOf(props, controlled, gate.isEditing),
 							timeZone: props.context.timeZone,
 							nowMs: model.nowMs,
 							refresh: props.search.refresh,
-							savedRefresh: document.refreshIntervalSeconds,
+							savedRefresh: controlled.refreshIntervalSeconds,
 							isReloading: model.isReloading,
 							isMoreMenuInitiallyOpen: model.isMoreMenuInitiallyOpen,
 						}),
 						sticky: VariableSelects(h, {
 							orgId: props.context.orgId,
-							variables: document.variables ?? [],
-							values: variablesOf(props, model, document, gate).values,
+							variables: controlled.variables ?? [],
+							values: variablesOf(props, model, controlled, gate).values,
 							optionsByName: optionsByNameOf(
 								props.context.orgId,
-								document.variables ?? [],
+								controlled.variables ?? [],
 								model.variableOptions,
 								windowOf(
 									model,
-									timeRangeOf(props, document, gate.isEditing),
+									timeRangeOf(props, controlled, gate.isEditing),
 									props.context.timeZone,
 								),
 							),
 							window: windowOf(
 								model,
-								timeRangeOf(props, document, gate.isEditing),
+								timeRangeOf(props, controlled, gate.isEditing),
 								props.context.timeZone,
 							),
 							drafts: model.variableDrafts,
