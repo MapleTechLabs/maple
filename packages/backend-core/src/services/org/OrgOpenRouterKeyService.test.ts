@@ -65,6 +65,7 @@ const autumnStub = (world: World) =>
 		attach: die,
 		previewAttach: die,
 		openCustomerPortal: die,
+		listCustomers: die,
 		listPlans: die,
 		applyReward: die,
 		cancelPlans: die,

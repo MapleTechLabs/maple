@@ -46,7 +46,7 @@ export const NativePageContext = Schema.Struct({
 	hasSecurityAudit: Schema.Boolean,
 	/** The org is in the `alertFlows` rollout: rule pages show the flow that routes a rule. */
 	hasAlertFlows: Schema.Boolean,
-	/** The viewer can read Maple AI Alerts (`telemetry:read`, or self-hosted). */
+	/** Maple AI Alerts runs for the org (a paid plan) and the viewer can read it; always on self-hosted. */
 	hasSmartAlerts: Schema.optionalKey(Schema.Boolean),
 	canReadDeployments: Schema.optionalKey(Schema.Boolean),
 	/** The viewer may change the plan or add a card (`billing:manage`). */

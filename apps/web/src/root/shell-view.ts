@@ -39,7 +39,7 @@ import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { ShellMessage } from "./shell/message"
 import {
-	canReadSmartAlerts,
+	hasSmartAlerts,
 	hidesTopbarConnect,
 	iosPromptUser,
 	pinnedNamespaceOf,
@@ -226,7 +226,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 							props: {
 								orgId,
 								path: currentPath,
-								hasSmartAlerts: canReadSmartAlerts(clerk),
+								hasSmartAlerts: hasSmartAlerts(clerk),
 							},
 						}),
 			connect:

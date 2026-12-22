@@ -31,7 +31,7 @@ export interface PageContext {
 	readonly hasLlmEvals?: boolean
 	/** The org is in the `alertFlows` rollout: multi-step alert flows; absent means it is not. */
 	readonly hasAlertFlows?: boolean
-	/** The viewer can read Maple AI Alerts (`telemetry:read`, or self-hosted). */
+	/** Maple AI Alerts runs for the org (a paid plan) and the viewer can read it; always on self-hosted. */
 	readonly hasSmartAlerts?: boolean
 	/** Maple AI waits on billing (`getAiCardGate`): its entry points ask for a card; absent means it runs. */
 	readonly aiCardGate?: AiCardGate

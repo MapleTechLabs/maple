@@ -356,6 +356,7 @@ const autumnStub = (entitled: boolean | "sso-only") =>
 		attach: die,
 		previewAttach: die,
 		openCustomerPortal: die,
+		listCustomers: die,
 		listPlans: die,
 		applyReward: die,
 		cancelPlans: die,

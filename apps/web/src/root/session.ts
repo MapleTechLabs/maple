@@ -31,7 +31,7 @@ import {
 } from "../route"
 import {
 	canReadDeployments,
-	canReadSmartAlerts,
+	hasSmartAlerts,
 	presenceOf,
 	canManageBilling,
 	type ShellClerk,
@@ -200,7 +200,7 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasSecurityPosture: flagOf(model, "securityPosture"),
 	hasSecurityAudit: flagOf(model, "securityAudit"),
 	hasAlertFlows: flagOf(model, "alertFlows"),
-	hasSmartAlerts: canReadSmartAlerts(shellClerkOf(model)),
+	hasSmartAlerts: hasSmartAlerts(shellClerkOf(model)),
 	canManageBilling: canManageBilling(shellClerkOf(model)),
 	canReadDeployments:
 		!isLabMode() &&

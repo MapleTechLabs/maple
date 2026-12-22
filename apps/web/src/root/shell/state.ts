@@ -17,6 +17,7 @@ import {
 	probeOf,
 	resolveInfraSurfaces,
 } from "../../data/infra-surfaces"
+import { getAiCardGate } from "../../kit/billing/plan-gating"
 import { RememberedBilling } from "../../kit/billing/remembered-billing"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
@@ -260,6 +261,15 @@ export const canReadSmartAlerts = (
 ) =>
 	!isClerk ||
 	(clerk !== null && Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "telemetry:read")))
+
+/**
+ * Maple AI Alerts runs for the org and the viewer can read it. Only paying orgs are scored, so the
+ * others keep the anomaly alerts and threshold rules that do run for them.
+ */
+export const hasSmartAlerts = (
+	clerk: Pick<ShellClerk, "maybeGrants" | "customer"> | null,
+	isClerk: boolean = isClerkAuthEnabled,
+) => canReadSmartAlerts(clerk, isClerk) && (!isClerk || getAiCardGate(clerk?.customer) === null)
 
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's

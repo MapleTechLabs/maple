@@ -1708,6 +1708,7 @@ describe("resolveRuntimeConfig caching", () => {
 				attach: die,
 				previewAttach: die,
 				openCustomerPortal: die,
+				listCustomers: die,
 				listPlans: die,
 				applyReward: die,
 				cancelPlans: die,

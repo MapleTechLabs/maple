@@ -83,6 +83,7 @@ export interface AutumnPlanCancel {
 
 type AutumnRoute =
 	| "getOrCreateCustomer"
+	| "listCustomers"
 	| "aggregateEvents"
 	| "attach"
 	| "previewAttach"
@@ -94,6 +95,7 @@ type AutumnRoute =
 
 const ROUTE_PATHS: Record<AutumnRoute, string> = {
 	getOrCreateCustomer: "/v1/customers.get_or_create",
+	listCustomers: "/v1/customers.list",
 	aggregateEvents: "/v1/events.aggregate",
 	attach: "/v1/billing.attach",
 	previewAttach: "/v1/billing.preview_attach",
@@ -304,6 +306,8 @@ export interface AutumnClientApi {
 			readonly createInStripe?: boolean | undefined
 		},
 	) => AutumnCall
+	/** One page of every customer with its subscriptions; `nextCursor` in the answer reads the next. */
+	readonly listCustomers: (options: { readonly cursor?: string | undefined }) => AutumnCall
 	/**
 	 * Always an explicit window. Autumn's named `1bc` range is NOT "the current
 	 * cycle since the last reset": it looks backward one cycle-length from now
@@ -452,6 +456,9 @@ const callUpdateBillingControls = (
 				}),
 			)
 
+/** The most the pinned API version takes in one page. */
+const CUSTOMER_LIST_PAGE_SIZE = 1000
+
 /**
  * Autumn's REST routes, bound to the worker's credentials and one `HttpClient`.
  *
@@ -493,6 +500,16 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 						// The SDK's custom handler appended this unconditionally, and the
 						// billing UI reads `balances` — keep appending it.
 						expand: [...expand, "balances.feature"],
+					}),
+
+				listCustomers: ({ cursor }) =>
+					call("listCustomers", {
+						limit: CUSTOMER_LIST_PAGE_SIZE,
+						// The name matters: Autumn ignores `cursor` and answers page one again.
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ start_cursor: cursor }),
+						}),
 					}),
 
 				aggregateEvents: (customerId, { featureId, customRange, groupBy }) =>

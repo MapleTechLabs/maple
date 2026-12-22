@@ -140,8 +140,9 @@ export const createShadowWorker = (
 			mirror: false,
 			runtimePlatform: { cpuArchitecture: "X86_64", operatingSystemFamily: "LINUX" },
 			command: ["--managed", "--environment", "production"],
-			cpu: 512,
-			memory: 1024,
+			// Every paying org's scorer, with a week of its history, stays in this task's memory.
+			cpu: 1024,
+			memory: 4096,
 			desiredCount: 1,
 			deploymentConfiguration: {
 				minimumHealthyPercent: 0,

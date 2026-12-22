@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import { type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
-import { canReadSmartAlerts } from "./state"
+import { canReadSmartAlerts, hasSmartAlerts } from "./state"
+import { BillingCustomer, BillingSubscription, BillingSubscriptionPlan } from "@maple/domain/http"
 import { Array as Arr, Option } from "effect"
 
 const OFF: NavFlags = { security: false, alertFlows: false }
@@ -172,5 +173,43 @@ describe("canReadSmartAlerts", () => {
 		expect(canReadSmartAlerts(null, true)).toBe(false)
 		// Self-hosted holds every permission.
 		expect(canReadSmartAlerts(null, false)).toBe(true)
+	})
+
+	const customerWith = (planIds: ReadonlyArray<string>) =>
+		new BillingCustomer({
+			id: "cus_1",
+			subscriptions: Arr.map(
+				planIds,
+				(planId) =>
+					new BillingSubscription({
+						planId,
+						plan: new BillingSubscriptionPlan({ name: planId, archived: false }),
+						autoEnable: false,
+						addOn: false,
+						status: "active",
+						pastDue: false,
+						trialEndsAt: null,
+						currentPeriodStart: null,
+						currentPeriodEnd: null,
+						quantity: 1,
+					}),
+			),
+			balances: {},
+			flags: {},
+			trialsUsed: [],
+		})
+
+	test("runs only for an org with a paid plan", () => {
+		const on = (planId?: string) => ({
+			...viewer(["telemetry:read"]),
+			customer: customerWith(planId === undefined ? [] : [planId]),
+		})
+		expect(hasSmartAlerts(on("startup"), true)).toBe(true)
+		expect(hasSmartAlerts(on("trial"), true)).toBe(false)
+		expect(hasSmartAlerts(on(), true)).toBe(false)
+		// Billing has not answered: nothing says the org does not pay.
+		expect(hasSmartAlerts({ ...viewer(["telemetry:read"]), customer: undefined }, true)).toBe(true)
+		expect(hasSmartAlerts({ ...on("startup"), ...viewer(["billing:manage"]) }, true)).toBe(false)
+		expect(hasSmartAlerts(null, false)).toBe(true)
 	})
 })
