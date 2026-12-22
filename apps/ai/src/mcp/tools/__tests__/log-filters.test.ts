@@ -156,6 +156,13 @@ describe("log pattern tools take environment and min_severity", () => {
 		expect(output.filters).toEqual({ environment: "production", minSeverity: "ERROR" })
 	})
 
+	it("mine_log_patterns points at the level of the pattern it found", async () => {
+		logRows = [{ ...logRow, severityText: "FATAL" }]
+		expect(markdown(await call("mine_log_patterns", {}))).toContain('severity="FATAL"')
+		logRows = [{ ...logRow, severityText: "Error" }]
+		expect(markdown(await call("mine_log_patterns", {}))).toContain('severity="ERROR"')
+	})
+
 	it("compare_log_patterns filters both samples and both counts by the severity floor", async () => {
 		await runToolDirect(rt, "compare_log_patterns", {
 			around_time: "2026-09-24 06:00:00",
