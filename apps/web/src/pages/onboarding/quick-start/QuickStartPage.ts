@@ -285,7 +285,8 @@ export const QuickStartPage = QuickStartDef.make({
 					},
 				}),
 			),
-		RefusedTrial: ($) => $.evolve({ trial: "Cards" }),
+		// The start may have gone through with only its answer lost: the re-read then leaves the cards.
+		RefusedTrial: ($) => $.evolve({ trial: "Cards" }).run(RefreshCustomer.make({})),
 		ElapsedTrialWait: ($) => (isTrialStarting($.model, $.props) ? $.evolve({ trial: "Cards" }) : $.model),
 		ViewedStep: ($, { step }) => $.run(TrackStepViewed.make({ step })),
 		ToggledLanguage: ($, { language }) =>

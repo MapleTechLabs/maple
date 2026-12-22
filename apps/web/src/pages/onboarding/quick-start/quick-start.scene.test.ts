@@ -112,6 +112,9 @@ describe("quick start trial", () => {
 						.subscription("trial:true", QuickStartMessage.RequestedTrial())
 						.check((current) => expect(current.subscriptions()).toEqual(["trial:true"]))
 						.resolve(StartTrial, QuickStartMessage.RefusedTrial())
+						// It may have started with only its answer lost, so the customer is read again.
+						.expectHas(RefreshCustomer.make({}))
+						.resolve(RefreshCustomer, Component.noop)
 						.resolve(WaitForTrial, QuickStartMessage.ElapsedTrialWait())
 						.expect(trialCards)
 						.toExist()
