@@ -368,6 +368,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							nowMs: model.nowMs,
 							timeZone,
 							isReturning: props.search.checkout === "complete",
+							returningPlanId: props.search.checkout_plan ?? null,
 						},
 						onEmit: {
 							SettledCheckout: ({ isConfirmed }) =>

@@ -28,6 +28,7 @@ const loadedScene = (grants: ReadonlyArray<Policy.Permission>, account = fx.stan
 			nowMs: SETTINGS_NOW,
 			timeZone: "UTC",
 			isReturning: false,
+			returningPlanId: null,
 		})
 		s.loaded("themeColors", {})
 		s.loaded("chartRuntime", {})

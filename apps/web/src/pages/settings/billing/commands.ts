@@ -144,7 +144,7 @@ export class AttachBillingPlan extends Command.Service<AttachBillingPlan>()("bil
 						.attach({
 							payload: new AttachRequest({
 								planId,
-								successUrl: buildCheckoutSuccessUrl(window.location.href),
+								successUrl: buildCheckoutSuccessUrl(window.location.href, planId),
 							}),
 						})
 						.pipe(

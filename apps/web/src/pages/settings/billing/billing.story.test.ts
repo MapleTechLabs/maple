@@ -41,6 +41,7 @@ const props = (
 	overrides: Partial<{
 		grants: ReadonlyArray<Policy.Permission>
 		isReturning: boolean
+		returningPlanId: string
 		isClerk: boolean
 	}> = {},
 ) => ({
@@ -51,6 +52,7 @@ const props = (
 	nowMs: SETTINGS_NOW,
 	timeZone: "UTC",
 	isReturning: overrides.isReturning ?? false,
+	returningPlanId: overrides.returningPlanId ?? null,
 })
 
 const BASE_READS = [
