@@ -365,7 +365,7 @@ it.effect("rejects an org filter a sibling OR escapes", () =>
 			assert.include(prepared.sql, "-- $__endTime")
 			assert.include(
 				prepared.sql,
-				"WHERE (OrgId = 'org_abc') AND (Timestamp >= toDateTime('2026-05-14 00:00:00') AND Timestamp <= toDateTime('2026-05-14 06:00:00'))",
+				"WHERE (OrgId = 'org_abc') AND (Timestamp >= toDateTime('2026-05-14 00:00:00') AND Timestamp <= toDateTime('2026-05-14 06:00:00') AND ",
 			)
 		}
 		{
@@ -426,3 +426,97 @@ it.effect("makeExecuteRawSql", () =>
 		}
 	}),
 )
+
+describe("$__timeFilter(Timestamp) on logs", () => {
+	const plain =
+		"(Timestamp >= toDateTime('2026-05-14 00:00:00') AND Timestamp <= toDateTime('2026-05-14 06:00:00'))"
+	const pruned =
+		"(Timestamp >= toDateTime('2026-05-14 00:00:00') AND Timestamp <= toDateTime('2026-05-14 06:00:00')" +
+		" AND TimestampTime >= toDateTime('2026-05-14 00:00:00') AND TimestampTime <= toDateTime('2026-05-14 06:00:00')" +
+		" AND toStartOfFiveMinutes(Timestamp) >= toStartOfFiveMinutes(toDateTime('2026-05-14 00:00:00'))" +
+		" AND toStartOfFiveMinutes(Timestamp) <= toStartOfFiveMinutes(toDateTime('2026-05-14 06:00:00')))"
+	const filter = "$__orgFilter AND $__timeFilter(Timestamp)"
+
+	it.effect.each([
+		`SELECT count() AS value FROM logs WHERE ${filter}`,
+		`SELECT Timestamp, Body FROM logs PREWHERE ${filter} WHERE Body != 'x' ORDER BY Timestamp`,
+		`SELECT toStartOfHour(Timestamp) AS t, count() FROM logs WHERE ${filter} GROUP BY t`,
+		`SELECT max(n) FROM (SELECT count() AS n FROM logs WHERE ${filter} GROUP BY ServiceName)`,
+		`WITH l AS (SELECT Body FROM logs WHERE ${filter}) SELECT count() FROM l`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND (Body = '' OR $__timeFilter(Timestamp))`,
+		`Select count() From logs Where ${filter}`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND NOT ((Body = 'x') OR ($__timeFilter(Timestamp)))`,
+		`SELECT count() FROM logs WHERE ${filter} AND arrayExists((k, v) -> v = '', mapKeys(LogAttributes), mapValues(LogAttributes))`,
+	])("adds partition and bucket bounds: %s", (sql) =>
+		Effect.gen(function* () {
+			assert.include((yield* prepareOk(sql)).sql, pruned)
+		}),
+	)
+
+	it.effect("drops the bounds when inlined copies of them would pass the size limit", () =>
+		Effect.gen(function* () {
+			const chained = (depth: number) => {
+				const ctes = Arr.makeBy(
+					depth,
+					(i) => `c${i + 1} AS (SELECT a.x FROM c${i} a JOIN c${i} b ON a.x = b.x)`,
+				)
+				return `WITH c0 AS (SELECT Body AS x FROM logs WHERE ${filter}), ${Arr.join(ctes, ", ")} SELECT * FROM c${depth}`
+			}
+			assert.include((yield* prepareOk(chained(4))).sql, pruned)
+			const { sql } = yield* prepareOk(chained(8))
+			assert.include(sql, plain)
+			assert.notInclude(sql, "TimestampTime")
+			assert.strictEqual((yield* prepareFail(chained(9))).code, "ResourceLimit")
+		}),
+	)
+
+	it.effect("keeps an alert window half-open", () =>
+		Effect.gen(function* () {
+			const { sql } = yield* prepareRawSql({
+				...baseInput,
+				sql: `SELECT count() AS value FROM logs WHERE ${filter}`,
+				workload: "alert",
+				wholeRange: true,
+			})
+			assert.include(sql, "Timestamp < toDateTime('2026-05-14 06:00:00') AND TimestampTime >=")
+		}),
+	)
+
+	it.effect.each([
+		// another table
+		`SELECT count() FROM traces WHERE ${filter}`,
+		`SELECT count() FROM traces WHERE ${filter} AND TraceId IN (SELECT TraceId FROM logs WHERE $__orgFilter)`,
+		// more than one source, or an alias
+		`SELECT count() FROM logs JOIN traces USING (TraceId) WHERE ${filter}`,
+		`SELECT count() FROM logs l WHERE ${filter}`,
+		// `Timestamp` or `logs` may name something else
+		`WITH logs AS (SELECT * FROM traces WHERE $__orgFilter) SELECT count() FROM logs WHERE ${filter}`,
+		`SELECT ObservedTimestamp AS Timestamp FROM logs WHERE ${filter}`,
+		`SELECT ObservedTimestamp AS "Timestamp" FROM logs WHERE ${filter}`,
+		`SELECT toStartOfHour(ObservedTimestamp) Timestamp FROM logs WHERE ${filter}`,
+		`SELECT Body AS TimestampTime FROM logs WHERE ${filter}`,
+		`SELECT Body AS /* sent */ Timestamp FROM logs WHERE ${filter}`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists(Timestamp /* item */ -> $__timeFilter(Timestamp), [now()])`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists(Timestamp /* ${Str.repeat(300)("x")} */ -> $__timeFilter(Timestamp), [now()])`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists((Timestamp, ${Arr.join(
+			Arr.makeBy(40, (i) => `parameter${i}`),
+			", ",
+		)}) -> $__timeFilter(Timestamp), [now()])`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists(lambda(tuple(Timestamp), $__timeFilter(Timestamp)), [now()])`,
+		`WITH Timestamp -> $__timeFilter(Timestamp) AS inside SELECT count() FROM logs WHERE $__orgFilter AND inside(now())`,
+		// a condition outside WHERE prunes nothing
+		`SELECT countIf($__timeFilter(Timestamp)) FROM logs WHERE $__orgFilter`,
+		`SELECT Timestamp FROM logs WHERE $__orgFilter GROUP BY Timestamp HAVING $__timeFilter(Timestamp)`,
+		// a subquery that starts with FROM
+		`SELECT count() FROM logs WHERE $__orgFilter AND TraceId IN (FROM traces SELECT TraceId WHERE ${filter})`,
+		// the subquery starts far after its parenthesis
+		`SELECT count() FROM logs WHERE $__orgFilter AND TraceId IN (${Str.repeat(100)(" ")}SELECT TraceId FROM traces WHERE ${filter})`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND TraceId IN (/* ${Str.repeat(100)("x")} */ SELECT TraceId FROM traces WHERE ${filter})`,
+	])("leaves the filter alone: %s", (sql) =>
+		Effect.gen(function* () {
+			const prepared = yield* prepareOk(sql)
+			assert.include(prepared.sql, plain)
+			assert.notInclude(prepared.sql, "toStartOfFiveMinutes")
+		}),
+	)
+})
