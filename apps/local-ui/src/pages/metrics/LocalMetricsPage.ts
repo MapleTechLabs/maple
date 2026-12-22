@@ -329,7 +329,7 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
-			return $.evolve({ searchSent: trimmed }).run(
+			return $.evolve({ searchSent: [...$.model.searchSent, trimmed] }).run(
 				replace(paramsHash($.props, { q: trimmed === "" ? null : trimmed })),
 			)
 		},

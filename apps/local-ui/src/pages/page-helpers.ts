@@ -1,6 +1,6 @@
 /** Shared location-hash helpers for local-ui native pages. */
 import { Subscription } from "effect/ui"
-import { Number as Num, Schema, Stream } from "effect"
+import { Array as Arr, Number as Num, Option, Schema, Stream } from "effect"
 import { withParams } from "../lib/page-contract"
 import { queryOf } from "../route"
 import { Navigate } from "../requests"
@@ -12,12 +12,13 @@ export const hashSearchOf = (props: NativePageProps): string => searchParamsOf(p
 
 /**
  * A page's search box. The hash moves a moment after a search is sent, so the box keeps both the
- * `q` it last saw there and the `q` it last sent: any other one came from outside and replaces the text.
+ * `q` it last saw there and those it sent since: any other one came from outside and replaces the text.
  */
 export const searchFields = {
 	searchText: Schema.String,
 	searchSeen: Schema.String,
-	searchSent: Schema.String,
+	/** Sent, and not seen in the hash yet; oldest first. */
+	searchSent: Schema.Array(Schema.String),
 	/** Retires the debounce timers of text that has changed since. */
 	searchVersion: Schema.Number,
 }
@@ -26,20 +27,35 @@ type SearchModel = typeof SearchModel.Type
 
 export const initialSearch = (props: NativePageProps): SearchModel => {
 	const q = hashSearchOf(props)
-	return { searchText: q, searchSeen: q, searchSent: q, searchVersion: 0 }
+	return { searchText: q, searchSeen: q, searchSent: [], searchVersion: 0 }
 }
 
 /** The search box's text: what is typed, unless the hash's `q` was changed from outside. */
 export const searchTextOf = (model: SearchModel, props: NativePageProps): string => {
 	const q = hashSearchOf(props)
-	return q === model.searchSeen || q === model.searchSent ? model.searchText : q
+	return q === model.searchSeen || model.searchSent.includes(q) ? model.searchText : q
 }
 
-/** The hash's `q` settled on `q`: the search sent, or one from outside that replaces the text. */
+/** The hash's `q` settled on `q`: a search sent, or one from outside that replaces the text. */
 export const settledSearch = (model: SearchModel, q: string): Partial<SearchModel> =>
-	q === model.searchSent
-		? { searchSeen: q }
-		: { searchText: q, searchSeen: q, searchSent: q, searchVersion: Num.increment(model.searchVersion) }
+	q === model.searchSeen
+		? {}
+		: Option.match(
+				Arr.findFirstIndex(model.searchSent, (sent) => sent === q),
+				{
+					onNone: () => ({
+						searchText: q,
+						searchSeen: q,
+						searchSent: [],
+						searchVersion: Num.increment(model.searchVersion),
+					}),
+					// A newer search may still be on its way to the hash.
+					onSome: (index) => ({
+						searchSeen: q,
+						searchSent: Arr.drop(model.searchSent, Num.increment(index)),
+					}),
+				},
+			)
 
 export const searchSubscription = <Message>(props: NativePageProps, settled: (q: string) => Message) => {
 	const q = hashSearchOf(props)

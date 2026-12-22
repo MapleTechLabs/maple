@@ -45,6 +45,28 @@ describe("local traces", () => {
 			}),
 		))
 
+	it("the search box keeps its text when the hash catches up with an older search it sent", () =>
+		scene(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				s.keepPending("list").keepPending("facets")
+				const search = Locator.attr("id", "traces-search")
+				s.type(search, "pay").expectExact(WaitTracesSearch)
+				s.resolve(WaitTracesSearch, LocalTracesMessage.ElapsedSearchDebounce({ version: 1 }))
+				s.resolve(Navigate, Component.noop)
+				s.type(search, "paym").expectExact(WaitTracesSearch)
+				s.resolve(WaitTracesSearch, LocalTracesMessage.ElapsedSearchDebounce({ version: 2 }))
+				s.resolve(Navigate, Component.noop)
+				assert.deepStrictEqual(s.pending, [])
+				Arr.forEach(["pay", "paym"], (q) => {
+					s.props(tracesProps(`q=${q}`))
+					s.keepPending("list").keepPending("facets")
+					s.subscription(`search|${q}`, LocalTracesMessage.SettledSearch({ q }))
+					s.expect(search).toHaveValue("paym")
+				})
+			}),
+		))
+
 	it("the search box follows a search cleared from the hash, and keeps what is being typed", () =>
 		scene(
 			Effect.gen(function* () {
