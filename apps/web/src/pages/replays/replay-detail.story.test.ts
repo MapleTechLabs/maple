@@ -241,6 +241,7 @@ describe("replay detail", () => {
 					)
 					tab.expect(text("Maria Garcia")).toExist()
 					tab.expect(text("on the page")).toExist()
+					tab.expect(Locator.attr("href", "/replays?userId=user_maria&timePreset=1mo")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
