@@ -4,13 +4,14 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Ref, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { RefreshCustomer, ShowToast } from "../../../app-requests"
 import { SETTINGS_NOW } from "../page/fixtures"
 import { BillingTab } from "./BillingTab"
 import {
 	AttachBillingPlan,
+	dropCustomerFor,
 	LinkBillingOrg,
 	RedirectToBilling,
 	RefreshBilling,
@@ -450,3 +451,15 @@ describe("Billing tab", () => {
 		).resolves.toBeUndefined()
 	})
 })
+
+it("a refresh of the customer drops the answer the app holds, and any other refresh keeps it", () =>
+	run(
+		Effect.gen(function* () {
+			const drops = yield* Ref.make(0)
+			const refresh = dropCustomerFor({ drop: Ref.update(drops, Num.increment) })
+			yield* refresh({ reads: ["plans"] })
+			expect(yield* Ref.get(drops)).toBe(0)
+			yield* refresh({ reads: ["customer"] })
+			expect(yield* Ref.get(drops)).toBe(1)
+		}),
+	))

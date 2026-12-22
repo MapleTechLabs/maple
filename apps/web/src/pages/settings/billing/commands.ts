@@ -11,6 +11,7 @@ import { NetworkErrorBody } from "@maple/web-data/lib/error-messages"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Duration, Effect, Schema } from "effect"
 import { trackProduct } from "../../../data/analytics"
+import { BillingCustomerCache } from "../../../data/billing-customer"
 import {
 	buildCheckoutSuccessUrl,
 	CHECKOUT_CONFIRM_POLL_MS,
@@ -63,12 +64,18 @@ const TAGS = {
 /** Every read the account decides: a link change makes them another org's. */
 export const ALL_BILLING_READS: ReadonlyArray<BillingRead> = BillingRead.literals
 
+/** The invalidated query reads this cache: a kept customer would hide what was just bought. */
+export const dropCustomerFor =
+	(cache: Pick<BillingCustomerCache["Service"], "drop">) =>
+	({ reads }: { readonly reads: ReadonlyArray<BillingRead> }) =>
+		Arr.contains(reads, "customer") ? cache.drop : Effect.void
+
 /** Reads `reads` again (Retry, a plan change, a checkout poll). */
 export class RefreshBilling extends Command.Service<RefreshBilling>()("billing/Refresh", {
 	args: { reads: Schema.Array(BillingRead) },
 	invalidates: ({ reads }) => Arr.map(reads, (read) => TAGS[read]),
 }) {
-	static readonly layer = this.toLayer(() => Effect.void)
+	static readonly layer = this.toLayer(Effect.map(BillingCustomerCache, dropCustomerFor))
 }
 
 /** The portal changes the customer, its eligibility and its invoices; the tab reads them again before leaving. */
