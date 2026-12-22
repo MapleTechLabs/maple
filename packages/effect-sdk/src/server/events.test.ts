@@ -170,6 +170,24 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("drops an event with an invalid timestamp and keeps the rest", () =>
+		Effect.gen(function* () {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			yield* Effect.addFinalizer(() => Effect.sync(() => warn.mockRestore()))
+			const { posts, layer } = stubClient()
+			yield* withEvents(config, layer, (events) =>
+				Effect.gen(function* () {
+					yield* events.track("bad_date", { timestamp: Number.NaN })
+					yield* events.track("bad_date", { timestamp: Number.NaN })
+					yield* events.track("good")
+					yield* events.flush
+				}),
+			)
+			expect(posts[0]?.lines).toEqual([expect.objectContaining({ name: "good" })])
+			expect(warn).toHaveBeenCalledTimes(1)
+		}),
+	)
+
 	it.effect("drains the buffer when the scope closes", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()

@@ -159,7 +159,7 @@ interface ProductEventLine {
 }
 
 export interface MapleEventsApi {
-	/** Buffer one event. Never fails; an invalid name is dropped with a one-shot warning. */
+	/** Buffer one event. Never fails; an invalid name or timestamp drops the event with a one-shot warning. */
 	readonly track: (name: string, options?: TrackOptions) => Effect.Effect<void>
 	/**
 	 * Write a user's properties (an `$identify` event). With `visitorId`, also links
@@ -241,6 +241,7 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		return batch
 	}
 	let warnedAboutName = false
+	let warnedAboutTimestamp = false
 	let warnedAboutClosed = false
 	let warnedAboutKey = false
 	let lastPostWarnAt: number | undefined
@@ -270,6 +271,11 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		if (warnedAboutName) return
 		warnedAboutName = true
 		console.warn("[MapleEvents] track() needs a non-empty event name; the call was ignored.")
+	}
+	const warnTimestamp = (): void => {
+		if (warnedAboutTimestamp) return
+		warnedAboutTimestamp = true
+		console.warn("[MapleEvents] track() got an invalid timestamp; the event was dropped.")
 	}
 
 	const post = (lines: ReadonlyArray<ProductEventLine>) =>
@@ -344,6 +350,11 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				warnClosed()
 				return false
 			}
+			const timestamp = DateTime.make(options.timestamp ?? clock.currentTimeMillisUnsafe())
+			if (Option.isNone(timestamp)) {
+				warnTimestamp()
+				return false
+			}
 			const buffer = state.buffer
 			const set = propertyWrites(options.set)
 			const setOnce = propertyWrites(options.setOnce)
@@ -353,9 +364,7 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 			const groupUnset = propertyNames(options.groupUnset)
 			buffer.push({
 				name: Str.slice(0, MAX_EVENT_NAME_LENGTH)(trimmed),
-				timestamp: DateTime.formatIso(
-					DateTime.makeUnsafe(options.timestamp ?? clock.currentTimeMillisUnsafe()),
-				),
+				timestamp: DateTime.formatIso(timestamp.value),
 				source: "server",
 				service_name: serviceName,
 				visitor_id: options.visitorId ?? "",
