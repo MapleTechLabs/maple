@@ -158,10 +158,10 @@ const BACK = { href: budgetsHref(), label: "Back to budgets" }
 const OptionsNotice = (h: H, isNew: boolean, form: Form, failure: LoadFailure) =>
 	ErrorState(h, {
 		failure,
-		title: "Couldn't read the org's spend",
+		title: "Couldn't read your organization's spend",
 		variant: "inline",
 		note: isNew
-			? `The currency is a guess (${form.currency}), and the filter menu is empty. A budget in a currency the org is not billed in measures nothing.`
+			? `The currency is a guess (${form.currency}), and the filter menu is empty. A budget in a currency your organization is not billed in measures nothing.`
 			: "The filter menu is empty. The budget itself is as stored.",
 		onRetry: Msg.ClickedRetryOptions(),
 		className: `mb-3 ${FORM_WIDTH}`,
@@ -171,7 +171,7 @@ const ActionBar = (h: H, model: BudgetFormModel, form: Form, isNew: boolean, isA
 	const issues = [
 		...formIssues(form),
 		// A new budget's currency comes from the org's spend: until that answers it is a guess.
-		...(isAwaiting ? ["Wait for the org's currencies to load."] : []),
+		...(isAwaiting ? ["Wait for your organization's currencies to load."] : []),
 	]
 	return FormActionBar(h, {
 		issues,
@@ -221,7 +221,8 @@ export const budgetFormImpl: Parameters<typeof BudgetFormDef.make>[0] = {
 			return DashboardPage(h, header, [
 				ResourceNotFound(h, {
 					title: "Budget not found",
-					description: "It may have been deleted. The list shows the ones the org has now.",
+					description:
+						"It may have been deleted. The list shows the ones your organization has now.",
 					back: BACK,
 				}),
 			])

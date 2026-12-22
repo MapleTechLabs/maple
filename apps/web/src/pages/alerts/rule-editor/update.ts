@@ -254,6 +254,7 @@ export const ruleEditorUpdate: Handlers = {
 	},
 	AnsweredConnectors: ($, { connectors }) => $.set(connectorsAnswered($.model, connectors)),
 	ReturnedToTab: ($) => $.run(RefreshEditorChains.make({})),
+	ClickedRetryChains: ($) => $.run(RefreshEditorChains.make({})),
 	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 	FailedLoadProviderLogo: ($, { type }) =>
 		$.model.brokenLogos.includes(type)

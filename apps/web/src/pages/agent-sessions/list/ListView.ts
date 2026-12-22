@@ -273,7 +273,6 @@ export const ListView = (h: H, model: ListModel, props: ListProps, reads: ListRe
 				isWaiting: reads.list.waiting || AsyncResult.isInitial(reads.list),
 				isFailed: AsyncResult.isFailure(reads.list),
 			}),
-			scrollClassName: "pt-0",
 			rails: railSheetsOf(props, Msg.ClosedRailSheet()),
 		},
 		[ListArea(h, model, props, reads, nowMs)],

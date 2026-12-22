@@ -6,10 +6,10 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { formatDuration, formatNumber } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { DividedList } from "@maple/views/kit/Rule"
@@ -139,11 +139,10 @@ const Header = (h: H, row: ErrorTypeRow, isExpanded: boolean, panelId: string, c
 					RelativeTime(h, row.lastSeen, clock),
 				),
 			),
-			Icon(h, "ChevronDownIcon", {
-				className: cn(
-					"size-4 shrink-0 text-muted-foreground transition-transform",
-					isExpanded && "rotate-180",
-				),
+			DisclosureChevron(h, {
+				isOpen: isExpanded,
+				direction: "down",
+				className: "size-4 text-muted-foreground",
 			}),
 		)
 

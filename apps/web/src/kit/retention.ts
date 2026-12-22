@@ -38,7 +38,8 @@ export const SIGNAL_DESCRIPTIONS = {
 export const FIXED_PERIOD_NOTE = " Kept for the default period, which can't be changed yet."
 
 /** What a viewer without Manage retention reads above the periods, on the org tab and a source. */
-export const READ_ONLY_NOTE = "Only people with Manage retention can change these periods. Admin has it."
+export const READ_ONLY_NOTE =
+	"Changing these periods needs the Manage retention permission. Admin has it. Ask an admin for access."
 
 /** "30 days", "180 days": in days, as the API and the docs name a period. */
 export const periodLabel = (days: number): string => (days === 1 ? "1 day" : `${days} days`)

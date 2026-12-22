@@ -17,6 +17,7 @@ import { highlightCode, isHighlighterReady } from "@maple/views/lib/highlight"
 import { Array as Arr, Option, String as Str } from "effect"
 import { IDENTIFY_USERS_PROMPT } from "../../kit/onboard-skill"
 import { AgentPromptButton } from "../../kit/AgentPromptButton"
+import { StatRail, StatRailItemSkeleton } from "../../kit/StatRail"
 
 // The users pages' empty and loading states.
 
@@ -104,7 +105,7 @@ export const NoUsersState = <M>(
 				IdentifyExample(h),
 				HStack(h, { gap: "4", wrap: true, justify: "center" }).children(
 					options.onWidenRange !== undefined &&
-						Button(h, { size: "sm", variant: "outline" }, ["Show the last month"]).on(
+						Button(h, { size: "sm", variant: "outline" }, ["Show the last 30 days"]).on(
 							"click",
 							options.onWidenRange,
 						),
@@ -129,11 +130,13 @@ export const UsersLoading = <M>(h: Html.H<M>) =>
 		Arr.makeBy(8, () => Skeleton(h, { className: "h-11" })),
 	)
 
-/** One user's page while the profile read is out: the stats strip, then rows. */
+/** One user's page while the profile read is out: the stats strip, then the tab's rows. */
 export const UserDetailLoading = <M>(h: Html.H<M>) =>
-	VStack(h, { gap: "3", className: "px-(--page-gutter) pt-4" }).children(
-		Skeleton(h, { className: "h-16" }),
-		Arr.makeBy(6, () => Skeleton(h, { className: "h-10" })),
+	VStack(h).children(
+		StatRail(h, { columns: 5, isFlush: true, isOnPageGutter: true, isBusy: true }).children(
+			Arr.makeBy(5, () => StatRailItemSkeleton(h)),
+		),
+		h.div.class("px-(--page-gutter) py-5").children(UserRowsLoading(h)),
 	)
 
 /** A tab's rows while their read is out. */

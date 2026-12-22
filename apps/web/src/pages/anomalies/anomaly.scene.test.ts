@@ -72,9 +72,7 @@ it("anomaly page, by role", async () => {
 				s.expect(Locator.text("Not linked to an issue")).toExist()
 				s.expect(Locator.text("Details")).toExist()
 				s.expect(button("Resolve")).toBeDisabled()
-				s.expect(button("Resolve anomaly")).toBeDisabled()
-				// The rail's and the card's: both locked.
-				s.expect(disabled("Link issue")).toHaveCount(2)
+				s.expect(disabled("Link issue")).toHaveCount(1)
 				s.expect(button("Open investigation")).toBeDisabled()
 				s.expect(denial("incidents:respond")).toExist()
 				s.expect(denial("investigations:run")).toExist()
@@ -88,9 +86,7 @@ it("anomaly page, by role", async () => {
 			Effect.gen(function* () {
 				const s = yield* given(MEMBER)
 				s.expect(button("Resolve")).toBeDisabled(false)
-				s.expect(button("Resolve anomaly")).toBeDisabled(false)
 				s.expect(button("Open investigation")).toBeDisabled(false)
-				s.expect(Locator.text("Actions")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

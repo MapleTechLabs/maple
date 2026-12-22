@@ -18,7 +18,6 @@ import {
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
-import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema } from "effect"
@@ -50,7 +49,7 @@ import {
 	ReadListClock,
 	RetryStatusPages,
 } from "./messages"
-import { PageCard } from "./view-components"
+import { PageCard, PageCardSkeleton } from "./view-components"
 
 export const ListProps = nativePageProps({})
 type ListProps = typeof ListProps.Type
@@ -253,10 +252,7 @@ const listImpl = {
 			[
 				AsyncResult.matchWithError(pages, {
 					onInitial: () =>
-						VStack(h, { gap: "4" }).children(
-							Skeleton(h, { className: "h-9 w-1/3" }),
-							Skeleton(h, { className: "h-64 w-full" }),
-						),
+						VStack(h, { gap: "4" }).children(PageCardSkeleton(h), PageCardSkeleton(h)),
 					onError: failed,
 					onDefect: (defect) => failed(toLoadFailure(defect)),
 					onSuccess: ({ value }) =>

@@ -31,8 +31,14 @@ export const DangerRow = <M>(
 		action: View.Content<M>
 	}>,
 ) =>
-	HStack(h, { gap: "6", align: "start", justify: "between", className: "p-4" }).children(
-		VStack(h, { gap: "1", shrink: true, grow: true }).children(
+	HStack(h, {
+		gap: "6",
+		align: "start",
+		justify: "between",
+		wrap: true,
+		className: "p-4 gap-y-3",
+	}).children(
+		VStack(h, { gap: "1", shrink: true, grow: true, className: "basis-56" }).children(
 			Typography(h, { size: "sm", tone: "foreground", weight: "medium", as: "p" }).children(
 				options.title,
 			),

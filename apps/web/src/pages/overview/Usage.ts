@@ -59,6 +59,8 @@ export const UsageCards = <M>(
 										current: totals[card.key],
 										previous: previous[card.key],
 										suffix: "vs prev",
+										// Volume has no good direction.
+										neutral: true,
 									}),
 					}),
 				),

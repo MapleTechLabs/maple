@@ -93,7 +93,7 @@ const ProviderTile = (h: H, model: DestinationDialogModel, options: TileOptions)
 			h.span.attrs({
 				"aria-hidden": "true",
 				class: cn(
-					"pointer-events-none absolute inset-0 transition-opacity",
+					"pointer-events-none absolute inset-0",
 					options.isSelected ? "opacity-100" : "opacity-0",
 				),
 				style: styleText({

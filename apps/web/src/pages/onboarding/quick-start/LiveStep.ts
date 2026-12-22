@@ -93,7 +93,7 @@ const FOLD =
 const FOLD_OPEN = "grid-rows-[1fr]"
 const FOLD_SHUT = "grid-rows-[0fr] opacity-0"
 // A keyframe: it plays whenever a chip is inserted. Keyed, so a chip already on screen never replays it.
-const CHIP_IN = "[animation:live-chip-in_320ms_var(--ease-out)_both] motion-reduce:[animation:none]"
+const CHIP_IN = "[animation:live-chip-in_300ms_var(--ease-out)_both] motion-reduce:[animation:none]"
 
 const Chip = (h: H, key: string, index: number) =>
 	HStack(h, {
@@ -172,8 +172,8 @@ const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean)
 	const serviceCount = findings?.serviceCount ?? 0
 	const description =
 		serviceCount > 0
-			? `Auto-detects issues across your ${serviceCount} ${serviceCount === 1 ? "service" : "services"} and alerts you the moment something goes wrong in production — no rules to configure.`
-			: "Auto-detects issues across every service and alerts you the moment something goes wrong in production — no rules to configure."
+			? `Watches your ${serviceCount} ${serviceCount === 1 ? "service" : "services"} and alerts you when something breaks. No rules to configure.`
+			: "Watches every service and alerts you when something breaks. No rules to configure."
 	return h.div
 		.class("relative overflow-hidden rounded-lg border border-primary-a4 bg-card p-4 sm:p-5")
 		.children(

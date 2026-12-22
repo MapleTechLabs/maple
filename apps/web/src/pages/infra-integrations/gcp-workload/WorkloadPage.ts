@@ -9,9 +9,10 @@ import { gcpWorkloadLocation, gcpWorkloadName, gcpWorkloadProject } from "../mod
 import { AppRoute, hrefOf } from "../../../route"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadGcpFleet, ReadGcpResources, RefreshGcpInfra } from "../../../queries/gcp-infra"
 import {
@@ -75,6 +76,7 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 			: next
 	},
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {
@@ -103,7 +105,11 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 			completeSpin: (version) => CompleteWorkloadReloadSpin.make({ version }),
 		}),
 	},
-	subscriptions: ($) => [reportBreadcrumbs(breadcrumbsOf($.props)), reportSource(platformSource("gcp"))],
+	subscriptions: ($) => [
+		reportBreadcrumbs(breadcrumbsOf($.props)),
+		reportRails(CONTEXT_RAIL),
+		reportSource(platformSource("gcp")),
+	],
 	view: (h, model) => {
 		const props = h.props
 		const queries = h.queries
@@ -177,6 +183,7 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 						isFailed: isMetricsFailed(timeseries, data),
 						messages: Msg,
 					}),
+					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 					rightPanel: WorkloadRail(h, {
 						service,
 						project: gcpWorkloadProject(service, keys) || undefined,

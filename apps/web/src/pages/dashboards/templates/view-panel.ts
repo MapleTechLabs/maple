@@ -254,7 +254,7 @@ const requirementBlock = (
 						requirement.kind !== "telemetry" && readiness !== undefined
 							? [
 									h.span
-										.class("text-muted-foreground ml-auto shrink-0 font-mono text-2xs")
+										.class("ml-auto shrink-0 text-2xs text-muted-foreground tabular-nums")
 										.children(
 											String(readiness.metricCount),
 											" ",
@@ -430,7 +430,7 @@ export const detailPanel = (
 						}).children(
 							h.span(CATEGORY_LABELS.get(template.category) ?? template.category),
 							h.span.class("text-border").children("/"),
-							Typography(h, { mono: true }).children(
+							Typography(h, { numeric: true }).children(
 								widgetCountLabel(template),
 								composition === "" ? [] : [` · ${composition}`],
 							),

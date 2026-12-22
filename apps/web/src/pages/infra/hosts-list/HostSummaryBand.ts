@@ -15,7 +15,6 @@ export type HostSummaryBandOptions<M> = Readonly<{
 	activeScope: HostScope | undefined
 	onScopeChange: (scope: HostScope | undefined) => M
 	isWaiting?: boolean | undefined
-	className?: string | undefined
 }>
 
 export const HostSummaryBand = <M>(h: Html.H<M>, options: HostSummaryBandOptions<M>) => {
@@ -41,6 +40,5 @@ export const HostSummaryBand = <M>(h: Html.H<M>, options: HostSummaryBandOptions
 		activeScope: options.activeScope,
 		onScopeChange: options.onScopeChange,
 		isWaiting: options.isWaiting === true,
-		className: options.className ?? "",
 	})
 }

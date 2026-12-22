@@ -844,7 +844,7 @@ const DeleteView = (h: H, id: string, model: Model) => {
 		description:
 			target !== null && target.visibility === "org"
 				? "It is shared, so it goes away for everyone in the organization."
-				: "This can't be undone.",
+				: "This cannot be undone.",
 		confirmLabel: "Delete view",
 		onConfirm: SavedViewsMessage.ConfirmedDelete(),
 		isPending: model.delete?._tag === "Deleting",

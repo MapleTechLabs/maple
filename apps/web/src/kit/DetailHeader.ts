@@ -91,6 +91,19 @@ const Heading = <M>(
 		: clicked.on("keydown", ({ key }) => onTitleKey(key), { preventDefault: true })
 }
 
+/** A title with chips beside it: the title keeps its line, and chips it has no room for drop below. */
+export const TitleRow = <M>(
+	h: Html.H<M>,
+	title: View.Content<M>,
+	beside: View.Content<M> | ReadonlyArray<View.Content<M>>,
+) =>
+	h.div
+		.class("flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5")
+		.children(
+			title,
+			h.div.class("flex min-w-0 max-w-full flex-wrap items-center gap-1.5").children(list(beside)),
+		)
+
 /** A detail page's header: the kind above, the title with its leading mark and badges, then meta. */
 export const DetailTitle = <M>(h: Html.H<M>, options: DetailTitleOptions<M>) => {
 	const eyebrow = options.kind === undefined ? null : DetailEyebrow(h, options.kind)
@@ -108,18 +121,16 @@ export const DetailTitle = <M>(h: Html.H<M>, options: DetailTitleOptions<M>) => 
 					HStack(h, { gap: "1.5", className: "shrink-0" }).children(adornments),
 				],
 	)
+	const lead =
+		options.leading === undefined
+			? title
+			: HStack(h, { gap: "2.5", align: "center", shrink: true }).children(options.leading, title)
 	const { description, meta } = options
 	return h.div
 		.class("min-w-0 space-y-2.5")
 		.children(
 			eyebrow,
-			options.leading === undefined && trailing.length === 0
-				? title
-				: HStack(h, { gap: "2.5", align: "center", shrink: true }).children(
-						options.leading,
-						title,
-						trailing,
-					),
+			trailing.length === 0 ? lead : TitleRow(h, lead, trailing),
 			description !== undefined &&
 				description.length > 0 &&
 				PageDescription(h, "max-w-2xl text-sm").children(description),
@@ -139,4 +150,4 @@ export const DetailTitleSkeleton = <M>(h: Html.H<M>, hasMeta = true) =>
 		)
 
 /** The header's action row: buttons and menus, centred, a small gap apart. */
-export const DetailActions = <M>(h: Html.H<M>) => h.div.class("flex items-center gap-2")
+export const DetailActions = <M>(h: Html.H<M>) => h.div.class("flex flex-wrap items-center gap-2")

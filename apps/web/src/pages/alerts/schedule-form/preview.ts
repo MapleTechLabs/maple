@@ -109,7 +109,7 @@ export const SchedulePreview = (
 			? [
 					{
 						tone: "info",
-						text: "Overrides could not be loaded, so gaps may be filled.",
+						text: "Couldn't load overrides, so gaps may be filled.",
 						action: {
 							label: "Try again",
 							onClick: Msg.ClickedRetryOverrides(),

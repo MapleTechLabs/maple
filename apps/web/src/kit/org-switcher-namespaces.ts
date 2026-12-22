@@ -96,7 +96,7 @@ export const namespaceSubmenu = (
 				.children(scope.pinned ?? "All"),
 		],
 		entries: isLoadingEmpty || isEmpty ? [] : entries,
-		itemsClassName: "max-h-72 overflow-y-auto",
+		itemsClassName: "max-h-72 overflow-y-auto overscroll-contain",
 		header: isLoadingEmpty || isEmpty ? [] : header,
 		placeholder: rows.isNoMatch
 			? [

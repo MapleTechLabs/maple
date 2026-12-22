@@ -18,7 +18,14 @@ import {
 	DataTableRowLink,
 	SkeletonRows,
 } from "../../../kit/DataTable"
-import { CaptionedMeter, HostStatusBadge, MetaLine } from "../../../kit/InfraRowParts"
+import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
+import {
+	FigureLaneSkeletons,
+	K8S_LANES,
+	MeterLaneHead,
+	MeterLaneSkeleton,
+	MetersUnderNameSkeleton,
+} from "../kit/k8s-lanes"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { NodeRow } from "../../../queries/kubernetes"
 
@@ -40,26 +47,24 @@ const columns = <M>(h: Html.H<M>, sort: SortState | null, onSort?: OnSort<M>) =>
 	const sortOf = (key: NodeSortKey) => (onSort === undefined ? INERT_SORT : headSort(sort, key, onSort))
 	return [
 		ColumnHead(h, { label: "Node", sort: sortOf("nodeName"), width: columnClass({ min: "64" }) }),
-		ColumnHead(h, {
-			label: "CPU / allocatable",
-			sort: sortOf("cpuUtilization"),
-			width: "w-44",
-			hidden: "hidden md:flex",
-		}),
-		ColumnHead(h, {
-			label: "Memory / allocatable",
-			sort: sortOf("memoryUtilization"),
-			width: "w-44",
-			hidden: "hidden lg:flex",
-		}),
+		MeterLaneHead(h, "Of allocatable", [
+			ColumnHead(h, { label: "CPU", sort: sortOf("cpuUtilization"), width: "" }),
+			ColumnHead(h, { label: "Memory", sort: sortOf("memoryUtilization"), width: "" }),
+		]),
 		ColumnHead(h, {
 			label: "Uptime",
 			sort: sortOf("uptime"),
 			align: "right",
 			width: "w-24",
-			hidden: "hidden md:flex",
+			hidden: K8S_LANES.figureHead,
 		}),
-		ColumnHead(h, { label: "Last seen", sort: sortOf("lastSeen"), align: "right", width: "w-24" }),
+		ColumnHead(h, {
+			label: "Last seen",
+			sort: sortOf("lastSeen"),
+			align: "right",
+			width: "w-24",
+			hidden: K8S_LANES.lastSeenHead,
+		}),
 	]
 }
 
@@ -72,11 +77,10 @@ export const NodesTableLoading = <M>(h: Html.H<M>) =>
 			Column(h, { min: "64" }).children(
 				Skeleton(h, { className: "h-4 w-48" }),
 				SkeletonLine(h, { width: "32", className: "mt-1.5" }),
+				MetersUnderNameSkeleton(h),
 			),
-			Skeleton(h, { className: "hidden h-3 w-44 md:block" }),
-			Skeleton(h, { className: "hidden h-3 w-44 lg:block" }),
-			Skeleton(h, { className: "hidden h-3 w-24 md:block" }),
-			Skeleton(h, { className: "h-3 w-24" }),
+			MeterLaneSkeleton(h),
+			...FigureLaneSkeletons(h),
 		]),
 	)
 
@@ -89,6 +93,25 @@ export type NodesTableInputs<M> = Readonly<{
 	onSort: OnSort<M>
 	onClearFilters: M
 }>
+
+/** CPU and memory of what the node can allocate, with their figures; one markup, placed by width. */
+const CapacityMeters = <M>(h: Html.H<M>, node: NodeRow) =>
+	MeterRows(
+		h,
+		[
+			{
+				label: "CPU",
+				fraction: capacityFraction(node.cpuUtilization, node.cpuAllocatable),
+				detail: formatCoresOfAllocatable(node.cpuUsage, node.cpuAllocatable),
+			},
+			{
+				label: "MEM",
+				fraction: capacityFraction(node.memoryUtilization, node.memoryAllocatable),
+				detail: formatBytesOfAllocatable(node.memoryUsage, node.memoryAllocatable),
+			},
+		],
+		{ figureLane: true },
+	)
 
 const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =>
 	DataTableRowLink(
@@ -121,27 +144,21 @@ const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =
 					node.clusterName && `cluster ${node.clusterName}`,
 					node.kubeletVersion && `kubelet ${node.kubeletVersion}`,
 				]),
+				h.div.class(K8S_LANES.metersUnderName).children(CapacityMeters(h, node)),
 			),
-			Column(h, { width: "44", from: "md" }).children(
-				CaptionedMeter(
-					h,
-					capacityFraction(node.cpuUtilization, node.cpuAllocatable),
-					formatCoresOfAllocatable(node.cpuUsage, node.cpuAllocatable),
-				),
-			),
+			h.div.class(K8S_LANES.meters).children(CapacityMeters(h, node)),
 			h.div
-				.class("hidden w-44 lg:block")
-				.children(
-					CaptionedMeter(
-						h,
-						capacityFraction(node.memoryUtilization, node.memoryAllocatable),
-						formatBytesOfAllocatable(node.memoryUsage, node.memoryAllocatable),
-					),
-				),
-			h.div
-				.class("hidden w-24 text-right text-xs tabular-nums text-foreground-soft md:block")
+				.class(
+					typographyClass({
+						size: "xs",
+						tone: "soft",
+						numeric: true,
+						align: "right",
+						className: K8S_LANES.figure,
+					}),
+				)
 				.children(formatUptime(node.uptime)),
-			h.div.class("w-24 text-right").children(
+			h.div.class(K8S_LANES.lastSeen).children(
 				ListRelativeTime(h, {
 					value: node.lastSeen,
 					nowMs: inputs.nowMs,

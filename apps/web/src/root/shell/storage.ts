@@ -27,8 +27,8 @@ export const QUOTA_DISMISS_KEY = "quota-banner-approaching"
 
 /** `max-md`: below 768px the sidebar is a sheet. */
 export const MOBILE_QUERY = "(max-width: 767px)"
-/** `PageLayout`'s `useMediaQuery("max-lg")`: below 1024px the page rails are sheets. */
-export const FILTER_COLLAPSED_QUERY = "(max-width: 1023px)"
+/** Below `xl` (1280px) the page rails are sheets: docked sooner, they leave the page under 500px. */
+export const FILTER_COLLAPSED_QUERY = "(max-width: 1279px)"
 /** `useMediaQuery("max-sm")`, which a few page layouts branch on. */
 export const SMALL_QUERY = "(max-width: 639px)"
 

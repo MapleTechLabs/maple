@@ -51,6 +51,8 @@ export const DeploymentList = (
 		selectedId: string | null
 		nowMs: number
 		timeZone: string
+		/** A pick: below `xl` the list is a sheet over the deploy it opens. */
+		onPick: DeploymentsMessage
 	}>,
 ) =>
 	h.div.class("w-full").children(
@@ -84,7 +86,7 @@ export const DeploymentList = (
 									: `· ${plural(d.resource_count, "resource")}`,
 							),
 						),
-					}),
+					}).on("click", options.onPick),
 				),
 			),
 		),

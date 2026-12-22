@@ -633,6 +633,7 @@ const HeaderActions = (
 	})
 	return EnvironmentSwitcher(h, {
 		id: "overview-environment",
+		ariaLabel: "Environment",
 		value: selectedEnvironment(facetsState),
 		entries: environmentItems(facetsState),
 		onPick: (value) => OverviewMessage.PickedEnvironment({ value }),
@@ -1192,6 +1193,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 												presenceOf(presence, "traces").status === "absent",
 											sort,
 											rows,
+											onRetry: OverviewMessage.ClickedReload(),
 										}),
 									() =>
 										h.div.children(

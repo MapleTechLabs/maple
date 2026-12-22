@@ -2,12 +2,14 @@
 import * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { alertsHref, ruleHref } from "../../../kit/alert-links"
 import { DashboardPage } from "../../../kit/DashboardPage"
+import { DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { LinkTabStrip } from "../../../kit/LinkTabStrip"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { SilenceDialogNoDeps } from "../silence-dialog/SilenceDialog"
@@ -51,10 +53,10 @@ const LoadingBody = (h: H) =>
 		.children(
 			Skeleton(h, { className: "h-14 w-full" }),
 			h.div
-				.class("space-y-2")
+				.class("space-y-4")
 				.children(
-					Skeleton(h, { className: "h-3.5 w-40" }),
-					Skeleton(h, { className: "h-[300px] w-full" }),
+					Skeleton(h, { className: "h-7 w-40" }),
+					h.div.class("h-[300px]").children(ChartSkeleton(h, "area")),
 				),
 			Skeleton(h, { className: "h-52 w-full" }),
 			Skeleton(h, { className: "h-64 w-full" }),
@@ -85,7 +87,15 @@ const Page = (h: ViewH, model: RuleModel, state: PageState) => {
 				onRetry: Msg.ClickedReconnect(),
 			}),
 		])
-	if (state.rules === null) return DashboardPage(h, {}, [LoadingBody(h)])
+	if (state.rules === null)
+		return DashboardPage(
+			h,
+			{
+				titleContent: DetailTitleSkeleton(h),
+				tabs: TabStrip(h, h.props.ruleId, h.props.search),
+			},
+			[activeTabOf(h.props.search.tab) === "overview" ? LoadingBody(h) : HistoryLoading(h)],
+		)
 	if (rule === null)
 		return DashboardPage(h, {}, [
 			ResourceNotFound(h, {

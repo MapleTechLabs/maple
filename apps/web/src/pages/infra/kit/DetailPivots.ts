@@ -147,7 +147,7 @@ export const ClickableHeroChip = <M>(
 	h.a
 		.attrs({
 			href,
-			class: "inline-flex min-w-0 rounded-sm transition-opacity hover:opacity-85 active:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+			class: "inline-flex min-w-0 rounded-sm hover:opacity-85 active:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
 		})
 		.children(HeroChip(h, content, title))
 

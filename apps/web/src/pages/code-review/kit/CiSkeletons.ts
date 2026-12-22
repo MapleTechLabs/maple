@@ -92,7 +92,7 @@ const TablePanel = <M>(h: Html.H<M>, title: string, columns: ReadonlyArray<Skele
 /** The CI tab before its first answer and while the charts load, under the tab's own stat labels. */
 export const CiSkeleton = <M>(h: Html.H<M>, headline: ReadonlyArray<string>) =>
 	BusyPage(h, "Loading CI analytics", [
-		HeadlineSkeleton(h, headline, { columns: 3, className: "xl:grid-cols-6" }),
+		HeadlineSkeleton(h, headline, { columns: 3, className: "@4xl/rail:grid-cols-6" }),
 		Grid(h, { lg: 2, gap: "6" }).children(
 			ChartCardSkeleton(h, "Runs by result", "bar"),
 			ChartCardSkeleton(h, "Run time", "line"),

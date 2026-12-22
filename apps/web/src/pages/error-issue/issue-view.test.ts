@@ -404,6 +404,6 @@ it("attach and grouping helpers", () => {
 		.toBe("Same type, first function acquire")
 	expect
 		.soft(ruleLabel(fingerprint({ rule: "org-rule", orgRule: "Pool timeouts" })))
-		.toBe("Org rule: Pool timeouts")
+		.toBe("Organization rule: Pool timeouts")
 	expect.soft(ruleLabel(fingerprint({ rule: null }))).toBe("Not keyed yet")
 })

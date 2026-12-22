@@ -97,7 +97,7 @@ export const ServiceSection = (
 		}),
 	})
 	const names = current === "" || Arr.contains(services, current) ? services : [current, ...services]
-	return FormSection(h, { title: "Service", hint: "Its entry-point spans are counted" }, [
+	return FormSection(h, { title: "Service", hint: "Counts requests entering this service" }, [
 		VStack(h, { gap: "1.5" }).children(
 			Label(h, { className: "sr-only" })
 				.attr("for", selectControlId(fieldId("serviceName")))
@@ -129,7 +129,7 @@ export const ServiceSection = (
 }
 
 export const IndicatorSection = (h: H, form: Form) =>
-	FormSection(h, { title: "Indicator", hint: "What a good event is", isCompact: true }, [
+	FormSection(h, { title: "Indicator", hint: "What counts as good", isCompact: true }, [
 		SegmentedSelect(h, {
 			ariaLabel: "Indicator",
 			size: "sm",

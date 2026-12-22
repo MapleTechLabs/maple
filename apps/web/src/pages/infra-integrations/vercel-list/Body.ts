@@ -1,5 +1,4 @@
 /** The Vercel overview's header, fleet band and states (Effect UI), as the Foldkit list's `view`. */
-import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { VercelIntegrationStatus } from "@maple/domain/http"
 import { TONE_FILL } from "@maple/ui/lib/tone"
@@ -11,17 +10,17 @@ import { drainState, VERCEL_DRAINS } from "../model/vercel/integration/vercel-mo
 import { inScope, type ProjectHealth, problemsFirst, projectHealth } from "../model/vercel/overview-model"
 import type { Clock } from "../model/vercel/view-parts"
 import type { TimeSearch } from "../../../kit/view-tabs"
+import { providerBrand } from "../../../kit/providers"
+import { AppRoute, hrefOf } from "../../../route"
 import type { VercelProjectScope } from "../../../route/search"
-import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
-import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
-import { FLEET_BAND_BOXED, FleetBand } from "../../../kit/InfraListParts"
+import { HeroChip } from "../../../kit/InfraDetailParts"
+import { IntegrationConnectCta, IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
+import { FleetBand } from "../../../kit/InfraListParts"
 import { DrainNotice } from "../vercel-kit/Parts"
 import type { Overview } from "./derive"
 import { ProjectTable } from "./ProjectTable"
 
 type H<M> = Html.H<M>
-
-const VERCEL_DESCRIPTION = "Traffic, errors, cache and deploys for every project on your Vercel team."
 
 const VercelIcon = <M>(h: H<M>) => Icon(h, "VercelIcon", { size: 16, className: "text-foreground" })
 
@@ -62,15 +61,32 @@ export const TracesOnlyNotice = <M>(h: H<M>) =>
 		actionLabel: "Forward logs",
 	})
 
+const FEATURES = [
+	{
+		label: "Requests",
+		title: "Traffic and errors per project",
+		description: "Requests, cache hits, 5xx, p95 latency and cold starts for every project.",
+	},
+	{
+		label: "Deploys",
+		title: "Builds next to the traffic",
+		description: "Each production deploy sits against the errors and latency that followed it.",
+	},
+	{
+		label: "AI and users",
+		title: "AI Gateway and real users",
+		description: "AI Gateway spend, page views and Web Vitals from the same team.",
+	},
+]
+
+/** Nothing connected: what this page will show, and the way to the connect flow. */
 export const NotConnected = <M>(h: H<M>) =>
-	IntegrationNotConnected(h, {
-		icon: VercelIcon(h),
-		title: "Connect Vercel to see requests, builds and AI Gateway spend",
-		description:
-			"Paste a Vercel token and Maple adds drains to your team. Requests, cache hits, cold starts, builds and AI Gateway usage then show here, per project.",
-		integration: "vercel",
-		actionLabel: "Connect Vercel",
-		docsPage: "vercel",
+	IntegrationConnectCta(h, {
+		brand: providerBrand("vercel"),
+		features: FEATURES,
+		hint: "Paste a Vercel token and Maple adds the drains to your team. Your projects appear here within a minute of their next request.",
+		label: "Connect Vercel",
+		href: hrefOf(AppRoute.SourcesNew({ search: { integration: "vercel" } })),
 	})
 
 const count = (healths: ReadonlyArray<ProjectHealth>, health: ProjectHealth) =>
@@ -132,7 +148,6 @@ export const Band = <M>(
 		],
 		activeScope: active,
 		onScopeChange: onScope,
-		className: FLEET_BAND_BOXED,
 	})
 }
 
@@ -179,8 +194,8 @@ export const Table = <M>(
 	})
 }
 
-/** The page title with the team chip and how many of its drains are live. */
-export const Header = <M>(h: H<M>, status: VercelIntegrationStatus | null) => {
+/** Beside the title: the team, and how many of its drains are live. */
+export const TitleChips = <M>(h: H<M>, status: VercelIntegrationStatus | null) => {
 	const team = status?.team ?? null
 	const drains =
 		status === null || !status.connected
@@ -189,7 +204,7 @@ export const Header = <M>(h: H<M>, status: VercelIntegrationStatus | null) => {
 					status[drain.flag] ? [drainState(true, status.drains[drain.key])] : [],
 				)
 	const live = Arr.filter(drains, (state) => state.tone === "ok").length
-	const trailing: Array<View.Content<M>> = [
+	return [
 		...(team === null
 			? []
 			: [
@@ -209,5 +224,4 @@ export const Header = <M>(h: H<M>, status: VercelIntegrationStatus | null) => {
 					]),
 				]),
 	]
-	return PageHeroParts(h, { title: "Vercel", description: VERCEL_DESCRIPTION, trailing })
 }

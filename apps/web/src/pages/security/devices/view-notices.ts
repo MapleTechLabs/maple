@@ -102,7 +102,7 @@ export const Forbidden = <M>(h: H<M>) =>
 	DashedEmpty(
 		h,
 		"LockIcon",
-		"Security is visible to org admins and engineers only",
+		"Security is visible to admins and engineers only",
 		"Device findings name your team's machines and what is wrong with them, so only admins and engineers can open Security. Ask an admin of this organization for access.",
 	)
 

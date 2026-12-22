@@ -94,7 +94,9 @@ const body = <M>(h: Html.H<M>, heading: string | null, text: string) =>
 	repeatsHeading(heading, text)
 		? null
 		: h.p
-				.class("font-prose text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]")
+				.class(
+					"max-w-xl text-pretty font-prose text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]",
+				)
 				.children(text)
 
 const mechanism = <M>(h: Html.H<M>, heading: string | null, text: string) =>
@@ -105,7 +107,7 @@ const mechanism = <M>(h: Html.H<M>, heading: string | null, text: string) =>
 				.children(
 					h.p
 						.class(
-							"whitespace-pre-line font-prose text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]",
+							"max-w-xl whitespace-pre-line text-pretty font-prose text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]",
 						)
 						.children(text),
 				)

@@ -10,6 +10,7 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Badge } from "@maple/views/kit/Display"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
@@ -287,12 +288,12 @@ const passingDisclosure = (
 					onToggle: Msg.ToggledPassing(),
 					panelId: "setup-health-passing",
 					triggerClassName:
-						"group hover:bg-surface-sunken active:bg-surface-sunken flex w-full items-center gap-3 px-4 py-3 text-left",
+						"hover:bg-surface-sunken active:bg-surface-sunken flex w-full items-center gap-3 px-4 py-3 text-left",
 					trigger: [
-						Icon(h, "ChevronRightIcon", {
+						DisclosureChevron(h, {
+							isOpen: model.isPassingOpen,
 							size: 14,
-							className:
-								"text-muted-foreground shrink-0 transition-transform group-data-panel-open:rotate-90",
+							className: "text-muted-foreground",
 						}),
 						Icon(h, "CircleCheckIcon", { size: 16, className: cn("shrink-0", TONE_TEXT.info) }),
 						Typography(h, { size: "sm", weight: "medium" }).children(label),

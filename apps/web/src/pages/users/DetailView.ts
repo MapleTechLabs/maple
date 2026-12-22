@@ -684,7 +684,7 @@ const namespaceScopeBar = <M>(h: Html.H<M>, profile: UserProfile, scope: UserNam
 		scope.isPinned
 			? [
 					Badge(h, { variant: "tag" })
-						.attr("title", "Pinned for the whole app in the org menu")
+						.attr("title", "Pinned for the whole app in the organization menu")
 						.children("Pinned"),
 				]
 			: [],
@@ -744,7 +744,7 @@ const KIND_ACTION = {
 const activityTone = (item: ActivityItem): Tone =>
 	item.tone === "crit" ? "crit" : item.tone === "warn" ? "warn" : KIND_TONE[item.kind]
 
-const ACTIVITY_ROW_CLASS = "grid grid-cols-[3rem_1.5rem_minmax(0,1fr)_auto] items-center gap-3 px-2.5 py-2"
+const ACTIVITY_ROW_CLASS = "grid grid-cols-[3rem_1.5rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2"
 
 /** An event property in a detail line (`tool=run_sql`), kept by `split` as its own part. */
 const PROPERTY = /([\w.-]+=[^,·]+)/
@@ -825,7 +825,7 @@ const activityBody = <M>(h: Html.H<M>, items: ReadonlyArray<ActivityItem>, clock
 			const dayItems = Arr.map(days[key] ?? [], (entry) => entry.item)
 			const first = dayItems[0]
 			return VStack(h, { as: "section" }).children(
-				Eyebrow(h, { className: "px-2.5 pb-1" }, [
+				Eyebrow(h, { className: "px-3 pb-1" }, [
 					first === undefined ? key : dayLabel(first.atMs, clock),
 				]),
 				DividedList(h, { as: "div" }).children(
@@ -1122,8 +1122,7 @@ const recentRequestsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) 
 									Badge(h, {
 										variant: "muted",
 										size: "sm",
-										mono: true,
-										className: "shrink-0",
+										className: "shrink-0 tabular-nums",
 									}).children(`×${formatNumber(run.count)}`),
 								],
 					),

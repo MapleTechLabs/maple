@@ -376,7 +376,7 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 					toast(
 						"success",
 						"Destination created",
-						"Maple AI Alerts already has the maximum destinations attached — remove one to add this destination.",
+						"Maple AI Alerts already has the maximum number of destinations. Remove one to add this one.",
 					),
 				)
 			}

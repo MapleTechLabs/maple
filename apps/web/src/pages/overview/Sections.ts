@@ -18,6 +18,7 @@ import { DragGrip } from "@maple/views/kit/DragGrip"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton, SkeletonBlock, SkeletonList } from "@maple/views/kit/Skeleton"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
+import { StatFigure } from "@maple/views/kit/StatFigure"
 import { styleText } from "@maple/views/kit/style-text"
 import { AppRoute, hrefOf } from "../../route"
 import { MutedRelativeTime } from "../../kit/RelativeTime"
@@ -73,19 +74,14 @@ const failed = (h: H, text = "Couldn't load this section.") =>
 const answer = <A>(h: H, q: AsyncResult.AsyncResult<A, unknown>, body: (data: A) => Content): Content =>
 	AsyncResult.isSuccess(q) ? body(q.value) : AsyncResult.isFailure(q) ? failed(h) : loading(h)
 const stats = (h: H, items: ReadonlyArray<readonly [string, string]>) =>
-	h.div
-		.class("grid grid-cols-3 divide-x")
-		.children(
-			Arr.map(items, ([title, value]) =>
-				h.div
-					.key(title)
-					.class("min-w-0 px-3 first:pl-0 last:pr-0")
-					.children(
-						note(h, title),
-						h.div.class("mt-1 text-lg font-medium tracking-tight tabular-nums").children(value),
-					),
-			),
-		)
+	h.div.class("grid grid-cols-3 divide-x").children(
+		Arr.map(items, ([title, value]) =>
+			h.div
+				.key(title)
+				.class("min-w-0 px-3 first:pl-0 last:pr-0")
+				.children(note(h, title), StatFigure(h, { value, size: "sm", className: "mt-1" })),
+		),
+	)
 const row = (
 	h: H,
 	href: string,
@@ -98,9 +94,9 @@ const row = (
 	SelectableRow(h, {
 		href,
 		isSelected: false,
-		className: "flex min-w-0 items-center justify-between gap-2 py-2",
+		className: "flex min-w-0 items-center gap-2 py-2",
 	}).children(
-		h.div.class("min-w-0").children(
+		h.div.class("min-w-0 flex-1").children(
 			h.div
 				.attr("title", title)
 				.class("line-clamp-2 text-ui font-medium wrap-anywhere")
@@ -134,9 +130,7 @@ const cost = (h: H, q: Queries, startTime: string | undefined, view: string) =>
 				startTime !== undefined && previousPeriodOf(sources, { startTime }, days, {}) === "synced"
 			return h.div.class("space-y-3").children(
 				HStack(h, { wrap: true, align: "baseline", gap: "2" }).children(
-					h.strong
-						.class("text-xl font-medium tracking-tight tabular-nums")
-						.children(formatMoney(totals.cost, currency)),
+					StatFigure(h, { value: formatMoney(totals.cost, currency), size: "sm" }),
 					note(
 						h,
 						Arr.join(
@@ -501,7 +495,6 @@ export const errorTrend = (h: H, q: Queries) => {
 			revision: 0,
 			color: "var(--chart-error)",
 			className: "h-12 w-full",
-			animatesEntrance: false,
 			onMessage: () => Msg.CompletedMountLinkedCursor(),
 		}),
 	)

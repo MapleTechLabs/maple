@@ -228,18 +228,15 @@ const rulesTable = (h: H, ctx: IngestionCtx, rules: ReadonlyArray<V2IngestRule>)
 			Eyebrow(
 				h,
 				{
-					variant: "mono",
 					className: "min-w-0 flex-1 sm:w-28 sm:flex-none sm:shrink-0 md:w-40",
 					as: "div",
 				},
 				["Name"],
 			),
-			Eyebrow(h, { variant: "mono", className: "w-16 shrink-0", as: "div" }, ["Action"]),
-			Eyebrow(h, { variant: "mono", className: "hidden min-w-0 flex-1 sm:block", as: "div" }, ["Rule"]),
-			Eyebrow(h, { variant: "mono", className: "hidden w-36 shrink-0 sm:block", as: "div" }, [
-				"Last 24h",
-			]),
-			Eyebrow(h, { variant: "mono", className: "w-10 shrink-0", as: "div" }, ["On"]),
+			Eyebrow(h, { className: "w-16 shrink-0", as: "div" }, ["Action"]),
+			Eyebrow(h, { className: "hidden min-w-0 flex-1 sm:block", as: "div" }, ["Rule"]),
+			Eyebrow(h, { className: "hidden w-36 shrink-0 sm:block", as: "div" }, ["Last 24h"]),
+			Eyebrow(h, { className: "w-10 shrink-0", as: "div" }, ["On"]),
 			h.div.class("w-7 shrink-0"),
 		),
 		Arr.map(rules, (rule, index) => ruleRow(h, ctx, rule, index, rules.length)),
@@ -358,7 +355,7 @@ const ruleSuggestions = (h: H, ctx: IngestionCtx) => {
 	const canManage = canManageRules(ctx.props)
 	return h.div.attrs({ "aria-label": "Suggested rules", role: "group" }).children(
 		HStack(h, { gap: "3", align: "center", className: stripClass("head", "border-t py-1.5") }).children(
-			Eyebrow(h, { variant: "mono", as: "div" }, ["Suggested from the last 24 hours"]),
+			Eyebrow(h, { as: "div" }, ["Suggested from the last 24 hours"]),
 		),
 		Arr.map(open, (suggestion) => suggestionRow(h, canManage, suggestion)),
 	)
@@ -404,15 +401,12 @@ export const deleteRuleDialog = (h: H, ctx: IngestionCtx) =>
 		id: "ingest-rule-delete",
 		open: ctx.model.isRuleDeleteOpen,
 		onClose: Msg.ClosedRuleDelete(),
-		title: "Delete ingest rule?",
-		description: [
-			"Are you sure you want to delete",
-			" ",
-			Typography(h, { tone: "foreground", weight: "medium" }).children(
-				ctx.model.deletingRule?.name ?? "",
-			),
-			"? Data already stored is unchanged.",
-		],
+		title:
+			ctx.model.deletingRule === null
+				? "Delete this rule?"
+				: `Delete "${ctx.model.deletingRule.name}"?`,
+		description:
+			"New data is no longer dropped, parsed or redacted by this rule. Data already stored is unchanged.",
 		confirmLabel: "Delete rule",
 		onConfirm: Msg.ClickedConfirmRuleDelete(),
 		isPending: ctx.model.isDeletingRule,

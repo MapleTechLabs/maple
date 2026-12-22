@@ -479,7 +479,7 @@ export const InfraNoDataGuide = <M>(h: Html.H<M>, inputs: InfraNoDataGuideInputs
 			id: "setup-health",
 			icon: "CircleCheckIcon",
 			title: "Setup health",
-			description: "Check collector and ingestion diagnostics across your org",
+			description: "Check collector and ingestion diagnostics across your organization",
 			href: hrefOf(AppRoute.Settings({ search: { tab: "setup-health" } })),
 		},
 		{

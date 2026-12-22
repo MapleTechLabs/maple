@@ -63,7 +63,7 @@ export const TemplateSection = (h: H, templateId: string) =>
 	])
 
 export const NameSection = (h: H, form: Form) =>
-	FormSection(h, { title: "Name", hint: "Members see it" }, [
+	FormSection(h, { title: "Name", hint: "Every member can see it" }, [
 		HiddenLabel(h, "name", "Name"),
 		Input(h, { id: fieldId("name") })
 			.value(form.name)
@@ -191,7 +191,7 @@ export const ConditionSection = (h: H, form: Form) =>
 	])
 
 export const SeveritySection = (h: H, form: Form) =>
-	FormSection(h, { title: "Severity", hint: "Of its incidents", isCompact: true }, [
+	FormSection(h, { title: "Severity", hint: "For the incidents it opens", isCompact: true }, [
 		SegmentedSelect(h, {
 			ariaLabel: "Severity",
 			size: "sm",
@@ -218,7 +218,7 @@ export const NotifySection = (
 			selectedIds: form.destinationIds,
 			onPick: (id) => Msg.PickedDestination({ id }),
 			onRemove: (id) => Msg.RemovedDestination({ id }),
-			emptyText: "Nobody yet. The incident still opens, and no one is told.",
+			emptyText: "Nobody yet. The incident still opens in the inbox.",
 			isDisabled: isSaving,
 		}),
 		Hint(h).children("A notification carries the count, never an event or who caused it."),

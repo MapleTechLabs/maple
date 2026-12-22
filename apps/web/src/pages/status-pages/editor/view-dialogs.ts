@@ -126,8 +126,8 @@ const DeleteIncidentDialog = (h: H, c: Ctx, page: V2StatusPage) => {
 		title: `Delete ${incident?.title ?? "this incident"}?`,
 		description:
 			page.draft || incident?.published === false
-				? "It and its updates are removed. This can't be undone."
-				: "It and its updates leave the public page and its history within a minute. This can't be undone.",
+				? "It and its updates are removed. This cannot be undone."
+				: "It and its updates leave the public page and its history within a minute. This cannot be undone.",
 		confirmLabel: incident?.kind === "maintenance" ? "Delete maintenance" : "Delete incident",
 		isPending: c.model.isDeletingIncident,
 		onConfirm: Msg.ClickedConfirmDeleteIncident(),

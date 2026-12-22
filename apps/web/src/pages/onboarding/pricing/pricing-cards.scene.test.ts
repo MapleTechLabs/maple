@@ -22,11 +22,11 @@ it("plans that failed to load read again on Try again", () =>
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(PricingCards, PROPS)
 					s.loadFailed("plans", toLoadFailure(new globalThis.Error("network")))
-					s.expect(Locator.text("Unable to load pricing plans")).toExist()
+					s.expect(Locator.text("Couldn't load pricing plans")).toExist()
 					s.click(HtmlLocator.role("button", { name: "Try again" }))
 					s.resolve(RefreshCatalogPlans, Component.noop)
 					s.loaded("plans", [])
-					s.expect(Locator.text("Unable to load pricing plans")).toBeAbsent()
+					s.expect(Locator.text("Couldn't load pricing plans")).toBeAbsent()
 				}),
 			),
 		),

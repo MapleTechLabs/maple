@@ -35,6 +35,9 @@ export const placementOf = (
 
 export const isSameMenu = (a: Menu, b: Menu): boolean => triggerIdOf(a) === triggerIdOf(b)
 
+/** Keys that close the open menu and return focus to its trigger. */
+export const isMenuDismissKey = (key: string): boolean => key === "Escape" || key === "Tab"
+
 /** Keys the open menu handles, so the view can prevent their default scrolling. */
 export const isMenuKey = (key: string): boolean =>
-	key === "Escape" || key === "ArrowDown" || key === "ArrowUp"
+	isMenuDismissKey(key) || key === "ArrowDown" || key === "ArrowUp"

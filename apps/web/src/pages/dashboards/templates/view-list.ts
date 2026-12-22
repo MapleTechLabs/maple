@@ -105,7 +105,7 @@ const templateRow = (
 							}),
 						],
 				h.span
-					.class("text-muted-foreground w-18 shrink-0 text-right font-mono text-2xs")
+					.class("text-muted-foreground w-18 shrink-0 text-right text-2xs tabular-nums")
 					.children(widgetCountLabel(template)),
 			),
 		)
@@ -248,7 +248,9 @@ export const templateList = (
 						align: "center",
 						className: "shrink-0 border-b border-border px-4 py-2 text-2xs",
 					}).children(
-						Typography(h, { tone: "foreground", mono: true }).children(String(searched.length)),
+						Typography(h, { tone: "foreground", numeric: true }).children(
+							String(searched.length),
+						),
 						Typography(h, { tone: "muted" }).children(
 							"of ",
 							String(listed.length),

@@ -95,10 +95,10 @@ const FieldSkeleton = <M>(h: Html.H<M>, label: string) =>
 
 const settingsHref = (tab: "ingestion" | "mcp") => hrefOf(AppRoute.Settings({ search: { tab } }))
 
-/** Members cannot read the org's ingest keys. */
+/** Members cannot read the organization's ingest keys. */
 const KeysUnavailable = <M>(h: Html.H<M>) =>
 	KeysNote(h).children(
-		"Ask an org admin for your ingest keys, or open ",
+		"Ask an organization admin for your ingest keys, or open ",
 		TextLink(h, {
 			href: settingsHref("ingestion"),
 			tone: "foreground",

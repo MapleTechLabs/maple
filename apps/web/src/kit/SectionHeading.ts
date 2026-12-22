@@ -29,7 +29,9 @@ const TitleRow = <M>(h: Html.H<M>, options: SectionHeadingOptions<M>) =>
 				.children(
 					options.title,
 					options.count !== undefined &&
-						h.span.class("ml-2 font-mono text-xs text-muted-foreground").children(options.count),
+						h.span
+							.class("ml-2 text-xs text-muted-foreground tabular-nums")
+							.children(options.count),
 				),
 			options.badge,
 			options.hint !== undefined &&
@@ -46,7 +48,9 @@ const EyebrowHeading = <M>(h: Html.H<M>, options: SectionHeadingOptions<M>) =>
 		},
 		[
 			options.title,
-			...(options.count === undefined ? [] : [h.span.class("ml-2 font-mono").children(options.count)]),
+			...(options.count === undefined
+				? []
+				: [h.span.class("ml-2 tabular-nums").children(options.count)]),
 		],
 	).attrs({ id: options.id })
 

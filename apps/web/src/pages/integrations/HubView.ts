@@ -102,7 +102,7 @@ const ConnectedRowView = (h: H, row: ConnectedRow, nowMs: number) => {
 				shrink: true,
 				grow: true,
 				as: "span",
-				className: "sm:w-44 sm:flex-none 2xl:w-52",
+				className: "@lg/page:w-44 @lg/page:flex-none",
 			}).children(
 				Typography(h, { size: "sm", weight: "medium", truncate: true }).children(name),
 				connected?.context
@@ -113,17 +113,19 @@ const ConnectedRowView = (h: H, row: ConnectedRow, nowMs: number) => {
 			HStack(h, {
 				as: "span",
 				gap: "2",
-				className: connected?.stat ? "w-36 shrink-0" : "min-w-36 flex-1 justify-end",
+				className: connected?.stat
+					? "w-24 shrink-0 @lg/page:w-36"
+					: "min-w-24 flex-1 justify-end @lg/page:min-w-36",
 			}).children(rowStatus(h, row)),
 			connected?.stat
 				? h.span
-						.class("hidden min-w-0 flex-1 truncate text-sm text-foreground-soft md:block")
+						.class("hidden min-w-0 flex-1 truncate text-sm text-foreground-soft @2xl/page:block")
 						.children(connected.stat)
 				: undefined,
 			HStack(h, { gap: "3", align: "center", as: "span", className: "ml-auto shrink-0" }).children(
 				connected !== null && connected.lastSync !== null
 					? h.span
-							.class("hidden w-28 text-right text-xs text-muted-foreground 2xl:block")
+							.class("hidden w-28 text-right text-xs text-muted-foreground @5xl/page:block")
 							.children(lastSyncText(connected.lastSync, nowMs))
 					: undefined,
 				connected?.issue
@@ -131,10 +133,10 @@ const ConnectedRowView = (h: H, row: ConnectedRow, nowMs: number) => {
 							variant:
 								connected.health === "pending" ? "outline" : HEALTH_TONE[connected.health],
 							size: "sm",
-							className: "hidden sm:inline-flex",
+							className: "hidden @lg/page:inline-flex",
 						}).children(connected.issue)
 					: undefined,
-				Badge(h, { variant: "meta", size: "sm", className: "hidden sm:inline-flex" }).children(
+				Badge(h, { variant: "meta", size: "sm", className: "hidden @lg/page:inline-flex" }).children(
 					CAPABILITY_LABEL[row.capability].chip,
 				),
 				Icon(h, "ChevronRightIcon", {
@@ -168,7 +170,7 @@ const AvailableCard = (
 					options.isNew ? NewBadge(h) : undefined,
 				),
 				h.span
-					.class("line-clamp-2 font-prose text-xs text-muted-foreground")
+					.class("font-prose text-pretty text-xs text-muted-foreground")
 					.children(options.description),
 			),
 			h.span
@@ -204,7 +206,7 @@ const KindCard = (h: H, entry: DataSourceKindEntry) =>
 const SkeletonRow = (h: H) =>
 	HStack(h, { gap: "4", align: "center", className: "w-full px-4 py-3" }).children(
 		Skeleton(h, { className: "size-8 shrink-0 rounded-lg" }),
-		VStack(h, { gap: "1.5", as: "span", className: "w-52 shrink-0" }).children(
+		VStack(h, { gap: "1.5", as: "span", className: "w-44 shrink-0" }).children(
 			Skeleton(h, { className: "h-3.5 w-24" }),
 			Skeleton(h, { className: "h-3 w-32" }),
 		),
@@ -285,11 +287,7 @@ export const IntegrationCatalog = (h: H, state: HubState, filter: HubFilter) => 
 		(row) => row.overview.kind === "unavailable" && row.overview.reason === "failed",
 	)
 	const statusFailure = hasFailedRow || isDataSourcesFailed ? firstStatusFailure(state) : null
-	return VStack(h, {
-		gap: "6",
-		className:
-			"animate-in fade-in slide-in-from-bottom-1 [animation-duration:300ms] motion-reduce:animate-none",
-	}).children(
+	return VStack(h, { gap: "6" }).children(
 		connected.length > 0 || loading > 0 || statusFailure !== null
 			? VStack(h, { gap: "3", as: "section" }).children(
 					connected.length > 0 ? FilterBar(h, state, filter, connected) : undefined,
@@ -339,7 +337,7 @@ export const IntegrationCatalog = (h: H, state: HubState, filter: HubFilter) => 
 				.children(
 					Eyebrow(h, { variant: "label" }, [shelf.label]),
 					h.div
-						.class("grid grid-cols-1 gap-3 lg:grid-cols-2")
+						.class("grid grid-cols-1 gap-3 @3xl/page:grid-cols-2")
 						.children(
 							shelf._tag === "DataSources"
 								? Arr.map(shelf.kinds, (kind) => KindCard(h, kind).key(kind.kind))

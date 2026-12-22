@@ -323,7 +323,8 @@ export const ChecklistPill = <M, R = never>(
 						),
 					),
 					PopoverPortal(h, popover, {
-						className: "w-[22rem] max-w-[calc(100vw-1rem)] p-0",
+						padding: "none",
+						className: "w-[22rem] max-w-[calc(100vw-1rem)]",
 					}).children(inputs.isOpen && inputs.panel),
 				),
 				inputs.callout,

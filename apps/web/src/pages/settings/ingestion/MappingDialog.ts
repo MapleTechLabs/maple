@@ -296,7 +296,7 @@ const SelectField = (h: H, options: SelectFieldOptions) =>
 				FieldLabel(h, { ids: ids(options.field), state: FILLED }).children(options.label),
 				SelectView(h, select, {
 					entries: options.entries,
-					className: "w-full",
+					className: "w-full min-w-0",
 					ariaLabel: options.label,
 					renderValue: options.renderValue,
 					renderItem: options.renderItem,

@@ -316,7 +316,7 @@ const WaitingCard = (h: H, model: SetupModel, data: SetupData, state: QuickStart
 			),
 		),
 		h.div
-			.class("grid transition-[grid-template-rows] duration-200 ease-out")
+			.class("grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none")
 			.attr("style", styleText({ "grid-template-rows": isExpanded ? "1fr" : "0fr" }))
 			.children(
 				h.div

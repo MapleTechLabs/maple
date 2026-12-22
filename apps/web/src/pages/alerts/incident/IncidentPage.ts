@@ -7,9 +7,16 @@ import * as Chart from "@maple/views/charts/chart"
 import { Number as Num, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
+import { CONTEXT_RAIL, NO_RAILS } from "../../../outbox"
 import { AppRoute, hrefOf } from "../../../route"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import {
+	appRequestsLayer,
+	CloseRailSheet,
+	Navigate,
+	ReconnectOrgCollections,
+	toast,
+} from "../../../app-requests"
+import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import {
 	AlertAnomaly,
@@ -409,11 +416,17 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 		GotAnomalyChartMessage: ($, { message }) =>
 			$.evolve({ anomalyChart: Chart.update($.model.anomalyChart, message) }),
 		ClickedReconnect: ($) => $.run(ReconnectOrgCollections.make({})),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
-	subscriptions: ($) => [
-		reportBreadcrumbs(breadcrumbsOf($)),
-		clockTicks(Option.exists(viewOf($), ({ incident }) => incident.status === "open")),
-	],
+	subscriptions: ($) => {
+		const view = viewOf($)
+		return [
+			reportBreadcrumbs(breadcrumbsOf($)),
+			// The rail is drawn once the incident is known.
+			reportRails(Option.isSome(view) ? CONTEXT_RAIL : NO_RAILS),
+			clockTicks(Option.exists(view, ({ incident }) => incident.status === "open")),
+		]
+	},
 	view: (h, model) => IncidentPageView(h, model),
 }
 

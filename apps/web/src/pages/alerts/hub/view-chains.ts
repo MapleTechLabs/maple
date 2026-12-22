@@ -143,7 +143,7 @@ const chainsEmpty = (h: H, model: Model) =>
 		title: "No escalation chains yet",
 		description: [
 			"A chain pages one set of destinations, waits for someone to acknowledge, then pages the next. A rule's severity tier can start one on top of its own destinations.",
-			...(canManageOnCall(model) ? [] : [" Ask an org admin to create one."]),
+			...(canManageOnCall(model) ? [] : [" Ask an admin or engineer to create one."]),
 		],
 		actions: [
 			GatedLinkButton(h, model, "oncall:manage", { size: "sm", href: newChainHref() }, [

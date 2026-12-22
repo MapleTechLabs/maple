@@ -56,6 +56,7 @@ export type ToolsTableOptions<M> = Readonly<{
 	onSpark: (message: Chart.Message) => M
 	isLoading: boolean
 	failure: LoadFailure | undefined
+	onRetry: M
 	isWaiting: boolean
 	nowMs: number
 	timeZone: string
@@ -180,9 +181,15 @@ const Cells = <M>(
 
 const Body = <M>(h: Html.H<M>, options: ToolsTableOptions<M>): ReadonlyArray<View.Content<M>> => {
 	if (options.failure !== undefined)
-		return [ErrorState(h, { failure: options.failure, title: "Couldn't load tools" })]
+		return [
+			ErrorState(h, {
+				failure: options.failure,
+				title: "Couldn't load tools",
+				onRetry: options.onRetry,
+			}),
+		]
 	if (options.isLoading)
-		return [SkeletonList(h, { rows: 3, rowClassName: "h-[38px]", className: "gap-1.5 px-2.5 py-3" })]
+		return [SkeletonList(h, { rows: 3, rowClassName: "h-[38px]", className: "gap-1.5 px-3 py-3" })]
 	if (options.rows.length === 0)
 		return [EmptyMessage(h, { mono: true, className: "py-12" }).children("No tool calls in this window")]
 	const prepared: ReadonlyArray<Prepared> = Arr.map(options.rows, (row) => ({
@@ -210,9 +217,9 @@ export const ToolsTable = <M>(h: Html.H<M>, options: ToolsTableOptions<M>) => {
 	// Totals of rows that have not arrived are not totals: drawn once the read answered.
 	const footer = toolsTableFooter(options.rows)
 	return h.section
-		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-6 pt-5 pb-6" })
+		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-(--page-gutter) pt-5 pb-6" })
 		.children(
-			HStack(h, { gap: "2.5", align: "baseline", className: "pb-3 font-mono" }).children(
+			HStack(h, { gap: "2.5", align: "baseline", className: "pb-3" }).children(
 				Typography(h, { size: "xs", tone: "foreground", weight: "medium" }).children("Tools"),
 				Typography(h, {
 					size: "2xs",

@@ -222,7 +222,8 @@ export const shareOgMetaRewriter = (meta: ShareOgMeta, origin: string): Rewriter
 /** Big enough for a 30px avatar at 2×; anything larger is not a logo. */
 const MAX_LOGO_BYTES = Num.multiply(512, 1024)
 
-const tooLarge = () => new OrgLogoRejectedError({ message: `The org logo is over ${MAX_LOGO_BYTES} bytes` })
+const tooLarge = () =>
+	new OrgLogoRejectedError({ message: `The organization logo is over ${MAX_LOGO_BYTES} bytes` })
 
 /** The whole stream, failing (and so cancelling the body) once it passes `limit` bytes. */
 const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>

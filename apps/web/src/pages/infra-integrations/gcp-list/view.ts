@@ -3,14 +3,14 @@ import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
-import { Skeleton } from "@maple/views/kit/Skeleton"
 import { AsyncResult } from "effect/reactivity"
 import type { FleetRead, GcpStatus, Resources, SparkRead } from "../model/gcp/data"
 import { gcpProjectHealth } from "../model/gcp/list-model"
 import { gcpResourcesError, type GcpView } from "../model/gcp/tabs"
 import { providerBrand } from "../../../kit/providers"
 import { AppRoute, hrefOf } from "../../../route"
-import { IntegrationConnectCta, IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
+import { TabStripLoading } from "../../../kit/InfraIntegrationParts"
+import { IntegrationConnectCta, IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
 import type { InfraWindow } from "../../../queries/infra"
 import { failureOf, valueOf } from "../../infra/kit/results"
 import { GcpListMessage as Msg, type GcpSearch, type H } from "./def"
@@ -25,7 +25,7 @@ import {
 	sparksOf,
 	windowSecondsOf,
 } from "./derive"
-import { gcpListPageParts, INTRO, type PageParts } from "./ListParts"
+import { gcpListPageParts, gcpViewLoading, INTRO, type PageParts } from "./ListParts"
 import { GcpNotice } from "./Notice"
 import { ResourcesView } from "./Resources"
 
@@ -171,7 +171,11 @@ export const gcpListContent = (h: H, inputs: ContentInputs): PageParts => {
 	if (status !== null) return connected(h, inputs, status)
 	const failure = failureOf(inputs.queries.status)
 	return failure === null
-		? { header: INTRO, body: [Skeleton(h, { className: "h-64 w-full" })] }
+		? {
+				header: INTRO,
+				tabs: TabStripLoading(h),
+				body: [gcpViewLoading(h, requestedViewOf(inputs.search) ?? "services", inputs.search.q)],
+			}
 		: {
 				header: INTRO,
 				isFailed: true,

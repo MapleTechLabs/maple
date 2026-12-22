@@ -181,7 +181,7 @@ const importFile = (orgId: string, file: File) =>
 		const raw = yield* Effect.tryPromise({
 			try: () => file.text(),
 			catch: (cause) =>
-				new DashboardImportFileError({ message: "Could not read the dashboard file", cause }),
+				new DashboardImportFileError({ message: "Couldn't read the dashboard file", cause }),
 		})
 		const parsed = yield* decodeImportJson(raw)
 		if (isPersesDashboardJson(parsed)) {

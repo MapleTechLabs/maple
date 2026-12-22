@@ -144,7 +144,7 @@ it("General tab", async () => {
 			s.expectExact(ShowToast)
 			expect(toastArgs(s)).toEqual({
 				type: "error",
-				title: "Please choose an image file",
+				title: "Choose an image file",
 				description: "",
 			})
 			s.resolve(ShowToast, Component.noop)

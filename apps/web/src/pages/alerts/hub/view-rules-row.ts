@@ -177,7 +177,7 @@ export const headroomMeter = (
 		Typography(h, {
 			as: "p",
 			truncate: true,
-			mono: true,
+			numeric: true,
 			size: "2xs",
 			tone: meter.breached ? "error" : "muted",
 		}).children(formatSignalValue(rule.signalType, value), " · ", label),

@@ -14,16 +14,14 @@ import {
 	RefreshSupabaseProject,
 	RetrySupabaseProjectSection,
 } from "../../../queries/supabase-project"
+import { fixtureChartEnv } from "../../infra/container-detail/fixtures"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
 import { NOW, type ProjectAnswers, type ProjectSearch, REF } from "./fixture-data"
 
 const chartEnv = (answers: ProjectAnswers) =>
 	answers.chartEnv === true
-		? Layer.mergeAll(
-				LoadChartRuntime.toLayer(() => Effect.succeed({})),
-				ReadThemeColors.toLayer(() => Stream.make({})),
-			)
+		? fixtureChartEnv
 		: Layer.mergeAll(
 				LoadChartRuntime.toLayer(() => Effect.never),
 				ReadThemeColors.toLayer(() => Stream.never),

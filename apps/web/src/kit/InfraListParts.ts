@@ -29,9 +29,6 @@ import { ListToolbar, ToolbarCount } from "./ListToolbar"
 import { PageDocsLink } from "./SignalEmptyState"
 import { StatRailItem } from "./StatRail"
 
-/** A band standing alone on a page body rather than flush under a shell's header. */
-export const FLEET_BAND_BOXED = borderedBoxClass({ overflow: "hidden" })
-
 export type FleetBandSegment = Readonly<{ key: string; count: number; className: string }>
 
 export type FleetBandCell<S extends string> = Readonly<{
@@ -52,13 +49,20 @@ export type FleetBandOptions<S extends string, M> = Readonly<{
 	/** The press: the scope, or `undefined` to leave an active one. */
 	onScopeChange: (scope: S | undefined) => M
 	isWaiting?: boolean | undefined
-	className?: string | undefined
 }>
 
 const capitalize = (text: string): string => `${Str.toUpperCase(Str.slice(0, 1)(text))}${Str.slice(1)(text)}`
 
-const BAND = "flex flex-col border-b bg-background md:flex-row md:items-stretch"
-const LEAD = "w-full px-4 py-3 md:w-72 md:shrink-0"
+const BAND = cn("@container/band", borderedBoxClass({ overflow: "hidden" }))
+const LEAD = "w-full px-4 py-3 @2xl/band:w-48 @2xl/band:shrink-0 @3xl/band:w-72"
+// Beside the lead once the band has room; until then a grid of two under it, each cell ruled off.
+const CELLS =
+	"grid grid-cols-2 border-t @2xl/band:flex @2xl/band:flex-1 @2xl/band:border-t-0 @2xl/band:[&>*]:border-l @2xl/band:[&>*]:px-3 @3xl/band:[&>*]:px-4 @max-2xl/band:[&>*:nth-child(even)]:border-l @max-2xl/band:[&>*:nth-child(n+3)]:border-t @max-2xl/band:[&>*:last-child:nth-child(odd)]:col-span-2"
+
+const bandBody = <M>(h: Html.H<M>, lead: View.Content<M>, cells: ReadonlyArray<View.Content<M>>) =>
+	h.div
+		.class("flex flex-col bg-background @2xl/band:flex-row @2xl/band:items-stretch")
+		.children(lead, h.div.class(CELLS).children(cells))
 
 /** The fleet as one segmented bar, then a cell per scope that filters the list below. */
 export const FleetBand = <S extends string, M>(h: Html.H<M>, options: FleetBandOptions<S, M>) => {
@@ -66,71 +70,77 @@ export const FleetBand = <S extends string, M>(h: Html.H<M>, options: FleetBandO
 	const drawn = Arr.filter(options.segments, (segment) => segment.count > 0)
 	return h.div
 		.attrs({
-			class: cn(BAND, refreshingClass(isWaiting), options.className),
+			class: cn(BAND, refreshingClass(isWaiting)),
 			"aria-busy": isWaiting ? "true" : undefined,
 		})
 		.children(
-			VStack(h, { gap: "2", justify: "center", className: LEAD }).children(
-				// The same anatomy as the cells beside it: label, value, then the bar and its caption.
-				Typography(h, { size: "2xs", tone: "muted", weight: "medium", truncate: true }).children(
-					capitalize(pluralize(2, options.noun)),
-					" in scope",
+			bandBody(
+				h,
+				VStack(h, { gap: "2", justify: "center", className: LEAD }).children(
+					// The same anatomy as the cells beside it: label, value, then the bar and its caption.
+					Typography(h, { size: "2xs", tone: "muted", weight: "medium", truncate: true }).children(
+						capitalize(pluralize(2, options.noun)),
+						" in scope",
+					),
+					StatFigure(h, { value: formatNumber(options.total), size: "sm", className: "-mt-1" }),
+					options.total > 0
+						? SegmentedBar(h, {
+								className: "w-full gap-px bg-transparent",
+								total: options.total,
+								minVisible: 2,
+								label: Arr.join(
+									Arr.map(options.segments, (segment) => `${segment.count} ${segment.key}`),
+									", ",
+								),
+								segments: Arr.map(drawn, (segment) => ({
+									key: segment.key,
+									value: segment.count,
+									className: segment.className,
+								})),
+							})
+						: h.div.class("h-1.5 w-full rounded-full bg-muted"),
+					Typography(h, { size: "3xs", tone: "muted" }).children(options.caption),
 				),
-				StatFigure(h, { value: formatNumber(options.total), size: "sm", className: "-mt-1" }),
-				options.total > 0
-					? SegmentedBar(h, {
-							className: "w-full gap-px bg-transparent",
-							total: options.total,
-							minVisible: 2,
-							label: Arr.join(
-								Arr.map(options.segments, (segment) => `${segment.count} ${segment.key}`),
-								", ",
-							),
-							segments: Arr.map(drawn, (segment) => ({
-								key: segment.key,
-								value: segment.count,
-								className: segment.className,
-							})),
-						})
-					: h.div.class("h-1.5 w-full rounded-full bg-muted"),
-				Typography(h, { size: "3xs", tone: "muted" }).children(options.caption),
+				Arr.map(options.cells, (cell) => {
+					const isActive = options.activeScope === cell.scope
+					return StatRailItem(h, {
+						size: "sm",
+						eyebrow: cell.label,
+						value: String(cell.value),
+						subline: cell.hint,
+						tone: cell.tone,
+						valueClassName: cell.value === 0 ? "text-muted-foreground" : undefined,
+						onSelect: options.onScopeChange(isActive ? undefined : cell.scope),
+						isSelected: isActive,
+						isDisabled: cell.value === 0 && !isActive,
+						className: "flex flex-1 flex-col justify-center",
+					})
+				}),
 			),
-			Arr.map(options.cells, (cell) => {
-				const isActive = options.activeScope === cell.scope
-				return StatRailItem(h, {
-					size: "sm",
-					eyebrow: cell.label,
-					value: String(cell.value),
-					subline: cell.hint,
-					tone: cell.tone,
-					valueClassName: cell.value === 0 ? "text-muted-foreground" : undefined,
-					onSelect: options.onScopeChange(isActive ? undefined : cell.scope),
-					isSelected: isActive,
-					isDisabled: cell.value === 0 && !isActive,
-					className: "flex flex-1 flex-col justify-center border-l",
-				})
-			}),
 		)
 }
 
-export const FleetBandLoading = <M>(h: Html.H<M>, cells: number, className?: string) =>
-	h.div.class(cn(BAND, className)).children(
-		VStack(h, { gap: "2", justify: "center", className: LEAD }).children(
-			Skeleton(h, { className: "h-3 w-24" }),
-			Skeleton(h, { className: "h-5 w-10" }),
-			SkeletonMeter(h),
-			Skeleton(h, { className: "h-2.5 w-40" }),
-		),
-		Arr.makeBy(cells, () =>
-			VStack(h, {
-				gap: "1.5",
-				justify: "center",
-				grow: true,
-				className: "border-l px-4 py-3",
-			}).children(
-				Skeleton(h, { className: "h-3 w-20" }),
+export const FleetBandLoading = <M>(h: Html.H<M>, cells: number) =>
+	h.div.class(BAND).children(
+		bandBody(
+			h,
+			VStack(h, { gap: "2", justify: "center", className: LEAD }).children(
+				Skeleton(h, { className: "h-3 w-24" }),
 				Skeleton(h, { className: "h-5 w-10" }),
-				Skeleton(h, { className: "h-2.5 w-32" }),
+				SkeletonMeter(h),
+				Skeleton(h, { className: "h-2.5 w-40" }),
+			),
+			Arr.makeBy(cells, () =>
+				VStack(h, {
+					gap: "1.5",
+					justify: "center",
+					grow: true,
+					className: "px-4 py-3",
+				}).children(
+					Skeleton(h, { className: "h-3 w-20" }),
+					Skeleton(h, { className: "h-5 w-10" }),
+					Skeleton(h, { className: "h-2.5 w-32" }),
+				),
 			),
 		),
 	)

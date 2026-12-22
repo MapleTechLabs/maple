@@ -17,7 +17,6 @@ import { Array as Arr, Record as Rec, Option, Order } from "effect"
 import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
-import { RollingNumber } from "@maple/views/kit/RollingNumber"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 
@@ -123,7 +122,7 @@ const valueText = <M>(h: Html.H<M>, formatted: string, color: string | undefined
 				Option.map(Option.fromUndefinedOr(color), (color) => styleText({ color })),
 			),
 		})
-		.children(RollingNumber(h, { text: formatted }))
+		.children(formatted)
 
 export const statTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const display = widget.display

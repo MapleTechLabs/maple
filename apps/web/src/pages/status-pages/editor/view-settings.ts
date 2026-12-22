@@ -175,7 +175,7 @@ const PageSection = (h: H, c: Ctx, page: V2StatusPage, form: SettingsForm) => {
 }
 
 const BehaviourSection = (h: H, c: Ctx, form: SettingsForm) =>
-	SettingsSection(h, { id: "status-page-settings-behaviour", title: "Behaviour", framed: false }, [
+	SettingsSection(h, { id: "status-page-settings-behaviour", title: "Behavior", framed: false }, [
 		VStack(h, { gap: "4" }).children(
 			SelectField(h, {
 				id: "status-page-auto-incidents",
@@ -353,15 +353,17 @@ export const SettingsLayout = (
 	return h.div
 		.class(
 			cn(
-				"grid min-h-0 flex-1 md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-1",
+				"grid min-h-0 flex-1 @2xl/page:grid-cols-[13rem_minmax(0,1fr)] @2xl/page:grid-rows-1",
 				hasPreview && "xl:grid-cols-[13rem_minmax(0,1fr)_minmax(20rem,0.8fr)]",
 			),
 		)
 		.children(
 			h.div
-				.class("min-h-0 border-b px-3 pb-4 md:overflow-y-auto md:border-r md:border-b-0")
+				.class(
+					"min-h-0 border-b px-3 pb-4 @2xl/page:overflow-y-auto @2xl/page:border-r @2xl/page:border-b-0",
+				)
 				.children(SettingsNav(h, page, section)),
-			h.div.class("min-h-0 px-(--page-gutter) pb-6 md:overflow-y-auto").children(content),
+			h.div.class("min-h-0 px-(--page-gutter) pb-6 @2xl/page:overflow-y-auto").children(content),
 			hasPreview &&
 				h.aside.class("hidden min-h-0 border-l xl:flex xl:flex-col").children(
 					SettingsPagePreview(

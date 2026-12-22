@@ -26,7 +26,7 @@ import { reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { CONTEXT_RAIL, NO_RAILS } from "../../../outbox"
-import { FLEET_BAND_BOXED, FleetBandLoading } from "../../../kit/InfraListParts"
+import { FleetBandLoading } from "../../../kit/InfraListParts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
 import { VercelStatus } from "../../../queries/integrations"
@@ -54,7 +54,7 @@ import {
 	windowOf,
 } from "../../infra/kit/Frame"
 import { failureOf, valueOf } from "../../infra/kit/results"
-import { Band, Header, NoDataYet, NotConnected, Table, TracesOnlyNotice } from "./Body"
+import { Band, NoDataYet, NotConnected, Table, TitleChips, TracesOnlyNotice } from "./Body"
 import { type Overview, overviewOf } from "./derive"
 import { AiGatewayPanel, type Read, RealUsersPanel } from "./Panels"
 import { ProjectTableLoading } from "./ProjectTable"
@@ -175,6 +175,8 @@ const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> => 
 	failure: failureOf(result),
 })
 
+const Loading = <M>(h: Html.H<M>) => [FleetBandLoading(h, 4), ProjectTableLoading(h)]
+
 export const VercelListPageNoDeps = VercelListDef.make({
 	init: ($) => $.set({ charts: {}, ...initFrame() }),
 	update: {
@@ -245,7 +247,6 @@ export const VercelListPageNoDeps = VercelListDef.make({
 						deployments: valueOf(queries.deployments),
 					})
 		const theme = AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null
-		const hero = Header(h, status)
 		const main = (overview: Overview) => {
 			const projectsFailure = failureOf(queries.projects)
 			const waiting = queries.projects.waiting && valueOf(queries.projects) !== null
@@ -259,7 +260,7 @@ export const VercelListPageNoDeps = VercelListDef.make({
 						}),
 					]
 				const rows = overview.rows
-				if (rows === null) return [FleetBandLoading(h, 4, FLEET_BAND_BOXED), ProjectTableLoading(h)]
+				if (rows === null) return Loading(h)
 				if (rows.length === 0) return [NoDataYet(h, overview.status)]
 				return [
 					Band(h, overview, rows, props.search.scope, (scope) => Msg.ClickedScope({ scope })),
@@ -324,7 +325,7 @@ export const VercelListPageNoDeps = VercelListDef.make({
 						onRetry: Msg.ClickedRetryStatus(),
 					})
 				: status === null
-					? FleetBandLoading(h, 4, FLEET_BAND_BOXED)
+					? h.div.class("space-y-6").children(...Loading(h))
 					: o === null
 						? NotConnected(h)
 						: main(o)
@@ -333,7 +334,9 @@ export const VercelListPageNoDeps = VercelListDef.make({
 				h,
 				{
 					gap: "lg",
-					titleContent: hero.title,
+					title: "Vercel",
+					titleAdornment: TitleChips(h, status),
+					description: "Traffic, errors, cache and deploys for every project on your Vercel team.",
 					actions: FrameControls(h, {
 						id: "vercel-time-range",
 						search: props.search,

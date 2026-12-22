@@ -212,7 +212,7 @@ const NamespaceList = <M>(h: Html.H<M>, menu: Menu, inputs: MenuInputs<M>) => {
 					.value(query)
 					.on("input", (event) => inputs.onNamespaceQuery(event.value)),
 			),
-		h.div.class("max-h-72 overflow-y-auto").children(
+		h.div.class("max-h-72 overflow-y-auto overscroll-contain").children(
 			...Items(h, menu, inputs, entries),
 			rows.isNoMatch &&
 				Typography(h, {

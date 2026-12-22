@@ -11,7 +11,7 @@ export const NUMERIC_CELL = typographyClass({
 })
 
 export const ROW_LINK_CLASS =
-	"group flex items-center gap-4 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none"
+	"group flex items-center gap-4 border-b border-border-subtle px-4 py-3 last:border-0 hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 
 /** A sortable head's state: `null` sort is the skeleton's inert head (no current key). */
 export const headSort = <M, K extends string>(

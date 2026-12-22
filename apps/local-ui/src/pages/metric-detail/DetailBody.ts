@@ -136,6 +136,7 @@ const ChartSection = (h: H, model: LocalMetricDetailModel, inputs: BodyInputs) =
 					onRetry: LocalMetricDetailMessage.ClickedRefresh(),
 				})
 			: SeriesChart(h, {
+					ariaLabel: `${title} by service`,
 					chartId: "local-metric-detail",
 					points: Option.getOrUndefined(AsyncResult.value(inputs.timeseries)),
 					window: chartOf(inputs.window, entry),

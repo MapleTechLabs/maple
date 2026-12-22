@@ -124,7 +124,7 @@ export const LensBody = <M>(h: Html.H<M>, inputs: LensBodyInputs<M>) => {
 				),
 				PageDescription(h, "max-w-2xl text-sm").children(
 					evidenceMissing
-						? "The pod list or the CPU series failed to load, so this page can't say whether Kubernetes is involved. The charts below show what did arrive."
+						? "Couldn't load the pod list or the CPU series, so this page can't say whether Kubernetes is involved. The charts below show what did arrive."
 						: lensSubhead(verdict),
 				),
 				meta,

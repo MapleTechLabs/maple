@@ -12,10 +12,10 @@ import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { ChartEmpty, ChartLoading } from "@maple/views/kit/ChartState"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
-import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { StatFigure } from "@maple/views/kit/StatFigure"
@@ -207,11 +207,12 @@ const CostBreakdown = (h: H, ctx: BillingCtx, spend: SpendModel) =>
 			panelId: "billing-cost-breakdown",
 			panelClassName: "px-4 pb-2",
 			triggerClassName:
-				"group flex w-full items-center gap-2 px-4 py-2.5 text-left outline-none focus-visible:bg-surface-sunken",
+				"flex w-full items-center gap-2 px-4 py-2.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 			trigger: [
-				Icon(h, "ChevronRightIcon", {
-					className:
-						"size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none",
+				DisclosureChevron(h, {
+					isOpen: ctx.model.isBreakdownOpen,
+					size: 14,
+					className: "text-muted-foreground",
 				}).attr("aria-hidden", "true"),
 				Typography(h, { size: "xs", weight: "medium" }).children("Cost breakdown"),
 				h.span

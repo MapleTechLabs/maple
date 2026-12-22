@@ -184,7 +184,7 @@ export class ScrollToBillingUsage extends Command.Service<ScrollToBillingUsage>(
 	static readonly layer = this.toLayer(() =>
 		Effect.sync(() => {
 			document.getElementById(USAGE_HEADING_ID)?.closest("section")?.parentElement?.scrollIntoView({
-				behavior: "smooth",
+				behavior: "auto",
 				block: "start",
 			})
 		}),

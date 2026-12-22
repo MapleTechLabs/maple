@@ -27,7 +27,7 @@ const indexFromPointer = (rail: Element, clientY: number, count: number): number
 const scrollToRow = (viewport: Element | null, id: string): void => {
 	const row = viewport?.querySelector(`[data-message-id="${CSS.escape(id)}"]`)
 	if (viewport instanceof HTMLElement && row instanceof HTMLElement)
-		viewport.scrollTo({ top: Num.subtract(row.offsetTop, viewport.offsetTop), behavior: "smooth" })
+		viewport.scrollTo({ top: Num.subtract(row.offsetTop, viewport.offsetTop) })
 }
 
 /** What the rail reports: its width, the rows in view, the turn the pointer or keys preview. */

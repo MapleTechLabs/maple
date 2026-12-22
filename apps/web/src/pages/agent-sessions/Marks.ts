@@ -20,7 +20,6 @@ export const MoreChip = <M>(
 	Badge(h, {
 		variant: "muted",
 		size: "dense",
-		mono: true,
 		weight: "normal",
 		className: cn("cursor-default", options.className),
 	})

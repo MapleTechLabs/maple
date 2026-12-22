@@ -3,6 +3,7 @@ import type { Html } from "effect/ui/html"
 import type { RailwayEnvironmentStatus } from "@maple/domain/http"
 import { formatBytes, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
+import { borderedBoxClass } from "@maple/views/kit/bordered-box.helpers"
 import { SegmentedBar } from "@maple/views/kit/Meter"
 import { Skeleton, SkeletonMeter } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -11,7 +12,6 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import { fleetSync } from "../model/railway/list-model"
 import type { RailwayServiceRow } from "../model/railway/model"
-import { FLEET_BAND_BOXED } from "../../../kit/InfraListParts"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatRailItem } from "../../../kit/StatRail"
 
@@ -26,8 +26,11 @@ const STRIP_FILLS = [
 ]
 const LEGEND_NAMES = 3
 
-const BAND = "flex flex-col border-b bg-background md:flex-row md:items-stretch"
-const LEAD = "w-full px-4 py-3 md:w-[26rem] md:shrink-0"
+const BOX = cn("@container/band", borderedBoxClass({ overflow: "hidden" }))
+const BAND = "flex flex-col @3xl/band:flex-row @3xl/band:items-stretch"
+const LEAD = "w-full px-4 py-3 @3xl/band:w-[26rem] @3xl/band:shrink-0"
+// A rule between the halves: under the lead while they stack, beside it once they sit in a row.
+const POLLING = "border-t @3xl/band:border-t-0 @3xl/band:border-l"
 
 export type FleetBandInputs = Readonly<{
 	services: ReadonlyArray<RailwayServiceRow>
@@ -73,71 +76,73 @@ export const RailwayFleetBand = <M>(h: Html.H<M>, inputs: FleetBandInputs) => {
 			: sync.pending > 0
 				? "waiting on the first sync"
 				: undefined
-	return h.div.class(cn(BAND, FLEET_BAND_BOXED)).children(
-		VStack(h, { gap: "2", justify: "center", className: LEAD }).children(
-			HStack(h, { gap: "1.5", align: "baseline", as: "span" }).children(
-				Typography(h, { size: "base", weight: "semibold", numeric: true }).children(
-					formatBytes(total),
-				),
-				Typography(h, { size: "2xs", tone: "muted" }).children(
-					"summed average memory across ",
-					String(count),
-					" ",
-					pluralize(count, "service"),
-				),
-			),
-			SegmentedBar(h, {
-				className: "w-full gap-px bg-transparent",
-				minVisible: 1,
-				label: Arr.join(
-					Arr.map(ranked, (row) => `${row.serviceName} ${formatBytes(row.memoryAvg)}`),
-					", ",
-				),
-				segments,
-			}),
-			HStack(h, {
-				gap: "3",
-				align: "stretch",
-				as: "span",
-				className: typographyClass({ size: "3xs", tone: "muted" }),
-			}).children(
-				...Arr.map(ranked.slice(0, LEGEND_NAMES), (row) =>
-					Typography(h, { mono: true, truncate: true }).children(
-						nameOf(row),
+	return h.div.class(BOX).children(
+		h.div.class(BAND).children(
+			VStack(h, { gap: "2", justify: "center", className: LEAD }).children(
+				HStack(h, { gap: "1.5", align: "baseline", as: "span" }).children(
+					Typography(h, { size: "base", weight: "semibold", numeric: true }).children(
+						formatBytes(total),
+					),
+					Typography(h, { size: "2xs", tone: "muted" }).children(
+						"summed average memory across ",
+						String(count),
 						" ",
-						formatBytes(row.memoryAvg),
+						pluralize(count, "service"),
 					),
 				),
-				ranked.length > LEGEND_NAMES &&
-					Typography(h, { mono: true }).children(
-						"+",
-						String(Num.subtract(ranked.length, LEGEND_NAMES)),
-						" more",
+				SegmentedBar(h, {
+					className: "w-full gap-px bg-transparent",
+					minVisible: 1,
+					label: Arr.join(
+						Arr.map(ranked, (row) => `${row.serviceName} ${formatBytes(row.memoryAvg)}`),
+						", ",
 					),
+					segments,
+				}),
+				HStack(h, {
+					gap: "3",
+					align: "stretch",
+					as: "span",
+					className: typographyClass({ size: "3xs", tone: "muted" }),
+				}).children(
+					...Arr.map(ranked.slice(0, LEGEND_NAMES), (row) =>
+						Typography(h, { mono: true, truncate: true })
+							.attr("title", `${nameOf(row)} ${formatBytes(row.memoryAvg)}`)
+							.children(nameOf(row), " ", formatBytes(row.memoryAvg)),
+					),
+					ranked.length > LEGEND_NAMES &&
+						Typography(h, { mono: true }).children(
+							"+",
+							String(Num.subtract(ranked.length, LEGEND_NAMES)),
+							" more",
+						),
+				),
 			),
+			StatRailItem(h, {
+				size: "sm",
+				eyebrow: "Polling",
+				value: pollingValue(inputs, sync.failing),
+				tone: inputs.authFailed || sync.failing > 0 ? "crit" : "neutral",
+				subline,
+				className: cn("flex flex-1 flex-col justify-center", POLLING),
+			}),
 		),
-		StatRailItem(h, {
-			size: "sm",
-			eyebrow: "Polling",
-			value: pollingValue(inputs, sync.failing),
-			tone: inputs.authFailed || sync.failing > 0 ? "crit" : "neutral",
-			subline,
-			className: "flex flex-1 flex-col justify-center border-l",
-		}),
 	)
 }
 
 export const RailwayFleetBandLoading = <M>(h: Html.H<M>) =>
-	h.div.class(cn(BAND, FLEET_BAND_BOXED)).children(
-		VStack(h, { gap: "2", justify: "center", className: LEAD }).children(
-			Skeleton(h, { className: "h-4 w-48" }),
-			SkeletonMeter(h),
-			Skeleton(h, { className: "h-2.5 w-56" }),
+	h.div.class(BOX).children(
+		h.div.class(BAND).children(
+			VStack(h, { gap: "2", justify: "center", className: LEAD }).children(
+				Skeleton(h, { className: "h-4 w-48" }),
+				SkeletonMeter(h),
+				Skeleton(h, { className: "h-2.5 w-56" }),
+			),
+			VStack(h, {
+				gap: "1.5",
+				justify: "center",
+				grow: true,
+				className: cn("px-4 py-3", POLLING),
+			}).children(Skeleton(h, { className: "h-3 w-16" }), Skeleton(h, { className: "h-5 w-28" })),
 		),
-		VStack(h, {
-			gap: "1.5",
-			justify: "center",
-			grow: true,
-			className: "border-l px-4 py-3",
-		}).children(Skeleton(h, { className: "h-3 w-16" }), Skeleton(h, { className: "h-5 w-28" })),
 	)

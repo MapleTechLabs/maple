@@ -441,6 +441,7 @@ const traceSamples = (h: H, model: Model, eventName: string, timeZone: string) =
 				ErrorState(h, {
 					failure,
 					title: "Couldn't load traces for this event",
+					onRetry: Message.ClickedRetryTraceSamples(),
 					variant: "inline",
 					className: "px-3 py-2",
 				}),

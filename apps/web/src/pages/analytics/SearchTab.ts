@@ -751,7 +751,7 @@ const quietWindow = (h: H, model: Model) => {
 			? [
 					EmptyContent(h).children(
 						EmptyActions(h).children(
-							Button(h, { variant: "outline", size: "sm" }, ["Show the last month"]).on(
+							Button(h, { variant: "outline", size: "sm" }, ["Show the last 30 days"]).on(
 								"click",
 								Message.ClickedWidenSearchRange(),
 							),

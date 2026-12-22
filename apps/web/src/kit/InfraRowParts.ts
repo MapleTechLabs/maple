@@ -31,7 +31,7 @@ export const SeverityDot = <M>(
 	return h.span
 		.class(
 			cn(
-				"relative inline-flex items-center justify-center rounded-full ring-1 ring-inset",
+				"relative inline-flex items-center justify-center rounded-dot ring-1 ring-inset",
 				isSmall ? "size-2.5" : "size-3",
 				STATUS_RING[options.status],
 				options.className,
@@ -39,7 +39,7 @@ export const SeverityDot = <M>(
 		)
 		.children(
 			h.span.class(
-				cn("relative rounded-full", isSmall ? "size-1.5" : "size-2", STATUS_DOT[options.status]),
+				cn("relative rounded-dot", isSmall ? "size-1.5" : "size-2", STATUS_DOT[options.status]),
 			),
 			options.label !== undefined &&
 				options.label !== "" &&

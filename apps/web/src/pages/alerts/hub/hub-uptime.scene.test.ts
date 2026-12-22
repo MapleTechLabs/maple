@@ -72,7 +72,7 @@ it("alerts hub, Uptime tab", async () => {
 		run(
 			Effect.gen(function* () {
 				const empty = yield* given(onUptime([], { grants: MEMBER }))
-				empty.expect(text("No uptime checks yet")).toExist()
+				empty.expect(text("No monitors yet")).toExist()
 				empty.expect(link("New monitor")).toBeAbsent()
 				empty.expect(button("New monitor")).toBeDisabled()
 				empty.expect(denial).toExist()

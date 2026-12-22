@@ -19,7 +19,7 @@ import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Number as Num, Array as Arr, Option } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { DocsPage } from "./docs"
 import type { IntegrationBrand, IntegrationFeature } from "./integration-empty"
 import { AppRoute, hrefOf } from "../route"
@@ -73,30 +73,19 @@ export const IntegrationIconPlate = <M>(
 
 /** What the page will show, one card per feature. */
 export const IntegrationEmptyFeatures = <M>(h: Html.H<M>, features: ReadonlyArray<IntegrationFeature>) =>
-	h.ul.class("grid grid-cols-1 gap-3 text-left @2xl/page:grid-cols-3").children(
-		...Arr.map(features, (feature, index) =>
-			HStack(h, {
-				align: "stretch",
-				as: "li",
-				className:
-					"animate-in fade-in slide-in-from-bottom-1 [animation-duration:300ms] motion-reduce:animate-none",
-			})
-				.attr(
-					"style",
-					styleText({
-						animationDelay: `${Num.sum(50, Num.multiply(index, 50))}ms`,
-						animationFillMode: "backwards",
-					}),
-				)
-				.children(
+	h.ul
+		.class("grid grid-cols-1 gap-3 text-left @2xl/page:grid-cols-3")
+		.children(
+			...Arr.map(features, (feature) =>
+				HStack(h, { align: "stretch", as: "li" }).children(
 					Panel(h, { className: "flex-1 gap-2 border-border-subtle px-4 py-3.5" }).children(
 						Eyebrow(h, { variant: "label" }, [feature.label]),
 						h.span.class("text-base/5 font-semibold tracking-tight").children(feature.title),
 						h.p.class("text-xs/4 text-muted-foreground").children(feature.description),
 					),
 				),
-		),
-	)
+			),
+		)
 
 const BACKER =
 	"absolute bottom-0.5 flex size-11 items-center justify-center rounded-xl-inset border border-border-subtle bg-muted text-foreground-subtle opacity-80"

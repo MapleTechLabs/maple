@@ -206,7 +206,7 @@ describe("security compliance", () => {
 				const refused = yield* failed(
 					toLoadFailure(new IntegrationsForbiddenError({ message: "Missing security:manage" })),
 				)
-				refused.expect(text("Compliance is visible to org admins and engineers only")).toExist()
+				refused.expect(text("Compliance is visible to admins and engineers only")).toExist()
 			}),
 		)
 

@@ -130,7 +130,7 @@ const PermissionText = (
 		// The requirement note sits on the title line, so ticking a permission never moves the rows below.
 		HStack(h, { gap: "2", wrap: true, as: "span" }).children(
 			Typography(h, { size: "sm", weight: "medium" }).children(spec.label),
-			Typography(h, { size: "xs", tone: "faint", mono: true }).children(permission),
+			Typography(h, { size: "xs", tone: "subtle", mono: true }).children(permission),
 			isSensitive(permission) && Badge(h, { variant: "warn", size: "xs" }).children("Sensitive"),
 			needers.length > 0 && Badge(h, { variant: "meta", size: "xs" }).children(requiredNote(needers)),
 			isRuledOutByLimit && Badge(h, { variant: "meta", size: "xs" }).children(limitNote(permission)),

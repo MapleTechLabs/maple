@@ -97,7 +97,7 @@ export class DecideCliDevice extends Command.Service<DecideCliDevice>()("onboard
 					Effect.catch((error) =>
 						Effect.succeed(
 							CliLoginMessage.FailedDecideCliDevice({
-								message: endpointMessage(error, `Unable to ${action} CLI access.`),
+								message: endpointMessage(error, `Couldn't ${action} CLI access.`),
 							}),
 						),
 					),

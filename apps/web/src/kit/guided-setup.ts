@@ -120,7 +120,7 @@ export const AGENT_MARKS = [
 export const AGENT_LABELS = {
 	idle: "Build with your agent",
 	copied: "Prompt copied",
-	error: "Could not copy",
+	error: "Couldn't copy",
 } as const satisfies Record<CopyButton.CopyStatus, string>
 
 /**

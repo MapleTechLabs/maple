@@ -129,7 +129,7 @@ export const EvalsPageNoDeps = EvalsDef.make({
 						),
 					onData: (rows) =>
 						rows.length === 0
-							? VStack(h, { className: "px-6 py-16" }).children(
+							? VStack(h, { className: "px-(--page-gutter) py-16" }).children(
 									EvalsEmptyState(h, "No eval scores in this window"),
 								)
 							: EvaluatorsTable(h, {

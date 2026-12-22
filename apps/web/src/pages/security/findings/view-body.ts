@@ -37,7 +37,7 @@ export const Forbidden = (h: H) =>
 	EmptyState(
 		h,
 		"LockIcon",
-		"Security is visible to org admins and engineers only",
+		"Security is visible to admins and engineers only",
 		"Findings name your repositories, services, cloud resources and devices, so only admins and engineers can open Security. Ask an admin of this organization for access.",
 	)
 

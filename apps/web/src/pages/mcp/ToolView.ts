@@ -168,7 +168,7 @@ const Failures = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions
 	const isUnnamed =
 		data.errorGroups.length > 0 && Arr.every(data.errorGroups, (group) => group.message === null)
 	return h.section
-		.attrs({ "aria-label": "Failures", class: "@container/panel min-w-0 px-6 pt-5 pb-2" })
+		.attrs({ "aria-label": "Failures", class: "@container/panel min-w-0 px-(--page-gutter) pt-5 pb-2" })
 		.children(
 			SectionTitle(
 				h,
@@ -264,7 +264,7 @@ const Calls = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M>
 	const list = data[options.callList]
 	const max = Num.ReducerMax.combineAll([...Arr.map(list, (call) => call.durationNs), 1])
 	return h.section
-		.attrs({ "aria-label": "Calls", class: "@container/panel min-w-0 px-6 pt-6 pb-6" })
+		.attrs({ "aria-label": "Calls", class: "@container/panel min-w-0 px-(--page-gutter) pt-6 pb-6" })
 		.children(
 			SectionTitle(h, "Calls", undefined, options.callsToggle),
 			ToolTable(h).children(

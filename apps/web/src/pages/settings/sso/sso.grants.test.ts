@@ -70,7 +70,7 @@ describe("/settings SSO & SCIM grants", () => {
 						if (canManage) {
 							s.expect(button("Add domain")).toBeDisabled(false)
 							s.expect(button("Edit")).toBeDisabled(false)
-							s.expect(button("Rotate token")).toBeDisabled(false)
+							s.expect(button("Roll token")).toBeDisabled(false)
 							s.expect(HtmlLocator.role("group", { name: DENIAL })).toBeAbsent()
 							s.expect(Locator.text("Break-glass access")).toExist()
 							s.expect(Locator.text("Role mapping")).toExist()
@@ -78,7 +78,7 @@ describe("/settings SSO & SCIM grants", () => {
 							s.expect(Locator.text(DENIAL)).toExist()
 							s.expect(button("Add domain")).toBeDisabled()
 							s.expect(button("Edit")).toBeDisabled()
-							s.expect(button("Rotate token")).toBeDisabled()
+							s.expect(button("Roll token")).toBeDisabled()
 							s.expect(HtmlLocator.role("switch", { name: "Require SSO" })).toHaveAttribute(
 								"aria-disabled",
 								"true",

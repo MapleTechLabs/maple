@@ -25,7 +25,6 @@ import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { PageHeroParts } from "../../../kit/InfraDetailParts"
 import { IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
 import { ListToolbar, ToolbarCount, ToolbarStat } from "../../../kit/ListToolbar"
 import { ResolveInfraWindow } from "../../../queries/infra"
@@ -349,10 +348,8 @@ export const SupabaseListPageNoDeps = SupabaseListDef.make({
 			h,
 			{
 				gap: "lg",
-				titleContent: PageHeroParts(h, {
-					title: "Supabase",
-					description: descriptionOf(valueOf(queries.status)),
-				}).title,
+				title: "Supabase",
+				description: descriptionOf(valueOf(queries.status)),
 				actions: HStack(h, { gap: "2", wrap: true }).children(
 					LinkButton(h, { size: "sm", variant: "outline", href: MANAGE_HREF }, ["Manage projects"]),
 					FrameControls(h, {

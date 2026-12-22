@@ -93,7 +93,7 @@ export const SeriesChart = <M>(h: Html.H<M>, options: SeriesChartOptions<M>) => 
 			"aria-busy": options.isWaiting ? "true" : undefined,
 			class: cn(
 				vstackClass({ shrink: true }),
-				"gap-4 border-b border-border px-6 py-5",
+				"gap-4 border-b border-border px-[var(--page-gutter,--spacing(4))] py-5",
 				refreshingClass(options.isWaiting),
 			),
 		})
@@ -133,7 +133,7 @@ export const SeriesChart = <M>(h: Html.H<M>, options: SeriesChartOptions<M>) => 
 				className: cn("px-3 pt-2.5", "px-0 pt-0"),
 			}),
 			options.failure !== undefined
-				? ErrorState(h, { failure: options.failure, title: `Couldn't load ${title}` })
+				? ErrorState(h, { failure: options.failure, title: "Couldn't load this chart" })
 				: options.isLoading && rows.length === 0
 					? ChartLoading(h, { variant: "line", height: PLOT_HEIGHT })
 					: rows.length === 0

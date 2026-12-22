@@ -180,9 +180,6 @@ export const DESCRIPTION = {
 		"A detection opens an alert incident when enough matching audit events arrive within its window.",
 } satisfies Record<SecuritySource, string>
 
-/** A four-tile stat rail keeps two columns until the page is wide enough for four. */
-export const NARROW_TWO_COLUMNS = "md:grid-cols-2 xl:grid-cols-4 md:divide-y xl:divide-y-0"
-
 /** A table column phones drop; what they still need from it rides in the row's first cell. */
 export const WIDE_COLUMN = "hidden sm:table-cell"
 

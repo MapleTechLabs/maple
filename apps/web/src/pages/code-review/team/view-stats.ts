@@ -63,7 +63,7 @@ export const HeadlineStrip = <M>(h: Html.H<M>, totals: CodeReviewTeamTotals) => 
 			hint: "How long the slowest 5% of jobs waited for a runner",
 		},
 	]
-	return StatRail(h, { columns: 3, className: "xl:grid-cols-6" }).children(
+	return StatRail(h, { columns: 3, className: "@4xl/rail:grid-cols-6" }).children(
 		Arr.map(stats, (stat) =>
 			h.div
 				.key(stat.label)

@@ -9,10 +9,9 @@ import {
 	AGGREGATIONS_BY_SOURCE,
 	buildTimeseriesQuerySpec,
 	getMetricsAggregations,
-	queryBadgeColor,
+	queryBadgeVariant,
 } from "@maple/query-client/query-builder"
 import { QUERY_BUILDER_DATA_SOURCES } from "@maple/query-model"
-import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { Checkbox } from "@maple/views/kit/Checkbox"
@@ -66,16 +65,11 @@ const SPAN_OPTIONS = [
 	{ value: "root", label: "Root spans" },
 ]
 
-/** A query's letter chip (A, B, ...), solid in the query's series colour, as `page/kit/query-badge`. */
+/** A query's letter chip (A, B, ...), tinted in the query's series colour. */
 export const QueryBadge = <M>(h: Html.H<M>, index: number, name: string) =>
 	h.span
 		.attrs({
-			class: badgeVariants({
-				variant: "outline",
-				mono: true,
-				// The badge base already holds `shrink-0`; Foldkit dropped the repeat.
-				className: cn("border-0 text-2xs text-on-fill", queryBadgeColor(index)),
-			}),
+			class: badgeVariants({ variant: queryBadgeVariant(index), size: "dense", mono: true }),
 			"data-slot": "badge",
 		})
 		.children(name)

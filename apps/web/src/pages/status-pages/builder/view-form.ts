@@ -98,9 +98,12 @@ export const NumberedSteps = (h: H, steps: ReadonlyArray<View.Content<Msg> | str
 			HStack(h, { gap: "2.5", align: "start", as: "li" })
 				.key(String(index))
 				.children(
-					Typography(h, { size: "xs", tone: "muted", mono: true, className: "shrink-0" }).children(
-						String(Num.increment(index)),
-					),
+					Typography(h, {
+						size: "xs",
+						tone: "muted",
+						numeric: true,
+						className: "shrink-0",
+					}).children(String(Num.increment(index))),
 					Typography(h, { size: "xs", tone: "muted" }).children(step),
 				),
 		),

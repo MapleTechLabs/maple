@@ -3,7 +3,11 @@ import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 
 import { PlanetscaleDatabases, PlanetscaleStatus } from "../../../queries/integrations"
-import { ListPlanetscaleStats, RefreshPlanetscaleStats } from "../../../queries/planetscale"
+import {
+	ListPlanetscaleStats,
+	RefreshPlanetscaleStats,
+	RefreshPlanetscaleStatus,
+} from "../../../queries/planetscale"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
 import { NOW, type PlanetscaleAnswers } from "./fixture-data"
@@ -15,6 +19,7 @@ const planetscaleData = (answers: PlanetscaleAnswers) =>
 		PlanetscaleDatabases.toLayer(() => answerEffect(answers.databases)),
 		ListPlanetscaleStats.toLayer(() => answerEffect(answers.stats)),
 		RefreshPlanetscaleStats.toLayer(() => Effect.void),
+		RefreshPlanetscaleStatus.layer,
 	)
 
 /** The reads with the real app requests, for the shell lab's island. */

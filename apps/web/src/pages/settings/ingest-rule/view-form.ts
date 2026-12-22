@@ -200,37 +200,46 @@ const operand = (h: H, condition: ConditionDraft): ReadonlyArray<View.Content<Me
 }
 
 const conditionRow = (h: H, v: V, condition: ConditionDraft, index: number) =>
-	HStack(h, { gap: "2", wrap: true })
+	HStack(h, { gap: "2", align: "start" })
 		.key(String(condition.id))
 		.children(
-			h.span.class("text-muted-foreground w-8 shrink-0 text-xs").children(index === 0 ? "" : "and"),
-			select(h, {
-				id: `ingest-rule-field-${condition.id}`,
-				label: `Condition ${condition.id} field`,
-				value: condition.field,
-				entries: Arr.map(fieldsFor(v.draft.signals), (field) => ({
-					value: field,
-					label: FIELD_LABELS[field],
-				})),
-				onChange: (value) =>
-					Message.ChangedConditionField({
-						id: condition.id,
-						field: isField(value) ? value : "service_name",
-					}),
-			}),
-			isKeyed(condition.field) ? keyInput(h, v, condition) : null,
-			select(h, {
-				id: `ingest-rule-op-${condition.id}`,
-				label: `Condition ${condition.id} operator`,
-				value: condition.op,
-				entries: Arr.map(opsForField(condition.field), (op) => ({ value: op, label: OP_LABELS[op] })),
-				onChange: (value) =>
-					Message.ChangedConditionOp({ id: condition.id, op: isOp(value) ? value : "eq" }),
-			}),
-			operand(h, condition),
-			IconButton(h, { label: `Remove condition ${condition.id}` }, [Icon(h, "XmarkIcon")]).on(
-				"click",
-				Message.RemovedCondition({ id: condition.id }),
+			HStack(h, {
+				as: "span",
+				className: "h-9 w-8 shrink-0 text-xs text-muted-foreground sm:h-8",
+			}).children(index === 0 ? "" : "and"),
+			// Wrapped inputs stay in this column, not under "and".
+			HStack(h, { gap: "2", wrap: true, className: "min-w-0 flex-1" }).children(
+				select(h, {
+					id: `ingest-rule-field-${condition.id}`,
+					label: `Condition ${condition.id} field`,
+					value: condition.field,
+					entries: Arr.map(fieldsFor(v.draft.signals), (field) => ({
+						value: field,
+						label: FIELD_LABELS[field],
+					})),
+					onChange: (value) =>
+						Message.ChangedConditionField({
+							id: condition.id,
+							field: isField(value) ? value : "service_name",
+						}),
+				}),
+				isKeyed(condition.field) ? keyInput(h, v, condition) : null,
+				select(h, {
+					id: `ingest-rule-op-${condition.id}`,
+					label: `Condition ${condition.id} operator`,
+					value: condition.op,
+					entries: Arr.map(opsForField(condition.field), (op) => ({
+						value: op,
+						label: OP_LABELS[op],
+					})),
+					onChange: (value) =>
+						Message.ChangedConditionOp({ id: condition.id, op: isOp(value) ? value : "eq" }),
+				}),
+				operand(h, condition),
+				IconButton(h, { label: `Remove condition ${condition.id}` }, [Icon(h, "XmarkIcon")]).on(
+					"click",
+					Message.RemovedCondition({ id: condition.id }),
+				),
 			),
 		)
 

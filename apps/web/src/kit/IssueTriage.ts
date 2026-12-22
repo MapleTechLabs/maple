@@ -147,7 +147,9 @@ export const InvestigationChip = <M>(
 		weight: "medium",
 		size: "2xs",
 		className: cn(
-			"max-w-full gap-1.5 rounded-sm whitespace-nowrap focus-visible:rounded-sm",
+			"relative max-w-full gap-1.5 rounded-sm whitespace-nowrap focus-visible:rounded-sm",
+			// The dot alone is 6px wide: the button takes presses around it.
+			"after:absolute after:-inset-2",
 			options.className,
 		),
 	})

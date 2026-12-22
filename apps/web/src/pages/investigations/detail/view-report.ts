@@ -64,7 +64,7 @@ export const reportActions = (report: Report): ReadonlyArray<ActionNodeData> =>
 		text,
 		...classifyAction(text, { scope: report.affectedScope }),
 		promise:
-			index === Num.decrement(report.suggestedActions.length) ? "PULL REQ · SOON" : "AUTOFIX · SOON",
+			index === Num.decrement(report.suggestedActions.length) ? "Pull request soon" : "Autofix soon",
 	}))
 
 export type ReportCardOptions<M> = Readonly<{

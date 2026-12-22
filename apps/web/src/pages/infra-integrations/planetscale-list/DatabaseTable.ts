@@ -36,9 +36,18 @@ interface DatabaseRow {
 }
 
 const META_WIDTH = "w-24"
-const META_HIDDEN = "hidden xl:flex"
 
-const COLUMNS: ReadonlyArray<{
+// Lanes leave from the left as the page narrows: 1104px of row in full, 880 without region and plan,
+// 784 without branches, plus the page's 56px of gutter and scrollbar.
+const BRANCHES_LANE = "hidden @min-[936px]/page:flex"
+const MEMORY_LANE = "hidden @min-[840px]/page:flex"
+
+/** With metrics off the row has room for region and plan far sooner (544px in full). */
+const metaLane = (metricsPaused: boolean) =>
+	metricsPaused ? "hidden @min-[600px]/page:flex" : "hidden @min-[1160px]/page:flex"
+const branchesLane = (metricsPaused: boolean) => (metricsPaused ? "flex" : BRANCHES_LANE)
+
+type ColumnSpec = Readonly<{
 	label: string
 	/** `null` for a column that does not sort. */
 	key: SortKey | null
@@ -46,11 +55,19 @@ const COLUMNS: ReadonlyArray<{
 	align?: "right"
 	hidden?: string
 	metric?: boolean
-}> = [
+}>
+
+const columnsOf = (metricsPaused: boolean): ReadonlyArray<ColumnSpec> => [
 	{ label: "Database", key: "name", width: columnClass({ min: "48" }) },
-	{ label: "Region", key: null, width: META_WIDTH, hidden: META_HIDDEN },
-	{ label: "Plan", key: null, width: META_WIDTH, hidden: META_HIDDEN },
-	{ label: "Branches", key: "branchCount", width: "w-20", align: "right", hidden: "hidden md:flex" },
+	{ label: "Region", key: null, width: META_WIDTH, hidden: metaLane(metricsPaused) },
+	{ label: "Plan", key: null, width: META_WIDTH, hidden: metaLane(metricsPaused) },
+	{
+		label: "Branches",
+		key: "branchCount",
+		width: "w-20",
+		align: "right",
+		hidden: branchesLane(metricsPaused),
+	},
 	{ label: "Connections", key: "connectionsAvg", width: "w-24", align: "right", metric: true },
 	{ label: "CPU (max)", key: "cpuMaxPercent", width: "w-24", align: "right", metric: true },
 	{
@@ -58,7 +75,7 @@ const COLUMNS: ReadonlyArray<{
 		key: "memMaxPercent",
 		width: "w-28",
 		align: "right",
-		hidden: "hidden md:flex",
+		hidden: MEMORY_LANE,
 		metric: true,
 	},
 	{ label: "Storage", key: "storageUsedPercent", width: "w-20", align: "right", metric: true },
@@ -72,7 +89,7 @@ const HeaderCells = <M>(
 	metricsPaused: boolean,
 ) =>
 	Arr.map(
-		Arr.filter(COLUMNS, (column) => !metricsPaused || column.metric !== true),
+		Arr.filter(columnsOf(metricsPaused), (column) => !metricsPaused || column.metric !== true),
 		(column) =>
 			ColumnHead(h, {
 				label: column.label,
@@ -97,12 +114,12 @@ export const DatabaseTableLoading = <M>(h: Html.H<M>) =>
 		HeaderCells(h, undefined, false),
 		SkeletonRows(h, 3, () => [
 			Column(h, { min: "48" }).children(Skeleton(h, { className: "h-4 w-44" })),
-			Skeleton(h, { className: "hidden h-3 w-24 xl:block" }),
-			Skeleton(h, { className: "hidden h-3 w-24 xl:block" }),
-			Skeleton(h, { className: "hidden h-3 w-20 md:block" }),
+			Skeleton(h, { className: cn("h-3", META_WIDTH, metaLane(false)) }),
+			Skeleton(h, { className: cn("h-3", META_WIDTH, metaLane(false)) }),
+			Skeleton(h, { className: cn("h-3 w-20", BRANCHES_LANE) }),
 			Skeleton(h, { className: "h-3 w-24" }),
 			Skeleton(h, { className: "h-3 w-24" }),
-			Skeleton(h, { className: "hidden h-3 w-28 md:block" }),
+			Skeleton(h, { className: cn("h-3 w-28", MEMORY_LANE) }),
 			Skeleton(h, { className: "h-3 w-20" }),
 			Skeleton(h, { className: "h-3 w-24" }),
 		]),
@@ -129,15 +146,12 @@ const toRow = (db: V2PlanetScaleDatabase, statsByName: ReadonlyMap<string, Datab
 
 const CELL = "text-right text-xs tabular-nums text-foreground-soft"
 
-const MetaCell = <M>(h: Html.H<M>, text: string | null) =>
-	Typography(h, {
-		as: "div",
-		size: "xs",
-		tone: "subtle",
-		mono: true,
-		truncate: true,
-		className: cn("hidden", META_WIDTH, "xl:block"),
-	}).children(text ?? EMPTY_VALUE)
+const MetaCell = <M>(h: Html.H<M>, text: string | null, lane: string) =>
+	h.div.class(cn(META_WIDTH, lane)).children(
+		Typography(h, { as: "div", size: "xs", tone: "subtle", mono: true, truncate: true })
+			.attr("title", text ?? undefined)
+			.children(text ?? EMPTY_VALUE),
+	)
 
 /** The database engine's logo, named for screen readers and on hover. */
 const EngineIcon = <M>(h: Html.H<M>, kind: string) => {
@@ -158,7 +172,7 @@ const MetricCells = <M>(h: Html.H<M>, row: DatabaseRow) => [
 		.class(cn("w-24", CELL, row.hasStats && utilizationClass(row.cpuMaxPercent)))
 		.children(row.hasStats ? formatWholePercent(Num.divideUnsafe(row.cpuMaxPercent, 100)) : EMPTY_VALUE),
 	h.div
-		.class(cn("hidden w-28", CELL, "md:block", row.hasStats && utilizationClass(row.memMaxPercent)))
+		.class(cn("w-28 justify-end", CELL, MEMORY_LANE, row.hasStats && utilizationClass(row.memMaxPercent)))
 		.children(row.hasStats ? formatWholePercent(Num.divideUnsafe(row.memMaxPercent, 100)) : EMPTY_VALUE),
 	h.div
 		.class(
@@ -192,9 +206,11 @@ const DatabaseRowView = <M>(h: Html.H<M>, row: DatabaseRow, metricsPaused: boole
 					.children(row.name),
 				state !== null && Badge(h, { variant: "warn", className: "shrink-0" }).children(state),
 			),
-			MetaCell(h, row.region),
-			MetaCell(h, row.plan),
-			h.div.class(cn("hidden w-20", CELL, "md:block")).children(String(row.branchCount)),
+			MetaCell(h, row.region, metaLane(metricsPaused)),
+			MetaCell(h, row.plan, metaLane(metricsPaused)),
+			h.div
+				.class(cn("w-20 justify-end", CELL, branchesLane(metricsPaused)))
+				.children(String(row.branchCount)),
 			...(metricsPaused ? [] : MetricCells(h, row)),
 		)
 }

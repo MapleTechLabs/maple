@@ -47,7 +47,7 @@ const HiddenLabel = (h: H, id: string, text: string) =>
 const Hint = (h: H, text: string) => Typography(h, { size: "xs", tone: "muted", as: "p" }).children(text)
 
 export const NameSection = (h: H, v: FormView) =>
-	FormSection(h, { title: "Name", hint: "Its incidents carry it" }, [
+	FormSection(h, { title: "Name", hint: "Shown on its incidents" }, [
 		HiddenLabel(h, "budget-name", "Name"),
 		Input(h, { id: "budget-name", isDisabled: v.isSaving })
 			.value(v.form.name)
@@ -83,7 +83,7 @@ const scopeMenuEntries = (v: FormView): ReadonlyArray<MenuEntry<Msg>> => {
 }
 
 export const ScopeSection = (h: H, v: FormView) =>
-	FormSection(h, { title: "Covers", hint: "The spend it measures" }, [
+	FormSection(h, { title: "Covers", hint: "Which spend counts" }, [
 		PickList(h, {
 			menuId: SCOPE_MENU_ID,
 			entries: Arr.map(scopeEntries(filtersOf(v.form), v.options?.sources), (entry) => ({
@@ -160,7 +160,7 @@ export const AmountSection = (h: H, v: FormView) => {
 }
 
 const ALERT_HINT = {
-	warning: "An early heads-up",
+	warning: "Before it is urgent",
 	critical: "When it needs action",
 } as const satisfies Record<AlertSeverity, string>
 
@@ -233,7 +233,7 @@ export const AlertSection = (h: H, v: FormView, severity: AlertSeverity) => {
 				selectedIds: alert.destinationIds,
 				onPick: (id) => Msg.PickedDestination({ severity, id }),
 				onRemove: (id) => Msg.RemovedDestination({ severity, id }),
-				emptyText: "Nobody yet. The incident still opens, and no one is told.",
+				emptyText: "Nobody yet. The incident still opens in the inbox.",
 				isDisabled: v.isSaving,
 				context: `the ${severity} alert`,
 			}),

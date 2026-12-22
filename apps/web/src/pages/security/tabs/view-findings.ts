@@ -135,7 +135,7 @@ const FindingsList = (
 							),
 						]
 					: []),
-				h.span.class("w-8 text-right font-mono text-xs text-muted-foreground").children(
+				h.span.class("w-8 text-right text-xs tabular-nums text-muted-foreground").children(
 					RelativeTime(h, {
 						value: finding.updatedAt,
 						nowMs: view.model.nowMs,

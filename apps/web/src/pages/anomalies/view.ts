@@ -67,12 +67,36 @@ const Gated = (
 	grants: Grants,
 	permission: Policy.Permission,
 	control: (isLocked: boolean) => View.Content<AnomalyMessage>,
-	className?: string,
-) => GatedControl(h, { grants }, permission, control, className === undefined ? {} : { className })
+) => GatedControl(h, { grants }, permission, control)
+
+/** How bad it is, or how it ended: the badge beside the title. */
+const StateBadge = (h: H, { incident, nowMs, timeZone }: Loaded) => {
+	const isStale = isStaleOpenIncident(incident, nowMs)
+	const tone = severityToneFor(incident)
+	return Badge(h, {
+		variant: "outline",
+		softTone: isStale ? SEVERITY_TONE.resolved.tone : tone.tone,
+	}).children(
+		incident.status === "open" && !isStale
+			? HStack(h, { gap: "1.5", as: "span" }).children(
+					StatusDot(h, { tone: tone.tone }),
+					incident.severity,
+				)
+			: isStale
+				? [
+						"Stale · last seen ",
+						RelativeTime(h, { value: incident.lastTriggeredAt, nowMs, timeZone }),
+					]
+				: incident.resolveReason !== null
+					? RESOLVE_REASON_LABEL[incident.resolveReason]
+					: "Resolved",
+	)
+}
 
 /** The detail header's title side: the signal and service under the "Anomaly" eyebrow. */
-export const AnomalyTitle = (h: H, incident: AnomalyIncidentDocument): View.Content<AnomalyMessage> =>
-	DetailTitle(h, {
+export const AnomalyTitle = (h: H, page: Loaded): View.Content<AnomalyMessage> => {
+	const { incident } = page
+	return DetailTitle(h, {
 		kind: ["Anomaly"],
 		title: [
 			SIGNAL_LABEL[incident.signalType],
@@ -80,36 +104,17 @@ export const AnomalyTitle = (h: H, incident: AnomalyIncidentDocument): View.Cont
 			incident.serviceName,
 		],
 		titleText: `${SIGNAL_LABEL[incident.signalType]} · ${incident.serviceName}`,
+		adornment: StateBadge(h, page),
 	})
+}
 
 export const HeaderActions = (
 	h: H,
 	page: Loaded,
 	aiCardGate: AiCardGate | null,
 ): View.Content<AnomalyMessage> => {
-	const { incident, nowMs, timeZone } = page
-	const isOpen = incident.status === "open"
-	const isStale = isStaleOpenIncident(incident, nowMs)
-	const tone = severityToneFor(incident)
-	return HStack(h, { gap: "2" }).children(
-		Badge(h, {
-			variant: "outline",
-			softTone: isStale ? SEVERITY_TONE.resolved.tone : tone.tone,
-		}).children(
-			isOpen && !isStale
-				? HStack(h, { gap: "1.5", as: "span" }).children(
-						StatusDot(h, { tone: tone.tone }),
-						incident.severity,
-					)
-				: isStale
-					? [
-							"Stale · last seen ",
-							RelativeTime(h, { value: incident.lastTriggeredAt, nowMs, timeZone }),
-						]
-					: incident.resolveReason !== null
-						? RESOLVE_REASON_LABEL[incident.resolveReason]
-						: "Resolved",
-		),
+	const isOpen = page.incident.status === "open"
+	return HStack(h, { gap: "2", wrap: true }).children(
 		// The permission denial wins: the card link only takes a start button the viewer could use.
 		Gated(h, page.grants, "investigations:run", (isLocked) =>
 			aiCardGate !== null && !isLocked
@@ -302,6 +307,7 @@ export const Body = (
 				colors: chart.colors,
 				chartRuntime: chart.chartRuntime,
 				timeZone: page.timeZone,
+				onRetry: AnomalyMessage.ClickedRetry(),
 			}),
 		),
 		h.section
@@ -321,35 +327,6 @@ const Row = (h: H, label: string, children: View.Children<AnomalyMessage, never>
 const Figure = (h: H, value: string, className: string) =>
 	h.span.class(cn(typographyClass({ size: "sm", numeric: true }), className)).children(value)
 
-/** Resolve the anomaly, and link it to an error issue or take the link away. */
-const ActionsGroup = (h: H, page: Loaded) => {
-	const { incident } = page
-	const action = (onClick: AnomalyMessage, children: View.Children<AnomalyMessage, never>) =>
-		Gated(
-			h,
-			page.grants,
-			RESPOND,
-			(isLocked) =>
-				Button(
-					h,
-					{
-						size: "sm",
-						variant: "outline",
-						className: "w-full",
-						isDisabled: isLocked || page.isBusy,
-					},
-					children,
-				).on("click", onClick),
-			"w-full",
-		)
-	return DetailRailGroup(h, "Actions").children(
-		incident.status === "open" && action(AnomalyMessage.ClickedResolve(), ["Resolve anomaly"]),
-		incident.errorIssueId === null
-			? action(AnomalyMessage.ClickedLinkIssue(), [Icon(h, "LinkIcon"), "Link issue"])
-			: action(AnomalyMessage.ClickedUnlink(), ["Unlink ", shortIssueId(incident.errorIssueId)]),
-	)
-}
-
 const MonoValue = (h: H, value: string) =>
 	h.code.class("block max-w-full truncate font-mono text-xs text-muted-foreground").children(value)
 
@@ -364,7 +341,6 @@ export const Sidebar = (h: H, page: Loaded): View.Content<AnomalyMessage> => {
 	const live = isOpen && !isStale
 	const time = (value: string, className?: string) => RelativeTime(h, { value, nowMs, timeZone, className })
 	return VStack(h, {}).children(
-		ActionsGroup(h, page),
 		DetailRailGroup(h, "Details").children(
 			Row(h, "State", [
 				h.span.class("text-right text-sm text-foreground").children(

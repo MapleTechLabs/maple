@@ -265,7 +265,7 @@ const DeleteDialog = (h: H, ctx: RolesCtx, entries: ReadonlyArray<RoleEntry>) =>
 		title: `Delete ${deleting?.name ?? "role"}?`,
 		description:
 			count === 0
-				? "Nobody holds it. This can't be undone."
+				? "Nobody holds it. This cannot be undone."
 				: "Its members keep working on the role you pick.",
 		children: count === 0 ? [] : [ReassignControls(h, ctx, entries, count)],
 		confirmLabel: "Delete role",

@@ -6,6 +6,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { InlineRenameInput } from "@maple/views/kit/InlineRenameInput"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
@@ -127,7 +128,7 @@ const TabBar = (h: H, rename: Rename | null, section: Section, activeTabId: stri
 									size: "icon-xs",
 									label: `Delete tab ${tab.title}`,
 									className:
-										"opacity-0 transition-opacity focus-visible:opacity-100 group-hover/tab:opacity-100 pointer-coarse:opacity-100",
+										"opacity-0 focus-visible:opacity-100 group-hover/tab:opacity-100 pointer-coarse:opacity-100",
 								},
 								[Icon(h, "TrashIcon")],
 							).on(
@@ -233,14 +234,7 @@ export const SectionView = <R>(h: H, inputs: SectionViewInputs<R>) => {
 							label: isCollapsed ? `Expand ${section.title}` : `Collapse ${section.title}`,
 							...(showTabs ? { className: "mb-1" } : undefined),
 						},
-						[
-							Icon(h, "ChevronDownIcon", {
-								className: cn(
-									"transition-transform duration-150",
-									isCollapsed && "-rotate-90",
-								),
-							}),
-						],
+						[DisclosureChevron(h, { isOpen: !isCollapsed })],
 					)
 						.attr("aria-expanded", isCollapsed ? "false" : "true")
 						.on(

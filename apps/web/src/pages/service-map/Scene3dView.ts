@@ -377,7 +377,7 @@ const overlays = <M>(
 	return [
 		h.fieldset
 			.class(
-				`absolute bottom-3 left-3 flex flex-col gap-0.5 p-0.5 [&_button]:text-current opacity-90 transition-opacity hover:opacity-100 active:opacity-100 focus-within:opacity-100 ${PANEL_CLASS}`,
+				`absolute bottom-3 left-3 flex flex-col gap-0.5 p-0.5 [&_button]:text-current opacity-90 hover:opacity-100 active:opacity-100 focus-within:opacity-100 ${PANEL_CLASS}`,
 			)
 			.attr("aria-label", "Camera controls")
 			.attr(LABEL, "overlay:controls")

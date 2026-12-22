@@ -61,8 +61,7 @@ const commentMarkdownOverrides =
 
 const ITEM = "group/row grid grid-cols-[4.25rem_1.75rem_minmax(0,1fr)] gap-x-3"
 const MESSAGE_ITEM = `${ITEM} first:pt-0`
-const STAMP =
-	"py-3 text-right text-2xs leading-5 whitespace-nowrap tabular-nums text-muted-foreground transition-opacity"
+const STAMP = "py-3 text-right text-2xs leading-5 whitespace-nowrap tabular-nums text-muted-foreground"
 
 const rail = (h: H, marker: View.Content<IssueMessage>) =>
 	HStack(h, { align: "stretch", justify: "center", as: "span", className: "relative h-full" }).children(

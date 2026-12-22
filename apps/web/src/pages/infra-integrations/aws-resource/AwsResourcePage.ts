@@ -25,7 +25,7 @@ import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle } from "../../../kit/DetailHeader"
-import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
+import { IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
 import { MetricChartsLoading } from "../../../kit/MetricChartCards"
 import { StatRailLoading } from "../../../kit/StatRail"
 import { shownTimeSearch } from "../../../kit/view-tabs"
@@ -236,6 +236,7 @@ export const AwsResourcePageNoDeps = AwsResourceDef.make({
 							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 							timeZone: props.context.timeZone,
 							isWaiting: queries.series.waiting,
+							onRetryTraced: Msg.ClickedReload(),
 						})
 		return h.div.class("contents").children(
 			DashboardPage(

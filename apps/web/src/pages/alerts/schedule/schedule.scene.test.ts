@@ -75,8 +75,8 @@ describe("on-call schedule page", () => {
 						grants: MEMBER,
 						schedule: checkoutSchedule(ONCALL_NOW, [formerMemberId]),
 					})
-					s.expect(text("A former member left the org")).toExist()
-					s.expect(text("An org admin or engineer can edit the schedule")).toExist()
+					s.expect(text("A former member left the organization")).toExist()
+					s.expect(text("An admin or engineer can edit the schedule")).toExist()
 					s.expect(link("Edit the schedule")).toBeAbsent()
 				}),
 			),

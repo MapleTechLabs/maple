@@ -2,7 +2,7 @@
 import type { Html } from "effect/ui/html"
 import type { AiEvaluatorSummary, AiSessionDistribution } from "@maple/domain/http"
 import { getServiceColor } from "@maple/ui/lib/colors"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import {
 	modelVendorColor,
 	modelVendorIcon,
@@ -11,11 +11,7 @@ import {
 	vendorLabel,
 } from "@maple/views/lib/ai-vendor"
 import { Checkbox, labelId } from "@maple/views/kit/Checkbox"
-import {
-	FilterDescriptionMark,
-	FilterSection,
-	type FilterSectionConfig,
-} from "@maple/views/kit/filters/FilterSection"
+import { FilterSection, type FilterSectionConfig } from "@maple/views/kit/filters/FilterSection"
 import type { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
 import {
 	FilterSidebarBody,
@@ -27,6 +23,7 @@ import {
 	FilterSidebarLoading,
 } from "@maple/views/kit/filters/FilterSidebar"
 import { RangeFilterSection } from "@maple/views/kit/filters/RangeFilterSection"
+import { InfoHint } from "@maple/views/kit/InfoHint"
 import { Label } from "@maple/views/kit/Label"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -34,7 +31,7 @@ import { percentilePresets, toLogBuckets } from "@maple/views/kit/filters/range-
 import type { RangePreset } from "@maple/views/kit/filters/range-distribution"
 import type { RangeUnit } from "@maple/views/kit/filters/range-format"
 import type { RangeBucket } from "@maple/views/kit/filters/range-distribution"
-import { Number as Num, Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { DetectedModel } from "../model/kit/detected-models"
 import {
@@ -191,7 +188,8 @@ const FacetSection = (
 
 /** One checkbox with its info mark; the title sits on the text only, so the mark's tooltip is the one it shows. */
 const SingleCheckbox = (h: H, title: string, description: string, isChecked: boolean, onToggle: Msg) => {
-	const inputId = `filter-${title}`
+	// ARIA references read a space as the gap between two ids.
+	const inputId = `filter-${Str.replaceAll(" ", "-")(title)}`
 	return HStack(h, { gap: "2", align: "center", className: "py-1.5" }).children(
 		...Checkbox(h, { id: `${inputId}-checkbox`, inputId, isChecked, onToggle }),
 		Label(h, {
@@ -201,7 +199,7 @@ const SingleCheckbox = (h: H, title: string, description: string, isChecked: boo
 			.attrs({ for: inputId, id: labelId(inputId) })
 			.children(
 				Typography(h, { truncate: true }).attr("title", title).children(title),
-				FilterDescriptionMark(h, title, description),
+				InfoHint(h, description),
 			),
 	)
 }
@@ -323,7 +321,7 @@ const LoadedRail = (h: H, state: RailState, facets: Facets, isWaiting: boolean) 
 					facet: "vendors",
 					isSearchable: false,
 					description:
-						"The agent framework that ran the session, recognised at ingest from the attributes its instrumentation writes. Unidentified is AI telemetry no known framework matched.",
+						"The agent framework that ran the session, recognized at ingest from the attributes its instrumentation writes. Unidentified is AI telemetry no known framework matched.",
 				},
 				facets.vendors,
 				{ getOptionLabel: vendorLabel, getOptionIcon: vendorIcon, getOptionIconColor: vendorColor },
@@ -383,7 +381,7 @@ export const FiltersRail = (
 ) =>
 	AsyncResult.matchWithError(facets, {
 		onInitial: () => FilterSidebarLoading(h, 4),
-		onDefect: () => FilterSidebarLoading(h, 4),
+		onDefect: (defect) => FilterSidebarError(h, toLoadFailure(defect), undefined, listFailure),
 		onError: (failure) => FilterSidebarError(h, failure, undefined, listFailure),
 		onSuccess: ({ value, waiting }) => LoadedRail(h, state, value, waiting),
 	})

@@ -158,7 +158,8 @@ export const PROVIDERS = {
 	github: {
 		id: "github",
 		name: "GitHub",
-		description: "Install the Maple GitHub App to sync repositories and commits from your org.",
+		description:
+			"Install the Maple GitHub App to sync repositories and commits from your GitHub organization.",
 		category: "code",
 		icon: "GithubIcon",
 		accent: "var(--brand-github)",

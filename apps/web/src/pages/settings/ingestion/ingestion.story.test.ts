@@ -161,6 +161,16 @@ describe("Ingestion tab", () => {
 		)
 	})
 
+	it("Try again under the recommendations reads them again, not only the mappings", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.ClickedRetryMappings()).expectExact(RefreshIngestion)
+				expect(argsOf(s)).toEqual({ reads: ["mappings", "recommendations"] })
+				s.resolve(RefreshIngestion, Component.noop)
+			}),
+		))
+
 	it("an idle tab polls 90 times in its first waiting hour, 60 after, and 12 an hour while receiving", () => {
 		const ticksIn = (phase: IngestPollPhase, hours: number) =>
 			Effect.gen(function* () {

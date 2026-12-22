@@ -53,6 +53,8 @@ export const ReplayDetailMessage = UiSchema.TaggedEnum({
 	ClickedRetryPlayer: {},
 	/** The page failure card's Try again: re-reads whichever entry read failed. */
 	ClickedRetryDetail: {},
+	/** Asks for the linked traces again after they failed. */
+	ClickedRetryTraces: {},
 	PickedRailTab: { tab: RailTab },
 	PickedEventFilter: { filter: EventFilter },
 	ChangedEventLegendOpen: { open: Schema.Boolean },

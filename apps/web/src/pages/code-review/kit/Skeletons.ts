@@ -250,5 +250,9 @@ export const AnalyticsSkeleton = <M>(
 				BarListCard(h, "Review outcomes"),
 				AuthorsCardSkeleton(h),
 			),
-		HeadlineSkeleton(h, labels.secondary, { columns: 4, className: "xl:grid-cols-7", size: "secondary" }),
+		HeadlineSkeleton(h, labels.secondary, {
+			columns: 4,
+			className: "@5xl/rail:grid-cols-7",
+			size: "secondary",
+		}),
 	])

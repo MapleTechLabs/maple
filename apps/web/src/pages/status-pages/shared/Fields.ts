@@ -158,7 +158,7 @@ export const SelectField = <M>(
 		SelectControl(h, {
 			id: options.id,
 			value: options.value,
-			className: "w-full",
+			className: "w-full min-w-0",
 			isDisabled: options.isDisabled,
 			isInvalid: (options.error ?? null) !== null,
 			describedBy: (options.error ?? null) !== null ? `${options.id}-error` : undefined,

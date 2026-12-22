@@ -111,7 +111,12 @@ const entriesView = (h: H, ctx: DsCtx, inputs: Inputs) => {
 	if (catalog !== null) return entriesBody(h, ctx, catalog, inputs)
 	const failure = failureOf(ctx.queries.catalog)
 	return failure !== null
-		? ErrorState(h, { failure, variant: "inline", onRetry: Msg.ClickedRetryCatalog() })
+		? ErrorState(h, {
+				failure,
+				title: "Couldn't load the catalog",
+				variant: "inline",
+				onRetry: Msg.ClickedRetryCatalog(),
+			})
 		: SkeletonList(h, { rows: 3, className: "p-4" })
 }
 

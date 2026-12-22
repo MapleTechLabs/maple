@@ -38,7 +38,7 @@ export const AuditSteps = (h: H) =>
 		PanelHeader(h, {
 			title: "What one audit run does",
 			action: Typography(h, { size: "xs", tone: "muted" }).children(
-				"Runs stop at the org's monthly spend limit and report tokens and cost",
+				"Runs stop at the organization's monthly spend limit and report tokens and cost",
 			),
 		}),
 		HStack(h, { align: "stretch", wrap: true, as: "ul", className: "gap-px bg-border" }).children(

@@ -3,6 +3,7 @@ import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { EndUserId, type UserProfileItem } from "@maple/domain/http"
 import { type LoadFailure } from "@maple/views/data/load-failure"
+import { DetailTitleSkeleton } from "../../kit/DetailHeader"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Number as Num, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -351,7 +352,7 @@ export const UserDetailPageNoDeps = UserDetailDef.make({
 				DashboardPage(
 					h,
 					{
-						title: props.userId,
+						titleContent: DetailTitleSkeleton(h),
 						actions: Actions(h, props, model, queries),
 						scrollClassName: "p-0",
 					},

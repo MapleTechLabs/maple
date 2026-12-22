@@ -267,7 +267,7 @@ describe("security all findings: screens", () => {
 							new SecurityFindingsForbiddenError({ message: "Missing security:manage" }),
 						),
 					)
-					s.expect(Locator.text("Security is visible to org admins and engineers only")).toExist()
+					s.expect(Locator.text("Security is visible to admins and engineers only")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

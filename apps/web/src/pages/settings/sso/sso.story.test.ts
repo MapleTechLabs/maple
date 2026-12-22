@@ -241,7 +241,7 @@ describe("SSO & SCIM tab", () => {
 					IssueScimToken,
 					Msg.SucceededIssueToken({ action: "rotateToken", token: "scim_new" }),
 				)
-				toasted(s, "SCIM token rotated")
+				toasted(s, "SCIM token rolled")
 				expect(s.model.isRotateOpen).toBe(false)
 				expect(s.model.issuedToken).toBe("scim_new")
 			}),

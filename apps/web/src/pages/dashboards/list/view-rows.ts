@@ -70,7 +70,7 @@ const RowText = (h: H, dashboard: ListDashboard, widgets: string) => {
 				title: name,
 			})
 			.children(name),
-		h.span.class("text-muted-foreground truncate font-mono text-2xs sm:hidden").children(
+		h.span.class("text-muted-foreground truncate text-2xs tabular-nums sm:hidden").children(
 			Arr.join(
 				Arr.filter([isEmpty ? "no widgets" : widgets, dashboard.readsShort], (part) => part !== ""),
 				" · ",
@@ -94,12 +94,12 @@ const RowReads = (h: H, dashboard: ListDashboard, widgets: string) => {
 			h.span
 				.class(
 					cn(
-						typographyClass({ size: "2xs", mono: true }),
+						typographyClass({ size: "2xs", numeric: true }),
 						isEmpty ? "text-severity-warn" : "text-foreground",
 					),
 				)
 				.children(isEmpty ? "no widgets" : widgets),
-			Typography(h, { size: "3xs", tone: "muted", mono: true, truncate: true }).children(
+			Typography(h, { size: "3xs", tone: "muted", truncate: true }).children(
 				isEmpty ? [] : [dashboard.readsShort],
 			),
 		)
@@ -144,11 +144,10 @@ export const DashboardRow = (h: H, context: RowContext, dashboard: ListDashboard
 				RowReads(h, dashboard, widgets),
 				RelativeTime(h, {
 					variant: "orDate",
-					mono: true,
 					value: dashboard.updatedAt,
 					nowMs: context.nowMs,
 					timeZone: context.timeZone,
-					className: "text-muted-foreground w-24 shrink-0 text-right text-2xs",
+					className: "text-muted-foreground w-24 shrink-0 text-right text-2xs tabular-nums",
 				}),
 			),
 		HStack(h, { gap: "0.5", align: "center", className: "shrink-0 pr-2 pl-1" }).children(
@@ -201,31 +200,28 @@ export const ListSkeleton = (h: H) =>
 				ghost(h, "h-8 w-36 shrink-0"),
 			),
 			HStack(h, { gap: "2", align: "center", className: "pb-2" }).children(ghost(h, "h-2.5 w-24")),
-			Arr.map(GHOST_ROWS, (row, index) =>
+			Arr.map(GHOST_ROWS, (row) =>
 				HStack(h, {
 					align: "center",
-					className:
-						"h-13 border-b border-border last:border-b-0 animate-tile-in motion-reduce:animate-none",
-				})
-					.attrs({ style: `animation-delay: ${Num.multiply(index, 40)}ms` })
-					.children(
-						h.span.class("w-0.5 shrink-0"),
-						ghost(h, "ml-3 size-5.5 shrink-0 rounded-sm"),
-						VStack(h, { gap: "1.5", shrink: true, className: "grow px-3" }).children(
-							ghost(h, `h-3 ${row.name}`),
-							ghost(h, `h-2.5 ${row.description} opacity-60`),
-						),
-						h.div
-							.class("hidden w-40 shrink-0 flex-col items-end gap-1.5 sm:flex")
-							.children(ghost(h, "h-2.5 w-16"), ghost(h, `h-2.5 ${row.reads} opacity-60`)),
-						HStack(h, { align: "stretch", justify: "end", className: "w-24 shrink-0" }).children(
-							ghost(h, "h-2.5 w-12 opacity-60"),
-						),
-						HStack(h, { gap: "1.5", align: "center", className: "shrink-0 pr-2 pl-3" }).children(
-							ghost(h, "size-3.5 shrink-0 rounded-sm opacity-50"),
-							ghost(h, "size-3.5 shrink-0 rounded-sm opacity-50"),
-						),
+					className: "h-13 border-b border-border last:border-b-0",
+				}).children(
+					h.span.class("w-0.5 shrink-0"),
+					ghost(h, "ml-3 size-5.5 shrink-0 rounded-sm"),
+					VStack(h, { gap: "1.5", shrink: true, className: "grow px-3" }).children(
+						ghost(h, `h-3 ${row.name}`),
+						ghost(h, `h-2.5 ${row.description} opacity-60`),
 					),
+					h.div
+						.class("hidden w-40 shrink-0 flex-col items-end gap-1.5 sm:flex")
+						.children(ghost(h, "h-2.5 w-16"), ghost(h, `h-2.5 ${row.reads} opacity-60`)),
+					HStack(h, { align: "stretch", justify: "end", className: "w-24 shrink-0" }).children(
+						ghost(h, "h-2.5 w-12 opacity-60"),
+					),
+					HStack(h, { gap: "1.5", align: "center", className: "shrink-0 pr-2 pl-3" }).children(
+						ghost(h, "size-3.5 shrink-0 rounded-sm opacity-50"),
+						ghost(h, "size-3.5 shrink-0 rounded-sm opacity-50"),
+					),
+				),
 			),
 		),
 	)

@@ -101,6 +101,34 @@ it("where field scene", async () => {
 		}),
 	)
 
+	// an empty field stays closed on focus and on the keyup that brought it, and opens on Ctrl+Space
+	await expectSteps(
+		Effect.gen(function* () {
+			const moved = (keyUp: string) =>
+				WhereFieldMessage.MovedCaret({ cursor: 0, anchor: ANCHOR, text: "", keyUp })
+			const s = yield* HtmlScene.make(WhereFieldNoDeps, { ...PROPS, value: "" })
+			s.expectMount(TrackWhereCaret({}))
+				.mounted(TrackWhereCaret, focusedAt(""))
+				.expect(listbox)
+				.toBeAbsent()
+				.mounted(TrackWhereCaret, moved("Enter"))
+				.expect(listbox)
+				.toBeAbsent()
+				.mounted(TrackWhereCaret, moved(" "))
+				.expect(listbox)
+				.toExist()
+				.expectMount(FollowWhereCaret({ textareaId: "where", isPortaled: false, anchor: ANCHOR }))
+			const arrows = yield* HtmlScene.make(WhereFieldNoDeps, { ...PROPS, value: "" })
+			arrows
+				.expectMount(TrackWhereCaret({}))
+				.mounted(TrackWhereCaret, focusedAt(""))
+				.mounted(TrackWhereCaret, moved("ArrowDown"))
+				.expect(listbox)
+				.toExist()
+				.expectMount(FollowWhereCaret({ textareaId: "where", isPortaled: false, anchor: ANCHOR }))
+		}),
+	)
+
 	// a caret in an attribute's value reads its values through the field's lookup, only with one
 	await expectSteps(
 		Effect.gen(function* () {

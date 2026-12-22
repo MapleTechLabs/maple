@@ -285,7 +285,9 @@ const Body = (
 ) => {
 	if (Option.isNone(sourceIdOf(props))) return DashboardPage(h, {}, [NotFound(h)])
 	const failed = (failure: ReturnType<typeof toLoadFailure>) =>
-		DashboardPage(h, {}, [ErrorState(h, { failure, title: "Couldn't load this source" })])
+		DashboardPage(h, {}, [
+			ErrorState(h, { failure, title: "Couldn't load this source", onRetry: Msg.ClickedRetry() }),
+		])
 	return AsyncResult.matchWithError(queries.list, {
 		onInitial: () => DashboardPage(h, {}, [Loading(h)]),
 		onError: (failure) => failed(failure),

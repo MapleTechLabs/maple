@@ -28,12 +28,15 @@ import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { PageHeroParts } from "../../../kit/InfraDetailParts"
 import { ListToolbar, ToolbarStat } from "../../../kit/ListToolbar"
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import { PlanetscaleDatabases, PlanetscaleStatus } from "../../../queries/integrations"
-import { ListPlanetscaleStats, RefreshPlanetscaleStats } from "../../../queries/planetscale"
+import {
+	ListPlanetscaleStats,
+	RefreshPlanetscaleStats,
+	RefreshPlanetscaleStatus,
+} from "../../../queries/planetscale"
 import {
 	FrameControls,
 	FrameFields,
@@ -63,6 +66,7 @@ type Search = PlanetscaleListProps["search"]
 
 export const PlanetscaleListMessage = UiSchema.TaggedEnum({
 	ClickedRetryStats: {},
+	ClickedRetryStatus: {},
 	ClickedSort: { key: SortKey },
 	...FrameMessageFields,
 })
@@ -303,20 +307,21 @@ const Content = (
 	)
 }
 
-const Failure = (h: H, failure: LoadFailure) => ErrorState(h, { failure })
-
 /** A read's state: loading, its failure (a failed refetch keeps nothing), or `render`. */
 const matchRead = <A>(
 	h: H,
 	result: AsyncResult.AsyncResult<A, LoadFailure>,
+	title: string,
 	render: (value: A) => View.Content<Msg>,
 	keepsStale: boolean,
 ) => {
 	const stale = keepsStale ? valueOf(result) : null
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, { failure, title, onRetry: PlanetscaleListMessage.ClickedRetryStatus() })
 	return AsyncResult.matchWithError(result, {
 		onInitial: (): View.Content<Msg> => Loading(h),
-		onError: (failure): View.Content<Msg> => (stale === null ? Failure(h, failure) : render(stale)),
-		onDefect: (defect): View.Content<Msg> => Failure(h, toLoadFailure(defect)),
+		onError: (failure): View.Content<Msg> => (stale === null ? failed(failure) : render(stale)),
+		onDefect: (defect): View.Content<Msg> => failed(toLoadFailure(defect)),
 		onSuccess: ({ value }): View.Content<Msg> => render(value),
 	})
 }
@@ -328,6 +333,7 @@ export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
 	init: ($) => $.set({ sort: null, ...initFrame() }),
 	update: {
 		ClickedRetryStats: ($) => $.run(RefreshPlanetscaleStats.make({})),
+		ClickedRetryStatus: ($) => $.run(RefreshPlanetscaleStatus.make({})),
 		ClickedSort: ($, { key }) =>
 			$.evolve({
 				sort: nextSort(sortOf($.model.sort, valueOf($.queries.status)), key, {
@@ -349,17 +355,13 @@ export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
 		const queries = h.queries
 		const frame = windowOf(queries.window)
 		const clock = { nowMs: frame?.nowMs ?? 0, timeZone: props.context.timeZone }
-		const hero = PageHeroParts(h, {
-			title: "PlanetScale",
-			description:
-				"Database health from your PlanetScale organization: connections, CPU, memory, storage, and replication lag for every branch.",
-		})
 		const connected = (status: Status): View.Content<Msg> =>
 			!status.connected
 				? PlanetscaleConnectCta(h)
 				: matchRead(
 						h,
 						queries.databases,
+						"Couldn't load PlanetScale databases",
 						(inventory) =>
 							Content(h, { status, inventory, stats: queries.stats, sort: model.sort, clock }),
 						false,
@@ -368,7 +370,9 @@ export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
 			h,
 			{
 				gap: "lg",
-				titleContent: hero.title,
+				title: "PlanetScale",
+				description:
+					"Database health from your PlanetScale organization: connections, CPU, memory, storage, and replication lag for every branch.",
 				actions: FrameControls(h, {
 					id: "planetscale-time-range",
 					search: props.search,
@@ -380,7 +384,7 @@ export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
 					messages: PlanetscaleListMessage,
 				}),
 			},
-			[hero.body, matchRead(h, queries.status, connected, true)],
+			[matchRead(h, queries.status, "Couldn't load the PlanetScale integration", connected, true)],
 		)
 	},
 })
@@ -392,6 +396,7 @@ export const PlanetscaleListPage = PlanetscaleListPageNoDeps.pipe(
 		PlanetscaleDatabases.layer,
 		ListPlanetscaleStats.layer,
 		RefreshPlanetscaleStats.layer,
+		RefreshPlanetscaleStatus.layer,
 		...appRequestsLayer,
 	]),
 )

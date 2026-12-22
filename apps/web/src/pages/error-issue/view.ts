@@ -2,6 +2,7 @@
 import type { ErrorIssueDetailResponse } from "@maple/domain/http"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { AlertAction, Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
@@ -247,17 +248,18 @@ const ActivityTab = (h: H, view: IssueView, detail: Detail) => {
 		...(issue.assignedActor ? [issue.assignedActor] : []),
 		...Arr.flatMap(Arr.reverse(events), (event) => (event.actor ? [event.actor] : [])),
 	]
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load the activity timeline",
+			variant: "inline",
+			onRetry: IssueMessage.ClickedRetryEvents(),
+		})
 	return BodySection(h, { id: "activity", title: "Activity" }, [
 		AsyncResult.matchWithError(view.reads.events, {
 			onInitial: () => Skeleton(h, { className: "h-20 w-full" }),
-			onError: (failure) =>
-				ErrorState(h, {
-					failure,
-					title: "Couldn't load the activity timeline",
-					variant: "inline",
-					onRetry: IssueMessage.ClickedRetryEvents(),
-				}),
-			onDefect: () => Skeleton(h, { className: "h-20 w-full" }),
+			onError: failed,
+			onDefect: (defect) => failed(toLoadFailure(defect)),
 			onSuccess: (result) =>
 				IssueTimeline(
 					h,
@@ -313,17 +315,8 @@ const SeverityConfirmDialog = (h: H, view: IssueView) =>
 		onClose: IssueMessage.ClosedSeverityConfirm(),
 		tone: "default",
 		hasIcon: false,
-		title: "Notify escalation destinations?",
-		description: [
-			"Changing severity to ",
-			view.model.pendingSeverity?.severity ?? "",
-			" will notify",
-			" ",
-			view.model.pendingSeverity === null
-				? ""
-				: Arr.join(view.model.pendingSeverity.destinationNames, ", "),
-			". Manual severity changes represent explicit human intent and bypass AI confidence gates.",
-		],
+		title: `Change severity to ${view.model.pendingSeverity?.severity ?? ""}?`,
+		description: [`This notifies ${Arr.join(view.model.pendingSeverity?.destinationNames ?? [], ", ")}.`],
 		confirmLabel: "Change severity and notify",
 		onConfirm: IssueMessage.ClickedConfirmSeverity(),
 	})

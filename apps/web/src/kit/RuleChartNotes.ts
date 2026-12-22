@@ -45,7 +45,7 @@ const dash = <M>(h: Html.H<M>, colour: string) =>
 	})
 
 const value = <M>(h: Html.H<M>, text: string) =>
-	Typography(h, { tone: "foreground", weight: "medium", mono: true }).children(text)
+	Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(text)
 
 const ThresholdCaption = <M>(h: Html.H<M>, inputs: RuleChartNotesInputs) => {
 	const { criticalThreshold, thresholdUpper, signalType } = inputs
@@ -69,7 +69,7 @@ const ThresholdCaption = <M>(h: Html.H<M>, inputs: RuleChartNotesInputs) => {
 						: hasCritical
 							? "above "
 							: "Breach above ",
-				Typography(h, { tone: "foreground", weight: "medium", mono: true }).children(
+				Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(
 					formatSignalValue(signalType, inputs.threshold),
 					thresholdUpper != null && ` – ${formatSignalValue(signalType, thresholdUpper)}`,
 				),

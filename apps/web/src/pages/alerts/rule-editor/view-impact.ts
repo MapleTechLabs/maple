@@ -10,6 +10,7 @@ import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
+import { StatFigure } from "@maple/views/kit/StatFigure"
 import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -17,19 +18,15 @@ import { isEvaluationChanged } from "./state"
 import { draftPreviewOf, type EditorView, type H, savedPreviewOf } from "./view-state"
 
 const Figure = (h: H, before: string, after: string, caption: string, tone: "good" | "warn" | "neutral") =>
-	h.div.children(
-		h.p
-			.class("flex items-baseline gap-2 text-2xl font-semibold tabular-nums")
-			.children(
-				h.span.class("text-muted-foreground line-through decoration-1").children(before),
-				h.span
-					.class(
-						cn(tone === "good" && "text-severity-info", tone === "warn" && "text-severity-warn"),
-					)
-					.children(after),
-			),
-		Typography(h, { size: "xs", tone: "muted", as: "p" }).children(caption),
-	)
+	StatFigure(h, {
+		value: HStack(h, { gap: "2", align: "baseline", as: "span", inline: true }).children(
+			h.span.class("text-muted-foreground line-through decoration-1").children(before),
+			h.span
+				.class(cn(tone === "good" && "text-severity-info", tone === "warn" && "text-severity-warn"))
+				.children(after),
+		),
+		caption,
+	})
 
 /** Would-fire marks across the window, placed by start time. */
 const FireRail = (

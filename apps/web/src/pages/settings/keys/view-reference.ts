@@ -4,6 +4,7 @@ import { LinkButton } from "@maple/views/kit/Button"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
 import { CopyableField } from "@maple/views/kit/CopyableField"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
@@ -124,13 +125,9 @@ const Scopes = (h: H, isOpen: boolean) =>
 			onToggle: Msg.ToggledScopes(),
 			panelId: "keys-scopes-panel",
 			triggerClassName:
-				"group/scopes hover:bg-surface-sunken active:bg-surface-sunken flex w-full items-center gap-2 px-4 py-3 text-left",
+				"hover:bg-surface-sunken active:bg-surface-sunken flex w-full items-center gap-2 px-4 py-3 text-left",
 			trigger: [
-				Icon(h, "ChevronRightIcon", {
-					size: 14,
-					className:
-						"text-muted-foreground shrink-0 transition-transform group-data-[panel-open]/scopes:rotate-90",
-				}),
+				DisclosureChevron(h, { isOpen, size: 14, className: "text-muted-foreground" }),
 				Typography(h, { size: "sm", weight: "medium" }).children("Scopes"),
 				Typography(h, { size: "sm", tone: "muted" }).children(
 					String(SCOPE_FAMILY_ROWS.length),

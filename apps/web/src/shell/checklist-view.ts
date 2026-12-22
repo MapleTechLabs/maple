@@ -7,6 +7,7 @@ import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Meter } from "@maple/views/kit/Meter"
+import { PopupSurface } from "@maple/views/kit/PopupSurface"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { HStack } from "@maple/views/kit/Stack"
@@ -63,9 +64,9 @@ export const ProgressChip = <M>(h: Html.H<M>, completed: number, total: number) 
 	Badge(h, {
 		pill: true,
 		size: "dense",
-		mono: true,
 		variant: completed === total ? "default" : "live",
 		weight: "semibold",
+		className: "tabular-nums",
 	}).children(String(completed), "/", String(total))
 
 /** The one-time pointer under the pill. */
@@ -74,15 +75,15 @@ export const RewardCallout = <M>(
 	checklist: V2OnboardingChecklist,
 	messages: ChecklistMessages<M>,
 ) =>
-	h.div
-		.attrs({
-			class: "absolute top-full right-0 z-40 mt-3 w-max max-w-[calc(100vw-1rem)] rounded-lg border bg-popover text-popover-foreground shadow-popup animate-in fade-in-0 slide-in-from-top-1",
-			role: "status",
-		})
+	PopupSurface(h, {
+		className:
+			"absolute top-full right-0 z-40 mt-3 w-max max-w-[calc(100vw-1rem)] animate-in fade-in-0 slide-in-from-top-1 motion-reduce:animate-none",
+	})
+		.attrs({ role: "status" })
 		.children(
 			h.span.attrs({
 				"aria-hidden": "true",
-				class: "absolute -top-1.5 right-6 size-3 rotate-45 border-t border-l bg-popover",
+				class: "absolute -top-1.5 right-6 size-3 rotate-45 border-t border-l border-popup-edge bg-popover",
 			}),
 			HStack(h, { gap: "2", align: "start", className: "p-3 pr-2" }).children(
 				Pressable(h, {
@@ -187,7 +188,11 @@ const PanelFooter = <M>(
 						" credits",
 					]).on("click", messages.claim),
 				]
-			: [Typography(h, { tone: "muted" }).children("All done. Ask an org admin to claim the credits.")]
+			: [
+					Typography(h, { tone: "muted" }).children(
+						"All done. Ask an organization admin to claim the credits.",
+					),
+				]
 	return [
 		Typography(h, { tone: "muted", numeric: true }).children(
 			String(checklist.completed_count),
@@ -237,7 +242,7 @@ export const ChecklistPanel = <M>(h: Html.H<M>, inputs: ChecklistInputs, message
 					}).children(
 						isClaimed
 							? `${amount} in credits applied. It comes off your next invoice.`
-							: "Finish these within 14 days of creating your org, then claim the credits.",
+							: "Finish these within 14 days of creating your organization, then claim the credits.",
 					),
 				),
 			),

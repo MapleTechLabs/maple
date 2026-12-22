@@ -12,9 +12,9 @@ import { DashboardPage } from "../../kit/DashboardPage"
 import type { TimeWindow } from "../../data/time-range"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import { GetMcpServers, ResolveMcpWindow } from "../../queries/mcp"
-import { ListBody } from "./ListView"
+import { ListBody, ServersLoading } from "./ListView"
 import { OpenMcpConventions, RefreshMcp, reloadSpin, TimeMessages } from "./messages"
-import { ChartsReady, matchRead, PageLoading, TimeActions } from "./Parts"
+import { ChartsReady, matchRead, TimeActions } from "./Parts"
 import {
 	DEFAULT_MCP_PRESET,
 	hrefOfView,
@@ -148,7 +148,7 @@ export const McpServersPageNoDeps = McpServersDef.make({
 						typeof queries.servers extends AsyncResult.AsyncResult<infer A, infer _E> ? A : never,
 						View.Content<McpServersMessage>
 					>(queries.servers, {
-						onEmpty: () => PageLoading(h),
+						onEmpty: () => ServersLoading(h),
 						onFailure: (failure) =>
 							h.div.class("p-4").children(
 								ErrorState(h, {
@@ -164,18 +164,23 @@ export const McpServersPageNoDeps = McpServersDef.make({
 										window: words === undefined ? "selected range" : windowPhrase(words),
 										widen: widenOf(window?.window ?? null, search),
 									})
-								: ChartsReady(h, queries.chartRuntime, queries.themeColors, (theme) =>
-										ListBody(h, data.servers, {
-											onOpenServer: (service) =>
-												McpServersMessage.ClickedOpenServer({ service }),
-											onInstrument,
-											nowMs: window?.nowMs ?? 0,
-											timeZone: context.timeZone,
-											spark: {
-												color: resolveColor(theme, "--primary"),
-												onMessage: () => McpServersMessage.Ignored(),
-											},
-										}),
+								: ChartsReady(
+										h,
+										queries.chartRuntime,
+										queries.themeColors,
+										(theme) =>
+											ListBody(h, data.servers, {
+												onOpenServer: (service) =>
+													McpServersMessage.ClickedOpenServer({ service }),
+												onInstrument,
+												nowMs: window?.nowMs ?? 0,
+												timeZone: context.timeZone,
+												spark: {
+													color: resolveColor(theme, "--primary"),
+													onMessage: () => McpServersMessage.Ignored(),
+												},
+											}),
+										ServersLoading(h),
 									),
 					}),
 				],

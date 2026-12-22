@@ -76,6 +76,8 @@ export type TileContext<M> = Readonly<{
 	variables?: VariableValues
 	/** "Show last 7 days" on a list wider than the cap, when the surface offers narrowing. */
 	narrowRange?: M | null
+	/** Reads a failed tile again, on surfaces that can. */
+	retry?: M | null
 	/** Reloads the page when the chart code failed to load, on surfaces that offer it. */
 	reloadPage?: M | null
 	/** The "Details" popover under a failed tile's message, when the surface renders one. */

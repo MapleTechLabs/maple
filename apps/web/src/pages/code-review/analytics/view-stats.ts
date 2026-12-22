@@ -124,7 +124,7 @@ const secondaryStatList = (current: CodeReviewTotals): ReadonlyArray<Stat> => {
 }
 
 export const SecondaryStats = <M>(h: Html.H<M>, current: CodeReviewTotals) =>
-	StatRail(h, { columns: 4, className: "xl:grid-cols-7" }).children(
+	StatRail(h, { columns: 4, className: "@5xl/rail:grid-cols-7" }).children(
 		Arr.map(secondaryStatList(current), (stat) =>
 			h.div
 				.key(stat.label)

@@ -155,7 +155,7 @@ const verdictText = (p: Payload): string => {
 				: "**The fix holds.** Leaving it open for a human to close."
 			: value === "not_fixed"
 				? "**The error is still happening.** Reopening this issue."
-				: "**Could not tell yet.**"
+				: "**Couldn't tell yet.**"
 	return note ? `${headline}\n\n${note}` : headline
 }
 

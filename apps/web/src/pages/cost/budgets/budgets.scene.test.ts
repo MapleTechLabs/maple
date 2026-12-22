@@ -260,7 +260,7 @@ describe("cost budgets page", () => {
 					Effect.gen(function* () {
 						const s = yield* given()
 						s.click(button("Delete Model spend")).expectNone()
-						s.expect(inside(dialog, text("Delete Model spend?"))).toExist()
+						s.expect(inside(dialog, text('Delete "Model spend"?'))).toExist()
 						s.expect(
 							inside(dialog, text("the incidents it opened are deleted with it")),
 						).toExist()

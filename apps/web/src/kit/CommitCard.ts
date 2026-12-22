@@ -74,7 +74,7 @@ const Avatar = <M>(h: Html.H<M>, url: string | null, name: string, href: string 
 		: h.a
 				.attrs({
 					"aria-label": `${name}'s profile`,
-					class: "shrink-0 rounded-full outline-none transition-opacity hover:opacity-80 active:opacity-80 focus-visible:ring-2 focus-visible:ring-foreground/30",
+					class: "shrink-0 rounded-full outline-none hover:opacity-80 active:opacity-80 focus-visible:ring-2 focus-visible:ring-foreground/30",
 					href,
 					rel: "noreferrer noopener",
 					target: "_blank",

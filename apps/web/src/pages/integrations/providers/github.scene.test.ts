@@ -78,7 +78,7 @@ it("GitHub card", async () => {
 				expect(argsOf(s)).toEqual([
 					{
 						type: "error",
-						title: "Couldn't change CI traces and logs.",
+						title: "Couldn't change CI traces and logs",
 						description: FAILURE.message,
 					},
 				])

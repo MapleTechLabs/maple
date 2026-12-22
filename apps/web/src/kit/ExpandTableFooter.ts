@@ -18,7 +18,7 @@ export const ExpandTableFooter = <M>(
 ) =>
 	Pressable(h, {
 		className:
-			"flex w-full items-center justify-between gap-2 rounded-b-md px-4 py-2 text-2xs text-muted-foreground hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground focus-visible:bg-surface-sunken focus-visible:outline-none",
+			"flex w-full items-center justify-between gap-2 rounded-b-md px-4 py-2 text-2xs text-muted-foreground hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 	})
 		.on("click", options.onClick)
 		.children(

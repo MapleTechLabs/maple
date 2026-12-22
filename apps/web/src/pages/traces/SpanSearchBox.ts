@@ -88,7 +88,7 @@ export const SpanSearchBox = SpanSearchBoxDef.make({
 		const text = spanSearchShown(model, h.props.search)
 		return SearchInput(h, {
 			id: "traces-span-search",
-			className: "w-full sm:w-56",
+			className: "w-full max-w-sm",
 			placeholder: "Search span names…",
 			ariaLabel: "Search span names",
 			value: text,

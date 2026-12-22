@@ -26,7 +26,7 @@ const listOrState = (h: H, ctx: DsCtx, inputs: Inputs) => {
 	return failure !== null
 		? ErrorState(h, {
 				failure,
-				title: "Could not load data sources",
+				title: "Couldn't load data sources",
 				onRetry: Msg.ClickedRetrySources(),
 			})
 		: Loading(h)

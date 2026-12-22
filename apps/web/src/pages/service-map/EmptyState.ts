@@ -139,7 +139,6 @@ export const ServiceMapEmptyState = <M>(h: Html.H<M>, inputs: EmptyStateInputs) 
 		}),
 		VStack(h, {
 			align: "center",
-			className:
-				"relative z-10 motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-safe:[animation-duration:300ms]",
+			className: "relative z-10",
 		}).children(ghostGraph(h), message(h, inputs)),
 	)

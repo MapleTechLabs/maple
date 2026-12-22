@@ -29,20 +29,20 @@ const namedDeparted = (members: Members, schedule: Health): ReadonlyArray<string
 		Option.match(memberOf(members, userId), { onNone: () => [], onSome: (member) => [member.name] }),
 	)
 
-/** A row's few words: "Ben Brook left the org", "A former member left the org", "2 people left the org". */
+/** A row's few words: "Ben Brook left the organization", "A former member left the organization", "2 people left the organization". */
 export const departedText = (members: Members, schedule: Health): Option.Option<string> => {
 	const count = schedule.departed_user_ids.length
 	const who =
 		count === 1
 			? Option.getOrElse(Arr.head(namedDeparted(members, schedule)), () => "A former member")
 			: `${count} people`
-	return count === 0 ? Option.none() : Option.some(`${who} left the org`)
+	return count === 0 ? Option.none() : Option.some(`${who} left the organization`)
 }
 
 const nameList = new Intl.ListFormat("en-GB", { type: "conjunction" })
 
 /**
- * Everyone who left, by name, as a sentence: "Ben Brook and 2 former members left the org". The
+ * Everyone who left, by name, as a sentence: "Ben Brook and 2 former members left the organization". The
  * people the member list no longer names are counted after the named ones.
  */
 export const departedSentence = (members: Members, schedule: Health): Option.Option<string> => {
@@ -53,5 +53,5 @@ export const departedSentence = (members: Members, schedule: Health): Option.Opt
 	const others = unnamed === 0 ? [] : [unnamed === 1 ? one : `${unnamed} former members`]
 	return schedule.departed_user_ids.length === 0
 		? Option.none()
-		: Option.some(`${nameList.format([...named, ...others])} left the org`)
+		: Option.some(`${nameList.format([...named, ...others])} left the organization`)
 }

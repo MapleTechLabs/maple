@@ -160,7 +160,7 @@ const windowsEmpty = (h: H, model: Model) =>
 		title: "No maintenance windows yet",
 		description: [
 			"Plan quiet periods once or every week, like a nightly backup or a weekend migration. Each occurrence silences the rules it covers, so no one is paged.",
-			...(canManageAlerts(model) ? [] : [" Ask an org admin to create one."]),
+			...(canManageAlerts(model) ? [] : [" Ask an admin or engineer to create one."]),
 		],
 		actions: [
 			GatedControl(h, model, "alerts:manage", (isLocked) =>

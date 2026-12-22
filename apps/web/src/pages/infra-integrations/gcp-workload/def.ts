@@ -48,6 +48,7 @@ export const WorkloadModel = Schema.Struct({
 export type WorkloadModel = typeof WorkloadModel.Type
 
 export const WorkloadMessage = UiSchema.TaggedEnum({
+	ClosedRailSheet: {},
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	ClickedRetryTimeseries: {},

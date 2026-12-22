@@ -166,7 +166,7 @@ export const SourcesTable = <M>(
 	h.section.class("space-y-3").children(
 		SectionHeading(h, {
 			title: "Sources",
-			badge: SectionCaption(h, "one row per source reporting to this org"),
+			badge: SectionCaption(h, "one row per source reporting to this organization"),
 		}),
 		Panel(h, { tone: "background", className: "divide-y" }).children(
 			...(sources === null

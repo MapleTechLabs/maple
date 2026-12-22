@@ -235,7 +235,7 @@ const gridItem = <M>(
 						ErrorState(h, {
 							failure,
 							variant: "inline",
-							title: "Exact request volume unavailable",
+							title: "Couldn't load the exact request volume",
 							onRetry: handlers.onRetry("Refinement"),
 							className: "py-0",
 						}),
@@ -358,6 +358,7 @@ const CardContent = <M>(
 				)
 			return ErrorState(h, {
 				failure: cardFailure,
+				title: `Couldn't load ${Str.toLowerCase(item.title)}`,
 				variant: "panel",
 				className: "border-0",
 				onRetry: handlers.onRetry(retry),

@@ -4,7 +4,7 @@ import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
-import { Skeleton } from "@maple/views/kit/Skeleton"
+import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
@@ -28,6 +28,7 @@ import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
+import { StatRailLoading } from "../../../kit/StatRail"
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
 import {
 	AlertDestinationsSnapshot,
@@ -172,8 +173,8 @@ export const sloImpl: Parameters<typeof SloDef.make>[0] = {
 						])
 			if (slo === null)
 				return DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [
-					Skeleton(h, { className: "h-24 w-full" }),
-					Skeleton(h, { className: "h-64 w-full" }),
+					StatRailLoading(h, 3, 3),
+					h.div.class("h-56").children(ChartSkeleton(h, "line")),
 				])
 			const incidents = incidentsOf(model, h.queries)
 			const v: SloView = {

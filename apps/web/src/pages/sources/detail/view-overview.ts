@@ -108,6 +108,7 @@ const Notices = (h: H, inputs: OverviewInputs) => {
 }
 
 const USAGE_CHART_ID = "source-usage-chart"
+const VOLUME_TITLE = "Volume, last 24 hours"
 
 const VolumePanel = (h: H, inputs: OverviewInputs) => {
 	const usage = inputs.usage
@@ -121,6 +122,7 @@ const VolumePanel = (h: H, inputs: OverviewInputs) => {
 								model: inputs.chart,
 								onMessage: (message) => Msg.GotChartMessage({ message }),
 								chartId: USAGE_CHART_ID,
+								ariaLabel: VOLUME_TITLE,
 								data: usageRows(usage.value),
 								theme: inputs.theme,
 								timeZone: inputs.timeZone,
@@ -134,7 +136,7 @@ const VolumePanel = (h: H, inputs: OverviewInputs) => {
 			? EmptyMessage(h).children("Volume is unavailable right now")
 			: Skeleton(h, { className: "h-48 w-full" })
 	return Panel(h, { padded: true, className: "gap-3" }).children(
-		Typography(h, { size: "sm", weight: "medium" }).children("Volume, last 24 hours"),
+		Typography(h, { size: "sm", weight: "medium" }).children(VOLUME_TITLE),
 		body,
 	)
 }

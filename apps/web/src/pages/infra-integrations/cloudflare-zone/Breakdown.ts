@@ -144,7 +144,7 @@ const StoredBody = <M>(h: Html.H<M>, inputs: BreakdownInputs<M>, data: ZoneBreak
 			data.totals.length,
 			// Below 99.5% the fold is actually hiding something; above it, saying so is noise.
 			data.coverage < 0.995 && data.totals.length > 0
-				? Typography(h, { size: "3xs", tone: "muted", mono: true }).children(
+				? Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(
 						formatPercent(data.coverage),
 						" of zone requests",
 					)

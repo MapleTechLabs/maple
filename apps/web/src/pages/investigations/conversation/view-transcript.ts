@@ -185,7 +185,7 @@ const messageActions = <M>(h: Html.H<M>, host: TranscriptHost<M>, message: UIMes
 		gap: "0.5",
 		align: "center",
 		className:
-			"-my-1 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
+			"-my-1 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
 	}).children(
 		text === "" ? [] : [copy(`copy:${message.id}`, text, "Message")],
 		message.createdAt === undefined

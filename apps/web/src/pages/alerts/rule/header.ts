@@ -117,7 +117,7 @@ export type ActionsInputs = Readonly<{
 
 export const RuleActions = (h: H, inputs: ActionsInputs) => {
 	const search = inputs.search
-	return HStack(h, { gap: "2" }).children(
+	return HStack(h, { gap: "2", wrap: true }).children(
 		TimeControls(h, {
 			search,
 			defaultPreset: DEFAULT_PRESET,

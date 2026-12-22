@@ -122,7 +122,7 @@ export const ToolToolbar = <M>(h: Html.H<M>, options: ToolToolbarOptions<M>) => 
 		)
 	const search = options.nameSearch
 	return ListToolbar(h, {
-		className: "border-b border-border px-6 py-3",
+		className: "border-b border-border px-[var(--page-gutter,--spacing(4))] py-3",
 		leading:
 			search === undefined
 				? filters

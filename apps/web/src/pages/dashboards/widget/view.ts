@@ -6,8 +6,7 @@ import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
-import { styleText } from "@maple/views/kit/style-text"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
@@ -26,19 +25,14 @@ const editorSkeleton = (h: H) =>
 			.attr("aria-hidden", "true")
 			.children(
 				h.div
-					.class(
-						"h-64 w-full overflow-hidden rounded-md ring-1 ring-border bg-card p-2 animate-tile-in motion-reduce:animate-none",
-					)
-					.attr("style", styleText({ animationDelay: "0ms" }))
+					.class("h-64 w-full overflow-hidden rounded-md ring-1 ring-border bg-card p-2")
 					.children(ChartSkeleton(h, "line")),
 				VStack(h, { gap: "4", className: "max-w-md" }).children(
-					Arr.map([1, 2, 3, 4], (index) =>
-						VStack(h, { gap: "1.5", className: "animate-tile-in motion-reduce:animate-none" })
-							.attr("style", styleText({ animationDelay: `${Num.multiply(index, 40)}ms` }))
-							.children(
-								Skeleton(h, { className: "h-3 w-20" }),
-								Skeleton(h, { className: "h-9 w-full" }),
-							),
+					Arr.makeBy(4, () =>
+						VStack(h, { gap: "1.5" }).children(
+							Skeleton(h, { className: "h-3 w-20" }),
+							Skeleton(h, { className: "h-9 w-full" }),
+						),
 					),
 				),
 			),
@@ -75,7 +69,7 @@ const leaveDialog = (h: H, isOpen: boolean) =>
 		open: isOpen,
 		onClose: Msg.ClosedLeaveDialog(),
 		title: "Unsaved changes",
-		description: "You have unsaved widget changes. Are you sure you want to leave?",
+		description: "This widget has changes you have not saved. Leave without saving them?",
 		cancelLabel: "Stay",
 		confirmLabel: "Discard changes",
 		onConfirm: Msg.ClickedDiscard(),

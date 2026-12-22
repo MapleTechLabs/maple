@@ -156,7 +156,9 @@ const NodeList = <M>(
 							description:
 								q !== ""
 									? `Nothing named "${searchText}" in this scope.`
-									: "Nothing in this scope right now, which is good news.",
+									: scope === "ended"
+										? "No nodes have ended in this window."
+										: `No nodes are ${scope ?? "in this scope"} in this window.`,
 							onClear: inputs.onClearSearch,
 							clearLabel: q !== "" ? "Clear search" : "Show all nodes",
 						})

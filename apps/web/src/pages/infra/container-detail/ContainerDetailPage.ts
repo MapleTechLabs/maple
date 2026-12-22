@@ -14,10 +14,11 @@ import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraContainerSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
@@ -53,6 +54,7 @@ export const ContainerDetailProps = nativePageProps({
 export type ContainerDetailProps = typeof ContainerDetailProps.Type
 
 export const ContainerDetailMessage = UiSchema.TaggedEnum({
+	ClosedRailSheet: {},
 	ClickedRetrySummary: {},
 	ClickedWidenRange: {},
 	ClickedOpenInstall: {},
@@ -161,6 +163,7 @@ const INIT_CHART = Chart.init()
 export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		ClickedRetrySummary: ($) => $.run(RetryContainerSummary.make({})),
 		ClickedWidenRange: ($) =>
 			$.run(
@@ -198,6 +201,7 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(breadcrumbsOf($.props.containerName, pickTimeSearch($.props.search))),
+		reportRails(CONTEXT_RAIL),
 		reportSource(idSource(valueOf($.queries.summary)?.sourceId ?? "")),
 	],
 	view: (h, model) => {
@@ -243,6 +247,7 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 						isFailed: false,
 						messages: ContainerDetailMessage,
 					}),
+					rails: railSheetsOf(h.props, ContainerDetailMessage.ClosedRailSheet()),
 					rightPanel: RightPanel(h, {
 						containerName: props.containerName,
 						hostName,
@@ -252,7 +257,6 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 					gap: "md",
 				},
 				[
-					hero.body,
 					SummaryArea(h, queries.summary, search),
 					MetricsArea(h, {
 						containerName: props.containerName,

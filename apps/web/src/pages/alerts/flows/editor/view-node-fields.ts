@@ -124,6 +124,10 @@ const SeverityPicker = (h: H, node: AlertFlowNodeOf<"notify"> | AlertFlowNodeOf<
 		}),
 	)
 
+/** Synced rows have no second read to ask for, so the way out keeps the draft. */
+const SyncGaveUp = (h: H) =>
+	Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Save first, then reload the page.")
+
 const signalFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"signal">): Fields => {
 	const refs = ruleRefs(v)
 	const picked = Arr.findFirst(refs, (rule) => rule.id === node.rule_id)
@@ -137,7 +141,7 @@ const signalFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"signal">): Fie
 					id: fieldId(node.id, "rule"),
 					value: isUnset(node.rule_id) ? "" : node.rule_id,
 					placeholder: v.isRulesUnavailable
-						? "Couldn't load rules. Reload the page"
+						? "Couldn't load rules"
 						: v.rules === null
 							? "Loading…"
 							: "Pick a rule…",
@@ -168,9 +172,10 @@ const signalFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"signal">): Fie
 				),
 			),
 		),
+		v.isRulesUnavailable && SyncGaveUp(h),
 		Option.exists(picked, (rule) => rule.isManaged) &&
 			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-				"Managed by its SLO, uptime check, budget or detection. The flow reads its breaches; edit the rule where it is owned.",
+				"Managed by its SLO, uptime monitor, budget or detection. The flow reads its breaches; edit the rule where it is owned.",
 			),
 	]
 }
@@ -773,7 +778,7 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 						id: fieldId(node.id, "destinations"),
 						value: "",
 						placeholder: v.isDestinationsUnavailable
-							? "Couldn't load destinations. Reload the page"
+							? "Couldn't load destinations"
 							: v.destinations === null
 								? "Loading…"
 								: "Add a destination…",
@@ -791,6 +796,7 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 				),
 			),
 		),
+		v.isDestinationsUnavailable && SyncGaveUp(h),
 		SeverityPicker(h, node),
 	]
 }

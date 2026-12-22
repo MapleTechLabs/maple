@@ -10,8 +10,8 @@ import { SortButton } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import type { SortState } from "./table-sort"
 
-// The tools pages' table chrome (Effect UI), as `page/kit/tools/table`: open, mono, uppercase
-// heads and 38px rows. Each part returns its root's builder; the caller adds the children.
+// The tools pages' table chrome (Effect UI), as `page/kit/tools/table`: open, with
+// sentence-case heads and 38px rows. Each part returns its root's builder; the caller adds the children.
 
 /**
  * Scrolls sideways once the fixed lanes outgrow the panel. `hasShrinkingLanes`: the lanes narrow
@@ -23,10 +23,12 @@ export const ToolTable = <M>(
 ) =>
 	h.div
 		.class(options.hasShrinkingLanes === true ? "min-w-0" : "min-w-fit")
-		.forward((lanes) => h.div.class(cn("overflow-x-auto", options.className)).children(lanes))
+		.forward((lanes) =>
+			h.div.class(cn("scroll-fade-x overflow-x-auto", options.className)).children(lanes),
+		)
 
 export const ToolTableHead = <M>(h: Html.H<M>, className?: string) =>
-	h.div.class(cn("flex h-8 shrink-0 items-center gap-3 border-y border-border px-2.5", className))
+	h.div.class(cn("flex h-8 shrink-0 items-center gap-3 border-y border-border px-3", className))
 
 export type ThOptions<M> = Readonly<{
 	label: string
@@ -52,7 +54,7 @@ export const Th = <M>(h: Html.H<M>, options: ThOptions<M>) => {
 			),
 		)
 		.children(
-			Eyebrow(h, { variant: "mono" }, [
+			Eyebrow(h, {}, [
 				sortKey === undefined || onSort === undefined
 					? options.label
 					: SortButton(
@@ -61,7 +63,6 @@ export const Th = <M>(h: Html.H<M>, options: ThOptions<M>) => {
 								isActive,
 								direction: sort?.dir ?? "desc",
 								align: options.align,
-								className: "text-foreground-subtle",
 							},
 							[options.label],
 						).on("click", onSort(sortKey)),
@@ -77,14 +78,10 @@ export const ToolTableBody = <M>(h: Html.H<M>, options: Readonly<{ isWaiting?: b
 	})
 
 const ROW =
-	"flex h-[38px] w-full shrink-0 items-center gap-3 border-b border-border-subtle px-2.5 text-left last:border-0 focus-visible:outline-none"
+	"flex h-[38px] w-full shrink-0 items-center gap-3 border-b border-border-subtle px-3 text-left last:border-0 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 
 const rowClass = (isSelected: boolean, className?: string): string =>
-	cn(
-		ROW,
-		!isSelected && "hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken",
-		className,
-	)
+	cn(ROW, !isSelected && "hover:bg-surface-sunken active:bg-surface-sunken", className)
 
 export type ToolTableRowOptions<M> = Readonly<{
 	isSelected?: boolean | undefined
@@ -109,7 +106,7 @@ export const ToolTableRow = <M>(h: Html.H<M>, options: ToolTableRowOptions<M>) =
 		: Pressable(h, {
 				isSelected: options.isToggle === true ? isSelected : undefined,
 				selectedLane: isSelected,
-				className: rowClass(isSelected, cn("focus-visible:ring-0", options.className)),
+				className: rowClass(isSelected, options.className),
 			}).on("click", options.onClick)
 }
 
@@ -143,7 +140,7 @@ export const ShareCell = <M>(
 	)
 
 export const ToolTableFooter = <M>(h: Html.H<M>, subject: string, detail: string) =>
-	HStack(h, { gap: "2", align: "center", className: "h-9 px-2.5 font-mono text-xs" }).children(
+	HStack(h, { gap: "2", align: "center", className: "h-9 px-3 text-xs tabular-nums" }).children(
 		Typography(h, { tone: "muted" }).children(subject),
 		Typography(h, { tone: "subtle" }).children(detail),
 	)

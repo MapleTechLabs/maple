@@ -58,7 +58,7 @@ export const rangeText = (startMs: number, endMs: number, timeZone: string) =>
 
 /** What happens to the shifts of someone who left, including when nobody is left to take them. */
 const DEPARTED_SHIFTS =
-	"Their shifts pass to the next person in the rotation who is still in the org, and go uncovered when nobody is."
+	"Their shifts pass to the next person in the rotation who is still in the organization, and go uncovered when nobody is."
 
 /** Participants who left the org: who, what happens to their shifts, and where to take them out. */
 export const DepartedNotice = (h: H, v: ScheduleView) =>
@@ -79,7 +79,7 @@ export const DepartedNotice = (h: H, v: ScheduleView) =>
 									" to take them out of it.",
 								]
 							: [
-									`${DEPARTED_SHIFTS} An org admin or engineer can edit the schedule to take them out of it.`,
+									`${DEPARTED_SHIFTS} An admin or engineer can edit the schedule to take them out of it.`,
 								],
 					),
 				),

@@ -270,7 +270,10 @@ export const issuePageImpl: Impl = {
 			pick !== $.model.severityPick
 				? $.model
 				: $.run(
-						toast("error", "Could not evaluate the escalation policy. Severity was not changed."),
+						toast(
+							"error",
+							"Couldn't check who gets notified, so the severity was not changed. Try again.",
+						),
 					),
 		// Closing the dialog any other way drops the pending raise.
 		ClosedSeverityConfirm: ($) => $.evolve({ pendingSeverity: null }),

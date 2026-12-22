@@ -208,7 +208,7 @@ it("security run: how it ran", async () => {
 					["done", "warn", "done", "skipped", "done"],
 				)
 				const s = yield* drawn(RUN_IDS.billing, { isDetailsOpen: true })
-				s.expect(Locator.text("Stopped at the org's monthly spend limit")).toExist()
+				s.expect(Locator.text("Stopped at the organization's monthly spend limit")).toExist()
 				s.expect(HtmlLocator.role("link", { name: "Raise the limit" })).toExist()
 				s.expect(Locator.text("Gaps")).toExist()
 			}),
@@ -249,7 +249,7 @@ it("security run: how it ran", async () => {
 			Effect.gen(function* () {
 				const s = yield* drawn(RUN_IDS.billingCancelled)
 				s.expect(Locator.text("Cancelled")).toExist()
-				s.expect(Locator.text("Stopped at the org's", { exact: false })).toBeAbsent()
+				s.expect(Locator.text("Stopped at the organization's", { exact: false })).toBeAbsent()
 			}),
 		),
 	).resolves.toBeUndefined()

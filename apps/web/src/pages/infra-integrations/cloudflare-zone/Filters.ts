@@ -153,7 +153,8 @@ export const FilterPopover = <M>(h: Html.H<M>, inputs: FilterInputs<M>) =>
 						),
 					),
 					PopoverPortal(h, popover, {
-						className: "max-h-[70vh] w-72 overflow-y-auto p-0",
+						padding: "none",
+						className: "max-h-[70vh] w-72 overflow-y-auto overscroll-contain",
 					}).children(FilterSidebar(h, inputs)),
 				),
 			),

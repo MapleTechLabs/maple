@@ -174,7 +174,7 @@ const descriptionOf = (v: CostView): string => {
 			: `${unit} Lighter bars from ${formatDay(estimatedFrom)} are not final yet.`
 }
 
-const Plot = (h: H, v: CostView, response: CostTimeseriesResponse) => {
+const Plot = (h: H, v: CostView, response: CostTimeseriesResponse, title: string) => {
 	const isCumulative = v.model.chartMode === "cumulative"
 	if (v.theme === null)
 		return ChartLoading(h, { variant: isCumulative ? "area" : "bar", height: CHART_HEIGHT })
@@ -202,6 +202,7 @@ const Plot = (h: H, v: CostView, response: CostTimeseriesResponse) => {
 					model: v.model.chart,
 					onMessage: (message) => Msg.GotChartMessage({ message }),
 					chartId: CUMULATIVE_CHART_ID,
+					ariaLabel: title,
 					data: cumulativeChartRows(response, dimension, v.sources),
 					seriesMarks: marks,
 					seriesSecondary: shares,
@@ -221,6 +222,7 @@ const Plot = (h: H, v: CostView, response: CostTimeseriesResponse) => {
 					model: v.model.chart,
 					onMessage: (message) => Msg.GotChartMessage({ message }),
 					chartId: CHART_ID,
+					ariaLabel: title,
 					data: chartRows(response, dimension, v.sources),
 					seriesMarks: marks,
 					seriesSecondary: shares,
@@ -244,10 +246,11 @@ export const DailyChart = (h: H, v: CostView) => {
 	const response = valueOf(v.timeseries)
 	const failure = failureOf(v.timeseries)
 	const isCumulative = v.model.chartMode === "cumulative"
+	const title = `${isCumulative ? "Cumulative" : "Daily"} cost by ${DIMENSIONS[groupByOf(v.search)].noun}`
 	return ChartCard(
 		h,
 		{
-			title: `${isCumulative ? "Cumulative" : "Daily"} cost by ${DIMENSIONS[groupByOf(v.search)].noun}`,
+			title,
 			description: descriptionOf(v),
 			legend: SegmentedSelect(h, {
 				size: "sm",
@@ -262,7 +265,7 @@ export const DailyChart = (h: H, v: CostView) => {
 				response !== null
 					? isEmptySeries(response)
 						? ChartEmpty(h, { height: CHART_HEIGHT }, ["No cost in this window"])
-						: Plot(h, v, response)
+						: Plot(h, v, response, title)
 					: failure !== null
 						? ErrorState(h, {
 								failure,

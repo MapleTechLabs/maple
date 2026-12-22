@@ -196,7 +196,7 @@ const NoData = (h: H, search: Search) =>
 		className: "flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-left",
 	}).children(
 		Typography(h, { size: "sm", tone: "muted", className: "min-w-0 flex-1" }).children(
-			"This container sent no metrics in this window. It may have stopped earlier — try a wider range or follow the checks below.",
+			"This container sent no metrics in this window. It may have stopped earlier. Try a wider range, or follow the checks below.",
 		),
 		HStack(h, { gap: "2", wrap: true, className: "shrink-0" }).children(
 			canWidenTimeRange(search, DEFAULT_PRESET) &&
@@ -283,4 +283,5 @@ export const MetricsArea = (h: H, inputs: MetricsAreaInputs) =>
 		timeZone: inputs.timeZone,
 		onChart: (metric: ContainerMetric, message) => Msg.GotChartMessage({ metric, message }),
 		onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
+		onRetry: Msg.ClickedReload(),
 	})

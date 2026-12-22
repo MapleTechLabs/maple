@@ -13,6 +13,7 @@ import {
 
 import { FetchBatch, ReadFrame, ReadReloadClock, ReadShareClock, WaitFlushFrame } from "./messages"
 import { SharePageNoDeps } from "./SharePage"
+import { ShareTile, ShareTileEvents, ShareTileMessage } from "./ShareTile"
 
 const NOW = Date.parse("2026-10-01T12:00:00Z")
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -119,6 +120,22 @@ it("share page", async () => {
 			s.resolve(FetchBatch, answer(s.model.sentBatchId))
 			expect(fetches(s)).toHaveLength(1)
 			s.resolve(FetchBatch, answer(s.model.sentBatchId)).expectNone()
+		}),
+	)
+
+	// a failed tile's Try again asks the page to read the board again
+	await story(
+		Effect.gen(function* () {
+			const s = yield* Story.make(ShareTile, {
+				widget: widget("w0"),
+				state: { _tag: "Error", message: "The read failed", kind: "runtime" },
+				nowMs: NOW,
+				timeZone: "UTC",
+				themeColors: null,
+				chartRuntime: { _tag: "Loading" },
+				variables: {},
+			})
+			s.send(ShareTileMessage.ClickedRetry()).emitted(ShareTileEvents.RequestedReload())
 		}),
 	)
 

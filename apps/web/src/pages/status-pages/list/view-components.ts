@@ -3,8 +3,10 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Panel } from "@maple/views/kit/Panel"
+import { stripClass } from "@maple/views/kit/rule.helpers"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
-import { HStack } from "@maple/views/kit/Stack"
+import { Skeleton, SkeletonList } from "@maple/views/kit/Skeleton"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
@@ -118,6 +120,19 @@ const NoComponents = (h: H, summary: StatusPageSummary) =>
 			"Add components",
 		),
 	)
+
+/** A page's card while the pages load: its header, status bar and component rows. */
+export const PageCardSkeleton = (h: H) =>
+	Panel(h)
+		.attr("aria-busy", "true")
+		.children(
+			VStack(h, { gap: "2", className: stripClass("header") }).children(
+				Skeleton(h, { className: "h-5 w-40" }),
+				Skeleton(h, { className: "h-3.5 w-56" }),
+			),
+			h.div.class(stripClass("bar", "px-4")).children(Skeleton(h, { className: "h-4 w-44" })),
+			SkeletonList(h, { rows: 4, rowClassName: "h-5", gap: "3", className: "p-4" }),
+		)
 
 export const PageCard = (h: H, summary: StatusPageSummary, inputs: CardInputs, isEditable: boolean) =>
 	Panel(h)

@@ -186,7 +186,7 @@ const alertsItem: NavItem = {
 			alsoActive: ["/alerts/create", "/alerts/smart"],
 			startsGroup: true,
 		},
-		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime checks" },
+		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime monitors" },
 		{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon", badge: "New" },
 		{ title: "Silences", href: "/alerts/silences", icon: "BellSlashIcon", startsGroup: true },
 		{
@@ -257,7 +257,7 @@ const analystIncidentsItem: NavItem = {
 			alsoActive: ["/anomalies"],
 			count: "alertsInbox",
 		},
-		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime checks" },
+		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime monitors" },
 		{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon" },
 	],
 }

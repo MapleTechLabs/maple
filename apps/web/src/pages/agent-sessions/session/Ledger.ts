@@ -54,15 +54,15 @@ const LedgerHeader = (h: H, summary: SessionSummary) => {
 		summary.tools.length > 0 &&
 			HStack(h, { align: "baseline", wrap: true, className: "gap-x-4 gap-y-1" }).children(
 				KeyValueList(h, { layout: "inline" }).children(
-					KeyValue(h, { label: "Distinct", mono: true, valueClassName: "font-semibold" }, [
+					KeyValue(h, { label: "Distinct", valueClassName: "font-semibold tabular-nums" }, [
 						formatNumber(summary.tools.length),
 					]),
-					KeyValue(h, { label: "Calls", mono: true, valueClassName: "font-semibold" }, [
+					KeyValue(h, { label: "Calls", valueClassName: "font-semibold tabular-nums" }, [
 						formatNumber(calls),
 					]),
 					KeyValue(
 						h,
-						{ label: "Tool time", mono: true, valueClassName: "font-semibold text-chart-4" },
+						{ label: "Tool time", valueClassName: "font-semibold tabular-nums text-chart-4" },
 						[formatDuration(toolMs)],
 					),
 				),

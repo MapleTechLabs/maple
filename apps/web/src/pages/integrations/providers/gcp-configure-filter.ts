@@ -12,6 +12,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Checkbox } from "@maple/views/kit/Checkbox"
 import { labelIdOf } from "@maple/views/kit/Choice"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Field, FieldDescription, type FieldIds, FieldLabel, type FieldState } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
 import { DividedList } from "@maple/views/kit/Rule"
@@ -237,16 +238,17 @@ export const LogFilter = (
 			panelId: PANEL_ID,
 			className: "rounded-md border border-border-subtle bg-surface-sunken",
 			triggerClassName:
-				"group flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+				"flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
 			trigger: [
 				Typography(h, { tone: "foreground" }).children("Log filter"),
 				Typography(h, { tone: "muted", truncate: true }).children(
 					filterShort(gcpLogFilterChoice(configure.filter, sinkExists)),
 				),
-				Icon(h, "ChevronDownIcon", {
+				DisclosureChevron(h, {
+					isOpen: configure.isFilterOpen,
+					direction: "down",
 					size: 12,
-					className:
-						"ml-auto shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-180",
+					className: "ml-auto text-muted-foreground",
 				}),
 			],
 		},

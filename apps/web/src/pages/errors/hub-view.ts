@@ -37,6 +37,7 @@ import { SearchInput } from "@maple/views/kit/SearchInput"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { FilteredEmpty, PresenceLoading } from "@maple/views/kit/SignalEmptyState"
 import { Skeleton, SkeletonList } from "@maple/views/kit/Skeleton"
+import { PopupSurface } from "@maple/views/kit/PopupSurface"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TabsView } from "@maple/views/kit/Tabs"
@@ -167,8 +168,9 @@ const SortSelect = (h: H, value: string) =>
 			h.div.class("contents").children(
 				SelectView(h, select, {
 					entries: SORT_ENTRIES,
+					ariaLabel: "Sort by",
 					size: "sm",
-					className: "h-7 w-32 text-xs",
+					className: "h-7 w-32 min-w-0 text-xs",
 				}),
 			),
 	})
@@ -182,8 +184,9 @@ const SeveritySelect = (h: H, value: string) =>
 			h.div.class("contents").children(
 				SelectView(h, select, {
 					entries: SEVERITY_ENTRIES,
+					ariaLabel: "Severity",
 					size: "sm",
-					className: "h-7 w-32 text-xs",
+					className: "h-7 w-32 min-w-0 text-xs",
 					renderValue: (current) => severityContent(h, current, SEVERITY_TRIGGER_LABEL),
 					renderItem: (option) => severityContent(h, option.value, SEVERITY_FILTER_LABEL),
 				}),
@@ -619,11 +622,9 @@ export const canMergeSelection = (
 export const BulkBar = (h: H, signals: ReadonlyArray<ErrorSignal>) => {
 	if (signals.length === 0) return null
 	const selected = Arr.map(signals, (signal) => ({ id: signal.id, state: signal.issue.workflowState }))
-	return HStack(h, {
-		gap: "1",
-		align: "center",
+	return PopupSurface(h, {
 		className:
-			"pointer-events-auto fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-lg border bg-popover p-1",
+			"pointer-events-auto fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 p-1",
 	})
 		.attrs({ role: "region", "aria-label": "Bulk actions" })
 		.children(

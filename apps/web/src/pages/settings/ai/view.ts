@@ -8,6 +8,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import {
@@ -356,7 +357,7 @@ const LimitRow = (
 							max: options.limit,
 							label: `${options.label} used today`,
 						}),
-						Typography(h, { size: "2xs", tone: "muted", mono: true }).children(
+						Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
 							formatNumber(options.spent),
 							" used today",
 						),
@@ -438,12 +439,12 @@ const TriageForm = (h: H, ctx: AiCtx, current: AiTriageSettingsDocument, canConf
 					isOpen: isAdvancedOpen,
 					onToggle: Msg.ToggledAdvanced(),
 					panelId: "ai-triage-advanced",
-					triggerClassName: "group flex w-full items-center gap-2 px-4 py-3 text-left",
+					triggerClassName: "flex w-full items-center gap-2 px-4 py-3 text-left",
 					trigger: [
-						Icon(h, "ChevronRightIcon", {
+						DisclosureChevron(h, {
+							isOpen: isAdvancedOpen,
 							size: 14,
-							className:
-								"shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90",
+							className: "text-muted-foreground",
 						}),
 						Typography(h, { size: "xs", tone: "foreground", weight: "medium" }).children(
 							"Advanced limits",

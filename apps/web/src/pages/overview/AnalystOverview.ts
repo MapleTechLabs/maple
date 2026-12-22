@@ -337,10 +337,10 @@ const MonitorRow = (h: H, monitor: UptimeMonitor, nowMs: number) =>
 
 const allPassing = (total: number): string =>
 	total === 0
-		? "No uptime checks are running"
+		? "No monitors are running"
 		: total === 1
-			? "The 1 check is passing"
-			: `All ${total} checks are passing`
+			? "The 1 monitor is passing"
+			: `All ${total} monitors are passing`
 
 const UptimeSection = (h: H, data: AnalystData, nowMs: number | null) => {
 	const part = uptimeOf(data)
@@ -348,14 +348,14 @@ const UptimeSection = (h: H, data: AnalystData, nowMs: number | null) => {
 		if (part._tag === "Failed")
 			return Option.match(AsyncData.getError(data.monitors), {
 				onNone: () => [Note(h, "Couldn't check uptime")],
-				onSome: (failure) => [Failed(h, "Couldn't load uptime checks", failure, "Monitors")],
+				onSome: (failure) => [Failed(h, "Couldn't load monitors", failure, "Monitors")],
 			})
-		if (part._tag === "Loading" || nowMs === null) return [LoadingRows(h, "Loading uptime checks")]
+		if (part._tag === "Loading" || nowMs === null) return [LoadingRows(h, "Loading monitors")]
 		const { failing, total, isSetUp } = part.value
 		return rowsOr(
 			failing,
 			(monitor) => MonitorRow(h, monitor, nowMs),
-			() => Note(h, isSetUp ? allPassing(total) : `No uptime checks yet. ${ASK_AN_ENGINEER}`),
+			() => Note(h, isSetUp ? allPassing(total) : `No monitors yet. ${ASK_AN_ENGINEER}`),
 		)
 	}
 	return Section(
@@ -367,7 +367,7 @@ const UptimeSection = (h: H, data: AnalystData, nowMs: number | null) => {
 				part._tag === "Ready" && part.value.failing.length > 0
 					? `${part.value.passing} of ${part.value.total} passing`
 					: undefined,
-			footer: { label: "All uptime checks", href: uptimeTabHref() },
+			footer: { label: "All monitors", href: uptimeTabHref() },
 		},
 		body(),
 	)

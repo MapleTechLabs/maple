@@ -42,7 +42,7 @@ const TileHead = <M>(h: Html.H<M>, iconName: IconName, title: string, subtitle: 
 const Chevron = <M>(h: Html.H<M>) =>
 	Icon(h, "ChevronRightIcon", {
 		size: 14,
-		className: "shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5",
+		className: "shrink-0 text-muted-foreground",
 	})
 
 const Foot = <M>(h: Html.H<M>) =>

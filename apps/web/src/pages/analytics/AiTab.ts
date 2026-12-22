@@ -158,13 +158,12 @@ export const AiTab = (h: H, model: Model, timeZone: string) => {
 				h.div
 					.class("grid gap-3 @min-[560px]/page:grid-cols-2 @min-[880px]/page:grid-cols-3")
 					.children(
-						Arr.map(CARD_PRODUCTS, (product, index) =>
+						Arr.map(CARD_PRODUCTS, (product) =>
 							aiProductCard(
 								h,
 								product,
 								referrals?.get(product.id),
 								crawls?.get(product.id),
-								Num.multiply(Num.remainder(index, 3), 60),
 								clock,
 							),
 						),

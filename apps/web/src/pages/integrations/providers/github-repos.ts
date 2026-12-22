@@ -131,7 +131,7 @@ const RemovedRow = (h: H, model: GithubCardModel, repo: GithubRepoSummary) =>
 				isDisabled: model.deletingRepo !== null,
 				isLoading: model.deletingRepo === repo.id,
 			},
-			[Icon(h, "TrashIcon"), "Delete"],
+			[Icon(h, "TrashIcon"), "Remove"],
 		).on("click", Msg.ClickedRepoDelete({ repoId: repo.id })),
 	)
 

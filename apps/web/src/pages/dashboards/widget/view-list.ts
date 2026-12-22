@@ -139,8 +139,8 @@ const performanceHints = (h: EditorH, state: EditorState): ReadonlyArray<Content
 	if (slow.length === 0 && fast.length === 0) return []
 	const callout = (variant: "warn" | "ok", className: string, reasons: typeof hints) =>
 		Alert(h, { variant, size: "sm" }).children(
-			AlertDescription(h, `gap-1 text-2xs ${className}`).children(
-				...Arr.map(reasons, (hint) => h.p.children(hint.reason)),
+			AlertDescription(h, `text-2xs ${className}`).children(
+				h.div.class("space-y-1").children(...Arr.map(reasons, (hint) => h.p.children(hint.reason))),
 			),
 		)
 	return [

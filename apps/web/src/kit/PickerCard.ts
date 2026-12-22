@@ -29,9 +29,9 @@ export const PickerCard = <M>(h: Html.H<M>, options: PickerCardOptions<M>) => {
 		VStack(h, { gap: "0.5", shrink: true, grow: true, as: "span" }).children(
 			Typography(h, { size: "sm", weight: "medium", truncate: true }).children(options.title),
 			options.descriptionLines === 2
-				? Typography(h, { size: "xs", tone: "muted", className: "line-clamp-2 font-prose" }).children(
-						options.description,
-					)
+				? Typography(h, { size: "xs", tone: "muted", className: "line-clamp-2 font-prose" })
+						.attr("title", options.description)
+						.children(options.description)
 				: Typography(h, {
 						size: "xs",
 						tone: "muted",

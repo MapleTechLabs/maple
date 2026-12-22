@@ -19,8 +19,7 @@ const AVATAR_SLOT = "w-6 shrink-0"
 export const BODY = "min-w-0 max-w-[900px] grow pl-3"
 export const SPEAKER = "shrink-0 font-semibold text-ui text-foreground"
 export const CLOCK = typographyClass({ size: "2xs", tone: "muted", mono: true, className: "shrink-0" })
-export const ON_HOVER =
-	"opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+export const ON_HOVER = "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
 export const LABEL = typographyClass({ size: "xs", weight: "medium", className: "shrink-0" })
 export const META = { truncate: true, mono: true, size: "2xs", tone: "muted" } as const
 const MAX_INDENT_DEPTH = 6

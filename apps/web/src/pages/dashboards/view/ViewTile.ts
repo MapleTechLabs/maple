@@ -93,6 +93,8 @@ export const ViewTileMessage = UiSchema.TaggedEnum({
 	PickedAction: { value: Schema.String },
 	ClickedNarrowRange: {},
 	ClickedReloadPage: {},
+	/** "Try again" on a failed tile. */
+	ClickedRetry: {},
 	/** An exemplar dot over the plot: its trace opens. */
 	ClickedExemplar: { traceId: Schema.String, spanId: Schema.String },
 	/** A query settled on the current request. */
@@ -100,11 +102,12 @@ export const ViewTileMessage = UiSchema.TaggedEnum({
 })
 type Msg = typeof ViewTileMessage.Type
 
-/** What the tile tells the page: a menu pick, a narrowing, a reload. */
+/** What the tile tells the page: a menu pick, a narrowing, a reload of the page or of its data. */
 export const ViewTileEvents = UiSchema.TaggedEnum({
 	PickedAction: { value: Schema.String },
 	NarrowedRange: {},
 	RequestedReloadPage: {},
+	RequestedReload: {},
 	OpenedTrace: { traceId: Schema.String, spanId: Schema.String },
 })
 export type ViewTileEvents = typeof ViewTileEvents.Type
@@ -451,6 +454,7 @@ export const ViewTile = ViewTileDef.make({
 		PickedAction: ($, { value }) => $.emit(ViewTileEvents.PickedAction({ value })),
 		ClickedNarrowRange: ($) => $.emit(ViewTileEvents.NarrowedRange()),
 		ClickedReloadPage: ($) => $.emit(ViewTileEvents.RequestedReloadPage()),
+		ClickedRetry: ($) => $.emit(ViewTileEvents.RequestedReload()),
 		// A dot always names a sampled trace; an empty id has no trace to open.
 		ClickedExemplar: ($, exemplar) =>
 			exemplar.traceId === "" ? $.model : $.emit(ViewTileEvents.OpenedTrace(exemplar)),
@@ -495,6 +499,7 @@ export const ViewTile = ViewTileDef.make({
 				onSort: (field, isText): Msg => ViewTileMessage.ClickedSortColumn({ field, isText }),
 				sparkline,
 				reloadPage: ViewTileMessage.ClickedReloadPage(),
+				retry: ViewTileMessage.ClickedRetry(),
 				narrowRange: props.gate?._tag === "Range" ? ViewTileMessage.ClickedNarrowRange() : null,
 				variables: props.variables,
 				sparklineChart: model.sparklineChart,

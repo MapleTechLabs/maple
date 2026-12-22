@@ -205,7 +205,7 @@ const LimitField = (h: H, model: SpendSettingsModel, current: SecurityAuditSetti
 		),
 		...Usage(h, model, current),
 		Field.FieldDescription(h, { ids, state }).children(
-			"Paid in AI credits: each agent's model cost plus a small sandbox fee. When the org reaches the limit, running audits stop and list what they did not cover. Raise it to run again.",
+			"Paid in AI credits: each agent's model cost plus a small sandbox fee. When the organization reaches the limit, running audits stop and list what they did not cover. Raise it to run again.",
 		),
 		...(error === undefined
 			? []

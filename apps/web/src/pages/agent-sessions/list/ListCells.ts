@@ -118,7 +118,7 @@ const SessionCell = <M>(h: Html.H<M>, row: DisplayRow, context: RowContext) => {
 				h.span
 					.class(
 						cn(
-							"shrink-0 text-foreground-faint",
+							"shrink-0 text-foreground-subtle",
 							row.models.length > 0 && id.kind === "session" && "@max-[1110px]/page:hidden",
 						),
 					)

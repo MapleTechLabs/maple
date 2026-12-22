@@ -4,8 +4,8 @@
  */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
 import { CopyButton } from "@maple/views/kit/CopyButton"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
@@ -14,7 +14,6 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { GcpManualStep, GcpStepField } from "../../infra-integrations/model/gcp/setup-steps"
 import { ExternalLink, SMALL } from "./gcp-parts"
@@ -147,15 +146,11 @@ export const ManualSteps = (
 											"max-w-1/2 min-w-0 truncate font-mono text-xs font-normal text-muted-foreground",
 										)
 										.children(step.summary),
-								Icon(h, "ChevronDownIcon", {
+								DisclosureChevron(h, {
+									isOpen: expanded,
+									direction: "down",
 									size: 14,
-									className: cn(
-										typographyClass({
-											tone: "muted",
-											className: "shrink-0 transition-transform",
-										}),
-										expanded && "rotate-180",
-									),
+									className: "text-muted-foreground",
 								}),
 							),
 					),

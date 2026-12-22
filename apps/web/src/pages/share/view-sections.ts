@@ -4,8 +4,8 @@ import { cn } from "@maple/ui/lib/utils"
 import type { DashboardSection } from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { EmptyMessage } from "@maple/views/kit/Empty"
-import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
@@ -78,14 +78,7 @@ export const SharedSection = <R>(
 								size: "icon-xs",
 								label: isCollapsed ? `Expand ${section.title}` : `Collapse ${section.title}`,
 							},
-							[
-								Icon(h, "ChevronDownIcon", {
-									className: cn(
-										"transition-transform duration-150",
-										isCollapsed && "-rotate-90",
-									),
-								}),
-							],
+							[DisclosureChevron(h, { isOpen: !isCollapsed })],
 						)
 							.attr("aria-expanded", isCollapsed ? "false" : "true")
 							.on(

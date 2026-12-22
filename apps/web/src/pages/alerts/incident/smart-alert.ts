@@ -68,90 +68,86 @@ const LeadEvidence = <M>(h: Html.H<M>, decision: V2SmartAlertsShadowDecision) =>
 	const signals = signalPillsOf(decision.reason)
 	const isPage = decision.decision === "page" || decision.decision === "update"
 
-	return h.div
-		.class("relative overflow-hidden rounded-xl border border-primary-a4 bg-card")
-		.children(
-			h.div
-				.attrs({ "aria-hidden": "true" })
-				.class(
-					"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-primary via-primary-a3 to-transparent",
+	return h.div.class("relative overflow-hidden rounded-xl border border-primary-a4 bg-card").children(
+		h.div
+			.attrs({ "aria-hidden": "true" })
+			.class(
+				"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-primary via-primary-a3 to-transparent",
+			),
+		VStack(h, { gap: "4", className: "p-4 sm:p-5" }).children(
+			HStack(h, { gap: "2.5", align: "center", justify: "between", wrap: true }).children(
+				HStack(h, { gap: "2", align: "center", wrap: true }).children(
+					ToneGlyph(h, { iconName: "MagicShieldIcon", tone: "live" }),
+					Badge(h, { variant: DECISION_BADGE[decision.decision], size: "sm" }).children(
+						decisionLabel(decision),
+					),
+					Typography(h, { size: "sm", weight: "semibold" }).children(
+						reasonText(decision.reason) || "Abnormal service behavior detected",
+					),
 				),
-			VStack(h, { gap: "4", className: "p-4 sm:p-5" }).children(
-				HStack(h, { gap: "2.5", align: "center", justify: "between", wrap: true }).children(
-					HStack(h, { gap: "2", align: "center", wrap: true }).children(
-						ToneGlyph(h, { iconName: "MagicShieldIcon", tone: "live" }),
-						Badge(h, { variant: DECISION_BADGE[decision.decision], size: "sm" }).children(
-							decisionLabel(decision),
-						),
-						Typography(h, { size: "sm", weight: "semibold" }).children(
-							reasonText(decision.reason) || "Abnormal service behavior detected",
+				signals.length > 0 &&
+					HStack(h, { gap: "1.5", align: "center", wrap: true }).children(
+						Arr.map(signals, (signal) =>
+							Badge(h, { variant: "outline", size: "sm" }).key(signal).children(signal),
 						),
 					),
-					signals.length > 0 &&
-						HStack(h, { gap: "1.5", align: "center", wrap: true }).children(
-							Arr.map(signals, (signal) =>
-								Badge(h, { variant: "outline", size: "sm" }).key(signal).children(signal),
+			),
+			evidence !== undefined &&
+				h.div
+					.class("grid grid-cols-2 gap-4 border-t border-border-subtle pt-4 sm:grid-cols-4")
+					.children(
+						StatFigure(h, {
+							label: `Observed ${evidence.metric}`,
+							value: formatEvidenceValue(evidence.unit, evidence.value),
+							size: "md",
+							valueClassName: isPage ? "text-severity-error" : "text-severity-warn",
+							caption: Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(evidence.window_minutes),
+									(m) => `${m}m window`,
+								),
 							),
-						),
-				),
-				evidence !== undefined &&
-					h.div
-						.class(
-							"grid grid-cols-2 gap-4 border-t border-border-subtle pt-4 sm:grid-cols-4",
-						)
-						.children(
+						}),
+						evidence.baseline !== undefined &&
 							StatFigure(h, {
-								label: `Observed ${evidence.metric}`,
-								value: formatEvidenceValue(evidence.unit, evidence.value),
+								label: "Learned baseline",
+								value: formatEvidenceValue(evidence.unit, evidence.baseline),
 								size: "md",
-								mono: true,
+								caption: "Normal service behavior",
+							}),
+						mult !== null &&
+							StatFigure(h, {
+								label: "Deviation",
+								value: mult,
+								unit: "baseline",
+								size: "md",
 								valueClassName: isPage ? "text-severity-error" : "text-severity-warn",
 								caption: Option.getOrUndefined(
-									Option.map(Option.fromUndefinedOr(evidence.window_minutes), (m) => `${m}m window`),
+									Option.map(
+										Option.fromUndefinedOr(evidence.sample_count),
+										(n) => `${formatNumber(n)} samples`,
+									),
 								),
 							}),
-							evidence.baseline !== undefined &&
-								StatFigure(h, {
-									label: "Learned baseline",
-									value: formatEvidenceValue(evidence.unit, evidence.baseline),
-									size: "md",
+						evidence.target !== undefined &&
+							VStack(h, { gap: "1", className: "min-w-0" }).children(
+								Eyebrow(h, { as: "span" }, ["Top impacted route"]),
+								Typography(h, {
+									size: "sm",
+									weight: "medium",
 									mono: true,
-									caption: "Normal service behavior",
-								}),
-							mult !== null &&
-								StatFigure(h, {
-									label: "Deviation",
-									value: mult,
-									unit: "baseline",
-									size: "md",
-									mono: true,
-									valueClassName: isPage ? "text-severity-error" : "text-severity-warn",
-									caption: Option.getOrUndefined(
-										Option.map(
-											Option.fromUndefinedOr(evidence.sample_count),
-											(n) => `${formatNumber(n)} samples`,
-										),
+									truncate: true,
+								})
+									.attr("title", evidence.target)
+									.children(evidence.target),
+								evidence.sample_count !== undefined &&
+									Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
+										`${formatNumber(evidence.sample_count)} requests scored`,
 									),
-								}),
-							evidence.target !== undefined &&
-								VStack(h, { gap: "1", className: "min-w-0" }).children(
-									Eyebrow(h, { as: "span" }, ["Top impacted route"]),
-									Typography(h, {
-										size: "sm",
-										weight: "medium",
-										mono: true,
-										truncate: true,
-									})
-										.attr("title", evidence.target)
-										.children(evidence.target),
-									evidence.sample_count !== undefined &&
-										Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
-											`${formatNumber(evidence.sample_count)} requests scored`,
-										),
-								),
-						),
-			),
-		)
+							),
+					),
+		),
+	)
 }
 
 const DecisionsList = <M>(
@@ -162,7 +158,11 @@ const DecisionsList = <M>(
 	BorderedBox(h, { overflow: "hidden" }).children(
 		Table(h, { ariaLabel: "Maple AI Alerts decisions for this incident" }).children(
 			TableHeader(h).children(
-				TableRow(h).children(TableHead(h, ["Time"]), TableHead(h, ["Decision"]), TableHead(h, ["Detail"])),
+				TableRow(h).children(
+					TableHead(h, ["Time"]),
+					TableHead(h, ["Decision"]),
+					TableHead(h, ["Detail"]),
+				),
 			),
 			TableBody(h).children(
 				Arr.map(decisions, (decision) => {
@@ -182,11 +182,18 @@ const DecisionsList = <M>(
 								),
 							),
 							TableCell(h).children(
-								Typography(h, { size: "xs", tone: reason ? "foreground" : "faint", as: "div" }).children(
-									reason || EMPTY_VALUE,
-								),
+								Typography(h, {
+									size: "xs",
+									tone: reason ? "foreground" : "faint",
+									as: "div",
+								}).children(reason || EMPTY_VALUE),
 								detail !== null &&
-									Typography(h, { size: "xs", tone: "muted", mono: true, as: "div" }).children(detail),
+									Typography(h, {
+										size: "xs",
+										tone: "muted",
+										mono: true,
+										as: "div",
+									}).children(detail),
 							),
 						)
 				}),
@@ -222,17 +229,19 @@ const Loaded = <M>(
 			Option.orElse(() => Arr.head(decisions)),
 		),
 	)
-	return h.div.class("space-y-4").children(
-		lead !== null
-			? LeadEvidence(h, lead)
-			: BorderedBox(h, { overflow: "hidden", className: "p-4" }).children(
-					Typography(h, { size: "sm", tone: "muted" }).children(
-						"No recent Maple AI Alerts decisions were recorded in this window.",
+	return h.div
+		.class("space-y-4")
+		.children(
+			lead !== null
+				? LeadEvidence(h, lead)
+				: BorderedBox(h, { overflow: "hidden", className: "p-4" }).children(
+						Typography(h, { size: "sm", tone: "muted" }).children(
+							"No recent Maple AI Alerts decisions were recorded in this window.",
+						),
 					),
-				),
-		decisions.length > 0 && DecisionsList(h, decisions, inputs.timeZone),
-		ActionBar(h, inputs.serviceName),
-	)
+			decisions.length > 0 && DecisionsList(h, decisions, inputs.timeZone),
+			ActionBar(h, inputs.serviceName),
+		)
 }
 
 /**

@@ -40,7 +40,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { DividedList } from "@maple/views/kit/Rule"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
-import { Skeleton } from "@maple/views/kit/Skeleton"
+import { Skeleton, SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { RowLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
@@ -262,6 +262,6 @@ export const uptimeTab = (h: H, model: Model, nowMs: number, pinnedNamespace: st
 
 export const loadingState = (h: H) =>
 	VStack(h, { gap: "4" }).children(
-		Skeleton(h, { className: "h-9 w-2/3" }),
-		Skeleton(h, { className: "h-64 w-full" }),
+		Skeleton(h, { className: "h-7 w-64" }),
+		SkeletonList(h, { rows: 6, rowClassName: "h-14" }),
 	)

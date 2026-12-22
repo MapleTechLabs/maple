@@ -28,10 +28,10 @@ import { FilterChips } from "./PodsFilters"
 import { TrackPodPeekClicks } from "./peek-clicks"
 
 const SCOPE_LABEL = new Map<PodScope, string>([
-	["saturated", "at or above 90% of a limit"],
-	["elevated", "at or above 60% of a limit"],
-	["unbounded", "running with no limits set"],
-	["ended", "no longer running"],
+	["saturated", "are at or above 90% of a limit"],
+	["elevated", "are at or above 60% of a limit"],
+	["unbounded", "are running with no limits set"],
+	["ended", "have ended"],
 ])
 
 /** The fleet band over the summary counts; nothing when they failed. */
@@ -156,7 +156,7 @@ const ListArea = (h: H, state: BodyState, page: PodsPage, isWaiting: boolean) =>
 						description:
 							scope === undefined
 								? "Try a different name, or clear the filters to see the whole fleet."
-								: `Nothing is ${SCOPE_LABEL.get(scope) ?? ""} in this window, which is good news.`,
+								: `No pods ${SCOPE_LABEL.get(scope) ?? "are in this scope"} in this window.`,
 						onClear: Msg.ClickedClearFilters(),
 						clearLabel: "Clear all filters",
 					})

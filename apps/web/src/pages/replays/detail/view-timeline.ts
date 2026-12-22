@@ -220,7 +220,7 @@ const spanRowItem = (h: H, view: TracesView, span: SpanRow) => {
 					h.span
 						.class(
 							cn(
-								"absolute top-1/2 h-2.5 -translate-y-1/2 rounded-sm transition-[filter] hover:brightness-110 active:brightness-110",
+								"absolute top-1/2 h-2.5 -translate-y-1/2 rounded-sm hover:brightness-110 active:brightness-110",
 								span.statusCode === "Error" ? "bg-severity-error" : "bg-primary/70",
 								range.outOfRange && "opacity-50",
 							),
@@ -332,7 +332,7 @@ const traceRow = (h: H, view: TracesView, summary: TraceSummary) => {
 									}),
 									Icon(h, "ExternalLinkIcon", {
 										className:
-											"size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/trace:opacity-100",
+											"size-3 shrink-0 text-muted-foreground opacity-0 group-hover/trace:opacity-100",
 									}),
 								),
 								Typography(h, {
@@ -398,6 +398,7 @@ const tracesTrack = (h: H, view: TracesView, traceIds: ReadonlyArray<string>) =>
 					failure,
 					variant: "inline",
 					title: "Couldn't load correlated traces",
+					onRetry: Message.ClickedRetryTraces(),
 					className: "px-3",
 				}),
 			],

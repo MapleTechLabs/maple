@@ -7,6 +7,7 @@ import { buildIncidentTimeline } from "@maple/web-data/alerts/incident-timeline"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { LockedControl } from "@maple/views/kit/LockedControl"
+import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -21,7 +22,7 @@ import { providerOf } from "../model/shared/providers"
 import { activeSilenceFor } from "../model/shared/silences"
 import { monitorHref } from "../../../kit/uptime/commands"
 import { sloHref } from "../model/shared/slo-commands"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
@@ -38,6 +39,7 @@ import {
 } from "./header"
 import type { IncidentDef, IncidentModel } from "./IncidentPage"
 import { IncidentMessage as Msg } from "./messages"
+import { IncidentRail } from "./rail"
 import { type PageState, stateOf } from "./state"
 
 type ViewH = Parameters<Parameters<typeof IncidentDef.view>[0]>[0]
@@ -83,7 +85,6 @@ const Respond = (h: H, canRespond: boolean, control: View.Content<Msg> | undefin
 const Body = (
 	h: ViewH,
 	model: IncidentModel,
-	state: PageState,
 	view: IncidentView,
 	grants: ReadonlyArray<Policy.Permission>,
 	hasSession: boolean,
@@ -113,9 +114,6 @@ const Body = (
 		sourceHref: Option.getOrNull(incident.signalType === "uptime" ? monitorLink : sloLink),
 		// No grants yet is no answer yet: an admin must not read that the log is not theirs.
 		canReadAuditLog: !hasSession ? null : Policy.can(grants, "audit_log:read"),
-		escalation: q.escalation,
-		ruleIncidents: view.ruleIncidents,
-		states: ruleStatesOf(state.states, incident.ruleId),
 		preview: groupPreviewOf(preview.preview, incident),
 		checks:
 			rule === null || checkSummary === null
@@ -164,7 +162,8 @@ const Body = (
 			incident.signalType !== "smart_alert" || h.props.context.hasSmartAlerts !== true
 				? null
 				: {
-						serviceName: incident.labels?.service ?? incident.groupLabel ?? incident.groupKey ?? null,
+						serviceName:
+							incident.labels?.service ?? incident.groupLabel ?? incident.groupKey ?? null,
 						decisions: q.smartAlertDecisions,
 						timeZone,
 					},
@@ -226,8 +225,21 @@ const Loaded = (h: ViewH, model: IncidentModel, state: PageState, view: Incident
 					onInvestigate: Msg.ClickedInvestigate(),
 				}),
 			),
+			rightPanel: IncidentRail(h, {
+				rule: view.rule,
+				incident: view.incident,
+				states: ruleStatesOf(state.states, view.incident.ruleId),
+				ruleIncidents: view.ruleIncidents,
+				window: view.range,
+				now,
+				escalation: h.queries.escalation,
+				timeZone,
+				hasSmartAlerts:
+					view.incident.signalType === "smart_alert" && h.props.context.hasSmartAlerts === true,
+			}),
+			rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 		},
-		[Body(h, model, state, view, grants, hasSession)],
+		[Body(h, model, view, grants, hasSession)],
 	)
 }
 
@@ -247,7 +259,7 @@ export const IncidentPageView = (h: ViewH, model: IncidentModel) => {
 					])
 				: state.incidents === null || model.nowMs === null
 					? DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [
-							Skeleton(h, { className: "h-[300px] w-full" }),
+							h.div.class("h-[300px]").children(ChartSkeleton(h, "area")),
 							Skeleton(h, { className: "h-40 w-full" }),
 						])
 					: DashboardPage(h, {}, [

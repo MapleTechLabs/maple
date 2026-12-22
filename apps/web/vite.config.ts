@@ -110,6 +110,41 @@ const earlyBoot = (): Plugin => {
 	}
 }
 
+/** The two latin faces the first frame reads, fetched with the scripts instead of after they draw. */
+const fontPreload = (): Plugin => {
+	let base = "/"
+	return {
+		name: "maple-font-preload",
+		configResolved: (config) => {
+			base = config.base
+		},
+		transformIndexHtml: {
+			order: "post",
+			handler(_html, context) {
+				// The dev server has no bundle, and serves the faces from disk.
+				if (context.bundle === undefined) return []
+				const files = Rec.values(context.bundle).map((output) => output.fileName)
+				return ["geist-latin-wght-normal-", "geist-mono-latin-wght-normal-"].map((face) => {
+					const file = files.find((name) => path.basename(name).startsWith(face))
+					if (file === undefined) return this.error(`No \`${face}\` font in the build`)
+					return {
+						tag: "link",
+						attrs: {
+							rel: "preload",
+							as: "font",
+							type: "font/woff2",
+							href: `${base}${file}`,
+							crossorigin: true,
+						},
+						// After the module preloads, so the fonts never delay the scripts.
+						injectTo: "head" as const,
+					}
+				})
+			},
+		},
+	}
+}
+
 export default defineConfig(({ mode }) => {
 	const env = loadEnv(mode, envDir, "")
 
@@ -143,6 +178,7 @@ export default defineConfig(({ mode }) => {
 			// `/version.json`, which open tabs poll to offer a reload after a deploy (shell/version.ts).
 			versionManifest(process.env.VITE_COMMIT_SHA?.trim() || ""),
 			earlyBoot(),
+			fontPreload(),
 			// Hidden maps with debug ids, moved out of the served client into `.maple/` for the
 			// deploy to upload (`alchemy.run.ts`). Build only.
 			mapleSourceMaps({ mapsDir: path.resolve(import.meta.dirname, "..", "..", WEB_SOURCE_MAPS_DIR) }),

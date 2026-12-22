@@ -7,6 +7,7 @@ import { CommandEmpty, CommandListbox, CommandOption } from "@maple/views/kit/Co
 import { Kbd } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { Popover, PopoverEvents, PopoverPortal, PopoverWithTrigger } from "@maple/views/kit/Popover"
+import { popupSurfaceStyles } from "@maple/views/kit/popup-surface.styles"
 import { ScrollArea } from "@maple/views/kit/ScrollArea"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -165,7 +166,7 @@ export const QuickPick = QuickPickDef.make({
 				h,
 				{
 					className:
-						"gap-2 rounded-md px-2 py-1.5 text-xs text-foreground data-disabled:opacity-64",
+						"min-h-8 gap-2 rounded-sm-inset px-2 py-1 text-xs text-foreground data-disabled:opacity-64 sm:min-h-7",
 				},
 				[
 					HStack(h, {
@@ -272,7 +273,8 @@ export const QuickPick = QuickPickDef.make({
 							bare: {
 								positionerClassName: "isolate z-55 outline-none",
 								popupClassName: cn(
-									"w-60 overflow-hidden rounded-xl border bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-popup outline-none",
+									popupSurfaceStyles,
+									"relative w-60 overflow-hidden rounded-lg before:rounded-lg-inset outline-none",
 									anchoredPopupMotion,
 								),
 							},

@@ -230,7 +230,7 @@ export const addEntries = <M>(h: Html.H<M>, v: ChainView, step: StepDraft): Read
 					Arr.map(v.destinations, (row) => ({ value: `destination:${row.id}`, label: row.name })),
 				)),
 		...(v.members === null
-			? [loadingEntry<M>(v.isMembersFailed ? "People could not be loaded" : "Loading people")]
+			? [loadingEntry<M>(v.isMembersFailed ? "Couldn't load people" : "Loading people")]
 			: group(
 					"People",
 					Arr.map(v.members, (member) => ({
@@ -240,7 +240,7 @@ export const addEntries = <M>(h: Html.H<M>, v: ChainView, step: StepDraft): Read
 					})),
 				)),
 		...(v.schedules === null
-			? [loadingEntry<M>(v.isSchedulesFailed ? "Schedules could not be loaded" : "Loading schedules")]
+			? [loadingEntry<M>(v.isSchedulesFailed ? "Couldn't load schedules" : "Loading schedules")]
 			: group(
 					"Whoever is on call on",
 					Arr.map(v.schedules, (schedule) => ({

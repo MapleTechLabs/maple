@@ -1,4 +1,5 @@
 /** `/dashboards/$id`: one board, its toolbar, its grid of tiles, groups, and the dialogs around it. */
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { SnapshotBanner } from "../kit/SnapshotBanner"
 import { containerKeyFor, type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import { Component, Subscription, type View } from "effect/ui"
@@ -145,6 +146,7 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = fa
 						ViewMessage.PickedWidgetAction({ widgetId: widget.id, value }),
 					NarrowedRange: () => ViewMessage.ClickedNarrowRange({ widgetId: widget.id }),
 					RequestedReloadPage: () => ViewMessage.ClickedReloadPage(),
+					RequestedReload: () => ViewMessage.ClickedReload(),
 					OpenedTrace: (exemplar) => ViewMessage.ClickedExemplar(exemplar),
 				}),
 		})
@@ -235,7 +237,7 @@ const versionsStateOf = (queries: Queries): VersionsState =>
 		onInitial: (): VersionsState => ({ _tag: "Loading" }),
 		onSuccess: ({ value }): VersionsState => ({ _tag: "Ready", versions: value.rows }),
 		onError: (failure): VersionsState => ({ _tag: "Failed", failure }),
-		onDefect: (): VersionsState => ({ _tag: "Loading" }),
+		onDefect: (defect): VersionsState => ({ _tag: "Failed", failure: toLoadFailure(defect) }),
 	})
 
 /** The history list's clock: never before the list was read, as the Foldkit view drew it. */
@@ -255,6 +257,8 @@ const Preview = (h: H, frame: Frame, version: VersionRow) => {
 			sections: (gridOf) => Sections(h, frame, document, gridOf, tile),
 		})
 	}
+	const snapshotFailed = (failure: LoadFailure) =>
+		ErrorState(h, { failure, title: "Couldn't load version snapshot" })
 	return h.div.children(
 		...PreviewBanner(h, {
 			version,
@@ -267,8 +271,8 @@ const Preview = (h: H, frame: Frame, version: VersionRow) => {
 		AsyncResult.matchWithError(queries.versionSnapshot, {
 			onInitial: () => ViewSkeleton(h),
 			onSuccess: ({ value }) => canvas(value),
-			onError: (failure) => ErrorState(h, { failure, title: "Couldn't load version snapshot" }),
-			onDefect: () => ViewSkeleton(h),
+			onError: snapshotFailed,
+			onDefect: (defect) => snapshotFailed(toLoadFailure(defect)),
 		}),
 	)
 }

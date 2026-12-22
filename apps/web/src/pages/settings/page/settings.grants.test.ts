@@ -7,7 +7,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Cause, Effect, Option, Schema, type Scope } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
-import { Navigate } from "../../../app-requests"
+import { CloseRailSheet, Navigate } from "../../../app-requests"
 import { ACME_ORG } from "../general/fixtures"
 import { GeneralTab } from "../general/GeneralTab"
 import { GeneralTabProps } from "../general/model"
@@ -127,12 +127,15 @@ describe("/settings grants", () => {
 					expect(s.pending[0]?.command.args).toEqual({ url: "/settings?range=7d", isReplace: true })
 					s.resolve(Navigate, Component.noop)
 					expect(s.model.deniedTab).toBe("audit-log")
-					s.send(SettingsPageMessage.ClickedTab({ tab: "keys" })).expectExact(Navigate)
+					s.send(SettingsPageMessage.ClickedTab({ tab: "keys" })).expectExact(
+						Navigate,
+						CloseRailSheet,
+					)
 					expect(s.pending[0]?.command.args).toEqual({
 						url: "/settings/keys?range=7d",
 						isReplace: false,
 					})
-					s.resolve(Navigate, Component.noop)
+					s.resolve(Navigate, Component.noop).resolve(CloseRailSheet, Component.noop)
 					expect(s.model.deniedTab).toBeNull()
 				}),
 			),

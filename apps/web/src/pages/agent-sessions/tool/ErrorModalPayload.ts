@@ -31,7 +31,7 @@ const payloadHead = (
 ) =>
 	HStack(h, { gap: "2", align: "center", className: "font-mono leading-3.5" }).children(
 		Eyebrow(h, { variant: "mono" }, [options.label]),
-		Typography(h, { size: "2xs", tone: "faint", truncate: true }).children(
+		Typography(h, { size: "2xs", tone: "subtle", truncate: true }).children(
 			options.attribute,
 			options.bytes > 0 ? [` · ${formatBytes(options.bytes)}`] : [],
 		),

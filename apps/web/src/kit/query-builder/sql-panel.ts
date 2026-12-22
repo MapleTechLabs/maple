@@ -9,7 +9,7 @@ type RawSqlMacro = (typeof RAW_SQL_MACROS)[number]
 export type SqlMacroHint = readonly [token: string, description: string]
 
 const MACRO_HINT = {
-	$__orgFilter: ["$__orgFilter", "Required: expands to OrgId = '<your org>'"],
+	$__orgFilter: ["$__orgFilter", "Required: expands to OrgId = '<your organization>'"],
 	$__timeFilter: ["$__timeFilter(Column)", "Required: Column >= <start> AND Column <= <end>"],
 	$__timeGroup: ["$__timeGroup(Column)", "Column floored to the start of its bucket: select it AS bucket"],
 	$__startTime: ["$__startTime", "Range start as toDateTime('...')"],

@@ -8,7 +8,6 @@ import { platformSource } from "../../../root/shell/source-link"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { DetailTitle } from "../../../kit/DetailHeader"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadGcpFleet,
@@ -165,14 +164,9 @@ export const GcpListPageNoDeps = GcpListDef.make({
 				h,
 				{
 					gap: "lg",
-					titleContent: DetailTitle(h, {
-						title: [TITLE],
-						description:
-							page.header.description === undefined || page.header.description === ""
-								? undefined
-								: [page.header.description],
-						trailing: page.header.trailing,
-					}),
+					title: TITLE,
+					titleAdornment: page.header.trailing,
+					description: page.header.description,
 					tabs: page.tabs,
 					actions: FrameControls(h, {
 						id: "gcp-time-range",

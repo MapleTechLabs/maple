@@ -92,7 +92,7 @@ export const NothingStarred = (h: H) =>
 			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "StarIcon", { size: 16 })),
 			EmptyTitle(h).children("Nothing starred on this device"),
 			EmptyDescription(h).children(
-				"Favorites are stored in this browser, not shared with your org. Star a dashboard to pin it to the top of the list.",
+				"Favorites are stored in this browser, not shared with your organization. Star a dashboard to pin it to the top of the list.",
 			),
 		),
 		Button(h, { variant: "outline", size: "sm" }, ["Show all dashboards"]).on(
@@ -104,7 +104,7 @@ export const NothingStarred = (h: H) =>
 /** The filter readout under the toolbar: how many rows the search or tags kept. */
 export const MatchLine = (h: H, matched: number, total: number) =>
 	HStack(h, { gap: "2", align: "center", className: "border-y border-border py-2 text-2xs" }).children(
-		Typography(h, { tone: "foreground", mono: true }).children(String(matched)),
+		Typography(h, { tone: "foreground", numeric: true }).children(String(matched)),
 		Typography(h, { tone: "muted" }).children("of ", String(total), " match name, description or tag"),
 	)
 
@@ -119,7 +119,7 @@ export const DeleteDialog = (
 		onClose: ListMessage.RequestedCloseDeleteDialog(),
 		title: ["Delete “", displayName(options.pending?.name), "”?"],
 		description:
-			"This dashboard belongs to the whole org: deleting it removes it for everyone, not just you. This cannot be undone. Export the JSON first if you might want it back.",
+			"This dashboard belongs to the whole organization: deleting it removes it for everyone, not just you. This cannot be undone. Export the JSON first if you might want it back.",
 		confirmLabel: "Delete for everyone",
 		isPending: options.isDeleting,
 		onConfirm: ListMessage.ClickedConfirmDelete(),

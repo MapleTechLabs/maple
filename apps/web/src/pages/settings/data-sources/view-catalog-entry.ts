@@ -175,7 +175,7 @@ export const entryEditor = (h: H, ctx: DsCtx, entry: V2CatalogEntry, draft: Entr
 			? [
 					Alert(h, { variant: "crit", role: "status" }).children(
 						Icon(h, "CircleWarningIcon"),
-						AlertTitle(h).children("Could not save the notes"),
+						AlertTitle(h).children("Couldn't save the notes"),
 						AlertDescription(h).children(ctx.model.entryError.message),
 					),
 				]

@@ -23,7 +23,7 @@ const toggle = (name: string) => HtmlLocator.role("switch", { name })
 const checkbox = (name: string) => HtmlLocator.role("checkbox", { name })
 const reread = RetryStatuses.make({ names: ["cloudflare"] })
 const refused = toLoadFailure(
-	new IntegrationsForbiddenError({ message: "Only org admins can manage integrations" }),
+	new IntegrationsForbiddenError({ message: "Only organization admins can manage integrations" }),
 )
 
 const argsOf = (s: Readonly<{ pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }>) =>
@@ -115,7 +115,7 @@ it("Cloudflare Manage zones", async () => {
 				// A refused save keeps the draft open, says why and re-reads the status.
 				s.fail(SaveCloudflareZones, refused).expectExact(reread)
 				s.resolve(RetryStatuses, Component.noop)
-				s.expect(text("Only org admins can manage integrations")).toExist()
+				s.expect(text("Only organization admins can manage integrations")).toExist()
 				s.expect(checkbox("acme.com")).toHaveAttribute("aria-checked", "false")
 			}),
 		),
@@ -156,7 +156,7 @@ describe("Cloudflare feature switches", () => {
 					s.fail(SaveCloudflareFeatures, refused).expectExact(reread)
 					s.resolve(RetryStatuses, Component.noop)
 					s.expect(toggle("DNS queries")).toHaveAttribute("aria-checked", "true")
-					s.expect(text("Only org admins can manage integrations")).toExist()
+					s.expect(text("Only organization admins can manage integrations")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

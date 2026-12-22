@@ -116,7 +116,7 @@ it("SLO form", async () => {
 				s.expect(HtmlLocator.role("heading", { name: "Edit SLO" })).toExist()
 				s.expect(HtmlLocator.role("textbox", { name: "Name" })).toHaveValue("Search latency")
 				s.expect(button("Latency")).toHaveAttribute("aria-pressed", "true")
-				s.expect(button("500 ms")).toHaveAttribute("aria-pressed", "true")
+				s.expect(button("500ms")).toHaveAttribute("aria-pressed", "true")
 				// 99.7 is off the presets, so it reads as a custom target.
 				s.expect(CUSTOM_TARGET).toHaveValue("99.7")
 				s.expect(button("28 days")).toHaveAttribute("aria-pressed", "true")

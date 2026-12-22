@@ -121,7 +121,7 @@ describe("status page editor grants", () => {
 					s.expect(role("button", { name: "Get break-glass token" }))[
 						canBreakGlass ? "toExist" : "toBeAbsent"
 					]()
-					s.expect(text("Ask an org admin to issue one."))[
+					s.expect(text("Ask an organization admin to issue one."))[
 						canBreakGlass ? "toBeAbsent" : "toExist"
 					]()
 				}),

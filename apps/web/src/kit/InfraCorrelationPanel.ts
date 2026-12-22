@@ -1,7 +1,7 @@
 import { Command, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { INFRA_CHART_TOKENS, normalizeHostSeriesRows } from "@maple/views/charts/infra-metric-series"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { ChartError, ChartLoading, ChartPlotArea } from "@maple/views/kit/ChartState"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import {
@@ -21,7 +21,7 @@ import { getActiveInfraCorrelations, type InfraCorrelation } from "./infra-corre
 import { chartIdOf, requestsOf } from "./infra-correlation/update"
 import type { SeriesData } from "./series"
 import { ReadCorrelationSeries, ResolveCorrelationWindow } from "../queries/infra-correlation"
-import { HostSeriesSummary, K8sChart } from "./InfraCharts"
+import { chartFailureTitle, HostSeriesSummary, K8sChart } from "./InfraCharts"
 import { InfraCorrelationEmpty, InfraCorrelationSection } from "./InfraCorrelation"
 
 // The infra correlation panel (Effect UI), as `page/kit/infra-correlation`: the pod, node,
@@ -75,8 +75,9 @@ export const HostCorrelationChart = <M>(
 	ChartPlotArea(h, INFRA_METRIC_CHART_HEIGHT).children(
 		AsyncResult.matchWithError(series, {
 			onInitial: () => ChartLoading(h, { variant: "area" }),
-			onDefect: () => ChartLoading(h, { variant: "area" }),
-			onError: (failure) => ChartError(h).children(failure.message),
+			onDefect: (defect) =>
+				ChartError(h, { failure: toLoadFailure(defect), title: chartFailureTitle(props.label) }),
+			onError: (failure) => ChartError(h, { failure, title: chartFailureTitle(props.label) }),
 			onSuccess: ({ value, waiting }) =>
 				props.theme === null || props.runtime._tag === "Loading"
 					? ChartLoading(h, { variant: "area" })

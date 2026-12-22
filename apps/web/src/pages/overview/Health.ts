@@ -117,11 +117,22 @@ export type HealthListInputs<M> = Readonly<{
 	/** `attention` keeps the worst-first order; the others rank by one measure. */
 	sort: string
 	rows: number
+	onRetry: M
 }>
 
 export const HealthList = <M>(
 	h: Html.H<M>,
-	{ inputs, slice, nowMs, emptyState, isNeverReceived, trend, sort, rows: limit }: HealthListInputs<M>,
+	{
+		inputs,
+		slice,
+		nowMs,
+		emptyState,
+		isNeverReceived,
+		trend,
+		sort,
+		rows: limit,
+		onRetry,
+	}: HealthListInputs<M>,
 ) => {
 	const data = healthData(inputs)
 	const gap = healthGapOf(inputs)
@@ -136,7 +147,7 @@ export const HealthList = <M>(
 					isNeverReceived
 						? emptyState
 						: SkeletonList(h, { rows: 4, rowClassName: "h-6", gap: "2" }),
-				onFailure: (failure) => ErrorState(h, { failure }),
+				onFailure: (failure) => ErrorState(h, { failure, title: "Couldn't load services", onRetry }),
 				onData: ([snapshot, anomalies, alerts]) => {
 					const rows = enrichServices(
 						snapshot,

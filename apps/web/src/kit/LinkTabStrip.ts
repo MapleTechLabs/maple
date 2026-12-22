@@ -85,7 +85,7 @@ export const LinkTabStrip = <M>(
 		.attrs({
 			"aria-label": label,
 			class: cn(
-				"flex items-center gap-6 overflow-x-auto overflow-y-hidden",
+				"flex items-center gap-6 scroll-fade-x overflow-x-auto overflow-y-hidden",
 				"px-0",
 				"gap-0 border-b border-border",
 				options.className,
@@ -114,7 +114,7 @@ export const UnderlineTabNav = <M>(h: Html.H<M>, label: string, tabs: ReadonlyAr
 		.attrs({
 			"aria-label": label,
 			class: cn(
-				"flex items-center gap-6 overflow-x-auto overflow-y-hidden",
+				"flex items-center gap-6 scroll-fade-x overflow-x-auto overflow-y-hidden",
 				"border-b",
 				"-mx-4 -mb-4 px-4",
 			),
@@ -140,5 +140,5 @@ export const UnderlineTabStrip = <M>(h: Html.H<M>, label: string) =>
 	h.div.attrs({
 		role: "tablist",
 		"aria-label": label,
-		class: "flex items-center gap-6 overflow-x-auto overflow-y-hidden border-b -mx-4 -mb-4 px-4",
+		class: "flex items-center gap-6 scroll-fade-x overflow-x-auto overflow-y-hidden border-b -mx-4 -mb-4 px-4",
 	})

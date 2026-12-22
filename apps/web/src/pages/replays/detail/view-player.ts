@@ -292,7 +292,7 @@ const playOverlay = (h: H, stage: Stage) =>
 			h.span
 				.class(
 					cn(
-						"grid size-16 place-items-center rounded-full bg-media-scrim text-on-fill backdrop-blur-sm transition-opacity duration-200",
+						"grid size-16 place-items-center rounded-full bg-media-scrim text-on-fill backdrop-blur-sm",
 						stage.playback._tag === "Playing"
 							? "opacity-0 group-hover:opacity-70"
 							: "opacity-100",

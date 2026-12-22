@@ -12,7 +12,7 @@ import { ruleRow } from "../../../kit/alert-test-rows"
 import { sentenceCardHeadingId } from "../../../kit/SentenceCard"
 import { timedPreview } from "./fixture-wire"
 
-import { ReloadPage } from "./messages"
+import { RefreshEditorChains, ReloadPage } from "./messages"
 
 import { button, EDITING, edited, focused, given, run, TEMPLATED, text } from "./scene"
 
@@ -70,6 +70,19 @@ it("alert rule editor", async () => {
 				s.click(button("Try again"))
 				s.expectExact(ReloadPage)
 				s.resolve(ReloadPage, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// escalation chains that failed to load are read again in place
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ ...TEMPLATED, chains: null })
+				s.expect(text("Couldn't load escalation chains.")).toExist()
+				s.click(button("Try again"))
+				s.expectExact(RefreshEditorChains)
+				s.resolve(RefreshEditorChains, Component.noop)
 			}),
 		),
 	).resolves.toBeUndefined()

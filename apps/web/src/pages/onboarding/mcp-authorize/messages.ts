@@ -95,7 +95,7 @@ export class DecideMcpAuthorization extends Command.Service<DecideMcpAuthorizati
 					Effect.catch((error) =>
 						Effect.succeed(
 							McpAuthorizeMessage.FailedDecideMcpAuthorization({
-								message: endpointMessage(error, `Unable to ${action} MCP access.`),
+								message: endpointMessage(error, `Couldn't ${action} MCP access.`),
 							}),
 						),
 					),

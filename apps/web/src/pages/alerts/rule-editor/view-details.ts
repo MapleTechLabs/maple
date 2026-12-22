@@ -28,7 +28,7 @@ const TagInput = (h: H, v: EditorView) => {
 		gap: "1.5",
 		className: cn(
 			"min-h-8.5 w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm",
-			"ring-ring/24 transition-shadow focus-within:border-ring focus-within:ring-[3px] dark:bg-input/32",
+			"ring-ring/24 focus-within:border-ring focus-within:ring-[3px] dark:bg-input/32",
 		),
 	}).children(
 		...Arr.map(form.tags, (tag) =>

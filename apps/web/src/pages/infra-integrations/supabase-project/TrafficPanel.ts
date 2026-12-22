@@ -96,6 +96,7 @@ const Bars = <M>(h: Html.H<M>, traffic: SupabaseApiTrafficResponse, options: Tra
 					model: options.chart,
 					onMessage: options.onChart,
 					chartId: "supabase-traffic",
+					ariaLabel: "API requests",
 					data: trafficRows(traffic.buckets),
 					theme: options.theme,
 					timeZone: options.timeZone,

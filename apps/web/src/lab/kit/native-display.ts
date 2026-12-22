@@ -240,8 +240,8 @@ const TypeAndStacks = (h: H) => [
 	),
 	HStack(h, { gap: "2", wrap: true }).children(
 		Typography(h, { size: "xs", tone: "muted" }).children("Row"),
-		Typography(h, { size: "xs", tone: "soft" }).children("gap 2"),
-		Typography(h, { size: "xs", tone: "faint" }).children("wraps"),
+		Typography(h, { size: "xs", tone: "faint" }).children("·"),
+		Typography(h, { size: "xs", tone: "soft" }).children("gap 2, wraps"),
 	),
 	HStack(h, { gap: "3", justify: "between", className: "max-w-md" }).children(
 		Typography(h, { size: "sm", truncate: true }).children(

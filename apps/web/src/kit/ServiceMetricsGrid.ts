@@ -377,7 +377,7 @@ const GroupParts = <M>(h: Html.H<M>, input: GroupInput) => {
 		).children(
 			h.div.class(
 				cn(
-					"h-full w-0 border-l border-dashed transition-opacity duration-100",
+					"h-full w-0 border-l border-dashed",
 					tone === undefined ? "border-muted-foreground opacity-40" : DASH_TONE[tone],
 					hasCard && "group-hover/dash:opacity-100 group-data-[popup-open]/dash:opacity-100",
 				),

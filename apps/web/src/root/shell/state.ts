@@ -52,25 +52,23 @@ export const Integrations = Schema.Struct({
 	aws: IntegrationFlag,
 })
 
-/** The page rail held open as a sheet below `lg`. */
+/** The page rail held open as a sheet below `xl`. */
 export const OpenRail = Schema.NullOr(Schema.Literals(["filters", "right"]))
 export type OpenRail = typeof OpenRail.Type
 
-/** The page's filter rail and right rail as sheets below `lg`: their dialog ids. */
+/** The page's filter rail and right rail as sheets below `xl`: their dialog ids. */
 export const FILTER_SHEET_ID = "page-filter-sheet"
 export const RIGHT_SHEET_ID = "page-right-sheet"
 
 export const ShellState = Schema.Struct({
 	/** Desktop rail expanded (`SidebarProvider` `open`). */
 	isSidebarOpen: Schema.Boolean,
-	/** The last toggle came from ⌘B: keyboard toggles snap instead of animating the width. */
-	isSidebarToggleInstant: Schema.Boolean,
 	isMobileNavOpen: Schema.Boolean,
 	/** Below `md` the sidebar is a sheet. */
 	isMobile: Schema.Boolean,
 	/** The sidebar's own reads (infra presence, on call, pinned dashboards) were sent for this org. */
 	hasRequestedSidebarData: Schema.Boolean,
-	/** Below `lg` the page rails are sheets. */
+	/** Below `xl` the page rails are sheets. */
 	isFilterCollapsed: Schema.Boolean,
 	isBelowSm: Schema.Boolean,
 	openRail: OpenRail,
@@ -114,7 +112,6 @@ export type ShellState = typeof ShellState.Type
 
 export const initShell = (flags: ShellFlags): ShellState => ({
 	isSidebarOpen: flags.isSidebarOpen ?? true,
-	isSidebarToggleInstant: false,
 	isMobileNavOpen: false,
 	isMobile: flags.isMobile,
 	hasRequestedSidebarData: false,

@@ -212,7 +212,7 @@ const WorkloadList = <M>(
 							description:
 								q !== ""
 									? `Nothing named "${searchText}" in this scope.`
-									: "Nothing in this scope right now, which is good news.",
+									: "No workloads are in this scope in this window.",
 							onClear: inputs.onClearSearch,
 							clearLabel: q !== "" ? "Clear search" : "Show all workloads",
 						})

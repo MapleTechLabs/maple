@@ -11,7 +11,7 @@ import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Textarea } from "@maple/views/kit/Textarea"
-import { TextLink } from "@maple/views/kit/TextLink"
+import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { triggerId } from "@maple/views/kit/overlay/popup-state.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -93,9 +93,10 @@ const ChainPicker = (
 			...(v.isChainsFailed
 				? [
 						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-							chainId === null
-								? "Couldn't load escalation chains; reload the page to pick one"
-								: "Couldn't load escalation chains; reload the page to change this one",
+							"Couldn't load escalation chains. ",
+							TextLinkButton(h, { size: "xs" })
+								.on("click", Msg.ClickedRetryChains())
+								.children("Try again"),
 						),
 					]
 				: []),

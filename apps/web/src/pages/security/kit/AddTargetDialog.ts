@@ -294,7 +294,7 @@ const ModelsField = (h: H, model: AddTargetModel, settings: SecurityAuditSetting
 		HStack(h, { gap: "3", align: "baseline", justify: "between" }).children(
 			Typography(h, { size: "sm", weight: "medium" }).children("Models"),
 			...(isOrgDefault
-				? [Typography(h, { size: "xs", tone: "muted" }).children("Using the org's defaults")]
+				? [Typography(h, { size: "xs", tone: "muted" }).children("Using the organization's defaults")]
 				: []),
 		),
 		Grid(h, { cols: 2, gap: "2" }).children(
@@ -324,7 +324,7 @@ const ModelsField = (h: H, model: AddTargetModel, settings: SecurityAuditSetting
 			? []
 			: [
 					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						`${formatUsd(Num.ReducerMax.combine(0, Num.subtract(settings.monthlySpendLimitUsd, settings.spentUsd)))} left of the org's ${formatUsd(settings.monthlySpendLimitUsd)} monthly limit. A run that reaches it stops and lists what it did not cover.`,
+						`${formatUsd(Num.ReducerMax.combine(0, Num.subtract(settings.monthlySpendLimitUsd, settings.spentUsd)))} left of the organization's ${formatUsd(settings.monthlySpendLimitUsd)} monthly limit. A run that reaches it stops and lists what it did not cover.`,
 					),
 				]),
 	)
@@ -351,11 +351,15 @@ const NotConnected = (h: H) =>
 		Icon(h, "GithubIcon"),
 		AlertTitle(h).children("Connect GitHub first"),
 		AlertDescription(h).children(
-			"Audits read code through the Maple GitHub App. Connect it and pick the repositories it may read.",
-			LinkButton(
-				h,
-				{ size: "sm", variant: "outline", href: hrefOf(AppRoute.Integrations({ search: {} })) },
-				["Open integrations"],
+			h.p.children(
+				"Audits read code through the Maple GitHub App. Connect it and pick the repositories it may read.",
+			),
+			h.div.children(
+				LinkButton(
+					h,
+					{ size: "sm", variant: "outline", href: hrefOf(AppRoute.Integrations({ search: {} })) },
+					["Open integrations"],
+				),
 			),
 		),
 	)

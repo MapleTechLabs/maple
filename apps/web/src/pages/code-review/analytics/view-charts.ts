@@ -52,6 +52,11 @@ const PanelSelect = (
 
 type Rows = ReadonlyArray<Readonly<Record<string, string | number>>>
 
+const CHART_TITLES = {
+	volume: "Pull requests reviewed",
+	issues: "Issues caught",
+} as const satisfies Record<ChartName, string>
+
 /** What both charts draw with: the theme, the clock and the zone. */
 export type ChartEnv = Readonly<{ theme: ThemeColors; nowMs: number; timeZone: string }>
 
@@ -60,6 +65,7 @@ const Bars = (h: H, chart: ChartName, state: Chart.Model, data: Rows, env: Chart
 		model: state,
 		onMessage: (message) => Msg.GotChartMessage({ chart, message }),
 		chartId: `code-review-${chart}`,
+		ariaLabel: CHART_TITLES[chart],
 		data,
 		theme: env.theme,
 		nowMs: env.nowMs,
@@ -98,7 +104,7 @@ export const VolumeCard = (
 	return AnalyticsPanel(
 		h,
 		{
-			title: "Pull requests reviewed",
+			title: CHART_TITLES.volume,
 			control: PanelSelect(
 				h,
 				`${FRAME_ID}-volume`,
@@ -169,7 +175,7 @@ export const IssuesCard = (
 	return AnalyticsPanel(
 		h,
 		{
-			title: "Issues caught",
+			title: CHART_TITLES.issues,
 			control: PanelSelect(
 				h,
 				`${FRAME_ID}-severity`,

@@ -245,7 +245,11 @@ const filterBar = (h: H, model: RailView, events: ReadonlyArray<EventRow>) => {
 								[Icon(h, "CircleInfoIcon", { size: 14 })],
 							),
 						),
-						PopoverPortal(h, popover, { hasTitle: true, className: "w-52 p-3" }).children(
+						PopoverPortal(h, popover, {
+							hasTitle: true,
+							padding: "sm",
+							className: "w-52",
+						}).children(
 							VStack(h, { gap: "2" }).children(
 								PopoverTitle(h, popover.id, "text-xs").children("Event icons"),
 								VStack(h, { gap: "1.5" }).children(
@@ -445,7 +449,12 @@ const eventsTab = (h: H, model: RailView) =>
 	AsyncData.matchData(model.transcript.data, {
 		onEmpty: () => Skeleton(h, { className: "m-3 min-h-0 flex-1 rounded-md" }),
 		onFailure: (failure) =>
-			ErrorState(h, { failure, title: "Couldn't load session events", className: "flex-1 border-0" }),
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load session events",
+				onRetry: Message.ClickedRetryDetail(),
+				className: "flex-1 border-0",
+			}),
 		onData: (events) => {
 			const filter = model.eventFilter
 			const rows = filter === "all" ? events : Arr.filter(events, (ev) => ev.type === filter)
@@ -566,6 +575,7 @@ const tracesTab = (h: H, model: RailView, traceIds: ReadonlyArray<string>) =>
 						failure,
 						variant: "inline",
 						title: "Couldn't load correlated traces",
+						onRetry: Message.ClickedRetryTraces(),
 						className: "px-4",
 					}),
 				onData: (summaries) =>

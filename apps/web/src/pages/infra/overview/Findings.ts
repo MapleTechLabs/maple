@@ -35,7 +35,7 @@ export const SectionCaption = <M>(h: Html.H<M>, text: string) =>
 const STALE_DOT = "border-[1.5px] border-muted-foreground bg-transparent"
 
 export const ROW_CLASS =
-	"group flex items-center gap-4 px-4 py-3 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none"
+	"group flex items-center gap-4 px-4 py-3 hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 
 const FINDINGS_LIST_CLASS = "overflow-hidden rounded-md border"
 const FINDINGS_ROW_CLASS = "-mt-px border-t"

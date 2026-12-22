@@ -6,7 +6,7 @@ import { errorRateClass } from "@maple/ui/lib/error-rate"
 import { EMPTY_VALUE, formatBytes, formatErrorRate, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { FilterChip } from "@maple/views/kit/FilterChip"
@@ -208,7 +208,7 @@ export const BreakdownPanel = <M>(h: H<M>, options: BreakdownPanelOptions<M>) =>
 			Skeleton(h, { className: "mx-4 mb-3 h-40" }),
 		],
 		onError: failure,
-		onDefect: () => [Skeleton(h, { className: "mx-4 mb-3 h-40" })],
+		onDefect: (defect) => failure(toLoadFailure(defect)),
 		onSuccess: ({ value, waiting }) =>
 			BreakdownTable(h, dimension, value, { isWaiting: waiting, picked, onRow: options.onRow }),
 	})

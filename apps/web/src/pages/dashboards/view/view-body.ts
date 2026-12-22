@@ -34,15 +34,13 @@ import { PageDocsLink } from "../../../kit/SignalEmptyState"
 
 /** The ghost tiles: four stats, two charts, one wide chart. */
 export const ViewSkeleton = <M>(h: Html.H<M>) => {
-	const ghost = (index: number, className: string, variant: ChartSkeletonVariant) =>
-		Card(h, `overflow-hidden animate-tile-in motion-reduce:animate-none ${className}`)
-			.attr("style", `animation-delay: ${Num.multiply(index, 40)}ms`)
-			.children(
-				HStack(h, { align: "center", className: "px-3 pt-2.5 pb-1.5" }).children(
-					Skeleton(h, { className: "h-3 w-24" }),
-				),
-				h.div.class("min-h-0 flex-1 px-3 pb-2.5").children(ChartSkeleton(h, variant)),
-			)
+	const ghost = (className: string, variant: ChartSkeletonVariant) =>
+		Card(h, `overflow-hidden ${className}`).children(
+			HStack(h, { align: "center", className: "px-3 pt-2.5 pb-1.5" }).children(
+				Skeleton(h, { className: "h-3 w-24" }),
+			),
+			h.div.class("min-h-0 flex-1 px-3 pb-2.5").children(ChartSkeleton(h, variant)),
+		)
 	return h.div.attrs({ role: "status", "aria-label": "Loading dashboard" }).children(
 		h.span.class("sr-only").children("Loading dashboard"),
 		VStack(h, { gap: "3" })
@@ -50,12 +48,9 @@ export const ViewSkeleton = <M>(h: Html.H<M>) => {
 			.children(
 				h.div
 					.class("grid grid-cols-2 gap-3 lg:grid-cols-4")
-					.children(...Arr.map([0, 1, 2, 3], (index) => ghost(index, "h-28", "stat"))),
-				Grid(h, { cols: 1, lg: 2, gap: "3" }).children(
-					ghost(4, "h-64", "area"),
-					ghost(5, "h-64", "bar"),
-				),
-				ghost(6, "h-64", "line"),
+					.children(...Arr.makeBy(4, () => ghost("h-28", "stat"))),
+				Grid(h, { cols: 1, lg: 2, gap: "3" }).children(ghost("h-64", "area"), ghost("h-64", "bar")),
+				ghost("h-64", "line"),
 			),
 	)
 }
@@ -129,7 +124,7 @@ export const BlankDashboard = <M>(
 			Typography(h, { size: "2xs", tone: "muted", mono: true, as: "p" }).children(
 				options.isReadOnly || !options.canEdit
 					? "Read-only. You can't add widgets to this dashboard."
-					: "Templates create a new dashboard from this org's data.",
+					: "Templates create a new dashboard from this organization's data.",
 			),
 		),
 	)

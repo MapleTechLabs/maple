@@ -21,7 +21,7 @@ import type { HostSummary } from "../../../queries/infra"
 export type HostHeaderParts<M> = Readonly<{
 	title: View.Content<M>
 	actions: View.Children<M, never>
-	body: View.Input<M>
+	body: View.Content<M>
 }>
 
 export const HostDetailHeaderLoading = <M>(h: Html.H<M>): HostHeaderParts<M> => ({
@@ -56,7 +56,7 @@ const NoData = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): HostHeaderParts<M> =>
 			className: "flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-left",
 		}).children(
 			Typography(h, { size: "sm", tone: "muted", className: "min-w-0 flex-1" }).children(
-				"This host sent no metrics in this window. It may have stopped reporting earlier — try a wider range or follow the checks below.",
+				"This host sent no metrics in this window. It may have stopped reporting earlier. Try a wider range, or follow the checks below.",
 			),
 			HStack(h, { gap: "2", wrap: true, className: "shrink-0" }).children(
 				...Arr.filter(
@@ -125,26 +125,23 @@ export const HostDetailHeader = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): Host
 	return {
 		title: hero.title,
 		actions: [],
-		body: h.div.class("space-y-6").children(
-			hero.body,
-			StatRail(h).children(
-				percentItem("CPU", summary.cpuPct, formatBusyCores(summary.cpuPct, summary.cpuCores)),
-				percentItem(
-					"Memory",
-					summary.memoryPct,
-					formatBytesUsedOfTotal(summary.memoryUsedBytes, summary.memoryTotalBytes),
-				),
-				percentItem(
-					"Disk",
-					summary.diskPct,
-					formatBytesUsedOfTotal(summary.diskUsedBytes, summary.diskTotalBytes),
-				),
-				StatRailItem(h, {
-					eyebrow: "Load 15m",
-					value: formatLoad(summary.load15),
-					compact: true,
-				}),
+		body: StatRail(h).children(
+			percentItem("CPU", summary.cpuPct, formatBusyCores(summary.cpuPct, summary.cpuCores)),
+			percentItem(
+				"Memory",
+				summary.memoryPct,
+				formatBytesUsedOfTotal(summary.memoryUsedBytes, summary.memoryTotalBytes),
 			),
+			percentItem(
+				"Disk",
+				summary.diskPct,
+				formatBytesUsedOfTotal(summary.diskUsedBytes, summary.diskTotalBytes),
+			),
+			StatRailItem(h, {
+				eyebrow: "Load 15m",
+				value: formatLoad(summary.load15),
+				compact: true,
+			}),
 		),
 	}
 }

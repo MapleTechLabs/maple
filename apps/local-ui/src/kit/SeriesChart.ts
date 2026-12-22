@@ -15,6 +15,8 @@ import { Option } from "effect"
 export const SERIES_CHART_TOKENS = AREA_CHART_TOKENS
 
 export type SeriesChartOptions<M> = Readonly<{
+	/** What the chart shows, its name for a screen reader. */
+	ariaLabel: string
 	chartId: string
 	points: ReadonlyArray<SeriesPoint> | undefined
 	window: ChartWindow
@@ -52,6 +54,7 @@ export const SeriesChart = <M>(h: Html.H<M>, options: SeriesChartOptions<M>) => 
 			model: options.chart,
 			onMessage: options.onChartMessage,
 			chartId: options.chartId,
+			ariaLabel: options.ariaLabel,
 			data: rows,
 			theme: options.theme,
 			unit: options.unit,

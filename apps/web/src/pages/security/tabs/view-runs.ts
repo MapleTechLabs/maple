@@ -196,7 +196,7 @@ const RunRow = (h: H, view: TabsView, run: SecurityAuditRun, targets: ReadonlyAr
 				h,
 				cn(typographyClass({ numeric: true, className: "text-right" }), WIDE_COLUMN),
 			).children(formatUsd(runTotalUsd(run))),
-			TableCell(h, cn("text-right font-mono text-xs text-muted-foreground", WIDE_COLUMN)).children(
+			TableCell(h, cn("text-right text-xs tabular-nums text-muted-foreground", WIDE_COLUMN)).children(
 				VStack(h, { align: "end", as: "span" }).children(
 					ListRelativeTime(h, {
 						value: run.startedAt,

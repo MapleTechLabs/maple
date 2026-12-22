@@ -185,7 +185,9 @@ const loadedView = (h: H, model: Model, totals: TotalsResult, timeZone: string, 
 	})
 	const sessions = AsyncData.getOrElse(model.sessions.data, () => ({ data: [] })).data
 	return VStack(h).children(
-		isRoute ? [] : [h.div.class("px-6 pt-5 pb-4").children(toolTitle(h, model, totals, timeZone))],
+		isRoute
+			? []
+			: [h.div.class("px-(--page-gutter) pt-5 pb-4").children(toolTitle(h, model, totals, timeZone))],
 		toolbar(h, model, isWaiting),
 		ScopeRow(h, {
 			chips: model.search.model === undefined ? [] : [{ kind: "model", value: model.search.model }],
@@ -269,7 +271,7 @@ const errorModalView = (
 }
 
 const loadingView = (h: H) =>
-	VStack(h, { gap: "5", className: "p-6" }).children(
+	VStack(h, { gap: "5", className: "px-(--page-gutter) py-6" }).children(
 		Skeleton(h, { className: "h-14 w-full max-w-2xl" }),
 		Skeleton(h, { className: "h-64" }),
 		Skeleton(h, { className: "h-64" }),
@@ -283,7 +285,12 @@ export const toolDetailBody = (
 ) =>
 	AsyncData.matchData(model.totals.data, {
 		onEmpty: () => loadingView(h),
-		onFailure: (failure) => ErrorState(h, { failure, title: `Couldn't load ${model.toolName}` }),
+		onFailure: (failure) =>
+			ErrorState(h, {
+				failure,
+				title: `Couldn't load ${model.toolName}`,
+				onRetry: Message.ClickedReload(),
+			}),
 		onData: (totals) =>
 			model.themeColors === null || !model.isChartReady
 				? loadingView(h)

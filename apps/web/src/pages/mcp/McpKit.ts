@@ -103,7 +103,7 @@ export const McpPlot = <M>(
 	return VStack(h, {
 		as: "section",
 		shrink: true,
-		className: cn("gap-3.5 border-b border-border px-6 py-5", options.className),
+		className: cn("gap-3.5 border-b border-border px-(--page-gutter) py-5", options.className),
 	}).children(
 		PanelHeader(h, {
 			title: options.title,
@@ -138,7 +138,7 @@ export const SectionTitle = <M>(
 	right?: View.Content<M>,
 ) =>
 	HStack(h, { gap: "3", align: "center", justify: "between", className: "pb-3" }).children(
-		HStack(h, { gap: "2.5", align: "baseline", className: "font-mono" }).children(
+		HStack(h, { gap: "2.5", align: "baseline" }).children(
 			Typography(h, { size: "xs", tone: "foreground", weight: "medium" }).children(title),
 			count !== undefined &&
 				Typography(h, {
@@ -228,7 +228,7 @@ export const McpScopeRow = <M>(h: Html.H<M>, scope: string, count: string, rest:
 		align: "center",
 		justify: "between",
 		wrap: true,
-		className: "gap-x-4 gap-y-2 border-b border-border bg-card px-6 py-2.5 font-mono",
+		className: "gap-x-4 gap-y-2 border-b border-border bg-card px-(--page-gutter) py-2.5 font-mono",
 	}).children(
 		HStack(h, { gap: "2", wrap: true }).children(
 			Eyebrow(h, { variant: "mono" }, ["Scope"]),

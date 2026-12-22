@@ -109,6 +109,23 @@ it("errors hub", async () => {
 	expect(html).toMatch(new RegExp(`data-focused="true" data-issue-id="${SECOND}"`))
 	expect(html).not.toMatch(new RegExp(`data-focused="true" data-issue-id="${FIRST}"`))
 
+	// one link per row, closed before the row's controls start, inside the context menu's trigger
+	const triaged = { ...hubIssue(0), workflow_state: "in_progress" as const, severity: "high" as const }
+	const row = await htmlOf(rowsAnswers([triaged]), { grants: MEMBER, seed: { selectedIds: [triaged.id] } })
+	const links = Arr.map(
+		Arr.fromIterable(
+			Str.matchAll(new RegExp(`<a [^>]*href="[^"]*/errors/issues/${triaged.id}"[^>]*>(.*?)</a>`, "gs"))(
+				row,
+			),
+		),
+		(match) => match[1] ?? "",
+	)
+	expect(links).toHaveLength(1)
+	expect(links[0]).not.toMatch(/<button|role="checkbox"/)
+	expect(row).toMatch(/data-picker="state"/)
+	expect(row).toMatch(/data-picker="severity"/)
+	expect(row).toMatch(/data-slot="context-menu-trigger".*data-issue-id=/s)
+
 	// an empty org shows a skeleton until presence is known, never an all-clear
 	const loading = await htmlOf({ ...rowsAnswers([]), presence: null })
 	expect(loading).not.toContain("Nothing open")

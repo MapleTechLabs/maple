@@ -1,19 +1,17 @@
 /** The MCP tab's tool catalog: grouped by topic, searchable, the first groups open. */
 import type { Html } from "effect/ui/html"
 import type { McpToolCatalogEntry } from "@maple/domain/http"
-import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Badge } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Icon } from "@maple/views/kit/Icon"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { groupMcpTools, type McpToolGroup } from "./mcp-tool-groups"
@@ -59,13 +57,7 @@ const toolGroup = (h: H, group: McpToolGroup, isOpen: boolean, isShowingAll: boo
 			triggerClassName:
 				"flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-surface-sunken active:bg-surface-sunken",
 			trigger: [
-				Icon(h, "ChevronRightIcon", {
-					size: 14,
-					className: cn(
-						typographyClass({ tone: "muted", className: "shrink-0 transition-transform" }),
-						isOpen && "rotate-90",
-					),
-				}),
+				DisclosureChevron(h, { isOpen, size: 14, className: "text-muted-foreground" }),
 				Typography(h, { weight: "medium" }).children(group.label),
 				Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
 					String(group.tools.length),

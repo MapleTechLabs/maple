@@ -22,7 +22,7 @@ export const HeroChip = <M>(
 	const children = typeof content === "string" ? [content] : content
 	const texts = Arr.filter(children, (child): child is string => typeof child === "string")
 	const resolvedTitle = title ?? (texts.length === children.length ? Arr.join(texts, "") : undefined)
-	return Badge(h, { variant: "meta", size: "xs", mono: true, className: "min-w-0" })
+	return Badge(h, { variant: "meta", size: "xs", mono: true, className: "min-w-0 max-w-64" })
 		.attrs({ title: resolvedTitle })
 		.children(Typography(h, { truncate: true, className: "min-w-0" }).children(children))
 }
@@ -41,7 +41,7 @@ export type PageHeroOptions<M> = Readonly<{
 	trailing?: View.Content<M> | ReadonlyArray<View.Content<M>> | undefined
 }>
 
-/** A detail page's title for the page header, and its meta chips for the body (`null` with none). */
+/** A detail page's title for the page header, its meta chips under it; `body` stays empty. */
 export const PageHeroParts = <M>(h: Html.H<M>, options: PageHeroOptions<M>) => ({
 	title: DetailTitle(h, {
 		kind: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options.kind), (kind) => [kind])),
@@ -53,11 +53,9 @@ export const PageHeroParts = <M>(h: Html.H<M>, options: PageHeroOptions<M>) => (
 				? undefined
 				: [options.description],
 		mono: options.mono,
+		meta: options.meta,
 	}),
-	body:
-		options.meta === undefined || options.meta.length === 0
-			? null
-			: HStack(h, { gap: "2", wrap: true }).children(options.meta),
+	body: null,
 })
 
 /** The infra detail rail's attribute group, flat like every other rail group. */

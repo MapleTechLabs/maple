@@ -36,7 +36,6 @@ import { GatedControl } from "../../../kit/GatedControl"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { IconTile, MetaItem, RunStatusBadge } from "../kit/CodeParts"
 import { Placeholder } from "../Parts"
-import { NARROW_TWO_COLUMNS } from "../sources"
 import { countOf, gapCount, type Phase, type PhaseState, type Verdicts } from "./derive"
 import { RunMessage as Msg, type RunModel } from "./messages"
 
@@ -305,7 +304,7 @@ export const RunStats = (
 	const tokens = `${formatNumber(run.inputTokens)} input · ${formatNumber(run.outputTokens)} output tokens`
 	const leads = verdicts === null ? null : Num.sum(verdicts.confirmed, verdicts.needsValidation)
 	const waiting = countOf(run, "candidate")
-	return StatRail(h, { columns: 4, className: NARROW_TWO_COLUMNS }).children(
+	return StatRail(h, { columns: 4 }).children(
 		StatRailItem(h, {
 			eyebrow: "Leads",
 			value: leads === null ? Placeholder(h, "h-7 w-10") : String(leads),

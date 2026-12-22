@@ -59,6 +59,7 @@ import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { lookupField, names } from "../../kit/autocomplete-lookups"
 import { listKeys, listStepOf, steppedFocus } from "../../kit/list-keys"
+import { ListToolbar } from "../../kit/ListToolbar"
 import { memoHref, readSearch, searchParamsOf } from "../../kit/saved-views/state"
 import { canWidenTimeRange, searchPreset, WIDEN_TIME_PRESET } from "../../kit/time-controls"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
@@ -683,11 +684,13 @@ const LoadedRail = (
 	)
 }
 
-const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
-	AsyncResult.matchWithError(queries.facets, {
+const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) => {
+	const failed = (failure: LoadFailure) =>
+		FilterSidebarError(h, failure, undefined, failureOf(queries.list))
+	return AsyncResult.matchWithError(queries.facets, {
 		onInitial: () => FilterSidebarLoading(h, 5),
-		onDefect: () => FilterSidebarLoading(h, 5),
-		onError: (failure) => FilterSidebarError(h, failure, undefined, failureOf(queries.list)),
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onError: failed,
 		onSuccess: ({ value, waiting }) =>
 			LoadedRail(
 				h,
@@ -702,6 +705,7 @@ const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Que
 				waiting,
 			),
 	})
+}
 
 // --- the header ----------------------------------------------------------------------------------
 
@@ -721,7 +725,6 @@ const HeaderActions = (h: H, model: TracesListModel, props: TracesListProps, que
 	const whereClause = Str.trim(search.whereClause ?? "")
 	const window = AsyncResult.isSuccess(queries.window) ? queries.window.value.window : null
 	return HStack(h, { gap: "2", wrap: true }).children(
-		SpanSearchInput(h, search),
 		SavedViewsNoDeps(h, {
 			key: "traces-saved-views",
 			props: {
@@ -900,21 +903,22 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 		: LoadedTableArea(h, model, props, queries)
 }
 
-const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
-	AsyncResult.matchWithError(queries.list, {
+const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) => {
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load traces",
+			onRetry: TracesListMessage.ClickedReload(),
+		})
+	return AsyncResult.matchWithError(queries.list, {
 		// A workspace that never sent traces gets its setup state without waiting on the list.
 		onInitial: () =>
 			presenceOf(presenceData(queries.presence), "traces").status === "absent" &&
 			!isFiltered(props.search)
 				? EmptyTable(h, props, queries)
 				: LoadingTable(h),
-		onDefect: () => LoadingTable(h),
-		onError: (failure) =>
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load traces",
-				onRetry: TracesListMessage.ClickedReload(),
-			}),
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onError: failed,
 		onSuccess: ({ waiting }) => {
 			const rows = rowsOf(queries.list)
 			if (rows.length === 0) return EmptyTable(h, props, queries)
@@ -942,6 +946,7 @@ const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, q
 			})
 		},
 	})
+}
 
 // --- the peek sheet ------------------------------------------------------------------------------
 
@@ -1113,9 +1118,12 @@ export const TracesListView = (h: H, model: TracesListModel, props: TracesListPr
 		h,
 		{
 			title: "Traces",
+			description: "Requests across your services, one row per trace.",
 			width: "full",
 			filters: Rail(h, model, props, queries),
 			actions: HeaderActions(h, model, props, queries),
+			// The sticky area pads the page edge, so the toolbar adds no gap under itself.
+			sticky: ListToolbar(h, { className: "pb-0", leading: SpanSearchInput(h, search) }),
 			rails: railSheetsOf(props, TracesListMessage.ClosedRailSheet()),
 		},
 		[

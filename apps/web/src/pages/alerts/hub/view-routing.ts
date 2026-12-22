@@ -122,7 +122,7 @@ const destinationsSection = (h: H, model: Model, inputs: RoutingInputs) => {
 				EmptyTitle(h).children("No destinations yet"),
 				EmptyDescription(h).children(
 					"Add Slack, PagerDuty, or webhook destinations before creating alert rules.",
-					canManageAlerts(model) ? [] : [" Ask an org admin to add one."],
+					canManageAlerts(model) ? [] : [" Ask an admin or engineer to add one."],
 				),
 			),
 			EmptyActions(h).children(
@@ -275,7 +275,15 @@ export const destinationRow = (
 				Typography(h, { size: "xs", tone: "muted", className: WIDE_ONLY }).children(provider.label),
 				h.div.class(cn("min-w-0", WIDE_ONLY)).children(health.strip),
 				h.span
-					.class(cn("text-right text-xs text-muted-foreground tabular-nums", WIDE_ONLY))
+					.class(
+						typographyClass({
+							size: "xs",
+							tone: "muted",
+							numeric: true,
+							align: "right",
+							className: WIDE_ONLY,
+						}),
+					)
 					.children(
 						!destination.enabled
 							? h.span

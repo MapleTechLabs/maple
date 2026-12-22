@@ -32,7 +32,9 @@ const Section = <M>(h: Html.H<M>, title: string, hint: string | null, children: 
 	)
 
 const Prose = <M>(h: Html.H<M>, text: string, className?: string) =>
-	h.p.class(cn("whitespace-pre-line text-sm leading-relaxed", className)).children(text)
+	h.p
+		.class(cn("max-w-xl whitespace-pre-line text-pretty text-sm leading-relaxed", className))
+		.children(text)
 
 const Labelled = <M>(h: Html.H<M>, label: string, text: string) =>
 	VStack(h, { gap: "1.5", className: stripClass("box") }).children(

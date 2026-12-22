@@ -32,7 +32,7 @@ import { SeverityDot } from "../../../kit/IssueTriage"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { RepositoryName, RunStatusBadge } from "../kit/CodeParts"
 import { Placeholder } from "../Parts"
-import { NARROW_TWO_COLUMNS, ROOMY_COLUMN, WIDE_COLUMN } from "../sources"
+import { ROOMY_COLUMN, WIDE_COLUMN } from "../sources"
 import {
 	coverageAcross,
 	coverageOf,
@@ -180,7 +180,7 @@ export const Kpis = (h: H, view: TabsView) => {
 	// Until its reads land, an empty sum is unknown, not "not mapped".
 	const coverageUnknown = coverage === null && !coverageSettled(view.data)
 	const resolved = resolvedCounts(findings)
-	return StatRail(h, { columns: 4, className: NARROW_TWO_COLUMNS }).children(
+	return StatRail(h, { columns: 4 }).children(
 		StatRailItem(h, {
 			eyebrow: "Open leads",
 			value: unknown ?? String(Num.sum(confirmed, toValidate)),

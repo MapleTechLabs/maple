@@ -85,7 +85,7 @@ const REASON_COPY = new Map<string, (detail: string) => ReasonCopy>([
 		"reconnaissance_synthesis_failed",
 		() => ({
 			kind: "broken",
-			title: "Could not plan the audit",
+			title: "Couldn't plan the audit",
 			body: "Mapping the repository into units failed, so nothing was audited. Start a new run to try again.",
 			short: "planning the audit failed",
 			action: "start",
@@ -125,7 +125,7 @@ const REASON_COPY = new Map<string, (detail: string) => ReasonCopy>([
 		ORG_SPEND_LIMIT_REACHED,
 		() => ({
 			kind: "choice",
-			title: "Stopped at the org's monthly spend limit",
+			title: "Stopped at the organization's monthly spend limit",
 			body: "No more agents were started once the limit was reached. The limit resets on the 1st of the month (UTC), or an admin can raise it.",
 			short: "reached the monthly spend limit",
 			action: "limit",

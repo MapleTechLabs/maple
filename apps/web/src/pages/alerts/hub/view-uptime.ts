@@ -47,7 +47,7 @@ export const isKindFilter = (value: string): value is UptimeKindFilter =>
 export const uptimeEmptyState = (h: H, model: Model, serviceName: string | undefined) =>
 	ListEmpty(h, {
 		icon: "GlobeIcon",
-		title: "No uptime checks yet",
+		title: "No monitors yet",
 		description: [
 			"Maple checks a URL, port or DNS record from outside on a schedule, or waits for your cron job to ping it. Each check is a trace, and a failing one opens an incident.",
 		],

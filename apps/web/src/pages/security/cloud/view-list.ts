@@ -169,7 +169,7 @@ export const Toolbar = (h: H, search: Search, searchText: string, overview: Over
 
 /** Active findings by severity; a tile filters the list to its severity. */
 export const SeverityRail = (h: H, search: Search, overview: Overview) =>
-	StatRail(h, { columns: 5, className: "grid-cols-2 md:grid-cols-5" }).children(
+	StatRail(h, { columns: 5 }).children(
 		...Arr.map(CLOUD_FINDING_SEVERITIES, (severity) => {
 			const count = overview.summary.bySeverity[severity]
 			const isSelected = search.severity === severity

@@ -72,7 +72,7 @@ export const ruleLabel = (fingerprint: Fingerprint): string => {
 		case "span":
 			return "Span with no exception"
 		case "org-rule":
-			return `Org rule: ${fingerprint.orgRule ?? "unnamed"}`
+			return `Organization rule: ${fingerprint.orgRule ?? "unnamed"}`
 		case "chunk-load":
 			return "Chunk load failures"
 		case "type-message":

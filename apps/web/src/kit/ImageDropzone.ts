@@ -21,7 +21,7 @@ const DEFAULT_HINT = "Drop an image or click to upload. PNG, JPG, WEBP or GIF, u
 /** The toast a rejected file gets, or none when it is an image within the size cap. */
 export const checkImageFile = (file: File): Option.Option<string> =>
 	!Str.startsWith("image/")(file.type)
-		? Option.some("Please choose an image file")
+		? Option.some("Choose an image file")
 		: file.size > MAX_BYTES
 			? Option.some(
 					`Image must be ${Num.round(Num.divideUnsafe(MAX_BYTES, Num.multiply(1024, 1024)), 0)} MB or smaller`,

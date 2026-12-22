@@ -153,6 +153,9 @@ const Ago = (h: H, v: UptimeView, iso: string) =>
 const lastResult = (last: NonNullable<UptimeMonitor["state"]["last_check"]>) =>
 	`${last.status_code === null ? (last.ok ? "Passed" : "Failed") : String(last.status_code)}${last.duration_ms === null ? "" : ` in ${formatMs(last.duration_ms)}`}`
 
+/** Six figures in one row once the rail has room; the loading rail matches. */
+export const KPI_COLUMNS = "@4xl/rail:grid-cols-6"
+
 /** The figures over the page: status, the last check, uptime and the window's percentiles. */
 export const KpiRail = (h: H, v: UptimeView) => {
 	const { monitor, nowMs } = v
@@ -232,7 +235,7 @@ export const KpiRail = (h: H, v: UptimeView) => {
 	return StatRail(h, {
 		columns: 3,
 		isBusy: v.isStatsRefreshing,
-		className: cn("lg:grid-cols-6 lg:divide-y-0", refreshingClass(v.isStatsRefreshing)),
+		className: cn(KPI_COLUMNS, refreshingClass(v.isStatsRefreshing)),
 	}).children(
 		statusItem,
 		lastItem,

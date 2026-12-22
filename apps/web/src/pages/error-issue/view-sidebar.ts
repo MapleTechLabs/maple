@@ -100,6 +100,7 @@ const StateSelect = (h: H, view: IssueView, current: WorkflowState) => {
 			contents(h).children(
 				SelectView(h, select, {
 					entries,
+					ariaLabel: "Status",
 					className: GHOST_TRIGGER,
 					isDisabled: sidebarBusy(view.model.busy) === "state",
 					renderValue: (value) =>
@@ -209,7 +210,7 @@ const IssueIdCopy = (h: H, view: IssueView, id: string) =>
 				status: view.model.issueIdCopy,
 				iconSize: 12,
 				className:
-					"opacity-0 transition-opacity group-hover/copy:opacity-100 data-[copy-status=copied]:opacity-100 pointer-coarse:opacity-100",
+					"opacity-0 group-hover/copy:opacity-100 data-[copy-status=copied]:opacity-100 pointer-coarse:opacity-100",
 			}),
 		],
 	)

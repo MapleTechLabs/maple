@@ -129,7 +129,7 @@ const headerLegend = <M>(
 				const isMuted = Option.isSome(focusedKey) && !isFocused
 				return Pressable(h, {
 					className: cn(
-						"inline-flex min-w-0 max-w-full shrink cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-3xs text-muted-foreground transition-opacity duration-150 hover:text-foreground active:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring select-none",
+						"inline-flex min-w-0 max-w-full shrink cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-3xs text-muted-foreground hover:text-foreground active:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring select-none",
 						isFocused && "text-foreground",
 						isPinned && "bg-foreground/[0.06] text-foreground",
 						isMuted && "opacity-40",
@@ -244,7 +244,7 @@ export const widgetShell = <M>(
 							h,
 							cn(
 								!options.isEdit &&
-									"opacity-0 transition-opacity focus-within:opacity-100 group-hover/card:opacity-100 pointer-coarse:opacity-100",
+									"opacity-0 focus-within:opacity-100 group-hover/card:opacity-100 pointer-coarse:opacity-100",
 								!options.isEdit && options.isMenuOpen && "opacity-100",
 							),
 						).children(options.menu),
@@ -311,16 +311,16 @@ const mutedError = <M>(
 			: [],
 	)
 
-/** The red block and its "Details" popover. */
+/** The red block, "Try again" and the "Details" popover. */
 const failedState = <M>(
 	h: Html.H<M>,
 	state: Extract<WidgetDataState, { _tag: "Error" }>,
-	options: Pick<FrameOptions<M>, "errorDetails">,
+	options: Pick<FrameOptions<M>, "errorDetails" | "retry">,
 ) =>
 	VStack(h, { gap: "1.5", align: "center", justify: "center", className: "h-full px-3" }).children(
 		h.span
 			.class(cn(typographyClass({ size: "xs", weight: "medium" }), TONE_TEXT.crit))
-			.children(state.title ?? "Unable to load"),
+			.children(state.title ?? "Couldn't load this widget"),
 		state.message === null
 			? []
 			: [
@@ -334,12 +334,18 @@ const failedState = <M>(
 						.attr("title", state.message)
 						.children(state.message),
 				],
-		state.message === null ||
-			state.message === "" ||
-			options.errorDetails === undefined ||
-			options.errorDetails === null
-			? []
-			: [options.errorDetails(state.message)],
+		// One row, so a short tile still fits both.
+		HStack(h, { gap: "1", className: "mt-1" }).children(
+			options.retry === undefined || options.retry === null
+				? []
+				: [Button(h, { variant: "outline", size: "2xs" }, ["Try again"]).on("click", options.retry)],
+			state.message === null ||
+				state.message === "" ||
+				options.errorDetails === undefined ||
+				options.errorDetails === null
+				? []
+				: [options.errorDetails(state.message)],
+		),
 	)
 
 /** The chart code failed to load: canvas charts cannot draw until the page reloads. */
@@ -347,7 +353,7 @@ export const chartRuntimeFailedState = <M>(h: Html.H<M>, reloadPage: M | null) =
 	VStack(h, { gap: "1.5", align: "center", justify: "center", className: "h-full px-3" }).children(
 		h.span
 			.class(cn(typographyClass({ size: "xs", weight: "medium" }), TONE_TEXT.crit))
-			.children("Charts couldn't load"),
+			.children("Couldn't load charts"),
 		reloadPage === null
 			? []
 			: [
@@ -364,6 +370,8 @@ export type FrameOptions<M> = ShellOptions<M> &
 		loadingSkeleton: View.Content<M>
 		configure: M | null
 		narrowRange?: M | null | undefined
+		/** Reads a failed tile again, on surfaces that can. */
+		retry?: M | null | undefined
 		errorDetails?: ((message: string) => View.Content<M>) | null | undefined
 	}>
 

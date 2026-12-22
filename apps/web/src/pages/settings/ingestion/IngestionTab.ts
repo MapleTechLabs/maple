@@ -385,7 +385,7 @@ const FAILED_ACTION = {
 const update: Update = {
 	TickedPoll: ($) => $.run(refresh("overview")),
 	ClickedRetryIngestKeys: ($) => $.run(refresh("keys")),
-	ClickedRetryMappings: ($) => $.run(refresh("mappings")),
+	ClickedRetryMappings: ($) => $.run(refresh("mappings", "recommendations")),
 	ClickedRetryRules: ($) => $.run(refresh("allRules")),
 	ToggledKeyReveal: ($, { kind }) =>
 		$.evolve({
@@ -406,13 +406,11 @@ const update: Update = {
 			refresh("keys"),
 			toast(
 				"success",
-				`${kind === "public" ? "Public" : "Private"} key regenerated. Previous key was revoked immediately.`,
+				`${kind === "public" ? "Public" : "Private"} key rolled. The previous key no longer works.`,
 			),
 		),
 	FailedRoll: ($, { error }) =>
-		$.evolve({ isRolling: false, isRollOpen: false }).run(
-			toast("error", "Couldn't regenerate the key", error),
-		),
+		$.evolve({ isRolling: false, isRollOpen: false }).run(toast("error", "Couldn't roll the key", error)),
 	ClickedShowSetup: ($) => $.evolve({ isSetupExpanded: true }),
 	// The install tab stays; a new framework re-renders the snippets.
 	ClickedFramework: ($, { framework }) =>

@@ -326,7 +326,7 @@ const ProductEventRow = <M>(h: Html.H<M>, event: ProductEvent, onPick: (spanId: 
 		? HStack(h, { ...row, as: "li" }).children(content)
 		: h.li.children(
 				Pressable(h, {
-					className: `${hstackClass(row)} hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none`,
+					className: `${hstackClass(row)} hover:bg-surface-sunken active:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring`,
 				})
 					.on("click", onPick(event.spanId))
 					.children(content),
@@ -353,7 +353,7 @@ export const ProductEvents = <M>(
 						Heading(h, { level: 2, variant: "subsection" }).children(
 							"Product events",
 							h.span
-								.class("ml-2 font-mono text-xs text-muted-foreground")
+								.class("ml-2 text-xs text-muted-foreground tabular-nums")
 								.children(String(events.length)),
 						),
 					),

@@ -286,7 +286,7 @@ const KeysNote = (h: H, keys: ConnectKeys) =>
 				})
 			: keys._tag === "Ready" && keys.privateKey === null
 				? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						"This is your org's public key. It works from servers too. For production servers, an engineer or admin can give you the private key from Settings, Ingestion.",
+						"This is your organization's public key. It works from servers too. For production servers, an engineer or admin can give you the private key from Settings, Ingestion.",
 					)
 				: null
 

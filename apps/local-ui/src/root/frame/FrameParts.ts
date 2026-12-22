@@ -4,6 +4,7 @@ import { TONE_BORDER, TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
+import { PopupSurface } from "@maple/views/kit/PopupSurface"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
@@ -59,15 +60,14 @@ export const StaleNotice = <M>(h: Html.H<M>, notice: Notice, onRetry: M) =>
 		justify: "center",
 		className: "pointer-events-none absolute inset-x-0 bottom-4 z-20 px-4",
 	}).children(
-		h.output
-			.class(
-				cn(
-					"stale-notice pointer-events-auto flex max-w-full items-center gap-2 rounded-full border bg-popover py-1 pr-1 pl-3 text-xs text-popover-foreground shadow-popup",
+		h.output.class("stale-notice pointer-events-auto max-w-full").children(
+			PopupSurface(h, {
+				className: cn(
+					"relative flex items-center gap-2 rounded-full py-1 pr-1 pl-3 text-xs before:rounded-full",
 					TONE_BORDER[notice.tone],
 					!notice.isRetrying && "pr-3",
 				),
-			)
-			.children(
+			}).children(
 				StatusDot(h, { tone: notice.tone }),
 				Typography(h, { truncate: true }).children(notice.text),
 				notice.isRetrying &&
@@ -76,4 +76,5 @@ export const StaleNotice = <M>(h: Html.H<M>, notice: Notice, onRetry: M) =>
 						onRetry,
 					),
 			),
+		),
 	)

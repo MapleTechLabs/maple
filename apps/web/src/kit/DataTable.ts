@@ -101,7 +101,7 @@ export const DataTable = <M>(
 		})
 		.children(
 			h.div
-				.class(cn("overflow-x-auto", scrolls && "overflow-y-auto overscroll-contain"))
+				.class(cn("scroll-fade-x overflow-x-auto", scrolls && "overflow-y-auto overscroll-contain"))
 				.attr(
 					"style",
 					Option.getOrUndefined(

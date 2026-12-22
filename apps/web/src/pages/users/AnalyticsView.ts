@@ -302,6 +302,7 @@ const ActiveUsersPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) =>
 					model: options.charts.active,
 					onMessage: (message) => options.onChart("active", message),
 					chartId: "users-active",
+					ariaLabel: "Active users",
 					data: activeChartRows(data.days),
 					theme: env.theme,
 					// The chart dashes the day still running at this instant: the last one counted, not today.

@@ -45,13 +45,9 @@ export const LockedDataPlatform = <M>(h: Html.H<M>) =>
 export const PageNoteAlert = <M>(h: Html.H<M>, note: PageNote) =>
 	Alert(h, { size: "sm", role: "status", className: "mb-6" }).children(
 		Icon(h, "LockIcon"),
-		// One paragraph, so the link runs on after the sentence instead of stacking.
 		AlertDescription(h).children(
-			h.p.children(
-				note.reason,
-				note.linksToPlans && " ",
-				note.linksToPlans &&
-					TextLink(h, { href: PLANS_HREF, weight: "normal" }).children("See plans"),
-			),
+			note.reason,
+			note.linksToPlans && " ",
+			note.linksToPlans && TextLink(h, { href: PLANS_HREF, weight: "normal" }).children("See plans"),
 		),
 	)

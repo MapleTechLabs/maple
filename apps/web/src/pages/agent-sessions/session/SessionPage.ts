@@ -305,7 +305,7 @@ export const ScrollSessionToTools = Command.make("agent-session/ScrollToTools", 
 		Effect.sync(() =>
 			document
 				.querySelector("[data-session-tools]")
-				?.scrollIntoView({ behavior: "smooth", block: "start" }),
+				?.scrollIntoView({ behavior: "auto", block: "start" }),
 		),
 		Component.noop,
 	),
