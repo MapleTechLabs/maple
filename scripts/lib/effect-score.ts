@@ -110,7 +110,12 @@ export interface ScoreReason {
 }
 
 export interface StoppingRuleCheck {
-	readonly id: "hard-guardrails" | "advisory-threshold" | "high-priority-advisory" | "scan-confidence"
+	readonly id:
+		| "hard-guardrails"
+		| "advisory-threshold"
+		| "high-priority-advisory"
+		| "scan-confidence"
+		| "unscored-offenders"
 	readonly label: string
 	readonly passed: boolean
 	readonly actual: string
@@ -2429,6 +2434,17 @@ export const AuditReportSchema = Schema.Struct({
 	),
 	consumers: Schema.optionalKey(Schema.Array(AccessSchema)),
 	writes: Schema.Array(WriteSchema),
+	factories: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				...SiteSchema.fields,
+				id: Schema.String,
+				name: Schema.String,
+				lines: Schema.Number,
+				usedBy: Schema.Array(Schema.String),
+			}),
+		),
+	),
 	findings: Schema.Array(
 		Schema.Struct({
 			file: Schema.String,
