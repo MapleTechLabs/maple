@@ -212,6 +212,18 @@ const traceArgs = (model: LogSheetModel, props: LogSheetProps) => {
 		: { log, traceId: log.traceId }
 }
 
+/**
+ * Another log reads its own window of the trace. Until that lands, the rows held stay up when they
+ * are the same trace's, so the row just opened keeps its focus; another trace's never show.
+ */
+export const traceLogsOf = (
+	result: AsyncResult.AsyncResult<ReadonlyArray<LogRecord>, LoadFailure>,
+	log: LogRecord,
+): AsyncResult.AsyncResult<ReadonlyArray<LogRecord>, LoadFailure> =>
+	AsyncResult.isSuccess(result) && result.waiting && result.value[0]?.traceId !== log.traceId
+		? AsyncResult.initial(true)
+		: result
+
 const contextArgs = (model: LogSheetModel, props: LogSheetProps, side: "before" | "after") => {
 	const { log } = props
 	if (log === null || !isShowing(model, props, "context")) return undefined
@@ -231,7 +243,6 @@ const LogSheetDef = Html.component({
 	queries: {
 		traceLogs: {
 			query: ListLogs,
-			dropPrevious: true,
 			args: ({ model, props }) => {
 				const trace = traceArgs(model, props)
 				return Option.getOrUndefined(
@@ -318,7 +329,7 @@ const stateOf = (
 		scopedInstance: instance !== undefined && current.contextScope === "instance" ? instance : undefined,
 		scopeValue: current.contextScope,
 		scopeHighlight: current.scopeHighlight,
-		traceLogs: queries.traceLogs,
+		traceLogs: traceLogsOf(queries.traceLogs, log),
 		traceSpans: queries.traceSpans,
 		contextBefore: queries.contextBefore,
 		contextAfter: queries.contextAfter,

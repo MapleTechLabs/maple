@@ -414,10 +414,10 @@ export const CenterContextRow = Mount.make("CenterLogContextRow", {}, (element: 
 	}),
 )
 
-/** `scrollIntoView({ block: "nearest" })` on the timeline's current log. */
+/** `scrollIntoView({ block: "nearest" })` on the timeline's current log, from its first cell. */
 export const RevealTimelineRow = Mount.make("RevealLogTimelineRow", {}, (element: HTMLElement) =>
 	Effect.sync(() => {
-		element.scrollIntoView({ block: "nearest" })
+		element.parentElement?.scrollIntoView({ block: "nearest" })
 		return Component.noop
 	}),
 )
@@ -607,13 +607,16 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 			const rowClass = hstackClass({
 				gap: "1.5",
 				className: cn(
-					"w-full border-l-2 px-2 py-1 text-left text-xs font-mono border-b border-border last:border-b-0",
+					"w-full border-l-2 px-2 py-1 text-left text-xs font-mono border-b border-border last:border-b-0 focus-visible:bg-surface-strong focus-visible:outline-none",
 					isCurrent
-						? "bg-primary-a1"
-						: "cursor-pointer hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-strong focus-visible:outline-none",
+						? "cursor-default bg-primary-a1"
+						: "hover:bg-surface-sunken active:bg-surface-sunken",
 				),
 			})
-			const rowStyle = styleText({ borderLeftColor: getSeverityColor(log.severityText) })
+			const row = Pressable(h, { className: rowClass }).attr(
+				"style",
+				styleText({ borderLeftColor: getSeverityColor(log.severityText) }),
+			)
 			return h.div
 				.key(`${log.timestamp}-${log.spanId}-${Str.slice(0, 20)(log.body)}-${index}`)
 				.children(
@@ -631,16 +634,15 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 								.children(spanNames.get(spanChanged) ?? shortId(spanChanged, "span")),
 							Separator(h, "horizontal", "flex-1"),
 						),
+					// One element either way, so opening a log by keyboard keeps focus on its row.
 					(isCurrent
-						? h.div
-								.class(rowClass)
-								.attrs({ style: rowStyle, "aria-current": "true" })
-								.onMount(RevealTimelineRow({}))
-						: Pressable(h, { className: rowClass })
-								.attr("style", rowStyle)
-								.on("click", state.messages.clickedLog(log))
+						? row.attr("aria-current", "true")
+						: row.on("click", state.messages.clickedLog(log))
 					).children(
-						h.span
+						(isCurrent
+							? h.span.key("current").onMount(RevealTimelineRow({}))
+							: h.span.key("other")
+						)
 							.attrs({
 								class: cn(
 									"text-3xs tabular-nums shrink-0 w-[56px] truncate text-right",

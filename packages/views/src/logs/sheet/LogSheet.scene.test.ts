@@ -2,9 +2,10 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_ERROR_LOG, FIXTURE_EVENT_LOG, FIXTURE_TRACE_LOGS } from "../fixtures"
-import { LogSheet, LogSheetEvents, type LogSheetProps } from "./LogSheet"
+import { LogSheet, LogSheetEvents, type LogSheetProps, traceLogsOf } from "./LogSheet"
 import { RevealTimelineRow } from "./LogSheetView"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -128,3 +129,9 @@ it("opens another log of the trace from a real button, and marks the current one
 			}),
 		),
 	).resolves.toBeUndefined())
+
+it("holds a trace's rows while another of its logs loads, never another trace's", () => {
+	const held = AsyncResult.success(FIXTURE_TRACE_LOGS, { waiting: true })
+	expect(traceLogsOf(held, FIXTURE_ERROR_LOG)).toBe(held)
+	expect(traceLogsOf(held, { ...FIXTURE_ERROR_LOG, traceId: undefined })._tag).toBe("Initial")
+})
