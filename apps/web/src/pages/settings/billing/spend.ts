@@ -68,11 +68,8 @@ export const FEATURE_LABELS: Record<SpendFeatureId, string> = {
  * separation. Amber is deliberately absent: it belongs to the limit line, the
  * projection, and the brand — a data band in amber would read as one of those.
  *
- * `product_events` takes the cyan/teal slot of the shared chart palette. That
- * hue lives on a different token per theme (`--chart-5` is cyan in light,
- * purple in dark; `--chart-4` is purple in light, teal in dark), so it is picked
- * per scheme rather than by one token name — the point is a stable hue that sits
- * between the blue of logs and the green of traces without touching either.
+ * `product_events` takes the teal slot of the shared chart palette: it sits between
+ * the blue of logs and the green of traces without touching either.
  */
 export const FEATURE_COLORS: Record<SpendFeatureId, string> = {
 	logs: "var(--billing-logs)",
@@ -86,7 +83,7 @@ export const FEATURE_COLORS: Record<SpendFeatureId, string> = {
 	storage_metrics: "var(--billing-storage)",
 	storage_profiles: "var(--billing-storage)",
 	browser_sessions: "var(--billing-browser-sessions)",
-	product_events: "light-dark(var(--chart-5), var(--chart-4))",
+	product_events: "var(--chart-4)",
 	// Lime: lighter than the traces green, so the two stay apart under deutan CVD.
 	ai_credits: "var(--billing-ai-credits)",
 } satisfies Record<SpendFeatureId, string>

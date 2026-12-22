@@ -4,7 +4,7 @@ description: Open-source OpenTelemetry observability platform — terminal-nativ
 colors:
     primary: "oklch(0.74 0.15 62)"
     primary-foreground: "oklch(0.18 0.01 62)"
-    primary-light: "oklch(0.7 0.155 60)"
+    primary-light: "oklch(0.68 0.155 60)"
     primary-light-foreground: "oklch(0.2 0.01 60)"
     background: "oklch(0.19 0.005 70)"
     foreground: "oklch(0.955 0.005 80)"
@@ -152,7 +152,7 @@ The shared visual posture is **Linear / Vercel / Axiom adjacent**: compact app s
 
 ## 2. Colors: The Operator Palette
 
-The palette is **theme-tuned, same hue**. Both themes anchor on Maple's warm amber (hue ~60–62): dark mode uses `oklch(0.74 0.15 62)`, light mode the same hue tuned slightly deeper (`oklch(0.7 0.155 60)`) so it reads on a white canvas (and `--primary-ink` as text). The dark theme is canonical for the frontmatter (matches `<body class="dark">`); light tokens travel alongside in the `.dark` ↔ `:root` swap.
+The palette is **theme-tuned, same hue**. Both themes anchor on Maple's warm amber (hue ~60–62): dark mode uses `oklch(0.74 0.15 62)`, light mode the same hue tuned slightly deeper (`oklch(0.68 0.155 60)`) so it reads on a white canvas (and `--primary-ink` as text). The dark theme is canonical for the frontmatter (matches `<body class="dark">`); light tokens travel alongside in the `.dark` ↔ `:root` swap.
 
 ### Token source of truth
 
@@ -161,7 +161,7 @@ All shared design tokens (color, radius, fonts, severity/service/chart palettes,
 ### Primary
 
 - **Amber Signal** (`oklch(0.74 0.15 62)`, dark canonical): the accent used on primary actions, the active sidebar item, `chart-1` / `chart-p95`. Severity-warn is a separate yellow-amber (`oklch(0.8 0.15 84)`) so a WARN chip never reads as an action or a selected row. Warm enough to read at low ambient light without burning. (Note: `chart-throughput` used to share this hue, but was split to purple — `oklch(0.68 0.14 290)` — so the built-in alert signal chips can distinguish throughput from p95.)
-- **Amber Signal, daylight cut** (`oklch(0.7 0.155 60)`, light counterpart): the same role and hue under light theme, tuned for white; text uses `--primary-ink` (`oklch(0.52 0.128 55)`). (An earlier draft used a blue light primary; it shipped briefly as stale shadcn tokens and was rebased to amber.)
+- **Amber Signal, daylight cut** (`oklch(0.68 0.155 60)`, light counterpart): the same role and hue under light theme, tuned for white; text uses `--primary-ink` (`oklch(0.52 0.128 55)`). (An earlier draft used a blue light primary; it shipped briefly as stale shadcn tokens and was rebased to amber.)
 
 ### Secondary: Severity Ramp (the system's loudest semantic color)
 
@@ -236,6 +236,7 @@ The lightness ladder in dark mode:
 | Card          | `--card` / `--popover` | 0.21 / 0.215 |
 | Muted (hover) | `--muted` / `--accent` | 0.245        |
 | Input         | `--input`              | 0.30         |
+| Control edge  | `--control-edge`       | 0.52         |
 
 A popup is one step from the card it opens over, so in dark its edge is `--popup-edge`, a line of light, not `--border`.
 
@@ -290,7 +291,7 @@ Hover lands in the frame it happens, never eased: a row hovers `surface-sunken`,
 
 ### Charts (`packages/views/src/charts`)
 
-- **Series colors:** `--chart-1` through `--chart-5` for arbitrary series; **percentile-specific tokens** for performance charts (`--chart-p50` blue, `--chart-p95` amber, `--chart-p99` orange in light and red-orange in dark, always apart from `--chart-error`). Use percentile tokens for percentile charts — do not pick from the generic ramp.
+- **Series colors:** `--chart-1` through `--chart-5` for arbitrary series, amber, blue, green, teal, purple in both themes; **percentile-specific tokens** for performance charts (`--chart-p50` blue, `--chart-p95` amber, `--chart-p99` orange in light and red-orange in dark, always apart from `--chart-error`). Use percentile tokens for percentile charts — do not pick from the generic ramp.
 - **HTTP status series:** 2xx, 4xx and 5xx wear the info, warn and error severity colors and 3xx the p50 blue; single codes vary around them (`semantic-series-colors.ts`).
 - **Reference lines:** dashed, never solid.
 - **Grid lines:** at `--border` lightness, hairline. Never bolder.

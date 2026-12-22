@@ -91,7 +91,9 @@ only shrink (`bun run ui:patterns:check` in CI).
 - Width: `settings` for settings pages and their sub-pages, `full` for a canvas, the default for the rest.
 - Search, filters and view switches above a list are `listToolbar`: view switches lead, search and
   filters trail. With no view switch, search leads.
-- Filter rails and right panels dock at `xl` (1280px); below it they open as a sheet.
+- Filter rails and right panels dock at `xl` (1280px); below it they open as a sheet. A filter rail stays
+  while its page fails, so the page keeps its shape; it steps aside only when there is nothing to filter.
+- The sidebar starts as icons below `lg` (1024px) until its toggle is used; that choice is kept.
 - Inside the page column, layout answers to the column (`@…/page`), never to the window (`md:`, `lg:`):
   the sidebar and a rail take up to half of it. `StatRail` and `FleetBand` are containers of their own
   (`@…/rail`, `@…/band`), and a caller that overrides their columns uses those steps.
@@ -246,7 +248,8 @@ bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` insi
   `-a4` edge. `ring` is focus only, and `foreground` or a `/NN` tone is never a hover edge
   (`maple/hover-edge`).
 - A checked, mixed or on control is filled with `primary`; a mixed checkbox never looks unchecked. An
-  unchecked box or radio hovers `border-border-strong`. A switch draws `switch-track` and
+  unchecked box or radio is drawn by its edge alone, so it takes `control-edge` (3:1) and hovers
+  `control-edge-hover`; an input keeps `border-input`. A switch draws `switch-track` and
   `switch-thumb`, which dims to `switch-thumb-off` in dark.
 - A sticky table header paints the surface it sits on: `TableHeader`'s `surface` (`card` in a tile).
 - A photo carries a 1px `border-image` edge inside its bounds, pure black or white, never a tinted

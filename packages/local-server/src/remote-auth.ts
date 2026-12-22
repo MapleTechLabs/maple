@@ -325,7 +325,7 @@ export const loginPage = (options: {
 <title>Sign in · Maple Local</title>
 <style>
 :root{--bg:oklch(0.19 0.005 70);--fg:oklch(0.955 0.005 80);--card:oklch(0.21 0.005 70);--muted:oklch(0.7 0.009 75);--border:oklch(0.26 0.005 70);--input:oklch(0.3 0.006 70);--primary:oklch(0.74 0.15 62);--on-primary:oklch(0.18 0.01 62);--danger:oklch(0.654 0.176 30)}
-@media (prefers-color-scheme: light){:root{--bg:oklch(1 0 0);--fg:oklch(0.18 0.006 70);--card:oklch(1 0 0);--muted:oklch(0.5 0.01 70);--border:oklch(0.915 0.003 80);--input:oklch(0.9 0.004 80);--primary:oklch(0.7 0.155 60);--on-primary:oklch(0.2 0.01 60);--danger:oklch(0.555 0.205 26)}}
+@media (prefers-color-scheme: light){:root{--bg:oklch(1 0 0);--fg:oklch(0.18 0.006 70);--card:oklch(1 0 0);--muted:oklch(0.5 0.01 70);--border:oklch(0.915 0.003 80);--input:oklch(0.9 0.004 80);--primary:oklch(0.68 0.155 60);--on-primary:oklch(0.2 0.01 60);--danger:oklch(0.555 0.205 26)}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 main{width:min(360px,calc(100vw - 32px));border:1px solid var(--border);background:var(--card);border-radius:8px;padding:24px}

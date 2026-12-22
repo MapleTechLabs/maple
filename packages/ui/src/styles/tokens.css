@@ -15,9 +15,9 @@
 	--card-foreground: var(--foreground);
 	--popover: oklch(1 0 0);
 	--popover-foreground: var(--foreground);
-	/* Maple's brand amber: the dark theme's amber, 0.04 darker for white. As text it is
-	   `--primary-ink`. */
-	--primary: oklch(0.7 0.155 60);
+	/* Maple's brand amber: the dark theme's amber, 0.06 darker so a filled
+	   control clears 3:1 on white. As text it is `--primary-ink`. */
+	--primary: oklch(0.68 0.155 60);
 	--primary-foreground: oklch(0.2 0.01 60);
 	/* Ink: a tone as text. The fills above are tuned to be seen, and on a white canvas that
 	   leaves them just over 3:1 as type, so `text-primary` and `text-severity-*` read these deeper
@@ -38,11 +38,12 @@
 	--border: oklch(0.915 0.003 80);
 	--input: oklch(0.9 0.004 80);
 	--ring: oklch(0.62 0.01 75);
-	--chart-1: oklch(0.6 0.16 250);
-	--chart-2: oklch(0.62 0.109 185);
-	--chart-3: oklch(0.65 0.133 85);
-	--chart-4: oklch(0.58 0.16 310);
-	--chart-5: oklch(0.58 0.1 210);
+	/* The generic ramp, in one order in both themes: amber, blue, green, teal, purple. */
+	--chart-1: oklch(0.62 0.139 65);
+	--chart-2: oklch(0.6 0.15 250);
+	--chart-3: oklch(0.6 0.148 155);
+	--chart-4: oklch(0.62 0.109 185);
+	--chart-5: oklch(0.58 0.16 310);
 	--chart-p99: oklch(0.62 0.17 40);
 	--chart-p95: oklch(0.62 0.139 65);
 	--chart-p50: oklch(0.62 0.14 250);
@@ -51,11 +52,11 @@
 	--chart-apdex: oklch(0.6 0.148 155);
 	/* Chart ink tokens: deeper in-sRGB steps of the same hues so chart utilities rendered as
 	   text (metric badges, AI/agent pills, token legends) clear 4.5:1 on white and /15 washes. */
-	--chart-1-ink: oklch(0.51 0.144 250);
-	--chart-2-ink: oklch(0.5 0.088 185);
-	--chart-3-ink: oklch(0.52 0.106 85);
-	--chart-4-ink: oklch(0.53 0.16 310);
-	--chart-5-ink: oklch(0.5 0.086 210);
+	--chart-1-ink: oklch(0.52 0.118 65);
+	--chart-2-ink: oklch(0.51 0.144 250);
+	--chart-3-ink: oklch(0.5 0.123 155);
+	--chart-4-ink: oklch(0.5 0.088 185);
+	--chart-5-ink: oklch(0.53 0.16 310);
 	--chart-p50-ink: oklch(0.51 0.14 250);
 	--chart-p95-ink: oklch(0.52 0.117 65);
 	--chart-apdex-ink: oklch(0.5 0.123 155);
@@ -71,14 +72,14 @@
 	--chart-tok-reasoning-ink: oklch(0.53 0.19 318);
 	/* Token usage buckets. A fixed set of five that is always drawn together, in
 	   one bar, at 6px tall — so they get designated hues 72° apart rather than
-	   chart-1..5 slots, whose spacing is tuned per theme and put input next to
+	   chart-1..5 slots, which would put input next to
 	   reasoning at a distance the eye cannot resolve at that size. Warm for what
 	   the model produced, cool for what it was given, magenta for what it
 	   thought. Same hues in both themes; only lightness moves. */
 	/* The agent-session vocabulary: the four kinds of work the occupancy bar,
 	   the waterfall and the flow view all draw, usually side by side in a 16px
 	   bar. Designated hues ~85° apart, the same in both themes, for the reason
-	   the token buckets have them — the chart-1..5 slots are spaced per theme,
+	   the token buckets have them: the chart-1..5 slots are not spaced for it,
 	   and in dark they put TTFT (chart-3, green) next to tool (chart-4, teal)
 	   at ΔE 0.08, which is one band to the eye. Only lightness moves per theme.
 	   Agent keeps the amber it has always worn in dark: it marks a span, and no
@@ -454,6 +455,10 @@
 	--raised-shade: oklch(0 0 0 / 5%);
 	/* A switch: its off track, and the thumb on it. White on both tracks in light; in dark the thumb
 	   dims while off, so a column of off switches stays quiet. */
+	/* The edge of an unchecked box or radio: the edge is the whole control, so it clears 3:1 on the
+	   page and a card, and its hover goes further the same way. Inputs keep `--input`. */
+	--control-edge: oklch(0.66 0.01 75);
+	--control-edge-hover: oklch(0.52 0.01 70);
 	--switch-track: oklch(0.85 0.005 80);
 	--switch-thumb: oklch(1 0 0);
 	--switch-thumb-off: oklch(1 0 0);
@@ -654,6 +659,8 @@
 	--border-raised: oklch(1 0 0 / 10%);
 	--border-image: oklch(1 0 0 / 10%);
 	--raised-shade: oklch(0 0 0 / 35%);
+	--control-edge: oklch(0.52 0.01 70);
+	--control-edge-hover: oklch(0.66 0.01 70);
 	--switch-track: oklch(0.36 0.006 70);
 	--switch-thumb: oklch(0.985 0.004 80);
 	--switch-thumb-off: oklch(0.78 0.008 75);
@@ -821,6 +828,8 @@
 	--shadow-control: var(--control-highlight);
 	/* The switch thumb: a crisp edge and a 1px drop, so it stands on the track. */
 	--shadow-thumb: var(--switch-thumb-shade);
+	--color-control-edge: var(--control-edge);
+	--color-control-edge-hover: var(--control-edge-hover);
 	--color-switch-track: var(--switch-track);
 	--color-switch-thumb: var(--switch-thumb);
 	--color-switch-thumb-off: var(--switch-thumb-off);

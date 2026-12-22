@@ -54,7 +54,7 @@ export const RULE_CHART_TOKENS: ReadonlyArray<string> = [
 	"--background",
 ]
 
-// Blue in both themes: `--chart-1` is the dark theme's orange, the warning threshold's colour.
+// Blue: `--chart-1` is an amber, the warning threshold's colour.
 const SIGNAL_TOKEN = "--chart-p50"
 const CHART_HEIGHT = 300
 
