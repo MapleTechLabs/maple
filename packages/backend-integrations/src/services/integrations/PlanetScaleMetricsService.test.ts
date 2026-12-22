@@ -128,7 +128,12 @@ interface OtlpPayload {
  * what it receives.
  */
 const fakePlanetScale = (
-	options: { readonly ingestStatus?: number; readonly failBranches?: ReadonlyArray<string> } = {},
+	options: {
+		readonly ingestStatus?: number
+		readonly failBranches?: ReadonlyArray<string>
+		/** Ready branches PlanetScale lists before the usual ones. */
+		readonly olderBranches?: number
+	} = {},
 ) => {
 	const metricRequests: Array<{
 		readonly branch: string
@@ -181,6 +186,11 @@ const fakePlanetScale = (
 		if (Str.endsWith("/databases/ledger/branches")(url.pathname)) {
 			return json({
 				data: [
+					...Array.from({ length: options.olderBranches ?? 0 }, (_, index) => ({
+						id: `br_old_${index}`,
+						name: `old-${index}`,
+						ready: true,
+					})),
 					{ id: "br_main", name: "main", production: true, ready: true },
 					{ id: "br_pr", name: "pr-12", ready: true },
 					{ id: "br_new", name: "fresh", ready: false },
@@ -263,6 +273,18 @@ describe("PlanetScaleMetricsService", () => {
 			assert.strictEqual(status.metricsAuth, "api")
 			assert.isNotNull(status.apiMetrics?.lastPolledAt ?? null)
 			assert.isNull(status.apiMetrics?.lastError ?? null)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("keeps the production branch when there are more branches than one poll reads", () => {
+		const testDb = createTestDb(trackedDbs)
+		const api = fakePlanetScale({ olderBranches: 150 })
+		return Effect.gen(function* () {
+			yield* connectAndLoadInventory()
+			yield* (yield* PlanetScaleMetricsService).pollAll
+			const polled = Arr.map(api.metricRequests, (request) => request.branch)
+			assert.lengthOf(polled, 150)
+			assert.include(polled, "main")
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
