@@ -642,8 +642,8 @@ describe("sanitizePrMarkdown", () => {
 	})
 })
 
-/** Exponential backtracking takes minutes on these inputs, so a loaded runner stays far below this. */
-const BACKTRACKING_BUDGET_MS = 3_000
+/** Loose, so a loaded runner stays far below it. Exponential backtracking takes minutes. */
+const BUDGET_MS = 3_000
 
 const fastestMs = (input: string) => {
 	let fastest = Number.POSITIVE_INFINITY
@@ -662,7 +662,9 @@ const fastestMs = (input: string) => {
  */
 const expectLinear = (size: number, input: (size: number) => string) => {
 	const quarter = fastestMs(input(size / 4))
-	expect(fastestMs(input(size))).toBeLessThan(quarter * 9 + 5)
+	const full = fastestMs(input(size))
+	expect(full).toBeLessThan(quarter * 9 + 5)
+	expect(full).toBeLessThan(BUDGET_MS)
 }
 
 describe("sanitizer review follow-ups", () => {
@@ -802,7 +804,7 @@ describe("sanitizer review follow-ups", () => {
 		sanitizePrMarkdown(`[a\n${run}]x`)
 		sanitizePrMarkdown(`[${run}]x`)
 		sanitizePrMarkdown(`[a${run}`)
-		expect(performance.now() - start).toBeLessThan(BACKTRACKING_BUDGET_MS)
+		expect(performance.now() - start).toBeLessThan(BUDGET_MS)
 	})
 
 	it("checks nested quote markers for HTML blocks in linear time", () => {
@@ -810,7 +812,7 @@ describe("sanitizer review follow-ups", () => {
 		const out = sanitizePrMarkdown(
 			`${Str.repeat(40)("> ")}x\n${Str.repeat(40)("> ")}<img src=//evil.example/x>`,
 		)
-		expect(performance.now() - start).toBeLessThan(BACKTRACKING_BUDGET_MS)
+		expect(performance.now() - start).toBeLessThan(BUDGET_MS)
 		expect(out).not.toContain("evil.example")
 	})
 })

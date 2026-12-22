@@ -108,7 +108,10 @@ const STATUSES: ReadonlyArray<FoldStatus> = ["breached", "healthy", "skipped"]
 const foldArbitrary: Gen.Arbitrary<FoldHistory> = Gen.all({
 	breachesToOpen: Gen.int(0, 4),
 	healthyToResolve: Gen.int(0, 4),
-	cooldownMs: Gen.oneOf(Gen.pick([0, -3]), Gen.int(1, 6), Gen.int(1, 6)),
+	cooldownMs: Gen.weighted(
+		{ arbitrary: Gen.pick([0, -3]), weight: 1 },
+		{ arbitrary: Gen.int(1, 6), weight: 2 },
+	),
 	startRun: Gen.oneOf(Gen.int(-3, 3), Gen.int(-9, 9)),
 	startOpen: Gen.boolean,
 	// Resolves just after the first check (seen only with the cooldown off) and just before it (inside
