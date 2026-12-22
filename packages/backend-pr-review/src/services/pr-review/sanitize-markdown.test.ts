@@ -657,13 +657,14 @@ const fastestMs = (input: string) => {
 }
 
 /**
- * Four times the input takes about 4x as long when linear and 16x when quadratic. The ratio holds
- * on a slow runner, where a fixed budget does not; the added 5ms absorbs timer noise.
+ * Sixteen times the input takes about 16x as long when linear and 256x when quadratic. Under vitest
+ * the cost per character can jump about 5x between two sizes, which a narrower gap mistakes for
+ * growth; it does not outside vitest. The added 5ms absorbs timer noise.
  */
 const expectLinear = (size: number, input: (size: number) => string) => {
-	const quarter = fastestMs(input(size / 4))
+	const small = fastestMs(input(size / 16))
 	const full = fastestMs(input(size))
-	expect(full).toBeLessThan(quarter * 9 + 5)
+	expect(full).toBeLessThan(small * 130 + 5)
 	expect(full).toBeLessThan(BUDGET_MS)
 }
 
