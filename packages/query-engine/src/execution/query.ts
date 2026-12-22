@@ -44,12 +44,12 @@ const decodeError = (pipeName: string) => (cause: { readonly message: string }) 
 
 const withCapabilitySettings = (
 	capabilities: WarehouseCapabilities | undefined,
-	options?: SqlQueryOptions,
-): SqlQueryOptions | undefined =>
+	options: SqlQueryOptions,
+): SqlQueryOptions =>
 	capabilities?.fullTextSearchSetting === "available"
 		? {
 				...options,
-				settings: { ...options?.settings, enableFullTextIndex: 1 },
+				settings: { ...options.settings, enableFullTextIndex: 1 },
 			}
 		: options
 
@@ -62,10 +62,8 @@ const annotateCapabilityPlan = (capabilities: WarehouseCapabilities) =>
 		"maple.query.plan.full_text_setting": capabilities.fullTextSearchSetting,
 	})
 
-const withCompiledRouting = <T>(
-	compiled: CompiledQuery<T>,
-	options?: SqlQueryOptions,
-): SqlQueryOptions | undefined => (compiled.route === "ingest" ? { ...options, route: "ingest" } : options)
+const withCompiledRouting = <T>(compiled: CompiledQuery<T>, options: SqlQueryOptions): SqlQueryOptions =>
+	compiled.route === "ingest" ? { ...options, route: "ingest" } : options
 
 const withDefaultProfile = (options?: SqlQueryOptions): SqlQueryOptions => ({
 	...options,
@@ -203,13 +201,12 @@ export const makeQueries = (executeSql: ExecuteSql, resolveCapabilities: Resolve
 		return yield* executeSql({ tenant, sql, pipe: "rawSqlQuery", options, execution: "raw" })
 	})
 
-	const readCompiled = Effect.fnUntraced(function* <T>(
+	/** The compiled query and its options, choosing the plan by capabilities when it is a `CapabilityCompile`. */
+	const selectCompiled = Effect.fnUntraced(function* <T>(
 		tenant: ExecutionTenant,
 		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
-		defaultContext: string,
-		rawOptions?: SqlQueryOptions,
+		options: SqlQueryOptions,
 	) {
-		const options = withDefaultProfile(rawOptions)
 		let input: CompiledQueryInput<T>
 		let capabilities: WarehouseCapabilities | undefined
 		if (typeof compiled === "function") {
@@ -222,13 +219,22 @@ export const makeQueries = (executeSql: ExecuteSql, resolveCapabilities: Resolve
 		const selected = yield* resolveCompiledQuery<T>(input)
 		const executionOptions = withCapabilitySettings(capabilities, options)
 		yield* Effect.annotateCurrentSpan("query.optimization.capabilityAware", capabilities !== undefined)
-		const context = options.context ?? defaultContext
-		const rows = yield* executeScopedSql(
+		return { selected, options: withCompiledRouting(selected, executionOptions) }
+	})
+
+	const readCompiled = Effect.fnUntraced(function* <T>(
+		tenant: ExecutionTenant,
+		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
+		defaultContext: string,
+		rawOptions?: SqlQueryOptions,
+	) {
+		const { selected, options } = yield* selectCompiled<T>(
 			tenant,
-			selected,
-			context,
-			withCompiledRouting(selected, executionOptions),
+			compiled,
+			withDefaultProfile(rawOptions),
 		)
+		const context = options.context ?? defaultContext
+		const rows = yield* executeScopedSql(tenant, selected, context, options)
 		return { selected, rows, context }
 	})
 
@@ -265,23 +271,22 @@ export const makeQueries = (executeSql: ExecuteSql, resolveCapabilities: Resolve
 
 	const compiledQueryBounded = Effect.fn("WarehouseQueryService.compiledQueryBounded")(function* <T>(
 		tenant: ExecutionTenant,
-		input: CompiledQueryInput<T>,
-		options: SqlQueryOptions & {
+		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
+		{
+			responseLimits,
+			...rawOptions
+		}: SqlQueryOptions & {
 			readonly responseLimits: WarehouseResponseLimits
 		},
 	) {
-		const { responseLimits, ...queryOptions } = options
-		const normalizedOptions = withDefaultProfile(queryOptions)
-		const context = normalizedOptions.context ?? "compiledQueryBounded"
-		const compiled = yield* resolveCompiledQuery<T>(input)
-		const rows = yield* executeScopedSqlBounded(
+		const { selected, options } = yield* selectCompiled<T>(
 			tenant,
 			compiled,
-			context,
-			withCompiledRouting(compiled, normalizedOptions),
-			responseLimits,
+			withDefaultProfile(rawOptions),
 		)
-		return yield* compiled.decodeRows(rows).pipe(Effect.mapError(decodeError(context)))
+		const context = options.context ?? "compiledQueryBounded"
+		const rows = yield* executeScopedSqlBounded(tenant, selected, context, options, responseLimits)
+		return yield* selected.decodeRows(rows).pipe(Effect.mapError(decodeError(context)))
 	})
 
 	// Keep cross-org reads explicit and auditable in traces.

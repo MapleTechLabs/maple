@@ -10,6 +10,7 @@ import {
 	type CompiledQueryInput,
 	type ExecutionTenant,
 	type WarehouseCompiledQueryError,
+	type WarehouseResponseLimitError,
 } from "@maple/query-engine/execution"
 import type { SqlQueryOptions, WarehouseQueryServiceApi } from "./WarehouseQueryService"
 const die = () => Effect.die("This service is not available in this test harness")
@@ -34,10 +35,18 @@ export type CompiledQueryFirstStub = <T>(
 	options?: SqlQueryOptions,
 ) => Effect.Effect<Option.Option<T>, WarehouseCompiledQueryError>
 
+/** `compiledQueryBounded` with one kind of input, for the same reason as `CompiledQueryStub`. */
+export type CompiledQueryBoundedStub = <T>(
+	tenant: ExecutionTenant,
+	compiled: CompiledQueryInput<T>,
+	options: Parameters<WarehouseQueryServiceApi["compiledQueryBounded"]>[2],
+) => Effect.Effect<ReadonlyArray<T>, WarehouseCompiledQueryError | WarehouseResponseLimitError>
+
 export type WarehouseServiceStubOverrides = Partial<
-	Omit<WarehouseQueryServiceApi, "compiledQuery" | "compiledQueryFirst">
+	Omit<WarehouseQueryServiceApi, "compiledQuery" | "compiledQueryBounded" | "compiledQueryFirst">
 > & {
 	readonly compiledQuery?: CompiledQueryStub
+	readonly compiledQueryBounded?: CompiledQueryBoundedStub
 	readonly compiledQueryFirst?: CompiledQueryFirstStub
 }
 
@@ -59,9 +68,15 @@ const fromCompiledQueryFirstStub =
 	(tenant, compiled, options) =>
 		stub(tenant, compiledInput(compiled), options)
 
+const fromCompiledQueryBoundedStub =
+	(stub: CompiledQueryBoundedStub): WarehouseQueryServiceApi["compiledQueryBounded"] =>
+	(tenant, compiled, options) =>
+		stub(tenant, compiledInput(compiled), options)
+
 /** Inert WarehouseQueryService for harnesses that never touch warehouse-backed groups. */
 export const makeWarehouseServiceStub = ({
 	compiledQuery,
+	compiledQueryBounded,
 	compiledQueryFirst,
 	...overrides
 }: WarehouseServiceStubOverrides = {}): WarehouseQueryServiceApi => ({
@@ -69,7 +84,8 @@ export const makeWarehouseServiceStub = ({
 	crossOrgQuery: die,
 	rawSqlQuery: die,
 	compiledQuery: compiledQuery === undefined ? die : fromCompiledQueryStub(compiledQuery),
-	compiledQueryBounded: die,
+	compiledQueryBounded:
+		compiledQueryBounded === undefined ? die : fromCompiledQueryBoundedStub(compiledQueryBounded),
 	compiledQueryWithCapabilities: die,
 	compiledQueryFirst:
 		compiledQueryFirst === undefined ? die : fromCompiledQueryFirstStub(compiledQueryFirst),

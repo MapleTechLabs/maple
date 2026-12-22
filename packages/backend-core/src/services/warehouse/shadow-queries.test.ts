@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Effect, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
+import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { OrgId, UserId } from "@maple/domain/http"
 import { systemTenant } from "../auth/system-tenant"
 import { WarehouseResponseLimitError } from "@maple/query-engine/execution"
@@ -12,7 +13,7 @@ const input = {
 	startTime: "2026-01-01 10:00:00",
 	endTime: "2026-01-01 10:03:00",
 }
-const queries = compileShadow(input)
+const queries = compileShadow(input, "column")
 describe("shadow aggregate contract", () => {
 	for (const kind of ["traces", "context"] as const) {
 		it.each(["bytes", "rows"] as const)(
@@ -61,6 +62,39 @@ describe("shadow aggregate contract", () => {
 			expect(q.sql).toMatchSnapshot()
 		})
 	}
+	it.each([
+		{ migrated: "at", columns: ["traces.DeploymentEnv"], filter: "traces.DeploymentEnv = 'production'" },
+		{
+			migrated: "below",
+			columns: [],
+			filter: "traces.ResourceAttributes['deployment.environment.name']",
+		},
+	])("filters and audits by what a cluster $migrated migration 0088 holds", async ({ columns, filter }) => {
+		const audit = makeMemoryAuditLog()
+		const ran: Array<string> = []
+		const read = makeShadowRead({
+			...makeWarehouseServiceStub(),
+			compiledQueryBounded: (_tenant, compiled) => {
+				if (typeof compiled !== "function") return Effect.die("expected a capability compile")
+				const capabilities = { ...baselineWarehouseCapabilities(), columns: new Set(columns) }
+				return compiled(capabilities).pipe(
+					Effect.tap(({ sql }) => Effect.sync(() => ran.push(sql))),
+					Effect.orDie,
+					Effect.as([]),
+				)
+			},
+		})
+		await Effect.runPromise(
+			read({ ...input, kind: "traces" }).pipe(Effect.provideService(AuditLogService, audit)),
+		)
+		const entries = await Effect.runPromise(audit.list(input.tenant.orgId, { limit: 10, offset: 0 }))
+		expect(ran).toEqual([expect.stringContaining(filter)])
+		// The audit log shortens long statements.
+		const start = Arr.map(ran, Str.slice(0, 200))
+		expect(entries).toMatchObject(
+			Arr.map(start, (sql) => ({ metadata: { sql: expect.stringContaining(sql) } })),
+		)
+	})
 	it("decodes trace counts without losing hash precision or unknown parent status", async () => {
 		const query = await Effect.runPromise(queries.traces)
 		const series = [["60", "api", 1, "18446744073709551615", "9", "8", 0.125, "9", "2", "-1", ""]]

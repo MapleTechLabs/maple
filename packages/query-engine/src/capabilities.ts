@@ -294,6 +294,13 @@ export type LogEventNameSource = "column" | "attribute"
 export const logEventNameSource = (capabilities: WarehouseCapabilities): LogEventNameSource =>
 	hasColumn(capabilities.columns, Datasources.logs._name, "EventName") ? "column" : "attribute"
 
+/** Where a span's environment is read: the `DeploymentEnv` column, or the attributes it is computed from. */
+export type TraceEnvironmentSource = "column" | "attribute"
+
+/** The column only where the probe saw it: a cluster below migration 0088 has the attributes alone. */
+export const traceEnvironmentSource = (capabilities: WarehouseCapabilities): TraceEnvironmentSource =>
+	hasColumn(capabilities.columns, Datasources.traces._name, "DeploymentEnv") ? "column" : "attribute"
+
 export type AttributeIndexMode = "none" | "bloom" | "text"
 export type LogBodySearchMode = "scan" | "tokenbf" | "text"
 

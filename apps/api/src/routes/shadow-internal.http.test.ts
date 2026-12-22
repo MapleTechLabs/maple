@@ -47,7 +47,7 @@ const harness = (
 				seen.push(input.tenant.orgId)
 				if (warehouseUnavailable) return yield* Effect.fail("private query details")
 				expect(input.tenant.userId).toBe("system-smart-alerts")
-				const compiled = yield* compileShadow(input)[input.kind]
+				const compiled = yield* compileShadow(input, "column")[input.kind]
 				expect(compiled.tenantScope).toBe("single-tenant")
 				expect(compiled.sql).toContain("traces.OrgId = 'org_a'")
 				return { rows: [{ series: [] }], rowCount: 1 }
