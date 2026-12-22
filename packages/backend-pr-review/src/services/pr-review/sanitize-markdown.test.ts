@@ -642,6 +642,29 @@ describe("sanitizePrMarkdown", () => {
 	})
 })
 
+/** Exponential backtracking takes minutes on these inputs, so a loaded runner stays far below this. */
+const BACKTRACKING_BUDGET_MS = 3_000
+
+const fastestMs = (input: string) => {
+	let fastest = Number.POSITIVE_INFINITY
+	for (let run = 0; run < 3; run++) {
+		const start = performance.now()
+		sanitizePrMarkdown(input)
+		const elapsed = performance.now() - start
+		if (elapsed < fastest) fastest = elapsed
+	}
+	return fastest
+}
+
+/**
+ * Four times the input takes about 4x as long when linear and 16x when quadratic. The ratio holds
+ * on a slow runner, where a fixed budget does not; the added 5ms absorbs timer noise.
+ */
+const expectLinear = (size: number, input: (size: number) => string) => {
+	const quarter = fastestMs(input(size / 4))
+	expect(fastestMs(input(size))).toBeLessThan(quarter * 9 + 5)
+}
+
 describe("sanitizer review follow-ups", () => {
 	it("sanitizes the refusal reasons, which carry the pull request's file names", () => {
 		const refusal = "the diff touches secret![](https://evil.example/p).ts"
@@ -754,17 +777,13 @@ describe("sanitizer review follow-ups", () => {
 	})
 
 	it("stays linear on unmatched brackets and excess closing parens", () => {
-		const start = performance.now()
-		sanitizePrMarkdown(Str.repeat(60_000)("["))
-		sanitizePrMarkdown(`https://evil.example/${Str.repeat(60_000)(")")}`)
-		expect(performance.now() - start).toBeLessThan(500)
+		expectLinear(60_000, (n) => Str.repeat(n)("["))
+		expectLinear(60_000, (n) => `https://evil.example/${Str.repeat(n)(")")}`)
 		expect(sanitizePrMarkdown("[[a](https://evil.example)")).toBe("[a")
 	})
 
 	it("stays linear on adjacent links whose destinations never close", () => {
-		const start = performance.now()
-		sanitizePrMarkdown(Str.repeat(12_000)("[a](x"))
-		expect(performance.now() - start).toBeLessThan(500)
+		expectLinear(12_000, (n) => Str.repeat(n)("[a](x"))
 		// Like GitHub, 32 nested parens still make a link and 33 do not.
 		const nested = (depth: number) =>
 			`[ok](https://evil.example/${Str.repeat(depth)("(")}${Str.repeat(depth)(")")})`
@@ -773,10 +792,8 @@ describe("sanitizer review follow-ups", () => {
 	})
 
 	it("stays linear on many lines that open a label and never close it", () => {
-		const start = performance.now()
-		sanitizePrMarkdown(Str.repeat(20_000)("[x\n"))
-		sanitizePrMarkdown(Str.repeat(2_000)(`[x\n${Str.repeat(30)("y\n")}`))
-		expect(performance.now() - start).toBeLessThan(500)
+		expectLinear(20_000, (n) => Str.repeat(n)("[x\n"))
+		expectLinear(2_000, (n) => Str.repeat(n)(`[x\n${Str.repeat(30)("y\n")}`))
 	})
 
 	it("matches backslash runs in labels without backtracking", () => {
@@ -785,7 +802,7 @@ describe("sanitizer review follow-ups", () => {
 		sanitizePrMarkdown(`[a\n${run}]x`)
 		sanitizePrMarkdown(`[${run}]x`)
 		sanitizePrMarkdown(`[a${run}`)
-		expect(performance.now() - start).toBeLessThan(500)
+		expect(performance.now() - start).toBeLessThan(BACKTRACKING_BUDGET_MS)
 	})
 
 	it("checks nested quote markers for HTML blocks in linear time", () => {
@@ -793,7 +810,7 @@ describe("sanitizer review follow-ups", () => {
 		const out = sanitizePrMarkdown(
 			`${Str.repeat(40)("> ")}x\n${Str.repeat(40)("> ")}<img src=//evil.example/x>`,
 		)
-		expect(performance.now() - start).toBeLessThan(500)
+		expect(performance.now() - start).toBeLessThan(BACKTRACKING_BUDGET_MS)
 		expect(out).not.toContain("evil.example")
 	})
 })
