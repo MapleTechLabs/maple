@@ -31,6 +31,12 @@ const ILLEGAL_PREWHERE = {
 	type: "ILLEGAL_PREWHERE",
 }
 
+const CORRELATED = {
+	message:
+		"[Error] Correlated subqueries are not supported as IN function arguments yet, but found in expression: t.TraceId IN (SELECT TraceId FROM traces WHERE t.StatusCode = 'Error')",
+	type: "NOT_IMPLEMENTED",
+}
+
 const FALLBACK_ID = "aaaaaaaaaaaaaaaabbbbbbbbbbbbbbbb"
 const issued: Array<string> = []
 let rt: EvalRuntime
@@ -78,6 +84,7 @@ beforeAll(() => {
 		},
 		{ match: (sql) => Str.includes("service.name")(sql), failure: unknown("service.name") },
 		{ match: (sql) => Str.includes("FROM alert_checks")(sql), failure: GATEWAY_WRAPPED },
+		{ match: (sql) => Str.includes("traces.StatusCode")(sql), failure: CORRELATED },
 		{ match: (sql) => /\bbogus\b/.test(sql), failure: unknown("bogus") },
 		// Every pass fixes one name and the warehouse names the next one.
 		{ match: (sql) => Str.includes("trace_id")(sql), failure: unknown("trace_id") },
@@ -209,4 +216,12 @@ it("run_sql recovery", async () => {
 			false,
 		)
 	}
+})
+
+it("says how to alias a table that is read twice", async () => {
+	const result = await runToolDirect(rt, "run_sql", {
+		sql: "SELECT count() AS c FROM traces AS t WHERE $__orgFilter AND $__timeFilter(t.Timestamp) AND t.TraceId IN (SELECT TraceId FROM traces WHERE $__orgFilter AND traces.StatusCode = 'Error')",
+	})
+	expect(result.isError).toBe(true)
+	expect(markdown(result)).toContain("give the inner read an alias of its own")
 })

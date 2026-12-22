@@ -306,6 +306,23 @@ export const withRollupHintOnBudget = (
 			})
 		: error
 
+const CORRELATED_SUBQUERY_HINT =
+	"A subquery cannot use the outer query's columns. If it only names its own table, that table also has an alias " +
+	"in this statement, and the alias replaces the table's name everywhere: give the inner read an alias of its own " +
+	"(`FROM traces AS inner_traces`) and write its columns as `inner_traces.TraceId`."
+
+/** The warehouse reports a clash of table name and alias as a correlated subquery the SQL does not show. */
+const withAliasHintOnCorrelated = (
+	error: McpQueryError | McpQueryBudgetError,
+): McpQueryError | McpQueryBudgetError =>
+	isQueryError(error) && /correlated subquer/i.test(error.message)
+		? new McpQueryError({
+				message: `${error.message}\n\n${CORRELATED_SUBQUERY_HINT}`,
+				pipeName: error.pipeName,
+				cause: error.cause,
+			})
+		: error
+
 /**
  * SQL the database rejected as written (a typo, `StatusCode = 2` on a String column) is the
  * caller's to fix: an expected 400, not a query failure that opens an error issue.
@@ -527,11 +544,15 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 								// Execution failures surface the warehouse message so the agent can fix the SQL,
 								// plus the real table (or column) names when the one it named does not exist:
 								// the warehouse message never says what they are.
-								withRollupHintOnBudget(
-									withColumnListOnUnknownColumn(sql)(
-										withTableListOnUnknownTable(
-											withCallerErrorText(rewrites)(toMcpQueryError("run_sql")(error)),
-											sql,
+								withAliasHintOnCorrelated(
+									withRollupHintOnBudget(
+										withColumnListOnUnknownColumn(sql)(
+											withTableListOnUnknownTable(
+												withCallerErrorText(rewrites)(
+													toMcpQueryError("run_sql")(error),
+												),
+												sql,
+											),
 										),
 									),
 								),
