@@ -85,7 +85,7 @@ const checks = [
 		command: ["bunx", "tsrs", "-p", tsconfig],
 	})),
 ]
-if (checks.length === 0) console.log("Nothing changed since origin/main.")
+if (checks.length === 0) console.log("No changed file here is one this formats, lints or typechecks.")
 
 const queue = checks.values()
 let failures = 0
