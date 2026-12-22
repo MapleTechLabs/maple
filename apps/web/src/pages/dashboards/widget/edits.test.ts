@@ -42,6 +42,9 @@ describe("a query's letter", () => {
 			],
 		}
 		expect(namesOf(addQuery(last, "new"))).toEqual(["B", "Z", "A"])
+		const lowercase = { ...createQueryDraft(0), id: "a", name: "a" }
+		const withLowercase = { ...last, queries: [lowercase, ...last.queries.slice(1)] }
+		expect(namesOf(addQuery(withLowercase, "new"))).toEqual(["a", "Z", "B"])
 		const formula = { ...createFormulaDraft(0, ["A", "B"]), id: "f0" }
 		const reserved = { ...last, formulas: [formula], removedLetters: ["A"] }
 		expect(namesOf(addQuery(reserved, "new"))).toEqual(["B", "Z", "C"])

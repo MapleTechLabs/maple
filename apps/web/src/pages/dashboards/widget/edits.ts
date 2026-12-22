@@ -60,7 +60,8 @@ export const setDataSource = (
  * is the first free letter, since a formula can only name A to Z.
  */
 const nextQueryIndex = ({ queries, formulas, removedLetters }: EditorState): number => {
-	const names = Arr.map(queries, (query) => query.name)
+	// A formula reads names in upper case, so a stored `a` takes the letter A.
+	const names: ReadonlyArray<string> = Arr.map(queries, (query) => Str.toUpperCase(query.name))
 	const first = Option.match(
 		Arr.findLastIndex(Arr.range(0, 25), (index) => names.includes(queryLabel(index))),
 		{
