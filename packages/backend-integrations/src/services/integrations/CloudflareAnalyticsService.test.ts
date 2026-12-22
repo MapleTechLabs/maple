@@ -1799,6 +1799,23 @@ describe("CloudflareAnalyticsService", () => {
 		},
 	)
 
+	it.effect("account datasets turned off by an auth failure come back once discovery works again", () => {
+		const testDb = freshDb()
+		const captured: CapturedIngest[] = []
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			yield* seedConnection()
+			yield* seedStateRow({ dataset: "workers_invocations", enabled: false })
+			const service = yield* CloudflareAnalyticsService
+			yield* service.pollOrg(ORG)
+			const rows = yield* loadStateRows
+			const workers = Option.getOrThrow(
+				Arr.findFirst(rows, (row) => row.dataset === "workers_invocations"),
+			)
+			assert.isTrue(workers.enabled)
+		}).pipe(Effect.provide(makeLayer(testDb, captured)))
+	})
+
 	it.effect("pollOrg records a zones-list auth failure, disables rows, and holds watermarks", () => {
 		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
