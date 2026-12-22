@@ -474,6 +474,7 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 				`${scoped} UNION ALL (SELECT 'x', 0)`,
 				`SELECT 'x' AS env, 0 AS hit UNION ALL ${scoped}`,
 				`${scoped} UNION ALL SELECT toString($__startTime), -1.5`,
+				`${scoped} UNION ALL SELECT 'x', $__interval_s`,
 				`${scoped} UNION ALL SELECT $environment, 0`,
 				`${scoped} UNION ALL SELECT 'x', 0 FORMAT JSONEachRow;`,
 				`${scoped} UNION ALL SELECT 'x', CAST(0 AS Nullable(Float64))`,

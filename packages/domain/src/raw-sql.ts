@@ -2040,6 +2040,7 @@ const isPureSourceFreeSubquery = (rawSql: string, maskedSql: string, depth = 0):
 	})
 }
 
+const CONSTANT_SELECT_MACROS = new Set(["__starttime", "__endtime", "__interval_s"])
 const CONSTANT_SELECT_OPERATORS = new Set(["and", "or", "not"])
 const CONSTANT_SELECT_WORDS = new Set([
 	"as",
@@ -2110,7 +2111,7 @@ const isConstantSelect = (rawBranch: string): boolean => {
 		if (isWord(t, "format")) return Num.increment(index) === last
 		if (isWord(prev, "format")) return index === last
 		if (prev !== undefined && !prev.ident && prev.v === "$" && prev.end === t.start) {
-			return !Str.startsWith("__")(t.v) || t.v === "__starttime" || t.v === "__endtime"
+			return !Str.startsWith("__")(t.v) || CONSTANT_SELECT_MACROS.has(t.v)
 		}
 		return CONSTANT_SELECT_WORDS.has(t.v) || CONSTANT_SELECT_OPERATORS.has(t.v)
 	})
