@@ -245,7 +245,17 @@ const identity = (h: H, session: ReplayDetail) => {
 										false,
 										"All sessions from this group",
 									)
-								: value(h, groupId, { isMono: true, className: "truncate" }),
+								: link(
+										h,
+										hrefOf(
+											AppRoute.Replays({
+												search: { groupId, timePreset: ALL_SESSIONS_PRESET },
+											}),
+										),
+										groupId,
+										true,
+										"All sessions from this group",
+									),
 						],
 					),
 				]

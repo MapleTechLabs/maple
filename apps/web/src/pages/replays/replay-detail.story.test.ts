@@ -242,6 +242,17 @@ describe("replay detail", () => {
 					tab.expect(text("Maria Garcia")).toExist()
 					tab.expect(text("on the page")).toExist()
 					tab.expect(Locator.attr("href", "/replays?userId=user_maria&timePreset=1mo")).toExist()
+
+					// a group known only by its id still links to its sessions
+					const grouped = pageUpdate(
+						pageUpdate(seeded(), Message.PickedRailTab({ tab: "session" })).model,
+						Message.CompletedFetchDetail({
+							key: seeded().detail.key ?? "",
+							result: Result.succeed({ ...session, groupId: "org_acme_1" }),
+						}),
+					).model
+					const group = yield* drawn(grouped)
+					group.expect(Locator.attr("href", "/replays?groupId=org_acme_1&timePreset=1mo")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
