@@ -1998,12 +1998,12 @@ impl BackgroundReplay {
                 error = %error,
                 "Failed to read ingest WAL segment for replay; keeping its lane closed and retrying"
             );
+            // The span exports only once the replay ends; the counter and log above are what
+            // show a lane that is stuck now.
+            record_stage_error(&tracing::Span::current(), "wal_replay", &error, true);
             tokio::select! {
                 biased;
-                () = wait_for_shutdown(&mut self.shutdown) => {
-                    record_stage_error(&tracing::Span::current(), "wal_replay", &error, true);
-                    return None;
-                }
+                () = wait_for_shutdown(&mut self.shutdown) => return None,
                 () = sleep(backoff_duration(attempt)) => {}
             }
         }
