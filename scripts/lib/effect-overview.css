@@ -424,7 +424,7 @@ body:has(#overview:not([hidden]) #network.expanded) {
 	flex-wrap: wrap;
 	margin-bottom: 15px;
 }
-#review-tools :is(input, select) {
+#review-tools :is(input, pick-list) {
 	margin: 0;
 	font-size: 13px;
 	padding: 7px 9px;
