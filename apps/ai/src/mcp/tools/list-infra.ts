@@ -191,22 +191,22 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 				status: params.status,
 				includeEnded: params.include_ended,
 			}
-			// A cloud kind's rows carry only its own scoping fields: any other filter drops every row.
-			const cloudKind = params.kind !== undefined && isCloudKind(params.kind) ? params.kind : undefined
+			// A kind that has no such field would answer with every row, or with none.
+			const { kind } = params
 			const unusable =
-				cloudKind === undefined
+				kind === undefined
 					? Option.none()
 					: Arr.findFirst(
 							SCOPING_FILTERS,
-							(key) => filters[key] !== undefined && !KIND_FILTERS[cloudKind].has(key),
+							(key) => filters[key] !== undefined && !KIND_FILTERS[kind].has(key),
 						)
-			if (cloudKind !== undefined && Option.isSome(unusable)) {
+			if (kind !== undefined && Option.isSome(unusable)) {
 				const takes = Arr.map(
-					Arr.filter(SCOPING_FILTERS, (key) => KIND_FILTERS[cloudKind].has(key)),
+					Arr.filter(SCOPING_FILTERS, (key) => KIND_FILTERS[kind].has(key)),
 					Str.camelToSnake,
 				)
 				return yield* new McpInvalidInputError({
-					message: `${KIND_NOUN[cloudKind]} cannot be filtered by ${Str.camelToSnake(unusable.value)}: their rows have none. kind="${cloudKind}" takes ${Arr.join([...takes, "search", "status"], ", ")}.`,
+					message: `${Str.capitalize(KIND_NOUN[kind])} cannot be filtered by ${Str.camelToSnake(unusable.value)}: their rows have none. kind="${kind}" takes ${Arr.join([...takes, "search", "status"], ", ")}.`,
 					parameter: Str.camelToSnake(unusable.value),
 				})
 			}

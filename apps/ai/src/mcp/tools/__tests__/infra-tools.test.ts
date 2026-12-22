@@ -116,6 +116,26 @@ it("list_infra", async () => {
 		expect(markdown(result)).toContain("no limits")
 	}
 	{
+		// refuses a filter hosts do not carry, instead of listing every host
+		const result = await call("list_infra", { kind: "hosts", namespace: "shop" })
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("Hosts cannot be filtered by namespace")
+	}
+	{
+		// reads past the page before ranking nodes, which the query returns newest first
+		const seen: Array<string> = []
+		rules.unshift({
+			match: (sql) => {
+				seen.push(sql)
+				return false
+			},
+			rows: [],
+		})
+		await call("list_infra", { kind: "nodes", limit: 5 })
+		rules.shift()
+		expect(Arr.some(seen, (sql) => /k8s\.node\.[\s\S]*LIMIT 500\b/.test(sql))).toBe(true)
+	}
+	{
 		// says which kinds report when the asked-for kind does not
 		rules.unshift({ match: (sql) => Str.includes(" AS surface")(sql), rows: [{ surface: "hosts" }] })
 		const text = markdown(await call("list_infra", { kind: "pods" }))
