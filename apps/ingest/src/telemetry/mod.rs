@@ -502,7 +502,7 @@ impl PipelineError {
 
     /// Whether this is the gateway's fault rather than the caller's.
     ///
-    /// In lockstep with `api_error_from_pipeline` in main.rs, whose reply gives the server
+    /// In lockstep with `api_error_from_pipeline` in delivery.rs, whose reply gives the server
     /// span the same status. `TooLarge` is the exception: the caller's, and an error span,
     /// as its data is lost. Asserted in `pipeline_error_fault_split_matches_the_server_span`.
     pub fn is_server_fault(&self) -> bool {
