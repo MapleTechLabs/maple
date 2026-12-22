@@ -52,17 +52,28 @@ const SpanExample = <M>(h: Html.H<M>) =>
 /** The page body's frame for every empty and quiet state. */
 const EmptyFrame = <M>(h: Html.H<M>) => h.div.class("border-t border-border px-6 py-14")
 
-/** `/mcp-servers` with no MCP spans: the integration on-ramp, never demo data. */
-export const NoServersState = <M>(h: Html.H<M>, options: Readonly<{ onInstrument: M }>) =>
+/**
+ * `/mcp-servers` with no MCP spans in the window: the integration on-ramp, never demo data. Only the
+ * widest window can say there are none yet.
+ */
+export const NoServersState = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ onInstrument: M; window: string; widen: Widen<M> | undefined }>,
+) =>
 	EmptyFrame(h).children(
 		Empty(h).children(
 			EmptyHeader(h).children(
 				EmptyMedia(h, { variant: "icon" }).children(Icon(h, "PlugIcon")),
-				EmptyTitle(h).children("No MCP servers yet"),
+				EmptyTitle(h).children(
+					options.widen === undefined
+						? "No MCP servers yet"
+						: `No MCP calls in the ${options.window}`,
+				),
 				EmptyDescription(h).children(
 					"See which tools agents call on your MCP server, which clients call them and why calls fail. Maple reads the OpenTelemetry MCP conventions, so any server that emits them shows up here.",
 				),
 			),
+			WidenAction(h, options.widen),
 			EmptyContent(h).children(
 				SpanExample(h),
 				HStack(h, {

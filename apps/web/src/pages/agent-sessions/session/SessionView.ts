@@ -119,8 +119,9 @@ export const SessionPageView = (
 	return AsyncResult.matchWithError(first, {
 		onInitial: () =>
 			DashboardPage(h, { titleContent: DetailTitleSkeleton(h), fill: true }, [LoadingBody(h)]),
-		onError: (failure) => DashboardPage(h, {}, [FailureBody(h, failure)]),
-		onDefect: (defect) => DashboardPage(h, {}, [FailureBody(h, toLoadFailure(defect))]),
+		onError: (failure) => DashboardPage(h, {}, [FailureBody(h, failure, Msg.ClickedRetrySession())]),
+		onDefect: (defect) =>
+			DashboardPage(h, {}, [FailureBody(h, toLoadFailure(defect), Msg.ClickedRetrySession())]),
 		onSuccess: () =>
 			DashboardPage(h, { titleContent: DetailTitleSkeleton(h), fill: true }, [LoadingBody(h)]),
 	})

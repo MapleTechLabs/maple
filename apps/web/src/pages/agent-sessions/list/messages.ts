@@ -50,6 +50,8 @@ export const ListMessage = UiSchema.TaggedEnum({
 	PaintedTable: {},
 	ChangedListWindow: { window: VirtualWindow },
 	ReachedListEnd: {},
+	/** Try again under a next page that failed. */
+	ClickedRetryMore: {},
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
 	ChangedSearchInput: { value: Schema.String },

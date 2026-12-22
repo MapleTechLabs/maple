@@ -1,9 +1,10 @@
 import { encodePublicId, PublicIdPrefixes, V2AttributeMapping, V2Recommendation } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
-import { Story } from "effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Effect, Schema, type Scope } from "effect"
-import { assert, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { ShowToast } from "../../app-requests"
 import { recommendationFixtureProps } from "./fixtures"
 import { CreateMapping, DismissRecommendation, ReadClock, RecommendationMessage } from "./messages"
@@ -36,6 +37,21 @@ const entered = Effect.gen(function* () {
 	s.loaded("list", [rename])
 	return s
 })
+
+it("a rename fixed in the SDK claims no live mapping", () =>
+	expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(RecommendationPageNoDeps, props)
+				s.expectExact(ReadClock).resolve(ReadClock, RecommendationMessage.ReadClock({ nowMs: 0 }))
+				s.loaded("list", [{ ...rename, status: "resolved" }])
+				s.expect(Locator.text("Resolved")).toExist()
+				s.expect(Locator.text("This mapping is live")).toBeAbsent()
+				s.loaded("list", [{ ...rename, status: "applied" }])
+				s.expect(Locator.text("This mapping is live")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined())
 
 it("recommendation page", async () => {
 	// applies a rename as an ingest mapping and toasts the result
