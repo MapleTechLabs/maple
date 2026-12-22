@@ -326,7 +326,7 @@ export const QuickStartPage = QuickStartDef.make({
 							props: {
 								step: "connect",
 								sent_test_trace: $.model.connect.testTrace._tag === "Sent",
-								setup_tab: $.model.connect.setupTab,
+								setup_tab: $.model.connect.isByHandOpen ? $.model.connect.setupTab : "agent",
 							},
 						}),
 						save,
@@ -409,6 +409,19 @@ export const QuickStartPage = QuickStartDef.make({
 			),
 		FailedSendTestTrace: ($, { message }) =>
 			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Failed", message } } }),
+		// Unfolding shows a tab, so it counts as picking it; folding is not a pick.
+		ToggledByHand: ($) => {
+			const { connect } = $.model
+			const next = $.evolve({ connect: { ...connect, isByHandOpen: !connect.isByHandOpen } })
+			return connect.isByHandOpen
+				? next
+				: next.run(
+						TrackConnectEvent.make({
+							event: "onboarding_setup_tab_picked",
+							props: { tab: connect.setupTab },
+						}),
+					)
+		},
 		PickedSetupTab: ($, { value }) =>
 			value === $.model.connect.setupTab
 				? $.model
