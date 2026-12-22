@@ -32,6 +32,7 @@ exports[`shadow aggregate contract > scopes every context scan and preserves lon
           (toUInt16OrZero(coalesce(nullIf(traces.SpanAttributes['http.response.status_code'],''),traces.SpanAttributes['http.status_code']))) AS http
         FROM traces
         WHERE traces.OrgId = 'org_shadow'
+          AND traces.ServiceName != 'maple-smart-alerts'
           AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
           AND traces.Duration <= 3600000000000
@@ -41,6 +42,7 @@ exports[`shadow aggregate contract > scopes every context scan and preserves lon
           toStartOfFiveMinutes(traces.Timestamp) AS bucket
         FROM traces
         WHERE traces.OrgId = 'org_shadow'
+          AND traces.ServiceName != 'maple-smart-alerts'
           AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
           AND traces.Duration <= 3600000000000
@@ -98,6 +100,7 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           (cityHash64(traces.SpanName)) AS opKey
         FROM traces
         WHERE traces.OrgId = 'org_shadow'
+          AND traces.ServiceName != 'maple-smart-alerts'
           AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
           AND traces.Duration <= 3600000000000
@@ -107,6 +110,7 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           toStartOfFiveMinutes(traces.Timestamp) AS bucket
         FROM traces
         WHERE traces.OrgId = 'org_shadow'
+          AND traces.ServiceName != 'maple-smart-alerts'
           AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
           AND traces.Duration <= 3600000000000
@@ -121,6 +125,7 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           traces.StatusCode AS code
         FROM traces
         WHERE traces.OrgId = 'org_shadow'
+          AND traces.ServiceName != 'maple-smart-alerts'
           AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
           AND traces.Duration <= 3600000000000
@@ -130,6 +135,7 @@ exports[`shadow aggregate contract > scopes every traces scan and preserves long
           toStartOfFiveMinutes(traces.Timestamp) AS bucket
         FROM traces
         WHERE traces.OrgId = 'org_shadow'
+          AND traces.ServiceName != 'maple-smart-alerts'
           AND traces.Timestamp >= ((toDateTime(('2026-01-01 10:00:00'))) - INTERVAL 3600 SECOND)
           AND traces.Timestamp < (toDateTime(('2026-01-01 10:03:00')))
           AND traces.Duration <= 3600000000000

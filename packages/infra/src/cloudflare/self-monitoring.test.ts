@@ -1,7 +1,11 @@
 import { rawSqlIssue } from "@maple/domain/raw-sql"
 import { describe, expect, it } from "vitest"
 import { PRD_LOCKSTEP_REVISION_SERVICES } from "../env.ts"
-import { buildAuditDroppedSql, buildProdRevisionSkewSql } from "./self-monitoring.ts"
+import {
+	buildAuditDroppedSql,
+	buildProdRevisionSkewSql,
+	buildSmartAlertsDelaySql,
+} from "./self-monitoring.ts"
 
 describe("self-monitoring alert SQL builders", () => {
 	it("generates valid alert-mode prod revision skew SQL directly from PRD_LOCKSTEP_REVISION_SERVICES", () => {
@@ -12,6 +16,12 @@ describe("self-monitoring alert SQL builders", () => {
 		}
 		expect(sql).toContain("ResourceAttributes['maple.region'] = 'us'")
 		expect(sql).toContain("uniqExact(ResourceAttributes['service.version'])")
+	})
+
+	it("generates valid alert-mode Maple AI Alerts delay SQL that reads silence as a breach", () => {
+		const sql = buildSmartAlertsDelaySql()
+		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
+		expect(sql).toContain("if(count() = 0, 1440")
 	})
 
 	it("generates valid alert-mode audit dropped SQL scoped by region", () => {
