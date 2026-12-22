@@ -196,6 +196,8 @@ export const QuickStartModel = Schema.Struct({
 	setupEmail: SetupEmail,
 	/** The live step's Add a card spins; kept while the page leaves for the checkout. */
 	isAddingCard: Schema.Boolean,
+	/** The end of a trial that ran out while the page was open: its "$0 today" no longer holds. */
+	endedTrialAt: Schema.NullOr(Schema.Finite),
 	/** The live step's findings from the org's last 24 hours, read when it shows. */
 	live: LiveData.schema,
 	/** The team step's workspace and invitations, read when the step shows. */
@@ -220,6 +222,10 @@ export const isTrialStarting = (model: QuickStartModel, props: QuickStartProps):
 /** Back from the live step's checkout while the customer still reads as the trial: the sync is out. */
 export const isConfirmingCard = (model: QuickStartModel, props: QuickStartProps): boolean =>
 	model.isCheckoutReturn && props.trialEndsAt !== null
+
+/** The running trial the card offer is for, or `null` when there is none to offer it on. */
+export const offeredTrialEnd = (model: QuickStartModel, props: QuickStartProps): number | null =>
+	props.canManageBilling && props.trialEndsAt !== model.endedTrialAt ? props.trialEndsAt : null
 
 export const storageKeyFor = (orgId: string): string =>
 	storageKeyOf(orgId === "" ? Option.none() : Option.some(orgId))

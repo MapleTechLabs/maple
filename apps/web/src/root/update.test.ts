@@ -1,6 +1,7 @@
 // The native root's update, as the Foldkit root's `update.test.ts` and `view.scene.test.ts` held the
 // Foldkit root: session and redirects, page entry, page reports, toasts and the page guard.
 import { OrgId } from "@maple/domain"
+import { BillingCustomer, BillingSubscription } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
@@ -8,7 +9,7 @@ import { describe, expect, test, vi } from "vitest"
 
 // The shell's favorites listener targets `window` at import; the root update never touches it here.
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
-import { initCustomer } from "../pages/onboarding/model/plan-gate"
+import { accessOf, CustomerData, initCustomer } from "../pages/onboarding/model/plan-gate"
 import { AppRoute } from "../route"
 
 import { recommendationPageSpec } from "../pages/recommendations"
@@ -492,4 +493,23 @@ describe("native root: lazy route loading", () => {
 		)
 		expect(resolving.model.pageChunkLoad).toEqual(PageChunkLoad.Idle())
 	})
+})
+
+test("a failed customer read keeps a plan already read, and lets an org without one through", () => {
+	const accessAfterFailure = (subscriptions: ReadonlyArray<BillingSubscription>) =>
+		accessOf(
+			update(
+				{
+					...base,
+					customer: {
+						orgId: ORG,
+						data: CustomerData.Success({ data: new BillingCustomer({ id: ORG, subscriptions }) }),
+					},
+				},
+				RootMessage.FailedLoadCustomer({ orgId: ORG }),
+				entries,
+			).model.customer,
+		)
+	expect(accessAfterFailure([new BillingSubscription({ planId: "trial", status: "active" })])).toBe("app")
+	expect(accessAfterFailure([])).toBe("unknown")
 })

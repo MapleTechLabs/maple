@@ -381,6 +381,25 @@ describe("you're live step", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("a trial that ends while the page is open takes its $0 offer with it", () =>
+		expect(
+			scene(
+				entered(ON_TRIAL, atLive, (s) =>
+					polled(s, ["traces", "logs"], {})
+						.expect(ADD_CARD)
+						.toExist()
+						.subscription(
+							`trial-end:${ON_TRIAL.trialEndsAt}`,
+							QuickStartMessage.EndedTrial({ endsAt: ON_TRIAL.trialEndsAt }),
+						)
+						.expectExact(RefreshCustomer.make({}))
+						.resolve(RefreshCustomer, Component.noop)
+						.expect(ADD_CARD)
+						.toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	it("a member who cannot manage billing is not asked for a card", () =>
 		expect(
 			scene(

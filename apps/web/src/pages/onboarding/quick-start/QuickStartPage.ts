@@ -35,6 +35,7 @@ import { PricingCards } from "../pricing/PricingCards"
 import { currentRegion } from "../../../platform/region"
 import {
 	cardReturnTicks,
+	trialEnd,
 	ChooseRegion,
 	FollowChosenRegion,
 	LoadQuickStartState,
@@ -70,6 +71,7 @@ import {
 	type ConnectDrawer,
 	flowSearchOf,
 	isConfirmingCard,
+	offeredTrialEnd,
 	isPushPlatform,
 	isResumable,
 	isTrialStarting,
@@ -256,6 +258,7 @@ export const QuickStartPage = QuickStartDef.make({
 			connect: initialConnect,
 			setupEmail: { _tag: "Idle" },
 			isAddingCard: false,
+			endedTrialAt: null,
 			live: AsyncData.Idle(),
 			team: isClerkAuthEnabled ? loadingTeam() : selfHostedTeam(),
 			drawer: null,
@@ -501,6 +504,7 @@ export const QuickStartPage = QuickStartDef.make({
 						}),
 					)
 				: $.model,
+		EndedTrial: ($, { endsAt }) => $.evolve({ endedTrialAt: endsAt }).run(RefreshCustomer.make({})),
 		ClickedSetUp: ($, { platform }) => openedDrawer($, platform),
 		FoundOAuthReturn: ($, { platform }) => openedDrawer($, platform),
 		ClosedConnectDrawer: ($) => {
@@ -597,6 +601,11 @@ export const QuickStartPage = QuickStartDef.make({
 				),
 			isConfirmingCard($.model, $.props) &&
 				Subscription.make("card-return", true, () => cardReturnTicks),
+			step === "live" &&
+				offeredTrialEnd($.model, $.props) !== null &&
+				Subscription.make("trial-end", offeredTrialEnd($.model, $.props), (endsAt) =>
+					endsAt === null ? Stream.empty : trialEnd(endsAt),
+				),
 			$.model.isAddingCard && Subscription.make("page-restores", true, () => pageRestores),
 			$.model.isCheckoutReturn &&
 				$.props.isPlanActive &&
@@ -629,7 +638,7 @@ export const QuickStartPage = QuickStartDef.make({
 			setupEmail,
 			keys,
 			live: model.live,
-			trialEndsAt: props.canManageBilling ? props.trialEndsAt : null,
+			trialEndsAt: offeredTrialEnd(model, props),
 			isAddingCard: model.isAddingCard || isConfirmingCard(model, props),
 			invited: model.team.invited.length,
 			resumable: resumableOf(model.drawer),

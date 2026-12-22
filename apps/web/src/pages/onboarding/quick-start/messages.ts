@@ -3,7 +3,7 @@ import { Command, type Query, UiSchema } from "effect/ui"
 import { STARTUP_PLAN_ID, TRIAL_PLAN_ID } from "@maple/domain/billing"
 import { AttachRequest, ChooseOrganizationRegionRequest } from "@maple/domain/http"
 import { MapleRegion } from "@maple/domain/organization-regions"
-import { Duration, Effect, Option, Schema, Stream } from "effect"
+import { Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../model/onboarding-stack"
 import {
@@ -140,6 +140,8 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	/** Back from the checkout, the customer is read again until the card's plan shows. */
 	ElapsedCardPoll: {},
 	ElapsedCardWait: {},
+	/** The trial ending at `endsAt` ran out while the page was open. */
+	EndedTrial: { endsAt: Schema.Finite },
 	/** The team step showed: its workspace and invitations are read. */
 	RequestedTeam: {},
 	LoadedTeam: { name: Schema.String, canManage: Schema.Boolean, invitations: Schema.Array(Schema.String) },
@@ -238,6 +240,15 @@ export const cardReturnTicks: Stream.Stream<QuickStartMessage> = Stream.tick(
 	Stream.interruptWhen(Effect.sleep(Duration.millis(CHECKOUT_CONFIRM_TIMEOUT_MS))),
 	Stream.concat(Stream.make(QuickStartMessage.ElapsedCardWait())),
 )
+
+/** Says once that the trial ended. The clock is read each minute, as a sleeping laptop pauses a timer. */
+export const trialEnd = (endsAt: number): Stream.Stream<QuickStartMessage> =>
+	Stream.tick(Duration.minutes(1)).pipe(
+		Stream.mapEffect(() => Clock.currentTimeMillis),
+		Stream.filter((nowMs) => nowMs >= endsAt),
+		Stream.take(1),
+		Stream.map(() => QuickStartMessage.EndedTrial({ endsAt })),
+	)
 
 /** A page brought back by the browser's Back, with its state as it was left. */
 export const pageRestores: Stream.Stream<QuickStartMessage> = Stream.suspend(() =>

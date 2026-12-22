@@ -393,7 +393,10 @@ export const update = (model: RootModel, message: RootMessage, entries: Readonly
 				message.readAtMs,
 			)
 		case "FailedLoadCustomer":
-			return settledCustomer(model, message.orgId, CustomerData.Failure({ error: "Failed" }), entries)
+			// A failed re-read keeps the plan already read: it says nothing about the org.
+			return model.customer.orgId === message.orgId && accessOf(model.customer) === "app"
+				? stay(model)
+				: settledCustomer(model, message.orgId, CustomerData.Failure({ error: "Failed" }), entries)
 		case "ElapsedCustomerGrace":
 			// A first visit's slow read no longer holds the app: render it as a known org would, in memory.
 			return model.customer.orgId !== message.orgId || accessOf(model.customer) !== "loading"
