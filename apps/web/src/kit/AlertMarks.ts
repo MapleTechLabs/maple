@@ -100,14 +100,15 @@ export const BudgetBar = <M>(
 	)
 }
 
-const SEVERITY_BARS = ["M3 16V18", "M11 12V18", "M19 6V18"]
-const UNSET_BLOCKS = ["M3 12H3.01", "M11 12H11.01", "M19 12H19.01"]
+// Edges on even units, so the blocks land on whole pixels at 12px.
+const SEVERITY_BARS = ["M4 16V18", "M12 12V18", "M20 6V18"]
+const UNSET_BLOCKS = ["M4 12H4.01", "M12 12H12.01", "M20 12H20.01"]
 
 /** An error issue's severity: three blocks for unset, one to three bars, the pixel triangle for critical. */
 export const IssueSeverityIcon = <M>(
 	h: Html.H<M>,
 	severity: IssueSeverity | null,
-	size = 16,
+	size = 12,
 	className?: string,
 ) => {
 	const label = severity === null ? "Severity not set" : SEVERITY_LABEL[severity]

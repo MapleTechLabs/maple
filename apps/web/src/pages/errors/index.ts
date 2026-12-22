@@ -1,8 +1,8 @@
 import { defineNativePage, type NativePageSpec } from "../../island"
 import { type AppPreload, preloadQuery, preloadThen } from "../../queries/define"
 import {
-	GetErrorsRanking,
 	GetErrorsSummary,
+	ListBusiestErrorIssues,
 	ListErrorInvestigations,
 	ListErrorIssuesPage,
 	ResolveErrorsWindow,
@@ -11,31 +11,28 @@ import { ReadSessionGrants } from "../../queries/session-grants"
 import { ReadSignalPresence } from "../../queries/users"
 import { ErrorsHubPage, ErrorsHubProps } from "./HubPage"
 import {
+	busiestArgsOf,
 	ERRORS_WINDOW,
 	INVESTIGATIONS_LIMIT,
 	listQueryOf,
 	sortOf,
-	VOLUME_RANK_LIMIT,
 	warehouseFiltersOf,
 } from "./hub-data"
 
 type Props = typeof ErrorsHubProps.Type
 
-/** The reads the hub starts once its window answered: the summary, and a volume sort's ranking. */
+/** The reads the hub starts once its window answered: the summary, and the impact sort's busiest issues. */
 export const errorsHubReadsAt = (
 	{ search, context }: Props,
 	{ window }: typeof ResolveErrorsWindow.success.Type,
-): ReadonlyArray<AppPreload> => {
-	const filters = warehouseFiltersOf(context.orgId, search, window)
-	return [
-		preloadQuery(GetErrorsSummary, filters),
-		...(sortOf(search) === "volume"
-			? [preloadQuery(GetErrorsRanking, { ...filters, limit: VOLUME_RANK_LIMIT })]
-			: []),
-	]
-}
+): ReadonlyArray<AppPreload> => [
+	preloadQuery(GetErrorsSummary, warehouseFiltersOf(context.orgId, search, window)),
+	...(sortOf(search) === "volume"
+		? [preloadQuery(ListBusiestErrorIssues, busiestArgsOf(context.orgId, search, window))]
+		: []),
+]
 
-/** The hub's first reads: page one of the issues (a volume sort waits on its ranking) and the counts. */
+/** The hub's first reads: page one of the issues and the counts. */
 export const errorsHubPreload = (props: Props): ReadonlyArray<AppPreload> => {
 	const { search, context } = props
 	const { orgId } = context
@@ -43,9 +40,7 @@ export const errorsHubPreload = (props: Props): ReadonlyArray<AppPreload> => {
 		preloadQuery(ReadSignalPresence, { orgId }),
 		preloadQuery(ListErrorInvestigations, { orgId, limit: INVESTIGATIONS_LIMIT }),
 		...(context.requiresSession ? [preloadQuery(ReadSessionGrants, { orgId })] : []),
-		...(sortOf(search) === "volume"
-			? []
-			: [preloadQuery(ListErrorIssuesPage, { orgId, query: listQueryOf(search, null) })]),
+		preloadQuery(ListErrorIssuesPage, { orgId, query: listQueryOf(search) }),
 		preloadThen(
 			ResolveErrorsWindow,
 			{ preset: ERRORS_WINDOW, timeZone: context.timeZone, refreshVersion: 0 },

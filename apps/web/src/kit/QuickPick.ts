@@ -14,13 +14,13 @@ import { anchoredPopupMotion } from "@maple/views/kit/overlay/motion"
 import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { IssueSeverityIcon } from "./AlertMarks"
 import { SeverityPickerTrigger, StatePickerTrigger } from "./IssueTriage"
-import { WorkflowRingIcon } from "./WorkflowRing"
+import { WorkflowStateIcon } from "./WorkflowStateIcon"
 
 // A quick-pick menu (Effect UI), as `page/errors/kit/quick-pick`: a popover opened at once with a
 // type-to-filter input, first match highlighted, and one row per choice; a digit picks a row while
 // nothing is typed. The parent owns whether it is drawn; `Closed` and `Picked` end it.
 
-/** A row's mark: a severity's bars or a workflow state's ring. */
+/** A row's mark: a severity's bars or a workflow state's glyph. */
 export const QuickPickIcon = Schema.Union([
 	Schema.TaggedStruct("Severity", { severity: Schema.NullOr(IssueSeverity) }),
 	Schema.TaggedStruct("Workflow", { state: WorkflowState, size: Schema.Number }),
@@ -109,7 +109,7 @@ type H = Html.H<typeof QuickPickMessage.Type>
 const iconOf = (h: H, icon: QuickPickIcon) =>
 	icon._tag === "Severity"
 		? IssueSeverityIcon(h, icon.severity)
-		: WorkflowRingIcon(h, icon.state, icon.size)
+		: WorkflowStateIcon(h, icon.state, icon.size)
 
 export const QuickPick = QuickPickDef.make({
 	init: () => ({ query: "", highlighted: 0 }),

@@ -1,19 +1,19 @@
 /** The errors hub on fixture data, for its tests and lab entries: no API, no writes. */
-import type { V2ErrorIssueServiceCount, V2Investigation } from "@maple/domain/http/v2"
+import type { V2ErrorIssue, V2ErrorIssueServiceCount, V2Investigation } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num } from "effect"
 import type { ErrorsSearch } from "../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
 import {
-	GetErrorsRanking,
 	GetErrorsSpark,
 	GetErrorsSummary,
 	GetErrorsVolume,
+	ListBusiestErrorIssues,
 	ListErrorEnvironments,
 	ListErrorInvestigations,
 	ListErrorIssuesPage,
@@ -24,7 +24,7 @@ import { ReadSessionGrants } from "../../queries/session-grants"
 import { ReadSignalPresence } from "../../queries/users"
 import type { ErrorsSummary, IssuePage, ListQuery, SparkSeries, VolumeRow } from "./hub-data"
 import { HUB_NOW, HUB_WINDOW } from "./hub-fixture-wire"
-import { RefreshErrorIssues, RetryErrorsPage, RetryErrorsRanking, RunHubWrite } from "./hub-messages"
+import { RefreshErrorIssues, RetryErrorsPage, RunHubWrite } from "./hub-messages"
 import { entryModel, type HubModel, hubPageImpl, HubDef } from "./HubPage"
 
 /** A read's answer; `null` never answers (still loading). */
@@ -36,7 +36,8 @@ export type HubAnswers = Readonly<{
 	serviceCounts?: Answer<ReadonlyArray<V2ErrorIssueServiceCount>> | undefined
 	environments?: Answer<ReadonlyArray<string>> | undefined
 	investigations?: Answer<ReadonlyArray<V2Investigation>> | undefined
-	ranking?: Answer<ReadonlyArray<string>> | undefined
+	/** The impact sort's busiest issues; none ranked when absent. */
+	busiest?: Answer<ReadonlyArray<V2ErrorIssue>> | undefined
 	/** One page of the list, by its query (`query.cursor` names a later page). */
 	page?: ((query: ListQuery) => Answer<IssuePage>) | undefined
 	volume?: Answer<ReadonlyArray<VolumeRow>> | undefined
@@ -57,14 +58,25 @@ const fixtureData = (answers: HubAnswers) =>
 		ListErrorServiceCounts.toLayer(() => orNever(answers.serviceCounts)),
 		ListErrorEnvironments.toLayer(() => orNever(answers.environments)),
 		ListErrorInvestigations.toLayer(() => orNever(answers.investigations)),
-		GetErrorsRanking.toLayer(() => orNever(answers.ranking)),
+		ListBusiestErrorIssues.toLayer(({ listKey }) =>
+			Effect.map(
+				orNever(answers.busiest === undefined ? Effect.succeed([]) : answers.busiest),
+				(issues) => ({
+					listKey,
+					ranking: Arr.map(issues, (issue, index) => ({
+						fingerprintHash: issue.fingerprint_hash,
+						count: Num.subtract(issues.length, index),
+					})),
+					issues,
+				}),
+			),
+		),
 		ListErrorIssuesPage.toLayer(({ query }) => orNever(answers.page?.(query))),
 		GetErrorsVolume.toLayer(() => orNever(answers.volume)),
 		GetErrorsSpark.toLayer(() => orNever(answers.spark)),
 		RunHubWrite.toLayer(() => Effect.never),
 		RefreshErrorIssues.toLayer(() => Effect.void),
 		RetryErrorsPage.toLayer(() => Effect.void),
-		RetryErrorsRanking.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */

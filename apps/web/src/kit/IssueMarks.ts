@@ -9,7 +9,7 @@ import type { SignalState } from "../pages/errors/model/kit/error-signal"
 import { SEVERITY_LABEL, SEVERITY_TONE } from "./issue-severity"
 import { WORKFLOW_LABEL } from "./issue-workflow"
 import { InvestigationChip } from "./IssueTriage"
-import { WorkflowRingIcon } from "./WorkflowRing"
+import { WorkflowStateIcon } from "./WorkflowStateIcon"
 
 // An error issue's header and rail marks (Effect UI): the severity badge, as `page/kit/issue-severity`'s
 // `severityBadge`; the priority bars, as `page/errors/kit/priority`; the header's state chip, as
@@ -132,7 +132,7 @@ export const SignalStateChip = <M>(
 			title: `Workflow state: ${WORKFLOW_LABEL[state.state]}`,
 		})
 		.children(
-			WorkflowRingIcon(h, state.state, 12),
+			WorkflowStateIcon(h, state.state, 12),
 			Typography(h, { truncate: true }).children(WORKFLOW_LABEL[state.state]),
 		)
 }

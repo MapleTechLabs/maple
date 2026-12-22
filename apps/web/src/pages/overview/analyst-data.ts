@@ -3,7 +3,7 @@ import { countLabel, pluralize } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
 import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
 import type { ErrorByType } from "@maple/web-data/warehouse/errors"
-import { Number as Num, Option, Order, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Order, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { ErrorIssueId, IssueSeverity } from "@maple/domain/http"
 import { V2Slo, V2SloStatus } from "@maple/domain/http/v2"
@@ -13,7 +13,7 @@ import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { Schema } from "effect"
 import { budgetLeft, hasNoData, isBurning, isSpent } from "../alerts/model/shared/slo-derive"
 import { sortIncidents } from "../alerts/model/shared/sort"
-import { GENERIC_TYPES } from "../errors/hub-signal"
+import { headlineOf } from "../errors/hub-signal"
 import { buildErrorSignals, type ErrorSignal } from "../errors/model/kit/error-signal"
 import { displayStatus, type UptimeMonitor } from "../../kit/uptime/derive"
 
@@ -27,6 +27,8 @@ export type SloRow = typeof SloRow.Type
 export const TopError = Schema.Struct({
 	id: ErrorIssueId,
 	title: Schema.String,
+	/** The type under a message title, or the namespace under a type; empty when there is neither. */
+	detail: Schema.String,
 	serviceName: Schema.String,
 	severity: Schema.NullOr(IssueSeverity),
 	count: Schema.Number,
@@ -266,16 +268,6 @@ export const verdictOf = (model: AnalystData): Verdict => {
 			}
 }
 
-const firstLine = (text: string): string =>
-	Str.trim(Option.getOrElse(Arr.head(Str.split("\n")(text)), () => ""))
-
-/** The Errors list's title rule: a generic type gives way to its message, any other leads it. */
-const titleOf = (signal: ErrorSignal): string => {
-	const message = firstLine(signal.detail)
-	if (message === "") return signal.title
-	return GENERIC_TYPES.has(signal.title) ? message : `${signal.title}: ${message}`
-}
-
 const byWindowCount = Order.flip(
 	Order.mapInput(Order.Number, (signal: ErrorSignal) => signal.windowCount ?? 0),
 )
@@ -289,7 +281,7 @@ export const topErrorsOf = (
 	const counted = Arr.filter(signals, (signal) => (signal.windowCount ?? 0) > 0)
 	return Arr.map(Arr.take(Arr.sort(counted, byWindowCount), SECTION_ROWS), (signal): TopError => ({
 		id: signal.id,
-		title: titleOf(signal),
+		...headlineOf(signal),
 		serviceName: signal.serviceName,
 		severity: signal.severity,
 		count: signal.windowCount ?? 0,

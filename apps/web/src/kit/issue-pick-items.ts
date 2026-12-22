@@ -39,7 +39,7 @@ export const statePickItems = (current: WorkflowState): ReadonlyArray<QuickPickI
 	return Arr.map(OFFERED_STATES, (state, index) => ({
 		value: state,
 		label: WORKFLOW_LABEL[state],
-		icon: { _tag: "Workflow", state, size: 14 },
+		icon: { _tag: "Workflow", state, size: 12 },
 		shortcut: String(Num.increment(index)),
 		isDisabled: state !== current && !allowed.has(state),
 	}))
