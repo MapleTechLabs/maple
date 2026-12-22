@@ -22,6 +22,7 @@ import { defaultGaugeMax } from "../kit/gauge"
 import { exemplarQueryOf } from "../kit/tile-overlays"
 import {
 	deriveDefaultWidgetTitle,
+	formulaLetters,
 	hasActiveGroupBy,
 	hiddenSeriesBaseNames,
 	inferDefaultUnitForQueries,
@@ -150,6 +151,8 @@ export const toInitialState = (widget: Widget): EditorState => {
 				: isProductFunnel
 					? [resetQueryForDataSource(createQueryDraft(0), "product_events")]
 					: [standInQuery]
+	const formulas = panel === "list" ? [] : (loaded?.formulas ?? [])
+	const letters = Arr.map(queries, (query) => Str.toUpperCase(query.name))
 	return {
 		visualization: normalized.visualization,
 		title: widget.display.title ?? "",
@@ -159,9 +162,11 @@ export const toInitialState = (widget: Widget): EditorState => {
 		stacked: widget.display.stacked ?? false,
 		curveType: widget.display.curveType ?? "linear",
 		queries,
+		// A stored formula naming no query lost it before this edit.
+		removedLetters: Arr.difference(formulaLetters(formulas), letters),
 		keepsStoredSource: isStandIn && !isSql,
 		queryFixed: routeStandIn?.kind === "fixed",
-		formulas: panel === "list" ? [] : (loaded?.formulas ?? []),
+		formulas,
 		comparisonMode: comparison.mode === "previous_period" ? "previous_period" : "none",
 		includePercentChange: comparison.includePercentChange ?? true,
 		unit: widget.display.unit ?? inferDefaultUnitForQueries(loaded?.queries ?? []) ?? "number",

@@ -99,6 +99,8 @@ export const EditorState = Schema.Struct({
 	stacked: Schema.Boolean,
 	curveType: Schema.Literals(["linear", "monotone"]),
 	queries: Schema.Array(QueryDraft),
+	/** Letters formulas named when their query went; a new query skips one still named. */
+	removedLetters: Schema.Array(Schema.String),
 	/** A fixed-endpoint widget whose stand-in queries are untouched: Apply and the preview keep its source. */
 	keepsStoredSource: Schema.Boolean,
 	/** A fixed endpoint no builder query computes: its query is read-only and Apply always keeps its source. */

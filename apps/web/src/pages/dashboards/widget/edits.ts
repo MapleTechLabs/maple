@@ -8,9 +8,9 @@ import {
 } from "@maple/query-client/query-builder"
 import { fromPanelType } from "../model/kit/chart-registry"
 import { switchDataSource } from "../../../kit/query-builder/change"
-import { inferDefaultUnitForQueries, type MetricUnits } from "./drafts"
+import { formulaLetters, inferDefaultUnitForQueries, type MetricUnits } from "./drafts"
 import type { EditorState, QueryDraft } from "./editor-state"
-import { Array as Arr, Number as Num, Option } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 export const updateQuery = (
 	state: EditorState,
@@ -55,22 +55,30 @@ export const setDataSource = (
 		),
 	)
 
-/** The letter after the highest one in use, so a removed letter a formula still names is not taken over. */
-const nextQueryIndex = (queries: ReadonlyArray<QueryDraft>): number => {
+/** The letter after the highest one in use, past any removed letter a formula still names. */
+const nextQueryIndex = ({ queries, formulas, removedLetters }: EditorState): number => {
 	const names = Arr.map(queries, (query) => query.name)
-	return Option.match(
+	const first = Option.match(
 		Arr.findLastIndex(Arr.range(0, 25), (index) => names.includes(queryLabel(index))),
 		{
 			onNone: () => queries.length,
 			onSome: (highest) => Num.max(queries.length, Num.increment(highest)),
 		},
 	)
+	const reserved = Arr.intersection(removedLetters, formulaLetters(formulas))
+	return Option.getOrElse(
+		Arr.findFirst(
+			Arr.range(first, Num.sum(first, reserved.length)),
+			(index) => !reserved.includes(queryLabel(index)),
+		),
+		() => first,
+	)
 }
 
 /** A default draft under the next letter. */
 export const addQuery = (state: EditorState, id: string): EditorState => ({
 	...state,
-	queries: [...state.queries, { ...createQueryDraft(nextQueryIndex(state.queries)), id }],
+	queries: [...state.queries, { ...createQueryDraft(nextQueryIndex(state)), id }],
 })
 
 /** A copy appended under the next letter. */
@@ -80,7 +88,7 @@ export const cloneQuery = (state: EditorState, sourceId: string, id: string): Ed
 	const source = found.value
 	return {
 		...state,
-		queries: [...state.queries, { ...source, id, name: queryLabel(nextQueryIndex(state.queries)) }],
+		queries: [...state.queries, { ...source, id, name: queryLabel(nextQueryIndex(state)) }],
 	}
 }
 
@@ -91,6 +99,16 @@ export const removeQuery = (state: EditorState, queryId: string): EditorState =>
 		: {
 				...state,
 				queries: Arr.filter(state.queries, (query) => query.id !== queryId),
+				removedLetters: Arr.union(
+					state.removedLetters,
+					Arr.intersection(
+						Arr.map(
+							Arr.filter(state.queries, (query) => query.id === queryId),
+							(query) => Str.toUpperCase(query.name),
+						),
+						formulaLetters(state.formulas),
+					),
+				),
 			}
 
 export const addFormula = (state: EditorState, id: string): EditorState => ({
