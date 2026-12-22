@@ -33,6 +33,7 @@ import {
 	canReadDeployments,
 	canReadSmartAlerts,
 	presenceOf,
+	canManageBilling,
 	type ShellClerk,
 	shellAudience,
 } from "./shell/state"
@@ -188,6 +189,7 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasSecurityAudit: flagOf(model, "securityAudit"),
 	hasAlertFlows: flagOf(model, "alertFlows"),
 	hasSmartAlerts: canReadSmartAlerts(shellClerkOf(model)),
+	canManageBilling: canManageBilling(shellClerkOf(model)),
 	canReadDeployments:
 		!isLabMode() &&
 		flagOf(model, "deployments") &&

@@ -1,5 +1,6 @@
 /** Sample props for the local preview renders (`bun run --cwd packages/email preview`). */
 import type { AlertNotificationProps } from "./alert-notification"
+import type { SetupGuideProps } from "./setup-guide"
 import type {
 	Delta,
 	DigestBreakdownRow,
@@ -490,4 +491,17 @@ export const quietWebAnalyticsDigestProps: WebAnalyticsDigestProps = {
 	]),
 	sources: shareOf([{ icon: emailIcon("direct"), label: "Direct", value: 84 }]),
 	ai: { referrals: { sessions: 0, delta: { kind: "none" }, byProduct: [] }, crawlers: null },
+}
+
+export const setupGuideProps: SetupGuideProps = {
+	orgName: "Acme",
+	prompt: Arr.join(
+		[
+			"Set up Maple observability in this repo by following https://maple.dev/SKILL.md",
+			"Ingest endpoint: https://ingest.maple.dev",
+			"Public ingest key: maple_pk_sample",
+		],
+		"\n",
+	),
+	setupUrl: "https://app.maple.dev/quick-start",
 }

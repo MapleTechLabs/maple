@@ -16,7 +16,7 @@ export { TestTrace }
 import { LiveData } from "../model/quick-start-live"
 import { Team } from "../model/quick-start-team"
 import { Offer } from "../pricing/messages"
-import { Platform, RegionChoice, SaveEntry } from "./messages"
+import { Platform, RegionChoice, SaveEntry, TrialStart } from "./messages"
 import type { ScreenStep } from "./Shell"
 import type { StackPlatform } from "../model/onboarding-stack"
 import { NativePageContext } from "../../../context"
@@ -58,6 +58,10 @@ export const QuickStartProps = Schema.Struct({
 	isPlanActive: Schema.Boolean,
 	/** A new org gets the no-card trial; one whose plan lapsed, a subscription. */
 	offer: Offer,
+	/** When the running no-card trial ends; `null` off it (a card is on file, or there is no billing). */
+	trialEndsAt: Schema.NullOr(Schema.Finite),
+	/** The viewer may add the card (`billing:manage`); others are not asked for one. */
+	canManageBilling: Schema.Boolean,
 	/** Opened with `?checkout=complete`. */
 	isCheckoutReturn: Schema.Boolean,
 	/** The org's name, or "Your team" without one. */
@@ -65,6 +69,8 @@ export const QuickStartProps = Schema.Struct({
 	timeZone: Schema.String,
 	/** Where the last step sends them (`redirect_url`, else home). */
 	redirectUrl: Schema.optional(Schema.String),
+	/** "Email me the setup" can work: self-hosted accounts have no address to send it to. */
+	canEmailSetup: Schema.Boolean,
 	/** The active org's page context, for the drawer's connect flow; `null` keeps the drawer shut. */
 	connectContext: Schema.NullOr(NativePageContext),
 })
@@ -79,12 +85,24 @@ export const ConnectKeys = Schema.Union([
 	Schema.TaggedStruct("Failed", { failure: LoadFailure }),
 ])
 
+/** "Email me the setup": not asked for, on its way, sent, or refused with the reason. */
+export const SetupEmail = Schema.Union([
+	Schema.TaggedStruct("Idle", {}),
+	Schema.TaggedStruct("Sending", {}),
+	Schema.TaggedStruct("Sent", {}),
+	Schema.TaggedStruct("Failed", { message: Schema.String }),
+])
+export type SetupEmail = typeof SetupEmail.Type
+
 /** The connect and live steps' state: the test trace, what is arriving, which providers are connected. */
 export const ConnectData = Schema.Struct({
 	testTrace: TestTrace,
 	presence: SignalPresenceData.schema,
 	/** Connected stays connected for the visit: a list read before a fresh create cannot untick it. */
 	connected: Schema.Record(Schema.String, Schema.Boolean),
+	/** The by-hand guide is unfolded: the agent prompt above it is the way in until then. */
+	isByHandOpen: Schema.Boolean,
+	/** The by-hand guide's tab: `install` or `instrument`. */
 	setupTab: Schema.String,
 	packageTab: Schema.String,
 	/** Polls so far this visit: how long the first reads have been given. */
@@ -96,7 +114,8 @@ export const initialConnect: ConnectData = {
 	testTrace: { _tag: "Idle" },
 	presence: AsyncData.Idle(),
 	connected: {},
-	setupTab: "agent",
+	isByHandOpen: false,
+	setupTab: "install",
 	packageTab: "npm",
 	polls: 0,
 }
@@ -167,12 +186,18 @@ export const QuickStartModel = Schema.Struct({
 	/** `null` until the saved progress is read. */
 	state: Schema.NullOr(QuickStartState),
 	saveEntry: SaveEntry,
+	trial: TrialStart,
 	region: RegionChoice,
 	/** The stack step's language search; not saved, it starts empty each visit. */
 	languageQuery: Schema.String,
 	/** Back from Stripe, and the plan has not been seen yet: the plan step's cards wait on the sync. */
 	isCheckoutReturn: Schema.Boolean,
 	connect: ConnectData,
+	setupEmail: SetupEmail,
+	/** The live step's Add a card spins; kept while the page leaves for the checkout. */
+	isAddingCard: Schema.Boolean,
+	/** The end of a trial that ran out while the page was open: its "$0 today" no longer holds. */
+	endedTrialAt: Schema.NullOr(Schema.Finite),
 	/** The live step's findings from the org's last 24 hours, read when it shows. */
 	live: LiveData.schema,
 	/** The team step's workspace and invitations, read when the step shows. */
@@ -181,6 +206,26 @@ export const QuickStartModel = Schema.Struct({
 	drawer: Schema.NullOr(ConnectDrawer),
 })
 export type QuickStartModel = typeof QuickStartModel.Type
+
+/**
+ * The trial is starting (or about to): a new org past its region, with no plan, not back from Stripe.
+ * No screen asks for it; the plan cards show only once this gave up.
+ */
+export const isTrialStarting = (model: QuickStartModel, props: QuickStartProps): boolean =>
+	model.state !== null &&
+	model.trial !== "Cards" &&
+	!model.isCheckoutReturn &&
+	!props.needsRegion &&
+	props.hasPlan === false &&
+	props.offer === "Trial"
+
+/** Back from the live step's checkout while the customer still reads as the trial: the sync is out. */
+export const isConfirmingCard = (model: QuickStartModel, props: QuickStartProps): boolean =>
+	model.isCheckoutReturn && props.trialEndsAt !== null
+
+/** The running trial the card offer is for, or `null` when there is none to offer it on. */
+export const offeredTrialEnd = (model: QuickStartModel, props: QuickStartProps): number | null =>
+	props.canManageBilling && props.trialEndsAt !== model.endedTrialAt ? props.trialEndsAt : null
 
 export const storageKeyFor = (orgId: string): string =>
 	storageKeyOf(orgId === "" ? Option.none() : Option.some(orgId))

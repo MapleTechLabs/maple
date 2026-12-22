@@ -68,7 +68,7 @@ const Trail = (h: H, items: ReadonlyArray<TrailItem>) =>
 		}),
 	)
 
-export type TrailInputs = Readonly<{ hasPlan: boolean }>
+export type TrailInputs = Readonly<{ showsPlan: boolean }>
 
 const trailOf = (state: QuickStartState, inputs: TrailInputs, step: ScreenStep): ReadonlyArray<TrailItem> => {
 	const picks = Num.sum(state.stack.languages.length, state.stack.platforms.length)
@@ -79,8 +79,8 @@ const trailOf = (state: QuickStartState, inputs: TrailInputs, step: ScreenStep):
 			? { answer, to: step === "region" ? null : id }
 			: { answer: null, to: null }
 	return [
-		// A held plan skips its step, so there is nothing to reopen.
-		{ label: "Plan", answer: inputs.hasPlan ? "Plan" : null, isCurrent: step === "plan", to: null },
+		// Most orgs never see the plan step: their trial starts by itself.
+		...(inputs.showsPlan ? [{ label: "Plan", answer: null, isCurrent: step === "plan", to: null }] : []),
 		{
 			label: "Stack",
 			...done("stack", picks === 0 ? "Skipped" : `${picks} picked`),

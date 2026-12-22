@@ -18,9 +18,12 @@ export const PROPS: QuickStartProps = {
 	hasPlan: true,
 	isPlanActive: true,
 	offer: "Trial",
+	trialEndsAt: null,
+	canManageBilling: true,
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",
+	canEmailSetup: true,
 	connectContext: fixtureNativeContext({ orgId: "org_1", timeZone: "UTC" }),
 }
 

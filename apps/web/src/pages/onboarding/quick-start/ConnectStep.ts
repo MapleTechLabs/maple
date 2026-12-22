@@ -1,22 +1,24 @@
 /**
- * The connect step (providers, the SDK guide with the agent hand-off, the test trace) and its preview
- * of what has reached Maple so far. As `page/onboarding/quick-start-view`'s `connectStep`.
+ * The connect step (the coding-agent prompt, providers, the by-hand guide, the test trace) and its
+ * preview of what has reached Maple so far. The two ways that work best come first.
  */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
+import { CollapsibleView } from "@maple/views/kit/Collapsible"
 import { CopyButton } from "@maple/views/kit/CopyButton"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
+import { Panel } from "@maple/views/kit/Panel"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { presenceOf, type TelemetrySignalKind } from "@maple/views/data/signal-presence"
 import { Array as Arr, Option } from "effect"
 import * as GuidedSetup from "../../../kit/guided-setup"
@@ -29,9 +31,10 @@ import {
 	type StackPlatform,
 } from "../model/onboarding-stack"
 import type { QuickStartState } from "../model/quick-start-state"
-import { ConnectInstructions, FrameworkPicker } from "../../../kit/GuidedSetup"
+import { AGENT_COPY, ConnectInstructions, FrameworkPicker } from "../../../kit/GuidedSetup"
 import { QuickStartMessage } from "./messages"
-import type { ConnectData, ConnectKeys as ConnectKeysSchema } from "./model"
+import type { ConnectData, ConnectKeys as ConnectKeysSchema, SetupEmail } from "./model"
+import { NoteRow, SetupEmailButton, SetupEmailText } from "./SetupEmail"
 import { STEP_BODY_CLASS, StepFooter } from "./Shell"
 import {
 	GOOD_TEXT_CLASS,
@@ -51,8 +54,10 @@ export const keysOf = (keys: ConnectKeys): GuidedSetup.SetupKeys =>
 export type ConnectInputs<R> = Readonly<{
 	state: QuickStartState
 	connect: ConnectData
+	/** `null` where it cannot be sent: the link alone is offered. */
+	setupEmail: SetupEmail | null
 	keys: ConnectKeys
-	/** The agent tab's hand-off (its own component). */
+	/** The coding-agent prompt and its run (its own component). */
 	agentPrompt: View.Content<QuickStartMessage, R>
 	/** Push sources made after their sheet was dismissed: their one-time token is still there. */
 	resumable: ReadonlyArray<StackPlatform>
@@ -111,23 +116,19 @@ const TEST_TRACE_NOTE = {
 	Sent: `Sent as ${TEST_TRACE_SERVICE}. It takes a few minutes to show in Traces. Continue opens once your own app sends data.`,
 } as const
 
-/** A bordered line of the connect step: a sentence, then its one action. */
-const NoteRow = (h: H) =>
-	HStack(h, {
-		gap: "3",
-		justify: "between",
-		wrap: true,
-		className: "rounded-md border border-border px-4 py-3",
-	})
-
-/** Below `sm` only: wiring an app up takes the machine its code is on, so the page's link goes there. */
-const ComputerNote = (h: H, setupLink: string) =>
+/** Below `sm` only: wiring an app up takes the machine its code is on, so the setup goes there. */
+const ComputerNote = (h: H, setupLink: string, setupEmail: SetupEmail | null) =>
 	// Wrapped, so the column's side padding lands outside the row's border, not inside it.
 	h.div.class("sm:hidden").children(
 		NoteRow(h).children(
-			Typography(h, { size: "xs", tone: "muted", as: "p", className: "min-w-48 flex-1" }).children(
-				"Adding Maple to your app takes the computer your code is on. Copy the link and open it there.",
+			SetupEmailText(
+				h,
+				setupEmail ?? { _tag: "Idle" },
+				setupEmail === null
+					? "Adding Maple to your app takes the computer your code is on. Open this link there."
+					: "Adding Maple to your app takes the computer your code is on. Send the setup there.",
 			),
+			setupEmail !== null && SetupEmailButton(h, setupEmail, "connect_step"),
 			CopyButton(h, {
 				key: "setup-link",
 				props: {
@@ -135,7 +136,7 @@ const ComputerNote = (h: H, setupLink: string) =>
 					label: "link to this setup",
 					idleLabel: "Copy link",
 					idleIcon: "LinkIcon",
-					variant: "outline",
+					variant: "ghost",
 					size: "sm",
 				},
 				onEmit: (event) =>
@@ -181,7 +182,8 @@ const uniqueStackLanguages = (state: QuickStartState) => {
 	})
 }
 
-const YourAppSection = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<typeof languageDocsOf>) => {
+/** The packages and code for the picked languages, for whoever would rather not use an agent. */
+const ByHandGuide = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<typeof languageDocsOf>) => {
 	const { state, connect } = inputs
 	const uniqueLanguages = uniqueStackLanguages(state)
 	const frameworks = Arr.map(uniqueLanguages, frameworkForLanguage)
@@ -200,7 +202,7 @@ const YourAppSection = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<type
 		onSnippetCopy: (snippet) => QuickStartMessage.CopiedSnippet({ snippet }),
 		variant: "boxed",
 		idBases: { setup: 60, packages: 70 },
-		agentPrompt: inputs.agentPrompt,
+		isManualOnly: true,
 		...(docs !== undefined && frameworks.length === 1 && { docs }),
 	})
 
@@ -225,31 +227,13 @@ const YourAppSection = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<type
 			},
 			className: "flex flex-col gap-3",
 			tabClassName: "gap-1.5",
-			wrapList: (list) =>
-				HStack(h, { gap: "3", justify: "between", wrap: true, align: "center" }).children(
-					Eyebrow(h, { variant: "label", as: "h2", className: hstackClass({ gap: "2" }) }, [
-						"Your app",
-					]),
-					list,
-				),
 			panelClassName: "mt-0",
 			panel: () => (instructions === null ? [] : [instructions]),
 		})
 	}
 
-	const [only] = uniqueLanguages
 	return VStack(h, { gap: "3" }).children(
-		HStack(h, { gap: "3", justify: "between", wrap: true }).children(
-			Eyebrow(h, { variant: "label", as: "h2", className: hstackClass({ gap: "2" }) }, ["Your app"]),
-			only !== undefined &&
-				HStack(h, {
-					gap: "1.5",
-					align: "center",
-					className:
-						"rounded-sm border border-border bg-card px-2 py-1 text-xs text-muted-foreground",
-				}).children(Icon(h, STACK_LANGUAGES[only].icon, { size: 14 }), STACK_LANGUAGES[only].label),
-		),
-		only === undefined &&
+		uniqueLanguages.length === 0 &&
 			FrameworkPicker(h, {
 				selected: activeFramework,
 				compact: true,
@@ -258,6 +242,35 @@ const YourAppSection = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<type
 		instructions,
 	)
 }
+
+const ByHandSection = <R>(h: H, inputs: ConnectInputs<R>) => {
+	const isOpen = inputs.connect.isByHandOpen
+	return CollapsibleView(
+		h,
+		{
+			isOpen,
+			onToggle: QuickStartMessage.ToggledByHand(),
+			panelId: "quick-start-by-hand",
+			trigger: [
+				DisclosureChevron(h, { isOpen, direction: "right", size: 14 }),
+				"Add it by hand instead",
+			],
+			triggerClassName:
+				"flex items-center gap-2 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground active:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+			panelClassName: "pt-3",
+		},
+		[ByHandGuide(h, inputs, languageDocsOf(inputs.state.stack))],
+	)
+}
+
+/** Providers that send data within minutes of a sign-in, offered while few are picked. */
+const SUGGESTED_PLATFORMS: ReadonlyArray<StackPlatform> = ["cloudflare", "planetscale", "railway"]
+
+/** The picked providers, then suggestions while fewer than three are picked. */
+const providersOf = (picked: ReadonlyArray<StackPlatform>): ReadonlyArray<StackPlatform> =>
+	picked.length >= SUGGESTED_PLATFORMS.length
+		? picked
+		: Arr.take(Arr.union(picked, SUGGESTED_PLATFORMS), SUGGESTED_PLATFORMS.length)
 
 const KeysNote = (h: H, keys: ConnectKeys) =>
 	keys._tag === "Denied"
@@ -279,28 +292,32 @@ const KeysNote = (h: H, keys: ConnectKeys) =>
 
 export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 	const { state, connect } = inputs
-	const { platforms } = state.stack
-	const docs = languageDocsOf(state.stack)
 	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
 		VStack(h, { gap: "2.5" }).children(
 			Heading(h, { level: 1, variant: "display" }).children("Connect your stack"),
 			StepLede(h).children(
-				"Add a few lines to your app, or hand one prompt to your coding agent. Every request then shows up in Maple.",
+				"Hand one prompt to your coding agent, or connect a provider. Either way the first data lands here in minutes.",
 			),
 		),
-		ComputerNote(h, inputs.setupLink),
-		platforms.length > 0 &&
-			VStack(h, { gap: "3", as: "section" }).children(
-				Eyebrow(h, { variant: "label", as: "h2" }, ["Providers"]),
-				DividedList(h, { as: "ul", className: "overflow-hidden bg-card" }).children(
-					...Arr.map(platforms, (platform) => ProviderRow(h, inputs, platform)),
+		ComputerNote(h, inputs.setupLink, inputs.setupEmail),
+		VStack(h, { gap: "3", as: "section" }).children(
+			Eyebrow(h, { variant: "label", as: "h2" }, ["Your app"]),
+			Panel(h, { className: "gap-3 p-4" }).children(
+				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(AGENT_COPY),
+				inputs.agentPrompt,
+			),
+			KeysNote(h, inputs.keys),
+			ByHandSection(h, inputs),
+		),
+		VStack(h, { gap: "3", as: "section" }).children(
+			Eyebrow(h, { variant: "label", as: "h2" }, ["Providers"]),
+			DividedList(h, { as: "ul", className: "overflow-hidden bg-card" }).children(
+				...Arr.map(providersOf(state.stack.platforms), (platform) =>
+					ProviderRow(h, inputs, platform),
 				),
 			),
-		VStack(h, { gap: "3", as: "section" }).children(
-			YourAppSection(h, inputs, docs),
-			KeysNote(h, inputs.keys),
-			TestTraceRow(h, connect, inputs.keys),
 		),
+		h.div.children(TestTraceRow(h, connect, inputs.keys)),
 		StepFooter(
 			h,
 			// Continue opens once something arrives; until then the way on is an explicit "later".

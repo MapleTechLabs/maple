@@ -1,5 +1,6 @@
 /** `/org-required`'s header and form: the name, the region, and the orgs the user could open instead. */
 import type { Html } from "effect/ui/html"
+import { TRIAL_DURATION_DAYS } from "@maple/domain/billing"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Button } from "@maple/views/kit/Button"
 import { Grid } from "@maple/views/kit/Grid"
@@ -221,6 +222,9 @@ export const Form = (
 						`${model.phase._tag === "Created" ? "Open" : "Create"} ${nameOf(model.name)}`,
 						Icon(h, "ArrowRightIcon", { size: 16 }),
 					],
+				),
+				Typography(h, { size: "xs", tone: "muted", as: "p", className: "text-center" }).children(
+					`Starts a ${TRIAL_DURATION_DAYS}-day free trial. No credit card needed.`,
 				),
 				Arr.map(memberships, (organization) => MembershipRow(h, model, organization)),
 				Arr.map(model.invitations ?? [], (invitation) => InvitationRow(h, model, invitation)),

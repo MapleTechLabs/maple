@@ -478,15 +478,15 @@ describe("the no-card trial", () => {
 				NOW,
 			)
 			expect.soft(notice?._tag).toBe("Capped")
-			expect
-				.soft(notice !== null && notice._tag !== "Ending" ? notice.featureIds : [])
-				.toEqual(["logs", "metrics"])
+			expect.soft(notice?._tag === "Capped" ? notice.featureIds : []).toEqual(["logs", "metrics"])
 		}
 
 		// asks in the last days, before a cap only nears
 		expect.soft(getTrialNotice(onTrial(3, { logs: used(85) }), NOW)?._tag).toBe("Ending")
 		expect.soft(getTrialNotice(onTrial(10, { logs: used(85) }), NOW)?._tag).toBe("Approaching")
-		expect.soft(getTrialNotice(onTrial(10, { logs: used(10) }), NOW)).toBeNull()
+		expect.soft(getTrialNotice(onTrial(10, { logs: used(10) }), NOW)?._tag).toBe("Flowing")
+		// a test trace is not data flowing
+		expect.soft(getTrialNotice(onTrial(10, { traces: used(0.0001) }), NOW)).toBeNull()
 
 		{
 			// counts a bought plan or add-on as paid, never the trial, the free row or an auto-enabled one

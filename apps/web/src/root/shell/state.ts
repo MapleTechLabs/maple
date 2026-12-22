@@ -103,6 +103,7 @@ export const ShellState = Schema.Struct({
 	namespaceQuery: Schema.String,
 	isQuotaApproachingDismissed: Schema.Boolean,
 	iosPromptDismissedUsers: Schema.Array(Schema.String),
+	trialOfferDismissedOrgs: Schema.Array(Schema.String),
 	/** The server serves a newer build than this tab. */
 	isAppOutdated: Schema.Boolean,
 	/** The most recent API request's trace for this org, for one-click inspection in the palette. */
@@ -142,6 +143,7 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	namespaceQuery: "",
 	isQuotaApproachingDismissed: flags.isQuotaApproachingDismissed ?? false,
 	iosPromptDismissedUsers: flags.iosPromptDismissedUsers ?? [],
+	trialOfferDismissedOrgs: flags.trialOfferDismissedOrgs ?? [],
 	isAppOutdated: false,
 	lastApiTrace: null,
 	platform: flags.platform ?? "mac",
@@ -163,6 +165,10 @@ export type ShellClerk = Readonly<{
 	/** What the viewer may do in the active org, once Clerk has read their membership. */
 	maybeGrants: Option.Option<Policy.Grants>
 }>
+
+/** Self-hosted has no billing to manage. */
+export const canManageBilling = (clerk: ShellClerk | null): boolean =>
+	Option.exists(clerk?.maybeGrants ?? Option.none(), (grants) => Policy.can(grants, "billing:manage"))
 
 /** Holds read access and nothing else: follows the product without operating it. */
 const isReadOnly = (grants: Policy.Grants): boolean =>

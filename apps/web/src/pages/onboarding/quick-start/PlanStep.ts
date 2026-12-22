@@ -1,46 +1,37 @@
-/** The plan step: the trial (or, for a lapsed org, the subscribe) pitch over the pricing cards. First step, so no Back. */
+/**
+ * The plan step: the trial (or, for a lapsed org, the subscribe) pitch over the pricing cards. First step, so no Back.
+ * A new org normally never sees it: its trial starts by itself.
+ */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { TRIAL_DURATION_DAYS, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
 import { Heading } from "@maple/views/kit/Heading"
-import { Panel } from "@maple/views/kit/Panel"
-import { Skeleton } from "@maple/views/kit/Skeleton"
+import { Spinner } from "@maple/views/kit/Spinner"
 import { VStack } from "@maple/views/kit/Stack"
-import { Array as Arr } from "effect"
+import { StepLede } from "../../../kit/OnboardingParts"
 import type { Offer } from "../pricing/messages"
 
-/** Drawn while the customer is still loading. */
-const PricingSkeleton = <M>(h: Html.H<M>) =>
-	h.div
-		.attrs({
-			role: "status",
-			"aria-label": "Loading plans",
-			class: "grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-3xl mx-auto",
-		})
+/** While the trial starts, about a second: no question to answer, so no cards. */
+export const StartingTrial = <M>(h: Html.H<M>, orgName: string) =>
+	VStack(h, {
+		align: "center",
+		justify: "center",
+		grow: true,
+		gap: "4",
+		className: "px-6 pb-24 text-center",
+	})
+		.attr("role", "status")
 		.children(
-			...Arr.map([0, 1], () =>
-				Panel(h, { className: "gap-4 p-6" }).children(
-					Skeleton(h, { className: "h-5 w-24" }),
-					Skeleton(h, { className: "h-8 w-32" }),
-					h.div
-						.class("space-y-2 pt-2")
-						.children(
-							Skeleton(h, { className: "h-3 w-full" }),
-							Skeleton(h, { className: "h-3 w-5/6" }),
-							Skeleton(h, { className: "h-3 w-4/6" }),
-							Skeleton(h, { className: "h-3 w-3/6" }),
-						),
-					Skeleton(h, { className: "h-10 w-full rounded-md" }),
+			Spinner(h, "text-muted-foreground", 20),
+			VStack(h, { gap: "2.5", align: "center" }).children(
+				Heading(h, { level: 1, variant: "display" }).children(`Setting up ${orgName}`),
+				StepLede(h).children(
+					`Starting your ${TRIAL_DURATION_DAYS}-day free trial. No credit card needed.`,
 				),
 			),
 		)
 
-export const PlanStep = <M, R>(
-	h: Html.H<M>,
-	isCustomerLoading: boolean,
-	offer: Offer,
-	pricing: View.Input<M, R>,
-) =>
+export const PlanStep = <M, R>(h: Html.H<M>, offer: Offer, pricing: View.Input<M, R>) =>
 	VStack(h, { align: "center", grow: true, className: "px-6 pb-12 pt-4 sm:px-12 lg:px-16" }).children(
 		h.div
 			.class("w-full max-w-5xl")
@@ -59,6 +50,6 @@ export const PlanStep = <M, R>(
 								: "Your data is still here. Subscribe to start ingesting again. Cancel anytime.",
 						),
 				),
-				isCustomerLoading ? PricingSkeleton(h) : pricing,
+				pricing,
 			),
 	)

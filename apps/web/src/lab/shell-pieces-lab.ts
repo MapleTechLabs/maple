@@ -50,6 +50,7 @@ const onTrial = (daysLeft: number, usage: { logs: number; traces: number; metric
 const BANNER_STATES: ReadonlyArray<readonly [string, BillingCustomer]> = [
 	["Logs and metrics at their cap", onTrial(9, { logs: 100, traces: 40, metrics: 100 })],
 	["Last days", onTrial(2, { logs: 30, traces: 12, metrics: 5 })],
+	["Data just started flowing", onTrial(13, { logs: 0.4, traces: 1.2, metrics: 0 })],
 	["Traces nearing the cap", onTrial(9, { logs: 30, traces: 86, metrics: 5 })],
 	[
 		// As Autumn returns it: the ended trial's row deleted, the trial kept in `trialsUsed`.
@@ -80,8 +81,11 @@ export const TrialBannersLab = Html.component({
 						...BillingBanners(h, {
 							customer,
 							isQuotaApproachingDismissed: false,
+							isTrialOfferDismissed: false,
+							canManageBilling: true,
 							nowMs: BANNERS_NOW_MS,
 							onDismissQuota: NOOP,
+							onDismissTrialOffer: NOOP,
 							onUpdatePaymentMethod: NOOP,
 						}),
 					),

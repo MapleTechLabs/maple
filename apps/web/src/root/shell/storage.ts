@@ -20,6 +20,8 @@ export const THEME_STORAGE_KEY = "maple-theme"
 export const NO_SCHEDULES_STORAGE_PREFIX = "maple.oncall.no-schedules."
 /** `maple.ios-app-prompt.dismissed.<userId>`: that user closed the card here. */
 export const IOS_PROMPT_STORAGE_PREFIX = "maple.ios-app-prompt.dismissed."
+/** `maple.billing.trial-offer.dismissed.<orgId>`: the "your data is flowing" card ask was closed. */
+export const TRIAL_OFFER_STORAGE_PREFIX = "maple.billing.trial-offer.dismissed."
 /** `useSessionDismiss("quota-banner-approaching")`. */
 export const QUOTA_DISMISS_KEY = "quota-banner-approaching"
 
@@ -54,6 +56,7 @@ export type ShellFlags = Readonly<{
 	rememberedSurfaces?: Readonly<Record<string, ReadonlyArray<NavSurface>>>
 	isQuotaApproachingDismissed?: boolean
 	iosPromptDismissedUsers?: ReadonlyArray<string>
+	trialOfferDismissedOrgs?: ReadonlyArray<string>
 	platform?: Platform
 }>
 
@@ -118,9 +121,9 @@ export const isSidebarOpenIn = (cookie: string): boolean =>
 
 /** Persisted shell UI state, read once before the first render. */
 export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* () {
-	const dismissedIos = yield* readPrefixed(IOS_PROMPT_STORAGE_PREFIX, (raw) =>
-		raw === "1" ? Option.some(true) : Option.none(),
-	)
+	const isMarked = (raw: string) => (raw === "1" ? Option.some(true) : Option.none())
+	const dismissedIos = yield* readPrefixed(IOS_PROMPT_STORAGE_PREFIX, isMarked)
+	const dismissedTrialOffers = yield* readPrefixed(TRIAL_OFFER_STORAGE_PREFIX, isMarked)
 	return {
 		isSidebarOpen: isSidebarOpenIn(document.cookie),
 		isMobile: window.matchMedia(MOBILE_QUERY).matches,
@@ -142,6 +145,7 @@ export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* ()
 		),
 		isQuotaApproachingDismissed: yield* readQuotaApproachingDismissed,
 		iosPromptDismissedUsers: Rec.keys(dismissedIos),
+		trialOfferDismissedOrgs: Rec.keys(dismissedTrialOffers),
 		platform: detectPlatform(),
 	}
 })
@@ -192,6 +196,9 @@ export const saveSidebarState = (isOpen: boolean) =>
 export const dismissQuotaBanner = Effect.ignore(
 	Effect.sync(() => window.sessionStorage.setItem(QUOTA_DISMISS_KEY, "1")),
 )
+
+export const saveTrialOfferDismissed = (orgId: string) =>
+	Effect.sync(() => writeLocalStorage(`${TRIAL_OFFER_STORAGE_PREFIX}${orgId}`, "1"))
 
 export const saveIosPromptDismissed = (userId: string) =>
 	Effect.sync(() => writeLocalStorage(`${IOS_PROMPT_STORAGE_PREFIX}${userId}`, "1"))

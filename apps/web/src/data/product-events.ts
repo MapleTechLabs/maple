@@ -14,6 +14,9 @@
  */
 
 export type ProductEvent =
+	/** A quick-start step showed; `step` is `region`, `plan` (only when its cards do), `stack`, `connect`, `live` or `team`. */
+	| "onboarding_step_viewed"
+	/** A quick-start step was finished; `step` as in `onboarding_step_viewed`. */
 	| "onboarding_step_completed"
 	/** A step was left undone on purpose ("I'll do this later" on connect); `sent_test_trace` and `setup_tab` say what was tried. */
 	| "onboarding_step_deferred"
@@ -23,6 +26,8 @@ export type ProductEvent =
 	| "onboarding_snippet_copied"
 	/** The connect step's test trace reached ingest. */
 	| "onboarding_test_trace_sent"
+	/** The setup link and agent prompt went to the person's own inbox; `surface` is `connect_step` or `team_step`. */
+	| "onboarding_setup_emailed"
 	/** The phone note's link to this setup was copied, to carry on from a computer. */
 	| "onboarding_setup_link_copied"
 	/** The coding-agent setup prompt was shown; `surface` says where (the connect step, an empty state, ...). */

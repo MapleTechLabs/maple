@@ -10,7 +10,7 @@ import type { QuickStartState } from "../model/quick-start-state"
 import { type ConnectKeys, ConnectPreview, ConnectStep } from "./ConnectStep"
 import { LiveStep } from "./LiveStep"
 import type { QuickStartMessage, RegionChoice } from "./messages"
-import { type ConnectData, hasConnectArrived, hasOwnData, isConnectPending } from "./model"
+import { type ConnectData, type SetupEmail, hasConnectArrived, hasOwnData, isConnectPending } from "./model"
 import { RegionStep } from "./RegionStep"
 import { MotionStep, type ScreenStep, Shell } from "./Shell"
 import { StackPreview, StackStep } from "./StackStep"
@@ -24,10 +24,15 @@ export type ScreenInputs<R = never, RA = never, RD = never> = Readonly<{
 	region: RegionChoice
 	languageQuery: string
 	connect: ConnectData
+	setupEmail: SetupEmail | null
 	keys: ConnectKeys
 	live: LiveData
+	/** The running no-card trial's end: the live step offers the card once data arrives. */
+	trialEndsAt: number | null
+	isAddingCard: boolean
 	orgName: string
-	hasPlan: boolean
+	/** The plan cards are part of this visit: the trail names them and the stack step goes back to them. */
+	showsPlan: boolean
 	hasSmartAlerts: boolean
 	invited: number
 	resumable: ReadonlyArray<StackPlatform>
@@ -49,7 +54,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 			h,
 			{
 				state: inputs.state,
-				trail: { hasPlan: inputs.hasPlan },
+				trail: { showsPlan: inputs.showsPlan },
 				step: inputs.step,
 				account: inputs.account,
 				aside,
@@ -65,7 +70,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 		case "stack":
 			return shell(
 				StackPreview(h, inputs.orgName, inputs.state),
-				StackStep(h, inputs.state, inputs.languageQuery, inputs.hasPlan),
+				StackStep(h, inputs.state, inputs.languageQuery, inputs.showsPlan),
 			)
 		case "connect":
 			return shell(
@@ -73,6 +78,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 				ConnectStep(h, {
 					state: inputs.state,
 					connect: inputs.connect,
+					setupEmail: inputs.setupEmail,
 					keys: inputs.keys,
 					agentPrompt: inputs.agentPrompt,
 					resumable: inputs.resumable,
@@ -92,6 +98,8 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 					orgName: inputs.orgName,
 					invited: inputs.invited,
 					hasSmartAlerts: inputs.hasSmartAlerts,
+					trialEndsAt: inputs.trialEndsAt,
+					isAddingCard: inputs.isAddingCard,
 				}),
 			)
 		case "team":

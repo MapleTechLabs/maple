@@ -122,7 +122,7 @@ const PlatformGroup = (h: H, state: QuickStartState) =>
 				),
 		)
 
-export const StackStep = (h: H, state: QuickStartState, query: string, hasPlan: boolean) => {
+export const StackStep = (h: H, state: QuickStartState, query: string, showsPlan: boolean) => {
 	const picked = Num.sum(state.stack.languages.length, state.stack.platforms.length)
 	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
 		VStack(h, { gap: "2.5" }).children(
@@ -142,7 +142,7 @@ export const StackStep = (h: H, state: QuickStartState, query: string, hasPlan: 
 					Icon(h, "ArrowRightIcon", { size: 16 }),
 				]).on("click", QuickStartMessage.ClickedContinue({ step: "stack" })),
 			],
-			hasPlan ? null : "plan",
+			showsPlan ? "plan" : null,
 		),
 	)
 }

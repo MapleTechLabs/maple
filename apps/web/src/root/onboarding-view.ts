@@ -8,7 +8,7 @@ import { Component } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { productOfRedirect } from "@maple/domain/product"
 import { Option, String as Str } from "effect"
-import { hasLapsedPlan, hasSelectedPlan } from "../kit/billing/plan-gating"
+import { getNoCardTrial, hasLapsedPlan, hasSelectedPlan } from "../kit/billing/plan-gating"
 import type { Inputs } from "../pages/onboarding/model/inputs"
 import {
 	customerOf,
@@ -198,6 +198,10 @@ export const OnboardingScreen = (
 								: null,
 						isPlanActive: !isClerkAuthEnabled || hasSelectedPlan(customer),
 						offer: hasLapsedPlan(customer) ? "Subscribe" : "Trial",
+						trialEndsAt: isClerkAuthEnabled
+							? (getNoCardTrial(customer, inputs.customer.readAtMs ?? 0)?.endsAt ?? null)
+							: null,
+						canManageBilling: connectContext?.canManageBilling === true,
 						isCheckoutReturn: search.checkout === "complete",
 						orgName: Option.match(inputs.maybeOrganization, {
 							onNone: () => "Your team",
@@ -205,6 +209,7 @@ export const OnboardingScreen = (
 						}),
 						timeZone: inputs.timeZone,
 						redirectUrl: search.redirect_url,
+						canEmailSetup: isClerkAuthEnabled,
 						connectContext,
 					},
 					{
