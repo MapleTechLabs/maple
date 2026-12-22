@@ -194,6 +194,38 @@ describe("cloudflare list", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	const drawn = (search: CloudflareSearch) =>
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(
+				CloudflareListPageNoDeps,
+				cloudflareFixtureProps("org_acme", search),
+			)
+			s.loaded("chartRuntime", {})
+			s.loaded("themeColors", {})
+			s.loaded("window", WINDOW_ANSWER)
+			s.keepPending("usage")
+			s.loaded("status", status({ accounts: cloudflareStatusAccounts }))
+			s.loaded("timeseries", [])
+			s.loaded("workers", MAKI_WORKERS)
+			s.loaded("platform", { queues: [], durableObjects: [] })
+			return s
+		})
+
+	it("a zone opens on the list's own window", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn({ timePreset: "7d" })
+					s.loaded("zones", MAKI_ZONES)
+					s.expect(HtmlLocator.role("link", { name: /maple\.dev/ })).toHaveAttribute(
+						"href",
+						/timePreset=7d/,
+					)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
 })
 
 const account = (accountId: string, accountName: string, zones: ReadonlyArray<string>) =>

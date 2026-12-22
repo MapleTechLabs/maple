@@ -23,6 +23,7 @@ import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { ColumnHead, DataTable, DataTableEmpty, NUMERIC_CELL, DataTableRowLink } from "../../../kit/DataTable"
 import { MetaLine } from "../../../kit/InfraRowParts"
+import type { TimeSearch } from "../../../kit/time-controls"
 
 const workerMeta = <M>(h: Html.H<M>, row: WorkerListRow) => [
 	row.nameInOtherAccounts ? "name shared with another account" : "",
@@ -44,6 +45,7 @@ const WorkerRowView = <M>(
 	h: Html.H<M>,
 	row: WorkerListRow,
 	accounts: ReadonlyMap<string, string> | undefined,
+	timeSearch: TimeSearch,
 ) => {
 	const health = workerHealth(row)
 	const invocationsOnly = row.requests > 0
@@ -54,6 +56,7 @@ const WorkerRowView = <M>(
 				scriptName: row.scriptName,
 				// A shared name is only one Worker once the account is pinned.
 				search: {
+					...timeSearch,
 					account: row.nameInOtherAccounts && row.accountId !== "" ? row.accountId : undefined,
 				},
 			}),
@@ -121,6 +124,8 @@ export const WorkerTable = <M>(
 		rows: ReadonlyArray<WorkerListRow>
 		accounts: ReadonlyMap<string, string> | undefined
 		emptyMessage: string | undefined
+		/** The list's own time params, carried to the page a row opens. */
+		timeSearch: TimeSearch
 	}>,
 ) =>
 	DataTable(
@@ -139,7 +144,7 @@ export const WorkerTable = <M>(
 		],
 		options.rows.length === 0
 			? [DataTableEmpty(h, [options.emptyMessage ?? "No Worker invocations in this window"])]
-			: Arr.map(options.rows, (row) => WorkerRowView(h, row, options.accounts)),
+			: Arr.map(options.rows, (row) => WorkerRowView(h, row, options.accounts, options.timeSearch)),
 	)
 
 const NumCell = <M>(h: Html.H<M>, value: string, hidden?: boolean) =>

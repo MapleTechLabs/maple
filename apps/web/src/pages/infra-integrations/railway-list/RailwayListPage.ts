@@ -43,6 +43,7 @@ import {
 import { valueOf } from "../../infra/kit/results"
 import { RailwayFleetBand, RailwayFleetBandLoading } from "./RailwayFleetBand"
 import { type Clock, NOTE, RailwayTable, RailwayTableLoading, triggerIds } from "./RailwayTable"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 
 export const DEFAULT_PRESET = "6h"
 
@@ -187,6 +188,7 @@ const ServicesList = (
 								sort: state.model.sort,
 								clock: state.clock,
 								tooltip,
+								timeSearch: pickTimeSearch(state.search),
 								onSort: (key) => RailwayListMessage.ClickedSort({ key }),
 							}),
 					TooltipPortal(h, tooltip)?.children(...TooltipContent(h, filtered, tooltip.triggerId)) ??

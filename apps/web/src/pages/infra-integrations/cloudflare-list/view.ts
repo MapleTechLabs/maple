@@ -34,6 +34,7 @@ import { accountCounts, accountShares, type ListData, type ListScope } from "./d
 import { IngestBanner } from "./ingest"
 import { QueueTable, WorkerTable } from "./WorkerTables"
 import { type SparkContext, ZoneTable, ZoneTableLoading } from "./ZoneTable"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 
 export const BandLoading = (h: H) => FleetBandLoading(h, 3, FLEET_BAND_BOXED)
 
@@ -192,6 +193,7 @@ const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
 			onSort: (key) => Msg.ClickedZoneSort({ key }),
 			emptyMessage: filtered.length === zones.length ? undefined : "No zones match these filters",
 			spark: inputs.spark,
+			timeSearch: pickTimeSearch(search),
 			onSpark: () => Msg.GotSparklineMessage(),
 		}),
 	)
@@ -247,6 +249,7 @@ const WorkersView = (h: H, inputs: BodyInputs, rows: ReadonlyArray<WorkerListRow
 			accounts: scope.showAccountColumn ? scope.accountNames : undefined,
 			emptyMessage:
 				filtered.length === 0 && rows.length > 0 ? "No Workers match these filters" : undefined,
+			timeSearch: pickTimeSearch(search),
 		}),
 	)
 }

@@ -128,6 +128,20 @@ it("aws list", async () => {
 	expect(html).toContain('d="M0 2 L')
 })
 
+it("a row opens its resource on the list's own window", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn([connection(STREAM)], ECS, { timePreset: "7d" })
+				s.expect(HtmlLocator.role("link", { name: /payments-api/ })).toHaveAttribute(
+					"href",
+					/timePreset=7d/,
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("a region picked on another kind can be cleared where only one region reports", async () => {
 	await expect(
 		run(
