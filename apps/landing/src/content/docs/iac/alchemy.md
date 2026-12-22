@@ -226,6 +226,49 @@ Every prop and output is in [Alchemy resources](/docs/iac/alchemy-resources). Th
 
 To upload source maps, add `mapleSourceMaps()` from `@maple-dev/alchemy/vite` to your Vite config and declare a `Maple.SourceMaps` resource after the build. See [Source maps](/docs/errors/source-maps#upload-with-alchemy).
 
+## Record deployments
+
+> **Beta.** Recorded deployments are rolling out. Until they are on for your organization, deploys are not recorded; contact support to turn them on.
+
+Wrap your stack's state store with `Maple.recordDeploys` and each deploy is recorded on Maple's Deployments page: its release, whether it succeeded, what changed, and how its resources are wired. There is no CI step to add. It needs `@maple-dev/alchemy` 0.10.0 or later for every option below.
+
+```typescript
+// alchemy.run.ts
+export default Alchemy.Stack(
+	"my-app",
+	{
+		providers: Layer.mergeAll(Cloudflare.providers(), Maple.providers()),
+		state: Maple.recordDeploys(Cloudflare.state(), {
+			environment: (stage) => (stage === "prd" ? "production" : undefined),
+		}),
+	},
+	program, // your stack's Effect
+)
+```
+
+Add the `deployments:write` scope to the key you deploy with (see [Authentication](#authentication)):
+
+```bash
+MAPLE_API_KEY=maple_ak_… alchemy deploy --stage prd
+```
+
+All options are optional:
+
+| Option        | What it sets                                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `environment` | The `deployment.environment.name` your spans report: a name, or a function of the stage                                                       |
+| `release`     | The commit that shipped. Defaults to `GITHUB_SHA`. Match the `vcs.ref.head.revision` your spans report                                        |
+| `releases`    | The commit per resource, for resources built separately from the stack: `{ search: searchCommit }`                                            |
+| `services`    | The OTel `service.name` per resource, for resources that declare none: `{ search: "my-search" }`. Workers with `Telemetry` already declare it |
+| `stages`      | Records only these stages, for example `["prd"]`                                                                                              |
+| `region`      | The `maple.region` your spans report: a name, or a function of the stage. Leave it out if they don't carry one                                |
+
+`services` and `releases` are keyed by the resource's fully qualified name in Alchemy. For a resource declared at the top level of the stack, that is its logical ID.
+
+- **Your state stays in your store.** Maple receives resource names, IDs and wiring, plus the commit, actor and run URL from GitHub Actions. It never receives props, outputs or secrets.
+- **Recording never fails a deploy.** If the key is missing or Maple can't be reached, the deploy continues with a warning.
+- **Only deploys that change something are recorded.** `alchemy dev`, `plan`, destroys and deploys with no changes are skipped. To mark every release, run [`maple deployments record`](/docs/reference/cli#maple-deployments) in CI.
+
 ## Authentication
 
 `Maple.providers()` reads two environment variables at deploy time:
@@ -235,7 +278,7 @@ To upload source maps, add `mapleSourceMaps()` from `@maple-dev/alchemy/vite` to
 | `MAPLE_API_KEY` | Yes      |                         | A `maple_ak_…` API key with the scopes your resources need                          |
 | `MAPLE_API_URL` | No       | `https://api.maple.dev` | API base URL. Use `https://api.eu.maple.dev` for [EU](/docs/reference/regions) orgs |
 
-The key needs these scopes, depending on which resources the stack declares. Some resources also need the key to belong to an org admin:
+The key needs these scopes, depending on what the stack uses. Some resources also need the key to belong to an org admin:
 
 | Resource                                    | Scope                   | Needs an org admin's key |
 | ------------------------------------------- | ----------------------- | ------------------------ |
@@ -245,6 +288,7 @@ The key needs these scopes, depending on which resources the stack declares. Som
 | `Maple.UptimeMonitor`                       | `uptime_monitors:write` | No                       |
 | `Maple.StatusPage`                          | `status_pages:write`    | No                       |
 | `Maple.SourceMaps`                          | `source_maps:write`     | No                       |
+| `Maple.recordDeploys`                       | `deployments:write`     | No (engineer or admin)   |
 | `Maple.ApiKey`                              | `api_keys:write`        | Yes                      |
 
 Uptime monitors, status pages and source maps also need a key whose role is engineer or above.
