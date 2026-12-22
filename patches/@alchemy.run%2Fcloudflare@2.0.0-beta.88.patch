@@ -116,3 +116,77 @@ index ecaff1d..dabfbc0 100644
  
        // 1. Observe — the slug cached on `output` is a hint, not a
        //    guarantee; fall back to the name (Cloudflare enforces name
+diff --git a/lib/Workers/WorkerProvider.js b/lib/Workers/WorkerProvider.js
+index df8c47c..de18a8e 100644
+--- a/lib/Workers/WorkerProvider.js
++++ b/lib/Workers/WorkerProvider.js
+@@ -641,6 +641,13 @@ const bindingTargetNotFoundRetrySchedule = () => Schedule.max([Schedule.fixed("2
+  */
+ const isScriptPutTransportError = (e) => isHttpClientError(e) && e.reason._tag === "TransportError";
+ const retryableScriptPut = (e) => isBindingTargetNotFound(e) || isScriptPutTransportError(e);
++/**
++ * Maple: Cloudflare sometimes refuses a healthy Worker because its own startup check ran slow, and
++ * accepts the same upload later. Other startup errors (10021) are bugs in the script, so they fail
++ * at once. Matched by message, since a dispatch namespace upload has no typed error for it.
++ */
++const isStartupCpuLimit = (e) => (e.message ?? "").includes("startup exceeded CPU time limit");
++const startupCpuLimitRetrySchedule = () => Schedule.max([Schedule.exponential("5 seconds"), Schedule.recurs(4)]);
+ /**
+  * Upsert a Worker script, routing to the dispatch-namespace endpoint when
+  * `dispatchNamespace` is set. The metadata/files contract is identical, and
+@@ -721,7 +728,7 @@ export const putWorkerScript = (params) => Effect.gen(function* () {
+             .pipe(Effect.retry({
+             while: retryableScriptPut,
+             schedule: bindingTargetNotFoundRetrySchedule(),
+-        }));
++        }), Effect.retry({ while: isStartupCpuLimit, schedule: startupCpuLimitRetrySchedule() }));
+     }
+     return yield* workers
+         .putScript({
+@@ -730,7 +737,7 @@ export const putWorkerScript = (params) => Effect.gen(function* () {
+         metadata: params.metadata,
+         files: params.files,
+     })
+-        .pipe(Effect.retry({ while: retryableScriptPut, schedule: bindingTargetNotFoundRetrySchedule() }));
++        .pipe(Effect.retry({ while: retryableScriptPut, schedule: bindingTargetNotFoundRetrySchedule() }), Effect.retry({ while: isStartupCpuLimit, schedule: startupCpuLimitRetrySchedule() }));
+ });
+ /**
+  * Delete a Worker script, routing to the dispatch-namespace endpoint when
+diff --git a/src/Workers/WorkerProvider.ts b/src/Workers/WorkerProvider.ts
+index 6919ec4..d135ae1 100644
+--- a/src/Workers/WorkerProvider.ts
++++ b/src/Workers/WorkerProvider.ts
+@@ -855,6 +855,17 @@ const isScriptPutTransportError = (e: { _tag?: string }): boolean =>
+ const retryableScriptPut = (e: Parameters<typeof isBindingTargetNotFound>[0]): boolean =>
+   isBindingTargetNotFound(e) || isScriptPutTransportError(e);
+ 
++/**
++ * Maple: Cloudflare sometimes refuses a healthy Worker because its own startup check ran slow, and
++ * accepts the same upload later. Other startup errors (10021) are bugs in the script, so they fail
++ * at once. Matched by message, since a dispatch namespace upload has no typed error for it.
++ */
++const isStartupCpuLimit = (e: { message?: string }): boolean =>
++  (e.message ?? "").includes("startup exceeded CPU time limit");
++
++const startupCpuLimitRetrySchedule = () =>
++  Schedule.max([Schedule.exponential("5 seconds"), Schedule.recurs(4)]);
++
+ /**
+  * Upsert a Worker script, routing to the dispatch-namespace endpoint when
+  * `dispatchNamespace` is set. The metadata/files contract is identical, and
+@@ -972,6 +983,7 @@ export const putWorkerScript = (params: {
+             while: retryableScriptPut,
+             schedule: bindingTargetNotFoundRetrySchedule(),
+           }),
++          Effect.retry({ while: isStartupCpuLimit, schedule: startupCpuLimitRetrySchedule() }),
+         );
+     }
+     return yield* workers
+@@ -983,6 +995,7 @@ export const putWorkerScript = (params: {
+       })
+       .pipe(
+         Effect.retry({ while: retryableScriptPut, schedule: bindingTargetNotFoundRetrySchedule() }),
++        Effect.retry({ while: isStartupCpuLimit, schedule: startupCpuLimitRetrySchedule() }),
+       );
+   });
+ 
