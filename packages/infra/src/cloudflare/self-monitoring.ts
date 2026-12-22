@@ -64,7 +64,8 @@ const SMART_ALERTS_MAX_DELAY_MINUTES = 15
 
 /**
  * ClickHouse SQL for how far behind Maple AI Alerts scoring is, in minutes: nine in ten orgs are at
- * most this late. Reads the API's report log, so a worker that sends nothing at all reads as a day.
+ * most this late. Reads the API's report log over a day: an org that goes silent keeps counting as
+ * later and later, and a worker that sends nothing at all reads as a day.
  */
 export const buildSmartAlertsDelaySql = (): string =>
 	Arr.join(
@@ -144,7 +145,8 @@ export const declareSelfMonitoring = (input: {
 					raw_query_reducer: "max",
 					comparator: "gt",
 					threshold: SMART_ALERTS_MAX_DELAY_MINUTES,
-					window_minutes: 60,
+					// Long enough that an org the worker stopped reporting stays in the count.
+					window_minutes: 1440,
 					consecutive_breaches_required: 4,
 					destination_ids: destinationIds,
 					tags: ["self-ops", "smart-alerts"],
