@@ -251,6 +251,7 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 			view: (combobox) => {
 				const parts = ComboboxView(h, combobox, {
 					items: groupByItems,
+					ariaLabel: "Group by",
 					placeholder: "Search fields…",
 					emptyText: "",
 					className: "h-8 w-52 text-xs",
@@ -726,6 +727,7 @@ export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDra
 				view: (combobox) => {
 					const parts = ComboboxView(h, combobox, {
 						items,
+						ariaLabel: "Break down by",
 						placeholder: "Break down by…",
 						emptyText: "",
 						className: "h-7 w-52 text-xs",
