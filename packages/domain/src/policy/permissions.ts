@@ -7,7 +7,7 @@ import { Array as Arr, Record as Rec } from "effect"
  *
  * - `code` is the permission's stable number. Custom roles and pinned credentials store codes, not
  *   keys, so a code is never reused or renumbered; a retired permission keeps its number.
- * - `action` finishes "You need … to …" in denial messages and reads as a sentence fragment.
+ * - `action` finishes a sentence about someone who can or cannot do it ("can't … ").
  * - `label` and `description` are what the role editor shows.
  * - `customRoles: false` keeps a permission out of custom roles: it stays with Admin.
  * - Every permission implies `telemetry:read` unless marked `readsNoTelemetry`: most of Maple

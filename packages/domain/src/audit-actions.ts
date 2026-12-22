@@ -409,7 +409,7 @@ export const AuditActionLabels = {
 	"enterprise_sso.connection_relaxed": "Stopped enforcing SSO",
 	"enterprise_sso.connection_deleted": "Removed identity provider",
 	"enterprise_sso.directory_created": "Set up SCIM provisioning",
-	"enterprise_sso.directory_key_rotated": "Rotated SCIM token",
+	"enterprise_sso.directory_key_rotated": "Rolled SCIM token",
 	"enterprise_sso.directory_paused": "Paused SCIM provisioning",
 	"enterprise_sso.directory_resumed": "Resumed SCIM provisioning",
 	"enterprise_sso.directory_deleted": "Removed SCIM provisioning",

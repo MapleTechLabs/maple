@@ -39,7 +39,8 @@ export class IngestRuleForbiddenError extends HttpTaggedError<IngestRuleForbidde
 		status: 403,
 		code: "ingest_rule_forbidden",
 		title: "Permission required",
-		message: "You need Manage ingest rules to change ingest rules. Admin and Engineer have it.",
+		message:
+			"This needs the Manage ingest rules permission. Admin and Engineer have it. Ask an admin for access.",
 		retry: "never",
 		recovery: "request_access",
 		exposure: "public_message",

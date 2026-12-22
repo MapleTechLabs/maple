@@ -203,8 +203,8 @@ export function formatValue(value: number, unit: ChartUnit, digits?: number): st
 			return `${round(value, digits ?? (value !== 0 && Math.abs(value) < 1 ? 2 : 1))}%`
 		case "duration_ms":
 			if (Math.abs(value) >= 60_000) return `${round(Num.divideUnsafe(value, 60_000), digits)} min`
-			if (Math.abs(value) >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)} s`
-			return `${round(value, digits)} ms`
+			if (Math.abs(value) >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)}s`
+			return `${round(value, digits)}ms`
 		case "bytes": {
 			const abs = Math.abs(value)
 			if (abs >= 1024 ** 3) return `${round(Num.divideUnsafe(value, 1024 ** 3), digits)} GiB`
@@ -217,7 +217,7 @@ export function formatValue(value: number, unit: ChartUnit, digits?: number): st
 		case "number": {
 			const abs = Math.abs(value)
 			if (abs >= 1_000_000) return `${round(Num.divideUnsafe(value, 1_000_000), digits)}M`
-			if (abs >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)}k`
+			if (abs >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)}K`
 			return round(value, digits ?? (abs < 10 && !Number.isInteger(value) ? 1 : 0))
 		}
 	}
@@ -274,7 +274,7 @@ const AXIS_LABELS = 4
  * out at 0.012% has ticks 0.005 apart and printed `0% | 0.01% | 0.01% |
  * 0.01%` — three labels naming different lines with the same number, which is
  * worse than no axis. Counting digits off the step would be the direct rule
- * and does not survive the unit switch (2000 ms is "2 s"), so the labels
+ * and does not survive the unit switch (2000ms is "2s"), so the labels
  * themselves are the test: widen until they differ.
  */
 const axisDigits = (ticks: ReadonlyArray<number>, unit: ChartUnit): number => {

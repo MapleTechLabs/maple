@@ -182,7 +182,7 @@ export function deriveRuleStatus(input: {
 		return {
 			status: "stale",
 			attention,
-			reason: evaluatedAt == null ? "Never evaluated" : "Not evaluated recently",
+			reason: evaluatedAt == null ? "Never checked" : "Not checked recently",
 		}
 	}
 

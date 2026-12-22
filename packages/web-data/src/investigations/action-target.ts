@@ -60,7 +60,7 @@ export const ACTION_KINDS: ReadonlyArray<ActionKind> = [
 ]
 
 export interface ActionTarget {
-	/** Uppercase CTA text, e.g. `CREATE ALERT`. */
+	/** Link text, e.g. `Create alert`. */
 	readonly label: string
 	/** An app-relative path — always internal, never a bare external URL. */
 	readonly href: string
@@ -160,11 +160,11 @@ export function classifyAction(action: string, context: ActionRoutingContext): A
  * which is more use than no link at all.
  */
 function actionTarget(text: string, context: ActionRoutingContext): ActionTarget | null {
-	if (Str.includes("alert")(text)) return { label: "CREATE ALERT", href: "/alerts" }
-	if (Str.includes("dashboard")(text)) return { label: "OPEN DASHBOARDS", href: "/dashboards" }
+	if (Str.includes("alert")(text)) return { label: "Create alert", href: "/alerts" }
+	if (Str.includes("dashboard")(text)) return { label: "Open dashboards", href: "/dashboards" }
 	if (Str.includes("trace")(text) || Str.includes("span")(text))
-		return { label: "VIEW TRACES", href: "/traces" }
-	if (Str.includes("log")(text)) return { label: "SEARCH LOGS", href: "/logs" }
+		return { label: "View traces", href: "/traces" }
+	if (Str.includes("log")(text)) return { label: "Search logs", href: "/logs" }
 
 	const scope = context.serviceName ?? context.scope
 	if (
@@ -172,12 +172,12 @@ function actionTarget(text: string, context: ActionRoutingContext): ActionTarget
 		!Str.includes(" ")(scope) &&
 		(Str.includes("service")(text) || Str.includes(Str.toLowerCase(scope))(text))
 	) {
-		return { label: "VIEW SERVICE", href: `/services/${encodeURIComponent(scope)}` }
+		return { label: "View service", href: `/services/${encodeURIComponent(scope)}` }
 	}
 
 	const issueId = context.issueId
 	if (issueId && (Str.includes("issue")(text) || Str.includes("error")(text))) {
-		return { label: "OPEN ISSUE", href: `/errors/issues/${issueId}` }
+		return { label: "Open issue", href: `/errors/issues/${issueId}` }
 	}
 	return null
 }

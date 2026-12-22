@@ -1015,7 +1015,7 @@ describe("v2 error_issues over HTTP", () => {
 		})
 		expect(refused.status).toBe(403)
 		expect(refused.body.error.code).toBe("insufficient_permissions")
-		expect(refused.body.error.message).toContain("You need Triage error issues")
+		expect(refused.body.error.message).toContain("This needs the Triage error issues permission")
 		expect(harness.issueActions()).toEqual([])
 		await harness.dispose()
 	})
@@ -1036,7 +1036,7 @@ describe("v2 error_issues over HTTP", () => {
 			body: {},
 		})
 		expect(refused.status).toBe(403)
-		expect(refused.body.error.message).toContain("You need Triage error issues")
+		expect(refused.body.error.message).toContain("This needs the Triage error issues permission")
 		expect(harness.issueActions()).toEqual([])
 		await harness.dispose()
 	})

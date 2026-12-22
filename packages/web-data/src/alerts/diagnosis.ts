@@ -177,7 +177,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 					id: "enabled",
 					label: "Rule enabled",
 					status: "fail",
-					summary: "Rule is disabled — it will never evaluate or fire",
+					summary: "This rule is disabled, so it never checks or fires",
 					evidence: [],
 					action: { label: "Enable rule", kind: "enable" },
 				},
@@ -198,7 +198,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			id: "evaluated",
 			label: "Evaluated recently",
 			status: rule.enabled ? "fail" : "unknown",
-			summary: "Never evaluated — the scheduler has not picked this rule up yet",
+			summary: "Never checked: the scheduler has not picked this rule up yet",
 			evidence: ["New rules are evaluated within about a minute of being enabled."],
 		})
 	} else if (evaluatedAt == null && scheduledAt != null) {
@@ -346,7 +346,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 					noDataChecks > 0 ? `${noDataChecks} had no data (the query matched nothing)` : null,
 					belowMinChecks > 0 ? `${belowMinChecks} were below the minimum sample count` : null,
 					rule.minimumSampleCount > 0
-						? `Minimum sample count: ${rule.minimumSampleCount} — windows below it are skipped`
+						? `Minimum sample count: ${rule.minimumSampleCount}. Windows below it are skipped`
 						: null,
 					noDataExplainer,
 					"Check the rule's service scope and filters against what is actually ingesting.",
@@ -400,8 +400,8 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			status: "warn",
 			summary:
 				consecutiveBreaches >= needed
-					? `Breaching — ${formatSignalValue(rule.signalType, lastValue)} is ${thresholdText}`
-					: `Breaching — ${Num.ReducerMin.combine(consecutiveBreaches, needed)} of ${needed} consecutive breaches needed to fire`,
+					? `Breaching: ${formatSignalValue(rule.signalType, lastValue)} is ${thresholdText}`
+					: `Breaching: ${Num.ReducerMin.combine(consecutiveBreaches, needed)} of ${needed} consecutive breaches needed to fire`,
 			evidence: [
 				`Last value: ${formatSignalValue(rule.signalType, lastValue)} (fires when ${thresholdText})`,
 				`Consecutive breaches: ${consecutiveBreaches} / ${needed}`,
@@ -412,7 +412,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			id: "threshold",
 			label: "Threshold compared",
 			status: "pass",
-			summary: `Within threshold — last value ${formatSignalValue(rule.signalType, lastValue)}`,
+			summary: `Within threshold, last value ${formatSignalValue(rule.signalType, lastValue)}`,
 			evidence: [
 				`Fires when the value is ${thresholdText} for ${rule.consecutiveBreachesRequired} consecutive checks`,
 			],
@@ -444,7 +444,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			id: "incident",
 			label: "Incident opened",
 			status: "pass",
-			summary: `No open incident — the condition has not been met ${rule.consecutiveBreachesRequired} consecutive times`,
+			summary: `No open incident: the condition has not been met${rule.consecutiveBreachesRequired > 1 ? ` ${rule.consecutiveBreachesRequired} times in a row` : ""}`,
 			evidence: [],
 		})
 	}
@@ -454,7 +454,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			id: "notification",
 			label: "Notification delivered",
 			status: rule.enabled ? "fail" : "warn",
-			summary: "No destinations — this rule fires into the void",
+			summary: "No destinations, so nobody is notified when this rule fires",
 			evidence: ["Add a Slack/PagerDuty/webhook destination so incidents actually reach someone."],
 			action: { label: "Configure destinations", kind: "destinations" },
 		})
@@ -509,7 +509,7 @@ export function buildDiagnosis(input: DiagnosisInput): DiagnosisStage[] {
 			} else if (latest.status === "failed") {
 				failures = Num.increment(failures)
 				evidence.push(
-					`${name}: last delivery failed${latest.responseCode != null ? ` (HTTP ${latest.responseCode})` : ""}${latest.errorMessage != null ? ` — ${latest.errorMessage}` : ""}`,
+					`${name}: last delivery failed${latest.responseCode != null ? ` (HTTP ${latest.responseCode})` : ""}${latest.errorMessage != null ? `: ${latest.errorMessage}` : ""}`,
 				)
 			} else if (latest.status === "success") {
 				deliveries = Num.increment(deliveries)

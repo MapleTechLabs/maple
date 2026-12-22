@@ -95,7 +95,7 @@ describe("Policy.check", () => {
 				)
 				assert.instanceOf(error, Forbidden)
 				expect(error.message).toBe(
-					"You need Manage integrations to manage integrations. Admin and Engineer have it.",
+					"This needs the Manage integrations permission. Admin and Engineer have it. Ask an admin for access.",
 				)
 			}
 			{
@@ -108,7 +108,7 @@ describe("Policy.check", () => {
 					),
 				)
 				expect(error.message).toBe(
-					"You need Read telemetry to read telemetry. Every built-in role has it.",
+					"This needs the Read telemetry permission. Every built-in role has it, so ask an admin about yours.",
 				)
 			}
 		}),
@@ -116,7 +116,7 @@ describe("Policy.check", () => {
 
 	it("names a single holder in the singular", () => {
 		expect(Policy.denialFor("billing:manage").message).toBe(
-			"You need Manage billing to manage billing. Admin has it.",
+			"This needs the Manage billing permission. Admin has it. Ask an admin for access.",
 		)
 	})
 })

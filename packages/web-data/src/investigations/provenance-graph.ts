@@ -145,7 +145,7 @@ export interface ActionNodeData {
 	readonly kind: ActionKind
 	readonly target: ActionTarget | null
 	/** Static roadmap chip — a promise attached to a real handle, not a node of its own. */
-	readonly promise: "AUTOFIX · SOON" | "PULL REQ · SOON"
+	readonly promise: "Autofix soon" | "Pull request soon"
 	/**
 	 * Injected by the canvas when it maps these to xyflow nodes, never by the
 	 * builder — `buildProvenanceGraph` stays a pure function of the investigation,
@@ -287,7 +287,7 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 				glyph: isAlert ? "check" : "issue",
 				eyebrow: isAlert ? "CHECK" : "ISSUE",
 				title: originTitle(investigation) ?? issueId ?? EMPTY_VALUE,
-				status: Str.toUpperCase(snapshot.status),
+				status: Str.capitalize(snapshot.status),
 				statusTone: "crit",
 				...(occurrences != null && Number.isFinite(occurrences)
 					? { detail: `· ${formatNumber(occurrences)} events` }
@@ -315,7 +315,7 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 						// The id is a 36-character UUID once the wire's `inc_…` public id
 						// is decoded. It belongs in the tooltip, not on a 146px node.
 						titleHint: subject.incident_id,
-						status: Str.toUpperCase(snapshot.status),
+						status: Str.capitalize(snapshot.status),
 						statusTone: "crit",
 						// No clock time beside the status any more — the footer states
 						// the same instant relatively, and carrying both put "10:12 AM"
@@ -454,7 +454,7 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 					ordinal: Str.padStart(2, "0")(String(Num.increment(index))),
 					text: action,
 					...classifyAction(action, routingContextFromInvestigation(investigation)),
-					promise: index === Num.decrement(actions.length) ? "PULL REQ · SOON" : "AUTOFIX · SOON",
+					promise: index === Num.decrement(actions.length) ? "Pull request soon" : "Autofix soon",
 				},
 			})),
 			ACTION_WIDTH,
@@ -498,11 +498,11 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 	const height = Num.ReducerMax.combineAll([0, ...Arr.map(columns, columnHeight)])
 
 	const actionHeading = proposing
-		? `PROPOSES · ${countLabel(actions.length, "ACTION", "ACTIONS")} BY IMPACT`
+		? `Proposes ${countLabel(actions.length, "action", "actions")} by impact`
 		: // No count while the ghosts stand there — a count is a claim about a report
 			// that has not been written.
 			awaitingVerdict
-			? "PROPOSES · PENDING"
+			? "Proposed actions pending"
 			: null
 
 	const headings: Array<ProvenanceNode> = []
