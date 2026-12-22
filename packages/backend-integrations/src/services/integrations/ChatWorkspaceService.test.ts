@@ -588,6 +588,39 @@ describe("ChatWorkspaceService", () => {
 		}),
 	)
 
+	it.effect("keeps a workspace that was linked again while its old install was revoked", () =>
+		Effect.gen(function* () {
+			const testDb = freshDb()
+			const calls: Array<ChatInstallRevocation> = []
+			const relinks = {
+				"a re-install over the row": "update chat_workspaces set credentials_iv = 'new-iv'",
+				"a new row": "update chat_workspaces set created_at = created_at + interval '1 second'",
+			}
+			yield* Effect.forEach(Rec.toEntries(relinks), ([name, sql], index) =>
+				Effect.gen(function* () {
+					const id = yield* insertWorkspace(
+						testDb,
+						`55555555-5555-4555-8555-55555555556${index}`,
+						ORG,
+						`workspace-relinked-${index}`,
+					)
+					const connector = revokingConnector(calls, () =>
+						Effect.promise(() => executeSql(testDb, `${sql} where id = $1`, [id])),
+					)
+					yield* Effect.gen(function* () {
+						const chat = yield* ChatWorkspaceService
+						yield* Effect.flip(chat.uninstall(ORG, id))
+						assert.strictEqual(yield* workspaceRows(testDb, ORG), index + 1, name)
+					}).pipe(
+						Effect.provide(
+							makeLayer(testDb, { registry: [connector], environment: "production" }),
+						),
+					)
+				}),
+			)
+		}),
+	)
+
 	it.effect("drops the link when the platform refuses the revoke or never answers", () =>
 		Effect.gen(function* () {
 			const testDb = freshDb()
