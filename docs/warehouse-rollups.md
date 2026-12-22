@@ -362,6 +362,8 @@ like a real alert rule as well as a dashboard query.
 5. Write the numbered migration in `packages/domain/src/clickhouse/migrations/`.
    **`DROP VIEW` before `DROP TABLE`, always**. The inverse leaves an MV pointing at a
    missing target and wedges ingest with `Code: 60 UNKNOWN_TABLE`.
+   A view whose columns stay the same needs no drop: `ALTER TABLE <view> MODIFY QUERY` swaps it in
+   place, so rows inserted meanwhile are not missed. Migration 0087 is the example.
 6. Set `requiredForIngest: false` unless the Rust gateway writes the table directly.
    Bumping `clickHouseSchemaVersion` un-readies ingest routing for every BYO-ClickHouse org.
 7. `bun run local-schema:bump <slug>` to bump `LOCAL_SCHEMA_VERSION`, retain the snapshot,

@@ -2883,7 +2883,14 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 					"Existing rows are untouched, and new occurrences hash and label exactly as before.",
 				...ERROR_RETENTION,
 			},
-			{ ...ERROR_EVENTS_BY_TIME_FORWARD_ONLY, disposition: "preserve-exact" },
+			{
+				name: "error_events_by_time",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched, and new occurrences hash and label exactly as before.",
+				...ERROR_RETENTION,
+			},
 		],
 	},
 	// local-schema:bump appends the next step above this line.
