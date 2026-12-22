@@ -11,7 +11,7 @@
  */
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { programsOf, workspaceOf } from "./lib/check-changed.ts"
+import { isTypechecked, programsOf, workspaceOf } from "./lib/check-changed.ts"
 
 const root = join(import.meta.dir, "..")
 const LANES = 4
@@ -34,7 +34,7 @@ const changed = [
 const formatted = changed.filter((path) => /\.(?:[cm]?[jt]sx?|jsonc?|css|md|mdx|ya?ml)$/.test(path))
 const linted = changed.filter((path) => /\.[cm]?[jt]sx?$/.test(path))
 
-const workspaces = [...new Set(linted.map((path) => workspaceOf(root, path)))]
+const workspaces = [...new Set(changed.filter(isTypechecked).map((path) => workspaceOf(root, path)))]
 	.filter((dir) => dir !== null)
 	.sort()
 

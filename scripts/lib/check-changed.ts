@@ -17,9 +17,13 @@ export const workspaceOf = (root: string, path: string): string | null => {
 	return script.startsWith("cargo") ? null : dir
 }
 
+/** Files that can change what a typecheck reports: sources, and the configs that set them up. */
+export const isTypechecked = (path: string): boolean =>
+	/\.[cm]?[jt]sx?$|(?:^|\/)(?:package|tsconfig[^/]*)\.json$/.test(path)
+
 // The root's own programs, as CI typechecks them; no workspace's typecheck covers these files.
 const PROGRAMS = [
-	{ tsconfig: "scripts/tsconfig.json", covers: /^scripts\/.*\.ts$/ },
+	{ tsconfig: "scripts/tsconfig.json", covers: /^scripts\/(?:.*\.ts|tsconfig\.json)$/ },
 	{
 		tsconfig: "tsconfig.alchemy.json",
 		covers: /^(?:(?:apps\/[^/]+\/)?alchemy\.run\.ts|test\/alchemy\/.*\.ts|tsconfig\.alchemy\.json)$/,
