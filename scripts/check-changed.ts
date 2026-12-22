@@ -9,8 +9,9 @@
  * CI lints the branch merged with main and typechecks every workspace, so a change to a shared
  * package's types still needs `bun typecheck`.
  */
-import { existsSync, readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { programsOf, workspaceOf } from "./lib/check-changed.ts"
 
 const root = join(import.meta.dir, "..")
 const LANES = 4
@@ -33,25 +34,9 @@ const changed = [
 const formatted = changed.filter((path) => /\.(?:[cm]?[jt]sx?|jsonc?|css|md|mdx|ya?ml)$/.test(path))
 const linted = changed.filter((path) => /\.[cm]?[jt]sx?$/.test(path))
 
-/** The nearest directory above `path` whose package.json has a typecheck script. */
-const workspaceOf = (path: string): string | null => {
-	const dir = dirname(path)
-	if (dir === ".") return null
-	const manifest = join(root, dir, "package.json")
-	return existsSync(manifest) && /"typecheck"\s*:/.test(readFileSync(manifest, "utf8"))
-		? dir
-		: workspaceOf(dir)
-}
-const workspaces = [...new Set(linted.map(workspaceOf))].filter((dir) => dir !== null).sort()
-
-// The root's own programs, as CI typechecks them; no workspace's typecheck covers these files.
-const programs = [
-	{ tsconfig: "scripts/tsconfig.json", covers: /^scripts\/.*\.ts$/ },
-	{
-		tsconfig: "tsconfig.alchemy.json",
-		covers: /^(?:(?:apps\/[^/]+\/)?alchemy\.run\.ts|test\/alchemy\/.*\.ts|tsconfig\.alchemy\.json)$/,
-	},
-].filter(({ covers }) => changed.some((path) => covers.test(path)))
+const workspaces = [...new Set(linted.map((path) => workspaceOf(root, path)))]
+	.filter((dir) => dir !== null)
+	.sort()
 
 // oxfmt given no files formats the whole repo, and oxlint lints it.
 if (process.argv.includes("--fix") && formatted.length > 0) {
@@ -83,7 +68,7 @@ const checks = [
 		name: `typecheck ${dir}`,
 		command: ["bun", "run", "--cwd", dir, "typecheck"],
 	})),
-	...programs.map(({ tsconfig }) => ({
+	...programsOf(changed).map((tsconfig) => ({
 		name: `typecheck ${tsconfig}`,
 		command: ["bunx", "tsrs", "-p", tsconfig],
 	})),
