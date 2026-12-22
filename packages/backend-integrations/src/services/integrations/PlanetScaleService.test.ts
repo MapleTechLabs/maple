@@ -28,7 +28,7 @@ import { PlanetScaleConnectionService } from "./PlanetScaleConnectionService"
 import { PlanetScaleDiscoveryCache } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
 import { PlanetScaleOAuthService } from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
-import { PlanetScaleService } from "./PlanetScaleService"
+import { deployRequestTimelineRows, PlanetScaleService } from "./PlanetScaleService"
 
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
 import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
@@ -574,6 +574,20 @@ describe("PlanetScaleService deploy-request backfill", () => {
 		Effect.promise(() =>
 			queryFirstRow<{ n: number }>(testDb, "SELECT count(*)::int AS n FROM planetscale_events"),
 		)
+
+	it("records what a deployment came to, not every finish as an applied schema", () => {
+		const outcomeOf = (state: string) =>
+			Arr.map(
+				deployRequestTimelineRows(
+					deployRequest({ closed_at: null, deployment: { ...deployRequest().deployment, state } }),
+				),
+				(row) => row.state,
+			).slice(2)
+		assert.deepStrictEqual(outcomeOf("complete"), ["schema_applied"])
+		assert.deepStrictEqual(outcomeOf("complete_error"), ["errored"])
+		assert.deepStrictEqual(outcomeOf("complete_revert"), ["reverted"])
+		assert.deepStrictEqual(outcomeOf("cancelled"), [])
+	})
 
 	it.effect("fans a deploy request into its transitions, then re-polls idempotently", () => {
 		const testDb = createTestDb(trackedDbs)
