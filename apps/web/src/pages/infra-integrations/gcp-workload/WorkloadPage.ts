@@ -41,6 +41,7 @@ import { LoadingGrid } from "./view"
 import { Header } from "./view"
 import { isMetricsFailed, NodesSection, type Read, WorkloadBody } from "./WorkloadBody"
 import { Option } from "effect"
+import { shownTimeSearch } from "../../../kit/view-tabs"
 
 const INIT_CHART = Chart.init()
 
@@ -128,11 +129,7 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 			traceSide: traceSide.value,
 			statements,
 		})
-		const timeSearch = {
-			startTime: props.search.startTime,
-			endTime: props.search.endTime,
-			timePreset: props.search.timePreset,
-		}
+		const timeSearch = shownTimeSearch(props.search, DEFAULT_PRESET)
 		const timeZone = props.context.timeZone
 		const theme = AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null
 		const databases = data.traceSide?.databases ?? []

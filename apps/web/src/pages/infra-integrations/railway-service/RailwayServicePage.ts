@@ -36,6 +36,7 @@ import {
 } from "../../infra/kit/Frame"
 import { valueOf } from "../../infra/kit/results"
 import { Charts, Stats, TracedChip } from "./view"
+import { shownTimeSearch } from "../../../kit/view-tabs"
 
 export const DEFAULT_PRESET = "6h"
 
@@ -192,7 +193,12 @@ export const RailwayServicePageNoDeps = RailwayServiceDef.make({
 							[
 								HeroChip(h, service.projectName),
 								HeroChip(h, service.environmentName),
-								TracedChip(h, valueOf(queries.traced), service, search),
+								TracedChip(
+									h,
+									valueOf(queries.traced),
+									service,
+									shownTimeSearch(search, DEFAULT_PRESET),
+								),
 							],
 							Predicate.isNotNull,
 						),
