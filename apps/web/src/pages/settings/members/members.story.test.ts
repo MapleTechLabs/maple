@@ -17,7 +17,7 @@ import { MANAGE_ROLES, MembersTabMessage as Msg } from "./model"
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const ADMIN = Policy.grantsOf(["org:admin"])
-const ACME = { id: "org_parity", name: "Acme", hasImage: false, region: "us" as const }
+const ACME = { id: "org_parity", name: "Acme", hasImage: false, imageUrl: "", region: "us" as const }
 const props = (isInviteOpen = false) => ({
 	orgId: "org_parity",
 	grants: ADMIN,

@@ -34,6 +34,7 @@ export const AccountUser = Schema.Struct({
 	lastName: Schema.String,
 	fullName: Schema.NullOr(Schema.String),
 	hasImage: Schema.Boolean,
+	imageUrl: Schema.String,
 	primaryEmail: Schema.NullOr(Schema.String),
 	primaryEmailAddressId: Schema.NullOr(Schema.String),
 	emails: Schema.Array(AccountEmail),
@@ -55,6 +56,7 @@ export const toAccountUser = (user: ClerkUserResource): AccountUser => ({
 	lastName: user.lastName ?? "",
 	fullName: user.fullName,
 	hasImage: user.hasImage,
+	imageUrl: user.hasImage ? user.imageUrl : "",
 	primaryEmail: user.primaryEmailAddress?.emailAddress ?? null,
 	primaryEmailAddressId: user.primaryEmailAddressId,
 	emails: Arr.map(user.emailAddresses, (address) => ({

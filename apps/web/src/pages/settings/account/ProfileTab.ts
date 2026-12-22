@@ -178,14 +178,15 @@ type Dollar = Parameters<Extract<Impl["update"], { readonly ClickedSaveName: unk
 const DANGER_DESCRIPTION =
 	"Permanently delete your Maple account. You are removed from every organization you belong to. Organizations you own, and the telemetry in them, are not deleted: hand them over or delete them first."
 
-/** The initials in the dropzone, until avatar images are rendered. */
-const UserAvatar = (h: H, name: string) =>
+/** The picture in the dropzone, else the initials. */
+const UserAvatar = (h: H, name: string, imageUrl: string) =>
 	AvatarFallback(
 		h,
 		{
 			corners: "square",
 			fill: "muted",
 			size: "lg",
+			imageUrl,
 			className: "size-full",
 			fallbackClassName: `font-medium ${warmAvatarTone(name)}`,
 		},
@@ -211,7 +212,7 @@ const ProfileSection = (h: H, model: ProfileModel, user: AccountUser) => {
 					),
 					ImageDropzone(h, {
 						inputId: AVATAR_INPUT_ID,
-						preview: UserAvatar(h, displayName),
+						preview: UserAvatar(h, displayName, user.imageUrl),
 						isUploading: model.isSavingAvatar,
 						isDragging: model.isDragging,
 						targetLabel: "Change profile picture",

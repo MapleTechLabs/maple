@@ -9,7 +9,7 @@ import { fixtureDomains } from "./fixture-domains"
 import { DomainsTabEvents, DomainsTabMessage as Msg } from "./model"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-const ACME = { id: "org_parity", name: "Acme", hasImage: false, region: "us" as const }
+const ACME = { id: "org_parity", name: "Acme", hasImage: false, imageUrl: "", region: "us" as const }
 const argsOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }) =>
 	s.pending[0]?.command.args
 

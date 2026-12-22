@@ -10,6 +10,7 @@ export const OrgInfo = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 	hasImage: Schema.Boolean,
+	imageUrl: Schema.String,
 	region: MapleRegion,
 })
 export type OrgInfo = typeof OrgInfo.Type
@@ -45,6 +46,7 @@ export class ReadClerkOrganization extends Query.Service<ReadClerkOrganization>(
 							id: organization.id,
 							name: organization.name,
 							hasImage: organization.hasImage,
+							imageUrl: organization.hasImage ? (organization.imageUrl ?? "") : "",
 							region: organizationHomeRegion(organization.publicMetadata),
 						}
 			}),

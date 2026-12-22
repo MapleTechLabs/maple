@@ -76,13 +76,14 @@ const DeletionFacts = (h: H) =>
 		),
 	)
 
-/** The logo preview: the initials until images are rendered. */
-const OrgAvatar = (h: H, name: string) =>
+/** The logo preview, else the initials. */
+const OrgAvatar = (h: H, name: string, imageUrl: string) =>
 	AvatarFallback(
 		h,
 		{
 			corners: "square",
 			fill: "none",
+			imageUrl,
 			className: "size-full",
 			fallbackClassName: `font-semibold ${warmAvatarTone(name)}`,
 		},
@@ -121,7 +122,7 @@ const OrganizationSection = (h: H, { model, props, queries }: Ctx, org: OrgInfo)
 						ImageDropzone(h, {
 							inputId: LOGO_INPUT_ID,
 							hint: null,
-							preview: OrgAvatar(h, org.name),
+							preview: OrgAvatar(h, org.name, org.imageUrl),
 							isUploading: model.isSavingLogo,
 							isDragging: model.isDragging,
 							isReadOnly: !canManage(props),
