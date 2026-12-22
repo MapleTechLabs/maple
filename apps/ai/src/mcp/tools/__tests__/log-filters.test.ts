@@ -165,6 +165,12 @@ describe("log pattern tools take environment and min_severity", () => {
 		expect(markdown(await call("mine_log_patterns", {}))).toContain('severity="FATAL"')
 		logRows = [{ ...logRow, severityText: "Error" }]
 		expect(markdown(await call("mine_log_patterns", {}))).toContain('severity="ERROR"')
+		// One template logged at both levels, mostly FATAL: the hint still names ERROR.
+		logRows = Arr.map(["FATAL", "FATAL", "ERROR"], (severityText) => ({ ...logRow, severityText }))
+		const both = await call("mine_log_patterns", {})
+		const output = Schema.decodeUnknownSync(MineLogPatternsOutput)(both.structuredContent)
+		expect(Arr.map(output.patterns, (p) => p.severityCounts)).toEqual([{ FATAL: 2, ERROR: 1 }])
+		expect(markdown(both)).toContain('severity="ERROR"')
 	})
 
 	it("compare_log_patterns filters both samples and both counts by the severity floor", async () => {
