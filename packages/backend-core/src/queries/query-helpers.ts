@@ -301,7 +301,5 @@ const validateThroughBuilder = (
 ): Effect.Effect<void, QueryEngineValidationError> =>
 	Effect.fromResult(built).pipe(
 		Effect.asVoid,
-		Effect.mapError(
-			(error) => new QueryEngineValidationError({ message: error.message, details: [error.reason] }),
-		),
+		Effect.mapError((error) => new QueryEngineValidationError({ message: error.message, details: [] })),
 	)

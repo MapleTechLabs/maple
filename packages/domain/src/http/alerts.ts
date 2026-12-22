@@ -1190,6 +1190,7 @@ export class AlertValidationError extends HttpTaggedError<AlertValidationError>(
 		retry: "never",
 		recovery: "fix_request",
 		exposure: "public_message",
+		messageDetails: (error) => error.details,
 	},
 ) {}
 

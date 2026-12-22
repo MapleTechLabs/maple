@@ -15,6 +15,7 @@ import {
 	asFiniteNumber,
 	asRecord,
 	asString,
+	convertOrRefuse,
 	markdownWidget,
 	normalizeClickHouseSql,
 	placeholderWidget as sharedPlaceholderWidget,
@@ -489,14 +490,7 @@ function convertSync(input: unknown): PersesImportConversion | DashboardValidati
 export const convertPersesDashboardToPortable = Effect.fn("PersesDashboardImport.convert")(function* (
 	input: unknown,
 ) {
-	const result = yield* Effect.try({
-		try: () => convertSync(input),
-		catch: (error) =>
-			new DashboardValidationError({
-				message: "Invalid Perses dashboard",
-				details: [error instanceof Error ? error.message : String(error)],
-			}),
-	})
+	const result = yield* convertOrRefuse("Invalid Perses dashboard", () => convertSync(input))
 	if (Schema.is(DashboardValidationError)(result)) return yield* result
 	return result
 })
