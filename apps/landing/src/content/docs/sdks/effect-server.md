@@ -294,9 +294,9 @@ const recordPlanStarted = Effect.gen(function* () {
 		set: { role: "admin" },
 		setOnce: { signup_channel: "api" },
 	})
-})
 
-yield * events.groupIdentify(orgId, { seats: 12, industry: "fintech" })
+	yield* events.groupIdentify(orgId, { seats: 12, industry: "fintech" })
+})
 ```
 
 `set` replaces a property, `setOnce` keeps the first value it ever had, and `unset` removes it. The `group*` forms do the same on the account. See [User and account properties](/docs/product-events/api#user-and-account-properties) for the rules.
