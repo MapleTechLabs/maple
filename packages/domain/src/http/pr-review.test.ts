@@ -5,7 +5,12 @@
  * incident that made it so), which moves every guarantee a reader relies on into this function.
  */
 import { assert, describe, it } from "vitest"
-import { prReviewFailureReason, PrReviewCoverageUnit, PrReviewReport } from "./pr-review"
+import {
+	prReviewFailureReason,
+	PrReviewCoverageUnit,
+	type PrReviewFindingSubmission,
+	PrReviewReport,
+} from "./pr-review"
 import {
 	confidencePrReview,
 	mentionsReviewer,
@@ -254,4 +259,29 @@ describe("prReviewFailureReason", () => {
 		assert.isUndefined(prReviewFailureReason("no_review: the agent ended its pass"))
 		assert.isUndefined(prReviewFailureReason(null))
 	})
+})
+
+it("keeps a failure trace only when two steps name a plain path, a line and what happens", () => {
+	const traceOf = (failureTrace: Exclude<PrReviewFindingSubmission["failureTrace"], undefined>) =>
+		normalizePrReviewFinding({ path: "a.ts", line: 1, title: "t", body: "b", failureTrace })?.failureTrace
+	const step = (line: number, path = "src/a.ts") => ({ path, line, what: `step ${line}` })
+	assert.deepEqual(
+		Arr.map(traceOf([step(1), { ...step(2), line: "2" }]) ?? [], ({ line, what }) => [line, what]),
+		[
+			[1, "step 1"],
+			[2, "step 2"],
+		],
+	)
+	// A list sent as JSON text reads the same.
+	assert.lengthOf(traceOf(JSON.stringify([step(1), step(2)])) ?? [], 2)
+	// Past the cap the end stays: it is where the failure is.
+	assert.deepEqual(
+		Arr.map(traceOf(Arr.map([1, 2, 3, 4, 5, 6, 7], (line) => step(line))) ?? [], ({ line }) => line),
+		[3, 4, 5, 6, 7],
+	)
+	assert.isUndefined(traceOf([step(1)]))
+	assert.isUndefined(traceOf([step(1), step(2, "../../other/repo/a.ts")]))
+	assert.isUndefined(traceOf([step(1), { path: "a.ts", line: 0, what: "x" }]))
+	assert.isUndefined(traceOf("not json"))
+	assert.isUndefined(traceOf(null))
 })

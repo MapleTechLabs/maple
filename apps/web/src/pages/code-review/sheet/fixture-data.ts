@@ -62,6 +62,15 @@ const report = {
 			title: "A retry can capture twice",
 			body: "The retry runs after a timeout even when the first capture succeeded.",
 			handle: "F1",
+			failureTrace: [
+				{
+					path: "src/gateway.ts",
+					line: 88,
+					what: "the gateway captures, then the response times out",
+				},
+				{ path: "src/capture.ts", line: 42, what: "the timeout reads as a failed capture" },
+				{ path: "src/capture.ts", line: 47, what: "the retry captures the same card again" },
+			],
 		},
 		{
 			path: "src/metrics.ts",

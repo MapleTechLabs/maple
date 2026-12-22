@@ -30,6 +30,14 @@ Every push to a reviewed pull request gets a review of its head commit:
 
 Each finding has a severity (`critical`, `warn` or `info`) and a lens: correctness, security, performance, observability, convention, tests or maintainability. A finding keeps its handle (`F3`) across pushes. When a later push fixes it, the review marks it resolved.
 
+A finding reads in the same order everywhere it appears:
+
+- **Severity, lens and traffic.** When the file serves operations Maple has traced, the finding says how many calls a day they get in production.
+- **The defect**, as a one-line claim, then what goes wrong and what the user sees.
+- **Trace the failure**, for a defect that spans several lines: each step in execution order, linked to its line, ending where it goes wrong.
+- **The fix**, as a sentence, a sketch or a suggestion you can apply.
+- **A prompt** to paste into a coding agent.
+
 ### Before merge
 
 The review lists the steps a change needs outside the code as a checklist: secrets, environment variables, migrations, warehouse schema changes, infrastructure and manual steps. Tick them on the comment as you do them. If you merge with a step unticked, Maple reminds you on the pull request.
