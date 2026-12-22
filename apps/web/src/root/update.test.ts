@@ -109,6 +109,7 @@ test("native root: session and pages", () => {
 		expect.soft(step.model.session._tag).toBe("SignedOut")
 		expect.soft(step.model.shell.lastApiTrace).toBeNull()
 		expect.soft(namesOf(step.commands)).toContain("ClearLastApiTrace")
+		expect.soft(namesOf(step.commands)).toContain("ClearRememberedBilling")
 		expect.soft(namesOf(step.commands)).toContain("ReplaceUrl")
 	}
 	{
@@ -538,8 +539,12 @@ test("a billing banner is remembered for the next visit, and forgotten once bill
 	expect(namesOf(active.commands)).toContain("SaveRememberedBilling")
 	expect(active.model.shell.rememberedBilling).toEqual({})
 
-	// a paying org has nothing to remember, so storage is left alone
-	expect(namesOf(read(waiting, "active", 5).commands)).not.toContain("SaveRememberedBilling")
+	// a paying org also drops what another tab may have saved
+	expect(namesOf(read(waiting, "active", 5).commands)).toContain("SaveRememberedBilling")
+	// an answer that lands once the session is over is not kept, and signing out forgets the rest
+	const over = read({ ...waiting, session: Session.SignedOut() }, "expired", 5)
+	expect(over.model.shell.rememberedBilling).toEqual({})
+	expect(namesOf(over.commands)).not.toContain("SaveRememberedBilling")
 	// another org's late answer changes nothing
 	const other: RootModel = { ...waiting, customer: { orgId: "org_other", data: CustomerData.Loading() } }
 	expect(read(other, "expired", 5).model).toBe(other)

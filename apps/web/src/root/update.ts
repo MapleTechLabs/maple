@@ -14,6 +14,7 @@ import { hrefOf, isPublicRoute, urlToAppRoute } from "../route"
 import { type IslandReport } from "../outbox"
 import {
 	checkSession,
+	forgetBilling,
 	identify,
 	preloadLazyRoute,
 	publishToPage,
@@ -90,10 +91,12 @@ const signedOut = (model: RootModel, entries: ReadonlyArray<PageEntry>) =>
 			{
 				...model,
 				session: Session.SignedOut(),
-				shell:
-					model.shell.lastApiTrace === null ? model.shell : { ...model.shell, lastApiTrace: null },
+				shell: { ...model.shell, lastApiTrace: null, rememberedBilling: {} },
 			},
-			model.session._tag === "SignedOut" ? [] : [run("ClearLastApiTrace", resetLastApiTrace)],
+			// Billing is cleared again here: a read still out when sign-out began may have saved its answer.
+			model.session._tag === "SignedOut"
+				? []
+				: [run("ClearLastApiTrace", resetLastApiTrace), run("ClearRememberedBilling", forgetBilling)],
 		),
 		settle(entries),
 	)
@@ -135,12 +138,13 @@ const rememberedBilling = (
 	readAtMs: number,
 ): Step => {
 	const { shell } = model
+	if (model.session._tag !== "SignedIn") return stay(model)
 	const kept = rememberedCustomerOf(customer, readAtMs)
-	if (kept === null && shell.rememberedBilling[orgId] === undefined) return stay(model)
 	const next =
 		kept === null
 			? Rec.remove(shell.rememberedBilling, orgId)
 			: Rec.set(shell.rememberedBilling, orgId, { customer: kept, readAtMs })
+	// Written even when this tab holds none: another tab may have saved one since it opened.
 	return stay({ ...model, shell: { ...shell, rememberedBilling: next } }, [
 		run("SaveRememberedBilling", saveBilling(orgId, kept)),
 	])

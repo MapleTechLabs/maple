@@ -9,7 +9,7 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { isChunkLoadError } from "@maple/web-data/lib/chunk-reload"
 import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
 import { BillingCustomerCache } from "../data/billing-customer"
-import { saveRememberedBilling } from "../kit/billing/remembered-billing"
+import { clearRememberedBilling, saveRememberedBilling } from "../kit/billing/remembered-billing"
 import { identifySession } from "../data/analytics"
 import { OrgCollections } from "../data/collections/org-collections"
 import { IntegrationStatuses } from "../data/integration-statuses"
@@ -99,6 +99,9 @@ export const savePlanKnown = (orgId: string, mayRenderApp: boolean): RootEffect 
 
 export const saveBilling = (orgId: string, customer: BillingCustomer | null): RootEffect =>
 	completed(saveRememberedBilling(orgId, customer))
+
+/** Every org's remembered billing goes once the session has ended. */
+export const forgetBilling: RootEffect = completed(clearRememberedBilling)
 
 export const readTimeRange = (orgId: string): RootEffect =>
 	Effect.map(Effect.all([readSessionTimeRange(orgId), Clock.currentTimeMillis]), ([value, nowMs]) =>

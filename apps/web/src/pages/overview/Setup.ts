@@ -180,11 +180,14 @@ const Credentials = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<Setu
 						title: "Couldn't load ingest keys",
 					})
 				: ready === null || ready.privateKey === ""
-					? h.div.class("space-y-1").children(
-							Typography(h, { size: "xs", tone: "muted" }).children("Private ingest key"),
-							// The field is taller on phones, as every input is.
-							Skeleton(h, { className: "h-9 w-full sm:h-8" }),
-						)
+					? h.div
+							.key("loading")
+							.class("space-y-1")
+							.children(
+								Typography(h, { size: "xs", tone: "muted" }).children("Private ingest key"),
+								// The field is taller on phones, as every input is.
+								Skeleton(h, { className: "h-9 w-full sm:h-8" }),
+							)
 					: CopyableField(h, {
 							id: "setup-private-key",
 							label: ready.privateKey === null ? "Public ingest key" : "Private ingest key",

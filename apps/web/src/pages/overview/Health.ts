@@ -129,6 +129,9 @@ export const HealthList = <M>(
 						anomalies,
 						nowMs,
 					)
+					// The same element as while loading, so it stays put: zero counts and a gap in the health
+					// of no service have nothing to add.
+					if (rows.length === 0) return emptyState
 					const counts = countByHealth(rows)
 					const measure = ({ service }: EnrichedService) =>
 						sort === "slowest" ? service.p95LatencyMs : service.throughput
@@ -147,8 +150,7 @@ export const HealthList = <M>(
 						.key("loaded")
 						.class("space-y-2")
 						.children(
-							// With no service there is no health to leave anything out of.
-							gap !== null && rows.length > 0 ? HealthGapNotice(h, gap) : null,
+							gap ? HealthGapNotice(h, gap) : null,
 							HStack(h, {
 								wrap: true,
 								className: "gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums",
@@ -166,16 +168,14 @@ export const HealthList = <M>(
 									count("Degraded", counts.degraded, "degraded"),
 									count("Unhealthy", counts.unhealthy, "unhealthy"),
 								),
-							rows.length === 0
-								? emptyState
-								: h.div.children(
-										trend,
-										DividedList(h, { as: "ul", bordered: false }).children(
-											Arr.map(ranked.slice(0, limit), (row) =>
-												ServiceRow(h, row, slice, gap === null),
-											),
-										),
+							h.div.children(
+								trend,
+								DividedList(h, { as: "ul", bordered: false }).children(
+									Arr.map(ranked.slice(0, limit), (row) =>
+										ServiceRow(h, row, slice, gap === null),
 									),
+								),
+							),
 						)
 				},
 			}),
