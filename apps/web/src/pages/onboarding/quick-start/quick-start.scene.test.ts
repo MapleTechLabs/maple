@@ -80,6 +80,30 @@ describe("quick start trial", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("the started trial reaching the customer read moves on to the stack, with no cards", () =>
+		expect(
+			scene(
+				entered(PLANLESS, DEFAULT_QUICK_START_STATE, (s) =>
+					s
+						.subscription("trial:true", QuickStartMessage.RequestedTrial())
+						.resolve(StartTrial, QuickStartMessage.StartedTrial())
+						.resolve(RefreshCustomer, Component.noop)
+						.props((current) => ({ ...current, hasPlan: true, isPlanActive: true }))
+						.expectMount(DrawDitherField())
+						.expect(HtmlLocator.role("heading", { name: "What are you running?" }))
+						.toExist()
+						.expect(settingUp)
+						.toBeAbsent()
+						.expect(trialCards)
+						.toBeAbsent()
+						// The wait running out later changes nothing.
+						.resolve(WaitForTrial, QuickStartMessage.ElapsedTrialWait())
+						.expect(trialCards)
+						.toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	it("a refused start leaves the choice to the cards, and only then counts as the plan step", () =>
 		expect(
 			scene(

@@ -101,6 +101,7 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	ClickedSendTestTrace: { apiKey: Schema.String },
 	SucceededSendTestTrace: {},
 	FailedSendTestTrace: { message: Schema.String },
+	ToggledByHand: {},
 	PickedSetupTab: { value: Schema.String },
 	PickedPackageTab: { value: Schema.String },
 	PickedFramework: { framework: Schema.String },

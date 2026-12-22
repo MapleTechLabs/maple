@@ -180,9 +180,6 @@ const uniqueStackLanguages = (state: QuickStartState) => {
 	})
 }
 
-/** What `setupTab` reads while the by-hand guide is closed: the prompt above it is the way in. */
-const CLOSED_GUIDE = "agent"
-
 /** The packages and code for the picked languages, for whoever would rather not use an agent. */
 const ByHandGuide = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<typeof languageDocsOf>) => {
 	const { state, connect } = inputs
@@ -245,12 +242,12 @@ const ByHandGuide = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<typeof 
 }
 
 const ByHandSection = <R>(h: H, inputs: ConnectInputs<R>) => {
-	const isOpen = inputs.connect.setupTab !== CLOSED_GUIDE
+	const isOpen = inputs.connect.isByHandOpen
 	return CollapsibleView(
 		h,
 		{
 			isOpen,
-			onToggle: QuickStartMessage.PickedSetupTab({ value: isOpen ? CLOSED_GUIDE : "install" }),
+			onToggle: QuickStartMessage.ToggledByHand(),
 			panelId: "quick-start-by-hand",
 			trigger: [
 				DisclosureChevron(h, { isOpen, direction: "right", size: 14 }),

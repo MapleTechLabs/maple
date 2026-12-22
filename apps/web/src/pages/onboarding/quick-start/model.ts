@@ -100,7 +100,9 @@ export const ConnectData = Schema.Struct({
 	presence: SignalPresenceData.schema,
 	/** Connected stays connected for the visit: a list read before a fresh create cannot untick it. */
 	connected: Schema.Record(Schema.String, Schema.Boolean),
-	/** `install` or `instrument` while the by-hand guide is open; `agent` while it is closed. */
+	/** The by-hand guide is unfolded: the agent prompt above it is the way in until then. */
+	isByHandOpen: Schema.Boolean,
+	/** The by-hand guide's tab: `install` or `instrument`. */
 	setupTab: Schema.String,
 	packageTab: Schema.String,
 	/** Polls so far this visit: how long the first reads have been given. */
@@ -112,7 +114,8 @@ export const initialConnect: ConnectData = {
 	testTrace: { _tag: "Idle" },
 	presence: AsyncData.Idle(),
 	connected: {},
-	setupTab: "agent",
+	isByHandOpen: false,
+	setupTab: "install",
 	packageTab: "npm",
 	polls: 0,
 }
