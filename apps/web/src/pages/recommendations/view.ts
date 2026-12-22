@@ -380,7 +380,7 @@ const CautionCallout = (h: H, issue: V2Recommendation) =>
 		)
 
 const MappingBlock = (h: H, issue: V2Recommendation) => {
-	const live = isLive(issue)
+	const live = issue.status === "applied"
 	const snippet = `WHEN span attribute \`${issue.source_key}\` is present\nCOPY → \`${issue.canonical_key}\``
 	return h.section(
 		SectionHeading(h, { title: live ? "Active ingest mapping" : "What Apply does", variant: "eyebrow" }),
@@ -455,5 +455,8 @@ export const Body = (h: H, issue: V2Recommendation) => [
 	Summary(h, issue),
 	ChangeBreakdown(h, issue),
 	CautionCallout(h, issue),
-	isApplyable(issue) && issue.canonical_key ? MappingBlock(h, issue) : SdkFixBlock(h, issue),
+	// Resolved means the SDK stopped sending the key: no mapping is live, and none is left to apply.
+	...(issue.status === "resolved"
+		? []
+		: [isApplyable(issue) && issue.canonical_key ? MappingBlock(h, issue) : SdkFixBlock(h, issue)]),
 ]
