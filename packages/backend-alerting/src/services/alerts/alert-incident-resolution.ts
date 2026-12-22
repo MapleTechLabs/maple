@@ -147,6 +147,7 @@ export const makeAlertIncidentResolution = (options: {
 						orgId,
 						alertIncidentId: outcome.incident.id,
 						at: timestamp,
+						recovered: outcome.evaluation.resolutionNote === undefined,
 					}),
 			)
 		}).pipe(
