@@ -6,7 +6,7 @@ order: 3.5
 navLabel: "Profiles"
 ---
 
-**Early access.** [Contact support](/contact) to enable profiling. Check the [profile allowance and rates](/docs/reference/billing) before you start.
+Not every plan includes profiles. Check the [profile allowance and rates](/docs/reference/billing) before you start.
 
 Continuous profiling samples where your services spend CPU time (or allocate memory, depending on the producer) and renders the call stacks as a flame graph and a top-functions table. Open a service's **Profiles** tab for the whole service, or open a span's **Profile** tab in a trace to see only the samples recorded while that span ran.
 
@@ -169,7 +169,7 @@ The [MCP server](/docs/reference/mcp) exposes `profile_hotspots`, which ranks a 
 ## Troubleshooting
 
 - **"No profiles in this window".** Wait for one full export window (60 seconds by default) while the service is handling work; idle windows send nothing. Check that `service.name` matches the service you opened and that the selected environment filter includes it.
-- **`402` from `/v1development/profiles` or `/v1/profiles`.** Your organization's plan does not have profiles enabled yet or hit its profiles overage cap. Check **Settings → Billing & usage**, or contact support if your account needs early access turned on.
+- **`402` from `/v1development/profiles` or `/v1/profiles`.** Your organization's plan does not have profiles enabled yet or hit its profiles overage cap. Check **Settings → Billing & usage**.
 - **`400` about the development version.** If your sender sets `otlp-profiles-development-version`, it must be `1` (or omit the header).
 - **No Profile tab on a span.** The tab appears only when samples carry a link to that span or one of its descendants. Check that `linkSpans` is not `false`, that the span was sampled, and that the CPU work ran inside Effect evaluation rather than after an `await` in `Effect.promise`. Look for `[MapleProfiler]` warnings in your service logs if a busy window exceeded 131,072 span switches.
 - **`[MapleProfiler] profiling is off` in logs.** The runtime does not expose `node:inspector` via `process.getBuiltinModule` (for example Cloudflare Workers or Node.js older than 20.16), or another inspector session blocked startup.

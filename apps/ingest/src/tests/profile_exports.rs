@@ -1,6 +1,16 @@
 use super::*;
 use crate::profile_ingest::*;
+use maple_ingest::decode_budget::{self, OtlpSignal};
 use maple_ingest::profiles;
+use maple_ingest::usage_metrics::billable_gb;
+use opentelemetry_proto::tonic::collector::profiles::v1development::{
+    ExportProfilesServiceRequest, ExportProfilesServiceResponse,
+};
+
+use crate::admission::{INGEST_ROWS_EXCEED_QUEUE, INGEST_ROW_EXPANSION};
+use crate::config::largest_decode_request_bytes;
+use crate::sources::SOURCE_ID_ATTRIBUTE;
+use crate::PROFILES_FEATURE_ID;
 
 /// A real export of the Maple SDK's Node profiler: 498 samples, each of them a
 /// row, since every one is on a span or a stack of its own.

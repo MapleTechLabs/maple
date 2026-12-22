@@ -80,6 +80,7 @@ export const PricingCards = PricingCardsDef.make({
 			$.model.loadingPlanId !== null || isPlanChange(valueOf($.queries.plans) ?? [], planId)
 				? $.model
 				: $.evolve({ loadingPlanId: planId }).run(AttachOnboardingPlan.make({ planId })),
+		ClickedRetryPlans: ($) => $.run(RefreshCatalogPlans.make()),
 		// The button keeps spinning while the page leaves for Stripe: a second click would 409.
 		SucceededAttach: ($, { paymentUrl }) =>
 			paymentUrl === null

@@ -290,5 +290,6 @@ export const PricingCardsView = (h: H, model: PricingModel, catalog: Catalog, of
 						title: "Unable to load pricing plans",
 						failure: catalog.failure,
 						variant: "row",
+						onRetry: PricingMessage.ClickedRetryPlans(),
 					})
 				: PlansGrid(h, catalog.plans, model, offer)

@@ -32,6 +32,7 @@ export type PricingModel = typeof PricingModel.Type
 
 export const PricingMessage = UiSchema.TaggedEnum({
 	ClickedPlan: { planId: Schema.String },
+	ClickedRetryPlans: {},
 	SucceededAttach: { paymentUrl: Schema.NullOr(Schema.String) },
 	FailedAttach: { message: Schema.String },
 	ElapsedPoll: {},

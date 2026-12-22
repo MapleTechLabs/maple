@@ -152,6 +152,8 @@ export const SessionMessage = UiSchema.TaggedEnum({
 	FailedMorePage: { key: Schema.String, index: Schema.Number, isTooLarge: Schema.Boolean },
 	/** The totals landed: the window can be stamped. */
 	LandedTotals: {},
+	/** Try again on the failure card, before any page landed. */
+	ClickedRetrySession: {},
 	ClickedRetryLoad: {},
 	ClickedRetryScores: {},
 	PickedView: { view: Schema.String },

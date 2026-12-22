@@ -22,12 +22,21 @@ import { fleetDeployment } from "../../lab/deployments-fixture"
 
 import { Navigate } from "../../app-requests"
 import { TimeRangePicker, TimeRangePickerProps } from "../../kit/TimeRangePicker"
-import type { Endpoint, Operation, OverviewData, RuntimeMetrics, ServiceDeploys } from "./data"
+import type {
+	Endpoint,
+	EndpointDetail,
+	Operation,
+	OverviewData,
+	RuntimeMetrics,
+	ServiceDeploys,
+} from "./data"
+import { MountEndpointPeekKeys } from "./EndpointPeek"
 import { serviceDetailFixtureProps } from "./fixtures"
 import { ServiceDetailMessage as Msg } from "./messages"
 import { ServiceDetailPageNoDeps } from "./ServiceDetailPage"
 import { initialModel, type Search } from "./state"
 import { tabOf } from "./derive"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -562,6 +571,14 @@ describe("service detail tabs", () => {
 })
 
 describe("the API tab's endpoint drawer", () => {
+	const ENDPOINT_DETAIL: EndpointDetail = {
+		latencyQuantileLevels: [0.5, 0.99],
+		latencyQuantilesMs: [10, 40],
+		body: null,
+		userAgents: [],
+		slowest: [],
+	}
+
 	it("a deep link into the unrouted paths opens that group and the drawer", () =>
 		ok(
 			Effect.gen(function* () {
@@ -588,6 +605,31 @@ describe("the API tab's endpoint drawer", () => {
 				assert.include(enabled(s), "peekSeries")
 				const series = argsOf(s, "endpointSeries", SeriesArgs)
 				assert.deepStrictEqual(series?.input.spanNames, ["GET /health"])
+			}),
+		))
+
+	it("status codes that are loading or failed do not read as none recorded", () =>
+		ok(
+			Effect.gen(function* () {
+				const input = {
+					serviceName: "payment-svc",
+					spanName: "GET /health",
+					...WINDOW,
+					environments: undefined,
+				}
+				const none = Locator.text("No status codes recorded in this window")
+				const s = yield* drawn(
+					{ tab: "api", endpoint: "GET /health" },
+					{
+						endpoints: [endpoint("/health")],
+						endpointDetails: [{ args: { orgId: "org_acme", input }, value: ENDPOINT_DETAIL }],
+					},
+				)
+				s.expectMount(MountEndpointPeekKeys())
+				s.expect(Locator.text("Status codes")).toExist()
+				s.expect(none).toBeAbsent()
+				s.loadFailed("statusBreakdown", toLoadFailure(new Error("down")))
+				s.expect(none).toBeAbsent()
 			}),
 		))
 })

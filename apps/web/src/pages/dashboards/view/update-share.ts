@@ -83,6 +83,7 @@ export const shareUpdate = {
 			? $.model
 			: write($, { _tag: "SetBoardExpiry", mode: board.mode, days: preset.days })
 	},
+	ClickedRetryShares: ($: $) => $.evolve({ sharesGeneration: Num.increment($.model.sharesGeneration) }),
 	ClickedReplaceShare: ($: $) => $.evolve({ isReplaceOpen: true }),
 	ClosedReplaceShare: ($: $) => $.evolve({ isReplaceOpen: false }),
 	/** Replace: the chart's link when the embed dialog is open, else the board's. */

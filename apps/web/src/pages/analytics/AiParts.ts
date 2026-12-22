@@ -8,7 +8,7 @@ import {
 	purposeForCrawler,
 } from "./ai-traffic-model"
 import { SPARK_COLOR } from "../../kit/severity-tokens"
-import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
+import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { type IconName } from "@maple/views/kit/icon.helpers"
@@ -176,7 +176,11 @@ export const aiProductCard = (
 		)
 }
 
-const shareChange = (h: H, share: number, points: number | null) => {
+const shareChange = (h: H, share: number, points: number | null | undefined) => {
+	if (points === undefined)
+		return Typography(h, { tone: "subtle" })
+			.attr("title", "The previous period has not loaded")
+			.children(EMPTY_VALUE)
 	if (points === null)
 		return Typography(h, { tone: "subtle" })
 			.attr("title", "No visits from it in the previous period")

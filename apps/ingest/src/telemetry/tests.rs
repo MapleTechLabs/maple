@@ -7653,7 +7653,7 @@ mod scraper_contract {
             .expect("scraper OTLP JSON must deserialize with the gateway's serde types");
 
         // Org attribution is injected by the request handler
-        // (`enrich_metrics_request` in main.rs, binary-side) from the
+        // (`enrich_metrics_request` in enrichment.rs, binary-side) from the
         // resolved ingest key — mirror that here so the row assertions
         // match what production emits.
         for resource_metric in &mut request.resource_metrics {

@@ -473,6 +473,29 @@ describe("security code tabs: what each tab shows", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("recent runs that failed or are still loading do not read as none", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const none = Locator.text("No runs yet. Start one from a target.")
+					const pending = yield* drawn("overview", without("runs", "latestRuns"))
+					pending.expect(none).toBeAbsent()
+					pending.keepPending("runs")
+					const failed = yield* drawn("overview", without("runs", "latestRuns"))
+					failed.loadFailed("runs", toLoadFailure(new Error("upstream timed out")))
+					failed.keepPending("latestRuns")
+					failed.expect(none).toBeAbsent()
+					failed.expect(Locator.text("Couldn't load runs")).toExist()
+					const empty = yield* drawn("overview", {
+						...without("latestRuns"),
+						runs: { runs: [] },
+						targetRuns: {},
+					})
+					empty.expect(none).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("coverage reads as unknown, not unmapped, until the latest runs are in; then it sums them", async () => {
 		await expect(
 			run(

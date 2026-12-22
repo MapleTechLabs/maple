@@ -22,6 +22,7 @@ import {
 	rebuildCatalogWithMaintenanceLock,
 	verifyActiveGenerations,
 } from "@maple/local-server/archives/listing"
+import { listingOf } from "../src/commands/archive"
 import { withMaintenanceLock } from "@maple/local-server/checkpoints"
 import { type ArchiveGenerationManifest } from "@maple/local-server/archives/manifest"
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
@@ -160,6 +161,23 @@ it("archive listing", async () => {
 	await withArchive(async (archiveDir) => {
 		const listing = Effect.runSync(listActiveGenerations(archiveDir))
 		strictEqual(listing.active.length, 0)
+	})
+
+	// one signal's listing leaves the others out, their malformed ranges included
+	await withArchive(async (archiveDir) => {
+		seedActiveGeneration(archiveDir, "traces", "2026-06-01", randomUUID(), 10)
+		seedActiveGeneration(archiveDir, "logs", "2026-06-01", randomUUID(), 3)
+		writeFileSync(activePointerPath(archiveDir, "logs", "2026-06-01"), "not json")
+		const listing = Effect.runSync(listActiveGenerations(archiveDir))
+		strictEqual(listing.errors.length, 1)
+		const traces = listingOf(listing, "traces")
+		deepStrictEqual(
+			Arr.map(traces.active, (summary) => summary.signal),
+			["traces"],
+		)
+		deepStrictEqual(traces.signals, ["traces"])
+		deepStrictEqual(traces.errors, [])
+		strictEqual(listingOf(listing, "logs").errors.length, 1)
 	})
 
 	// lists metadata without hashing shard contents

@@ -56,7 +56,10 @@ import {
 export type FieldsView = Readonly<{
 	model: FieldModel
 	rules: ReadonlyArray<AlertRuleRow> | null
+	/** The rules sync gave up: the picker says so instead of loading for good. */
+	isRulesUnavailable: boolean
 	destinations: ReadonlyArray<AlertDestinationRow> | null
+	isDestinationsUnavailable: boolean
 	chains: ReadonlyArray<V2EscalationChain> | null
 	statusPages: ReadonlyArray<StatusPageTarget> | null
 	failedLists: ReadonlyArray<FailedList>
@@ -133,7 +136,11 @@ const signalFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"signal">): Fie
 				{
 					id: fieldId(node.id, "rule"),
 					value: isUnset(node.rule_id) ? "" : node.rule_id,
-					placeholder: v.rules === null ? "Loading…" : "Pick a rule…",
+					placeholder: v.isRulesUnavailable
+						? "Couldn't load rules. Reload the page"
+						: v.rules === null
+							? "Loading…"
+							: "Pick a rule…",
 					onChange: (raw) =>
 						Option.match(decodeRule(raw), {
 							onNone: () => edit(node),
@@ -730,7 +737,12 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 				Arr.findFirst(refs, (ref) => ref.id === id),
 				(ref) => ref.name,
 			),
-			() => "A deleted destination",
+			() =>
+				v.isDestinationsUnavailable
+					? "Unknown destination"
+					: v.destinations === null
+						? "Loading…"
+						: "A deleted destination",
 		)
 	return [
 		Labelled(
@@ -760,7 +772,11 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 					{
 						id: fieldId(node.id, "destinations"),
 						value: "",
-						placeholder: v.destinations === null ? "Loading…" : "Add a destination…",
+						placeholder: v.isDestinationsUnavailable
+							? "Couldn't load destinations. Reload the page"
+							: v.destinations === null
+								? "Loading…"
+								: "Add a destination…",
 						optionIcon: (id) => DestinationLogo(h, v, id),
 						onChange: (raw) =>
 							Option.match(decodeDestination(raw), {

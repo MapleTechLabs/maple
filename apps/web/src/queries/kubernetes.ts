@@ -172,12 +172,21 @@ export const NodeSummary = NodeDetailSummaryResponse.fields.data
 export type NodeSummary = typeof NodeSummary.Type
 
 /** The node's summary; `null` when it sent nothing in the window. */
+/** A node's summary alone: its failure card's Try again refetches only it. */
+export const NodeSummaryTag = Query.Tag("infra/node-summary")
+
+export class RetryNodeSummary extends Command.Service<RetryNodeSummary>()("infra/RetryNodeSummary", {
+	invalidates: () => [NodeSummaryTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 export class ReadNodeSummary extends Query.Service<ReadNodeSummary>()("maple/ReadNodeSummary", {
 	args: NodeScopeArgs,
 	success: NodeSummary,
 	error: LoadFailure,
 	staleTime: "30 seconds",
-	tags: [InfraTag],
+	tags: [InfraTag, NodeSummaryTag],
 }) {
 	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
 		warehouseRead(Effect.map(nodeDetailSummary({ data: input }), (response) => response.data)),

@@ -49,6 +49,7 @@ import {
 import type { AlertChecksRow } from "@maple/domain/tinybird"
 import type { GroupedAlertObservation } from "@maple/query-engine/runtime"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import type { AlertNotificationPayload } from "@maple/backend-notifications/AlertNotificationPayload"
 import type { ResolvedAfterHold } from "@maple/backend-notifications/push/MobilePushService"
 import { UPTIME_CERTIFICATE_GROUP_KEY } from "@maple/backend-alerting/uptime/UptimeAlertSource"
 import { sloRuleThresholds } from "@maple/backend-alerting/slos/slo-alert-rule"
@@ -311,6 +312,16 @@ export const resolveServiceLinkName = (
 	}
 	return null
 }
+
+/** Builds the dashboard link a notification carries from the rule's own fields. */
+export const makeNotificationLinkUrl =
+	(composeLinkUrl: AlertNotificationPayload["composeLinkUrl"]) =>
+	(
+		rule: Pick<NormalizedRule, "serviceNames" | "groupBy">,
+		groupKey: string | null,
+		incidentId: string | null,
+	) =>
+		composeLinkUrl(resolveServiceLinkName(rule, groupKey), incidentId)
 
 /** Preserve each org's oldest-first order while preventing one org from monopolizing a tick. */
 export const interleaveAlertRulesByOrg = <T extends { readonly orgId: string }>(

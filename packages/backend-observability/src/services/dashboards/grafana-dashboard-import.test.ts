@@ -469,4 +469,17 @@ describe("PromQL datasources, discovery variables and what does not carry over",
 			expect(Arr.filter(converted.warnings, (w) => Str.includes('"namespace"')(w))).toEqual([])
 		}),
 	)
+
+	it.effect("refuses a file it fails on without repeating the exception", () =>
+		Effect.gen(function* () {
+			const failure = yield* convertGrafanaDashboardToPortable({
+				panels: [{ type: "text", title: "Notes" }],
+				get title() {
+					throw new Error("internal detail")
+				},
+			}).pipe(Effect.flip)
+			assert.strictEqual(failure.message, "Invalid Grafana dashboard")
+			assert.deepStrictEqual(failure.details, ["Maple could not convert this file."])
+		}),
+	)
 })

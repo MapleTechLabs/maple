@@ -230,7 +230,7 @@ const ONCALL: HubAnswers = {
 	chains: ok(populatedChains([RULES[0]?.id ?? "", RULES[1]?.id ?? ""])),
 }
 
-const ROUTING: HubAnswers = {
+export const ROUTING: HubAnswers = {
 	...LOADED,
 	at: { tab: "routing" },
 	destinations: chainDestinations,
@@ -377,6 +377,7 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["silences-failed", { ...SILENCES, silences: failed }],
 	["silences-empty", { ...SILENCES, silences: ok([]) }],
 	["silences", SILENCES],
+	["silences-new", { ...SILENCES, at: { tab: "silences", sheet: "silence" } }],
 	["silences-window", { ...SILENCES, at: { tab: "silences", window: windowPublicId(weeklyWindow.id) } }],
 	["silences-member", { ...SILENCES, grants: MEMBER }],
 	["maintenance-loading", { ...LOADED, at: { tab: "maintenance" } }],

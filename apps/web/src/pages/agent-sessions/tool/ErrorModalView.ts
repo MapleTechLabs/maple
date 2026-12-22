@@ -13,7 +13,6 @@ import { Number as Num, Option, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogPortal } from "@maple/views/kit/DialogView"
-import { AppRoute, hrefOf } from "../../../route"
 import { ErrorTextHeading, FailureStatusLine, windowRangeLabel } from "../../../kit/ToolErrorParts"
 import { type ErrorDetail, type ModalState as Model } from "./modal-data"
 import { ToolMessage as Message } from "./messages"
@@ -38,6 +37,8 @@ type H = Html.H<Message>
 
 export type ModalInputs = Readonly<{
 	tool: string
+	/** The sessions list under the same filters, failed only. */
+	listHref: string
 	group: Prepared
 	position: Readonly<{ index: number; total: number }>
 	/** Every failed call of this tool, for the "N% of failures" fact. */
@@ -311,7 +312,7 @@ const headerActions = (h: H, model: Model, inputs: ModalInputs) => {
 				size: "sm",
 				mono: true,
 				textSize: "2xs",
-				href: hrefOf(AppRoute.AgentSessions({ search: { tools: [inputs.tool], hasErrors: true } })),
+				href: inputs.listHref,
 			},
 			[
 				"Open in Sessions",

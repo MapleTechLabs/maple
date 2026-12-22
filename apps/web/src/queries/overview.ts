@@ -403,10 +403,14 @@ export const SetupKeys = Schema.Union([
 ])
 export type SetupKeys = typeof SetupKeys.Type
 
+/** The setup keys: an answer is kept for the visit, a failed one too, until a retry asks again. */
+export const SetupKeysTag = Query.Tag("setup-keys")
+
 export class ReadSetupKeys extends Query.Service<ReadSetupKeys>()("maple/ReadSetupKeys", {
 	args: { orgId: Schema.String },
 	success: SetupKeys,
 	staleTime: "Infinity",
+	tags: [SetupKeysTag],
 }) {
 	static readonly layer = this.toLayer(() =>
 		retrieveSetupKeys.pipe(

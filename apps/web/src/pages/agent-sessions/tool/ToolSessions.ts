@@ -101,6 +101,8 @@ const sessionRow = (h: H, session: SessionRow, tool: string, nowMs: number, time
 export type SessionsPanelInputs = Readonly<{
 	rows: ReadonlyArray<SessionRow>
 	tool: string
+	/** The sessions list under the same filters. */
+	listHref: string
 	isCapped: boolean
 	isLoading: boolean
 	failure: LoadFailure | undefined
@@ -126,12 +128,14 @@ export const sessionsPanel = (h: H, inputs: SessionsPanelInputs) =>
 						"Sessions running ",
 						inputs.tool,
 					),
-					Typography(h, {
-						size: "2xs",
-						tone: "subtle",
-						numeric: true,
-						className: "leading-3.5",
-					}).children(countLabel(inputs.rows.length, "session")),
+					!inputs.isLoading &&
+						inputs.failure === undefined &&
+						Typography(h, {
+							size: "2xs",
+							tone: "subtle",
+							numeric: true,
+							className: "leading-3.5",
+						}).children(countLabel(inputs.rows.length, "session")),
 				),
 				LinkButton(
 					h,
@@ -139,7 +143,7 @@ export const sessionsPanel = (h: H, inputs: SessionsPanelInputs) =>
 						variant: "outline",
 						size: "2xs",
 						mono: true,
-						href: hrefOf(AppRoute.AgentSessions({ search: { tools: [inputs.tool] } })),
+						href: inputs.listHref,
 					},
 					[
 						"Open in Sessions",

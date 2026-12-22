@@ -2225,8 +2225,12 @@ export const rawSqlIssue = (
 	sql: string,
 	options: { readonly workload: RawSqlWorkload } = { workload: "interactive" },
 ): RawSqlIssue | null => {
-	if (sql.length === 0 || sql.length > MAX_RAW_SQL_LENGTH) {
-		return issue("ResourceLimit", `Raw SQL must contain between 1 and ${MAX_RAW_SQL_LENGTH} characters`)
+	if (sql.length === 0) return issue("ResourceLimit", "The SQL is empty")
+	if (sql.length > MAX_RAW_SQL_LENGTH) {
+		return issue(
+			"ResourceLimit",
+			`The SQL is ${sql.length} characters long, over the limit of ${MAX_RAW_SQL_LENGTH}`,
+		)
 	}
 
 	// Masking is offset-preserving, so it is safe to compute once here and share

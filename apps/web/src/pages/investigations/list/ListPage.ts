@@ -7,6 +7,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { ListFooter } from "@maple/views/kit/ListFooter"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack } from "@maple/views/kit/Stack"
 import { Number as Num, Array as Arr, Option, Schema, Stream, String as Str } from "effect"
@@ -130,15 +131,25 @@ const firstStateOf = (pages: PagesRead): FirstState => {
 	return AsyncResult.isSuccess(first.result) ? { _tag: "Ready" } : { _tag: "Loading" }
 }
 
-/** The last page's cursor while it says there is more, and whether a later page is still loading. */
-const pagingOf = (pages: PagesRead): Readonly<{ cursor: string | null; isLoadingMore: boolean }> => {
+type Paging = Readonly<{
+	cursor: string | null
+	isLoadingMore: boolean
+	/** The later page that failed, to read again. */
+	failedCursor: string | null
+}>
+
+const NO_MORE: Paging = { cursor: null, isLoadingMore: false, failedCursor: null }
+
+/** The last page's cursor while it says there is more, and whether a later page is loading or failed. */
+const pagingOf = (pages: PagesRead): Paging => {
 	const last = pages[Num.decrement(pages.length)]
-	if (last === undefined) return { cursor: null, isLoadingMore: false }
-	if (pages.length > 1 && !AsyncResult.isSuccess(last.result) && !AsyncResult.isFailure(last.result))
-		return { cursor: null, isLoadingMore: true }
-	return AsyncResult.isSuccess(last.result) && last.result.value.hasMore
-		? { cursor: last.result.value.nextCursor, isLoadingMore: false }
-		: { cursor: null, isLoadingMore: false }
+	if (last === undefined) return NO_MORE
+	if (AsyncResult.isSuccess(last.result))
+		return last.result.value.hasMore ? { ...NO_MORE, cursor: last.result.value.nextCursor } : NO_MORE
+	if (pages.length === 1) return NO_MORE
+	return AsyncResult.isFailure(last.result)
+		? { ...NO_MORE, failedCursor: last.args.cursor }
+		: { ...NO_MORE, isLoadingMore: true }
 }
 
 /** The rows the list keys step over: none until the first page answers. */
@@ -164,8 +175,14 @@ export const MountInvestigationRows = Mount.makeStream("MountInvestigationRows",
 const KIND_LIST_ID = "investigations-kind-list"
 const SORT_LIST_ID = "investigations-sort-list"
 
-/** "Load more" while there is a next page; a page in flight shows its spinner and takes no click. */
-const LoadMore = (h: Html.H<ListMessage>, paging: ReturnType<typeof pagingOf>) => {
+/** "Load more" while there is a next page; a page in flight shows its spinner, a failed one offers a retry. */
+const LoadMore = (h: Html.H<ListMessage>, paging: Paging) => {
+	if (paging.failedCursor !== null)
+		return ListFooter(h, {
+			isFailed: true,
+			onLoadMore: ListMessage.ClickedRetry({ cursor: paging.failedCursor }),
+			className: "py-0",
+		})
 	const button = Button(h, { variant: "outline", size: "sm", isLoading: paging.isLoadingMore }, [
 		"Load more",
 	])
@@ -174,7 +191,7 @@ const LoadMore = (h: Html.H<ListMessage>, paging: ReturnType<typeof pagingOf>) =
 		: button.on("click", ListMessage.ClickedLoadMore({ cursor: paging.cursor }))
 }
 
-/** One create at a time, and never for an empty subject; the bar empties as it starts. */
+/** One create at a time, and never for an empty subject; the bar empties once it is created. */
 const canCreate = (model: ListModel, title: string) => title !== "" && !model.isCreating
 
 type ListImpl = Parameters<typeof ListDef.make>[0]
@@ -191,22 +208,22 @@ export const listPageImpl: ListImpl = {
 				draftQuery($.model.searchDraft) === (q === "" ? undefined : q) ? $.model.searchDraft : q
 			return $.evolve({ routeHref: href, searchDraft, focusedIndex: null })
 		},
-		ClickedRetry: ($) =>
-			$.run(RetryInvestigationsPage.make({ orgId: $.props.context.orgId, cursor: null })),
+		ClickedRetry: ($, { cursor }) =>
+			$.run(RetryInvestigationsPage.make({ orgId: $.props.context.orgId, cursor })),
 		ClickedLoadMore: ($, { cursor }) =>
 			$.model.cursors.includes(cursor) ? $.model : $.evolve({ cursors: [...$.model.cursors, cursor] }),
 		ChangedSubject: ($, { value }) => $.evolve({ subject: value }),
 		SubmittedSubject: ($) => {
 			const title = Str.trim($.model.subject)
 			return canCreate($.model, title)
-				? $.evolve({ subject: "", isCreating: true }).run(CreateQuestion.make({ title }))
+				? $.evolve({ isCreating: true }).run(CreateQuestion.make({ title }))
 				: $.model
 		},
 		ClickedSuggestion: ($, { title }) =>
 			canCreate($.model, title)
-				? $.evolve({ subject: "", isCreating: true }).run(CreateQuestion.make({ title }))
+				? $.evolve({ isCreating: true }).run(CreateQuestion.make({ title }))
 				: $.model,
-		SucceededCreate: ($, { id }) => $.evolve({ isCreating: false }).run(openRow(id)),
+		SucceededCreate: ($, { id }) => $.evolve({ subject: "", isCreating: false }).run(openRow(id)),
 		FailedCreate: ($, { failure }) =>
 			$.evolve({ isCreating: false }).run(
 				ShowToast.make({ type: "error", title: failure.title, description: failure.message }),
@@ -287,7 +304,7 @@ export const listPageImpl: ListImpl = {
 		}
 		const visible = visibleOf(search, all)
 		const paging = pagingOf(queries.pages)
-		const hasMore = paging.cursor !== null || paging.isLoadingMore
+		const hasMore = paging.cursor !== null || paging.isLoadingMore || paging.failedCursor !== null
 		const budget = AsyncResult.isSuccess(queries.budget) ? queries.budget.value : null
 		const notice = BudgetNotice(h, budget, grants, context.timeZone)
 		const body =
@@ -297,11 +314,21 @@ export const listPageImpl: ListImpl = {
 					? ErrorState(h, {
 							failure: first.failure,
 							title: "Couldn't load investigations",
-							onRetry: ListMessage.ClickedRetry(),
+							onRetry: ListMessage.ClickedRetry({ cursor: null }),
 						})
 					: // While AI waits on a card, nothing on the page starts one: the copy drops that offer too.
 						visible.length === 0
-						? HubEmpty(h, viewOf(search), isFilteredOf(search), canRun && gate === null)
+						? h.div.class("contents").children(
+								HubEmpty(h, viewOf(search), isFilteredOf(search), canRun && gate === null),
+								// The search and tabs cover the loaded pages only: an older one may match.
+								hasMore
+									? HStack(h, {
+											align: "stretch",
+											justify: "center",
+											className: "border-t py-3",
+										}).children(LoadMore(h, paging))
+									: null,
+							)
 						: h.div.class("contents").children(
 								DividedList(h, { as: "ul", bordered: false })
 									.onMount(MountInvestigationRows())

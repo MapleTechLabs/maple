@@ -30,6 +30,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
 import { MetricChartCards, MetricChartsLoading } from "../../../kit/MetricChartCards"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
+import type { TimeSearch } from "../../../kit/view-tabs"
 
 type Tile = Readonly<{
 	eyebrow: string
@@ -149,7 +150,13 @@ export const judgementOf = (kind: AwsInfraKindId, rows: ReadonlyArray<BucketRow>
 const Stat = <M>(h: Html.H<M>, label: string, value: string) =>
 	h.span.children(Typography(h, { tone: "muted" }).children(label), value)
 
-const TracedPanel = <M>(h: Html.H<M>, service: TracedService | null, kind: AwsInfraKindId, name: string) =>
+const TracedPanel = <M>(
+	h: Html.H<M>,
+	service: TracedService | null,
+	kind: AwsInfraKindId,
+	name: string,
+	linkWindow: TimeSearch,
+) =>
 	Panel(h).children(
 		PanelHeader(h, { title: service === null ? "Not traced" : `Traced as ${service.serviceName}` }),
 		h.div.class("px-4 pb-4 text-xs").children(
@@ -172,7 +179,10 @@ const TracedPanel = <M>(h: Html.H<M>, service: TracedService | null, kind: AwsIn
 								variant: "outline",
 								className: "ml-auto",
 								href: hrefOf(
-									AppRoute.Service({ serviceName: service.serviceName, search: {} }),
+									AppRoute.Service({
+										serviceName: service.serviceName,
+										search: linkWindow,
+									}),
 								),
 							},
 							["Open service"],
@@ -188,6 +198,8 @@ export type BodyInputs<M> = Readonly<{
 	name: string
 	rows: ReadonlyArray<BucketRow>
 	windowMs: number
+	/** The range on screen, for the links that leave the page. */
+	linkWindow: TimeSearch
 	traced: AsyncResult.AsyncResult<ReadonlyArray<TracedService>, LoadFailure>
 	/** Null until the chart library loaded and the theme's colours are read. */
 	theme: ThemeColors | null
@@ -246,7 +258,13 @@ export const ResourceBody = <M>(h: Html.H<M>, inputs: BodyInputs<M>) => {
 						ChartError(h, { height: 64 }).children("Couldn't load the traced service"),
 					onError: () => ChartError(h, { height: 64 }).children("Couldn't load the traced service"),
 					onSuccess: ({ value }) =>
-						TracedPanel(h, tracedAs(value, { kind, name: inputs.name }), kind, inputs.name),
+						TracedPanel(
+							h,
+							tracedAs(value, { kind, name: inputs.name }),
+							kind,
+							inputs.name,
+							inputs.linkWindow,
+						),
 				})
 			: null,
 	)

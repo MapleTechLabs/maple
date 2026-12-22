@@ -21,6 +21,12 @@ export const pickTimeSearch = (search: TimeSearch): TimeSearch => ({
 	timePreset: search.timePreset,
 })
 
+/** The window on screen: with none in the URL it is the page's own default, not the next page's. */
+export const shownTimeSearch = (search: TimeSearch, defaultPreset: string): TimeSearch => ({
+	...pickTimeSearch(search),
+	timePreset: search.timePreset ?? (search.startTime === undefined ? defaultPreset : undefined),
+})
+
 export type HostsView = "hosts" | "containers"
 
 export type KubernetesView = "pods" | "workloads" | "nodes" | "services"

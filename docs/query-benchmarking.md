@@ -142,7 +142,7 @@ API overhead, concurrent dashboard loads and rendering separately.
 
 ## Check dashboard, API and MCP requests
 
-The [shared telemetry fixture](../packages/backend/src/testing/telemetry-workload.ts)
+The [shared telemetry fixture](../packages/backend-testing/src/testing/telemetry-workload.ts)
 seeds two services, a second tenant, out-of-window records and sparse histogram
 buckets. CI checks the returned data and warehouse read counts. To enforce the
 500 ms limit on each request, run these suites separately on an idle machine.

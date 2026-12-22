@@ -10,7 +10,8 @@ export const ListMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
 	/** The URL's search now: a new one resyncs the search box and drops the row focus. */
 	ReadRoute: { href: Schema.String, q: Schema.String },
-	ClickedRetry: {},
+	/** Reads a failed page again: the first, or the one after `cursor`. */
+	ClickedRetry: { cursor: Schema.NullOr(Schema.String) },
 	ClickedLoadMore: { cursor: Schema.String },
 	ChangedSubject: { value: Schema.String },
 	SubmittedSubject: {},

@@ -1,3 +1,5 @@
+import * as AsyncData from "@maple/views/data/async-data"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { styleText } from "@maple/views/kit/style-text"
 import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
@@ -17,10 +19,12 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
 import { EmptyMessage } from "@maple/views/kit/Empty"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { SearchInput } from "@maple/views/kit/SearchInput"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { ControlledToggleGroup } from "@maple/views/kit/ToggleGroup"
 
@@ -28,6 +32,22 @@ type H = Html.H<Message>
 type SortKey = "name" | "count" | "views"
 
 export type BreakdownRow = Readonly<{ name: string; count: number; views?: number; secondary?: string }>
+
+export type UnreadRows = "loading" | Readonly<{ failure: LoadFailure; onRetry: Message }>
+
+/** What a card says for a read without data; nothing once it has some. */
+export const unreadRows = <A>(
+	slot: { readonly data: AsyncData.AsyncData<A, LoadFailure> },
+	onRetry: Message,
+): UnreadRows | undefined =>
+	AsyncData.matchData(slot.data, {
+		onEmpty: (): UnreadRows | undefined => "loading",
+		onFailure: (failure) => ({ failure, onRetry }),
+		onData: () => undefined,
+	})
+
+const isCapped = (dimension: BreakdownDimension): boolean =>
+	dimension.limit !== undefined && dimension.rows.length >= dimension.limit
 
 export type BreakdownDimension = Readonly<{
 	tab: string
@@ -40,6 +60,10 @@ export type BreakdownDimension = Readonly<{
 	renderIcon?: (h: H, row: BreakdownRow) => View.Content<Message>
 	viewsLabel?: string
 	countLabel?: string
+	/** The read's row limit: at it, the rows are the top of a longer list. */
+	limit?: number
+	/** Set while the rows' own read has no answer, so the card does not claim there are none. */
+	unread?: UnreadRows | undefined
 	/** A line under the table that leads on from these rows (the referrers' way to the Search tab). */
 	note?: ((h: H) => View.Content<Message>) | undefined
 }>
@@ -76,7 +100,10 @@ export const columnLabel = (noun: string): string =>
 /** The panel's resolved view: tab, rows filtered and shared, the sort in effect. */
 export const panelView = (state: PanelState, dimensions: ReadonlyArray<BreakdownDimension>) => {
 	const firstPopulated = Option.getOrElse(
-		Arr.findFirstIndex(dimensions, (dimension) => dimension.rows.length > 0),
+		Arr.findFirstIndex(
+			dimensions,
+			(dimension) => dimension.rows.length > 0 || dimension.unread !== undefined,
+		),
 		() => 0,
 	)
 	const activeTab = state.pickedTab ?? firstPopulated
@@ -206,6 +233,9 @@ export const breakdownTable = (
 						label: "Share",
 						width: "w-16",
 						align: "right",
+						tooltip: isCapped(dimension)
+							? `Share of the top ${dimension.rows.length} ${dimension.nounPlural}`
+							: undefined,
 						hidden: isRanked ? "max-sm:hidden" : "hidden @min-[380px]/panel:flex",
 					}),
 				]
@@ -327,6 +357,20 @@ export const breakdownTable = (
 	)
 }
 
+const emptyRows = (h: H, dimension: BreakdownDimension): View.Content<Message> => {
+	if (dimension.unread === "loading") return Skeleton(h, { className: "mx-3 mb-3 h-40" })
+	if (dimension.unread !== undefined)
+		return ErrorState(h, {
+			failure: dimension.unread.failure,
+			title: `Couldn't load ${dimension.nounPlural}`,
+			onRetry: dimension.unread.onRetry,
+			className: "border-0",
+		})
+	return EmptyMessage(h, { className: "py-10" }).children(
+		dimension.emptyMessage?.(h) ?? [`No ${dimension.noun} data in this window`],
+	)
+}
+
 /** The card: tabs and filter, the table and its Expand button, or the empty line. */
 export const breakdownPanel = (
 	h: H,
@@ -359,11 +403,7 @@ export const breakdownPanel = (
 			),
 		),
 		dimension.rows.length === 0
-			? [
-					EmptyMessage(h, { className: "py-10" }).children(
-						dimension.emptyMessage?.(h) ?? [`No ${dimension.noun} data in this window`],
-					),
-				]
+			? [emptyRows(h, dimension)]
 			: [
 					breakdownTable(h, model, card.id, view, {
 						maxHeight: "360px",
@@ -375,7 +415,7 @@ export const breakdownPanel = (
 					...(dimension.note === undefined ? [] : [dimension.note(h)]),
 					ExpandTableFooter(h, {
 						onClick: Message.ClickedExpandPanel({ panel: card.id }),
-						count: `${formatNumber(dimension.rows.length)} ${pluralize(dimension.rows.length, dimension.noun, dimension.nounPlural)}`,
+						count: `${isCapped(dimension) ? "Top " : ""}${formatNumber(dimension.rows.length)} ${pluralize(dimension.rows.length, dimension.noun, dimension.nounPlural)}`,
 					}),
 				],
 	)

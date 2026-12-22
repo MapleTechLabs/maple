@@ -87,7 +87,7 @@ Filtering on these scans a small column instead of doing a per-row map lookup. T
 
 ### Status badge tiers
 
-`http.status_code` / `http.response.status_code` renders as a colored badge in the trace list (`traceStatusBadge` in [trace-badges.ts](../packages/views/src/ui/trace-badges.ts)):
+`http.status_code` / `http.response.status_code` renders as a colored badge in the trace list (`TraceStatusBadge` in [TraceBadges.ts](../packages/views/src/kit/TraceBadges.ts)):
 
 | Status range | Tone                      |
 | ------------ | ------------------------- |

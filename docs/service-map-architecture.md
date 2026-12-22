@@ -49,7 +49,7 @@ is not written per query. It comes from
 `unsplicedTwoTierQueries` in the SQL catalog fails any two-tier query that computes its own.
 See [warehouse-rollups.md](warehouse-rollups.md) for the rule and the bug that motivated it.
 
-`packages/backend/src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts` is the
+`packages/backend-core/src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts` is the
 numeric proof: it seeds spans exactly on
 each seam and one second either side, then compares each spliced query against a flat scan of
 raw `traces`. Boundary-exact rows are the only ones that expose a tiling bug. Everything else passes

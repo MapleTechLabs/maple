@@ -1,6 +1,44 @@
 //! OTLP profile admission, redaction, flattening and durable export.
-use super::*;
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::body::Bytes;
+use axum::extract::{MatchedPath, State};
+use axum::http::header::{CONTENT_ENCODING, CONTENT_TYPE};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::Router;
+use maple_ingest::decode_budget::{self, DecodeReservation, OtlpSignal};
+use maple_ingest::ingest_rules::{self, RuleStats};
+use maple_ingest::metrics;
 use maple_ingest::profiles;
+use maple_ingest::retention::RetentionSignal;
+use maple_ingest::telemetry::{
+    ExportDestination, RowBatchesError, TelemetryPipeline, TelemetrySignal,
+};
+use opentelemetry_proto::tonic::collector::profiles::v1development::ExportProfilesServiceRequest;
+use prost::Message;
+use tracing::{error, warn, Instrument, Span};
+
+use crate::admission::{
+    admit_org_request, read_body_limited, record_accepted_usage, ApiError, InFlightGuard,
+    INGEST_ENCODE_FAILED, INGEST_ROW_EXPANSION, INGEST_RULES_SCAN_BUDGET, INGEST_RULES_UNAVAILABLE,
+};
+use crate::delivery::{
+    api_error_from_pipeline, native_rows_pipeline_for, record_managed_stored_bytes,
+};
+use crate::otlp_ingest::{otlp_export_response, request_is_json, ExportKind, PartialSuccess};
+use crate::payload::{
+    decode_busy, detect_payload_format, gunzip_otlp_body, invalid_payload, over_decode_budget,
+    too_large_decoded, PayloadFormat,
+};
+use crate::row_ingest::resolve_replay_key;
+use crate::sources::{self, OverrideMode, SourceSignal, SOURCE_ID_ATTRIBUTE};
+use crate::{
+    current_time_unix_nano, record_client_identity, record_rejection_reason, rules_gateway,
+    AppState, ResolvedIngestKey, INGEST_SOURCE, PROFILES_FEATURE_ID, SENTINEL_ORG_ID,
+};
 
 /// The OTLP profiles export: under `/v1development/` while the signal is in
 /// development, and under `/v1/` where the spec moves it at release candidate.

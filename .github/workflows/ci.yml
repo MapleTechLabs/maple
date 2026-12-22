@@ -104,8 +104,6 @@ jobs:
                         - 'packages/**'
                         - 'lib/**'
                         - 'scripts/**'
-                        # scripts/instruction-refs.test.ts checks every script and path it names.
-                        - 'CLAUDE.md'
                         - 'skills/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'
@@ -292,6 +290,10 @@ jobs:
                   echo "cli-affected=$(jq -r '.targets.cli' <<< "$planned")" >> "$GITHUB_OUTPUT"
                   echo "workers-affected=$(jq -r '.targets.workers' <<< "$planned")" >> "$GITHUB_OUTPUT"
 
+            # Unfiltered: moving any file can break a link in the docs or a path in CLAUDE.md. Under a second.
+            - name: Check documentation links and instruction paths
+              run: bun test scripts/instruction-refs.test.ts
+
             # shellcheck is preinstalled; a runner of its own would be ~90% setup.
             - name: shellcheck
               if: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.shell == 'true' }}
@@ -385,7 +387,7 @@ jobs:
                   # Former instruction prose: paired deployment-env reads, Title Case span status, no weakened oracles.
                   - name: Test convention lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts scripts/instruction-refs.test.ts scripts/oracle-disable.test.ts scripts/check-changed.test.ts
+                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts scripts/oracle-disable.test.ts scripts/check-changed.test.ts
 
                   - name: Test dashboard kit lint rules
                     if: ${{ matrix.shard == 'quality' }}

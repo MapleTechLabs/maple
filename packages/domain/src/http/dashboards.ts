@@ -213,6 +213,7 @@ export class DashboardValidationError extends HttpTaggedError<DashboardValidatio
 		retry: "never",
 		recovery: "fix_request",
 		exposure: "public_message",
+		messageDetails: (error) => error.details,
 	},
 ) {}
 

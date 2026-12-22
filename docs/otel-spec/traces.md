@@ -18,25 +18,25 @@ Stable sections are locked against breaking change.
 >
 > - **As a consumer/backend:** we must defensively parse whatever a compliant (or non-compliant)
 >   SDK emits. Invariants to enforce or tolerate:
->     - `TraceId`/`SpanId` validity: all-zero is invalid (§[SpanContext](#spancontext)).
+>     - `TraceId`/`SpanId` validity: all-zero is invalid (§[SpanContext](#2-spancontext)).
 >     - `Sampled=true, IsRecording=false` is spec-forbidden and should never reach us
->       (§[Sampling](#sampling-sdk)).
+>       (§[Sampling](#12-sampling-sdk)).
 >     - `StatusCode` ordering is `Ok > Error > Unset`, and `Description` only has meaning on
 >       `Error` (§[Status](#set-status)).
 >     - The 5 `SpanKind` values drive our service-map/flamegraph parent-child inference
->       (§[SpanKind](#spankind)).
+>       (§[SpanKind](#4-spankind)).
 >     - Maple stores span status as title-case `"Ok"`/`"Error"`/`"Unset"` strings (CLAUDE.md,
 >       "Span status codes"). That matches the spec's enum spelling. The OTLP wire encoding uses a
 >       different uppercase enum (`STATUS_CODE_OK` / `STATUS_CODE_ERROR` / `STATUS_CODE_UNSET`);
 >       the ingest/collector mapping layer is the one place that translation must stay correct.
 > - **As a self-instrumented emitter:** our own services configure `BatchSpanProcessor` knobs,
 >   samplers (`OTEL_TRACES_SAMPLER` / `_ARG`), and span limits via the env vars in
->   §[Span Limits](#span-limits) and §[Span Processor](#span-processor-sdk). The
+>   §[Span Limits](#13-span-limits) and §[Span Processor](#15-span-processor). The
 >   `HttpMiddleware.TracerDisabledWhen` health-check filter (`apps/api/src/http/api-observability.ts`)
 >   and the `workerd` monotonic-clock timestamp bug both require precise reasoning about `Span`
->   start/end timestamp semantics (§[Span](#span)) and `OnStart`/`OnEnd` processor timing
->   (§[Span Processor](#span-processor-sdk)).
-> - **Links added after span start** (§[Add Link](#add-link)) and **attributes preferred at
+>   start/end timestamp semantics (§[Span](#3-span)) and `OnStart`/`OnEnd` processor timing
+>   (§[Span Processor](#15-span-processor)).
+> - **Links added after span start** (§[Add Link](#span-operations)) and **attributes preferred at
 >   creation** (§[Span Creation](#span-creation)) matter when reviewing our own instrumentation.
 >   Sampling only sees what was present at span start.
 
@@ -55,10 +55,10 @@ Unless a subsection is explicitly marked otherwise, treat it as **Stable** (lock
 changes). Several subsections, mostly newer extension points, are marked **Development**
 (pre-release, can still change) inline; this doc calls them out. `TraceIdRatioBased`'s
 _configuration/creation_ API is Stable, but its _algorithm_ compatibility is flagged separately
-(see §[Samplers](#samplers)). No section in either document is marked **Experimental** or
+(see §[Samplers](#built-in-samplers)). No section in either document is marked **Experimental** or
 **Deprecated** at time of writing (2026). `TraceIdRatioBased` is, however, textually described as
 "deprecated in favor of" `ProbabilitySampler` (a **Development** component); see
-§[Samplers](#samplers) for the exact deprecation timeline.
+§[Samplers](#built-in-samplers) for the exact deprecation timeline.
 
 ---
 
@@ -144,7 +144,7 @@ alternative implementations **MUST NOT** allow callers to create `Span`s directl
     - **`Attributes`**: an empty collection is assumed if not given. "The API documentation MUST
       state that adding attributes at span creation is preferred to calling `SetAttribute` later, as
       samplers can only consider information already present during span creation."
-    - **`Link`s**: an ordered sequence, see §[Link](#link).
+    - **`Link`s**: an ordered sequence, see §[Link](#5-link).
     - **Start timestamp**: defaults to current time. It "SHOULD only be set when span creation time
       has already passed" (don't pass "now" explicitly).
 - Root spans: "Implementations MUST provide an option to create a `Span` as a root span, and MUST
@@ -166,7 +166,7 @@ A bare `SpanContext` cannot be set active in a `Context` directly. It must first
 
 "During Span creation, a user MUST have the ability to record links to other Spans" (same or
 different trace). "Links added at Span creation may be considered by Samplers to make a sampling
-decision." Links added later lack this (see §[Add Link](#add-link)).
+decision." Links added later lack this (see §[Add Link](#span-operations)).
 
 ### Span operations
 
@@ -181,7 +181,7 @@ the below may be called after the Span is finished."
 | **IsRecording**      | See dedicated subsection below.                                                                                                                                                                                                                                                                                                   |
 | **Set Attributes**   | MUST provide a single-attribute setter (`SetAttribute`); MAY provide a batch setter. Duplicate keys overwrite. Samplers only see attributes present at creation time; later changes can't affect their decision.                                                                                                                  |
 | **Add Events**       | MUST provide `AddEvent(name, attributes?, timestamp?)`; timestamp defaults to call time if omitted. Events SHOULD preserve recording order (may differ from timestamp order if custom timestamps are used out of order). An event's timestamp may legally fall before span start or after span end; no normalization is required. |
-| **Add Link**         | MUST support adding links post-creation (see §[Add Link](#add-link)), but these "may not be considered by Samplers."                                                                                                                                                                                                              |
+| **Add Link**         | MUST support adding links post-creation (see §[Add Link](#span-operations)), but these "may not be considered by Samplers."                                                                                                                                                                                                       |
 | **Set Status**       | See §[Set Status](#set-status).                                                                                                                                                                                                                                                                                                   |
 | **UpdateName**       | Changes span name post-creation. Sampling behavior afterwards is implementation-defined, since samplers can't retroactively reconsider.                                                                                                                                                                                           |
 | **End**              | See dedicated subsection below.                                                                                                                                                                                                                                                                                                   |
@@ -195,7 +195,7 @@ like `SetAttributes`, `AddEvent`, `SetStatus` is captured in some form (e.g. in 
 
 **"This flag may be `true` despite the entire trace not being sampled."** A system can record and
 process all spans locally (e.g. for SLA/SLO latency charts) while exporting only a sampled subset
-to the backend. See §[Sampling](#sampling-sdk) for the full `IsRecording` × `Sampled` matrix.
+to the backend. See §[Sampling](#12-sampling-sdk) for the full `IsRecording` × `Sampled` matrix.
 
 "After a `Span` is ended, it SHOULD become non-recording and `IsRecording` SHOULD always return
 `false`." Streaming implementations without local state are the one documented exception.
@@ -349,7 +349,7 @@ are immutable and **MUST** be safe for concurrent use, a slightly stronger requi
 
 **Stability: Stable** for the core API-level operations described here; **Development** for
 `TracerConfigurator`/`TracerConfig` (SDK-level dynamic enable/disable), see
-§[TracerProvider / Tracer (SDK)](#tracerprovider--tracer-sdk).
+§[TracerProvider / Tracer (SDK)](#10-sdk-tracerprovider--tracer-sdk).
 **Source:** https://opentelemetry.io/docs/specs/otel/trace/api/#tracerprovider ,
 https://opentelemetry.io/docs/specs/otel/trace/api/#tracer
 
@@ -373,7 +373,7 @@ configuration changes." The old `Tracer` may pick up new config live or keep wor
 config; either is compliant as long as re-acquisition isn't _required_.
 
 **Tracer operations:** `Tracer` **MUST** provide span creation. It **SHOULD** provide an `Enabled()`
-check (see §[Tracer (SDK)](#tracerprovider--tracer-sdk) for the SDK semantics behind its return
+check (see §[Tracer (SDK)](#10-sdk-tracerprovider--tracer-sdk) for the SDK semantics behind its return
 value) so callers can skip expensive work when tracing is off. `Enabled`'s return value can change
 over time. The API **SHOULD** document that instrumentation must re-check it per span, not cache it.
 
@@ -491,7 +491,7 @@ and exporters, so it defines two SDK-internal contracts:
 
 ---
 
-## 12. Sampling (SDK) {#sampling-sdk}
+## 12. Sampling (SDK)
 
 **Stability: mixed.** The core `Sampler`/`ShouldSample` contract, `AlwaysOn`/`AlwaysOff`, and
 `TraceIdRatioBased`'s _configuration/creation_ surface are **Stable**. `ProbabilitySampler`,
@@ -659,7 +659,7 @@ typically inferred statically via a marker interface rather than per call.
 
 ---
 
-## 15. Span Processor {#span-processor-sdk}
+## 15. Span Processor
 
 **Stability: Stable**, except `OnEnding`, which is explicitly **Development**.
 **Source:** https://opentelemetry.io/docs/specs/otel/trace/sdk/#span-processor

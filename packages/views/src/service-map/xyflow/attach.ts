@@ -554,6 +554,23 @@ export type FlowCanvasBehaviour = Readonly<{ connect: boolean }>
  * Attaches d3-zoom gestures, pane size, node measurement and (with `connect`) handle drags to
  * `.react-flow__renderer`, reporting through `emit`; the returned function detaches them.
  */
+/**
+ * Enter or Space on a focused card clicks it. Keys from a control inside the card stay with that
+ * control, and every other key still reaches the page's own shortcuts.
+ */
+const attachNodeKeys = (element: HTMLElement): (() => void) => {
+	const onKeyDown = (event: KeyboardEvent) => {
+		const target = event.target
+		if (event.key !== "Enter" && event.key !== " ") return
+		if (event.repeat || !(target instanceof HTMLElement)) return
+		if (!target.classList.contains("react-flow__node")) return
+		event.preventDefault()
+		target.click()
+	}
+	element.addEventListener("keydown", onKeyDown)
+	return () => element.removeEventListener("keydown", onKeyDown)
+}
+
 export const attachFlowCanvas = (
 	element: HTMLElement,
 	limits: FlowLimits,
@@ -565,6 +582,7 @@ export const attachFlowCanvas = (
 		observeNodes(element, emit),
 		attachPanZoom(XYSystem, element, limits, emit),
 		attachNodeDrag(element, emit),
+		attachNodeKeys(element),
 		...(behaviour.connect ? [attachConnect(XYSystem, element, emit)] : []),
 	]
 	return () => Arr.forEach(releases, (release) => release())

@@ -98,7 +98,7 @@ const CompactLegend = <M>(
 					.key(entry.key)
 					.attrs({
 						title: entry.name ?? entry.label,
-						...(isIsolate ? { "aria-pressed": isPinned ? "true" : "false" } : undefined),
+						"aria-pressed": (isIsolate ? isPinned : !isHidden) ? "true" : "false",
 					})
 					.on("click", onMessage(legendClick(layout, entry.label, keys)))
 					.on(
@@ -118,7 +118,10 @@ const CompactLegend = <M>(
 								size: 12,
 								className: cn("shrink-0", entry.mark.className),
 							}),
-						Typography(h, { truncate: true }).children(entry.name ?? entry.label),
+						Typography(h, {
+							truncate: true,
+							className: isHidden ? "line-through" : undefined,
+						}).children(entry.name ?? entry.label),
 						entry.secondary !== undefined &&
 							Typography(h, {
 								size: "3xs",
@@ -229,7 +232,11 @@ const StatsTable = <M>(
 										Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 										h.span
 											.attrs({
-												class: cn("truncate", allZero && "text-muted-foreground"),
+												class: cn(
+													"truncate",
+													allZero && "text-muted-foreground",
+													!isIsolate && isHidden && "line-through",
+												),
 												title: entry.name ?? entry.label,
 											})
 											.children(entry.name ?? entry.label),

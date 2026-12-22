@@ -2,6 +2,7 @@ import { GatedMenuEntries, GatedSwitch } from "../../../kit/GatedControl"
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { AlertDeliveryEventDocument, AlertDestinationDocument } from "@maple/domain/http"
+import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { destinationProvider } from "../model/shared/providers"
@@ -34,13 +35,15 @@ import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
-import { deliveryLog, deliveryStrip } from "./view-routing-log"
+import { DELIVERY_PAGE_SIZE } from "../model/shared/commands"
+import { deliveryLog, deliveryStrip, isLogCut } from "./view-routing-log"
 
 export const HEALTH_WINDOW = 20
 // Below 760px of list (a phone) the controls take a line under the destination; the type (the logo
 // says it), the delivery strip and the last delivery drop instead of the list scrolling sideways.
+// The head and each row are their own grids, so the controls' track is fixed to keep them in line.
 export const DESTINATION_ROW_GRID =
-	"grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-2 @min-[760px]/destinations:gap-y-4 @min-[760px]/destinations:grid-cols-[minmax(0,1fr)_110px_140px_110px_auto]"
+	"grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-2 @min-[760px]/destinations:gap-y-4 @min-[760px]/destinations:grid-cols-[minmax(0,1fr)_110px_140px_110px_9rem]"
 /** The classes of the box around the destination list: it is the container the rows measure. */
 export const DESTINATION_LIST_CONTAINER = "@container/destinations"
 const WIDE_ONLY = "hidden @min-[760px]/destinations:block"
@@ -54,7 +57,6 @@ export type RoutingInputs = Readonly<{
 }>
 
 export const routingTab = (h: H, model: Model, inputs: RoutingInputs) => {
-	const events = listOf(model.routingDeliveries)
 	return h.div
 		.class("space-y-8")
 		.children(
@@ -70,7 +72,7 @@ export const routingTab = (h: H, model: Model, inputs: RoutingInputs) => {
 							" delivery attempts.",
 						),
 					),
-					destinationsSection(h, model, inputs, events),
+					destinationsSection(h, model, inputs),
 				),
 			Separator(h, "horizontal", undefined),
 			chainsSection(h, model),
@@ -81,7 +83,7 @@ export const routingTab = (h: H, model: Model, inputs: RoutingInputs) => {
 					h.div(
 						SectionHeading(h, { title: "Delivery log" }),
 						Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-							"Every queued, retried, and completed notification attempt across alert destinations.",
+							`The newest ${DELIVERY_PAGE_SIZE} notification attempts across alert destinations, queued and retried ones included.`,
 						),
 					),
 					deliveryLog(h, model, inputs),
@@ -98,12 +100,7 @@ const DESTINATIONS_SYNC_UNAVAILABLE = makeClientErrorBody({
 	recovery: "retry",
 })
 
-const destinationsSection = (
-	h: H,
-	model: Model,
-	inputs: RoutingInputs,
-	events: ReadonlyArray<AlertDeliveryEventDocument>,
-) => {
+const destinationsSection = (h: H, model: Model, inputs: RoutingInputs) => {
 	if (!model.isDestinationsLoaded)
 		return model.isDestinationsFailed
 			? ErrorState(h, {
@@ -155,15 +152,7 @@ const destinationsSection = (
 					h.span.class(WIDE_ONLY),
 				),
 			DividedList(h, { as: "ul", bordered: false }).children(
-				Arr.map(inputs.destinations, (destination) =>
-					destinationRow(h, model, inputs, {
-						destination,
-						recent: Arr.filter(events, (event) => event.destinationId === destination.id).slice(
-							0,
-							HEALTH_WINDOW,
-						),
-					}),
-				),
+				Arr.map(inputs.destinations, (destination) => destinationRow(h, model, inputs, destination)),
 			),
 		),
 	)
@@ -179,17 +168,57 @@ const healthTone = (
 	return recent.length > 0 ? "ok" : "neutral"
 }
 
-type RowInputs = Readonly<{
-	destination: AlertDestinationDocument
-	recent: ReadonlyArray<AlertDeliveryEventDocument>
-}>
+/** The strip and the last delivery; neither says "none" or "never" before the log is read. */
+const deliveryHealth = (
+	h: H,
+	model: Model,
+	inputs: RoutingInputs,
+	recent: ReadonlyArray<AlertDeliveryEventDocument>,
+) => {
+	const log = model.routingDeliveries
+	if (log._tag === "Loading")
+		return {
+			strip: Skeleton(h, { className: "h-3.5 w-20" }),
+			last: Skeleton(h, { className: "h-3.5 w-12" }),
+		}
+	if (log._tag === "Failed")
+		return {
+			strip: Typography(h, { size: "xs", tone: "muted" }).children(EMPTY_VALUE),
+			last: EMPTY_VALUE,
+		}
+	const isCut = isLogCut(log.value)
+	const failed = Arr.filter(recent, (event) => event.status === "failed").length
+	return {
+		strip: deliveryStrip(h, recent, failed, isCut),
+		last: Option.match(
+			Arr.findFirst(recent, (event) => event.status === "success"),
+			{
+				onNone: () => (isCut ? EMPTY_VALUE : "never"),
+				onSome: (event) =>
+					RelativeTime(h, {
+						value: event.scheduledAt,
+						nowMs: inputs.nowMs,
+						timeZone: inputs.timeZone,
+						variant: "short",
+					}),
+			},
+		),
+	}
+}
 
 /** The Model owns the row's menu, the test and delete pending state, and the confirm dialog. */
-export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: RowInputs) => {
-	const { destination, recent } = row
+export const destinationRow = (
+	h: H,
+	model: Model,
+	inputs: RoutingInputs,
+	destination: AlertDestinationDocument,
+) => {
+	const recent = Arr.take(
+		Arr.filter(listOf(model.routingDeliveries), (event) => event.destinationId === destination.id),
+		HEALTH_WINDOW,
+	)
+	const health = deliveryHealth(h, model, inputs, recent)
 	const provider = destinationProvider(destination.type, destination.chatConnector ?? undefined)
-	const lastSuccess = Arr.findFirst(recent, (event) => event.status === "success")
-	const failed = Arr.filter(recent, (event) => event.status === "failed").length
 	const problem =
 		!destination.enabled && destination.disabledReason
 			? `Maple stopped delivering here after repeated failures: ${destination.disabledReason}`
@@ -244,23 +273,16 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 					),
 				),
 				Typography(h, { size: "xs", tone: "muted", className: WIDE_ONLY }).children(provider.label),
-				h.div.class(cn("min-w-0", WIDE_ONLY)).children(deliveryStrip(h, recent, failed)),
-				h.span.class(cn("text-right text-xs text-muted-foreground tabular-nums", WIDE_ONLY)).children(
-					!destination.enabled
-						? h.span
-								.class(destination.disabledAt != null ? "text-severity-error" : undefined)
-								.children(destination.disabledAt != null ? "auto-disabled" : "disabled")
-						: Option.match(lastSuccess, {
-								onNone: () => "never",
-								onSome: (event) =>
-									RelativeTime(h, {
-										value: event.scheduledAt,
-										nowMs: inputs.nowMs,
-										timeZone: inputs.timeZone,
-										variant: "short",
-									}),
-							}),
-				),
+				h.div.class(cn("min-w-0", WIDE_ONLY)).children(health.strip),
+				h.span
+					.class(cn("text-right text-xs text-muted-foreground tabular-nums", WIDE_ONLY))
+					.children(
+						!destination.enabled
+							? h.span
+									.class(destination.disabledAt != null ? "text-severity-error" : undefined)
+									.children(destination.disabledAt != null ? "auto-disabled" : "disabled")
+							: health.last,
+					),
 				HStack(h, { gap: "2", justify: "end" }).children(
 					GatedSwitch(
 						h,

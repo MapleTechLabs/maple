@@ -26,6 +26,7 @@ import {
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { GridGesture, KeyboardMove, LayoutWrite } from "./layout"
 import { ViewMessage } from "./messages"
+import { UnsavedEdit } from "./unsaved-edit"
 
 const SectionTarget = Schema.Struct({ sectionId: Schema.String, tabId: Schema.String })
 
@@ -69,6 +70,8 @@ export const ViewModel = Schema.Struct({
 	tiles: Schema.Record(Schema.String, TileSlot),
 	/** A failed write turns the board read-only with this reason. */
 	persistenceError: Schema.NullOr(Schema.String),
+	/** The last saved name, tags or variables until the write lands; Try again sends it again. */
+	unsavedEdit: Schema.NullOr(UnsavedEdit),
 	titleDraft: Schema.NullOr(Schema.String),
 	isImportReportOpen: Schema.Boolean,
 	/** Menus a state starts open (the lab and parity); a menu keeps its own open state after. */
@@ -156,6 +159,7 @@ export const entryModel: ViewModel = {
 	gridWidth: 0,
 	tiles: {},
 	persistenceError: null,
+	unsavedEdit: null,
 	titleDraft: null,
 	isImportReportOpen: false,
 	initialWidgetMenu: null,

@@ -105,8 +105,13 @@ describe("query-builder charts in the browser", () => {
 			expect(isSameCanvases(drawn)).toBe(true)
 			const web = legendEntry("web")
 			expect(web._tag).toBe("Some")
-			if (web._tag === "Some") web.value.click()
+			if (web._tag === "Some") {
+				expect(web.value.getAttribute("aria-pressed")).toBe("true")
+				web.value.click()
+			}
 			await waitForPaint(both)
+			const hidden = legendEntry("web")
+			expect(hidden._tag === "Some" && hidden.value.getAttribute("aria-pressed")).toBe("false")
 			expect(isSameCanvases(drawn)).toBe(true)
 		})
 	}

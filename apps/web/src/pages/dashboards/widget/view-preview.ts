@@ -1,9 +1,9 @@
 /** The preview hero: the editor's range picker over the widget as it would render. */
 import { Mount } from "effect/ui"
-import { presetLabel } from "@maple/ui/lib/time-preset"
 import { HStack } from "@maple/views/kit/Stack"
 import { Number as Num, Array as Arr, Effect, Queue, Stream } from "effect"
 import { PRESET_VALUES } from "../../../kit/time-controls"
+import { widgetTimeRangeLabel } from "../kit/time-range-label"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../../kit/TimeRangePicker"
 import type { EditorH, EditorView } from "./editor"
 import { WidgetEditorMessage as Msg } from "./messages"
@@ -40,11 +40,7 @@ export const MeasurePreview = Mount.makeStream("widgetEditor/MeasurePreview", {}
 
 const timeLabel = (v: EditorView): string => {
 	const range = v.model.timeRange
-	return range === null
-		? ""
-		: range.type === "relative"
-			? presetLabel(range.value)
-			: `${range.startTime} - ${range.endTime}`
+	return range === null ? "" : widgetTimeRangeLabel(range, v.timeZone, v.model.nowMs ?? 0)
 }
 
 /** Match the preview tile's footprint to how that visualization reads on a 12-column board. */

@@ -20,7 +20,7 @@ import {
 	WaitCheckoutPoll,
 	WaitCheckoutTimeout,
 } from "./commands"
-import { DetailsDialog, DetailsDialogEvents, SaveBillingDetails } from "./DetailsDialog"
+import { AddBillingTaxId, DetailsDialog, DetailsDialogEvents, SaveBillingDetails } from "./DetailsDialog"
 import { MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
 import * as fx from "./fixture-billing"
 import { BillingTabEvents, BillingTabMessage as Msg, gatedReadsOf } from "./model"
@@ -339,6 +339,30 @@ describe("Billing tab", () => {
 				})
 				s.resolve(SaveBillingDetails, { _tag: "SavedDetails" }).emitted(DetailsDialogEvents.Closed())
 				expect(argsOf(s)).toMatchObject({ type: "success", title: "Billing details saved" })
+				s.resolve(ShowToast, Component.noop)
+			}),
+		)
+
+		// a tax ID typed but not added goes with Save; the dialog closes once it is in, and stays if refused
+		await run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(DetailsDialog, { profile: fx.billingProfile(), open: true })
+				s.send({ _tag: "PickedTaxType", value: "eu_vat" })
+				s.send({ _tag: "ChangedTaxValue", value: " DE123456789 " })
+				s.send({ _tag: "SubmittedDetails" })
+				s.resolve(SaveBillingDetails, { _tag: "SavedDetails" })
+				s.expectExact(ShowToast, AddBillingTaxId)
+				expect(argsFor(s, AddBillingTaxId)).toMatchObject({
+					payload: { type: "eu_vat", value: "DE123456789" },
+				})
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(AddBillingTaxId, { _tag: "FailedAddTax", error: "Not a VAT number" })
+				expect(s.model.taxValue).toBe(" DE123456789 ")
+				s.resolve(ShowToast, Component.noop)
+				s.send({ _tag: "SubmittedDetails" })
+				s.resolve(SaveBillingDetails, { _tag: "SavedDetails" })
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(AddBillingTaxId, { _tag: "AddedTax" }).emitted(DetailsDialogEvents.Closed())
 				s.resolve(ShowToast, Component.noop)
 			}),
 		)

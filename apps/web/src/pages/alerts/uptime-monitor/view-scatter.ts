@@ -1,6 +1,6 @@
 /** Every check in the window as a bar: its height its duration, its stack its phases. */
 import { bucketTimeScale } from "@maple/views/charts/plot/plot-scales"
-import { formatBucketLabel, formatNumber } from "@maple/ui/lib/format"
+import { formatBucketLabel, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { TONE_COLOR, TONE_TEXT } from "@maple/ui/lib/tone"
@@ -275,8 +275,8 @@ export const ChecksScatterPanel = (h: H, v: UptimeView) => {
 			title: "Every check",
 			action: Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
 				stats.samplesTruncated
-					? `Newest ${formatNumber(stats.samples.length)} checks`
-					: `${formatNumber(stats.samples.length)} checks`,
+					? `Newest ${formatNumber(stats.samples.length)} ${pluralize(stats.samples.length, "check")}`
+					: `${formatNumber(stats.samples.length)} ${pluralize(stats.samples.length, "check")}`,
 				failed === 0 ? "" : `, ${formatNumber(failed)} failed`,
 			),
 		}),
