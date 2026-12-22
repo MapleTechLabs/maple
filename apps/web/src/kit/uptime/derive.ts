@@ -3,7 +3,7 @@ import type { Tone } from "@maple/ui/lib/tone"
 import { formatSpan } from "../alert-time"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { UPTIME_CERTIFICATE_WARNING_DAYS } from "@maple/domain/uptime"
+import { isSameUtcDay, UPTIME_CERTIFICATE_WARNING_DAYS } from "@maple/domain/uptime"
 import { type StatusPageDayBar, uptimePercent } from "@maple/domain/status-page"
 
 // Pure reads of an uptime monitor shared by the Uptime tab, the monitor page and the service card.
@@ -245,7 +245,14 @@ export const certificateSummary = (
 	const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(expiresAt)
 	const days = Math.floor(Num.divideUnsafe(Num.subtract(expiresAt, nowMs), DAY_MS))
 	if (expiresAt <= nowMs) return { text: `Expired ${date}`, tone: "crit" }
-	const left = days === 0 ? "expires today" : days === 1 ? "1 day left" : `${days} days left`
+	const left =
+		days === 0
+			? isSameUtcDay(expiresAt, nowMs)
+				? "expires today"
+				: "expires tomorrow"
+			: days === 1
+				? "1 day left"
+				: `${days} days left`
 	return {
 		text: `${date} (${left})`,
 		tone:
