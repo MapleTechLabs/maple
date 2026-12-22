@@ -38,6 +38,8 @@ import { TinybirdOrgTokenService } from "@maple/backend-core/warehouse/TinybirdO
 import { RetentionService, TestReadHorizonMemoLive } from "@maple/backend-core/retention/RetentionService"
 import type { Database } from "@maple/backend-platform/DatabaseLive"
 import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -95,7 +97,7 @@ const makeConfig = (extra: Record<string, string> = {}, includeTinybirdSigning =
  * both, as `WarehouseQueryService.layer` wires them.
  */
 const tokenLayers = <E>(
-	envLive: Layer.Layer<Env, E>,
+	envLive: Layer.Layer<Env | WarehouseConfig, E>,
 	databaseLive: Layer.Layer<Database> = createTestDb(trackedDbs).layer,
 	edgeCacheLive: Layer.Layer<EdgeCacheService> = TestEdgeCacheLive,
 ) => {
@@ -112,7 +114,7 @@ const tokenLayers = <E>(
 
 const buildLayer = (testDb: TestDb, extra: Record<string, string> = {}, includeTinybirdSigning = true) => {
 	const configLive = makeConfig(extra, includeTinybirdSigning)
-	const envLive = Env.layer.pipe(Layer.provide(configLive))
+	const envLive = EnvTestLive.pipe(Layer.provide(configLive))
 	const databaseLive = testDb.layer
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive))
 	const orgSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
@@ -362,7 +364,7 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		// BYO credentials are already tenant-isolated and must not require the
 		// managed Tinybird JWT signing configuration.
 		const configLive = makeConfig({}, false)
-		const envLive = Env.layer.pipe(Layer.provide(configLive))
+		const envLive = EnvTestLive.pipe(Layer.provide(configLive))
 		const tokenLive = tokenLayers(envLive)
 		// Only runtime config resolution is reached; every other settings method dies.
 		const orgSettingsLive = Layer.succeed(
@@ -412,7 +414,7 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 				orgAccess: { readonly accessClientId?: string; readonly accessClientSecret?: string },
 			) => {
 				const configLive = makeConfig(envOverrides, false)
-				const envLive = Env.layer.pipe(Layer.provide(configLive))
+				const envLive = EnvTestLive.pipe(Layer.provide(configLive))
 				const tokenLive = tokenLayers(envLive)
 				const orgSettingsLive = Layer.succeed(
 					OrgClickHouseRuntimeConfig,
@@ -483,7 +485,7 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 	it.effect("reports a failed settings read as a retryable warehouse outage", () => {
 		const source = new OrgClickHouseSettingsPersistenceError({ message: "database unavailable" })
 		const configLive = makeConfig({}, false)
-		const envLive = Env.layer.pipe(Layer.provide(configLive))
+		const envLive = EnvTestLive.pipe(Layer.provide(configLive))
 		const tokenLive = tokenLayers(envLive)
 		const orgSettingsLive = Layer.succeed(
 			OrgClickHouseRuntimeConfig,

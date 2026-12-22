@@ -9,7 +9,7 @@ import {
 	String as Str,
 } from "effect"
 import { aiCreditsUsd } from "@maple/domain/billing"
-import { InspectSecurityAuditRunOutput } from "@maple/domain/mcp-outputs"
+import { InspectSecurityAuditRunOutput } from "@maple/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { truncate } from "../lib/format"

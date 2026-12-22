@@ -8,17 +8,22 @@ import type { MapleDomains, MapleRegion, MapleStage } from "@maple/infra/cloudfl
 import {
 	apnsEnv,
 	configKeysEnv,
+	coreServerEnv,
+	githubAppSourceEnv,
 	linearOAuthEnv,
-	mapleServerEnv,
 	merge,
 	optionalPlain,
 	statusDomainsEnv,
+	warehouseEnv,
 } from "@maple/infra/env"
 import * as Secrets from "@maple/infra/secrets"
 
 export const alertingConfiguredEnv = (stage: MapleStage, region: MapleRegion, domains: MapleDomains) =>
 	merge(
-		mapleServerEnv(stage, region, domains),
+		coreServerEnv(stage, region, domains),
+		warehouseEnv,
+		// Error issues read the repository behind them.
+		githubAppSourceEnv,
 		// IncidentClassifier calls maple-ai's internal triage endpoint with this token.
 		Secrets.InternalServiceToken.optional,
 		// Custom domain checks in the status pages tick.

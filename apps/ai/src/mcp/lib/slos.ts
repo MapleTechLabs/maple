@@ -1,6 +1,6 @@
 /** Pieces the SLO MCP tools share: rows, burn summaries, SLI parsing, lookup and errors. */
 import { DateTime, Number as Num, Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
-import type { SloConfigRow, SloStatusRow } from "@maple/domain/mcp-outputs"
+import type { SloConfigRow, SloStatusRow } from "@maple/mcp-outputs"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import {
 	SLO_LATENCY_THRESHOLDS_MS,

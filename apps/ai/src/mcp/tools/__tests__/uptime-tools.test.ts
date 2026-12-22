@@ -5,7 +5,7 @@ import {
 	DeleteUptimeMonitorOutput,
 	ListUptimeMonitorsOutput,
 	UptimeMonitorMutationOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { UptimeMonitorLimitReachedError } from "@maple/domain/http"
 import { UptimeMonitorConfig } from "@maple/domain/uptime"
 import { RoleName } from "@maple/primitives"

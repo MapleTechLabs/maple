@@ -14,14 +14,14 @@ import {
 	ListAlertFlowRunsOutput,
 	UpsertAlertFlowOutput,
 	ValidateAlertFlowOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlowRunSteps } from "@maple/db/tables"
 import { AlertFlowId, AlertFlowRunId } from "@maple/primitives"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import {
 	adminGrants,
 	alertServices,
@@ -136,7 +136,7 @@ const layerFor = (testDb: TestDb, holder: CheckRows) =>
 		}),
 	).pipe(
 		Layer.provideMerge(Layer.mergeAll(testDb.layer, EdgeCacheServiceLive)),
-		Layer.provideMerge(Env.layer),
+		Layer.provideMerge(EnvTestLive),
 		Layer.provide(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({

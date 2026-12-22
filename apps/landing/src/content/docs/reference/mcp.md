@@ -252,6 +252,8 @@ The write tools here need the org admin or engineer role.
 
 ### Data sources
 
+Data sources are rolling out. Until they are on for your organization, these tools are not listed; contact support to turn them on.
+
 | Tool                | Access | What it does                                                                                                                    |
 | ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `list_data_sources` | read   | The connected databases and APIs; `query` finds a topic, `data_source` lists a source's tables, and `entries` adds their fields |

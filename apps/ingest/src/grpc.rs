@@ -25,12 +25,18 @@ use crate::admission::{
     KeyAdmission, INGEST_ENCODE_FAILED, INGEST_RULES_SCAN_BUDGET,
 };
 use crate::config::batch_was_stored;
-use crate::{
-    decode_busy, decode_otlp_body, extract_ingest_key, is_sentinel_token, native_destination_for,
-    process_decoded_payload, record_stored_bytes, request_stamp_shares, verify_claims_and_enrich,
-    AppState, BodyEncoding, ClaimOutcome, DecodeRefusal, DecodedBody, DecodedPayload,
-    IngestKeyType, Ingress, PayloadFormat, Received, ResolvedIngestKey, Signal, SENTINEL_ORG_ID,
+use crate::credentials::extract_ingest_key;
+use crate::delivery::{
+    native_destination_for, process_decoded_payload, record_stored_bytes, request_stamp_shares,
+    Received,
 };
+use crate::enrichment::{verify_claims_and_enrich, ClaimOutcome};
+use crate::otlp_ingest::Ingress;
+use crate::payload::{
+    decode_busy, decode_otlp_body, BodyEncoding, DecodeRefusal, DecodedBody, DecodedPayload,
+    PayloadFormat,
+};
+use crate::{is_sentinel_token, AppState, IngestKeyType, ResolvedIngestKey, Signal, SENTINEL_ORG_ID};
 
 /// gRPC counterpart of `otel_status_for_rejection`, applying the same rule: a
 /// caller-caused rejection leaves the SERVER span `Ok`, only a server-side

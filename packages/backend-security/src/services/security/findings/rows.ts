@@ -17,7 +17,7 @@ import type {
 	SecurityFindingRow,
 	SecurityRepositoryCoverage,
 	SecuritySeverity,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/domain/security-findings"
 import { type RuntimeAdvisory, summarizeAdvisories } from "@maple/domain/runtime-advisories"
 import { RUNTIME_PRODUCTS, type RuntimePosture, runtimeProductOf } from "@maple/domain/runtime-posture"
 import {

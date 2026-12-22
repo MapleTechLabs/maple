@@ -20,7 +20,7 @@ import {
 import { mintOrgReadJwt, type OrgReadJwtUse } from "@maple/backend-core/auth/tinybird-jwt"
 import { readBoundsOf, readHorizonKey } from "@maple/backend-core/auth/tinybird-read-horizon"
 import { RetentionService } from "@maple/backend-core/retention/RetentionService"
-import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 
 // Per-org Tinybird read JWTs scope a read to one org's rows (row-level security enforced by
 // Tinybird; see services/auth/tinybird-jwt.ts): always for raw SQL, and for every one of Maple's own
@@ -64,7 +64,7 @@ export class TinybirdOrgTokenService extends Context.Service<
 	TinybirdOrgTokenServiceApi
 >()("@maple/backend/services/TinybirdOrgTokenService", {
 	make: Effect.gen(function* () {
-		const env = yield* Env
+		const env = yield* WarehouseConfig
 		const retention = yield* RetentionService
 		// The scope allowlists are static per deploy — compute them once. Maple's own reads also
 		// reach the datasources raw SQL is kept out of (the audit log), so they get the wider list.

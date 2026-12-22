@@ -14,7 +14,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { type IngestRuleRow } from "@maple/domain/mcp-outputs"
+import { type IngestRuleRow } from "@maple/mcp-outputs"
 import {
 	decodePublicId,
 	encodePublicId,

@@ -14,7 +14,7 @@ import {
 	type OrgId,
 } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import type { AlertDestinationRow } from "@maple/domain/mcp-outputs"
+import type { AlertDestinationRow } from "@maple/mcp-outputs"
 import { UserId } from "@maple/primitives"
 import { Env } from "@maple/backend-platform/Env"
 import { readLinearOAuthClientId } from "@maple/backend-integrations/linear/config"

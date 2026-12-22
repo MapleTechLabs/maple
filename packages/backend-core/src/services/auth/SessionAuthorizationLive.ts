@@ -8,7 +8,7 @@ import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import { recordImpersonation } from "@maple/backend-core/auth/impersonation-audit"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { type AuditedReadSubject, withAuditedRead } from "@maple/backend-core/audit/audit-access"
-import { Env } from "@maple/backend-platform/Env"
+import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
 import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
 import { getBearerToken } from "./bearer-token"
 import { watchHandlerAccess } from "./access-span"
@@ -23,7 +23,7 @@ import { OrgMembershipService } from "./OrgMembershipService"
  * stays refused).
  */
 const sessionResolver = Effect.gen(function* () {
-	const env = yield* Env
+	const env = yield* SessionAuthConfig
 	const membership = yield* OrgMembershipService
 	return makeResolveTenant(env, { customRoleDirectory: membership.verify })
 })

@@ -1,6 +1,6 @@
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { Cause, Effect, Layer, Option } from "effect"
-import { EventBaseLive } from "@maple/backend-platform/DatabasePgLive"
+import { EventBaseLive } from "@/runtime/config"
 import {
 	GithubAppClientSecret,
 	GithubAppPrivateKey,

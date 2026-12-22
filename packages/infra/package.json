@@ -9,6 +9,7 @@
 		"./aws": "./src/aws/index.ts",
 		"./cached-recoverable": "./src/cloudflare/cached-recoverable.ts",
 		"./cloudflare": "./src/cloudflare/index.ts",
+		"./configured-env": "./src/testing/configured-env.ts",
 		"./config-helpers": "./src/config-helpers.ts",
 		"./dev-urls": "./src/dev-urls.ts",
 		"./env": "./src/env.ts",

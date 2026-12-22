@@ -279,7 +279,7 @@ sweep.
 No consumer, no MV. `error_spans` was materialized from every error span for the lifetime of
 the product and **never read once**. No query in the DSL ever called `from(ErrorSpans)`.
 It was also described to LLM agents in
-`packages/backend/src/services/warehouse/warehouse-catalog.ts` as "use this instead of
+`packages/backend-core/src/services/warehouse/warehouse-catalog.ts` as "use this instead of
 `traces WHERE StatusCode = 'Error'`", so `run_sql` agents were actively steered onto it.
 
 ### Any MV that fans out over unbounded values must carry a cardinality bound
@@ -331,7 +331,7 @@ looked at them.
 
 Both are closed now. `unsplicedTwoTierQueries` in `packages/query-engine/src/benchmark/catalog.ts` fails any query naming both
 a rollup table and a raw table whose boundary is not a computed `firstFullBucket`, and
-`packages/backend/src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts` compares the spliced result against a flat scan
+`packages/backend-core/src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts` compares the spliced result against a flat scan
 with spans seeded exactly on each seam. **There is no allowlist on that gate.** A single-tier
 query never trips it, and a deliberately-approximate one (`serviceHealthSnapshot` floors to
 the hour on purpose) reads only its rollup and never trips it either. If a new query seems to

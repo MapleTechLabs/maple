@@ -24,7 +24,7 @@ import {
 	type PathsDirection as PathsDirectionType,
 } from "@maple/query-model"
 import { productEventsPaths } from "@maple/query-engine/observability"
-import { QueryPathsOutput } from "@maple/domain/mcp-outputs"
+import { QueryPathsOutput } from "@maple/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"

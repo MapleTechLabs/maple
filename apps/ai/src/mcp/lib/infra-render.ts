@@ -1,5 +1,5 @@
 /** Markdown for infrastructure rows: one table layout per kind, shared by list_infra and inspect_infra. */
-import type { InfraEntityRow, InfraKind, InfraKindSection, InfraReading } from "@maple/domain/mcp-outputs"
+import type { InfraEntityRow, InfraKind, InfraKindSection, InfraReading } from "@maple/mcp-outputs"
 import { formatDurationFromMs, formatNumber, formatPercent, tableCell } from "./format"
 import { doc, type DocBlock } from "./tool-doc"
 import { HOT_THRESHOLD, LIMIT_THRESHOLD, pressure } from "./infra"

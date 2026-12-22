@@ -16,6 +16,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { TextLink } from "@maple/views/kit/TextLink"
+import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -171,6 +172,8 @@ export const AccountBanner = (h: H, status: CloudflareIntegrationStatus, isStart
 							"data-base-ui-tooltip-trigger": "",
 							class: TOOLTIP_TRIGGER_CLASS,
 							"data-slot": "tooltip-trigger",
+							tabindex: "0",
+							...tooltipTrigger(error.raw),
 						})
 						.children("Error details")
 				: null,

@@ -6,7 +6,7 @@ import { OrgId, UserId } from "@maple/domain/http"
 import { encodePublicId, MapleApiV2, PublicIdPrefixes } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { useFreshTestDb, insertTestSource, testEdgeCache } from "@maple/backend-testing/test-pglite"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -72,7 +72,7 @@ const makeHarness = (ownWarehouse = false, selfManaged = false) => {
 		),
 	).pipe(
 		Layer.provideMerge(
-			Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig(selfManaged))), testDb.layer),
+			Layer.mergeAll(EnvTestLive.pipe(Layer.provideMerge(testConfig(selfManaged))), testDb.layer),
 		),
 	)
 

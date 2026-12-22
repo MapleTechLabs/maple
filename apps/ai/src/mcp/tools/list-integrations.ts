@@ -1,7 +1,7 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
 import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { ListIntegrationsOutput } from "@maple/domain/mcp-outputs"
+import { ListIntegrationsOutput } from "@maple/mcp-outputs"
 import { INTEGRATION_PROVIDERS, type IntegrationInventory } from "@maple/domain/integration-inventory"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"

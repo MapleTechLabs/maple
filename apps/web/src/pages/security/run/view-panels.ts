@@ -1,4 +1,5 @@
 /** The run's coverage ledger, its gaps and the event log (Effect UI), as `page/security/run/view-panels`. */
+import { countLabel } from "@maple/ui/lib/format"
 import type { SecurityAuditEvent, SecurityAuditRunDetail, SecurityAuditUnit } from "@maple/domain/http"
 import type {
 	SecurityAuditEventsResponse as EventsResponse,
@@ -201,7 +202,7 @@ export const GapsPanel = (h: H, run: SecurityAuditRunDetail, units: Slot<Securit
 		PanelHeader(h, {
 			title: "Gaps",
 			action: Typography(h, { size: "xs", tone: "muted" }).children(
-				`${gapCount(run)} units not covered`,
+				`${countLabel(gapCount(run), "unit")} not covered`,
 			),
 		}),
 		h.div.class("grid grid-cols-3 divide-x border-b").children(
@@ -221,7 +222,10 @@ export const GapsPanel = (h: H, run: SecurityAuditRunDetail, units: Slot<Securit
 			),
 		),
 		UnitsBody(h, units, (rows) => gapUnits(rows).slice(0, 5)),
-		LedgerToggle(h, `Show all ${gapCount(run)} gaps and the full ledger`),
+		LedgerToggle(
+			h,
+			`Show ${gapCount(run) === 1 ? "the gap" : `all ${gapCount(run)} gaps`} and the full ledger`,
+		),
 	)
 
 const EventRow = (h: H, event: SecurityAuditEvent, timeZone: string, nowMs: number) => {

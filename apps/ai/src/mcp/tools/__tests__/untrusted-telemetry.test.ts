@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Schema, Array as Arr, Record as Rec } from "effect"
-import { McpToolOutputs, type ErrorDetailOutput, type SearchLogsOutput } from "@maple/domain/mcp-outputs"
+import { McpToolOutputs, type ErrorDetailOutput, type SearchLogsOutput } from "@maple/mcp-outputs"
 import { renderToolDoc, UNTRUSTED_TELEMETRY_NOTICE, type ToolDoc } from "../../lib/tool-doc"
 import { registerErrorDetailTool } from "../error-detail"
 import { registerSearchLogsTool } from "../search-logs"

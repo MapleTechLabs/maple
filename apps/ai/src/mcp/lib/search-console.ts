@@ -7,7 +7,7 @@ import { makeSearchConsoleReads } from "@maple/backend-integrations/google-searc
 import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import type { SearchConsoleSiteRow } from "@maple/db/tables"
-import type { SearchConsoleSiteState } from "@maple/domain/mcp-outputs"
+import type { SearchConsoleSiteState } from "@maple/mcp-outputs"
 import { parseWarehouseDateTime, warehouseDateTime, type WarehouseDateTime } from "@maple/query-engine"
 import {
 	McpInvalidInputError,

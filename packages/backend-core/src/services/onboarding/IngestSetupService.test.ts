@@ -1,7 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { OrgId, UserId } from "@maple/domain/http"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import { IngestSetupService } from "./IngestSetupService"
@@ -29,7 +29,7 @@ const userId = Schema.decodeSync(UserId)("user_setup")
 describe("IngestSetupService", () => {
 	it.effect("returns a public key another isolate rolled, not this isolate's memoized one", () => {
 		const testDb = createTestDb(trackedDbs)
-		const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))
+		const base = Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config)))
 		// Two key-service instances on one database: this isolate's (inside the setup service) and the API's.
 		const setupLayer = IngestSetupService.layer.pipe(Layer.provide(base))
 		const apiKeysLayer = Layer.fresh(OrgIngestKeysService.layer).pipe(Layer.provide(base))

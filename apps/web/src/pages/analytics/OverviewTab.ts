@@ -18,8 +18,8 @@ import { METRIC_TILE, MetricGrid, StatRailItem, StatRailItemSkeleton } from "../
 import { AnalyticsMessage as Message } from "./messages"
 import type { Summary } from "./rows"
 import type { Model } from "./Parts"
-import { filtersOf, searchSiteOf } from "./reads"
-import { type BreakdownCard, breakdownPanel } from "./Breakdown"
+import { BREAKDOWN_LIMIT, EVENTS_LIMIT, filtersOf, PAGES_LIMIT, searchSiteOf } from "./reads"
+import { type BreakdownCard, breakdownPanel, unreadRows } from "./Breakdown"
 import { TrafficChart } from "./TrafficChart"
 import { favicon } from "./RowIcons"
 import { stripClass } from "@maple/views/kit/rule.helpers"
@@ -231,6 +231,8 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 		dimensions: [
 			{
 				tab: "Events",
+				limit: EVENTS_LIMIT,
+				unread: unreadRows(model.events, Message.ClickedRetryEvents()),
 				rows: Arr.map(events, (event) => ({
 					name: event.name,
 					count: event.sessions,
@@ -271,6 +273,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Referrers",
 					rows: breakdowns.referrerHosts,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "referrerHost",
 					noun: "referrer",
 					nounPlural: "referrers",
@@ -280,6 +283,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "UTM source",
 					rows: breakdowns.utmSources,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "utmSource",
 					noun: "source",
 					nounPlural: "sources",
@@ -288,6 +292,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Medium",
 					rows: breakdowns.utmMediums,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "utmMedium",
 					noun: "medium",
 					nounPlural: "mediums",
@@ -296,6 +301,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Campaign",
 					rows: breakdowns.utmCampaigns,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "utmCampaign",
 					noun: "campaign",
 					nounPlural: "campaigns",
@@ -308,6 +314,8 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 			dimensions: [
 				{
 					tab: "Pages",
+					limit: PAGES_LIMIT,
+					unread: unreadRows(model.pages, Message.ClickedRetryPages()),
 					rows: Arr.map(pages, (page) => ({
 						name: page.pagePath,
 						count: page.sessions,
@@ -334,6 +342,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Entries",
 					rows: breakdowns.entryPaths,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "pagePath",
 					noun: "entry page",
 					nounPlural: "entry pages",
@@ -341,6 +350,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Exits",
 					rows: breakdowns.exitPaths,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "pagePath",
 					noun: "exit page",
 					nounPlural: "exit pages",
@@ -353,6 +363,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Devices",
 					rows: breakdowns.deviceTypes,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "deviceType",
 					noun: "device",
 					nounPlural: "devices",
@@ -360,6 +371,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Browsers",
 					rows: breakdowns.browsers,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "browserName",
 					noun: "browser",
 					nounPlural: "browsers",
@@ -367,6 +379,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "OS",
 					rows: breakdowns.operatingSystems,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "osName",
 					noun: "OS",
 					nounPlural: "operating systems",
@@ -379,6 +392,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Countries",
 					rows: breakdowns.countries,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "country",
 					noun: "country",
 					nounPlural: "countries",
@@ -390,6 +404,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Languages",
 					rows: breakdowns.languages,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "language",
 					noun: "language",
 					nounPlural: "languages",
@@ -398,6 +413,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				{
 					tab: "Sites",
 					rows: breakdowns.hosts,
+					limit: BREAKDOWN_LIMIT,
 					filterKey: "host",
 					noun: "site",
 					nounPlural: "sites",

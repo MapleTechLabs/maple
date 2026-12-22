@@ -1,4 +1,4 @@
-import type { RunSqlRewrite } from "@maple/domain/mcp-outputs"
+import type { RunSqlRewrite } from "@maple/mcp-outputs"
 import {
 	describeWarehouseTable,
 	listWarehouseTables,

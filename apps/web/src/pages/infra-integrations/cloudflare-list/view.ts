@@ -1,4 +1,5 @@
 /** The Cloudflare list's body (Effect UI), as the Foldkit `cloudflare/list/view`: bands, toolbars, tables. */
+import { countLabel } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
@@ -173,7 +174,7 @@ const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
 			onClear: Msg.ClickedClearSearch(),
 			trailing:
 				filtered.length === zones.length
-					? `${zones.length} zones · by requests`
+					? `${countLabel(zones.length, "zone")} · by requests`
 					: `${filtered.length} of ${zones.length} zones`,
 		}),
 		ZoneTable(h, {

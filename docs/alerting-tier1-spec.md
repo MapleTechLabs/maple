@@ -347,7 +347,7 @@ deliveries and holds. Each human action also goes to the org audit log.
   - one `act_on_alert_incident` tool with `action: P.oneOf([...])`.
   - `create_alert_silence`, `list_alert_silences`, `cancel_alert_silence`.
   - `create_alert_rule` / `update_alert_rule` take `thresholds`, `compare_to`, `breaches_out_of`.
-  - Output schemas in `packages/domain/src/mcp-outputs/`.
+  - Output schemas in `packages/mcp-outputs/src/`.
   - `registry.contract.test.ts` covers the new tools.
 
 ## 7. Editor and UI

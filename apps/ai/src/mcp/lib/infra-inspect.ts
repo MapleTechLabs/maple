@@ -5,12 +5,7 @@ import type { InfraMetric } from "@maple/domain/infra-rollup"
 import { formatPercent } from "./format"
 import { formatBytes } from "./infra-render"
 import { WarehouseExecutor, type WarehouseExecutorError } from "@maple/query-engine/observability"
-import type {
-	InfraEntityKind,
-	InfraEntityRow,
-	InfraKindSection,
-	InfraSeriesStats,
-} from "@maple/domain/mcp-outputs"
+import type { InfraEntityKind, InfraEntityRow, InfraKindSection, InfraSeriesStats } from "@maple/mcp-outputs"
 import {
 	WORKLOAD_KINDS,
 	bucketSecondsFor,

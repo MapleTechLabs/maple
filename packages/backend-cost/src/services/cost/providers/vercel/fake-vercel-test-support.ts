@@ -10,6 +10,7 @@ import { Env } from "@maple/backend-platform/Env"
 import { sealSecret, secretKeyringFromEnv } from "@maple/backend-platform/SecretBox"
 import { vercelTokenSlot } from "@maple/backend-platform/secret-slots"
 import { createIntegrationSource } from "@maple/backend-core/org/integration-sources"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import type { TestDb } from "@maple/backend-testing/test-pglite"
 import * as VendorFake from "@maple/backend-testing/vendor-fake"
 import { CostProviderError } from "@maple/backend-cost/CostProvider"
@@ -96,7 +97,7 @@ export const fakeVercelDeps = (
 	/** `MAPLE_INGEST_KEY_ENCRYPTION_KEY`, for a deployment whose secret key is unusable. */
 	encryptionKey = ENCRYPTION_KEY,
 ) =>
-	Layer.mergeAll(FetchHttpClient.layer, testDb.layer, Env.layer).pipe(
+	Layer.mergeAll(FetchHttpClient.layer, testDb.layer, EnvTestLive).pipe(
 		Layer.provide(fakeVercelApi(world).layer),
 		Layer.provide(config(encryptionKey)),
 	)

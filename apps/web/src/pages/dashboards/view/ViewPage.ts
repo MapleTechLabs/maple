@@ -449,7 +449,7 @@ const view: Impl["view"] = (h, model) => {
 				open: model.isShareOpen,
 				isReplaceOpen: model.isReplaceOpen && !model.isEmbedOpen,
 				document,
-				shares: AsyncResult.isSuccess(queries.shares) ? queries.shares.value : [],
+				shares: queries.shares,
 				origin: model.shareOrigin,
 				pendingAccess: model.pendingAccess,
 				isBusy: model.isShareBusy,

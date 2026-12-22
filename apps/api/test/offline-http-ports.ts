@@ -34,8 +34,8 @@ import {
 const rejectIO = () => Effect.die("Unexpected external I/O in cold-path probe")
 const queue = { sendBatch: rejectIO }
 const limiter = { limit: rejectIO }
-/** The offline ports over `env` laid on top of the offline defaults (a Clerk-mode env, say). */
-export const offlinePortsWith = (env: Record<string, unknown>) =>
+/** The offline ports over exactly `env`. */
+export const offlinePortsOver = (env: Record<string, unknown>) =>
 	Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, queue),
 		Layer.succeed(VcsBackfillQueueProducer, queue),
@@ -64,14 +64,18 @@ export const offlinePortsWith = (env: Record<string, unknown>) =>
 		Layer.succeed(ApiClusterWake, { trigger: rejectIO }),
 		// Every session call fails: the probe must not reach a Durable Object.
 		fakeChatSessionsLayer(() => ({})),
-		envPorts({
-			TINYBIRD_HOST: "https://warehouse.invalid",
-			TINYBIRD_TOKEN: "offline",
-			MAPLE_ROOT_PASSWORD: "offline-benchmark-only",
-			MAPLE_INGEST_KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
-			...env,
-		}),
+		envPorts(env),
 	)
+
+/** The offline ports over `env` laid on top of the offline defaults (a Clerk-mode env, say). */
+export const offlinePortsWith = (env: Record<string, unknown>) =>
+	offlinePortsOver({
+		TINYBIRD_HOST: "https://warehouse.invalid",
+		TINYBIRD_TOKEN: "offline",
+		MAPLE_ROOT_PASSWORD: "offline-benchmark-only",
+		MAPLE_INGEST_KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+		...env,
+	})
 
 export const offlinePorts = offlinePortsWith({})

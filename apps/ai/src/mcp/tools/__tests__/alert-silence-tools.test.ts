@@ -15,7 +15,7 @@ import {
 	OrgId,
 	UserId,
 } from "@maple/domain/http"
-import { ListAlertSilencesOutput } from "@maple/domain/mcp-outputs"
+import { ListAlertSilencesOutput } from "@maple/mcp-outputs"
 import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
 import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"

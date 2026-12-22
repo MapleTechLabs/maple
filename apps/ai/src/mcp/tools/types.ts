@@ -1,12 +1,7 @@
 import type { Effect } from "effect"
 import { Array as Arr, Schema } from "effect"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import type {
-	McpToolFamilyActions,
-	McpToolFamilyName,
-	McpToolName,
-	McpToolOutputs,
-} from "@maple/domain/mcp-outputs"
+import type { McpToolFamilyActions, McpToolFamilyName, McpToolName, McpToolOutputs } from "@maple/mcp-outputs"
 import type { McpToolRequirements } from "./runtime-services"
 import type { ToolDoc } from "../lib/tool-doc"
 import type { TenantContext } from "@maple/domain/http"

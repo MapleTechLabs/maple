@@ -6,7 +6,7 @@ import {
 	SecurityAreaStateLiteral,
 	SecurityServiceRef,
 	SecuritySeverityLiteral,
-} from "../mcp-outputs/security"
+} from "../security-findings"
 import { ActorId, AlertDestinationId, UserId } from "@maple/primitives"
 import { SecurityAuditTargetId } from "../security-audit"
 import { AuditedRead } from "./audit-log"

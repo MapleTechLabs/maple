@@ -2,7 +2,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { DateTime, Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Result, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { cleanupTestDbs, createTestDb, useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
 import { GcpConnectorService } from "@maple/backend-integrations/GcpConnectorService"
@@ -53,7 +53,7 @@ const makeWorld = (testDb = freshDb()) => {
 		Layer.provide(IntegrationSecurityLifecycleLive),
 		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),
 	)

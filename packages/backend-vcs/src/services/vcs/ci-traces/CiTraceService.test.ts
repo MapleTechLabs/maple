@@ -20,7 +20,7 @@ import {
 	Option,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 
 import { WorkflowEventSink } from "@maple/backend-vcs/WorkflowEventSink"
@@ -150,14 +150,14 @@ const sinkLayer = (testDb: TestDb, fetchStub: typeof fetch) =>
 		Layer.provide(Layer.mergeAll(FetchHttpClient.layer, OrgIngestKeysService.layer)),
 		Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchStub)),
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)
 
 const keysLayer = (testDb: TestDb) =>
 	OrgIngestKeysService.layer.pipe(
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)
 

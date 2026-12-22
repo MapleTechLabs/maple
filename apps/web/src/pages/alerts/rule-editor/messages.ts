@@ -29,6 +29,9 @@ export const RuleEditorMessage = UiSchema.TaggedEnum({
 	/** The draft's preview answered: a timing that lands too slow opens "Alert when". */
 	AnsweredPreview: {},
 	ClickedReloadPage: {},
+	BlockedNavigation: { url: Schema.String },
+	RequestedCloseLeaveDialog: {},
+	ClickedDiscard: {},
 	/** The preview's lookback picked; the clock is read again to resolve it. */
 	PickedPreviewPreset: { preset: Schema.String },
 	ClickedSignalKind: { kind: SignalKind },

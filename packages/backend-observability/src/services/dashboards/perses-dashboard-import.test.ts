@@ -213,4 +213,17 @@ describe("convertPersesDashboardToPortable", () => {
 			assert.isTrue(Arr.some(result.warnings, (warning) => Str.includes("no layouts")(warning)))
 		}),
 	)
+
+	it.effect("refuses a file it fails on without repeating the exception", () =>
+		Effect.gen(function* () {
+			const failure = yield* convertPersesDashboardToPortable({
+				kind: "Dashboard",
+				get spec() {
+					throw new Error("internal detail")
+				},
+			}).pipe(Effect.flip)
+			assert.strictEqual(failure.message, "Invalid Perses dashboard")
+			assert.deepStrictEqual(failure.details, ["Maple could not convert this file."])
+		}),
+	)
 })

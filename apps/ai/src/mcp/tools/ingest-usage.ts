@@ -1,5 +1,5 @@
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
-import { IngestUsageOutput } from "@maple/domain/mcp-outputs"
+import { IngestUsageOutput } from "@maple/mcp-outputs"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"

@@ -34,8 +34,8 @@ import {
 } from "@maple/domain/query-engine"
 import { describeQuerySpecDecodeError } from "@maple/domain/query-engine"
 import { PRODUCT_EVENTS_NUMERIC_METRICS, ProductEventKind } from "@maple/domain/query-engine"
-import { QueryDataOutput } from "@maple/domain/mcp-outputs"
-import type { QueryDataUnit } from "@maple/domain"
+import { QueryDataOutput } from "@maple/mcp-outputs"
+import type { QueryDataUnit } from "@maple/mcp-outputs/structured-types"
 import {
 	bucketLabels,
 	formatMetricValue,

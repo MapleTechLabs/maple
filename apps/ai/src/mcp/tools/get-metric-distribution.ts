@@ -9,7 +9,7 @@ import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { Effect, Number as Num, Option, Schema, Array as Arr } from "effect"
 import { MetricType } from "@maple/domain/query-engine"
-import type { GetMetricDistributionOutput } from "@maple/domain/mcp-outputs"
+import type { GetMetricDistributionOutput } from "@maple/mcp-outputs"
 import { computeBucketSecondsForRange, parseWarehouseDateTime } from "@maple/query-engine"
 import { metricDistribution } from "@maple/query-engine/observability"
 

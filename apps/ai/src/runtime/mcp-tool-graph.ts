@@ -4,6 +4,7 @@
  */
 import { Layer } from "effect"
 import { McpToolExecutor } from "../mcp/dispatcher"
+import { ConfigLive } from "./config"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { Env } from "@maple/backend-platform/Env"
 import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
@@ -49,7 +50,7 @@ const McpToolSecretsLive = Layer.mergeAll(
 
 /** What the tools' services need beyond the app root; a test runtime that serves them provides it too. */
 export const McpToolPlatformLive = ProductEventsService.layerFor("maple-ai").pipe(
-	Layer.provideMerge(Layer.mergeAll(Env.layer, McpToolSecretsLive, EdgeCacheServiceLive)),
+	Layer.provideMerge(Layer.mergeAll(ConfigLive, McpToolSecretsLive, EdgeCacheServiceLive)),
 )
 
 /**

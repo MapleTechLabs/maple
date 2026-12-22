@@ -70,7 +70,9 @@ const NoTeamData = (h: H) =>
 	})
 
 const NoMembers = (h: H, search: Search, team: CodeReviewTeam) => {
-	if (search.repo === undefined && team.totals.runnerMs === 0) return NoTeamData(h)
+	// `activity` covers a year whatever the window, so a quiet week is not a missing setup.
+	if (search.repo === undefined && team.totals.runnerMs === 0 && team.activity.length === 0)
+		return NoTeamData(h)
 	if (search.repo !== undefined)
 		return FilteredEmpty(h, {
 			noun: "team members",

@@ -34,11 +34,12 @@ import {
 	workerOutcomeTotals,
 } from "../model/cloudflare/worker-signals"
 import { AppRoute, hrefOf } from "../../../route"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import type { StripSeries } from "../../../kit/CorrelationStrips"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import type { PageData, Traced } from "./derive"
 
-export const Header = <M>(h: Html.H<M>, scriptName: string, data: PageData) => {
+export const Header = <M>(h: Html.H<M>, scriptName: string, data: PageData, window: TimeSearch) => {
 	const { row, accountName, traced, currentVersion } = data
 	const tracedService = traced?.service ?? null
 	return PageHeroParts(h, {
@@ -53,7 +54,10 @@ export const Header = <M>(h: Html.H<M>, scriptName: string, data: PageData) => {
 			tracedService === null
 				? HeroChip(h, "no traces matched")
 				: h.a
-						.attr("href", hrefOf(AppRoute.Service({ serviceName: tracedService, search: {} })))
+						.attr(
+							"href",
+							hrefOf(AppRoute.Service({ serviceName: tracedService, search: window })),
+						)
 						.children(HeroChip(h, ["traced as ", tracedService])),
 			...(currentVersion === null ? [] : [HeroChip(h, ["version ", shortId(currentVersion, "sha")])]),
 		],
@@ -79,6 +83,7 @@ export const TraceGapCallout = <M>(
 	exceptions: number,
 	tracedErrors: number,
 	tracedService: string,
+	window: TimeSearch,
 ) =>
 	h.div.class("@container rounded-md border border-severity-error-a4").children(
 		h.div.class("flex flex-col @2xl:flex-row @2xl:items-center").children(
@@ -112,7 +117,7 @@ export const TraceGapCallout = <M>(
 					isMono: true,
 					size: "xs",
 					className: "ml-auto @2xl:ml-0",
-					href: hrefOf(AppRoute.Logs({ search: { services: [tracedService] } })),
+					href: hrefOf(AppRoute.Logs({ search: { ...window, services: [tracedService] } })),
 				}).children("Logs in this window"),
 			),
 		),
@@ -295,7 +300,7 @@ export const Outcomes = <M>(h: Html.H<M>, detail: WorkerDetail) => {
 	)
 }
 
-const TracesRail = <M>(h: Html.H<M>, traced: Traced | null) =>
+const TracesRail = <M>(h: Html.H<M>, traced: Traced | null, window: TimeSearch) =>
 	traced === null
 		? [
 				Typography(h, { size: "2xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
@@ -318,11 +323,11 @@ const TracesRail = <M>(h: Html.H<M>, traced: Traced | null) =>
 					isMono: true,
 					size: "xs",
 					className: "pt-1",
-					href: hrefOf(AppRoute.Service({ serviceName: traced.service, search: {} })),
+					href: hrefOf(AppRoute.Service({ serviceName: traced.service, search: window })),
 				}).children("Open ", traced.service),
 			]
 
-export const Rail = <M>(h: Html.H<M>, data: PageData, timeZone: string) => {
+export const Rail = <M>(h: Html.H<M>, data: PageData, timeZone: string, window: TimeSearch) => {
 	const { row, traced } = data
 	const deploys = Arr.map(data.markers, (marker) => ({ commitSha: marker.id, firstSeen: marker.at }))
 	return VStack(h).children(
@@ -364,6 +369,6 @@ export const Rail = <M>(h: Html.H<M>, data: PageData, timeZone: string) => {
 						}),
 					)),
 		),
-		DetailRailGroup(h, "Traces").children(...TracesRail(h, traced)),
+		DetailRailGroup(h, "Traces").children(...TracesRail(h, traced, window)),
 	)
 }

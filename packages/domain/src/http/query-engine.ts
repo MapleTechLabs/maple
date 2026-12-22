@@ -4418,6 +4418,7 @@ export class QueryEngineValidationError extends HttpTaggedError<QueryEngineValid
 		retry: "never",
 		recovery: "fix_request",
 		exposure: "public_message",
+		messageDetails: (error) => error.details,
 	},
 ) {}
 

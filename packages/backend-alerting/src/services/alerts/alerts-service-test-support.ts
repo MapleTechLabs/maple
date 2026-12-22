@@ -71,6 +71,7 @@ import { LinearIssueTracker } from "@maple/backend-notifications/LinearIssueTrac
 import { EmailService } from "@maple/backend-platform/EmailService"
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import { OrgMembersService, type OrgMember } from "@maple/backend-core/org/OrgMembersService"
+import { AlertDeliveryService } from "./AlertDeliveryService"
 import { AlertMemberNotifier } from "./AlertMemberNotifier"
 import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
@@ -434,11 +435,16 @@ export const makeLayer = (
 			Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive, orgProductLive),
 		),
 	)
+	const alertDeliveryLive = Layer.effect(AlertDeliveryService, AlertDeliveryService.make).pipe(
+		Layer.provide(chatAlertPoster),
+		Layer.provide(
+			Layer.mergeAll(envLive, databaseLive, runtimeLive, destinationDeliveryLive, memberNotifierLive),
+		),
+	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),
-		Layer.provide(memberNotifierLive),
+		Layer.provide(alertDeliveryLive),
 		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(chatAlertPoster),
 		Layer.provide(mobilePushLive),
 		Layer.provide(envLive),
 		Layer.provide(databaseLive),

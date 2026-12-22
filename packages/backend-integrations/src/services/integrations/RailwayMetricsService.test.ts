@@ -15,7 +15,7 @@ import {
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { OrgId, UserId } from "@maple/domain/http"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import { publicSourceId } from "@maple/backend-core/org/integration-sources"
@@ -187,7 +187,7 @@ const makeLayer = (testDb: TestDb, stub: typeof fetch) =>
 		Layer.provide(Layer.mergeAll(FetchHttpClient.layer, OrgIngestKeysService.layer)),
 		Layer.provide(Layer.succeed(FetchHttpClient.Fetch, stub)),
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)
 

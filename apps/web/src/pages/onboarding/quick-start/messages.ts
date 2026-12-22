@@ -24,6 +24,7 @@ import { pendingOAuthPlatform } from "./oauth-return"
 import { LiveFindings, readLiveFindings } from "../model/quick-start-live"
 import { clerkTry, currentClerkOrganization } from "../../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../../platform/region"
+import { SetupKeysTag } from "../../../queries/overview"
 import type { Resources } from "../../../platform/resources"
 
 /** A request on the app's `Resources` (API clients, HTTP), captured when its layer is built. */
@@ -90,6 +91,8 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	ElapsedConnectPoll: {},
 	LoadedPresence: { result: Schema.Result(SignalPresences, LoadFailure) },
 	LoadedConnected: { connected: Schema.Record(Schema.String, Schema.Boolean) },
+	/** Try again on an ingest key that failed to load. */
+	ClickedRetryKeys: {},
 	ClickedSendTestTrace: { apiKey: Schema.String },
 	SucceededSendTestTrace: {},
 	FailedSendTestTrace: { message: Schema.String },
@@ -126,6 +129,13 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	Completed: {},
 })
 export type QuickStartMessage = typeof QuickStartMessage.Type
+
+/** Try again: the ingest keys are read afresh. */
+export class RefreshSetupKeys extends Command.Service<RefreshSetupKeys>()("onboarding/RefreshSetupKeys", {
+	invalidates: () => [SetupKeysTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 /** The saved progress for `key`, or the defaults. */
 export class LoadQuickStartState extends Command.Service<LoadQuickStartState>()(

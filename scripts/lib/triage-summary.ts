@@ -5,7 +5,7 @@ import type {
 	ListMapleFeedbackOutput,
 	SearchConsolePagesOutput,
 	SearchConsoleQueriesOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 
 export const READ_ONLY_TRIAGE_TOOLS = [
 	"find_errors",

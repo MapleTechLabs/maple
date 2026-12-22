@@ -14,7 +14,7 @@ use maple_ingest::metrics;
 use tokio::sync::watch;
 use tracing::{error, warn};
 
-use crate::KeyStore;
+use crate::key_store::KeyStore;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Rows per `INSERT`: 5 parameters each, far below Postgres' 65535 limit.

@@ -19,7 +19,7 @@ import {
 	SecuritySeverityFloor,
 } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
-import { SECURITY_AREAS, type SecurityArea, SecurityAreaLiteral } from "@maple/domain/mcp-outputs"
+import { SECURITY_AREAS, type SecurityArea, SecurityAreaLiteral } from "@maple/domain/security-findings"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { dueOf, isOverdue } from "@maple/domain/security-finding-due"
 import { Number as Num, Array as Arr, DateTime, Option, Schema, String as Str } from "effect"

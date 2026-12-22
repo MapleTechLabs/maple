@@ -38,7 +38,7 @@ import {
 import { SHADOW_MODE } from "../../model/flows/kinds"
 import { graphFromRule, templateById } from "../../model/flows/templates"
 import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-requests"
-import { type FlowEditorDef, isRulesUnavailable, mayEditOf, rulesOf, sameDraft, stateOf } from "./def"
+import { type FlowEditorDef, isUnavailable, mayEditOf, rowsOf, sameDraft, stateOf } from "./def"
 import {
 	BacktestFlowGraph,
 	CARD_SIZE,
@@ -536,13 +536,11 @@ const awaitsSeed = (model: FlowEditorModel): boolean =>
 
 /** The rule `fromRule` names, as a draft flow, once the rules have synced. */
 const seededFromRule = ($: $Step): Step => {
-	const rows = rulesOf($.queries.rules)
+	const rows = rowsOf($.queries.rules)
 	// A sync that gave up opens the editor empty; the rows still seed it when they come.
 	if (rows === null)
 		return only(
-			isRulesUnavailable($.queries.rules)
-				? { ...$.model, isSeedPending: false, isSeedLate: true }
-				: $.model,
+			isUnavailable($.queries.rules) ? { ...$.model, isSeedPending: false, isSeedLate: true } : $.model,
 		)
 	const rule = Option.flatMap(
 		Arr.findFirst(rows, (row) => row.id === $.props.search.fromRule),

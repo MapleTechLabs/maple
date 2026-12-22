@@ -38,11 +38,15 @@ export const RELATIVE_UNIT_PATTERN = "m|min|mins|minutes?|h|hr|hrs|hours?|d|days
 /** Longest lookback read from a relative value: past it the window is a typo, not a request. */
 export const MAX_LOOKBACK_MS = Num.multiply(400, 86_400_000)
 
-const RELATIVE_TIME = new RegExp(`^(?:now|(?:now)?\\s*-\\s*(\\d{1,6})\\s*(${RELATIVE_UNIT_PATTERN}))$`, "i")
+const RELATIVE_TIME = new RegExp(
+	`^(?:now|(?:(?:now)?\\s*-\\s*)?(\\d{1,6})\\s*(${RELATIVE_UNIT_PATTERN})(?:\\s+ago)?)$`,
+	"i",
+)
 
 /**
  * A window bound relative to `nowMs`, in epoch ms: `now`, or an offset back from it (`-15m`,
- * `-6h`, `-7d`, `-2w`, also `now-6h`). Undefined for anything else, a future offset included.
+ * `-6h`, `-7d`, `-2w`, also `now-6h`, `6h` and `6h ago`). Undefined for anything else, a future
+ * offset included.
  */
 export const relativeTimeMs = (value: string, nowMs: number): number | undefined => {
 	const match = RELATIVE_TIME.exec(Str.trim(value))

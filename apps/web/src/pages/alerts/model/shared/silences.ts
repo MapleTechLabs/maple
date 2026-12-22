@@ -16,22 +16,27 @@ import { Effect, Option, Order, Array as Arr } from "effect"
 import { formatDateInTimezone, formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
+import { readAllPages } from "../../../../platform/read-all-pages"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
-const listByStatus = (status?: V2AlertSilence["status"]) =>
-	Effect.gen(function* () {
-		const client = yield* MapleApiV2Client
-		const response = yield* client.alertSilences.list({
-			query: status === undefined ? { limit: 100 } : { status, limit: 100 },
-		})
-		return response.data
-	})
+/** Every silence of a status still to come or in force: a missed one would read as not silenced. */
+const listAll = (status: "active" | "scheduled") =>
+	Effect.flatMap(Effect.service(MapleApiV2Client), (client) =>
+		readAllPages((cursor) =>
+			client.alertSilences.list({
+				query: cursor === undefined ? { status, limit: 100 } : { status, limit: 100, cursor },
+			}),
+		),
+	)
+
+const listEnded = Effect.flatMap(Effect.service(MapleApiV2Client), (client) =>
+	client.alertSilences.list({ query: { status: "ended", limit: 100 } }),
+).pipe(Effect.map((response) => response.data))
 
 /** The hub's list: active and scheduled in full, plus the most recently ended. */
-export const listSilences = Effect.all(
-	[listByStatus("active"), listByStatus("scheduled"), listByStatus("ended")],
-	{ concurrency: "unbounded" },
-).pipe(
+export const listSilences = Effect.all([listAll("active"), listAll("scheduled"), listEnded], {
+	concurrency: "unbounded",
+}).pipe(
 	Effect.mapBoth({
 		onSuccess: ([active, scheduled, ended]) => [...active, ...scheduled, ...ended],
 		onFailure: toLoadFailure,
@@ -39,7 +44,7 @@ export const listSilences = Effect.all(
 )
 
 /** What a rule or incident page needs for its badge: those in force, and those that start later. */
-export const listActiveSilences = Effect.all([listByStatus("active"), listByStatus("scheduled")], {
+export const listActiveSilences = Effect.all([listAll("active"), listAll("scheduled")], {
 	concurrency: "unbounded",
 }).pipe(
 	Effect.mapBoth({

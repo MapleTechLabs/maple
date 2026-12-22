@@ -33,7 +33,7 @@ import {
 	oneIn,
 	spanInfraTargets,
 } from "../lib/span-detail-fields"
-import { InspectSpanOutput } from "@maple/domain/mcp-outputs"
+import { InspectSpanOutput } from "@maple/mcp-outputs"
 import { detectPlatform, type PlatformSummary } from "@maple/domain/cloud-platform"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import {

@@ -21,7 +21,7 @@ export class MaplePgUrl extends Secret<MaplePgUrl>()("MAPLE_PG_URL", {
 // ingest gets only the append token its deploy reads with this one (`maple_ingest_append`).
 export class TinybirdToken extends Secret<TinybirdToken>()("TINYBIRD_TOKEN", {
 	issuer: "tinybird",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "deploy"],
+	consumers: ["api", "ai", "alerting", "pollers", "deploy"],
 	derivedFor: ["ingest"],
 }) {}
 
@@ -35,12 +35,12 @@ export class WarehouseDeleteToken extends Secret<WarehouseDeleteToken>()("TINYBI
 
 export class TinybirdSigningKey extends Secret<TinybirdSigningKey>()("TINYBIRD_SIGNING_KEY", {
 	issuer: "tinybird",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+	consumers: ["api", "ai", "alerting", "pollers"],
 }) {}
 
 export class ClickhousePassword extends Secret<ClickhousePassword>()("CLICKHOUSE_PASSWORD", {
 	issuer: "clickhouse",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+	consumers: ["api", "ai", "alerting", "pollers"],
 }) {}
 
 /** The Cloudflare Access service token secret in front of an env-level ClickHouse. */
@@ -48,7 +48,7 @@ export class ClickhouseAccessClientSecret extends Secret<ClickhouseAccessClientS
 	"CLICKHOUSE_ACCESS_CLIENT_SECRET",
 	{
 		issuer: "cloudflare-access",
-		consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+		consumers: ["api", "ai", "alerting", "pollers"],
 	},
 ) {}
 
@@ -56,7 +56,7 @@ export class ClickhouseAccessClientSecret extends Secret<ClickhouseAccessClientS
 
 export class MapleRootPassword extends Secret<MapleRootPassword>()("MAPLE_ROOT_PASSWORD", {
 	issuer: "maple",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
+	consumers: ["api", "ai", "security-audit", "electric-sync"],
 }) {}
 
 /** Optional key self-hosted session tokens are signed from, so a token does not expose the root password. */
@@ -64,7 +64,7 @@ export class MapleSessionSigningSecret extends Secret<MapleSessionSigningSecret>
 	"MAPLE_SESSION_SIGNING_SECRET",
 	{
 		issuer: "maple",
-		consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
+		consumers: ["api", "ai", "security-audit", "electric-sync"],
 	},
 ) {}
 
@@ -75,7 +75,7 @@ export class ClerkSecretKey extends Secret<ClerkSecretKey>()("CLERK_SECRET_KEY",
 
 export class ClerkJwtKey extends Secret<ClerkJwtKey>()("CLERK_JWT_KEY", {
 	issuer: "clerk",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
+	consumers: ["api", "ai", "security-audit", "electric-sync"],
 }) {}
 
 export class ClerkWebhookSecret extends Secret<ClerkWebhookSecret>()("CLERK_WEBHOOK_SECRET", {
@@ -121,7 +121,7 @@ export class IngestKeyDecryptionKeys extends Secret<IngestKeyDecryptionKeys>()(
 
 export class IngestKeyLookupHmacKey extends Secret<IngestKeyLookupHmacKey>()(
 	"MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY",
-	{ issuer: "maple", consumers: ["api", "ai", "alerting", "pollers", "security-audit", "ingest"] },
+	{ issuer: "maple", consumers: ["api", "ai", "pollers", "ingest"] },
 ) {}
 
 export class ShareTokenHmacKey extends Secret<ShareTokenHmacKey>()("MAPLE_SHARE_TOKEN_HMAC_KEY", {

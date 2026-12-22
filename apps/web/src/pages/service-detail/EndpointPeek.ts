@@ -66,7 +66,7 @@ type PeekInputs = Readonly<{
 	series: AsyncData.AsyncData<ReadonlyArray<ApiBucket>, LoadFailure>
 	bucketSeconds: number
 	window: WindowMs
-	statusRows: ReadonlyArray<StatusRow>
+	statusRows: AsyncData.AsyncData<ReadonlyArray<StatusRow>, LoadFailure>
 	chartContext: ChartContext | null
 	seconds: number
 	scopeLabel: string
@@ -256,7 +256,22 @@ const charts = (h: H, model: Detail, inputs: PeekInputs): ReadonlyArray<View.Con
 	]
 }
 
-const statusCard = (h: H, rows: ReadonlyArray<StatusRow>, spanName: string) => {
+/** The rows read so far: the drawer's numbers and links leave a code out until it is known. */
+const knownStatusRows = (inputs: PeekInputs) => AsyncData.getOrElse(inputs.statusRows, () => [])
+
+const statusCard = (h: H, inputs: PeekInputs, spanName: string) => {
+	if (AsyncData.isFailure(inputs.statusRows))
+		return Card(h, "Status codes", null, [
+			ErrorState(h, {
+				variant: "row",
+				failure: inputs.statusRows.error,
+				title: "Couldn't load status codes",
+				onRetry: Message.ClickedRetry({ target: "StatusBreakdown" }),
+			}),
+		])
+	if (AsyncData.isIdle(inputs.statusRows) || AsyncData.isLoading(inputs.statusRows))
+		return Card(h, "Status codes", null, [Skeleton(h, { className: "h-12 w-full" })])
+	const rows = knownStatusRows(inputs)
 	const codes = endpointStatusCodes(rows, spanName)
 	const errorType = Arr.sort(
 		Arr.filter(
@@ -522,7 +537,7 @@ const detailSections = (
 					),
 				)
 				.children(
-					statusCard(h, inputs.statusRows, peek.endpoint.spanName),
+					statusCard(h, inputs, peek.endpoint.spanName),
 					distributionCard(h, detail),
 					clientsCard(h, detail, peek.endpoint.spanCount),
 					bodyCard(h, detail),
@@ -566,7 +581,7 @@ const header = (h: H, peek: Peek, inputs: PeekInputs) =>
 const footer = (h: H, peek: Peek, inputs: PeekInputs) => {
 	const topError = Option.getOrUndefined(
 		Arr.findFirst(
-			endpointStatusCodes(inputs.statusRows, peek.endpoint.spanName),
+			endpointStatusCodes(knownStatusRows(inputs), peek.endpoint.spanName),
 			(code) => Number(code.name) >= 400,
 		),
 	)
@@ -611,7 +626,7 @@ const content = (
 	h.span.attr("hidden", "").onMount(MountEndpointPeekKeys()),
 	header(h, peek, inputs),
 	DialogPanel(h, "sheet", DIALOG_ID, { className: vstackClass({ gap: "4" }) }).children(
-		stats(h, peek, endpointStatusCodes(inputs.statusRows, peek.endpoint.spanName), inputs.seconds),
+		stats(h, peek, endpointStatusCodes(knownStatusRows(inputs), peek.endpoint.spanName), inputs.seconds),
 		charts(h, model, inputs),
 		detailSections(h, model, peek, inputs),
 	),
@@ -637,7 +652,7 @@ const inputsOf = (model: Detail, peek: Peek | null): PeekInputs => {
 		series: peek === null ? AsyncData.Idle() : peekSeries(model, spanName),
 		bucketSeconds: model.window === null ? 60 : apiBucketSeconds(model.window),
 		window: windowMs(model.window),
-		statusRows: AsyncData.getOrElse(model.statusBreakdown, () => []),
+		statusRows: model.statusBreakdown,
 		chartContext:
 			theme === null ? null : { theme, timeZone: model.context.timeZone, nowMs: model.nowMs ?? 0 },
 		seconds: model.window === null ? 0 : windowSeconds(model.window),

@@ -157,6 +157,25 @@ it("anomaly page states", async () => {
 })
 
 describe("anomaly link dialog", () => {
+	it("a failed read says so instead of listing no issues", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given(MEMBER)
+					s.click(
+						Locator.inside(
+							Locator.attr("aria-labelledby", "linked-issue-heading"),
+							button("Link issue"),
+						),
+					)
+					s.loadFailed("linkIssues", toLoadFailure(new Error("down")))
+					s.expect(Locator.text("Couldn't load issues")).toExist()
+					s.expect(Locator.text("No issues for")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	// The palette's own keys (ArrowDown, Enter) are the kit Combobox's, covered by its scene test;
 	// here the page hears what the palette reports: the query it filters by and the pick.
 	it("a query filters the issues, and a pick links the issue", async () => {

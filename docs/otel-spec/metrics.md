@@ -111,7 +111,7 @@ Source: https://opentelemetry.io/docs/specs/otel/metrics/api/#asynchronous-instr
 
 ### 1.3 Instruments × default aggregation (cross-reference to SDK §2.2)
 
-See the table in [§2.2](#22-aggregations--default-per-instrument). The API does not define
+See the table in [§2.2](#22-aggregations-default-per-instrument). The API does not define
 aggregation, but readers need the pairing.
 
 ### 1.4 Naming rules

@@ -379,7 +379,7 @@ A hosted source should:
 4. persist the resulting events through the hosted durable boundary.
 
 The PlanetScale webhook composition in
-[`packages/backend/src/services/integrations/planetscale/webhook-events.ts`](../packages/backend/src/services/integrations/planetscale/webhook-events.ts)
+[`packages/backend-integrations/src/services/integrations/planetscale/webhook-events.ts`](../packages/backend-integrations/src/services/integrations/planetscale/webhook-events.ts)
 is the reference implementation. Provider verification stays outside the
 projector. The normalized fact uses the shared registry and CloudEvent
 contracts.

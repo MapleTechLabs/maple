@@ -2,7 +2,7 @@
 // sparkline of the listed points. JSON mode prints `query_promql`'s output unchanged.
 
 import { Number as Num, Array as Arr, Order, Record as Rec, String as Str } from "effect"
-import type { PromqlSampleValue } from "@maple/domain/mcp-outputs"
+import type { PromqlSampleValue } from "@maple/mcp-outputs"
 import type { PromqlOutput } from "../core/promql"
 import { formatDecimal, renderFields, renderTable, type View } from "./output"
 

@@ -1,7 +1,7 @@
 import { McpInvalidInputError } from "./types"
 import { Array as Arr, Effect, String as Str, Option } from "effect"
 import type { OrgId } from "@maple/domain/http"
-import type { DataSourceSearch } from "@maple/domain/mcp-outputs"
+import type { DataSourceSearch } from "@maple/mcp-outputs"
 import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import { searchableWords } from "@maple/data-sources"
 import { doc, type ToolDoc } from "../lib/tool-doc"

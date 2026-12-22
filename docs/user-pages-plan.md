@@ -80,7 +80,7 @@ queries compile for local chDB too (`bun run local-schema:bump` for phases 3 and
 - v2 endpoints: `GET /v2/users`, `GET /v2/users/{userId}`, `GET /v2/users/{userId}/activity`
   (`docs/api-v2.md`).
 - MCP tools `list_users` / `inspect_user` (params from `P.*`, outputs in
-  `packages/domain/src/mcp-outputs/`), so investigations can answer "what happened to user X".
+  `packages/mcp-outputs/src/`), so investigations can answer "what happened to user X".
 
 ## Phases
 

@@ -1,4 +1,5 @@
 /** Pure readings of the run page (Effect UI), as `page/security/run/derive`: phases, ledger, gaps, results. */
+import { countLabel } from "@maple/ui/lib/format"
 import type {
 	SecurityAuditEvent,
 	SecurityAuditFinding,
@@ -162,7 +163,7 @@ export const phasesOf = (
 			state: stateAt(2),
 			detail:
 				phaseDetail(events, "candidate-validation") ??
-				`${countOf(run, "candidate")} candidates waiting`,
+				`${countLabel(countOf(run, "candidate"), "candidate")} waiting`,
 		},
 		{
 			name: "Verification",

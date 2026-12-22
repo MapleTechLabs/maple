@@ -263,6 +263,12 @@ const groupByAlias = (
 		},
 	}
 	const token = input.group_by
+	// Before the attribute guard: beside this grouping, attribute_key is a filter to keep.
+	if (token === "status" && valid.groupBys.includes("status_code"))
+		return {
+			value: { ...unchanged.value, group_by: "status_code" },
+			decision: `group_by: "status" read as group_by="status_code", the span status (Ok, Error, Unset); for HTTP statuses use group_by="attribute" with the key your spans store: attribute_key="http.response.status_code", or "http.status_code" on older ones`,
+		}
 	// A stray attribute_value stays an error ("requires attribute_key") rather than becoming a filter.
 	if (
 		token === undefined ||

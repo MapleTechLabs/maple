@@ -77,7 +77,12 @@ const queriesOf = (answers: FlowAnswers) =>
 				rows: rules,
 			})),
 		),
-		destinations: answers.destinations,
+		destinations: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(answers.destinations), (rows) => ({
+				_tag: "Rows" as const,
+				rows,
+			})),
+		),
 		chains: okOf(answers.chains),
 		statusPages: okOf(answers.statusPages),
 		grants: answers.grants ?? Policy.allPermissions,

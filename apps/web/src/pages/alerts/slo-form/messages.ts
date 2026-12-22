@@ -9,7 +9,7 @@ import { trackProduct } from "../../../data/analytics"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { saveSlo } from "../model/shared/slo-commands"
 import { SliType, TargetPick, TextField, Tier } from "./form"
-import { SlosTag } from "../../../queries/alerts"
+import { RecentServiceNamesTag, SlosTag } from "../../../queries/alerts"
 
 export const SloFormMessage = UiSchema.TaggedEnum({
 	ChangedText: { field: TextField, value: Schema.String },
@@ -21,11 +21,19 @@ export const SloFormMessage = UiSchema.TaggedEnum({
 	RemovedDestination: { tier: Tier, id: AlertDestinationId },
 	/** A tier's "Add destination" menu picked one. */
 	PickedDestination: { tier: Tier, id: Schema.String },
+	ClickedRetryServices: {},
 	ClickedSave: {},
 	SucceededSave: { slo: V2Slo },
 	FailedSave: { failure: LoadFailure },
 })
 export type SloFormMessage = typeof SloFormMessage.Type
+
+/** Reads the services to pick from again. */
+export class RetryServices extends Command.Service<RetryServices>()("sloForm/RetryServices", {
+	invalidates: () => [RecentServiceNamesTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 /** Creates the SLO, or updates `editingId`; the raw payload is validated before it is sent. */
 export class SaveSlo extends Command.Service<SaveSlo>()("sloForm/Save", {

@@ -9,7 +9,7 @@ import { recordImpersonation } from "@maple/backend-core/auth/impersonation-audi
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { recordAccessDenial } from "@maple/backend-core/auth/audit-denial"
 import { type AuditedReadSubject, withAuditedRead } from "@maple/backend-core/audit/audit-access"
-import { Env } from "@maple/backend-platform/Env"
+import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
 import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
 import { API_KEY_DEFAULT_ROLES, getBearerToken } from "./bearer-token"
 import { watchHandlerAccess } from "./access-span"
@@ -20,7 +20,7 @@ import { OrgMembershipService } from "./OrgMembershipService"
 export const ApiAuthorizationLive = Layer.effect(
 	CurrentTenant.Authorization,
 	Effect.gen(function* () {
-		const env = yield* Env
+		const env = yield* SessionAuthConfig
 		const apiKeys = yield* ApiKeysService
 		const audit = yield* AuditLogService
 		const regions = yield* OrganizationRegionService
