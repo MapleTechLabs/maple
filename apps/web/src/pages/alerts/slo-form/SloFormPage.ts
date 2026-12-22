@@ -24,7 +24,7 @@ import { FormActionBar, FormCard, FormScrollArea, ManagersOnlyPage } from "../..
 import { pickedDestination } from "../../../kit/PickList"
 import { AlertDestinationRows, RecentServiceNames, RetrieveSlo } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { SaveSlo, SloFormMessage as Msg, TrackSloCreated } from "./messages"
+import { RetryServices, SaveSlo, SloFormMessage as Msg, TrackSloCreated } from "./messages"
 import {
 	AlertingSection,
 	IndicatorSection,
@@ -160,6 +160,7 @@ export const sloFormImpl: Parameters<typeof SloFormDef.make>[0] = {
 				},
 			)
 		},
+		ClickedRetryServices: ($) => $.run(RetryServices.make({})),
 		ClickedSave: ($) => {
 			const form = currentForm($.model.form, $.props, $.queries.existing)
 			return $.model.isSaving || !canManage($.props, $.queries.grants) || formIssues(form).length > 0
@@ -200,7 +201,6 @@ export const sloFormImpl: Parameters<typeof SloFormDef.make>[0] = {
 			})
 		const formPage = () => {
 			const form = currentForm(model.form, h.props, h.queries.existing)
-			const services = AsyncResult.isSuccess(h.queries.services) ? h.queries.services.value : []
 			const destinations = destinationsOf(h.queries.destinations)
 			const issues = formIssues(form)
 			return DashboardPage(h, { ...header, fill: true }, [
@@ -209,7 +209,7 @@ export const sloFormImpl: Parameters<typeof SloFormDef.make>[0] = {
 						h,
 						[
 							NameSection(h, form),
-							ServiceSection(h, form, services),
+							ServiceSection(h, form, h.queries.services),
 							IndicatorSection(h, form),
 							TargetSection(h, form),
 							WindowSection(h, form),
@@ -279,6 +279,7 @@ export const SloFormPage = SloFormPageNoDeps.pipe(
 		RecentServiceNames.layer,
 		AlertDestinationRows.layer,
 		ReadSessionGrants.layer,
+		RetryServices.layer,
 		SaveSlo.layer,
 		TrackSloCreated.layer,
 		...appRequestsLayer,

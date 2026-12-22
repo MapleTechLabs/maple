@@ -228,6 +228,7 @@ export const hubUpdate: HubUpdate = {
 	ClickedRetryMonitors: ($) => $.run(refresh("monitors")),
 	ClickedRetrySlos: ($) => $.run(refresh("slos")),
 	ClickedRetryChains: ($) => $.run(refresh("chains"), refresh("schedules")),
+	ClickedRetryDeliveries: ($) => $.run(refresh("deliveries")),
 	ClickedRetrySchedules: ($) => $.run(refresh("schedules")),
 	ClickedRetrySilences: ($) => $.run(refresh("silences")),
 	ClickedRetryWindows: ($) => $.run(refresh("windows")),

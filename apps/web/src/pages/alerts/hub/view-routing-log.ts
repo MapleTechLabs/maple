@@ -15,6 +15,7 @@ import {
 	groupDeliveryEventsByDay,
 } from "@maple/web-data/alerts/form-utils"
 import { createHref } from "../../../kit/alert-links"
+import { DELIVERY_PAGE_SIZE } from "../model/shared/commands"
 import { HubMessage as Message } from "./messages"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { type HubState as Model } from "./state"
@@ -42,8 +43,20 @@ export const ATTEMPT_CLASS = new Map<AlertDeliveryEventDocument["status"], strin
 	["processing", "bg-foreground-faint"],
 ])
 
-export const deliveryStrip = (h: H, recent: ReadonlyArray<AlertDeliveryEventDocument>, failed: number) => {
-	if (recent.length === 0) return Typography(h, { size: "xs", tone: "muted" }).children("No deliveries yet")
+/** One page of the org's log: a full one can hold none of a quiet destination's deliveries. */
+export const isLogCut = (events: ReadonlyArray<AlertDeliveryEventDocument>): boolean =>
+	events.length >= DELIVERY_PAGE_SIZE
+
+export const deliveryStrip = (
+	h: H,
+	recent: ReadonlyArray<AlertDeliveryEventDocument>,
+	failed: number,
+	isCut: boolean,
+) => {
+	if (recent.length === 0)
+		return Typography(h, { size: "xs", tone: "muted" }).children(
+			isCut ? "None recently" : "No deliveries yet",
+		)
 	const pending = Arr.filter(
 		recent,
 		(event) => event.status === "queued" || event.status === "processing",
@@ -79,6 +92,7 @@ export const deliveryLog = (h: H, model: Model, inputs: RoutingInputs) =>
 			? ErrorState(h, {
 					failure: model.routingDeliveries.failure,
 					title: "Couldn't load delivery history",
+					onRetry: Message.ClickedRetryDeliveries(),
 				})
 			: logTable(h, model, inputs, model.routingDeliveries.value)
 

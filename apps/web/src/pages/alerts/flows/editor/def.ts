@@ -10,9 +10,10 @@ import { flowIdFromUrl, flowsHref } from "../../model/flows/data"
 import { type EditorState, sameGraph } from "../../model/flows/editor-derive"
 import type { BreadcrumbEntry } from "../../../../breadcrumb"
 import { nativePageProps } from "../../../../context"
-import { AlertDestinationRows } from "../../../../queries/alerts"
+import { AlertDestinationLiveRows } from "../../../../queries/alerts"
 import { ListAlertFlowRuns, ListStatusPageTargets, RetrieveAlertFlow } from "../../../../queries/alert-flows"
 import { AlertRuleRows } from "../../../../queries/overview"
+import type { LiveRows } from "../../../../queries/live"
 import { ListEscalationChains } from "../../../../queries/rule-editor"
 import { ReadSessionGrants } from "../../../../queries/session-grants"
 import { FlowEditorMessage as Msg } from "./messages"
@@ -38,7 +39,7 @@ export const editingIdOf = (props: FlowEditorProps): AlertFlowId | null =>
 export const isBadIdOf = (props: FlowEditorProps): boolean =>
 	props.flowId !== null && editingIdOf(props) === null
 
-const RULES_LOAD_TIMEOUT_MS = 10_000
+const ROWS_LOAD_TIMEOUT_MS = 10_000
 
 export const FlowEditorDef = Html.component({
 	name: "AlertFlowEditorPage",
@@ -68,10 +69,13 @@ export const FlowEditorDef = Html.component({
 		// Signal steps pick from these; a `fromRule` seed waits for them.
 		rules: {
 			query: AlertRuleRows,
-			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: RULES_LOAD_TIMEOUT_MS }),
+			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: ROWS_LOAD_TIMEOUT_MS }),
 			onChange: (result) => (AsyncResult.isSuccess(result) ? Msg.AnsweredRules() : undefined),
 		},
-		destinations: { query: AlertDestinationRows, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		destinations: {
+			query: AlertDestinationLiveRows,
+			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: ROWS_LOAD_TIMEOUT_MS }),
+		},
 		chains: { query: ListEscalationChains, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		statusPages: { query: ListStatusPageTargets, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		// Self-hosted mode has no session and holds every permission.
@@ -88,16 +92,16 @@ export type Context = Readonly<{ model: FlowEditorModel; props: FlowEditorProps;
 
 export { valueOf }
 
-/** The synced rules, `null` until they arrive or when sync is unavailable. */
-export const rulesOf = (rules: Queries["rules"]) => {
-	const live = valueOf(rules)
-	return live !== null && live._tag === "Rows" ? live.rows : null
+/** The synced rows, `null` until they arrive or when sync is unavailable. */
+export const rowsOf = <A, E>(live: AsyncResult.AsyncResult<LiveRows<A>, E>): ReadonlyArray<A> | null => {
+	const value = valueOf(live)
+	return value !== null && value._tag === "Rows" ? value.rows : null
 }
 
-/** The rules sync gave up (it timed out or the collection failed): a seed waits no longer. */
-export const isRulesUnavailable = (rules: Queries["rules"]): boolean => {
-	const live = valueOf(rules)
-	return live !== null && live._tag !== "Rows"
+/** Sync gave up (it timed out or the collection failed): nothing waits for these rows any longer. */
+export const isUnavailable = <A, E>(live: AsyncResult.AsyncResult<LiveRows<A>, E>): boolean => {
+	const value = valueOf(live)
+	return value !== null && value._tag === "Unavailable"
 }
 
 /** The newest run, `null` before it loads or when the flow has not run. */
@@ -157,7 +161,7 @@ export const stateOf = ({ model, props, queries }: Context): EditorState => ({
 	validationSeq: model.validationSeq,
 	selectedId: model.selectedId,
 	lastRun: lastRunOf(queries.lastRun),
-	rules: rulesOf(queries.rules),
-	destinations: valueOf(queries.destinations),
+	rules: rowsOf(queries.rules),
+	destinations: rowsOf(queries.destinations),
 	chains: valueOf(queries.chains),
 })
