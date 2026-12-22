@@ -17,7 +17,7 @@ import {
 	DetachErrorFingerprintOutput,
 	ExplainErrorGroupingOutput,
 	ListSimilarErrorIssuesOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { ErrorGroupingService } from "@maple/backend-errors/ErrorGroupingService"
 import { ErrorIssueMergeService } from "@maple/backend-errors/ErrorIssueMergeService"
 import { CurrentMcpTenant } from "../../tenant"

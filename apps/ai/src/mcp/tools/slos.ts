@@ -3,7 +3,7 @@
  * hidden burn-rate alert rule. Anyone may read them; writes need `alerts:manage`, like the REST routes.
  */
 import { Effect, Order, Result, Schema, Array as Arr, Option } from "effect"
-import { type SloConfigRow, type SloListRow } from "@maple/domain/mcp-outputs"
+import { type SloConfigRow, type SloListRow } from "@maple/mcp-outputs"
 import type { AlertDestinationId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
 import { SlosService } from "@maple/backend-alerting/slos/SlosService"

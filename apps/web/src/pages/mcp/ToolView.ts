@@ -256,8 +256,8 @@ const CallRow = <M>(h: Html.H<M>, call: McpCallRow, max: number, options: ToolBo
 		RowChevron(h, "ArrowRightIcon"),
 	)
 
-const LIST_NOUN = { slowest: "slowest", failed: "failed", recent: "most recent" } satisfies {
-	readonly [K in McpCallList]: string
+const LIST_NOUN = { slowest: "slowest", recent: "most recent" } satisfies {
+	readonly [K in Exclude<McpCallList, "failed">]: string
 }
 
 const Calls = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M>) => {
@@ -295,7 +295,9 @@ const Calls = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M>
 			),
 			ToolTableFooter(
 				h,
-				`${list.length} ${LIST_NOUN[options.callList]} of ${formatNumber(data.calls)}`,
+				options.callList === "failed"
+					? `${list.length} of ${formatNumber(data.errors)} failed`
+					: `${list.length} ${LIST_NOUN[options.callList]} of ${formatNumber(data.calls)}`,
 				"· each row opens its trace",
 			),
 		)

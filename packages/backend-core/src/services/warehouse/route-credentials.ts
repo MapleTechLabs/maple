@@ -1,13 +1,13 @@
 import { Effect } from "effect"
 import { WarehouseConfigError, WarehouseUpstreamError } from "@maple/domain/http"
 import type { ExecutionTenant } from "@maple/query-engine/execution"
-import type { EnvConfig } from "@maple/backend-platform/Env"
+import type { WarehouseConfigApi } from "@maple/backend-platform/WarehouseConfig"
 import type { OrgClickHouseRuntimeConfigApi } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import type { TinybirdOrgTokenServiceApi } from "@maple/backend-core/warehouse/TinybirdOrgTokenService"
 import type { ManagedWarehouseEnv } from "./managed-config"
 
 export interface RouteCredentials {
-	readonly env: ManagedWarehouseEnv & Pick<EnvConfig, "TINYBIRD_SIGNING_KEY" | "MAPLE_AUTH_MODE">
+	readonly env: ManagedWarehouseEnv & Pick<WarehouseConfigApi, "TINYBIRD_SIGNING_KEY" | "MAPLE_AUTH_MODE">
 	readonly orgClickHouseSettings: Pick<OrgClickHouseRuntimeConfigApi, "resolveRuntimeConfig">
 	readonly orgTokens: TinybirdOrgTokenServiceApi
 }

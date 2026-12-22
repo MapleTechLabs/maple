@@ -38,7 +38,7 @@ import type {
 	InfraReading,
 	InfraSeriesStats,
 	InfraSeriesUnit,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import type { ListProviderOptions, ProviderInspectResult } from "./infra-providers"
 import {
 	bucketSecondsFor,

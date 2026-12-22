@@ -4,7 +4,7 @@ import type {
 	SecurityFindingDueDays,
 	SecurityFindingStatus,
 } from "./http/security-findings"
-import type { SecuritySeverity } from "./mcp-outputs/security"
+import type { SecuritySeverity } from "./security-findings"
 
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 

@@ -8,7 +8,7 @@ Audience: Maple maintainers and implementers of hosted or Maple Local runtimes
 Status (2026-09-25): slices 1, 2, 3 and 5 shipped. `packages/eventing-core`
 landed in #363, the Local runtime lives in `packages/local-server/src/eventing`,
 PlanetScale uses
-`packages/backend/src/services/integrations/planetscale/webhook-events.ts`, and
+`packages/backend-integrations/src/services/integrations/planetscale/webhook-events.ts`, and
 alert lifecycle events come from `packages/alerting-core`. The slice 4 example
 exists only as test fixtures; Maple Local installs no projector by default.
 Slice 6 (replay) is not implemented. "Settled implementation choices" describes
@@ -785,7 +785,7 @@ Ownership:
 - `packages/domain`: public/API schemas when projection CRUD becomes public.
 - `apps/cli`: Maple Local OTLP source adapter, compiled-registry lifecycle,
   durable Local ports, ingest staging, and optional replay adapter.
-- `packages/backend`: provider webhook adapters and hosted persistence wiring.
+- `packages/backend-integrations`: provider webhook adapters and hosted persistence wiring.
 - `apps/api`: authenticated provider webhook HTTP receivers and queue entrypoints.
 - `apps/ingest`: a future Rust OTLP adapter only when hosted per-signal projection
   is required.
@@ -1081,7 +1081,7 @@ insert shares the issue transaction and requires the table to exist.
 
 PlanetScale issue receipts are kept for 90 days after processing. The API
 worker's hourly retention cron sweeps them in batches of at most 5,000
-(`packages/backend/src/services/integrations/planetscale-event-retention.ts`).
+(`packages/backend-integrations/src/services/integrations/planetscale-event-retention.ts`).
 Replays after that window may apply issue mutations again. Receipts survive
 issue deletion within the window, so redelivery is skipped instead of
 recreating a deleted issue.

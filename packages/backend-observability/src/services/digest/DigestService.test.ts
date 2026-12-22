@@ -11,6 +11,7 @@ import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { EmailService } from "@maple/backend-platform/EmailService"
 import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import { ProductId } from "@maple/domain/product"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -206,7 +207,7 @@ const makeHarness = (
 	})
 	const edgeCache = makeEdgeCacheService(makeMemoryBackend())
 	const testDb = freshDb()
-	const base = testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
+	const base = testDb.layer.pipe(Layer.provideMerge(EnvTestLive), Layer.provide(testConfig()))
 	const layer = Layer.effect(DigestService, DigestService.make).pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -989,7 +990,7 @@ describe("DigestService.reconcileSubscriptions", () => {
 			send: (to) => Effect.sync(() => void sends.push(to)),
 		})
 		const testDb = freshDb()
-		const base = testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
+		const base = testDb.layer.pipe(Layer.provideMerge(EnvTestLive), Layer.provide(testConfig()))
 		let optedOutId = ""
 		let alreadySentId = ""
 		let mutated = false

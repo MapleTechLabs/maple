@@ -54,11 +54,12 @@ describe("rawSqlIssue", () => {
 			expect.soft(rawSqlIssue(sql), sql).toBeNull()
 		}
 
-		// rejects an empty or oversized query
-		expect.soft(rawSqlIssue("")?.code).toBe("ResourceLimit")
-		expect
-			.soft(rawSqlIssue(`SELECT '${Str.repeat(32_768)("x")}' WHERE $__orgFilter`)?.code)
-			.toBe("ResourceLimit")
+		// rejects an empty or oversized query, and says which it is
+		expect.soft(rawSqlIssue("")).toMatchObject({ code: "ResourceLimit", message: "The SQL is empty" })
+		expect.soft(rawSqlIssue(`SELECT '${Str.repeat(32_768)("x")}' WHERE $__orgFilter`)).toMatchObject({
+			code: "ResourceLimit",
+			message: "The SQL is 32796 characters long, over the limit of 32768",
+		})
 	})
 
 	it("rejects a non-identifier macro argument", () => {

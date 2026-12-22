@@ -1,6 +1,7 @@
 /** The share dialog: who can open the board, its link and expiry, and what viewers cannot see. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
@@ -16,14 +17,17 @@ import {
 	DialogPortal,
 	DialogTitle,
 } from "@maple/views/kit/DialogView"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Label } from "@maple/views/kit/Label"
 import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Radio, RadioGroup, type RadioGroupConfig } from "@maple/views/kit/RadioGroup"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Spaced } from "@maple/views/kit/Spaced"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, DateTime, Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { SHAREABLE_WIDGET_KINDS, unsupportedShareWidgets } from "../kit/share-support"
 import { type Access, EXPIRY_PRESETS, type ShareLinkRange, type ShareRow, shareUrl } from "./lib/share"
 import { ViewMessage } from "./messages"
@@ -165,7 +169,7 @@ export type ShareDialogOptions = Readonly<{
 	open: boolean
 	isReplaceOpen: boolean
 	document: DashboardDocument
-	shares: ReadonlyArray<ShareRow>
+	shares: AsyncResult.AsyncResult<ReadonlyArray<ShareRow>, LoadFailure>
 	origin: string
 	pendingAccess: Access | null
 	isBusy: boolean
@@ -174,10 +178,24 @@ export type ShareDialogOptions = Readonly<{
 	nowMs: number | null
 }>
 
-const PanelContent = (h: H, options: ShareDialogOptions) => {
-	const boardShare = Option.getOrUndefined(
-		Arr.findFirst(options.shares, (share) => share.widgetId === null),
-	)
+/** Who can open the board is stated only once the list is read: a public board must not look private. */
+const PanelContent = (h: H, options: ShareDialogOptions) =>
+	AsyncResult.matchWithError(options.shares, {
+		onInitial: () => [Skeleton(h, { className: "h-48 w-full" })],
+		onDefect: () => [Skeleton(h, { className: "h-48 w-full" })],
+		onError: (failure) => [
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load sharing settings",
+				variant: "inline",
+				onRetry: ViewMessage.ClickedRetryShares(),
+			}),
+		],
+		onSuccess: ({ value }) => ShareSettings(h, options, value),
+	})
+
+const ShareSettings = (h: H, options: ShareDialogOptions, shares: ReadonlyArray<ShareRow>) => {
+	const boardShare = Option.getOrUndefined(Arr.findFirst(shares, (share) => share.widgetId === null))
 	const access: Access = options.pendingAccess ?? boardShare?.mode ?? "off"
 	const config: RadioGroupConfig<ViewMessage> = {
 		value: Option.some(access),

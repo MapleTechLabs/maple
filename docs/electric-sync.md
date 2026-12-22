@@ -48,7 +48,7 @@ Electric (apps/electric on ECS Fargate in prod / docker `electric` locally)
   ← logical replication ← PlanetScale Postgres (direct 5432, publication electric_publication_default)
 
 writes: endpoint captures the Postgres txid on the mutating statement
-  (`pg_current_xact_id()::xid::text`, packages/backend/src/platform/electric-txid.ts) and returns it;
+  (`pg_current_xact_id()::xid::text`, packages/backend-platform/src/platform/electric-txid.ts) and returns it;
   the collection's write handler passes it to awaitTxId, which drops optimistic
   state once that transaction arrives on the shape stream.
 ```

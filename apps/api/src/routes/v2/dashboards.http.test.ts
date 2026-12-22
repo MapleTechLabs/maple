@@ -27,7 +27,7 @@ import { AlertRuleId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
 import { alertChartId } from "@maple/backend-platform/signed-ids"
 import { DashboardPublicId, DashboardTemplatePublicId, MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend-testing/test-pglite"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
@@ -108,7 +108,7 @@ const SharePublicLive = HttpV2SharePublicLive.pipe(
 /** `viewer` stands in for a signed-in Clerk session holding those permissions; a self-hosted one holds all. */
 const makeHarness = (viewer?: Policy.Grants) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	// Passthrough unless a test arms a failure: the real store cannot fail a read
 	// on demand, nor keep a share live once its dashboard row is gone.
 	const dashboardGetFailure = Ref.makeUnsafe(Option.none<DashboardGetFailure>())

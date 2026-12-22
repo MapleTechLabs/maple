@@ -7,7 +7,7 @@ import type {
 	AlertSilenceNotFoundError,
 	AlertValidationError,
 } from "@maple/domain/http"
-import type { AlertSilenceRow } from "@maple/domain/mcp-outputs"
+import type { AlertSilenceRow } from "@maple/mcp-outputs"
 import { McpInvalidInputError } from "../tools/types"
 import { toMcpHttpError } from "./map-http-error"
 import { doc } from "./tool-doc"

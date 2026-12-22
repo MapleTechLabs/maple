@@ -21,7 +21,7 @@ import {
 } from "@maple/query-model"
 import { parseWarehouseDateTime, warehouseDateTime } from "@maple/query-engine"
 import { productEventsRetention } from "@maple/query-engine/observability"
-import { QueryRetentionOutput } from "@maple/domain/mcp-outputs"
+import { QueryRetentionOutput } from "@maple/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"

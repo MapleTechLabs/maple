@@ -15,7 +15,7 @@ import {
 	type StatusPageDomainRow,
 	type StatusPageIncidentRow,
 	type StatusPageRow,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import {
 	decodePublicId,
 	encodePublicId,

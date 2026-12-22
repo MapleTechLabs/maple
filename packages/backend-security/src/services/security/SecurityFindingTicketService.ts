@@ -16,7 +16,7 @@ import {
 	type SecurityPostureDisabledError,
 	type TenantContext,
 } from "@maple/domain/http"
-import type { SecuritySeverity } from "@maple/domain/mcp-outputs"
+import type { SecuritySeverity } from "@maple/domain/security-findings"
 import type { OrgId } from "@maple/primitives"
 import {
 	Number as Num,

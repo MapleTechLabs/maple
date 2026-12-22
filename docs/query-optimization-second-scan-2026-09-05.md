@@ -35,7 +35,7 @@ Using the same **2026-09-03 23:48:28–2026-09-04 23:48:28 UTC** window as the f
 
 These are observed repeated executions, **not guaranteed removable requests**. They include failures and can reflect retries, late-arriving data, different execution settings, or separate rule evaluations. Tenant identity is grouped explicitly, including for raw SQL scoped by JWT rather than a SQL predicate. SQL equality alone does not prove a shared result is appropriate.
 
-The existing [evaluation cache](../packages/backend/src/services/warehouse/QueryEngineService.ts) already lasts 90 seconds. Successful `cachedEvaluate` spans recorded 8,593 hits and 156,540 misses: **5.2% hit rate**. Another 5,802 failed spans lacked a completed hit outcome and are excluded from that denominator. Hits averaged 4.46 ms versus 121.27 ms for successful misses; this is observational, not a controlled speedup comparison.
+The existing [evaluation cache](../packages/backend-core/src/services/warehouse/QueryEngineService.ts) already lasts 90 seconds. Successful `cachedEvaluate` spans recorded 8,593 hits and 156,540 misses: **5.2% hit rate**. Another 5,802 failed spans lacked a completed hit outcome and are excluded from that denominator. Hits averaged 4.46 ms versus 121.27 ms for successful misses; this is observational, not a controlled speedup comparison.
 
 Separate `EdgeCacheService.getOrCompute` spans for `qe-evaluate` recorded:
 
@@ -54,7 +54,7 @@ Most reads therefore missed normally; circuit-breaker skips and timeouts are add
 
 Of 97,436 raw-alert warehouse executions, **5,716 failed (5.9%)**. Error-message classification found **5,616 invalid-authentication-token failures**, 69 HTTP 503 failures, and 31 timeouts. Authentication failures alone account for 5.8% of raw-alert traffic and deserve investigation before further tuning of the small raw-alert SQL samples.
 
-The [raw execution route](../packages/backend/src/services/warehouse/WarehouseQueryService.ts) substitutes an organization-scoped JWT on managed Tinybird. [TinybirdOrgTokenService](../packages/backend/src/services/integrations/TinybirdOrgTokenService.ts) already refreshes tokens before expiry, and the executor's client identity includes credentials. The historical failure counts do **not** establish an expiry or client-cache bug. Correlate failures with deployment, token minting, routing, and upstream diagnostics to identify the cause. Preserve organization scoping throughout that investigation. Error-class artifacts contain counts without credential-bearing messages.
+The [raw execution route](../packages/backend-core/src/services/warehouse/WarehouseQueryService.ts) substitutes an organization-scoped JWT on managed Tinybird. [TinybirdOrgTokenService](../packages/backend-core/src/services/warehouse/TinybirdOrgTokenService.ts) already refreshes tokens before expiry, and the executor's client identity includes credentials. The historical failure counts do **not** establish an expiry or client-cache bug. Correlate failures with deployment, token minting, routing, and upstream diagnostics to identify the cause. Preserve organization scoping throughout that investigation. Error-class artifacts contain counts without credential-bearing messages.
 
 ## 4. Reject a blanket minute-tier switch for service facets
 
@@ -70,7 +70,7 @@ All returned rows matched, but three-run triage showed more reads in every case.
 
 ## 5. Lower-priority service-map request fan-out
 
-The committed [service-map view](../apps/web/src/components/service-map/service-map-view.tsx) requests Cloudflare and PlanetScale statistics alongside integration inventory. Those [API handlers](../apps/api/src/routes/internal/query-engine.http.ts) execute two Cloudflare and three PlanetScale warehouse queries. This reconfirms an opportunity already described in [service-map architecture](service-map-architecture.md): skip integration-specific statistics when their absence has been established, while preserving loading, refresh, and newly connected integration behavior.
+The committed service-map view (`service-map-view.tsx`, since replaced) requests Cloudflare and PlanetScale statistics alongside integration inventory. Those [API handlers](../apps/api/src/routes/internal/query-engine.http.ts) execute two Cloudflare and three PlanetScale warehouse queries. This reconfirms an opportunity already described in [service-map architecture](service-map-architecture.md): skip integration-specific statistics when their absence has been established, while preserving loading, refresh, and newly connected integration behavior.
 
 Each of these five query contexts appeared 18 times in the measured day: **90 calls total**. Inventory was not correlated with those calls, so the avoidable fraction is unknown. This is lower priority than trace-alert reuse and the measured series-cap rewrite.
 
@@ -82,9 +82,9 @@ Benchmark settings and gateway limitations match the first review: ClickHouse `2
 
 Artifacts are local and gitignored under `apps/api/scripts/.bench/second-scan-2026-09-05/`; tenant-bearing SQL is not committed:
 
-- [Series suite](../apps/api/scripts/.bench/second-scan-2026-09-05/series-suite.json), [160-measurement run](../apps/api/scripts/.bench/second-scan-2026-09-05/series-run.json), and [read](../apps/api/scripts/.bench/second-scan-2026-09-05/series-read-comparison.json), [server](../apps/api/scripts/.bench/second-scan-2026-09-05/series-server-comparison.json), and [wall](../apps/api/scripts/.bench/second-scan-2026-09-05/series-wall-comparison.json) comparisons.
-- [Repeated SQL counts](../apps/api/scripts/.bench/second-scan-2026-09-05/duplicates.json), [cache outcomes](../apps/api/scripts/.bench/second-scan-2026-09-05/cache-outcomes.json), [cache read reasons](../apps/api/scripts/.bench/second-scan-2026-09-05/cache-read-reasons.json), and [alert error classes](../apps/api/scripts/.bench/second-scan-2026-09-05/alert-error-classes.json), with corresponding SQL files.
-- [Facet catalog module](../apps/api/scripts/.bench/second-scan-2026-09-05/facets-suite.ts), [isolated builder copy](../apps/api/scripts/.bench/second-scan-2026-09-05/services-minute-experiment.ts), and [three-run discovery results](../apps/api/scripts/.bench/second-scan-2026-09-05/discovery-run.json).
+- Series suite (`series-suite.json`), 160-measurement run (`series-run.json`), and read (`series-read-comparison.json`), server (`series-server-comparison.json`), and wall (`series-wall-comparison.json`) comparisons.
+- Repeated SQL counts (`duplicates.json`), cache outcomes (`cache-outcomes.json`), cache read reasons (`cache-read-reasons.json`), and alert error classes (`alert-error-classes.json`), with corresponding SQL files.
+- Facet catalog module (`facets-suite.ts`), isolated builder copy (`services-minute-experiment.ts`), and three-run discovery results (`discovery-run.json`).
 
 Reproduce the series run with a fresh output path:
 

@@ -10,6 +10,7 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { afterCopyStatusHold } from "@maple/views/kit/copy-button.helpers"
 import { Number as Num, Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { RefreshAgentSessions } from "../Parts"
 import { detectionKey } from "../model/kit/detected-models"
 import { AppRoute, hrefOf } from "../../../route"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
@@ -479,6 +480,7 @@ export const makeSessionPage = () =>
 			FailedMorePage: ($, { key, index, isTooLarge }) =>
 				stepDrain($, key, index, (more) => afterFailed(more, isTooLarge)),
 			LandedTotals: ($) => stamp($, $.model),
+			ClickedRetrySession: ($) => $.run(RefreshAgentSessions.make({})),
 			ClickedRetryLoad: ($) => $.evolve({ more: retried($.model.more) }),
 			ClickedRetryScores: ($) => $.evolve({ scoresAttempt: Num.increment($.model.scoresAttempt) }),
 			PickedView: ($, { view }) => pickView($, view),
@@ -646,6 +648,7 @@ export const sessionLayers = [
 	GetAgentSessionTotals.layer,
 	GetAgentSessionScores.layer,
 	DetectAgentModels.layer,
+	RefreshAgentSessions.layer,
 	SpanQueriesLayer,
 	ParseSessionMarkdown.layer,
 	...appRequestsLayer,

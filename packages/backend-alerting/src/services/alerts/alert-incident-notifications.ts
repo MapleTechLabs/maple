@@ -4,7 +4,6 @@ import {
 	type AlertEventType as AlertEventTypeValue,
 	type AlertIncidentId,
 	type AlertIncidentLabels,
-	type AlertRuleId,
 	type AlertSeverity,
 	type AlertSilenceId,
 	type OrgId,
@@ -48,7 +47,7 @@ import {
 	decodeAlertIncidentStatusSync,
 	decodeAlertSeveritySync,
 	isStandingWarning,
-	resolveServiceLinkName,
+	makeNotificationLinkUrl,
 	type EvaluatedRule,
 	type PreparedIncidentDelivery,
 } from "./alert-service-shared"
@@ -138,45 +137,7 @@ export const makeAlertIncidentNotifications = (options: {
 		scheduledAt: number,
 	) => makeAlertDeliveryKey(incidentId, destinationId, eventType, scheduledAt)
 
-	const insertDeliveryEventRecord = (
-		orm: MapleDb,
-		orgId: OrgId,
-		incidentId: AlertIncidentId | null,
-		ruleId: AlertRuleId,
-		destinationId: AlertDestinationId,
-		eventType: AlertEventTypeValue,
-		payload: Record<string, unknown>,
-		scheduledAt: number,
-		deliveryKey: string,
-		attemptNumber: number,
-		silenceId: AlertSilenceId | null = null,
-	) =>
-		orm.run(
-			PG.insertInto(AlertDeliveryEvents)
-				.values(
-					queuedDeliveryEventRow({
-						id: makeUuid(),
-						orgId,
-						incidentId,
-						ruleId,
-						destinationId,
-						eventType,
-						payload,
-						scheduledAt,
-						deliveryKey,
-						attemptNumber,
-						status: silenceId === null ? "queued" : "silenced",
-						silenceId,
-					}),
-				)
-				.onConflictDoNothing(),
-		)
-
-	const resolveNotificationLinkUrl = (
-		rule: Pick<NormalizedRule, "serviceNames" | "groupBy">,
-		groupKey: string | null,
-		incidentId: string | null,
-	) => composeLinkUrl(resolveServiceLinkName(rule, groupKey), incidentId)
+	const resolveNotificationLinkUrl = makeNotificationLinkUrl(composeLinkUrl)
 
 	// Where a page is out, or on its way: each needs the all-clear whatever the incident's stamp
 	// says, since the stamp is written only after the page lands. Only those: an incident that
@@ -826,7 +787,6 @@ export const makeAlertIncidentNotifications = (options: {
 
 	return {
 		syncStatusPages,
-		insertDeliveryEventRecord,
 		resolveNotificationLinkUrl,
 		pagedDestinationsQuery,
 		pagedDestinationsByIncidentQuery,

@@ -4,7 +4,7 @@
  * the REST routes, since a monitor makes Maple request an operator-chosen host on a schedule.
  */
 import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { type UptimeMonitorRow } from "@maple/domain/mcp-outputs"
+import { type UptimeMonitorRow } from "@maple/mcp-outputs"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import {
 	UptimeIntervalSeconds,

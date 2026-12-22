@@ -15,7 +15,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
@@ -131,7 +131,7 @@ const planetscaleServiceLayer = (fakes: PlanetScaleFakes) =>
 const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
 	const testDb = freshDb()
 	const auditLog = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

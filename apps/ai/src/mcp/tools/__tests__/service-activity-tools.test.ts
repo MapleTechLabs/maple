@@ -10,7 +10,7 @@ import {
 	IngestFreshnessOutput,
 	IngestUsageOutput,
 	ServiceDeploymentsOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 
 import { freshnessRow } from "@maple/query-engine/observability"
 import type { McpToolResult } from "../types"

@@ -83,11 +83,15 @@ export const displayedRows = (reads: ListReads): ReadonlyArray<DisplayRow> => {
 	})
 }
 
-/** A next page is there to load (or loading); a failed page stops the paging. */
+/** A next page is there to load (or loading); a failed page waits for Try again. */
 export const hasNextPage = (list: SessionsResult): boolean =>
 	AsyncResult.isSuccess(list) &&
 	(list.value.more._tag === "Available" || list.value.more._tag === "Loading") &&
 	pageRowsOf(list).length < MAX_RETAINED_SESSIONS
+
+/** The next page failed: Try again asks for it, never the sentinel. */
+export const isMoreFailed = (list: SessionsResult): boolean =>
+	AsyncResult.isSuccess(list) && list.value.more._tag === "Failed"
 
 const isLoadingMore = (list: SessionsResult) =>
 	AsyncResult.isSuccess(list) && list.value.more._tag === "Loading"
@@ -213,6 +217,7 @@ const ListArea = (h: H, model: ListModel, props: ListProps, reads: ListReads, no
 				context: { nowMs, timeZone: props.context.timeZone, detect: detectOf(reads) },
 				hasMore: hasNextPage(reads.list),
 				isLoadingMore: isLoadingMore(reads.list),
+				isMoreFailed: isMoreFailed(reads.list),
 				isCapped: rows.length >= MAX_RETAINED_SESSIONS,
 				window: model.listWindow,
 				endKey: listEndKey(reads.list),
@@ -221,6 +226,7 @@ const ListArea = (h: H, model: ListModel, props: ListProps, reads: ListReads, no
 				onRowClick: (url) => Msg.ClickedSessionRow({ url }),
 				onWindow: (window) => Msg.ChangedListWindow({ window }),
 				onReachEnd: Msg.ReachedListEnd(),
+				onRetryMore: Msg.ClickedRetryMore(),
 			})
 		},
 	})

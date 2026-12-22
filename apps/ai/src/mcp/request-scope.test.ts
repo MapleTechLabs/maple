@@ -5,7 +5,7 @@ import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "eff
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { MapleDbConnection, SandboxFetcher } from "@maple/backend-platform/bindings"
 import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import {
 	makePgConnectionScope,
@@ -82,7 +82,7 @@ const isolate = async () => {
 		}).pipe(
 			Effect.provide(
 				Layer.mergeAll(ApiKeysService.layer, DashboardPersistenceService.layer).pipe(
-					Layer.provide(Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provideMerge(testConfig)))),
+					Layer.provide(Layer.mergeAll(db.layer, EnvTestLive.pipe(Layer.provideMerge(testConfig)))),
 				),
 			),
 		),
@@ -93,7 +93,7 @@ const isolate = async () => {
 			MapleDbConnection,
 			Option.some({ connectionString: "postgres://unused.invalid/maple", attributes: {} }),
 		),
-		Env.layer.pipe(Layer.provideMerge(testConfig)),
+		EnvTestLive.pipe(Layer.provideMerge(testConfig)),
 		SandboxFetcher.none,
 	)
 	const routes = McpLive.pipe(

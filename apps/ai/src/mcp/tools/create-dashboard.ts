@@ -1,6 +1,6 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { CreateDashboardOutput } from "@maple/domain/mcp-outputs"
+import { CreateDashboardOutput } from "@maple/mcp-outputs"
 import { quoteWhereValue } from "@maple/domain/where-clause"
 import { CurrentMcpTenant } from "../tenant"
 import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"

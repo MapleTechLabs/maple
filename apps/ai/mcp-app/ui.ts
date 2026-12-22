@@ -1,4 +1,4 @@
-import type { McpToolOutputs } from "@maple/domain/mcp-outputs"
+import type { McpToolOutputs } from "@maple/mcp-outputs"
 
 export type Output<T extends keyof typeof McpToolOutputs> = (typeof McpToolOutputs)[T]["Type"]
 export type ReadTool = "inspect_trace" | "inspect_span" | "search_traces" | "inspect_chart_data"

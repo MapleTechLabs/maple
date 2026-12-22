@@ -97,6 +97,7 @@ export const settingsUpdate: Update = {
 				)
 	},
 	ClickedRetrySettings: ($) => $.run(RefreshPrReviewSettings.make({})),
+	ClickedRetryRepoConfig: ($) => $.run(RefreshPrReviewConfig.make({})),
 	ClickedRetryStatus: ($) => $.run(RefreshGithubStatus.make({})),
 	PickedModel: ($, { value }) => {
 		const { model, queries } = $
@@ -246,10 +247,18 @@ export const settingsUpdate: Update = {
 		)
 	},
 	SettledSaveRepoConfig: ($, { repositoryId, fullName, failure }) => {
-		// Per-row dialog: another repository's form only gets the success toast.
-		if ($.model.configuring !== repositoryId)
-			return failure === null ? $.run(toast("success", `Rules saved for ${fullName}`)) : $.model
 		const form = $.model.repoForm
+		// The dialog was closed or shows another repository: a failure has no form left to show it.
+		if ($.model.configuring !== repositoryId || (form === null && failure !== null))
+			return $.run(
+				failure === null
+					? toast("success", `Rules saved for ${fullName}`)
+					: toast(
+							"error",
+							`Couldn't save the rules for ${fullName}`,
+							messageOf(failure, "Open the repository's rules and save them again."),
+						),
+			)
 		const next = $.evolve({
 			repoForm:
 				form === null

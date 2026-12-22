@@ -49,7 +49,7 @@ The implementation candidate is to make this tier honor the existing `METRIC_NEE
 
 **Address resolution:** replacing only the child-side raw `traces` scan with `service_map_children` preserved all returned columns in the tested windows. The populated case returned four matching rows, but saved only 2% of bytes; the expensive parent scan remains. This is a lower-priority candidate. General correctness still needs checks for missing/old materializations and malformed empty span IDs, since the child MV excludes empty `ParentSpanId` values. Keep join multiplicity intact; an ANY join can discard distinct resolved targets.
 
-**Other frequent queries:** the three sampled raw-alert statements read approximately 19–29 KB and took 5–9 ms of server execution in the discovery run; two returned no rows. Their large call volume warrants inspection of identical SQL/windows and cache misses, but does not prove those requests are redundant. A 90-second evaluation cache already exists in [QueryEngineService](../packages/backend/src/services/warehouse/QueryEngineService.ts). The sampled error-issue scan read 41 KB from `error_fingerprints_minutely` and returned no rows. Empty scans also drive issue auto-resolution, so skipping them requires lifecycle analysis. These are triage observations from three-run replays, not validated optimizations.
+**Other frequent queries:** the three sampled raw-alert statements read approximately 19–29 KB and took 5–9 ms of server execution in the discovery run; two returned no rows. Their large call volume warrants inspection of identical SQL/windows and cache misses, but does not prove those requests are redundant. A 90-second evaluation cache already exists in [QueryEngineService](../packages/backend-core/src/services/warehouse/QueryEngineService.ts). The sampled error-issue scan read 41 KB from `error_fingerprints_minutely` and returned no rows. Empty scans also drive issue auto-resolution, so skipping them requires lifecycle analysis. These are triage observations from three-run replays, not validated optimizations.
 
 ## Benchmark tooling findings
 
@@ -64,12 +64,12 @@ These limitations are recorded rather than silently treated as successful CLI ru
 
 ## Evidence and reproduction
 
-All SQL containing tenant literals stays in the gitignored artifact directory. Principal files:
+All SQL containing tenant literals stays in the gitignored artifact directory, `apps/api/scripts/.bench/frequent-2026-09-05/`. Principal files:
 
-- [Frequency and total-duration ranking](../apps/api/scripts/.bench/frequent-2026-09-05/frequency-summary.json), backed by [context/fingerprint rows](../apps/api/scripts/.bench/frequent-2026-09-05/frequency-by-context.json).
-- [Interleaved suite](../apps/api/scripts/.bench/frequent-2026-09-05/interleaved-suite.json) and [full run](../apps/api/scripts/.bench/frequent-2026-09-05/interleaved.json).
-- [Read-byte comparison](../apps/api/scripts/.bench/frequent-2026-09-05/interleaved-read-comparison.json), [server-time comparison](../apps/api/scripts/.bench/frequent-2026-09-05/interleaved-server-comparison.json), and [wall-time comparison including regressions](../apps/api/scripts/.bench/frequent-2026-09-05/interleaved-wall-comparison.json).
-- [Gateway benchmark adapter](../apps/api/scripts/.bench/frequent-2026-09-05/gateway-bench.ts), [result projections](../apps/api/scripts/.bench/frequent-2026-09-05/interleaved-projections.json), and [15-case discovery replay](../apps/api/scripts/.bench/frequent-2026-09-05/discovery-run.json).
+- Frequency and total-duration ranking (`frequency-summary.json`), backed by context/fingerprint rows (`frequency-by-context.json`).
+- Interleaved suite (`interleaved-suite.json`) and full run (`interleaved.json`).
+- Read-byte comparison (`interleaved-read-comparison.json`), server-time comparison (`interleaved-server-comparison.json`), and wall-time comparison including regressions (`interleaved-wall-comparison.json`).
+- Gateway benchmark adapter (`gateway-bench.ts`), result projections (`interleaved-projections.json`), and 15-case discovery replay (`discovery-run.json`).
 
 Run from the repository root, using a fresh output name to preserve this evidence:
 

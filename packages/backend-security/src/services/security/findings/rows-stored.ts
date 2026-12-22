@@ -12,7 +12,7 @@ import type {
 	DeviceVulnerabilityFinding,
 	SecurityFindingStatus,
 } from "@maple/domain/http"
-import type { SecuritySeverity } from "@maple/domain/mcp-outputs"
+import type { SecuritySeverity } from "@maple/domain/security-findings"
 import { severityOfScore } from "../cvss"
 import {
 	type AreaGate,

@@ -45,7 +45,7 @@ import {
 	withoutKey,
 	withRange,
 } from "./list-edits"
-import { type ListReads, ListView } from "./ListView"
+import { isMoreFailed, type ListReads, ListView } from "./ListView"
 import {
 	CompleteSessionsReloadSpin,
 	DebounceSessionsRange,
@@ -253,6 +253,7 @@ export const ListPageNoDeps = ListDef.make({
 		PaintedTable: ($) => ($.model.hasPaintedTable ? $.model : $.evolve({ hasPaintedTable: true })),
 		ChangedListWindow: ($, { window }) => $.evolve({ listWindow: window }),
 		ReachedListEnd: ($) => (canLoadMore($.queries) ? $.loadMore("list") : $.model),
+		ClickedRetryMore: ($) => (isMoreFailed($.queries.list) ? $.loadMore("list") : $.model),
 		ClickedReload: ($) => {
 			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })

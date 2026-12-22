@@ -1,3 +1,5 @@
+import { AppRoute, hrefOf } from "../../route"
+import type { TimeSearch } from "../../kit/view-tabs"
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { SERVICE_RUNTIME_KINDS } from "@maple/domain/service-runtimes"
 import { buildSourceGraph, type SourceGraph } from "@maple/views/service-map/map/graph"
@@ -37,6 +39,36 @@ export const selectedEnvironment = (search: Search, facets: Option.Option<Readon
 
 export const deploymentEnvOf = (environment: string): string | undefined =>
 	environment === ALL_ENVIRONMENTS ? undefined : environment
+
+/** What the map shows: its links open the next page on the same range and environment. */
+type LinkScope = Readonly<{ window: TimeSearch; environment: string }>
+
+/** The map's reads take an empty environment as no filter, so its links do too. */
+const environmentsOf = (environment: string): ReadonlyArray<string> | undefined =>
+	environment === ALL_ENVIRONMENTS || environment === "" ? undefined : [environment]
+
+export const serviceHrefOf =
+	({ window, environment }: LinkScope) =>
+	(serviceName: string): string =>
+		hrefOf(
+			AppRoute.Service({
+				serviceName,
+				search: { ...window, environments: environmentsOf(environment) },
+			}),
+		)
+
+/** Span scope: most services never own a trace's root span. */
+export const tracesHrefOf = ({ window, environment }: LinkScope, serviceId: string): string =>
+	hrefOf(
+		AppRoute.Traces({
+			search: {
+				...window,
+				services: [serviceId],
+				deploymentEnvs: environmentsOf(environment),
+				rootOnly: false,
+			},
+		}),
+	)
 
 /** The URL's focus (`focusService`, `focusHops`, `focusMode`). */
 export const focusOf = (search: Search): Option.Option<Focus> =>

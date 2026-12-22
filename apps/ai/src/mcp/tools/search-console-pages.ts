@@ -1,6 +1,6 @@
 import { Number as Num, Effect, Order, Schema, Array as Arr, Option } from "effect"
 import { SearchConsoleLandingPagesRequest } from "@maple/domain/http"
-import { SearchConsolePagesOutput, SearchConsoleToolSort } from "@maple/domain/mcp-outputs"
+import { SearchConsolePagesOutput, SearchConsoleToolSort } from "@maple/mcp-outputs"
 import type { McpToolRegistrar } from "./types"
 import { formatNumber, formatPercent, truncate } from "../lib/format"
 import * as P from "../lib/params"

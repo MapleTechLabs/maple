@@ -65,7 +65,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues } from "@maple/db/tables"
 import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
@@ -457,7 +457,7 @@ const makeHarness = (
 	investigationStartMode: InvestigationStartMode = "success",
 ) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 
 	// Functional stubs for the groups under test — provided first so they win
 	// over the inert stubs in Phase1ResourceStubsLayer.

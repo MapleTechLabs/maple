@@ -32,6 +32,7 @@ import {
 import { insertDelegatedKey, revokeActiveKeys, revokeOAuthKeys } from "@maple/backend-core/org/api-key-rows"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { McpOAuthRateLimit } from "@maple/backend-platform/bindings"
 import { ingestKeyLookupHmacKey } from "@maple/backend-platform/Crypto"
@@ -322,10 +323,11 @@ export class McpOAuthService extends Context.Service<
 		const database = yield* Database
 		const dbExecute = makeDbExecute(database, "McpOAuthService", persistenceError)
 		const env = yield* Env
+		const lookupKey = yield* CredentialLookupKey
 		// Absent outside the api Worker (tests): the check then passes.
 		const rateLimit = yield* Effect.serviceOption(McpOAuthRateLimit)
 		const apiKeyHmacKey = yield* ingestKeyLookupHmacKey(
-			env,
+			lookupKey,
 			(message) => new McpOAuthPersistenceError({ message }),
 		)
 

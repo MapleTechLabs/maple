@@ -17,7 +17,7 @@ import {
 	type SecurityFindingPolicy,
 	SecurityFindingTrackingPersistenceError,
 } from "@maple/domain/http"
-import type { SecurityArea } from "@maple/domain/mcp-outputs"
+import type { SecurityArea } from "@maple/domain/security-findings"
 import type { ActorId, AlertDestinationId, OrgId, UserId } from "@maple/primitives"
 import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"

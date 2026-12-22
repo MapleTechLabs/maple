@@ -2,7 +2,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { OrgId, UserId } from "@maple/domain/http"
-import { McpToolOutputs, ReadSourceFileOutput } from "@maple/domain/mcp-outputs"
+import { McpToolOutputs, ReadSourceFileOutput } from "@maple/mcp-outputs"
 import { VcsSourceRepositoryNotFoundError, VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 import { Effect, Layer, Schema } from "effect"
 import { CurrentMcpTenant } from "../tenant"

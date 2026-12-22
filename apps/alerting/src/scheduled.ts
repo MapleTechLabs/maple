@@ -5,6 +5,7 @@
  */
 import { CostBudgetSourceLive } from "@maple/backend-cost/CostBudgetSource"
 import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
+import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
 import { AlertsService, type AlertSchedulerLane } from "@maple/backend-alerting/AlertsService"
 import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
 import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
@@ -26,6 +27,7 @@ import {
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import {
 	ApnsPrivateKey,
 	GithubAppClientSecret,
@@ -129,7 +131,13 @@ const baseLayer = (
 	clusterWake: Option.Option<AlertingClusterWakeApi> = Option.none(),
 ) => {
 	const dbConnection = layerMapleDbConnection(env)
-	const base = Layer.mergeAll(Env.layer, DatabasePgLive, EdgeCacheServiceLive, FetchHttpClient.layer).pipe(
+	const base = Layer.mergeAll(
+		Env.layer,
+		WarehouseConfig.layer,
+		DatabasePgLive,
+		EdgeCacheServiceLive,
+		FetchHttpClient.layer,
+	).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
 				dbConnection,
@@ -558,6 +566,11 @@ export const runAlertFlowWake = (
 		Effect.provide(layerAlertFlowWake(deps)),
 	)
 
+/** What a drain needs: destinations, chat and phones, without rule evaluation or the warehouse. */
+export const layerAlertDeliveryWake = AlertDeliveryService.layer.pipe(
+	Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+)
+
 export const runAlertDeliveryWake = (
 	deps: AlertingClusterEnvDeps,
 	orgId: OrgId,
@@ -565,12 +578,8 @@ export const runAlertDeliveryWake = (
 ) =>
 	runWake(
 		deps,
-		Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-			Layer.provide(
-				Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer, CostBudgetSourceLive),
-			),
-		),
-		AlertsService.use((alerts) => alerts.drainDestination(orgId, destinationId)),
+		layerAlertDeliveryWake,
+		AlertDeliveryService.use((delivery) => delivery.drainDestination(orgId, destinationId)),
 	)
 
 export const runAlertMemberDeliveryWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =>

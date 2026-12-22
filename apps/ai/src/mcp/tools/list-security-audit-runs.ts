@@ -1,5 +1,5 @@
 import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { ListSecurityAuditRunsOutput } from "@maple/domain/mcp-outputs"
+import { ListSecurityAuditRunsOutput } from "@maple/mcp-outputs"
 import { securityAuditSpendWindow } from "@maple/domain/security-audit"
 import { securityAuditLimits } from "@maple/backend-security/security-audit/limits"
 import { CurrentMcpTenant } from "../tenant"

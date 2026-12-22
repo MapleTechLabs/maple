@@ -26,6 +26,7 @@
         "@maple/db": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
+        "@maple/mcp-outputs": "workspace:*",
         "@types/bun": "^1.4.5",
         "@types/node": "catalog:tooling",
         "alchemy": "catalog:alchemy",
@@ -72,6 +73,7 @@
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
         "@maple/ingest-rules": "workspace:*",
+        "@maple/mcp-outputs": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/query-engine": "workspace:*",
         "@maple/query-engine-integrations": "workspace:*",
@@ -218,6 +220,7 @@
         "@maple/domain": "workspace:*",
         "@maple/eventing-core": "workspace:*",
         "@maple/local-server": "workspace:*",
+        "@maple/mcp-outputs": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/promql": "workspace:*",
         "@maple/query-engine": "workspace:*",
@@ -1443,6 +1446,19 @@
         "vitest": "catalog:",
       },
     },
+    "packages/mcp-outputs": {
+      "name": "@maple/mcp-outputs",
+      "dependencies": {
+        "@maple/domain": "workspace:*",
+        "@maple/primitives": "workspace:*",
+        "@maple/query-model": "workspace:*",
+        "effect": "catalog:effect",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:tooling",
+        "typescript": "catalog:tooling",
+      },
+    },
     "packages/otel-collector-maple-exporter": {
       "name": "otel-collector-maple-exporter",
       "version": "0.0.0",
@@ -2277,6 +2293,8 @@
     "@maple/local-ui": ["@maple/local-ui@workspace:apps/local-ui"],
 
     "@maple/lockfiles": ["@maple/lockfiles@workspace:lib/lockfiles"],
+
+    "@maple/mcp-outputs": ["@maple/mcp-outputs@workspace:packages/mcp-outputs"],
 
     "@maple/oracle": ["@maple/oracle@workspace:lib/oracle"],
 

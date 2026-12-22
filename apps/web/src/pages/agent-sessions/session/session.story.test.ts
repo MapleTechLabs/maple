@@ -1,8 +1,10 @@
 // The session page's reads, drain and URL steps, as the Foldkit `session.scene` test checked them.
+import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { AiSessionSpanCursor } from "@maple/domain/http"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
+import { RefreshAgentSessions } from "../Parts"
 import { failure } from "./states"
 import { SessionMessage as Msg } from "./messages"
 import { SessionPageNoDeps } from "./SessionPage"
@@ -63,6 +65,14 @@ it("agent session reads", () => {
 		s.send(Msg.LandedTotals())
 		s.expectNone()
 	}
+})
+
+it("a failed session reads again on Try again", () => {
+	const s = pend(Story.start(SessionPageNoDeps, storyProps()), "clock")
+	s.loadFailed("first", failure)
+	s.send(Msg.ClickedRetrySession())
+	expect(Arr.map(s.pending, (r) => r.command.name)).toContain(RefreshAgentSessions.key)
+	s.resolve(RefreshAgentSessions, Component.noop)
 })
 
 it("agent session URL steps", () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Schema } from "effect"
 import { ApiKeyId, OrgId } from "@maple/primitives"
 import { publicHttpErrorPolicy } from "../error-policy"
-import { AlertDeliveryError, AlertDeliveryRejectedError } from "../alerts"
+import { AlertDeliveryError, AlertDeliveryRejectedError, AlertValidationError } from "../alerts"
 import { ApiKeyNotFoundError, ApiKeyPersistenceError } from "../api-keys"
 import { OrganizationWrongRegionError } from "../current-tenant"
 import { IngestKeyEncryptionError } from "../ingest-keys"
@@ -80,6 +80,27 @@ describe("HttpTaggedError public body", () => {
 		const encoded = Schema.encodeSync(publicError(AlertDeliveryError))(error)
 
 		expect(encoded.error.details).toBeUndefined()
+	})
+
+	it("says why a validation failed, without repeating a reason or publishing the cause", () => {
+		const headline = new QueryEngineValidationError({
+			message: "Invalid raw SQL alert query",
+			details: [
+				"Raw SQL alert queries must return a column named value.",
+				"Raw SQL alert queries must return a column named value.",
+			],
+		})
+		const stated = new AlertValidationError({
+			message: "Invalid alert rule: name is required",
+			details: ["name is required"],
+			cause: new Error("postgres://secret"),
+		})
+
+		expect(Schema.encodeSync(publicError(QueryEngineValidationError))(headline).error.message).toBe(
+			"Invalid raw SQL alert query: Raw SQL alert queries must return a column named value.",
+		)
+		expect(stated.error.message).toBe("Invalid alert rule: name is required")
+		expect(JSON.stringify(stated.error)).not.toContain("secret")
 	})
 
 	it("redacts private internal messages", () => {

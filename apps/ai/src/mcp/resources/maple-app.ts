@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { McpServer } from "effect/ai"
-import type { McpToolOutputs } from "@maple/domain/mcp-outputs"
+import type { McpToolOutputs } from "@maple/mcp-outputs"
 import { appHtml } from "./maple-app.generated"
 
 export const appUri = "ui://maple/investigate-v1.html"

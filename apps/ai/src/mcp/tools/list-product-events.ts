@@ -1,5 +1,5 @@
 import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { ProductEventKind } from "@maple/domain/mcp-outputs"
+import { ProductEventKind } from "@maple/mcp-outputs"
 import { productEventNames } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"

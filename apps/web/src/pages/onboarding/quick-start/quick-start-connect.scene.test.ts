@@ -8,6 +8,7 @@ import { Tabs, TabsEvents } from "@maple/views/kit/Tabs"
 
 import type { SignalPresence } from "@maple/views/data/signal-presence"
 
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Record as Rec, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { QuickStartState } from "../model/quick-start-state"
@@ -18,6 +19,7 @@ import {
 	LoadConnectPresence,
 	LoadLiveFindings,
 	QuickStartMessage,
+	RefreshSetupKeys,
 	SaveQuickStartState,
 	SendSetupEmail,
 	SendTestTrace,
@@ -32,6 +34,26 @@ const atConnect: QuickStartState = {
 }
 
 const atTeamStep = atStep("team", { plan: true, stack: true, connect: true, live: true })
+
+it("an ingest key that failed to load reads again on Try again", () =>
+	expect(
+		scene(
+			entered(PROPS, atConnect, (s) =>
+				s
+					.loaded("keys", {
+						_tag: "Failed",
+						failure: toLoadFailure(new globalThis.Error("network")),
+					})
+					.expect(Locator.text("Couldn't read your ingest key"))
+					.toExist()
+					.click(HtmlLocator.role("button", { name: "Try again" }))
+					.resolve(RefreshSetupKeys, Component.noop)
+					.loaded("keys", KEYS)
+					.expect(Locator.text("Couldn't read your ingest key"))
+					.toBeAbsent(),
+			),
+		),
+	).resolves.toBeUndefined())
 
 describe("send test trace", () => {
 	it("sends one span with the org's key, then says where it will show up", () =>

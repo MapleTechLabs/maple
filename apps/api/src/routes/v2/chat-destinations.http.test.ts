@@ -16,7 +16,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { ChatWorkspacePublicId, MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -140,7 +140,7 @@ const makeHarness = (
 	beginInstall: ChatWorkspaceServiceApi["beginInstall"] = die,
 ) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

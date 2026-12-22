@@ -2,6 +2,8 @@
 import { SLO_BURN_TIERS, SLO_MIN_TIER_EVENTS, windowLabel } from "@maple/domain/slo"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import type { Html } from "effect/ui/html"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Input } from "@maple/views/kit/Input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"
 import { Label } from "@maple/views/kit/Label"
@@ -13,6 +15,7 @@ import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr, Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { ALERT_SEVERITY_LABEL } from "../model/shared/badges"
 import {
 	factorOf,
@@ -76,8 +79,23 @@ export const NameSection = (h: H, form: Form) =>
 	])
 
 /** The service from the ones traced in the last day; a saved one no longer traced stays listed. */
-export const ServiceSection = (h: H, form: Form, services: ReadonlyArray<string>) => {
+export const ServiceSection = (
+	h: H,
+	form: Form,
+	read: AsyncResult.AsyncResult<ReadonlyArray<string>, LoadFailure>,
+) => {
 	const current = form.serviceName
+	const services = AsyncResult.isSuccess(read) ? read.value : []
+	const failed = (failure: LoadFailure) => ({ placeholder: "Services didn't load", failure })
+	const { placeholder, failure } = AsyncResult.matchWithError(read, {
+		onInitial: () => ({ placeholder: "Loading services…", failure: null }),
+		onError: failed,
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onSuccess: () => ({
+			placeholder: services.length === 0 ? "No services traced in the last day" : "Pick a service",
+			failure: null,
+		}),
+	})
 	const names = current === "" || Arr.contains(services, current) ? services : [current, ...services]
 	return FormSection(h, { title: "Service", hint: "Its entry-point spans are counted" }, [
 		VStack(h, { gap: "1.5" }).children(
@@ -88,10 +106,17 @@ export const ServiceSection = (h: H, form: Form, services: ReadonlyArray<string>
 				id: fieldId("serviceName"),
 				value: current,
 				className: "w-full max-w-xs",
-				placeholder: names.length === 0 ? "No services traced in the last day" : "Pick a service",
+				placeholder,
 				entries: Arr.map(names, (name) => selectOption(name, name)),
 				onChange: (value) => Msg.ChangedText({ field: "serviceName", value }),
 			}),
+			failure !== null &&
+				ErrorState(h, {
+					failure,
+					title: "Couldn't load services",
+					variant: "inline",
+					onRetry: Msg.ClickedRetryServices(),
+				}),
 		),
 		TextInput(h, {
 			field: "environments",

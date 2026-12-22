@@ -202,7 +202,14 @@ export const normalizeArguments = (
 		for (const bound of WINDOW_BOUNDS) {
 			const value = args[bound]
 			const ms = typeof value === "string" ? relativeTimeMs(value, nowMs) : undefined
-			if (ms !== undefined) args[bound] = warehouseDateTime(ms)
+			if (typeof value !== "string" || ms === undefined) continue
+			const time = warehouseDateTime(ms)
+			args[bound] = time
+			// `6h` has no minus sign, so say which way it was read.
+			if (/^\s*\d/.test(value))
+				expanded.push(
+					`\`${bound}: ${stringifyJson(value)}\` was read as ${time} (UTC), back from now.`,
+				)
 		}
 	}
 	// After every alias, so an explicit start wins and the lookback ends at the resolved end_time.

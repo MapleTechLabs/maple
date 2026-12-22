@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Option } from "effect"
 import { CreateSourceRequest, OrgId, ScrapeTargetDeleteResponse, UserId } from "@maple/domain/http"
 import { AwsAccountId, GcpProjectId, SourceId } from "@maple/primitives"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { CloudflareOAuthService } from "@maple/backend-integrations/oauth/CloudflareOAuthService"
 import { SourcesService } from "@maple/backend-core/org/SourcesService"
@@ -50,7 +50,7 @@ const makeLayer = (testDb: TestDb, calls: string[], useRealTargets = false) => {
 			Effect.as(record(platform), { disconnected: true, ...outcome })
 	const integrations = Layer.mergeAll(
 		useRealTargets
-			? ScrapeTargetsService.layer.pipe(Layer.provide(Env.layer), Layer.provide(config))
+			? ScrapeTargetsService.layer.pipe(Layer.provide(EnvTestLive), Layer.provide(config))
 			: Layer.succeed(ScrapeTargetsService, {
 					list: die,
 					get: die,
@@ -175,7 +175,7 @@ const makeLayer = (testDb: TestDb, calls: string[], useRealTargets = false) => {
 			pollAllOrgs: die(),
 		}),
 	)
-	const sources = SourcesService.layer.pipe(Layer.provide(Env.layer), Layer.provide(config))
+	const sources = SourcesService.layer.pipe(Layer.provide(EnvTestLive), Layer.provide(config))
 	return Layer.effect(SourceRemovalService, SourceRemovalService.make).pipe(
 		Layer.provideMerge(sources),
 		Layer.provide(VcsRepository.layer),

@@ -5,7 +5,7 @@ import { ConfigProvider, Context, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { CliDeviceAuthService } from "@maple/backend-core/auth/CliDeviceAuthService"
 import { PreviewSignInService } from "@maple/backend-core/auth/PreviewSignInService"
@@ -55,7 +55,7 @@ const makeHarness = (extraConfig: Readonly<Record<string, string>> = {}) => {
 				}),
 			),
 		),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(configLive(extraConfig)),
 	)
 	const { handler, dispose } = HttpRouter.toWebHandler(

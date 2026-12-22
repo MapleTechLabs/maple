@@ -138,9 +138,9 @@ hangs off the `QuerySpec` arms from phase 1.
   (`makeTimeBucketQueryCachePolicy` for the timeseries, as logs does).
 - `packages/query-engine/src/runtime/query-engine.ts`: three new branches beside the logs ones
   (`source === "product_events" && kind === …`). `resolveAttributeScope` learns `product_events → "event"`.
-- `packages/backend/src/services/warehouse/QueryEngineService.ts`: `migratedDefinitionFor` routes
+- `packages/backend-core/src/services/warehouse/QueryEngineService.ts`: `migratedDefinitionFor` routes
   the timeseries arm to the definition so it gets the bucket cache, like logs.
-- Missing-table handling: `isMissingProductEvents` (`packages/backend/src/services/warehouse/missing-table.ts`)
+- Missing-table handling: `isMissingProductEvents` (`packages/backend-core/src/services/warehouse/missing-table.ts`)
   already exists; the new branches surface it as the same structured error the funnel route does,
   so a BYO cluster below schema 21 gets the "apply schema" message rather than a 500.
 
@@ -166,7 +166,7 @@ hangs off the `QuerySpec` arms from phase 1.
     - `buildTimeseriesQuerySpec` gains the `product_events` branch; `buildBreakdownQuerySpec` and
       `buildListQuerySpec` fall out.
     - `resetQueryForDataSource` handles it (nothing metric-specific to carry).
-- `packages/backend/src/dashboard-templates/helpers.ts`: accept the new source in `makeQuerySpec`.
+- `packages/dashboard-templates/src/helpers.ts`: accept the new source in `makeQuerySpec`.
 - Tests in `model.test.ts`: clause parsing table, group-by resolution, aggregation guard.
 
 ### Phase 3: the builder UI
@@ -202,7 +202,7 @@ hangs off the `QuerySpec` arms from phase 1.
 
 ### Phase 4: alerts
 
-- `packages/backend/src/services/alerts/AlertRuleModel.ts`: `sampleCountStrategy` gains
+- `packages/backend-alerting/src/services/alerts/AlertRuleModel.ts`: `sampleCountStrategy` gains
   `"product_event_count"`; the evaluator (`makeQueryEngineEvaluate` /
   `makeQueryEngineEvaluateSeries` in `runtime/query-engine.ts`) gets a `product_events` branch
   reading `count` as `sampleCount` like logs, and the "supports traces, logs, and metrics" guard is
@@ -221,7 +221,7 @@ hangs off the `QuerySpec` arms from phase 1.
 - `describe-dashboard-schema.ts` is generated from `AGGREGATIONS_BY_SOURCE` / `GROUP_BY_TOKENS`,
   so it updates itself; verify with its test.
 - `explore_attributes`: `source: "product_events"` backed by the phase-1 attribute-keys query.
-- `mcp-structured-types.ts`: `source` union on the `query_data` structured output.
+- `packages/mcp-outputs/src/structured-types.ts`: `source` union on the `query_data` structured output.
 - `inspect-widget.ts` and `add-dashboard-widget.ts`: nothing structural; update the
   `data_source_json` description string.
 - v2 public API: `packages/domain/src/http/v2/telemetry-signals.ts` already lists the signal.

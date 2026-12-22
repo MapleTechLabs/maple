@@ -18,7 +18,7 @@ import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
 
 import { ApiV2RateLimiter, type RateLimiterApi } from "@maple/backend-core/auth/ApiV2RateLimiter"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -118,7 +118,7 @@ const makeHarness = (options?: {
 }) => {
 	const testDb = freshDb()
 	const audit = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseStub)
 	const scrapeTargetsLive = ScrapeTargetsService.layer
 	const scrapeTargetRuntimeLive = Layer.effect(

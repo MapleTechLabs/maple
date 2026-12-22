@@ -4,7 +4,7 @@ import { V2Slo, V2UptimeMonitor } from "@maple/domain/http/v2"
 import { AlertDestinationRowSchema } from "@maple/web-data/collections/alerts"
 import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
-import { LoadFailure } from "@maple/views/data/load-failure"
+import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { readRecentServiceNames } from "../pages/alerts/model/shared/services"
 import { retrieveSlo } from "../pages/alerts/model/shared/slo-commands"
 import { BillingCustomerCache } from "../data/billing-customer"
@@ -64,15 +64,18 @@ export class RetrieveSlo extends Query.Service<RetrieveSlo>()("maple/RetrieveSlo
 	static readonly layer = this.toLayer(({ sloId }) => retrieveSlo(sloId))
 }
 
-/** The services traced in the last day; empty when the read fails, so a picker still opens. */
+/** Every read of the recently traced services; a retry invalidates it. */
+export const RecentServiceNamesTag = Query.Tag("recentServiceNames")
+
+/** The services traced in the last day. */
 export class RecentServiceNames extends Query.Service<RecentServiceNames>()("maple/RecentServiceNames", {
 	args: { orgId: Schema.String },
 	success: Schema.Array(Schema.String),
+	error: LoadFailure,
 	staleTime: "5 minutes",
+	tags: [RecentServiceNamesTag],
 }) {
-	static readonly layer = this.toLayer(() =>
-		readRecentServiceNames.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])),
-	)
+	static readonly layer = this.toLayer(() => Effect.mapError(readRecentServiceNames, toLoadFailure))
 }
 
 /** Every query of uptime monitors; a monitor write invalidates it. */

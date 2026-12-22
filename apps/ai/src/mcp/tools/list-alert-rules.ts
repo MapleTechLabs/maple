@@ -12,7 +12,7 @@ import {
 } from "../lib/alert-rules"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import type { ListAlertRulesOutput } from "@maple/domain/mcp-outputs"
+import type { ListAlertRulesOutput } from "@maple/mcp-outputs"
 
 const listNotices = (output: typeof ListAlertRulesOutput.Type) => {
 	const notices = [

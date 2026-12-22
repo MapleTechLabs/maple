@@ -58,6 +58,54 @@ pub fn operational_cardinality_view(_instrument: &Instrument) -> Option<Stream> 
         .ok()
 }
 
+/// Bounds for every `_seconds` histogram, from a 0.1 ms fsync to the 300 s max queue age.
+/// The SDK's defaults are sized for milliseconds: in seconds they put nearly everything
+/// in one bucket, so quantiles read the same whatever the latency.
+const SECONDS_BOUNDS: [f64; 19] = [
+    0.0001, 0.000_25, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5,
+    5.0, 10.0, 30.0, 60.0, 300.0,
+];
+
+/// Bounds for every byte-size histogram, 256 B to 64 MiB in steps of four.
+const BYTES_BOUNDS: [f64; 10] = [
+    256.0,
+    1_024.0,
+    4_096.0,
+    16_384.0,
+    65_536.0,
+    262_144.0,
+    1_048_576.0,
+    4_194_304.0,
+    16_777_216.0,
+    67_108_864.0,
+];
+
+fn seconds_histogram(
+    meter: &Meter,
+    name: &'static str,
+    description: &'static str,
+) -> Histogram<f64> {
+    meter
+        .f64_histogram(name)
+        .with_unit("s")
+        .with_description(description)
+        .with_boundaries(SECONDS_BOUNDS.to_vec())
+        .build()
+}
+
+fn bytes_histogram(
+    meter: &Meter,
+    name: &'static str,
+    description: &'static str,
+) -> Histogram<u64> {
+    meter
+        .u64_histogram(name)
+        .with_unit("By")
+        .with_description(description)
+        .with_boundaries(BYTES_BOUNDS.to_vec())
+        .build()
+}
+
 static ORG_METER: LazyLock<Meter> = LazyLock::new(|| {
     ORG_METER_PROVIDER.get().map_or_else(
         || global::meter(ORG_OPERATIONAL_METER_NAME),
@@ -326,6 +374,13 @@ static WAL_FRAMES_RECOVERED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
         .build()
 });
 
+static WAL_REPLAY_READ_FAILURES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
+    METER
+        .u64_counter("ingest_wal_replay_read_failures_total")
+        .with_description("Failed reads of a WAL segment during replay; its lane stays closed")
+        .build()
+});
+
 static WAL_RECLAIMED_BYTES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("ingest_wal_reclaimed_bytes_total")
@@ -487,54 +542,54 @@ static AUTUMN_PENDING_GB: LazyLock<Gauge<f64>> = LazyLock::new(|| {
 });
 
 static REQUEST_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_request_duration_seconds")
-        .with_unit("s")
-        .with_description("Ingest request handling latency")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_request_duration_seconds",
+        "Ingest request handling latency",
+    )
 });
 
 static KEY_RESOLUTION_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_key_resolution_duration_seconds")
-        .with_unit("s")
-        .with_description("Ingest key resolution latency")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_key_resolution_duration_seconds",
+        "Ingest key resolution latency",
+    )
 });
 
 static REQUEST_BODY_BYTES: LazyLock<Histogram<u64>> = LazyLock::new(|| {
-    METER
-        .u64_histogram("ingest_request_body_bytes")
-        .with_unit("By")
-        .with_description("Raw (possibly compressed) request body size")
-        .build()
+    bytes_histogram(
+        &METER,
+        "ingest_request_body_bytes",
+        "Raw (possibly compressed) request body size",
+    )
 });
 
 static DECODED_BODY_BYTES: LazyLock<Histogram<u64>> = LazyLock::new(|| {
-    METER
-        .u64_histogram("ingest_decoded_body_bytes")
-        .with_unit("By")
-        .with_description("Decompressed request payload size")
-        .build()
+    bytes_histogram(
+        &METER,
+        "ingest_decoded_body_bytes",
+        "Decompressed request payload size",
+    )
 });
 
 static WAL_COMMIT_BYTES: LazyLock<Histogram<u64>> = LazyLock::new(|| {
-    METER
-        .u64_histogram("ingest_wal_commit_bytes")
-        .with_unit("By")
-        .with_description("Bytes committed per WAL append")
-        .build()
+    bytes_histogram(
+        &METER,
+        "ingest_wal_commit_bytes",
+        "Bytes committed per WAL append",
+    )
 });
 
 /// How long frames actually waited in their lane before export. The companion
 /// to `ingest_queue_age_shed_total`: this shows the backlog building, that one
 /// shows it being cut.
 static QUEUE_AGE_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_queue_age_seconds")
-        .with_unit("s")
-        .with_description("Age of a frame when its export batch was assembled")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_queue_age_seconds",
+        "Age of a frame when its export batch was assembled",
+    )
 });
 
 /// Split three ways on purpose. A WAL append is `lock -> write -> fsync`, and
@@ -544,21 +599,21 @@ static QUEUE_AGE_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
 /// ceiling (more lanes just redistribute the same IO). Without this split the
 /// only way to tell them apart was to read the source.
 static WAL_APPEND_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_wal_append_duration_seconds")
-        .with_unit("s")
-        .with_description("Total WAL append latency: lock wait, write and the covering sync")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_wal_append_duration_seconds",
+        "Total WAL append latency: lock wait, write and the covering sync",
+    )
 });
 
 /// From an append's write to the sync that covers it: the in-flight sync it
 /// queued behind, plus its own batch's sync.
 static WAL_SYNC_WAIT_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_wal_sync_wait_duration_seconds")
-        .with_unit("s")
-        .with_description("Time a written WAL frame waited for the sync that made it durable")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_wal_sync_wait_duration_seconds",
+        "Time a written WAL frame waited for the sync that made it durable",
+    )
 });
 
 /// Frames one group-commit sync made durable. Its count is the fsync count.
@@ -571,75 +626,75 @@ static WAL_SYNC_BATCH_FRAMES: LazyLock<Histogram<u64>> = LazyLock::new(|| {
 });
 
 static WAL_LOCK_WAIT_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_wal_lock_wait_duration_seconds")
-        .with_unit("s")
-        .with_description("Time spent waiting for a WAL lane's append mutex")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_wal_lock_wait_duration_seconds",
+        "Time spent waiting for a WAL lane's append mutex",
+    )
 });
 
 static WAL_FSYNC_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_wal_fsync_duration_seconds")
-        .with_unit("s")
-        .with_description("Time spent in one sync_data on a WAL segment, once per batch")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_wal_fsync_duration_seconds",
+        "Time spent in one sync_data on a WAL segment, once per batch",
+    )
 });
 
 static EXPORT_BATCH_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_export_batch_duration_seconds")
-        .with_unit("s")
-        .with_description("WAL export batch processing latency")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_export_batch_duration_seconds",
+        "WAL export batch processing latency",
+    )
 });
 
 static WAL_EXPORTED_BYTES: LazyLock<Histogram<u64>> = LazyLock::new(|| {
-    METER
-        .u64_histogram("ingest_wal_exported_bytes")
-        .with_unit("By")
-        .with_description("Bytes drained from the WAL per export batch")
-        .build()
+    bytes_histogram(
+        &METER,
+        "ingest_wal_exported_bytes",
+        "Bytes drained from the WAL per export batch",
+    )
 });
 
 static FORWARD_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_forward_duration_seconds")
-        .with_unit("s")
-        .with_description("Downstream collector forward latency")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_forward_duration_seconds",
+        "Downstream collector forward latency",
+    )
 });
 
 static NATIVE_ACCEPT_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_native_accept_duration_seconds")
-        .with_unit("s")
-        .with_description("Native warehouse pipeline accept latency")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_native_accept_duration_seconds",
+        "Native warehouse pipeline accept latency",
+    )
 });
 
 static TINYBIRD_EXPORT_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_tinybird_export_duration_seconds")
-        .with_unit("s")
-        .with_description("Tinybird export request latency")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_tinybird_export_duration_seconds",
+        "Tinybird export request latency",
+    )
 });
 
 static CLICKHOUSE_EXPORT_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("ingest_clickhouse_export_duration_seconds")
-        .with_unit("s")
-        .with_description("Self-managed ClickHouse export request latency")
-        .build()
+    seconds_histogram(
+        &METER,
+        "ingest_clickhouse_export_duration_seconds",
+        "Self-managed ClickHouse export request latency",
+    )
 });
 
 static AUTUMN_FLUSH_DURATION_SECONDS: LazyLock<Histogram<f64>> = LazyLock::new(|| {
-    METER
-        .f64_histogram("autumn_track_flush_duration_seconds")
-        .with_unit("s")
-        .with_description("Autumn usage-tracking flush cycle latency")
-        .build()
+    seconds_histogram(
+        &METER,
+        "autumn_track_flush_duration_seconds",
+        "Autumn usage-tracking flush cycle latency",
+    )
 });
 
 /// A request entered the gateway; pair with [`request_finished`].
@@ -1090,6 +1145,18 @@ pub fn wal_frames_recovered(frames: u64) {
     WAL_FRAMES_RECOVERED_TOTAL.add(frames, &[]);
 }
 
+/// One failed read of a segment the background replay is retrying. Its lane refuses
+/// requests until a read succeeds, so a steady rate means a host with a bad disk.
+pub fn wal_replay_read_failed(shard: usize, destination: &str) {
+    WAL_REPLAY_READ_FAILURES_TOTAL.add(
+        1,
+        &[
+            KeyValue::new("shard", shard.to_string()),
+            KeyValue::new("destination", destination.to_owned()),
+        ],
+    );
+}
+
 /// Bytes freed by deleting segments the export cursor has moved past.
 pub fn wal_segments_reclaimed(shard: usize, destination: &str, reclaimed_bytes: u64) {
     WAL_RECLAIMED_BYTES_TOTAL.add(
@@ -1326,7 +1393,7 @@ pub fn autumn_pending_gb(value: f64) {
 mod tests {
     use super::*;
     use opentelemetry_sdk::error::OTelSdkResult;
-    use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
+    use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics, ScopeMetrics};
     use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
     use opentelemetry_sdk::metrics::periodic_reader_with_async_runtime::PeriodicReader;
     use opentelemetry_sdk::metrics::Temporality;
@@ -1525,6 +1592,84 @@ mod tests {
             capped.len() <= OPERATIONAL_CARDINALITY_LIMIT + 1,
             "per-org gauge series count must stay bounded"
         );
+        drop(provider.shutdown());
+    }
+
+    /// Collects each histogram's bounds and bucket counts by metric name.
+    #[derive(Clone, Default)]
+    struct BucketExporter(Arc<Mutex<HashMap<String, (Vec<f64>, Vec<u64>)>>>);
+
+    impl PushMetricExporter for BucketExporter {
+        async fn export(&self, metrics: &ResourceMetrics) -> OTelSdkResult {
+            let mut seen = self.0.lock().unwrap();
+            for metric in metrics.scope_metrics().flat_map(ScopeMetrics::metrics) {
+                let buckets = match metric.data() {
+                    AggregatedMetrics::F64(MetricData::Histogram(histogram)) => histogram
+                        .data_points()
+                        .next()
+                        .map(|point| (point.bounds().collect(), point.bucket_counts().collect())),
+                    AggregatedMetrics::U64(MetricData::Histogram(histogram)) => histogram
+                        .data_points()
+                        .next()
+                        .map(|point| (point.bounds().collect(), point.bucket_counts().collect())),
+                    _ => None,
+                };
+                if let Some(buckets) = buckets {
+                    seen.insert(metric.name().to_owned(), buckets);
+                }
+            }
+            Ok(())
+        }
+
+        fn force_flush(&self) -> OTelSdkResult {
+            Ok(())
+        }
+
+        fn shutdown_with_timeout(&self, _timeout: Duration) -> OTelSdkResult {
+            Ok(())
+        }
+
+        fn temporality(&self) -> Temporality {
+            Temporality::Cumulative
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn histogram_bounds_survive_the_view_and_separate_real_values() {
+        let exporter = BucketExporter::default();
+        let reader = PeriodicReader::builder(exporter.clone(), OtelTokio)
+            .with_interval(Duration::from_hours(1))
+            .build();
+        // The view production registers: it must not reset the bounds to the defaults.
+        let provider = SdkMeterProvider::builder()
+            .with_reader(reader)
+            .with_view(operational_cardinality_view)
+            .build();
+        let meter = provider.meter("maple-ingest-test");
+        let seconds = seconds_histogram(&meter, "latency_seconds", "latency");
+        // A fast fsync, a slow one, a Tinybird export and a slow request.
+        for value in [0.0002, 0.002, 0.11, 4.0] {
+            seconds.record(value, &[]);
+        }
+        let bytes = bytes_histogram(&meter, "size_bytes", "size");
+        for value in [700, 144_000, 4_000_000] {
+            bytes.record(value, &[]);
+        }
+        provider.force_flush().expect("force_flush");
+
+        let seen = exporter.0.lock().unwrap().clone();
+        for (name, bounds, values) in [
+            ("latency_seconds", SECONDS_BOUNDS.as_slice(), 4),
+            ("size_bytes", BYTES_BOUNDS.as_slice(), 3),
+        ] {
+            let (exported, counts) = &seen[name];
+            assert_eq!(exported, bounds, "{name}");
+            assert_eq!(
+                counts.iter().filter(|count| **count == 1).count(),
+                values,
+                "{name}: every value gets its own bucket, got {counts:?}"
+            );
+        }
         drop(provider.shutdown());
     }
 }

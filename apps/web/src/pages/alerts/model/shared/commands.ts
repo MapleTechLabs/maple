@@ -11,7 +11,7 @@ import { Number as Num, Effect, Array as Arr, Ref, Option } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
-const DELIVERY_PAGE_SIZE = 100
+export const DELIVERY_PAGE_SIZE = 100
 
 /** Pages one incident's deliveries are read over: 2,000 notifications, far past a long incident. */
 export const MAX_INCIDENT_DELIVERY_PAGES = 20

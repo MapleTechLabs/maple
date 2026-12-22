@@ -19,6 +19,7 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { resolveWindow, type TimeWindow } from "../../../data/time-range"
 import { isProtectedDefault, previewIdentityKey } from "./derive"
 import { baseForm, decodeChartParam } from "./form"
+import { diffRuleForms } from "@maple/web-data/alerts/preview-insights"
 import { fromFormState, type RuleForm } from "./form"
 import * as F from "./form-steps"
 import type { SignalKind } from "./form"
@@ -184,6 +185,11 @@ export const applyDefaultDestination = (model: Model, inputs: EditorInputs): Mod
 		isDefaultDestinationApplied: true,
 		autoDestinationId: isApplied ? fallback : null,
 		form: isApplied ? { ...form, destinationIds: [fallback] } : form,
+		// Part of the form as it opened: removing it is an edit, and picking it again is none.
+		mountedForm:
+			isApplied && model.mountedForm !== null
+				? { ...model.mountedForm, destinationIds: [fallback] }
+				: model.mountedForm,
 	}
 }
 
@@ -310,3 +316,14 @@ export const isEvaluationChanged = (model: Pick<Model, "savedForm" | "form">): b
 	model.savedForm !== null &&
 	model.form !== null &&
 	previewIdentityKey(model.savedForm) !== previewIdentityKey(model.form)
+
+/** Leaving would lose edits. A save keeps this down until the page is gone. */
+export const isHoldingEdits = (model: Model): boolean => {
+	const untouched = model.savedForm ?? model.mountedForm
+	return (
+		!model.isSaving &&
+		untouched !== null &&
+		model.form !== null &&
+		diffRuleForms(untouched, model.form).length > 0
+	)
+}

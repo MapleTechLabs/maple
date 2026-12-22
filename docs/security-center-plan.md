@@ -6,7 +6,7 @@ Status, 2026-10-23: phases 0 to 2 are in a PR stack (`feat/security-audit-*`), i
   assembled from its blocks, and the engine (the skill's parent as code).
 - `apps/ai`: agents, read-only source tools, `bun run --cwd apps/ai security:local <repo-dir>`
   (phase 0), and `SecurityAuditWorkflow` (one durable step per agent).
-- `packages/backend` + `packages/db`: the org-scoped store and its tables.
+- `packages/backend-security` + `packages/db`: the org-scoped store and its tables.
 - No target code executes yet: execution-bound leads stay `needs_validation` until sandbox v2.
 
 First measured run (quick, scoped to `apps/sandbox/src`, budget 10): 8 invocations, about 3.7M

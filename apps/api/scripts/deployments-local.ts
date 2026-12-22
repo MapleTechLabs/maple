@@ -20,7 +20,6 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend-platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
@@ -28,6 +27,7 @@ import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/Organiz
 import { DeploymentsService } from "@maple/backend-observability/deployments/DeploymentsService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { openLocalPglite } from "@maple/backend-testing/local-pglite"
+import { ConfigLive } from "../src/runtime/config"
 import { HttpV2DeploymentsLive } from "../src/routes/v2/deployments.http"
 import { V2TransportErrorBoundaryLive } from "../src/routes/v2/error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, Phase1ResourceStubsLayer } from "../src/routes/v2/v2-test-support"
@@ -64,7 +64,7 @@ const servicesLive = Layer.mergeAll(
 	ApiKeysService.layer,
 	AuthService.layer,
 	DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.allEnabled)),
-).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(config)), databaseLayer)))
+).pipe(Layer.provideMerge(Layer.mergeAll(ConfigLive.pipe(Layer.provide(config)), databaseLayer)))
 const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.deployments)).pipe(
 	Layer.provide(HttpV2DeploymentsLive),
 	Layer.provide(V2TransportErrorBoundaryLive),

@@ -14,7 +14,7 @@ import {
 import { IngestKeyEncryptionError, IngestKeyPersistenceError, OrgId, UserId } from "@maple/domain/http"
 import { hashIngestKey } from "@maple/backend-platform/credential-tokens"
 import { Database, DatabaseError } from "@maple/backend-platform/DatabaseLive"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import type { OrgIngestKeyRow } from "@maple/db/tables"
 import { makeExpiringStore } from "@maple/backend-platform/expiring-store"
 import { OrgIngestKeysService } from "./OrgIngestKeysService"
@@ -71,7 +71,7 @@ const makeConfig = (encryptionKey?: string) =>
 const makeLayer = (testDb: TestDb, encryptionKey = Buffer.alloc(32, 7).toString("base64")) =>
 	OrgIngestKeysService.layer.pipe(
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig(encryptionKey)),
 	)
 
@@ -292,7 +292,7 @@ describe("OrgIngestKeysService", () => {
 			const testDb = freshDb()
 			const layer = OrgIngestKeysService.layer.pipe(
 				Layer.provide(testDb.layer),
-				Layer.provide(Env.layer),
+				Layer.provide(EnvTestLive),
 				Layer.provide(makeConfig()),
 			)
 
@@ -314,7 +314,7 @@ describe("OrgIngestKeysService", () => {
 		Effect.gen(function* () {
 			const layer = OrgIngestKeysService.layer.pipe(
 				Layer.provide(failingDatabaseLayer),
-				Layer.provide(Env.layer),
+				Layer.provide(EnvTestLive),
 				Layer.provide(makeConfig(Buffer.alloc(32, 3).toString("base64"))),
 			)
 

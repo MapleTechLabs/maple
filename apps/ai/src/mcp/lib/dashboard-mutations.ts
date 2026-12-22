@@ -30,7 +30,7 @@ import {
 	widgetTypeByVisualization,
 	withWidgets,
 } from "@maple/domain/http"
-import type { DashboardRow } from "@maple/domain/mcp-outputs"
+import type { DashboardRow } from "@maple/mcp-outputs"
 import * as Policy from "@maple/domain/policy"
 import { addsRawSql, WIDGET_DATA_SOURCE_KINDS, type WidgetDataSources } from "@maple/widgets/dashboard"
 import { CurrentMcpTenant } from "../tenant"

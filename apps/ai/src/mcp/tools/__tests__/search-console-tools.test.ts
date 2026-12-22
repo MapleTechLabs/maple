@@ -5,7 +5,7 @@ import {
 	RunSqlOutput,
 	SearchConsolePagesOutput,
 	SearchConsoleQueriesOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { executeSql } from "@maple/backend-testing/test-pglite"
 
 import type { McpToolResult } from "../types"

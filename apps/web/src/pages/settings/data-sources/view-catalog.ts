@@ -1,6 +1,6 @@
 import type { V2CatalogEntry, V2DataSource, V2DataSourceCatalog } from "@maple/domain/http/v2"
 import { Array as Arr } from "effect"
-import { formatNumber } from "@maple/ui/lib/format"
+import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { SectionNote, SettingsSection } from "../../../kit/SettingsSection"
 import { failureOf } from "../../../queries/result"
 import { catalogOf, type DsCtx, isSavingEntry, DataSourcesTabMessage as Msg } from "./model"
@@ -62,7 +62,7 @@ const entryRow = (h: H, ctx: DsCtx, entry: V2CatalogEntry, inputs: Inputs) => {
 					Badge(h, { variant: "meta", size: "sm" }).children(entry.kind),
 				),
 				Typography(h, { size: "xs", tone: "muted" }).children(
-					`${entry.fields.length} fields`,
+					countLabel(entry.fields.length, "field"),
 					entry.row_estimate === null ? [] : [` · ~${formatNumber(entry.row_estimate)} rows`],
 					entry.time_field === null ? [] : [` · time field ${entry.time_field}`],
 				),

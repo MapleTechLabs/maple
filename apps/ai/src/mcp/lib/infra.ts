@@ -7,7 +7,7 @@ import type { OrgId } from "@maple/domain"
 import { isMissingInfraMetricsHourly } from "@maple/backend-core/warehouse/missing-table"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
-import type { InfraEntityRow, InfraKindSection, InfraSeriesStats } from "@maple/domain/mcp-outputs"
+import type { InfraEntityRow, InfraKindSection, InfraSeriesStats } from "@maple/mcp-outputs"
 import type { CollectorKind } from "./infra-params"
 
 export type WorkloadKind = "deployment" | "statefulset" | "daemonset" | "job"

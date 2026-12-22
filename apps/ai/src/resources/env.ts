@@ -4,7 +4,16 @@
  * largely api's set.
  */
 import type { MapleDomains, MapleRegion, MapleStage } from "@maple/infra/cloudflare"
-import { mapleServerEnv, merge, optionalPlain, searchConsoleOAuthEnv } from "@maple/infra/env"
+import {
+	coreServerEnv,
+	credentialLookupEnv,
+	githubAppSourceEnv,
+	merge,
+	optionalPlain,
+	searchConsoleOAuthEnv,
+	sessionEnv,
+	warehouseEnv,
+} from "@maple/infra/env"
 import * as Secrets from "@maple/infra/secrets"
 
 export const aiConfiguredEnv = (input: {
@@ -15,10 +24,14 @@ export const aiConfiguredEnv = (input: {
 	readonly sandbox: boolean
 }) =>
 	merge(
-		// Also the GitHub App reader the source and sandbox tools resolve repositories through, and
-		// the Search Console client its tools need to report a connectable org.
-		mapleServerEnv(input.stage, input.region, input.domains),
+		coreServerEnv(input.stage, input.region, input.domains),
+		sessionEnv,
+		warehouseEnv,
+		credentialLookupEnv,
+		// The source and sandbox tools resolve repositories through it.
+		githubAppSourceEnv,
 		Secrets.InternalServiceToken.optional,
+		// Its tools report whether an org can connect it.
 		searchConsoleOAuthEnv,
 		// `MAPLE_LLM_PROVIDER` picks OpenRouter (default) or Workers AI (`@/platform/Llm`).
 		optionalPlain("MAPLE_LLM_PROVIDER"),

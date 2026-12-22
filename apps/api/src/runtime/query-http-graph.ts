@@ -6,7 +6,7 @@ import { Layer } from "effect"
 import { HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { API_CORS_OPTIONS } from "@maple/backend-platform/http/api-cors"
-import { Env } from "@maple/backend-platform/Env"
+import { ConfigLive } from "./config"
 import { HttpQueryEngineLive } from "@/routes/internal/query-engine.http"
 import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
 import { NotFoundRouter } from "@/routes/discovery.http"
@@ -50,5 +50,5 @@ export const QueryRoutes = Layer.mergeAll(
 			RuntimeAdvisoryCatalog.layer,
 		),
 	),
-	Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive)),
+	Layer.provide(Layer.mergeAll(ConfigLive, EdgeCacheServiceLive)),
 )

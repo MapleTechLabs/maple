@@ -113,7 +113,7 @@ with compare-and-set on its position so each step is sent at most once
 - HTTP: `/api/alert-flows` CRUD, `/:id/backtest`, `/:id/runs`, `/runs/:runId`, `/runs/:runId/cancel`.
   `requires(alerts:write)` for writes, `alerts:read` for reads. v2: `alert_flows` resource.
 - MCP: `alert_flows_list`, `alert_flow_run_get` (read), `alert_flow_upsert` (write, permission
-  `alerts:write`), outputs in `packages/domain/src/mcp-outputs/`.
+  `alerts:write`), outputs in `packages/mcp-outputs/src/`.
 - Electric: sync `alert_flow_runs` for live run views (like incidents).
 
 ## UI
@@ -274,7 +274,7 @@ one incident. Ack, resolve and escalation work on it as on any incident.
   durable timers and external signals (`TriggerEnded`, `IncidentAcknowledged`, `IncidentResolved`,
   `Workflow/InterruptSignal`, per-node investigation completions) live in `alert_flow_deferreds`,
   and multi-input non-correlate nodes use AND-join semantics across upstream branches.
-- **Acts.** [`flowAct`](../packages/backend/src/services/alerts/alert-flow-actions.ts) opens one incident per run (`flow_id`, `flow_run_id`, named
+- **Acts.** [`flowAct`](../packages/backend-alerting/src/services/alerts/alert-flow-actions.ts) opens one incident per run (`flow_id`, `flow_run_id`, named
   after the flow), queues deliveries, starts the chain or opens a status page incident on the
   named component. It locks the run row on the claim's attempt and commits `alert_flow_runs`
   (`incident_id`, `acted`), `alert_flow_run_steps`, and `alert_flow_activities` in the same

@@ -94,9 +94,51 @@ it("metric page steps", async () => {
 					MetricDetailMessage.CommittedStepInput(),
 				)
 				assert.deepStrictEqual(navigated(s), {
-					url: `/metrics/${DETAIL_NAME}?step=%22300%22`,
+					url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22&step=%22300%22`,
 					isReplace: true,
 				})
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a range picked before the where debounce fires keeps the typed filter
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* page({})
+				s.send(MetricDetailMessage.RequestedWhere({ expression: 'http.route = "/a"' })).keepPending(
+					DebounceMetricWhere,
+				)
+				s.send(
+					MetricDetailMessage.PickedTimeRange({
+						patch: { startTime: undefined, endTime: undefined, timePreset: "1h" },
+					}),
+				)
+				assert.deepStrictEqual(navigated(s), {
+					url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22&timePreset=1h`,
+					isReplace: false,
+				})
+				s.resolve(DebounceMetricWhere, MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }))
+				assert.lengthOf(s.pending, 0)
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// clearing the box and picking the value the URL already filters on fills the box again
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* page({ where: 'service.name = "checkout"' })
+				s.send(MetricDetailMessage.RequestedWhere({ expression: "" })).keepPending(
+					DebounceMetricWhere,
+				)
+				s.send(
+					MetricDetailMessage.ClickedBreakdownValue({ groupBy: "service.name", value: "checkout" }),
+				)
+				assert.strictEqual(s.model.whereInput, 'service.name = "checkout"')
+				navigated(s)
+				s.resolve(DebounceMetricWhere, MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }))
+				assert.lengthOf(s.pending, 0)
 			}),
 		),
 	).resolves.toBeUndefined()

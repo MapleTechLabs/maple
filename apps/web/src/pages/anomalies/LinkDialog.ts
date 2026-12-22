@@ -5,7 +5,7 @@ import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { shortIssueId } from "@maple/ui/lib/ids"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Combobox, type ComboboxViewParts, itemId, listId } from "@maple/views/kit/Combobox"
 import {
 	CommandEmpty,
@@ -17,6 +17,7 @@ import {
 } from "@maple/views/kit/Command"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogPortal } from "@maple/views/kit/DialogView"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { ScrollArea } from "@maple/views/kit/ScrollArea"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
@@ -109,10 +110,23 @@ const Item = (
 		})
 		.on("click", AnomalyMessage.SelectedLinkIssue({ issueId: issue.id }))
 
+const LOAD_FAILURE = toLoadFailure("The issues couldn't be loaded.")
+
 const ListBody = (h: H, palette: ComboboxViewParts, inputs: LinkDialogInputs) => {
 	const { incident } = inputs
 	if (AsyncResult.isInitial(inputs.issues))
 		return SkeletonList(h, { rows: 4, className: "p-2", label: "Loading issues" })
+	if (AsyncResult.isFailure(inputs.issues))
+		return ErrorState(h, {
+			variant: "row",
+			failure: AsyncResult.matchWithError(inputs.issues, {
+				onInitial: () => LOAD_FAILURE,
+				onError: (failure) => failure,
+				onDefect: toLoadFailure,
+				onSuccess: () => LOAD_FAILURE,
+			}),
+			title: "Couldn't load issues",
+		})
 	const filtered = linkableIssues(inputs)
 	if (filtered.length === 0)
 		return CommandEmpty(h, {}, [

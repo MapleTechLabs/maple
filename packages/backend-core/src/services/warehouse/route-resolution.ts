@@ -9,7 +9,7 @@ import type {
 	WarehouseRouteResolver,
 	WarehouseTrustedRouteError,
 } from "@maple/query-engine/execution"
-import { orgScopedReadsApply } from "@maple/backend-platform/Env"
+import { orgScopedReadsApply } from "@maple/backend-platform/WarehouseConfig"
 import { resolveClickHouseAccessHeaders } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import type { RetentionServiceApi } from "@maple/backend-core/retention/RetentionService"
 import { effectiveDataScope, effectiveRetentionHorizon } from "./data-scope"

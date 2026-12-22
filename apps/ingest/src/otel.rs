@@ -583,7 +583,7 @@ mod tests {
 
     #[test]
     fn accept_span_declares_fields_recorded_by_the_native_path() {
-        // Filled in by accept_native_decoded_payload (main.rs). These two were
+        // Filled in by accept_native_decoded_payload (delivery.rs). These two were
         // previously recorded on the server span, which never declared them —
         // the attributes silently never appeared on any span.
         assert_declares(

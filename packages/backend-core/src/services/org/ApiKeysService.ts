@@ -32,7 +32,7 @@ import {
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { currentTxid, readTxid } from "@maple/backend-platform/electric-txid"
-import { Env } from "@maple/backend-platform/Env"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import {
 	lockFamiliesForAccessKeys,
 	revokeFamiliesForAccessKeys,
@@ -284,9 +284,9 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 		make: Effect.gen(function* () {
 			const database = yield* Database
 			const dbExecute = makeDbExecute(database, "ApiKeysService", toPersistenceError)
-			const env = yield* Env
+			const lookupKey = yield* CredentialLookupKey
 			const hmacKey = yield* ingestKeyLookupHmacKey(
-				env,
+				lookupKey,
 				(message) => new ApiKeyPersistenceError({ message }),
 			)
 

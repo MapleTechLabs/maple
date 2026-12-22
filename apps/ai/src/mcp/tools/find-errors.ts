@@ -1,5 +1,5 @@
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
-import { FindErrorsOutput } from "@maple/domain/mcp-outputs"
+import { FindErrorsOutput } from "@maple/mcp-outputs"
 import {
 	findErrors,
 	findErrorsTotals,

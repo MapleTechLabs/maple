@@ -9,7 +9,7 @@ import {
 	SecurityFindingTrackingRequest,
 	SecurityFindingTrackingResponse,
 } from "@maple/domain/http"
-import { SecurityAreaLiteral } from "@maple/domain/mcp-outputs"
+import { SecurityAreaLiteral } from "@maple/domain/security-findings"
 import { Command, UiSchema } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"

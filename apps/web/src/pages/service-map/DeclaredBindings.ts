@@ -1,3 +1,4 @@
+import { countLabel } from "@maple/ui/lib/format"
 import type { Html } from "effect/ui/html"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -190,7 +191,7 @@ const wiringPanel = (h: Html.H<ServiceMapMessage>, { deployments, comparison, ha
 									tone: "muted",
 									numeric: true,
 									className: "ml-auto shrink-0",
-								}).children(`${d.resource_count} resources`),
+								}).children(countLabel(d.resource_count, "resource")),
 							),
 						d.snapshot ? DeploymentWiring(h, d.snapshot) : null,
 						BadgeLink(h, {

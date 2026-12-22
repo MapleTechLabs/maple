@@ -1,6 +1,6 @@
 import { CH } from "@maple/query-engine"
 import { isRedundantTreeAttribute, type SpanNode } from "@maple/query-engine/observability"
-import type { InspectTraceOutput, TraceSpanOutput } from "@maple/domain/mcp-outputs"
+import type { InspectTraceOutput, TraceSpanOutput } from "@maple/mcp-outputs"
 import { formatDurationFromMs, logAttributeLines, toSecondTimestamp, untrustedText } from "./format"
 import { oneIn } from "./span-detail-fields"
 import { selectOverviewSpans, type OverviewOptions } from "./span-tree"

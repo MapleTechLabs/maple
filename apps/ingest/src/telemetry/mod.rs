@@ -51,7 +51,7 @@ pub(crate) use encode::{
 
 use breaker::ClickHouseBreakerRegistry;
 use encode::{encode_logs, encode_metrics, encode_traces, hash64, rows_to_frames, FrameStamp};
-use export::{add_org_queue_bytes, ExportWorker, OrgBytesReservation};
+use export::{add_org_queue_bytes, backoff_duration, ExportWorker, OrgBytesReservation};
 use wal::{
     queued_delivery, run_owner_heartbeat, wait_for_shutdown, wal_frame_head, PieceProgress,
     PlanGrant, PlanReserve, SegmentCursor, ShardedWal, WAL_V3_HEADER_LEN,
@@ -502,7 +502,7 @@ impl PipelineError {
 
     /// Whether this is the gateway's fault rather than the caller's.
     ///
-    /// In lockstep with `api_error_from_pipeline` in main.rs, whose reply gives the server
+    /// In lockstep with `api_error_from_pipeline` in delivery.rs, whose reply gives the server
     /// span the same status. `TooLarge` is the exception: the caller's, and an error span,
     /// as its data is lost. Asserted in `pipeline_error_fault_split_matches_the_server_span`.
     pub fn is_server_fault(&self) -> bool {
@@ -870,8 +870,9 @@ struct PipelineInner {
     lane_senders: Vec<mpsc::Sender<QueuedFrame>>,
     /// Per-lane flag set while a background boot replay task is streaming
     /// backlog into `lane_senders[lane]`. Rejects live accepts on that lane
-    /// until replay finishes so newer frames in `active_seq` never enter the
-    /// channel ahead of older replayed segments and advance the cursor past them.
+    /// until replay finishes (for good if it cannot), so newer frames in
+    /// `active_seq` never enter the channel ahead of older replayed segments and
+    /// advance the cursor past them.
     lane_replaying: Vec<Arc<AtomicBool>>,
     org_queue_bytes: Arc<DashMap<String, Arc<AtomicU64>>>,
     export_queue_payload_budget: Arc<ExportQueuePayloadBudget>,
@@ -1889,18 +1890,12 @@ impl TelemetryPipeline {
             total_replayed,
             replaying,
             shutdown: self.inner.wal.subscribe_shutdown(),
+            #[cfg(test)]
+            read_failures: Arc::new(AtomicUsize::new(0)),
         };
         let span = wal_replay_internal_span(lane);
         let handle = tokio::spawn(background.run().instrument(span));
         self.inner.worker_handles.lock().await.push(handle);
-    }
-}
-
-struct ReplayFlagGuard(Arc<AtomicBool>);
-
-impl Drop for ReplayFlagGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -1917,11 +1912,13 @@ struct BackgroundReplay {
     total_replayed: usize,
     replaying: Arc<AtomicBool>,
     shutdown: watch::Receiver<bool>,
+    /// Failed segment reads so far, for tests to wait on.
+    #[cfg(test)]
+    read_failures: Arc<AtomicUsize>,
 }
 
 impl BackgroundReplay {
     async fn run(mut self) {
-        let _guard = ReplayFlagGuard(Arc::clone(&self.replaying));
         let remaining_frames = std::mem::take(&mut self.remaining_frames);
         for frame in remaining_frames {
             if !self.send_frame(frame).await {
@@ -1938,27 +1935,8 @@ impl BackgroundReplay {
             } else {
                 0
             };
-            let frames = match self
-                .wal
-                .replay_segment(
-                    self.lane,
-                    seq,
-                    start_offset,
-                    Some(Arc::clone(&self.payload_budget)),
-                )
-                .await
-            {
-                Ok(frames) => frames,
-                Err(error) => {
-                    record_stage_error(&tracing::Span::current(), "wal_replay", &error, true);
-                    error!(
-                        lane = self.lane,
-                        segment = seq,
-                        error = %error,
-                        "Failed to replay ingest WAL segment in background"
-                    );
-                    break;
-                }
+            let Some(frames) = self.read_segment(seq, start_offset).await else {
+                return;
             };
             if frames.is_empty() {
                 if seq < self.active_seq {
@@ -1983,6 +1961,9 @@ impl BackgroundReplay {
                 }
             }
         }
+        // Only a finished replay opens the lane. Opened earlier, the next live export would
+        // move the cursor past the segments still unread and delete them.
+        self.replaying.store(false, Ordering::Release);
         tracing::Span::current().record("maple.ingest.replayed_frames", self.total_replayed);
         if self.total_replayed > 0 {
             info!(
@@ -1990,6 +1971,48 @@ impl BackgroundReplay {
                 frames = self.total_replayed,
                 "Replaying committed ingest WAL frames"
             );
+        }
+    }
+
+    /// Reads one segment, retrying until it succeeds. Its frames were acknowledged, so a
+    /// failed read holds the lane closed (senders get a retryable refusal) rather than
+    /// skipping them. `None` on shutdown, which leaves the segments for the next boot.
+    async fn read_segment(&mut self, seq: u64, start_offset: u64) -> Option<Vec<QueuedFrame>> {
+        let mut attempt = 0u32;
+        loop {
+            let error = match self
+                .wal
+                .replay_segment(
+                    self.lane,
+                    seq,
+                    start_offset,
+                    Some(Arc::clone(&self.payload_budget)),
+                )
+                .await
+            {
+                Ok(frames) => return Some(frames),
+                Err(error) => error,
+            };
+            attempt = attempt.saturating_add(1);
+            let destination = ExportDestination::ALL[self.lane % LANES_PER_SHARD];
+            metrics::wal_replay_read_failed(self.lane / LANES_PER_SHARD, destination.as_str());
+            error!(
+                lane = self.lane,
+                segment = seq,
+                attempt,
+                error = %error,
+                "Failed to read ingest WAL segment for replay; keeping its lane closed and retrying"
+            );
+            // The span exports only once the replay ends; the counter and log above are what
+            // show a lane that is stuck now.
+            record_stage_error(&tracing::Span::current(), "wal_replay", &error, true);
+            #[cfg(test)]
+            self.read_failures.fetch_add(1, Ordering::AcqRel);
+            tokio::select! {
+                biased;
+                () = wait_for_shutdown(&mut self.shutdown) => return None,
+                () = sleep(backoff_duration(attempt)) => {}
+            }
         }
     }
 

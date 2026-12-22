@@ -135,7 +135,7 @@ A registry keyed by `kind` resolves the driver. A new SQL engine (BigQuery, Snow
 driver plus a dialect; a new API (Stripe, GitHub, Linear) is a driver plus a declared resource
 catalog; a new query language (PromQL) is a new `ExternalQuery` arm.
 
-`ExternalDataSourceQueryService` in `packages/backend/src/services/data-sources/` owns load +
+`ExternalDataSourceQueryService` in `packages/backend-integrations/src/services/data-sources/` owns load +
 decrypt + driver dispatch + limits + result cache + spans. It is deliberately **not**
 `WarehouseQueryService`: the CLAUDE.md rule "all queries use the CH DSL" governs Maple's
 warehouse; external sources are user-authored queries by definition. Document that exception.

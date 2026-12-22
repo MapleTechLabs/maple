@@ -6,7 +6,7 @@
 // ranked aggregates, period comparison), and the MCP tools already answer
 // those with the same `@maple/query-engine/observability` functions local mode
 // runs. Each tool's `structuredContent` is decoded with its published output
-// schema (`@maple/domain/mcp-outputs`), so a drift in the server's contract
+// schema (`@maple/mcp-outputs`), so a drift in the server's contract
 // fails loudly here instead of rendering a wrong table.
 //
 // The server's transport is stateless: one POST carries one `tools/call`, no
@@ -23,7 +23,7 @@ import {
 	String as Str,
 } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
-import { McpToolOutputs, type McpToolName } from "@maple/domain/mcp-outputs"
+import { McpToolOutputs, type McpToolName } from "@maple/mcp-outputs"
 import { WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
 import { debugLog } from "../lib/debug"
 import { encodeJsonEffect } from "@maple/local-server/json"

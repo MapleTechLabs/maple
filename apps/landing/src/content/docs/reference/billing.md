@@ -45,7 +45,7 @@ Startup costs $39 per month plus usage. [Estimate your bill](/pricing#calculator
 
 **How volume is measured.** Per signal, on the decoded OpenTelemetry payload: the bytes your spans, log records and metric points take once the ingest endpoint unpacks them, before compression. Allowances are not pooled: sending 250 GB of logs and 10 GB of traces bills 150 GB of log overage. Data an ingest rule drops is never metered, and the usage table shows how much each signal dropped.
 
-**Profiles** are billed per GB of decoded OTLP profile data. They are priced above the other signals because a profile takes far more storage than its size on the wire. Continuous profiling is in early access: contact support to turn it on.
+**Profiles** are billed per GB of decoded OTLP profile data. They are priced above the other signals because a profile takes far more storage than its size on the wire.
 
 How long each signal is kept is on [Retention](/docs/reference/retention). Enterprise plans add higher volume, custom retention and priority support; use **Talk to the founder** in the billing settings or the [pricing page](/pricing).
 

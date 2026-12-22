@@ -4,7 +4,7 @@ import { DeploymentsService } from "@maple/backend-observability/deployments/Dep
 import { DeploymentsDisabledError, type TenantContext } from "@maple/domain/http"
 import { scopeAllows, DeploymentPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { ServiceDeploymentsOutput } from "@maple/domain/mcp-outputs"
+import { ServiceDeploymentsOutput } from "@maple/mcp-outputs"
 import { CH, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"

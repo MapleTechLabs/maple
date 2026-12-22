@@ -189,7 +189,7 @@ curl -X POST https://api.maple.dev/v2/alerts/rules \
   }'
 ```
 
-Error rate thresholds are 0 to 1 ratios in the API (`0.05` is 5%). `destination_ids` must name at least one existing destination.
+Error rate thresholds are 0 to 1 ratios in the API (`0.05` is 5%). `destination_ids` must name at least one existing destination. To page an escalation chain instead, send `thresholds`.
 
 For a warning and a critical tier, send `thresholds` in place of `severity`, `threshold` and `destination_ids`. Tiers go lowest first, at most one of each severity:
 
@@ -198,6 +198,17 @@ For a warning and a critical tier, send `thresholds` in place of `severity`, `th
   { "severity": "warning", "value": 0.02, "destination_ids": ["dest_oybbpTBhtSFGShMjjLiCrh"] },
   { "severity": "critical", "value": 0.05, "recovery_value": 0.03, "destination_ids": ["dest_4tqzJ2bXvN8yWkLmPa6sRc"] }
 ]
+```
+
+Each tier needs its own destination or escalation chain; one on the warning tier does not cover the critical tier. Only anomaly rules may leave a tier without either. For a tier that only starts a chain, leave `destination_ids` empty:
+
+```json
+{
+	"severity": "critical",
+	"value": 0.05,
+	"destination_ids": [],
+	"escalation_chain_id": "esc_gQtGH2s65G6a7sJmuayXL6"
+}
 ```
 
 To preview a rule over a past range, `POST /v2/alerts/rules/preview` with the rule under `rule` and the range in `start_time` and `end_time`. The preview needs the `alerts:read` scope and sends no notification.

@@ -1,5 +1,5 @@
 import { Number as Num, DateTime, Effect, Schema, Array as Arr, Option } from "effect"
-import { RouteUsageSort } from "@maple/domain/mcp-outputs"
+import { RouteUsageSort } from "@maple/mcp-outputs"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"

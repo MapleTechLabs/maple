@@ -19,6 +19,7 @@ const ITEMS = [
 	"double-emission-open",
 	"naming-dismissed",
 	"rename-applied",
+	"rename-resolved",
 	"loading",
 	"failed",
 	"not-found",
@@ -34,6 +35,8 @@ const listOf = (item: Item, data: LabData) => {
 			return Effect.succeed([recommendationFixture("double-emission", "open", data)])
 		case "naming-dismissed":
 			return Effect.succeed([recommendationFixture("naming", "dismissed", data)])
+		case "rename-resolved":
+			return Effect.succeed([recommendationFixture("rename", "resolved", data)])
 		case "rename-applied":
 			return Effect.succeed([recommendationFixture("rename", "applied", data)])
 		case "loading":

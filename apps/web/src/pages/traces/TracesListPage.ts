@@ -1236,9 +1236,11 @@ export const TracesListPageNoDeps = TracesListDef.make({
 					),
 				),
 			),
-		// Keeps only the absolute bounds here, dropping a relative preset.
-		ClickedClearSidebarFilters: ($) =>
-			$.run(navigate({ startTime: $.props.search.startTime, endTime: $.props.search.endTime })),
+		// Keeps what is not a filter: the time range and the sort.
+		ClickedClearSidebarFilters: ($) => {
+			const { startTime, endTime, timePreset, sortBy, sortDir } = $.props.search
+			return $.run(navigate({ startTime, endTime, timePreset, sortBy, sortDir }))
+		},
 		ChangedDurationDraft: ($, { min, max }) => {
 			const durationVersion = Num.increment($.model.durationVersion)
 			return $.evolve({

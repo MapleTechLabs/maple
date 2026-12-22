@@ -1,5 +1,4 @@
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
-import { Env } from "@maple/backend-platform/Env"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { McpToolRateLimiter } from "@maple/backend-core/auth/McpToolRateLimiter"
@@ -9,6 +8,7 @@ import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
 import { Layer } from "effect"
+import { ConfigLive } from "./config"
 
 /**
  * What authenticates a request here.
@@ -31,9 +31,9 @@ export const AiAuthLive = Layer.mergeAll(SessionAuthorizationLive).pipe(
 	Layer.provideMerge(ErrorActorsService.layer),
 	Layer.provideMerge(OrganizationRegionService.layer),
 	// Denied attempts and audited reads are recorded from inside the auth layers.
-	Layer.provideMerge(AuditLogService.layer.pipe(Layer.provide(Env.layer))),
+	Layer.provideMerge(AuditLogService.layer.pipe(Layer.provide(ConfigLive))),
 	// The directory an `org:custom` session's permissions come from, for the chat routes and `/mcp`
 	// alike; without it such a session holds nothing.
 	Layer.provideMerge(OrgMembershipService.layer),
-	Layer.provideMerge(Layer.mergeAll(Env.layer, EdgeCacheServiceLive)),
+	Layer.provideMerge(Layer.mergeAll(ConfigLive, EdgeCacheServiceLive)),
 )

@@ -4,7 +4,7 @@
  * accounts; a single-account org keeps a plain chip.
  */
 import type { Html } from "effect/ui/html"
-import { formatPercentColumn } from "@maple/ui/lib/format"
+import { countLabel, formatPercentColumn } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Menu } from "@maple/views/kit/Menu"
 import { MenuView } from "@maple/views/kit/MenuView"
@@ -64,7 +64,7 @@ export const AccountMenu = <M>(h: Html.H<M>, options: AccountMenuOptions<M>) => 
 						_tag: "RadioGroup",
 						items: Arr.map(accounts, (account) => ({
 							value: account.accountId,
-							label: `${account.name} · ${account.zones.length} zones · ${account.health.message}`,
+							label: `${account.name} · ${countLabel(account.zones.length, "zone")} · ${account.health.message}`,
 							isChecked: account.accountId === value,
 						})),
 					},
@@ -141,7 +141,7 @@ export const AccountsStrip = <M>(
 						tone: ACCOUNT_TONE[account.health.tone],
 					}).children(
 						account.health.tone === "ok" && count !== undefined
-							? `${count.zones} zones · ${count.workers} Workers · ${account.health.message}`
+							? `${countLabel(count.zones, "zone")} · ${countLabel(count.workers, "Worker")} · ${account.health.message}`
 							: account.health.message,
 					),
 				)

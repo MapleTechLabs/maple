@@ -28,7 +28,7 @@ import { recordImpersonation } from "@maple/backend-core/auth/impersonation-audi
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { recordAccessDenial } from "@maple/backend-core/auth/audit-denial"
 import { type AuditedReadSubject, withAuditedRead } from "@maple/backend-core/audit/audit-access"
-import { Env } from "@maple/backend-platform/Env"
+import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
 import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
 import {
 	API_V2_RATE_LIMIT_PERIOD_SECONDS,
@@ -89,7 +89,7 @@ class V2UnclassifiableRoute extends Schema.TaggedError<V2UnclassifiableRoute>()(
 export const ApiAuthorizationV2Live = Layer.effect(
 	AuthorizationV2,
 	Effect.gen(function* () {
-		const env = yield* Env
+		const env = yield* SessionAuthConfig
 		const apiKeys = yield* ApiKeysService
 		const rateLimiter = yield* ApiV2RateLimiter
 		const audit = yield* AuditLogService

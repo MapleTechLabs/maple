@@ -36,7 +36,7 @@ credentials never sit beside PR code:
 3. **`alchemy:deploy:pr`** then binds the whole preview stack (the Workers and the Rust ingest
    gateway) to the branch with no app code changes, because the stack reads `TINYBIRD_HOST` /
    `TINYBIRD_TOKEN` from the deploy env (`packages/infra/src/env.ts`) and the runtime reads them
-   through `packages/backend/src/platform/Env.ts`.
+   through `packages/backend-platform/src/platform/Env.ts`.
 4. **`down <pr>`** in the branch workflow (on `closed`, or when the last preview label comes off)
    runs `tb branch rm pr_<n> --yes`.
 
@@ -52,7 +52,7 @@ login token, so under a workspace token every branch is "not found".
 A fresh branch has the PR's schema and no rows, so charts render empty until you seed it:
 
 - **Demo seed.** The internal `demo.seed` route (`apps/api/src/routes/internal/demo.http.ts`,
-  backed by `packages/backend/src/services/org/DemoService.ts`) writes synthetic services, routes
+  backed by `packages/backend-core/src/services/org/DemoService.ts`) writes synthetic services, routes
   and queries into the branch. Enough for most UI and query work.
 - **Point ingest at the branch.** Send real OTLP traffic from a local collector, or run
   `bun scripts/ingest-dummy-traces.ts`, which generates synthetic spans.

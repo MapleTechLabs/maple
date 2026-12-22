@@ -36,7 +36,7 @@ const requireScope = (payload: ProfileSampleTypesRequest) =>
 		: Effect.fail(
 				new QueryEngineValidationError({
 					message: "A profile read needs a serviceName, or a traceId with spanIds.",
-					details: ["MissingProfileScope"],
+					details: [],
 				}),
 			)
 
@@ -130,7 +130,7 @@ export const makeProfileReads = (deps: QueryRunnerDeps) => {
 		if (read === null) {
 			return yield* new QueryEngineValidationError({
 				message: "This profile's call stacks are too large to read. Choose a shorter time range.",
-				details: ["ProfileStacksTooLarge"],
+				details: [],
 			})
 		}
 		yield* Effect.annotateCurrentSpan({

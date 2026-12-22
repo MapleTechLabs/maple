@@ -2,7 +2,7 @@
  * `/security/findings` (Effect UI): every Security source's findings on one list, worst first,
  * under the URL's filters. Each row links to its source's own page.
  */
-import type { SecurityArea } from "@maple/domain/mcp-outputs"
+import type { SecurityArea } from "@maple/domain/security-findings"
 import { UserId } from "@maple/primitives"
 import type { View } from "effect/ui"
 import { Command, Component } from "effect/ui"

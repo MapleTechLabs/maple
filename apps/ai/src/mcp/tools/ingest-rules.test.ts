@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { IngestRuleService } from "@maple/backend-core/org/IngestRuleService"
@@ -80,7 +80,7 @@ const layerFor = (testDb: TestDb, roles: ReadonlyArray<string>) =>
 		}),
 	).pipe(
 		Layer.provide(Layer.mergeAll(testDb.layer, EdgeCacheServiceLive)),
-		Layer.provideMerge(Env.layer),
+		Layer.provideMerge(EnvTestLive),
 		Layer.provide(testConfig()),
 	)
 

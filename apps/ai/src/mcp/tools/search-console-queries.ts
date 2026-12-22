@@ -1,11 +1,7 @@
 import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { SearchConsoleTopQueriesRequest, SearchConsoleOverviewRequest } from "@maple/domain/http"
 import { CH } from "@maple/query-engine"
-import {
-	SearchConsoleDevice,
-	SearchConsoleQueriesOutput,
-	SearchConsoleToolSort,
-} from "@maple/domain/mcp-outputs"
+import { SearchConsoleDevice, SearchConsoleQueriesOutput, SearchConsoleToolSort } from "@maple/mcp-outputs"
 import type { McpToolRegistrar } from "./types"
 import { formatDelta, formatNumber, formatPercent, formatPointsDelta, truncate } from "../lib/format"
 import * as P from "../lib/params"

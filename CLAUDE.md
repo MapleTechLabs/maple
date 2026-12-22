@@ -6,7 +6,7 @@ backend, ClickHouse/Tinybird as the warehouse, PlanetScale Postgres for relation
 ## Workspace layout
 
 - `apps/*`: deployables (web, api, ai, ingest, alerting, cli, landing, sandbox, ...).
-- `packages/*`: shared code that knows Maple (`domain`, `query-engine`, `backend`, `ui`, `db`, ...).
+- `packages/*`: shared code that knows Maple (`domain`, `query-engine`, `backend-*`, `ui`, `db`, ...).
   `views` is the Effect UI kit, charts and service map that `apps/web` and `apps/local-ui` share.
 - `lib/*`: zero Maple knowledge, could ship as a standalone OSS library. New packages default to `packages/`.
 

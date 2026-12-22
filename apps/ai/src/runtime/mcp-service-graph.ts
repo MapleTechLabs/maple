@@ -1,9 +1,9 @@
 import { Layer } from "effect"
 import { AiCredits } from "@maple/backend-core/billing/AiCredits"
 import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
+import { ConfigLive } from "./config"
 import { McpServicesLive } from "./mcp-tool-graph"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
-import { Env } from "@maple/backend-platform/Env"
 import { GithubAppClientSecret, GithubAppPrivateKey, GithubAppWebhookSecret } from "@maple/infra/secrets"
 import { ProbeService } from "@maple/backend-core/org/ProbeService"
 import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
@@ -28,7 +28,7 @@ export const ChatApplyServicesLive = Layer.mergeAll(
 	ProbeService.layer,
 	ErrorActorsService.layer,
 	OrgMembershipService.layer,
-).pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive)))
+).pipe(Layer.provide(Layer.mergeAll(ConfigLive, EdgeCacheServiceLive)))
 
 /** The GitHub App's secrets, for the reviews' reads of the repository. */
 const GithubAppSecretsLive = Layer.mergeAll(
@@ -55,4 +55,4 @@ export const InvestigationServicesLive = Layer.mergeAll(
 	BillingCustomerResolver.layer,
 	// Whether the paying org may spend AI credits on the turn at all, checked before the model runs.
 	AiCredits.layer,
-).pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive)))
+).pipe(Layer.provide(Layer.mergeAll(ConfigLive, EdgeCacheServiceLive)))

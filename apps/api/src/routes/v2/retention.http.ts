@@ -25,7 +25,7 @@ import {
 import { Array as Arr, Effect, Option } from "effect"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { type RetentionPolicy, RetentionService } from "@maple/backend-core/retention/RetentionService"
-import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import { diffAuditChanges } from "@/routes/v2/audit-changes"
 
@@ -86,7 +86,7 @@ export const HttpV2RetentionLive = HttpApiBuilder.group(MapleApiV2, "retention",
 		const warehouses = yield* OrgClickHouseRuntimeConfig
 
 		/** An org on its own ClickHouse keeps that cluster's retention; Maple's periods do not apply. */
-		const env = yield* Env
+		const env = yield* WarehouseConfig
 		// A deployment on its own ClickHouse (not the Tinybird gateway) keeps that cluster's TTLs.
 		const isSelfManagedDeployment =
 			Option.isSome(env.CLICKHOUSE_URL) && env.CLICKHOUSE_PROVIDER !== "tinybird"

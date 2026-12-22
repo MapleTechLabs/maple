@@ -13,8 +13,6 @@ import {
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { Select, SelectView } from "@maple/views/kit/Select"
-import { Typography } from "@maple/views/kit/Typography"
-import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { denialReason } from "../../../kit/session-grants"
@@ -126,13 +124,16 @@ const Repositories = (h: H, model: SettingsModel, queries: Queries) => {
 	})
 }
 
-/** The repository dialog: skeleton, the error line, or the repository's rules form. */
+/** The repository dialog: skeleton, the error, or the repository's rules form. */
 const RepoConfigBody = (h: H, model: SettingsModel, queries: Queries) => {
 	const failure = failureOf(queries.repoConfig)
 	if (failure !== null)
-		return Typography(h, { size: "xs", tone: "error", as: "p" })
-			.attr("role", "alert")
-			.children(isUnexpectedError(failure) ? "Couldn't load the repository's rules." : failure.message)
+		return ErrorState(h, {
+			failure,
+			title: "Couldn't load the repository's rules",
+			variant: "inline",
+			onRetry: Msg.ClickedRetryRepoConfig(),
+		})
 	if (!AsyncResult.isSuccess(queries.repoConfig)) return RulesFormSkeleton(h, "repository")
 	if (model.repoForm === null) return null
 	return RulesForm(
