@@ -170,7 +170,7 @@ export const BoardTitle = <M>(
 			DetailEyebrow(h, ["Dashboard"]),
 			h.form.on("submit", messages.onSubmit, { preventDefault: true }).children(
 				InlineRenameInput(h, { isPageTitle: true, className: "w-full" })
-					.attrs({ value: options.draft, autofocus: "" })
+					.attrs({ value: options.draft, autofocus: "", "aria-label": "Dashboard name" })
 					.on("input", ({ value }) => messages.onDraft(value))
 					.on("blur", messages.onSubmit)
 					.on("keydown", ({ key }) => (key === "Escape" ? messages.onCancel : undefined), {
