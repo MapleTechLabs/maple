@@ -3,7 +3,7 @@ import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { describe, expect, it } from "@effect/vitest"
 import { listAll, MapleApi, MapleApiFromHttpClient, type MapleApiContract } from "../src/MapleApi"
-import { isMapleApiResponseError } from "../src/errors"
+import { isMapleApiResponseError, type MaplePublicErrorType } from "../src/errors"
 import { MapleEnvironment } from "../src/MapleEnvironment"
 
 const environment = Layer.succeed(MapleEnvironment, {
@@ -95,6 +95,36 @@ describe("MapleApi errors", () => {
 			Effect.provide(MapleApiFromHttpClient().pipe(Layer.provide(environment), Layer.provide(http))),
 		)
 	})
+})
+
+describe("MapleApi writes", () => {
+	const attemptsOf = (status: number, type: MaplePublicErrorType) => {
+		const { error } = retryableErrorEnvelope({ retry_after_seconds: 1 })
+		const envelope = { error: { ...error, type } }
+		let attempts = 0
+		const http = clientLayer(() => {
+			attempts += 1
+			return attempts === 1
+				? new Response(JSON.stringify(envelope), { status })
+				: new Response(JSON.stringify({ ok: true }), { status: 200 })
+		})
+		return Effect.gen(function* () {
+			const api = yield* MapleApi
+			const fiber = yield* Effect.forkChild(Effect.exit(api.post("/v2/dashboards", { name: "d" })))
+			yield* TestClock.adjust(Duration.seconds(1))
+			yield* Fiber.join(fiber)
+			return attempts
+		}).pipe(
+			Effect.provide(MapleApiFromHttpClient().pipe(Layer.provide(environment), Layer.provide(http))),
+		)
+	}
+
+	it.effect("sends a rate limited write again, but not one a 5xx may have applied", () =>
+		Effect.gen(function* () {
+			expect(yield* attemptsOf(429, "rate_limit_error")).toBe(2)
+			expect(yield* attemptsOf(503, "api_error")).toBe(1)
+		}),
+	)
 })
 
 describe("listAll", () => {

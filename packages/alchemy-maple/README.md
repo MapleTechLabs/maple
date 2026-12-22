@@ -341,5 +341,5 @@ machine); ingest and queries never leave it.
 - Existing tracked dashboards and rules gain configuration snapshots on their next deploy; existing tracked rules also gain an ownership tag. If an older rule's state was lost before it had ownership tags, recovery requires explicit adoption.
 - `alchemy sync` restores declared dashboard fields and alert-rule configuration. Fields omitted from those props remain unmanaged. Alert destinations default to `enabled: true` on both create and update.
 - Store your Alchemy state somewhere durable: the `ApiKey.secret` output lives only there.
-- The client retries 429/5xx with bounded exponential backoff (the v2 API allows 600 requests per 60s per key).
+- The client retries 429 on every request, and 5xx on reads and deletes, with bounded exponential backoff (the v2 API allows 600 requests per 60s per key).
 - Deleting an `AlertDestination` fails with a conflict while alert rules still reference it — Alchemy's dependency ordering handles this automatically when the rule is declared in the same stack.
