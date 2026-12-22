@@ -497,9 +497,11 @@ const update: Update = {
 		const key = savingKey(id, name)
 		const savingEntries = Arr.filter($.model.savingEntries, (saving) => saving !== key)
 		const isEditorSave = isOpenDetail($, id) && fromEditor && $.model.entryDraft?.name === name
-		return $.evolve(
+		const saved = $.evolve(
 			isEditorSave ? { savingEntries, entryDraft: null, entryError: null } : { savingEntries },
 		)
+		// Each save writes the catalog as it was at its click, so of several at once the last to land undoes the others.
+		return savingEntries.length === 0 ? saved.run(RefreshDataSources.make({ read: "catalog" })) : saved
 	},
 	FailedUpdateEntry: ($, { id, name, fromEditor, error }) => {
 		const key = savingKey(id, name)

@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { V2SavedDataSource } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import {
@@ -189,6 +189,27 @@ describe("Data sources tab", () => {
 				expect(argsOf(s)).toMatchObject({ type: "error", title: "Could not update shop.payments" })
 				s.resolve(ShowToast, Component.noop)
 				expect(s.model.savingEntries).toEqual([])
+			}),
+		)
+
+		// two entries saved at once: the catalog is read again after the last, which wrote the other one's old state
+		await run(
+			Effect.gen(function* () {
+				const s = yield* listed(OPEN)
+				const saved = (name: string) =>
+					Msg.UpdatedEntry({
+						id: fx.SHOP_ID,
+						name,
+						fromEditor: false,
+						entry: Option.getOrThrow(
+							Arr.findFirst(fx.shopCatalog().entries, (entry) => entry.name === name),
+						),
+					})
+				s.send(Msg.ToggledEntryExposed({ name: "shop.payments" })).keepPending(UpdateCatalogEntry)
+				s.send(Msg.ToggledEntryExposed({ name: "shop.sessions" })).keepPending(UpdateCatalogEntry)
+				s.resolve(UpdateCatalogEntry, saved("shop.payments"))
+				s.resolve(UpdateCatalogEntry, saved("shop.sessions"))
+				s.expectExact(RefreshDataSources).resolve(RefreshDataSources, Component.noop)
 			}),
 		)
 
