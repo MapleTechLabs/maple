@@ -945,14 +945,15 @@ const reportPreserved = (count: number, scope: CommandScope): Effect.Effect<void
  * store dirty. Shut down as `maple stop` does instead. Only with a terminal: `nohup` ignores the
  * signal and always redirects stdout, and a listener here would undo that.
  */
-const stopOnTerminalClose = Effect.acquireRelease(
-	Effect.sync(() => {
-		const onHangup = () => process.kill(process.pid, "SIGTERM")
-		if (process.stdout.isTTY) process.on("SIGHUP", onHangup)
-		return onHangup
-	}),
-	(onHangup) => Effect.sync(() => process.removeListener("SIGHUP", onHangup)),
-)
+export const stopOnTerminalClose = (isTerminal: boolean) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const onHangup = () => process.kill(process.pid, "SIGTERM")
+			if (isTerminal) process.on("SIGHUP", onHangup)
+			return onHangup
+		}),
+		(onHangup) => Effect.sync(() => process.removeListener("SIGHUP", onHangup)),
+	)
 
 /** A `start -d` parent's PID, when this process is its detached child. */
 const pidHandoverFrom = (): number | undefined => {
@@ -1080,7 +1081,7 @@ export const start = Command.make("start", {
 						}),
 					)
 
-					yield* stopOnTerminalClose
+					yield* stopOnTerminalClose(process.stdout.isTTY === true)
 
 					// Claimed FIRST, before any reconcile, reset, wipe or restore: a
 					// second concurrent start must be refused before it can read this
