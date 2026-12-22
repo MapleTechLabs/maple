@@ -22,7 +22,7 @@ valid time.
 
 One connection pool per invocation (request, cron tick, or Workflow run), created lazily on the
 first query and closed at the boundary. This is Cloudflare's documented Hyperdrive shape.
-`makePgConnectionScope` (`packages/backend/src/platform/pg-connection-scope.ts`) is the only
+`makePgConnectionScope` (`packages/backend-platform/src/platform/pg-connection-scope.ts`) is the only
 implementation of it. `withPgConnectionScope` installs a scope around each worker's request
 handler and cron tick. `executeOnFreshPgClient` is the same scope, one call long, for entry points
 that have none.

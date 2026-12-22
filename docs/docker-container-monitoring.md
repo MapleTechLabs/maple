@@ -30,7 +30,7 @@ re-derived differently. The k8s sibling of this lifecycle is
 5. **Render.** `/infra/containers` list + `/infra/containers/$containerName?host=` detail,
    the `container.name`-keyed correlation group on span/log Infrastructure tabs, and the
    `docker-containers` dashboard template
-   (`packages/backend/src/dashboard-templates/infrastructure/docker-containers.ts`).
+   (`packages/dashboard-templates/src/infrastructure/docker-containers.ts`).
 
 ## Load-bearing decisions
 

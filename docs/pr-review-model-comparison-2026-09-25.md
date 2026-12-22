@@ -70,7 +70,7 @@ two distinct recovery problems: shutdown deletes the heartbeat used to discover 
 and partial recovery removes the discovery key while leaving segments unrecovered. It also
 flagged the missing client span on the new S3 dependency, which is valid under the current
 observability rubric and
-[MAP-01](../.agents/skills/maple-telemetry-conventions/rules/service-map-attribution.md). A
+MAP-01 (since moved into lint rules and tests). A
 fourth finding, that startup segments are not enqueued for shipping, is unresolved: the source
 gap is real, but the claimed data-loss trigger needs more lifetime and rollout evidence.
 
