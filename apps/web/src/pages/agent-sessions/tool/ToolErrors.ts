@@ -393,21 +393,22 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 					Typography(h, { size: "xs", tone: "foreground", weight: "medium" }).children("Errors"),
 					inputs.isLoading
 						? Skeleton(h, { className: "h-2.5 w-36 self-center" })
-						: Typography(h, {
-								size: "2xs",
-								tone: "subtle",
-								numeric: true,
-								className: "leading-3.5",
-							}).children(
-								formatNumber(failures),
-								" failed ",
-								pluralize(failures, "call"),
-								inputs.rows.length > 0
-									? [
-											` · ${formatNumber(inputs.rows.length)} ${pluralize(inputs.rows.length, "error")}`,
-										]
-									: [],
-							),
+						: inputs.failure === undefined &&
+								Typography(h, {
+									size: "2xs",
+									tone: "subtle",
+									numeric: true,
+									className: "leading-3.5",
+								}).children(
+									formatNumber(failures),
+									" failed ",
+									pluralize(failures, "call"),
+									inputs.rows.length > 0
+										? [
+												` · ${formatNumber(inputs.rows.length)} ${pluralize(inputs.rows.length, "error")}`,
+											]
+										: [],
+								),
 				),
 				status === undefined
 					? []
