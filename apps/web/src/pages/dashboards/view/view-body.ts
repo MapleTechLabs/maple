@@ -134,12 +134,15 @@ export const BlankDashboard = <M>(
 		),
 	)
 
-/** A write failed: editing is off until Try again. */
-export const PersistenceBanner = <M>(h: Html.H<M>, error: string, onRetry: M) =>
+/** A write failed: editing is off until the button, which sends the edit again when it was kept. */
+export const PersistenceBanner = <M>(h: Html.H<M>, error: string, isEditKept: boolean, onRetry: M) =>
 	Alert(h, { variant: "crit", size: "sm", className: "mb-4" }).children(
 		AlertDescription(h, TONE_TEXT.crit).children(error, ". Dashboard editing is temporarily disabled."),
 		AlertAction(h).children(
-			Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on("click", onRetry),
+			Button(h, { size: "sm", variant: "outline" }, [isEditKept ? "Try again" : "Resume editing"]).on(
+				"click",
+				onRetry,
+			),
 		),
 	)
 

@@ -145,6 +145,18 @@ describe("an edit whose write failed", () => {
 			}),
 		))
 
+	it("the banner offers Try again only while the failed edit is still held", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const lost = yield* drawn(previewV2(yield* afterFailedWrite()).model, false)
+				lost.expect(role("button", { name: "Resume editing" })).toExist()
+				const s = yield* opened()
+				s.send(ViewMessage.SavedTags({ tags: ["new"] })).resolve(SaveBoardTags, failedWrite)
+				const held = yield* drawn(previewV2(s).model, false)
+				held.expect(role("button", { name: "Try again" })).toExist()
+			}),
+		))
+
 	it("only the newest edit is sent again", () =>
 		expectSteps(
 			Effect.gen(function* () {

@@ -329,6 +329,7 @@ const view: Impl["view"] = (h, model) => {
 								PersistenceBanner(
 									h,
 									model.persistenceError,
+									model.unsavedEdit !== null || model.layoutWrite?._tag === "Failed",
 									ViewMessage.ClickedRetryPersistence(),
 								),
 							board.isSnapshot &&
