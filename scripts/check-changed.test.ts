@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { join } from "node:path"
-import { isTypechecked, programsOf, workspaceOf } from "./lib/check-changed.ts"
+import { isTypechecked, isWholeRepo, programsOf, workspaceOf } from "./lib/check-changed.ts"
 
 const root = join(import.meta.dir, "..")
 
@@ -27,4 +27,9 @@ test("a workspace's configs are typechecked like its sources", () => {
 		expect(isTypechecked(path)).toBe(true)
 	for (const path of ["apps/web/README.md", "apps/web/public/manifest.json", "apps/ingest/src/main.rs"])
 		expect(isTypechecked(path)).toBe(false)
+})
+
+test("only the root manifests ask for the whole typecheck", () => {
+	for (const path of ["package.json", "bun.lock", "turbo.json"]) expect(isWholeRepo(path)).toBe(true)
+	expect(isWholeRepo("apps/web/package.json")).toBe(false)
 })

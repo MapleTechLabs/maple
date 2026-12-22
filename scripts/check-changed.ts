@@ -11,7 +11,7 @@
  */
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { isTypechecked, programsOf, workspaceOf } from "./lib/check-changed.ts"
+import { isTypechecked, isWholeRepo, programsOf, workspaceOf } from "./lib/check-changed.ts"
 
 const root = join(import.meta.dir, "..")
 const LANES = 4
@@ -49,9 +49,9 @@ if (process.argv.includes("--fix") && formatted.length > 0) {
 	if (run.exitCode !== 0) process.exit(run.exitCode ?? 1)
 }
 
-// The root programs read these packages' types from `dist`; a workspace's typecheck builds its own.
+// Lint and the root programs read these packages' types from `dist`, and without it lint sees `any`.
 const programs = programsOf(changed)
-if (programs.length > 0) {
+if (programs.length > 0 || linted.length > 0) {
 	const run = Bun.spawnSync(
 		[
 			"bunx",
@@ -110,6 +110,9 @@ const checks = [
 	})),
 ]
 if (checks.length === 0) console.log("No changed file here is one this formats, lints or typechecks.")
+
+if (changed.some(isWholeRepo))
+	console.log("note A root manifest changed, which can affect every workspace: run `bun typecheck` too.")
 
 const queue = checks.values()
 let failures = 0

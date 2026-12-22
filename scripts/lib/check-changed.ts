@@ -21,6 +21,9 @@ export const workspaceOf = (root: string, path: string): string | null => {
 export const isTypechecked = (path: string): boolean =>
 	/\.[cm]?[jt]sx?$|(?:^|\/)(?:package|tsconfig[^/]*)\.json$/.test(path)
 
+/** Root files that every workspace depends on, so no selection of workspaces covers a change to them. */
+export const isWholeRepo = (path: string): boolean => /^(?:package\.json|bun\.lock|turbo\.json)$/.test(path)
+
 // The root's own programs, as CI typechecks them; no workspace's typecheck covers these files.
 const PROGRAMS = [
 	// Its tsconfig extends the alchemy one.
