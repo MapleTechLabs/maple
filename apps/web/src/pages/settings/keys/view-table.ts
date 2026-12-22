@@ -117,7 +117,8 @@ const ApiRow = (h: H, props: KeysTabProps, row: KeyRow) => {
 	const entries: ReadonlyArray<MenuEntry<Msg>> = key.revoked
 		? []
 		: [
-				...(key.kind === "device"
+				// An expired key cannot be rolled: the server refuses it.
+				...(key.kind === "device" || row.status === "expired"
 					? []
 					: [
 							{
