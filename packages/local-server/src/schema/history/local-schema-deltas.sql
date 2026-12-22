@@ -3795,3 +3795,517 @@
 +          RetentionDays,
 +          if(SpanAttributes['gen_ai.provider.name'] != '', SpanAttributes['gen_ai.provider.name'], transform(SpanAttributes['gen_ai.system'], ['vertex_ai', 'gemini', 'az.ai.inference', 'az.ai.openai', 'xai'], ['gcp.vertex_ai', 'gcp.gemini', 'azure.ai.inference', 'azure.ai.openai', 'x_ai'], SpanAttributes['gen_ai.system'])) AS Provider,
 +          SpanAttributes['gen_ai.operation.name'] AS Operation
+-- === v79 ===
+-- @@ 2,1
++-- projectRevision: 0d000c36ed74744eade75b4b16a9d795fa15bb8ef619a3bb83a835062f30ea32
+-- @@ 1711,24
++SELECT
++          OrgId,
++          toDateTime(Timestamp) AS Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment']) AS DeploymentEnv,
++          _exType AS ExceptionType,
++          _exMsg AS ExceptionMessage,
++          _exStack AS ExceptionStacktrace,
++          _topFrame AS TopFrame,
++          _hash AS FingerprintHash,
++          StatusMessage,
++          Duration,
++          _errorLabel AS ErrorLabel,
++          ResourceAttributes['service.version'] AS ServiceVersion,
++          if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) AS UserId
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          StatusMessage,
++          Duration,
++          ResourceAttributes,
++          SpanAttributes,
++          _exType,
++          _exMsg,
++          _exStack,
++          if(position(_exType, '/') > 0 AND _msgSig != '', 1, 3) AS _maxFrames,
++          arraySlice(if(length(_appFrames) > 0, _appFrames, _distinctFrames), 1, _maxFrames) AS _topFrames,
++          if(length(_topFrames) > 0, _topFrames[1], '') AS _topFrame,
++          arrayStringConcat(_topFrames, '\n') AS _fpFrames,
++          multiIf(
++            _customExtends AND _customExtension != '',
++            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, 'fp5', 'maple.fingerprint', _customExtension),
++            _customFp != '' AND NOT _customExtends,
++            cityHash64(OrgId, ServiceName, 'maple.fingerprint', _customFp),
++            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, 'fp5')
++          ) AS _hash,
++          if(_exType != '' AND NOT _spanKeyed, _exType, _statusLabel) AS _errorLabel
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          StatusMessage,
++          Duration,
++          ResourceAttributes,
++          SpanAttributes,
++          _exType,
++          _exMsg,
++          _exStack,
++          _customFp,
++          _customExtension,
++          _spanKeyed,
++          _customExtends,
+-- @@ 1736,12
+-- @@ 1749,25
+-- @@ 1784,2
+-- @@ 1787,93
+-- @@ 1892,2
+-- @@ 1901,9
++          arrayFilter((frame, i) -> i = 1 OR frame != _normFrames[i - 1], _normFrames, arrayEnumerate(_normFrames)) AS _distinctFrames,
++          arrayFilter(frame -> NOT match(frame, '(^|[ \\t("@/])(node_modules|site-packages|dist-packages|gems|pkg/mod)/|/python#/|/ruby/#/|/usr/local/go/src/|/rustc/|\\.cargo/registry/|^[ \\t]*at (java|javax|jdk|sun|kotlin|kotlinx|scala)\\.'), _distinctFrames) AS _appFrames
++        FROM (
+-- @@ 1912,1
++          Timestamp,
+-- @@ 1917,6
++          SpanName,
++          SpanKind,
+-- @@ 1925,44
++          ResourceAttributes,
++          SpanAttributes,
++          _exType,
++          _exMsg,
++          _exStack,
++          _msgText,
++          _customFp,
++          _customExtension,
+-- @@ 1971,9
+-- @@ 1981,2
+-- @@ 1984,6
+-- @@ 2003,7
+-- @@ 2011,27
++            JSONType(_msgText, 'title') = 'String' AND JSONExtractString(_msgText, 'title') != '', JSONExtractString(_msgText, 'title'),
++            JSONType(_msgText, 'message') = 'String' AND JSONExtractString(_msgText, 'message') != '', JSONExtractString(_msgText, 'message'),
++            JSONType(_msgText, 'error') = 'String' AND JSONExtractString(_msgText, 'error') != '', JSONExtractString(_msgText, 'error'),
++            JSONType(_msgText, '_tag') = 'String' AND JSONExtractString(_msgText, '_tag') != '', JSONExtractString(_msgText, '_tag'),
++            JSONType(_msgText, 'reason') = 'String' AND JSONExtractString(_msgText, 'reason') != '', JSONExtractString(_msgText, 'reason'),
++            JSONType(_msgText, 'name') = 'String' AND JSONExtractString(_msgText, 'name') != '', JSONExtractString(_msgText, 'name'),
++            JSONType(_msgText, 'type') = 'String' AND JSONExtractString(_msgText, 'type') != '', extract(JSONExtractString(_msgText, 'type'), '([^/]+)$'),
++            'JSON error'
++          ) AS _jsonLabel,
+-- @@ 2041,1
+-- @@ 2045,11
++          ) AS _normFrames
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          SpanName,
++          SpanKind,
++          StatusMessage,
++          Duration,
++          ResourceAttributes,
++          SpanAttributes,
++          if(
++            _ei > 0, EventsAttributes[_ei]['exception.type'],
++            if(_useAttrs, coalesce(nullIf(SpanAttributes['exception.type'], ''), SpanAttributes['error.type']), '')
++          ) AS _exType,
++          if(
++            _ei > 0, EventsAttributes[_ei]['exception.message'],
++            if(_useAttrs, coalesce(nullIf(SpanAttributes['exception.message'], ''), SpanAttributes['error.message']), StatusMessage)
++          ) AS _exMsg,
++          if(
++            _ei > 0, EventsAttributes[_ei]['exception.stacktrace'],
++            if(_useAttrs, SpanAttributes['exception.stacktrace'], '')
++          ) AS _exStack,
++          if(StatusMessage = '', _exMsg, StatusMessage) AS _msgText,
++          substringUTF8(
++            replaceRegexpAll(coalesce(nullIf(replaceRegexpAll(if(_ei > 0, EventsAttributes[_ei]['maple.fingerprint'], ''), '^[ \\t\\n\\r]+|[ \\t\\n\\r]+$', ''), ''), SpanAttributes['maple.fingerprint']), '^[ \\t\\n\\r]+|[ \\t\\n\\r]+$', ''),
++            1, 200
++          ) AS _customFp,
++          replaceRegexpAll(replaceRegexpAll(_customFp, '\\{\\{ ?default ?\\}\\}', ''), '^[ \\t\\n\\r]+|[ \\t\\n\\r]+$', '') AS _customExtension,
+-- @@ 2057,1
++            line -> match(line, '^[ \\t]*at |^[ \\t]*File "|^[ \\t]+from [^ ]+:[0-9]+|^[^ \\t@{"\\[]+@[^ \\t]*:[0-9]+|^[ \\t]*[^ \\t@{"\\[]*@([a-z][a-z0-9+.-]*:)?/[^ \\t]*:[0-9]+|^[ \\t]+[^ \\t]+\\.(go|rs):[0-9]+|^[0-9]+ +\\S.* +0x[0-9a-fA-F]+|^[^ \\t]+ \\([^ ()]+\\.go:[0-9]+\\)\\r?$')
+-- @@ 2063,7
++          ) AS _frameLines
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          SpanName,
++          SpanKind,
++          StatusMessage,
++          Duration,
++          ResourceAttributes,
++          SpanAttributes,
++          EventsAttributes,
++          arrayFirstIndex(n -> n = 'exception', EventsName) AS _ei,
++          _ei = 0 AND StatusMessage = '' AS _useAttrs,
++          toUInt16OrZero(
++            if(
++              SpanAttributes['http.response.status_code'] != '',
++              SpanAttributes['http.response.status_code'],
++              SpanAttributes['http.status_code']
+-- @@ 2071,11
++          ) AS _httpStatus
++        FROM traces
++        WHERE StatusCode = 'Error'
++        )
++        WHERE NOT (
++            _httpStatus >= 400 AND _httpStatus < 500
++            AND _ei = 0
++            AND SpanAttributes['exception.type'] = ''
++            AND (SpanAttributes['error.type'] = '' OR SpanAttributes['error.type'] = toString(_httpStatus))
++          )
++        )
++        )
++        )
++        );
++
++CREATE MATERIALIZED VIEW IF NOT EXISTS error_events_mv TO error_events AS
++SELECT
++          OrgId,
++          toDateTime(Timestamp) AS Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment']) AS DeploymentEnv,
++          _exType AS ExceptionType,
++          _exMsg AS ExceptionMessage,
++          _exStack AS ExceptionStacktrace,
++          _topFrame AS TopFrame,
++          _hash AS FingerprintHash,
++          StatusMessage,
++          Duration,
++          _errorLabel AS ErrorLabel,
++          ResourceAttributes['service.version'] AS ServiceVersion,
++          if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) AS UserId
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          StatusMessage,
++          Duration,
++          ResourceAttributes,
++          SpanAttributes,
++          _exType,
++          _exMsg,
++          _exStack,
++          if(position(_exType, '/') > 0 AND _msgSig != '', 1, 3) AS _maxFrames,
++          arraySlice(if(length(_appFrames) > 0, _appFrames, _distinctFrames), 1, _maxFrames) AS _topFrames,
+-- @@ 2084,1
+-- @@ 2092,1
++          if(_exType != '' AND NOT _spanKeyed, _exType, _statusLabel) AS _errorLabel
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          StatusMessage,
++          Duration,
++          ResourceAttributes,
++          SpanAttributes,
++          _exType,
++          _exMsg,
++          _exStack,
++          _customFp,
++          _customExtension,
++          _spanKeyed,
++          _customExtends,
++          if(_spanKeyed, SpanName, _msgText) AS _sigText,
++          _isJson AND JSONType(_msgText) = 'Object' AS _isJsonObj,
+-- @@ 2094,11
++            _isJsonObj, _jsonSig,
++            concat(
++              if(_spanKeyed, concat('span:', SpanKind, ' '), ''),
++              substringUTF8(
++              replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(substringUTF8(_sigText, 1, 1000), '\\x1b\\[[0-9;]*m', ''), '^((\\[Error\\]|[\\s\\S]*?DB::Exception:)[\\s\\S]*?)( [Ii]n scope | [Ww]hile processing )[\\s\\S]*', '\\1'), 'RouteNotFound \\(([A-Z]+) [^ \\t\\r\\n]*\\)?', 'RouteNotFound (\\1 PATH)'), '^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) /[^ \\t\\r\\n]* not found([\\r\\n]|$)', '\\1 PATH not found\\2'), '\\bCannot (GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) /[^ \\t\\r\\n]*', 'Cannot \\1 PATH'), '\\bRoute (GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS):/[^ \\t\\r\\n]* not found', 'Route \\1:PATH not found'), 'No route found for "([A-Z]+) [^"\\r\\n]*"', 'No route found for "\\1 PATH"'), '(^|[ \\t\\r\\n\'"(`=])~/[^ \'"`:,)]*', '\\1PATH'), '(^|[ \\t\\r\\n\'"(`=])/(tmp|var|srv|private|opt|mnt|data|Volumes|System|app|work|run|Users/[^/ \\t\\r\\n\'"`:,)]+|home/[^/ \\t\\r\\n\'"`:,)]+)([/.][^ \\t\\r\\n\'"`:,)]*)?([ \\t\\r\\n\'"`:,)]|$)', '\\1PATH\\4'), '(^|[ \\t\\r\\n\'"(`=])/(tmp|var|srv|private|opt|mnt|data|Volumes|System|app|work|run|Users/[^/ \\t\\r\\n\'"`:,)]+|home/[^/ \\t\\r\\n\'"`:,)]+)([/.][^ \\t\\r\\n\'"`:,)]*)?([ \\t\\r\\n\'"`:,)]|$)', '\\1PATH\\4'), '\\b[a-z]{2,8}_[a-z]*[A-Z0-9][A-Za-z0-9]{8,}\\b', 'ID'), '\\b[0-9A-HJKMNP-TV-Z]{26}\\b', 'ID'), '\\b(HTTP|[Ss]tatus_?[Cc]ode|[Ss]tatus|returned|code|failed|failed with)(:? ?|=)([1-4][0-9][0-9]|500)\\b', '\\1\\2§\\3'), '\\b(HTTP|[Ss]tatus_?[Cc]ode|[Ss]tatus|returned|code|failed|failed with)(:? ?|=)5(0[1-9]|[1-9][0-9])\\b', '\\1\\2§5xx'), '(^|[^§0-9A-Za-z_.])([1-4][0-9][0-9]|500) (GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) ', '\\1§\\2 \\3 '), '(^|[^§0-9A-Za-z_.])5(0[1-9]|[1-9][0-9]) (GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) ', '\\1§5xx \\3 '), '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}', 'EMAIL'), 'https?://[^/ )"]+', ''), '/[^/? \\t\\r\\n\'"`:,)]*[~@%$][^/? \\t\\r\\n\'"`:,)]*', '/#'), '([/.])v[0-9]+(alpha|beta|rc)[0-9]+([./?<> \\t\\r\\n\'"`:,)]|$)', '\\1v#\\2#\\3'), '[.](js|mjs|cjs|jsx|ts|tsx|css|map|json|html|htm|xml|txt|md|csv|pdf|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|wasm|zip|gz|ya?ml|php|py|rb|go|rs|java|sql|log)([/?<> \\t\\r\\n\'"`:,)]|$)', '⸱\\1\\2'), '/[^⸱/?<> \\t\\r\\n\'"`:,)]*[0-9][^0-9⸱/?<> \\t\\r\\n\'"`:,)][^⸱/?<> \\t\\r\\n\'"`:,)]*[0-9][^⸱/?<> \\t\\r\\n\'"`:,)]*([/?<> \\t\\r\\n\'"`:,)]|$)', '/#\\1'), '/[^⸱/?<> \\t\\r\\n\'"`:,)]*[0-9][^0-9⸱/?<> \\t\\r\\n\'"`:,)][^⸱/?<> \\t\\r\\n\'"`:,)]*[0-9][^⸱/?<> \\t\\r\\n\'"`:,)]*([/?<> \\t\\r\\n\'"`:,)]|$)', '/#\\1'), '/[0-9][^⸱/?<> \\t\\r\\n\'"`:,)]{4,}([/?<> \\t\\r\\n\'"`:,)]|$)', '/#\\1'), '/[0-9][^⸱/?<> \\t\\r\\n\'"`:,)]{4,}([/?<> \\t\\r\\n\'"`:,)]|$)', '/#\\1'), '/[^.⸱/?<> \\t\\r\\n\'"`:,)]+[.][^.⸱/?<> \\t\\r\\n\'"`:,)]+([.][^.⸱/?<> \\t\\r\\n\'"`:,)]+)*[.][^A-Z.⸱/?<> \\t\\r\\n\'"`:,)][^.⸱/?<> \\t\\r\\n\'"`:,)]*([/?<> \\t\\r\\n\'"`:,)]|$)', '/#\\2'), '/[^.⸱/?<> \\t\\r\\n\'"`:,)]+([.][^.⸱/?<> \\t\\r\\n\'"`:,)]+)*[.][^A-Z.⸱/?<> \\t\\r\\n\'"`:,)][^.⸱/?<> \\t\\r\\n\'"`:,)]*/', '/#/'), '/[^.⸱/?<> \\t\\r\\n\'"`:,)]+([.][^.⸱/?<> \\t\\r\\n\'"`:,)]+)*[.][^A-Z.⸱/?<> \\t\\r\\n\'"`:,)][^.⸱/?<> \\t\\r\\n\'"`:,)]*/', '/#/'), '⸱', '.'), '\'[^\' ]*([.][.][.]|[*]{3,})[^\' ]*\'', '\'#\''), '"[^" ]*([.][.][.]|[*]{3,})[^" ]*"', '"#"'), '/(Users|home)/[^/ ]+', '/~'), '[?][A-Za-z0-9_]+=[^ )"]*', '?#'), '\'[^\' ]*/[^\' ]*\'|\'[^\' ]{25,}\'', '\'#\''), '"[^" ]*/[^" ]*"|"[^" ]{25,}"', '"#"'), '`[^` ]*/[^` ]*`|`[^` ]{25,}`', '`#`'), '(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]{20,})', '\\1⟦\\2⟧'), '⟦([^⟧0-9]*)⟧', '\\1'), '⟦([^⟧A-Z]*)⟧', '\\1'), '⟦([^⟧a-z]*)⟧', '\\1'), '⟦[^⟧]*⟧', '#'), '(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]{10,})', '\\1⟦\\2⟧'), '⟦([^⟧]*[_-][^⟧]*)⟧', '\\1'), '⟦(0[xX][0-9a-fA-F]*)⟧', '\\1'), '⟦([^⟧]*[a-z][^⟧]*[A-Z][^⟧]*)⟧', '\\1'), '⟦([^⟧]*[A-Z][^⟧]*[a-z][^⟧]*)⟧', '\\1'), '⟦[^⟧]*[0-9][A-Za-z]+[0-9]+[A-Za-z]+[0-9][^⟧]*⟧', '#'), '⟦([^⟧]*)⟧', '\\1'), '(§[1-4][0-9][0-9]|§500|§5xx)|[0-9a-fA-F-]{6,}|[0-9]+', '\\1#'), '§([1-4][0-9][0-9]|500|5xx)#', '\\1'),
++              1, 120
++            )
++            )
++          ) AS _msgSig,
+-- @@ 2106,10
+-- @@ 2128,2
+-- @@ 2137,7
++          arrayFilter((frame, i) -> i = 1 OR frame != _normFrames[i - 1], _normFrames, arrayEnumerate(_normFrames)) AS _distinctFrames,
++          arrayFilter(frame -> NOT match(frame, '(^|[ \\t("@/])(node_modules|site-packages|dist-packages|gems|pkg/mod)/|/python#/|/ruby/#/|/usr/local/go/src/|/rustc/|\\.cargo/registry/|^[ \\t]*at (java|javax|jdk|sun|kotlin|kotlinx|scala)\\.'), _distinctFrames) AS _appFrames
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          SpanName,
++          SpanKind,
++          StatusMessage,
++          Duration,
++          ResourceAttributes,
++          SpanAttributes,
++          _exType,
++          _exMsg,
++          _exStack,
++          _msgText,
++          _customFp,
++          _customExtension,
++          (_exType = '' OR match(_exType, '^([0-9]+|_OTHER)$'))
++            AND _msgText = '' AND _exStack = '' AND SpanName != '' AS _spanKeyed,
++          match(_customFp, '\\{\\{ ?default ?\\}\\}') AS _customExtends,
++          isValidJSON(_msgText) AS _isJson,
++          arrayStringConcat(
++            arraySort(
++              arrayMap(
++                kv -> concat(kv.1, '=', if(
++                  kv.1 = 'type',
++                  replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(kv.2, '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}', 'EMAIL'), 'https?://[^/ )"]+', ''), '[0-9a-fA-F-]{6,}|[0-9]+', '#'),
++                  replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(kv.2, '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}', 'EMAIL'), 'https?://[^/ )"]+', ''), '/(Users|home)/[^/ ]+', '/~'), '[?][A-Za-z0-9_]+=[^ )"]*', '?#'), '"[^" ]*/[^" ]*"', '"#"'), '[0-9a-fA-F-]{6,}|[0-9]+', '#')
++                )),
++                JSONExtractKeysAndValuesRaw(_msgText)
++              )
++            ),
++            '|'
++          ) AS _jsonSig,
++          multiIf(
++            JSONType(_msgText, 'title') = 'String' AND JSONExtractString(_msgText, 'title') != '', JSONExtractString(_msgText, 'title'),
++            JSONType(_msgText, 'message') = 'String' AND JSONExtractString(_msgText, 'message') != '', JSONExtractString(_msgText, 'message'),
++            JSONType(_msgText, 'error') = 'String' AND JSONExtractString(_msgText, 'error') != '', JSONExtractString(_msgText, 'error'),
++            JSONType(_msgText, '_tag') = 'String' AND JSONExtractString(_msgText, '_tag') != '', JSONExtractString(_msgText, '_tag'),
++            JSONType(_msgText, 'reason') = 'String' AND JSONExtractString(_msgText, 'reason') != '', JSONExtractString(_msgText, 'reason'),
++            JSONType(_msgText, 'name') = 'String' AND JSONExtractString(_msgText, 'name') != '', JSONExtractString(_msgText, 'name'),
++            JSONType(_msgText, 'type') = 'String' AND JSONExtractString(_msgText, 'type') != '', extract(JSONExtractString(_msgText, 'type'), '([^/]+)$'),
++            'JSON error'
++          ) AS _jsonLabel,
++          arrayMap(
++            line -> replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(line, '@v?[0-9]+\\.[0-9]+\\.[0-9]+[^/ )]*', '@#'), '\\(index [0-9]+\\)', '(index #)'), 'file:///bundle/', ''), 'https?://[^/ )]+', ''), '(^|[ \\t("@])(file://)?([/.][^ \\t()"]*)?/(node_modules|site-packages|dist-packages|gems|pkg/mod)/', '\\1\\4/'), '([/-])v?[0-9]+\\.[0-9]+\\.[0-9]+[^/ )]*/', '\\1#/'), '(/python)[0-9]+\\.[0-9]+/', '\\1#/'), '(/\\$bunfs|[A-Z]:/~BUN)/root/', ''), '(\\$\\$Lambda|\\$Proxy|jdk\\.proxy|Generated[A-Za-z]*Accessor)\\$?[0-9]+', '\\1'), '(\\$(HibernateProxy|ByteBuddy|MockitoMock))\\$[A-Za-z0-9]+', '\\1'), '(-[A-Za-z0-9_-]{8})+\\.js', '.js'), '(-[A-Za-z0-9_-]{8})+\\.css', '.css'), '(/_astro/[^/ ).]+)\\.[A-Za-z0-9_-]{8}\\.js', '\\1.js'), ':[0-9]+|line [0-9]+|0x[0-9a-fA-F]+|[0-9a-fA-F]{8,}|[0-9]{6,}', ''), '^([ \\t]*at (async |new )?)([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$]))([.]([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$])))* \\(', '\\1('), '^([ \\t]*at (async |new )?)(([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$]))[.])+([^ ()]+ \\()', '\\1\\6'), '^[</.]*([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$]))([</.]+([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$])))*[</.]*@', '@'), '^(([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$]))[</.]+)+([^@ \\t]+@)', '\\4'),
++            arraySlice(
++              if(match(_frameLines[1], '^[ \\t]*File "'), arrayReverse(_frameLines), _frameLines),
++              1, 10
+-- @@ 2145,1
++          ) AS _normFrames
++        FROM (
+-- @@ 2148,1
++          Timestamp,
+-- @@ 2153,6
++          SpanName,
++          SpanKind,
+-- @@ 2161,27
++          ResourceAttributes,
++          SpanAttributes,
+-- @@ 2200,2
+-- @@ 2203,8
+-- @@ 2215,2
+-- @@ 2218,2
++          arrayFilter(
++            line -> match(line, '^[ \\t]*at |^[ \\t]*File "|^[ \\t]+from [^ ]+:[0-9]+|^[^ \\t@{"\\[]+@[^ \\t]*:[0-9]+|^[ \\t]*[^ \\t@{"\\[]*@([a-z][a-z0-9+.-]*:)?/[^ \\t]*:[0-9]+|^[ \\t]+[^ \\t]+\\.(go|rs):[0-9]+|^[0-9]+ +\\S.* +0x[0-9a-fA-F]+|^[^ \\t]+ \\([^ ()]+\\.go:[0-9]+\\)\\r?$')
++              AND position(line, '(definition)') = 0
++              AND NOT match(line, '^[ \\t]*at \\[')
++              AND NOT match(line, '^[ \\t]*at ([^(:]|:[^0-9])*:?$')
++              AND NOT match(line, '^[ \\t]*at ([^(]* \\()?(<anonymous>\\)?$|native(:|\\)|$)|node:|ext:)'),
++            splitByChar('\n', _exStack)
++          ) AS _frameLines
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          TraceId,
++          SpanId,
++          ParentSpanId,
++          ServiceName,
++          SpanName,
++          SpanKind,
++          StatusMessage,
++          Duration,
++          ResourceAttributes,
++          SpanAttributes,
++          EventsAttributes,
++          arrayFirstIndex(n -> n = 'exception', EventsName) AS _ei,
++          _ei = 0 AND StatusMessage = '' AS _useAttrs,
++          toUInt16OrZero(
++            if(
++              SpanAttributes['http.response.status_code'] != '',
++              SpanAttributes['http.response.status_code'],
++              SpanAttributes['http.status_code']
++            )
++          ) AS _httpStatus
++        FROM traces
++        WHERE StatusCode = 'Error'
++        )
++        WHERE NOT (
++            _httpStatus >= 400 AND _httpStatus < 500
++            AND _ei = 0
++            AND SpanAttributes['exception.type'] = ''
++            AND (SpanAttributes['error.type'] = '' OR SpanAttributes['error.type'] = toString(_httpStatus))
++          )
++        )
++        )
++        )
++        );
++
++CREATE MATERIALIZED VIEW IF NOT EXISTS error_fingerprint_lineage_mv TO error_fingerprint_lineage AS
++SELECT
++          OrgId,
++          toStartOfMinute(toDateTime(Timestamp)) AS Minute,
++          _hash AS FingerprintHash,
++          _prevHash AS PreviousFingerprintHash
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          if(position(_exType, '/') > 0 AND _msgSig != '', 1, 3) AS _maxFrames,
++          arraySlice(if(length(_appFrames) > 0, _appFrames, _distinctFrames), 1, _maxFrames) AS _topFrames,
++          if(position(_exType, '/') > 0 AND _prevMsgSig != '', 1, 3) AS _prevMaxFrames,
++          arraySlice(if(length(_prevAppFrames) > 0, _prevAppFrames, _prevDistinctFrames), 1, _prevMaxFrames) AS _prevTopFrames,
++          arrayStringConcat(_topFrames, '\n') AS _fpFrames,
++          arrayStringConcat(_prevTopFrames, '\n') AS _prevFpFrames,
++          multiIf(
++            _customExtends AND _customExtension != '',
++            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, 'fp5', 'maple.fingerprint', _customExtension),
++            _customFp != '' AND NOT _customExtends,
++            cityHash64(OrgId, ServiceName, 'maple.fingerprint', _customFp),
++            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, 'fp5')
++          ) AS _hash,
++          multiIf(
++            (_customFp != '' AND NOT _customExtends) OR _spanKeyed,
++            _hash,
++            _customExtends AND _customExtension != '',
++            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, 'fp4', 'maple.fingerprint', _customExtension),
++            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, 'fp4')
++          ) AS _prevHash
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          ServiceName,
++          _exType,
++          _customFp,
++          _customExtension,
++          _spanKeyed,
++          _customExtends,
++          if(_spanKeyed, SpanName, _msgText) AS _sigText,
+-- @@ 2221,25
+-- @@ 2256,2
+-- @@ 2266,0
++          arrayFilter((frame, i) -> i = 1 OR frame != _normFrames[i - 1], _normFrames, arrayEnumerate(_normFrames)) AS _distinctFrames,
++          arrayFilter(frame -> NOT match(frame, '(^|[ \\t("@/])(node_modules|site-packages|dist-packages|gems|pkg/mod)/|/python#/|/ruby/#/|/usr/local/go/src/|/rustc/|\\.cargo/registry/|^[ \\t]*at (java|javax|jdk|sun|kotlin|kotlinx|scala)\\.'), _distinctFrames) AS _appFrames,
++          arrayFilter((frame, i) -> i = 1 OR frame != _prevNormFrames[i - 1], _prevNormFrames, arrayEnumerate(_prevNormFrames)) AS _prevDistinctFrames,
++          arrayFilter(frame -> NOT match(frame, '(^|[ \\t("@/])(node_modules|site-packages|dist-packages|gems|pkg/mod)/|/python#/|/ruby/#/|/usr/local/go/src/|/rustc/|\\.cargo/registry/|^[ \\t]*at (java|javax|jdk|sun|kotlin|kotlinx|scala)\\.'), _prevDistinctFrames) AS _prevAppFrames
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          ServiceName,
++          SpanName,
++          SpanKind,
++          StatusMessage,
++          _ei,
++          _exType,
++          _msgText,
++          _customFp,
++          _customExtension,
++          (_exType = '' OR match(_exType, '^([0-9]+|_OTHER)$'))
++            AND _msgText = '' AND _exStack = '' AND SpanName != '' AS _spanKeyed,
++          match(_customFp, '\\{\\{ ?default ?\\}\\}') AS _customExtends,
++          isValidJSON(_msgText) AS _isJson,
++          arrayStringConcat(
++            arraySort(
++              arrayMap(
++                kv -> concat(kv.1, '=', if(
++                  kv.1 = 'type',
++                  replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(kv.2, '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}', 'EMAIL'), 'https?://[^/ )"]+', ''), '[0-9a-fA-F-]{6,}|[0-9]+', '#'),
++                  replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(kv.2, '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}', 'EMAIL'), 'https?://[^/ )"]+', ''), '/(Users|home)/[^/ ]+', '/~'), '[?][A-Za-z0-9_]+=[^ )"]*', '?#'), '"[^" ]*/[^" ]*"', '"#"'), '[0-9a-fA-F-]{6,}|[0-9]+', '#')
++                )),
++                JSONExtractKeysAndValuesRaw(_msgText)
++              )
++            ),
++            '|'
++          ) AS _jsonSig,
++          arrayMap(
++            line -> replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(line, '@v?[0-9]+\\.[0-9]+\\.[0-9]+[^/ )]*', '@#'), '\\(index [0-9]+\\)', '(index #)'), 'file:///bundle/', ''), 'https?://[^/ )]+', ''), '(^|[ \\t("@])(file://)?([/.][^ \\t()"]*)?/(node_modules|site-packages|dist-packages|gems|pkg/mod)/', '\\1\\4/'), '([/-])v?[0-9]+\\.[0-9]+\\.[0-9]+[^/ )]*/', '\\1#/'), '(/python)[0-9]+\\.[0-9]+/', '\\1#/'), '(/\\$bunfs|[A-Z]:/~BUN)/root/', ''), '(\\$\\$Lambda|\\$Proxy|jdk\\.proxy|Generated[A-Za-z]*Accessor)\\$?[0-9]+', '\\1'), '(\\$(HibernateProxy|ByteBuddy|MockitoMock))\\$[A-Za-z0-9]+', '\\1'), '(-[A-Za-z0-9_-]{8})+\\.js', '.js'), '(-[A-Za-z0-9_-]{8})+\\.css', '.css'), '(/_astro/[^/ ).]+)\\.[A-Za-z0-9_-]{8}\\.js', '\\1.js'), ':[0-9]+|line [0-9]+|0x[0-9a-fA-F]+|[0-9a-fA-F]{8,}|[0-9]{6,}', ''), '^([ \\t]*at (async |new )?)([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$]))([.]([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$])))* \\(', '\\1('), '^([ \\t]*at (async |new )?)(([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$]))[.])+([^ ()]+ \\()', '\\1\\6'), '^[</.]*([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$]))([</.]+([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$])))*[</.]*@', '@'), '^(([A-Za-z_$][A-Za-z0-9_$]?|[A-Za-z_$]([0-9$][A-Za-z0-9_$]|[A-Za-z0-9_$][0-9$]))[</.]+)+([^@ \\t]+@)', '\\4'),
++            arraySlice(
++              if(match(_frameLines[1], '^[ \\t]*File "'), arrayReverse(_frameLines), _frameLines),
++              1, 10
++            )
++          ) AS _normFrames,
++          arrayMap(
++            line -> replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(line, '@v?[0-9]+\\.[0-9]+\\.[0-9]+[^/ )]*', '@#'), '\\(index [0-9]+\\)', '(index #)'), 'file:///bundle/', ''), 'https?://[^/ )]+', ''), '(^|[ \\t("@])(file://)?([/.][^ \\t()"]*)?/(node_modules|site-packages|dist-packages|gems|pkg/mod)/', '\\1\\4/'), '([/-])v?[0-9]+\\.[0-9]+\\.[0-9]+[^/ )]*/', '\\1#/'), '(/python)[0-9]+\\.[0-9]+/', '\\1#/'), '(/\\$bunfs|[A-Z]:/~BUN)/root/', ''), '(\\$\\$Lambda|\\$Proxy|jdk\\.proxy|Generated[A-Za-z]*Accessor)\\$?[0-9]+', '\\1'), '(\\$(HibernateProxy|ByteBuddy|MockitoMock))\\$[A-Za-z0-9]+', '\\1'), '(-[A-Za-z0-9_-]{8})+\\.js', '.js'), '(-[A-Za-z0-9_-]{8})+\\.css', '.css'), '(/_astro/[^/ ).]+)\\.[A-Za-z0-9_-]{8}\\.js', '\\1.js'), ':[0-9]+|line [0-9]+|0x[0-9a-fA-F]+|[0-9a-fA-F]{8,}|[0-9]{6,}', ''),
++            arraySlice(
++              if(match(_prevFrameLines[1], '^[ \\t]*File "'), arrayReverse(_prevFrameLines), _prevFrameLines),
++              1, 10
++            )
++          ) AS _prevNormFrames
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          ServiceName,
++          SpanName,
++          SpanKind,
++          StatusMessage,
++          _ei,
++          if(
++            _ei > 0, EventsAttributes[_ei]['exception.type'],
++            if(_useAttrs, coalesce(nullIf(SpanAttributes['exception.type'], ''), SpanAttributes['error.type']), '')
++          ) AS _exType,
++          if(
++            _ei > 0, EventsAttributes[_ei]['exception.message'],
++            if(_useAttrs, coalesce(nullIf(SpanAttributes['exception.message'], ''), SpanAttributes['error.message']), StatusMessage)
++          ) AS _exMsg,
++          if(
++            _ei > 0, EventsAttributes[_ei]['exception.stacktrace'],
++            if(_useAttrs, SpanAttributes['exception.stacktrace'], '')
++          ) AS _exStack,
++          if(StatusMessage = '', _exMsg, StatusMessage) AS _msgText,
++          substringUTF8(
++            replaceRegexpAll(coalesce(nullIf(replaceRegexpAll(if(_ei > 0, EventsAttributes[_ei]['maple.fingerprint'], ''), '^[ \\t\\n\\r]+|[ \\t\\n\\r]+$', ''), ''), SpanAttributes['maple.fingerprint']), '^[ \\t\\n\\r]+|[ \\t\\n\\r]+$', ''),
++            1, 200
++          ) AS _customFp,
++          replaceRegexpAll(replaceRegexpAll(_customFp, '\\{\\{ ?default ?\\}\\}', ''), '^[ \\t\\n\\r]+|[ \\t\\n\\r]+$', '') AS _customExtension,
+-- @@ 2274,18
+-- @@ 2299,76
++          ) AS _prevFrameLines
++        FROM (
++        SELECT
++          OrgId,
++          Timestamp,
++          ServiceName,
++          SpanName,
++          SpanKind,
++          StatusMessage,
++          SpanAttributes,
++          EventsAttributes,
++          arrayFirstIndex(n -> n = 'exception', EventsName) AS _ei,
++          _ei = 0 AND StatusMessage = '' AS _useAttrs,
+-- @@ 2382,5
+-- @@ 2389,10
++        )
++        WHERE NOT (
+-- @@ 2404,1
++        )
++        )
++        )
++        )
++        WHERE _hash != _prevHash;
