@@ -513,3 +513,34 @@ test("a failed customer read keeps a plan already read, and lets an org without 
 	expect(accessAfterFailure([new BillingSubscription({ planId: "trial", status: "active" })])).toBe("app")
 	expect(accessAfterFailure([])).toBe("unknown")
 })
+
+test("a billing banner is remembered for the next visit, and forgotten once billing has nothing to say", () => {
+	const read = (model: RootModel, status: string, readAtMs: number) =>
+		update(
+			model,
+			RootMessage.SucceededLoadCustomer({
+				orgId: ORG,
+				customer: new BillingCustomer({
+					id: ORG,
+					subscriptions: [new BillingSubscription({ planId: "startup", status })],
+				}),
+				readAtMs,
+			}),
+			entries,
+		)
+	const waiting: RootModel = { ...base, customer: { orgId: ORG, data: CustomerData.Loading() } }
+
+	const lapsed = read(waiting, "expired", 5)
+	expect(namesOf(lapsed.commands)).toContain("SaveRememberedBilling")
+	expect(lapsed.model.shell.rememberedBilling[ORG]?.readAtMs).toBe(5)
+
+	const active = read(lapsed.model, "active", 6)
+	expect(namesOf(active.commands)).toContain("SaveRememberedBilling")
+	expect(active.model.shell.rememberedBilling).toEqual({})
+
+	// a paying org has nothing to remember, so storage is left alone
+	expect(namesOf(read(waiting, "active", 5).commands)).not.toContain("SaveRememberedBilling")
+	// another org's late answer changes nothing
+	const other: RootModel = { ...waiting, customer: { orgId: "org_other", data: CustomerData.Loading() } }
+	expect(read(other, "expired", 5).model).toBe(other)
+})

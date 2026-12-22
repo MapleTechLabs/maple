@@ -4,11 +4,12 @@
  * every piece reads the app's resources and the page channels from the root's context.
  */
 import { Command, type Query } from "effect/ui"
-import { DashboardWidgetSchema } from "@maple/domain/http"
+import { type BillingCustomer, DashboardWidgetSchema } from "@maple/domain/http"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { isChunkLoadError } from "@maple/web-data/lib/chunk-reload"
 import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
 import { BillingCustomerCache } from "../data/billing-customer"
+import { saveRememberedBilling } from "../kit/billing/remembered-billing"
 import { identifySession } from "../data/analytics"
 import { OrgCollections } from "../data/collections/org-collections"
 import { IntegrationStatuses } from "../data/integration-statuses"
@@ -95,6 +96,9 @@ export const waitCustomerGrace = (orgId: string): RootEffect =>
 
 export const savePlanKnown = (orgId: string, mayRenderApp: boolean): RootEffect =>
 	completed(saveSelectedPlanKnown(orgId, mayRenderApp))
+
+export const saveBilling = (orgId: string, customer: BillingCustomer | null): RootEffect =>
+	completed(saveRememberedBilling(orgId, customer))
 
 export const readTimeRange = (orgId: string): RootEffect =>
 	Effect.map(Effect.all([readSessionTimeRange(orgId), Clock.currentTimeMillis]), ([value, nowMs]) =>

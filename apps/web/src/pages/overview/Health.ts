@@ -147,7 +147,8 @@ export const HealthList = <M>(
 						.key("loaded")
 						.class("space-y-2")
 						.children(
-							gap ? HealthGapNotice(h, gap) : null,
+							// With no service there is no health to leave anything out of.
+							gap !== null && rows.length > 0 ? HealthGapNotice(h, gap) : null,
 							HStack(h, {
 								wrap: true,
 								className: "gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums",

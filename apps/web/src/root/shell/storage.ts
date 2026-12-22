@@ -3,7 +3,21 @@
  * read once before the first render (`readShellFlags`) and written back as plain Effects.
  */
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
-import { Number as Num, Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
+import {
+	decodeRememberedCustomer,
+	REMEMBERED_BILLING_PREFIX,
+	type RememberedBilling,
+} from "../../kit/billing/remembered-billing"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Effect,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { readDashboardFavorites } from "./favorites"
 import { NavSurface } from "./nav"
 import { detectPlatform, Platform } from "./shortcuts"
@@ -54,6 +68,7 @@ export type ShellFlags = Readonly<{
 	collapsedNavGroups?: ReadonlyArray<string>
 	noScheduleOrgs?: Readonly<Record<string, number>>
 	rememberedSurfaces?: Readonly<Record<string, ReadonlyArray<NavSurface>>>
+	rememberedBilling?: Readonly<Record<string, RememberedBilling>>
 	isQuotaApproachingDismissed?: boolean
 	iosPromptDismissedUsers?: ReadonlyArray<string>
 	trialOfferDismissedOrgs?: ReadonlyArray<string>
@@ -123,6 +138,8 @@ export const isSidebarOpenIn = (cookie: string): boolean =>
 export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* () {
 	const isMarked = (raw: string) => (raw === "1" ? Option.some(true) : Option.none())
 	const dismissedIos = yield* readPrefixed(IOS_PROMPT_STORAGE_PREFIX, isMarked)
+	const customers = yield* readPrefixed(REMEMBERED_BILLING_PREFIX, decodeRememberedCustomer)
+	const nowMs = yield* Clock.currentTimeMillis
 	const dismissedTrialOffers = yield* readPrefixed(TRIAL_OFFER_STORAGE_PREFIX, isMarked)
 	return {
 		isSidebarOpen: isSidebarOpenIn(document.cookie),
@@ -143,6 +160,8 @@ export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* ()
 			INFRA_SURFACES_STORAGE_PREFIX,
 			Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(NavSurface))),
 		),
+		// Stamped with this visit, so a trial counts its days from today.
+		rememberedBilling: Rec.map(customers, (customer) => ({ customer, readAtMs: nowMs })),
 		isQuotaApproachingDismissed: yield* readQuotaApproachingDismissed,
 		iosPromptDismissedUsers: Rec.keys(dismissedIos),
 		trialOfferDismissedOrgs: Rec.keys(dismissedTrialOffers),
