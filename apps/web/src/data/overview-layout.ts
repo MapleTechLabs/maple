@@ -2,11 +2,12 @@ import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage
 import { Array as Arr, Number as Num, Option, Order, Schema, String as Str } from "effect"
 import type { AppRoute } from "../route"
 
+/** In priority order: it breaks ties in the suggested ranking, so health leads. */
 export const SectionId = Schema.Literals([
-	"cost",
-	"infra",
-	"reviews",
 	"services",
+	"infra",
+	"cost",
+	"reviews",
 	"web",
 	"errors",
 	"agents",
@@ -16,15 +17,35 @@ export const SectionId = Schema.Literals([
 export type SectionId = typeof SectionId.Type
 export const Idea = Schema.Literals(["budget", "postMerge", "map"])
 export type Idea = typeof Idea.Type
-export const CardSize = Schema.Literals(["s", "m", "l"])
-export type CardSize = typeof CardSize.Type
+/**
+ * `main` is the wide column: the sections that can say something is wrong. `side` is the rail beside
+ * it. Telemetry holds a row of charts, so it takes the page's width under both.
+ */
+export type Column = "main" | "side" | "full"
+const COLUMN = {
+	services: "main",
+	infra: "main",
+	errors: "main",
+	deployments: "main",
+	cost: "side",
+	reviews: "side",
+	agents: "side",
+	web: "side",
+	telemetry: "full",
+} as const satisfies Record<SectionId, Column>
+export const columnOf = (id: SectionId): Column => COLUMN[id]
+/** The cards that share a card's column, in order. */
+export const columnCards = (order: readonly SectionId[], id: SectionId) =>
+	Arr.filter(order, (other) => columnOf(other) === columnOf(id))
 const CardPref = Schema.Struct({
 	id: SectionId,
-	size: Schema.NullOr(CardSize),
+	// Cards had a size before the page had columns. A tab still on that build drops a layout without
+	// the field, so it is written, as `null`, and never read.
+	size: Schema.NullOr(Schema.Literals(["s", "m", "l"])),
 	view: Schema.NullOr(Schema.String),
 })
 export const Layout = Schema.Struct({
-	// Only cards whose size or view was changed. Absent on automatic and older layouts.
+	// Only cards whose view was changed. Absent on automatic and older layouts.
 	cards: Schema.optionalKey(Schema.Array(CardPref)),
 	// `null` keeps the automatic ranking, whatever the cards hold.
 	order: Schema.NullOr(Schema.Array(SectionId)),
@@ -33,24 +54,13 @@ export const Layout = Schema.Struct({
 })
 export type Layout = typeof Layout.Type
 export const AUTO: Layout = { order: null, dismissed: [], suggestions: true }
-export const isCustom = (layout: Layout) => layout.order !== null || (layout.cards?.length ?? 0) > 0
 const prefOf = (layout: Layout, id: SectionId) =>
 	Option.getOrUndefined(Arr.findFirst(layout.cards ?? [], (card) => card.id === id))
-/** Telemetry holds four charts, so it starts on a row of its own. */
-export const sizeOf = (layout: Layout, id: SectionId): CardSize =>
-	prefOf(layout, id)?.size ?? (id === "telemetry" ? "l" : "m")
 export const viewOf = (layout: Layout, id: SectionId) => prefOf(layout, id)?.view ?? null
-export const withCard = (
-	layout: Layout,
-	id: SectionId,
-	patch: { readonly size?: CardSize; readonly view?: string },
-): Layout => {
-	const current = prefOf(layout, id) ?? { id, size: null, view: null }
-	return {
-		...layout,
-		cards: [...Arr.filter(layout.cards ?? [], (card) => card.id !== id), { ...current, ...patch }],
-	}
-}
+export const withView = (layout: Layout, id: SectionId, view: string): Layout => ({
+	...layout,
+	cards: [...Arr.filter(layout.cards ?? [], (card) => card.id !== id), { id, size: null, view }],
+})
 /** A new order keeps saved cards this viewer may not see right now, so they return with access. */
 export const withOrder = (
 	layout: Layout,
@@ -65,34 +75,6 @@ export const pinCard = (order: readonly SectionId[], id: SectionId, index: numbe
 	const at = Num.min(index, order.length)
 	return [...order.slice(0, at), id, ...order.slice(at)]
 }
-/** A card's size, and whether the user chose it. */
-export const slotOf = (layout: Layout, id: SectionId) => ({
-	size: sizeOf(layout, id),
-	isChosen: (prefOf(layout, id)?.size ?? null) !== null,
-})
-/** Columns out of twelve by page width; every card is full width on a narrow page. */
-const COLUMNS = { mid: { s: 6, m: 6, l: 12 }, wide: { s: 4, m: 6, l: 12 } } as const
-/**
- * Columns per card, in order. A row that would end short gives its spare columns to its last
- * automatically sized card, so the default layout has no holes and a chosen size is kept.
- */
-export const spansOf = (slots: ReadonlyArray<ReturnType<typeof slotOf>>, tier: keyof typeof COLUMNS) => {
-	const columns = Arr.map(slots, (slot) => COLUMNS[tier][slot.size])
-	// A card that does not fit the row starts the next one.
-	const rows = Arr.reduce(columns, Arr.empty<{ cards: number[]; used: number }>(), (rows, span, i) => {
-		const row = rows.at(-1)
-		return row === undefined || Num.sum(row.used, span) > 12
-			? [...rows, { cards: [i], used: span }]
-			: [...rows.slice(0, -1), { cards: [...row.cards, i], used: Num.sum(row.used, span) }]
-	})
-	const stretched = Arr.map(rows, (row) => ({
-		card: Option.getOrNull(Arr.findLast(row.cards, (i) => slots[i]?.isChosen === false)),
-		spare: Num.subtract(12, row.used),
-	}))
-	return Arr.map(columns, (span, i) =>
-		Num.sum(span, Option.getOrUndefined(Arr.findFirst(stretched, (row) => row.card === i))?.spare ?? 0),
-	)
-}
 const Visit = Schema.Struct({ day: Schema.Int, section: SectionId })
 type Visit = typeof Visit.Type
 export const HomeState = Schema.Struct({
@@ -100,6 +82,8 @@ export const HomeState = Schema.Struct({
 	visits: Schema.Array(Visit),
 	/** The suggested cards the last visit settled on: this visit opens on them, before any probe. */
 	shown: Schema.optionalKey(Schema.Array(SectionId)),
+	/** Each card's height with its answer last visit, by `heightKey`: this visit reserves it. */
+	heights: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
 })
 export type HomeState = typeof HomeState.Type
 
@@ -150,6 +134,32 @@ const layoutJson = Schema.fromJsonString(Layout)
 const visitsJson = Schema.fromJsonString(Schema.Array(Visit))
 const shownJson = Schema.fromJsonString(Schema.Array(SectionId))
 const decodeShown = Schema.decodeUnknownOption(shownJson)
+/** Text wraps by width, so heights hold only for the window width they were measured at. */
+const Heights = Schema.Struct({ width: Schema.Number, cards: Schema.Record(Schema.String, Schema.Number) })
+const heightsJson = Schema.fromJsonString(Heights)
+const decodeHeights = Schema.decodeUnknownOption(heightsJson)
+/** A card's views differ in height, so each is remembered on its own. */
+export const heightKey = (id: SectionId, view: string | null) => (view === null ? id : `${id}.${view}`)
+const heightsAt = (key: string, width: number): Readonly<Record<string, number>> =>
+	Option.getOrElse(
+		Option.map(
+			Option.filter(
+				Option.flatMap(readLocalStorage(key + ".heights"), decodeHeights),
+				(stored) => stored.width === width,
+			),
+			(stored) => stored.cards,
+		),
+		() => ({}),
+	)
+/** Keeps a card's height for the next visit; a refused write only costs it the reserved space. */
+export const saveHeight = (key: string, card: string, height: number, width: number) => {
+	const cards = heightsAt(key, width)
+	if (cards[card] !== height)
+		writeLocalStorage(
+			key + ".heights",
+			Schema.encodeSync(heightsJson)({ width, cards: { ...cards, [card]: height } }),
+		)
+}
 const decodeLayout = Schema.decodeUnknownOption(layoutJson)
 const decodeVisits = Schema.decodeUnknownOption(visitsJson)
 const visitsAt = (key: string, nowMs: number) =>
@@ -163,13 +173,14 @@ export const recordVisit = (key: string, section: SectionId, nowMs: number) => {
 	if (!Arr.some(visits, (v) => v.section === section && v.day === day))
 		writeLocalStorage(key + ".visits", Schema.encodeSync(visitsJson)([...visits, { section, day }]))
 }
-export const readHome = (key: string, nowMs: number): HomeState => ({
+export const readHome = (key: string, nowMs: number, width: number): HomeState => ({
 	layout: Option.getOrElse(Option.flatMap(readLocalStorage(key), decodeLayout), () => AUTO),
 	visits: visitsAt(key, nowMs),
 	...Option.match(Option.flatMap(readLocalStorage(key + ".shown"), decodeShown), {
 		onNone: () => undefined,
 		onSome: (shown) => ({ shown }),
 	}),
+	heights: heightsAt(key, width),
 })
 /** Keeps the suggested cards for the next visit; a refused write only costs it the early start. */
 export const saveShown = (key: string, shown: readonly SectionId[]) =>
@@ -206,18 +217,20 @@ export const activeSections = (
 	return shown.length > 0 ? shown : suggestedSections(state, available)
 }
 export const EditAction = Schema.Literals(["add", "remove", "earlier", "later"])
+/** The next card up (-1) or down (1) in the same column: what a move swaps with. */
+export const neighbourOf = (order: readonly SectionId[], id: SectionId, offset: -1 | 1) => {
+	const cards = columnCards(order, id)
+	return cards[Num.sum(cards.indexOf(id), offset)]
+}
 export const editSections = (order: readonly SectionId[], id: SectionId, action: typeof EditAction.Type) => {
 	const at = order.indexOf(id)
 	if (action === "add") return at < 0 ? [...order, id] : order
 	if (at < 0 || order.length === 1) return order
 	if (action === "remove") return Arr.filter(order, (k) => k !== id)
-	const to = action === "earlier" ? Num.decrement(at) : Num.increment(at)
-	if (to < 0 || to >= order.length) return order
-	const next = Arr.filter(order, (k) => k !== id)
-	next.splice(to, 0, id)
-	return next
+	const neighbour = neighbourOf(order, id, action === "earlier" ? -1 : 1)
+	return neighbour === undefined ? order : moveSection(order, id, neighbour, action === "later")
 }
-/** A drop lands the dragged section before or after the one it was dropped on. */
+/** A drop lands the dragged section before or after the one it was dropped on, in its own column. */
 export const moveSection = (
 	order: readonly SectionId[],
 	id: SectionId,
@@ -225,6 +238,7 @@ export const moveSection = (
 	after: boolean,
 ) => {
 	if (id === target || !order.includes(id) || !order.includes(target)) return order
+	if (columnOf(id) !== columnOf(target)) return order
 	const next = Arr.filter(order, (k) => k !== id)
 	const at = next.indexOf(target)
 	next.splice(after ? Num.increment(at) : at, 0, id)

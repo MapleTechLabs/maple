@@ -19,15 +19,7 @@ import {
 	QuickStartTag,
 	writeFacetsHint,
 } from "../../queries/overview"
-import {
-	Layout,
-	SectionId,
-	EditAction,
-	CardSize,
-	Idea,
-	saveLayout,
-	saveShown,
-} from "../../data/overview-layout"
+import { Layout, SectionId, EditAction, Idea, saveLayout, saveShown } from "../../data/overview-layout"
 import { GithubStatus } from "../../queries/integrations"
 import { ListCostBudgets } from "../../queries/cost"
 import { CostDataTag, CostSourcesTag } from "../../queries/cost-page"
@@ -41,7 +33,6 @@ import { FacetsHint, SetupServiceRow } from "./data"
 export const OverviewMessage = UiSchema.TaggedEnum({
 	// Every layout change saves at once: there is no edit mode to leave.
 	EditedSection: { id: SectionId, action: EditAction },
-	ResizedCard: { id: SectionId, size: CardSize },
 	PickedCardView: { id: SectionId, view: Schema.String },
 	UndidRemove: {},
 	ExpiredUndo: { version: Schema.Number },

@@ -18,7 +18,7 @@ import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
 import { Navigate, RefreshInfraSurfaces, ShowToast } from "../../app-requests"
 import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
-import { DropPreview, HandFocus, HoldFocus, TakeFocus } from "./Customize"
+import { DropPreview, HandFocus, HoldFocus, RememberHeights, TakeFocus } from "./Customize"
 import { DEFAULT_HINT, type FacetsHint } from "./data"
 import type { Search } from "./derive"
 import { ABSENT, FACETS, OVERVIEW_NOW, PRESENT, SNAPSHOT } from "./fixture-data"
@@ -190,6 +190,7 @@ describe("overview reads", () => {
 					for (const { name, args } of page.queryInfo)
 						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					page.expectMount(RememberHeights({ storageKey: key }))
 					const preview = HtmlLocator.role("group", { name: "Preview" })
 					const mapLink = HtmlLocator.role("button", { name: /Explore the service map/ })
 					// The suggestion hands the focus to its card's menu if it goes while holding it.
@@ -268,6 +269,7 @@ describe("overview reads", () => {
 					for (const { name, args } of page.queryInfo)
 						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					page.expectMount(RememberHeights({ storageKey: key }))
 					page.expect(Locator.text("Previous period not compared")).toExist()
 					page.expect(Locator.text("vs previous")).toBeAbsent()
 				}),
@@ -303,6 +305,7 @@ describe("overview reads", () => {
 						)
 							page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					page.expectMount(RememberHeights({ storageKey: key }))
 					const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 					page.expect(button("Reorder Code reviews")).toExist()
 					page.expect(button("Web analytics options")).toExist()
@@ -347,6 +350,7 @@ describe("overview reads", () => {
 					for (const { name, args } of page.queryInfo)
 						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					page.expectMount(RememberHeights({ storageKey: key }))
 					const button = (name: string) => HtmlLocator.role("button", { name })
 					page.childEmit(
 						Menu,
@@ -367,7 +371,7 @@ describe("overview reads", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("the card menu picks both what a card shows and its size", () =>
+	it("the card menu picks what a card shows", () =>
 		expect(
 			story(
 				Effect.gen(function* () {
@@ -385,6 +389,7 @@ describe("overview reads", () => {
 						if (args !== undefined && name !== "entry" && name !== "home")
 							page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					page.expectMount(RememberHeights({ storageKey: key }))
 					const saved = (cards: Layout["cards"]) => {
 						expect(pendingArgs(page, SaveLayout.key)).toEqual({
 							key,
@@ -395,17 +400,15 @@ describe("overview reads", () => {
 							Component.noop,
 						)
 					}
-					// The card has no control of its own for the view: the menu holds both groups.
+					// The card has no control of its own for the view: the menu holds it.
 					page.expect(HtmlLocator.role("button", { name: "Cloud cost options" })).toExist()
 					page.childEmit(Menu, "card-menu-cost", MenuEvents.SelectedRadio({ value: "provider" }))
 					saved([{ id: "cost", size: null, view: "provider" }])
-					page.childEmit(Menu, "card-menu-cost", MenuEvents.SelectedRadio({ value: "s" }))
-					saved([{ id: "cost", size: "s", view: "provider" }])
 				}),
 			),
 		).resolves.toBeUndefined())
 
-	it("reorders by drag, saves a size and a view on the card, and undoes a reset", async () => {
+	it("reorders by drag within a column, saves a view on the card, and undoes a reset", async () => {
 		await expect(
 			story(
 				Effect.gen(function* () {
@@ -430,6 +433,9 @@ describe("overview reads", () => {
 					s.send(OverviewMessage.StartedCardDrag({ id: "reviews" })).expectNone()
 					s.send(OverviewMessage.DraggedOverCard({ id: "reviews", after: true })).expectNone()
 					expect(s.model.home.drop).toBeNull()
+					// The other column takes no drop: a card stays in its own.
+					s.send(OverviewMessage.DraggedOverCard({ id: "services", after: true })).expectNone()
+					expect(s.model.home.drop).toBeNull()
 					// On the card right after the dragged one, "before" would move nothing: it lands after.
 					s.send(OverviewMessage.DraggedOverCard({ id: "web", after: false })).expectNone()
 					expect(s.model.home.drop).toEqual({ id: "web", after: true })
@@ -441,18 +447,13 @@ describe("overview reads", () => {
 					saved(moved)
 					expect(s.model.home.dragging).toBeNull()
 					s.send(OverviewMessage.EndedCardDrag()).expectNone()
-					s.send(OverviewMessage.ResizedCard({ id: "web", size: "s" })).expectExact(
-						SaveLayout,
-						TrackOverview,
-					)
-					const sized: Layout = { ...moved, cards: [{ id: "web", size: "s", view: null }] }
-					saved(sized)
+					expect(s.model.home.announcement).toBe("Moved Code reviews to position 2 of 2")
 					s.send(OverviewMessage.RestoredDefaults())
 						.pipe(waiting)
 						.expectExact(SaveLayout, TrackOverview, ExpireUndo)
 					s.keepPending(ExpireUndo)
 					saved(AUTO)
-					expect(s.model.home.removed).toMatchObject({ id: null, previous: sized })
+					expect(s.model.home.removed).toMatchObject({ id: null, previous: moved })
 					s.send(OverviewMessage.UndidRemove())
 						.pipe(waiting)
 						.expectExact(ExpireUndo, SaveLayout, TrackOverview)
@@ -460,7 +461,7 @@ describe("overview reads", () => {
 						.keepPending("reviewStats")
 						.keepPending("reviews")
 						.keepPending("reviewSettings")
-					saved(sized)
+					saved(moved)
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 					s.send(OverviewMessage.PickedCardView({ id: "cost", view: "provider" })).expectExact(
 						SaveLayout,
@@ -468,10 +469,7 @@ describe("overview reads", () => {
 					)
 					saved({
 						...moved,
-						cards: [
-							{ id: "web", size: "s", view: null },
-							{ id: "cost", size: null, view: "provider" },
-						],
+						cards: [{ id: "cost", size: null, view: "provider" }],
 					})
 					// Closing a preview hands the focus back to the suggestion that opened it.
 					s.send(OverviewMessage.PreviewedIdea({ idea: "budget" })).expectExact(TrackOverview)
@@ -542,7 +540,7 @@ describe("overview reads", () => {
 					s.send(OverviewMessage.RankedCards()).expectExact(SaveShown)
 					expect(pendingArgs(s, SaveShown.key)).toEqual({
 						key,
-						shown: ["cost", "infra", "reviews", "services"],
+						shown: ["services", "infra", "cost", "reviews"],
 					})
 					s.resolve(SaveShown, Component.noop)
 					expect(s.model.home.shown).toEqual(["web", "errors"])
@@ -622,7 +620,7 @@ describe("overview reads", () => {
 					s.loaded("costSources", LAB_SOURCES.synced).loaded("github", GITHUB).pipe(waiting)
 					s.send(OverviewMessage.RankedCards()).expectExact(ExpireUndo, SaveShown)
 					s.resolve(SaveShown, Component.noop)
-					expect(s.model.home.shown).toEqual(["cost", "infra", "reviews", "services"])
+					expect(s.model.home.shown).toEqual(["services", "infra", "cost", "reviews"])
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 })).pipe(waiting)
 				}),
 			),
@@ -741,7 +739,7 @@ it("overview setup checklist", async () => {
 				expect(held).toContain("waiting:")
 				s.send(OverviewMessage.RankedCards()).expectNone()
 				// a reset while it waits drops the order an earlier visit kept
-				s.send(OverviewMessage.ResizedCard({ id: "services", size: "l" })).pipe(waiting)
+				s.send(OverviewMessage.PickedCardView({ id: "services", view: "slowest" })).pipe(waiting)
 				s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).pipe(tracked)
 				s.send(OverviewMessage.RestoredDefaults()).pipe(waiting)
 				expect(pendingArgs(s, SaveShown.key)).toMatchObject({ shown: [] })

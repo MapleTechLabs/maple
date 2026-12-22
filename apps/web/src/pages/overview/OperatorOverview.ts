@@ -116,12 +116,15 @@ import { GetAnalyticsSummary } from "../../queries/analytics"
 import { ExpireUndo, SaveLayout, SaveShown, TrackOverview, trackLayout, trackSuggestion } from "./messages"
 import {
 	activeSections,
+	columnCards,
+	columnOf,
 	editSections,
 	moveSection,
 	pinCard,
-	withCard,
+	withView,
 	withOrder,
 	type Layout,
+	type SectionId,
 } from "../../data/overview-layout"
 
 import { ReadInfraSurfaces, RefreshInfraSurfaces } from "../../app-requests"
@@ -550,6 +553,12 @@ const quietPage = (
 	return quiet?._tag === "Never" && hasChecklist ? null : quiet
 }
 
+/** Where a move left a card, counted in its own column: a move never leaves it. */
+const movedTo = (order: ReadonlyArray<SectionId>, id: SectionId) => {
+	const cards = columnCards(order, id)
+	return `Moved ${sections[id][0]} to position ${Num.increment(cards.indexOf(id))} of ${cards.length}`
+}
+
 const navigateTo = (search: Search) =>
 	Navigate.make({ url: hrefOf(AppRoute.Home({ search })), isReplace: false })
 
@@ -756,10 +765,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				return $.evolve({
 					home: stored($.model.home, key, layout, {
 						arrived: action === "add" ? id : null,
-						announcement:
-							action === "add"
-								? `Added ${title}`
-								: `Moved ${title} to position ${Num.increment(next.indexOf(id))} of ${next.length}`,
+						announcement: action === "add" ? `Added ${title}` : movedTo(next, id),
 					}),
 				})
 					.run(SaveLayout.make({ key, layout }))
@@ -781,18 +787,10 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				.run(trackLayout({ action, card: id, position: Num.increment(order.indexOf(id)) }))
 				.run(ExpireUndo.make({ version: undoVersion }))
 		},
-		ResizedCard: ($, { id, size }) => {
-			const { key, state } = homeOf($)
-			if (key === null) return $.model
-			const layout = withCard(state.layout, id, { size })
-			return $.evolve({ home: stored($.model.home, key, layout) })
-				.run(SaveLayout.make({ key, layout }))
-				.run(trackLayout({ action: "resize", card: id, size }))
-		},
 		PickedCardView: ($, { id, view }) => {
 			const { key, state } = homeOf($)
 			if (key === null) return $.model
-			const layout = withCard(state.layout, id, { view })
+			const layout = withView(state.layout, id, view)
 			return $.evolve({ home: stored($.model.home, key, layout) })
 				.run(SaveLayout.make({ key, layout }))
 				.run(trackLayout({ action: "view", card: id, view }))
@@ -830,10 +828,10 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		DraggedOverCard: ($, { id, after }) => {
 			const { dragging, drop } = $.model.home
 			// A card from another window carries no drag of this page's.
-			if (dragging === null || dragging === id) return $.model
-			const { order } = homeOf($)
-			const from = order.indexOf(dragging)
-			const to = order.indexOf(id)
+			if (dragging === null || dragging === id || columnOf(dragging) !== columnOf(id)) return $.model
+			const cards = columnCards(homeOf($).order, id)
+			const from = cards.indexOf(dragging)
+			const to = cards.indexOf(id)
 			// On a neighbour only one side moves the card, so all of the neighbour is that side.
 			const side = to === Num.increment(from) ? true : to === Num.decrement(from) ? false : after
 			if (drop?.id === id && drop.after === side) return $.model
@@ -853,7 +851,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const layout = withOrder(state.layout, allowed, next)
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
-					announcement: `Moved ${sections[dragging][0]} to position ${Num.increment(next.indexOf(dragging))} of ${next.length}`,
+					announcement: movedTo(next, dragging),
 				}),
 			})
 				.run(SaveLayout.make({ key, layout }))

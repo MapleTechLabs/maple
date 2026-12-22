@@ -14,7 +14,14 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { cn } from "@maple/ui/lib/utils"
 import type { NativePageContext } from "../../context"
-import { activeDays, CardSize, EditAction, sizeOf, viewOf, type SectionId } from "../../data/overview-layout"
+import {
+	activeDays,
+	EditAction,
+	neighbourOf,
+	saveHeight,
+	viewOf,
+	type SectionId,
+} from "../../data/overview-layout"
 import { AppRoute, hrefOf } from "../../route"
 import { OverviewMessage as Msg } from "./messages"
 import type { Home, HomeModel } from "./home"
@@ -59,12 +66,6 @@ export const cardView = (home: Home, id: Viewed): string => {
 		: CARD_VIEWS[id][0][0]
 }
 
-const SIZES = [
-	["s", "Small"],
-	["m", "Medium"],
-	["l", "Wide"],
-] as const
-
 /**
  * A card's control stays out of sight until the card is pointed at, holds keyboard focus or has
  * its menu open. Touch has no hover, so it always shows.
@@ -75,11 +76,9 @@ export const QUIET =
 export const QUIET_SHIFT =
 	"[@media(hover:hover)_and_(pointer:fine)]:group-[:not(:hover,:has(:focus-visible),:has([aria-expanded=true]))]/card:translate-x-9"
 
-/** A card's own menu: what it shows, its size, its place and removing it. */
+/** A card's own menu: what it shows, its place in its column and removing it. */
 export const CardMenu = (h: H, home: Home, id: SectionId) => {
 	const title = sections[id][0]
-	const at = home.order.indexOf(id)
-	const size = sizeOf(home.state.layout, id)
 	const views = viewsOf(id)
 	const view = id === "services" || id === "cost" || id === "infra" ? cardView(home, id) : null
 	return RowActionsMenu<Msg>(h, {
@@ -102,34 +101,19 @@ export const CardMenu = (h: H, home: Home, id: SectionId) => {
 						},
 						{ _tag: "Separator" as const },
 					]),
-			// Telemetry holds a row of charts, so it stays wide.
-			...(id === "telemetry"
-				? []
-				: [
-						{
-							_tag: "RadioGroup" as const,
-							label: "Size",
-							items: Arr.map(SIZES, ([value, label]) => ({
-								value,
-								label,
-								isChecked: value === size,
-							})),
-						},
-						{ _tag: "Separator" as const },
-					]),
 			{
 				_tag: "Item",
 				value: "earlier",
 				label: "Move earlier",
 				icon: "ArrowUpIcon",
-				isDisabled: at <= 0,
+				isDisabled: neighbourOf(home.order, id, -1) === undefined,
 			},
 			{
 				_tag: "Item",
 				value: "later",
 				label: "Move later",
 				icon: "ArrowDownIcon",
-				isDisabled: at === Num.decrement(home.order.length),
+				isDisabled: neighbourOf(home.order, id, 1) === undefined,
 			},
 			{ _tag: "Separator" },
 			{
@@ -141,13 +125,7 @@ export const CardMenu = (h: H, home: Home, id: SectionId) => {
 			},
 		],
 		onEmit: (event) => {
-			if (event._tag === "SelectedRadio") {
-				// One menu holds both groups; their values never overlap.
-				if (Arr.some(views, ([value]) => value === event.value))
-					return Msg.PickedCardView({ id, view: event.value })
-				const picked = Arr.findFirst(CardSize.literals, (value) => value === event.value)
-				return picked._tag === "Some" ? Msg.ResizedCard({ id, size: picked.value }) : undefined
-			}
+			if (event._tag === "SelectedRadio") return Msg.PickedCardView({ id, view: event.value })
 			if (event._tag !== "SelectedItem") return undefined
 			const action = Arr.findFirst(EditAction.literals, (value) => value === event.value)
 			return action._tag === "Some" ? Msg.EditedSection({ id, action: action.value }) : undefined
@@ -158,6 +136,55 @@ export const CardMenu = (h: H, home: Home, id: SectionId) => {
 /** A used tile or Undo took the focus with it: the card that arrived takes it. */
 export const TakeFocus = Mount.make("FocusOverviewControl", {}, (element: HTMLElement) =>
 	Effect.sync(() => element.focus()).pipe(Effect.as(Component.noop)),
+)
+
+/** What a card holds while it has no answer worth measuring: a skeleton, a failure or an open preview. */
+const UNSETTLED = "[aria-busy=true],[data-load-failed],[role=group][aria-label=Preview]"
+
+/** A card's height with no spare room: it may stand taller than its body needs. */
+const heightWithAnswer = (card: Element): number | null => {
+	const body = card.querySelector("[data-card-body]")
+	const content = body?.firstElementChild
+	if (!body || !content || card.querySelector(UNSETTLED) !== null) return null
+	const spare = Num.subtract(body.getBoundingClientRect().height, content.getBoundingClientRect().height)
+	return Num.round(Num.subtract(card.getBoundingClientRect().height, spare), 0)
+}
+
+/**
+ * Remembers how tall each card in the grid is with its answer, so the next visit reserves that and
+ * nothing moves as the answers land.
+ */
+export const RememberHeights = Mount.make(
+	"RememberOverviewHeights",
+	{ args: { storageKey: Schema.String } },
+	(element: HTMLElement, { storageKey }) =>
+		Effect.gen(function* () {
+			const pending = { timer: 0 }
+			const measure = () => {
+				for (const card of element.querySelectorAll<HTMLElement>("[data-overview-card]")) {
+					const height = heightWithAnswer(card)
+					if (height !== null)
+						saveHeight(storageKey, card.dataset.overviewCard ?? "", height, window.innerWidth)
+				}
+			}
+			const schedule = () => {
+				window.clearTimeout(pending.timer)
+				pending.timer = window.setTimeout(measure, 500)
+			}
+			// An answer the size of its skeleton resizes nothing, so the content is watched too.
+			const resizes = new ResizeObserver(schedule)
+			const changes = new MutationObserver(schedule)
+			resizes.observe(element)
+			changes.observe(element, { childList: true, subtree: true })
+			yield* Effect.addFinalizer(() =>
+				Effect.sync(() => {
+					window.clearTimeout(pending.timer)
+					resizes.disconnect()
+					changes.disconnect()
+				}),
+			)
+			return Component.noop
+		}),
 )
 
 /**
@@ -427,20 +454,18 @@ export const Explanation = (h: H, model: HomeModel, home: Home) =>
 						),
 				),
 				Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
-					"Drag a card by its header to reorder, or use its menu to resize or remove it.",
+					"Drag a card by its header to reorder its column, or use its menu to move or remove it.",
 				),
 			)
 		: null
 
-/** A drop lands before the card in the top-left half of its box, and after it in the other. */
-export const dropsAfter = (box: { x: number; y: number; width: number; height: number }) =>
-	Option.getOrElse(
-		Option.zipWith(Num.divide(box.x, box.width), Num.divide(box.y, box.height), Num.sum),
-		() => 0,
-	) >= 1
+/** A drop lands before the card in the top half of its box, and after it in the bottom half. */
+export const dropsAfter = (box: { y: number; height: number }) =>
+	Option.getOrElse(Num.divide(box.y, box.height), () => 0) >= 0.5
 
-export const dragBar = (after: boolean) =>
+/** In the middle of the gap between cards, or on the rail's hairline, which has no gap. */
+export const dragBar = (after: boolean, isRail: boolean) =>
 	cn(
-		"pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-primary",
-		after ? "-right-[7px]" : "-left-[7px]",
+		"pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-primary",
+		isRail ? (after ? "-bottom-px" : "-top-px") : after ? "-bottom-[7px]" : "-top-[7px]",
 	)

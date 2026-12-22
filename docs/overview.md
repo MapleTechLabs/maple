@@ -14,8 +14,21 @@ nine sections. Telemetry keeps the original ingest totals and detailed charts av
   services. Other signals and recent usage can bring in web analytics, error groups,
   agent sessions, deployments or telemetry. Respect deployment access and rollout.
 - Rank by the number of distinct UTC days each area was visited in the last 14 days.
-  A reload adds no weight. Workspace priority breaks ties. **Why these sections?**
+  A reload adds no weight. Workspace priority breaks ties, health first. **Why these sections?**
   explains the result while the layout is automatic.
+
+## Where sections sit
+
+The wide column holds what can say something is wrong: Services, Infrastructure health,
+Error groups and Deployments. The rail beside it holds the rest, flat and split by
+hairlines: Cloud cost, Code reviews, Web analytics and Agent sessions. Telemetry is a row
+of charts under both. Below 56rem of page width the rail goes under the wide column. When
+one column is empty there is no rail, and the cards of the other pair up.
+
+A card stands as tall as it did with its answer on the last visit, so nothing moves while
+answers land and no card keeps blank space. It grows when it has more to show. The heights
+are kept in browser storage for one window width. A first visit has none, so it reserves
+each card's usual height instead.
 
 ## Changing the layout
 
@@ -24,15 +37,10 @@ A card shows its reorder grip and its menu only while it is pointed at, holds
 keyboard focus or has the menu open, so a card at rest is only its content. Touch
 has no hover, so there the controls always show.
 
-- Drag a card by its header to reorder it. A bar shows where it lands: before the
-  target in the top-left half of its box, after it in the other half. The grip takes
+- Drag a card by its header to reorder it within its column. A bar shows where it lands:
+  before the target in the top half of its box, after it in the bottom half. The grip takes
   the up and down arrow keys, and the card menu has **Move earlier** and **Move
   later**, which is also the way to reorder on touch.
-- The card menu sets the size: Small is a third of the page, Medium half, Wide all of
-  it. Below 64rem of page width Small and Medium are both half, and below 48rem every
-  card is full width. A row that would end short gives its spare columns to its last
-  card whose size was never chosen, so the automatic layout has no holes and a chosen
-  size is kept. Telemetry is always Wide.
 - The card menu of Services, Cloud cost and Infrastructure health also picks what
   the card shows (for example **Needs attention**, **Slowest** or **Busiest**
   services). A view uses the data the card already loads.
@@ -41,9 +49,9 @@ has no hover, so there the controls always show.
   focus on its reorder grip.
 - A saved card the viewer may no longer see stays saved behind the visible ones and
   returns with the access. When no saved card is visible, the suggested layout shows.
-- Reordering, adding and removing fix the order. Changing only a size or a view keeps
-  the automatic ranking. **Go back to suggested** drops the order, sizes and views,
-  and offers the same Undo.
+- Reordering, adding and removing fix the order. Changing only a view keeps the
+  automatic ranking. **Go back to suggested** drops the order and views, and offers the
+  same Undo.
 - **More for your Overview** lists the sections that are available and hidden. A
   click adds the card at the end.
 - **Not set up yet** lists Cloud cost, Infrastructure health, Code reviews and Web
@@ -63,6 +71,10 @@ custom dashboards behind an **Edit** button. Neither felt right, so five directi
 were prototyped side by side on the real page (2026-12-13) and this one was picked:
 controls in place, plus the setup group from the Library direction.
 
+The equal cards of that version had three sizes, Small, Medium and Wide. The columns
+replaced them (2026-12-22): every section had the same weight whatever it was for, and a
+row was as tall as its tallest card. A saved size is ignored.
+
 Rejected:
 
 - **Grid editor (the previous model).** Free placement and resize handles are more
@@ -77,8 +89,8 @@ Rejected:
 - **Pins.** Pinning single numbers from other pages makes a wall of unrelated
   figures and needs a pin control on every page before it is useful.
 
-Limits of this version, each a possible follow-up: sizes change a card's width and
-not its content; the tiles under **More for your Overview** describe a section
+Limits of this version, each a possible follow-up: a section's health does not change its
+place in the column; the tiles under **More for your Overview** describe a section
 instead of showing its numbers, because hidden sections load nothing; SLOs and
 uptime have no card yet; preferences do not sync between browsers.
 
@@ -100,7 +112,7 @@ Because the layout lives only in the browser, product events are the only record
 people use it. `overview_viewed` is sent once per visit, after the layout and the cost,
 review and presence probes answer. It records the cards in order, whether the layout was
 arranged, and what was offered as setup or as a card to add. `overview_layout_changed`
-records each add, remove, move, drag, resize, view change, Undo and reset.
+records each add, remove, move, drag, view change, Undo and reset.
 `overview_suggestion_used` records previews, dismissals and the suggestions switch.
 No event records a click on a card's content: read where the session went next instead.
 

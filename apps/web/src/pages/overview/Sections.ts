@@ -23,7 +23,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { AppRoute, hrefOf } from "../../route"
 import { MutedRelativeTime } from "../../kit/RelativeTime"
 import type { NativePageContext } from "../../context"
-import { slotOf, spansOf, type SectionId, type Idea } from "../../data/overview-layout"
+import { columnOf, heightKey, type Column, type SectionId, type Idea } from "../../data/overview-layout"
 import {
 	formatMoney,
 	formatMoneyChange,
@@ -49,6 +49,7 @@ import {
 	dropsAfter,
 	HandFocus,
 	HoldFocus,
+	RememberHeights,
 	sections,
 	TakeFocus,
 	UndoSlot,
@@ -69,10 +70,12 @@ const link = (h: H, url: string, label: string) =>
 	TextLink(h, { href: url, size: "xs", tone: "primary" }).children(label, " →")
 const loading = (h: H) => RowsSkeleton(h, 4)
 const failed = (h: H, text = "Couldn't load this section.") =>
-	HStack(h, split).children(
-		note(h, text),
-		Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on("click", Msg.ClickedReload()),
-	)
+	HStack(h, split)
+		.attr("data-load-failed", "")
+		.children(
+			note(h, text),
+			Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on("click", Msg.ClickedReload()),
+		)
 const answer = <A>(
 	h: H,
 	q: AsyncResult.AsyncResult<A, unknown>,
@@ -340,6 +343,14 @@ const cost = (
 		costLoading,
 	)
 
+/** Side by side where the card is wide enough, with no empty lane beside one or two sources. */
+const sourceColumns = (count: number) =>
+	count === 1
+		? undefined
+		: count === 2
+			? "@2xl/card:grid-cols-2 @2xl/card:gap-x-6"
+			: "@2xl/card:grid-cols-3 @2xl/card:gap-x-6"
+
 const infra = (
 	h: H,
 	view: string,
@@ -411,31 +422,37 @@ const infra = (
 	}
 	const worst = ranked.slice(0, 2)
 	return h.div.class("space-y-3").children(
-		Arr.map(rows, ({ id, state }) =>
-			SelectableRow(h, { href: sourceHref(id, time), isSelected: false, className: "block space-y-1" })
-				.key(id)
-				.children(
-					HStack(h, split).children(
-						h.span
-							.class("text-ui font-medium")
-							.children(
-								SOURCE_TITLE[id],
-								state.status === "ready" ? " · " + state.summary.resources : "",
-							),
-						state.status === "ready"
-							? h.span
-									.class(cn("text-xs", TONE_TEXT[state.summary.headlineTone]))
-									.children(state.summary.headline)
-							: note(h, state.status === "loading" ? "Checking…" : "Couldn't load"),
+		h.div.class(cn("grid gap-3", sourceColumns(rows.length))).children(
+			Arr.map(rows, ({ id, state }) =>
+				SelectableRow(h, {
+					href: sourceHref(id, time),
+					isSelected: false,
+					className: "block space-y-1",
+				})
+					.key(id)
+					.children(
+						HStack(h, split).children(
+							h.span
+								.class("text-ui font-medium")
+								.children(
+									SOURCE_TITLE[id],
+									state.status === "ready" ? " · " + state.summary.resources : "",
+								),
+							state.status === "ready"
+								? h.span
+										.class(cn("text-xs", TONE_TEXT[state.summary.headlineTone]))
+										.children(state.summary.headline)
+								: note(h, state.status === "loading" ? "Checking…" : "Couldn't load"),
+						),
+						state.status === "ready" && state.summary.segments.length > 0
+							? HealthBar(h, state.summary.segments)
+							: state.status === "loading"
+								? h.div
+										.class("space-y-1.5")
+										.children(SkeletonMeter(h), h.div.class("h-[0.9375rem]"))
+								: null,
 					),
-					state.status === "ready" && state.summary.segments.length > 0
-						? HealthBar(h, state.summary.segments)
-						: state.status === "loading"
-							? h.div
-									.class("space-y-1.5")
-									.children(SkeletonMeter(h), h.div.class("h-[0.9375rem]"))
-							: null,
-				),
+			),
 		),
 		worst.length > 0 && !isChecking
 			? h.div.class("divide-y border-t").children(Arr.map(worst, finding))
@@ -769,8 +786,8 @@ const suggestion = (h: H, idea: Idea, isReturned: boolean) => {
 			.onMount(HandFocus({ to: `${sections[ideas[idea][0]][0]} options` }))
 			.children(
 				// Closing the preview brings the focus back to the link that opened it.
-				HStack(h, { gap: "2", shrink: true, className: "min-w-0" }).children(
-					Typography(h, { size: "xs", tone: "muted", truncate: true }).children(ideas[idea][1]),
+				HStack(h, { wrap: true, shrink: true, className: "min-w-0 gap-x-2" }).children(
+					Typography(h, { size: "xs", tone: "muted" }).children(ideas[idea][1]),
 					isReturned ? open.onMount(TakeFocus({})) : open,
 				),
 				Button(h, { variant: "ghost", size: "sm", className: "size-7 shrink-0 p-0" }, [
@@ -784,28 +801,14 @@ const suggestion = (h: H, idea: Idea, isReturned: boolean) => {
 
 /** What a dragged card carries: only this page's cards accept it. */
 const CARD = "application/x-maple-overview-card"
-// Twelve columns once the page is wide enough for two cards, and three small ones beyond that.
-const spanClass = (mid: number, wide: number) =>
-	cn(
-		"col-span-12 min-w-0",
-		mid === 6 ? "@3xl/page:col-span-6" : "@3xl/page:col-span-12",
-		wide === 4
-			? "@5xl/page:col-span-4"
-			: wide === 6
-				? "@5xl/page:col-span-6"
-				: wide === 8
-					? "@5xl/page:col-span-8"
-					: "@5xl/page:col-span-12",
-	)
-
 /**
- * Each card's least height, sized to its own rows. The body fills the frame and scrolls past it, so
- * a card is as tall while it loads as with its answer, whatever the answer holds.
+ * Each card's least height on a first visit, sized to its own rows, so the answer moves nothing below
+ * it. Later visits reserve the height it ended at (`RememberHeights`), which leaves no blank space.
  */
 const FRAME = {
 	services: "min-h-[26rem]",
 	cost: "min-h-[22rem]",
-	infra: "min-h-[24rem]",
+	infra: "min-h-[24rem] @4xl/page:min-h-[17rem]",
 	reviews: "min-h-[22rem]",
 	errors: "min-h-[17rem]",
 	agents: "min-h-[17rem]",
@@ -813,18 +816,47 @@ const FRAME = {
 	web: "min-h-[13rem]",
 } as const satisfies Record<Exclude<SectionId, "telemetry">, string>
 
-/** Four cards, the suggested layout's usual shape, while the order is unknown. */
-const placeholder = (h: H) =>
-	h.div
+/**
+ * Last visit's height (`--reserved`): the least the card stands at, and exactly it while an answer is
+ * out, since a skeleton can be taller than what replaces it.
+ */
+const RESERVED =
+	"min-h-(--reserved) has-[[aria-busy=true]]:h-(--reserved) has-[[aria-busy=true]]:overflow-hidden"
+/** The wide column takes two thirds and each column ends where its cards do. */
+const BOTH_COLUMNS =
+	"grid min-w-0 grid-cols-1 items-start gap-3 @4xl/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
+/** With nothing in the other column there is no rail: its cards pair up, and an odd last one is wide. */
+const ONE_COLUMN =
+	"grid min-w-0 grid-cols-1 gap-3 @3xl/page:grid-cols-2 @3xl/page:[&>:last-child:nth-child(odd)]:col-span-2"
+/** The rail is flat: hairlines between its sections, and no card around them. */
+const RAIL = "min-w-0 divide-y"
+const RAIL_SECTION = "relative text-sm"
+
+/** Two health cards and two rail sections, the suggested layout's usual shape, while the order is unknown. */
+const placeholder = (h: H) => {
+	const blank = (key: string) => [Skeleton(h, { className: "h-5 w-32" }).key(key), loading(h)]
+	// Its own key: the cards replace it, where reusing its elements would count as moving them.
+	return h.div
+		.key("placeholder")
 		.attr("aria-busy", "true")
-		.class("grid min-w-0 grid-cols-12 gap-3")
+		.class(BOTH_COLUMNS)
 		.children(
-			Arr.map(["a", "b", "c", "d"], (key) =>
-				Card(h, cn("col-span-12 min-w-0 gap-3 p-4 @3xl/page:col-span-6", FRAME.infra))
-					.key(key)
-					.children(Skeleton(h, { className: "h-5 w-32" }), loading(h)),
+			VStack(h, { gap: "3", className: "min-w-0" }).children(
+				Card(h, cn("min-w-0 gap-3 p-4", FRAME.services)).children(...blank("services")),
+				Card(h, cn("min-w-0 gap-3 p-4", FRAME.infra)).children(...blank("infra")),
 			),
+			h.div
+				.class(RAIL)
+				.children(
+					VStack(h, { gap: "3", className: cn(RAIL_SECTION, "p-4", FRAME.cost) }).children(
+						...blank("cost"),
+					),
+					VStack(h, { gap: "3", className: cn(RAIL_SECTION, "p-4", FRAME.reviews) }).children(
+						...blank("reviews"),
+					),
+				),
 		)
+}
 
 export const Sections = (
 	h: H,
@@ -963,7 +995,8 @@ export const Sections = (
 				),
 			)
 	}
-	const tile = (id: SectionId) => {
+	/** `isRail`: the section keeps its header, menu and grip and gives up the card around it. */
+	const tile = (id: SectionId, isRail: boolean) => {
 		// Telemetry is a row of cards of its own, so it gets the header without a card around it.
 		if (id === "telemetry")
 			return VStack(h, {
@@ -973,20 +1006,25 @@ export const Sections = (
 			}).children(head(id), telemetry())
 		const tip = idea && ideas[idea][0] === id ? idea : null
 		const isPreviewing = tip !== null && model.preview === tip
-		return Card(
-			h,
-			cn("group/card @container/card h-full min-w-0 gap-3 p-4 tabular-nums", FRAME[id]),
+		const card = heightKey(
+			id,
+			id === "services" || id === "cost" || id === "infra" ? cardView(home, id) : null,
+		)
+		const height = home.state.heights?.[card]
+		const className = cn(
+			"group/card @container/card h-full min-w-0 gap-3 p-4 tabular-nums",
+			height === undefined ? FRAME[id] : RESERVED,
+		)
+		const surface = (
+			isRail ? VStack(h, { gap: "3", className: cn(RAIL_SECTION, className) }) : Card(h, className)
+		).attr("data-overview-card", card)
+		return (
+			height === undefined ? surface : surface.attr("style", styleText({ "--reserved": `${height}px` }))
 		).children(
 			head(id),
-			// An opened preview is the reader's own doing, so only then does the card grow.
 			h.div
-				.class(
-					cn(
-						"-mx-1 min-w-0 px-1",
-						isPreviewing ? "flex-none" : "min-h-0 flex-1 basis-0 scroll-fade-b overflow-y-auto",
-					),
-				)
-				.children(body(id)),
+				.attrs({ "data-card-body": "", class: "min-w-0 flex-auto" })
+				.children(h.div.children(body(id))),
 			tip === null
 				? null
 				: isPreviewing
@@ -994,50 +1032,76 @@ export const Sections = (
 					: suggestion(h, tip, model.returned === tip),
 		)
 	}
-	const cards = Arr.map(home.order, (id) => ({ id, isUndo: false, slot: slotOf(layout, id) }))
 	const removed = model.removed
-	const at = removed === null || removed.id === null ? 0 : Num.min(removed.index, cards.length)
-	const items =
-		removed === null
-			? cards
-			: [
-					...cards.slice(0, at),
-					{
-						id: removed.id,
-						isUndo: true,
-						// A whole-layout undo is a row of its own; a card's keeps the card's place.
-						slot:
-							removed.id === null
-								? { size: "l" as const, isChosen: true }
-								: slotOf(removed.previous, removed.id),
-					},
-					...cards.slice(at),
-				]
-	const slots = Arr.map(items, (item) => item.slot)
-	const mid = spansOf(slots, "mid")
-	const wide = spansOf(slots, "wide")
-	return h.div.class("min-w-0").children(
-		h.div.attrs({ "aria-live": "polite", class: "sr-only" }).children(model.announcement),
-		// A preview whose suggestion stopped applying is forgotten, or it would reopen and take the focus.
-		home.ready && model.preview !== null && !open.includes(model.preview)
-			? h.span.key("lost-preview").attr("hidden", "").onMount(DropPreview({}))
-			: null,
-		h.div.class("grid min-w-0 grid-cols-12 gap-3").children(
-			Arr.map(items, ({ id, isUndo }, i) => {
-				const span = spanClass(mid[i] ?? 12, wide[i] ?? 12)
-				// A new key per removal mounts a new Undo, which takes the focus again.
-				if (isUndo || id === null)
-					return h.div.key(`undo-${model.undoVersion}`).class(span).children(UndoSlot(h, id))
-				const drop = model.dragging !== null && model.dragging !== id ? model.drop : null
-				return h.div
-					.key(id)
-					.class(cn("relative", span, model.dragging === id && "opacity-50"))
-					.dropTarget({ accepts: [CARD], dropEffect: "move" })
-					.on("dragover", (box) => Msg.DraggedOverCard({ id, after: dropsAfter(box) }))
-					.on("dragleave", () => Msg.LeftCard({ id }))
-					.on("drop", () => Msg.DroppedCard({ target: id }))
-					.children(tile(id), drop?.id === id ? h.div.class(dragBar(drop.after)) : null)
-			}),
-		),
-	)
+	const undo = (id: SectionId | null) =>
+		// A new key per removal mounts a new Undo, which takes the focus again.
+		h.div.key(`undo-${model.undoVersion}`).class("min-w-0").children(UndoSlot(h, id))
+	const slot = (id: SectionId, isRail: boolean) => {
+		const drop = model.dragging !== null && model.dragging !== id ? model.drop : null
+		return h.div
+			.key(id)
+			.class(cn("relative min-w-0", model.dragging === id && "opacity-50"))
+			.dropTarget({ accepts: [CARD], dropEffect: "move" })
+			.on("dragover", (box) => Msg.DraggedOverCard({ id, after: dropsAfter(box) }))
+			.on("dragleave", () => Msg.LeftCard({ id }))
+			.on("drop", () => Msg.DroppedCard({ target: id }))
+			.children(tile(id, isRail), drop?.id === id ? h.div.class(dragBar(drop.after, isRail)) : null)
+	}
+	/** A column's cards in the page's order, with Undo where a removed one was. */
+	const column = (name: Column) => {
+		const cards = Arr.filter(home.order, (id) => columnOf(id) === name)
+		if (removed === null || removed.id === null || columnOf(removed.id) !== name)
+			return { size: cards.length, draw: (isRail: boolean) => Arr.map(cards, (id) => slot(id, isRail)) }
+		const removedId = removed.id
+		// `index` counts the whole order; the cards before it in this column are the ones above Undo.
+		const above = Arr.filter(home.order.slice(0, removed.index), (id) => columnOf(id) === name).length
+		return {
+			size: Num.increment(cards.length),
+			draw: (isRail: boolean) => [
+				...Arr.map(cards.slice(0, above), (id) => slot(id, isRail)),
+				undo(removedId),
+				...Arr.map(cards.slice(above), (id) => slot(id, isRail)),
+			],
+		}
+	}
+	const main = column("main")
+	const side = column("side")
+	const full = column("full")
+	const stack = VStack(h, { gap: "3", className: "min-w-0" })
+	const grid = home.key === null ? stack : stack.onMount(RememberHeights({ storageKey: home.key }))
+	return h.div
+		.key("sections")
+		.class("min-w-0")
+		.children(
+			h.div.attrs({ "aria-live": "polite", class: "sr-only" }).children(model.announcement),
+			// A preview whose suggestion stopped applying is forgotten, or it would reopen and take the focus.
+			home.ready && model.preview !== null && !open.includes(model.preview)
+				? h.span.key("lost-preview").attr("hidden", "").onMount(DropPreview({}))
+				: null,
+			grid.children(
+				// A whole-layout undo is a row of its own; a card's keeps the card's place.
+				removed !== null && removed.id === null ? undo(null) : null,
+				main.size > 0 && side.size > 0
+					? h.div
+							.key("columns")
+							.class(BOTH_COLUMNS)
+							.children(
+								VStack(h, { gap: "3", className: "min-w-0" })
+									.key("main")
+									.children(main.draw(false)),
+								h.div.key("side").class(RAIL).children(side.draw(true)),
+							)
+					: main.size > 0 || side.size > 0
+						? h.div
+								.key("one-column")
+								.class(ONE_COLUMN)
+								.children([...main.draw(false), ...side.draw(false)])
+						: null,
+				full.size > 0
+					? VStack(h, { gap: "3", className: "min-w-0 pt-3" })
+							.key("full")
+							.children(full.draw(false))
+					: null,
+			),
+		)
 }
