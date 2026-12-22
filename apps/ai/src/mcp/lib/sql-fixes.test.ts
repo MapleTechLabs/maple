@@ -132,6 +132,20 @@ it("fixFromError", () => {
 			)?.sql,
 		)
 		.toContain("ResourceAttributes['deployment.environment.name']")
+	// in one pass from an alias, and from the other table's own column in a join
+	for (const [from, to] of [
+		["traces", expect.stringContaining("ResourceAttributes['deployment.environment.name']")],
+		["traces t JOIN service_map_spans s ON t.SpanId = s.SpanId", "DeploymentEnv"],
+	] as const)
+		expect
+			.soft(
+				fixFromError(
+					`SELECT count() FROM ${from} WHERE $__orgFilter AND environment = 'production'`,
+					unknown("environment"),
+				)?.rewrites,
+				from,
+			)
+			.toEqual([{ from: "environment", to }])
 })
 
 it("guardSelectStar", () => {

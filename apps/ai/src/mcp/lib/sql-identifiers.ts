@@ -115,11 +115,7 @@ const identifierFix = (
 ): string | undefined => {
 	const owners = (column: string) =>
 		Arr.filter(tables, (t) => Arr.some(t.columns, (c) => c.name === column)).length
-	if (owners(written) > 0) {
-		// The cluster rejected a column the catalog lists: `traces` predates it (migration 0088).
-		const behind = written === "DeploymentEnv" && tables.length === 1 && tables[0]?.name === "traces"
-		return behind ? DEPLOYMENT_ENV.expr : undefined
-	}
+	if (owners(written) > 0) return undefined
 	const byFold = (name: string, unqualified: boolean) => {
 		const columns = new Set(Arr.flatMap(tables, (t) => Arr.map(t.columns, (c) => c.name)))
 		const [only, ...others] = Arr.filter([...columns], (c) => fold(c) === fold(name))
@@ -249,6 +245,15 @@ const qualifierReused = (sql: string, written: string): boolean => {
 
 export type IdentifierRewrite = typeof RunSqlRewrite.Type
 
+/**
+ * `traces` as every cluster has it: one below migration 0088 lacks `DeploymentEnv`, so a repair
+ * reads the attributes the column is computed from, which are right on both.
+ */
+const withoutLateColumns = (table: TableInfo): TableInfo =>
+	table.name === "traces"
+		? { ...table, columns: Arr.filter(table.columns, (c) => c.name !== "DeploymentEnv") }
+		: table
+
 /** The SQL with the identifier an error named replaced, or undefined when no single fix fits. */
 export const fixUnknownIdentifier = (
 	sql: string,
@@ -259,7 +264,7 @@ export const fixUnknownIdentifier = (
 	const qualifiers = tableQualifiers(sql)
 	// A table alias is a name the query defines, `AS` or not; renaming it breaks the FROM.
 	if (written === undefined || definedNames(sql).has(written) || qualifiers.has(written)) return undefined
-	const to = identifierFix(written, referencedTables(sql), qualifiers)
+	const to = identifierFix(written, Arr.map(referencedTables(sql), withoutLateColumns), qualifiers)
 	if (to === undefined) return undefined
 	const fixed = replaceIdentifier(sql, written, to)
 	return fixed === sql ? undefined : { sql: fixed, rewrite: { from: written, to } }
