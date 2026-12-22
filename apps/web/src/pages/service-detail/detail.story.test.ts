@@ -387,6 +387,9 @@ describe("service detail Overview", () => {
 			"/errors?service=payment-svc",
 		)
 		expect(serviceIssuesHref("payment-svc", {})).toBe("/errors?service=payment-svc")
+		expect(serviceIssuesHref("payment-svc", { environments: ["unknown"] })).toBe(
+			"/errors?service=payment-svc&env=unknown",
+		)
 	})
 
 	it("a service on Cloud Run lists it under Runs on, linked to its Google Cloud page", () =>

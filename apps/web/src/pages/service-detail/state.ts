@@ -651,7 +651,7 @@ export const serviceIssuesHref = (serviceName: string, search: Search) => {
 	const environment = environments?.length === 1 ? environments[0] : undefined
 	return hrefOf(
 		AppRoute.Errors({
-			search: { service: serviceName, env: environment === "unknown" ? undefined : environment },
+			search: { service: serviceName, env: environment },
 		}),
 	)
 }
