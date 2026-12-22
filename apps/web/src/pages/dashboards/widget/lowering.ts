@@ -76,6 +76,8 @@ const toStatAggregate = (value: unknown): EditorState["statAggregate"] =>
 
 /** The table's row limit input caps at this many rows. */
 export const ROW_LIMIT_MAX = 1000
+/** The most groups one breakdown query returns. */
+export const GROUP_LIMIT_MAX = 100
 
 export const parseRowLimit = (raw: string): number | undefined => {
 	const parsed = parsePositiveNumber(raw)
@@ -295,6 +297,8 @@ const tableOf = (state: EditorState): DataSource => {
 		return makeQueryDataSource({
 			resultShape: "breakdown",
 			queries: visible,
+			// The limit in the transform only trims what was read, so the read has to reach it.
+			defaultLimit: Num.min(limit ?? BREAKDOWN_TAIL_LIMIT, GROUP_LIMIT_MAX),
 			...Option.match(Option.fromUndefinedOr(limit), {
 				onNone: () => undefined,
 				onSome: (limit) => ({ transform: { limit } }),

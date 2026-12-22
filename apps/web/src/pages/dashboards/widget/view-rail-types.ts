@@ -11,9 +11,9 @@ import { Input } from "@maple/views/kit/Input"
 import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, String as Str } from "effect"
-import { toSeriesFieldOptions } from "./drafts"
+import { hasActiveGroupBy, toSeriesFieldOptions } from "./drafts"
 import type { EditorState } from "./editor-state"
-import { ROW_LIMIT_MAX, statValueFieldOf } from "./lowering"
+import { GROUP_LIMIT_MAX, ROW_LIMIT_MAX, statValueFieldOf } from "./lowering"
 import { ProductEdit } from "./product-edit"
 import { SQL_VALUE_FIELD, sqlValueFieldOf } from "./raw-sql"
 import { isPromqlSource, isSqlSource } from "./data"
@@ -119,7 +119,7 @@ const rowLimit = (h: EditorH, state: EditorState) =>
 	railSetting(h, "row-limit", "Row limit", state.tableLimit !== "", [
 		numberInput(h, "row-limit", state.tableLimit, "50", (value) => Msg.ChangedTableLimit({ value }), {
 			min: "1",
-			max: String(ROW_LIMIT_MAX),
+			max: String(Arr.some(state.queries, hasActiveGroupBy) ? GROUP_LIMIT_MAX : ROW_LIMIT_MAX),
 		}),
 	])
 
