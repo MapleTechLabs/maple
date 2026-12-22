@@ -516,16 +516,19 @@ export const metricDetailImpl = {
 		CommittedStepInput: ($) =>
 			$.model.stepInput === ($.props.search.step ?? "")
 				? $.model
-				: $.run(
+				: $.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
 						navigateTo($.props, {
-							...$.props.search,
+							...searchWithWhereDraft($.props, $.model.whereInput),
 							step: $.model.stepInput === "" ? undefined : $.model.stepInput,
 						}),
 					),
 		ChangedChartDisplay: ($, { display }) =>
-			$.evolve({ selectedCell: null }).run(
+			$.evolve({
+				selectedCell: null,
+				whereGeneration: Num.increment($.model.whereGeneration),
+			}).run(
 				navigateTo($.props, {
-					...$.props.search,
+					...searchWithWhereDraft($.props, $.model.whereInput),
 					display: display === "distribution" ? "distribution" : undefined,
 				}),
 			),
@@ -556,8 +559,10 @@ export const metricDetailImpl = {
 				}),
 			),
 		ClickedBreakdownValue: ($, { groupBy, value }) => {
-			const where = appendWhereFilter($.props.search.where ?? "", groupBy, value)
-			return $.run(navigateTo($.props, { ...$.props.search, where: where === "" ? undefined : where }))
+			const where = appendWhereFilter($.model.whereInput, groupBy, value)
+			return $.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
+				navigateTo($.props, { ...$.props.search, where: where === "" ? undefined : where }),
+			)
 		},
 		ClickedCreateAlert: ($) => {
 			const summary = summaryOf($.queries, $.props)
@@ -677,15 +682,22 @@ export const metricDetailImpl = {
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 		ClickedResetTimeRange: ($) =>
-			$.run(
+			$.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
 				navigateTo($.props, {
-					...$.props.search,
+					...searchWithWhereDraft($.props, $.model.whereInput),
 					startTime: undefined,
 					endTime: undefined,
 					timePreset: DETAIL_DEFAULT_PRESET,
 				}),
 			),
-		PickedTimeRange: ($, { patch }) => $.run(navigateTo($.props, { ...$.props.search, ...patch }, false)),
+		PickedTimeRange: ($, { patch }) =>
+			$.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
+				navigateTo(
+					$.props,
+					{ ...searchWithWhereDraft($.props, $.model.whereInput), ...patch },
+					false,
+				),
+			),
 		// The Foldkit page dropped a range wider than allowed without a toast.
 		RejectedTimeRange: ($) => $.model,
 		// A picked view replaces the where and step drafts, and a debounce still pending from the

@@ -94,9 +94,32 @@ it("metric page steps", async () => {
 					MetricDetailMessage.CommittedStepInput(),
 				)
 				assert.deepStrictEqual(navigated(s), {
-					url: `/metrics/${DETAIL_NAME}?step=%22300%22`,
+					url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22&step=%22300%22`,
 					isReplace: true,
 				})
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a range picked before the where debounce fires keeps the typed filter
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* page({})
+				s.send(MetricDetailMessage.RequestedWhere({ expression: 'http.route = "/a"' })).keepPending(
+					DebounceMetricWhere,
+				)
+				s.send(
+					MetricDetailMessage.PickedTimeRange({
+						patch: { startTime: undefined, endTime: undefined, timePreset: "1h" },
+					}),
+				)
+				assert.deepStrictEqual(navigated(s), {
+					url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22&timePreset=1h`,
+					isReplace: false,
+				})
+				s.resolve(DebounceMetricWhere, MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }))
+				assert.lengthOf(s.pending, 0)
 			}),
 		),
 	).resolves.toBeUndefined()
