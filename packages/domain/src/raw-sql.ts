@@ -2042,21 +2042,9 @@ const isPureSourceFreeSubquery = (rawSql: string, maskedSql: string, depth = 0):
 
 const CONSTANT_SELECT_MACROS = new Set(["__starttime", "__endtime", "__interval_s"])
 const CONSTANT_SELECT_OPERATORS = new Set(["and", "or", "not"])
-const CONSTANT_SELECT_WORDS = new Set([
-	"as",
-	"null",
-	"true",
-	"false",
-	// Type names, for `CAST(0 AS Nullable(Float64))`.
-	"float32",
-	"float64",
-	"int32",
-	"int64",
-	"string",
-	"uint8",
-	"uint32",
-	"uint64",
-])
+const CONSTANT_SELECT_WORDS = new Set(["as", "null", "true", "false"])
+/** What the lexer leaves after the first digit of `1e3` and `0xFF`. */
+const NUMBER_SUFFIX_RE = /^(?:e\d*|x[0-9a-f]+)$/
 const CONSTANT_SELECT_FUNCTIONS = new Set([
 	"array",
 	"arrayjoin",
@@ -2110,8 +2098,13 @@ const isConstantSelect = (rawBranch: string): boolean => {
 		// The statement's output format, which the runtime strips.
 		if (isWord(t, "format")) return Num.increment(index) === last
 		if (isWord(prev, "format")) return index === last
-		if (prev !== undefined && !prev.ident && prev.v === "$" && prev.end === t.start) {
-			return !Str.startsWith("__")(t.v) || CONSTANT_SELECT_MACROS.has(t.v)
+		if (prev !== undefined && !prev.ident && prev.end === t.start) {
+			const beforePrev = tokens[Num.subtract(index, 2)]
+			if (prev.v === "$") return !Str.startsWith("__")(t.v) || CONSTANT_SELECT_MACROS.has(t.v)
+			if (prev.v === "{" && next?.v === "}") return beforePrev?.v === "$" && !Str.startsWith("__")(t.v)
+			if (/^\d$/.test(prev.v)) return NUMBER_SUFFIX_RE.test(t.v)
+			// The type in `CAST(0 AS Nullable(Float64))`.
+			if (prev.v === "(" && next?.v === ")" && isWord(beforePrev, "nullable")) return true
 		}
 		return CONSTANT_SELECT_WORDS.has(t.v) || CONSTANT_SELECT_OPERATORS.has(t.v)
 	})
