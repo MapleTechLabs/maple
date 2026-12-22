@@ -3,8 +3,9 @@ import { CurrentMcpTenant } from "../tenant"
 import { formatNumber, formatDurationFromMs, formatPercent } from "../lib/format"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
-import { doc } from "../lib/tool-doc"
+import { doc, windowArgs } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
+import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import { serviceMap } from "@maple/query-engine/observability"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 
@@ -40,7 +41,7 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 				"maple.ai.environment": params.environment ?? "all",
 			})
 
-			const allEdges = yield* serviceMap({
+			const edges = yield* serviceMap({
 				timeRange: { startTime: st, endTime: et },
 				...Option.match(Option.fromUndefinedOr(params.service), {
 					onNone: () => undefined,
@@ -54,16 +55,6 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 				provideWarehouseExecutorFromTenant(tenant),
 				Effect.catchTags(warehouseToMcpHandlers("service_dependencies")),
 			)
-
-			// The warehouse query does not scope by service, so filter to edges
-			// involving the specified service here.
-			const edges =
-				params.service === undefined
-					? allEdges
-					: Arr.filter(
-							allEdges,
-							(e) => e.sourceService === params.service || e.targetService === params.service,
-						)
 
 			const serviceCount = new Set(Arr.flatMap(edges, (e) => [e.sourceService, e.targetService])).size
 
@@ -95,6 +86,7 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 			)
 				.sort((a, b) => Num.subtract(b.errorRate, a.errorRate))
 				.slice(0, 2)
+			const window = windowArgs(output)
 			return {
 				title: "Service Map",
 				scope: [
@@ -137,16 +129,23 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 									]),
 								),
 							],
+				...(output.edges.length < SERVICE_EDGE_ROW_LIMIT
+					? undefined
+					: {
+							notices: [
+								`Only the ${SERVICE_EDGE_ROW_LIMIT} busiest edges are shown.${output.service === undefined ? " Pass service to see a quieter service's edges." : ""}`,
+							],
+						}),
 				next:
 					errorTargets.length > 0
 						? Arr.map(errorTargets, (e) =>
 								doc.next(
 									"diagnose_service",
-									{ service: e.service },
+									{ service: e.service, ...window },
 									"investigate high error rate dependency",
 								),
 							)
-						: [doc.next("list_services", {}, "see all services with health metrics")],
+						: [doc.next("list_services", window, "see all services with health metrics")],
 			}
 		},
 	})

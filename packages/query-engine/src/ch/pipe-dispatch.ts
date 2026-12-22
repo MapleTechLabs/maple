@@ -83,7 +83,7 @@ import {
 	type LogsListOpts,
 } from "./queries/logs"
 import { listMetricsQuery, metricsSummaryQuery } from "./queries/metrics"
-import { serviceDependenciesSQL } from "./queries/service-map"
+import { serviceDependenciesInvolvingServiceQuery, serviceDependenciesSQL } from "./queries/service-map"
 import {
 	serviceApdexTimeseriesQuery,
 	serviceOverviewQuery,
@@ -826,17 +826,20 @@ export function compilePipeQuery(
 						),
 					),
 		),
-		Match.when(
-			"service_dependencies",
-			() =>
-				({ startTime, endTime }: PipeTimeWindow) =>
-					eraseType(
-						serviceDependenciesSQL(
-							{ deploymentEnv: str("deployment_env") },
-							{ orgId, startTime, endTime },
+		Match.when("service_dependencies", () => ({ startTime, endTime }: PipeTimeWindow) => {
+			const deploymentEnv = str("deployment_env")
+			const serviceName = str("service_name")
+			const window = { orgId, startTime, endTime }
+			// The row limit has to count one service's edges: a quiet service's are not in the org's top.
+			return serviceName === undefined
+				? eraseType(serviceDependenciesSQL({ deploymentEnv }, window))
+				: eraseType(
+						compile(
+							serviceDependenciesInvolvingServiceQuery({ serviceName, deploymentEnv }),
+							window,
 						),
-					),
-		),
+					)
+		}),
 	)
 	const matchErrorsAndMetrics = matchServices.pipe(
 		Match.when(
