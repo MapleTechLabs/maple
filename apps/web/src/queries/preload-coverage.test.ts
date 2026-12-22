@@ -115,7 +115,7 @@ describe("page preloads warm the entries the page watches", () => {
 	it("preloads page one, counts and the window summary for error searches", () => {
 		for (const search of [
 			{},
-			{ sort: "volume" as const, service: "api" },
+			{ sort: "last_seen" as const, service: "api" },
 			{ view: "all" as const, q: "timeout" },
 		] as const) {
 			const props = hubFixtureProps("org_preload", search, { requiresSession: true })
@@ -124,7 +124,7 @@ describe("page preloads warm the entries the page watches", () => {
 			const window = { window: WINDOW, nowMs: 1 }
 			s.loaded("window", window)
 			const reads = errorsHubReadsAt(props, window)
-			expect.soft(reads.length, JSON.stringify(search)).toBe(props.search.sort === "volume" ? 2 : 1)
+			expect.soft(reads.length, JSON.stringify(search)).toBe(props.search.sort === "last_seen" ? 1 : 2)
 			allWatched(reads, s.queryInfo)
 		}
 	})

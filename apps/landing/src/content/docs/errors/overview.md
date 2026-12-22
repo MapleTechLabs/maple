@@ -173,11 +173,11 @@ Tabs filter by state:
 | **Closed** | Verifying, Done, Cancelled, Won't fix           |
 | **All**    | Every state                                     |
 
-Columns: **Error**, **Trend · 24h**, **Events**, **Service**, **Status**, and **Last seen**. The trend and event counts cover the last 24 hours. The list covers all time.
+Each row leads with the error's message, with its service and type below. Columns: **Issue**, **Trend · 24h**, **Events**, and **Last seen**. A row also shows its severity if one is set, its status once it has left Triage, and its investigation, comments, pull requests and assignee if it has any. The trend and event counts cover the last 24 hours. The list covers all time.
 
-- Sort by **Most recent** (default), **Most errors**, or **Severity**.
+- Sort by **Impact** (default), **Most recent**, or **Severity**. **Impact** puts new and regressed issues first, then earlier ones, each by events in the last 24 hours. Alert and integration issues come last.
 - Filter by severity, and in the sidebar by **Regressed only**, **Service**, **Environment**, and **Source**.
-- Select rows to **Claim** them, change **Severity** or **Move to** a new state in bulk. **Merge** folds duplicate issues into the one you keep, which takes their occurrences. The others are archived.
+- Select rows to **Claim** them, change **Severity** or **Move to** a new state in bulk. Right-click a row and choose **Select**, or press `x` on the focused row, and every row shows a checkbox. **Merge** folds duplicate issues into the one you keep, which takes their occurrences. The others are archived.
 - Right-click a row for **Change status**, **Open in new tab**, **Copy link**, **Copy ID**, and **Copy agent prompt**.
 
 The list loads 50 issues at a time. Click **Load more** for the next page.

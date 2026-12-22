@@ -25,12 +25,12 @@ it("resolveMapleProfile", () => {
 	const web = resolveMapleProfile(pr, { webOnlyPreview: true, forceCollector: true })
 	expect.soft(web.deploys.collector).toBe(false)
 
-	// both US and EU prd declare their Hyperdrive pools, with US isolating ai and pollers
+	// US prd binds its dashboard Hyperdrive configs by id; EU prd declares its pools
 	const usPrd = profile("prd")
 	const euPrd = profile("prd-eu")
-	expect.soft(usPrd.database).toBe("declared")
+	expect.soft(usPrd.database).toBe("ref")
 	expect.soft(euPrd.database).toBe("declared")
-	expect.soft(usPrd.dbPools).toEqual({ api: 16, ai: 8, alerting: 12, pollers: 8 })
+	expect.soft(usPrd.dbPools).toBeUndefined()
 	expect.soft(euPrd.dbPools).toEqual({ api: 8, ai: undefined, alerting: 8, pollers: undefined })
 })
 

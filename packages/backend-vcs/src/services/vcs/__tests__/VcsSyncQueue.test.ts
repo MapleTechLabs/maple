@@ -8,6 +8,7 @@ import {
 	VcsBackfillQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend-platform/bindings"
+import { ApiClusterWake } from "@maple/backend-platform/cluster-wake"
 import { Effect, Exit, Layer, Schema, Array as Arr, String as Str } from "effect"
 import {
 	REPO_SCAN_QUEUE,
@@ -18,7 +19,7 @@ import {
 } from "@maple/backend-vcs/VcsSyncQueue"
 import { findError } from "./harness"
 
-type CapturedMessage = { readonly body: unknown }
+type CapturedMessage = { readonly body: unknown; readonly delaySeconds?: number }
 
 const kindOf = (body: unknown): string | undefined =>
 	typeof body === "object" && body !== null && "kind" in body && typeof body.kind === "string"
@@ -120,6 +121,41 @@ describe("VcsSyncQueue routing", () => {
 			// A scan runs for minutes: its own queue, whose consumer takes one per invocation.
 			assert.deepStrictEqual(kindsOn(REPO_SCAN_QUEUE), ["repo-scan"])
 		}).pipe(provideQueue(layer))
+	})
+})
+
+// The cluster has no limit across repositories; on 2026-12-21 a scheduled sync ran over 1,600 jobs at
+// once there. Only the queue's consumer caps them.
+describe("VcsSyncQueue backfill cap", () => {
+	it.effect("sends backfills to the queue when the cluster is available, delays included", () => {
+		const { layer, chunks, sentTo } = fakeQueueEnv()
+		const triggered: Array<string> = []
+		const cluster = Layer.succeed(ApiClusterWake, {
+			trigger: (trigger) =>
+				Effect.sync(() => {
+					triggered.push(trigger._tag)
+					return true
+				}),
+		})
+		const branches: VcsSyncJob = {
+			kind: "sync-branches",
+			provider: "github",
+			externalInstallationId: "42",
+			externalRepoId: "7",
+			owner: "octo",
+			name: "repo",
+		}
+		return Effect.gen(function* () {
+			const queue = yield* VcsSyncQueue
+			yield* queue.sendBatch([branches, installSyncJob(1)])
+			yield* queue.send(branches, { delaySeconds: 90 })
+			assert.deepStrictEqual(triggered, [])
+			assert.deepStrictEqual(sentTo, [
+				{ queue: VCS_BACKFILL_QUEUE, kinds: ["sync-branches", "installation-sync"] },
+				{ queue: VCS_BACKFILL_QUEUE, kinds: ["sync-branches"] },
+			])
+			assert.strictEqual(chunks[1]?.[0]?.delaySeconds, 90)
+		}).pipe(Effect.provide(VcsSyncQueue.layer.pipe(Layer.provide(layer), Layer.provideMerge(cluster))))
 	})
 })
 

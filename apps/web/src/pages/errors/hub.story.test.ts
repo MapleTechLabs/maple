@@ -1,15 +1,18 @@
-import type { V2ErrorIssue } from "@maple/domain/http/v2"
+import type { IssueKind } from "@maple/domain/http"
+import { encodePublicId, PublicIdPrefixes, type V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 
 import { Story } from "effect/ui/testing"
 
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/testing/render"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, DateTime, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
+import { errorIssueFromV2 } from "../../data/error-issues"
 import type { ErrorsSearch } from "../../route/search"
 
-import { listQueryOf } from "./hub-data"
+import { busiestMatches, listKeyOf, listQueryOf, PAGE_LIMIT, RANK_LOOKUP_LIMIT, sortOf } from "./hub-data"
 import {
 	HUB_INVESTIGATIONS,
 	HUB_NOW,
@@ -19,6 +22,7 @@ import {
 	HUB_WINDOW,
 	hubIssue,
 	issuePage,
+	uuid,
 } from "./hub-fixture-wire"
 import {
 	type HubAnswers,
@@ -28,7 +32,9 @@ import {
 	seededHubPage,
 } from "./hub-fixtures"
 import { HubMessage } from "./hub-messages"
-import { canMergeSelection } from "./hub-view"
+import { type RowAction, rowActionsOf } from "./hub-rows"
+import { headlineOf } from "./hub-signal"
+import { canMergeSelection, mergeLabel } from "./hub-view"
 import { ErrorsHubPageNoDeps } from "./HubPage"
 
 type Search = typeof ErrorsSearch.Type
@@ -53,7 +59,8 @@ const entered = (search: Search = {}, grants?: ReadonlyArray<Policy.Permission>)
 			.loaded("presence", { traces: { status: "present", lastSeenMs: null } })
 			.loaded("summary", HUB_SUMMARY)
 			.loaded("investigations", HUB_INVESTIGATIONS)
-		s.keepPending(search.sort === "volume" ? "ranking" : "pages")
+		s.keepPending("pages")
+		if (sortOf(search) === "volume") s.keepPending("busiest")
 		s.send(HubMessage.MountedFilterRail())
 		s.loaded("serviceCounts", HUB_SERVICE_COUNTS).loaded("environments", ["production"])
 		return s
@@ -61,14 +68,13 @@ const entered = (search: Search = {}, grants?: ReadonlyArray<Policy.Permission>)
 
 type Scene = Effect.Success<ReturnType<typeof entered>>
 
-const listArgs = (search: Search, ranked: ReadonlyArray<string> | null = null) => ({
-	orgId: HUB_ORG,
-	query: listQueryOf(search, ranked),
-})
+const listArgs = (search: Search) => ({ orgId: HUB_ORG, query: listQueryOf(search) })
 
-/** The first page answered with `rows`; their volume and trend stay out unless a test answers them. */
+/** The first page answered with `rows` and nothing ranked; their volume and trend stay out unless a test answers them. */
 const withRows = (s: Scene, rows: ReadonlyArray<V2ErrorIssue> = ROWS, search: Search = {}) => {
 	s.loaded("pages", listArgs(search), issuePage(rows))
+	if (sortOf(search) === "volume")
+		s.loaded("busiest", { listKey: listKeyOf(search), ranking: [], issues: [] })
 	s.keepPending("volume").keepPending("spark")
 	return s
 }
@@ -115,6 +121,28 @@ it("errors hub", async () => {
 })
 
 describe("errors hub selection and writes", () => {
+	it("the row menu selects a row and opens its severity picker", () =>
+		run(
+			Effect.gen(function* () {
+				const s = withRows(yield* entered())
+				const id = FIRST ?? ""
+				const pick = (action: RowAction) =>
+					s.send(
+						HubMessage.GotRowMenuEvent({
+							id,
+							event: {
+								_tag: "SelectedItem",
+								index: rowActionsOf(errorIssueFromV2(hubIssue(0)), true).indexOf(action),
+							},
+						}),
+					)
+				pick("select")
+				expect(s.model.selectedIds).toEqual([id])
+				pick("severity")
+				expect(s.model.picker).toEqual({ issueId: id, kind: "severity" })
+			}),
+		))
+
 	it("j moves the focus down, x selects it, Escape clears the selection first", () =>
 		run(
 			Effect.gen(function* () {
@@ -133,7 +161,111 @@ describe("errors hub selection and writes", () => {
 		))
 })
 
+/** The rows' ids in the order the page draws them. */
+const drawnIds = (html: string) =>
+	Arr.map(Arr.fromIterable(Str.matchAll(/data-issue-id="([^"]+)"/g)(html)), (match) => match[1])
+
+describe("errors hub by impact", () => {
+	const quiet = hubIssue(0, { last_seen_at: "2026-10-01T11:59:00.000Z" })
+	const busy = hubIssue(1, { last_seen_at: "2026-10-01T01:00:00.000Z" })
+	const fresh = hubIssue(2, { first_seen_at: "2026-10-01T09:00:00.000Z" })
+	const alert = hubIssue(3, { kind: "alert", last_seen_at: "2026-10-01T11:58:00.000Z" })
+	const page = () => Effect.succeed(issuePage([quiet, alert]))
+
+	it("lists new issues, then the busiest, then quiet ones, then alerts, each once", async () => {
+		const html = await htmlOf({ ...rowsAnswers(), page, busiest: Effect.succeed([busy, fresh, quiet]) })
+		expect(drawnIds(html)).toEqual([fresh.id, busy.id, quiet.id, alert.id])
+		expect(html).toContain("New or regressed")
+	})
+
+	it("falls back to last activity when the ranking fails", async () => {
+		const busiest = Effect.fail(toLoadFailure(new Error("warehouse down")))
+		const html = await htmlOf({ ...rowsAnswers([busy, quiet]), busiest })
+		expect(drawnIds(html)).toEqual([quiet.id, busy.id])
+	})
+
+	it("keeps the ranking's order when the rows' own counts arrive", async () => {
+		const seenAt = DateTime.toDate(DateTime.makeUnsafe(HUB_NOW))
+		const volumeOf = (issue: V2ErrorIssue, count: number) => ({
+			fingerprintHash: issue.fingerprint_hash,
+			errorLabel: "",
+			sampleMessage: "",
+			count,
+			affectedServicesCount: 1,
+			firstSeen: seenAt,
+			lastSeen: seenAt,
+		})
+		const answers = { ...rowsAnswers(), page, busiest: Effect.succeed([busy]) }
+		const before = await htmlOf({ ...answers, volume: null })
+		const after = await htmlOf({
+			...answers,
+			volume: Effect.succeed([volumeOf(quiet, 900), volumeOf(busy, 5)]),
+		})
+		expect(drawnIds(before)).toEqual([busy.id, quiet.id, alert.id])
+		expect(after).toContain("900")
+		expect(drawnIds(after)).toEqual(drawnIds(before))
+	})
+
+	it("looks past busy issues the filters drop, and stops once a page matches", async () => {
+		const ranking = Arr.makeBy(RANK_LOOKUP_LIMIT * 4, (index) => ({
+			fingerprintHash: String(index),
+			count: 1000 - index,
+		}))
+		const lookups: Array<ReadonlyArray<string>> = []
+		const matches = Arr.makeBy(PAGE_LIMIT, (index) =>
+			hubIssue(index, {
+				id: encodePublicId(PublicIdPrefixes.errorIssue, uuid(index)),
+				last_seen_at: "2026-10-01T11:00:00.000Z",
+			}),
+		)
+		const found = await Effect.runPromise(
+			busiestMatches(ranking, (hashes) =>
+				Effect.sync(() => {
+					lookups.push(hashes)
+					return lookups.length === 1 ? [] : matches
+				}),
+			),
+		)
+		expect(found.length).toBe(PAGE_LIMIT)
+		expect(Arr.map(lookups, (hashes) => hashes[0])).toEqual(["0", String(RANK_LOOKUP_LIMIT)])
+	})
+
+	it("waits for the ranking instead of drawing rows that would move", async () => {
+		const html = await htmlOf({ ...rowsAnswers([quiet]), busiest: null })
+		expect(drawnIds(html)).toEqual([])
+	})
+})
+
+describe("row headline", () => {
+	const headline = (exceptionType: string, detail: string, kind: IssueKind = "error") =>
+		headlineOf({ detail, issue: { kind, exceptionType } })
+
+	it("names an exception by its message over its short type", () => {
+		expect(headline("@acme/http/PoolError", "\n  Timed out\n  at x")).toEqual({
+			title: "Timed out",
+			detail: "PoolError",
+		})
+		expect(headline("java.lang.IllegalStateException", "closed").detail).toBe(
+			"java.lang.IllegalStateException",
+		)
+	})
+
+	it("names one without a message by its type, and an alert by its rule", () => {
+		expect(headline("@acme/cli/StoreDirty", "")).toEqual({ title: "StoreDirty", detail: "@acme/cli" })
+		expect(headline("", "")).toEqual({ title: "Unknown error", detail: "" })
+		expect(headline("High 4xx/5xx", "rate gt 5", "alert").title).toBe("High 4xx/5xx")
+	})
+})
+
 describe("errors hub for an analyst", () => {
+	it("draws checkboxes only while rows are being selected", async () => {
+		const atRest = await htmlOf(rowsAnswers(), { grants: MEMBER })
+		expect(atRest).not.toContain("data-row-select")
+		expect(atRest).not.toContain("Select all errors")
+		const selecting = await htmlOf(rowsAnswers(), { seed: { selectedIds: [FIRST ?? ""] } })
+		expect(Arr.fromIterable(Str.matchAll(/data-row-select/g)(selecting))).toHaveLength(ROWS.length)
+	})
+
 	it("a selection brings a member the bulk bar and an analyst nothing", async () => {
 		const seed = { selectedIds: [FIRST ?? ""] }
 		const member = await htmlOf(rowsAnswers([hubIssue(0)]), { grants: MEMBER, seed })
@@ -147,6 +279,14 @@ describe("errors hub for an analyst", () => {
 describe("bulk merge", () => {
 	const signal = (kind: "error" | "alert" | "integration", archivedAt: string | null = null) => ({
 		issue: { kind, archivedAt },
+	})
+
+	it("tells two types with the same message apart", () => {
+		const target = { detail: "Timed out", serviceName: "api", totalCount: 5 }
+		const labelOf = (exceptionType: string) =>
+			mergeLabel({ ...target, title: exceptionType, issue: { kind: "error", exceptionType } })
+		expect(labelOf("@acme/a/PoolError")).toBe("Timed out · @acme/a/PoolError · api · 5")
+		expect(labelOf("@acme/b/PoolError")).not.toBe(labelOf("@acme/a/PoolError"))
 	})
 
 	it("never merges an alert or integration issue, or an archived one", () => {

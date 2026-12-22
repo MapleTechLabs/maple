@@ -27,7 +27,7 @@ import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import { RelativeTime } from "../../kit/RelativeTime"
-import { WorkflowRingIcon } from "../../kit/WorkflowRing"
+import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
 import { AnomalyMessage } from "./messages"
 
 type H = Html.H<AnomalyMessage>
@@ -76,7 +76,7 @@ const Item = (
 		.option(
 			CommandOption(h, {}, [
 				HStack(h, { gap: "2", align: "center", shrink: true, grow: true, as: "span" }).children(
-					WorkflowRingIcon(h, issue.workflowState, 14),
+					WorkflowStateIcon(h, issue.workflowState),
 					Typography(h, { tone: "foreground", truncate: true }).children(
 						issue.exceptionType || "Unknown error",
 					),
