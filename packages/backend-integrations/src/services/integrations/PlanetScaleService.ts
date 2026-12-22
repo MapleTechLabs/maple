@@ -331,7 +331,11 @@ export const deployRequestTimelineRows = (
 
 	const outcome = finishedDeploymentEvent(request.deployment?.state ?? "")
 	if (outcome !== null) push(outcome, parseTimestamp(request.deployment?.finished_at))
-	push("closed", parseTimestamp(request.closed_at))
+	const closedAt = parseTimestamp(request.closed_at)
+	// Without a deployment that says when, closing is the only time a revert carries.
+	if (request.state === "reverted" && !Arr.some(rows, (row) => row.state === "reverted"))
+		push("reverted", closedAt)
+	else push("closed", closedAt)
 	return rows
 }
 

@@ -589,6 +589,21 @@ describe("PlanetScaleService deploy-request backfill", () => {
 		assert.deepStrictEqual(outcomeOf("cancelled"), [])
 	})
 
+	it("dates a revert by the close when no deployment does, and never records it twice", () => {
+		const reverted = (deployment: ReturnType<typeof deployRequest>["deployment"] | null) =>
+			Arr.map(
+				deployRequestTimelineRows({ ...deployRequest({ state: "reverted" }), deployment }),
+				(row) => row.state,
+			)
+		assert.deepStrictEqual(reverted(null), ["opened", "reverted"])
+		assert.deepStrictEqual(reverted({ ...deployRequest().deployment, state: "complete_revert" }), [
+			"opened",
+			"in_progress",
+			"reverted",
+			"closed",
+		])
+	})
+
 	it.effect("fans a deploy request into its transitions, then re-polls idempotently", () => {
 		const testDb = createTestDb(trackedDbs)
 		const stub = stubApi({
