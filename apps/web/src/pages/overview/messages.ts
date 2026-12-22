@@ -130,7 +130,7 @@ export const CompleteOverviewReloadSpin = Command.make(
 	({ version }) => Effect.as(Effect.sleep(RELOAD_SPIN), OverviewMessage.CompletedReloadSpin({ version })),
 )
 
-/** Reload: every read the window feeds asks again (the facets probe is not refreshable). */
+/** Reload: every read the window feeds asks again (the facets probe only when it failed, with `RetryOverviewReads`). */
 export class RefreshOverview extends Command.Service<RefreshOverview>()("overview/Refresh", {
 	invalidates: () => [
 		OverviewTag,

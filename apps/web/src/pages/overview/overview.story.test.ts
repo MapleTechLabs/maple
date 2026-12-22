@@ -9,7 +9,7 @@ import { ChartRuntimeMessage, LoadChartRuntime, ResolveThemeColors } from "@mapl
 import { CostTotalsResponse } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
-import { Array as Arr, Effect, Option, type Scope, Predicate } from "effect"
+import { Array as Arr, Effect, Option, type Scope, Predicate, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state"
@@ -656,6 +656,22 @@ describe("overview retries and reload", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("Reload asks for a failed environment list again", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* entered()
+					s.loadFailed("facets", failure)
+						.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
+						.pipe(waiting)
+					s.send(OverviewMessage.ClickedReload()).pipe(waiting)
+					expect(pendingArgs(s, RetryOverviewReads.key)).toEqual({ reads: [], facets: true })
+					s.resolve(RefreshOverview, Component.noop).resolve(RetryOverviewReads, Component.noop)
+					s.resolve(CompleteOverviewReloadSpin, OverviewMessage.CompletedReloadSpin({ version: 1 }))
+				}),
+			),
+		).resolves.toBeUndefined())
 })
 
 /** Entered in Clerk mode, its stored quick-start state read. */
@@ -679,6 +695,35 @@ it("overview setup checklist", async () => {
 				s.send(OverviewMessage.ClickedExploreTraces()).expectExact(SaveSetupState, Navigate)
 				s.resolve(SaveSetupState, OverviewMessage.CompletedSaveSetupState())
 				assert.strictEqual(navigationParams(s).get("services"), '["checkout-api"]')
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// dismissing the waiting card ranks the same cards anew, which keeps them for the next visit
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const home = { layout: AUTO, visits: [] }
+				const s = yield* Story.make(
+					OperatorOverviewNoDeps,
+					overviewFixtureProps("org_story", {}, { ...CLERK, home }),
+				)
+				const ranking = () => Arr.findFirst(s.subscriptions, Str.startsWith("ranked-cards:"))
+				s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+				s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+				s.loaded("quickStart", DEFAULT_QUICK_START_STATE)
+				s.loaded("home", { key: homeKey("org_story", "user_fixture"), state: home })
+				s.loaded("costSources", LAB_SOURCES.synced).loaded("github", GITHUB)
+				s.loaded("presence", ABSENT).pipe(tracked).loaded("setupServices", []).pipe(waiting)
+				const held = Option.getOrThrow(ranking())
+				expect(held).toContain("waiting:")
+				s.send(OverviewMessage.RankedCards()).expectNone()
+				s.send(OverviewMessage.ClickedDismissSetup()).pipe(waiting)
+				s.resolve(SaveSetupState, OverviewMessage.CompletedSaveSetupState())
+				s.resolve(ShowToast, Component.noop)
+				expect(Option.getOrThrow(ranking())).toBe(Str.replace("waiting:", "settled:")(held))
+				s.send(OverviewMessage.RankedCards()).expectExact(SaveShown)
+				s.resolve(SaveShown, Component.noop)
 			}),
 		),
 	).resolves.toBeUndefined()

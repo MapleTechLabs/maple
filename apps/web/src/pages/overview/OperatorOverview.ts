@@ -503,6 +503,11 @@ const setupDataOf = (queries: Queries, setup: SetupModel | null): SetupData => (
 		: presenceOf(asData(queries.presence), "traces").status === "present",
 	isPresenceUnknown: presenceOf(asData(queries.presence), "traces").status === "unknown",
 })
+/** While the setup card waits, what a next visit shows depends on it. */
+const isSetupWaiting = ({ model, queries }: Readonly<{ model: Model; queries: Queries }>) => {
+	const setup = setupOf(model, queries.quickStart)
+	return checklistStateOf(setup, setupDataOf(queries, setup)) === "Waiting"
+}
 
 /** A failed poll over services found before keeps them, as a failed refresh keeps its data. */
 const servicesData = (
@@ -983,10 +988,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				isAutomatic && ($.model.home.shown ?? []).length === 0
 					? $.evolve({ home: { ...$.model.home, shown: order } })
 					: $
-			// While the setup card waits, what a next visit shows depends on it, so none is kept.
-			const setup = setupOf($.model, $.queries.quickStart)
-			const isWaiting = checklistStateOf(setup, setupDataOf($.queries, setup)) === "Waiting"
-			return isWaiting ? next.model : next.run(SaveShown.make({ key, shown: suggested }))
+			return isSetupWaiting($) ? next.model : next.run(SaveShown.make({ key, shown: suggested }))
 		},
 		ClickedReload: ($) => {
 			const refreshVersion = Num.increment($.model.refreshVersion)
@@ -997,8 +999,12 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			})
 				.run(RefreshOverview.make({}))
 				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
+			// A phone hides the failure's own Try again while a rule fires, so Reload covers it.
+			const asked = AsyncResult.isFailure($.queries.facets)
+				? reloaded.run(RetryOverviewReads.make({ reads: [], facets: true }))
+				: reloaded
 			// The shell owns which infrastructure sources exist; the reads above only cover their detail.
-			return $.props.context.infra === null ? reloaded : reloaded.run(RefreshInfraSurfaces.make({}))
+			return $.props.context.infra === null ? asked : asked.run(RefreshInfraSurfaces.make({}))
 		},
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
@@ -1155,7 +1161,10 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			// Infrastructure presence arrives as a prop, so no read's `onChange` says when it is in.
 			Subscription.make(
 				"ranked-cards",
-				isSuggestionSound($) ? Arr.join(homeOf($).suggested, ",") : "",
+				// Once the setup card stops waiting, the same ranking counts anew: only then is it kept.
+				isSuggestionSound($)
+					? `${isSetupWaiting($) ? "waiting" : "settled"}:${Arr.join(homeOf($).suggested, ",")}`
+					: "",
 				(ranking) => (ranking === "" ? Stream.empty : Stream.succeed(OverviewMessage.RankedCards())),
 			),
 			// Waits for the first real service: every 15 s for five minutes, then every minute.
