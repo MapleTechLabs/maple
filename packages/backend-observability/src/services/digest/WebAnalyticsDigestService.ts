@@ -10,17 +10,7 @@ import {
 } from "@maple/domain/http"
 import { AI_CRAWLERS, AI_PRODUCTS, aiProductById } from "@maple/domain/ai-traffic"
 import { WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
-import {
-	Number as Num,
-	Array as Arr,
-	Clock,
-	Context,
-	DateTime,
-	Effect,
-	Layer,
-	Redacted,
-	String as Str,
-} from "effect"
+import { Number as Num, Array as Arr, Clock, Context, DateTime, Effect, Layer, String as Str } from "effect"
 import {
 	aiProductIcon,
 	computeDelta,
@@ -39,7 +29,6 @@ import { EdgeCacheService } from "@maple/cache"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { EmailService } from "@maple/backend-platform/EmailService"
-import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { emailBrandOf, OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import {
@@ -49,6 +38,7 @@ import {
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { lastDigestActivity } from "./digest-schedule"
 import { resolveOrgName } from "./resolve-org-name"
+import { unsubscribeLinkConfig } from "./unsubscribe-token"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { runWeeklyDigestTick } from "./weekly-digest-tick"
@@ -116,16 +106,11 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 			const dbExecute = makeDbExecute(database, "WebAnalyticsDigestService", toPersistenceError)
 			const email = yield* EmailService
 			const env = yield* Env
-			const lookupKey = yield* CredentialLookupKey
 			const warehouse = yield* WarehouseQueryService
 			const edgeCache = yield* EdgeCacheService
 			const memberships = yield* OrgMembershipService
 			const orgProduct = yield* OrgProductService
-			const linkConfig = {
-				secret: Redacted.value(lookupKey.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
-				appBaseUrl: env.MAPLE_APP_BASE_URL,
-				apiBaseUrl: env.MAPLE_API_BASE_URL,
-			}
+			const linkConfig = yield* unsubscribeLinkConfig
 
 			const generateData = Effect.fn("WebAnalyticsDigestService.generateData")(function* (
 				orgId: OrgId,

@@ -22,7 +22,6 @@ import {
 	Effect,
 	Layer,
 	Option,
-	Redacted,
 	Schema,
 	Context,
 	Stream,
@@ -42,7 +41,6 @@ import { renderWeeklyDigest } from "@maple/email/weekly-digest"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { EmailService } from "@maple/backend-platform/EmailService"
-import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { emailBrandOf, OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -52,7 +50,7 @@ import { formatWarehouseDateTime } from "@maple/query-engine"
 import * as CH from "@maple/query-engine/ch"
 import { lastDigestActivity } from "./digest-schedule"
 import { resolveOrgName } from "./resolve-org-name"
-import { verifyUnsubscribeToken } from "./unsubscribe-token"
+import { unsubscribeLinkConfig, verifyUnsubscribeToken } from "./unsubscribe-token"
 import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { runWeeklyDigestTick } from "./weekly-digest-tick"
@@ -299,17 +297,12 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 		const dbExecute = makeDbExecute(database, "DigestService", toPersistenceError)
 		const email = yield* EmailService
 		const env = yield* Env
-		const lookupKey = yield* CredentialLookupKey
 		const warehouse = yield* WarehouseQueryService
 		const edgeCache = yield* EdgeCacheService
 		const random = yield* SecureRandom.SecureRandom
 		const memberships = yield* OrgMembershipService
 		const orgProduct = yield* OrgProductService
-		const linkConfig = {
-			secret: Redacted.value(lookupKey.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
-			appBaseUrl: env.MAPLE_APP_BASE_URL,
-			apiBaseUrl: env.MAPLE_API_BASE_URL,
-		}
+		const linkConfig = yield* unsubscribeLinkConfig
 
 		const getSubscription = Effect.fn("DigestService.getSubscription")(function* (
 			orgId: OrgId,
@@ -446,10 +439,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 		 * Records the opt-out the same way the settings toggle does, so the Clerk sweep keeps it.
 		 */
 		const unsubscribeByToken = Effect.fn("DigestService.unsubscribeByToken")(function* (token: string) {
-			const verified = verifyUnsubscribeToken(
-				Redacted.value(lookupKey.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
-				token,
-			)
+			const verified = verifyUnsubscribeToken(linkConfig.secret, token)
 			if (verified === undefined) {
 				return yield* new DigestUnsubscribeTokenInvalidError({
 					message: "This unsubscribe link is invalid",
