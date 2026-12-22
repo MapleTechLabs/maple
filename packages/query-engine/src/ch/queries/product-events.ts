@@ -248,7 +248,7 @@ export function personPropertyConditions(
 
 /** The keys with an event in the window whose user or account matches `filter`. */
 function keysWithProperty(keyBy: FunnelKeyBy, kind: PersonPropertyKind, filter: AttributeFilter) {
-	let base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(Datasources.productEvents, "e")
+	let base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(Datasources.productEvents)
 	if (keyBy === "person") {
 		base = base.leftJoinQuery(identityLinksByVisitor(), LINK_ALIAS, (e, link) =>
 			e.VisitorId.eq(link.VisitorId),
@@ -615,7 +615,7 @@ export function hasPopulationFilter(filters: ProductEventsFilters): boolean {
 export function matchingPersonsSubquery(keyBy: FunnelKeyBy, filters: ProductEventsFilters) {
 	const scoped = { ...filters, useProductEvents: true }
 	if (keyBy === "person") {
-		return from(Datasources.sessionReplays, "s")
+		return from(Datasources.sessionReplays)
 			.leftJoinQuery(identityLinksByVisitor(), LINK_ALIAS, (s, link) => s.VisitorId.eq(link.VisitorId))
 			.select(($) => ({ key: personKey(keyBy, $, $[LINK_ALIAS]) }))
 			.where(($) => replaysWhere($, scoped))
@@ -703,7 +703,7 @@ function eventsBranch(plan: FunnelPlan): FunnelBranch {
 	// The joins differ by keyBy/breakdown, so the query is held under an open
 	// join map: joined aliases resolve to untyped column refs, and only the
 	// aliases actually declared above are ever read.
-	let base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(Datasources.productEvents, "e")
+	let base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(Datasources.productEvents)
 	if (keyBy === "person") {
 		base = base.leftJoinQuery(identityLinksByVisitor(), LINK_ALIAS, (e, link) =>
 			e.VisitorId.eq(link.VisitorId),
@@ -722,7 +722,7 @@ function eventsBranch(plan: FunnelPlan): FunnelBranch {
 					? e.GroupId.eq(p.Id)
 					: keyBy === "person"
 						? CH.rawCond(
-								`if(e.UserId != '', e.UserId, ${LINK_ALIAS}.UserId) = ${PROPERTY_BREAKDOWN_ALIAS}.Id`,
+								`if(product_events.UserId != '', product_events.UserId, ${LINK_ALIAS}.UserId) = ${PROPERTY_BREAKDOWN_ALIAS}.Id`,
 							)
 						: e.UserId.eq(p.Id),
 		)
@@ -810,7 +810,7 @@ function sessionEntryBranch(plan: FunnelPlan, step: Extract<FunnelStep, { kind: 
 			? (dim as FunnelSessionDimension)
 			: undefined
 
-	let base: OpenJoinQuery<typeof Datasources.sessionReplays.columns> = from(Datasources.sessionReplays, "s")
+	let base: OpenJoinQuery<typeof Datasources.sessionReplays.columns> = from(Datasources.sessionReplays)
 	if (keyBy === "person") {
 		base = base.leftJoinQuery(identityLinksByVisitor(), LINK_ALIAS, (s, link) =>
 			s.VisitorId.eq(link.VisitorId),
@@ -1358,7 +1358,7 @@ export function productEventTraceSamplesQuery(
 function personEventsBranch(plan: FunnelPlan) {
 	const { opts, filters } = plan
 	const keyBy = opts.keyBy
-	let base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(Datasources.productEvents, "e")
+	let base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(Datasources.productEvents)
 	if (keyBy === "person") {
 		base = base.leftJoinQuery(identityLinksByVisitor(), LINK_ALIAS, (e, link) =>
 			e.VisitorId.eq(link.VisitorId),

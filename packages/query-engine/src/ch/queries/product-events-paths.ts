@@ -145,10 +145,7 @@ function pathEventsBranch(opts: ProductEventsPathsOpts, filters: ProductEventsFi
 	const windowMs = Num.multiply(opts.windowSeconds, 1000)
 
 	const withIdentity = (): OpenJoinQuery<typeof Datasources.productEvents.columns> => {
-		const base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(
-			Datasources.productEvents,
-			"e",
-		)
+		const base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(Datasources.productEvents)
 		return keyBy === "person"
 			? base.leftJoinQuery(identityLinksByVisitor(), LINK_ALIAS, (e, link) =>
 					e.VisitorId.eq(link.VisitorId),

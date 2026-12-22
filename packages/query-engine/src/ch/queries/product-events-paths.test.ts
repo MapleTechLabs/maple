@@ -49,7 +49,7 @@ it("productEventsPathsQuery", () => {
 	expect
 		.soft(sql)
 		.toContain(
-			"if((e.Kind IN ('navigation', 'screen') AND e.PagePath != ''), e.PagePath, e.EventName) AS name",
+			"if((product_events.Kind IN ('navigation', 'screen') AND product_events.PagePath != ''), product_events.PagePath, product_events.EventName) AS name",
 		)
 	// The anchor row is exempt from its own kind and name filters.
 	expect
@@ -60,7 +60,7 @@ it("productEventsPathsQuery", () => {
 	expect
 		.soft(sql)
 		.toContain(
-			"(e.Kind IN ('navigation', 'screen') AND e.PagePath = '/pricing') AND e.Host = 'maple.dev'",
+			"(product_events.Kind IN ('navigation', 'screen') AND product_events.PagePath = '/pricing') AND product_events.Host = 'maple.dev'",
 		)
 	expect.soft(sql).not.toContain("identity_links")
 

@@ -135,7 +135,7 @@ export function productEventsRetentionQuery(
 	const { keyBy, interval } = opts
 	const filters = opts.filters ?? {}
 
-	const events: OpenJoinQuery<EventsColumns> = from(Datasources.productEvents, "e")
+	const events: OpenJoinQuery<EventsColumns> = from(Datasources.productEvents)
 	const withIdentity =
 		keyBy === "person"
 			? events.leftJoinQuery(identityLinksByVisitor(), LINK_ALIAS, (e, link) =>
