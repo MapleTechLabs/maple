@@ -43,6 +43,7 @@ for (const name of ["MAPLE_INGEST_KEY", "MAPLE_ENDPOINT", "OTEL_EXPORTER_OTLP_EN
 const baseConfig = {
 	serviceName: "unit-test",
 	serviceNamespace: "unit-test-ns",
+	repositoryUrl: "https://github.com/acme/shop",
 	endpoint: "https://collector.test",
 	ingestKey: "secret",
 	environment: "test",
@@ -107,6 +108,7 @@ describe("MapleFlush.make (server)", () => {
 		const attrMap = Rec.fromEntries(Arr.map(attrs, (a) => [a.key, a.value.stringValue]))
 		expect(attrMap["service.name"]).toBe("unit-test")
 		expect(attrMap["service.namespace"]).toBe("unit-test-ns")
+		expect(attrMap["vcs.repository.url.full"]).toBe("https://github.com/acme/shop")
 		expect(attrMap["maple.sdk.type"]).toBe("server")
 		// Dual-emit: legacy key for Tinybird MVs + OTel-canonical key.
 		expect(attrMap["deployment.environment"]).toBe("test")
