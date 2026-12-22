@@ -431,11 +431,17 @@ export const makeIncidentManagement = ({ dbExecute, findPage }: IncidentManageme
 						!closed && isClosedStatus(current.status) && current.alertIncidentId !== null
 							? !(yield* isAlertOpen(db, orgId, current.alertIncidentId))
 							: false
+					// Work begun ahead of its window: the page counts from now, not from a moment to come.
+					const startedEarly =
+						input.status === "in_progress" &&
+						current.status === "scheduled" &&
+						current.startedAt > now
 					const written = yield* db.run(
 						PG.update(StatusPageIncidents)
 							.set({
 								status: input.status,
 								...(unlink ? { alertIncidentId: null } : undefined),
+								...(startedEarly ? { startedAt: now } : undefined),
 								...Option.match(Option.fromUndefinedOr(input.impact), {
 									onNone: () => undefined,
 									onSome: (impact) => ({ impact }),
