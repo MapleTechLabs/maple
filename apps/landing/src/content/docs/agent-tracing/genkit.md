@@ -229,7 +229,7 @@ export const supportChat = ai.defineFlow(
 		const response = await ai.generate({
 			messages: histories.get(chatId) ?? [],
 			prompt: text,
-			tools: [getWeather],
+			tools: [getWeather], // Replace with your own tools
 		})
 		histories.set(chatId, response.messages)
 		return response.text
@@ -246,7 +246,7 @@ Chats with an agent from `ai.defineAgent()` (in `genkit/beta`) already carry Gen
 `BatchSpanProcessor` exports every few seconds, so a short-lived process can exit before its last spans are sent.
 
 - In a script, call `await sdk.shutdown()` in a `finally` block before exiting.
-- In a serverless handler, call `await spanProcessor.forceFlush()` after the flow returns.
+- In a serverless handler, call `await spanProcessor.forceFlush().catch(console.error)` after the flow returns. It rejects when an export fails, and the `catch` keeps that from failing the request.
 - In a long-running server, call `sdk.shutdown()` on `SIGTERM`.
 
 ## Verify
