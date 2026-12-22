@@ -434,29 +434,42 @@ export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 	// `sync_status`/`last_synced_at` untouched — the sync engine owns those
 	// transitions for the subsequent backfill. The update + commit-wipe run as one
 	// atomic batch so we never point at the new branch while still holding old commits.
+	// With `expected`, nothing changes unless that is still the stored choice. Answers whether it was.
 	const changeTrackedBranch = Effect.fn("VcsRepository.changeTrackedBranch")(function* (
 		orgId: OrgId,
 		repositoryId: VcsRepositoryId,
 		branch: string,
+		expected?: { readonly trackedBranch: string | null },
 	) {
 		const now = yield* Clock.currentTimeMillis
-		yield* dbExecute((db) =>
+		return yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
-					yield* db.run(
+					const updated = yield* db.run(
 						PG.update(VcsRepositories)
 							.set({ trackedBranch: branch, updatedAt: now })
-							.where(($) => [$.orgId.eq(orgId), $.id.eq(repositoryId)]),
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(repositoryId),
+								...(expected === undefined
+									? []
+									: [
+											expected.trackedBranch === null
+												? $.trackedBranch.isNull()
+												: $.trackedBranch.eq(expected.trackedBranch),
+										]),
+							])
+							.returning("id"),
 					)
-					// Org-scope the commit wipe too: without it, an id belonging to
-					// another org would no-op the update but still delete that org's
-					// commits. Mirrors the org-scoped delete in purgeRepository.
+					// Another org's id, or a choice made meanwhile, leaves the commits too.
+					if (updated.length === 0) return false
 					yield* db.run(
 						PG.deleteFrom(VcsCommits).where(($) => [
 							$.orgId.eq(orgId),
 							$.repositoryId.eq(repositoryId),
 						]),
 					)
+					return true
 				}),
 			),
 		)

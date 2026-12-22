@@ -56,7 +56,14 @@ export const makeHistorySync = (
 		repository: VcsRepo,
 		newBranch: string,
 	) {
-		yield* repo.changeTrackedBranch(repository.orgId, repository.id, newBranch)
+		const changed = yield* repo.changeTrackedBranch(repository.orgId, repository.id, newBranch, {
+			trackedBranch: repository.trackedBranch,
+		})
+		// Someone picked another branch while the list was being read; their choice has its own backfill.
+		if (!changed) {
+			yield* Effect.annotateCurrentSpan({ "vcs.branches.retarget_outcome": "superseded" })
+			return
+		}
 		const sinceMs = yield* Effect.map(Clock.currentTimeMillis, N.subtract(BACKFILL_WINDOW_MS))
 		yield* queue.send(backfillJob(installation, repository, newBranch, sinceMs))
 		yield* Effect.logInfo("[VCS] Tracked branch retargeted to default after deletion").pipe(

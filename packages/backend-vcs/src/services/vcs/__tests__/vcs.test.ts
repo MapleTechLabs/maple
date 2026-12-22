@@ -1823,6 +1823,8 @@ describe("VcsSyncService orchestrator", () => {
 		 * retarget) landing while the sync is mid-flight at the provider.
 		 */
 		readonly onFetchCommits?: () => Promise<void>
+		/** The same hook for a branch listing. */
+		readonly onFetchBranches?: () => Promise<void>
 		readonly commitFetchNext?: {
 			untilMs: number
 			retryAfterSeconds: number
@@ -1870,12 +1872,16 @@ describe("VcsSyncService orchestrator", () => {
 					),
 				),
 			fetchBranches: () =>
-				opts.fetchBranchesError
-					? Effect.fail(opts.fetchBranchesError)
-					: Effect.succeed({
-							branches: opts.branches ?? [],
-							truncated: opts.branchesTruncated ?? false,
-						}),
+				Effect.promise(async () => opts.onFetchBranches?.()).pipe(
+					Effect.andThen(
+						opts.fetchBranchesError
+							? Effect.fail(opts.fetchBranchesError)
+							: Effect.succeed({
+									branches: opts.branches ?? [],
+									truncated: opts.branchesTruncated ?? false,
+								}),
+					),
+				),
 			fetchWorkflowJobAnnotations: () =>
 				opts.workflowAnnotationsHang
 					? Deferred.succeed(opts.workflowAnnotationsHang, undefined).pipe(
@@ -2885,6 +2891,52 @@ describe("VcsSyncService orchestrator", () => {
 					assert.strictEqual(sent.length, 0) // branch events make no GitHub/queue calls
 				}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos: oneRepo })))
 			}
+		}),
+	)
+
+	it.effect("keeps a branch picked while the sync was listing branches", () =>
+		Effect.gen(function* () {
+			const testDb = freshDb()
+			const sent: Array<VcsSyncJob> = []
+			yield* Effect.gen(function* () {
+				const svc = yield* VcsSyncService
+				const repo = yield* VcsRepository
+				const orgId = asOrgId("org_orch")
+				yield* seedInstallation(repo, orgId)
+				yield* upsertReposFor(repo, "42", oneRepo)
+				const r = yield* repoFor(repo, orgId, "7")
+				yield* repo.changeTrackedBranch(orgId, r.id, "release")
+				yield* repo.upsertCommits(r, [commit(SHA_A, 1)])
+				yield* svc.processMessage(
+					Schema.encodeSync(VcsSyncJob)({
+						kind: "sync-branches",
+						provider: "github",
+						externalInstallationId: "42",
+						externalRepoId: "7",
+						owner: "octo",
+						name: "repo",
+					}),
+				)
+				assert.strictEqual((yield* repoFor(repo, orgId, "7")).trackedBranch, "develop")
+				assert.ok(Option.isSome(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
+				assert.lengthOf(sent, 0)
+			}).pipe(
+				Effect.provide(
+					orchestratorLayer(testDb, {
+						sent,
+						repos: oneRepo,
+						branches: [
+							{ name: "main", headSha: null },
+							{ name: "develop", headSha: null },
+						],
+						onFetchBranches: () =>
+							executeSql(
+								testDb,
+								`UPDATE vcs_repositories SET tracked_branch = 'develop' WHERE external_repo_id = '7'`,
+							),
+					}),
+				),
+			)
 		}),
 	)
 
