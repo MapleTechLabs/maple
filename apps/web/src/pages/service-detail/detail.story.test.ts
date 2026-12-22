@@ -34,7 +34,7 @@ import { MountEndpointPeekKeys } from "./EndpointPeek"
 import { serviceDetailFixtureProps } from "./fixtures"
 import { ServiceDetailMessage as Msg } from "./messages"
 import { ServiceDetailPageNoDeps } from "./ServiceDetailPage"
-import { initialModel, type Search } from "./state"
+import { initialModel, type Search, serviceIssuesHref } from "./state"
 import { tabOf } from "./derive"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
@@ -378,6 +378,16 @@ describe("service detail Overview", () => {
 		railwayEnvironmentName: "",
 		vercelProjectId: "",
 	}
+
+	it("View all opens the error hub on this service and its one environment", () => {
+		expect(serviceIssuesHref("payment-svc", { environments: ["production"] })).toBe(
+			"/errors?service=payment-svc&env=production",
+		)
+		expect(serviceIssuesHref("payment-svc", { environments: ["production", "staging"] })).toBe(
+			"/errors?service=payment-svc",
+		)
+		expect(serviceIssuesHref("payment-svc", {})).toBe("/errors?service=payment-svc")
+	})
 
 	it("a service on Cloud Run lists it under Runs on, linked to its Google Cloud page", () =>
 		ok(
