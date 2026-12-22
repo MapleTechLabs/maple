@@ -41,7 +41,12 @@ interface DispatchCall {
 
 const makeHarness = (
 	dispatchResult: { delivered: number; failed: number } = { delivered: 1, failed: 0 },
-	options: { readonly dieOnDispatch?: boolean; readonly baseUrl?: string } = {},
+	options: {
+		readonly dieOnDispatch?: boolean
+		readonly baseUrl?: string
+		/** Destinations that always fail; the others deliver. Replaces `dispatchResult`. */
+		readonly failing?: ReadonlyArray<string>
+	} = {},
 ) => {
 	const calls: DispatchCall[] = []
 	const dispatcherStub = Layer.succeed(NotificationDispatcher, {
@@ -50,6 +55,19 @@ const makeHarness = (
 				calls.push({ orgId, destinationIds: [...destinationIds], request })
 				if (options.dieOnDispatch) {
 					throw new Error("dispatcher exploded")
+				}
+				const { failing } = options
+				if (failing !== undefined) {
+					const destinations = Arr.map(destinationIds, (destinationId) => ({
+						destinationId,
+						destinationName: "On-call",
+						status: failing.includes(destinationId)
+							? ("failed" as const)
+							: ("delivered" as const),
+						error: failing.includes(destinationId) ? "delivery_failed" : null,
+					}))
+					const failed = Arr.filter(destinations, ({ status }) => status === "failed").length
+					return { delivered: destinations.length - failed, failed, destinations }
 				}
 				return {
 					...dispatchResult,
@@ -82,6 +100,7 @@ const makeHarness = (
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asIssueId = Schema.decodeUnknownSync(ErrorIssueId)
 const asDestinationId = Schema.decodeUnknownSync(AlertDestinationId)
+const SECOND_DESTINATION_ID = asDestinationId("00000000-0000-4000-8000-000000000002")
 const asEscalationId = Schema.decodeUnknownSync(IssueEscalationId)
 const asRecord = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
 const ORG = asOrgId("org_escalation_test")
@@ -151,21 +170,23 @@ const seedPolicy = (rulesJson: ReadonlyArray<unknown>, enabled = true) =>
 		yield* database.execute((db) =>
 			db.run(
 				PG.insertInto(AlertDestinations)
-					.values({
-						id: DESTINATION_ID,
-						orgId: ORG,
-						name: "On-call",
-						type: "webhook",
-						enabled: true,
-						configJson: { url: "https://example.test/escalations" },
-						secretCiphertext: "test",
-						secretIv: "test",
-						secretTag: "test",
-						createdAt: now,
-						updatedAt: now,
-						createdBy: "user_test",
-						updatedBy: "user_test",
-					})
+					.values(
+						Arr.map([DESTINATION_ID, SECOND_DESTINATION_ID], (id) => ({
+							id,
+							orgId: ORG,
+							name: id === DESTINATION_ID ? "On-call" : "Backup",
+							type: "webhook" as const,
+							enabled: true,
+							configJson: { url: "https://example.test/escalations" },
+							secretCiphertext: "test",
+							secretIv: "test",
+							secretTag: "test",
+							createdAt: now,
+							updatedAt: now,
+							createdBy: "user_test",
+							updatedBy: "user_test",
+						})),
+					)
 					.onConflictDoNothing(),
 			),
 		)
@@ -198,13 +219,13 @@ const highRule = (overrides: Record<string, unknown> = {}) => [
 ]
 
 describe("EscalationService.runEscalationTick", () => {
-	it.effect("retries an escalation that reached only some destinations, then keeps it sent", () => {
-		const { calls, layer } = makeHarness({ delivered: 1, failed: 1 })
+	it.effect("retries only the destinations an escalation did not reach, then keeps it sent", () => {
+		const { calls, layer } = makeHarness(undefined, { failing: [SECOND_DESTINATION_ID] })
 		return Effect.gen(function* () {
 			const issueId = asIssueId(randomUUID())
 			yield* seedIssue(issueId)
 			yield* seedEscalation(issueId)
-			yield* seedPolicy(highRule())
+			yield* seedPolicy(highRule({ destinationIds: [DESTINATION_ID, SECOND_DESTINATION_ID] }))
 			const service = yield* EscalationService
 
 			assert.strictEqual((yield* service.runEscalationTick).retried, 1)
@@ -212,14 +233,21 @@ describe("EscalationService.runEscalationTick", () => {
 			assert.strictEqual(queued[0]?.status, "queued")
 			assert.strictEqual(queued[0]?.error, "delivery_failed_will_retry")
 
-			// The same delivery key each time is what lets the ledger skip who already got it.
 			yield* Effect.repeat(Effect.andThen(TestClock.adjust(LEASE_PASSED), service.runEscalationTick), {
 				times: 5,
 			})
-			assert.isAbove(calls.length, 1)
+			assert.deepStrictEqual(
+				Arr.map(calls, (call) => call.destinationIds),
+				[[DESTINATION_ID, SECOND_DESTINATION_ID], [SECOND_DESTINATION_ID], [SECOND_DESTINATION_ID]],
+			)
 			assert.lengthOf(Arr.dedupe(Arr.map(calls, (call) => call.request.deliveryKey)), 1)
 			const settled = yield* loadEscalations
 			assert.strictEqual(settled[0]?.status, "sent")
+			const outcomes = settled[0]?.deliveryResultsJson
+			assert.deepStrictEqual(
+				Arr.map(Arr.isArray(outcomes) ? outcomes : [], (outcome) => asRecord(outcome).status),
+				["delivered", "failed"],
+			)
 		}).pipe(Effect.provide(layer))
 	})
 

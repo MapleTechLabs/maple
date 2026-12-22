@@ -12,6 +12,7 @@ import {
 	AlertPersistenceError,
 	AlertSignalType,
 	EscalationConfidence,
+	EscalationDestinationOutcome,
 	IssueEscalationPolicyRule,
 	type AlertSeverity,
 	type IssueSeverity,
@@ -72,6 +73,7 @@ const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String,
 const decodeTriage = Schema.decodeUnknownOption(Schema.Struct({ summary: Schema.NonEmptyString }))
 /** Fits a chat card's summary line; the issue page has the rest. */
 const DETAIL_LIMIT = 300
+const decodeOutcomes = Schema.decodeUnknownOption(Schema.Array(EscalationDestinationOutcome))
 const decodeConfidence = Schema.decodeUnknownOption(EscalationConfidence)
 
 const chatSeverityFor = (severity: IssueSeverity): AlertSeverity =>
@@ -356,10 +358,23 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 			if (!flipped) {
 				return "contended" as const
 			}
-			const result = yield* dispatcher.dispatch(row.orgId, decision.destinationIds, request)
-			yield* finalize(claim, ["sent"], "sent", timestamp, undefined, result.destinations)
+			// Who an earlier attempt reached: a retry leaves them out and still counts them.
+			const reached = Arr.filter(
+				Option.getOrElse(decodeOutcomes(row.deliveryResultsJson), () => []),
+				(outcome) => outcome.status === "delivered",
+			)
+			const remaining = Arr.filter(
+				decision.destinationIds,
+				(id) => !Arr.some(reached, (outcome) => outcome.destinationId === id),
+			)
+			const result = yield* dispatcher.dispatch(row.orgId, remaining, request)
+			yield* finalize(claim, ["sent"], "sent", timestamp, undefined, [
+				...reached,
+				...result.destinations,
+			])
+			const delivered = Num.sum(reached.length, result.delivered)
 
-			if (result.failed === 0 && result.delivered > 0) {
+			if (result.failed === 0 && delivered > 0) {
 				return "sent" as const
 			}
 			if (result.failed === 0) {
@@ -368,14 +383,13 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				return "skipped" as const
 			}
 			if (claim.attempt >= MAX_ATTEMPTS) {
-				if (result.delivered > 0) return "sent" as const
+				if (delivered > 0) return "sent" as const
 				yield* finalize(claim, ["sent"], "failed", timestamp, "delivery_failed")
 				return "failed" as const
 			}
 			// Genuine delivery failure (dispatch reported it): surrender the early
 			// "sent" and requeue; next tick retries with the already-bumped attempts
-			// counter. Destinations that did get it are skipped by the send ledger,
-			// which knows them by the delivery key.
+			// counter, for the destinations this one did not reach.
 			yield* finalize(claim, ["sent"], "queued", timestamp, "delivery_failed_will_retry")
 			return "retried" as const
 		})
