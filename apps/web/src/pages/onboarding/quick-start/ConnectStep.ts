@@ -124,7 +124,9 @@ const ComputerNote = (h: H, setupLink: string, setupEmail: SetupEmail | null) =>
 			SetupEmailText(
 				h,
 				setupEmail ?? { _tag: "Idle" },
-				"Adding Maple to your app takes the computer your code is on. Send the setup there.",
+				setupEmail === null
+					? "Adding Maple to your app takes the computer your code is on. Open this link there."
+					: "Adding Maple to your app takes the computer your code is on. Send the setup there.",
 			),
 			setupEmail !== null && SetupEmailButton(h, setupEmail, "connect_step"),
 			CopyButton(h, {

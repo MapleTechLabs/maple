@@ -245,6 +245,24 @@ describe("email me the setup", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("the phone note offers only the link where the email cannot be sent", () =>
+		expect(
+			scene(
+				entered({ ...PROPS, canEmailSetup: false }, atConnect, (s) =>
+					s
+						.loaded("keys", KEYS)
+						.expect(EMAIL)
+						.toBeAbsent()
+						.expect(
+							Locator.text(
+								"Adding Maple to your app takes the computer your code is on. Open this link there.",
+							),
+						)
+						.toExist(),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	it("someone whose data arrived is not offered it", () =>
 		expect(
 			scene(entered(PROPS, atTeamStep, (s) => s.expect(EMAIL).toBeAbsent())),
