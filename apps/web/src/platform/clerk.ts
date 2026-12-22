@@ -60,6 +60,7 @@ export interface ClerkExternalAccountResource {
 }
 export interface ClerkSessionActivityResource {
 	readonly id: string
+	readonly status: string
 	readonly lastActiveAt: Date
 	readonly latestActivity: {
 		readonly browserName?: string
