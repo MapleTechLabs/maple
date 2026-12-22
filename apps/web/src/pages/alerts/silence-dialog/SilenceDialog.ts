@@ -115,6 +115,22 @@ const SCOPE_FIELDS: ReadonlyArray<{ field: ScopeField; label: string; placeholde
 	{ field: "tags", label: "Tags", placeholder: "Add a tag" },
 ]
 
+/**
+ * Text left in a scope box without Enter. Saving would drop it and silence more than the form shows;
+ * adding it as typed could differ from the suggestion Enter picks.
+ */
+export const unaddedError = (
+	scope: SilenceDialogProps["scope"],
+	drafts: Model["drafts"],
+): Option.Option<string> =>
+	scope._tag === "Fixed"
+		? Option.none()
+		: Option.map(
+				Arr.findFirst(SCOPE_FIELDS, ({ field }) => Str.trim(drafts[field]) !== ""),
+				({ field, label }) =>
+					`${label}: press Enter to add "${Str.trim(drafts[field])}", or clear it.`,
+			)
+
 const SCOPE_HELP_ID = "silence-scope-help"
 const SCOPE_ENTRY_HELP_ID = "silence-scope-entry-help"
 const SCOPE_ERROR_ID = "silence-scope-error"
@@ -177,7 +193,9 @@ const ScopeSection = (h: H, props: SilenceDialogProps, model: Model, form: Silen
 				),
 			),
 		]
-	const error = model.isShowingErrors ? scopeError(scope) : Option.none()
+	const error = model.isShowingErrors
+		? Option.orElse(unaddedError(props.scope, model.drafts), () => scopeError(scope))
+		: Option.none()
 	return [
 		...Arr.map(SCOPE_FIELDS, (entry) => ChipsField(h, props, model, scope, entry)),
 		VStack(h, { gap: "1.5" }).children(
@@ -279,7 +297,8 @@ export const silenceDialogImpl: Parameters<typeof SilenceDialogDef.make>[0] = {
 			if ($.model.isSaving) return $.model
 			const form = formOf($.props, $.model)
 			// An incomplete form stays open and names what is missing, as the other alert forms do.
-			if (!isFormReady(form)) return $.evolve({ isShowingErrors: true })
+			if (!isFormReady(form) || Option.isSome(unaddedError($.props.scope, $.model.drafts)))
+				return $.evolve({ isShowingErrors: true })
 			return $.evolve({ isSaving: true }).run(
 				SaveSilence.make({
 					reason: Str.trim(form.reason),

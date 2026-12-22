@@ -377,6 +377,7 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["silences-failed", { ...SILENCES, silences: failed }],
 	["silences-empty", { ...SILENCES, silences: ok([]) }],
 	["silences", SILENCES],
+	["silences-new", { ...SILENCES, at: { tab: "silences", sheet: "silence" } }],
 	["silences-window", { ...SILENCES, at: { tab: "silences", window: windowPublicId(weeklyWindow.id) } }],
 	["silences-member", { ...SILENCES, grants: MEMBER }],
 	["maintenance-loading", { ...LOADED, at: { tab: "maintenance" } }],
