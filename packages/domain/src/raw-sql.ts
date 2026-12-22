@@ -2040,6 +2040,58 @@ const isPureSourceFreeSubquery = (rawSql: string, maskedSql: string, depth = 0):
 	})
 }
 
+const CONSTANT_SELECT_KEYWORDS = new Set(["as", "null", "true", "false", "and", "or", "not"])
+const CONSTANT_SELECT_FUNCTIONS = new Set([
+	"array",
+	"arrayjoin",
+	"cast",
+	"now",
+	"now64",
+	"range",
+	"today",
+	"todate",
+	"todatetime",
+	"todatetime64",
+	"tofloat32",
+	"tofloat64",
+	"toint32",
+	"toint64",
+	"tostring",
+	"touint8",
+	"touint32",
+	"touint64",
+	"tuple",
+])
+
+/**
+ * Whether a set branch is one `SELECT` of constants. An allow-list, so any name it does not know (a
+ * column, a table, another keyword or function) makes the branch need its own `$__orgFilter`.
+ */
+const isConstantSelect = (rawBranch: string): boolean => {
+	const { tokens } = lexSql(rawBranch, true)
+	const first = Arr.findFirstIndex(tokens, (t) => t.ident || t.v !== "(")
+	if (Option.isNone(first)) return false
+	const head = tokens[first.value]
+	if (head === undefined || !head.ident || head.quoted === true || head.v !== "select") return false
+	return Arr.every(Arr.drop(tokens, Num.increment(first.value)), (t, offset) => {
+		if (!t.ident) return true
+		const index = Num.sum(first.value, Num.increment(offset))
+		const prev = tokens[Num.decrement(index)]
+		const next = tokens[Num.increment(index)]
+		const isCall = next !== undefined && !next.ident && next.v === "("
+		const isAlias = prev?.ident === true && prev.quoted !== true && prev.v === "as"
+		if (isAlias) return !isCall
+		if (t.quoted === true) return false
+		if (isCall) return CONSTANT_SELECT_FUNCTIONS.has(t.v)
+		const isTimeMacro =
+			prev !== undefined &&
+			!prev.ident &&
+			prev.v === "$" &&
+			(t.v === "__starttime" || t.v === "__endtime")
+		return isTimeMacro || CONSTANT_SELECT_KEYWORDS.has(t.v)
+	})
+}
+
 const peelOuterParens = (raw: string, masked: string): { readonly raw: string; readonly masked: string } => {
 	let lo = 0
 	let hi = masked.length
@@ -2176,9 +2228,22 @@ const allBranchesSatisfy = (
 		}
 		return hasValidatedSource
 	}
-	const ok = Arr.every(branchSpans, branchOk)
+	// A constant branch such as `UNION ALL SELECT arrayJoin(['a', 'b'])` has nothing to scope, but it
+	// cannot stand in for a checked one: at least one branch must pass on its own.
+	let hasCheckedBranch = false
+	const ok = Arr.every(branchSpans, (span) => {
+		if (branchOk(span)) {
+			hasCheckedBranch = true
+			return true
+		}
+		return (
+			budgetExceeded === null &&
+			branchSpans.length > 1 &&
+			isConstantSelect(Str.slice(span.start, span.end)(mainRaw))
+		)
+	})
 	return {
-		ok: budgetExceeded === null && ok,
+		ok: budgetExceeded === null && ok && hasCheckedBranch,
 		branchCount: branchSpans.length,
 		budgetExceeded,
 	}

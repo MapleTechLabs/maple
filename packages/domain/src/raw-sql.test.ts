@@ -464,6 +464,43 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 		}
 	})
 
+	it("asks no filter of a UNION branch that selects only constants", () => {
+		const scoped =
+			"SELECT ServiceName AS env, 1 AS hit FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+		for (const workload of ["alert", "dashboard", "interactive"] as const) {
+			for (const sql of [
+				`SELECT env AS \`group\`, toFloat64(sum(hit)) AS value FROM (${scoped} UNION ALL SELECT arrayJoin(['a', 'b']) AS env, 0 AS hit) GROUP BY env`,
+				`${scoped} UNION ALL SELECT 'x', 0`,
+				`${scoped} UNION ALL (SELECT 'x', 0)`,
+				`SELECT 'x' AS env, 0 AS hit UNION ALL ${scoped}`,
+				`${scoped} UNION ALL SELECT toString($__startTime), -1.5`,
+			]) {
+				expect.soft(rawSqlIssue(sql, { workload }), `${workload}: ${sql}`).toBeNull()
+			}
+			for (const branch of [
+				"SELECT 'x', count() FROM logs",
+				"SELECT 'x', 1FROM logs",
+				"SELECT 'x', (SELECT count() FROM logs)",
+				"WITH (SELECT count() FROM logs) AS n SELECT 'x', n",
+				"WITH c AS (SELECT count() AS n FROM logs) SELECT 'x', n FROM c",
+				"SELECT 'x', 1 IN logs",
+				"SELECT 'x', in('a', logs)",
+				"SELECT 'x' AS a, 1 AS in(logs)",
+				"SELECT 'x', 1 ORDER BY 1 WITH FILL FROM logs",
+				"SELECT 'x', number FROM numbers(3)",
+				"SELECT OrgId, 1",
+			]) {
+				const sql = `${scoped} UNION ALL ${branch}`
+				expect
+					.soft(rawSqlIssue(sql, { workload })?.code, `${workload}: ${sql}`)
+					.toBe("MissingOrgFilter")
+			}
+			expect
+				.soft(rawSqlIssue("SELECT 1 UNION ALL SELECT 2", { workload })?.code)
+				.toBe("MissingOrgFilter")
+		}
+	})
+
 	it("accepts compound queries when every branch carries $__orgFilter and required time bounds", () => {
 		const sql =
 			"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) UNION ALL SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
