@@ -476,6 +476,12 @@ describe("$__timeFilter(Timestamp) on logs", () => {
 		`SELECT ObservedTimestamp AS "Timestamp" FROM logs WHERE ${filter}`,
 		`SELECT toStartOfHour(ObservedTimestamp) Timestamp FROM logs WHERE ${filter}`,
 		`SELECT Body AS TimestampTime FROM logs WHERE ${filter}`,
+		`SELECT Body AS /* sent */ Timestamp FROM logs WHERE ${filter}`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists(Timestamp /* item */ -> $__timeFilter(Timestamp), [now()])`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND arrayExists(Timestamp /* ${Str.repeat(300)("x")} */ -> $__timeFilter(Timestamp), [now()])`,
+		// the subquery starts far after its parenthesis
+		`SELECT count() FROM logs WHERE $__orgFilter AND TraceId IN (${Str.repeat(100)(" ")}SELECT TraceId FROM traces WHERE ${filter})`,
+		`SELECT count() FROM logs WHERE $__orgFilter AND TraceId IN (/* ${Str.repeat(100)("x")} */ SELECT TraceId FROM traces WHERE ${filter})`,
 	])("leaves the filter alone: %s", (sql) =>
 		Effect.gen(function* () {
 			const prepared = yield* prepareOk(sql)

@@ -10,9 +10,11 @@ const MAX_REWRITE_SQL_LENGTH = 8_000
 // Tested on the unmasked SQL, since masking blanks quoted names. Any hit skips the rewrite, so a
 // match inside a literal or comment only costs the pruning.
 const QUOTED_NAME_RE = /["`](?:Timestamp|TimestampTime|logs)["`]/i
-/** `Timestamp` as an alias or lambda argument, which a filter on the column would then read. */
+/** `Timestamp` as an alias, which a filter on the column would then read. */
 const TIME_ALIAS_RE =
-	/(?:[)\]}'"`]\s*|\*\/\s*|\b(?!(?:SELECT|DISTINCT|AND|OR|NOT|BY|WHERE|PREWHERE|HAVING|WHEN|THEN|ELSE|CASE|BETWEEN|IN|LIKE|ILIKE)\b)\w+\s+)(?:Timestamp|TimestampTime)\b|\b(?:Timestamp|TimestampTime)\b[\s\w,)]{0,200}->/i
+	/(?:[)\]}'"`]\s*|\*\/\s*|\b(?!(?:SELECT|DISTINCT|AND|OR|NOT|BY|WHERE|PREWHERE|HAVING|WHEN|THEN|ELSE|CASE|BETWEEN|IN|LIKE|ILIKE)\b)\w+\s+)(?:Timestamp|TimestampTime)\b/i
+/** `Timestamp` as a lambda argument. Tested on masked SQL, where a comment before the arrow is blank. */
+const TIME_LAMBDA_RE = /\b(?:Timestamp|TimestampTime)\b[\s\w,)]{0,200}->/i
 const LOGS_CTE_RE = /\blogs\s+AS\s*\(/i
 const QUERY_START_RE = /^\(\s*(?:SELECT|WITH)\b/i
 const LOGS_ONLY_RE = /\bFROM\s+logs\s+(?:PREWHERE|WHERE)\b/i
@@ -26,7 +28,7 @@ const enclosingLevel = (masked: string, index: number): string => {
 		const c = masked[i]
 		if (c === ")") depth = Num.increment(depth)
 		else if (c === "(" && depth > 0) depth = Num.decrement(depth)
-		else if (c === "(" && QUERY_START_RE.test(Str.slice(i, Num.sum(i, 64))(masked))) {
+		else if (c === "(" && QUERY_START_RE.test(Str.slice(i)(masked))) {
 			start = Num.increment(i)
 			break
 		}
@@ -57,7 +59,8 @@ export const logTimeBounds = (
 ): string => {
 	if (source.length > MAX_REWRITE_SQL_LENGTH) return ""
 	if (column !== "Timestamp" || !LOGS_ONLY_RE.test(masked) || LOGS_CTE_RE.test(masked)) return ""
-	if (QUOTED_NAME_RE.test(source) || TIME_ALIAS_RE.test(source)) return ""
+	if (QUOTED_NAME_RE.test(source) || TIME_LAMBDA_RE.test(Str.replace(/\s+/g, " ")(masked))) return ""
+	if (TIME_ALIAS_RE.test(source) || TIME_ALIAS_RE.test(masked)) return ""
 	const level = enclosingLevel(masked, index)
 	if (!LOGS_ONLY_RE.test(level) || OTHER_SOURCE_RE.test(level)) return ""
 	const bucket = (value: string) => `toStartOfFiveMinutes(${value})`
