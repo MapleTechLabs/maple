@@ -2982,6 +2982,55 @@ describe("VcsSyncService orchestrator", () => {
 					),
 				)
 			}
+			{
+				// ... and when a delete webhook dropped the branch's row before this sync
+				const testDb = freshDb()
+				const sent: Array<VcsSyncJob> = []
+				yield* Effect.gen(function* () {
+					const svc = yield* VcsSyncService
+					const repo = yield* VcsRepository
+					const orgId = asOrgId("org_orch")
+					yield* seedInstallation(repo, orgId)
+					yield* upsertReposFor(repo, "42", oneRepo)
+					const r = yield* repoFor(repo, orgId, "7")
+					yield* repo.upsertBranches(r, [
+						{ name: "main", headSha: null },
+						{ name: "release", headSha: null },
+					])
+					yield* repo.changeTrackedBranch(orgId, r.id, "release")
+					yield* repo.deleteBranch(r.id, "release")
+					yield* repo.upsertCommits(r, [commit(SHA_A, 1)])
+
+					yield* svc.processMessage(
+						Schema.encodeSync(VcsSyncJob)({
+							kind: "sync-branches",
+							provider: "github",
+							externalInstallationId: "42",
+							externalRepoId: "7",
+							owner: "octo",
+							name: "repo",
+						}),
+					)
+
+					const updated = yield* repoFor(repo, orgId, "7")
+					assert.strictEqual(updated.trackedBranch, "main")
+					assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA_A))))
+					const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
+					assert.strictEqual(backfills.length, 1)
+					assert.strictEqual(
+						nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
+						"main",
+					)
+				}).pipe(
+					Effect.provide(
+						orchestratorLayer(testDb, {
+							sent,
+							repos: oneRepo,
+							branches: [{ name: "main", headSha: null }],
+						}),
+					),
+				)
+			}
 		}),
 	)
 

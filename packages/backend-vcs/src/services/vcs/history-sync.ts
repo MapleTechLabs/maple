@@ -395,10 +395,11 @@ export const makeHistorySync = (
 				truncated,
 			})
 			const tracked = trackedBranchOf(repository)
-			// The tracked branch vanished (confirmed by a non-truncated re-list that
-			// deleted it): retarget to the default and resync. Never when the tracked
-			// branch IS the default — there's nothing better to fall back to.
-			const trackedDeleted = deletedNames.includes(tracked) && tracked !== repository.defaultBranch
+			// The tracked branch is missing from a complete list that has the default:
+			// retarget to the default and resync. Read from the list, not from the rows
+			// deleted here, since a delete webhook may have dropped the row already.
+			const trackedDeleted =
+				!truncated && !remoteNames.has(tracked) && remoteNames.has(repository.defaultBranch)
 			yield* Effect.annotateCurrentSpan({
 				"vcs.provider": installation.provider,
 				"vcs.repository.external_id": repository.externalRepoId,
