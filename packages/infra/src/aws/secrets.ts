@@ -29,6 +29,9 @@ const UNSCOPED_ID_OWNER = new Map([
  * Logical IDs are scoped as `<namespace>/<id>` so two ECS services never collide in stack state
  * (alchemy keys state globally by logical ID across resource types). `renamedFrom(id)` migrates
  * pre-scoping state rows in place with zero physical churn.
+ *
+ * Until that rename is removed, an id must be unique across services too: two resources with the
+ * same former name make the whole deploy fail at plan time.
  */
 export const ecsSecrets =
 	(namespace: string, prefix: string, tags: Record<string, string>) =>

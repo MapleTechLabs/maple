@@ -96,7 +96,7 @@ export const createShadowWorker = (
 		const key = yield* secret("shadow-internal-token", token)
 		// Its own traces go to Maple's own org. The key only writes telemetry.
 		const { otelIngestKey } = yield* resolveAs("smart-alerts", smartAlertsSecrets)
-		const telemetryKey = yield* secret("otel-ingest-key", otelIngestKey)
+		const telemetryKey = yield* secret("shadow-otel-ingest-key", otelIngestKey)
 		const { MAPLE_ENDPOINT: telemetryEndpoint } = yield* plainWithDefault(
 			"MAPLE_ENDPOINT",
 			prdOrigin("ingest"),
