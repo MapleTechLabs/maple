@@ -106,9 +106,10 @@ export const retrievePage = (id: StatusPageId) =>
 export const listComponents = (id: StatusPageId) =>
 	listPageComponents(id).pipe(Effect.mapError(toLoadFailure))
 
-const newestFirst = Order.mapInput(
-	Order.flip(Order.String),
-	(incident: V2StatusPageIncident) => incident.started_at,
+// The API's own order: start, then id for incidents that started together.
+const newestFirst = Order.combine(
+	Order.mapInput(Order.flip(Order.String), (incident: V2StatusPageIncident) => incident.started_at),
+	Order.mapInput(Order.flip(Order.String), (incident: V2StatusPageIncident) => incident.id),
 )
 
 /** The page's incidents and maintenance, newest first: the latest of any state, and every older open one. */

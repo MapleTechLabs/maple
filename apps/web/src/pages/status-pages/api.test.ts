@@ -49,9 +49,16 @@ describe("listComponents", () => {
 describe("listPageIncidents", () => {
 	it.effect("keeps an open incident that is older than the latest page", () =>
 		Effect.gen(function* () {
-			const latest = [incident(3, { resolved_at: incident(3).started_at }), incident(2)]
-			// Rows shift between the pages of the open list: 2 comes again, and 1 out of order.
-			const open = [incident(1), incident(2), incident(2)]
+			const at = (hour: number) => ({ started_at: `2026-07-15T0${hour}:00:00.000Z` })
+			const latest = [incident(5, { ...at(5), resolved_at: at(6).started_at }), incident(4, at(4))]
+			// Rows shift between the pages of the open list: 1 comes twice and first. 3 and 2 started together.
+			const open = [
+				incident(1, at(1)),
+				incident(1, at(1)),
+				incident(2, at(3)),
+				incident(3, at(3)),
+				incident(4, at(4)),
+			]
 			const http = HttpClient.make((request) =>
 				Effect.succeed(
 					HttpClientResponse.fromWeb(
@@ -75,7 +82,7 @@ describe("listPageIncidents", () => {
 				HttpApiClient.make(MapleApiV2, { baseUrl: "https://api.test" }),
 			).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)))
 			const incidents = yield* listPageIncidents(pageId(1)).pipe(Effect.provide(client))
-			expect(Arr.map(incidents, (row) => row.id)).toEqual([incidentId(3), incidentId(2), incidentId(1)])
+			expect(Arr.map(incidents, (row) => row.id)).toEqual(Arr.map([5, 4, 3, 2, 1], incidentId))
 		}),
 	)
 })
