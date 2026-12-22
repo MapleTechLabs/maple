@@ -226,7 +226,7 @@ const accessField = (h: H, model: CreateKeyModel, props: CreateKeyProps) => {
 						: []),
 					...scopeRows(h, model, props),
 					FieldDescription(h, { ids: fieldIds, state: IDLE }).children(
-						"Write includes read. Scopes are fixed at creation; roll the key to change access.",
+						"Write includes read. Scopes are fixed at creation; create a new key to change access.",
 					),
 				)
 			: FieldDescription(h, { ids: fieldIds, state: IDLE }).children(
