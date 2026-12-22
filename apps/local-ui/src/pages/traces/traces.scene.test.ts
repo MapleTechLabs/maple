@@ -11,6 +11,7 @@ import { boundsForRange, snapToMinute } from "../../lib/time"
 import { Navigate } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
 
+import { LocalTracesMessage, WaitTracesSearch } from "./def"
 import { tracesProps } from "./fixtures"
 import { LocalTracesPageNoDeps } from "./LocalTracesPage"
 import { FIXTURE_FACETS, FIXTURE_PAGE } from "./traces-data"
@@ -38,6 +39,27 @@ describe("local traces", () => {
 				s.click(Locator.attr("aria-labelledby", "filter-Has-error-label")).expectExact(Navigate)
 				assert.deepStrictEqual(s.pending[0]?.command.args, {
 					hash: "#/traces?errors=1",
+					isReplace: true,
+				})
+				s.resolve(Navigate, Component.noop)
+			}),
+		))
+
+	it("the search box follows a search cleared from the hash, and keeps what is being typed", () =>
+		scene(
+			Effect.gen(function* () {
+				const s = yield* opened("q=checkout")
+				s.keepPending("list").keepPending("facets")
+				const search = Locator.attr("id", "traces-search")
+				s.expect(search).toHaveValue("checkout")
+				s.props(tracesProps())
+				s.keepPending("list").keepPending("facets")
+				s.expect(search).toHaveValue("")
+				s.type(search, "pay").expectExact(WaitTracesSearch)
+				s.expect(search).toHaveValue("pay")
+				s.resolve(WaitTracesSearch, LocalTracesMessage.ElapsedSearchDebounce({ version: 1 }))
+				assert.deepStrictEqual(s.pending[0]?.command.args, {
+					hash: "#/traces?q=pay",
 					isReplace: true,
 				})
 				s.resolve(Navigate, Component.noop)

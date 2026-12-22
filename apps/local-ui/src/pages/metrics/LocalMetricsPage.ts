@@ -54,7 +54,7 @@ import {
 	WaitMetricsSearch,
 } from "./def"
 import { MetricGrid } from "./MetricGrid"
-import { replaceHash as replace } from "../page-helpers"
+import { replaceHash as replace, searchTextOf } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalMetricsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalMetricsMessage>
@@ -217,7 +217,7 @@ export const LocalMetricsView = (
 				toolbar: Toolbar(h).children(
 					ToolbarSearch(h, {
 						id: "metrics-search",
-						value: model.searchText,
+						value: searchTextOf(model, props),
 						placeholder: "Filter by metric name…",
 						onInput: (text) => LocalMetricsMessage.ChangedSearch({ text }),
 						onClear: LocalMetricsMessage.ClickedClearSearch(),
@@ -253,10 +253,10 @@ export const LocalMetricsView = (
 	)
 }
 
-const typed = (model: LocalMetricsModel, text: string) => {
+const typed = (model: LocalMetricsModel, props: NativePageProps, text: string) => {
 	const searchVersion = Num.increment(model.searchVersion)
 	return {
-		next: { searchText: text, searchVersion },
+		next: { searchText: text, searchSent: hashSearchOf(props), searchVersion },
 		wait: WaitMetricsSearch.make({ version: searchVersion }),
 	}
 }
@@ -315,11 +315,11 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 				}),
 			),
 		ChangedSearch: ($, { text }) => {
-			const { next, wait } = typed($.model, text)
+			const { next, wait } = typed($.model, $.props, text)
 			return $.evolve(next).run(wait)
 		},
 		ClickedClearSearch: ($) => {
-			const { next, wait } = typed($.model, "")
+			const { next, wait } = typed($.model, $.props, "")
 			return $.evolve(next).run(wait)
 		},
 		ElapsedSearchDebounce: ($, { version }) => {

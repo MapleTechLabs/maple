@@ -52,7 +52,7 @@ import {
 import { activeFilterCount, clearedFilters, filtersOf, type TraceFilters } from "./filters"
 import { TracesToolbar, TraceTableRow } from "./TraceListParts"
 import { TracesRail } from "./TracesRail"
-import { replaceHash as replace } from "../page-helpers"
+import { replaceHash as replace, searchTextOf } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalTracesDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalTracesMessage>
@@ -141,7 +141,7 @@ export const LocalTracesView = (h: H, model: LocalTracesModel, props: NativePage
 				durationDraft: durationDraftShown(model, props),
 			}),
 			toolbar: TracesToolbar(h, filters, {
-				searchText: model.searchText,
+				searchText: searchTextOf(model, props),
 				isReloading: model.isReloading,
 				rowCount: rows.length,
 				hasNextPage,
@@ -175,10 +175,10 @@ const durationParams = (range: ReturnType<typeof committedRange>) => ({
 	maxDur: range.maxDurationMs === undefined ? null : String(range.maxDurationMs),
 })
 
-const typed = (model: LocalTracesModel, text: string) => {
+const typed = (model: LocalTracesModel, props: NativePageProps, text: string) => {
 	const searchVersion = Num.increment(model.searchVersion)
 	return {
-		next: { searchText: text, searchVersion },
+		next: { searchText: text, searchSent: hashSearchOf(props), searchVersion },
 		wait: WaitTracesSearch.make({ version: searchVersion }),
 	}
 }
@@ -245,11 +245,11 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 			),
 		ClickedLoadMore: ($) => $.loadMore("list"),
 		ChangedSearch: ($, { text }) => {
-			const { next, wait } = typed($.model, text)
+			const { next, wait } = typed($.model, $.props, text)
 			return $.evolve(next).run(wait)
 		},
 		ClickedClearSearch: ($) => {
-			const { next, wait } = typed($.model, "")
+			const { next, wait } = typed($.model, $.props, "")
 			return $.evolve(next).run(wait)
 		},
 		ElapsedSearchDebounce: ($, { version }) => {

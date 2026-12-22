@@ -8,6 +8,15 @@ export const searchParamsOf = (props: NativePageProps) => queryOf(props.context.
 
 export const hashSearchOf = (props: NativePageProps): string => searchParamsOf(props).get("q") ?? ""
 
+/** The search box's text: what is typed, unless the hash's `q` moved since. */
+export const searchTextOf = (
+	model: { readonly searchText: string; readonly searchSent: string },
+	props: NativePageProps,
+): string => {
+	const q = hashSearchOf(props)
+	return q === model.searchSent ? model.searchText : q
+}
+
 export const paramsHash = (
 	props: NativePageProps,
 	updates: Readonly<Record<string, string | null>>,

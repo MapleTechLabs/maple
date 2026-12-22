@@ -54,18 +54,12 @@ import {
 	WaitSessionsSearch,
 } from "./def"
 import { SessionCard, SessionsRail } from "./view-parts"
-import { replaceHash as replace } from "../page-helpers"
+import { replaceHash as replace, searchTextOf } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalSessionsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalSessionsMessage>
 
 const SIDEBAR_FILTERS = { service: null, browser: null, device: null, errors: null }
-
-/** The search box's text: what is typed, unless the hash's `q` moved since. */
-export const searchTextOf = (model: LocalSessionsModel, props: NativePageProps): string => {
-	const q = hashSearchOf(props)
-	return q === model.searchSent ? model.searchText : q
-}
 
 const Content = (h: H, props: NativePageProps, queries: Queries) => {
 	const query = searchParamsOf(props)

@@ -56,7 +56,7 @@ import {
 	WaitServicesSearch,
 } from "./def"
 import { ServicesSkeleton, ServicesTable } from "./ServicesTable"
-import { replaceHash as replace } from "../page-helpers"
+import { replaceHash as replace, searchTextOf } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalServicesDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalServicesMessage>
@@ -137,7 +137,7 @@ export const LocalServicesView = (
 			toolbar: Toolbar(h).children(
 				ToolbarSearch(h, {
 					id: "services-search",
-					value: model.searchText,
+					value: searchTextOf(model, props),
 					placeholder: "Filter by service name…",
 					onInput: (text) => LocalServicesMessage.ChangedSearch({ text }),
 					onClear: LocalServicesMessage.ClickedClearSearch(),
@@ -165,10 +165,10 @@ export const LocalServicesView = (
 	)
 }
 
-const typed = (model: LocalServicesModel, text: string) => {
+const typed = (model: LocalServicesModel, props: NativePageProps, text: string) => {
 	const searchVersion = Num.increment(model.searchVersion)
 	return {
-		next: { searchText: text, searchVersion },
+		next: { searchText: text, searchSent: hashSearchOf(props), searchVersion },
 		wait: WaitServicesSearch.make({ version: searchVersion }),
 	}
 }
@@ -227,11 +227,11 @@ export const LocalServicesPageNoDeps = LocalServicesDef.make({
 				}),
 			),
 		ChangedSearch: ($, { text }) => {
-			const { next, wait } = typed($.model, text)
+			const { next, wait } = typed($.model, $.props, text)
 			return $.evolve(next).run(wait)
 		},
 		ClickedClearSearch: ($) => {
-			const { next, wait } = typed($.model, "")
+			const { next, wait } = typed($.model, $.props, "")
 			return $.evolve(next).run(wait)
 		},
 		ElapsedSearchDebounce: ($, { version }) => {
