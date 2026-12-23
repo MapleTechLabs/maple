@@ -204,7 +204,7 @@ describe("the two chart ids, against each other", () => {
 
 it("a full half-hour chart fits the id length the endpoint accepts", () => {
 	const id = alertSeriesChartId(
-		{ ...seriesChart, title: "é".repeat(80), values: Array.from({ length: 30 }, () => 0.000123) },
+		{ ...seriesChart, title: Str.repeat(80)("é"), values: Array.from({ length: 30 }, () => 0.000123) },
 		KEY,
 	)
 	expect(id.length).toBeLessThanOrEqual(1024)

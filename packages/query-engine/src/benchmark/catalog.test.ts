@@ -57,6 +57,7 @@ import * as serviceQueries from "../ch/queries/services"
 import * as sloQueries from "../ch/queries/slos"
 import * as deploymentTrafficQueries from "../ch/queries/deployment-traffic"
 import * as releaseQueries from "../ch/queries/releases"
+import * as smartAlertContextQueries from "../ch/queries/smart-alert-context"
 import * as costQueries from "../ch/queries/cost"
 import * as searchConsoleQueries from "../ch/queries/search-console"
 import * as sessionEventQueries from "../ch/queries/session-events"
@@ -300,6 +301,7 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	"aws-ingest": awsIngestQueries,
 	"deployment-traffic": deploymentTrafficQueries,
 	releases: releaseQueries,
+	"smart-alert-context": smartAlertContextQueries,
 	cost: costQueries,
 	"search-console": searchConsoleQueries,
 	"session-events": sessionEventQueries,

@@ -1770,7 +1770,7 @@ describe("v2 alert charts that carry their own points", () => {
 		const startMs = Date.UTC(2026, 11, 23, 13, 0)
 		const chart = {
 			title: "Database p90 latency",
-			unit: "duration_ms",
+			unit: "duration_ms" as const,
 			startMs,
 			values: [80, null, 1030],
 			usual: 85.5,

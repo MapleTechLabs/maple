@@ -135,6 +135,13 @@ const discordFooterText = (context: Pick<DispatchContext, "sparkline">, productN
 		? `${alertsSignatureOf(productName)}  ·  ${context.sparkline}`
 		: alertsSignatureOf(productName)
 
+/** The links that fit in `max` characters: cutting one short would break it. */
+const linksWithin = (max: number, links: AlertCard["links"]): string =>
+	Arr.reduce(links, "", (text, link) => {
+		const next = `${text === "" ? "" : `${text} · `}[${link.label}](${link.url})`
+		return next.length > max ? text : next
+	})
+
 /** A sender-worded card in a webhook's embed: no buttons there, so its links are text. */
 const buildDiscordCardEmbeds = (
 	card: AlertCard,
@@ -155,13 +162,7 @@ const buildDiscordCardEmbeds = (
 			})),
 			{
 				name: "Links",
-				value: Arr.join(
-					Arr.map(
-						[{ label: `Open in ${productName}`, url: linkUrl }, ...card.links],
-						(link) => `[${link.label}](${link.url})`,
-					),
-					" · ",
-				),
+				value: linksWithin(1024, [{ label: `Open in ${productName}`, url: linkUrl }, ...card.links]),
 				inline: false,
 			},
 		],

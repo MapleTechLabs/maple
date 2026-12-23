@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { ChatAlertBlock, ChatBlock } from "../../render/blocks"
 import { decodeChatAlertAckControlId, type ChatActionToken } from "../../action-token"
 import { renderDiscordMessage } from "./render"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 
 const token = (value: string) => value as ChatActionToken
 
@@ -171,7 +171,7 @@ describe("an alert's links and fields on Discord", () => {
 	})
 
 	it("keeps a link too long for a button as text, since Discord refuses the whole message", () => {
-		const url = `https://app.maple.dev/traces?q=${"a".repeat(600)}`
+		const url = `https://app.maple.dev/traces?q=${Str.repeat(600)("a")}`
 		const payload = renderDiscordMessage([
 			alert({ links: [{ label: "Slowest traces", url, primary: true }] }),
 		])

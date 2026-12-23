@@ -7,7 +7,7 @@
  * line out, and the alert still goes.
  */
 import * as CH from "@maple/query-engine/ch"
-import { traceEnvironmentSource } from "@maple/query-engine"
+import { formatWarehouseDateTime, traceEnvironmentSource } from "@maple/query-engine"
 import type { AlertSeverity, OrgId } from "@maple/domain/http"
 import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend-core/auth/system-tenant"
@@ -81,7 +81,6 @@ interface Contributor {
 }
 interface ErrorSample {
 	readonly label: string
-	readonly message: string
 	readonly count: number
 }
 interface Deploy {
@@ -141,16 +140,31 @@ const plural = (value: number, one: string): string => `${count(value)} ${one}${
 const code = (text: string, max = 60): string =>
 	`\`${truncate(Str.trim(Str.replace(/\s+/gu, " ")(Str.replaceAll("`", "'")(text))), max)}\``
 
+/** One word of a query label: an operation, table or method, never a value. */
+const IDENTIFIER = /^[a-z_][\w.-]*$/iu
+
 /**
- * A query's operation and table. A label falls back to the span name, which some drivers set to the
- * whole statement, and a statement can hold a customer's values.
+ * A query's operation and table, and nothing else. A label falls back to the span name, which some
+ * drivers set to the whole statement, and a statement can hold a customer's values.
  */
 export const safeQueryLabel = (label: string): string => {
-	if (!/['"=?$]|\s(?:where|values|set|from|into)\s/iu.test(label)) return label
-	const verb = Str.toUpperCase(/^\s*(\w+)/u.exec(label)?.[1] ?? "query")
-	const table = /\b(?:from|into|update|join|table)\s+["`]?([\w.]+)/iu.exec(label)?.[1]
-	return table === undefined ? verb : `${verb} ${table}`
+	const bare = Str.replace(/'[^']*'?/gu, " ")(label)
+	const verb = /^[\s(]*([a-z_][\w.-]*)/iu.exec(bare)?.[1]
+	if (verb === undefined) return "query"
+	const table = /\b(?:from|into|update|join|table)\s+["`[]?([a-z_][\w.]*)/iu.exec(bare)?.[1]
+	if (table !== undefined) return `${Str.toUpperCase(verb)} ${table}`
+	const second = Str.split(/\s+/u)(Str.trim(bare))[1]
+	return second !== undefined && IDENTIFIER.test(second) ? `${verb} ${second}` : verb
 }
+
+/** A route or operation by name. A database call can be an operation too, named by its statement. */
+const safeOperationName = (name: string): string =>
+	/^[\s(]*(?:select|insert|update|delete|with|merge|replace|call|exec|execute)\s+[^/]/iu.test(name)
+		? safeQueryLabel(name)
+		: name
+
+/** An exception type such as `TimeoutError`. A label can also be the error's own text, which stays out. */
+const isErrorType = (label: string): boolean => /^@?[\w./:$-]+$/u.test(label)
 
 const share = (part: number, whole: number): number => (whole === 0 ? 0 : Num.divideUnsafe(part, whole))
 
@@ -193,11 +207,11 @@ const targetName = (evidence: SmartAlertsEvidence, context: SmartAlertContext): 
 	evidence.target === undefined
 		? null
 		: hashedTarget(evidence.target) === null
-			? evidence.target
+			? safeOperationName(evidence.target)
 			: Option.getOrNull(
 					Option.map(
 						Arr.findFirst(context.contributors, (row) => row.blamed === 1),
-						(row) => row.name,
+						(row) => safeOperationName(row.name),
 					),
 				)
 
@@ -279,7 +293,7 @@ const contributorField = (subject: Subject, context: SmartAlertContext): Readonl
 	if (context.contributors.length === 0) return []
 	const isDatabase = subject === "database"
 	const rows = Arr.map(context.contributors, (row) => {
-		const name = code(isDatabase ? safeQueryLabel(row.name) : row.name)
+		const name = code(isDatabase ? safeQueryLabel(row.name) : safeOperationName(row.name))
 		if (subject === "errors") return `${name} **${count(row.failures)}** of ${count(row.calls)} failed`
 		const usual = row.usualCalls === 0 ? "" : `, usually ${amount(row.usualP90Ms, "ms")}`
 		return `${name} **${amount(row.p90Ms, "ms")}**${usual} · ${plural(row.calls, "call")}`
@@ -297,28 +311,25 @@ const contributorField = (subject: Subject, context: SmartAlertContext): Readonl
 	]
 }
 
-const errorField = (context: SmartAlertContext): ReadonlyArray<Field> =>
-	context.errors.length === 0
+/** By type alone: an error's message can quote the statement or the values that failed. */
+const errorField = (context: SmartAlertContext): ReadonlyArray<Field> => {
+	const errors = Arr.filter(context.errors, (row) => isErrorType(row.label))
+	return errors.length === 0
 		? []
 		: [
 				{
 					label: "Top errors",
-					value: list(
-						Arr.map(context.errors, (row) => {
-							const message = Str.trim(row.message)
-							const said =
-								message === "" || message === row.label ? "" : ` ${code(message, 100)}`
-							return `**${count(row.count)}x** ${code(row.label)}${said}`
-						}),
-					),
+					value: list(Arr.map(errors, (row) => `**${count(row.count)}x** ${code(row.label, 100)}`)),
 					wide: true,
 				},
 			]
+}
 
 const deployField = (input: SmartAlertCardInput, context: SmartAlertContext): ReadonlyArray<Field> => {
 	if (context.deploy === null) return []
-	const minutes = Math.round(
+	const minutes = Num.round(
 		Num.divideUnsafe(Num.subtract(input.minuteMs, context.deploy.firstSeenMs), MINUTE_MS),
+		0,
 	)
 	const when = minutes <= 0 ? "in the same minute" : `${plural(minutes, "minute")} before this`
 	return [
@@ -332,12 +343,12 @@ const deployField = (input: SmartAlertCardInput, context: SmartAlertContext): Re
 
 const linksOf = (input: SmartAlertCardInput, appBaseUrl: string): AlertCard["links"] => {
 	const subject = input.evidence === null ? null : subjectOf(input.evidence)
-	const window = Math.max(input.evidence?.windowMinutes ?? 1, 5)
+	const window = Num.max(input.evidence?.windowMinutes ?? 1, 5)
 	const range = {
 		services: `["${Str.replace(/["\\]/gu, "\\$&")(input.service)}"]`,
 		deploymentEnvs: `["production"]`,
-		startTime: warehouseTime(Num.subtract(input.minuteMs, Num.multiply(window, MINUTE_MS))),
-		endTime: warehouseTime(Num.sum(input.minuteMs, Num.multiply(2, MINUTE_MS))),
+		startTime: formatWarehouseDateTime(Num.subtract(input.minuteMs, Num.multiply(window, MINUTE_MS))),
+		endTime: formatWarehouseDateTime(Num.sum(input.minuteMs, Num.multiply(2, MINUTE_MS))),
 	}
 	const traces = new URLSearchParams({
 		...range,
@@ -404,7 +415,7 @@ const smartAlertChartUrl = (
 	const unit = unitOf(evidence)
 	const isErrors = subjectOf(evidence) === "errors"
 	const byMinute = new Map(Arr.map(context.series, (point) => [point.minuteMs, point]))
-	const startMs = Num.subtract(input.minuteMs, Num.multiply(SERIES_MINUTES - 1, MINUTE_MS))
+	const startMs = Num.subtract(input.minuteMs, Num.multiply(Num.decrement(SERIES_MINUTES), MINUTE_MS))
 	const values = Arr.makeBy(SERIES_MINUTES, (index) => {
 		const minuteMs = Num.sum(startMs, Num.multiply(index, MINUTE_MS))
 		if (minuteMs === input.minuteMs && evidence.windowMinutes === 1)
@@ -427,9 +438,6 @@ const smartAlertChartUrl = (
 	)
 	return new URL(`/alerts/chart/${encodeURIComponent(id)}.png`, options.appBaseUrl).toString()
 }
-
-const warehouseTime = (ms: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 /** The two warehouse methods these reads use, so a test can hand in a stub the compiler checks. */
 export type SmartAlertContextWarehouse = Pick<
@@ -467,6 +475,11 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 	const subject = subjectOf(evidence)
 	const endMs = Num.sum(minuteMs, MINUTE_MS)
 	const alertFromMs = Num.subtract(endMs, Num.multiply(evidence.windowMinutes ?? 1, MINUTE_MS))
+	// Without a usual level, half of what was measured still tells the slow calls from the rest.
+	const slowMs =
+		evidence.baseline !== undefined && evidence.baseline > 0
+			? evidence.baseline
+			: Num.divideUnsafe(evidence.value, 2)
 	const target = targetOf(evidence)
 	const opts = {
 		subject: subject === "database" ? "database" : "requests",
@@ -476,8 +489,8 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 	const window = {
 		orgId,
 		serviceName: service,
-		startTime: warehouseTime(Num.subtract(endMs, Num.multiply(SERIES_MINUTES, MINUTE_MS))),
-		endTime: warehouseTime(endMs),
+		startTime: formatWarehouseDateTime(Num.subtract(endMs, Num.multiply(SERIES_MINUTES, MINUTE_MS))),
+		endTime: formatWarehouseDateTime(endMs),
 	}
 
 	const series = warehouse
@@ -511,8 +524,8 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 				}),
 				{
 					...window,
-					alertFrom: warehouseTime(alertFromMs),
-					slowNs: Num.multiply(evidence.baseline ?? Num.divideUnsafe(evidence.value, 2), 1_000_000),
+					alertFrom: formatWarehouseDateTime(alertFromMs),
+					slowNs: Num.multiply(slowMs, 1_000_000),
 				},
 				{ rowSchema: CH.smartAlertContributorsRowSchema },
 			),
@@ -530,7 +543,7 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 								deploymentEnvs: ["production"],
 								limit: MAX_CONTRIBUTORS,
 							}),
-							{ ...window, startTime: warehouseTime(alertFromMs) },
+							{ ...window, startTime: formatWarehouseDateTime(alertFromMs) },
 						),
 						{ profile: "list", context: "smartAlertErrors" },
 					)
@@ -538,7 +551,6 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 						Effect.map(
 							Arr.map((row): ErrorSample => ({
 								label: row.errorLabel,
-								message: row.sampleMessage,
 								count: Number(row.count),
 							})),
 						),
@@ -553,7 +565,7 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 					minutePrecision: false,
 					limit: 5,
 				}),
-				{ ...window, startTime: warehouseTime(Num.subtract(endMs, DEPLOY_LOOKBACK_MS)) },
+				{ ...window, startTime: formatWarehouseDateTime(Num.subtract(endMs, DEPLOY_LOOKBACK_MS)) },
 				{ rowSchema: CH.serviceDeploymentsRowSchema },
 			),
 			{ profile: "list", context: "smartAlertDeploys" },

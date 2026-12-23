@@ -3043,6 +3043,33 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				window,
 			),
 	},
+	// backend-alerting smart-alert-card.ts: what a Maple AI Alerts chat card adds to the detector's number.
+	{
+		module: "smart-alert-context",
+		name: "smartAlertSeriesQuery",
+		label: "database",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.smartAlertSeriesQuery({ subject: "database", failures: "span", environment: "column" }),
+				{ ...window, serviceName: "api" },
+			),
+	},
+	{
+		module: "smart-alert-context",
+		name: "smartAlertContributorsQuery",
+		label: "failingRoute",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.smartAlertContributorsQuery({
+					subject: "requests",
+					failures: "http",
+					environment: "column",
+					rankBy: "failing",
+					target: { kind: "route", hash: "123" },
+				}),
+				{ ...window, serviceName: "api", alertFrom: window.startTime, slowNs: 85_500_000 },
+			),
+	},
 	{
 		module: "ci-runs",
 		name: "ciRunsQuery",

@@ -2,7 +2,8 @@ import { assert, describe, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
 import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import { verifyAlertSeriesChartId } from "@maple/backend-platform/signed-ids"
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import { formatWarehouseDateTime } from "@maple/query-engine"
+import { Array as Arr, Effect, Schema } from "effect"
 import {
 	NO_SMART_ALERT_CONTEXT,
 	buildSmartAlertCard,
@@ -129,14 +130,17 @@ it("a failing route is named, with the routes and errors behind it", () => {
 		input(FAILING, { kind: "update", severity: "critical" }),
 		context({
 			contributors: [contributor("POST /orders", 1)],
-			errors: [{ label: "TimeoutError", message: "no `answer`\nin 5s", count: 30 }],
+			errors: [
+				{ label: "TimeoutError", count: 30 },
+				{ label: "Failed query: select 1 where email = 'ada@example.com'", count: 4 },
+			],
 		}),
 		OPTIONS,
 	)
 	assert.strictEqual(card.title, "\u{1F534} Update: checkout: 4.2% of requests failing")
 	assert.include(card.summary, "on `POST /orders` is **4.2%**, usually 0.1%")
 	assert.strictEqual(fieldOf(card, "Failing routes"), "• `POST /orders` **30** of 312 failed")
-	assert.strictEqual(fieldOf(card, "Top errors"), "• **30x** `TimeoutError` `no 'answer' in 5s`")
+	assert.strictEqual(fieldOf(card, "Top errors"), "• **30x** `TimeoutError`")
 	assert.isUndefined(fieldOf(card, "Request errors"))
 	const chart = chartOf(card)
 	assert.strictEqual(chart?.unit, "percent")
@@ -171,6 +175,18 @@ it("keeps values in a statement out of the chat", () => {
 		"INSERT INTO users (email) VALUES ('ada@example.com')",
 		"UPDATE users SET email='ada@example.com'",
 	]
+	for (const name of ["GET user:ada@example.com", "CALL charge(4242424242424242)"]) {
+		assert.match(safeQueryLabel(name), /^(?:GET|CALL)$/u)
+	}
+	assert.strictEqual(safeQueryLabel("SELECT 'mail from ada' AS x FROM users"), "SELECT users")
+	// A cron job's lone database call counts as an operation, so its name is the statement.
+	const cron = buildSmartAlertCard(
+		input(SLOW),
+		context({ contributors: [contributor(leaks[0] ?? "", 1)] }),
+		OPTIONS,
+	)
+	assert.notInclude(JSON.stringify(cron), "ada@")
+	assert.include(cron.summary, "on `SELECT users`")
 	for (const statement of leaks) {
 		assert.notInclude(safeQueryLabel(statement), "ada")
 		assert.include(safeQueryLabel(statement), "users")
@@ -181,8 +197,7 @@ it("keeps values in a statement out of the chat", () => {
 
 describe("reading the context", () => {
 	const ORG = Schema.decodeSync(OrgId)("org_card")
-	const time = (minutesBefore: number) =>
-		Str.slice(0, 19)(Str.replace("T", " ")(new Date(MINUTE_MS - minutesBefore * 60_000).toISOString()))
+	const time = (minutesBefore: number) => formatWarehouseDateTime(MINUTE_MS - minutesBefore * 60_000)
 	const version = (commitSha: string, minutesBefore: number) => ({
 		commitSha,
 		environment: "production",
