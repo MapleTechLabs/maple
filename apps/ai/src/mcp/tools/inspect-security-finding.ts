@@ -77,6 +77,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 						? Effect.undefined
 						: findings.readDependencies(tenant, {
 								findingId: Option.getOrUndefined(dependencyId),
+								repository,
 							}),
 					isDependencyId || isExposureId ? Effect.undefined : findings.readRuntimes(tenant, window),
 					isExposureId ? findings.readExposure(tenant, window) : Effect.undefined,
@@ -343,6 +344,17 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 			// An advisory id is a question about everything Maple watches: say what was checked and came up clean.
 			const coverage: Array<string> = []
 			if (ADVISORY_ID.test(query)) {
+				// A call for one repository gets its verdict from that repository's scans alone.
+				const repositories =
+					dependencies?._tag === "read"
+						? dependencies.repositories.filter(
+								(repo) =>
+									repository === undefined ||
+									repo.fullName.toLowerCase() === repository.toLowerCase(),
+							)
+						: []
+				const isUnknownRepository =
+					repository !== undefined && dependencies?._tag === "read" && repositories.length === 0
 				const depHits = matches.flatMap((m) => (m.area === "dependencies" ? [m] : []))
 				const runtimeHits = matches.flatMap((m) => (m.area === "runtimes" ? [m] : []))
 				// Exposure is what production runs: a service on an affected commit or runtime, whatever the
@@ -362,12 +374,9 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 				]
 				const openDeps = depHits.filter((m) => m.status === "open")
 				const closedDeps = depHits.filter((m) => m.status !== "open")
-				const unscanned =
-					dependencies?._tag === "read"
-						? dependencies.repositories
-								.filter((repo) => repo.latestScan === null)
-								.map((repo) => repo.fullName)
-						: []
+				const unscanned = repositories
+					.filter((repo) => repo.latestScan === null)
+					.map((repo) => repo.fullName)
 				// A deployed commit without a completed scan may carry the package: its services are not clean.
 				const unscannedServices =
 					dependencies?._tag === "read"
@@ -401,6 +410,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 						: `; unknown for ${unscannedServices.join(", ")} ${NO_COMPLETED_SCAN}`,
 					unread.length === 0 ? "" : `; unknown for ${unread.join(" and ")} (could not be read)`,
 					notConnected ? "; unknown for dependencies (no repository is connected)" : "",
+					isUnknownRepository ? `; unknown for ${repository} (not a connected repository)` : "",
 				].join("")
 				const closed =
 					closedDeps.length === 0
@@ -413,17 +423,21 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 							? `Verdict: affected in code (${openDeps.map((m) => m.repository).join(", ")})${productionKnown ? ", but no production service is known to run it" : ""}${closed}${unknown}.`
 							: closedDeps.length > 0
 								? `Verdict: ${unscannedServices.length === 0 ? "not affected now" : "not affected in what Maple could check"}${closed}${unknown}.`
-								: unread.length === 0 && !notConnected
+								: unread.length === 0 && !notConnected && !isUnknownRepository
 									? `Verdict: not found in anything Maple checked${unknown}.`
 									: `Verdict: not found in what Maple could read${unknown}.`,
 				)
+				if (repository !== undefined && dependencies?._tag === "read")
+					coverage.push(
+						`Only ${repository} was searched for dependencies; leave repository out to search every repository.`,
+					)
 				if (dependencies?._tag === "read" && dependencies.capped)
 					coverage.push(
 						"Only the most urgent dependency findings were searched (the read is capped); a lower-ranked match may be missing.",
 					)
 				// A package advisory says nothing about runtimes and the reverse: report only the side it can be on.
 				if (dependencies?._tag === "read" && (depHits.length > 0 || runtimeHits.length === 0)) {
-					const scanned = dependencies.repositories.filter((repo) => repo.latestScan !== null)
+					const scanned = repositories.filter((repo) => repo.latestScan !== null)
 					coverage.push(
 						`Dependencies: checked the latest lockfile scan of ${scanned.map((repo) => repo.fullName).join(", ") || "no repository"}.`,
 					)
@@ -458,9 +472,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 							// Only a complete search may read as clean: not after a failed read or a capped one.
 							...(output.notSearched.length === 0 &&
 							!output.coverage.some(
-								(line) =>
-									line.startsWith("Only the most urgent") ||
-									line.includes(NO_COMPLETED_SCAN),
+								(line) => line.startsWith("Only ") || line.includes(NO_COMPLETED_SCAN),
 							)
 								? [
 										"An advisory id only matches packages and runtime versions Maple has seen in use: no match means none of your scanned lockfiles or running services is affected.",

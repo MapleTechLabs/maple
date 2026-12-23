@@ -63,8 +63,8 @@ const list = async (rt: EvalRuntime, params: Record<string, unknown>) => {
 		text: markdown(result),
 	}
 }
-const inspect = async (id: string) => {
-	const result: McpToolResult = await runToolDirect(admin, "inspect_security_finding", { id })
+const inspect = async (id: string, repository?: string) => {
+	const result: McpToolResult = await runToolDirect(admin, "inspect_security_finding", { id, repository })
 	return {
 		output: Schema.decodeUnknownSync(InspectSecurityFindingOutput)(result.structuredContent),
 		text: markdown(result),
@@ -289,6 +289,21 @@ describe("inspect_security_finding", () => {
 				{ area: "dependencies", packageName: "axios", services: [{ service: "checkout" }] },
 			])
 		}
+	})
+
+	it("answers an advisory for the repository asked about alone", async () => {
+		// acme/api was never scanned: that does not blur the answer for acme/shop.
+		const shop = await inspect(SECURITY_WORLD.criticalCve, "ACME/shop")
+		expect(shop.output.coverage[0]).toBe("Verdict: affected: checkout (production).")
+		expect(shop.output.coverage).toContain(
+			"Only ACME/shop was searched for dependencies; leave repository out to search every repository.",
+		)
+
+		const unknown = await inspect(SECURITY_WORLD.criticalCve, "acme/unknown")
+		expect(unknown.output.coverage[0]).toBe(
+			"Verdict: not found in what Maple could read; unknown for acme/unknown (not a connected repository).",
+		)
+		expect(unknown.text).not.toContain("no match means none of your scanned lockfiles")
 	})
 
 	it("says production is unknown when its telemetry cannot be read", async () => {
