@@ -989,7 +989,7 @@ export const Sections = (
 				HStack(h, { gap: "1", grow: true, justify: "end", className: "whitespace-nowrap" }).children(
 					h.span
 						.key(link?.[1] ?? "totals")
-						.class(cn(muted, "mr-1 hidden @sm/card:inline", QUIET_SHIFT))
+						.class(cn(muted, "mr-1 hidden @3xs/card:inline", QUIET_SHIFT))
 						.children(link?.[1] ?? "Totals across all environments"),
 					CardMenu(h, home, id),
 				),
