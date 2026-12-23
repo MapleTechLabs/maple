@@ -10,8 +10,9 @@ export const planetScaleApiBaseUrlConfig = stringWithDefault(
 
 // PlanetScale scopes are resource-prefixed (`<resource>:<action>`) and MUST be sent in the
 // authorize request — the app's configured scopes are the allowed maximum, not an implicit default.
+// Read-only on purpose: `write_databases`, which webhooks need, also resizes and reconfigures databases.
 const DEFAULT_PLANETSCALE_OAUTH_SCOPES =
-	"user:read_organizations organization:read_organization organization:read_invoices organization:read_databases organization:write_databases organization:read_branches organization:read_backups organization:read_comments organization:read_deploy_requests branch:read_branch"
+	"user:read_organizations organization:read_organization organization:read_invoices organization:read_databases organization:read_branches organization:read_backups organization:read_comments organization:read_deploy_requests branch:read_branch"
 
 export const planetScaleOAuthConfig = Config.all({
 	PLANETSCALE_OAUTH_CLIENT_ID: optionalString("PLANETSCALE_OAUTH_CLIENT_ID"),

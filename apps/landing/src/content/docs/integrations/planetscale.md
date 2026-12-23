@@ -7,11 +7,11 @@ icon: "planetscale"
 navLabel: "PlanetScale"
 ---
 
-You connect a PlanetScale organization once, with an OAuth authorization. The authorization covers everything Maple reads: the database inventory, query insights, branch metrics from PlanetScale's [metrics API](https://planetscale.com/docs/api/reference/get_branch_metrics), and the webhooks Maple registers for you. Maple reads every branch's metrics every 5 minutes, and picks up new branches and databases on its own.
+You connect a PlanetScale organization once, with an OAuth authorization. The authorization is read-only and covers everything Maple reads: the database inventory, query insights, deploy requests, and branch metrics from PlanetScale's [metrics API](https://planetscale.com/docs/api/reference/get_branch_metrics). Maple reads every branch's metrics every 5 minutes, and picks up new branches and databases on its own.
 
 ## Prerequisites
 
-- Permission in the PlanetScale organization to authorize an OAuth application and manage database webhooks.
+- Permission in the PlanetScale organization to authorize an OAuth application.
 
 ## 1. Authorize Maple
 
@@ -41,13 +41,13 @@ Maple reads every ready branch that passes your branch filters:
 
 Connections set up with a service token before the metrics API existed keep scraping PlanetScale's Prometheus endpoints with it, and the card shows **Streaming branch metrics from** your organization as before.
 
-## 3. Webhooks
+## 3. Events and webhooks
 
-Maple registers a webhook on every database in the organization, including databases you create later, within a few minutes. Out-of-memory restarts, storage thresholds and anomalies open triage issues, and deploy requests and branch changes appear on the charts as they happen. The **Webhooks** row shows how many databases have one.
+Maple reads deploy requests every 5 minutes with the same read-only access, and they appear on the charts.
 
-Registering webhooks needs the `write_databases` access. If you connected before Maple asked for it, the row reads **Needs attention**. Click **Reconnect**.
+Webhooks are optional, and Maple does not ask for the access to add them. PlanetScale only allows webhooks through `write_databases`, which also covers changing a database's settings and size. Without webhooks you do not get out-of-memory restarts, storage thresholds, anomalies or branch changes as events. The **Webhooks** row reads **Optional**, and there is nothing to fix.
 
-Maple only creates, re-enables and deletes its own webhook and leaves your other webhooks alone. PlanetScale allows 5 webhooks per database, so a database that already has 5 shows the error on the row. Disconnecting removes Maple's webhooks.
+For disk and memory warnings, set up [alert rules](/docs/alerting/alert-rules) on the branch metrics instead.
 
 ## Verify
 

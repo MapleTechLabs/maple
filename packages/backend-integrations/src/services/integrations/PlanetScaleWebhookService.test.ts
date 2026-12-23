@@ -329,31 +329,34 @@ describe("PlanetScaleWebhookService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("asks for a reauthorization instead of calling PlanetScale when the grant cannot write", () => {
-		const testDb = createTestDb(trackedDbs)
-		const store = fakePlanetScale({
-			scope: "read_databases read_branches",
-			databases: [{ name: "shop" }],
-		})
-		return Effect.gen(function* () {
-			const connection = (yield* connectAndPoll)!
-			const result = yield* (yield* PlanetScaleWebhookService).reconcile(connection)
+	it.effect(
+		"reports missing write access instead of calling PlanetScale when the grant cannot write",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const store = fakePlanetScale({
+				scope: "read_databases read_branches",
+				databases: [{ name: "shop" }],
+			})
+			return Effect.gen(function* () {
+				const connection = (yield* connectAndPoll)!
+				const result = yield* (yield* PlanetScaleWebhookService).reconcile(connection)
 
-			assert.strictEqual(result.skipped, "missing_scope")
-			assert.isFalse(store.has("shop"))
-			assert.strictEqual((yield* webhooksStatus)?.state, "needs_reauthorization")
+				assert.strictEqual(result.skipped, "missing_scope")
+				assert.isFalse(store.has("shop"))
+				assert.strictEqual((yield* webhooksStatus)?.state, "needs_reauthorization")
 
-			// A reauthorization with write access registers on the very next tick, not after the TTL.
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"UPDATE oauth_connections SET scope = 'read_databases write_databases' WHERE provider = 'planetscale'",
-				),
-			)
-			yield* (yield* PlanetScaleService).pollAllOrgs
-			assert.strictEqual(store.get("shop")?.length, 1)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+				// A grant that gains write access registers on the very next tick, not after the TTL.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						"UPDATE oauth_connections SET scope = 'read_databases write_databases' WHERE provider = 'planetscale'",
+					),
+				)
+				yield* (yield* PlanetScaleService).pollAllOrgs
+				assert.strictEqual(store.get("shop")?.length, 1)
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		},
+	)
 
 	it.effect("records a database PlanetScale refuses and still registers the others", () => {
 		const testDb = createTestDb(trackedDbs)

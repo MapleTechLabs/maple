@@ -242,7 +242,7 @@ export const INTEGRATION_FEATURES = {
 			id: "events",
 			title: "Events",
 			summary:
-				"Deploy requests and branch changes on the timeline. Maple adds a webhook to each database for them.",
+				"Deploy requests on the timeline, plus branch and database health events where webhooks are set up.",
 			signal: "events",
 			defaultEnabled: true,
 			countsTowardIngest: false,

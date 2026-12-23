@@ -76,7 +76,7 @@ export const PS_WEBHOOKS_FAILING = status({
 		last_error: "POST /webhooks answered 403: missing write_databases",
 	},
 })
-export const PS_WEBHOOKS_REAUTH = status({
+export const PS_WEBHOOKS_OPTIONAL = status({
 	...LIVE_FIELDS,
 	webhooks: { state: "needs_reauthorization", registered_databases: 0, databases: 2, last_error: null },
 })
@@ -165,7 +165,7 @@ export const PLANETSCALE_STATES: ReadonlyArray<readonly [string, PlanetscaleCase
 	["degraded", { ...live, status: { ok: PS_DEGRADED } }],
 	["webhooks-pending", { ...live, status: { ok: PS_WEBHOOKS_PENDING } }],
 	["webhooks-failing", { ...live, status: { ok: PS_WEBHOOKS_FAILING } }],
-	["webhooks-reauth", { ...live, status: { ok: PS_WEBHOOKS_REAUTH } }],
+	["webhooks-optional", { ...live, status: { ok: PS_WEBHOOKS_OPTIONAL } }],
 	["events-off", { ...live, status: { ok: PS_EVENTS_OFF } }],
 	["feature-saving", { ...live, isFeatureSaving: true }],
 	["picker-loading", { ...live, picker: {} }],

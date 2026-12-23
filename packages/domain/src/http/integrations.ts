@@ -548,7 +548,8 @@ export class PlanetScaleWebhookStatus extends Schema.Class<PlanetScaleWebhookSta
 	"PlanetScaleWebhookStatus",
 )({
 	/**
-	 * `needs_reauthorization`: the grant predates the `write_databases` access webhooks need.
+	 * `needs_reauthorization`: the grant lacks the `write_databases` access webhooks need. Normal for a
+	 * read-only grant, so not a fault; the name stays because it is public in v2.
 	 * `pending`: not every database has one yet. `failing`: registering one failed.
 	 */
 	state: PlanetScaleWebhookState,

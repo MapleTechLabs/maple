@@ -21,7 +21,8 @@ import {
 	PS_ORGANIZATIONS,
 	PS_PENDING_ORG,
 	PS_STARTING,
-	PS_WEBHOOKS_REAUTH,
+	PS_WEBHOOKS_FAILING,
+	PS_WEBHOOKS_OPTIONAL,
 	type PlanetscaleCase,
 } from "./planetscale-states"
 
@@ -84,13 +85,16 @@ it("PlanetScale card", async () => {
 		),
 	).resolves.toBeUndefined()
 
-	// the webhook row offers Reconnect when the grant predates webhooks, and hides while events are off
+	// a read-only grant shows webhooks as optional with nothing to fix; the row hides while events are off
 	await expect(
 		run(
 			Effect.gen(function* () {
-				const s = yield* given({ ...LIVE, status: { ok: PS_WEBHOOKS_REAUTH } })
-				s.expect(text("Needs attention")).toExist()
-				s.click(button("Reconnect")).emitted(ProviderCardEvents.ClickedConnect())
+				const s = yield* given({ ...LIVE, status: { ok: PS_WEBHOOKS_OPTIONAL } })
+				s.expect(text("Optional")).toExist()
+				s.expect(text("Needs attention")).toBeAbsent()
+				s.expect(button("Reconnect")).toBeAbsent()
+				const f = yield* given({ ...LIVE, status: { ok: PS_WEBHOOKS_FAILING } })
+				f.expect(text("Needs attention")).toExist()
 				const t = yield* given(LIVE)
 				t.expect(heading("Webhooks")).toExist()
 				t.expect(button("Reconnect")).toBeAbsent()
