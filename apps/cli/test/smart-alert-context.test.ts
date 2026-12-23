@@ -29,7 +29,7 @@ const map = (entries: Readonly<Record<string, string>>) =>
 interface Seed {
 	readonly startMs: number
 	readonly durationMs: number
-	readonly kind: "Server" | "Client"
+	readonly kind: "Server" | "Client" | "Internal"
 	readonly name: string
 	readonly attributes: Readonly<Record<string, string>>
 	readonly status?: "Error"
@@ -65,6 +65,14 @@ describeWithChdb("smart alert context", () => {
 		name: "http.server GET",
 		attributes: { "http.route": route, "http.response.status_code": status },
 	})
+	const step = (name: string, startMs: number, failed: boolean): Seed => ({
+		startMs,
+		durationMs: 5,
+		kind: "Internal",
+		name,
+		attributes: {},
+		...(failed ? { status: "Error" as const } : undefined),
+	})
 	const minutes = Arr.makeBy(30, (index) => windowStart + index * MINUTE)
 	const seeds: ReadonlyArray<Seed> = [
 		...Arr.flatMap(minutes, (start) => {
@@ -74,6 +82,7 @@ describeWithChdb("smart alert context", () => {
 				...Arr.makeBy(4, (i) => query("rules", "SELECT", 20, start + i * 1000)),
 				...Arr.makeBy(5, (i) => request("/chat", slow ? 1200 : 80, start + i * 1000)),
 				request("/health", 1, start, slow ? "503" : "200"),
+				...Arr.makeBy(3, (i) => step("vault.fetchKey", start + i * 1000, slow && i < 2)),
 				// Called by another traced service: a request, but not one the detector counts by route.
 				{ ...request("/internal", 1, start, "503"), parent: "caller" },
 			]
@@ -197,5 +206,28 @@ describeWithChdb("smart alert context", () => {
 		expect(contributors[0]).toMatchObject({ name: "GET /health", blamed: 1, calls: 1, failures: 1 })
 		const series = seriesOf(opts)
 		expect(series.at(-1)).toMatchObject({ calls: 1, failures: 1, requests: 7, requestFailures: 2 })
+	})
+
+	test("a failing step inside a request is found by its hash", () => {
+		const hash =
+			decodeJsonEachRow(Schema.Struct({ hash: Schema.String }))(
+				db.query("SELECT toString(cityHash64('vault.fetchKey')) AS hash"),
+			)[0]?.hash ?? ""
+		const opts = {
+			subject: "operations",
+			failures: "span",
+			environment: "column",
+			target: { kind: "operation", hash },
+		} as const
+		const contributors = contributorsOf({ ...opts, rankBy: "failing" })
+		expect(contributors).toHaveLength(1)
+		expect(contributors[0]).toMatchObject({ name: "vault.fetchKey", blamed: 1, calls: 3, failures: 2 })
+		// The requests beside it are counted as before.
+		expect(seriesOf(opts).at(-1)).toMatchObject({
+			calls: 3,
+			failures: 2,
+			requests: 7,
+			requestFailures: 0,
+		})
 	})
 })

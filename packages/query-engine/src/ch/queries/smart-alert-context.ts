@@ -28,8 +28,11 @@ export interface SmartAlertTarget {
 }
 
 export interface SmartAlertContextOpts {
-	/** `database` measures the service's database calls, `requests` the requests it served. */
-	readonly subject: "database" | "requests"
+	/**
+	 * `database` measures the service's database calls, `requests` the requests it served, and
+	 * `operations` every span, for a target that is a step inside a request.
+	 */
+	readonly subject: "database" | "requests" | "operations"
 	/** `http` counts 5xx answers as failures, `span` counts spans with an Error status. */
 	readonly failures: "http" | "span"
 	readonly environment: TraceEnvironmentSource
@@ -90,9 +93,11 @@ const isHttpEntry = ($: Span) => $.SpanKind.eq("Server").and($.ParentSpanId.eq("
 const population = ($: Span, opts: SmartAlertContextOpts) =>
 	opts.subject === "database"
 		? isDatabaseCall($)
-		: opts.failures === "http" || opts.target?.kind === "route"
-			? isHttpEntry($)
-			: isRequest($)
+		: opts.subject === "operations"
+			? $.SpanName.neq("")
+			: opts.failures === "http" || opts.target?.kind === "route"
+				? isHttpEntry($)
+				: isRequest($)
 
 /** The spans the detector's number was measured over. */
 const measured = ($: Span, opts: SmartAlertContextOpts) => {
@@ -128,7 +133,7 @@ export function smartAlertSeriesQuery(opts: SmartAlertContextOpts) {
 		})
 		.where(($) => [
 			...scoped($, opts.environment),
-			opts.subject === "database" ? isDatabaseCall($).or(isRequest($)) : isRequest($),
+			opts.subject === "requests" ? isRequest($) : measured($, opts).or(isRequest($)),
 		])
 		.groupBy("minute")
 		.orderBy(["minute", "asc"])

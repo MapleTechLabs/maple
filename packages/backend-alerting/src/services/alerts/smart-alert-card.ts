@@ -119,6 +119,10 @@ const subjectOf = (evidence: SmartAlertsEvidence): Subject | null =>
 const countsHttpFailures = (evidence: SmartAlertsEvidence | null): boolean =>
 	evidence !== null && /5xx/iu.test(evidence.signal ?? evidence.metric)
 
+/** One step of the service fails, inside requests that may well succeed. */
+const isOperationFailure = (evidence: SmartAlertsEvidence | null): boolean =>
+	evidence?.signal === "operation_errors"
+
 /** `route #123` and `operation #123` name a target by the hash of its name; anything else is a name. */
 const hashedTarget = (target: string): CH.SmartAlertTarget | null => {
 	const match = /^(route|operation) #(\d+)$/u.exec(target)
@@ -187,16 +191,27 @@ const multipleOf = (evidence: SmartAlertsEvidence): string | null => {
 	return multiple < 1.2 ? null : `${count(Num.round(multiple, multiple < 10 ? 1 : 0))}x`
 }
 
-const titleOf = (input: SmartAlertCardInput): string => {
+/** What an error rate is a share of: one operation's calls, or the service's requests. */
+const failingOf = (evidence: SmartAlertsEvidence, context: SmartAlertContext): string => {
+	if (!isOperationFailure(evidence)) return "requests"
+	const name = targetName(evidence, context)
+	return name === null ? "calls to one operation" : `${truncate(name, 60)} calls`
+}
+
+const titleOf = (input: SmartAlertCardInput, context: SmartAlertContext): string => {
 	const { evidence, service } = input
 	const problem =
 		evidence === null
 			? Str.uncapitalize(Str.replace(/\.$/u, "")(input.fallback))
 			: Match.value(subjectOf(evidence)).pipe(
-					Match.when("errors", () => `${amount(evidence.value, "ratio")} of requests failing`),
 					Match.when(
-						null,
-						() => `${evidence.metric} at ${amount(evidence.value, unitOf(evidence))}`,
+						"errors",
+						() => `${amount(evidence.value, "ratio")} of ${failingOf(evidence, context)} failing`,
+					),
+					Match.when(null, () =>
+						evidence.signal === "went_silent"
+							? `no requests for ${plural(evidence.windowMinutes ?? 1, "minute")}`
+							: `${evidence.metric} at ${amount(evidence.value, unitOf(evidence))}`,
 					),
 					Match.whenOr("database", "latency", (subject) => {
 						const what = subject === "database" ? "database" : "requests"
@@ -238,7 +253,7 @@ const summaryOf = (input: SmartAlertCardInput, context: SmartAlertContext): stri
 		...(evidence.sampleCount === undefined
 			? []
 			: [
-					`across ${plural(evidence.sampleCount, subjectOf(evidence) === "database" ? "call" : "request")}`,
+					`across ${plural(evidence.sampleCount, subjectOf(evidence) === "database" || isOperationFailure(evidence) ? "call" : "request")}`,
 				]),
 	]
 	const measuredOver = over.length === 0 ? "" : ` Measured ${Arr.join(over, " ")}.`
@@ -275,7 +290,8 @@ const requestFields = (input: SmartAlertCardInput, context: SmartAlertContext): 
 						value: change(amount(usualP90, "ms"), amount(now.requestP90Ms, "ms")),
 					},
 				]),
-		...(subject === "errors"
+		// Requests can still succeed while one of their steps fails.
+		...(subject === "errors" && !isOperationFailure(input.evidence)
 			? []
 			: [
 					{
@@ -298,7 +314,11 @@ const list = (rows: ReadonlyArray<string>): string =>
 		"\n",
 	)
 
-const contributorField = (subject: Subject, context: SmartAlertContext): ReadonlyArray<Field> => {
+const contributorField = (
+	subject: Subject,
+	evidence: SmartAlertsEvidence | null,
+	context: SmartAlertContext,
+): ReadonlyArray<Field> => {
 	if (context.contributors.length === 0) return []
 	const isDatabase = subject === "database"
 	const rows = Arr.map(context.contributors, (row) => {
@@ -312,7 +332,9 @@ const contributorField = (subject: Subject, context: SmartAlertContext): Readonl
 			label: isDatabase
 				? "Slowest queries"
 				: subject === "errors"
-					? "Failing routes"
+					? isOperationFailure(evidence)
+						? "Failing operations"
+						: "Failing routes"
 					: "Slowest routes",
 			value: list(rows),
 			wide: true,
@@ -394,7 +416,7 @@ export const buildSmartAlertCard = (
 ): AlertCard => {
 	const subject = input.evidence === null ? null : subjectOf(input.evidence)
 	return {
-		title: titleOf(input),
+		title: titleOf(input, context),
 		summary: summaryOf(input, context),
 		fields: [
 			{ label: "Severity", value: formatSeverityLabel(input.severity) },
@@ -403,7 +425,7 @@ export const buildSmartAlertCard = (
 				? [{ label: "Service", value: code(input.service, 250), wide: true }]
 				: []),
 			...requestFields(input, context),
-			...(subject === null ? [] : contributorField(subject, context)),
+			...(subject === null ? [] : contributorField(subject, input.evidence, context)),
 			...errorField(context),
 			...deployField(input, context),
 		],
@@ -500,7 +522,8 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 			: Num.divideUnsafe(evidence.value, 2)
 	const target = targetOf(evidence)
 	const opts = {
-		subject: subject === "database" ? "database" : "requests",
+		subject:
+			subject === "database" ? "database" : isOperationFailure(evidence) ? "operations" : "requests",
 		failures: countsHttpFailures(evidence) ? "http" : "span",
 		...(target === null ? undefined : { target }),
 	} as const

@@ -151,6 +151,58 @@ it("a failing route is named, with the routes and errors behind it", () => {
 	assert.include(spans.links[0]?.url ?? "", "hasError=true")
 })
 
+describe("one failing operation inside a service", () => {
+	const evidence: SmartAlertsEvidence = {
+		metric: "operation error rate",
+		signal: "operation_errors",
+		value: 0.047,
+		unit: "ratio",
+		baseline: 0.005,
+		windowMinutes: 15,
+		sampleCount: 722,
+		target: "operation #123",
+	}
+
+	it("is named, and never reads as failing requests", () => {
+		const card = buildSmartAlertCard(
+			input(evidence),
+			context({ contributors: [contributor("vault.fetchKey", 1), contributor("purchase.verify")] }),
+			OPTIONS,
+		)
+		assert.strictEqual(card.title, "\u{1F7E0} checkout: 4.7% of vault.fetchKey calls failing")
+		assert.strictEqual(
+			card.summary,
+			"Operation error rate on `vault.fetchKey` is **4.7%**, usually 0.5%. Measured over 15m across 722 calls.",
+		)
+		assert.strictEqual(fieldOf(card, "Request errors"), "0% → **4%**")
+		assert.include(fieldOf(card, "Failing operations") ?? "", "• `purchase.verify` **30** of 312 failed")
+	})
+
+	it("without its name says so, and shows no hash", () => {
+		const card = buildSmartAlertCard(input(evidence), context(), OPTIONS)
+		assert.strictEqual(card.title, "\u{1F7E0} checkout: 4.7% of calls to one operation failing")
+		assert.notInclude(JSON.stringify(card), "123")
+	})
+})
+
+it("a service that went silent says for how long", () => {
+	const card = buildSmartAlertCard(
+		input({
+			metric: "request rate",
+			signal: "went_silent",
+			value: 0,
+			unit: "per_minute",
+			baseline: 1098,
+			windowMinutes: 5,
+		}),
+		context({ series: Arr.take(series, 25) }),
+		OPTIONS,
+	)
+	assert.strictEqual(card.title, "\u{1F7E0} checkout: no requests for 5 minutes")
+	assert.match(card.summary, /^Request rate is \*\*0.*\*\*, usually 1,098/u)
+	assert.strictEqual(card.links[0]?.label, "Traces")
+})
+
 it("a rate is neither slow nor failing, so its card says neither", () => {
 	const card = buildSmartAlertCard(
 		input({ metric: "throughput", value: 1200, unit: "per_minute" }),
