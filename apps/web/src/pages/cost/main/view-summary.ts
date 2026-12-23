@@ -12,6 +12,7 @@ import { PanelChartBody } from "@maple/views/kit/Panel"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { styleText } from "@maple/views/kit/style-text"
 import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 import { ChartCard } from "../../../kit/ChartCard"
@@ -32,6 +33,7 @@ import {
 	seriesLabels,
 	seriesShares,
 } from "../shared/derive"
+import { AppRoute, hrefOf } from "../../../route"
 import { keyMark } from "../shared/marks"
 import { failureOf, valueOf } from "./def"
 import { CostMessage as Msg } from "./messages"
@@ -39,35 +41,41 @@ import type { CostView, H } from "./view-state"
 
 const daysText = (days: number): string => `${days} ${pluralize(days, "day")}`
 
-/** What the totals cannot say in a figure: days still open to a restatement, and mixed currencies. */
-const notes = (totals: CostTotalsResponse): ReadonlyArray<string> => [
-	...(totals.estimatedDays > 0
-		? [
-				totals.estimatedDays === 1
-					? "The last day is not final yet. The provider can still restate it."
-					: `The last ${totals.estimatedDays} days are not final yet. The provider can still restate them.`,
-			]
-		: []),
-	// The API reads one currency at a time: the others are named, never added in.
-	...(totals.currencies.length > 1
-		? [
-				`Showing ${totals.currency}. This window also has cost in ${Arr.join(
-					Arr.filter(totals.currencies, (currency) => currency !== totals.currency),
-					", ",
-				)}, which is not added in.`,
-			]
-		: []),
-]
+const Note = (h: H) => Typography(h, { size: "xs", tone: "muted", as: "p" })
+
+/** The days still open to a restatement, which the figures cannot say. */
+const EstimatedNote = (h: H, days: number) =>
+	Note(h).children(
+		days === 1
+			? "The last day is not final yet. The provider can still restate it."
+			: `The last ${days} days are not final yet. The provider can still restate them.`,
+	)
+
+/** The API reads one currency at a time: the others are named, never added in, each a link to it. */
+const CurrencyNote = (h: H, v: CostView, shown: string, others: ReadonlyArray<string>) =>
+	Note(h).children(
+		`Showing ${shown}. This window also has cost in ${Arr.join(others, ", ")}, which is not added in.`,
+		Arr.flatMap(others, (currency) => [
+			" ",
+			TextLink(h, {
+				href: hrefOf(AppRoute.Cost({ search: { ...v.search, currency } })),
+				size: "xs",
+				isUnderlined: true,
+			}).children(`Show ${currency}`),
+		]),
+	)
 
 /** Whether the period before the window is synced, so a change against it means something. */
 export const previousOf = (v: CostView, totals: CostTotalsResponse): PreviousPeriod =>
 	previousPeriodOf(v.sources, v.window, totals.days, v.search)
 
-const Figures = (h: H, totals: CostTotalsResponse, previous: PreviousPeriod) => {
+const Figures = (h: H, v: CostView, totals: CostTotalsResponse) => {
+	const previous = previousOf(v, totals)
 	const previousSynced = previous === "synced"
 	const currency = totals.currency
 	const change = Num.subtract(totals.cost, totals.previousCost)
-	const lines = notes(totals)
+	// A currency picked in the URL can be one this window has no cost in: the others still lead out.
+	const others = Arr.filter(totals.currencies, (other) => other !== currency)
 	return VStack(h, { gap: "2" }).children(
 		StatRail(h, { columns: 3 }).children(
 			StatRailItem(h, {
@@ -107,11 +115,10 @@ const Figures = (h: H, totals: CostTotalsResponse, previous: PreviousPeriod) => 
 				compact: true,
 			}),
 		),
-		lines.length > 0 &&
+		(totals.estimatedDays > 0 || others.length > 0) &&
 			VStack(h, { gap: "0.5" }).children(
-				Arr.map(lines, (line) =>
-					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(line),
-				),
+				totals.estimatedDays > 0 && EstimatedNote(h, totals.estimatedDays),
+				others.length > 0 && CurrencyNote(h, v, currency, others),
 			),
 	)
 }
@@ -121,7 +128,7 @@ export const FiguresRow = (h: H, v: CostView) => {
 	const totals = valueOf(v.totals)
 	const failure = failureOf(v.totals)
 	return totals !== null
-		? Figures(h, totals, previousOf(v, totals))
+		? Figures(h, v, totals)
 		: failure !== null
 			? ErrorState(h, { failure, title: "Couldn't load cost totals", onRetry: Msg.ClickedRetry() })
 			: StatRailLoading(h, 3, 3)

@@ -416,14 +416,16 @@ const decodeTimeseries = Schema.decodeSync(CostTimeseriesResponse)
 const decodeBreakdown = Schema.decodeSync(CostBreakdownResponse)
 const decodeSources = Schema.decodeSync(CostSourcesResponse)
 
-export const labTotals = (request: Request): CostTotalsResponse => {
+export const labTotals = (
+	request: Request & Readonly<{ currencies?: ReadonlyArray<string> | undefined }>,
+): CostTotalsResponse => {
 	const lines = windowOf(request)
 	return decodeTotals({
 		cost: round(Num.sumAll(Arr.flatMap(lines, (entry) => entry.current))),
 		previousCost: round(Num.sumAll(Arr.flatMap(lines, (entry) => entry.previous))),
 		estimatedDays: lines.length === 0 ? 0 : Num.ReducerMin.combine(ESTIMATED_DAYS, request.days),
 		currency: lines.length === 0 ? "" : "USD",
-		currencies: lines.length === 0 ? [] : ["USD"],
+		currencies: lines.length === 0 ? [] : (request.currencies ?? ["USD"]),
 		days: request.days,
 	})
 }

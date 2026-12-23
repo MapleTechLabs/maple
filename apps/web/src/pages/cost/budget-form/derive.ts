@@ -135,8 +135,12 @@ export const formFromBudget = (budget: CostBudget): Form => ({
 })
 
 /** The form a link prefills: a new budget over the slice of spend the Cost page was filtered to. */
-export const formFromSearch = (search: CostBudgetNewSearch): Form =>
-	emptyForm({ scope: { ...perScope(() => []), ...perDimension((dimension) => search[dimension] ?? []) } })
+export const formFromSearch = (search: CostBudgetNewSearch): Form => {
+	const form = emptyForm({
+		scope: { ...perScope(() => []), ...perDimension((dimension) => search[dimension] ?? []) },
+	})
+	return search.currency === undefined ? form : { ...form, currency: search.currency }
+}
 
 /** The currencies the form offers: the org's, then the form's own when the org is not billed in it. */
 export const currencyChoices = (form: Form, options: FormOptions | null): ReadonlyArray<string> =>

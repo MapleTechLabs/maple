@@ -289,8 +289,11 @@ export const HeaderActions = (h: H, v: CostView, sources: Read<unknown>) => {
 							{
 								variant: "outline",
 								size: "sm",
-								// The filters of the page as a budget's slice: the editor opens on what is on screen.
-								href: budgetFormHref(perDimension((dimension) => v.search[dimension])),
+								// The page's filters and currency as a budget's slice: the editor opens on what is on screen.
+								href: budgetFormHref({
+									...perDimension((dimension) => v.search[dimension]),
+									currency: v.search.currency,
+								}),
 							},
 							[
 								Icon(h, "GaugeIcon").attr("data-icon", "inline-start"),

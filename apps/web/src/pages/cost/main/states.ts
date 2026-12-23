@@ -36,6 +36,7 @@ export const CostStart = Schema.Literals([
 	"pending",
 	"error",
 	"empty-window",
+	"two-currencies",
 	"loading",
 	"by-provider",
 	"cloudflare",

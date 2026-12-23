@@ -153,6 +153,7 @@ export const readArgsOf = (
 			onNone: () => undefined,
 			onSome: (filters) => ({ filters }),
 		}),
+		currency: search.currency,
 	}
 	const groupBy = groupByOf(search)
 	return {
@@ -166,6 +167,7 @@ export const readArgsOf = (
 			startTime: base.startTime,
 			endTime: base.endTime,
 			filters: perDimension((dimension) => facetFilters(search, dimension)),
+			currency: search.currency,
 			limit: FACET_LIMIT,
 		},
 	}

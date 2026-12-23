@@ -55,6 +55,9 @@ describe("cost budget editor", () => {
 					s.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("EUR")
 					const e = yield* given({ search: editSearch, existing: edited, options: euros })
 					e.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("USD")
+					// The Cost page's link names the currency it was on.
+					const linked = yield* given({ search: { currency: "USD" }, options: euros })
+					linked.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("USD")
 				}),
 			),
 		).resolves.toBeUndefined()
