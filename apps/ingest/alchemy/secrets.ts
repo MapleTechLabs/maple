@@ -8,6 +8,9 @@ export const ingestSecrets = Config.all({
 	autumnSecretKey: Secrets.AutumnSecretKey.optionalValue,
 })
 
+/** Files the EU gateway's per-org usage counters in Maple's own org on the US instance. */
+export const ingestUsageMirrorKey = Secrets.OtelIngestKey.requiredValue
+
 /** The admin token the deploy reads the gateway's append-only token with, through `resolveDerived`. */
 export const ingestWarehouseAdminToken = Secrets.TinybirdToken.requiredValue
 

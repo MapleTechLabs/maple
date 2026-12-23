@@ -168,6 +168,8 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 		"status",
 		"web",
 		"scraper",
+		// EU prd only: the per-org usage counters it copies to the US instance.
+		"ingest",
 		"smart-alerts",
 		"workers-observability",
 	],

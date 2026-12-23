@@ -199,7 +199,10 @@ plan.
   operational data (org ids, compiled SQL, error text), not the customer's telemetry; the DPA has
   to say so, or the three values move to an EU internal org. The ingest gateway's own telemetry
   cannot follow: it goes through the EU collector into `maple_eu`, tagged with whatever
-  `MAPLE_INTERNAL_ORG_ID` says, so it is only readable once an EU internal org exists.
+  `MAPLE_INTERNAL_ORG_ID` says, so it is only readable once an EU internal org exists. The one
+  exception is the per-org usage counters (`maple_ingest_org_bytes_total` and
+  `maple_ingest_org_items_total`: org id, signal, byte and item counts), which the EU gateway also
+  sends to the US internal org (`INGEST_USAGE_MIRROR_*`) so volume alerts cover both instances.
 
 ## Risks
 

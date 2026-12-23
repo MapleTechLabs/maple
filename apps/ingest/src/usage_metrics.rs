@@ -179,7 +179,7 @@ impl UsageMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opentelemetry_sdk::error::OTelSdkResult;
+    use opentelemetry_sdk::error::{OTelSdkError, OTelSdkResult};
     use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
     use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
     use opentelemetry_sdk::metrics::periodic_reader_with_async_runtime::PeriodicReader;
@@ -206,6 +206,7 @@ mod tests {
     struct CaptureExporter {
         points: Arc<Mutex<Vec<Point>>>,
         temporality: Temporality,
+        fails: bool,
     }
 
     impl CaptureExporter {
@@ -213,6 +214,7 @@ mod tests {
             Self {
                 points: Arc::new(Mutex::new(Vec::new())),
                 temporality,
+                fails: false,
             }
         }
 
@@ -225,6 +227,9 @@ mod tests {
 
     impl PushMetricExporter for CaptureExporter {
         async fn export(&self, metrics: &ResourceMetrics) -> OTelSdkResult {
+            if self.fails {
+                return Err(OTelSdkError::InternalFailure("mirror is down".to_owned()));
+            }
             let mut captured = self.points.lock().expect("points lock");
             for scope in metrics.scope_metrics() {
                 for metric in scope.metrics() {
@@ -364,6 +369,46 @@ mod tests {
             Some(7),
             "a fresh org's first delta must be its full value, not zero: {second:#?}"
         );
+    }
+
+    /// The regional mirror is a second reader on the same provider: it must see every increment too,
+    /// and a mirror whose exports fail must not cost the regional copy anything.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_second_reader_gets_its_own_full_deltas() {
+        let hourly = |exporter: CaptureExporter| {
+            PeriodicReader::builder(exporter, OtelTokio)
+                .with_interval(Duration::from_hours(1))
+                .build()
+        };
+        let regional = CaptureExporter::new(Temporality::Delta);
+        let mirror = CaptureExporter::new(Temporality::Delta);
+        let failing = CaptureExporter {
+            fails: true,
+            ..CaptureExporter::new(Temporality::Delta)
+        };
+        let usage = UsageMetrics::new(
+            SdkMeterProvider::builder()
+                .with_reader(hourly(regional.clone()))
+                .with_reader(hourly(failing))
+                .with_reader(hourly(mirror.clone()))
+                .with_view(usage_cardinality_view)
+                .build(),
+        );
+
+        for bytes in [1_000, 7] {
+            usage.record("org_a", "logs", bytes, 1);
+            // The failing reader makes the flush as a whole report an error.
+            drop(usage.provider.force_flush());
+            for exporter in [&regional, &mirror] {
+                let points = exporter.drain();
+                let values: Vec<u64> = points
+                    .iter()
+                    .filter(|p| p.metric == BYTES_INSTRUMENT)
+                    .map(|p| p.value)
+                    .collect();
+                assert_eq!(values, [bytes], "{points:#?}");
+            }
+        }
     }
 
     /// Proves `usage_cardinality_view` is actually applied. The SDK default is
