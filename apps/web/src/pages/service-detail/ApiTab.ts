@@ -23,6 +23,7 @@ import {
 	ENDPOINT_FILTERS,
 	isServerError,
 	kpiSparks,
+	leadingCodes,
 	perBuckets,
 	matchesFilter,
 	reasonPhrase,
@@ -388,7 +389,10 @@ const breakdownPanel = (h: H, summaries: ReadonlyArray<StatusCodeSummary> | null
 				: summaries.length === 0
 					? EmptyMessage(h).children("Every response in this window was below 400")
 					: VStack(h, { gap: "3" }).children(
-							Arr.map(summaries.slice(0, 4), (summary) => codeRow(h, summary)),
+							Arr.map(
+								leadingCodes(summaries, (summary) => summary.code),
+								(summary) => codeRow(h, summary),
+							),
 						),
 		),
 	)
