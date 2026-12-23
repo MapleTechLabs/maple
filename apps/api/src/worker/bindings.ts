@@ -60,7 +60,7 @@ import {
 import {
 	AWS_EVENTS_RATE_LIMIT_PERIOD_SECONDS,
 	AWS_EVENTS_RATE_LIMIT_REQUESTS,
-} from "@maple/backend-security/cloud-security/AwsEventsRateLimiter"
+} from "@maple/backend-integrations/aws/AwsEventsRateLimiter"
 import {
 	SHARE_LINK_RATE_LIMIT_PERIOD_SECONDS,
 	SHARE_LINK_RATE_LIMIT_REQUESTS,
@@ -121,7 +121,7 @@ export const bindApiClients = Effect.gen(function* () {
 			namespaceId: 2026072102,
 			simple: { limit: 60, period: 60 },
 		}),
-		// One AWS connection's finding events, keyed by connection id.
+		// One AWS connection's events, keyed by connection id.
 		awsEventsRateLimit: yield* Cloudflare.RateLimit("AWS_EVENTS_RATE_LIMITER", {
 			namespaceId: 2026111701,
 			simple: { limit: AWS_EVENTS_RATE_LIMIT_REQUESTS, period: AWS_EVENTS_RATE_LIMIT_PERIOD_SECONDS },

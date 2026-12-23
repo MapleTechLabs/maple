@@ -1,6 +1,4 @@
 import { Layer } from "effect"
-import { AwsEventsRateLimiter } from "./services/cloud-security/AwsEventsRateLimiter"
-import { CloudSecurityEventsService } from "./services/cloud-security/CloudSecurityEventsService"
 import { CloudSecurityReadService } from "./services/cloud-security/CloudSecurityReadService"
 import { GcpSecurityEventsService } from "./services/cloud-security/GcpSecurityEventsService"
 import { ComplianceService } from "./services/compliance/ComplianceService"
@@ -24,8 +22,6 @@ export const SecurityServicesLive = Layer.mergeAll(
 	SecurityFindingsService.layer.pipe(Layer.provide(DependencyScanReader.layer)),
 	SecurityFindingTicketService.layer,
 	CloudSecurityReadService.layer,
-	CloudSecurityEventsService.layer,
-	AwsEventsRateLimiter.layer,
 	GcpSecurityEventsService.layer,
 	FleetConnectionService.layer,
 	DeviceSecurityService.layer,

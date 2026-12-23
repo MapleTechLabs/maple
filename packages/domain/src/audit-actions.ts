@@ -146,7 +146,7 @@ export const AuditResources = {
 	/**
 	 * One connected AWS account; the account and its modules are in `metadata`. `stream_key_read` and
 	 * `events_key_read` are a setup that carried the metric stream's access key or the key its
-	 * findings arrive with; the keys themselves are never recorded.
+	 * events arrive with; the keys themselves are never recorded.
 	 */
 	aws_connection: {
 		prefix: PublicIdPrefixes.awsConnection,
