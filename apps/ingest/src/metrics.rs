@@ -301,6 +301,13 @@ static INGEST_RULES_DROPPED_BYTES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(
         .build()
 });
 
+static NON_FINITE_POINTS_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
+    ORG_METER
+        .u64_counter("ingest_non_finite_points_dropped_total")
+        .with_description("Metric points not stored because their value or sum is NaN or infinite")
+        .build()
+});
+
 static INGEST_RULE_STATS_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("ingest_rule_stats_dropped_total")
@@ -422,7 +429,7 @@ static NATIVE_ROWS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
 static NATIVE_SAMPLED_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("ingest_native_sampled_dropped_total")
-        .with_description("Rows dropped in the native pipeline: by sampling, or a metric point whose number is NaN or infinite")
+        .with_description("Rows dropped by sampling in the native pipeline")
         .build()
 });
 
@@ -871,6 +878,11 @@ pub fn ingest_rules_dropped_bytes(org_id: &str, signal: &str, bytes: u64) {
     );
 }
 
+/// Metric points of `org_id` left out because JSON cannot carry their number.
+pub fn non_finite_points_dropped(org_id: &str, count: u64) {
+    NON_FINITE_POINTS_DROPPED_TOTAL.add(count, &[KeyValue::new("org_id", org_id.to_owned())]);
+}
+
 /// Rule stat rows given up on after repeated failed flushes.
 pub fn ingest_rule_stats_dropped(rows: u64) {
     INGEST_RULE_STATS_DROPPED_TOTAL.add(rows, &[]);
@@ -1259,7 +1271,7 @@ pub fn native_rows(signal: &str, count: u64) {
     NATIVE_ROWS_TOTAL.add(count, &[KeyValue::new("signal", signal.to_owned())]);
 }
 
-/// Rows dropped in the native pipeline: sampled out, or a metric point with no finite number.
+/// Rows dropped by sampling in the native pipeline.
 pub fn native_sampled_dropped(signal: &str, count: u64) {
     NATIVE_SAMPLED_DROPPED_TOTAL.add(count, &[KeyValue::new("signal", signal.to_owned())]);
 }

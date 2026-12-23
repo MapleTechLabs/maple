@@ -401,6 +401,7 @@ pub fn accept_internal_span(signal_path: &'static str, destination: &'static str
         "maple.ingest.destination" = destination,
         "maple.ingest.native_rows" = Empty,
         "maple.ingest.sampled_dropped" = Empty,
+        "maple.ingest.non_finite_dropped" = Empty,
         // Pieces the rows were built and written in, one after another.
         "maple.ingest.row_pieces" = Empty,
         // Set only when the request stopped after some pieces were durable.
@@ -422,6 +423,7 @@ pub fn encode_rows_internal_span(signal_path: &'static str) -> Span {
         "maple.ingest.row_count" = Empty,
         "maple.ingest.frame_count" = Empty,
         "maple.ingest.sampled_dropped" = Empty,
+        "maple.ingest.non_finite_dropped" = Empty,
         // Encoded NDJSON size. Compare against `ingest.decode`'s
         // `maple.ingest.decoded_bytes` to spot encode amplification.
         "maple.ingest.payload_bytes" = Empty,
@@ -591,6 +593,7 @@ mod tests {
             &[
                 "maple.ingest.native_rows",
                 "maple.ingest.sampled_dropped",
+                "maple.ingest.non_finite_dropped",
                 "maple.ingest.row_pieces",
                 "maple.ingest.row_pieces_written",
                 "maple.ingest.destination",
@@ -733,6 +736,7 @@ mod tests {
                 "maple.ingest.row_count",
                 "maple.ingest.frame_count",
                 "maple.ingest.sampled_dropped",
+                "maple.ingest.non_finite_dropped",
             ],
         );
         assert_declares(

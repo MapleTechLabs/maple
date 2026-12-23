@@ -4,6 +4,7 @@ import { PRD_LOCKSTEP_REVISION_SERVICES } from "../env.ts"
 import {
 	buildAuditDroppedSql,
 	buildProdRevisionSkewSql,
+	buildQuarantinedRowsSql,
 	buildSmartAlertsDelaySql,
 } from "./self-monitoring.ts"
 
@@ -29,5 +30,12 @@ describe("self-monitoring alert SQL builders", () => {
 		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
 		expect(sql).toContain("ResourceAttributes['maple.region'] = 'eu'")
 		expect(sql).toContain("maple.audit.dropped")
+	})
+
+	it("generates valid alert-mode quarantined rows SQL scoped by region", () => {
+		const sql = buildQuarantinedRowsSql("eu")
+		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
+		expect(sql).toContain("ResourceAttributes['maple.region'] = 'eu'")
+		expect(sql).toContain("maple.pollers.quarantinedRows")
 	})
 })

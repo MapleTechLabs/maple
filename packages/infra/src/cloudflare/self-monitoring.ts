@@ -3,6 +3,7 @@
  * - Alert rule for prod revision skew, generated directly from `PRD_LOCKSTEP_REVISION_SERVICES`
  *   so adding/removing a lockstep Worker never silently drifts from the alert SQL.
  * - Alert rule for dropped audit entries (`maple.audit.dropped`, docs/infra.md).
+ * - Alert rule for rows the warehouse quarantined, read off the pollers' `warehouse_quarantine` tick.
  * - Uptime monitors for the instance's public endpoints (API `/health`, web, ingest, status).
  *
  * Inert outside `prd` or when `MAPLE_OPS_API_KEY` is unset, so dev/preview and existing deploys
@@ -84,6 +85,28 @@ export const buildSmartAlertsDelaySql = (): string =>
 		"\n",
 	)
 
+/** A stray malformed row is not worth a message; a sender with a bad metric passes this in minutes. */
+const QUARANTINED_ROWS_PER_HOUR = 100
+
+/**
+ * ClickHouse SQL for the rows `region`'s warehouse quarantined over an hour, as the pollers'
+ * `warehouse_quarantine` tick last counted them. The tick logs nothing at zero, which reads as 0.
+ */
+export const buildQuarantinedRowsSql = (region: MapleRegion): string =>
+	Arr.join(
+		[
+			"SELECT max(toUInt64OrZero(LogAttributes['maple.pollers.quarantinedRows'])) AS value",
+			"FROM logs",
+			"WHERE $__orgFilter",
+			"  AND $__timeFilter(TimestampTime)",
+			"  AND ServiceName = 'pollers'",
+			`  AND ${DEPLOYMENT_ENV_SQL} = 'production'`,
+			`  AND ResourceAttributes['maple.region'] = ${sqlQuote(region)}`,
+			"  AND LogAttributes['maple.pollers.tick'] = 'warehouse_quarantine'",
+		],
+		"\n",
+	)
+
 const parseDestinationIds = (raw: string | undefined): Array<string> =>
 	raw === undefined ? [] : Arr.filter(Arr.map(Str.split(raw, ","), Str.trim), Str.isNonEmpty)
 
@@ -133,6 +156,21 @@ export const declareSelfMonitoring = (input: {
 				destination_ids: destinationIds,
 				tags: ["self-ops", "audit", `region:${input.region}`],
 				notes: "Managed by alchemy.run.ts. Fires on any non-zero maple.audit.dropped span attribute (docs/infra.md).",
+			}).pipe(adopt(true))
+
+			yield* Maple.AlertRule("self-alert-warehouse-quarantine", {
+				name: `Warehouse is quarantining rows${suffix}`,
+				severity: "warning",
+				signal_type: "raw_query",
+				raw_query_sql: buildQuarantinedRowsSql(input.region),
+				raw_query_reducer: "max",
+				comparator: "gt",
+				threshold: QUARANTINED_ROWS_PER_HOUR,
+				// Two ticks, so one late tick does not resolve and reopen the incident.
+				window_minutes: 30,
+				destination_ids: destinationIds,
+				tags: ["self-ops", "warehouse", `region:${input.region}`],
+				notes: "Managed by alchemy.run.ts. Tinybird accepted the insert but refused the rows. The pollers log names the datasources (maple.pollers.quarantinedDatasources); the reason and the org are in <datasource>_quarantine (c__error, OrgId).",
 			}).pipe(adopt(true))
 
 			// The worker runs in the US alone.
