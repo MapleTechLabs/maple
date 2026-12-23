@@ -123,6 +123,8 @@ import {
 	traceFilterChips,
 	traceHrefFrom,
 	tracesHref,
+	matchModeOf,
+	timeQueryOf,
 	withoutPeek,
 } from "./list-derive"
 import {
@@ -1025,7 +1027,7 @@ const PeekSheet = (h: H, model: TracesListModel, props: TracesListProps, rows: R
 									view: model.peekView.traceId === peek ? model.peekView.view : "timeline",
 									isPeek: true,
 									dialogId: PEEK_DIALOG_ID,
-									listQuery: "",
+									listQuery: timeQueryOf(search),
 									orgId: props.context.orgId,
 									pinnedNamespace: props.context.pinnedNamespace,
 									timeZone: props.context.timeZone,

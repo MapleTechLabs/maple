@@ -119,10 +119,16 @@ const ROOT = span(
 	0,
 )
 
+const parented = (node: SpanNodeData, parentSpanId: string): SpanNodeData => ({
+	...node,
+	parentSpanId,
+	children: Arr.map(node.children, (child) => parented(child, node.spanId)),
+})
+
 export const FIXTURE_TRACE_DATA: TraceData = {
 	traceId,
 	spans: [ROOT, CART, FIXTURE_CHARGE, FIXTURE_DB],
-	rootSpans: [ROOT],
+	rootSpans: [parented(ROOT, "")],
 	totalDurationMs: 120,
 	traceStartTime: "2026-10-01 11:43:32.411",
 }
@@ -178,12 +184,6 @@ const IMPORT_ROOT = span(
 
 const flatSpans = (nodes: ReadonlyArray<SpanNodeData>): ReadonlyArray<SpanNodeData> =>
 	Arr.flatMap(nodes, (node) => [node, ...flatSpans(node.children)])
-
-const parented = (node: SpanNodeData, parentSpanId: string): SpanNodeData => ({
-	...node,
-	parentSpanId,
-	children: Arr.map(node.children, (child) => parented(child, node.spanId)),
-})
 
 const IMPORT_TREE = parented(IMPORT_ROOT, "")
 

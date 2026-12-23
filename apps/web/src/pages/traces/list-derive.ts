@@ -238,3 +238,7 @@ const printTraceHref = (
 
 /** The list's URL for a search. */
 export const tracesHref = (search: Search): string => hrefOf(AppRoute.Traces({ search }))
+/** The list's window alone, as a query string: what the peeked trace's links keep. */
+export const timeQueryOf = ({ startTime, endTime, timePreset }: Search): string =>
+	Str.split("?")(hrefOf(AppRoute.Traces({ search: { startTime, endTime, timePreset } })))[1] ?? ""
+

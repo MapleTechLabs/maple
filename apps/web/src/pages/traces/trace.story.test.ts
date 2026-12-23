@@ -164,6 +164,47 @@ describe("trace", () => {
 		)
 	})
 
+	it("a filter from the span panel keeps the list's window, and reads every span for a child span", async () => {
+		const DAY_LATER = Date.UTC(2026, 9, 2, 12)
+		const opened = (props: Partial<TraceViewProps>) =>
+			Effect.gen(function* () {
+				const s = yield* Story.make(TraceViewComponent, { ...PROPS, ...props })
+				s.loaded("clock", DAY_LATER).keepPending("replay")
+				loaded(s)
+				s.send(
+					TraceViewMessage.RequestedAttributeFilter({
+						scope: "span",
+						key: "db.system",
+						value: "postgresql",
+						isExclude: false,
+					}),
+				)
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key),
+				)?.command.args
+				s.resolve(Navigate, Component.noop)
+				const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
+				return new URL(url, "https://app.test").searchParams
+			})
+		await story(
+			Effect.gen(function* () {
+				// Opened from a list: its window, not its filters.
+				const kept = yield* opened({
+					spanId: FIXTURE_DB.spanId,
+					listQuery: "timePreset=7d&services=%5B%22shop%22%5D",
+				})
+				assert.strictEqual(kept.get("timePreset"), "7d")
+				assert.isNull(kept.get("services"))
+				assert.strictEqual(kept.get("rootOnly"), "false")
+				// Opened by its link a day later: the day around the trace.
+				const around = yield* opened({ spanId: FIXTURE_TRACE_DATA.rootSpans[0]?.spanId })
+				assert.strictEqual(around.get("startTime"), "2026-09-30 23:43:32")
+				assert.strictEqual(around.get("endTime"), "2026-10-01 23:43:32")
+				assert.isNull(around.get("rootOnly"))
+			}),
+		)
+	})
+
 	it("a span link inside this trace selects its span; one to another trace opens it at that span", async () => {
 		await story(
 			Effect.gen(function* () {

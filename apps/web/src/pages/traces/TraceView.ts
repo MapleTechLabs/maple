@@ -85,6 +85,7 @@ import {
 } from "./trace-parts"
 import {
 	attributeFilterUrl,
+	listWindowOf,
 	backToTracesHref,
 	decodeTraceId,
 	snappedCorrelationWindow,
@@ -336,6 +337,14 @@ const selectedSpanOf = (props: TraceViewProps, trace: LoadedTrace): SpanNodeData
 	props.spanId === undefined || props.spanId === ""
 		? undefined
 		: findSpanById(trace.data.rootSpans, props.spanId)
+
+/** The window a list opened from this trace shows (`listWindowOf`). */
+const shownWindowOf = (props: TraceViewProps, trace: Option.Option<LoadedTrace>, nowMs: number | null) =>
+	listWindowOf(
+		props.listQuery,
+		Option.match(trace, { onNone: () => "", onSome: ({ traceStartTime }) => traceStartTime }),
+		nowMs ?? 0,
+	)
 
 const servicesCache = new WeakMap<TraceData["spans"], ReadonlyArray<string>>()
 
@@ -925,7 +934,10 @@ export const TraceViewComponent = TraceViewDef.make({
 		ChoseLogSheetAttributeFilter: ($, filter) =>
 			$.run(
 				Navigate.make({
-					url: logsHref({ attrs: addLogAttributeFilter(undefined, filter) }),
+					url: logsHref({
+						attrs: addLogAttributeFilter(undefined, filter),
+						...shownWindowOf($.props, loadedOf($.queries.hierarchy), valueOf($.queries.clock)),
+					}),
 					isReplace: false,
 				}),
 			),
@@ -945,8 +957,22 @@ export const TraceViewComponent = TraceViewDef.make({
 				? $.emit(TraceViewEvents.SelectedSpan({ spanId }))
 				: $.run(spanNotLoadedToast())
 		},
-		RequestedAttributeFilter: ($, { scope, key, value, isExclude }) =>
-			$.run(Navigate.make({ url: attributeFilterUrl(scope, key, value, isExclude), isReplace: false })),
+		RequestedAttributeFilter: ($, filter) => {
+			const trace = loadedOf($.queries.hierarchy)
+			const isChild = Option.exists(
+				trace,
+				(loaded) => (selectedSpanOf($.props, loaded)?.parentSpanId ?? "") !== "",
+			)
+			return $.run(
+				Navigate.make({
+					url: attributeFilterUrl(filter, {
+						isRoot: !isChild,
+						window: shownWindowOf($.props, trace, valueOf($.queries.clock)),
+					}),
+					isReplace: false,
+				}),
+			)
+		},
 	},
 	// Escape closes the span panel on the page; the peek sheet keeps its own Escape.
 	subscriptions: ($) =>
