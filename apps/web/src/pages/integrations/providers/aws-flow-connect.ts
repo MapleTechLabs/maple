@@ -72,6 +72,11 @@ export type AwsFlowInputs = Readonly<{
 
 /** The policy each opt-in module adds to the stack. */
 const MODULE_POLICIES = {
+	deploys: {
+		icon: "RocketIcon",
+		title: "Builds and deploys policy",
+		detail: "Reads CodeBuild's own log groups, for failed builds. An EventBridge rule sends builds, pipeline runs and ECS deployments",
+	},
 	cost: {
 		icon: "CircleDollarIcon",
 		title: "Cost policy",
@@ -97,7 +102,7 @@ const StackRail = (h: H, connection: V2AwsConnection | null, modules: ReadonlyAr
 			{
 				icon: "KeyIcon",
 				title: `IAM role ${connection === null ? "MapleIntegration" : roleName(connection)}`,
-				detail: "Read-only: describe, list and metric reads, no data plane access",
+				detail: "Read-only: it cannot create, change or delete anything",
 			},
 			{
 				icon: "FingerprintIcon",

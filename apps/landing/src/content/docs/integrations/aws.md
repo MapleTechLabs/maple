@@ -1,6 +1,6 @@
 ---
 title: "AWS integration: CloudWatch & audit log"
-description: "Connect AWS to Maple with a read-only OIDC IAM role via CloudShell, console, or Terraform to stream CloudWatch metrics, CloudTrail audit logs, and inventory."
+description: "Connect AWS to Maple with a read-only OIDC IAM role via CloudShell, console, or Terraform to stream CloudWatch metrics, builds, ECS deployments, and CloudTrail audit logs."
 group: "Integrations"
 order: 11
 navLabel: "AWS"
@@ -15,15 +15,16 @@ Maple checks each connection every hour, and whenever you click **Sync now** on 
 
 A connection can also stream CloudWatch metrics to Maple (see [CloudWatch metrics](#cloudwatch-metrics)).
 
-A resource inventory, a security scan, the audit log, and cost each come as a **module**: a policy of its own on the same role, added by deploying the stack again. Turn a module on under **What Maple collects** on the AWS source's Connection tab:
+Builds and deploys, a resource inventory, a security scan, the audit log, and cost each come as a **module**: a policy of its own on the same role, added by deploying the stack again. Turn a module on under **What Maple collects** on the AWS source's Connection tab:
 
-| Stream / module | What it collects | Where it appears in Maple |
-| --- | --- | --- |
-| **CloudWatch metrics** | ECS, EC2, load balancer, RDS, Lambda, and SQS metrics via Metric Streams + Firehose | **Infrastructure → AWS** |
-| **Audit log** | CloudTrail management write events (IAM, access keys, console sign-ins, resource changes) | **Security → Audit log** |
-| **Resource inventory** | Account resources and configuration snapshots | **Infrastructure → AWS** |
-| **Security scan** | Account security posture findings (its policy also covers Audit log) | **Security** |
-| **Cloud cost** | Daily billed AWS spend and usage | **Cloud cost → Spend** ([Cloud and AI cost](/docs/cost/overview)) |
+| Stream / module        | What it collects                                                                          | Where it appears in Maple                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| **CloudWatch metrics** | ECS, EC2, load balancer, RDS, Lambda, and SQS metrics via Metric Streams + Firehose       | **Infrastructure → AWS**                                            |
+| **Builds and deploys** | CodeBuild and CodePipeline runs, ECS deployments, and ECS tasks that failed               | **Traces** and **Logs** ([Builds and deploys](#builds-and-deploys)) |
+| **Audit log**          | CloudTrail management write events (IAM, access keys, console sign-ins, resource changes) | **Security → Audit log**                                            |
+| **Resource inventory** | Account resources and configuration snapshots                                             | **Infrastructure → AWS**                                            |
+| **Security scan**      | Account security posture findings (its policy also covers Audit log)                      | **Security**                                                        |
+| **Cloud cost**         | Daily billed AWS spend and usage                                                          | **Cloud cost → Spend** ([Cloud and AI cost](/docs/cost/overview))   |
 
 ## Prerequisites
 
@@ -64,7 +65,7 @@ Choose **Terraform** in the setup and copy the file into your repository. The fi
 | Inline policy `maple-self-read`                 | Lets the role read its own tags and attached policies, and nothing else. This is how Maple checks it.               |
 | Managed policy `MapleIntegration-<id>-<module>` | One per module you turn on. None until you turn a module on.                                                        |
 
-Every permission Maple asks for is a read permission. None of them lets Maple create, change or delete anything in the account, and the base role reads only itself. The managed policies some modules attach are AWS's own read-only ones (`ViewOnlyAccess` for the inventory, `SecurityAudit` for the security scan). They cover how your resources are configured, not the data in them: Maple cannot read the objects in your S3 buckets, your log events or your database rows.
+Every permission Maple asks for is a read permission. None of them lets Maple create, change or delete anything in the account, and the base role reads only itself. The managed policies some modules attach are AWS's own read-only ones (`ViewOnlyAccess` for the inventory, `SecurityAudit` for the security scan). They cover how your resources are configured, not the data in them: Maple cannot read the objects in your S3 buckets or your database rows. It cannot read your log events either, with one exception: **Builds and deploys** adds read access to CodeBuild's own log groups, `/aws/codebuild/*`.
 
 The role is tagged with the setup version. When a later version of the setup changes the role, the connection shows **Update the stack**. Click **Deploy the stack again** and run the script to apply the change.
 
@@ -89,9 +90,30 @@ AWS bills the metric stream at $0.003 per 1,000 metric updates, and each metric 
 
 To stop streaming, turn the metric stream off in Maple and run the setup script again: it removes the stack from every region. The cleanup script removes it too.
 
+## Builds and deploys
+
+Turn on **Builds and deploys** under **What Maple collects**, then run the setup script again. The script adds an EventBridge rule in every region, and AWS sends Maple these events as they happen:
+
+| Event                                                            | In Maple                                                                                                                               |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| A CodeBuild build finished                                       | A trace under the `aws-codebuild` service, with a span per phase and the reason a phase failed                                         |
+| A CodePipeline run finished                                      | A trace under the `aws-codepipeline` service, with a span per action. An action that ran a CodeBuild build links to that build's trace |
+| An ECS deployment completed or failed                            | A log under the ECS service, with the reason AWS gives                                                                                 |
+| An ECS task failed to start, crashed or failed its health checks | An error log under the ECS service, with the stopped reason, the container and its exit code                                           |
+
+When a build fails, Maple also reads the end of its log from CloudWatch (up to 5 MB) and puts each line on the phase that wrote it. Successful builds send no log. The role may read `/aws/codebuild/*` only, so a project that logs to a group with another name shows the failure reason without the log.
+
+ECS reports a failed deployment only for services with the [deployment circuit breaker](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html) turned on. Without it you still get a log for each task that fails.
+
+What your containers print is not part of this. Send it from the task itself [with OpenTelemetry](/docs/instrumentation).
+
+These events need the CloudShell script. The console template alone, and the Terraform file, create no event rule. The traces and logs count toward your usage like any other.
+
+To be told about a failure, create an [alert rule](/docs/alerting/alert-rules) on error logs of the ECS service, or on failed traces of `aws-codebuild`.
+
 ## Audit what Maple does
 
-Every time Maple assumes the role, CloudTrail records an `AssumeRoleWithWebIdentity` event in your account, with the role `MapleIntegration-<id>` and the session name `maple-<id>`. The calls Maple then makes carry the same session name, so a CloudTrail Lake or Athena query on it lists everything Maple read. Maple assumes the role for the hourly check, for each cost sync when that module is on, and when you check or sync the connection. A role assumption outside that rhythm, or another session name on the role, is worth investigating.
+Every time Maple assumes the role, CloudTrail records an `AssumeRoleWithWebIdentity` event in your account, with the role `MapleIntegration-<id>` and the session name `maple-<id>`. The calls Maple then makes carry the same session name, so a CloudTrail Lake or Athena query on it lists everything Maple read. Maple assumes the role for the hourly check, for each cost sync when that module is on, to read the log of a failed build when **Builds and deploys** is on, and when you check or sync the connection. A role assumption outside that rhythm, or another session name on the role, is worth investigating.
 
 To cut Maple off at once, delete the role, or remove its trust in Maple's identity provider: Maple holds no other way into the account.
 
@@ -102,6 +124,9 @@ To cut Maple off at once, delete the role, or remove its trust in Maple's identi
 - **The role cannot read its own policies.** The `maple-self-read` policy was removed or changed. Run the script again to repair it.
 - **AWS could not verify Maple's identity token.** A problem on Maple's side. Nothing in your account needs to change.
 - **No metrics arriving.** Nothing has arrived since the stream was set up. Run the stream script again: it deploys the stream in each region.
+- **No builds or deployments arriving.** Run the setup script again after turning the module on: it adds the event rule. Only runs that finish after that are sent.
+- **A failed build has no log.** The project logs to a group outside `/aws/codebuild/`, or has CloudWatch logs turned off.
+- **A failed ECS deployment is missing.** Turn on the deployment circuit breaker for the service.
 - **Metrics stopped.** CloudWatch stopped sending. Check that each region's `maple-metrics-<id>` stack still exists, or run the script again.
 
 ## Disconnect

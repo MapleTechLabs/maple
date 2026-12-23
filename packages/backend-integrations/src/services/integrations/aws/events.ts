@@ -32,6 +32,47 @@ export const AWS_EVENTS = [
 		source: "aws.access-analyzer",
 		detailTypes: ["Access Analyzer Finding", "Unused Access Finding for IAM entities"],
 	},
+	{
+		module: "deploys",
+		source: "aws.codebuild",
+		detailTypes: ["CodeBuild Build State Change"],
+		detail: { "build-status": [{ "anything-but": ["IN_PROGRESS"] }] },
+	},
+	{
+		module: "deploys",
+		source: "aws.codepipeline",
+		detailTypes: ["CodePipeline Pipeline Execution State Change"],
+		detail: { state: ["SUCCEEDED", "FAILED", "STOPPED", "SUPERSEDED", "CANCELED"] },
+	},
+	{
+		module: "deploys",
+		source: "aws.codepipeline",
+		detailTypes: ["CodePipeline Action Execution State Change"],
+		detail: { state: ["SUCCEEDED", "FAILED", "ABANDONED", "CANCELED"] },
+	},
+	{
+		module: "deploys",
+		source: "aws.ecs",
+		detailTypes: ["ECS Deployment State Change"],
+		detail: { eventName: ["SERVICE_DEPLOYMENT_COMPLETED", "SERVICE_DEPLOYMENT_FAILED"] },
+	},
+	{
+		module: "deploys",
+		source: "aws.ecs",
+		detailTypes: ["ECS Task State Change"],
+		detail: { lastStatus: ["STOPPED"], stopCode: ["TaskFailedToStart", "EssentialContainerExited"] },
+	},
+	// The scheduler replaces a task that fails its health checks, and says so only in the reason.
+	{
+		module: "deploys",
+		source: "aws.ecs",
+		detailTypes: ["ECS Task State Change"],
+		detail: {
+			lastStatus: ["STOPPED"],
+			stopCode: ["ServiceSchedulerInitiated"],
+			stoppedReason: [{ prefix: "Task failed" }],
+		},
+	},
 ] as const satisfies ReadonlyArray<AwsEventSpec>
 
 /** A module that is sent events; the receiver needs a handler for each. */

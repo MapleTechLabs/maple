@@ -276,7 +276,10 @@ export const INTEGRATION_FEEDS = {
 		"Cloud Logging logs through a Pub/Sub push subscription",
 		"Cloud Monitoring metrics and the Cloud Asset Inventory of the connected scope",
 	],
-	aws: ["CloudWatch metrics through a metric stream, for the regions and namespaces picked"],
+	aws: [
+		"CloudWatch metrics through a metric stream, for the regions and namespaces picked",
+		"with Builds and deploys on: CodeBuild and CodePipeline runs as traces under service.name=aws-codebuild and aws-codepipeline, a failed build's log on its spans, and ECS deployments and failed tasks as logs under the ECS service",
+	],
 	railway: ["per-service CPU, memory, network and disk metrics"],
 	fleet: ["Fleet admin activity in the audit log", "failing device policies and vulnerable software"],
 	vercel: [

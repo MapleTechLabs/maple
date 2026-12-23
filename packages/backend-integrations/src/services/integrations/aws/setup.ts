@@ -41,6 +41,7 @@ export interface AwsEventsTarget {
 /** The rule of each module that reads events: its CloudFormation logical id and what it forwards. */
 const EVENT_RULES = {
 	security: { logicalId: "FindingsRule", carries: "security findings" },
+	deploys: { logicalId: "DeploysRule", carries: "builds, pipeline runs and ECS deployments" },
 } as const satisfies Record<AwsEventModule, { readonly logicalId: string; readonly carries: string }>
 
 /** One rule per event module, all with the same target: a pattern has a 2048 character limit. */

@@ -171,7 +171,7 @@ export type AwsAccountId = typeof AwsAccountId.Type
  * What an AWS connection lets Maple read. Each module is its own managed policy on the role, so
  * turning one on is a stack update, not a reconnect.
  */
-export const AWS_MODULES = ["observability", "inventory", "security", "cost", "audit"] as const
+export const AWS_MODULES = ["observability", "inventory", "security", "cost", "audit", "deploys"] as const
 export const AwsModule = Schema.Literals(AWS_MODULES)
 export type AwsModule = typeof AwsModule.Type
 

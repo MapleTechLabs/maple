@@ -1,5 +1,5 @@
 import type { IntegrationsPersistenceError } from "@maple/domain/http"
-import type { AwsAccountId, AwsConnectionId, OrgId } from "@maple/primitives"
+import type { AwsAccountId, AwsConnectionId, OrgId, SourceId } from "@maple/primitives"
 import { Context, Effect, Layer, Schema } from "effect"
 
 /** The connection an event's key was accepted for. */
@@ -7,6 +7,8 @@ export interface AwsEventConnection {
 	readonly connectionId: AwsConnectionId
 	readonly orgId: OrgId
 	readonly accountId: AwsAccountId
+	/** The source its telemetry is sent as; null for a connection not linked to one yet. */
+	readonly sourceId: SourceId | null
 }
 
 /** An event as EventBridge sends every one; its module reads `detail`. */
@@ -16,6 +18,8 @@ export const AwsEvent = Schema.Struct({
 	account: Schema.optionalKey(Schema.String),
 	region: Schema.optionalKey(Schema.String),
 	time: Schema.optionalKey(Schema.String),
+	/** The ARNs the event is about. */
+	resources: Schema.optionalKey(Schema.Array(Schema.String)),
 	detail: Schema.optionalKey(Schema.Unknown),
 })
 export type AwsEvent = typeof AwsEvent.Type

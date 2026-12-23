@@ -31,7 +31,15 @@ interface AwsModuleSpec {
 	readonly managedPolicies: ReadonlyArray<string>
 	/** Actions of the module's own policy, beyond the managed ones. */
 	readonly actions: ReadonlyArray<string>
+	/** What those actions may read. Everything in the account when absent. */
+	readonly resource?: string
 }
+
+/** The log groups CodeBuild writes to unless a project names its own; the only ones Maple may read. */
+export const CODEBUILD_LOG_GROUP_PREFIX = "/aws/codebuild/"
+
+/** The services Maple writes a connection's builds and pipeline runs under. */
+export const AWS_CI_SERVICE_NAMES = { codebuild: "aws-codebuild", codepipeline: "aws-codepipeline" } as const
 
 /**
  * What each module grants. The setup is generated from this table, and the connection check reads
@@ -121,6 +129,16 @@ export const AWS_MODULE_SPECS = {
 			"bcm-data-exports:ListExecutions",
 			"bcm-data-exports:GetExecution",
 		],
+	},
+	deploys: {
+		title: "Builds and deploys",
+		summary:
+			"CodeBuild and CodePipeline runs as traces, with the log of a failed build, and ECS deployments and failed tasks as logs.",
+		available: true,
+		managedPolicies: [],
+		// The runs and deployments are sent to Maple as events; only a failed build's log is read.
+		actions: ["logs:GetLogEvents"],
+		resource: `arn:aws:logs:*:*:log-group:${CODEBUILD_LOG_GROUP_PREFIX}*`,
 	},
 } as const satisfies Record<AwsModule, AwsModuleSpec>
 
@@ -294,14 +312,20 @@ export const awsSetupPlan = (input: AwsSetupPlanInput): AwsSetupPlan => {
 			],
 		},
 		modules: Arr.map(input.modules, (module) => {
-			const spec = AWS_MODULE_SPECS[module]
+			const spec: AwsModuleSpec = AWS_MODULE_SPECS[module]
 			return {
 				module,
 				policyName: names.modulePolicyName(module),
 				managedPolicies: spec.managedPolicies,
 				policy: {
 					Version: "2012-10-17",
-					Statement: [{ Effect: "Allow", Action: [...spec.actions].sort(), Resource: "*" }],
+					Statement: [
+						{
+							Effect: "Allow",
+							Action: [...spec.actions].sort(),
+							Resource: spec.resource ?? "*",
+						},
+					],
 				},
 			}
 		}),
