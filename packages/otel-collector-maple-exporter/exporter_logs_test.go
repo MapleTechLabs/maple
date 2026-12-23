@@ -139,6 +139,23 @@ func TestLogsExporter_TimestampFallbackToObserved(t *testing.T) {
 	}
 }
 
+func TestLogsExporter_NoTimestampUsesArrivalTime(t *testing.T) {
+	srv, rows, mu := newLogsCaptureServer(t)
+	lx := newLogsExporterUnderTest(t, srv.URL, &Config{OrgID: "o"})
+
+	ld := plog.NewLogs()
+	ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("hi")
+
+	if err := lx.pushLogs(context.Background(), ld); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if row := string((*rows)[0]); contains(row, `"TimestampTime":"1970-`) {
+		t.Errorf("a log without a time was stored in 1970:\n%s", row)
+	}
+}
+
 func TestLogsExporter_SeverityTextDerivedWhenMissing(t *testing.T) {
 	// SeverityText is derived from SeverityNumber when the producer didn't
 	// set it explicitly. Maple's `SeverityText LowCardinality(String)` would
