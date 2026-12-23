@@ -2468,6 +2468,8 @@ export class GetLogRequest extends Schema.Class<GetLogRequest>("GetLogRequest")(
 	serviceName: ServiceName,
 	traceId: Schema.optional(Schema.String),
 	spanId: Schema.optional(Schema.String),
+	/** The record's hash, which tells apart logs one service wrote at the same time. */
+	recordIdentity: Schema.optional(Schema.String),
 }) {}
 
 // `data` holds 0 or 1 rows — the requested log, or nothing if it aged out.

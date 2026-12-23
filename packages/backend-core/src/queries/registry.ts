@@ -1168,6 +1168,10 @@ const compileGetLog = (payload: GetLogRequest, orgId: OrgId, fidelity: boolean) 
 			onNone: () => undefined,
 			onSome: (spanId) => ({ spanId }),
 		}),
+		...Option.match(Option.fromUndefinedOr(payload.recordIdentity), {
+			onNone: () => undefined,
+			onSome: (recordIdentity) => ({ recordIdentity }),
+		}),
 	}
 	return CH.compile(CH.getLogByKeyQuery({ ...key, fidelity }), {
 		orgId,

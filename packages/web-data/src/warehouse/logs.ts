@@ -124,6 +124,7 @@ const GetLogInputSchema = Schema.Struct({
 	serviceName: ServiceName,
 	traceId: Schema.optional(TraceId),
 	spanId: Schema.optional(Schema.String),
+	recordIdentity: Schema.optional(Schema.String),
 })
 
 export type GetLogInput = (typeof GetLogInputSchema)["Encoded"]
