@@ -84,7 +84,7 @@ export const VcsWebhookRouter = HttpRouter.use((router) =>
 							}
 							// Fails closed: with the receipt store down the route answers 503 and enqueues
 							// nothing, so GitHub marks the delivery failed and it can be redelivered later.
-							return dedupe.claim(provider.id, { deliveryId, rawBody: read.success }).pipe(
+							return dedupe.claim(provider.id, read.success).pipe(
 								Effect.flatMap((claimed) => {
 									if (claimed._tag === "duplicate") {
 										return Effect.annotateCurrentSpan({

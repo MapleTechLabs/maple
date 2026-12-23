@@ -2329,10 +2329,7 @@ describe("VcsSyncService orchestrator", () => {
 				yield* Effect.gen(function* () {
 					const svc = yield* VcsSyncService
 					const dedupe = yield* VcsWebhookDedupeService
-					const delivery = {
-						deliveryId: "delivery-exhausted",
-						rawBody: '{"action":"member_added"}',
-					}
+					const delivery = '{"action":"member_added"}'
 					const claimed = yield* dedupe.claim("github", delivery)
 					if (claimed._tag !== "fresh") return assert.fail("first claim was not fresh")
 					yield* dedupe.confirm("github", claimed.keys)

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import type { VcsProviderId } from "@maple/domain/vcs"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { VcsWebhookDeliveries } from "@maple/db/tables"
-import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer } from "effect"
 import { Database, type DatabaseError } from "@maple/backend-platform/DatabaseLive"
 
 // GitHub signs only the body and has no signed timestamp, so replays are stopped by
@@ -14,16 +14,9 @@ const RETENTION_BATCH_LIMIT = 5_000
 
 const sha256Hex = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex")
 
-// `body:<sha256>` stops replays that swap the unsigned delivery header; `delivery:<sha256>`
-// stops verbatim replays.
-export const vcsWebhookDeliveryKeys = (input: {
-	readonly deliveryId: string | undefined
-	readonly rawBody: string
-}): ReadonlyArray<string> => {
-	const bodyKey = `body:${sha256Hex(input.rawBody)}`
-	const trimmed = input.deliveryId === undefined ? "" : Str.trim(input.deliveryId)
-	return trimmed.length > 0 ? [bodyKey, `delivery:${sha256Hex(trimmed)}`] : [bodyKey]
-}
+// Keyed by the signed body alone: the delivery header is unsigned, so it proves nothing, and a
+// second row per delivery only doubles the table.
+export const vcsWebhookDeliveryKey = (rawBody: string): string => `body:${sha256Hex(rawBody)}`
 
 export type VcsWebhookClaimResult =
 	| { readonly _tag: "fresh"; readonly keys: ReadonlyArray<string> }
@@ -35,10 +28,10 @@ export const VCS_WEBHOOK_CLAIM_LEASE_MS = Num.multiply(Num.multiply(5, 60), 1_00
 
 export interface VcsWebhookDedupeServiceApi {
 	readonly pruneExpired: Effect.Effect<void, DatabaseError>
-	/** Atomically claims every key of a delivery on a short lease; `"duplicate"` if any is held. */
+	/** Atomically claims a delivery on a short lease; `"duplicate"` if it is already held. */
 	readonly claim: (
 		provider: VcsProviderId,
-		input: { readonly deliveryId: string | undefined; readonly rawBody: string },
+		rawBody: string,
 	) => Effect.Effect<VcsWebhookClaimResult, DatabaseError>
 	/** Extends a claim to the full TTL once the delivery's jobs were enqueued. */
 	readonly confirm: (
@@ -74,15 +67,15 @@ export class VcsWebhookDedupeService extends Context.Service<
 						.pipe(Effect.asVoid)
 
 		const claim: VcsWebhookDedupeServiceApi["claim"] = Effect.fn("VcsWebhookDedupeService.claim")(
-			function* (provider, input) {
-				const keys = vcsWebhookDeliveryKeys(input)
+			function* (provider, rawBody) {
+				const deliveryKey = vcsWebhookDeliveryKey(rawBody)
 				const now = yield* Clock.currentTimeMillis
 				const expiresAt = Num.sum(now, VCS_WEBHOOK_CLAIM_LEASE_MS)
 				// An expired row is taken over; a live one keeps its lease and is not returned.
 				const claimed = yield* database.execute((db) =>
 					db.run(
 						PG.insertInto(VcsWebhookDeliveries)
-							.values(Arr.map(keys, (deliveryKey) => ({ provider, deliveryKey, expiresAt })))
+							.values({ provider, deliveryKey, expiresAt })
 							.onConflictDoUpdate({
 								target: ["provider", "deliveryKey"],
 								set: { expiresAt },
@@ -91,15 +84,9 @@ export class VcsWebhookDedupeService extends Context.Service<
 							.returning("deliveryKey"),
 					),
 				)
-				if (claimed.length === keys.length) {
-					return { _tag: "fresh", keys } satisfies VcsWebhookClaimResult
-				}
-				// Another delivery holds one of the keys: give back the ones this call took.
-				yield* deleteKeys(
-					provider,
-					Arr.map(claimed, (row) => row.deliveryKey),
-				)
-				return { _tag: "duplicate" } satisfies VcsWebhookClaimResult
+				return claimed.length === 0
+					? ({ _tag: "duplicate" } satisfies VcsWebhookClaimResult)
+					: ({ _tag: "fresh", keys: [deliveryKey] } satisfies VcsWebhookClaimResult)
 			},
 		)
 
