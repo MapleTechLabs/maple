@@ -1,9 +1,9 @@
 /**
- * The command palette's entries for a query: browse mode for an empty one, the fuzzy top matches
- * otherwise. Pure; `native/shell/CommandPalette` draws them.
+ * The command palette's entries for a query: browse mode for an empty one, the trace for a pasted
+ * trace ID, the fuzzy top matches otherwise. Pure; `native/shell/CommandPalette` draws them.
  */
 import { fuzzySearch, type FuzzyOptions } from "@maple/strings"
-import { Array as Arr, Number as Num, Order, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, String as Str } from "effect"
 import type { NavAudience } from "./nav"
 import {
 	browseEntries,
@@ -14,6 +14,7 @@ import {
 	paletteEntries,
 	type SearchEntry,
 	searchEntriesOf,
+	traceEntryFor,
 } from "./palette-entries"
 
 /** The palette dialog's id. */
@@ -84,6 +85,8 @@ const computeShownEntries = (inputs: ShownInputs): Shown => {
 	)
 	const query = Str.trim(inputs.query)
 	if (query === "") return { entries: browseEntries(entries), isSearch: false }
+	const trace = traceEntryFor(query)
+	if (Option.isSome(trace)) return { entries: [trace.value], isSearch: true }
 	const byId = new Map(Arr.map(entries, (entry) => [entry.id, entry] as const))
 	const ranked = Arr.flatMap(rankedIds(entries, query), (id) => Arr.fromNullishOr(byId.get(id))).slice(
 		0,
