@@ -1,3 +1,4 @@
+import { executeSql } from "@maple/backend-testing/test-pglite"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { Schema, Array as Arr, String as Str } from "effect"
@@ -336,6 +337,37 @@ describe("inspect_security_finding", () => {
 			])
 		} finally {
 			rules.shift()
+			await isolated.dispose()
+		}
+	})
+
+	it("does not call a service clean while its running commit has no scan", async () => {
+		const isolated = makeEvalRuntime()
+		await seedIntegrationWorld(isolated)
+		await seedCommitWorld(isolated)
+		await seedSecurityWorld(isolated)
+		// The branch scan stays; the running commit no longer has one, as after retention.
+		await executeSql(
+			isolated.testDb,
+			"UPDATE dependency_scans SET commit_sha = repeat('0', 40) WHERE default_branch_head",
+		)
+		try {
+			const tenant = {
+				...isolated.tenant,
+				roles: admin.tenant.roles,
+				permissions: admin.tenant.permissions,
+			}
+			const result: McpToolResult = await runToolDirect(
+				{ ...isolated, tenant },
+				"inspect_security_finding",
+				{ id: SECURITY_WORLD.fixedCve },
+			)
+			const output = Schema.decodeUnknownSync(InspectSecurityFindingOutput)(result.structuredContent)
+			expect(output.coverage[0]).toContain("Verdict: not affected in what Maple could check")
+			expect(output.coverage[0]).toContain(
+				"checkout (production) (the running commit has no completed scan)",
+			)
+		} finally {
 			await isolated.dispose()
 		}
 	})

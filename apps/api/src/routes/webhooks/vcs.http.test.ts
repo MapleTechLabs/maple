@@ -246,7 +246,7 @@ describe("VcsWebhookRouter", () => {
 			const [branchJob, auditJob] = enqueued[0] ?? []
 			assert.isFalse(branchJob !== undefined && "replayKeys" in branchJob)
 			if (auditJob?.kind !== "audit-event") return assert.fail("no audit job enqueued")
-			assert.strictEqual(auditJob.replayKeys?.length, 1)
+			assert.strictEqual(auditJob.replayKeys?.length, 2)
 		}),
 	)
 

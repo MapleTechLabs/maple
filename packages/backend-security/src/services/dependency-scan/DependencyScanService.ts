@@ -42,6 +42,7 @@ import {
 	findingKey,
 	latestCompletedPerCommit,
 	latestScanPerCommit,
+	withoutLostMatches,
 	needsScan,
 	productionByFinding,
 	type RunningService,
@@ -404,19 +405,19 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 					repositoryIds: Arr.map(running, (service) => service.repositoryId),
 					commitShas: Arr.map(running, (service) => service.commitSha),
 				})
-				const completed = latestCompletedPerCommit(scans)
 				const matches = yield* store.matchesOfScans({
 					orgId: tenant.orgId,
-					scanIds: Arr.map([...completed.values()], (scan) => scan.id),
+					scanIds: Arr.map([...latestCompletedPerCommit(scans).values()], (scan) => scan.id),
 				})
+				const kept = withoutLostMatches(scans, matches)
 				const production: Production = {
 					available: true,
 					running,
 					runningServices: distinctServices(rows),
 					complete: rows.length < CH.RUNNING_COMMITS_CAP,
-					latest: latestScanPerCommit(scans),
+					latest: latestScanPerCommit(kept),
 					matches,
-					completed,
+					completed: latestCompletedPerCommit(kept),
 				}
 				yield* Effect.annotateCurrentSpan({
 					"maple.depscan.running_services": production.runningServices,

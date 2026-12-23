@@ -14,7 +14,7 @@ import {
 	RunningCommits,
 	RunningCommitsReadError,
 } from "./DependencyScanService"
-import { DependencyScanStore } from "./DependencyScanStore"
+import { DependencyScanStore, type DependencyScanStoreApi } from "./DependencyScanStore"
 
 const freshDb = useFreshTestDb()
 
@@ -29,9 +29,16 @@ interface Telemetry {
 	rows: ReadonlyArray<RunningCommitRow> | undefined
 }
 
-const serviceFor = (sent: Array<VcsSyncJob>, telemetry: Telemetry = { rows: [] }) => {
+const serviceFor = (
+	sent: Array<VcsSyncJob>,
+	telemetry: Telemetry = { rows: [] },
+	overrides: Partial<DependencyScanStoreApi> = {},
+) => {
 	const db = freshDb()
-	const store = DependencyScanStore.layer.pipe(Layer.provide(db.layer))
+	const store = Layer.effect(
+		DependencyScanStore,
+		Effect.map(DependencyScanStore, (store) => ({ ...store, ...overrides })),
+	).pipe(Layer.provide(DependencyScanStore.layer), Layer.provide(db.layer))
 	const vcs = testRepoLayer(db)
 	const running = Layer.succeed(RunningCommits, {
 		read: () =>
@@ -271,4 +278,28 @@ describe("DependencyScanService production", () => {
 			}).pipe(Effect.provide(serviceFor(sent, telemetry)))
 		},
 	)
+
+	it.effect("reads a commit whose matches retention deleted mid-read as never scanned", () => {
+		const sent: Array<VcsSyncJob> = []
+		const telemetry: Telemetry = { rows: [running("api-server", "production", "c", 10)] }
+		// The scan row was read, then the sweep removed it and its matches.
+		const deleted = { matchesOfScans: () => Effect.succeed([]) }
+		return Effect.gen(function* () {
+			const service = yield* DependencyScanService
+			const vcs = yield* VcsRepository
+			const api = yield* seed
+			yield* vcs.upsertCommits(api, [commitOf("c")])
+			yield* recordScan(api.id, "c", false)
+
+			const { repositories } = yield* service.listRepositories(tenant)
+			assert.deepStrictEqual(
+				Arr.map(
+					Arr.flatMap(repositories, (repository) => repository.runningCommits),
+					(commit) => commit.scanStatus,
+				),
+				[null],
+			)
+			assert.strictEqual(sent.length, 1)
+		}).pipe(Effect.provide(serviceFor(sent, telemetry, deleted)))
+	})
 })

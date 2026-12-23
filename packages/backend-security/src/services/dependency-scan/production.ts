@@ -54,6 +54,23 @@ export const latestCompletedPerCommit = (
 ): ReadonlyMap<string, DependencyScanRow> =>
 	latestScanPerCommit(Arr.filter(scans, (scan) => scan.status === "completed"))
 
+/**
+ * Drops every scan of a commit whose latest completed scan found something but has no matches:
+ * retention deleted it between the two reads. The commit then reads as never scanned, not as clean.
+ */
+export const withoutLostMatches = (
+	scans: ReadonlyArray<DependencyScanRow>,
+	matches: ReadonlyArray<Pick<DependencyScanMatchRow, "scanId">>,
+): ReadonlyArray<DependencyScanRow> => {
+	const matched = new Set(Arr.map(matches, (match) => match.scanId))
+	const lost = new Set(
+		Arr.flatMap([...latestCompletedPerCommit(scans)], ([key, scan]) =>
+			scan.vulnerableCount > 0 && !matched.has(scan.id) ? [key] : [],
+		),
+	)
+	return Arr.filter(scans, (scan) => !lost.has(commitKey(scan.repositoryId, scan.commitSha)))
+}
+
 /** A failed or stuck scan is retried once it is this old, so one bad read does not stick. */
 export const RESCAN_AFTER_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
