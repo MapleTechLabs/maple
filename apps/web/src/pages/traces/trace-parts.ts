@@ -1,9 +1,9 @@
 /** The trace page's pieces: header, anatomy strip, error callout, product events and the states. */
+import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { countLabel, formatDuration, formatPercent } from "@maple/ui/lib/format"
 import { getHttpInfo, httpStatusTextClass } from "@maple/ui/lib/http"
-import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
@@ -134,12 +134,14 @@ const StartedAt = <M>(h: Html.H<M>, startTime: string, timeZone: string, nowMs: 
 	)
 }
 
-export type AnatomyInput<M> = Readonly<{
+export type AnatomyInput<M, R> = Readonly<{
 	trace: LoadedTrace
 	hasError: boolean
 	timeZone: string
 	nowMs: number
 	onCopyTraceId: M
+	/** Draws the root's commit. */
+	commit: (sha: string) => View.Content<M, R>
 }>
 
 const sharesCache = new WeakMap<ReadonlyArray<SpanNodeData>, ReadonlyArray<ServiceShare>>()
@@ -153,7 +155,7 @@ export const serviceSharesOf = (rootSpans: ReadonlyArray<SpanNodeData>): Readonl
 	return shares
 }
 
-export const AnatomyStrip = <M>(h: Html.H<M>, input: AnatomyInput<M>) => {
+export const AnatomyStrip = <M, R>(h: Html.H<M>, input: AnatomyInput<M, R>) => {
 	const { trace } = input
 	const root = trace.rootSpan
 	const shares = serviceSharesOf(trace.data.rootSpans)
@@ -217,14 +219,7 @@ export const AnatomyStrip = <M>(h: Html.H<M>, input: AnatomyInput<M>) => {
 					h.span
 						.class(deploymentEnv === "production" ? "text-severity-warn" : "text-chart-p50")
 						.children(deploymentEnv),
-				commitSha !== undefined &&
-					commitSha !== "" &&
-					Pressable(h, {
-						className:
-							"cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground active:text-foreground",
-					})
-						.attrs({ "data-slot": "hover-card-trigger" })
-						.children(shortId(commitSha, "sha")),
+				commitSha !== undefined && commitSha !== "" && input.commit(commitSha),
 				TraceIdBadge(h, trace.data.traceId, {
 					size: "default",
 					className: "text-xs max-w-[10rem]",

@@ -18,6 +18,8 @@ import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogDescription, DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { TraceFlow, TraceFlowEvents } from "@maple/views/kit/flow/TraceFlow"
+import { HoverCard, HoverCardPortal } from "@maple/views/kit/HoverCard"
+import { Pressable } from "@maple/views/kit/Pressable"
 import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { LogRecord } from "@maple/views/kit/logs/log-row-view"
@@ -67,6 +69,8 @@ import {
 	type CorrelationArgs,
 	type ProductEvent,
 } from "../../queries/traces"
+import { CommitCardBody, CommitCardBodyEvents } from "../../kit/CommitCard"
+import { isResolvableSha } from "../../kit/commit-card"
 import { hasInfraCorrelations, logsHref } from "../logs/list-search"
 import { LOG_PAGE_PATH, logTraceHref } from "../logs/log-links"
 import { copiedToast } from "../logs/toasts"
@@ -135,6 +139,8 @@ const SpanAttributeScope = Schema.Literals(["span", "resource"])
 export const TraceViewMessage = UiSchema.TaggedEnum({
 	ClickedRetry: {},
 	ClickedCopyTraceId: {},
+	ClickedCopyCommitSha: { sha: Schema.String },
+	CompletedCopyCommitSha: { isOk: Schema.Boolean },
 	CompletedCopyTraceId: { isOk: Schema.Boolean },
 	SelectedTab: { value: Schema.String },
 	ChangedSplit: { message: SplitMessage },
@@ -174,6 +180,12 @@ export type TraceViewEvents = typeof TraceViewEvents.Type
 
 const CopyTraceId = Command.make("CopyTraceId", { args: { traceId: Schema.String } }, ({ traceId }) =>
 	Effect.map(writeClipboard(traceId), (isOk) => TraceViewMessage.CompletedCopyTraceId({ isOk })),
+)
+
+export const CopyTraceCommitSha = Command.make(
+	"CopyTraceCommitSha",
+	{ args: { sha: Schema.String } },
+	({ sha }) => Effect.map(writeClipboard(sha), (isOk) => TraceViewMessage.CompletedCopyCommitSha({ isOk })),
 )
 
 /** Escape anywhere but a field closes the span panel; an open dialog or sheet keeps its own Escape. */
@@ -600,6 +612,41 @@ const MobileSplit = (
 	}),
 ]
 
+/** The root's commit: a click copies the SHA, and one a repository can hold opens its commit card. */
+const CommitSha = (h: H, props: TraceViewProps, queries: Queries, sha: string) => {
+	const button = Pressable(h, {
+		className:
+			"cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground active:text-foreground",
+		label: `Copy commit SHA ${shortId(sha, "sha")}`,
+	}).on("click", TraceViewMessage.ClickedCopyCommitSha({ sha }))
+	if (!isResolvableSha(sha)) return button.children(shortId(sha, "sha"))
+	const id = props.isPeek ? "trace-peek-commit-card" : "trace-commit-card"
+	return HoverCard(h, {
+		key: id,
+		props: { id, openDelayMs: 200, side: "bottom", align: "start", sideOffset: 6 },
+		view: (card) =>
+			HStack(h, { as: "span", inline: true }).children(
+				card.trigger(button).children(shortId(sha, "sha")),
+				HoverCardPortal(h, card, "w-80 p-0")?.children(
+					CommitCardBody(h, {
+						key: sha,
+						props: {
+							orgId: props.orgId,
+							sha,
+							nowMs: valueOf(queries.clock) ?? 0,
+							timeZone: props.timeZone,
+						},
+						onEmit: (event) =>
+							CommitCardBodyEvents.match(event, {
+								ClickedCopySha: ({ sha: copied }) =>
+									TraceViewMessage.ClickedCopyCommitSha({ sha: copied }),
+							}),
+					}),
+				),
+			),
+	})
+}
+
 const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries, trace: LoadedTrace) => {
 	const selected = selectedSpanOf(props, trace)
 	const errors = traceErrors(trace.data.rootSpans)
@@ -612,6 +659,7 @@ const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queri
 				timeZone: props.timeZone,
 				nowMs: valueOf(queries.clock) ?? 0,
 				onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
+				commit: (sha) => CommitSha(h, props, queries, sha),
 			}),
 			TraceTruncationNotice(h, trace.data, "shrink-0"),
 			MissingSpanNotice(h, trace.data, props.spanId, "shrink-0"),
@@ -800,6 +848,7 @@ const PeekLoaded = (
 						timeZone: props.timeZone,
 						nowMs: valueOf(queries.clock) ?? 0,
 						onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
+						commit: (sha) => CommitSha(h, props, queries, sha),
 					}),
 					TraceTruncationNotice(h, trace.data, "shrink-0"),
 					MissingSpanNotice(h, trace.data, props.spanId, "shrink-0"),
@@ -881,6 +930,8 @@ export const TraceViewComponent = TraceViewDef.make({
 		ClickedRetry: ($) => $.run(RefreshTraces.make({})),
 		ClickedCopyTraceId: ($) => $.run(CopyTraceId.make({ traceId: $.props.traceId })),
 		CompletedCopyTraceId: ($, { isOk }) => $.run(ShowToast.make(copiedToast("trace ID", isOk))),
+		ClickedCopyCommitSha: ($, { sha }) => $.run(CopyTraceCommitSha.make({ sha })),
+		CompletedCopyCommitSha: ($, { isOk }) => $.run(ShowToast.make(copiedToast("commit SHA", isOk))),
 		SelectedTab: ($, { value }) =>
 			isTraceView(value) && value !== $.props.view
 				? $.emit(TraceViewEvents.ChangedView({ view: value }))

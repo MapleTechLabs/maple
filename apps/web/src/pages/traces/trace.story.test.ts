@@ -14,7 +14,7 @@ import { componentHtml } from "@maple/views/testing/render"
 import { shortId } from "@maple/ui/lib/ids"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { assert, describe, it } from "vitest"
+import { assert, describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../app-requests"
 import { spanLogKey } from "../../data/trace-source"
 import { ReadSpanLog } from "../../queries/traces"
@@ -22,6 +22,7 @@ import { AppRoute, urlToAppRoute } from "../../route"
 import { fromString } from "../../route/url"
 
 import {
+	FIXTURE_COMMIT,
 	FIXTURE_DB,
 	FIXTURE_TRACE,
 	FIXTURE_TRACE_DATA,
@@ -31,6 +32,7 @@ import {
 import { snappedCorrelationWindow } from "./trace-route"
 import { TracePageNoDeps, traceBreadcrumbs } from "./TracePage"
 import {
+	CopyTraceCommitSha,
 	MeasureSplit,
 	TraceViewComponent,
 	TraceViewEvents,
@@ -77,6 +79,49 @@ const loaded = (s: Steps) =>
 		.keepPending("logsCount")
 		.keepPending("productEvents")
 		.keepPending("spanEvents")
+
+describe("trace commit", () => {
+	it("a click copies the whole SHA", async () => {
+		await expect(
+			story(
+				Effect.gen(function* () {
+					const s = loaded(yield* entered())
+					s.send(TraceViewMessage.ClickedCopyCommitSha({ sha: FIXTURE_COMMIT })).expectExact(
+						CopyTraceCommitSha.make({ sha: FIXTURE_COMMIT }),
+					)
+					s.resolve(CopyTraceCommitSha, TraceViewMessage.CompletedCopyCommitSha({ isOk: true }))
+					s.expectExact(ShowToast)
+					s.resolve(ShowToast, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a SHA a repository can hold opens a card, and any other revision only copies", async () => {
+		const revision = (value: string) => {
+			const [root] = FIXTURE_TRACE_DATA.rootSpans
+			return componentHtml(
+				TracePageNoDeps,
+				traceFixtureProps(),
+				traceFixtureLayer({
+					hierarchy: {
+						ok: {
+							...FIXTURE_TRACE_DATA,
+							rootSpans:
+								root === undefined
+									? []
+									: [{ ...root, resourceAttributes: { "vcs.ref.head.revision": value } }],
+						},
+					},
+				}),
+			)
+		}
+		const [commit, tag] = await Promise.all([revision(FIXTURE_COMMIT), revision("v2.4.1")])
+		assert.include(commit, 'id="trace-commit-card-trigger"')
+		assert.include(tag, "Copy commit SHA v2.4.1")
+		assert.notInclude(tag, "trace-commit-card")
+	})
+})
 
 describe("trace", () => {
 	it("entry asks for the span hierarchy at the URL's time and the replays together", async () => {
