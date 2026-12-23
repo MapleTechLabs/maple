@@ -29,6 +29,7 @@ const WINDOW = P.timeWindow({ defaultHours: Num.multiply(24, 7), maxHours: Num.m
 type Output = typeof InspectSecurityFindingOutput.Type
 type Match = Output["matches"][number]
 
+const NO_COMPLETED_SCAN = "(the running commit has no completed scan)"
 const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const decodeDependencyId = Schema.decodeUnknownOption(DependencyFindingId)
 const ADVISORY_ID = /^(CVE|GHSA|GO|RUSTSEC|PYSEC|OSV|BIT)-/iu
@@ -367,6 +368,19 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 								.filter((repo) => repo.latestScan === null)
 								.map((repo) => repo.fullName)
 						: []
+				// A deployed commit without a completed scan may carry the package: its services are not clean.
+				const unscannedServices =
+					dependencies?._tag === "read"
+						? [
+								...new Set(
+									dependencies.unscannedServices.map((service) =>
+										service.environment === ""
+											? service.serviceName
+											: `${service.serviceName} (${service.environment})`,
+									),
+								),
+							]
+						: []
 				const productionKnown = dependencies?._tag !== "read" || dependencies.productionKnown
 				// A failed read is not a clean result: say which side Maple could not check.
 				const unread = [
@@ -382,6 +396,9 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 				const notConnected = dependencies?._tag === "not_connected"
 				const unknown = [
 					unscanned.length === 0 ? "" : `; unknown for ${unscanned.join(", ")} (never scanned)`,
+					unscannedServices.length === 0
+						? ""
+						: `; unknown for ${unscannedServices.join(", ")} ${NO_COMPLETED_SCAN}`,
 					unread.length === 0 ? "" : `; unknown for ${unread.join(" and ")} (could not be read)`,
 					notConnected ? "; unknown for dependencies (no repository is connected)" : "",
 				].join("")
@@ -395,7 +412,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 						: openDeps.length > 0
 							? `Verdict: affected in code (${openDeps.map((m) => m.repository).join(", ")})${productionKnown ? ", but no production service is known to run it" : ""}${closed}${unknown}.`
 							: closedDeps.length > 0
-								? `Verdict: not affected now${closed}${unknown}.`
+								? `Verdict: ${unscannedServices.length === 0 ? "not affected now" : "not affected in what Maple could check"}${closed}${unknown}.`
 								: unread.length === 0 && !notConnected
 									? `Verdict: not found in anything Maple checked${unknown}.`
 									: `Verdict: not found in what Maple could read${unknown}.`,
@@ -440,7 +457,11 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 							"Pass an id from list_security_findings: a code fingerprint, a 32-character dependency finding id, a runtime key (nodejs@20.10.0), an answered probe (service:/path), or an advisory id (CVE-…, GHSA-…).",
 							// Only a complete search may read as clean: not after a failed read or a capped one.
 							...(output.notSearched.length === 0 &&
-							!output.coverage.some((line) => line.startsWith("Only the most urgent"))
+							!output.coverage.some(
+								(line) =>
+									line.startsWith("Only the most urgent") ||
+									line.includes(NO_COMPLETED_SCAN),
+							)
 								? [
 										"An advisory id only matches packages and runtime versions Maple has seen in use: no match means none of your scanned lockfiles or running services is affected.",
 									]

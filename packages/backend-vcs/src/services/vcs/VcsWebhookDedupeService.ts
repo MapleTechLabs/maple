@@ -14,15 +14,18 @@ const RETENTION_BATCH_LIMIT = 5_000
 
 const sha256Hex = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex")
 
-// `body:<sha256>` stops replays that swap the unsigned delivery header; `delivery:<sha256>`
-// stops verbatim replays.
-export const vcsWebhookDeliveryKeys = (input: {
-	readonly deliveryId: string | undefined
+export interface VcsWebhookDelivery {
 	readonly rawBody: string
-}): ReadonlyArray<string> => {
-	const bodyKey = `body:${sha256Hex(input.rawBody)}`
-	const trimmed = input.deliveryId === undefined ? "" : Str.trim(input.deliveryId)
-	return trimmed.length > 0 ? [bodyKey, `delivery:${sha256Hex(trimmed)}`] : [bodyKey]
+	/** Set for audit events only, whose stored identity is this id: a second row for each CI event doubles the table. */
+	readonly auditDeliveryId?: string | undefined
+}
+
+// `body:<sha256>` stops replays, a swapped delivery header included; `delivery:<sha256>` keeps two
+// audit events from being stored under one id.
+export const vcsWebhookDeliveryKeys = (delivery: VcsWebhookDelivery): ReadonlyArray<string> => {
+	const bodyKey = `body:${sha256Hex(delivery.rawBody)}`
+	const deliveryId = Str.trim(delivery.auditDeliveryId ?? "")
+	return deliveryId.length > 0 ? [bodyKey, `delivery:${sha256Hex(deliveryId)}`] : [bodyKey]
 }
 
 export type VcsWebhookClaimResult =
@@ -38,7 +41,7 @@ export interface VcsWebhookDedupeServiceApi {
 	/** Atomically claims every key of a delivery on a short lease; `"duplicate"` if any is held. */
 	readonly claim: (
 		provider: VcsProviderId,
-		input: { readonly deliveryId: string | undefined; readonly rawBody: string },
+		delivery: VcsWebhookDelivery,
 	) => Effect.Effect<VcsWebhookClaimResult, DatabaseError>
 	/** Extends a claim to the full TTL once the delivery's jobs were enqueued. */
 	readonly confirm: (
@@ -74,8 +77,8 @@ export class VcsWebhookDedupeService extends Context.Service<
 						.pipe(Effect.asVoid)
 
 		const claim: VcsWebhookDedupeServiceApi["claim"] = Effect.fn("VcsWebhookDedupeService.claim")(
-			function* (provider, input) {
-				const keys = vcsWebhookDeliveryKeys(input)
+			function* (provider, delivery) {
+				const keys = vcsWebhookDeliveryKeys(delivery)
 				const now = yield* Clock.currentTimeMillis
 				const expiresAt = Num.sum(now, VCS_WEBHOOK_CLAIM_LEASE_MS)
 				// An expired row is taken over; a live one keeps its lease and is not returned.

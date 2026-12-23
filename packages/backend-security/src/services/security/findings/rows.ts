@@ -7,6 +7,7 @@ import { Number as Num, DateTime, Option, Order, Array as Arr, String as Str } f
 import type { SecurityAuditFindingRow, SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
 import type {
 	DependencyFindingView,
+	DependencyRunningService,
 	DependencyScanRepository,
 	SecurityFindingLink,
 	SecurityFindingStatus,
@@ -192,6 +193,8 @@ export type DependencyRead =
 			readonly findings: ReadonlyArray<DependencyFindingView>
 			/** False when production telemetry could not be read, so `services` are unknown. */
 			readonly productionKnown: boolean
+			/** Services whose running commit has no completed scan: they may carry any finding. */
+			readonly unscannedServices: ReadonlyArray<DependencyRunningService>
 			/** True when the reader's cap cut the findings: only the most urgent were read. */
 			readonly capped: boolean
 	  }

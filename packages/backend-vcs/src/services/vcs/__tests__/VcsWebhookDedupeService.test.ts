@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { VcsProviderId } from "@maple/domain/vcs"
-import { Effect, Layer, Schema, String as Str } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import {
@@ -8,6 +8,7 @@ import {
 	VcsWebhookDedupeService,
 	runVcsWebhookDeliveryRetention,
 	vcsWebhookDeliveryKeys,
+	type VcsWebhookDelivery,
 } from "../VcsWebhookDedupeService"
 
 const freshDb = useFreshTestDb()
@@ -22,10 +23,10 @@ const countRows = (testDb: TestDb) =>
 	)
 
 // Mirrors the route: claim, then confirm after a successful enqueue.
-const accept = (input: { readonly deliveryId: string | undefined; readonly rawBody: string }) =>
+const accept = (delivery: VcsWebhookDelivery) =>
 	Effect.gen(function* () {
 		const dedupe = yield* VcsWebhookDedupeService
-		const claimed = yield* dedupe.claim(github, input)
+		const claimed = yield* dedupe.claim(github, delivery)
 		if (claimed._tag === "fresh") yield* dedupe.confirm(github, claimed.keys)
 		return claimed._tag
 	})
@@ -36,45 +37,20 @@ describe("VcsWebhookDedupeService", () => {
 			{
 				const testDb = freshDb()
 				yield* Effect.gen(function* () {
-					const input = {
-						deliveryId: "11111111-1111-1111-8111-111111111111",
-						rawBody: '{"action":"opened"}',
-					}
+					const input = { rawBody: '{"action":"opened"}' }
 					assert.strictEqual(yield* accept(input), "fresh")
 					assert.strictEqual(yield* accept(input), "duplicate")
-					assert.strictEqual((yield* countRows(testDb))?.n, 2)
+					assert.strictEqual((yield* countRows(testDb))?.n, 1)
 				}).pipe(Effect.provide(dedupeLayerFor(testDb)))
 			}
 			{
-				// reports a replayed signed body as duplicate even when x-github-delivery is forged or omitted
+				// refuses a second audit event under a used delivery id, and leaves no row of it behind
 				const testDb = freshDb()
 				yield* Effect.gen(function* () {
-					const rawBody = '{"ref":"refs/heads/main","after":"abc123"}'
-					assert.strictEqual(
-						yield* accept({ deliveryId: "original-delivery-id", rawBody }),
-						"fresh",
-					)
-					// A forged header on a replayed body is rejected and leaves no row behind.
-					assert.strictEqual(
-						yield* accept({ deliveryId: "forged-delivery-id", rawBody }),
-						"duplicate",
-					)
-					assert.strictEqual(yield* accept({ deliveryId: undefined, rawBody }), "duplicate")
+					const audit = { rawBody: '{"event":1}', auditDeliveryId: "same-id" }
+					assert.strictEqual(yield* accept(audit), "fresh")
+					assert.strictEqual(yield* accept({ ...audit, rawBody: '{"event":2}' }), "duplicate")
 					assert.strictEqual((yield* countRows(testDb))?.n, 2)
-				}).pipe(Effect.provide(dedupeLayerFor(testDb)))
-			}
-			{
-				// reports a reused delivery id with a different body as duplicate
-				const testDb = freshDb()
-				yield* Effect.gen(function* () {
-					assert.strictEqual(
-						yield* accept({ deliveryId: "same-delivery-id", rawBody: '{"event":1}' }),
-						"fresh",
-					)
-					assert.strictEqual(
-						yield* accept({ deliveryId: "same-delivery-id", rawBody: '{"event":2}' }),
-						"duplicate",
-					)
 				}).pipe(Effect.provide(dedupeLayerFor(testDb)))
 			}
 			{
@@ -82,16 +58,11 @@ describe("VcsWebhookDedupeService", () => {
 				const testDb = freshDb()
 				yield* Effect.gen(function* () {
 					const dedupe = yield* VcsWebhookDedupeService
-					const input = { deliveryId: "race-delivery-id", rawBody: '{"race":true}' }
+					const input = { rawBody: '{"race":true}' }
 					const first = yield* dedupe.claim(github, input)
 					assert.strictEqual(first._tag, "fresh")
 					assert.strictEqual((yield* dedupe.claim(github, input))._tag, "duplicate")
-					// A forged header on the same body takes no key with it.
-					assert.strictEqual(
-						(yield* dedupe.claim(github, { ...input, deliveryId: "other-id" }))._tag,
-						"duplicate",
-					)
-					assert.strictEqual((yield* countRows(testDb))?.n, 2)
+					assert.strictEqual((yield* countRows(testDb))?.n, 1)
 				}).pipe(Effect.provide(dedupeLayerFor(testDb)))
 			}
 			{
@@ -99,7 +70,7 @@ describe("VcsWebhookDedupeService", () => {
 				const testDb = freshDb()
 				yield* Effect.gen(function* () {
 					const dedupe = yield* VcsWebhookDedupeService
-					const input = { deliveryId: "retry-delivery-id", rawBody: '{"forced":true}' }
+					const input = { rawBody: '{"forced":true}' }
 					const claimed = yield* dedupe.claim(github, input)
 					if (claimed._tag !== "fresh") return assert.fail("first claim was not fresh")
 					yield* dedupe.release(github, claimed.keys)
@@ -115,8 +86,8 @@ describe("VcsWebhookDedupeService", () => {
 		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const dedupe = yield* VcsWebhookDedupeService
-			const crashed = { deliveryId: "crashed", rawBody: '{"crashed":true}' }
-			const confirmed = { deliveryId: "confirmed", rawBody: '{"confirmed":true}' }
+			const crashed = { rawBody: '{"crashed":true}' }
+			const confirmed = { rawBody: '{"confirmed":true}' }
 			assert.strictEqual((yield* dedupe.claim(github, crashed))._tag, "fresh")
 			assert.strictEqual(yield* accept(confirmed), "fresh")
 			yield* TestClock.adjust(VCS_WEBHOOK_CLAIM_LEASE_MS + 1)
@@ -128,7 +99,7 @@ describe("VcsWebhookDedupeService", () => {
 	it.live("ignores expired rows the sweep has not pruned yet", () => {
 		const testDb = freshDb()
 		return Effect.gen(function* () {
-			const input = { deliveryId: undefined, rawBody: '{"expired":true}' }
+			const input = { rawBody: '{"expired":true}' }
 			const [bodyKey] = vcsWebhookDeliveryKeys(input)
 			yield* Effect.promise(() =>
 				executeSql(
@@ -140,16 +111,6 @@ describe("VcsWebhookDedupeService", () => {
 			assert.strictEqual(yield* accept(input), "fresh")
 			assert.strictEqual(yield* accept(input), "duplicate")
 		}).pipe(Effect.provide(dedupeLayerFor(testDb)))
-	})
-
-	it("hashes delivery ids to fixed-length keys so arbitrary header sizes cannot bloat storage", () => {
-		const keys = vcsWebhookDeliveryKeys({
-			deliveryId: Str.repeat(10_000)("x"),
-			rawBody: '{"ok":true}',
-		})
-		assert.strictEqual(keys.length, 2)
-		assert.strictEqual(keys[0]?.length, "body:".length + 64)
-		assert.strictEqual(keys[1]?.length, "delivery:".length + 64)
 	})
 
 	it.live("prunes only expired delivery rows during retention sweep", () => {

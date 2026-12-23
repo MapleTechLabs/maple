@@ -159,6 +159,8 @@ describe("Lightbox island", () => {
 		await mount()
 		plate("first").click()
 		await vi.waitFor(() => expect(counter()).toBe("1 / 3"))
+		// The page is hidden last, so the viewer's keys are attached once it is.
+		await vi.waitFor(() => expect(document.querySelector("body > [aria-hidden='true']")).not.toBeNull())
 		const zoomPage = new KeyboardEvent("keydown", {
 			key: "+",
 			ctrlKey: true,

@@ -2330,8 +2330,8 @@ describe("VcsSyncService orchestrator", () => {
 					const svc = yield* VcsSyncService
 					const dedupe = yield* VcsWebhookDedupeService
 					const delivery = {
-						deliveryId: "delivery-exhausted",
 						rawBody: '{"action":"member_added"}',
+						auditDeliveryId: "delivery-exhausted",
 					}
 					const claimed = yield* dedupe.claim("github", delivery)
 					if (claimed._tag !== "fresh") return assert.fail("first claim was not fresh")

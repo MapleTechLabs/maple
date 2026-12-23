@@ -42,6 +42,7 @@ import {
 	findingKey,
 	latestCompletedPerCommit,
 	latestScanPerCommit,
+	withoutLostMatches,
 	needsScan,
 	productionByFinding,
 	type RunningService,
@@ -265,7 +266,16 @@ export interface DependencyScanReaderApi {
 		},
 		DependencyScanPersistenceError
 	>
-	readonly listFindings: DependencyScanServiceApi["listFindings"]
+	/**
+	 * The findings, plus the services whose running commit has no completed scan. Both come from one
+	 * read of production, so a service is never missing from the findings and absent here too.
+	 */
+	readonly listFindings: (
+		...args: Parameters<DependencyScanServiceApi["listFindings"]>
+	) => Effect.Effect<
+		DependencyFindingsResponse & { readonly unscannedServices: ReadonlyArray<DependencyRunningService> },
+		DependencyScanPersistenceError
+	>
 	/**
 	 * One finding by id with the services running it, past the list's cap; None when its repository is
 	 * gone. `productionKnown` is false when telemetry could not be read, so no services means unknown.
@@ -404,19 +414,19 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 					repositoryIds: Arr.map(running, (service) => service.repositoryId),
 					commitShas: Arr.map(running, (service) => service.commitSha),
 				})
-				const completed = latestCompletedPerCommit(scans)
 				const matches = yield* store.matchesOfScans({
 					orgId: tenant.orgId,
-					scanIds: Arr.map([...completed.values()], (scan) => scan.id),
+					scanIds: Arr.map([...latestCompletedPerCommit(scans).values()], (scan) => scan.id),
 				})
+				const kept = withoutLostMatches(scans, matches)
 				const production: Production = {
 					available: true,
 					running,
 					runningServices: distinctServices(rows),
 					complete: rows.length < CH.RUNNING_COMMITS_CAP,
-					latest: latestScanPerCommit(scans),
+					latest: latestScanPerCommit(kept),
 					matches,
-					completed,
+					completed: latestCompletedPerCommit(kept),
 				}
 				yield* Effect.annotateCurrentSpan({
 					"maple.depscan.running_services": production.runningServices,
@@ -480,7 +490,7 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 				return { repositories, productionScans: productionScanJobs(connected, production, now) }
 			})
 
-			const listFindings: DependencyScanServiceApi["listFindings"] = Effect.fn(
+			const listFindings: DependencyScanReaderApi["listFindings"] = Effect.fn(
 				"DependencyScanReader.listFindings",
 			)(function* (tenant, query) {
 				const orgId = tenant.orgId
@@ -534,6 +544,13 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 						runningServices: production.runningServices,
 						linkedServices: distinctServices(production.running),
 					},
+					unscannedServices: Arr.map(
+						Arr.filter(
+							production.running,
+							(service) => scanAt(production.completed, service) === undefined,
+						),
+						toRunningService,
+					),
 				}
 			})
 
