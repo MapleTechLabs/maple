@@ -30,6 +30,7 @@ export const discordTransport: HttpTransport<Config> = {
 				username: `${productName} Alerts`,
 				content:
 					templated?.title ??
+					context.card?.title ??
 					(hasSignalHeadline(context.signalType)
 						? `**${formatAlertHeadline(context)}**`
 						: `**${context.ruleName}**: ${formatEventTypeLabel(context.eventType)}`),

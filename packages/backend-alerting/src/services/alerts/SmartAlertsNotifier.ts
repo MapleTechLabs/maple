@@ -8,6 +8,7 @@ import {
 	type SmartAlertsShadowDecisionRow,
 } from "@maple/db/tables"
 import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
+import { MAPLE_PRODUCT_ID } from "@maple/domain/product"
 import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import { AlertRuleId, type AlertDestinationId, type AlertSilenceId, type OrgId } from "@maple/primitives"
 import {
@@ -22,6 +23,7 @@ import {
 	Option,
 	Order,
 	Record,
+	Redacted,
 	Schema,
 	String as Str,
 } from "effect"
@@ -34,6 +36,9 @@ import {
 	NotificationDispatcher,
 	type NotificationRequest,
 } from "@maple/backend-notifications/NotificationDispatcher"
+import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { buildSmartAlertCard, loadSmartAlertContext, type SmartAlertCardInput } from "./smart-alert-card"
 import { SmartAlertsShadowService } from "./SmartAlertsShadowService"
 import { firstMatchingSilence, selectActiveSilences } from "./alert-silence-store"
 import {
@@ -55,7 +60,8 @@ const NOTIFY_SERVICE_ROWS = 50
 const NOTIFY_CONCURRENCY = 3
 /**
  * How long a pass may keep starting sends, and how long one decision's send may take. Together
- * they stay under the 45 seconds the worker waits on its report.
+ * they stay under the 45 seconds the worker waits on its report, with the few seconds a card's
+ * reads may take on top.
  */
 export const SMART_ALERTS_NOTIFY_BUDGET_MS = Duration.toMillis(Duration.seconds(15))
 const NOTIFY_SEND_TIMEOUT = Duration.seconds(20)
@@ -280,7 +286,32 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 			const env = yield* Env
 			const dispatcher = yield* NotificationDispatcher
 			const shadow = yield* SmartAlertsShadowService
+			const warehouse = yield* WarehouseQueryService
+			const orgProduct = yield* OrgProductService
 			const dbExecute = makeDbExecute(database, "SmartAlertsNotifier", makePersistenceError)
+
+			/** The decision's chat card, its links on the org's own dashboard. */
+			const cardOf = Effect.fn("SmartAlertsNotifier.card")(function* (
+				orgId: OrgId,
+				input: SmartAlertCardInput,
+			) {
+				yield* Effect.annotateCurrentSpan({ orgId, "maple.smart_alerts.decision": input.kind })
+				const [context, links] = yield* Effect.all(
+					[loadSmartAlertContext(warehouse, orgId, input), orgProduct.deliveryLinks(orgId)],
+					{ concurrency: "unbounded" },
+				)
+				const card = buildSmartAlertCard(input, context, {
+					appBaseUrl: env.MAPLE_APP_BASE_URL,
+					hmacKey: Option.getOrNull(Option.map(env.MAPLE_SHARE_TOKEN_HMAC_KEY, Redacted.value)),
+				})
+				return {
+					links,
+					card: {
+						...card,
+						links: Arr.map(card.links, (link) => ({ ...link, url: links.rebase(link.url) })),
+					},
+				}
+			})
 
 			/*
 			 * A decision is unsent (no `notifiedAt`), part sent (`notifiedAt` and a claim left in place:
@@ -416,7 +447,15 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					)
 					return NOT_SENT
 				}
-				const answer = yield* dispatcher.dispatch(orgId, destinationIds, request).pipe(
+				const { card, links } = yield* cardOf(orgId, {
+					kind,
+					service: row.service,
+					minuteMs: row.minute,
+					severity: request.severity,
+					evidence: row.evidenceJson,
+					fallback: request.detail ?? NOTIFIED[kind].fallback,
+				}).pipe(Effect.withTracerEnabled(true))
+				const answer = yield* dispatcher.dispatch(orgId, destinationIds, { ...request, card }).pipe(
 					Effect.timeoutOption(NOTIFY_SEND_TIMEOUT),
 					// The span closes clean either way, so it says how the send ended.
 					Effect.tap((answer) =>
@@ -452,6 +491,7 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 											? ("delivered" as const)
 											: ("failed" as const),
 									error: null as string | null,
+									providerReference: null,
 								}))
 					if (results.length > 0) {
 						yield* dbExecute((db) =>
@@ -467,12 +507,20 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 										deliveryKey: request.deliveryKey,
 										status: res.status === "delivered" ? "success" : "failed",
 										errorMessage: res.error,
+										providerReference: res.providerReference ?? null,
 										payload: {
 											eventType: request.eventType,
 											ruleName: request.ruleName,
 											detail: request.detail ?? null,
 											service: row.service,
 											dedupeKey: request.dedupeKey,
+											// What a chat card needs to be redrawn once someone acknowledges it.
+											linkUrl: links.rebase(request.linkUrl),
+											rule: { name: request.ruleName, severity: request.severity },
+											card,
+											...(links.productId === MAPLE_PRODUCT_ID
+												? undefined
+												: { product: { name: links.name } }),
 										},
 										nowMs: now,
 									}),
@@ -879,5 +927,13 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 		}),
 	},
 ) {
-	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(NotificationDispatcher.layer))
+	static readonly layer = Layer.effect(this, this.make).pipe(
+		Layer.provide(
+			Layer.mergeAll(
+				NotificationDispatcher.layer,
+				OrgProductService.layer,
+				WarehouseQueryService.layer,
+			),
+		),
+	)
 }

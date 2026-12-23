@@ -283,7 +283,7 @@ const alertEmbed = (block: ChatAlertBlock): HazelEmbed => {
 				...Arr.map(block.fields, (field) => ({
 					name: field.label,
 					value: field.value,
-					inline: true,
+					inline: field.wide !== true,
 				})),
 				...(links === "" ? [] : [{ name: "Links", value: links, inline: false }]),
 			],

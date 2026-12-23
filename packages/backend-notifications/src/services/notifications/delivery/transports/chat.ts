@@ -1,5 +1,5 @@
 import type { ChatAlertBlock, ChatBlock } from "@maple/chat-platform"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { alertsSignatureOf, buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
 	groupFieldOf,
@@ -72,20 +72,28 @@ const ackControl = (context: ChatAlertCardInput["context"]): Pick<ChatAlertBlock
 export const buildChatAlertBlocks = (input: ChatAlertCardInput): ReadonlyArray<ChatBlock> => {
 	const { context, templated, linkUrl, productName = "Maple" } = input
 	const group = groupFieldOf(context)
+	const authored = context.card ?? null
 	const card: Omit<ChatAlertBlock, "title" | "summary" | "fields"> = {
 		...ackControl(context),
 		kind: "alert",
 		color: alertAccentColor(context.eventType, context.severity),
-		imageUrl: context.chartUrl ?? null,
+		imageUrl: authored?.imageUrl ?? context.chartUrl ?? null,
 		imageAlt: `${context.ruleName} over the alert window`,
-		links: [{ label: `Open in ${productName}`, url: linkUrl, primary: true }],
+		links: [
+			{ label: `Open in ${productName}`, url: linkUrl, primary: true },
+			...Arr.map(authored?.links ?? [], (link) => ({ ...link, primary: false })),
+		],
 		footer: [
 			alertsSignatureOf(productName),
 			// Ahead of the incident: on a renotify it is the only part that differs from the last one.
 			...(context.sparkline ? [`\`${context.sparkline}\``] : []),
-			...(context.incidentId ? [`Incident \`${context.incidentId}\``] : []),
+			// An authored card leads with its link to the incident; the id says nothing beside it.
+			...(context.incidentId && authored === null ? [`Incident \`${context.incidentId}\``] : []),
 		],
-		sentAtMs: context.sentAtMs ?? null,
+		sentAtMs: authored?.atMs ?? context.sentAtMs ?? null,
+	}
+	if (authored !== null) {
+		return [{ ...card, title: authored.title, summary: authored.summary, fields: authored.fields }]
 	}
 	if (templated) {
 		return [

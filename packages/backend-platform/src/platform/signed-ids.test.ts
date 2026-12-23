@@ -4,9 +4,11 @@ import { AlertRuleId, OrgId } from "@maple/primitives"
 import { generateShareToken, hashShareToken, shareTokenSuffix } from "./credential-tokens"
 import {
 	alertChartId,
+	alertSeriesChartId,
 	chatChartId,
 	shareOgId,
 	verifyAlertChartId,
+	verifyAlertSeriesChartId,
 	verifyChatChartId,
 	verifyShareOgId,
 } from "./signed-ids"
@@ -111,6 +113,14 @@ const verifiedChat = {
  * domain-separation label, and every property below is a property of that
  * construction rather than of either payload.
  */
+const seriesChart = {
+	title: "Database p90 latency · checkout-api",
+	unit: "duration_ms" as const,
+	startMs: Date.UTC(2026, 11, 23, 13, 0),
+	values: [85.5, null, 1030],
+	usual: 85.5,
+}
+
 const SIGNERS = [
 	{
 		name: "alertChartId",
@@ -137,6 +147,17 @@ const SIGNERS = [
 			{ what: "a swapped conversation", index: 1, value: "org_other:tab-8f21" },
 			{ what: "a swapped message", index: 2, value: "some-other-message" },
 			{ what: "a walked chart index", index: 3, value: 4 },
+		],
+	},
+	{
+		name: "alertSeriesChartId",
+		mint: (key: string) => alertSeriesChartId(seriesChart, key),
+		verify: verifyAlertSeriesChartId,
+		expected: seriesChart,
+		forgeries: [
+			{ what: "a rewritten title", index: 0, value: "Everything is fine" },
+			{ what: "made-up points", index: 3, value: [1, 1, 1] },
+			{ what: "a moved usual level", index: 4, value: 5000 },
 		],
 	},
 ] as const
@@ -179,4 +200,12 @@ describe("the two chart ids, against each other", () => {
 		expect(verifyChatChartId(alertChartId(claims, KEY), KEY)).toBeUndefined()
 		expect(verifyAlertChartId(chatChartId(chatClaims, KEY), KEY)).toBeUndefined()
 	})
+})
+
+it("a full half-hour chart fits the id length the endpoint accepts", () => {
+	const id = alertSeriesChartId(
+		{ ...seriesChart, title: "é".repeat(80), values: Array.from({ length: 30 }, () => 0.000123) },
+		KEY,
+	)
+	expect(id.length).toBeLessThanOrEqual(1024)
 })

@@ -25,7 +25,7 @@ import {
 } from "@maple/domain/http"
 import { AlertRuleId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
-import { alertChartId } from "@maple/backend-platform/signed-ids"
+import { alertChartId, alertSeriesChartId } from "@maple/backend-platform/signed-ids"
 import { DashboardPublicId, DashboardTemplatePublicId, MapleApiV2 } from "@maple/domain/http/v2"
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend-testing/test-pglite"
@@ -1760,6 +1760,44 @@ describe("v2 alert chart images", () => {
 		const response = await harness.request("POST", "/v2/share/alert-chart", undefined, { chartId })
 		expect(response.status).toBe(503)
 		expect(response.body.error._tag).toBe("@maple/http/errors/SharePersistenceError")
+		await harness.dispose()
+	})
+})
+
+describe("v2 alert charts that carry their own points", () => {
+	it("draws the signed points beside the usual level without reading the warehouse", async () => {
+		const harness = makeHarness()
+		const startMs = Date.UTC(2026, 11, 23, 13, 0)
+		const chart = {
+			title: "Database p90 latency",
+			unit: "duration_ms",
+			startMs,
+			values: [80, null, 1030],
+			usual: 85.5,
+		}
+		const chartId = alertSeriesChartId(chart, "maple-test-share-secret")
+		const response = await harness.request("POST", "/v2/share/alert-chart", undefined, { chartId })
+		expect(response.status).toBe(200)
+		expect(response.body.series).toEqual([
+			{
+				name: "Now",
+				points: [
+					[startMs, 80],
+					[startMs + 120_000, 1030],
+				],
+			},
+			{
+				name: "Usual",
+				points: [
+					[startMs, 85.5],
+					[startMs + 120_000, 85.5],
+				],
+			},
+		])
+		const forged = alertSeriesChartId(chart, "someone-elses-secret")
+		expect(
+			(await harness.request("POST", "/v2/share/alert-chart", undefined, { chartId: forged })).status,
+		).toBe(404)
 		await harness.dispose()
 	})
 })

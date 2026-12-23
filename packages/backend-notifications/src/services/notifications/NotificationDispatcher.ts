@@ -10,6 +10,7 @@ import {
 } from "@maple/domain/http"
 import { DateTime, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import type { DispatchContext } from "./delivery/context"
+import type { AlertCard } from "./delivery/alert-card"
 import type { SignalDisplay } from "./alert-signal-display"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { AlertDestinationDelivery } from "./AlertDestinationDelivery"
@@ -67,6 +68,8 @@ export interface NotificationRequest {
 	/** Names what was measured when `signalType` alone would name it wrongly. */
 	readonly signalDisplay?: SignalDisplay | null
 	readonly linkUrl: string
+	/** The sender's own words for a chat card; every other destination keeps the fields above. */
+	readonly card?: AlertCard | null
 	/**
 	 * Epoch ms fixed when the notification was queued, sent as `sentAt`: every attempt of one
 	 * `deliveryKey` then has the same body, which a receiver binding its idempotency key to the body needs.
@@ -112,6 +115,8 @@ export interface NotificationDestinationResult {
 	readonly destinationName: string | null
 	readonly status: "delivered" | "failed" | "disabled" | "missing"
 	readonly error: string | null
+	/** The provider's id for what was sent, e.g. a chat message id; absent when nothing was. */
+	readonly providerReference?: string | null
 	/** A `delivered` destination that chose to send nothing: nobody received this one there. */
 	readonly skipped?: true
 }
@@ -188,6 +193,7 @@ const make: Effect.Effect<NotificationDispatcherApi, never, Database | AlertDest
 				sampleCount: request.sampleCount,
 				detail: request.detail ?? null,
 				signalDisplay: request.signalDisplay ?? null,
+				card: request.card ?? null,
 			}
 			const result = yield* delivery
 				.dispatchNotification(context, request.linkUrl, (linkUrl) =>
@@ -320,6 +326,7 @@ const make: Effect.Effect<NotificationDispatcherApi, never, Database | AlertDest
 								destinationName: row.name,
 								status: "delivered",
 								error: null,
+								providerReference: result.providerReference,
 								...(result.skipped === true ? { skipped: true as const } : undefined),
 							})),
 							Effect.tapError((error) =>

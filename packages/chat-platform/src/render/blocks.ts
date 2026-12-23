@@ -115,6 +115,8 @@ export interface ChatAlertField {
 	readonly label: string
 	/** Standard markdown. */
 	readonly value: string
+	/** Takes the card's full width instead of sharing a row with its neighbours. */
+	readonly wide?: boolean
 }
 
 export interface ChatAlertLink {

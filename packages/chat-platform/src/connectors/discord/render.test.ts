@@ -134,12 +134,52 @@ describe("an alert's acknowledge control on Discord", () => {
 		expect(payload.components).toHaveLength(1)
 		const button = payload.components[0]?.components[0]
 		expect(button?.label).toBe("Acknowledge")
-		expect(Option.getOrUndefined(decodeChatAlertAckControlId(button?.custom_id ?? ""))).toEqual({
+		const controlId = button?.style === 5 ? "" : button?.custom_id
+		expect(Option.getOrUndefined(decodeChatAlertAckControlId(controlId ?? ""))).toEqual({
 			action: "acknowledge",
 			incidentId: INCIDENT,
 		})
 		expect(Arr.some(payload.embeds[0]?.fields ?? [], (field) => field.name === "Acknowledged by")).toBe(
 			false,
 		)
+	})
+})
+
+describe("an alert's links and fields on Discord", () => {
+	it("puts the links in one row of buttons and gives a wide field its own line", () => {
+		const payload = renderDiscordMessage([
+			alert({
+				fields: [
+					{ label: "Severity", value: "x" },
+					{ label: "Slowest queries", value: "y", wide: true },
+				],
+			}),
+		])
+		expect(payload.components).toEqual([
+			{
+				type: 1,
+				components: [
+					{ type: 2, style: 5, label: "Open in Maple", url: "https://app.maple.dev/alerts/1" },
+					{ type: 2, style: 5, label: "View rule", url: "https://app.maple.dev/alerts/rule_1" },
+				],
+			},
+		])
+		expect(payload.embeds[0]?.fields).toEqual([
+			{ name: "Severity", value: "x", inline: true },
+			{ name: "Slowest queries", value: "y", inline: false },
+		])
+	})
+
+	it("keeps a link too long for a button as text, since Discord refuses the whole message", () => {
+		const url = `https://app.maple.dev/traces?q=${"a".repeat(600)}`
+		const payload = renderDiscordMessage([
+			alert({ links: [{ label: "Slowest traces", url, primary: true }] }),
+		])
+		expect(payload.components).toEqual([])
+		expect(payload.embeds[0]?.fields?.at(-1)).toEqual({
+			name: "Links",
+			value: `[Slowest traces](${url})`,
+			inline: false,
+		})
 	})
 })

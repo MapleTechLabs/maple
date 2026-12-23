@@ -1,0 +1,218 @@
+import { assert, describe, it } from "@effect/vitest"
+import { OrgId } from "@maple/domain/http"
+import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
+import { verifyAlertSeriesChartId } from "@maple/backend-platform/signed-ids"
+import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import {
+	NO_SMART_ALERT_CONTEXT,
+	buildSmartAlertCard,
+	loadSmartAlertContext,
+	safeQueryLabel,
+	type SmartAlertCardInput,
+	type SmartAlertContext,
+} from "./smart-alert-card"
+import { makeWarehouseStubByContext } from "./alerts-service-test-support"
+
+const MINUTE_MS = Date.UTC(2026, 11, 23, 14, 31)
+const OPTIONS = { appBaseUrl: "https://app.maple.test", hmacKey: "test-key" }
+
+const DATABASE: SmartAlertsEvidence = {
+	metric: "database p90 latency",
+	signal: "database_latency",
+	value: 1031,
+	unit: "ms",
+	baseline: 85.5,
+	windowMinutes: 1,
+	sampleCount: 734,
+}
+const FAILING: SmartAlertsEvidence = {
+	metric: "request error rate",
+	signal: "route_5xx",
+	value: 0.042,
+	unit: "ratio",
+	baseline: 0.001,
+	windowMinutes: 1,
+	sampleCount: 900,
+	target: "route #123",
+}
+const SLOW: SmartAlertsEvidence = {
+	metric: "p95 latency",
+	signal: "route_latency",
+	value: 1840,
+	unit: "ms",
+	baseline: 560,
+	windowMinutes: 5,
+	target: "route #123",
+}
+
+const input = (evidence: SmartAlertsEvidence | null, extra: Partial<SmartAlertCardInput> = {}) => ({
+	kind: "warn" as const,
+	service: "checkout",
+	minuteMs: MINUTE_MS,
+	severity: "warning" as const,
+	evidence,
+	fallback: "Latency.",
+	...extra,
+})
+
+const series = Arr.makeBy(30, (index) => {
+	const isNow = index === 29
+	return {
+		minuteMs: MINUTE_MS - (29 - index) * 60_000,
+		calls: 700,
+		failures: isNow ? 30 : 0,
+		p90Ms: isNow ? 1000 : 85,
+		requests: 200,
+		requestFailures: isNow ? 8 : 0,
+		requestP90Ms: isNow ? 1900 : 240,
+	}
+})
+const contributor = (name: string, blamed = 0) => ({
+	name,
+	blamed,
+	calls: 312,
+	failures: 30,
+	slowCalls: 300,
+	p90Ms: 1240,
+	usualP90Ms: 91,
+	usualCalls: 5000,
+})
+const context = (extra: Partial<SmartAlertContext> = {}): SmartAlertContext => ({
+	...NO_SMART_ALERT_CONTEXT,
+	series,
+	...extra,
+})
+
+const fieldOf = (card: ReturnType<typeof buildSmartAlertCard>, label: string) =>
+	Arr.filter(card.fields, (field) => field.label === label)[0]?.value
+
+const chartOf = (card: ReturnType<typeof buildSmartAlertCard>) => {
+	const id = /\/alerts\/chart\/(.+)\.png$/u.exec(card.imageUrl ?? "")?.[1] ?? ""
+	return verifyAlertSeriesChartId(decodeURIComponent(id), OPTIONS.hmacKey)
+}
+
+describe("a database problem", () => {
+	const card = buildSmartAlertCard(
+		input(DATABASE),
+		context({
+			contributors: [contributor("SELECT orders")],
+			deploy: { commitSha: "67828c39e04aa", firstSeenMs: MINUTE_MS - 9 * 60_000 },
+		}),
+		OPTIONS,
+	)
+
+	it("says how far off it is, what is slow, what requests felt and what shipped", () => {
+		assert.strictEqual(card.title, "\u{1F7E0} checkout: database 12x slower than usual")
+		assert.strictEqual(
+			card.summary,
+			"Database p90 latency is **1,031ms**, usually 85.5ms. Measured over 1m across 734 calls.",
+		)
+		assert.strictEqual(fieldOf(card, "Request p90"), "240ms → **1,900ms**")
+		assert.strictEqual(fieldOf(card, "Request errors"), "0% → **4%**")
+		assert.strictEqual(
+			fieldOf(card, "Slowest queries"),
+			"• `SELECT orders` **1,240ms**, usually 91ms · 312 calls",
+		)
+		assert.strictEqual(fieldOf(card, "Recent deploy"), "`67828c3` went live 9 minutes before this")
+	})
+
+	it("charts the signal, ending on the number the text gives", () => {
+		const chart = chartOf(card)
+		assert.strictEqual(chart?.values.length, 30)
+		assert.strictEqual(chart?.values.at(-1), 1030)
+		assert.strictEqual(chart?.usual, 85.5)
+	})
+})
+
+it("a failing route is named, with the routes and errors behind it", () => {
+	const card = buildSmartAlertCard(
+		input(FAILING, { kind: "update", severity: "critical" }),
+		context({
+			contributors: [contributor("POST /orders", 1)],
+			errors: [{ label: "TimeoutError", message: "no `answer`\nin 5s", count: 30 }],
+		}),
+		OPTIONS,
+	)
+	assert.strictEqual(card.title, "\u{1F534} Update: checkout: 4.2% of requests failing")
+	assert.include(card.summary, "on `POST /orders` is **4.2%**, usually 0.1%")
+	assert.strictEqual(fieldOf(card, "Failing routes"), "• `POST /orders` **30** of 312 failed")
+	assert.strictEqual(fieldOf(card, "Top errors"), "• **30x** `TimeoutError` `no 'answer' in 5s`")
+	assert.isUndefined(fieldOf(card, "Request errors"))
+	const chart = chartOf(card)
+	assert.strictEqual(chart?.unit, "percent")
+	assert.strictEqual(chart?.values.at(-1), 4.2)
+	assert.strictEqual(chart?.usual, 0.1)
+	assert.include(card.links[0]?.url ?? "", "hasError=true")
+})
+
+it("never shows a route hash it could not resolve", () => {
+	const card = buildSmartAlertCard(input(SLOW), context(), OPTIONS)
+	assert.strictEqual(card.title, "\u{1F7E0} checkout: requests 3.3x slower than usual")
+	assert.notInclude(JSON.stringify(card), "123")
+	assert.isUndefined(fieldOf(card, "Request p90"))
+})
+
+it("still says what happened with nothing measured or nothing found", () => {
+	const unmeasured = buildSmartAlertCard(input(null), NO_SMART_ALERT_CONTEXT, OPTIONS)
+	assert.strictEqual(unmeasured.title, "\u{1F7E0} checkout: latency")
+	assert.isNull(unmeasured.imageUrl)
+	const bare = buildSmartAlertCard(input(DATABASE), NO_SMART_ALERT_CONTEXT, OPTIONS)
+	assert.deepStrictEqual(
+		Arr.map(bare.fields, (field) => field.label),
+		["Severity"],
+	)
+	assert.isNull(bare.imageUrl)
+	assert.isNull(buildSmartAlertCard(input(DATABASE), context(), { ...OPTIONS, hmacKey: null }).imageUrl)
+})
+
+it("keeps values in a statement out of the chat", () => {
+	const leaks = [
+		"SELECT * FROM users WHERE email = 'ada@example.com'",
+		"INSERT INTO users (email) VALUES ('ada@example.com')",
+		"UPDATE users SET email='ada@example.com'",
+	]
+	for (const statement of leaks) {
+		assert.notInclude(safeQueryLabel(statement), "ada")
+		assert.include(safeQueryLabel(statement), "users")
+	}
+	assert.strictEqual(safeQueryLabel("SELECT orders"), "SELECT orders")
+	assert.strictEqual(safeQueryLabel("findUnique User"), "findUnique User")
+})
+
+describe("reading the context", () => {
+	const ORG = Schema.decodeSync(OrgId)("org_card")
+	const time = (minutesBefore: number) =>
+		Str.slice(0, 19)(Str.replace("T", " ")(new Date(MINUTE_MS - minutesBefore * 60_000).toISOString()))
+	const version = (commitSha: string, minutesBefore: number) => ({
+		commitSha,
+		environment: "production",
+		firstSeen: time(minutesBefore),
+		lastSeen: time(0),
+		serviceName: "checkout",
+		spanCount: 10,
+		errorCount: 0,
+		p50LatencyMs: 1,
+		p95LatencyMs: 1,
+		p99LatencyMs: 1,
+		apdexSatisfiedCount: 10,
+		apdexToleratingCount: 0,
+	})
+	const deployOf = (rows: ReadonlyArray<Record<string, unknown>>) =>
+		Effect.map(
+			loadSmartAlertContext(
+				makeWarehouseStubByContext({ smartAlertDeploys: rows }),
+				ORG,
+				input(DATABASE),
+			),
+			(loaded) => loaded.deploy?.commitSha ?? null,
+		)
+
+	it.effect("names a deploy only when it replaced another version shortly before", () =>
+		Effect.gen(function* () {
+			assert.strictEqual(yield* deployOf([version("new", 9), version("old", 600)]), "new")
+			assert.isNull(yield* deployOf([version("new", 300), version("old", 600)]))
+			// The only version seen is a service that just started reporting, not a deploy.
+			assert.isNull(yield* deployOf([version("new", 9)]))
+		}),
+	)
+})

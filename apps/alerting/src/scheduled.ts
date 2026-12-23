@@ -617,19 +617,21 @@ export const runSmartAlertsWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =
 		SmartAlertsNotifier.layer.pipe(
 			Layer.provide(Layer.mergeAll(SmartAlertsShadowService.layer, LinearOAuthClientSecret.layer)),
 		),
-		SmartAlertsNotifier.use((notifier) =>
-			Effect.gen(function* () {
-				const result = yield* notifier.notifyPending(orgId)
-				if (result.failed > 0) {
-					const now = yield* Clock.currentTimeMillis
-					return { nextAtMs: Num.sum(now, 60_000) }
-				}
-				if (yield* notifier.hasPending(orgId)) {
-					const now = yield* Clock.currentTimeMillis
-					return { nextAtMs: Num.sum(now, 15_000) }
-				}
-				return { nextAtMs: null }
-			}),
+		withManagedReadCircuit(
+			SmartAlertsNotifier.use((notifier) =>
+				Effect.gen(function* () {
+					const result = yield* notifier.notifyPending(orgId)
+					if (result.failed > 0) {
+						const now = yield* Clock.currentTimeMillis
+						return { nextAtMs: Num.sum(now, 60_000) }
+					}
+					if (yield* notifier.hasPending(orgId)) {
+						const now = yield* Clock.currentTimeMillis
+						return { nextAtMs: Num.sum(now, 15_000) }
+					}
+					return { nextAtMs: null }
+				}),
+			),
 		),
 	)
 

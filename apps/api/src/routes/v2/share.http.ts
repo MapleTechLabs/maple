@@ -43,8 +43,10 @@ import type { DashboardId } from "@maple/primitives"
 import { MAX_LIST_RANGE_SECONDS, MAX_QUERY_RANGE_SECONDS } from "@maple/query-engine"
 import { hashShareToken } from "@maple/backend-platform/credential-tokens"
 import {
+	type AlertSeriesChart,
 	shareOgId,
 	verifyAlertChartId,
+	verifyAlertSeriesChartId,
 	verifyChatChartId,
 	verifyShareOgId,
 } from "@maple/backend-platform/signed-ids"
@@ -76,6 +78,28 @@ const decodeAlertRuleId = Schema.decodeUnknownEffect(AlertRuleId)
 
 /** Uniform "no such link", used for every reason a token might not resolve. */
 const notFound = Effect.fail(new ShareNotFoundError({ message: SHARE_NOT_FOUND_MESSAGE }))
+
+/** The measured signal over its usual level, which is what the alert is about. */
+const alertSeriesChart = (chart: AlertSeriesChart): ChartTimeseries => {
+	const minuteOf = (index: number) => Num.sum(chart.startMs, Num.multiply(index, 60_000))
+	const points = Arr.flatMap(chart.values, (value, index) =>
+		value === null ? [] : [[minuteOf(index), value] as const],
+	)
+	const { usual } = chart
+	return new ChartTimeseries({
+		kind: "area",
+		title: chart.title,
+		unit: chart.unit,
+		series: [
+			{ name: "Now", points },
+			...(usual === null
+				? []
+				: [{ name: "Usual", points: Arr.map(points, ([minute]) => [minute, usual] as const) }]),
+		],
+		threshold: null,
+		breachSide: "none",
+	})
+}
 
 export const HttpV2SharePublicLive = HttpApiBuilder.group(MapleApiV2, "sharePublic", (handlers) =>
 	Effect.gen(function* () {
@@ -447,6 +471,10 @@ export const HttpV2SharePublicLive = HttpApiBuilder.group(MapleApiV2, "sharePubl
 					// reason as `ogCard`: otherwise the cheap way to hammer this is to
 					// send ids that never reach a bucket.
 					yield* enforceChartRateLimit(payload.chartId)
+
+					// A Maple AI Alerts chart carries its points: there is nothing to read.
+					const carried = verifyAlertSeriesChartId(payload.chartId, hmacKey)
+					if (carried !== undefined) return alertSeriesChart(carried)
 
 					const claims = verifyAlertChartId(payload.chartId, hmacKey)
 					if (claims === undefined) return yield* notFound

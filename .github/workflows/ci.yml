@@ -788,7 +788,7 @@ jobs:
                     local-store-trace-index-retention self-managed-retention-sorting-key
                     infra-metrics-hourly logs-attribute-group-by span-detail-fields span-log-fidelity
                     trace-span-signals cookieless-visits trace-index-reads probe-delivery
-                    metric-catalog-unit metric-catalog-rollups
+                    metric-catalog-unit metric-catalog-rollups smart-alert-context
                     errors-spanless-readers
                     dependency-edges
                     local-store-dependency-edges

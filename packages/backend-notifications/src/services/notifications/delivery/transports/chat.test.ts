@@ -271,3 +271,32 @@ it("chat delivery failures", () => {
 		assert.instanceOf(failure.cause, ChatOutboundError)
 	}
 })
+
+it("posts a card the sender worded, and keeps it as worded once acknowledged", () => {
+	const authored = {
+		title: "\u{1F7E0} checkout: database 12x slower than usual",
+		summary: "Database p90 latency is **1,031ms**.",
+		fields: [{ label: "Slowest queries", value: "• `SELECT orders`", wide: true }],
+		links: [{ label: "Slowest traces", url: "https://web.localhost/traces" }],
+		imageUrl: "https://charts.localhost/card.png",
+		atMs: 1_700_000_060_000,
+	}
+	const card = cardOf(
+		buildChatAlertBlocks(
+			inputFor({ context: { ...context, card: authored, incidentAcknowledgedBy: "Ada" } }),
+		),
+	)
+	assert.deepInclude(card, {
+		title: authored.title,
+		summary: authored.summary,
+		fields: authored.fields,
+		imageUrl: authored.imageUrl,
+		sentAtMs: authored.atMs,
+	})
+	assert.deepStrictEqual(card.links, [
+		{ label: "Open in Maple", url: LINK, primary: true },
+		{ label: "Slowest traces", url: "https://web.localhost/traces", primary: false },
+	])
+	assert.deepStrictEqual(card.acknowledge, { incidentId: "inc_1", acknowledgedBy: "Ada" })
+	assert.notInclude(Arr.join(card.footer, " "), "inc_1")
+})
