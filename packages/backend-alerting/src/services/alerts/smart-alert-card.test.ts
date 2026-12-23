@@ -3,7 +3,7 @@ import { OrgId } from "@maple/domain/http"
 import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import { verifyAlertSeriesChartId } from "@maple/backend-platform/signed-ids"
 import { formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Schema, String as Str } from "effect"
 import {
 	NO_SMART_ALERT_CONTEXT,
 	buildSmartAlertCard,
@@ -130,10 +130,7 @@ it("a failing route is named, with the routes and errors behind it", () => {
 		input(FAILING, { kind: "update", severity: "critical" }),
 		context({
 			contributors: [contributor("POST /orders", 1)],
-			errors: [
-				{ label: "TimeoutError", count: 30 },
-				{ label: "Failed query: select 1 where email = 'ada@example.com'", count: 4 },
-			],
+			errors: [{ type: "TimeoutError", count: 30 }],
 		}),
 		OPTIONS,
 	)
@@ -146,7 +143,9 @@ it("a failing route is named, with the routes and errors behind it", () => {
 	assert.strictEqual(chart?.unit, "percent")
 	assert.strictEqual(chart?.values.at(-1), 4.2)
 	assert.strictEqual(chart?.usual, 0.1)
-	assert.include(card.links[0]?.url ?? "", "hasError=true")
+	assert.include(decodeURIComponent(card.links[0]?.url ?? ""), 'httpStatusCodes=["500"')
+	const spans = buildSmartAlertCard(input({ ...FAILING, signal: "errors" }), context(), OPTIONS)
+	assert.include(spans.links[0]?.url ?? "", "hasError=true")
 })
 
 it("never shows a route hash it could not resolve", () => {
@@ -179,6 +178,18 @@ it("keeps values in a statement out of the chat", () => {
 		assert.match(safeQueryLabel(name), /^(?:GET|CALL)$/u)
 	}
 	assert.strictEqual(safeQueryLabel("SELECT 'mail from ada' AS x FROM users"), "SELECT users")
+	assert.strictEqual(safeQueryLabel("SELECT $$from ada$$"), "SELECT")
+	assert.strictEqual(safeQueryLabel('SELECT * FROM "users" /* from ada */'), "SELECT users")
+	const copy = buildSmartAlertCard(
+		input(SLOW),
+		context({
+			contributors: [contributor("COPY users TO '/private/ada.csv'"), contributor("GET /find?q=ada")],
+		}),
+		OPTIONS,
+	)
+	assert.notInclude(JSON.stringify(copy.fields), "ada")
+	assert.include(fieldOf(copy, "Slowest routes") ?? "", "`COPY users`")
+	assert.include(fieldOf(copy, "Slowest routes") ?? "", "`GET /find`")
 	// A cron job's lone database call counts as an operation, so its name is the statement.
 	const cron = buildSmartAlertCard(
 		input(SLOW),
@@ -193,6 +204,12 @@ it("keeps values in a statement out of the chat", () => {
 	}
 	assert.strictEqual(safeQueryLabel("SELECT orders"), "SELECT orders")
 	assert.strictEqual(safeQueryLabel("findUnique User"), "findUnique User")
+})
+
+it("gives a service name too long for a title in full", () => {
+	const service = Str.repeat(120)("s")
+	const card = buildSmartAlertCard(input(DATABASE, { service }), context(), OPTIONS)
+	assert.strictEqual(fieldOf(card, "Service"), `\`${service}\``)
 })
 
 describe("reading the context", () => {
@@ -221,6 +238,32 @@ describe("reading the context", () => {
 			),
 			(loaded) => loaded.deploy?.commitSha ?? null,
 		)
+
+	it.effect("names errors by exception type, and leaves out one known only by its message", () =>
+		Effect.gen(function* () {
+			const row = {
+				fingerprintHash: "1",
+				serviceName: "checkout",
+				exceptionMessage: "ada",
+				topFrame: "",
+				count: 3,
+				affectedServicesCount: 1,
+				firstSeen: time(1),
+				lastSeen: time(0),
+			}
+			const loaded = yield* loadSmartAlertContext(
+				makeWarehouseStubByContext({
+					smartAlertErrors: [
+						{ ...row, exceptionType: "TimeoutError", errorLabel: "TimeoutError" },
+						{ ...row, exceptionType: "", errorLabel: "/private/ada.csv" },
+					],
+				}),
+				ORG,
+				input(FAILING),
+			)
+			assert.deepStrictEqual(loaded.errors, [{ type: "TimeoutError", count: 3 }])
+		}),
+	)
 
 	it.effect("names a deploy only when it replaced another version shortly before", () =>
 		Effect.gen(function* () {

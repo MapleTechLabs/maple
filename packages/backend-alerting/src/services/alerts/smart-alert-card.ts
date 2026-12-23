@@ -80,7 +80,7 @@ interface Contributor {
 	readonly usualCalls: number
 }
 interface ErrorSample {
-	readonly label: string
+	readonly type: string
 	readonly count: number
 }
 interface Deploy {
@@ -112,6 +112,10 @@ const subjectOf = (evidence: SmartAlertsEvidence): Subject =>
 			? "database"
 			: "latency"
 
+/** A 5xx signal counts answers by status code, the others count spans marked as errors. */
+const countsHttpFailures = (evidence: SmartAlertsEvidence | null): boolean =>
+	evidence !== null && /5xx/iu.test(evidence.signal ?? evidence.metric)
+
 /** `route #123` and `operation #123` name a target by the hash of its name; anything else is a name. */
 const hashedTarget = (target: string): CH.SmartAlertTarget | null => {
 	const match = /^(route|operation) #(\d+)$/u.exec(target)
@@ -142,29 +146,26 @@ const code = (text: string, max = 60): string =>
 
 /** One word of a query label: an operation, table or method, never a value. */
 const IDENTIFIER = /^[a-z_][\w.-]*$/iu
+/** String literals and comments, both of which can hold a customer's values. A quoted name is kept. */
+const LITERALS = /("[\w.]*")|'[^']*'?|"[^"]*"?|\$\w*\$.*?(?:\$\w*\$|$)|--[^\n]*|\/\*.*?(?:\*\/|$)/gsu
 
 /**
  * A query's operation and table, and nothing else. A label falls back to the span name, which some
  * drivers set to the whole statement, and a statement can hold a customer's values.
  */
-export const safeQueryLabel = (label: string): string => {
-	const bare = Str.replace(/'[^']*'?/gu, " ")(label)
+export const safeQueryLabel = (label: string, unnamed = "query"): string => {
+	const bare = Str.replace(LITERALS, " $1 ")(label)
 	const verb = /^[\s(]*([a-z_][\w.-]*)/iu.exec(bare)?.[1]
-	if (verb === undefined) return "query"
+	if (verb === undefined) return unnamed
 	const table = /\b(?:from|into|update|join|table)\s+["`[]?([a-z_][\w.]*)/iu.exec(bare)?.[1]
 	if (table !== undefined) return `${Str.toUpperCase(verb)} ${table}`
 	const second = Str.split(/\s+/u)(Str.trim(bare))[1]
 	return second !== undefined && IDENTIFIER.test(second) ? `${verb} ${second}` : verb
 }
 
-/** A route or operation by name. A database call can be an operation too, named by its statement. */
+/** A route as it is, without a query string. Any other operation can be a query named by its statement. */
 const safeOperationName = (name: string): string =>
-	/^[\s(]*(?:select|insert|update|delete|with|merge|replace|call|exec|execute)\s+[^/]/iu.test(name)
-		? safeQueryLabel(name)
-		: name
-
-/** An exception type such as `TimeoutError`. A label can also be the error's own text, which stays out. */
-const isErrorType = (label: string): boolean => /^@?[\w./:$-]+$/u.test(label)
+	/^(?:[A-Z]+ )?\/[^\s?#]*/u.exec(name)?.[0] ?? safeQueryLabel(name, "operation")
 
 const share = (part: number, whole: number): number => (whole === 0 ? 0 : Num.divideUnsafe(part, whole))
 
@@ -313,13 +314,13 @@ const contributorField = (subject: Subject, context: SmartAlertContext): Readonl
 
 /** By type alone: an error's message can quote the statement or the values that failed. */
 const errorField = (context: SmartAlertContext): ReadonlyArray<Field> => {
-	const errors = Arr.filter(context.errors, (row) => isErrorType(row.label))
+	const { errors } = context
 	return errors.length === 0
 		? []
 		: [
 				{
 					label: "Top errors",
-					value: list(Arr.map(errors, (row) => `**${count(row.count)}x** ${code(row.label, 100)}`)),
+					value: list(Arr.map(errors, (row) => `**${count(row.count)}x** ${code(row.type, 100)}`)),
 					wide: true,
 				},
 			]
@@ -353,7 +354,12 @@ const linksOf = (input: SmartAlertCardInput, appBaseUrl: string): AlertCard["lin
 	const traces = new URLSearchParams({
 		...range,
 		rootOnly: "false",
-		...(subject === "errors" ? { hasError: "true" } : undefined),
+		// A 5xx answer counts by its status code: not every service marks its span as an error too.
+		...(subject !== "errors"
+			? undefined
+			: countsHttpFailures(input.evidence)
+				? { httpStatusCodes: `["500","501","502","503","504"]` }
+				: { hasError: "true" }),
 		...(subject === "database" || subject === "latency"
 			? { sortBy: "durationMs", sortDir: "desc" }
 			: undefined),
@@ -384,6 +390,10 @@ export const buildSmartAlertCard = (
 		summary: summaryOf(input, context),
 		fields: [
 			{ label: "Severity", value: formatSeverityLabel(input.severity) },
+			// Slack cuts a title at 150 characters, so a long name is given whole here.
+			...(input.service.length > 100
+				? [{ label: "Service", value: code(input.service, 250), wide: true }]
+				: []),
 			...requestFields(input, context),
 			...(subject === null ? [] : contributorField(subject, context)),
 			...errorField(context),
@@ -483,7 +493,7 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 	const target = targetOf(evidence)
 	const opts = {
 		subject: subject === "database" ? "database" : "requests",
-		failures: /5xx/iu.test(evidence.signal ?? evidence.metric) ? "http" : "span",
+		failures: countsHttpFailures(evidence) ? "http" : "span",
 		...(target === null ? undefined : { target }),
 	} as const
 	const window = {
@@ -538,7 +548,7 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 					.compiledQuery(
 						tenant,
 						CH.compile(
-							CH.errorsByTypeQuery({
+							CH.errorIssuesQuery({
 								services: [service],
 								deploymentEnvs: ["production"],
 								limit: MAX_CONTRIBUTORS,
@@ -549,10 +559,12 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 					)
 					.pipe(
 						Effect.map(
-							Arr.map((row): ErrorSample => ({
-								label: row.errorLabel,
-								count: Number(row.count),
-							})),
+							// Without an exception type an error is known only by its message, which stays out.
+							Arr.flatMap((row): ReadonlyArray<ErrorSample> =>
+								row.exceptionType === ""
+									? []
+									: [{ type: row.exceptionType, count: Number(row.count) }],
+							),
 						),
 					)
 	const deploy = warehouse

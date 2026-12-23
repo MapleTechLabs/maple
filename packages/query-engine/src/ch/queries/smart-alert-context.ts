@@ -10,7 +10,7 @@ import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { from, param, sql, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { DB_QUERY_LABEL_SQL, DB_SYSTEM_RAW_ATTR_SQL } from "@maple/domain/tinybird/db-query-shape-sql"
+import { DB_QUERY_PUBLIC_LABEL_SQL, DB_SYSTEM_RAW_ATTR_SQL } from "@maple/domain/tinybird/db-query-shape-sql"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import type { TraceEnvironmentSource } from "../../capabilities"
 import { CHNumber } from "../schema"
@@ -38,8 +38,9 @@ export interface SmartAlertContextOpts {
 
 /** The only environment the detector scores. */
 const ENVIRONMENT = "production"
-/** How long a span may have run before it ended inside the window. */
-const LONGEST_SPAN_SECONDS = 600
+/** The longest span the detector counts, and so how far before the window one may have started. */
+const LONGEST_SPAN_SECONDS = 3600
+const LONGEST_SPAN_NS = 3_600_000_000_000
 
 const finishedAt = ($: Span) =>
 	sql(T.dateTime)`toDateTime(${$.Timestamp} + toIntervalNanosecond(${$.Duration}))`
@@ -73,6 +74,7 @@ const scoped = ($: Span, environment: TraceEnvironmentSource) => [
 		sql(T.dateTime)`${utcSecondsParam("startTime")} - toIntervalSecond(${CH.lit(LONGEST_SPAN_SECONDS)})`,
 	),
 	$.Timestamp.lt(utcSecondsParam("endTime")),
+	$.Duration.lte(LONGEST_SPAN_NS),
 	finishedAt($).gte(utcSecondsParam("startTime")),
 	finishedAt($).lt(utcSecondsParam("endTime")),
 	(environment === "column" ? $.DeploymentEnv : deploymentEnvExpr($.ResourceAttributes)).eq(ENVIRONMENT),
@@ -81,9 +83,20 @@ const scoped = ($: Span, environment: TraceEnvironmentSource) => [
 const p90Ms = ($: Span, condition: CH.Condition) =>
 	sql(T.float64)`ifNotFinite(quantileExactInclusiveIf(0.9)(${$.Duration}, ${condition}), 0) / 1000000`
 
+/** What the detector counts routes and 5xx answers over: requests nothing traced called. */
+const isHttpEntry = ($: Span) => $.SpanKind.eq("Server").and($.ParentSpanId.eq(""))
+
+/** The spans the detector's number is about, before narrowing to its target. */
+const population = ($: Span, opts: SmartAlertContextOpts) =>
+	opts.subject === "database"
+		? isDatabaseCall($)
+		: opts.failures === "http" || opts.target?.kind === "route"
+			? isHttpEntry($)
+			: isRequest($)
+
 /** The spans the detector's number was measured over. */
 const measured = ($: Span, opts: SmartAlertContextOpts) => {
-	const subject = opts.subject === "database" ? isDatabaseCall($) : isRequest($)
+	const subject = population($, opts)
 	return opts.target === undefined ? subject : subject.and(isTarget(opts.target))
 }
 
@@ -157,7 +170,7 @@ export function smartAlertContributorsQuery(opts: SmartAlertContributorsOpts) {
 			return {
 				name:
 					opts.subject === "database"
-						? CH.rawExpr(DB_QUERY_LABEL_SQL, T.string)
+						? CH.rawExpr(DB_QUERY_PUBLIC_LABEL_SQL, T.string)
 						: displaySpanName($),
 				blamed:
 					opts.target === undefined
@@ -171,10 +184,7 @@ export function smartAlertContributorsQuery(opts: SmartAlertContributorsOpts) {
 				usualCalls: CH.countIf(usual),
 			}
 		})
-		.where(($) => [
-			...scoped($, opts.environment),
-			opts.subject === "database" ? isDatabaseCall($) : isRequest($),
-		])
+		.where(($) => [...scoped($, opts.environment), population($, opts)])
 		.groupBy("name")
 		.having(($) => [(opts.rankBy === "slow" ? slowCalls($) : failures($)).gt(0)])
 		.orderBy(

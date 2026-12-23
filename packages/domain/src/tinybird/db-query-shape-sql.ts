@@ -184,15 +184,24 @@ const DERIVED_OPERATION_SUMMARY_SQL = `if(SpanAttributes['db.operation.name'] !=
  *   5. db.operation.name / db.operation
  *   6. SpanName                   — silent last resort (non-conformant naming)
  */
-export const DB_QUERY_LABEL_SQL = `coalesce(
+const queryLabelSql = (statement: string): string => `coalesce(
   nullIf(SpanAttributes['db.query.summary'], ''),
   nullIf(${DERIVED_OPERATION_SUMMARY_SQL}, ''),
-  nullIf(${derivedStatementSummarySql(DB_STATEMENT_SQL)}, ''),
+  nullIf(${derivedStatementSummarySql(statement)}, ''),
   nullIf(SpanAttributes['query.context'], ''),
   nullIf(SpanAttributes['db.operation.name'], ''),
   nullIf(SpanAttributes['db.operation'], ''),
   SpanName
 )`
+export const DB_QUERY_LABEL_SQL = queryLabelSql(DB_STATEMENT_SQL)
+
+/**
+ * The label for text that leaves Maple: string literals and comments go before the table is looked
+ * for, since `'from ada'` would name a table `ada`. A quoted plain identifier stays.
+ */
+export const DB_QUERY_PUBLIC_LABEL_SQL = queryLabelSql(
+	String.raw`replaceRegexpAll(${DB_STATEMENT_SQL}, '(?s)("[\\w.]*")|\'[^\']*\'|"[^"]*"|\\$\\w*\\$.*?\\$\\w*\\$|--[^\\n]*|/\\*.*?\\*/', ' \\1 ')`,
+)
 
 /**
  * The grouping key (a string), by precedence:

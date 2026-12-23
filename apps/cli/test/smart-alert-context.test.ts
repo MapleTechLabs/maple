@@ -33,6 +33,7 @@ interface Seed {
 	readonly attributes: Readonly<Record<string, string>>
 	readonly status?: "Error"
 	readonly environment?: string
+	readonly parent?: string
 }
 
 describeWithChdb("smart alert context", () => {
@@ -72,10 +73,17 @@ describeWithChdb("smart alert context", () => {
 				...Arr.makeBy(4, (i) => query("rules", "SELECT", 20, start + i * 1000)),
 				...Arr.makeBy(5, (i) => request("/chat", slow ? 1200 : 80, start + i * 1000)),
 				request("/health", 1, start, slow ? "503" : "200"),
+				// Called by another traced service: a request, but not one the detector counts by route.
+				{ ...request("/internal", 1, start, "503"), parent: "caller" },
 			]
 		}),
 		// The one slowest call, of a query that is not the cause.
 		query("exports", "COPY", 5_000, alert + 1000),
+		// Names no table: the only one it mentions is inside a value.
+		{
+			...query("", "", 950, alert + 1000),
+			attributes: { "db.system.name": "mysql", "db.statement": "SELECT $$from ada$$, \\'from bob\\'" },
+		},
 		// Ended in the alert's minute, though it started in the one before.
 		query("late", "SELECT", 20_000, alert - 10_000),
 		{ ...query("staging", "SELECT", 9_000, alert + 1000), environment: "staging" },
@@ -98,7 +106,7 @@ describeWithChdb("smart alert context", () => {
 				Arr.map(
 					seeds,
 					(seed, index) =>
-						`('${LOCAL_ORG_ID}', '${at(seed.startMs)}', 't${index}', 's${index}', 'p', '${seed.name}', '${seed.kind}', '${SERVICE}', ${seed.durationMs * 1_000_000}, '${seed.status ?? "Unset"}', ${map(seed.attributes)}, ${map({ "deployment.environment": seed.environment ?? "production" })})`,
+						`('${LOCAL_ORG_ID}', '${at(seed.startMs)}', 't${index}', 's${index}', '${seed.parent ?? (seed.kind === "Server" ? "" : "p")}', '${seed.name}', '${seed.kind}', '${SERVICE}', ${seed.durationMs * 1_000_000}, '${seed.status ?? "Unset"}', ${map(seed.attributes)}, ${map({ "deployment.environment": seed.environment ?? "production" })})`,
 				),
 				", ",
 			)}`,
@@ -113,11 +121,11 @@ describeWithChdb("smart alert context", () => {
 		for (const environment of ["column", "attribute"] as const) {
 			const series = seriesOf({ subject: "database", failures: "span", environment })
 			expect(series).toHaveLength(30)
-			expect(series[0]).toMatchObject({ calls: 12, p90Ms: 40, requests: 6, requestP90Ms: 80 })
+			expect(series[0]).toMatchObject({ calls: 12, p90Ms: 40, requests: 7, requestP90Ms: 80 })
 			const last = series.at(-1)
 			expect(last?.minute.epochMilliseconds).toBe(alert)
-			// 8 + 4 + COPY + the call that only ended here; staging is not counted.
-			expect(last).toMatchObject({ calls: 14, requests: 6, requestP90Ms: 1200 })
+			// 8 + 4 + COPY + the unnamed one + the call that only ended here; staging is not counted.
+			expect(last).toMatchObject({ calls: 15, requests: 7, requestP90Ms: 1200 })
 			expect(last?.p90Ms).toBeGreaterThan(900)
 		}
 	})
@@ -128,11 +136,13 @@ describeWithChdb("smart alert context", () => {
 			failures: "span",
 			environment: "column",
 			rankBy: "slow",
+			limit: 4,
 		})
 		expect(Arr.map(contributors, (row) => row.name)).toEqual([
 			"SELECT messages",
 			"SELECT late",
 			"COPY exports",
+			"SELECT",
 		])
 		expect(contributors[0]).toMatchObject({ calls: 8, slowCalls: 8, p90Ms: 900, usualP90Ms: 40 })
 	})
@@ -148,6 +158,6 @@ describeWithChdb("smart alert context", () => {
 		expect(contributors).toHaveLength(1)
 		expect(contributors[0]).toMatchObject({ name: "GET /health", blamed: 1, calls: 1, failures: 1 })
 		const series = seriesOf(opts)
-		expect(series.at(-1)).toMatchObject({ calls: 1, failures: 1, requests: 6, requestFailures: 1 })
+		expect(series.at(-1)).toMatchObject({ calls: 1, failures: 1, requests: 7, requestFailures: 2 })
 	})
 })
