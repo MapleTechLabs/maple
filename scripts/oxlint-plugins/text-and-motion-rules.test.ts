@@ -169,17 +169,14 @@ describe("motion", () => {
 		).toEqual([])
 	})
 
-	test("an entrance or exit needs a reduced-motion variant", () => {
+	test("an entrance needs a reduced-motion variant", () => {
 		expect(
-			lint([
-				`h.div.class("animate-in fade-in duration-150")`,
-				`h.div.class("data-closed:animate-out fade-out")`,
-			]),
+			lint([`h.div.class("animate-enter duration-150")`, `h.div.class("data-open:animate-enter")`]),
 		).toEqual(["reduced-motion", "reduced-motion"])
 		expect(
 			lint([
-				`h.div.class("animate-in fade-in duration-150 motion-reduce:animate-none")`,
-				`h.div.class("motion-safe:animate-in fade-in")`,
+				`h.div.class("animate-enter duration-150 motion-reduce:animate-none")`,
+				`h.div.class("motion-safe:animate-enter")`,
 			]),
 		).toEqual([])
 	})

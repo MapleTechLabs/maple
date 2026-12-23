@@ -878,7 +878,7 @@
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 	--ease-move: cubic-bezier(0.77, 0, 0.175, 1);
 	--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-	--animate-enter: enter 150ms var(--tw-ease, ease);
+	--animate-enter: enter var(--tw-duration, 150ms) var(--tw-ease, ease);
 	--animate-skeleton: skeleton 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 	--color-warning-foreground: var(--warning-foreground);
 	--color-warning: var(--warning);
