@@ -378,8 +378,6 @@ const failed = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: number) 
 		],
 	)
 
-const PARTIAL_VISIBLE_MAX = 5
-
 const partialList = <M>(
 	h: Html.H<M>,
 	label: string,
@@ -388,12 +386,10 @@ const partialList = <M>(
 	tone: string,
 ): View.Content<M> | null => {
 	if (items.length === 0) return null
-	const visible = items.slice(0, PARTIAL_VISIBLE_MAX)
-	const hidden = Num.subtract(items.length, visible.length)
 	return VStack(h, { gap: "2", shrink: true }).children(
 		Eyebrow(h, {}, [label]),
 		VStack(h, { gap: "1.5", as: "ul" }).children(
-			Arr.map(visible, (item) =>
+			Arr.map(items, (item) =>
 				HStack(h, { as: "li", align: "stretch", gap: "2", className: cn("text-sm leading-6", tone) })
 					.key(item)
 					.children(
@@ -405,9 +401,6 @@ const partialList = <M>(
 					),
 			),
 		),
-		hidden > 0
-			? [Typography(h, { size: "xs", tone: "muted" }).children(`+${hidden} more in the report`)]
-			: [],
 	)
 }
 
