@@ -88,6 +88,8 @@ Mention the reviewer in a comment on the pull request. It reacts with 👀 and r
 | `@maple fix`        | Commits the fix it proposes to the pull request's branch. Needs write access to the repository. It never pushes to a fork or to the default branch. |
 | `@maple <question>` | Answers in the thread. Replying on a finding's thread asks about that finding.                                                                      |
 
+Comments past 100 a UTC day across the organization get no reply until the next day.
+
 To dismiss a finding, resolve its thread or reply "won't fix". The reviewer does not raise a dismissed finding again on later pushes.
 
 ## Which pull requests are reviewed
