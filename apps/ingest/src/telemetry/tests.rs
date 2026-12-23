@@ -57,7 +57,9 @@ fn within_estimate(
         "{written} bytes of rows against an estimate of {}",
         rows.row_bytes()
     );
-    assert_eq!(stats.rows as u64, rows.rows, "the estimate counts the rows");
+    // Sampled spans are planned out; a metric point with no JSON number is planned, then dropped.
+    let planned = [stats.rows, stats.rows + stats.dropped];
+    assert!(planned.contains(&(rows.rows as usize)), "the estimate counts the rows");
     Ok((frames, stats))
 }
 
@@ -4157,6 +4159,23 @@ fn a_summary_is_stored_whole_however_its_rows_fall_into_pieces() {
     for datasource in ["metrics_sum", "metrics_gauge"] {
         assert_eq!(joined(&split, datasource), joined(&whole, datasource), "{datasource}");
     }
+}
+
+#[test]
+fn a_number_json_cannot_carry_is_dropped_not_stored_as_zero() {
+    // What a Prometheus client reports for a quantile before its first observation.
+    let request = summary_request(vec![summary_point(0, 0.0, &[(0.5, f64::NAN), (0.9, 0.25)])]);
+    let (frames, stats) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    let gauges = rows_of(&frames, "metrics_gauge");
+    assert_eq!(gauges.len(), 1);
+    assert_eq!(gauges[0]["value"], 0.25);
+    assert_eq!(rows_of(&frames, "metrics_sum").len(), 2);
+    assert_eq!((stats.rows, stats.dropped), (3, 1));
+
+    let request = summary_request(vec![summary_point(1, f64::INFINITY, &[])]);
+    let (frames, stats) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    assert_eq!(rows_of(&frames, "metrics_sum").len(), 1);
+    assert_eq!((stats.rows, stats.dropped), (1, 1));
 }
 
 #[test]

@@ -586,11 +586,15 @@ fn encode_exemplars(exemplars: &[Exemplar]) -> EncodedExemplars {
     }
 }
 
+/// Stores a metric row, unless its value or sum is a number JSON writes as `null`.
 fn push_json(
     by_datasource: &mut BTreeMap<String, Vec<Vec<u8>>>,
     datasource: &str,
     value: Value,
 ) -> Result<(), String> {
+    if ["value", "sum"].iter().any(|key| value.get(key).is_some_and(Value::is_null)) {
+        return Ok(());
+    }
     by_datasource
         .entry(datasource.to_owned())
         .or_default()
