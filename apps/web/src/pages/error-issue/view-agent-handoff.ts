@@ -144,7 +144,7 @@ const investigationLane = (
 					: "Reads traces, logs and deploys, and writes up a diagnosis.",
 				actions: [
 					aiCardGate === undefined
-						? Button(h, { size: "sm", variant: "outline", isDisabled: isStarting }, [
+						? Button(h, { size: "sm", variant: "outline", isDisabled: isStarting || isUnread }, [
 								Icon(h, "PulseIcon"),
 								isStarting ? "Starting…" : "Start investigation",
 							]).on("click", IssueMessage.ClickedInvestigate())

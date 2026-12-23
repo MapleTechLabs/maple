@@ -168,7 +168,10 @@ it("says an earlier investigation may exist when the list failed to load", async
 	])
 	expect(none).toContain("writes up a diagnosis")
 	expect(failed).toContain("check for an earlier investigation")
-	expect(failed).toContain("Start investigation")
+	// The note asks for a reload first, so the button cannot start a second one meanwhile.
+	const startButton = /<button[^>]*>(?:(?!<\/button>).)*Start investigation/s
+	expect(startButton.exec(none)?.[0]).not.toMatch(/^<button[^>]*\sdisabled(?!:)/)
+	expect(startButton.exec(failed)?.[0]).toMatch(/^<button[^>]*\sdisabled(?!:)/)
 })
 
 it("another issue opens over the window this page shows, on its own first tab", () => {
