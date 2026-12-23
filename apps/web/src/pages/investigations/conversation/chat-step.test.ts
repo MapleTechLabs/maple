@@ -329,6 +329,24 @@ test("chat conversation", () => {
 		)
 		expect.soft(applied.model.resolvedApprovals).toEqual({ c4: "applied" })
 		expect.soft(applied.toast).toEqual({ type: "success", title: "Change applied" })
+		// a refusal says why, and one a colleague caused shows what they decided
+		const failed = {
+			toolCallId: "c4",
+			tool: "update_alert_rule",
+			decision: "approve" as const,
+			reason: "This change has already been decided.",
+		}
+		const outdated = step(deciding.model, Message.FailedDecideApproval({ ...failed, isOutdated: true }))
+		expect.soft(outdated.toast?.description).toBe("This change has already been decided.")
+		expect.soft(names(outdated.commands)).toEqual(["chat/LoadHistory"])
+		// a send still without an answer keeps its bubble and its reply: nothing is read under it
+		const sending = step(deciding.model, Message.ClickedSuggestion({ text: "Hi" })).model
+		const during = step(sending, Message.FailedDecideApproval({ ...failed, isOutdated: true }))
+		expect.soft(during.commands).toEqual([])
+		expect.soft(during.model.generation).toBe(sending.generation)
+		const refused = step(deciding.model, Message.FailedDecideApproval({ ...failed, isOutdated: false }))
+		expect.soft(refused.commands).toEqual([])
+		expect.soft(refused.model.decidingApprovals).toEqual([])
 	}
 })
 

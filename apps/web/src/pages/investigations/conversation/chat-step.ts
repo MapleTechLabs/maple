@@ -53,6 +53,9 @@ const reload = (model: ChatModel, toast?: ChatToast): ChatStep => {
 	)
 }
 
+/** The id a sent message's bubble has until the server names it. */
+const localIdOf = (generation: number): string => `local-${generation}`
+
 /** What a user message says; the send's text is one text part. */
 const textOf = (message: UIMessage): string =>
 	Arr.join(
@@ -76,7 +79,7 @@ const send = (model: ChatModel, text: string): ChatStep => {
 	if (trimmed === "" || !model.historyReady || isLoading(model) || model.readOnly !== null)
 		return stepOf(model)
 	const generation = Num.increment(model.generation)
-	const localId = `local-${generation}`
+	const localId = localIdOf(generation)
 	return stepOf(
 		{
 			...model,
@@ -320,16 +323,24 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 						toast: { type: "success", title: "Change applied" },
 					})
 		}
-		case "FailedDecideApproval":
-			return stepOf(settleApproval(model, message.toolCallId), {
-				toast: {
-					type: "error",
-					title:
-						message.decision === "deny"
-							? "Couldn't deny this change"
-							: `Couldn't apply ${message.tool}`,
-				},
-			})
+		case "FailedDecideApproval": {
+			const toast: ChatToast = {
+				type: "error",
+				title:
+					message.decision === "deny"
+						? "Couldn't deny this change"
+						: `Couldn't apply ${message.tool}`,
+				description: message.reason,
+			}
+			const settled = settleApproval(model, message.toolCallId)
+			// The saved thread has the decision this card is still asking for. While a send has no answer
+			// yet, a reload would drop its bubble or its reply: the next click reads it instead.
+			const isSending = Arr.some(
+				model.messages,
+				(entry) => entry.id === localIdOf(model.sendGeneration),
+			)
+			return message.isOutdated && !isSending ? reload(settled, toast) : stepOf(settled, { toast })
+		}
 	}
 }
 

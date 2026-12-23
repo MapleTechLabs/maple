@@ -2,6 +2,7 @@
 import { Command } from "effect/ui"
 import { ChatApplyRequest } from "@maple/domain/http"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { awaitHighlighter, isHighlighterReady } from "@maple/views/lib/highlight"
 import { Array as Arr, Effect, Schedule, Schema, String as Str } from "effect"
 import { parseMarkdownTexts } from "../../../kit/markdown"
@@ -188,8 +189,15 @@ export class DecideChatApproval extends Command.Service<DecideChatApproval>()("c
 										isError: response.isError === true,
 										content: response.content,
 									}),
-								onFailure: () =>
-									ChatMessage.FailedDecideApproval({ toolCallId, tool, decision }),
+								onFailure: (error) =>
+									ChatMessage.FailedDecideApproval({
+										toolCallId,
+										tool,
+										decision,
+										reason: toLoadFailure(error).message,
+										isOutdated:
+											error._tag === "@maple/http/errors/ChatToolNotApplicableError",
+									}),
 							}),
 						),
 		),

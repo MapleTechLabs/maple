@@ -25,7 +25,11 @@ export type ChatCommand = Command.Command<ChatMessage, ChatServices>
 /** Commands with nothing to report (copy, download). */
 export type SilentCommand = Command.Command<Component.Noop, ChatServices>
 
-export type ChatToast = Readonly<{ type: "success" | "error"; title: string }>
+export type ChatToast = Readonly<{
+	type: "success" | "error"
+	title: string
+	description?: string | undefined
+}>
 
 export type ChatStep = Readonly<{
 	model: ChatModel

@@ -122,7 +122,14 @@ export const ChatMessage = UiSchema.TaggedEnum({
 		isError: Schema.Boolean,
 		content: Schema.String,
 	},
-	FailedDecideApproval: { toolCallId: Schema.String, tool: Schema.String, decision: Decision },
+	FailedDecideApproval: {
+		toolCallId: Schema.String,
+		tool: Schema.String,
+		decision: Decision,
+		reason: Schema.String,
+		/** The thread moved on: somebody else decided it, or a turn is running. */
+		isOutdated: Schema.Boolean,
+	},
 })
 export type ChatMessage = typeof ChatMessage.Type
 
