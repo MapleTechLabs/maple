@@ -74,10 +74,11 @@ MAPLE_API_KEY=maple_ak_… alchemy deploy
 Set `MAPLE_API_KEY` to a Maple API key (create one in the Maple dashboard, or with this provider). Requirements:
 
 - **Dashboards** need the `dashboards:write` scope.
-- **Alert rules & destinations** need `alerts:write` **and** an org-admin key.
+- **Alert rules & destinations** need `alerts:write` **and** an engineer's or admin's key.
 - **Uptime monitors** need `uptime_monitors:write`.
 - **Status pages** need `status_pages:write`.
-- **API keys & ingest keys** need `api_keys:write` / `ingest_keys:read` **and** an org-admin key.
+- **Ingest keys** need `ingest_keys:read` **and** an engineer's or admin's key.
+- **API keys** need `api_keys:write` **and** an org admin's key. An engineer's key can create restricted keys, and roll or revoke the ones they created.
 
 `MAPLE_API_URL` overrides the API base URL (defaults to `https://api.maple.dev`).
 `Maple.providers()` reads those variables and uses the runtime's global `fetch`.
