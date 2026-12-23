@@ -26,7 +26,7 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { anomalyTimeseriesFromV2 } from "../data/anomaly-incidents"
-import { AppRoute, hrefOf } from "../route/index"
+import { incidentIssueHref } from "./alert-links"
 import { RelativeTime } from "./RelativeTime"
 import { SeriesLegend } from "./SeriesLegend"
 
@@ -197,9 +197,7 @@ export const AnomalyFingerprintRow = <M>(
 				}),
 				fingerprint.errorIssueId !== null
 					? TextLink(h, {
-							href: hrefOf(
-								AppRoute.ErrorIssue({ issueId: fingerprint.errorIssueId, search: {} }),
-							),
+							href: incidentIssueHref(fingerprint.errorIssueId, incident),
 							tone: "muted",
 							isMono: true,
 							className: "block truncate text-xs hover:no-underline active:no-underline",

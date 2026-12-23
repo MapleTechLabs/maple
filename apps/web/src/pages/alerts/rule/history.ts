@@ -37,8 +37,7 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import { msIso } from "../../../kit/alert-time"
 import { docsUrl } from "../../../kit/docs"
-import { incidentHref } from "../../../kit/alert-links"
-import { AppRoute, hrefOf } from "../../../route"
+import { incidentHref, incidentIssueHref } from "../../../kit/alert-links"
 import { AlertStatusBadge } from "../../../kit/AlertMarks"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
@@ -122,7 +121,7 @@ const IncidentRow = (
 		TableCell(h).children(
 			incident.errorIssueId != null
 				? TextLink(h, {
-						href: hrefOf(AppRoute.ErrorIssue({ issueId: incident.errorIssueId, search: {} })),
+						href: incidentIssueHref(incident.errorIssueId, incident),
 						weight: "normal",
 						size: "xs",
 						className: cn("underline-offset-4", ROW_LINK_LIFT),

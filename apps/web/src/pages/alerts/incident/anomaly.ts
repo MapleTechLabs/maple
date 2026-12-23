@@ -20,6 +20,7 @@ import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { anomalyIncidentFromV2 } from "../../../data/anomaly-incidents"
 import { AppRoute, hrefOf } from "../../../route"
+import { incidentIssueHref } from "../../../kit/alert-links"
 import { AnomalyFingerprintRow, AnomalySignalChart, AnomalySummary } from "../../../kit/AnomalyEvidence"
 
 export type AnomalyEvidenceInputs<M> = Readonly<{
@@ -89,7 +90,7 @@ const Loaded = <M>(h: Html.H<M>, inputs: AnomalyEvidenceInputs<M>, wire: V2Anoma
 					{
 						size: "sm",
 						variant: "outline",
-						href: hrefOf(AppRoute.ErrorIssue({ issueId: anomaly.errorIssueId, search: {} })),
+						href: incidentIssueHref(anomaly.errorIssueId, anomaly),
 					},
 					["Open issue", Icon(h, "ArrowRightIcon")],
 				),

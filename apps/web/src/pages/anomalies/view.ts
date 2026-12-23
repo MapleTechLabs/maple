@@ -37,7 +37,7 @@ import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
-import { AppRoute, hrefOf } from "../../route"
+import { incidentIssueHref } from "../../kit/alert-links"
 import { AiCardAction } from "../../kit/AiCardGate"
 import { AnomalyFingerprintRow, AnomalySignalChart, AnomalySummary } from "../../kit/AnomalyEvidence"
 import { DetailTitle } from "../../kit/DetailHeader"
@@ -155,11 +155,10 @@ type IssueId = NonNullable<AnomalyIncidentDocument["errorIssueId"]>
 
 const CardActions = (h: H, issueId: IssueId, page: Loaded) =>
 	HStack(h, { gap: "1.5", className: "shrink-0" }).children(
-		LinkButton(
-			h,
-			{ size: "sm", variant: "outline", href: hrefOf(AppRoute.ErrorIssue({ issueId, search: {} })) },
-			["Open issue", Icon(h, "ArrowRightIcon")],
-		),
+		LinkButton(h, { size: "sm", variant: "outline", href: incidentIssueHref(issueId, page.incident) }, [
+			"Open issue",
+			Icon(h, "ArrowRightIcon"),
+		]),
 		Gated(h, page.grants, RESPOND, (isLocked) =>
 			IconButton(h, { label: "Link a different issue", isDisabled: isLocked || page.isBusy }, [
 				Icon(h, "LinkIcon"),
