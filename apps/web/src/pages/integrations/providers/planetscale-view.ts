@@ -98,7 +98,7 @@ const webhookLine = (webhooks: Webhooks): string => {
 		case "failing":
 			return `Registered on ${webhooks.registered_databases} of ${webhooks.databases} databases. The last attempt failed:`
 		case "needs_reauthorization":
-			return "Maple connects with read-only access, so it doesn't add webhooks. Metrics and deploy requests still arrive. Out-of-memory, storage, anomaly and branch events don't."
+			return "Webhooks add out-of-memory, storage, anomaly and branch events. They need write access, which Maple doesn't ask for. Metrics and deploy requests arrive without them."
 	}
 }
 
