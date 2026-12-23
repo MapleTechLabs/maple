@@ -21,7 +21,7 @@ import { AppRoute } from "../../../route/app-route"
 import { hrefOf } from "../../../route/routers"
 import { QuickStartMessage } from "./messages"
 import type { SetupEmail } from "./model"
-import { NoteRow, SetupEmailButton, SetupEmailText } from "./SetupEmail"
+import { NoteRow, SetupEmailButton, SetupEmailText, SetupLinkButton } from "./SetupEmail"
 import { STEP_BODY_CLASS } from "./Shell"
 import { PreviewHeadline, PreviewLabel, STEP_FOOTER_LAYOUT, StepLede } from "../../../kit/OnboardingParts"
 
@@ -157,6 +157,7 @@ export const TeamStep = (
 	orgName: string,
 	backTo: StepId,
 	setupEmail: SetupEmail | null,
+	setupLink: string,
 ) => {
 	const isBusy = team.pending !== null
 	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
@@ -173,6 +174,7 @@ export const TeamStep = (
 						"Nothing is connected yet. We can email you the setup link and the prompt for your coding agent.",
 					),
 					SetupEmailButton(h, setupEmail, "team_step"),
+					SetupLinkButton(h, setupLink),
 				),
 			),
 		// Wrapped, so the column's side padding lands outside the list's border, not inside it.

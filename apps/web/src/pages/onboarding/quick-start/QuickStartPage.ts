@@ -660,6 +660,7 @@ export const QuickStartPage = QuickStartDef.make({
 				state.connectDeferred === true ? "connect" : "live",
 				// Someone who put the connect step off lands here: the setup can follow them by email.
 				state.connectDeferred === true ? setupEmail : null,
+				setupLinkOf(),
 			),
 			teamPreview: TeamPreview(h),
 			drawer: ConnectDrawerFrame(h, {
