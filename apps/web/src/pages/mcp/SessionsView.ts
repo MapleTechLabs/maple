@@ -7,7 +7,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Icon } from "@maple/views/kit/Icon"
-import { Pressable } from "@maple/views/kit/Pressable"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { ROW_LINK_LIFT, RowLink } from "@maple/views/kit/Table"
@@ -301,10 +301,10 @@ export const SessionsBody = <M>(h: Html.H<M>, data: SessionsData, options: Sessi
 	)
 }
 
-export type SessionBodyOptions<M> = Readonly<{
-	onOpenTrace: (traceId: string) => M
-	onOpenAgentSession: (sessionId: string) => M
-	onOpenTool: (tool: string) => M
+export type SessionBodyOptions = Readonly<{
+	traceHref: (traceId: string) => string
+	agentSessionHref: (sessionId: string) => string
+	toolHref: (tool: string) => string
 	timeZone: string
 }>
 
@@ -314,9 +314,9 @@ const offsetLabel = (ms: number): string => (ms <= 0 ? "start" : `+${formatLaten
 const RequestRow = <M>(
 	h: Html.H<M>,
 	row: McpSessionRequestItem,
-	context: Readonly<{ startMs: number; max: number; options: SessionBodyOptions<M> }>,
+	context: Readonly<{ startMs: number; max: number; options: SessionBodyOptions }>,
 ) =>
-	ToolTableRow(h, { onClick: context.options.onOpenTrace(row.traceId) })
+	ToolTableRow(h, { href: context.options.traceHref(row.traceId) })
 		.key(row.spanId)
 		.children(
 			NumberCell(
@@ -360,7 +360,7 @@ const RequestRow = <M>(
 			ArrowCell(h),
 		)
 
-const AgentSessionsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions<M>) => {
+const AgentSessionsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions) => {
 	const linked = linkedAgentSessions(data.requests)
 	return h.section
 		.attrs({ "aria-label": "Agent sessions", class: "min-w-0 px-(--page-gutter) pt-6" })
@@ -376,12 +376,13 @@ const AgentSessionsPanel = <M>(h: Html.H<M>, data: SessionData, options: Session
 						)
 				: HStack(h, { gap: "2", align: "stretch", wrap: true }).children(
 						Arr.map(linked, (entry) =>
-							Pressable(h, {
+							LaneLink(h, {
+								href: options.agentSessionHref(entry.sessionId),
+								isSelected: false,
 								className:
 									"inline-flex max-w-full items-center gap-2 rounded-md border border-border px-2.5 py-1.5 font-mono text-xs hover:bg-surface-sunken active:bg-surface-sunken",
 							})
 								.key(entry.sessionId)
-								.on("click", options.onOpenAgentSession(entry.sessionId))
 								.children(
 									Icon(h, "SquareSparkleIcon", {
 										size: 12,
@@ -410,7 +411,7 @@ const AgentSessionsPanel = <M>(h: Html.H<M>, data: SessionData, options: Session
 		)
 }
 
-const ToolRow = <M>(h: Html.H<M>, tool: SessionTool, max: number, options: SessionBodyOptions<M>) => {
+const ToolRow = <M>(h: Html.H<M>, tool: SessionTool, max: number, options: SessionBodyOptions) => {
 	const cells = [
 		h.span
 			.class(
@@ -432,12 +433,12 @@ const ToolRow = <M>(h: Html.H<M>, tool: SessionTool, max: number, options: Sessi
 	// A call naming no tool has no tool page to open.
 	return tool.tool === null
 		? ToolTableRow(h, {}).key("no-tool-name").children(cells, h.span.class("w-3.5 shrink-0"))
-		: ToolTableRow(h, { onClick: options.onOpenTool(tool.tool) })
+		: ToolTableRow(h, { href: options.toolHref(tool.tool) })
 				.key(tool.tool)
 				.children(cells, ArrowCell(h))
 }
 
-const ToolsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions<M>) => {
+const ToolsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions) => {
 	const tools = sessionToolsOf(data.requests)
 	const max = Num.ReducerMax.combineAll([...Arr.map(tools, (tool) => tool.calls), 1])
 	return h.section
@@ -461,7 +462,7 @@ const ToolsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOpti
 		)
 }
 
-const RequestsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions<M>) => {
+const RequestsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions) => {
 	const startMs = data.requests[0]?.timeMs ?? 0
 	const max = Num.ReducerMax.combineAll([...Arr.map(data.requests, (row) => row.durationNs), 1])
 	return h.section
@@ -540,7 +541,7 @@ const SessionStats = <M>(h: Html.H<M>, data: SessionData) => {
 }
 
 /** One session under its header. */
-export const SessionBody = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions<M>) =>
+export const SessionBody = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions) =>
 	VStack(h).children(
 		SessionStats(h, data),
 		AgentSessionsPanel(h, data, options),

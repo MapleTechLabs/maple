@@ -35,7 +35,6 @@ export type McpServersProps = typeof McpServersProps.Type
 
 export const McpServersMessage = UiSchema.TaggedEnum({
 	...TimeMessages,
-	ClickedOpenServer: { service: Schema.String },
 	ClickedInstrument: {},
 })
 export type McpServersMessage = typeof McpServersMessage.Type
@@ -109,13 +108,6 @@ export const McpServersPageNoDeps = McpServersDef.make({
 			reload: () => [RefreshMcp.make({})],
 			completeSpin: (version) => CompleteMcpServersReloadSpin.make({ version }),
 		}),
-		ClickedOpenServer: ($, { service }) =>
-			$.run(
-				Navigate.make({
-					url: hrefOfView({ _tag: "Server", service }, windowSearch($.props.search)),
-					isReplace: false,
-				}),
-			),
 		ClickedInstrument: ($) => $.run(OpenMcpConventions.make({})),
 		Ignored: ($) => $.model,
 	},
@@ -170,8 +162,11 @@ export const McpServersPageNoDeps = McpServersDef.make({
 										queries.themeColors,
 										(theme) =>
 											ListBody(h, data.servers, {
-												onOpenServer: (service) =>
-													McpServersMessage.ClickedOpenServer({ service }),
+												serverHref: (service) =>
+													hrefOfView(
+														{ _tag: "Server", service },
+														windowSearch(search),
+													),
 												onInstrument,
 												nowMs: window?.nowMs ?? 0,
 												timeZone: context.timeZone,
