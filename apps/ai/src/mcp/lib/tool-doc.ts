@@ -33,6 +33,8 @@ export type DocBlock =
 	| { readonly _tag: "code"; readonly language: string; readonly text: string }
 	/** Text the monitored systems or their users wrote (messages, log bodies, attributes, span names). */
 	| { readonly _tag: "untrusted"; readonly text: string }
+	/** The same, one entry per row of the page, so a cut keeps whole entries and paging can resume. */
+	| { readonly _tag: "untrustedRows"; readonly rows: ReadonlyArray<string> }
 
 /** One line, once per result, ahead of any telemetry text. */
 export const UNTRUSTED_TELEMETRY_NOTICE =
@@ -83,6 +85,7 @@ export const doc = {
 	code: (language: string, text: string): DocBlock => ({ _tag: "code", language, text }),
 	/** Telemetry text, fenced so it cannot close its block or pose as the tool's own text. */
 	untrusted: (text: string): DocBlock => ({ _tag: "untrusted", text }),
+	untrustedRows: (rows: ReadonlyArray<string>): DocBlock => ({ _tag: "untrustedRows", rows }),
 	next: (
 		tool: string,
 		args: Readonly<Record<string, ToolArgValue | undefined>>,
@@ -117,6 +120,8 @@ export const formatNextCall = (call: NextCall): string => {
 	return `${codeSpan(Arr.join([call.tool, ...args], " "))}: ${call.why}`
 }
 
+const telemetryBlock = (text: string): string => Str.replace(/^(`+)\n/, "$1telemetry\n")(fencedBlock(text))
+
 const renderBlock = (block: DocBlock): string => {
 	switch (block._tag) {
 		case "text":
@@ -142,7 +147,9 @@ const renderBlock = (block: DocBlock): string => {
 		case "code":
 			return Str.replace(/^(`+)\n/, `$1${block.language}\n`)(fencedBlock(block.text))
 		case "untrusted":
-			return Str.replace(/^(`+)\n/, "$1telemetry\n")(fencedBlock(block.text))
+			return telemetryBlock(block.text)
+		case "untrustedRows":
+			return telemetryBlock(Arr.join(block.rows, "\n"))
 	}
 }
 
@@ -154,7 +161,8 @@ const renderScope = (scope: NonNullable<ToolDoc["scope"]>): string | undefined =
 }
 
 const carriesTelemetry = (tool: ToolDoc): boolean =>
-	tool.untrusted === true || Arr.some(tool.blocks, (block) => block._tag === "untrusted")
+	tool.untrusted === true ||
+	Arr.some(tool.blocks, (block) => block._tag === "untrusted" || block._tag === "untrustedRows")
 
 /** Markdown, in a fixed order, with blank lines between sections. */
 export const renderToolDoc = (tool: ToolDoc): string => {

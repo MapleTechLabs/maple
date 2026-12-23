@@ -11,6 +11,12 @@ export function formatBucket(bucket: string): string {
 	})
 }
 
+/** Row times for log entries: the stored time of day, with the date once they span more than one UTC day. */
+export const logTimes = (timestamps: ReadonlyArray<string>): ReadonlyArray<string> => {
+	const dates = new Set(Arr.map(timestamps, Str.slice(0, 10)))
+	return dates.size > 1 ? timestamps : Arr.map(timestamps, (at) => Str.split(" ")(at)[1] ?? at)
+}
+
 /** Epoch ms of a bucket timestamp; a zone-less value is UTC, as the warehouse returns it. */
 const bucketMs = (bucket: string): number => {
 	const iso = Str.replace(" ", "T")(Str.trim(bucket))
