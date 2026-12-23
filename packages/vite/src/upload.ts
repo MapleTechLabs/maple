@@ -17,7 +17,7 @@ import {
 	Schema,
 	String as Str,
 } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { FetchHttpClient, Headers, HttpClient, HttpClientRequest } from "effect/http"
 
 /** One map the Maple API refused, or that never reached it (no `status`). */
 export class SourceMapUploadError extends Schema.TaggedError<SourceMapUploadError>()(
@@ -26,6 +26,7 @@ export class SourceMapUploadError extends Schema.TaggedError<SourceMapUploadErro
 		message: Schema.String,
 		minifiedPath: Schema.String,
 		status: Schema.optionalKey(Schema.Number),
+		retryAfterSeconds: Schema.optionalKey(Schema.Number),
 		cause: Schema.optionalKey(Schema.Defect()),
 	},
 ) {}
@@ -40,6 +41,14 @@ export interface UploadSummary {
 	readonly skipped: ReadonlyArray<{ readonly minifiedPath: string; readonly reason: string }>
 	readonly failed: ReadonlyArray<SourceMapUploadError>
 }
+
+/** `Retry-After` in seconds; its date form is left to the backoff. */
+const retryAfterOf = (headers: Headers.Headers): Option.Option<number> =>
+	Option.filter(Option.map(Headers.get(headers, "retry-after"), Number), (seconds) =>
+		Number.isFinite(seconds),
+	)
+
+const MAX_RETRY_AFTER_SECONDS = 60
 
 const retryable = (error: SourceMapUploadError) =>
 	error.status === undefined || error.status === 429 || error.status >= 500
@@ -73,11 +82,27 @@ const sendOne = (config: UploadConfig, map: PlannedMap) =>
 			message: `HTTP ${response.status}: ${detail}`,
 			minifiedPath: map.minifiedPath,
 			status: response.status,
+			...Option.match(retryAfterOf(response.headers), {
+				onNone: () => undefined,
+				onSome: (retryAfterSeconds) => ({ retryAfterSeconds }),
+			}),
 		})
 	}).pipe(
 		Effect.retry({
 			while: retryable,
-			schedule: Schedule.exponential(Duration.millis(500)),
+			schedule: Schedule.exponential(Duration.millis(500)).pipe(
+				Schedule.setInputType<SourceMapUploadError>(),
+				Schedule.modifyDelay(({ duration, input }) =>
+					Effect.succeed(
+						Duration.max(
+							duration,
+							Duration.seconds(
+								Num.ReducerMin.combine(input.retryAfterSeconds ?? 0, MAX_RETRY_AFTER_SECONDS),
+							),
+						),
+					),
+				),
+			),
 			times: 4,
 		}),
 	)

@@ -38,6 +38,7 @@ const startApi = () =>
 					body: Buffer.concat(chunks).toString("utf8"),
 				})
 				res.statusCode = statuses.shift() ?? 201
+				if (res.statusCode === 429) res.setHeader("retry-after", "1")
 				res.end('{"object":"source_map","id":"smap_1"}')
 			})
 		})
@@ -110,6 +111,15 @@ describe("mapleSourceMaps", () => {
 		statuses = [503]
 		await runBuild({ service: "web", apiKey: "maple_ak_test", apiUrl })
 		expect(received).toHaveLength(2)
+	})
+
+	it("waits as long as a rate limit asks before it uploads again", async () => {
+		const apiUrl = await startApi()
+		statuses = [429]
+		const startedAt = performance.now()
+		await runBuild({ service: "web", apiKey: "maple_ak_test", apiUrl })
+		expect(received).toHaveLength(2)
+		expect(performance.now() - startedAt).toBeGreaterThan(950)
 	})
 
 	it("fails the build on a refused upload only with failOnError", async () => {
