@@ -7,7 +7,17 @@ import * as Logs from "@distilled.cloud/aws/cloudwatch-logs"
 import * as Credentials from "@distilled.cloud/aws/Credentials"
 import { UnknownAwsError } from "@distilled.cloud/aws/Errors"
 import * as IAM from "@distilled.cloud/aws/iam"
-import { Duration, Effect, Option, Redacted, Schema, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Duration,
+	Effect,
+	Number as Num,
+	Option,
+	Redacted,
+	Schema,
+	Stream,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { AwsApiError } from "./errors"
 
@@ -278,23 +288,26 @@ export const readLogTail = Effect.fn("AwsApi.readLogTail", { kind: "client" })(f
 			),
 		)
 	const start: string | undefined = undefined
-	const pages = yield* Stream.paginate(start, (token: string | undefined) =>
-		Effect.map(page(token), (read) => {
-			const older = Option.filter(
-				Option.fromUndefinedOr(read.nextBackwardToken),
-				(next) => next !== token,
-			)
-			return [[{ events: read.events ?? [], more: Option.isSome(older) }], older] as const
-		}),
-	).pipe(Stream.take(maxPages), Stream.runCollect)
-	const events = Arr.flatMap(Arr.reverse(pages), (read) =>
-		Arr.flatMap(read.events, (event) =>
+	const pages = yield* Stream.paginate(
+		start,
+		(token: string | undefined) =>
+			Effect.map(page(token), (read) => {
+				const older = Option.filter(
+					Option.fromUndefinedOr(read.nextBackwardToken),
+					(next) => next !== token,
+				)
+				return [[read.events ?? []], older] as const
+			}),
+		// One page more than is kept: only reading on tells a longer log from one that just ends there.
+	).pipe(Stream.take(Num.increment(maxPages)), Stream.runCollect)
+	const events = Arr.flatMap(Arr.reverse(Arr.take(pages, maxPages)), (read) =>
+		Arr.flatMap(read, (event) =>
 			event.timestamp === undefined || event.message === undefined
 				? []
 				: [{ timestampMs: event.timestamp, message: event.message }],
 		),
 	)
-	const truncated = pages.length === maxPages && pages.at(-1)?.more === true
+	const truncated = Option.exists(Arr.get(pages, maxPages), Arr.isReadonlyArrayNonEmpty)
 	yield* Effect.annotateCurrentSpan({
 		"maple.aws.log_events": events.length,
 		"maple.aws.log_truncated": truncated,

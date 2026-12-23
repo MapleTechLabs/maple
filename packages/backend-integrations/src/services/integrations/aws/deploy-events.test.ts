@@ -8,6 +8,7 @@ import {
 	Option,
 	Record as Rec,
 	Schema,
+	String as Str,
 } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
@@ -414,6 +415,23 @@ describe("AWS build and deployment events", () => {
 			assert.lengthOf(batches, 3)
 			assert.deepStrictEqual(Arr.map(batches, (batch) => batch.length).sort(), [1000, 500, 500])
 		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("says a log is cut only when there is more than it keeps", () => {
+		const page = (index: number) => [{ timestamp: at("16:14:00") - index, message: `page ${index}` }]
+		const firstLine = (pageCount: number) => {
+			const world = makeWorld({ logPages: Arr.makeBy(pageCount, page) })
+			return Effect.gen(function* () {
+				const { deliver } = yield* connect(world)
+				yield* deliver(codeBuild("FAILED"))
+				const { records } = recordsOf(world.sent[1])
+				return [records.length, Str.slice(0, 13)(records[0]?.body.stringValue ?? "")]
+			}).pipe(Effect.provide(world.layer))
+		}
+		return Effect.gen(function* () {
+			assert.deepStrictEqual(yield* firstLine(5), [5, "page 4"])
+			assert.deepStrictEqual(yield* firstLine(6), [6, "Log truncated"])
+		})
 	})
 
 	it.effect("reads no log for a build that passed or that logs outside CodeBuild's groups", () => {
