@@ -8,6 +8,7 @@ import {
 	findJsFiles,
 	isIndexMap,
 	mapDebugId,
+	mapsNoSources,
 	mapUsers,
 	MAX_MAP_BYTES,
 	SourceMapsFileError,
@@ -171,15 +172,22 @@ export const uploadDirectory = (
 								}),
 						),
 					)
-					if (isIndexMap(new TextDecoder().decode(body)))
+					const mapText = new TextDecoder().decode(body)
+					if (isIndexMap(mapText))
 						return {
 							_tag: "skipped",
 							minifiedPath,
 							reason: "index source maps are not supported; emit a regular map",
 						} satisfies UploadOutcome
+					if (mapsNoSources(mapText))
+						return {
+							_tag: "skipped",
+							minifiedPath,
+							reason: "it maps no sources",
+						} satisfies UploadOutcome
 					// The file's own id is what its frames report; a shared map's id belongs to no one file.
 					const debugId = Option.orElse(existingDebugId(js.code), () =>
-						shared ? Option.none() : mapDebugId(new TextDecoder().decode(body)),
+						shared ? Option.none() : mapDebugId(mapText),
 					)
 					if (
 						Option.isNone(debugId) &&
