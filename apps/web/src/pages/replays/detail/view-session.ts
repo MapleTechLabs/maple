@@ -26,6 +26,7 @@ import { countryFlag, countryName } from "../../analytics/model/labels"
 import { AppRoute, hrefOf } from "../../../route"
 import { browserIconFor, deviceIconFor } from "../../../kit/SessionMarks"
 import { recordedMarker, visitorHistory } from "../recording/replay-window"
+import { durationOf } from "./derive"
 import type { ReplayDetailMessage as Message } from "./messages"
 import type { ReplayDetail } from "./model"
 
@@ -99,7 +100,7 @@ const legend = (h: H, swatch: string, label: string, text: string) =>
 	)
 
 const summary = (h: H, session: ReplayDetail) => {
-	const total = session.durationMs
+	const total = durationOf(session)
 	const active = session.activeTimeMs
 	const idle = session.idleTimeMs
 	const share =
