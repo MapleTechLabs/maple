@@ -263,6 +263,11 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 				page: dashboardPage(["services", output.serviceName], {
 					startTime: output.timeRange.start,
 					endTime: output.timeRange.end,
+					environments: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(output.environment), (environment) =>
+							JSON.stringify([environment]),
+						),
+					),
 				}),
 				scope: [
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],

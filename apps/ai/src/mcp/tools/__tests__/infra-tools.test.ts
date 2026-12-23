@@ -336,6 +336,16 @@ it("diagnose_service", async () => {
 		)
 	}
 	{
+		// the dashboard link opens on the environment that was diagnosed
+		const everywhere = markdown(await call("diagnose_service", { service: "checkout" }))
+		const production = markdown(
+			await call("diagnose_service", { service: "checkout", environment: "production" }),
+		)
+		expect(everywhere).toContain("/services/checkout?startTime=")
+		expect(everywhere).not.toContain("environments=")
+		expect(production).toContain("&environments=%5B%22production%22%5D")
+	}
+	{
 		// omits infrastructure for a service with no Kubernetes context
 		const output = decode(DiagnoseServiceOutput, await call("diagnose_service", { service: "cron" }))
 		expect(output.infrastructure).toBeUndefined()

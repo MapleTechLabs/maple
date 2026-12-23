@@ -24,6 +24,12 @@ describe("routes", () => {
 		expect
 			.soft(parse(`/services/check%2Fout?${window}`))
 			.toEqual(AppRoute.Service({ serviceName: "check/out", search }))
+		expect.soft(parse(`/services/checkout?${window}&environments=%5B%22production%22%5D`)).toEqual(
+			AppRoute.Service({
+				serviceName: "checkout",
+				search: { ...search, environments: ["production"] },
+			}),
+		)
 		expect.soft(parse(`/errors/issues/${id}?${window}`)).toMatchObject({ _tag: "ErrorIssue", search })
 		expect
 			.soft(parse("/traces/abc?t=2026-12-01+10%3A00%3A00&spanId=def"))
