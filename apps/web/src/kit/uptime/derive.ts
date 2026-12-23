@@ -84,7 +84,10 @@ export const KIND_LABEL = {
 /** A URL without its scheme, as the list shows it. */
 export const bareUrl = (url: string): string => Str.replace(/^https?:\/\//u, "")(url)
 
-const heartbeatScheduleLabel = (config: Extract<UptimeMonitor["config"], { type: "heartbeat" }>): string =>
+/** `Every 1d`, or the cron line and its zone: when a heartbeat is expected. */
+export const heartbeatScheduleLabel = (
+	config: Extract<UptimeMonitor["config"], { type: "heartbeat" }>,
+): string =>
 	config.schedule.type === "interval"
 		? `Every ${formatEvery(config.schedule.seconds)}`
 		: `Cron ${config.schedule.expression} (${config.schedule.timezone})`
