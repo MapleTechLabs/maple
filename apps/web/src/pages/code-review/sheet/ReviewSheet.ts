@@ -13,7 +13,10 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
+import { Duration, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { Subscription } from "effect/ui"
+import { pollTicks } from "../../../data/poll"
 import { SheetDetailHeader } from "../../../kit/SheetDetailHeader"
 import { AuthorLink, RepositoryLink, type WindowSearch } from "../kit/links"
 import { ReviewSheetSkeleton } from "../kit/SheetSkeletons"
@@ -98,7 +101,7 @@ const Body = (
 	detail: CodeReviewDetail | null,
 ) => {
 	const failure = failureOf(queries.detail)
-	if (failure !== null)
+	if (failure !== null && detail === null)
 		return [
 			DialogPanel(h, "sheet", id).children(
 				ErrorState(h, { failure, title: "Couldn't load the review", onRetry: Msg.ClickedRetry() }),
@@ -116,6 +119,9 @@ const Body = (
 	]
 }
 
+/** As the pull requests list polls the same review. */
+const POLL = Duration.seconds(5)
+
 type Impl = Parameters<typeof ReviewSheetDef.make>[0]
 
 export const reviewSheetImpl: Impl = {
@@ -123,8 +129,17 @@ export const reviewSheetImpl: Impl = {
 	update: {
 		ClosedDialog: ($) => $.emit(ReviewSheetEvents.Dismissed()),
 		ClickedRetry: ($) => $.run(RefreshReviewDetail.make({})),
+		TickedPoll: ($) => $.run(RefreshReviewDetail.make({})),
 		ClickedRetryCiRuns: ($) => $.run(RefreshReviewCiRuns.make({})),
 		ClickedHistoryEntry: ($, { reviewId }) => $.emit(ReviewSheetEvents.SelectedReview({ reviewId })),
+	},
+	subscriptions: ($) => {
+		const status = detailOf($.props.reviewId, $.queries.detail)?.review.status
+		return [
+			Subscription.make("review-sheet-poll", status === "queued" || status === "running", (isActive) =>
+				isActive ? pollTicks(POLL).pipe(Stream.map(() => Msg.TickedPoll())) : Stream.empty,
+			),
+		]
 	},
 	view: (h, _model: ReviewSheetModel) => {
 		const { id, reviewId, timeZone, window } = h.props
