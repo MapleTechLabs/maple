@@ -266,7 +266,16 @@ export interface DependencyScanReaderApi {
 		},
 		DependencyScanPersistenceError
 	>
-	readonly listFindings: DependencyScanServiceApi["listFindings"]
+	/**
+	 * The findings, plus the services whose running commit has no completed scan. Both come from one
+	 * read of production, so a service is never missing from the findings and absent here too.
+	 */
+	readonly listFindings: (
+		...args: Parameters<DependencyScanServiceApi["listFindings"]>
+	) => Effect.Effect<
+		DependencyFindingsResponse & { readonly unscannedServices: ReadonlyArray<DependencyRunningService> },
+		DependencyScanPersistenceError
+	>
 	/**
 	 * One finding by id with the services running it, past the list's cap; None when its repository is
 	 * gone. `productionKnown` is false when telemetry could not be read, so no services means unknown.
@@ -481,7 +490,7 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 				return { repositories, productionScans: productionScanJobs(connected, production, now) }
 			})
 
-			const listFindings: DependencyScanServiceApi["listFindings"] = Effect.fn(
+			const listFindings: DependencyScanReaderApi["listFindings"] = Effect.fn(
 				"DependencyScanReader.listFindings",
 			)(function* (tenant, query) {
 				const orgId = tenant.orgId
@@ -535,6 +544,13 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 						runningServices: production.runningServices,
 						linkedServices: distinctServices(production.running),
 					},
+					unscannedServices: Arr.map(
+						Arr.filter(
+							production.running,
+							(service) => scanAt(production.completed, service) === undefined,
+						),
+						toRunningService,
+					),
 				}
 			})
 

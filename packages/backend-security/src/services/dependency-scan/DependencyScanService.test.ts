@@ -9,6 +9,7 @@ import { VcsRepository } from "@maple/backend-vcs/VcsRepository"
 import { recordingQueueLayer, testRepoLayer } from "@maple/backend-vcs/__tests__/harness"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend-core/auth/system-tenant"
 import {
+	DependencyScanReader,
 	DependencyScanService,
 	type RunningCommitRow,
 	RunningCommits,
@@ -300,6 +301,13 @@ describe("DependencyScanService production", () => {
 				[null],
 			)
 			assert.strictEqual(sent.length, 1)
+			// The findings read says so itself: no service carries a finding, and this one is unknown.
+			const reader = yield* DependencyScanReader.make
+			const read = yield* reader.listFindings(tenant, {})
+			assert.deepStrictEqual(
+				Arr.map(read.unscannedServices, (service) => service.serviceName),
+				["api-server"],
+			)
 		}).pipe(Effect.provide(serviceFor(sent, telemetry, deleted)))
 	})
 })

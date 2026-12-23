@@ -29,6 +29,7 @@ const WINDOW = P.timeWindow({ defaultHours: Num.multiply(24, 7), maxHours: Num.m
 type Output = typeof InspectSecurityFindingOutput.Type
 type Match = Output["matches"][number]
 
+const NO_COMPLETED_SCAN = "(the running commit has no completed scan)"
 const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const decodeDependencyId = Schema.decodeUnknownOption(DependencyFindingId)
 const ADVISORY_ID = /^(CVE|GHSA|GO|RUSTSEC|PYSEC|OSV|BIT)-/iu
@@ -372,16 +373,10 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 					dependencies?._tag === "read"
 						? [
 								...new Set(
-									dependencies.repositories.flatMap((repo) =>
-										repo.runningCommits
-											.filter((commit) => commit.scanStatus !== "completed")
-											.flatMap((commit) =>
-												commit.services.map((service) =>
-													service.environment === ""
-														? service.serviceName
-														: `${service.serviceName} (${service.environment})`,
-												),
-											),
+									dependencies.unscannedServices.map((service) =>
+										service.environment === ""
+											? service.serviceName
+											: `${service.serviceName} (${service.environment})`,
 									),
 								),
 							]
@@ -403,7 +398,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 					unscanned.length === 0 ? "" : `; unknown for ${unscanned.join(", ")} (never scanned)`,
 					unscannedServices.length === 0
 						? ""
-						: `; unknown for ${unscannedServices.join(", ")} (the running commit has no completed scan)`,
+						: `; unknown for ${unscannedServices.join(", ")} ${NO_COMPLETED_SCAN}`,
 					unread.length === 0 ? "" : `; unknown for ${unread.join(" and ")} (could not be read)`,
 					notConnected ? "; unknown for dependencies (no repository is connected)" : "",
 				].join("")
@@ -465,7 +460,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 							!output.coverage.some(
 								(line) =>
 									line.startsWith("Only the most urgent") ||
-									line.includes("has no completed scan"),
+									line.includes(NO_COMPLETED_SCAN),
 							)
 								? [
 										"An advisory id only matches packages and runtime versions Maple has seen in use: no match means none of your scanned lockfiles or running services is affected.",
