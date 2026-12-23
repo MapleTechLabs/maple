@@ -14,6 +14,7 @@ import { Schema, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nextSort, SortState } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
+import { effectiveTimeSearch } from "../kit/DetailPivots"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesNodesSearch } from "../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
@@ -216,6 +217,7 @@ export const NodesListPageNoDeps = NodesListDef.make({
 							referenceTime: window?.window.endTime ?? "",
 							nowMs: window?.nowMs ?? 0,
 							timeZone: props.context.timeZone,
+							timeSearch: effectiveTimeSearch(search, DEFAULT_PRESET),
 							modal: InstallModal(h, {
 								key: "infra-nodes-install",
 								props: {

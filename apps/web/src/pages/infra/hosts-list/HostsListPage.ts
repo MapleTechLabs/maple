@@ -35,6 +35,7 @@ import {
 	HostFacet,
 	HostScope,
 	HostSortKey,
+	hostPeak,
 } from "./derive"
 import { countLabel } from "../model/kit/page-parts"
 import { nextSort, SortState, type SortAccessors, sortRowsBy } from "../../../kit/table-sort"
@@ -93,7 +94,7 @@ export const HostsListMessage = UiSchema.TaggedEnum({
 type HostsListMessage = typeof HostsListMessage.Type
 
 const HostsListModel = Schema.Struct({
-	/** Initial key `cpuPct`, descending. */
+	/** Initial key `peak`, descending: the busiest of CPU, memory and disk. */
 	sort: SortState,
 	filterSections: FilterSectionsModel,
 	isInstallOpen: Schema.Boolean,
@@ -108,7 +109,7 @@ export const CompleteHostsReloadSpin = reloadSpin("infra-hosts/CompleteReloadSpi
 /** The `HostRow` columns the table sorts by key. */
 export const HOST_SORT_ACCESSORS: SortAccessors<HostRow> = new Map<string, (row: HostRow) => string | number>(
 	[
-		["cpuPct", (row) => row.cpuPct],
+		["peak", hostPeak],
 		["hostName", (row) => row.hostName],
 		["load15", (row) => row.load15],
 		["lastSeen", (row) => row.lastSeen],
@@ -243,6 +244,7 @@ const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiti
 					})
 				: HostsTable(h, sorted, {
 						nowMs: state.nowMs,
+						referenceTime: state.referenceTime,
 						timeZone: state.timeZone,
 						timeSearch,
 						isWaiting,
@@ -286,7 +288,7 @@ const showsSetupEmpty = (hosts: AsyncResult.AsyncResult<ReadonlyArray<HostRow>, 
 export const HostsListPageNoDeps = HostsListDef.make({
 	init: ($) =>
 		$.set({
-			sort: { key: "cpuPct", dir: "desc" },
+			sort: { key: "peak", dir: "desc" },
 			filterSections: initFilterSections(),
 			isInstallOpen: false,
 			...initFrame(),

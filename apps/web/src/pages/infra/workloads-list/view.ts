@@ -27,6 +27,7 @@ import { AsyncResult } from "effect/reactivity"
 import { countLabel } from "../model/kit/page-parts"
 import { type SortAccessors, type SortState, sortRowsBy } from "../../../kit/table-sort"
 import { FleetBand, SearchToolbar, SetupEmpty } from "../../../kit/InfraListParts"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import type { ReadInstallIngestKey } from "../../../queries/infra"
 import {
 	WORKLOAD_LIST_LIMIT,
@@ -58,6 +59,7 @@ export type BodyInputs<M> = Readonly<{
 	referenceTime: string
 	nowMs: number
 	timeZone: string
+	timeSearch: TimeSearch
 	modal: View.Content<M, ReadInstallIngestKey>
 	onOpenInstall: M
 	onKind: (kind: WorkloadKind) => M
@@ -223,6 +225,7 @@ const WorkloadList = <M>(
 							referenceTime: inputs.referenceTime,
 							nowMs: inputs.nowMs,
 							timeZone: inputs.timeZone,
+							timeSearch: inputs.timeSearch,
 							onSort: inputs.onSort,
 							onClearFilters: inputs.onClearFilters,
 						}),

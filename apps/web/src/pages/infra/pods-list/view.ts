@@ -15,14 +15,14 @@ import { Number as Num, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { countLabel } from "../model/kit/page-parts"
 import { summarizePodRestarts } from "../model/kubernetes/pod-restarts"
-import { pickTimeSearch } from "../../../kit/view-tabs"
 import { OffsetPager, pageRangeLabel } from "../../../kit/InfraCells"
 import { FleetBand, FleetBandLoading, SearchToolbar, SetupEmpty } from "../../../kit/InfraListParts"
 import type { ReadInstallIngestKey } from "../../../queries/infra"
 import type { PodCounts, PodsPage, RestartRow } from "../../../queries/kubernetes"
 import { PodTable, PodTableLoading } from "../kit/PodTable"
 import { failureOf, valueOf } from "../kit/results"
-import { type H, type PodsListMessage, PodsListMessage as Msg } from "./def"
+import { effectiveTimeSearch } from "../kit/DetailPivots"
+import { DEFAULT_PRESET, type H, type PodsListMessage, PodsListMessage as Msg } from "./def"
 import { hasFilters, PAGE_SIZE, type PodScope, type Search, sortOf } from "./derive"
 import { FilterChips } from "./PodsFilters"
 import { TrackPodPeekClicks } from "./peek-clicks"
@@ -167,7 +167,7 @@ const ListArea = (h: H, state: BodyState, page: PodsPage, isWaiting: boolean) =>
 						onClearFilters: Msg.ClickedClearFilters(),
 						activeKey: state.search.peek,
 						canPeek: true,
-						timeSearch: pickTimeSearch(state.search),
+						timeSearch: effectiveTimeSearch(state.search, DEFAULT_PRESET),
 						isWaiting,
 						referenceTime: state.referenceTime,
 						nowMs: state.nowMs,

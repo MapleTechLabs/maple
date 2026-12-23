@@ -75,6 +75,8 @@ export const HostsTableLoading = <M>(h: Html.H<M>) =>
 
 export type HostsTableInputs<M> = Readonly<{
 	nowMs: number
+	/** The window's end: a host still reporting then is not "ended" in a past window. */
+	referenceTime: string
 	timeZone: string
 	timeSearch: TimeSearch
 	isWaiting: boolean
@@ -109,6 +111,7 @@ const HostLink = <M>(
 	h: Html.H<M>,
 	host: HostRow,
 	nowMs: number,
+	referenceTime: string,
 	timeZone: string,
 	startTime: string | undefined,
 	endTime: string | undefined,
@@ -138,7 +141,7 @@ const HostLink = <M>(
 							className: "group-hover:text-primary",
 						}),
 					}),
-					HostStatusBadge(h, { quiet: true, lastSeen: host.lastSeen, referenceMs: nowMs }),
+					HostStatusBadge(h, { quiet: true, lastSeen: host.lastSeen, referenceMs: referenceTime }),
 				),
 				MetaLine(h, [
 					host.osType !== "" && PlatformLabel(h, "os", host.osType),
@@ -178,6 +181,7 @@ export const HostsTable = <M>(h: Html.H<M>, hosts: ReadonlyArray<HostRow>, input
 						HostLink<M>,
 						host,
 						inputs.nowMs,
+						inputs.referenceTime,
 						inputs.timeZone,
 						inputs.timeSearch.startTime,
 						inputs.timeSearch.endTime,

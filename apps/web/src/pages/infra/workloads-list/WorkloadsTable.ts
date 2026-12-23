@@ -23,6 +23,7 @@ import {
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import { formatBytesUsedOfTotal, formatCoresUsedOfLimit, formatShareOfLimit } from "../kit/format"
 import {
 	FigureLaneSkeletons,
@@ -140,6 +141,8 @@ export type WorkloadsTableInputs<M> = Readonly<{
 	referenceTime: string
 	nowMs: number
 	timeZone: string
+	/** The window on screen, carried to the row's page. */
+	timeSearch: TimeSearch
 	onSort: OnSort<M>
 	onClearFilters: M
 }>
@@ -174,7 +177,7 @@ const WorkloadLink = <M>(h: Html.H<M>, wl: WorkloadRow, inputs: WorkloadsTableIn
 			AppRoute.InfraKubernetesWorkload({
 				kind: inputs.kind,
 				workloadName: wl.workloadName,
-				search: wl.namespace ? { namespace: wl.namespace } : {},
+				search: { ...inputs.timeSearch, ...(wl.namespace ? { namespace: wl.namespace } : undefined) },
 			}),
 		),
 	)
