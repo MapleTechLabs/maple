@@ -32,7 +32,7 @@
  * deliberately no "choose X when" verdict block: the table's edge column
  * already says it row by row, and the user didn't want it said twice.
  */
-import * as m from "../../paraglide/messages.js";
+import * as m from "../../i18n/messages.js";
 import { alternativesBySlug, alternativesPath } from "../../lib/alternatives";
 import { comparePath, competitorBySlug, competitors, MAPLE_SURFACES } from "../../lib/competitors";
 import { featurePath } from "../../lib/page-registry";
@@ -66,7 +66,7 @@ if (!competitor) throw new Error(`ComparePage: unknown competitor slug "${slug}"
 const locale = Astro.currentLocale ?? "en";
 
 // Messages are called HERE, during render: never at module scope and never
-// in getStaticPaths. Paraglide resolves the locale per call.
+// in getStaticPaths. A message resolves the locale per call.
 const title = competitor.seoTitle();
 const description = competitor.seoDescription();
 

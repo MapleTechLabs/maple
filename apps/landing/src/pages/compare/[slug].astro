@@ -7,7 +7,7 @@
  * `fallbackType: "rewrite"`, for the same reason as /features: a fallback
  * page self-canonicalises to English and never enters the sitemap.
  *
- * Nothing here may call a Paraglide message. `getStaticPaths()` runs outside
+ * Nothing here may call a message. `getStaticPaths()` runs outside
  * the locale storage and would resolve every locale to English; the template
  * calls them during render, where they resolve to English.
  */

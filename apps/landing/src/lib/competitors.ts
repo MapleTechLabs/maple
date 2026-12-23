@@ -2,7 +2,7 @@
  * The comparison registry. One entry per `/compare/<slug>` route, in all
  * three locales, rendered by `components/compare/ComparePage.astro`.
  *
- * Same rules as `page-registry.ts`: copy is stored as uncalled Paraglide
+ * Same rules as `page-registry.ts`: copy is stored as uncalled
  * thunks and resolved by the template at render time, and this module must
  * not import `.astro` or `astro:i18n`.
  *
@@ -21,7 +21,7 @@
  * Every vendor-specific literal (prices, product names, URLs) is literal and
  * untranslated; only prose is a thunk.
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import type { BrandMarkId } from "./brand-marks"
 import type { Vendor } from "./vendor-pricing"
 import { featurePath } from "./page-registry"
@@ -29,7 +29,7 @@ import { Array as Arr } from "effect"
 
 type Locale = "en" | "ja" | "ko"
 
-/** A Paraglide message, uncalled. */
+/** A message, uncalled. */
 type Msg = () => string
 
 export type Edge = "maple" | "competitor" | "even"

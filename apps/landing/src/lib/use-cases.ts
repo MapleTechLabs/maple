@@ -12,7 +12,7 @@
  * Every plate here is a real capture: the story's pinned pane opens the page
  * beside the headline (`UseCaseStory`) and has no placeholder state.
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import type { UseCase } from "./page-registry"
 import { Array as Arr } from "effect"
 

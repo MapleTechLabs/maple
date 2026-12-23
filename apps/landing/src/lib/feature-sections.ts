@@ -7,7 +7,7 @@
  * commands. Messages are called inside functions only (`page-registry.ts` rule 1);
  * no `.astro` imports, since the registry that reads `SectionId` ships to the nav island.
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { Number as Num, Array as Arr } from "effect"
 import { COST_SOURCES, PLANNED_COST_SOURCES } from "./cost-sources"
 import { absolute, blocks } from "./page-markdown"

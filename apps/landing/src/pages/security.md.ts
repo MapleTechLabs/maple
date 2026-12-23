@@ -4,7 +4,7 @@ import { Array as Arr } from "effect"
 import { complianceMarkdown } from "../lib/compliance"
 import { blocks, docHeader, markdown } from "../lib/page-markdown"
 import { securityFaqs, securitySections } from "../lib/security-page"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 
 export const GET: APIRoute = async ({ site }) => {
 	const url = (path: string) => new URL(path, site ?? "https://maple.dev").toString()

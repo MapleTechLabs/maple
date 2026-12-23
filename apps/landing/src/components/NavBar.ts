@@ -32,7 +32,7 @@ import { formatStars, GITHUB_REPO_URL, OCTOCAT_PATH } from "../lib/github-stars"
 import { featurePath, featuresIndexPath, useCasePath } from "../lib/page-registry"
 import { identifyLanding, trackLanding } from "../lib/telemetry"
 import { useCases } from "../lib/use-cases"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { broadcastSignedIn } from "./auth-signal"
 
 /**
@@ -50,7 +50,7 @@ const localized = (locale: string, path: string): string => (locale === "en" ? p
 type PillarLink = MenuLink & Readonly<{ icon: PillarIcon }>
 
 // From the registry, so a renamed or retired feature cannot leave a dead pillar behind.
-// Labels stay thunks: Paraglide resolves the locale per call, at render.
+// Labels stay thunks: a message resolves the locale per call, at render.
 const pillarLinks = (locale: string): ReadonlyArray<PillarLink> =>
 	Arr.flatMap(PILLARS, ({ slug, icon }) => {
 		const feature = featureBySlug(slug)

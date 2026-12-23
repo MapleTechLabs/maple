@@ -4,14 +4,14 @@
  *
  * A route claim, nothing more — the page itself is FeaturePage, and its
  * content is the registry entry for `slug`. All three locales point at the
- * same component; Astro resolves the locale from the URL and paraglide-astro
+ * same component; Astro resolves the locale from the URL and the middleware
  * wraps the render, so `m.*()` inside the component returns Japanese.
  *
  * Physical per-locale files rather than leaning on i18n `fallbackType:
  * "rewrite"`: a fallback-generated page reports the English `Astro.url.pathname`
  * (so it self-canonicalises to English) and never enters the sitemap.
  *
- * Nothing here may call a Paraglide message. `getStaticPaths()` runs outside
+ * Nothing here may call a message. `getStaticPaths()` runs outside
  * the locale storage and would resolve every locale to English.
  */
 import FeaturePage from "../../../components/page/FeaturePage.astro";

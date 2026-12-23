@@ -5,7 +5,7 @@
  * `MAPLE_TEST` sentinel and tells the user where to get a real one.
  */
 import { buttonVariants } from "@maple/views/kit/button.styles";
-import * as m from "../paraglide/messages.js";
+import * as m from "../i18n/messages.js";
 import { brandMark, markColor, type BrandMarkId } from "../lib/brand-marks";
 
 interface Props {
@@ -68,7 +68,7 @@ const CHECK_PATHS = ["M9.99999 18H10.01", "M12 16H12.01", "M7.99999 16H8.00999",
 
 <script>
 	import { bindCopyButtons } from "../lib/copy-to-clipboard";
-	import * as m from "../paraglide/messages.js";
+	import * as m from "../i18n/messages.js";
 
 	bindCopyButtons({
 		hostSelector: ".agent-prompt[data-copy]",
