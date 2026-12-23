@@ -26,7 +26,6 @@ import { deleteMaintenanceWindow, updateMaintenanceWindow } from "../model/share
 import { deleteOnCallSchedule } from "../model/shared/oncall-schedules"
 import { endSilence } from "../model/shared/silences"
 import { deleteMonitor, setMonitorEnabled } from "../../../kit/uptime/commands"
-import { dismissSheetUrl, pushSheetUrl } from "../../../kit/sheet-param"
 import { MonitorsTag, SilencesTag } from "../../../queries/alerts-core"
 import { UptimeMonitorsTag } from "../../../queries/alerts"
 import { DeliveriesTag, MaintenanceWindowsTag } from "../../../queries/alerts-hub"
@@ -278,18 +277,6 @@ export class DeleteWindow extends Command.Service<DeleteWindow>()("alertsHub/Del
 /** The clock, for the overview's staleness and the sections that place rows by it. */
 export const ReadHubClock = Command.make("alertsHub/ReadClock", {}, () =>
 	Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.TickedClock({ nowMs })),
-)
-
-const sheetArgs = { href: Schema.String, id: Schema.String }
-
-/** Opens a side panel: a history entry carrying `?sheet=`, marked as this tab's. */
-export const PushHubSheet = Command.make("alertsHub/PushSheet", { args: sheetArgs }, ({ href, id }) =>
-	pushSheetUrl(href, id).pipe(Effect.as(Component.noop)),
-)
-
-/** Closes it: Back over the entry this tab pushed, else `?sheet=` replaced away. */
-export const DismissHubSheet = Command.make("alertsHub/DismissSheet", { args: sheetArgs }, ({ href, id }) =>
-	dismissSheetUrl(href, id).pipe(Effect.as(Component.noop)),
 )
 
 /** The hub's writes, provided with the page (a lab or test swaps in its own). */

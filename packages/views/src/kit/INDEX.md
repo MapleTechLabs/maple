@@ -600,7 +600,6 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/session-grants.ts` `canManageOnCall`, `canManageSlos`, `denialReason`, `denialTooltip`: What the session's permissions allow, and the denial a control without one shows.
 - `apps/web/src/kit/setup-prompt-fixtures.ts` `setupPromptFixture`: `SetupPrompt` over fake reads, for a page's fixture Layer: a sample key, and `run` as the agent's latest.
 - `apps/web/src/kit/severity-tokens.ts` `VALUE_TONE`, `SPARK_COLOR`, `BAR_FILL`, `BAR_VALUE_TONE`, `STATUS_DOT`, `STATUS_RING`, `statusLabel`: Canonical severity/status → Tailwind class maps for the infrastructure UI.
-- `apps/web/src/kit/sheet-param.ts` `SHEET_PARAM`, `withSheetParam`, `SheetHistoryState`, `dismissalOf`, `pushSheetUrl`, `dismissSheetUrl`: A side sheet held in the URL as `?sheet=<id>`.
 - `apps/web/src/kit/signal-empty-state.ts` `SIGNAL_SETUP`: The dashboard's copy for a signal's empty state: where each signal comes from, and the setup page and guides it links.
 - `apps/web/src/kit/signal-presence.ts` `loadSignalPresences`: Signal presence: which telemetry signals the org has sent.
 - `apps/web/src/kit/source-maps.ts` `SERVICE_SOURCE_MAPS_LIMIT`, `ServiceSourceMaps`, `listServiceSourceMaps`, `latestRelease`: The source map reads the pages show, as Effects their Commands wrap.
