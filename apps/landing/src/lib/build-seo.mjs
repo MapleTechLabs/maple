@@ -65,6 +65,8 @@ export const builtPage = (distDir, site, url) => {
 
 const XML = `<?xml version="1.0" encoding="UTF-8"?>`
 const SITEMAP_NS = `xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"`
+/** The protocol's limit: crawlers may reject a larger file. */
+const SITEMAP_MAX_URLS = 50_000
 
 /**
  * The sitemap index and its one sitemap. A page belongs in it when it is its own canonical and is
@@ -92,6 +94,8 @@ export const renderSitemaps = (site, pages) => {
 	})
 	if (entries[0]?.url !== `${site}/`)
 		throw new Error(`build-seo: the sitemap lacks ${site}/, so its filter dropped the site`)
+	if (entries.length > SITEMAP_MAX_URLS)
+		throw new Error(`build-seo: ${entries.length} URLs is over the limit for one sitemap; split it`)
 	const newest = entries
 		.map((entry) => entry.lastmod)
 		.filter(Boolean)

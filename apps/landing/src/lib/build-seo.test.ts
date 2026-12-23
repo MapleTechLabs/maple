@@ -37,3 +37,9 @@ it("lists canonical pages in order, with their alternates and dates", () => {
 it("fails without the home page", () => {
 	expect(() => renderSitemaps(site, [page("/a/")])).toThrow("lacks https://example.com/")
 })
+
+it("fails when one sitemap cannot hold every page", () => {
+	const pages = [page("/"), ...Array.from({ length: 50_000 }, (_, index) => page(`/p${index}/`))]
+	expect(() => renderSitemaps(site, pages)).toThrow("50001 URLs")
+	expect(() => renderSitemaps(site, pages.slice(0, 50_000))).not.toThrow()
+})
