@@ -135,6 +135,7 @@ test("resolveIngestTarget", () => {
 			envIngestKey: undefined,
 			envLocalIngestKey: "local-secret",
 			localUrl: "http://127.0.0.1:4318",
+			cloudUrl: "https://ingest.maple.dev",
 		}),
 	).toEqual({ endpoint: "http://127.0.0.1:4318", key: "local-secret" })
 
@@ -146,6 +147,7 @@ test("resolveIngestTarget", () => {
 			envIngestKey: undefined,
 			envLocalIngestKey: "local-secret",
 			localUrl: "http://127.0.0.1:4318",
+			cloudUrl: "https://ingest.maple.dev",
 		}),
 	).toEqual({ endpoint: "http://127.0.0.1:4318", key: "explicit-key" })
 
@@ -156,6 +158,7 @@ test("resolveIngestTarget", () => {
 			envIngestKey: undefined,
 			envLocalIngestKey: "local-secret",
 			localUrl: "http://127.0.0.1:4318",
+			cloudUrl: "https://ingest.maple.dev",
 		}),
 	).toEqual({ endpoint: "https://ingest.eu.maple.dev", key: undefined })
 })
@@ -171,8 +174,11 @@ describe("resolveEnvToken", () => {
 })
 
 describe("sendTest", () => {
-	const stubConfig = (localUrl = "http://127.0.0.1:4318"): MapleConfigValues => ({
-		apiUrl: Option.none(),
+	const stubConfig = (
+		localUrl = "http://127.0.0.1:4318",
+		apiUrl = Option.none<string>(),
+	): MapleConfigValues => ({
+		apiUrl,
 		token: Option.none(),
 		orgId: Option.none(),
 		userId: Option.none(),
@@ -194,7 +200,10 @@ describe("sendTest", () => {
 		recordUpdateCheck: () => Effect.void,
 	})
 
-	const runSendTest = (args: ReadonlyArray<string>, localUrl = "http://127.0.0.1:4318") => {
+	const runSendTest = (
+		args: ReadonlyArray<string>,
+		opts: { readonly apiUrl?: string; readonly env?: Readonly<Record<string, string>> } = {},
+	) => {
 		const failingHttp = HttpClient.make((request) =>
 			Effect.fail(
 				new HttpClientError.HttpClientError({
@@ -211,9 +220,9 @@ describe("sendTest", () => {
 		const layer = Layer.mergeAll(
 			BunServices.layer,
 			emptyFs,
-			Layer.succeed(MapleConfig, stubConfig(localUrl)),
+			Layer.succeed(MapleConfig, stubConfig(undefined, Option.fromUndefinedOr(opts.apiUrl))),
 			Layer.succeed(HttpClient.HttpClient, failingHttp),
-			ConfigProvider.layer(ConfigProvider.fromUnknown({})),
+			ConfigProvider.layer(ConfigProvider.fromUnknown(opts.env ?? {})),
 		)
 		return Effect.runPromise(
 			Effect.flip(Command.runWith(sendTest, { version: "0" })(args).pipe(Effect.provide(layer))),
@@ -240,5 +249,24 @@ describe("sendTest", () => {
 		const error = await runSendTest(["--endpoint", "https://ingest.eu.maple.dev"])
 		expect(Schema.is(LocalServerUnreachableError)(error)).toBe(false)
 		expect(HttpClientError.isHttpClientError(error)).toBe(true)
+	})
+
+	test("sends a key to the region it belongs to", async () => {
+		const sentTo = async (...run: Parameters<typeof runSendTest>) => {
+			const error = await runSendTest(...run)
+			return HttpClientError.isHttpClientError(error) ? error.request.url : error
+		}
+		const key = ["--key", "maple_pk_test"]
+		expect(await sentTo(key)).toBe("https://ingest.maple.dev/v1/traces")
+		expect(await sentTo(key, { apiUrl: "https://api.eu.maple.dev" })).toBe(
+			"https://ingest.eu.maple.dev/v1/traces",
+		)
+		expect(await sentTo(key, { env: { MAPLE_REGION: "eu" } })).toBe(
+			"https://ingest.eu.maple.dev/v1/traces",
+		)
+		// The variable wins over the sign-in, for a key from the other region.
+		expect(await sentTo(key, { apiUrl: "https://api.eu.maple.dev", env: { MAPLE_REGION: "us" } })).toBe(
+			"https://ingest.maple.dev/v1/traces",
+		)
 	})
 })

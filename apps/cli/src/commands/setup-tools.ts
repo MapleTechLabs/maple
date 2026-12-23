@@ -10,6 +10,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { MapleConfig } from "../core/config"
 import { probeLocal, resolveLocalTargetUrl } from "../core/mode"
+import { ingestEndpointFor } from "../core/onboarding"
 import { jsonFormatRequested, writeJson } from "./json-output"
 import { LocalServerUnreachableError } from "../lib/errors"
 import { amber, bold, cyan, dim, green, red } from "../lib/style"
@@ -341,7 +342,7 @@ export const doctor = Command.make("doctor", {}).pipe(
 const sendTestEndpointFlag = Flag.optional(
 	Flag.String("endpoint").pipe(
 		Flag.withDescription(
-			"OTLP/HTTP base URL (default: running local server, or https://ingest.maple.dev when --key is set)",
+			"OTLP/HTTP base URL (default: running local server, or your Maple region's ingest when --key is set)",
 		),
 	),
 )
@@ -365,6 +366,16 @@ const readNonBlankEnv = (name: string): Effect.Effect<string | undefined> =>
 		Effect.orElseSucceed((): string | undefined => undefined),
 	)
 
+/** Keys only work in their own region: `MAPLE_REGION` names it, else the workspace signed in to. */
+const cloudIngestUrl = (apiUrl: Option.Option<string>): Effect.Effect<string> =>
+	Effect.map(readNonBlankEnv("MAPLE_REGION"), (region) =>
+		region === undefined
+			? ingestEndpointFor(Option.getOrElse(apiUrl, () => ""))
+			: Str.toLowerCase(Str.trim(region)) === "eu"
+				? "https://ingest.eu.maple.dev"
+				: "https://ingest.maple.dev",
+	)
+
 const isLocalEndpointUrl = (url: string): boolean =>
 	/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(url)
 
@@ -385,9 +396,10 @@ export const resolveIngestTarget = (opts: {
 	readonly envIngestKey: string | undefined
 	readonly envLocalIngestKey: string | undefined
 	readonly localUrl: string
+	readonly cloudUrl: string
 }): Readonly<{ endpoint: string; key: string | undefined }> => {
 	const explicitKey = opts.flagKey ?? opts.envIngestKey
-	const endpoint = opts.flagEndpoint ?? (explicitKey ? "https://ingest.maple.dev" : opts.localUrl)
+	const endpoint = opts.flagEndpoint ?? (explicitKey ? opts.cloudUrl : opts.localUrl)
 	const isLocalTarget = isLocalIngestTarget(opts.flagEndpoint, explicitKey, endpoint)
 	const key = explicitKey ?? (isLocalTarget ? opts.envLocalIngestKey : undefined)
 	return { endpoint, key }
@@ -418,6 +430,7 @@ export const sendTest = Command.make("send-test", {
 				envIngestKey,
 				envLocalIngestKey,
 				localUrl,
+				cloudUrl: yield* cloudIngestUrl(config.apiUrl),
 			})
 			const isLocalTarget = isLocalIngestTarget(flagEndpoint, flagKey ?? envIngestKey, baseUrl)
 			const url = `${Str.replace(/\/+$/, "")(baseUrl)}/v1/traces`
@@ -475,7 +488,7 @@ const runServiceFlag = Flag.optional(
 const runEndpointFlag = Flag.optional(
 	Flag.String("endpoint").pipe(
 		Flag.withDescription(
-			"OTEL_EXPORTER_OTLP_ENDPOINT (default: running local server, or https://ingest.maple.dev when --key is set)",
+			"OTEL_EXPORTER_OTLP_ENDPOINT (default: running local server, or your Maple region's ingest when --key is set)",
 		),
 	),
 )
@@ -562,6 +575,7 @@ export const runCommand = Command.make("run", {
 				envIngestKey,
 				envLocalIngestKey,
 				localUrl,
+				cloudUrl: yield* cloudIngestUrl(config.apiUrl),
 			})
 			const serviceName = Option.getOrUndefined(a.service) ?? inferServiceName()
 			const childEnv = buildRunChildEnv({ endpoint, serviceName, key })
