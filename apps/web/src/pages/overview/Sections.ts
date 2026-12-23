@@ -818,10 +818,10 @@ const FRAME = {
 
 /**
  * Last visit's height (`--reserved`): the least the card stands at, and exactly it while an answer is
- * out, since a skeleton can be taller than what replaces it.
+ * out, since a skeleton can be taller than what replaces it. An answer being refreshed is not cut.
  */
 const RESERVED =
-	"min-h-(--reserved) has-[[aria-busy=true]]:h-(--reserved) has-[[aria-busy=true]]:overflow-hidden"
+	"min-h-(--reserved) has-[[aria-busy=true]:not([data-refreshing])]:h-(--reserved) has-[[aria-busy=true]:not([data-refreshing])]:overflow-hidden"
 /** The wide column takes two thirds and each column ends where its cards do. */
 const BOTH_COLUMNS =
 	"grid min-w-0 grid-cols-1 items-start gap-3 @4xl/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
