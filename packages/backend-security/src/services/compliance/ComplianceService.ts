@@ -625,8 +625,14 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 						...EMPTY,
 						findings,
 						failures: failureCountsOf(findings),
-						// Services sending traces: their runtimes and inbound requests are checked.
-						coverage: runtimes.length > 0 ? ["runtime_telemetry", "exposure_telemetry"] : [],
+						// Services sending traces: their runtimes and inbound requests are checked. A runtime
+						// whose release dates could not be read was not checked, so it must not pass.
+						coverage:
+							runtimes.length === 0
+								? []
+								: Arr.every(products, (product) => releases[product] !== undefined)
+									? ["runtime_telemetry", "exposure_telemetry"]
+									: ["exposure_telemetry"],
 					} satisfies SourceRead
 				})
 
