@@ -21,7 +21,7 @@ import {
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrgId as OrgIdSchema } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
-import type { SecurityAuditTargetId, SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
+import type { SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
 import {
 	type AgentInvocation,
 	AuditAgentError,
@@ -1231,22 +1231,41 @@ const keysFinding: Finding = {
 	confidence: { score: "medium", reason: "source trace complete" },
 }
 
-/** An open finding on the target, opened by an earlier settled run (a finished run takes no writes). */
-const seedOpenFinding = (store: SecurityAuditOrgStore, targetId: SecurityAuditTargetId) =>
-	Effect.gen(function* () {
-		const seed = yield* store.startRun({ targetId, kind: "manual", sourceRef: SHA })
-		yield* store.saveFindings(seed.id, [keysFinding], new Map())
-		yield* store.finishRun(seed.id, { status: "complete" })
-	})
+/** A deep run's agents that find `keysFinding` and confirm it twice. */
+const reportingAgents = (): AuditAgentsApi => {
+	const scripted = scriptedAgents([])
+	const { verdict: _verdict, ...claimed } = keysFinding
+	return {
+		run: (invocation) =>
+			Effect.map(scripted.run(invocation), (answer) =>
+				invocation.role === "hunter"
+					? {
+							text: Str.replace(
+								'"candidates":[]',
+								`"candidates":[${JSON.stringify({ proposed_verdict: "confirmed", ...claimed })}]`,
+							)(answer.text),
+						}
+					: invocation.role === "candidate-verifier"
+						? { text: JSON.stringify({ decision: "confirmed", record: keysFinding }) }
+						: invocation.role === "record-verifier"
+							? {
+									text: JSON.stringify({
+										decision: "verified",
+										fingerprint: keysFinding.fingerprint,
+									}),
+								}
+							: answer,
+			),
+	}
+}
 
 describe("auditWithAgents, settling", () => {
 	it.effect("never marks a finding fixed when the diff against the prior run could not be read", () =>
 		Effect.gen(function* () {
 			yield* Effect.gen(function* () {
 				const { store, target } = yield* setup
-				yield* seedOpenFinding(store, target.id)
 				const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
-				yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+				yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(reportingAgents())).pipe(
 					Effect.provideService(RepoSandboxService, sandbox([])),
 					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
 				)
@@ -1294,9 +1313,8 @@ describe("auditWithAgents, settling", () => {
 			// leaves a finding open when the run that missed it was only a quick pass
 			yield* Effect.gen(function* () {
 				const { store, target } = yield* setup
-				yield* seedOpenFinding(store, target.id)
 				const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
-				yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+				yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(reportingAgents())).pipe(
 					Effect.provideService(RepoSandboxService, sandbox([])),
 					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
 				)
@@ -1344,14 +1362,13 @@ describe("auditWithAgents, settling", () => {
 			Effect.gen(function* () {
 				yield* Effect.gen(function* () {
 					const { store, target } = yield* setup
-					yield* seedOpenFinding(store, target.id)
 					const prior = yield* store.startRun({
 						targetId: target.id,
 						kind: "manual",
 						sourceRef: SHA,
 					})
 					yield* auditWithAgents(payloadFor(prior.id), () =>
-						Effect.succeed(scriptedAgents([])),
+						Effect.succeed(reportingAgents()),
 					).pipe(
 						Effect.provideService(RepoSandboxService, sandbox([])),
 						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
@@ -1393,14 +1410,13 @@ describe("auditWithAgents, settling", () => {
 				// marks an open finding fixed when a complete run no longer reports it and its files changed
 				yield* Effect.gen(function* () {
 					const { store, target } = yield* setup
-					yield* seedOpenFinding(store, target.id)
 					const prior = yield* store.startRun({
 						targetId: target.id,
 						kind: "manual",
 						sourceRef: SHA,
 					})
 					yield* auditWithAgents(payloadFor(prior.id), () =>
-						Effect.succeed(scriptedAgents([])),
+						Effect.succeed(reportingAgents()),
 					).pipe(
 						Effect.provideService(RepoSandboxService, sandbox([])),
 						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
@@ -1443,10 +1459,14 @@ describe("auditWithAgents, settling", () => {
 					yield* store.finishRun(stopped.id, { status: "interrupted", error: "died" })
 					const next = yield* start
 					yield* audit(next.id, prior.id, scriptedAgents([]))
+					const missed = yield* store.listFindings(target.id)
+					// Nor may the run after it, whose prior run never held the finding either.
+					const later = yield* start
+					yield* audit(later.id, next.id, scriptedAgents([]))
 					const findings = yield* store.listFindings(target.id)
 					assert.deepStrictEqual(
-						Arr.map(findings, (f) => f.status),
-						["open"],
+						Arr.map([...missed, ...findings], (f) => f.status),
+						["open", "open"],
 					)
 				}).pipe(Effect.provide(testLayer()))
 
@@ -1464,34 +1484,7 @@ describe("auditWithAgents, settling", () => {
 						sourceRef: SHA,
 					})
 					const scripted = scriptedAgents([])
-					const { verdict: _verdict, ...claimed } = keysFinding
-					yield* audit(prior.id, null, {
-						run: (invocation) =>
-							Effect.map(scripted.run(invocation), (answer) =>
-								invocation.role === "hunter"
-									? {
-											text: Str.replace(
-												'"candidates":[]',
-												`"candidates":[${JSON.stringify({ proposed_verdict: "confirmed", ...claimed })}]`,
-											)(answer.text),
-										}
-									: invocation.role === "candidate-verifier"
-										? {
-												text: JSON.stringify({
-													decision: "confirmed",
-													record: keysFinding,
-												}),
-											}
-										: invocation.role === "record-verifier"
-											? {
-													text: JSON.stringify({
-														decision: "verified",
-														fingerprint: keysFinding.fingerprint,
-													}),
-												}
-											: answer,
-							),
-					})
+					yield* audit(prior.id, null, reportingAgents())
 					const before = yield* store.listFindings(target.id)
 					const next = yield* store.startRun({
 						targetId: target.id,
@@ -2346,6 +2339,7 @@ describe("auditWithAgents, a run that stops", () => {
 				isPlatformRestart(Cause.interrupt()),
 				died("Durable Object instance is no longer active"),
 				died("Durable Object reset because its code was updated."),
+				died("Network connection lost."),
 				died('relation "security_audit_runs" does not exist'),
 				isPlatformRestart(Cause.fail(new Error("cannot pin main"))),
 				// The sandbox is its own Durable Object: its reset fails a step, and nothing replays that.
@@ -2353,7 +2347,7 @@ describe("auditWithAgents, a run that stops", () => {
 					Cause.fail(new Error("Durable Object reset because its code was updated.")),
 				),
 			],
-			[true, true, true, false, false, false],
+			[true, true, true, true, false, false, false],
 		)
 	})
 

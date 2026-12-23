@@ -217,6 +217,25 @@ describe("runAudit, what a run may call clean", () => {
 			[FINGERPRINT, "confirmed"],
 		])
 	})
+
+	it("discloses what blocked a unit that takes such a claim", async () => {
+		const { result } = await runScripted(baseInput(), (i) => {
+			if (i.role !== "hunter") return small(i)
+			const answer = hunterAnswer(i, Arr.map([KEYS, SEARCH], idOf))
+			return json({
+				...answer,
+				units: Arr.map(answer.units, ({ candidate_fingerprints: _named, ...unit }) => ({
+					...unit,
+					disposition: "blocked",
+					unresolved: ["the key service source is missing"],
+				})),
+			})
+		})
+		expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["confirmed"])
+		expect(
+			Arr.some(result.gaps, Str.includes("reviewed only in part: the key service source is missing")),
+		).toBe(true)
+	})
 })
 
 describe("runAudit, a record its verifiers contradict", () => {
@@ -238,6 +257,19 @@ describe("runAudit, a record its verifiers contradict", () => {
 		expect(result.estimates.get(FINGERPRINT)?.overall_severity).toBe("high")
 		expect(Arr.some(result.gaps, Str.includes("its verifiers disagreed"))).toBe(true)
 		expect(ledgerErrors(result.ledger)).toEqual([])
+	})
+
+	it("keeps it as an open lead when its verifiers never stop disagreeing", async () => {
+		const { result } = await runScripted(baseInput(), (i) =>
+			i.role !== "record-verifier"
+				? small(i)
+				: json({
+						decision: "replace",
+						reason: "the other verdict",
+						record: /-[13]$/u.test(i.agentId) ? confirmed() : rejectedRecord,
+					}),
+		)
+		expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["needs_validation"])
 	})
 
 	it("rejects it once a third verifier agrees", async () => {

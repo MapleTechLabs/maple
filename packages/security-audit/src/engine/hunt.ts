@@ -98,7 +98,8 @@ const isSuppressed = (s: EngineState, candidate: Candidate): boolean => {
 
 /**
  * A claim no unit names is still a claim someone paid for: it joins the unit whose review reached its
- * files, else the hunter's first, instead of being dropped while that unit counts as covered.
+ * files, else the hunter's first, instead of being dropped while that unit counts as covered. A
+ * blocked unit takes one only when every unit is blocked.
  */
 const linkOrphans = (result: HunterResult): HunterResult => {
 	const listed = new Set(Arr.flatMap(result.units, (unit) => unit.candidate_fingerprints))
@@ -108,9 +109,15 @@ const linkOrphans = (result: HunterResult): HunterResult => {
 	)
 	return Arr.reduce(orphans, result, (acc, candidate) => {
 		const files = filesOf(candidate)
-		const home = Option.getOrElse(
-			Arr.findFirstIndex(acc.units, (unit) => Arr.some(unit.reviewed_paths, (path) => files.has(path))),
-			() => 0,
+		const reached = (unit: HunterResult["units"][number]) =>
+			Arr.some(unit.reviewed_paths, (path) => files.has(path))
+		const home = Arr.findFirstIndex(
+			acc.units,
+			(unit) => unit.disposition !== "blocked" && reached(unit),
+		).pipe(
+			Option.orElse(() => Arr.findFirstIndex(acc.units, (unit) => unit.disposition !== "blocked")),
+			Option.orElse(() => Arr.findFirstIndex(acc.units, reached)),
+			Option.getOrElse(() => 0),
 		)
 		return {
 			...acc,
@@ -193,7 +200,24 @@ const applyHunterResult = (
 				{ candidate, agentId },
 			]),
 	)
-	return { ...s, ledger, candidates, uncovered: [...s.uncovered, ...result.uncovered] }
+	// A blocked unit that took a claim now waits for a verdict; what blocked its review stays disclosed.
+	const blocked = new Set(
+		Arr.map(
+			Arr.filter(answer.units, (unit) => unit.disposition === "blocked"),
+			(unit) => unit.coverage_id,
+		),
+	)
+	const partly = Arr.map(
+		Arr.filter(appliedUnits, (unit) => unit.disposition === "candidate" && blocked.has(unit.coverage_id)),
+		(unit) => `unit ${unit.coverage_id} reviewed only in part: ${Arr.join(unit.unresolved, "; ")}`,
+	)
+	return {
+		...s,
+		ledger,
+		candidates,
+		uncovered: [...s.uncovered, ...result.uncovered],
+		gaps: Arr.dedupe([...s.gaps, ...partly]),
+	}
 }
 
 const runHunter = (

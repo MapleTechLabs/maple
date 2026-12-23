@@ -21,7 +21,7 @@ import {
 	securityAuditSpendWindow,
 	type SecurityAuditWorkflowPayload,
 } from "@maple/domain/security-audit"
-import { durableStep } from "@maple/backend-platform/durable-step"
+import { durableStep, isInstanceLost } from "@maple/backend-platform/durable-step"
 import { trackSecurityAuditCharge } from "@maple/backend-core/billing/autumn-tracker"
 import { OrgOpenRouterKeyService } from "@maple/backend-core/org/OrgOpenRouterKeyService"
 import { ExecutorService } from "@maple/backend-security/sandbox/ExecutorService"
@@ -51,6 +51,7 @@ import {
 	EVERYTHING_CHANGED,
 	type PriorRun,
 	runAudit,
+	withOpenFindings,
 } from "@maple/security-audit"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
@@ -198,6 +199,9 @@ const messageOf = (error: unknown): string =>
 		? error.message
 		: String(error)
 
+/** Open findings taken over from runs before the prior one; a step's result must stay small. */
+const MAX_OPEN_FINDINGS = 50
+
 /**
  * Whether an agent may launch: the store's reservation, or the org's AI credits ran out.
  * `spend_limit_reached` is only ever replayed, from a step an older deploy recorded.
@@ -229,7 +233,9 @@ export const isPlatformRestart = (cause: Cause.Cause<unknown>): boolean =>
 	Cause.hasInterruptsOnly(cause) ||
 	Arr.some(
 		cause.reasons,
-		(reason) => Cause.isDieReason(reason) && PLATFORM_RESTART.test(messageOf(reason.defect)),
+		(reason) =>
+			Cause.isDieReason(reason) &&
+			(isInstanceLost(reason.defect) || PLATFORM_RESTART.test(messageOf(reason.defect))),
 	)
 
 /**
@@ -721,7 +727,7 @@ export const auditWithAgents = <E, R>(
 				row.metadata !== null &&
 				row.metadata.repo === payload.repository,
 		)
-		const prior: PriorRun | null = Option.isNone(priorRow)
+		const priorRun: PriorRun | null = Option.isNone(priorRow)
 			? null
 			: {
 					runId: priorRow.value.id,
@@ -732,6 +738,33 @@ export const auditWithAgents = <E, R>(
 					findings: yield* store.listRunFindings(priorRow.value.id),
 					estimates: yield* store.listRunFindingEstimates(priorRow.value.id),
 				}
+		// A step, unlike the finished run: this run changes the target's findings as it goes.
+		const openFindings =
+			priorRun === null || Option.isNone(self)
+				? []
+				: yield* durableStep(
+						"open-findings",
+						Effect.map(store.listFindings(self.value.targetId), (rows) =>
+							Arr.map(
+								Arr.take(
+									Arr.filter(
+										rows,
+										(row) =>
+											row.status === "open" &&
+											row.verdict !== "rejected" &&
+											!Arr.some(
+												priorRun.findings,
+												(f) => f.fingerprint === row.fingerprint,
+											),
+									),
+									MAX_OPEN_FINDINGS,
+								),
+								(row) => ({ record: row.record, estimate: row.estimatedSeverity }),
+							),
+						),
+						STEP_RETRY,
+					)
+		const prior = priorRun === null ? null : withOpenFindings(priorRun, openFindings)
 		const changed =
 			prior === null
 				? []
@@ -912,18 +945,9 @@ export const auditWithAgents = <E, R>(
 					fingerprintsOf,
 				),
 			])
-			const known = new Set(Arr.map(prior?.findings ?? [], (f) => f.fingerprint))
-			// A finding a run between `prior` and this one opened before it stopped: this run was never
-			// told about it, so nobody raising it again says nothing.
-			const isNews = (f: { readonly fingerprint: string; readonly lastSeenRunId: string }) =>
-				known.has(f.fingerprint)
-					? Effect.succeed(false)
-					: Effect.map(store.getRun(f.lastSeenRunId), (seen) =>
-							Option.exists(
-								Option.all([seen, priorRow]),
-								([run, before]) => run.startedAt > before.startedAt,
-							),
-						)
+			// Only what the prior run itself reported: the diff is against its commit, so for an older or
+			// newer finding it says nothing about a fix.
+			const known = new Set(Arr.map(priorRun?.findings ?? [], (f) => f.fingerprint))
 			if (
 				result.status === "complete" &&
 				result.gaps.length === 0 &&
@@ -943,6 +967,7 @@ export const auditWithAgents = <E, R>(
 					(f) =>
 						f.status === "open" &&
 						f.verdict !== "rejected" &&
+						known.has(f.fingerprint) &&
 						!reported.has(f.fingerprint) &&
 						!unaudited.has(f.fingerprint) &&
 						changedSincePrior([
@@ -950,11 +975,10 @@ export const auditWithAgents = <E, R>(
 							...Arr.map(f.record.evidence, (e) => e.file),
 						]),
 				)
-				const gone = yield* Effect.filter(missing, (f) => Effect.map(isNews(f), (news) => !news))
-				if (gone.length > 0)
+				if (missing.length > 0)
 					yield* store.markFixed(
 						row.value.targetId,
-						Arr.map(gone, (f) => f.fingerprint),
+						Arr.map(missing, (f) => f.fingerprint),
 						payload.runId,
 					)
 			}

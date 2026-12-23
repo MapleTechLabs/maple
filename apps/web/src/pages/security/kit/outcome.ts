@@ -412,6 +412,10 @@ const NOTE_PATTERNS: ReadonlyArray<readonly [RegExp, (caught: ReadonlyArray<stri
 			/^\S+ proposed (\d+) of (\d+) units the ledger refused$/u,
 			([, refused, all]) => `${refused ?? ""} of ${all ?? ""} proposed units could not be added.`,
 		],
+		[
+			/^unit \S+ reviewed only in part: (.+)$/u,
+			([, why]) => `A unit was reviewed only in part: ${why ?? ""}`,
+		],
 		[/^\S+ promoted (.+)$/u, ([, path]) => `Kept a file as evidence: ${path ?? ""}`],
 		[
 			/^record (\S+) kept as needs_validation, its verifiers disagreed/u,

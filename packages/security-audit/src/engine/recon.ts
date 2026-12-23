@@ -5,7 +5,8 @@
 import { Number as Num, Effect, Option, Ref, Array as Arr, Record as Rec } from "effect"
 import { focusedReconPrompt, RECON_AGENTS, reconPrompt, synthesisPrompt } from "../prompts"
 import { SynthesisResult } from "../results"
-import type { CoverageUnit, Finding, Profile } from "../schema"
+import type { CoverageUnit, Finding, Profile, Severity } from "../schema"
+import { changedMatcher } from "./changes"
 import {
 	admitUnits,
 	type LedgerUnit,
@@ -26,6 +27,56 @@ export const minimumInvocations = (profile: Profile): number =>
 const recordFiles = (record: Finding): ReadonlyArray<string> => [
 	...new Set([...Arr.map(record.trace, (step) => step.file), ...Arr.map(record.evidence, (e) => e.file)]),
 ]
+
+/**
+ * The prior run with the target's open findings it does not hold: a run that stopped found them, or
+ * ended before checking them again. Each joins the unit that already carries it or whose review
+ * reached its files, so this run looks at it again. One no unit answers for is left out.
+ */
+export const withOpenFindings = (
+	prior: PriorRun,
+	open: ReadonlyArray<{ readonly record: Finding; readonly estimate: Severity | null }>,
+): PriorRun => {
+	const held = new Set(Arr.map(prior.findings, (record) => record.fingerprint))
+	const missing = Arr.filter(open, ({ record }) => !held.has(record.fingerprint))
+	const known = new Set([...held, ...Arr.map(missing, ({ record }) => record.fingerprint)])
+	// A unit with work of its own left (never hunted, or a claim nobody checked) is hunted, not carried.
+	const settled = (unit: CoverageUnit) =>
+		unit.status !== "not_applicable" &&
+		unit.status !== "out_of_scope" &&
+		(unit.status === "covered" ||
+			unit.status === "candidate" ||
+			unit.carried_fingerprint !== undefined) &&
+		Arr.every(unit.result_fingerprints, (fp) => known.has(fp))
+	return Arr.reduce(missing, prior, (acc, { record, estimate }) => {
+		const fp = record.fingerprint
+		const reaches = changedMatcher(recordFiles(record))
+		const home = Arr.findFirstIndex(
+			acc.ledger,
+			(unit) =>
+				settled(unit) && (unit.carried_fingerprint === fp || unit.result_fingerprints.includes(fp)),
+		).pipe(
+			Option.orElse(() =>
+				Arr.findFirstIndex(
+					acc.ledger,
+					(unit) => settled(unit) && reaches([...unit.starting_paths, ...unit.reviewed_paths]),
+				),
+			),
+		)
+		if (Option.isNone(home)) return acc
+		return {
+			...acc,
+			findings: [...acc.findings, record],
+			estimates:
+				estimate === null ? (acc.estimates ?? new Map()) : new Map(acc.estimates).set(fp, estimate),
+			ledger: Arr.map(acc.ledger, (unit, index) =>
+				index === home.value
+					? { ...unit, result_fingerprints: Arr.dedupe([...unit.result_fingerprints, fp]) }
+					: unit,
+			),
+		}
+	})
+}
 
 interface PriorPlan {
 	readonly units: ReadonlyArray<LedgerUnit>

@@ -324,7 +324,7 @@ type RecordCheck =
 	| {
 			readonly _tag: "Unchecked"
 			readonly reason: "verifier" | "unfunded" | "unsettled"
-			/** The replacement a verifier asked for that no further one agreed to. */
+			/** The last answer that contradicted the record's verdict, else the last one asked for. */
 			readonly disputed?: Estimated
 	  }
 
@@ -371,12 +371,13 @@ const verifyRecord = (engine: Engine, start: Estimated, index: number) =>
 			current: Estimated,
 			depth: number,
 			retried: boolean,
+			contradiction?: Estimated,
 		): Effect.Effect<RecordCheck, AuditStoreError> =>
 			Effect.gen(function* () {
 				const unchecked = (reason: "verifier" | "unfunded" | "unsettled"): RecordCheck =>
 					depth === 0
 						? { _tag: "Unchecked", reason }
-						: { _tag: "Unchecked", reason, disputed: current }
+						: { _tag: "Unchecked", reason, disputed: contradiction ?? current }
 				if ((yield* engine.remaining) < 1) return unchecked("unfunded")
 				if (depth > MAX_MATERIAL_CHAIN) return unchecked("unsettled")
 				const agentId = `record-${Num.increment(index)}-${depth}${retried ? "-r1" : ""}`
@@ -394,7 +395,8 @@ const verifyRecord = (engine: Engine, start: Estimated, index: number) =>
 						? verdict.fingerprint === current.record.fingerprint
 						: verdict.record.fingerprint === current.record.fingerprint &&
 							findingsErrors([verdict.record]).length === 0)
-				if (!usable) return retried ? unchecked("verifier") : yield* step(current, depth, true)
+				if (!usable)
+					return retried ? unchecked("verifier") : yield* step(current, depth, true, contradiction)
 				if (verdict.decision === "verified") return { _tag: "Final", ...current } as const
 				// A revised estimate alone is not material: it is Maple's, outside the skill's record.
 				const next = {
@@ -405,7 +407,12 @@ const verifyRecord = (engine: Engine, start: Estimated, index: number) =>
 							: null,
 				}
 				return isMaterial(current.record, verdict.record)
-					? yield* step(next, Num.increment(depth), false)
+					? yield* step(
+							next,
+							Num.increment(depth),
+							false,
+							next.record.verdict === start.record.verdict ? contradiction : next,
+						)
 					: ({ _tag: "Final", ...next } as const)
 			})
 		return yield* step(start, 0, false)
