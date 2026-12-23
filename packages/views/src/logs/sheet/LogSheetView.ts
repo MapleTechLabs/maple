@@ -582,7 +582,9 @@ const isCurrentLog = (log: LogRecord, current: LogRecord): boolean =>
 
 const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray<LogRecord>) => {
 	const current = state.log
-	const logs = Arr.sort(data, (a: LogRecord, b: LogRecord) =>
+	// A long trace returns its newest logs only: an older one on show is added, so the timeline has it.
+	const isHeld = Arr.some(data, (log) => isCurrentLog(log, current))
+	const logs = Arr.sort(isHeld ? data : [...data, current], (a: LogRecord, b: LogRecord) =>
 		Str.localeCompare(b.exactTimestamp)(a.exactTimestamp),
 	)
 	if (logs.length <= 1) return EmptyMessage(h).children("No other logs in this trace")
@@ -672,7 +674,7 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 	)
 }
 
-/** Every log in this log's trace, with span boundaries; `null` for a log outside a trace. */
+/** This log's trace, its newest logs when there are many, with span boundaries; `null` outside a trace. */
 export const TraceTimeline = <M>(h: Html.H<M>, state: SheetState<M>) => {
 	if (state.log.traceId === undefined || state.log.traceId === "") return null
 	const count = AsyncResult.isSuccess(state.traceLogs) ? state.traceLogs.value.length : 0
@@ -686,7 +688,9 @@ export const TraceTimeline = <M>(h: Html.H<M>, state: SheetState<M>) => {
 				h.span
 					.attrs({
 						class: "ml-1 text-foreground-subtle",
-						title: isTruncated ? `Showing the first ${TRACE_LOG_LIMIT} logs returned` : undefined,
+						title: isTruncated
+							? `Showing the newest ${TRACE_LOG_LIMIT} logs of this trace`
+							: undefined,
 					})
 					.children(isTruncated ? `${TRACE_LOG_LIMIT}+` : String(count)),
 		),
