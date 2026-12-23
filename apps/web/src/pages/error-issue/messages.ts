@@ -123,6 +123,7 @@ export const IssueMessage = UiSchema.TaggedEnum({
 	SucceededComment: {},
 	FailedComment: { failure: LoadFailure },
 	ClickedRetryEvents: {},
+	ClickedRetryPullRequests: {},
 	ClickedRetryGrouping: {},
 	ClickedRetrySimilar: {},
 	ToggledSkippedFrames: { fingerprintHash: Schema.String },

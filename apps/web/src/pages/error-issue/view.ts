@@ -230,10 +230,11 @@ const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 					? VerificationCard(h, verification, detail.issue.workflowState, view.nowMs)
 					: isTriager &&
 						  AWAITING_FIX_STATES.has(detail.issue.workflowState) &&
+						  AsyncResult.isSuccess(view.reads.pullRequests) &&
 						  pullRequests.length === 0
 						? AttachNudge(h)
 						: null,
-				PullRequestsPanel(h, pullRequests, {
+				PullRequestsPanel(h, view.reads.pullRequests, {
 					isBusy: view.model.isAttaching || view.model.isDetaching,
 					canTriage: isTriager,
 					grants: view.grants,

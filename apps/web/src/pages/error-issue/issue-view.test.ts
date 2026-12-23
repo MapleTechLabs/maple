@@ -27,6 +27,7 @@ import {
 import { issueFixtureLayer, issueFixtureProps, seededIssuePage } from "./fixtures"
 import { ISSUE_STATES, type IssueState } from "./issue-states"
 
+import { affectedUserHref } from "./view-affected-users"
 import { ruleLabel } from "./view-grouping"
 import { IssueStats, type StatInputs } from "./view-overview"
 import { occurrenceColumnsOf, OccurrencesTable } from "./view-tables"
@@ -147,6 +148,28 @@ const activityHtmlWith = (
 		},
 		options,
 	)
+
+it("pull requests that failed to load are not read as none", async () => {
+	const [none, failed] = await Promise.all([
+		htmlOf(stateOf("awaiting-fix")),
+		htmlOf(stateOf("pull-requests-failed")),
+	])
+	expect(none).toContain("Attach the pull request that fixes this")
+	expect(failed).toContain("load the pull requests")
+	expect(failed).not.toContain("Attach the pull request that fixes this")
+	expect(failed).not.toContain("No pull request is attached")
+})
+
+it("an affected user's link carries the window the issue shows, its default too", () => {
+	expect(affectedUserHref("ada", {})).toContain("timePreset=12h")
+	expect(affectedUserHref("ada", { timePreset: "24h" })).toContain("timePreset=24h")
+	const picked = affectedUserHref("ada", {
+		startTime: "2026-10-01 10:00:00",
+		endTime: "2026-10-01 11:00:00",
+	})
+	expect(picked).toContain("startTime=")
+	expect(picked).not.toContain("timePreset")
+})
 
 describe("error issue activity markdown", () => {
 	it("renders bold, italic, inline code, fenced code blocks, lists, safe links, and line breaks", async () => {

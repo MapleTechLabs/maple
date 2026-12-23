@@ -7,16 +7,21 @@ import { DocsLink } from "@maple/views/kit/DocsLink"
 import { docsUrl } from "../../kit/docs"
 import { GatedControl } from "../../kit/GatedControl"
 import { IssueMessage } from "./messages"
+import type { IssueView } from "./view-context"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { SectionHeading } from "../../kit/SectionHeading"
+import { AsyncResult } from "effect/reactivity"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Item, ItemContent, ItemDescription, ItemMedia } from "@maple/views/kit/Item"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { DividedList } from "@maple/views/kit/Rule"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
@@ -97,12 +102,32 @@ const pullRequestRow = (h: H, pr: ErrorIssuePullRequestDocument, state: PanelSta
 	)
 }
 
-export const PullRequestsPanel = (
-	h: H,
-	pullRequests: ReadonlyArray<ErrorIssuePullRequestDocument>,
-	state: PanelState,
-) =>
-	Panel(h).children(
+export const PullRequestsPanel = (h: H, read: IssueView["reads"]["pullRequests"], state: PanelState) => {
+	const list = (pullRequests: ReadonlyArray<ErrorIssuePullRequestDocument>) =>
+		pullRequests.length === 0
+			? h.div
+					.class("space-y-2 px-4 py-3")
+					.children(
+						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+							state.canTriage
+								? "Attach the pull request that fixes this. When it merges, Maple watches for the error to come back and closes this issue if it doesn't."
+								: "No pull request is attached. When the one that fixes this merges, Maple watches for the error to come back and closes this issue if it doesn't.",
+						),
+						DocsLink(h, docsUrl("github"), "GitHub integration docs"),
+					)
+			: DividedList(h, { as: "ul", bordered: false }).children(
+					Arr.map(pullRequests, (pr) => pullRequestRow(h, pr, state)),
+				)
+	const failed = (failure: LoadFailure) =>
+		h.div.class("px-4 py-3").children(
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load the pull requests",
+				variant: "inline",
+				onRetry: IssueMessage.ClickedRetryPullRequests(),
+			}),
+		)
+	return Panel(h).children(
 		PanelHeader(h, {
 			title: "Pull requests",
 			action: Gated(h, state, (isLocked) =>
@@ -118,21 +143,14 @@ export const PullRequestsPanel = (
 				).on("click", IssueMessage.ClickedAttach()),
 			),
 		}),
-		pullRequests.length === 0
-			? h.div
-					.class("space-y-2 px-4 py-3")
-					.children(
-						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-							state.canTriage
-								? "Attach the pull request that fixes this. When it merges, Maple watches for the error to come back and closes this issue if it doesn't."
-								: "No pull request is attached. When the one that fixes this merges, Maple watches for the error to come back and closes this issue if it doesn't.",
-						),
-						DocsLink(h, docsUrl("github"), "GitHub integration docs"),
-					)
-			: DividedList(h, { as: "ul", bordered: false }).children(
-					Arr.map(pullRequests, (pr) => pullRequestRow(h, pr, state)),
-				),
+		AsyncResult.matchWithError(read, {
+			onInitial: () => h.div.class("px-4 py-3").children(Skeleton(h, { className: "h-8 w-full" })),
+			onError: failed,
+			onDefect: (defect) => failed(toLoadFailure(defect)),
+			onSuccess: ({ value }) => list(value.pullRequests),
+		}),
 	)
+}
 
 /** The awaiting-fix nudge: work is under way and nothing tells Maple which fix to watch. */
 export const AttachNudge = (h: H) =>

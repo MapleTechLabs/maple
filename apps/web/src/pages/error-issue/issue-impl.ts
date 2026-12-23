@@ -30,6 +30,7 @@ import {
 	RefreshIssueGrouping,
 	RetryIssueEvents,
 	RetryIssueGrouping,
+	RetryIssuePullRequests,
 	RetrySimilarIssues,
 	RunIssueWrite,
 	SplitOutFingerprint,
@@ -356,6 +357,7 @@ export const issuePageImpl: Impl = {
 		FailedComment: ($, { failure }) =>
 			$.evolve({ isCommenting: false }).run(toast("error", "Couldn't add comment", failure.message)),
 		ClickedRetryEvents: ($) => $.run(RetryIssueEvents.make(issueArgs($.props))),
+		ClickedRetryPullRequests: ($) => $.run(RetryIssuePullRequests.make(issueArgs($.props))),
 		ClickedRetryGrouping: ($) => $.run(RetryIssueGrouping.make(issueArgs($.props))),
 		ClickedRetrySimilar: ($) => $.run(RetrySimilarIssues.make(issueArgs($.props))),
 		ToggledSkippedFrames: ($, { fingerprintHash }) =>

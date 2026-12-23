@@ -27,6 +27,7 @@ import {
 	ErrorIssueTag,
 	GetIssueGrouping,
 	ListIssueEvents,
+	ListIssuePullRequests,
 	ListSimilarIssues,
 } from "../../queries/error-issue"
 import { IssueMessage, IssueWrite } from "./messages"
@@ -58,6 +59,17 @@ export class RetryIssueEvents extends Command.Service<RetryIssueEvents>()("error
 	args: ListIssueEvents.args,
 	invalidates: (args) => [ListIssueEvents.entry(args)],
 }) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Try again on the pull requests. */
+export class RetryIssuePullRequests extends Command.Service<RetryIssuePullRequests>()(
+	"errorIssue/RetryPullRequests",
+	{
+		args: ListIssuePullRequests.args,
+		invalidates: (args) => [ListIssuePullRequests.entry(args)],
+	},
+) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
