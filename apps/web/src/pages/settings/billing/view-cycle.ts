@@ -50,9 +50,14 @@ const SPEND_CHART_HEIGHT = 190
 
 const BASE_COLOR = "var(--billing-base)"
 const BANDS = ["base", ...SPEND_FEATURES] as const
-/** The base band carries every fixed fee, so it names the add-ons when there are any. */
+/** The base band carries every fixed fee, so it names what joins the plan in it. */
+const baseLabel = (spend: SpendModel): string => {
+	const hasMonitors = Arr.some(spend.charges, (charge) => charge.kind === "monitors")
+	const extras = [...(spend.addOns.length > 0 ? ["add-ons"] : []), ...(hasMonitors ? ["monitors"] : [])]
+	return extras.length === 0 ? "Base plan" : `Plan + ${Arr.join(extras, " + ")}`
+}
 const bandLabel = (band: (typeof BANDS)[number], spend: SpendModel) =>
-	band === "base" ? (spend.addOns.length > 0 ? "Plan + add-ons" : "Base plan") : FEATURE_LABELS[band]
+	band === "base" ? baseLabel(spend) : FEATURE_LABELS[band]
 const bandColor = (band: (typeof BANDS)[number]) => (band === "base" ? BASE_COLOR : FEATURE_COLORS[band])
 
 /** The custom properties the plot reads: the projection's primary and the chrome. */
@@ -266,7 +271,7 @@ const maximumNote = (
 	inputs: CyclePanelInputs,
 ): ReadonlyArray<View.Content<Msg> | string> =>
 	inputs.maximumInvoiceCents !== null
-		? ["Base plan plus every overage cap"]
+		? [`${baseLabel(inputs.spend)} plus every overage cap`]
 		: inputs.uncappedCount === 0
 			? [
 					inputs.billsStorage

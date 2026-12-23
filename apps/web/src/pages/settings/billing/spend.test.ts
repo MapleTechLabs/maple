@@ -427,6 +427,35 @@ describe("buildSpendModel", () => {
 	})
 })
 
+describe("uptime monitors", () => {
+	const plan = startupPlanWith([...startupPlan.items, item("uptime_monitors", 10, 0.5)])
+	const withMonitors = (balance: Partial<BillingBalance>) =>
+		buildSpendModel({
+			customer: buildCustomer({ balances: { uptime_monitors: balance } }),
+			plans: [plan],
+			usage: undefined,
+			nowMs: NOW,
+		})
+
+	it("bills each monitor past the included ones once, never paced by the day", () => {
+		const model = withMonitors({ granted: 10, usage: 50, overageAllowed: true })
+		if (model === null) throw new Error("expected a model")
+		expect.soft(model.spendCents).toBe(5_900)
+		expect.soft(model.projectedCents).toBe(5_900)
+		expect.soft(Arr.map(costBreakdown(model), (line) => [line.label, line.cents])).toEqual([
+			["Startup plan", 3_900],
+			["40 uptime monitors past 10 included", 2_000],
+			["Usage overage", 0],
+		])
+	})
+
+	it("adds nothing within the allowance or on a plan that refuses the next monitor", () => {
+		const spendOf = (balance: Partial<BillingBalance>) => withMonitors(balance)?.spendCents
+		expect.soft(spendOf({ granted: 10, usage: 10, overageAllowed: true })).toBe(3_900)
+		expect.soft(spendOf({ granted: 10, usage: 12, overageAllowed: false })).toBe(3_900)
+	})
+})
+
 describe("costBreakdown", () => {
 	const byoc = new CatalogPlan({
 		id: "bringyourowncloud",
