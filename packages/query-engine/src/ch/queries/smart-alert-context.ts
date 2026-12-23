@@ -51,7 +51,7 @@ const httpStatus = CH.rawExpr(
 	T.uint16,
 )
 
-const isTarget = ($: Span, target: SmartAlertTarget) =>
+const isTarget = (target: SmartAlertTarget) =>
 	CH.toString_(
 		CH.rawExpr(
 			Match.value(target.kind).pipe(
@@ -84,7 +84,7 @@ const p90Ms = ($: Span, condition: CH.Condition) =>
 /** The spans the detector's number was measured over. */
 const measured = ($: Span, opts: SmartAlertContextOpts) => {
 	const subject = opts.subject === "database" ? isDatabaseCall($) : isRequest($)
-	return opts.target === undefined ? subject : subject.and(isTarget($, opts.target))
+	return opts.target === undefined ? subject : subject.and(isTarget(opts.target))
 }
 
 export const smartAlertSeriesRowSchema = Schema.Struct({
@@ -162,7 +162,7 @@ export function smartAlertContributorsQuery(opts: SmartAlertContributorsOpts) {
 				blamed:
 					opts.target === undefined
 						? CH.lit(0)
-						: sql(T.uint8)`countIf(${isTarget($, opts.target)}) > 0`,
+						: sql(T.uint8)`countIf(${isTarget(opts.target)}) > 0`,
 				calls: CH.countIf(current($)),
 				failures: failures($),
 				slowCalls: slowCalls($),
