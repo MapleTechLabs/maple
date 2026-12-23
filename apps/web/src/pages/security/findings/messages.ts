@@ -12,7 +12,7 @@ import {
 import { SecurityAreaLiteral } from "@maple/domain/security-findings"
 import { Command, UiSchema } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema } from "effect"
+import { Duration, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import {
 	SecurityFindingPolicyTag,
@@ -57,6 +57,8 @@ export const FindingsModel = Schema.Struct({
 	searchDraft: Schema.NullOr(Schema.Struct({ text: Schema.String, over: Schema.String })),
 	/** Writes made on this page, by row key, over what the list read. */
 	overrides: Schema.Record(Schema.String, TrackingOverride),
+	/** Days picked or being typed, by row, until they settle and save. */
+	dueDrafts: Schema.Record(Schema.String, Schema.String),
 	/** Rows with a write in flight. */
 	saving: Schema.Array(Schema.String),
 	isPolicyOpen: Schema.Boolean,
@@ -90,6 +92,8 @@ export const FindingsMessage = UiSchema.TaggedEnum({
 	ChangedOwner: { source: SecurityAreaLiteral, findingKey: Schema.String, value: Schema.String },
 	/** `value`: a `YYYY-MM-DD` day, or empty to follow the policy. */
 	ChangedDueDate: { source: SecurityAreaLiteral, findingKey: Schema.String, value: Schema.String },
+	/** The row's date held still; one typed over since is not `value` any more. */
+	SettledDueDate: { source: SecurityAreaLiteral, findingKey: Schema.String, value: Schema.String },
 	SucceededSetTracking: { rowKey: Schema.String, saved: SecurityFindingTrackingResponse },
 	FailedSetTracking: { rowKey: Schema.String, failure: LoadFailure },
 	ClickedEditPolicy: {},
@@ -119,6 +123,13 @@ export class RetryFindings extends Command.Service<RetryFindings>()("securityFin
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
+
+/** A date input reports a whole date after every digit, so typing "12" passes through "1". */
+export const WaitDueDateSettle = Command.make(
+	"securityFindings/WaitDueDateSettle",
+	{ args: { source: SecurityAreaLiteral, findingKey: Schema.String, value: Schema.String } },
+	(args) => Effect.as(Effect.sleep(Duration.seconds(1)), FindingsMessage.SettledDueDate(args)),
+)
 
 /** Sets a row's owner or due date; the row shows what was saved until the list reads it back. */
 export class SetFindingTracking extends Command.Service<SetFindingTracking>()(

@@ -32,6 +32,7 @@ import {
 	SaveFindingPolicy,
 	SetFindingTracking,
 	UnlinkFindingIssue,
+	WaitDueDateSettle,
 } from "./messages"
 
 const NOW = Date.UTC(2026, 11, 1, 12, 0)
@@ -379,13 +380,38 @@ it("security all findings: owners and due dates", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// a due date saves once it holds still, so typing "12" for the day does not save "1" first
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied()
+				const typed = (value: string) => ({ source: "cloud", findingKey: CLOUD_KEY, value }) as const
+				s.send(Msg.ChangedDueDate(typed("2026-12-01"))).keepPending(WaitDueDateSettle)
+				s.send(Msg.ChangedDueDate(typed("2026-12-12")))
+				s.resolve(WaitDueDateSettle, Msg.SettledDueDate(typed("2026-12-01")))
+				assert.deepStrictEqual(s.model.saving, [])
+				s.resolve(WaitDueDateSettle, Msg.SettledDueDate(typed("2026-12-12")))
+				expect(argsFor(s, "securityFindings/SetTracking")).toMatchObject({
+					request: { dueAt: Date.UTC(2026, 11, 12, 23, 59, 59, 999) },
+				})
+				assert.deepStrictEqual(s.model.dueDrafts, {})
+				s.fail(SetFindingTracking, failure).resolve(ShowToast, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// a due date set by hand is sent as the end of its UTC day; one write per row at a time
 	await expect(
 		run(
 			Effect.gen(function* () {
 				const s = yield* storied()
+				const settle = (value: string) =>
+					s.resolve(
+						WaitDueDateSettle,
+						Msg.SettledDueDate({ source: "cloud", findingKey: CLOUD_KEY, value }),
+					)
 				s.send(Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "2026-12-24" }))
-				s.expectExact(SetFindingTracking)
+				settle("2026-12-24").expectExact(SetFindingTracking)
 				expect(argsFor(s, "securityFindings/SetTracking")).toEqual({
 					request: {
 						source: "cloud",
@@ -395,17 +421,18 @@ it("security all findings: owners and due dates", async () => {
 				})
 				s.keepPending(SetFindingTracking)
 				s.send(Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "" }))
-				assert.strictEqual(s.pending.length, 1)
+				// The date waits for the write in flight.
+				settle("").keepPending(WaitDueDateSettle)
+				assert.strictEqual(s.pending.length, 2)
 				s.fail(SetFindingTracking, failure)
-				s.expectExact(ShowToast)
 				expect(argsFor(s, "app/ShowToast")).toMatchObject({
 					type: "error",
 					title: "Couldn't save the finding",
 				})
-				s.resolve(ShowToast, Component.noop)
+				s.resolve(ShowToast, Component.noop).expectExact(WaitDueDateSettle)
 				assert.deepStrictEqual(s.model.saving, [])
 				// Clearing it goes back to the policy.
-				s.send(Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "" }))
+				settle("")
 				expect(argsFor(s, "securityFindings/SetTracking")).toMatchObject({
 					request: { dueAt: null },
 				})

@@ -38,6 +38,7 @@ import {
 	type SelectFilter,
 	SetFindingTracking,
 	UnlinkFindingIssue,
+	WaitDueDateSettle,
 } from "./messages"
 import { Disabled, Forbidden, type ListState, LoadedBody } from "./view-body"
 import { PolicyDialog, TicketDialog } from "./view-dialogs"
@@ -155,11 +156,22 @@ const update: Impl["update"] = {
 		})
 		return write === null ? $.model : $.evolve({ saving: write.saving }).run(write.command)
 	},
-	ChangedDueDate: ($, { source, findingKey, value }) => {
-		const dueAt = value === "" ? null : dayToMs(value)
-		if (value !== "" && dueAt === null) return $.model
-		const write = trackingWrite($.model, source, findingKey, { dueAt })
-		return write === null ? $.model : $.evolve({ saving: write.saving }).run(write.command)
+	ChangedDueDate: ($, { source, findingKey, value }) =>
+		value !== "" && dayToMs(value) === null
+			? $.model
+			: $.evolve({ dueDrafts: { ...$.model.dueDrafts, [rowKey(source, findingKey)]: value } }).run(
+					WaitDueDateSettle.make({ source, findingKey, value }),
+				),
+	SettledDueDate: ($, { source, findingKey, value }) => {
+		const key = rowKey(source, findingKey)
+		if ($.model.dueDrafts[key] !== value) return $.model
+		const write = trackingWrite($.model, source, findingKey, {
+			dueAt: value === "" ? null : dayToMs(value),
+		})
+		// The row's owner is still saving: the date goes after it.
+		return write === null
+			? $.run(WaitDueDateSettle.make({ source, findingKey, value }))
+			: $.evolve({ saving: write.saving, dueDrafts: Rec.remove(key) }).run(write.command)
 	},
 	SucceededSetTracking: ($, { rowKey: key, saved }) =>
 		$.evolve({
@@ -340,6 +352,7 @@ export const seededFindingsPage = (seed: Partial<FindingsModel> = {}) =>
 			$.set({
 				searchDraft: null,
 				overrides: {},
+				dueDrafts: {},
 				saving: [],
 				isPolicyOpen: false,
 				policyDraft: null,
