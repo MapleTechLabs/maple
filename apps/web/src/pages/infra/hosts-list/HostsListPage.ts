@@ -38,7 +38,13 @@ import {
 	hostPeak,
 } from "./derive"
 import { countLabel } from "../model/kit/page-parts"
-import { nextSort, SortState, type SortAccessors, sortRowsBy } from "../../../kit/table-sort"
+import {
+	clickedUrlSort,
+	type Sort,
+	type SortAccessors,
+	sortFromUrl,
+	sortRowsBy,
+} from "../../../kit/table-sort"
 import { pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraHostsSearch } from "../../../route/search"
@@ -94,8 +100,6 @@ export const HostsListMessage = UiSchema.TaggedEnum({
 type HostsListMessage = typeof HostsListMessage.Type
 
 const HostsListModel = Schema.Struct({
-	/** Initial key `peak`, descending: the busiest of CPU, memory and disk. */
-	sort: SortState,
 	filterSections: FilterSectionsModel,
 	isInstallOpen: Schema.Boolean,
 	...FrameFields,
@@ -105,6 +109,9 @@ type Model = typeof HostsListModel.Type
 export const CompleteHostsReloadSpin = reloadSpin("infra-hosts/CompleteReloadSpin", (version) =>
 	HostsListMessage.CompletedReloadSpin({ version }),
 )
+
+/** Without a chosen column: the busiest of CPU, memory and disk first. */
+const DEFAULT_SORT: Sort = { key: "peak", dir: "desc" }
 
 /** The `HostRow` columns the table sorts by key. */
 export const HOST_SORT_ACCESSORS: SortAccessors<HostRow> = new Map<string, (row: HostRow) => string | number>(
@@ -217,7 +224,8 @@ const HostsToolbar = (h: H, query: string | undefined, trailing?: string) =>
 const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiting: boolean) => {
 	const scope = state.search.scope
 	const filtered = filterHosts(hosts, scope, state.search.q ?? "", state.referenceTime, state.search)
-	const sorted = sortRowsBy(filtered, state.model.sort, HOST_SORT_ACCESSORS)
+	const sort = sortFromUrl(state.search, DEFAULT_SORT)
+	const sorted = sortRowsBy(filtered, sort, HOST_SORT_ACCESSORS)
 	const timeSearch = effectiveTimeSearch(state.search, DEFAULT_PRESET)
 	return h.div
 		.attrs({
@@ -249,7 +257,7 @@ const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiti
 						timeZone: state.timeZone,
 						timeSearch,
 						isWaiting,
-						sort: state.model.sort,
+						sort,
 						onSort: (key) => HostsListMessage.ClickedSort({ key }),
 						onClearFilters: HostsListMessage.ClickedClearSearch(),
 					}),
@@ -289,7 +297,6 @@ const showsSetupEmpty = (hosts: AsyncResult.AsyncResult<ReadonlyArray<HostRow>, 
 export const HostsListPageNoDeps = HostsListDef.make({
 	init: ($) =>
 		$.set({
-			sort: { key: "peak", dir: "desc" },
 			filterSections: initFilterSections(),
 			isInstallOpen: false,
 			...initFrame(),
@@ -306,7 +313,14 @@ export const HostsListPageNoDeps = HostsListDef.make({
 						.selected,
 				}),
 			),
-		ClickedClearSearch: ($) => $.run(navigate(pickTimeSearch($.props.search))),
+		ClickedClearSearch: ($) =>
+			$.run(
+				navigate({
+					...pickTimeSearch($.props.search),
+					sortBy: $.props.search.sortBy,
+					sortDir: $.props.search.sortDir,
+				}),
+			),
 		ClickedClearFilters: ($) =>
 			$.run(
 				navigate({
@@ -321,7 +335,14 @@ export const HostsListPageNoDeps = HostsListDef.make({
 			return $.evolve({ filterSections: next.model }).run(...next.commands)
 		},
 		ClickedSort: ($, { key }) =>
-			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["hostName"] }) }),
+			$.run(
+				navigate({
+					...$.props.search,
+					...clickedUrlSort(sortFromUrl($.props.search, DEFAULT_SORT), key, DEFAULT_SORT, {
+						stringKeys: ["hostName"],
+					}),
+				}),
+			),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		...frameHandlers({
 			message: HostsListMessage,

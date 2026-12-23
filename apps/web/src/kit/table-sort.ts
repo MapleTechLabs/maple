@@ -64,6 +64,25 @@ export const urlSortPatch = <K extends string>(
 		: { sortBy: key, sortDir }
 }
 
+type UrlSort<K extends string> = Readonly<{ sortBy?: K | undefined; sortDir?: SortDir | undefined }>
+
+/** The order a list's URL holds, `defaults` when it holds none. */
+export const sortFromUrl = <K extends string>(search: UrlSort<K>, defaults: Sort): Sort =>
+	search.sortBy === undefined ? defaults : { key: search.sortBy, dir: search.sortDir ?? "desc" }
+
+/** The URL's order after a header click, by `nextSort`; the default order leaves the URL. */
+export const clickedUrlSort = <K extends string>(
+	sort: Sort,
+	key: K,
+	defaults: Sort,
+	options?: Parameters<typeof nextSort<string>>[2],
+): UrlSort<K> => {
+	const next = nextSort<string>(sort, key, options)
+	return next.key === null || (next.key === defaults.key && next.dir === defaults.dir)
+		? { sortBy: undefined, sortDir: undefined }
+		: { sortBy: key, sortDir: next.dir }
+}
+
 /** A stable sort by the active column, source order without one. */
 export const sortRows = <Row>(
 	rows: ReadonlyArray<Row>,

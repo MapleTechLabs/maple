@@ -12,7 +12,7 @@ import {
 import { toggledValue } from "@maple/views/kit/filters/facet-lists"
 import { Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { nextSort, SortState } from "../../../kit/table-sort"
+import { clickedUrlSort, type Sort, sortFromUrl } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
 import { effectiveTimeSearch } from "../kit/DetailPivots"
 import { AppRoute, hrefOf } from "../../../route"
@@ -80,8 +80,6 @@ export const WorkloadsListMessage = UiSchema.TaggedEnum({
 const Msg = WorkloadsListMessage
 
 const WorkloadsListModel = Schema.Struct({
-	/** No initial key (the server sorts worst first), resettable. */
-	sort: SortState,
 	filterSections: FilterSectionsModel,
 	isInstallOpen: Schema.Boolean,
 	...FrameFields,
@@ -137,6 +135,9 @@ const WorkloadsListDef = Html.component({
 	},
 })
 
+/** No column: the server sorts worst first. */
+const DEFAULT_SORT: Sort = { key: null, dir: "desc" }
+
 /** Typing in the search replaces history: Back leaves the list, it does not untype. */
 const navigate = (search: Search, isReplace = false) =>
 	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesWorkloads({ search })), isReplace })
@@ -144,7 +145,6 @@ const navigate = (search: Search, isReplace = false) =>
 export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 	init: ($) =>
 		$.set({
-			sort: { key: null, dir: "desc" },
 			filterSections: initFilterSections(),
 			isInstallOpen: false,
 			...initFrame(),
@@ -163,9 +163,15 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 		ChangedKind: ($, { kind }) => $.run(navigate({ ...$.props.search, kind, workloadNames: undefined })),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined, scope: undefined })),
 		ClickedSort: ($, { key }) =>
-			$.evolve({
-				sort: nextSort($.model.sort, key, { stringKeys: ["workloadName"], resettable: true }),
-			}),
+			$.run(
+				navigate({
+					...$.props.search,
+					...clickedUrlSort(sortFromUrl($.props.search, DEFAULT_SORT), key, DEFAULT_SORT, {
+						stringKeys: ["workloadName"],
+						resettable: true,
+					}),
+				}),
+			),
 		ToggledFacetOption: ($, { facet, name }) =>
 			$.run(
 				navigate({
@@ -175,7 +181,14 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 				}),
 			),
 		ClickedClearFilters: ($) =>
-			$.run(navigate({ ...pickTimeSearch($.props.search), kind: $.props.search.kind })),
+			$.run(
+				navigate({
+					...pickTimeSearch($.props.search),
+					kind: $.props.search.kind,
+					sortBy: $.props.search.sortBy,
+					sortDir: $.props.search.sortDir,
+				}),
+			),
 		ClickedRetryWorkloads: ($) => $.run(RetryInfraWorkloads.make({})),
 		GotFilterSections: ($, { message }) => {
 			const next = updateFilterSections($.model.filterSections, message)
@@ -247,7 +260,7 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 							search,
 							kind,
 							kindLabel,
-							sort: model.sort,
+							sort: sortFromUrl(search, DEFAULT_SORT),
 							isProbePending: isProbePending(infra),
 							isClusterReporting: isClusterReporting(infra),
 							referenceTime: window?.window.endTime ?? "",
