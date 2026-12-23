@@ -1,8 +1,9 @@
-import rss from "@astrojs/rss"
 import type { APIContext } from "astro"
 import { getSortedReleases } from "../../lib/changelog"
 import { CATEGORY_LABELS } from "../../lib/changelog-meta"
-import { Array as Arr, String as Str } from "effect"
+import { rss } from "../../lib/rss"
+import { escapeHtml } from "@maple/strings"
+import { Array as Arr } from "effect"
 
 export async function GET(context: APIContext) {
 	const releases = await getSortedReleases()
@@ -25,18 +26,10 @@ export async function GET(context: APIContext) {
 				title: release.data.title,
 				pubDate: release.data.date,
 				description: release.data.description,
-				link: `/changelog/${release.id}`,
-				categories: [CATEGORY_LABELS[release.data.category]],
+				path: `/changelog/${release.id}`,
+				category: CATEGORY_LABELS[release.data.category],
 				content: cover || undefined,
 			}
 		}),
-		customData: "<language>en-us</language>",
 	})
-}
-
-function escapeHtml(value: string): string {
-	return Str.replace(
-		/"/g,
-		"&quot;",
-	)(Str.replace(/>/g, "&gt;")(Str.replace(/</g, "&lt;")(Str.replace(/&/g, "&amp;")(value))))
 }

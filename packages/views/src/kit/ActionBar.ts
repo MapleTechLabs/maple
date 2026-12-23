@@ -21,7 +21,7 @@ const ACTION_BAR_CARD = `sticky bottom-[calc(--spacing(4)+env(safe-area-inset-bo
 // a step in dark (the popover barely clears the page) and takes a deeper shade, so rows scrolling
 // under it stay behind it without a backdrop strip. It rises in once; reduced motion just shows it.
 const ACTION_BAR_PILL_BASE =
-	"z-10 mt-auto mx-auto w-fit max-w-full self-center rounded-full border border-input bg-popover py-1 pe-1 ps-3.5 text-popover-foreground shadow-float before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary animate-in fade-in-0 slide-in-from-bottom-3 zoom-in-97 [animation-duration:200ms] ease-out transition-none motion-reduce:animate-none"
+	"z-10 mt-auto mx-auto w-fit max-w-full self-center rounded-full border border-input bg-popover py-1 pe-1 ps-3.5 text-popover-foreground shadow-float before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary animate-enter [--enter-scale:0.97] [--enter-y:--spacing(3)] [animation-duration:200ms] ease-out transition-none motion-reduce:animate-none"
 
 const ACTION_BAR_PILL_STATIC = `relative ${ACTION_BAR_PILL_BASE}`
 

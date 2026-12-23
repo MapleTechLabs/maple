@@ -1,6 +1,6 @@
-import { BrowserKeyValueStore } from "@effect/platform-browser"
 import { MapleApi, SelfHostedLoginRequest, UnauthorizedError } from "@maple/domain/http"
 import { apiBaseUrl } from "./api-base-url"
+import { withSessionStorage } from "./session-storage"
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
@@ -10,8 +10,6 @@ import { KeyValueStore } from "effect/persistence"
 const SELF_HOSTED_TOKEN_STORAGE_KEY = "maple.self_hosted.token"
 /** Dispatched when the stored token changes outside `update` (a rejected renewal). */
 export const SELF_HOSTED_AUTH_EVENT = "maple:self-hosted-auth-changed"
-
-const withSessionStorage = Effect.provide(BrowserKeyValueStore.layerSessionStorage)
 
 export const readSessionToken: Effect.Effect<Option.Option<string>> = Effect.gen(function* () {
 	const store = yield* KeyValueStore.KeyValueStore

@@ -878,6 +878,7 @@
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 	--ease-move: cubic-bezier(0.77, 0, 0.175, 1);
 	--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+	--animate-enter: enter 150ms var(--tw-ease, ease);
 	--animate-skeleton: skeleton 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 	--color-warning-foreground: var(--warning-foreground);
 	--color-warning: var(--warning);
@@ -1149,6 +1150,14 @@
    initials through (see `@maple/views/ui/avatar-image.ts`). */
 [data-slot="avatar"]:has(> img[data-slot="avatar-image"][data-loaded]) > [data-slot="avatar-fallback"] {
 	visibility: hidden;
+}
+
+/* `animate-enter`: fades in once, from `--enter-y` away and at `--enter-scale`. */
+@keyframes enter {
+	from {
+		opacity: 0;
+		transform: translateY(var(--enter-y, 0)) scale(var(--enter-scale, 1));
+	}
 }
 
 /* Loading spinner: step the Nucleo "Pixel Essential" loader frame by frame so it reads as

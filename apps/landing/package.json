@@ -24,8 +24,6 @@
 		"@alchemy.run/cloudflare": "catalog:alchemy",
 		"@astrojs/markdown-satteri": "^0.5.0",
 		"@astrojs/mdx": "^8.2.0",
-		"@astrojs/rss": "^4.0.20",
-		"@astrojs/sitemap": "^3.7.8",
 		"@fontsource-variable/geist": "^5.3.1",
 		"@fontsource-variable/geist-mono": "^5.3.1",
 		"@maple-dev/browser": "workspace:*",
@@ -37,14 +35,12 @@
 		"@maple/ui": "workspace:*",
 		"@maple/views": "workspace:*",
 		"@shikijs/themes": "^4.6.1",
-		"@shikijs/transformers": "^4.6.1",
 		"@tailwindcss/vite": "catalog:tailwind",
 		"@takumi-rs/helpers": "2.23.2",
 		"@takumi-rs/wasm": "2.23.2",
 		"astro": "^7.5.2",
 		"effect": "catalog:effect",
-		"tailwindcss": "catalog:tailwind",
-		"tw-animate-css": "catalog:tailwind"
+		"tailwindcss": "catalog:tailwind"
 	},
 	"devDependencies": {
 		"@effect/platform-node": "catalog:effect",

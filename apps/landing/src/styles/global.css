@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 /* Design tokens are shared with apps/web — do not re-declare token names
    here (enforced by `bun run check:tokens`). Must come after tailwindcss.
    Landing is dark-only: Layout.astro pins class="dark" on <html>. */
@@ -1921,10 +1920,8 @@ div.docs-content.blog-content > :is(figure.shot, .live-frame, .full) {
 	object-fit: contain;
 }
 
-/* Shiki notation lines ("// [!code ++]" etc.) — classes come from the
-   transformers registered in astro.config.mjs markdown.shikiConfig. */
-.blog-content pre .line.diff,
-.blog-content pre .line.highlighted {
+/* Diff lines ("// [!code ++]") get their classes from lib/code-notation.mjs. */
+.blog-content pre .line.diff {
 	display: inline-block;
 	width: 100%;
 }
@@ -1936,10 +1933,6 @@ div.docs-content.blog-content > :is(figure.shot, .live-frame, .full) {
 .blog-content pre .line.diff.remove {
 	background: color-mix(in oklab, var(--destructive) 12%, transparent);
 	opacity: 0.75;
-}
-
-.blog-content pre .line.highlighted {
-	background: color-mix(in oklab, var(--primary) 10%, transparent);
 }
 
 /* ──────────────────────────────────────────────────────────────
