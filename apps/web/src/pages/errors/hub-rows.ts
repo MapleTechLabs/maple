@@ -126,6 +126,8 @@ export type RowState = Readonly<{
 	timeZone: string
 	nowMs: number
 	sparkWindow: SparkWindow
+	/** The window's counts answered: until then, or after a failure, no count is not "none". */
+	isCounted: boolean
 	/** The quick-pick open on this row, if any. */
 	picker: PickerKind | null
 	/** `error_issues:triage`: without it the row has no pickers, selection or triage menu entries. */
@@ -298,9 +300,9 @@ const RowCheckbox = (h: H, signal: ErrorSignal, state: RowState) =>
 	})
 
 /** "12 in the last 24 hours, surging · 340 all time". */
-const volumeTitle = (signal: ErrorSignal, isSurging: boolean): string =>
+const volumeTitle = (signal: ErrorSignal, isSurging: boolean, isCounted: boolean): string =>
 	signal.windowCount === null
-		? `None in the last 24 hours · ${formatExactCount(signal.totalCount)} all time`
+		? `${isCounted ? "None in the last 24 hours · " : ""}${formatExactCount(signal.totalCount)} all time`
 		: `${formatExactCount(signal.windowCount)} in the last 24 hours${isSurging ? ", surging" : ""} · ${formatExactCount(signal.totalCount)} all time`
 
 const VolumeLane = (
@@ -409,7 +411,11 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 						"title",
 						Arr.join(
 							Arr.filter(
-								[signal.issue.exceptionType, signal.detail, volumeTitle(signal, isSurging)],
+								[
+									signal.issue.exceptionType,
+									signal.detail,
+									volumeTitle(signal, isSurging, state.isCounted),
+								],
 								(part) => part !== "",
 							),
 							"\n",

@@ -852,6 +852,7 @@ export const hubPageImpl: HubImpl = {
 							timeZone: context.timeZone,
 							nowMs,
 							sparkWindow,
+							isCounted: AsyncResult.isSuccess(queries.volume),
 							picker:
 								model.picker !== null && model.picker.issueId === signal.id
 									? model.picker.kind

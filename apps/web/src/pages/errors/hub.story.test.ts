@@ -336,6 +336,22 @@ describe("errors hub by impact", () => {
 		expect(Arr.map(lookups, (hashes) => hashes[0])).toEqual(["0", String(RANK_LOOKUP_LIMIT)])
 	})
 
+	it("says a row has none in the window only once the counts are in", async () => {
+		const counted = await htmlOf({
+			...rowsAnswers([quiet]),
+			busiest: Effect.succeed([]),
+			volume: Effect.succeed([]),
+		})
+		const failed = await htmlOf({
+			...rowsAnswers([quiet]),
+			busiest: Effect.succeed([]),
+			volume: Effect.fail(toLoadFailure(new Error("The warehouse is unreachable"))),
+		})
+		expect(counted).toContain("None in the last 24 hours")
+		expect(failed).toContain("all time")
+		expect(failed).not.toContain("None in the last 24 hours")
+	})
+
 	it("waits for the ranking instead of drawing rows that would move", async () => {
 		const html = await htmlOf({ ...rowsAnswers([quiet]), busiest: null })
 		expect(drawnIds(html)).toEqual([])
