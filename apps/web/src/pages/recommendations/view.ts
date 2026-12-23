@@ -161,7 +161,7 @@ const ActionGroup = (h: H, page: Loaded) => {
 				{ className: "w-full" },
 			),
 			Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
-				"Dismissed recommendations come back if the key is still emitted.",
+				"Stays dismissed, even while the key is still emitted, until you reopen it.",
 			),
 		)
 	return VStack(h, { gap: "2" }).children(
