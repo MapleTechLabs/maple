@@ -84,7 +84,9 @@ const attributeChips = (search: Search, param: AttributeParam): ReadonlyArray<Tr
 }
 
 /** The `contains` switch each include param can carry; removing the chip drops it too. */
-const matchModeOf = (param: string): keyof Search | undefined => {
+export const matchModeOf = (
+	param: string,
+): "serviceMatchMode" | "spanNameMatchMode" | "deploymentEnvMatchMode" | "namespaceMatchMode" | undefined => {
 	switch (param) {
 		case "services":
 			return "serviceMatchMode"
@@ -236,9 +238,9 @@ const printTraceHref = (
 	return query === "" ? path : `${path}?${query}`
 }
 
-/** The list's URL for a search. */
-export const tracesHref = (search: Search): string => hrefOf(AppRoute.Traces({ search }))
 /** The list's window alone, as a query string: what the peeked trace's links keep. */
 export const timeQueryOf = ({ startTime, endTime, timePreset }: Search): string =>
 	Str.split("?")(hrefOf(AppRoute.Traces({ search: { startTime, endTime, timePreset } })))[1] ?? ""
 
+/** The list's URL for a search. */
+export const tracesHref = (search: Search): string => hrefOf(AppRoute.Traces({ search }))

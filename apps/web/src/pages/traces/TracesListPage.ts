@@ -1199,15 +1199,17 @@ export const initialTracesListModel = (search: Search): TracesListModel => ({
 
 const navigate = (search: Search, isReplace = false) => Navigate.make({ url: tracesHref(search), isReplace })
 
-/** Picking root span names in the rail replaces a typed `contains` search: the names match exactly. */
-const facetEdit = (search: Search, facet: Facet, edit: (lists: FacetLists) => FacetLists): Search =>
-	facet === "spanNames" && search.spanNameMatchMode === "contains"
-		? editFacet(
-				{ ...search, spanNames: undefined, spanNameMatchMode: undefined },
-				{ include: facet, exclude: excludedOf(facet) },
-				edit,
-			)
-		: editFacet(search, { include: facet, exclude: excludedOf(facet) }, edit)
+/** A filter edited outside the advanced filter. */
+const edited = (search: Search, isReplace = false) => navigate(withoutStaleClause(search), isReplace)
+
+/** Picking values in the rail replaces a `contains` match on that facet: the names match exactly. */
+const facetEdit = (search: Search, facet: Facet, edit: (lists: FacetLists) => FacetLists): Search => {
+	const lists = { include: facet, exclude: excludedOf(facet) }
+	const mode = matchModeOf(facet)
+	return mode !== undefined && search[mode] === "contains"
+		? editFacet({ ...search, [facet]: undefined, [mode]: undefined }, lists, edit)
+		: editFacet(search, lists, edit)
+}
 
 /** The table neared the end: the next page, unless one is reading or failed (it waits for its retry). */
 const canLoadMore = (list: ListResult): boolean =>
