@@ -291,6 +291,7 @@ it("posts a card the sender worded, and keeps it as worded once acknowledged", (
 		summary: authored.summary,
 		fields: authored.fields,
 		imageUrl: authored.imageUrl,
+		imageAlt: `Chart of the last half hour. ${authored.title}`,
 		sentAtMs: authored.atMs,
 	})
 	assert.deepStrictEqual(card.links, [

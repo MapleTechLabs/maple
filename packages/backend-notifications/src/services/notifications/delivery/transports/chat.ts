@@ -78,7 +78,10 @@ export const buildChatAlertBlocks = (input: ChatAlertCardInput): ReadonlyArray<C
 		kind: "alert",
 		color: alertAccentColor(context.eventType, context.severity),
 		imageUrl: authored?.imageUrl ?? context.chartUrl ?? null,
-		imageAlt: `${context.ruleName} over the alert window`,
+		imageAlt:
+			authored === null
+				? `${context.ruleName} over the alert window`
+				: `Chart of the last half hour. ${authored.title}`,
 		links: [
 			{ label: `Open in ${productName}`, url: linkUrl, primary: true },
 			...Arr.map(authored?.links ?? [], (link) => ({ ...link, primary: false })),
