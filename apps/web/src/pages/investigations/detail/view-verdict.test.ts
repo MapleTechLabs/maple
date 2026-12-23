@@ -34,3 +34,10 @@ it("lists every cause an inconclusive run ruled out", () => {
 		shownIn({ ...investigation, report: report === null ? null : { ...report, ruledOut } }, ruledOut),
 	).toEqual(ruledOut)
 })
+
+it("shows what a diagnosis ruled out next to the cause it names", () => {
+	const investigation = investigationOf("diagnosed")
+	const ruledOut = investigation.report?.ruledOut ?? []
+	expect(ruledOut.length).toBe(2)
+	expect(shownIn(investigation, ruledOut)).toEqual(ruledOut)
+})
