@@ -8,7 +8,8 @@ import { ScrapeTargetId } from "@maple/primitives"
  * - `rate_limited`: the target answered 429/503.
  * - `auth_failed`: the target rejected its credential (401/403).
  * - `target_error`: the target answered another 5xx, was unreachable, or timed out.
- * - `target_rejected`: the target answered another 4xx (404 for a moved or deleted endpoint).
+ * - `target_rejected`: the target answered another 4xx (404 for a moved or deleted endpoint),
+ *   or 200 with a page that is not metrics.
  * - `delivery_blocked`: our ingest gateway refused the export with 402 (org over its billing limit).
  * - `scrape_failed`: anything else; the only reason that holds the configured cadence
  *   and the only one that closes a span as an error (see `isExpectedFailure`).

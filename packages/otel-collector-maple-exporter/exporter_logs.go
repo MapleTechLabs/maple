@@ -2,6 +2,7 @@ package mapleexporter
 
 import (
 	"context"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -71,6 +72,9 @@ func (l *logsExporter) pushLogs(ctx context.Context, ld plog.Logs) error {
 				ts := uint64(lr.Timestamp())
 				if ts == 0 {
 					ts = uint64(lr.ObservedTimestamp())
+				}
+				if ts == 0 {
+					ts = uint64(time.Now().UnixNano())
 				}
 
 				tid := lr.TraceID()

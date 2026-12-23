@@ -114,6 +114,22 @@ describe("Scraper", () => {
 		}),
 	)
 
+	it.effect("fails a 200 that is a web page, and passes an exposition with no samples", () =>
+		Effect.gen(function* () {
+			const harness = makeHarness()
+			harness.fetch = () => Effect.succeed("<!doctype html>\n<title>Sign in</title>\n")
+			const error = yield* Effect.flip(scrape(harness))
+			assert.strictEqual(error.reason, "target_rejected")
+			assert.include(error.message, "no Prometheus metrics")
+
+			yield* Effect.forEach(["", "# EOF\n", "# TYPE up gauge\n"], (body) => {
+				harness.fetch = () => Effect.succeed(body)
+				return scrape(harness)
+			})
+			assert.lengthOf(harness.sent, 0)
+		}),
+	)
+
 	// A billing block is the ingest key's, so it fails every delivered sub-target.
 	// Its span lives on `OtlpIngest.send`; the fetch spans stay Ok.
 	it.effect("closes only a scrape_failed failure as an error", () =>

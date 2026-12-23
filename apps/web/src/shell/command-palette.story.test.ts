@@ -130,4 +130,23 @@ describe("CommandPalette: inspect trace for last API request", () => {
 					.emitted(PaletteEvents.Closed())
 			}),
 		))
+
+	it("opens a pasted trace ID on Enter, and closes when its row is clicked", () =>
+		expectPalette(
+			Effect.gen(function* () {
+				const id = "action:open-trace"
+				const props = { ...BASE_PROPS, initialQuery: ` ${TRACE.traceId}` }
+				const picked = yield* Story.make(CommandPaletteNoDeps, props)
+				picked
+					.loaded("services", DOGFOOD_SERVICES)
+					.send(PaletteMessage.PickedEntry({ id }))
+					.emitted(PaletteEvents.Navigated({ href: `/traces/${TRACE.traceId}` }))
+
+				const clicked = yield* Story.make(CommandPaletteNoDeps, props)
+				clicked
+					.loaded("services", DOGFOOD_SERVICES)
+					.send(PaletteMessage.ClickedEntry({ id }))
+					.emitted(PaletteEvents.Closed())
+			}),
+		))
 })

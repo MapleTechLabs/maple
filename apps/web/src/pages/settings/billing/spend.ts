@@ -13,13 +13,16 @@ import {
 	projectCycleSpend,
 	resolveSubscriptionPlan,
 	TRIAL_PLAN_ID,
+	UPTIME_MONITORS_FEATURE_ID,
 	type FeatureUsagePricing,
 	type PlanLike,
 } from "@maple/domain/billing"
 import { spendLimitFor } from "./controls"
 import { sentenceCasePlanName } from "../../../kit/billing/plans"
+import { monitorAllowanceOf } from "../../../kit/billing/uptime-allowance"
 import { formatQuoteUnits, quoteUnits } from "../../../kit/billing/usage"
 import { isStorageFeatureId as isStorageFeature } from "@maple/domain/storage-pricing"
+import { pluralize } from "@maple/ui/lib/format"
 import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { Number as Num, DateTime, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
@@ -206,13 +209,16 @@ export interface SpendModel {
 	 * catalog plan as theirs in that case.
 	 */
 	readonly isCustomPlan: boolean
-	/** The fixed fees behind `baseCents`: the plan first, then each active add-on. */
+	/** Epoch ms the plan ends on when its cancellation is scheduled; null while it renews. */
+	readonly endsAtMs: number | null
+	/** The fixed fees behind `baseCents`: the plan, each active add-on, then monitors past the included ones. */
 	readonly charges: ReadonlyArray<BaseCharge>
 }
 
 export interface BaseCharge {
 	readonly key: string
-	readonly kind: "plan" | "addOn"
+	/** `monitors`: a standing monthly count, so it is fixed like a fee and never paced by the day. */
+	readonly kind: "plan" | "addOn" | "monitors"
 	readonly name: string
 	/** Price times quantity, in dollars; null when the charge cannot be priced. */
 	readonly dollars: number | null
@@ -237,6 +243,35 @@ const chargeOf = (
 		dollars: fixed === null ? null : Num.multiply(fixed, quantity),
 		interval: plan?.price?.interval ?? null,
 	}
+}
+
+/** Uptime monitors past the included ones; none while nothing is billed for them. */
+const monitorCharge = (customer: BillingCustomer, plan: PlanLike | null): ReadonlyArray<BaseCharge> => {
+	const allowance = monitorAllowanceOf(customer)
+	if (allowance === null || !allowance.isBilledPastIncluded || allowance.used <= allowance.included)
+		return []
+	const extra = Num.subtract(allowance.used, allowance.included)
+	const price = Option.getOrUndefined(
+		Arr.findFirst(plan?.items ?? [], (item) => item.featureId === UPTIME_MONITORS_FEATURE_ID),
+	)?.price
+	return [
+		{
+			key: UPTIME_MONITORS_FEATURE_ID,
+			kind: "monitors",
+			name: `${extra} uptime ${pluralize(extra, "monitor")} past ${allowance.included} included`,
+			dollars:
+				price?.amount == null
+					? null
+					: Num.multiply(
+							extra,
+							Num.divideUnsafe(
+								price.amount,
+								Num.ReducerMax.combine(price.billingUnits ?? 1, 1),
+							),
+						),
+			interval: "month",
+		},
+	]
 }
 
 const cycleWindow = (customer: BillingCustomer | undefined, nowMs: number) => {
@@ -292,6 +327,7 @@ export function buildSpendModel({
 		onSome: (sub) => [
 			chargeOf("plan", sub, basePlan),
 			...Arr.map(addOnSubs, ({ sub: addOn, plan }) => chargeOf("addOn", addOn, plan)),
+			...monitorCharge(customer, basePlan),
 		],
 	})
 
@@ -336,7 +372,7 @@ export function buildSpendModel({
 	}
 
 	const spend = cycleSpend({ baseDollars, features: pricing })
-	const unpricedAddOn = Arr.some(charges, (charge) => charge.kind === "addOn" && charge.dollars === null)
+	const hasUnpricedExtra = Arr.some(charges, (charge) => charge.kind !== "plan" && charge.dollars === null)
 
 	// Every SPEND_FEATURES id was priced above, so no feature is dropped here.
 	const features: FeatureSpend[] = Arr.flatMap(SPEND_FEATURES, (featureId) => {
@@ -390,7 +426,7 @@ export function buildSpendModel({
 			elapsedMs,
 			totalMs: Num.subtract(cycle.endMs, cycle.startMs),
 		}),
-		partial: spend.partial || unpricedAddOn,
+		partial: spend.partial || hasUnpricedExtra,
 		features,
 		topDriver,
 		cycle: { ...cycle, nowMs },
@@ -406,6 +442,11 @@ export function buildSpendModel({
 			(sub) =>
 				sub.planId !== TRIAL_PLAN_ID &&
 				!Arr.some(catalog, (plan) => plan.id === sub.planId && !plan.addOn),
+		),
+		endsAtMs: Option.getOrNull(
+			Option.flatMapNullishOr(activeSub, (sub) =>
+				sub.canceledAt == null ? null : sub.currentPeriodEnd,
+			),
 		),
 		charges,
 	}
@@ -434,7 +475,7 @@ const joinFeatureLabels = (labels: ReadonlyArray<string>): string => {
 
 /**
  * The cost breakdown, read off the spend model so its lines always sum to
- * `spendCents`: the plan, each add-on, and one usage overage line. The plan line
+ * `spendCents`: the plan, each add-on, extra monitors, and one usage overage line. The plan line
  * absorbs rounding so the fixed fees sum to `baseCents` exactly.
  */
 export function costBreakdown(model: SpendModel): ReadonlyArray<CostLine> {
@@ -442,12 +483,12 @@ export function costBreakdown(model: SpendModel): ReadonlyArray<CostLine> {
 		charge.interval === null ? "Base price" : `Base price per ${charge.interval}`
 	// An unpriceable plan leaves `baseCents` at 0, so no fixed fee can be itemized.
 	const baseKnown = isPricedPlan(model.basePlan)
-	const addOnLines = Arr.map(
-		Arr.filter(model.charges, (charge) => charge.kind === "addOn"),
+	const extraLines = Arr.map(
+		Arr.filter(model.charges, (charge) => charge.kind !== "plan"),
 		(charge) => ({
 			key: charge.key,
-			label: `${sentenceCasePlanName(charge.name)} add-on`,
-			detail: detailOf(charge),
+			label: charge.kind === "monitors" ? charge.name : `${sentenceCasePlanName(charge.name)} add-on`,
+			detail: charge.kind === "monitors" ? "Per monitor per month" : detailOf(charge),
 			cents:
 				baseKnown && charge.dollars !== null ? Num.round(Num.multiply(charge.dollars, 100), 0) : null,
 		}),
@@ -461,7 +502,7 @@ export function costBreakdown(model: SpendModel): ReadonlyArray<CostLine> {
 			cents: baseKnown
 				? Num.subtract(
 						model.baseCents,
-						Arr.reduce(addOnLines, 0, (sum, line) => Num.sum(sum, line.cents ?? 0)),
+						Arr.reduce(extraLines, 0, (sum, line) => Num.sum(sum, line.cents ?? 0)),
 					)
 				: null,
 		}),
@@ -469,7 +510,7 @@ export function costBreakdown(model: SpendModel): ReadonlyArray<CostLine> {
 	const drivers = Arr.filter(model.features, (feature) => feature.overageCents > 0)
 	return [
 		...planLine,
-		...addOnLines,
+		...extraLines,
 		{
 			key: "overage",
 			label: "Usage overage",

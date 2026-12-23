@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -295,6 +296,37 @@ func TestMetricsExporter_SummaryDropped(t *testing.T) {
 		if strings.Contains(table, "summary") {
 			t.Errorf("unexpected summary table: %s", table)
 		}
+	}
+}
+
+func TestMetricsExporter_NonFinitePointDroppedAlone(t *testing.T) {
+	mc := newMetricsCaptureServer(t)
+	mx := newMetricsExporterUnderTest(t, mc.srv.URL, &Config{OrgID: "o"})
+
+	md := pmetric.NewMetrics()
+	sm := commonResourceScope(md.ResourceMetrics().AppendEmpty())
+	gauge := sm.Metrics().AppendEmpty()
+	gauge.SetName("ratio")
+	points := gauge.SetEmptyGauge().DataPoints()
+	for _, value := range []float64{math.NaN(), math.Inf(1), 0.5} {
+		dp := points.AppendEmpty()
+		dp.SetTimestamp(pcommon.Timestamp(fixedTimeNanos))
+		dp.SetDoubleValue(value)
+	}
+	hist := sm.Metrics().AppendEmpty()
+	hist.SetName("h")
+	hist.SetEmptyHistogram().DataPoints().AppendEmpty().SetSum(math.NaN())
+
+	if err := mx.pushMetrics(context.Background(), md); err != nil {
+		t.Fatal(err)
+	}
+	mc.mu.Lock()
+	defer mc.mu.Unlock()
+	if got := len(mc.byTable["metrics_gauge"]); got != 1 {
+		t.Errorf("metrics_gauge: got %d rows, want the 1 finite point", got)
+	}
+	if got := len(mc.byTable["metrics_histogram"]); got != 0 {
+		t.Errorf("metrics_histogram: got %d rows, want 0", got)
 	}
 }
 

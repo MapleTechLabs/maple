@@ -853,11 +853,49 @@ fn forward_body_stays_within_what_was_reserved() {
     }
 }
 
-/// What encoding allocated and wrote, against the estimate made first.
+/// Rows planned for `request` that JSON has no number for, so none is written.
+fn without_a_number(request: &ExportMetricsServiceRequest) -> u64 {
+    let double = |point: &NumberDataPoint| match point.value {
+        Some(number_data_point::Value::AsDouble(value)) => value,
+        _ => 0.0,
+    };
+    request
+        .resource_metrics
+        .iter()
+        .flat_map(|resource| &resource.scope_metrics)
+        .flat_map(|scope| &scope.metrics)
+        .flat_map(|metric| -> Vec<f64> {
+            match metric.data.as_ref() {
+                Some(metric::Data::Gauge(gauge)) => gauge.data_points.iter().map(double).collect(),
+                Some(metric::Data::Sum(sum)) => sum.data_points.iter().map(double).collect(),
+                Some(metric::Data::Histogram(histogram)) => {
+                    histogram.data_points.iter().filter_map(|point| point.sum).collect()
+                }
+                Some(metric::Data::ExponentialHistogram(histogram)) => {
+                    histogram.data_points.iter().filter_map(|point| point.sum).collect()
+                }
+                Some(metric::Data::Summary(summary)) => summary
+                    .data_points
+                    .iter()
+                    .flat_map(|point| {
+                        let quantiles = point.quantile_values.iter().map(|quantile| quantile.value);
+                        std::iter::once(point.sum).chain(quantiles)
+                    })
+                    .collect(),
+                None => Vec::new(),
+            }
+        })
+        .filter(|number| !number.is_finite())
+        .count() as u64
+}
+
+/// What encoding allocated and wrote, against the estimate made first. `unwritten` rows were
+/// planned and then dropped.
 fn assert_within(
     rows: &RowEstimate,
     peak: usize,
     payloads: &[Bytes],
+    unwritten: u64,
 ) -> Result<(), proptest::test_runner::TestCaseError> {
     let written: usize = payloads.iter().map(Bytes::len).sum();
     // Every row ends in a newline, so splitting on them leaves one empty piece.
@@ -865,7 +903,7 @@ fn assert_within(
         .iter()
         .map(|payload| payload.split(|byte| *byte == b'\n').count() - 1)
         .sum::<usize>();
-    proptest::prop_assert_eq!(lines as u64, rows.rows, "rows counted");
+    proptest::prop_assert_eq!(lines as u64 + unwritten, rows.rows, "rows counted");
     proptest::prop_assert!(
         written as u64 <= rows.row_bytes(),
         "{} bytes of rows against an estimate of {}",
@@ -895,17 +933,17 @@ proptest::proptest! {
         let (peak, payloads) =
             peak_during(|| encode_trace_rows("org", &traces, &policy, &mappings).unwrap());
         // Encoding estimates for itself; that pass allocates nothing that lasts.
-        assert_within(&rows, peak, &payloads)?;
+        assert_within(&rows, peak, &payloads, 0)?;
 
         let logs = rng.logs();
         let rows = log_rows(&logs);
         let (peak, payloads) = peak_during(|| encode_log_rows(&logs).unwrap());
-        assert_within(&rows, peak, &payloads)?;
+        assert_within(&rows, peak, &payloads, 0)?;
 
         let metrics = rng.metrics();
         let rows = metric_rows(&metrics);
         let (peak, payloads) = peak_during(|| encode_metric_rows(&metrics).unwrap());
-        assert_within(&rows, peak, &payloads)?;
+        assert_within(&rows, peak, &payloads, without_a_number(&metrics))?;
     }
 }
 

@@ -45,7 +45,8 @@ it("deriveWebAnalyticsHeadline", () => {
 	{
 		// falls back to the top page and stays quiet about an unquantified trend
 		const { headline, standout, subject } = deriveWebAnalyticsHeadline(quietWebAnalyticsDigestProps)
-		expect.soft(headline).toBe("84 visitors this week, about the same as last week.")
+		// Under the base a percentage needs, the count stands alone: 84 may be double last week.
+		expect.soft(headline).toBe("84 visitors this week.")
 		expect.soft(standout).toBe("Top page: / (150 views).")
 		expect.soft(subject).toBe("Tiny Blog · Web analytics · 84 visitors")
 	}

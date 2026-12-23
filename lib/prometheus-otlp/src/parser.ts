@@ -335,6 +335,13 @@ export const parsePrometheusText = (body: string): PromParseResult => {
 	}
 }
 
+/**
+ * Whether the body was something other than metrics, such as a login page answered with a 200.
+ * An exposition with nothing to report has no families either, but skips no line.
+ */
+export const isNotExposition = (parsed: PromParseResult): boolean =>
+	parsed.families.length === 0 && parsed.skippedLineCount > 0
+
 /** Total samples across every family of a parse. */
 export const countSamples = (families: ReadonlyArray<PromMetricFamily>): number =>
 	families.reduce((total, family) => total + family.samples.length, 0)

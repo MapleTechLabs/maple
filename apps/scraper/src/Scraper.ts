@@ -15,6 +15,7 @@ import { SOURCE_ID_ATTRIBUTE } from "@maple/domain/http/sources"
 import {
 	convertFamiliesToOtlp,
 	countSamples,
+	isNotExposition,
 	mergeExportRequests,
 	type OtlpExportRequest,
 	parsePrometheusText,
@@ -148,6 +149,11 @@ export class Scraper extends Context.Service<Scraper, ScraperApi>()("@maple/scra
 						)
 					: fetcher.fetch(target)
 				const parsed = parsePrometheusText(body)
+				if (isNotExposition(parsed))
+					return yield* scrapeError({
+						message: "response contained no Prometheus metrics",
+						reason: "target_rejected",
+					})
 				const converted = convertFamiliesToOtlp(parsed.families, otlpContext(target, scrapeTimeMs))
 
 				const counts = converted.dataPointCounts

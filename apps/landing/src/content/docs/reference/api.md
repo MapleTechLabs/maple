@@ -127,7 +127,7 @@ Every failure, including an unknown route, returns a JSON envelope with the same
 | `type`             | The status family: `invalid_request_error` (400, 413 or 422), `authentication_error` (401), `payment_error` (402), `permission_error` (403), `not_found_error` (404), `conflict_error` (409), `rate_limit_error` (429) or `api_error` (5xx) |
 | `code`             | A short category for display                                                                                                                                                                                                                |
 | `title`, `message` | Human-readable text, safe to show to users                                                                                                                                                                                                  |
-| `retryable`        | `true` when the same request can succeed later. The response then also carries `Retry-After`                                                                                                                                                |
+| `retryable`        | `true` when the same request can succeed later. When the wait is known, the response also carries `Retry-After`                                                                                                                             |
 | `recovery`         | What the client should do: `none`, `fix_request`, `reauthenticate`, `request_access`, `reconnect`, `refresh`, `retry` or `contact_support`                                                                                                  |
 
 Stack traces and upstream error messages are never included.
