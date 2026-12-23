@@ -1,8 +1,9 @@
-import { CodeReviewCiPipeline } from "@maple/domain/http"
+import { CodeReviewCiJob, CodeReviewCiPipeline } from "@maple/domain/http"
 import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 import { failure } from "../analytics/states"
@@ -12,7 +13,7 @@ import { CiPageNoDeps } from "./CiPage"
 import { type CiMessage, CiMessage as Msg, ENTRY_MODEL, type Search } from "./def"
 import { CI_ANALYTICS, GITHUB_NO_CI, NO_CI_ANALYTICS } from "./fixture-data"
 import { failRate, successRate } from "../model/kit/ci-format"
-import { repoToPick } from "./view-tables"
+import { JobsTable, repoToPick } from "./view-tables"
 
 /** Where a click on a workflow row goes. */
 const clicked = (message: CiMessage, search: Search) =>
@@ -40,6 +41,22 @@ const withoutRuns = Effect.gen(function* () {
 	s.loaded("pipelines", NO_CI_ANALYTICS)
 	s.keepPending("github").keepPending("chartRuntime").keepPending("themeColors")
 	return s
+})
+
+it("says the jobs table stops at its cap", () => {
+	const job = Option.getOrThrow(Arr.head(CI_ANALYTICS.jobs))
+	const notes = (count: number) => {
+		const jobs = Arr.makeBy(count, (index) => new CodeReviewCiJob({ ...job, job: `job ${index}` }))
+		const Table = Html.component({ name: "JobsTable", model: Schema.Struct({}), message: Msg }).make({
+			init: () => ({}),
+			update: ($) => $.model,
+			view: (h) => JobsTable(h, jobs),
+		})
+		return HtmlScene.start(Table, {}).all(Locator.text("Only the top 50 are listed", { exact: false }))
+			.length
+	}
+	expect(notes(49)).toBe(0)
+	expect(notes(50)).toBe(1)
 })
 
 describe("a CI window with no run", () => {

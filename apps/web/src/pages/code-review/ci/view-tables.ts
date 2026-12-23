@@ -1,4 +1,5 @@
 /** The CI tab's workflows and jobs tables (Effect UI). */
+import { CI_JOBS_LISTED } from "@maple/domain/http"
 import { TextLink } from "@maple/views/kit/TextLink"
 import type {
 	CodeReviewCiJob,
@@ -241,7 +242,13 @@ const JobRow = (h: H, row: CodeReviewCiJob) => {
 
 export const JobsTable = (h: H, jobs: ReadonlyArray<CodeReviewCiJob>) =>
 	Panel(h).children(
-		PanelHeader(h, { title: "Jobs by CI time" }),
+		PanelHeader(h, {
+			title: "Jobs by CI time",
+			description:
+				jobs.length < CI_JOBS_LISTED
+					? undefined
+					: `Only the top ${CI_JOBS_LISTED} are listed. Pick a workflow to list its own jobs.`,
+		}),
 		jobs.length === 0
 			? EmptyMessage(h, { className: "px-4 py-6" }).children("No jobs ran in this window")
 			: Table(h, { size: "sm", className: "table-fixed" }).children(

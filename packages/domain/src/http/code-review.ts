@@ -362,6 +362,9 @@ export class CodeReviewCiPipeline extends Schema.Class<CodeReviewCiPipeline>("Co
 	red: Schema.NullOr(CodeReviewCiRedStreak),
 }) {}
 
+/** The CI page lists this many jobs, by total CI time; a window can hold more. */
+export const CI_JOBS_LISTED = 50
+
 export class CodeReviewCiJob extends Schema.Class<CodeReviewCiJob>("CodeReviewCiJob")({
 	owner: Schema.String,
 	repository: Schema.String,
