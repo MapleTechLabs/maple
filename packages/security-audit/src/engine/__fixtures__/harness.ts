@@ -2,7 +2,7 @@
  * Scripted agents and an in-memory store for engine tests. Each scenario answers by role and by the
  * coverage ids a hunter prompt carries, the way a real agent sees only its own prompt.
  */
-import { Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Schema, Array as Arr, Number as Num, String as Str } from "effect"
 import type { Candidate, HunterResult, SeedUnit } from "../../results"
 import type { CoverageUnit, EstimatedSeverity, Finding, Severity } from "../../schema"
 import { coverageId } from "../../validators"
@@ -180,6 +180,8 @@ export interface Recorded {
 	ledger: ReadonlyArray<CoverageUnit>
 	findings: ReadonlyArray<Finding>
 	/** Each time the findings were saved: their fingerprints, and the last agent that ran before. */
+	/** Units per status at each ledger save. */
+	readonly ledgerSaves: Array<Readonly<Record<string, number>>>
 	readonly saves: Array<{ readonly findings: ReadonlyArray<string>; readonly after: string | undefined }>
 	estimates: ReadonlyMap<string, EstimatedSeverity>
 	reports: AuditReports | undefined
@@ -223,6 +225,7 @@ export const runScripted = (
 		ledger: [],
 		findings: [],
 		saves: [],
+		ledgerSaves: [],
 		estimates: new Map(),
 		reports: undefined,
 	}
@@ -243,7 +246,16 @@ export const runScripted = (
 	const store = Layer.succeed(AuditStore, {
 		saveMetadata: () => Effect.void,
 		saveArchitecture: () => Effect.void,
-		saveLedger: (_, ledger) => Effect.sync(() => void (recorded.ledger = ledger)),
+		saveLedger: (_, ledger) =>
+			Effect.sync(() => {
+				recorded.ledger = ledger
+				recorded.ledgerSaves.push(
+					Arr.reduce(ledger, {}, (counts: Readonly<Record<string, number>>, unit) => ({
+						...counts,
+						[unit.status]: Num.increment(counts[unit.status] ?? 0),
+					})),
+				)
+			}),
 		saveFindings: (_, findings, estimates) =>
 			Effect.sync(() => {
 				recorded.findings = findings

@@ -7,7 +7,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Number as Num, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {
 	DEEP_RUN_IDS,
@@ -16,6 +16,7 @@ import {
 	RUN_IDS,
 	runDetailOf,
 	runFindingsOf,
+	settingsOf,
 	unitsOf,
 } from "../../../lab/security-fixture"
 import { ShowToast } from "../../../app-requests"
@@ -67,6 +68,7 @@ const answersOf = (runId: string) => {
 	return {
 		grants: Policy.allPermissions,
 		run: detail,
+		settings: settingsOf(NOW),
 		events: eventsOf(NOW, runId),
 		units: detail.unitTotal === 0 ? { units: [] } : unitsOf(runId),
 		targets: labTargetsOf(NOW),
@@ -90,6 +92,7 @@ const entered = (runId: string) =>
 		const answers = answersOf(runId)
 		s.loaded("grants", answers.grants)
 		s.loaded("run", answers.run)
+		s.loaded("settings", answers.settings)
 		s.loaded("events", answers.events)
 		s.loaded("units", answers.units)
 		s.loaded("targets", answers.targets)
@@ -183,10 +186,7 @@ it("security run: how it ran", async () => {
 	await expect(
 		run(
 			Effect.gen(function* () {
-				const phases = phasesOf(
-					runDetailOf(NOW, RUN_IDS.dashboard),
-					eventsOf(NOW, RUN_IDS.dashboard).events,
-				)
+				const phases = phasesOf(runDetailOf(NOW, RUN_IDS.dashboard))
 				assert.strictEqual(Arr.getUnsafe(phases, 1).state, "active")
 				const s = yield* drawn(RUN_IDS.dashboard)
 				s.expect(Locator.text("Coverage ledger")).toExist()
@@ -199,10 +199,7 @@ it("security run: how it ran", async () => {
 	await expect(
 		run(
 			Effect.gen(function* () {
-				const phases = phasesOf(
-					runDetailOf(NOW, RUN_IDS.billing),
-					eventsOf(NOW, RUN_IDS.billing).events,
-				)
+				const phases = phasesOf(runDetailOf(NOW, RUN_IDS.billing))
 				assert.deepStrictEqual(
 					Arr.map(phases, (phase) => phase.state),
 					["done", "warn", "done", "skipped", "done"],
@@ -250,6 +247,69 @@ it("security run: how it ran", async () => {
 				const s = yield* drawn(RUN_IDS.billingCancelled)
 				s.expect(Locator.text("Cancelled")).toExist()
 				s.expect(Locator.text("Stopped at the organization's", { exact: false })).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("security run: what a live run is doing", async () => {
+	// hunting: the wave, its agents by the unit each works on, and the month's limit
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(RUN_IDS.dashboard)
+				s.expect(Locator.text("Hunting, wave 2")).toExist()
+				s.expect(Locator.text("GET /share/:token")).toExist()
+				s.expect(Locator.text("2 now, 186 started")).toExist()
+				s.expect(Locator.text("Kept for checks")).toExist()
+				s.expect(Locator.text("No activity for", { exact: false })).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// the bar follows the units closed, whatever page of events the log holds
+	const hunting = Arr.getUnsafe(phasesOf(runDetailOf(NOW, RUN_IDS.dashboard)), 1)
+	assert.deepStrictEqual(
+		{ state: hunting.state, percent: Num.round(hunting.fraction * 100, 0), detail: hunting.detail },
+		{ state: "active", percent: 43, detail: "64 of 148 units closed" },
+	)
+
+	// the last pass counts the claims it got through
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(DEEP_RUN_IDS.checking)
+				s.expect(Locator.text("Checking the last claims")).toExist()
+				s.expect(Locator.text("claim 8")).toExist()
+				const checking = Arr.getUnsafe(phasesOf(runDetailOf(NOW, DEEP_RUN_IDS.checking)), 2)
+				assert.deepStrictEqual(checking, {
+					name: "Validation",
+					state: "active",
+					detail: "6 of 12 claims checked",
+					fraction: 0.5,
+				})
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a run silent for longer than an agent may work says so
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(RUN_IDS.dashboard, { nowMs: NOW + 2 * 3_600_000 })
+				s.expect(Locator.text("No activity for 2h 00m")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a run that finished inside its limit says what it left out, and is not a failure
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(DEEP_RUN_IDS.withinLimit)
+				s.expect(Locator.text("Finished within its limit, with 18 units left out")).toExist()
+				s.expect(HtmlLocator.role("link", { name: "Raise the limit" })).toExist()
+				s.expect(Locator.text("Agents at work")).toBeAbsent()
 			}),
 		),
 	).resolves.toBeUndefined()

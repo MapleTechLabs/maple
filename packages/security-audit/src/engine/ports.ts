@@ -124,7 +124,13 @@ export type AuditEvent =
 			readonly message?: string
 			readonly usage?: AgentUsage
 	  }
-	| { readonly _tag: "Phase"; readonly phase: string; readonly detail: string }
+	| {
+			readonly _tag: "Phase"
+			readonly phase: string
+			readonly detail: string
+			/** How many claims or records a checking phase has to get through. */
+			readonly total?: number
+	  }
 	| { readonly _tag: "Note"; readonly message: string }
 
 export interface AuditReports {

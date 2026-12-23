@@ -115,6 +115,17 @@ describe("runAudit under a spend limit", () => {
 		expect(result.incompleteReasons).toEqual(["budget_cannot_fund_reconnaissance_and_reserves"])
 	})
 
+	it("saves the ledger while a wave runs, so its progress shows and is not lost", async () => {
+		const { recorded } = await runScripted(baseInput({ concurrency: 4 }), purse(15, busy).run)
+		const during = Arr.filter(recorded.ledgerSaves, (saved) => (saved["in_progress"] ?? 0) > 0)
+		const settled = Arr.map(during, (saved) => Num.sum(saved["covered"] ?? 0, saved["candidate"] ?? 0))
+		// It climbs from nothing settled, in no more than a dozen saves for the whole wave.
+		expect(settled[0]).toBe(0)
+		expect(settled).toEqual(Arr.sort(settled, Num.Order))
+		expect(Arr.dedupe(settled).length).toBeGreaterThan(3)
+		expect(during.length).toBeLessThanOrEqual(12)
+	})
+
 	it("saves what it checked before the next wave, so a run that dies later keeps it", async () => {
 		const { recorded } = await runScripted(baseInput(), (i) =>
 			i.agentId === "critic-w1-post"

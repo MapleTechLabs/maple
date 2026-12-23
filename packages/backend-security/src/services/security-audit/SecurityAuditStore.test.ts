@@ -1608,6 +1608,45 @@ describe("SecurityAuditStore org spend limit", () => {
 		),
 	)
 
+	it.effect("counts what each checking phase got through, not what is still being checked", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				const a = store.forOrg(orgA)
+				const { runId } = yield* seedRun(store, orgA, "abc")
+				// Phases are ordered by when they started, so the clock moves between them.
+				const phase = (name: string, extra: { readonly total?: number } = {}) =>
+					Effect.andThen(
+						TestClock.adjust("1 second"),
+						a.recordEvent(runId, { _tag: "Phase", phase: name, detail: "", ...extra }),
+					)
+				const answered = (agentId: string, outcome: "ok" | "discarded" = "ok") =>
+					a.recordEvent(runId, { _tag: "Agent", role: "candidate-verifier", agentId, outcome })
+				yield* phase("wave-1")
+				yield* phase("validation-w1", { total: 2 })
+				yield* Effect.forEach(["verify-w1-1", "verify-w1-2"], (id) => answered(id))
+				yield* phase("candidate-validation", { total: 3 })
+				yield* answered("verify-1")
+				// Claim 2's answer was unusable and a retry is at work on it, so it is not done.
+				yield* answered("verify-2", "discarded")
+				const progress = yield* a.runProgress(runId, [
+					{ agentId: "verify-2-r1", role: "candidate-verifier", startedAt: 0 },
+				])
+				assert.deepStrictEqual(
+					Arr.map(progress.phases, (p) => [p.phase, p.checked, p.total]),
+					[
+						["wave-1", null, null],
+						["validation-w1", 2, 2],
+						["candidate-validation", 1, 3],
+					],
+				)
+				assert.isNotNull(progress.lastEventAt)
+				// Another org's store sees none of it.
+				const other = yield* store.forOrg(orgB).runProgress(runId, [])
+				assert.deepStrictEqual(other, { phases: [], lastEventAt: null })
+			}),
+		),
+	)
+
 	it.effect("prices the run's last agent when the run settles, if its cost write was lost", () =>
 		withStore((store) =>
 			Effect.gen(function* () {

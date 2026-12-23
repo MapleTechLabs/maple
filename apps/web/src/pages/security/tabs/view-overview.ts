@@ -31,13 +31,22 @@ import {
 	runTotalUsd,
 } from "../kit/format"
 import { stopSummaryOf } from "../kit/outcome"
+import { liveLineOf } from "../kit/progress"
 import { AppRoute, hrefOf } from "../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { GateState, RepositoryName, RunStatusBadge } from "../kit/CodeParts"
 import { EstimatedSeverityBadge, UnverifiedChip } from "../kit/FindingsView"
 import { Placeholder, PlaceholderRows, SecuritySeverityBadge } from "../Parts"
 import { ROOMY_COLUMN, WIDE_COLUMN } from "../sources"
-import { coverageAcross, findingsStateOf, fixedByRun, openLeads, runsOf, settingsOf } from "./derive"
+import {
+	coverageAcross,
+	findingsStateOf,
+	fixedByRun,
+	latestDetailOf,
+	openLeads,
+	runsOf,
+	settingsOf,
+} from "./derive"
 import { TabsMessage as Msg, type TabsView } from "./messages"
 import { AuditSteps, EmptyOnRamp } from "./view-empty"
 import { Kpis, repositoryNameOf, runHref, SeverityLegend, TargetRow } from "./view-overview-kpis"
@@ -196,7 +205,7 @@ const RecentRunsPanel = (h: H, view: TabsView, targets: ReadonlyArray<SecurityAu
 					: DividedList(h, { as: "ul", bordered: false }).children(
 							...Arr.map(runs, (run) => {
 								const note = isLive(run)
-									? `running for ${formatElapsed(Num.subtract(view.model.nowMs, run.startedAt))}`
+									? liveLineOf(run, latestDetailOf(view.data, run.id), view.model.nowMs)
 									: run.status === "failed"
 										? "could not finish"
 										: run.status === "incomplete"

@@ -154,7 +154,16 @@ const eventRow = (orgId: OrgId, runId: SecurityAuditRunId, event: AuditEvent) =>
 						outcome: null,
 						detail:
 							event._tag === "Phase"
-								? { message: null, phase: event.phase, detail: event.detail, costUsd: null }
+								? {
+										message: null,
+										phase: event.phase,
+										detail: event.detail,
+										costUsd: null,
+										...Option.match(Option.fromUndefinedOr(event.total), {
+											onNone: () => undefined,
+											onSome: (total) => ({ total }),
+										}),
+									}
 								: { message: event.message, phase: null, detail: null, costUsd: null },
 						inputTokens: null,
 						outputTokens: null,

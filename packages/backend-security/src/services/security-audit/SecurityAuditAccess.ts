@@ -140,9 +140,11 @@ const make = Effect.gen(function* () {
 		const { store } = yield* readAccess
 		const run = yield* requireRun(store, runId)
 		const unitCounts = yield* orUnavailable(store.countUnits(run.id))
-		const live = yield* liveOf(store, [run])
+		const live = (yield* liveOf(store, [run])).get(run.id)
+		const progress = yield* orUnavailable(store.runProgress(run.id, live?.activeAgents ?? []))
 		return {
-			...securityAuditRunView(run, live.get(run.id)),
+			...securityAuditRunView(run, live),
+			progress,
 			reports: run.reports,
 			architectureMd: run.architectureMd,
 			executionProfile: run.executionProfile,

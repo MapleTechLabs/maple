@@ -10,12 +10,14 @@ import {
 	RUN_IDS,
 	runDetailOf,
 	runFindingsOf,
+	settingsOf,
 	unitsOf,
 } from "../../../lab/security-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import {
 	GetSecurityRun,
+	GetSecuritySettings,
 	ListSecurityRunEvents,
 	ListSecurityRunFindings,
 	ListSecurityRunUnits,
@@ -35,6 +37,7 @@ const fixtureData = ({ runId }: RunFixture) => {
 	return Layer.mergeAll(
 		ReadSessionGrants.toLayer(() => Effect.succeed(Policy.allPermissions)),
 		GetSecurityRun.toLayer(() => Effect.succeed(detail)),
+		GetSecuritySettings.toLayer(() => Effect.succeed(settingsOf(now))),
 		ListSecurityRunEvents.toLayer(() => Effect.succeed(eventsOf(now, runId))),
 		ListSecurityRunUnits.toLayer(() =>
 			Effect.succeed(detail.unitTotal === 0 ? { units: [] } : unitsOf(runId)),
@@ -71,4 +74,6 @@ export const RUN_STATES: ReadonlyArray<readonly [string, RunFixture]> = [
 	["run-cancelled", { runId: RUN_IDS.billingCancelled }],
 	["run-deep-incomplete", { runId: DEEP_RUN_IDS.incomplete }],
 	["run-deep-live", { runId: DEEP_RUN_IDS.live }],
+	["run-checking", { runId: DEEP_RUN_IDS.checking }],
+	["run-within-limit", { runId: DEEP_RUN_IDS.withinLimit }],
 ]

@@ -1114,7 +1114,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-run",
 		title: "Security run",
 		description:
-			"Security > Code security audit > one run (Effect UI) inside the real shell: live, stopped at the spend limit, failed, cancelled, a deep run stopped for several reasons and a deep run still hunting (`?item=`).",
+			"Security > Code security audit > one run (Effect UI) inside the real shell: live, stopped at the spend limit, failed, cancelled, a deep run stopped for several reasons, a deep run still hunting, one checking its last claims and one that finished inside its limit (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

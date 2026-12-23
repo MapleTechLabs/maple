@@ -27,6 +27,7 @@ import {
 	keepDecodable,
 	lenient,
 	lenientRuns,
+	securityAuditProgressView,
 	selectRuns,
 	UNIT_SUMMARY_EXPR,
 	warnStale,
@@ -436,6 +437,52 @@ export const makeAuditHistory = (
 		},
 	)
 
+	const runProgress: SecurityAuditOrgStore["runProgress"] = Effect.fn("SecurityAuditStore.runProgress")(
+		function* (rawRunId, atWork) {
+			const runId = yield* decodeRunId(rawRunId)
+			const [phases, answered, newest] = yield* dbExecute((db) =>
+				Effect.all([
+					db.run(
+						PG.from(SecurityAuditEvents)
+							.select(($) => ({ ...$, detail: PG.undecoded($.detail) }))
+							.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.kind.eq("Phase")])
+							.orderBy(($) => [
+								[$.at, "asc"],
+								[$.id, "asc"],
+							]),
+					),
+					db.run(
+						PG.from(SecurityAuditEvents)
+							.select("agentId")
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.runId.eq(runId),
+								$.role.in_("candidate-verifier", "record-verifier"),
+							]),
+					),
+					db.run(
+						PG.from(SecurityAuditEvents)
+							.select("at")
+							.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)])
+							.orderBy(($) => [[$.at, "desc"]])
+							.limit(1),
+					),
+				]),
+			)
+			const records = Arr.map(phases, (row): SecurityAuditEventRecord => ({
+				...row,
+				detail: lenient({ isNull: row.detail === null, decoded: decodeEventDetail(row.detail) })
+					.value,
+			}))
+			return securityAuditProgressView(
+				records,
+				Arr.flatMap(answered, ({ agentId }) => (agentId === null ? [] : [agentId])),
+				Arr.map(atWork, (agent) => agent.agentId),
+				newest[0]?.at ?? null,
+			)
+		},
+	)
+
 	const countUnits: SecurityAuditOrgStore["countUnits"] = Effect.fn("SecurityAuditStore.countUnits")(
 		function* (rawRunId) {
 			const runId = yield* decodeRunId(rawRunId)
@@ -492,6 +539,7 @@ export const makeAuditHistory = (
 		listRunFindingViews,
 		countRunFindings,
 		listEvents,
+		runProgress,
 		countUnits,
 		listFindings,
 		setFindingStatus,

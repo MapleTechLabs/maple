@@ -21,6 +21,7 @@ import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { NO_RAILS } from "../../../outbox"
 import {
 	GetSecurityRun,
+	GetSecuritySettings,
 	ListSecurityRunEvents,
 	ListSecurityRunFindings,
 	ListSecurityRunUnits,
@@ -44,6 +45,7 @@ import {
 	StartAnotherRun,
 } from "./messages"
 import { CancelDialog, RunDetails } from "./view"
+import { LiveProgress } from "./view-live"
 import { FindingSheet, FindingsSection, ReportSheet } from "./view-findings"
 import { RunActions, RunTitle, StopBanner } from "./view-header"
 
@@ -67,6 +69,7 @@ const RunDef = Html.component({
 		units: { query: ListSecurityRunUnits, args: ({ props }) => orgRun(props) },
 		targets: { query: ListSecurityTargets, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		findings: { query: ListSecurityRunFindings, args: ({ props }) => orgRun(props) },
+		settings: { query: GetSecuritySettings, args: ({ props }) => ({ orgId: props.context.orgId }) },
 	},
 })
 
@@ -383,6 +386,8 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 					}
 					const timeZone = props.context.timeZone
 					const reads = { events: queries.events, units: queries.units, findings: queries.findings }
+					const units = AsyncResult.isSuccess(queries.units) ? queries.units.value.units : []
+					const settings = AsyncResult.isSuccess(queries.settings) ? queries.settings.value : null
 					const open = AsyncResult.isSuccess(queries.findings)
 						? Option.getOrNull(
 								Arr.findFirst(
@@ -400,7 +405,9 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 						},
 						[
 							SecurityStack(h).children(
-								...StopBanner(h, viewer, run),
+								...(isLive(run)
+									? LiveProgress(h, run, units, settings, model.nowMs)
+									: StopBanner(h, viewer, run, units)),
 								...FindingsSection(h, model, run, queries.findings),
 								RunDetails(h, model, run, reads, timeZone),
 							),
@@ -421,6 +428,7 @@ export const RunPage = RunPageNoDeps.pipe(
 	Component.provide([
 		ReadSessionGrants.layer,
 		GetSecurityRun.layer,
+		GetSecuritySettings.layer,
 		ListSecurityRunEvents.layer,
 		ListSecurityRunUnits.layer,
 		ListSecurityTargets.layer,

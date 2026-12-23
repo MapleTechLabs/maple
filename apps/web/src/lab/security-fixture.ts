@@ -38,6 +38,8 @@ export const DEEP_TARGET_ID = "5ec0a0d1-0000-4000-8000-000000000005"
 export const DEEP_RUN_IDS = {
 	incomplete: "run_d33p0a71c2",
 	live: "run_d33p1b84e0",
+	checking: "run_d33p2c95f1",
+	withinLimit: "run_d33p3da6a2",
 } as const
 
 const target = (
@@ -233,6 +235,32 @@ const deepRunSeeds = (now: number): ReadonlyArray<RunSeed> => [
 		startedAt: Num.subtract(now, Num.multiply(24, MINUTE)),
 		finishedAt: null,
 	},
+	{
+		id: DEEP_RUN_IDS.checking,
+		targetId: DEEP_TARGET_ID,
+		status: "in_progress",
+		profile: "deep",
+		sourceRef: "d3392c95f1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1",
+		spent: 143,
+		input: 8_100_000,
+		output: 311_000,
+		cost: 27.6,
+		startedAt: Num.subtract(now, Num.multiply(96, MINUTE)),
+		finishedAt: null,
+	},
+	{
+		id: DEEP_RUN_IDS.withinLimit,
+		targetId: DEEP_TARGET_ID,
+		status: "complete",
+		profile: "deep",
+		sourceRef: "d3393da6a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2",
+		spent: 96,
+		input: 5_300_000,
+		output: 204_000,
+		cost: 17.9,
+		startedAt: Num.subtract(now, Num.multiply(4, HOUR)),
+		finishedAt: Num.sum(Num.subtract(now, Num.multiply(4, HOUR)), Num.multiply(52, MINUTE)),
+	},
 ]
 
 /** The org's settings: $1,184 of its $2,000 this month, on the default models. */
@@ -315,6 +343,8 @@ const UNIT_COUNTS = new Map<string, Readonly<Record<string, number>>>([
 	[RUN_IDS.terraform, {}],
 	[DEEP_RUN_IDS.incomplete, { covered: 31, not_applicable: 2, deferred: 20, planned: 8 }],
 	[DEEP_RUN_IDS.live, { covered: 12, candidate: 2, in_progress: 4, planned: 14 }],
+	[DEEP_RUN_IDS.checking, { covered: 43, candidate: 9, not_applicable: 2, deferred: 7 }],
+	[DEEP_RUN_IDS.withinLimit, { covered: 37, candidate: 4, not_applicable: 2, deferred: 18 }],
 ])
 
 const REPORTS = {
@@ -349,6 +379,19 @@ export const runDetailOf = (now: number, runId: string) => {
 							"private dependencies detected, which cannot be installed without credentials (.npmrc: private source npm.pkg.github.com)",
 						],
 					},
+		progress: progressOf(now, seed.id),
+		...(seed.finishedAt === null
+			? {
+					activity: {
+						reservedUsd: seed.id === RUN_IDS.dashboard ? 41.5 : 9.2,
+						activeAgents: Arr.map(ACTIVE_AGENTS.get(seed.id) ?? [], ([agentId, role, ago]) => ({
+							agentId,
+							role,
+							startedAt: Num.subtract(now, Num.multiply(ago, MINUTE)),
+						})),
+					},
+				}
+			: undefined),
 		unitCounts: counts,
 		unitTotal: Arr.reduce(Rec.values(counts), 0, (sum, count) => Num.sum(sum, count)),
 	})
@@ -364,6 +407,9 @@ type EventSeed = Readonly<{
 	agentId?: string
 	outcome?: string
 	cost?: number
+	/** A checking phase's claims or records, and how many are done (all of them, unless it says). */
+	total?: number
+	checked?: number
 }>
 
 const EVENTS: ReadonlyArray<EventSeed> = [
@@ -371,7 +417,7 @@ const EVENTS: ReadonlyArray<EventSeed> = [
 		ago: 0.2,
 		kind: "Agent",
 		role: "hunter",
-		agentId: "h-2-07",
+		agentId: "hunter-w2-7",
 		outcome: "ok",
 		message: "Share tokens are 128-bit and compared in constant time.",
 		cost: 0.84,
@@ -380,7 +426,7 @@ const EVENTS: ReadonlyArray<EventSeed> = [
 		ago: 0.7,
 		kind: "Agent",
 		role: "hunter",
-		agentId: "h-2-05",
+		agentId: "hunter-w2-5",
 		outcome: "ok",
 		message: "Avatar path is built from the upload filename without basename().",
 		cost: 1.12,
@@ -390,13 +436,12 @@ const EVENTS: ReadonlyArray<EventSeed> = [
 		kind: "Phase",
 		phase: "wave-2",
 		detail: "23 hunters over 23 units",
-		message: "Wave 2 started with 23 units assigned.",
 	},
 	{
 		ago: 3.4,
 		kind: "Agent",
 		role: "critic",
-		agentId: "c-1",
+		agentId: "critic-w1-post",
 		outcome: "ok",
 		message: "Added 11 units, including graphql resolvers and admin impersonation.",
 		cost: 0.61,
@@ -405,7 +450,7 @@ const EVENTS: ReadonlyArray<EventSeed> = [
 		ago: 12,
 		kind: "Agent",
 		role: "hunter",
-		agentId: "h-1-18",
+		agentId: "hunter-w1-18",
 		outcome: "ok",
 		message: "SameSite policy is set by deploy config that is not in the repository.",
 		cost: 0.47,
@@ -415,7 +460,6 @@ const EVENTS: ReadonlyArray<EventSeed> = [
 		kind: "Phase",
 		phase: "wave-1",
 		detail: "137 hunters over 137 units",
-		message: "Wave 1 started with 137 units.",
 	},
 	{
 		ago: 51,
@@ -426,34 +470,31 @@ const EVENTS: ReadonlyArray<EventSeed> = [
 		ago: 53,
 		kind: "Phase",
 		phase: "ledger-seeded",
-		detail: "137 units mapped · 6 agents",
-		message: "Recon complete. architecture.md written, 137 units in the ledger.",
+		detail: "137 units, 137 planned",
 	},
 	{
 		ago: 60,
 		kind: "Phase",
 		phase: "reconnaissance",
 		detail: "No prior ledger exists.",
-		message: "Reconnaissance started.",
 	},
 ]
 
-const phase = (ago: number, name: string, detail: string, message: string): EventSeed => ({
+/** The engine writes a phase's detail and, for a checking one, how much it has to check. */
+const phase = (ago: number, name: string, detail: string, total?: number): EventSeed => ({
 	ago,
 	kind: "Phase",
 	phase: name,
 	detail,
-	message,
+	...Option.match(Option.fromUndefinedOr(total), {
+		onNone: () => undefined,
+		onSome: (total) => ({ total }),
+	}),
 })
 
 const RECON: ReadonlyArray<EventSeed> = [
-	phase(
-		53,
-		"ledger-seeded",
-		"137 units mapped · 6 agents",
-		"Recon complete. architecture.md written, 137 units in the ledger.",
-	),
-	phase(60, "reconnaissance", "No prior ledger exists.", "Reconnaissance started."),
+	phase(53, "ledger-seeded", "137 units, 137 planned"),
+	phase(60, "reconnaissance", "No prior ledger exists."),
 ]
 
 /** Minutes into the deep incomplete run (started 180 minutes ago) as minutes ago. */
@@ -461,7 +502,7 @@ const intoDeepRun = (minute: number) => Num.subtract(180, minute)
 
 /** The deep run's log, newest first: three stop reasons, failed and discarded agents. */
 const DEEP_INCOMPLETE_LOG: ReadonlyArray<EventSeed> = [
-	phase(intoDeepRun(70), "finished", "incomplete, 214 agents run", "Run finished incomplete."),
+	phase(intoDeepRun(70), "finished", "incomplete, 214 agents run"),
 	{ ago: intoDeepRun(69), kind: "Note", message: "incomplete: org_budget_unavailable" },
 	{
 		ago: intoDeepRun(68),
@@ -477,7 +518,7 @@ const DEEP_INCOMPLETE_LOG: ReadonlyArray<EventSeed> = [
 		outcome: "failed",
 		message: "the sandbox stopped answering",
 	},
-	phase(intoDeepRun(60), "record-verification", "8 records", "Fresh verifiers re-check 8 records."),
+	phase(intoDeepRun(60), "record-verification", "8 records", 8),
 	{
 		ago: intoDeepRun(59),
 		kind: "Agent",
@@ -487,7 +528,7 @@ const DEEP_INCOMPLETE_LOG: ReadonlyArray<EventSeed> = [
 		message: "Kept as needs validation: the retry path has to run to show it.",
 		cost: 0.42,
 	},
-	phase(intoDeepRun(50), "candidate-validation", "10 unique candidates", "Validation of 10 candidates."),
+	phase(intoDeepRun(50), "candidate-validation", "10 claims to check", 10),
 	{
 		ago: intoDeepRun(45),
 		kind: "Note",
@@ -519,15 +560,10 @@ const DEEP_INCOMPLETE_LOG: ReadonlyArray<EventSeed> = [
 		outcome: "failed",
 		message: "the agent did not answer within its time limit",
 	},
-	phase(intoDeepRun(25), "wave-2", "21 hunters over 21 units", "Wave 2 started with 21 units."),
-	phase(intoDeepRun(10), "wave-1", "32 hunters over 32 units", "Wave 1 started with 32 units."),
-	phase(
-		intoDeepRun(8),
-		"ledger-seeded",
-		"32 units mapped · 4 agents",
-		"Recon complete. 32 units in the ledger.",
-	),
-	phase(intoDeepRun(0), "reconnaissance", "No prior ledger exists.", "Reconnaissance started."),
+	phase(intoDeepRun(25), "wave-2", "21 hunters over 21 units"),
+	phase(intoDeepRun(10), "wave-1", "32 hunters over 32 units"),
+	phase(intoDeepRun(8), "ledger-seeded", "32 units, 32 planned"),
+	phase(intoDeepRun(0), "reconnaissance", "No prior ledger exists."),
 ]
 
 /** Each run's own log, newest first: what its engine would have written. */
@@ -536,18 +572,18 @@ const EVENTS_BY_RUN = new Map<string, ReadonlyArray<EventSeed>>([
 	[
 		RUN_IDS.gateway,
 		[
-			phase(1, "finished", "complete, 352 agents run", "Run finished complete."),
-			phase(9, "record-verification", "12 records", "Fresh verifiers re-checked 12 records."),
-			phase(30, "candidate-validation", "14 unique candidates", "Validation of 14 candidates."),
-			phase(44, "wave-1", "196 hunters over 196 units", "Wave 1 started with 196 units."),
+			phase(1, "finished", "complete, 352 agents run"),
+			phase(9, "record-verification", "12 records", 12),
+			phase(30, "candidate-validation", "14 claims to check", 14),
+			phase(44, "wave-1", "196 hunters over 196 units"),
 			...RECON,
 		],
 	],
 	[
 		RUN_IDS.billing,
 		[
-			phase(-1, "finished", "incomplete, 120 agents run", "Run finished incomplete."),
-			phase(-0.5, "candidate-validation", "5 candidates checked", "Validation of 5 candidates."),
+			phase(-1, "finished", "incomplete, 120 agents run"),
+			phase(-0.5, "candidate-validation", "5 claims to check", 5),
 			...EVENTS,
 		],
 	],
@@ -555,12 +591,46 @@ const EVENTS_BY_RUN = new Map<string, ReadonlyArray<EventSeed>>([
 		RUN_IDS.billingCancelled,
 		[
 			{ ago: 2, kind: "Note", message: "Cancelled by an admin. The units in flight were released." },
-			phase(38, "wave-1", "10 hunters over 10 units", "Wave 1 started with 10 units."),
+			phase(38, "wave-1", "10 hunters over 10 units"),
 			...RECON,
 		],
 	],
 	[RUN_IDS.terraform, []],
 	[DEEP_RUN_IDS.incomplete, DEEP_INCOMPLETE_LOG],
+	[
+		DEEP_RUN_IDS.checking,
+		[
+			{
+				ago: 0.7,
+				kind: "Agent",
+				role: "candidate-verifier",
+				agentId: "verify-7",
+				outcome: "ok",
+				message: "Rejected: the storage key is rebuilt from the attachment id.",
+				cost: 0.38,
+			},
+			{ ...phase(9, "candidate-validation", "12 claims to check", 12), checked: 6 },
+			{ ago: 9.4, kind: "Note", message: "budget_cannot_reserve_critics_and_validation" },
+			phase(41, "wave-2", "19 hunters over 19 units"),
+			phase(52, "validation-w1", "5 claims to check", 5),
+			phase(81, "wave-1", "42 hunters over 42 units"),
+			phase(86, "ledger-seeded", "42 units, 42 planned"),
+			phase(94, "reconnaissance", "No prior ledger exists."),
+		],
+	],
+	[
+		DEEP_RUN_IDS.withinLimit,
+		[
+			phase(188, "finished", "complete, 96 agents run"),
+			phase(194, "record-verification", "5 records", 5),
+			phase(196, "candidate-validation", "0 claims to check", 0),
+			phase(209, "validation-w1", "7 claims to check", 7),
+			{ ago: 210, kind: "Note", message: "budget_cannot_reserve_critics_and_validation" },
+			phase(231, "wave-1", "43 hunters over 43 units"),
+			phase(234, "ledger-seeded", "61 units, 61 planned"),
+			phase(239, "reconnaissance", "No prior ledger exists."),
+		],
+	],
 	[
 		DEEP_RUN_IDS.live,
 		[
@@ -590,17 +660,61 @@ const EVENTS_BY_RUN = new Map<string, ReadonlyArray<EventSeed>>([
 				message: "Comment markdown is rendered with raw HTML allowed.",
 				cost: 0.51,
 			},
-			phase(14, "wave-1", "32 hunters over 32 units", "Wave 1 started with 32 units."),
-			phase(
-				18,
-				"ledger-seeded",
-				"32 units mapped · 4 agents",
-				"Recon complete. 32 units in the ledger.",
-			),
-			phase(24, "reconnaissance", "No prior ledger exists.", "Reconnaissance started."),
+			phase(14, "wave-1", "32 hunters over 32 units"),
+			phase(18, "ledger-seeded", "32 units, 32 planned"),
+			phase(24, "reconnaissance", "No prior ledger exists."),
 		],
 	],
 ])
+
+/** Agents at work on each live run, oldest first: id, role and minutes since launch. */
+const ACTIVE_AGENTS = new Map<string, ReadonlyArray<readonly [string, string, number]>>([
+	[
+		RUN_IDS.dashboard,
+		[
+			["hunter-w2-11", "hunter", 6.4],
+			["hunter-w2-12", "hunter", 4.1],
+		],
+	],
+	[
+		DEEP_RUN_IDS.live,
+		[
+			["hunter-w1-11", "hunter", 3.2],
+			["hunter-w1-12", "hunter", 1.1],
+		],
+	],
+	[
+		DEEP_RUN_IDS.checking,
+		[
+			["verify-6", "candidate-verifier", 7.5],
+			["verify-8-r1", "candidate-verifier", 2.2],
+			["verify-9", "candidate-verifier", 0.6],
+		],
+	],
+])
+
+/** The phases of a run's log, oldest first, as the API counts them. */
+const progressOf = (now: number, runId: string) => {
+	const log = EVENTS_BY_RUN.get(runId) ?? []
+	const atOf = (event: EventSeed) => Num.subtract(now, Num.multiply(event.ago, MINUTE))
+	const newest = log[0]
+	return {
+		phases: Arr.flatMap(Arr.reverse(log), (event) =>
+			event.phase === undefined
+				? []
+				: [
+						{
+							phase: event.phase,
+							detail: event.detail ?? null,
+							at: atOf(event),
+							checked: event.checked ?? event.total ?? null,
+							total: event.total ?? null,
+						},
+					],
+		),
+		lastEventAt: newest === undefined ? null : atOf(newest),
+	}
+}
 
 export const eventsOf = (now: number, runId: string) =>
 	Schema.decodeSync(SecurityAuditEventsResponse)({
@@ -653,7 +767,7 @@ const unit = (
 })
 
 /** A deep ledger as the engine writes it: skill anchors for attack classes, `file#entry` surfaces. */
-const deepUnits = (live: boolean) => [
+const deepUnits = (live: boolean, leftOut = "Not reached: no more units were planned after wave 2") => [
 	unit(
 		"u-share-token",
 		"covered",
@@ -701,7 +815,7 @@ const deepUnits = (live: boolean) => [
 		"COMPANION.md#Token-Reuse",
 		"src/invites/accept.ts#POST /invites/:id/accept",
 		"workspace boundary",
-		live ? {} : { unresolved: ["Not reached: no more units were planned after wave 2"] },
+		live ? {} : { unresolved: [leftOut] },
 	),
 	unit(
 		"u-search-filter",
@@ -711,7 +825,7 @@ const deepUnits = (live: boolean) => [
 		"ATTACK-CLASSES.md#Injection",
 		"src/search/query.ts#buildFilter",
 		"workspace boundary",
-		live ? {} : { unresolved: ["Not reached: no more units were planned after wave 2"] },
+		live ? {} : { unresolved: [leftOut] },
 	),
 	unit(
 		"u-webhook-out",
@@ -726,108 +840,112 @@ const deepUnits = (live: boolean) => [
 
 export const unitsOf = (runId?: string) =>
 	Schema.decodeUnknownSync(SecurityAuditUnitsResponse)({
-		units:
-			runId === DEEP_RUN_IDS.incomplete || runId === DEEP_RUN_IDS.live
-				? deepUnits(runId === DEEP_RUN_IDS.live)
-				: [
-						unit(
-							"u-exports-bola",
-							"covered",
-							1,
-							"exports",
-							"broken object authorization",
-							"POST /v1/exports",
-							"tenant boundary",
-						),
-						unit(
-							"u-auth-redirect",
-							"candidate",
-							1,
-							"auth callback",
-							"open redirect",
-							"GET /auth/callback",
-							"user session",
-							{ results: ["fp-open-redirect"] },
-						),
-						unit(
-							"u-webhooks-sig",
-							"covered",
-							1,
-							"webhooks",
-							"signature bypass",
-							"POST /webhooks/stripe",
-							"external caller",
-						),
-						unit(
-							"u-share-token",
-							"in_progress",
-							2,
-							"share links",
-							"token guessing",
-							"GET /share/:token",
-							"anonymous",
-							{ agentId: "hunter h-2-07" },
-						),
-						unit(
-							"u-avatar-path",
-							"in_progress",
-							2,
-							"avatar upload",
-							"path traversal",
-							"POST /api/avatars",
-							"file storage",
-							{ agentId: "hunter h-2-05" },
-						),
-						unit(
-							"u-graphql-authz",
-							"planned",
-							2,
-							"graphql resolvers",
-							"authorization bypass",
-							"/graphql",
-							"tenant boundary",
-						),
-						unit(
-							"u-session-fixation",
-							"blocked",
-							1,
-							"session cookies",
-							"fixation",
-							"middleware/session.ts",
-							"browser",
-							{ unresolved: ["needs deploy config"] },
-						),
-						unit(
-							"u-refunds-race",
-							"deferred",
-							0,
-							"refunds",
-							"race condition on double submit",
-							"POST /refunds",
-							"payment provider",
-							{ unresolved: ["Not reached before the spend limit"] },
-						),
-						unit(
-							"u-invoice-pdf",
-							"deferred",
-							0,
-							"invoice pdf",
-							"path traversal",
-							"GET /invoices/:id/pdf",
-							"file storage",
-							{ unresolved: ["Not reached before the spend limit"] },
-						),
-						unit("u-legacy-7f2a91", "planned", 0, null, null, null, null, { stale: true }),
-						unit(
-							"u-markdown-xss",
-							"not_applicable",
-							1,
-							"markdown render",
-							"stored XSS",
-							"app/notes/render.tsx",
-							"other users",
-						),
-					],
+		units: Arr.some(Rec.values(DEEP_RUN_IDS), (id) => id === runId)
+			? deepUnits(
+					runId === DEEP_RUN_IDS.live,
+					runId === DEEP_RUN_IDS.incomplete
+						? undefined
+						: "budget_cannot_reserve_critics_and_validation",
+				)
+			: [
+					unit(
+						"u-exports-bola",
+						"covered",
+						1,
+						"exports",
+						"broken object authorization",
+						"POST /v1/exports",
+						"tenant boundary",
+					),
+					unit(
+						"u-auth-redirect",
+						"candidate",
+						1,
+						"auth callback",
+						"open redirect",
+						"GET /auth/callback",
+						"user session",
+						{ results: ["fp-open-redirect"] },
+					),
+					unit(
+						"u-webhooks-sig",
+						"covered",
+						1,
+						"webhooks",
+						"signature bypass",
+						"POST /webhooks/stripe",
+						"external caller",
+					),
+					unit(
+						"u-share-token",
+						"in_progress",
+						2,
+						"share links",
+						"token guessing",
+						"GET /share/:token",
+						"anonymous",
+						{ agentId: "hunter-w2-11" },
+					),
+					unit(
+						"u-avatar-path",
+						"in_progress",
+						2,
+						"avatar upload",
+						"path traversal",
+						"POST /api/avatars",
+						"file storage",
+						{ agentId: "hunter-w2-12" },
+					),
+					unit(
+						"u-graphql-authz",
+						"planned",
+						2,
+						"graphql resolvers",
+						"authorization bypass",
+						"/graphql",
+						"tenant boundary",
+					),
+					unit(
+						"u-session-fixation",
+						"blocked",
+						1,
+						"session cookies",
+						"fixation",
+						"middleware/session.ts",
+						"browser",
+						{ unresolved: ["needs deploy config"] },
+					),
+					unit(
+						"u-refunds-race",
+						"deferred",
+						0,
+						"refunds",
+						"race condition on double submit",
+						"POST /refunds",
+						"payment provider",
+						{ unresolved: ["Not reached before the spend limit"] },
+					),
+					unit(
+						"u-invoice-pdf",
+						"deferred",
+						0,
+						"invoice pdf",
+						"path traversal",
+						"GET /invoices/:id/pdf",
+						"file storage",
+						{ unresolved: ["Not reached before the spend limit"] },
+					),
+					unit("u-legacy-7f2a91", "planned", 0, null, null, null, null, { stale: true }),
+					unit(
+						"u-markdown-xss",
+						"not_applicable",
+						1,
+						"markdown render",
+						"stored XSS",
+						"app/notes/render.tsx",
+						"other users",
+					),
+				],
 	})
 
 type FindingSeed = Readonly<{

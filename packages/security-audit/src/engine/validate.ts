@@ -235,6 +235,7 @@ export const validateReadyClaims = (engine: Engine, wave: number) =>
 			_tag: "Phase",
 			phase: `validation-w${wave}`,
 			detail: `${ready.length} ${ready.length === 1 ? "claim" : "claims"} to check`,
+			total: ready.length,
 		})
 		yield* validateClaims(engine, ready, `verify-w${wave}-`, false)
 		yield* engine.persist
@@ -249,7 +250,8 @@ export const runCandidateValidation = (engine: Engine) =>
 		yield* engine.event({
 			_tag: "Phase",
 			phase: "candidate-validation",
-			detail: `${work.length} unique candidates`,
+			detail: `${work.length} ${work.length === 1 ? "claim" : "claims"} to check`,
+			total: work.length,
 		})
 		yield* validateClaims(engine, work, "verify-", true)
 		// A carried unit no verifier decided is still unassigned work, deferred with its verifier's reason.
@@ -393,6 +395,7 @@ export const runRecordVerification = (engine: Engine) =>
 			_tag: "Phase",
 			phase: "record-verification",
 			detail: `${records.length} ${records.length === 1 ? "record" : "records"}`,
+			total: records.length,
 		})
 		yield* Effect.forEach(
 			records,

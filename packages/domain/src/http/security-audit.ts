@@ -195,6 +195,24 @@ export const SecurityAuditSettings = Schema.Struct({
 export type SecurityAuditSettings = typeof SecurityAuditSettings.Type
 export type SecurityAuditRun = typeof SecurityAuditRun.Type
 
+/** One phase the run entered, and for a checking phase how much of it is done. */
+export const SecurityAuditRunPhase = Schema.Struct({
+	phase: Schema.String,
+	detail: Schema.NullOr(Schema.String),
+	at: Schema.Number,
+	/** Claims or records checked so far, of `total`; null for a phase that checks none. */
+	checked: Schema.NullOr(Schema.Number),
+	total: Schema.NullOr(Schema.Number),
+})
+export type SecurityAuditRunPhase = typeof SecurityAuditRunPhase.Type
+
+/** Every phase the run entered, oldest first, and when it last wrote anything. */
+export const SecurityAuditRunProgress = Schema.Struct({
+	phases: Schema.Array(SecurityAuditRunPhase),
+	lastEventAt: Schema.NullOr(Schema.Number),
+})
+export type SecurityAuditRunProgress = typeof SecurityAuditRunProgress.Type
+
 /** One run with its reports and how far its coverage ledger got. */
 export const SecurityAuditRunDetail = Schema.Struct({
 	...runFields,
@@ -205,6 +223,7 @@ export const SecurityAuditRunDetail = Schema.Struct({
 	/** Ledger units per unit status. */
 	unitCounts: Schema.Record(Schema.String, Schema.Number),
 	unitTotal: Schema.Number,
+	progress: SecurityAuditRunProgress,
 })
 export type SecurityAuditRunDetail = typeof SecurityAuditRunDetail.Type
 
@@ -551,7 +570,7 @@ export class SecurityAuditSpendLimitReachedError extends HttpTaggedError<Securit
 	{
 		status: 402,
 		code: "security_audit_spend_limit_reached",
-		title: "Monthly spend limit reached",
+		title: "Not enough left for an audit",
 		retry: "after",
 		retryAt: (error) => error.resetsAt,
 		recovery: "retry",

@@ -4,7 +4,7 @@ import { codeCrumbs } from "../sources"
 import { RunPage, RunProps } from "./RunPage"
 import { preloadQuery } from "../../../queries/define"
 import { ListSecurityTargets } from "../../../queries/security-code"
-import { GetSecurityRun } from "../../../queries/security-code"
+import { GetSecurityRun, GetSecuritySettings } from "../../../queries/security-code"
 import { ListSecurityRunEvents } from "../../../queries/security-code"
 import { ListSecurityRunFindings } from "../../../queries/security-code"
 
@@ -24,6 +24,7 @@ export const runPageSpec: NativePageSpec<"SecurityRun", typeof RunProps.Type> = 
 			preloadQuery(ListSecurityRunEvents, args),
 			preloadQuery(ListSecurityRunFindings, args),
 			preloadQuery(ListSecurityTargets, { orgId: envelope.context.orgId }),
+			preloadQuery(GetSecuritySettings, { orgId: envelope.context.orgId }),
 		]
 	},
 }

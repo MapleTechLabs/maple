@@ -36,6 +36,9 @@ import type { EngineState, Engine, RepairReview } from "./state"
 import { validateReadyClaims } from "./validate"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+/** Each save rewrites the whole ledger, so a wave of hundreds of hunters does not save after each. */
+const SAVES_PER_WAVE = 10
+
 const BUDGET_DEFER = "budget_cannot_reserve_critics_and_validation"
 /** A unit whose hunters returned unusable results this many times is deferred, not retried forever. */
 const MAX_UNIT_FAILURES = 2
@@ -591,17 +594,28 @@ export const runHunting = (engine: Engine) =>
 					phase: `wave-${wave}`,
 					detail: `${owners.length} hunters over ${launch.flat().length} units`,
 				})
+				// Saved as the wave goes, a tenth at a time: a reader sees it move, and a run that dies keeps it.
+				yield* engine.persist
+				const settled = yield* Ref.make(0)
+				const saveEvery = Math.ceil(Num.divideUnsafe(owners.length, SAVES_PER_WAVE))
+				const saveSometimes = Effect.gen(function* () {
+					const count = yield* Ref.updateAndGet(settled, Num.increment)
+					if (count < owners.length && Num.remainder(count, saveEvery) === 0) yield* engine.persist
+				})
 				const all = launch.flat()
 				const concurrency = input.concurrency ?? 4
 				const held = yield* Effect.forEach(
 					owners,
 					({ group, agentId }) =>
-						runHunter(
-							engine,
-							group,
-							agentId,
-							Arr.filter(all, (peer) => !group.includes(peer)),
-							Num.ReducerMin.combine(concurrency, owners.length),
+						Effect.tap(
+							runHunter(
+								engine,
+								group,
+								agentId,
+								Arr.filter(all, (peer) => !group.includes(peer)),
+								Num.ReducerMin.combine(concurrency, owners.length),
+							),
+							() => saveSometimes,
 						),
 					{ concurrency },
 				)

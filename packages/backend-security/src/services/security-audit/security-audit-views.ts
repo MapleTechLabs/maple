@@ -3,6 +3,7 @@ import type {
 	SecurityAuditEvent,
 	SecurityAuditFinding,
 	SecurityAuditRun,
+	SecurityAuditRunProgress,
 	SecurityAuditTarget,
 	SecurityAuditUnit,
 } from "@maple/domain/http"
@@ -214,6 +215,11 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 			readonly beforeId?: string | undefined
 		},
 	) => Effect.Effect<ReadonlyArray<SecurityAuditEventRecord>, AuditStoreError>
+	/** Every phase the run entered, oldest first, and what each checking phase got through. */
+	readonly runProgress: (
+		runId: string,
+		atWork: ReadonlyArray<SecurityAuditActiveAgent>,
+	) => Effect.Effect<SecurityAuditRunProgress, AuditStoreError>
 	readonly listFindings: (
 		targetId: SecurityAuditTargetId,
 	) => Effect.Effect<ReadonlyArray<SecurityAuditFindingRow>, AuditStoreError>
@@ -368,6 +374,58 @@ export const securityAuditTargetView = (row: SecurityAuditTargetRow): SecurityAu
 	createdAt: row.createdAt,
 	updatedAt: row.updatedAt,
 })
+
+/** The checking phase and item an agent works on, from its id: `verify-w2-7-r1` is `verify-w2-` item 7. */
+const CHECKED_ITEM = /^(verify-w\d+-|verify-|record-)(\d+)(?:-|$)/u
+
+const phaseOfPrefix = (prefix: string): string =>
+	prefix === "record-"
+		? "record-verification"
+		: prefix === "verify-"
+			? "candidate-validation"
+			: `validation-${Str.slice(7, -1)(prefix)}`
+
+/** The items each checking phase holds an agent for, by phase. */
+const itemsByPhase = (agentIds: ReadonlyArray<string>): ReadonlyMap<string, ReadonlySet<string>> =>
+	Arr.reduce(agentIds, new Map<string, Set<string>>(), (byPhase, agentId) => {
+		const [, prefix, item] = CHECKED_ITEM.exec(agentId) ?? []
+		if (prefix === undefined || item === undefined) return byPhase
+		const phase = phaseOfPrefix(prefix)
+		return byPhase.set(phase, new Set(byPhase.get(phase)).add(item))
+	})
+
+/**
+ * The run's phases with what the checking ones got through: an item counts once a verifier answered
+ * for it and none is still at work on it (a retry or a second look).
+ */
+export const securityAuditProgressView = (
+	phases: ReadonlyArray<SecurityAuditEventRecord>,
+	answered: ReadonlyArray<string>,
+	atWork: ReadonlyArray<string>,
+	lastEventAt: number | null,
+): SecurityAuditRunProgress => {
+	const done = itemsByPhase(answered)
+	const open = itemsByPhase(atWork)
+	return {
+		phases: Arr.flatMap(phases, (row) => {
+			const phase = row.detail?.phase
+			if (phase == null) return []
+			const total = row.detail?.total ?? null
+			const busy = open.get(phase)
+			const items = Arr.filter([...(done.get(phase) ?? [])], (item) => busy?.has(item) !== true)
+			return [
+				{
+					phase,
+					detail: row.detail?.detail ?? null,
+					at: row.at,
+					checked: total === null ? null : Num.ReducerMin.combine(items.length, total),
+					total,
+				},
+			]
+		}),
+		lastEventAt,
+	}
+}
 
 const usageView = (
 	usage: Pick<SecurityAuditRunRow, "invocationsSpent" | "inputTokens" | "outputTokens" | "costUsd">,

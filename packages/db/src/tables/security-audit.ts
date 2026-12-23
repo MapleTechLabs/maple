@@ -203,6 +203,8 @@ export const SecurityAuditEventDetail = Schema.Struct({
 	phase: Schema.NullOr(Schema.String),
 	detail: Schema.NullOr(Schema.String),
 	costUsd: Schema.NullOr(Schema.Number),
+	/** A checking phase's claims or records; absent on every other event. */
+	total: Schema.optionalKey(Schema.Number),
 })
 
 /** The run's append-only log: agent outcomes, phase transitions and notes. */
