@@ -192,7 +192,7 @@ it("discovery fallback", async () => {
 		// reruns a hunter the org's model refused on the fallback model
 		const chosen = scriptedModel("openai/gpt-6.1-sol", refusing)
 		const fallback = scriptedModel("anthropic/claude-haiku-5.5", answering("no findings"))
-		const verifier = scriptedModel("anthropic/claude-sonnet-5.5", answering("unused"))
+		const verifier = scriptedModel("anthropic/claude-sonnet-5.6", answering("unused"))
 
 		const exit = await runAgent(
 			{ discovery: chosen.model, validation: verifier.model, discoveryFallback: fallback.model },
@@ -236,7 +236,7 @@ it("discovery fallback", async () => {
 			"anthropic/claude-haiku-5.5",
 			answering("no findings", 0.1, { input: 500, output: 50 }),
 		)
-		const verifier = scriptedModel("anthropic/claude-sonnet-5.5", answering("unused"))
+		const verifier = scriptedModel("anthropic/claude-sonnet-5.6", answering("unused"))
 
 		const exit = await runAgent(
 			{ discovery: primary.model, validation: verifier.model, discoveryFallback: fallback.model },
@@ -268,7 +268,7 @@ it("discovery fallback", async () => {
 			],
 			refusing,
 		])
-		const verifier = scriptedModel("anthropic/claude-sonnet-5.5", answering("unused"))
+		const verifier = scriptedModel("anthropic/claude-sonnet-5.6", answering("unused"))
 		const reported: Array<{ agentId: string; costUsd: number }> = []
 
 		const exit = await Effect.runPromiseExit(

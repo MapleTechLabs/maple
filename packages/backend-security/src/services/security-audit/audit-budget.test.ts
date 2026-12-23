@@ -7,7 +7,7 @@ const FEE = 0.02
 it("prices agents from the run's models, then from what its own agents cost", () => {
 	const usual = expectedAgentUsd(DEFAULT_AUDIT_MODELS.us)
 	const strongHunter = expectedAgentUsd({
-		discovery: "anthropic/claude-sonnet-5.5",
+		discovery: "anthropic/claude-sonnet-5.6",
 		validation: "anthropic/claude-haiku-5.5",
 	})
 	// Only the stage whose model changed moves, with its list price.
@@ -29,6 +29,6 @@ it("asks for less to start a quick audit, and more on dearer models", () => {
 	const usual = DEFAULT_AUDIT_MODELS.us
 	const deep = minimumRunUsd(usual, "deep", FEE)
 	assert.isBelow(minimumRunUsd(usual, "quick", FEE), deep)
-	assert.isAbove(minimumRunUsd({ ...usual, discovery: "anthropic/claude-sonnet-5.5" }, "deep", FEE), deep)
+	assert.isAbove(minimumRunUsd({ ...usual, discovery: "anthropic/claude-sonnet-5.6" }, "deep", FEE), deep)
 	assert.isAtMost(deep, 10)
 })

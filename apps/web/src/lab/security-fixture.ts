@@ -124,7 +124,7 @@ const run = (seed: RunSeed) => ({
 	sandboxUsd: Num.divideUnsafe(Num.round(Num.multiply(seed.spent, 2), 0), 100),
 	discoveryModel:
 		seed.profile === "quick" ? "openai/gpt-6-luna" : "deepseek/deepseek-v4.1-flash-1214:nitro",
-	validationModel: "anthropic/claude-sonnet-5.5",
+	validationModel: "anthropic/claude-sonnet-5.6",
 	incompleteReason: seed.incompleteReason ?? null,
 	error: seed.error ?? null,
 	startedAt: seed.startedAt,
@@ -272,7 +272,7 @@ export const settingsOf = (now: number) => {
 		since: Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1),
 		resetsAt: Date.UTC(date.getUTCFullYear(), Num.increment(date.getUTCMonth()), 1),
 		discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-		validationModel: "anthropic/claude-sonnet-5.5",
+		validationModel: "anthropic/claude-sonnet-5.6",
 	})
 }
 

@@ -32,6 +32,7 @@ import {
 	loadLlmSettings,
 	resolveReviewModel,
 	resolveSecurityAuditModel,
+	securityAuditModelIds,
 	resolveSecurityAuditDiscoveryFallback,
 	DEFAULT_AUDIT_MODELS,
 	resolveTriageModel,
@@ -348,6 +349,15 @@ describe("resolveSecurityAuditModel", () => {
 		expect(
 			resolveSecurityAuditModel(env, "discovery", undefined, "anthropic/claude-haiku-5.5").name,
 		).toBe("anthropic/claude-haiku-5.5")
+	})
+
+	it("keeps a saved Claude Sonnet 5.5 pick in its own stage, as 5.6", () => {
+		expect(
+			securityAuditModelIds(openRouterEnv, {
+				discovery: "anthropic/claude-sonnet-5.5",
+				validation: "anthropic/claude-haiku-5.5",
+			}),
+		).toEqual({ discovery: "anthropic/claude-sonnet-5.6", validation: "anthropic/claude-haiku-5.5" })
 	})
 })
 
