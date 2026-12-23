@@ -3,17 +3,20 @@
 [Alchemy](https://alchemy.run) provider for [Maple](https://maple.dev) resources. Declare Maple API keys, ingest keys, dashboards, alert destinations, alert rules, uptime monitors and status pages in your `alchemy.run.ts` — right next to the infrastructure they observe.
 
 ```bash
-npm install @maple-dev/alchemy alchemy effect
+npm install @maple-dev/alchemy alchemy @alchemy.run/cloudflare effect
 ```
 
 `alchemy` and `effect` are peer dependencies — this release is built and tested against
 `alchemy@2.0.0-beta.80` and `effect@4.0.0`, the minimum supported versions.
 
+The examples import Cloudflare from `@alchemy.run/cloudflare`, its own package since
+`alchemy@2.0.0-beta.84`. On an older Alchemy, import it from `alchemy/Cloudflare`.
+
 ## Usage
 
 ```typescript
 import * as Alchemy from "alchemy"
-import * as Cloudflare from "alchemy/Cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Maple from "@maple-dev/alchemy"
 import { Effect, Layer } from "effect"
 
@@ -180,7 +183,7 @@ environment onto the Worker; at runtime alchemy's bridge builds the SDK into eve
 request scope, traces the request with it, and flushes after the response.
 
 ```typescript
-import * as Cloudflare from "alchemy/Cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Maple from "@maple-dev/alchemy"
 import { Telemetry } from "@maple-dev/alchemy/telemetry"
 import { Effect } from "effect"
