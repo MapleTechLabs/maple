@@ -26,6 +26,7 @@ import { electricSyncConfiguredEnv } from "../../apps/electric-sync/src/resource
 import {
 	ingestSecrets,
 	ingestSlotKeyMasters,
+	ingestUsageMirrorKey,
 	ingestWarehouseAdminToken,
 } from "../../apps/ingest/alchemy/secrets.ts"
 import { landingBuildSecrets } from "../../apps/landing/src/resources/env.ts"
@@ -115,7 +116,8 @@ const DEPLOYABLES = {
 	"audit-archive": onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
 	web: onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
 	landing: [landingBuildSecrets],
-	ingest: [ingestSecrets],
+	// The usage mirror key is read on the EU prd only.
+	ingest: [ingestSecrets, ingestUsageMirrorKey],
 	scraper: [scraperSecrets],
 	"smart-alerts": [smartAlertsSecrets],
 	electric: [electricSecrets],
