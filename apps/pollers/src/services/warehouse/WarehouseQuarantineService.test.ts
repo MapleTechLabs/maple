@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
-import { ConfigProvider, Effect, Layer } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { WarehouseQuarantineService } from "./WarehouseQuarantineService"
 
@@ -47,6 +47,15 @@ describe("WarehouseQuarantineService", () => {
 				datasources: ["metrics_gauge=3679", "session_replays=1"],
 			})
 			assert.deepStrictEqual(urls, ["https://tinybird.test/v0/sql"])
+		}),
+	)
+
+	it.effect("totals every datasource and names only the largest twenty", () =>
+		Effect.gen(function* () {
+			const data = Arr.makeBy(21, (i) => ({ datasource: `ds_${i}`, quarantined: 5 }))
+			const { summary } = yield* run(() => Response.json({ data }))
+			assert.strictEqual(summary.quarantinedRows, 105)
+			assert.strictEqual(summary.datasources.length, 20)
 		}),
 	)
 

@@ -697,10 +697,10 @@ Resources: `packages/infra/src/cloudflare/audit-events.ts`.
 Tinybird answers an insert with success and moves a row that fails its column types to
 `<datasource>_quarantine`, so no error reaches the gateway. The pollers' `warehouse_quarantine` tick
 counts those rows over the last hour, every 15 minutes, and logs `maple.pollers.quarantinedRows` and
-`maple.pollers.quarantinedDatasources` when there are any. `self-alert-warehouse-quarantine`
-(`self-monitoring.ts`) fires above 100 an hour, once `MAPLE_OPS_API_KEY` and
-`MAPLE_OPS_ALERT_DESTINATION_IDS` are set. To find the cause, read `c__error` and `OrgId` in the
-quarantine datasource.
+`maple.pollers.quarantinedDatasources`, zeros included. `self-alert-warehouse-quarantine`
+(`self-monitoring.ts`) fires above 100 an hour, or when the check has not reported for an hour, once
+`MAPLE_OPS_API_KEY` and `MAPLE_OPS_ALERT_DESTINATION_IDS` are set. To find the cause, read `c__error`
+and `OrgId` in the quarantine datasource.
 
 Metric points holding NaN or infinity never get that far: the gateway leaves them out and counts them
 per org in `ingest_non_finite_points_dropped_total`.

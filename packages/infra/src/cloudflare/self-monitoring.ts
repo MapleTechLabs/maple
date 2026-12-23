@@ -88,14 +88,18 @@ export const buildSmartAlertsDelaySql = (): string =>
 /** A stray malformed row is not worth a message; a sender with a bad metric passes this in minutes. */
 const QUARANTINED_ROWS_PER_HOUR = 100
 
+/** What the rule reads when the check itself has gone silent; no real count looks like it. */
+const QUARANTINE_CHECK_SILENT = 999_999
+
 /**
  * ClickHouse SQL for the rows `region`'s warehouse quarantined over an hour, as the pollers'
- * `warehouse_quarantine` tick last counted them. The tick logs nothing at zero, which reads as 0.
+ * `warehouse_quarantine` tick last counted them. The tick logs its zeros too, so no log at all means the
+ * check is broken, and reads as a breach.
  */
 export const buildQuarantinedRowsSql = (region: MapleRegion): string =>
 	Arr.join(
 		[
-			"SELECT max(toUInt64OrZero(LogAttributes['maple.pollers.quarantinedRows'])) AS value",
+			`SELECT if(count() = 0, ${QUARANTINE_CHECK_SILENT}, max(toUInt64OrZero(LogAttributes['maple.pollers.quarantinedRows']))) AS value`,
 			"FROM logs",
 			"WHERE $__orgFilter",
 			"  AND $__timeFilter(TimestampTime)",
@@ -166,11 +170,11 @@ export const declareSelfMonitoring = (input: {
 				raw_query_reducer: "max",
 				comparator: "gt",
 				threshold: QUARANTINED_ROWS_PER_HOUR,
-				// Two ticks, so one late tick does not resolve and reopen the incident.
-				window_minutes: 30,
+				// Four ticks: a late or failed one neither resolves the incident nor reads as silence.
+				window_minutes: 60,
 				destination_ids: destinationIds,
 				tags: ["self-ops", "warehouse", `region:${input.region}`],
-				notes: "Managed by alchemy.run.ts. Tinybird accepted the insert but refused the rows. The pollers log names the datasources (maple.pollers.quarantinedDatasources); the reason and the org are in <datasource>_quarantine (c__error, OrgId).",
+				notes: "Managed by alchemy.run.ts. Tinybird accepted the insert but refused the rows. The pollers log names the datasources (maple.pollers.quarantinedDatasources); the reason and the org are in <datasource>_quarantine (c__error, OrgId). A value of 999999 means the check has not reported for an hour: look for 'Poller tick failed' in the pollers logs.",
 			}).pipe(adopt(true))
 
 			// The worker runs in the US alone.

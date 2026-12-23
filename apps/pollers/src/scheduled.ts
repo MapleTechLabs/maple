@@ -247,17 +247,15 @@ const sessionChecksTick = makeTick(
 			: undefined,
 )
 
-// The self-monitoring rule reads `quarantinedRows` off this log (packages/infra self-monitoring.ts).
+// Logged every pass, zeros included: the self-monitoring rule reads `quarantinedRows` off this log and
+// takes silence as a broken check (packages/infra self-monitoring.ts).
 const warehouseQuarantineTick = makeTick(
 	WarehouseQuarantineService.use((quarantine) => quarantine.runTick()),
 	"warehouse_quarantine",
-	(result) =>
-		result.quarantinedRows > 0
-			? {
-					quarantinedRows: result.quarantinedRows,
-					quarantinedDatasources: Arr.join(result.datasources, ", "),
-				}
-			: undefined,
+	(result) => ({
+		quarantinedRows: result.quarantinedRows,
+		quarantinedDatasources: Arr.join(result.datasources, ", "),
+	}),
 )
 
 const clusterReconcileNoopTick = Effect.void

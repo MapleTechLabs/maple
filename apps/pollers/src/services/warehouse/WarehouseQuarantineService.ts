@@ -16,7 +16,6 @@ const QUARANTINE_SQL = Arr.join(
 		"WHERE timestamp >= now() - INTERVAL 1 HOUR AND rows_quarantine > 0",
 		"GROUP BY datasource",
 		"ORDER BY quarantined DESC",
-		"LIMIT 20",
 		"FORMAT JSON",
 	],
 	"\n",
@@ -24,6 +23,9 @@ const QUARANTINE_SQL = Arr.join(
 
 const QuarantineRows = Schema.Array(Schema.Struct({ datasource: Schema.String, quarantined: Schema.Number }))
 const decodeRows = Schema.decodeUnknownEffect(QuarantineRows)
+
+/** Datasources named in the log. The total covers all of them. */
+const MAX_NAMED_DATASOURCES = 20
 
 export interface WarehouseQuarantineSummary {
 	/** Rows quarantined in the last hour, over every datasource. */
@@ -52,7 +54,10 @@ export class WarehouseQuarantineService extends Context.Service<WarehouseQuarant
 				const rows = yield* decodeRows(data)
 				return {
 					quarantinedRows: Num.sumAll(Arr.map(rows, (row) => row.quarantined)),
-					datasources: Arr.map(rows, (row) => `${row.datasource}=${row.quarantined}`),
+					datasources: Arr.map(
+						Arr.take(rows, MAX_NAMED_DATASOURCES),
+						(row) => `${row.datasource}=${row.quarantined}`,
+					),
 				} satisfies WarehouseQuarantineSummary
 			})
 

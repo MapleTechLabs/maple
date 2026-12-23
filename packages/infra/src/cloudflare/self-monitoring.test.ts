@@ -32,10 +32,11 @@ describe("self-monitoring alert SQL builders", () => {
 		expect(sql).toContain("maple.audit.dropped")
 	})
 
-	it("generates valid alert-mode quarantined rows SQL scoped by region", () => {
+	it("generates valid alert-mode quarantined rows SQL that is scoped by region and reads silence as a breach", () => {
 		const sql = buildQuarantinedRowsSql("eu")
 		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
 		expect(sql).toContain("ResourceAttributes['maple.region'] = 'eu'")
 		expect(sql).toContain("maple.pollers.quarantinedRows")
+		expect(sql).toContain("if(count() = 0, 999999")
 	})
 })
