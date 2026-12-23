@@ -264,6 +264,12 @@ export const isEmptyResult = (result: Output["result"]): boolean =>
 
 /** How the handler resolved the request before building the spec. */
 export interface ResolvedQuery {
+/** No group reported in any bucket. A measured 0 (an error rate, an apdex) is an answer, not this. */
+export const matchedNoRows = (result: Output["result"]): boolean =>
+	result.kind === "breakdown"
+		? result.data.length === 0
+		: Arr.every(result.data, (point) => Rec.isEmptyRecord(point.series))
+
 	readonly metric: string
 	/** The query-engine group-by token (`resource_attribute` on traces becomes `attribute`). */
 	readonly groupBy: string
@@ -1263,7 +1269,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				params.source === "traces" &&
 				params.span_name !== undefined &&
 				!aliases.errorsOnly &&
-				isEmptyResult(resolved)
+				matchedNoRows(resolved)
 			) {
 				resolved = yield* run({ ...resolvedQuery, spanNameContains: true })
 				decisions.push(
