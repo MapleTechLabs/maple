@@ -33,6 +33,7 @@ import {
 	type PaletteEntry,
 	type PaletteEntryMeta,
 	paletteEntries,
+	traceEntryFor,
 } from "../root/shell/palette-entries"
 import { PALETTE_ID } from "../root/shell/palette"
 import { type Context, shownFor } from "../root/shell/palette"
@@ -222,8 +223,12 @@ const contextOf = (props: PaletteProps): Context => ({
 	lastApiTrace: props.lastApiTrace ?? null,
 })
 
-const entryOf = (props: PaletteProps, serviceNames: ReadonlyArray<string>, id: string) =>
-	Arr.findFirst(paletteEntries({ ...contextOf(props), serviceNames }), (entry) => entry.id === id)
+/** The entry behind a row's id. A pasted trace ID's row comes from the query, not the list. */
+const entryOf = (props: PaletteProps, serviceNames: ReadonlyArray<string>, query: string, id: string) =>
+	Arr.findFirst(
+		[...paletteEntries({ ...contextOf(props), serviceNames }), ...Option.toArray(traceEntryFor(query))],
+		(entry) => entry.id === id,
+	)
 
 export const CommandPaletteNoDeps = PaletteDef.make({
 	init: ($) => ({ query: $.props.initialQuery ?? "" }),
@@ -231,7 +236,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 		ChangedQuery: ($, { value }) => $.evolve({ query: value }),
 		// A pick: links navigate, actions run; either way the palette closes.
 		PickedEntry: ($, { id }) =>
-			Option.match(entryOf($.props, serviceNamesOf($.queries.services), id), {
+			Option.match(entryOf($.props, serviceNamesOf($.queries.services), $.model.query, id), {
 				onNone: () => $.model,
 				onSome: (entry) =>
 					$.emit(
@@ -242,7 +247,7 @@ export const CommandPaletteNoDeps = PaletteDef.make({
 			}),
 		// A link's own click navigates (the router follows it), so only the palette closes.
 		ClickedEntry: ($, { id }) =>
-			Option.match(entryOf($.props, serviceNamesOf($.queries.services), id), {
+			Option.match(entryOf($.props, serviceNamesOf($.queries.services), $.model.query, id), {
 				onNone: () => $.model,
 				onSome: (entry) =>
 					$.emit(

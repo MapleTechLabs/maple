@@ -361,9 +361,9 @@ const actionEntries = (
 
 const TRACE_ID = /^[0-9a-f]{32}$/u
 
-/** The trace a pasted trace ID names, whatever its case. */
+/** The trace a pasted trace ID names, whatever its case and the space around it. */
 export const traceEntryFor = (query: string): Option.Option<PaletteEntry> => {
-	const traceId = Str.toLowerCase(query)
+	const traceId = Str.toLowerCase(Str.trim(query))
 	const route = AppRoute.Trace({ traceId, search: {} })
 	return TRACE_ID.test(traceId) && Option.isNone(APP.redirect(route))
 		? Option.some({
