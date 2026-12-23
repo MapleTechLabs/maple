@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import type { IncidentPushEvent } from "@maple/backend-notifications/push/MobilePushService"
 import {
 	AlertFlowGraph,
@@ -135,6 +136,43 @@ const REFUSE_STATE_DELETE_FUNCTION = `create function refuse_state_delete() retu
 	language plpgsql as $$ begin raise exception 'state rows cannot be deleted'; end $$`
 const REFUSE_STATE_DELETE_TRIGGER = `create trigger refuse_state_delete before delete on alert_rule_states
 	for each statement execute function refuse_state_delete()`
+
+// Postgres refuses an index row over 2,704 bytes, and one refused key fails the whole rule's check.
+describe("a grouped rule whose group value is longer than Postgres can index", () => {
+	it.effect("fires and resolves each long group on its own", () => {
+		const testDb = createTestDb(trackedDbs)
+		// Hex digests do not compress, so the index row is as long as the value.
+		const stack = Arr.join(
+			Arr.makeBy(80, (line) => createHash("sha256").update(`${line}`).digest("hex")),
+			" ",
+		)
+		const [first, second] = [`${stack} first`, `${stack} second`]
+		const state = { tracesAggregateRows: [failing(first), failing(second), failing("short")] }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_long_group")
+			const rule = yield* createGroupedRule(alerts, orgId, false)
+			yield* ticks(alerts, 2)
+
+			const groups = yield* rememberedGroups(testDb, rule.id)
+			assert.lengthOf(groups, 3)
+			assert.include(groups, "short")
+			assert.isTrue(Arr.every(groups, (group) => group.length <= 512))
+			assert.deepStrictEqual(
+				Arr.map(yield* incidentsOf(alerts, orgId), ([, status]) => status),
+				["open", "open", "open"],
+			)
+
+			state.tracesAggregateRows = [healthy(first), failing(second), failing("short")]
+			yield* ticks(alerts, 1)
+			assert.lengthOf(
+				Arr.filter(yield* incidentsOf(alerts, orgId), ([, status]) => status === "resolved"),
+				1,
+			)
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+})
 
 describe("a grouped rule that alerts on no data", () => {
 	it.effect("fires for a group that stops reporting, and resolves when it reports again", () => {

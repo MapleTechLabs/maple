@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import {
 	alertQueryLimits,
 	alertRuleIntervalMinutes,
@@ -49,7 +50,18 @@ import { AuditDetectionFilters } from "@maple/domain/audit-trail"
 import { StoredCostBudget } from "@maple/domain/cost-budget"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, type AlertRuleRow } from "@maple/db/tables"
-import { DateTime, Array as Arr, Effect, Match, Option, Order, Result, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	Effect,
+	Match,
+	Number as Num,
+	Option,
+	Order,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import type { AlertRuntimeApi } from "@maple/backend-notifications/AlertRuntime"
 import { anyTierRouted, validateBreachWindow, validateThresholds } from "./alert-thresholds"
 import { ANOMALY_RULE_DEFAULTS, anomalySeverityCode, isDefaultAnomalyScope } from "./anomaly/anomaly-rule"
@@ -384,7 +396,22 @@ export const tracksAbsentGroups = (plan: CompiledAlertQueryPlan): boolean =>
  * downstream of them is already in storage vocabulary.
  */
 export const toStorageGroupKey = (plan: CompiledAlertQueryPlan, engineGroupKey: string): string =>
-	isGroupedPlan(plan) ? engineGroupKey : UNGROUPED_GROUP_KEY
+	isGroupedPlan(plan) ? storableGroupKey(engineGroupKey) : UNGROUPED_GROUP_KEY
+
+/** At four bytes a character this still fits a Postgres index row (2,704 bytes) beside the org and rule ids. */
+const MAX_GROUP_KEY_LENGTH = 512
+
+/**
+ * Group values are telemetry, so one can be a whole error message. A key over the limit fails every
+ * state write of its rule: keep its start, and a digest that tells it from others that begin alike.
+ */
+const storableGroupKey = (groupKey: string): string => {
+	if (groupKey.length <= MAX_GROUP_KEY_LENGTH) return groupKey
+	const suffix = `… ${Str.slice(0, 16)(createHash("sha256").update(groupKey).digest("hex"))}`
+	const start = Str.slice(0, Num.subtract(MAX_GROUP_KEY_LENGTH, suffix.length))(groupKey)
+	// The cut can land inside a character; Postgres refuses the half that is left.
+	return `${Str.replace(/[\uD800-\uDBFF]$/, "")(start)}${suffix}`
+}
 
 /** The scheduler lane a rule runs in: `long_query` for raw SQL allowed more than the 1-minute time limit. */
 export type AlertSchedulerLane = "standard" | "long_query"
