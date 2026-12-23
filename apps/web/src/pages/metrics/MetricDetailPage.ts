@@ -417,7 +417,7 @@ const Content = (
 			props.metricName,
 			AsyncResult.isSuccess(queries.dashboards) ? queries.dashboards.value : [],
 		),
-		QueryControls(h, state, summary, draft.aggregation),
+		QueryControls(h, state, summary, draft),
 		h.div
 			.class("grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]")
 			.children(

@@ -2,7 +2,11 @@
 import type { Html } from "effect/ui/html"
 import type { MetricExemplarRow } from "@maple/domain/http"
 import { examplePromqlFor, promqlNamesFor } from "@maple/query-client/promql"
-import { getMetricsAggregations, type MetricsQueryDraft } from "@maple/query-client/query-builder"
+import {
+	buildTimeseriesQuerySpec,
+	getMetricsAggregations,
+	type MetricsQueryDraft,
+} from "@maple/query-client/query-builder"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import type { TimeseriesAxisSpec } from "@maple/views/charts/chart-spec"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
@@ -58,6 +62,7 @@ import {
 	aggregationEntries,
 	AggregationWarning,
 } from "../../kit/query-builder/aggregation-options"
+import { panelWarningsOf, WarningList } from "../../kit/query-panel/QueryPanel"
 import { WhereFieldEvents, WhereFieldNoDeps } from "../../kit/WhereField"
 import type {
 	AttributeKeyRow,
@@ -70,6 +75,7 @@ import {
 	breakdownAggregation,
 	breakdownGroupBy,
 	type CatalogSummary,
+	chartQuery,
 	currentSeriesRows,
 	GROUP_BY_SERIES_LIMIT,
 	groupByFields,
@@ -195,7 +201,7 @@ const WhereClause = (h: H, state: DetailState, summary: CatalogSummary) =>
 			id: WHERE_TEXTAREA_ID,
 			value: state.whereInput,
 			ariaLabel: `Where clause for ${state.metricName}`,
-			placeholder: 'http.route = "/api/users"',
+			placeholder: 'attr.http.route = "/api/users"',
 			rows: 1,
 			className: "flex-1",
 			textareaClassName: TEXTAREA_CLASS,
@@ -213,8 +219,18 @@ const WhereClause = (h: H, state: DetailState, summary: CatalogSummary) =>
 			}),
 	})
 
+/** What the query leaves out of the applied where and step, said beside them. */
+const draftWarnings = (draft: MetricsQueryDraft): ReadonlyArray<string> =>
+	panelWarningsOf(buildTimeseriesQuerySpec(chartQuery(draft)).warnings)
+
 /** The structured query row: aggregation, where, group-by, step. */
-export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary, aggregation: string) => {
+export const QueryControls = (
+	h: H,
+	state: DetailState,
+	summary: CatalogSummary,
+	draft: MetricsQueryDraft,
+) => {
+	const { aggregation } = draft
 	const options = getMetricsAggregations(summary.metricType, summary.isMonotonic, summary.temporalities)
 	const entries = aggregationEntries(options)
 	const groupByItems = [
@@ -277,6 +293,7 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 			Typography(h, { size: "xs", tone: "muted" }).children("sec"),
 		),
 		AggregationWarning(h, options, aggregation),
+		h.div.class("basis-full empty:hidden").children(WarningList(h, draftWarnings(draft))),
 	)
 }
 
