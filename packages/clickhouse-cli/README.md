@@ -76,5 +76,5 @@ newly written parts. Maple deliberately does not run cluster-wide
         --password=${{ secrets.MAPLE_CH_PASSWORD }} \
         --database=${{ vars.MAPLE_CH_DATABASE }} \
         | tee status.txt
-      grep -q "pending:\n  (none)" status.txt
+      grep -A1 "^pending:" status.txt | grep -q "(none)"
 ```
