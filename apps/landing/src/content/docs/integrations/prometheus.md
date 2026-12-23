@@ -42,7 +42,7 @@ You can also manage targets through the [REST API](/docs/reference/api) under `/
 
 ## Remote write
 
-A Prometheus server you already run can push to Maple instead of being scraped, which also covers targets Maple cannot reach. Add Maple as a `remote_write` endpoint with an [ingest key](/docs/reference/authentication#ingest-keys) as the credential:
+A Prometheus server you already run can push to Maple instead of being scraped, which also covers targets Maple cannot reach. Add Maple as a `remote_write` endpoint with a private [ingest key](/docs/reference/authentication#ingest-keys) or a source's token as the credential. A public key (`maple_pk_…`) is refused:
 
 ```yaml
 remote_write:
