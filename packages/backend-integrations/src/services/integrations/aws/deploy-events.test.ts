@@ -424,22 +424,23 @@ describe("AWS build and deployment events", () => {
 
 	it.effect("says a log is cut only when there is more than it keeps", () => {
 		const page = (index: number) => [{ timestamp: at("16:14:00") - index, message: `page ${index}` }]
-		const firstLine = (pageCount: number, failingPage?: number) => {
+		const linesOf = (pageCount: number, failingPage?: number) => {
 			const world = makeWorld({ logPages: Arr.makeBy(pageCount, page), failingPage })
 			return Effect.gen(function* () {
 				const { deliver } = yield* connect(world)
 				yield* deliver(codeBuild("FAILED"))
 				const { records } = recordsOf(world.sent[1])
-				return [records.length, Str.slice(0, 13)(records[0]?.body.stringValue ?? "")]
+				return Arr.map(records, (record) => Str.slice(0, 13)(record.body.stringValue))
 			}).pipe(Effect.provide(world.layer))
 		}
 		return Effect.gen(function* () {
-			assert.deepStrictEqual(yield* firstLine(5), [5, "page 4"])
-			assert.deepStrictEqual(yield* firstLine(6), [6, "Log truncated"])
+			const kept = ["page 4", "page 3", "page 2", "page 1", "page 0"]
+			assert.deepStrictEqual(yield* linesOf(5), kept)
+			assert.deepStrictEqual(yield* linesOf(6), ["Log truncated", ...kept])
 			// The page past the kept ones only answers that question: its failure loses nothing.
-			assert.deepStrictEqual(yield* firstLine(6, 5), [6, "Log truncated"])
+			assert.deepStrictEqual(yield* linesOf(6, 5), ["Log truncated", ...kept])
 			// A page that fails on the way keeps the newer ones, which say why the build failed.
-			assert.deepStrictEqual(yield* firstLine(6, 2), [3, "Log truncated"])
+			assert.deepStrictEqual(yield* linesOf(6, 2), ["Log truncated", "page 1", "page 0"])
 		})
 	})
 

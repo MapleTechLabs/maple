@@ -105,6 +105,8 @@ When a build fails, Maple also reads the end of its log from CloudWatch (up to 5
 
 ECS reports a failed deployment only for services with the [deployment circuit breaker](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html) or [deployment alarms](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-alarm-failure.html) turned on. Without them you still get a log for each task that fails.
 
+The event AWS sends for a build includes the build's settings, and with them the values of plaintext environment variables. Maple reads the fields it needs and does not store the rest. Keep secrets in Parameter Store or Secrets Manager: the event then carries only their names.
+
 What your containers print is not part of this. Send it from the task itself [with OpenTelemetry](/docs/instrumentation).
 
 Only the CloudShell script sets up these events. If you created the stack from the console template, run the script once: it updates the same stack. A role created with Terraform cannot send them yet, and the script cannot add them, because it would create a second role with the same name.
