@@ -234,7 +234,7 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 				identifier: "createApiKey",
 				summary: "Create an API key",
 				description:
-					"Creates an API key and returns it **with its one-time `secret`** — store the secret securely, it cannot be retrieved later. Requires an org-admin role and the `api_keys:write` scope.",
+					"Creates an API key and returns it **with its one-time `secret`** — store the secret securely, it cannot be retrieved later. Requires the `api_keys:write` scope and an org-admin role, except that an engineer may create a restricted key within the scopes they can use, and a member an MCP key.",
 			}),
 		),
 	)
@@ -272,7 +272,7 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 				identifier: "rollApiKey",
 				summary: "Roll an API key",
 				description:
-					"Revokes the existing key and creates a replacement with a new `key_…` ID and one-time `secret`, preserving its name, description, kind, and scopes. Requires an org-admin role and the `api_keys:write` scope.",
+					"Revokes the existing key and creates a replacement with a new `key_…` ID and one-time `secret`, preserving its name, description, kind, and scopes. Requires the `api_keys:write` scope and an org-admin role, except that an engineer may roll a standard key they created.",
 			}),
 		),
 	)
@@ -286,7 +286,7 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 				identifier: "revokeApiKey",
 				summary: "Revoke an API key",
 				description:
-					"Permanently revokes an API key and returns the final object. A revoked key can no longer authenticate. Requires the `api_keys:write` scope and an org-admin role, except that a member may revoke an MCP key they created or a device key their own app minted.",
+					"Permanently revokes an API key and returns the final object. A revoked key can no longer authenticate. Requires the `api_keys:write` scope and an org-admin role, except that a member may revoke an MCP key they created or a device key their own app minted, and an engineer a standard key they created.",
 			}),
 		),
 	)
