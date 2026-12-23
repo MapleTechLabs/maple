@@ -47,6 +47,7 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 					{ runSourceMapRetention },
 					{ runStorageMetering },
 					{ runDependencyScanRetention },
+					{ DependencyScanStore },
 				] = yield* Effect.all([
 					vcsSyncModule,
 					Effect.promise(() => import("@maple/backend-integrations/IntegrationRetention")),
@@ -54,6 +55,9 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 					Effect.promise(() => import("@maple/backend-core/billing/storage-metering")),
 					Effect.promise(
 						() => import("@maple/backend-security/dependency-scan/dependency-scan-retention"),
+					),
+					Effect.promise(
+						() => import("@maple/backend-security/dependency-scan/DependencyScanStore"),
 					),
 				])
 				// The sweeps ride this one cron, sequentially: they share the tick's
@@ -70,7 +74,7 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 						],
 						{ mode: "result", discard: true },
 					),
-					IntegrationRetention.layer.pipe(
+					Layer.merge(IntegrationRetention.layer, DependencyScanStore.layer).pipe(
 						Layer.provideMerge(DatabasePgLive),
 						Layer.provideMerge(vcsSyncTelemetry),
 						Layer.provideMerge(ports),

@@ -132,6 +132,15 @@ export interface DependencyScanStoreApi {
 		readonly repositoryId: VcsRepositoryId
 		readonly startedBefore: number
 	}) => Effect.Effect<number, DependencyScanPersistenceError>
+	/**
+	 * Deletes up to `limit` scans of every org started before `startedBefore`, with their matches,
+	 * once a newer branch scan of the repository completed. Both go together: a commit still in
+	 * production then reads as never scanned and is scanned again, not as free of vulnerabilities.
+	 */
+	readonly deleteReplacedScans: (input: {
+		readonly startedBefore: number
+		readonly limit: number
+	}) => Effect.Effect<{ readonly scans: number; readonly matches: number }, DependencyScanPersistenceError>
 	readonly failScan: (input: {
 		readonly orgId: OrgId
 		readonly scanId: DependencyScanId
@@ -643,6 +652,52 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 				return failed.length
 			})
 
+			const deleteReplacedScans: DependencyScanStoreApi["deleteReplacedScans"] = Effect.fn(
+				"DependencyScanStore.deleteReplacedScans",
+			)(function* (input) {
+				return yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const replaced = yield* db.run(
+								PG.from(DependencyScans, "s")
+									.select("id")
+									.where(($) => [
+										$.startedAt.lt(input.startedBefore),
+										PG.exists(
+											PG.from(DependencyScans, "n")
+												.select(() => ({ one: PG.lit(1) }))
+												.where((n) => [
+													n.repositoryId.eq($.repositoryId),
+													n.orgId.eq($.orgId),
+													n.defaultBranchHead.eq(true),
+													n.status.eq("completed"),
+													n.startedAt.gt($.startedAt),
+												]),
+										),
+									])
+									.orderBy(($) => [[$.startedAt, "asc"]])
+									.limit(input.limit)
+									.crossTenant(),
+							)
+							if (replaced.length === 0) return { scans: 0, matches: 0 }
+							const ids = Arr.map(replaced, (row) => row.id)
+							const matches = yield* db.run(
+								PG.deleteFrom(DependencyScanMatches)
+									.where(($) => [PG.inList($.scanId, ids)])
+									.crossTenant()
+									.returning("scanId"),
+							)
+							yield* db.run(
+								PG.deleteFrom(DependencyScans)
+									.where(($) => [PG.inList($.id, ids)])
+									.crossTenant(),
+							)
+							return { scans: ids.length, matches: matches.length }
+						}),
+					),
+				)
+			})
+
 			const failScan: DependencyScanStoreApi["failScan"] = Effect.fn("DependencyScanStore.failScan")(
 				function* (input) {
 					const now = yield* Clock.currentTimeMillis
@@ -891,6 +946,7 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 				startScan,
 				completeScan,
 				failAbandonedScans,
+				deleteReplacedScans,
 				failScan,
 				listFindings,
 				getFinding,
