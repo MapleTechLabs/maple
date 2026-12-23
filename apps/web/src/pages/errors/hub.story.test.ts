@@ -8,7 +8,7 @@ import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/testing/render"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, DateTime, Effect, Option, type Scope, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, Number as Num, Option, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../app-requests"
 import { errorIssueFromV2 } from "../../data/error-issues"
@@ -334,6 +334,27 @@ describe("errors hub by impact", () => {
 		)
 		expect(found.length).toBe(PAGE_LIMIT)
 		expect(Arr.map(lookups, (hashes) => hashes[0])).toEqual(["0", String(RANK_LOOKUP_LIMIT)])
+	})
+
+	it("stops once as many matched as the caller wanted", async () => {
+		const ranking = Arr.makeBy(Num.multiply(RANK_LOOKUP_LIMIT, 3), (index) => ({
+			fingerprintHash: String(index),
+			count: 1000 - index,
+		}))
+		const lookups: Array<number> = []
+		const found = await Effect.runPromise(
+			busiestMatches(
+				ranking,
+				(hashes) =>
+					Effect.sync(() => {
+						lookups.push(hashes.length)
+						return lookups.length === 1 ? [] : [hubIssue(0)]
+					}),
+				1,
+			),
+		)
+		expect(found.length).toBe(1)
+		expect(lookups).toEqual([RANK_LOOKUP_LIMIT, RANK_LOOKUP_LIMIT])
 	})
 
 	it("says a row has none in the window only once the counts are in", async () => {
