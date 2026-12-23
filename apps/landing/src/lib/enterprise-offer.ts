@@ -2,7 +2,7 @@
  * What the Enterprise plan adds, in one line. The compare pages, `/pricing.md`
  * and `/llms.txt` quote it from here.
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { absolute } from "./page-markdown"
 
 /** The claim plus a link to pricing, for the `.md` twins. */

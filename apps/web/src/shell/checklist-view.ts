@@ -77,7 +77,7 @@ export const RewardCallout = <M>(
 ) =>
 	PopupSurface(h, {
 		className:
-			"absolute top-full right-0 z-40 mt-3 w-max max-w-[calc(100vw-1rem)] animate-in fade-in-0 slide-in-from-top-1 motion-reduce:animate-none",
+			"absolute top-full right-0 z-40 mt-3 w-max max-w-[calc(100vw-1rem)] animate-enter [--enter-y:--spacing(-1)] motion-reduce:animate-none",
 	})
 		.attrs({ role: "status" })
 		.children(

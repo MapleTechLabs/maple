@@ -8,7 +8,7 @@ import type { APIRoute } from "astro"
 import { EU_APP_URL, EU_INGEST_URL, euFaqs } from "../lib/eu-region"
 import { blocks, docHeader, markdown, table } from "../lib/page-markdown"
 import { complianceMarkdown } from "../lib/compliance"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { Array as Arr } from "effect"
 
 export const GET: APIRoute = async ({ site }) => {

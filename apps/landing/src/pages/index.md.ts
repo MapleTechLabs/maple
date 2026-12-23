@@ -12,7 +12,7 @@ import { useCases } from "../lib/use-cases"
 import { API_PATHS, GITHUB_URL, SITE_PATHS, apiUrl } from "../lib/agent-resources"
 import { absolute, blocks, docHeader, markdown } from "../lib/page-markdown"
 import { featurePath, useCasePath } from "../lib/page-registry"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { IOS_APP_NAME, IOS_APP_STORE_URL } from "@maple/domain/mobile-app"
 import { Array as Arr, String as Str } from "effect"
 

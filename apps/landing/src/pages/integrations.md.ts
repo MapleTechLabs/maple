@@ -5,7 +5,7 @@
 import type { APIRoute } from "astro"
 import { HUB_CATEGORIES, text } from "../lib/integrations-hub"
 import { absolute, blocks, docHeader, markdown } from "../lib/page-markdown"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { Array as Arr } from "effect"
 
 export const GET: APIRoute = ({ site }) => {

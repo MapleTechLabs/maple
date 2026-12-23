@@ -7,7 +7,7 @@
  * `/docs/reference/retention`. Messages are called inside the functions, never
  * at module scope (`page-registry.ts` rule 1).
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { Array as Arr } from "effect"
 import {
 	isUsageCredit,

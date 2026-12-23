@@ -164,8 +164,9 @@ things that move: a popup or sheet entering, a chevron turning, a height opening
 - Every `hover:` has an `active:` twin in the same string, so a press on touch shows what a hover
   shows (`maple/hover-needs-active`).
 - UI entrances, exits and state transitions stay at or under 300ms (`maple/max-animation-duration`).
-- `animate-in` and `animate-out` carry `motion-reduce:animate-none`, or sit behind `motion-safe:`, in
-  the same string (`maple/reduced-motion`).
+- `animate-enter` fades an element in once, from `[--enter-y:…]` away and at `[--enter-scale:…]`. It
+  carries `motion-reduce:animate-none`, or sits behind `motion-safe:`, in the same string
+  (`maple/reduced-motion`).
 - Anchored popups and menus that scale in set an `origin-*` utility (`origin-(--transform-origin)` or
   an explicit corner) so they grow from their trigger rather than their center (`maple/origin-aware-scale`).
 - Blur and backdrop-blur radii stay at or under 20px (`blur-lg`, 16px); larger glows use a radial

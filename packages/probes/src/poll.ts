@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
-import { context, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
-import { suppressTracing } from "@opentelemetry/core"
+import { context, createContextKey, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
 import type { installProbes } from "./index.ts"
 
 export interface ProbeSource {
@@ -71,7 +70,9 @@ function applyResponse(probes: ReturnType<typeof installProbes>, source: ProbeSo
 
 // A background request must not inherit application trace context or baggage.
 // Suppress auto-instrumentation of fetch so it cannot add a second, full-URL span.
-const transportContext = suppressTracing(ROOT_CONTEXT)
+/** The key `suppressTracing` in `@opentelemetry/core` sets; equal names give the same key. */
+const SUPPRESS_TRACING = createContextKey("OpenTelemetry SDK Context Key SUPPRESS_TRACING")
+const transportContext = ROOT_CONTEXT.setValue(SUPPRESS_TRACING, true)
 
 // A broken application tracer or span processor must not block a stop or
 // turn a successful request into a retry.

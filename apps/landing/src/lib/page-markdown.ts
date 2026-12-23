@@ -7,7 +7,7 @@ import { Array as Arr, String as Str } from "effect"
  * engines get a table instead of a `font-mono tabular-nums` div grid, and
  * `public/robots.txt` already opts every one of them in by name.
  *
- * These routes are **English-only and un-prefixed**. Paraglide resolves a
+ * These routes are **English-only and un-prefixed**. A message resolves a
  * message against an AsyncLocalStorage the astro integration sets up around a
  * *page* render; an endpoint route runs outside it and resolves to the source
  * locale. That is the behaviour we want here — `page-registry.ts` documents the

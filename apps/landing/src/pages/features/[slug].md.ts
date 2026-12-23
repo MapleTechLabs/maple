@@ -3,7 +3,7 @@
  *
  * English-only and un-prefixed, unlike the `ja/` and `ko/` HTML twins. The
  * registry stores copy as uncalled `Msg` thunks; an endpoint runs outside the
- * per-render AsyncLocalStorage Paraglide resolves against, so calling one here
+ * per-render AsyncLocalStorage messages resolve against, so calling one here
  * yields the source locale. That is what we want — `page-registry.ts` documents
  * the same behaviour as a hazard for `getStaticPaths`, so don't "fix" it.
  *
@@ -20,7 +20,7 @@ import { planRows } from "../../lib/feature-plan"
 import { sectionMarkdown } from "../../lib/feature-sections"
 import { getOffer } from "../../lib/pricing-offer"
 import { scaleProofMarkdown } from "../../lib/scale-proof"
-import * as m from "../../paraglide/messages.js"
+import * as m from "../../i18n/messages.js"
 import { Array as Arr } from "effect"
 
 export const getStaticPaths: GetStaticPaths = () =>

@@ -4,6 +4,9 @@ dist/
 public/cli/
 # narrower copies of the captures, written by `sync:shots`
 public/screenshots/w/
+# generated from messages/*.json by src/i18n/generate.ts
+src/i18n/messages.js
+src/i18n/messages.d.ts
 # generated types
 .astro/
 # evidence written by `bun run check:lightbox`

@@ -1,6 +1,6 @@
-import rss from "@astrojs/rss"
 import type { APIContext } from "astro"
 import { getSortedPosts } from "../../lib/blog"
+import { rss } from "../../lib/rss"
 
 export async function GET(context: APIContext) {
 	return rss({
@@ -11,7 +11,7 @@ export async function GET(context: APIContext) {
 			title: data.title,
 			pubDate: data.date,
 			description: data.description,
-			link: `/blog/${id}/`,
+			path: `/blog/${id}/`,
 		})),
 	})
 }
