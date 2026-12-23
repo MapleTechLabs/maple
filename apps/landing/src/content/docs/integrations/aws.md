@@ -101,7 +101,7 @@ Turn on **Builds and deploys** under **What Maple collects**, then run the setup
 | An ECS deployment completed or failed                            | A log under the ECS service, with the reason AWS gives                                                                                 |
 | An ECS task failed to start, crashed or failed its health checks | An error log under the ECS service, with the stopped reason, the container and its exit code                                           |
 
-When a build fails, Maple also reads the end of its log from CloudWatch (up to 5 MB) and puts each line on the phase that wrote it. Successful builds send no log. The role may read `/aws/codebuild/*` only, so a project that logs to a group with another name shows the failure reason without the log.
+When a build fails, Maple also reads the end of its log from CloudWatch (up to 5 MB) and puts each line on the phase that wrote it. Successful builds send no log. The role may read `/aws/codebuild/*` only, so a project that logs to a group with another name shows the failure reason without the log. Maple reads the log once, right after the build: if that read fails, the trace keeps the reason and has no log.
 
 ECS reports a failed deployment only for services with the [deployment circuit breaker](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html) or [deployment alarms](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-alarm-failure.html) turned on. Without them you still get a log for each task that fails.
 
