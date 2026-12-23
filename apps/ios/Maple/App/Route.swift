@@ -46,28 +46,33 @@ enum AlertsSegment: String, CaseIterable, Identifiable, Hashable {
 extension View {
 	func mapleDestinations() -> some View {
 		navigationDestination(for: Route.self) { route in
-			switch route {
-			case .service(let name, let window):
-				ServiceDetailView(serviceName: name, window: window)
-			case .issue(let id):
-				IssueDetailView(issueID: id)
-			case .incident(let id):
-				IncidentDetailView(incidentID: id)
-			case .anomaly(let id):
-				AnomalyDetailView(anomalyID: id)
-			case .trace(let id, let spanId):
-				TraceDetailView(traceID: id, initialSpanID: spanId)
-			case .dashboard(let id, let name):
-				DashboardDetailView(dashboardID: id, name: name)
-			case .onCall(let seed):
-				OnCallView(seed: seed)
-			case .schedule(let id, let seed):
-				ScheduleView(scheduleID: id, seed: seed)
-			case .alerts:
-				// Cross-tab: Home asks the tab bar to switch. Rendering it inline
-				// would nest a hub inside a stack.
-				EmptyView()
+			Group {
+				switch route {
+				case .service(let name, let window):
+					ServiceDetailView(serviceName: name, window: window)
+				case .issue(let id):
+					IssueDetailView(issueID: id)
+				case .incident(let id):
+					IncidentDetailView(incidentID: id)
+				case .anomaly(let id):
+					AnomalyDetailView(anomalyID: id)
+				case .trace(let id, let spanId):
+					TraceDetailView(traceID: id, initialSpanID: spanId)
+				case .dashboard(let id, let name):
+					DashboardDetailView(dashboardID: id, name: name)
+				case .onCall(let seed):
+					OnCallView(seed: seed)
+				case .schedule(let id, let seed):
+					ScheduleView(scheduleID: id, seed: seed)
+				case .alerts:
+					// Cross-tab: Home asks the tab bar to switch. Rendering it inline
+					// would nest a hub inside a stack.
+					EmptyView()
+				}
 			}
+			// A link that swaps the top screen for another of its kind keeps the view, so
+			// without this a second incident's notification shows, and answers, the first.
+			.id(route)
 		}
 	}
 }
