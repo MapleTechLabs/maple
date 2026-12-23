@@ -44,7 +44,7 @@ final class ServicesListModel {
 
 	private func fetch() async throws -> [Service] {
 		let resolved = window.resolve()
-		let services = try await api.services(window: resolved, limit: 50).items
+		let services = try await api.services(window: resolved, limit: 100).items
 		let rows = sorted(services)
 		// Persist only the window the next launch will seed with.
 		if window == .default, let organizationId {

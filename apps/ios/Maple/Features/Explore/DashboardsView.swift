@@ -12,7 +12,7 @@ final class DashboardsListModel {
 	init(api: any MapleAPI, session: SessionController) {
 		self.api = api
 		loader = ScreenLoader(session: session, screen: Screen.dashboards, isEmpty: { $0.isEmpty }) { [unowned self] in
-			try await self.api.dashboards(limit: 50, cursor: nil).items
+			try await self.api.dashboards(limit: 100, cursor: nil).items
 		}
 	}
 }
