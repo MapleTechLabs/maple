@@ -41,6 +41,7 @@ export const CI_STATES: ReadonlyArray<readonly [string, CiAnswers]> = [
 	["loading", {}],
 	["error", { github, analytics: { failed: failure } }],
 	["no-ci", { github: { ok: GITHUB_NO_CI }, analytics: { ok: NO_CI_ANALYTICS }, isChartReady: true }],
+	["no-ci-unread", { github: { failed: failure }, analytics: { ok: NO_CI_ANALYTICS }, isChartReady: true }],
 	["empty", { github, analytics: { ok: NO_CI_ANALYTICS }, isChartReady: true }],
 	[
 		"empty-filtered",
