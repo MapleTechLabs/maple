@@ -154,11 +154,16 @@ type MapState = Readonly<{
 	map: ServiceMap.Model
 }>
 
+/** The range and environment on the map, which its panels' links keep. */
+const linkScopeOf = ({ props, queries }: MapState) => ({
+	window: pickTimeSearch(props.search),
+	environment: selectedEnvironment(props.search, heldOf(queries.facets)),
+})
+
 /** The shared service panel, with the Infrastructure tab only the dashboard can back. */
 const serviceDetail = (h: H, state: MapState, serviceId: string) => {
-	const { rows, map, props } = state
-	const window = pickTimeSearch(props.search)
-	const scope = { window, environment: selectedEnvironment(props.search, heldOf(state.queries.facets)) }
+	const { rows, map } = state
+	const scope = linkScopeOf(state)
 	const workloads = Arr.filter(rows.workloads, (workload) => workload.serviceName === serviceId)
 	const runtimes = Arr.filter(rows.runtimes, (runtime) => runtime.serviceName === serviceId)
 	return ServicePanel(h, {
@@ -181,7 +186,7 @@ const serviceDetail = (h: H, state: MapState, serviceId: string) => {
 			selected: state.model.serviceTab,
 			onSelect: (value) => Msg.PickedServiceTab({ value }),
 			count: Num.sum(workloads.length, runtimes.length),
-			content: () => InfrastructureTab(h, workloads, runtimes, window),
+			content: () => InfrastructureTab(h, workloads, runtimes, scope.window),
 		},
 	})
 }
@@ -222,6 +227,7 @@ const detailPanel = (h: H, state: MapState) => (selectedId: string) => {
 			planetscale: node?.data.planetscale,
 			rows: state.rows,
 			durationSeconds: state.durationSeconds,
+			serviceHref: serviceHrefOf(linkScopeOf(state)),
 		},
 	)
 }

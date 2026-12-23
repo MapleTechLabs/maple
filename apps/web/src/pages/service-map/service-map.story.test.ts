@@ -1,7 +1,7 @@
 // `/service-map`, as the Foldkit `service-map` scene tests drove it: its reads, the environment
 // default, Reload, the map's focus and the URL, the view switch.
 import { Command } from "effect/ui"
-import { HtmlScene } from "effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
@@ -13,6 +13,8 @@ import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
 import { DbSummaryInput, MapInput } from "../../queries/service-map"
 import { NO_INPUTS, scopedRows, serviceHrefOf, sourceGraphOf, tracesHrefOf } from "./derive"
 
+import { AttachFlowCanvas } from "@maple/views/kit/flow/FlowCanvas"
+import { TrackResizeDrag } from "@maple/views/kit/Resizable"
 import { RunElkLayout, WaitLayoutGrace } from "@maple/views/kit/service-map/MapCommands"
 import { CloudflareStatsBox, MapBundleBox, PlanetScaleStatsBox } from "./data"
 import { FIXTURE_STORED, serviceMapFixtureProps } from "./fixtures"
@@ -178,6 +180,55 @@ it("service map reads", async () => {
 					["postgresql", "fleet", "production"],
 				)
 				s.keepPending("dbSummary")
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("a database's callers link to their services in the map's environment", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const picked = laidOut(withMap(yield* entered()))
+				picked.send(
+					Msg.GotMapMessage({ message: ServiceMap.Message.ClickedNode({ nodeId: DB_NODE }) }),
+				)
+				picked.keepPending("dbSummary")
+				const s = yield* HtmlScene.make(ServiceMapPageNoDeps, serviceMapFixtureProps("org_acme", {}))
+				s.given(picked.model)
+				s.loaded("windows", WINDOWS).loaded("facets", ["production"])
+				s.loaded(
+					"bundle",
+					new MapBundleBox(MAP_RUNTIMES_BUNDLE, { ...MAP_WINDOW, deploymentEnv: "production" }),
+				)
+				Arr.forEach([...READS, "dbSummary"] as const, (name) => s.keepPending(name))
+				s.expectMount(TrackResizeDrag({ orientation: "horizontal" }))
+				s.expectMount(
+					AttachFlowCanvas({
+						minZoom: 0.05,
+						maxZoom: 2,
+						gestures: {
+							panOnScroll: false,
+							zoomOnScroll: true,
+							zoomOnDoubleClick: true,
+							preventScrolling: true,
+							translateExtent: null,
+						},
+					}),
+				)
+				const callers = Arr.filter(
+					MAP_RUNTIMES_BUNDLE.dbEdges,
+					(edge) => edge.dbNamespace === "fleet",
+				)
+				expect(callers).not.toHaveLength(0)
+				Arr.forEach(callers, (edge) =>
+					s
+						.expect(HtmlLocator.role("link", { name: edge.sourceService }))
+						.toHaveAttribute(
+							"href",
+							serviceHrefOf({ window: {}, environment: "production" })(edge.sourceService),
+						),
+				)
 			}),
 		),
 	).resolves.toBeUndefined()
