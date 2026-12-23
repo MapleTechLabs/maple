@@ -952,11 +952,13 @@ describe("settling an approval somebody clicked", () => {
 
 				const reason = yield* refusalReason(relayInboundEvent(click(), deployment.ports))
 
-				// Neither has an approver role to check or an org to change anything in, and the
-				// unlinked notice belongs to a mention rather than to a button nobody should have.
+				// Neither has an approver role to check or an org to change anything in. The unlinked
+				// notice belongs to a mention; a failed read is told to the clicker, who can try again.
 				expect(reason).toEqual(Option.some("unavailable"))
 				expect(agent.settlements).toEqual([])
-				expect(platform.calls).toEqual([])
+				expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(
+					"lookupFails" in options ? ["whisper"] : [],
+				)
 			}
 			{
 				// keeps the conversation out of the telemetry when the settled edit is refused

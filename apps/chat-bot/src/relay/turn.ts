@@ -186,6 +186,9 @@ const BUSY_NOTICE = "Still working on the previous message here — ask again on
 
 const UNAVAILABLE_NOTICE = "Maple's agent can't be reached from here right now."
 
+const APPROVAL_UNREAD_NOTICE =
+	"Maple couldn't read this just now, and changed nothing. Try again in a moment."
+
 const ALERT_RESOLVED_NOTICE = "That incident is already resolved, so there is nothing to acknowledge."
 const ALERT_GONE_NOTICE = "That incident no longer exists in Maple."
 const ALERT_UNAVAILABLE_NOTICE = "Maple couldn't record that just now. Try again in a moment."
@@ -550,8 +553,13 @@ const settleAction = Effect.fn("ChatBotRelay.settleApproval")(function* <R>(
 	const workspace = yield* Effect.exit(
 		ports.resolveWorkspace(action.connector, action.workspaceId, approver.value),
 	)
-	// Unreadable, or unlinked: either way there is no org to make a change in. The port logged why.
-	if (Exit.isFailure(workspace) || Option.isNone(workspace.value)) {
+	// Unreadable: the card still stands, so the clicker is told to try again. The port logged why.
+	if (Exit.isFailure(workspace)) {
+		yield* Effect.annotateCurrentSpan({ "maple.chat.approval": "unavailable" })
+		return yield* tellClicker(transport, action, notice(APPROVAL_UNREAD_NOTICE))
+	}
+	// Unlinked: there is no org to make a change in, and that notice belongs to a mention.
+	if (Option.isNone(workspace.value)) {
 		return yield* Effect.annotateCurrentSpan({ "maple.chat.approval": "unavailable" })
 	}
 	const { orgId, linkedUserId, assistantEnabled } = workspace.value.value
