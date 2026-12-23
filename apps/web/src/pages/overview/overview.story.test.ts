@@ -231,7 +231,7 @@ describe("overview reads", () => {
 						Component.noop,
 					)
 					page.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
-					page.expect(HtmlLocator.role("button", { name: "Reorder Services" })).toExist()
+					page.expect(HtmlLocator.role("button", { name: "Services options" })).toExist()
 					page.expect(preview).toBeAbsent()
 					// The restored card takes the focus, and its reads start again.
 					page.expectMount(TakeFocus({}))
@@ -307,6 +307,7 @@ describe("overview reads", () => {
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
 					page.expectMount(RememberHeights({ storageKey: key }))
 					const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+					// Two cards share the side column. Each can move past the other.
 					page.expect(button("Reorder Code reviews")).toExist()
 					page.expect(button("Web analytics options")).toExist()
 					page.expect(button("Overview options")).toExist()
@@ -317,7 +318,9 @@ describe("overview reads", () => {
 					page.expect(button("Add Code reviews")).toBeAbsent()
 					page.resolve(TrackOverview, Component.noop)
 					page.click(button("Add Deployments")).keepPending("deployments")
-					page.expect(button("Reorder Deployments")).toExist()
+					page.expect(button("Deployments options")).toExist()
+					// Alone in the wide column, it has nowhere to go and takes the focus on its title.
+					page.expect(button("Reorder Deployments")).toBeAbsent()
 					page.expect(button("Add Deployments")).toBeAbsent()
 					page.expectMount(TakeFocus({}))
 					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).resolve(

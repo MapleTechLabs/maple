@@ -23,7 +23,14 @@ import { styleText } from "@maple/views/kit/style-text"
 import { AppRoute, hrefOf } from "../../route"
 import { MutedRelativeTime } from "../../kit/RelativeTime"
 import type { NativePageContext } from "../../context"
-import { columnOf, heightKey, type Column, type SectionId, type Idea } from "../../data/overview-layout"
+import {
+	columnCards,
+	columnOf,
+	heightKey,
+	type Column,
+	type SectionId,
+	type Idea,
+} from "../../data/overview-layout"
 import {
 	formatMoney,
 	formatMoneyChange,
@@ -940,9 +947,14 @@ export const Sections = (
 				return h.lazy(deployments, steady(q.deployments), nowMs, timeZone)
 		}
 	}
-	/** The header is the drag handle; the grip beside the title also takes the arrow keys. */
+	/**
+	 * The header is the drag handle; the grip beside the title also takes the arrow keys. A card alone
+	 * in its column has nowhere to go, so it gets neither.
+	 */
 	const head = (id: SectionId) => {
 		const [title, icon] = sections[id]
+		const canMove = columnCards(home.order, id).length > 1
+		const isArrived = model.arrived === id
 		const link = id === "telemetry" ? null : links[id]
 		const glyph = Icon(h, icon, { size: 16, className: "shrink-0 text-muted-foreground" })
 		const grip = DragGrip(h, {
@@ -956,44 +968,52 @@ export const Sections = (
 			),
 		})
 		// Telemetry has no card padding to absorb the pull, which would cover its touch targets.
-		return HStack(h, {
+		const row = HStack(h, {
 			gap: "2",
 			className: cn("relative -my-1 min-w-0 shrink-0", id === "telemetry" && "pointer-coarse:my-0"),
 		})
-			.draggable({ [CARD]: id }, { effectAllowed: "move" })
-			.on("dragstart", () => Msg.StartedCardDrag({ id }))
-			.on("dragend", () => Msg.EndedCardDrag())
-			.children(
-				model.arrived === id ? grip.onMount(TakeFocus({})) : grip,
-				Heading(h, { level: 2, variant: "subsection", className: "min-w-0 truncate" }).children(
-					link
-						? TextLink(h, {
-								href: link[0],
-								tone: "inherit",
-								isPrimaryOnHover: true,
-								className: "max-w-full gap-2",
-							})
-								// Without this the browser drags the link, not the card.
-								.attr("draggable", "false")
-								.children(
-									glyph,
-									Typography(h, { as: "span", truncate: true }).children(title),
-									Icon(h, "ArrowRightIcon", {
-										size: 12,
-										className: "shrink-0 text-muted-foreground",
-									}),
-								)
-						: HStack(h, { as: "span", gap: "2" }).children(glyph, title),
-				),
-				// Fills the row, so a label that changes leaves the menu and its box in place.
-				HStack(h, { gap: "1", grow: true, justify: "end", className: "whitespace-nowrap" }).children(
-					h.span
-						.key(link?.[1] ?? "totals")
-						.class(cn(muted, "mr-1 hidden @3xs/card:inline", QUIET_SHIFT))
-						.children(link?.[1] ?? "Totals across all environments"),
-					CardMenu(h, home, id),
-				),
-			)
+		const heading = Heading(h, { level: 2, variant: "subsection", className: "min-w-0 truncate" })
+		return (
+			canMove
+				? row
+						.draggable({ [CARD]: id }, { effectAllowed: "move" })
+						.on("dragstart", () => Msg.StartedCardDrag({ id }))
+						.on("dragend", () => Msg.EndedCardDrag())
+				: row
+		).children(
+			canMove && (isArrived ? grip.onMount(TakeFocus({})) : grip),
+			(isArrived && !canMove
+				? heading.attr("tabindex", "-1").onMount(TakeFocus({}))
+				: heading
+			).children(
+				link
+					? TextLink(h, {
+							href: link[0],
+							tone: "inherit",
+							isPrimaryOnHover: true,
+							className: "max-w-full gap-2",
+						})
+							// Without this the browser drags the link, not the card.
+							.attr("draggable", "false")
+							.children(
+								glyph,
+								Typography(h, { as: "span", truncate: true }).children(title),
+								Icon(h, "ArrowRightIcon", {
+									size: 12,
+									className: "shrink-0 text-muted-foreground",
+								}),
+							)
+					: HStack(h, { as: "span", gap: "2" }).children(glyph, title),
+			),
+			// Fills the row, so a label that changes leaves the menu and its box in place.
+			HStack(h, { gap: "1", grow: true, justify: "end", className: "whitespace-nowrap" }).children(
+				h.span
+					.key(link?.[1] ?? "totals")
+					.class(cn(muted, "mr-1 hidden @3xs/card:inline", QUIET_SHIFT))
+					.children(link?.[1] ?? "Totals across all environments"),
+				CardMenu(h, home, id),
+			),
+		)
 	}
 	/** `isRail`: the section keeps its header, menu and grip and gives up the card around it. */
 	const tile = (id: SectionId, isRail: boolean) => {
