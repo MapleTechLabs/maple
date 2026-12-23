@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Schema, String as Str } from "effect"
+import { Effect, Schema, String as Str } from "effect"
 import { ExecutionProfile } from "@maple/security-audit/ecosystems"
 import { AuditReportsRecord, Finding, UnitStatus } from "@maple/security-audit/schema"
 import { IsoDateTimeString, UserId } from "@maple/primitives"
@@ -134,6 +134,21 @@ export const SecurityAuditTarget = Schema.Struct({
 })
 export type SecurityAuditTarget = typeof SecurityAuditTarget.Type
 
+/** An unfinished run's agents at work, and the money it keeps to check what it found. */
+export const SecurityAuditRunActivity = Schema.Struct({
+	/** AI credits (US dollars) kept for the checks still owed. */
+	reservedUsd: Schema.Number,
+	/** Oldest first. `role` is null for an agent started before roles were recorded. */
+	activeAgents: Schema.Array(
+		Schema.Struct({
+			agentId: Schema.String,
+			role: Schema.NullOr(Schema.String),
+			startedAt: Schema.Number,
+		}),
+	),
+})
+export type SecurityAuditRunActivity = typeof SecurityAuditRunActivity.Type
+
 const runFields = {
 	id: SecurityAuditRunId,
 	targetId: SecurityAuditTargetId,
@@ -146,7 +161,7 @@ const runFields = {
 	invocationsSpent: Schema.Number,
 	inputTokens: Schema.Number,
 	outputTokens: Schema.Number,
-	/** What the run's models cost, in AI credits (US dollars); null until the run settles. */
+	/** What the run's models cost so far, in AI credits (US dollars); null before any agent is priced. */
 	costUsd: Schema.NullOr(Schema.Number),
 	/** The sandbox fee its agents were charged, in AI credits (US dollars), as they launched. */
 	sandboxUsd: Schema.Number,
@@ -157,6 +172,8 @@ const runFields = {
 	error: Schema.NullOr(Schema.String),
 	startedAt: Schema.Number,
 	finishedAt: Schema.NullOr(Schema.Number),
+	/** What the run is doing now; absent once it finished. */
+	activity: Schema.optionalKey(SecurityAuditRunActivity),
 }
 
 export const SecurityAuditRun = Schema.Struct(runFields)
@@ -178,6 +195,24 @@ export const SecurityAuditSettings = Schema.Struct({
 export type SecurityAuditSettings = typeof SecurityAuditSettings.Type
 export type SecurityAuditRun = typeof SecurityAuditRun.Type
 
+/** One phase the run entered, and for a checking phase how much of it is done. */
+export const SecurityAuditRunPhase = Schema.Struct({
+	phase: Schema.String,
+	detail: Schema.NullOr(Schema.String),
+	at: Schema.Number,
+	/** Claims or records checked so far, of `total`; null for a phase that checks none. */
+	checked: Schema.NullOr(Schema.Number),
+	total: Schema.NullOr(Schema.Number),
+})
+export type SecurityAuditRunPhase = typeof SecurityAuditRunPhase.Type
+
+/** Every phase the run entered, oldest first, and when it last wrote anything. */
+export const SecurityAuditRunProgress = Schema.Struct({
+	phases: Schema.Array(SecurityAuditRunPhase),
+	lastEventAt: Schema.NullOr(Schema.Number),
+})
+export type SecurityAuditRunProgress = typeof SecurityAuditRunProgress.Type
+
 /** One run with its reports and how far its coverage ledger got. */
 export const SecurityAuditRunDetail = Schema.Struct({
 	...runFields,
@@ -188,6 +223,10 @@ export const SecurityAuditRunDetail = Schema.Struct({
 	/** Ledger units per unit status. */
 	unitCounts: Schema.Record(Schema.String, Schema.Number),
 	unitTotal: Schema.Number,
+	/** Absent from an API that predates it, for the minutes a deploy takes. */
+	progress: SecurityAuditRunProgress.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed({ phases: [], lastEventAt: null })),
+	),
 })
 export type SecurityAuditRunDetail = typeof SecurityAuditRunDetail.Type
 
@@ -534,7 +573,7 @@ export class SecurityAuditSpendLimitReachedError extends HttpTaggedError<Securit
 	{
 		status: 402,
 		code: "security_audit_spend_limit_reached",
-		title: "Monthly spend limit reached",
+		title: "Not enough left for an audit",
 		retry: "after",
 		retryAt: (error) => error.resetsAt,
 		recovery: "retry",

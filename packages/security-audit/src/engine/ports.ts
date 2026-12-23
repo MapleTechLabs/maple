@@ -15,14 +15,25 @@ export const AuditRole = Schema.Literals([
 	"critic",
 	"candidate-verifier",
 	"record-verifier",
+	/** Re-encodes a finished answer whose JSON broke its contract; it reads and judges nothing. */
+	"formatter",
 ])
 export type AuditRole = typeof AuditRole.Type
+
+/** How many agents of each role must still be affordable once this one is paid. */
+export type FundingPlan = Readonly<Partial<Record<AuditRole, number>>>
 
 export interface AgentInvocation {
 	readonly role: AuditRole
 	/** Canonical, unique within the run, and stable across a replay of the same run. */
 	readonly agentId: string
 	readonly prompt: string
+	/**
+	 * Work the run has already committed to, which this agent must not spend the money for: a hunter
+	 * leaves enough to check the claims already found. The host prices it and may refuse the agent.
+	 * Absent for the checks themselves, which spend what was kept for them.
+	 */
+	readonly keep?: FundingPlan
 }
 
 export interface AgentUsage {
@@ -62,6 +73,15 @@ export class AuditBudgetExhaustedError extends Schema.TaggedError<AuditBudgetExh
 	{ message: Schema.String, agentId: Schema.String, reason: Schema.String },
 ) {}
 
+/**
+ * The host refused one agent because paying it would leave too little for the run's `keep`. Unlike
+ * an exhausted budget, the run goes on: it stops widening and finishes the work it kept money for.
+ */
+export class AuditFundsHeldError extends Schema.TaggedError<AuditFundsHeldError>()(
+	"@maple/security-audit/FundsHeldError",
+	{ message: Schema.String, agentId: Schema.String },
+) {}
+
 export interface AuditAgentsApi {
 	/**
 	 * Runs one fresh agent and returns its final text. Each call is a new agent with no memory of
@@ -69,7 +89,7 @@ export interface AuditAgentsApi {
 	 */
 	readonly run: (
 		invocation: AgentInvocation,
-	) => Effect.Effect<AgentAnswer, AuditAgentError | AuditBudgetExhaustedError>
+	) => Effect.Effect<AgentAnswer, AuditAgentError | AuditBudgetExhaustedError | AuditFundsHeldError>
 }
 
 export class AuditAgents extends Context.Service<AuditAgents, AuditAgentsApi>()(
@@ -104,7 +124,13 @@ export type AuditEvent =
 			readonly message?: string
 			readonly usage?: AgentUsage
 	  }
-	| { readonly _tag: "Phase"; readonly phase: string; readonly detail: string }
+	| {
+			readonly _tag: "Phase"
+			readonly phase: string
+			readonly detail: string
+			/** How many claims or records a checking phase has to get through. */
+			readonly total?: number
+	  }
 	| { readonly _tag: "Note"; readonly message: string }
 
 export interface AuditReports {

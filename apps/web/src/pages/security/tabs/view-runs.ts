@@ -37,6 +37,7 @@ import {
 	shortId,
 } from "../kit/format"
 import { stopSummaryOf } from "../kit/outcome"
+import { nowOf } from "../kit/progress"
 import { denialReason } from "../../../kit/session-grants"
 import { AppRoute, hrefOf } from "../../../route"
 import { AiCardAction } from "../../../kit/AiCardGate"
@@ -62,10 +63,14 @@ import { TabsMessage as Msg, type TabsView } from "./messages"
 
 type H = Html.H<Msg>
 
-/** The status, and for a run that stopped short, why in one line. */
-const StatusCell = (h: H, run: SecurityAuditRun) => {
-	const reason =
-		isLive(run) || run.status === "complete" || isCancelled(run)
+/** The status, then what a live run is doing, or why one stopped short. */
+const StatusCell = (h: H, view: TabsView, run: SecurityAuditRun) => {
+	const detail = latestDetailOf(view.data, run.id)
+	const reason = isLive(run)
+		? detail === null
+			? null
+			: nowOf(detail).short
+		: run.status === "complete" || isCancelled(run)
 			? null
 			: run.status === "failed"
 				? (run.error ?? "could not finish")
@@ -185,7 +190,7 @@ const RunRow = (h: H, view: TabsView, run: SecurityAuditRun, targets: ReadonlyAr
 					),
 				),
 			),
-			TableCell(h).children(StatusCell(h, run)),
+			TableCell(h).children(StatusCell(h, view, run)),
 			TableCell(h, cn("text-right", WIDE_COLUMN)).children(
 				FindingsCell(h, runCountsOf(view.data, run.id), run),
 			),

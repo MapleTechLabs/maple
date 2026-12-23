@@ -261,6 +261,9 @@ const update = (
 export const assign = (ledger: Ledger, ids: ReadonlySet<string>, agentId: string) =>
 	update(ledger, ids, (unit) => ({ ...unit, ...emptyLive, status: "in_progress", agent_id: agentId }))
 
+/** Why a unit is deferred once its hunters gave no usable answer too often. */
+export const HUNTER_UNUSABLE = "hunter_result_unusable"
+
 /** A failed or unusable result leaves its units `planned` for reassignment; repeat failures defer. */
 export const revert = (ledger: Ledger, ids: ReadonlySet<string>, maxFailures: number) =>
 	update(ledger, ids, (unit) => {
@@ -271,7 +274,7 @@ export const revert = (ledger: Ledger, ids: ReadonlySet<string>, maxFailures: nu
 					...emptyLive,
 					status: "deferred",
 					failed_attempts: failed,
-					unresolved: ["hunter_result_unusable"],
+					unresolved: [HUNTER_UNUSABLE],
 				}
 			: { ...unit, ...emptyLive, status: "planned", failed_attempts: failed }
 	})
@@ -296,7 +299,7 @@ export const applyUnitResult = (ledger: Ledger, result: HunterUnitResult, agentI
  * A critic's legitimate reassignment: the live terminal record is archived with the reason, the
  * wave increments, and the unit starts over with empty live evidence and no owner.
  */
-export const reopen = (ledger: Ledger, ids: ReadonlySet<string>, reason: string) =>
+export const reopen = (ledger: Ledger, ids: ReadonlySet<string>, reasonFor: (coverageId: string) => string) =>
 	update(ledger, ids, (unit) => {
 		if (unit.status !== "blocked" && unit.status !== "covered" && unit.status !== "candidate") return unit
 		const attempt = {
@@ -307,7 +310,7 @@ export const reopen = (ledger: Ledger, ids: ReadonlySet<string>, reason: string)
 			local_checks: unit.local_checks,
 			result_fingerprints: unit.result_fingerprints,
 			unresolved: unit.unresolved,
-			reassignment_reason: reason,
+			reassignment_reason: reasonFor(unit.coverage_id),
 		}
 		return {
 			...unit,

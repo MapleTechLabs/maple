@@ -1,4 +1,4 @@
-import { Effect, Exit } from "effect"
+import { Array as Arr, Effect, Exit, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { confirmedRecord, needsValidationRecord } from "./__fixtures__/records"
 import {
@@ -50,18 +50,35 @@ it("decodeAgentJson", async () => {
 		expect(result.units).toHaveLength(1)
 	}
 	{
-		// discards a fence that names another language
-		const exit = await Effect.runPromiseExit(
-			decodeAgentJson("hunter", HunterResult, `\`\`\`yaml\n${hunterJson}\n\`\`\``),
+		// reads the one object inside prose: the agent did the work, only its framing is off
+		const result = await Effect.runPromise(
+			decodeAgentJson("hunter", HunterResult, `Here is my result:\n${hunterJson}\nDone.`),
 		)
-		expect(Exit.isFailure(exit)).toBe(true)
+		expect(result.units).toHaveLength(1)
 	}
 	{
-		// discards a prose-wrapped result instead of repairing it
-		const exit = await Effect.runPromiseExit(
-			decodeAgentJson("hunter", HunterResult, `Here is my result:\n${hunterJson}`),
+		// mends slips with one reading: a raw newline, a stray backslash, a trailing comma
+		const slips = `{"units":[{"coverage_id":"u1","disposition":"covered","reviewed_paths":["src/a.ts"],
+			"checks":[{"agent_id":"hunter-1","reviewed_paths":["src/a.ts"],"invariant":"matches \\d+, ]","method":"source","result":"line one
+line two"}],}],}`
+		const result = await Effect.runPromise(decodeAgentJson("hunter", HunterResult, slips))
+		expect(result.units[0]?.checks[0]).toMatchObject({
+			invariant: "matches \\d+, ]",
+			result: "line one\nline two",
+			artifact: null,
+		})
+		// An optional key the agent left out reads as empty, as the skill asks.
+		expect(result).toMatchObject({ candidates: [], hardening: [], uncovered: [] })
+	}
+	{
+		// answers without an object, or cut off inside one, stay a failure
+		const cut = Str.slice(0, 200)(hunterJson)
+		const exits = await Promise.all(
+			Arr.map(["All good.", cut], (text) =>
+				Effect.runPromiseExit(decodeAgentJson("hunter", HunterResult, text)),
+			),
 		)
-		expect(Exit.isFailure(exit)).toBe(true)
+		expect(Arr.every(exits, Exit.isFailure)).toBe(true)
 	}
 	{
 		// discards a result that breaks its contract

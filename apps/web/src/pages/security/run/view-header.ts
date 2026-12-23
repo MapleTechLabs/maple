@@ -1,6 +1,6 @@
 /** The run's title block, stop banner, phase strip and totals (Effect UI), as `page/security/run/view-header`. */
 import type { AiCardGate } from "@maple/domain/billing"
-import type { SecurityAuditRunDetail, SecurityAuditTarget } from "@maple/domain/http"
+import type { SecurityAuditRunDetail, SecurityAuditTarget, SecurityAuditUnit } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { executionModeLine } from "@maple/domain/security-audit"
 import type { Html } from "effect/ui/html"
@@ -14,6 +14,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
+import type { IconName } from "@maple/views/kit/icon.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import {
 	formatElapsed,
@@ -28,7 +29,7 @@ import {
 	runTotalUsd,
 	scopeLabel,
 } from "../kit/format"
-import { leadsLine, type StopAction, stopNoteOf } from "../kit/outcome"
+import { leadsLine, leftOutNoteOf, type StopAction, type StopNote, stopNoteOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../route"
 import { AiCardAction } from "../../../kit/AiCardGate"
 import { DetailTitle } from "../../../kit/DetailHeader"
@@ -36,7 +37,7 @@ import { GatedControl } from "../../../kit/GatedControl"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { IconTile, MetaItem, RunStatusBadge } from "../kit/CodeParts"
 import { Placeholder } from "../Parts"
-import { countOf, gapCount, type Phase, type PhaseState, type Verdicts } from "./derive"
+import { countOf, gapCount, gapUnits, type Phase, type PhaseState, type Verdicts } from "./derive"
 import { RunMessage as Msg, type RunModel } from "./messages"
 
 type H = Html.H<Msg>
@@ -159,8 +160,28 @@ const StopActionControl = (h: H, viewer: RunViewer, action: StopAction) => {
 	return [AlertAction(h).children(control)]
 }
 
-/** Why a finished run stopped short, in one sentence, and what to do next. */
-export const StopBanner = (h: H, viewer: RunViewer, run: SecurityAuditRunDetail) => {
+const NOTE_ICON = {
+	info: "CircleInfoIcon",
+	warn: "AlertWarningIcon",
+	crit: "CircleWarningIcon",
+} satisfies Record<StopNote["tone"], IconName>
+
+const NoteBanner = (h: H, viewer: RunViewer, note: StopNote) =>
+	Alert(h, note.tone === "info" ? {} : { variant: note.tone }).children(
+		Icon(h, NOTE_ICON[note.tone]),
+		AlertTitle(h).children(note.title),
+		AlertDescription(h).children(note.body),
+		...StopActionControl(h, viewer, note.action),
+	)
+
+/** Why a finished run stopped short or left units out, and what to do next. */
+export const StopBanner = (
+	h: H,
+	viewer: RunViewer,
+	run: SecurityAuditRunDetail,
+	/** Null while they are being read. */
+	units: ReadonlyArray<SecurityAuditUnit> | null,
+) => {
 	if (isLive(run)) return []
 	if (run.status === "failed")
 		return [
@@ -179,20 +200,16 @@ export const StopBanner = (h: H, viewer: RunViewer, run: SecurityAuditRunDetail)
 				Icon(h, "CircleInfoIcon"),
 				AlertTitle(h).children("Cancelled"),
 				AlertDescription(h).children(
-					"An admin stopped this run. What it closed is kept; the next run starts with the rest.",
+					"An admin stopped this run. What it found and closed is kept. Start a new run to finish the audit.",
 				),
 			),
 		]
-	if (run.status !== "incomplete") return []
-	const note = stopNoteOf(run.incompleteReason, gapCount(run))
-	return [
-		Alert(h, { variant: note.tone }).children(
-			Icon(h, note.tone === "crit" ? "CircleWarningIcon" : "AlertWarningIcon"),
-			AlertTitle(h).children(note.title),
-			AlertDescription(h).children(note.body),
-			...StopActionControl(h, viewer, note.action),
-		),
-	]
+	const gaps = gapCount(run)
+	const note =
+		run.status === "incomplete"
+			? stopNoteOf(run.incompleteReason, gaps)
+			: leftOutNoteOf(gaps, units === null ? null : gapUnits(units))
+	return note === null ? [] : [NoteBanner(h, viewer, note)]
 }
 
 const PHASE_BAR = {
@@ -239,13 +256,16 @@ const PHASE_STATE_LABEL = {
 	skipped: "skipped",
 } satisfies Record<PhaseState, string>
 
-/** A static strip: the active phase is marked, never animated. */
-export const PhaseStrip = (h: H, phases: ReadonlyArray<Phase>) =>
+/** A static strip: the active phase is marked, never animated. `isFlush` sits inside a panel. */
+export const PhaseStrip = (h: H, phases: ReadonlyArray<Phase>, isFlush = false) =>
 	h.ol
 		.attrs({
 			"aria-label": "Run phases",
 			// Phases wrap onto more rows as the column narrows; each row fills its width.
-			class: "flex flex-wrap gap-px overflow-hidden rounded-md border bg-border",
+			class: cn(
+				"flex flex-wrap gap-px overflow-hidden bg-border",
+				isFlush ? "border-b" : "rounded-md border",
+			),
 		})
 		.children(
 			...Arr.map(phases, (phase) =>
@@ -278,13 +298,9 @@ export const PhaseStrip = (h: H, phases: ReadonlyArray<Phase>) =>
 								class: "h-1 w-full overflow-hidden rounded-full bg-muted",
 							})
 							.children(
-								h.span.class(
-									cn(
-										"block h-full",
-										PHASE_BAR[phase.state],
-										phase.state === "active" ? "w-1/2" : "w-full",
-									),
-								),
+								h.span
+									.class(cn("block h-full", PHASE_BAR[phase.state]))
+									.attr("style", `width: ${Num.multiply(phase.fraction, 100)}%`),
 							),
 						Typography(h, { size: "xs", tone: "muted" }).children(phase.detail),
 					),
@@ -359,7 +375,7 @@ export const RunStats = (
 			subline:
 				run.costUsd === null
 					? live
-						? `models priced when the run settles · ${formatUsd(run.sandboxUsd)} sandbox`
+						? "no cost reported yet"
 						: "not reported by the provider"
 					: `${formatUsd(run.costUsd)} models · ${formatUsd(run.sandboxUsd)} sandbox`,
 		}),

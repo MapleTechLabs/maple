@@ -20,7 +20,7 @@ import {
 	SKILL_BLOCK_REFS,
 	skillFile,
 } from "./skill"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec, String as Str } from "effect"
 
 const context: AgentContext = {
 	agentId: "hunter-1",
@@ -33,7 +33,7 @@ const prompt = hunterPrompt(
 		architectureMd: "ARCHITECTURE-SUMMARY",
 		units: [plannedUnit],
 		carriedExclusions: [],
-		peerCoverageIds: ["peer-unit"],
+		peers: [{ peer_coverage_id: "peer-unit", attack_class: "Injection", starting_paths: ["src/a.ts"] }],
 		scratchPath: "agents/hunter-1/scratch",
 		artifactsPath: "agents/hunter-1/artifacts",
 		promotionAllowlist: "none",
@@ -73,7 +73,13 @@ it("skill blocks", () => {
 	}
 
 	// extracts every verbatim prompt as an exact excerpt of its skill file
-	const sources = ["HUNTING.md", "VALIDATION-AND-REPORTING.md", "RECONNAISSANCE.md", "SKILL.md"] as const
+	const sources = [
+		"HUNTING.md",
+		"VALIDATION-AND-REPORTING.md",
+		"RECONNAISSANCE.md",
+		"SKILL.md",
+		"prompt-parts.md",
+	] as const
 	const all = [
 		...Arr.filter(Rec.values(VERBATIM), (value): value is string => typeof value === "string"),
 		...Rec.values(VERBATIM.recon),
@@ -94,18 +100,19 @@ it("hunterPrompt", () => {
 	const at = (search: string) => Option.getOrElse(Str.indexOf(search)(prompt), () => -1)
 	const positions = [
 		at("Your goal is to find"),
+		at(VERBATIM.coreHuntingMethod),
+		at(VERBATIM.coreValidationRules),
+		at(VERBATIM.secretRule),
 		at("ARCHITECTURE-SUMMARY"),
+		at(VERBATIM.structuredHunterResult),
 		at(plannedUnit.coverage_id),
 		at(findBlock("ATTACK-CLASSES.md#Access control")!.text),
 		at("CLIENT-SIDE.md#Core discipline: no browser surface"),
-		at(VERBATIM.coreHuntingMethod),
-		at(VERBATIM.hunterPromotion),
-		at(VERBATIM.coreValidationRules),
+		at("\n\n=== AUDIT DATA ===\n\n"),
 		at("peer-unit"),
-		at(VERBATIM.structuredHunterResult),
 	]
 	expect.soft(Arr.every(positions, (p) => p >= 0)).toBe(true)
-	expect.soft([...positions].sort((a, b) => a - b)).toEqual(positions)
+	expect.soft(Arr.sort(positions, Num.Order)).toEqual(positions)
 
 	// leaves execution scaffolding out when execution is unavailable and asks for a validation plan
 	const available = hunterPrompt(
@@ -113,7 +120,7 @@ it("hunterPrompt", () => {
 			architectureMd: "ARCHITECTURE-SUMMARY",
 			units: [plannedUnit],
 			carriedExclusions: [],
-			peerCoverageIds: [],
+			peers: [],
 			scratchPath: "agents/hunter-1/scratch",
 			artifactsPath: "agents/hunter-1/artifacts",
 			promotionAllowlist: "declared per check",
@@ -121,7 +128,12 @@ it("hunterPrompt", () => {
 		{ ...context, execution: { _tag: "Available", limits: "60s, 512 MiB" } },
 	)
 	const confirmedBranch = '"const":"confirmed"'
-	for (const scaffold of ["agents/hunter-1/scratch", "agents/hunter-1/artifacts", confirmedBranch]) {
+	for (const scaffold of [
+		"agents/hunter-1/scratch",
+		"agents/hunter-1/artifacts",
+		confirmedBranch,
+		VERBATIM.promotion,
+	]) {
 		expect.soft(available).toContain(scaffold)
 		expect.soft(prompt).not.toContain(scaffold)
 	}

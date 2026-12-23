@@ -4,9 +4,9 @@ import { codeCrumbs } from "../sources"
 import { RunPage, RunProps } from "./RunPage"
 import { preloadQuery } from "../../../queries/define"
 import { ListSecurityTargets } from "../../../queries/security-code"
-import { GetSecurityRun } from "../../../queries/security-code"
+import { GetSecurityRun, GetSecuritySettings } from "../../../queries/security-code"
 import { ListSecurityRunEvents } from "../../../queries/security-code"
-import { ListSecurityRunFindings } from "../../../queries/security-code"
+import { ListSecurityRunFindings, ListSecurityRunUnits } from "../../../queries/security-code"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const runPageSpec: NativePageSpec<"SecurityRun", typeof RunProps.Type> = {
@@ -23,7 +23,9 @@ export const runPageSpec: NativePageSpec<"SecurityRun", typeof RunProps.Type> = 
 			preloadQuery(GetSecurityRun, args),
 			preloadQuery(ListSecurityRunEvents, args),
 			preloadQuery(ListSecurityRunFindings, args),
+			preloadQuery(ListSecurityRunUnits, args),
 			preloadQuery(ListSecurityTargets, { orgId: envelope.context.orgId }),
+			preloadQuery(GetSecuritySettings, { orgId: envelope.context.orgId }),
 		]
 	},
 }

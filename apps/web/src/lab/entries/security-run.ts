@@ -18,6 +18,8 @@ const ITEMS = [
 	"run-cancelled",
 	"run-deep-incomplete",
 	"run-deep-live",
+	"run-checking",
+	"run-within-limit",
 ] as const
 
 export const lab = nativeShellLab("Security run", {

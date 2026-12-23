@@ -5,6 +5,7 @@ import {
 	ORG_SPEND_LIMIT_REACHED,
 } from "@maple/domain/security-audit"
 import { incompleteReasonLabel } from "./format"
+import { phaseKindOf } from "./progress"
 import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 // What a run found and why it stopped, in the words a person reads: stop reasons, leads, unit
@@ -28,7 +29,7 @@ export type StopReason = Readonly<{
 
 type ReasonCopy = Omit<StopReason, "kind"> & Readonly<{ kind: StopKind }>
 
-/** Codes the engine and host write, by the part before any `: detail`. */
+/** Codes the engine and host write, by the part before any `: detail`. `critic_unavailable` and `record_verification_incomplete` are from older runs. */
 const REASON_COPY = new Map<string, (detail: string) => ReasonCopy>([
 	[
 		"critic_unavailable",
@@ -50,6 +51,16 @@ const REASON_COPY = new Map<string, (detail: string) => ReasonCopy>([
 						action: "start",
 					}
 		},
+	],
+	[
+		"run_interrupted",
+		() => ({
+			kind: "broken",
+			title: "The run was interrupted",
+			body: "Its worker stopped before the end. What it had audited and checked is kept. Start a new run to finish the audit.",
+			short: "interrupted before the end",
+			action: "start",
+		}),
 	],
 	[
 		"record_verification_incomplete",
@@ -156,7 +167,7 @@ const REASON_COPY = new Map<string, (detail: string) => ReasonCopy>([
 		() => ({
 			kind: "choice",
 			title: "Budget too small to audit",
-			body: "The run's budget could not pay for a single audit agent, so no units were audited. Pick a cheaper model or raise the budget.",
+			body: "The run's budget could not pay for a single audit agent, so no units were audited. Pick a cheaper model or raise the limit.",
 			short: "budget too small to audit",
 			action: "settings",
 		}),
@@ -166,7 +177,7 @@ const REASON_COPY = new Map<string, (detail: string) => ReasonCopy>([
 		() => ({
 			kind: "choice",
 			title: "Budget too small to start",
-			body: "The run's budget could not pay for mapping the repository and the checks it reserves. Pick a cheaper model or raise the budget.",
+			body: "The run's budget could not pay for mapping the repository and the checks it reserves. Pick a cheaper model or raise the limit.",
 			short: "budget too small to start",
 			action: "settings",
 		}),
@@ -215,7 +226,8 @@ export const stopReasonsOf = (incompleteReason: string | null): ReadonlyArray<St
 			)
 
 export type StopNote = Readonly<{
-	tone: "warn" | "crit"
+	/** `info`: the run did what it was asked, and left something for the next one. */
+	tone: "info" | "warn" | "crit"
 	title: string
 	body: string
 	action: StopAction
@@ -253,6 +265,59 @@ export const stopNoteOf = (incompleteReason: string | null, gaps: number): StopN
 		),
 		action: lead.action,
 	}
+}
+
+const LEFT_OUT_FOR_BUDGET = "budget_cannot_reserve_critics_and_validation"
+
+/** Why the engine left a unit out, by the code it writes on it. */
+const LEFT_OUT_COPY = new Map([
+	[LEFT_OUT_FOR_BUDGET, "left out to stay within the limit"],
+	["critic_converged", "a narrower copy of a covered unit"],
+	["max_waves_reached", "left after the last wave"],
+	["quick_profile_final_critic", "a quick audit hunts one wave"],
+	["hunter_result_unusable", "its hunters gave no usable answer, twice"],
+	["carried_record_not_validated", "its earlier finding was not checked again"],
+])
+
+/** Why a unit's claim has no verdict, written on it as `<fingerprint>: <code>`. */
+const UNCHECKED_COPY = new Map([
+	["verifier_result_unusable", "a claim's check gave no usable answer, twice"],
+	["validation_budget_exhausted", "a claim was not checked before the money ran out"],
+	["verifier_named_a_different_root_cause", "a claim's check described a different problem"],
+])
+
+/** A unit's reason in words; a hunter's own sentence stays as written. */
+export const unresolvedText = (reason: string): string =>
+	LEFT_OUT_COPY.get(reason) ?? UNCHECKED_COPY.get(/^\S+: ([a-z_]+)$/u.exec(reason)?.[1] ?? "") ?? reason
+
+/**
+ * What a complete run left out and why: a limit it kept to, not a failure. Null when it left nothing,
+ * or while the units it left out (`null`) are still being read, so the note does not change under a reader.
+ */
+export const leftOutNoteOf = (
+	gaps: number,
+	leftOut: ReadonlyArray<SecurityAuditUnit> | null,
+): StopNote | null => {
+	if (gaps === 0 || leftOut === null) return null
+	const forBudget = Arr.filter(leftOut, (unit) => unit.unresolved.includes(LEFT_OUT_FOR_BUDGET)).length
+	const counted = gaps === 1 ? "1 unit" : `${gaps} units`
+	return forBudget > 0
+		? {
+				tone: "info",
+				title: `Finished within its limit, with ${counted} left out`,
+				body: `The audit stopped hunting while it could still pay to check what it had found.${
+					leftOut.length === gaps && forBudget < gaps
+						? ` That left out ${forBudget}; the other ${Num.subtract(gaps, forBudget)} could not be audited.`
+						: ""
+				} They are listed as gaps, and the next run starts with them. A higher monthly limit or more AI credits cover more in one run.`,
+				action: "settings",
+			}
+		: {
+				tone: "info",
+				title: `Finished, with ${counted} left out`,
+				body: "They are listed as gaps with the reason for each. The next run starts with them.",
+				action: null,
+			}
 }
 
 /** One line for a list row: `coverage review failed after wave 2 · +2 more`. */
@@ -311,10 +376,11 @@ const ROLE_NAME = new Map([
 	["hunter", "Hunter"],
 	["critic", "Coverage review"],
 	["candidate-verifier", "Validator"],
-	["record-verifier", "Final re-check"],
+	["record-verifier", "Second look"],
+	["formatter", "Format fix"],
 ])
 
-const roleName = (role: string | null): string =>
+export const roleName = (role: string | null): string =>
 	role === null ? "Agent" : (ROLE_NAME.get(role) ?? Str.replaceAll("-", " ")(role))
 
 /** The engine's discard note, as a reason: `result broke its contract at: a, b`. */
@@ -325,14 +391,86 @@ const discardReason = (message: string | null): string => {
 	return at === undefined ? message : `its answer did not match the format at ${at}`
 }
 
+/** The engine's coverage notes, by the code before any `: detail`. */
+const NOTE_COPY = new Map([
+	[LEFT_OUT_FOR_BUDGET, "Stopped hunting to keep enough money for checking what was found."],
+	["critic_converged", "Stopped hunting: the last coverage reviews found nothing new to audit."],
+	["critic_not_funded", "Skipped the last coverage review to keep money for checks."],
+	["critic_unavailable", "A coverage review gave no usable answer, so the run went on without it."],
+	["max_waves_reached", "Stopped hunting after the last wave."],
+	["quick_profile_final_critic", "Left the rest for a deeper audit: a quick one hunts one wave."],
+	["hunter_result_unusable", "Left out a unit whose hunters gave no usable answer, twice."],
+])
+
+/** Engine notes that carry a detail, each as a sentence built from what its pattern caught. */
+const NOTE_PATTERNS: ReadonlyArray<readonly [RegExp, (caught: ReadonlyArray<string | undefined>) => string]> =
+	[
+		[/^\S+ not run: (.+)$/u, ([, why]) => `An agent was not started: ${why ?? ""}`],
+		[/^(?:critic|seed) unit refused: (.+)$/u, ([, why]) => `A proposed unit was not added: ${why ?? ""}`],
+		[/^(?:critic|seed) unit kept: (.+)$/u, ([, what]) => `A proposed unit was corrected: ${what ?? ""}`],
+		[
+			/^\S+ proposed (\d+) of (\d+) units the ledger refused$/u,
+			([, refused, all]) => `${refused ?? ""} of ${all ?? ""} proposed units could not be added.`,
+		],
+		[
+			/^unit \S+ reviewed only in part: (.+)$/u,
+			([, why]) => `A unit was reviewed only in part: ${why ?? ""}`,
+		],
+		[/^\S+ promoted (.+)$/u, ([, path]) => `Kept a file as evidence: ${path ?? ""}`],
+		[
+			/^record (\S+) kept as needs_validation, its verifiers disagreed/u,
+			([, record]) => `Two checks of ${record ?? ""} disagreed, so it stays a lead to validate.`,
+		],
+		[
+			/^record (\S+) kept as \S+ without its final re-check/u,
+			([, record]) => `${record ?? ""} was checked once, without a second look.`,
+		],
+		[
+			/^(\d+) records withheld from findings\.json/u,
+			([, count]) => `Records left out of the report for not matching its format: ${count ?? ""}.`,
+		],
+	]
+
+/** `wave-2` with `12 hunters over 12 units` reads as `Wave 2: 12 hunters over 12 units`. */
+const phaseSentence = (phase: string, detail: string | null): string => {
+	const kind = phaseKindOf(phase)
+	const name = (() => {
+		switch (kind._tag) {
+			case "Recon":
+				return phase === "ledger-seeded" ? "Units mapped" : "Mapping the code"
+			case "Hunt":
+				return `Wave ${kind.wave}`
+			case "WaveCheck":
+				return `Checking wave ${kind.wave}`
+			case "LastCheck":
+				return "Checking claims"
+			case "Recheck":
+				return "Second look at each finding"
+			case "Finished":
+				return "Finished"
+			case "Unknown":
+				return `Phase ${phase}`
+		}
+	})()
+	// The engine's summary of the prior run is written for its agents.
+	if (phase === "reconnaissance")
+		return detail !== null && Str.startsWith("Prior run")(detail)
+			? `${name}, starting from an earlier audit`
+			: name
+	return detail === null || detail === "" ? name : `${name}: ${detail}`
+}
+
 const noteSentence = (message: string): string => {
 	const incomplete = /^incomplete: (.+)$/u.exec(message)?.[1]
 	if (incomplete !== undefined) return `Stopping early: ${stopSummaryOf(incomplete)}.`
-	const notRun = /^(\S+) not run: (.+)$/u.exec(message)
-	if (notRun !== null) return `Agent ${notRun[1] ?? ""} was not started: ${notRun[2] ?? ""}`
-	const refused = /^(critic|seed) unit refused: (.+)$/u.exec(message)?.[2]
-	if (refused !== undefined) return `A proposed unit was not added: ${refused}`
-	return message
+	const known = NOTE_COPY.get(Str.split(":")(message)[0])
+	if (known !== undefined) return known
+	return Option.getOrElse(
+		Arr.findFirst(NOTE_PATTERNS, ([pattern, sentence]) =>
+			Option.map(Option.fromNullOr(pattern.exec(message)), sentence),
+		),
+		() => message,
+	)
 }
 
 export type EventFilter = "all" | "problems" | "leads"
@@ -346,7 +484,7 @@ export type EventLine = Readonly<{
 }>
 
 const LEAD_ROLES: ReadonlyArray<string> = ["candidate-verifier", "record-verifier"]
-const LEAD_PHASES: ReadonlyArray<string> = ["candidate-validation", "record-verification"]
+const LEAD_PHASES: ReadonlyArray<string> = ["WaveCheck", "LastCheck", "Recheck"]
 
 /** One event as a sentence a person can scan, and which filters it belongs to. */
 export const eventLineOf = (event: SecurityAuditEvent): EventLine => {
@@ -377,10 +515,12 @@ export const eventLineOf = (event: SecurityAuditEvent): EventLine => {
 		}
 	}
 	return {
-		sentence: event.message ?? event.detail ?? (event.phase === null ? "" : `Phase ${event.phase}`),
+		sentence:
+			event.message ??
+			(event.phase === null ? (event.detail ?? "") : phaseSentence(event.phase, event.detail)),
 		meta: event.message === null ? null : event.detail,
 		isProblem: false,
-		isLead: event.phase !== null && LEAD_PHASES.includes(event.phase),
+		isLead: event.phase !== null && LEAD_PHASES.includes(phaseKindOf(event.phase)._tag),
 	}
 }
 

@@ -26,6 +26,7 @@ import {
 	targetParts,
 } from "../kit/format"
 import { leadsLine, stopSummaryOf } from "../kit/outcome"
+import { liveLineOf } from "../kit/progress"
 import { AppRoute, hrefOf } from "../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SeverityDot } from "../../../kit/IssueTriage"
@@ -290,7 +291,7 @@ export const SeverityLegend = (h: H) =>
 const LastRunCell = (h: H, view: TabsView, run: SecurityAuditRun | undefined) => {
 	if (run === undefined) return Typography(h, { size: "xs", tone: "muted" }).children("No run yet")
 	const detail = isLive(run)
-		? `running for ${formatElapsed(Num.subtract(view.model.nowMs, run.startedAt))}`
+		? liveLineOf(run, latestDetailOf(view.data, run.id), view.model.nowMs)
 		: run.status === "failed"
 			? (run.error ?? "the audit could not start")
 			: run.status === "incomplete"

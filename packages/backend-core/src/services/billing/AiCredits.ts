@@ -54,6 +54,33 @@ const creditsResetAt = (customer: BillingCustomer, nextResetAt: number | null | 
 	return Date.UTC(now.getUTCFullYear(), Num.increment(now.getUTCMonth()), 1)
 }
 
+/** The overage an admin allows past the grant, in credits; None when nothing caps it. */
+const overageCap = (customer: BillingCustomer): Option.Option<number> =>
+	Arr.findFirst(
+		customer.billingControls?.spendLimits ?? [],
+		(limit) =>
+			limit.featureId === AI_CREDITS_FEATURE_ID &&
+			limit.enabled &&
+			// A percentage limit is not in credits; Maple writes absolute ones.
+			(limit.limitType ?? "absolute") === "absolute" &&
+			limit.overageLimit !== undefined,
+	).pipe(Option.flatMap((limit) => Option.fromUndefinedOr(limit.overageLimit)))
+
+/**
+ * The credits the org can still spend this period, paid overage included; None when nothing caps
+ * them. Only meaningful for a customer `missingAiCredits` lets through.
+ */
+export const aiCreditsLeft = (customer: BillingCustomer): Option.Option<number> => {
+	const balance = customer.balances?.[AI_CREDITS_FEATURE_ID]
+	if (balance === undefined || balance.unlimited === true) return Option.none()
+	const granted = Num.ReducerMax.combine(0, balance.remaining ?? 0)
+	if (balance.overageAllowed !== true) return Option.some(granted)
+	const overage = Num.ReducerMax.combine(0, Num.subtract(balance.usage ?? 0, balance.granted ?? 0))
+	return Option.map(overageCap(customer), (cap) =>
+		Num.sum(granted, Num.ReducerMax.combine(0, Num.subtract(cap, overage))),
+	)
+}
+
 export const missingAiCredits = (
 	customer: BillingCustomer,
 	nowMs: number,
@@ -96,15 +123,7 @@ export const missingAiCredits = (
 		)
 	}
 	// Overage is billed up to the cap an admin set, in credits past the grant.
-	const cap = Arr.findFirst(
-		customer.billingControls?.spendLimits ?? [],
-		(limit) =>
-			limit.featureId === AI_CREDITS_FEATURE_ID &&
-			limit.enabled &&
-			// A percentage limit is not in credits; Maple writes absolute ones.
-			(limit.limitType ?? "absolute") === "absolute" &&
-			limit.overageLimit !== undefined,
-	).pipe(Option.flatMap((limit) => Option.fromUndefinedOr(limit.overageLimit)))
+	const cap = overageCap(customer)
 	if (Option.isNone(cap)) return Option.none()
 	const overage = Num.subtract(balance.usage ?? 0, balance.granted ?? 0)
 	if (overage < cap.value) return Option.none()
@@ -127,7 +146,22 @@ export interface AiCreditsApi {
 		orgId: OrgId,
 		options?: { readonly ownKey?: boolean },
 	) => Effect.Effect<void, AiCreditsExhausted | AiCreditsUnavailable>
+	/**
+	 * `ensure`, answering how many credits (US dollars) the org may still spend; None when uncapped.
+	 * `fresh` skips the cached balance, for a caller that spends while it asks; the cached one still
+	 * answers when billing does not.
+	 */
+	readonly available: (
+		orgId: OrgId,
+		options?: { readonly ownKey?: boolean; readonly fresh?: boolean },
+	) => Effect.Effect<Option.Option<number>, AiCreditsExhausted | AiCreditsUnavailable>
 }
+
+/** The service over one verdict: how many credits are left, or why there are none. */
+export const aiCreditsFrom = (available: AiCreditsApi["available"]): AiCreditsApi => ({
+	available,
+	ensure: (orgId, options) => Effect.asVoid(available(orgId, options)),
+})
 
 export class AiCredits extends Context.Service<AiCredits, AiCreditsApi>()(
 	"@maple/backend/services/billing/AiCredits",
@@ -140,58 +174,79 @@ export class AiCredits extends Context.Service<AiCredits, AiCreditsApi>()(
 			const billingCustomers = yield* BillingCustomerResolver
 			const orgKeys = yield* OrgOpenRouterKeyService
 
-			const ensure: AiCreditsApi["ensure"] = Effect.fn("AiCredits.ensure")(function* (orgId, options) {
-				// Maple's own org is never metered, nor is a deployment without billing (self-hosted,
-				// local dev). Unmetered is decided here, never from an error.
-				if (orgId === env.MAPLE_DEFAULT_ORG_ID || Option.isNone(billing.AUTUMN_SECRET_KEY)) return
-				const ownKey =
-					options?.ownKey ?? (yield* orgKeys.resolveForRun(orgId).pipe(Effect.map(Option.isSome)))
-				yield* Effect.annotateCurrentSpan("maple.llm.byok", ownKey)
-				if (ownKey) return
-				const nowMs = yield* Clock.currentTimeMillis
-				// A member org spends the credits of the org that pays for it.
-				const missing = yield* billingCustomers.customerFor(orgId).pipe(
-					Effect.flatMap((customerId) => {
-						const fresh = readCustomerFresh(autumn, customerId)
-						const judge = (result: AutumnResult) =>
-							ensureOk(result).pipe(
-								Effect.flatMap((body) => decodeUpstream(BillingCustomer, body)),
-								Effect.map((customer) => missingAiCredits(customer, nowMs)),
-							)
-						return readCustomerCached(edgeCache, autumn, customerId).pipe(
-							Effect.flatMap(({ result, hit }) =>
-								judge(result).pipe(
-									// A cached refusal may predate a raised cap or a new plan: confirm it first.
-									Effect.filterOrElse(
-										(verdict) => !hit || Option.isNone(verdict),
-										() =>
-											Effect.annotateCurrentSpan(
-												"maple.ai_credits.rechecked",
-												true,
-											).pipe(Effect.andThen(fresh), Effect.flatMap(judge)),
+			const available: AiCreditsApi["available"] = Effect.fn("AiCredits.ensure")(
+				function* (orgId, options) {
+					// Maple's own org is never metered, nor is a deployment without billing (self-hosted,
+					// local dev). Unmetered is decided here, never from an error.
+					if (orgId === env.MAPLE_DEFAULT_ORG_ID || Option.isNone(billing.AUTUMN_SECRET_KEY)) {
+						return Option.none()
+					}
+					const ownKey =
+						options?.ownKey ??
+						(yield* orgKeys.resolveForRun(orgId).pipe(Effect.map(Option.isSome)))
+					yield* Effect.annotateCurrentSpan("maple.llm.byok", ownKey)
+					if (ownKey) return Option.none()
+					const nowMs = yield* Clock.currentTimeMillis
+					// A member org spends the credits of the org that pays for it.
+					const { missing, left } = yield* billingCustomers.customerFor(orgId).pipe(
+						Effect.flatMap((customerId) => {
+							const fresh = readCustomerFresh(autumn, customerId)
+							const judge = (result: AutumnResult) =>
+								ensureOk(result).pipe(
+									Effect.flatMap((body) => decodeUpstream(BillingCustomer, body)),
+									Effect.map((customer) => ({
+										missing: missingAiCredits(customer, nowMs),
+										left: aiCreditsLeft(customer),
+									})),
+								)
+							const cached = readCustomerCached(edgeCache, autumn, customerId).pipe(
+								Effect.flatMap(({ result, hit }) =>
+									judge(result).pipe(
+										// A cached refusal may predate a raised cap or a new plan: confirm it first.
+										Effect.filterOrElse(
+											(verdict) => !hit || Option.isNone(verdict.missing),
+											() =>
+												Effect.annotateCurrentSpan(
+													"maple.ai_credits.rechecked",
+													true,
+												).pipe(Effect.andThen(fresh), Effect.flatMap(judge)),
+										),
 									),
 								),
-							),
-						)
-					}),
-					Effect.catchTags({
-						// With a key configured, a refused credential is an outage, not a free plan.
-						"@maple/http/errors/BillingNotConfiguredError": (error) =>
-							Effect.fail(new AiCreditsUnavailable({ message: error.message })),
-						"@maple/http/errors/BillingUpstreamError": (error) =>
-							Effect.fail(new AiCreditsUnavailable({ message: error.message })),
-						"@maple/http/errors/BillingAccountPersistenceError": (error) =>
-							Effect.fail(new AiCreditsUnavailable({ message: error.message })),
-					}),
-				)
-				yield* Effect.annotateCurrentSpan("maple.ai_credits.allowed", Option.isNone(missing))
-				if (Option.isSome(missing)) {
-					yield* Effect.annotateCurrentSpan("maple.ai_credits.reason", missing.value.reason)
-					return yield* missing.value
-				}
-			})
-
-			return { ensure } satisfies AiCreditsApi
+							)
+							return options?.fresh === true
+								? fresh.pipe(
+										Effect.flatMap(judge),
+										Effect.catch((error) =>
+											Effect.logWarning(
+												"Could not read AI credits fresh; using the cached balance",
+											).pipe(
+												Effect.annotateLogs({ orgId, error: error.message }),
+												Effect.andThen(cached),
+											),
+										),
+									)
+								: cached
+						}),
+						Effect.catchTags({
+							// With a key configured, a refused credential is an outage, not a free plan.
+							"@maple/http/errors/BillingNotConfiguredError": (error) =>
+								Effect.fail(new AiCreditsUnavailable({ message: error.message })),
+							"@maple/http/errors/BillingUpstreamError": (error) =>
+								Effect.fail(new AiCreditsUnavailable({ message: error.message })),
+							"@maple/http/errors/BillingAccountPersistenceError": (error) =>
+								Effect.fail(new AiCreditsUnavailable({ message: error.message })),
+						}),
+					)
+					yield* Effect.annotateCurrentSpan("maple.ai_credits.allowed", Option.isNone(missing))
+					if (Option.isSome(missing)) {
+						yield* Effect.annotateCurrentSpan("maple.ai_credits.reason", missing.value.reason)
+						return yield* missing.value
+					}
+					return left
+				},
+			)
+			return aiCreditsFrom(available)
 		}),
 	},
 ) {
@@ -202,5 +257,8 @@ export class AiCredits extends Context.Service<AiCredits, AiCreditsApi>()(
 	)
 
 	/** Every org may spend, for tests and harnesses. */
-	static readonly unmetered = Layer.succeed(this, { ensure: () => Effect.void })
+	static readonly unmetered = Layer.succeed(
+		this,
+		aiCreditsFrom(() => Effect.succeedNone),
+	)
 }

@@ -17,6 +17,7 @@ const CORE_FILES: ReadonlySet<string> = new Set([
 	"HUNTING.md",
 	"VALIDATION-AND-REPORTING.md",
 	ATTACK_CLASSES_FILE,
+	"prompt-parts.md",
 ])
 
 /** Domain companions, in file order: the files reconnaissance selects from. */
@@ -198,6 +199,13 @@ export const sectionText = (file: SkillFileName, heading: string): string | unde
 	const match = next.exec(text)
 	return Str.trimEnd(Str.slice(at, match === null ? undefined : match.index)(text))
 }
+
+/** One part of `prompt-parts.md` by name, without its heading: rules the skill shares between prompts. */
+export const promptPart = (name: string): string =>
+	Option.match(Str.indexOf("\n")(sectionText("prompt-parts.md", `## ${name}`) ?? ""), {
+		onNone: () => "",
+		onSome: (at) => Str.trim(Str.slice(at)(sectionText("prompt-parts.md", `## ${name}`) ?? "")),
+	})
 
 /** The prose of `file` from `marker` to the next heading of any level. */
 export const textFrom = (file: SkillFileName, marker: string): string | undefined => {

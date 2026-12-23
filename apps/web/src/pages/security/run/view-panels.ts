@@ -25,7 +25,7 @@ import { Number as Num, Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { AsyncResult as AR } from "effect/reactivity"
 import { formatClock, formatUsd, gateOf, isLive } from "../kit/format"
-import { eventLineOf, unitContext, unitName } from "../kit/outcome"
+import { eventLineOf, unitContext, unitName, unresolvedText } from "../kit/outcome"
 import { GateState } from "../kit/CodeParts"
 import { PlaceholderRows } from "../Parts"
 import { WIDE_COLUMN } from "../sources"
@@ -52,7 +52,7 @@ const UnitBadge = (h: H, status: SecurityAuditUnit["status"]) => {
 }
 
 const resultText = (unit: SecurityAuditUnit): string => {
-	if (unit.unresolved[0] !== undefined) return unit.unresolved[0]
+	if (unit.unresolved[0] !== undefined) return unresolvedText(unit.unresolved[0])
 	if (unit.status === "candidate" || unit.resultFingerprints.length > 0)
 		return `${unit.resultFingerprints.length} ${unit.resultFingerprints.length === 1 ? "candidate" : "candidates"}`
 	if (unit.status === "in_progress") return unit.agentId === null ? "assigned" : "agent running"

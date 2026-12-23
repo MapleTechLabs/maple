@@ -1,7 +1,7 @@
 # Vendored skill
 
 Source: https://github.com/cloudflare/security-audit-skill (`skills/security-audit` and `LICENSE`, MIT)
-Commit: c1c8a8c1471069fb0e188eeaff69b8e8db6564a8
+Commit: ff8913ca900023b4b50b7d0db54fb9c321d7d29f
 
 Every file here is upstream and unmodified, except this file and the two `validate-*.d.cts`
 declarations, which are Maple's. To update: copy the new upstream files over these, set the

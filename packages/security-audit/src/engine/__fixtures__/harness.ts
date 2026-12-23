@@ -2,7 +2,7 @@
  * Scripted agents and an in-memory store for engine tests. Each scenario answers by role and by the
  * coverage ids a hunter prompt carries, the way a real agent sees only its own prompt.
  */
-import { Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Schema, Array as Arr, Number as Num, String as Str } from "effect"
 import type { Candidate, HunterResult, SeedUnit } from "../../results"
 import type { CoverageUnit, EstimatedSeverity, Finding, Severity } from "../../schema"
 import { coverageId } from "../../validators"
@@ -11,6 +11,7 @@ import {
 	type AgentInvocation,
 	AuditAgentError,
 	AuditAgents,
+	AuditFundsHeldError,
 	type AuditEvent,
 	type AuditReports,
 	AuditStore,
@@ -178,6 +179,10 @@ export interface Recorded {
 	readonly events: Array<AuditEvent>
 	ledger: ReadonlyArray<CoverageUnit>
 	findings: ReadonlyArray<Finding>
+	/** Each time the findings were saved: their fingerprints, and the last agent that ran before. */
+	/** Units per status at each ledger save. */
+	readonly ledgerSaves: Array<Readonly<Record<string, number>>>
+	readonly saves: Array<{ readonly findings: ReadonlyArray<string>; readonly after: string | undefined }>
 	estimates: ReadonlyMap<string, EstimatedSeverity>
 	reports: AuditReports | undefined
 }
@@ -212,21 +217,25 @@ export const agentFailure = (invocation: AgentInvocation) =>
  */
 export const runScripted = (
 	input: AuditRunInput,
-	answer: (invocation: AgentInvocation) => string | AgentAnswer | AuditAgentError,
+	answer: (invocation: AgentInvocation) => string | AgentAnswer | AuditAgentError | AuditFundsHeldError,
 ) => {
 	const recorded: Recorded = {
 		invocations: [],
 		events: [],
 		ledger: [],
 		findings: [],
+		saves: [],
+		ledgerSaves: [],
 		estimates: new Map(),
 		reports: undefined,
 	}
 	const agents = Layer.succeed(AuditAgents, {
 		run: (invocation) =>
-			Effect.suspend((): Effect.Effect<AgentAnswer, AuditAgentError> => {
-				recorded.invocations.push(invocation)
+			Effect.suspend((): Effect.Effect<AgentAnswer, AuditAgentError | AuditFundsHeldError> => {
 				const scripted = answer(invocation)
+				// A held agent never ran.
+				if (Schema.is(AuditFundsHeldError)(scripted)) return Effect.fail(scripted)
+				recorded.invocations.push(invocation)
 				return typeof scripted === "string"
 					? Effect.succeed({ text: scripted })
 					: Schema.is(AuditAgentError)(scripted)
@@ -237,10 +246,23 @@ export const runScripted = (
 	const store = Layer.succeed(AuditStore, {
 		saveMetadata: () => Effect.void,
 		saveArchitecture: () => Effect.void,
-		saveLedger: (_, ledger) => Effect.sync(() => void (recorded.ledger = ledger)),
+		saveLedger: (_, ledger) =>
+			Effect.sync(() => {
+				recorded.ledger = ledger
+				recorded.ledgerSaves.push(
+					Arr.reduce(ledger, {}, (counts: Readonly<Record<string, number>>, unit) => ({
+						...counts,
+						[unit.status]: Num.increment(counts[unit.status] ?? 0),
+					})),
+				)
+			}),
 		saveFindings: (_, findings, estimates) =>
 			Effect.sync(() => {
 				recorded.findings = findings
+				recorded.saves.push({
+					findings: Arr.map(findings, (f) => f.fingerprint),
+					after: recorded.invocations.at(-1)?.agentId,
+				})
 				recorded.estimates = estimates
 			}),
 		saveReports: (_, reports) => Effect.sync(() => void (recorded.reports = reports)),

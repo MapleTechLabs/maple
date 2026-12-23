@@ -237,6 +237,37 @@ describe("AiCredits", () => {
 			}),
 	)
 
+	it.effect("reads a fresh balance for a caller that asks, and the cached one while billing is down", () =>
+		Effect.gen(function* () {
+			const left = (remaining: number) =>
+				new Response(
+					JSON.stringify({
+						id: "org_customer",
+						subscriptions: [{ plan_id: "startup", status: "active" }],
+						balances: { ai_credits: { granted: 10, remaining } },
+					}),
+					{ status: 200 },
+				)
+			const answers = [() => left(9), () => left(4), () => new Response("{}", { status: 500 })]
+			let calls = 0
+			const balances = yield* Effect.gen(function* () {
+				const service = yield* AiCredits
+				return yield* Effect.forEach([false, false, true, true], (fresh) =>
+					service.available(CUSTOMER_ORG, { fresh }),
+				)
+			}).pipe(
+				Effect.provide(
+					servicesFor(BILLED, () => {
+						const answer = answers[Num.ReducerMin.combine(calls, answers.length - 1)]
+						calls += 1
+						return answer?.() ?? left(0)
+					}),
+				),
+			)
+			assert.deepStrictEqual(Arr.map(balances, Option.getOrNull), [9, 9, 4, 9])
+		}),
+	)
+
 	it.effect("refuses an org whose plan has no AI credits", () =>
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(ensureFor(CUSTOMER_ORG, BILLED, 200, NO_CREDITS))

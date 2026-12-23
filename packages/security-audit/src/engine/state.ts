@@ -14,12 +14,20 @@ import {
 	Option,
 } from "effect"
 import type { ExecutionProfile } from "../ecosystems"
-import type { AgentContext, ExecutionPolicy } from "../prompts"
+import { type AgentContext, type ExecutionPolicy, reformatPrompt, resultContract, withNote } from "../prompts"
 import type { Candidate, UncoveredSurface } from "../results"
 import { decodeAgentJson } from "../results"
 import type { CoverageUnit, EstimatedSeverity, Finding, Profile, Severity } from "../schema"
 import type { LedgerUnit } from "./ledger"
-import { AuditAgents, type AuditRole, AuditStore, type AuditEvent } from "./ports"
+import {
+	type AgentAnswer,
+	AuditAgents,
+	type AuditEvent,
+	type AuditRole,
+	AuditStore,
+	type AuditStoreError,
+	type FundingPlan,
+} from "./ports"
 
 export interface PriorRun {
 	readonly runId: string
@@ -86,7 +94,13 @@ export interface EngineState {
 	readonly gaps: ReadonlyArray<string>
 	/** The skill's incomplete-run reasons; any one makes `run_status` incomplete. */
 	readonly incomplete: ReadonlyArray<string>
-	readonly criticClean: boolean
+	/**
+	 * How the coverage critics ended: `clean` when the final one accepted no work, `converged` when
+	 * two in a row only narrowed covered units, `open` for anything less.
+	 */
+	readonly critics: "open" | "clean" | "converged"
+	/** How many proposals each decided fingerprint had at its verdict: a later one makes it stale. */
+	readonly decidedAt: ReadonlyMap<string, number>
 	/** Every agent id this run spent, so none is ever reused. */
 	readonly usedIds: ReadonlySet<string>
 	/** What the parent promoted for each agent (`AgentAnswer.promoted`): the artifacts a `local` check may cite. */
@@ -108,7 +122,8 @@ export const initialState: EngineState = {
 	estimates: new Map(),
 	gaps: [],
 	incomplete: [],
-	criticClean: false,
+	critics: "open",
+	decidedAt: new Map(),
 	usedIds: new Set(),
 	promoted: new Map(),
 	halted: null,
@@ -133,19 +148,26 @@ export const discardSummary = (paths: ReadonlyArray<string>): string =>
 		? "result is not exactly one JSON object for its contract"
 		: `result broke its contract at: ${Arr.join(paths.slice(0, 8), ", ")}${paths.length > 8 ? ` (+${Num.subtract(paths.length, 8)} more)` : ""}`
 
-type Attempt<A> =
+/** What came of one agent: its result, `Held` when the host kept its money back, or nothing usable. */
+export type Outcome<A> =
 	| { readonly _tag: "Decoded"; readonly value: A }
-	| { readonly _tag: "Discarded"; readonly issuePaths: ReadonlyArray<string> }
+	| { readonly _tag: "Held" }
 	| { readonly _tag: "None" }
 
-const NO_RESULT: Attempt<never> = { _tag: "None" }
-const discarded = (issuePaths: ReadonlyArray<string>): Attempt<never> => ({ _tag: "Discarded", issuePaths })
-const decodedResult = <A>(value: A): Attempt<A> => ({ _tag: "Decoded", value })
+type Called = { readonly _tag: "Answered"; readonly answer: AgentAnswer } | Outcome<never>
+
+const NO_RESULT = { _tag: "None" } as const
+const HELD = { _tag: "Held" } as const
+const decodedResult = <A>(value: A): Outcome<A> => ({ _tag: "Decoded", value })
+
+/** Roles that read the repository to answer, so a broken answer is worth a cheap rescue. */
+type RescuedRole = "hunter" | "candidate-verifier" | "record-verifier"
 
 /** A free-text answer. `Unread`: the agent answered without one tool call. */
 export type TextAnswer =
 	| { readonly _tag: "Answered"; readonly text: string }
 	| { readonly _tag: "Unread" }
+	| { readonly _tag: "Held" }
 	| { readonly _tag: "None" }
 
 const NO_TEXT: TextAnswer = { _tag: "None" }
@@ -154,11 +176,17 @@ const answered = (text: string): TextAnswer => ({ _tag: "Answered", text })
 
 /** The assignment again for a fresh agent, after one answered it without reading the repository. */
 export const rereadPrompt = (prompt: string): string =>
-	`${prompt}\n\n## Read before you answer\n\nA previous agent answered this assignment without reading the repository, and its answer was discarded. Use your tools to read the repository first, then answer from what you read.`
+	withNote(
+		prompt,
+		"## Read before you answer\n\nA previous agent answered this assignment without reading the repository, and its answer was discarded. Use your tools to read the repository first, then answer from what you read.",
+	)
 
 /** The assignment again for a fresh agent, after one's result broke its contract at `issuePaths`. */
 export const repairPrompt = (prompt: string, issuePaths: ReadonlyArray<string>): string =>
-	`${prompt}\n\n## Your result must match its contract\n\nA previous answer to this assignment was discarded: ${discardSummary(issuePaths)}. Return exactly one JSON object that matches the contract above, with no surrounding prose.`
+	withNote(
+		prompt,
+		`## Your result must match its contract\n\nA previous answer to this assignment was discarded: ${discardSummary(issuePaths)}. Return exactly one JSON object that matches the contract above, with no surrounding prose.`,
+	)
 
 /**
  * A second look at a decoded result. `objection` is the repair note, or undefined when the result
@@ -173,11 +201,11 @@ export interface RepairReview<A> {
 const repairTurn = <A, E, R>(
 	agentId: string,
 	reason: "contract" | "review",
-	turn: Effect.Effect<A | undefined, E, R>,
+	turn: Effect.Effect<Outcome<A>, E, R>,
 ) =>
 	Effect.gen(function* () {
 		const answer = yield* turn
-		yield* Effect.annotateCurrentSpan("maple.security_audit.repair_used", answer !== undefined)
+		yield* Effect.annotateCurrentSpan("maple.security_audit.repair_used", answer._tag === "Decoded")
 		return answer
 	}).pipe(
 		Effect.withSpan("SecurityAudit.repairTurn", {
@@ -270,22 +298,40 @@ export const makeEngine = (input: AuditRunInput) =>
 			halted: "the organization's invocation budget is spent",
 		} as const
 
-		/** One fresh agent's final text, or undefined when it was refused or failed (recorded either way). */
-		const call = (role: AuditRole, agentId: string, prompt: string) =>
-			Effect.gen(function* () {
+		/** One fresh agent's final text, or why there is none (a refusal and a failure are recorded). */
+		const call = (role: AuditRole, agentId: string, prompt: string, keep: FundingPlan | undefined) =>
+			Effect.gen(function* (): Effect.fn.Return<Called, AuditStoreError> {
 				const reserved = yield* reserve(agentId)
 				if (reserved !== "ok") {
 					yield* event({ _tag: "Note", message: `${agentId} not run: ${refusal[reserved]}` })
-					return undefined
+					return NO_RESULT
 				}
-				const answer = yield* Effect.result(agents.run({ role, agentId, prompt }))
+				const answer = yield* Effect.result(
+					agents.run({
+						role,
+						agentId,
+						prompt,
+						...Option.match(Option.fromUndefinedOr(keep), {
+							onNone: () => undefined,
+							onSome: (keep) => ({ keep }),
+						}),
+					}),
+				)
+				if (
+					answer._tag === "Failure" &&
+					answer.failure._tag === "@maple/security-audit/FundsHeldError"
+				) {
+					// It never ran, so its invocation is given back; the caller discloses what it leaves out.
+					yield* Ref.update(state, (s) => ({ ...s, spent: Num.decrement(s.spent) }))
+					return HELD
+				}
 				if (
 					answer._tag === "Failure" &&
 					answer.failure._tag === "@maple/security-audit/BudgetExhaustedError"
 				) {
 					yield* event({ _tag: "Note", message: `${agentId} not run: ${answer.failure.message}` })
 					yield* halt(answer.failure.reason)
-					return undefined
+					return NO_RESULT
 				}
 				if (answer._tag === "Failure") {
 					yield* event({
@@ -295,7 +341,7 @@ export const makeEngine = (input: AuditRunInput) =>
 						outcome: "failed",
 						message: answer.failure.message,
 					})
-					return undefined
+					return NO_RESULT
 				}
 				const promoted = answer.success.promoted ?? []
 				if (promoted.length > 0) {
@@ -320,14 +366,21 @@ export const makeEngine = (input: AuditRunInput) =>
 						},
 					}))
 				}
-				return answer.success
+				return { _tag: "Answered", answer: answer.success }
 			})
 
 		/** One fresh agent's result decoded against `schema`, or why there is none. Store errors propagate. */
-		const attempt = <S extends Schema.Top>(role: AuditRole, agentId: string, prompt: string, schema: S) =>
+		const attempt = <S extends Schema.Top>(
+			role: AuditRole,
+			agentId: string,
+			prompt: string,
+			schema: S,
+			keep: FundingPlan | undefined,
+		) =>
 			Effect.gen(function* () {
-				const answer = yield* call(role, agentId, prompt)
-				if (answer === undefined) return NO_RESULT
+				const called = yield* call(role, agentId, prompt, keep)
+				if (called._tag !== "Answered") return called
+				const { answer } = called
 				const usage = Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(answer.usage), (usage) => ({ usage })),
 				)
@@ -342,19 +395,64 @@ export const makeEngine = (input: AuditRunInput) =>
 						message: discardSummary(decoded.failure.issuePaths),
 						...usage,
 					})
-					return discarded(decoded.failure.issuePaths)
+					return {
+						_tag: "Discarded",
+						issuePaths: decoded.failure.issuePaths,
+						text: answer.text,
+					} as const
 				}
 				yield* event({ _tag: "Agent", role, agentId, outcome: "ok", ...usage })
 				return decodedResult<S["Type"]>(decoded.success)
 			})
 
+		/** One fresh agent whose result is decoded against `schema`; a broken result counts as none. */
+		const invoke = <S extends Schema.Top>(
+			role: AuditRole,
+			agentId: string,
+			prompt: string,
+			schema: S,
+			keep?: FundingPlan,
+		) =>
+			Effect.map(attempt(role, agentId, prompt, schema, keep), (result): Outcome<S["Type"]> =>
+				result._tag === "Discarded" ? NO_RESULT : result,
+			)
+
 		/**
-		 * One fresh agent whose result is decoded against `schema`. A failed call or a result that breaks
-		 * its contract is recorded and answered with `undefined`, never repaired. Store errors propagate.
+		 * `invoke` for an agent that read the repository to answer: when only its JSON is broken, one
+		 * cheap `-fix` agent re-encodes the answer, so an encoding slip does not cost the whole reading.
 		 */
-		const invoke = <S extends Schema.Top>(role: AuditRole, agentId: string, prompt: string, schema: S) =>
-			Effect.map(attempt(role, agentId, prompt, schema), (result) =>
-				result._tag === "Decoded" ? result.value : undefined,
+		const invokeRescuing = <S extends Schema.Top>(
+			role: RescuedRole,
+			agentId: string,
+			prompt: string,
+			schema: S,
+			keep?: FundingPlan,
+		) =>
+			Effect.gen(function* (): Effect.fn.Return<
+				Outcome<S["Type"]>,
+				AuditStoreError,
+				S["DecodingServices"]
+			> {
+				const first = yield* attempt(role, agentId, prompt, schema, keep)
+				if (first._tag !== "Discarded") return first
+				if (Str.trim(first.text) === "") return NO_RESULT
+				const fixed = yield* invoke(
+					"formatter",
+					`${agentId}-fix`,
+					reformatPrompt(
+						resultContract(role, input.execution),
+						discardSummary(first.issuePaths),
+						first.text,
+					),
+					schema,
+					// No `keep`: it costs cents, and what it saves is a reading already paid for.
+				)
+				yield* Effect.annotateCurrentSpan("maple.security_audit.rescued", fixed._tag === "Decoded")
+				return fixed
+			}).pipe(
+				Effect.withSpan("SecurityAudit.invokeRescuing", {
+					attributes: { "maple.security_audit.agent_id": agentId },
+				}),
 			)
 
 		/**
@@ -366,39 +464,47 @@ export const makeEngine = (input: AuditRunInput) =>
 			agentId: string,
 			prompt: string,
 			schema: S,
+			keep: FundingPlan,
 			review?: RepairReview<S["Type"]>,
 		) =>
-			Effect.gen(function* () {
-				const first = yield* attempt(role, agentId, prompt, schema)
-				if (first._tag === "None") return undefined
+			Effect.gen(function* (): Effect.fn.Return<
+				Outcome<S["Type"]>,
+				AuditStoreError,
+				S["DecodingServices"]
+			> {
+				const first = yield* attempt(role, agentId, prompt, schema, keep)
 				if (first._tag === "Discarded")
 					return yield* repairTurn(
 						agentId,
 						"contract",
-						invoke(role, `${agentId}-r1`, repairPrompt(prompt, first.issuePaths), schema),
+						invoke(role, `${agentId}-r1`, repairPrompt(prompt, first.issuePaths), schema, keep),
 					)
+				if (first._tag !== "Decoded") return first
 				const objection = review?.objection(first.value)
 				if (review === undefined || objection === undefined || !(yield* review.affordable))
-					return first.value
+					return first
 				const repaired = yield* repairTurn(
 					agentId,
 					"review",
-					invoke(role, `${agentId}-r1`, `${prompt}\n\n${objection}`, schema),
+					invoke(role, `${agentId}-r1`, withNote(prompt, objection), schema, keep),
 				)
 				// A repair that keeps less than the first answer did is worse, not a fix.
-				return repaired !== undefined && review.score(repaired) >= review.score(first.value)
+				return repaired._tag === "Decoded" &&
+					review.score(repaired.value) >= review.score(first.value)
 					? repaired
-					: first.value
+					: first
 			})
 
 		/**
 		 * Free text, for reconnaissance facts. An answer from an agent that made no tool call is
 		 * `Unread`: it describes what the agent meant to do, not the repository.
 		 */
-		const invokeText = (role: AuditRole, agentId: string, prompt: string) =>
-			Effect.gen(function* () {
-				const answer = yield* call(role, agentId, prompt)
-				if (answer === undefined) return NO_TEXT
+		const invokeText = (role: AuditRole, agentId: string, prompt: string, keep: FundingPlan) =>
+			Effect.gen(function* (): Effect.fn.Return<TextAnswer, AuditStoreError> {
+				const called = yield* call(role, agentId, prompt, keep)
+				if (called._tag === "Held") return HELD
+				if (called._tag !== "Answered") return NO_TEXT
+				const { answer } = called
 				const unread = answer.toolCalls === 0
 				const usage = Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(answer.usage), (usage) => ({ usage })),
@@ -435,6 +541,7 @@ export const makeEngine = (input: AuditRunInput) =>
 			context,
 			invoke,
 			invokeRepairing,
+			invokeRescuing,
 			invokeText,
 			gap,
 			fail,

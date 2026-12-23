@@ -56,6 +56,8 @@ export interface AuditModels {
 	readonly validation: ResolvedModel
 	/** Where a discovery agent retries once when `discovery` fails it; absent when that is the default. */
 	readonly discoveryFallback?: ResolvedModel
+	/** Where a verifier retries once when `validation` fails it: never a model the run hunts on. */
+	readonly validationFallback?: ResolvedModel
 }
 
 const VALIDATION_ROLES: ReadonlySet<AuditRole> = new Set(["candidate-verifier", "record-verifier"])
@@ -270,10 +272,12 @@ export const makeAuditAgents = (
 		const run = (invocation: AgentInvocation) =>
 			Effect.suspend(() => {
 				const model = modelFor(invocation.role, models)
-				const fallback = VALIDATION_ROLES.has(invocation.role) ? undefined : models.discoveryFallback
+				const fallback = VALIDATION_ROLES.has(invocation.role)
+					? models.validationFallback
+					: models.discoveryFallback
 				const accrued = makeAccruedUsage()
-				// An org's hunting pick can refuse audit prompts outright (a provider content filter) or never
-				// finish a call; one retry on the deployment's own hunter keeps that agent's work in the run.
+				// A pick can refuse audit prompts outright (a provider content filter) or never finish a
+				// call; one retry on another model keeps that agent's work in the run.
 				const attempt =
 					fallback === undefined
 						? runOn(invocation, model, accrued)

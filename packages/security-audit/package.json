@@ -12,7 +12,7 @@
 		"./store": "./src/store.ts"
 	},
 	"scripts": {
-		"test": "bun scripts/vendor-skill.ts --check && node --test skill/validate-findings.test.cjs skill/validate-coverage-ledger.test.cjs && vitest run",
+		"test": "bun scripts/vendor-skill.ts --check && node --test skill/validate-findings.test.cjs skill/validate-coverage-ledger.test.cjs skill/safe-open.test.cjs && vitest run",
 		"typecheck": "tsrs --noEmit",
 		"vendor": "bun scripts/vendor-skill.ts"
 	},

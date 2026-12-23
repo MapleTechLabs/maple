@@ -3,6 +3,7 @@ import type {
 	SecurityAuditEvent,
 	SecurityAuditFinding,
 	SecurityAuditRun,
+	SecurityAuditRunProgress,
 	SecurityAuditTarget,
 	SecurityAuditUnit,
 } from "@maple/domain/http"
@@ -27,7 +28,13 @@ import {
 	type SecurityAuditTargetRow,
 	type SecurityAuditUnitRow,
 } from "@maple/db/tables"
-import { AuditStoreError, type AuditStoreApi, type Finding } from "@maple/security-audit/store"
+import {
+	type AuditRole,
+	type AuditStoreApi,
+	AuditStoreError,
+	type Finding,
+	type FundingPlan,
+} from "@maple/security-audit/store"
 import {
 	AuditReportsRecord,
 	CoverageUnit,
@@ -77,22 +84,51 @@ export interface SaveSettingsInput {
 	readonly updatedBy: UserId
 }
 
-/** Whether an agent may launch: `granted`, or why not. A finished run takes no writes. */
-export type OrgReservation = "granted" | "run_finished" | "spend_limit_reached"
+/**
+ * Whether an agent may launch: `granted`; `held` when paying for it would leave too little for the
+ * work it keeps money for; `run_finished`, as a finished run takes no writes.
+ */
+export type OrgReservation = "granted" | "held" | "run_finished"
 
 export interface OrgSpendCheck {
 	/** Epoch ms the org's spend counts from (the start of the UTC month). */
 	readonly since: number
-	/** Whole US dollars; the agent is refused once the org has spent this much since `since`. */
+	/** Whole US dollars the org may spend since `since`. */
 	readonly limitUsd: number
+	/** AI credits the org can still spend on anything, in US dollars; null when nothing caps them. */
+	readonly creditsLeftUsd: number | null
 	/** What the agent pays for its sandbox, in US dollars; fixed on its grant. */
 	readonly sandboxFeeUsd: number
+	readonly role: AuditRole
+	/** Agents that must stay affordable after this one; absent when it spends what was kept for it. */
+	readonly keep?: FundingPlan
+	/** Provider dollars each role is expected to cost on the run's models (`expectedAgentUsd`). */
+	readonly expectedUsd: Rec.ReadonlyRecord<AuditRole, number>
+}
+
+/** An agent at work: granted, with no answer or failure recorded yet. */
+export interface SecurityAuditActiveAgent {
+	readonly agentId: string
+	readonly role: string | null
+	readonly startedAt: number
+}
+
+/** A run's totals as they stand: its own row holds them only once it settles. */
+export interface SecurityAuditLiveUsage {
+	readonly runId: SecurityAuditRunId
+	readonly invocationsSpent: number
+	readonly inputTokens: number
+	readonly outputTokens: number
+	readonly costUsd: number | null
+	readonly activeAgents: ReadonlyArray<SecurityAuditActiveAgent>
 }
 
 export type FinishRunOutcome =
 	| { readonly status: "complete" }
 	| { readonly status: "incomplete"; readonly reason: string }
 	| { readonly status: "failed"; readonly error: string }
+	/** The run stopped before its end: incomplete when it had audited anything, else failed. */
+	| { readonly status: "interrupted"; readonly error: string }
 
 export interface RunUsage {
 	readonly invocations: number
@@ -121,8 +157,8 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 		AuditStoreError | SecurityAuditRunInProgress | SecurityAuditTargetDisabled
 	>
 	/**
-	 * The run a new one carries forward: the latest finished run that audited the whole target,
-	 * else the latest finished run at all.
+	 * The run a new one carries forward: the latest finished run that audited the whole target, else
+	 * the latest finished run at all, else what a cancelled or interrupted one left.
 	 */
 	readonly latestPriorRun: (
 		targetId: SecurityAuditTargetId,
@@ -179,6 +215,13 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 			readonly beforeId?: string | undefined
 		},
 	) => Effect.Effect<ReadonlyArray<SecurityAuditEventRecord>, AuditStoreError>
+	/** The agents of the run whose outcome is recorded, whatever it was. */
+	readonly answeredAgents: (runId: string) => Effect.Effect<ReadonlySet<string>, AuditStoreError>
+	/** Every phase the run entered, oldest first, and what each checking phase got through. */
+	readonly runProgress: (
+		runId: string,
+		atWork: ReadonlyArray<SecurityAuditActiveAgent>,
+	) => Effect.Effect<SecurityAuditRunProgress, AuditStoreError>
 	readonly listFindings: (
 		targetId: SecurityAuditTargetId,
 	) => Effect.Effect<ReadonlyArray<SecurityAuditFindingRow>, AuditStoreError>
@@ -194,9 +237,9 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 		profile: ExecutionProfile,
 	) => Effect.Effect<void, AuditStoreError>
 	/**
-	 * Reserves the invocation of `agentId` in `runId` while the org has spent less than its limit,
-	 * and adds its sandbox fee to the run. Idempotent per (run, agent): a retry finds its earlier
-	 * grant and charges nothing. A run that already finished reserves nothing.
+	 * Reserves the invocation of `agentId` in `runId` while what is left of the org's money covers it,
+	 * the agents at work, what other runs keep, and its own `keep`; adds its sandbox fee to the run.
+	 * Idempotent per (run, agent): a retry finds its earlier grant and charges nothing.
 	 */
 	readonly reserveOrgInvocation: (
 		runId: string,
@@ -227,6 +270,12 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 	readonly failedAttemptSpendUsd: (runId: string) => Effect.Effect<number, AuditStoreError>
 	/** What the org's agents cost since `since` (epoch ms), billed as AI credits, in US dollars. */
 	readonly orgSpendUsd: (since: number) => Effect.Effect<number, AuditStoreError>
+	/** What the org's unfinished runs will still take: their agents at work and the checks they keep money for. */
+	readonly orgCommittedUsd: Effect.Effect<number, AuditStoreError>
+	/** Totals and agents at work of those of `runIds` that have not finished. */
+	readonly liveUsage: (
+		runIds: ReadonlyArray<SecurityAuditRunId>,
+	) => Effect.Effect<ReadonlyArray<SecurityAuditLiveUsage>, AuditStoreError>
 	readonly getSettings: Effect.Effect<Option.Option<SecurityAuditOrgSettingsRow>, AuditStoreError>
 	readonly saveSettings: (
 		input: SaveSettingsInput,
@@ -328,7 +377,72 @@ export const securityAuditTargetView = (row: SecurityAuditTargetRow): SecurityAu
 	updatedAt: row.updatedAt,
 })
 
-export const securityAuditRunView = (row: SecurityAuditRunRow): SecurityAuditRun => ({
+/** The checking phase and item an agent works on, from its id: `verify-w2-7-r1` is `verify-w2-` item 7. */
+const CHECKED_ITEM = /^(verify-w\d+-|verify-|record-)(\d+)(?:-|$)/u
+
+const phaseOfPrefix = (prefix: string): string =>
+	prefix === "record-"
+		? "record-verification"
+		: prefix === "verify-"
+			? "candidate-validation"
+			: `validation-${Str.slice(7, -1)(prefix)}`
+
+/** The items each checking phase holds an agent for, by phase. */
+const itemsByPhase = (agentIds: ReadonlyArray<string>): ReadonlyMap<string, ReadonlySet<string>> =>
+	Arr.reduce(agentIds, new Map<string, Set<string>>(), (byPhase, agentId) => {
+		const [, prefix, item] = CHECKED_ITEM.exec(agentId) ?? []
+		if (prefix === undefined || item === undefined) return byPhase
+		const phase = phaseOfPrefix(prefix)
+		return byPhase.set(phase, new Set(byPhase.get(phase)).add(item))
+	})
+
+/**
+ * The run's phases with what the checking ones got through: an item counts once a verifier gave a
+ * usable answer for it and none is still at work on it (a retry or a second look).
+ */
+export const securityAuditProgressView = (
+	phases: ReadonlyArray<SecurityAuditEventRecord>,
+	answered: ReadonlyArray<string>,
+	atWork: ReadonlyArray<string>,
+	lastEventAt: number | null,
+): SecurityAuditRunProgress => {
+	const done = itemsByPhase(answered)
+	const open = itemsByPhase(atWork)
+	return {
+		phases: Arr.flatMap(phases, (row) => {
+			const phase = row.detail?.phase
+			if (phase == null) return []
+			const total = row.detail?.total ?? null
+			const busy = open.get(phase)
+			const items = Arr.filter([...(done.get(phase) ?? [])], (item) => busy?.has(item) !== true)
+			return [
+				{
+					phase,
+					detail: row.detail?.detail ?? null,
+					at: row.at,
+					checked: total === null ? null : Num.ReducerMin.combine(items.length, total),
+					total,
+				},
+			]
+		}),
+		lastEventAt,
+	}
+}
+
+const usageView = (
+	usage: Pick<SecurityAuditRunRow, "invocationsSpent" | "inputTokens" | "outputTokens" | "costUsd">,
+) => ({
+	invocationsSpent: usage.invocationsSpent,
+	inputTokens: usage.inputTokens,
+	outputTokens: usage.outputTokens,
+	costUsd: usage.costUsd === null ? null : aiCreditsUsd(usage.costUsd),
+})
+
+/** A run as the API shows it; an unfinished one takes its totals and agents from `live`. */
+export const securityAuditRunView = (
+	row: SecurityAuditRunRow,
+	live?: SecurityAuditLiveUsage,
+): SecurityAuditRun => ({
 	id: row.id,
 	targetId: row.targetId,
 	kind: row.kind,
@@ -337,10 +451,7 @@ export const securityAuditRunView = (row: SecurityAuditRunRow): SecurityAuditRun
 	profile: row.profile,
 	scopePaths: row.scopePaths,
 	budget: row.budget,
-	invocationsSpent: row.invocationsSpent,
-	inputTokens: row.inputTokens,
-	outputTokens: row.outputTokens,
-	costUsd: row.costUsd === null ? null : aiCreditsUsd(row.costUsd),
+	...usageView(live ?? row),
 	sandboxUsd: row.sandboxUsd,
 	discoveryModel: row.discoveryModel,
 	validationModel: row.validationModel,
@@ -348,6 +459,10 @@ export const securityAuditRunView = (row: SecurityAuditRunRow): SecurityAuditRun
 	error: row.error,
 	startedAt: row.startedAt,
 	finishedAt: row.finishedAt,
+	...Option.match(Option.fromUndefinedOr(live), {
+		onNone: () => undefined,
+		onSome: (live) => ({ activity: { reservedUsd: row.reservedUsd, activeAgents: live.activeAgents } }),
+	}),
 })
 
 export const securityAuditEventView = (row: SecurityAuditEventRecord): SecurityAuditEvent => ({

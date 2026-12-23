@@ -17,6 +17,7 @@ import {
 } from "@maple/domain/http"
 import type { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import * as Policy from "@maple/domain/policy"
+import type { SecurityAuditRunRow } from "@maple/db/tables"
 import { AuditStoreError } from "@maple/security-audit/store"
 import { Number as Num, Context, Effect, Layer, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
@@ -114,6 +115,15 @@ const make = Effect.gen(function* () {
 		return { targets: Arr.map(rows, securityAuditTargetView) }
 	}).pipe(Effect.withSpan("HttpSecurityAudit.listTargets"))
 
+	/** What the unfinished ones of `rows` have spent and are doing, by run id. */
+	const liveOf = (store: SecurityAuditOrgStore, rows: ReadonlyArray<SecurityAuditRunRow>) =>
+		Effect.map(
+			orUnavailable(
+				store.liveUsage(Arr.flatMap(rows, (row) => (row.finishedAt === null ? [row.id] : []))),
+			),
+			(usage) => new Map(Arr.map(usage, (run) => [run.runId, run] as const)),
+		)
+
 	const listRuns = Effect.fn("HttpSecurityAudit.listRuns")(function* (
 		query: typeof SecurityAuditListRunsQuery.Type,
 	) {
@@ -122,15 +132,19 @@ const make = Effect.gen(function* () {
 			store.listRuns(query.targetId === undefined ? {} : { targetId: query.targetId }),
 		)
 		const findingCounts = yield* orUnavailable(store.countRunFindings(Arr.map(rows, (r) => r.id)))
-		return { runs: Arr.map(rows, securityAuditRunView), findingCounts }
+		const live = yield* liveOf(store, rows)
+		return { runs: Arr.map(rows, (row) => securityAuditRunView(row, live.get(row.id))), findingCounts }
 	})
 
 	const getRun = Effect.fn("HttpSecurityAudit.getRun")(function* (runId: SecurityAuditRunId) {
 		const { store } = yield* readAccess
 		const run = yield* requireRun(store, runId)
 		const unitCounts = yield* orUnavailable(store.countUnits(run.id))
+		const live = (yield* liveOf(store, [run])).get(run.id)
+		const progress = yield* orUnavailable(store.runProgress(run.id, live?.activeAgents ?? []))
 		return {
-			...securityAuditRunView(run),
+			...securityAuditRunView(run, live),
+			progress,
 			reports: run.reports,
 			architectureMd: run.architectureMd,
 			executionProfile: run.executionProfile,

@@ -88,6 +88,11 @@ const securityAuditRunsColumns = {
 	costUsd: PG.column(PG.nullable(PG.float8), { name: "cost_usd" }),
 	/** Sandbox fees of the run's granted agents in US dollars, added as each is granted. */
 	sandboxUsd: PG.column(PG.float8, { name: "sandbox_usd", default: 0 }),
+	/**
+	 * AI credits the run keeps for the checks it still owes, as its last granted agent left them. Other
+	 * runs of the org may not spend it; meaningless once the run finished.
+	 */
+	reservedUsd: PG.column(PG.float8, { name: "reserved_usd", default: 0 }),
 	/** The OpenRouter model ids the run used; null for runs from before they were recorded. */
 	discoveryModel: PG.column(PG.nullable(PG.text), { name: "discovery_model" }),
 	validationModel: PG.column(PG.nullable(PG.text), { name: "validation_model" }),
@@ -198,6 +203,8 @@ export const SecurityAuditEventDetail = Schema.Struct({
 	phase: Schema.NullOr(Schema.String),
 	detail: Schema.NullOr(Schema.String),
 	costUsd: Schema.NullOr(Schema.Number),
+	/** A checking phase's claims or records; absent on every other event. */
+	total: Schema.optionalKey(Schema.Number),
 })
 
 /** The run's append-only log: agent outcomes, phase transitions and notes. */
@@ -237,6 +244,10 @@ export const SecurityAuditOrgReservations = PG.table("security_audit_org_reserva
 		costUsd: PG.column(PG.nullable(PG.float8), { name: "cost_usd" }),
 		/** The sandbox fee in US dollars, fixed when the agent is granted. */
 		sandboxFeeUsd: PG.column(PG.float8, { name: "sandbox_fee_usd", default: 0 }),
+		/** The agent's role, which prices the run's next agents of it; null on a failed attempt's row. */
+		role: PG.nullable(PG.text),
+		/** What it was expected to cost in AI credits, fee included: its price until `costUsd` is known. */
+		estimatedUsd: PG.column(PG.nullable(PG.float8), { name: "estimated_usd" }),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	},
 	primaryKey: ["runId", "agentId"],

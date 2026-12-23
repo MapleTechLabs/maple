@@ -40,7 +40,7 @@ export const CancelDialog = (h: H, model: RunModel) =>
 		onClose: Msg.ClosedCancel(),
 		title: "Cancel this run?",
 		description:
-			"The agents stop after the ones in flight. Units it closed stay closed; the rest are left as gaps the next run starts with. Spend so far is kept.",
+			"The agents stop after the ones in flight. What the run found and closed is kept, and the rest is listed as gaps. What it spent so far is not refunded.",
 		confirmLabel: "Cancel run",
 		cancelLabel: "Keep running",
 		isPending: model.busy === "cancel",
@@ -55,7 +55,6 @@ export const RunDetails = (
 	reads: RunReads,
 	timeZone: string,
 ) => {
-	const events = model.eventLog
 	const isOpen = isDetailsOpen(model, run)
 	const live = isLive(run)
 	const gaps = gapCount(run)
@@ -85,11 +84,18 @@ export const RunDetails = (
 					Typography(h, { size: "xs", tone: "muted", truncate: true }).children(summary),
 					h.span
 						.class("ml-auto shrink-0 text-xs text-muted-foreground")
-						.children(isOpen ? "Hide" : "Phases, coverage, cost and events"),
+						.children(
+							isOpen
+								? "Hide"
+								: live
+									? "Coverage, cost and events"
+									: "Phases, coverage, cost and events",
+						),
 				),
 			...(isOpen
 				? [
-						PhaseStrip(h, phasesOf(run, events)),
+						// A live run draws its phases in the progress panel at the top of the page.
+						...(live ? [] : [PhaseStrip(h, phasesOf(run))]),
 						RunStats(
 							h,
 							run,

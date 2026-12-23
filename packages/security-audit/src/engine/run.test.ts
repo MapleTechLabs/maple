@@ -58,6 +58,8 @@ const happy =
 				return json({ decision: "confirmed", record: confirmed() })
 			case "record-verifier":
 				return overrides.record?.(i) ?? json({ decision: "verified", fingerprint: FINGERPRINT })
+			case "formatter":
+				return ""
 		}
 	}
 
@@ -76,10 +78,11 @@ it("runAudit, deep profile", async () => {
 			"hunter-w1-1",
 			"hunter-w1-2",
 			"critic-w1-post",
+			// The claim is checked before the next wave spends on anything else.
+			"verify-w1-1",
 			"hunter-w2-1",
 			"critic-w2-post",
 			"critic-w2-final",
-			"verify-1",
 			"record-1-0",
 		])
 		expect(result.status).toBe("complete")
@@ -114,9 +117,9 @@ it("runAudit, deep profile", async () => {
 		expect(first?.prompt).toContain(`"coverage_id":"${idOf(KEYS)}"`)
 	}
 	{
-		// discards a prose-wrapped hunter result and re-hunts its unit with a fresh hunter
+		// re-hunts a unit with a fresh hunter when an answer cannot be read and could not be rescued
 		const { result, recorded } = await runScripted(baseInput(), (i) =>
-			i.agentId === "hunter-w1-2" ? `Done! ${json(hunterAnswer(i, ALL))}` : happy()(i),
+			i.agentId === "hunter-w1-2" ? "Done! Nothing to report." : happy()(i),
 		)
 		expect(recorded.events).toContainEqual(
 			expect.objectContaining({ _tag: "Agent", agentId: "hunter-w1-2", outcome: "discarded" }),
@@ -213,7 +216,7 @@ it("runAudit, budget", async () => {
 		])
 		expect(recorded.invocations).toHaveLength(9)
 		// No gap critic out of the validation reserve: the candidate gets its Phase 3 and Phase 5 reviews.
-		expect(roles(recorded.invocations).slice(-2)).toEqual(["verify-1", "record-1-0"])
+		expect(roles(recorded.invocations).slice(-2)).toEqual(["verify-w1-1", "record-1-0"])
 		expect([result.status, Arr.map(result.findings, (f) => f.verdict)]).toEqual([
 			"complete",
 			["confirmed"],
@@ -363,7 +366,7 @@ it("runAudit, record verification", async () => {
 		)
 	}
 	{
-		// drops a record whose material replacement cannot be independently verified
+		// keeps a record its re-checkers cannot agree on as first decided, and discloses it
 		const { result } = await runScripted(
 			baseInput(),
 			happy({
@@ -375,10 +378,9 @@ it("runAudit, record verification", async () => {
 					}),
 			}),
 		)
-		// Every fresh verifier materially replaces the last one's record; past the cap nothing is reported.
-		expect(result.findings).toEqual([])
-		expect(result.status).toBe("incomplete")
-		expect(result.incompleteReasons).toContain("record_verification_incomplete")
+		expect(result.findings).toEqual([confirmed()])
+		expect(result.status).toBe("complete")
+		expect(Arr.some(result.gaps, Str.includes("its verifiers did not agree"))).toBe(true)
 	}
 	{
 		// keeps a rejected candidate as a rejected record without a second review
@@ -859,7 +861,8 @@ describe("runAudit, record verifier failures", () => {
 		expect(keys?.not_rechecked).toEqual([FINGERPRINT])
 		expect(ledgerErrors(result.ledger)).toEqual([])
 		expect(Schema.decodeSync(Ledger)(Schema.encodeSync(Ledger)(result.ledger))).toEqual(result.ledger)
-		expect(result.incompleteReasons).toEqual(["record_verification_incomplete"])
+		// The record had one independent verifier already: a missing second look is a disclosed gap.
+		expect([result.status, result.incompleteReasons]).toEqual(["complete", []])
 		expect(
 			Arr.some(result.gaps, (gap) =>
 				Str.includes(`${FINGERPRINT} kept as confirmed without its final re-check`)(gap),
@@ -934,11 +937,13 @@ describe("runAudit, critic repair", () => {
 			expect(result.status).toBe("complete")
 		}
 		{
-			// ends the run incomplete only when the repair breaks its contract too
+			// a critic lost twice is a disclosed gap: the run still validates what it found
 			const { result } = await runScripted(baseInput(), (i) =>
 				Str.startsWith("critic-w1-post")(i.agentId) ? broken : happy()(i),
 			)
-			expect(result.incompleteReasons).toContain("critic_unavailable: post-wave critic after wave 1")
+			expect(result.status).toBe("complete")
+			expect(Arr.some(result.gaps, Str.includes("post-wave critic after wave 1"))).toBe(true)
+			expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["confirmed"])
 		}
 	})
 })
@@ -974,7 +979,7 @@ describe("runAudit, estimated severity", () => {
 	it("stores the verifier's revised estimate beside a lead whose record stays the skill's shape", async () => {
 		{
 			const { result, recorded } = await runScripted(baseInput(), leads())
-			const verifier = firstOf(recorded.invocations, (i) => i.agentId === "verify-1")
+			const verifier = firstOf(recorded.invocations, (i) => i.agentId === "verify-w1-1")
 			// The hunter's estimate reaches its verifier inside the candidate it checks.
 			expect(verifier?.prompt).toContain('"overall_severity":"high"')
 			expect(recorded.findings).toEqual([leadRecord])
@@ -990,7 +995,7 @@ describe("runAudit, estimated severity", () => {
 				i.agentId === "hunter-w1-1"
 					? json({ ...hunterAnswer(i, ALL, keysLead), candidates: [bare] })
 					: leads((v) =>
-							v.agentId === "verify-1"
+							v.agentId === "verify-w1-1"
 								? json({ decision: "needs_validation", record: leadRecord })
 								: undefined,
 						)(i),
@@ -1012,13 +1017,13 @@ describe("runAudit, estimated severity", () => {
 			const { recorded } = await runScripted(
 				baseInput(),
 				leads((i) =>
-					i.agentId === "verify-1"
+					i.agentId === "verify-w1-1"
 						? json({ decision: "needs_validation", record: leadRecord })
 						: undefined,
 				),
 			)
 			expect(Arr.filter(roles(recorded.invocations), (id) => Str.startsWith("verify-")(id))).toEqual([
-				"verify-1",
+				"verify-w1-1",
 			])
 			expect(recorded.estimates.get(FINGERPRINT)?.overall_severity).toBe("high")
 		}
@@ -1033,7 +1038,7 @@ describe("runAudit, estimated severity", () => {
 							],
 						})
 					: leads((v) =>
-							v.agentId === "verify-1"
+							v.agentId === "verify-w1-1"
 								? json({
 										decision: "needs_validation",
 										record: leadRecord,
@@ -1100,7 +1105,7 @@ describe("runAudit, estimated severity", () => {
 					i.agentId === "hunter-w1-1"
 						? json({ ...hunterAnswer(i, ALL, keysLead), candidates: [bare] })
 						: leads((v) =>
-								v.agentId === "verify-1"
+								v.agentId === "verify-w1-1"
 									? json({ decision: "needs_validation", record: leadRecord })
 									: undefined,
 							)(i),

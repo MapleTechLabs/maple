@@ -24,9 +24,10 @@ import {
 	type SecurityAuditWorkflowPayload,
 } from "@maple/domain/security-audit"
 import type { SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
-import { Clock, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { Array as Arr, Clock, DateTime, Effect, Layer, Number as Num, Option, Schema } from "effect"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { SecurityAuditWorkflowStarter } from "@maple/backend-platform/bindings"
+import { minimumRunUsd } from "@maple/backend-security/security-audit/audit-budget"
 import { securityAuditLimits } from "@maple/backend-security/security-audit/limits"
 import { AiCredits } from "@maple/backend-core/billing/AiCredits"
 import { SecurityAuditRepositorySize } from "@maple/backend-security/security-audit/SecurityAuditRepositorySize"
@@ -139,6 +140,74 @@ export const HttpSecurityAuditLive = HttpApiBuilder.group(
 						),
 					)
 
+			/** How long a started run may be without an instance: its row is written before the instance. */
+			const START_GRACE_MS = 600_000
+
+			/**
+			 * Settles the org's open runs whose Workflow is over without having settled them, so a run the
+			 * platform killed neither blocks the next one, nor keeps money from it, nor loses its work.
+			 */
+			const settleDeadRuns = Effect.fn("HttpSecurityAudit.settleDeadRuns")(function* (
+				store: SecurityAuditOrgStore,
+			) {
+				const now = yield* Clock.currentTimeMillis
+				const open = yield* orUnavailable(store.listRuns({ statuses: ["in_progress"] }))
+				const dead = yield* Effect.filter(
+					Arr.filter(open, (run) => Num.subtract(now, run.startedAt) >= START_GRACE_MS),
+					(run) => workflow.hasEnded(run.id),
+					{ concurrency: 4 },
+				)
+				yield* Effect.annotateCurrentSpan("maple.security_audit.settled_dead_runs", dead.length)
+				yield* Effect.forEach(
+					dead,
+					(run) =>
+						orUnavailable(
+							store.finishRun(run.id, {
+								status: "interrupted",
+								error: "The audit's workflow stopped before it finished.",
+							}),
+						),
+					{ discard: true },
+				)
+			})
+
+			/** Refuses a run the money left could not finish, before it spends any of it. */
+			const refuseUnaffordable = Effect.fn("HttpSecurityAudit.refuseUnaffordable")(function* (
+				store: SecurityAuditOrgStore,
+				org: SecurityAuditSettings,
+				creditsLeft: Option.Option<number>,
+				models: Readonly<{ discovery: string; validation: string }>,
+				profile: SecurityAuditTargetRow["profile"],
+			) {
+				const { sandboxFeeUsd } = yield* securityAuditLimits
+				const neededUsd = minimumRunUsd(models, profile, sandboxFeeUsd)
+				const committedUsd = yield* orUnavailable(store.orgCommittedUsd)
+				const underLimit = Num.subtract(org.monthlySpendLimitUsd, org.spentUsd)
+				const byCredits = Option.exists(creditsLeft, (left) => left < underLimit)
+				const availableUsd = Num.ReducerMax.combine(
+					0,
+					Num.subtract(
+						byCredits ? Option.getOrElse(creditsLeft, () => 0) : underLimit,
+						committedUsd,
+					),
+				)
+				yield* Effect.annotateCurrentSpan({
+					"maple.security_audit.needed_usd": neededUsd,
+					"maple.security_audit.available_usd": availableUsd,
+				})
+				if (availableUsd >= neededUsd) return
+				const left = `$${availableUsd.toFixed(2)}`
+				const running = committedUsd > 0 ? " after what the audits already running still need" : ""
+				return yield* new SecurityAuditSpendLimitReachedError({
+					message: byCredits
+						? `An audit needs about $${neededUsd} in AI credits to finish. This organization has ${left} left${running}.`
+						: `An audit needs about $${neededUsd} to finish. ${left} of the $${org.monthlySpendLimitUsd.toLocaleString("en-US")} monthly limit is left${running}. Raise the limit to start one.`,
+					limitUsd: org.monthlySpendLimitUsd,
+					spentUsd: org.spentUsd,
+					resetsAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(org.resetsAt))),
+				})
+			})
+
 			return handlers
 				.handle("createTarget", ({ payload }) =>
 					Effect.gen(function* () {
@@ -212,11 +281,12 @@ export const HttpSecurityAuditLive = HttpApiBuilder.group(
 							})
 						}
 						yield* refuseOversized(tenant.orgId, target.repository)
+						yield* settleDeadRuns(store)
 						const prior = yield* orUnavailable(store.latestPriorRun(target.id))
 						const uuid = yield* random.uuidV4()
 						const runId = decodeRunId(uuid)
 						// Paid in AI credits: the plan must include them, with some left or overage allowed under any cap.
-						yield* credits.ensure(tenant.orgId).pipe(
+						const creditsLeft = yield* credits.available(tenant.orgId).pipe(
 							Effect.catchTags({
 								"@maple/backend/billing/AiCreditsExhausted": (error) =>
 									Effect.fail(
@@ -248,6 +318,7 @@ export const HttpSecurityAuditLive = HttpApiBuilder.group(
 							discovery: target.discoveryModel ?? org.discoveryModel,
 							validation: target.validationModel ?? org.validationModel,
 						})
+						yield* refuseUnaffordable(store, org, creditsLeft, models, target.profile)
 						// The branch for now; the Workflow pins the commit it resolves to before any agent runs.
 						const run = yield* orUnavailable(
 							store.startRun({

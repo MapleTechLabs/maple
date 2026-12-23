@@ -124,13 +124,13 @@ export const ParseSecurityReports = Command.make(
 	({ texts }) => Effect.map(parseMarkdownTexts(texts), (parsed) => Msg.CompletedParseReports({ parsed })),
 )
 
-/** A live tick or Try again: the run, its events and ledger read again; with `findings`, its findings too. */
+/** A live tick or Try again: the run, its events, ledger and the month's spend read again; with `findings`, its findings too. */
 export class RefreshRun extends Command.Service<RefreshRun>()("securityRun/Refresh", {
 	args: { findings: Schema.Boolean },
 	invalidates: ({ findings }) =>
 		findings
-			? [SecurityRunsTag, SecurityRunLogTag, SecurityFindingsTag]
-			: [SecurityRunsTag, SecurityRunLogTag],
+			? [SecurityRunsTag, SecurityRunLogTag, SecuritySettingsTag, SecurityFindingsTag]
+			: [SecurityRunsTag, SecurityRunLogTag, SecuritySettingsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

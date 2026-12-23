@@ -47,6 +47,7 @@ import { makeAuditHistory } from "./security-audit-history"
 import {
 	abandonStaleRun,
 	failedAttemptAgentId,
+	interruptedOutcome,
 	lockOpenRun,
 	makeAuditSpend,
 	reconcileRunCosts,
@@ -74,6 +75,8 @@ export {
 	type RunUsage,
 	type SaveSettingsInput,
 	type SecurityAuditEventRecord,
+	type SecurityAuditActiveAgent,
+	type SecurityAuditLiveUsage,
 	type SecurityAuditOrgStore,
 	type SecurityAuditRunFindingCounts,
 	type SecurityAuditRunFindingView,
@@ -151,7 +154,16 @@ const eventRow = (orgId: OrgId, runId: SecurityAuditRunId, event: AuditEvent) =>
 						outcome: null,
 						detail:
 							event._tag === "Phase"
-								? { message: null, phase: event.phase, detail: event.detail, costUsd: null }
+								? {
+										message: null,
+										phase: event.phase,
+										detail: event.detail,
+										costUsd: null,
+										...Option.match(Option.fromUndefinedOr(event.total), {
+											onNone: () => undefined,
+											onSome: (total) => ({ total }),
+										}),
+									}
 								: { message: event.message, phase: null, detail: null, costUsd: null },
 						inputTokens: null,
 						outputTokens: null,
@@ -613,7 +625,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 				const latestPriorRun: SecurityAuditOrgStore["latestPriorRun"] = Effect.fn(
 					"SecurityAuditStore.latestPriorRun",
 				)(function* (targetId) {
-					const latest = (unscopedOnly: boolean) =>
+					const latest = (pick: "whole_target" | "any_scope" | "stopped") =>
 						dbExecute((db) =>
 							db.run(
 								selectRuns()
@@ -622,28 +634,32 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 										$.targetId.eq(targetId),
 										$.status.in_("complete", "incomplete"),
 										$.finishedAt.isNotNull(),
-										// A cancelled run's ledger and findings are partial; one with no reports or
-										// ledger never finished saving. Neither may stand in for the target's state.
-										PG.or(
-											$.incompleteReason.isNull(),
-											$.incompleteReason.neq("cancelled"),
-										),
+										// A run that was cancelled or died left a partial ledger: it carries on only when
+										// no finished run can.
+										pick === "stopped"
+											? undefined
+											: PG.or(
+													$.incompleteReason.isNull(),
+													$.incompleteReason.neq("cancelled"),
+												),
 										$.metadata.isNotNull(),
-										$.reports.isNotNull(),
+										pick === "stopped" ? undefined : $.reports.isNotNull(),
 										PG.inSubquery(
 											$.id,
 											PG.from(SecurityAuditUnits)
 												.select("runId")
 												.where(($unit) => [$unit.orgId.eq(orgId)]),
 										),
-										unscopedOnly ? $.scopePaths.eq([]) : undefined,
+										pick === "whole_target" ? $.scopePaths.eq([]) : undefined,
 									])
 									.orderBy(($) => [[$.startedAt, "desc"]])
 									.limit(1),
 							),
 						).pipe(Effect.flatMap(lenientRuns), Effect.map(Arr.head))
-					const unscoped = yield* latest(true)
-					return Option.isSome(unscoped) ? unscoped : yield* latest(false)
+					const whole = yield* latest("whole_target")
+					if (Option.isSome(whole)) return whole
+					const scoped = yield* latest("any_scope")
+					return Option.isSome(scoped) ? scoped : yield* latest("stopped")
 				})
 
 				const finishRun: SecurityAuditOrgStore["finishRun"] = Effect.fn(
@@ -684,18 +700,25 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 									existing.outputTokens > 0
 								// Error finalization skips settle, so roll up recorded failed-attempt and agent
 								// spend under the same run lock; preserve usage already written by setUsage.
+								const died = outcome.status === "failed" || outcome.status === "interrupted"
 								const errorUsage =
-									outcome.status !== "failed" || existing.costUsd !== null
+									!died || existing.costUsd !== null
 										? undefined
 										: yield* rollupRunUsage(db, orgId, runId)
+								const ending =
+									outcome.status === "interrupted"
+										? yield* interruptedOutcome(db, orgId, runId, outcome.error)
+										: {
+												status: outcome.status,
+												incompleteReason:
+													outcome.status === "incomplete" ? outcome.reason : null,
+												error: outcome.status === "failed" ? outcome.error : null,
+											}
 								yield* db.run(
 									PG.update(SecurityAuditRuns)
 										.set({
-											status: outcome.status,
+											...ending,
 											finishedAt: now,
-											incompleteReason:
-												outcome.status === "incomplete" ? outcome.reason : null,
-											error: outcome.status === "failed" ? outcome.error : null,
 											...(errorUsage === undefined || !errorUsage.hasRecords
 												? undefined
 												: usageAlreadySet

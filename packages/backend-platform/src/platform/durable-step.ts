@@ -48,7 +48,7 @@ export const durableStep = <A, E, R>(
 const INSTANCE_LOST =
 	/this Durable Object instance is no longer active|Durable Object reset because|Network connection lost/
 
-const isInstanceLost = (defect: unknown): boolean =>
+export const isInstanceLost = (defect: unknown): boolean =>
 	Predicate.hasProperty(defect, "message") &&
 	Predicate.isString(defect.message) &&
 	INSTANCE_LOST.test(defect.message)
