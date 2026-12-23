@@ -8,6 +8,7 @@ import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Swatch } from "@maple/views/kit/Swatch"
 import { Typography } from "@maple/views/kit/Typography"
+import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Number as Num, Option } from "effect"
 import { formatElapsed, formatUsd } from "../kit/format"
 import { roleName, unitName } from "../kit/outcome"
@@ -82,7 +83,7 @@ const Agents = (
 							: [
 									h.li
 										.key("rest")
-										.class("text-xs text-muted-foreground")
+										.class(typographyClass({ size: "xs", tone: "muted" }))
 										.children(`and ${hidden} more`),
 								]),
 					),
