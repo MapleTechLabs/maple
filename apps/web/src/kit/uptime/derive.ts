@@ -2,7 +2,7 @@ import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
 import { formatSpan } from "../alert-time"
 import { currentRegion } from "../../platform/region"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { isSameUtcDay, UPTIME_CERTIFICATE_WARNING_DAYS } from "@maple/domain/uptime"
 import { type StatusPageDayBar, uptimePercent } from "@maple/domain/status-page"
@@ -31,6 +31,17 @@ export const STATUS_TONE = {
 	pending: "neutral",
 	paused: "neutral",
 } as const satisfies Record<DisplayStatus, Tone>
+
+const STATUS_RANK = { down: 0, degraded: 1, up: 2, pending: 2, paused: 3 } as const satisfies Record<
+	DisplayStatus,
+	number
+>
+
+/** Down first, then degraded, paused last; the list's own order inside each. */
+export const byStatus = Order.mapInput(
+	Order.Number,
+	(monitor: UptimeMonitor) => STATUS_RANK[displayStatus(monitor)],
+)
 
 /** A cadence in seconds as `30s`, `5m`, `24h`. */
 export const formatEvery = (seconds: number): string => formatSpan(Num.multiply(seconds, 1000))

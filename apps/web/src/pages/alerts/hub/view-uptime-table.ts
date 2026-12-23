@@ -17,6 +17,7 @@ import {
 	targetLine,
 	type UptimeMonitor,
 	uptimeShare,
+	byStatus,
 } from "../../../kit/uptime/derive"
 import { UptimeStatusSquare } from "../../../kit/AlertMarks"
 import { RecentChecksStrip, UptimeStatusChip } from "../../../kit/UptimeParts"
@@ -218,7 +219,7 @@ export const loaded = (
 			description: `No monitor checks a service in the ${pinnedNamespace ?? ""} namespace. Clear the namespace pin to see every monitor.`,
 		})
 	const rows = Arr.filter(
-		monitors,
+		Arr.sort(monitors, byStatus),
 		(monitor) =>
 			matchesStatus(monitor, model.model.uptimeStatus) &&
 			(model.model.uptimeKind === "all" || monitor.kind === model.model.uptimeKind) &&
