@@ -1,4 +1,5 @@
 import type { Html } from "effect/ui/html"
+import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -254,6 +255,21 @@ const sceneOf = (h: H, state: MapState) => {
 	}
 }
 
+/** The API sends its busiest edges only: say when there may be quieter ones, as `service_map` does. */
+const edgeLimitNotice = (h: H, queries: ServiceMapQueries) =>
+	Option.exists(heldOf(queries.bundle), (bundle) => bundle.value.edges.length >= SERVICE_EDGE_ROW_LIMIT)
+		? Alert(h, {
+				variant: "info",
+				size: "sm",
+				role: "status",
+				className: "mx-4 my-1 w-auto",
+			}).children(
+				AlertDescription(h).children(
+					`Only the ${SERVICE_EDGE_ROW_LIMIT} busiest connections are shown. Open a service to see the quieter ones it calls.`,
+				),
+			)
+		: null
+
 /** The API dropped the database edges past their budget: say so rather than draw a map with no databases. */
 const dbEdgesTimedOutNotice = (h: H, queries: ServiceMapQueries) =>
 	Option.match(heldOf(queries.bundle), {
@@ -333,6 +349,7 @@ export const ServiceMapView = (
 					.class("contents")
 					.children(
 						dbEdgesTimedOutNotice(h, queries),
+						edgeLimitNotice(h, queries),
 						WiringFailure(h, queries),
 						ScrollRegion(h).children(mapArea(h, model, props, queries, wiring)),
 					),

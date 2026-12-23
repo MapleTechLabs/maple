@@ -1,7 +1,8 @@
 // `/service-map`, as the Foldkit `service-map` scene tests drove it: its reads, the environment
 // default, Reload, the map's focus and the URL, the view switch.
 import { Command } from "effect/ui"
-import { Story } from "effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
@@ -18,11 +19,23 @@ import { FIXTURE_STORED, serviceMapFixtureProps } from "./fixtures"
 import { ServiceMapMessage as Msg } from "./messages"
 import { ServiceMapPageNoDeps } from "./ServiceMapPage"
 import { ALL_ENVIRONMENTS } from "./derive"
-import { DB_NODE, MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW } from "./states"
+import { DB_NODE, MAP_AT_LIMIT_BUNDLE, MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW } from "./states"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const WINDOWS = { window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW }
+
+/** The reads around the map's own, which most tests leave out. */
+const READS = [
+	"cloudflare",
+	"planetscaleStats",
+	"planetscaleInventory",
+	"hyperdrives",
+	"stored",
+	"presence",
+	"chartRuntime",
+	"themeColors",
+] as const
 
 /** `/service-map` with its windows resolved; every other read is left to the test. */
 const entered = ({ canReadDeployments = false } = {}) =>
@@ -33,23 +46,9 @@ const entered = ({ canReadDeployments = false } = {}) =>
 			context: { ...props.context, canReadDeployments },
 		})
 		s.loaded("windows", WINDOWS)
-		Arr.forEach(
-			[
-				"facets",
-				"bundle",
-				"cloudflare",
-				"planetscaleStats",
-				"planetscaleInventory",
-				"hyperdrives",
-				"stored",
-				"presence",
-				"chartRuntime",
-				"themeColors",
-			] as const,
-			(name) => {
-				s.keepPending(name)
-			},
-		)
+		Arr.forEach(["facets", "bundle", ...READS] as const, (name) => {
+			s.keepPending(name)
+		})
 		return s
 	})
 
@@ -124,6 +123,31 @@ it.each(["topology", "bundle", "empty topology"] as const)(
 			}),
 		),
 )
+
+it("says when the map holds as many connections as the API sends", async () => {
+	const notice = Locator.text(
+		"Only the 200 busiest connections are shown. Open a service to see the quieter ones it calls.",
+	)
+	const drawn = (bundle: typeof MAP_RUNTIMES_BUNDLE) =>
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(ServiceMapPageNoDeps, serviceMapFixtureProps("org_acme", {}))
+			s.loaded("windows", WINDOWS)
+				.loaded("facets", ["production"])
+				.loaded("bundle", new MapBundleBox(bundle, { ...MAP_WINDOW, deploymentEnv: "production" }))
+			Arr.forEach(READS, (name) => s.keepPending(name))
+			return s
+		})
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const full = yield* drawn(MAP_AT_LIMIT_BUNDLE)
+				full.expect(notice).toExist()
+				const small = yield* drawn(MAP_RUNTIMES_BUNDLE)
+				small.expect(notice).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
 
 it("service map reads", async () => {
 	// a no-production org widens the bundle to every environment; a confirmed production keeps it
