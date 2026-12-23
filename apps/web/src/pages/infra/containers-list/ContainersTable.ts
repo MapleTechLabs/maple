@@ -19,6 +19,7 @@ import {
 } from "../../../kit/DataTable"
 import { AvgPeakColumn, FLEET_LANES, LaneSkeletons, RowMetaSkeleton } from "../../../kit/InfraCells"
 import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { ContainerRow } from "../../../queries/infra"
 import type { ContainerSortKey } from "./derive"
@@ -80,6 +81,8 @@ export type ContainersTableInputs<M> = Readonly<{
 	referenceTime: string
 	nowMs: number
 	timeZone: string
+	/** The window on screen, carried to the container. */
+	timeSearch: TimeSearch
 	onSort: (key: ContainerSortKey) => M
 	onClearFilters: M
 }>
@@ -108,7 +111,10 @@ const ContainerLink = <M>(h: Html.H<M>, container: ContainerRow, inputs: Contain
 		hrefOf(
 			AppRoute.InfraContainer({
 				containerName: container.containerName,
-				search: container.hostName ? { host: container.hostName } : {},
+				search: {
+					...inputs.timeSearch,
+					...(container.hostName ? { host: container.hostName } : undefined),
+				},
 			}),
 		),
 	)

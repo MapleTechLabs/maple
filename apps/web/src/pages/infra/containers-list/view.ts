@@ -14,7 +14,8 @@ import { OffsetPager, pageRangeLabel } from "../../../kit/InfraCells"
 import { FleetBand, FleetBandLoading, SearchToolbar, SetupEmpty } from "../../../kit/InfraListParts"
 import type { ContainerCounts, ContainersPage, ReadInstallIngestKey } from "../../../queries/infra"
 import { failureOf, valueOf } from "../kit/results"
-import { type ContainersListMessage, ContainersListMessage as Msg, type H } from "./def"
+import { effectiveTimeSearch } from "../kit/DetailPivots"
+import { type ContainersListMessage, ContainersListMessage as Msg, DEFAULT_PRESET, type H } from "./def"
 import { type ContainerScope, hasFilters, PAGE_SIZE, type Search, sortOf } from "./derive"
 import { ContainersTable, ContainersTableLoading } from "./ContainersTable"
 
@@ -142,6 +143,7 @@ const TableArea = (h: H, state: BodyState, page: ContainersPage, isWaiting: bool
 						referenceTime: state.referenceTime,
 						nowMs: state.nowMs,
 						timeZone: state.timeZone,
+						timeSearch: effectiveTimeSearch(state.search, DEFAULT_PRESET),
 						onSort: (key) => Msg.ClickedSort({ key }),
 						onClearFilters: Msg.ClickedClearFilters(),
 					}),

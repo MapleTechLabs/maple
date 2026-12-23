@@ -19,6 +19,7 @@ import {
 	SkeletonRows,
 } from "../../../kit/DataTable"
 import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import {
 	FigureLaneSkeletons,
 	K8S_LANES,
@@ -90,6 +91,8 @@ export type NodesTableInputs<M> = Readonly<{
 	referenceTime: string
 	nowMs: number
 	timeZone: string
+	/** The window on screen, carried to the row's page. */
+	timeSearch: TimeSearch
 	onSort: OnSort<M>
 	onClearFilters: M
 }>
@@ -117,7 +120,10 @@ const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =
 	DataTableRowLink(
 		h,
 		hrefOf(
-			AppRoute.InfraKubernetesNode({ nodeName: node.nodeName, search: { cluster: node.clusterName } }),
+			AppRoute.InfraKubernetesNode({
+				nodeName: node.nodeName,
+				search: { ...inputs.timeSearch, cluster: node.clusterName },
+			}),
 		),
 	)
 		.key(`${node.clusterName}/${node.nodeName}`)

@@ -94,7 +94,7 @@ describe("nodes list", () => {
 			),
 		).resolves.toBeUndefined()
 
-		// renders distinct cluster-scoped links for same-named nodes across clusters
+		// same-named nodes across clusters link apart, each keeping the window
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -106,21 +106,21 @@ describe("nodes list", () => {
 					])
 					s.expect(HtmlLocator.role("link", { name: /worker-1.*cluster prod/ })).toHaveAttribute(
 						"href",
-						"/infra/kubernetes/nodes/worker-1?cluster=prod",
+						"/infra/kubernetes/nodes/worker-1?cluster=prod&timePreset=12h",
 					)
 					s.expect(HtmlLocator.role("link", { name: /worker-1.*cluster staging/ })).toHaveAttribute(
 						"href",
-						"/infra/kubernetes/nodes/worker-1?cluster=staging",
+						"/infra/kubernetes/nodes/worker-1?cluster=staging&timePreset=12h",
 					)
 					s.expect(
 						Locator.and(
 							Locator.tag("a"),
-							Locator.attr("href", "/infra/kubernetes/nodes/worker-1?cluster="),
+							Locator.attr("href", "/infra/kubernetes/nodes/worker-1?cluster=&timePreset=12h"),
 						),
 					).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: /solo-1/ })).toHaveAttribute(
 						"href",
-						"/infra/kubernetes/nodes/solo-1?cluster=",
+						"/infra/kubernetes/nodes/solo-1?cluster=&timePreset=12h",
 					)
 				}),
 			),
