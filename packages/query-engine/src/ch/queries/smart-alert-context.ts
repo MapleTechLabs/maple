@@ -28,8 +28,11 @@ export interface SmartAlertTarget {
 }
 
 export interface SmartAlertContextOpts {
-	/** `database` measures the service's database calls, `requests` the requests it served. */
-	readonly subject: "database" | "requests"
+	/**
+	 * `database` measures the service's database calls, `requests` the requests it served, and
+	 * `operations` every span, for a target that is a step inside a request.
+	 */
+	readonly subject: "database" | "requests" | "operations"
 	/** `http` counts 5xx answers as failures, `span` counts spans with an Error status. */
 	readonly failures: "http" | "span"
 	readonly environment: TraceEnvironmentSource
@@ -90,9 +93,11 @@ const isHttpEntry = ($: Span) => $.SpanKind.eq("Server").and($.ParentSpanId.eq("
 const population = ($: Span, opts: SmartAlertContextOpts) =>
 	opts.subject === "database"
 		? isDatabaseCall($)
-		: opts.failures === "http" || opts.target?.kind === "route"
-			? isHttpEntry($)
-			: isRequest($)
+		: opts.subject === "operations"
+			? $.SpanName.neq("")
+			: opts.failures === "http" || opts.target?.kind === "route"
+				? isHttpEntry($)
+				: isRequest($)
 
 /** The spans the detector's number was measured over. */
 const measured = ($: Span, opts: SmartAlertContextOpts) => {
@@ -116,24 +121,38 @@ export function smartAlertSeriesQuery(opts: SmartAlertContextOpts) {
 		.select(($) => {
 			const signal = measured($, opts)
 			const request = isRequest($)
+			const failed = isFailure($, opts.failures)
+			// Beside a failing step, a request that answers 5xx failed too, whatever its span says.
+			const requestFailed = opts.subject === "operations" ? failed.or(isFailure($, "http")) : failed
 			return {
 				minute: CH.toStartOfMinute(finishedAt($)),
 				calls: CH.countIf(signal),
-				failures: CH.countIf(signal.and(isFailure($, opts.failures))),
+				failures: CH.countIf(signal.and(failed)),
 				p90Ms: p90Ms($, signal),
 				requests: CH.countIf(request),
-				requestFailures: CH.countIf(request.and(isFailure($, opts.failures))),
+				requestFailures: CH.countIf(request.and(requestFailed)),
 				requestP90Ms: p90Ms($, request),
 			}
 		})
 		.where(($) => [
 			...scoped($, opts.environment),
-			opts.subject === "database" ? isDatabaseCall($).or(isRequest($)) : isRequest($),
+			opts.subject === "requests" ? isRequest($) : measured($, opts).or(isRequest($)),
 		])
 		.groupBy("minute")
 		.orderBy(["minute", "asc"])
 		.limit(120)
 		.format("JSON")
+}
+
+/**
+ * A step by its raw name, or its route: without a route the display name holds the path, and with
+ * it a customer's values. The target keeps the name the detector measured.
+ */
+const operationName = ($: Span, target: SmartAlertTarget | undefined) => {
+	const shown = sql(
+		T.string,
+	)`if(${$.SpanAttributes.get("http.route")} != '', ${displaySpanName($)}, ${$.SpanName})`
+	return target === undefined ? shown : sql(T.string)`if(${isTarget(target)}, ${$.SpanName}, ${shown})`
 }
 
 export const smartAlertContributorsRowSchema = Schema.Struct({
@@ -157,7 +176,8 @@ export interface SmartAlertContributorsOpts extends SmartAlertContextOpts {
 /**
  * The operations or database queries behind the number, over `[alertFrom, endTime)`, each with its
  * own p90 before that. Ranked by how many calls passed `slowMs` rather than by p90: one stray slow
- * call has the highest p90 and explains nothing. The blamed target always comes first.
+ * call has the highest p90 and explains nothing. The blamed target always comes first, and stays
+ * apart from other spans that are shown under its name.
  */
 export function smartAlertContributorsQuery(opts: SmartAlertContributorsOpts) {
 	const current = ($: Span) => finishedAt($).gte(utcSecondsParam("alertFrom"))
@@ -171,11 +191,10 @@ export function smartAlertContributorsQuery(opts: SmartAlertContributorsOpts) {
 				name:
 					opts.subject === "database"
 						? CH.rawExpr(DB_QUERY_PUBLIC_LABEL_SQL, T.string)
-						: displaySpanName($),
-				blamed:
-					opts.target === undefined
-						? CH.lit(0)
-						: sql(T.uint8)`countIf(${isTarget(opts.target)}) > 0`,
+						: opts.subject === "operations"
+							? operationName($, opts.target)
+							: displaySpanName($),
+				blamed: opts.target === undefined ? CH.lit(0) : sql(T.uint8)`${isTarget(opts.target)}`,
 				calls: CH.countIf(current($)),
 				failures: failures($),
 				slowCalls: slowCalls($),
@@ -185,7 +204,7 @@ export function smartAlertContributorsQuery(opts: SmartAlertContributorsOpts) {
 			}
 		})
 		.where(($) => [...scoped($, opts.environment), population($, opts)])
-		.groupBy("name")
+		.groupBy("name", "blamed")
 		.having(($) => [(opts.rankBy === "slow" ? slowCalls($) : failures($)).gt(0)])
 		.orderBy(
 			["blamed", "desc"],

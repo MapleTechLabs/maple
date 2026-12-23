@@ -29,7 +29,7 @@ const map = (entries: Readonly<Record<string, string>>) =>
 interface Seed {
 	readonly startMs: number
 	readonly durationMs: number
-	readonly kind: "Server" | "Client"
+	readonly kind: "Server" | "Client" | "Internal"
 	readonly name: string
 	readonly attributes: Readonly<Record<string, string>>
 	readonly status?: "Error"
@@ -65,6 +65,14 @@ describeWithChdb("smart alert context", () => {
 		name: "http.server GET",
 		attributes: { "http.route": route, "http.response.status_code": status },
 	})
+	const step = (name: string, startMs: number, failed: boolean): Seed => ({
+		startMs,
+		durationMs: 5,
+		kind: "Internal",
+		name,
+		attributes: {},
+		...(failed ? { status: "Error" as const } : undefined),
+	})
 	const minutes = Arr.makeBy(30, (index) => windowStart + index * MINUTE)
 	const seeds: ReadonlyArray<Seed> = [
 		...Arr.flatMap(minutes, (start) => {
@@ -74,6 +82,24 @@ describeWithChdb("smart alert context", () => {
 				...Arr.makeBy(4, (i) => query("rules", "SELECT", 20, start + i * 1000)),
 				...Arr.makeBy(5, (i) => request("/chat", slow ? 1200 : 80, start + i * 1000)),
 				request("/health", 1, start, slow ? "503" : "200"),
+				// One operation that is shown under a name for each path.
+				...Arr.makeBy(2, (i) => ({
+					...step("GET", start + i * 1000, slow && i === 0),
+					kind: "Client" as const,
+					attributes: {
+						"http.request.method": "GET",
+						"url.path": i === 0 ? "/users/ada" : "/users/bob",
+					},
+				})),
+				// The same for requests that name no route.
+				...Arr.makeBy(2, (i) => ({
+					...step("PUT", start + i * 1000, slow),
+					parent: "",
+					attributes: { "url.path": i === 0 ? "/users/ada" : "/users/bob" },
+				})),
+				// A step whose name is also how the requests to that route are shown.
+				step("GET /health", start, slow),
+				...Arr.makeBy(3, (i) => step("vault.fetchKey", start + i * 1000, slow && i < 2)),
 				// Called by another traced service: a request, but not one the detector counts by route.
 				{ ...request("/internal", 1, start, "503"), parent: "caller" },
 			]
@@ -130,11 +156,11 @@ describeWithChdb("smart alert context", () => {
 		for (const environment of ["column", "attribute"] as const) {
 			const series = seriesOf({ subject: "database", failures: "span", environment })
 			expect(series).toHaveLength(30)
-			expect(series[0]).toMatchObject({ calls: 12, p90Ms: 40, requests: 7, requestP90Ms: 80 })
+			expect(series[0]).toMatchObject({ calls: 12, p90Ms: 40, requests: 9, requestP90Ms: 80 })
 			const last = series.at(-1)
 			expect(last?.minute.epochMilliseconds).toBe(alert)
 			// 8 + 4 + COPY + the two unnamed ones + the call that only ended here; staging is not counted.
-			expect(last).toMatchObject({ calls: 16, requests: 7, requestP90Ms: 1200 })
+			expect(last).toMatchObject({ calls: 16, requests: 9, requestP90Ms: 1200 })
 			expect(last?.p90Ms).toBeGreaterThan(900)
 		}
 	})
@@ -196,6 +222,52 @@ describeWithChdb("smart alert context", () => {
 		expect(contributors).toHaveLength(1)
 		expect(contributors[0]).toMatchObject({ name: "GET /health", blamed: 1, calls: 1, failures: 1 })
 		const series = seriesOf(opts)
-		expect(series.at(-1)).toMatchObject({ calls: 1, failures: 1, requests: 7, requestFailures: 2 })
+		expect(series.at(-1)).toMatchObject({ calls: 1, failures: 1, requests: 9, requestFailures: 2 })
+	})
+
+	const failingStep = (name: string) => {
+		const hash =
+			decodeJsonEachRow(Schema.Struct({ hash: Schema.String }))(
+				db.query(`SELECT toString(cityHash64('${name}')) AS hash`),
+			)[0]?.hash ?? ""
+		return {
+			subject: "operations",
+			failures: "span",
+			environment: "column",
+			target: { kind: "operation", hash },
+		} as const
+	}
+
+	test("a failing step inside a request is found by its hash", () => {
+		const opts = failingStep("vault.fetchKey")
+		const contributors = contributorsOf({ ...opts, rankBy: "failing" })
+		expect(contributors[0]).toMatchObject({ name: "vault.fetchKey", blamed: 1, calls: 3, failures: 2 })
+		// A request that answered 5xx counts as failed, though its span is not marked as an error.
+		expect(seriesOf(opts).at(-1)).toMatchObject({
+			calls: 3,
+			failures: 2,
+			requests: 9,
+			requestFailures: 4,
+		})
+	})
+
+	test("a failing step keeps the one name the detector measured", () => {
+		const contributors = contributorsOf({ ...failingStep("GET"), rankBy: "failing" })
+		expect(
+			JSON.stringify(contributorsOf({ ...failingStep("vault.fetchKey"), rankBy: "failing", limit: 9 })),
+		).not.toContain("ada")
+		expect(contributors[0]).toMatchObject({ name: "GET", blamed: 1, calls: 2, failures: 1 })
+		expect(contributorsOf({ ...failingStep("PUT"), rankBy: "failing" })[0]).toMatchObject({
+			name: "PUT",
+			blamed: 1,
+			calls: 2,
+			failures: 2,
+		})
+		expect(contributorsOf({ ...failingStep("GET /health"), rankBy: "failing" })[0]).toMatchObject({
+			name: "GET /health",
+			blamed: 1,
+			calls: 1,
+			failures: 1,
+		})
 	})
 })

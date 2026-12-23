@@ -148,7 +148,7 @@ export const evidenceSentence = (evidence: SmartAlertsEvidence): string => {
 	const baseline =
 		evidence.baseline === undefined
 			? ""
-			: evidence.baseline > 0
+			: evidence.baseline > 0 && evidence.value > 0
 				? `, ${Num.round(Num.divideUnsafe(evidence.value, evidence.baseline), 1)}x its ${metricOf(evidence, evidence.baseline)} baseline`
 				: `, against a ${metricOf(evidence, evidence.baseline)} baseline`
 	return `${Str.capitalize(evidence.metric)} was ${metricOf(evidence, evidence.value)}${target}${window}${samples}${baseline}.`
