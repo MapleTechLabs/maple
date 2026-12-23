@@ -309,7 +309,18 @@ export const CyclePanel = (h: H, ctx: BillingCtx, inputs: CyclePanelInputs) => {
 				Typography(h, { size: "sm", weight: "medium" }).children(
 					spend.planName === null ? "No plan" : sentenceCasePlanName(spend.planName),
 				),
-				trial.planStatus !== null &&
+				spend.endsAtMs !== null &&
+					Badge(h, { size: "sm", variant: "warn" }).children(
+						`Ends ${formatDateInTimezone(
+							DateTime.toDateUtc(DateTime.makeUnsafe(spend.endsAtMs)),
+							{
+								timeZone,
+								withYear: false,
+							},
+						)}`,
+					),
+				spend.endsAtMs === null &&
+					trial.planStatus !== null &&
 					Badge(h, { size: "sm", variant: isTrialing ? "warn" : "ok" }).children(
 						isTrialing ? `Trial, ${trial.daysRemaining}d left` : "Active",
 					),
