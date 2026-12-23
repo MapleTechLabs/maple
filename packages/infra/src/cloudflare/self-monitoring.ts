@@ -3,6 +3,7 @@
  * - Alert rule for prod revision skew, generated directly from `PRD_LOCKSTEP_REVISION_SERVICES`
  *   so adding/removing a lockstep Worker never silently drifts from the alert SQL.
  * - Alert rule for dropped audit entries (`maple.audit.dropped`, docs/infra.md).
+ * - Alert rule for rows the warehouse quarantined, read off the pollers' `warehouse_quarantine` tick.
  * - Uptime monitors for the instance's public endpoints (API `/health`, web, ingest, status).
  *
  * Inert outside `prd` or when `MAPLE_OPS_API_KEY` is unset, so dev/preview and existing deploys
@@ -84,6 +85,34 @@ export const buildSmartAlertsDelaySql = (): string =>
 		"\n",
 	)
 
+/** A stray malformed row is not worth a message; a sender with a bad metric passes this in minutes. */
+const QUARANTINED_ROWS_PER_HOUR = 100
+
+/** What the rule reads when the check itself has gone silent; no real count looks like it. */
+const QUARANTINE_CHECK_SILENT = 999_999
+
+/**
+ * ClickHouse SQL for the rows `region`'s warehouse quarantined over an hour, as the pollers'
+ * `warehouse_quarantine` tick last counted them. The tick logs its zeros too, so no count at all means
+ * the check is broken, and reads as a breach.
+ */
+export const buildQuarantinedRowsSql = (region: MapleRegion): string =>
+	Arr.join(
+		[
+			`SELECT if(count() = 0, ${QUARANTINE_CHECK_SILENT}, max(toUInt64OrZero(LogAttributes['maple.pollers.quarantinedRows']))) AS value`,
+			"FROM logs",
+			"WHERE $__orgFilter",
+			"  AND $__timeFilter(TimestampTime)",
+			"  AND ServiceName = 'pollers'",
+			`  AND ${DEPLOYMENT_ENV_SQL} = 'production'`,
+			`  AND ResourceAttributes['maple.region'] = ${sqlQuote(region)}`,
+			"  AND LogAttributes['maple.pollers.tick'] = 'warehouse_quarantine'",
+			// A failed tick logs the same tick name without a count; it is not a report.
+			"  AND LogAttributes['maple.pollers.quarantinedRows'] != ''",
+		],
+		"\n",
+	)
+
 const parseDestinationIds = (raw: string | undefined): Array<string> =>
 	raw === undefined ? [] : Arr.filter(Arr.map(Str.split(raw, ","), Str.trim), Str.isNonEmpty)
 
@@ -133,6 +162,21 @@ export const declareSelfMonitoring = (input: {
 				destination_ids: destinationIds,
 				tags: ["self-ops", "audit", `region:${input.region}`],
 				notes: "Managed by alchemy.run.ts. Fires on any non-zero maple.audit.dropped span attribute (docs/infra.md).",
+			}).pipe(adopt(true))
+
+			yield* Maple.AlertRule("self-alert-warehouse-quarantine", {
+				name: `Warehouse is quarantining rows${suffix}`,
+				severity: "warning",
+				signal_type: "raw_query",
+				raw_query_sql: buildQuarantinedRowsSql(input.region),
+				raw_query_reducer: "max",
+				comparator: "gt",
+				threshold: QUARANTINED_ROWS_PER_HOUR,
+				// Four ticks: a late or failed one neither resolves the incident nor reads as silence.
+				window_minutes: 60,
+				destination_ids: destinationIds,
+				tags: ["self-ops", "warehouse", `region:${input.region}`],
+				notes: "Managed by alchemy.run.ts. Tinybird accepted the insert but refused the rows. The pollers log names the datasources (maple.pollers.quarantinedDatasources); the reason and the org are in <datasource>_quarantine (c__error, OrgId). A value of 999999 means the check has not reported for an hour: look for 'Poller tick failed' in the pollers logs.",
 			}).pipe(adopt(true))
 
 			// The worker runs in the US alone.

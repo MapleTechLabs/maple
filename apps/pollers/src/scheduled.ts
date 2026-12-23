@@ -46,6 +46,7 @@ import { GcpSecurityFindingsService } from "@maple/backend-security/cloud-securi
 import { FleetAuditService } from "@maple/backend-security/device-security/FleetAuditService"
 import { FleetFindingsService } from "@maple/backend-security/device-security/FleetFindingsService"
 import { SecretResealService } from "./services/secrets/SecretResealService"
+import { WarehouseQuarantineService } from "./services/warehouse/WarehouseQuarantineService"
 import { SupabaseConnectionService } from "@maple/backend-integrations/SupabaseConnectionService"
 import { SupabaseInsightsService } from "@maple/backend-integrations/SupabaseInsightsService"
 import { SupabaseLogsService } from "@maple/backend-integrations/SupabaseLogsService"
@@ -123,6 +124,8 @@ const laneLayerFactories = (
 				Layer.provide(base),
 				Layer.provideMerge(dbConnection),
 			),
+		warehouse_quarantine: () =>
+			WarehouseQuarantineService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
 		first_data: () =>
 			Layer.mergeAll(FirstDataSweepService.layer, SecurityFindingOverdueService.layer).pipe(
 				Layer.provide(
@@ -244,6 +247,17 @@ const sessionChecksTick = makeTick(
 			: undefined,
 )
 
+// Logged every pass, zeros included: the self-monitoring rule reads `quarantinedRows` off this log and
+// takes silence as a broken check (packages/infra self-monitoring.ts).
+const warehouseQuarantineTick = makeTick(
+	WarehouseQuarantineService.use((quarantine) => quarantine.runTick()),
+	"warehouse_quarantine",
+	(result) => ({
+		quarantinedRows: result.quarantinedRows,
+		quarantinedDatasources: Arr.join(result.datasources, ", "),
+	}),
+)
+
 const clusterReconcileNoopTick = Effect.void
 
 /** Every periodic cron tick the pollers Worker still runs, by name. */
@@ -253,6 +267,7 @@ const scheduledTicks = {
 	secretReseal: secretResealTick,
 	securityOverdue: securityOverdueTick,
 	sessionChecks: sessionChecksTick,
+	warehouseQuarantine: warehouseQuarantineTick,
 	clusterReconcile: clusterReconcileNoopTick,
 }
 
@@ -274,6 +289,7 @@ const LANE_TICKS = {
 	digest: ["digest"],
 	secret_reseal: ["secretReseal"],
 	session_checks: ["sessionChecks"],
+	warehouse_quarantine: ["warehouseQuarantine"],
 	first_data: ["firstData", "securityOverdue"],
 	cluster_reconcile: ["clusterReconcile"],
 } as const satisfies Record<PollerTickLane, ReadonlyArray<PollerTickName>>
@@ -571,6 +587,8 @@ const runLane = (
 			return runWith(lane, layers.secret_reseal(), scheduledTicks)
 		case "session_checks":
 			return runWith(lane, layers.session_checks(), scheduledTicks)
+		case "warehouse_quarantine":
+			return runWith(lane, layers.warehouse_quarantine(), scheduledTicks)
 		case "first_data":
 			return runWith(lane, layers.first_data(), scheduledTicks)
 		case "cluster_reconcile":

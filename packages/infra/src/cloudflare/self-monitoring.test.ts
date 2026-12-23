@@ -4,6 +4,7 @@ import { PRD_LOCKSTEP_REVISION_SERVICES } from "../env.ts"
 import {
 	buildAuditDroppedSql,
 	buildProdRevisionSkewSql,
+	buildQuarantinedRowsSql,
 	buildSmartAlertsDelaySql,
 } from "./self-monitoring.ts"
 
@@ -29,5 +30,15 @@ describe("self-monitoring alert SQL builders", () => {
 		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
 		expect(sql).toContain("ResourceAttributes['maple.region'] = 'eu'")
 		expect(sql).toContain("maple.audit.dropped")
+	})
+
+	it("generates valid alert-mode quarantined rows SQL that is scoped by region and reads silence as a breach", () => {
+		const sql = buildQuarantinedRowsSql("eu")
+		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
+		expect(sql).toContain("ResourceAttributes['maple.region'] = 'eu'")
+		expect(sql).toContain("maple.pollers.quarantinedRows")
+		expect(sql).toContain("if(count() = 0, 999999")
+		// a failed tick's log has no count, so it must not pass for a report
+		expect(sql).toContain("LogAttributes['maple.pollers.quarantinedRows'] != ''")
 	})
 })

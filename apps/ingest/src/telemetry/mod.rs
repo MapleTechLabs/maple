@@ -125,6 +125,7 @@ fn record_encode_stats(
     span.record("maple.ingest.row_count", stats.rows);
     span.record("maple.ingest.frame_count", frames.len());
     span.record("maple.ingest.sampled_dropped", stats.dropped);
+    span.record("maple.ingest.non_finite_dropped", stats.non_finite);
     span.record(
         "maple.ingest.payload_bytes",
         frames
@@ -538,13 +539,17 @@ pub struct RowBatchesError {
 #[derive(Clone, Debug, Default)]
 pub struct AcceptStats {
     pub rows: usize,
+    /// Spans sampled out.
     pub dropped: usize,
+    /// Metric points left out because their value or sum is NaN or infinite.
+    pub non_finite: usize,
 }
 
 impl AcceptStats {
     fn add(&mut self, other: &Self) {
         self.rows += other.rows;
         self.dropped += other.dropped;
+        self.non_finite += other.non_finite;
     }
 }
 
@@ -1461,7 +1466,7 @@ impl TelemetryPipeline {
     ) -> Result<AcceptStats, PipelineError> {
         let stats = AcceptStats {
             rows: rows.len(),
-            dropped: 0,
+            ..AcceptStats::default()
         };
         let stamp = FrameStamp {
             signal,
@@ -1508,7 +1513,7 @@ impl TelemetryPipeline {
         let frame_rows: Vec<usize> = frames.iter().map(|frame| frame.row_count).collect();
         let stats = AcceptStats {
             rows: frame_rows.iter().sum(),
-            dropped: 0,
+            ..AcceptStats::default()
         };
         // Reserved whole first, like a planned request: a full queue, lane or org cap
         // refuses the export before any frame is written, so a retry stores nothing twice.

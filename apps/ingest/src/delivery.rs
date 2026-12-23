@@ -853,8 +853,12 @@ async fn accept_native_decoded_payload(
     if stats.dropped > 0 {
         metrics::native_sampled_dropped(signal.path(), stats.dropped as u64);
     }
+    if stats.non_finite > 0 {
+        metrics::non_finite_points_dropped(org_id, stats.non_finite as u64);
+    }
     Span::current().record("maple.ingest.native_rows", stats.rows as u64);
     Span::current().record("maple.ingest.sampled_dropped", stats.dropped as u64);
+    Span::current().record("maple.ingest.non_finite_dropped", stats.non_finite as u64);
     Ok(())
 }
 

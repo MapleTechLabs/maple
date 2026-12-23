@@ -26,8 +26,9 @@ export const MAX_CONCURRENT_HOPS = 6
 export const POLLERS_SCHEDULE = {
 	// `digest` runs weekly ops + web analytics email digests.
 	// `session_checks` writes finished agent sessions' checks as evaluation scores (`llmEvals` orgs).
+	// `warehouse_quarantine` counts the rows Tinybird refused in the last hour.
 	"*/15 * * * *": {
-		lanes: ["digest", "session_checks"],
+		lanes: ["digest", "session_checks", "warehouse_quarantine"],
 		deadline: "10 minutes",
 	},
 	// `secret_reseal` moves stored credentials onto the current key (docs/secret-encryption.md).

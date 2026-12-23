@@ -58,8 +58,7 @@ fn within_estimate(
         rows.row_bytes()
     );
     // Sampled spans are planned out; a metric point with no JSON number is planned, then dropped.
-    let planned = [stats.rows, stats.rows + stats.dropped];
-    assert!(planned.contains(&(rows.rows as usize)), "the estimate counts the rows");
+    assert_eq!(rows.rows as usize, stats.rows + stats.non_finite, "the estimate counts the rows");
     Ok((frames, stats))
 }
 
@@ -4170,12 +4169,12 @@ fn a_number_json_cannot_carry_is_dropped_not_stored_as_zero() {
     assert_eq!(gauges.len(), 1);
     assert_eq!(gauges[0]["value"], 0.25);
     assert_eq!(rows_of(&frames, "metrics_sum").len(), 2);
-    assert_eq!((stats.rows, stats.dropped), (3, 1));
+    assert_eq!((stats.rows, stats.dropped, stats.non_finite), (3, 0, 1));
 
     let request = summary_request(vec![summary_point(1, f64::INFINITY, &[])]);
     let (frames, stats) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
     assert_eq!(rows_of(&frames, "metrics_sum").len(), 1);
-    assert_eq!((stats.rows, stats.dropped), (1, 1));
+    assert_eq!((stats.rows, stats.dropped, stats.non_finite), (1, 0, 1));
 }
 
 #[test]
