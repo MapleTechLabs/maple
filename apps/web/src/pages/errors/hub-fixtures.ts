@@ -4,7 +4,7 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Array as Arr, Effect, Layer, Number as Num } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num, Stream } from "effect"
 import type { ErrorsSearch } from "../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
@@ -24,7 +24,8 @@ import { ReadSessionGrants } from "../../queries/session-grants"
 import { ReadSignalPresence } from "../../queries/users"
 import type { ErrorsSummary, IssuePage, ListQuery, SparkSeries, VolumeRow } from "./hub-data"
 import { HUB_NOW, HUB_WINDOW } from "./hub-fixture-wire"
-import { RefreshErrorIssues, RetryErrorsPage, RunHubWrite } from "./hub-messages"
+import { ReadAlertDestinations } from "../../queries/error-issue"
+import { EvaluateHubEscalation, RefreshErrorIssues, RetryErrorsPage, RunHubWrite } from "./hub-messages"
 import { entryModel, type HubModel, hubPageImpl, HubDef } from "./HubPage"
 
 /** A read's answer; `null` never answers (still loading). */
@@ -75,6 +76,8 @@ const fixtureData = (answers: HubAnswers) =>
 		GetErrorsVolume.toLayer(() => orNever(answers.volume)),
 		GetErrorsSpark.toLayer(() => orNever(answers.spark)),
 		RunHubWrite.toLayer(() => Effect.never),
+		EvaluateHubEscalation.toLayer(() => Effect.never),
+		ReadAlertDestinations.toLayer(() => Stream.make([{ id: "dest_oncall", name: "#oncall" }])),
 		RefreshErrorIssues.toLayer(() => Effect.void),
 		RetryErrorsPage.toLayer(() => Effect.void),
 	)

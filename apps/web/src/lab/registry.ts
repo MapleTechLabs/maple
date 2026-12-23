@@ -1218,7 +1218,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/errors",
 		title: "Errors list",
 		description:
-			"The `/errors` list (Effect UI) in the real shell, one state at a time: loaded rows with a surging critical, an open incident, a diagnosed investigation, comments and PRs; loading, failed, empty, no traces yet, filtered and search empties, load more and its failure, a selection with the bulk bar, and a row's status picker open (`?item=`, `&data=worst` for long names and huge counts).",
+			"The `/errors` list (Effect UI) in the real shell, one state at a time: loaded rows with a surging critical, an open incident, a diagnosed investigation, comments and PRs; loading, failed, empty, no traces yet, filtered and search empties, load more and its failure, a selection with the bulk bar, a row's status picker open, and a bulk severity change waiting on its confirmation (`?item=`, `&data=worst` for long names and huge counts).",
 		kind: "lab",
 		session: "none",
 	},
