@@ -17,6 +17,7 @@ import { asDateTime64, exactDateTime64, orgIdParam, utcSecondsParam } from "../t
 import { parseUtc } from "../../datetime"
 import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter, AttributeFilterLeaf } from "@maple/domain/query-engine"
+import { severitySpellings } from "@maple/domain/log-severity"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition, valueCondition } from "../../traces-shared"
 import type { AttributeIndexMode, LogBodySearchMode, LogEventNameSource } from "../../capabilities"
@@ -24,7 +25,6 @@ import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
 import {
 	inclusionCondition,
 	inclusionValues,
-	severitySpellings,
 	soleValue,
 	timeseriesBucket,
 	wholeRangeEnd,

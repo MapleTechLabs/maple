@@ -1,10 +1,11 @@
 import { Number as Num, Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { severitySpellings } from "@maple/domain/log-severity"
 import { decodeLogAttributeFilter, logAttributeQueryFilters } from "../../lib/log-attribute-filters"
 import { attributeChipText, toQueryAttributeFilter } from "../../lib/where-clause-filters"
 import { facetChipsOf } from "../../kit/filters/facet-lists"
 import { EVENT_NAME_ATTRIBUTE } from "../log-fidelity"
 import type { LogsFilterInput } from "../log-source"
-import { clauseParams } from "./advanced-filter-sync"
+import { clauseParams, parseLogsWhereClause } from "./advanced-filter-sync"
 import { severityFloorLabel, validSeverityFloor } from "./severity-floor"
 
 // What the logs explorer shows, as plain data: each app keeps it in its own URL (the dashboard's
@@ -115,21 +116,32 @@ const attributeFiltersOf = (
 		: attributes
 }
 
+/** A level the advanced filter names covers every spelling of it; one ticked in the rail is that exact text. */
+const spelledOut = (values: ReadonlyArray<string> | undefined, typed: ReadonlyArray<string>) =>
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(values), (levels) =>
+			Arr.dedupe(
+				Arr.flatMap(levels, (level) => (typed.includes(level) ? severitySpellings(level) : [level])),
+			),
+		),
+	)
+
 /**
  * The stream's filters. An app-wide namespace pin overrides the query's namespace filters (they
  * stay in the URL; unpinning restores them).
  */
 export const listFiltersOf = (query: LogsQuery, pinnedNamespace: string | null): LogsFilterInput => {
 	const isPinned = pinnedNamespace !== null
+	const typed = parseLogsWhereClause(query.whereClause).filters
 	return {
 		serviceNames: query.services,
-		severities: query.severities,
+		severities: spelledOut(query.severities, Arr.fromNullishOr(typed.severity)),
 		environments: query.deploymentEnvs,
 		deploymentEnvMatchMode: query.deploymentEnvMatchMode,
 		namespaces: isPinned ? [pinnedNamespace] : query.namespaces,
 		namespaceMatchMode: isPinned ? undefined : query.namespaceMatchMode,
 		excludedServiceNames: query.excludedServices,
-		excludedSeverities: query.excludedSeverities,
+		excludedSeverities: spelledOut(query.excludedSeverities, typed.excludedSeverities),
 		excludedEnvironments: query.excludedDeploymentEnvs,
 		excludedNamespaces: isPinned ? undefined : query.excludedNamespaces,
 		minSeverity: Option.getOrUndefined(validSeverityFloor(query.minSeverity)),
