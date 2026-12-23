@@ -151,16 +151,19 @@ const RowView = (h: H, row: CheckRow, index: number, timeOf: (iso: string) => st
 
 export const ChecksPanel = (h: H, v: UptimeView) => {
 	const body = checksBody(v)
-	const tracesLink = TextLink(h, {
-		href: uptimeTracesHref(),
-		tone: "primary",
-		weight: "normal",
-		size: "xs",
-	})
-		.attrs({
-			title: `Each check is a span in the ${UPTIME_SERVICE} service, namespace ${MAPLE_SERVICES_NAMESPACE}.`,
+	// Heartbeats record no check spans.
+	const tracesLink =
+		v.monitor.kind !== "heartbeat" &&
+		TextLink(h, {
+			href: uptimeTracesHref(v.monitor.id, v.model.window),
+			tone: "primary",
+			weight: "normal",
+			size: "xs",
 		})
-		.children("View all checks in Traces")
+			.attrs({
+				title: `Each check is a span in the ${UPTIME_SERVICE} service, namespace ${MAPLE_SERVICES_NAMESPACE}.`,
+			})
+			.children("View all checks in Traces")
 	return Panel(h, { className: "@container/checks" })
 		.attr("aria-label", "Checks")
 		.children(
