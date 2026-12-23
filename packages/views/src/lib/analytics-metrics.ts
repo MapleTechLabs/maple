@@ -91,6 +91,11 @@ export interface AnalyticsMetricDescriptor {
 	 * source tables is a point on the axis or a break in the line.
 	 */
 	readonly zeroWhenAbsent?: boolean
+	/**
+	 * True when both the headline and the series come from the page views read. That
+	 * read answers on its own, so until it does the summed headline is unknown, not zero.
+	 */
+	readonly isFromPageviews?: boolean
 	/** The headline. `null` means "not measurable here", never zero. */
 	readonly value: (source: AnalyticsMetricSource) => number | null
 	/** The sparkline and, when selected, the chart. */
@@ -192,6 +197,7 @@ export const ANALYTICS_METRICS: Arr.NonEmptyReadonlyArray<AnalyticsMetricDescrip
 		format: formatNumber,
 		zeroWhenAbsent: true,
 		companion: "visitors",
+		isFromPageviews: true,
 		// Summed from the buckets rather than taken from the summary: page views
 		// come from `session_events`, which the summary query deliberately does not
 		// read (see its doc comment on why `sum(PageViews)` is the wrong source).
@@ -205,6 +211,7 @@ export const ANALYTICS_METRICS: Arr.NonEmptyReadonlyArray<AnalyticsMetricDescrip
 		key: "pagesPerSession",
 		label: "Pages / session",
 		format: formatRatio,
+		isFromPageviews: true,
 		// Both halves from `session_events`, so the ratio is over one population.
 		// Dividing page views by the summary's session count would mix a
 		// full-coverage numerator with a differently-scoped denominator.

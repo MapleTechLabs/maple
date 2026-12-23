@@ -217,6 +217,47 @@ describe("web analytics retries and refreshes", () => {
 		).resolves.toBeUndefined())
 })
 
+describe("web analytics while page views are out", () => {
+	const pageViewsTile = HtmlLocator.role("button", { name: /^Page views/ })
+
+	it("draws no page view count or change until they answer", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					answered(s.loaded("summary", SUMMARY), "summary")
+					answered(s.loaded("timeseries", []), "timeseries")
+					answered(s.loaded("previousSummary", SUMMARY), "previousSummary")
+					answered(
+						s.loaded("previousPageviews", [
+							{ bucket: "2026-09-20 00:00:00", pageViews: 1_200, sessions: 300 },
+						]),
+						"previousPageviews",
+					)
+					s.expect(HtmlLocator.role("button", { name: /^Sessions/ })).toExist()
+					s.expect(pageViewsTile).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("says they failed, and picking them offers a retry of that read alone", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					answered(s.loaded("summary", SUMMARY), "summary")
+					answered(s.loaded("timeseries", []), "timeseries")
+					answered(s.loadFailed("pageviews", failure), "pageviews")
+					s.expect(Locator.inside(pageViewsTile, text("Couldn't load"))).toExist()
+					s.click(pageViewsTile)
+					s.expect(text("Couldn't load the trend")).toExist()
+					s.click(HtmlLocator.role("button", { name: "Try again" }))
+					expect(refetched(s)).toEqual(["pageviews"])
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
 describe("web analytics drawn", () => {
 	it("Google's search visits point to the Search tab, where Search Console connects", async () => {
 		await expect(
