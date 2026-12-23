@@ -12,6 +12,8 @@ import {
 	VcsInstallations,
 	VcsRepositories,
 } from "@maple/db/tables"
+import { compiledQueryOf } from "@maple/query-engine/execution"
+import type { RuntimeProduct, RuntimeRelease } from "@maple/domain/runtime-posture"
 import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { WarehouseQueryError, type TenantContext } from "@maple/domain/http"
 import { AlertDestinationId, AwsAccountId, AwsRegion, OrgId, SourceId, UserId } from "@maple/primitives"
@@ -64,7 +66,33 @@ const warehouseDown = makeWarehouseServiceStub({
 	compiledQuery: () => Effect.fail(new WarehouseQueryError({ message: "down", pipeName: "compliance" })),
 })
 
-const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled, plan = false) => {
+/** One service on Node.js 22; the scanner queries do not fit this row and read as empty. */
+const warehouseWithNode = makeWarehouseServiceStub({
+	compiledQuery: (_tenant, compiled) =>
+		compiledQueryOf(compiled)
+			.decodeRows([
+				{
+					service: "checkout-api",
+					environment: "production",
+					runtimeName: "nodejs",
+					runtimeVersion: "22.12.0",
+					executableName: "node",
+					sdkLanguage: "nodejs",
+					sdkName: "opentelemetry",
+					sdkVersion: "2.0.0",
+					spans: "120",
+					lastSeen: "2026-12-01 10:00:00",
+				},
+			])
+			.pipe(Effect.orElseSucceed(() => [])),
+})
+
+const makeWorld = (
+	flags = OrganizationFeatureFlagsService.allEnabled,
+	plan = false,
+	warehouse = warehouseDown,
+	releases: Partial<Record<RuntimeProduct, ReadonlyArray<RuntimeRelease>>> = {},
+) => {
 	const testDb = freshDb()
 	const layer = Layer.mergeAll(
 		Layer.effect(ComplianceService, ComplianceService.make),
@@ -73,8 +101,8 @@ const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled, plan = fa
 	).pipe(
 		Layer.provideMerge(CloudSecurityStore.layer),
 		Layer.provide(SecurityProductAccess.withPlans(() => plan).pipe(Layer.provide(flags))),
-		Layer.provide(Layer.succeed(WarehouseQueryService, warehouseDown)),
-		Layer.provide(Layer.succeed(RuntimeReleaseCatalog, { releases: () => Effect.succeed({}) })),
+		Layer.provide(Layer.succeed(WarehouseQueryService, warehouse)),
+		Layer.provide(Layer.succeed(RuntimeReleaseCatalog, { releases: () => Effect.succeed(releases) })),
 		Layer.provideMerge(testDb.layer),
 		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(IntegrationSecurityLifecycle.noop),
@@ -526,6 +554,22 @@ it.effect("ComplianceService", () =>
 				assert.isTrue(titles.has("Legacy SQL injection"))
 				assert.isTrue(titles.has("Security audit finding"))
 			}).pipe(Effect.provide(world.layer))
+		}
+		{
+			// a runtime whose release dates could not be read is not a runtime that passed
+			const statusWith = (releases: Partial<Record<RuntimeProduct, ReadonlyArray<RuntimeRelease>>>) =>
+				Effect.gen(function* () {
+					const soc2 = yield* (yield* ComplianceService).controls(tenant, "soc2")
+					assert.deepStrictEqual(soc2.unavailable, [])
+					return statusOf(soc2.controls, "CC7.1")
+				}).pipe(Effect.provide(makeWorld(undefined, undefined, warehouseWithNode, releases).layer))
+			assert.strictEqual(
+				yield* statusWith({
+					nodejs: [{ cycle: "22", isEol: false, eolFrom: "2027-04-30", latest: "22.12.0" }],
+				}),
+				"passing",
+			)
+			assert.strictEqual(yield* statusWith({}), "no_evidence")
 		}
 		{
 			// refuses an org outside the securityPosture rollout
