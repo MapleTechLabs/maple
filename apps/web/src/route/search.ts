@@ -1112,11 +1112,27 @@ export const InfraHostsSearch = Schema.Struct({
 export const InfraKubernetesSearch = Schema.Struct(TimeRangeSearchFields)
 
 export const InfraPlanetscaleSearch = Schema.Struct({
+	sortBy: Schema.optional(
+		Schema.Literals([
+			"name",
+			"branchCount",
+			"connectionsAvg",
+			"cpuMaxPercent",
+			"memMaxPercent",
+			"storageUsedPercent",
+			"replicaLagMaxSeconds",
+		]),
+	),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 
 export const InfraRailwaySearch = Schema.Struct({
 	q: StringParam,
+	sortBy: Schema.optional(
+		Schema.Literals(["displayName", "memoryMax", "cpuMax", "peakOfLimit", "replicas", "lastSeen"]),
+	),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 
