@@ -103,6 +103,20 @@ it("the table does not say a window has none while pages are left to read", asyn
 	).resolves.toBeUndefined()
 })
 
+it("the caption counts nothing while the picked status is still being read", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(RulePageNoDeps, PROPS)
+				s.given({ ...ruleSeed({}), checkStatusFilter: "breached", isLoadingMoreChecks: true }, reads)
+				s.loaded("chartRuntime", {})
+				s.expectMount(MOUNT_CHART).expectMount(MirrorTooltipBody({}))
+				s.expect(Locator.text("Loading breached checks…")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("the table says when no check in the window has the picked status", async () => {
 	await expect(
 		run(

@@ -302,9 +302,11 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 								? "Loading this bucket's evaluations…"
 								: `${countLabel(model.bucketChecks.length, "evaluation")} in this bucket, nothing hidden.`
 							: model.checkStatusFilter !== "all"
-								? statusTotal > filtered.length
-									? `Showing the latest ${filtered.length} of ${statusTotal} ${statusName}in this window.`
-									: `${statusTotal === 0 ? "None" : `All ${statusTotal}`} ${statusName}in this window.`
+								? model.isLoadingMoreChecks && filtered.length === 0 && statusTotal > 0
+									? `Loading ${statusName}checks…`
+									: statusTotal > filtered.length
+										? `Showing the latest ${filtered.length} of ${statusTotal} ${statusName}in this window.`
+										: `${statusTotal === 0 ? "None" : `All ${statusTotal}`} ${statusName}in this window.`
 								: totals.total > loadedChecks.length
 									? `Showing the latest ${loadedChecks.length} of ${totals.total} in this window; the rail above covers all of them.`
 									: `All ${countLabel(totals.total, "evaluation")} in this window.`,
