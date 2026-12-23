@@ -21,7 +21,13 @@ import { UPTIME_FAILED_CHECK_LIST_LIMIT } from "@maple/web-data/warehouse/uptime
 import { Array as Arr, Option, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { traceHref, UPTIME_SERVICE, uptimeTracesHref } from "../../../kit/uptime/commands"
-import { certificateSummary, formatEvery, formatMs, type UptimeMonitor } from "../../../kit/uptime/derive"
+import {
+	certificateSummary,
+	formatEvery,
+	formatMs,
+	PROBE_LOCATION,
+	type UptimeMonitor,
+} from "../../../kit/uptime/derive"
 import { UptimePanelBody } from "../../../kit/UptimeParts"
 import { UptimeMonitorMessage as Msg } from "./messages"
 import type { CheckStats } from "./stats"
@@ -234,7 +240,7 @@ export const LastCheckPanel = (h: H, v: UptimeView) => {
 				certificate.text,
 				certificate.tone === null ? undefined : TONE_TEXT[certificate.tone],
 			),
-		Fact(h, "Probe", config.type === "heartbeat" ? "Your job" : "Ashburn, US"),
+		Fact(h, "Probe", config.type === "heartbeat" ? "Your job" : PROBE_LOCATION),
 		config.type === "heartbeat"
 			? Fact(h, "Expected", heartbeatExpectation(config))
 			: Fact(
