@@ -6,6 +6,7 @@ import {
 import { type MetricsQueryDraftSchema, toQueryBuilderMetricType } from "@maple/query-model"
 import type { MetricRow } from "./shared"
 import { METRICS_PERCENTILES, MetricsMetric } from "@maple/domain/query-engine"
+import { normalizeKey, parseWhereClause, quoteWhereValue, splitWhereClause } from "@maple/domain/where-clause"
 import { Number as Num, Array as Arr, Record as Rec, String as Str, Option, Schema } from "effect"
 
 export interface QueryState {
@@ -278,15 +279,26 @@ export const buildBreakdownDraft = (draft: MetricsQueryDraft, groupBy: string): 
 	limit: String(BREAKDOWN_LIMIT),
 })
 
-const quoteFilterValue = (value: string): string => `"${Str.replaceAll('"', '\\"')(value)}"`
+/** Attribute keys are case-sensitive; the named fields also go by other names (`service`). */
+const equalityKeysOf = (clause: string): ReadonlyArray<string> =>
+	Arr.map(
+		Arr.filter(parseWhereClause(clause).clauses, ({ operator }) => operator === "="),
+		({ key, rawKey }) =>
+			Str.startsWith(ATTRIBUTE_PREFIX)(key) || Str.startsWith(RESOURCE_PREFIX)(key)
+				? (rawKey ?? key)
+				: normalizeKey(key),
+	)
 
 /** Adds `key = "value"`, replacing an existing clause for the same key. */
 export const appendWhereFilter = (where: string, key: string, value: string): string => {
-	const clause = `${key} = ${quoteFilterValue(value)}`
-	const trimmed = Str.trim(where)
-	if (!trimmed) return clause
-	const escapedKey = Str.replaceAll(".", "\\.")(key)
-	const sameKeyClause = new RegExp(`${escapedKey}\\s*=\\s*"(?:[^"\\\\]|\\\\.)*"`)
-	if (sameKeyClause.test(trimmed)) return Str.replace(sameKeyClause, clause)(trimmed)
-	return `${trimmed} AND ${clause}`
+	const clause = `${key} = ${quoteWhereValue(value)}`
+	const added = equalityKeysOf(clause)
+	const parts = splitWhereClause(where)
+	const isSameKey = (part: string) => Arr.some(equalityKeysOf(part), (other) => Arr.contains(added, other))
+	return Arr.join(
+		Arr.some(parts, isSameKey)
+			? Arr.map(parts, (part) => (isSameKey(part) ? clause : part))
+			: Arr.append(parts, clause),
+		" AND ",
+	)
 }

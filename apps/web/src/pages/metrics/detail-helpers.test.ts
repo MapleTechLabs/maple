@@ -7,6 +7,7 @@ import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { widgetOf } from "./add-to-dashboard"
 import {
+	appendWhereFilter,
 	breakdownGroupBy,
 	buildBreakdownDraft,
 	buildMetricExplorerDraft,
@@ -190,4 +191,22 @@ test("previous period compare", () => {
 			previousSeries: ["web-1 (prev)"],
 			comparisonError: null,
 		})
+})
+
+test.each([
+	["", "service.name", "web", 'service.name = "web"'],
+	[
+		"service.name = api AND attr.region = eu",
+		"service.name",
+		"web",
+		'service.name = "web" AND attr.region = eu',
+	],
+	// another attribute whose name only ends the same way is left alone
+	['attr.service.name = "a"', "service.name", "web", 'attr.service.name = "a" AND service.name = "web"'],
+	['service.name != "a"', "service.name", "web", 'service.name != "a" AND service.name = "web"'],
+	['attr.Host = "a"', "attr.host", "b", 'attr.Host = "a" AND attr.host = "b"'],
+	["service = api", "service.name", "web", 'service.name = "web"'],
+	["", "attr.job", 'say "hi"', `attr.job = 'say "hi"'`],
+])("a breakdown value picked under %j", (where, key, value, expected) => {
+	expect(appendWhereFilter(where, key, value)).toBe(expected)
 })
