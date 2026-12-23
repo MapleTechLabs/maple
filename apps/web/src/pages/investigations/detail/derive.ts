@@ -4,7 +4,6 @@ import { formatDuration } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { type Elapsed, splitDuration } from "@maple/web-data/investigations/display"
 import type { HandoffInput } from "@maple/web-data/investigations/agent-handoff"
-import { formatWarehouseDateTime } from "@maple/query-client"
 import { AppRoute, hrefOf } from "../../../route"
 import { Number as Num, Option, Array as Arr, String as Str, Order } from "effect"
 import type { INVESTIGATION_TABS, InvestigationSearch } from "../../../route/search"
@@ -68,38 +67,6 @@ export const elapsedBetween = (from: string, to: string | null): Elapsed | null 
 	if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null
 	const ms = Num.subtract(end, start)
 	return ms < 60_000 ? splitDuration(ms) : { value: formatDuration(ms), unit: "" }
-}
-
-const BUCKETS = 32
-
-export interface SignalWindow {
-	readonly startTime: string
-	readonly endTime: string
-	readonly bucketSeconds: number
-	readonly label: string | null
-}
-
-/** `resolveWindow`: the incident's window, or the run's; both ends real instants. */
-export const signalWindowOf = (investigation: V2Investigation): SignalWindow | null => {
-	const { snapshot } = investigation
-	const startMs = toEpochMs(snapshot.incidentStartedAt ?? investigation.created_at)
-	const endAt =
-		snapshot.incidentEndedAt ??
-		investigation.diagnosed_at ??
-		(investigation.status === "investigating" ? null : investigation.updated_at)
-	if (!endAt) return null
-	const endMs = toEpochMs(endAt)
-	if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null
-	const seconds = Num.divideUnsafe(Num.subtract(endMs, startMs), 1000)
-	return {
-		startTime: formatWarehouseDateTime(startMs),
-		endTime: formatWarehouseDateTime(endMs),
-		bucketSeconds: Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(seconds, BUCKETS), 0)),
-		label:
-			seconds >= 60
-				? `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m window`
-				: `${Num.round(seconds, 0)}s window`,
-	}
 }
 
 /** The overview is per service and environment; the busiest row for the service is the incident's. */
