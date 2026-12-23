@@ -7,14 +7,14 @@
  * itself depending on which representation a reader got.
  *
  * **Messages are called inside the exported functions, never at module scope.**
- * Paraglide resolves the active locale per call through an AsyncLocalStorage the
+ * A message resolves the active locale per call through an AsyncLocalStorage the
  * astro integration sets up around each page render (see `page-registry.ts`
  * rule 1). Module scope evaluates once per build, so a module-level
  * `label: m.pricing_logs()` freezes whichever locale rendered first and every
  * other locale inherits it.
  */
 import { PRICING_CARD_FEATURE_IDS, TRIAL_PLAN_ID, isAdvertisedPricingFeature } from "@maple/domain/billing"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import { DATA_RATES, STORAGE_FEATURE_IDS, StorageSignal } from "@maple/domain/storage-pricing"
 import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"

@@ -7,7 +7,7 @@ import { BILL_ROW_KEYS, billRowLabels, billVendors } from "../lib/bill-compariso
 import { alternativesPages, alternativesPath } from "../lib/alternatives"
 import { competitors } from "../lib/competitors"
 import { absolute, blocks, docHeader, markdown, table } from "../lib/page-markdown"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { Array as Arr } from "effect"
 
 export const GET: APIRoute = ({ site }) => {

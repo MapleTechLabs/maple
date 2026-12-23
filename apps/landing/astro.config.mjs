@@ -9,8 +9,8 @@ import { tableWrapPlugin } from "./src/lib/rehype-table-wrap.mjs"
 import { installTabsPlugin } from "./src/lib/remark-install-tabs.mjs"
 import { codeTheme } from "./src/lib/code-theme.mjs"
 import mdx from "@astrojs/mdx"
-import { paraglideVitePlugin } from "@inlang/paraglide-js"
 import { effectIslands } from "./src/effect-island/integration.ts"
+import { messages } from "./src/i18n/integration.ts"
 import { buildSeo, sitemapEntry, sitemapIncludes } from "./src/lib/build-seo.mjs"
 import { REDIRECTS } from "./src/lib/redirects.ts"
 import sitemap from "@astrojs/sitemap"
@@ -109,6 +109,7 @@ export default defineConfig({
 		},
 	},
 	integrations: [
+		messages(),
 		mdx(),
 		effectIslands(),
 		sitemap({
@@ -129,16 +130,7 @@ export default defineConfig({
 		buildSeo({ site: SITE }),
 	],
 	vite: {
-		plugins: [
-			tailwindcss(),
-			// Keep these options in sync with the `sync:i18n` script, which compiles
-			// the same output for typecheck/knip without going through Vite.
-			paraglideVitePlugin({
-				project: "./project.inlang",
-				outdir: "./src/paraglide",
-				strategy: ["url", "baseLocale"],
-			}),
-		],
+		plugins: [tailwindcss()],
 		envDir: "../../",
 		define: telemetryEnv,
 	},

@@ -5,7 +5,7 @@
 // here imports `.astro`, so the `.md` twin and any island can read it. Hints that are
 // only proper nouns (frameworks, libraries) stay literal in every locale; prose hints
 // are messages.
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { AGENT_FRAMEWORK_GUIDES, AGENT_GATEWAY_GUIDES, AGENT_GUIDE_LANGUAGES } from "./agent-tracing-guides"
 import type { AgentGuide } from "./agent-tracing-guides"
 import { FRONTEND_GUIDES } from "./instrumentation-guides"

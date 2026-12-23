@@ -2,7 +2,7 @@
  * `/compare/<slug>.md`: the comparison registry, serialized.
  *
  * English-only and un-prefixed, like every other twin: an endpoint runs
- * outside Paraglide's per-render locale storage, so the thunks resolve to the
+ * outside the per-render locale storage, so the thunks resolve to the
  * source locale, which is what we want.
  *
  * Same order as the HTML page (differences, price, migration, FAQ,
@@ -14,7 +14,7 @@ import { competitors, type Competitor, MAPLE_SURFACES } from "../../lib/competit
 import { absolute, blocks, docHeader, markdown, table } from "../../lib/page-markdown"
 import { scaleProofMarkdown } from "../../lib/scale-proof"
 import { enterpriseOfferMarkdown } from "../../lib/enterprise-offer"
-import * as m from "../../paraglide/messages.js"
+import * as m from "../../i18n/messages.js"
 import {
 	defaultValues,
 	describeWorkload,

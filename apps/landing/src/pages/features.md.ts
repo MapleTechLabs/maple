@@ -6,7 +6,7 @@ import type { APIRoute } from "astro"
 import { featureBySlug, features } from "../lib/features"
 import { isPillar, PILLARS } from "../lib/feature-pillars"
 import { absolute, blocks, docHeader, markdown } from "../lib/page-markdown"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { Array as Arr } from "effect"
 
 const featuresMarkdown = (site: URL | undefined): string => {

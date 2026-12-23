@@ -21,7 +21,7 @@
  * first three slugs and left four features with no inbound links at all. Each
  * slug below appears in at least two others' lists.
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { APP_MAIN, type Feature } from "./page-registry"
 import { Number as Num, Array as Arr } from "effect"
 
