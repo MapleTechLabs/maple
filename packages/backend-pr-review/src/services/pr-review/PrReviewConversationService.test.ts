@@ -16,13 +16,14 @@ import {
 	type PullRequestCiApprovedJob,
 	type PullRequestCommentJob,
 	type PullRequestHead,
+	VcsProviderError,
 	VcsRepoPersistenceError,
 	VcsRepoUnavailableError,
 	mergeStepKey,
 } from "@maple/domain/http"
 import { fakeChatSessionsLayer } from "@maple/backend-testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend-platform/env-ports"
-import { Deferred, Effect, Layer, Option, Schema, Array as Arr, Stream } from "effect"
+import { Deferred, Effect, Layer, Option, Schema, Array as Arr, Stream, String as Str } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewEdits, PrReviewFindings, PrReviewReplies, PrReviews } from "@maple/db/tables"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -121,6 +122,10 @@ const layerFor = (
 		/** Repository lookups by id that still succeed; each one spends one, then they fail. */
 		readonly repoLookups?: { left: number }
 		readonly files?: Readonly<Record<string, string>>
+		/** What pushing a fix fails with. */
+		readonly commitFails?: VcsProviderError
+		/** The chat session takes no turn. */
+		readonly turnRefused?: boolean
 	} = {},
 ) => {
 	const unused = () => Effect.die("not used by the conversation service")
@@ -195,14 +200,16 @@ const layerFor = (
 			}),
 		fetchCommenterPermission: () => Effect.succeed(options.permission ?? "write"),
 		commitFiles: (_installation, _repo, input) =>
-			Effect.sync(() => {
-				recorded.commits.push({
-					branch: input.branch,
-					parentSha: input.parentSha,
-					files: input.files,
-				})
-				return { sha: "cccccccccccccccccccccccccccccccccccccccc", htmlUrl: null }
-			}),
+			options.commitFails !== undefined
+				? Effect.fail(options.commitFails)
+				: Effect.sync(() => {
+						recorded.commits.push({
+							branch: input.branch,
+							parentSha: input.parentSha,
+							files: input.files,
+						})
+						return { sha: "cccccccccccccccccccccccccccccccccccccccc", htmlUrl: null }
+					}),
 		publishPullRequestReview: unused,
 		withdrawPullRequestApprovals: unused,
 		writePullRequestSummaryComment: (_installation, _repo, input) =>
@@ -270,6 +277,7 @@ const layerFor = (
 		envPorts({}),
 		fakeChatSessionsLayer(() => ({
 			beginTurn: async (input) => {
+				if (options.turnRefused === true) return undefined
 				recorded.begun.push(input.text)
 				recorded.repositories.push(
 					input.origin.kind === "autonomous" ? input.origin.repository : undefined,
@@ -637,6 +645,48 @@ describe("PrReviewConversationService", () => {
 			),
 		)
 		return noWrite.pipe(Effect.andThen(fork), Effect.andThen(movedBranch))
+	})
+
+	it.effect("says so when the answer cannot start", () => {
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			assert.equal(outcome.outcome, "failed")
+			assert.include(at(recorded.posted, 0).body, "Mention me again to retry")
+		}).pipe(Effect.provide(layerFor(freshDb(), recorded, { turnRefused: true })))
+	})
+
+	it.effect.each([
+		[403, true],
+		[502, false],
+	] as const)("a push GitHub answers %d names the permission: %s", ([status, named]) => {
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(
+				orgId,
+				comment({ body: "@maple fix it" }),
+			)
+			yield* conversations.stageEdit(orgId, outcome.replyId!, {
+				path: "src/a.ts",
+				oldText: "x",
+				newText: "y",
+			})
+			yield* conversations.submitReply(orgId, outcome.replyId!, "Done.")
+			const { body } = at(recorded.posted, 0)
+			assert.include(body, "I could not push the fix")
+			assert.equal(Str.includes("contents: write")(body), named)
+		}).pipe(
+			Effect.provide(
+				layerFor(freshDb(), recorded, {
+					files: { "src/a.ts": "x" },
+					commitFails: new VcsProviderError({ message: "GitHub refused the push", status }),
+				}),
+			),
+		)
 	})
 
 	it.effect(
