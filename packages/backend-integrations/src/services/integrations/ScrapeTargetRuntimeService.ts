@@ -54,7 +54,7 @@ import {
 import { type PollOutcome, pollReportDue, reportPoll } from "@maple/backend-core/org/integration-sources"
 import type { MapleDb } from "@maple/db/client"
 import type { SourceId } from "@maple/primitives"
-import { countSamples, parsePrometheusText } from "@maple/prometheus-otlp"
+import { isNotExposition, parsePrometheusText } from "@maple/prometheus-otlp"
 import { describeHttpClientError, guard, readTextPrefix } from "@maple/safe-fetch"
 import { scrapeResource } from "./integration-inventory"
 import {
@@ -513,13 +513,13 @@ export class ScrapeTargetRuntimeService extends Context.Service<
 										: text,
 							}),
 							Effect.flatMap((body) =>
-								countSamples(parsePrometheusText(body).families) > 0
-									? Effect.void
-									: Effect.fail(
+								isNotExposition(parsePrometheusText(body))
+									? Effect.fail(
 											new ScrapeTargetUpstreamError({
 												message: "Response contained no Prometheus metrics",
 											}),
-										),
+										)
+									: Effect.void,
 							),
 						)
 					}),

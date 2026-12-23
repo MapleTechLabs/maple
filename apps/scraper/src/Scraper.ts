@@ -15,6 +15,7 @@ import { SOURCE_ID_ATTRIBUTE } from "@maple/domain/http/sources"
 import {
 	convertFamiliesToOtlp,
 	countSamples,
+	isNotExposition,
 	mergeExportRequests,
 	type OtlpExportRequest,
 	parsePrometheusText,
@@ -148,8 +149,7 @@ export class Scraper extends Context.Service<Scraper, ScraperApi>()("@maple/scra
 						)
 					: fetcher.fetch(target)
 				const parsed = parsePrometheusText(body)
-				// A login or error page answers 200 too. An exposition with nothing to report skips no line.
-				if (parsed.families.length === 0 && parsed.skippedLineCount > 0)
+				if (isNotExposition(parsed))
 					return yield* scrapeError({
 						message: "response contained no Prometheus metrics",
 						reason: "target_rejected",

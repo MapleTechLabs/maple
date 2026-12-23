@@ -357,6 +357,31 @@ describe("ScrapeTargetsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
+	it.effect("a manual probe fails a web page and passes an exposition with nothing to report", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
+			const orgId = asOrgId("org_1")
+			const target = yield* service.create(
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Idle Exporter",
+					url: "https://metrics.example.com/metrics",
+				}),
+			)
+			const probeOf = (body: string) =>
+				runtime
+					.probe(orgId, target.id)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, async () => new Response(body)))
+
+			const page = yield* probeOf("<!doctype html>\n<title>Sign in</title>\n")
+			assert.strictEqual(page.lastScrapeError, "Response contained no Prometheus metrics")
+			const idle = yield* probeOf("# TYPE up gauge\n")
+			assert.isTrue(idle.success)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("manual probes persist safe upstream messages without stack traces", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
