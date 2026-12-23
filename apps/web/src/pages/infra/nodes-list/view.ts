@@ -27,6 +27,7 @@ import { statusLabel } from "../../../kit/severity-tokens"
 import { type SortAccessors, type SortState, sortRowsBy } from "../../../kit/table-sort"
 import type { InfraKubernetesNodesSearch } from "../../../route/search"
 import { FleetBand, SearchToolbar, SetupEmpty } from "../../../kit/InfraListParts"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import type { ReadInstallIngestKey } from "../../../queries/infra"
 import { NODE_LIST_LIMIT, type NodeFacets, type NodeRow } from "../../../queries/kubernetes"
 import { failureOf, valueOf } from "../kit/results"
@@ -73,6 +74,7 @@ export type BodyInputs<M> = Readonly<{
 	referenceTime: string
 	nowMs: number
 	timeZone: string
+	timeSearch: TimeSearch
 	/** The setup state's install modal. */
 	modal: View.Content<M, ReadInstallIngestKey>
 	onOpenInstall: M
@@ -168,6 +170,7 @@ const NodeList = <M>(
 							referenceTime: inputs.referenceTime,
 							nowMs: inputs.nowMs,
 							timeZone: inputs.timeZone,
+							timeSearch: inputs.timeSearch,
 							onSort: inputs.onSort,
 							onClearFilters: inputs.onClearFilters,
 						}),
