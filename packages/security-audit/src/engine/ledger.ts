@@ -296,7 +296,7 @@ export const applyUnitResult = (ledger: Ledger, result: HunterUnitResult, agentI
  * A critic's legitimate reassignment: the live terminal record is archived with the reason, the
  * wave increments, and the unit starts over with empty live evidence and no owner.
  */
-export const reopen = (ledger: Ledger, ids: ReadonlySet<string>, reason: string) =>
+export const reopen = (ledger: Ledger, ids: ReadonlySet<string>, reasonFor: (coverageId: string) => string) =>
 	update(ledger, ids, (unit) => {
 		if (unit.status !== "blocked" && unit.status !== "covered" && unit.status !== "candidate") return unit
 		const attempt = {
@@ -307,7 +307,7 @@ export const reopen = (ledger: Ledger, ids: ReadonlySet<string>, reason: string)
 			local_checks: unit.local_checks,
 			result_fingerprints: unit.result_fingerprints,
 			unresolved: unit.unresolved,
-			reassignment_reason: reason,
+			reassignment_reason: reasonFor(unit.coverage_id),
 		}
 		return {
 			...unit,

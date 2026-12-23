@@ -23,6 +23,13 @@ const UNFINISHED: ReadonlySet<string> = new Set([
 	"out_of_scope",
 ])
 
+const CRITICS = {
+	clean: "the final-clean critic accepted no further work",
+	converged:
+		"the last two critics only narrowed units already covered, so hunting stopped (`critic_converged`)",
+	open: "no clean-coverage claim",
+} satisfies Record<EngineState["critics"], string>
+
 const cell = (text: string) => Str.replaceAll("\n", " ")(Str.replaceAll("|", "\\|")(text))
 
 const traceLines = (record: Finding) =>
@@ -158,7 +165,7 @@ export const buildReports = (
 							", ",
 						)}.`,
 					]),
-			`- Coverage critic: ${s.criticClean ? "the final-clean critic accepted no further work" : "no clean-coverage claim"}.`,
+			`- Coverage critic: ${CRITICS[s.critics]}.`,
 			...(s.gaps.length === 0 ? [] : [`- Disclosed gaps: ${Arr.join(s.gaps, "; ")}.`]),
 		],
 		"\n",

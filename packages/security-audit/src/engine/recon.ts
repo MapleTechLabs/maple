@@ -15,6 +15,7 @@ import {
 	scoped,
 	seedUnit,
 } from "./ledger"
+import type { FundingPlan } from "./ports"
 import { type CarriedRecord, type Engine, type PriorRun, rereadPrompt, type TextAnswer } from "./state"
 
 /** The calls the skill reserves before any reconnaissance agent may launch. */
@@ -162,6 +163,13 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 		engine.remaining,
 		(left) => Num.decrement(left) >= Num.subtract(minimumInvocations(input.profile), 4),
 	)
+	/** The least that makes reconnaissance worth paying for: a plan, a hunter, critics and a verdict. */
+	const keep: FundingPlan = {
+		synthesis: 1,
+		hunter: 1,
+		critic: input.profile === "quick" ? 1 : 2,
+		"candidate-verifier": 1,
+	}
 	/**
 	 * One retry for an agent that answered without reading the repository; a second such answer
 	 * is a disclosed gap. The facts, or undefined.
@@ -169,12 +177,12 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 	const facts = (id: string, prompt: string, first: TextAnswer) =>
 		Effect.gen(function* () {
 			if (first._tag === "Answered") return first.text
-			if (first._tag === "None") return undefined
+			if (first._tag === "None" || first._tag === "Held") return undefined
 			if (!(yield* funded)) {
 				yield* engine.gap(`${id} answered without reading the repository and no retry was funded`)
 				return undefined
 			}
-			const retry = yield* engine.invokeText("recon", `${id}-r1`, rereadPrompt(prompt))
+			const retry = yield* engine.invokeText("recon", `${id}-r1`, rereadPrompt(prompt), keep)
 			if (retry._tag === "Unread")
 				yield* engine.gap(`${id} answered twice without reading the repository`)
 			return retry._tag === "Answered" ? retry.text : undefined
@@ -186,10 +194,14 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 			Effect.gen(function* () {
 				const id = `recon-${agent}`
 				const prompt = reconPrompt(agent, input.target, engine.context(id))
-				return { agent, id, prompt, answer: yield* engine.invokeText("recon", id, prompt) }
+				return { agent, id, prompt, answer: yield* engine.invokeText("recon", id, prompt, keep) }
 			}),
 		{ concurrency: 4 },
 	)
+	if (Arr.every(answers, ({ answer }) => answer._tag === "Held")) {
+		yield* engine.fail("budget_cannot_fund_reconnaissance_and_reserves")
+		return false
+	}
 	// Retries after all four answered, sequential under a finite budget, so which one is funded
 	// does not depend on completion order.
 	const baseline = yield* Effect.forEach(
@@ -209,7 +221,7 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 				}
 				const id = `recon-focus-${Num.increment(index)}`
 				const prompt = focusedReconPrompt(area.subsystem, area.paths, engine.context(id))
-				const answer = yield* engine.invokeText("recon", id, prompt)
+				const answer = yield* engine.invokeText("recon", id, prompt, keep)
 				return { agent: `focused ${area.subsystem}`, facts: yield* facts(id, prompt, answer) }
 			}),
 		// Sequential under a finite budget: which focused agent passes the gate must not depend on
@@ -239,13 +251,19 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 			id,
 			synthesisPrompt(synthesisInput, engine.context(id), attempt),
 			SynthesisResult,
+			{ ...keep, synthesis: 0 },
 		)
 	const first = yield* synthesize("synthesis-1", "first")
-	const synthesis = first ?? (yield* synthesize("synthesis-2", "retry"))
-	if (synthesis === undefined) {
-		yield* engine.fail("reconnaissance_synthesis_failed")
+	const outcome = first._tag === "None" ? yield* synthesize("synthesis-2", "retry") : first
+	if (outcome._tag !== "Decoded") {
+		yield* engine.fail(
+			outcome._tag === "Held"
+				? "budget_cannot_fund_reconnaissance_and_reserves"
+				: "reconnaissance_synthesis_failed",
+		)
 		return false
 	}
+	const synthesis = outcome.value
 
 	const priorStatus = input.prior === null ? "none" : "new"
 	const reviews = Arr.map(synthesis.units, (seed) => ({ seed, review: reviewProposal(seed) }))

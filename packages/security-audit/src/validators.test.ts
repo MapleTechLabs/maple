@@ -55,6 +55,42 @@ it("validateLedger", async () => {
 	}
 })
 
+it("validateLedger, local checks without an output directory", async () => {
+	const agent = "hunter-w1-1"
+	const check = (artifact: string) => ({
+		agent_id: agent,
+		reviewed_paths: ["src/a.ts"],
+		invariant: "holds",
+		method: "local",
+		result: "ran",
+		artifact,
+	})
+	const covered = (index: number, artifact: string) => {
+		const canonical_refs = { ...plannedUnit.canonical_refs, surface: `surface-${1000 + index}` }
+		return {
+			...plannedUnit,
+			coverage_id: coverageId(canonical_refs),
+			canonical_refs,
+			surface: canonical_refs.surface,
+			status: "covered",
+			agent_id: agent,
+			reviewed_paths: ["src/a.ts"],
+			local_checks: [check(artifact)],
+		}
+	}
+	const owned = (index: number) => `agents/${agent}/artifacts/${index}.txt`
+	const failed = async (ledger: unknown) =>
+		Exit.isFailure(await Effect.runPromiseExit(validateLedger(ledger)))
+	expect(await failed([covered(0, owned(0))])).toBe(false)
+	// Another agent's artifact is still refused.
+	expect(await failed([covered(0, "agents/hunter-w1-2/artifacts/0.txt")])).toBe(true)
+	// More local checks than the validator lists errors for: still valid, and a late break still shows.
+	const many = Arr.makeBy(250, (index) => covered(index, owned(index)))
+	expect(await failed(many)).toBe(false)
+	expect(await failed([...many, covered(250, "agents/hunter-w1-2/artifacts/250.txt")])).toBe(true)
+	expect(await failed([...many, covered(249, owned(249))])).toBe(true)
+})
+
 it("validateFindings", async () => {
 	{
 		// accepts confirmed and needs_validation records sorted by fingerprint

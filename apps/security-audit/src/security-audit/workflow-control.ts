@@ -73,6 +73,19 @@ export const securityAuditWorkflowControl = (handle: AuditWorkflowHandle): Secur
 				),
 			),
 		),
+	hasEnded: (runId) =>
+		handle.get(runId).pipe(
+			Effect.flatMap((instance) => instance.status()),
+			Effect.map(({ status }) => FINISHED.has(status)),
+			Effect.catchDefect((cause) =>
+				isInstanceNotFound(cause)
+					? Effect.succeed(true)
+					: Effect.logWarning("Could not read a security audit workflow's status").pipe(
+							Effect.annotateLogs({ runId, error: defectMessage(cause) }),
+							Effect.as(false),
+						),
+			),
+		),
 	cancel: (runId) =>
 		handle.get(runId).pipe(
 			Effect.catchDefect((cause) =>

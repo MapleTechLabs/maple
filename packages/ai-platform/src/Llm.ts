@@ -15,7 +15,11 @@ import { OpenRouterClient, OpenRouterLanguageModel } from "@effect/ai-openrouter
 import { MAPLE_NATIVE_SESSION_ID_ATTR, MAPLE_NATIVE_TURN_ID_ATTR } from "@maple/domain/gen-ai"
 import { PR_REVIEW_MODELS, type PrReviewModel } from "@maple/domain/http"
 import { EU_DEFAULT_OPENROUTER_MODEL } from "@maple/domain/organization-regions"
-import { DEFAULT_AUDIT_MODELS, securityAuditModelOption } from "@maple/domain/security-audit"
+import {
+	DEFAULT_AUDIT_MODELS,
+	SECURITY_AUDIT_MODELS,
+	securityAuditModelOption,
+} from "@maple/domain/security-audit"
 import { FindingEmbedder, PrReviewEmbeddingError } from "@maple/backend-pr-review/FindingEmbedder"
 import {
 	Number as Num,
@@ -808,6 +812,47 @@ export const resolveSecurityAuditDiscoveryFallback = (
 				providerOrder: openRouterProviderOrder(settings),
 				content: genAiContentOf(settings, tags),
 			})
+}
+
+/**
+ * The model a verifier retries on when the run's validation pick fails it: a verifying model that is
+ * neither that pick nor any model the run hunts on, so the second try stays an independent check.
+ */
+export const resolveSecurityAuditValidationFallback = (
+	settings: LlmSettings,
+	chosen: Readonly<{ discovery: string | null; validation: string | null }>,
+	tags?: LlmCallTags,
+): ResolvedModel | undefined => {
+	if (resolveLlmProvider(settings) === "workers-ai") return undefined
+	const region = openRouterRegion(settings)
+	const hunters = [
+		securityAuditModelId(settings, "discovery", chosen.discovery),
+		securityAuditModelIds(settings, { discovery: null, validation: chosen.validation }).discovery,
+	]
+	const taken = new Set([securityAuditModelId(settings, "validation", chosen.validation), ...hunters])
+	// The region's own verifier first, then the catalogue's strongest.
+	const candidates = [
+		DEFAULT_AUDIT_MODELS[region].validation,
+		...Arr.map(
+			Arr.filter(
+				SECURITY_AUDIT_MODELS,
+				(model) => model.verifies && (region !== "eu" || model.eu),
+			).sort((a, b) => Num.subtract(b.intelligenceIndex, a.intelligenceIndex)),
+			(model) => model.id,
+		),
+	]
+	return Option.getOrUndefined(
+		Option.map(
+			Arr.findFirst(candidates, (id) => !taken.has(id)),
+			(id) =>
+				openRouterModel(id, tags, {
+					effort: "high",
+					unattended: true,
+					providerOrder: openRouterProviderOrder(settings),
+					content: genAiContentOf(settings, tags),
+				}),
+		),
+	)
 }
 
 /**

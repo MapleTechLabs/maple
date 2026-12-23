@@ -5,14 +5,14 @@
  */
 import { Effect, Ref, Array as Arr } from "effect"
 import type { EstimatedSeverity, Finding } from "../schema"
-import { findingsErrors, ledgerErrors } from "../validators"
+import { ledgerErrors } from "../validators"
 import type { LedgerUnit } from "./ledger"
 import type { AuditReports, RunMetadata, RunStatus } from "./ports"
 import { runReconnaissance } from "./recon"
 import { runHunting } from "./hunt"
 import { buildReports } from "./report"
-import { type AuditRunInput, type Engine, type EngineState, makeEngine } from "./state"
-import { finalFindings, runCandidateValidation, runRecordVerification } from "./validate"
+import { type AuditRunInput, type Engine, makeEngine } from "./state"
+import { publishableFindings, runCandidateValidation, runRecordVerification } from "./validate"
 
 /** The incomplete reason for a run that ends with no unit covered or carrying a candidate. */
 export const NO_UNITS_COVERED = "no_units_covered"
@@ -45,17 +45,6 @@ const metadata = (input: AuditRunInput, status: RunStatus, reasons: ReadonlyArra
 		run_status: status,
 	}
 	return reasons.length === 0 ? base : { ...base, incomplete_reason: Arr.join(reasons, "; ") }
-}
-
-/** Final records: decided findings plus unchanged prior rejections a hunter re-raised. */
-const assembleFindings = (s: EngineState): ReadonlyArray<Finding> => {
-	const decided = finalFindings(s)
-	const raised = new Set(Arr.flatMap(s.ledger, (unit) => unit.result_fingerprints))
-	const suppressed = Arr.filter(
-		[...s.suppressed.values()],
-		(record) => raised.has(record.fingerprint) && !s.findings.has(record.fingerprint),
-	)
-	return [...decided, ...suppressed].sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1))
 }
 
 const SETTLED: ReadonlySet<string> = new Set(["covered", "candidate"])
@@ -101,17 +90,14 @@ export const runAudit = (input: AuditRunInput) =>
 		}
 
 		const s = yield* Ref.get(engine.state)
-		const findings = assembleFindings(s)
-		const findingErrors = findingsErrors(findings)
+		// Each record that passes on its own is stored; the rest are withheld and disclosed.
+		const { findings, stored, estimates, errors: findingErrors } = publishableFindings(s)
 		const ledgerProblems = ledgerErrors(s.ledger)
 		if (findingErrors.length > 0)
 			yield* engine.fail(`findings_failed_validation: ${Arr.join(findingErrors.slice(0, 3), "; ")}`)
 		if (ledgerProblems.length > 0)
 			yield* engine.fail(`ledger_failed_validation: ${Arr.join(ledgerProblems.slice(0, 3), "; ")}`)
 
-		// Each record that passes on its own is stored; the rest are withheld and disclosed.
-		const valid = Arr.filter(findings, (record) => findingsErrors([record]).length === 0)
-		const stored = findingsErrors(valid).length === 0 ? valid : []
 		const withheld = Arr.filter(findings, (record) => !stored.includes(record))
 		if (withheld.length > 0)
 			yield* engine.gap(
@@ -125,14 +111,6 @@ export const runAudit = (input: AuditRunInput) =>
 		const final = yield* Ref.get(engine.state)
 		const status = final.incomplete.length === 0 ? "complete" : "incomplete"
 		const reports = buildReports(input, final, findings, status)
-		const estimates = new Map(
-			Arr.flatMap(findings, (record) => {
-				const estimate = final.estimates.get(record.fingerprint)
-				return record.verdict === "needs_validation" && estimate !== undefined
-					? [[record.fingerprint, estimate] as const]
-					: []
-			}),
-		)
 		yield* engine.store.saveFindings(input.runId, stored, estimates)
 		yield* engine.store.saveReports(input.runId, reports)
 		yield* engine.store.saveMetadata(metadata(input, status, final.incomplete))

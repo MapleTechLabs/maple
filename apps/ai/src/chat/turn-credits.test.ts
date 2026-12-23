@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
 	AiCredits,
+	aiCreditsFrom,
 	AiCreditsExhausted,
 	AiCreditsUnavailable,
 	type AiCreditsApi,
@@ -16,8 +17,8 @@ const CAP = new AiCreditsExhausted({
 	resetsAt: Date.UTC(2026, 11, 1),
 })
 
-const refusalWith = (ensure: AiCreditsApi["ensure"], ownKey = false) =>
-	turnCreditRefusal(ORG, ownKey).pipe(Effect.provideService(AiCredits, { ensure }))
+const refusalWith = (available: AiCreditsApi["available"], ownKey = false) =>
+	turnCreditRefusal(ORG, ownKey).pipe(Effect.provideService(AiCredits, aiCreditsFrom(available)))
 
 it.effect("turnCreditRefusal", () =>
 	Effect.gen(function* () {
@@ -31,7 +32,7 @@ it.effect("turnCreditRefusal", () =>
 		{
 			// tells the gate when the turn runs on the org's own key
 			const refusal = yield* refusalWith(
-				(_orgId, options) => (options?.ownKey === true ? Effect.void : Effect.fail(CAP)),
+				(_orgId, options) => (options?.ownKey === true ? Effect.succeedNone : Effect.fail(CAP)),
 				true,
 			)
 			assert.isTrue(Option.isNone(refusal))

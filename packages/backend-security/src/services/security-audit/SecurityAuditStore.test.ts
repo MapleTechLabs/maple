@@ -2,7 +2,11 @@ import { assert, describe, it } from "@effect/vitest"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrgId, UserId } from "@maple/primitives"
 import { VcsRepositoryId } from "@maple/domain/http/vcs"
-import type { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
+import {
+	DEFAULT_AUDIT_MODELS,
+	type SecurityAuditRunId,
+	type SecurityAuditTargetId,
+} from "@maple/domain/security-audit"
 import type {
 	AgentUsage,
 	AuditEvent,
@@ -11,11 +15,12 @@ import type {
 	Finding,
 	RunMetadata,
 } from "@maple/security-audit"
-import { Effect, Layer, Option, Order, Schema, Array as Arr, Record as Rec } from "effect"
+import { Effect, Layer, Number as Num, Option, Order, Schema, Array as Arr, Record as Rec } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
-import { SecurityAuditStore, type SecurityAuditStoreApi } from "./SecurityAuditStore"
+import { expectedAgentUsd } from "./audit-budget"
+import { type OrgSpendCheck, SecurityAuditStore, type SecurityAuditStoreApi } from "./SecurityAuditStore"
 
 const freshDb = useFreshTestDb()
 
@@ -26,7 +31,14 @@ const orgA = Schema.decodeSync(OrgId)("org_a")
 const orgB = Schema.decodeSync(OrgId)("org_b")
 const user = Schema.decodeSync(UserId)("user_a")
 /** A spend check no test reaches, for tests about the plan's invocations. */
-const NO_SPEND_LIMIT = { since: 0, limitUsd: Number.MAX_SAFE_INTEGER, sandboxFeeUsd: 0 }
+const NO_SPEND_LIMIT: OrgSpendCheck = {
+	since: 0,
+	limitUsd: Number.MAX_SAFE_INTEGER,
+	creditsLeftUsd: null,
+	sandboxFeeUsd: 0,
+	role: "hunter",
+	expectedUsd: expectedAgentUsd(DEFAULT_AUDIT_MODELS.us),
+}
 
 const withStore = <A, E>(body: (store: SecurityAuditStoreApi, db: TestDb) => Effect.Effect<A, E>) => {
 	const db = freshDb()
@@ -979,12 +991,12 @@ describe("SecurityAuditStore run admission", () => {
 		),
 	)
 
-	it.effect("frees a target whose running run was abandoned for more than 48 hours", () =>
+	it.effect("frees a target whose running run was abandoned for longer than any agent lasts", () =>
 		withStore((store) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { targetId, runId } = yield* seedRun(store, orgA, "sha-1")
-				yield* TestClock.adjust("47 hours")
+				yield* TestClock.adjust("5 hours")
 				const early = yield* Effect.flip(
 					scoped.startRun({ targetId, kind: "manual", sourceRef: "sha-2" }),
 				)
@@ -1004,7 +1016,7 @@ describe("SecurityAuditStore run admission", () => {
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
 				const { targetId, runId } = yield* seedRun(store, orgA, "sha-1")
-				yield* TestClock.adjust("47 hours")
+				yield* TestClock.adjust("5 hours")
 				yield* scoped.recordEvent(runId, { _tag: "Note", message: "still hunting" })
 				yield* TestClock.adjust("2 hours")
 				const refused = yield* Effect.flip(
@@ -1478,8 +1490,8 @@ describe("SecurityAuditStore org spend limit", () => {
 					const b = store.forOrg(orgB)
 					const runA = (yield* seedRun(store, orgA, "abc")).runId
 					const runB = (yield* seedRun(store, orgB, "abc")).runId
-					const limit = { since: 0, limitUsd: 5, sandboxFeeUsd: 0 }
-					yield* a.reserveOrgInvocation(runA, "recon-1", limit)
+					const limit = { ...NO_SPEND_LIMIT, limitUsd: 5 }
+					yield* a.reserveOrgInvocation(runA, "recon-1", { ...limit, role: "recon" })
 					yield* a.recordAgentCost(runA, "recon-1", 3.5)
 					const underLimit = yield* a.reserveOrgInvocation(runA, "hunter-1", limit)
 					// 3.5 bills as 4.2 in AI credits, under the limit. A replayed cost write sets the same
@@ -1503,7 +1515,7 @@ describe("SecurityAuditStore org spend limit", () => {
 						},
 						{
 							underLimit: "granted",
-							atLimit: "spend_limit_reached",
+							atLimit: "held",
 							retried: "granted",
 							otherOrg: "granted",
 							spentA: aiCreditsUsd(5),
@@ -1515,12 +1527,72 @@ describe("SecurityAuditStore org spend limit", () => {
 			),
 	)
 
+	it.effect("keeps money for a run's checks from its own hunters, agents at work and other runs", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				const a = store.forOrg(orgA)
+				const runA = (yield* seedRun(store, orgA, "abc")).runId
+				const other = yield* a.createTarget({
+					repository: "acme/other",
+					branch: "main",
+					createdBy: user,
+				})
+				const runB = (yield* a.startRun({
+					targetId: other.id,
+					kind: "manual",
+					sourceRef: "main",
+				})).id
+				// Every agent is expected to cost $1 of credits, so the numbers below are agents.
+				const each = 1 / 1.2 / 1.25
+				const expectedUsd = {
+					recon: each,
+					synthesis: each,
+					hunter: each,
+					critic: each,
+					"candidate-verifier": each,
+					"record-verifier": each,
+					formatter: each,
+				}
+				const check = { ...NO_SPEND_LIMIT, limitUsd: 5, expectedUsd }
+				const hunt = { ...check, keep: { "candidate-verifier": 2 } }
+				const verify = { ...check, role: "candidate-verifier" as const }
+				// $5: three hunters at work and $2 kept use it up, so a fourth would eat into the checks.
+				const hunters = yield* Effect.forEach(
+					["hunter-1", "hunter-2", "hunter-3", "hunter-4"],
+					(id) => a.reserveOrgInvocation(runA, id, hunt),
+				)
+				// Nothing is left beside what run A keeps, not even for a run that keeps nothing itself.
+				const beside = yield* a.reserveOrgInvocation(runB, "hunter-1", check)
+				const committed = yield* a.orgCommittedUsd
+				// The checks spend what was kept for them.
+				const checks = yield* Effect.forEach(["verify-1", "verify-2", "verify-3"], (id) =>
+					a.reserveOrgInvocation(runA, id, verify),
+				)
+				// Two hunters that failed no longer count as at work, so their money is free again.
+				yield* Effect.forEach(["hunter-1", "hunter-2"], (agentId) =>
+					a.recordEvent(runA, { _tag: "Agent", role: "hunter", agentId, outcome: "failed" }),
+				)
+				const freed = yield* a.reserveOrgInvocation(runB, "hunter-2", check)
+				assert.deepStrictEqual(
+					{ hunters, beside, committed: Num.round(committed, 0), checks, freed },
+					{
+						hunters: ["granted", "granted", "granted", "held"],
+						beside: "held",
+						committed: 5,
+						checks: ["granted", "granted", "held"],
+						freed: "granted",
+					},
+				)
+			}),
+		),
+	)
+
 	it.effect("prices an answered agent whose cost write was lost from its own event before the check", () =>
 		withStore((store) =>
 			Effect.gen(function* () {
 				const a = store.forOrg(orgA)
 				const { runId } = yield* seedRun(store, orgA, "abc")
-				const limit = { since: 0, limitUsd: 5, sandboxFeeUsd: 0 }
+				const limit = { ...NO_SPEND_LIMIT, limitUsd: 5 }
 				yield* a.reserveOrgInvocation(runId, "recon-1", limit)
 				// The agent answered and its event holds its cost, but recordAgentCost never landed.
 				yield* a.recordEvent(runId, {
@@ -1531,10 +1603,7 @@ describe("SecurityAuditStore org spend limit", () => {
 					usage: { inputTokens: 100, outputTokens: 10, costUsd: 6 },
 				})
 				const next = yield* a.reserveOrgInvocation(runId, "hunter-1", limit)
-				assert.deepStrictEqual(
-					[next, yield* a.orgSpendUsd(0)],
-					["spend_limit_reached", aiCreditsUsd(6)],
-				)
+				assert.deepStrictEqual([next, yield* a.orgSpendUsd(0)], ["held", aiCreditsUsd(6)])
 			}),
 		),
 	)

@@ -47,8 +47,13 @@ import {
 	String as Str,
 } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
-import { AiCredits, AiCreditsUnavailable, AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
-import { auditWithAgents, toSandboxStepError } from "./workflow.run"
+import {
+	AiCredits,
+	aiCreditsFrom,
+	AiCreditsExhausted,
+	AiCreditsUnavailable,
+} from "@maple/backend-core/billing/AiCredits"
+import { auditWithAgents, isPlatformRestart, toSandboxStepError } from "./workflow.run"
 
 const freshDb = useFreshTestDb()
 
@@ -216,6 +221,14 @@ const setup = Effect.gen(function* () {
 	})
 	return { store, target }
 })
+
+const limitTo = (store: SecurityAuditOrgStore, monthlySpendLimitUsd: number) =>
+	store.saveSettings({
+		monthlySpendLimitUsd,
+		discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
+		validationModel: "anthropic/claude-sonnet-5.5",
+		updatedBy: Schema.decodeSync(UserId)("user_a"),
+	})
 
 const payloadFor = (runId: string, priorRunId: string | null = null): SecurityAuditWorkflowPayload => ({
 	orgId: "org_a",
@@ -395,12 +408,14 @@ describe("auditWithAgents", () => {
 				return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
 			}),
 		)
-		const noCredits = Layer.succeed(AiCredits, {
-			ensure: () =>
+		const noCredits = Layer.succeed(
+			AiCredits,
+			aiCreditsFrom(() =>
 				Effect.fail(
 					new AiCreditsExhausted({ message: "no credits", reason: "no_credits", resetsAt: null }),
 				),
-		})
+			),
+		)
 		return Effect.gen(function* () {
 			const { store, target } = yield* setup
 			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
@@ -441,52 +456,35 @@ describe("auditWithAgents", () => {
 		)
 	})
 
-	it.effect(
-		"stops launching agents once the org's spend reaches its monthly limit, ending incomplete",
-		() =>
-			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				yield* store.saveSettings({
-					monthlySpendLimitUsd: 1,
-					discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-					validationModel: "anthropic/claude-sonnet-5.5",
-					updatedBy: Schema.decodeSync(UserId)("user_a"),
-				})
-				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-				const calls: Array<string> = []
-				const result = yield* auditWithAgents(payloadFor(run.id), () =>
-					Effect.succeed(scriptedAgents(calls, 0.25)),
-				).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-				)
-				const row = yield* store.getRun(run.id)
-				assert.deepStrictEqual(
-					{
-						status: result.status,
-						// Each agent bills $0.30 of models and $0.02 of sandbox: four reach the $1
-						// limit, and the fifth is refused.
-						agents: calls.length,
-						spent: Num.round((yield* store.orgSpendUsd(0)) * 100, 0) / 100,
-						reason: Option.map(row, (r) =>
-							maybe(r.incompleteReason, (reason) =>
-								Arr.contains(Str.split("; ")(reason), "org_spend_limit_reached"),
-							),
-						),
-					},
-					{ status: "incomplete", agents: 4, spent: 1.28, reason: Option.some(true) },
-				)
-			}).pipe(Effect.provide(testLayer())),
+	it.effect("spends nothing when the org's monthly limit cannot fund a whole audit", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			yield* limitTo(store, 1)
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const calls: Array<string> = []
+			yield* auditWithAgents(payloadFor(run.id), () =>
+				Effect.succeed(scriptedAgents(calls, 0.25)),
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+			)
+			const row = yield* store.getRun(run.id)
+			assert.deepStrictEqual(
+				[calls, yield* store.orgSpendUsd(0), Option.map(row, (r) => r.incompleteReason)],
+				[[], 0, Option.some("budget_cannot_fund_reconnaissance_and_reserves")],
+			)
+		}).pipe(Effect.provide(testLayer())),
 	)
 
 	it.effect("stops launching agents once the org's AI credits run out, ending incomplete", () => {
 		const checks = { left: 3 }
-		const runningOut = Layer.succeed(AiCredits, {
-			ensure: () =>
+		const runningOut = Layer.succeed(
+			AiCredits,
+			aiCreditsFrom(() =>
 				Effect.suspend(() => {
 					checks.left -= 1
 					return checks.left >= 0
-						? Effect.void
+						? Effect.succeedNone
 						: Effect.fail(
 								new AiCreditsExhausted({
 									message: "no credits left",
@@ -495,7 +493,8 @@ describe("auditWithAgents", () => {
 								}),
 							)
 				}),
-		})
+			),
+		)
 		return Effect.gen(function* () {
 			const { store, target } = yield* setup
 			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
@@ -536,15 +535,17 @@ describe("auditWithAgents", () => {
 	it.effect("waits out a billing outage before an agent instead of ending the run", () => {
 		// Five failed reads in a row: one agent's spend check retried through them.
 		const outage = { left: 5 }
-		const flaky = Layer.succeed(AiCredits, {
-			ensure: () =>
+		const flaky = Layer.succeed(
+			AiCredits,
+			aiCreditsFrom(() =>
 				Effect.suspend(() => {
 					outage.left -= 1
 					return outage.left >= 0
 						? Effect.fail(new AiCreditsUnavailable({ message: "Transport error" }))
-						: Effect.void
+						: Effect.succeedNone
 				}),
-		})
+			),
+		)
 		return Effect.gen(function* () {
 			const { store, target } = yield* setup
 			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
@@ -2058,3 +2059,266 @@ const flakyStore = (method: "finishRun" | "setExecutionProfile") =>
 			},
 		}
 	})
+
+const ROUTES = Arr.makeBy(90, (index) => 100 + index)
+const routeRefs = (route: number) => ({ ...refs, surface: `src/routes/r${route}.ts#POST /r${route}` })
+const claimOn = (route: number) => `claim/${route}`
+
+/** Mean provider cost of each role on real runs; agents here land between half and twice of it. */
+const MEAN_USD: Rec.ReadonlyRecord<AgentInvocation["role"], number> = {
+	recon: 0.25,
+	synthesis: 0.3,
+	hunter: 0.11,
+	critic: 0.18,
+	"candidate-verifier": 0.39,
+	"record-verifier": 0.3,
+	formatter: 0.02,
+}
+
+/** A number from 0 to 1 fixed by the agent's id, so a test's costs vary and never flake. */
+const spread = (agentId: string) =>
+	(Arr.reduce(
+		Str.split("")(agentId),
+		7,
+		(hash, char) => (hash * 31 + Option.getOrElse(Str.charCodeAt(0)(char), () => 0)) % 1009,
+	) %
+		100) /
+	100
+
+/** Ninety units, a claim on every third: far more work than the limits below can pay for. */
+const busyAgents = (calls: Array<string>, spent: { usd: number }): AuditAgentsApi => ({
+	run: (invocation) =>
+		Effect.sync(() => {
+			calls.push(invocation.agentId)
+			const costUsd = MEAN_USD[invocation.role] * (0.5 + 1.5 * spread(invocation.agentId))
+			spent.usd += aiCreditsUsd(costUsd) + 0.02
+			const claim = /claim\/(\d+)/u.exec(invocation.prompt)?.[0] ?? "claim/missing"
+			const answer = () => {
+				switch (invocation.role) {
+					case "recon":
+						return "facts"
+					case "synthesis":
+						return JSON.stringify({
+							architecture_md: "An API.",
+							units: Arr.map(ROUTES, (route) => ({
+								canonical_refs: routeRefs(route),
+								surface: `POST /r${route}`,
+								boundary: "org scope",
+								subsystem: "src",
+								attack_class: "Access control",
+								starting_paths: [`src/routes/r${route}.ts`],
+								ordinary_attack_class_block: "ATTACK-CLASSES.md#Access control",
+								selected_companion_blocks: [],
+								excluded_blocks: [],
+							})),
+						})
+					case "hunter": {
+						const owned = Arr.filter(ROUTES, (route) =>
+							Str.includes(`"coverage_id":"${coverageId(routeRefs(route))}"`)(
+								invocation.prompt,
+							),
+						)
+						const { verdict: _verdict, ...claimed } = keysFinding
+						return JSON.stringify({
+							units: Arr.map(owned, (route) => ({
+								coverage_id: coverageId(routeRefs(route)),
+								disposition: route % 3 === 0 ? "candidate" : "covered",
+								reviewed_paths: ["src/routes/keys.ts"],
+								checks: [
+									{
+										agent_id: invocation.agentId,
+										reviewed_paths: ["src/routes/keys.ts"],
+										invariant: "org scope",
+										method: "source",
+										result: "read",
+										artifact: null,
+									},
+								],
+								candidate_fingerprints: route % 3 === 0 ? [claimOn(route)] : [],
+								unresolved: [],
+							})),
+							candidates: Arr.flatMap(owned, (route) =>
+								route % 3 === 0
+									? [
+											{
+												...claimed,
+												proposed_verdict: "confirmed",
+												fingerprint: claimOn(route),
+											},
+										]
+									: [],
+							),
+						})
+					}
+					case "candidate-verifier":
+						return JSON.stringify({
+							decision: "confirmed",
+							record: { ...keysFinding, fingerprint: claim },
+						})
+					case "record-verifier":
+						return JSON.stringify({ decision: "verified", fingerprint: claim })
+					default:
+						return JSON.stringify({
+							missing_units: [],
+							reassign_ids: [],
+							resolved_prior_leads: [],
+						})
+				}
+			}
+			return { text: answer(), usage: { inputTokens: 100, outputTokens: 10, costUsd } }
+		}),
+})
+
+/** What a finished run leaves: every claim it raised has a verdict, and no unit is left half done. */
+const outcomeOf = (store: SecurityAuditOrgStore, runId: string) =>
+	Effect.gen(function* () {
+		const row = Option.getOrThrow(yield* store.getRun(runId))
+		const units = yield* store.listUnits(runId)
+		const findings = yield* store.listRunFindings(runId)
+		const raised = Arr.dedupe(Arr.flatMap(units, (u) => u.unit.result_fingerprints)).sort()
+		return {
+			status: row.status,
+			reason: row.incompleteReason,
+			raised: raised.length,
+			unchecked: Arr.filter(raised, (claim) => !Arr.some(findings, (f) => f.fingerprint === claim)),
+			open: Arr.filter(units, (u) => u.status === "planned" || u.status === "in_progress").length,
+			hunted: Arr.filter(units, (u) => u.status === "covered" || u.status === "candidate").length,
+		}
+	})
+
+describe("auditWithAgents, inside a limit", () => {
+	it.effect.each([10, 20])("finishes inside a $%d limit with every claim checked", (limitUsd) =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			yield* limitTo(store, limitUsd)
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const recorded = new Map<string, unknown>()
+			const [first, replayed]: [Array<string>, Array<string>] = [[], []]
+			const spent = { usd: 0 }
+			const payload = { ...payloadFor(run.id), budget: null }
+			const replaying = replayingStep(recorded)
+			const evictions = { settle: 1 }
+			// Evicted once at settle: the replay must take every held and granted decision again.
+			const step: Cloudflare.WorkflowStep["Service"] = {
+				...replaying,
+				do: (options) => {
+					if (options.name !== "settle" || evictions.settle === 0) return replaying.do(options)
+					evictions.settle -= 1
+					return Effect.interrupt
+				},
+			}
+			const once = (calls: Array<string>) =>
+				auditWithAgents(payload, () => Effect.succeed(busyAgents(calls, spent))).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, step),
+				)
+			yield* Effect.exit(once(first))
+			yield* once(replayed)
+			const outcome = yield* outcomeOf(store, run.id)
+			assert.deepStrictEqual(
+				{ status: outcome.status, unchecked: outcome.unchecked, open: outcome.open, replayed },
+				{ status: "complete", unchecked: [], open: 0, replayed: [] },
+			)
+			assert.isAbove(outcome.raised, 0)
+			assert.isAtMost(yield* store.orgSpendUsd(0), limitUsd)
+			// Most of the money was used: the reserve is for the checks, not left over out of caution.
+			assert.isAbove(spent.usd, limitUsd * 0.6)
+		}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect("finishes on the AI credits an org has left when they run out before its limit", () => {
+		const spent = { usd: 0 }
+		const balance = Layer.succeed(
+			AiCredits,
+			aiCreditsFrom(() => Effect.sync(() => Option.some(12 - spent.usd))),
+		)
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			yield* limitTo(store, 500)
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			yield* auditWithAgents({ ...payloadFor(run.id), budget: null }, () =>
+				Effect.succeed(busyAgents([], spent)),
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+			)
+			const outcome = yield* outcomeOf(store, run.id)
+			assert.deepStrictEqual([outcome.status, outcome.unchecked], ["complete", []])
+			assert.isAtMost(spent.usd, 12)
+		}).pipe(Effect.provide(Layer.merge(testLayer(), balance)))
+	})
+})
+
+describe("auditWithAgents, a run that stops", () => {
+	it("tells a platform restart from a run that is over", () => {
+		const died = (message: string) => isPlatformRestart(Cause.die(new Error(message)))
+		assert.deepStrictEqual(
+			[
+				isPlatformRestart(Cause.interrupt()),
+				died("Durable Object instance is no longer active"),
+				died("Durable Object reset because its code was updated."),
+				died('relation "security_audit_runs" does not exist'),
+				isPlatformRestart(Cause.fail(new Error("cannot pin main"))),
+			],
+			[true, true, true, false, false],
+		)
+	})
+
+	it.effect("leaves the run open for the replay when the platform restarts it, then finishes it", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const replaying = replayingStep(new Map())
+			const restarts = { left: 1 }
+			const step: Cloudflare.WorkflowStep["Service"] = {
+				...replaying,
+				do: (options) => {
+					if (options.name !== "repo-size" || restarts.left === 0) return replaying.do(options)
+					restarts.left -= 1
+					return Effect.die(new Error("Durable Object instance is no longer active"))
+				},
+			}
+			const once = auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, step),
+			)
+			const statusOf = Effect.map(store.getRun(run.id), (row) => Option.getOrThrow(row).status)
+			yield* Effect.exit(once)
+			const between = yield* statusOf
+			yield* once
+			assert.deepStrictEqual([between, yield* statusOf], ["in_progress", "complete"])
+		}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect("keeps what it audited when it dies late, and the next run carries it forward", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const replaying = replayingStep(new Map())
+			const step: Cloudflare.WorkflowStep["Service"] = {
+				...replaying,
+				do: (options) =>
+					options.name === "settle"
+						? Effect.die(new Error("step settle ran out of retries"))
+						: replaying.do(options),
+			}
+			yield* Effect.exit(
+				auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, step),
+				),
+			)
+			const row = Option.getOrThrow(yield* store.getRun(run.id))
+			const prior = yield* store.latestPriorRun(target.id)
+			assert.deepStrictEqual(
+				[
+					row.status,
+					row.incompleteReason,
+					Str.includes("ran out of retries")(row.error ?? ""),
+					Option.map(prior, (r) => r.id),
+				],
+				["incomplete", "run_interrupted", true, Option.some(run.id)],
+			)
+		}).pipe(Effect.provide(testLayer())),
+	)
+})

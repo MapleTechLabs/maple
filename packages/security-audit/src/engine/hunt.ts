@@ -3,7 +3,16 @@
  * before any hunter launches; a `deep` run repeats waves until a post-wave critic and a separate
  * final-clean critic both accept no work.
  */
-import { Number as Num, Effect, Option, Ref, Schema, Array as Arr, Record as Rec } from "effect"
+import {
+	Number as Num,
+	Effect,
+	Option,
+	Ref,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { criticPrompt, hunterPrompt, refusedBlockRefsRepair } from "../prompts"
 import { type Candidate, candidateErrors, CriticResult, HunterResult } from "../results"
 import { ledgerErrors } from "../validators"
@@ -21,45 +30,30 @@ import {
 	reviewProposal,
 	seedUnit,
 } from "./ledger"
+import { fundingPlan } from "./claims"
 import type { AuditStoreError } from "./ports"
 import type { EngineState, Engine, RepairReview } from "./state"
+import { validateReadyClaims } from "./validate"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const BUDGET_DEFER = "budget_cannot_reserve_critics_and_validation"
 /** A unit whose hunters returned unusable results this many times is deferred, not retried forever. */
 const MAX_UNIT_FAILURES = 2
-const PEER_ID_LIMIT = 300
-
-const candidateRank = (entry: { readonly candidate: Candidate; readonly agentId: string }) =>
-	[
-		entry.candidate.proposed_verdict === "confirmed" ? 0 : 1,
-		-entry.candidate.trace.length,
-		entry.agentId,
-	] as const
-
-/** The strongest proposal for a fingerprint, chosen deterministically so a replay agrees. */
-export const strongest = <E extends { readonly candidate: Candidate; readonly agentId: string }>(
-	entries: ReadonlyArray<E>,
-) =>
-	[...entries].sort((a, b) => {
-		const [x, y] = [candidateRank(a), candidateRank(b)]
-		return x[0] !== y[0]
-			? Num.subtract(x[0], y[0])
-			: x[1] !== y[1]
-				? Num.subtract(x[1], y[1])
-				: x[2] < y[2]
-					? -1
-					: x[2] > y[2]
-						? 1
-						: 0
-	})[0]
+const PEER_LIMIT = 300
+/** Critics in a row that only narrow covered units before the skill calls the coverage converged. */
+const CONVERGED_AFTER = 2
 
 /**
  * Verifier calls the fingerprints already found will need, or 30% of the balance when larger. A
  * fingerprint is one verifier however many units carry or raise it.
  */
 const validationReserve = (s: EngineState, perCandidate: number, balance: number): number => {
-	const fingerprints = new Set([...s.candidates.keys(), ...Arr.map(s.carried, (c) => c.record.fingerprint)])
+	const fingerprints = new Set(
+		Arr.filter(
+			[...s.candidates.keys(), ...Arr.map(s.carried, (c) => c.record.fingerprint)],
+			(fingerprint) => !s.decidedAt.has(fingerprint),
+		),
+	)
 	return Num.ReducerMax.combine(
 		Num.multiply(fingerprints.size, perCandidate),
 		Math.ceil(Num.multiply(balance, 0.3)),
@@ -166,7 +160,8 @@ const runHunter = (
 	engine: Engine,
 	units: ReadonlyArray<LedgerUnit>,
 	agentId: string,
-	peers: ReadonlyArray<string>,
+	peers: ReadonlyArray<LedgerUnit>,
+	hunting: number,
 ) =>
 	Effect.gen(function* () {
 		const s = yield* Ref.get(engine.state)
@@ -180,7 +175,11 @@ const runHunter = (
 				architectureMd: s.architectureMd,
 				units,
 				carriedExclusions,
-				peerCoverageIds: peers.slice(0, PEER_ID_LIMIT),
+				peers: Arr.map(peers.slice(0, PEER_LIMIT), (unit) => ({
+					peer_coverage_id: unit.coverage_id,
+					attack_class: unit.attack_class,
+					starting_paths: unit.starting_paths,
+				})),
 				repoTree: engine.input.repoTree,
 				scratchPath: `agents/${agentId}/scratch/`,
 				artifactsPath: `agents/${agentId}/artifacts/`,
@@ -188,16 +187,30 @@ const runHunter = (
 			},
 			engine.context(agentId),
 		)
-		const result = yield* engine.invoke("hunter", agentId, prompt, HunterResult)
+		const outcome = yield* engine.invokeRescuing(
+			"hunter",
+			agentId,
+			prompt,
+			HunterResult,
+			// The hunters beside it raise claims too, and both critics are still to come.
+			fundingPlan(engine.input, s, {
+				hunters: hunting,
+				critics: engine.input.profile === "quick" ? 1 : 2,
+			}),
+		)
+		const owned = Arr.map(units, (unit) => unit.coverage_id)
 		yield* engine.mutate((current) => [
 			undefined,
-			applyHunterResult(
-				current,
-				Arr.map(units, (unit) => unit.coverage_id),
-				agentId,
-				result,
-			),
+			outcome._tag === "Held"
+				? { ...current, ledger: defer(current.ledger, new Set(owned), BUDGET_DEFER) }
+				: applyHunterResult(
+						current,
+						owned,
+						agentId,
+						outcome._tag === "Decoded" ? outcome.value : undefined,
+					),
 		])
+		return outcome._tag === "Held"
 	})
 
 /**
@@ -335,7 +348,17 @@ const planCritic = (
 			),
 		),
 	)
-	const reopened = reopen(admitted.ledger, reassign, `coverage critic ${agentId} reassigned this unit`)
+	// The critic's own reason, by whichever name it used; the skill archives it with the attempt.
+	const reasons = Arr.reduce(result.reassign_ids, new Map<string, string>(), (acc, raw, index) => {
+		const reason = Str.trim(result.reassign_reasons[raw] ?? "")
+		const id = reassignIds[index]
+		return reason === "" || id === undefined ? acc : new Map(acc).set(id, reason)
+	})
+	const reopened = reopen(
+		admitted.ledger,
+		reassign,
+		(id) => reasons.get(id) ?? `coverage critic ${agentId} reassigned this unit`,
+	)
 	const resolved = new Set(result.resolved_prior_leads)
 	// A carried unit links its prior record through `carried_fingerprint`; earlier critics' marks stay.
 	const marked = Arr.map(reopened, (unit) => {
@@ -359,13 +382,34 @@ const planCritic = (
 			),
 		),
 	)
+	// Work on an attack class and boundary no covered unit holds yet; the rest only narrows coverage.
+	const held = new Set(
+		Arr.map(
+			Arr.filter(current.ledger, (u) => u.status === "covered"),
+			coverageClass,
+		),
+	)
+	const novel = Arr.filter(
+		marked,
+		(u) => planned.has(u.coverage_id) && (reassign.has(u.coverage_id) || !held.has(coverageClass(u))),
+	).length
 	const ledger = deferReason === undefined ? marked : defer(marked, planned, deferReason)
 	const ledgerRefused = Arr.map(admitted.refused, (r) => `refused: ${r.coverage_id}: ${r.reason}`)
-	return { accepted: planned.size, ledgerRefused, ledger }
+	return { accepted: planned.size, novel, ledgerRefused, ledger }
 }
 
+/** The attack class and boundary a unit covers, as the skill's convergence rule compares them. */
+const coverageClass = (unit: LedgerUnit): string =>
+	`${unit.canonical_refs.attack_class}\u0000${unit.canonical_refs.boundary}`
+
+/** `Applied` with the work the critic planned; `Held` when its money is kept for validation. */
+type CriticOutcome =
+	| { readonly _tag: "Applied"; readonly accepted: number; readonly novel: number }
+	| { readonly _tag: "Held" }
+	| { readonly _tag: "Unavailable" }
+
 /**
- * Runs one critic and applies what it accepts. Returns the amount of accepted work, or undefined.
+ * Runs one critic and applies what it accepts.
  * With `deferAccepted` (quick profile, or a budget that cannot fund another wave) accepted work is
  * recorded as deferred with `deferReason` instead of queued.
  */
@@ -375,7 +419,7 @@ const runCritic = (
 	wave: number,
 	deferReason: string | undefined,
 ) =>
-	Effect.gen(function* () {
+	Effect.gen(function* (): Effect.fn.Return<CriticOutcome, AuditStoreError> {
 		const s = yield* Ref.get(engine.state)
 		// A gap critic is the retained final-clean critic recording what the run cannot fund: its own id.
 		const agentId = `critic-w${wave}-${kind === "post-wave" ? "post" : kind === "gap" ? "gap" : "final"}`
@@ -405,25 +449,31 @@ const runCritic = (
 		)
 		// One repair turn before the run loses its planning: a critic's JSON is long and easy to break,
 		// and its block references easy to invent.
-		const result = yield* engine.invokeRepairing(
+		const answer = yield* engine.invokeRepairing(
 			"critic",
 			agentId,
 			prompt,
 			CriticResult,
+			fundingPlan(engine.input, s, {
+				hunters: 0,
+				critics: kind === "post-wave" && engine.input.profile !== "quick" ? 1 : 0,
+			}),
 			unknownBlocksReview(
 				engine,
 				kind,
-				(answer) => planCritic(engine, s, answer, agentId, deferReason).accepted,
+				(proposed) => planCritic(engine, s, proposed, agentId, deferReason).accepted,
 			),
 		)
-		if (result === undefined) return undefined
+		if (answer._tag === "Held") return { _tag: "Held" }
+		if (answer._tag !== "Decoded") return { _tag: "Unavailable" }
+		const result = answer.value
 		const reviews = Arr.map(result.missing_units, (unit) => ({ unit, review: reviewProposal(unit) }))
 		const notes = Arr.flatMap(reviews, ({ unit, review }) => present(proposalNote(unit, review)))
 		const reviewRefused = Arr.filter(reviews, ({ review }) => review._tag === "Refused").length
 		const outcome = yield* engine.mutate((current) => {
 			const plan = planCritic(engine, current, result, agentId, deferReason)
 			return [
-				{ accepted: plan.accepted, ledgerRefused: plan.ledgerRefused },
+				{ accepted: plan.accepted, novel: plan.novel, ledgerRefused: plan.ledgerRefused },
 				{ ...current, ledger: plan.ledger, uncovered: [] },
 			]
 		})
@@ -438,13 +488,14 @@ const runCritic = (
 		yield* Effect.annotateCurrentSpan({
 			"maple.security_audit.proposed_units": result.missing_units.length,
 			"maple.security_audit.accepted_units": outcome.accepted,
+			"maple.security_audit.novel_units": outcome.novel,
 			"maple.security_audit.refused_units": refusedCount,
 		})
 		if (refusedCount > 0)
 			yield* engine.gap(
 				`${agentId} proposed ${refusedCount} of ${result.missing_units.length} units the ledger refused`,
 			)
-		return outcome.accepted
+		return { _tag: "Applied", accepted: outcome.accepted, novel: outcome.novel }
 	}).pipe(
 		Effect.withSpan("SecurityAudit.critic", {
 			attributes: { "maple.security_audit.critic_kind": kind, "maple.security_audit.wave": wave },
@@ -461,15 +512,16 @@ export const runHunting = (engine: Engine) =>
 		const size = input.unitsPerHunter ?? (input.profile === "deep" ? 1 : 3)
 		const finalCriticReserve = quick ? 0 : 1
 
-		const setClean = (clean: boolean) => Ref.update(engine.state, (s) => ({ ...s, criticClean: clean }))
+		const settleCritics = (critics: EngineState["critics"]) =>
+			Ref.update(engine.state, (s) => ({ ...s, critics }))
 
-		const deferQueued = (reason: string) =>
+		const deferQueued = (reason: string, disclose = true) =>
 			Effect.gen(function* () {
 				const s = yield* Ref.get(engine.state)
 				const ids = new Set(Arr.map(huntable(s.ledger), (unit) => unit.coverage_id))
 				if (ids.size === 0) return
 				yield* engine.mutate((c) => [undefined, { ...c, ledger: defer(c.ledger, ids, reason) }])
-				yield* engine.gap(reason)
+				if (disclose) yield* engine.gap(reason)
 			})
 
 		/**
@@ -489,6 +541,10 @@ export const runHunting = (engine: Engine) =>
 					yield* runCritic(engine, "gap", wave, reason)
 			})
 
+		/**
+		 * Hunts the planned units. `none` when the run cannot pay for one hunter; `partial` when the
+		 * money that is left belongs to validation, so no later wave may launch either.
+		 */
 		const launchWave = (wave: number, planned: ReadonlyArray<LedgerUnit>) =>
 			Effect.gen(function* () {
 				const s = yield* Ref.get(engine.state)
@@ -505,7 +561,7 @@ export const runHunting = (engine: Engine) =>
 									validationReserve(s, perCandidate, Num.subtract(left, critics)),
 								),
 							)
-				if (allowance <= 0) return false
+				if (allowance <= 0) return "none" as const
 				const launch = groups.slice(0, allowance)
 				const unfunded = new Set(
 					Arr.map(groups.slice(launch.length).flat(), (unit) => unit.coverage_id),
@@ -535,39 +591,63 @@ export const runHunting = (engine: Engine) =>
 					phase: `wave-${wave}`,
 					detail: `${owners.length} hunters over ${launch.flat().length} units`,
 				})
-				const allIds = Arr.map(launch.flat(), (unit) => unit.coverage_id)
-				yield* Effect.forEach(
+				const all = launch.flat()
+				const concurrency = input.concurrency ?? 4
+				const held = yield* Effect.forEach(
 					owners,
 					({ group, agentId }) =>
 						runHunter(
 							engine,
 							group,
 							agentId,
-							Arr.filter(allIds, (id) => !Arr.some(group, (unit) => unit.coverage_id === id)),
+							Arr.filter(all, (peer) => !group.includes(peer)),
+							Num.ReducerMin.combine(concurrency, owners.length),
 						),
-					{ concurrency: input.concurrency ?? 4, discard: true },
+					{ concurrency },
 				)
 				yield* engine.persist
-				return true
-			})
+				const refused = Arr.filter(held, (isHeld) => isHeld).length
+				if (refused === 0) return "full" as const
+				yield* engine.gap(BUDGET_DEFER)
+				return refused === owners.length ? ("none" as const) : ("partial" as const)
+			}).pipe(
+				Effect.withSpan("SecurityAudit.wave", {
+					attributes: {
+						"maple.security_audit.wave": wave,
+						"maple.security_audit.planned_units": planned.length,
+					},
+				}),
+			)
 
-		const loop = (wave: number): Effect.Effect<void, AuditStoreError> =>
+		/**
+		 * One wave, its critic, then the claims that wave settled. `narrow` counts the critics in a row
+		 * that only narrowed covered units.
+		 */
+		const loop = (wave: number, narrow: number): Effect.Effect<void, AuditStoreError> =>
 			Effect.gen(function* () {
 				const planned = huntable((yield* Ref.get(engine.state)).ledger)
-				if (planned.length > 0 && !(yield* launchWave(wave, planned))) {
+				if (planned.length > 0) {
+					const launched = yield* launchWave(wave, planned)
 					// A run that hunted nothing has not audited its planned work, whatever else it validates.
-					if (wave === 1) yield* engine.fail("budget_cannot_fund_a_hunter")
-					return yield* recordGap(wave, BUDGET_DEFER, false)
+					if (launched === "none" && wave === 1) yield* engine.fail("budget_cannot_fund_a_hunter")
+					if (launched !== "full") {
+						yield* validateReadyClaims(engine, wave)
+						return yield* recordGap(wave, BUDGET_DEFER, false)
+					}
 				}
 				// The post-wave critic was reserved before the wave; for quick it is the one final critic.
-				const accepted = yield* runCritic(
+				const critic = yield* runCritic(
 					engine,
 					"post-wave",
 					wave,
 					quick ? "quick_profile_final_critic" : undefined,
 				)
-				if (accepted === undefined)
-					return yield* engine.fail(`critic_unavailable: post-wave critic after wave ${wave}`)
+				// Checked now, not after the last wave: a run that stops early keeps what it paid for.
+				yield* validateReadyClaims(engine, wave)
+				if (critic._tag === "Held") return yield* deferQueued(BUDGET_DEFER)
+				// A critic is a second opinion on coverage: without one the run is partial, not broken.
+				if (critic._tag === "Unavailable")
+					yield* engine.gap(`critic_unavailable: post-wave critic after wave ${wave}`)
 				if (quick) {
 					// A unit whose hunter failed is not left planned in a finished run.
 					yield* deferQueued("quick_profile_final_critic")
@@ -575,18 +655,34 @@ export const runHunting = (engine: Engine) =>
 						"quick profile: one hunter wave and one final critic, partial coverage",
 					)
 				}
-				if (accepted > 0 || huntable((yield* Ref.get(engine.state)).ledger).length > 0) {
+				const queued = huntable((yield* Ref.get(engine.state)).ledger).length
+				if (queued > 0) {
+					const narrowed =
+						critic._tag === "Applied" && critic.accepted === queued && critic.novel === 0
+							? Num.increment(narrow)
+							: 0
+					if (narrowed >= CONVERGED_AFTER) {
+						yield* deferQueued("critic_converged", false)
+						yield* engine.event({
+							_tag: "Note",
+							message: `critic_converged: the last ${CONVERGED_AFTER} critics only narrowed units already covered`,
+						})
+						return yield* settleCritics("converged")
+					}
 					return wave >= maxWaves
 						? yield* recordGap(wave, "max_waves_reached", false)
-						: yield* loop(Num.increment(wave))
+						: yield* loop(Num.increment(wave), narrowed)
 				}
-				const clean = yield* runCritic(engine, "final-clean", wave, undefined)
-				if (clean === undefined) return yield* engine.fail("critic_unavailable: final-clean critic")
-				if (clean === 0) return yield* setClean(true)
+				const final = yield* runCritic(engine, "final-clean", wave, undefined)
+				if (final._tag === "Held") return yield* engine.gap("critic_not_funded: final-clean critic")
+				if (final._tag === "Unavailable")
+					return yield* engine.gap("critic_unavailable: final-clean critic")
+				if (final.accepted === 0)
+					return critic._tag === "Applied" ? yield* settleCritics("clean") : undefined
 				return wave >= maxWaves
 					? yield* recordGap(wave, "max_waves_reached", true)
-					: yield* loop(Num.increment(wave))
+					: yield* loop(Num.increment(wave), 0)
 			})
 
-		yield* loop(1)
+		yield* loop(1, 0)
 	})

@@ -134,6 +134,21 @@ export const SecurityAuditTarget = Schema.Struct({
 })
 export type SecurityAuditTarget = typeof SecurityAuditTarget.Type
 
+/** An unfinished run's agents at work, and the money it keeps to check what it found. */
+export const SecurityAuditRunActivity = Schema.Struct({
+	/** AI credits (US dollars) kept for the checks still owed. */
+	reservedUsd: Schema.Number,
+	/** Oldest first. `role` is null for an agent started before roles were recorded. */
+	activeAgents: Schema.Array(
+		Schema.Struct({
+			agentId: Schema.String,
+			role: Schema.NullOr(Schema.String),
+			startedAt: Schema.Number,
+		}),
+	),
+})
+export type SecurityAuditRunActivity = typeof SecurityAuditRunActivity.Type
+
 const runFields = {
 	id: SecurityAuditRunId,
 	targetId: SecurityAuditTargetId,
@@ -146,7 +161,7 @@ const runFields = {
 	invocationsSpent: Schema.Number,
 	inputTokens: Schema.Number,
 	outputTokens: Schema.Number,
-	/** What the run's models cost, in AI credits (US dollars); null until the run settles. */
+	/** What the run's models cost so far, in AI credits (US dollars); null before any agent is priced. */
 	costUsd: Schema.NullOr(Schema.Number),
 	/** The sandbox fee its agents were charged, in AI credits (US dollars), as they launched. */
 	sandboxUsd: Schema.Number,
@@ -157,6 +172,8 @@ const runFields = {
 	error: Schema.NullOr(Schema.String),
 	startedAt: Schema.Number,
 	finishedAt: Schema.NullOr(Schema.Number),
+	/** What the run is doing now; absent once it finished. */
+	activity: Schema.optionalKey(SecurityAuditRunActivity),
 }
 
 export const SecurityAuditRun = Schema.Struct(runFields)

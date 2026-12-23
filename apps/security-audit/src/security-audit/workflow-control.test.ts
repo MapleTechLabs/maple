@@ -83,3 +83,20 @@ it.effect("securityAuditWorkflowControl.cancel", () =>
 		)
 	}),
 )
+
+it.effect("securityAuditWorkflowControl.hasEnded", () =>
+	Effect.gen(function* () {
+		// over or gone means nothing will settle the row; a binding error says neither
+		const ended = yield* Effect.forEach(
+			[
+				{ status: "running" },
+				{ status: "errored" },
+				{ status: "complete" },
+				{ get: "instance.not_found" },
+				{ get: "HTTP 404: Not Found" },
+			],
+			(instance) => securityAuditWorkflowControl(handle(instance)).hasEnded("run-1"),
+		)
+		assert.deepStrictEqual(ended, [false, true, true, true, false])
+	}),
+)

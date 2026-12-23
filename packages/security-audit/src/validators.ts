@@ -3,7 +3,7 @@
  * is valid exactly when Cloudflare's own checker says so, and a skill bump that tightens the
  * contract tightens ours with it.
  */
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import * as LedgerValidator from "../skill/validate-coverage-ledger.cjs"
 import * as FindingsValidator from "../skill/validate-findings.cjs"
 import reportSchema from "../skill/report-schema.json" with { type: "json" }
@@ -53,9 +53,58 @@ export const isSafeAgentId = (value: string): boolean => LedgerValidator.isSafeA
 
 export const isSafeRelativePath = (value: string): boolean => LedgerValidator.isSafeRelativePath(value)
 
+/**
+ * The one upstream check that needs the output directory on disk. A run has none: its artifacts are
+ * in object storage, and the engine only accepts a path the host promoted (`EngineState.promoted`).
+ */
+const NO_LEDGER_DIRECTORY = "cannot be checked without the ledger directory"
+
+const isLedgerRule = (error: string) => !Str.endsWith(NO_LEDGER_DIRECTORY)(error)
+
+const documentErrors = (ledger: unknown): ReadonlyArray<string> => {
+	const reported = LedgerValidator.validateDocument(asWritten(ledger))
+	const errors = Arr.filter(reported, isLedgerRule)
+	if (errors.length > 0 || reported.length < LedgerValidator.LIMITS.validationErrors) return errors
+	// The skipped check alone filled the validator's error list, so units past it went unread: check
+	// each unit by itself, then the rules between units with no local check in the way.
+	const units = Arr.isArray(ledger) ? ledger : []
+	return [
+		...Arr.flatMap(units, (unit) =>
+			Arr.filter(LedgerValidator.validateDocument(asWritten([unit])), isLedgerRule),
+		),
+		...LedgerValidator.validateDocument(asWritten(Arr.map(units, withoutLocalChecks))),
+	]
+}
+
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+
+const asSourceChecks = (checks: unknown) =>
+	Arr.isArray(checks)
+		? Arr.map(checks, (check) =>
+				isObject(check) && check.method === "local"
+					? { ...check, method: "source", artifact: null }
+					: check,
+			)
+		: checks
+
+const withoutLocalChecks = (unit: unknown) =>
+	isObject(unit)
+		? {
+				...unit,
+				local_checks: asSourceChecks(unit.local_checks),
+				attempts: Arr.isArray(unit.attempts)
+					? Arr.map(unit.attempts, (attempt) =>
+							isObject(attempt)
+								? { ...attempt, local_checks: asSourceChecks(attempt.local_checks) }
+								: attempt,
+						)
+					: unit.attempts,
+			}
+		: unit
+
 /** Errors the upstream ledger validator reports; empty means valid. */
 export const ledgerErrors = (ledger: ReadonlyArray<CoverageUnit>): ReadonlyArray<string> =>
-	LedgerValidator.validateDocument(asWritten(ledger))
+	documentErrors(ledger)
 
 /** Errors the upstream findings validator reports against `report-schema.json`; empty means valid. */
 export const findingsErrors = (findings: ReadonlyArray<Finding>): ReadonlyArray<string> =>
@@ -63,7 +112,7 @@ export const findingsErrors = (findings: ReadonlyArray<Finding>): ReadonlyArray<
 
 export const validateLedger = (ledger: unknown) =>
 	Effect.gen(function* () {
-		const errors = LedgerValidator.validateDocument(asWritten(ledger))
+		const errors = documentErrors(ledger)
 		if (errors.length > 0) return yield* failWith("ledger", errors)
 		return yield* Schema.decodeUnknownEffect(Ledger)(ledger).pipe(
 			Effect.mapError((cause) => failWith("ledger", [cause.message])),

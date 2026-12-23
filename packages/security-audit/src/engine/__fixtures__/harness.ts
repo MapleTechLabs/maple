@@ -11,6 +11,7 @@ import {
 	type AgentInvocation,
 	AuditAgentError,
 	AuditAgents,
+	AuditFundsHeldError,
 	type AuditEvent,
 	type AuditReports,
 	AuditStore,
@@ -178,6 +179,8 @@ export interface Recorded {
 	readonly events: Array<AuditEvent>
 	ledger: ReadonlyArray<CoverageUnit>
 	findings: ReadonlyArray<Finding>
+	/** Each time the findings were saved: their fingerprints, and the last agent that ran before. */
+	readonly saves: Array<{ readonly findings: ReadonlyArray<string>; readonly after: string | undefined }>
 	estimates: ReadonlyMap<string, EstimatedSeverity>
 	reports: AuditReports | undefined
 }
@@ -212,21 +215,24 @@ export const agentFailure = (invocation: AgentInvocation) =>
  */
 export const runScripted = (
 	input: AuditRunInput,
-	answer: (invocation: AgentInvocation) => string | AgentAnswer | AuditAgentError,
+	answer: (invocation: AgentInvocation) => string | AgentAnswer | AuditAgentError | AuditFundsHeldError,
 ) => {
 	const recorded: Recorded = {
 		invocations: [],
 		events: [],
 		ledger: [],
 		findings: [],
+		saves: [],
 		estimates: new Map(),
 		reports: undefined,
 	}
 	const agents = Layer.succeed(AuditAgents, {
 		run: (invocation) =>
-			Effect.suspend((): Effect.Effect<AgentAnswer, AuditAgentError> => {
-				recorded.invocations.push(invocation)
+			Effect.suspend((): Effect.Effect<AgentAnswer, AuditAgentError | AuditFundsHeldError> => {
 				const scripted = answer(invocation)
+				// A held agent never ran.
+				if (Schema.is(AuditFundsHeldError)(scripted)) return Effect.fail(scripted)
+				recorded.invocations.push(invocation)
 				return typeof scripted === "string"
 					? Effect.succeed({ text: scripted })
 					: Schema.is(AuditAgentError)(scripted)
@@ -241,6 +247,10 @@ export const runScripted = (
 		saveFindings: (_, findings, estimates) =>
 			Effect.sync(() => {
 				recorded.findings = findings
+				recorded.saves.push({
+					findings: Arr.map(findings, (f) => f.fingerprint),
+					after: recorded.invocations.at(-1)?.agentId,
+				})
 				recorded.estimates = estimates
 			}),
 		saveReports: (_, reports) => Effect.sync(() => void (recorded.reports = reports)),

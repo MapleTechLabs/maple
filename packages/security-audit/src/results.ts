@@ -1,9 +1,10 @@
 /**
  * What each delegated agent returns, and the one way its text becomes a value.
  *
- * The skill: "Return exactly one JSON object, with no surrounding prose", and the parent discards a
- * malformed or prose-wrapped result without repairing it. `decodeAgentJson` is that rule. A lone
- * markdown fence around the object is formatting, not prose, and is the only thing it strips.
+ * The skill: "Return exactly one JSON object, with no surrounding prose". An agent has read the
+ * repository by the time it slips on the encoding, so `decodeAgentJson` first mends what has one
+ * reading: prose around the object, raw control characters, stray backslashes, trailing commas. A
+ * missing optional key reads as empty, as the skill says; a wrong type or missing required key fails.
  *
  * Maple additions, because the parent here is code rather than a model: critic `missing_units`
  * carry `canonical_refs` and `ordinary_attack_class_block`, so the parent can derive the unit's
@@ -35,17 +36,35 @@ export class SecurityAuditResultError extends Schema.TaggedError<SecurityAuditRe
 	},
 ) {}
 
-/** The object inside a lone markdown fence, by plain string operations (no backtracking regex). */
-const unfence = (text: string): string => {
-	if (!Str.startsWith("```")(text) || !Str.endsWith("```")(text) || text.length < 6) return text
-	const newline = Str.indexOf("\n")(text)
-	if (Option.isNone(newline)) return text
-	const firstNewline = newline.value
-	const opener = Str.trim(Str.slice(3, firstNewline)(text))
-	return opener === "" || opener === "json"
-		? Str.trim(Str.slice(Num.increment(firstNewline), -3)(text))
-		: text
+/** The outermost object in `text`, or undefined when it holds none. */
+const outermostObject = (text: string): string | undefined => {
+	const open = Str.indexOf("{")(text)
+	const close = Str.lastIndexOf("}")(text)
+	return Option.isSome(open) && Option.isSome(close) && close.value > open.value
+		? Str.slice(open.value, Num.increment(close.value))(text)
+		: undefined
 }
+
+/** A whole string literal, or a comma with only whitespace before a closing bracket. */
+const LITERAL_OR_TRAILING_COMMA = /"(?:[^"\\]|\\[\s\S])*"|,(?=\s*[}\]])/gu
+/** An escape (kept when JSON knows it), or a control character JSON does not allow raw. */
+// oxlint-disable-next-line no-control-regex -- raw control characters are what this mends
+const ESCAPE_OR_CONTROL = /\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})|\\|[\u0000-\u001f]/gu
+
+const mendLiteral = (literal: string): string =>
+	// oxlint-disable-next-line effecttsgo/prefer-effect-string -- a replacer callback, which effect/String.replace does not take
+	literal.replace(ESCAPE_OR_CONTROL, (found) =>
+		found.length > 1
+			? found
+			: found === "\\"
+				? "\\\\"
+				: `\\u${Str.padStart(4, "0")(Option.getOrElse(Str.codePointAt(0)(found), () => 0).toString(16))}`,
+	)
+
+/** `json` with the slips that have only one reading mended; every other byte is kept. */
+export const mendJson = (json: string): string =>
+	// oxlint-disable-next-line effecttsgo/prefer-effect-string -- a replacer callback, which effect/String.replace does not take
+	json.replace(LITERAL_OR_TRAILING_COMMA, (found) => (found === "," ? "" : mendLiteral(found)))
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
@@ -65,11 +84,10 @@ const issuePaths = (issue: SchemaIssue.Issue): ReadonlyArray<string> => [
 	),
 ]
 
-/** Exactly one JSON object, or a typed failure the parent answers by discarding the result. */
+/** The one JSON object an agent answered with, or a typed failure naming where it broke. */
 export const decodeAgentJson = <S extends Schema.Top>(role: string, schema: S, text: string) =>
 	Effect.gen(function* () {
 		const trimmed = Str.trim(text)
-		const body = unfence(trimmed)
 		const fail = (message: string, issuePaths: ReadonlyArray<string>) =>
 			new SecurityAuditResultError({
 				message,
@@ -77,18 +95,29 @@ export const decodeAgentJson = <S extends Schema.Top>(role: string, schema: S, t
 				rawExcerpt: Str.slice(0, 400)(trimmed),
 				issuePaths,
 			})
-		if (!Str.startsWith("{")(body) || !Str.endsWith("}")(body)) {
-			return yield* fail(`${role} answered prose, not exactly one JSON object`, [])
-		}
-		return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(body).pipe(
-			Effect.mapError((cause) =>
-				fail(
-					`${role} result is not valid JSON for its contract: ${cause.message}`,
-					issuePaths(cause.issue),
+		const decode = (json: string) =>
+			Schema.decodeEffect(Schema.fromJsonString(schema))(json).pipe(
+				Effect.mapError((cause) =>
+					fail(
+						`${role} result is not valid JSON for its contract: ${cause.message}`,
+						issuePaths(cause.issue),
+					),
 				),
-			),
+			)
+		const object = outermostObject(trimmed)
+		if (object === undefined) return yield* fail(`${role} answered prose, not one JSON object`, [])
+		// As written first: mending is only for an answer that does not read.
+		return yield* decode(object).pipe(
+			Effect.catch((error) => {
+				const mended = mendJson(object)
+				return mended === object ? Effect.fail(error) : decode(mended)
+			}),
 		)
 	})
+
+/** An optional key of a result: absent reads as an empty list. */
+const listOrEmpty = <S extends Schema.Top>(item: S) =>
+	Schema.Array(item).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])))
 
 const { verdict: _c, ...confirmedFields } = ConfirmedFinding.fields
 const { verdict: _n, ...needsValidationFields } = NeedsValidationFinding.fields
@@ -138,40 +167,54 @@ const SurfaceProposal = {
 	reason: Schema.String,
 }
 
+const HunterCheck = Schema.Struct({
+	...Check.fields,
+	artifact: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+})
+
 export const HunterUnitResult = Schema.Struct({
 	coverage_id: Schema.String,
 	disposition: Schema.Literals(["covered", "candidate", "blocked"]),
 	reviewed_paths: Schema.Array(Schema.String),
-	checks: Schema.Array(Check),
-	candidate_fingerprints: Schema.Array(Schema.String),
-	unresolved: Schema.Array(Schema.String),
+	checks: Schema.Array(HunterCheck),
+	candidate_fingerprints: listOrEmpty(Schema.String),
+	unresolved: listOrEmpty(Schema.String),
 })
 export type HunterUnitResult = typeof HunterUnitResult.Type
 
 export const HunterResult = Schema.Struct({
 	units: Schema.Array(HunterUnitResult),
-	candidates: Schema.Array(Candidate),
-	hardening: Schema.Array(Schema.String),
-	uncovered: Schema.Array(Schema.Struct(SurfaceProposal)),
+	candidates: listOrEmpty(Candidate),
+	hardening: listOrEmpty(Schema.String),
+	uncovered: listOrEmpty(Schema.Struct(SurfaceProposal)),
 })
 export type HunterResult = typeof HunterResult.Type
 export type UncoveredSurface = HunterResult["uncovered"][number]
+
+const blockMap = {
+	ordinary_attack_class_block: Schema.NullOr(Schema.String).pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+	),
+	selected_companion_blocks: listOrEmpty(Schema.String),
+	excluded_blocks: listOrEmpty(ExcludedBlock),
+}
 
 export const MissingUnit = Schema.Struct({
 	...SurfaceProposal,
 	canonical_refs: CanonicalRefs,
 	lifecycle: Schema.optionalKey(Schema.String),
-	ordinary_attack_class_block: Schema.NullOr(Schema.String),
-	selected_companion_blocks: Schema.Array(Schema.String),
-	excluded_blocks: Schema.Array(ExcludedBlock),
+	...blockMap,
 })
 export type MissingUnit = typeof MissingUnit.Type
 
 export const CriticResult = Schema.Struct({
-	missing_units: Schema.Array(MissingUnit),
-	reassign_ids: Schema.Array(Schema.String),
-	resolved_prior_leads: Schema.Array(Schema.String),
-	stop: Schema.Boolean,
+	missing_units: listOrEmpty(MissingUnit),
+	reassign_ids: listOrEmpty(Schema.String),
+	/** Why each of `reassign_ids` did not close, by the id the critic used. */
+	reassign_reasons: Schema.Record(Schema.String, Schema.String).pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed({})),
+	),
+	resolved_prior_leads: listOrEmpty(Schema.String),
 })
 export type CriticResult = typeof CriticResult.Type
 
@@ -217,9 +260,7 @@ export const SeedUnit = Schema.Struct({
 	attack_class: Schema.String,
 	lifecycle: Schema.optionalKey(Schema.String),
 	starting_paths: Schema.Array(Schema.String),
-	ordinary_attack_class_block: Schema.NullOr(Schema.String),
-	selected_companion_blocks: Schema.Array(Schema.String),
-	excluded_blocks: Schema.Array(ExcludedBlock),
+	...blockMap,
 	/** 1 is hunted first: lowest-trust surfaces, then the most valuable boundaries (skill ranking 1 and 2). */
 	priority: Schema.optionalKey(Schema.Int),
 })

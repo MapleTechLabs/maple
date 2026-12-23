@@ -265,6 +265,8 @@ export class WorkflowCancelError extends Schema.TaggedError<WorkflowCancelError>
 export interface SecurityAuditWorkflowControl extends WorkflowStarter<SecurityAuditWorkflowPayload> {
 	/** Terminates the run's instance; one that is already gone or finished is not an error. */
 	readonly cancel: (runId: string) => Effect.Effect<void, WorkflowCancelError>
+	/** Whether the run's instance is over or gone, so nothing will settle its row; false when unknown. */
+	readonly hasEnded: (runId: string) => Effect.Effect<boolean>
 }
 
 /** One security-audit run, hosted by the ai Worker because the agents run there. Keyed by run id. */
