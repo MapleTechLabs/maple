@@ -579,6 +579,14 @@ describe("DigestService.generateDigestData", () => {
 				].includes(call.context),
 			)
 			assert.isAbove(scoped.length, 0)
+			// Last week's namespaces are read deeper than the ten shown, or a climber would read as new.
+			assert.deepStrictEqual(
+				Arr.map(
+					Arr.filter(seen, (call) => call.context === "digestNamespaceBreakdown"),
+					(call) => /LIMIT (\d+)/.exec(call.sql)?.[1],
+				),
+				["10", "200"],
+			)
 			for (const call of scoped) {
 				assert.include(call.sql, "DeploymentEnv IN ('production')")
 				assert.include(call.sql, "ServiceNamespace IN ('edge')")

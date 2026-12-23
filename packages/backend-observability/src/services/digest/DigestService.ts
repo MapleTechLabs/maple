@@ -178,6 +178,8 @@ const DIGEST_SERVICE_LIMIT = 10
 
 /** Rows in each breakdown table. */
 const DIGEST_BREAKDOWN_LIMIT = 10
+/** Last week is read deeper, so a namespace that climbed into this week's list is not called new. */
+const DIGEST_PREVIOUS_BREAKDOWN_LIMIT = 200
 
 function requestsByEnvironment(rows: ReadonlyArray<ServiceOverviewRow>): Map<string, number> {
 	const totals = new Map<string, number>()
@@ -587,7 +589,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 						),
 						tracesBreakdown(
 							"namespace",
-							DIGEST_BREAKDOWN_LIMIT,
+							DIGEST_PREVIOUS_BREAKDOWN_LIMIT,
 							previousStart,
 							previousEnd,
 							"digestNamespaceBreakdown",
