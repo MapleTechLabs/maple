@@ -1,5 +1,5 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
-import { truncate } from "../lib/format"
+import { truncate, untrustedName } from "../lib/format"
 import { Number as Num, Clock, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
@@ -12,6 +12,8 @@ import { parseWarehouseDateTime } from "@maple/query-engine"
 const MAX_LIMIT = 200
 /** Severity and group key filter in memory, so a filtered call reads this many rows first. */
 const FILTERED_SCAN = 500
+/** The resolved incidents read for that count: when all of them come back, the count is a floor. */
+const RECENT_SCAN = 100
 /** status=open also counts incidents resolved this recently, so a just-cleared alert is not "nothing". */
 const RECENTLY_RESOLVED_HOURS = 24
 
@@ -73,32 +75,38 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 			const openCount = Arr.filter(incidents, (i) => i.status === "open").length
 			const resolvedCount = Arr.filter(incidents, (i) => i.status === "resolved").length
 
-			const recentlyResolvedCount =
+			const recentlyResolved =
 				params.status === "open"
-					? yield* readModels.listIncidents(tenant.orgId, { status: "resolved", limit: 100 }).pipe(
-							Effect.flatMap((resolved) =>
-								Clock.currentTimeMillis.pipe(
-									Effect.map((now) => {
-										const cutoff = Num.subtract(
-											now,
-											Num.multiply(RECENTLY_RESOLVED_HOURS, 3_600_000),
-										)
-										return Arr.filter(
-											resolved.incidents,
-											(i) =>
-												i.resolvedAt !== null &&
-												parseWarehouseDateTime(i.resolvedAt) >= cutoff &&
-												(params.severity === undefined ||
-													i.severity === params.severity) &&
-												(params.group_key === undefined ||
-													i.groupKey === params.group_key),
-										).length
-									}),
+					? yield* readModels
+							.listIncidents(tenant.orgId, { status: "resolved", limit: RECENT_SCAN })
+							.pipe(
+								Effect.flatMap((resolved) =>
+									Clock.currentTimeMillis.pipe(
+										Effect.map((now) => {
+											const cutoff = Num.subtract(
+												now,
+												Num.multiply(RECENTLY_RESOLVED_HOURS, 3_600_000),
+											)
+											const count = Arr.filter(
+												resolved.incidents,
+												(i) =>
+													i.resolvedAt !== null &&
+													parseWarehouseDateTime(i.resolvedAt) >= cutoff &&
+													(params.severity === undefined ||
+														i.severity === params.severity) &&
+													(params.group_key === undefined ||
+														i.groupKey === params.group_key),
+											).length
+											return {
+												count,
+												isFloor: resolved.incidents.length === RECENT_SCAN,
+											}
+										}),
+									),
 								),
-							),
-							// A best-effort hint: failing to read it never fails the open list.
-							Effect.orElseSucceed(() => undefined),
-						)
+								// A best-effort hint: failing to read it never fails the open list.
+								Effect.orElseSucceed(() => undefined),
+							)
 					: undefined
 
 			yield* Effect.annotateCurrentSpan({
@@ -142,9 +150,12 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 				total: incidents.length,
 				openCount,
 				resolvedCount,
-				...Option.match(Option.fromUndefinedOr(recentlyResolvedCount), {
+				...Option.match(Option.fromUndefinedOr(recentlyResolved), {
 					onNone: () => undefined,
-					onSome: (recentlyResolvedCount) => ({ recentlyResolvedCount }),
+					onSome: ({ count, isFloor }) => ({
+						recentlyResolvedCount: count,
+						...(isFloor ? { recentlyResolvedIsLowerBound: true } : undefined),
+					}),
 				}),
 				...Option.match(Option.fromUndefinedOr(params.status), {
 					onNone: () => undefined,
@@ -167,13 +178,7 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 			}
 		}),
 		render: (output) => {
-			const openGroups = [
-				...new Set(
-					Arr.flatMap(output.incidents, (i) =>
-						i.status === "open" && i.groupKey ? [i.groupKey] : [],
-					),
-				),
-			].slice(0, 3)
+			const openIncidents = Arr.filter(output.incidents, (i) => i.status === "open").slice(0, 3)
 			const limit = output.limit ?? 0
 			const scanNotice =
 				output.severity !== undefined || output.groupKey !== undefined
@@ -183,7 +188,7 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 			const recentNote =
 				output.recentlyResolvedCount === undefined
 					? undefined
-					: `${recent} resolved in the last ${RECENTLY_RESOLVED_HOURS}h.`
+					: `${output.recentlyResolvedIsLowerBound === true ? `At least ${recent}` : recent} resolved in the last ${RECENTLY_RESOLVED_HOURS}h.`
 			const recentNext =
 				recent > 0
 					? [
@@ -290,12 +295,12 @@ export function registerListAlertIncidentsTool(server: McpToolRegistrar) {
 					: undefined),
 				next: [
 					...recentNext,
-					...(openGroups.length > 0
-						? Arr.map(openGroups, (groupKey) =>
+					...(openIncidents.length > 0
+						? Arr.map(openIncidents, (i) =>
 								doc.next(
 									"get_incident_timeline",
-									{ group_key: groupKey },
-									"inspect this alert group",
+									{ incident_id: i.id },
+									`the timeline of "${untrustedName(i.ruleName, 60)}"${i.groupKey ? `, group ${untrustedName(i.groupLabel ?? i.groupKey, 60)}` : ""}`,
 								),
 							)
 						: onlySloIncidents(output.incidents)

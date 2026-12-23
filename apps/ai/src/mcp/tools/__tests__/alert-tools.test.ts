@@ -931,6 +931,21 @@ describe("alert tools", () => {
 			expect(recentOut.recentlyResolvedCount).toBe(1)
 			expect(text(recent)).toContain("1 resolved in the last 24h")
 			expect(text(recent)).toContain('`list_alert_incidents status="resolved" severity="critical"`')
+			expect(text(recent)).toContain(`get_incident_timeline incident_id="${INCIDENT_ID}"`)
+
+			// As many resolved rows as one read takes: older ones may have been left out.
+			const full: Seen = {
+				extraIncidents: Arr.makeBy(100, (index) =>
+					incident({
+						id: `33333333-2222-4333-8444-${String(index).padStart(12, "0")}`,
+						status: "resolved",
+						resolvedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+					}),
+				),
+			}
+			expect(text(await ok("list_alert_incidents", { status: "open" }, full))).toContain(
+				"At least 100 resolved in the last 24h",
+			)
 		}
 		{
 			// create_alert_rule shows no window values to a caller who cannot read telemetry
