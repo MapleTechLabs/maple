@@ -2,6 +2,8 @@ package mapleexporter
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 
 	"go.opentelemetry.io/collector/component"
@@ -99,22 +101,20 @@ func (m *metricsExporter) pushMetrics(ctx context.Context, md pmetric.Metrics) e
 					for d := 0; d < dps.Len(); d++ {
 						dp := dps.At(d)
 						row := encodeSumRow(common, dp, aggTemp, isMonotonic)
-						b, err := internal.MarshalRow(m.cfg.MetricsSumTableName, row)
-						if err != nil {
+						var err error
+						if sumRows, err = m.appendRow(sumRows, m.cfg.MetricsSumTableName, name, row); err != nil {
 							return err
 						}
-						sumRows = append(sumRows, b)
 					}
 				case pmetric.MetricTypeGauge:
 					dps := metric.Gauge().DataPoints()
 					for d := 0; d < dps.Len(); d++ {
 						dp := dps.At(d)
 						row := encodeGaugeRow(common, dp)
-						b, err := internal.MarshalRow(m.cfg.MetricsGaugeTableName, row)
-						if err != nil {
+						var err error
+						if gaugeRows, err = m.appendRow(gaugeRows, m.cfg.MetricsGaugeTableName, name, row); err != nil {
 							return err
 						}
-						gaugeRows = append(gaugeRows, b)
 					}
 				case pmetric.MetricTypeHistogram:
 					hist := metric.Histogram()
@@ -123,11 +123,10 @@ func (m *metricsExporter) pushMetrics(ctx context.Context, md pmetric.Metrics) e
 					for d := 0; d < dps.Len(); d++ {
 						dp := dps.At(d)
 						row := encodeHistogramRow(common, dp, aggTemp)
-						b, err := internal.MarshalRow(m.cfg.MetricsHistogramTableName, row)
-						if err != nil {
+						var err error
+						if histogramRows, err = m.appendRow(histogramRows, m.cfg.MetricsHistogramTableName, name, row); err != nil {
 							return err
 						}
-						histogramRows = append(histogramRows, b)
 					}
 				case pmetric.MetricTypeExponentialHistogram:
 					eh := metric.ExponentialHistogram()
@@ -136,11 +135,10 @@ func (m *metricsExporter) pushMetrics(ctx context.Context, md pmetric.Metrics) e
 					for d := 0; d < dps.Len(); d++ {
 						dp := dps.At(d)
 						row := encodeExponentialHistogramRow(common, dp, aggTemp)
-						b, err := internal.MarshalRow(m.cfg.MetricsExponentialHistogramTableName, row)
-						if err != nil {
+						var err error
+						if exponentialHistogramRows, err = m.appendRow(exponentialHistogramRows, m.cfg.MetricsExponentialHistogramTableName, name, row); err != nil {
 							return err
 						}
-						exponentialHistogramRows = append(exponentialHistogramRows, b)
 					}
 				case pmetric.MetricTypeSummary:
 					// Maple has no Summary table — silently drop with a warn
@@ -166,6 +164,21 @@ func (m *metricsExporter) pushMetrics(ctx context.Context, md pmetric.Metrics) e
 		return err
 	}
 	return nil
+}
+
+// appendRow adds one encoded data point. JSON has no NaN or infinity, so a point holding one is
+// dropped alone: failing here would drop every other point of the batch with it.
+func (m *metricsExporter) appendRow(rows [][]byte, table, metric string, row map[string]any) ([][]byte, error) {
+	b, err := internal.MarshalRow(table, row)
+	var unsupported *json.UnsupportedValueError
+	if errors.As(err, &unsupported) {
+		m.logger.Debug("dropping data point with a non-finite value", zap.String("metric", metric))
+		return rows, nil
+	}
+	if err != nil {
+		return rows, err
+	}
+	return append(rows, b), nil
 }
 
 func (m *metricsExporter) flush(ctx context.Context, table string, rows [][]byte) error {
