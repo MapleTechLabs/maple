@@ -365,6 +365,11 @@ const view: Impl["view"] = (h, model) => {
 										listClockOf(queries, clock),
 									),
 									rightPanelWidth: "w-80",
+									rails: {
+										isSheet: props.media.isBelowLg,
+										open: "right" as const,
+										onClose: ViewMessage.ClosedHistorySheet(),
+									},
 								}
 							: undefined),
 						titleContent: BoardTitle(h, {
