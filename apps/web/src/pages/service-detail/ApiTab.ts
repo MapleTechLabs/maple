@@ -39,7 +39,7 @@ import {
 } from "./derive-api"
 import { TRACE_DETAIL_LIMIT_SECONDS } from "./derive-tables"
 import { ServiceDetailMessage as Message } from "./messages"
-import type { Detail } from "./state"
+import { type Detail, statusTracesHref } from "./state"
 import type { ApiBucket, ApiOverview, Endpoint, StatusRow } from "./data"
 import { COLUMN, COLUMN_COUNT, groupRows, groupsOf, type RowContext } from "./endpoint-rows"
 import { ApiSparkline, type ChartContext, SPARK_TOKENS, STATUS_COLORS, StatusChart } from "./ApiCharts"
@@ -57,6 +57,7 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 import { SearchInput } from "@maple/views/kit/SearchInput"
+import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -322,11 +323,17 @@ const responsesChart = (
 	)
 }
 
-const codeRow = (h: H, summary: StatusCodeSummary) => {
+const codeRow = (h: H, summary: StatusCodeSummary, href: string) => {
 	const isServer = isServerError(summary.code)
 	const [errorType] = summary.errorTypes
-	return VStack(h, { gap: "1" })
+	return SelectableRow(h, {
+		isSelected: false,
+		href,
+		className:
+			"-m-1.5 flex min-w-0 flex-col gap-1 rounded-sm p-1.5 hover:bg-surface-sunken active:bg-surface-sunken",
+	})
 		.key(summary.code)
+		.attr("title", `Open the traces that answered ${summary.code}`)
 		.children(
 			HStack(h, {
 				gap: "2",
@@ -361,7 +368,12 @@ const codeRow = (h: H, summary: StatusCodeSummary) => {
 		)
 }
 
-const breakdownPanel = (h: H, summaries: ReadonlyArray<StatusCodeSummary> | null, hasCodes: boolean) => {
+const breakdownPanel = (
+	h: H,
+	summaries: ReadonlyArray<StatusCodeSummary> | null,
+	hasCodes: boolean,
+	tracesHref: (code: string) => string,
+) => {
 	const total =
 		summaries === null ? 0 : Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.count))
 	return Panel(h, { className: "w-full shrink-0 lg:w-[400px]" }).children(
@@ -395,7 +407,7 @@ const breakdownPanel = (h: H, summaries: ReadonlyArray<StatusCodeSummary> | null
 					: VStack(h, { gap: "3" }).children(
 							Arr.map(
 								leadingCodes(summaries, (summary) => summary.code),
-								(summary) => codeRow(h, summary),
+								(summary) => codeRow(h, summary, tracesHref(summary.code)),
 							),
 						),
 		),
@@ -665,7 +677,9 @@ const loaded = (
 							}),
 						)
 					: // The read holds only responses with a status, so no rows means none was recorded.
-						breakdownPanel(h, summaries, statusRows !== null && statusRows.length > 0),
+						breakdownPanel(h, summaries, statusRows !== null && statusRows.length > 0, (code) =>
+							statusTracesHref(model.serviceName, model.search, model.window, code),
+						),
 			),
 			endpointsTable(h, model, endpoints, inputs, theme),
 		)

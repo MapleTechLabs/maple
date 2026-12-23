@@ -74,6 +74,7 @@ import type { EndpointGroup } from "./endpoint-grouping"
 import { groupsOf, visibleEndpoints } from "./endpoint-rows"
 import { ENDPOINTS_LIMIT } from "./service-endpoints"
 import type { ServiceRuntime } from "../../kit/service-runtimes"
+import { withClause } from "../traces/list-edits"
 import { profileAttributesOf, profileInstanceOf, withoutProfileSearch } from "./profile-filters"
 
 export type Search = typeof ServiceSearch.Type
@@ -619,6 +620,21 @@ export const traceSearch = (
 		environments: environmentsOf(search),
 		...traceWindow(search, window),
 	})
+
+/** A status code's link in the API tab: the service's server spans that answered with it. */
+export const statusTracesHref = (
+	serviceName: string,
+	search: Search,
+	window: TimeWindow | null,
+	statusCode: string,
+) => {
+	const { spanNames: _, ...service } = traceSearch(serviceName, search, window, "")
+	return hrefOf(
+		AppRoute.Traces({
+			search: withClause({ ...service, httpStatusCodes: [statusCode] }, 'span.kind = "Server"'),
+		}),
+	)
+}
 
 /** A Dependencies row's /traces search: the service's spans to that target. */
 export const dependencyTracesHref = (

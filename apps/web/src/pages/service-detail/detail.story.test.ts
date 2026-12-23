@@ -633,6 +633,32 @@ describe("the API tab's endpoint drawer", () => {
 			}),
 		))
 
+	it("a status code links to the service's spans that answered with it", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn(
+					{ tab: "api", environments: ["production"] },
+					{
+						endpoints: [endpoint("/health")],
+						statusBreakdown: [
+							{
+								spanName: "GET /health",
+								httpStatusCode: "503",
+								errorType: "",
+								spanCount: 4,
+								estimatedSpanCount: 4,
+							},
+						],
+					},
+				)
+				const link = Locator.attr("title", "Open the traces that answered 503")
+				s.expect(link).toHaveAttribute(
+					"href",
+					"/traces?services=%5B%22payment-svc%22%5D&httpStatusCodes=%5B%22503%22%5D&deploymentEnvs=%5B%22production%22%5D&rootOnly=false&whereClause=span.kind+%3D+%22Server%22&attributeFilters=%5B%7B%22key%22%3A%22span.kind%22%2C%22value%22%3A%22Server%22%7D%5D",
+				)
+			}),
+		))
+
 	it("status codes that are loading or failed do not read as none recorded", () =>
 		ok(
 			Effect.gen(function* () {
