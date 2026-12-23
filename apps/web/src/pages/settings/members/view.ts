@@ -241,7 +241,8 @@ const Dialogs = (h: H, ctx: Ctx) => [
 		open: ctx.model.isRemoveOpen,
 		onClose: Msg.ClosedRemove(),
 		title: `Remove ${ctx.model.removing?.name ?? "this member"}?`,
-		description: "They lose access to this organization right away. You can invite them again later.",
+		description:
+			"They lose access to this organization right away. Alert destinations they created, other than email, are turned off, so check the rules that use them. You can invite them again later.",
 		confirmLabel: "Remove member",
 		isPending: ctx.model.isRemoving,
 		onConfirm: Msg.ClickedConfirmRemove(),
