@@ -48,7 +48,15 @@ export const HostMetadataPanel = <M>(h: Html.H<M>, inputs: HostMetadataPanelInpu
 	const explore = RailLinksGroup(h, "Explore", [
 		{ label: "Host logs", href: logsHrefForResource(hostAttrs, timeSearch), icon: "FileIcon" },
 		{ label: "Host traces", href: tracesHrefForResource(hostAttrs, timeSearch), icon: "PulseIcon" },
-		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+		{
+			label: "Create alert",
+			href: createAlertHref({
+				title: `Load 15m on ${inputs.hostName}`,
+				metricName: "system.cpu.load_average.15m",
+				attributes: hostAttrs,
+			}),
+			icon: "BellIcon",
+		},
 	])
 	const related = RailLinksGroup(h, "Related", [
 		{

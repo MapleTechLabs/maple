@@ -93,6 +93,7 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 				rootDurationMs: result.rootDurationMs,
 				spans: result.spans,
 				logs: result.logs,
+				...(result.logsTruncated === true ? { logsTruncated: true } : undefined),
 				budget: max_spans,
 				options,
 				...Option.match(Option.fromUndefinedOr(timestamp), {

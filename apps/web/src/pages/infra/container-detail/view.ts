@@ -114,7 +114,15 @@ export const RightPanel = (h: H, inputs: RightPanelInputs) => {
 	const explore = RailLinksGroup(h, "Explore", [
 		{ label: "Container logs", href: logsHrefForResource(logAttrs, timeSearch), icon: "FileIcon" },
 		{ label: "Container traces", href: tracesHrefForResource(traceAttrs, timeSearch), icon: "PulseIcon" },
-		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+		{
+			label: "Create alert",
+			href: createAlertHref({
+				title: `CPU on ${inputs.containerName}`,
+				metricName: "container.cpu.utilization",
+				attributes: traceAttrs,
+			}),
+			icon: "BellIcon",
+		},
 	])
 	const hostHref = hostName ? hrefOf(AppRoute.InfraHost({ hostName, search: timeSearch })) : undefined
 	const hostContainersHref = hostName

@@ -139,6 +139,38 @@ describe("search_logs filters", () => {
 		expect(line).toContain("resource")
 	})
 
+	it("resumes at the first log the output budget cut", async () => {
+		const body = Str.repeat(119)("x")
+		logRows = Arr.makeBy(200, (index) => ({
+			...logRow,
+			body: `${index} ${body}`,
+			traceId: "0af7651916cd43dd8448eb211c80319c",
+			spanId: "b7ad6b7169203331",
+		}))
+		logTotal = 900
+		const text = markdown(await call("search_logs", { limit: 200 }))
+		const shown = Number(/Showing (\d+) of 900 logs/.exec(text)?.[1])
+		expect(shown).toBeGreaterThan(0)
+		expect(shown).toBeLessThan(200)
+		expect(text).toContain(`limit=${shown} offset=${shown}`)
+	})
+
+	it("stops suggesting pages past the furthest offset it reads", async () => {
+		logTotal = 90_000
+		const text = markdown(await call("search_logs", { limit: 1, offset: 10_000 }))
+		expect(text).toContain("Paging limit reached")
+		expect(text).not.toContain("Next page")
+	})
+
+	it("dates the entries once they span more than one day", async () => {
+		const oneDay = markdown(await call("search_logs", {}))
+		expect(oneDay).toContain("● 05:30:00 [ERROR]")
+		logRows = [logRow, { ...logRow, timestamp: "2026-09-23 05:30:00" }]
+		const twoDays = markdown(await call("search_logs", {}))
+		expect(twoDays).toContain("● 2026-09-24 05:30:00 [ERROR]")
+		expect(twoDays).toContain("● 2026-09-23 05:30:00 [ERROR]")
+	})
+
 	it("hints at the resource scope when a key picked on the log record matches nothing", async () => {
 		logRows = []
 		logTotal = 0

@@ -250,6 +250,8 @@ describe("service_deployments", () => {
 			expect(output.recordedUnavailable).toBe(true)
 			expect(output.versions.length).toBeGreaterThan(0)
 			expect(markdown(result)).toContain("Recorded deployments are temporarily unavailable")
+			expect(markdown(result)).toMatch(/compare_periods [^`]*environment="production"/)
+			expect(markdown(result)).toMatch(/find_errors [^`]*environment="production"/)
 			expect(JSON.stringify(result)).not.toContain("private database detail")
 		} finally {
 			read.mockRestore()

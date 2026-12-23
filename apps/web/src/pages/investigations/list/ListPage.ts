@@ -10,8 +10,9 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { ListFooter } from "@maple/views/kit/ListFooter"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack } from "@maple/views/kit/Stack"
-import { Number as Num, Array as Arr, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Duration, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { pollTicks } from "../../../data/poll"
 import { listKeyAction, listKeys } from "../../../kit/list-keys"
 import { AppRoute, hrefOf } from "../../../route"
 import { InvestigationsSearch } from "../../../route/search"
@@ -33,6 +34,7 @@ import {
 	DebounceInvestigationsSearch,
 	ListMessage,
 	ReadListClock,
+	RefreshInvestigationsList,
 	RetryInvestigationsPage,
 } from "./messages"
 import { InvestigationsFocusedRow, Row, TableSkeleton, Toolbar } from "./view-rows"
@@ -106,7 +108,7 @@ const grantsOf = (props: ListProps, grants: Queries["grants"]): ReadonlyArray<Po
 			: []
 
 const loadedPages = (pages: PagesRead): ReadonlyArray<InvestigationPage> =>
-	Arr.flatMap(pages, (entry) => (AsyncResult.isSuccess(entry.result) ? [entry.result.value] : []))
+	Arr.flatMap(pages, (entry) => Option.toArray(AsyncResult.value(entry.result)))
 
 type FirstState =
 	| Readonly<{ _tag: "Loading" }>
@@ -118,6 +120,8 @@ const LIST_FAILURE = toLoadFailure("The investigations list couldn't be loaded."
 const firstStateOf = (pages: PagesRead): FirstState => {
 	const first = pages[0]
 	if (first === undefined) return { _tag: "Loading" }
+	// A failed poll keeps the rows it was refreshing.
+	if (Option.isSome(AsyncResult.value(first.result))) return { _tag: "Ready" }
 	if (AsyncResult.isFailure(first.result))
 		return {
 			_tag: "Failed",
@@ -128,7 +132,7 @@ const firstStateOf = (pages: PagesRead): FirstState => {
 				onSuccess: () => LIST_FAILURE,
 			}),
 		}
-	return AsyncResult.isSuccess(first.result) ? { _tag: "Ready" } : { _tag: "Loading" }
+	return { _tag: "Loading" }
 }
 
 type Paging = Readonly<{
@@ -144,8 +148,8 @@ const NO_MORE: Paging = { cursor: null, isLoadingMore: false, failedCursor: null
 const pagingOf = (pages: PagesRead): Paging => {
 	const last = pages[Num.decrement(pages.length)]
 	if (last === undefined) return NO_MORE
-	if (AsyncResult.isSuccess(last.result))
-		return last.result.value.hasMore ? { ...NO_MORE, cursor: last.result.value.nextCursor } : NO_MORE
+	const page = Option.getOrNull(AsyncResult.value(last.result))
+	if (page !== null) return page.hasMore ? { ...NO_MORE, cursor: page.nextCursor } : NO_MORE
 	if (pages.length === 1) return NO_MORE
 	return AsyncResult.isFailure(last.result)
 		? { ...NO_MORE, failedCursor: last.args.cursor }
@@ -171,6 +175,9 @@ export const MountInvestigationRows = Mount.makeStream("MountInvestigationRows",
 		if (id !== null) emit(ListMessage.ClickedRow({ id }))
 	}),
 )
+
+/** As the anomaly page polls its running investigation. */
+const RUNNING_POLL = Duration.seconds(15)
 
 const KIND_LIST_ID = "investigations-kind-list"
 const SORT_LIST_ID = "investigations-sort-list"
@@ -200,6 +207,7 @@ type ListImpl = Parameters<typeof ListDef.make>[0]
 export const listPageImpl: ListImpl = {
 	init: ($) => $.set(entryModel($.props.search)).run(ReadListClock.make({})),
 	update: {
+		TickedPoll: ($) => $.run(RefreshInvestigationsList.make({}), ReadListClock.make({})),
 		ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 		ReadRoute: ($, { href, q }) => {
 			if (href === $.model.routeHref) return $.model
@@ -271,6 +279,14 @@ export const listPageImpl: ListImpl = {
 	subscriptions: ($) => [
 		Subscription.make("investigations-route", searchHref($.props.search), (href) =>
 			Stream.make(ListMessage.ReadRoute({ href, q: $.props.search.q ?? "" })),
+		),
+		Subscription.make(
+			"investigations-poll",
+			Arr.some(allOf(loadedPages($.queries.pages)), (row) => row.status === "investigating"),
+			(isRunning) =>
+				isRunning
+					? pollTicks(RUNNING_POLL).pipe(Stream.map(() => ListMessage.TickedPoll()))
+					: Stream.empty,
 		),
 		// The list's keys, from anywhere on the page, while it shows rows; an open select keeps its arrows.
 		Subscription.make("investigations-list-keys", focusableOf($.props, $.queries).length > 0, (hasRows) =>
@@ -396,6 +412,7 @@ export const investigationsListLayers = [
 	ReadTriageBudget.layer,
 	ListInvestigationsPage.layer,
 	RetryInvestigationsPage.layer,
+	RefreshInvestigationsList.layer,
 	CreateQuestion.layer,
 ] as const
 

@@ -29,6 +29,7 @@ const ITEMS = [
 	"loaded",
 	"loading",
 	"empty",
+	"noise",
 	"never-received",
 	"failed",
 	"rollout",
@@ -117,6 +118,12 @@ const stateOf = (item: Item, data: LabData): State => {
 			return { search: {}, fixture: { list: "never", facets: "never", presence: "never" } }
 		case "empty":
 			return { search: { services: ["nowhere"] }, fixture: { list: { ok: EMPTY_PAGE } } }
+		// A full page of single-span noise: older traces may follow.
+		case "noise":
+			return {
+				search: {},
+				fixture: { list: { ok: { rows: [], scannedCount: 100, hiddenCount: 100 } } },
+			}
 		case "never-received":
 			return { search: {}, fixture: { list: "never", presence: "absent" } }
 		case "failed":

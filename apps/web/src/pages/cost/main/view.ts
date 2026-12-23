@@ -111,8 +111,8 @@ const FIRST_SYNC = {
 		named: "OpenAI brings in this month and the last, then the two months before.",
 	},
 	morph: {
-		alone: "It reads this month's spend so far, and every hour from here on.",
-		named: "Morph reads this month's spend so far, and every hour from here on.",
+		alone: "It brings in this month and the last, then the two months before.",
+		named: "Morph brings in this month and the last, then the two months before.",
 	},
 	gcp: {
 		alone: "It brings in this month and the last, and older months the export holds fill in after that.",
@@ -289,8 +289,11 @@ export const HeaderActions = (h: H, v: CostView, sources: Read<unknown>) => {
 							{
 								variant: "outline",
 								size: "sm",
-								// The filters of the page as a budget's slice: the editor opens on what is on screen.
-								href: budgetFormHref(perDimension((dimension) => v.search[dimension])),
+								// The page's filters and currency as a budget's slice: the editor opens on what is on screen.
+								href: budgetFormHref({
+									...perDimension((dimension) => v.search[dimension]),
+									currency: v.search.currency,
+								}),
 							},
 							[
 								Icon(h, "GaugeIcon").attr("data-icon", "inline-start"),

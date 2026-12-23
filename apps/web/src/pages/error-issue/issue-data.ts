@@ -69,6 +69,13 @@ export const detailQueryOf = (window: TimeWindow): DetailQuery => ({
 export const windowLabel = (search: Search): string =>
 	search.startTime && !search.timePreset ? "this window" : (search.timePreset ?? DEFAULT_PRESET)
 
+/** The window this page shows, for a link to another issue: that page then counts the same time. */
+export const windowSearchOf = (search: Search): Search => ({
+	startTime: search.startTime,
+	endTime: search.endTime,
+	timePreset: search.timePreset,
+})
+
 export const headlineOf = (issue: ErrorIssueDocument): string =>
 	issue.exceptionType || issue.errorLabel || "Unlabelled error"
 

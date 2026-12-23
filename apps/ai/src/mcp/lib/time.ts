@@ -211,3 +211,15 @@ export function resolveWindow(
 	}
 	return { _tag: "Resolved", st, et, now, notices }
 }
+
+/** An hour of logs on each side of a span or trace: they are written around it, and clocks differ. */
+const LOG_WINDOW_PAD_MS = 3_600_000
+
+/** `search_logs` bounds around a span or trace, whose own age can be past that tool's default window. */
+export const logWindowAround = (startTime: string, durationMs: number) => {
+	const startMs = parseWarehouseDateTime(startTime)
+	return {
+		start_time: warehouseDateTime(Num.subtract(startMs, LOG_WINDOW_PAD_MS)),
+		end_time: warehouseDateTime(Num.sum(Num.sum(startMs, durationMs), LOG_WINDOW_PAD_MS)),
+	}
+}

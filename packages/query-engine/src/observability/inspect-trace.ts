@@ -122,11 +122,18 @@ const readSignals = (executor: WarehouseExecutorApi, traceId: string, range: Que
 			Effect.orElseSucceed((): Option.Option<SpanSignals> => Option.none()),
 		)
 
+/** The newest logs a trace overview carries; `search_logs` pages through the rest. */
+const TRACE_LOG_LIMIT = 20
+
 const readTrace = (executor: WarehouseExecutorApi, traceId: string, range: QueryRange) =>
 	Effect.all(
 		[
 			executor.query("span_hierarchy", { trace_id: traceId, ...range }, { profile: "list" }),
-			executor.query("list_logs", { trace_id: traceId, limit: 50, ...range }, { profile: "list" }),
+			executor.query(
+				"list_logs",
+				{ trace_id: traceId, limit: Num.increment(TRACE_LOG_LIMIT), ...range },
+				{ profile: "list" },
+			),
 			readSignals(executor, traceId, range),
 		],
 		{ concurrency: "unbounded" },
@@ -476,9 +483,10 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		...(cappedIn === undefined ? undefined : { keptHintWindow: true }),
 		...(boundsUnchecked === true ? { boundsUnchecked: true } : undefined),
 		scanned,
+		...(logsResult.data.length > TRACE_LOG_LIMIT ? { logsTruncated: true } : undefined),
 		logs: pipe(
 			logsResult.data,
-			Arr.take(20),
+			Arr.take(TRACE_LOG_LIMIT),
 			Arr.map((row) => ({ ...toLogEntry(row), ...withKeyLogAttributes(row) })),
 		),
 	} satisfies InspectTraceOutput

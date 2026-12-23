@@ -276,7 +276,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/traces",
 		title: "Traces",
 		description:
-			"The `/traces` page (Effect UI) inside the real shell: loaded, loading, empty, never received, failed, filtered, the peek sheet and the advanced filter (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
+			"The `/traces` page (Effect UI) inside the real shell: loaded, loading, empty, a page of hidden noise, never received, failed, filtered, the peek sheet and the advanced filter (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -954,7 +954,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/metric-exemplars",
 		title: "Metric exemplars",
 		description:
-			"The metric page (Effect UI) for a latency histogram over one hour with a slow dependency at 0:38, with its PromQL names and example query: exemplar dots on the p95 line and the Exemplars table (`?item=line`), the bucket heatmap whose cells narrow the table (`?item=distribution`), no exemplars (`?item=empty`), both reads failing (`?item=failed`).",
+			"The metric page (Effect UI) for a latency histogram over one hour with a slow dependency at 0:38, with its PromQL names and example query: exemplar dots on the p95 line and the Exemplars table (`?item=line`), the bucket heatmap whose cells narrow the table (`?item=distribution`), no exemplars (`?item=empty`), both reads failing (`?item=failed`), a where clause the chart cannot apply (`?item=unapplied`), no datapoints in a short window (`?item=quiet`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -1218,7 +1218,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/errors",
 		title: "Errors list",
 		description:
-			"The `/errors` list (Effect UI) in the real shell, one state at a time: loaded rows with a surging critical, an open incident, a diagnosed investigation, comments and PRs; loading, failed, empty, no traces yet, filtered and search empties, load more and its failure, a selection with the bulk bar, and a row's status picker open (`?item=`, `&data=worst` for long names and huge counts).",
+			"The `/errors` list (Effect UI) in the real shell, one state at a time: loaded rows with a surging critical, an open incident, a diagnosed investigation, comments and PRs; loading, failed, empty, no traces yet, filtered and search empties, load more and its failure, a selection with the bulk bar, a row's status picker open, and a bulk severity change waiting on its confirmation (`?item=`, `&data=worst` for long names and huge counts).",
 		kind: "lab",
 		session: "none",
 	},

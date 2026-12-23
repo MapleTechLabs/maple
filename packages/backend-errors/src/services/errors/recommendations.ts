@@ -201,7 +201,8 @@ export interface ReconcilePlan {
 /**
  * Diff freshly-detected recommendations against stored issues:
  *  - newly detected            → insert as `open` with the next per-org number
- *  - detected + already stored  → refresh usage; a `resolved` row that's back → reopen
+ *  - detected + already stored  → refresh usage; a `resolved` row that's back, or an `applied` one
+ *                                  whose mapping was removed → reopen
  *  - stored + no longer detected → an `open` row becomes `applied` (a mapping now covers the key)
  *                                  or `resolved` (fixed at the SDK); other statuses are left as-is
  *                                  (a user's dismissal sticks).
@@ -240,7 +241,9 @@ export function planReconcileIssues(
 		updates.push({
 			id: row.id,
 			usageCount: rec.usageCount,
-			...(row.status === "resolved" ? { nextStatus: "open" as const } : undefined),
+			...(row.status === "resolved" || row.status === "applied"
+				? { nextStatus: "open" as const }
+				: undefined),
 		})
 	}
 

@@ -25,6 +25,7 @@ const ITEMS = [
 	"merged",
 	"held",
 	"pull-request",
+	"pull-requests-failed",
 	"verification",
 	"investigation",
 	"anomalies",

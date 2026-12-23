@@ -257,6 +257,7 @@ export function ciJobStatsQuery(opts: CiScopeOpts & { readonly limit?: number })
 			job: $.Job,
 			runs: CH.count(),
 			failed: CH.countIf(CH.inList($.Result, CI_FAILED_RESULTS)),
+			cancelled: CH.countIf($.Result.eq("cancellation")),
 			// 0 when the span carried no attempt: that is a first run, not a rerun.
 			retried: CH.countIf($.Attempt.gt(1)),
 			p50DurationMs: CH.quantile(0.5)($.Duration).div(1000000),

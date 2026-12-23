@@ -97,7 +97,10 @@ it("anomaly page, by role", async () => {
 			Effect.gen(function* () {
 				const analyst = yield* given(ANALYST, { error_issue_id: LINKED_ISSUE })
 				analyst.loadFailed("linkedIssue", toLoadFailure(new Error("down")))
-				analyst.expect(HtmlLocator.role("link", { name: "Open issue" })).toExist()
+				// The issue opens on the incident's time, not on the page's own last hours.
+				analyst
+					.expect(HtmlLocator.role("link", { name: "Open issue" }))
+					.toHaveAttribute("href", /\/errors\/issues\/[^?]+\?startTime=[^&]+&endTime=/)
 				analyst.expect(button("Link a different issue")).toBeDisabled()
 				analyst.expect(button("Unlink issue")).toBeDisabled()
 				analyst.expect(denial("incidents:respond")).toExist()

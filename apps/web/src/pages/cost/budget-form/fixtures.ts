@@ -52,7 +52,10 @@ const answeredForm = (answers: BudgetFormAnswers): Form => {
 	const { existing, options } = answers
 	if (existing !== undefined && "ok" in existing) return formFromBudget(existing.ok)
 	const form = formFromSearch(answers.search ?? {})
-	return options !== undefined && "ok" in options && options.ok.currency !== ""
+	return answers.search?.currency === undefined &&
+		options !== undefined &&
+		"ok" in options &&
+		options.ok.currency !== ""
 		? { ...form, currency: options.ok.currency }
 		: form
 }

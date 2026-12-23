@@ -5,7 +5,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
-import { Button } from "@maple/views/kit/Button"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
@@ -82,7 +82,8 @@ export const ErrorCard = (h: H, error: ShareError) => {
 			return CenteredCard(
 				h,
 				"You don't have access to this dashboard",
-				"It's shared with a different organization. Switch organizations and try again.",
+				"It's shared with a different organization. Switch to it in Maple, then open this link again.",
+				LinkButton(h, { variant: "outline", href: "/" }, ["Open Maple"]),
 			)
 		case "Forbidden":
 			return CenteredCard(h, "Your role can't view this dashboard", error.message)

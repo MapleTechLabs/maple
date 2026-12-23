@@ -2,13 +2,15 @@ import type { IssueKind } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, type V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 
+import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/testing/render"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, DateTime, Effect, type Scope, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, Number as Num, Option, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
+import { ShowToast } from "../../app-requests"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import type { ErrorsSearch } from "../../route/search"
 
@@ -39,7 +41,13 @@ import {
 	type HubSeed,
 	seededHubPage,
 } from "./hub-fixtures"
-import { HubMessage } from "./hub-messages"
+import {
+	CompleteErrorsReloadSpin,
+	EvaluateHubEscalation,
+	HubMessage,
+	RefreshErrorIssues,
+	RunHubWrite,
+} from "./hub-messages"
 import { type RowAction, rowActionsOf } from "./hub-rows"
 import { headlineOf } from "./hub-signal"
 import { canMergeSelection, mergeLabel } from "./hub-view"
@@ -122,9 +130,12 @@ it("errors hub", async () => {
 	const row = await htmlOf(rowsAnswers([triaged]), { grants: MEMBER, seed: { selectedIds: [triaged.id] } })
 	const links = Arr.map(
 		Arr.fromIterable(
-			Str.matchAll(new RegExp(`<a [^>]*href="[^"]*/errors/issues/${triaged.id}"[^>]*>(.*?)</a>`, "gs"))(
-				row,
-			),
+			Str.matchAll(
+				new RegExp(
+					`<a [^>]*href="[^"]*/errors/issues/${triaged.id}\\?timePreset=24h"[^>]*>(.*?)</a>`,
+					"gs",
+				),
+			)(row),
 		),
 		(match) => match[1] ?? "",
 	)
@@ -190,6 +201,94 @@ describe("errors hub selection and writes", () => {
 const drawnIds = (html: string) =>
 	Arr.map(Arr.fromIterable(Str.matchAll(/data-issue-id="([^"]+)"/g)(html)), (match) => match[1])
 
+describe("errors hub severity changes", () => {
+	const routed = { outcome: "route" as const, destinationIds: ["dest_oncall"] }
+	const picked = (s: Scene) =>
+		Option.getOrUndefined(
+			Arr.findFirst(s.pending, (pending) => pending.command.name === EvaluateHubEscalation.key),
+		)?.command.args
+
+	it("a bulk raise that notifies someone waits for the confirmation, and keeps the selection until then", () =>
+		run(
+			Effect.gen(function* () {
+				const s = withRows(yield* entered())
+				press(s, "j")
+				press(s, "x")
+				press(s, "j")
+				press(s, "x")
+				const ids = s.model.selectedIds
+				expect(ids).toHaveLength(2)
+				s.send(HubMessage.PickedBulkSeverity({ value: "critical" })).expectExact(
+					EvaluateHubEscalation,
+				)
+				expect(picked(s)).toMatchObject({ severity: "critical", ids, isBulk: true })
+				const evaluated = { severity: "critical" as const, ids, isBulk: true }
+				s.resolve(
+					EvaluateHubEscalation,
+					HubMessage.EvaluatedEscalation({ ...evaluated, preview: routed }),
+				).keepPending("destinations")
+				expect(s.model.pendingSeverity).toMatchObject({ severity: "critical", ids })
+				s.send(HubMessage.ClosedSeverityConfirm())
+				expect(s.model.selectedIds).toEqual(ids)
+				expect(s.pending).toEqual([])
+				s.send(HubMessage.EvaluatedEscalation({ ...evaluated, preview: routed })).keepPending(
+					"destinations",
+				)
+				s.send(HubMessage.ClickedConfirmSeverity()).expectExact(RunHubWrite)
+				expect(s.model.selectedIds).toEqual([])
+				s.resolve(RunHubWrite, HubMessage.CompletedOpenInNewTab())
+			}),
+		))
+
+	it("the confirmation names who is notified, and counts them while a name is unknown", async () => {
+		const confirming = (destinationIds: ReadonlyArray<string>) =>
+			htmlOf(rowsAnswers(), {
+				seed: {
+					pendingSeverity: {
+						severity: "critical",
+						ids: [FIRST ?? ""],
+						isBulk: false,
+						destinationIds,
+					},
+				},
+			})
+		expect(await confirming(["dest_oncall"])).toContain("This notifies #oncall.")
+		const unknown = await confirming(["dest_oncall", "dest_gone"])
+		expect(unknown).toContain("This notifies 2 alert destinations.")
+		expect(unknown).not.toContain("dest_gone")
+	})
+
+	it("a raise that notifies nobody is written at once, and one it cannot check is not written", () =>
+		run(
+			Effect.gen(function* () {
+				const s = withRows(yield* entered())
+				const evaluated = { severity: "low" as const, ids: [FIRST ?? ""], isBulk: false }
+				s.send(
+					HubMessage.EvaluatedEscalation({
+						...evaluated,
+						preview: { outcome: "skip", destinationIds: [] },
+					}),
+				).expectExact(RunHubWrite)
+				s.resolve(RunHubWrite, HubMessage.CompletedOpenInNewTab())
+				s.send(HubMessage.EvaluatedEscalation({ ...evaluated, preview: null })).expectExact(ShowToast)
+				expect(s.model.pendingSeverity).toBeNull()
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+})
+
+it("Reload asks for the issues again, not only for a later window", () =>
+	run(
+		Effect.gen(function* () {
+			const s = withRows(yield* entered())
+			s.send(HubMessage.ClickedReload())
+			expect(Arr.map(s.pending, (pending) => pending.command.name)).toContain(RefreshErrorIssues.key)
+			s.resolve(RefreshErrorIssues, Component.noop)
+				.resolve(CompleteErrorsReloadSpin, HubMessage.CompletedReloadSpin({ version: 1 }))
+				.keepPending("window")
+		}),
+	))
+
 describe("errors hub by impact", () => {
 	const quiet = hubIssue(0, { last_seen_at: "2026-10-01T11:59:00.000Z" })
 	const busy = hubIssue(1, { last_seen_at: "2026-10-01T01:00:00.000Z" })
@@ -253,6 +352,43 @@ describe("errors hub by impact", () => {
 		)
 		expect(found.length).toBe(PAGE_LIMIT)
 		expect(Arr.map(lookups, (hashes) => hashes[0])).toEqual(["0", String(RANK_LOOKUP_LIMIT)])
+	})
+
+	it("stops once as many matched as the caller wanted", async () => {
+		const ranking = Arr.makeBy(Num.multiply(RANK_LOOKUP_LIMIT, 3), (index) => ({
+			fingerprintHash: String(index),
+			count: 1000 - index,
+		}))
+		const lookups: Array<number> = []
+		const found = await Effect.runPromise(
+			busiestMatches(
+				ranking,
+				(hashes) =>
+					Effect.sync(() => {
+						lookups.push(hashes.length)
+						return lookups.length === 1 ? [] : [hubIssue(0)]
+					}),
+				1,
+			),
+		)
+		expect(found.length).toBe(1)
+		expect(lookups).toEqual([RANK_LOOKUP_LIMIT, RANK_LOOKUP_LIMIT])
+	})
+
+	it("says a row has none in the window only once the counts are in", async () => {
+		const counted = await htmlOf({
+			...rowsAnswers([quiet]),
+			busiest: Effect.succeed([]),
+			volume: Effect.succeed([]),
+		})
+		const failed = await htmlOf({
+			...rowsAnswers([quiet]),
+			busiest: Effect.succeed([]),
+			volume: Effect.fail(toLoadFailure(new Error("The warehouse is unreachable"))),
+		})
+		expect(counted).toContain("None in the last 24 hours")
+		expect(failed).toContain("all time")
+		expect(failed).not.toContain("None in the last 24 hours")
 	})
 
 	it("waits for the ranking instead of drawing rows that would move", async () => {

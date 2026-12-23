@@ -54,7 +54,7 @@ import {
 	unsplitDimensions,
 } from "../shared/derive"
 import { keyDetail, keyMark } from "../shared/marks"
-import { canManageSources, failureOf, valueOf } from "./def"
+import { BREAKDOWN_LIMIT, canManageSources, failureOf, valueOf } from "./def"
 import { CostMessage as Msg } from "./messages"
 import type { CostView, H } from "./view-state"
 import { previousOf } from "./view-summary"
@@ -310,6 +310,14 @@ const Loading = (h: H, dimension: CostGroupBy) =>
 		rows: 8,
 	})
 
+/** Said once the rows reach the read's limit: past it, a key's cost is only in the totals. */
+const listedNote = (rows: number, sort: CostBreakdownSortBy): string | undefined =>
+	rows < BREAKDOWN_LIMIT
+		? undefined
+		: `Only the ${BREAKDOWN_LIMIT} ${
+				sort === "change" ? "that changed the most" : "that cost the most"
+			} are listed. Filter the page to see others.`
+
 /** The window's cost per key of the grouping; a row's name filters the page to it. */
 export const BreakdownTable = (h: H, v: CostView) => {
 	const dimension = groupByOf(v.search)
@@ -318,6 +326,7 @@ export const BreakdownTable = (h: H, v: CostView) => {
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: `Cost by ${DIMENSIONS[dimension].noun}`,
+			description: listedNote(response?.rows.length ?? 0, sortOf(v.search)),
 			action: Typography(h, { size: "2xs", tone: "subtle" }).children("Select a row to break it down"),
 		}),
 		response !== null

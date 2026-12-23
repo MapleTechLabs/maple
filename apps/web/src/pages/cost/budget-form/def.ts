@@ -130,7 +130,7 @@ type Context = Readonly<{
 
 /**
  * The form as it stands: edited, else the edited budget's once it loads, else the route's. A new
- * budget is in the currency most of the org's cost is in, until one is picked.
+ * budget is in the currency most of the org's cost is in, until one is picked here or by the link.
  */
 export const currentForm = ({ model, props, queries }: Context): Form => {
 	const existing = valueOf(queries.existing)
@@ -138,6 +138,7 @@ export const currentForm = ({ model, props, queries }: Context): Form => {
 	const options = valueOf(queries.options)
 	return editingIdOf(props) === null &&
 		!model.isCurrencyPicked &&
+		props.search.currency === undefined &&
 		options !== null &&
 		options.currency !== ""
 		? { ...base, currency: options.currency }

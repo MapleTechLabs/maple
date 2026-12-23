@@ -155,12 +155,13 @@ const currentRead = <A>(
 /** Everything the parts read, gathered once per render. */
 export const viewOf = (props: CostProps, model: CostModel, queries: Queries): CostView => {
 	const window = valueOf(queries.window)
-	const groupBy = groupByOf(searchOf(props))
-	const plain = readKey({ generation: model.readGeneration })
-	const grouped = readKey({ generation: model.readGeneration, groupBy })
+	const search = searchOf(props)
+	const shown = { generation: model.readGeneration, currency: search.currency }
+	const plain = readKey(shown)
+	const grouped = readKey({ ...shown, groupBy: groupByOf(search) })
 	return {
 		model,
-		search: searchOf(props),
+		search,
 		sources: sourcesOf(model, queries.sources),
 		window: window?.window ?? null,
 		nowMs: window?.nowMs ?? 0,

@@ -1,6 +1,6 @@
 /** The errors list's rows: the column header, a row and its skeleton. */
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { allowedTransitionsForAll, type ErrorIssueDocument } from "@maple/domain/http"
+import { allowedTransitionsForAll, type ErrorIssueDocument, type ErrorIssueId } from "@maple/domain/http"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "effect/ui/html"
@@ -39,6 +39,7 @@ import {
 	type SparkWindow,
 	sparkOf,
 } from "./hub-signal"
+import { ERRORS_WINDOW } from "./hub-data"
 import { HubMessage, type PickerKind } from "./hub-messages"
 
 type H = Html.H<HubMessage>
@@ -125,6 +126,8 @@ export type RowState = Readonly<{
 	timeZone: string
 	nowMs: number
 	sparkWindow: SparkWindow
+	/** The window's counts answered: until then, or after a failure, no count is not "none". */
+	isCounted: boolean
 	/** The quick-pick open on this row, if any. */
 	picker: PickerKind | null
 	/** `error_issues:triage`: without it the row has no pickers, selection or triage menu entries. */
@@ -297,9 +300,9 @@ const RowCheckbox = (h: H, signal: ErrorSignal, state: RowState) =>
 	})
 
 /** "12 in the last 24 hours, surging · 340 all time". */
-const volumeTitle = (signal: ErrorSignal, isSurging: boolean): string =>
+const volumeTitle = (signal: ErrorSignal, isSurging: boolean, isCounted: boolean): string =>
 	signal.windowCount === null
-		? `None in the last 24 hours · ${formatExactCount(signal.totalCount)} all time`
+		? `${isCounted ? "None in the last 24 hours · " : ""}${formatExactCount(signal.totalCount)} all time`
 		: `${formatExactCount(signal.windowCount)} in the last 24 hours${isSurging ? ", surging" : ""} · ${formatExactCount(signal.totalCount)} all time`
 
 const VolumeLane = (
@@ -359,9 +362,13 @@ const SecondLineLead = (h: H, signal: ErrorSignal, state: RowState) => {
 	]
 }
 
+/** An issue's page over the window the hub counts in, so the two agree. */
+export const issueHref = (issueId: ErrorIssueId) =>
+	hrefOf(AppRoute.ErrorIssue({ issueId, search: { timePreset: ERRORS_WINDOW } }))
+
 /** The title's link covers the row; the checkbox, pickers and activity sit above it as siblings. */
 export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
-	const href = hrefOf(AppRoute.ErrorIssue({ issueId: signal.id, search: {} }))
+	const href = issueHref(signal.id)
 	const { dense, isSurging, label } = sparkOf(signal, state.sparkWindow)
 	const { title, detail } = headlineOf(signal)
 	const row = SelectableRow(h, {
@@ -404,7 +411,11 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 						"title",
 						Arr.join(
 							Arr.filter(
-								[signal.issue.exceptionType, signal.detail, volumeTitle(signal, isSurging)],
+								[
+									signal.issue.exceptionType,
+									signal.detail,
+									volumeTitle(signal, isSurging, state.isCounted),
+								],
 								(part) => part !== "",
 							),
 							"\n",

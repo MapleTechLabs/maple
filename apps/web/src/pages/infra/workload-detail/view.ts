@@ -121,7 +121,15 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 			href: hrefOf(AppRoute.InfraKubernetesServices({ search: timeSearch })),
 			icon: "NetworkNodesIcon",
 		},
-		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+		{
+			label: "Create alert",
+			href: createAlertHref({
+				title: `CPU cores per pod on ${inputs.workloadName}`,
+				metricName: "k8s.pod.cpu.usage",
+				attributes: resourceAttrs,
+			}),
+			icon: "BellIcon",
+		},
 	])
 	const namespacePodsHref = namespace
 		? hrefOf(AppRoute.InfraKubernetesPods({ search: { ...timeSearch, namespaces: [namespace] } }))

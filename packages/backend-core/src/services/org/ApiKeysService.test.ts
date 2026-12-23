@@ -423,6 +423,32 @@ describe("ApiKeysService.touchLastUsed", () => {
  * between one org and another's keys. Each case acts as org B on org A's key and
  * then proves A's key still authenticates, unrevoked, with no successor.
  */
+describe("ApiKeysService.hasUsedKeyOfKind", () => {
+	it.effect("an agent stays connected after its hour-long token expires, until the key is revoked", () => {
+		const testDb = freshDb()
+
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const orgId = asOrgId("org_agent")
+			const userId = asUserId("user_agent")
+			const created = yield* svc.create(orgId, userId, {
+				name: "Claude Code",
+				kind: "mcp",
+				expiresInSeconds: 3600,
+			})
+			assert.isFalse(yield* svc.hasUsedKeyOfKind(orgId, "mcp"), "a key nobody used is no connection")
+
+			yield* svc.touchLastUsed(created.id)
+			yield* TestClock.adjust("2 hours")
+			assert.isTrue(yield* svc.hasUsedKeyOfKind(orgId, "mcp"))
+			assert.isFalse(yield* svc.hasUsedKeyOfKind(orgId, "standard"))
+
+			yield* svc.revoke(orgId, created.id)
+			assert.isFalse(yield* svc.hasUsedKeyOfKind(orgId, "mcp"))
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+})
+
 describe("ApiKeysService across orgs", () => {
 	const expectNotFound = <A, E>(exit: Exit.Exit<A, E>) => {
 		assert.isTrue(Exit.isFailure(exit))

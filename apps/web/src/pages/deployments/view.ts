@@ -26,6 +26,7 @@ import { resourceKind, resourceName } from "../../kit/deployment-resources"
 import { DeploymentWiring } from "../../kit/DeploymentWiring"
 import { ListEmpty } from "../../kit/ListEmpty"
 import { RelativeTime } from "../../kit/RelativeTime"
+import { apiPublicUrl } from "../../platform/api-base-url"
 import { DEPLOYMENTS_LIST_LIMIT } from "../../queries/deployments"
 import type { DeploymentsMessage } from "./messages"
 
@@ -372,8 +373,14 @@ const ALCHEMY_SNIPPET = Arr.join(
 	"\n",
 )
 
-const RELEASE_COMMAND =
-	'maple deployments record --stack my-app --stage prd --service my-api --environment production --release "$GITHUB_SHA"'
+const RELEASE_SNIPPET = Arr.join(
+	[
+		"# MAPLE_API_TOKEN: an API key with the Deployments write scope, from Settings > Keys",
+		`export MAPLE_API_URL=${apiPublicUrl}`,
+		'maple deployments record --stack my-app --stage prd --service my-api --environment production --release "$GITHUB_SHA"',
+	],
+	"\n",
+)
 
 /** No deploy recorded yet: how to record one from CI. */
 export const OnRamp = (h: H) =>
@@ -391,7 +398,7 @@ export const OnRamp = (h: H) =>
 				className: "w-full max-w-2xl text-left",
 			}),
 			CodeBlock(h, {
-				code: RELEASE_COMMAND,
+				code: RELEASE_SNIPPET,
 				language: "Any deploy, from CI",
 				lang: "bash",
 				className: "w-full max-w-2xl text-left",

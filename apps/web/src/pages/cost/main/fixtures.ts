@@ -259,7 +259,15 @@ export const costFixtureData = (answers: CostAnswers) => {
 		GetCostTotals.toLayer((args) =>
 			keyedRead(
 				args,
-				read(() => labTotals({ days, filters: filtersOf(args.filters), links })),
+				read(() =>
+					labTotals({
+						days,
+						filters: filtersOf(args.filters),
+						links,
+						currency: args.currency,
+						currencies: start === "two-currencies" ? ["USD", "EUR"] : undefined,
+					}),
+				),
 			),
 		),
 		GetCostTimeseries.toLayer((args) =>
@@ -270,6 +278,7 @@ export const costFixtureData = (answers: CostAnswers) => {
 						days,
 						filters: filtersOf(args.filters),
 						links,
+						currency: args.currency,
 						groupBy: args.groupBy,
 						limit: args.limit,
 					}),
@@ -284,15 +293,16 @@ export const costFixtureData = (answers: CostAnswers) => {
 						days,
 						filters: filtersOf(args.filters),
 						links,
+						currency: args.currency,
 						groupBy: args.groupBy,
 						sortBy: args.sortBy,
 					}),
 				),
 			),
 		),
-		GetCostFacets.toLayer(({ filters, generation }) =>
+		GetCostFacets.toLayer(({ filters, generation, currency }) =>
 			keyedRead(
-				{ generation },
+				{ generation, currency },
 				read(() =>
 					perDimension(
 						(groupBy) =>

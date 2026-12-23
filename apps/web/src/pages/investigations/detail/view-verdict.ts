@@ -171,6 +171,56 @@ const nextActions = <M>(h: Html.H<M>, actions: ReadonlyArray<string>) =>
 				),
 			)
 
+const partialList = <M>(
+	h: Html.H<M>,
+	label: string,
+	items: ReadonlyArray<string>,
+	iconName: "CircleXmarkIcon" | "CircleQuestionIcon",
+	tone: string,
+): View.Content<M> | null => {
+	if (items.length === 0) return null
+	return VStack(h, { gap: "2", shrink: true }).children(
+		Eyebrow(h, {}, [label]),
+		VStack(h, { gap: "1.5", as: "ul" }).children(
+			Arr.map(items, (item) =>
+				HStack(h, { as: "li", align: "stretch", gap: "2", className: cn("text-sm leading-6", tone) })
+					.key(item)
+					.children(
+						Icon(h, iconName, {
+							size: 14,
+							className: "mt-0.5 shrink-0 text-foreground-subtle",
+						}),
+						h.span.class("min-w-0").children(item),
+					),
+			),
+		),
+	)
+}
+
+/** What the run eliminated and what it could not check, side by side. Null when it recorded neither. */
+const checkedLists = <M>(
+	h: Html.H<M>,
+	report: V2Investigation["report"],
+	className: string,
+): View.Content<M> | null => {
+	const lists = Arr.filter(
+		[
+			partialList(h, "Ruled out", report?.ruledOut ?? [], "CircleXmarkIcon", "text-foreground"),
+			partialList(
+				h,
+				"Couldn't check",
+				report?.unchecked ?? [],
+				"CircleQuestionIcon",
+				"text-muted-foreground",
+			),
+		],
+		(list): list is View.Content<M> => list !== null,
+	)
+	return lists.length === 0
+		? null
+		: h.div.class(cn("grid gap-x-8 gap-y-5 lg:grid-cols-2", className)).children(lists)
+}
+
 const diagnosed = <M>(h: Html.H<M>, investigation: V2Investigation) => {
 	const report = investigation.report
 	if (report === null)
@@ -196,6 +246,7 @@ const diagnosed = <M>(h: Html.H<M>, investigation: V2Investigation) => {
 			body(h, heading, report.summary),
 			mechanism(h, heading, report.suspectedCause),
 			nextActions(h, report.suggestedActions),
+			checkedLists(h, report, "mt-2 border-t pt-4"),
 		],
 		[
 			stat(h, "Confidence", [ConfidenceMeter(h, report.confidence)]),
@@ -378,52 +429,11 @@ const failed = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: number) 
 		],
 	)
 
-const PARTIAL_VISIBLE_MAX = 5
-
-const partialList = <M>(
-	h: Html.H<M>,
-	label: string,
-	items: ReadonlyArray<string>,
-	iconName: "CircleXmarkIcon" | "CircleQuestionIcon",
-	tone: string,
-): View.Content<M> | null => {
-	if (items.length === 0) return null
-	const visible = items.slice(0, PARTIAL_VISIBLE_MAX)
-	const hidden = Num.subtract(items.length, visible.length)
-	return VStack(h, { gap: "2", shrink: true }).children(
-		Eyebrow(h, {}, [label]),
-		VStack(h, { gap: "1.5", as: "ul" }).children(
-			Arr.map(visible, (item) =>
-				HStack(h, { as: "li", align: "stretch", gap: "2", className: cn("text-sm leading-6", tone) })
-					.key(item)
-					.children(
-						Icon(h, iconName, {
-							size: 14,
-							className: "mt-0.5 shrink-0 text-foreground-subtle",
-						}),
-						h.span.class("min-w-0").children(item),
-					),
-			),
-		),
-		hidden > 0
-			? [Typography(h, { size: "xs", tone: "muted" }).children(`+${hidden} more in the report`)]
-			: [],
-	)
-}
-
 const inconclusive = <M>(h: Html.H<M>, investigation: V2Investigation) => {
 	const report = investigation.report
 	const ruledOut = report?.ruledOut ?? []
-	const unchecked = report?.unchecked ?? []
 	const headline =
 		asHeading(reportHeadline(report)) ?? "No cause was established, and this run recorded no partial"
-	const lists = Arr.filter(
-		[
-			partialList(h, "Ruled out", ruledOut, "CircleXmarkIcon", "text-foreground"),
-			partialList(h, "Couldn't check", unchecked, "CircleQuestionIcon", "text-muted-foreground"),
-		],
-		(list): list is View.Content<M> => list !== null,
-	)
 	return shell(
 		h,
 		"bg-severity-warn",
@@ -435,9 +445,7 @@ const inconclusive = <M>(h: Html.H<M>, investigation: V2Investigation) => {
 			]),
 			verdictHeading(h, headline),
 			report === null ? null : body(h, headline, report.summary),
-			lists.length === 0
-				? null
-				: h.div.class("mt-1 grid gap-x-8 gap-y-5 lg:grid-cols-2").children(lists),
+			checkedLists(h, report, "mt-1"),
 		],
 		[
 			stat(h, "Ran for", [bigStat(h, ranForOf(investigation))]),

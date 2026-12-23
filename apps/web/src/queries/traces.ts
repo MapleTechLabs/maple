@@ -29,6 +29,7 @@ import { Number as Num, Array as Arr, Clock, Effect, Option, Record as Rec, Sche
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { TracesSearch } from "../route/search"
 import { autocompleteLookup, LookupNames } from "../kit/autocomplete-lookups"
+import { GetCommitDetail } from "../kit/CommitCard"
 import { LogsWindowArgs, ResolvedLogsWindow } from "./logs-list"
 import { warehouseRead } from "./warehouse"
 
@@ -500,4 +501,5 @@ export const traceDataLayers = [
 	ReadTraceReplay.layer,
 	ReadTraceClock.layer,
 	ReadSpanLog.layer,
+	GetCommitDetail.layer,
 ] as const

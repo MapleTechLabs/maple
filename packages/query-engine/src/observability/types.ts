@@ -178,6 +178,8 @@ export interface InspectTraceOutput {
 	 * time; spans a whole empty day from the rest are found only without the hint.
 	 */
 	readonly scanned?: { readonly startTime: string; readonly endTime: string; readonly widened: boolean }
+	/** Set when the trace has more logs than `logs`, which then holds the newest. */
+	readonly logsTruncated?: boolean
 	readonly logs: ReadonlyArray<{
 		readonly timestamp: string
 		readonly severityText: string

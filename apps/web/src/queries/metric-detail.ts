@@ -141,15 +141,14 @@ export class GetMetricScopes extends Query.Service<GetMetricScopes>()("maple/Get
 	static readonly layer = this.toLayer((args) => warehouseRead(getMetricScopes({ data: dataOf(args) })))
 }
 
-/**
- * A compared read never widens an empty window: the previous window is not widened either, so the
- * chart would set a day beside the hour before the one asked for.
- */
-export const comparedRead = (comparison: TimeseriesArgs["comparison"]) =>
-	Option.match(Option.fromNullishOr(comparison), {
+/** An empty window stays empty: a widened one would draw older data under the range the page names. */
+export const chartRead = (comparison: TimeseriesArgs["comparison"]) => ({
+	strategy: { enableEmptyRangeFallback: false },
+	...Option.match(Option.fromNullishOr(comparison), {
 		onNone: () => ({}),
-		onSome: (compared) => ({ comparison: compared, strategy: { enableEmptyRangeFallback: false } }),
-	})
+		onSome: (compared) => ({ comparison: compared }),
+	}),
+})
 
 /** The chart's series for the draft, the previous window's beside them when compared. */
 export class GetMetricTimeseries extends Query.Service<GetMetricTimeseries>()("maple/GetMetricTimeseries", {
@@ -163,7 +162,7 @@ export class GetMetricTimeseries extends Query.Service<GetMetricTimeseries>()("m
 		warehouseRead(
 			Effect.map(
 				getQueryBuilderTimeseries({
-					data: { startTime, endTime, queries: [{ ...query }], ...comparedRead(comparison) },
+					data: { startTime, endTime, queries: [{ ...query }], ...chartRead(comparison) },
 				}),
 				(response) => pairedSeries(response.data, response.diagnostics.comparison),
 			),

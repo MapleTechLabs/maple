@@ -4,6 +4,7 @@
  */
 import { Command, Component } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { countLabel } from "@maple/ui/lib/format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { WaitCopyStatus, WriteClipboard } from "@maple/views/kit/CopyButton"
@@ -32,6 +33,7 @@ import {
 	RefreshSessionDetail,
 	type SessionDetail,
 	sessionIdOf,
+	TRANSCRIPT_LIMIT,
 } from "./def"
 import { ClientCard, TracesCard, Transcript } from "./view-cards"
 import { Card, Hero, StatTiles } from "./view-hero"
@@ -58,7 +60,13 @@ const TranscriptBody = (h: H, queries: Queries, session: SessionDetail) => {
 		return Typography(h, { as: "p", size: "sm", tone: "muted" }).children(
 			"No distilled events for this session",
 		)
-	return Transcript(h, events, session.startTime)
+	return VStack(h, { gap: "3" }).children(
+		Transcript(h, events, session.startTime),
+		events.length >= TRANSCRIPT_LIMIT &&
+			Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
+				`Only the first ${countLabel(TRANSCRIPT_LIMIT, "event")} are shown.`,
+			),
+	)
 }
 
 const SessionBody = (

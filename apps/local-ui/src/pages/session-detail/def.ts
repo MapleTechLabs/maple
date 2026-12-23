@@ -97,6 +97,9 @@ export class ReadLocalSession extends Query.Service<ReadLocalSession>()("local/R
 	)
 }
 
+/** The most events one transcript shows; the page says so when a session has as many. */
+export const TRANSCRIPT_LIMIT = 1_000
+
 /** The distilled event transcript (navigation, click, console, network, error). */
 export class ReadLocalSessionTranscript extends Query.Service<ReadLocalSessionTranscript>()(
 	"local/ReadSessionTranscript",
@@ -115,7 +118,7 @@ export class ReadLocalSessionTranscript extends Query.Service<ReadLocalSessionTr
 						http,
 						Effect.map(
 							queryRows(
-								CH.compile(CH.sessionTranscriptQuery({ limit: 250 }), {
+								CH.compile(CH.sessionTranscriptQuery({ limit: TRANSCRIPT_LIMIT }), {
 									orgId: LOCAL_ORG_ID,
 									sessionId,
 								}),

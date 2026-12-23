@@ -203,6 +203,44 @@ describe("the cost page's reads", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("another billing currency is a link, and every read and the budget link follow the picked one", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const mixed = yield* given({
+						search: { groupBy: "region" },
+						totals: totals({ currencies: ["USD", "EUR"] }),
+					})
+					mixed
+						.expect(link("Show EUR"))
+						.toHaveAttribute("href", "/cost?currency=EUR&groupBy=region")
+					mixed.expect(link("Show USD")).toBeAbsent()
+
+					const euros = yield* given({
+						search: { groupBy: "region", currency: "EUR" },
+						totals: totals({ currency: "EUR", currencies: ["EUR", "USD"] }),
+					})
+					Arr.forEach(["totals", "timeseries", "breakdown", "facets"], (name) => {
+						const read = Arr.findFirst(euros.queryInfo, (info) => info.name === name)
+						expect(Option.getOrThrow(read).args).toMatchObject({ currency: "EUR" })
+					})
+					euros.expect(text("€1,200.00")).toExist()
+					euros
+						.expect(link("Show USD"))
+						.toHaveAttribute("href", "/cost?currency=USD&groupBy=region")
+					euros.expect(link("Set budget")).toHaveAttribute("href", "/cost/budgets/new?currency=EUR")
+
+					// A link can name a currency this window has no cost in: the page still leads out of it.
+					const none = yield* given({
+						search: { currency: "CHF" },
+						totals: totals({ cost: 0, previousCost: 0, currency: "CHF", currencies: ["USD"] }),
+					})
+					none.expect(link("Show USD")).toHaveAttribute("href", "/cost?currency=USD")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("a row breaks its key down by the next dimension; the chip removes the filter again", async () => {
 		await expect(
 			run(

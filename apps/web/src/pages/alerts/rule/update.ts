@@ -5,7 +5,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { Number as Num, DateTime, Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
-import { alertsHref } from "../../../kit/alert-links"
+import { alertsHref, incidentHref } from "../../../kit/alert-links"
 import { AppRoute, hrefOf } from "../../../route"
 import type { AlertRuleSearch } from "../../../route/search"
 import { Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
@@ -30,6 +30,8 @@ import { breadcrumbsOf, DEFAULT_PRESET, isoOf, stateOf, timelineRangeOf } from "
 type Impl = Parameters<typeof RuleDef.make>[0]
 /** The update as a record of handlers, one per message. */
 type Handlers = Extract<Impl["update"], { readonly ReadClock: unknown }>
+/** A handler's `$`. */
+type Modelled = Parameters<Handlers["ClickedLoadMoreChecks"]>[0]
 
 const navigateTo = (ruleId: AlertRuleId, search: typeof AlertRuleSearch.Type) =>
 	Navigate.make({
@@ -52,14 +54,43 @@ const clockTicks = Subscription.make("clock", true, () =>
 	),
 )
 
+/** The next page of the checks `model` filters to, or `null` when there is none to ask for. */
+const moreChecks = ($: Modelled, model: RuleModel) => {
+	const state = stateOf($)
+	// The first page must answer the current window: a previous window's page holds its cursor.
+	const isCurrentPage = AsyncResult.isSuccess($.queries.checks) && !$.queries.checks.waiting
+	const cursor =
+		model.cursorOverride === null ? (state.page?.nextCursor ?? null) : model.cursorOverride.cursor
+	return cursor === null || !isCurrentPage || model.isLoadingMoreChecks || state.window === null
+		? null
+		: LoadMoreChecks.make({
+				ruleId: $.props.ruleId,
+				since: isoOf(state.window.startTime),
+				until: isoOf(state.window.endTime),
+				cursor,
+				status: model.checkStatusFilter,
+				generation: model.checksGeneration,
+			})
+}
+
+/** `model`, reading the next page when it filters to one status. */
+const readOn = ($: Modelled, model: RuleModel) => {
+	const more = model.checkStatusFilter === "all" ? null : moreChecks($, model)
+	return more === null ? $.set(model) : $.set({ ...model, isLoadingMoreChecks: true }).run(more)
+}
+
 export const ruleInit: Impl["init"] = ($) => $.set(ENTRY_MODEL).run(ReadClock.make({}))
 
 export const ruleUpdate: Handlers = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	ChangedWindow: ($) => $.evolve(resetChecksPanel($.model)),
+	// A status filter outlives a new window, and can be picked while its first page still loads.
+	ChangedChecks: ($) => ($.model.cursorOverride === null ? readOn($, $.model) : $.model),
 	ClickedStateFilter: ($, { filter }) => $.evolve({ stateFilter: filter }),
-	ClickedCheckStatusFilter: ($, { filter }) =>
-		$.evolve({ ...resetChecksPanel($.model), checkStatusFilter: filter }),
+	// The loaded page holds every status, so a filter reads on past it for the checks it asks for.
+	ClickedCheckStatusFilter: ($, { filter }) => {
+		return readOn($, { ...$.model, ...resetChecksPanel($.model), checkStatusFilter: filter })
+	},
 	ClickedSignalSource: ($, { source }) => $.evolve({ signalSource: source }),
 	ClickedRailBucket: ($, { index }) => {
 		const request = Num.increment($.model.bucketRequest)
@@ -102,23 +133,8 @@ export const ruleUpdate: Handlers = {
 				: $.evolve({ bucketChecks: checks, isBucketLoading: false }),
 	ClickedShowAllIncidents: ($) => $.evolve({ isShowingAllIncidents: true }),
 	ClickedLoadMoreChecks: ($) => {
-		const state = stateOf($)
-		// The first page must answer the current window: a previous window's page holds its cursor.
-		const isCurrentPage = AsyncResult.isSuccess($.queries.checks) && !$.queries.checks.waiting
-		const cursor =
-			$.model.cursorOverride === null ? (state.page?.nextCursor ?? null) : $.model.cursorOverride.cursor
-		if (cursor === null || !isCurrentPage || $.model.isLoadingMoreChecks || state.window === null)
-			return $.model
-		return $.evolve({ isLoadingMoreChecks: true }).run(
-			LoadMoreChecks.make({
-				ruleId: $.props.ruleId,
-				since: isoOf(state.window.startTime),
-				until: isoOf(state.window.endTime),
-				cursor,
-				status: $.model.checkStatusFilter,
-				generation: $.model.checksGeneration,
-			}),
-		)
+		const more = moreChecks($, $.model)
+		return more === null ? $.model : $.evolve({ isLoadingMoreChecks: true }).run(more)
 	},
 	CompletedLoadMoreChecks: ($, { generation, page }) =>
 		generation !== $.model.checksGeneration
@@ -155,11 +171,13 @@ export const ruleUpdate: Handlers = {
 				),
 	ClickedOpenInvestigation: ($, { incidentId }) => openInvestigation($, incidentId),
 	PickedIncidentAction: ($, { incidentId, action }) =>
-		action === "investigate"
-			? openInvestigation($, incidentId)
-			: action === "all"
-				? $.run(Navigate.make({ url: alertsHref({}), isReplace: false }))
-				: $.model,
+		action === "open"
+			? $.run(Navigate.make({ url: incidentHref(incidentId), isReplace: false }))
+			: action === "investigate"
+				? openInvestigation($, incidentId)
+				: action === "all"
+					? $.run(Navigate.make({ url: alertsHref({}), isReplace: false }))
+					: $.model,
 	SucceededOpenInvestigation: ($, { id }) =>
 		$.evolve({ isOpeningInvestigation: false }).run(
 			Navigate.make({ url: hrefOf(AppRoute.Investigation({ id, search: {} })), isReplace: false }),

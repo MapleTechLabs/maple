@@ -1,3 +1,5 @@
+import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
+import { Array as Arr } from "effect"
 import * as Num from "effect/Number"
 import { ServiceDbQuerySummaryResponse } from "@maple/domain/http"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
@@ -96,6 +98,22 @@ export const DB_SUMMARY = new ServiceDbQuerySummaryResponse({
 	],
 })
 
+const [FIRST_EDGE] = MAP_RUNTIMES_BUNDLE.edges
+
+/** As many edges as the API sends: the fleet's own, then one caller's many quiet jobs. */
+export const MAP_AT_LIMIT_BUNDLE: Bundle = {
+	...MAP_RUNTIMES_BUNDLE,
+	edges: [
+		...MAP_RUNTIMES_BUNDLE.edges,
+		...(FIRST_EDGE === undefined
+			? []
+			: Arr.makeBy(Num.subtract(SERVICE_EDGE_ROW_LIMIT, MAP_RUNTIMES_BUNDLE.edges.length), (index) => ({
+					...FIRST_EDGE,
+					targetService: `job-${Num.increment(index)}`,
+				}))),
+	],
+}
+
 /** How the fixture answers one state's reads; `pending` leaves that read unanswered. */
 export type MapAnswers = Readonly<{
 	search?: typeof ServiceMapSearch.Type
@@ -131,6 +149,7 @@ export const MAP_STATES: ReadonlyArray<readonly [string, MapAnswers]> = [
 	["empty-present", { facets: MAP_RUNTIMES_ENVIRONMENTS, bundle: EMPTY_BUNDLE, presence: PRESENT }],
 	["loaded", loaded],
 	["db-timed-out", { ...loaded, bundle: { ...MAP_RUNTIMES_BUNDLE, dbEdges: [], dbEdgesTimedOut: true } }],
+	["edge-limit", { ...loaded, bundle: MAP_AT_LIMIT_BUNDLE }],
 	["namespaces", { ...loaded, bundle: MAP_NAMESPACES_BUNDLE }],
 	["pinned-namespace", { ...loaded, bundle: MAP_NAMESPACES_BUNDLE, pinnedNamespace: "shop" }],
 	["selected-service", { ...loaded, selected: "fleet-api" }],

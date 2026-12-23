@@ -21,14 +21,23 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
+import {
+	ROW_LINK_LIFT,
+	RowLink,
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import { msIso } from "../../../kit/alert-time"
 import { docsUrl } from "../../../kit/docs"
-import { AppRoute, hrefOf } from "../../../route"
+import { incidentHref, incidentIssueHref } from "../../../kit/alert-links"
 import { AlertStatusBadge } from "../../../kit/AlertMarks"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
@@ -79,7 +88,11 @@ const IncidentRow = (
 				),
 			),
 		),
-		TableCell(h, "text-xs").children(formatAlertDateTimeFull(incident.firstTriggeredAt, timeZone)),
+		TableCell(h, "text-xs").children(
+			RowLink(h, { href: incidentHref(incident.id) }).children(
+				formatAlertDateTimeFull(incident.firstTriggeredAt, timeZone),
+			),
+		),
 		TableCell(h).children(
 			VStack(h, { gap: "0.5" }).children(
 				h.span
@@ -108,19 +121,20 @@ const IncidentRow = (
 		TableCell(h).children(
 			incident.errorIssueId != null
 				? TextLink(h, {
-						href: hrefOf(AppRoute.ErrorIssue({ issueId: incident.errorIssueId, search: {} })),
+						href: incidentIssueHref(incident.errorIssueId, incident),
 						weight: "normal",
 						size: "xs",
-						className: "underline-offset-4",
+						className: cn("underline-offset-4", ROW_LINK_LIFT),
 					}).children("View")
 				: Typography(h, { size: "xs", tone: "subtle" }).children(EMPTY_VALUE),
 		),
 		TableCell(h).children(
-			HStack(h, { gap: "1", align: "center", justify: "end" }).children(
+			HStack(h, { gap: "1", align: "center", justify: "end", className: ROW_LINK_LIFT }).children(
 				RowActionsMenu(h, {
 					key: menuId,
 					id: menuId,
 					entries: [
+						{ _tag: "Item", value: "open", label: "Open incident" },
 						{
 							_tag: "Item",
 							value: "investigate",

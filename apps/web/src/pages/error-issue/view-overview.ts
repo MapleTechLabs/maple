@@ -330,13 +330,13 @@ export const IssueStats = <M>(
 			value: stamp(h, issue.lastSeenAt, inputs),
 			compact: true,
 			subline:
-				issue.lastRegressedAt !== null && !isFixHeldSince(issue)
-					? Typography(h, { tone: "warning" }).children(
-							"regressed ",
-							stamp(h, issue.lastRegressedAt, inputs),
-						)
-					: issue.snoozeUntil !== null
-						? h.span("snoozed until ", stamp(h, issue.snoozeUntil, inputs))
+				issue.snoozeUntil !== null
+					? h.span("snoozed until ", stamp(h, issue.snoozeUntil, inputs))
+					: issue.lastRegressedAt !== null && !isFixHeldSince(issue)
+						? Typography(h, { tone: "warning" }).children(
+								"regressed ",
+								stamp(h, issue.lastRegressedAt, inputs),
+							)
 						: issue.lastResolvedAt !== null
 							? h.span("fix held since ", stamp(h, issue.lastResolvedAt, inputs))
 							: undefined,

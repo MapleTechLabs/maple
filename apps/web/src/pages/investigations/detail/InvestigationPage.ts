@@ -13,7 +13,8 @@ import { nativePageProps } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { chatCommandLayers } from "../conversation/chat-commands"
-import { tabOf, signalServiceOf, signalWindowOf } from "./derive"
+import { signalWindowOf } from "@maple/web-data/investigations/signal-window"
+import { tabOf, signalServiceOf } from "./derive"
 import {
 	InvestigationMessage as Msg,
 	ReadHandoff,

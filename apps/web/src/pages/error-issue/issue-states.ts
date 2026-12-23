@@ -169,6 +169,10 @@ export const ISSUE_STATES: ReadonlyArray<readonly [string, IssueState]> = [
 		},
 	],
 	[
+		"pull-requests-failed",
+		{ answers: loaded(IN_PROGRESS, { pullRequests: Effect.fail(FAILURE) }), seed: RAIL },
+	],
+	[
 		"verification",
 		{
 			answers: loaded(IN_PROGRESS, {
@@ -178,6 +182,7 @@ export const ISSUE_STATES: ReadonlyArray<readonly [string, IssueState]> = [
 			seed: RAIL,
 		},
 	],
+	["investigations-failed", { answers: loaded({}, { investigations: Effect.fail(FAILURE) }), seed: RAIL }],
 	["investigation", { answers: loaded({}, { investigations: ok(INVESTIGATIONS) }), seed: RAIL }],
 	[
 		"investigation-analyst",

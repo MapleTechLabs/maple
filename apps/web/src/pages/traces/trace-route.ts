@@ -3,7 +3,7 @@ import { TraceId } from "@maple/domain"
 import { spanAttributeFilterKey } from "@maple/domain/where-clause"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
-import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../route"
 
 /** A pasted id may carry whitespace; anything still undecodable is not found. */
@@ -60,20 +60,53 @@ export const withListQuery = (href: string, listQuery: string): string => {
 export const TraceView = Schema.Literals(["waterfall", "timeline", "flow"])
 export type TraceView = typeof TraceView.Type
 
-/** A fresh list query carrying only this attribute (the span panel's Filter / Exclude). */
+const HALF_DAY_MS = Num.multiply(Num.multiply(12, 3600), 1000)
+
+/**
+ * The window a list opened from this trace shows: the one the trace was opened from, else the
+ * day around the trace once it started before the lists' default 12 hours.
+ */
+export const listWindowOf = (
+	listQuery: string,
+	traceStartTime: string,
+	nowMs: number,
+): Partial<Record<"startTime" | "endTime" | "timePreset", string>> => {
+	const params = new URLSearchParams(listQuery)
+	const kept = Arr.filter(["startTime", "endTime", "timePreset"] as const, (name) => params.has(name))
+	if (kept.length > 0) return Rec.fromEntries(Arr.map(kept, (name) => [name, params.get(name) ?? ""]))
+	const startMs = parseWarehouseDateTime(traceStartTime)
+	if (Number.isNaN(startMs) || Num.subtract(nowMs, startMs) < HALF_DAY_MS) return {}
+	return {
+		startTime: formatWarehouseDateTime(Num.subtract(startMs, HALF_DAY_MS)),
+		endTime: formatWarehouseDateTime(Num.sum(startMs, HALF_DAY_MS)),
+	}
+}
+
+/**
+ * A fresh list query carrying only this attribute (the span panel's Filter / Exclude). The list
+ * filters root spans by default, so a child span's attribute asks for every span.
+ */
 export const attributeFilterUrl = (
-	scope: "span" | "resource",
-	key: string,
-	value: string,
-	isExclude: boolean,
+	{
+		scope,
+		key,
+		value,
+		isExclude,
+	}: Readonly<{ scope: "span" | "resource"; key: string; value: string; isExclude: boolean }>,
+	span: Readonly<{ isRoot: boolean; window: ReturnType<typeof listWindowOf> }>,
 ): string => {
 	// A span attribute named like a span field (`span.kind`) keeps its escape, or the list reads the field.
 	const filterKey = scope === "span" ? spanAttributeFilterKey(key) : key
 	const entry = isExclude ? { key: filterKey, value, negated: true } : { key: filterKey, value }
 	return hrefOf(
 		AppRoute.Traces({
-			search:
-				scope === "resource" ? { resourceAttributeFilters: [entry] } : { attributeFilters: [entry] },
+			search: {
+				...span.window,
+				...(span.isRoot ? undefined : { rootOnly: false }),
+				...(scope === "resource"
+					? { resourceAttributeFilters: [entry] }
+					: { attributeFilters: [entry] }),
+			},
 		}),
 	)
 }

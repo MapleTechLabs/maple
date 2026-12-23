@@ -29,6 +29,9 @@ export const searchPreset = (search: TimeSearch, defaultPreset: PresetValue): st
 // The preset an empty page offers to widen to.
 export const WIDEN_TIME_PRESET = "7d"
 
+/** The URL's time fields once widened. */
+export const WIDEN_PATCH = { startTime: undefined, endTime: undefined, timePreset: WIDEN_TIME_PRESET }
+
 const WIDE_TIME_PRESETS = new Set([
 	"7d",
 	"1w",
