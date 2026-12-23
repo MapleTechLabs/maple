@@ -128,6 +128,36 @@ function tagFilter(
 	)
 }
 
+// Sessions whose final length is in range, like `tagFilter`: a session keeps a row per heartbeat,
+// so only its latest version says how long it was. One with no length yet matches no bound.
+function lengthFilter(
+	opts: Pick<SessionReplaysFacetsOpts, "durationMinMs" | "durationMaxMs">,
+	$: ColumnAccessor<typeof Datasources.sessionReplays.columns>,
+): CH.Condition | undefined {
+	if (opts.durationMinMs === undefined && opts.durationMaxMs === undefined) return undefined
+	const lengths = from(Datasources.sessionReplays)
+		.select(($$) => ({ sessionId: $$.SessionId, durationMs: argMax($$.DurationMs, $$.Version) }))
+		.where(($$) => [
+			$$.OrgId.eq(orgIdParam),
+			$$.StartTime.gte(param.dateTime("startTime")),
+			$$.StartTime.lte(param.dateTime("endTime")),
+		])
+		.groupBy("sessionId")
+	return inSubquery(
+		$.SessionId,
+		fromQuery(lengths, "l")
+			.select(($$) => ({ SessionId: $$.sessionId }))
+			.where(($$) => [
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(opts.durationMinMs), (min) => $$.durationMs.gte(min)),
+				),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(opts.durationMaxMs), (max) => $$.durationMs.lte(max)),
+				),
+			]),
+	)
+}
+
 export interface SessionReplaysListOpts {
 	serviceName?: string | undefined
 	/** Any of these services: a namespace scope resolved to the services that emitted under it. */
@@ -536,6 +566,9 @@ export interface SessionReplaysFacetsOpts {
 	pagePath?: string
 	/** Required tags — excluded from their own (tag) branch. */
 	tags?: ReadonlyArray<SessionTag>
+	/** Session length bounds, excluded from the length distribution they are picked from. */
+	durationMinMs?: number
+	durationMaxMs?: number
 }
 
 export type SessionReplaysFacetsOutput = FacetOutput
@@ -547,7 +580,7 @@ export function sessionReplaysFacetsQuery(
 ): CHUnionQuery<SessionReplaysFacetsOutput> {
 	const baseWhere = (
 		$: ColumnAccessor<typeof Datasources.sessionReplays.columns>,
-		exclude?: SessionFacetKey,
+		exclude?: SessionFacetKey | "duration",
 	): Array<CH.Condition | undefined> => [
 		$.OrgId.eq(orgIdParam),
 		$.StartTime.gte(param.dateTime("startTime")),
@@ -572,6 +605,7 @@ export function sessionReplaysFacetsQuery(
 			? undefined
 			: CH.when(opts.pagePath, (v: string) => inSubquery($.SessionId, pageVisitSessions(v))),
 		exclude === "tag" ? undefined : tagFilter(opts.tags, $),
+		exclude === "duration" ? undefined : lengthFilter(opts, $),
 	]
 
 	const makeFacet = (
@@ -641,7 +675,7 @@ export function sessionReplaysFacetsQuery(
 			count: CH.uniq($.SessionId),
 			facetType: CH.lit("durationBucket"),
 		}))
-		.where(($) => [...baseWhere($), $.DurationMs.gt(0)])
+		.where(($) => [...baseWhere($, "duration"), $.DurationMs.gt(0)])
 		.groupBy("name")
 		.limit(40)
 
@@ -661,7 +695,7 @@ export function sessionReplaysFacetsQuery(
 				count: CH.toUInt64(finiteOrZero(CH.round_(CH.quantile(q)(assumeNotNull($.DurationMs))))),
 				facetType: CH.lit("durationStat"),
 			}))
-			.where(($) => [...baseWhere($), $.DurationMs.gt(0)])
+			.where(($) => [...baseWhere($, "duration"), $.DurationMs.gt(0)])
 
 	// Window totals for the page header. The header used to count the rows the
 	// client had scrolled into memory while the chips beside it counted the whole
@@ -746,6 +780,7 @@ export function sessionReplaysFacetsQuery(
 				CH.when(opts.search, (v: string) => $.UrlInitial.ilike(likeContains(v))),
 				CH.when(opts.pagePath, (v: string) => inSubquery($.SessionId, pageVisitSessions(v))),
 				tagFilter(opts.tags, $),
+				lengthFilter(opts, $),
 				$.ErrorCount.gt(0),
 			]),
 	).format("JSON")
