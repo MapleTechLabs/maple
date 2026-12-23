@@ -84,6 +84,14 @@ describeWithChdb("smart alert context", () => {
 			...query("", "", 950, alert + 1000),
 			attributes: { "db.system.name": "mysql", "db.statement": "SELECT $$from ada$$, \\'from bob\\'" },
 		},
+		// The value goes on past the escaped quote.
+		{
+			...query("", "", 150, alert + 1000),
+			attributes: {
+				"db.system.name": "mysql",
+				"db.statement": String.raw`SELECT \'it\\\'s from ada\'`,
+			},
+		},
 		// Ended in the alert's minute, though it started in the one before.
 		query("late", "SELECT", 20_000, alert - 10_000),
 		{ ...query("staging", "SELECT", 9_000, alert + 1000), environment: "staging" },
@@ -124,8 +132,8 @@ describeWithChdb("smart alert context", () => {
 			expect(series[0]).toMatchObject({ calls: 12, p90Ms: 40, requests: 7, requestP90Ms: 80 })
 			const last = series.at(-1)
 			expect(last?.minute.epochMilliseconds).toBe(alert)
-			// 8 + 4 + COPY + the unnamed one + the call that only ended here; staging is not counted.
-			expect(last).toMatchObject({ calls: 15, requests: 7, requestP90Ms: 1200 })
+			// 8 + 4 + COPY + the two unnamed ones + the call that only ended here; staging is not counted.
+			expect(last).toMatchObject({ calls: 16, requests: 7, requestP90Ms: 1200 })
 			expect(last?.p90Ms).toBeGreaterThan(900)
 		}
 	})
@@ -140,9 +148,9 @@ describeWithChdb("smart alert context", () => {
 		})
 		expect(Arr.map(contributors, (row) => row.name)).toEqual([
 			"SELECT messages",
+			"SELECT",
 			"SELECT late",
 			"COPY exports",
-			"SELECT",
 		])
 		expect(contributors[0]).toMatchObject({ calls: 8, slowCalls: 8, p90Ms: 900, usualP90Ms: 40 })
 	})

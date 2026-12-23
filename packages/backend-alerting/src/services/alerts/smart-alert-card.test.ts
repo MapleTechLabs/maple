@@ -143,9 +143,25 @@ it("a failing route is named, with the routes and errors behind it", () => {
 	assert.strictEqual(chart?.unit, "percent")
 	assert.strictEqual(chart?.values.at(-1), 4.2)
 	assert.strictEqual(chart?.usual, 0.1)
-	assert.include(decodeURIComponent(card.links[0]?.url ?? ""), 'httpStatusCodes=["500"')
+	const failing = card.links[0]?.url ?? ""
+	assert.include(decodeURIComponent(failing), '{"key":"http.status_code","value":"500","matchMode":"gte"}')
+	// Discord takes no longer URL on a button.
+	assert.isBelow(failing.length, 512)
 	const spans = buildSmartAlertCard(input({ ...FAILING, signal: "errors" }), context(), OPTIONS)
 	assert.include(spans.links[0]?.url ?? "", "hasError=true")
+})
+
+it("a rate is neither slow nor failing, so its card says neither", () => {
+	const card = buildSmartAlertCard(
+		input({ metric: "throughput", value: 1200, unit: "per_minute" }),
+		context(),
+		OPTIONS,
+	)
+	assert.include(card.title, "checkout: throughput at 1,200")
+	assert.strictEqual(card.links[0]?.label, "Traces")
+	assert.notInclude(card.links[0]?.url ?? "", "hasError")
+	assert.isUndefined(fieldOf(card, "Failing routes"))
+	assert.isDefined(fieldOf(card, "Request errors"))
 })
 
 it("never shows a route hash it could not resolve", () => {
@@ -178,7 +194,18 @@ it("keeps values in a statement out of the chat", () => {
 		assert.match(safeQueryLabel(name), /^(?:GET|CALL)$/u)
 	}
 	assert.strictEqual(safeQueryLabel("SELECT 'mail from ada' AS x FROM users"), "SELECT users")
-	assert.strictEqual(safeQueryLabel("SELECT $$from ada$$"), "SELECT")
+	// Where these values end depends on the database, so no table is read after one.
+	for (const statement of [
+		"SELECT $$from ada$$",
+		"SELECT $a$ $b$ from ada $a$",
+		String.raw`SELECT 'it\'s from ada'`,
+		String.raw`SELECT 'C:\' AS path, ' from ada'`,
+		String.raw`SELECT "it\"s from ada"`,
+		"SELECT 'cut off from ada",
+	]) {
+		assert.strictEqual(safeQueryLabel(statement), "SELECT")
+	}
+	assert.strictEqual(safeQueryLabel(String.raw`UPDATE users SET path = 'C:\ada'`), "UPDATE users")
 	assert.strictEqual(safeQueryLabel('SELECT * FROM "users" /* from ada */'), "SELECT users")
 	const copy = buildSmartAlertCard(
 		input(SLOW),

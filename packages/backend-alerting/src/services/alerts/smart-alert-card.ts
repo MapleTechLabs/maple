@@ -105,12 +105,15 @@ export const NO_SMART_ALERT_CONTEXT: SmartAlertContext = {
 
 type Subject = "database" | "latency" | "errors"
 
-const subjectOf = (evidence: SmartAlertsEvidence): Subject =>
-	evidence.unit !== "ms"
+/** Null for a count or a rate, which says neither that something is slow nor that it fails. */
+const subjectOf = (evidence: SmartAlertsEvidence): Subject | null =>
+	evidence.unit === "ratio"
 		? "errors"
-		: /database/iu.test(evidence.signal ?? evidence.metric)
-			? "database"
-			: "latency"
+		: evidence.unit !== "ms"
+			? null
+			: /database/iu.test(evidence.signal ?? evidence.metric)
+				? "database"
+				: "latency"
 
 /** A 5xx signal counts answers by status code, the others count spans marked as errors. */
 const countsHttpFailures = (evidence: SmartAlertsEvidence | null): boolean =>
@@ -146,8 +149,12 @@ const code = (text: string, max = 60): string =>
 
 /** One word of a query label: an operation, table or method, never a value. */
 const IDENTIFIER = /^[a-z_][\w.-]*$/iu
-/** String literals and comments, both of which can hold a customer's values. A quoted name is kept. */
-const LITERALS = /("[\w.]*")|'[^']*'?|"[^"]*"?|\$\w*\$.*?(?:\$\w*\$|$)|--[^\n]*|\/\*.*?(?:\*\/|$)/gsu
+/**
+ * String literals and comments, both of which can hold a customer's values. A quoted name is kept.
+ * The same rules as `DB_QUERY_PUBLIC_LABEL_SQL`: nothing after a backslash or a dollar quote is read.
+ */
+const LITERALS =
+	/("[\w.]*")|'[^'\\]*(?:'|\\.*|$)|"[^"\\]*(?:"|\\.*|$)|\$\w*\$.*|--[^\n]*|\/\*.*?(?:\*\/|$)/gsu
 
 /**
  * A query's operation and table, and nothing else. A label falls back to the span name, which some
@@ -185,10 +192,10 @@ const titleOf = (input: SmartAlertCardInput): string => {
 		evidence === null
 			? Str.uncapitalize(Str.replace(/\.$/u, "")(input.fallback))
 			: Match.value(subjectOf(evidence)).pipe(
-					Match.when("errors", () =>
-						evidence.unit === "ratio"
-							? `${amount(evidence.value, "ratio")} of requests failing`
-							: `${evidence.metric} at ${amount(evidence.value, unitOf(evidence))}`,
+					Match.when("errors", () => `${amount(evidence.value, "ratio")} of requests failing`),
+					Match.when(
+						null,
+						() => `${evidence.metric} at ${amount(evidence.value, unitOf(evidence))}`,
 					),
 					Match.whenOr("database", "latency", (subject) => {
 						const what = subject === "database" ? "database" : "requests"
@@ -358,7 +365,7 @@ const linksOf = (input: SmartAlertCardInput, appBaseUrl: string): AlertCard["lin
 		...(subject !== "errors"
 			? undefined
 			: countsHttpFailures(input.evidence)
-				? { httpStatusCodes: `["500","501","502","503","504"]` }
+				? { attributeFilters: `[{"key":"http.status_code","value":"500","matchMode":"gte"}]` }
 				: { hasError: "true" }),
 		...(subject === "database" || subject === "latency"
 			? { sortBy: "durationMs", sortDir: "desc" }
@@ -522,25 +529,28 @@ export const loadSmartAlertContext = Effect.fn("SmartAlerts.context")(function* 
 				})),
 			),
 		)
-	const contributors = warehouse.compiledQueryWithCapabilities(
-		tenant,
-		(capabilities) =>
-			CH.compile(
-				CH.smartAlertContributorsQuery({
-					...opts,
-					environment: traceEnvironmentSource(capabilities),
-					rankBy: subject === "errors" ? "failing" : "slow",
-					limit: MAX_CONTRIBUTORS,
-				}),
-				{
-					...window,
-					alertFrom: formatWarehouseDateTime(alertFromMs),
-					slowNs: Num.multiply(slowMs, 1_000_000),
-				},
-				{ rowSchema: CH.smartAlertContributorsRowSchema },
-			),
-		{ profile: "list", context: "smartAlertContributors" },
-	)
+	const contributors =
+		subject === null
+			? Effect.succeed([])
+			: warehouse.compiledQueryWithCapabilities(
+					tenant,
+					(capabilities) =>
+						CH.compile(
+							CH.smartAlertContributorsQuery({
+								...opts,
+								environment: traceEnvironmentSource(capabilities),
+								rankBy: subject === "errors" ? "failing" : "slow",
+								limit: MAX_CONTRIBUTORS,
+							}),
+							{
+								...window,
+								alertFrom: formatWarehouseDateTime(alertFromMs),
+								slowNs: Num.multiply(slowMs, 1_000_000),
+							},
+							{ rowSchema: CH.smartAlertContributorsRowSchema },
+						),
+					{ profile: "list", context: "smartAlertContributors" },
+				)
 	const errors =
 		subject !== "errors"
 			? Effect.succeed([])
