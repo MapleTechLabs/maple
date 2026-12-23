@@ -369,17 +369,16 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 			})
 
 			/**
-			 * Whether the org holds a live key of `kind` that has authenticated at least
+			 * Whether the org holds an unrevoked key of `kind` that has authenticated at least
 			 * once. The onboarding checklist reads it for "connected an MCP agent": a
-			 * minted-but-unused key is intent, not a connection.
+			 * minted-but-unused key is intent, not a connection. An expired key counts: an
+			 * OAuth client's token lasts an hour and is only renewed on its next call.
 			 */
 			const hasUsedKeyOfKind = Effect.fn("ApiKeysService.hasUsedKeyOfKind")(function* (
 				orgId: OrgId,
 				kind: ApiKeyKind,
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.api_key.kind": kind })
-				// Same liveness rule as authentication: an expired key no longer connects anything.
-				const now = yield* Clock.currentTimeMillis
 				const rows = yield* dbExecute((db) =>
 					db.run(
 						PG.from(ApiKeys)
@@ -389,7 +388,6 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 								$.kind.eq(kind),
 								$.revoked.eq(false),
 								$.lastUsedAt.isNotNull(),
-								PG.or($.expiresAt.isNull(), $.expiresAt.gt(now)),
 							])
 							.limit(1),
 					),
