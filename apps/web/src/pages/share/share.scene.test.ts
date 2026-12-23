@@ -162,4 +162,15 @@ it("share page view", async () => {
 			expect(s.pending).toHaveLength(0)
 		}),
 	)
+
+	// a link of another organization leads into Maple, where the organization is switched
+	await run(
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(seededSharePage(RESOLVED), propsOf())
+			s.loaded("share", { _tag: "Failed", error: { _tag: "WrongOrg" } })
+				.keepPending("themeColors")
+				.keepPending("chartRuntime")
+			s.expect(role("link", { name: "Open Maple" })).toHaveAttribute("href", "/")
+		}),
+	)
 })
