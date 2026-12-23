@@ -621,6 +621,18 @@ describe("the API tab's endpoint drawer", () => {
 			}),
 		))
 
+	it("an API tab whose responses carried no status does not call them all below 400", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn(
+					{ tab: "api" },
+					{ endpoints: [endpoint("/health")], statusBreakdown: [] },
+				)
+				s.expect(Locator.text("No status codes recorded in this window")).toExist()
+				s.expect(Locator.text("Every response in this window was below 400")).toBeAbsent()
+			}),
+		))
+
 	it("status codes that are loading or failed do not read as none recorded", () =>
 		ok(
 			Effect.gen(function* () {

@@ -361,7 +361,7 @@ const codeRow = (h: H, summary: StatusCodeSummary) => {
 		)
 }
 
-const breakdownPanel = (h: H, summaries: ReadonlyArray<StatusCodeSummary> | null) => {
+const breakdownPanel = (h: H, summaries: ReadonlyArray<StatusCodeSummary> | null, hasCodes: boolean) => {
 	const total =
 		summaries === null ? 0 : Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.count))
 	return Panel(h, { className: "w-full shrink-0 lg:w-[400px]" }).children(
@@ -387,7 +387,11 @@ const breakdownPanel = (h: H, summaries: ReadonlyArray<StatusCodeSummary> | null
 							),
 						)
 				: summaries.length === 0
-					? EmptyMessage(h).children("Every response in this window was below 400")
+					? EmptyMessage(h).children(
+							hasCodes
+								? "Every response in this window was below 400"
+								: "No status codes recorded in this window",
+						)
 					: VStack(h, { gap: "3" }).children(
 							Arr.map(
 								leadingCodes(summaries, (summary) => summary.code),
@@ -660,7 +664,8 @@ const loaded = (
 								onRetry: Message.ClickedRetry({ target: "StatusBreakdown" }),
 							}),
 						)
-					: breakdownPanel(h, summaries),
+					: // The read holds only responses with a status, so no rows means none was recorded.
+						breakdownPanel(h, summaries, statusRows !== null && statusRows.length > 0),
 			),
 			endpointsTable(h, model, endpoints, inputs, theme),
 		)
