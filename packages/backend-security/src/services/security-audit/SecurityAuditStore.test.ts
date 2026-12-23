@@ -1967,13 +1967,13 @@ describe("SecurityAuditStore org spend limit", () => {
 				yield* a.saveSettings({
 					monthlySpendLimitUsd: 50,
 					discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-					validationModel: "anthropic/claude-sonnet-5.5",
+					validationModel: "anthropic/claude-sonnet-5.6",
 					updatedBy: user,
 				})
 				const saved = yield* a.saveSettings({
 					monthlySpendLimitUsd: 250,
 					discoveryModel: "anthropic/claude-haiku-5.5",
-					validationModel: "anthropic/claude-sonnet-5.5",
+					validationModel: "anthropic/claude-sonnet-5.6",
 					updatedBy: user,
 				})
 				const read = yield* a.getSettings

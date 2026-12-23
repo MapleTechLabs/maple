@@ -421,7 +421,7 @@ it("/api/security-audit targets", async () => {
 		try {
 			// The org's default verifier is Claude Sonnet, so hunting on it too is refused.
 			const same = await harness.call("POST", "/targets", {
-				body: { ...TARGET, discoveryModel: "anthropic/claude-sonnet-5.5" },
+				body: { ...TARGET, discoveryModel: "anthropic/claude-sonnet-5.6" },
 			})
 			const own = await harness.call("POST", "/targets", {
 				body: { ...TARGET, discoveryModel: "anthropic/claude-haiku-5.5" },
@@ -430,7 +430,7 @@ it("/api/security-audit targets", async () => {
 			expect([same.status, same.body._tag, same.body.model]).toEqual([
 				400,
 				tag("SecurityAuditSameModelsError"),
-				"anthropic/claude-sonnet-5.5",
+				"anthropic/claude-sonnet-5.6",
 			])
 			expect([own.status, own.body.discoveryModel, own.body.validationModel]).toEqual([
 				200,
@@ -593,7 +593,7 @@ describe("/api/security-audit runs", () => {
 			])
 			const defaults = {
 				discovery: "deepseek/deepseek-v4.1-flash-1214:nitro",
-				validation: "anthropic/claude-sonnet-5.5",
+				validation: "anthropic/claude-sonnet-5.6",
 			}
 			expect(
 				Arr.map(harness.started, (p) => [
@@ -666,7 +666,7 @@ describe("/api/security-audit runs", () => {
 						body: {
 							monthlySpendLimitUsd,
 							discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-							validationModel: "anthropic/claude-sonnet-5.5",
+							validationModel: "anthropic/claude-sonnet-5.6",
 						},
 					})
 				await limitOf(10)
@@ -1322,7 +1322,7 @@ describe("/api/security-audit settings", () => {
 				since: Date.UTC(2026, 9, 1),
 				resetsAt: Date.UTC(2026, 10, 1),
 				discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-				validationModel: "anthropic/claude-sonnet-5.5",
+				validationModel: "anthropic/claude-sonnet-5.6",
 			})
 			expect([asMember.status, sameModels.status, sameModels.body._tag, tooHigh.status]).toEqual([
 				403,

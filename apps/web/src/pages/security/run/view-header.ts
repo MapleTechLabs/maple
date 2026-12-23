@@ -2,7 +2,7 @@
 import type { AiCardGate } from "@maple/domain/billing"
 import type { SecurityAuditRunDetail, SecurityAuditTarget, SecurityAuditUnit } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { executionModeLine } from "@maple/domain/security-audit"
+import { executionModeLine, securityAuditRanModelLabel } from "@maple/domain/security-audit"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
@@ -21,7 +21,6 @@ import {
 	formatUsd,
 	isCancelled,
 	isLive,
-	modelLabel,
 	PROFILE_LABEL,
 	refLabel,
 	RUN_KIND_LABEL,
@@ -90,8 +89,8 @@ export const RunTitle = (
 					: [
 							MetaItem(h, null, [
 								run.validationModel === null
-									? modelLabel(run.discoveryModel)
-									: `${modelLabel(run.discoveryModel)}, verified by ${modelLabel(run.validationModel)}`,
+									? securityAuditRanModelLabel(run.discoveryModel)
+									: `${securityAuditRanModelLabel(run.discoveryModel)}, verified by ${securityAuditRanModelLabel(run.validationModel)}`,
 							]),
 						]),
 				MetaItem(h, "ClockIcon", time),
