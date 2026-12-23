@@ -118,7 +118,7 @@ const WorkflowRow = (
 	time: TimeContext,
 ) => {
 	const isActive = selected === row.pipeline
-	const rate = failRate(row.failed, row.runs)
+	const rate = failRate(row)
 	const select = Msg.ClickedWorkflow({ pipeline: row.pipeline, repo })
 	return TableRow(h, clickableRowClass(isActive))
 		.key(`${row.owner}/${row.repository}/${row.pipeline}`)
@@ -209,7 +209,7 @@ export const WorkflowsTable = (
 const WAIT_TITLE = "How long the job waited for a runner"
 
 const JobRow = (h: H, row: CodeReviewCiJob) => {
-	const rate = failRate(row.failed, row.runs)
+	const rate = failRate(row)
 	return TableRow(h)
 		.key(`${row.owner}/${row.repository}/${row.pipeline}/${row.job}`)
 		.children(

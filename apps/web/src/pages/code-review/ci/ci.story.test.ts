@@ -11,6 +11,7 @@ import { issuesFixtureProps } from "../issues/fixtures"
 import { CiPageNoDeps } from "./CiPage"
 import { type CiMessage, CiMessage as Msg, ENTRY_MODEL, type Search } from "./def"
 import { CI_ANALYTICS, GITHUB_NO_CI, NO_CI_ANALYTICS } from "./fixture-data"
+import { failRate, successRate } from "../model/kit/ci-format"
 import { repoToPick } from "./view-tables"
 
 /** Where a click on a workflow row goes. */
@@ -61,6 +62,15 @@ describe("a CI window with no run", () => {
 				),
 			),
 		).resolves.toBeUndefined()
+	})
+})
+
+describe("a workflow's fail rate", () => {
+	it("leaves cancelled runs out, as the success rate does", () => {
+		const row = { runs: 825, failed: 133, cancelled: 289, succeeded: 403 }
+		expect(failRate(row)).toBeCloseTo(0.248, 3)
+		expect(successRate(row)).toBeCloseTo(0.752, 3)
+		expect(failRate({ runs: 3, failed: 0, cancelled: 3 })).toBeNull()
 	})
 })
 
