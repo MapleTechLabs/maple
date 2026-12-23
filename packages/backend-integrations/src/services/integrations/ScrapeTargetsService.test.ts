@@ -319,6 +319,69 @@ describe("ScrapeTargetsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
+	it.effect("a manual probe asks as the scraper does, and says when nothing answered in time", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
+			const orgId = asOrgId("org_1")
+			const target = yield* service.create(
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Slow Exporter",
+					url: "https://metrics.example.com/metrics",
+				}),
+			)
+
+			const started = makeGate()
+			let userAgent: string | null = null
+			const silentFetch = ((_url, init) => {
+				userAgent = new Headers(init?.headers).get("user-agent")
+				started.resolve()
+				return new Promise<Response>(() => {})
+			}) as typeof fetch
+
+			const fiber = yield* Effect.forkChild(
+				runtime
+					.probe(orgId, target.id)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, silentFetch)),
+				{ startImmediately: true },
+			)
+			yield* Effect.promise(() => started.promise)
+			yield* TestClock.adjust("10 seconds")
+			const probed = yield* Fiber.join(fiber)
+
+			assert.strictEqual(userAgent, "maple-prometheus-scraper")
+			assert.isFalse(probed.success)
+			assert.strictEqual(probed.lastScrapeError, "No answer within 10 seconds")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("a manual probe fails a web page and passes an exposition with nothing to report", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
+			const orgId = asOrgId("org_1")
+			const target = yield* service.create(
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Idle Exporter",
+					url: "https://metrics.example.com/metrics",
+				}),
+			)
+			const probeOf = (body: string) =>
+				runtime
+					.probe(orgId, target.id)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, async () => new Response(body)))
+
+			const page = yield* probeOf("<!doctype html>\n<title>Sign in</title>\n")
+			assert.strictEqual(page.lastScrapeError, "Response contained no Prometheus metrics")
+			const idle = yield* probeOf("# TYPE up gauge\n")
+			assert.isTrue(idle.success)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("manual probes persist safe upstream messages without stack traces", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {

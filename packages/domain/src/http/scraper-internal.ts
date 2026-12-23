@@ -7,6 +7,12 @@ import { ScrapeIntervalSeconds, ScrapeTargetId, ScrapeTargetType } from "@maple/
  * authenticated with the `SD_INTERNAL_TOKEN` bearer.
  */
 
+/** What every scrape sends, the manual probe included. A target's own headers win. */
+export const SCRAPE_REQUEST_HEADERS = {
+	accept: "application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5,*/*;q=0.1",
+	"user-agent": "maple-prometheus-scraper",
+} as const
+
 export class InternalScrapeTarget extends Schema.Class<InternalScrapeTarget>("InternalScrapeTarget")({
 	id: ScrapeTargetId,
 	orgId: Schema.String,

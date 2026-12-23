@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { countSamples, parsePrometheusText, type PromMetricFamily } from "./parser"
+import { countSamples, isNotExposition, parsePrometheusText, type PromMetricFamily } from "./parser"
 
 const familyByName = (families: ReadonlyArray<PromMetricFamily>, name: string): PromMetricFamily => {
 	const family = families.find((f) => f.name === name)
@@ -267,5 +267,15 @@ describe("countSamples", () => {
 		)
 		expect(countSamples(families)).toBe(3)
 		expect(countSamples([])).toBe(0)
+	})
+})
+
+describe("isNotExposition", () => {
+	it("tells a web page from an exposition with nothing to report", () => {
+		const of = (body: string) => isNotExposition(parsePrometheusText(body))
+		expect.soft(of("<!doctype html>\n<title>Sign in</title>\n")).toBe(true)
+		expect.soft(of("")).toBe(false)
+		expect.soft(of("# TYPE up gauge\n")).toBe(false)
+		expect.soft(of("up 1\n")).toBe(false)
 	})
 })
