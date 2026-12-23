@@ -109,7 +109,7 @@ What your containers print is not part of this. Send it from the task itself [wi
 
 Only the CloudShell script sets up these events. If you created the stack from the console template, run the script once: it updates the same stack. A role created with Terraform cannot send them yet, and the script cannot add them, because it would create a second role with the same name.
 
-The traces and logs count toward your usage like any other. AWS can deliver an event twice. A build or pipeline run still gives one trace, but an ECS log then appears twice, with the same `maple.aws.event_id`.
+The traces and logs count toward your usage like any other. AWS can deliver an event twice. A build or pipeline run still gives one trace, but the log of a failed build, or an ECS log, then appears twice. Both copies of an ECS log carry the same `maple.aws.event_id`.
 
 To be told about a failure, create an [alert rule](/docs/alerting/alert-rules) on error logs of the ECS service, or on failed traces of `aws-codebuild`.
 

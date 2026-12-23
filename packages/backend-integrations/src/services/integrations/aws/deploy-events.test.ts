@@ -438,6 +438,8 @@ describe("AWS build and deployment events", () => {
 			assert.deepStrictEqual(yield* firstLine(6), [6, "Log truncated"])
 			// The page past the kept ones only answers that question: its failure loses nothing.
 			assert.deepStrictEqual(yield* firstLine(6, 5), [6, "Log truncated"])
+			// A page that fails on the way keeps the newer ones, which say why the build failed.
+			assert.deepStrictEqual(yield* firstLine(6, 2), [3, "Log truncated"])
 		})
 	})
 

@@ -7,7 +7,17 @@ import * as Logs from "@distilled.cloud/aws/cloudwatch-logs"
 import * as Credentials from "@distilled.cloud/aws/Credentials"
 import { UnknownAwsError } from "@distilled.cloud/aws/Errors"
 import * as IAM from "@distilled.cloud/aws/iam"
-import { Duration, Effect, Option, Redacted, Schema, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Duration,
+	Effect,
+	Number as Num,
+	Option,
+	Redacted,
+	Schema,
+	Stream,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { AwsApiError } from "./errors"
 
@@ -279,40 +289,56 @@ export const readLogTail = Effect.fn("AwsApi.readLogTail", { kind: "client" })(f
 				Effect.provideService(HttpClient.HttpClient, httpClient),
 			),
 		)
-	const start: string | undefined = undefined
-	const pages = yield* Stream.paginate(start, (token: string | undefined) =>
-		Effect.map(page(token), (read) => {
-			const older = Option.filter(
-				Option.fromUndefinedOr(read.nextBackwardToken),
-				(next) => next !== token,
-			)
-			return [[{ events: read.events ?? [], older }], older] as const
+	const read = (token: string | undefined) =>
+		Effect.map(page(token), (answer) => ({
+			events: answer.events ?? [],
+			older: Option.filter(Option.fromUndefinedOr(answer.nextBackwardToken), (next) => next !== token),
+		}))
+	// None when it fails: the newer pages are kept, and the log counts as cut.
+	const readOlder = (token: string) =>
+		read(token).pipe(
+			Effect.tapError((error) =>
+				Effect.annotateCurrentSpan("maple.aws.log_older_page_error", error.code ?? error.kind),
+			),
+			Effect.option,
+		)
+	const newest = yield* read(undefined)
+	const older = yield* Stream.paginate(newest.older, (next) =>
+		Option.match(next, {
+			onNone: () => Effect.succeed([[], Option.none()] as const),
+			onSome: (token) =>
+				Effect.map(
+					readOlder(token),
+					Option.match({
+						onNone: () => [[], Option.none()] as const,
+						onSome: (found) => [[found], Option.some(found.older)] as const,
+					}),
+				),
 		}),
-	).pipe(Stream.take(maxPages), Stream.runCollect)
-	const events = Arr.flatMap(Arr.reverse(pages), (read) =>
-		Arr.flatMap(read.events, (event) =>
+	).pipe(Stream.take(Num.decrement(maxPages)), Stream.runCollect)
+	const pages = [newest, ...older]
+	const events = Arr.flatMap(Arr.reverse(pages), (kept) =>
+		Arr.flatMap(kept.events, (event) =>
 			event.timestamp === undefined || event.message === undefined
 				? []
 				: [{ timestampMs: event.timestamp, message: event.message }],
 		),
 	)
 	// Only reading on tells a longer log from one that ends right here. The kept pages do not wait
-	// long for that, nor fail with it: the log then counts as cut.
+	// long for that.
 	const truncated = yield* Option.match(
 		Option.flatMap(Arr.last(pages), (last) => last.older),
 		{
 			onNone: () => Effect.succeed(false),
 			onSome: (token) =>
-				page(token).pipe(
-					Effect.map((read) => (read.events ?? []).length > 0 || read.nextBackwardToken !== token),
-					Effect.timeout(LOG_LOOKAHEAD_TIMEOUT),
-					Effect.tapError((error) =>
-						Effect.annotateCurrentSpan(
-							"maple.aws.log_lookahead_error",
-							Schema.is(AwsApiError)(error) ? (error.code ?? error.kind) : error._tag,
-						),
+				readOlder(token).pipe(
+					Effect.timeoutOption(LOG_LOOKAHEAD_TIMEOUT),
+					Effect.map((found) =>
+						Option.match(Option.flatten(found), {
+							onNone: () => true,
+							onSome: ({ events, older }) => events.length > 0 || Option.isSome(older),
+						}),
 					),
-					Effect.orElseSucceed(() => true),
 				),
 		},
 	)
