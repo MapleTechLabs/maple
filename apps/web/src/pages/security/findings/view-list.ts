@@ -211,7 +211,7 @@ const DueCell = (h: H, view: FindingsView, entry: SecurityFindingEntry, triage: 
 			isDisabled: isSaving(view, entry),
 		})
 			.attr("aria-label", `Due date of ${entry.title}`)
-			.value(due === null ? "" : isoDayOf(due.at))
+			.value(view.model.dueDrafts[rowKeyOf(entry)] ?? (due === null ? "" : isoDayOf(due.at)))
 			.on("change", ({ value }) =>
 				Msg.ChangedDueDate({ source: entry.source, findingKey: entry.findingKey, value }),
 			),
