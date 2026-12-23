@@ -422,7 +422,7 @@ static NATIVE_ROWS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
 static NATIVE_SAMPLED_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("ingest_native_sampled_dropped_total")
-        .with_description("Rows dropped by sampling in the native pipeline")
+        .with_description("Rows dropped in the native pipeline: by sampling, or a metric point whose number is NaN or infinite")
         .build()
 });
 
@@ -1259,7 +1259,7 @@ pub fn native_rows(signal: &str, count: u64) {
     NATIVE_ROWS_TOTAL.add(count, &[KeyValue::new("signal", signal.to_owned())]);
 }
 
-/// Rows dropped by sampling in the native pipeline.
+/// Rows dropped in the native pipeline: sampled out, or a metric point with no finite number.
 pub fn native_sampled_dropped(signal: &str, count: u64) {
     NATIVE_SAMPLED_DROPPED_TOTAL.add(count, &[KeyValue::new("signal", signal.to_owned())]);
 }
