@@ -28,6 +28,20 @@ const D = Str.repeat(32)("d")
 const HOUR_AGO = NOW - 3_600_000
 
 describe("uptime monitor page", () => {
+	it("only a monitor whose checks are spans links to Traces", async () => {
+		const tracesLink = inside(checks, link("View all checks in Traces"))
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const probed = yield* given()
+					probed.expect(tracesLink).toExist()
+					const heartbeat = yield* given({ monitor: heartbeatMonitor() })
+					heartbeat.expect(tracesLink).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("a down monitor leads with what it returns and links the failing trace and its rule's open incident", async () => {
 		const incident = incidentRow({
 			signal_type: "uptime",
