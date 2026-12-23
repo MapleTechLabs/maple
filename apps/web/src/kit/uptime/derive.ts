@@ -153,11 +153,11 @@ export const formatDaysUptime = (days: ReadonlyArray<StatusPageDayBar>): string 
 		: `${Num.divideUnsafe(Math.floor(Number(Num.multiply(percent, 100).toFixed(6))), 100).toFixed(2)}%`
 }
 
-/** `99.58%`; whole shares drop the decimals. */
+/** `99.58%`, floored so a failed check never reads 100; whole shares drop the decimals. */
 export const formatShare = (share: number | null): string => {
 	if (share === null) return "–"
-	// Rounded first: 11/20 * 100 is 55.00000000000001, which must still read "55%".
-	const percent = Num.divideUnsafe(Num.round(Num.multiply(share, 10_000), 0), 100)
+	// `toFixed` first: 0.55 * 10,000 can land just under 5,500, which must still read "55%".
+	const percent = Num.divideUnsafe(Math.floor(Number(Num.multiply(share, 10_000).toFixed(6))), 100)
 	return Number.isInteger(percent) ? `${percent}%` : `${percent.toFixed(2)}%`
 }
 
