@@ -14,6 +14,7 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { AppRoute, hrefOf } from "../../route"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import { GatedControl } from "../../kit/GatedControl"
+import { windowSearchOf } from "./issue-data"
 import { IssueMessage } from "./messages"
 import type { IssueView } from "./view-context"
 import { BodySection } from "./view-panels"
@@ -46,6 +47,7 @@ type GroupingView = Readonly<{
 	model: IssueView["model"]
 	grants: IssueView["grants"]
 	isRetired: boolean
+	search: IssueView["search"]
 }>
 
 const SOURCE_LABEL = {
@@ -290,7 +292,9 @@ const similarRow = (
 		ItemContent(h).children(
 			HStack(h, { gap: "2", wrap: true }).children(
 				TextLink(h, {
-					href: hrefOf(AppRoute.ErrorIssue({ issueId: similar.id, search: {} })),
+					href: hrefOf(
+						AppRoute.ErrorIssue({ issueId: similar.id, search: windowSearchOf(view.search) }),
+					),
 					tone: "inherit",
 					className: "min-w-0",
 				}).children(
@@ -372,6 +376,7 @@ export const GroupingTab = (h: H, issueView: IssueView, isRetiredIssue: boolean)
 		model: issueView.model,
 		grants: issueView.grants,
 		isRetired: isRetiredIssue,
+		search: issueView.search,
 	}
 	const clock = { nowMs: issueView.nowMs, timeZone: issueView.timeZone }
 	const grouping = issueView.reads.grouping

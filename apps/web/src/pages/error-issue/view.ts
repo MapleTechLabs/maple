@@ -18,7 +18,7 @@ import { AppRoute, hrefOf } from "../../route"
 import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
 import { GatedControl } from "../../kit/GatedControl"
 import { AttachDialog, type GithubState } from "./AttachDialog"
-import { chartWindowOf, occurrenceMarkersOf, tabOf, windowLabel } from "./issue-data"
+import { chartWindowOf, occurrenceMarkersOf, tabOf, windowLabel, windowSearchOf } from "./issue-data"
 import { IssueMessage } from "./messages"
 import { CommentComposer, IssueTimeline } from "./view-activity"
 import { affectedUserHref } from "./view-affected-users"
@@ -119,7 +119,10 @@ const MergedNotice = (h: H, view: IssueView, issue: Detail["issue"]) =>
 							"New occurrences of this error land on ",
 							TextLink(h, {
 								href: hrefOf(
-									AppRoute.ErrorIssue({ issueId: issue.mergedIntoIssueId, search: {} }),
+									AppRoute.ErrorIssue({
+										issueId: issue.mergedIntoIssueId,
+										search: windowSearchOf(view.search),
+									}),
 								),
 								tone: "primary",
 							}).children("the issue it was merged into"),

@@ -25,6 +25,7 @@ import {
 	NO_VERIFICATIONS,
 } from "./fixture-wire"
 import { issueFixtureLayer, issueFixtureProps, seededIssuePage } from "./fixtures"
+import { windowSearchOf } from "./issue-data"
 import { ISSUE_STATES, type IssueState } from "./issue-states"
 
 import { affectedUserHref } from "./view-affected-users"
@@ -158,6 +159,10 @@ it("pull requests that failed to load are not read as none", async () => {
 	expect(failed).toContain("load the pull requests")
 	expect(failed).not.toContain("Attach the pull request that fixes this")
 	expect(failed).not.toContain("No pull request is attached")
+})
+
+it("another issue opens over the window this page shows, on its own first tab", () => {
+	expect(windowSearchOf({ timePreset: "7d", tab: "grouping" })).toEqual({ timePreset: "7d" })
 })
 
 it("an affected user's link carries the window the issue shows, its default too", () => {
