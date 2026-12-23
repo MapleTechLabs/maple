@@ -161,6 +161,16 @@ it("pull requests that failed to load are not read as none", async () => {
 	expect(failed).not.toContain("No pull request is attached")
 })
 
+it("says an earlier investigation may exist when the list failed to load", async () => {
+	const [none, failed] = await Promise.all([
+		htmlOf(stateOf("loaded")),
+		htmlOf(stateOf("investigations-failed")),
+	])
+	expect(none).toContain("writes up a diagnosis")
+	expect(failed).toContain("check for an earlier investigation")
+	expect(failed).toContain("Start investigation")
+})
+
 it("another issue opens over the window this page shows, on its own first tab", () => {
 	expect(windowSearchOf({ timePreset: "7d", tab: "grouping" })).toEqual({ timePreset: "7d" })
 })

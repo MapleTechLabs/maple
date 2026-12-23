@@ -10,6 +10,7 @@ import { IssueMessage } from "./messages"
 import { canRunInvestigations, type IssueView } from "./view-context"
 import { AiCardAction } from "../../kit/AiCardGate"
 import { Array as Arr, String as Str } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { DisclosureStrip } from "../../kit/DisclosureStrip"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -130,13 +131,17 @@ const investigationLane = (
 	h: H,
 	investigation: V2Investigation | null,
 	isStarting: boolean,
+	/** The list of earlier investigations could not be read, so there may be one. */
+	isUnread: boolean,
 	aiCardGate: AiCardGate | undefined,
 ) =>
 	investigation === null
 		? lane(h, {
 				glyph: "PulseIcon",
 				title: "Let Maple find the root cause",
-				note: "Reads traces, logs and deploys, and writes up a diagnosis.",
+				note: isUnread
+					? "Couldn't check for an earlier investigation. Reload the page before starting one."
+					: "Reads traces, logs and deploys, and writes up a diagnosis.",
 				actions: [
 					aiCardGate === undefined
 						? Button(h, { size: "sm", variant: "outline", isDisabled: isStarting }, [
@@ -178,7 +183,13 @@ export const GetItFixedPanel = (
 	investigation: V2Investigation | null,
 	aiCardGate: AiCardGate | undefined,
 ) => {
-	const maple = investigationLane(h, investigation, view.model.isStartingInvestigation, aiCardGate)
+	const maple = investigationLane(
+		h,
+		investigation,
+		view.model.isStartingInvestigation,
+		AsyncResult.isFailure(view.reads.investigations),
+		aiCardGate,
+	)
 	// The prompt drives the error tools, so alert issues get Maple's lane alone. So does a viewer
 	// who cannot run one: the prompt tells an agent to claim and fix the issue.
 	if (issue.kind !== "error" || !canRunInvestigations(view))
