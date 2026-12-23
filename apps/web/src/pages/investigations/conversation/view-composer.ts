@@ -83,7 +83,8 @@ export const Composer = <M>(h: Html.H<M>, options: ComposerOptions<M>) =>
 				Textarea(h, {
 					id: options.textareaId,
 					isUnstyled: true,
-					className: "field-sizing-content max-h-48 min-h-16 font-prose",
+					// On the textarea, not its frame: a pasted log scrolls inside the box.
+					controlClassName: "field-sizing-content max-h-48 min-h-16 font-prose",
 				})
 					.attrs({ name: "message", placeholder: options.placeholder })
 					.value(options.draft)
