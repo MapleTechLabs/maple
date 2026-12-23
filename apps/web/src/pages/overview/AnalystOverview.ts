@@ -434,7 +434,7 @@ const SlosSection = (h: H, data: AnalystData) => {
 
 const ErrorRow = (h: H, error: TopError, nowMs: number) =>
 	ListRow(h, {
-		href: hrefOf(AppRoute.ErrorIssue({ issueId: error.id, search: {} })),
+		href: hrefOf(AppRoute.ErrorIssue({ issueId: error.id, search: { timePreset: "24h" } })),
 		divided: true,
 		leading: IssueSeverityIcon(h, error.severity, 16),
 		title: error.title,

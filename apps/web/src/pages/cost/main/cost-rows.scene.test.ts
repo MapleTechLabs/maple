@@ -326,6 +326,30 @@ describe("the cost page's rows", () => {
 		expect.soft(previousPeriodOf(aws, WINDOW, 30, {})).toBe("synced")
 	})
 
+	it("the table says when it stops at its limit, and by which order", async () => {
+		const withRows = (count: number, sort?: "change") =>
+			given({
+				search: sort === undefined ? {} : { sort },
+				breakdown: {
+					...breakdown,
+					rows: Arr.makeBy(count, (index) => ({ key: `svc-${index}`, cost: 10, previousCost: 5 })),
+				},
+			})
+		await expect(
+			run(
+				Effect.gen(function* () {
+					;(yield* withRows(99)).expect(text("are listed. Filter the page")).toBeAbsent()
+					;(yield* withRows(100))
+						.expect(text("Only the 100 that cost the most are listed."))
+						.toExist()
+					;(yield* withRows(100, "change"))
+						.expect(text("Only the 100 that changed the most are listed."))
+						.toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("no change is shown against a period a source is still backfilling, or older than the history read", async () => {
 		await expect(
 			run(

@@ -1,3 +1,4 @@
+import { dashboardPage } from "../lib/dashboard-page"
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
@@ -368,6 +369,14 @@ export function registerGetIncidentTimelineTool(server: McpToolRegistrar) {
 					: undefined
 			return {
 				title: "Incident Timeline",
+				page:
+					output.incidentId === undefined
+						? undefined
+						: Option.getOrUndefined(
+								Option.map(Arr.head(output.incidents), ({ id }) =>
+									dashboardPage(["alerts", "incidents", id]),
+								),
+							),
 				scope: [
 					["Incident", output.incidentId],
 					["Rule", output.ruleId],

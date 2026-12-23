@@ -13,12 +13,24 @@ import { RefreshBudgetFormOptions } from "../../../queries/cost"
 import { BudgetFormMessage as Msg, SaveCostBudget } from "./messages"
 import { button, create, given, link, run, switchFor, text, textbox } from "./scene"
 import { EDITED } from "./states"
+import { budgetFormSeed } from "./fixtures"
 import { failure } from "../budgets/states"
 
 const edited = Option.getOrThrow(Option.fromNullishOr(EDITED))
 const editSearch = { budgetId: edited.id }
 
 describe("cost budget editor", () => {
+	it("the lab's edited form keeps a linked currency, as the page does", () => {
+		const currencyOf = (search: { currency?: string }) =>
+			budgetFormSeed({
+				search,
+				options: { ok: { ...budgetFormOptions, currency: "EUR" } },
+				edits: [{ _tag: "Text", field: "name", value: "Production" }],
+			}).form?.currency
+		expect(currencyOf({ currency: "USD" })).toBe("USD")
+		expect(currencyOf({})).toBe("EUR")
+	})
+
 	it("a new budget reads what it can offer, and no budget", async () => {
 		await expect(
 			run(
@@ -55,6 +67,9 @@ describe("cost budget editor", () => {
 					s.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("EUR")
 					const e = yield* given({ search: editSearch, existing: edited, options: euros })
 					e.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("USD")
+					// The Cost page's link names the currency it was on.
+					const linked = yield* given({ search: { currency: "USD" }, options: euros })
+					linked.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("USD")
 				}),
 			),
 		).resolves.toBeUndefined()

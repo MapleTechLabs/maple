@@ -202,6 +202,56 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 		await runtime.dispose()
 	})
 
+	const querySetWidget = (kind: string) =>
+		widget("w-query", {
+			kind: "query",
+			resultShape: kind,
+			queries: [
+				{
+					id: "q1",
+					name: "A",
+					aggregation: "count",
+					dataSource: "traces",
+					addOns: { groupBy: true, having: false, orderBy: false, limit: false, legend: false },
+					groupBy: ["service.name"],
+				},
+			],
+		})
+
+	const readQuerySet = (kind: string, execute: () => Effect.Effect<unknown, unknown>) =>
+		Effect.gen(function* () {
+			const { runtime } = makeHarness(execute)
+			const { results } = yield* Effect.promise(() =>
+				runtime.runPromise(
+					DashboardWidgetDataService.use((service) =>
+						service.resolveBatch(ORG, document([querySetWidget(kind)]), {
+							requests: [{ widgetId: "w-query", source: "primary" }],
+							window: BATCH_WINDOW,
+							variableValues: {},
+							canRead: () => true,
+							canRunRawSql: true,
+						}),
+					),
+				),
+			)
+			yield* Effect.promise(() => runtime.dispose())
+			return at(results, 0)
+		})
+
+	it.effect.each(["breakdown", "timeseries"])("answers a %s with no rows as an empty tile", (kind) =>
+		Effect.gen(function* () {
+			const outcome = yield* readQuerySet(kind, () => Effect.succeed({ kind, data: [] }))
+			expect(outcome).toEqual({ widgetId: "w-query", ok: true, data: { data: [] } })
+		}),
+	)
+
+	it.effect.each(["breakdown", "timeseries"])("still fails a %s whose query failed", (kind) =>
+		Effect.gen(function* () {
+			const outcome = yield* readQuerySet(kind, () => Effect.fail("warehouse is down"))
+			expect(outcome).toMatchObject({ widgetId: "w-query", ok: false, reason: "failed" })
+		}),
+	)
+
 	const RAW_SQL = "SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)"
 	const ALL_SCOPES_MESSAGE = 'This widget requires the "traces:read", "metrics:read" scopes.'
 

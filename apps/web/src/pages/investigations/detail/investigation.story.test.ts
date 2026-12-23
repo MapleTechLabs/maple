@@ -80,6 +80,24 @@ describe("investigation detail", () => {
 		),
 	)
 
+	scenario("the signals card opens its service's logs and traces over the incident's window", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* synced(rowInvestigation())
+				s.loaded("logs", [{ bucket: "2026-10-01 10:10:00", series: { INFO: 4 } }])
+				s.loaded("traces", [
+					{ serviceName: "checkout-api", spanCount: 457, p95LatencyMs: 12, errorRate: 0 },
+				])
+				const window = "startTime=2026-10-01+10%3A10%3A00&endTime=2026-10-01+10%3A22%3A00"
+				const services = "services=%5B%22checkout-api%22%5D"
+				const link = (name: string) => s.expect(HtmlLocator.role("link", { name }))
+				link("View logs →").toHaveAttribute("href", `/logs?${services}&${window}`)
+				link("View traces →").toHaveAttribute("href", `/traces?${services}&${window}`)
+				link("Open service →").toHaveAttribute("href", `/services/checkout-api?${window}`)
+			}),
+		),
+	)
+
 	scenario("the traces row follows the investigation's service over the same window's overview", () =>
 		story(
 			Effect.gen(function* () {

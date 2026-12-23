@@ -306,6 +306,8 @@ export const ListAlertIncidentsOutput = Schema.Struct({
 	resolvedCount: Schema.Number,
 	/** With status=open: incidents of the same filters resolved in the last 24 hours. */
 	recentlyResolvedCount: Schema.optionalKey(Schema.Number),
+	/** True when more resolved incidents were stored than read, so `recentlyResolvedCount` is a floor. */
+	recentlyResolvedIsLowerBound: Schema.optionalKey(Schema.Boolean),
 	...IncidentFilters,
 })
 

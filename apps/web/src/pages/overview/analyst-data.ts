@@ -51,8 +51,6 @@ export type AnalystData = Readonly<{
 
 /** Rows a section lists before its footer link takes over. */
 export const SECTION_ROWS = 5
-/** How many of the window's fingerprints are ranked to find the open issues among them. */
-export const RANK_LIMIT = 25
 
 /** One read as the page shows it: still out, failed, or answered. */
 export type Part<A> =

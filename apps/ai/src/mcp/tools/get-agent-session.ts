@@ -31,6 +31,7 @@ import {
 } from "../lib/agent-sessions"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc, type DocBlock } from "../lib/tool-doc"
 
 /** Table ceilings: a session with hundreds of turns is read through its spans, not through a
@@ -332,6 +333,7 @@ export function registerGetAgentSessionTool(server: McpToolRegistrar) {
 			const orDash = (values: ReadonlyArray<string>) => Arr.join(values, ", ") || "—"
 			return {
 				title: `AI agent session ${output.sessionId}`,
+				page: dashboardPage(["agent-sessions", output.sessionId]),
 				scope: [
 					[
 						"Window",

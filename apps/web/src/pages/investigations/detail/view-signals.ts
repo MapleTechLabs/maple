@@ -19,7 +19,9 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { busiestRowOf, type OverviewRow, servicesTouched, signalServiceOf, signalWindowOf } from "./derive"
+import { signalWindowOf } from "@maple/web-data/investigations/signal-window"
+import { AppRoute, hrefOf } from "../../../route"
+import { busiestRowOf, type OverviewRow, servicesTouched, signalServiceOf } from "./derive"
 import type { LogBucket } from "./queries"
 
 type Content<M> = View.Content<M> | string
@@ -168,7 +170,7 @@ const countOf = (entries: ReadonlyArray<readonly [string, number]>, severities: 
 		(sum, [, count]) => Num.sum(sum, count),
 	)
 
-const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
+const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>, href: string) => {
 	if (points.length === 0) return RowNote(h, "Logs", "No logs in this window")
 	const bars = Arr.map(points, (point) => {
 		const entries = Rec.toEntries(point.series)
@@ -201,6 +203,10 @@ const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
 				"warnings",
 				totals.warnings > 0 ? "text-severity-warn" : undefined,
 			),
+			h.span.class("flex-1"),
+			TextLink(h, { href, size: "xs", weight: "normal", className: "shrink-0" }).children(
+				"View logs →",
+			),
 		),
 		HStack(h, { align: "end", className: "h-10 gap-px" })
 			.attr("aria-hidden", "true")
@@ -232,7 +238,7 @@ const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
 	)
 }
 
-const TracesFigures = <M>(h: Html.H<M>, row: OverviewRow | null) =>
+const TracesFigures = <M>(h: Html.H<M>, row: OverviewRow | null, href: string) =>
 	row === null
 		? RowNote(h, "Traces", "No spans in this window")
 		: HStack(h, { align: "baseline", wrap: true, className: "gap-x-4 gap-y-1 border-t pt-3.5" }).children(
@@ -247,7 +253,7 @@ const TracesFigures = <M>(h: Html.H<M>, row: OverviewRow | null) =>
 				),
 				h.span.class("flex-1"),
 				TextLink(h, {
-					href: "/traces",
+					href,
 					size: "xs",
 					weight: "normal",
 					className: "shrink-0",
@@ -264,15 +270,17 @@ export const SignalsCard = <M>(h: Html.H<M>, investigation: V2Investigation, rea
 	const window = signalWindowOf(investigation)
 	const service = signalServiceOf(investigation)
 	if (window === null || service === null) return null
+	const range = { startTime: window.startTime, endTime: window.endTime }
+	const search = { services: [service], ...range }
 	const logs = matchRead(reads.logs, {
 		onEmpty: () => RowSkeleton(h, "Logs", "h-10"),
 		onFailure: () => RowNote(h, "Logs", "Couldn't load logs"),
-		onData: (points) => LogsRow(h, points),
+		onData: (points) => LogsRow(h, points, hrefOf(AppRoute.Logs({ search }))),
 	})
 	const traces = matchRead(reads.traces, {
 		onEmpty: () => RowSkeleton(h, "Traces", "h-5"),
 		onFailure: () => RowNote(h, "Traces", "Couldn't load traces"),
-		onData: (rows) => TracesFigures(h, busiestRowOf(rows, service)),
+		onData: (rows) => TracesFigures(h, busiestRowOf(rows, service), hrefOf(AppRoute.Traces({ search }))),
 	})
 	return Panel(h, { className: "shrink-0 gap-4 px-5 py-4" }).children(
 		HStack(h, { gap: "2", as: "header" }).children(
@@ -286,7 +294,7 @@ export const SignalsCard = <M>(h: Html.H<M>, investigation: V2Investigation, rea
 					}).children("· ", window.label)
 				: h.span.class("flex-1"),
 			TextLink(h, {
-				href: `/services/${encodeURIComponent(service)}`,
+				href: hrefOf(AppRoute.Service({ serviceName: service, search: range })),
 				size: "xs",
 				weight: "normal",
 				className: "shrink-0",

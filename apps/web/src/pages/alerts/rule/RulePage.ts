@@ -93,6 +93,7 @@ export const RuleDef = Html.component({
 							until: isoOf(window.endTime),
 						}
 			},
+			onChange: () => Msg.ChangedChecks(),
 		},
 		preview: {
 			query: RulePreview,

@@ -1,9 +1,12 @@
+import { dashboardPage } from "./dashboard-page"
 import { CH } from "@maple/query-engine"
 import { isRedundantTreeAttribute, type SpanNode } from "@maple/query-engine/observability"
 import type { InspectTraceOutput, TraceSpanOutput } from "@maple/mcp-outputs"
 import { formatDurationFromMs, logAttributeLines, toSecondTimestamp, untrustedText } from "./format"
+import { logTimes } from "./format-query-result"
 import { oneIn } from "./span-detail-fields"
 import { selectOverviewSpans, type OverviewOptions } from "./span-tree"
+import { logWindowAround } from "./time"
 import { doc, type DocBlock, type ToolDoc } from "./tool-doc"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
@@ -24,6 +27,7 @@ export interface TraceOverviewInput {
 	readonly rootDurationMs: number
 	readonly spans: ReadonlyArray<SpanNode>
 	readonly logs: ReadonlyArray<TraceOverviewLog>
+	readonly logsTruncated?: boolean
 	/** Max spans to render before collapsing the rest (see `selectOverviewSpans`). */
 	readonly budget: number
 	readonly options?: OverviewOptions
@@ -160,6 +164,7 @@ export function buildTraceOverview(input: TraceOverviewInput): Output {
 		totalSpanCount: overview.totalCount,
 		truncated: overview.truncated,
 		logs: input.logs,
+		...(input.logsTruncated === true ? { logsTruncated: true } : undefined),
 		omitted: Arr.map([...overview.omittedByParent], ([parentSpanId, omitted]) => ({
 			parentSpanId,
 			...omitted,
@@ -319,12 +324,15 @@ const renderTree = (output: Output): string => {
 	return Arr.join(lines, "\n")
 }
 
-const renderLogs = (logs: Output["logs"]): string =>
-	Arr.join(
+const renderLogs = ({ logs, logsTruncated }: Output): string => {
+	const times = logTimes(Arr.map(logs, (log) => log.timestamp))
+	return Arr.join(
 		[
-			`Related Logs (${logs.length}):`,
-			...Arr.map(logs, (log) => {
-				const time = Str.split(" ")(log.timestamp)[1] ?? log.timestamp
+			logsTruncated === true
+				? `Related Logs (the newest ${logs.length}; the trace has more):`
+				: `Related Logs (${logs.length}):`,
+			...Arr.map(logs, (log, index) => {
+				const time = times[index] ?? log.timestamp
 				const sevUpper = Str.toUpperCase(log.severityText)
 				const marker = sevUpper === "ERROR" || sevUpper === "FATAL" ? "●" : " "
 				const spanRef = log.spanId ? ` span=${log.spanId}` : ""
@@ -333,6 +341,7 @@ const renderLogs = (logs: Output["logs"]): string =>
 		],
 		"\n",
 	)
+}
 
 const isErrorSpan = (span: TraceSpanOutput): boolean => span.statusCode === "Error"
 
@@ -464,7 +473,7 @@ export function renderTraceOverview(output: Output): ToolDoc {
 			),
 		)
 	}
-	if (output.logs.length > 0) blocks.push(doc.untrusted(renderLogs(output.logs)))
+	if (output.logs.length > 0) blocks.push(doc.untrusted(renderLogs(output)))
 	const services = [...new Set(Arr.map(output.spans, (span) => span.serviceName))]
 	const focus = Option.getOrElse(Arr.findFirst(output.spans, isErrorSpan), () => output.spans[0])
 	// An exception recorded on a span the first step does not already open.
@@ -475,6 +484,7 @@ export function renderTraceOverview(output: Output): ToolDoc {
 	const notices = traceNotices(output)
 	return {
 		title: `Trace ${output.traceId} (${output.serviceCount} services, ${spanCountText(output)}, ${output.rootMissing !== true ? formatDurationFromMs(output.rootDurationMs) : rootNotRead(output) ? "root span not read" : "root span missing"})`,
+		page: dashboardPage(["traces", output.traceId], { t: output.timestamp }),
 		...(notices.length > 0 ? { notices } : undefined),
 		scope: [
 			["Around", output.timestamp],
@@ -531,8 +541,19 @@ export function renderTraceOverview(output: Output): ToolDoc {
 					),
 				],
 			}),
-			...(Arr.some(output.spans, isErrorSpan)
-				? [doc.next("search_logs", { trace_id: output.traceId }, "see all logs for this trace")]
+			...(output.logsTruncated === true || Arr.some(output.spans, isErrorSpan)
+				? [
+						doc.next(
+							"search_logs",
+							{
+								trace_id: output.traceId,
+								...(output.spans[0]?.startTime === undefined
+									? undefined
+									: logWindowAround(output.spans[0].startTime, output.rootDurationMs)),
+							},
+							"see all logs for this trace",
+						),
+					]
 				: []),
 			...Arr.map(services.slice(0, 2), (service) =>
 				doc.next("diagnose_service", { service }, "investigate this service"),

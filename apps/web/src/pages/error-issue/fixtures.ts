@@ -52,6 +52,7 @@ import {
 	RefreshIssueGrouping,
 	RetryIssueEvents,
 	RetryIssueGrouping,
+	RetryIssuePullRequests,
 	RetrySimilarIssues,
 	RunIssueWrite,
 	SplitOutFingerprint,
@@ -126,6 +127,7 @@ const fixtureData = (answers: IssueAnswers) =>
 		RefreshIssueGrouping.toLayer(() => Effect.void),
 		RetryIssueEvents.toLayer(() => Effect.void),
 		RetryIssueGrouping.toLayer(() => Effect.void),
+		RetryIssuePullRequests.toLayer(() => Effect.void),
 		RetrySimilarIssues.toLayer(() => Effect.void),
 	)
 

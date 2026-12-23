@@ -1,4 +1,5 @@
 import type { Html } from "effect/ui/html"
+import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -153,11 +154,16 @@ type MapState = Readonly<{
 	map: ServiceMap.Model
 }>
 
+/** The range and environment on the map, which its panels' links keep. */
+const linkScopeOf = ({ props, queries }: MapState) => ({
+	window: pickTimeSearch(props.search),
+	environment: selectedEnvironment(props.search, heldOf(queries.facets)),
+})
+
 /** The shared service panel, with the Infrastructure tab only the dashboard can back. */
 const serviceDetail = (h: H, state: MapState, serviceId: string) => {
-	const { rows, map, props } = state
-	const window = pickTimeSearch(props.search)
-	const scope = { window, environment: selectedEnvironment(props.search, heldOf(state.queries.facets)) }
+	const { rows, map } = state
+	const scope = linkScopeOf(state)
 	const workloads = Arr.filter(rows.workloads, (workload) => workload.serviceName === serviceId)
 	const runtimes = Arr.filter(rows.runtimes, (runtime) => runtime.serviceName === serviceId)
 	return ServicePanel(h, {
@@ -180,7 +186,7 @@ const serviceDetail = (h: H, state: MapState, serviceId: string) => {
 			selected: state.model.serviceTab,
 			onSelect: (value) => Msg.PickedServiceTab({ value }),
 			count: Num.sum(workloads.length, runtimes.length),
-			content: () => InfrastructureTab(h, workloads, runtimes, window),
+			content: () => InfrastructureTab(h, workloads, runtimes, scope.window),
 		},
 	})
 }
@@ -221,6 +227,7 @@ const detailPanel = (h: H, state: MapState) => (selectedId: string) => {
 			planetscale: node?.data.planetscale,
 			rows: state.rows,
 			durationSeconds: state.durationSeconds,
+			serviceHref: serviceHrefOf(linkScopeOf(state)),
 		},
 	)
 }
@@ -253,6 +260,21 @@ const sceneOf = (h: H, state: MapState) => {
 			return undefined
 	}
 }
+
+/** The API sends its busiest edges only: say when there may be quieter ones, as `service_map` does. */
+const edgeLimitNotice = (h: H, queries: ServiceMapQueries) =>
+	Option.exists(heldOf(queries.bundle), (bundle) => bundle.value.edges.length >= SERVICE_EDGE_ROW_LIMIT)
+		? Alert(h, {
+				variant: "info",
+				size: "sm",
+				role: "status",
+				className: "mx-4 my-1 w-auto",
+			}).children(
+				AlertDescription(h).children(
+					`Only the ${SERVICE_EDGE_ROW_LIMIT} busiest connections are shown. Open a service to see the quieter ones it calls.`,
+				),
+			)
+		: null
 
 /** The API dropped the database edges past their budget: say so rather than draw a map with no databases. */
 const dbEdgesTimedOutNotice = (h: H, queries: ServiceMapQueries) =>
@@ -333,6 +355,7 @@ export const ServiceMapView = (
 					.class("contents")
 					.children(
 						dbEdgesTimedOutNotice(h, queries),
+						edgeLimitNotice(h, queries),
 						WiringFailure(h, queries),
 						ScrollRegion(h).children(mapArea(h, model, props, queries, wiring)),
 					),

@@ -26,7 +26,7 @@ import { nativeShellLab } from "../native-shell-lab"
 // bucket heatmap whose cells narrow the table (`distribution`), no exemplars (`empty`), and both
 // reads failing (`failed`).
 
-const ITEMS = ["line", "distribution", "empty", "failed"] as const
+const ITEMS = ["line", "distribution", "empty", "failed", "unapplied", "quiet"] as const
 type Item = (typeof ITEMS)[number]
 
 const SEARCH = {
@@ -34,6 +34,8 @@ const SEARCH = {
 	distribution: { agg: "p95", display: "distribution" },
 	empty: { agg: "p95" },
 	failed: { agg: "p95" },
+	unapplied: { agg: "p95", where: 'http.route = "/api/users"', step: "abc" },
+	quiet: { timePreset: "1h" },
 } satisfies { readonly [K in Item]: typeof MetricSearch.Type }
 
 const WINDOW = { startTime: "2026-11-22 14:00:00", endTime: "2026-11-22 15:00:00" }
@@ -57,7 +59,7 @@ const inCell = (cell: NonNullable<ExemplarArgs["cell"]>) =>
 
 const answersOf = (item: Item, data: LabData): MetricDetailAnswers => ({
 	window: { window: WINDOW, nowMs: EXEMPLARS_NOW },
-	catalog: () => Effect.succeed(EXEMPLARS_CATALOG),
+	catalog: () => Effect.succeed(item === "quiet" ? [] : EXEMPLARS_CATALOG),
 	attributeKeys: () =>
 		Effect.succeed([
 			{ attributeKey: "http.route", usageCount: 14_100 },

@@ -1,9 +1,11 @@
+import { dashboardPage } from "../lib/dashboard-page"
 import type { McpToolRegistrar } from "./types"
 import { warehouseReadHandlers, warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, toSecondTimestamp, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
+import { logWindowAround } from "../lib/time"
 import { readHorizonDays } from "../lib/read-horizon"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import {
@@ -410,6 +412,10 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 			const ai = output.ai
 			return {
 				title,
+				page: dashboardPage(["traces", output.traceId], {
+					t: output.timestamp,
+					spanId: output.spanId,
+				}),
 				scope: [
 					["Around", output.timestamp],
 					[
@@ -447,7 +453,13 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 					),
 					doc.next(
 						"search_logs",
-						{ trace_id: output.traceId, span_id: output.spanId },
+						{
+							trace_id: output.traceId,
+							span_id: output.spanId,
+							...(output.startTime === undefined
+								? undefined
+								: logWindowAround(output.startTime, output.durationMs ?? 0)),
+						},
 						"logs for this span",
 					),
 					...infraNextCalls(output),

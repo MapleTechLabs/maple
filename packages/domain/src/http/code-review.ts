@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { SessionAuthorization } from "./current-tenant"
 import { EndpointAccess, requires } from "./endpoint-access"
 import { DigestTimeZone } from "./digest"
@@ -362,6 +362,9 @@ export class CodeReviewCiPipeline extends Schema.Class<CodeReviewCiPipeline>("Co
 	red: Schema.NullOr(CodeReviewCiRedStreak),
 }) {}
 
+/** The CI page lists this many jobs, by total CI time; a window can hold more. */
+export const CI_JOBS_LISTED = 50
+
 export class CodeReviewCiJob extends Schema.Class<CodeReviewCiJob>("CodeReviewCiJob")({
 	owner: Schema.String,
 	repository: Schema.String,
@@ -369,6 +372,8 @@ export class CodeReviewCiJob extends Schema.Class<CodeReviewCiJob>("CodeReviewCi
 	job: Schema.String,
 	runs: Schema.Number,
 	failed: Schema.Number,
+	/** Cancelled while running. An API from before the field reads as none. */
+	cancelled: Schema.Number.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
 	/** Runs of the job in a rerun of its workflow. */
 	retried: Schema.Number,
 	/** Queue included: a job's span covers its wait for a runner. */

@@ -12,7 +12,8 @@ import { errorIssueFromV2 } from "../data/error-issues"
 import { listSloRows } from "../pages/alerts/model/shared/slo-commands"
 import { listMonitors } from "../kit/uptime/commands"
 import { MapleApiV2Client } from "../platform/api-clients"
-import { RANK_LIMIT, SloRow, TopError, topErrorsOf } from "../pages/overview/analyst-data"
+import { busiestMatches, RANK_LOOKUP_LIMIT, VOLUME_RANK_LIMIT } from "../pages/errors/hub-data"
+import { SECTION_ROWS, SloRow, TopError, topErrorsOf } from "../pages/overview/analyst-data"
 
 /** Every analyst read Reload and Try again ask again. */
 export const AnalystHomeTag = Query.Tag("analyst-home")
@@ -68,20 +69,27 @@ export class ListTopErrors extends Query.Service<ListTopErrors>()("maple/ListAna
 }) {
 	static readonly layer = this.toLayer(({ startTime, endTime }) =>
 		Effect.gen(function* () {
-			const ranked = yield* getErrorsByType({ data: { startTime, endTime, limit: RANK_LIMIT } })
-			if (ranked.data.length === 0) return []
-			const client = yield* MapleApiV2Client
-			const response = yield* client.errorIssues.list({
-				query: {
-					limit: RANK_LIMIT,
-					state: "open",
-					fingerprint_hash: Arr.join(
-						Arr.map(ranked.data, (row) => row.fingerprintHash),
-						",",
-					),
-				},
+			const ranked = yield* getErrorsByType({
+				data: { startTime, endTime, limit: VOLUME_RANK_LIMIT },
 			})
-			return topErrorsOf(Arr.map(response.data, errorIssueFromV2), ranked.data)
+			const client = yield* MapleApiV2Client
+			// The busiest may all be resolved or ignored: read on until enough open ones are found.
+			const issues = yield* busiestMatches(
+				ranked.data,
+				(hashes) =>
+					Effect.map(
+						client.errorIssues.list({
+							query: {
+								limit: RANK_LOOKUP_LIMIT,
+								state: "open",
+								fingerprint_hash: Arr.join(hashes, ","),
+							},
+						}),
+						(page) => page.data,
+					),
+				SECTION_ROWS,
+			)
+			return topErrorsOf(Arr.map(issues, errorIssueFromV2), ranked.data)
 		}).pipe(Effect.mapError(toLoadFailure)),
 	)
 }

@@ -2,7 +2,7 @@ import { toExactAttributeFilters } from "@maple/views/lib/where-clause-filters"
 import { formatCompact } from "@maple/views/kit/filters/range-format"
 import { applyWhereClause, type TracesSearchLike } from "./model/advanced-filter-sync"
 import { String as Str, Option } from "effect"
-import type { Search } from "./list-derive"
+import { type Search, tracesHref } from "./list-derive"
 
 /** `applyWhereClause(search, "")`: the clause and every param a clause can set leave the URL. */
 export const clearedWhereClause = (search: Search): Search => ({
@@ -163,6 +163,16 @@ const asSearchLike = (search: Search): TracesSearchLike => ({
 	excludedHttpMethods: copy(search.excludedHttpMethods),
 	excludedHttpStatusCodes: copy(search.excludedHttpStatusCodes),
 })
+
+/**
+ * An edit in the rail or the chip bar keeps the clause's text only while every param the clause
+ * sets still holds what it says; the filters themselves stay.
+ */
+export const withoutStaleClause = (search: Search): Search =>
+	search.whereClause === undefined ||
+	tracesHref(withClause(search, search.whereClause)) === tracesHref(search)
+		? search
+		: { ...search, whereClause: undefined }
 
 /** `applyWhereClause`: every param a clause can own is replaced by what this clause (and the rest) sets. */
 export const withClause = (search: Search, clause: string): Search => {

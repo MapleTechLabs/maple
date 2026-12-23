@@ -198,7 +198,7 @@ export const panelWarningsOf = (
 	)
 
 /** Clauses the builder could not apply as written. */
-const WarningList = (h: H, warnings: ReadonlyArray<string>) =>
+export const WarningList = <M>(h: Html.H<M>, warnings: ReadonlyArray<string>) =>
 	warnings.length === 0
 		? undefined
 		: Alert(h, { variant: "warn", size: "sm" }).children(

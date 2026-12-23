@@ -6,12 +6,12 @@ import { writeClipboard } from "@maple/ui/lib/clipboard"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
-import { encodeJson } from "@maple/views/data/request-key"
 import { afterCopyStatusHold } from "@maple/views/kit/copy-button.helpers"
 import { ToastType } from "@maple/views/kit/toast.helpers"
-import { Clock, Duration, Effect, Random, Schema, String as Str } from "effect"
+import { Clock, Duration, Effect, Random, Schema } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { trackProduct } from "../../data/analytics"
+import { encodeChartParam } from "../alerts/model/shared/chart-param"
 import { generateWidgetId, withAddedWidget } from "../dashboards/model/kit/layout"
 import { createPayload } from "../dashboards/model/kit/portable"
 import { awaitTxid, mutateDashboard, WriteSync } from "../dashboards/model/kit/store"
@@ -111,19 +111,6 @@ export const HoldMetricLinkStatus = Command.make(
 	({ generation }) => afterCopyStatusHold(MetricDetailMessage.CompletedCopyLinkHold({ generation })),
 )
 
-/** Keeps the encoded `chart` param well under practical URL limits. */
-const MAX_ENCODED_LENGTH = 12_000
-const toBase64Url = (input: string): string =>
-	Str.replace(
-		/=+$/,
-		"",
-	)(
-		Str.replace(
-			/\//g,
-			"_",
-		)(Str.replace(/\+/g, "-")(btoa(String.fromCharCode(...new TextEncoder().encode(input))))),
-	)
-
 /**
  * Create alert: the current query as a chart widget snapshot in the `chart` param. Fresh ids, so
  * it runs here rather than in `update`.
@@ -140,22 +127,17 @@ export class BuildMetricAlertLink extends Command.Service<BuildMetricAlertLink>(
 					Effect.gen(function* () {
 						const widgetId = yield* random.uuidV4()
 						const queryId = yield* random.uuidV4()
-						const chart = toBase64Url(
-							encodeJson({
-								dashboardId: "metrics-explorer",
-								widget: {
-									id: widgetId,
-									visualization: "chart",
-									dataSource: {
-										kind: "query",
-										resultShape: "timeseries",
-										queries: [{ ...query, id: queryId }],
-									},
-									display: { title },
-								},
-							}),
-						)
-						const search = chart.length > MAX_ENCODED_LENGTH ? {} : { chart }
+						const chart = encodeChartParam("metrics-explorer", {
+							id: widgetId,
+							visualization: "chart",
+							dataSource: {
+								kind: "query",
+								resultShape: "timeseries",
+								queries: [{ ...query, id: queryId }],
+							},
+							display: { title },
+						})
+						const search = chart === undefined ? {} : { chart }
 						return MetricDetailMessage.BuiltAlertLink({
 							url: hrefOf(AppRoute.AlertsCreate({ search })),
 						})

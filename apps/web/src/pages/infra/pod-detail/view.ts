@@ -125,7 +125,15 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 	const explore = RailLinksGroup(h, "Explore", [
 		{ label: "Pod logs", href: logsHrefForResource(resourceAttrs, timeSearch), icon: "FileIcon" },
 		{ label: "Pod traces", href: tracesHrefForResource(resourceAttrs, timeSearch), icon: "PulseIcon" },
-		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+		{
+			label: "Create alert",
+			href: createAlertHref({
+				title: `CPU cores on ${inputs.podName}`,
+				metricName: "k8s.pod.cpu.usage",
+				attributes: resourceAttrs,
+			}),
+			icon: "BellIcon",
+		},
 	])
 	if (value === null) {
 		const isLoading = failureOf(inputs.summary) === null && !AsyncResult.isSuccess(inputs.summary)

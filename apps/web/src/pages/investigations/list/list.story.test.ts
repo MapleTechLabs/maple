@@ -3,14 +3,20 @@ import { Component } from "effect/ui"
 import { HtmlCommand } from "effect/ui/html"
 import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import { assert, expect, it } from "vitest"
 import type { InvestigationsSearch } from "../../../route/search"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { LIST_NOW, listInvestigation, listPage } from "./fixture-wire"
 import { listFixtureProps } from "./fixtures"
 import { InvestigationsListNoDeps } from "./ListPage"
-import { CreateQuestion, ListMessage, ReadListClock, RetryInvestigationsPage } from "./messages"
+import {
+	CreateQuestion,
+	ListMessage,
+	ReadListClock,
+	RefreshInvestigationsList,
+	RetryInvestigationsPage,
+} from "./messages"
 
 type Search = typeof InvestigationsSearch.Type
 
@@ -56,6 +62,30 @@ const navigatedUrl = (s: Scene) => {
 
 const pagesArgs = (s: Scene) =>
 	Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === "pages"))?.args
+
+it("reads the list again while an investigation runs, and keeps its rows when that fails", async () => {
+	const isPolling = (s: Scene) => Arr.some(s.subscriptions, Str.startsWith("investigations-poll:true"))
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				withRows(s)
+				expect(isPolling(s)).toBe(false)
+				const running = listInvestigation(7, 1, { title: "Queue depth", status: "investigating" })
+				withRows(s, [running, ...ROWS])
+				expect(isPolling(s)).toBe(true)
+				s.send(ListMessage.TickedPoll())
+				s.resolve(RefreshInvestigationsList, Component.noop)
+				s.resolve(ReadListClock, ListMessage.ReadClock({ nowMs: LIST_NOW }))
+				s.loadFailed("pages", FIRST, DOWN)
+				expect(isPolling(s)).toBe(true)
+				s.send(ListMessage.PressedListKey({ key: "j" }))
+				expect(s.model.focusedIndex).toBe(0)
+				s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+			}),
+		),
+	).resolves.toBeUndefined()
+})
 
 it("investigations list", async () => {
 	// the view, kind and sort pickers write the URL, their defaults leaving it

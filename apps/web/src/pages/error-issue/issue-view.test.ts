@@ -25,8 +25,10 @@ import {
 	NO_VERIFICATIONS,
 } from "./fixture-wire"
 import { issueFixtureLayer, issueFixtureProps, seededIssuePage } from "./fixtures"
+import { windowSearchOf } from "./issue-data"
 import { ISSUE_STATES, type IssueState } from "./issue-states"
 
+import { affectedUserHref } from "./view-affected-users"
 import { ruleLabel } from "./view-grouping"
 import { IssueStats, type StatInputs } from "./view-overview"
 import { occurrenceColumnsOf, OccurrencesTable } from "./view-tables"
@@ -147,6 +149,45 @@ const activityHtmlWith = (
 		},
 		options,
 	)
+
+it("pull requests that failed to load are not read as none", async () => {
+	const [none, failed] = await Promise.all([
+		htmlOf(stateOf("awaiting-fix")),
+		htmlOf(stateOf("pull-requests-failed")),
+	])
+	expect(none).toContain("Attach the pull request that fixes this")
+	expect(failed).toContain("load the pull requests")
+	expect(failed).not.toContain("Attach the pull request that fixes this")
+	expect(failed).not.toContain("No pull request is attached")
+})
+
+it("says an earlier investigation may exist when the list failed to load", async () => {
+	const [none, failed] = await Promise.all([
+		htmlOf(stateOf("loaded")),
+		htmlOf(stateOf("investigations-failed")),
+	])
+	expect(none).toContain("writes up a diagnosis")
+	expect(failed).toContain("check for an earlier investigation")
+	// The note asks for a reload first, so the button cannot start a second one meanwhile.
+	const startButton = /<button[^>]*>(?:(?!<\/button>).)*Start investigation/s
+	expect(startButton.exec(none)?.[0]).not.toMatch(/^<button[^>]*\sdisabled(?!:)/)
+	expect(startButton.exec(failed)?.[0]).toMatch(/^<button[^>]*\sdisabled(?!:)/)
+})
+
+it("another issue opens over the window this page shows, on its own first tab", () => {
+	expect(windowSearchOf({ timePreset: "7d", tab: "grouping" })).toEqual({ timePreset: "7d" })
+})
+
+it("an affected user's link carries the window the issue shows, its default too", () => {
+	expect(affectedUserHref("ada", {})).toContain("timePreset=12h")
+	expect(affectedUserHref("ada", { timePreset: "24h" })).toContain("timePreset=24h")
+	const picked = affectedUserHref("ada", {
+		startTime: "2026-10-01 10:00:00",
+		endTime: "2026-10-01 11:00:00",
+	})
+	expect(picked).toContain("startTime=")
+	expect(picked).not.toContain("timePreset")
+})
 
 describe("error issue activity markdown", () => {
 	it("renders bold, italic, inline code, fenced code blocks, lists, safe links, and line breaks", async () => {

@@ -38,7 +38,7 @@ import { SetupPrompt, setupPromptLayers } from "../../kit/SetupPrompt"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
-import type { PresetValue } from "../../kit/time-controls"
+import { canWidenTimeRange, type PresetValue, WIDEN_PATCH } from "../../kit/time-controls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
 import { savedViewsLayers, SavedViewsEvents, SavedViewsNoDeps } from "../../kit/SavedViews"
 import {
@@ -288,6 +288,9 @@ const EmptyState = (h: H, { orgId, search, queries, nowMs, timeZone }: BodyState
 			timeZone,
 			isFiltered: isFiltered(search),
 			onClearFilters: MetricsBrowseMessage.ClickedClearFilters(),
+			onWidenRange: canWidenTimeRange(search, DEFAULT_PRESET)
+				? MetricsBrowseMessage.PickedTimeRange({ patch: WIDEN_PATCH })
+				: undefined,
 			prompt: SetupPrompt(h, { key: "setup-prompt", props: { orgId } }),
 		}),
 	)

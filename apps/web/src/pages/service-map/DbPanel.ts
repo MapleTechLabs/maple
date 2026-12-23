@@ -45,6 +45,7 @@ export type DatabasePanelInputs = Readonly<{
 	planetscale: PlanetScaleNodeMetrics | undefined
 	rows: ScopedRows
 	durationSeconds: number
+	serviceHref: (serviceName: string) => string
 }>
 
 /** What the panel reads besides its node: the map, the node's reads and the two plots. */
@@ -235,6 +236,7 @@ export const DatabasePanel = <M>(h: Html.H<M>, state: DatabasePanelState<M>, inp
 									Arr.map(metrics.callers, (caller) =>
 										EdgeRow(h, {
 											service: caller.sourceService,
+											href: inputs.serviceHref(caller.sourceService),
 											edge: caller,
 											durationSeconds: inputs.durationSeconds,
 											unit: "calls/s",

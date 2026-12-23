@@ -50,6 +50,7 @@ const job = (name: string, pipelineName: string, runs: number, failed: number) =
 	job: name,
 	runs,
 	failed,
+	cancelled: 0,
 	retried: failed,
 	p50DurationMs: 90_000,
 	p95DurationMs: 300_000,

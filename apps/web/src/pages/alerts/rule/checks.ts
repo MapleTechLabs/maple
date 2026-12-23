@@ -177,6 +177,7 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 			? {
 					breached: Arr.filter(loadedChecks, (c) => c.status === "breached").length,
 					healthy: Arr.filter(loadedChecks, (c) => c.status === "healthy").length,
+					skipped: Arr.filter(loadedChecks, (c) => c.status === "skipped").length,
 					errored: Arr.filter(loadedChecks, (c) => c.status === "error").length,
 					transitions: Arr.filter(loadedChecks, (c) => c.incidentTransition !== "none").length,
 					total: loadedChecks.length,
@@ -184,6 +185,7 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 			: {
 					breached: summary.breached,
 					healthy: summary.healthy,
+					skipped: summary.skipped,
 					errored: summary.error,
 					transitions: summary.transitions,
 					total: summary.total,
@@ -223,6 +225,25 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 	const nextCursor =
 		model.cursorOverride === null ? (inputs.page?.nextCursor ?? null) : model.cursorOverride.cursor
 	const isGrouped = (rule.groupBy?.length ?? 0) > 0
+	const statusTotal = {
+		all: totals.total,
+		breached: totals.breached,
+		healthy: totals.healthy,
+		skipped: totals.skipped,
+		error: totals.errored,
+	}[model.checkStatusFilter]
+	const statusName =
+		model.checkStatusFilter === "all" ? "" : `${Str.toLowerCase(LABEL[model.checkStatusFilter])} `
+	const emptyLabel =
+		bucket !== null
+			? model.isBucketLoading
+				? "Loading…"
+				: `No ${statusName}checks in this bucket`
+			: model.isLoadingMoreChecks && statusTotal > 0
+				? "Loading…"
+				: statusTotal > 0 && nextCursor !== null
+					? `No ${statusName}checks loaded yet`
+					: `No ${statusName}checks in this window`
 	const filterOptions: ReadonlyArray<{ value: CheckStatusFilter; label: string }> = [
 		{ value: "all", label: "All" },
 		{ value: "breached", label: "Breached" },
@@ -280,9 +301,15 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 							? model.isBucketLoading
 								? "Loading this bucket's evaluations…"
 								: `${countLabel(model.bucketChecks.length, "evaluation")} in this bucket, nothing hidden.`
-							: totals.total > loadedChecks.length
-								? `Showing the latest ${loadedChecks.length} of ${totals.total} in this window; the rail above covers all of them.`
-								: `All ${countLabel(totals.total, "evaluation")} in this window.`,
+							: model.checkStatusFilter !== "all"
+								? model.isLoadingMoreChecks && filtered.length === 0 && statusTotal > 0
+									? `Loading ${statusName}checks…`
+									: statusTotal > filtered.length
+										? `Showing the latest ${filtered.length} of ${statusTotal} ${statusName}in this window.`
+										: `${statusTotal === 0 ? "None" : `All ${statusTotal}`} ${statusName}in this window.`
+								: totals.total > loadedChecks.length
+									? `Showing the latest ${loadedChecks.length} of ${totals.total} in this window; the rail above covers all of them.`
+									: `All ${countLabel(totals.total, "evaluation")} in this window.`,
 					),
 				),
 				SegmentedSelect(h, {
@@ -305,6 +332,12 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 					),
 				),
 				TableBody(h).children(
+					filtered.length === 0 &&
+						TableRow(h, "hover:bg-transparent active:bg-transparent").children(
+							TableCell(h, "py-8 text-center text-muted-foreground")
+								.attr("colspan", isGrouped ? "6" : "5")
+								.children(emptyLabel),
+						),
 					Arr.flatMap(filtered, (check, rowIndex) => {
 						const skipped = gapBefore(rowIndex)
 						return [
@@ -314,7 +347,9 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 										.attr("colspan", isGrouped ? "6" : "5")
 										.children(
 											countLabel(skipped, "evaluation"),
-											" hidden by the status filter",
+											model.checkStatusFilter === "all"
+												? " not recorded"
+												: " hidden by the status filter",
 										),
 								),
 							CheckRow(h, rule, check, isGrouped, timeZone, model.nowMs),
@@ -326,9 +361,9 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 				nextCursor !== null &&
 				HStack(h, { gap: "4", justify: "between" }).children(
 					Typography(h, { size: "2xs", tone: "muted" }).children(
-						String(loadedChecks.length),
+						String(filtered.length),
 						" of ",
-						String(totals.total),
+						String(statusTotal),
 						" loaded",
 					),
 					Button(h, { variant: "outline", size: "sm", isLoading: model.isLoadingMoreChecks }, [

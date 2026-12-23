@@ -10,7 +10,12 @@ import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 /** The issue workflow writes the rail sends. */
 export const IssueWrite = Schema.Union([
 	/** `fromState` is the state the rail showed; the server refuses the move (409) once it moved on. */
-	Schema.TaggedStruct("Transition", { fromState: WorkflowState, toState: WorkflowState }),
+	Schema.TaggedStruct("Transition", {
+		fromState: WorkflowState,
+		toState: WorkflowState,
+		/** A snooze: "Won't fix" that wakes back into triage after this many days. */
+		snoozeDays: Schema.optionalKey(Schema.Number),
+	}),
 	Schema.TaggedStruct("Claim", {}),
 	Schema.TaggedStruct("Heartbeat", {}),
 	Schema.TaggedStruct("Release", {}),
@@ -123,6 +128,7 @@ export const IssueMessage = UiSchema.TaggedEnum({
 	SucceededComment: {},
 	FailedComment: { failure: LoadFailure },
 	ClickedRetryEvents: {},
+	ClickedRetryPullRequests: {},
 	ClickedRetryGrouping: {},
 	ClickedRetrySimilar: {},
 	ToggledSkippedFrames: { fingerprintHash: Schema.String },

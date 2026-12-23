@@ -1,3 +1,4 @@
+import { dashboardPage } from "../lib/dashboard-page"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import {
@@ -464,6 +465,17 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 				["Service", output.service],
 			]
 			const title = `Error Detail: fingerprint ${output.fingerprintHash}`
+			// The dashboard opens an issue by its UUID; the caller may have sent the REST id.
+			const page = Option.fromUndefinedOr(output.issueId).pipe(
+				Option.flatMap((raw) => P.internalIdOf("errorIssue", raw)),
+				Option.map((id) =>
+					dashboardPage(["errors", "issues", id], {
+						startTime: output.timeRange.start,
+						endTime: output.timeRange.end,
+					}),
+				),
+				Option.getOrUndefined,
+			)
 			// The issue's other fingerprints are not in this read; say so, and how to read them.
 			const others = output.otherFingerprints ?? []
 			const otherNote =
@@ -498,6 +510,7 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 				if (summary === undefined) {
 					return {
 						title,
+						page,
 						scope,
 						blocks: [],
 						empty: {
@@ -517,6 +530,7 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 				const spanless = spanlessBlocks(output)
 				return {
 					title,
+					page,
 					scope,
 					blocks: [
 						summary,
@@ -545,6 +559,7 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 			)
 			return {
 				title,
+				page,
 				scope,
 				blocks: [
 					...(summary === undefined ? [] : [summary]),

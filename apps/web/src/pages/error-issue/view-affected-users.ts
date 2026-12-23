@@ -3,7 +3,7 @@ import { EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
-import type { Search } from "./issue-data"
+import { DEFAULT_PRESET, type Search } from "./issue-data"
 import type { IssueMessage } from "./messages"
 import type { IssueView } from "./view-context"
 import type { View } from "effect/ui"
@@ -31,7 +31,13 @@ export const affectedUserHref = (userId: string, search: Search): string =>
 	hrefOf(
 		AppRoute.UserDetail({
 			userId,
-			search: { startTime: search.startTime, endTime: search.endTime, timePreset: search.timePreset },
+			search: {
+				startTime: search.startTime,
+				endTime: search.endTime,
+				// Named even when it is this page's default: the user page's own is a week.
+				timePreset:
+					search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
+			},
 		}),
 	)
 
