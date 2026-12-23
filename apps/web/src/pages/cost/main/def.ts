@@ -53,7 +53,8 @@ export const DEFAULT_PRESET: PresetValue = "30d"
 
 /** The keys that get their own series in the chart; the rest fold into "Other". */
 export const SERIES_LIMIT = 8
-const BREAKDOWN_LIMIT = 100
+/** The rows the table lists; a grouping by resource can hold many more. */
+export const BREAKDOWN_LIMIT = 100
 /** The values each rail section can offer, by cost. */
 const FACET_LIMIT = 100
 
