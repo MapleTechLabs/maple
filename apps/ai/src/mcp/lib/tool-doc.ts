@@ -47,6 +47,10 @@ export interface ToolDoc {
 	readonly warnings?: ReadonlyArray<string>
 	/** What the result covers: the resolved window and the filters that applied. One line. */
 	readonly scope?: ReadonlyArray<readonly [string, string | undefined]>
+	/** The dashboard page showing this result, from `dashboardPage`. A client outside Maple gets it as `link`. */
+	readonly page?: string | undefined
+	/** `page` on the org's own dashboard, filled in by the registry. */
+	readonly link?: { readonly name: string; readonly url: string }
 	readonly blocks: ReadonlyArray<DocBlock>
 	/**
 	 * Set when the result carries telemetry text outside `untrusted` blocks (table cells, say), so
@@ -178,6 +182,7 @@ export const renderToolDoc = (tool: ToolDoc): string => {
 	}
 	const scope = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(tool.scope), renderScope))
 	if (scope !== undefined) sections.push(scope)
+	if (tool.link !== undefined) sections.push(`Open in ${tool.link.name}: ${tool.link.url}`)
 	if (tool.notices !== undefined && tool.notices.length > 0) {
 		sections.push(
 			Arr.join(

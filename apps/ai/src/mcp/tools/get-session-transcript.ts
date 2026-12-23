@@ -16,6 +16,7 @@ import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { truncate, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc } from "../lib/tool-doc"
 
 type TranscriptEvent = (typeof GetSessionTranscriptOutput.Type.events)[number]
@@ -182,6 +183,7 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 			}
 			return {
 				title: `Session ${output.sessionId}`,
+				page: dashboardPage(["replays", output.sessionId]),
 				scope: [
 					[
 						"Events",

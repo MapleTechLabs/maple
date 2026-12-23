@@ -3,6 +3,7 @@ import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, formatPercent, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
 import { warehouseErrorText, warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc, type DocBlock, windowArgs } from "../lib/tool-doc"
 import { Effect, Result, Schema, Array as Arr, String as Str, Option } from "effect"
 import { diagnoseService } from "@maple/query-engine/observability"
@@ -259,6 +260,10 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 			const scope = { service: output.serviceName, ...windowArgs(output) }
 			return {
 				title: `Diagnosis: ${output.serviceName}`,
+				page: dashboardPage(["services", output.serviceName], {
+					startTime: output.timeRange.start,
+					endTime: output.timeRange.end,
+				}),
 				scope: [
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 					["Environment", output.environment],

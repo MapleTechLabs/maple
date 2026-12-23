@@ -47,6 +47,7 @@ import {
 	toMcpDashboardError,
 } from "../lib/dashboard-mutations"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "create_dashboard"
@@ -702,6 +703,7 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 					: validationDoc(output.validation, { single: false, dashboardId: output.dashboard.id })
 			return {
 				title: "Dashboard Created",
+				page: dashboardPage(["dashboards", output.dashboard.id]),
 				blocks: [
 					doc.fields([
 						["ID", output.dashboard.id],

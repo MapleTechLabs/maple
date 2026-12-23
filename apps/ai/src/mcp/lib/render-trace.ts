@@ -1,3 +1,4 @@
+import { dashboardPage } from "./dashboard-page"
 import { CH } from "@maple/query-engine"
 import { isRedundantTreeAttribute, type SpanNode } from "@maple/query-engine/observability"
 import type { InspectTraceOutput, TraceSpanOutput } from "@maple/mcp-outputs"
@@ -483,6 +484,7 @@ export function renderTraceOverview(output: Output): ToolDoc {
 	const notices = traceNotices(output)
 	return {
 		title: `Trace ${output.traceId} (${output.serviceCount} services, ${spanCountText(output)}, ${output.rootMissing !== true ? formatDurationFromMs(output.rootDurationMs) : rootNotRead(output) ? "root span not read" : "root span missing"})`,
+		page: dashboardPage(["traces", output.traceId], { t: output.timestamp }),
 		...(notices.length > 0 ? { notices } : undefined),
 		scope: [
 			["Around", output.timestamp],

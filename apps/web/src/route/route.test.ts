@@ -16,6 +16,27 @@ import {
 const parse = (path: string) => urlToAppRoute(Option.getOrThrow(fromString(`http://maple.test${path}`)))
 
 describe("routes", () => {
+	// The addresses `apps/ai`'s `dashboardPage` calls hand to agents: "Open in Maple".
+	test("the links agent tools hand out open the page they name", () => {
+		const id = "0199a001-0000-7000-8000-000000000001"
+		const window = "startTime=2026-12-01+10%3A00%3A00&endTime=2026-12-01+11%3A00%3A00"
+		const search = { startTime: "2026-12-01 10:00:00", endTime: "2026-12-01 11:00:00" }
+		expect
+			.soft(parse(`/services/check%2Fout?${window}`))
+			.toEqual(AppRoute.Service({ serviceName: "check/out", search }))
+		expect.soft(parse(`/errors/issues/${id}?${window}`)).toMatchObject({ _tag: "ErrorIssue", search })
+		expect
+			.soft(parse("/traces/abc?t=2026-12-01+10%3A00%3A00&spanId=def"))
+			.toEqual(AppRoute.Trace({ traceId: "abc", search: { t: "2026-12-01 10:00:00", spanId: "def" } }))
+		const tagOf = (path: string) => parse(path)._tag
+		expect.soft(tagOf("/replays/sess_1")).toBe("Replay")
+		expect.soft(tagOf("/agent-sessions/trace%3Aabc")).toBe("AgentSession")
+		expect.soft(tagOf("/investigations/inv_1")).toBe("Investigation")
+		expect.soft(tagOf(`/alerts/incidents/${id}`)).toBe("AlertIncident")
+		expect.soft(tagOf(`/alerts/rules/${id}`)).toBe("AlertRule")
+		expect.soft(tagOf(`/dashboards/${id}`)).toBe("Dashboard")
+	})
+
 	test("an old `?tab=` link replaces itself with its section's path and keeps its other params", () => {
 		const redirectOf = (url: string) => Option.map(routeRedirect(parse(url)), (to) => to.url)
 		expect

@@ -1,3 +1,4 @@
+import { dashboardPage } from "../lib/dashboard-page"
 import type { McpToolRegistrar } from "./types"
 import { warehouseReadHandlers, warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
@@ -411,6 +412,10 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 			const ai = output.ai
 			return {
 				title,
+				page: dashboardPage(["traces", output.traceId], {
+					t: output.timestamp,
+					spanId: output.spanId,
+				}),
 				scope: [
 					["Around", output.timestamp],
 					[

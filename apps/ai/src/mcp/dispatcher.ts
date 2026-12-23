@@ -25,6 +25,8 @@ import { guardRepeats, isTransientBudgetSetting } from "./repeat-guard"
 import { EdgeCacheService } from "@maple/cache"
 import { mayReadDataSources } from "./lib/data-sources"
 import { formatNextCall } from "./lib/tool-doc"
+import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
+import { CurrentDashboardLinks } from "./lib/dashboard-page"
 import { executeRegisteredTool, type McpToolLookup } from "./tools/registry-core"
 import { canonicalToolCall, enumSpelling } from "./tools/tool-name-aliases"
 import { McpToolFamilyActions } from "@maple/mcp-outputs"
@@ -272,6 +274,7 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 			const dataSources = yield* ExternalDataSourceService
 			const featureFlags = yield* OrganizationFeatureFlagsService
 			const cache = yield* EdgeCacheService
+			const products = yield* OrgProductService
 			// Each tool's module loads on the first call that names it, not the whole registry.
 			const tools = yield* makeModuleToolLookup
 
@@ -318,6 +321,10 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 				const guard = guardRepeats(cache, tenant, name, input, surface)
 				const result = yield* callMcpToolUnscoped(tools, name, input, surface, guard).pipe(
 					Effect.provideService(CurrentMcpTenant, tenant),
+					Effect.provideService(
+						CurrentDashboardLinks,
+						surface === "mcp" ? products.links(tenant.orgId) : undefined,
+					),
 					provideRequestTenant(toRequestTenantSchema(tenant)),
 					Effect.provide(runtimeServices),
 				)
@@ -390,5 +397,7 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 		}),
 	},
 ) {
-	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(McpRuntimeServicesLive))
+	static readonly layer = Layer.effect(this, this.make).pipe(
+		Layer.provide([McpRuntimeServicesLive, OrgProductService.layer]),
+	)
 }

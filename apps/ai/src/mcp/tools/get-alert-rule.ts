@@ -15,6 +15,7 @@ import {
 	toAlertRuleRow,
 } from "../lib/alert-rules"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc, type DocBlock } from "../lib/tool-doc"
 
 /** How the rule treats an empty window, in words. */
@@ -280,6 +281,7 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 			const warnings = [...ruleConfigWarnings(rule), ...slowedNotice(rule)]
 			return {
 				title: `Alert Rule: ${rule.name}`,
+				page: dashboardPage(["alerts", "rules", rule.id]),
 				...(warnings.length > 0 ? { notices: warnings } : undefined),
 				blocks,
 				next: [

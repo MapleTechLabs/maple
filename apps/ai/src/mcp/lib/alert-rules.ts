@@ -1,4 +1,5 @@
 /** Pieces the alert MCP tools share: parameter vocabularies, rule rows, and error mapping. */
+import { dashboardPage } from "./dashboard-page"
 import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { AlertRuleFirstEvaluation, AlertRuleRow } from "@maple/mcp-outputs"
 import {
@@ -587,6 +588,7 @@ export const renderRuleWrite = (
 	const notices = [...warnings, ...slowedNotice(rule)]
 	return {
 		title,
+		page: dashboardPage(["alerts", "rules", rule.id]),
 		...(notices.length > 0 ? { notices } : undefined),
 		blocks: [
 			...evaluationBlocks(evaluation, alertRuleIntervalMinutes(rule)),
