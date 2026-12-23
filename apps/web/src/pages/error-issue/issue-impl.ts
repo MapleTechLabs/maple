@@ -170,6 +170,7 @@ export const issuePageImpl: Impl = {
 			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true }).run(
 				CompleteIssueReloadSpin.make({ version: refreshVersion }),
+				RefreshErrorIssue.make({}),
 				RefreshIssueGrouping.make({}),
 			)
 		},

@@ -588,6 +588,8 @@ export const hubPageImpl: HubImpl = {
 							: { env: name === search.env ? undefined : name }
 			return $.run(navigate(search, patch))
 		},
+				// The list's own reads name no window, so a later one alone would not ask for them again.
+				RefreshErrorIssues.make({}),
 		ClickedClearFilters: ($) => $.run(navigate($.props.search, CLEARED_ERROR_FILTERS)),
 		RemovedFilterChip: ($, { param }) => $.run(navigate($.props.search, { [param]: undefined })),
 		ChangedSearchDraft: ($, { value }) => {
