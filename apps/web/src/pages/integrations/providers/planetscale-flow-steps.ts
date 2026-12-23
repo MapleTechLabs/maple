@@ -54,9 +54,13 @@ const ReadsRail = (h: H) =>
 				title: "Branch metrics",
 				detail: "CPU, memory, connections, replication lag",
 			},
-			{ icon: "BellIcon", title: "Deploy events", detail: "Webhooks Maple registers on each database" },
+			{
+				icon: "BellIcon",
+				title: "Deploy requests",
+				detail: "Opened, deployed and closed, on your charts",
+			},
 		],
-		trust: "Maple never changes your schema or data. It asks for write access only to add its own webhooks. Revoke the grant in PlanetScale or disconnect from the source page.",
+		trust: "Maple asks for read-only access and never changes your databases. Revoke the grant in PlanetScale or disconnect from the source page.",
 		timeNote: "Takes about 3 minutes",
 		docs: DOCS,
 	})
@@ -316,7 +320,7 @@ export const ConnectStep = (
 				{
 					icon: "PlanetScaleIcon",
 					title: "Authorize PlanetScale",
-					note: "Reads data, adds webhooks",
+					note: "Read-only access",
 				},
 				[
 					AuthorizePart(h, props, status),

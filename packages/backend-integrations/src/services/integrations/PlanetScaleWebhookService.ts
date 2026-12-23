@@ -4,8 +4,8 @@
  *
  * PlanetScale generates each webhook's signing secret, so the secret is stored per database
  * (`planetscale_databases.webhook_secret_*`) and the receiver picks it by the payload's database.
- * Registration needs the `write_databases` grant; without it nothing is called and the card asks
- * for a reauthorization.
+ * Registration needs the `write_databases` grant, which Maple does not request by default. Without
+ * it nothing is called and the card shows webhooks as optional.
  */
 import {
 	IntegrationsPersistenceError,
@@ -60,8 +60,7 @@ export const PLANETSCALE_WEBHOOKS_DATASET = "webhooks"
 const CONVERGE_PASSES = 3
 /** A database's `webhookError` while Maple's webhook waits to be deleted at PlanetScale. */
 const REMOVAL_PENDING_PREFIX = "Removal pending: "
-const REMOVAL_NEEDS_GRANT =
-	"the grant cannot delete webhooks; reconnect PlanetScale with write access, or delete it in PlanetScale"
+const REMOVAL_NEEDS_GRANT = "the grant cannot delete webhooks; delete it in PlanetScale"
 
 const isNotFound = (error: unknown): boolean =>
 	Schema.is(IntegrationsUpstreamError)(error) && error.status === 404

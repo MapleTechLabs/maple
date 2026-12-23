@@ -104,6 +104,38 @@ export interface PlanetScaleSetup {
 /** What the inventory found, when it has loaded. */
 export type InventoryCounts = Readonly<{ databases: number; branches: number }>
 
+const check = (id: LiveCheckId, state: LiveCheckState, title: string, detail: string): LiveCheck => ({
+	id,
+	state,
+	title,
+	detail,
+})
+
+/** Null for a read-only grant: webhooks are optional, so there is nothing to check. */
+const webhookCheckOf = (webhooks: NonNullable<V2PlanetScaleIntegration["webhooks"]>): LiveCheck | null => {
+	const progress = `${webhooks.registered_databases} of ${webhooks.databases} databases`
+	switch (webhooks.state) {
+		case "active":
+			return check(
+				"webhooks",
+				"done",
+				"Webhooks registered",
+				countLabel(webhooks.databases, "database"),
+			)
+		case "pending":
+			return check("webhooks", "working", "Registering webhooks", `${progress} so far`)
+		case "failing":
+			return check(
+				"webhooks",
+				"failed",
+				"Webhooks failing",
+				Str.trim(`${progress}. ${webhooks.last_error ?? ""}`),
+			)
+		case "needs_reauthorization":
+			return null
+	}
+}
+
 /**
  * Derive Go live's checks from the status the page already fetches.
  * Everything here is a function of `status` and the inventory counts: no extra requests, no local state.
@@ -121,13 +153,6 @@ export function derivePlanetScaleSetup(
 	const accessBlocked = revoked || readDatabasesDenied
 	const notYetCollected = health === "waiting" || health === "unconfigured"
 	const organization = status.organization ?? "your organization"
-
-	const check = (id: LiveCheckId, state: LiveCheckState, title: string, detail: string): LiveCheck => ({
-		id,
-		state,
-		title,
-		detail,
-	})
 
 	const access = revoked
 		? check(
@@ -205,43 +230,10 @@ export function derivePlanetScaleSetup(
 	})()
 
 	const webhooks = status.webhooks ?? null
-	const webhookCheck =
-		webhooks === null
-			? []
-			: [
-					webhooks.state === "active"
-						? check(
-								"webhooks",
-								"done",
-								"Webhooks registered",
-								countLabel(webhooks.databases, "database"),
-							)
-						: webhooks.state === "pending"
-							? check(
-									"webhooks",
-									"working",
-									"Registering webhooks",
-									`${webhooks.registered_databases} of ${webhooks.databases} databases so far`,
-								)
-							: webhooks.state === "failing"
-								? check(
-										"webhooks",
-										"failed",
-										"Webhooks failing",
-										Str.trim(
-											`${webhooks.registered_databases} of ${webhooks.databases} databases. ${webhooks.last_error ?? ""}`,
-										),
-									)
-								: check(
-										"webhooks",
-										"failed",
-										"Webhooks need reauthorization",
-										"This grant predates webhooks. Reconnect so Maple can register them.",
-									),
-				]
+	const webhookCheck = webhooks === null ? null : webhookCheckOf(webhooks)
 
 	return {
-		checks: [access, resources, firstMetrics, ...webhookCheck],
+		checks: [access, resources, firstMetrics, ...(webhookCheck === null ? [] : [webhookCheck])],
 		accessBlocked,
 		awaitingFirstScrape: !accessBlocked && notYetCollected,
 		health,

@@ -136,7 +136,7 @@ export type V2PlanetScaleScrapeTarget = typeof V2PlanetScaleScrapeTarget.Type
 export const V2PlanetScaleWebhooks = Schema.Struct({
 	state: PlanetScaleWebhookState.annotate({
 		description:
-			"`active`: every database has Maple's webhook. `pending`: some do not yet; Maple registers them within minutes. `failing`: registering one failed, see `last_error`. `needs_reauthorization`: the OAuth grant lacks the `write_databases` access webhooks need; reconnect to grant it.",
+			"`active`: every database has Maple's webhook. `pending`: some do not yet; Maple registers them within minutes. `failing`: registering one failed, see `last_error`. `needs_reauthorization`: the OAuth grant is read-only and lacks the `write_databases` access webhooks need. Webhooks are optional, so this is not a fault and no action is needed.",
 		examples: ["active"],
 	}),
 	registered_databases: Schema.Number.annotate({
@@ -155,7 +155,7 @@ export const V2PlanetScaleWebhooks = Schema.Struct({
 	identifier: "PlanetScaleWebhooks",
 	title: "PlanetScale webhooks",
 	description:
-		"The webhooks Maple registers on every database of the bound organization, which deliver health events and deploy-request transitions.",
+		"The optional webhooks Maple registers on every database of the bound organization when the grant allows it, which deliver health events and deploy-request transitions.",
 })
 export type V2PlanetScaleWebhooks = typeof V2PlanetScaleWebhooks.Type
 

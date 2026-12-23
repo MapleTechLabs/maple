@@ -98,12 +98,12 @@ const webhookLine = (webhooks: Webhooks): string => {
 		case "failing":
 			return `Registered on ${webhooks.registered_databases} of ${webhooks.databases} databases. The last attempt failed:`
 		case "needs_reauthorization":
-			return "This authorization predates webhooks. Reconnect so Maple can register them on your databases."
+			return "Webhooks add out-of-memory, storage, anomaly and branch events. They need write access, which Maple doesn't ask for. Metrics and deploy requests arrive without them."
 	}
 }
 
 /** Maple registers the webhooks itself, so this only reports. */
-const WebhookStatus = (h: H, props: ProviderCardProps, webhooks: Webhooks) =>
+const WebhookStatus = (h: H, webhooks: Webhooks) =>
 	Panel(h).children(
 		Item(h, { className: "items-start gap-3 rounded-none p-4" }).children(
 			ItemContent(h, "gap-0").children(
@@ -113,7 +113,9 @@ const WebhookStatus = (h: H, props: ProviderCardProps, webhooks: Webhooks) =>
 						? StatusBadge(h, "active")
 						: webhooks.state === "pending"
 							? StatusBadge(h, "registering")
-							: StatusBadge(h, "needs-attention"),
+							: webhooks.state === "needs_reauthorization"
+								? Badge(h, { variant: "secondary" }).children("Optional")
+								: StatusBadge(h, "needs-attention"),
 				),
 				Typography(h, { size: "xs", tone: "muted", as: "p", className: "mt-1" }).children(
 					webhookLine(webhooks),
@@ -122,7 +124,6 @@ const WebhookStatus = (h: H, props: ProviderCardProps, webhooks: Webhooks) =>
 					webhooks.last_error !== null &&
 					ErrorDetail(h, webhooks.last_error),
 			),
-			webhooks.state === "needs_reauthorization" && ItemActions(h).children(ReconnectButton(h, props)),
 		),
 	)
 
@@ -208,7 +209,7 @@ const Connected = (h: H, inputs: PlanetscaleViewInputs, status: V2PlanetScaleInt
 					),
 		),
 		// With events off Maple has removed its webhooks, so their health says nothing.
-		webhooks !== null && status.events_enabled !== false && WebhookStatus(h, props, webhooks),
+		webhooks !== null && status.events_enabled !== false && WebhookStatus(h, webhooks),
 		FeaturePanel(h, {
 			idPrefix: "planetscale-feature",
 			rows: featureRows(model, status),

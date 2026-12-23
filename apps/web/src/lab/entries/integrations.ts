@@ -30,6 +30,7 @@ const ITEMS = [
 	"gcp-failing",
 	"cloudflare-revoked",
 	"planetscale-webhooks-failing",
+	"planetscale-webhooks-optional",
 	"fleet-auth-failed",
 	"github-discovery-failed",
 ] as const satisfies ReadonlyArray<DetailLabItemName>

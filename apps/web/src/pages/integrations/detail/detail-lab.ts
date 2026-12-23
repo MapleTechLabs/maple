@@ -246,6 +246,7 @@ export const DETAIL_LAB_ITEMS = {
 	"gcp-failing": gcp("failing"),
 	"cloudflare-revoked": cloudflare("revoked"),
 	"planetscale-webhooks-failing": planetscale("webhooks-failing"),
+	"planetscale-webhooks-optional": planetscale("webhooks-optional"),
 	"fleet-auth-failed": fleet("auth-failed"),
 	"github-discovery-failed": github("discovery-failed"),
 } satisfies Record<string, DetailLabItem>

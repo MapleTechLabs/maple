@@ -228,6 +228,23 @@ describe("PlanetScaleOAuthService", () => {
 				)
 			}
 			{
+				// the default grant is read-only: write scopes also resize and reconfigure databases
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const { redirectUrl } = yield* (yield* PlanetScaleOAuthService).startConnect(
+						asOrgId("org_a"),
+						asUserId("user_a"),
+						{ callbackUrl: CALLBACK_URL },
+					)
+					const requested = Str.split(new URL(redirectUrl).searchParams.get("scope") ?? "", " ")
+					assert.include(requested, "organization:read_databases")
+					assert.deepStrictEqual(
+						Arr.filter(requested, (scope) => !Str.includes(":read_")(scope)),
+						[],
+					)
+				}).pipe(Effect.provide(makeLayer(testDb, withOAuthApp)))
+			}
+			{
 				// completeConnect exchanges the code, stores the grant, and returns the orgs
 				const testDb = freshDb()
 				const organizations = [
