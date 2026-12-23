@@ -7,8 +7,10 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { ChartLoading } from "@maple/views/kit/ChartState"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { CopyStatus } from "@maple/views/kit/CopyButton"
+import { Button } from "@maple/views/kit/Button"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -19,7 +21,7 @@ import { AsyncResult } from "effect/reactivity"
 import { behindToastContent } from "../dashboards/model/kit/store"
 import { docsUrl } from "../../kit/docs"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
-import type { PresetValue } from "../../kit/time-controls"
+import { canWidenTimeRange, type PresetValue, WIDEN_PATCH } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
 import { MetricSearch, MetricSearchAggregation } from "../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
@@ -373,7 +375,7 @@ const Loading = (h: H) =>
 			ChartLoading(h, { variant: "area", height: 320 }),
 		)
 
-const NoData = (h: H, metricName: string) =>
+const NoData = (h: H, metricName: string, search: MetricDetailProps["search"]) =>
 	EmptyMessage(h, { dashed: true, className: "flex flex-col items-center p-12" }).children(
 		Typography(h, { tone: "foreground", weight: "medium", as: "p" }).children(
 			"No data for this metric in this window",
@@ -384,7 +386,18 @@ const NoData = (h: H, metricName: string) =>
 				Typography(h, { mono: true }).children(metricName),
 				" has no datapoints in this window. Widen the time range, or check that the service emitting it is still running.",
 			),
-		h.span.class("mt-3").children(DocsLink(h, docsUrl("metrics"))),
+		h.div
+			.class("mt-4")
+			.children(
+				EmptyActions(h).children(
+					canWidenTimeRange(search, DETAIL_DEFAULT_PRESET) &&
+						Button(h, { variant: "outline", size: "sm" }, ["Widen time range"]).on(
+							"click",
+							MetricDetailMessage.PickedTimeRange({ patch: WIDEN_PATCH }),
+						),
+					DocsLink(h, docsUrl("metrics")),
+				),
+			),
 	)
 
 const Content = (
@@ -791,7 +804,7 @@ export const metricDetailImpl = {
 							}),
 						onData: () =>
 							summary === null
-								? NoData(h, props.metricName)
+								? NoData(h, props.metricName, props.search)
 								: Content(h, props, model, queries, summary),
 					}),
 				],

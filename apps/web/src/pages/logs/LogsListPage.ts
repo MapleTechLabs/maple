@@ -345,7 +345,7 @@ const SearchEmpty = (h: H, search: Search) => {
 		gap: "2",
 		align: "center",
 		justify: "center",
-		className: "h-48 rounded-md border px-6 text-center",
+		className: "min-h-48 rounded-md border px-6 py-6 text-center",
 	}).children(
 		Typography(h, { size: "sm", tone: "muted" }).children(
 			...(traceId
@@ -365,6 +365,7 @@ const SearchEmpty = (h: H, search: Search) => {
 							search.search ?? "",
 							"”",
 						),
+						" in this window",
 					]),
 		),
 		traceId &&
@@ -377,9 +378,16 @@ const SearchEmpty = (h: H, search: Search) => {
 				"Logs link to a trace when your logger bridge runs inside the active span.",
 				DocsLink(h, docsUrl("logs")),
 			),
-		Button(h, { variant: "link", size: "xs" }, ["Clear search"]).on(
-			"click",
-			LogsListMessage.ClickedClearSearch(),
+		HStack(h, { gap: "3" }).children(
+			canWidenTimeRange(search, DEFAULT_PRESET) &&
+				Button(h, { variant: "outline", size: "xs" }, ["Widen time range"]).on(
+					"click",
+					LogsListMessage.ClickedWidenRange(),
+				),
+			Button(h, { variant: "link", size: "xs" }, ["Clear search"]).on(
+				"click",
+				LogsListMessage.ClickedClearSearch(),
+			),
 		),
 		ExclusionsHint(h, search),
 	)
