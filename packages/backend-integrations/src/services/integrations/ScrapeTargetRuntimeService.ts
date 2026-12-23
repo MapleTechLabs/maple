@@ -11,6 +11,7 @@ import {
 	ScrapeTargetProbeResponse,
 	ScrapeTargetUpstreamError,
 } from "@maple/domain/http"
+import { SCRAPE_REQUEST_HEADERS } from "@maple/domain/http/scraper-internal"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
@@ -201,7 +202,10 @@ export class ScrapeTargetRuntimeService extends Context.Service<
 		const supabaseOAuth = yield* SupabaseOAuthService
 		// Scoped per hop, so an unread body (non-2xx, PlanetScale) is cancelled on exit.
 		const httpClient = yield* HttpClient.HttpClient
-		const probeClient = guard(HttpClient.withScope(httpClient), { strictRedirects: true })
+		const probeClient = guard(HttpClient.withScope(httpClient), {
+			strictRedirects: true,
+			ownHeaders: ["accept", "user-agent"],
+		})
 		const keyring = yield* loadScrapeTargetKeyring(env)
 
 		// Managed PlanetScale and Supabase targets store no credentials: the org's OAuth grant
@@ -463,66 +467,72 @@ export class ScrapeTargetRuntimeService extends Context.Service<
 			// `guard` supplies SSRF protection + redirect re-validation; the 10s
 			// timeout interrupts (and aborts) the request and lands as a failure in
 			// the captured Exit (→ success: false).
-			const requestExit = yield* probeClient.execute(HttpClientRequest.get(row.url, { headers })).pipe(
-				Effect.catchTags({
-					"@maple/safe-fetch/UrlValidationError": (cause) =>
-						Effect.fail(new ScrapeTargetUpstreamError({ message: cause.message })),
-					HttpClientError: (cause) =>
-						Effect.fail(
-							new ScrapeTargetUpstreamError({
-								message: describeHttpClientError(cause),
-							}),
-						),
-				}),
-				Effect.flatMap((response) => {
-					if (response.status < 200 || response.status >= 300) {
-						return Effect.fail(
-							new ScrapeTargetUpstreamError({
-								message: `HTTP ${response.status}`,
-								status: response.status,
-							}),
-						)
-					}
-					// A PlanetScale row's url is its discovery endpoint (JSON); anything else
-					// must parse the way the scraper will, so an HTML 200 doesn't pass.
-					if (row.targetType === "planetscale") return Effect.void
-					return readTextPrefix(response, PROBE_MAX_BODY_BYTES).pipe(
-						Effect.mapBoth({
-							onFailure: () =>
+			const requestExit = yield* probeClient
+				.execute(
+					HttpClientRequest.get(row.url, { headers: { ...SCRAPE_REQUEST_HEADERS, ...headers } }),
+				)
+				.pipe(
+					Effect.catchTags({
+						"@maple/safe-fetch/UrlValidationError": (cause) =>
+							Effect.fail(new ScrapeTargetUpstreamError({ message: cause.message })),
+						HttpClientError: (cause) =>
+							Effect.fail(
 								new ScrapeTargetUpstreamError({
-									message: "Failed to read response body",
+									message: describeHttpClientError(cause),
 								}),
-							// A cut body ends mid-line; judge the complete lines before it.
-							onSuccess: ({ text, truncated }) =>
-								truncated
-									? Str.slice(
-											0,
-											Option.match(Str.lastIndexOf("\n")(text), {
-												onNone: () => 0,
-												onSome: (i) => Num.increment(i),
+							),
+					}),
+					Effect.flatMap((response) => {
+						if (response.status < 200 || response.status >= 300) {
+							return Effect.fail(
+								new ScrapeTargetUpstreamError({
+									message: `HTTP ${response.status}`,
+									status: response.status,
+								}),
+							)
+						}
+						// A PlanetScale row's url is its discovery endpoint (JSON); anything else
+						// must parse the way the scraper will, so an HTML 200 doesn't pass.
+						if (row.targetType === "planetscale") return Effect.void
+						return readTextPrefix(response, PROBE_MAX_BODY_BYTES).pipe(
+							Effect.mapBoth({
+								onFailure: () =>
+									new ScrapeTargetUpstreamError({
+										message: "Failed to read response body",
+									}),
+								// A cut body ends mid-line; judge the complete lines before it.
+								onSuccess: ({ text, truncated }) =>
+									truncated
+										? Str.slice(
+												0,
+												Option.match(Str.lastIndexOf("\n")(text), {
+													onNone: () => 0,
+													onSome: (i) => Num.increment(i),
+												}),
+											)(text)
+										: text,
+							}),
+							Effect.flatMap((body) =>
+								countSamples(parsePrometheusText(body).families) > 0
+									? Effect.void
+									: Effect.fail(
+											new ScrapeTargetUpstreamError({
+												message: "Response contained no Prometheus metrics",
 											}),
-										)(text)
-									: text,
-						}),
-						Effect.flatMap((body) =>
-							countSamples(parsePrometheusText(body).families) > 0
-								? Effect.void
-								: Effect.fail(
-										new ScrapeTargetUpstreamError({
-											message: "Response contained no Prometheus metrics",
-										}),
-									),
-						),
-					)
-				}),
-				Effect.timeoutOrElse({
-					duration: 10_000,
-					orElse: () =>
-						Effect.fail(new ScrapeTargetUpstreamError({ message: "Connection failed" })),
-				}),
-				Effect.scoped,
-				Effect.exit,
-			)
+										),
+							),
+						)
+					}),
+					Effect.timeoutOrElse({
+						duration: 10_000,
+						orElse: () =>
+							Effect.fail(
+								new ScrapeTargetUpstreamError({ message: "No answer within 10 seconds" }),
+							),
+					}),
+					Effect.scoped,
+					Effect.exit,
+				)
 			const requestError = Exit.isFailure(requestExit)
 				? Option.match(Cause.findErrorOption(requestExit.cause), {
 						onNone: () => "Connection failed",

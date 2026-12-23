@@ -1,6 +1,6 @@
 import { Number as Num, Context, Effect, Layer, Option, String as Str } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
-import type { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
+import { type InternalScrapeTarget, SCRAPE_REQUEST_HEADERS } from "@maple/domain/http/scraper-internal"
 import { describeHttpClientError, guardPinned, readTextWithin } from "@maple/safe-fetch"
 import { HostResolver } from "@maple/safe-fetch/dns"
 import { classifyTargetStatus } from "./policy"
@@ -50,11 +50,6 @@ const peerServiceOf = (targetType: InternalScrapeTarget["targetType"]): string =
 /** Largest exposition body a scrape reads; past it the scrape fails instead of buffering on. */
 export const MAX_SCRAPE_RESPONSE_BYTES = Num.multiply(Num.multiply(32, 1024), 1024)
 
-const DEFAULT_HEADERS = {
-	accept: "application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5,*/*;q=0.1",
-	"user-agent": "maple-prometheus-scraper",
-} as const
-
 export class TargetFetcher extends Context.Service<TargetFetcher, TargetFetcherApi>()(
 	"@maple/scraper/TargetFetcher",
 	{
@@ -100,7 +95,7 @@ export class TargetFetcher extends Context.Service<TargetFetcher, TargetFetcherA
 					const result = yield* client
 						.execute(
 							HttpClientRequest.get(target.scrapeUrl, {
-								headers: { ...DEFAULT_HEADERS, ...target.authHeaders },
+								headers: { ...SCRAPE_REQUEST_HEADERS, ...target.authHeaders },
 							}),
 						)
 						.pipe(
