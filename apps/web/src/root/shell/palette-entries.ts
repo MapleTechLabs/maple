@@ -4,7 +4,7 @@ import { shortId } from "@maple/ui/lib/ids"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { LastApiTrace } from "../../platform/last-api-trace"
 import { WEB_SERVICE_NAME } from "../../platform/service-identity"
-import { Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { DashboardId } from "@maple/domain/http"
 import { CATALOG } from "../../pages/integrations/model/catalog"
 import { type SettingsTab, visibleSections } from "../../pages/settings/page/nav"
@@ -357,6 +357,24 @@ const actionEntries = (
 			shortcut: "?",
 		},
 	]
+}
+
+const TRACE_ID = /^[0-9a-f]{32}$/u
+
+/** The trace a pasted trace ID names, whatever its case. */
+export const traceEntryFor = (query: string): Option.Option<PaletteEntry> => {
+	const traceId = Str.toLowerCase(query)
+	const route = AppRoute.Trace({ traceId, search: {} })
+	return TRACE_ID.test(traceId) && Option.isNone(APP.redirect(route))
+		? Option.some({
+				id: "action:open-trace",
+				title: `Open trace ${shortId(traceId, "trace")}`,
+				group: "Actions",
+				keywords: traceId,
+				glyph: icon("PulseIcon"),
+				target: href(hrefOf(route)),
+			})
+		: Option.none()
 }
 
 export const MAX_RESULTS = 12

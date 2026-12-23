@@ -80,6 +80,22 @@ describe("command palette: last API request trace action", () => {
 	})
 })
 
+describe("command palette: a pasted trace ID", () => {
+	test("opens that trace, whatever its case and the space around it", () => {
+		const { entries } = shownFor(inputs({ query: ` ${Str.toUpperCase(SAMPLE_TRACE.traceId)}\n` }))
+		expect.soft(entries).toHaveLength(1)
+		expect.soft(entries[0]).toMatchObject({
+			id: "action:open-trace",
+			target: { _tag: "Href", href: `/traces/${SAMPLE_TRACE.traceId}` },
+		})
+	})
+
+	test("leaves a span ID and part of a trace ID to the search", () => {
+		expect.soft(idsOf({ query: "00f067aa0ba902b7" })).not.toContain("action:open-trace")
+		expect.soft(idsOf({ query: Str.slice(1)(SAMPLE_TRACE.traceId) })).not.toContain("action:open-trace")
+	})
+})
+
 describe("command palette: settings pages", () => {
 	test("finds the monitors page by its other name", () => {
 		expect(idsOf({ query: "uptime checks" })[0]).toBe("nav:Alerts:Uptime")
