@@ -156,6 +156,20 @@ describe("uploadDirectory", () => {
 		expect(byPath["good.js"]?._tag).toBe("uploaded")
 	})
 
+	test("waits as long as a rate limit asks, then uploads", async () => {
+		writeFileSync(join(dir, "a.js"), "a()\n")
+		writeFileSync(join(dir, "a.js.map"), mapWithId)
+		const answers = [new Response("{}", { status: 429, headers: { "retry-after": "1" } })]
+		const server = fakeServer(() => answers.shift() ?? Response.json({ id: "smap_7" }))
+
+		const startedAt = performance.now()
+		const outcomes = await upload(dir, options({ apiUrl: server.apiUrl }))
+
+		expect(Arr.map(outcomes, (o) => o._tag)).toEqual(["uploaded"])
+		expect(server.seen).toHaveLength(2)
+		expect(performance.now() - startedAt).toBeGreaterThan(950)
+	})
+
 	test("skips a map with no debug id when there is no service and release to match it by", async () => {
 		writeFileSync(join(dir, "a.js"), "a()\n")
 		writeFileSync(join(dir, "a.js.map"), JSON.stringify({ version: 3, sources: ["a.ts"], mappings: "" }))
