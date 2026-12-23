@@ -8,11 +8,13 @@ import { Command, Component, Subscription, UiSchema, View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
 import { getServiceColor } from "@maple/ui/lib/colors"
+import { countLabel } from "@maple/ui/lib/format"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
+import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { popupId as dialogPopupId } from "@maple/views/kit/dialog.helpers"
 import { DialogFooter, DialogPortal } from "@maple/views/kit/DialogView"
 import { Kbd } from "@maple/views/kit/Display"
@@ -823,6 +825,42 @@ const EmptyTable = (h: H, props: TracesListProps, queries: Queries) => {
 }
 
 const fromTable = (event: TracesTableEvents): TracesListMessage =>
+/** In place of the table when every trace read so far is single-span noise the page hides. */
+const NoiseOnly = (h: H, list: ListResult) => {
+	const hidden = hiddenCountOf(list)
+	const more = AsyncResult.isSuccess(list) && hasNextPageOf(list) ? list.value.more._tag : "End"
+	const isFailed = AsyncResult.isSuccess(list) && list.value.more._tag === "Failed"
+	return VStack(h, { gap: "4", grow: true, className: "min-h-0" }).children(
+		h.div
+			.class("rounded-md border")
+			.children(
+				Empty(h).children(
+					EmptyHeader(h).children(
+						EmptyTitle(h).children("Only single-span noise so far"),
+						EmptyDescription(h).children(
+							`${countLabel(hidden, "trace")} hidden: a single span each, with no incoming request.`,
+							isFailed
+								? " Couldn't load the older ones."
+								: more !== "End" && " There may be others further back.",
+						),
+					),
+					EmptyContent(h).children(
+						EmptyActions(h).children(
+							Button(h, { size: "sm" }, ["Show noise"]).on(
+								"click",
+								TracesListMessage.ClickedShowNoise(),
+							),
+							(more !== "End" || isFailed) &&
+								Button(h, { variant: "outline", size: "sm", isLoading: more === "Loading" }, [
+									isFailed ? "Try again" : "Look further back",
+								]).on("click", TracesListMessage.ClickedRetryNextPage()),
+						),
+					),
+				),
+			),
+	)
+}
+
 	TracesTableEvents.match(event, {
 		ClickedSort: ({ key }) => TracesListMessage.ClickedSort({ key }),
 		PickedRow: ({ index }) => TracesListMessage.ClickedPeekRow({ index }),
@@ -925,6 +963,8 @@ const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, q
 			const rows = rowsOf(queries.list)
 			if (rows.length === 0) return EmptyTable(h, props, queries)
 			const list = queries.list
+			if (rows.length === 0)
+				return hiddenCountOf(list) > 0 ? NoiseOnly(h, list) : EmptyTable(h, props, queries)
 			const isMobile = props.media.isMobile
 			return TracesTable(h, {
 				key: "traces-table",

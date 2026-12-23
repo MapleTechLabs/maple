@@ -276,7 +276,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/traces",
 		title: "Traces",
 		description:
-			"The `/traces` page (Effect UI) inside the real shell: loaded, loading, empty, never received, failed, filtered, the peek sheet and the advanced filter (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
+			"The `/traces` page (Effect UI) inside the real shell: loaded, loading, empty, a page of hidden noise, never received, failed, filtered, the peek sheet and the advanced filter (`?item=`), over demo or worst-case fixtures (`?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
