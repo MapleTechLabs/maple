@@ -375,6 +375,16 @@ describe("SmartAlertsNotifier", () => {
 				"Error rate was 4.2%, against a 0% baseline.",
 			)
 			assert.strictEqual(
+				evidenceSentence({
+					metric: "request rate",
+					value: 0,
+					unit: "per_minute",
+					baseline: 1098,
+					windowMinutes: 5,
+				}),
+				"Request rate was 0 rpm over 5m, against a 1,098 rpm baseline.",
+			)
+			assert.strictEqual(
 				evidenceSentence({ metric: "throughput", value: 1200, unit: "per_minute" }),
 				"Throughput was 1,200 rpm.",
 			)
