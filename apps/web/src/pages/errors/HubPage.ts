@@ -85,7 +85,7 @@ import {
 	HUB_VIEWS,
 	SEVERITY_FILTERS,
 } from "./hub-params"
-import { rowActionsOf, rowTargetsOf } from "./hub-rows"
+import { issueHref, rowActionsOf, rowTargetsOf } from "./hub-rows"
 import {
 	FilterRail,
 	HubEmpty,
@@ -681,7 +681,7 @@ export const hubPageImpl: HubImpl = {
 					? $.model
 					: apply($, startWrite($, $.model, [issue.id], { _tag: "Transition", toState }, false))
 			}
-			const href = `/errors/issues/${issue.id}`
+			const href = issueHref(issue.id)
 			switch (rowActionsOf(issue, canTriage)[event.index]) {
 				case "severity":
 					return $.evolve(openedPicker($.model, id, "severity"))
@@ -969,7 +969,7 @@ const pressedListKey = ($: Modelled, key: string, isShift: boolean): Outcome => 
 						model,
 						commands: [
 							Navigate.make({
-								url: hrefOf(AppRoute.ErrorIssue({ issueId: focused, search: {} })),
+								url: issueHref(focused),
 								isReplace: false,
 							}),
 						],

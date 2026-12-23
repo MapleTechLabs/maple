@@ -122,9 +122,12 @@ it("errors hub", async () => {
 	const row = await htmlOf(rowsAnswers([triaged]), { grants: MEMBER, seed: { selectedIds: [triaged.id] } })
 	const links = Arr.map(
 		Arr.fromIterable(
-			Str.matchAll(new RegExp(`<a [^>]*href="[^"]*/errors/issues/${triaged.id}"[^>]*>(.*?)</a>`, "gs"))(
-				row,
-			),
+			Str.matchAll(
+				new RegExp(
+					`<a [^>]*href="[^"]*/errors/issues/${triaged.id}\\?timePreset=24h"[^>]*>(.*?)</a>`,
+					"gs",
+				),
+			)(row),
 		),
 		(match) => match[1] ?? "",
 	)

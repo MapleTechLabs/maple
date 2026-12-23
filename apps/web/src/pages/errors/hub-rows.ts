@@ -1,6 +1,6 @@
 /** The errors list's rows: the column header, a row and its skeleton. */
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { allowedTransitionsForAll, type ErrorIssueDocument } from "@maple/domain/http"
+import { allowedTransitionsForAll, type ErrorIssueDocument, type ErrorIssueId } from "@maple/domain/http"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "effect/ui/html"
@@ -39,6 +39,7 @@ import {
 	type SparkWindow,
 	sparkOf,
 } from "./hub-signal"
+import { ERRORS_WINDOW } from "./hub-data"
 import { HubMessage, type PickerKind } from "./hub-messages"
 
 type H = Html.H<HubMessage>
@@ -359,9 +360,13 @@ const SecondLineLead = (h: H, signal: ErrorSignal, state: RowState) => {
 	]
 }
 
+/** An issue's page over the window the hub counts in, so the two agree. */
+export const issueHref = (issueId: ErrorIssueId) =>
+	hrefOf(AppRoute.ErrorIssue({ issueId, search: { timePreset: ERRORS_WINDOW } }))
+
 /** The title's link covers the row; the checkbox, pickers and activity sit above it as siblings. */
 export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
-	const href = hrefOf(AppRoute.ErrorIssue({ issueId: signal.id, search: {} }))
+	const href = issueHref(signal.id)
 	const { dense, isSurging, label } = sparkOf(signal, state.sparkWindow)
 	const { title, detail } = headlineOf(signal)
 	const row = SelectableRow(h, {
