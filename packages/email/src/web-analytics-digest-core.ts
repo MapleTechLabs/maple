@@ -159,9 +159,11 @@ export function deriveWebAnalyticsHeadline(props: WebAnalyticsDigestProps): WebA
 			? "Quiet week: no human visitors recorded."
 			: visitors.delta.kind === "new"
 				? `${count} this week, your first week with visitor data.`
-				: trend === null
-					? `${count} this week, about the same as last week.`
-					: `${count} this week, ${trend} on last week.`
+				: visitors.delta.kind === "none"
+					? `${count} this week.`
+					: trend === null
+						? `${count} this week, about the same as last week.`
+						: `${count} this week, ${trend} on last week.`
 
 	const topProduct = props.ai.referrals.byProduct[0]
 	const topPage = props.topPages[0]
