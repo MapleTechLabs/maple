@@ -85,7 +85,7 @@ const ACTIVE: ReadonlyArray<PrReviewReplyStatus> = ["queued", "running"]
 /** What a reply records when its turn ended mid-post: some of the answer may be on the pull request. */
 const POSTING_INTERRUPTED = "interrupted while posting the answer"
 const COULD_NOT_FINISH = "I couldn't finish answering this. Mention me again to retry."
-const REVIEW_FAILED = "it could not be started. Ask again to retry"
+const REVIEW_FAILED = "something went wrong on my side. Ask again to retry"
 /** Why a review asked for by name did not start, as it reads after a colon. */
 const REVIEW_REFUSED = {
 	disabled: "reviews are off for this repository",
