@@ -67,6 +67,13 @@ export const WidgetGate = Schema.Union([
 
 export type WidgetGate = typeof WidgetGate.Type
 
+/** The window the tile's rows were read over, for a link out of one. */
+export const readWindowOf = (gate: WidgetGate | null) => {
+	if (gate?._tag !== "Request") return undefined
+	const { startTime, endTime } = gate.request.params
+	return typeof startTime === "string" && typeof endTime === "string" ? { startTime, endTime } : undefined
+}
+
 export interface PlanInput {
 	readonly orgId: string
 	readonly dataSource: unknown

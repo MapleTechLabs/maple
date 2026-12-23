@@ -12,7 +12,7 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { dataStateOf, type RequestSlots } from "../model/kit/data-state"
-import { type WidgetFailure, WidgetGate } from "../model/kit/widget-data"
+import { readWindowOf, type WidgetFailure, WidgetGate } from "../model/kit/widget-data"
 import { ReadWidgetPreview } from "../../../queries/dashboard-widget"
 import { TableSort, widgetTile } from "../kit/tiles"
 
@@ -135,6 +135,7 @@ export const WidgetPreview = PreviewDef.make({
 				chartRuntime: props.chartRuntime,
 				nowMs: props.nowMs,
 				timeZone: props.timeZone,
+				readWindow: readWindowOf(props.gate),
 				tableSort: model.tableSort,
 				onChart: (message): Msg => PreviewMessage.GotChartMessage({ message }),
 				onSort: (field, isText): Msg => PreviewMessage.ClickedSortColumn({ field, isText }),

@@ -66,6 +66,8 @@ export type TileContext<M> = Readonly<{
 	chartRuntime: ChartRuntime
 	nowMs: number | null
 	timeZone: string
+	/** The window the rows were read over: a link out of one opens on it. */
+	readWindow?: Readonly<{ startTime: string; endTime: string }> | undefined
 	tableSort: TableSort
 	onChart: (message: Chart.Message) => M
 	onSort: (field: string, isText: boolean) => M
@@ -341,7 +343,11 @@ const listCell = <M>(h: Html.H<M>, ctx: TileContext<M>, column: Column, index: n
 				})()
 			: column.field === "spanName" && typeof value === "string" && value !== ""
 				? TextLink(h, {
-						href: hrefOf(AppRoute.Traces({ search: { spanNames: [value], rootOnly: false } })),
+						href: hrefOf(
+							AppRoute.Traces({
+								search: { spanNames: [value], rootOnly: false, ...ctx.readWindow },
+							}),
+						),
 						tone: "inherit",
 						className: "inline",
 					})

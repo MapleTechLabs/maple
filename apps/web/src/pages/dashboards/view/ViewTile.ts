@@ -19,7 +19,13 @@ import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { dataStateOf, type RequestSlots } from "../model/kit/data-state"
 import { isShareSupported } from "../kit/share-support"
-import { dataSourceTransform, PlannedRequest, toReadyData, WidgetGate } from "../model/kit/widget-data"
+import {
+	dataSourceTransform,
+	PlannedRequest,
+	readWindowOf,
+	toReadyData,
+	WidgetGate,
+} from "../model/kit/widget-data"
 import { chartCategoryOf } from "../model/kit/chart-registry"
 import { moveValue } from "./lib/move-target"
 import { isAlertable } from "./lib/widget-actions"
@@ -494,6 +500,7 @@ export const ViewTile = ViewTileDef.make({
 				chartRuntime: props.chartRuntime,
 				nowMs: props.nowMs,
 				timeZone: props.timeZone,
+				readWindow: readWindowOf(props.gate),
 				tableSort: model.tableSort,
 				onChart: (message): Msg => ViewTileMessage.GotChartMessage({ message }),
 				onSort: (field, isText): Msg => ViewTileMessage.ClickedSortColumn({ field, isText }),
