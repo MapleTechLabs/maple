@@ -106,6 +106,8 @@ const decodeQuerySpec = Schema.decodeUnknownEffect(QuerySpec)
 
 type Output = typeof QueryDataOutput.Type
 
+const MAX_BREAKDOWN_LIMIT = 100
+
 const queryDataSchema = Schema.Struct({
 	source: P.oneOf(
 		QUERY_BUILDER_DATA_SOURCES,
@@ -207,7 +209,7 @@ const queryDataSchema = Schema.Struct({
 		"The user or account property group_by=user_property or group_by=group_property splits by, e.g. plan (product_events only). Keys from explore_attributes source=user_properties or group_properties",
 	),
 	bucket_seconds: P.optionalNumber("Bucket width in seconds (timeseries only; auto-computed when omitted)"),
-	limit: P.limit({ default: 10, max: 100, description: "Max rows of a breakdown" }),
+	limit: P.limit({ default: 10, max: MAX_BREAKDOWN_LIMIT, description: "Max rows of a breakdown" }),
 })
 
 type Params = typeof queryDataSchema.Type
@@ -851,6 +853,15 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			const aliases = resolveTokenAliases(input)
 			const params: Params = {
 				...input,
+		// The limit was reached, so groups past it may exist: the list does not claim to be whole.
+		...(items.length >= (output.queryContext.limit ?? Number.POSITIVE_INFINITY)
+			? {
+					truncation: {
+						shown: items.length,
+						noun: `groups, the \`limit\`${items.length < MAX_BREAKDOWN_LIMIT ? `; raise it (up to ${MAX_BREAKDOWN_LIMIT}) for more` : ""}`,
+					},
+				}
+			: undefined),
 				metric: aliases.metric,
 				group_by: aliases.group_by,
 				attribute_key: aliases.attribute_key,
