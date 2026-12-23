@@ -115,6 +115,13 @@ describe("origin-aware-scale", () => {
 			`const POPUP = "rounded-lg bg-popover p-3 transition-[opacity,scale] starting:scale-98 starting:opacity-0"`,
 		)
 		expect(rules(reports)).toEqual(["origin-aware-scale"])
+		expect(
+			rules(
+				effect(
+					`const POPUP = "rounded-lg bg-popover animate-enter [--enter-scale:0.97] motion-reduce:animate-none"`,
+				),
+			),
+		).toEqual(["origin-aware-scale"])
 	})
 
 	test("allows popups that set origin-*", () => {
@@ -129,7 +136,7 @@ describe("origin-aware-scale", () => {
 describe("max-animation-duration", () => {
 	test("flags UI transitions slower than 300ms", () => {
 		const reports = effect(
-			`h.div.class("animate-in fade-in duration-500")\nh.button.class("transition-[opacity,scale] data-[active=false]:duration-400")`,
+			`h.div.class("animate-enter duration-500")\nh.button.class("transition-[opacity,scale] data-[active=false]:duration-400")`,
 		)
 		expect(rules(reports)).toEqual(["max-animation-duration", "max-animation-duration"])
 	})
@@ -137,7 +144,7 @@ describe("max-animation-duration", () => {
 	test("allows UI transitions at or under 300ms and non-UI width meters", () => {
 		expect(
 			effect(
-				`h.div.class("animate-in fade-in duration-200")\nh.div.class("transition-[width] duration-500")`,
+				`h.div.class("animate-enter duration-200")\nh.div.class("transition-[width] duration-500")`,
 			),
 		).toEqual([])
 	})

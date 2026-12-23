@@ -2,6 +2,7 @@
  * Build-time checks on the emitted HTML: internal links that would redirect, and the head facts
  * the sitemap has to agree with. Pure functions plus the Astro integration that applies them.
  */
+import { escapeHtml } from "@maple/strings"
 import * as DateTime from "effect/DateTime"
 import fs from "node:fs"
 import path from "node:path"
@@ -55,28 +56,54 @@ export const headFacts = (html) => {
 	return { canonical, alternates, modified }
 }
 
-/** Reads the built page behind a sitemap URL. */
+/** Reads the built page behind a URL. */
 export const builtPage = (distDir, site, url) => {
 	const pathname = url.startsWith(site) ? url.slice(site.length) : new URL(url).pathname
 	const file = path.join(distDir, pathname, "index.html")
 	return fs.existsSync(file) ? headFacts(fs.readFileSync(file, "utf8")) : undefined
 }
 
-/** A URL belongs in the sitemap when its page is its own canonical and is not an error page. */
-export const sitemapIncludes = (distDir, site, url) =>
-	!/\/404\/?$/.test(url) && builtPage(distDir, site, url)?.canonical === url
+const XML = `<?xml version="1.0" encoding="UTF-8"?>`
+const SITEMAP_NS = `xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"`
+/** The protocol's limit: crawlers may reject a larger file. */
+const SITEMAP_MAX_URLS = 50_000
 
 /**
- * A sitemap entry with the alternates and date its page declares, so the two cannot disagree.
- * A page with no date of its own gets none, not the build time.
+ * The sitemap index and its one sitemap. A page belongs in it when it is its own canonical and is
+ * not an error page, with the alternates and date the page declares, so the two cannot disagree.
+ * A page with no date of its own gets none, not the build time. `pages` pairs URLs with head facts.
  */
-export const sitemapEntry = (distDir, site, item) => {
-	const facts = builtPage(distDir, site, item.url)
-	const alternates = facts?.alternates.filter((alternate) => alternate.lang !== "x-default") ?? []
+export const renderSitemaps = (site, pages) => {
+	const entries = pages
+		.filter(({ url, facts }) => !/\/404\/?$/.test(url) && facts.canonical === url)
+		.sort((a, b) => (a.url < b.url ? -1 : 1))
+		.map(({ url, facts }) => {
+			const alternates = facts.alternates.filter(({ lang }) => lang !== "x-default")
+			return {
+				url,
+				links: alternates.length > 1 ? alternates : [],
+				lastmod: facts.modified && DateTime.formatIso(DateTime.makeUnsafe(facts.modified)),
+			}
+		})
+	const lastmod = (date) => (date ? `<lastmod>${date}</lastmod>` : "")
+	const urls = entries.map(({ url, links, lastmod: date }) => {
+		const alternates = links.map(
+			(link) => `<xhtml:link rel="alternate" hreflang="${link.lang}" href="${escapeHtml(link.url)}"/>`,
+		)
+		return `<url><loc>${escapeHtml(url)}</loc>${lastmod(date)}${alternates.join("")}</url>`
+	})
+	if (entries[0]?.url !== `${site}/`)
+		throw new Error(`build-seo: the sitemap lacks ${site}/, so its filter dropped the site`)
+	if (entries.length > SITEMAP_MAX_URLS)
+		throw new Error(`build-seo: ${entries.length} URLs is over the limit for one sitemap; split it`)
+	const newest = entries
+		.map((entry) => entry.lastmod)
+		.filter(Boolean)
+		.sort()
+		.at(-1)
 	return {
-		...item,
-		links: alternates.length > 1 ? alternates : undefined,
-		lastmod: facts?.modified ? DateTime.formatIso(DateTime.makeUnsafe(facts.modified)) : undefined,
+		"sitemap-index.xml": `${XML}<sitemapindex ${SITEMAP_NS}><sitemap><loc>${site}/sitemap-0.xml</loc>${lastmod(newest)}</sitemap></sitemapindex>`,
+		"sitemap-0.xml": `${XML}<urlset ${SITEMAP_NS} xmlns:xhtml="http://www.w3.org/1999/xhtml">${urls.join("")}</urlset>`,
 	}
 }
 
@@ -88,8 +115,8 @@ const htmlFiles = (dir) =>
 	})
 
 /**
- * Rewrites every built page's internal links to the URL the page is served at, then fails the
- * build if the sitemap lost the home page: a filter that matches nothing must not ship quietly.
+ * Rewrites every built page's internal links to the URL the page is served at, then writes the
+ * sitemap from the same pages. Fails the build if it lacks the home page.
  */
 export const buildSeo = ({ site }) => ({
 	name: "maple:build-seo",
@@ -116,8 +143,13 @@ export const buildSeo = ({ site }) => ({
 				}
 				return canonicals.get(pathname)
 			}
+			const pages = []
 			for (const file of htmlFiles(dist)) {
 				const html = fs.readFileSync(file, "utf8")
+				if (path.basename(file) === "index.html") {
+					const pathname = path.relative(dist, path.dirname(file)).split(path.sep).join("/")
+					pages.push({ url: `${site}/${pathname && `${pathname}/`}`, facts: headFacts(html) })
+				}
 				// Only advertise Markdown files that were emitted in this build.
 				for (const [, href] of html.matchAll(
 					/<link\b[^>]*type="text\/markdown"[^>]*href="([^"]+)"/g,
@@ -132,15 +164,8 @@ export const buildSeo = ({ site }) => ({
 				const fixed = withTrailingSlashes(withCanonicalLinks(html, canonicalOf), isPage)
 				if (fixed !== html) fs.writeFileSync(file, fixed)
 			}
-			const sitemap = path.join(dist, "sitemap-0.xml")
-			if (
-				!fs.existsSync(sitemap) ||
-				!fs.readFileSync(sitemap, "utf8").includes(`<loc>${site}/</loc>`)
-			) {
-				throw new Error(
-					`build-seo: ${sitemap} does not list ${site}/, so the sitemap filter dropped the site`,
-				)
-			}
+			for (const [name, xml] of Object.entries(renderSitemaps(site, pages)))
+				fs.writeFileSync(path.join(dist, name), xml)
 		},
 	},
 })

@@ -1,7 +1,7 @@
-import { BrowserKeyValueStore } from "@effect/platform-browser"
 import { Effect, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { SessionTimeRange } from "../route/session-time-range"
+import { withSessionStorage } from "./session-storage"
 
 /** `sessionTimeRangeAtomFor(orgId)`: an `Atom.kvs` entry in sessionStorage, JSON per its schema. */
 const keyOf = (orgId: string) => `maple.time-range.session.${orgId}`
@@ -9,8 +9,6 @@ const keyOf = (orgId: string) => `maple.time-range.session.${orgId}`
 const codec = Schema.fromJsonString(SessionTimeRange)
 const decode = Schema.decodeUnknownOption(codec)
 const encode = Schema.encodeSync(codec)
-
-const withSessionStorage = Effect.provide(BrowserKeyValueStore.layerSessionStorage)
 
 /** The window remembered for the org in this tab; nothing (`{}`) when unset or unreadable. */
 export const readSessionTimeRange = (orgId: string): Effect.Effect<SessionTimeRange> =>

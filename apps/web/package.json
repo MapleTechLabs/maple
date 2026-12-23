@@ -11,7 +11,6 @@
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
-		"@effect/platform-browser": "4.2.1",
 		"@electric-sql/client": "1.5.28",
 		"@fontsource-variable/geist": "^5.3.1",
 		"@fontsource-variable/geist-mono": "^5.3.1",
@@ -58,7 +57,6 @@
 		"@types/three": "^0.187.0",
 		"mdast-util-directive": "^3.2.1",
 		"tailwindcss": "catalog:tailwind",
-		"tw-animate-css": "catalog:tailwind",
 		"typescript": "catalog:tooling",
 		"vite": "catalog:",
 		"vitest": "catalog:",

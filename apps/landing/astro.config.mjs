@@ -3,17 +3,16 @@ import fs from "node:fs"
 import path from "node:path"
 import { defineConfig } from "astro/config"
 import { Schema } from "effect"
-import { transformerNotationDiff, transformerNotationHighlight } from "@shikijs/transformers"
 import { satteri } from "@astrojs/markdown-satteri"
 import { tableWrapPlugin } from "./src/lib/rehype-table-wrap.mjs"
 import { installTabsPlugin } from "./src/lib/remark-install-tabs.mjs"
+import { diffNotation } from "./src/lib/code-notation.mjs"
 import { codeTheme } from "./src/lib/code-theme.mjs"
 import mdx from "@astrojs/mdx"
 import { effectIslands } from "./src/effect-island/integration.ts"
 import { messages } from "./src/i18n/integration.ts"
-import { buildSeo, sitemapEntry, sitemapIncludes } from "./src/lib/build-seo.mjs"
+import { buildSeo } from "./src/lib/build-seo.mjs"
 import { REDIRECTS } from "./src/lib/redirects.ts"
-import sitemap from "@astrojs/sitemap"
 import tailwindcss from "@tailwindcss/vite"
 import { siblingUrl } from "../../packages/infra/src/dev-urls.ts"
 
@@ -67,7 +66,6 @@ const telemetryEnv = {
 
 // https://astro.build/config
 const SITE = "https://maple.dev"
-const DIST = new URL("./dist/", import.meta.url).pathname
 
 export default defineConfig({
 	site: SITE,
@@ -100,35 +98,10 @@ export default defineConfig({
 			wrap: true,
 			// Shiki has no `env`, `caddyfile`, or `promql` grammar; alias them to silence fallbacks.
 			langAlias: { env: "dotenv", caddyfile: "nginx", promql: "plaintext" },
-			// Line classes only ("diff add" / "highlighted"); the colors live in
-			// global.css under .blog-content.
-			transformers: [
-				transformerNotationDiff({ matchAlgorithm: "v3" }),
-				transformerNotationHighlight({ matchAlgorithm: "v3" }),
-			],
+			transformers: [diffNotation()],
 		},
 	},
-	integrations: [
-		messages(),
-		mdx(),
-		effectIslands(),
-		sitemap({
-			i18n: {
-				defaultLocale: "en",
-				locales: {
-					en: "en",
-					ja: "ja",
-					ko: "ko",
-				},
-			},
-			// Only pages that are their own canonical: a locale URL that falls back to
-			// English, and every 404, points elsewhere or is not for the index.
-			filter: (page) => sitemapIncludes(DIST, SITE, page),
-			serialize: (item) => sitemapEntry(DIST, SITE, item),
-		}),
-		// After the sitemap: it also checks that the sitemap still lists the home page.
-		buildSeo({ site: SITE }),
-	],
+	integrations: [messages(), mdx(), effectIslands(), buildSeo({ site: SITE })],
 	vite: {
 		plugins: [tailwindcss()],
 		envDir: "../../",

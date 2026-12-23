@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 /* Design tokens are shared with apps/landing — do not re-declare token names
    here (enforced by `bun run check:tokens`). Must come after tailwindcss. */
 @import "@maple/ui/styles/tokens.css";
