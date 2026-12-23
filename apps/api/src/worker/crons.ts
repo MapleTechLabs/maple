@@ -5,8 +5,8 @@
  *   hourly    — scrape_target_checks retention (was inline on the
  *               scrape-results write path; a busy target writes ~75k
  *               rows/day, so the 10k cap binds within hours), PlanetScale
- *               event retention, source maps unused for 90 days, and
- *               storage billing (its first hours of each UTC day)
+ *               event retention, replaced dependency scans, source maps
+ *               unused for 90 days, and storage billing (its first hours of each UTC day)
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect, Layer } from "effect"
@@ -46,22 +46,35 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 					{ IntegrationRetention, runIntegrationRetention },
 					{ runSourceMapRetention },
 					{ runStorageMetering },
+					{ runDependencyScanRetention },
+					{ DependencyScanStore },
 				] = yield* Effect.all([
 					vcsSyncModule,
 					Effect.promise(() => import("@maple/backend-integrations/IntegrationRetention")),
 					Effect.promise(() => import("@maple/backend-errors/sourcemaps/SourceMapService")),
 					Effect.promise(() => import("@maple/backend-core/billing/storage-metering")),
+					Effect.promise(
+						() => import("@maple/backend-security/dependency-scan/dependency-scan-retention"),
+					),
+					Effect.promise(
+						() => import("@maple/backend-security/dependency-scan/DependencyScanStore"),
+					),
 				])
 				// The sweeps ride this one cron, sequentially: they share the tick's
 				// one Postgres socket, so running them concurrently would only queue. A failed
 				// sweep does not skip the next.
 				// The jobs talk to Postgres, and the source map sweep to its bucket from `ports`.
 				return yield* runEvent(
-					Effect.all([runIntegrationRetention, runSourceMapRetention, runStorageMetering], {
-						mode: "result",
-						discard: true,
-					}),
-					IntegrationRetention.layer.pipe(
+					Effect.all(
+						[
+							runIntegrationRetention,
+							runDependencyScanRetention,
+							runSourceMapRetention,
+							runStorageMetering,
+						],
+						{ mode: "result", discard: true },
+					),
+					Layer.merge(IntegrationRetention.layer, DependencyScanStore.layer).pipe(
 						Layer.provideMerge(DatabasePgLive),
 						Layer.provideMerge(vcsSyncTelemetry),
 						Layer.provideMerge(ports),

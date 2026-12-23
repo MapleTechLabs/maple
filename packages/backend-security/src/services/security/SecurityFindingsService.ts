@@ -358,6 +358,7 @@ class SecurityFindingSources extends Context.Service<SecurityFindingSources>()(
 								onNone: () => true,
 								onSome: (hit) => hit.productionKnown,
 							}),
+							unscannedServices: [],
 							capped: false,
 						} satisfies DependencyRead
 					}
@@ -373,13 +374,14 @@ class SecurityFindingSources extends Context.Service<SecurityFindingSources>()(
 					// An unknown repository has no findings; reading the org's would spend the cap on others.
 					const findings =
 						wanted !== undefined && repository === undefined
-							? { findings: [], production: { available: true } }
+							? { findings: [], production: { available: true }, unscannedServices: [] }
 							: yield* dependencyReader.listFindings(tenant, { repositoryId: repository?.id })
 					return {
 						_tag: "read",
 						repositories: repositories.repositories,
 						findings: findings.findings,
 						productionKnown: findings.production.available,
+						unscannedServices: findings.unscannedServices,
 						capped: findings.findings.length >= FINDINGS_LIMIT,
 					} satisfies DependencyRead
 				},

@@ -10,6 +10,7 @@ import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { monitorCostNotice } from "../../../kit/billing/uptime-allowance"
 import { monitorHref, uptimeTabHref } from "../../../kit/uptime/commands"
+import { PROBE_LOCATION } from "../../../kit/uptime/derive"
 import { formIssues, wireConfig, wirePayload } from "../../../kit/uptime/form-derive"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
@@ -178,7 +179,7 @@ export const uptimeFormImpl: Parameters<typeof UptimeFormDef.make>[0] = {
 			description:
 				form.kind === "heartbeat"
 					? "Maple records every ping and alerts when one is late or reports a failure."
-					: "Maple checks it from Ashburn, US and records every check as a trace.",
+					: `Maple checks it from ${PROBE_LOCATION} and records every check as a trace.`,
 		}
 		const mayManage = canManage(h.props, h.queries.grants)
 		// Members can read monitors but not create or change them; the API refuses them too.

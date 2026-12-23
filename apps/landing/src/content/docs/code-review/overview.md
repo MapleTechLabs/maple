@@ -88,6 +88,8 @@ Mention the reviewer in a comment on the pull request. It reacts with 👀 and r
 | `@maple fix`        | Commits the fix it proposes to the pull request's branch. Needs write access to the repository. It never pushes to a fork or to the default branch. |
 | `@maple <question>` | Answers in the thread. Replying on a finding's thread asks about that finding.                                                                      |
 
+Comments past 100 a UTC day across the organization get no reply until the next day.
+
 To dismiss a finding, resolve its thread or reply "won't fix". The reviewer does not raise a dismissed finding again on later pushes.
 
 ## Which pull requests are reviewed
@@ -96,7 +98,7 @@ A push starts a review unless one of these applies:
 
 - The pull request is a draft. Turn on **Draft pull requests** to review drafts too.
 - The author is a bot.
-- The author is not an owner, member or collaborator of the repository. The review runs once a maintainer approves the pull request's CI.
+- The repository is public and the author has no push access to it. The review runs once a maintainer approves the pull request's CI. Turn on **Review outside contributors** to review these too.
 - The repository reached its **Daily limit** for the UTC day.
 - The pull request reached its **Reviews per pull request** limit. Later pushes wait for `@maple review`.
 
@@ -113,6 +115,8 @@ A new push while a review runs supersedes it, and the newer head is reviewed.
 | **Lenses**                             | All                  | Findings are only filed under checked lenses.                                                                                                                               |
 | **Inline comments**                    | Warning and critical | The lowest severity posted inline: every issue, warning and critical, or critical only. The summary comment lists every finding either way.                                 |
 | **Draft pull requests**                | Skip drafts          | Whether drafts are reviewed.                                                                                                                                                |
+| **Review outside contributors**        | Off                  | On public repositories, reviews pull requests from people without push access, forks included. One automatic review per pull request, and three per author per UTC day.     |
+| **Maple tools**                        | On                   | Lets the reviewer and its replies query your traces, logs, metrics and errors. Off, a review reads only the diff and the code. Always off on public repositories.           |
 | **Daily limit per repository**         | No limit             | Reviews a repository may start per UTC day, 1 to 500.                                                                                                                       |
 | **Reviews per pull request**           | No limit             | Reviews one pull request may get from pushes, 1 to 50.                                                                                                                      |
 | **Learn from feedback**                | Whole organization   | Skips findings like ones your team downvoted or dismissed, learned across the organization, this repository only, or off. Security and critical findings are always posted. |

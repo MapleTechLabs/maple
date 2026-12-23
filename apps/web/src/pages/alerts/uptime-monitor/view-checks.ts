@@ -16,12 +16,18 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { formatAlertTime } from "@maple/web-data/alerts/form-utils"
+import { formatAlertTimeNear } from "@maple/web-data/alerts/form-utils"
 import { UPTIME_FAILED_CHECK_LIST_LIMIT } from "@maple/web-data/warehouse/uptime"
 import { Array as Arr, Option, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { traceHref, UPTIME_SERVICE, uptimeTracesHref } from "../../../kit/uptime/commands"
-import { certificateSummary, formatEvery, formatMs, type UptimeMonitor } from "../../../kit/uptime/derive"
+import {
+	certificateSummary,
+	formatEvery,
+	formatMs,
+	PROBE_LOCATION,
+	type UptimeMonitor,
+} from "../../../kit/uptime/derive"
 import { UptimePanelBody } from "../../../kit/UptimeParts"
 import { UptimeMonitorMessage as Msg } from "./messages"
 import type { CheckStats } from "./stats"
@@ -94,7 +100,7 @@ const checksBody = (v: UptimeView): ChecksBody => {
 		const rows = checkRows(v.monitor)
 		return rows.length === 0
 			? { message: "No checks yet" }
-			: { rows, timeOf: (iso) => formatAlertTime(iso, v.timeZone), note: null }
+			: { rows, timeOf: (iso) => formatAlertTimeNear(iso, v.timeZone, v.nowMs), note: null }
 	}
 	if (v.stats._tag === "Failed") return { message: "The failed checks couldn't load." }
 	if (v.stats._tag === "Loading") return { message: "Loading failed checks…" }
@@ -145,16 +151,19 @@ const RowView = (h: H, row: CheckRow, index: number, timeOf: (iso: string) => st
 
 export const ChecksPanel = (h: H, v: UptimeView) => {
 	const body = checksBody(v)
-	const tracesLink = TextLink(h, {
-		href: uptimeTracesHref(),
-		tone: "primary",
-		weight: "normal",
-		size: "xs",
-	})
-		.attrs({
-			title: `Each check is a span in the ${UPTIME_SERVICE} service, namespace ${MAPLE_SERVICES_NAMESPACE}.`,
+	// Heartbeats record no check spans.
+	const tracesLink =
+		v.monitor.kind !== "heartbeat" &&
+		TextLink(h, {
+			href: uptimeTracesHref(v.monitor.id, v.model.window),
+			tone: "primary",
+			weight: "normal",
+			size: "xs",
 		})
-		.children("View all checks in Traces")
+			.attrs({
+				title: `Each check is a span in the ${UPTIME_SERVICE} service, namespace ${MAPLE_SERVICES_NAMESPACE}.`,
+			})
+			.children("View all checks in Traces")
 	return Panel(h, { className: "@container/checks" })
 		.attr("aria-label", "Checks")
 		.children(
@@ -234,7 +243,7 @@ export const LastCheckPanel = (h: H, v: UptimeView) => {
 				certificate.text,
 				certificate.tone === null ? undefined : TONE_TEXT[certificate.tone],
 			),
-		Fact(h, "Probe", config.type === "heartbeat" ? "Your job" : "Ashburn, US"),
+		Fact(h, "Probe", config.type === "heartbeat" ? "Your job" : PROBE_LOCATION),
 		config.type === "heartbeat"
 			? Fact(h, "Expected", heartbeatExpectation(config))
 			: Fact(

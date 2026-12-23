@@ -16,7 +16,7 @@ import { String as Str, Array as Arr, Option } from "effect"
 import { BILLING_HREF } from "../../../kit/billing/ai-card-gate"
 import type { MonitorCostNotice } from "../../../kit/billing/uptime-allowance"
 import { LIMIT_REACHED_CODE } from "../../../kit/uptime/commands"
-import { formatMs } from "../../../kit/uptime/derive"
+import { formatMs, PROBE_LOCATION } from "../../../kit/uptime/derive"
 import { ASSERTION_OPS, type AssertionDraft, type Form, type MonitorKind } from "../../../kit/uptime/form"
 import { FormSection } from "../../../kit/FormSection"
 import { UptimePanelBody } from "../../../kit/UptimeParts"
@@ -182,7 +182,7 @@ export const TestPanel = (
 							.children(options.failure.message)
 					: options.result === null
 						? Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-								"Run the check once from Ashburn, US before you save it.",
+								`Run the check once from ${PROBE_LOCATION} before you save it.`,
 							)
 						: TestResultBody(h, options.form, options.result),
 			),
@@ -220,5 +220,5 @@ export const AfterSaveNote = (h: H, kind: MonitorKind) =>
 		.children(
 			kind === "heartbeat"
 				? "The ping URL appears after you create the monitor."
-				: "The first check runs from Ashburn, US right after you create the monitor.",
+				: `The first check runs from ${PROBE_LOCATION} right after you create the monitor.`,
 		)

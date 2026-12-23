@@ -26,7 +26,7 @@ export const RULES_COPY = {
 	external: {
 		label: "Review outside contributors",
 		description:
-			"Reviews pull requests from people without push access, forks included, on public repositories. The agent reads your telemetry and its review is public. One automatic review per pull request, three per author a day.",
+			"Reviews pull requests from people without push access, forks included, on public repositories. The review is public and uses no Maple tools. One automatic review per pull request, three per author a day.",
 	},
 	mapleTools: {
 		label: "Maple tools",
