@@ -307,7 +307,10 @@ export const readLogTail = Effect.fn("AwsApi.readLogTail", { kind: "client" })(f
 					Effect.map((read) => (read.events ?? []).length > 0 || read.nextBackwardToken !== token),
 					Effect.timeout(LOG_LOOKAHEAD_TIMEOUT),
 					Effect.tapError((error) =>
-						Effect.annotateCurrentSpan("maple.aws.log_lookahead_error", error._tag),
+						Effect.annotateCurrentSpan(
+							"maple.aws.log_lookahead_error",
+							Schema.is(AwsApiError)(error) ? (error.code ?? error.kind) : error._tag,
+						),
 					),
 					Effect.orElseSucceed(() => true),
 				),
