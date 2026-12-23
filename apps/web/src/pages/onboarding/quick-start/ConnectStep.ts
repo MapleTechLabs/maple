@@ -6,7 +6,6 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"
-import { CopyButton } from "@maple/views/kit/CopyButton"
 import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -34,7 +33,7 @@ import type { QuickStartState } from "../model/quick-start-state"
 import { AGENT_COPY, ConnectInstructions, FrameworkPicker } from "../../../kit/GuidedSetup"
 import { QuickStartMessage } from "./messages"
 import type { ConnectData, ConnectKeys as ConnectKeysSchema, SetupEmail } from "./model"
-import { NoteRow, SetupEmailButton, SetupEmailText } from "./SetupEmail"
+import { NoteRow, SetupEmailButton, SetupEmailText, SetupLinkButton } from "./SetupEmail"
 import { STEP_BODY_CLASS, StepFooter } from "./Shell"
 import {
 	GOOD_TEXT_CLASS,
@@ -119,31 +118,21 @@ const TEST_TRACE_NOTE = {
 /** Below `sm` only: wiring an app up takes the machine its code is on, so the setup goes there. */
 const ComputerNote = (h: H, setupLink: string, setupEmail: SetupEmail | null) =>
 	// Wrapped, so the column's side padding lands outside the row's border, not inside it.
-	h.div.class("sm:hidden").children(
-		NoteRow(h).children(
-			SetupEmailText(
-				h,
-				setupEmail ?? { _tag: "Idle" },
-				setupEmail === null
-					? "Adding Maple to your app takes the computer your code is on. Open this link there."
-					: "Adding Maple to your app takes the computer your code is on. Send the setup there.",
+	h.div
+		.class("sm:hidden")
+		.children(
+			NoteRow(h).children(
+				SetupEmailText(
+					h,
+					setupEmail ?? { _tag: "Idle" },
+					setupEmail === null
+						? "Adding Maple to your app takes the computer your code is on. Open this link there."
+						: "Adding Maple to your app takes the computer your code is on. Send the setup there.",
+				),
+				setupEmail !== null && SetupEmailButton(h, setupEmail, "connect_step"),
+				SetupLinkButton(h, setupLink),
 			),
-			setupEmail !== null && SetupEmailButton(h, setupEmail, "connect_step"),
-			CopyButton(h, {
-				key: "setup-link",
-				props: {
-					value: setupLink,
-					label: "link to this setup",
-					idleLabel: "Copy link",
-					idleIcon: "LinkIcon",
-					variant: "ghost",
-					size: "sm",
-				},
-				onEmit: (event) =>
-					event._tag === "Copied" ? QuickStartMessage.CopiedSetupLink() : undefined,
-			}),
-		),
-	)
+		)
 
 /** "Send test trace": proves the key and endpoint before any app is wired up. */
 const TestTraceRow = (h: H, connect: ConnectData, keys: ConnectKeys) => {

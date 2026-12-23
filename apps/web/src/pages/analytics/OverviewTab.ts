@@ -8,12 +8,14 @@ import {
 	metricDelta,
 } from "@maple/views/lib/analytics-metrics"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
-import { Number as Num, Option, Array as Arr } from "effect"
+import { FUNNEL_POPULATION_FILTER_FIELDS } from "@maple/query-model"
+import { Number as Num, Option, Array as Arr, Struct } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../route"
-import { isSameFailure } from "@maple/views/data/load-failure"
+import { isSameFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { docsUrl } from "../../kit/docs"
+import { ChartCard } from "../../kit/ChartCard"
 import { METRIC_TILE, MetricGrid, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
 import { AnalyticsMessage as Message } from "./messages"
 import type { Summary } from "./rows"
@@ -72,15 +74,30 @@ const botNotice = (h: H, mix: Summary, traffic: string | undefined) => {
 	)
 }
 
+/** The read a metric's series comes from; a page views metric's headline is summed from it too. */
+const seriesOf = (
+	model: Model,
+	metric: AnalyticsMetricDescriptor,
+): AsyncData.AsyncData<ReadonlyArray<unknown>, LoadFailure> =>
+	metric.isFromPageviews === true ? model.pageviews.data : model.timeseries.data
+
+const isOut = (data: AsyncData.AsyncData<unknown, unknown>) =>
+	!AsyncData.hasData(data) && !AsyncData.isFailure(data)
+
 const metricStrip = (
 	h: H,
+	model: Model,
 	source: AnalyticsMetricSource,
 	previous: AnalyticsMetricSource | undefined,
 	selected: string,
 ) =>
 	MetricGrid(h, {}).children(
 		Arr.map(ANALYTICS_METRICS, (metric) => {
-			const isAvailable = isMetricAvailable(metric, source)
+			// The strip draws once the summary is in, so only the other read can still be out.
+			const headline = metric.isFromPageviews === true ? model.pageviews.data : null
+			if (headline !== null && isOut(headline)) return StatRailItemSkeleton(h, METRIC_TILE.className)
+			const isFailed = headline !== null && AsyncData.isFailure(headline)
+			const isAvailable = !isFailed && isMetricAvailable(metric, source)
 			const value = metric.value(source)
 			const change = isAvailable ? metricDelta(metric, source, previous) : null
 			return StatRailItem(h, {
@@ -97,9 +114,10 @@ const metricStrip = (
 									onSome: (invertDelta) => ({ invert: invertDelta }),
 								}),
 							}),
-				subline: isAvailable ? metric.subline(source) : "No visitor ids",
+				subline: isFailed ? "Couldn't load" : isAvailable ? metric.subline(source) : "No visitor ids",
 				isSelected: metric.key === selected,
-				isDisabled: !isAvailable,
+				// A failed metric can still be picked: its chart holds the Try again.
+				isDisabled: !isAvailable && !isFailed,
 				onSelect: Message.PickedMetric({ metric: metric.key }),
 				...METRIC_TILE,
 			})
@@ -111,6 +129,51 @@ const pairedCompanion = (metric: AnalyticsMetricDescriptor, source: AnalyticsMet
 	if (metric.companion === undefined) return undefined
 	const companion = findMetric(metric.companion)
 	return isMetricAvailable(companion, source) ? companion : undefined
+}
+
+/** The selected metric's chart, once its series and its companion's have answered. */
+const trendChart = (
+	h: H,
+	model: Model,
+	metric: AnalyticsMetricDescriptor,
+	source: AnalyticsMetricSource,
+	view: Readonly<{ timeZone: string; isNarrow: boolean }>,
+) => {
+	const companion = pairedCompanion(metric, source)
+	const isCompanionOut = companion !== undefined && isOut(seriesOf(model, companion))
+	const loading = () => ChartLoading(h, { variant: "area", height: 224 })
+	return AsyncData.matchData(seriesOf(model, metric), {
+		onEmpty: loading,
+		onFailure: (failure) =>
+			ChartCard(h, { title: metric.label }, [
+				ErrorState(h, {
+					failure,
+					variant: "row",
+					title: "Couldn't load the trend",
+					onRetry: Message.ClickedRetryTrend(),
+				}),
+			]),
+		onData: () =>
+			isCompanionOut
+				? loading()
+				: model.themeColors === null
+					? null
+					: TrafficChart(
+							h,
+							model.chart,
+							{
+								metricKey: metric.key,
+								companionKey:
+									companion !== undefined && AsyncData.hasData(seriesOf(model, companion))
+										? companion.key
+										: undefined,
+								source,
+								theme: model.themeColors,
+								...view,
+							},
+							(message) => Message.GotChartMessage({ message }),
+						),
+	})
 }
 
 const summarySection = (
@@ -163,24 +226,8 @@ const summarySection = (
 			const notice = mix === undefined ? null : botNotice(h, mix, filtersOf(model.search).traffic)
 			return [
 				...(notice === null ? [] : [notice]),
-				metricStrip(h, source, previous, metric.key),
-				...(model.themeColors === null
-					? []
-					: [
-							TrafficChart(
-								h,
-								model.chart,
-								{
-									metricKey: metric.key,
-									companionKey: pairedCompanion(metric, source)?.key,
-									source,
-									theme: model.themeColors,
-									timeZone,
-									isNarrow,
-								},
-								(message) => Message.GotChartMessage({ message }),
-							),
-						]),
+				metricStrip(h, model, source, previous, metric.key),
+				...Arr.fromNullishOr(trendChart(h, model, metric, source, { timeZone, isNarrow })),
 			]
 		},
 	})
@@ -262,6 +309,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 					startTime: model.search.startTime,
 					endTime: model.search.endTime,
 					timePreset: model.search.timePreset,
+					...Struct.pick(filtersOf(model.search), FUNNEL_POPULATION_FILTER_FIELDS),
 				},
 			}),
 		),

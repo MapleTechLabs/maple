@@ -177,7 +177,7 @@ export const ReplaysListView = (
 			),
 			actions: HStack(h, { gap: "2", wrap: true }).children(
 				HStack(h, { gap: "2", wrap: true }).children(
-					HeaderStats(h, queries),
+					HeaderStats(h, search, queries),
 					AnalyticsLink(h, search),
 				),
 				TimeControls(h, {

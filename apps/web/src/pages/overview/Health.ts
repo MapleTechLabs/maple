@@ -118,6 +118,7 @@ export const HealthList = <M>(
 		.attrs({
 			class: cn("space-y-3", refreshingClass(AsyncData.isRefreshing(data))),
 			"aria-busy": AsyncData.isRefreshing(data) ? "true" : undefined,
+			"data-refreshing": AsyncData.isRefreshing(data) ? "" : undefined,
 		})
 		.children(
 			AsyncData.matchData(data, {

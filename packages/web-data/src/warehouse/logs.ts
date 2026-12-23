@@ -46,13 +46,40 @@ const DEFAULT_LIMIT = 100
  */
 export type Log = LogRow
 
+const LogsPageCursor = Schema.fromJsonString(
+	Schema.Struct({
+		cursor: ListLogsInputSchema.fields.cursor,
+		cursorIdentity: ListLogsInputSchema.fields.cursorIdentity,
+	}),
+)
+
+/** What the page after `meta.cursor` adds to the same request. */
+export const decodeLogsCursor = Schema.decodeEffect(LogsPageCursor)
+
 export interface LogsResponse {
 	data: Log[]
 	meta: {
 		limit: number
+		/** Opaque: `decodeLogsCursor` reads it. `null` when this page came back short. */
 		cursor: string | null
 	}
 }
+
+/** The exact timestamp rides along for an API from before `cursorIdentity`. */
+const cursorAfter = (log: Log) =>
+	Schema.encodeSync(LogsPageCursor)({
+		cursor: log.exactTimestamp,
+		cursorIdentity:
+			log.recordIdentity === undefined
+				? undefined
+				: {
+						timestamp: log.exactTimestamp,
+						serviceName: log.serviceName,
+						traceId: log.traceId ?? "",
+						spanId: log.spanId ?? "",
+						recordIdentity: log.recordIdentity,
+					},
+	})
 
 export function listLogs({ data }: { data: ListLogsInput }) {
 	return listLogsEffect({ data })
@@ -76,9 +103,8 @@ const listLogsEffect = Effect.fn("QueryEngine.listLogs")(function* ({ data }: { 
 	)
 
 	const logs = coerceLogRows(logsResult.data)
-	// The exact stored literal: a millisecond cursor would skip rows sharing the boundary millisecond.
-	const lastLog = logs.at(-1)
-	const cursor = logs.length === limit && lastLog !== undefined ? lastLog.exactTimestamp : null
+	const lastLog = logs.length === limit ? logs.at(-1) : undefined
+	const cursor = lastLog === undefined ? null : cursorAfter(lastLog)
 
 	return {
 		data: logs,
@@ -98,6 +124,7 @@ const GetLogInputSchema = Schema.Struct({
 	serviceName: ServiceName,
 	traceId: Schema.optional(TraceId),
 	spanId: Schema.optional(Schema.String),
+	recordIdentity: Schema.optional(Schema.String),
 })
 
 export type GetLogInput = (typeof GetLogInputSchema)["Encoded"]

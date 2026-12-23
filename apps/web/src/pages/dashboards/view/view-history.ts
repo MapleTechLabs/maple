@@ -143,7 +143,14 @@ export type VersionsState =
 	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
 	| Readonly<{ _tag: "Ready"; versions: ReadonlyArray<VersionRow>; hasMore: boolean }>
 
-export const HistoryPanel = (h: H, versions: VersionsState, previewedId: string | null, clock: Clock) =>
+export const HistoryPanel = (
+	h: H,
+	versions: VersionsState,
+	previewedId: string | null,
+	clock: Clock,
+	/** A sheet brings its own close button. */
+	isSheet: boolean,
+) =>
 	VStack(h, { className: "h-full" }).children(
 		HStack(h, { gap: "2", align: "center", className: stripClass("header") }).children(
 			Icon(h, "HistoryIcon", { className: "size-4" }),
@@ -152,18 +159,19 @@ export const HistoryPanel = (h: H, versions: VersionsState, previewedId: string 
 				count:
 					versions._tag === "Ready"
 						? `${versions.versions.length}${versions.hasMore ? "+" : ""}`
-						: "0",
+						: undefined,
 			}),
-			IconButton(
-				h,
-				{
-					label: "Close history panel",
-					size: "icon-xs",
-					variant: "ghost-muted",
-					className: "ml-auto",
-				},
-				[Icon(h, "XmarkIcon")],
-			).on("click", ViewMessage.ClickedCloseHistory()),
+			!isSheet &&
+				IconButton(
+					h,
+					{
+						label: "Close history panel",
+						size: "icon-xs",
+						variant: "ghost-muted",
+						className: "ml-auto",
+					},
+					[Icon(h, "XmarkIcon")],
+				).on("click", ViewMessage.ClickedCloseHistory()),
 		),
 		ScrollRegion(h).children(
 			versions._tag === "Loading"

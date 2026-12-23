@@ -19,6 +19,7 @@ import {
 	resolveChdbConfigFile,
 } from "./checkpoints"
 import { isMigrationIncomplete, readMigrationJournalStructureEffect } from "./local-store-migration-journal"
+import { commandScope, mapleCommand } from "./maple-command"
 import { NO_REMOTE_AUTH } from "./remote-auth"
 import { CURRENT_LOCAL_SCHEMA } from "./schema-identity"
 import { storeBlocker, type StoreBlocker } from "./store-gate"
@@ -146,7 +147,7 @@ const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy)
 								`Start with onDirtyStore: "wipe" to discard its live data and start fresh`
 							}${
 								availability.available
-									? `, or run \`maple restore --data-dir ${dataDir}\` to recover its last checkpoint.`
+									? `, or run \`${mapleCommand("restore --yes", commandScope({ dataDir }))}\` to recover its last checkpoint.`
 									: "."
 							}`,
 						})
@@ -154,7 +155,7 @@ const refuseUnsafeStore = (dataDir: string, onDirtyStore: LocalDirtyStorePolicy)
 					case "schema-stale":
 						return yield* new LocalStoreSchemaStaleError({
 							dataDir,
-							message: `the local store at ${dataDir} has a different schema identity; migrate or reset it with maple`,
+							message: `the local store at ${dataDir} has a different schema identity. Run \`${mapleCommand("schema migrate --yes", commandScope({ dataDir }))}\` to migrate it, or \`${mapleCommand("start --reset", commandScope({ dataDir }))}\` to start over (this discards its live telemetry).`,
 						})
 				}
 			})

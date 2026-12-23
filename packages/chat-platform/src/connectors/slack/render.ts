@@ -14,9 +14,10 @@
  */
 import { chatActionControlId, chatAlertAckControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
+import { cutMarkdown } from "../../render/split"
 import { truncate as clamp } from "@maple/strings"
 import { escapeMrkdwn, toMrkdwn } from "./mrkdwn"
-import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Result, String as Str } from "effect"
 
 export interface SlackText {
 	readonly type: "mrkdwn"
@@ -153,6 +154,12 @@ const section = (text: string): SlackSection => ({
 	type: "section",
 	text: { type: "mrkdwn", text: clamp(text, MAX_SECTION_CHARS) },
 })
+
+/** Escapes and bullets make mrkdwn longer than the markdown it was cut from: past one section it takes another. */
+const sections = (markdown: string): Array<SlackSection> =>
+	Arr.filterMap(cutMarkdown(toMrkdwn(markdown), MAX_SECTION_CHARS), (text) =>
+		Str.trim(text) === "" ? Result.failVoid : Result.succeed(section(text)),
+	)
 
 const context = (text: string): SlackContext => ({
 	type: "context",
@@ -329,14 +336,12 @@ export const renderSlackMessage = (blocks: ReadonlyArray<ChatBlock>): SlackMessa
 	for (const block of blocks) {
 		switch (block.kind) {
 			case "prose": {
-				const text = toMrkdwn(block.markdown)
-				if (Str.trim(text) !== "") rendered.push(section(text))
+				rendered.push(...sections(block.markdown))
 				fallback.push(block.markdown)
 				break
 			}
 			case "page": {
-				const text = toMrkdwn(block.fallback)
-				if (Str.trim(text) !== "") rendered.push(section(text))
+				rendered.push(...sections(block.fallback))
 				fallback.push(block.fallback)
 				break
 			}

@@ -259,7 +259,8 @@ export const ViewDef = Html.component({
 		versions: {
 			query: ReadDashboardVersions,
 			args: ({ props, model }: Args) =>
-				model.isHistoryOpen
+				// A preview finds its version in this list, with the panel closed too.
+				model.isHistoryOpen || model.previewedVersionId !== null
 					? { dashboardId: props.dashboardId, generation: model.versionsGeneration }
 					: undefined,
 		},

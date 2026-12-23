@@ -694,7 +694,7 @@ export const makeReviewAdmission = (options: {
 					config,
 				})
 			}
-			if (job.authorLogin !== null && BOT_AUTHOR.test(job.authorLogin)) {
+			if (job.authorLogin !== null && BOT_AUTHOR.test(job.authorLogin) && !requested) {
 				yield* annotate("skipped", { "maple.pr_review.skip_reason": "bot_author" })
 				return skip("bot_author")
 			}

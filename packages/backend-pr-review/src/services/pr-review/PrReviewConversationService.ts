@@ -19,11 +19,13 @@ import {
 	type PrReviewReplyCommand,
 	PrReviewReplyId,
 	type PrReviewReplyStatus,
+	type PrReviewSkipReason,
 	type PullRequestCiApprovedJob,
 	type PullRequestCommentJob,
 	type PullRequestEventJob,
 	type PullRequestHead,
 	parseReplyCommand,
+	VcsProviderError,
 } from "@maple/domain/http"
 import { wrapChatContext } from "@maple/domain/chat-preamble"
 import { encodeChatTurnTenant, prReplySessionId, pullRequestTurnOrigin } from "@maple/domain/chat-session"
@@ -82,12 +84,32 @@ export const PR_REPLY_DAILY_CEILING = 100
 const ACTIVE: ReadonlyArray<PrReviewReplyStatus> = ["queued", "running"]
 /** What a reply records when its turn ended mid-post: some of the answer may be on the pull request. */
 const POSTING_INTERRUPTED = "interrupted while posting the answer"
+const COULD_NOT_FINISH = "I couldn't finish answering this. Mention me again to retry."
+const REVIEW_FAILED = "something went wrong on my side. Ask again to retry"
+/** Why a review asked for by name did not start, as it reads after a colon. */
+const REVIEW_REFUSED = {
+	disabled: "reviews are off for this repository",
+	draft: "the pull request is a draft",
+	bot_author: "its author is a bot",
+	action: "the pull request is not open",
+	no_head_sha: "GitHub did not say which commit is its head",
+	quota: "this repository reached its daily review limit",
+	duplicate: "this commit is already reviewed",
+	superseded: "a newer push is being reviewed",
+	agent_unavailable: REVIEW_FAILED,
+	automatic_limit: "this pull request reached its review limit",
+	external_author: "its author is outside the organization",
+} satisfies Record<PrReviewSkipReason, string>
 const KICKOFF_TEXT_CHARS = 4_000
 const MAX_EDITS = 40
 const MAX_EDIT_CHARS = 100_000
 const DAY_MS = 86_400_000
 
 const newReplyId = (): PrReviewReplyId => Schema.decodeSync(PrReviewReplyId)(randomUUID())
+
+/** GitHub answers 403 to an App without the permission, and to one a branch rule refuses. */
+const isForbidden = (error: { readonly _tag: string }): boolean =>
+	Schema.is(VcsProviderError)(error) && error.status === 403
 
 const lowerOrUndefined = (value: string | null | undefined): string | undefined =>
 	value === null || value === undefined ? undefined : Str.toLowerCase(value)
@@ -506,7 +528,7 @@ export class PrReviewConversationService extends Context.Service<
 			const head = yield* provider
 				.fetchPullRequestHead(installation, ref, job.number)
 				.pipe(Effect.option)
-			if (Option.isNone(head)) return yield* fail("could not read the pull request")
+			if (Option.isNone(head)) return yield* fail("could not read the pull request", COULD_NOT_FINISH)
 			yield* updateReply(orgId, replyId, undefined, { headSha: head.value.headSha })
 
 			if (command === "review") {
@@ -515,7 +537,7 @@ export class PrReviewConversationService extends Context.Service<
 				if (outcome.outcome !== "started")
 					return yield* fail(
 						`review ${outcome.skipReason ?? outcome.outcome}`,
-						`I could not start a review of \`${Str.slice(0, 7)(pr.headSha)}\` (${outcome.skipReason ?? outcome.outcome}).`,
+						`I could not start a review of \`${Str.slice(0, 7)(pr.headSha)}\`: ${outcome.skipReason === undefined ? REVIEW_FAILED : REVIEW_REFUSED[outcome.skipReason]}.`,
 					)
 				yield* updateReply(orgId, replyId, ACTIVE, {
 					status: "completed",
@@ -583,7 +605,7 @@ export class PrReviewConversationService extends Context.Service<
 
 			const sessionId = prReplySessionId(orgId, replyId)
 			const stub = chatSessions?.session(sessionId)
-			if (stub === undefined) return yield* fail("agent_unavailable")
+			if (stub === undefined) return yield* fail("agent_unavailable", COULD_NOT_FINISH)
 			// A reply runs under the review's ruleset, so the repository's Maple tools switch holds here too.
 			const config = yield* repositories
 				.getEffectivePrReviewConfig(orgId, repo.id)
@@ -637,7 +659,8 @@ export class PrReviewConversationService extends Context.Service<
 					}),
 				}),
 			)
-			if (Exit.isFailure(claimed) || claimed.value === undefined) return yield* fail("start_failed")
+			if (Exit.isFailure(claimed) || claimed.value === undefined)
+				return yield* fail("start_failed", COULD_NOT_FINISH)
 			yield* updateReply(orgId, replyId, ["queued"], { status: "running", updatedAt: nowMs })
 			yield* annotate("started")
 			return { replyId, outcome: "started" as const }
@@ -882,7 +905,7 @@ export class PrReviewConversationService extends Context.Service<
 				.pipe(Effect.result)
 			if (Result.isFailure(commit))
 				return {
-					note: `I could not push the fix: ${Str.slice(0, 200)(commit.failure.message)}. The App needs \`contents: write\` on this repository.`,
+					note: `I could not push the fix: ${Str.slice(0, 200)(commit.failure.message)}.${isForbidden(commit.failure) ? " The App may need `contents: write` on this repository." : ""}`,
 					commitSha: null,
 				}
 			const sha7 = Str.slice(0, 7)(commit.success.sha)
@@ -1129,11 +1152,7 @@ export class PrReviewConversationService extends Context.Service<
 				})
 				return
 			}
-			const url = yield* post(
-				orgId,
-				row,
-				notice ?? "I couldn't finish answering this. Mention me again to retry.",
-			)
+			const url = yield* post(orgId, row, notice ?? COULD_NOT_FINISH)
 			if (Option.isSome(url)) yield* updateReply(orgId, replyId, undefined, { replyUrl: url.value })
 		})
 

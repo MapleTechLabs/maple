@@ -378,6 +378,8 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 				}),
 			),
 		ClickedRetrySummary: ($) => $.run(RefetchAnalytics.make({ slots: ["summary"] })),
+		ClickedRetryTrend: ($) =>
+			$.run(RefetchAnalytics.make({ slots: failedOf($.queries, ["timeseries", "pageviews"]) })),
 		ClickedRetryPages: ($) => $.run(RefetchAnalytics.make({ slots: ["pages"] })),
 		ClickedRetryBreakdowns: ($) => $.run(RefetchAnalytics.make({ slots: ["breakdowns"] })),
 		ClickedRetrySummaryAndBreakdowns: ($) =>

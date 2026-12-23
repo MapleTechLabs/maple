@@ -90,6 +90,14 @@ export const HttpSessionReplaysInternalLive = HttpApiBuilder.group(
 									onNone: () => undefined,
 									onSome: (tags) => ({ tags }),
 								}),
+								...Option.match(Option.fromUndefinedOr(payload.durationMinMs), {
+									onNone: () => undefined,
+									onSome: (durationMinMs) => ({ durationMinMs }),
+								}),
+								...Option.match(Option.fromUndefinedOr(payload.durationMaxMs), {
+									onNone: () => undefined,
+									onSome: (durationMaxMs) => ({ durationMaxMs }),
+								}),
 							},
 							{ startTime: payload.startTime, endTime: payload.endTime },
 						)

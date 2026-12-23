@@ -32,7 +32,7 @@ import { METRIC_TILE, MetricGrid, StatRailItem, StatRailItemSkeleton } from "../
 import { AnalyticsMessage as Message } from "./messages"
 import { SearchTable } from "./rows"
 import type { Model } from "./Parts"
-import { filtersOf, searchSiteOf } from "./reads"
+import { filtersOf, SEARCH_LIST_LIMIT, searchSiteOf } from "./reads"
 import { SEARCH_METRICS, searchMetricOf, type SearchMetrics } from "./search-metrics"
 import { panelOf, SEARCH_DATA_SLOTS, searchSortOf } from "./Parts"
 import { columnLabel, panelFilterInput, shareBarStyle } from "./Breakdown"
@@ -645,7 +645,7 @@ const tableCard = <Row extends SearchMetrics>(
 		),
 		expand: {
 			id: panelId,
-			count: `${formatNumber(rows.length)} ${pluralize(rows.length, spec.noun, spec.nounPlural)}`,
+			count: `${rows.length >= SEARCH_LIST_LIMIT ? "Top " : ""}${formatNumber(rows.length)} ${pluralize(rows.length, spec.noun, spec.nounPlural)}`,
 			table: searchTable(h, model, spec, rows, {
 				surface: "card",
 				isStale: AsyncData.isRefreshing(slot.data),

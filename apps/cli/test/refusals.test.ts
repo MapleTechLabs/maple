@@ -1,9 +1,11 @@
 // The real binary refusing a store command: what it says, and that a script sees it failed.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { LEGACY_LOCAL_SCHEMA } from "@maple/local-server/schema-identity"
+import { storeMarkerPath, storeOpenMarkerPath } from "@maple/local-server/store-version"
 
 let home = ""
 
@@ -43,6 +45,41 @@ describe("store commands that refuse", () => {
 		const { stderr, exitCode } = await maple("schema", "abandon", "--data-dir", join(home, "data"))
 		expect(exitCode).toBe(1)
 		expect(stderr).toContain("Target not abandoned.")
+	})
+
+	test("schema migrate with no store yet says start creates one, for that directory", async () => {
+		const { stderr, exitCode } = await maple(
+			"schema",
+			"migrate",
+			"--yes",
+			"--data-dir",
+			join(home, "empty"),
+		)
+		expect(exitCode).toBe(1)
+		expect(stderr).toContain("nothing to migrate")
+		expect(stderr).toContain("maple start --data-dir ~/empty")
+		expect(stderr).not.toContain("fail closed")
+	})
+
+	test("an unclean store's recovery commands name that store, not the default one", async () => {
+		const dataDir = join(home, "dirty")
+		mkdirSync(join(dataDir, "store"), { recursive: true })
+		writeFileSync(join(dataDir, "store", "part.bin"), "live")
+		writeFileSync(
+			storeMarkerPath(dataDir),
+			JSON.stringify({
+				chdb: LEGACY_LOCAL_SCHEMA.chdb,
+				maple: "test",
+				createdAt: "2026-01-01T00:00:00.000Z",
+				schema: LEGACY_LOCAL_SCHEMA.fingerprint,
+			}),
+		)
+		writeFileSync(storeOpenMarkerPath(dataDir), "999\n")
+
+		const { stderr, exitCode } = await maple("schema", "migrate", "--yes", "--data-dir", dataDir)
+		expect(exitCode).toBe(1)
+		expect(stderr).toContain("maple restore --yes --data-dir ~/dirty")
+		expect(stderr).toContain("maple start --reset --data-dir ~/dirty")
 	})
 
 	test("archive list refuses a signal it does not know", async () => {

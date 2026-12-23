@@ -29,6 +29,9 @@ export class ReplaysFacetsRequest extends Schema.Class<ReplaysFacetsRequest>("Re
 	pagePath: Schema.optional(Schema.String),
 	/** Required tags; the tag facet itself ignores them so every tag keeps its count. */
 	tags: Schema.optional(Schema.Array(SessionTag)),
+	/** Session length bounds; the length distribution itself ignores them. */
+	durationMinMs: Schema.optional(Schema.Number),
+	durationMaxMs: Schema.optional(Schema.Number),
 }) {}
 
 export const ReplayFacetItem = Schema.Struct({

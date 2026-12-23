@@ -1,6 +1,7 @@
 /** "Email me the setup": the agent prompt and this page's link, for the computer the code is on. */
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
+import { CopyButton } from "@maple/views/kit/CopyButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { QuickStartMessage, type SetupEmailSurface } from "./messages"
@@ -40,3 +41,17 @@ export const SetupEmailButton = (h: H, email: SetupEmail, surface: SetupEmailSur
 		: Button(h, { variant: "outline", size: "sm", isLoading: email._tag === "Sending" }, [
 				"Email me the setup",
 			]).on("click", QuickStartMessage.ClickedEmailSetup({ surface }))
+
+export const SetupLinkButton = (h: H, setupLink: string) =>
+	CopyButton(h, {
+		key: "setup-link",
+		props: {
+			value: setupLink,
+			label: "link to this setup",
+			idleLabel: "Copy link",
+			idleIcon: "LinkIcon",
+			variant: "ghost",
+			size: "sm",
+		},
+		onEmit: (event) => (event._tag === "Copied" ? QuickStartMessage.CopiedSetupLink() : undefined),
+	})

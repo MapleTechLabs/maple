@@ -14,7 +14,7 @@ import { decodeLogKey, encodeLogKey, type LogKey } from "@maple/views/lib/log-ke
 import { logQueriesLayer } from "@maple/views/logs/queries"
 import { LogSheet } from "@maple/views/logs/sheet/LogSheet"
 import { LogRecord } from "@maple/views/kit/logs/log-row-view"
-import { Effect, Schema, String as Str } from "effect"
+import { Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { BreadcrumbEntry } from "../../breadcrumb"
 import { LOG_PAGE_PATH, logPageHref, logTraceHref } from "./log-links"
@@ -51,6 +51,10 @@ export const logArgsOf = (orgId: string, key: LogKey) => ({
 	serviceName: key.serviceName,
 	...(key.traceId !== "" && { traceId: key.traceId }),
 	...(key.spanId !== "" && { spanId: key.spanId }),
+	...Option.match(Option.fromUndefinedOr(key.recordIdentity), {
+		onNone: () => undefined,
+		onSome: (recordIdentity) => ({ recordIdentity }),
+	}),
 })
 
 type LogResult = AsyncResult.AsyncResult<LogRecord | null, LoadFailure>

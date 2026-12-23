@@ -1,5 +1,6 @@
 /** The Funnels tab: the step editor, then how many reached each step and where the rest went. */
 import {
+	FUNNEL_BREAKDOWN_MAX_LIMIT,
 	FUNNEL_EMPTY_GROUP_LABEL,
 	FUNNEL_MAX_STEPS,
 	FUNNEL_SESSION_DIMENSION_LABEL,
@@ -584,7 +585,18 @@ const Breakdown = (
 						const groups = groupsOf(rows)
 						return groups.length === 0
 							? PanelNote(h, `Nobody who entered has a ${label} in this window.`)
-							: BreakdownTable(h, groups, { label, breakdownBy, overall: inputs.overall })
+							: [
+									BreakdownTable(h, groups, {
+										label,
+										breakdownBy,
+										overall: inputs.overall,
+									}),
+									groups.length >= FUNNEL_BREAKDOWN_MAX_LIMIT &&
+										PanelNote(
+											h,
+											`Only the ${FUNNEL_BREAKDOWN_MAX_LIMIT} most entered are listed.`,
+										),
+								]
 					},
 				}),
 	)

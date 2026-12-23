@@ -43,7 +43,7 @@ export const EVENTS_LIMIT = 100
 export const BREAKDOWN_LIMIT = 50
 export const CRAWLED_PAGES_LIMIT = 50
 const TRACE_SAMPLES_LIMIT = 10
-const SEARCH_LIST_LIMIT = 100
+export const SEARCH_LIST_LIMIT = 100
 
 /** The overview content mounts unless the org never sent sessions and nothing is filtered. */
 export const showsOverviewContent = (search: Search, presence: SignalPresenceData): boolean =>

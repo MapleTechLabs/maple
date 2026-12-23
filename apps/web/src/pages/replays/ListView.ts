@@ -50,9 +50,10 @@ import type { VirtualWindow } from "./virtualize"
 
 type H = Html.H<Msg>
 
-export const HeaderStats = (h: H, queries: ReplaysListQueries) => {
+export const HeaderStats = (h: H, search: Search, queries: ReplaysListQueries) => {
 	const facets = facetsOf(queries)
-	return facets === undefined
+	// The counts do not know active time, so under that filter they would not describe this list.
+	return facets === undefined || search.activeMin !== undefined || search.activeMax !== undefined
 		? null
 		: h.div.class("hidden items-center gap-3 sm:flex").children(
 				ToolbarStat(h, { value: formatNumber(facets.totalSessions), label: "sessions" }),

@@ -129,6 +129,8 @@ const ReplaysFacetsInput = Schema.Struct({
 	search: Schema.optional(Schema.String),
 	pagePath: Schema.optional(Schema.String),
 	tags: Schema.optional(Schema.Array(SessionTag)),
+	durationMinMs: Schema.optional(Schema.Number),
+	durationMaxMs: Schema.optional(Schema.Number),
 })
 export type ReplaysFacetsInput = typeof ReplaysFacetsInput.Type
 
@@ -158,6 +160,8 @@ export const getReplaysFacets = Effect.fn("SessionReplays.facets")(function* ({
 				search: input.search,
 				pagePath: input.pagePath,
 				tags: input.tags,
+				durationMinMs: input.durationMinMs,
+				durationMaxMs: input.durationMaxMs,
 			}),
 		}),
 	)

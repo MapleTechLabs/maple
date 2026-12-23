@@ -258,6 +258,20 @@ describe("email me the setup", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("the link it says to copy when it fails is beside it", () =>
+		expect(
+			scene(
+				entered(PROPS, { ...atTeamStep, connectDeferred: true }, (s) =>
+					s
+						.childEmit(CopyButton, "setup-link", CopyButtonEvents.Copied())
+						.expectExact(
+							TrackConnectEvent.make({ event: "onboarding_setup_link_copied", props: {} }),
+						)
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed()),
+				),
+			),
+		).resolves.toBeUndefined())
+
 	it("an account it cannot be sent to is not offered it", () =>
 		expect(
 			scene(

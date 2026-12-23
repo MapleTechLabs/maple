@@ -20,10 +20,14 @@ export const historyUpdate = {
 	ClickedRetryVersions: ($: $) =>
 		$.evolve({ versionsGeneration: Num.increment($.model.versionsGeneration) }),
 	ClickedCloseHistory: ($: $) => $.evolve({ ...closedPreview, isHistoryOpen: false }),
-	ClickedVersion: ($: $, { versionId }: { readonly versionId: string }) =>
-		$.model.previewedVersionId === versionId
-			? $.model
-			: $.evolve({ previewedVersionId: versionId, previewSectionView: {} }),
+	ClosedHistorySheet: ($: $) => $.evolve({ isHistoryOpen: false }),
+	ClickedVersion: ($: $, { versionId }: { readonly versionId: string }) => {
+		// The sheet covers the board the version is previewed on.
+		const isHistoryOpen = !$.props.media.isBelowLg
+		return $.model.previewedVersionId === versionId
+			? $.evolve({ isHistoryOpen })
+			: $.evolve({ isHistoryOpen, previewedVersionId: versionId, previewSectionView: {} })
+	},
 	ClickedCancelPreview: ($: $) => $.evolve(closedPreview),
 	ClickedRestoreVersion: ($: $) =>
 		writeGateOf($.props, $.model, $.queries).isWriteBlocked ? $.model : $.evolve({ isRestoreOpen: true }),

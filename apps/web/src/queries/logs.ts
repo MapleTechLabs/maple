@@ -15,6 +15,7 @@ const LogKeyArgs = {
 	serviceName: Schema.String,
 	traceId: Schema.optionalKey(Schema.String),
 	spanId: Schema.optionalKey(Schema.String),
+	recordIdentity: Schema.optionalKey(Schema.String),
 }
 type LogKeyArgs = Schema.Struct.Type<typeof LogKeyArgs>
 

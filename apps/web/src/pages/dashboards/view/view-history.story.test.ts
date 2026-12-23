@@ -1,4 +1,4 @@
-import { HtmlScene } from "effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { DateTime, Array as Arr, Effect, Option, type Scope } from "effect"
@@ -9,6 +9,7 @@ import { writeGateOf } from "./def"
 import { viewFixtureProps } from "./fixtures"
 import { ReadViewClock, ViewMessage } from "./messages"
 
+import { DESKTOP_MEDIA } from "../../../context"
 import { ViewPageNoDeps } from "./ViewPage"
 
 const expectSteps = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -86,6 +87,30 @@ const listed = (s: Scene) => {
 	s.loaded("versions", { rows: [VERSION], hasMore: false, listedAtMs: VIEW_NOW })
 	return s
 }
+
+describe("dashboard view: history below lg", () => {
+	it("opens as a sheet, and picking a version closes it onto the preview", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(ViewPageNoDeps, {
+					...viewFixtureProps("org_story", {}),
+					media: { ...DESKTOP_MEDIA, isBelowLg: true },
+				})
+				s.resolve(ReadViewClock, ViewMessage.ReadClock({ nowMs: VIEW_NOW }))
+				s.loaded("grants", EDITOR)
+				s.keepPending("themeColors").keepPending("chartRuntime").keepPending("shares")
+				s.loaded("board", { _tag: "Document", document: BLANK })
+				s.childEmit(Menu, "dashboard-more-menu", MenuEvents.SelectedItem({ value: "history" }))
+				s.loaded("versions", { rows: [VERSION], hasMore: false, listedAtMs: VIEW_NOW })
+				const sheet = HtmlLocator.role("dialog")
+				s.expect(sheet).toExist()
+				s.click(Locator.inside(sheet, HtmlLocator.role("button", { name: /v2/ })))
+				s.keepPending("versionSnapshot")
+				s.expect(sheet).toBeAbsent()
+				s.expect(HtmlLocator.role("button", { name: "Restore this version" })).toExist()
+			}),
+		))
+})
 
 describe("dashboard view: version list and restore", () => {
 	it("a previewed version reads its snapshot and leaves edit mode until the preview is cancelled", () =>

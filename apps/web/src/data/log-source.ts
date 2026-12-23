@@ -4,6 +4,7 @@ import { toVolumeBuckets } from "@maple/views/logs/log-volume"
 import { getCustomChartTimeSeries } from "@maple/web-data/warehouse/custom-charts"
 import { EVENT_NAME_ATTRIBUTE } from "@maple/views/logs/log-fidelity"
 import {
+	decodeLogsCursor,
 	getLogAttributeKeys,
 	getLogAttributeValues,
 	getLogsFacets,
@@ -36,18 +37,13 @@ export const LogSourceLive = Layer.effect(
 		return LogSource.of({
 			searchLogs: ({ filters, startTime, endTime, limit, cursor }) =>
 				run(
-					Effect.map(
-						listLogs({
-							data: {
-								...listLogsInput(filters),
-								startTime,
-								endTime,
-								limit,
-								cursor: cursor ?? undefined,
-							},
-						}),
-						(response) => ({ logs: response.data, cursor: response.meta.cursor }),
-					),
+					Effect.gen(function* () {
+						const after = cursor === null ? {} : yield* decodeLogsCursor(cursor)
+						const response = yield* listLogs({
+							data: { ...listLogsInput(filters), startTime, endTime, limit, ...after },
+						})
+						return { logs: response.data, cursor: response.meta.cursor }
+					}),
 				),
 			logFacets: ({ filters, startTime, endTime }) =>
 				run(

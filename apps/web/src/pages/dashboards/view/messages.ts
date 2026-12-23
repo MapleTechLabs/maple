@@ -98,6 +98,8 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ClickedChartStyle: { chartId: Schema.String },
 	GotPickerChartMessage: { slot: Schema.String, message: Chart.Message },
 	ClickedCloseHistory: {},
+	/** Below `lg` the panel is a sheet: closing it uncovers the board and keeps the preview. */
+	ClosedHistorySheet: {},
 	ClickedRetryVersions: {},
 	ClickedVersion: { versionId: Schema.String },
 	ClickedCancelPreview: {},

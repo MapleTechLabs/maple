@@ -211,6 +211,19 @@ it("sessionReplaysListQuery keyset cursor", () => {
 })
 
 describe("sessionReplaysFacetsQuery header counts", () => {
+	it("counts only sessions of the picked length, outside the distribution it is picked from", () => {
+		const { sql } = compileUnionUnsafe(sessionReplaysFacetsQuery({ durationMinMs: 60_000 }), {
+			...baseParams,
+			...WINDOW,
+		})
+		const branches = Str.split("UNION ALL")(sql)
+		const narrowed = Arr.filter(branches, (branch) => Str.includes("durationMs >= 60000")(branch))
+		const distribution = Arr.filter(branches, (branch) => Str.includes("'duration")(branch))
+		expect(narrowed).toHaveLength(branches.length - distribution.length)
+		expect(distribution).toHaveLength(3)
+		expect(Arr.intersection(narrowed, distribution)).toEqual([])
+	})
+
 	it("scopes every branch to the selected visitor", () => {
 		const { sql } = compileUnionUnsafe(sessionReplaysFacetsQuery({ visitorId: "vis_abc" }), {
 			...baseParams,

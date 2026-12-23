@@ -253,7 +253,8 @@ export const listLogs = defineQuery({
 				minSeverity: payload.minSeverity,
 				traceId: payload.traceId,
 				spanId: payload.spanId,
-				cursor: payload.cursor,
+				cursor: payload.cursorIdentity === undefined ? payload.cursor : undefined,
+				cursorIdentity: payload.cursorIdentity,
 				search: payload.search,
 				// The array spelling wins when present; the scalar stays for the dashboard
 				// read-model plans, which select exactly one.
