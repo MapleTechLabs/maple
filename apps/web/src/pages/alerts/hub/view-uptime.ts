@@ -119,6 +119,7 @@ export const toolbar = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonito
 		trailing: [
 			SearchInput(h, {
 				id: "uptime-filter",
+				shortcutFocus: "search",
 				value: model.model.uptimeQuery,
 				placeholder: "Filter monitors…",
 				ariaLabel: "Filter monitors by name or target",

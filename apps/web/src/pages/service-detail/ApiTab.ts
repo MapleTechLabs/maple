@@ -418,6 +418,7 @@ const toolbar = (h: H, model: Detail, count: number) =>
 			}),
 			SearchInput(h, {
 				id: "service-endpoint-search",
+				shortcutFocus: "search",
 				value: model.endpointQuery,
 				placeholder: "Filter routes…",
 				ariaLabel: "Filter routes",

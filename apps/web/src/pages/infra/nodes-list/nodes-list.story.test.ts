@@ -237,3 +237,14 @@ it("a search leaves one history entry however many letters it has; a filter adds
 		),
 	).resolves.toBeUndefined()
 })
+
+it("the search takes the / shortcut", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn([node("node-a", 0.2)])
+				s.expect(HtmlLocator.role("textbox")).toHaveAttribute("data-shortcut-focus", "search")
+			}),
+		),
+	).resolves.toBeUndefined()
+})
