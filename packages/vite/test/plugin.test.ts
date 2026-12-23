@@ -15,6 +15,7 @@ interface Received {
 	readonly query: Readonly<Record<string, string>>
 	readonly authorization: string | undefined
 	readonly body: string
+	readonly at: number
 }
 
 const SOURCE = 'export function thrower(x) {\n  throw new Error("boom")\n}\nconsole.log(thrower(1))\n'
@@ -36,8 +37,10 @@ const startApi = () =>
 					query: Rec.fromEntries(Arr.fromIterable(url.searchParams)),
 					authorization: req.headers.authorization,
 					body: Buffer.concat(chunks).toString("utf8"),
+					at: performance.now(),
 				})
 				res.statusCode = statuses.shift() ?? 201
+				if (res.statusCode === 429) res.setHeader("retry-after", "1")
 				res.end('{"object":"source_map","id":"smap_1"}')
 			})
 		})
@@ -110,6 +113,15 @@ describe("mapleSourceMaps", () => {
 		statuses = [503]
 		await runBuild({ service: "web", apiKey: "maple_ak_test", apiUrl })
 		expect(received).toHaveLength(2)
+	})
+
+	it("waits as long as a rate limit asks before it uploads again", async () => {
+		const apiUrl = await startApi()
+		statuses = [429]
+		await runBuild({ service: "web", apiKey: "maple_ak_test", apiUrl })
+		expect(received).toHaveLength(2)
+		const [first, second] = Arr.map(received, (request) => request.at)
+		expect((second ?? 0) - (first ?? 0)).toBeGreaterThan(950)
 	})
 
 	it("fails the build on a refused upload only with failOnError", async () => {

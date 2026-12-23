@@ -54,7 +54,7 @@ const upload = (dir: string, opts: UploadOptions) =>
 	)
 
 const ID = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
-const mapWithId = JSON.stringify({ version: 3, sources: [], names: [], mappings: "AAAA", debugId: ID })
+const mapWithId = JSON.stringify({ version: 3, sources: ["a.ts"], names: [], mappings: "AAAA", debugId: ID })
 
 let dir = ""
 beforeEach(() => {
@@ -118,7 +118,7 @@ describe("uploadDirectory", () => {
 
 	test("reads the debug id from the JS comment when the map has none", async () => {
 		writeFileSync(join(dir, "a.js"), `a()\n//# debugId=${ID}\n`)
-		writeFileSync(join(dir, "a.js.map"), JSON.stringify({ version: 3, mappings: "" }))
+		writeFileSync(join(dir, "a.js.map"), JSON.stringify({ version: 3, sources: ["a.ts"], mappings: "" }))
 		const server = fakeServer(() => Response.json({ id: "smap_2" }))
 
 		await upload(dir, options({ apiUrl: server.apiUrl }))
@@ -129,7 +129,10 @@ describe("uploadDirectory", () => {
 
 	test("a refused upload carries the server's message and the rest still upload", async () => {
 		writeFileSync(join(dir, "bad.js"), "b()\n")
-		writeFileSync(join(dir, "bad.js.map"), JSON.stringify({ version: 3, mappings: "" }))
+		writeFileSync(
+			join(dir, "bad.js.map"),
+			JSON.stringify({ version: 3, sources: ["a.ts"], mappings: "" }),
+		)
 		writeFileSync(join(dir, "good.js"), "g()\n")
 		writeFileSync(join(dir, "good.js.map"), mapWithId)
 		const server = fakeServer((url) =>
@@ -153,15 +156,45 @@ describe("uploadDirectory", () => {
 		expect(byPath["good.js"]?._tag).toBe("uploaded")
 	})
 
+	test("waits as long as a rate limit asks, then uploads", async () => {
+		writeFileSync(join(dir, "a.js"), "a()\n")
+		writeFileSync(join(dir, "a.js.map"), mapWithId)
+		const answers = [new Response("{}", { status: 429, headers: { "retry-after": "1" } })]
+		const server = fakeServer(() => answers.shift() ?? Response.json({ id: "smap_7" }))
+
+		const startedAt = performance.now()
+		const outcomes = await upload(dir, options({ apiUrl: server.apiUrl }))
+
+		expect(Arr.map(outcomes, (o) => o._tag)).toEqual(["uploaded"])
+		expect(server.seen).toHaveLength(2)
+		expect(performance.now() - startedAt).toBeGreaterThan(950)
+	})
+
 	test("skips a map with no debug id when there is no service and release to match it by", async () => {
 		writeFileSync(join(dir, "a.js"), "a()\n")
-		writeFileSync(join(dir, "a.js.map"), JSON.stringify({ version: 3, mappings: "" }))
+		writeFileSync(join(dir, "a.js.map"), JSON.stringify({ version: 3, sources: ["a.ts"], mappings: "" }))
 		const server = fakeServer(() => Response.json({ id: "smap_4" }))
 
 		const outcomes = await upload(dir, options({ apiUrl: server.apiUrl, service: Option.some("web") }))
 
 		expect(server.seen).toHaveLength(0)
 		expect(Arr.map(outcomes, (o) => o._tag)).toEqual(["skipped"])
+	})
+
+	test("skips a map with no sources, which the workspace refuses, and uploads the rest", async () => {
+		writeFileSync(join(dir, "empty.js"), `\n//# debugId=${ID}\n`)
+		writeFileSync(join(dir, "empty.js.map"), JSON.stringify({ version: 3, sources: [], mappings: "" }))
+		writeFileSync(join(dir, "good.js"), "g()\n")
+		writeFileSync(join(dir, "good.js.map"), mapWithId)
+		const server = fakeServer(() => Response.json({ id: "smap_6" }))
+
+		const outcomes = await upload(dir, options({ apiUrl: server.apiUrl }))
+
+		expect(server.seen).toHaveLength(1)
+		expect(Rec.fromEntries(Arr.map(outcomes, (o) => [o.minifiedPath, o._tag] as const))).toEqual({
+			"empty.js": "skipped",
+			"good.js": "uploaded",
+		})
 	})
 
 	test("skips an index map, which the workspace refuses", async () => {
