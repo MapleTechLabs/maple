@@ -473,3 +473,32 @@ describe("pagerduty acknowledge", () => {
 		)
 	})
 })
+
+describe("a card the sender worded, on a Discord webhook", () => {
+	const linkTo = (url: string) => ({ label: "Slowest traces", url })
+	const embedOf = (links: ReadonlyArray<{ readonly label: string; readonly url: string }>) => {
+		const card = {
+			title: "checkout: database 12x slower than usual",
+			summary: "Database p90 latency is **1,031ms**.",
+			fields: [{ label: "Slowest queries", value: "• `SELECT orders`", wide: true }],
+			links,
+			imageUrl: null,
+			atMs: 1_700_000_000_000,
+		}
+		const { body } = discordTransport.render({
+			...inputFor({ type: "discord" as const, webhookUrl: "https://discord.com/api/w/1/tok" }),
+			context: { ...context, card },
+		})
+		return JSON.parse(String(body)).embeds[0]
+	}
+
+	it("shows the card, and drops a link that would push the field past Discord's limit", () => {
+		const embed = embedOf([linkTo("https://app.maple.dev/traces")])
+		assert.strictEqual(embed.title, "checkout: database 12x slower than usual")
+		assert.strictEqual(embed.fields[0].name, "Slowest queries")
+		assert.include(embed.fields.at(-1).value, "[Slowest traces](https://app.maple.dev/traces)")
+		const cut = embedOf([linkTo(`https://app.maple.dev/traces?q=${Str.repeat(1100)("a")}`)])
+		assert.notInclude(cut.fields.at(-1).value, "Slowest traces")
+		assert.include(cut.fields.at(-1).value, "[Open in Maple]")
+	})
+})

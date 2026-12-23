@@ -4,6 +4,7 @@
  */
 import { AlertNotificationTemplate } from "@maple/domain/http"
 import { Schema } from "effect"
+import { AlertCard } from "./alert-card"
 
 export const StoredDeliveryPayloadSchema = Schema.StructWithRest(
 	Schema.Struct({
@@ -42,6 +43,8 @@ export const StoredDeliveryPayloadSchema = Schema.StructWithRest(
 		chatUrl: Schema.optionalKey(Schema.String),
 		/** Set for an org of a product other than Maple: the name its cards and links carry. */
 		product: Schema.optionalKey(Schema.Struct({ name: Schema.String })),
+		/** The chat card as the sender worded it, when it did. */
+		card: Schema.optionalKey(Schema.NullOr(AlertCard)),
 		chart: Schema.optionalKey(
 			Schema.NullOr(
 				Schema.Struct({

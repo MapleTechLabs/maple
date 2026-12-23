@@ -10,6 +10,7 @@
 import { DateTime, Number as Num, Option, pipe, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 import type { AlertDestinationType, AlertEventType } from "@maple/domain/http"
+import type { AlertCard } from "./delivery/alert-card"
 import type { DispatchContext } from "./delivery/context"
 import { isResolutionNote } from "./delivery/resolution-notes"
 import {
@@ -134,7 +135,49 @@ const discordFooterText = (context: Pick<DispatchContext, "sparkline">, productN
 		? `${alertsSignatureOf(productName)}  ·  ${context.sparkline}`
 		: alertsSignatureOf(productName)
 
-export const buildDiscordEmbeds = (context: DispatchContext, linkUrl: string, productName = "Maple") => [
+/** The links that fit in `max` characters: cutting one short would break it. */
+const linksWithin = (max: number, links: AlertCard["links"]): string =>
+	Arr.reduce(links, "", (text, link) => {
+		const next = `${text === "" ? "" : `${text} · `}[${link.label}](${link.url})`
+		return next.length > max ? text : next
+	})
+
+/** A sender-worded card in a webhook's embed: no buttons there, so its links are text. */
+const buildDiscordCardEmbeds = (
+	card: AlertCard,
+	context: DispatchContext,
+	linkUrl: string,
+	productName: string,
+) => [
+	{
+		title: truncate(card.title, 256),
+		url: linkUrl,
+		color: discordEmbedColor(context.eventType, context.severity),
+		description: truncate(card.summary, 4096),
+		fields: [
+			...Arr.map(card.fields, (field) => ({
+				name: field.label,
+				value: truncate(field.value, 1024),
+				inline: field.wide !== true,
+			})),
+			{
+				name: "Links",
+				value: linksWithin(1024, [{ label: `Open in ${productName}`, url: linkUrl }, ...card.links]),
+				inline: false,
+			},
+		],
+		...discordImage({ chartUrl: card.imageUrl }),
+		footer: { text: discordFooterText(context, productName) },
+		timestamp: DateTime.formatIso(DateTime.makeUnsafe(card.atMs)),
+	},
+]
+
+export const buildDiscordEmbeds = (context: DispatchContext, linkUrl: string, productName = "Maple") =>
+	context.card == null
+		? buildDiscordFactEmbeds(context, linkUrl, productName)
+		: buildDiscordCardEmbeds(context.card, context, linkUrl, productName)
+
+const buildDiscordFactEmbeds = (context: DispatchContext, linkUrl: string, productName: string) => [
 	{
 		title: `${eventTypeEmoji(context.eventType)} ${formatAlertHeadline(context)}`,
 		url: linkUrl,

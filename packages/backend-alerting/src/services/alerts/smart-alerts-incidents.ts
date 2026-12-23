@@ -689,6 +689,8 @@ export const recordSmartAlertDeliveryEvent = (
 		readonly status: "success" | "failed" | "silenced"
 		readonly silenceId?: AlertSilenceId | null
 		readonly errorMessage?: string | null
+		/** The provider's message id, by which a chat card is found again to redraw it. */
+		readonly providerReference?: string | null
 		readonly payload: Record<string, unknown>
 		readonly nowMs: number
 	},
@@ -758,6 +760,7 @@ export const recordSmartAlertDeliveryEvent = (
 								}),
 								status: input.status,
 								attemptedAt: input.nowMs,
+								providerReference: input.providerReference ?? null,
 								errorMessage: input.errorMessage ?? null,
 							})
 							.onConflictDoNothing()

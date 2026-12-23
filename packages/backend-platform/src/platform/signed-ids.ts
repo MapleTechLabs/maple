@@ -193,6 +193,58 @@ export const verifyAlertChartId = (id: string, hmacKey: string): VerifiedAlertCh
 	return { rawOrgId, rawRuleId, groupKey, fromMs, toMs, title, unit, threshold, breachSide }
 }
 
+/** Domain separation for the chart id that carries its own points. */
+const ALERT_SERIES_CHART_ID_LABEL = "alertseries:v1:"
+const MINUTE_MS = 60_000
+
+/**
+ * A minute-by-minute chart carried whole in its signed id. Maple AI Alerts keep no `alert_checks`
+ * to read back, and with the points in the URL the picture shows what the alert saw for good.
+ */
+export interface AlertSeriesChart {
+	readonly title: string
+	readonly unit: ChartUnit
+	/** The first minute, epoch ms. */
+	readonly startMs: number
+	/** One value per minute from there on; null for a minute with nothing measured. */
+	readonly values: ReadonlyArray<number | null>
+	/** What the signal usually reads, drawn as a flat line; null when unknown. */
+	readonly usual: number | null
+}
+
+const AlertSeriesPayload = Schema.Tuple([
+	Schema.String,
+	ChartUnit,
+	Schema.Finite,
+	Schema.Array(Schema.NullOr(Schema.Finite)),
+	Schema.NullOr(Schema.Finite),
+])
+const decodeAlertSeriesPayload = Schema.decodeUnknownResult(Schema.fromJsonString(AlertSeriesPayload))
+
+/** The public id of a chart that carries its own points. The start is written in minutes, to stay short. */
+export const alertSeriesChartId = (chart: AlertSeriesChart, hmacKey: string): string =>
+	signedId(
+		ALERT_SERIES_CHART_ID_LABEL,
+		encodeJson([
+			chart.title,
+			chart.unit,
+			Math.floor(Num.divideUnsafe(chart.startMs, MINUTE_MS)),
+			chart.values,
+			chart.usual,
+		]),
+		hmacKey,
+	)
+
+/** The chart inside an id, or `undefined` if it does not verify. */
+export const verifyAlertSeriesChartId = (id: string, hmacKey: string): AlertSeriesChart | undefined => {
+	const payload = verifiedPayload(ALERT_SERIES_CHART_ID_LABEL, id, hmacKey)
+	if (payload === undefined) return undefined
+	const decoded = decodeAlertSeriesPayload(payload)
+	if (Result.isFailure(decoded)) return undefined
+	const [title, unit, startMinute, values, usual] = decoded.success
+	return { title, unit, startMs: Num.multiply(startMinute, MINUTE_MS), values, usual }
+}
+
 /**
  * Domain separation for the chat-chart id, distinct from the two labels above.
  */

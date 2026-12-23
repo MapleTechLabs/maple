@@ -16,6 +16,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDeliveryEvents, AlertDestinations, AlertIncidents, AlertSilences } from "@maple/db/tables"
 import {
 	AlertDestinationId,
+	AlertIncidentId,
 	AlertSilenceId,
 	AlertValidationError,
 	OrgId,
@@ -46,6 +47,14 @@ import {
 	evidenceSentence,
 	smartAlertsNotification,
 } from "./SmartAlertsNotifier"
+import { AlertChatCardService } from "./AlertChatCardService"
+import { makeWarehouseStubByContext } from "./alerts-service-test-support"
+import { stubWarehouseRows } from "./alerts-warehouse-test-support"
+import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
+import {
+	WarehouseQueryService,
+	type WarehouseQueryServiceApi,
+} from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { SmartAlertsShadowService, type SmartAlertsShadowReportEvent } from "./SmartAlertsShadowService"
 
 const freshDb = useFreshTestDb()
@@ -90,18 +99,25 @@ interface HarnessState {
 	/** Every destination answers that it sends nothing, as a chat workspace with alerts off does. */
 	/** Every destination that did not refuse sends nothing (`true`), or this many of them. */
 	skipping: boolean | number
+	/** The id a chat destination answers with for the message it posted. */
+	messageId: string | null
 }
 
 const NOTHING = { sent: 0, failed: 0, expired: 0 }
 
+/** What a card is made from besides the decision itself. */
+const cardLayer = (warehouse: WarehouseQueryServiceApi) =>
+	Layer.mergeAll(OrgProductService.fixed(), Layer.succeed(WarehouseQueryService, warehouse))
+
 /** The notifier over a dispatcher that records each send and answers as `state` says. */
-const makeHarness = () => {
+const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseStubByContext({})) => {
 	const sent: Sent[] = []
 	const state: HarnessState = {
 		refusing: 0,
 		sendEndsAtMs: null,
 		hanging: false,
 		skipping: false,
+		messageId: null,
 	}
 	const dispatcher = Layer.succeed(NotificationDispatcher, {
 		dispatch: (_orgId, destinationIds, request) =>
@@ -119,14 +135,24 @@ const makeHarness = () => {
 								skipped:
 									state.skipping === true ? destinationIds.length - failed : state.skipping,
 							}),
-					destinations: [],
+					destinations:
+						state.messageId === null
+							? []
+							: Arr.map(destinationIds, (destinationId) => ({
+									destinationId,
+									destinationType: "chat" as const,
+									destinationName: "#alerts",
+									status: "delivered" as const,
+									error: null,
+									providerReference: state.messageId,
+								})),
 				}
 			}),
 	})
 	const base = Layer.mergeAll(freshDb().layer, Env.layer.pipe(Layer.provideMerge(testConfig())))
 	const services = SmartAlertsShadowService.layer.pipe(Layer.provideMerge(base))
 	const layer = Layer.effect(SmartAlertsNotifier, SmartAlertsNotifier.make).pipe(
-		Layer.provide(dispatcher),
+		Layer.provide(Layer.mergeAll(dispatcher, cardLayer(warehouse))),
 		Layer.provideMerge(services),
 	)
 	return { sent, state, layer }
@@ -435,6 +461,108 @@ describe("SmartAlertsNotifier", () => {
 	})
 })
 
+describe("the card a chat gets", () => {
+	const evidence: SmartAlertsEvidence = {
+		metric: "database p90 latency",
+		signal: "database_latency",
+		value: 1031,
+		unit: "ms",
+		baseline: 85.5,
+		windowMinutes: 1,
+		sampleCount: 734,
+	}
+	const sendOne = Effect.gen(function* () {
+		yield* TestClock.setTime(NOW_MS)
+		yield* addDestination(CHANNEL, "#alerts")
+		const shadow = yield* SmartAlertsShadowService
+		yield* shadow.saveSettings(ORG, USER, {
+			pageDestinationIds: [CHANNEL],
+			warningDestinationIds: [],
+		})
+		yield* reportEvents([
+			{ minute: NOW - 180, decision: "page", service: "checkout-api", reason: "database", evidence },
+		])
+		return yield* SmartAlertsNotifier
+	})
+
+	it.effect("is redrawn as it was posted once someone acknowledges the incident", () => {
+		const { sent, state, layer } = makeHarness(
+			makeWarehouseStubByContext({
+				smartAlertContributors: [
+					{
+						name: "SELECT orders",
+						blamed: 0,
+						calls: 312,
+						failures: 0,
+						slowCalls: 300,
+						p90Ms: 1240,
+						usualP90Ms: 91,
+						usualCalls: 5000,
+					},
+				],
+			}),
+		)
+		state.messageId = "message-1"
+		return Effect.gen(function* () {
+			const notifier = yield* sendOne
+			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { sent: 1, failed: 0, expired: 0 })
+			const { card, incidentId, linkUrl } = sent[0]?.request ?? {}
+			assert.include(card?.title ?? "", "checkout-api: database 12x slower than usual")
+			assert.isTrue(Arr.some(card?.fields ?? [], (field) => Str.includes("SELECT orders")(field.value)))
+
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AlertIncidents)
+						.set({
+							acknowledgedAt: NOW_MS,
+							acknowledgedByUserId: USER,
+							acknowledgedByName: "Admin",
+							acknowledgedVia: "discord",
+						})
+						.where(($) => [$.orgId.eq(ORG)]),
+				),
+			)
+			const cards = yield* AlertChatCardService
+			const redrawn = yield* cards.cardForMessage(
+				ORG,
+				Schema.decodeSync(AlertIncidentId)(incidentId ?? ""),
+				"message-1",
+			)
+			const block = Option.getOrThrow(redrawn)[0]
+			if (block?.kind !== "alert") throw new Error("expected an alert card")
+			assert.strictEqual(block.title, card?.title)
+			assert.strictEqual(block.summary, card?.summary)
+			assert.deepStrictEqual(block.fields, card?.fields)
+			assert.strictEqual(block.links[0]?.url, linkUrl)
+			assert.strictEqual(block.acknowledge?.acknowledgedBy, "Admin")
+		}).pipe(Effect.provide(AlertChatCardService.layer.pipe(Layer.provideMerge(layer))))
+	})
+
+	it.effect("goes out without its details when the warehouse does not answer in time", () => {
+		const hanging = makeWarehouseServiceStub({ ...stubWarehouseRows(() => Effect.never) })
+		const { sent, layer } = makeHarness(hanging)
+		return Effect.gen(function* () {
+			const notifier = yield* sendOne
+			const pass = yield* Effect.forkChild(notifier.notifyPending(ORG))
+			// The reads only start once the decision is claimed in the database.
+			yield* Effect.repeat(
+				Effect.andThen(
+					Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))),
+					TestClock.adjust("100 millis"),
+				),
+				{ until: () => sent.length > 0, times: 2000 },
+			)
+			assert.deepStrictEqual(yield* Fiber.join(pass), { sent: 1, failed: 0, expired: 0 })
+			assert.deepStrictEqual(
+				Arr.map(sent[0]?.request.card?.fields ?? [], (field) => field.label),
+				["Severity"],
+			)
+			assert.include(sent[0]?.request.card?.summary ?? "", "1,031ms")
+		}).pipe(Effect.provide(layer))
+	})
+})
+
 describe("SmartAlertsNotifier through the real dispatcher", () => {
 	const GOOD_URL = "https://good.example.com/hook"
 	const BAD_URL = "https://bad.example.com/hook"
@@ -503,7 +631,7 @@ describe("SmartAlertsNotifier through the real dispatcher", () => {
 				Layer.provide(delivery),
 			)
 			const layer = Layer.effect(SmartAlertsNotifier, SmartAlertsNotifier.make).pipe(
-				Layer.provide(dispatcher),
+				Layer.provide(Layer.mergeAll(dispatcher, cardLayer(makeWarehouseStubByContext({})))),
 				Layer.provideMerge(SmartAlertsShadowService.layer),
 				Layer.provideMerge(base),
 				Layer.provide(testConfig()),

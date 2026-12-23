@@ -9,7 +9,13 @@
  * `custom_id` is 1–100 characters.
  */
 import { chatActionControlId, chatAlertAckControlId, type ChatActionToken } from "../../action-token"
-import type { ChatAlertAcknowledge, ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
+import type {
+	ChatAlertAcknowledge,
+	ChatAlertBlock,
+	ChatAlertLink,
+	ChatBlock,
+	ChatToolActivity,
+} from "../../render/blocks"
 import { truncate as clamp } from "@maple/strings"
 import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 
@@ -39,9 +45,17 @@ export interface DiscordButton {
 	readonly custom_id: string
 }
 
+/** Style 5: opens `url` in the browser and sends the bot nothing. */
+export interface DiscordLinkButton {
+	readonly type: 2
+	readonly style: 5
+	readonly label: string
+	readonly url: string
+}
+
 export interface DiscordActionRow {
 	readonly type: 1
-	readonly components: ReadonlyArray<DiscordButton>
+	readonly components: ReadonlyArray<DiscordButton | DiscordLinkButton>
 }
 
 export interface DiscordMessagePayload {
@@ -68,6 +82,8 @@ const MAX_FOOTER_CHARS = 2048
 const MAX_EMBED_TOTAL_CHARS = 6000
 export const MAX_CUSTOM_ID_CHARS = 100
 const MAX_BUTTON_LABEL_CHARS = 80
+const MAX_ROW_BUTTONS = 5
+const MAX_BUTTON_URL_CHARS = 512
 
 /** What one message's worth of blocks becomes. */
 export const renderDiscordMessage = (blocks: ReadonlyArray<ChatBlock>): DiscordMessagePayload => {
@@ -146,10 +162,9 @@ export const renderDiscordMessage = (blocks: ReadonlyArray<ChatBlock>): DiscordM
 				lines.push(block.tone === "error" ? `**${block.text}**` : `*${block.text}*`)
 				break
 			case "alert": {
-				if (block.acknowledge !== undefined && rows.length < MAX_ACTION_ROWS) {
-					rows.push(alertAckRow(block.acknowledge))
-				}
-				const embed = alertEmbed(block)
+				const row = rows.length < MAX_ACTION_ROWS ? alertRow(block) : null
+				if (row !== null) rows.push(row)
+				const embed = alertEmbed(block, row === null ? block.links : linksWithoutButton(block))
 				const cost = embedCost(embed)
 				if (embeds.length < MAX_EMBEDS && Num.sum(embedChars, cost) <= MAX_EMBED_TOTAL_CHARS) {
 					embeds.push(embed)
@@ -191,15 +206,16 @@ const embedCost = (embed: DiscordEmbed): number =>
 
 /**
  * An alert as the embed it has always been on Discord: the title linking into Maple, the summary,
- * the facts as inline fields, the links, the chart and a footer — with the state as the bar colour.
+ * the facts as fields, the chart and a footer, with the state as the bar colour. `textLinks` are the
+ * links no button carries.
  */
-const alertEmbed = (block: ChatAlertBlock): DiscordEmbed => {
+const alertEmbed = (block: ChatAlertBlock, textLinks: ReadonlyArray<ChatAlertLink>): DiscordEmbed => {
 	const primary = Option.getOrElse(
 		Arr.findFirst(block.links, (link) => link.primary),
 		() => block.links[0],
 	)
 	const links = Arr.join(
-		Arr.map(block.links, (link) => `[${link.label}](${link.url})`),
+		Arr.map(textLinks, (link) => `[${link.label}](${link.url})`),
 		" · ",
 	)
 	const acknowledgedBy = block.acknowledge?.acknowledgedBy ?? null
@@ -208,7 +224,11 @@ const alertEmbed = (block: ChatAlertBlock): DiscordEmbed => {
 			...(acknowledgedBy === null
 				? []
 				: [{ name: "Acknowledged by", value: acknowledgedBy, inline: false }]),
-			...Arr.map(block.fields, (field) => ({ name: field.label, value: field.value, inline: true })),
+			...Arr.map(block.fields, (field) => ({
+				name: field.label,
+				value: field.value,
+				inline: field.wide !== true,
+			})),
 			...(links === "" ? [] : [{ name: "Links", value: links, inline: false }]),
 		].slice(0, MAX_EMBED_FIELDS),
 		(field) => ({
@@ -360,22 +380,36 @@ const toolLabel = (tool: ChatToolActivity): string => {
 	return `${tool.label}${detail}${status}`
 }
 
-/** An alert's ack toggle: Acknowledge while open and unacknowledged, Unacknowledge once acked. */
-const alertAckRow = (ack: ChatAlertAcknowledge): DiscordActionRow => {
+const fitsButton = (link: ChatAlertLink): boolean => link.url.length <= MAX_BUTTON_URL_CHARS
+
+/** The links that have to stay text: Discord rejects a whole message over one long button URL. */
+const linksWithoutButton = (block: ChatAlertBlock): ReadonlyArray<ChatAlertLink> =>
+	Arr.filter(block.links, (link) => !fitsButton(link))
+
+/** An alert's buttons: Acknowledge (Unacknowledge once acked) while it is open, then its links. */
+const alertRow = (block: ChatAlertBlock): DiscordActionRow | null => {
+	const components = Arr.take(
+		[
+			...(block.acknowledge === undefined ? [] : [ackButton(block.acknowledge)]),
+			...Arr.map(Arr.filter(block.links, fitsButton), (link): DiscordLinkButton => ({
+				type: 2,
+				style: 5,
+				label: clamp(link.label, MAX_BUTTON_LABEL_CHARS),
+				url: link.url,
+			})),
+		],
+		MAX_ROW_BUTTONS,
+	)
+	return components.length === 0 ? null : { type: 1, components }
+}
+
+const ackButton = (ack: ChatAlertAcknowledge): DiscordButton => {
 	const acknowledged = ack.acknowledgedBy !== null
 	return {
-		type: 1,
-		components: [
-			{
-				type: 2,
-				style: acknowledged ? 2 : 1,
-				label: acknowledged ? "Unacknowledge" : "Acknowledge",
-				custom_id: chatAlertAckControlId(
-					acknowledged ? "unacknowledge" : "acknowledge",
-					ack.incidentId,
-				),
-			},
-		],
+		type: 2,
+		style: acknowledged ? 2 : 1,
+		label: acknowledged ? "Unacknowledge" : "Acknowledge",
+		custom_id: chatAlertAckControlId(acknowledged ? "unacknowledge" : "acknowledge", ack.incidentId),
 	}
 }
 

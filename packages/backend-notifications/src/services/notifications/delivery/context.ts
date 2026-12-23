@@ -10,6 +10,7 @@
 import type { AlertComparator, AlertEventType, AlertSeverity, AlertSignalType } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/db/tables"
 import type { DestinationSecretConfig } from "../AlertDestinationHydration"
+import type { AlertCard } from "./alert-card"
 import type { SignalDisplay } from "../alert-signal-display"
 import type { NotificationTemplateConfig } from "../alert-templating/renderer"
 
@@ -96,6 +97,8 @@ export interface DispatchContext {
 	 * stays regardless, because an image block does not reach a lock screen.
 	 */
 	readonly chartUrl?: string | null
+	/** The sender's own words for a chat card, in place of the generic title, summary and fields. */
+	readonly card?: AlertCard | null
 }
 
 export interface DispatchResult {

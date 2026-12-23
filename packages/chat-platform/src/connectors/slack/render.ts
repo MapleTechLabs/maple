@@ -258,6 +258,8 @@ const slackDate = (ms: number): string =>
  */
 const alertAttachment = (block: ChatAlertBlock): SlackAttachment => {
 	const summary = toMrkdwn(block.summary)
+	const narrow = Arr.filter(block.fields, (field) => field.wide !== true)
+	const wide = Arr.filter(block.fields, (field) => field.wide === true)
 	const blocks: Array<SlackBlock> = [
 		{
 			type: "header",
@@ -265,10 +267,10 @@ const alertAttachment = (block: ChatAlertBlock): SlackAttachment => {
 		},
 		{
 			...section(Str.trim(summary) === "" ? EMPTY_TEXT : summary),
-			...(block.fields.length === 0
+			...(narrow.length === 0
 				? undefined
 				: {
-						fields: Arr.map(block.fields.slice(0, MAX_FIELDS), (field) => ({
+						fields: Arr.map(narrow.slice(0, MAX_FIELDS), (field) => ({
 							type: "mrkdwn" as const,
 							text: clamp(
 								`*${escapeMrkdwn(field.label)}*\n${toMrkdwn(field.value)}`,
@@ -278,6 +280,9 @@ const alertAttachment = (block: ChatAlertBlock): SlackAttachment => {
 					}),
 		},
 	]
+	for (const field of wide.slice(0, MAX_FIELDS)) {
+		blocks.push(section(`*${escapeMrkdwn(field.label)}*\n${toMrkdwn(field.value)}`))
+	}
 	if (block.imageUrl !== null && block.imageUrl.length <= MAX_IMAGE_URL_CHARS) {
 		blocks.push({
 			type: "image",

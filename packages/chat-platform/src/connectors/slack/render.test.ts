@@ -231,3 +231,23 @@ it("the rest of the vocabulary", () => {
 			.toContain("<!date^1700000000^{date_short_pretty} at {time}|2023-11-14T22:13:20.000Z>")
 	}
 })
+
+it("gives a wide field its own section after the fields that share a row", () => {
+	const blocks =
+		renderSlackMessage([
+			alert({
+				fields: [
+					{ label: "Slowest queries", value: "• `SELECT orders` **1,240ms**", wide: true },
+					{ label: "Severity", value: "x" },
+				],
+			}),
+		]).attachments?.[0]?.blocks ?? []
+	const sections = Arr.filter(blocks, (block) => block.type === "section")
+	expect(sections).toHaveLength(2)
+	expect(sections[0]?.type === "section" && sections[0].fields).toEqual([
+		{ type: "mrkdwn", text: "*Severity*\nx" },
+	])
+	expect(sections[1]?.type === "section" && sections[1].text.text).toBe(
+		"*Slowest queries*\n• `SELECT orders` *1,240ms*",
+	)
+})

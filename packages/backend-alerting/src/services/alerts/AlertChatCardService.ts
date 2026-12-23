@@ -163,6 +163,7 @@ export class AlertChatCardService extends Context.Service<AlertChatCardService, 
 					incidentAcknowledgedBy: incidentAcknowledgedBy(current),
 					sparkline: stored.chart?.sparkline ?? null,
 					chartUrl: stored.chart?.url ?? null,
+					card: stored.card ?? null,
 					dedupeKey: current.dedupeKey,
 					template:
 						stored.template ??

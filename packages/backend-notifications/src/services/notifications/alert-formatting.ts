@@ -307,6 +307,9 @@ export const formatAlertHeadline = (
 		if (context.eventType === "renotify") return `SLO ${slo}: error budget still spent`
 		if (context.eventType === "resolve") return `SLO ${slo}: error budget is back`
 	}
+	// Every Maple AI Alerts incident shares one rule, so its all-clear names the service instead.
+	if (context.signalType === "smart_alert" && context.eventType === "resolve" && context.groupKey != null)
+		return `${context.groupKey}: ${formatEventTypeLabel(context.eventType)}`
 	if (context.signalType === "uptime") {
 		if (context.eventType === "trigger") return `${context.ruleName} is down`
 		if (context.eventType === "renotify") return `${context.ruleName} is still down`
