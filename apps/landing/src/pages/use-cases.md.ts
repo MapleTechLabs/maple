@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro"
 import { absolute, blocks, docHeader, markdown } from "../lib/page-markdown"
 import { useCases } from "../lib/use-cases"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 
 export const GET: APIRoute = ({ site }) =>
 	markdown(

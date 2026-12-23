@@ -62,6 +62,8 @@ pub(crate) struct AppConfig {
     /// Whether `INGEST_FORWARD_OTLP_ENDPOINT` was explicitly configured in the
     /// environment. Self-telemetry OTLP exporters stay disabled whenever unset.
     pub(crate) forward_endpoint_configured: bool,
+    /// A second home for the per-org usage counters, on another region's gateway.
+    pub(crate) usage_mirror: Option<UsageMirror>,
     pub(crate) forward_timeout: Duration,
     /// Head-sampling ratio for the gateway's own traces, in (0, 1].
     pub(crate) self_trace_sample_ratio: f64,
@@ -270,6 +272,24 @@ impl AppConfig {
 
         if forward_endpoint.is_empty() {
             return Err("INGEST_FORWARD_OTLP_ENDPOINT is required".to_owned());
+        }
+        let usage_mirror = parse_usage_mirror(
+            std::env::var("INGEST_USAGE_MIRROR_ENDPOINT").ok(),
+            std::env::var("INGEST_USAGE_MIRROR_KEY").ok(),
+        )?;
+        // The mirror is a second reader on the regional exporter's provider, which these skip.
+        if usage_mirror.is_some()
+            && !crate::self_telemetry::should_export_self_telemetry(
+                forward_endpoint_configured,
+                &forward_endpoint,
+                port,
+                otlp_grpc_port,
+            )
+        {
+            return Err(
+                "INGEST_USAGE_MIRROR_ENDPOINT needs INGEST_FORWARD_OTLP_ENDPOINT set to another process"
+                    .to_owned(),
+            );
         }
         let self_trace_sample_ratio = parse_sample_ratio(
             "INGEST_SELF_TRACE_SAMPLE_RATIO",
@@ -751,6 +771,7 @@ impl AppConfig {
             otlp_grpc_port,
             forward_endpoint,
             forward_endpoint_configured,
+            usage_mirror,
             forward_timeout: Duration::from_millis(forward_timeout_ms),
             self_trace_sample_ratio,
             write_mode,
@@ -1298,4 +1319,77 @@ pub(crate) fn parse_public_key_rate_limit_rps(raw: Option<String>) -> Result<Opt
         DEFAULT_PUBLIC_KEY_RATE_LIMIT_RPS,
     )?;
     Ok((rps > 0).then_some(rps))
+}
+
+/// Where the per-org usage counters are also sent, and the ingest key that files them there.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct UsageMirror {
+    pub(crate) endpoint: String,
+    pub(crate) ingest_key: String,
+}
+
+impl std::fmt::Debug for UsageMirror {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UsageMirror")
+            .field("endpoint", &self.endpoint)
+            .field("ingest_key", &"[redacted]")
+            .finish()
+    }
+}
+
+/// Both or neither: half a mirror would silently leave a region out of the cross-org view.
+pub(crate) fn parse_usage_mirror(
+    endpoint: Option<String>,
+    ingest_key: Option<String>,
+) -> Result<Option<UsageMirror>, String> {
+    let clean = |raw: Option<String>| raw.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    match (clean(endpoint), clean(ingest_key)) {
+        (None, None) => Ok(None),
+        (Some(endpoint), Some(_))
+            if !url::Url::parse(&endpoint)
+                .is_ok_and(|url| url.scheme() == "https" && url.has_host()) =>
+        {
+            Err("INGEST_USAGE_MIRROR_ENDPOINT must be an https URL".to_owned())
+        }
+        (Some(endpoint), Some(ingest_key)) => Ok(Some(UsageMirror {
+            endpoint: endpoint.trim_end_matches('/').to_owned(),
+            ingest_key,
+        })),
+        _ => Err(
+            "INGEST_USAGE_MIRROR_ENDPOINT and INGEST_USAGE_MIRROR_KEY must be set together"
+                .to_owned(),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod usage_mirror_tests {
+    use super::*;
+
+    fn parse(endpoint: &str, key: &str) -> Result<Option<UsageMirror>, String> {
+        parse_usage_mirror(Some(endpoint.to_owned()), Some(key.to_owned()))
+    }
+
+    #[test]
+    fn needs_both_values_and_https() {
+        assert_eq!(parse_usage_mirror(None, None), Ok(None));
+        assert_eq!(parse(" ", ""), Ok(None));
+        assert_eq!(
+            parse("https://ingest.example.com/ ", " key "),
+            Ok(Some(UsageMirror {
+                endpoint: "https://ingest.example.com".to_owned(),
+                ingest_key: "key".to_owned(),
+            }))
+        );
+        assert!(parse("https://ingest.example.com", "").is_err());
+        assert!(parse("", "key").is_err());
+        assert!(parse("http://ingest.example.com", "key").is_err());
+        assert!(parse("https://not a host", "key").is_err());
+    }
+
+    #[test]
+    fn debug_output_hides_the_key() {
+        let mirror = parse("https://ingest.example.com", "maple_sk_secret").unwrap();
+        assert!(!format!("{mirror:?}").contains("maple_sk_secret"));
+    }
 }

@@ -24,7 +24,6 @@
 		"@tailwindcss/vite": "catalog:tailwind",
 		"@types/node": "catalog:tooling",
 		"tailwindcss": "catalog:tailwind",
-		"tw-animate-css": "catalog:tailwind",
 		"typescript": "catalog:tooling",
 		"vite": "catalog:",
 		"vitest": "catalog:"

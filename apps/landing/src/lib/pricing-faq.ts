@@ -7,10 +7,10 @@
  * page read the catalog. Answers that quote a number take it from `getOffer()`
  * so the FAQ can't disagree with the offer card above it.
  *
- * Messages are called inside the function, not at module scope: Paraglide
+ * Messages are called inside the function, not at module scope: a message
  * resolves the locale per render (see `pricing-offer.ts`).
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { getOffer, money, rateLabel, volume } from "./pricing-offer"
 
 export interface FaqItem {

@@ -2,7 +2,7 @@
  * Maple's scale claim, from the Superwall customer story. Every page that
  * states it (compare pages, `/pricing.md`, `/llms.txt`) quotes it from here.
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { absolute } from "./page-markdown"
 
 /** The story is English only, so the link is never locale-prefixed. */

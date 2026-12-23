@@ -168,7 +168,7 @@ export const KIT_LOOKS = [
 export const MAX_UI_DURATION_MS = 300
 const DURATION_UTILITY = /^duration-(?:(\d+)|\[(\d*\.?\d+)(ms|s)\])$/
 export const UI_MOTION_SIGNAL =
-	/^(?:animate-in|animate-out|transition(?:-(?:opacity|all|transform))?|transition-\[(?:.*(?:opacity|scale|translate|rotate|transform).*)\])$/
+	/^(?:animate-enter|transition(?:-(?:opacity|all|transform))?|transition-\[(?:.*(?:opacity|scale|translate|rotate|transform).*)\])$/
 
 export const parseDurationMs = (utility) => {
 	const match = DURATION_UTILITY.exec(utility)

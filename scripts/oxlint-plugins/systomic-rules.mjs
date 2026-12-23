@@ -190,8 +190,7 @@ const dropdownScrollPadding = {
 	},
 }
 
-const SCALE_ANIMATION_UTILITY =
-	/^(?:scale-(?:0|50|75|90|95|96|97|98|99|\[\S+\])|zoom-in(?:-\S+)?|zoom-out(?:-\S+)?)$/
+const SCALE_ANIMATION_UTILITY = /^scale-(?:0|50|75|90|95|96|97|98|99|\[\S+\])$/
 const CENTERED_OVERLAY_FILE =
 	/(?:dialog|alert-dialog|confirm-dialog|form-dialog|action-bar|sheet)\.(?:styles|helpers)\.ts$/
 
@@ -222,12 +221,12 @@ const originAwareScale = {
 				return
 			const scalesIn = parsed.some(
 				({ variants, utility }) =>
-					SCALE_ANIMATION_UTILITY.test(utility.replace(/^!|!$/g, "")) &&
-					(variants.some(
-						(v) => v === "starting" || v === "data-starting-style" || v === "data-ending-style",
-					) ||
-						utility.startsWith("zoom-in") ||
-						utility.startsWith("zoom-out")),
+					utility.startsWith("[--enter-scale:") ||
+					(SCALE_ANIMATION_UTILITY.test(utility.replace(/^!|!$/g, "")) &&
+						variants.some(
+							(v) =>
+								v === "starting" || v === "data-starting-style" || v === "data-ending-style",
+						)),
 			)
 			if (!scalesIn) return
 			if (utilities.some((u) => u.startsWith("origin-"))) return
@@ -265,7 +264,7 @@ const MOTION_PREFERENCE = /^motion-(?:reduce|safe)$/
 const reducedMotion = {
 	meta: {
 		type: "problem",
-		docs: { description: "An entrance or exit animation says what it does under reduced motion." },
+		docs: { description: "An entrance animation says what it does under reduced motion." },
 		messages: {
 			bad: "`{{token}}` plays whatever the reader's motion setting. Add `motion-reduce:animate-none` (or gate it with `motion-safe:`) in the same string.",
 		},
@@ -275,7 +274,7 @@ const reducedMotion = {
 			const parsed = tokens.map(splitToken)
 			if (parsed.some(({ variants }) => variants.some((v) => MOTION_PREFERENCE.test(v)))) return
 			parsed.forEach(({ utility }, i) => {
-				if (/^animate-(?:in|out)$/.test(utility))
+				if (utility === "animate-enter")
 					context.report({ node, messageId: "bad", data: { token: tokens[i] } })
 			})
 		})

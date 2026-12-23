@@ -1,7 +1,7 @@
 import type { IconName } from "@maple/views/kit/icon.helpers"
 
 // The cost sources the feature page's tiles and its markdown twin state. Every string is a product
-// fact, so none goes through Paraglide; `history` follows `COST_SYNC_PROFILES` in the backend.
+// fact, so none is translated; `history` follows `COST_SYNC_PROFILES` in the backend.
 
 export interface CostSource {
 	readonly name: string

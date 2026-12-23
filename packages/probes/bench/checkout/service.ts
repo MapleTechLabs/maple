@@ -2,10 +2,10 @@ import { EventEmitter } from "node:events"
 import assert from "node:assert/strict"
 import { context, SpanStatusCode } from "@opentelemetry/api"
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks"
-import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer"
 import { resourceFromAttributes } from "@opentelemetry/resources"
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace"
 import type { Snapshot } from "../../src/index.ts"
+import { traceRequest } from "./otlp.ts"
 import { probes } from "./register.ts"
 import { charge, load, route } from "./operations.ts"
 
@@ -71,12 +71,10 @@ try {
 		)
 		const expected = referenceTraceId ? [referenceTraceId, traceId] : [traceId]
 		assert.deepEqual(eventTraceIds.sort(), status === "active" ? expected.sort() : [])
-		const bytes = JsonTraceSerializer.serializeRequest(spans)
-		assert.ok(bytes)
 		process.send?.({
 			status,
 			manifest: probes.manifest(),
-			traces: new TextDecoder().decode(bytes),
+			traces: traceRequest(spans),
 			events: eventTraceIds.length,
 			referenceTraceId,
 			traceId,

@@ -6,7 +6,7 @@
  * Messages are called inside the functions, never at module scope (see `pricing-offer.ts`).
  * Competitor cells are literal: they quote each vendor's own price sheet.
  */
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 
 export const BILL_ROW_KEYS = [
 	"base",

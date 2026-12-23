@@ -1139,6 +1139,7 @@ pub(crate) async fn test_app_state(
             internal_org_id: "org_test_internal".to_owned(),
             forward_endpoint,
             forward_endpoint_configured: false,
+            usage_mirror: None,
             forward_timeout: Duration::from_secs(5),
             self_trace_sample_ratio: 1.0,
             write_mode: WriteMode::Forward,

@@ -17,7 +17,7 @@ import {
 	volume,
 	type Allotment,
 } from "../lib/pricing-offer"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { pricingFaq } from "../lib/pricing-faq"
 import { complianceMarkdown } from "../lib/compliance"
 import { scaleProofMarkdown } from "../lib/scale-proof"

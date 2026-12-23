@@ -2,7 +2,7 @@
 // `docsHref`: change the guide and the page together, so the two never disagree.
 //
 // No `.astro` imports, so the hub, the `.md` twins and the tests can read this.
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 
 interface IntegrationStep {
 	title: string

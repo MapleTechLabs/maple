@@ -6,7 +6,7 @@
  * progress, and no copy may round that up to a certification.
  */
 import { Array as Arr } from "effect"
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 import { PRIVACY_EMAIL } from "./agent-resources"
 import { table } from "./page-markdown"
 

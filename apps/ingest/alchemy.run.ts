@@ -21,6 +21,7 @@ import {
 import { cloudflareIpv4Ranges, issueRegionalCertificate, publishProxiedCname } from "@maple/infra/acm"
 import type { MapleDbLogin, MapleRegion, MapleStackContext, MapleStage } from "@maple/infra/cloudflare"
 import {
+	prdOrigin,
 	REGION_INFRA,
 	ReplayBlobs,
 	resolveDeploymentEnvironment,
@@ -38,7 +39,12 @@ import {
 import { INGEST_APPEND_TOKEN } from "@maple/domain/tinybird/ingest-token"
 import { createIngestCollector } from "./alchemy/collector.ts"
 import { ec2UserData, HOST_IDENTITY_HOST_DIR, WAL_HOST_DIR } from "./alchemy/ec2-user-data.ts"
-import { ingestSecrets, ingestSlotKeyMasters, ingestWarehouseAdminToken } from "./alchemy/secrets.ts"
+import {
+	ingestSecrets,
+	ingestSlotKeyMasters,
+	ingestUsageMirrorKey,
+	ingestWarehouseAdminToken,
+} from "./alchemy/secrets.ts"
 import { blockedIngestKeysEnv, blockIngestKeysAtEdge } from "./alchemy/edge-block.ts"
 import { gatewayTuningEnv } from "./alchemy/gateway-env.ts"
 import { walKeyPolicy } from "./alchemy/wal-key.ts"
@@ -356,6 +362,15 @@ export const createMapleIngest = ({
 			? yield* secret("autumn-secret-key", secrets.autumnSecretKey.value)
 			: undefined
 
+		// The US instance is where the internal org is readable, so the EU gateway copies its per-org
+		// usage counters there. Never on US: it would count every org twice.
+		const usageMirrorKey =
+			stage.kind === "prd" && region === "eu"
+				? yield* resolveAs("ingest", ingestUsageMirrorKey).pipe(
+						Effect.flatMap((key) => secret("ingest-usage-mirror-key", key)),
+					)
+				: undefined
+
 		const replayR2Secret = replayBlobs
 			? yield* secret("replay-r2-secret-access-key", replayBlobs.secretAccessKey)
 			: undefined
@@ -536,6 +551,7 @@ export const createMapleIngest = ({
 				[CH_PASSWORD_SLOT_KEYS_ENV]: chPasswordSlotKeys.secretArn,
 				MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: keyLookupHmacKey.secretArn,
 				...(autumnSecret ? { AUTUMN_SECRET_KEY: autumnSecret.secretArn } : undefined),
+				...(usageMirrorKey ? { INGEST_USAGE_MIRROR_KEY: usageMirrorKey.secretArn } : undefined),
 				...(replayR2Secret
 					? {
 							INGEST_REPLAY_R2_SECRET_ACCESS_KEY: replayR2Secret.secretArn,
@@ -585,6 +601,7 @@ export const createMapleIngest = ({
 				...(collectorEndpoint
 					? { INGEST_FORWARD_OTLP_ENDPOINT: collectorEndpoint }
 					: yield* optionalPlain("INGEST_FORWARD_OTLP_ENDPOINT")),
+				...(usageMirrorKey ? { INGEST_USAGE_MIRROR_ENDPOINT: prdOrigin("ingest") } : undefined),
 				...(selfTraceSampleRatio
 					? { INGEST_SELF_TRACE_SAMPLE_RATIO: selfTraceSampleRatio }
 					: yield* optionalPlain("INGEST_SELF_TRACE_SAMPLE_RATIO")),

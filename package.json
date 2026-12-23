@@ -119,14 +119,7 @@
 		"@effect/sql-d1": "4.2.1",
 		"@effect/sql-sqlite-do": "4.2.1",
 		"@puppeteer/browsers": "3.3.3",
-		"basic-ftp": "6.2.6",
-		"decode-uri-component": "0.5.1",
 		"fast-uri": "3.1.9",
-		"fast-xml-parser": "5.12.1",
-		"follow-redirects": "1.16.3",
-		"launch-editor": "2.14.2",
-		"markdown-it": "14.3.3",
-		"shell-quote": "1.12.0",
 		"source-map-js": "1.3.0",
 		"workerd": "1.20261217.1",
 		"ws": "8.23.1"
@@ -152,7 +145,9 @@
 		},
 		"charts": {
 			"@tanstack/charts": "1.5.1",
-			"@tanstack/charts-scales": "1.5.1"
+			"@tanstack/charts-scales": "1.5.1",
+			"d3-scale": "4.0.2",
+			"d3-shape": "3.2.0"
 		},
 		"effect": {
 			"@effect/ai-openai-compat": "4.2.1",
@@ -172,8 +167,7 @@
 		"tailwind": {
 			"@tailwindcss/vite": "^4.3.5",
 			"tailwind-merge": "3.7.1",
-			"tailwindcss": "^4.3.5",
-			"tw-animate-css": "^1.5.0"
+			"tailwindcss": "^4.3.5"
 		},
 		"tooling": {
 			"@types/node": "^24.19.5",

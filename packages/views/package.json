@@ -26,8 +26,8 @@
 		"@tanstack/charts-scales": "catalog:charts",
 		"@tanstack/virtual-core": "3.22.2",
 		"@xyflow/system": "1.0.2",
-		"d3-scale": "^4.0.3",
-		"d3-shape": "^3.2.1",
+		"d3-scale": "catalog:charts",
+		"d3-shape": "catalog:charts",
 		"effect": "catalog:effect",
 		"elkjs": "^0.12.2",
 		"uqr": "^0.1.3"

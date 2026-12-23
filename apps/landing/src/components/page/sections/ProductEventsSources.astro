@@ -5,13 +5,13 @@
  * Browser, span, server. The span column is the argument: no other product
  * analytics tool can turn telemetry you already emit into an event. Snippets
  * are copied from the docs (`/docs/product-events/overview`) and must stay
- * runnable, so they are literal and never go through Paraglide.
+ * runnable, so they are literal and are never translated.
  *
  * The cards share one subgrid so header, body, code and link rows line up
  * across all three, and the code frames stretch to the tallest snippet.
  */
 import { Code } from "astro:components";
-import * as m from "../../../paraglide/messages.js";
+import * as m from "../../../i18n/messages.js";
 import { codeTheme } from "../../../lib/code-theme.mjs";
 import { PRODUCT_EVENT_SOURCES } from "../../../lib/feature-sections";
 import PixelIcon, { type PixelIconName } from "../../icons/PixelIcon.astro";

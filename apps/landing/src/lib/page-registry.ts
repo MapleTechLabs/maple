@@ -3,7 +3,7 @@
  *
  * Two rules govern everything in this file and its two consumers:
  *
- * 1. **Messages are stored as thunks, never as called values.** Paraglide
+ * 1. **Messages are stored as thunks, never as called values.** A message
  *    resolves the active locale per call, through an AsyncLocalStorage the
  *    astro integration sets up around each page render. A module-scope
  *    `title: m.x()` would evaluate once at module-eval time and freeze
@@ -26,7 +26,7 @@ import type { FeaturePlan } from "./feature-plan"
 
 type Locale = "en" | "ja" | "ko"
 
-/** A Paraglide message, uncalled. See rule 1 above. */
+/** A message, uncalled. See rule 1 above. */
 type Msg = () => string
 
 /**
