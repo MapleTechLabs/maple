@@ -127,7 +127,13 @@ const StatusCell = (h: H, inputs: ListInputs, source: V2Source) => {
 	const parts = Arr.filter([rollupLabel(source), source.health.problem], (part) => part !== null)
 	const detail = parts.length === 0 ? null : Arr.join(parts, " · ")
 	return TableCell(h).children(
-		HStack(h, { gap: "3", justify: "between", shrink: true }).children(
+		HStack(h, {
+			gap: "3",
+			justify: "between",
+			shrink: true,
+			// The narrow lane has no room for Resume beside the status: it goes under it.
+			className: "@max-lg/page:flex-col @max-lg/page:items-stretch @max-lg/page:gap-1",
+		}).children(
 			VStack(h, { gap: "0.5", shrink: true }).children(
 				SourceStatusBadge(h, source, {
 					nowMs: inputs.nowMs,
