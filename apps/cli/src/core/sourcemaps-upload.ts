@@ -1,6 +1,16 @@
-import { Number as Num, Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Duration,
+	Effect,
+	Option,
+	Result,
+	Schedule,
+	Schema,
+	String as Str,
+} from "effect"
 import { FileSystem } from "effect/FileSystem"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { FetchHttpClient, Headers, HttpClient, HttpClientRequest } from "effect/http"
 import { sendTraced } from "../commands/api"
 import { errorMessageOf, parseJson } from "./api-request"
 import {
@@ -21,6 +31,7 @@ export class SourceMapUploadError extends Schema.TaggedError<SourceMapUploadErro
 		message: Schema.String,
 		minifiedPath: Schema.String,
 		status: Schema.optionalKey(Schema.Number),
+		retryAfterSeconds: Schema.optionalKey(Schema.Number),
 		cause: Schema.optionalKey(Schema.Defect()),
 	},
 ) {}
@@ -68,6 +79,34 @@ export const uploadParams = (input: {
 
 const IdField = Schema.Struct({ id: Schema.String })
 
+/** `Retry-After` in seconds; its date form is left to the backoff. */
+const retryAfterOf = (headers: Headers.Headers): Option.Option<number> =>
+	Option.filter(Option.map(Headers.get(headers, "retry-after"), Number), (seconds) =>
+		Number.isFinite(seconds),
+	)
+
+/** The API allows 600 requests a minute per key, so a large build runs into its 429. */
+const MAX_RETRY_AFTER_SECONDS = 60
+
+const retryPolicy = {
+	while: (error: SourceMapUploadError) =>
+		error.status !== undefined && (error.status === 429 || error.status >= 500),
+	schedule: Schedule.exponential(Duration.millis(500)).pipe(
+		Schedule.setInputType<SourceMapUploadError>(),
+		Schedule.modifyDelay(({ duration, input }) =>
+			Effect.succeed(
+				Duration.max(
+					duration,
+					Duration.seconds(
+						Num.ReducerMin.combine(input.retryAfterSeconds ?? 0, MAX_RETRY_AFTER_SECONDS),
+					),
+				),
+			),
+		),
+	),
+	times: 4,
+}
+
 const send = (
 	options: UploadOptions,
 	params: ReadonlyArray<readonly [string, string]>,
@@ -108,8 +147,12 @@ const send = (
 			message: `HTTP ${response.status}: ${detail}`,
 			minifiedPath,
 			status: response.status,
+			...Option.match(retryAfterOf(response.headers), {
+				onNone: () => undefined,
+				onSome: (retryAfterSeconds) => ({ retryAfterSeconds }),
+			}),
 		})
-	})
+	}).pipe(Effect.retry(retryPolicy))
 
 /**
  * Upload every map below `dir` whose JS file is there too, one upload per JS file. A map a file
