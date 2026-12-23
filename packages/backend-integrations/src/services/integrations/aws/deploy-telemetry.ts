@@ -204,6 +204,18 @@ const buildIds = (accountId: string, region: string, buildId: string) => {
 const GIT_SOURCE = /^(?:GITHUB|GITHUB_ENTERPRISE|BITBUCKET|GITLAB|GITLAB_SELF_MANAGED|CODECOMMIT)$/u
 const COMMIT_SHA = /^[0-9a-f]{40}$/u
 
+/** The page of a git source. A clone URL can carry credentials, so only its host and path are kept. */
+const repositoryUrl = (location: string | null | undefined): string | undefined =>
+	Option.getOrUndefined(
+		Option.map(
+			Option.filter(present(location), (text) => URL.canParse(text)),
+			(text) => {
+				const { protocol, host, pathname } = new URL(text)
+				return Str.replace(/\.git$/u, "")(`${protocol}//${host}${pathname}`)
+			},
+		),
+	)
+
 const codeBuildTelemetry = (origin: AwsEventOrigin, event: AwsEvent): TelemetryResult => {
 	const decoded = decodeCodeBuild(event.detail)
 	if (Option.isNone(decoded)) return Result.fail(UNREADABLE)
@@ -289,9 +301,7 @@ const codeBuildTelemetry = (origin: AwsEventOrigin, event: AwsEvent): TelemetryR
 		status: statusOf(status, reason),
 	}
 	const resource = resourceOf(origin, AWS_CI_SERVICE_NAMES.codebuild, undefined, {
-		"vcs.repository.url.full": isGit
-			? Str.replace(/\.git$/u, "")(info.source?.location ?? "")
-			: undefined,
+		"vcs.repository.url.full": isGit ? repositoryUrl(info.source?.location) : undefined,
 	})
 	const buildLog = Option.filter(
 		Option.map(
@@ -312,14 +322,39 @@ const codeBuildTelemetry = (origin: AwsEventOrigin, event: AwsEvent): TelemetryR
 const FAILURE_LINE =
 	/^\[Container\] .* (?:Phase complete: \S+ State: (?:FAILED|TIMED_OUT|FAULT|CLIENT_ERROR)|Phase context status code: \S|Command did not exit successfully)/u
 
-/** A failed build's log as records, each on the span of the phase that was running when it was written. */
+/** The phase a line of CodeBuild's own opens or closes. */
+const PHASE_LINE = /^\[Container\] .*?(?:Entering phase|Phase complete:) ([A-Z_]+)/u
+
+/**
+ * A failed build's log as records, each on the span of the phase that wrote it. CodeBuild names the
+ * phase in its own lines; phase times are whole seconds, too coarse where one ends and others start.
+ */
 export const buildLogRecords = (log: BuildLog, tail: AwsLogTail): ReadonlyArray<OtlpLogRecord> => {
+	const lines = Arr.filter(
+		Arr.map(tail.events, (event) => ({
+			timestampMs: event.timestampMs,
+			text: plainLogLine(event.message),
+		})),
+		({ text }) => text !== "",
+	)
+	const namedPhase = (line: { readonly text: string }) =>
+		Option.flatMap(present(PHASE_LINE.exec(line.text)?.[1]), (name) =>
+			Arr.findFirst(log.phases, (phase) => phase.name === name),
+		)
+	// Lines before the first named phase go by time, and to none after that phase.
+	const early = Option.match(Arr.findFirst(lines, namedPhase), {
+		onNone: () => log.phases,
+		onSome: (named) => Arr.take(log.phases, Num.increment(log.phases.indexOf(named))),
+	})
+	const phaseByTime = (timestamp: number) =>
+		Arr.findLast(early, (candidate) => candidate.startMs <= timestamp)
+
 	const recordAt = (
 		timestamp: number,
+		phase: Option.Option<BuildPhase>,
 		severity: { readonly severityNumber: number; readonly severityText: string },
 		body: string,
 	): OtlpLogRecord => {
-		const phase = Arr.findLast(log.phases, (candidate) => candidate.startMs <= timestamp)
 		const span = Option.match(phase, { onNone: () => log.root, onSome: (found) => found.span })
 		return {
 			timeUnixNano: unixNano(timestamp),
@@ -330,29 +365,28 @@ export const buildLogRecords = (log: BuildLog, tail: AwsLogTail): ReadonlyArray<
 			spanId: span.spanId,
 		}
 	}
-	const lines = Arr.flatMap(tail.events, (event) => {
-		const text = plainLogLine(event.message)
-		return text === ""
-			? []
-			: [
-					recordAt(
-						event.timestampMs,
-						FAILURE_LINE.test(text) ? SEVERITY_ERROR : SEVERITY_INFO,
-						clipLogLine(text),
-					),
-				]
+	const [, records] = Arr.mapAccum(lines, Option.none<BuildPhase>(), (current, line) => {
+		const named = Option.orElse(namedPhase(line), () => current)
+		const record = recordAt(
+			line.timestampMs,
+			Option.orElse(named, () => phaseByTime(line.timestampMs)),
+			FAILURE_LINE.test(line.text) ? SEVERITY_ERROR : SEVERITY_INFO,
+			clipLogLine(line.text),
+		)
+		return [named, record] as const
 	})
 	const first = Arr.head(tail.events)
 	return tail.truncated && Option.isSome(first)
 		? [
 				recordAt(
 					first.value.timestampMs,
+					phaseByTime(first.value.timestampMs),
 					SEVERITY_WARN,
 					`Log truncated: Maple keeps the end of a failed build's log. The full log is at ${log.url}`,
 				),
-				...lines,
+				...records,
 			]
-		: lines
+		: records
 }
 
 /** What a log line repeats of its span, so logs and spans join on it. */
@@ -564,6 +598,7 @@ const lastSegment = (arn: string) => Option.getOrElse(Arr.last(Str.split("/")(ar
 /** A log under the ECS service, named as the service's CloudWatch metrics are. */
 const ecsLog = (
 	origin: AwsEventOrigin,
+	event: AwsEvent,
 	serviceName: string,
 	cluster: string | undefined,
 	record: Pick<OtlpLogRecord, "severityNumber" | "severityText"> & {
@@ -580,7 +615,8 @@ const ecsLog = (
 				severityNumber: record.severityNumber,
 				severityText: record.severityText,
 				body: { stringValue: record.body },
-				attributes: attrs(record.attributes),
+				// A log has no id of its own to tell a second delivery by.
+				attributes: attrs({ ...record.attributes, "maple.aws.event_id": event.id }),
 			},
 		]),
 	})
@@ -599,7 +635,7 @@ const deploymentTelemetry = (origin: AwsEventOrigin, event: AwsEvent): Telemetry
 	const { eventName, deploymentId, reason } = decoded.value
 	const failed = eventName === "SERVICE_DEPLOYMENT_FAILED"
 	const said = reason === null || reason === undefined || reason === "" ? "" : `: ${reason}`
-	return ecsLog(origin, service.value, path.value.length > 1 ? path.value[0] : undefined, {
+	return ecsLog(origin, event, service.value, path.value.length > 1 ? path.value[0] : undefined, {
 		...(failed ? SEVERITY_ERROR : SEVERITY_INFO),
 		timeMs: origin.timeMs,
 		body: failed ? `ECS deployment failed${said}` : "ECS deployment completed",
@@ -621,7 +657,10 @@ const STOPPED_BY_ECS = new Set([137, 143])
  * The container that brought a task down. ECS does not name it: it is one that failed on its own
  * before one ECS may have ended with the task.
  */
-const failingContainer = (containers: ReadonlyArray<TaskContainer>): Option.Option<TaskContainer> => {
+const failingContainer = (
+	containers: ReadonlyArray<TaskContainer>,
+	isService: boolean,
+): Option.Option<TaskContainer> => {
 	const failed = Arr.filter(containers, (container) => {
 		const said = container.reason !== null && container.reason !== undefined && container.reason !== ""
 		return said || (container.exitCode ?? 0) !== 0
@@ -631,8 +670,11 @@ const failingContainer = (containers: ReadonlyArray<TaskContainer>): Option.Opti
 		(container) => !STOPPED_BY_ECS.has(container.exitCode ?? 0) || Str.isNonEmpty(container.reason ?? ""),
 	)
 	if (Option.isSome(onItsOwn)) return onItsOwn
-	// One that finished cleanly ended the task; the rest were stopped with it.
-	return Arr.some(containers, (container) => container.exitCode === 0) ? Option.none() : Arr.head(failed)
+	// In a job, one that finished cleanly ended the task and the rest were stopped with it. A
+	// service's task is not meant to finish: there it is a helper that ran before the one killed.
+	return !isService && Arr.some(containers, (container) => container.exitCode === 0)
+		? Option.none()
+		: Arr.head(failed)
 }
 
 const TASK_EVENTS = {
@@ -649,14 +691,15 @@ const taskTelemetry = (origin: AwsEventOrigin, event: AwsEvent): TelemetryResult
 	if (Option.isNone(decoded)) return Result.fail(UNREADABLE)
 	const task = decoded.value
 	if (!isTaskEvent(task.stopCode)) return Result.fail("task_not_failed")
-	const container = failingContainer(task.containers ?? [])
+	const group = task.group ?? ""
+	const isService = Str.startsWith("service:")(group)
+	const container = failingContainer(task.containers ?? [], isService)
 	// A job that ran to its end stops the same way a crash does.
 	if (task.stopCode === "EssentialContainerExited" && Option.isNone(container)) {
 		return Result.fail("clean_exit")
 	}
 	const { name, title } = TASK_EVENTS[task.stopCode]
 	const [family, revision] = Str.split(":")(lastSegment(task.taskDefinitionArn))
-	const group = task.group ?? ""
 	const failing = Option.getOrUndefined(container)
 	const exit =
 		failing?.exitCode === null || failing?.exitCode === undefined
@@ -673,7 +716,8 @@ const taskTelemetry = (origin: AwsEventOrigin, event: AwsEvent): TelemetryResult
 	const stoppedMs = timestampMs(task.stoppedAt ?? "")
 	return ecsLog(
 		origin,
-		Str.startsWith("service:")(group) ? Str.slice("service:".length)(group) : family,
+		event,
+		isService ? Str.slice("service:".length)(group) : family,
 		lastSegment(task.clusterArn),
 		{
 			...SEVERITY_ERROR,

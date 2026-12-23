@@ -103,11 +103,13 @@ Turn on **Builds and deploys** under **What Maple collects**, then run the setup
 
 When a build fails, Maple also reads the end of its log from CloudWatch (up to 5 MB) and puts each line on the phase that wrote it. Successful builds send no log. The role may read `/aws/codebuild/*` only, so a project that logs to a group with another name shows the failure reason without the log.
 
-ECS reports a failed deployment only for services with the [deployment circuit breaker](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html) turned on. Without it you still get a log for each task that fails.
+ECS reports a failed deployment only for services with the [deployment circuit breaker](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html) or [deployment alarms](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-alarm-failure.html) turned on. Without them you still get a log for each task that fails.
 
 What your containers print is not part of this. Send it from the task itself [with OpenTelemetry](/docs/instrumentation).
 
-These events need the CloudShell script. The console template alone, and the Terraform file, create no event rule. The traces and logs count toward your usage like any other.
+Only the CloudShell script sets up these events. If you created the stack from the console template, run the script once: it updates the same stack. A role created with Terraform cannot send them yet, and the script cannot add them, because it would create a second role with the same name.
+
+The traces and logs count toward your usage like any other. AWS can deliver an event twice. A build or pipeline run still gives one trace, but an ECS log then appears twice, with the same `maple.aws.event_id`.
 
 To be told about a failure, create an [alert rule](/docs/alerting/alert-rules) on error logs of the ECS service, or on failed traces of `aws-codebuild`.
 
@@ -124,9 +126,9 @@ To cut Maple off at once, delete the role, or remove its trust in Maple's identi
 - **The role cannot read its own policies.** The `maple-self-read` policy was removed or changed. Run the script again to repair it.
 - **AWS could not verify Maple's identity token.** A problem on Maple's side. Nothing in your account needs to change.
 - **No metrics arriving.** Nothing has arrived since the stream was set up. Run the stream script again: it deploys the stream in each region.
-- **No builds or deployments arriving.** Run the setup script again after turning the module on: it adds the event rule. Only runs that finish after that are sent.
+- **No builds or deployments arriving.** Run the setup script again after turning the module on: it adds the event rule, and names any region where it could not. Only runs that finish after that are sent.
 - **A failed build has no log.** The project logs to a group outside `/aws/codebuild/`, or has CloudWatch logs turned off.
-- **A failed ECS deployment is missing.** Turn on the deployment circuit breaker for the service.
+- **A failed ECS deployment is missing.** Turn on the deployment circuit breaker or deployment alarms for the service.
 - **Metrics stopped.** CloudWatch stopped sending. Check that each region's `maple-metrics-<id>` stack still exists, or run the script again.
 
 ## Disconnect

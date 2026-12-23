@@ -1,5 +1,14 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Effect, Layer, Option, Record as Rec, Schema } from "effect"
+import {
+	Array as Arr,
+	ConfigProvider,
+	Effect,
+	Layer,
+	Number as Num,
+	Option,
+	Record as Rec,
+	Schema,
+} from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import { AwsAccountId, OrgId, UserId } from "@maple/primitives"
@@ -119,7 +128,7 @@ const makeWorld = (options: { readonly logPages?: LogPages } = {}) => {
 	const aws = makeFakeAws()
 	const sent: Array<Sent> = []
 	const logReads: Array<{ readonly host: string; readonly body: string }> = []
-	const ingest = { status: 200 }
+	const ingest = { status: 200, failNext: 0 }
 	const pages = options.logPages ?? []
 	const client = HttpClient.make((request) => {
 		const url = new URL(request.url)
@@ -127,7 +136,9 @@ const makeWorld = (options: { readonly logPages?: LogPages } = {}) => {
 		const respond = (response: Response) => Effect.succeed(HttpClientResponse.fromWeb(request, response))
 		if (url.host === "ingest.test") {
 			sent.push({ path: url.pathname, key: request.headers["authorization"] ?? "", body })
-			return respond(new Response("{}", { status: ingest.status }))
+			const failed = ingest.failNext > 0
+			if (failed) ingest.failNext = Num.decrement(ingest.failNext)
+			return respond(new Response("{}", { status: failed ? 503 : ingest.status }))
 		}
 		if (request.headers["x-amz-target"] === "Logs_20140328.GetLogEvents") {
 			logReads.push({ host: url.host, body })
@@ -234,7 +245,10 @@ const codeBuild = (status: string, overrides: Readonly<Record<string, unknown>> 
 			initiator: "codepipeline/release",
 			"build-start-time": "Sep 1, 2017 4:12:29 PM",
 			"source-version": "main",
-			source: { type: "GITHUB", location: "https://github.com/acme/shop.git" },
+			source: {
+				type: "GITHUB",
+				location: "https://x-token-auth:source_plaintext_secret@github.com/acme/shop.git",
+			},
 			logs: {
 				"group-name": "/aws/codebuild/shop",
 				"stream-name": "8745a7a9-c340-456a-9166-edf953571bab",
@@ -244,6 +258,7 @@ const codeBuild = (status: string, overrides: Readonly<Record<string, unknown>> 
 				status === "FAILED"
 					? phase("BUILD", "4:13:05", "4:14:21", "FAILED", [EXIT_1])
 					: phase("BUILD", "4:13:05", "4:14:21"),
+				phase("POST_BUILD", "4:14:21", "4:14:21"),
 				{ "phase-type": "COMPLETED", "start-time": "Sep 1, 2017 4:14:26 PM" },
 			],
 			...overrides,
@@ -279,11 +294,18 @@ describe("AWS build and deployment events", () => {
 		const world = makeWorld({
 			logPages: [
 				[
-					{ timestamp: at("16:13:20"), message: "\u001b[31m1 failing\u001b[0m\n" },
+					// The phases after BUILD start in the second it fails in.
+					{ timestamp: at("16:14:21.100"), message: "\u001b[31m1 failing\u001b[0m\n" },
 					{
-						timestamp: at("16:14:21"),
+						timestamp: at("16:14:21.200"),
 						message: "[Container] 2017/09/01 16:14:21 Phase complete: BUILD State: FAILED\n",
 					},
+					{ timestamp: at("16:14:21.210"), message: "still BUILD\n" },
+					{
+						timestamp: at("16:14:21.300"),
+						message: "[Container] 2017/09/01 16:14:21 Entering phase POST_BUILD\n",
+					},
+					{ timestamp: at("16:14:21.310"), message: "cleaning up\n" },
 				],
 				[
 					{ timestamp: at("16:12:40"), message: "Waiting for agent ping\n" },
@@ -323,9 +345,10 @@ describe("AWS build and deployment events", () => {
 					["RUN shop", 2],
 					["PROVISIONING", 1],
 					["BUILD", 2],
+					["POST_BUILD", 1],
 				],
 			)
-			const [root, provisioning, build] = spans
+			const [root, provisioning, build, postBuild] = spans
 			assert.deepInclude(root?.attributes, {
 				"cicd.pipeline.name": "shop",
 				"cicd.pipeline.run.id": BUILD_ID,
@@ -338,6 +361,7 @@ describe("AWS build and deployment events", () => {
 			assert.strictEqual(build?.parentSpanId, root?.spanId)
 			// A build's environment variables may hold secrets.
 			assert.notInclude(world.sent[0]?.body, "npm_plaintext_secret")
+			assert.notInclude(world.sent[0]?.body, "source_plaintext_secret")
 
 			yield* Effect.forEach(deferred, (work) => work, { discard: true })
 			assert.deepStrictEqual(
@@ -355,6 +379,9 @@ describe("AWS build and deployment events", () => {
 						"ERROR",
 						build?.spanId,
 					],
+					["still BUILD", "INFO", build?.spanId],
+					["[Container] 2017/09/01 16:14:21 Entering phase POST_BUILD", "INFO", postBuild?.spanId],
+					["cleaning up", "INFO", postBuild?.spanId],
 				],
 			)
 			assert.strictEqual(world.sent[1]?.key, world.sent[0]?.key)
@@ -362,6 +389,30 @@ describe("AWS build and deployment events", () => {
 			// EventBridge may deliver twice: the second lands on the same spans.
 			yield* deliver(codeBuild("FAILED"))
 			assert.strictEqual(world.sent[2]?.body, world.sent[0]?.body)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("sends the end of a long build log first, and a failed batch again", () => {
+		const world = makeWorld({
+			logPages: [
+				Arr.makeBy(1500, (index) => ({
+					timestamp: at("16:13:20") + index,
+					message: `line ${index}`,
+				})),
+			],
+		})
+		return Effect.gen(function* () {
+			const { deliver } = yield* connect(world)
+			const deferred: Array<Effect.Effect<void>> = []
+			yield* deliver(codeBuild("FAILED")).pipe(
+				Effect.provideService(AfterResponse, (work) => Effect.sync(() => void deferred.push(work))),
+			)
+			world.ingest.failNext = 1
+			yield* Effect.forEach(deferred, (work) => work, { discard: true })
+			const batches = Arr.map(Arr.drop(world.sent, 1), (sent) => recordsOf(sent).records)
+			assert.strictEqual(batches[0]?.[0]?.body.stringValue, "line 1000")
+			assert.lengthOf(batches, 3)
+			assert.deepStrictEqual(Arr.map(batches, (batch) => batch.length).sort(), [1000, 500, 500])
 		}).pipe(Effect.provide(world.layer))
 	})
 
@@ -534,6 +585,7 @@ describe("AWS build and deployment events", () => {
 				"process.exit.code": 1,
 				"aws.ecs.task.family": "checkout-task",
 				"aws.ecs.task.revision": "5",
+				"maple.aws.event_id": "c030038d-8c4d-6141-9545-00ff7b7153ab",
 			})
 			// Out of memory is a SIGKILL of its own, and a task no service runs goes by its family.
 			yield* deliver(
@@ -547,14 +599,29 @@ describe("AWS build and deployment events", () => {
 			)
 			assert.strictEqual(last().resource["service.name"], "checkout-task")
 
+			// A service's task is not meant to finish: the clean exit is a helper's.
+			yield* deliver(
+				crashed([
+					{ name: "init", exitCode: 0 },
+					{ name: "web", exitCode: 137 },
+				]),
+			)
+			assert.strictEqual(
+				last().records[0]?.body.stringValue,
+				"ECS task crashed: container web exited with code 137",
+			)
+
 			const kept = world.sent.length
 			// A job that finished takes its sidecar down with it.
 			assert.deepStrictEqual(
 				yield* deliver(
-					crashed([
-						{ name: "job", exitCode: 0 },
-						{ name: "sidecar", exitCode: 137 },
-					]),
+					crashed(
+						[
+							{ name: "job", exitCode: 0 },
+							{ name: "sidecar", exitCode: 137 },
+						],
+						{ group: "family:checkout-task" },
+					),
 				),
 				{ outcome: "ignored", reason: "clean_exit" },
 			)
@@ -590,6 +657,23 @@ describe("AWS build and deployment events", () => {
 				reason: "source_paused",
 			})
 			assert.lengthOf(world.sent, before)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("is granted only by a stack that sends events", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			const { checked } = yield* connect(world)
+			const connections = yield* AwsConnectionService
+			const setup = yield* connections.setup(orgId, checked.id)
+			// The template alone, as the console deploys it: no key, so no event rule.
+			world.aws.deploy(ACCOUNT, setup.cloudformationTemplate, { sendsEvents: false })
+			yield* TestClock.adjust("10 seconds")
+			const console = yield* connections.check(orgId, checked.id)
+			assert.deepStrictEqual(console.grantedModules, [])
+			assert.isTrue(console.setupOutdated)
+			assert.notInclude(setup.terraform, "logs:GetLogEvents")
+			assert.include(setup.terraform, "Not in this file: Builds and deploys")
 		}).pipe(Effect.provide(world.layer))
 	})
 

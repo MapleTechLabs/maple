@@ -1,7 +1,7 @@
 import { awsConnectionResourceNames, awsOidcIssuer, awsOidcSubject, awsRoleArn } from "@maple/domain/aws"
 import { IntegrationsPersistenceError } from "@maple/domain/http"
 import { AwsRegion, type OrgId, UserId } from "@maple/primitives"
-import { Clock, Context, Duration, Effect, Layer, Option, Result, Schema, Stream } from "effect"
+import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option, Result, Schema } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { runAfterResponse } from "@maple/backend-platform/after-response"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -28,13 +28,14 @@ import {
 import { makeAwsOidcSigner } from "./oidc"
 
 const SYSTEM_USER_ID = Schema.decodeSync(UserId)("system-aws-events")
-/** EventBridge gives up on a delivery after 5 seconds and sends it again. */
+/** EventBridge gives up on a delivery after 5 seconds and sends it again; this covers every attempt. */
 const EVENT_TIMEOUT = Duration.seconds(3)
 /** The invocation lives 30 seconds past its response. */
 const BUILD_LOG_TIMEOUT = Duration.seconds(25)
 /** Pages of 1 MB, from the end of the log: a build fails there. */
 const BUILD_LOG_PAGES = 5
 const LOG_BATCH_SIZE = 1000
+const LOG_BATCH_CONCURRENCY = 4
 
 const decodeRegion = Schema.decodeUnknownOption(AwsRegion)
 
@@ -76,6 +77,7 @@ export class AwsDeployEventHandler extends Context.Service<
 					(error) => isIngestSendError(error) && error.status === 401,
 					() => Effect.andThen(ingestKeys.forget(orgId), attempt),
 				),
+				Effect.timeout(EVENT_TIMEOUT),
 			)
 		}
 
@@ -116,16 +118,19 @@ export class AwsDeployEventHandler extends Context.Service<
 					BUILD_LOG_PAGES,
 				)
 				const records = buildLogRecords(log, tail)
-				yield* Stream.fromIterable(records).pipe(
-					Stream.grouped(LOG_BATCH_SIZE),
-					Stream.runForEach((batch) =>
-						ingest.send({
-							signal: "logs",
-							ingestKey,
-							payload: buildLogPayload(log, batch),
-							label: "CodeBuild log",
-						}),
-					),
+				// The end first: that is where the build failed, and the time left may not fit it all.
+				yield* Effect.forEach(
+					Arr.reverse(Arr.chunksOf(records, LOG_BATCH_SIZE)),
+					(batch) =>
+						ingest
+							.send({
+								signal: "logs",
+								ingestKey,
+								payload: buildLogPayload(log, batch),
+								label: "CodeBuild log",
+							})
+							.pipe(Effect.retry({ times: 2, while: (error) => !isRefusal(error) })),
+					{ concurrency: LOG_BATCH_CONCURRENCY, discard: true },
 				)
 				yield* Effect.annotateCurrentSpan("maple.cicd.log_record_count", records.length)
 			}).pipe(

@@ -24,9 +24,9 @@ export const MODULE_COPY = {
 		signal: "events",
 		countsTowardIngest: true,
 		waiting:
-			"AWS starts sending builds and deployments once the CloudShell script has run. The console template and Terraform do not set up events.",
+			"AWS starts sending builds and deployments once the CloudShell script has run. Setups made with Terraform cannot send them yet.",
 		needsUpdate:
-			"AWS does not send builds and deployments yet. Run the CloudShell script again to add the event rule; the console template and Terraform do not set it up.",
+			"AWS does not send builds and deployments yet. Run the CloudShell script again to set that up. Setups made with Terraform cannot send them yet.",
 		open: {
 			href: hrefOf(
 				AppRoute.Traces({

@@ -63,7 +63,20 @@ const TrustDocument = Schema.Struct({
 const RoleProperties = Schema.Struct({
 	RoleName: Schema.String,
 	AssumeRolePolicyDocument: TrustDocument,
-	ManagedPolicyArns: Schema.Array(Schema.Union([Schema.String, Schema.Struct({ Ref: Schema.String })])),
+	ManagedPolicyArns: Schema.Array(
+		Schema.Union([
+			Schema.String,
+			Schema.Struct({ Ref: Schema.String }),
+			// Attached when the stack was given an events key.
+			Schema.Struct({
+				"Fn::If": Schema.Tuple([
+					Schema.Literal("DeliverEvents"),
+					Schema.Struct({ Ref: Schema.String }),
+					Schema.Unknown,
+				]),
+			}),
+		]),
+	),
 	Policies: Schema.Array(Schema.Struct({ PolicyName: Schema.String })),
 	Tags: Schema.Array(Schema.Struct({ Key: Schema.String, Value: Schema.String })),
 })
@@ -79,6 +92,7 @@ export const deployTemplate = (
 	accountId: string,
 	templateJson: string,
 	createsProvider = true,
+	sendsEvents = true,
 ): { readonly role: FakeRole; readonly provider: FakeProvider | undefined } => {
 	const template = Schema.decodeSync(Schema.fromJsonString(Template))(templateJson)
 	const resources = template.Resources
@@ -88,11 +102,13 @@ export const deployTemplate = (
 	const [statement] = properties.AssumeRolePolicyDocument.Statement
 	if (statement === undefined) throw new Error("role has no trust statement")
 	if (statement.Action !== "sts:AssumeRoleWithWebIdentity") throw new Error("role is not federated")
-	const attachedPolicyNames = Arr.map(properties.ManagedPolicyArns, (arn) => {
-		if (typeof arn === "string") return Str.split("/")(arn).at(-1) ?? arn
-		const policy = resources[arn.Ref]
-		if (policy === undefined) throw new Error(`no resource ${arn.Ref}`)
-		return Schema.decodeUnknownSync(PolicyProperties)(policy.Properties).ManagedPolicyName
+	const attachedPolicyNames = Arr.flatMap(properties.ManagedPolicyArns, (arn) => {
+		if (typeof arn === "string") return [Str.split("/")(arn).at(-1) ?? arn]
+		if ("Fn::If" in arn && !sendsEvents) return []
+		const { Ref } = "Fn::If" in arn ? arn["Fn::If"][1] : arn
+		const policy = resources[Ref]
+		if (policy === undefined) throw new Error(`no resource ${Ref}`)
+		return [Schema.decodeUnknownSync(PolicyProperties)(policy.Properties).ManagedPolicyName]
 	})
 	const federated = statement.Principal.Federated
 	const provider = Option.getOrUndefined(
@@ -177,11 +193,18 @@ export interface FakeAws {
 	readonly calls: Array<string>
 	/** The role ARN of every AssumeRoleWithWebIdentity, in order. */
 	readonly assumed: Array<string>
-	/** Deploys a template. Without `createsProvider` it leaves the OIDC provider out, as `CreateOidcProvider=false` does. */
+	/**
+	 * Deploys a template. Without `createsProvider` it leaves the OIDC provider out, as
+	 * `CreateOidcProvider=false` does; without `sendsEvents` it has no `EventsKey`, as in the console.
+	 */
 	readonly deploy: (
 		accountId: string,
 		templateJson: string,
-		options?: { readonly createsProvider?: boolean; readonly providerAudience?: string },
+		options?: {
+			readonly createsProvider?: boolean
+			readonly sendsEvents?: boolean
+			readonly providerAudience?: string
+		},
 	) => void
 	/** Deletes every role of an account, as deleting its stack would. Providers are retained. */
 	readonly deleteStacks: (accountId: string) => void
@@ -271,7 +294,12 @@ export const makeFakeAws = (issuerPublicKeyPem: string = MAPLE_TEST_OIDC_KEY.pub
 		failWith: undefined,
 		deploy: (accountId, templateJson, options) => {
 			const createsProvider = options?.createsProvider !== false
-			const { role, provider } = deployTemplate(accountId, templateJson, createsProvider)
+			const { role, provider } = deployTemplate(
+				accountId,
+				templateJson,
+				createsProvider,
+				options?.sendsEvents,
+			)
 			roles.set(`arn:aws:iam::${accountId}:role/${role.roleName}`, role)
 			if (provider !== undefined && createsProvider) {
 				const clientIds =

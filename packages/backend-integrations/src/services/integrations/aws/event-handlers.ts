@@ -13,6 +13,8 @@ export interface AwsEventConnection {
 
 /** An event as EventBridge sends every one; its module reads `detail`. */
 export const AwsEvent = Schema.Struct({
+	/** The same for every delivery of one event. */
+	id: Schema.optionalKey(Schema.String),
 	source: Schema.String,
 	"detail-type": Schema.String,
 	account: Schema.optionalKey(Schema.String),
