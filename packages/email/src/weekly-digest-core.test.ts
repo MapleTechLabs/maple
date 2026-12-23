@@ -204,3 +204,21 @@ it("deriveDigestStatus", () => {
 		expect.soft(moreErrors.headline).toContain("errors up 30.0%")
 	}
 })
+
+it("a week too small for a percentage states its errors instead of calling them flat", () => {
+	const withErrors = (value: number) =>
+		deriveDigestStatus({
+			...healthyDigestProps,
+			summary: { ...healthyDigestProps.summary, errors: { value, delta: computeDelta(value, 50) } },
+		}).headline
+	expect.soft(withErrors(1_200)).toContain("requests, 1.2K errors.")
+	expect.soft(withErrors(1)).toContain("requests, 1 error.")
+	expect
+		.soft(
+			deriveDigestStatus({
+				...healthyDigestProps,
+				summary: { ...healthyDigestProps.summary, errors: { value: 0, delta: { kind: "none" } } },
+			}).headline,
+		)
+		.toContain("requests, no errors.")
+})

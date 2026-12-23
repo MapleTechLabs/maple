@@ -277,13 +277,16 @@ export function deriveDigestStatus(props: WeeklyDigestProps): DigestStatus {
 		}
 	}
 
+	// `none` is a base too small for a percentage, not a flat week: 50 errors last week, 5,000 this one.
 	const errDir =
 		errorsDelta.kind === "new"
 			? "first errors this week"
 			: errorsDelta.kind === "gone"
 				? "errors cleared"
 				: errorsDelta.kind === "none"
-					? "errors flat"
+					? errs === 0
+						? "no errors"
+						: `${fmtNum(errs)} error${errs === 1 ? "" : "s"}`
 					: errorsDelta.value <= -0.05
 						? `errors down ${fmtDeltaAbs(errorsDelta.value)}`
 						: errorsDelta.value >= 0.05
