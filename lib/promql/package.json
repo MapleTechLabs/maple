@@ -20,7 +20,6 @@
 	"devDependencies": {
 		"@maple/oracle": "workspace:*",
 		"@types/node": "catalog:tooling",
-		"esbuild": "^0.28.0",
 		"typescript": "catalog:tooling",
 		"vite": "catalog:",
 		"vitest": "catalog:"
