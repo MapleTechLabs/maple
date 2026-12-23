@@ -49,6 +49,12 @@ const inspect = (result: SpanDetailResult) => {
 }
 
 describe("inspect_span", () => {
+	it("looks for the span's logs around the span, however old it is", () => {
+		expect(inspect(found({})).text).toContain(
+			`search_logs trace_id="${TRACE_ID}" span_id="${SPAN_ID}" start_time="2026-10-27 06:48:56" end_time="2026-10-27 08:48:56"`,
+		)
+	})
+
 	it("keeps a renamed Worker custom span's stored name, ids, status and Cloudflare context", () => {
 		const { output, text } = inspect(
 			found({
