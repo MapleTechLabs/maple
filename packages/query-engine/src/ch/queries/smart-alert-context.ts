@@ -121,13 +121,16 @@ export function smartAlertSeriesQuery(opts: SmartAlertContextOpts) {
 		.select(($) => {
 			const signal = measured($, opts)
 			const request = isRequest($)
+			const failed = isFailure($, opts.failures)
+			// Beside a failing step, a request that answers 5xx failed too, whatever its span says.
+			const requestFailed = opts.subject === "operations" ? failed.or(isFailure($, "http")) : failed
 			return {
 				minute: CH.toStartOfMinute(finishedAt($)),
 				calls: CH.countIf(signal),
-				failures: CH.countIf(signal.and(isFailure($, opts.failures))),
+				failures: CH.countIf(signal.and(failed)),
 				p90Ms: p90Ms($, signal),
 				requests: CH.countIf(request),
-				requestFailures: CH.countIf(request.and(isFailure($, opts.failures))),
+				requestFailures: CH.countIf(request.and(requestFailed)),
 				requestP90Ms: p90Ms($, request),
 			}
 		})
@@ -176,7 +179,12 @@ export function smartAlertContributorsQuery(opts: SmartAlertContributorsOpts) {
 				name:
 					opts.subject === "database"
 						? CH.rawExpr(DB_QUERY_PUBLIC_LABEL_SQL, T.string)
-						: displaySpanName($),
+						: opts.subject === "operations" && opts.target !== undefined
+							? // The detector measured the raw name, which can cover several display names.
+								sql(
+									T.string,
+								)`if(${isTarget(opts.target)}, ${$.SpanName}, ${displaySpanName($)})`
+							: displaySpanName($),
 				blamed:
 					opts.target === undefined
 						? CH.lit(0)

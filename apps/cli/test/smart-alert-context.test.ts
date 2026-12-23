@@ -82,6 +82,12 @@ describeWithChdb("smart alert context", () => {
 				...Arr.makeBy(4, (i) => query("rules", "SELECT", 20, start + i * 1000)),
 				...Arr.makeBy(5, (i) => request("/chat", slow ? 1200 : 80, start + i * 1000)),
 				request("/health", 1, start, slow ? "503" : "200"),
+				// One operation that is shown under a name for each path.
+				...Arr.makeBy(2, (i) => ({
+					...step("GET", start + i * 1000, slow && i === 0),
+					kind: "Client" as const,
+					attributes: { "http.request.method": "GET", "url.path": i === 0 ? "/a" : "/b" },
+				})),
 				...Arr.makeBy(3, (i) => step("vault.fetchKey", start + i * 1000, slow && i < 2)),
 				// Called by another traced service: a request, but not one the detector counts by route.
 				{ ...request("/internal", 1, start, "503"), parent: "caller" },
@@ -208,26 +214,34 @@ describeWithChdb("smart alert context", () => {
 		expect(series.at(-1)).toMatchObject({ calls: 1, failures: 1, requests: 7, requestFailures: 2 })
 	})
 
-	test("a failing step inside a request is found by its hash", () => {
+	const failingStep = (name: string) => {
 		const hash =
 			decodeJsonEachRow(Schema.Struct({ hash: Schema.String }))(
-				db.query("SELECT toString(cityHash64('vault.fetchKey')) AS hash"),
+				db.query(`SELECT toString(cityHash64('${name}')) AS hash`),
 			)[0]?.hash ?? ""
-		const opts = {
+		return {
 			subject: "operations",
 			failures: "span",
 			environment: "column",
 			target: { kind: "operation", hash },
 		} as const
+	}
+
+	test("a failing step inside a request is found by its hash", () => {
+		const opts = failingStep("vault.fetchKey")
 		const contributors = contributorsOf({ ...opts, rankBy: "failing" })
-		expect(contributors).toHaveLength(1)
 		expect(contributors[0]).toMatchObject({ name: "vault.fetchKey", blamed: 1, calls: 3, failures: 2 })
-		// The requests beside it are counted as before.
+		// A request that answered 5xx counts as failed, though its span is not marked as an error.
 		expect(seriesOf(opts).at(-1)).toMatchObject({
 			calls: 3,
 			failures: 2,
 			requests: 7,
-			requestFailures: 0,
+			requestFailures: 2,
 		})
+	})
+
+	test("a failing step keeps the one name the detector measured", () => {
+		const contributors = contributorsOf({ ...failingStep("GET"), rankBy: "failing" })
+		expect(contributors[0]).toMatchObject({ name: "GET", blamed: 1, calls: 2, failures: 1 })
 	})
 })
