@@ -32,11 +32,10 @@ export type BreakdownRow = typeof BreakdownRow.Type
 export const fetchMetricEntry = (metricName: string, bounds: TimeBounds, apiBase: string) =>
 	Effect.map(
 		queryRows(
-			CH.compile(CH.listMetricsQuery({ search: metricName, limit: 50 }), localParams(bounds)),
+			CH.compile(CH.listMetricsQuery({ exactName: metricName, limit: 50 }), localParams(bounds)),
 			apiBase,
 		),
-		(rows): MetricEntry | null =>
-			foldCatalogRows(Arr.filter(rows, (r) => r.metricName === metricName)).entries[0] ?? null,
+		(rows): MetricEntry | null => foldCatalogRows(rows).entries[0] ?? null,
 	)
 
 /** The timeseries: counters plot their per-second rate, the rest their average. */
