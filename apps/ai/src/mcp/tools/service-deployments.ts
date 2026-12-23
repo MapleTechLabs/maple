@@ -445,12 +445,20 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 						: [
 								doc.next(
 									"compare_periods",
-									{ around_time: first.current.firstSeen, service: first.current.service },
+									{
+										around_time: first.current.firstSeen,
+										service: first.current.service,
+										environment: first.current.environment || undefined,
+									},
 									`before/after the ${versionLabel(first.current)} rollout`,
 								),
 								doc.next(
 									"find_errors",
-									{ service: first.current.service, start_time: first.current.firstSeen },
+									{
+										service: first.current.service,
+										environment: first.current.environment || undefined,
+										start_time: first.current.firstSeen,
+									},
 									"errors since the new version started",
 								),
 							],
