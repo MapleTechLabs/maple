@@ -25,6 +25,7 @@ import {
 	STATUS_TONE,
 	type UptimeMonitor,
 	uptimeShare,
+	heartbeatScheduleLabel,
 } from "../../../kit/uptime/derive"
 import { GatedControl } from "../../../kit/GatedControl"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -170,7 +171,9 @@ export const KpiRail = (h: H, v: UptimeView) => {
 		compact: true,
 		subline:
 			changed === null || status === "paused" || status === "pending"
-				? `Every ${formatEvery(monitor.interval_seconds)}`
+				? monitor.config.type === "heartbeat"
+					? heartbeatScheduleLabel(monitor.config)
+					: `Every ${formatEvery(monitor.interval_seconds)}`
 				: `for ${formatSpan(Num.subtract(nowMs, toEpochMs(changed)))}`,
 	})
 	const pingAt = monitor.state.last_ping_at
