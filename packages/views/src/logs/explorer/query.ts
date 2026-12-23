@@ -1,4 +1,4 @@
-import { Number as Num, Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Equal, Option, Record as Rec, Schema } from "effect"
 import { severitySpellings } from "@maple/domain/log-severity"
 import { decodeLogAttributeFilter, logAttributeQueryFilters } from "../../lib/log-attribute-filters"
 import { attributeChipText, toQueryAttributeFilter } from "../../lib/where-clause-filters"
@@ -379,15 +379,23 @@ export const withoutChips = (query: LogsQuery, chips: ReadonlyArray<LogFilterChi
 }
 
 /**
- * The rail's floor pick: the pressed floor picked again lifts it. A floor the advanced filter set
- * takes the clause with it, as a removed chip does, so the panel never describes another list.
+ * An edited query. One that changes a param the advanced filter set takes the clause with it, as a
+ * removed chip does, so the panel never describes another list.
  */
-export const withSeverityFloor = (query: LogsQuery, floor: number): LogsQuery => {
-	const next = { ...query, minSeverity: query.minSeverity === floor ? undefined : floor }
-	return clauseParams(query.whereClause).includes("minSeverity")
-		? { ...next, whereClause: undefined }
-		: next
+export const editedQuery = (query: LogsQuery, next: LogsQuery): LogsQuery => {
+	const owned = clauseParams(query.whereClause)
+	const isClauseEdited = Arr.some(
+		LOGS_QUERY_KEYS,
+		(key) => owned.includes(key) && !Equal.equals(query[key], next[key]),
+	)
+	return isClauseEdited ? { ...next, whereClause: undefined } : next
 }
+
+/** The rail's floor pick: the pressed floor picked again lifts it. */
+export const withSeverityFloor = (query: LogsQuery, floor: number): LogsQuery => ({
+	...query,
+	minSeverity: query.minSeverity === floor ? undefined : floor,
+})
 
 /** The chip's id: its param, `attrs:<entry>` or `<param>:<index>`. */
 export const chipId = (chip: LogFilterChip): string =>
