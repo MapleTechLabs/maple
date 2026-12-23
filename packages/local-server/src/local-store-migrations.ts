@@ -44,6 +44,7 @@ import {
 	syncTreePromise as syncTree,
 } from "./durable-files"
 import { describeError, errnoCode, syscallError } from "./store-errors"
+import { commandScope, mapleCommand } from "./maple-command"
 import { livePidInFile } from "./process-liveness"
 import { MAPLE_VERSION } from "./version"
 import {
@@ -453,14 +454,14 @@ interface MigrationSessionOptions extends MigrationDbOptions {
 	readonly role?: MigrationStoreRole
 }
 
-const DIRTY_STORE_RECOVERY =
-	"Recover it with `maple restore --yes` if it has a checkpoint, or `maple start --reset` " +
-	"(this discards its live telemetry)."
+const dirtyStoreRecovery = (dataDir: string) => {
+	const scope = commandScope({ dataDir })
+	return `Recover it with \`${mapleCommand("restore --yes", scope)}\` if it has a checkpoint, or \`${mapleCommand("start --reset", scope)}\` (this discards its live telemetry).`
+}
 
 /** The one way out when a migration died with the source open. */
-const SOURCE_DIRTY_RECOVERY =
-	"Run `maple schema abandon --yes` to set the unfinished migration aside (the source is not touched). " +
-	DIRTY_STORE_RECOVERY
+const sourceDirtyRecovery = (dataDir: string) =>
+	`Run \`${mapleCommand("schema abandon --yes", commandScope({ dataDir }))}\` to set the unfinished migration aside (the source is not touched). ${dirtyStoreRecovery(dataDir)}`
 
 /** One chDB connection shared across a migration's queries. chDB allows a
  * single connection per process, so the session keeps at most one store open,
@@ -481,7 +482,8 @@ interface MigrationDbSession {
 	readonly close: Effect.Effect<void, MigrationError>
 }
 
-const makeMigrationDbSession = (): MigrationDbSession => {
+/** `storeDir` is the active store: a staged step can hold another directory open, and the hints name this one. */
+const makeMigrationDbSession = (storeDir: string): MigrationDbSession => {
 	let open: {
 		readonly dataDir: string
 		readonly db: Chdb
@@ -520,8 +522,8 @@ const makeMigrationDbSession = (): MigrationDbSession => {
 					return yield* migrationFailed(
 						`${role} store at ${dataDir} was not cleanly closed; refusing to reopen it during migration. ` +
 							(role === "target"
-								? "Run `maple schema abandon --yes` to set the staged target aside, then `maple schema migrate --yes` to rebuild it."
-								: SOURCE_DIRTY_RECOVERY),
+								? `Run \`${mapleCommand("schema abandon --yes", commandScope({ dataDir: storeDir }))}\` to set the staged target aside, then \`${mapleCommand("schema migrate --yes", commandScope({ dataDir: storeDir }))}\` to rebuild it.`
+								: sourceDirtyRecovery(storeDir)),
 					)
 				}
 				yield* fsCall(() => markStoreOpenDurable(dataDir))
@@ -1238,7 +1240,7 @@ export const executeMigrationChain = (
 	// load-bearing: promotion renames the source and target directories, so no
 	// connection (and no open-store sentinel) may outlive this function.
 	Effect.acquireUseRelease(
-		Effect.sync(() => makeMigrationDbSession()),
+		Effect.sync(() => makeMigrationDbSession(dataDir)),
 		(session) =>
 			Effect.suspend(() => {
 				let journal = input
@@ -1274,7 +1276,7 @@ const withMigrationMaintenanceLock = <A>(
 				existsSync(restoreTransactionPath(dataDir)) || existsSync(resetTransactionPath(dataDir))
 					? Effect.fail(
 							migrationFailed(
-								"checkpoint recovery is pending; run maple start once to reconcile it before migrating the local store",
+								`checkpoint recovery is pending; run \`${mapleCommand("start", commandScope({ dataDir }))}\` once to reconcile it before migrating the local store`,
 							),
 						)
 					: effect,
@@ -1380,6 +1382,9 @@ export interface RunMigrationOptions {
 const UNREADABLE_SOURCE_MARKER =
 	"the source store has no readable marker; unknown stores fail closed and cannot be migrated"
 
+export const noStoreYet = (dataDir: string) =>
+	`there is no local store at ${dataDir} yet, so there is nothing to migrate; \`${mapleCommand("start", commandScope({ dataDir }))}\` creates one with the current schema`
+
 /** Record a failed transaction in the journal, best effort, before the failure propagates. */
 const recordFailure = (dataDir: string, current: MigrationJournal, error: unknown) =>
 	Effect.gen(function* () {
@@ -1408,7 +1413,7 @@ const runLockedMigration = (
 		yield* assertNoLiveServer(dataDir)
 		if (yield* syncCall(() => isStoreDirty(dataDir)))
 			return yield* migrationFailed(
-				`source store became dirty before the migration lock was acquired. ${SOURCE_DIRTY_RECOVERY}`,
+				`source store became dirty before the migration lock was acquired. ${sourceDirtyRecovery(dataDir)}`,
 			)
 		// The canonical journal is created, validated, and written only UNDER the
 		// maintenance lock. The unlocked read above informed planning only: two
@@ -1490,7 +1495,12 @@ export const runLocalStoreMigration = (
 			journal = null
 		}
 
-		if (!markerState && journal === null) return yield* migrationFailed(UNREADABLE_SOURCE_MARKER)
+		if (!markerState && journal === null)
+			return yield* migrationFailed(
+				(yield* syncCall(() => storeHasData(dataDir)))
+					? UNREADABLE_SOURCE_MARKER
+					: noStoreYet(dataDir),
+			)
 		if (!markerState && journal !== null && journal.phase !== "promotion-started")
 			return yield* migrationFailed(
 				"unfinished migration has no readable source marker; refusing to resume",
@@ -1543,7 +1553,7 @@ export const runLocalStoreMigration = (
 		yield* assertRealFile(storeMarkerPath(dataDir), "source store marker")
 		if (yield* syncCall(() => isStoreDirty(dataDir)))
 			return yield* migrationFailed(
-				`source store was not cleanly closed. ${pendingJournal === null ? DIRTY_STORE_RECOVERY : SOURCE_DIRTY_RECOVERY}`,
+				`source store was not cleanly closed. ${pendingJournal === null ? dirtyStoreRecovery(dataDir) : sourceDirtyRecovery(dataDir)}`,
 			)
 
 		return yield* withMigrationMaintenanceLock(
