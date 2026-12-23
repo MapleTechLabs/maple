@@ -15,12 +15,8 @@
  * goes through an ingest gateway, which stamps the key's org: the way to seed a PR preview.
  */
 import { parseArgs } from "node:util"
-import {
-	type OtlpKeyValue,
-	type OtlpTracesPayload,
-	workflowJobToOtlp,
-	workflowRunToOtlp,
-} from "../packages/backend-vcs/src/services/vcs/ci-traces/otlp"
+import type { OtlpKeyValue, OtlpTracesPayload } from "../packages/backend-core/src/services/ingest/otlp"
+import { workflowJobToOtlp, workflowRunToOtlp } from "../packages/backend-vcs/src/services/vcs/ci-traces/otlp"
 import {
 	Number as Num,
 	DateTime,
