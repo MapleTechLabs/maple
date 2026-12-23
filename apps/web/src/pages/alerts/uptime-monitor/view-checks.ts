@@ -16,7 +16,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { formatAlertTime } from "@maple/web-data/alerts/form-utils"
+import { formatAlertTimeNear } from "@maple/web-data/alerts/form-utils"
 import { UPTIME_FAILED_CHECK_LIST_LIMIT } from "@maple/web-data/warehouse/uptime"
 import { Array as Arr, Option, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
@@ -100,7 +100,7 @@ const checksBody = (v: UptimeView): ChecksBody => {
 		const rows = checkRows(v.monitor)
 		return rows.length === 0
 			? { message: "No checks yet" }
-			: { rows, timeOf: (iso) => formatAlertTime(iso, v.timeZone), note: null }
+			: { rows, timeOf: (iso) => formatAlertTimeNear(iso, v.timeZone, v.nowMs), note: null }
 	}
 	if (v.stats._tag === "Failed") return { message: "The failed checks couldn't load." }
 	if (v.stats._tag === "Loading") return { message: "Loading failed checks…" }
