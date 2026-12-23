@@ -124,7 +124,9 @@ interface Sent {
 /** CloudWatch's pages of one stream, newest first, as `GetLogEvents` walks them backwards. */
 type LogPages = ReadonlyArray<ReadonlyArray<{ readonly timestamp: number; readonly message: string }>>
 
-const makeWorld = (options: { readonly logPages?: LogPages } = {}) => {
+const makeWorld = (
+	options: { readonly logPages?: LogPages; readonly failingPage?: number | undefined } = {},
+) => {
 	const testDb = freshDb()
 	const aws = makeFakeAws()
 	const sent: Array<Sent> = []
@@ -144,6 +146,9 @@ const makeWorld = (options: { readonly logPages?: LogPages } = {}) => {
 		if (request.headers["x-amz-target"] === "Logs_20140328.GetLogEvents") {
 			logReads.push({ host: url.host, body })
 			const page = Number(/"nextToken":"b\/(\d+)"/u.exec(body)?.[1] ?? "0")
+			if (page === options.failingPage) {
+				return respond(Response.json({ __type: "AccessDeniedException" }, { status: 400 }))
+			}
 			return respond(
 				Response.json(
 					// AWS answers the start of the stream with the token it was asked with.
@@ -419,8 +424,8 @@ describe("AWS build and deployment events", () => {
 
 	it.effect("says a log is cut only when there is more than it keeps", () => {
 		const page = (index: number) => [{ timestamp: at("16:14:00") - index, message: `page ${index}` }]
-		const firstLine = (pageCount: number) => {
-			const world = makeWorld({ logPages: Arr.makeBy(pageCount, page) })
+		const firstLine = (pageCount: number, failingPage?: number) => {
+			const world = makeWorld({ logPages: Arr.makeBy(pageCount, page), failingPage })
 			return Effect.gen(function* () {
 				const { deliver } = yield* connect(world)
 				yield* deliver(codeBuild("FAILED"))
@@ -431,6 +436,8 @@ describe("AWS build and deployment events", () => {
 		return Effect.gen(function* () {
 			assert.deepStrictEqual(yield* firstLine(5), [5, "page 4"])
 			assert.deepStrictEqual(yield* firstLine(6), [6, "Log truncated"])
+			// The page past the kept ones only answers that question: its failure loses nothing.
+			assert.deepStrictEqual(yield* firstLine(6, 5), [6, "Log truncated"])
 		})
 	})
 

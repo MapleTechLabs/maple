@@ -7,17 +7,7 @@ import * as Logs from "@distilled.cloud/aws/cloudwatch-logs"
 import * as Credentials from "@distilled.cloud/aws/Credentials"
 import { UnknownAwsError } from "@distilled.cloud/aws/Errors"
 import * as IAM from "@distilled.cloud/aws/iam"
-import {
-	Duration,
-	Effect,
-	Number as Num,
-	Option,
-	Redacted,
-	Schema,
-	Stream,
-	Array as Arr,
-	String as Str,
-} from "effect"
+import { Duration, Effect, Option, Redacted, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { AwsApiError } from "./errors"
 
@@ -258,6 +248,8 @@ export interface AwsLogTail {
 	readonly truncated: boolean
 }
 
+const LOG_LOOKAHEAD_TIMEOUT = Duration.seconds(3)
+
 /**
  * The end of one log stream, at most `maxPages` pages of 1 MB. AWS pages backwards from the newest
  * event, and says it is at the start by handing back the token it was asked with.
@@ -288,26 +280,36 @@ export const readLogTail = Effect.fn("AwsApi.readLogTail", { kind: "client" })(f
 			),
 		)
 	const start: string | undefined = undefined
-	const pages = yield* Stream.paginate(
-		start,
-		(token: string | undefined) =>
-			Effect.map(page(token), (read) => {
-				const older = Option.filter(
-					Option.fromUndefinedOr(read.nextBackwardToken),
-					(next) => next !== token,
-				)
-				return [[read.events ?? []], older] as const
-			}),
-		// One page more than is kept: only reading on tells a longer log from one that just ends there.
-	).pipe(Stream.take(Num.increment(maxPages)), Stream.runCollect)
-	const events = Arr.flatMap(Arr.reverse(Arr.take(pages, maxPages)), (read) =>
-		Arr.flatMap(read, (event) =>
+	const pages = yield* Stream.paginate(start, (token: string | undefined) =>
+		Effect.map(page(token), (read) => {
+			const older = Option.filter(
+				Option.fromUndefinedOr(read.nextBackwardToken),
+				(next) => next !== token,
+			)
+			return [[{ events: read.events ?? [], older }], older] as const
+		}),
+	).pipe(Stream.take(maxPages), Stream.runCollect)
+	const events = Arr.flatMap(Arr.reverse(pages), (read) =>
+		Arr.flatMap(read.events, (event) =>
 			event.timestamp === undefined || event.message === undefined
 				? []
 				: [{ timestampMs: event.timestamp, message: event.message }],
 		),
 	)
-	const truncated = Option.exists(Arr.get(pages, maxPages), Arr.isReadonlyArrayNonEmpty)
+	// Only reading on tells a longer log from one that ends right here. The kept pages do not wait
+	// long for that, nor fail with it: the log then counts as cut.
+	const truncated = yield* Option.match(
+		Option.flatMap(Arr.last(pages), (last) => last.older),
+		{
+			onNone: () => Effect.succeed(false),
+			onSome: (token) =>
+				page(token).pipe(
+					Effect.map((read) => (read.events ?? []).length > 0 || read.nextBackwardToken !== token),
+					Effect.timeout(LOG_LOOKAHEAD_TIMEOUT),
+					Effect.orElseSucceed(() => true),
+				),
+		},
+	)
 	yield* Effect.annotateCurrentSpan({
 		"maple.aws.log_events": events.length,
 		"maple.aws.log_truncated": truncated,
