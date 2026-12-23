@@ -206,6 +206,8 @@ describe("deployments page", () => {
 					s.loaded("list", [])
 					s.expect(Locator.text("No deployments recorded yet")).toExist()
 					s.expect(Locator.text("maple deployments record", { exact: false })).toExist()
+					// A CI runner has no login: the snippet names what it needs instead.
+					s.expect(Locator.text("MAPLE_API_TOKEN: an API key", { exact: false })).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
