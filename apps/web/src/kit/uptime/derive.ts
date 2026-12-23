@@ -1,6 +1,7 @@
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
 import { formatSpan } from "../alert-time"
+import { currentRegion } from "../../platform/region"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { isSameUtcDay, UPTIME_CERTIFICATE_WARNING_DAYS } from "@maple/domain/uptime"
@@ -57,6 +58,9 @@ export const statusLabel = (monitor: UptimeMonitor, nowMs: number): string => {
 			return "Up"
 	}
 }
+
+/** Where this region's checks run from. */
+export const PROBE_LOCATION = { us: "Ashburn, US", eu: "Frankfurt, Germany" }[currentRegion]
 
 export const KIND_LABEL = {
 	http: "HTTP",
