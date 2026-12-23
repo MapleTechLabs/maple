@@ -30,6 +30,8 @@ import { breadcrumbsOf, DEFAULT_PRESET, isoOf, stateOf, timelineRangeOf } from "
 type Impl = Parameters<typeof RuleDef.make>[0]
 /** The update as a record of handlers, one per message. */
 type Handlers = Extract<Impl["update"], { readonly ReadClock: unknown }>
+/** A handler's `$`. */
+type Modelled = Parameters<Handlers["ClickedLoadMoreChecks"]>[0]
 
 const navigateTo = (ruleId: AlertRuleId, search: typeof AlertRuleSearch.Type) =>
 	Navigate.make({
@@ -52,14 +54,37 @@ const clockTicks = Subscription.make("clock", true, () =>
 	),
 )
 
+/** The next page of the checks `model` filters to, or `null` when there is none to ask for. */
+const moreChecks = ($: Modelled, model: RuleModel) => {
+	const state = stateOf($)
+	// The first page must answer the current window: a previous window's page holds its cursor.
+	const isCurrentPage = AsyncResult.isSuccess($.queries.checks) && !$.queries.checks.waiting
+	const cursor =
+		model.cursorOverride === null ? (state.page?.nextCursor ?? null) : model.cursorOverride.cursor
+	return cursor === null || !isCurrentPage || model.isLoadingMoreChecks || state.window === null
+		? null
+		: LoadMoreChecks.make({
+				ruleId: $.props.ruleId,
+				since: isoOf(state.window.startTime),
+				until: isoOf(state.window.endTime),
+				cursor,
+				status: model.checkStatusFilter,
+				generation: model.checksGeneration,
+			})
+}
+
 export const ruleInit: Impl["init"] = ($) => $.set(ENTRY_MODEL).run(ReadClock.make({}))
 
 export const ruleUpdate: Handlers = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	ChangedWindow: ($) => $.evolve(resetChecksPanel($.model)),
 	ClickedStateFilter: ($, { filter }) => $.evolve({ stateFilter: filter }),
-	ClickedCheckStatusFilter: ($, { filter }) =>
-		$.evolve({ ...resetChecksPanel($.model), checkStatusFilter: filter }),
+	// The loaded page holds every status, so a filter reads on past it for the checks it asks for.
+	ClickedCheckStatusFilter: ($, { filter }) => {
+		const model = { ...$.model, ...resetChecksPanel($.model), checkStatusFilter: filter }
+		const more = filter === "all" ? null : moreChecks($, model)
+		return more === null ? $.set(model) : $.set({ ...model, isLoadingMoreChecks: true }).run(more)
+	},
 	ClickedSignalSource: ($, { source }) => $.evolve({ signalSource: source }),
 	ClickedRailBucket: ($, { index }) => {
 		const request = Num.increment($.model.bucketRequest)
@@ -102,23 +127,8 @@ export const ruleUpdate: Handlers = {
 				: $.evolve({ bucketChecks: checks, isBucketLoading: false }),
 	ClickedShowAllIncidents: ($) => $.evolve({ isShowingAllIncidents: true }),
 	ClickedLoadMoreChecks: ($) => {
-		const state = stateOf($)
-		// The first page must answer the current window: a previous window's page holds its cursor.
-		const isCurrentPage = AsyncResult.isSuccess($.queries.checks) && !$.queries.checks.waiting
-		const cursor =
-			$.model.cursorOverride === null ? (state.page?.nextCursor ?? null) : $.model.cursorOverride.cursor
-		if (cursor === null || !isCurrentPage || $.model.isLoadingMoreChecks || state.window === null)
-			return $.model
-		return $.evolve({ isLoadingMoreChecks: true }).run(
-			LoadMoreChecks.make({
-				ruleId: $.props.ruleId,
-				since: isoOf(state.window.startTime),
-				until: isoOf(state.window.endTime),
-				cursor,
-				status: $.model.checkStatusFilter,
-				generation: $.model.checksGeneration,
-			}),
-		)
+		const more = moreChecks($, $.model)
+		return more === null ? $.model : $.evolve({ isLoadingMoreChecks: true }).run(more)
 	},
 	CompletedLoadMoreChecks: ($, { generation, page }) =>
 		generation !== $.model.checksGeneration
