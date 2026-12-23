@@ -1,5 +1,5 @@
 /** `/code-review/ci`: props, Model, messages, reads, and the Commands that answer. */
-import { CodeReviewCiQuery, CodeReviewCiRunsQuery } from "@maple/domain/http"
+import { CodeReviewCiQuery, CodeReviewCiRunsQuery, VcsRepositoryId } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -49,7 +49,8 @@ export const CiMessage = UiSchema.TaggedEnum({
 	ClickedClearFilters: {},
 	ClickedClearRunFilters: {},
 	ClickedClearBranch: {},
-	ClickedWorkflow: { pipeline: Schema.String },
+	/** `repo`: the row's repository, when another repository has a workflow of the same name. */
+	ClickedWorkflow: { pipeline: Schema.String, repo: Schema.optional(VcsRepositoryId) },
 	ClickedBranch: { branch: Schema.String },
 	ClickedTraceLink: { url: Schema.String },
 	PickedRepository: { value: Schema.String },
