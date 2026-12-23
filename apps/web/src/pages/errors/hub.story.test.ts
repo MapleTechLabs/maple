@@ -240,6 +240,24 @@ describe("errors hub severity changes", () => {
 			}),
 		))
 
+	it("the confirmation names who is notified, and counts them while a name is unknown", async () => {
+		const confirming = (destinationIds: ReadonlyArray<string>) =>
+			htmlOf(rowsAnswers(), {
+				seed: {
+					pendingSeverity: {
+						severity: "critical",
+						ids: [FIRST ?? ""],
+						isBulk: false,
+						destinationIds,
+					},
+				},
+			})
+		expect(await confirming(["dest_oncall"])).toContain("This notifies #oncall.")
+		const unknown = await confirming(["dest_oncall", "dest_gone"])
+		expect(unknown).toContain("This notifies 2 alert destinations.")
+		expect(unknown).not.toContain("dest_gone")
+	})
+
 	it("a raise that notifies nobody is written at once, and one it cannot check is not written", () =>
 		run(
 			Effect.gen(function* () {

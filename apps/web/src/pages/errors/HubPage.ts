@@ -8,7 +8,7 @@ import {
 } from "@maple/domain/http"
 import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { pluralize } from "@maple/ui/lib/format"
+import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { Command, Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -994,6 +994,12 @@ const pickedWrite = ($: Modelled, ids: ReadonlyArray<string>, write: HubWrite, i
 		: startWrite($, isBulk ? { ...model, ...CLEARED_SELECTION } : model, ids, write, isBulk)
 }
 
+/** The destinations by name, or counted while any name is unknown: not read yet, or deleted. */
+const notifiedLabel = (destinations: ReadonlyArray<DestinationName>, ids: ReadonlyArray<string>): string =>
+	Arr.every(ids, (id) => Arr.some(destinations, (destination) => destination.id === id))
+		? Arr.join(destinationNamesOf(destinations, ids), ", ")
+		: countLabel(ids.length, "alert destination")
+
 /** Who the pending change notifies, and for how many issues. */
 const SeverityConfirm = (
 	h: Html.H<HubMessage>,
@@ -1001,7 +1007,7 @@ const SeverityConfirm = (
 	destinations: ReadonlyArray<DestinationName>,
 ) => {
 	const count = pending?.ids.length ?? 0
-	const names = Arr.join(destinationNamesOf(destinations, pending?.destinationIds ?? []), ", ")
+	const names = notifiedLabel(destinations, pending?.destinationIds ?? [])
 	return ConfirmDialog(h, {
 		id: "errors-severity-confirm",
 		open: pending !== null,
