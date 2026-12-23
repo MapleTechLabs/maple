@@ -123,7 +123,15 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 	const explore = RailLinksGroup(h, "Explore", [
 		{ label: "Node logs", href: logsHrefForResource(nodeAttrs, timeSearch), icon: "FileIcon" },
 		{ label: "Node traces", href: tracesHrefForResource(nodeAttrs, timeSearch), icon: "PulseIcon" },
-		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+		{
+			label: "Create alert",
+			href: createAlertHref({
+				title: `CPU cores on ${inputs.nodeName}`,
+				metricName: "k8s.node.cpu.usage",
+				attributes: nodeAttrs,
+			}),
+			icon: "BellIcon",
+		},
 	])
 	const related = RailLinksGroup(h, "Related", [
 		{ label: "Host metrics", hint: inputs.nodeName, href: hostHref, icon: "ServerIcon" },
