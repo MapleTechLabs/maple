@@ -22,7 +22,7 @@ import {
 	toggle,
 	without,
 } from "./chat-update"
-import { applyChatEvent, finalizeStreamingText, taskOf } from "./fold"
+import { applyChatEvent, finalizeStreamingText, resumeStreamingText, taskOf } from "./fold"
 import { updateMinimap } from "./turn-minimap"
 import { TextPart, type UIMessage } from "./ui-message"
 import type { ReadOnly } from "./chat-model"
@@ -105,9 +105,11 @@ const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel
 	if (taskOf(event) !== undefined) return next
 	if (event.type === "turn-start") return { ...next, status: "streaming" }
 	if (event.type !== "turn-end" || !endsChatStream(event)) return next
+	// Also the text a reload reopened that this turn never wrote to.
+	const messages = Arr.map(next.messages, finalizeStreamingText)
 	return event.reason === "error"
-		? { ...next, status: "error", error: event.error ?? "The chat turn failed.", stream: null }
-		: { ...next, status: "ready", stream: null }
+		? { ...next, messages, status: "error", error: event.error ?? "The chat turn failed.", stream: null }
+		: { ...next, messages, status: "ready", stream: null }
 }
 
 const decide = (model: ChatModel, toolCallId: string, tool: string, decision: "approve" | "deny"): ChatStep =>
@@ -146,6 +148,11 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				history.running
 					? {
 							...loaded,
+							messages: Arr.map(history.messages, (entry, index) =>
+								Num.increment(index) === history.messages.length
+									? resumeStreamingText(entry)
+									: entry,
+							),
 							status: "streaming",
 							stream: { generation, cursor: history.cursor },
 							lastSeq: history.cursor,

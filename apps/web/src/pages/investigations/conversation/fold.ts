@@ -196,6 +196,14 @@ const appendTextDelta = (message: UIMessage, delta: string): UIMessage => {
 		: { ...message, parts: [...message.parts, TextPart.make({ text: delta, state: "streaming" })] }
 }
 
+/** Reopens a saved reply's trailing text, so the next delta of its running turn continues it. */
+export const resumeStreamingText = (message: UIMessage): UIMessage => {
+	const last = lastPart(message)
+	return message.role !== "assistant" || last === undefined || last._tag !== "text"
+		? message
+		: { ...message, parts: [...message.parts.slice(0, -1), { ...last, state: "streaming" }] }
+}
+
 /** Closes a trailing `streaming` text part so the thinking row does not linger. */
 export const finalizeStreamingText = (message: UIMessage): UIMessage => {
 	const last = lastPart(message)

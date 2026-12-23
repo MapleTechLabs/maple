@@ -7,6 +7,7 @@ import { TURN_IN_FLIGHT_MESSAGE } from "./chat-api"
 import { ChatMessage as Message, type ChatModel } from "./chat-model"
 import { chatInit, chatUpdate } from "./chat-step"
 import { highlightKey } from "./code-highlight"
+import { TextPart } from "./ui-message"
 import type { ChatStep } from "./chat-update"
 
 import { formatElapsed } from "./view-tool"
@@ -216,6 +217,25 @@ test("chat conversation", () => {
 		expect(done.messages.at(-1)?.parts[0]).toMatchObject({ text: "Evidence", state: "done" })
 		expect(done.status).toBe("ready")
 		expect(done.stream).toBeNull()
+	}
+	{
+		// a thread opened mid-reply continues the saved sentence instead of starting a second body
+		const saved = [
+			{
+				id: "r",
+				role: "assistant" as const,
+				parts: [TextPart.make({ text: "The p95 ", state: "done" })],
+			},
+		]
+		const opened = step(chatInit(SESSION).model, history(1, 5, true, saved)).model
+		const more = step(
+			opened,
+			events(1, [
+				{ type: "text-delta", seq: 6, messageId: "r", text: "doubled." },
+				{ type: "turn-end", seq: 7, messageId: "r", reason: "stop" },
+			]),
+		).model
+		expect(more.messages[0]?.parts).toMatchObject([{ text: "The p95 doubled.", state: "done" }])
 	}
 	{
 		// probe approval joins the session follow-up without posting a second message
