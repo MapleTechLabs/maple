@@ -21,8 +21,10 @@ Tested: langchain 1.5.14, @langchain/core 1.2.13, @langchain/langgraph 1.4.18, @
 Use the repo's package manager:
 
 ```bash
-npm install @arizeai/openinference-instrumentation-langchain @opentelemetry/sdk-node @opentelemetry/sdk-trace-base @opentelemetry/exporter-trace-otlp-proto
+npm install @arizeai/openinference-instrumentation-langchain @opentelemetry/sdk-node@0.223 @opentelemetry/sdk-trace-base@2 @opentelemetry/exporter-trace-otlp-proto@0.223
 ```
+
+The versions are pinned because the 2.x SDK needs an `@opentelemetry/api` below 1.10. Unpinned, npm stops with `ERESOLVE`.
 
 pnpm >= 10 blocks the `protobufjs` postinstall the exporter needs: approve it (`allowBuilds: { protobufjs: true }` in `pnpm-workspace.yaml`, or `pnpm approve-builds`).
 

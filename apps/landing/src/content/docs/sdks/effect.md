@@ -20,8 +20,8 @@ npm install @maple-dev/effect-sdk effect
 On Effect 3, install the `effect-v3` npm tag with the platform packages it needs. That build is older than the Effect 4 release, and the options on these pages describe the Effect 4 release.
 
 ```bash
-npm install @maple-dev/effect-sdk@effect-v3 effect @effect/platform \
-  @effect/opentelemetry
+npm install @maple-dev/effect-sdk@effect-v3 effect@3 @effect/platform \
+  @effect/opentelemetry@0
 ```
 
 ## Pick your platform

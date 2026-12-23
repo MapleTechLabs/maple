@@ -121,10 +121,12 @@ For an EU organization, use `https://ingest.eu.maple.dev`. The exporters append 
 TypeScript (Node.js 20 or newer):
 
 ```bash
-npm install @opentelemetry/api @opentelemetry/sdk-trace-node \
-  @opentelemetry/sdk-trace-base @opentelemetry/exporter-trace-otlp-proto \
-  @opentelemetry/resources openai
+npm install @opentelemetry/api@1.9 @opentelemetry/sdk-trace-node@2 \
+  @opentelemetry/sdk-trace-base@2 @opentelemetry/exporter-trace-otlp-proto@0.223 \
+  @opentelemetry/resources@2 openai
 ```
+
+The versions are pinned because the 2.x SDK needs an `@opentelemetry/api` below 1.10. Unpinned, npm stops with `ERESOLVE`.
 
 ```ts
 // tracing.ts: import this first in every entry point

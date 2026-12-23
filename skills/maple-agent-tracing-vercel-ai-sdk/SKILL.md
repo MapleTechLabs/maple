@@ -37,8 +37,10 @@ Known gaps (tell the user, don't try to fix): cost shows as "unpriced" (AI SDK e
 ## Step 2a: Install and init (Node.js)
 
 ```bash
-npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node
+npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node@0.223
 ```
+
+The version is pinned to match the exporter packages below. With a newer one, npm stops with `ERESOLVE` when you add them.
 
 Use the repo's package manager (`@opentelemetry/api` arrives as a peer of `sdk-node`; add it explicitly only if the package manager doesn't install peers). Works on Node.js 22+ and Bun. Env (or the repo's equivalent):
 
@@ -74,7 +76,7 @@ Use the explicit span processor variant instead when either applies:
 - Inlining the key instead of env: pass `{ url: "https://ingest.maple.dev/v1/traces", headers: { authorization: "Bearer <key>" } }` to `OTLPTraceExporter`.
 
 ```bash
-npm install @opentelemetry/sdk-trace-base @opentelemetry/exporter-trace-otlp-proto
+npm install @opentelemetry/sdk-trace-base@2 @opentelemetry/exporter-trace-otlp-proto@0.223
 ```
 
 ```ts

@@ -210,7 +210,7 @@ Add the same effect to `global-error.tsx`, which replaces the whole document whe
 
 The `pageload` span joins the server's trace when the page carries a `<meta name="traceparent">` tag. Next.js renders one from the trace that `instrumentation.ts` sets up, with its experimental `clientTraceMetadata` option.
 
-Set up the server first: follow [Next.js instrumentation](/docs/guides/instrumentation-nextjs#install) to install the OpenTelemetry server packages and add `src/instrumentation.ts`, which sends traces, logs, and metrics with the private key (`maple_sk_…`) and sets `deployment.environment.name`. Then add the one browser-specific piece: if the server renders with `fetch()` calls to your own APIs on other origins, list them in `instrumentationConfig`, so those calls carry `traceparent` too:
+Set up the server first: follow [Next.js instrumentation](/docs/guides/instrumentation-nextjs#install) to install the OpenTelemetry server packages, leaving out `@opentelemetry/api` because the override above already sets its version, and add `src/instrumentation.ts`, which sends traces, logs, and metrics with the private key (`maple_sk_…`) and sets `deployment.environment.name`. Then add the one browser-specific piece: if the server renders with `fetch()` calls to your own APIs on other origins, list them in `instrumentationConfig`, so those calls carry `traceparent` too:
 
 ```ts
 // src/instrumentation.ts, in the registerOTel() call from the server guide
