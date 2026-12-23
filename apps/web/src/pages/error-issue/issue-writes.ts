@@ -1,6 +1,7 @@
 /** The rail's writes: which are in flight, their toasts, and what a severity pick asks first. */
 import { allowedTransitionsForAll, type WorkflowState } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Option } from "effect"
+import { countLabel } from "@maple/ui/lib/format"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import type { Busy, IssueModel, IssueWrite } from "./messages"
 
@@ -25,7 +26,9 @@ export const ERROR_TITLE = {
 export const successTitle = (write: IssueWrite, severity: string | null): string => {
 	switch (write._tag) {
 		case "Transition":
-			return `Moved to ${WORKFLOW_LABEL[write.toState]}`
+			return write.snoozeDays === undefined
+				? `Moved to ${WORKFLOW_LABEL[write.toState]}`
+				: `Snoozed for ${countLabel(write.snoozeDays, "day")}`
 		case "Claim":
 			return "Claimed"
 		case "Heartbeat":
@@ -56,12 +59,35 @@ export const settledBusy = (busy: ReadonlyArray<Busy>, write: IssueWrite): Reado
 	return at === -1 ? busy : [...busy.slice(0, at), ...busy.slice(Num.increment(at))]
 }
 
-/** Only a reachable state other than the current one moves the issue. */
+/** The snoozes the status menu offers, by its item's value. */
+export const SNOOZES: ReadonlyArray<Readonly<{ value: string; days: number }>> = [
+	{ value: "snooze:1", days: 1 },
+	{ value: "snooze:7", days: 7 },
+	{ value: "snooze:30", days: 30 },
+]
+
+export const canSnooze = (current: WorkflowState): boolean =>
+	current !== "wontfix" && Arr.contains(allowedTransitionsForAll([current]), "wontfix")
+
+const snoozeOf = (current: WorkflowState, value: string): Option.Option<IssueWrite> =>
+	canSnooze(current)
+		? Option.map(
+				Arr.findFirst(SNOOZES, (snooze) => snooze.value === value),
+				({ days }) => ({
+					_tag: "Transition",
+					fromState: current,
+					toState: "wontfix",
+					snoozeDays: days,
+				}),
+			)
+		: Option.none()
+
+/** Only a reachable state other than the current one, or a snooze, moves the issue. */
 export const transitionOf = (current: WorkflowState, value: string): IssueWrite | null =>
 	Option.match(
 		Arr.findFirst(allowedTransitionsForAll([current]), (state) => state === value),
 		{
-			onNone: () => null,
+			onNone: () => Option.getOrNull(snoozeOf(current, value)),
 			onSome: (toState) =>
 				toState === current ? null : { _tag: "Transition", fromState: current, toState },
 		},

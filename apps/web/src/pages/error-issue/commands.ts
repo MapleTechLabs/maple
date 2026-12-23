@@ -3,6 +3,7 @@ import {
 	ErrorIssueClaimRequest,
 	ErrorIssueCommentRequest,
 	ErrorIssueId,
+	IsoDateTimeString,
 	ErrorIssueLinkPullRequestRequest,
 	ErrorIssueMergeRequest,
 	ErrorIssuePullRequestId,
@@ -18,7 +19,7 @@ import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { afterCopyStatusHold } from "@maple/views/kit/copy-button.helpers"
-import { Effect, Schema } from "effect"
+import { DateTime, Effect, Schema } from "effect"
 import { refusalFailure } from "../../kit/refusal"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../platform/api-clients"
 import {
@@ -94,18 +95,29 @@ const written = <E>(write: Effect.Effect<Readonly<{ severity: string | null }>, 
 		onFailure: toLoadFailure,
 	})
 
+/** A snooze of `days` ends that long from now; without one the field stays out of the request. */
+const snoozeFields = (days: number | undefined) =>
+	days === undefined
+		? Effect.undefined
+		: Effect.map(DateTime.now, (now) => ({
+				snoozeUntil: IsoDateTimeString.make(DateTime.formatIso(DateTime.add(now, { days }))),
+			}))
+
 const runWrite = (client: MapleInternalApiClient["Service"], issueId: ErrorIssueId, write: IssueWrite) => {
 	const params = { issueId }
 	switch (write._tag) {
 		case "Transition":
 			return written(
-				client.errors.transitionIssue({
-					params,
-					payload: new ErrorIssueTransitionRequest({
-						toState: write.toState,
-						expectedState: write.fromState,
+				Effect.flatMap(snoozeFields(write.snoozeDays), (snooze) =>
+					client.errors.transitionIssue({
+						params,
+						payload: new ErrorIssueTransitionRequest({
+							toState: write.toState,
+							expectedState: write.fromState,
+							...snooze,
+						}),
 					}),
-				}),
+				),
 			)
 		case "Claim":
 			return written(client.errors.claimIssue({ params, payload: new ErrorIssueClaimRequest({}) }))
