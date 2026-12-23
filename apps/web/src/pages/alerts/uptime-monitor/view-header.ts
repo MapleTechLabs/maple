@@ -10,7 +10,7 @@ import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
-import { formatAlertTime } from "@maple/web-data/alerts/form-utils"
+import { formatAlertTimeNear } from "@maple/web-data/alerts/form-utils"
 import { Number as Num, Array as Arr, Option } from "effect"
 import { incidentHref } from "../../../kit/alert-links"
 import { formatSpan } from "../../../kit/alert-time"
@@ -182,7 +182,10 @@ export const KpiRail = (h: H, v: UptimeView) => {
 				eyebrow: "Last ping",
 				value: pingAt === null ? "None yet" : Ago(h, v, pingAt),
 				compact: true,
-				subline: pingAt === null ? "Waiting for the first ping" : formatAlertTime(pingAt, v.timeZone),
+				subline:
+					pingAt === null
+						? "Waiting for the first ping"
+						: formatAlertTimeNear(pingAt, v.timeZone, nowMs),
 			})
 		: StatRailItem(h, {
 				eyebrow: "Last checked",
