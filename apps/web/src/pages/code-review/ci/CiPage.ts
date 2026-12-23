@@ -1,5 +1,10 @@
 /** `/code-review/ci`: CI runs over a window, by repository, workflow, branch and result. */
-import { CiRunResult, type CodeReviewCiAnalytics, VcsRepositoryId } from "@maple/domain/http"
+import {
+	CiRunResult,
+	type CodeReviewCiAnalytics,
+	type GithubRepoSummary,
+	VcsRepositoryId,
+} from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { presetSpanLabel } from "@maple/ui/lib/time-preset"
 import * as Chart from "@maple/views/charts/chart"
@@ -28,7 +33,7 @@ import {
 } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 import { CiSkeleton } from "../kit/CiSkeletons"
-import { ALL, CodeReviewFilters, FilterSelect, item } from "../kit/Filters"
+import { ALL, CodeReviewFilters, FilterSelect, item, repositoriesOf } from "../kit/Filters"
 import { breadcrumbsOf, CodeReviewLayout } from "../kit/Layout"
 import {
 	analyticsArgs,
@@ -119,6 +124,7 @@ const Loaded = (
 	analytics: CodeReviewCiAnalytics,
 	runs: Queries["runs"],
 	filter: string,
+	repositories: ReadonlyArray<GithubRepoSummary>,
 	env: ChartEnv,
 ) => {
 	const windowLabel =
@@ -128,7 +134,7 @@ const Loaded = (
 		VStack(h, { gap: "6" }).children(
 			HeadlineStrip(h, analytics.current, analytics.previous, windowLabel),
 			ChartsRow(h, model, analytics, env),
-			WorkflowsTable(h, analytics.pipelines, search.pipeline, time),
+			WorkflowsTable(h, analytics.pipelines, search.pipeline, repositories, time),
 			JobsTable(h, analytics.jobs),
 		),
 		VStack(h, { gap: "3", as: "section" }).children(
@@ -182,7 +188,8 @@ const Content = (h: H, model: CiModel, props: CiProps, queries: Queries) => {
 	const window = valueOf(queries.window)
 	if (theme === null || window === null) return Loading(h)
 	const filter = filterKeyOf(runsFilterOf(search, queries.window))
-	return Loaded(h, model, search, analytics, queries.runs, filter, {
+	const repositories = repositoriesOf(valueOf(queries.github), false)
+	return Loaded(h, model, search, analytics, queries.runs, filter, repositories, {
 		theme,
 		nowMs: window.nowMs,
 		timeZone: props.context.timeZone,
@@ -214,8 +221,10 @@ const update: Update = {
 	ClickedClearRunFilters: ($) => navigate($, { branch: undefined, result: undefined }),
 	ClickedClearBranch: ($) => navigate($, { branch: undefined }),
 	// A second click on the selected workflow clears it.
-	ClickedWorkflow: ($, { pipeline }) =>
-		navigate($, { pipeline: pipeline === $.props.search.pipeline ? undefined : pipeline }),
+	ClickedWorkflow: ($, { pipeline, repo }) =>
+		repo !== undefined
+			? navigate($, { repo, pipeline })
+			: navigate($, { pipeline: pipeline === $.props.search.pipeline ? undefined : pipeline }),
 	ClickedBranch: ($, { branch }) => navigate($, { branch }),
 	ClickedTraceLink: ($, { url }) => $.run(Navigate.make({ url, isReplace: false })),
 	PickedRepository: ($, { value }) => navigate($, { repo: isRepositoryId(value) ? value : undefined }),
