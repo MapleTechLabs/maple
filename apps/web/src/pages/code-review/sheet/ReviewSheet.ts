@@ -91,7 +91,7 @@ const runsOf = (queries: Queries): RunsState => {
 		: { _tag: "Loading" }
 }
 
-/** Skeleton until the first answer, the error with a retry, or the review. */
+/** Skeleton until the first answer, the error with a retry, or the review (under the error of a failed refresh). */
 const Body = (
 	h: H,
 	id: string,
@@ -112,6 +112,14 @@ const Body = (
 	return [
 		Header(h, id, detail, window),
 		DialogPanel(h, "sheet", id, { className: vstackClass({ gap: "6" }) }).children(
+			failure === null
+				? null
+				: ErrorState(h, {
+						variant: "row",
+						failure,
+						title: "Couldn't refresh the review",
+						onRetry: Msg.ClickedRetry(),
+					}),
 			...ReviewReport(h, detail, nowMs, timeZone),
 			CiRunsSection(h, runsOf(queries), nowMs),
 			detail.history.length > 1 ? HistorySection(h, detail, nowMs, timeZone) : null,
