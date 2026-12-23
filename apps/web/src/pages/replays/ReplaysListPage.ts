@@ -385,13 +385,6 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 		ClickedClearGroupId: ($) => $.run(navigate({ ...$.props.search, groupId: undefined })),
 		ClickedClearSidebarFilters: ($) => $.run(navigate(clearedSidebar($.props.search))),
 		ClickedClearFilters: ($) => $.run(navigate(clearedFilters($.props.search))),
-		ClickedSession: ($, { sessionId, startTime }) =>
-			$.run(
-				Navigate.make({
-					url: hrefOf(AppRoute.Replay({ sessionId, search: { t: startTime } })),
-					isReplace: false,
-				}),
-			),
 		ToggledRun: ($, { key }) =>
 			$.evolve({
 				expandedRuns: Arr.contains($.model.expandedRuns, key)

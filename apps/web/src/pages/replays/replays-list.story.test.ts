@@ -1,6 +1,7 @@
 // What `/replays` asks for and where it goes, ported from the Foldkit page's scene tests.
 import { Component } from "effect/ui"
-import { Story } from "effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
@@ -12,6 +13,7 @@ import { FIXTURE_FAILURE, replaysListFixtureProps } from "./fixtures"
 import { DebounceReplaysQuery, ReplaysListMessage as Msg } from "./list-messages"
 import type { Search } from "./list-search"
 import { ReplaysListPageNoDeps } from "./ReplaysListPage"
+import { VirtualizeSessions } from "./SessionsList"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -99,3 +101,24 @@ describe("replays list navigation", () => {
 			),
 		).resolves.toBeUndefined())
 })
+
+it("a session's row is a link to its replay, at the time it started", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(ReplaysListPageNoDeps, replaysListFixtureProps({}))
+				s.resolve(ReadRememberedFilterSections, {})
+				s.keepPending("presence").loaded("window", { window: LIST_WINDOW, nowMs: LIST_NOW })
+				s.keepPending("facets").loaded("list", [page(["a"])])
+				s.mounted(VirtualizeSessions, {
+					rows: [{ index: 0, start: 0, end: 60 }],
+					totalSize: 60,
+					scrollMargin: 0,
+				})
+				s.expect(Locator.attr("aria-label", /^Open session from/)).toHaveAttribute(
+					"href",
+					"/replays/a?t=2026-10-01+11%3A00%3A00",
+				)
+			}),
+		),
+	).resolves.toBeUndefined())
