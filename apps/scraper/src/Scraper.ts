@@ -148,6 +148,12 @@ export class Scraper extends Context.Service<Scraper, ScraperApi>()("@maple/scra
 						)
 					: fetcher.fetch(target)
 				const parsed = parsePrometheusText(body)
+				// A login or error page answers 200 too. An exposition with nothing to report skips no line.
+				if (parsed.families.length === 0 && parsed.skippedLineCount > 0)
+					return yield* scrapeError({
+						message: "response contained no Prometheus metrics",
+						reason: "target_rejected",
+					})
 				const converted = convertFamiliesToOtlp(parsed.families, otlpContext(target, scrapeTimeMs))
 
 				const counts = converted.dataPointCounts
