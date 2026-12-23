@@ -9,7 +9,7 @@ import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { isSameFailure, type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
-import { Button } from "@maple/views/kit/Button"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Kbd } from "@maple/views/kit/Display"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { ExcludedEmptyHint } from "@maple/views/kit/filters/ExcludedEmptyHint"
@@ -50,7 +50,7 @@ import { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { ToastType } from "@maple/views/kit/toast.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Duration, Effect, Option, Schema, Stream, Queue } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream, Queue } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { pollTicks } from "../../data/poll"
@@ -59,6 +59,7 @@ import { docsUrl } from "../../kit/docs"
 import { memoHref, readSearch, searchParamsOf } from "../../kit/saved-views/state"
 import { canWidenTimeRange, searchPreset, WIDEN_TIME_PRESET } from "../../kit/time-controls"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
+import { logAlertHref } from "./log-alert"
 import { LOG_PAGE_PATH, logTraceHref } from "./log-links"
 import { resolveRefreshIntervalSeconds } from "../../route/dashboard-controls"
 import { AppRoute, hrefOf } from "../../route"
@@ -462,6 +463,14 @@ const HeaderActions = (h: H, model: LogsListModel, props: LogsListProps, queries
 					RequestedToast: (toast) => LogsListMessage.RequestedViewsToast(toast),
 				}),
 		}),
+		...Arr.map(Arr.fromOption(logAlertHref(logsQueryOf(search), props.context.pinnedNamespace)), (href) =>
+			LinkButton(h, { variant: "outline", size: "sm", href }, [
+				Icon(h, "BellIcon"),
+				h.span.class("hidden sm:inline").children("Create alert"),
+			])
+				.key("logs-create-alert")
+				.attr("aria-label", "Create alert"),
+		),
 		AdvancedFilterButton(h, {
 			isActive: (search.whereClause ?? "") !== "",
 			onClick: LogsListMessage.ClickedAdvancedFilter(),
