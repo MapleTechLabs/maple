@@ -456,6 +456,28 @@ describe("uptime monitors", () => {
 	})
 })
 
+it("a scheduled cancellation ends the plan at the period's end, an ordinary plan renews", () => {
+	const endsAt = (canceledAt: number | null) =>
+		buildSpendModel({
+			customer: buildCustomer({
+				subscriptions: [
+					{
+						planId: "startup",
+						status: "active",
+						currentPeriodStart: CYCLE_START,
+						currentPeriodEnd: CYCLE_END,
+						canceledAt,
+					},
+				],
+			}),
+			plans: [startupPlan],
+			usage,
+			nowMs: NOW,
+		})?.endsAtMs
+	expect.soft(endsAt(NOW)).toBe(CYCLE_END)
+	expect.soft(endsAt(null)).toBeNull()
+})
+
 describe("costBreakdown", () => {
 	const byoc = new CatalogPlan({
 		id: "bringyourowncloud",

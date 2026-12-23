@@ -209,6 +209,8 @@ export interface SpendModel {
 	 * catalog plan as theirs in that case.
 	 */
 	readonly isCustomPlan: boolean
+	/** Epoch ms the plan ends on when its cancellation is scheduled; null while it renews. */
+	readonly endsAtMs: number | null
 	/** The fixed fees behind `baseCents`: the plan, each active add-on, then monitors past the included ones. */
 	readonly charges: ReadonlyArray<BaseCharge>
 }
@@ -440,6 +442,11 @@ export function buildSpendModel({
 			(sub) =>
 				sub.planId !== TRIAL_PLAN_ID &&
 				!Arr.some(catalog, (plan) => plan.id === sub.planId && !plan.addOn),
+		),
+		endsAtMs: Option.getOrNull(
+			Option.flatMapNullishOr(activeSub, (sub) =>
+				sub.canceledAt == null ? null : sub.currentPeriodEnd,
+			),
 		),
 		charges,
 	}
