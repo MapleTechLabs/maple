@@ -5,7 +5,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { Number as Num, DateTime, Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
-import { alertsHref } from "../../../kit/alert-links"
+import { alertsHref, incidentHref } from "../../../kit/alert-links"
 import { AppRoute, hrefOf } from "../../../route"
 import type { AlertRuleSearch } from "../../../route/search"
 import { Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
@@ -155,11 +155,13 @@ export const ruleUpdate: Handlers = {
 				),
 	ClickedOpenInvestigation: ($, { incidentId }) => openInvestigation($, incidentId),
 	PickedIncidentAction: ($, { incidentId, action }) =>
-		action === "investigate"
-			? openInvestigation($, incidentId)
-			: action === "all"
-				? $.run(Navigate.make({ url: alertsHref({}), isReplace: false }))
-				: $.model,
+		action === "open"
+			? $.run(Navigate.make({ url: incidentHref(incidentId), isReplace: false }))
+			: action === "investigate"
+				? openInvestigation($, incidentId)
+				: action === "all"
+					? $.run(Navigate.make({ url: alertsHref({}), isReplace: false }))
+					: $.model,
 	SucceededOpenInvestigation: ($, { id }) =>
 		$.evolve({ isOpeningInvestigation: false }).run(
 			Navigate.make({ url: hrefOf(AppRoute.Investigation({ id, search: {} })), isReplace: false }),
