@@ -647,6 +647,22 @@ describe("PrReviewConversationService", () => {
 		return noWrite.pipe(Effect.andThen(fork), Effect.andThen(movedBranch))
 	})
 
+	it.effect("reviews a bot's pull request when a member asks for it", () => {
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(
+				orgId,
+				comment({ body: "@maple review" }),
+			)
+			assert.equal(outcome.outcome, "reviewing")
+			assert.lengthOf(recorded.posted, 0)
+		}).pipe(
+			Effect.provide(layerFor(freshDb(), recorded, { pr: head({ authorLogin: "dependabot[bot]" }) })),
+		)
+	})
+
 	it.effect("says so when the answer cannot start", () => {
 		const recorded = record()
 		return Effect.gen(function* () {
