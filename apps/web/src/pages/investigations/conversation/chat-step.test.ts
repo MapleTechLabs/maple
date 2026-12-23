@@ -131,15 +131,68 @@ test("chat conversation", () => {
 		expect.soft(acceptedA.messages[0]?.id).toBe("a")
 	}
 	{
-		// a lost stream surfaces as the turn's error
+		// a lost stream reads the saved thread, which has the reply; a tail that keeps failing asks
 		const sending = step(ready(), Message.ClickedSuggestion({ text: "Hi" })).model
 		const accepted = posted(sending, 0, "u")
 		const lost = step(
 			accepted,
 			Message.FailedChatStream({ generation: sending.generation, message: "Lost connection to chat." }),
+		)
+		expect.soft(names(lost.commands)).toEqual(["chat/LoadHistory"])
+		expect.soft(lost.model.error).toBeNull()
+		const running = step(lost.model, history(lost.model.generation, 4, true)).model
+		expect.soft(running.stream).toEqual({ generation: lost.model.generation, cursor: 4 })
+		const lostAgain = Message.FailedChatStream({
+			generation: running.generation,
+			message: "Lost connection to chat.",
+		})
+		const silent = step(running, lostAgain)
+		expect.soft(silent.commands).toEqual([])
+		expect.soft(silent.model.historyError).toBe("Lost connection to chat.")
+		expect
+			.soft(names(step(silent.model, Message.ClickedRetryHistory()).commands))
+			.toEqual(["chat/LoadHistory"])
+		const heard = step(
+			running,
+			events(running.generation, [{ type: "text-delta", seq: 5, messageId: "r", text: "Fine" }]),
 		).model
-		expect.soft(lost.status).toBe("error")
-		expect.soft(lost.error).toBe("Lost connection to chat.")
+		expect.soft(names(step(heard, lostAgain).commands)).toEqual(["chat/LoadHistory"])
+		const finished = step(lost.model, history(lost.model.generation, 9, false)).model
+		expect.soft([finished.status, finished.stream, finished.historyReady]).toEqual(["ready", null, true])
+	}
+	{
+		// a send refused because a reply runs elsewhere shows that reply and keeps the text to retry
+		const sending = step(ready(), Message.ClickedSuggestion({ text: "Hi" })).model
+		const refused = step(
+			sending,
+			Message.FailedPostMessage({
+				generation: sending.generation,
+				localId: `local-${sending.generation}`,
+				text: "Hi",
+				error: TURN_IN_FLIGHT_MESSAGE,
+			}),
+		)
+		expect.soft(names(refused.commands)).toEqual(["chat/LoadHistory"])
+		const joined = step(refused.model, history(refused.model.generation, 7, true)).model
+		expect.soft(joined.status).toBe("streaming")
+		expect.soft(joined.failedSend).toEqual({ message: "Hi", error: TURN_IN_FLIGHT_MESSAGE })
+		// the reply is to this very message, whose answer was lost: it needs no second send
+		const delivered = step(
+			refused.model,
+			history(refused.model.generation, 7, true, [
+				{ id: "u1", role: "user", parts: [TextPart.make({ text: "Hi", state: "done" })] },
+			]),
+		).model
+		expect.soft(delivered.failedSend).toBeNull()
+		// a send that never arrived stays, though an earlier message says the same
+		const lost = { ...refused.model, failedSend: { message: "Hi", error: "offline" } }
+		const kept = step(
+			lost,
+			history(lost.generation, 7, true, [
+				{ id: "u1", role: "user", parts: [TextPart.make({ text: "Hi", state: "done" })] },
+			]),
+		).model
+		expect.soft(kept.failedSend).toEqual(lost.failedSend)
 	}
 	{
 		// keeps the active stream between a superseded verification and its replacement
@@ -198,8 +251,8 @@ test("chat conversation", () => {
 			streaming,
 			Message.FailedChatStream({ generation: streaming.generation, message: "Lost connection" }),
 		).model
-		expect(disconnected.error).toBe("Lost connection")
-		expect(approve(disconnected).model.error).toBeNull()
+		expect(disconnected.historyReady).toBe(false)
+		expect(names(approve(disconnected).commands)).toEqual(["chat/LoadHistory"])
 		expect(applied.model.stream).toBeNull()
 		expect(step(applied.model, history(applied.model.generation, 15, false)).model.status).toBe("ready")
 		expect(names(applied.commands)).toEqual(["chat/LoadHistory"])
