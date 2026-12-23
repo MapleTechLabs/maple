@@ -7,6 +7,7 @@ import { MapleApiV2Client } from "../../../platform/api-clients"
 import { InvestigationsTag, ListInvestigationsPage } from "../../../queries/investigations"
 
 export const ListMessage = UiSchema.TaggedEnum({
+	TickedPoll: {},
 	ReadClock: { nowMs: Schema.Number },
 	/** The URL's search now: a new one resyncs the search box and drops the row focus. */
 	ReadRoute: { href: Schema.String, q: Schema.String },
@@ -52,6 +53,14 @@ export class RetryInvestigationsPage extends Command.Service<RetryInvestigations
 		args: ListInvestigationsPage.args,
 		invalidates: (args) => [ListInvestigationsPage.entry(args)],
 	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** The loaded pages are read again while one of their runs is still going. */
+export class RefreshInvestigationsList extends Command.Service<RefreshInvestigationsList>()(
+	"investigations/RefreshList",
+	{ invalidates: () => [InvestigationsTag] },
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
