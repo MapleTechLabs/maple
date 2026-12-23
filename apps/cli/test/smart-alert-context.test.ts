@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DB_QUERY_PUBLIC_LABEL_SQL } from "@maple/domain/tinybird/db-query-shape-sql"
 import * as CH from "@maple/query-engine/ch"
 import { Array as Arr, DateTime, Effect, Record as Rec, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
@@ -153,6 +154,35 @@ describeWithChdb("smart alert context", () => {
 			"COPY exports",
 		])
 		expect(contributors[0]).toMatchObject({ calls: 8, slowCalls: 8, p90Ms: 900, usualP90Ms: 40 })
+	})
+
+	test("a statement's label never names a table read out of a value or comment", () => {
+		const labelOf = (statement: string) => {
+			const text = Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(statement))
+			return decodeJsonEachRow(Schema.Struct({ label: Schema.String }))(
+				db.query(
+					`SELECT ${DB_QUERY_PUBLIC_LABEL_SQL} AS label FROM (SELECT map('db.statement', '${text}') AS SpanAttributes, 'span' AS SpanName)`,
+				),
+			)[0]?.label
+		}
+		for (const statement of [
+			"SELECT $$from ada$$",
+			"SELECT $a$ $b$ from ada $a$",
+			String.raw`SELECT "it\"s from ada"`,
+			"SELECT 'cut off from ada",
+			String.raw`SELECT 'it\'s from ada'`,
+			String.raw`SELECT 'C:\' AS path, ' from ada'`,
+			"SELECT /* outer /* inner */ ' */ $$foo' from ada$$",
+			"SELECT q'[it's from ada]'",
+			"SELECT 1--'a\n from ada'",
+			"SELECT 1 # it's\n, ' from ada'",
+			"SELECT `a'b`, ' from ada'",
+		]) {
+			expect(labelOf(statement)).toBe("SELECT")
+		}
+		expect(labelOf("-- name: Users\nSELECT * FROM `users` # it's ada")).toBe("SELECT users")
+		expect(labelOf('SELECT * FROM "users" /* from ada */')).toBe("SELECT users")
+		expect(labelOf(String.raw`UPDATE users SET path = 'C:\ada'`)).toBe("UPDATE users")
 	})
 
 	test("the hash the detector sends finds its route, and leads the list", () => {

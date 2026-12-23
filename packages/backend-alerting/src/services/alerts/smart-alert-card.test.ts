@@ -202,9 +202,15 @@ it("keeps values in a statement out of the chat", () => {
 		String.raw`SELECT 'C:\' AS path, ' from ada'`,
 		String.raw`SELECT "it\"s from ada"`,
 		"SELECT 'cut off from ada",
+		"SELECT /* outer /* inner */ ' */ $$foo' from ada$$",
+		"SELECT q'[it's from ada]'",
+		"SELECT 1--'a\n from ada'",
+		"SELECT 1 # it's\n, ' from ada'",
+		"SELECT `a'b`, ' from ada'",
 	]) {
 		assert.strictEqual(safeQueryLabel(statement), "SELECT")
 	}
+	assert.strictEqual(safeQueryLabel("-- name: Users\nSELECT * FROM `users` # it's ada"), "SELECT users")
 	assert.strictEqual(safeQueryLabel(String.raw`UPDATE users SET path = 'C:\ada'`), "UPDATE users")
 	assert.strictEqual(safeQueryLabel('SELECT * FROM "users" /* from ada */'), "SELECT users")
 	const copy = buildSmartAlertCard(

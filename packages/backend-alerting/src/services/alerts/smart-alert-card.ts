@@ -151,10 +151,11 @@ const code = (text: string, max = 60): string =>
 const IDENTIFIER = /^[a-z_][\w.-]*$/iu
 /**
  * String literals and comments, both of which can hold a customer's values. A quoted name is kept.
- * The same rules as `DB_QUERY_PUBLIC_LABEL_SQL`: nothing after a backslash or a dollar quote is read.
+ * The same rules as `DB_QUERY_PUBLIC_LABEL_SQL`: nothing is read after a point where databases disagree
+ * on the end of a value or comment.
  */
 const LITERALS =
-	/("[\w.]*")|'[^'\\]*(?:'|\\.*|$)|"[^"\\]*(?:"|\\.*|$)|\$\w*\$.*|--[^\n]*|\/\*.*?(?:\*\/|$)/gsu
+	/("[\w.]*"|`[\w.]*`)|\b[nN]?[qQ]'.*|'[^'\\]*(?:'|\\.*|$)|"[^"\\]*(?:"|\\.*|$)|`[^`]*(?:`|$)|\$\w*\$.*|--(?:[ \t\r][^\n]*|\n|.*)|#.*|\/\*.*?(?:\*\/|\/\*.*|$)/gsu
 
 /**
  * A query's operation and table, and nothing else. A label falls back to the span name, which some

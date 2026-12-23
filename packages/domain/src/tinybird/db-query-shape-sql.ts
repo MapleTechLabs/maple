@@ -197,11 +197,11 @@ export const DB_QUERY_LABEL_SQL = queryLabelSql(DB_STATEMENT_SQL)
 
 /**
  * The label for text that leaves Maple: string literals and comments go before the table is looked
- * for, since `'from ada'` would name a table `ada`. A quoted plain identifier stays. Databases differ
- * on where a value with a backslash or a dollar quote ends, so nothing after one is read.
+ * for, since `'from ada'` would name a table `ada`. A quoted plain identifier stays. Where
+ * databases disagree on the end of a value or comment, nothing after that point is read.
  */
 export const DB_QUERY_PUBLIC_LABEL_SQL = queryLabelSql(
-	String.raw`replaceRegexpAll(${DB_STATEMENT_SQL}, '(?s)("[\\w.]*")|\'[^\'\\\\]*(?:\'|\\\\.*|$)|"[^"\\\\]*(?:"|\\\\.*|$)|\\$\\w*\\$.*|--[^\\n]*|/\\*.*?(?:\\*/|$)', ' \\1 ')`,
+	String.raw`replaceRegexpAll(${DB_STATEMENT_SQL}, '(?s)("[\\w.]*"|\\x60[\\w.]*\\x60)|\\b[nN]?[qQ]\'.*|\'[^\'\\\\]*(?:\'|\\\\.*|$)|"[^"\\\\]*(?:"|\\\\.*|$)|\\x60[^\\x60]*(?:\\x60|$)|\\$\\w*\\$.*|--(?:[ \\t\\r][^\\n]*|\\n|.*)|#.*|/\\*.*?(?:\\*/|/\\*.*|$)', ' \\1 ')`,
 )
 
 /**
