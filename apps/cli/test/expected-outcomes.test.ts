@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+	checkpointFailedNote,
 	dirtyStoreRecoveryAdvice,
 	needsInitialCheckpoint,
 	parseCheckpointInterval,
@@ -209,6 +210,14 @@ it("default chDB backups config", async () => {
 			rmSync(root, { recursive: true, force: true })
 		}
 	}
+})
+
+it("a failed checkpoint only leans on a restore point the store has", () => {
+	const refresh = (hasRestorePoint: boolean) =>
+		checkpointFailedNote("refresh", hasRestorePoint, "maple checkpoint")
+	ok(Str.includes("the previous one still stands")(refresh(true)))
+	ok(!Str.includes("still stands")(refresh(false)))
+	ok(Str.includes("no restore point yet")(refresh(false)))
 })
 
 it("initial checkpoint on start", () => {

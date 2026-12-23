@@ -551,6 +551,16 @@ const ensureInitialCheckpoint = (
 			: Option.none<number>()
 	})
 
+/** A refresh can fail on a store the first checkpoint also failed for, and then nothing stands. */
+export const checkpointFailedNote = (
+	reason: "initial" | "refresh",
+	hasRestorePoint: boolean,
+	retryCommand: string,
+): string =>
+	reason === "refresh" && hasRestorePoint
+		? "could not refresh the checkpoint; the previous one still stands"
+		: `could not take ${reason === "initial" ? "an initial checkpoint" : "a checkpoint, and this store has no restore point yet"}; run ${bold(retryCommand)} to retry`
+
 interface CheckpointTarget {
 	readonly dataDir: string
 	readonly host: string
@@ -638,14 +648,12 @@ const takeCheckpointQuietly = (
 					return true
 				}),
 			onFailure: (error) =>
-				Effect.sync(() => {
+				Effect.map(checkpointAvailability(target.dataDir), (availability) => {
 					debugLog(`checkpoint (${reason}) failed`, error.message)
 					process.stderr.write(
-						reason === "initial"
-							? dim(
-									`◌ could not take an initial checkpoint; run ${bold(mapleCommand("checkpoint", target.scope))} to retry\n`,
-								)
-							: dim("◌ could not refresh the checkpoint; the previous one still stands\n"),
+						dim(
+							`◌ ${checkpointFailedNote(reason, availability.available, mapleCommand("checkpoint", target.scope))}\n`,
+						),
 					)
 					return false
 				}),
