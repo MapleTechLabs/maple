@@ -219,3 +219,21 @@ describe("nodes list", () => {
 		).resolves.toBeUndefined()
 	})
 })
+
+it("a search leaves one history entry however many letters it has; a filter adds its own", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* listed([node("node-a", 0.2)])
+				s.send(Msg.ChangedQuery({ value: "n" }))
+				s.expectExact(Navigate.make({ url: "/infra/kubernetes/nodes?q=n", isReplace: true }))
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.ChangedStatus({ status: "active" }))
+				s.expectExact(
+					Navigate.make({ url: "/infra/kubernetes/nodes?status=active", isReplace: false }),
+				)
+				s.resolve(Navigate, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})

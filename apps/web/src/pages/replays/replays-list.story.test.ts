@@ -88,6 +88,8 @@ describe("replays list navigation", () => {
 					const s = yield* entered({})
 					s.send(Msg.ChangedQuery({ value: " cart " })).expectExact(DebounceReplaysQuery)
 					s.resolve(DebounceReplaysQuery, Msg.CompletedQueryDebounce({ generation: 1 }))
+					// Typing replaces: Back leaves the list instead of stepping through what was typed.
+					s.expectExact(Navigate.make({ url: "/replays?q=cart", isReplace: true }))
 					assert.strictEqual(navigated(s), "/replays?q=cart")
 					s.send(Msg.ReadRoute({ search: { q: "cart" } }))
 					assert.strictEqual(s.model.query, " cart ")

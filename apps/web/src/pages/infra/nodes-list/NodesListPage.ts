@@ -117,8 +117,9 @@ const NodesListDef = Html.component({
 	},
 })
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesNodes({ search })), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesNodes({ search })), isReplace })
 
 export const NodesListPageNoDeps = NodesListDef.make({
 	init: ($) =>
@@ -134,7 +135,7 @@ export const NodesListPageNoDeps = NodesListDef.make({
 		),
 	update: {
 		ChangedQuery: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ChangedStatus: ($, { status }) => $.run(navigate({ ...$.props.search, status })),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined, status: undefined })),
 		ClickedSort: ($, { key }) =>
@@ -159,7 +160,7 @@ export const NodesListPageNoDeps = NodesListDef.make({
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshInfra.make({})],
 			completeSpin: (version) => CompleteNodesReloadSpin.make({ version }),
 		}),

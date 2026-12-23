@@ -131,8 +131,9 @@ const McpSessionsDef = Html.component({
 	},
 })
 
-const navigateTo = (service: string, search: Search) =>
-	Navigate.make({ url: hrefOfView({ _tag: "Sessions", service }, search), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigateTo = (service: string, search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOfView({ _tag: "Sessions", service }, search), isReplace })
 
 export const McpSessionsPageNoDeps = McpSessionsDef.make({
 	init: ($) =>
@@ -169,10 +170,14 @@ export const McpSessionsPageNoDeps = McpSessionsDef.make({
 			version !== $.model.searchVersion
 				? $.model
 				: $.run(
-						navigateTo($.props.service, {
-							...$.props.search,
-							q: blankToUndefined($.model.searchInput),
-						}),
+						navigateTo(
+							$.props.service,
+							{
+								...$.props.search,
+								q: blankToUndefined($.model.searchInput),
+							},
+							true,
+						),
 					),
 		ToggledFailingOnly: ($) =>
 			$.run(

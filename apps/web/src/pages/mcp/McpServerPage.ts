@@ -155,8 +155,9 @@ const McpServerDef = Html.component({
 
 type H = Html.H<McpServerMessage>
 
-const navigateTo = (service: string, search: Search) =>
-	Navigate.make({ url: hrefOfView({ _tag: "Server", service }, search), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigateTo = (service: string, search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOfView({ _tag: "Server", service }, search), isReplace })
 
 const hasFilter = (search: Search, searchInput: string) =>
 	search.client !== undefined ||
@@ -218,10 +219,14 @@ export const McpServerPageNoDeps = McpServerDef.make({
 			version !== $.model.searchVersion
 				? $.model
 				: $.run(
-						navigateTo($.props.service, {
-							...$.props.search,
-							q: blankToUndefined($.model.searchInput),
-						}),
+						navigateTo(
+							$.props.service,
+							{
+								...$.props.search,
+								q: blankToUndefined($.model.searchInput),
+							},
+							true,
+						),
 					),
 		ToggledFailingOnly: ($) =>
 			$.run(

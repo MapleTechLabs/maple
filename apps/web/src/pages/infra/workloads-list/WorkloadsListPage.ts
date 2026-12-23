@@ -137,8 +137,9 @@ const WorkloadsListDef = Html.component({
 	},
 })
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesWorkloads({ search })), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesWorkloads({ search })), isReplace })
 
 export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 	init: ($) =>
@@ -157,7 +158,7 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 			.run(ReadInfraSurfaces.make({})),
 	update: {
 		ChangedQuery: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ChangedScope: ($, { scope }) => $.run(navigate({ ...$.props.search, scope })),
 		ChangedKind: ($, { kind }) => $.run(navigate({ ...$.props.search, kind, workloadNames: undefined })),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined, scope: undefined })),
@@ -186,7 +187,7 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshInfra.make({})],
 			completeSpin: (version) => CompleteWorkloadsReloadSpin.make({ version }),
 		}),

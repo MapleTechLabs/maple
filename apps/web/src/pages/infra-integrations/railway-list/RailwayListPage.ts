@@ -99,8 +99,9 @@ const RailwayListDef = Html.component({
 type H = Html.H<Msg>
 type Services = AsyncResult.AsyncResult<ReadonlyArray<RailwayServiceRow>, LoadFailure>
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraRailway({ search })), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraRailway({ search })), isReplace })
 
 const isEmpty = (services: Services): boolean =>
 	AsyncResult.isSuccess(services) && services.value.length === 0
@@ -274,7 +275,7 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 	init: ($) => $.set({ sort: { key: "memoryMax", dir: "desc" }, ...initFrame() }),
 	update: {
 		ChangedSearch: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined })),
 		ClickedSort: ($, { key }) =>
 			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["displayName"] }) }),
@@ -282,7 +283,7 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 		...frameHandlers({
 			message: RailwayListMessage,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshRailway.make({})],
 			completeSpin: (version) => CompleteRailwayReloadSpin.make({ version }),
 		}),

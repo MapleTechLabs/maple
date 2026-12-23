@@ -147,8 +147,9 @@ type H = Html.H<HostsListMessage>
 
 const openInstall = HostsListMessage.ClickedOpenInstall()
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraHosts({ search })), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraHosts({ search })), isReplace })
 
 type ListState = Readonly<{
 	search: Search
@@ -295,7 +296,7 @@ export const HostsListPageNoDeps = HostsListDef.make({
 		}),
 	update: {
 		ChangedQuery: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ChangedScope: ($, { scope }) => $.run(navigate({ ...$.props.search, scope })),
 		ToggledFacetOption: ($, { facet, name }) =>
 			$.run(
@@ -325,7 +326,7 @@ export const HostsListPageNoDeps = HostsListDef.make({
 		...frameHandlers({
 			message: HostsListMessage,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshInfra.make({})],
 			completeSpin: (version) => CompleteHostsReloadSpin.make({ version }),
 		}),

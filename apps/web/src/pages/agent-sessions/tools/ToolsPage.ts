@@ -57,8 +57,9 @@ const seriesArgs = (props: ToolsProps, window: Resolved, isScope: boolean) =>
 			}
 		: undefined
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.AgentSessionTools({ search })), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.AgentSessionTools({ search })), isReplace })
 
 const ToolsDef = Html.component({
 	name: "AgentToolsPage",
@@ -137,7 +138,7 @@ export const makeToolsPage = (initialSort: SortState) =>
 			...quietFrameHandlers({
 				message: ToolsMessage,
 				defaultPreset: DEFAULT_AGENT_PRESET,
-				navigate: navigate,
+				navigate: (search) => navigate(search),
 				reload: () => [RefreshAgentSessions.make({})],
 				completeSpin: (version) => CompleteToolsReloadSpin.make({ version }),
 			}),
@@ -151,7 +152,7 @@ export const makeToolsPage = (initialSort: SortState) =>
 				if (version !== $.model.searchVersion) return $.model
 				const trimmed = Str.trim($.model.searchInput)
 				const q = trimmed === "" ? undefined : trimmed
-				return $.evolve({ lastSentQuery: q ?? "" }).run(navigate({ ...$.props.search, q }))
+				return $.evolve({ lastSentQuery: q ?? "" }).run(navigate({ ...$.props.search, q }, true))
 			},
 			ToggledFailingOnly: ($) =>
 				$.run(
