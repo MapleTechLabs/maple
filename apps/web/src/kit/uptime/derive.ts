@@ -1,7 +1,8 @@
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
 import { formatSpan } from "../alert-time"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { currentRegion } from "../../platform/region"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { isSameUtcDay, UPTIME_CERTIFICATE_WARNING_DAYS } from "@maple/domain/uptime"
 import { type StatusPageDayBar, uptimePercent } from "@maple/domain/status-page"
@@ -31,6 +32,17 @@ export const STATUS_TONE = {
 	paused: "neutral",
 } as const satisfies Record<DisplayStatus, Tone>
 
+const STATUS_RANK = { down: 0, degraded: 1, up: 2, pending: 2, paused: 3 } as const satisfies Record<
+	DisplayStatus,
+	number
+>
+
+/** Down first, then degraded, paused last; the list's own order inside each. */
+export const byStatus = Order.mapInput(
+	Order.Number,
+	(monitor: UptimeMonitor) => STATUS_RANK[displayStatus(monitor)],
+)
+
 /** A cadence in seconds as `30s`, `5m`, `24h`. */
 export const formatEvery = (seconds: number): string => formatSpan(Num.multiply(seconds, 1000))
 
@@ -58,6 +70,9 @@ export const statusLabel = (monitor: UptimeMonitor, nowMs: number): string => {
 	}
 }
 
+/** Where this region's checks run from. */
+export const PROBE_LOCATION = { us: "Ashburn, US", eu: "Frankfurt, Germany" }[currentRegion]
+
 export const KIND_LABEL = {
 	http: "HTTP",
 	tcp: "TCP",
@@ -69,7 +84,10 @@ export const KIND_LABEL = {
 /** A URL without its scheme, as the list shows it. */
 export const bareUrl = (url: string): string => Str.replace(/^https?:\/\//u, "")(url)
 
-const heartbeatScheduleLabel = (config: Extract<UptimeMonitor["config"], { type: "heartbeat" }>): string =>
+/** `Every 1d`, or the cron line and its zone: when a heartbeat is expected. */
+export const heartbeatScheduleLabel = (
+	config: Extract<UptimeMonitor["config"], { type: "heartbeat" }>,
+): string =>
 	config.schedule.type === "interval"
 		? `Every ${formatEvery(config.schedule.seconds)}`
 		: `Cron ${config.schedule.expression} (${config.schedule.timezone})`
@@ -135,11 +153,11 @@ export const formatDaysUptime = (days: ReadonlyArray<StatusPageDayBar>): string 
 		: `${Num.divideUnsafe(Math.floor(Number(Num.multiply(percent, 100).toFixed(6))), 100).toFixed(2)}%`
 }
 
-/** `99.58%`; whole shares drop the decimals. */
+/** `99.58%`, floored so a failed check never reads 100; whole shares drop the decimals. */
 export const formatShare = (share: number | null): string => {
 	if (share === null) return "–"
-	// Rounded first: 11/20 * 100 is 55.00000000000001, which must still read "55%".
-	const percent = Num.divideUnsafe(Num.round(Num.multiply(share, 10_000), 0), 100)
+	// `toFixed` first: 0.55 * 10,000 can land just under 5,500, which must still read "55%".
+	const percent = Num.divideUnsafe(Math.floor(Number(Num.multiply(share, 10_000).toFixed(6))), 100)
 	return Number.isInteger(percent) ? `${percent}%` : `${percent.toFixed(2)}%`
 }
 

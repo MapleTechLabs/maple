@@ -38,6 +38,7 @@ export const KIND_FILTERS: ReadonlyArray<{ value: UptimeKindFilter; label: strin
 	{ value: "http", label: "HTTP" },
 	{ value: "tcp", label: "TCP" },
 	{ value: "dns", label: "DNS" },
+	{ value: "multistep", label: "Multi-step" },
 	{ value: "heartbeat", label: "Heartbeat" },
 ]
 
