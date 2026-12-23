@@ -693,6 +693,13 @@ export const initialLogsListModel: LogsListModel = {
 const navigate = (search: SearchInput, isReplace = false) =>
 	Navigate.make({ url: logsHref(search), isReplace })
 
+/** The clause's text stays only while every param it sets still holds what it says. */
+const withoutStaleClause = (search: Search): Search =>
+	search.whereClause === undefined ||
+	logsHref(applyLogsWhereClause(search, search.whereClause)) === logsHref(search)
+		? search
+		: { ...search, whereClause: undefined }
+
 export const LogsListPageNoDeps = LogsListDef.make({
 	init: () => initialLogsListModel,
 	update: {
@@ -740,7 +747,7 @@ export const LogsListPageNoDeps = LogsListDef.make({
 		// The cadence lives in `?refresh=`, written in place.
 		PickedRefreshInterval: ($, { seconds }) =>
 			$.run(navigate({ ...$.props.search, refresh: seconds === 0 ? undefined : seconds }, true)),
-		ChangedQuery: ($, { query }) => $.run(navigate({ ...$.props.search, ...query })),
+		ChangedQuery: ($, { query }) => $.run(navigate(withoutStaleClause({ ...$.props.search, ...query }))),
 		// Absolute bounds, written in place.
 		ChoseVolumeRange: ($, range) =>
 			$.run(navigate({ ...$.props.search, ...range, timePreset: undefined }, true)),

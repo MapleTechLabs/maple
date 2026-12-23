@@ -150,4 +150,20 @@ describe("logs advanced filter", () => {
 				assert.isFalse(s.model.isAdvancedOpen)
 			}),
 		))
+
+	it("the clause's text goes once the rail changes a filter it set", () =>
+		story(
+			Effect.gen(function* () {
+				const whereClause = 'severity = "ERROR"'
+				const s = yield* entered({ whereClause, severities: ["ERROR"], services: ["checkout"] })
+				s.send(
+					LogsListMessage.ChangedQuery({ query: { severities: ["ERROR"], services: undefined } }),
+				)
+				assert.strictEqual(navigated(s).params.get("whereClause"), whereClause)
+				s.send(LogsListMessage.ChangedQuery({ query: { severities: ["ERROR", "WARN"] } }))
+				const { params } = navigated(s)
+				assert.isNull(params.get("whereClause"))
+				assert.deepStrictEqual(listParam(params, "severities"), ["ERROR", "WARN"])
+			}),
+		))
 })
