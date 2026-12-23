@@ -363,6 +363,7 @@ const view: Impl["view"] = (h, model) => {
 										versionsStateOf(queries),
 										model.previewedVersionId,
 										listClockOf(queries, clock),
+										props.media.isBelowLg,
 									),
 									rightPanelWidth: "w-80",
 									rails: {
