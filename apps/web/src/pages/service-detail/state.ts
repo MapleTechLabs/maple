@@ -644,7 +644,9 @@ export const dependencyTracesHref = (
 	whereClause: string,
 ) =>
 	hrefOf(
-		AppRoute.Traces({ search: { services: [serviceName], whereClause, ...traceWindow(search, window) } }),
+		AppRoute.Traces({
+			search: withClause({ services: [serviceName], ...traceWindow(search, window) }, whereClause),
+		}),
 	)
 
 /** A Dependencies service row's link: that service's page over the same window and environments. */
