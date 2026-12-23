@@ -93,8 +93,8 @@ const QUARANTINE_CHECK_SILENT = 999_999
 
 /**
  * ClickHouse SQL for the rows `region`'s warehouse quarantined over an hour, as the pollers'
- * `warehouse_quarantine` tick last counted them. The tick logs its zeros too, so no log at all means the
- * check is broken, and reads as a breach.
+ * `warehouse_quarantine` tick last counted them. The tick logs its zeros too, so no count at all means
+ * the check is broken, and reads as a breach.
  */
 export const buildQuarantinedRowsSql = (region: MapleRegion): string =>
 	Arr.join(
@@ -107,6 +107,8 @@ export const buildQuarantinedRowsSql = (region: MapleRegion): string =>
 			`  AND ${DEPLOYMENT_ENV_SQL} = 'production'`,
 			`  AND ResourceAttributes['maple.region'] = ${sqlQuote(region)}`,
 			"  AND LogAttributes['maple.pollers.tick'] = 'warehouse_quarantine'",
+			// A failed tick logs the same tick name without a count; it is not a report.
+			"  AND LogAttributes['maple.pollers.quarantinedRows'] != ''",
 		],
 		"\n",
 	)

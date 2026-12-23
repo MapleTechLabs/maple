@@ -38,5 +38,7 @@ describe("self-monitoring alert SQL builders", () => {
 		expect(sql).toContain("ResourceAttributes['maple.region'] = 'eu'")
 		expect(sql).toContain("maple.pollers.quarantinedRows")
 		expect(sql).toContain("if(count() = 0, 999999")
+		// a failed tick's log has no count, so it must not pass for a report
+		expect(sql).toContain("LogAttributes['maple.pollers.quarantinedRows'] != ''")
 	})
 })
