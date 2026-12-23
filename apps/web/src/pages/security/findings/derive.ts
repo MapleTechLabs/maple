@@ -256,9 +256,11 @@ export const dayToMs = (value: string): number | null =>
 
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
-/** "Due in 3d", "Due today", "4d overdue": how a due date reads beside its date. */
+const utcDayOf = (ms: number): number => Math.floor(Num.divideUnsafe(ms, DAY_MS))
+
+/** "Due in 3d", "Due today", "4d overdue": how a due date reads beside its date, both in UTC days. */
 export const dueRelative = (dueAt: number, nowMs: number): string => {
-	const days = Math.floor(Num.divideUnsafe(Num.subtract(dueAt, nowMs), DAY_MS))
+	const days = Num.subtract(utcDayOf(dueAt), utcDayOf(nowMs))
 	if (dueAt <= nowMs)
 		return `${Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(Num.subtract(nowMs, dueAt), DAY_MS)))}d overdue`
 	return days === 0 ? "Due today" : `Due in ${days}d`
