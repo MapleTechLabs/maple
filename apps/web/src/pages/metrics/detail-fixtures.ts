@@ -37,6 +37,7 @@ import { ReadWhereKeyValues } from "../../queries/where-values"
 import { RefreshMetrics } from "./browse-messages"
 import { AddMetricWidget, BuildMetricAlertLink, CreateMetricDashboard } from "./detail-messages"
 import { fixtureWindow, savedViewsFixtureLayer } from "./fixtures"
+import { silentAppRequests } from "../traces/fixtures"
 
 /** One read's answer for its args; `Effect.never` is a read still out. */
 type Answer<Args, A> = (args: Args) => Effect.Effect<A, LoadFailure>
@@ -88,6 +89,10 @@ const detailData = ({ window, ...answers }: MetricDetailAnswers) =>
 /** The page's reads with the real app requests, for the shell lab's island. */
 export const metricDetailIslandLayers = (answers: MetricDetailAnswers) =>
 	[detailData(answers), ...appRequestsLayer] as const
+
+/** The page's reads, its app requests dropped: a test has no root to answer them. */
+export const metricDetailFixtureLayer = (answers: MetricDetailAnswers) =>
+	Layer.mergeAll(detailData(answers), silentAppRequests)
 
 /** The page's props on `metricName` and `search`, in `orgId` at UTC, on a desktop viewport. */
 export const metricDetailFixtureProps = (
