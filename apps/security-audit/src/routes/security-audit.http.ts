@@ -24,7 +24,7 @@ import {
 	type SecurityAuditWorkflowPayload,
 } from "@maple/domain/security-audit"
 import type { SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
-import { Clock, DateTime, Effect, Layer, Number as Num, Option, Schema } from "effect"
+import { Array as Arr, Clock, DateTime, Effect, Layer, Number as Num, Option, Schema } from "effect"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { SecurityAuditWorkflowStarter } from "@maple/backend-platform/bindings"
 import { minimumRunUsd } from "@maple/backend-security/security-audit/audit-budget"
@@ -144,26 +144,30 @@ export const HttpSecurityAuditLive = HttpApiBuilder.group(
 			const START_GRACE_MS = 600_000
 
 			/**
-			 * Settles the target's open run when its Workflow is over without having settled it, so a run
-			 * the platform killed neither blocks the next one nor loses what it had already audited.
+			 * Settles the org's open runs whose Workflow is over without having settled them, so a run the
+			 * platform killed neither blocks the next one, nor keeps money from it, nor loses its work.
 			 */
-			const settleDeadRun = Effect.fn("HttpSecurityAudit.settleDeadRun")(function* (
+			const settleDeadRuns = Effect.fn("HttpSecurityAudit.settleDeadRuns")(function* (
 				store: SecurityAuditOrgStore,
-				targetId: SecurityAuditTargetRow["id"],
 			) {
-				const open = yield* orUnavailable(
-					store.listRuns({ targetId, statuses: ["in_progress"], limit: 1 }),
-				)
-				const run = open[0]
 				const now = yield* Clock.currentTimeMillis
-				if (run === undefined || Num.subtract(now, run.startedAt) < START_GRACE_MS) return
-				if (!(yield* workflow.hasEnded(run.id))) return
-				yield* Effect.annotateCurrentSpan("maple.security_audit.settled_dead_run", run.id)
-				yield* orUnavailable(
-					store.finishRun(run.id, {
-						status: "interrupted",
-						error: "The audit's workflow stopped before it finished.",
-					}),
+				const open = yield* orUnavailable(store.listRuns({ statuses: ["in_progress"] }))
+				const dead = yield* Effect.filter(
+					Arr.filter(open, (run) => Num.subtract(now, run.startedAt) >= START_GRACE_MS),
+					(run) => workflow.hasEnded(run.id),
+					{ concurrency: 4 },
+				)
+				yield* Effect.annotateCurrentSpan("maple.security_audit.settled_dead_runs", dead.length)
+				yield* Effect.forEach(
+					dead,
+					(run) =>
+						orUnavailable(
+							store.finishRun(run.id, {
+								status: "interrupted",
+								error: "The audit's workflow stopped before it finished.",
+							}),
+						),
+					{ discard: true },
 				)
 			})
 
@@ -277,7 +281,7 @@ export const HttpSecurityAuditLive = HttpApiBuilder.group(
 							})
 						}
 						yield* refuseOversized(tenant.orgId, target.repository)
-						yield* settleDeadRun(store, target.id)
+						yield* settleDeadRuns(store)
 						const prior = yield* orUnavailable(store.latestPriorRun(target.id))
 						const uuid = yield* random.uuidV4()
 						const runId = decodeRunId(uuid)

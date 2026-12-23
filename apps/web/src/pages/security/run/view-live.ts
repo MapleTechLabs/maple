@@ -59,6 +59,7 @@ const Agents = (
 	run: SecurityAuditRunDetail,
 	units: ReadonlyArray<SecurityAuditUnit>,
 	nowMs: number,
+	isSilent: boolean,
 ) => {
 	const agents = run.activity?.activeAgents ?? []
 	const hidden = Num.subtract(agents.length, SHOWN_AGENTS)
@@ -66,19 +67,25 @@ const Agents = (
 		Heading(h, "Agents at work", `${agents.length} now, ${run.invocationsSpent} started`),
 		agents.length === 0
 			? Typography(h, { size: "sm", tone: "muted" }).children(
-					"None right now. The run is between steps and starts the next one on its own.",
+					isSilent
+						? "None right now."
+						: "None right now. The run is between steps and starts the next one on its own.",
 				)
-			: VStack(h, { as: "ul", gap: "2" }).children(
-					...Arr.map(agents.slice(0, SHOWN_AGENTS), (agent) => AgentRow(h, agent, units, nowMs)),
-					...(hidden <= 0
-						? []
-						: [
-								h.li
-									.key("rest")
-									.class("text-xs text-muted-foreground")
-									.children(`and ${hidden} more`),
-							]),
-				),
+			: VStack(h, { as: "ul", gap: "2" })
+					.attr("aria-label", "Agents at work")
+					.children(
+						...Arr.map(agents.slice(0, SHOWN_AGENTS), (agent) =>
+							AgentRow(h, agent, units, nowMs),
+						),
+						...(hidden <= 0
+							? []
+							: [
+									h.li
+										.key("rest")
+										.class("text-xs text-muted-foreground")
+										.children(`and ${hidden} more`),
+								]),
+					),
 	)
 }
 
@@ -102,9 +109,9 @@ const Spend = (h: H, run: SecurityAuditRunDetail, settings: SecurityAuditSetting
 		SegmentedBar(h, {
 			total: Num.ReducerMax.combine(split.limitUsd, settings.spentUsd),
 			minVisible: 0.5,
-			label: `${formatUsd(settings.spentUsd)} of ${formatUsd(split.limitUsd)} spent this month, ${formatUsd(split.runUsd)} by this run`,
+			label: `${formatUsd(settings.spentUsd)} of ${formatUsd(split.limitUsd)} spent this month${split.runUsd === null ? "" : `, ${formatUsd(split.runUsd)} by this run`}`,
 			segments: [
-				{ key: "run", value: split.runUsd, className: RUN_FILL },
+				{ key: "run", value: split.runUsd ?? 0, className: RUN_FILL },
 				{ key: "others", value: split.othersUsd, className: OTHERS_FILL },
 				{ key: "kept", value: split.keptUsd, className: KEPT_FILL },
 			],
@@ -112,8 +119,12 @@ const Spend = (h: H, run: SecurityAuditRunDetail, settings: SecurityAuditSetting
 		h.div
 			.class("grid grid-cols-2 gap-x-6 gap-y-1.5")
 			.children(
-				Part(h, RUN_FILL, "This run", split.runUsd),
-				Part(h, OTHERS_FILL, "Other audits", split.othersUsd),
+				...(split.runUsd === null
+					? [Part(h, OTHERS_FILL, "Spent this month", split.othersUsd)]
+					: [
+							Part(h, RUN_FILL, "This run", split.runUsd),
+							Part(h, OTHERS_FILL, "Other audits", split.othersUsd),
+						]),
 				Part(h, KEPT_FILL, "Kept for checks", split.keptUsd),
 				Part(h, LEFT_FILL, "Left", split.leftUsd),
 			),
@@ -129,7 +140,7 @@ const SilentNote = (h: H, silentMs: number) =>
 		Icon(h, "AlertWarningIcon"),
 		AlertTitle(h).children(`No activity for ${formatElapsed(silentMs)}`),
 		AlertDescription(h).children(
-			"That is longer than one agent may work. If nothing changes, cancel the run and start it again: what it closed is kept, and the next run starts with the rest.",
+			"That is longer than any agent takes. If nothing changes, cancel the run and start a new one. What it found so far stays in the list of findings.",
 		),
 	)
 
@@ -160,7 +171,7 @@ export const LiveProgress = (
 				h.div
 					.class(settings === null ? "grid" : "grid gap-px bg-border lg:grid-cols-2")
 					.children(
-						Agents(h, run, units, nowMs),
+						Agents(h, run, units, nowMs, silent !== null),
 						...(settings === null ? [] : [Spend(h, run, settings)]),
 					),
 			),

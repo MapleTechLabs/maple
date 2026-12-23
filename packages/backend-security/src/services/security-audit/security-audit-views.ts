@@ -158,7 +158,7 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 	>
 	/**
 	 * The run a new one carries forward: the latest finished run that audited the whole target, else
-	 * the latest finished run at all, else what an interrupted one left.
+	 * the latest finished run at all, else what a cancelled or interrupted one left.
 	 */
 	readonly latestPriorRun: (
 		targetId: SecurityAuditTargetId,
@@ -215,6 +215,8 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 			readonly beforeId?: string | undefined
 		},
 	) => Effect.Effect<ReadonlyArray<SecurityAuditEventRecord>, AuditStoreError>
+	/** The agents of the run whose outcome is recorded, whatever it was. */
+	readonly answeredAgents: (runId: string) => Effect.Effect<ReadonlySet<string>, AuditStoreError>
 	/** Every phase the run entered, oldest first, and what each checking phase got through. */
 	readonly runProgress: (
 		runId: string,
@@ -395,8 +397,8 @@ const itemsByPhase = (agentIds: ReadonlyArray<string>): ReadonlyMap<string, Read
 	})
 
 /**
- * The run's phases with what the checking ones got through: an item counts once a verifier answered
- * for it and none is still at work on it (a retry or a second look).
+ * The run's phases with what the checking ones got through: an item counts once a verifier gave a
+ * usable answer for it and none is still at work on it (a retry or a second look).
  */
 export const securityAuditProgressView = (
 	phases: ReadonlyArray<SecurityAuditEventRecord>,

@@ -106,6 +106,8 @@ const shareOf = (part: number, whole: number): number =>
 export const phasesOf = (run: SecurityAuditRunDetail): ReadonlyArray<Phase> => {
 	const { phases } = run.progress
 	const { step: reached, wave, current } = reachedOf(phases)
+	// How far it got before it wrote its report: a run stopped at the plan never hunted.
+	const got = reachedOf(Arr.filter(phases, (phase) => phaseKindOf(phase.phase)._tag !== "Finished")).step
 	const live = isLive(run)
 	const gaps = gapCount(run)
 	const closed = unitsClosedOf(run)
@@ -117,16 +119,28 @@ export const phasesOf = (run: SecurityAuditRunDetail): ReadonlyArray<Phase> => {
 	const checks = claimChecksOf(phases)
 	// A finished run with units left over did not hunt everything, whether it ran out or was cancelled.
 	const huntState = (finished: boolean): PhaseState => (finished && gaps > 0 ? "warn" : "done")
+	const wavesDone = reached > 1
+	const isCheckingWave = !wavesDone && current !== null && phaseKindOf(current.phase)._tag === "WaveCheck"
 	const stateAt = (index: number): PhaseState => {
 		const skipped = index === 3 && isQuick
+		if (reached === 5 && got === 0 && index === 0) return "stopped"
+		if (reached === 5 && index > got && index < 4) return "skipped"
 		if (reached === 5) return index === 1 ? huntState(!live) : skipped ? "skipped" : "done"
+		// Claims are checked between waves, so both phases are under way.
+		if (index === 2 && live && !wavesDone && (isCheckingWave || checks > 0)) return "active"
 		if (index < reached) return index === 1 ? huntState(!live) : skipped ? "skipped" : "done"
 		if (index === reached) return live ? "active" : "stopped"
 		return skipped ? "skipped" : "pending"
 	}
 	const phase = (index: number, name: string, detail: string, done: number): Phase => {
 		const state = stateAt(index)
-		return { name, state, detail, fraction: state === "active" ? done : 1 }
+		const neverStarted = state === "skipped" && !(index === 3 && isQuick)
+		return {
+			name,
+			state,
+			detail: neverStarted ? "Not started" : detail,
+			fraction: state === "active" ? done : 1,
+		}
 	}
 	const progressOf = (entered: SecurityAuditRunPhase | null, noun: string, waiting: string): string => {
 		const checked = checkedOf(entered)
@@ -134,14 +148,14 @@ export const phasesOf = (run: SecurityAuditRunDetail): ReadonlyArray<Phase> => {
 			? waiting
 			: checked === null
 				? (entered.detail ?? waiting)
-				: `${checked.checked} of ${checked.total} ${noun} checked`
+				: checked.total === 0
+					? `No ${noun} to check`
+					: `${checked.checked} of ${checked.total} ${noun} checked`
 	}
 	const fractionOf = (entered: SecurityAuditRunPhase | null): number => {
 		const checked = checkedOf(entered)
-		return checked === null ? 0 : shareOf(checked.checked, checked.total)
+		return checked === null ? 0 : checked.total === 0 ? 1 : shareOf(checked.checked, checked.total)
 	}
-	const wavesDone = reached > 1
-	const isCheckingWave = current !== null && phaseKindOf(current.phase)._tag === "WaveCheck"
 	return [
 		phase(0, "Recon", run.unitTotal > 0 ? `${run.unitTotal} units mapped` : "Mapping the code", 0),
 		phase(
@@ -155,18 +169,17 @@ export const phasesOf = (run: SecurityAuditRunDetail): ReadonlyArray<Phase> => {
 		phase(
 			2,
 			"Validation",
-			reached === 1 && isCheckingWave
+			isCheckingWave
 				? progressOf(current, "claims", "")
-				: reached > 2 && checks > 0
+				: checks > 0 && (reached !== 2 || checkedOf(lastCheck)?.total === 0)
 					? `${countLabel(checks, "claim")} checked`
-					: reached === 1 && checks > 0
-						? `${checks} checked, ${countOf(run, "candidate")} units with claims`
-						: progressOf(
-								lastCheck,
-								"claims",
-								`${countLabel(countOf(run, "candidate"), "unit")} with claims`,
-							),
-			fractionOf(lastCheck),
+					: progressOf(
+							lastCheck,
+							"claims",
+							`${countLabel(countOf(run, "candidate"), "unit")} with claims`,
+						),
+			// Between waves every claim raised so far is checked.
+			isCheckingWave ? fractionOf(current) : wavesDone ? fractionOf(lastCheck) : 1,
 		),
 		phase(
 			3,
@@ -180,9 +193,10 @@ export const phasesOf = (run: SecurityAuditRunDetail): ReadonlyArray<Phase> => {
 	]
 }
 
-export type SpendSplit = Readonly<{
-	runUsd: number
-	/** This month's other audits. */
+type SpendSplit = Readonly<{
+	/** Null for a run from before this month: its cost is not all in what the month spent. */
+	runUsd: number | null
+	/** This month's other audits, or all of them when `runUsd` is null. */
 	othersUsd: number
 	/** Kept by this run for the checks it still owes. */
 	keptUsd: number
@@ -193,13 +207,16 @@ export type SpendSplit = Readonly<{
 /** The month's limit split into this run, the other audits, what this run keeps, and the rest. */
 export const spendSplitOf = (run: SecurityAuditRunDetail, settings: SecurityAuditSettings): SpendSplit => {
 	const limitUsd = settings.monthlySpendLimitUsd
-	// The two reads are seconds apart, and a run may have started last month.
-	const runUsd = Num.ReducerMin.combine(runTotalUsd(run) ?? 0, settings.spentUsd)
+	// The two reads are seconds apart, so the run may already have spent more than the month shows.
+	const runUsd =
+		run.startedAt < settings.since
+			? null
+			: Num.ReducerMin.combine(runTotalUsd(run) ?? 0, settings.spentUsd)
 	const free = Num.ReducerMax.combine(0, Num.subtract(limitUsd, settings.spentUsd))
 	const keptUsd = Num.ReducerMin.combine(run.activity?.reservedUsd ?? 0, free)
 	return {
 		runUsd,
-		othersUsd: Num.subtract(settings.spentUsd, runUsd),
+		othersUsd: Num.subtract(settings.spentUsd, runUsd ?? 0),
 		keptUsd,
 		leftUsd: Num.subtract(free, keptUsd),
 		limitUsd,

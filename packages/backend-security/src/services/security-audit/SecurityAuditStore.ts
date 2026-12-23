@@ -625,7 +625,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 				const latestPriorRun: SecurityAuditOrgStore["latestPriorRun"] = Effect.fn(
 					"SecurityAuditStore.latestPriorRun",
 				)(function* (targetId) {
-					const latest = (pick: "whole_target" | "any_scope" | "interrupted") =>
+					const latest = (pick: "whole_target" | "any_scope" | "stopped") =>
 						dbExecute((db) =>
 							db.run(
 								selectRuns()
@@ -634,14 +634,16 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 										$.targetId.eq(targetId),
 										$.status.in_("complete", "incomplete"),
 										$.finishedAt.isNotNull(),
-										// A cancelled run's ledger and findings are partial and never stand in for the
-										// target's state; one that stopped before its reports does only for want of better.
-										PG.or(
-											$.incompleteReason.isNull(),
-											$.incompleteReason.neq("cancelled"),
-										),
+										// A run that was cancelled or died left a partial ledger: it carries on only when
+										// no finished run can.
+										pick === "stopped"
+											? undefined
+											: PG.or(
+													$.incompleteReason.isNull(),
+													$.incompleteReason.neq("cancelled"),
+												),
 										$.metadata.isNotNull(),
-										pick === "interrupted" ? undefined : $.reports.isNotNull(),
+										pick === "stopped" ? undefined : $.reports.isNotNull(),
 										PG.inSubquery(
 											$.id,
 											PG.from(SecurityAuditUnits)
@@ -657,7 +659,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 					const whole = yield* latest("whole_target")
 					if (Option.isSome(whole)) return whole
 					const scoped = yield* latest("any_scope")
-					return Option.isSome(scoped) ? scoped : yield* latest("interrupted")
+					return Option.isSome(scoped) ? scoped : yield* latest("stopped")
 				})
 
 				const finishRun: SecurityAuditOrgStore["finishRun"] = Effect.fn(

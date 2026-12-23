@@ -12,6 +12,7 @@ import {
 	json,
 	KEYS,
 	keysCandidate,
+	rejectedRecord,
 	runScripted,
 	SEARCH,
 	seed,
@@ -156,6 +157,94 @@ const small = (i: AgentInvocation): string => {
 }
 
 const ids = (invocations: ReadonlyArray<AgentInvocation>) => Arr.map(invocations, (i) => i.agentId)
+
+/** `answer`, with the agents `isHeld` picks refused their money. */
+const holding =
+	(isHeld: (i: AgentInvocation) => boolean, answer: (i: AgentInvocation) => string = small) =>
+	(i: AgentInvocation) =>
+		isHeld(i) ? new AuditFundsHeldError({ message: "held", agentId: i.agentId }) : answer(i)
+
+describe("runAudit, what a run may call clean", () => {
+	it("discloses a coverage review it could not pay for, with nothing left to hunt", async () => {
+		const { result } = await runScripted(
+			baseInput(),
+			holding((i) => i.role === "critic"),
+		)
+		expect([result.status, result.gaps]).toEqual([
+			"complete",
+			["critic_not_funded: post-wave critic after wave 1"],
+		])
+		expect(Arr.map(result.findings, (f) => f.fingerprint)).toEqual([FINGERPRINT])
+	})
+
+	it("does not read an error object as a review that found nothing", async () => {
+		const { result } = await runScripted(baseInput(), (i) =>
+			i.role === "critic" ? json({ error: "I could not review the ledger" }) : small(i),
+		)
+		expect(Arr.map(result.gaps, (gap) => Str.split(":")(gap)[0])).toEqual([
+			"critic_unavailable",
+			"critic_unavailable",
+		])
+	})
+
+	it("discloses a unit no hunter could answer for", async () => {
+		const { result } = await runScripted(baseInput(), (i) =>
+			i.role === "hunter" &&
+			Str.includes(idOf(SEARCH))(i.prompt) &&
+			!Str.includes(FINGERPRINT)(i.prompt)
+				? "I could not finish."
+				: i.role === "formatter"
+					? "Neither could I."
+					: small(i),
+		)
+		expect(Arr.some(result.ledger, (u) => u.unresolved.includes("hunter_result_unusable"))).toBe(true)
+		expect(result.gaps).toContain("hunter_result_unusable")
+	})
+
+	it("checks a claim its hunter forgot to name on a unit", async () => {
+		const { result } = await runScripted(baseInput(), (i) => {
+			if (i.role !== "hunter") return small(i)
+			const answer = hunterAnswer(i, Arr.map([KEYS, SEARCH], idOf))
+			return json({
+				...answer,
+				units: Arr.map(answer.units, ({ candidate_fingerprints: _named, ...unit }) => ({
+					...unit,
+					disposition: "covered",
+				})),
+			})
+		})
+		expect(Arr.map(result.findings, (f) => [f.fingerprint, f.verdict])).toEqual([
+			[FINGERPRINT, "confirmed"],
+		])
+	})
+})
+
+describe("runAudit, a record its verifiers contradict", () => {
+	const rejecting = (i: AgentInvocation) =>
+		i.agentId === "record-1-0"
+			? json({ decision: "replace", reason: "scoped upstream", record: rejectedRecord })
+			: small(i)
+
+	it("keeps it as an open lead, never as confirmed, when no third verifier can settle it", async () => {
+		const { result } = await runScripted(
+			baseInput(),
+			holding((i) => i.agentId === "record-1-1", rejecting),
+		)
+		const [finding] = result.findings
+		expect([result.status, finding?.verdict]).toEqual(["complete", "needs_validation"])
+		expect(finding?.verdict === "needs_validation" ? finding.blockers[0] : "").toContain(
+			"the route's middleware scopes the key",
+		)
+		expect(result.estimates.get(FINGERPRINT)?.overall_severity).toBe("high")
+		expect(Arr.some(result.gaps, Str.includes("its verifiers disagreed"))).toBe(true)
+		expect(ledgerErrors(result.ledger)).toEqual([])
+	})
+
+	it("rejects it once a third verifier agrees", async () => {
+		const { result } = await runScripted(baseInput(), rejecting)
+		expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["rejected"])
+	})
+})
 
 describe("runAudit, rescued answers", () => {
 	it("re-encodes a broken answer with one cheap agent instead of reading the repository again", async () => {

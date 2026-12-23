@@ -457,7 +457,8 @@ export const makeAuditHistory = (
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.runId.eq(runId),
-								$.role.in_("candidate-verifier", "record-verifier"),
+								$.role.in_("candidate-verifier", "record-verifier", "formatter"),
+								$.outcome.eq("ok"),
 							]),
 					),
 					db.run(
@@ -482,6 +483,20 @@ export const makeAuditHistory = (
 			)
 		},
 	)
+
+	const answeredAgents: SecurityAuditOrgStore["answeredAgents"] = Effect.fn(
+		"SecurityAuditStore.answeredAgents",
+	)(function* (rawRunId) {
+		const runId = yield* decodeRunId(rawRunId)
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(SecurityAuditEvents)
+					.select("agentId")
+					.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.kind.eq("Agent")]),
+			),
+		)
+		return new Set(Arr.flatMap(rows, ({ agentId }) => (agentId === null ? [] : [agentId])))
+	})
 
 	const countUnits: SecurityAuditOrgStore["countUnits"] = Effect.fn("SecurityAuditStore.countUnits")(
 		function* (rawRunId) {
@@ -540,6 +555,7 @@ export const makeAuditHistory = (
 		countRunFindings,
 		listEvents,
 		runProgress,
+		answeredAgents,
 		countUnits,
 		listFindings,
 		setFindingStatus,

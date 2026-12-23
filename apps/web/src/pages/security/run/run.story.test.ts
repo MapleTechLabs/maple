@@ -1,6 +1,6 @@
 // The Foldkit run scene tests, on the Effect UI page: what the run reported, how it ran, cancel,
 // the event log's paging and gap filling, and the reads a finished run takes once more.
-import type { SecurityAuditEvent } from "@maple/domain/http"
+import type { SecurityAuditEvent, SecurityAuditRunDetail, SecurityAuditRunPhase } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { SecurityAuditRunId } from "@maple/domain/security-audit"
 import { Component } from "effect/ui"
@@ -21,7 +21,9 @@ import {
 } from "../../../lab/security-fixture"
 import { ShowToast } from "../../../app-requests"
 import { SECURITY_NOW_MS } from "../fixtures"
-import { phasesOf } from "./derive"
+import { eventLineOf, leftOutNoteOf, unresolvedText } from "../kit/outcome"
+import { nowOf } from "../kit/progress"
+import { phasesOf, spendSplitOf } from "./derive"
 import { runFixtureProps } from "./fixtures"
 import {
 	CancelSecurityRun,
@@ -296,8 +298,8 @@ it("security run: what a live run is doing", async () => {
 	await expect(
 		run(
 			Effect.gen(function* () {
-				const s = yield* drawn(RUN_IDS.dashboard, { nowMs: NOW + 2 * 3_600_000 })
-				s.expect(Locator.text("No activity for 2h 00m")).toExist()
+				const s = yield* drawn(RUN_IDS.dashboard, { nowMs: NOW + 3 * 3_600_000 })
+				s.expect(Locator.text("No activity for 3h 00m")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()
@@ -308,11 +310,129 @@ it("security run: what a live run is doing", async () => {
 			Effect.gen(function* () {
 				const s = yield* drawn(DEEP_RUN_IDS.withinLimit)
 				s.expect(Locator.text("Finished within its limit, with 18 units left out")).toExist()
-				s.expect(HtmlLocator.role("link", { name: "Raise the limit" })).toExist()
+				s.expect(HtmlLocator.role("link", { name: "Spend & models" })).toExist()
 				s.expect(Locator.text("Agents at work")).toBeAbsent()
 			}),
 		),
 	).resolves.toBeUndefined()
+})
+
+describe("security run: phases and spend", () => {
+	const live = runDetailOf(NOW, RUN_IDS.dashboard)
+	const phase = (
+		name: string,
+		checked: number | null = null,
+		total: number | null = null,
+	): SecurityAuditRunPhase => ({
+		phase: name,
+		detail: null,
+		at: NOW,
+		checked,
+		total,
+	})
+	const at = (
+		phases: ReadonlyArray<SecurityAuditRunPhase>,
+		over: Partial<SecurityAuditRunDetail> = {},
+	): SecurityAuditRunDetail => ({ ...live, ...over, progress: { phases, lastEventAt: NOW } })
+	const strip = (run: SecurityAuditRunDetail) =>
+		Arr.map(phasesOf(run), ({ state, detail, fraction }) => [state, detail, fraction])
+
+	it("shows a wave's check under way beside the hunt it interrupts", () => {
+		const recon = phase("ledger-seeded")
+		const checking = at([recon, phase("wave-1"), phase("validation-w1", 3, 5)])
+		expect(strip(checking)[2]).toEqual(["active", "3 of 5 claims checked", 0.6])
+		expect(strip(checking)[1]?.[0]).toBe("active")
+		// The next wave hunts on: what was checked stays counted.
+		const hunting = at([recon, phase("wave-1"), phase("validation-w1", 5, 5), phase("wave-2")])
+		expect(strip(hunting)[2]).toEqual(["active", "5 claims checked", 1])
+		// The last pass found nothing left to check.
+		const last = at([...hunting.progress.phases, phase("candidate-validation", 0, 0)])
+		expect(strip(last)[2]).toEqual(["active", "5 claims checked", 1])
+	})
+
+	it("does not call phases done that a run stopped at the plan never reached", () => {
+		const ended = { status: "incomplete", finishedAt: NOW, unitTotal: 0, unitCounts: {} } as const
+		const stopped = at([phase("reconnaissance"), phase("finished")], ended)
+		expect(Arr.map(phasesOf(stopped), (p) => p.state)).toEqual([
+			"stopped",
+			"skipped",
+			"skipped",
+			"skipped",
+			"done",
+		])
+	})
+
+	it("reads a run stored before checks were counted by its own words", () => {
+		const old = { ...phase("candidate-validation"), detail: "14 unique candidates" }
+		expect(strip(at([phase("wave-1"), old]))[2]).toEqual(["active", "14 unique candidates", 0])
+	})
+
+	it("names the coverage review while its agent is at work", () => {
+		const critic = { agentId: "critic-w1-final", role: "critic", startedAt: NOW }
+		const reviewing = at([phase("wave-1"), phase("validation-w1", 5, 5)], {
+			activity: { reservedUsd: 0, activeAgents: [critic] },
+		})
+		expect(nowOf(reviewing).title).toBe("Looking for missed coverage")
+	})
+
+	it("splits the month's limit so its parts add up, and never credits last month's cost to this one", () => {
+		const settings = { ...settingsOf(NOW), monthlySpendLimitUsd: 100, spentUsd: 40 }
+		const costed = { ...live, costUsd: 24, sandboxUsd: 1 }
+		const run = { ...costed, activity: { reservedUsd: 12, activeAgents: [] } }
+		expect(spendSplitOf(run, settings)).toEqual({
+			runUsd: 25,
+			othersUsd: 15,
+			keptUsd: 12,
+			leftUsd: 48,
+			limitUsd: 100,
+		})
+		expect(spendSplitOf({ ...run, startedAt: settings.since - 1 }, settings)).toMatchObject({
+			runUsd: null,
+			othersUsd: 40,
+		})
+		// Past the limit nothing is left, and nothing goes negative.
+		expect(spendSplitOf(run, { ...settings, spentUsd: 120 })).toMatchObject({ keptUsd: 0, leftUsd: 0 })
+	})
+})
+
+it("security run: the engine's codes as words", () => {
+	expect(
+		Arr.map(
+			["hunter_result_unusable", "keys/roll: validation_budget_exhausted", "needs a live tenant"],
+			unresolvedText,
+		),
+	).toEqual([
+		"its hunters gave no usable answer, twice",
+		"a claim was not checked before the money ran out",
+		"needs a live tenant",
+	])
+	const [unit] = unitsOf(DEEP_RUN_IDS.withinLimit).units
+	const leftFor = (reason: string, count: number) =>
+		unit === undefined ? [] : Arr.makeBy(count, () => ({ ...unit, unresolved: [reason] }))
+	const units = [
+		...leftFor("budget_cannot_reserve_critics_and_validation", 1),
+		...leftFor("needs a live tenant", 17),
+	]
+	expect(leftOutNoteOf(18, units)?.body).toContain("left out 1; the other 17 could not be audited")
+	expect(leftOutNoteOf(18, [])?.title).toBe("Finished, with 18 units left out")
+	// Still loading: no note yet, rather than one that changes under the reader.
+	expect(leftOutNoteOf(18, null)).toBeNull()
+	const note = (message: string) =>
+		eventLineOf({ ...event("note", NOW), kind: "Note", message, detail: null, phase: null }).sentence
+	expect(
+		Arr.map(
+			[
+				"record keys/roll kept as needs_validation, its verifiers disagreed: the budget was spent",
+				"critic-w1-post proposed 3 of 8 units the ledger refused",
+				"hunter_result_unusable",
+			],
+			note,
+		),
+	).toEqual([
+		"Two checks of keys/roll disagreed, so it stays a lead to validate.",
+		"3 of 8 proposed units could not be added.",
+		"Left out a unit whose hunters gave no usable answer, twice.",
+	])
 })
 
 describe("security run: writes and reads", () => {

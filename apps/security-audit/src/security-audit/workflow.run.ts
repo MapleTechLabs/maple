@@ -63,8 +63,10 @@ import {
 	Layer,
 	Option,
 	Predicate,
+	Ref,
 	Schedule,
 	Schema,
+	Semaphore,
 	Array as Arr,
 	String as Str,
 } from "effect"
@@ -202,6 +204,15 @@ const messageOf = (error: unknown): string =>
  */
 type Admission = OrgReservation | "no_credits" | "spend_limit_reached"
 
+/** The claims a ledger unit answers for. */
+const fingerprintsOf = (unit: {
+	readonly result_fingerprints: ReadonlyArray<string>
+	readonly carried_fingerprint?: string
+}): ReadonlyArray<string> =>
+	unit.carried_fingerprint === undefined
+		? unit.result_fingerprints
+		: [...unit.result_fingerprints, unit.carried_fingerprint]
+
 /**
  * What the platform throws into a run whose instance it is moving or restarting. The instance
  * replays afterwards, so the run is not over and its row must stay open for the replay to settle.
@@ -209,9 +220,53 @@ type Admission = OrgReservation | "no_credits" | "spend_limit_reached"
 const PLATFORM_RESTART =
 	/durable object (instance )?is no longer active|durable object reset|caused object to be reset|its code was updated/iu
 
-/** Whether a run's body stopped because the platform moved it, not because the run is over. */
+/**
+ * Whether a run's body stopped because the platform moved it, not because the run is over. Only a
+ * defect counts: a typed failure with that wording is another Durable Object's (the sandbox's), and
+ * nothing replays a run that ended on one.
+ */
 export const isPlatformRestart = (cause: Cause.Cause<unknown>): boolean =>
-	Cause.hasInterruptsOnly(cause) || PLATFORM_RESTART.test(Cause.pretty(cause))
+	Cause.hasInterruptsOnly(cause) ||
+	Arr.some(
+		cause.reasons,
+		(reason) => Cause.isDieReason(reason) && PLATFORM_RESTART.test(messageOf(reason.defect)),
+	)
+
+/**
+ * The store for a body that may be replaying. Its saves are not durable steps, so a replay would write
+ * the ledger and findings of its first minutes over the finished ones. Until an agent answers that had
+ * not before (`answered`), the latest of each waits; `catchUp` writes them, and ends the replay.
+ */
+const replaySafe = (store: AuditStoreApi, answered: ReadonlySet<string>) =>
+	Effect.gen(function* () {
+		const isReplaying = yield* Ref.make(answered.size > 0)
+		const waiting = yield* Ref.make(new Map<string, Effect.Effect<void, AuditStoreError>>())
+		const permit = yield* Semaphore.make(1)
+		const save = (what: "ledger" | "findings", write: Effect.Effect<void, AuditStoreError>) =>
+			permit.withPermits(1)(
+				Effect.flatMap(Ref.get(isReplaying), (replaying) =>
+					replaying ? Ref.update(waiting, (saves) => new Map(saves).set(what, write)) : write,
+				),
+			)
+		const catchUp = permit.withPermits(1)(
+			Effect.gen(function* () {
+				if (!(yield* Ref.getAndSet(isReplaying, false))) return
+				yield* Effect.forEach((yield* Ref.get(waiting)).values(), (write) => write, { discard: true })
+			}),
+		)
+		const safe: AuditStoreApi = {
+			...store,
+			saveLedger: (runId, ledger) => save("ledger", store.saveLedger(runId, ledger)),
+			saveFindings: (runId, findings, estimates) =>
+				save("findings", store.saveFindings(runId, findings, estimates)),
+			recordEvent: (runId, event) =>
+				Effect.andThen(
+					store.recordEvent(runId, event),
+					event._tag === "Agent" && !answered.has(event.agentId) ? catchUp : Effect.void,
+				),
+		}
+		return { store: safe, catchUp }
+	})
 
 /** Durable outcome persisted by an agent attempt step when the attempt fails. */
 interface AgentAttemptFailed {
@@ -663,8 +718,6 @@ export const auditWithAgents = <E, R>(
 			payload.priorRunId === null ? Option.none() : yield* store.getRun(payload.priorRunId),
 			(row) =>
 				(row.status === "complete" || row.status === "incomplete") &&
-				// A cancelled run's ledger and findings are partial, so it says nothing about what is fixed.
-				row.incompleteReason !== "cancelled" &&
 				row.metadata !== null &&
 				row.metadata.repo === payload.repository,
 		)
@@ -753,13 +806,16 @@ export const auditWithAgents = <E, R>(
 			Effect.gen(function* () {
 				const creditsLeft = ownKey
 					? Option.none<number>()
-					: yield* credits
-							.available(orgId)
-							.pipe(
-								Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", () =>
-									Effect.succeed("no_credits" as const),
-								),
-							)
+					: yield* (
+							credits
+								// Read fresh: a balance from minutes ago still holds what this run spent since.
+								.available(orgId, { fresh: true })
+								.pipe(
+									Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", () =>
+										Effect.succeed("no_credits" as const),
+									),
+								)
+						)
 				if (creditsLeft === "no_credits") return creditsLeft
 				// Read live, so a limit an admin raises or lowers applies to the agents still to come.
 				const limits = yield* securityAuditLimits
@@ -798,6 +854,8 @@ export const auditWithAgents = <E, R>(
 			)
 
 		const workflowStep = yield* Effect.context<Cloudflare.WorkflowStep>()
+		const answeredBefore = yield* store.answeredAgents(payload.runId)
+		const auditStore = yield* replaySafe(retried(store), answeredBefore)
 		const result = yield* runAudit({
 			runId: payload.runId,
 			repo: payload.repository,
@@ -818,9 +876,10 @@ export const auditWithAgents = <E, R>(
 		}).pipe(
 			Effect.provide([
 				Layer.succeed(AuditAgents, durableAgents(agents, workflowStep, admit, charge, failedSpend)),
-				Layer.succeed(AuditStore, retried(store)),
+				Layer.succeed(AuditStore, auditStore.store),
 			]),
 		)
+		yield* auditStore.catchUp
 		// One durable, retried step: a replay neither double-counts usage nor re-settles the run.
 		const settle = Effect.gen(function* () {
 			const failedCostUsd = yield* store.failedAttemptSpendUsd(payload.runId)
@@ -844,12 +903,27 @@ export const auditWithAgents = <E, R>(
 				result.ledger,
 				(u) => u.status !== "covered" && u.status !== "candidate" && u.status !== "not_applicable",
 			)
-			const unaudited = new Set(
-				Arr.flatMap(unauditedUnits, (u) => [
-					...u.result_fingerprints,
-					...(u.carried_fingerprint === undefined ? [] : [u.carried_fingerprint]),
-				]),
-			)
+			// A unit nobody finished holds no results of its own, so what the prior run linked to it counts.
+			const unauditedIds = new Set(Arr.map(unauditedUnits, (u) => u.coverage_id))
+			const unaudited = new Set([
+				...Arr.flatMap(unauditedUnits, fingerprintsOf),
+				...Arr.flatMap(
+					Arr.filter(prior?.ledger ?? [], (u) => unauditedIds.has(u.coverage_id)),
+					fingerprintsOf,
+				),
+			])
+			const known = new Set(Arr.map(prior?.findings ?? [], (f) => f.fingerprint))
+			// A finding a run between `prior` and this one opened before it stopped: this run was never
+			// told about it, so nobody raising it again says nothing.
+			const isNews = (f: { readonly fingerprint: string; readonly lastSeenRunId: string }) =>
+				known.has(f.fingerprint)
+					? Effect.succeed(false)
+					: Effect.map(store.getRun(f.lastSeenRunId), (seen) =>
+							Option.exists(
+								Option.all([seen, priorRow]),
+								([run, before]) => run.startedAt > before.startedAt,
+							),
+						)
 			if (
 				result.status === "complete" &&
 				result.gaps.length === 0 &&
@@ -864,7 +938,7 @@ export const auditWithAgents = <E, R>(
 			) {
 				const reported = new Set(Arr.map(result.findings, (f) => f.fingerprint))
 				const findings = yield* store.listFindings(row.value.targetId)
-				const gone = Arr.filter(
+				const missing = Arr.filter(
 					findings,
 					(f) =>
 						f.status === "open" &&
@@ -876,6 +950,7 @@ export const auditWithAgents = <E, R>(
 							...Arr.map(f.record.evidence, (e) => e.file),
 						]),
 				)
+				const gone = yield* Effect.filter(missing, (f) => Effect.map(isNews(f), (news) => !news))
 				if (gone.length > 0)
 					yield* store.markFixed(
 						row.value.targetId,

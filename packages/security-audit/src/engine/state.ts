@@ -445,10 +445,10 @@ export const makeEngine = (input: AuditRunInput) =>
 						first.text,
 					),
 					schema,
-					keep,
+					// No `keep`: it costs cents, and what it saves is a reading already paid for.
 				)
 				yield* Effect.annotateCurrentSpan("maple.security_audit.rescued", fixed._tag === "Decoded")
-				return fixed._tag === "Decoded" ? fixed : NO_RESULT
+				return fixed
 			}).pipe(
 				Effect.withSpan("SecurityAudit.invokeRescuing", {
 					attributes: { "maple.security_audit.agent_id": agentId },

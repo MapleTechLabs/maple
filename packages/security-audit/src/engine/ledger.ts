@@ -261,6 +261,9 @@ const update = (
 export const assign = (ledger: Ledger, ids: ReadonlySet<string>, agentId: string) =>
 	update(ledger, ids, (unit) => ({ ...unit, ...emptyLive, status: "in_progress", agent_id: agentId }))
 
+/** Why a unit is deferred once its hunters gave no usable answer too often. */
+export const HUNTER_UNUSABLE = "hunter_result_unusable"
+
 /** A failed or unusable result leaves its units `planned` for reassignment; repeat failures defer. */
 export const revert = (ledger: Ledger, ids: ReadonlySet<string>, maxFailures: number) =>
 	update(ledger, ids, (unit) => {
@@ -271,7 +274,7 @@ export const revert = (ledger: Ledger, ids: ReadonlySet<string>, maxFailures: nu
 					...emptyLive,
 					status: "deferred",
 					failed_attempts: failed,
-					unresolved: ["hunter_result_unusable"],
+					unresolved: [HUNTER_UNUSABLE],
 				}
 			: { ...unit, ...emptyLive, status: "planned", failed_attempts: failed }
 	})

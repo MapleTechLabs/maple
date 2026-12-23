@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Schema, String as Str } from "effect"
+import { Effect, Schema, String as Str } from "effect"
 import { ExecutionProfile } from "@maple/security-audit/ecosystems"
 import { AuditReportsRecord, Finding, UnitStatus } from "@maple/security-audit/schema"
 import { IsoDateTimeString, UserId } from "@maple/primitives"
@@ -223,7 +223,10 @@ export const SecurityAuditRunDetail = Schema.Struct({
 	/** Ledger units per unit status. */
 	unitCounts: Schema.Record(Schema.String, Schema.Number),
 	unitTotal: Schema.Number,
-	progress: SecurityAuditRunProgress,
+	/** Absent from an API that predates it, for the minutes a deploy takes. */
+	progress: SecurityAuditRunProgress.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed({ phases: [], lastEventAt: null })),
+	),
 })
 export type SecurityAuditRunDetail = typeof SecurityAuditRunDetail.Type
 

@@ -208,7 +208,8 @@ export const MissingUnit = Schema.Struct({
 export type MissingUnit = typeof MissingUnit.Type
 
 export const CriticResult = Schema.Struct({
-	missing_units: listOrEmpty(MissingUnit),
+	/** Required even when empty: without it any JSON object would read as a clean review. */
+	missing_units: Schema.Array(MissingUnit),
 	reassign_ids: listOrEmpty(Schema.String),
 	/** Why each of `reassign_ids` did not close, by the id the critic used. */
 	reassign_reasons: Schema.Record(Schema.String, Schema.String).pipe(

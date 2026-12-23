@@ -1143,6 +1143,15 @@ describe("/api/security-audit runs that could not finish", () => {
 			const settled = await harness.call("GET", `/runs/${dead.body.id}`)
 			expect([tooSoon.status, next.status, settled.body.status]).toEqual([409, 200, "failed"])
 			expect(settled.body.error).toContain("stopped before it finished")
+			// One that died on another repository is settled too, so it keeps no money from this org.
+			const other = await harness.call("POST", "/targets", { body: { ...TARGET, branch: "release" } })
+			harness.ended.add(next.body.id)
+			await harness.sql(
+				`UPDATE security_audit_runs SET reserved_usd = 1000, started_at = started_at - interval '1 hour'`,
+			)
+			const beside = await harness.call("POST", `/targets/${other.body.id}/runs`, { body: {} })
+			const elsewhere = await harness.call("GET", `/runs/${next.body.id}`)
+			expect([beside.status, elsewhere.body.status]).toEqual([200, "failed"])
 		} finally {
 			await harness.dispose()
 		}

@@ -18,6 +18,7 @@ import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } fro
 import { AsyncResult } from "effect/reactivity"
 import { bucketOf, type BucketCounts, countsFromRun, isUnverified, SEVERITY_BUCKETS } from "../kit/findings"
 import { type Gate, gateOf, isLive, isSameMonth, locationOf } from "../kit/format"
+import { unitsClosedOf } from "../kit/progress"
 import type { SecurityFindingsSearch, SecurityRunsSearch } from "../../../route/search"
 import type { AllSecurityFindings } from "../../../queries/security-code"
 import { failureOf } from "../../../queries/result"
@@ -179,12 +180,8 @@ export const openLeads = (
 	})
 
 /** Closed units out of the ledger: what the run got to, whatever it found. */
-const CLOSED_UNIT_STATUSES: ReadonlyArray<string> = ["covered", "candidate", "not_applicable", "out_of_scope"]
-
 export const coverageOf = (detail: SecurityAuditRunDetail): Readonly<{ closed: number; total: number }> => ({
-	closed: Arr.reduce(CLOSED_UNIT_STATUSES, 0, (sum, status) =>
-		Num.sum(sum, detail.unitCounts[status] ?? 0),
-	),
+	closed: unitsClosedOf(detail),
 	total: detail.unitTotal,
 })
 

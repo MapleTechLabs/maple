@@ -11,6 +11,7 @@ import type { MapleDb } from "@maple/db/client"
 import type { AuditStoreError } from "@maple/security-audit/store"
 import { agentPrices, planUsd } from "./audit-budget"
 import type { makeDbExecute } from "@maple/backend-platform/db-execute"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Array as Arr, Clock, Effect, Number as Num, Option, String as Str } from "effect"
 import {
@@ -300,12 +301,29 @@ const agentsAtWork = (
 const stillToPay = (agent: { readonly estimatedUsd: number | null; readonly sandboxFeeUsd: number }) =>
 	Num.ReducerMax.combine(0, Num.subtract(agent.estimatedUsd ?? 0, agent.sandboxFeeUsd))
 
-const openRunsOf = (db: MapleDb, orgId: OrgId) =>
-	db.run(
-		PG.from(SecurityAuditRuns)
-			.select("id", "reservedUsd")
-			.where(($) => [$.orgId.eq(orgId), $.finishedAt.isNull()]),
-	)
+/**
+ * The org's unfinished runs, without those silent for longer than any agent lasts: a run that died
+ * unsettled keeps no money from the others. `self` is asking, so it is alive whatever its events say.
+ */
+const openRunsOf = (db: MapleDb, orgId: OrgId, now: number, self?: SecurityAuditRunId) =>
+	Effect.gen(function* () {
+		const cutoff = Num.subtract(now, STALE_RUN_MS)
+		const open = yield* db.run(
+			PG.from(SecurityAuditRuns)
+				.select("id", "reservedUsd", "startedAt")
+				.where(($) => [$.orgId.eq(orgId), $.finishedAt.isNull()]),
+		)
+		const old = Arr.flatMap(open, (run) => (run.id !== self && run.startedAt < cutoff ? [run.id] : []))
+		if (!Arr.isReadonlyArrayNonEmpty(old)) return open
+		const recent = yield* db.run(
+			PG.from(SecurityAuditEvents)
+				.select(($) => ({ runId: $.runId, events: PG.count() }))
+				.where(($) => [$.orgId.eq(orgId), $.runId.in_(...old), $.at.gte(cutoff)])
+				.groupBy("runId"),
+		)
+		const alive = new Set(Arr.map(recent, (row) => row.runId))
+		return Arr.filter(open, (run) => !old.includes(run.id) || alive.has(run.id))
+	})
 
 export const makeAuditSpend = (
 	orgId: OrgId,
@@ -335,12 +353,17 @@ export const makeAuditSpend = (
 							.limit(1),
 					)
 					if (granted.length > 0) return "granted" as const
+					// One admission per org at a time: two runs cannot both be granted the same money.
+					yield* db.execute(
+						Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext('security_audit_spend'))`,
+					)
 					yield* reconcileRunCosts(db, orgId, runId)
-					const spent = yield* sumSpend(db, orgId, spend.since)
-					const openRuns = yield* openRunsOf(db, orgId)
-					// Agents at work are not priced yet: they count at what they are expected to cost.
+					const openRuns = yield* openRunsOf(db, orgId, now, runId)
+					// Agents at work are not priced yet: they count at what they are expected to cost. Read
+					// before the spend, so one priced in between counts twice for a moment, never not at all.
 					const atWork = yield* agentsAtWork(db, orgId, openRuns)
 					const committed = Num.sumAll(Arr.map(atWork, stillToPay))
+					const spent = yield* sumSpend(db, orgId, spend.since)
 					const costs = yield* db.run(
 						PG.from(SecurityAuditOrgReservations)
 							.select("role", "costUsd")
@@ -535,16 +558,21 @@ export const makeAuditSpend = (
 		},
 	)
 
-	const orgCommittedUsd: SecurityAuditOrgStore["orgCommittedUsd"] = dbExecute((db) =>
-		Effect.gen(function* () {
-			const openRuns = yield* openRunsOf(db, orgId)
-			const atWork = yield* agentsAtWork(db, orgId, openRuns)
-			return Num.sum(
-				Num.sumAll(Arr.map(openRuns, (run) => run.reservedUsd)),
-				Num.sumAll(Arr.map(atWork, stillToPay)),
-			)
-		}),
-	).pipe(Effect.withSpan("SecurityAuditStore.orgCommittedUsd"))
+	const orgCommittedUsd: SecurityAuditOrgStore["orgCommittedUsd"] = Clock.currentTimeMillis.pipe(
+		Effect.flatMap((now) =>
+			dbExecute((db) =>
+				Effect.gen(function* () {
+					const openRuns = yield* openRunsOf(db, orgId, now)
+					const atWork = yield* agentsAtWork(db, orgId, openRuns)
+					return Num.sum(
+						Num.sumAll(Arr.map(openRuns, (run) => run.reservedUsd)),
+						Num.sumAll(Arr.map(atWork, stillToPay)),
+					)
+				}),
+			),
+		),
+		Effect.withSpan("SecurityAuditStore.orgCommittedUsd"),
+	)
 
 	const liveUsage: SecurityAuditOrgStore["liveUsage"] = Effect.fn("SecurityAuditStore.liveUsage")(
 		function* (runIds) {

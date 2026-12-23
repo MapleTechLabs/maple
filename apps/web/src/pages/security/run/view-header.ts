@@ -37,7 +37,7 @@ import { GatedControl } from "../../../kit/GatedControl"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { IconTile, MetaItem, RunStatusBadge } from "../kit/CodeParts"
 import { Placeholder } from "../Parts"
-import { countOf, gapCount, type Phase, type PhaseState, type Verdicts } from "./derive"
+import { countOf, gapCount, gapUnits, type Phase, type PhaseState, type Verdicts } from "./derive"
 import { RunMessage as Msg, type RunModel } from "./messages"
 
 type H = Html.H<Msg>
@@ -166,11 +166,11 @@ const NOTE_ICON = {
 	crit: "CircleWarningIcon",
 } satisfies Record<StopNote["tone"], IconName>
 
-const NoteBanner = (h: H, viewer: RunViewer, note: StopNote, error: string | null) =>
+const NoteBanner = (h: H, viewer: RunViewer, note: StopNote) =>
 	Alert(h, note.tone === "info" ? {} : { variant: note.tone }).children(
 		Icon(h, NOTE_ICON[note.tone]),
 		AlertTitle(h).children(note.title),
-		AlertDescription(h).children(error === null ? note.body : `${note.body} (${error})`),
+		AlertDescription(h).children(note.body),
 		...StopActionControl(h, viewer, note.action),
 	)
 
@@ -179,7 +179,8 @@ export const StopBanner = (
 	h: H,
 	viewer: RunViewer,
 	run: SecurityAuditRunDetail,
-	units: ReadonlyArray<SecurityAuditUnit>,
+	/** Null while they are being read. */
+	units: ReadonlyArray<SecurityAuditUnit> | null,
 ) => {
 	if (isLive(run)) return []
 	if (run.status === "failed")
@@ -199,14 +200,16 @@ export const StopBanner = (
 				Icon(h, "CircleInfoIcon"),
 				AlertTitle(h).children("Cancelled"),
 				AlertDescription(h).children(
-					"An admin stopped this run. What it closed is kept; the next run starts with the rest.",
+					"An admin stopped this run. What it found and closed is kept. Start a new run to finish the audit.",
 				),
 			),
 		]
 	const gaps = gapCount(run)
 	const note =
-		run.status === "incomplete" ? stopNoteOf(run.incompleteReason, gaps) : leftOutNoteOf(gaps, units)
-	return note === null ? [] : [NoteBanner(h, viewer, note, run.error)]
+		run.status === "incomplete"
+			? stopNoteOf(run.incompleteReason, gaps)
+			: leftOutNoteOf(gaps, units === null ? null : gapUnits(units))
+	return note === null ? [] : [NoteBanner(h, viewer, note)]
 }
 
 const PHASE_BAR = {
@@ -372,7 +375,7 @@ export const RunStats = (
 			subline:
 				run.costUsd === null
 					? live
-						? "no agent has finished yet"
+						? "no cost reported yet"
 						: "not reported by the provider"
 					: `${formatUsd(run.costUsd)} models · ${formatUsd(run.sandboxUsd)} sandbox`,
 		}),

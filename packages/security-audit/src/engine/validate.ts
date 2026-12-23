@@ -321,12 +321,36 @@ interface Estimated {
  */
 type RecordCheck =
 	| ({ readonly _tag: "Final" } & Estimated)
-	| { readonly _tag: "Unchecked"; readonly reason: "verifier" | "unfunded" | "unsettled" }
+	| {
+			readonly _tag: "Unchecked"
+			readonly reason: "verifier" | "unfunded" | "unsettled"
+			/** The replacement a verifier asked for that no further one agreed to. */
+			readonly disputed?: Estimated
+	  }
 
-const unchecked = (reason: "verifier" | "unfunded" | "unsettled"): RecordCheck => ({
-	_tag: "Unchecked",
-	reason,
-})
+/**
+ * What stands when a verifier contradicted the record's verdict and nobody could settle it: an open
+ * lead, never the confirmation it disputed. Undefined when only the wording was in question.
+ */
+const disputedLead = (decided: Estimated, disputed: Estimated): Estimated | undefined => {
+	const [a, b] = [decided.record, disputed.record]
+	if (a.verdict === b.verdict) return undefined
+	if (a.verdict === "needs_validation") return decided
+	if (b.verdict === "needs_validation") return disputed
+	if (a.verdict !== "confirmed" || b.verdict !== "rejected") return undefined
+	const lead: Finding = {
+		verdict: "needs_validation",
+		fingerprint: a.fingerprint,
+		title: a.title,
+		description: a.description,
+		trace: a.trace,
+		evidence: a.evidence,
+		claimed_root_cause: a.root_cause,
+		blockers: [`Two independent verifiers disagreed. One rejected it: ${b.reason}`],
+		validation_plan: { local: "Trace the claim again and settle which verifier is right." },
+	}
+	return findingsErrors([lead]).length === 0 ? { record: lead, estimate: a.severity } : undefined
+}
 
 const NOT_RECHECKED: Rec.ReadonlyRecord<"verifier" | "unfunded" | "unsettled", string> = {
 	verifier: "the record verifier failed",
@@ -349,6 +373,10 @@ const verifyRecord = (engine: Engine, start: Estimated, index: number) =>
 			retried: boolean,
 		): Effect.Effect<RecordCheck, AuditStoreError> =>
 			Effect.gen(function* () {
+				const unchecked = (reason: "verifier" | "unfunded" | "unsettled"): RecordCheck =>
+					depth === 0
+						? { _tag: "Unchecked", reason }
+						: { _tag: "Unchecked", reason, disputed: current }
 				if ((yield* engine.remaining) < 1) return unchecked("unfunded")
 				if (depth > MAX_MATERIAL_CHAIN) return unchecked("unsettled")
 				const agentId = `record-${Num.increment(index)}-${depth}${retried ? "-r1" : ""}`
@@ -383,6 +411,18 @@ const verifyRecord = (engine: Engine, start: Estimated, index: number) =>
 		return yield* step(start, 0, false)
 	})
 
+/** The state with a record as its verifiers left it: the finding, its estimate, its units' decisions. */
+const settleRecord = (s: EngineState, { record, estimate }: Estimated): EngineState => ({
+	...s,
+	findings: new Map(s.findings).set(record.fingerprint, record),
+	estimates: withEstimate(s.estimates, record.fingerprint, estimate),
+	ledger: Arr.map(s.ledger, (unit) =>
+		unit.result_fingerprints.includes(record.fingerprint)
+			? { ...unit, decisions: { ...unit.decisions, [record.fingerprint]: record.verdict } }
+			: unit,
+	),
+})
+
 /** Phase 5; skipped by `quick`, whose Phase 3 verifier already did these checks. */
 export const runRecordVerification = (engine: Engine) =>
 	Effect.gen(function* () {
@@ -401,43 +441,26 @@ export const runRecordVerification = (engine: Engine) =>
 			records,
 			(record, index) =>
 				Effect.gen(function* () {
-					const checked = yield* verifyRecord(
-						engine,
-						{ record, estimate: s.estimates.get(record.fingerprint) ?? null },
-						index,
-					)
-					if (checked._tag === "Unchecked") {
-						// One independent verifier already decided this record. Missing the second look leaves
-						// it as decided, marked on its units, rather than throwing a checked finding away.
-						yield* engine.mutate((c) => [
+					const decided = { record, estimate: s.estimates.get(record.fingerprint) ?? null }
+					const checked = yield* verifyRecord(engine, decided, index)
+					if (checked._tag === "Final")
+						return yield* engine.mutate((c) => [undefined, settleRecord(c, checked)])
+					// One independent verifier already decided this record. Missing the second look leaves it
+					// as decided, marked on its units, unless another verifier contradicted the verdict.
+					const lead = disputedLead(decided, checked.disputed ?? decided)
+					const kept = lead ?? decided
+					yield* engine.mutate((c) => {
+						const settled = settleRecord(c, kept)
+						return [
 							undefined,
-							{ ...c, ledger: markNotRechecked(c.ledger, record.fingerprint) },
-						])
-						yield* engine.gap(
-							`record ${record.fingerprint} kept as ${record.verdict} without its final re-check: ${NOT_RECHECKED[checked.reason]}`,
-						)
-						return
-					}
-					const final = checked.record
-					yield* engine.mutate((c) => [
-						undefined,
-						{
-							...c,
-							findings: new Map(c.findings).set(final.fingerprint, final),
-							estimates: withEstimate(c.estimates, final.fingerprint, checked.estimate),
-							ledger: Arr.map(c.ledger, (unit) =>
-								unit.result_fingerprints.includes(final.fingerprint)
-									? {
-											...unit,
-											decisions: {
-												...unit.decisions,
-												[final.fingerprint]: final.verdict,
-											},
-										}
-									: unit,
-							),
-						},
-					])
+							{ ...settled, ledger: markNotRechecked(settled.ledger, record.fingerprint) },
+						]
+					})
+					yield* engine.gap(
+						lead === undefined
+							? `record ${record.fingerprint} kept as ${record.verdict} without its final re-check: ${NOT_RECHECKED[checked.reason]}`
+							: `record ${record.fingerprint} kept as needs_validation, its verifiers disagreed: ${NOT_RECHECKED[checked.reason]}`,
+					)
 				}),
 			{ concurrency: validationConcurrency(engine), discard: true },
 		)

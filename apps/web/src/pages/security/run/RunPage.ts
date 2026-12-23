@@ -386,8 +386,11 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 					}
 					const timeZone = props.context.timeZone
 					const reads = { events: queries.events, units: queries.units, findings: queries.findings }
-					const units = AsyncResult.isSuccess(queries.units) ? queries.units.value.units : []
-					const settings = AsyncResult.isSuccess(queries.settings) ? queries.settings.value : null
+					const units = Option.getOrElse(
+						Option.map(AsyncResult.value(queries.units), (read) => read.units),
+						() => (AsyncResult.isFailure(queries.units) ? [] : null),
+					)
+					const settings = Option.getOrNull(AsyncResult.value(queries.settings))
 					const open = AsyncResult.isSuccess(queries.findings)
 						? Option.getOrNull(
 								Arr.findFirst(
@@ -406,7 +409,7 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 						[
 							SecurityStack(h).children(
 								...(isLive(run)
-									? LiveProgress(h, run, units, settings, model.nowMs)
+									? LiveProgress(h, run, units ?? [], settings, model.nowMs)
 									: StopBanner(h, viewer, run, units)),
 								...FindingsSection(h, model, run, queries.findings),
 								RunDetails(h, model, run, reads, timeZone),

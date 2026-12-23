@@ -146,10 +146,14 @@ export interface AiCreditsApi {
 		orgId: OrgId,
 		options?: { readonly ownKey?: boolean },
 	) => Effect.Effect<void, AiCreditsExhausted | AiCreditsUnavailable>
-	/** `ensure`, answering how many credits (US dollars) the org may still spend; None when uncapped. */
+	/**
+	 * `ensure`, answering how many credits (US dollars) the org may still spend; None when uncapped.
+	 * `fresh` skips the cached balance, for a caller that spends while it asks; the cached one still
+	 * answers when billing does not.
+	 */
 	readonly available: (
 		orgId: OrgId,
-		options?: { readonly ownKey?: boolean },
+		options?: { readonly ownKey?: boolean; readonly fresh?: boolean },
 	) => Effect.Effect<Option.Option<number>, AiCreditsExhausted | AiCreditsUnavailable>
 }
 
@@ -195,7 +199,7 @@ export class AiCredits extends Context.Service<AiCredits, AiCreditsApi>()(
 										left: aiCreditsLeft(customer),
 									})),
 								)
-							return readCustomerCached(edgeCache, autumn, customerId).pipe(
+							const cached = readCustomerCached(edgeCache, autumn, customerId).pipe(
 								Effect.flatMap(({ result, hit }) =>
 									judge(result).pipe(
 										// A cached refusal may predate a raised cap or a new plan: confirm it first.
@@ -210,6 +214,19 @@ export class AiCredits extends Context.Service<AiCredits, AiCreditsApi>()(
 									),
 								),
 							)
+							return options?.fresh === true
+								? fresh.pipe(
+										Effect.flatMap(judge),
+										Effect.catch((error) =>
+											Effect.logWarning(
+												"Could not read AI credits fresh; using the cached balance",
+											).pipe(
+												Effect.annotateLogs({ orgId, error: error.message }),
+												Effect.andThen(cached),
+											),
+										),
+									)
+								: cached
 						}),
 						Effect.catchTags({
 							// With a key configured, a refused credential is an outage, not a free plan.

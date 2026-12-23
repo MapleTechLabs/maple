@@ -49,7 +49,7 @@ const stepOf = (kind: PhaseKind): number => {
 	}
 }
 
-export type Reached = Readonly<{
+type Reached = Readonly<{
 	/** The step the run is in, 0 recon to 4 report; 5 once it finished. */
 	step: number
 	/** Hunting waves started. */
@@ -68,7 +68,7 @@ export const reachedOf = (phases: ReadonlyArray<SecurityAuditRunPhase>): Reached
 		}
 	})
 
-export type Checked = Readonly<{ checked: number; total: number }>
+type Checked = Readonly<{ checked: number; total: number }>
 
 /** How far a checking phase got; null for a phase that checks nothing, or a run from before it was counted. */
 export const checkedOf = (phase: SecurityAuditRunPhase | null): Checked | null =>
@@ -83,13 +83,13 @@ export const claimChecksOf = (phases: ReadonlyArray<SecurityAuditRunPhase>): num
 		return kind === "WaveCheck" || kind === "LastCheck" ? Num.sum(sum, phase.checked ?? 0) : sum
 	})
 
-const CLOSED = ["covered", "candidate", "not_applicable", "out_of_scope"] as const
+const CLOSED_UNIT_STATUSES: ReadonlyArray<string> = ["covered", "candidate", "not_applicable", "out_of_scope"]
 
 /** Units the run settled, of all it mapped. */
 export const unitsClosedOf = (run: Pick<SecurityAuditRunDetail, "unitCounts">): number =>
-	Arr.reduce(CLOSED, 0, (sum, status) => Num.sum(sum, run.unitCounts[status] ?? 0))
+	Arr.reduce(CLOSED_UNIT_STATUSES, 0, (sum, status) => Num.sum(sum, run.unitCounts[status] ?? 0))
 
-export type Now = Readonly<{
+type Now = Readonly<{
 	title: string
 	/** The same as a lowercase fragment, for a list row. */
 	short: string
@@ -113,6 +113,16 @@ export const nowOf = (run: SecurityAuditRunDetail): Now => {
 		}
 	const kind = phaseKindOf(current.phase)
 	const units = `${unitsClosedOf(run)} of ${run.unitTotal} units closed`
+	// A coverage review enters no phase of its own: it runs after a wave and after its checks.
+	if (
+		(kind._tag === "Hunt" || kind._tag === "WaveCheck") &&
+		Arr.some(run.activity?.activeAgents ?? [], (agent) => agent.role === "critic")
+	)
+		return {
+			title: "Looking for missed coverage",
+			short: "looking for missed coverage",
+			detail: units,
+		}
 	switch (kind._tag) {
 		case "Recon":
 		case "Unknown":
@@ -166,8 +176,8 @@ export const liveLineOf = (
 	return detail === null ? `running for ${elapsed}` : `${nowOf(detail).short} · ${elapsed}`
 }
 
-/** Longer than one agent may work (60 minutes), so a run this quiet may be stuck. */
-const SILENT_MS = 4_800_000
+/** Longer than an agent may take over both its tries (75 minutes each), so a run this quiet may be stuck. */
+const SILENT_MS = 9_600_000
 
 /** When the run last did anything: wrote an event, or launched an agent. */
 export const lastActivityOf = (run: SecurityAuditRunDetail): number =>

@@ -46,6 +46,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
+import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import {
 	AiCredits,
@@ -1421,6 +1422,94 @@ describe("auditWithAgents, settling", () => {
 						[["keys/roll-missing-org-scope", "fixed"]],
 					)
 				}).pipe(Effect.provide(testLayer()))
+
+				// leaves open what a run stopped after the prior one had found: this run was never told
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const audit = (runId: string, priorRunId: string | null, agents: AuditAgentsApi) =>
+						auditWithAgents(payloadFor(runId, priorRunId), () => Effect.succeed(agents)).pipe(
+							Effect.provideService(RepoSandboxService, sandbox([])),
+							Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+						)
+					const start = TestClock.adjust("1 minute").pipe(
+						Effect.andThen(
+							store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA }),
+						),
+					)
+					const prior = yield* start
+					yield* audit(prior.id, null, scriptedAgents([]))
+					const stopped = yield* start
+					yield* store.saveFindings(stopped.id, [keysFinding], new Map())
+					yield* store.finishRun(stopped.id, { status: "interrupted", error: "died" })
+					const next = yield* start
+					yield* audit(next.id, prior.id, scriptedAgents([]))
+					const findings = yield* store.listFindings(target.id)
+					assert.deepStrictEqual(
+						Arr.map(findings, (f) => f.status),
+						["open"],
+					)
+				}).pipe(Effect.provide(testLayer()))
+
+				// leaves open a finding whose unit no hunter could answer for
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const audit = (runId: string, priorRunId: string | null, agents: AuditAgentsApi) =>
+						auditWithAgents(payloadFor(runId, priorRunId), () => Effect.succeed(agents)).pipe(
+							Effect.provideService(RepoSandboxService, sandbox([])),
+							Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+						)
+					const prior = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: SHA,
+					})
+					const scripted = scriptedAgents([])
+					const { verdict: _verdict, ...claimed } = keysFinding
+					yield* audit(prior.id, null, {
+						run: (invocation) =>
+							Effect.map(scripted.run(invocation), (answer) =>
+								invocation.role === "hunter"
+									? {
+											text: Str.replace(
+												'"candidates":[]',
+												`"candidates":[${JSON.stringify({ proposed_verdict: "confirmed", ...claimed })}]`,
+											)(answer.text),
+										}
+									: invocation.role === "candidate-verifier"
+										? {
+												text: JSON.stringify({
+													decision: "confirmed",
+													record: keysFinding,
+												}),
+											}
+										: invocation.role === "record-verifier"
+											? {
+													text: JSON.stringify({
+														decision: "verified",
+														fingerprint: keysFinding.fingerprint,
+													}),
+												}
+											: answer,
+							),
+					})
+					const before = yield* store.listFindings(target.id)
+					const next = yield* store.startRun({
+						targetId: target.id,
+						kind: "revalidation",
+						sourceRef: "main",
+					})
+					yield* audit(next.id, prior.id, {
+						run: (invocation) =>
+							invocation.role === "hunter" || invocation.role === "formatter"
+								? Effect.succeed({ text: "I could not finish." })
+								: scripted.run(invocation),
+					})
+					const after = yield* store.listFindings(target.id)
+					assert.deepStrictEqual(
+						[Arr.map(before, (f) => f.status), Arr.map(after, (f) => f.status)],
+						[["open"], ["open"]],
+					)
+				}).pipe(Effect.provide(testLayer()))
 			}),
 	)
 })
@@ -2259,8 +2348,12 @@ describe("auditWithAgents, a run that stops", () => {
 				died("Durable Object reset because its code was updated."),
 				died('relation "security_audit_runs" does not exist'),
 				isPlatformRestart(Cause.fail(new Error("cannot pin main"))),
+				// The sandbox is its own Durable Object: its reset fails a step, and nothing replays that.
+				isPlatformRestart(
+					Cause.fail(new Error("Durable Object reset because its code was updated.")),
+				),
 			],
-			[true, true, true, false, false],
+			[true, true, true, false, false, false],
 		)
 	})
 
@@ -2319,6 +2412,45 @@ describe("auditWithAgents, a run that stops", () => {
 				],
 				["incomplete", "run_interrupted", true, Option.some(run.id)],
 			)
+		}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect("keeps the stored ledger while a replay walks through what it already did", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const replaying = replayingStep(new Map())
+			const statuses = Effect.map(
+				store.listUnits(run.id),
+				Arr.map((unit) => unit.status),
+			)
+			const seen: Array<ReadonlyArray<string>> = []
+			const tries = { left: 2 }
+			// Evicted at the final critic, then again while the replay is back at reconnaissance's end.
+			const step: Cloudflare.WorkflowStep["Service"] = {
+				...replaying,
+				do: (options) =>
+					tries.left === 2 && options.name === "org-budget:critic-w1-final"
+						? Effect.sync(() => void (tries.left = 1)).pipe(Effect.andThen(Effect.interrupt))
+						: tries.left === 1 && options.name === "org-budget:hunter-w1-1"
+							? statuses.pipe(
+									Effect.orDie,
+									Effect.tap((now) => Effect.sync(() => void seen.push(now))),
+									Effect.andThen(Effect.sync(() => void (tries.left = 0))),
+									Effect.andThen(Effect.interrupt),
+								)
+							: replaying.do(options),
+			}
+			const once = auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, step),
+			)
+			yield* Effect.exit(once)
+			yield* Effect.exit(once)
+			yield* once
+			assert.deepStrictEqual([...seen, yield* statuses], [["covered"], ["covered"]])
+			const row = Option.getOrThrow(yield* store.getRun(run.id))
+			assert.strictEqual(row.status, "complete")
 		}).pipe(Effect.provide(testLayer())),
 	)
 })

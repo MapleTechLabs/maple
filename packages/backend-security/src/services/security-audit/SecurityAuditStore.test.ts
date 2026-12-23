@@ -1089,11 +1089,18 @@ describe("SecurityAuditStore run admission", () => {
 		),
 	)
 
-	it.effect("skips cancelled runs and runs that never saved a ledger or reports", () =>
+	it.effect("carries on a cancelled run only when no finished run can be", () =>
 		withStore((store) =>
 			Effect.gen(function* () {
 				const scoped = store.forOrg(orgA)
-				const usable = yield* seedRun(store, orgA, "sha-1")
+				const alone = yield* seedRun(store, orgA, "sha-0")
+				yield* persistRunState(store, orgA, alone.runId)
+				yield* scoped.cancelRun(alone.runId, user)
+				assert.deepStrictEqual(
+					Option.map(yield* scoped.latestPriorRun(alone.targetId), (r) => r.id),
+					Option.some(alone.runId),
+				)
+				const usable = yield* seedRun(store, orgA, "sha-1", alone.targetId)
 				yield* persistRunState(store, orgA, usable.runId)
 				yield* scoped.finishRun(usable.runId, { status: "complete" })
 				// Partial state, then cancelled: newer, but its ledger says nothing about what is fixed.
@@ -1587,6 +1594,27 @@ describe("SecurityAuditStore org spend limit", () => {
 		),
 	)
 
+	it.effect("keeps no money for a run that went silent, and all of it for one still at work", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				const a = store.forOrg(orgA)
+				const { runId: silent } = yield* seedRun(store, orgA, "abc")
+				yield* a.reserveOrgInvocation(silent, "hunter-1", {
+					...NO_SPEND_LIMIT,
+					keep: { "candidate-verifier": 5 },
+				})
+				const kept = yield* a.orgCommittedUsd
+				yield* TestClock.adjust("5 hours")
+				yield* a.recordEvent(silent, { _tag: "Note", message: "still here" })
+				yield* TestClock.adjust("5 hours")
+				const stillKept = yield* a.orgCommittedUsd
+				yield* TestClock.adjust("2 hours")
+				assert.isAbove(kept, 0)
+				assert.deepStrictEqual([stillKept, yield* a.orgCommittedUsd], [kept, 0])
+			}),
+		),
+	)
+
 	it.effect("prices an answered agent whose cost write was lost from its own event before the check", () =>
 		withStore((store) =>
 			Effect.gen(function* () {
@@ -1628,6 +1656,8 @@ describe("SecurityAuditStore org spend limit", () => {
 				yield* answered("verify-1")
 				// Claim 2's answer was unusable and a retry is at work on it, so it is not done.
 				yield* answered("verify-2", "discarded")
+				// Claim 3 failed for good: nobody checked it, and a rescued answer did check claim 1.
+				yield* answered("verify-3", "discarded")
 				const progress = yield* a.runProgress(runId, [
 					{ agentId: "verify-2-r1", role: "candidate-verifier", startedAt: 0 },
 				])

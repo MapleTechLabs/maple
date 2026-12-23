@@ -21,6 +21,7 @@ import {
 	applyUnitResult,
 	assign,
 	defer,
+	HUNTER_UNUSABLE,
 	huntable,
 	type LedgerUnit,
 	present,
@@ -43,6 +44,7 @@ const BUDGET_DEFER = "budget_cannot_reserve_critics_and_validation"
 /** A unit whose hunters returned unusable results this many times is deferred, not retried forever. */
 const MAX_UNIT_FAILURES = 2
 const PEER_LIMIT = 300
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`
 /** Critics in a row that only narrow covered units before the skill calls the coverage converged. */
 const CONVERGED_AFTER = 2
 
@@ -94,15 +96,50 @@ const isSuppressed = (s: EngineState, candidate: Candidate): boolean => {
 	return Arr.every([...filesOf(candidate)], (file) => priorFiles.has(file))
 }
 
+/**
+ * A claim no unit names is still a claim someone paid for: it joins the unit whose review reached its
+ * files, else the hunter's first, instead of being dropped while that unit counts as covered.
+ */
+const linkOrphans = (result: HunterResult): HunterResult => {
+	const listed = new Set(Arr.flatMap(result.units, (unit) => unit.candidate_fingerprints))
+	const orphans = Arr.filter(
+		result.candidates,
+		(candidate) => !listed.has(candidate.fingerprint) && candidateErrors(candidate).length === 0,
+	)
+	return Arr.reduce(orphans, result, (acc, candidate) => {
+		const files = filesOf(candidate)
+		const home = Option.getOrElse(
+			Arr.findFirstIndex(acc.units, (unit) => Arr.some(unit.reviewed_paths, (path) => files.has(path))),
+			() => 0,
+		)
+		return {
+			...acc,
+			units: Arr.map(acc.units, (unit, index) =>
+				index === home
+					? {
+							...unit,
+							disposition: "candidate" as const,
+							candidate_fingerprints: Arr.dedupe([
+								...unit.candidate_fingerprints,
+								candidate.fingerprint,
+							]),
+						}
+					: unit,
+			),
+		}
+	})
+}
+
 /** Applies one hunter result to the units it owned; anything it got wrong goes back to `planned`. */
 const applyHunterResult = (
 	s: EngineState,
 	owned: ReadonlyArray<string>,
 	agentId: string,
-	result: HunterResult | undefined,
+	answer: HunterResult | undefined,
 ): EngineState => {
 	const ids = new Set(owned)
-	if (result === undefined) return { ...s, ledger: revert(s.ledger, ids, MAX_UNIT_FAILURES) }
+	if (answer === undefined) return { ...s, ledger: revert(s.ledger, ids, MAX_UNIT_FAILURES) }
+	const result = linkOrphans(answer)
 	const reported = Arr.map(result.units, (unit) => unit.coverage_id)
 	if (
 		reported.length !== ids.size ||
@@ -592,7 +629,7 @@ export const runHunting = (engine: Engine) =>
 				yield* engine.event({
 					_tag: "Phase",
 					phase: `wave-${wave}`,
-					detail: `${owners.length} hunters over ${launch.flat().length} units`,
+					detail: `${counted(owners.length, "hunter")} over ${counted(launch.flat().length, "unit")}`,
 				})
 				// Saved as the wave goes, a tenth at a time: a reader sees it move, and a run that dies keeps it.
 				yield* engine.persist
@@ -658,7 +695,10 @@ export const runHunting = (engine: Engine) =>
 				)
 				// Checked now, not after the last wave: a run that stops early keeps what it paid for.
 				yield* validateReadyClaims(engine, wave)
-				if (critic._tag === "Held") return yield* deferQueued(BUDGET_DEFER)
+				if (critic._tag === "Held") {
+					yield* engine.gap(`critic_not_funded: post-wave critic after wave ${wave}`)
+					return yield* deferQueued(BUDGET_DEFER)
+				}
 				// A critic is a second opinion on coverage: without one the run is partial, not broken.
 				if (critic._tag === "Unavailable")
 					yield* engine.gap(`critic_unavailable: post-wave critic after wave ${wave}`)
@@ -699,4 +739,8 @@ export const runHunting = (engine: Engine) =>
 			})
 
 		yield* loop(1, 0)
+		// A unit no hunter could answer for was not audited, so the run may not call itself a full pass.
+		const { ledger } = yield* Ref.get(engine.state)
+		if (Arr.some(ledger, (unit) => unit.unresolved.includes(HUNTER_UNUSABLE)))
+			yield* engine.gap(HUNTER_UNUSABLE)
 	})
