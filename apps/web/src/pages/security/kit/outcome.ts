@@ -306,8 +306,8 @@ export const leftOutNoteOf = (
 				tone: "info",
 				title: `Finished within its limit, with ${counted} left out`,
 				body: `The audit stopped hunting while it could still pay to check what it had found.${
-					forBudget < leftOut.length
-						? ` That left out ${forBudget}; the other ${Num.subtract(leftOut.length, forBudget)} could not be audited.`
+					leftOut.length === gaps && forBudget < gaps
+						? ` That left out ${forBudget}; the other ${Num.subtract(gaps, forBudget)} could not be audited.`
 						: ""
 				} They are listed as gaps, and the next run starts with them. A higher monthly limit or more AI credits cover more in one run.`,
 				action: "settings",
