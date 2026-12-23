@@ -269,7 +269,7 @@ All options are optional:
 
 - **Your state stays in your store.** Maple receives resource names, IDs and wiring, plus the commit, actor and run URL from GitHub Actions. It never receives props, outputs or secrets.
 - **Recording never fails a deploy.** If the key is missing or Maple can't be reached, the deploy continues with a warning.
-- **Only deploys that change something are recorded.** `alchemy dev`, `plan`, destroys and deploys with no changes are skipped. To mark every release, run [`maple deployments record`](/docs/reference/cli#maple-deployments) in CI.
+- **Only deploys that create, update or replace a resource are recorded.** `alchemy dev`, `plan`, destroys, deploys with no changes and deploys that only remove resources are skipped. To mark every release, run [`maple deployments record`](/docs/reference/cli#maple-deployments) in CI.
 
 ## Authentication
 
