@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest"
 import { Effect, Option, Result, Schema } from "effect"
 import { QuerySpec } from "@maple/domain/query-engine"
-import { buildRawSpec, engineAttributeFilters, type ResolvedQuery } from "./query-data"
+import {
+	buildRawSpec,
+	engineAttributeFilters,
+	matchedNoRows,
+	renderQueryData,
+	type ResolvedQuery,
+} from "./query-data"
 
+import { renderToolDoc } from "../lib/tool-doc"
 import { logAttributeKeys, pickAttributeScope } from "../lib/attribute-scope"
 
 type Params = Parameters<typeof buildRawSpec>[0]
@@ -252,5 +259,57 @@ describe("logAttributeKeys", () => {
 	it("puts a key the log records lack on the resource, for a service that sends no traces", () => {
 		expect(scopeOf("host.name", Option.some(["http.route", "user.id"]), [])).toBe("resource")
 		expect(scopeOf("http.route", Option.some(["http.route", "user.id"]), [])).toBe("span")
+	})
+})
+
+it("tells a measured zero from a span name that matched nothing", () => {
+	const series = (values: ReadonlyArray<Record<string, number>>) => ({
+		kind: "timeseries" as const,
+		data: values.map((value, index) => ({ bucket: `2026-01-01T00:0${index}:00.000Z`, series: value })),
+	})
+	expect(matchedNoRows(series([{ all: 0 }, {}]))).toBe(false)
+	expect(matchedNoRows(series([{}, {}]))).toBe(true)
+	expect(matchedNoRows({ kind: "breakdown", data: [] })).toBe(true)
+})
+
+describe("renderQueryData", () => {
+	const chart = (overrides: Partial<Parameters<typeof renderQueryData>[0]>) =>
+		renderToolDoc(
+			renderQueryData({
+				timeRange: { start: "2026-01-01 00:00:00", end: "2026-01-01 06:00:00" },
+				kind: "breakdown",
+				metric: "count",
+				unit: "number",
+				queryContext: { source: "logs" },
+				result: { kind: "breakdown", data: [{ name: "api", value: 1 }] },
+				...overrides,
+			}),
+		)
+
+	it("keeps the chart's filters in the call it suggests", () => {
+		const filters = [{ key: "http.route", value: "/pay", mode: "equals" }]
+		const logs = chart({
+			queryContext: {
+				source: "logs",
+				serviceName: "api",
+				environments: ["production"],
+				severity: "ERROR",
+				attributeFilters: filters,
+			},
+		})
+		expect(logs).toContain('environment="production" severity="ERROR"')
+		expect(logs).toContain("http.route")
+		const traces = chart({
+			queryContext: { source: "traces", rootSpansOnly: true, attributeFilters: filters },
+		})
+		expect(traces).toContain("root_only=true")
+		expect(traces).toContain("attribute_filters=")
+	})
+
+	it("says when a breakdown stopped at its limit", () => {
+		expect(chart({ queryContext: { source: "logs", limit: 1 } })).toContain(
+			"Showing 1 groups, the `limit`; raise it (up to 100) for more.",
+		)
+		expect(chart({ queryContext: { source: "logs", limit: 2 } })).not.toContain("Showing")
 	})
 })

@@ -10,7 +10,7 @@ export function traceEnvironmentArgs(environments: readonly string[] = []) {
 	return { environment: environments[0] }
 }
 
-const filterListArg = (filters: ReadonlyArray<unknown> | undefined) =>
+export const filterListArg = (filters: ReadonlyArray<unknown> | undefined) =>
 	filters === undefined || filters.length === 0 ? undefined : JSON.stringify(filters)
 
 // Shared by the text renderer and the embedded browser view. Replay the resolved

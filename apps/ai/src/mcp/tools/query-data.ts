@@ -1,6 +1,6 @@
 import { McpInvalidInputError, McpQueryBudgetError, McpQueryError, type McpToolRegistrar } from "./types"
 import { describeInvalidQuerySpec, resolveTokenAliases, tokensFor } from "../lib/query-spec-tokens"
-import { traceEnvironmentArgs } from "./trace-search-args"
+import { filterListArg, traceEnvironmentArgs } from "./trace-search-args"
 import {
 	Number as Num,
 	Clock,
@@ -264,14 +264,14 @@ export const isEmptyResult = (result: Output["result"]): boolean =>
 		? result.data.length === 0
 		: Arr.every(result.data, (point) => Arr.every(Rec.values(point.series), (value) => value === 0))
 
-/** How the handler resolved the request before building the spec. */
-export interface ResolvedQuery {
 /** No group reported in any bucket. A measured 0 (an error rate, an apdex) is an answer, not this. */
 export const matchedNoRows = (result: Output["result"]): boolean =>
 	result.kind === "breakdown"
 		? result.data.length === 0
 		: Arr.every(result.data, (point) => Rec.isEmptyRecord(point.series))
 
+/** How the handler resolved the request before building the spec. */
+export interface ResolvedQuery {
 	readonly metric: string
 	/** The query-engine group-by token (`resource_attribute` on traces becomes `attribute`). */
 	readonly groupBy: string
@@ -549,6 +549,10 @@ const queryContextOf = (params: Params, resolved: ResolvedQuery): Output["queryC
 	}
 }
 
+/** The one environment a chart covers, for a tool that takes a single one. */
+const onlyEnvironment = ({ environments = [] }: Output["queryContext"]): string | undefined =>
+	environments.length === 1 ? environments[0] : undefined
+
 /**
  * The bucket view of a charted histogram. That tool takes one environment and one datapoint label,
  * so a chart on several environments or with attribute filters is said to be narrower than the call.
@@ -566,7 +570,7 @@ const distributionCall = (
 			metric_name: ctx.metricName,
 			metric_type: ctx.metricType,
 			service: ctx.serviceName,
-			environment: environments.length === 1 ? environments[0] : undefined,
+			environment: onlyEnvironment(ctx),
 		},
 		sameScope
 			? "see where the observations sit, bucket by bucket"
@@ -585,10 +589,19 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 			return [
 				doc.next(
 					"search_traces",
-					{ ...window, service, span_name: spanName, ...traceEnvironmentArgs(ctx.environments) },
-					output.result.kind === "breakdown"
-						? "find specific traces behind a breakdown entry"
-						: "find traces to drill into",
+					{
+						...window,
+						service,
+						span_name: spanName,
+						...traceEnvironmentArgs(ctx.environments),
+						attribute_filters: filterListArg(ctx.attributeFilters),
+						root_only: ctx.rootSpansOnly === true ? true : undefined,
+					},
+					`${
+						output.result.kind === "breakdown"
+							? "find specific traces behind a breakdown entry"
+							: "find traces to drill into"
+					}${ctx.commitShas === undefined ? "" : " (every commit: that tool takes no commit_shas)"}`,
 				),
 			]
 		}
@@ -596,15 +609,23 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 			return [
 				doc.next(
 					"search_logs",
-					{ ...window, service: ctx.serviceName },
-					"see individual log entries",
+					{
+						...window,
+						service: ctx.serviceName,
+						environment: onlyEnvironment(ctx),
+						severity: ctx.severity,
+						attribute_filters: filterListArg(ctx.attributeFilters),
+					},
+					(ctx.environments ?? []).length > 1
+						? "see individual log entries (every environment: that tool takes one)"
+						: "see individual log entries",
 				),
 			]
 		case "metrics":
 			return [
 				doc.next(
 					"explore_attributes",
-					{ source: "metrics", metric_name: ctx.metricName, service: ctx.serviceName },
+					{ ...window, source: "metrics", metric_name: ctx.metricName, service: ctx.serviceName },
 					"discover this metric's attribute keys for filtering or grouping",
 				),
 				// One aggregate hides the shape: a histogram's buckets show where the observations sit.
@@ -832,6 +853,15 @@ export const renderQueryData = (output: Output): ToolDoc => {
 			),
 			...notes,
 		],
+		// The limit was reached, so groups past it may exist: the list does not claim to be whole.
+		...(items.length >= (output.queryContext.limit ?? Number.POSITIVE_INFINITY)
+			? {
+					truncation: {
+						shown: items.length,
+						noun: `groups, the \`limit\`${items.length < MAX_BREAKDOWN_LIMIT ? `; raise it (up to ${MAX_BREAKDOWN_LIMIT}) for more` : ""}`,
+					},
+				}
+			: undefined),
 		next,
 	}
 }
@@ -853,15 +883,6 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			const aliases = resolveTokenAliases(input)
 			const params: Params = {
 				...input,
-		// The limit was reached, so groups past it may exist: the list does not claim to be whole.
-		...(items.length >= (output.queryContext.limit ?? Number.POSITIVE_INFINITY)
-			? {
-					truncation: {
-						shown: items.length,
-						noun: `groups, the \`limit\`${items.length < MAX_BREAKDOWN_LIMIT ? `; raise it (up to ${MAX_BREAKDOWN_LIMIT}) for more` : ""}`,
-					},
-				}
-			: undefined),
 				metric: aliases.metric,
 				group_by: aliases.group_by,
 				attribute_key: aliases.attribute_key,
