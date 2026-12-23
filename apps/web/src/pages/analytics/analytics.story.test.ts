@@ -259,6 +259,21 @@ describe("web analytics while page views are out", () => {
 })
 
 describe("web analytics drawn", () => {
+	it("Funnels and paths opens on the visitors the page is filtered to", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ country: "DE", traffic: "all" })
+					answered(s.loaded("summary", SUMMARY), "summary")
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					s.expect(HtmlLocator.role("link", { name: "Funnels and paths" })).toHaveAttribute(
+						"href",
+						"/product-analytics?country=DE",
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("Google's search visits point to the Search tab, where Search Console connects", async () => {
 		await expect(
 			run(

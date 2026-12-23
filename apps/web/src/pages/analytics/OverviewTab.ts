@@ -8,7 +8,8 @@ import {
 	metricDelta,
 } from "@maple/views/lib/analytics-metrics"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
-import { Number as Num, Option, Array as Arr } from "effect"
+import { FUNNEL_POPULATION_FILTER_FIELDS } from "@maple/query-model"
+import { Number as Num, Option, Array as Arr, Struct } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../route"
 import { isSameFailure, type LoadFailure } from "@maple/views/data/load-failure"
@@ -308,6 +309,7 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 					startTime: model.search.startTime,
 					endTime: model.search.endTime,
 					timePreset: model.search.timePreset,
+					...Struct.pick(filtersOf(model.search), FUNNEL_POPULATION_FILTER_FIELDS),
 				},
 			}),
 		),
