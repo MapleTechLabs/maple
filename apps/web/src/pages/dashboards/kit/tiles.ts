@@ -321,7 +321,7 @@ const listCell = <M>(h: Html.H<M>, column: Column, index: number, row: Row) => {
 				})()
 			: column.field === "spanName" && typeof value === "string" && value !== ""
 				? TextLink(h, {
-						href: hrefOf(AppRoute.Traces({ search: { spanNames: [value] } })),
+						href: hrefOf(AppRoute.Traces({ search: { spanNames: [value], rootOnly: false } })),
 						tone: "inherit",
 						className: "inline",
 					})

@@ -67,7 +67,11 @@ export const tracesHrefForResource = (
 	const whereClause = resourceWhereClause(attributes)
 	return hrefOf(
 		AppRoute.Traces({
-			search: whereClause === "" ? timeSearch : { ...timeSearch, whereClause },
+			// What runs on the resource seldom starts a trace: list its spans.
+			search:
+				whereClause === ""
+					? { ...timeSearch, rootOnly: false }
+					: { ...timeSearch, whereClause, rootOnly: false },
 		}),
 	)
 }

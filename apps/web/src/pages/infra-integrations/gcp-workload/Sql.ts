@@ -20,6 +20,7 @@ import { columnClass } from "@maple/views/kit/column.helpers"
 import { Number as Num, Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import type { TimeSearch } from "./Charts"
+import { statementTraceFilters } from "./peek"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -280,6 +281,7 @@ export const AppWaitCallout = (
 						AppRoute.Traces({
 							search: {
 								...timeSearch,
+								...statementTraceFilters(wait.statement),
 								services: [wait.service],
 								minDurationMs: Num.round(wait.appP95Ms, 0),
 							},
