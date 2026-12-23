@@ -280,7 +280,9 @@ struct LikelyCauseSection: View {
 		TitledSection(SectionHeader(title: "Likely cause")) {
 			if detail.linkedIssue == nil, detail.topIssue == nil, detail.failingOperations.isEmpty {
 				Text(
-					detail.serviceName == nil
+					detail.isCausePartial
+						? "Couldn't load what was failing in the window."
+						: detail.serviceName == nil
 						? "This rule spans several services, so there is no single service to correlate."
 						: "No error issues or failing operations in the window."
 				)

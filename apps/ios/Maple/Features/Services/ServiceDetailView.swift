@@ -9,9 +9,10 @@ struct ServiceDetail: Codable {
 	/// busiest operations.
 	var overview: ServiceOverview
 	/// Open incidents whose rule names this service (or is grouped on it).
-	/// Second-pass data, merged in once the screen is up.
-	var incidents: [IncidentCard]
-	var issues: [ErrorIssue]
+	/// Second-pass data, merged in once the screen is up; nil until a read of
+	/// it succeeds, so an unread list is never shown as an empty one.
+	var incidents: [IncidentCard]?
+	var issues: [ErrorIssue]?
 	var loadedAt: Date
 
 	var service: Service { overview.service }
@@ -33,6 +34,9 @@ final class ServiceDetailModel {
 	private let organizationId: String?
 	/// The in-flight second pass, so a new load cancels it rather than racing.
 	private var decorations: Task<Void, Never>?
+	/// The latest second pass could not read these.
+	private(set) var incidentsFailed = false
+	private(set) var issuesFailed = false
 
 	init(
 		serviceName: String,
@@ -87,8 +91,8 @@ final class ServiceDetailModel {
 		scheduleDecorations(window: resolved)
 		return ServiceDetail(
 			overview: overview,
-			incidents: previous?.incidents ?? [],
-			issues: previous?.issues ?? [],
+			incidents: previous?.incidents,
+			issues: previous?.issues,
 			loadedAt: now
 		)
 	}
@@ -121,6 +125,8 @@ final class ServiceDetailModel {
 			}
 
 			guard let self, !Task.isCancelled else { return }
+			self.incidentsFailed = decorations.incidents == nil
+			self.issuesFailed = decorations.issues == nil
 			self.loader.update(ifGeneration: generation) { detail in
 				var next = detail
 				if let incidents = decorations.incidents { next.incidents = incidents }
@@ -138,10 +144,8 @@ final class ServiceDetailModel {
 		guard let incidents = try? await api.alertIncidents(status: .open, ruleId: nil, limit: 50, cursor: nil).items
 		else { return nil }
 		if incidents.isEmpty { return [] }
-		let rules = Dictionary(
-			((try? await api.alertRules(limit: 100, cursor: nil).items) ?? []).map { ($0.id, $0) },
-			uniquingKeysWith: { first, _ in first }
-		)
+		guard let ruleItems = try? await api.alertRules(limit: 100, cursor: nil).items else { return nil }
+		let rules = Dictionary(ruleItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 		return incidents.compactMap { incident in
 			guard let rule = rules[incident.ruleId] else { return nil }
 			let scoped = rule.serviceNames.contains(name)
@@ -181,7 +185,12 @@ struct ServiceDetailView: View {
 				emptyMessage: "This service reported nothing in \((model?.window ?? window).phrase).",
 				skeleton: { DetailSkeleton(leadsWithHeadline: true, leadsWithChart: true) }
 			) { detail in
-				ServiceDetailContent(detail: detail, window: model?.window ?? window)
+				ServiceDetailContent(
+					detail: detail,
+					window: model?.window ?? window,
+					incidentsFailed: model?.incidentsFailed ?? false,
+					issuesFailed: model?.issuesFailed ?? false
+				)
 					.id(serviceName)
 			}
 		}
@@ -242,6 +251,8 @@ private enum DetailSegment: String, CaseIterable {
 private struct ServiceDetailContent: View {
 	let detail: ServiceDetail
 	let window: TimeWindow
+	let incidentsFailed: Bool
+	let issuesFailed: Bool
 
 	@State private var segment: DetailSegment = .overview
 	@State private var sort: OperationSort = .failures
@@ -296,7 +307,7 @@ private struct ServiceDetailContent: View {
 					comparison: "vs baseline"
 				)
 			)
-			StatTile(label: "Open issues", value: "\(detail.issues.count)", note: issuesNote)
+			StatTile(label: "Open issues", value: detail.issues.map { "\($0.count)" } ?? Format.placeholder, note: issuesNote)
 		}
 		.padding(.horizontal, 16)
 		.padding(.top, 16)
@@ -310,15 +321,22 @@ private struct ServiceDetailContent: View {
 		.padding(.horizontal, 16)
 		.padding(.top, 16)
 
-		if !detail.incidents.isEmpty {
+		if let incidents = detail.incidents, !incidents.isEmpty {
 			VStack(alignment: .leading, spacing: 10) {
-				SectionHeader(title: "Open alerts", count: "\(detail.incidents.count)")
-				ForEach(detail.incidents) { card in
+				SectionHeader(title: "Open alerts", count: "\(incidents.count)")
+				ForEach(incidents) { card in
 					NavigationLink(value: Route.incident(id: card.id)) {
 						ServiceIncidentRow(card: card)
 					}
 					.buttonStyle(.plain)
 				}
+			}
+			.padding(.horizontal, 16)
+			.padding(.top, 24)
+		} else if detail.incidents == nil, incidentsFailed {
+			VStack(alignment: .leading, spacing: 10) {
+				SectionHeader(title: "Open alerts")
+				mutedLine("Couldn't load this service's alerts.")
 			}
 			.padding(.horizontal, 16)
 			.padding(.top, 24)
@@ -331,36 +349,42 @@ private struct ServiceDetailContent: View {
 
 	/// `1 new today`: issues first seen in the last 24 hours.
 	private var issuesNote: (text: String, tint: Color)? {
-		guard !detail.issues.isEmpty else { return nil }
+		guard let issues = detail.issues, !issues.isEmpty else { return nil }
 		let dayAgo = Date().addingTimeInterval(-86_400)
-		let fresh = detail.issues.filter { (ResolvedTimeWindow.parse($0.firstSeenAt) ?? .distantPast) >= dayAgo }.count
+		let fresh = issues.filter { (ResolvedTimeWindow.parse($0.firstSeenAt) ?? .distantPast) >= dayAgo }.count
 		return fresh > 0 ? ("\(fresh) new today", Token.severityWarn) : ("none new today", Token.mutedForeground)
 	}
 
 	@ViewBuilder
 	private var errors: some View {
 		VStack(alignment: .leading, spacing: 10) {
-			SectionHeader(title: "Open issues", count: detail.issues.isEmpty ? nil : "\(detail.issues.count)")
-			if detail.issues.isEmpty {
-				Text("Nothing needs attention in \(window.phrase).")
-					.font(Typo.small)
-					.foregroundStyle(Token.mutedForeground)
-					.padding(.top, 4)
-			} else {
+			SectionHeader(title: "Open issues", count: detail.issues.flatMap { $0.isEmpty ? nil : "\($0.count)" })
+			if let issues = detail.issues, !issues.isEmpty {
 				VStack(spacing: 0) {
-					ForEach(Array(detail.issues.enumerated()), id: \.element.id) { index, issue in
+					ForEach(Array(issues.enumerated()), id: \.element.id) { index, issue in
 						NavigationLink(value: Route.issue(id: issue.id)) {
 							IssueListRow(issue: issue)
 						}
 						.buttonStyle(RowButtonStyle())
-						if index < detail.issues.count - 1 { Hairline() }
+						if index < issues.count - 1 { Hairline() }
 					}
 				}
 				.hairlineCard()
+			} else if detail.issues != nil {
+				mutedLine("Nothing needs attention in \(window.phrase).")
+			} else if issuesFailed {
+				mutedLine("Couldn't load this service's issues.")
 			}
 		}
 		.padding(.horizontal, 16)
 		.padding(.top, 16)
+	}
+
+	private func mutedLine(_ text: String) -> some View {
+		Text(text)
+			.font(Typo.small)
+			.foregroundStyle(Token.mutedForeground)
+			.padding(.top, 4)
 	}
 }
 
