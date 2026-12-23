@@ -22,5 +22,5 @@ Ships to ClickHouse:
   database: {{ .Values.maple.clickhouse.database }}
   org_id:   {{ .Values.maple.orgId }}
 
-Make sure Maple's schema is present on that ClickHouse:
-  bunx @maple/clickhouse-cli@latest apply --url={{ .Values.maple.clickhouse.endpoint }} --user={{ .Values.maple.clickhouse.user }} --password=$PASS --database={{ .Values.maple.clickhouse.database }}
+Make sure Maple's schema is present on that ClickHouse. From a clone of the Maple repository, after `bun install`:
+  bun packages/clickhouse-cli/src/cli.ts apply --url={{ .Values.maple.clickhouse.endpoint }} --user={{ .Values.maple.clickhouse.user }} --password=$PASS --database={{ .Values.maple.clickhouse.database }}
