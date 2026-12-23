@@ -116,20 +116,23 @@ const presenceState = (presence: Read<SignalPresences>) =>
 
 const ERRORS_LABEL_ID = "agent-sessions-errors-label"
 
-/** "6 sessions", or "6 of 1.7K sessions" when the total is known and larger. */
-const Count = (h: H, value: number, total: number | undefined) => {
+/** "6 sessions", "6 of 1.7K sessions" when the total is known and larger, "50+ sessions" when only more is. */
+const Count = (h: H, value: number, total: number | undefined, hasMore: boolean) => {
 	const count = h.span.class("hidden sm:block")
+	const isOfTotal = total !== undefined && total > value
 	// Only a partial count has more to load.
-	const isPartial = total !== undefined && total > value
+	const isPartial = isOfTotal || hasMore
 	return (
 		isPartial
 			? count.attrs(trigger("Loaded so far; more load as you scroll", "agent-sessions-count"))
 			: count
 	).children(
 		ToolbarCount(h).children(
-			total !== undefined && total > value
+			isOfTotal
 				? `${formatNumber(value)} of ${formatNumber(total)} sessions`
-				: countLabel(value, "session"),
+				: hasMore
+					? `${formatNumber(value)}+ sessions`
+					: countLabel(value, "session"),
 		),
 	)
 }
@@ -137,6 +140,7 @@ const Count = (h: H, value: number, total: number | undefined) => {
 type ToolbarState = Readonly<{
 	sessionCount: number | undefined
 	totalCount: number | undefined
+	hasMore: boolean
 	isWaiting: boolean
 	isFailed: boolean
 }>
@@ -159,7 +163,8 @@ const Toolbar = (h: H, model: ListModel, search: ListProps["search"], state: Too
 			HStack(h, { wrap: true, gap: "4", className: refreshingClass(state.isWaiting) })
 				.attrs({ "aria-busy": state.isWaiting ? "true" : undefined })
 				.children(
-					state.sessionCount !== undefined && Count(h, state.sessionCount, state.totalCount),
+					state.sessionCount !== undefined &&
+						Count(h, state.sessionCount, state.totalCount, state.hasMore),
 					Label(h, { className: "cursor-pointer text-xs sm:text-xs" })
 						.attrs(
 							trigger("Only sessions with a failed turn, tool call or span", ERRORS_LABEL_ID),
@@ -269,7 +274,9 @@ export const ListView = (h: H, model: ListModel, props: ListProps, reads: ListRe
 			}),
 			sticky: Toolbar(h, model, search, {
 				sessionCount: isListed ? displayedRows(reads).length : undefined,
-				totalCount: tabSessions,
+				// The tab counts every session, so it is no total for a filtered list.
+				totalCount: hasFilters(search) ? undefined : tabSessions,
+				hasMore: hasNextPage(reads.list),
 				isWaiting: reads.list.waiting || AsyncResult.isInitial(reads.list),
 				isFailed: AsyncResult.isFailure(reads.list),
 			}),
