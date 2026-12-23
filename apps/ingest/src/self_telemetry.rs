@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use maple_ingest::metrics;
@@ -6,8 +7,8 @@ use maple_ingest::usage_metrics::{usage_cardinality_view, UsageMetrics};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{
-    Compression as OtlpCompression, LogExporter, MetricExporter, Protocol, SpanExporter,
-    WithExportConfig, WithHttpConfig,
+    Compression as OtlpCompression, ExporterBuildError, LogExporter, MetricExporter, Protocol,
+    SpanExporter, WithExportConfig, WithHttpConfig,
 };
 use opentelemetry_sdk::logs::log_processor_with_async_runtime::BatchLogProcessor;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
@@ -23,7 +24,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::Layer as _;
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, UsageMirror};
 
 /// Resolve the deployment environment in maple's canonical priority order.
 /// MAPLE_ENVIRONMENT is what apps/api/alchemy.run.ts and friends set via
@@ -421,13 +422,43 @@ pub(crate) fn init_usage_metrics(
         .with_interval(Duration::from_mins(1))
         .build();
 
-    let provider = SdkMeterProvider::builder()
+    let mut builder = SdkMeterProvider::builder()
         .with_resource(resource)
         .with_reader(reader)
-        .with_view(usage_cardinality_view)
-        .build();
+        .with_view(usage_cardinality_view);
+    // Each reader keeps its own delta state, so a failing mirror never costs the regional copy.
+    if let Some(mirror) = &config.usage_mirror {
+        match usage_mirror_exporter(mirror) {
+            Ok(exporter) => {
+                builder = builder.with_reader(
+                    PeriodicReader::builder(exporter, OtelTokio)
+                        .with_interval(Duration::from_mins(1))
+                        .build(),
+                );
+            }
+            Err(error) => {
+                eprintln!("Failed to build usage mirror exporter: {error}; usage is not mirrored");
+            }
+        }
+    }
+    let provider = builder.build();
 
     Some(UsageMetrics::new(provider))
+}
+
+/// Sends the usage counters, and nothing else, to another region's public gateway.
+fn usage_mirror_exporter(mirror: &UsageMirror) -> Result<MetricExporter, ExporterBuildError> {
+    MetricExporter::builder()
+        .with_http()
+        .with_endpoint(format!("{}/v1/metrics", mirror.endpoint))
+        .with_headers(HashMap::from([(
+            "authorization".to_owned(),
+            format!("Bearer {}", mirror.ingest_key),
+        )]))
+        .with_protocol(Protocol::HttpBinary)
+        .with_compression(OtlpCompression::Gzip)
+        .with_temporality(Temporality::Delta)
+        .build()
 }
 
 pub(crate) fn should_export_self_telemetry(
