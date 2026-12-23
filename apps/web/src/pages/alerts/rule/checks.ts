@@ -241,7 +241,9 @@ export const ChecksPanel = (h: H, model: RuleModel, inputs: ChecksPanelInputs) =
 				: `No ${statusName}checks in this bucket`
 			: model.isLoadingMoreChecks && statusTotal > 0
 				? "Loading…"
-				: `No ${statusName}checks in this window`
+				: statusTotal > 0 && nextCursor !== null
+					? `No ${statusName}checks loaded yet`
+					: `No ${statusName}checks in this window`
 	const filterOptions: ReadonlyArray<{ value: CheckStatusFilter; label: string }> = [
 		{ value: "all", label: "All" },
 		{ value: "breached", label: "Breached" },

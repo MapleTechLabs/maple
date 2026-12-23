@@ -73,17 +73,23 @@ const moreChecks = ($: Modelled, model: RuleModel) => {
 			})
 }
 
+/** `model`, reading the next page when it filters to one status. */
+const readOn = ($: Modelled, model: RuleModel) => {
+	const more = model.checkStatusFilter === "all" ? null : moreChecks($, model)
+	return more === null ? $.set(model) : $.set({ ...model, isLoadingMoreChecks: true }).run(more)
+}
+
 export const ruleInit: Impl["init"] = ($) => $.set(ENTRY_MODEL).run(ReadClock.make({}))
 
 export const ruleUpdate: Handlers = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	ChangedWindow: ($) => $.evolve(resetChecksPanel($.model)),
+	// A status filter outlives a new window, and can be picked while its first page still loads.
+	ChangedChecks: ($) => ($.model.cursorOverride === null ? readOn($, $.model) : $.model),
 	ClickedStateFilter: ($, { filter }) => $.evolve({ stateFilter: filter }),
 	// The loaded page holds every status, so a filter reads on past it for the checks it asks for.
 	ClickedCheckStatusFilter: ($, { filter }) => {
-		const model = { ...$.model, ...resetChecksPanel($.model), checkStatusFilter: filter }
-		const more = filter === "all" ? null : moreChecks($, model)
-		return more === null ? $.set(model) : $.set({ ...model, isLoadingMoreChecks: true }).run(more)
+		return readOn($, { ...$.model, ...resetChecksPanel($.model), checkStatusFilter: filter })
 	},
 	ClickedSignalSource: ($, { source }) => $.evolve({ signalSource: source }),
 	ClickedRailBucket: ($, { index }) => {

@@ -1,11 +1,13 @@
 // The rule page's checks panel under a status filter: the loaded page holds every status, so the
 // filter reads on for the ones it asks for, and the table says when there are none.
+import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { expect, it } from "vitest"
 import { MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
 import { NOW, ORG, incidentRow, ruleId, ruleRow, stateRow } from "../../../kit/alert-test-rows"
+import { ShowToast } from "../../../app-requests"
 import { RULE_CHECKS, rulePage, rulePreview } from "./fixture-wire"
 import { fixtureWindow, ruleFixtureProps, ruleSeed } from "./fixtures"
 import { LoadMoreChecks, RuleMessage } from "./messages"
@@ -65,6 +67,41 @@ it("a status filter reads past the loaded page for its checks", () =>
 			expect(s.pending).toEqual([])
 		}),
 	))
+
+it("a kept status filter reads on in the next window too", () =>
+	run(
+		Effect.gen(function* () {
+			const s = yield* Story.make(RulePageNoDeps, PROPS)
+			s.given({ ...ruleSeed({}), checkStatusFilter: "breached" }, reads).keepPending("chartRuntime")
+			s.loaded("checks", rulePage(healthy, "cursor-3")).expectExact(LoadMoreChecks)
+			const args = Option.getOrUndefined(
+				Arr.findFirst(s.pending, (pending) => pending.command.name === LoadMoreChecks.key),
+			)?.command.args
+			expect(args).toMatchObject({ status: "breached", cursor: "cursor-3" })
+			// A failed read is not asked again on its own.
+			s.resolve(
+				LoadMoreChecks,
+				RuleMessage.CompletedLoadMoreChecks({ generation: s.model.checksGeneration, page: null }),
+			).expectExact(ShowToast)
+			s.resolve(ShowToast, Component.noop)
+			expect(s.pending).toEqual([])
+		}),
+	))
+
+it("the table does not say a window has none while pages are left to read", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(RulePageNoDeps, PROPS)
+				s.given({ ...ruleSeed({}), checkStatusFilter: "breached" }, reads)
+				s.loaded("chartRuntime", {})
+				s.expectMount(MOUNT_CHART).expectMount(MirrorTooltipBody({}))
+				s.expect(Locator.text("No breached checks loaded yet")).toExist()
+				s.expect(Locator.text("No breached checks in this window")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
 
 it("the table says when no check in the window has the picked status", async () => {
 	await expect(

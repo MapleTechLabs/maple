@@ -29,6 +29,8 @@ export const RuleMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
 	/** The resolved window moved (a new range, Reload): the checks panel starts over. */
 	ChangedWindow: {},
+	/** The window's first page of checks arrived. */
+	ChangedChecks: {},
 	ClickedStateFilter: { filter: StateFilter },
 	ClickedCheckStatusFilter: { filter: CheckStatusFilter },
 	ClickedSignalSource: { source: SignalSource },
