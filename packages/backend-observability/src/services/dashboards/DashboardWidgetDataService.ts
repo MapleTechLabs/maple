@@ -54,7 +54,7 @@ import {
 	type VariableValues,
 } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { fallbackStrategyFromWire, runQuerySet } from "@maple/query-engine/query-set"
+import { QuerySetNoDataError, fallbackStrategyFromWire, runQuerySet } from "@maple/query-engine/query-set"
 import { makeExecuteRawSql } from "@maple/query-engine/runtime"
 import type { WarehouseExecutionError } from "@maple/query-engine/execution"
 import type { RawSqlValidationError } from "@maple/domain/http"
@@ -223,6 +223,7 @@ const PlannedPromqlParams = Schema.Struct({
 })
 const decodePlannedPromql = Schema.decodeUnknownEffect(PlannedPromqlParams)
 const isShareWidgetExecutionError = Schema.is(ShareWidgetExecutionError)
+const isQuerySetNoDataError = Schema.is(QuerySetNoDataError)
 
 /** The list cap applied to a window that exceeds it: last `MAX_LIST_RANGE_SECONDS` up to its end. */
 const narrowToListCap = (window: ResolvedWindow): ResolvedWindow => ({
@@ -474,6 +475,12 @@ export class DashboardWidgetDataService extends Context.Service<
 					})
 					return result.rows
 				}).pipe(
+					// Every query ran and matched nothing: an empty tile, as on the board. `details`
+					// names a query that failed, and stays a failure.
+					Effect.catchIf(
+						(error) => isQuerySetNoDataError(error) && error.details.length === 0,
+						() => Effect.succeed([]),
+					),
 					// A query set that fails still rides inside the batch — one broken
 					// tile on a shared board must not blank its neighbours — but as a
 					// retryable failure, not as "unsupported". The query set is supported;
