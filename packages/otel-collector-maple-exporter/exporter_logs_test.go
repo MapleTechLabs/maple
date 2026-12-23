@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -146,13 +148,23 @@ func TestLogsExporter_NoTimestampUsesArrivalTime(t *testing.T) {
 	ld := plog.NewLogs()
 	ld.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("hi")
 
+	before := time.Now().UTC()
 	if err := lx.pushLogs(context.Background(), ld); err != nil {
 		t.Fatal(err)
 	}
+	after := time.Now().UTC()
 	mu.Lock()
 	defer mu.Unlock()
-	if row := string((*rows)[0]); contains(row, `"TimestampTime":"1970-`) {
-		t.Errorf("a log without a time was stored in 1970:\n%s", row)
+	var row struct{ Timestamp, TimestampTime string }
+	if err := json.Unmarshal((*rows)[0], &row); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := time.Parse("2006-01-02 15:04:05.999999999", row.Timestamp)
+	if err != nil || stored.Before(before) || stored.After(after) {
+		t.Errorf("Timestamp %q is not between %s and %s (%v)", row.Timestamp, before, after, err)
+	}
+	if want := stored.Format(time.DateTime); row.TimestampTime != want {
+		t.Errorf("TimestampTime = %q, want %q", row.TimestampTime, want)
 	}
 }
 
