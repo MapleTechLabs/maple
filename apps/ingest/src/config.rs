@@ -277,6 +277,20 @@ impl AppConfig {
             std::env::var("INGEST_USAGE_MIRROR_ENDPOINT").ok(),
             std::env::var("INGEST_USAGE_MIRROR_KEY").ok(),
         )?;
+        // The mirror is a second reader on the regional exporter's provider, which these skip.
+        if usage_mirror.is_some()
+            && !crate::self_telemetry::should_export_self_telemetry(
+                forward_endpoint_configured,
+                &forward_endpoint,
+                port,
+                otlp_grpc_port,
+            )
+        {
+            return Err(
+                "INGEST_USAGE_MIRROR_ENDPOINT needs INGEST_FORWARD_OTLP_ENDPOINT set to another process"
+                    .to_owned(),
+            );
+        }
         let self_trace_sample_ratio = parse_sample_ratio(
             "INGEST_SELF_TRACE_SAMPLE_RATIO",
             std::env::var("INGEST_SELF_TRACE_SAMPLE_RATIO").ok(),
@@ -1331,7 +1345,10 @@ pub(crate) fn parse_usage_mirror(
     let clean = |raw: Option<String>| raw.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
     match (clean(endpoint), clean(ingest_key)) {
         (None, None) => Ok(None),
-        (Some(endpoint), Some(_)) if !endpoint.starts_with("https://") => {
+        (Some(endpoint), Some(_))
+            if !url::Url::parse(&endpoint)
+                .is_ok_and(|url| url.scheme() == "https" && url.has_host()) =>
+        {
             Err("INGEST_USAGE_MIRROR_ENDPOINT must be an https URL".to_owned())
         }
         (Some(endpoint), Some(ingest_key)) => Ok(Some(UsageMirror {
@@ -1367,6 +1384,7 @@ mod usage_mirror_tests {
         assert!(parse("https://ingest.example.com", "").is_err());
         assert!(parse("", "key").is_err());
         assert!(parse("http://ingest.example.com", "key").is_err());
+        assert!(parse("https://not a host", "key").is_err());
     }
 
     #[test]
