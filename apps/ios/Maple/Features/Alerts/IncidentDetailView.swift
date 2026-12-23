@@ -17,6 +17,8 @@ struct IncidentDetail {
 	/// The busiest actionable issue in the window, when none is linked.
 	var topIssue: ErrorIssue?
 	var failingOperations: [BreakdownItem]
+	/// A read behind the likely cause failed, so finding none proves nothing.
+	var isCausePartial: Bool
 	var deliveries: [AlertDelivery]
 	/// Acknowledgements, pages and on-call gaps, oldest first.
 	var events: [AlertIncidentEvent]
@@ -90,8 +92,8 @@ final class IncidentDetailModel {
 		}()
 
 		var overview: ServiceOverview?
-		var topIssue: ErrorIssue?
-		var failing: [BreakdownItem] = []
+		var failing: [BreakdownItem]? = []
+		var issues: [ErrorIssue]? = []
 		if let serviceName {
 			async let overviewTask = api.serviceOverview(ServiceOverviewRequest(serviceName: serviceName, window: window))
 			async let breakdownTask = api.traceBreakdown(
@@ -101,18 +103,19 @@ final class IncidentDetailModel {
 				)
 			)
 			// A linked issue already names the cause; only look for one without it.
-			async let issuesTask: [ErrorIssue] = {
+			async let issuesTask: [ErrorIssue]? = {
 				guard incident.errorIssueId == nil else { return [] }
 				let query = IssueQuery(serviceName: serviceName, actionableOnly: true, sort: .lastSeen)
-				return (try? await api.issues(query: query, window: window, limit: 1, cursor: nil).items) ?? []
+				return try? await api.issues(query: query, window: window, limit: 1, cursor: nil).items
 			}()
 			overview = try? await overviewTask
-			failing = (try? await breakdownTask.data) ?? []
-			topIssue = await issuesTask.first
+			failing = try? await breakdownTask.data
+			issues = await issuesTask
 		}
 
 		let deliveries = try? await deliveriesTask
 		let events = try? await eventsTask
+		let linkedIssue = await linkedIssueTask
 
 		return IncidentDetail(
 			incident: incident,
@@ -122,9 +125,11 @@ final class IncidentDetailModel {
 			serviceName: serviceName,
 			environment: rule?.environments.first ?? overview?.service.deploymentEnvironments.first,
 			overview: overview,
-			linkedIssue: await linkedIssueTask,
-			topIssue: topIssue,
-			failingOperations: failing,
+			linkedIssue: linkedIssue,
+			topIssue: issues?.first,
+			failingOperations: failing ?? [],
+			isCausePartial: rule == nil || issues == nil || failing == nil
+				|| (incident.errorIssueId != nil && linkedIssue == nil),
 			deliveries: deliveries ?? [],
 			events: events ?? [],
 			isTimelinePartial: deliveries == nil || events == nil
