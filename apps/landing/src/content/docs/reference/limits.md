@@ -62,6 +62,7 @@ The dashboard, the API and the MCP tools share these limits.
 | Query                                                 | Longest time range                          |
 | ----------------------------------------------------- | ------------------------------------------- |
 | Charts and time series                                | 367 days                                    |
+| Time series through the API                           | 32 days                                     |
 | Trace and log lists                                   | 7 days                                      |
 | Breakdowns (top-N by service, route, …)               | 32 days                                     |
 | Breakdowns over product events                        | 93 days                                     |
