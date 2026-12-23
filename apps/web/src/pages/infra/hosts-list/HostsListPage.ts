@@ -243,6 +243,7 @@ const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiti
 					})
 				: HostsTable(h, sorted, {
 						nowMs: state.nowMs,
+						referenceTime: state.referenceTime,
 						timeZone: state.timeZone,
 						timeSearch,
 						isWaiting,
