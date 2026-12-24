@@ -69,7 +69,7 @@ curl -fsSL https://maple.dev/migrate/scripts/adapters/<tool>.mjs -o .maple-migra
 
 **Two accounts or projects of one tool.** Save the adapter once more as `<tool>-<name>.mjs`, such as `datadog-eu.mjs`, change `tool` in it to that name and `name` to one the person knows, and report it as a tool of its own. Its keys go into `.maple-migration/<tool>-<name>.env`, under the same variable names.
 
-**Access.** The `env` part of an adapter names the values it needs, `access` where to create them. First run `check` for every tool: it tells Maple what is missing, so the Migration page asks for it too. Then ask the person once, in one message, for all of them: the name of each value, the exact read permissions and the link. They write them into `.maple-migration/keys.env` as `NAME=value`, one per line, and tell you when it is done. An organization in the EU or an own server needs its address too. If they won't give access, report the tool as `skipped` with a note: new data still moves.
+**Access.** The `env` part of an adapter names the values it needs, `access` where to create them. First run `check` for every tool: it tells Maple what is missing, so the Migration page asks for it too. Then ask the person once, in one message, for all of them: the name of each value, the exact read permissions and the link. They write them into `.maple-migration/keys.env` as `NAME=value`, one per line, those of a second account into its own file, and tell you when it is done. An organization in the EU or an own server needs its address too. If they won't give access, report the tool as `skipped` with a note: new data still moves.
 
 **Read.** For each tool:
 

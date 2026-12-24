@@ -191,10 +191,10 @@ describe("starting", () => {
 						select gen_random_uuid()::text, org_id, created_by, history, import_state, now(), now() from migrations`,
 					).then(
 						() => "inserted",
-						() => "refused",
+						(error: unknown) => String(error),
 					),
 				)
-				expect(again).toBe("refused")
+				expect(again).toContain("migrations_org_open_unq")
 			}),
 		),
 	)
@@ -973,6 +973,8 @@ describe("the check", () => {
 				expect((yield* migrations.reportPullRequest(orgId, removal)).finished_at).not.toBeNull()
 				const closed = yield* Effect.flip(migrations.alertsToTurnOn(orgId, id, undefined))
 				expect(closed.message).toContain("This migration is over.")
+				const after = yield* migrations.alertsTurnedOn(orgId, id, { names: [], isDecided: true })
+				expect(texts(after)).not.toContain("Turned on no more alerts")
 			}),
 		),
 	)
@@ -1095,6 +1097,34 @@ describe("the check", () => {
 				yield* accept(again)
 				expect((yield* compare(DASHBOARD_REF, 1000, 900)).item.check_state).toBe("accepted")
 				expect((yield* compare(DASHBOARD_REF, 1000, 890)).item.check_state).toBe("differs")
+			}),
+		),
+	)
+
+	it.effect("keeps what a tool needs when it is reported again without it", () =>
+		withDb(() =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				yield* start()
+				const report = (
+					change: Partial<Parameters<typeof migrations.reportTools>[1]["tools"][number]>,
+				) =>
+					Effect.map(
+						migrations.reportTools(orgId, {
+							tools: [
+								{ tool: "honeycomb", name: "Honeycomb", state: "needs_access", ...change },
+							],
+							finished: false,
+						}),
+						(view) => view.tools[0],
+					)
+				const needs = {
+					note: "A key that can read datasets",
+					access_url: "https://ui.honeycomb.io/account",
+				}
+				yield* report(needs)
+				expect(yield* report({})).toMatchObject(needs)
+				expect(yield* report({ state: "reading" })).toMatchObject({ note: null, access_url: null })
 			}),
 		),
 	)

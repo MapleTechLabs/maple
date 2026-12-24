@@ -214,9 +214,13 @@ export function applyReduceToValue(
 	return aggregateValues(values, aggregate)
 }
 
-/** Of rows the widget sorts or cuts itself, the first one with a reading here may be another. */
-export const isOtherFirst = (aggregate: string, transform: ReturnType<typeof dataSourceTransform>): boolean =>
-	aggregate === "first" && (transform?.sortBy !== undefined || transform?.limit !== undefined)
+/** The widget works its number out from fewer rows than there are here, or picks another one first. */
+export const reducesOtherRows = (
+	aggregate: string,
+	transform: ReturnType<typeof dataSourceTransform>,
+): boolean =>
+	(transform?.limit !== undefined && transform.limit > 0) ||
+	(aggregate === "first" && transform?.sortBy !== undefined)
 
 /** One number out of several, as a stat tile shows it. */
 export function aggregateValues(
@@ -736,7 +740,7 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 					if (
 						reduceToValue &&
 						typeof reduceToValue.field === "string" &&
-						!isOtherFirst(aggregate, transformObj)
+						!reducesOtherRows(aggregate, transformObj)
 					) {
 						reducedValue = applyReduceToValue(result, reduceToValue.field, aggregate).value
 					}
@@ -870,7 +874,7 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 				if (
 					reduceToValue &&
 					typeof reduceToValue.field === "string" &&
-					!isOtherFirst(fAggregate, transformObj)
+					!reducesOtherRows(fAggregate, transformObj)
 				) {
 					const reduced = applyReduceToValue(
 						{ kind: "timeseries", source: "traces", data: fr.data },

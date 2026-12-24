@@ -450,7 +450,12 @@ const daysSummary = (days: ReadonlyArray<V2MigrationDay>): string => {
 	const countOf = (label: string) => Arr.filter(days, (day) => dayResult(day).label === label).length
 	const known = countOf(KNOWN)
 	if (known === days.length) return "Maple already had these days"
-	if (Arr.every(days, (day) => dayResult(day).label === KNOWN || dayCheckOf(day) === "open"))
+	if (
+		Arr.every(
+			days,
+			(day) => day.error === null && (dayResult(day).label === KNOWN || dayCheckOf(day) === "open"),
+		)
+	)
 		return "The days are compared once all of them are imported"
 	const summary = `${countOf(MATCH)} of ${countLabel(days.length, "day")} ${days.length === 1 ? "matches" : "match"}`
 	return known === 0 ? summary : `${summary}, ${known} already in Maple`

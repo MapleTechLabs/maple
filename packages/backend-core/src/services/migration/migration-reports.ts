@@ -103,6 +103,8 @@ export const writeTools = Effect.fnUntraced(function* (
 			const known = before.get(tool.tool)
 			if (known !== undefined && isReadAgain(known.state, tool.state)) return known
 			const state = nextToolState(known, tool.state)
+			// Reported again without them, a tool that still waits for access keeps what to do about it.
+			const kept = known?.state === state ? known : undefined
 			return {
 				orgId: migration.orgId,
 				migrationId: migration.id,
@@ -125,8 +127,18 @@ export const writeTools = Effect.fnUntraced(function* (
 							}),
 						)
 					: (known?.signals ?? []),
-				note: state === "skipped" ? null : cleanLine(tool.note),
-				accessUrl: state === "skipped" ? null : linkFor(tool.access_url),
+				note:
+					state === "skipped"
+						? null
+						: tool.note === undefined
+							? (kept?.note ?? null)
+							: cleanLine(tool.note),
+				accessUrl:
+					state === "skipped"
+						? null
+						: tool.access_url === undefined
+							? (kept?.accessUrl ?? null)
+							: linkFor(tool.access_url),
 				createdAt: known?.createdAt ?? now,
 				updatedAt: now,
 			}
@@ -248,7 +260,7 @@ export const writeServices = Effect.fnUntraced(function* (
 	yield* writeActivity(db, migration, "agent", now, [
 		{
 			tone: "info",
-			text: `Found ${counted(added.length, "service", "services")}: ${namesOf(Arr.map(added, (service) => service.service))}`,
+			text: `Found ${counted(added.length, "service", "services")}: ${namesOf(Arr.map(added, ({ service }) => cleanLine(service) ?? "a service"))}`,
 		},
 	])
 })
@@ -425,7 +437,7 @@ export const writeItems = Effect.fnUntraced(function* (
 			...mergeItem(known, item, link?.id ?? null),
 			createdAt: known?.createdAt ?? now,
 			// Not before its last comparison: without a check, the next one is named after this time.
-			updatedAt: Num.max(now, known?.check?.checkedAt ?? 0),
+			updatedAt: Num.max(now, Num.max(known?.updatedAt ?? 0, known?.check?.checkedAt ?? 0)),
 		}
 	})
 	const added = Arr.filter(rows, (row) => !before.has(itemKey(row)))

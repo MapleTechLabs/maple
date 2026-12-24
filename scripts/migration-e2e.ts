@@ -365,7 +365,8 @@ const rowOf = (line: string): Row => {
 		case "span": {
 			const at = nanosOf(record.time)
 			const { trace_id, span_id, parent_span_id, name } = record
-			const length = Num.round(record.duration_ms, 3)
+			// In nanoseconds, as Maple stores it.
+			const length = Num.round(Num.multiply(record.duration_ms, 1_000_000), 0)
 			return { key: keyOf(at, service, trace_id, span_id, parent_span_id, name, length), service, at }
 		}
 		case "metric": {
@@ -428,7 +429,7 @@ const TABLES = {
 			time: "Timestamp",
 			attributes: "ResourceAttributes",
 			columns:
-				"ServiceName AS service, TraceId AS trace, SpanId AS span, ParentSpanId AS parent, SpanName AS name, round(Duration / 1e6, 3) AS length",
+				"ServiceName AS service, TraceId AS trace, SpanId AS span, ParentSpanId AS parent, SpanName AS name, Duration AS length",
 		},
 	],
 	metrics: [metricTable("metrics_sum", "counter"), metricTable("metrics_gauge", "gauge")],

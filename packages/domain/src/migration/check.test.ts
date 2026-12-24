@@ -62,6 +62,8 @@ it("says in a line what came out", () => {
 	expect(checkSummary("dashboard", [differing])).toBe("Its widget differs")
 	expect(checkSummary("dashboard", [])).toBe("Only text, so there is nothing to compare")
 	expect(checkSummary("alert", [part({ name: "fired" })])).toBe("The same as in the old tool")
+	const small = part({ name: "last_value", expected: 0.00001, actual: 0.0000234567, matches: false })
+	expect(checkSummary("alert", [small])).toBe("Last value: 0.00001 in the old tool, 0.0000235 in Maple")
 	expect(checkSummary("alert", [part({ name: "fired", expected: 1, actual: 6, matches: false })])).toBe(
 		"Times fired: 1 in the old tool, 6 in Maple",
 	)

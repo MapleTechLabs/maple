@@ -58,9 +58,9 @@ const retryAfterMs = (headers: Readonly<Record<string, string>>): number => {
 	return seconds > 0 ? Num.multiply(seconds, 1000) : BUSY_WAIT_MS
 }
 
-const gzip = (text: string) =>
+const gzip = (bytes: Uint8Array<ArrayBuffer>) =>
 	Effect.promise(async () => {
-		const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))
+		const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))
 		return new Uint8Array(await new Response(stream).arrayBuffer())
 	})
 
@@ -71,11 +71,12 @@ export const sendToGateway = Effect.fn("MigrationImport.sendToGateway")(function
 ) {
 	// The gateway unpacks gzip on the OTLP paths only.
 	const isGzipped = request.contentType === "application/json"
-	const body = isGzipped ? yield* gzip(request.body) : new TextEncoder().encode(request.body)
+	const bytes = new TextEncoder().encode(request.body)
+	const body = isGzipped ? yield* gzip(bytes) : bytes
 	yield* Effect.annotateCurrentSpan({
 		"maple.ingest.path": request.path,
 		"maple.ingest.records": request.records,
-		"maple.ingest.body_bytes": request.body.length,
+		"maple.ingest.body_bytes": bytes.byteLength,
 		"maple.ingest.sent_bytes": body.byteLength,
 	})
 	const answer = yield* client
