@@ -186,18 +186,18 @@ tower-http = { version = "0.6", features = ["trace"] }
 ```
 
 ```rust
-use axum::{routing::get, Router};
+use axum::{extract::Request, routing::get, Router};
 use tower_http::trace::TraceLayer;
 
 let app = Router::new()
     .route("/api/orders", get(handle_orders))
     // Request spans default to DEBUG, below the INFO filter, so raise them
-    .layer(TraceLayer::new_for_http().make_span_with(
-        tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO),
-    ));
+    .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+        tracing::info_span!("request", method = %request.method(), path = request.uri().path())
+    }));
 ```
 
-`TraceLayer` opens a `tracing` span for every request. It does not read incoming `traceparent` headers or set OpenTelemetry HTTP attributes. To get both, use a crate built for OpenTelemetry, such as `axum-tracing-opentelemetry`.
+`TraceLayer` opens a `tracing` span for every request. The span above records the path without its query string, which can carry tokens and other secrets. It does not read incoming `traceparent` headers or set OpenTelemetry HTTP attributes. To get both, use a crate built for OpenTelemetry, such as `axum-tracing-opentelemetry`.
 
 ### reqwest
 
