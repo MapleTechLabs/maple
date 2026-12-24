@@ -12,9 +12,11 @@ import { lastHourWindow } from "../../data/infra-surfaces"
 import { loadServicesFacets } from "../../queries/overview"
 import { SessionTenant } from "../../data/session-tenant"
 import { listOnCallSchedules } from "../../pages/alerts/model/shared/oncall-schedules"
+import { sidebarBadge } from "../../pages/migration/derive"
 import { SAVE_SHORTCUT_ATTRIBUTE } from "../../kit/save-bar"
 import { readQuery } from "../../queries/define"
 import { clearPersistedQueries } from "../../queries/persistence"
+import { GetMigration } from "../../queries/migration"
 import { ListSources } from "../../queries/sources"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { clearSessionToken } from "../../platform/auth-api"
@@ -60,6 +62,14 @@ export const loadSources = (orgId: string, isRefresh: boolean) =>
 		Effect.map((sources) => ShellMessage.SucceededLoadSources({ orgId, sources })),
 		failed(ShellMessage.FailedLoadSources({ orgId })),
 	)
+
+/** Whose turn the org's migration is; it shares the page's cached read. A failed read keeps what stands. */
+export const loadMigrationStatus = (orgId: string) =>
+	Effect.gen(function* () {
+		const migration = yield* readQuery(GetMigration, { orgId, id: null }, false)
+		const nowMs = yield* Clock.currentTimeMillis
+		return ShellMessage.UpdatedMigrationStatus({ orgId, status: sidebarBadge(migration, nowMs) })
+	}).pipe(failed(ShellMessage.Completed()))
 
 /** The snapped 24 h services facets probe the overview runs, so an answer it already has is reused. */
 export const loadNamespaces = (orgId: string) =>

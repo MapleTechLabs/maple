@@ -17,6 +17,8 @@ export const SettingsSession = Schema.Struct({
 	hasAiAutoTriage: Schema.Boolean,
 	/** The org's `dataSources` rollout flag. */
 	hasDataSources: Schema.Boolean,
+	/** The org's `migrations` rollout flag. */
+	hasMigrations: Schema.Boolean,
 })
 export type SettingsSession = typeof SettingsSession.Type
 
@@ -40,6 +42,7 @@ export class ReadSettingsSession extends Query.Service<ReadSettingsSession>()("m
 								userId: session.userId,
 								hasAiAutoTriage: flags.aiAutoTriage,
 								hasDataSources: flags.dataSources,
+								hasMigrations: flags.migrations,
 							}
 						},
 						onFailure: toLoadFailure,

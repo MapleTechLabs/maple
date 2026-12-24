@@ -104,6 +104,7 @@ describe("routes", () => {
 						securityPosture: false,
 						alertFlows: false,
 						deployments: false,
+						migrations: false,
 					}),
 				)
 				.toEqual(Option.none())
@@ -118,6 +119,7 @@ describe("routes", () => {
 						securityPosture: false,
 						alertFlows: false,
 						deployments: false,
+						migrations: false,
 					}),
 				)
 				.toEqual(Option.some({ url: "/", isReplace: true }))
@@ -128,13 +130,14 @@ describe("routes", () => {
 						securityPosture: false,
 						alertFlows: false,
 						deployments: false,
+						migrations: false,
 					}),
 				)
 				.toEqual(Option.none())
 		}
 
 		// an org outside the alertFlows rollout is sent home from every Flows page
-		const flags = { llmEvals: true, securityPosture: true, deployments: true }
+		const flags = { llmEvals: true, securityPosture: true, deployments: true, migrations: true }
 		for (const path of [
 			"/alerts/flows",
 			"/alerts/flows/new?template=correlated-outage",
@@ -152,7 +155,13 @@ describe("routes", () => {
 
 	test("Smart Alerts is not gated by a rollout flag; it only requires telemetry:read", () => {
 		{
-			const flags = { llmEvals: true, securityPosture: true, alertFlows: true, deployments: true }
+			const flags = {
+				llmEvals: true,
+				securityPosture: true,
+				alertFlows: true,
+				deployments: true,
+				migrations: true,
+			}
 			for (const path of ["/alerts/smart", "/alerts/smart?decision=warn"]) {
 				expect.soft(flaggedRouteRedirect(parse(path), flags)).toEqual(Option.none())
 			}
@@ -175,10 +184,18 @@ describe("routes", () => {
 				"/code-review/deployments?id=depl_5hJ2kVtQm8nXcR3yLpWz9A",
 			]) {
 				expect
-					.soft(flaggedRouteRedirect(parse(path), { ...flags, deployments: false }))
+					.soft(
+						flaggedRouteRedirect(parse(path), {
+							...flags,
+							deployments: false,
+							migrations: false,
+						}),
+					)
 					.toEqual(Option.some({ url: "/", isReplace: true }))
 				expect
-					.soft(flaggedRouteRedirect(parse(path), { ...flags, deployments: true }))
+					.soft(
+						flaggedRouteRedirect(parse(path), { ...flags, deployments: true, migrations: true }),
+					)
 					.toEqual(Option.none())
 			}
 		}
@@ -193,7 +210,13 @@ describe("routes", () => {
 		}
 		{
 			// every org opens the cost pages, with no rollout flag on
-			const off = { llmEvals: false, securityPosture: false, alertFlows: false, deployments: false }
+			const off = {
+				llmEvals: false,
+				securityPosture: false,
+				alertFlows: false,
+				deployments: false,
+				migrations: false,
+			}
 			for (const path of ["/cost", "/cost?groupBy=region", "/cost/budgets", "/cost/budgets/new"]) {
 				expect.soft(flaggedRouteRedirect(parse(path), off)).toEqual(Option.none())
 			}
@@ -208,6 +231,7 @@ describe("routes", () => {
 						securityPosture: false,
 						alertFlows: false,
 						deployments: false,
+						migrations: false,
 					}),
 				)
 				.toEqual(Option.some({ url: "/security/code", isReplace: true }))
@@ -218,6 +242,7 @@ describe("routes", () => {
 						securityPosture: true,
 						alertFlows: false,
 						deployments: false,
+						migrations: false,
 					}),
 				)
 				.toEqual(Option.none())
@@ -232,6 +257,7 @@ describe("routes", () => {
 						securityPosture: false,
 						alertFlows: false,
 						deployments: false,
+						migrations: false,
 					}),
 				)
 				.toEqual(Option.none())
@@ -352,7 +378,13 @@ describe("routes", () => {
 
 	test("/security opens All findings with the securityPosture rollout, the code audit without it", () => {
 		{
-			const on = { llmEvals: false, securityPosture: true, alertFlows: false, deployments: false }
+			const on = {
+				llmEvals: false,
+				securityPosture: true,
+				alertFlows: false,
+				deployments: false,
+				migrations: false,
+			}
 			const off = { ...on, securityPosture: false }
 			const urlOf = (path: string, flags: typeof on) =>
 				Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)
@@ -377,7 +409,13 @@ describe("routes", () => {
 		}
 		{
 			// /security/compliance holds the framework and needs the securityPosture rollout
-			const on = { llmEvals: false, securityPosture: true, alertFlows: false, deployments: false }
+			const on = {
+				llmEvals: false,
+				securityPosture: true,
+				alertFlows: false,
+				deployments: false,
+				migrations: false,
+			}
 			const off = { ...on, securityPosture: false }
 			const urlOf = (path: string, flags: typeof on) =>
 				Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)

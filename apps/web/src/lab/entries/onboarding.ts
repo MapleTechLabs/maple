@@ -16,7 +16,8 @@ import { fixtureNativeContext } from "../../context"
 // later step (`org` is the create-org screen, `region` the region step, `trial` the trial starting,
 // `plan` the cards when it could not). `&agent=waiting|progress|
 // completed|expired|unclaimed|control` seeds the connect step's agent run; `&data=arriving` has
-// traces, logs and Cloudflare arrive. Reload the page to start over.
+// traces, logs and Cloudflare arrive; `&migrate=offer|on|started` puts the org in the migrations
+// rollout, with the switch off, on, or on with a started migration. Reload the page to start over.
 
 const LAB_STEPS = ["org", "region", "trial", ...STEP_IDS] as const
 const Step = Schema.Literals(LAB_STEPS)
@@ -34,6 +35,7 @@ const PROPS: QuickStartProps = {
 	orgName: "Acme",
 	timeZone: "UTC",
 	canEmailSetup: true,
+	hasMigrations: false,
 	connectContext: fixtureNativeContext({ orgId: "org_lab", timeZone: "UTC", hasSmartAlerts: true }),
 }
 
@@ -53,8 +55,17 @@ const stateAt = (step: StepId) => {
 	}
 }
 
-const fixtureOf = (step: StepId, agent: LabAgentState, isArriving: boolean): QuickStartFixture => ({
-	state: stateAt(step),
+const Migrate = Schema.Literals(["none", "offer", "on", "started"])
+type Migrate = typeof Migrate.Type
+
+const fixtureOf = (
+	step: StepId,
+	agent: LabAgentState,
+	isArriving: boolean,
+	migrate: Migrate = "none",
+): QuickStartFixture => ({
+	state: { ...stateAt(step), isMigrating: migrate === "on" || migrate === "started" },
+	migration: migrate === "started" ? "open" : "none",
 	agent,
 	keys: { _tag: "Ready", publicKey: "maple_pk_lab", privateKey: "maple_sk_lab" },
 	present: isArriving ? ["traces", "logs"] : [],
@@ -63,7 +74,12 @@ const fixtureOf = (step: StepId, agent: LabAgentState, isArriving: boolean): Qui
 	trial: "refused",
 })
 
-const Flags = Schema.Struct({ step: Step, agent: LabAgentState, isArriving: Schema.Boolean })
+const Flags = Schema.Struct({
+	step: Step,
+	agent: LabAgentState,
+	isArriving: Schema.Boolean,
+	migrate: Migrate,
+})
 type Flags = typeof Flags.Type
 
 const buildPage = (flags: Flags) => {
@@ -96,8 +112,8 @@ const buildPage = (flags: Flags) => {
 		default:
 			return labMount(
 				`onboarding-${flags.step}`,
-				quickStartFixturePage(fixtureOf(flags.step, flags.agent, flags.isArriving)),
-				PROPS,
+				quickStartFixturePage(fixtureOf(flags.step, flags.agent, flags.isArriving, flags.migrate)),
+				{ ...PROPS, hasMigrations: flags.migrate !== "none" },
 			)
 	}
 }
@@ -112,5 +128,6 @@ export const lab = nativeLab("Onboarding", (search) =>
 		step: option<LabStep>(search, Step, "step", "org"),
 		agent: option(search, LabAgentState, "agent", "none"),
 		isArriving: search.get("data") === "arriving",
+		migrate: option<Migrate>(search, Migrate, "migrate", "none"),
 	}),
 )

@@ -7,7 +7,7 @@ import type { Html } from "effect/ui/html"
 import type { StackPlatform } from "../model/onboarding-stack"
 import type { LiveData } from "../model/quick-start-live"
 import type { QuickStartState } from "../model/quick-start-state"
-import { type ConnectKeys, ConnectPreview, ConnectStep } from "./ConnectStep"
+import { type ConnectKeys, ConnectPreview, ConnectStep, type Migrating } from "./ConnectStep"
 import { LiveStep } from "./LiveStep"
 import type { QuickStartMessage, RegionChoice } from "./messages"
 import { type ConnectData, type SetupEmail, hasConnectArrived, hasOwnData, isConnectPending } from "./model"
@@ -35,6 +35,8 @@ export type ScreenInputs<R = never, RA = never, RD = never> = Readonly<{
 	showsPlan: boolean
 	hasSmartAlerts: boolean
 	invited: number
+	/** `null` outside the `migrations` rollout. */
+	migrating: Migrating | null
 	resumable: ReadonlyArray<StackPlatform>
 	setupLink: string
 	/** The root's account cluster beside the trail. */
@@ -74,13 +76,20 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 			)
 		case "connect":
 			return shell(
-				ConnectPreview(h, inputs.orgName, inputs.connect, inputs.state),
+				ConnectPreview(
+					h,
+					inputs.orgName,
+					inputs.connect,
+					inputs.state,
+					inputs.migrating?.isOn === true,
+				),
 				ConnectStep(h, {
 					state: inputs.state,
 					connect: inputs.connect,
 					setupEmail: inputs.setupEmail,
 					keys: inputs.keys,
 					agentPrompt: inputs.agentPrompt,
+					migrating: inputs.migrating,
 					resumable: inputs.resumable,
 					setupLink: inputs.setupLink,
 					hasArrived: hasConnectArrived(inputs.connect, inputs.live, inputs.state.stack.platforms),

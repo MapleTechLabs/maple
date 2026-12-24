@@ -3,6 +3,7 @@ import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Option } from "effect"
 import type { NativePageEntry } from "../root/pages"
 import type { AppRoute } from "../route"
+import type { NavStatus } from "../root/shell/nav"
 import type { ShellClerk } from "../root/shell/state"
 import type { LabEntry } from "./define"
 import { type LabData, type ShellLabState, shellLabHref } from "./lab-state"
@@ -77,6 +78,8 @@ export const nativeShellLab = <const Item extends string>(
 		page: (item: Item, data: LabData) => NativeShellLabPage
 		/** The signed-in viewer the shell and page draw for (an analyst); the lab's default without. */
 		clerk?: ShellClerk | undefined
+		/** The sidebar's migration row for a state; none without. */
+		migrationStatus?: ((item: Item) => NavStatus | null) | undefined
 		/** `false` hides the Demo data / Worst case bar (a lab with one state and no fixture switch). */
 		stateBar?: boolean | undefined
 	}>,
@@ -96,6 +99,7 @@ export const nativeShellLab = <const Item extends string>(
 				route: typeof options.route === "function" ? options.route(item) : options.route,
 				orgId: options.orgId,
 				clerk: options.clerk ?? null,
+				migrationStatus: options.migrationStatus?.(item),
 				stateBar: options.stateBar === false ? undefined : (h) => StateBar(h, state),
 			})
 		})

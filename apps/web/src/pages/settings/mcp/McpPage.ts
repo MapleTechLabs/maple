@@ -13,7 +13,7 @@ import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { NavShell, type NavShellSection } from "../../../kit/NavShell"
 import type { PageRails } from "../../../outbox"
-import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ReadSettingsSession, type SettingsSession } from "../../../queries/settings-session"
 import { McpTab, mcpTabLayers } from "./McpTab"
 import { MCP_DESCRIPTION } from "./view"
 
@@ -32,13 +32,19 @@ export const ReadMcpClock = Command.make("mcp/ReadClock", {}, () =>
 /** The settings rail as a filter rail, named like the Foldkit page's. */
 const SETTINGS_RAIL: PageRails = { filters: { label: "Settings" }, right: false }
 
-/** The settings nav as links: this page does not read the org flags, so data rows it can't confirm stay hidden. */
+/** The settings nav as links. This page does not read the customer, so the data platform row stays hidden. */
 export const settingsNav = (
 	isClerk: boolean,
-	grants: ReadonlyArray<Policy.Permission>,
+	session: Pick<SettingsSession, "grants" | "hasDataSources" | "hasMigrations">,
 ): ReadonlyArray<NavShellSection<never>> =>
 	Arr.map(
-		visibleSections({ isClerk, grants, canAccessDataPlatform: false, hasDataSources: false }),
+		visibleSections({
+			isClerk,
+			grants: session.grants,
+			canAccessDataPlatform: false,
+			hasDataSources: session.hasDataSources,
+			hasMigrations: session.hasMigrations,
+		}),
 		(section) => ({
 			...section,
 			items: Arr.map(section.items, (row) =>
@@ -57,6 +63,11 @@ export const settingsNav = (
 		}),
 	)
 
+type NavSession = Parameters<typeof settingsNav>[1]
+
+const SELF_HOSTED: NavSession = { grants: Policy.allPermissions, hasDataSources: true, hasMigrations: true }
+const UNREAD: NavSession = { grants: [], hasDataSources: false, hasMigrations: false }
+
 /**
  * The page around a given tab component (a seeded one in tests and labs), its clock at `entryNowMs`
  * until it reads the real one.
@@ -69,8 +80,8 @@ export const makeMcpPage = (tab: typeof McpTab, entryNowMs = 0) =>
 		message: McpPageMessage,
 		queries: {
 			// Self-hosted mode has no session and holds every permission.
-			grants: {
-				query: ReadSessionGrants,
+			session: {
+				query: ReadSettingsSession,
 				args: ({ props }) =>
 					props.context.requiresSession ? { orgId: props.context.orgId } : undefined,
 			},
@@ -83,11 +94,11 @@ export const makeMcpPage = (tab: typeof McpTab, entryNowMs = 0) =>
 		},
 		subscriptions: () => [reportRails(SETTINGS_RAIL)],
 		view: (h, model) => {
-			const grants = !h.props.context.requiresSession
-				? Policy.allPermissions
-				: AsyncResult.isSuccess(h.queries.grants)
-					? (h.queries.grants.value ?? [])
-					: []
+			const session = !h.props.context.requiresSession
+				? SELF_HOSTED
+				: AsyncResult.isSuccess(h.queries.session)
+					? h.queries.session.value
+					: UNREAD
 			return DashboardPage(
 				h,
 				{
@@ -97,7 +108,7 @@ export const makeMcpPage = (tab: typeof McpTab, entryNowMs = 0) =>
 					filtersLabel: "Settings",
 					filters: NavShell(
 						h,
-						settingsNav(h.props.context.requiresSession, grants),
+						settingsNav(h.props.context.requiresSession, session),
 						"mcp",
 						absurd<never>,
 					),
@@ -108,7 +119,7 @@ export const makeMcpPage = (tab: typeof McpTab, entryNowMs = 0) =>
 						key: "mcp-page",
 						props: {
 							orgId: h.props.context.orgId,
-							grants,
+							grants: session.grants,
 							nowMs: model.nowMs,
 							timeZone: h.props.context.timeZone,
 						},
@@ -121,5 +132,5 @@ export const makeMcpPage = (tab: typeof McpTab, entryNowMs = 0) =>
 export const McpPageNoDeps = makeMcpPage(McpTab)
 
 export const McpPage = McpPageNoDeps.pipe(
-	Component.provide([ReadSessionGrants.layer, ...mcpTabLayers, ...appRequestsLayer]),
+	Component.provide([ReadSettingsSession.layer, ...mcpTabLayers, ...appRequestsLayer]),
 )

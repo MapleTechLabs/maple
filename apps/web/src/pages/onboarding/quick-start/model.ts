@@ -71,6 +71,8 @@ export const QuickStartProps = Schema.Struct({
 	redirectUrl: Schema.optional(Schema.String),
 	/** "Email me the setup" can work: self-hosted accounts have no address to send it to. */
 	canEmailSetup: Schema.Boolean,
+	/** The org is in the `migrations` rollout: the connect step offers to move over from other tools. */
+	hasMigrations: Schema.Boolean,
 	/** The active org's page context, for the drawer's connect flow; `null` keeps the drawer shut. */
 	connectContext: Schema.NullOr(NativePageContext),
 })
@@ -226,6 +228,9 @@ export const isConfirmingCard = (model: QuickStartModel, props: QuickStartProps)
 /** The running trial the card offer is for, or `null` when there is none to offer it on. */
 export const offeredTrialEnd = (model: QuickStartModel, props: QuickStartProps): number | null =>
 	props.canManageBilling && props.trialEndsAt !== model.endedTrialAt ? props.trialEndsAt : null
+
+export const isMigratingOf = (state: QuickStartState, props: QuickStartProps): boolean =>
+	props.hasMigrations && state.isMigrating === true
 
 export const storageKeyFor = (orgId: string): string =>
 	storageKeyOf(orgId === "" ? Option.none() : Option.some(orgId))

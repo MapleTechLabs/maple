@@ -31,6 +31,7 @@ import { AuditLogTab, auditLogTabLayers } from "../audit-log/AuditLogTab"
 import { AiTab, aiTabLayers } from "../ai/AiTab"
 import { RetentionTab, retentionTabLayers } from "../retention/RetentionTab"
 import { SetupHealthTab, setupHealthTabLayers } from "../setup-health/SetupHealthTab"
+import { MigrationsTab, migrationsTabLayers, StartMigrationButton } from "../migrations/MigrationsTab"
 import { AutomationTab, automationTabLayers } from "../automation/AutomationTab"
 import { DataSourcesTab, dataSourcesTabLayers, screenOf } from "../data-sources/DataSourcesTab"
 import { Screen as DataSourcesScreen } from "../data-sources/model"
@@ -270,6 +271,12 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						key: "data-platform",
 						props: { orgId, nowMs: model.nowMs, timeZone },
 					}),
+				migrations:
+					isBound("migrations") &&
+					Component.child(tabs.migrations, {
+						key: "migrations",
+						props: { orgId, timeZone },
+					}),
 				ingestion:
 					isBound("ingestion") &&
 					Component.child(tabs.ingestion, {
@@ -501,6 +508,8 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						return h.children.automation()
 					case "setup-health":
 						return h.children["setup-health"]()
+					case "migrations":
+						return h.children.migrations()
 					case "retention":
 						return h.children.retention()
 					case "ai":
@@ -544,7 +553,9 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 										AsyncResult.isSuccess(h.queries.org) && h.queries.org.value !== null
 										? AddDomainButton(h, SettingsPageMessage.ClickedAddDomain())
 										: null
-									: undefined
+									: active === "migrations"
+										? StartMigrationButton(h)
+										: undefined
 			return DashboardPage(
 				h,
 				{
@@ -584,6 +595,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	ai: AiTab,
 	retention: RetentionTab,
 	setupHealth: SetupHealthTab,
+	migrations: MigrationsTab,
 	automation: AutomationTab,
 	dataSources: DataSourcesTab,
 	ingestion: IngestionTab,
@@ -611,6 +623,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...dataPlatformTabLayers,
 		...retentionTabLayers,
 		...setupHealthTabLayers,
+		...migrationsTabLayers,
 		...automationTabLayers,
 		...dataSourcesTabLayers,
 		...ssoTabLayers,

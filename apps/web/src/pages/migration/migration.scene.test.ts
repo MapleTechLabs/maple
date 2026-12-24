@@ -1,0 +1,399 @@
+import type { V2Migration, V2MigrationUpdateParams } from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
+import { Array as Arr, Effect, type Scope } from "effect"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
+import { expect, it } from "vitest"
+import { Component } from "effect/ui"
+import { Navigate } from "../../app-requests"
+import {
+	ChangeMigration,
+	CopyMigrationPrompt,
+	RefreshMigration,
+	TurnOnMigrationAlerts,
+} from "../../queries/migration"
+import type { MigrationModel } from "./def"
+import {
+	MIGRATION_AT,
+	MIGRATION_DAYS,
+	MIGRATION_ID,
+	MIGRATION_ITEMS,
+	MIGRATION_NOW,
+} from "./fixture-migration"
+import { migrationFixtureProps, seededMigrationPage } from "./fixtures"
+import { type ChangeKind, FocusMigrationElement, MigrationMessage, WaitCopyStatus } from "./messages"
+import { promptSentence } from "./prompt"
+import { EVERY_ITEM } from "./view-parts"
+
+const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+
+const ORG = "org_story"
+
+const showing = (
+	migration: V2Migration | null,
+	seed: Partial<MigrationModel> = {},
+	grants?: ReadonlyArray<Policy.Permission>,
+) =>
+	Effect.map(
+		HtmlScene.make(seededMigrationPage(seed), migrationFixtureProps(ORG, {}, grants !== undefined)),
+		(s) => {
+			s.loaded("migration", migration)
+			if (grants !== undefined) s.loaded("grants", grants)
+			return s
+		},
+	)
+
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+
+it("asks for a prompt before there is a migration", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(null)
+				s.expect(HtmlLocator.role("heading", { name: "Migrate to Maple" })).toExist()
+				s.click(button("Copy prompt"))
+				s.expectExact(
+					CopyMigrationPrompt.make({
+						orgId: ORG,
+						source: "now",
+						sentence: promptSentence({ _tag: "Move" }),
+					}),
+				)
+				const { waiting_for_agent } = MIGRATION_AT
+				s.resolve(
+					CopyMigrationPrompt,
+					MigrationMessage.SettledPrompt({
+						source: "now",
+						clipboard: "refused",
+						started: { prompt: "Migration code: maple_mg_test", migration: waiting_for_agent },
+						failure: null,
+					}),
+				)
+				s.resolve(WaitCopyStatus, MigrationMessage.ElapsedCopyStatus())
+				// The browser refused the clipboard: the person copies the text by hand.
+				s.expect(Locator.text("Migration code: maple_mg_test")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("says of which tool the usage is, and why a history can't move", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const plan = MIGRATION_AT.merge_pull_request
+				const s = yield* showing({
+					...plan,
+					history: Arr.map(plan.history, (row) =>
+						row.signal === "traces" ? { ...row, unavailable: "It has no export." } : row,
+					),
+				})
+				s.expect(Locator.text("Datadog logs, ")).toExist()
+				s.expect(Locator.text("It has no export. Starts with live data")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("shows what is imported and stops only after the question", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.importing, { confirm: { _tag: "Stop" } })
+				s.expect(Locator.text("Importing your history, newest days first")).toExist()
+				s.expect(HtmlLocator.role("table", { name: "Services" })).toExist()
+				s.click(button("Stop the migration"))
+				s.expectExact(
+					ChangeMigration.make({
+						orgId: ORG,
+						id: MIGRATION_ID,
+						lookupId: null,
+						kind: "stop",
+						change: { end: "stop" },
+					}),
+				)
+				s.resolve(
+					ChangeMigration,
+					MigrationMessage.SettledChange({
+						kind: "stop",
+						migration: MIGRATION_AT.stopped,
+						failure: null,
+					}),
+				)
+				s.expect(button("Stop the migration")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("opens an item from the list and accepts its difference", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.turn_on_alerts)
+				s.click(button("Compare 4 alerts"))
+				s.loaded(
+					"items",
+					{
+						orgId: ORG,
+						id: MIGRATION_ID,
+						kind: "alert",
+						state: null,
+						checkState: "differs",
+						cursor: null,
+					},
+					{ data: Arr.take(MIGRATION_ITEMS, 1), nextCursor: null },
+				)
+				s.click(button("Error rate over 2% on checkout"))
+				s.expectExact(FocusMigrationElement.make({ id: "migration-back-to-list" }))
+				s.resolve(FocusMigrationElement, Component.noop)
+				s.expect(Locator.text("158.3% higher")).toExist()
+				s.expect(Locator.text("Maple also counts requests that timed out.")).toExist()
+				s.click(button("Accept the difference"))
+				s.expectExact(
+					ChangeMigration.make({
+						orgId: ORG,
+						id: MIGRATION_ID,
+						lookupId: null,
+						kind: "accept",
+						change: { accept_item: "alert-error-rate" },
+					}),
+				)
+				s.resolve(
+					ChangeMigration,
+					MigrationMessage.SettledChange({
+						kind: "accept",
+						migration: MIGRATION_AT.turn_on_alerts,
+						failure: null,
+					}),
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("lists every widget of a dashboard, the ones that differ first", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.turn_on_alerts, {
+					sheet: { _tag: "Items", filter: EVERY_ITEM, cursors: [], openItem: "dash-latency" },
+				})
+				s.loaded(
+					"items",
+					{ orgId: ORG, id: MIGRATION_ID, ...EVERY_ITEM, cursor: null },
+					{ data: MIGRATION_ITEMS, nextCursor: null },
+				)
+				const rows = HtmlLocator.role("table", { name: "All 8 widgets" })
+				s.expect(rows).toExist()
+				s.expect(Locator.text("3 of 8 widgets differ")).toExist()
+				s.expect(Locator.inside(rows, Locator.text("Match"))).toHaveCount(4)
+				s.expect(Locator.text("Not in Maple")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+const READY = Arr.map(MIGRATION_AT.turn_on_alerts.alerts_to_turn_on, ({ id }) => id)
+
+const alertsRequest = (itemIds: ReadonlyArray<string>) =>
+	TurnOnMigrationAlerts.make({ orgId: ORG, id: MIGRATION_ID, lookupId: null, itemIds })
+
+const ALERTS_SETTLED = MigrationMessage.SettledChange({
+	kind: "enable_alerts",
+	migration: MIGRATION_AT.offer_removal,
+	failure: null,
+})
+
+it("shows which alerts it turns on, then turns on the ones that are checked", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.turn_on_alerts)
+				s.click(button("Review the list"))
+				s.expect(Locator.text("80 alerts to turn on")).toExist()
+				s.click(HtmlLocator.role("checkbox", { name: "Queue depth over 50,000" }))
+				s.click(Locator.inside(HtmlLocator.role("dialog"), button("Turn on 79 alerts")))
+				s.expectExact(alertsRequest(Arr.filter(READY, (id) => id !== "alert-ready-2")))
+				s.resolve(TurnOnMigrationAlerts, ALERTS_SETTLED)
+				s.expect(Locator.text("80 alerts to turn on")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("leaves all alerts off when asked to", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.turn_on_alerts, { sheet: { _tag: "Alerts", off: [] } })
+				s.click(button("Leave them off"))
+				s.expectExact(alertsRequest([]))
+				s.resolve(TurnOnMigrationAlerts, ALERTS_SETTLED)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+const changeRequest = (kind: ChangeKind, change: V2MigrationUpdateParams) =>
+	ChangeMigration.make({ orgId: ORG, id: MIGRATION_ID, lookupId: null, kind, change })
+
+const settled = (kind: ChangeKind, migration: V2Migration) =>
+	MigrationMessage.SettledChange({ kind, migration, failure: null })
+
+it("leaves a tool out only after the question", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.needs_access)
+				s.click(button("Leave Datadog out"))
+				s.expect(Locator.text("Leave Datadog out?")).toExist()
+				s.click(Locator.inside(HtmlLocator.role("alertdialog"), button("Leave Datadog out")))
+				s.expectExact(changeRequest("skip_tool", { skip_tool: "datadog" }))
+				s.resolve(ChangeMigration, settled("skip_tool", MIGRATION_AT.reading_tools))
+				s.expect(Locator.text("Leave Datadog out?")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("takes a person's word for a merge, and locks the other changes until the API answers", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.merge_pull_request)
+				s.click(button("I merged it"))
+				s.expectExact(
+					changeRequest("merged", {
+						pull_request_merged: "https://github.com/acme/shop/pull/2184",
+					}),
+				)
+				s.expect(button("History of Logs: 30 days")).toBeDisabled()
+				s.resolve(ChangeMigration, settled("merged", MIGRATION_AT.waiting_for_data))
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("lets the history be changed where the import needs a card", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.add_card)
+				s.expect(button("History of Traces: 30 days")).toExist()
+				s.expect(Locator.text("You can change the history until the import starts.")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("leaves the start page's address once a migration is open", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(
+					seededMigrationPage({}),
+					migrationFixtureProps(ORG, { view: "start" }),
+				)
+				s.loaded("migration", MIGRATION_AT.finding_tools)
+				s.send(MigrationMessage.Ticked({ nowMs: MIGRATION_NOW }))
+				s.expectHas(Navigate.make({ url: "/migration", isReplace: true }))
+				s.resolve(Navigate, Component.noop)
+				s.resolve(RefreshMigration, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("does not say of an issue that it matches its original", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.finished)
+				s.expect(Locator.text("Created in Maple.")).toHaveCount(1)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("reports what moved from which tool, and what did not move", async () => {
+	const { finished } = MIGRATION_AT
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing({
+					...finished,
+					history: Arr.map(finished.history, (row) => {
+						if (row.signal === "traces") return { ...row, unavailable: "It has no export." }
+						return row.signal === "logs"
+							? { ...row, uploaded_days: 28, refused_records: 120 }
+							: row
+					}),
+					item_counts: [
+						{
+							tool: "datadog",
+							kind: "dashboard",
+							found: 6,
+							created: 1,
+							cannot_move: 0,
+							stays: 1,
+							skipped: 1,
+							matches: 1,
+							differs: 0,
+							accepted: 0,
+						},
+					],
+				})
+				s.expect(Locator.text("28 days of logs and 90 days of metrics from Datadog")).toExist()
+				s.expect(Locator.text("It has no export.", { exact: true })).toExist()
+				s.expect(Locator.text("1 matches its original.")).toExist()
+				s.expect(Locator.text("3 dashboards did not move")).toExist()
+				s.expect(Locator.text("1 dashboard left out")).toExist()
+				s.expect(Locator.text("1 item stays in Datadog")).toExist()
+				s.expect(Locator.text("2 days of Datadog logs were not sent")).toExist()
+				s.expect(Locator.text("120 records of Datadog logs could not be read")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("lists the days that differ before the ones that match", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.importing, {
+					sheet: { _tag: "Days", tool: "datadog", signal: "logs" },
+				})
+				s.loaded("days", MIGRATION_DAYS)
+				s.expect(Locator.text("23 of 30 days match")).toExist()
+				s.expect(Locator.text("5.8% lower")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("offers to pause what is on its way, also for a service that went live after the import was done", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const late = yield* showing({ ...MIGRATION_AT.importing, import_state: "done" })
+				late.expect(button("Pause import")).toExist()
+				const waiting = yield* showing(MIGRATION_AT.waiting_for_last_day)
+				waiting.expect(button("Pause import")).toExist()
+				const over = yield* showing({ ...MIGRATION_AT.uploading, import_state: "done" })
+				over.expect(button("Pause import")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("locks what a viewer may not change", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.import_paused, {}, Policy.grantsOf(["org:analyst"]))
+				s.expect(button("Continue import")).toBeDisabled()
+			}),
+		),
+	).resolves.toBeUndefined()
+})

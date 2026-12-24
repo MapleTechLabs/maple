@@ -42,6 +42,7 @@ export const visibilityOf = (reads: SettingsReads): Visibility => {
 		grants,
 		canAccessDataPlatform: canManageWarehouse && hasByoc,
 		hasDataSources: AsyncResult.isSuccess(reads.session) && reads.session.value.hasDataSources,
+		hasMigrations: AsyncResult.isSuccess(reads.session) && reads.session.value.hasMigrations,
 		isDataPlatformLocked:
 			reads.requiresSession && canManageWarehouse && AsyncResult.isSuccess(reads.customer) && !hasByoc,
 	}

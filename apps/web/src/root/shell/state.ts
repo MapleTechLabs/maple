@@ -24,7 +24,7 @@ import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
 import { LastApiTrace } from "../../platform/last-api-trace"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { APP } from "@/app"
-import { type NavAudience, type NavGroup, NavSurface } from "./nav"
+import { type NavAudience, type NavGroup, NavStatus, NavSurface } from "./nav"
 import { OnCallSnapshot } from "./oncall"
 import { Platform } from "./shortcuts"
 import { Menu } from "../../shell/menu"
@@ -90,6 +90,8 @@ export const ShellState = Schema.Struct({
 	dashboards: DashboardsData.schema,
 	/** Read only while an alerts page is open; `null` until then. */
 	alertsInboxCount: Schema.NullOr(Schema.Number),
+	/** The Migration row's badge, `null` while there is no row. */
+	migrationStatus: Schema.NullOr(NavStatus),
 	onCall: OnCallData.schema,
 	collapsedNavGroups: Schema.Array(Schema.String),
 	/** The pill's clock: when an on-call event last happened, so ended shifts read as unknown. */
@@ -134,6 +136,7 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	rememberedBilling: flags.rememberedBilling ?? {},
 	dashboards: DashboardsData.Idle(),
 	alertsInboxCount: null,
+	migrationStatus: null,
 	onCall: OnCallData.Idle(),
 	collapsedNavGroups: flags.collapsedNavGroups ?? [],
 	onCallNowMs: 0,
@@ -272,9 +275,13 @@ export const hasSmartAlerts = (
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
  * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
- * shows all three. Maple AI Alerts follows `canReadSmartAlerts`.
+ * shows all three. Maple AI Alerts follows `canReadSmartAlerts`. Migration shows while `migrationStatus`
+ * has something to report.
  */
-export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
+export const shellNavGroups = (
+	clerk: ShellClerk | null = null,
+	migrationStatus: NavStatus | null = null,
+): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
@@ -289,6 +296,7 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 			alertFlows: hasAlertFlows,
 			smartAlerts: canReadSmartAlerts(clerk),
 			deployments: canReadDeployments(clerk),
+			migration: migrationStatus,
 		},
 		shellAudience(clerk),
 	)

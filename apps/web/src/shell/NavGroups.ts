@@ -1,4 +1,5 @@
 import type { Html } from "effect/ui/html"
+import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import {
 	SidebarGroup,
@@ -186,6 +187,8 @@ const NavRow = <M>(
 				preview !== undefined && Preview(h, preview),
 			),
 		item.badge !== undefined && NavBadge(h, item.badge),
+		item.status !== undefined &&
+			SidebarMenuBadge(h).children(Badge(h, { variant: item.status.tone }).children(item.status.label)),
 		subItems !== undefined &&
 			isActive &&
 			(subItems.length > 0 || !isGroupFolded) &&

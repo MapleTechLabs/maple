@@ -46,12 +46,20 @@ export interface NavSubItem {
 	readonly startsGroup?: boolean
 }
 
+/** What a row reports beside its title: whose turn a migration is. */
+export const NavStatus = Schema.Struct({
+	label: Schema.String,
+	tone: Schema.Literals(["live", "done", "warn", "muted", "ok"]),
+})
+export type NavStatus = typeof NavStatus.Type
+
 export interface NavItem {
 	readonly title: string
 	readonly href: string
 	readonly icon: IconName
 	readonly subItems?: ReadonlyArray<NavSubItem>
 	readonly badge?: NavBadge
+	readonly status?: NavStatus
 	/** Routes with no row of their own that this row stands in for (`/anomalies` under Alerts). */
 	readonly alsoActive?: ReadonlyArray<string>
 	/** Sets the row apart from the ones above it with a small gap, no heading. */
@@ -280,7 +288,16 @@ export type NavFlags = Readonly<{
 	smartAlerts?: boolean | undefined
 	/** The org is in the `deployments` rollout and the reader holds `deployments:read`. */
 	deployments?: boolean | undefined
+	/** An open or just finished migration: its row under Overview says whose turn it is. */
+	migration?: NavStatus | null | undefined
 }>
+
+const migrationItem = (status: NavStatus): NavItem => ({
+	title: "Migration",
+	href: "/migration",
+	icon: "DownloadIcon",
+	status,
+})
 
 const analystNavGroups = (): ReadonlyArray<NavGroup> => [
 	{ id: "overview", items: [{ title: "Overview", href: "/", icon: "HouseIcon" }] },
@@ -375,7 +392,16 @@ const reviewItemFor = (flags: NavFlags): NavItem => ({
 })
 
 const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
-	{ id: "overview", items: [{ title: "Overview", href: "/", icon: "HouseIcon" }] },
+	{
+		id: "overview",
+		items: [
+			{ title: "Overview", href: "/", icon: "HouseIcon" },
+			...Option.match(Option.fromNullishOr(flags.migration), {
+				onNone: () => [],
+				onSome: (status) => [migrationItem(status)],
+			}),
+		],
+	},
 	{
 		id: "monitor",
 		label: "Monitor",

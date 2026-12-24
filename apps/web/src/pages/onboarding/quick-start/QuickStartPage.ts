@@ -15,15 +15,20 @@ import type { AsyncResult } from "effect/reactivity"
 import { ReadSetupKeys, type SetupKeys } from "../../../queries/overview"
 import { valueOf } from "../../settings/billing/model"
 import { AgentHandoff } from "./AgentHandoff"
+import { MigrationHandoff } from "./MigrationHandoff"
+import { GetMigration } from "../../../queries/migration"
+import { latestValueOf } from "../../../queries/result"
 import type { ConnectKeys } from "./ConnectStep"
 import { TeamPreview, TeamStep } from "./TeamStep"
 import { type StackPlatform, toggled } from "../model/onboarding-stack"
 import {
 	completeStep,
+	continueMigrating,
 	deferConnect,
 	isQuickStartFinished,
 	type QuickStartState,
 	reopenedForPlan,
+	withMigrating,
 	withStack,
 } from "../model/quick-start-state"
 import { AppRoute } from "../../../route/app-route"
@@ -71,6 +76,7 @@ import {
 	type ConnectDrawer,
 	flowSearchOf,
 	isConfirmingCard,
+	isMigratingOf,
 	offeredTrialEnd,
 	isPushPlatform,
 	isResumable,
@@ -100,6 +106,16 @@ const QuickStartDef = Html.component({
 			query: ReadSetupKeys,
 			args: ({ props, model }) =>
 				isConnecting(stepOf(model, props)) ? { orgId: props.orgId } : undefined,
+		},
+		// Whether a copied prompt already started one; the copy itself updates it.
+		migration: {
+			query: GetMigration,
+			args: ({ props, model }) =>
+				model.state !== null &&
+				isMigratingOf(model.state, props) &&
+				stepOf(model, props) === "connect"
+					? { orgId: props.orgId, id: null }
+					: undefined,
 		},
 	},
 	// The flow lives until it is left or replaced, open sheet or not: a dismissed one still takes
@@ -306,7 +322,11 @@ export const QuickStartPage = QuickStartDef.make({
 			if ($.model.state === null) return $.model
 			const hasPlan = $.props.hasPlan ?? false
 			// Done without a plan (a save from before the plan came first): back to the plan step, not on.
-			const completed = completeStep($.model.state, step, hasPlan)
+			const isMigrating = isMigratingOf($.model.state, $.props)
+			const completed =
+				isMigrating && step === "connect"
+					? continueMigrating($.model.state)
+					: completeStep($.model.state, step, hasPlan)
 			const state = !hasPlan && isQuickStartFinished(completed) ? reopenedForPlan(completed) : completed
 			const isLast = hasPlan && isQuickStartFinished(state)
 			return $.evolve({
@@ -315,9 +335,17 @@ export const QuickStartPage = QuickStartDef.make({
 			}).run(
 				TrackStepCompleted.make({ step }),
 				SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state }),
-				...(isLast ? [finishOf($.props.redirectUrl)] : []),
+				...(isLast
+					? [
+							finishOf(
+								$.props.redirectUrl ??
+									(isMigrating ? hrefOf(AppRoute.Migration({ search: {} })) : undefined),
+							),
+						]
+					: []),
 			)
 		},
+		ToggledMigrating: ($) => saved($, (state) => withMigrating(state, state.isMigrating !== true)),
 		// Only while nothing has arrived: with data, Continue is the way on.
 		ClickedDeferConnect: ($) => {
 			if (
@@ -624,7 +652,11 @@ export const QuickStartPage = QuickStartDef.make({
 		const step = screenStepOf(state, props.needsRegion, hasPlan)
 		const isStarting = isTrialStarting(model, props)
 		const keys = keysOf(h.queries.keys)
-		const setupEmail = props.canEmailSetup && keys._tag !== "Denied" ? model.setupEmail : null
+		const isMigrating = isMigratingOf(state, props)
+		const migration = latestValueOf(h.queries.migration)
+		// The email carries the prompt for a new setup.
+		const setupEmail =
+			props.canEmailSetup && keys._tag !== "Denied" && !isMigrating ? model.setupEmail : null
 		return QuickStartScreen(h, {
 			state,
 			step,
@@ -641,26 +673,48 @@ export const QuickStartPage = QuickStartDef.make({
 			trialEndsAt: offeredTrialEnd(model, props),
 			isAddingCard: model.isAddingCard || isConfirmingCard(model, props),
 			invited: model.team.invited.length,
+			migrating: !props.hasMigrations
+				? null
+				: {
+						isOn: isMigrating,
+						isStarted:
+							migration !== null &&
+							migration.finished_at === null &&
+							migration.stopped_at === null,
+					},
 			resumable: resumableOf(model.drawer),
 			setupLink: setupLinkOf(),
 			account: h.slots.account,
-			agentPrompt: AgentHandoff(h, {
-				key: "agent-handoff",
-				props: {
-					surface: "connect_step",
-					publicKey: keys._tag === "Ready" ? keys.publicKey : "",
-					showsProgress: true,
-					isCompact: false,
-				},
-			}),
+			agentPrompt: h.div.children(
+				isMigrating
+					? MigrationHandoff(h, {
+							key: "migration-handoff",
+							props: {
+								orgId: props.orgId,
+								requiresSession: props.connectContext?.requiresSession === true,
+							},
+						})
+					: null,
+				isMigrating
+					? null
+					: AgentHandoff(h, {
+							key: "agent-handoff",
+							props: {
+								surface: "connect_step",
+								publicKey: keys._tag === "Ready" ? keys.publicKey : "",
+								showsProgress: true,
+								isCompact: false,
+							},
+						}),
+			),
 			teamStep: TeamStep(
 				h,
 				model.team,
-				props.orgName,
-				state.connectDeferred === true ? "connect" : "live",
+				state.connectDeferred === true || isMigrating ? "connect" : "live",
 				// Someone who put the connect step off lands here: the setup can follow them by email.
 				state.connectDeferred === true ? setupEmail : null,
 				setupLinkOf(),
+				isMigrating ? "Go to the migration" : `Go to ${props.orgName}`,
 			),
 			teamPreview: TeamPreview(h),
 			drawer: ConnectDrawerFrame(h, {

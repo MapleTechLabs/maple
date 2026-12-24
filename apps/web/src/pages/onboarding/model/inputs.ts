@@ -16,4 +16,6 @@ export interface Inputs {
 	readonly customer: CustomerSlot
 	/** A pending session's task: `/sign-in` shows Clerk's card for it. */
 	readonly maybePendingTask: Option.Option<PendingSessionTask>
+	/** The org is in the `migrations` rollout. */
+	readonly hasMigrations: boolean
 }

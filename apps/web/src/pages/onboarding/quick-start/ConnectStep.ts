@@ -31,6 +31,8 @@ import {
 } from "../model/onboarding-stack"
 import type { QuickStartState } from "../model/quick-start-state"
 import { AGENT_COPY, ConnectInstructions, FrameworkPicker } from "../../../kit/GuidedSetup"
+import { SwitchRow } from "../../../kit/SwitchRow"
+import { ToolMark } from "../../migration/ToolMark"
 import { QuickStartMessage } from "./messages"
 import type { ConnectData, ConnectKeys as ConnectKeysSchema, SetupEmail } from "./model"
 import { NoteRow, SetupEmailButton, SetupEmailText, SetupLinkButton } from "./SetupEmail"
@@ -50,6 +52,9 @@ export type ConnectKeys = typeof ConnectKeysSchema.Type
 export const keysOf = (keys: ConnectKeys): GuidedSetup.SetupKeys =>
 	keys._tag === "Ready" ? keys : GuidedSetup.NO_KEYS
 
+/** The move from other tools: whether it is asked for, and whether a copied prompt started it. */
+export type Migrating = Readonly<{ isOn: boolean; isStarted: boolean }>
+
 export type ConnectInputs<R> = Readonly<{
 	state: QuickStartState
 	connect: ConnectData
@@ -58,6 +63,8 @@ export type ConnectInputs<R> = Readonly<{
 	keys: ConnectKeys
 	/** The coding-agent prompt and its run (its own component). */
 	agentPrompt: View.Content<QuickStartMessage, R>
+	/** `null` outside the `migrations` rollout: then nothing here mentions it. */
+	migrating: Migrating | null
 	/** Push sources made after their sheet was dismissed: their one-time token is still there. */
 	resumable: ReadonlyArray<StackPlatform>
 	/** This page's address, for the phone note's Copy link. */
@@ -279,24 +286,69 @@ const KeysNote = (h: H, keys: ConnectKeys) =>
 					)
 				: null
 
+const MIGRATE_TOOLS = [
+	["sentry", "Sentry"],
+	["datadog", "Datadog"],
+	["posthog", "PostHog"],
+	["signoz", "SigNoz"],
+] as const
+
+/** Moving over is part of the same prompt, so it is a switch on it and not a second way in. */
+const MigrateSwitch = (h: H, isOn: boolean) =>
+	SwitchRow(h, {
+		id: "quick-start-migrate",
+		label: "Move over from my current tools too",
+		description:
+			"Dashboards, alerts, issues and history, from any tool. You see the plan before anything is imported.",
+		isChecked: isOn,
+		onToggle: QuickStartMessage.ToggledMigrating(),
+		framed: true,
+		className: isOn ? "bg-muted" : undefined,
+	}).children(
+		HStack(h, { gap: "4", wrap: true }).children(
+			Arr.map(MIGRATE_TOOLS, ([tool, name]) =>
+				HStack(h, { gap: "1.5", align: "center", as: "span", className: "text-xs" }).children(
+					ToolMark(h, tool),
+					name,
+				),
+			),
+		),
+	)
+
+const continueActions = (h: H, hint: string) => [
+	StepFooterHint(h).attr("role", "status").children(hint),
+	Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
+		"click",
+		QuickStartMessage.ClickedContinue({ step: "connect" }),
+	),
+]
+
 export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
-	const { state, connect } = inputs
+	const { state, connect, migrating } = inputs
+	const isMigrating = migrating?.isOn === true
 	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
 		VStack(h, { gap: "2.5" }).children(
 			Heading(h, { level: 1, variant: "display" }).children("Connect your stack"),
 			StepLede(h).children(
-				"Hand one prompt to your coding agent, or connect a provider. Either way the first data lands here in minutes.",
+				isMigrating
+					? "Hand one prompt to your coding agent. It sets up Maple and moves over what you have today."
+					: "Hand one prompt to your coding agent, or connect a provider. Either way the first data lands here in minutes.",
 			),
 		),
 		ComputerNote(h, inputs.setupLink, inputs.setupEmail),
 		VStack(h, { gap: "3", as: "section" }).children(
 			Eyebrow(h, { variant: "label", as: "h2" }, ["Your app"]),
 			Panel(h, { className: "gap-3 p-4" }).children(
-				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(AGENT_COPY),
+				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+					isMigrating
+						? "Paste this into Claude Code, Codex or Cursor, in the repo you want to move. Your agent opens a pull request, you merge it."
+						: AGENT_COPY,
+				),
+				migrating !== null && MigrateSwitch(h, migrating.isOn),
 				inputs.agentPrompt,
 			),
-			KeysNote(h, inputs.keys),
-			ByHandSection(h, inputs),
+			!isMigrating && KeysNote(h, inputs.keys),
+			!isMigrating && ByHandSection(h, inputs),
 		),
 		VStack(h, { gap: "3", as: "section" }).children(
 			Eyebrow(h, { variant: "label", as: "h2" }, ["Providers"]),
@@ -306,39 +358,36 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 				),
 			),
 		),
-		h.div.children(TestTraceRow(h, connect, inputs.keys)),
+		!isMigrating && h.div.children(TestTraceRow(h, connect, inputs.keys)),
 		StepFooter(
 			h,
 			// Continue opens once something arrives; until then the way on is an explicit "later".
 			inputs.hasArrived
-				? [
-						// A connected provider opens the step too, and it is not data yet.
-						StepFooterHint(h)
-							.attr("role", "status")
-							.children(inputs.hasData ? "Data is arriving." : "Your provider is connected."),
-						Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
-							"click",
-							QuickStartMessage.ClickedContinue({ step: "connect" }),
-						),
-					]
-				: [
-						StepFooterHint(h)
-							.attrs({ role: "status", id: LISTENING_HINT_ID })
-							.children("Listening for your first data."),
-						...(inputs.isPending
-							? []
-							: [
-									Button(h, { variant: "ghost", size: "lg" }, ["I'll do this later"]).on(
-										"click",
-										QuickStartMessage.ClickedDeferConnect(),
-									),
-								]),
-						// A phone has no room for both, and the closed one is not a way on.
-						Button(h, { size: "lg", isDisabled: true, className: "max-sm:hidden" }, [
-							"Continue",
-							Icon(h, "ArrowRightIcon", { size: 16 }),
-						]).attr("aria-describedby", LISTENING_HINT_ID),
-					],
+				? // A connected provider opens the step too, and it is not data yet.
+					continueActions(h, inputs.hasData ? "Data is arriving." : "Your provider is connected.")
+				: isMigrating && migrating.isStarted
+					? continueActions(h, "Your migration is started.")
+					: [
+							StepFooterHint(h)
+								.attrs({ role: "status", id: LISTENING_HINT_ID })
+								.children(
+									isMigrating
+										? "Copy the prompt to start."
+										: "Listening for your first data.",
+								),
+							...(inputs.isPending
+								? []
+								: [
+										Button(h, { variant: "ghost", size: "lg" }, [
+											"I'll do this later",
+										]).on("click", QuickStartMessage.ClickedDeferConnect()),
+									]),
+							// A phone has no room for both, and the closed one is not a way on.
+							Button(h, { size: "lg", isDisabled: true, className: "max-sm:hidden" }, [
+								"Continue",
+								Icon(h, "ArrowRightIcon", { size: 16 }),
+							]).attr("aria-describedby", LISTENING_HINT_ID),
+						],
 			"stack",
 		),
 	)
@@ -357,7 +406,13 @@ const StatusText = (h: H, isGood: boolean, text: string) =>
 	h.span.class(statusTextClass(isGood)).children(text)
 
 /** What has reached Maple so far, re-read every few seconds while the step shows. */
-export const ConnectPreview = (h: H, orgName: string, connect: ConnectData, state: QuickStartState) => {
+export const ConnectPreview = (
+	h: H,
+	orgName: string,
+	connect: ConnectData,
+	state: QuickStartState,
+	isMigrating: boolean,
+) => {
 	const rows = Arr.map(SIGNALS, (entry) => ({
 		...entry,
 		presence: presenceOf(connect.presence, entry.signal),
@@ -395,6 +450,11 @@ export const ConnectPreview = (h: H, orgName: string, connect: ConnectData, stat
 						),
 					),
 				),
+				isMigrating &&
+					HStack(h, { gap: "3", as: "li", className: "px-4 py-3" }).children(
+						h.span.class("flex-1 text-sm").children("Your history"),
+						StatusText(h, false, "After you merge the pull request"),
+					),
 				...Arr.map(state.stack.platforms, (platform) =>
 					HStack(h, { gap: "3", as: "li", className: "px-4 py-3" }).children(
 						HStack(h, { align: "stretch", as: "span" })

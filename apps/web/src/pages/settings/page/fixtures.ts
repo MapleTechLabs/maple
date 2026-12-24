@@ -164,7 +164,7 @@ import {
 } from "../data-sources/DataSourcesTab"
 import type { DataSourcesTabModel } from "../data-sources/model"
 import { ListDataSources, ReadDataSourceCatalog } from "../../../queries/settings-data-sources"
-import type { V2DataSource, V2DataSourceCatalog } from "@maple/domain/http/v2"
+import type { V2DataSource, V2DataSourceCatalog, V2MigrationSummary } from "@maple/domain/http/v2"
 import {
 	ListRecentEscalations,
 	ReadErrorNotificationPolicy,
@@ -178,6 +178,8 @@ import {
 	type SetupHealthTabModel,
 	seededSetupHealthTab,
 } from "../setup-health/SetupHealthTab"
+import { MigrationsTab } from "../migrations/MigrationsTab"
+import { ListMigrations } from "../../../queries/migration"
 import { ReadAiTriageSettings, ReadOpenRouterKey } from "../../../queries/settings-ai"
 import type { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"
 import {
@@ -301,6 +303,8 @@ export type SettingsAnswers = Readonly<{
 	/** The Data sources tab's reads; each never answers unless given. */
 	dataSources?: Answer<ReadonlyArray<V2DataSource>> | undefined
 	dataSourceCatalog?: Answer<V2DataSourceCatalog> | undefined
+	/** The Migrations tab's list; never answers unless given. */
+	migrations?: Answer<ReadonlyArray<V2MigrationSummary>> | undefined
 	/** The Ingestion tab's reads; each never answers unless given (the quick start reads its default). */
 	ingestOverview?: Answer<ReadonlyArray<OverviewRow>> | undefined
 	ingestKeys?: Answer<V2IngestKeys> | undefined
@@ -359,6 +363,7 @@ export const sessionOf = (grants: ReadonlyArray<Policy.Permission>): SettingsSes
 	userId: "user_viewer",
 	hasAiAutoTriage: true,
 	hasDataSources: true,
+	hasMigrations: true,
 })
 
 const answer = <A>(value: Answer<A> | undefined, fallback: A) =>
@@ -484,6 +489,7 @@ const fixtureData = (answers: SettingsAnswers) =>
 		UpdateCatalogEntry.toLayer(() => Effect.never),
 		DeleteDataSource.toLayer(() => Effect.never),
 		RefreshDataSources.toLayer(() => Effect.void),
+		ListMigrations.toLayer(() => answers.migrations ?? Effect.never),
 		ReadIngestOverview.toLayer(() => answers.ingestOverview ?? Effect.never),
 		ReadIngestKeys.toLayer(() => answers.ingestKeys ?? Effect.never),
 		ListRecommendations.toLayer(() => answers.recommendations ?? Effect.never),
@@ -576,6 +582,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			ai: seededAiTab(seeds.ai ?? {}),
 			retention: seededRetentionTab(seeds.retention ?? {}),
 			setupHealth: seededSetupHealthTab(seeds.setupHealth ?? {}),
+			migrations: MigrationsTab,
 			automation: seededAutomationTab(
 				seeds.automation ?? {},
 				seeds.groupingRules ?? {},

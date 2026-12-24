@@ -116,7 +116,7 @@ export const sidebarRegions = (
 		),
 		nav: [
 			...NavGroups(h, {
-				groups: shellNavGroups(clerk),
+				groups: shellNavGroups(clerk, shell.migrationStatus),
 				currentPath,
 				isSidebarOpen: shell.isSidebarOpen,
 				isMobile: shell.isMobile,
@@ -306,7 +306,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 								AsyncData.isIdle(shell.namespaces) || AsyncData.isLoading(shell.namespaces),
 							query: shell.namespaceQuery,
 						},
-						groups: shellNavGroups(clerk),
+						groups: shellNavGroups(clerk, shell.migrationStatus),
 						surfaces: surfacesOf(shell),
 						currentPath,
 						onHighlight: (itemId) => toShell(ShellMessage.HoveredMenuItem({ itemId })),
@@ -332,7 +332,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 					dashboards: Option.getOrElse(AsyncData.getData(shell.dashboards), () => []),
 					favorites: shell.dashboardFavorites,
 					theme: shell.theme,
-					visibleFlagged: Arr.flatMap(shellNavGroups(clerk), (group) =>
+					visibleFlagged: Arr.flatMap(shellNavGroups(clerk, shell.migrationStatus), (group) =>
 						Arr.flatMap(group.items, (item) =>
 							Arr.filter(
 								[

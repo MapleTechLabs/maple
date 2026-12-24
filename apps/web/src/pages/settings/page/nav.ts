@@ -23,6 +23,7 @@ export const settingsTabLabels = {
 	"data-sources": "Data sources",
 	retention: "Retention",
 	"setup-health": "Setup health",
+	migrations: "Migrations",
 	automation: "Automation",
 } as const satisfies { readonly [Tab in SettingsTab]: string }
 
@@ -68,6 +69,7 @@ const navSections: ReadonlyArray<NavShellSection<SettingsTab>> = [
 		title: "Data",
 		items: [
 			tab("ingestion", "ServerIcon"),
+			tab("migrations", "DownloadIcon"),
 			tab("data-platform", "DatabaseIcon"),
 			tab("data-sources", "PlugIcon"),
 			tab("retention", "ClockIcon"),
@@ -84,6 +86,8 @@ export type Visibility = Readonly<{
 	canAccessDataPlatform: boolean
 	/** The org's `dataSources` rollout flag. */
 	hasDataSources: boolean
+	/** The org's `migrations` rollout flag. */
+	hasMigrations: boolean
 	/** An admin without the add-on: the row shows and opens a locked page naming the add-on. */
 	isDataPlatformLocked?: boolean
 }>
@@ -100,6 +104,7 @@ const isVisible = (id: string, visibility: Visibility): boolean => {
 	if (id === "data-platform")
 		return visibility.canAccessDataPlatform || visibility.isDataPlatformLocked === true
 	if (id === "data-sources") return visibility.hasDataSources
+	if (id === "migrations") return visibility.hasMigrations
 	if (id === "audit-log") return Policy.can(visibility.grants, "audit_log:read")
 	// The model provider and auto-triage each have their own permission; either opens the tab.
 	if (id === "ai")

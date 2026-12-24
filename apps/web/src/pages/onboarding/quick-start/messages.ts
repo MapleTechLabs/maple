@@ -88,6 +88,8 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	ClickedBack: { to: StepIdSchema },
 	/** "I'll do this later" on the connect step, with nothing arriving yet. */
 	ClickedDeferConnect: {},
+	/** The connect step's switch: move over from the current tools too. */
+	ToggledMigrating: {},
 	PickedRegion: { region: MapleRegion },
 	ClickedRegionContinue: {},
 	SucceededChooseRegion: { region: MapleRegion },

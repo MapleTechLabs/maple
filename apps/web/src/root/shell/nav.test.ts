@@ -183,3 +183,14 @@ describe("canReadSmartAlerts", () => {
 		expect(hasSmartAlerts(null, null, false)).toBe(true)
 	})
 })
+
+test("the migration row stands under Overview only while there is something to follow", () => {
+	const first = (flags: NavFlags) =>
+		Arr.map(navGroups(flags)[0]?.items ?? [], (item) => ({ title: item.title, status: item.status }))
+	expect(first(OFF)).toEqual([{ title: "Overview", status: undefined }])
+	const status = { label: "Your turn", tone: "live" } as const
+	expect(first({ ...OFF, migration: status })).toEqual([
+		{ title: "Overview", status: undefined },
+		{ title: "Migration", status },
+	])
+})

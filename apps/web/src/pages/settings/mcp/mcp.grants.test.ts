@@ -3,6 +3,7 @@ import { Locator, Scene } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
+import { sessionOf } from "../page/fixtures"
 import { MCP_NOW, mcpConnections, mcpTools } from "./fixture-wire"
 import { mcpFixtureProps } from "./fixtures"
 import { McpPageMessage, McpPageNoDeps, ReadMcpClock } from "./McpPage"
@@ -37,7 +38,7 @@ describe("/mcp page grants", () => {
 				scene(
 					Effect.gen(function* () {
 						const s = yield* HtmlScene.make(McpPageNoDeps, props)
-						s.given({ nowMs: MCP_NOW }, { grants })
+						s.given({ nowMs: MCP_NOW }, { session: sessionOf(grants) })
 						s.expect(link("MCP")).toExist()
 						s.expect(link("General")).toExist()
 						yield* Effect.forEach(gatedRows(grants), ([name, isShown]) =>
@@ -67,8 +68,10 @@ describe("/mcp page grants", () => {
 					const s = yield* HtmlScene.make(McpPageNoDeps, props)
 					s.expect(link("Audit log")).toBeAbsent()
 					s.expect(link("Verified domains")).toBeAbsent()
+					s.expect(link("Migrations")).toBeAbsent()
 					s.resolve(ReadMcpClock, McpPageMessage.ReadClock({ nowMs: MCP_NOW }))
-					s.loaded("grants", ADMIN)
+					s.loaded("session", sessionOf(ADMIN))
+					s.expect(link("Migrations")).toExist()
 					s.expect(link("Audit log")).toExist()
 				}),
 			),

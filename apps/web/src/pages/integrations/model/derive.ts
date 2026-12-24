@@ -91,11 +91,17 @@ export const overviewOf = (statuses: Statuses, nowMs: number, id: IntegrationId)
 
 /** `useVisibleSettingsSections()` on `/integrations`: the session's admin flag and the BYOC add-on. */
 export const settingsNavVisibility = (
-	model: Pick<Model, "grants" | "customer" | "hasDataSources">,
+	model: Pick<Model, "grants" | "customer" | "hasDataSources"> & Pick<Visibility, "hasMigrations">,
 	isClerk: boolean,
 ): Visibility => {
 	if (!isClerk)
-		return { isClerk, grants: Policy.allPermissions, canAccessDataPlatform: true, hasDataSources: true }
+		return {
+			isClerk,
+			grants: Policy.allPermissions,
+			canAccessDataPlatform: true,
+			hasDataSources: true,
+			hasMigrations: true,
+		}
 	const hasByoc = AsyncData.getOrElse(
 		AsyncData.map(model.customer.data, hasBringYourOwnCloudAddOn),
 		() => false,
@@ -105,5 +111,6 @@ export const settingsNavVisibility = (
 		grants: model.grants,
 		canAccessDataPlatform: Policy.can(model.grants, "warehouse:manage") && hasByoc,
 		hasDataSources: model.hasDataSources,
+		hasMigrations: model.hasMigrations,
 	}
 }

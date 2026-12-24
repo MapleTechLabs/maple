@@ -144,6 +144,7 @@ describe("chat return on the page", () => {
 			s.loaded("clock", INTEGRATIONS_NOW)
 			s.loaded("grants", Policy.allPermissions)
 			s.loaded("dataSourcesFlag", true)
+			s.loaded("migrationsFlag", true)
 			Arr.forEach(["customer", ...Rec.keys(STATUS_QUERY)] as const, (name) => s.keepPending(name))
 			s.resolve(CompleteOAuthReturn, null)
 			return s

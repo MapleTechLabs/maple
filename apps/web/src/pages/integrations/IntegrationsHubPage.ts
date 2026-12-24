@@ -36,6 +36,7 @@ import {
 	PlanetscaleStatus,
 	RailwayStatus,
 	ReadDataSourcesFlag,
+	ReadMigrationsFlag,
 	ReadIntegrationsClock,
 	ScrapeTargets,
 	SearchConsoleStatus,
@@ -92,6 +93,10 @@ export const IntegrationsHubDef = Html.component({
 		},
 		dataSourcesFlag: {
 			query: ReadDataSourcesFlag,
+			args: ({ props }) => (props.context.requiresSession ? org({ props }) : undefined),
+		},
+		migrationsFlag: {
+			query: ReadMigrationsFlag,
 			args: ({ props }) => (props.context.requiresSession ? org({ props }) : undefined),
 		},
 		customer: { query: IntegrationsCustomer, args: org },
@@ -281,6 +286,7 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 			{
 				grants: state.grants,
 				hasDataSources: state.hasDataSources,
+				hasMigrations: AsyncResult.isSuccess(queries.migrationsFlag) && queries.migrationsFlag.value,
 				customer: keyedOf(queries.customer),
 			},
 			props.context.requiresSession,
