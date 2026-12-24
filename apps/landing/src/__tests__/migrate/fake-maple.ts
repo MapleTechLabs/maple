@@ -148,6 +148,7 @@ export const makeFakeMaple = (options: {
 	const live = new Map<string, number>()
 	const imported = new Set<string>()
 	let isCodeUsed = false
+	let id = "7f0c1a52-3c55-4a3f-9c0e-2f6f0f1f2a10"
 
 	const historyOf = (tool: FakeTool, signal: MigrationToolSignal): V2Migration["history"] => {
 		if (!Schema.is(MigrationHistorySignal)(signal.signal)) return []
@@ -186,7 +187,7 @@ export const makeFakeMaple = (options: {
 
 	const migration = (): V2Migration => ({
 		object: "migration",
-		id: MigrationId.make("7f0c1a52-3c55-4a3f-9c0e-2f6f0f1f2a10"),
+		id: MigrationId.make(id),
 		created_at: "2026-12-01T00:00:00.000Z",
 		agent_name: null,
 		connected_at: null,
@@ -291,6 +292,8 @@ export const makeFakeMaple = (options: {
 		const isImported = imported.has(`${about.tool} ${about.signal} ${about.day}`)
 		const isKept = errors.length === 0 && query.get("check_only") !== "true" && !isImported
 		if (isKept) {
+			// A day with a new part is open until it is completed again.
+			days.delete(`${about.tool} ${about.signal} ${about.day}`)
 			files.set(`${about.tool} ${about.signal} ${about.day} ${about.part}`, {
 				...about,
 				records: Arr.map(lines, (line) => JSON.parse(line)),
@@ -401,6 +404,10 @@ export const makeFakeMaple = (options: {
 		requests,
 		/** The service's first live data arrives. */
 		goLive: (service: string, at = Date.now()) => live.set(service, at),
+		/** The key belongs to another migration from now on, as after a new connection. */
+		switchMigration: () => {
+			id = "0b9d6a3e-5d0c-4c57-8a53-1c2f7e9d4b60"
+		},
 		/** Maple has imported this day, so its files stay as they are. */
 		finishImport: (day: string) => imported.add(day),
 		recordsOf: (tool: string, signal: MigrationFileSignal, day?: string) =>

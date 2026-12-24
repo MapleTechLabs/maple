@@ -64,9 +64,11 @@ except Exception as exc:
 
 If logs are claimed as OTLP-forwarded, configure all of:
 
-- An OTel `LoggerProvider` + `OTLPLogExporter` + `LoggingHandler`
-- `set_logger_provider(logger_provider)` from `opentelemetry._logs`
-- Log correlation for existing records, e.g. `LoggingInstrumentor().instrument(set_logging_format=True)`
+- An OTel `LoggerProvider` + `OTLPLogExporter`
+- `set_logger_provider(logger_provider)` from `opentelemetry.logs`
+- After that, `LoggingInstrumentor().instrument(set_logging_format=True)`: it correlates existing records and adds the `LoggingHandler` that forwards them to the root logger. A second handler added by hand sends every record twice.
+
+These names are from SDK 1.46. Older versions have `opentelemetry._logs`, `opentelemetry.sdk._logs` and `opentelemetry.exporter.otlp.proto.http._log_exporter`, and where the instrumentation adds no handler, add `LoggingHandler` from `opentelemetry.sdk._logs` by hand.
 
 Preserve existing `logging.basicConfig`, console / file handlers, and log levels. The user's logger keeps working. The OTLP handler sits underneath so log lines carry `trace_id` / `span_id` and reach Maple.
 
@@ -76,16 +78,15 @@ Inline the endpoint and ingest key in the init module. Do not read them from env
 
 ```python
 # telemetry.py
-import logging
 import os
 
-from opentelemetry import _logs, metrics, trace
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry import logs, metrics, trace
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -128,8 +129,7 @@ def init_observability() -> None:
             OTLPLogExporter(endpoint=f"{MAPLE_ENDPOINT}/v1/logs", headers=headers),
         ),
     )
-    _logs.set_logger_provider(logger_provider)
-    logging.getLogger().addHandler(LoggingHandler(logger_provider=logger_provider))
+    logs.set_logger_provider(logger_provider)
     LoggingInstrumentor().instrument(set_logging_format=True)
 
     meter_provider = MeterProvider(

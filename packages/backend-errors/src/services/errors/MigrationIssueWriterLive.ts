@@ -338,12 +338,17 @@ export const MigrationIssueWriterLive = Layer.effect(
 				const isOwn = (other: ImportRef) => other.tool === ref.tool && other.sourceId === ref.sourceId
 				const before = Option.getOrNull(Arr.findFirst(imports, isOwn))
 				const isUntouched = Arr.some(imports, (other) => other.state === existing.workflowState)
+				const isOpenElsewhere = Arr.some(
+					imports,
+					(other) => !isOwn(other) && other.state === "triage",
+				)
 				const takesState = (() => {
 					if (state === existing.workflowState) return false
+					// Several issues of the old tool are one in Maple: it is open while one of them is.
+					if (state !== "triage" && isOpenElsewhere) return false
 					// Sent again: what changed in the old tool counts while nobody changed it in Maple.
 					if (before !== null)
 						return existing.workflowState === before.state && state !== before.state
-					// Several issues of the old tool are one in Maple: it is open while one of them is.
 					if (imports.length > 0) return state === "triage" && isUntouched
 					// It happens in Maple, so it is not resolved, whatever the old tool says.
 					return existing.workflowState === "triage" && state === "wontfix"

@@ -190,9 +190,15 @@ export const makeFakeSignoz = (options: {
 	}
 
 	const bound = (sql: string, operator: ">=" | "<") => {
-		const found = new RegExp(
-			`(?:timestamp|unix_milli) ${operator} (?:fromUnixTimestamp64Nano\\(toInt64\\()?(\\d+)`,
-		).exec(sql)
+		// The last one, after those of a subquery.
+		const found = [
+			...sql.matchAll(
+				new RegExp(
+					`(?:timestamp|unix_milli) ${operator} (?:fromUnixTimestamp64Nano\\(toInt64\\()?(\\d+)`,
+					"g",
+				),
+			),
+		].at(-1)
 		return BigInt(found?.[1] ?? 0) * (sql.includes("unix_milli") ? NANOS : 1n)
 	}
 	const metricsIn = (sql: string) =>

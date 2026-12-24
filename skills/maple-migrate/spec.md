@@ -59,7 +59,7 @@ One record per yield. No other fields than these. A field that is `null` or `und
 - **Memory.** Yield page by page, never collect a day.
 - **Size.** {{limits}} The runner splits a day into as many files as it needs. It cuts a larger record to its first attributes and shortens its longest texts, and prints how many it cut.
 - **Metrics.** One record per point. Read the finest step the tool still has for that day. A total that only grows becomes `counter` with the difference to the point before.
-- **Traces.** Hand out every span of a trace you can get. Ids that are not hex, such as decimal numbers, become hex: `BigInt(id).toString(16).padStart(16, "0")`.
+- **Traces.** Hand out every span of a trace you can get. Ids that are not hex, such as decimal numbers, become hex: `BigInt(id).toString(16).padStart(32, "0")` for `trace_id`, and `padStart(16, "0")` for `span_id` and `parent_span_id`.
 - **Personal data.** Take what the old tool had, no more. Leave out what nobody needs, such as IP addresses.
 - **Never make up a value.** Leave out what the tool does not say.
 

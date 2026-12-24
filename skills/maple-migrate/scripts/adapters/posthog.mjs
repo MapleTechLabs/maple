@@ -205,8 +205,9 @@ async function* rowsOf(ctx, path) {
 				for (const row of lines) {
 					line += 1
 					if (line <= done) continue
+					const parsed = JSON.parse(row)
 					done = line
-					yield JSON.parse(row)
+					yield parsed
 				}
 			}
 			if (rest !== "") yield JSON.parse(rest)
@@ -255,8 +256,8 @@ async function* eventsOf(ctx, day, start, end) {
 		const missing = expected - read
 		if (missing <= 0) return
 		if (new Date(arrival).getTime() > Date.now() - 120_000) continue
-		// A whole day's files for a handful of events is not worth it.
-		if (arrival !== day && arrival !== next && missing * 1000 < expected) {
+		// Files as large as this day's, for a handful of events, are not worth it. Those of a small day are.
+		if (arrival !== day && arrival !== next && expected > 100_000 && missing * 1000 < expected) {
 			ctx.log(`${missing} of ${expected} events of ${day} reached PostHog on other days and are left out`)
 			return
 		}

@@ -355,6 +355,12 @@ describe("RetentionService.readHorizon", () => {
 								? DEFAULT_READ_HORIZON
 								: { ...DEFAULT_READ_HORIZON, importedAtMs: finishedAt + read },
 						)
+						// A change of the periods does not make caches forget the import.
+						yield* retention.setOrganization(ORG, ANA, { logs: 90 })
+						assert.strictEqual(
+							(yield* retention.readHorizon(ORG)).importedAtMs,
+							read === null ? undefined : finishedAt + read,
+						)
 					}),
 				)
 			}

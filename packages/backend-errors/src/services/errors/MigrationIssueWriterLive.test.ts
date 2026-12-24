@@ -319,4 +319,20 @@ describe("MigrationIssueWriterLive", () => {
 			assert.lengthOf((yield* read).items, 2)
 		}).pipe(Effect.provide(makeLayer())),
 	)
+
+	it.effect("resolves an issue only with the last of the old issues in it", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const other = { ...record, source_id: "4002" }
+			yield* importIssue(record)
+			yield* importIssue(other)
+			yield* importIssue({ ...record, status: "resolved" })
+			assert.strictEqual((yield* only).workflowState, "triage")
+			yield* importIssue({ ...other, status: "resolved" })
+			assert.strictEqual((yield* only).workflowState, "done")
+			// Open again in the old tool.
+			yield* importIssue(record)
+			assert.strictEqual((yield* only).workflowState, "triage")
+		}).pipe(Effect.provide(makeLayer())),
+	)
 })

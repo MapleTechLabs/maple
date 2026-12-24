@@ -8,7 +8,7 @@
  */
 import { gzipSync } from "node:zlib"
 import * as VendorFake from "@maple/backend-testing/vendor-fake"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Order, Record as Rec } from "effect"
 
 export const TOKEN = "phx_test_key_that_must_never_be_printed"
 export const PROJECT = "4711"
@@ -239,6 +239,8 @@ export const makeFakePosthog = (options: {
 	readonly refuseEvery?: number
 	/** The first downloads that break off in the middle. */
 	readonly brokenDownloads?: number
+	/** This row of every file is no JSON. */
+	readonly brokenRow?: number
 }) => {
 	const events = options.events ?? []
 	const scopes = options.scopes ?? SCOPES
@@ -277,15 +279,18 @@ export const makeFakePosthog = (options: {
 			({ at, event: name }) =>
 				at.getTime() >= start && at.getTime() < end && isTaken(name) !== sql.includes("AND NOT (NOT"),
 		)
+		const distinct = (group: ReadonlyArray<FakeEvent>) => new Set(Arr.map(group, (row) => row.uuid)).size
 		const grouped = (keyOf: (row: FakeEvent) => string) => {
-			const counts = new Map<string, number>()
-			for (const row of rows) counts.set(keyOf(row), (counts.get(keyOf(row)) ?? 0) + 1)
-			return VendorFake.json({ results: [...counts].sort(([, a], [, b]) => b - a) })
+			const isDistinct = sql.includes("count(DISTINCT uuid)")
+			const counts = Rec.map(Arr.groupBy(rows, keyOf), (group) =>
+				isDistinct ? distinct(group) : group.length,
+			)
+			return VendorFake.json({ results: Rec.toEntries(counts).sort(([, a], [, b]) => b - a) })
 		}
 		if (sql.includes("GROUP BY event")) return grouped((row) => row.event)
 		if (sql.includes("GROUP BY day")) return grouped((row) => row.arrived.toISOString().slice(0, 10))
 		if (sql.startsWith("SELECT count(DISTINCT uuid)"))
-			return VendorFake.json({ results: [[rows.length]] })
+			return VendorFake.json({ results: [[distinct(rows)]] })
 		if (sql.startsWith("SELECT count(), toString(min(timestamp))")) {
 			const oldest = Math.min(...Arr.map(rows, ({ at }) => at.getTime()))
 			const text =
@@ -335,7 +340,9 @@ export const makeFakePosthog = (options: {
 			files: Arr.map(Arr.chunksOf(rows, options.rowsPerFile ?? 1000), (chunk) =>
 				gzipSync(
 					Arr.join(
-						Arr.map(chunk, (row) => `${row}\n`),
+						Arr.map(chunk, (row, index) =>
+							index === options.brokenRow ? `${row.slice(1)}\n` : `${row}\n`,
+						),
 						"",
 					),
 				),

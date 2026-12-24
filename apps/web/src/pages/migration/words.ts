@@ -291,12 +291,14 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 				title: "Waiting for the first data",
 				detail: "The pull request is merged. Data arrives once your services are deployed.",
 			}
-		case "nothing_arrived":
+		case "nothing_arrived": {
+			const merged = Option.getOrNull(Arr.findLast(sends, (entry) => entry.state === "merged"))
 			return {
 				title: "Nothing has arrived since the merge",
-				detail: `${Str.capitalize(sendName)} was merged. Was it deployed to production? Your agent can look for the reason.`,
+				detail: `${Str.capitalize(pullRequestName(merged))} was merged. Was it deployed to production? Your agent can look for the reason.`,
 				main: copy("Copy prompt to fix it", { _tag: "FixArrival" }),
 			}
+		}
 		case "services_going_live":
 			return {
 				title: migration === null ? "Your services go live" : servicesLiveLabel(migration),
@@ -403,10 +405,13 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 						),
 			}
 		}
-		case "finished":
+		case "finished": {
+			const isRemoved =
+				Arr.some(removals, (entry) => entry.state === "merged") &&
+				!Arr.some(removals, (entry) => entry.state === "open")
 			return {
 				title: "You run on Maple",
-				detail: Arr.some(removals, (entry) => entry.state === "merged")
+				detail: isRemoved
 					? `${oldTools} ${tools.length === 1 ? "is" : "are"} out of your code.`
 					: `${oldTools} still ${tools.length === 1 ? "runs" : "run"} next to Maple.`,
 				main: {
@@ -416,6 +421,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 					isExternal: false,
 				},
 			}
+		}
 		case "stopped":
 			return {
 				title: "This migration was stopped",

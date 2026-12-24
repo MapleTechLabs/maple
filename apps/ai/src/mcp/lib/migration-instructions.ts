@@ -366,7 +366,7 @@ const INSTRUCTIONS = {
 	import_paused: (migration) => ({
 		stands: "The person paused the import.",
 		doNow: [
-			"Don't send more history until they resume it.",
+			"Start no new upload until they resume it. One that is running may go on: what it sends waits in Maple and is not imported.",
 			...itemsToMove(migration),
 			endTurn(`The import is paused. Resume it on the migration page, then come back and ${GO_ON}.`),
 		],

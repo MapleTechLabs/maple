@@ -274,6 +274,27 @@ describe("eventsToRequest", () => {
 		expect(row.attributes["maple.migration.tool"]).toBe("sentry")
 	})
 
+	it("lets no property take the place of the import's own attributes", () => {
+		const properties = {
+			"maple.migration.id": "x",
+			"maple.migration.tool": "x",
+			"maple.migration.source_id": "x",
+			"deployment.environment.name": "x",
+			plan: "pro",
+			seats: 3,
+			tags: ["a"],
+		}
+		const attributesOf = (record: MigrationEventRecord) =>
+			rows(eventsToRequest([record], ORIGIN).body)[0].attributes
+		expect(attributesOf({ ...event, properties })).toEqual(attributes)
+		// Names that are numbers come first in an object.
+		const numbers = Rec.fromEntries(Arr.makeBy(40, (index) => [`${index}`, index] as const))
+		expect(attributesOf({ ...event, properties: numbers })).toMatchObject({
+			"maple.migration.id": MIGRATION,
+			"maple.migration.tool": "sentry",
+		})
+	})
+
 	it("knows what the gateway would drop", () => {
 		const now = Date.UTC(2026, 11, 20)
 		expect(eventRefusalOf(event, now)).toBe(null)

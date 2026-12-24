@@ -36,8 +36,18 @@ const daysAgo = (days) => new Date(Date.now() - days * DAY_MS)
 
 const isToken = (key) => /^dd[sp]at_/.test(key)
 
+/** A site by its name, or an address. The keys go over plain HTTP to this machine only. */
+const isSite = (site) => {
+	if (SITES[site]) return true
+	if (!site.includes("://") || !URL.canParse(site)) return false
+	const { protocol, hostname } = new URL(site)
+	return protocol === "https:" || (protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(hostname))
+}
+const wrongSite = (site) => `DD_SITE is ${site}. It has to be one of ${Object.keys(SITES).join(", ")}`
+
 const call = (ctx, path, query = {}, body) => {
 	const { DD_SITE: site, DD_APP_KEY: key, DD_API_KEY: apiKey } = ctx.env
+	if (!isSite(site)) throw new Error(wrongSite(site))
 	const base = site.includes("://") ? site.replace(/\/+$/, "") : `https://api.${site}`
 	return ctx.json(`${base}${path}?${new URLSearchParams(query)}`, {
 		headers: {
@@ -325,7 +335,10 @@ const listDashboards = async (ctx) => {
 		(body) => body.dashboards,
 	)
 	const dashboards = []
-	for (const { id } of listed) dashboards.push(await get(ctx, `/api/v1/dashboard/${id}`))
+	for (let from = 0; from < listed.length; from += 5) {
+		const some = listed.slice(from, from + 5).map(({ id }) => get(ctx, `/api/v1/dashboard/${id}`))
+		dashboards.push(...(await Promise.all(some)))
+	}
 	return dashboards
 }
 
@@ -955,12 +968,7 @@ export default {
 
 	async check(ctx) {
 		const { DD_SITE: site, DD_APP_KEY: key, DD_API_KEY: apiKey } = ctx.env
-		if (!SITES[site] && !site.includes("://")) {
-			return {
-				ok: false,
-				problem: `DD_SITE is ${site}. It has to be one of ${Object.keys(SITES).join(", ")}`,
-			}
-		}
+		if (!isSite(site)) return { ok: false, problem: wrongSite(site) }
 		if (!isToken(key) && apiKey === "none") {
 			return {
 				ok: false,

@@ -145,13 +145,16 @@ it("cuts records over Maple's limits and says how many", async () => {
 	const { run } = await setUp(maple)
 	await run(["inventory", ...TOY])
 	for (const command of ["sample", "upload"]) {
-		const ran = await run([command, ...TOY, "--signal", "logs"], { TOY_HUGE: "yes" })
+		const ran = await run([command, ...TOY, "--signal", "logs"], {
+			TOY_HUGE: "yes",
+			TOY_RECORDS: "4",
+		})
 		expect(ran.code, ran.output).toBe(0)
 		expect(ran.output).toContain(
-			`toy logs ${dayBefore(1)} cut=2: these records were too large for Maple.`,
+			`toy logs ${dayBefore(1)} cut=3: these records were too large for Maple.`,
 		)
 	}
-	const [many, long, small] = maple.recordsOf("toy", "logs")
+	const [many, long, wide, small] = maple.recordsOf("toy", "logs")
 	const start = `${dayBefore(1)}T00:00:00.00`
 	expect(many).toMatchObject({ service: "api", time: `${start}0Z`, body: "line 0" })
 	// Four fields and `attributes` itself count too.
@@ -163,7 +166,10 @@ it("cuts records over Maple's limits and says how many", async () => {
 		attributes: { payload: "ü".repeat(131_072), route: "/orders" },
 	})
 	expect(long?.body).toBe("b".repeat(131_072))
-	expect(small).toMatchObject({ body: "line 2" })
+	expect(wide?.attributes).toEqual(
+		Object.fromEntries(Arr.makeBy(256, (index) => [`key.${index}`, "界".repeat(512)])),
+	)
+	expect(small).toMatchObject({ body: "line 3" })
 })
 
 it("waits when Maple is busy", async () => {
@@ -252,8 +258,8 @@ it("sends a day an hour after it ended, the newest first", async () => {
 	expect(early.output).not.toContain(dayBefore(1))
 	expect(early.output.indexOf(dayBefore(2))).toBeLessThan(early.output.indexOf(dayBefore(3)))
 	expect(early.output).toContain("waiting: toy logs")
-	expect((await run(["upload", ...TOY, "--day", dayBefore(1)])).output).toBe(
-		`toy logs ${dayBefore(1)} can be sent from ${dayBefore(0)}T01:00:00.000Z\n`,
+	expect((await run(["upload", ...TOY, "--day", dayBefore(1)])).output).toContain(
+		`toy logs ${dayBefore(1)} can be sent from ${dayBefore(0)}T01:00:00.000Z\nwaiting: toy logs.`,
 	)
 
 	setClock(new Date(`${dayBefore(0)}T01:01:00Z`).getTime())
@@ -299,6 +305,15 @@ const WAIT = ["upload", ...TOY, "--wait", "--every", "1"]
 /** Every wait of the runner a hundred times shorter. */
 const FAST = { CLOCK_SPEED: "100" }
 
+it("takes no pause that is not a number of seconds", async () => {
+	const { run } = await setUp(makeFakeMaple({ days: 1, services: ["api"] }))
+	for (const every of ["5m", "0"]) {
+		const refused = await run(["upload", ...TOY, "--wait", "--every", every])
+		expect(refused.code).toBe(2)
+		expect(refused.output).toContain(`--every takes a number of seconds, not ${every}.`)
+	}
+})
+
 it("pauses while Maple or the old tool is down, and ends when Maple says no", async () => {
 	const outage = Arr.makeBy(20, (index) =>
 		index % 2 === 0 ? dropped : () => new Response("down", { status: 503 }),
@@ -327,6 +342,51 @@ it("pauses while Maple or the old tool is down, and ends when Maple says no", as
 
 	isOver = true
 	expect(await run([...WAIT, "--again"], env)).toMatchObject({ code: 5 })
+})
+
+it("leaves no part on its way when the old tool fails in the middle of a day", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	// The second part arrives long after a new attempt could have sent the whole day.
+	let late: Promise<Response> | undefined
+	const handler = async (request: Request) => {
+		if (late !== undefined || !request.url.includes("part=1")) return maple.handler(request)
+		late = new Promise((arrived) => setTimeout(arrived, 2000)).then(() => maple.handler(request))
+		return late
+	}
+	const answers = [
+		() => Response.json({}),
+		...Arr.makeBy(8, () => () => new Response("down", { status: 502 })),
+	]
+	const toolUrl = await serve(async () => answers.shift()?.() ?? Response.json({}))
+	const { run } = await setUp({ ...maple, handler })
+	await run(["inventory", ...TOY])
+	const day = dayBefore(1)
+	const ended = await run([...WAIT, "--day", day], {
+		...FAST,
+		TOY_URL: toolUrl,
+		TOY_RECORDS: "120000",
+		TOY_ASKS_AT: "110000",
+	})
+	await late
+	expect(ended.code, ended.output).toBe(0)
+	expect(ended.output).toContain("answered 502")
+	expect(ended.output).toContain(`toy logs ${day} sent records=120000 parts=3`)
+	expect(maple.days.get(`toy logs ${day}`)).toMatchObject({ parts: 3, source_records: 120_000 })
+})
+
+it("sends nothing to another migration the folder is connected to while it waits", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	await run(["inventory", ...TOY])
+	const waiting = run(WAIT)
+	await vi.waitFor(() => expect(maple.days.has(`toy logs ${dayBefore(1)}`)).toBe(true), 20_000)
+	const sent = filePosts(maple).length
+	maple.switchMigration()
+	maple.goLive("api", Date.now() - 2 * HOUR)
+	const ended = await waiting
+	expect(ended.code, ended.output).toBe(5)
+	expect(ended.output).toContain("connected to another migration than the one this upload began with")
+	expect(filePosts(maple)).toHaveLength(sent)
 })
 
 it("waits as long as Maple asks while it imports, and says why once", async () => {

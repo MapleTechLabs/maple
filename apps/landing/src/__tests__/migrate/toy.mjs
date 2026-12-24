@@ -1,4 +1,8 @@
 // A tool that makes its records up. What it does is set through its environment.
+/** Fits by its texts only in ASCII. */
+const WIDE = Object.fromEntries(
+	Array.from({ length: 900 }, (_, index) => [`key.${index}`, "界".repeat(1000)]),
+)
 const HUGE = [
 	{ attributes: Object.fromEntries(Array.from({ length: 1500 }, (_, index) => [`key.${index}`, index])) },
 	{
@@ -10,6 +14,7 @@ const HUGE = [
 			route: "/orders",
 		},
 	},
+	{ attributes: WIDE },
 ]
 
 export default {
@@ -19,6 +24,7 @@ export default {
 		TOY_KEY: { about: "any key" },
 		TOY_RECORDS: { about: "records per day", default: "3", public: true },
 		TOY_HANGS_AT: { about: "the record at which it stops answering", default: "none", public: true },
+		TOY_ASKS_AT: { about: "the record at which it asks the server again", default: "none", public: true },
 		TOY_BREAKS_AT: { about: "the record that is wrong", default: "none", public: true },
 		TOY_HUGE: { about: "yes for records over Maple's limits", default: "no", public: true },
 		TOY_ISSUES: { about: "number of issues", default: "0", public: true },
@@ -74,6 +80,7 @@ export default {
 		}
 		for (let index = 0; index < Number(ctx.env.TOY_RECORDS); index++) {
 			if (String(index) === ctx.env.TOY_HANGS_AT) await ctx.sleep(600_000)
+			if (String(index) === ctx.env.TOY_ASKS_AT) await ctx.json(ctx.env.TOY_URL)
 			const isWrong = String(index) === ctx.env.TOY_BREAKS_AT
 			yield {
 				type: "log",

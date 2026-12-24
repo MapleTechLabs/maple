@@ -500,21 +500,29 @@ const keysIn = (value) =>
 	typeof value === "object" && value !== null && !Array.isArray(value) ? Object.keys(value).length : 0
 const keyCount = (record) => Object.values(record).reduce((sum, value) => sum + keysIn(value), keysIn(record))
 
+const OPEN_FIELDS = ["attributes", "properties", "resource"]
+
 /** The line of a record. One Maple would refuse for its size loses its last attributes and the ends of its longest texts. */
 const fittingLineOf = (record) => {
 	const whole = lineOf(record)
 	if (whole.length <= RECORD.bytes && keyCount(record) <= RECORD.keys) return { line: whole, isCut: false }
 	const kept = JSON.parse(whole)
 	let surplus = keyCount(kept) - RECORD.keys
-	for (const field of ["attributes", "properties", "resource"]) {
+	for (const field of OPEN_FIELDS) {
 		if (surplus <= 0 || !kept[field]) continue
 		const entries = Object.entries(kept[field])
 		kept[field] = Object.fromEntries(entries.slice(0, Math.max(0, entries.length - surplus)))
 		surplus -= entries.length
 	}
 	let line = lineOf(kept)
-	// Never down to 500 characters, the longest a name or an id can be: those stay whole.
-	for (let most = RECORD.bytes / 2; line.length > RECORD.bytes && most > 500; most /= 2) line = lineOf(kept, most)
+	// Texts keep 512 characters, because a name or an id can have 500. After that attributes go, at last all.
+	for (let most = RECORD.bytes / 2; line.length > RECORD.bytes && most >= 0.5; most /= 2) {
+		for (const field of OPEN_FIELDS) {
+			if (most >= 512 || !kept[field]) continue
+			kept[field] = Object.fromEntries(Object.entries(kept[field]).slice(0, most))
+		}
+		line = lineOf(kept, Math.max(most, 512))
+	}
 	return { line, isCut: line.length < whole.length }
 }
 const sayCut = (name, cut) => {
@@ -785,25 +793,29 @@ const sendDay = async (loaded, migration, signal, day, seen, most = Infinity) =>
 	let parts = 0
 	let records = 0
 	let cut = 0
-	for await (const { body, records: held, cut: heldCut } of partsOf(limited(recordsOf(loaded, signal, window, seen), most))) {
-		// The first part goes alone. Its answer says whether the day can still be replaced.
-		if (parts === 1) await Promise.all(sending)
-		else if (sending.size === PARTS_AT_ONCE) await Promise.race(sending)
-		if (failure || isImported) break
-		const sent = sendFile(migration, { tool: adapter.tool, signal, day, part: parts, body })
-			.then((answer) => {
-				isImported ||= answer.state !== "stored"
-			})
-			.catch((error) => {
-				failure ??= error
-			})
-			.finally(() => sending.delete(sent))
-		sending.add(sent)
-		parts += 1
-		records += held
-		cut += heldCut
+	try {
+		for await (const { body, records: held, cut: heldCut } of partsOf(limited(recordsOf(loaded, signal, window, seen), most))) {
+			// The first part goes alone. Its answer says whether the day can still be replaced.
+			if (parts === 1) await Promise.all(sending)
+			else if (sending.size === PARTS_AT_ONCE) await Promise.race(sending)
+			if (failure || isImported) break
+			const sent = sendFile(migration, { tool: adapter.tool, signal, day, part: parts, body })
+				.then((answer) => {
+					isImported ||= answer.state !== "stored"
+				})
+				.catch((error) => {
+					failure ??= error
+				})
+				.finally(() => sending.delete(sent))
+			sending.add(sent)
+			parts += 1
+			records += held
+			cut += heldCut
+		}
+	} finally {
+		// Also after a read error: a part that arrives later would open the day again.
+		await Promise.all(sending)
 	}
-	await Promise.all(sending)
 	if (failure) throw failure
 	if (isImported) {
 		print(`${adapter.tool} ${signal} ${day} already imported, not replaced`)
@@ -854,6 +866,13 @@ const sendMissing = async (adapters, state) => {
 	const { done, seen } = state
 	for (;;) {
 		const migration = await currentMigration()
+		state.migrationId ??= migration.id
+		if (migration.id !== state.migrationId) {
+			throw new Stop(
+				EXIT.refused,
+				"This folder is connected to another migration than the one this upload began with. Nothing was sent to the new one. If it is the right one, start the upload again.",
+			)
+		}
 		const rows = []
 		const waiting = []
 		/** Days asked for with `--day` that were not sent, and why. */
@@ -884,7 +903,7 @@ const sendMissing = async (adapters, state) => {
 				if (!done.has(`${slug} issues ${today()}`)) {
 					const sentBefore = await daysOf({ signal: "issues" })
 					const isSent = sentBefore.some((entry) => entry.tool === slug && entry.day === today() && entry.uploaded)
-					if (options.again || !isSent) await send("issues", today(), ISSUES_MAX - issuesOfOthers(sentBefore, slug))
+					if (options.again || !isSent) await send("issues", today(), Math.max(0, ISSUES_MAX - issuesOfOthers(sentBefore, slug)))
 				}
 			}
 			for (const row of migration.history) {
@@ -893,7 +912,8 @@ const sendMissing = async (adapters, state) => {
 				const listed = await daysOf({ tool: slug, signal: row.signal })
 				const complete = new Set(listed.filter((entry) => entry.uploaded).map((entry) => entry.day))
 				const days = daysBetween(row.from_day, row.to_day)
-				let isOpen = !row.settled
+				// Days asked for by name wait for nothing but themselves.
+				let isOpen = options.day === undefined && !row.settled
 				for (const day of options.day ?? days) {
 					const name = `${slug} ${row.signal} ${day}`
 					if (done.has(name)) continue
@@ -914,9 +934,11 @@ const sendMissing = async (adapters, state) => {
 		const unknown = unknownServices(migration, seen)
 		if (unknown.length > 0) print(`note: ${serviceHint(unknown)}`)
 		seen.clear()
-		if (options.day) {
+		const line = `waiting: ${waiting.join(", ")}. The last days follow an hour after they end, and once every service sends to Maple.`
+		if (options.day && rows.length > 0) {
+			if (waiting.length > 0) return [...notes, line].join("\n")
 			for (const note of notes) print(note)
-			if (rows.length > 0) return null
+			return null
 		}
 		if (rows.length === 0 && !hasSentIssues) {
 			print("no history to send: none is selected in Maple for this, or inventory has not run yet")
@@ -926,16 +948,22 @@ const sendMissing = async (adapters, state) => {
 			print("complete: every selected day is sent")
 			return null
 		}
-		return `waiting: ${waiting.join(", ")}. The last days follow an hour after they end, and once every service sends to Maple.`
+		return line
 	}
 }
 
 const upload = async (adapters) => {
 	const state = {
+		/** The migration of the first pass. Somebody can connect the folder to another one meanwhile. */
+		migrationId: undefined,
 		/** Days that were sent, as `tool signal day`. */
 		done: new Set(),
 		/** Names of services in the records, until they are compared with those Maple knows. */
 		seen: new Set(),
+	}
+	const every = Number(options.every ?? 60)
+	if (!(every > 0 && every < Infinity)) {
+		throw new Stop(EXIT.usage, `--every takes a number of seconds, not ${options.every}.`)
 	}
 	let said
 	for (;;) {
@@ -950,7 +978,7 @@ const upload = async (adapters) => {
 		if (line !== said) print(line)
 		if (!options.wait) return
 		said = line
-		await sleep(Number(options.every ?? 60) * 1000)
+		await sleep(every * 1000)
 	}
 }
 

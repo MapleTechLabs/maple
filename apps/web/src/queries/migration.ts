@@ -166,6 +166,7 @@ export class CopyMigrationPrompt extends Command.Service<CopyMigrationPrompt>()(
 		success._tag === "SettledPrompt" && success.started !== null
 			? [GetMigration.set({ orgId, id: null }, success.started.migration)]
 			: [],
+	invalidates: () => [MigrationTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

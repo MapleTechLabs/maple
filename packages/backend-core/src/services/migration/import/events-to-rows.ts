@@ -38,7 +38,7 @@ export const eventRefusalOf = (record: MigrationEventRecord, now: number): Event
 /** The gateway keeps 32, in the order of the alphabet. */
 const ATTRIBUTES_MAX = 32
 
-const allAttributesOf = (
+const ownAttributesOf = (
 	record: MigrationEventRecord,
 	origin: ImportOrigin,
 ): { readonly [key: string]: string | undefined } => ({
@@ -46,19 +46,18 @@ const allAttributesOf = (
 	[CH.MIGRATION_TOOL_ATTRIBUTE]: origin.tool,
 	"deployment.environment.name": record.environment,
 	[SOURCE_ID_ATTRIBUTE]: record.source_id,
-	...Rec.map(record.properties ?? {}, (value) =>
-		typeof value === "string" ? value : typeof value === "object" ? toJson(value) : String(value),
-	),
 })
 
-/** Cut here, so ours are not the ones left out. */
-const attributesOf = (record: MigrationEventRecord, origin: ImportOrigin) =>
-	Rec.fromEntries(
-		Arr.take(
-			Rec.toEntries(Rec.filter(allAttributesOf(record, origin), Predicate.isNotUndefined)),
-			ATTRIBUTES_MAX,
-		),
+/** Cut here, so ours are not the ones left out. A property of the same name does not replace them. */
+const attributesOf = (record: MigrationEventRecord, origin: ImportOrigin) => {
+	const own = Rec.filter(ownAttributesOf(record, origin), Predicate.isNotUndefined)
+	const properties = Rec.map(
+		Rec.filter(record.properties ?? {}, (_value, key) => !Rec.has(own, key)),
+		(value) =>
+			typeof value === "string" ? value : typeof value === "object" ? toJson(value) : String(value),
 	)
+	return Rec.fromEntries(Arr.take([...Rec.toEntries(own), ...Rec.toEntries(properties)], ATTRIBUTES_MAX))
+}
 
 const identityOf = (record: MigrationEventRecord) => ({
 	session_id: record.session_id ?? "",

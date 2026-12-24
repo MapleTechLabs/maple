@@ -335,6 +335,12 @@ it("names the missing scopes, the wrong site and the missing API key", async () 
 	expect((await checkWith({ DD_APP_KEY: TOKEN, DD_SITE: "datadog.eu" })).output).toContain(
 		"DD_SITE is datadog.eu. It has to be one of datadoghq.com, us3.datadoghq.com",
 	)
+	// Never a key over plain HTTP, except to this machine.
+	for (const site of ["http://api.datadoghq.eu", "http://localhost@datadog.example"]) {
+		expect((await checkWith({ DD_APP_KEY: TOKEN, DD_SITE: site })).output).toContain(
+			`DD_SITE is ${site}. It has to be one of datadoghq.com`,
+		)
+	}
 	const wrong = await checkWith({ DD_APP_KEY: "ddsat_wrong", DD_SITE: await serve(datadog.handler) })
 	expect(wrong.code).toBe(4)
 	expect(wrong.output).toContain("does not accept the key")

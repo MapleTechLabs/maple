@@ -481,7 +481,13 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 				)
 			const parts = yield* compareItem(found, period, params.expected)
 			const { migration, item } = yield* migrations
-				.recordComparison(tenant.orgId, { itemId: found.id, ...period, parts, note: params.note })
+				.recordComparison(tenant.orgId, {
+					itemId: found.id,
+					mapleId: found.mapleId,
+					...period,
+					parts,
+					note: params.note,
+				})
 				.pipe(Effect.catchTags(refusals(TOOL, "source_id")))
 			const isDifferent = item.check_state === "differs"
 			return {

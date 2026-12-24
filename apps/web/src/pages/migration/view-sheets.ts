@@ -463,6 +463,7 @@ const DaysSheet = (
 		title: `${SIGNAL_LABEL[sheet.signal]} from ${tool}`,
 		description: "Every day is counted in both tools. Days start at midnight UTC.",
 		body: [
+			days !== null && failure !== null && failed(h, failure, "Couldn't load the days", "row"),
 			days === null
 				? failure !== null
 					? failed(h, failure, "Couldn't load the days")

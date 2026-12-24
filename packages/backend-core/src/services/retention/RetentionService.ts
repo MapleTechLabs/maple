@@ -363,6 +363,17 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 			// The isolate's copy of the whole set. A set past `freshUntil` stays as the last known.
 			const state = yield* ReadHorizonMemo
 			const horizonOf = (orgId: OrgId) => state.known?.byOrg.get(orgId) ?? DEFAULT_READ_HORIZON
+			// A write knows only the policy. When history was imported stays as it was read.
+			const setWritten = (
+				byOrg: Map<string, RetentionReadHorizon>,
+				orgId: string,
+				horizon: RetentionReadHorizon,
+			) => {
+				const importedAtMs = byOrg.get(orgId)?.importedAtMs
+				if (importedAtMs !== undefined) byOrg.set(orgId, { ...horizon, importedAtMs })
+				else if (horizon.configured.length > 0) byOrg.set(orgId, horizon)
+				else byOrg.delete(orgId)
+			}
 			// A snapshot read before one of this isolate's writes must not undo it, whichever
 			// isolate read it. A write the snapshot is sure to hold is forgotten.
 			const withWrites = (byOrg: Map<string, RetentionReadHorizon>, readAtMs: number) => {
@@ -371,8 +382,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 						state.written.delete(orgId)
 						return
 					}
-					if (write.horizon.configured.length > 0) byOrg.set(orgId, write.horizon)
-					else byOrg.delete(orgId)
+					setWritten(byOrg, orgId, write.horizon)
 				})
 				return byOrg
 			}
@@ -499,8 +509,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 						if (Option.isSome(committed)) {
 							const horizon = readHorizonOf(committed.value)
 							state.written.set(orgId, { horizon, atMs: yield* Clock.currentTimeMillis })
-							if (horizon.configured.length > 0) state.known?.byOrg.set(orgId, horizon)
-							else state.known?.byOrg.delete(orgId)
+							if (state.known !== undefined) setWritten(state.known.byOrg, orgId, horizon)
 						} else {
 							state.written.delete(orgId)
 							if (state.known !== undefined)
