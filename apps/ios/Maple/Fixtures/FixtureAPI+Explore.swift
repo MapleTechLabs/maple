@@ -165,6 +165,7 @@ extension FixtureAPI {
 			items = items.filter { $0.body.localizedCaseInsensitiveContains(text) }
 		}
 		if let traceId = search.traceId { items = items.filter { $0.traceId == traceId } }
+		if let spanId = search.spanId { items = items.filter { $0.spanId == spanId } }
 		return Page(items: Array(items.prefix(limit)), hasMore: false, nextCursor: nil)
 	}
 
