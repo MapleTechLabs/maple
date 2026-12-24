@@ -84,7 +84,7 @@ export const loadAlertsReady = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray<Mi
 	)
 
 /** Files Maple can import now. Only of complete days: the rest of a day may still be on its way. */
-export const loadFilesToImport = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray<MigrationId>) =>
+const loadFilesToImport = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray<MigrationId>) =>
 	db.run(
 		PG.from(MigrationFiles)
 			.innerJoin(MigrationDays, "sent", (file, sent) =>

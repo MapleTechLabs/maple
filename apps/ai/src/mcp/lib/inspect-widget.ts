@@ -722,7 +722,7 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 						const reduced = applyReduceToValue(
 							result,
 							reduceToValue.field,
-							typeof reduceToValue.aggregate === "string" ? reduceToValue.aggregate : "avg",
+							typeof reduceToValue.aggregate === "string" ? reduceToValue.aggregate : "first",
 						)
 						reducedValue = reduced.value
 					}
@@ -855,7 +855,7 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 					const reduced = applyReduceToValue(
 						{ kind: "timeseries", source: "traces", data: fr.data },
 						reduceToValue.field,
-						typeof reduceToValue.aggregate === "string" ? reduceToValue.aggregate : "avg",
+						typeof reduceToValue.aggregate === "string" ? reduceToValue.aggregate : "first",
 					)
 					fReduced = reduced.value
 				}

@@ -46,7 +46,7 @@ import {
 	pinnedGrants,
 } from "@maple/backend-core/auth/pinned-authority"
 import { API_KEY_DEFAULT_ROLES } from "@maple/backend-core/auth/bearer-token"
-import { replaceMigrationKey } from "@maple/backend-core/migration/migration-agent"
+import { lockAgentOfKey, replaceMigrationKey } from "@maple/backend-core/migration/migration-agent"
 
 export interface ResolvedApiKey {
 	readonly orgId: OrgId
@@ -723,7 +723,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const now = yield* Clock.currentTimeMillis
 				const createdByEmail = params.createdByEmail ?? null
 
-				// The revoke of the source row is the barrier, and it runs FIRST: the
+				// The revoke of the source row is the barrier, and it runs before any other write: the
 				// `revoked = false` predicate means exactly one concurrent roll can
 				// claim the row, and the row lock it takes makes a second roll (or a
 				// racing revoke) re-read the committed state and match zero rows. Only
@@ -733,6 +733,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const rolled = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							yield* lockAgentOfKey(db, orgId, keyId)
 							const [source] = yield* db.run(claimRollable(keyId, orgId, now))
 							if (source === undefined) return undefined
 
