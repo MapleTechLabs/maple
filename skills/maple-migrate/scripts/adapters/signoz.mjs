@@ -277,6 +277,12 @@ async function* spansOf(ctx, from, to) {
 /** What SigNoz calculates from spans itself. Maple does that from the imported spans. */
 const DERIVED = "startsWith(metric_name, 'signoz_')"
 
+/**
+ * How far back a total's last point is looked for. The samples are in one partition per day, sorted by
+ * metric, so this reads as much again as the day itself.
+ */
+const LOOK_BACK = BigInt(DAY)
+
 /** Leaves out points that only say that a series stopped. */
 const realPoints = async (ctx) => {
 	const columns = await columnsOf(ctx, SAMPLES.table)
@@ -341,7 +347,7 @@ async function* pointsOf(ctx, from, to) {
 		// A total that only grows becomes the difference to the point before, also over midnight.
 		const before = await rowsOf(
 			ctx,
-			`SELECT toString(fingerprint) AS series, toString(argMax(value, unix_milli)) AS amount FROM ${SAMPLES.table} WHERE ${within(SAMPLES, from - BigInt(HOUR), from, filter)} AND temporality = 'Cumulative' GROUP BY fingerprint`,
+			`SELECT toString(fingerprint) AS series, toString(argMax(value, unix_milli)) AS amount FROM ${SAMPLES.table} WHERE ${within(SAMPLES, from - LOOK_BACK, from, filter)} AND temporality = 'Cumulative' GROUP BY fingerprint`,
 		)
 		const totals = new Map(before.map((row) => [row.series, Number(row.amount)]))
 		const select = "toString(fingerprint) AS series, toString(unix_milli) AS time, toString(value) AS amount"
@@ -364,7 +370,7 @@ async function* pointsOf(ctx, from, to) {
 /** Points of a day, without the first one of a new total: it has no point to compare with. */
 const countPoints = async (ctx, from, to) => {
 	const totals = `SELECT fingerprint FROM ${SERIES} WHERE temporality = 'Cumulative' AND is_monotonic AND unix_milli >= ${from - BigInt(HOUR)} AND unix_milli < ${to}`
-	const perSeries = `SELECT fingerprint, countIf(unix_milli >= ${from}) AS points, min(unix_milli) >= ${from} AS is_new FROM ${SAMPLES.table} WHERE ${within(SAMPLES, from - BigInt(HOUR), to, await realPoints(ctx))} GROUP BY fingerprint`
+	const perSeries = `SELECT fingerprint, countIf(unix_milli >= ${from}) AS points, min(unix_milli) >= ${from} AS is_new FROM ${SAMPLES.table} WHERE ${within(SAMPLES, from - LOOK_BACK, to, await realPoints(ctx))} GROUP BY fingerprint`
 	const [row] = await rowsOf(
 		ctx,
 		`SELECT toString(sum(points) - countIf(is_new AND fingerprint GLOBAL IN (${totals}))) AS records FROM (${perSeries})`,
@@ -539,7 +545,7 @@ export default {
 		},
 		SIGNOZ_CLICKHOUSE_URL: {
 			about:
-				"optional, for your own server with much data: http://user:password@host:8123 of its ClickHouse, with a user that may only read",
+				"optional, for your own server with much data: https://user:password@host:8443 of its ClickHouse, or http://user:password@host:8123 inside a private network, with a user that may only read",
 			default: "none",
 		},
 	},

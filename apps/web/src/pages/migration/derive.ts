@@ -118,6 +118,13 @@ export const cannotMoveTotal = (migration: V2Migration): number =>
 export const selectedHistory = (migration: V2Migration): ReadonlyArray<V2MigrationHistory> =>
 	Arr.filter(migration.history, (row) => row.unavailable === null && row.days > 0)
 
+/** The rows that add usage: selected, or already imported before the selection was lowered to nothing. */
+export const billedHistory = (migration: V2Migration): ReadonlyArray<V2MigrationHistory> =>
+	Arr.filter(
+		migration.history,
+		(row) => row.imported_records > 0 || (row.unavailable === null && row.days > 0),
+	)
+
 /** "logs", or "Datadog logs" when more than one tool has history to import. */
 export const historyName = (migration: V2Migration, row: V2MigrationHistory): string => {
 	const signal = Str.toLowerCase(SIGNAL_LABEL[row.signal])
@@ -131,10 +138,14 @@ export const isImportOver = ({ import_state, next_step }: V2Migration): boolean 
 	(next_step.step !== "import" || next_step.code === "service_silent" || next_step.turn === "done")
 
 /** 0 to 1: the part of a row that is in Maple by import. Records left out or refused are not, and add nothing. */
-export const importedPart = (row: V2MigrationHistory): number =>
-	row.records === null || row.records === 0
+export const importedPart = (row: V2MigrationHistory): number => {
+	if (row.records !== null && row.records > 0)
+		return Num.min(1, Num.divideUnsafe(row.imported_records, row.records))
+	// Nobody has counted the row: the imported part of what was sent, by the days it covers.
+	return row.uploaded_records === 0
 		? 0
-		: Num.min(1, Num.divideUnsafe(row.imported_records, row.records))
+		: Num.multiply(Num.divideUnsafe(row.imported_records, row.uploaded_records), importedShare(row))
+}
 
 /** The figures of what is imported so far. */
 export const importedFigures = (row: V2MigrationHistory) => {
@@ -192,11 +203,11 @@ export const openPrompt = (
 	migration: V2Migration | null,
 ): string | null => (migration === null || migration.next_step.code === promptStep ? prompt : null)
 
-/** Usage of the history that is planned, or `soFar` of what is imported. Unknown sizes count as nothing. */
+/** Usage of the history that is planned or in Maple, or `soFar` of what is imported. Unknown sizes count as nothing. */
 export const usageOf = (
 	migration: V2Migration,
 ): Readonly<{ soFar: number; total: number; hasUnknown: boolean }> => {
-	const rows = selectedHistory(migration)
+	const rows = billedHistory(migration)
 	return {
 		soFar: Num.sumAll(Arr.map(rows, (row) => importedFigures(row).usageUsd ?? 0)),
 		total: Num.sumAll(Arr.map(rows, (row) => row.usage_usd ?? 0)),

@@ -5,8 +5,13 @@
 // A file is gzipped JSON lines: one record per line, one signal, one UTC day. Records are wire types
 // only (strings, numbers, booleans), so the published schema and this decoder never disagree.
 
-import { Array as Arr, DateTime, Number as Num, Option, Record as Rec, Schema } from "effect"
-import { MIGRATION_ISSUES_MAX, MIGRATION_OLDEST_DAY, type MigrationFileSignal } from "./model"
+import { Array as Arr, DateTime, Number as Num, Option, Record as Rec, Schema, String as Str } from "effect"
+import {
+	MIGRATION_DAY_MS,
+	MIGRATION_ISSUES_MAX,
+	MIGRATION_OLDEST_DAY,
+	type MigrationFileSignal,
+} from "./model"
 
 export const MIGRATION_SPEC_VERSION = 1
 
@@ -27,11 +32,15 @@ export const MIGRATION_FILE_ERRORS_MAX = 20
 
 const Name = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500))
 // Patterns carry the `u` flag: without it they are left out of the published schema.
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/u
+const ISO_TIME =
+	/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,9})?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/u
+/** February 30 would become March 2. */
+const isDay = (day: string) =>
+	Option.exists(DateTime.make(day), (at) => DateTime.formatIsoDateUtc(at) === day)
 const Time = Schema.String.check(
 	// Silent about text the pattern below refuses, so a line gets one answer.
-	Schema.makeFilter((value: string) => !ISO_TIME.test(value) || Option.isSome(DateTime.make(value)), {
-		expected: "a time that exists",
+	Schema.makeFilter((value: string) => !ISO_TIME.test(value) || isDay(Str.slice(0, 10)(value)), {
+		expected: "a day that exists",
 	}),
 	Schema.isPattern(ISO_TIME, {
 		expected: "an ISO 8601 time with a time zone, like 2026-12-22T14:03:07.123Z",
@@ -104,7 +113,10 @@ export const MigrationSpanRecord = Schema.Struct({
 	service: Service,
 	environment: Environment,
 	time: Time.annotate({ description: "When the span started." }),
-	duration_ms: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+	duration_ms: Schema.Finite.check(
+		Schema.isGreaterThanOrEqualTo(0),
+		Schema.isLessThanOrEqualTo(Num.multiply(MIGRATION_OLDEST_DAY, MIGRATION_DAY_MS)),
+	).annotate({ description: `In milliseconds, at most ${MIGRATION_OLDEST_DAY} days.` }),
 	status: Schema.optionalKey(Schema.Literals(["ok", "error"])),
 	status_message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(10_000))),
 	attributes: Attributes,

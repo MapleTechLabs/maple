@@ -481,7 +481,7 @@ export default Alchemy.Stack(
 		yield* uploadMaps("alerting", "alerting", alerting)
 
 		// Erases deleted orgs' data via Effect Cluster; never served publicly, it alone holds the warehouse delete token.
-		const orgEraser = yield* OrgEraser
+		const orgEraser = yield* Effect.provideService(OrgEraser, AiWorker, ai)
 		yield* uploadMaps("org-eraser", "org-eraser", orgEraser)
 
 		// The sandbox too where one deploys: api's VCS sync runs the repository scans in it.
@@ -567,7 +567,7 @@ export default Alchemy.Stack(
 
 		// Chat-platform ingress. Its Live layer registers its Durable Object classes.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		const chatBot = yield* Effect.provide(ChatBot, ChatBotLive)
+		const chatBot = yield* Effect.provide(ChatBot, ChatBotLive).pipe(Effect.provideService(AiWorker, ai))
 		yield* serveWorker("chat-bot", chatBot)
 		yield* uploadMaps("chat-bot", "maple-chat-bot", chatBot)
 

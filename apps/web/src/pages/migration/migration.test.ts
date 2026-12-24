@@ -5,6 +5,7 @@ import { Array as Arr, DateTime, Duration, Number as Num, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	importedFigures,
+	importedPart,
 	importedShare,
 	importProgress,
 	openPrompt,
@@ -109,6 +110,24 @@ describe("the words for a next step", () => {
 		expect(textAt("import_failed")).toMatchObject({ main: { _tag: "Resume" }, others: [] })
 	})
 
+	it("names the pull request that was merged, not a later one that was closed", () => {
+		const arrived = MIGRATION_AT.nothing_arrived
+		const pull_requests = Arr.flatMap(arrived.pull_requests, (entry) => [
+			entry,
+			{ ...entry, state: "closed" as const, url: "https://github.com/acme/shop/pull/2190" },
+		])
+		expect(nowText("nothing_arrived", { ...arrived, pull_requests }, CLOCK).detail).toContain(
+			"Pull request #2184 was merged",
+		)
+	})
+
+	it("says the old tools are out only when no removal is left open", () => {
+		const { finished, merge_removal } = MIGRATION_AT
+		expect(textAt("finished").detail).toContain("out of your code")
+		const pull_requests = [...finished.pull_requests, ...merge_removal.pull_requests]
+		expect(nowText("finished", { ...finished, pull_requests }, CLOCK).detail).toContain("next to Maple")
+	})
+
 	it("uses the agent's own words when it is stuck", () => {
 		expect(textAt("agent_stuck")).toMatchObject({
 			title: "Datadog refuses the log export",
@@ -198,6 +217,7 @@ describe("figures", () => {
 		expect(differenceLabel(100_000, 100_001)).toBe("Under 0.1% higher")
 		expect(differenceLabel(12, 12)).toBe("None")
 		expect(differenceLabel(0, 3)).toBe("Only in Maple")
+		expect(differenceLabel(-100, -50)).toBe("50% higher")
 	})
 
 	it("lists names and reads a pull request's number", () => {
@@ -240,6 +260,19 @@ describe("what follows from a migration", () => {
 		}
 		expect(importedFigures(row)).toEqual({ records: 60, bytes: 600, usageUsd: 6 })
 		expect(importedShare(row)).toBe(1)
+		// Not counted yet: 5 of 10 days are sent, and 60 of their 100 records are in Maple.
+		const uncounted = { ...row, records: null, uploaded_records: 100, days: 10, uploaded_days: 5 }
+		expect(importedPart(uncounted)).toBeCloseTo(0.3)
+	})
+
+	it("keeps the usage of what was imported when the history is lowered to nothing", () => {
+		const migration = MIGRATION_AT.importing
+		const lowered = {
+			...migration,
+			history: Arr.map(migration.history, (row) => ({ ...row, days: 0, selected_days: 0 as const })),
+		}
+		expect(usageOf(migration).soFar).toBeGreaterThan(0)
+		expect(usageOf(lowered).soFar).toBe(usageOf(migration).soFar)
 	})
 
 	it("keeps a prompt to copy by hand until the migration moved on", () => {

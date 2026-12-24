@@ -47,6 +47,8 @@ export interface MigrationItemToCheck {
 
 export interface MigrationComparison {
 	readonly itemId: string
+	/** The Maple object that was compared. The item may stand for another one by now. */
+	readonly mapleId: string
 	readonly fromMs: number
 	readonly toMs: number
 	readonly parts: ReadonlyArray<MigrationCheckPart>
@@ -58,6 +60,15 @@ export const requireCheckMayStart = (migration: V2Migration, now: number) => {
 	if (migration.check_started_at !== null) return Effect.void
 	const refuse = (message: string) =>
 		Effect.fail(new MigrationConflictError({ message, migrationId: migration.id }))
+	const silent = Arr.findFirst(
+		migration.services,
+		(service) => !service.skipped && service.live_since === null,
+	)
+	if (Option.isSome(silent) && migration.live_at !== null) {
+		return refuse(
+			`${silent.value.name} sends nothing to Maple yet. Wait for its first data, or let the person leave it out.`,
+		)
+	}
 	const startsAt = checkReadyAt(
 		Arr.map(
 			Arr.filter(migration.services, (service) => !service.skipped),
@@ -126,10 +137,13 @@ export const writeComparison = Effect.fnUntraced(function* (
 				$.orgId.eq(migration.orgId),
 				$.migrationId.eq(migration.id),
 				$.id.eq(comparison.itemId),
+				$.mapleId.eq(comparison.mapleId),
 			]),
 	)
 	const item = rows[0]
-	if (item === undefined) return yield* invalid("There is no such item in this migration.")
+	if (item === undefined) {
+		return yield* invalid("The item was linked to something else in the meantime. Compare it again.")
+	}
 	const { parts } = comparison
 	const only = parts.length === 1 ? parts[0] : undefined
 	const changed = {

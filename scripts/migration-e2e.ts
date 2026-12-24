@@ -16,6 +16,7 @@ import type { V2Migration } from "@maple/domain/http/v2"
 import {
 	MIGRATION_CHECK_AFTER_MS,
 	MIGRATION_HISTORY_SIGNALS,
+	MIGRATION_LATE_RECORDS_MS,
 	type MigrationFileSignal,
 } from "@maple/domain/migration/model"
 import {
@@ -339,7 +340,7 @@ const rowOf = (line: string): Row => {
 	switch (record.type) {
 		case "log": {
 			const at = nanosOf(record.time)
-			const text = record.body.slice(0, START)
+			const text = Arr.join(Arr.take(Arr.fromIterable(record.body), START), "")
 			return { key: keyOf(at, service, record.trace_id, record.span_id, text), service, at }
 		}
 		case "span": {
@@ -588,6 +589,9 @@ const mergePullRequest = async (migration: string) => {
 	await db`UPDATE migration_pull_requests SET created_at = ${new Date(firstLiveAt - HOUR)} WHERE migration_id = ${migration}`
 	await report("merged")
 	await expectStep("waiting_for_data")
+	// Maple looks back days only once after a merge, and may do so before the live data is sent. A merge
+	// that is still ahead makes every look the first one.
+	await db`UPDATE migration_pull_requests SET state_changed_at = ${new Date(now + HOUR)} WHERE migration_id = ${migration}`
 	await afterStep("merged")
 }
 
@@ -663,6 +667,27 @@ const goLiveLate = async (migration: string, late: Live) => {
 	await goLive(late)
 	expectUploaded(await repo.run(uploadAll, env))
 	await untilImported(migration)
+	await waitForLastDay(migration, late)
+}
+
+/** Had the late service switched just now, the old tool's last day would still be open. */
+const waitForLastDay = async (migration: string, late: Live) => {
+	const liveNow = Date.now()
+	const setLive = (service: string, at: number) =>
+		db`UPDATE migration_services SET live_since = jsonb_build_object('logs', ${at}::bigint, 'traces', ${at}::bigint, 'metrics', ${at}::bigint)
+			WHERE migration_id = ${migration} AND service = ${service}`
+	for (const service of late.keys()) await setLive(service, liveNow)
+	await expectStep("waiting_for_last_day")
+	const { until: sendableAt } = (await migrationNow()).next_step
+	verify(
+		"the last day can be sent an hour after the switch",
+		new Date(sendableAt ?? 0).getTime() === liveNow + MIGRATION_LATE_RECORDS_MS,
+		String(sendableAt),
+	)
+	const output = await agent("upload", ...flags)
+	verify("the runner waits for it", output.includes("waiting:"), output)
+	await afterStep("last-day")
+	for (const [service, at] of late) await setLive(service, at)
 }
 
 const stateOf = async (migration: string) => {

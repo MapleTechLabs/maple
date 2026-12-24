@@ -16,7 +16,7 @@ import type { MigrationExpectedValue } from "@maple/domain/migration/reports"
 import type { UptimeMonitorConfig } from "@maple/domain/uptime"
 import { SloId, UptimeMonitorId } from "@maple/primitives"
 import { warehouseDateTime } from "@maple/query-engine"
-import { dataSourceQuerySet } from "@maple/widgets/dashboard"
+import { dataSourceQuerySet, dataSourceTransform } from "@maple/widgets/dashboard"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { SlosService } from "@maple/backend-alerting/slos/SlosService"
@@ -28,7 +28,12 @@ import { McpAuthInvalidError, McpInvalidInputError } from "../tools/types"
 import { buildUpdatedRequest } from "../tools/update-alert-rule"
 import { ruleNotFound } from "./alert-rules"
 import { loadDashboard } from "./dashboard-mutations"
-import { inspectWidget, type DashboardWidget, type InspectionOutcome } from "./inspect-widget"
+import {
+	aggregateValues,
+	inspectWidget,
+	type DashboardWidget,
+	type InspectionOutcome,
+} from "./inspect-widget"
 import { toMcpHttpError } from "./map-http-error"
 import { makeVariableOptionsLister } from "./widget-variables"
 
@@ -74,7 +79,7 @@ const partOf = (
 		return { ...base, actual: null, unit: null, matches: false, note: short(outcome.failed) }
 	}
 	const { value, unit = null, note = null, isRowCount = false } = outcome
-	if (isRowCount && base.expected === null) {
+	if (isRowCount && Option.isSome(expected) && expected.value === null) {
 		return {
 			...base,
 			actual: value,
@@ -128,19 +133,50 @@ const valueOfQueries = (
 }
 
 const NUMERIC = /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i
+const isNumeric = (value: unknown) =>
+	typeof value === "number" || (typeof value === "string" && NUMERIC.test(value))
 
-const valueOfRows = (
+export const valueOfRows = (
 	widget: DashboardWidget,
 	data: Extract<InspectionOutcome, { readonly kind: "raw_sql" }>["data"],
 ): Outcome => {
 	if (data.status === "error") return { failed: `Failed in Maple: ${data.error ?? "unknown error"}` }
-	const row = data.rowCount === 1 ? data.rows[0] : undefined
+	const unit = widget.display.unit
+	const reduce = dataSourceTransform(widget.dataSource)?.reduceToValue
+	const first = data.rows[0]
+	if (reduce !== undefined) {
+		const { aggregate = "first" } = reduce
+		if (data.truncated && aggregate !== "first") {
+			return { failed: "Maple can't compare one number worked out from this many rows. Look at both" }
+		}
+		if (first === undefined) return { value: null, unit }
+		// Another name than the query's: the widget shows the first number then.
+		const name = Option.getOrElse(
+			Arr.findFirst(data.columns, (column) =>
+				reduce.field in first
+					? column === reduce.field
+					: column !== "bucket" && isNumeric(first[column]),
+			),
+			() => reduce.field,
+		)
+		const values = Arr.map(
+			Arr.filter(
+				Arr.map(data.rows, (row) => row[name]),
+				isNumeric,
+			),
+			Number,
+		)
+		return {
+			value: values.length === 0 ? null : aggregateValues(values, aggregate).value,
+			unit,
+		}
+	}
 	const numbers = Arr.filter(
-		Arr.map(data.columns, (column) => row?.[column]),
-		(value) => typeof value === "number" || (typeof value === "string" && NUMERIC.test(value)),
+		Arr.map(data.columns, (column) => (data.rowCount === 1 ? first?.[column] : undefined)),
+		isNumeric,
 	)
 	return numbers.length === 1
-		? { value: Number(numbers[0]), unit: widget.display.unit }
+		? { value: Number(numbers[0]), unit }
 		: { value: data.rowCount, note: "Rows", isRowCount: true }
 }
 

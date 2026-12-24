@@ -26,7 +26,8 @@ import type { H } from "./view-parts"
 export const differenceLabel = (expected: number, actual: number): string => {
 	if (expected === actual) return "None"
 	if (expected === 0) return "Only in Maple"
-	const percent = Num.multiply(Num.divideUnsafe(Num.subtract(actual, expected), expected), 100)
+	const base = expected < 0 ? -expected : expected
+	const percent = Num.multiply(Num.divideUnsafe(Num.subtract(actual, expected), base), 100)
 	const size = percent < 0 ? -percent : percent
 	const text = size < 0.1 ? "Under 0.1%" : `${Num.round(size, 1)}%`
 	return `${text} ${percent < 0 ? "lower" : "higher"}`

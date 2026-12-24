@@ -41,6 +41,8 @@ node .maple-migration/run.mjs tool <name> --schema          # what it takes
 node .maple-migration/run.mjs tool <name> '{"key":"value"}' # call it, or @file.json
 ```
 
+Write the command out each time: a shell variable that holds the whole command fails in zsh.
+
 More than one repository: keep this folder where it is, call the runner by its path, and open one pull request per repository.
 
 ## 2. Find
@@ -105,7 +107,7 @@ Every service that sends to an old tool also sends to Maple. The old tool keeps 
 - Product events, `identify` calls and session recordings of a browser app move with `@maple-dev/browser`. Take over the masking rules before you turn recording on.
 - Changes to a Collector, agent or other infrastructure: ask first, and use a separate pull request.
 
-Verify with a real request and a real error on this machine that both tools receive them, and that `find_errors` shows the error with its type. Run it with `deployment.environment.name` set to `development`: production data from here would look like the switch.
+Verify with a real request and a real error on this machine that both tools receive them, that `find_errors` shows the error with its type, and that `search_logs` shows its log. Check every service: an exporter that is set up wrong often drops data without an error, such as Node's `BatchLogRecordProcessor`, which now takes `{ exporter }` instead of the exporter. Run it with `deployment.environment.name` set to `development`: production data from here would look like the switch.
 
 The pull request says what changes per service, that the old tool stays, that the public key is meant to be in the code, and how you verified it. Report it, and again when it is merged or closed:
 
@@ -178,7 +180,7 @@ node .maple-migration/run.mjs tool compare_migration_item @.maple-migration/comp
 
 Send what the old tool shows, also when it looks wrong, and never adjust a number to make it fit. When one differs, the answer lists the likely causes in order: repair the object in Maple and compare it again. If a difference is right, or you can't repair it, compare once more with a `note` saying why in one line, such as `"Maple leaves out health checks"`. Only the person can accept it.
 
-When everything is compared, call `finish_migration_check`. The person then turns the alerts on, on the Migration page. Do it yourself only when they ask.
+When everything is compared, call `finish_migration_check`, with a `summary` of one line and at most 300 characters. The person then turns the alerts on, on the Migration page. Do it yourself only when they ask.
 
 ## 7. Remove
 

@@ -12,6 +12,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, DateTime, Number as Num, String as Str } from "effect"
 import type { PageState } from "./def"
 import {
+	billedHistory,
 	byTool,
 	cannotMoveTotal,
 	historyName,
@@ -216,13 +217,14 @@ export const PlannedUsagePanel = (h: H, migration: V2Migration) => {
 
 /** What the imported history has added so far. */
 export const UsagePanel = (h: H, migration: V2Migration) => {
-	if (selectedHistory(migration).length === 0) return null
+	const history = billedHistory(migration)
+	if (history.length === 0) return null
 	const { soFar, total } = usageOf(migration)
 	// A stopped one adds nothing more either.
 	const isDone = isImportOver(migration) || migration.stopped_at !== null
 	const rows = usageRows(
 		migration,
-		Arr.filter(selectedHistory(migration), (row) => row.imported_records > 0),
+		Arr.filter(history, (row) => row.imported_records > 0),
 		importedFigures,
 	)
 	return Panel(h, { divided: true }).children(

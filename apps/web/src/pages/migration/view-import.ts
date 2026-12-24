@@ -22,6 +22,7 @@ import { Array as Arr, Number as Num } from "effect"
 import {
 	expectedIssues,
 	importedFigures,
+	importedPart,
 	importedShare,
 	isImportOver,
 	isShared,
@@ -74,7 +75,7 @@ const stateOf = (migration: V2Migration, row: V2MigrationHistory): State => {
 }
 
 const importedAmount = (migration: V2Migration, row: V2MigrationHistory): string => {
-	if (!isImported(row)) return "Live only"
+	if (!isImported(row) && row.imported_records === 0) return "Live only"
 	const total = amountLabel(row.signal, row)
 	const soFar = amountLabel(row.signal, importedFigures(row))
 	if (total === null || soFar === null) return `${formatNumber(row.imported_records)} records`
@@ -89,14 +90,17 @@ const sentDays = (migration: V2Migration, row: V2MigrationHistory): string =>
 
 const Timeline = (h: H, migration: V2Migration, row: V2MigrationHistory, axis: number) => {
 	const days = isImported(row) ? row.days : 0
-	const imported = Num.multiply(days, importedShare(row))
+	const settled = Num.multiply(days, importedShare(row))
+	const imported = Num.multiply(days, importedPart(row))
 	const isLive = migration.live_at !== null
 	return SegmentedBar(h, {
 		className: "h-3.5 min-w-48 rounded-xs bg-transparent",
 		label: `${countLabel(Num.round(imported, 0), "day")} of ${days} imported`,
 		segments: [
 			{ key: "before", value: Num.subtract(axis, days), className: "bg-transparent" },
-			{ key: "to-come", value: Num.subtract(days, imported), className: BAR.toCome },
+			{ key: "to-come", value: Num.subtract(days, settled), className: BAR.toCome },
+			// Left out or refused: neither in Maple nor on its way.
+			{ key: "left-out", value: Num.subtract(settled, imported), className: "bg-transparent" },
 			{ key: "imported", value: imported, className: BAR.imported },
 			{
 				key: "first-live",

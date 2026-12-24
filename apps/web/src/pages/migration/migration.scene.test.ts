@@ -1,5 +1,6 @@
 import type { V2Migration, V2MigrationUpdateParams } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
@@ -367,6 +368,10 @@ it("lists the days that differ before the ones that match", async () => {
 				s.loaded("days", MIGRATION_DAYS)
 				s.expect(Locator.text("23 of 30 days match")).toExist()
 				s.expect(Locator.text("5.8% lower")).toExist()
+				// A later read that fails leaves the days in place and says so.
+				s.loadFailed("days", toLoadFailure(new Error("down")))
+				s.expect(Locator.text("23 of 30 days match")).toExist()
+				s.expect(Locator.text("Couldn't load the days")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

@@ -236,6 +236,43 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 	expect(pointsOf("signoz_calls_total")).toEqual([])
 })
 
+it("compares a total that was quiet over midnight with its last point", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const pointsAt = (points: ReadonlyArray<readonly [hour: number, value: number]>) =>
+		Arr.map(points, ([hour, value]) => ({ at: midnight(1) + hour * HOUR_MS, value }))
+	const total = { metric: "orders", temporality: "Cumulative", grows: true } as const
+	const signoz = makeFakeSignoz({
+		series: [
+			{
+				...total,
+				points: pointsAt([
+					[-2, 100],
+					[0, 110],
+					[0.5, 115],
+				]),
+			},
+			// New on this day.
+			{
+				...total,
+				metric: "refunds",
+				points: pointsAt([
+					[1, 40],
+					[2, 43],
+				]),
+			},
+		],
+	})
+	const { run } = await setUp(signoz, maple)
+	await run("inventory")
+	const uploaded = await run("upload", "--day", dayOf(1))
+	expect(uploaded.output).toContain(`signoz metrics ${dayOf(1)} sent records=3 parts=1 tool_count=3\n`)
+	expect(Arr.map(maple.recordsOf("signoz", "metrics"), (record) => [record.name, record.value])).toEqual([
+		["orders", 10],
+		["orders", 5],
+		["refunds", 3],
+	])
+})
+
 it.each(["query API", "ClickHouse"])(
 	"reads equal times over page borders once through the %s",
 	async (route) => {

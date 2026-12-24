@@ -179,7 +179,8 @@ const NavRow = <M>(
 					link: { href: item.href, currentPath },
 					hasTooltip: true,
 				}),
-				item.title,
+				// The rail hides the status beside the row.
+				item.status === undefined ? item.title : `${item.title}: ${item.status.label}`,
 			)
 			.children(
 				Icon(h, item.icon, { size: 18 }),

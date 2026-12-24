@@ -221,7 +221,9 @@ it("hands out every record once when many share a time at a border", async () =>
 	})
 	const { run } = await setUp(posthog, maple)
 	await run("inventory")
-	expect(await run("upload")).toMatchObject({ code: 0 })
+	const uploaded = await run("upload")
+	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
+	expect(uploaded.output).not.toContain("DIFFERS")
 	for (const [signal, count] of [
 		["events", 2501],
 		["logs", 2501],
@@ -241,7 +243,8 @@ it("finds events that reached PostHog days later and exports each day once", asy
 	const noon = daysAgo(5)
 	const posthog = makeFakePosthog({
 		events: [
-			...Arr.makeBy(10, (index) => event(index, noon)),
+			// So many that the last one is less than one in a thousand.
+			...Arr.makeBy(2000, (index) => event(1000 + index, noon)),
 			event(20, noon, { arrived: later(noon, DAY_MS) }),
 			event(21, noon, { arrived: later(noon, 3 * DAY_MS) }),
 			...Arr.makeBy(10, (index) => event(30 + index, daysAgo(4))),
@@ -251,7 +254,9 @@ it("finds events that reached PostHog days later and exports each day once", asy
 	await run("inventory")
 	posthog.intervals.length = 0
 	const uploaded = await run("upload")
-	expect(uploaded.output).toContain(`posthog events ${dayOf(noon)} sent records=12 parts=1 tool_count=12\n`)
+	expect(uploaded.output).toContain(
+		`posthog events ${dayOf(noon)} sent records=2002 parts=1 tool_count=2002\n`,
+	)
 	expect(uploaded.output).toContain(
 		`posthog events ${dayOf(daysAgo(4))} sent records=10 parts=1 tool_count=10\n`,
 	)
@@ -274,6 +279,19 @@ it("goes on after broken downloads and refused requests", async () => {
 	expect(new Set(idsOf(maple, "events")).size).toBe(3000)
 	expect(idsOf(maple, "events")).toHaveLength(3000)
 	expect(posthog.refusals()).toBeGreaterThan(0)
+})
+
+it("stops at a row it can't read", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const posthog = makeFakePosthog({
+		events: Arr.makeBy(3, (index) => event(index, later(daysAgo(1), index))),
+		brokenRow: 1,
+	})
+	const { run } = await setUp(posthog, maple)
+	const listed = await run("inventory")
+	expect(listed.code, listed.output).toBe(1)
+	expect(listed.output).toContain("after 1 rows")
+	expect(listed.output).not.toContain("after 2 rows")
 })
 
 it("names what the key is missing", async () => {

@@ -28,7 +28,7 @@ import { pendingOAuthPlatform } from "./oauth-return"
 import { LiveFindings, readLiveFindings } from "../model/quick-start-live"
 import { clerkTry, currentClerkOrganization } from "../../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../../platform/region"
-import { SetupKeysTag } from "../../../queries/overview"
+import { QuickStartTag, SetupKeysTag } from "../../../queries/overview"
 import type { Resources } from "../../../platform/resources"
 
 /** A request on the app's `Resources` (API clients, HTTP), captured when its layer is built. */
@@ -175,7 +175,11 @@ export class LoadQuickStartState extends Command.Service<LoadQuickStartState>()(
 
 export class SaveQuickStartState extends Command.Service<SaveQuickStartState>()(
 	"onboarding/SaveQuickStartState",
-	{ args: { key: Schema.String, state: QuickStartState }, success: QuickStartMessage },
+	{
+		args: { key: Schema.String, state: QuickStartState },
+		success: QuickStartMessage,
+		invalidates: () => [QuickStartTag],
+	},
 ) {
 	static readonly layer = this.toLayer(({ key, state }) =>
 		writeQuickStartState(key, state).pipe(Effect.as(QuickStartMessage.Completed())),
