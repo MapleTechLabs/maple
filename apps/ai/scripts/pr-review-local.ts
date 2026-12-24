@@ -1286,7 +1286,7 @@ export const reviewLocally = async (
 				fileSavedFindings({
 					outcome,
 					review: reviewState,
-					modelName: model.name,
+					modelName: passModel.name,
 					usage,
 					submit: (request) =>
 						Effect.sync(() => {
@@ -1310,7 +1310,7 @@ export const reviewLocally = async (
 		"",
 		"| Model | Duration | Tool calls | Input tokens | Output tokens | Cached input | Ended | Close-out |",
 		"| --- | --- | --- | --- | --- | --- | --- | --- |",
-		`| ${model.name} | ${Num.round(Num.divideUnsafe(durationMs, 1000), 0)} s | ${tools.length} | ${usage.input} | ${usage.output} | ${usage.cacheRead} | ${endReason} | ${closedOut ? "yes" : "no"} |`,
+		`| ${passModel.name} | ${Num.round(Num.divideUnsafe(durationMs, 1000), 0)} s | ${tools.length} | ${usage.input} | ${usage.output} | ${usage.cacheRead} | ${endReason} | ${closedOut ? "yes" : "no"} |`,
 		...(promptOverride === undefined ? [] : ["", `Prompt override: \`${args.promptFile}\``]),
 		"",
 	]
@@ -1344,7 +1344,7 @@ export const reviewLocally = async (
 			encodePrettyJson({
 				pr: pr.html_url,
 				headSha: pr.head.sha,
-				model: model.name,
+				model: passModel.name,
 				codeMode: args.codeOnly ? "only" : args.codeMode ? "on" : "off",
 				usage,
 				durationMs,
@@ -1451,7 +1451,7 @@ export const reviewLocally = async (
 		encodePrettyJson({
 			pr: pr.html_url,
 			headSha: pr.head.sha,
-			model: model.name,
+			model: passModel.name,
 			codeMode: args.codeOnly ? "only" : args.codeMode ? "on" : "off",
 			usage,
 			durationMs,

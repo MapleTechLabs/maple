@@ -186,21 +186,27 @@ export const unaccountedFindings = (
 		input.hunted,
 		(finding) => !exact.has(finding) && !claim(finding, forHunted, false),
 	)
+	// A child can report again what an earlier attempt's hunt had, whatever became of that finding. One
+	// for one, and never by a note: two defects on neighbouring lines stay two.
+	const repeated = new Set<PrReviewFindingSubmission>()
+	const repeats = (child: PrReviewFindingSubmission) => {
+		const match = Arr.findFirst(
+			input.hunted,
+			(finding) =>
+				!repeated.has(finding) &&
+				finding.severity !== "info" &&
+				finding.category === child.category &&
+				typeof finding.line === "number" &&
+				near({ path: finding.path ?? "", line: finding.line }, child),
+		)
+		if (Option.isSome(match)) repeated.add(match.value)
+		return Option.isSome(match)
+	}
 	return {
 		hunted,
 		children: Arr.filter(
 			owed,
-			(child) =>
-				!exact.has(child) &&
-				!claim(child, forChild, false) &&
-				// Already going to be posted: a child can report again what an earlier attempt's hunt had.
-				!Arr.some(
-					hunted,
-					(finding) =>
-						typeof finding.line === "number" &&
-						near({ path: finding.path ?? "", line: finding.line }, child) &&
-						finding.category === child.category,
-				),
+			(child) => !exact.has(child) && !claim(child, forChild, false) && !repeats(child),
 		),
 	}
 }

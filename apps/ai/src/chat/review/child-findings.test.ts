@@ -123,6 +123,23 @@ describe("unaccountedFindings", () => {
 		)
 	})
 
+	it("lets one hunted finding stand for one child's repeat, and a note for none", () => {
+		const children = [reported(10, "warn"), reported(12, "warn")]
+		assert.deepEqual(lines({ hunted: [reported(10, "warn")], children }).children, [12])
+		assert.deepEqual(lines({ hunted: [reported(10, "info")], children }).children, [10, 12])
+	})
+
+	it("knows a child's repeat of a hunted finding the pass already filed", () => {
+		assert.deepEqual(
+			lines({
+				hunted: [reported(10, "warn")],
+				children: [reported(11, "warn")],
+				filed: [filed(10, "warn", "correctness")],
+			}),
+			{ hunted: [], children: [] },
+		)
+	})
+
 	it("drops a child's repeat of a hunted finding, not another defect beside it", () => {
 		const hunted = [reported(10, "warn")]
 		assert.deepEqual(
