@@ -15,6 +15,7 @@ import {
 } from "../../../../integrations/model/overview"
 import type { ProviderSummary } from "../../../../integrations/model/provider"
 import { CLOUDFLARE_STATUS_READ } from "./cloudflare"
+import { accountErrorOf } from "./cloudflare-derive"
 
 // Cloudflare's part of `/integrations` and `/sources/new`: the OAuth grant, its prime, the zone
 // board and Workers card, and "Manage zones".
@@ -43,11 +44,13 @@ export const CLOUDFLARE_SUMMARY: ProviderSummary<CloudflareIntegrationStatus> = 
 				const workersFailing = status.workers?.enabled === true && status.workers.lastError != null
 				const issue = !status.analyticsCapable
 					? "Update access"
-					: erroringZones > 0
-						? `${countLabel(erroringZones, "zone")} erroring`
-						: workersFailing
-							? "Workers sync failing"
-							: null
+					: accountErrorOf(status) !== null
+						? "Traffic collection paused"
+						: erroringZones > 0
+							? `${countLabel(erroringZones, "zone")} erroring`
+							: workersFailing
+								? "Workers sync failing"
+								: null
 				const statParts = [
 					...(zones.length > 0
 						? [`${enabledZones} of ${countLabel(zones.length, "zone")} streaming`]

@@ -129,6 +129,10 @@ export const CF_NEEDS_ACCESS_EMPTY = status({
 
 const REVOKED_ZONES = Arr.map(LIVE_ZONES, (z) => ({ ...z, lastError: "OAuth token revoked by the user" }))
 /** Cloudflare refused the grant: every zone reports it. */
+/** Cloudflare refused the account: the poller turned every zone off and left the reason. */
+export const CF_REFUSED = status({
+	zones: Arr.map(LIVE_ZONES, (z) => ({ ...z, enabled: false, lastError: "Cloudflare: access denied" })),
+})
 export const CF_REVOKED = status({
 	zones: REVOKED_ZONES,
 	accounts: [account("acc_acme", "Acme", REVOKED_ZONES, { revoked: true })],
