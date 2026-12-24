@@ -47,7 +47,8 @@ struct SignalDisplay: Codable {
 		case .p95Latency: self.init(label: "p95 latency", unit: .milliseconds)
 		case .p99Latency: self.init(label: "p99 latency", unit: .milliseconds)
 		case .apdex: self.init(label: "Apdex", unit: .apdex)
-		case .throughput: self.init(label: "Throughput", unit: .perMinute)
+		// The rule compares the requests in its window, not a rate.
+		case .throughput: self.init(label: "Throughput", unit: .count)
 		case .builderQuery: self.init(label: "Query", unit: .plain)
 		case .rawQuery: self.init(label: "Raw query", unit: .plain)
 		// A monitor's hidden rule: down is 1, up is 0, so the value reads as a plain number.
