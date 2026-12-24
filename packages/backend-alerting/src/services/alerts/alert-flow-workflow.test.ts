@@ -12,11 +12,12 @@ import {
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import type { AlertFlowNodeOf } from "@maple/domain/alert-flows"
-import { Array as Arr, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
 
 import { WorkflowEngine } from "effect/workflow"
 import { buildInvestigationPayload } from "./alert-flow-run-inputs"
-import { runClaimedWorkflow } from "./pg-workflow-engine"
+import { runClaimedWorkflow, WorkflowActivityProjection } from "./pg-workflow-engine"
 import {
 	AlertFlowPorts,
 	AlertFlowWorkflow,
@@ -137,6 +138,37 @@ describe("buildInvestigationPayload", () => {
 })
 
 describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
+	it.effect("says what a wait without a recheck and an any-of correlation did", () => {
+		const graph = decodeGraph({
+			nodes: [
+				{ id: "sig_a", kind: "signal", rule_id: ruleA },
+				{ id: "sig_b", kind: "signal", rule_id: ruleB },
+				{ id: "either", kind: "correlate", mode: "any", within_minutes: 5, match_groups_on: [] },
+				{ id: "pause", kind: "wait", minutes: 3, recheck: false },
+				{ id: "notify_all", kind: "notify", destination_ids: [dest1], severity: "warning" },
+			],
+			edges: [
+				{ from: "sig_a", to: "either" },
+				{ from: "sig_b", to: "either" },
+				{ from: "either.met", to: "pause" },
+				{ from: "pause", to: "notify_all" },
+			],
+		})
+		const details = new Map<string, string | null>()
+		const projection = Layer.succeed(WorkflowActivityProjection, {
+			setStep: (step) => void details.set(step.nodeId, step.detail),
+			setContext: () => undefined,
+		})
+		return Effect.gen(function* () {
+			const fiber = yield* Effect.forkChild(AlertFlowWorkflow.execute(makePayload()))
+			// The engine arms its sleep a few turns in, so the clock moves in steps.
+			yield* Effect.repeat(TestClock.adjust("1 minute"), { times: 10 })
+			yield* Fiber.join(fiber)
+			assert.strictEqual(details.get("either"), "a signal breaching")
+			assert.strictEqual(details.get("pause"), "waited 3m")
+		}).pipe(Effect.provide(runOnMemory(makeStubPorts(graph)).pipe(Layer.provideMerge(projection))))
+	})
+
 	it.effect("handles conditional branch merges without deadlocking on the untaken branch", () => {
 		const graph = decodeGraph({
 			nodes: [
