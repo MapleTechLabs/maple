@@ -9,8 +9,8 @@ After replacing an engraving run it, then `generate:og`, and commit both outputs
 
 | Engraving                                                       | Used by                                                  |
 | --------------------------------------------------------------- | -------------------------------------------------------- |
-| [maple-rome-balanced.webp](rome-prompt.md)                      | Homepage hero                                            |
-| [maple-rome-ultrawide.webp](rome-ultrawide-prompt.md)           | Homepage hero from 1800px                                |
+| [maple-rome-balanced.webp](rome-prompt.md)                      | Homepage hero on phones                                  |
+| [maple-rome-ultrawide.webp](rome-ultrawide-prompt.md)           | Homepage hero                                            |
 | [maple-rome-arch.webp](rome-arch-prompt.md)                     | Homepage closing arch                                    |
 | `maple-compare-panorama.webp`                                   | Homepage proof chapter, compare and alternatives closers |
 | [maple-footer-courtyard.webp](footer-courtyard-prompt.md)       | Footer                                                   |

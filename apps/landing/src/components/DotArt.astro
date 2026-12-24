@@ -6,26 +6,25 @@
  * ink of varying opacity from `generate:dots`, shows until then and where a canvas is missing.
  */
 interface Props {
-	/** An engraving in `art/`, by file name. Its phone plate is picked below 768px. */
+	/** An engraving in `art/`, by file name. */
 	plate: string;
+	/** Another composition for screens below 768px, where the phone plate is shown. */
+	phonePlate?: string;
 	width: number;
 	height: number;
 	class?: string;
 	eager?: boolean;
 	/** What the picture shows. Without it the picture is hidden from assistive tech. */
 	alt?: string;
-	/** A wider composition, and the media query it takes over at. */
-	wide?: { plate: string; media: string };
 	/** The dots' colour as "r g b", matching the plate. */
 	ink?: string;
 }
-const { plate, width, height, class: className, eager = false, alt = "", wide, ink = "237 146 53" } = Astro.props;
+const { plate, phonePlate = plate, width, height, class: className, eager = false, alt = "", ink = "237 146 53" } = Astro.props;
 ---
 
 <div class:list={["dot-art", className]} data-ink={ink} aria-hidden={alt ? undefined : "true"}>
 	<picture>
-		<source media="(max-width: 767px)" srcset={`/art/${plate}-phone.avif`} />
-		{wide && <source media={wide.media} srcset={`/art/${wide.plate}.avif`} />}
+		<source media="(max-width: 767px)" srcset={`/art/${phonePlate}-phone.avif`} />
 		<img
 			src={`/art/${plate}.avif`}
 			width={width}

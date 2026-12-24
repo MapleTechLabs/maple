@@ -35,8 +35,8 @@ interface Plate {
 	ground?: Rgb
 	/** For a picture a phone crops closer; a plate scaled up loses its lines. */
 	phoneCols?: number
-	/** Only shown on screens wider than a phone. */
-	wideOnly?: boolean
+	/** Set when only one of the two plates is shown. */
+	only?: "phone" | "desktop"
 }
 
 const AMBER_ON_CHARCOAL = {
@@ -50,8 +50,8 @@ const CHARCOAL_ON_AMBER = { ink: [26, 23, 20], ground: [237, 146, 53] } as const
 const features = [...new Glob("*.webp").scanSync(join(root, "art/features"))].sort()
 
 const PLATES: ReadonlyArray<Plate> = [
-	{ ...AMBER_ON_CHARCOAL, source: "maple-rome-balanced.webp", cols: 800 },
-	{ ...AMBER_ON_CHARCOAL, source: "maple-rome-ultrawide.webp", cols: 1400, wideOnly: true },
+	{ ...AMBER_ON_CHARCOAL, source: "maple-rome-balanced.webp", cols: 800, only: "phone" },
+	{ ...AMBER_ON_CHARCOAL, source: "maple-rome-ultrawide.webp", cols: 1400, only: "desktop" },
 	{ ...AMBER_ON_CHARCOAL, source: "maple-pricing-trade-route.webp", cols: 800 },
 	{
 		...AMBER_ON_CHARCOAL,
@@ -139,8 +139,10 @@ await mkdir(join(root, "art/cards"), { recursive: true })
 for (const plate of PLATES) {
 	const name = basename(plate.source, ".webp")
 	const made = await Promise.all([
-		writePlate(plate, plate.cols, `${name}.avif`),
-		...(plate.wideOnly ? [] : [writePlate(plate, plate.phoneCols ?? PHONE_COLS, `${name}-phone.avif`)]),
+		...(plate.only === "phone" ? [] : [writePlate(plate, plate.cols, `${name}.avif`)]),
+		...(plate.only === "desktop"
+			? []
+			: [writePlate(plate, plate.phoneCols ?? PHONE_COLS, `${name}-phone.avif`)]),
 		writeCard(plate, `${name}.png`),
 	])
 	console.log(`${name}: ${made.join(", ")}`)

@@ -173,19 +173,17 @@
 .monument-hero h1 span {
 	display: block;
 }
-/* The art fills the hero's height (3:2 source → 1.5× the height below the
-   nav) and bleeds off the right edge. No pixel cap: a cap left it stranded in
-   the corner on wide screens, far from the copy in the centered shell. */
+/* One panorama from edge to edge, cropped from the left as needed, with the temple on the right.
+   The width cap on its height keeps the temple clear of the headline on tablets. */
 .monument-hero__art {
 	position: absolute;
 	z-index: -1;
 	right: 0;
 	bottom: 0;
-	width: min(86%, calc((var(--monument-hero-h) - 76px) * 1.5));
-	height: auto;
-	object-fit: contain;
+	width: 100%;
+	height: min(calc(var(--monument-hero-h) - 76px), 56vw);
+	object-fit: cover;
 	object-position: right bottom;
-	mix-blend-mode: normal;
 	pointer-events: none;
 }
 .monument-hero__copy {
@@ -194,6 +192,21 @@
 	margin-top: 26px;
 	width: 430px;
 	max-width: 100%;
+}
+/* On a short laptop the hills reach the copy, so they fade out behind it. */
+@media (min-width: 768px) {
+	.monument-hero__copy::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		inset: -24px -60px -32px;
+		background: var(--home-paper);
+		mask-image:
+			linear-gradient(to right, transparent, black 60px, black calc(100% - 120px), transparent),
+			linear-gradient(to bottom, transparent, black 24px, black calc(100% - 32px), transparent);
+		mask-composite: intersect;
+		pointer-events: none;
+	}
 }
 
 .monument-hero__description {
@@ -536,11 +549,8 @@ html[lang="ja"] .monument-hero h1 span {
 		font-size: 16px;
 	}
 	.monument-hero__art {
-		position: absolute;
-		right: 0;
-		width: 100%;
 		height: auto;
-		bottom: 0;
+		aspect-ratio: 3 / 2;
 	}
 	.monument-hero__colophon {
 		bottom: 12px;
@@ -648,18 +658,12 @@ html[lang="ja"] .monument-hero h1 span {
 .monumental-home [class~="bg-primary/15"]:not(a, button) {
 	background-color: var(--home-pale);
 }
-/* Match the element to the image's intrinsic ratio so fades start at the
-   visible artwork edge, not at the top of an object-fit letterbox. */
 .monument-hero__art {
-	mask-image:
-		linear-gradient(to right, transparent, black 18%),
-		linear-gradient(to bottom, transparent, black 8%, black 92%, transparent);
-	mask-composite: intersect;
+	mask-image: linear-gradient(to bottom, transparent, black 8%, black 85%, transparent);
 }
 @media (max-width: 767px) {
 	.monument-hero__art {
 		mask-image: linear-gradient(to bottom, transparent, black 12%, black 90%, transparent);
-		mask-composite: add;
 	}
 }
 .monumental-home footer .shell > .mt-12 > .flex {
@@ -794,17 +798,4 @@ html[lang="ja"] .monument-hero h1 span {
 
 .monument-hero__headline-accent {
 	color: var(--home-orange);
-}
-
-/* The panorama is one continuous scene, cropped from the left as needed.
-   Keep the temple anchored on the right without stretching its proportions. */
-@media (min-width: 1800px) {
-	.monument-hero__art {
-		width: 100%;
-		height: calc(var(--monument-hero-h) - 76px);
-		object-fit: cover;
-		object-position: right bottom;
-		mask-image: linear-gradient(to bottom, transparent, black 8%, black 85%, transparent);
-		mask-composite: add;
-	}
 }
