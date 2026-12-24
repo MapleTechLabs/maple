@@ -56,5 +56,3 @@ export const toastTextStyles = "flex flex-col gap-0.5"
 export const toastTitleStyles = "font-medium"
 
 export const toastDescriptionStyles = "whitespace-pre-line text-muted-foreground"
-
-export const toastViewportAnchoredStyles = "outline-none"

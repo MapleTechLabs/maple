@@ -6,7 +6,7 @@ import { defineMessageUnion } from "@maple/views/data/tagged-union"
 /**
  * The toast manager of `@maple/ui/toast` (Base UI Toast) as a Submodel the app root owns: one
  * list, newest first, with Base UI's limit, timeouts, measured heights and enter/exit transitions.
- * `toast-view.ts` renders the two "Notifications" regions every page has.
+ * `toast-view.ts` renders the "Notifications" region every page has.
  */
 
 export const ToastType = Schema.Literals(["default", "success", "error", "info", "warning", "loading"])

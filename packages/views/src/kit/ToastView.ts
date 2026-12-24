@@ -23,14 +23,13 @@ import {
 	toastRootStyles,
 	toastTextStyles,
 	toastTitleStyles,
-	toastViewportAnchoredStyles,
 	toastViewportStyles,
 } from "./toast.styles"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 import { MeasureToast, PortalToasts } from "./Toast"
 import { type IconName } from "./icon.helpers"
-// The toast regions (Effect UI), free and anchored, at the bottom right, drawn from the toast
+// The toast region (Effect UI) at the bottom right, drawn from the toast
 // stack's Model as `../ui/toast-view` draws them. `toMessage` lifts the stack's messages into the
 // owner's; the owner runs `../ui/toast`'s update. A view, not a second host: the stack stays one.
 
@@ -44,7 +43,7 @@ const CLOSE_CLASS = Arr.join(
 
 type ToMessage<M> = (message: ToastMessage) => M
 
-/** The live-region attributes both Base UI viewports carry. */
+/** The live-region attributes Base UI's viewport carries. */
 const REGION = {
 	"aria-atomic": "false",
 	"aria-label": "Notifications",
@@ -157,8 +156,6 @@ const ToastRoot = <M>(
 }
 
 /** `Toast.Portal` + `Toast.Viewport`: the bottom-right "Notifications" region and its toasts. */
-
-// The toast regions, free and anchored, at the bottom right.
 const POSITION = "bottom-right"
 
 const ICONS = {
@@ -233,28 +230,3 @@ export const ToastRegion = <M>(h: Html.H<M>, model: Model, toMessage: ToMessage<
 				),
 		)
 }
-
-/** The region for toasts pinned to an element (none are anchored yet). */
-export const ToastAnchoredRegion = <M>(h: Html.H<M>, model: Model) =>
-	h.div
-		.attrs({
-			"data-base-ui-portal": "",
-			"data-slot": "toast-portal-anchored",
-			id: `${model.id}-portal-anchored`,
-		})
-		.onMount(PortalToasts({ slot: "toast-portal-anchored" }))
-		.children(
-			h.div.attrs({
-				...REGION,
-				class: toastViewportAnchoredStyles,
-				"data-slot": "toast-viewport-anchored",
-				role: "region",
-				tabindex: "-1",
-			}),
-		)
-
-/** Both regions, in order, for a root view (the app shell or a lab page). */
-export const ToastRegions = <M>(h: Html.H<M>, model: Model, toMessage: ToMessage<M>) => [
-	ToastAnchoredRegion(h, model),
-	ToastRegion(h, model, toMessage),
-]

@@ -152,7 +152,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/Timestamp.ts` `Timestamp`: `Timestamp` (Effect UI): one instant as the page shows it, with the timezone card on hover, as `../ui/timestamp` draws it.
 - `packages/views/src/kit/Toast.ts` `PortalToasts`, `MeasureToast`: The toast stack's DOM work (Effect UI): the portal to `<body>`, kept above overlays, and the measured height.
 - `packages/views/src/kit/ToastStack.ts` `addToast`, `closeToast`, `updateToasts`: The toast stack's state machine for an Effect UI owner: `../ui/toast`'s Model and messages (Base UI's limit, timeouts, held timers and enter/exit transitions), with its waits as...
-- `packages/views/src/kit/ToastView.ts` `ToastRegion`, `ToastAnchoredRegion`, `ToastRegions`: The toast regions (Effect UI), free and anchored, at the bottom right, drawn from the toast stack's Model as `../ui/toast-view` draws them.
+- `packages/views/src/kit/ToastView.ts` `ToastRegion`: The toast region (Effect UI) at the bottom right, drawn from the toast stack's Model as `../ui/toast-view` draws them.
 - `packages/views/src/kit/Toggle.ts` `TogglePrimitive`, `Toggle`: `Toggle` (Effect UI): a two-state pressed button, alone or as a segment, as `../ui/toggle`.
 - `packages/views/src/kit/ToggleGroup.ts` `ToggleGroupItemRef`, `focusToggleGroupItem`, `toggledValues`, `ToggleGroup`, `ControlledToggleGroup`: `ToggleGroup` (Effect UI): pressed values and a roving tab stop, as `../ui/toggle-group`.
 - `packages/views/src/kit/ToneBars.ts` `ToneBars`: `ToneBars` (Effect UI): a row of bars scaled to the tallest, each in its own tone.
