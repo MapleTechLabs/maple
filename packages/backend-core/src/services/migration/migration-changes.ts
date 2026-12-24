@@ -106,6 +106,8 @@ const setImport = Effect.fnUntraced(function* (
 		importError: null,
 		consecutiveFailures: 0,
 		nextAttemptAt: null,
+		// The failure is over, so the next problem gets its email.
+		...(state === "failed" ? { silentEmailAt: null } : undefined),
 	})
 	return [{ tone: "info", text: "Resumed the import" } as const]
 })
@@ -228,9 +230,10 @@ export const applyMigrationChange = Effect.fnUntraced(function* (
 		change.accept_item === undefined ? unchanged : acceptItem(db, migration, change.accept_item, now),
 	])
 	yield* writeActivity(db, migration, "person", now, Arr.flatten(lines))
+	// The end comes first: the merge of the last removal finishes a migration that is still open.
+	if (change.end !== undefined) yield* endMigration(db, migration, change.end, "person", now)
 	if (change.pull_request_merged !== undefined) {
 		yield* mergePullRequest(db, migration, change.pull_request_merged, now)
 	}
-	if (change.end !== undefined) yield* endMigration(db, migration, change.end, "person", now)
 	yield* updateMigration(db, migration, { updatedAt: now })
 })

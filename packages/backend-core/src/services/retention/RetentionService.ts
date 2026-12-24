@@ -312,11 +312,17 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 							),
 							imports: db.run(
 								PG.from(Migrations)
-									.select(($) => ({ orgId: $.orgId, finishedAt: $.importFinishedAt }))
+									.select(($) => ({
+										orgId: $.orgId,
+										finishedAt: $.importFinishedAt,
+										stoppedAt: $.stoppedAt,
+									}))
 									.where(($) => [
-										$.importFinishedAt.gte(Num.subtract(readAtMs, IMPORT_MATTERS_MS)),
-									])
-									.orderBy(["finishedAt", "asc"]),
+										PG.or(
+											$.importFinishedAt.gte(Num.subtract(readAtMs, IMPORT_MATTERS_MS)),
+											$.stoppedAt.gte(Num.subtract(readAtMs, IMPORT_MATTERS_MS)),
+										),
+									]),
 							),
 						}),
 						{ isolationLevel: "repeatable read", accessMode: "read only" },
@@ -324,12 +330,20 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 				)
 				const sourcesByOrg = Arr.groupBy(sources, (row) => row.orgId)
 				const overridesByOrg = new Map(Arr.map(policies, (row) => [row.orgId, row.retentionDays]))
+				// One that was stopped brought data too.
+				const ends = Arr.map(imports, ({ orgId, finishedAt, stoppedAt }) => ({
+					orgId,
+					endedAt: Num.max(finishedAt ?? stoppedAt ?? 0, stoppedAt ?? finishedAt ?? 0),
+				}))
 				// Twice per import: as it finishes, and once its last rows can be read.
 				const importedByOrg = new Map(
-					Arr.map(imports, ({ orgId, finishedAt }) => {
-						const settledAt = Num.sum(finishedAt ?? 0, IMPORT_SETTLES_MS)
-						return [orgId, readAtMs < settledAt ? (finishedAt ?? 0) : settledAt]
-					}),
+					Arr.map(
+						Arr.sortWith(ends, ({ endedAt }) => endedAt, Num.Order),
+						({ orgId, endedAt }) => {
+							const settledAt = Num.sum(endedAt, IMPORT_SETTLES_MS)
+							return [orgId, readAtMs < settledAt ? endedAt : settledAt]
+						},
+					),
 				)
 				const orgIds = Arr.dedupe([
 					...Arr.map(policies, (row) => row.orgId),

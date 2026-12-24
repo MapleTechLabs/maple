@@ -60,6 +60,7 @@ const migrationsColumns = {
 	/** Claimed before sending, so each email goes out at most once. */
 	historyEmailAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "history_email_at" }),
 	checkEmailAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "check_email_at" }),
+	/** About the last problem: a silent service or a failed import. */
 	silentEmailAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "silent_email_at" }),
 	createdAt,
 	updatedAt,
