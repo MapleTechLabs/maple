@@ -98,7 +98,8 @@ final class AlertsHubModels {
 			guard let count = Self.count(issues.state) else { return nil }
 			return UnderlineTabBadge(text: issues.canLoadMore ? "\(count)+" : "\(count)")
 		case .incidents:
-			guard let count = Self.count(incidents.state) else { return nil }
+			// The All filter lists resolved alerts too; the red number is the open ones.
+			guard let count = Self.count(incidents.state, where: { $0.incident.status == .open }) else { return nil }
 			return UnderlineTabBadge(text: "\(count)", tint: count > 0 ? Token.destructive : Token.mutedForeground)
 		case .anomalies:
 			guard let count = Self.count(anomalies.state) else { return nil }
@@ -106,9 +107,11 @@ final class AlertsHubModels {
 		}
 	}
 
-	private static func count<Element>(_ state: LoadState<[Element]>) -> Int? {
+	private static func count<Element>(
+		_ state: LoadState<[Element]>, where isCounted: (Element) -> Bool = { _ in true }
+	) -> Int? {
 		switch state {
-		case .loaded(let items): items.count
+		case .loaded(let items): items.count(where: isCounted)
 		case .empty: 0
 		case .loading, .failed: nil
 		}
