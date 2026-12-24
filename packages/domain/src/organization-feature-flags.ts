@@ -43,6 +43,8 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	 * `ai_evaluations` stores every org's scores, as any telemetry is stored.
 	 */
 	llmEvals: DisabledByDefaultFeatureFlag,
+	/** Gates migrations from other tools: the page, the v2 API, the import job and the MCP tools. */
+	migrations: DisabledByDefaultFeatureFlag,
 	/** Gates the scheduled security audit API; internal-only while it is built out. */
 	securityAudit: DisabledByDefaultFeatureFlag,
 	/**
@@ -57,6 +59,7 @@ export const OrganizationFeatureFlags = Schema.Struct({
 		dataSources: "datasources",
 		deployments: "deployments",
 		llmEvals: "llmevals",
+		migrations: "migrations",
 		securityAudit: "securityaudit",
 		securityPosture: "securityposture",
 	}),
@@ -73,6 +76,7 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	dataSources: false,
 	deployments: false,
 	llmEvals: false,
+	migrations: false,
 	securityAudit: false,
 	securityPosture: false,
 }
@@ -88,6 +92,7 @@ export const ENABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	dataSources: true,
 	deployments: true,
 	llmEvals: true,
+	migrations: true,
 	securityAudit: true,
 	securityPosture: true,
 }

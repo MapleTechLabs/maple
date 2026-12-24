@@ -1,0 +1,99 @@
+// Whether Maple shows the same as the old tool. The agent only hands in the old tool's numbers: these
+// functions decide, for the MCP tools and the page alike.
+
+import { Array as Arr, Number as Num, Option, Record as Rec } from "effect"
+import type { MigrationCheckPart, MigrationCheckState, MigrationItemCheck, MigrationItemKind } from "./model"
+
+export const MATCH_RULE =
+	"Numbers match within 5 percent, and whole numbers below 20 within 1. An SLO's attainment matches within 0.1 points. No data matches no data."
+
+const distance = (left: number, right: number): number => {
+	const difference = Num.subtract(left, right)
+	return difference < 0 ? -difference : difference
+}
+
+export const numbersMatch = (expected: number | null, actual: number | null): boolean => {
+	if (expected === null || actual === null) return expected === actual
+	const difference = distance(actual, expected)
+	if (
+		Number.isInteger(expected) &&
+		Number.isInteger(actual) &&
+		distance(expected, 0) < 20 &&
+		difference <= 1
+	) {
+		return true
+	}
+	return difference <= Num.multiply(0.05, distance(expected, 0))
+}
+
+/** 99.9% and 95% are close as numbers and far apart as attainment. */
+export const attainmentMatches = (expected: number | null, actual: number | null): boolean =>
+	expected === null || actual === null
+		? expected === actual
+		: Num.round(distance(actual, expected), 6) <= 0.1
+
+const plain = (value: number | null): string => (value === null ? "no data" : `${Num.round(value, 4)}`)
+
+const PART_LABELS = {
+	fired: "Times fired",
+	last_value: "Last value",
+	attainment: "Attainment",
+	interval_seconds: "Time between checks",
+} as const
+
+/** A part's name for a person. A dashboard's parts are its widgets, named by their titles. */
+export const partLabel = (kind: MigrationItemKind, name: string): string =>
+	kind === "dashboard" ? name : Option.getOrElse(Rec.get<string, string>(PART_LABELS, name), () => name)
+
+/** What came out, as one line a person can read. */
+export const checkSummary = (kind: MigrationItemKind, parts: ReadonlyArray<MigrationCheckPart>): string => {
+	const differing = Arr.filter(parts, (part) => !part.matches)
+	const first = differing[0]
+	if (kind === "dashboard") {
+		if (parts.length === 1) return first === undefined ? "Its widget matches" : "Its widget differs"
+		return first === undefined
+			? `All ${parts.length} widgets match`
+			: `${differing.length} of ${parts.length} widgets ${differing.length === 1 ? "differs" : "differ"}`
+	}
+	if (first === undefined) return "The same as in the old tool"
+	return first.actual === null && first.note !== null
+		? first.note
+		: `${partLabel(kind, first.name)}: ${plain(first.expected)} in the old tool, ${plain(first.actual)} in Maple`
+}
+
+const sameNumbers = (before: ReadonlyArray<MigrationCheckPart>, now: ReadonlyArray<MigrationCheckPart>) =>
+	before.length === now.length &&
+	Arr.every(
+		Arr.zip(before, now),
+		([old, part]) =>
+			old.name === part.name && old.expected === part.expected && old.actual === part.actual,
+	)
+
+/** An accepted difference stays accepted only while it is that very difference. */
+export const checkStateAfter = (
+	before: { readonly checkState: MigrationCheckState; readonly check: MigrationItemCheck | null },
+	parts: ReadonlyArray<MigrationCheckPart>,
+): MigrationCheckState => {
+	if (Arr.every(parts, (part) => part.matches)) return "matches"
+	return before.checkState === "accepted" && before.check !== null && sameNumbers(before.check.parts, parts)
+		? "accepted"
+		: "differs"
+}
+
+/** `open`: not everything of the day is counted yet. */
+export type MigrationDayCheck = "matches" | "differs" | "open"
+
+/** A day matches when all the old tool counts was sent, and all that was imported is in Maple. */
+export const dayCheckOf = (day: {
+	readonly uploaded: boolean
+	readonly source_records: number | null
+	readonly uploaded_records: number
+	readonly imported_records: number
+	readonly maple_records: number | null
+}): MigrationDayCheck => {
+	if (!day.uploaded || day.maple_records === null) return "open"
+	return (day.source_records === null || numbersMatch(day.source_records, day.uploaded_records)) &&
+		numbersMatch(day.imported_records, day.maple_records)
+		? "matches"
+		: "differs"
+}

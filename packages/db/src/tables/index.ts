@@ -69,6 +69,18 @@ import { Investigations } from "./investigations"
 import { LinearFeatureSettings } from "./linear-feature-settings"
 import { LiveActivities } from "./live-activities"
 import { McpOAuthClients, McpOAuthAuthorizations, McpOAuthRefreshTokens } from "./mcp-oauth"
+import {
+	MigrationActivity,
+	MigrationAgents,
+	MigrationDays,
+	MigrationFiles,
+	MigrationItems,
+	MigrationProblems,
+	MigrationPullRequests,
+	MigrationServices,
+	MigrationTools,
+	Migrations,
+} from "./migrations"
 import { MobileDevices } from "./mobile-devices"
 import { OAuthConnections, OAuthAuthStates } from "./oauth-connections"
 import { OrgOnboardingState } from "./onboarding"
@@ -199,6 +211,7 @@ export * from "./investigations"
 export * from "./linear-feature-settings"
 export * from "./live-activities"
 export * from "./mcp-oauth"
+export * from "./migrations"
 export * from "./mobile-devices"
 export * from "./oauth-connections"
 export * from "./onboarding"
@@ -319,6 +332,16 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	McpOAuthClients,
 	McpOAuthAuthorizations,
 	McpOAuthRefreshTokens,
+	MigrationActivity,
+	MigrationAgents,
+	MigrationDays,
+	MigrationFiles,
+	MigrationItems,
+	MigrationProblems,
+	MigrationPullRequests,
+	MigrationServices,
+	MigrationTools,
+	Migrations,
 	MobileDevices,
 	OAuthConnections,
 	OAuthAuthStates,

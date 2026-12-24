@@ -16,6 +16,7 @@ export const MEMBER: ClerkOrganization = {
 		dataSources: false,
 		deployments: false,
 		llmEvals: false,
+		migrations: false,
 		securityAudit: false,
 		securityPosture: false,
 	},
