@@ -4314,3 +4314,8 @@
 +-- projectRevision: d28c0dad52b70d48596f3a772424e04344b3fa94b51a3ee9bad004e8862a2539
 -- @@ 1405,0
 +    DeploymentEnv LowCardinality(String) DEFAULT coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment']),
+-- === v81 ===
+-- @@ 2,1
++-- projectRevision: 58615c9934ebbb11eb39308993e17805297ea59b2f24ecc2762527165da090f9
+-- @@ 443,0
++    DeploymentEnv LowCardinality(String) DEFAULT coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment']),

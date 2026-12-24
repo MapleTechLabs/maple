@@ -20,7 +20,12 @@ import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter, AttributeFilterLeaf } from "@maple/domain/query-engine"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition, valueCondition } from "../../traces-shared"
-import type { AttributeIndexMode, LogBodySearchMode, LogEventNameSource } from "../../capabilities"
+import type {
+	AttributeIndexMode,
+	EnvironmentSource,
+	LogBodySearchMode,
+	LogEventNameSource,
+} from "../../capabilities"
 import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
 import {
 	inclusionCondition,
@@ -67,6 +72,8 @@ interface LogsQueryOpts {
 	 * attribute the column is computed from, which every warehouse can answer.
 	 */
 	eventNameSource?: LogEventNameSource
+	/** Unset reads the attributes, which every store has. */
+	environmentSource?: EnvironmentSource | undefined
 }
 
 const hasEventNames = (opts: LogsQueryOpts): boolean =>
@@ -199,12 +206,19 @@ const logRecordIdentity = ($: ColumnAccessor<typeof Datasources.logs.columns>): 
 	return CH.hex(compileFnCall<unknown>("MD5", CH.toJSONString(record)))
 }
 
+/** A record's deployment environment, from its own column where the warehouse has one. */
+const logEnvironment = (
+	$: ColumnAccessor<typeof Datasources.logs.columns>,
+	opts: Pick<LogsQueryOpts, "environmentSource">,
+): CH.Expr<string> =>
+	opts.environmentSource === "column" ? $.DeploymentEnv : deploymentEnvExpr($.ResourceAttributes)
+
 function environmentCondition(
 	$: ColumnAccessor<typeof Datasources.logs.columns>,
 	opts: LogsQueryOpts,
 ): CH.Condition | undefined {
 	if (opts.environments === undefined || opts.environments.length === 0) return undefined
-	const envAttr = deploymentEnvExpr($.ResourceAttributes)
+	const envAttr = logEnvironment($, opts)
 	const needle = opts.matchModes?.deploymentEnv === "contains" ? soleValue(opts.environments) : undefined
 	if (needle !== undefined) return CH.positionCaseInsensitive(envAttr, CH.lit(needle)).gt(0)
 	return CH.inList(envAttr, opts.environments)
@@ -265,7 +279,7 @@ function rawEnvNamespaceConditions(
 		environmentCondition($, opts),
 		namespaceCondition($, opts),
 		opts.excludedEnvironments !== undefined && opts.excludedEnvironments.length > 0
-			? CH.notInList(deploymentEnvExpr($.ResourceAttributes), opts.excludedEnvironments)
+			? CH.notInList(logEnvironment($, opts), opts.excludedEnvironments)
 			: undefined,
 		opts.excludedNamespaces !== undefined && opts.excludedNamespaces.length > 0
 			? CH.notInList($.ResourceAttributes.get("service.namespace"), opts.excludedNamespaces)
@@ -1161,7 +1175,7 @@ function logsFacetsQuerySpliced(
 
 	const envQuery = splicedLogsFacetValues(
 		opts,
-		($) => deploymentEnvExpr($.ResourceAttributes),
+		($) => logEnvironment($, opts),
 		($) => $.DeploymentEnv,
 		true,
 	)
@@ -1258,12 +1272,12 @@ function logsFacetsQueryFromRaw(
 		.select(($) => ({
 			severityText: CH.lit(""),
 			serviceName: CH.lit(""),
-			deploymentEnv: deploymentEnvExpr($.ResourceAttributes),
+			deploymentEnv: logEnvironment($, opts),
 			namespace: CH.lit(""),
 			count: CH.count(),
 			facetType: CH.lit("deploymentEnv"),
 		}))
-		.where(($) => [...baseWhere($), deploymentEnvExpr($.ResourceAttributes).neq("")])
+		.where(($) => [...baseWhere($), logEnvironment($, opts).neq("")])
 		.groupBy("deploymentEnv")
 		.orderBy(["count", "desc"], ["deploymentEnv", "asc"])
 		.limit(100)
