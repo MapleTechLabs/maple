@@ -1,5 +1,6 @@
 ---
 import { buttonVariants } from "@maple/views/kit/button.styles";
+import DotArt from "../components/DotArt.astro";
 import Icon from "../components/Icon.astro";
 import ComponentSpecimen from "../components/design-system/ComponentSpecimen.astro";
 import Specimen from "../components/design-system/Specimen.astro";
@@ -9,7 +10,7 @@ import { sections, repository } from "../components/design-system/catalog";
 
 <Shell>
 	<div slot="hero" class="ds-hero">
-		<img class="ds-engraving" alt="" src="/art/features/distributed-tracing.webp" fetchpriority="high" />
+		<DotArt class="ds-art" plate="distributed-tracing" width={1536} height={1024} eager />
 		<div class="relative">
 			<h1>Design system</h1>
 			<p>The foundations, components, and patterns behind Maple’s observability platform.</p>

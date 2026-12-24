@@ -1,6 +1,6 @@
 # Footer courtyard background
 
-Asset: `maple-footer-courtyard.webp`. Generated with built-in GPT Image Gen using `maple-rome-balanced.webp` as the style reference, then optimized to WebP. Rendered behind the actual footer directory and bottom bar at 28% opacity (22% on mobile). The image is enlarged and anchored to the bottom to crop out the empty sky and bring the colonnade behind the link columns, with a fade at the top.
+Asset: `maple-footer-courtyard.webp`. Generated with built-in GPT Image Gen using `maple-rome-balanced.webp` as the style reference, then optimized to WebP. Printed as dots behind the actual footer directory and bottom bar. The image is enlarged and anchored to the bottom to crop out the empty sky and bring the colonnade behind the link columns, with a fade at the top.
 
 ## Prompt
 
