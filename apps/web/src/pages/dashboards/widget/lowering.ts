@@ -476,10 +476,14 @@ const OWNED_DISPLAY_KEYS = new Set<string>(
 	Arr.flatMap(Rec.values(WIDGET_TYPES), (meta) => meta.ownedDisplayKeys),
 )
 
-const thresholdsOf = (state: EditorState) =>
-	state.thresholds.length > 0
-		? Arr.map(state.thresholds, ({ value, color }) => ({ value: parseFiniteNumber(value) ?? 0, color }))
-		: undefined
+/** A line whose value is still blank or half typed is no threshold yet. */
+const thresholdsOf = (state: EditorState) => {
+	const typed = Arr.flatMap(state.thresholds, ({ value, color }) => {
+		const parsed = parseFiniteNumber(value)
+		return parsed === undefined ? [] : [{ value: parsed, color }]
+	})
+	return typed.length > 0 ? typed : undefined
+}
 
 /** A grouped table's columns come from its group-by; an ungrouped one infers them. */
 const tableColumnsOf = (state: EditorState, units: MetricUnits): Display["columns"] => {

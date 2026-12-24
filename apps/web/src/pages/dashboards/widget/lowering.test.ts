@@ -71,5 +71,7 @@ test("a threshold is the text typed until it is saved as a number", () => {
 		buildDisplay(widget, { ...base, thresholds: [{ value, color: "#f00" }] }).thresholds
 	expect(savedOf("0.05")).toEqual([{ value: 0.05, color: "#f00" }])
 	expect(savedOf("-3")).toEqual([{ value: -3, color: "#f00" }])
-	expect(savedOf("")).toEqual([{ value: 0, color: "#f00" }])
+	expect(savedOf("0")).toEqual([{ value: 0, color: "#f00" }])
+	expect(savedOf("")).toBeUndefined()
+	expect(savedOf("-")).toBeUndefined()
 })
