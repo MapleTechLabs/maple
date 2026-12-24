@@ -38,6 +38,10 @@ export const tabOf = (search: Search): Tab =>
 		(): Tab => "events",
 	)
 
+/** A session filter is set, so events without a session (a backend's) are not listed. */
+export const hasPopulationFilter = (search: Search): boolean =>
+	Arr.some(FUNNEL_POPULATION_FILTER_FIELDS, (field) => search[field] !== undefined)
+
 /** The session filters every read on the page takes, unset ones left out. */
 export const populationOf = (
 	search: Search,
