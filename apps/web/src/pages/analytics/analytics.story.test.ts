@@ -274,6 +274,21 @@ describe("web analytics drawn", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("Replays opens on the window the page shows, its default too", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					answered(s.loaded("summary", SUMMARY), "summary")
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					s.expect(HtmlLocator.role("link", { name: "View session replays" })).toHaveAttribute(
+						"href",
+						"/replays?timePreset=1w",
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("Google's search visits point to the Search tab, where Search Console connects", async () => {
 		await expect(
 			run(
