@@ -255,7 +255,12 @@ describe("security repository scan pages", () => {
 						repositories: cleanRepositoriesOf(NOW),
 						findings: noFindings,
 					})
-					s.expect(Locator.text("No open misconfigurations")).toExist()
+					// Each repository row says "No open misconfigurations" too; only the clean state says this.
+					s.expect(
+						Locator.text(
+							"The latest scans checked the Terraform, CloudFormation, Kubernetes, Helm and Dockerfiles at each tracked branch's head.",
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
