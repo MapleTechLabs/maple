@@ -176,9 +176,17 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 					gap: "md",
 				},
 				[
-					failure !== null &&
-						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-							"Couldn't refresh this monitor, so its status may be old. Maple tries again every minute.",
+					// Always mounted, so a screen reader hears the text arrive.
+					Typography(h, {
+						size: "xs",
+						tone: "muted",
+						as: "p",
+						className: failure === null ? "sr-only" : undefined,
+					})
+						.attrs({ role: "status" })
+						.children(
+							failure !== null &&
+								"Couldn't refresh this monitor, so its status may be old. Maple tries again every minute.",
 						),
 					...Body(h, v),
 				],

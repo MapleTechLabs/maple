@@ -270,9 +270,11 @@ describe("uptime monitor page", () => {
 						.resolve(RefreshUptimeStats, Component.noop)
 					const stale = Locator.text("Couldn't refresh this monitor", { exact: false })
 					s.expect(stale).toBeAbsent()
+					// there before it has anything to say, or a screen reader would not announce it
+					s.expect(HtmlLocator.role("status")).toExist()
 					s.loadFailed("monitor", toLoadFailure("offline"))
 					s.expect(text("Couldn't load the monitor")).toBeAbsent()
-					s.expect(stale).toExist()
+					s.expect(Locator.and(HtmlLocator.role("status"), stale)).toExist()
 					s.expect(region("Checks")).toExist()
 					s.click(button("Check now"))
 					s.expectExact(CheckMonitorNow)
