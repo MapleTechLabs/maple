@@ -394,9 +394,8 @@ export class MigrationImportService extends Context.Service<
 
 		const dropDay = (migration: MigrationRow, day: ImportDay, now: number) =>
 			Effect.gen(function* () {
-				const files = yield* dbExecute((db) => loadFilesOfDay(db, migration, day))
-				const isPartial = yield* dbExecute((db) =>
-					db.transaction(dropFilesOfDay(db, migration, day, files, now)),
+				const { files, isPartial } = yield* dbExecute((db) =>
+					db.transaction(dropFilesOfDay(db, migration, day, now)),
 				)
 				yield* Effect.forEach(files, deleteObject, { discard: true })
 				if (isPartial) yield* tellPartial(migration, [day])
@@ -799,7 +798,7 @@ export class MigrationImportService extends Context.Service<
 				Effect.gen(function* () {
 					const countedAt = yield* Clock.currentTimeMillis
 					if (countedAt >= endsAt) return { _tag: "TimeIsUp" } as const
-					// A count that fails is one of the looks too, so one bad week never holds up the others.
+					// A count that fails is one of the looks too, and leaves the days without a number.
 					const counted = yield* readImportedCounts(warehouse, migration, days).pipe(
 						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 							Effect.logWarning("Counting a migration's imported rows failed").pipe(
@@ -808,7 +807,7 @@ export class MigrationImportService extends Context.Service<
 									migrationId: migration.id,
 									cause,
 								}),
-								Effect.as(days),
+								Effect.as(Arr.map(days, (day) => ({ ...day, mapleRecords: null }))),
 							),
 						),
 					)

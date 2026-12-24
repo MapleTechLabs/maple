@@ -21,6 +21,15 @@ const fileIs = (file: MigrationFileRow) => ($: PG.ColumnAccessor<typeof Migratio
 	$.part.eq(file.part),
 ]
 
+/** Uploads and claims of a migration's files go one after the other: each holds its row. */
+const lockMigration = (db: MapleDb, orgId: MigrationRow["orgId"], id: MigrationRow["id"]) =>
+	db.run(
+		PG.from(Migrations)
+			.select("id")
+			.where(($) => [$.orgId.eq(orgId), $.id.eq(id)])
+			.forUpdate(),
+	)
+
 /** Files of one day that are not imported yet. */
 export const loadFilesOfDay = (db: MapleDb, migration: MigrationRow, day: ImportDay) =>
 	db.run(
@@ -112,15 +121,16 @@ const closeFile = (
 /**
  * Removes the files of a day nobody wants. A file with rows in Maple stays, as large as what was
  * read of it, and the day is no longer complete: wanted again, it has to be sent again. Answers
- * whether a part of the day is in Maple.
+ * which files that were, and whether a part of the day is in Maple.
  */
 export const dropFilesOfDay = Effect.fnUntraced(function* (
 	db: MapleDb,
 	migration: MigrationRow,
 	day: ImportDay,
-	files: ReadonlyArray<MigrationFileRow>,
 	now: number,
 ) {
+	yield* lockMigration(db, migration.orgId, migration.id)
+	const files = yield* loadFilesOfDay(db, migration, day)
 	yield* Effect.forEach(files, (file) => closeFile(db, file, now), { discard: true })
 	yield* db.run(
 		PG.update(MigrationDays)
@@ -146,7 +156,7 @@ export const dropFilesOfDay = Effect.fnUntraced(function* (
 			])
 			.limit(1),
 	)
-	return imported.length > 0
+	return { files, isPartial: imported.length > 0 }
 })
 
 /** Without its content the day has to be sent again, unless a new file is here by now: then false. */
@@ -185,13 +195,7 @@ export const dropMissingFile = Effect.fnUntraced(function* (
  * day that is being sent again is no longer complete, and none of it may begin.
  */
 export const claimFile = Effect.fnUntraced(function* (db: MapleDb, file: MigrationFileRow) {
-	// An upload holds this row too.
-	yield* db.run(
-		PG.from(Migrations)
-			.select("id")
-			.where(($) => [$.orgId.eq(file.orgId), $.id.eq(file.migrationId)])
-			.forUpdate(),
-	)
+	yield* lockMigration(db, file.orgId, file.migrationId)
 	const complete = yield* db.run(
 		PG.from(MigrationDays)
 			.select("parts")
@@ -218,6 +222,7 @@ export const claimFile = Effect.fnUntraced(function* (db: MapleDb, file: Migrati
 	return Arr.head(claimed)
 })
 
+/** Never backwards: a turn that lost its lease may write after the one that went on. */
 export const saveFileProgress = (
 	db: MapleDb,
 	file: MigrationFileRow,
@@ -225,7 +230,12 @@ export const saveFileProgress = (
 		MigrationFileRow,
 		"importedBatches" | "importedRecords" | "cutRecords" | "refusedRecords" | "error" | "updatedAt"
 	>,
-) => db.run(PG.update(MigrationFiles).set(progress).where(fileIs(file)))
+) =>
+	db.run(
+		PG.update(MigrationFiles)
+			.set(progress)
+			.where(($) => [...fileIs(file)($), $.importedBatches.lt(progress.importedBatches)]),
+	)
 
 export const finishFile = (db: MapleDb, file: MigrationFileRow, now: number) =>
 	db.run(

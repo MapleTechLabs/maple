@@ -191,6 +191,13 @@ const preview = {
 			end: "2026-12-20T02:20:00.000Z",
 			severity: "critical",
 		},
+		// Healthy for one window, then another incident.
+		{
+			groupKey: "all",
+			start: "2026-12-20T02:20:00.000Z",
+			end: "2026-12-20T02:30:00.000Z",
+			severity: "critical",
+		},
 	],
 }
 
@@ -505,15 +512,15 @@ describe("compare_migration_item", () => {
 		withItems(() =>
 			Effect.gen(function* () {
 				const same = yield* compare("alert", [
-					{ name: "fired", value: 2 },
+					{ name: "fired", value: 3 },
 					{ name: "last_value", value: 0.02 },
 				])
 				expect(same.parts).toMatchObject([
-					{ name: "fired", actual: 2, matches: true },
+					{ name: "fired", actual: 3, matches: true },
 					{ name: "last_value", actual: 0.02, matches: true },
 				])
 				const other = yield* compare("alert", [{ name: "fired", value: 6 }])
-				expect(other.item.summary).toBe("Times fired: 6 in the old tool, 2 in Maple")
+				expect(other.item.summary).toBe("Times fired: 6 in the old tool, 3 in Maple")
 			}),
 		),
 	)
@@ -525,7 +532,7 @@ describe("compare_migration_item", () => {
 					expect(
 						yield* refusal(
 							"compare_migration_item",
-							paramsOf("alert", [{ name: "fired", value: 2 }]),
+							paramsOf("alert", [{ name: "fired", value: 3 }]),
 						),
 					).toContain("only from 2026-12-20T00:00:00.000Z")
 				}),
@@ -626,7 +633,7 @@ describe("finish_migration_check", () => {
 				const listed = yield* call("get_migration", {})
 				expect(listed.text).toMatchSnapshot("get_migration during the check")
 
-				yield* compare("alert", [{ name: "fired", value: 2 }])
+				yield* compare("alert", [{ name: "fired", value: 3 }])
 				yield* compare("slo", [{ name: "attainment", value: 99.8 }])
 				yield* compare("monitor", [{ name: "interval_seconds", value: 60 }])
 				yield* insertRule(db)
