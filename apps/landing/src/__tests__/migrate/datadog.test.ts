@@ -67,7 +67,8 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 			),
 		],
 		spans: [
-			...Arr.makeBy(10, (index) => span(after(daysAgo(1), index), index)),
+			...Arr.makeBy(9, (index) => span(after(daysAgo(1), index), index)),
+			span(after(daysAgo(1), 9), 9, { trace_id: "1".repeat(32) }),
 			span(after(daysAgo(1), 50), 50, {
 				trace_id: "290112412912323456789012345678901234567",
 				parent_id: "12174885344805365765",
@@ -177,6 +178,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 		resource: { "service.version": "1.4.0", "telemetry.sdk.language": "python" },
 	})
 	expect(spans[0]).not.toHaveProperty("parent_span_id")
+	expect(spans[9]).toMatchObject({ trace_id: "1".repeat(32) })
 	expect(spans.at(-1)).toMatchObject({
 		trace_id: 290112412912323456789012345678901234567n.toString(16),
 		parent_span_id: 12174885344805365765n.toString(16).padStart(16, "0"),

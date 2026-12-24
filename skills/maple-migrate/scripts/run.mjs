@@ -929,7 +929,7 @@ const issuesOfOthers = (days, slug) => {
 
 /** Sends what is missing. Returns what it waits for, or null when nothing is left. */
 const sendMissing = async (adapters, state) => {
-	const { done, seen } = state
+	const { done, told } = state
 	for (;;) {
 		const migration = await currentMigration()
 		state.migrationId ??= migration.id
@@ -955,9 +955,14 @@ const sendMissing = async (adapters, state) => {
 			}
 			const isWanted = (signal) => options.signal === undefined || options.signal.includes(signal)
 			const send = async (which) => {
+				const seen = new Set()
 				await sendDay(loaded, migration, which, seen)
 				done.add(`${slug} ${which.signal} ${which.day}`)
 				sent += 1
+				// At once: the days that follow still take a corrected name.
+				const unknown = unknownServices(migration, seen).filter((service) => !told.has(service))
+				if (unknown.length > 0) print(`note: ${serviceHint(unknown)}`)
+				for (const service of unknown) told.add(service)
 			}
 			const daysOf = async (query) =>
 				(await maple(`/v2/migrations/${migration.id}/days?${new URLSearchParams(query)}`)).data
@@ -1006,9 +1011,6 @@ const sendMissing = async (adapters, state) => {
 		}
 		// Sending took time: Maple may want more days by now.
 		if (sent > 0) continue
-		const unknown = unknownServices(migration, seen)
-		if (unknown.length > 0) print(`note: ${serviceHint(unknown)}`)
-		seen.clear()
 		const line = `waiting: ${waiting.join(", ")}. The last days follow an hour after they end, and once every service sends to Maple.`
 		if (options.day && rows.length > 0) {
 			if (waiting.length > 0) return [...notes, line].join("\n")
@@ -1034,7 +1036,8 @@ const upload = async (adapters) => {
 		/** Days that were sent, as `tool signal day`. */
 		done: new Set(),
 		/** Names of services in the records, until they are compared with those Maple knows. */
-		seen: new Set(),
+		/** Service names Maple does not know that were printed already. */
+		told: new Set(),
 	}
 	const every = Number(options.every ?? 60)
 	if (!(every > 0 && every < Infinity)) {

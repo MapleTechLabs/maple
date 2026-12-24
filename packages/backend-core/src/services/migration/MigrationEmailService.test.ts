@@ -226,6 +226,15 @@ describe("MigrationEmailService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("does not call the import finished while another tool is being read", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(LIVE_AT + HOUR_MS, { migration: { readFinishedAt: null } })
+			yield* sendDue
+			assert.deepStrictEqual(subjects(world), [])
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("mails about a silent service while the agent still has days to send", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {

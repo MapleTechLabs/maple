@@ -185,13 +185,13 @@ const logTiers = async (ctx) => {
 	return (tiers = ["indexes", "flex"])
 }
 
-/** 16 or 32 hex characters. Datadog's own ids are decimal, those of OpenTelemetry hex already. */
+/** 16 or 32 hex characters. Datadog's own ids are decimal, those of OpenTelemetry and of 32 characters hex already. */
 const hexId = (value, length, isDecimal) => {
 	// A number this large has lost its last digits.
 	if (value == null || (typeof value === "number" && !Number.isSafeInteger(value))) return null
 	const text = String(value).toLowerCase()
 	const hex =
-		isDecimal && /^\d+$/.test(text)
+		isDecimal && text.length !== 32 && /^\d+$/.test(text)
 			? BigInt(text).toString(16)
 			: /^[0-9a-f]+$/.test(text)
 				? text
@@ -400,28 +400,29 @@ const usedMetrics = ({ dashboards, monitors, slos }) => {
 /** The queries for one metric, and what their points are in Maple. */
 const queriesFor = (name, type, { aggregates, tags }) => {
 	const by = `{*} by {${[...tags].join(",")}}`
-	const over = (method) => `.rollup(${method}, ${METRIC_STEP_S})`
-	const added = (aggregate) => `${aggregate}:${name}${by}.as_count()${over("sum")}`
-	if (["count", "rate", "counter"].includes(type)) return [{ name, kind: "counter", query: added("sum") }]
+	if (["count", "rate", "counter"].includes(type)) {
+		const query = `sum:${name}${by}.as_count().rollup(sum, ${METRIC_STEP_S})`
+		return [{ name, kind: "counter", query }]
+	}
 	if (type === "gauge" || type === null) {
 		return ["avg", ...["sum", "min", "max"].filter((aggregate) => aggregates.has(aggregate))].map(
 			(aggregate) => ({
 				name: aggregate === "avg" ? name : `${name}.${aggregate}`,
 				kind: "gauge",
-				// A sum over hosts is a sum of averages over time, as Datadog draws it.
-				query: `${aggregate}:${name}${by}${over(aggregate === "sum" ? "avg" : aggregate)}`,
+				// Datadog averages over time first: its highest of all hosts is the highest average.
+				query: `${aggregate}:${name}${by}.rollup(avg, ${METRIC_STEP_S})`,
 			}),
 		)
 	}
-	return [...aggregates].map((aggregate) =>
-		aggregate === "count" || aggregate === "sum"
-			? { name: `${name}.${aggregate}`, kind: "counter", query: added(aggregate) }
-			: {
-					name: `${name}.${aggregate}`,
-					kind: "gauge",
-					query: `${aggregate}:${name}${by}.rollup(${METRIC_STEP_S})`,
-				},
-	)
+	return [...aggregates].map((aggregate) => {
+		const isAdded = aggregate === "count" || aggregate === "sum"
+		return {
+			name: `${name}.${aggregate}`,
+			kind: isAdded ? "counter" : "gauge",
+			// The rollup of a distribution has no method: it is taken over all values of the minute.
+			query: `${aggregate}:${name}${by}${isAdded ? ".as_count()" : ""}.rollup(${METRIC_STEP_S})`,
+		}
+	})
 }
 
 let plan
@@ -973,7 +974,7 @@ export default {
 	},
 	access: {
 		url: "https://app.datadoghq.com/organization-settings/service-accounts",
-		about: `on your own Datadog site: Organization Settings, Service Accounts, a service account, New Token, with the scopes ${Object.keys(PROBES).join(", ")}, logs_read_index_data. For everything else that is worth listing also logs_read_config, logs_read_archives, notebooks_read, on_call_read, status_pages_settings_read, usage_read and cases_read. An application key with these scopes works too, together with an API key`,
+		about: `on your own Datadog site: Organization Settings, Service Accounts, a service account, New Token, with the scopes ${Object.keys(PROBES).join(", ")}, logs_read_index_data. For everything else that is worth listing also logs_read_config, logs_read_archives, notebooks_read, on_call_read, status_pages_settings_read and usage_read. An application key with these scopes works too, together with an API key`,
 	},
 
 	async check(ctx) {

@@ -187,8 +187,10 @@ export class MigrationEmailService extends Context.Service<
 				summary.next_step.step === "import" &&
 				code !== "service_silent" &&
 				code !== "merge_pull_request"
+			// Another tool may be found after the import: its history is still to come.
+			const isAllRead = migration.readFinishedAt !== null
 			const history =
-				isImported && !hasMore && migration.historyEmailAt === null
+				isImported && isAllRead && !hasMore && migration.historyEmailAt === null
 					? historyEmail(parts, summary, checkAt > now ? checkAt : null, appUrl)
 					: null
 			const historyAgainAt = history === null ? null : yield* send(migration, "historyEmailAt", history)

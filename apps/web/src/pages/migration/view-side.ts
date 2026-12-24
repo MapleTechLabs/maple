@@ -310,7 +310,7 @@ export const RemovalFactsPanel = (h: H, migration: V2Migration) =>
 			ExplainedRow(h, {
 				icon: "CreditCardIcon",
 				title: "Contracts end separately",
-				detail: `Cancel ${listOf(activeToolNames(migration))} yourself after the merge.`,
+				detail: `Cancel ${listOf(activeToolNames(migration)) || "your old tools"} yourself after the merge.`,
 			}),
 		]),
 	)

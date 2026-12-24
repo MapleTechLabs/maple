@@ -10,16 +10,19 @@ const get = async (ctx, path, query = {}) => {
 	return body
 }
 
+// Every level the tool has, as one of trace, debug, info, warn, error and fatal.
+const SEVERITY = { DEBUG: "debug", INFO: "info", NOTICE: "info", WARNING: "warn", ERROR: "error", CRITICAL: "fatal" }
+
 const logRecord = (line, ctx) => ({
 	type: "log",
 	time: new Date(line.timestamp).toISOString(),
 	service: line.app,
 	environment: line.env,
-	severity: { WARNING: "warn", CRITICAL: "fatal" }[line.level] ?? line.level?.toLowerCase(),
+	severity: SEVERITY[line.level],
 	body: line.message,
 	// Flat keys, scalar values: { user: { id: 7 } } becomes { "user.id": 7 }.
 	attributes: ctx.attributes(line.fields),
-	source_id: line.id,
+	source_id: String(line.id),
 })
 
 export default {

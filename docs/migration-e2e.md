@@ -42,7 +42,8 @@ Between 00:00 and 01:00 UTC the runner waits: it sends a day one hour after it e
   `half-imported`. The steps of the second migration begin with `again-`.
 
 It ends with "Everything matched." or the list of what did not, and exits with 1. A migration that is
-open when it starts is stopped.
+open when it starts is stopped. For a second run on the same UTC day, empty the `migration*` tables
+first: the script sets the time a migration was created, so the one of the last run would count as newer.
 
 Two things would take a day, so the script changes them in Postgres: the migration and its pull request
 are older than the services' first data, and before the check the switch moves back by 24 hours, with a day less of history. For
