@@ -483,3 +483,34 @@ describe("PromQL datasources, discovery variables and what does not carry over",
 		}),
 	)
 })
+
+describe("Grafana variables with several values selected", () => {
+	it.effect("starts on the first value and says the others were left out", () =>
+		Effect.gen(function* () {
+			const variable = (name: string, value: ReadonlyArray<string>) => ({
+				name,
+				type: "custom",
+				query: "prod,staging",
+				multi: true,
+				includeAll: true,
+				current: { value },
+			})
+			const converted = yield* convertGrafanaDashboardToPortable({
+				title: "Environments",
+				schemaVersion: 39,
+				panels: [{ type: "text", title: "About", options: { mode: "markdown", content: "Hi" } }],
+				templating: {
+					list: [
+						variable("env", ["prod", "staging"]),
+						variable("one", ["prod"]),
+						variable("all", ["$__all"]),
+					],
+				},
+			})
+			expect(converted.dashboard.variables?.[0]).toMatchObject({ name: "env", defaultValue: "prod" })
+			expect(converted.warnings).toEqual([
+				'Variable "env" had 2 values selected in Grafana; Maple picks one at a time, so it starts on "prod".',
+			])
+		}),
+	)
+})

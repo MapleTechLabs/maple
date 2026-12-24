@@ -128,7 +128,8 @@ export const mongodbTemplate: TemplateDefinition = {
 		const serviceName = paramValue(params, "service_name")
 		return buildPortableDashboard({
 			name: serviceName ? `${serviceName} — MongoDB` : "MongoDB Overview",
-			description: "MongoDB health — ops, connections, document throughput, cache, and replication.",
+			description:
+				"MongoDB health — ops, connections, document throughput, cache, and operation latency.",
 			tags: ["mongodb"],
 			widgets: widgets(serviceName),
 		})
