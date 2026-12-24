@@ -13,6 +13,9 @@ describe("numbersMatch", () => {
 		[1000, 950, true],
 		[1000, 1051, false],
 		[1000, 949, false],
+		[0.3, 0.315, true],
+		[0.3, 0.285, true],
+		[0.3, 0.3151, false],
 		[-100, -104, true],
 		[-100, 100, false],
 		// Counts below 20 may be one apart.
@@ -98,12 +101,14 @@ it("a day matches when all of it was sent and is in Maple", () => {
 		source_records: 1000,
 		uploaded_records: 1000,
 		imported_records: 900,
+		refused_records: 0,
 		maple_records: 900,
 	}
 	expect(dayCheckOf(day)).toBe("matches")
 	expect(dayCheckOf({ ...day, source_records: null })).toBe("matches")
 	expect(dayCheckOf({ ...day, uploaded_records: 500 })).toBe("differs")
 	expect(dayCheckOf({ ...day, maple_records: 500 })).toBe("differs")
+	expect(dayCheckOf({ ...day, refused_records: 100 })).toBe("differs")
 	expect(dayCheckOf({ ...day, maple_records: null })).toBe("open")
 	expect(dayCheckOf({ ...day, uploaded: false })).toBe("open")
 })

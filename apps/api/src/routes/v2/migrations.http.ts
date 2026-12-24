@@ -1,11 +1,12 @@
 import { HttpApiBuilder } from "effect/http-api"
-import { AlertRuleNotFoundError, CurrentTenant } from "@maple/domain/http"
+import { AlertForbiddenError, AlertRuleNotFoundError, CurrentTenant } from "@maple/domain/http"
 import { isoTimestamp, MapleApiV2, paginateOffsetQuery } from "@maple/domain/http/v2"
 import {
 	MigrationRateLimitedError,
 	MigrationsDisabledError,
 	MigrationUnavailableError,
 } from "@maple/domain/migration/model"
+import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Option, Struct } from "effect"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
@@ -135,6 +136,12 @@ export const HttpV2MigrationsLive = HttpApiBuilder.group(MapleApiV2, "migrations
 					const tenant = yield* enabledTenant
 					// The agent holds a key and is told to leave this to the person.
 					yield* requirePerson
+					// Leaving all of them off is a decision about alerts too.
+					yield* Policy.check(
+						tenant.permissions,
+						"alerts:manage",
+						(denial) => new AlertForbiddenError({ message: denial.message }),
+					)
 					const ready = yield* migrations.alertsToTurnOn(tenant.orgId, params.id, payload.item_ids)
 					const { rules } = yield* alertRules.listRules(tenant.orgId)
 					// Several old alerts may have become one rule.
