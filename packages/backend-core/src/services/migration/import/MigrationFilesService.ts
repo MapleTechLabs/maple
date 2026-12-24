@@ -357,10 +357,11 @@ export class MigrationFilesService extends Context.Service<MigrationFilesService
 										set: content,
 									}),
 							)
-							// A day that was complete is not anymore, until the agent reports it again.
+							// A day that was complete is not anymore, until the agent reports it again. What was
+							// counted for it said nothing about this file.
 							yield* db.run(
 								PG.update(MigrationDays)
-									.set({ parts: null, updatedAt: now })
+									.set({ parts: null, mapleRecords: null, checkedAt: null, updatedAt: now })
 									.where(($) => [
 										$.orgId.eq(orgId),
 										$.migrationId.eq(migrationId),
