@@ -34,7 +34,7 @@ Original shared rounded buttons, sharp frames, thin shared border rules. Dither 
 
 ## Dot art
 
-Every engraving on the site prints as round dots on one even grid: the homepage, the footer, the feature, pricing and compare pages, the docs home, the design system and all social cards. `bun run generate:dots` turns an engraving in `art/` into tone plates; the page styles the `DotArt.astro` box like any image, and `lib/dot-art-live.ts` prints the plate into it at a fixed pitch (`--dot`: 2px, 1.3px on phones, rounded to whole device pixels). The composition belongs to the engraving and its box, so it fits every width; the dots only change the print. In the footer the courtyard stands behind the links, strong beside the logo and faint behind the columns.
+Every engraving on the site prints as round dots on one even grid: the homepage, the footer, the feature, pricing and compare pages, the design system and all social cards. `bun run generate:dots` turns an engraving in `art/` into tone plates; the page styles the `DotArt.astro` box like any image, and `lib/dot-art-live.ts` prints the plate into it at a fixed pitch (`--dot`: 2px, 1.3px on phones, rounded to whole device pixels). The composition belongs to the engraving and its box, so it fits every width; the dots only change the print. In the footer the courtyard stands behind the links, strong beside the logo and faint behind the columns.
 
 With a mouse the picture is alive: light drifts slowly across it, and the dots thin out under the cursor and close behind it. It never pulses. Touch screens and reduced motion get one still print on a plain canvas, with no WebGL and no animation loop.
 

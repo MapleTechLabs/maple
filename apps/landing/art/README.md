@@ -15,6 +15,6 @@ After replacing an engraving run it, then `generate:og`, and commit both outputs
 | `maple-compare-panorama.webp`                                   | Homepage proof chapter, compare and alternatives closers |
 | [maple-footer-courtyard.webp](footer-courtyard-prompt.md)       | Footer                                                   |
 | [maple-pricing-trade-route.webp](pricing-trade-route-prompt.md) | Pricing hero                                             |
-| [features/](features/README.md)                                 | Feature page heroes, docs home, design system            |
+| [features/](features/README.md)                                 | Feature page heroes, design system                       |
 
 Product screenshots are separate.

@@ -4,7 +4,6 @@
 // list of pages, so this page doesn't repeat it.
 import { getCollection } from "astro:content";
 import DocsLayout from "../../layouts/DocsLayout.astro";
-import DotArt from "../../components/DotArt.astro";
 import DocsCategoryIcon from "../../components/docs/DocsCategoryIcon.astro";
 import { LiveTraceWaterfall } from "../../components/live/LiveTraceWaterfall";
 import LanguageLogo from "../../components/docs/LanguageLogo.astro";
@@ -111,9 +110,6 @@ const introduction = bySlug("getting-started/introduction");
                     </p>
                 </div>
                 <figure class="docs-hero__trace">
-                    <div class="docs-hero__scene">
-                        <DotArt class="docs-hero__art" plate="log-management" width={1536} height={1024} eager />
-                    </div>
                     <figcaption>Example checkout trace</figcaption>
                     <div class="docs-hero__waterfall">
                         <LiveTraceWaterfall client:visible />
@@ -264,9 +260,6 @@ const introduction = bySlug("getting-started/introduction");
 
     /* ── Hero ── */
     .docs-hero {
-        position: relative;
-        isolation: isolate;
-        overflow: hidden;
         container-type: inline-size;
         border-bottom: 1px solid var(--border);
     }
@@ -296,33 +289,11 @@ const introduction = bySlug("getting-started/introduction");
         color: var(--foreground);
     }
     .docs-hero__trace {
-        position: relative;
         width: 100%;
         min-width: 0;
         max-width: 44rem;
-        margin-top: clamp(5rem, 24cqw, 9rem);
-    }
-    /* The archive stands behind the trace, as the monuments do on the feature pages. */
-    .docs-hero__scene {
-        --scene: min(100cqw, 36rem);
-        position: absolute;
-        z-index: -1;
-        top: calc(var(--scene) * -0.32);
-        left: calc(50% + 50cqw - var(--scene));
-        width: var(--scene);
-        height: calc(var(--scene) * 2 / 3);
-        pointer-events: none;
-    }
-    :global(.docs-hero__art) {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        object-position: right 20%;
-        opacity: 0.8;
-        mask-image: linear-gradient(to right, transparent, black 45%);
     }
     .docs-hero__waterfall {
-        background: var(--background);
         height: 17rem;
         font-family: var(--font-mono);
     }
@@ -611,15 +582,7 @@ const introduction = bySlug("getting-started/introduction");
             gap: 32px;
         }
         .docs-hero__trace {
-            position: static;
-            margin-top: 0;
             justify-self: end;
-        }
-        .docs-hero__scene {
-            inset: 0 0 auto auto;
-            width: 46%;
-            height: 480px;
-            mask-image: linear-gradient(to bottom, black 60%, transparent);
         }
     }
     /* From here the sidebar is docked and the hero opens the page. */
