@@ -21,6 +21,8 @@ export type HubAnswers = Readonly<{
 	grants?: ReadonlyArray<Policy.Permission>
 	/** The org's `dataSources` flag (default on). */
 	hasDataSources?: boolean
+	/** The org's `migrations` flag (default on). */
+	hasMigrations?: boolean
 	filter?: HubFilter
 }>
 
@@ -66,7 +68,7 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	// the Foldkit baselines drew self-hosted mode's full rail. Their baselines were re-recorded from the
 	// native page; every byte outside the rail `<aside>` matched the Foldkit HTML.
 	["member", { statuses: connected("ok"), grants: MEMBER }],
-	["flag-off", { statuses: connected("ok"), hasDataSources: false }],
+	["flag-off", { statuses: connected("ok"), hasDataSources: false, hasMigrations: false }],
 	["filter-query", { statuses: connected("ok"), filter: "query" }],
 	["attention", { statuses: connected("error"), filter: "attention" }],
 	["attention-all", { statuses: connected("error") }],

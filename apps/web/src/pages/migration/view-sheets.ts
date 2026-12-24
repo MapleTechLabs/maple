@@ -36,7 +36,7 @@ import { Array as Arr, Number as Num, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { failureOf, latestValueOf } from "../../queries/result"
 import type { MigrationQueries, MigrationSheet, PageState } from "./def"
-import { presentKinds } from "./derive"
+import { isOpen, presentKinds } from "./derive"
 import { dayLabel, KIND_LABEL, SIGNAL_LABEL, toolNameOf } from "./format"
 import { type ItemFilter, MigrationMessage } from "./messages"
 import { BACK_TO_LIST_ID, FIRST_CELL, itemRowId, LAST_CELL, SHEET_WIDE_CELL } from "./name-cell"
@@ -300,6 +300,7 @@ const ItemsSheet = (
 							.id(BACK_TO_LIST_ID)
 							.on("click", MigrationMessage.ClosedItem()),
 						open.check_state === "differs" &&
+							isOpen(migration) &&
 							ChangeButton(h, state, {
 								label: "Accept the difference",
 								kind: "accept",

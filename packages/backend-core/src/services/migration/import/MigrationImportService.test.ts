@@ -780,6 +780,28 @@ describe("MigrationImportService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("counts a day later when the last look failed, also after one that worked", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* importWeek
+			const finishedAt = (yield* migrationRow()).importFinishedAt ?? 0
+			const lastAt = finishedAt + 320 * MINUTE_MS
+			world.warehouse.set("migrationImportedCount", [{ tool: "sentry", day: DAY, records: 1 }])
+			yield* TestClock.setTime(finishedAt + 80 * MINUTE_MS)
+			yield* turn
+			world.warehouse.set("migrationImportedCount", [{ day: 1 }])
+			yield* TestClock.setTime(lastAt)
+			assert.deepStrictEqual(yield* turn, { nextAtMs: lastAt + MIGRATION_DAY_MS })
+			world.warehouse.set(
+				"migrationImportedCount",
+				Arr.map(WEEK, (day) => ({ tool: "sentry", day, records: 2 })),
+			)
+			yield* TestClock.setTime(lastAt + MIGRATION_DAY_MS)
+			assert.deepStrictEqual(yield* turn, { nextAtMs: null })
+			assert.isTrue(Arr.every(yield* daysOf(), (day) => day.mapleRecords === 2))
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("wakes up for the next email when nothing is left to import", () => {
 		const world = makeWorld()
 		world.emailsDueAt.push(NOW + MIGRATION_DAY_MS)

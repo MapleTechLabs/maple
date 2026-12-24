@@ -84,7 +84,8 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	ToggledLanguage: { language: Language },
 	ToggledPlatform: { platform: Platform },
 	ChangedLanguageQuery: { query: Schema.String },
-	ClickedContinue: { step: StepIdSchema },
+	/** `skipsLive`: on the connect step of someone whose migration is started. */
+	ClickedContinue: { step: StepIdSchema, skipsLive: Schema.optionalKey(Schema.Boolean) },
 	ClickedBack: { to: StepIdSchema },
 	/** "I'll do this later" on the connect step, with nothing arriving yet. */
 	ClickedDeferConnect: {},

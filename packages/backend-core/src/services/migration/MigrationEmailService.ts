@@ -1,5 +1,6 @@
 // A migration's emails to the person who started it: the history arrived, time to check, something is
-// in the way. Each at most once: its column is claimed before it is sent, and never given back.
+// in the way. Each goes out once: its column is claimed before it is sent, and given back only when
+// the provider did not take it.
 
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Migrations, type MigrationRow } from "@maple/db/tables"
@@ -14,7 +15,17 @@ import { EmailService } from "@maple/backend-platform/EmailService"
 import { Env } from "@maple/backend-platform/Env"
 import { resolveOrgName } from "@maple/backend-core/org/resolve-org-name"
 import { RetentionService } from "@maple/backend-core/retention/RetentionService"
-import { Array as Arr, Clock, Context, Effect, Layer, Number as Num, Order, String as Str } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Number as Num,
+	Order,
+	Predicate,
+	String as Str,
+} from "effect"
 import { checkEmail, historyEmail, importFailedEmail, serviceSilentEmail } from "./migration-emails"
 import { loadMigrationParts, toMigrationSummary } from "./migration-view"
 
@@ -40,6 +51,9 @@ export class MigrationEmailRecipient extends Context.Service<
 
 type EmailColumn = "historyEmailAt" | "checkEmailAt" | "silentEmailAt"
 
+/** When the provider did not take an email. */
+const TRY_AGAIN_MS = Num.multiply(15, 60_000)
+
 export class MigrationEmailService extends Context.Service<
 	MigrationEmailService,
 	{
@@ -61,6 +75,7 @@ export class MigrationEmailService extends Context.Service<
 		const dbExecute = makeDbExecute(database, "MigrationEmailService", unavailable("postgres"))
 		const appUrl = Str.replace(/\/+$/, "")(env.MAPLE_APP_BASE_URL)
 
+		/** Answers when to try again, or null. */
 		const send = Effect.fn("MigrationEmailService.send")(function* (
 			migration: MigrationRow,
 			column: EmailColumn,
@@ -71,7 +86,8 @@ export class MigrationEmailService extends Context.Service<
 				"maple.migration.id": migration.id,
 				"maple.migration.email_kind": column,
 			})
-			const claim: PG.UpdateSetOf<typeof Migrations> = { [column]: yield* Clock.currentTimeMillis }
+			const claimedAt = yield* Clock.currentTimeMillis
+			const claim: PG.UpdateSetOf<typeof Migrations> = { [column]: claimedAt }
 			const claimed = yield* dbExecute((db) =>
 				db.run(
 					PG.update(Migrations)
@@ -89,15 +105,37 @@ export class MigrationEmailService extends Context.Service<
 				),
 			)
 			yield* Effect.annotateCurrentSpan({ "maple.migration.email_claimed": claimed.length > 0 })
-			if (claimed.length === 0) return
+			if (claimed.length === 0) return null
 			const to = yield* recipient.verifiedEmail(migration.createdBy)
 			if (to === null) {
-				return yield* Effect.logWarning("Migration email was not sent: no verified address")
+				yield* Effect.logWarning("Migration email was not sent: no verified address")
+				return null
 			}
 			const orgName = yield* recipient.orgName(migration.orgId)
-			yield* email
+			const unclaim: PG.UpdateSetOf<typeof Migrations> = { [column]: null }
+			return yield* email
 				.send(to, `${content.title} · ${orgName}`, renderMigrationEmail({ ...content, orgName }))
-				.pipe(Effect.catch((error) => Effect.logWarning("Migration email was not sent", error)))
+				.pipe(
+					Effect.as(null),
+					Effect.catch((error) =>
+						Effect.gen(function* () {
+							yield* Effect.logWarning("Migration email was not sent", error)
+							if (error.permanent === true) return null
+							yield* dbExecute((db) =>
+								db.run(
+									PG.update(Migrations)
+										.set(unclaim)
+										.where(($) => [
+											$.orgId.eq(migration.orgId),
+											$.id.eq(migration.id),
+											$[column].eq(claimedAt),
+										]),
+								),
+							)
+							return Num.sum(claimedAt, TRY_AGAIN_MS)
+						}),
+					),
+				)
 		})
 
 		const sendDue = Effect.fn("MigrationEmailService.sendDue")(function* (orgId: OrgId, id: MigrationId) {
@@ -126,17 +164,12 @@ export class MigrationEmailService extends Context.Service<
 			const liveAt = firstLiveAt(services)
 			const checkAt = checkReadyAt(services)
 
-			if (code === "import_failed" && migration.silentEmailAt === null) {
-				yield* send(migration, "silentEmailAt", importFailedEmail(migration, appUrl))
+			if (migration.importState === "failed") {
+				return migration.silentEmailAt === null
+					? yield* send(migration, "silentEmailAt", importFailedEmail(migration, appUrl))
+					: null
 			}
-			if (
-				migration.importState === "failed" ||
-				migration.checkStartedAt !== null ||
-				liveAt === null ||
-				checkAt === null
-			) {
-				return null
-			}
+			if (migration.checkStartedAt !== null || liveAt === null || checkAt === null) return null
 			// A silent service may be what the import waits for, so only the others need its end.
 			const isImported = migration.importState === "done"
 			// A service that went live late can add days to an import that was done.
@@ -148,19 +181,22 @@ export class MigrationEmailService extends Context.Service<
 				isImported && !hasMore && migration.historyEmailAt === null
 					? historyEmail(parts, summary, checkAt > now ? checkAt : null, appUrl)
 					: null
-			if (history !== null) yield* send(migration, "historyEmailAt", history)
+			const historyAgainAt = history === null ? null : yield* send(migration, "historyEmailAt", history)
 			// Also while the agent still sends days, which the step says first.
 			const silent = silentServiceOf({ services, pullRequests: parts.pullRequests }, now)
-			if (silent !== null && migration.silentEmailAt === null) {
-				yield* send(migration, "silentEmailAt", serviceSilentEmail(parts, silent, appUrl))
-			}
-			if (code === "start_check" && migration.checkEmailAt === null) {
-				yield* send(migration, "checkEmailAt", checkEmail(appUrl))
-			}
+			const silentAgainAt =
+				silent !== null && migration.silentEmailAt === null
+					? yield* send(migration, "silentEmailAt", serviceSilentEmail(parts, silent, appUrl))
+					: null
+			const checkAgainAt =
+				code === "start_check" && migration.checkEmailAt === null
+					? yield* send(migration, "checkEmailAt", checkEmail(appUrl))
+					: null
 
 			const isMissing = Arr.some(services, (service) => service.liveSince === null)
 			const ahead = Arr.filter(
 				[
+					...Arr.filter([historyAgainAt, silentAgainAt, checkAgainAt], Predicate.isNotNull),
 					...(isImported && migration.checkEmailAt === null ? [checkAt] : []),
 					// A service counts as silent once the two hours are over, not at their end.
 					...(isMissing && migration.silentEmailAt === null

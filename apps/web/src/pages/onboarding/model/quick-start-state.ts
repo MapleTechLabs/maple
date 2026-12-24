@@ -96,6 +96,8 @@ export const QuickStartState = Schema.Struct({
 	connectDeferred: Schema.optionalKey(Schema.Boolean),
 	/** Moves over from other tools: the connect step hands out the migration's prompt. */
 	isMigrating: Schema.optionalKey(Schema.Boolean),
+	/** The steps {@link continueMigrating} marked as done, so {@link withMigrating} can undo them. */
+	skippedSteps: Schema.optionalKey(Schema.Array(StepIdSchema)),
 })
 
 export type QuickStartState = typeof QuickStartState.Type
@@ -219,21 +221,30 @@ export const deferConnect = (state: QuickStartState): QuickStartState => ({
 export const continueMigrating = (state: QuickStartState): QuickStartState => ({
 	...state,
 	completedSteps: { ...state.completedSteps, connect: true, live: true },
+	skippedSteps: [
+		...(state.skippedSteps ?? []),
+		...Arr.filter(["connect", "live"] as const, (step) => state.completedSteps[step] !== true),
+	],
 	connectDeferred: false,
 	checklistDismissed: true,
 	activeStep: "team",
 })
 
 /** The switch on the connect step; back to a new setup, what {@link continueMigrating} did is undone. */
-export const withMigrating = (state: QuickStartState, isMigrating: boolean): QuickStartState =>
-	isMigrating || state.completedSteps.live !== true
+export const withMigrating = (state: QuickStartState, isMigrating: boolean): QuickStartState => {
+	const { skippedSteps = [], ...rest } = state
+	return isMigrating || skippedSteps.length === 0
 		? { ...state, isMigrating }
 		: {
-				...state,
+				...rest,
 				isMigrating,
-				completedSteps: { ...state.completedSteps, connect: false, live: false },
+				completedSteps: {
+					...state.completedSteps,
+					...Rec.fromEntries(Arr.map(skippedSteps, (step) => [step, false])),
+				},
 				checklistDismissed: false,
 			}
+}
 
 /** Onboarding is over once its last step is done. */
 export const isQuickStartFinished = (state: QuickStartState): boolean =>

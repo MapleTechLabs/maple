@@ -91,7 +91,7 @@ const goodPoints = (migration: V2Migration): ReadonlyArray<Point> => {
 					? "Created in Maple."
 					: totals.accepted === 0
 						? `${matches}.`
-						: `${matches}, ${totals.accepted} accepted with a difference.`
+						: `${totals.matches === 0 ? "" : `${matches}, `}${totals.accepted} accepted with a difference.`
 			return [{ ...GOOD, title: kindCount(totals.created, kind), detail }]
 		}),
 	]
