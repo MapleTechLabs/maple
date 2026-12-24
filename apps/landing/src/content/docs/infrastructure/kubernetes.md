@@ -97,7 +97,7 @@ The command on **Infrastructure → Hosts → Add host → Kubernetes** includes
 
 ## Install with Terraform or Alchemy
 
-The **Install a collector** dialog's **Kubernetes** tab has an **Install with** toggle: **Helm**, **Alchemy** or **Terraform**. Alchemy and Terraform each give you a file to save (without your key) and a command to deploy it that carries your key. Both install the same `maple-k8s-infra` chart, pinned to version `0.6.0`, into the `maple` namespace, and both target your current `kubectl` context. Copy the snippets from the dialog: they include the EU endpoint when your organization needs it.
+The **Install a collector** dialog's **Kubernetes** tab has an **Install with** toggle: **Helm**, **Alchemy** or **Terraform**. Alchemy and Terraform each give you a file to save (without your key) and a command to deploy it that carries your key. Both install the same `maple-k8s-infra` chart, pinned to version `0.7.1`, into the `maple` namespace, and both target your current `kubectl` context. Copy the snippets from the dialog: they include the EU endpoint when your organization needs it.
 
 The dialog's deploy commands put the key on the command line, so your shell history keeps it. The commands below read it with `read -rs` instead, which does not echo it or save it to history. Paste the key when the shell waits for input.
 
@@ -112,7 +112,7 @@ resource "helm_release" "maple_k8s_infra" {
   name             = "maple-k8s-infra"
   repository       = "oci://ghcr.io/mapletechlabs/charts"
   chart            = "maple-k8s-infra"
-  version          = "0.6.0"
+  version          = "0.7.1"
   namespace        = "maple"
   create_namespace = true
 
@@ -224,13 +224,13 @@ To opt many namespaces in at install time, list them under `autoInstrumentation.
 
 ## Per-cloud notes
 
-| Distribution                    | Notes                                                                                                                                                                               |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| EKS standard, GKE Standard, AKS | Works out of the box.                                                                                                                                                               |
-| EKS Fargate                     | The DaemonSet can't run on Fargate nodes. Keep one EC2 node for the agent, and set `presets.fargateMetrics.enabled=true` so per-pod CPU/memory is scraped via the API-server proxy. |
-| GKE Autopilot                   | Only annotate your own namespaces. Mutating webhooks are rejected on Google-managed namespaces.                                                                                     |
-| k3s / kind / k0s                | Works with auto-generated webhook certs (no cert-manager needed).                                                                                                                   |
-| Service mesh (Linkerd, Istio)   | Sidecars rewrite source IPs, but the `k8s.pod.uid` / `(name, namespace)` association keys ride inside the OTLP payload and rescue the workload join. No mesh-side config needed.    |
+| Distribution                    | Notes                                                                                                                                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| EKS standard, GKE Standard, AKS | Works out of the box.                                                                                                                                                                                                                                  |
+| EKS Fargate                     | The DaemonSet can't run on Fargate nodes. Keep one EC2 node for the agent, and set `presets.fargateMetrics.enabled=true` so per-pod CPU/memory is scraped via the API-server proxy.                                                                    |
+| GKE Autopilot                   | Add `--set presets.gkeAutopilot.enabled=true` to the install. Autopilot forbids host mounts and ports, so host metrics and pod logs are not collected. Only annotate your own namespaces. Mutating webhooks are rejected on Google-managed namespaces. |
+| k3s / kind / k0s                | Works with auto-generated webhook certs (no cert-manager needed).                                                                                                                                                                                      |
+| Service mesh (Linkerd, Istio)   | Sidecars rewrite source IPs, but the `k8s.pod.uid` / `(name, namespace)` association keys ride inside the OTLP payload and rescue the workload join. No mesh-side config needed.                                                                       |
 
 ## Troubleshooting
 
