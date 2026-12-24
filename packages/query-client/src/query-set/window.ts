@@ -158,7 +158,18 @@ export interface RunQuerySetWindowInput {
 }
 
 /** Metrics that count something: nothing in a bucket means zero of it. */
-const ADDITIVE_METRICS: ReadonlySet<string> = new Set(["count", "sum", "rate", "increase"])
+const COUNTING_METRICS: ReadonlySet<string> = new Set([
+	"count",
+	"sum",
+	"rate",
+	"increase",
+	// Distinct counts of product events.
+	"sessions",
+	"persons",
+	"users",
+	"visitors",
+	"groups",
+])
 
 /**
  * Lower and execute every query, then evaluate the formulas over the results.
@@ -273,7 +284,7 @@ export const runQuerySetWindow = Effect.fnUntraced(function* <E>(
 					grouped:
 						querySpec.kind === "timeseries" &&
 						Arr.some(querySpec.groupBy ?? [], (key) => key !== "none"),
-					isReading: querySpec.kind === "timeseries" && !ADDITIVE_METRICS.has(querySpec.metric),
+					isReading: querySpec.kind === "timeseries" && !COUNTING_METRICS.has(querySpec.metric),
 					status: "success",
 					error: null,
 					warnings,

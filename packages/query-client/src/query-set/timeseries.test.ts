@@ -123,16 +123,20 @@ describe("runTimeseriesQuerySet", () => {
 			const { executor } = makeExecutor(() =>
 				ok([point("2026-01-02T00:00:00.000Z", { all: 120 }), point("2026-01-02T00:05:00.000Z", {})]),
 			)
-			const quietRow = (aggregation: string) =>
+			const quietRow = (aggregation: string, dataSource: "traces" | "product_events" = "traces") =>
 				Effect.map(
 					runTimeseriesQuerySet(executor, {
-						querySet: set({ queries: [draft({ aggregation })] }),
+						querySet: set({ queries: [draft({ dataSource, aggregation })] }),
 						...WINDOW,
 					}),
 					({ rows }) => rows[1],
 				)
 
 			assert.deepStrictEqual(yield* quietRow("count"), { bucket: "2026-01-02T00:05:00.000Z", A: 0 })
+			assert.deepStrictEqual(yield* quietRow("persons", "product_events"), {
+				bucket: "2026-01-02T00:05:00.000Z",
+				A: 0,
+			})
 			assert.deepStrictEqual(yield* quietRow("p95_duration"), { bucket: "2026-01-02T00:05:00.000Z" })
 		}),
 	)
