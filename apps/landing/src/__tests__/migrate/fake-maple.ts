@@ -99,7 +99,11 @@ interface WrongLine {
 const wrongLines = (signal: MigrationFileSignal, day: string, lines: ReadonlyArray<string>) => {
 	const decode = Schema.decodeUnknownResult(
 		// SAFETY: every record schema is a struct of wire types without services.
-		Schema.toCodecJson(MIGRATION_RECORDS[signal]) as Schema.Codec<{ readonly time?: string }>,
+		Schema.toCodecJson(MIGRATION_RECORDS[signal]) as Schema.Codec<{
+			readonly time?: string
+			readonly kind?: string
+			readonly value?: number
+		}>,
 		{ onExcessProperty: "error" },
 	)
 	return Arr.flatMap(lines, (text, index): ReadonlyArray<WrongLine> => {
@@ -122,9 +126,14 @@ const wrongLines = (signal: MigrationFileSignal, day: string, lines: ReadonlyArr
 				},
 			]
 		}
-		return signal === "issues" || new Date(record.success.time ?? "").toISOString().startsWith(day)
-			? []
-			: [{ line, field: "time", problem: `Not within ${day} UTC.` }]
+		if (signal === "issues") return []
+		const { time, kind, value } = record.success
+		if (!new Date(time ?? "").toISOString().startsWith(day)) {
+			return [{ line, field: "time", problem: `Not within ${day} UTC.` }]
+		}
+		return kind === "counter" && Number(value) < 0
+			? [{ line, field: "value", problem: "A counter can't be negative." }]
+			: []
 	})
 }
 

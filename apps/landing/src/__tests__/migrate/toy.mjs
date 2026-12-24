@@ -26,6 +26,7 @@ export default {
 		TOY_HANGS_AT: { about: "the record at which it stops answering", default: "none", public: true },
 		TOY_ASKS_AT: { about: "the record at which it asks the server again", default: "none", public: true },
 		TOY_BREAKS_AT: { about: "the record that is wrong", default: "none", public: true },
+		TOY_SKIPS: { about: "records that came too late to be listed", default: "0", public: true },
 		TOY_HUGE: { about: "yes for records over Maple's limits", default: "no", public: true },
 		TOY_ISSUES: { about: "number of issues", default: "0", public: true },
 		TOY_URL: { about: "a server to ask before each day", default: "none", public: true },
@@ -88,7 +89,7 @@ export default {
 				time: new Date(start.getTime() + (isWrong ? -1 : index)).toISOString(),
 				service: "api",
 				severity: null,
-				body: isWrong ? "x".repeat(500) : `line ${index}`,
+				body: isWrong ? "x".repeat(500) : `line ${index + Number(ctx.env.TOY_SKIPS)}`,
 				...(ctx.env.TOY_HUGE === "yes" ? HUGE[index] : undefined),
 				...(ctx.env.TOY_LEAKS === "yes"
 					? { attributes: { url: `/?key=${ctx.env.TOY_KEY}` } }

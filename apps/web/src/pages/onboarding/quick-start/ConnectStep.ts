@@ -315,17 +315,18 @@ const MigrateSwitch = (h: H, isOn: boolean) =>
 		),
 	)
 
-const continueActions = (h: H, hint: string) => [
+const continueActions = (h: H, hint: string, skipsLive: boolean) => [
 	StepFooterHint(h).attr("role", "status").children(hint),
 	Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
 		"click",
-		QuickStartMessage.ClickedContinue({ step: "connect" }),
+		QuickStartMessage.ClickedContinue({ step: "connect", skipsLive }),
 	),
 ]
 
 export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 	const { state, connect, migrating } = inputs
 	const isMigrating = migrating?.isOn === true
+	const isUnderway = isMigrating && migrating.isStarted
 	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
 		VStack(h, { gap: "2.5" }).children(
 			Heading(h, { level: 1, variant: "display" }).children("Connect your stack"),
@@ -364,9 +365,13 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 			// Continue opens once something arrives; until then the way on is an explicit "later".
 			inputs.hasArrived
 				? // A connected provider opens the step too, and it is not data yet.
-					continueActions(h, inputs.hasData ? "Data is arriving." : "Your provider is connected.")
-				: isMigrating && migrating.isStarted
-					? continueActions(h, "Your migration is started.")
+					continueActions(
+						h,
+						inputs.hasData ? "Data is arriving." : "Your provider is connected.",
+						isUnderway,
+					)
+				: isUnderway
+					? continueActions(h, "Your migration is started.", true)
 					: [
 							StepFooterHint(h)
 								.attrs({ role: "status", id: LISTENING_HINT_ID })

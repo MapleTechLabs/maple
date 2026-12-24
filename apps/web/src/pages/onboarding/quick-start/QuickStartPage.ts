@@ -324,13 +324,12 @@ export const QuickStartPage = QuickStartDef.make({
 				withStack(state, { ...state.stack, platforms: toggled(state.stack.platforms, platform) }),
 			),
 		ChangedLanguageQuery: ($, { query }) => $.evolve({ languageQuery: query }),
-		ClickedContinue: ($, { step }) => {
+		ClickedContinue: ($, { step, skipsLive }) => {
 			if ($.model.state === null) return $.model
 			const hasPlan = $.props.hasPlan ?? false
 			// Done without a plan (a save from before the plan came first): back to the plan step, not on.
-			const isMigrating = isMigratingOf($.model.state, $.props)
 			const completed =
-				isMigrating && step === "connect"
+				skipsLive === true
 					? continueMigrating($.model.state)
 					: completeStep($.model.state, step, hasPlan)
 			const state = !hasPlan && isQuickStartFinished(completed) ? reopenedForPlan(completed) : completed

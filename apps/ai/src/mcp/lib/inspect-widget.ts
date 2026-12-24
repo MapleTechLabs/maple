@@ -171,21 +171,16 @@ function collectReduceValues(result: QueryEngineResult, field: string): number[]
 			const v = point.series[field]
 			if (typeof v === "number" && !Number.isNaN(v)) values.push(v)
 		}
-	} else if (result.kind === "breakdown") {
-		if (field === "value") {
-			for (const row of result.data) {
-				if (typeof row.value === "number") values.push(row.value)
-			}
-		} else {
-			for (const row of result.data) {
-				if (row.name === field && typeof row.value === "number") values.push(row.value)
-			}
+	} else if (result.kind === "breakdown" && field === "value") {
+		// The renderer's rows have the columns `name` and `value`: a group's name is no field.
+		for (const row of result.data) {
+			if (typeof row.value === "number") values.push(row.value)
 		}
 	}
 	return values
 }
 
-function applyReduceToValue(
+export function applyReduceToValue(
 	result: QueryEngineResult,
 	field: string,
 	aggregate: string,
@@ -193,6 +188,8 @@ function applyReduceToValue(
 	if (result.kind !== "timeseries" && result.kind !== "breakdown") {
 		return { value: null, reason: `cannot reduce ${result.kind} result` }
 	}
+	// The renderer counts rows, also the ones without a reading of the field.
+	if (aggregate === "count") return { value: result.data.length }
 
 	let values = collectReduceValues(result, field)
 
@@ -645,7 +642,15 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 				Effect.gen(function* () {
 					const buildResult = isTimeseries
 						? buildTimeseriesQuerySpec(draft)
-						: buildBreakdownQuerySpec(draft)
+						: buildBreakdownQuerySpec(
+								draft,
+								Option.getOrUndefined(
+									Option.map(
+										Option.fromUndefinedOr(querySet.defaultLimit),
+										(defaultLimit) => ({ defaultLimit }),
+									),
+								),
+							)
 
 					const builderWarnings =
 						buildResult.warnings.length > 0 ? [...buildResult.warnings] : undefined
@@ -718,13 +723,12 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 					}
 
 					let reducedValue: number | null | undefined
-					if (reduceToValue && typeof reduceToValue.field === "string") {
-						const reduced = applyReduceToValue(
-							result,
-							reduceToValue.field,
-							typeof reduceToValue.aggregate === "string" ? reduceToValue.aggregate : "first",
-						)
-						reducedValue = reduced.value
+					const aggregate =
+						typeof reduceToValue?.aggregate === "string" ? reduceToValue.aggregate : "first"
+					// Of rows the widget sorts itself, the first one here is another.
+					const isOtherRow = aggregate === "first" && transformObj?.sortBy !== undefined
+					if (reduceToValue && typeof reduceToValue.field === "string" && !isOtherRow) {
+						reducedValue = applyReduceToValue(result, reduceToValue.field, aggregate).value
 					}
 
 					// A requested grouping that produced one "all" series found zero

@@ -2,6 +2,7 @@
 // Moves history from another observability tool to Maple. One file, no dependencies, Node 18.17+ or Bun.
 // How to use it: https://maple.dev/migrate.md
 // How to write an adapter for a tool Maple has none for: https://maple.dev/migrate/spec.md
+import { createHash } from "node:crypto"
 import {
 	appendFileSync,
 	chmodSync,
@@ -64,6 +65,9 @@ const keysFileOf = (tool) => {
 	return isSecondAccount(tool) || existsSync(own) ? own : KEYS
 }
 const SERVICES = join(HOME, "services.json")
+/** What the files of a day held when Maple took them. */
+const sentFileOf = (migration, tool, signal, day) =>
+	join(HOME, "sent", `${migration.id}-${tool}-${signal}-${day}.json`)
 
 /** Ends the run with a message an agent can act on. */
 class Stop extends Error {
@@ -562,6 +566,7 @@ const sayCut = (name, cut) => {
 async function* partsOf(records) {
 	const start = () => {
 		const gzip = createGzip()
+		const hash = createHash("sha256")
 		const chunks = []
 		const part = { records: 0, cut: 0, unpacked: 0, packed: 0, pending: 0, held: [], heldBytes: 0 }
 		gzip.on("data", (chunk) => {
@@ -583,6 +588,7 @@ async function* partsOf(records) {
 				if (isCut) part.cut += 1
 				part.unpacked += line.length
 				part.pending += line.length
+				hash.update(line)
 				part.held.push(line)
 				part.heldBytes += line.length
 				if (part.heldBytes > 65_536) await flush()
@@ -590,7 +596,12 @@ async function* partsOf(records) {
 			end: async () => {
 				if (part.heldBytes > 0) await flush()
 				await new Promise((done, failed) => gzip.on("end", done).on("error", failed).end())
-				return { records: part.records, cut: part.cut, body: Buffer.concat(chunks) }
+				return {
+					records: part.records,
+					cut: part.cut,
+					digest: hash.digest("hex"),
+					body: Buffer.concat(chunks),
+				}
 			},
 		}
 	}
@@ -818,20 +829,29 @@ const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infi
 	// The same end for reading and counting.
 	const window = windowOf(day)
 	const sending = new Set()
+	const sentFile = sentFileOf(migration, adapter.tool, signal, day)
+	const digests = existsSync(sentFile) ? JSON.parse(readFileSync(sentFile, "utf8")) : []
 	let failure
 	let isImported = false
+	let hasChanged = false
 	let parts = 0
 	let records = 0
 	let cut = 0
 	try {
-		for await (const { body, records: held, cut: heldCut } of partsOf(limited(recordsOf(loaded, signal, window, seen), most))) {
+		for await (const { body, digest, records: held, cut: heldCut } of partsOf(limited(recordsOf(loaded, signal, window, seen), most))) {
 			// The first part goes alone. Its answer says whether the day can still be replaced.
 			if (parts === 1) await Promise.all(sending)
 			else if (sending.size === PARTS_AT_ONCE) await Promise.race(sending)
 			if (failure || isImported) break
-			const sent = sendFile(migration, { tool: adapter.tool, signal, day, part: parts, body })
+			const part = parts
+			const sent = sendFile(migration, { tool: adapter.tool, signal, day, part, body })
 				.then((answer) => {
-					isImported ||= isComplete && answer.state !== "stored"
+					if (answer.state === "stored") {
+						digests[part] = digest
+						return
+					}
+					isImported ||= isComplete
+					hasChanged ||= digests[part] != null && digests[part] !== digest
 				})
 				.catch((error) => {
 					failure ??= error
@@ -845,6 +865,8 @@ const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infi
 	} finally {
 		// Also after a read error: a part that arrives later would open the day again.
 		await Promise.all(sending)
+		mkdirSync(dirname(sentFile), { recursive: true, mode: 0o700 })
+		writeFileSync(sentFile, JSON.stringify(digests), { mode: 0o600 })
 	}
 	if (failure) throw failure
 	if (isImported) {
@@ -862,9 +884,9 @@ const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infi
 	)
 	sayCut(`${adapter.tool} ${signal} ${day}`, cut)
 	const held = stored.find((entry) => entry.signal === signal && entry.day === day)?.uploaded_records ?? records
-	if (held !== records) {
+	if (held !== records || hasChanged) {
 		print(
-			`note: Maple holds ${held} records of ${adapter.tool} ${signal} ${day}, not ${records}. It keeps the files it imported before, and this time they were cut differently. Tell the person that this day may lack records or hold some twice.`,
+			`note: ${adapter.name} handed out other records of ${adapter.tool} ${signal} ${day} than before: ${records} now, and Maple holds ${held}. Maple keeps the files it has imported, so this day may lack records or hold some twice. Tell the person.`,
 		)
 	}
 }
@@ -945,6 +967,9 @@ const sendMissing = async (adapters, state) => {
 					const isSent = sentBefore.some((entry) => entry.tool === slug && entry.day === today() && entry.uploaded)
 					if (options.again || !isSent) {
 						const most = Math.max(0, ISSUES_MAX - issuesOfOthers(sentBefore, slug))
+						if (options.day && !options.day.includes(today())) {
+							print(`${slug} issues have no past days: they are sent as they are now, as ${today()}`)
+						}
 						await send({ signal: "issues", day: today(), isComplete: isSent, most })
 					}
 				}

@@ -80,6 +80,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 		},
 		{ metric: "jobs", temporality: "Delta", grows: true, points: hourly(1, () => 7) },
 		{ metric: "queue.size", temporality: "Cumulative", grows: false, points: hourly(1, () => 0.123456) },
+		{ metric: "queue.change", temporality: "Delta", grows: false, points: hourly(1, () => -2) },
 		{
 			metric: "signoz_calls_total",
 			temporality: "Cumulative",
@@ -133,7 +134,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 		signals: [
 			{ signal: "logs", days: 3, records: 5 },
 			{ signal: "traces", records: 2 },
-			{ signal: "metrics", records: 95 },
+			{ signal: "metrics", records: 120 },
 		],
 	})
 	const items = Arr.map([...maple.items.values()], (item) => [item.kind, item.source_id, item.state])
@@ -239,6 +240,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 	expect(pointsOf("orders")).toHaveLength(19)
 	expect(pointsOf("jobs")[0]).toMatchObject({ kind: "counter", value: 7 })
 	expect(pointsOf("queue.size")[0]).toMatchObject({ kind: "gauge", value: 0.123456 })
+	expect(pointsOf("queue.change")[0]).toMatchObject({ kind: "gauge", value: -2 })
 	expect(pointsOf("signoz_calls_total")).toEqual([])
 })
 

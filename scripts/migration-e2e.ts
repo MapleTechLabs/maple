@@ -64,8 +64,9 @@ const NANOS = 1_000_000n
 
 // ------------------------------------------------------------------------------------------ output
 
-const cleanUps: Array<() => void> = []
-const atEnd = (cleanUp: () => void) => void cleanUps.push(cleanUp)
+const cleanUps: Array<() => void | Promise<void>> = []
+/** Also when the run fails. The last one goes first: a rule before the destination it sends to. */
+const atEnd = (cleanUp: () => void | Promise<void>) => void cleanUps.unshift(cleanUp)
 
 const failures: Array<string> = []
 const say = (text: string) => console.log(text)
@@ -115,6 +116,10 @@ const api = async <A = unknown>(method: string, path: string, body?: unknown): P
 		throw new Error(`${method} ${path} answered ${response.status}: ${await response.text()}`)
 	return (await response.json()) as A
 }
+const deleteAtEnd = (path: string) =>
+	atEnd(async () => {
+		await api("DELETE", path)
+	})
 const migrationNow = async () => {
 	const { migration } = await api<{ migration: V2Migration | null }>("GET", "/v2/migrations/current")
 	if (migration === null) throw new Error("There is no migration.")
@@ -816,6 +821,7 @@ const check = async (migration: string, live: Live) => {
 			]),
 		}),
 	)
+	deleteAtEnd(`/v2/dashboards/${dashboard}`)
 	// A person connects where alerts go, the agent can't.
 	const destination = await api<{ id: string }>("POST", "/v2/alerts/destinations", {
 		type: "webhook",
@@ -823,6 +829,7 @@ const check = async (migration: string, live: Live) => {
 		url: "https://example.com/hook",
 		enabled: true,
 	})
+	deleteAtEnd(`/v2/alerts/destinations/${destination.id}`)
 	const alert = idIn(
 		await tool("create_alert_rule", {
 			name: `Migration e2e ${hex(3)}`,
@@ -833,6 +840,7 @@ const check = async (migration: string, live: Live) => {
 			enabled: false,
 		}),
 	)
+	deleteAtEnd(`/v2/alerts/rules/${alert}`)
 	const [name = ""] = adapters
 	const items = [
 		{ kind: "dashboard", source_id: "e2e:matches", maple_id: dashboard, expected: requests },
@@ -888,9 +896,6 @@ const check = async (migration: string, live: Live) => {
 	const refused = await repo.run(["tool", "get_migration"], env)
 	verify("the agent's key ends with the migration", refused.code === 5, refused.output)
 	await afterStep("finished")
-	// Nobody waits for it.
-	await api("DELETE", `/v2/alerts/rules/${alert}`)
-	await api("DELETE", `/v2/alerts/destinations/${destination.id}`)
 }
 
 /** The same tools again, right after the first migration: Maple has all of it. */
@@ -951,7 +956,13 @@ try {
 	round = "again-"
 	await step("8. Migrate the same tools again", migrateAgain)
 } finally {
-	for (const cleanUp of cleanUps) cleanUp()
+	for (const cleanUp of cleanUps) {
+		try {
+			await cleanUp()
+		} catch (error) {
+			say(`Could not clean up: ${String(error)}`)
+		}
+	}
 	await db.end()
 }
 say(

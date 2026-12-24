@@ -353,11 +353,19 @@ const isoAt = (ms: number) =>
 	Schema.decodeSync(IsoDateTimeString)(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 const decodePreviewRequest = Schema.decodeUnknownEffect(AlertRulePreviewRequest)
 
-/** Incidents, not spans: a change of severity ends one span where the next begins. */
-const timesFired = (spans: ReadonlyArray<AlertRulePreviewFiringSpan>): number => {
-	const ends = new Set(Arr.map(spans, ({ groupKey, end }) => `${end} ${groupKey}`))
-	return Arr.filter(spans, ({ groupKey, start }) => !ends.has(`${start} ${groupKey}`)).length
-}
+/** Incidents, not spans: a span goes on with an incident where one of another severity ended. */
+const timesFired = (spans: ReadonlyArray<AlertRulePreviewFiringSpan>): number =>
+	Arr.filter(
+		spans,
+		(span) =>
+			!Arr.some(
+				spans,
+				(other) =>
+					other.groupKey === span.groupKey &&
+					other.end === span.start &&
+					other.severity !== span.severity,
+			),
+	).length
 
 const compareAlert = Effect.fnUntraced(function* (id: string, period: ComparisonPeriod, expected: Expected) {
 	const tenant = yield* CurrentMcpTenant
