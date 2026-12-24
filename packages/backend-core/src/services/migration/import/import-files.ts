@@ -234,18 +234,26 @@ export const finishFile = (db: MapleDb, file: MigrationFileRow, now: number) =>
 			.where(fileIs(file)),
 	)
 
-/** Notes why the import gave up at this file. Answers whether the agent may send a corrected one. */
+/**
+ * While nothing of the file is in Maple, it begins anew and the agent may send a corrected one: answers
+ * whether that is so. The rest of a file that is partly in only waits, and its migration says why.
+ */
 export const failFile = Effect.fnUntraced(function* (
 	db: MapleDb,
 	file: MigrationFileRow,
 	error: string,
 	now: number,
 ) {
-	yield* db.run(PG.update(MigrationFiles).set({ error, updatedAt: now }).where(fileIs(file)))
-	// While nothing of the file is in Maple, it begins anew and the agent may send a corrected one.
 	const reset = yield* db.run(
 		PG.update(MigrationFiles)
-			.set({ state: "failed", importedBatches: 0, cutRecords: 0, refusedRecords: 0 })
+			.set({
+				state: "failed",
+				error,
+				importedBatches: 0,
+				cutRecords: 0,
+				refusedRecords: 0,
+				updatedAt: now,
+			})
 			.where(($) => [...fileIs(file)($), $.importedRecords.eq(0)])
 			.returning("part"),
 	)

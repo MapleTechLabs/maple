@@ -221,6 +221,25 @@ const seedLive = (more: Partial<Parameters<typeof seedMigration>[0]> = {}) =>
 		seedMigration({ now: NOW, services: { api: live(LIVE_AT) }, ...more }),
 	)
 
+/** The old tool is out of the code. */
+const mergeRemoval = Database.use((database) =>
+	database.execute((db) =>
+		db.run(
+			PG.insertInto(MigrationPullRequests).values({
+				orgId: ORG,
+				migrationId: MIGRATION,
+				url: "https://example.test/pull/2",
+				purpose: "remove",
+				state: "merged",
+				stateChangedAt: NOW,
+				title: null,
+				createdAt: NOW,
+				updatedAt: NOW,
+			}),
+		),
+	),
+)
+
 /** Imports two logs of every day of the range, until the import is done. */
 const WEEK = Arr.makeBy(8, (index) => `2026-12-0${index + 2}`)
 const importWeek = Effect.gen(function* () {
@@ -454,6 +473,30 @@ describe("MigrationImportService", () => {
 				importState: "running",
 			})
 			assert.strictEqual(world.sent.length, 1)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("an outage that is over leaves nothing on the file", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* sendDay(DAY, logs(DAY, 4500))
+			// The first batch is in, and the second one finds the gateway gone for the eighth time.
+			world.replies.push("taken", { status: 503 })
+			const context = yield* Effect.context<Database>()
+			world.during.push(
+				Effect.orDie(Effect.provideContext(setMigration({ consecutiveFailures: 7 }), context)),
+			)
+			yield* turn
+			assert.strictEqual((yield* migrationRow()).importState, "failed")
+			assert.deepInclude((yield* filesOf())[0], { state: "importing", importedRecords: 2000 })
+			yield* setMigration({ importState: "running", importError: null })
+			yield* nextTurn
+			assert.deepInclude((yield* filesOf())[0], {
+				state: "imported",
+				importedRecords: 4500,
+				error: null,
+			})
 		}).pipe(Effect.provide(world.layer))
 	})
 
@@ -1574,26 +1617,35 @@ describe("MigrationImportService", () => {
 					checkFinishedAt: NOW,
 				},
 			})
-			yield* Database.use((database) =>
-				database.execute((db) =>
-					db.run(
-						PG.insertInto(MigrationPullRequests).values({
-							orgId: ORG,
-							migrationId: MIGRATION,
-							url: "https://example.test/pull/2",
-							purpose: "remove",
-							state: "merged",
-							stateChangedAt: NOW,
-							title: null,
-							createdAt: NOW,
-							updatedAt: NOW,
-						}),
-					),
-				),
-			)
+			yield* mergeRemoval
 			yield* turn
 			assert.deepInclude(yield* migrationRow(), { importState: "done", finishedAt: NOW })
 			assert.include(yield* texts, "Finished the migration")
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("finishes the migration only once the days that came after the import are in", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seedLive({
+				migration: {
+					history: { logs: 7, traces: 0, metrics: 0, events: 0 },
+					importState: "done",
+					importStartedAt: NOW,
+					importFinishedAt: NOW,
+					checkStartedAt: NOW,
+					checkFinishedAt: NOW,
+				},
+			})
+			yield* Effect.forEach(["2026-12-07", DAY], (day) => sendDay(day, logs(day, 1)))
+			yield* mergeRemoval
+			// One day of a signal per turn.
+			yield* turn
+			assert.strictEqual(world.sent.length, 1)
+			assert.strictEqual((yield* migrationRow()).finishedAt, null)
+			yield* nextTurn
+			assert.strictEqual(world.sent.length, 2)
+			assert.strictEqual((yield* migrationRow()).finishedAt, NOW + 15_000)
 		}).pipe(Effect.provide(world.layer))
 	})
 })
