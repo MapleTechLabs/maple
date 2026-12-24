@@ -61,8 +61,8 @@ type TimeSearch = Readonly<{
 }>
 
 /** The Traces filters a statement's spans match: those whose text contains its start. */
-export const statementTraceFilters = (querystring: string) => {
-	const prefix = gcpStatementTextPrefix(querystring)
+export const statementTraceFilters = (querystring: string, sample?: string) => {
+	const prefix = gcpStatementTextPrefix(querystring, sample)
 	return {
 		// A query's span is never a trace's root: filter every span.
 		rootOnly: false,
@@ -93,7 +93,7 @@ export const statementTracesHref = (peek: QueryPeek, timeSearch: TimeSearch): st
 		AppRoute.Traces({
 			search: {
 				...timeSearch,
-				...statementTraceFilters(peek.statement.querystring),
+				...statementTraceFilters(peek.statement.querystring, traced?.sampleStatement),
 				services: services.length === 0 ? undefined : [...services],
 			},
 		}),

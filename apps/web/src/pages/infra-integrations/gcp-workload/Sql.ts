@@ -281,7 +281,7 @@ export const AppWaitCallout = (
 						AppRoute.Traces({
 							search: {
 								...timeSearch,
-								...statementTraceFilters(wait.statement),
+								...statementTraceFilters(wait.statement, wait.sampleStatement),
 								services: [wait.service],
 								minDurationMs: Num.round(wait.appP95Ms, 0),
 							},
