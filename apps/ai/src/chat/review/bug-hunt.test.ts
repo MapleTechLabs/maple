@@ -206,7 +206,7 @@ describe("withBugHunt", () => {
 		assert.notInclude(review.coverage.unread(), "src/a.ts")
 	})
 
-	it("leaves a file whose diff was cut to the pass", async () => {
+	it("leaves a file whose diff was cut to the pass, with what an earlier attempt found there", async () => {
 		const long = Arr.join(
 			Arr.makeBy(2_000, (n) => `+line ${n}`),
 			"\n",
@@ -214,13 +214,17 @@ describe("withBugHunt", () => {
 		const { start, review } = await huntWith(
 			(prompt) => (isCheck(prompt) ? prose : report([])),
 			0,
-			[],
+			[{ ...BUG, path: "src/long.ts", line: 1_900 }],
 			[
 				...CHANGED,
 				{ ...Arr.getUnsafe(CHANGED, 0), path: "src/long.ts", patch: `@@ -0,0 +1,2000 @@\n${long}` },
 			],
 		)
 		assert.deepEqual(review.coverage.unread(), ["src/long.ts"])
+		assert.deepEqual(
+			Arr.map(review.childFindings.hunted(), ({ path }) => path),
+			["src/long.ts"],
+		)
 		assert.include(start.text, "review them in full, for bugs too: src/long.ts")
 	})
 
@@ -230,6 +234,14 @@ describe("withBugHunt", () => {
 		assert.strictEqual(start.text, KICKOFF)
 		assert.deepEqual(review.coverage.unread(), ["src/a.ts", "src/b.ts"])
 		assert.lengthOf(review.childFindings.hunted(), 0)
+	})
+
+	it("tells the pass what an earlier attempt hunted when this one's hunters all fail", async () => {
+		const { start, review } = await huntWith(() => prose, 0, [BUG])
+
+		assert.lengthOf(review.childFindings.hunted(), 1)
+		assert.include(start.text, "NOT CHECKED src/a.ts:1")
+		assert.include(start.text, "review them in full, for bugs too: src/a.ts, src/b.ts")
 	})
 
 	it("tells a hunter that keeps reading when its last turn has come", async () => {

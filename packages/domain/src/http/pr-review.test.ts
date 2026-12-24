@@ -23,7 +23,7 @@ import {
 import { Array as Arr, String as Str, Option } from "effect"
 
 it("normalizePrReviewSubmission reads a one-word answer the model put quotes around", () => {
-	const { report } = normalizePrReviewSubmission({
+	const { report, submittedVerdict } = normalizePrReviewSubmission({
 		verdict: '"issues"',
 		summary: "x",
 		tests: '"not_needed"',
@@ -32,6 +32,9 @@ it("normalizePrReviewSubmission reads a one-word answer the model put quotes aro
 			{ path: "a.ts", line: 1, severity: '"critical"', category: '"security"', title: "t", body: "b" },
 		],
 	})
+	assert.strictEqual(submittedVerdict, "issues")
+	const skipped = normalizePrReviewSubmission({ verdict: '"not_applicable"', summary: "x" })
+	assert.strictEqual(skipped.report.verdict, "not_applicable")
 	assert.strictEqual(report.tests, "not_needed")
 	assert.strictEqual(report.risk, "high")
 	assert.strictEqual(report.findings[0]?.severity, "critical")

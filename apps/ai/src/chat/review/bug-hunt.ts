@@ -22,7 +22,8 @@ import type { AgentDefinition } from "../agents"
 import { askMaple, type BriefAgentScope, cut, REPORT, runBriefAgent } from "./brief-agent"
 import type { ReviewTurnState } from "./completion"
 
-/** The most hunting and checking may take. Both come out of the pass's clock, so the turn stays under its watchdog. */
+/** The most loading the diffs, hunting and checking may each take. All come out of the pass's clock, so the turn stays under its watchdog. */
+const LOAD_MAX_DURATION = Duration.minutes(1)
 export const HUNT_MAX_DURATION = Duration.minutes(3)
 export const CHECK_MAX_DURATION = Duration.minutes(2)
 
@@ -224,7 +225,8 @@ const hunt = (
 				Arr.filter(
 					childFindings.hunted(),
 					(finding) =>
-						!earlier.includes(finding) || !Arr.some(group, ({ path }) => path === finding.path),
+						!earlier.includes(finding) ||
+						!Arr.some(group, (section) => section.path === finding.path && !isCut(section)),
 				),
 			)
 			childFindings.addHunted(report.value)
@@ -399,7 +401,12 @@ export const huntBriefing = (
 /** Hunt, and return the pass's first message with the briefing on it, or as it was without a finished hunt. */
 const huntThenBrief = (input: BugHuntInput) =>
 	Effect.gen(function* () {
-		const sections = yield* readDiffs(input)
+		const sections = yield* readDiffs(input).pipe(
+			Effect.timeoutOrElse({
+				duration: LOAD_MAX_DURATION,
+				orElse: () => Effect.succeed<ReadonlyArray<DiffSection>>([]),
+			}),
+		)
 		const groups = huntGroups(sections)
 		if (groups.length === 0) return input.kickoff
 		const earlier = [...input.review.childFindings.hunted()]
@@ -438,7 +445,8 @@ const huntThenBrief = (input: BugHuntInput) =>
 			"maple.pr_review.hunt.unread_files": unread.length,
 		})
 		// No hunter finished: the pass reviews the pull request as if there had been no hunt.
-		if (reported === 0) return input.kickoff
+		// Unless an attempt a reset ended had found something: that is posted, so the pass must know of it.
+		if (reported === 0 && kept.length === 0) return input.kickoff
 		return `${input.kickoff}\n\n${huntBriefing(kept, unread, unchecked)}`
 	}).pipe(
 		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
