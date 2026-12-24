@@ -182,11 +182,33 @@ describeWithChdb("gcp_metrics_hourly", () => {
 	}
 
 	test("lists an instance's databases from either tier", () => {
-		const params = { orgId: ORG, startTime: at(HOUR_MS), endTime: at(3 * HOUR_MS) }
 		const keys = keysOf("cloudSql", "one")
-		const both = [{ database: "a" }, { database: "b" }]
-		expect(rows(compileUnsafe(Integrations.gcpCloudSqlDatabasesSQL(keys), params).sql)).toEqual(both)
-		expect(rows(compileUnsafe(Integrations.gcpCloudSqlDatabasesRawSQL(keys), params).sql)).toEqual(both)
+		// A third database, seen once at the top of the fourth hour.
+		db.exec(
+			`INSERT INTO metrics_gauge (OrgId, ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value)
+			SELECT OrgId, ResourceAttributes, ServiceName, MetricName, map('gcp.metric.labels.database', 'brief'), TimeUnix, 1
+			FROM metrics_gauge
+			WHERE ServiceName = '${gcpInfraServiceName("cloudSql", keys)}' AND MetricName = 'gcp.cloud_sql.postgresql.connection.count'
+				AND Attributes['gcp.metric.labels.database'] = 'a' AND TimeUnix = '${at(4 * HOUR_MS)}'`,
+		)
+		for (const [start, end, databases] of [
+			[1, 3, ["a", "b"]],
+			[1, 6, ["a", "b", "brief"]],
+			// The same hour, after its only point: the rollup's whole hour must not answer.
+			[4.5, 4.9, ["a", "b"]],
+			[4.5, 7, ["a", "b"]],
+			// Its point is in a partial last hour.
+			[2, 4.2, ["a", "b", "brief"]],
+		] as const) {
+			const params = { orgId: ORG, startTime: at(start * HOUR_MS), endTime: at(end * HOUR_MS) }
+			const expected = Arr.map(databases, (database) => ({ database }))
+			const read = (query: typeof Integrations.gcpCloudSqlDatabasesSQL) =>
+				rows(compileUnsafe(query(keys), params).sql)
+			expect(read(Integrations.gcpCloudSqlDatabasesSQL), `${start} to ${end}`).toEqual(expected)
+			expect(rows(compileUnsafe(Integrations.gcpCloudSqlDatabasesRawSQL(keys), params).sql)).toEqual(
+				expected,
+			)
+		}
 	})
 
 	test("counts a minute once over an instance's databases", () => {

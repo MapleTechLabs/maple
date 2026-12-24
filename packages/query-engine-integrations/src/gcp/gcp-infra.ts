@@ -381,24 +381,43 @@ export function gcpCloudSqlTopQueriesSQL(keys: ReadonlyArray<string>) {
 
 const CONNECTIONS = "gcp.cloud_sql.postgresql.connection.count"
 
-/**
- * The databases of a Cloud SQL instance with connections in the window, from PostgreSQL's
- * connections per database. `keys` as in `gcpCloudSqlTopQueriesSQL`. Reads the hours the
- * window touches whole, so it may add a database last seen just outside it.
- */
-export const gcpCloudSqlDatabasesSQL = (keys: ReadonlyArray<string>) =>
+/** An instance's databases by raw points; on the hourly tier only the hours the rollup leaves out. */
+const rawDatabases = (keys: ReadonlyArray<string>, tier: GcpMetricsTier) =>
+	from(Datasources.metricsGauge)
+		.select(($) => ({ database: $.Attributes.get(GCP_DATABASE_ATTRIBUTE) }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.MetricName.eq(CONNECTIONS),
+			// Floored to the second, as in `rawTotals`.
+			CH.rawCond(`TimeUnix >= ${hourGrain.startDt}`),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			CH.whenTrue(tier === "hourly", () => edgeCondition("TimeUnix")),
+			...workloadIs($, "cloudSql", keys),
+			$.Attributes.get(GCP_DATABASE_ATTRIBUTE).neq(""),
+		])
+		.groupBy("database")
+
+const hourlyDatabases = (keys: ReadonlyArray<string>) =>
 	from(Datasources.gcpMetricsHourly)
 		.select(($) => ({ database: $.Attributes.get(GCP_DATABASE_ATTRIBUTE) }))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			$.MetricType.eq("gauge"),
 			$.MetricName.eq(CONNECTIONS),
-			$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
-			$.Hour.lte(utcSecondsParam("endTime")),
+			...utcInteriorConditions($.Hour),
 			$.ServiceName.eq(gcpInfraServiceName("cloudSql", keys)),
 			...Arr.map(identityOf($.Resource, "cloudSql"), (value, index) => value.eq(keys[index] ?? "")),
 			$.Attributes.get(GCP_DATABASE_ATTRIBUTE).neq(""),
 		])
+		.groupBy("database")
+
+/**
+ * The databases of a Cloud SQL instance with connections in the window, from PostgreSQL's
+ * connections per database. `keys` as in `gcpCloudSqlTopQueriesSQL`.
+ */
+export const gcpCloudSqlDatabasesSQL = (keys: ReadonlyArray<string>) =>
+	fromUnion(unionAll(rawDatabases(keys, "hourly"), hourlyDatabases(keys)), "points")
+		.select(($) => ({ database: $.database }))
 		.groupBy("database")
 		.orderBy(["database", "asc"])
 		.limit(GCP_INFRA_ROW_LIMIT)
@@ -406,17 +425,4 @@ export const gcpCloudSqlDatabasesSQL = (keys: ReadonlyArray<string>) =>
 
 /** `gcpCloudSqlDatabasesSQL` from raw points, on a cluster without `gcp_metrics_hourly`. */
 export const gcpCloudSqlDatabasesRawSQL = (keys: ReadonlyArray<string>) =>
-	from(Datasources.metricsGauge)
-		.select(($) => ({ database: $.Attributes.get(GCP_DATABASE_ATTRIBUTE) }))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.MetricName.eq(CONNECTIONS),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			...workloadIs($, "cloudSql", keys),
-			$.Attributes.get(GCP_DATABASE_ATTRIBUTE).neq(""),
-		])
-		.groupBy("database")
-		.orderBy(["database", "asc"])
-		.limit(GCP_INFRA_ROW_LIMIT)
-		.format("JSON")
+	rawDatabases(keys, "raw").orderBy(["database", "asc"]).limit(GCP_INFRA_ROW_LIMIT).format("JSON")
