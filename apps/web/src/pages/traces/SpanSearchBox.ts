@@ -97,7 +97,7 @@ export const SpanSearchBox = SpanSearchBoxDef.make({
 			id: "traces-span-search",
 			className: "w-full max-w-sm",
 			placeholder: "Search span names or paste a trace ID…",
-			ariaLabel: "Search span names",
+			ariaLabel: "Search span names or paste a trace ID",
 			value: text,
 			onInput: (value) => SpanSearchBoxMessage.ChangedText({ text: value }),
 			onClear: SpanSearchBoxMessage.ChangedText({ text: "" }),
