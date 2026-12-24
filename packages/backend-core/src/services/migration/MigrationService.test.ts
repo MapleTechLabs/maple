@@ -1124,6 +1124,7 @@ describe("the check", () => {
 				}
 				yield* report(needs)
 				expect(yield* report({})).toMatchObject(needs)
+				expect(yield* report({ note: null, access_url: null })).toMatchObject(needs)
 				expect(yield* report({ state: "reading" })).toMatchObject({ note: null, access_url: null })
 			}),
 		),
