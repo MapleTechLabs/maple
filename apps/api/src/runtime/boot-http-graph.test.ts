@@ -133,4 +133,13 @@ describe("dashboard boot graph", () => {
 			).toBe(403)
 		}
 	})
+
+	// The API-level error middleware sits on the groups the boot graph selects, so it must survive.
+	it("keeps the validation envelope of a request that does not decode", async () => {
+		const session = `Bearer ${(await login()).token}`
+		const boot = await Effect.runPromise(buildApp(Context.empty(), offlinePorts, "boot"))
+		const answer = await request(boot, { method: "GET", path: "/internal/billing/usage" }, session)
+		expect(answer.status).toBe(400)
+		expect(answer.body).toContain("V1RequestValidationError")
+	})
 })
