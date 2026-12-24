@@ -207,9 +207,13 @@ export const stepProgress = (migration: V2Migration): number | null => {
 
 /** The prompt to copy by hand, until the migration moved on: then its code is used or expired. */
 export const openPrompt = (
-	{ prompt, promptStep }: Pick<MigrationModel, "prompt" | "promptStep">,
+	{ prompt, promptFor }: Pick<MigrationModel, "prompt" | "promptFor">,
 	migration: V2Migration | null,
-): string | null => (migration === null || migration.next_step.code === promptStep ? prompt : null)
+): string | null =>
+	migration === null ||
+	(migration.id === promptFor?.migrationId && migration.next_step.code === promptFor.code)
+		? prompt
+		: null
 
 /** Usage of the history that is planned or in Maple, or `soFar` of what is imported. Unknown sizes count as nothing. */
 export const usageOf = (

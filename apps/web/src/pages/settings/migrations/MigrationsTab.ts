@@ -23,7 +23,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { UiSchema } from "effect/ui"
 import { Array as Arr, Schema } from "effect"
 import { ListMigrations, RefreshMigration } from "../../../queries/migration"
-import { failureOf, latestValueOf } from "../../../queries/result"
+import { matchRead } from "../../../queries/result"
 import { AppRoute, hrefOf } from "../../../route"
 import type { NavStatus } from "../../../root/shell/nav"
 import { turnBadge } from "../../migration/derive"
@@ -84,7 +84,7 @@ const migrationRow = (h: H, migration: V2MigrationSummary, timeZone: string) => 
 					migration.items_created === 0
 						? null
 						: `${countLabel(migration.items_created, "item")} created in Maple`,
-				phoneDetail: when,
+				phoneDetail: `${when}, ${usageLabel(migration.usage_usd)}`,
 			}),
 			TableCell(h, WIDE_CELL).children(Typography(h, { size: "ui", tone: "muted" }).children(when)),
 			NumericTableCell(h, WIDE_CELL).children(
@@ -136,20 +136,18 @@ const nothingYet = (h: H) =>
 export const MigrationsTab = MigrationsTabDef.make({
 	init: () => ({}),
 	update: { ClickedRetry: ($) => $.run(RefreshMigration.make({})) },
-	view: (h) => {
-		const read = h.queries.migrations
-		const migrations = latestValueOf(read)
-		const failure = failureOf(read)
-		if (migrations !== null)
-			return migrations.length === 0 ? nothingYet(h) : list(h, migrations, h.props.timeZone)
-		return failure === null
-			? SkeletonList(h, { rows: 3, label: "Loading migrations" })
-			: ErrorState(h, {
+	view: (h) =>
+		matchRead(h.queries.migrations, {
+			onEmpty: () => SkeletonList(h, { rows: 3, label: "Loading migrations" }),
+			onFailure: (failure) =>
+				ErrorState(h, {
 					failure,
 					title: "Couldn't load your migrations",
 					onRetry: MigrationsTabMessage.ClickedRetry(),
-				})
-	},
+				}),
+			onData: (migrations) =>
+				migrations.length === 0 ? nothingYet(h) : list(h, migrations, h.props.timeZone),
+		}),
 })
 
 export const migrationsTabLayers = [ListMigrations.layer, RefreshMigration.layer] as const

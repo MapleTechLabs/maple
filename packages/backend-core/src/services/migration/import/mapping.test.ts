@@ -406,6 +406,16 @@ describe("cutOf", () => {
 		expect(cutOf(known, { ...file("logs"), day: "2026-12-02" })("api", 1)).toBe(false)
 		expect(cutOf(known, file("traces"))("api", 1)).toBe(false)
 		expect(cutOf(known, file("logs"))("aws", 1)).toBe(false)
+		// Also of a service only an earlier migration knows.
+		const db = {
+			migrationId: "m0",
+			service: "db",
+			liveSince: { traces: null, logs: Date.UTC(2026, 11, 4), metrics: null },
+			knownDays: { traces: [], logs: [DAY], metrics: [] },
+			movedEvents: false,
+		}
+		expect(cutOf(known, { ...file("logs"), earlier: [db] })("db", 1)).toBe(true)
+		expect(cutOf(known, { ...file("traces"), earlier: [db] })("db", 1)).toBe(false)
 	})
 
 	it("ends a service on the day it went live in an earlier migration", () => {

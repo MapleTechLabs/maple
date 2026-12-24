@@ -271,7 +271,11 @@ const json = async (address, init = {}) => {
 // ---------------------------------------------------------------------------------------------
 // Maple
 
+/** The connection of a command that must not go on with another one, should somebody connect meanwhile. */
+let pinned
+
 const connection = () => {
+	if (pinned) return pinned
 	if (!existsSync(CONNECTION)) {
 		throw new Stop(EXIT.refused, "Not connected. Run: node .maple-migration/run.mjs connect <code from the prompt>")
 	}
@@ -409,7 +413,9 @@ const attributes = (source, prefix = "", into = {}) => {
 }
 
 const loadAdapter = async (file) => {
-	const places = [join(SCRIPT_DIR, file), join(SCRIPT_DIR, "adapters", file), resolve(file)]
+	const ours = [join(SCRIPT_DIR, file), join(SCRIPT_DIR, "adapters", file)]
+	// A bare name is one of ours first, a path is where it says.
+	const places = basename(file) === file ? [...ours, resolve(file)] : [resolve(file), ...ours]
 	const path = places.find((place) => existsSync(place))
 	if (path === undefined) throw new Stop(EXIT.usage, `No adapter at ${places.join(" or ")}`)
 	const adapter = (await import(pathToFileURL(path).href)).default
@@ -509,7 +515,8 @@ const lineOf = (record, most = Infinity) => {
 		if (value === null) return undefined
 		return (typeof value === "string" || Array.isArray(value)) && value.length > most ? value.slice(0, most) : value
 	})
-	for (const [key, name] of keysInLines) line = line.replaceAll(key, `[${name}]`)
+	// Never longer than the key, so a text at Maple's limit stays within it.
+	for (const [key, name] of keysInLines) line = line.replaceAll(key, `[${name}]`.slice(0, key.length))
 	return Buffer.from(`${line}\n`)
 }
 
@@ -688,6 +695,7 @@ const check = async (loaded) => {
 
 const inventory = async (loaded) => {
 	const { adapter, ctx } = loaded
+	pinned = connection()
 	await reportAccess(adapter, { state: "reading" })
 	const { signals, items } = await adapter.inventory(ctx)
 	for (const signal of signals) {
@@ -842,7 +850,7 @@ const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infi
 		return
 	}
 	const counted = await adapter.count({ signal, ...window }, ctx)
-	await maple(
+	const { data: stored } = await maple(
 		`/v2/migrations/${migration.id}/days`,
 		post({ tool: adapter.tool, days: [{ signal, day, parts, source_records: counted ?? null }] }),
 	)
@@ -851,6 +859,12 @@ const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infi
 		`${adapter.tool} ${signal} ${day} sent records=${records} parts=${parts} tool_count=${counted ?? "unknown"}${differs}`,
 	)
 	sayCut(`${adapter.tool} ${signal} ${day}`, cut)
+	const held = stored.find((entry) => entry.signal === signal && entry.day === day)?.uploaded_records ?? records
+	if (held !== records) {
+		print(
+			`note: Maple holds ${held} records of ${adapter.tool} ${signal} ${day}, not ${records}. It keeps the files it imported before, and this time they were cut differently. Tell the person that this day may lack records or hold some twice.`,
+		)
+	}
 }
 
 /** Newest first, as Maple imports them. */
@@ -871,6 +885,10 @@ const readyAt = (migration, row, day) => {
 	const lastLive = isSwitch ? Math.max(...live.map((time) => new Date(time).getTime())) : Infinity
 	return Math.min(end, lastLive) + HOUR_MS
 }
+
+/** The import stopped at a file of this day. */
+const isPartlyRefused = (entry) =>
+	entry.error !== null && entry.imported_records + entry.cut_records + entry.refused_records < entry.uploaded_records
 
 /** Issues Maple has of the other tools, as it counts them: the largest day of each. */
 const issuesOfOthers = (days, slug) => {
@@ -934,6 +952,8 @@ const sendMissing = async (adapters, state) => {
 				rows.push(row)
 				const listed = await daysOf({ tool: slug, signal: row.signal })
 				const complete = new Set(listed.filter((entry) => entry.uploaded).map((entry) => entry.day))
+				// Maple imported some files of such a day and takes new ones for those it refused.
+				const refused = new Set(listed.filter(isPartlyRefused).map((entry) => entry.day))
 				const days = daysBetween(row.from_day, row.to_day)
 				// Days asked for by name wait for nothing but themselves.
 				let isOpen = options.day === undefined && !row.settled
@@ -948,7 +968,7 @@ const sendMissing = async (adapters, state) => {
 					} else if (Date.now() < readyAt(migration, row, day)) {
 						notes.push(`${name} can be sent from ${new Date(readyAt(migration, row, day)).toISOString()}`)
 						isOpen = true
-					} else await send({ signal: row.signal, day, isComplete: complete.has(day) })
+					} else await send({ signal: row.signal, day, isComplete: complete.has(day) && !refused.has(day) })
 				}
 				if (isOpen) waiting.push(`${slug} ${row.signal}`)
 			}

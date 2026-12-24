@@ -29,8 +29,8 @@ export const MigrationSheet = Schema.Union([
 		openItem: Schema.NullOr(Schema.String),
 	}),
 	Schema.TaggedStruct("Days", { tool: Schema.String, signal: MigrationFileSignal }),
-	/** The alerts to turn on; `off` are the ones that were unchecked. */
-	Schema.TaggedStruct("Alerts", { off: Schema.Array(Schema.String) }),
+	/** The alerts of one migration to turn on; `off` are the ones that were unchecked. */
+	Schema.TaggedStruct("Alerts", { migrationId: Schema.String, off: Schema.Array(Schema.String) }),
 ])
 export type MigrationSheet = typeof MigrationSheet.Type
 
@@ -38,8 +38,8 @@ export const MigrationModel = Schema.Struct({
 	/** The clock, read on entry and on each poll; 0 until then. */
 	nowMs: Schema.Number,
 	...COPY_FIELDS,
-	/** What the migration waited for when `prompt` was made: past it, its code is used or expired. */
-	promptStep: Schema.NullOr(MigrationNextStepCode),
+	/** The migration `prompt` was made for and what it waited for: past that, its code is used or expired. */
+	promptFor: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, code: MigrationNextStepCode })),
 	pending: Schema.NullOr(ChangeKind),
 	areServicesOpen: Schema.Boolean,
 	sheet: Schema.NullOr(MigrationSheet),
@@ -51,7 +51,7 @@ export type MigrationModel = typeof MigrationModel.Type
 export const ENTRY_MODEL: MigrationModel = {
 	nowMs: 0,
 	...ENTRY_COPY,
-	promptStep: null,
+	promptFor: null,
 	pending: null,
 	areServicesOpen: false,
 	sheet: null,

@@ -188,7 +188,7 @@ const hexId = (value, length, isDecimal) => {
 	if (value == null || (typeof value === "number" && !Number.isSafeInteger(value))) return null
 	const text = String(value).toLowerCase()
 	const hex =
-		isDecimal && /^\d{1,20}$/.test(text)
+		isDecimal && /^\d+$/.test(text)
 			? BigInt(text).toString(16)
 			: /^[0-9a-f]+$/.test(text)
 				? text

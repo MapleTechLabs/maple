@@ -114,7 +114,7 @@ const answersOf = (item: Item): MigrationAnswers => {
 		case "old-activity":
 			return {
 				migration: Effect.succeed({
-					...MIGRATION_AT.importing,
+					...MIGRATION_AT.agent_quiet,
 					agent_last_seen_at: "2026-12-18T09:00:00.000Z",
 				}),
 			}
@@ -132,7 +132,7 @@ const seedOf = (item: Item): Partial<MigrationModel> => {
 		case "clipboard-refused":
 			return {
 				copied: { source: "now", status: "error" },
-				promptStep: "waiting_for_agent",
+				promptFor: { migrationId: MIGRATION_ID, code: "waiting_for_agent" },
 				prompt: "Migrate this project to Maple.\nMigration code: maple_mg_lab",
 			}
 		case "all-services":
@@ -149,7 +149,13 @@ const seedOf = (item: Item): Partial<MigrationModel> => {
 		case "item-matches":
 			return itemsSheet("slo-checkout")
 		case "alerts":
-			return { sheet: { _tag: "Alerts", off: ["alert-ready-1", "alert-ready-4"] } }
+			return {
+				sheet: {
+					_tag: "Alerts",
+					migrationId: MIGRATION_ID,
+					off: ["alert-ready-1", "alert-ready-4"],
+				},
+			}
 		case "item-cannot-move":
 			return itemsSheet("dash-host-map")
 		case "days":

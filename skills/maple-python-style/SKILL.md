@@ -9,7 +9,7 @@ description: "Python OpenTelemetry style for Maple: module-scope tracers/meters,
 pip install "opentelemetry-sdk>=1.46" opentelemetry-exporter-otlp-proto-http opentelemetry-instrumentation-logging
 ```
 
-An app that already has OpenTelemetry in an older version, often because a library such as Logfire pins it, keeps that version. So does one on Python 3.9 or older. Leave out `>=1.46` there, install only what is missing, and use the older names below.
+An app that already has OpenTelemetry in an older version, often because a library such as Logfire pins it, keeps that version. So does one on Python 3.9 or older. Leave out `>=1.46` there, install only what is missing in the version released with the installed SDK (`opentelemetry-instrumentation-logging==0.58b0` belongs to SDK 1.37.0), and use the older names below.
 
 Acquire OTel objects at module scope.
 

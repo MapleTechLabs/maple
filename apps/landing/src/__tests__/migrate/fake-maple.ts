@@ -147,6 +147,7 @@ export const makeFakeMaple = (options: {
 	const requests: Array<Request> = []
 	const live = new Map<string, number>()
 	const imported = new Set<string>()
+	const refusedDays = new Set<string>()
 	let isCodeUsed = false
 	let id = "7f0c1a52-3c55-4a3f-9c0e-2f6f0f1f2a10"
 
@@ -303,6 +304,7 @@ export const makeFakeMaple = (options: {
 		if (isKept) {
 			// A day with a new part is open until it is completed again.
 			days.delete(day)
+			refusedDays.delete(day)
 			files.set(`${about.tool} ${about.signal} ${about.day} ${about.part}`, {
 				...about,
 				records: Arr.map(lines, (line) => JSON.parse(line)),
@@ -346,7 +348,7 @@ export const makeFakeMaple = (options: {
 				cut_records: 0,
 				refused_records: 0,
 				maple_records: null,
-				error: null,
+				error: refusedDays.has(`${day.tool} ${day.signal} ${day.day}`) ? "400: bad request" : null,
 			}),
 		),
 		has_more: false,
@@ -425,6 +427,8 @@ export const makeFakeMaple = (options: {
 		},
 		/** Maple has imported this day, or one part of it, so its files stay as they are. */
 		finishImport: (day: string) => imported.add(day),
+		/** The import stopped at a file of this day. */
+		refuse: (day: string) => refusedDays.add(day),
 		recordsOf: (tool: string, signal: MigrationFileSignal, day?: string) =>
 			Arr.flatMap(
 				Arr.filter(

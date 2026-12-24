@@ -366,6 +366,10 @@ export const V2MigrationUpdateParams = Schema.Struct({
 	accept_item: Schema.optionalKey(MigrationItemPublicId).annotate({
 		description: "This item's difference to its original is fine.",
 	}),
+	accept_checked_at: Schema.optionalKey(Schema.String).annotate({
+		description:
+			"The `checked_at` of the comparison that was looked at. When the item was compared again since, `accept_item` is refused.",
+	}),
 	end: Schema.optionalKey(Schema.Literals(["finish", "stop"])).annotate({
 		description: "`finish` closes a completed migration, `stop` ends it early. What is in Maple stays.",
 	}),
@@ -445,7 +449,7 @@ export class V2MigrationsApiGroup extends HttpApiGroup.make("migrations")
 				doc(
 					"startMigration",
 					"Start a migration or add an agent to it",
-					"Starts a migration, or continues the open one, and returns a single-use code that connects a coding agent as you within the next hour. Takes a signed-in session: an API key is refused. Requires the `migrations:write` scope.",
+					"Starts a migration, or continues the open one, and returns a single-use code that connects a coding agent as you within the next hour. Takes a signed-in session: an API key is refused.",
 				),
 			),
 	)
@@ -479,7 +483,7 @@ export class V2MigrationsApiGroup extends HttpApiGroup.make("migrations")
 				doc(
 					"updateMigration",
 					"Update a migration",
-					"Changes the history to import, pauses or resumes the import, goes on without a tool or service, accepts a difference, says that a pull request is merged, or ends the migration. Ending it revokes the keys its agents got. Takes a signed-in session: an API key is refused. Requires the `migrations:write` scope.",
+					"Changes the history to import, pauses or resumes the import, goes on without a tool or service, accepts a difference, says that a pull request is merged, or ends the migration. Ending it revokes the keys its agents got. Takes a signed-in session: an API key is refused.",
 				),
 			),
 	)

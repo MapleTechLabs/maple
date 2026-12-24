@@ -670,6 +670,16 @@ export const TWO_PULL_REQUESTS: V2Migration = {
 	],
 }
 
+/** The row for a tool that holds `days` of it, at the same amount a day. */
+const holding = (row: V2MigrationHistory, days: number): V2MigrationHistory => ({
+	...row,
+	available_days: days,
+	available_records:
+		row.available_records === null || row.available_days === null
+			? null
+			: Num.round(Num.multiply(row.available_records, Num.divideUnsafe(days, row.available_days)), 0),
+})
+
 /** Two tools with the same signals, and more history than Maple keeps. */
 export const SHARED_SIGNALS: V2Migration = {
 	...PLAN,
@@ -678,8 +688,7 @@ export const SHARED_SIGNALS: V2Migration = {
 	),
 	history: Arr.flatMap(PLANNED, (row) => {
 		if (row.signal !== "logs" && row.signal !== "metrics") return [row]
-		const long: V2MigrationHistory = { ...row, available_days: 90 }
-		return [long, { ...long, tool: "sentry", available_days: row.signal === "logs" ? 14 : 90 }]
+		return [holding(row, 90), { ...holding(row, row.signal === "logs" ? 14 : 90), tool: "sentry" }]
 	}),
 }
 
