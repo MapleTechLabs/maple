@@ -3,9 +3,9 @@ import { nonZeroOr } from "@maple/ui/lib/number"
 
 /**
  * Prints a `DotArt` plate as dots into a canvas with one pixel per dot, sized to the box the page
- * gives it. With a mouse the picture is alive: light drifts slowly across it, and the dots thin out
- * under the cursor and close again behind it. Touch screens and reduced motion get one still print;
- * without WebGL2 the plate stays as it is.
+ * gives it. With a mouse the picture is alive, drawn with WebGL2: light drifts slowly across it, and
+ * the dots thin out under the cursor and close again behind it. Touch screens, reduced motion and
+ * browsers without WebGL2 get one still print on a plain canvas, which costs nothing once it is made.
  */
 
 const TRAIL = 16
@@ -27,7 +27,6 @@ precision highp float;
 uniform sampler2D tones;
 uniform vec3 ink;
 uniform float time;
-uniform float drift;
 uniform float radius;
 uniform vec3 trail[${TRAIL}];
 out vec4 color;
@@ -61,7 +60,7 @@ void main() {
 	vec2 at = vec2(dot);
 
 	float light = noise(at / 70.0 - time * vec2(0.22, 0.05)) * 0.65 + noise(at / 26.0 - time * vec2(0.34, -0.08)) * 0.35;
-	tone *= 1.0 + (light - 0.5) * drift;
+	tone *= 1.0 + (light - 0.5);
 
 	float touch = 0.0;
 	for (int i = 0; i < ${TRAIL}; i++) {
@@ -100,7 +99,8 @@ const toDots = (at: number, edge: number, size: number, dots: number) =>
 /** The plate as the box shows it, at one pixel per dot: `object-fit: cover`, then `object-position`. */
 const crop = (box: HTMLElement, plate: HTMLImageElement, cols: number, rows: number) => {
 	const canvas = new OffscreenCanvas(cols, rows)
-	const context = canvas.getContext("2d")
+	// The still print reads it back, which is slow from the GPU.
+	const context = canvas.getContext("2d", { willReadFrequently: true })
 	if (!context) return undefined
 	const scale = Num.max(
 		Num.divideUnsafe(cols, nonZeroOr(plate.naturalWidth, 1)),
@@ -120,9 +120,79 @@ const crop = (box: HTMLElement, plate: HTMLImageElement, cols: number, rows: num
 	return canvas
 }
 
-const start = (box: HTMLElement, plate: HTMLImageElement, ink: ReadonlyArray<number>, alive: boolean) => {
+/**
+ * Sizes the canvas to the box, one pixel per dot, and returns the plate cropped to it. The pitch is
+ * a whole number of device pixels, or neighbouring dots would come out at different sizes. Nothing
+ * comes back while the box is hidden, or when the grid is the one already printed.
+ */
+const lay = (box: HTMLElement, plate: HTMLImageElement, canvas: HTMLCanvasElement) => {
+	const wanted = nonZeroOr(Number.parseFloat(getComputedStyle(box).getPropertyValue("--dot")), 2)
+	const density = nonZeroOr(devicePixelRatio, 1)
+	const pitch = Num.divideUnsafe(Num.max(1, Num.round(Num.multiply(wanted, density), 0)), density)
+	const cols = Math.ceil(Num.divideUnsafe(box.clientWidth, pitch))
+	const rows = Math.ceil(Num.divideUnsafe(box.clientHeight, pitch))
+	const grid = `${cols} ${rows} ${pitch} ${plate.currentSrc}`
+	if (cols === 0 || rows === 0 || canvas.dataset.grid === grid) return undefined
+	const tones = crop(box, plate, cols, rows)
+	if (!tones) return undefined
+	canvas.dataset.grid = grid
+	canvas.width = cols
+	canvas.height = rows
+	canvas.style.width = `${Num.multiply(cols, pitch)}px`
+	canvas.style.height = `${Num.multiply(rows, pitch)}px`
+	canvas.style.maskSize = `${pitch}px ${pitch}px`
+	return tones
+}
+
+/** Lays the canvas over the plate, and prints again when the box resizes or `<picture>` swaps files. */
+const mount = (box: HTMLElement, plate: HTMLImageElement, canvas: HTMLCanvasElement, fit: () => void) => {
+	const resized = new ResizeObserver(fit)
+	box.append(canvas)
+	fit()
+	resized.observe(box)
+	plate.addEventListener("load", fit)
+	return () => {
+		resized.disconnect()
+		plate.removeEventListener("load", fit)
+		canvas.remove()
+	}
+}
+
+/** The shader's ordered matrix, by row and column, as opacities out of 255. */
+const base = (x: number, y: number) => Num.sum(Num.multiply(x ^ y, 2), y)
+const THRESHOLDS = [0, 1, 2, 3].map((y) =>
+	[0, 1, 2, 3].map((x) => {
+		const step = Num.sum(Num.multiply(base(x & 1, y & 1), 4), base(x >> 1, y >> 1))
+		return Num.multiply(Num.divideUnsafe(Num.sum(step, 0.5), 16), 255)
+	}),
+)
+
+const still = (box: HTMLElement, plate: HTMLImageElement, ink: ReadonlyArray<number>) => {
 	const canvas = document.createElement("canvas")
-	const gl = canvas.getContext("webgl2", { antialias: false, depth: false, preserveDrawingBuffer: !alive })
+	const context = canvas.getContext("2d")
+	if (!context) return undefined
+	return mount(box, plate, canvas, () => {
+		const tones = lay(box, plate, canvas)?.getContext("2d")
+		if (!tones) return
+		const { width, height } = canvas
+		const print = tones.getImageData(0, 0, width, height)
+		// One number per dot, its opacity in the top byte.
+		const dots = new Uint32Array(print.data.buffer)
+		const solid = new Uint32Array(new Uint8ClampedArray([...ink, 255]).buffer).at(0) ?? 0
+		for (const y of Array.from({ length: height }).keys()) {
+			const thresholds = THRESHOLDS[y & 3] ?? []
+			const start = Num.multiply(y, width)
+			dots.subarray(start, Num.sum(start, width)).forEach((dot, x, row) => {
+				row[x] = dot >>> 24 > (thresholds[x & 3] ?? 0) ? solid : 0
+			})
+		}
+		context.putImageData(print, 0, 0)
+	})
+}
+
+const live = (box: HTMLElement, plate: HTMLImageElement, ink: ReadonlyArray<number>) => {
+	const canvas = document.createElement("canvas")
+	const gl = canvas.getContext("webgl2", { antialias: false, depth: false })
 	const program = gl ? compile(gl) : undefined
 	if (!gl || !program) return undefined
 
@@ -130,7 +200,6 @@ const start = (box: HTMLElement, plate: HTMLImageElement, ink: ReadonlyArray<num
 	gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
 	gl.uniform3f(gl.getUniformLocation(program, "ink"), ink[0] ?? 0, ink[1] ?? 0, ink[2] ?? 0)
-	gl.uniform1f(gl.getUniformLocation(program, "drift"), alive ? 1 : 0)
 	const uniforms = {
 		time: gl.getUniformLocation(program, "time"),
 		radius: gl.getUniformLocation(program, "radius"),
@@ -154,18 +223,11 @@ const start = (box: HTMLElement, plate: HTMLImageElement, ink: ReadonlyArray<num
 		gl.drawArrays(gl.TRIANGLES, 0, 3)
 	}
 
-	/** Fits the grid to the box and prints at once, so a resize never shows an empty canvas. */
+	/** Prints at once, so a resize never shows an empty canvas. */
 	const fit = () => {
-		const pitch = nonZeroOr(Number.parseFloat(getComputedStyle(box).getPropertyValue("--dot")), 2)
-		const cols = Math.ceil(Num.divideUnsafe(box.clientWidth, pitch))
-		const rows = Math.ceil(Num.divideUnsafe(box.clientHeight, pitch))
-		const tones = cols > 0 && rows > 0 ? crop(box, plate, cols, rows) : undefined
+		const tones = lay(box, plate, canvas)
 		if (!tones) return
-		canvas.width = cols
-		canvas.height = rows
-		canvas.style.width = `${Num.multiply(cols, pitch)}px`
-		canvas.style.height = `${Num.multiply(rows, pitch)}px`
-		gl.viewport(0, 0, cols, rows)
+		gl.viewport(0, 0, canvas.width, canvas.height)
 		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tones)
 		print()
 	}
@@ -216,51 +278,42 @@ const start = (box: HTMLElement, plate: HTMLImageElement, ink: ReadonlyArray<num
 
 	const stopping = new AbortController()
 	const { signal } = stopping
-	if (alive) {
-		addEventListener(
-			"pointermove",
-			(event) => {
-				cursor.x = event.clientX
-				cursor.y = event.clientY
-				cursor.inPage = true
-			},
-			{ passive: true, signal },
-		)
-		document.documentElement.addEventListener("pointerleave", () => (cursor.inPage = false), { signal })
-	}
+	addEventListener(
+		"pointermove",
+		(event) => {
+			cursor.x = event.clientX
+			cursor.y = event.clientY
+			cursor.inPage = true
+		},
+		{ passive: true, signal },
+	)
+	document.documentElement.addEventListener("pointerleave", () => (cursor.inPage = false), { signal })
 
 	const screen = new IntersectionObserver((entries) => {
 		cancelAnimationFrame(queued)
-		if (alive && entries.at(-1)?.isIntersecting) queued = requestAnimationFrame(draw)
+		if (entries.at(-1)?.isIntersecting) queued = requestAnimationFrame(draw)
 	})
-	const resized = new ResizeObserver(fit)
+	const unmount = mount(box, plate, canvas, fit)
+	screen.observe(box)
 	const stop = () => {
 		stopping.abort()
 		screen.disconnect()
-		resized.disconnect()
 		cancelAnimationFrame(queued)
-		canvas.remove()
+		unmount()
 	}
 	canvas.addEventListener("webglcontextlost", stop, { signal })
-	// A `<picture>` swaps its file at a breakpoint.
-	plate.addEventListener("load", fit, { signal })
-
-	box.append(canvas)
-	fit()
-	screen.observe(box)
-	resized.observe(box)
 	return stop
 }
 
 /** Prints the picture once its plate has loaded. */
 export const printDots = (box: HTMLElement) => {
 	const plate = box.querySelector("img")
-	const { ink } = box.dataset
-	if (!plate || !ink) return
+	if (!plate || !box.dataset.ink) return
+	const ink = box.dataset.ink.split(" ").map(Number)
 	const motion = matchMedia(
 		"(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
 	)
-	const begin = () => start(box, plate, ink.split(" ").map(Number), motion.matches)
+	const begin = () => (motion.matches ? live(box, plate, ink) : undefined) ?? still(box, plate, ink)
 	const ready = () => {
 		let stop = begin()
 		motion.addEventListener("change", () => {

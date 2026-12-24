@@ -49,7 +49,30 @@ it("prints again at the new size when the box changes", async () => {
 	await vi.waitFor(() => expect(box.querySelector("canvas")?.width).toBe(150))
 })
 
-it("leaves the plate in place without WebGL2", async () => {
+it("sizes dots to whole device pixels", async () => {
+	vi.stubGlobal("devicePixelRatio", 3)
+	const canvas = (await mount("--dot:1.3px;width:400px;height:200px")).querySelector("canvas")
+	expect(canvas?.width).toBe(300)
+	vi.unstubAllGlobals()
+})
+
+it("prints a still picture without WebGL2", async () => {
+	const getContext = HTMLCanvasElement.prototype.getContext
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+		this: HTMLCanvasElement,
+		...args: Parameters<typeof getContext>
+	) {
+		return args[0] === "webgl2" ? null : getContext.apply(this, args)
+	})
+	const canvas = (await mount("width:400px;height:200px")).querySelector("canvas")
+	if (!canvas) throw new Error("no canvas")
+	expect(printed(canvas, 98, 99)).toBe(true)
+	expect(printed(canvas, 104, 50)).toBe(false)
+	const pixel = canvas.getContext("2d")?.getImageData(2, 0, 1, 1).data
+	expect(Array.from(pixel ?? [])).toEqual([237, 146, 53, 255])
+})
+
+it("leaves the plate in place without a canvas", async () => {
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
 	expect((await mount("width:400px;height:200px")).querySelector("canvas")).toBeNull()
 })

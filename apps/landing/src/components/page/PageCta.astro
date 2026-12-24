@@ -3,12 +3,14 @@
  * Closing CTA. Comparison pages continue the hero landscape below the copy;
  * pages without artwork retain the amber treatment.
  */
+import DotArt from "../DotArt.astro";
 import * as m from "../../i18n/messages.js";
 import { APP_SIGN_UP_URL } from "../../lib/app-urls";
 
 interface Props {
 	title: string;
 	lede: string;
+	/** A charcoal `DotArt` plate, 3:1. */
 	artwork?: string;
 	/** What the artwork shows. Literal English, like the captures' alt text. */
 	artworkAlt?: string;
@@ -18,7 +20,7 @@ const { title, lede, artwork, artworkAlt = "" } = Astro.props;
 ---
 
 <section class:list={["relative overflow-hidden drenched-amber", { "illustrated-cta": artwork }]}>
-	{artwork && <img class="cta-art" src={artwork} alt={artworkAlt} width="2172" height="724" loading="lazy" decoding="async" />}
+	{artwork && <DotArt class="cta-art" plate={artwork} alt={artworkAlt} width={2172} height={724} ink="26 23 20" />}
 	<div class="relative shell py-24 text-center md:py-32 cta-content">
 		<h2
 			class="mx-auto max-w-[24ch] font-display text-4xl font-medium leading-[1.04] tracking-tight sm:text-5xl"
@@ -46,12 +48,11 @@ const { title, lede, artwork, artworkAlt = "" } = Astro.props;
 </section>
 
 <style>
-	.cta-art {
+	:global(.cta-art) {
 		position: absolute;
 		inset: auto 0 0;
-		width: 100%;
-		max-width: none;
-		height: auto;
+		aspect-ratio: 3;
+		object-fit: cover;
 		mask-image: linear-gradient(to bottom, transparent, black 50%);
 		pointer-events: none;
 	}
@@ -62,10 +63,9 @@ const { title, lede, artwork, artworkAlt = "" } = Astro.props;
 	.illustrated-cta .cta-content > div { margin-top: 1.75rem; }
 	@media (max-width: 767px) {
 		.illustrated-cta .cta-content { padding-top: 3rem; padding-bottom: 10rem; }
-		.cta-art {
-			width: max(100%, 900px);
-			left: 50%;
-			transform: translateX(-50%);
+		:global(.cta-art) {
+			height: 300px;
+			aspect-ratio: auto;
 		}
 	}
 </style>

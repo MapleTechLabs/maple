@@ -29,7 +29,7 @@ const stars = await getGitHubStars();
     </div>
 
     <div class="footer-directory">
-        <DotArt class="footer-directory__art" src="/art/maple-footer-tone.avif" width={1280} height={853} ink="237 146 53" />
+        <DotArt class="footer-directory__art" plate="maple-footer-courtyard" width={1280} height={853} />
     <div class="shell footer-directory__content py-12">
         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7 gap-8 lg:gap-10">
             <!-- Col 1: Logo + tagline -->
@@ -209,7 +209,11 @@ const stars = await getGitHubStars();
 
     @media (max-width: 767px) {
         :global(.footer-directory__art) {
-            opacity: 0.26;
+            /* The links stack into a tall column here; 240% of it would blow the picture up. */
+            height: 660px;
+            object-position: 58% bottom;
+            opacity: 0.34;
+            mask-image: linear-gradient(to bottom, transparent, black 45%);
         }
     }
 

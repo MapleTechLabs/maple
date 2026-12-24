@@ -3,32 +3,35 @@
  * An illustration printed as round dots. The page styles the box as it would an image (size,
  * `object-fit`, `object-position`), and `lib/dot-art-live.ts` prints the plate into it at a fixed
  * pitch, so the composition fits every width and the dots stay even. The plate itself, one flat
- * ink of varying opacity from `generate:dots`, shows until then and where WebGL2 is missing.
+ * ink of varying opacity from `generate:dots`, shows until then and where a canvas is missing.
  */
 interface Props {
-	src: string;
+	/** An engraving in `art/`, by file name. Its phone plate is picked below 768px. */
+	plate: string;
 	width: number;
 	height: number;
 	class?: string;
 	eager?: boolean;
+	/** What the picture shows. Without it the picture is hidden from assistive tech. */
+	alt?: string;
 	/** A wider composition, and the media query it takes over at. */
-	wide?: { src: string; media: string };
+	wide?: { plate: string; media: string };
 	/** The dots' colour as "r g b", matching the plate. */
-	ink: string;
+	ink?: string;
 }
-const { src, width, height, class: className, eager = false, wide, ink } = Astro.props;
+const { plate, width, height, class: className, eager = false, alt = "", wide, ink = "237 146 53" } = Astro.props;
 ---
 
-<div class:list={["dot-art", className]} data-ink={ink} aria-hidden="true">
+<div class:list={["dot-art", className]} data-ink={ink} aria-hidden={alt ? undefined : "true"}>
 	<picture>
-		{wide && <source media={wide.media} srcset={wide.src} />}
+		<source media="(max-width: 767px)" srcset={`/art/${plate}-phone.avif`} />
+		{wide && <source media={wide.media} srcset={`/art/${wide.plate}.avif`} />}
 		<img
-			src={src}
+			src={`/art/${plate}.avif`}
 			width={width}
 			height={height}
-			alt=""
+			alt={alt}
 			loading={eager ? "eager" : "lazy"}
-			fetchpriority={eager ? "high" : undefined}
 			decoding="async"
 		/>
 	</picture>
@@ -66,9 +69,15 @@ const { src, width, height, class: className, eager = false, wide, ink } = Astro
 		max-width: none;
 		image-rendering: pixelated;
 		mask-image: radial-gradient(circle closest-side, #000 72%, transparent 96%);
-		mask-size: var(--dot) var(--dot);
 	}
+	/* Finer on a phone, where the pictures are small and the screen is dense. */
+	@media (max-width: 767px) {
+		.dot-art {
+			--dot: 1.3px;
+		}
+	}
+	/* Not `visibility`, which would take the alt text away too. */
 	.dot-art:has(canvas) img {
-		visibility: hidden;
+		opacity: 0;
 	}
 </style>
