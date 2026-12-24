@@ -15,6 +15,13 @@
   Content-Disposition: inline
   X-Content-Type-Options: nosniff
 
+/migrate/spec.json
+  X-Content-Type-Options: nosniff
+
+/migrate/scripts/*
+  Content-Disposition: inline
+  X-Content-Type-Options: nosniff
+
 /llms.txt
   Content-Disposition: inline
   X-Content-Type-Options: nosniff

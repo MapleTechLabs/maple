@@ -94,6 +94,21 @@
 				"maple/no-native-arithmetic": "off"
 			}
 		},
+		// The migration scripts run on a customer's machine without dependencies. Their tests share the
+		// wall clock with them, as separate processes.
+		{
+			"files": [
+				"skills/maple-migrate/scripts/**",
+				"apps/landing/src/__tests__/migrate/**",
+				"scripts/migration-e2e.ts",
+				"scripts/migration-e2e/**"
+			],
+			"rules": {
+				"maple/no-native-date": "off",
+				"maple/no-native-math": "off",
+				"maple/no-native-arithmetic": "off"
+			}
+		},
 		// Benchmarks deliberately measure host operations. Tests can calculate expected values independently.
 		{
 			"files": ["**/bench/**", "**/bench-harness.ts"],

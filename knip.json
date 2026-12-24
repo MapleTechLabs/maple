@@ -37,7 +37,9 @@
 				"tools/**/*.ts",
 				"tools/**/*.js",
 				"scripts/figures/*.mjs",
-				"scripts/screenshots/replay-shop/*.ts"
+				"scripts/screenshots/replay-shop/*.ts",
+				// Adapters the migration tests give to run.mjs by path.
+				"src/__tests__/migrate/{lumen,toy}.mjs"
 			],
 			// The screenshot scripts encode webp with the system cwebp (Homebrew).
 			"ignoreBinaries": ["cwebp"],

@@ -292,6 +292,7 @@
       },
       "devDependencies": {
         "@effect/platform-node": "catalog:effect",
+        "@maple/backend-testing": "workspace:*",
         "@types/bun": "^1.4.5",
         "@vitest/browser-playwright": "catalog:",
         "playwright": "catalog:",
