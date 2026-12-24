@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import { ClerkRequestError } from "@maple/auth"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { EmailDeliveryError, EmailService } from "@maple/backend-platform/EmailService"
 import { testEnvLayer } from "@maple/backend-testing/env-test-support"
@@ -25,7 +26,7 @@ const CHECK_AT = LIVE_AT + MIGRATION_CHECK_AFTER_MS
 const SILENT_AT = LIVE_AT + MIGRATION_SERVICE_SILENT_MS + 1
 
 const makeWorld = (
-	options: { readonly address?: null; isDown?: "for now" | "for good" | undefined } = {},
+	options: { readonly address?: null; isDown?: "for now" | "for good" | "lookup" | undefined } = {},
 ) => {
 	const sent: Array<{ readonly to: string; readonly subject: string; readonly html: string }> = []
 	const layer = Layer.effect(MigrationEmailService, MigrationEmailService.make).pipe(
@@ -45,7 +46,17 @@ const makeWorld = (
 				}),
 				Layer.succeed(MigrationEmailRecipient, {
 					verifiedEmail: (userId) =>
-						Effect.succeed(options.address === null || userId !== USER ? null : "ada@acme.test"),
+						options.isDown === "lookup"
+							? Effect.fail(
+									new ClerkRequestError({
+										message: "Clerk is down",
+										status: 503,
+										cause: null,
+									}),
+								)
+							: Effect.succeed(
+									options.address === null || userId !== USER ? null : "ada@acme.test",
+								),
 					orgName: () => Effect.succeed("Acme"),
 				}),
 				Layer.succeed(EmailService, {
@@ -333,17 +344,19 @@ describe("MigrationEmailService", () => {
 		})
 	}
 
-	it.effect("tries an email again a quarter of an hour after the provider was down", () => {
-		const options: Parameters<typeof makeWorld>[0] = { isDown: "for now" }
-		const world = makeWorld(options)
-		return Effect.gen(function* () {
-			const now = LIVE_AT + HOUR_MS
-			yield* seed(now)
-			assert.strictEqual(yield* sendDue, now + HOUR_MS / 4)
-			assert.isNull((yield* migrationRow()).historyEmailAt)
-			options.isDown = undefined
-			assert.strictEqual(yield* at(now + HOUR_MS / 4), CHECK_AT)
-			assert.deepStrictEqual(subjects(world), [HISTORY])
-		}).pipe(Effect.provide(world.layer))
-	})
+	for (const isDown of ["for now", "lookup"] as const) {
+		it.effect(`tries an email again a quarter of an hour after a failure (${isDown})`, () => {
+			const options: Parameters<typeof makeWorld>[0] = { isDown }
+			const world = makeWorld(options)
+			return Effect.gen(function* () {
+				const now = LIVE_AT + HOUR_MS
+				yield* seed(now)
+				assert.strictEqual(yield* sendDue, now + HOUR_MS / 4)
+				assert.isNull((yield* migrationRow()).historyEmailAt)
+				options.isDown = undefined
+				assert.strictEqual(yield* at(now + HOUR_MS / 4), CHECK_AT)
+				assert.deepStrictEqual(subjects(world), [HISTORY])
+			}).pipe(Effect.provide(world.layer))
+		})
+	}
 })

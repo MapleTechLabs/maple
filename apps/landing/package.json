@@ -3,7 +3,7 @@
 	"version": "0.0.1",
 	"type": "module",
 	"scripts": {
-		"generate:art": "bun scripts/art-variants.ts",
+		"generate:dots": "bun scripts/dot-art.ts",
 		"generate:og": "node scripts/generate-og.mjs",
 		"screenshots": "bun scripts/screenshots/capture.ts",
 		"screenshots:thread": "bun scripts/screenshots/capture.ts --set thread",

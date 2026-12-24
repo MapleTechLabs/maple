@@ -18,6 +18,7 @@ import {
 	MigrationNotFoundError,
 } from "@maple/domain/migration/model"
 import type { MigrationId, OrgId } from "@maple/primitives"
+import { cleanLine } from "@maple/backend-core/text/clean-line"
 import { Array as Arr, Effect } from "effect"
 import { namesOf, writeActivity, type MigrationActivityLine } from "./migration-activity"
 import { endMigration } from "./migration-end"
@@ -150,7 +151,8 @@ const skipService = Effect.fnUntraced(function* (
 			]),
 	)
 	const found = rows[0]
-	if (found === undefined) return yield* invalid(`There is no service "${service}" in this migration.`)
+	if (found === undefined)
+		return yield* invalid(`There is no service "${cleanLine(service) ?? ""}" in this migration.`)
 	if (found.skipped) return []
 	yield* db.run(
 		PG.update(MigrationServices)
@@ -161,7 +163,7 @@ const skipService = Effect.fnUntraced(function* (
 				$.service.eq(service),
 			]),
 	)
-	return [{ tone: "info", text: `Went on without ${service}` } as const]
+	return [{ tone: "info", text: `Went on without ${cleanLine(service) ?? "a service"}` } as const]
 })
 
 const acceptItem = Effect.fnUntraced(function* (

@@ -29,7 +29,7 @@ import { Number as Num, Array as Arr } from "effect"
 export const features: Feature[] = [
 	{
 		slug: "distributed-tracing",
-		illustration: "/art/features/distributed-tracing.webp",
+		illustration: "distributed-tracing",
 		illustrationAlt: "Engraving of a Roman aqueduct carrying water down a hillside through a round basin",
 		// The waterfall, not the explorer artifact: its opening flow view is too small beside a headline.
 		heroAside: "trace-waterfall",
@@ -117,7 +117,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "browser-sessions",
-		illustration: "/art/features/browser-sessions.webp",
+		illustration: "browser-sessions",
 		illustrationAlt: "Engraving of a Roman amphitheatre seen through a stone archway",
 		...featureNav["browser-sessions"],
 		seoTitle: m.feat_sessions_seo_title,
@@ -213,7 +213,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "log-management",
-		illustration: "/art/features/log-management.webp",
+		illustration: "log-management",
 		illustrationAlt: "Engraving of a Roman archive with shelves of scrolls and a reading table",
 		...featureNav["log-management"],
 		seoTitle: m.feat_logs_seo_title,
@@ -279,7 +279,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "metrics-dashboards",
-		illustration: "/art/features/metrics-dashboards.webp",
+		illustration: "metrics-dashboards",
 		illustrationAlt: "Engraving of a Roman water clock beside a row of columns",
 		// A metric's own chart, where the page's artifact is a log histogram.
 		heroShot: {
@@ -358,7 +358,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "service-catalog",
-		illustration: "/art/features/service-catalog.webp",
+		illustration: "service-catalog",
 		illustrationAlt: "Engraving of a Roman city from above, its districts joined by streets",
 		...featureNav["service-catalog"],
 		seoTitle: m.feat_catalog_seo_title,
@@ -445,7 +445,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "error-tracking",
-		illustration: "/art/features/error-tracking.webp",
+		illustration: "error-tracking",
 		illustrationAlt: "Engraving of a Roman arch with a cracked keystone",
 		heroShot: {
 			id: "gallery-issue-detail",
@@ -515,7 +515,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "alerts",
-		illustration: "/art/features/alerts.webp",
+		illustration: "alerts",
 		illustrationAlt: "Engraving of a watchtower with a lit beacon on a rocky coast",
 		...featureNav.alerts,
 		seoTitle: m.feat_alerts_seo_title,
@@ -633,7 +633,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "status-pages",
-		illustration: "/art/features/status-pages.webp",
+		illustration: "status-pages",
 		illustrationAlt: "Engraving of a Roman forum with a speaker's platform in front of a colonnade",
 		...featureNav["status-pages"],
 		seoTitle: m.feat_status_seo_title,
@@ -811,7 +811,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "ai-mcp-integration",
-		illustration: "/art/features/ai-mcp-integration.webp",
+		illustration: "ai-mcp-integration",
 		illustrationAlt: "Engraving of an armillary sphere on a table inside a small Roman temple",
 		...featureNav["ai-mcp-integration"],
 		seoTitle: m.feat_mcp_seo_title,
@@ -870,7 +870,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "kubernetes-monitoring",
-		illustration: "/art/features/kubernetes-monitoring.webp",
+		illustration: "kubernetes-monitoring",
 		illustrationAlt: "Engraving of a Roman harbour with rows of warehouses and a lighthouse",
 		...featureNav["kubernetes-monitoring"],
 		seoTitle: m.page_k8s_title,

@@ -1,6 +1,6 @@
 import type { QueryEngineResult } from "@maple/domain/query-engine"
 import { describe, expect, it } from "vitest"
-import { applyReduceToValue } from "./inspect-widget"
+import { applyReduceToValue, isOtherFirst } from "./inspect-widget"
 
 const routes: QueryEngineResult = {
 	kind: "breakdown",
@@ -25,8 +25,22 @@ describe("applyReduceToValue", () => {
 		expect(applyReduceToValue(routes, "api", "sum")).toEqual({ value: 12 })
 	})
 
+	it("has no number for the names of the groups", () => {
+		expect(applyReduceToValue(routes, "name", "sum").value).toBeNull()
+		expect(applyReduceToValue(routes, "name", "count")).toEqual({ value: 2 })
+	})
+
 	it("counts rows, also the ones without the field", () => {
 		expect(applyReduceToValue(lines, "a", "count")).toEqual({ value: 3 })
 		expect(applyReduceToValue(lines, "a", "sum")).toEqual({ value: 1 })
+	})
+})
+
+describe("isOtherFirst", () => {
+	it("knows when the widget picks its first row from rows it sorted or cut", () => {
+		expect(isOtherFirst("first", { sortBy: { field: "value", direction: "desc" } })).toBe(true)
+		expect(isOtherFirst("first", { limit: 1 })).toBe(true)
+		expect(isOtherFirst("first", { reduceToValue: { field: "value" } })).toBe(false)
+		expect(isOtherFirst("sum", { sortBy: { field: "value", direction: "desc" } })).toBe(false)
 	})
 })
