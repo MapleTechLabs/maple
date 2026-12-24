@@ -32,6 +32,7 @@ import {
 	formatAlertHeadline,
 	formatObservedSummary,
 	formatRuleWindow,
+	truncate,
 	type TemplateRenderContext,
 } from "./alert-formatting"
 import { resolveSignalDisplay } from "./alert-signal-display"
@@ -1028,6 +1029,13 @@ describe("dispatchDelivery", () => {
 		assertValidTelegramHtml(templated)
 		assert.include(templated, "Incident <code>inc_telegram_tpl_1</code>")
 		assert.include(templated, "<code>▁▂▃▄▅▆▇█</code>")
+	})
+
+	it("truncate: never leaves half an emoji at the cut", () => {
+		assert.strictEqual(truncate("ab🔥cd", 4), "ab…")
+		assert.strictEqual(truncate("ab🔥cd", 5), "ab🔥…")
+		assert.strictEqual(truncate("ab🔥", 4), "ab🔥")
+		assert.strictEqual(truncate("abc", 0), "")
 	})
 
 	it("truncateTelegramHtml: keeps tags balanced and entities intact across adversarial cut boundaries", () => {

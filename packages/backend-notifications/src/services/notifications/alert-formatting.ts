@@ -84,9 +84,16 @@ export const groupFieldOf = (
 	context: Parameters<typeof displayGroup>[0] & { readonly groupInTitle?: boolean },
 ): string | null => (context.groupInTitle === true ? null : displayGroup(context))
 
-/** Clamp to a provider's field limit, marking the cut with an ellipsis. */
-export const truncate = (value: string, max: number): string =>
-	value.length > max ? `${Str.slice(0, Num.decrement(max))(value)}…` : value
+const isHighSurrogate = Num.between({ minimum: 0xd800, maximum: 0xdbff })
+
+/** Clamp to a provider's field limit, marking the cut with an ellipsis and never halving an emoji. */
+export const truncate = (value: string, max: number): string => {
+	if (value.length <= max) return value
+	if (max <= 0) return ""
+	const cut = Num.decrement(max)
+	const isPairSplit = Option.exists(Str.charCodeAt(Num.decrement(cut))(value), isHighSurrogate)
+	return `${Str.slice(0, isPairSplit ? Num.decrement(cut) : cut)(value)}…`
+}
 
 /** Thousands separators — an unpunctuated `1041923` is unreadable at a glance. */
 const grouped = (value: number): string =>
