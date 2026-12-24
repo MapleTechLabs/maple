@@ -118,6 +118,25 @@ describe("runQuerySetWindow", () => {
 })
 
 describe("runTimeseriesQuerySet", () => {
+	it.effect("draws a quiet bucket as zero requests, never as a 0 ms latency", () =>
+		Effect.gen(function* () {
+			const { executor } = makeExecutor(() =>
+				ok([point("2026-01-02T00:00:00.000Z", { all: 120 }), point("2026-01-02T00:05:00.000Z", {})]),
+			)
+			const quietRow = (aggregation: string) =>
+				Effect.map(
+					runTimeseriesQuerySet(executor, {
+						querySet: set({ queries: [draft({ aggregation })] }),
+						...WINDOW,
+					}),
+					({ rows }) => rows[1],
+				)
+
+			assert.deepStrictEqual(yield* quietRow("count"), { bucket: "2026-01-02T00:05:00.000Z", A: 0 })
+			assert.deepStrictEqual(yield* quietRow("p95_duration"), { bucket: "2026-01-02T00:05:00.000Z" })
+		}),
+	)
+
 	it.effect("skips disabled queries but still runs hidden ones, so formulas keep their operands", () =>
 		Effect.gen(function* () {
 			const { executor, requests } = makeExecutor(() =>

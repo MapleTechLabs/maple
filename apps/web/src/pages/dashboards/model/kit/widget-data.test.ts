@@ -1,6 +1,6 @@
 import { WarehouseQueryError, WarehouseUnreachableError } from "@maple/web-data/warehouse/effect-utils"
 import { describe, expect, test } from "vitest"
-import { isTransientWidgetError, planWidget } from "./widget-data"
+import { isTransientWidgetError, planWidget, toReadyData } from "./widget-data"
 
 const operation = "widget"
 
@@ -48,5 +48,13 @@ describe("dashboard query planning", () => {
 			expect(changed.key).not.toEqual(original.key)
 			expect(changed.shape).not.toEqual(original.shape)
 		}
+	})
+})
+
+test("a stat reads its series when the first bucket held no reading", () => {
+	const rows = [{ bucket: "00:00" }, { bucket: "00:05", A: 130 }, { bucket: "00:10", A: 90 }]
+	expect(toReadyData(rows, { reduceToValue: { field: "value", aggregate: "max" } })).toEqual({
+		_tag: "Value",
+		value: 130,
 	})
 })
