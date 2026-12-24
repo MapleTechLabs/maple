@@ -52,12 +52,12 @@ export const buildChatDigestBlocks = (
 ): ReadonlyArray<ChatBlock> => {
 	const shown = items.slice(0, CHAT_DIGEST_MAX_ITEMS)
 	const hidden = Num.subtract(items.length, shown.length)
-	const anyTrigger = Arr.some(items, (item) => item.eventType === "trigger")
+	const anyOpen = Arr.some(items, (item) => item.eventType !== "resolve")
 	const anyCritical = Arr.some(items, (item) => item.severity === "critical")
 	return [
 		{
 			kind: "alert",
-			color: alertAccentColor(anyTrigger ? "trigger" : "resolve", anyCritical ? "critical" : "warning"),
+			color: alertAccentColor(anyOpen ? "trigger" : "resolve", anyCritical ? "critical" : "warning"),
 			title: `\u{1F514} ${items.length} alert notifications`,
 			summary: Arr.join(
 				[...Arr.map(shown, itemLine), ...(hidden > 0 ? [`…and ${hidden} more`] : [])],
