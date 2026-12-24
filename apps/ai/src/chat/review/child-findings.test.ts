@@ -1,6 +1,7 @@
+import { PrReviewFinding } from "@maple/domain/http"
 import { Array as Arr, Option, String as Str } from "effect"
 import { assert, describe, it } from "vitest"
-import { childAnswer, parseChildFindings } from "./child-findings"
+import { childAnswer, parseChildFindings, unaccountedFindings } from "./child-findings"
 
 const FINDING = "src/a.ts:3 | warn | correctness | `f` drops the last row | an odd count | round up | -"
 
@@ -70,5 +71,80 @@ describe("childAnswer", () => {
 	it("takes the closing words in any case, and only as the close", () => {
 		assert.isTrue(Option.isSome(childAnswer("No findings.", ["src/a.ts"])))
 		assert.isTrue(Option.isNone(childAnswer("NO FINDINGS so far, two files to go", ["src/a.ts"])))
+	})
+})
+
+describe("unaccountedFindings", () => {
+	const reported = (line: number, severity: string, category = "correctness") => ({
+		path: "src/a.ts",
+		line,
+		severity,
+		category,
+		title: `${category} on ${line}`,
+		body: "It breaks.",
+	})
+	const filed = (
+		line: number,
+		severity: "critical" | "warn" | "info",
+		category: "correctness" | "security",
+	) =>
+		new PrReviewFinding({
+			path: "src/a.ts",
+			line,
+			severity,
+			category,
+			title: "Filed",
+			body: "It breaks.",
+		})
+	const lines = (input: Partial<Parameters<typeof unaccountedFindings>[0]>) => {
+		const left = unaccountedFindings({ hunted: [], children: [], filed: [], dismissed: [], ...input })
+		return {
+			hunted: Arr.map(left.hunted, ({ line }) => line),
+			children: Arr.map(left.children, ({ line }) => line),
+		}
+	}
+
+	it("owes a hunted warning the pass filed only as a note, or only near a finding of another kind", () => {
+		const hunted = [reported(10, "critical")]
+		assert.deepEqual(lines({ hunted, filed: [filed(10, "info", "correctness")] }).hunted, [10])
+		assert.deepEqual(lines({ hunted, filed: [filed(11, "warn", "security")] }).hunted, [10])
+		assert.deepEqual(lines({ hunted, filed: [filed(11, "warn", "correctness")] }).hunted, [])
+	})
+
+	it("spends a dismissal once across what was hunted and what a child reported", () => {
+		const dismissed = [{ path: "src/a.ts", line: 10, reason: "src/a.ts:12 handles it" }]
+		assert.deepEqual(
+			lines({
+				hunted: [reported(10, "warn")],
+				children: [reported(11, "warn", "security")],
+				dismissed,
+			}),
+			{ hunted: [], children: [11] },
+		)
+	})
+
+	it("lets one hunted finding stand for one child's repeat, and a note for none", () => {
+		const children = [reported(10, "warn"), reported(12, "warn")]
+		assert.deepEqual(lines({ hunted: [reported(10, "warn")], children }).children, [12])
+		assert.deepEqual(lines({ hunted: [reported(10, "info")], children }).children, [10, 12])
+	})
+
+	it("knows a child's repeat of a hunted finding the pass already filed", () => {
+		assert.deepEqual(
+			lines({
+				hunted: [reported(10, "warn")],
+				children: [reported(11, "warn")],
+				filed: [filed(10, "warn", "correctness")],
+			}),
+			{ hunted: [], children: [] },
+		)
+	})
+
+	it("drops a child's repeat of a hunted finding, not another defect beside it", () => {
+		const hunted = [reported(10, "warn")]
+		assert.deepEqual(
+			lines({ hunted, children: [reported(11, "warn"), reported(12, "warn", "security")] }),
+			{ hunted: [10], children: [12] },
+		)
 	})
 })

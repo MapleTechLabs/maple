@@ -285,11 +285,16 @@ const trimmedPath = (value: string | null | undefined): string | undefined =>
 	value == null ? undefined : Str.replace(/^\/+/, "")(Str.trim(value))
 /**
  * A one-word answer without the quotes or emphasis a model wrapped it in: Claude Haiku sends
- * `"covered"`, quotes included. Nothing else is forgiven: auto-approval reads the verdict, and
- * `clean?` is not `clean`.
+ * `"covered"`, quotes included.
  */
 const wordOf = (value: string | null | undefined): string | undefined =>
 	value == null ? undefined : Str.toLowerCase(Str.replace(/^[\s"'`*]+|[\s"'`*]+$/g, "")(value))
+/** {@link wordOf} for the verdict, which auto-approval reads: only matching pairs come off, so `clean*` is not `clean`. */
+const verdictOf = (value: string | null | undefined): string | undefined => {
+	if (value == null) return undefined
+	const inner = Str.trim(Str.replace(/^\s*(["'`]|\*{1,2})(.*)\1\s*$/, "$2")(value))
+	return inner === value ? Str.toLowerCase(inner) : verdictOf(inner)
+}
 const clip = (value: string, max = MAX_TEXT) => (value.length > max ? `${Str.slice(0, max)(value)}…` : value)
 
 /** A bullet list as trimmed, non-empty lines; a leading `-` or `*` the model added is dropped. */
@@ -494,7 +499,7 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 	// A retained warn or critical finding is an issue whatever the model called the verdict; the
 	// check run's conclusion and its inline comments must never disagree. The reverse holds too.
 	const hasIssues = Arr.some(findings, (finding) => finding.severity !== "info")
-	const rawVerdict = wordOf(submission.verdict)
+	const rawVerdict = verdictOf(submission.verdict)
 	const submittedVerdict = isVerdict(rawVerdict) ? rawVerdict : undefined
 	const verdict: PrReviewVerdict = hasIssues
 		? "issues"

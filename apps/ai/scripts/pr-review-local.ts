@@ -1154,6 +1154,7 @@ export const reviewLocally = async (
 		}),
 	)
 	let hunted = false
+	let passModel = model
 	const run = (turn: PhaseTurn) =>
 		runChatTurn({
 			sessionId,
@@ -1161,7 +1162,7 @@ export const reviewLocally = async (
 			tenant,
 			origin: { kind: "autonomous", repository: "private" },
 			toolExecutor: executor,
-			model,
+			model: passModel,
 			...(completion === undefined ? undefined : { completion }),
 			...(turn.closeOut === true ? { closeOut: true } : undefined),
 			pullRequest: { repository, number: args.number },
@@ -1253,6 +1254,14 @@ export const reviewLocally = async (
 				),
 			)
 	hunted = start.hunted
+	// As the turn runner does: a review whose hunt came to nothing is an ordinary one.
+	if (args.hunt && !hunted && injected.model === undefined)
+		passModel = resolveReviewModel(
+			settings,
+			model.tags,
+			Option.none(),
+			AGENTS["pr-review"].autonomousReasoning === true,
+		)
 	const huntedFindings = reviewState.childFindings.hunted().length
 	const huntUsage = { charges: usage.charges.length, seconds: secondsSince(started) }
 	if (Option.isSome(huntModel))
@@ -1277,7 +1286,7 @@ export const reviewLocally = async (
 				fileSavedFindings({
 					outcome,
 					review: reviewState,
-					modelName: model.name,
+					modelName: passModel.name,
 					usage,
 					submit: (request) =>
 						Effect.sync(() => {
@@ -1301,7 +1310,7 @@ export const reviewLocally = async (
 		"",
 		"| Model | Duration | Tool calls | Input tokens | Output tokens | Cached input | Ended | Close-out |",
 		"| --- | --- | --- | --- | --- | --- | --- | --- |",
-		`| ${model.name} | ${Num.round(Num.divideUnsafe(durationMs, 1000), 0)} s | ${tools.length} | ${usage.input} | ${usage.output} | ${usage.cacheRead} | ${endReason} | ${closedOut ? "yes" : "no"} |`,
+		`| ${passModel.name} | ${Num.round(Num.divideUnsafe(durationMs, 1000), 0)} s | ${tools.length} | ${usage.input} | ${usage.output} | ${usage.cacheRead} | ${endReason} | ${closedOut ? "yes" : "no"} |`,
 		...(promptOverride === undefined ? [] : ["", `Prompt override: \`${args.promptFile}\``]),
 		"",
 	]
@@ -1335,7 +1344,7 @@ export const reviewLocally = async (
 			encodePrettyJson({
 				pr: pr.html_url,
 				headSha: pr.head.sha,
-				model: model.name,
+				model: passModel.name,
 				codeMode: args.codeOnly ? "only" : args.codeMode ? "on" : "off",
 				usage,
 				durationMs,
@@ -1442,7 +1451,7 @@ export const reviewLocally = async (
 		encodePrettyJson({
 			pr: pr.html_url,
 			headSha: pr.head.sha,
-			model: model.name,
+			model: passModel.name,
 			codeMode: args.codeOnly ? "only" : args.codeMode ? "on" : "off",
 			usage,
 			durationMs,

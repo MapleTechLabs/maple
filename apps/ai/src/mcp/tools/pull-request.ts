@@ -79,7 +79,7 @@ export const pathsInDiffAnswer = (answer: string): ReadonlyArray<string> =>
 		return path === undefined ? [] : [path]
 	})
 
-/** A `pr_file_diff` answer split by file, each with its heading; a file without a patch is left out. */
+/** A `pr_file_diff` answer split by file, each with its heading. */
 export const diffSections = (
 	answer: string,
 ): ReadonlyArray<{ readonly path: string; readonly text: string }> => {

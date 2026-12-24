@@ -180,7 +180,11 @@ const gitOrThrow = (dir: string, args: ReadonlyArray<string>, input?: string): s
 const prepareSnapshot = (task: Task): string => {
 	const dir = join(CACHE, "validation-bench", task.task)
 	const ready = join(dir, ".git", "maple-ready")
-	if (existsSync(ready)) return dir
+	if (existsSync(ready)) {
+		if (gitOrThrow(dir, ["rev-parse", "HEAD"]) !== task.head_sha)
+			throw new Error(`${dir} holds other commits than the bench now pins; delete it`)
+		return dir
+	}
 	mkdirSync(dir, { recursive: true })
 	gitOrThrow(dir, ["init", "-q", "--template="])
 	for (const [key, value] of [
