@@ -310,6 +310,40 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("flush while the scope closes waits for the final POST", () =>
+		Effect.gen(function* () {
+			let answered = 0
+			const slow = Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make((request) =>
+					Effect.sync(() => {
+						answered += 1
+						return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
+					}).pipe(Effect.delay("2 seconds")),
+				),
+			)
+			const scope = yield* Scope.make()
+			const events = yield* make(config).pipe(Effect.provide(slow), Scope.provide(scope))
+			yield* events.track("a")
+			yield* Effect.forkChild(events.flush)
+			yield* TestClock.adjust("1 second")
+			yield* events.track("b")
+			// The close waits for the first POST before it drains "b".
+			const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
+			yield* TestClock.adjust(0)
+			const answeredAtFlush = yield* Effect.forkChild(
+				Effect.andThen(
+					events.flush,
+					Effect.sync(() => answered),
+				),
+			)
+			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("2 seconds")
+			yield* Fiber.join(closing)
+			expect(yield* Fiber.join(answeredAtFlush)).toBe(2)
+		}),
+	)
+
 	it.effect("flush after the scope closed ends without posting", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()

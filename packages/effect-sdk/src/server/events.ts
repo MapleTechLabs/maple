@@ -37,6 +37,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	Fiber,
 	Layer,
 	ManagedRuntime,
@@ -377,9 +378,15 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 			),
 		)
 	})
-	// Awaited, not joined: a closed scope interrupts the fork unstarted, which must not reach the
-	// caller. The final flush takes what is left.
-	const flush: Effect.Effect<void> = Effect.asVoid(Effect.flatMap(startFlush, Fiber.await))
+	const flushHere = flushing.withPermits(1)(
+		Effect.uninterruptible(Effect.suspend(() => send(take("Open")))),
+	)
+	// A closing scope interrupts the fork unstarted; the caller then waits its turn itself, so
+	// `flush` still returns only once the final POST is over.
+	const flush: Effect.Effect<void> = startFlush.pipe(
+		Effect.flatMap(Fiber.await),
+		Effect.flatMap((exit) => (Exit.isSuccess(exit) ? Effect.void : flushHere)),
+	)
 
 	const track = (name: string, options: TrackOptions = {}): Effect.Effect<void> =>
 		Effect.sync(() => {
