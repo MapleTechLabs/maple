@@ -26,8 +26,8 @@ import { Number as Num, Array as Arr, String as Str } from "effect"
 export const escapeMrkdwn = (text: string): string =>
 	Str.replaceAll(">", "&gt;")(Str.replaceAll("<", "&lt;")(Str.replaceAll("&", "&amp;")(text)))
 
-/** ```` ```lang ```` … ```` ``` ```` — mrkdwn keeps the fence, and drops the language tag. */
-const FENCE = /^```/
+/** ```` ```lang ```` … ```` ``` ````, indented or not (a block inside a list is). mrkdwn keeps the fence, and drops the language tag. */
+const FENCE = /^\s*```/
 
 /** `| a | b |` — a table only when a delimiter row (`| --- | --- |`) follows the header. */
 const TABLE_ROW = /^\s*\|.*\|\s*$/

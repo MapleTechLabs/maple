@@ -33,5 +33,9 @@ it("what mrkdwn does not have", () => {
 describe("code", () => {
 	it("closes a block the model never closed", () => {
 		expect(toMrkdwn("```\nSELECT 1")).toBe("```\nSELECT 1\n```")
+		// inside a list the fence is indented
+		expect(toMrkdwn("- run\n  ```sql\n  SELECT **1**\n  ```\n- done")).toBe(
+			"•  run\n```\n  SELECT **1**\n```\n•  done",
+		)
 	})
 })
