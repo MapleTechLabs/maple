@@ -158,6 +158,14 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 				isChartRuntimeFailed: AsyncResult.isFailure(h.queries.chartRuntime),
 			}
 			const expects = expectation(monitor)
+			// Without figures to keep, the panels say it and offer the retry.
+			const isStatsOld = v.stats._tag === "Loaded" && failureOf(stats) !== null
+			const staleNote =
+				failure !== null
+					? "Couldn't refresh this monitor, so its status may be old. Maple tries again every minute."
+					: isStatsOld
+						? "Couldn't refresh the check results, so these figures may be old. Maple tries again every minute."
+						: null
 			return DashboardPage(
 				h,
 				{
@@ -181,13 +189,10 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 						size: "xs",
 						tone: "muted",
 						as: "p",
-						className: failure === null ? "sr-only" : undefined,
+						className: staleNote === null ? "sr-only" : undefined,
 					})
 						.attrs({ role: "status" })
-						.children(
-							failure !== null &&
-								"Couldn't refresh this monitor, so its status may be old. Maple tries again every minute.",
-						),
+						.children(staleNote !== null && staleNote),
 					...Body(h, v),
 				],
 			)

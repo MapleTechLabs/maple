@@ -272,7 +272,12 @@ describe("uptime monitor page", () => {
 					s.expect(stale).toBeAbsent()
 					// there before it has anything to say, or a screen reader would not announce it
 					s.expect(HtmlLocator.role("status")).toExist()
+					s.loadFailed("stats", toLoadFailure("offline"))
+					const oldFigures = Locator.text("these figures may be old", { exact: false })
+					s.expect(Locator.and(HtmlLocator.role("status"), oldFigures)).toExist()
+					s.expect(region("Checks")).toExist()
 					s.loadFailed("monitor", toLoadFailure("offline"))
+					s.expect(oldFigures).toBeAbsent()
 					s.expect(text("Couldn't load the monitor")).toBeAbsent()
 					s.expect(Locator.and(HtmlLocator.role("status"), stale)).toExist()
 					s.expect(region("Checks")).toExist()
