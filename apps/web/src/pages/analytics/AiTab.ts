@@ -170,9 +170,12 @@ export const AiTab = (h: H, model: Model, timeZone: string) => {
 					),
 		}),
 		h.div.class("grid items-start gap-4 @min-[880px]/page:grid-cols-2").children(
-			referrals === undefined
-				? Skeleton(h, { className: "h-64 w-full" })
-				: rankingPanel(h, rankReferrals(referrals, previousTotals)),
+			referrals !== undefined
+				? rankingPanel(h, rankReferrals(referrals, previousTotals))
+				: // The cards above already show this read's failure.
+					AsyncData.isFailure(model.aiReferrals.data)
+					? null
+					: Skeleton(h, { className: "h-64 w-full" }),
 			AsyncData.matchData(model.aiCrawlers.data, {
 				onEmpty: () => Skeleton(h, { className: "h-64 w-full" }),
 				onFailure: (failure) =>
