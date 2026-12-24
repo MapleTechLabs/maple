@@ -11,6 +11,18 @@ import { VERDICT_LAB_CASES } from "../verdict-fixture"
 // `/lab/verdict`: the verdict card and run-progress feed (Effect UI) in every state an
 // investigation presents them in, inside the real shell.
 
+/** One case's card, a component of its own: the running cases each count time under the same key. */
+const VerdictCase = EffectHtml.component({
+	name: "VerdictCase",
+	props: Schema.Struct({ index: Schema.Number, nowMs: Schema.Number }),
+	model: Schema.Struct({}),
+	message: UiSchema.TaggedEnum({ Noop: {} }),
+}).make({
+	init: () => ({}),
+	update: { Noop: ($) => $.model },
+	view: (h) => VerdictCard(h, Arr.getUnsafe(VERDICT_LAB_CASES, h.props.index).investigation, h.props.nowMs),
+})
+
 const Verdicts = EffectHtml.component({
 	name: "VerdictLab",
 	props: Schema.Struct({ nowMs: Schema.Number }),
@@ -22,7 +34,7 @@ const Verdicts = EffectHtml.component({
 	view: (h) =>
 		DashboardPage(h, {}, [
 			h.div.class("flex flex-col gap-10 py-2").children(
-				Arr.map(VERDICT_LAB_CASES, (entry) =>
+				Arr.map(VERDICT_LAB_CASES, (entry, index) =>
 					h.section
 						.key(entry.key)
 						.class("flex flex-col gap-3")
@@ -35,7 +47,7 @@ const Verdicts = EffectHtml.component({
 										.class("max-w-3xl text-xs leading-5 text-muted-foreground")
 										.children(entry.note),
 								),
-							VerdictCard(h, entry.investigation, h.props.nowMs),
+							VerdictCase(h, { key: entry.key, props: { index, nowMs: h.props.nowMs } }),
 						),
 				),
 			),

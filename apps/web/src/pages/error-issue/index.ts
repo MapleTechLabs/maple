@@ -30,6 +30,7 @@ import {
 	RefreshIssueGrouping,
 	RetryIssueEvents,
 	RetryIssueGrouping,
+	RetryIssuePullRequests,
 	RetrySimilarIssues,
 	RunIssueWrite,
 	SplitOutFingerprint,
@@ -75,6 +76,7 @@ export const errorIssueCommandLayers = [
 	RefreshIssueGrouping.layer,
 	RetryIssueEvents.layer,
 	RetryIssueGrouping.layer,
+	RetryIssuePullRequests.layer,
 	RetrySimilarIssues.layer,
 ] as const
 

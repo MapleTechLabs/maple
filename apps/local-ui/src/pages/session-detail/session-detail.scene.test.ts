@@ -9,7 +9,14 @@ import { snapToMinute } from "../../lib/time"
 
 import { TEST_NOW_MS, testContext } from "../../testing/context"
 
-import { ACTIVE_DETAIL, FIXTURE_DETAIL, localSessionDetailFixtureLayer, SESSION_ID } from "./detail-fixtures"
+import { TRANSCRIPT_LIMIT } from "./def"
+import {
+	ACTIVE_DETAIL,
+	FIXTURE_DETAIL,
+	FIXTURE_TRANSCRIPT,
+	localSessionDetailFixtureLayer,
+	SESSION_ID,
+} from "./detail-fixtures"
 import { LocalSessionDetailPageNoDeps } from "./LocalSessionDetailPage"
 
 const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -64,6 +71,22 @@ it("local session detail", async () => {
 			s.loaded("detail", ACTIVE_DETAIL).loaded("transcript", [])
 			assert.strictEqual(argsOf(s, "traces"), undefined)
 			s.expect(Locator.text("No backend traces correlated")).toExist()
+		}),
+	)
+
+	// a transcript that reaches the read's limit says it stops there
+	await scene(
+		Effect.gen(function* () {
+			const first = FIXTURE_TRANSCRIPT[0]
+			assert.isDefined(first)
+			const events = Arr.makeBy(TRANSCRIPT_LIMIT, (seq) => ({ ...first, seq }))
+			const cut = Locator.text("Only the first 1,000 events are shown.")
+			const full = yield* opened()
+			full.loaded("detail", ACTIVE_DETAIL).loaded("transcript", events)
+			full.expect(cut).toExist()
+			const whole = yield* opened()
+			whole.loaded("detail", ACTIVE_DETAIL).loaded("transcript", Arr.take(events, 3))
+			whole.expect(cut).toBeAbsent()
 		}),
 	)
 

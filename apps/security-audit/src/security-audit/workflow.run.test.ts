@@ -227,7 +227,7 @@ const limitTo = (store: SecurityAuditOrgStore, monthlySpendLimitUsd: number) =>
 	store.saveSettings({
 		monthlySpendLimitUsd,
 		discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-		validationModel: "anthropic/claude-sonnet-5.5",
+		validationModel: "anthropic/claude-sonnet-5.6",
 		updatedBy: Schema.decodeSync(UserId)("user_a"),
 	})
 
@@ -241,7 +241,7 @@ const payloadFor = (runId: string, priorRunId: string | null = null): SecurityAu
 	budget: 400,
 	models: {
 		discovery: "deepseek/deepseek-v4.1-flash-1214:nitro",
-		validation: "anthropic/claude-sonnet-5.5",
+		validation: "anthropic/claude-sonnet-5.6",
 	},
 	priorRunId,
 })

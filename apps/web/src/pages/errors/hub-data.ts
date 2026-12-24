@@ -143,18 +143,19 @@ export const busiestArgsOf = (orgId: string, search: Search, window: TimeWindow)
 })
 
 /**
- * Looks ranked fingerprints up busiest first until a page of issues matches. The warehouse cannot
+ * Looks ranked fingerprints up busiest first until `wanted` issues match, a page by default. The warehouse cannot
  * apply the list's severity, state or search, so the busiest may all be filtered out.
  */
 export const busiestMatches = <E, R>(
 	ranking: ReadonlyArray<RankedFingerprint>,
 	lookUp: (hashes: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<V2ErrorIssue>, E, R>,
+	wanted = PAGE_LIMIT,
 ): Effect.Effect<ReadonlyArray<V2ErrorIssue>, E, R> =>
 	Effect.reduce(
 		Arr.chunksOf(ranking, RANK_LOOKUP_LIMIT),
 		(): ReadonlyArray<V2ErrorIssue> => [],
 		(found, chunk) =>
-			found.length >= PAGE_LIMIT
+			found.length >= wanted
 				? Effect.succeed(found)
 				: Effect.map(lookUp(Arr.map(chunk, (row) => row.fingerprintHash)), (issues) =>
 						Arr.dedupeWith([...found, ...issues], (a, b) => a.id === b.id),

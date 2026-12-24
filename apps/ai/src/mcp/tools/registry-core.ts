@@ -43,6 +43,7 @@ import {
 } from "../lib/decode-issues"
 import { filterNextCalls, nextCallsOf, type NextCall, type ToolDoc } from "../lib/tool-doc"
 import { stringifyJson } from "../lib/json"
+import { withDashboardLink } from "../lib/dashboard-page"
 import { renderToolDocWithinBudget } from "./tool-output"
 import { CurrentWindowNotes, WindowNotes } from "../lib/window-notes"
 import type { McpToolRequirements } from "./runtime-services"
@@ -882,8 +883,9 @@ const finish = Effect.fnUntraced(function* (
 		)
 	}
 	const invalidCalls = Arr.map(invalid, (check) => check.call)
+	const linked = yield* withDashboardLink(run.doc)
 	const doc =
-		invalidCalls.length === 0 ? run.doc : filterNextCalls(run.doc, (call) => !invalidCalls.includes(call))
+		invalidCalls.length === 0 ? linked : filterNextCalls(linked, (call) => !invalidCalls.includes(call))
 	const text = renderToolDocWithinBudget(
 		warnings.length === 0 ? doc : { ...doc, warnings: [...warnings, ...(doc.warnings ?? [])] },
 	)

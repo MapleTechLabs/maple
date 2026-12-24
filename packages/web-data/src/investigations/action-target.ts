@@ -12,8 +12,9 @@
  * unrecognised verb gets `target: null` and the node renders no call to action
  * rather than a dead one.
  */
+import { signalWindowOf } from "./signal-window"
 import type { V2Investigation } from "@maple/domain/http/v2"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, String as Str, Schema } from "effect"
 
 /**
  * The shape of work an action asks for. `task` is the honest fallback: it says
@@ -72,7 +73,7 @@ export interface ActionClassification {
 }
 
 /**
- * The three facts routing needs, lifted out of `V2Investigation`.
+ * The facts routing needs, lifted out of `V2Investigation`.
  *
  * The canvas has a whole investigation to hand; the chat report card has only an
  * `AiTriageResult` and no investigation at all. Naming what routing actually
@@ -82,12 +83,15 @@ export interface ActionClassification {
  */
 export interface ActionRoutingContext {
 	readonly serviceName?: string | null
+	/** The window looked at: a link into traces, logs or the service opens on it. */
+	readonly window?: Readonly<{ startTime: string; endTime: string }> | null
 	readonly scope?: string | null
 	readonly issueId?: string | null
 }
 
 export const routingContextFromInvestigation = (investigation: V2Investigation): ActionRoutingContext => ({
 	serviceName: investigation.snapshot.serviceName ?? null,
+	window: signalWindowOf(investigation),
 	scope: investigation.snapshot.scope ?? null,
 	issueId: investigation.subject.type === "incident" ? (investigation.subject.issue_id ?? null) : null,
 })
@@ -154,6 +158,17 @@ export function classifyAction(action: string, context: ActionRoutingContext): A
 	return { kind, target: actionTarget(text, context) }
 }
 
+const encodeServices = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+/** `path` over the investigation's window, and its service where the page filters by one. */
+const within = (path: string, { window }: ActionRoutingContext, services: ReadonlyArray<string>): string => {
+	const query = new URLSearchParams({
+		...(services.length === 0 ? undefined : { services: encodeServices(services) }),
+		...(window ? { startTime: window.startTime, endTime: window.endTime } : undefined),
+	}).toString()
+	return query === "" ? path : `${path}?${query}`
+}
+
 /**
  * Routing is matched independently of the kind, and in its own order — a
  * rollback that says "alert on pool_active" still has an alerts page to go to,
@@ -162,9 +177,10 @@ export function classifyAction(action: string, context: ActionRoutingContext): A
 function actionTarget(text: string, context: ActionRoutingContext): ActionTarget | null {
 	if (Str.includes("alert")(text)) return { label: "Create alert", href: "/alerts" }
 	if (Str.includes("dashboard")(text)) return { label: "Open dashboards", href: "/dashboards" }
+	const services = context.serviceName ? [context.serviceName] : []
 	if (Str.includes("trace")(text) || Str.includes("span")(text))
-		return { label: "View traces", href: "/traces" }
-	if (Str.includes("log")(text)) return { label: "Search logs", href: "/logs" }
+		return { label: "View traces", href: within("/traces", context, services) }
+	if (Str.includes("log")(text)) return { label: "Search logs", href: within("/logs", context, services) }
 
 	const scope = context.serviceName ?? context.scope
 	if (
@@ -172,7 +188,7 @@ function actionTarget(text: string, context: ActionRoutingContext): ActionTarget
 		!Str.includes(" ")(scope) &&
 		(Str.includes("service")(text) || Str.includes(Str.toLowerCase(scope))(text))
 	) {
-		return { label: "View service", href: `/services/${encodeURIComponent(scope)}` }
+		return { label: "View service", href: within(`/services/${encodeURIComponent(scope)}`, context, []) }
 	}
 
 	const issueId = context.issueId

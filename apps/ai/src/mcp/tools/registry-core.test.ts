@@ -3,6 +3,7 @@ import { Context, Effect, Schema } from "effect"
 import { OrgId, RoleName, UserId, type TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { CurrentMcpTenant } from "../tenant"
+import { CurrentDashboardLinks } from "../lib/dashboard-page"
 import { executeRegisteredTool, type MapleToolDefinition, type McpToolLookup } from "./registry-core"
 
 const definition = (name: string, next: ReadonlyArray<string>): MapleToolDefinition => ({
@@ -68,6 +69,35 @@ describe("executeRegisteredTool", () => {
 				_tag: "@maple/mcp/errors/McpAuthInvalidError",
 				message: Policy.denialFor("telemetry:read").message,
 			})
+		}),
+	)
+
+	it.effect("links a result to its page on the org's dashboard, only for a caller that gets links", () =>
+		Effect.gen(function* () {
+			const paged: McpToolLookup = {
+				find: () =>
+					Effect.succeed({
+						...definition("echo", []),
+						run: () =>
+							Effect.succeed({
+								doc: { title: "Trace abc", page: "/traces/abc", blocks: [] },
+								structured: undefined,
+							}),
+					}),
+				namesFor: () => ["echo"],
+			}
+			const text = executeRegisteredTool(paged, "echo", {}, "mcp").pipe(
+				Effect.map((result) => result.content[0]?.text),
+				withoutUnreachedServices,
+			)
+			const linked = yield* text.pipe(
+				Effect.provideService(
+					CurrentDashboardLinks,
+					Effect.succeed({ name: "Hazel", baseUrl: "https://app.hazel.test" }),
+				),
+			)
+			expect(linked).toContain("Open in Hazel: https://app.hazel.test/traces/abc")
+			expect(yield* text).toBe("## Trace abc")
 		}),
 	)
 })

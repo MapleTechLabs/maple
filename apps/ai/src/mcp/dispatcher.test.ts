@@ -19,6 +19,7 @@ import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehous
 import { RepoSandboxService } from "@maple/backend-security/sandbox/RepoSandboxService"
 import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import { type ConnectedSourceRepository, VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 
 const TENANT: TenantContext = {
@@ -39,6 +40,7 @@ const unusedRepositoryServices = Layer.mergeAll(
 	Layer.mock(VcsSourceService, {}),
 	Layer.mock(ExternalDataSourceService, {}),
 	OrganizationFeatureFlagsService.allEnabled,
+	OrgProductService.fixed(),
 )
 
 // These cases stop at registry lookup/schema decoding, before a tool service is read.
@@ -275,6 +277,35 @@ describe("MCP dispatcher", () => {
 	})
 })
 
+it.effect("hands an MCP client the link to a session, and Maple's own chat no link", () =>
+	Effect.gen(function* () {
+		const warehouse = makeWarehouseServiceStub({
+			asExecutor: ({ orgId }) => ({
+				orgId,
+				query: () => Effect.die("unused"),
+				compiledQuery: () => Effect.succeed([]),
+				compiledQueryFirst: () => Effect.succeedNone,
+			}),
+		})
+		const executor = yield* McpToolExecutor.make.pipe(
+			Effect.provide(
+				Context.make(AuditLogService, makeMemoryAuditLog()).pipe(
+					Context.add(WarehouseQueryService, warehouse),
+				) as Context.Context<McpToolRuntimeRequirements>,
+			),
+			Effect.provide(unusedRepositoryServices),
+		)
+		const tenant: TenantContext = { ...TENANT, permissions: Policy.grantsOf(["org:admin"]) }
+		const textOn = (surface: "mcp" | "chat") =>
+			Effect.map(
+				executor.execute(tenant, "get_session_transcript", { session_id: "sess_1" }, surface),
+				(result) => result.content[0]?.text ?? "",
+			)
+		expect(yield* textOn("mcp")).toContain("Open in Maple: https://app.maple.test/replays/sess_1")
+		expect(yield* textOn("chat")).not.toContain("Open in Maple")
+	}),
+)
+
 describe("McpToolExecutor repository preparation", () => {
 	const connected = (fullName: string, isArchived: boolean): ConnectedSourceRepository => ({
 		provider: "github",
@@ -303,6 +334,7 @@ describe("McpToolExecutor repository preparation", () => {
 			}),
 			Layer.mock(ExternalDataSourceService, {}),
 			OrganizationFeatureFlagsService.allEnabled,
+			OrgProductService.fixed(),
 			memoryEdgeCache,
 		)
 

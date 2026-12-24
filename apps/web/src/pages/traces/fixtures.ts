@@ -1,4 +1,5 @@
 /** The traces pages on fixture data, for their tests and lab entries: no API, no writes. */
+import { GetCommitDetail } from "../../kit/CommitCard"
 import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
 import { SpanId, TraceId } from "@maple/domain"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -109,20 +110,34 @@ export const FIXTURE_CHARGE = span(
 	1,
 )
 const CART = span("2b3c4d5e6f708192", "GET cart", "storefront", "2026-10-01 11:43:32.415", 12, [], 1)
-const ROOT = span(
-	"5649cc1dd6f78f8c",
-	"POST /api/checkout",
-	"storefront",
-	"2026-10-01 11:43:32.411",
-	120,
-	[CART, FIXTURE_CHARGE],
-	0,
-)
+export const FIXTURE_COMMIT = "3f9c21ab47d0e8615c2b9f7a4d6e1083b5c7f924"
+const ROOT: SpanNodeData = {
+	...span(
+		"5649cc1dd6f78f8c",
+		"POST /api/checkout",
+		"storefront",
+		"2026-10-01 11:43:32.411",
+		120,
+		[CART, FIXTURE_CHARGE],
+		0,
+	),
+	resourceAttributes: {
+		"service.namespace": "shop",
+		"deployment.environment.name": "production",
+		"vcs.ref.head.revision": FIXTURE_COMMIT,
+	},
+}
+
+const parented = (node: SpanNodeData, parentSpanId: string): SpanNodeData => ({
+	...node,
+	parentSpanId,
+	children: Arr.map(node.children, (child) => parented(child, node.spanId)),
+})
 
 export const FIXTURE_TRACE_DATA: TraceData = {
 	traceId,
 	spans: [ROOT, CART, FIXTURE_CHARGE, FIXTURE_DB],
-	rootSpans: [ROOT],
+	rootSpans: [parented(ROOT, "")],
 	totalDurationMs: 120,
 	traceStartTime: "2026-10-01 11:43:32.411",
 }
@@ -178,12 +193,6 @@ const IMPORT_ROOT = span(
 
 const flatSpans = (nodes: ReadonlyArray<SpanNodeData>): ReadonlyArray<SpanNodeData> =>
 	Arr.flatMap(nodes, (node) => [node, ...flatSpans(node.children)])
-
-const parented = (node: SpanNodeData, parentSpanId: string): SpanNodeData => ({
-	...node,
-	parentSpanId,
-	children: Arr.map(node.children, (child) => parented(child, node.spanId)),
-})
 
 const IMPORT_TREE = parented(IMPORT_ROOT, "")
 
@@ -310,6 +319,19 @@ export const traceFixtureData = (fixture: TraceFixture = {}) =>
 		ReadTraceLogsCount.toLayer(() => answer(fixture.logsCount ?? "never")),
 		ReadTraceProductEvents.toLayer(() => answer(fixture.productEvents ?? "never")),
 		ReadTraceReplay.toLayer(() => answer(fixture.replay ?? "never")),
+		GetCommitDetail.toLayer(({ sha }) =>
+			Effect.succeed({
+				provider: "github",
+				sha,
+				message: "Retry a charge when the pool is exhausted",
+				authorName: "Dana Reyes",
+				authorLogin: "dana",
+				authorAvatarUrl: null,
+				committedAt: Num.subtract(FIXTURE_NOW, 7_200_000),
+				htmlUrl: `https://github.com/acme/shop/commit/${sha}`,
+				repoFullName: "acme/shop",
+			}),
+		),
 		RefreshTraces.toLayer(() => Effect.void),
 		ResolveCorrelationWindow.toLayer(() => Effect.never),
 		ReadCorrelationSeries.toLayer(() => Effect.never),

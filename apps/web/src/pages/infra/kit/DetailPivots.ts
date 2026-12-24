@@ -5,6 +5,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { quoteWhereValue } from "@maple/domain/where-clause"
+import type { MetricsQueryDraftSchema } from "@maple/query-model"
 import { DetailRailGroup, DetailRailLink, DetailRailMetaRow } from "@maple/views/kit/DetailRail"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Icon } from "@maple/views/kit/Icon"
@@ -12,6 +13,7 @@ import type { IconName } from "@maple/views/kit/icon.helpers"
 import { Typography } from "@maple/views/kit/Typography"
 import { applyLogsWhereClause } from "@maple/views/logs/explorer/advanced-filter-sync"
 import { Array as Arr } from "effect"
+import { encodeChartParam } from "../../alerts/model/shared/chart-param"
 import { HeroChip } from "../../../kit/InfraDetailParts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
@@ -76,8 +78,32 @@ export const tracesHrefForResource = (
 	)
 }
 
-/** Deep-link to `/alerts/new` to create an alert from an infra resource. */
-export const createAlertHref = (): string => hrefOf(AppRoute.AlertsCreate({ search: {} }))
+/** Deep-link to `/alerts/new` with a rule on one of the resource's gauges, for that resource alone. */
+export const createAlertHref = (
+	options: Readonly<{
+		title: string
+		metricName: string
+		attributes: ReadonlyArray<ResourceAttrCondition>
+	}>,
+): string => {
+	const query: typeof MetricsQueryDraftSchema.Type = {
+		id: "infra-metric",
+		name: "A",
+		dataSource: "metrics",
+		metricName: options.metricName,
+		metricType: "gauge",
+		aggregation: "avg",
+		whereClause: resourceWhereClause(options.attributes),
+		groupBy: [],
+	}
+	const chart = encodeChartParam("infra", {
+		id: options.metricName,
+		visualization: "chart",
+		dataSource: { kind: "query", resultShape: "timeseries", queries: [query] },
+		display: { title: options.title },
+	})
+	return hrefOf(AppRoute.AlertsCreate({ search: chart === undefined ? {} : { chart } }))
+}
 
 /** Deep-link to `/metrics/$metricName` filtered by OTel resource attributes in the active window. */
 export const metricExplorerHref = (

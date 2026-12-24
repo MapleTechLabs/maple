@@ -18,7 +18,7 @@ import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadSignalPresence } from "../../../queries/users"
 import { LIST_NOW, listPage } from "./fixture-wire"
 import { entryModel, ListDef, type ListModel, listPageImpl } from "./ListPage"
-import { CreateQuestion, RetryInvestigationsPage } from "./messages"
+import { CreateQuestion, RefreshInvestigationsList, RetryInvestigationsPage } from "./messages"
 
 /** A read's answer; `null` never answers (still loading). */
 type Answer<A> = Effect.Effect<A, LoadFailure> | null
@@ -50,6 +50,7 @@ const fixtureData = (answers: ListAnswers) =>
 		),
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
 		RetryInvestigationsPage.toLayer(() => Effect.void),
+		RefreshInvestigationsList.toLayer(() => Effect.void),
 		CreateQuestion.toLayer(() => Effect.never),
 	)
 

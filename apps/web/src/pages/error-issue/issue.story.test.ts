@@ -38,6 +38,7 @@ import {
 import { issueFixtureProps } from "./fixtures"
 
 import { ErrorIssuePageNoDeps } from "./issue-impl"
+import { transitionOf } from "./issue-writes"
 import { IssueMessage } from "./messages"
 
 type Search = typeof ErrorIssueSearch.Type
@@ -144,6 +145,25 @@ it("error issue writes", async () => {
 			expect(toasted(s)).toMatchObject({ title: "Moved to In review" })
 			s.resolve(RefreshErrorIssue, Component.noop)
 			expect(s.model.isAttachOpen).toBe(true)
+		}),
+	)
+
+	// a snooze is a "Won't fix" with an end, offered wherever that state is
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered({}, IN_PROGRESS)
+			s.send(IssueMessage.PickedState({ value: "snooze:7" }))
+			const write = {
+				_tag: "Transition",
+				fromState: "in_progress",
+				toState: "wontfix",
+				snoozeDays: 7,
+			} as const
+			expect(commandArgs(s, RunIssueWrite.key)).toMatchObject({ write })
+			s.resolve(RunIssueWrite, IssueMessage.SucceededIssueWrite({ write, severity: null }))
+			expect(toasted(s)).toMatchObject({ title: "Snoozed for 7 days" })
+			s.resolve(RefreshErrorIssue, Component.noop)
+			expect(transitionOf("wontfix", "snooze:7")).toBeNull()
 		}),
 	)
 

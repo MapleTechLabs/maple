@@ -3,7 +3,7 @@
  * facets, the service links, and what the add-source steps read of each connection.
  */
 import { Command, Query } from "effect/ui"
-import { CostFilters } from "@maple/domain/cost"
+import { CostCurrency, CostFilters } from "@maple/domain/cost"
 import {
 	CostBreakdownResponse,
 	CostBreakdownSortBy,
@@ -77,35 +77,48 @@ const WindowFields = {
 	startTime: Schema.String,
 	endTime: Schema.String,
 	filters: Schema.optional(CostFilters),
+	/** Unset, a read sums the currency most of the window's cost is in. */
+	currency: Schema.optional(CostCurrency),
 }
 export const CostWindowArgs = Schema.Struct(WindowFields)
 export type CostWindowArgs = typeof CostWindowArgs.Type
 
+type ReadKeyArgs = Readonly<{
+	generation: number
+	groupBy?: string | undefined
+	currency?: string | undefined
+}>
+
 /**
- * What a window read's answer was read for: its generation, and its grouping where it has one. A read
- * whose args move (another grouping, a removal) comes back holding the answer it had; the page shows
- * an answer only under the key it was read for. A filter or another window keeps the rows on show.
+ * What a window read's answer was read for: its generation, its currency, and its grouping where it
+ * has one. A read whose args move (another grouping, a removal) comes back holding the answer it had;
+ * the page shows an answer only under the key it was read for. A filter or another window keeps the
+ * rows on show.
  */
-export const readKey = (args: Readonly<{ generation: number; groupBy?: string | undefined }>): string =>
-	`${args.generation}:${args.groupBy ?? ""}`
+export const readKey = (args: ReadKeyArgs): string =>
+	`${args.generation}:${args.currency ?? ""}:${args.groupBy ?? ""}`
 
 /** A window read's answer with the key it was read for. */
 export const Keyed = <S extends Schema.Top>(value: S) => Schema.Struct({ key: Schema.String, value })
 
 /** `read`'s answer under the key of `args`. */
 export const keyedRead = <A, E, R>(
-	args: Readonly<{ generation: number; groupBy?: string | undefined }>,
+	args: ReadKeyArgs,
 	read: Effect.Effect<A, E, R>,
 ): Effect.Effect<{ readonly key: string; readonly value: A }, E, R> =>
 	Effect.map(read, (value) => ({ key: readKey(args), value }))
 
-/** An unset filter stays out of the body: an `undefined` key would encode as null. */
+/** An unset filter or currency stays out of the body: an `undefined` key would encode as null. */
 const windowOf = (args: CostWindowArgs) => ({
 	startTime: args.startTime,
 	endTime: args.endTime,
 	...Option.match(Option.fromUndefinedOr(args.filters), {
 		onNone: () => undefined,
 		onSome: (filters) => ({ filters }),
+	}),
+	...Option.match(Option.fromUndefinedOr(args.currency), {
+		onNone: () => undefined,
+		onSome: (currency) => ({ currency }),
 	}),
 })
 
@@ -182,6 +195,7 @@ export const CostFacetsArgs = Schema.Struct({
 	startTime: Schema.String,
 	endTime: Schema.String,
 	filters: Schema.Struct(perDimension(() => Schema.optional(CostFilters))),
+	currency: Schema.optional(CostCurrency),
 	limit: Schema.Number,
 })
 export type CostFacetsArgs = typeof CostFacetsArgs.Type

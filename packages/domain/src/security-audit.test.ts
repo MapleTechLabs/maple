@@ -3,7 +3,9 @@ import { expect, it } from "vitest"
 import {
 	SECURITY_AUDIT_MODELS,
 	securityAuditIntelligenceLevel,
+	securityAuditModelOption,
 	securityAuditPriceLevel,
+	securityAuditRanModelLabel,
 	type SecurityAuditModelOption,
 } from "./security-audit"
 
@@ -40,4 +42,11 @@ it("securityAuditIntelligenceLevel", () => {
 	expect.soft(securityAuditIntelligenceLevel({ intelligenceIndex: 10 })).toBe(1)
 	expect.soft(securityAuditIntelligenceLevel({ intelligenceIndex: 30 })).toBe(3)
 	expect.soft(securityAuditIntelligenceLevel({ intelligenceIndex: 65 })).toBe(5)
+})
+
+it("names a retired model on the runs it did, and its successor where a saved pick runs next", () => {
+	const retired = "anthropic/claude-sonnet-5.5"
+	expect(securityAuditRanModelLabel(retired)).toBe("Claude Sonnet 5.5")
+	expect(securityAuditModelOption(retired)?.label).toBe("Claude Sonnet 5.6")
+	expect(securityAuditRanModelLabel("acme/unknown")).toBe("acme/unknown")
 })

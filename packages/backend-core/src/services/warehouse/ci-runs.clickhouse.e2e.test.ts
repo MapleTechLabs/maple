@@ -353,7 +353,14 @@ describe.skipIf(!clickhouseE2eEnabled)("ci_runs / ci_jobs materialization", () =
 
 	it("counts jobs that ran, with reruns and queue time", async () => {
 		const [build, ...others] = await read(CH.compileUnsafe(CH.ciJobStatsQuery({}), readWindow))
-		assert.deepInclude(build, { job: "build", runs: 3, failed: 2, retried: 1, p50QueueMs: 2000 })
+		assert.deepInclude(build, {
+			job: "build",
+			runs: 3,
+			failed: 2,
+			cancelled: 0,
+			retried: 1,
+			p50QueueMs: 2000,
+		})
 		assert.deepStrictEqual(others, [])
 		const [queue] = await read(CH.compileUnsafe(CH.ciQueueTotalsQuery({}), readWindow))
 		assert.deepInclude(queue, { jobs: 3, p50QueueMs: 2000 })

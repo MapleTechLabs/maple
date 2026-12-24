@@ -30,6 +30,7 @@ export const HUB_LAB_ITEMS = [
 	"load-more-failed",
 	"selected",
 	"picker",
+	"severity-confirm",
 ] as const
 export type HubLabItem = (typeof HUB_LAB_ITEMS)[number]
 
@@ -149,6 +150,21 @@ export const hubLabState = (item: HubLabItem, data: HubLabData): HubLabState => 
 				search: {},
 				answers: loaded(issues),
 				seed: { ...RAIL, focusedId: ISSUE_IDS[1], picker: { issueId: ISSUE_IDS[1], kind: "state" } },
+			}
+		case "severity-confirm":
+			return {
+				search: {},
+				answers: loaded(issues),
+				seed: {
+					...RAIL,
+					selectedIds: [ISSUE_IDS[0], ISSUE_IDS[1]],
+					pendingSeverity: {
+						severity: "critical",
+						ids: [ISSUE_IDS[0], ISSUE_IDS[1]],
+						isBulk: true,
+						destinationIds: ["dest_oncall"],
+					},
+				},
 			}
 	}
 }

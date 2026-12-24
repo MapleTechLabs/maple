@@ -18,7 +18,7 @@ import { AppRoute, hrefOf } from "../../route"
 import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
 import { GatedControl } from "../../kit/GatedControl"
 import { AttachDialog, type GithubState } from "./AttachDialog"
-import { chartWindowOf, occurrenceMarkersOf, tabOf, windowLabel } from "./issue-data"
+import { chartWindowOf, occurrenceMarkersOf, tabOf, windowLabel, windowSearchOf } from "./issue-data"
 import { IssueMessage } from "./messages"
 import { CommentComposer, IssueTimeline } from "./view-activity"
 import { affectedUserHref } from "./view-affected-users"
@@ -119,7 +119,10 @@ const MergedNotice = (h: H, view: IssueView, issue: Detail["issue"]) =>
 							"New occurrences of this error land on ",
 							TextLink(h, {
 								href: hrefOf(
-									AppRoute.ErrorIssue({ issueId: issue.mergedIntoIssueId, search: {} }),
+									AppRoute.ErrorIssue({
+										issueId: issue.mergedIntoIssueId,
+										search: windowSearchOf(view.search),
+									}),
 								),
 								tone: "primary",
 							}).children("the issue it was merged into"),
@@ -230,10 +233,11 @@ const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 					? VerificationCard(h, verification, detail.issue.workflowState, view.nowMs)
 					: isTriager &&
 						  AWAITING_FIX_STATES.has(detail.issue.workflowState) &&
+						  AsyncResult.isSuccess(view.reads.pullRequests) &&
 						  pullRequests.length === 0
 						? AttachNudge(h)
 						: null,
-				PullRequestsPanel(h, pullRequests, {
+				PullRequestsPanel(h, view.reads.pullRequests, {
 					isBusy: view.model.isAttaching || view.model.isDetaching,
 					canTriage: isTriager,
 					grants: view.grants,

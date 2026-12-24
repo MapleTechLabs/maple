@@ -180,6 +180,8 @@ const clipBlock = (block: DocBlock, fits: (block: DocBlock) => boolean): Clipped
 	switch (block._tag) {
 		case "table":
 			return clip(block.rows, "rows", (rows) => ({ ...block, rows }))
+		case "untrustedRows":
+			return clip(block.rows, "rows", (rows) => ({ ...block, rows }))
 		case "list":
 			return clip(block.items, "items", (items) => ({ ...block, items }))
 		case "fields":

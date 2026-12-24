@@ -29,14 +29,19 @@ export const ciResultLabel = (result: string): string =>
 export const ciResultTone = (result: string): Tone =>
 	isCiRunResult(result) ? CI_RESULT_TONES[result] : "neutral"
 
+type Outcomes = Readonly<{ runs: number; failed: number; cancelled: number }>
+
 /** Passed runs over decided ones: a cancelled run says nothing about the code. */
 export function successRate(totals: { readonly succeeded: number; readonly failed: number }): number | null {
 	const decided = Num.sum(totals.succeeded, totals.failed)
 	return decided === 0 ? null : Num.divideUnsafe(totals.succeeded, decided)
 }
 
-export const failRate = (failed: number, runs: number): number | null =>
-	runs === 0 ? null : Num.divideUnsafe(failed, runs)
+/** Failed runs over decided ones, so a row's rate and the headline's success rate add up. */
+export const failRate = ({ runs, failed, cancelled }: Outcomes): number | null => {
+	const decided = Num.subtract(runs, cancelled)
+	return decided <= 0 ? null : Num.divideUnsafe(failed, decided)
+}
 
 /** Change between two rates in points (0.05 = +5pp); null without both. */
 export const rateChange = (current: number | null, previous: number | null): number | null =>

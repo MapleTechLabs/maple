@@ -8,7 +8,7 @@ import {
 	WORKFLOW_STATE_ORDER,
 	type WorkflowState,
 } from "@maple/domain/http"
-import { EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
+import { countLabel, EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { isIssueSeverity, SEVERITY_LABEL, SEVERITY_ORDER } from "../../kit/issue-severity"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
@@ -17,6 +17,7 @@ import { ActorChip } from "../../kit/IssueActor"
 import { clampPriority, PRIORITY_LABEL, PriorityBarsIcon } from "../../kit/IssueMarks"
 import { SeverityDot } from "../../kit/IssueTriage"
 import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
+import { canSnooze, SNOOZES } from "./issue-writes"
 import { type Busy, IssueMessage } from "./messages"
 import { AffectedUsersGroup } from "./view-affected-users"
 import { canTriage as canTriageOf, type IssueView } from "./view-context"
@@ -29,6 +30,7 @@ import { Button } from "@maple/views/kit/Button"
 import { CopyIndicator } from "@maple/views/kit/CopyButton"
 import { DetailRailField, DetailRailGroup, DetailRailRow } from "@maple/views/kit/DetailRail"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
+import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -58,14 +60,19 @@ const severityOf = (value: string): IssueSeverity | null => (isIssueSeverity(val
 /** Unreachable states stay listed but disabled, so the list reads the same from every state. */
 const stateEntries = (current: WorkflowState): ReadonlyArray<SelectEntry> => {
 	const allowed = new Set<WorkflowState>(allowedTransitionsForAll([current]))
-	return Arr.map(OFFERED_STATES, (state) => ({
-		_tag: "Item",
+	const states = Arr.map(OFFERED_STATES, (state) => ({
+		_tag: "Item" as const,
 		item: {
 			value: state,
 			label: WORKFLOW_LABEL[state],
 			isDisabled: state !== current && !allowed.has(state),
 		},
 	}))
+	const snoozes = Arr.map(SNOOZES, ({ value, days }) => ({
+		_tag: "Item" as const,
+		item: { value, label: `Snooze for ${countLabel(days, "day")}`, isDisabled: !canSnooze(current) },
+	}))
+	return [...states, { _tag: "Separator" }, ...snoozes]
 }
 
 const SEVERITY_ENTRIES: ReadonlyArray<SelectEntry> = [
@@ -116,7 +123,7 @@ const StateSelect = (h: H, view: IssueView, current: WorkflowState) => {
 										option.value === current ? " (current)" : null,
 									),
 								]
-							: [option.label],
+							: withIcon(h, Icon(h, "ClockIcon", { size: 14 }), option.label),
 				}),
 			),
 	})

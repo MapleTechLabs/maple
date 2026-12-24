@@ -4,6 +4,7 @@ import { CurrentMcpTenant } from "../tenant"
 import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatNumber, logAttributeLines, toSecondTimestamp, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
+import { logTimes } from "../lib/format-query-result"
 import { doc } from "../lib/tool-doc"
 import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { searchLogs } from "@maple/query-engine/observability"
@@ -17,6 +18,9 @@ import {
 } from "../lib/log-filters"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { emptyResultHints } from "../lib/empty-result-hints"
+import { TRACE_PAGE_LIMIT_NOTICE } from "./trace-search-args"
+
+const MAX_LOG_SEARCH_OFFSET = 10_000
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 /** A trace or span lookup without a start_time: the trace may be older than the 6h default. */
@@ -52,7 +56,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 			include_attributes: P.optionalFlag(
 				`Show every log and resource attribute of each entry (values cut at 300 characters) and its body up to ${FULL_BODY_CHARS} characters, not only the cause-bearing attributes. Large: limit is capped at ${FULL_RECORD_LIMIT} entries a page, so use it with a trace_id or tight filters and page with offset`,
 			),
-			offset: P.offset({ max: 10_000 }),
+			offset: P.offset({ max: MAX_LOG_SEARCH_OFFSET }),
 			limit: P.limit({ default: 30, max: 200, noun: "logs" }),
 		}),
 		aliases: { ...P.SERVICE_ALIASES, query: "search" },
@@ -99,6 +103,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 
 			yield* Effect.annotateCurrentSpan("result.rowCount", result.logs.length)
 			const hasMore = result.pagination.hasMore
+			const nextOffset = Num.sum(params.offset, result.logs.length)
 			const emptyHints =
 				result.logs.length === 0 && params.offset === 0
 					? [
@@ -126,7 +131,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 					limit,
 					hasMore,
 					total: result.total,
-					...(hasMore ? { nextOffset: Num.sum(params.offset, result.logs.length) } : undefined),
+					...(hasMore && nextOffset <= MAX_LOG_SEARCH_OFFSET ? { nextOffset } : undefined),
 				},
 				logs: Arr.map(result.logs, (l) => ({
 					timestamp: l.timestamp,
@@ -162,7 +167,9 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 				...logFilterScope(filters),
 			]
-			const notices = output.decisions ?? []
+			const pagingEnded =
+				output.pagination?.hasMore === true && output.pagination.nextOffset === undefined
+			const notices = [...(output.decisions ?? []), ...(pagingEnded ? [TRACE_PAGE_LIMIT_NOTICE] : [])]
 			if (output.logs.length === 0) {
 				return {
 					title: "Logs",
@@ -185,8 +192,9 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 			}
 			// Full records were asked for when any entry carries its whole attribute map.
 			const fullRecords = Arr.some(output.logs, (log) => log.attributes !== undefined)
-			const lines = Arr.map(output.logs, (log) => {
-				const time = Str.split(" ")(log.timestamp)[1] ?? log.timestamp
+			const times = logTimes(Arr.map(output.logs, (log) => log.timestamp))
+			const lines = Arr.map(output.logs, (log, index) => {
+				const time = times[index] ?? log.timestamp
 				const sevUpper = Str.toUpperCase(log.severityText)
 				const marker = sevUpper === "ERROR" || sevUpper === "FATAL" ? "●" : " "
 				// Full ids: a prefix cannot be passed to inspect_trace / inspect_span.
@@ -218,7 +226,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 						: `Logs (${formatNumber(output.totalCount)} total)`,
 				scope,
 				notices,
-				blocks: [doc.untrusted(Arr.join(lines, "\n"))],
+				blocks: [doc.untrustedRows(lines)],
 				...Option.match(Option.fromUndefinedOr(nextOffset), {
 					onNone: () => undefined,
 					onSome: (nextOffset) => ({

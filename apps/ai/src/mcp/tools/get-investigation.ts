@@ -7,6 +7,7 @@ import { InvestigationService } from "@maple/backend-errors/InvestigationService
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { toMcpHttpError } from "../lib/map-http-error"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc, type DocBlock, type NextCall } from "../lib/tool-doc"
 
 type Output = typeof GetInvestigationOutput.Type
@@ -215,6 +216,7 @@ export function registerGetInvestigationTool(server: McpToolRegistrar) {
 					: `${s.incidentStartedAt} to ${s.incidentEndedAt ?? "ongoing"}`
 			return {
 				title: `Investigation: ${s.title}`,
+				page: dashboardPage(["investigations", output.id]),
 				scope: [
 					["Investigation", output.id],
 					["Status", output.status],

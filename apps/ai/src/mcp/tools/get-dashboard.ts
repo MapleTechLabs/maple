@@ -4,6 +4,7 @@ import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { loadDashboard } from "../lib/dashboard-mutations"
 import { stringifyJson } from "../lib/json"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "get_dashboard"
@@ -47,6 +48,7 @@ export function registerGetDashboardTool(server: McpToolRegistrar) {
 			const { widgets, ...header } = dashboard
 			return {
 				title: `Dashboard: ${dashboard.name}`,
+				page: dashboardPage(["dashboards", dashboard.id]),
 				blocks: [
 					doc.fields([
 						["ID", dashboard.id],

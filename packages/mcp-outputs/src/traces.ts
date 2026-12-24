@@ -231,6 +231,8 @@ export const InspectTraceOutput = Schema.Struct({
 	/** True when a read around `timestamp` could not confirm the trace fits it: spans outside `scanned` may be stored. */
 	boundsUnchecked: Schema.optionalKey(Schema.Boolean),
 	spans: Schema.Array(TraceSpanOutput),
+	/** True when the trace has more logs than `logs`, which then holds the newest. */
+	logsTruncated: Schema.optionalKey(Schema.Boolean),
 	logs: Schema.Array(
 		Schema.Struct({
 			timestamp: Schema.String,

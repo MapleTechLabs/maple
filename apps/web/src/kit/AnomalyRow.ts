@@ -25,7 +25,7 @@ import {
 } from "@maple/web-data/anomalies/format"
 import { Array as Arr } from "effect"
 import { anomalyHref } from "./anomaly-row"
-import { AppRoute, hrefOf } from "../route"
+import { incidentIssueHref } from "./alert-links"
 import { RelativeTime } from "./RelativeTime"
 
 // One anomaly as a list row (Effect UI), as `page/kit/anomaly-row`.
@@ -40,7 +40,7 @@ export type AnomalyRowOptions<M> = Readonly<{
 }>
 
 /** The linked issue as a badge link. */
-const LinkedIssueChip = <M>(h: Html.H<M>, issueId: ErrorIssueId) =>
+const LinkedIssueChip = <M>(h: Html.H<M>, issueId: ErrorIssueId, incident: AnomalyIncidentDocument) =>
 	BadgeLink(h, {
 		variant: "meta",
 		pill: true,
@@ -51,7 +51,7 @@ const LinkedIssueChip = <M>(h: Html.H<M>, issueId: ErrorIssueId) =>
 			META_CHIP_CLASS,
 			"z-10 hidden gap-1 sm:inline-flex hover:border-border active:border-border hover:text-foreground active:text-foreground",
 		),
-		href: hrefOf(AppRoute.ErrorIssue({ issueId, search: {} })),
+		href: incidentIssueHref(issueId, incident),
 	})
 		.attr("title", "Open linked issue")
 		.children(Icon(h, "LinkIcon", { size: 12 }), shortIssueId(issueId))
@@ -173,7 +173,7 @@ export const AnomalyRow = <M>(h: Html.H<M>, options: AnomalyRowOptions<M>) => {
 				variant: triageChip.variant,
 				className: cn(META_CHIP_CLASS, "z-10 hidden sm:inline-flex"),
 			}).children(triageChip.label),
-		!isCompact && incident.errorIssueId !== null && LinkedIssueChip(h, incident.errorIssueId),
+		!isCompact && incident.errorIssueId !== null && LinkedIssueChip(h, incident.errorIssueId, incident),
 		RelativeTime(h, {
 			value: isStale ? incident.lastTriggeredAt : incident.firstTriggeredAt,
 			nowMs: options.nowMs,

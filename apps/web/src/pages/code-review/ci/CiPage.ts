@@ -154,8 +154,9 @@ const Loaded = (
 const NoRuns = (h: H, search: Search, queries: Queries) => {
 	const filtered = search.repo !== undefined || search.pipeline !== undefined
 	const github = valueOf(queries.github)
-	const ciTracesOn = github !== null && github.connected && github.ciTracesEnabled
-	if (!filtered && !ciTracesOn) return NoCiRuns(h)
+	// Unread, the integration may be on: the page does not ask for a setup that could be done.
+	if (!filtered && github === null && failureOf(queries.github) === null) return Loading(h)
+	if (!filtered && github !== null && !(github.connected && github.ciTracesEnabled)) return NoCiRuns(h)
 	if (filtered)
 		return FilteredEmpty(h, {
 			noun: "CI runs",

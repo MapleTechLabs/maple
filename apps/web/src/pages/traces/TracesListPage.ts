@@ -8,11 +8,13 @@ import { Command, Component, Subscription, UiSchema, View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
 import { getServiceColor } from "@maple/ui/lib/colors"
+import { countLabel } from "@maple/ui/lib/format"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
+import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { popupId as dialogPopupId } from "@maple/views/kit/dialog.helpers"
 import { DialogFooter, DialogPortal } from "@maple/views/kit/DialogView"
 import { Kbd } from "@maple/views/kit/Display"
@@ -121,6 +123,8 @@ import {
 	SortKey,
 	type TraceFilterChip,
 	traceFilterChips,
+	matchModeOf,
+	timeQueryOf,
 	traceHrefFrom,
 	tracesHref,
 	withoutPeek,
@@ -133,6 +137,7 @@ import {
 	withDuration,
 	withMissingRoot,
 	withoutMissingRoot,
+	withoutStaleClause,
 	withRootOnlyToggled,
 	withSpanCount,
 	withSpanSearch,
@@ -822,6 +827,42 @@ const EmptyTable = (h: H, props: TracesListProps, queries: Queries) => {
 	)
 }
 
+/** In place of the table when every trace read so far is single-span noise the page hides. */
+const NoiseOnly = (h: H, list: ListResult) => {
+	const hidden = hiddenCountOf(list)
+	const more = AsyncResult.isSuccess(list) && hasNextPageOf(list) ? list.value.more._tag : "End"
+	const isFailed = AsyncResult.isSuccess(list) && list.value.more._tag === "Failed"
+	return VStack(h, { gap: "4", grow: true, className: "min-h-0" }).children(
+		h.div
+			.class("rounded-md border")
+			.children(
+				Empty(h).children(
+					EmptyHeader(h).children(
+						EmptyTitle(h).children("Only single-span noise so far"),
+						EmptyDescription(h).children(
+							`${countLabel(hidden, "trace")} hidden: a single span each, with no incoming request.`,
+							isFailed
+								? " Couldn't load the older ones."
+								: more !== "End" && " There may be others further back.",
+						),
+					),
+					EmptyContent(h).children(
+						EmptyActions(h).children(
+							Button(h, { size: "sm" }, ["Show noise"]).on(
+								"click",
+								TracesListMessage.ClickedShowNoise(),
+							),
+							(more !== "End" || isFailed) &&
+								Button(h, { variant: "outline", size: "sm", isLoading: more === "Loading" }, [
+									isFailed ? "Try again" : "Look further back",
+								]).on("click", TracesListMessage.ClickedRetryNextPage()),
+						),
+					),
+				),
+			),
+	)
+}
+
 const fromTable = (event: TracesTableEvents): TracesListMessage =>
 	TracesTableEvents.match(event, {
 		ClickedSort: ({ key }) => TracesListMessage.ClickedSort({ key }),
@@ -923,8 +964,9 @@ const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, q
 		onError: failed,
 		onSuccess: ({ waiting }) => {
 			const rows = rowsOf(queries.list)
-			if (rows.length === 0) return EmptyTable(h, props, queries)
 			const list = queries.list
+			if (rows.length === 0)
+				return hiddenCountOf(list) > 0 ? NoiseOnly(h, list) : EmptyTable(h, props, queries)
 			const isMobile = props.media.isMobile
 			return TracesTable(h, {
 				key: "traces-table",
@@ -1027,7 +1069,7 @@ const PeekSheet = (h: H, model: TracesListModel, props: TracesListProps, rows: R
 									view: model.peekView.traceId === peek ? model.peekView.view : "timeline",
 									isPeek: true,
 									dialogId: PEEK_DIALOG_ID,
-									listQuery: "",
+									listQuery: timeQueryOf(search),
 									orgId: props.context.orgId,
 									pinnedNamespace: props.context.pinnedNamespace,
 									timeZone: props.context.timeZone,
@@ -1159,15 +1201,17 @@ export const initialTracesListModel = (search: Search): TracesListModel => ({
 
 const navigate = (search: Search, isReplace = false) => Navigate.make({ url: tracesHref(search), isReplace })
 
-/** Picking root span names in the rail replaces a typed `contains` search: the names match exactly. */
-const facetEdit = (search: Search, facet: Facet, edit: (lists: FacetLists) => FacetLists): Search =>
-	facet === "spanNames" && search.spanNameMatchMode === "contains"
-		? editFacet(
-				{ ...search, spanNames: undefined, spanNameMatchMode: undefined },
-				{ include: facet, exclude: excludedOf(facet) },
-				edit,
-			)
-		: editFacet(search, { include: facet, exclude: excludedOf(facet) }, edit)
+/** A filter edited outside the advanced filter. */
+const edited = (search: Search, isReplace = false) => navigate(withoutStaleClause(search), isReplace)
+
+/** Picking values in the rail replaces a `contains` match on that facet: the names match exactly. */
+const facetEdit = (search: Search, facet: Facet, edit: (lists: FacetLists) => FacetLists): Search => {
+	const lists = { include: facet, exclude: excludedOf(facet) }
+	const mode = matchModeOf(facet)
+	return mode !== undefined && search[mode] === "contains"
+		? editFacet({ ...search, [facet]: undefined, [mode]: undefined }, lists, edit)
+		: editFacet(search, lists, edit)
+}
 
 /** The table neared the end: the next page, unless one is reading or failed (it waits for its retry). */
 const canLoadMore = (list: ListResult): boolean =>
@@ -1221,12 +1265,12 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		ClickedClearNamespacePin: ($) => $.run(PinNamespace.make({ maybeNamespace: Option.none() })),
 		ToggledHasError: ($) =>
 			$.run(
-				navigate({
+				edited({
 					...$.props.search,
 					hasError: $.props.search.hasError === true ? undefined : true,
 				}),
 			),
-		ToggledRootOnly: ($) => $.run(navigate(withRootOnlyToggled($.props.search))),
+		ToggledRootOnly: ($) => $.run(edited(withRootOnlyToggled($.props.search))),
 		ToggledHideNoise: ($) =>
 			$.run(
 				navigate({
@@ -1235,12 +1279,12 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				}),
 			),
 		ToggledFacetOption: ($, { facet, name }) =>
-			$.run(navigate(facetEdit($.props.search, facet, (lists) => toggledValue(lists, name)))),
+			$.run(edited(facetEdit($.props.search, facet, (lists) => toggledValue(lists, name)))),
 		ClickedOnlyFacetOption: ($, { facet, name }) =>
-			$.run(navigate(facetEdit($.props.search, facet, () => onlyValue(name)))),
+			$.run(edited(facetEdit($.props.search, facet, () => onlyValue(name)))),
 		ClickedExcludeFacetOption: ($, { facet, name }) =>
 			$.run(
-				navigate(
+				edited(
 					editFacet($.props.search, { include: facet, exclude: excludedOf(facet) }, (lists) =>
 						excludedValue(lists, name),
 					),
@@ -1267,7 +1311,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				parseRange($.model.durationDraft.min, "ms"),
 				parseRange($.model.durationDraft.max, "ms"),
 			)
-			return $.evolve({ durationFor: durationKey(next) }).run(navigate(next, true))
+			return $.evolve({ durationFor: durationKey(next) }).run(edited(next, true))
 		},
 		CommittedDurationDraft: ($) => {
 			const shown = durationDraftShown($.model, $.props.search)
@@ -1280,7 +1324,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				durationDraft: shown,
 				durationFor: durationKey(next),
 				durationVersion: Num.increment($.model.durationVersion),
-			}).run(navigate(next, true))
+			}).run(edited(next, true))
 		},
 		AppliedDurationRange: ($, { min, max }) => {
 			const next = withDuration($.props.search, min, max)
@@ -1288,7 +1332,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				durationDraft: durationDraftOf(next),
 				durationFor: durationKey(next),
 				durationVersion: Num.increment($.model.durationVersion),
-			}).run(navigate(next, true))
+			}).run(edited(next, true))
 		},
 		ChangedSpanCountDraft: ($, { min, max }) => {
 			const spanCountVersion = Num.increment($.model.spanCountVersion)
@@ -1306,7 +1350,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				parseRange($.model.spanCountDraft.min, "count"),
 				parseRange($.model.spanCountDraft.max, "count"),
 			)
-			return $.evolve({ spanCountFor: spanCountKey(next) }).run(navigate(next, true))
+			return $.evolve({ spanCountFor: spanCountKey(next) }).run(edited(next, true))
 		},
 		CommittedSpanCountDraft: ($) => {
 			const shown = spanCountDraftShown($.model, $.props.search)
@@ -1319,7 +1363,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				spanCountDraft: shown,
 				spanCountFor: spanCountKey(next),
 				spanCountVersion: Num.increment($.model.spanCountVersion),
-			}).run(navigate(next, true))
+			}).run(edited(next, true))
 		},
 		AppliedSpanCountRange: ($, { min, max }) => {
 			const next = withSpanCount($.props.search, min, max)
@@ -1327,7 +1371,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				spanCountDraft: spanCountDraftOf(next),
 				spanCountFor: spanCountKey(next),
 				spanCountVersion: Num.increment($.model.spanCountVersion),
-			}).run(navigate(next, true))
+			}).run(edited(next, true))
 		},
 		ToggledMissingRoot: ($) =>
 			$.run(
@@ -1343,13 +1387,13 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			),
 		CommittedSpanSearch: ($, { text }) => {
 			const next = withSpanSearch($.props.search, text)
-			return next === $.props.search ? $.model : $.run(navigate(next, true))
+			return next === $.props.search ? $.model : $.run(edited(next, true))
 		},
 		PastedTraceId: ($, { traceId }) =>
 			$.run(Navigate.make({ url: hrefOf(AppRoute.Trace({ traceId, search: {} })), isReplace: false })),
 		RemovedFilterChip: ($, { id }) =>
 			$.run(
-				navigate(
+				edited(
 					removeTraceFilterChips(
 						$.props.search,
 						Arr.filter(traceFilterChips($.props.search), (chip) => chip.id === id),
@@ -1357,7 +1401,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				),
 			),
 		ClickedClearAllChips: ($) =>
-			$.run(navigate(removeTraceFilterChips($.props.search, traceFilterChips($.props.search)))),
+			$.run(edited(removeTraceFilterChips($.props.search, traceFilterChips($.props.search)))),
 		ClickedClearWhereClause: ($) => $.run(navigate(clearedWhereClause($.props.search))),
 		// Same column toggles direction; a new column starts at desc.
 		ClickedSort: ($, { key }) => {
@@ -1376,7 +1420,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		ClickedShowNoise: ($) => $.run(navigate({ ...$.props.search, hideNoise: false })),
 		ClickedClearExclusions: ($) =>
 			$.run(
-				navigate(
+				edited(
 					removeTraceFilterChips(
 						$.props.search,
 						Arr.filter(traceFilterChips($.props.search), (chip) => chip.negated),
@@ -1524,21 +1568,23 @@ export const TracesListPageNoDeps = TracesListDef.make({
 	},
 	subscriptions: ($) => {
 		const isPeeking = $.props.search.peek !== undefined
-		const isOn = !$.model.isAdvancedOpen && (rowsOf($.queries.list).length > 0 || isPeeking)
 		return [
 			// The list's keys (↑/↓/J/K, Enter, Escape, F); the peek's sheet keeps its own Escape.
-			Subscription.make("traces-list-keys", isOn ? (isPeeking ? "peek" : "list") : "off", (mode) =>
-				mode === "off"
-					? Stream.empty
-					: listKeys({
-							extraKeys: ["f", "F"],
-							isBlocked: (key) =>
-								mode === "peek"
-									? key === "Escape" ||
-										hasOtherOpenDialog(PEEK_DIALOG_ID, openDialogPopupIds())
-									: isDialogOpen(),
-							toMessage: (key) => TracesListMessage.PressedListKey({ key }),
-						}),
+			Subscription.make(
+				"traces-list-keys",
+				$.model.isAdvancedOpen ? "off" : isPeeking ? "peek" : "list",
+				(mode) =>
+					mode === "off"
+						? Stream.empty
+						: listKeys({
+								extraKeys: ["f", "F"],
+								isBlocked: (key) =>
+									mode === "peek"
+										? key === "Escape" ||
+											hasOtherOpenDialog(PEEK_DIALOG_ID, openDialogPopupIds())
+										: isDialogOpen(),
+								toMessage: (key) => TracesListMessage.PressedListKey({ key }),
+							}),
 			),
 			reportRails(FILTER_RAIL),
 		]

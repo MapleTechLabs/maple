@@ -146,25 +146,26 @@ export const given = (options: Given = {}) =>
 		else s.loaded("sources", answeredSources)
 		const generation = options.model?.readGeneration ?? 0
 		const groupBy = groupByOf(options.search ?? {})
+		const shown = { generation, currency: options.search?.currency }
 		answer(isOn(s, "totals"), options.totals === undefined ? totals() : options.totals, {
 			keep: () => s.keepPending("totals"),
 			fail: (failure) => s.loadFailed("totals", failure),
-			load: (value) => s.loaded("totals", { key: readKey({ generation }), value }),
+			load: (value) => s.loaded("totals", { key: readKey(shown), value }),
 		})
 		answer(isOn(s, "timeseries"), options.timeseries === undefined ? timeseries : options.timeseries, {
 			keep: () => s.keepPending("timeseries"),
 			fail: (failure) => s.loadFailed("timeseries", failure),
-			load: (value) => s.loaded("timeseries", { key: readKey({ generation, groupBy }), value }),
+			load: (value) => s.loaded("timeseries", { key: readKey({ ...shown, groupBy }), value }),
 		})
 		answer(isOn(s, "breakdown"), options.breakdown === undefined ? breakdown : options.breakdown, {
 			keep: () => s.keepPending("breakdown"),
 			fail: (failure) => s.loadFailed("breakdown", failure),
-			load: (value) => s.loaded("breakdown", { key: readKey({ generation, groupBy }), value }),
+			load: (value) => s.loaded("breakdown", { key: readKey({ ...shown, groupBy }), value }),
 		})
 		answer(isOn(s, "facets"), options.facets === undefined ? noFacets : options.facets, {
 			keep: () => s.keepPending("facets"),
 			fail: (failure) => s.loadFailed("facets", failure),
-			load: (value) => s.loaded("facets", { key: readKey({ generation }), value }),
+			load: (value) => s.loaded("facets", { key: readKey(shown), value }),
 		})
 		return s
 	})

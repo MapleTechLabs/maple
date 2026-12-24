@@ -1,4 +1,5 @@
 import {
+	CI_JOBS_LISTED,
 	CodeReviewCiAnalytics,
 	CodeReviewCiBucket,
 	CodeReviewCiFailedJob,
@@ -340,7 +341,10 @@ export class CiAnalyticsService extends Context.Service<CiAnalyticsService, CiAn
 						),
 						read(
 							tenant,
-							CH.compile(CH.ciJobStatsQuery(scope), { orgId: tenant.orgId, ...window }),
+							CH.compile(CH.ciJobStatsQuery({ ...scope, limit: CI_JOBS_LISTED }), {
+								orgId: tenant.orgId,
+								...window,
+							}),
 							"ciJobStats",
 						),
 					],

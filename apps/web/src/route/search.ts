@@ -1,6 +1,7 @@
 // The search schema of every route. Shapes match the URLs already in use, so existing links decode.
 import { Schema, SchemaGetter } from "effect"
 import { MCP_CLIENT_KINDS } from "@maple/domain/mcp-clients"
+import { CostCurrency } from "@maple/domain/cost"
 import { DATA_SOURCE_KINDS } from "@maple/domain/data-sources"
 import {
 	AiSessionSortDir,
@@ -705,10 +706,12 @@ export const COST_GROUP_BYS = [
 
 /**
  * `/cost`: the day range, the grouping (`cloud_service` when absent), the table's order (`cost`
- * when absent), and one value list per dimension a row click narrowed to.
+ * when absent), the billing currency (the largest when absent), and one value list per dimension a
+ * row click narrowed to.
  */
 export const CostSearch = Schema.Struct({
 	...TimeRangeSearchFields,
+	currency: Schema.optional(CostCurrency),
 	groupBy: Schema.optional(Schema.Literals(COST_GROUP_BYS)),
 	sort: Schema.optional(Schema.Literals(["cost", "change"])),
 	cloud_service: OptionalStringArrayParam,
@@ -722,10 +725,11 @@ export const CostSearch = Schema.Struct({
 
 /**
  * `/cost/budgets/new`: `budgetId` edits that budget. The rest prefill a new one with the slice of
- * spend the Cost page was filtered to, one value list per dimension.
+ * spend the Cost page was on: its currency when one was picked, and one value list per dimension.
  */
 export const CostBudgetNewSearch = Schema.Struct({
 	budgetId: StringParam,
+	currency: Schema.optional(CostCurrency),
 	cloud_service: OptionalStringArrayParam,
 	provider: OptionalStringArrayParam,
 	service_category: OptionalStringArrayParam,

@@ -97,4 +97,11 @@ describe("planReconcileIssues", () => {
 		// db.statement issue no longer detected, was open → resolved.
 		expect(plan.updates).toContainEqual({ id: "x", nextStatus: "resolved" })
 	})
+	it("reopens an applied recommendation whose mapping was removed, and leaves a dismissed one", () => {
+		const detected = [rec({ id: "rename:http.status_code", usageCount: 9 })]
+		const planFor = (status: ExistingIssueLike["status"]) =>
+			planReconcileIssues(detected, [issue({ id: "x", status })], []).updates
+		expect(planFor("applied")).toEqual([{ id: "x", usageCount: 9, nextStatus: "open" }])
+		expect(planFor("dismissed")).toEqual([{ id: "x", usageCount: 9 }])
+	})
 })

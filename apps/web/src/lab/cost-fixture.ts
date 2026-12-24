@@ -385,6 +385,8 @@ type Request = Readonly<{
 	without?: ReadonlyArray<CostProvider>
 	/** The links as the reader left them; the lab's own when absent. */
 	links?: ReadonlyArray<CostServiceLink>
+	/** The currency the page asked for; the same amounts answer in it. */
+	currency?: string | undefined
 }>
 
 /** Each matching line with its charge on every day of the window (oldest first) and of the period before. */
@@ -416,14 +418,16 @@ const decodeTimeseries = Schema.decodeSync(CostTimeseriesResponse)
 const decodeBreakdown = Schema.decodeSync(CostBreakdownResponse)
 const decodeSources = Schema.decodeSync(CostSourcesResponse)
 
-export const labTotals = (request: Request): CostTotalsResponse => {
+export const labTotals = (
+	request: Request & Readonly<{ currencies?: ReadonlyArray<string> | undefined }>,
+): CostTotalsResponse => {
 	const lines = windowOf(request)
 	return decodeTotals({
 		cost: round(Num.sumAll(Arr.flatMap(lines, (entry) => entry.current))),
 		previousCost: round(Num.sumAll(Arr.flatMap(lines, (entry) => entry.previous))),
 		estimatedDays: lines.length === 0 ? 0 : Num.ReducerMin.combine(ESTIMATED_DAYS, request.days),
-		currency: lines.length === 0 ? "" : "USD",
-		currencies: lines.length === 0 ? [] : ["USD"],
+		currency: lines.length === 0 ? "" : (request.currency ?? "USD"),
+		currencies: lines.length === 0 ? [] : (request.currencies ?? ["USD"]),
 		days: request.days,
 	})
 }
@@ -463,7 +467,7 @@ export const labTimeseries = (
 		points,
 	})
 	return decodeTimeseries({
-		currency: "USD",
+		currency: request.currency ?? "USD",
 		days: Arr.makeBy(request.days, (day) => dayAt(Num.subtract(Num.decrement(request.days), day))),
 		series: [
 			...Arr.map(Arr.take(ranked, request.limit), (group) => series(group.key, false, group.current)),
@@ -500,7 +504,7 @@ export const labBreakdown = (
 						Math.abs(Num.subtract(row.cost, row.previousCost)),
 					),
 				)
-	return decodeBreakdown({ currency: "USD", rows: Arr.sort(rows, order) })
+	return decodeBreakdown({ currency: request.currency ?? "USD", rows: Arr.sort(rows, order) })
 }
 
 type SourceWire = (typeof CostSourcesResponse.Encoded)["sources"][number]

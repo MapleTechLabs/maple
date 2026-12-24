@@ -17,6 +17,7 @@ const ITEMS = [
 	"runs-empty-filtered",
 	"runs-error",
 	"no-ci",
+	"no-ci-unread",
 	"empty",
 	"empty-filtered",
 	"loading",

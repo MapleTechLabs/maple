@@ -2,7 +2,7 @@
 import { type CodeReviewCiRunsQuery, type CodeReviewDetail, PrReviewId } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Number as Num, Effect, Schema } from "effect"
+import { Number as Num, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	CodeReviewSheetRunsTag,
@@ -36,6 +36,8 @@ export type ReviewSheetModel = typeof ReviewSheetModel.Type
 export const ReviewSheetMessage = UiSchema.TaggedEnum({
 	ClosedDialog: {},
 	ClickedRetry: {},
+	/** The review is still queued or running. */
+	TickedPoll: {},
 	ClickedRetryCiRuns: {},
 	ClickedHistoryEntry: { reviewId: PrReviewId },
 })
@@ -83,12 +85,12 @@ const MINUTE_MS = 60_000
 /** The latest runs the sheet lists. */
 export const CI_RUNS_SHOWN = 20
 
-/** The open review's answer; another review's (still on screen while the next loads) is none. */
+/** The open review's answer, kept through a failed poll; another review's (still on screen while the next loads) is none. */
 export const detailOf = (
 	reviewId: PrReviewId | null,
 	detail: AsyncResult.AsyncResult<CodeReviewDetail, unknown>,
 ): CodeReviewDetail | null =>
-	AsyncResult.isSuccess(detail) && detail.value.review.id === reviewId ? detail.value : null
+	Option.getOrNull(Option.filter(AsyncResult.value(detail), (held) => held.review.id === reviewId))
 
 /** The pull request's runs over 90 days up to the minute after the clock read when it opened. */
 export const ciRunsQuery = (detail: CodeReviewDetail, nowMs: number): CodeReviewCiRunsQuery => {

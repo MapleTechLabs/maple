@@ -2,11 +2,16 @@
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
+import { defaultRuleForm } from "@maple/web-data/alerts/form-utils"
 import * as Chart from "@maple/views/charts/chart"
 import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, expect, it } from "vitest"
+
+import { createWidgetAlertPrefill } from "../../alerts/model/shared/widget-prefill"
+import { decodeChartParam } from "../../alerts/rule-editor/form"
+import { createAlertHref } from "../kit/DetailPivots"
 
 import { RefreshInfra, RetryHostSummary } from "../../../queries/infra"
 import { HOST_NAME, type HostDetailSearch, NOW, SERIES, SUMMARY, WINDOW } from "./fixture-data"
@@ -110,4 +115,23 @@ it("host detail", async () => {
 			}),
 		),
 	).resolves.toBeUndefined()
+})
+
+it("starts a rule on the host from its Create alert link", () => {
+	const href = createAlertHref({
+		title: `Load 15m on ${HOST_NAME}`,
+		metricName: "system.cpu.load_average.15m",
+		attributes: [["host.name", HOST_NAME]],
+	})
+	const raw = new URL(href, "https://maple.test").searchParams.get("chart") ?? ""
+	const chart = Option.getOrThrow(decodeChartParam(raw))
+	const { form, notices } = createWidgetAlertPrefill(chart.widget, defaultRuleForm())
+	expect(notices).toEqual([])
+	expect(form.name).toBe(`Alert - Load 15m on ${HOST_NAME}`)
+	expect(form.queryBuilderDraft).toMatchObject({
+		dataSource: "metrics",
+		metricName: "system.cpu.load_average.15m",
+		whereClause: `resource.host.name = "${HOST_NAME}"`,
+		groupBy: [],
+	})
 })
