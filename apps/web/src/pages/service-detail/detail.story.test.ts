@@ -419,7 +419,7 @@ describe("service detail Overview", () => {
 						HtmlLocator.role("link", { name: /payment-svc/ }),
 						Locator.attr(
 							"href",
-							"/infra/gcp/cloudRun/payment-svc?project=acme-prod&region=europe-west1",
+							"/infra/gcp/cloudRun/payment-svc?project=acme-prod&region=europe-west1&timePreset=12h",
 						),
 					),
 				).toExist()

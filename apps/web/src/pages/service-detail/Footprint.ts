@@ -15,7 +15,8 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../route"
 import { type IconName } from "@maple/views/kit/icon.helpers"
 import { BadgeButton, BadgeLink } from "@maple/views/kit/Display"
-import { pickTimeSearch } from "../../kit/view-tabs"
+import { shownTimeSearch } from "../../kit/view-tabs"
+import { DEFAULT_PRESET } from "./derive"
 import { type RuntimeLink, runtimeLink, workloadLink } from "../../kit/service-runtimes"
 import { type DependencyKind, type StripTarget, stripTargets } from "./derive-panels"
 import { ServiceDetailMessage as Message } from "./messages"
@@ -228,7 +229,7 @@ const runsOnBody = (h: H, model: Detail) => {
 	const runtimes = AsyncData.getOrElse(model.runtimes, () => [])
 	const workloads = AsyncData.getOrElse(model.workloads, () => [])
 	if (runtimes.length === 0 && workloads.length === 0) return null
-	const time = pickTimeSearch(model.search)
+	const time = shownTimeSearch(model.search, DEFAULT_PRESET)
 	return DividedList(h, { as: "ul", bordered: false, className: "-mx-4" }).children(
 		Arr.map(runtimes, (runtime) => {
 			const link = runtimeLink(runtime, time)
