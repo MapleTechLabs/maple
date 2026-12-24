@@ -3,6 +3,7 @@ import { WarehouseConfigError, WarehouseSchemaDriftError } from "@maple/domain/h
 
 import {
 	isMissingAwsMetricsHourly,
+	isMissingGcpMetricsHourly,
 	isMissingRequestRollup,
 	isMissingServiceEndpointDetails,
 	isMissingServiceMapDbEdgesMinutely,
@@ -52,6 +53,11 @@ it("migration 0048 degrade detectors", () => {
 		// The raw retry reads metrics_sum too, so its absence must surface, not retry.
 		expect.soft(isMissingAwsMetricsHourly(missing("metrics_sum"))).toBe(false)
 		expect.soft(isMissingAwsMetricsHourly(drift("aws_metrics_hourly"))).toBe(false)
+		// The Google Cloud reads fall back the same way, each on its own rollup.
+		expect.soft(isMissingGcpMetricsHourly(missing("gcp_metrics_hourly"))).toBe(true)
+		expect.soft(isMissingGcpMetricsHourly(missing("aws_metrics_hourly"))).toBe(false)
+		expect.soft(isMissingGcpMetricsHourly(missing("metrics_gauge"))).toBe(false)
+		expect.soft(isMissingGcpMetricsHourly(drift("gcp_metrics_hourly"))).toBe(false)
 	}
 	{
 		// degrades the users pages only when the user activity rollup itself is missing

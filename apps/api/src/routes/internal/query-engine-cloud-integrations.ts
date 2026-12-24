@@ -51,7 +51,10 @@ import {
 import { AWS_INFRA_KIND_IDS, AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import { GCP_INFRA_SERVICE_IDS, gcpInfraMetrics } from "@maple/domain/gcp-infra"
 import { DateTime, Effect, Order, Array as Arr } from "effect"
-import { isMissingAwsMetricsHourly } from "@maple/backend-core/warehouse/missing-table"
+import {
+	isMissingAwsMetricsHourly,
+	isMissingGcpMetricsHourly,
+} from "@maple/backend-core/warehouse/missing-table"
 import { Queries } from "@maple/backend-core/queries/registry"
 import { makeRollupFallback } from "@maple/backend-core/queries/dashboard-reads"
 import type { makeQueryRunners, QueryRunnerDeps } from "@maple/backend-core/queries/query-runner"
@@ -61,6 +64,11 @@ import { makeServeRows } from "./serve-rows"
 const withAwsMetricsHourlyFallback = makeRollupFallback(
 	isMissingAwsMetricsHourly,
 	"aws_metrics_hourly is absent on this cluster; reading raw AWS metric points. Apply ClickHouse schema to restore the fast path.",
+)
+
+const withGcpMetricsHourlyFallback = makeRollupFallback(
+	isMissingGcpMetricsHourly,
+	"gcp_metrics_hourly is absent on this cluster; reading raw Google Cloud metric points. Apply ClickHouse schema to restore the fast path.",
 )
 
 export const makeCloudIntegrationHandlers = ({
@@ -533,14 +541,34 @@ export const makeCloudIntegrationHandlers = ({
 					),
 				})
 			}),
-		gcpInfraMetrics: serve.rows(Queries.gcpInfraMetrics, GcpInfraMetricsResponse),
-		gcpInfraTimeseries: serve.rows(Queries.gcpInfraTimeseries, GcpInfraTimeseriesResponse),
-		gcpInfraSparklines: serve.rows(Queries.gcpInfraSparklines, GcpInfraSparklinesResponse),
+		gcpInfraMetrics: serve.fallbackRows(
+			withGcpMetricsHourlyFallback,
+			Queries.gcpInfraMetrics,
+			Queries.gcpInfraMetricsRaw,
+			GcpInfraMetricsResponse,
+		),
+		gcpInfraTimeseries: serve.fallbackRows(
+			withGcpMetricsHourlyFallback,
+			Queries.gcpInfraTimeseries,
+			Queries.gcpInfraTimeseriesRaw,
+			GcpInfraTimeseriesResponse,
+		),
+		gcpInfraSparklines: serve.fallbackRows(
+			withGcpMetricsHourlyFallback,
+			Queries.gcpInfraSparklines,
+			Queries.gcpInfraSparklinesRaw,
+			GcpInfraSparklinesResponse,
+		),
 		gcpCloudSqlTopQueries: serve.rows(Queries.gcpCloudSqlTopQueries, GcpCloudSqlTopQueriesResponse),
 		gcpCloudSqlDatabases: ({ payload }: { readonly payload: GcpCloudSqlInstanceRequest }) =>
 			Effect.gen(function* () {
 				const tenant = yield* CurrentTenant.Context
-				const rows = yield* runQuery(Queries.gcpCloudSqlDatabases, tenant, payload)
+				const rows = yield* withGcpMetricsHourlyFallback(
+					(t, p: GcpCloudSqlInstanceRequest) => runQuery(Queries.gcpCloudSqlDatabases, t, p),
+					(t, p: GcpCloudSqlInstanceRequest) => runQuery(Queries.gcpCloudSqlDatabasesRaw, t, p),
+					tenant,
+					payload,
+				)
 				return new GcpCloudSqlDatabasesResponse({
 					databases: Arr.map(rows, (row) => row.database),
 				})

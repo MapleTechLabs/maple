@@ -2370,6 +2370,51 @@ export const awsMetricsHourly = defineDatasource("aws_metrics_hourly", {
 export type AwsMetricsHourlyRow = InferRow<typeof awsMetricsHourly>
 
 /**
+ * The Google Cloud poller's `gcp.*` points per series and hour, from `metrics_sum` and
+ * `metrics_gauge`, without the per-statement metrics. The Google Cloud infra reads take whole hours
+ * from here. Cardinality: polled series x hours, no fan-out.
+ */
+export const gcpMetricsHourly = defineDatasource("gcp_metrics_hourly", {
+	tenantColumn: "OrgId",
+	description:
+		"Hourly per Google Cloud metric series (metric, table, service, point attributes, identity resource attributes): sum, count and per-database minutes of the poller's gcp.* metrics, Query Insights per statement excluded. Populated by materialized views from metrics_sum and metrics_gauge.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		// `sum` or `gauge`: the raw table the series came from.
+		MetricType: t.string().lowCardinality(),
+		MetricName: t.string().lowCardinality(),
+		Hour: utcDateTime(),
+		ServiceName: t.string().lowCardinality(),
+		// `ResourceAttributes` filtered to `GCP_ROLLUP_RESOURCE_KEYS`.
+		Resource: t.map(t.string().lowCardinality(), t.string()),
+		Attributes: t.map(t.string().lowCardinality(), t.string()),
+		Total: t.simpleAggregateFunction("sum", t.float64()),
+		Samples: t.simpleAggregateFunction("sum", t.uint64()),
+		// The minutes of a gauge kept per database, so its mean counts a minute once over all of them.
+		DatabaseMinutes: t.aggregateFunction("uniqIf", utcDateTime(), t.uint8()),
+		// The raw points' period, so an hour of a short-period source expires with its points.
+		RetentionDays: t.uint16().default(DEFAULT_RETENTION_DAYS.metrics),
+	},
+	...RETENTION_REPARTITION_FORWARD,
+	engine: engine.aggregatingMergeTree({
+		...rowRetentionStorage("Hour"),
+		sortingKey: [
+			"OrgId",
+			"MetricType",
+			"MetricName",
+			"Hour",
+			"ServiceName",
+			"Resource",
+			"Attributes",
+			"RetentionDays",
+		],
+	}),
+})
+
+export type GcpMetricsHourlyRow = InferRow<typeof gcpMetricsHourly>
+
+/**
  * The infra pages' metrics (`INFRA_ROLLUP_METRICS`) per series, hour and retention period, keeping only the
  * keys those pages read, so a host's per-core CPU points fold into one row. Bound: raw series x hours.
  */

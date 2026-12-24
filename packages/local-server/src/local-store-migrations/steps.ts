@@ -181,6 +181,13 @@ const AWS_METRICS_HOURLY_BACKFILL = [
 	"INSERT INTO aws_metrics_hourly (OrgId, MetricType, MetricName, Hour, ServiceName, Attributes, CloudRegion, CloudAccountId, Total, Samples, Peak, LastSeen) SELECT OrgId, 'gauge' AS MetricType, MetricName, toStartOfHour(toDateTime(TimeUnix)) AS Hour, ServiceName, Attributes, ResourceAttributes['cloud.region'] AS CloudRegion, ResourceAttributes['cloud.account.id'] AS CloudAccountId, sum(Value) AS Total, count() AS Samples, max(Value) AS Peak, max(toDateTime(TimeUnix)) AS LastSeen FROM metrics_gauge WHERE startsWith(MetricName, 'aws.') GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Attributes, CloudRegion, CloudAccountId",
 ] as const
 
+/** Rebuilds the Google Cloud rollup from every retained gcp.* point; the truncate makes a resumed step converge. */
+const GCP_METRICS_HOURLY_BACKFILL = [
+	"TRUNCATE TABLE IF EXISTS gcp_metrics_hourly",
+	"INSERT INTO gcp_metrics_hourly (OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, Total, Samples, DatabaseMinutes, RetentionDays) SELECT OrgId, 'sum' AS MetricType, MetricName, toStartOfHour(toDateTime(TimeUnix)) AS Hour, ServiceName, mapFilter((k, v) -> has(['service.name', 'cloud.account.id', 'cloud.region', 'k8s.container.name', 'k8s.namespace.name', 'k8s.cluster.name', 'gcp.resource.labels.location', 'host.name', 'cloud.availability_zone', 'gcp.resource.labels.database_id', 'gcp.resource.labels.subscription_id', 'gcp.resource.labels.url_map_name', 'gcp.resource.labels.backend_target_name'], k), ResourceAttributes) AS Resource, Attributes, sum(Value) AS Total, count() AS Samples, uniqIfState(toDateTime(TimeUnix), Attributes['gcp.metric.labels.database'] != '') AS DatabaseMinutes, RetentionDays FROM metrics_sum WHERE startsWith(MetricName, 'gcp.') AND NOT startsWith(MetricName, 'gcp.cloud_sql.query.statement.') GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, RetentionDays",
+	"INSERT INTO gcp_metrics_hourly (OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, Total, Samples, DatabaseMinutes, RetentionDays) SELECT OrgId, 'gauge' AS MetricType, MetricName, toStartOfHour(toDateTime(TimeUnix)) AS Hour, ServiceName, mapFilter((k, v) -> has(['service.name', 'cloud.account.id', 'cloud.region', 'k8s.container.name', 'k8s.namespace.name', 'k8s.cluster.name', 'gcp.resource.labels.location', 'host.name', 'cloud.availability_zone', 'gcp.resource.labels.database_id', 'gcp.resource.labels.subscription_id', 'gcp.resource.labels.url_map_name', 'gcp.resource.labels.backend_target_name'], k), ResourceAttributes) AS Resource, Attributes, sum(Value) AS Total, count() AS Samples, uniqIfState(toDateTime(TimeUnix), Attributes['gcp.metric.labels.database'] != '') AS DatabaseMinutes, RetentionDays FROM metrics_gauge WHERE startsWith(MetricName, 'gcp.') AND NOT startsWith(MetricName, 'gcp.cloud_sql.query.statement.') GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, RetentionDays",
+] as const
+
 /** Rebuilds the infra series rollup from every retained infra point; the truncate makes a resumed step converge. */
 const INFRA_METRICS_HOURLY_BACKFILL = [
 	"TRUNCATE TABLE IF EXISTS infra_metrics_hourly",
@@ -2949,6 +2956,31 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				disposition: "preserve-exact",
 				guarantee:
 					"One column is added as metadata only; no part is rewritten and the row count is verified unchanged. A record stored before reads its environment from the resource attributes it holds.",
+			},
+		],
+	},
+	{
+		slug: "gcp-metrics-hourly",
+		description: "gcp_metrics_hourly and its two views: hourly Google Cloud series for the infra pages",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [],
+		afterBootstrap: [backfill(...GCP_METRICS_HOURLY_BACKFILL)],
+		plan: [
+			[
+				"create-gcp-metrics-hourly",
+				"Create gcp_metrics_hourly and its two views via the v82 bootstrap and backfill it from retained gcp.* sum and gauge points",
+			],
+		],
+		dispositions: [
+			{
+				name: "gcp_metrics_hourly",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Rebuilt from every gcp.* point metrics_sum and metrics_gauge retain, except the per-statement metrics, then filled forward by its views.",
+				preservationInterval: "source retention horizon",
+				sourceRetentionDays: 90,
+				targetRetentionDays: 90,
 			},
 		],
 	},
