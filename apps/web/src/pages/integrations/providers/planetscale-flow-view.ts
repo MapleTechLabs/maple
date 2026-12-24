@@ -205,7 +205,12 @@ const LiveStep = (h: H, inputs: PlanetscaleFlowInputs) => {
 		[
 			LiveChecklist(h, {
 				saved: "Saved as a source. Safe to leave; collection keeps running.",
-				title: setup?.live === "healthy" ? "PlanetScale is live" : "Checking the connection",
+				title:
+					setup?.live !== "healthy"
+						? "Checking the connection"
+						: setup.health === "off"
+							? "PlanetScale is connected"
+							: "PlanetScale is live",
 				rows,
 			}),
 		],
