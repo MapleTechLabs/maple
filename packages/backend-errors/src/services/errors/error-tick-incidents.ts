@@ -785,7 +785,8 @@ export const resolveStaleIncidents = (
 					const staleIssueById = new Map(Arr.map(staleIssues, (issue) => [issue.id, issue]))
 					for (const incident of resolvedIncidents) {
 						const issue = staleIssueById.get(incident.issueId)
-						if (!issue) continue
+						// Held below the minimum count, its open was never announced.
+						if (!issue || !incident.notificationDispatched) continue
 						const planned = planResolveErrorNotifications({
 							orgId: input.orgId,
 							incidentId: incident.id,
