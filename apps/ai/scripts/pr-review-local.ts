@@ -21,7 +21,11 @@
  * system prompt), `--out <dir>`, `--allow-exec` (lets `sandbox_exec` run `node` and `bun` in the
  * commit's worktree, as production's sandbox does; this runs model-written code on your machine).
  * `--historical` disables execution and reads outside the selected head's ancestry.
+ * `--hunt-model <openrouter id>` starts the review with a bug hunt on that model, as production does
+ * where `MAPLE_REVIEW_HUNT_MODEL_OPENROUTER` is set.
  * `--number <n>` preserves the PR identity when replaying a local range.
+ * `--pr-text <path>` is a JSON file with the `title` and `body` a replayed range's pull request had;
+ * without it a range is described by its head commit's message.
  * `--code-mode` offers `run_code`, its programs run in-process (not isolated) on your machine;
  * `--code-only` also withholds the direct tools it can call.
  */
@@ -72,6 +76,7 @@ import { type PhaseTurn, runAutonomousPhases } from "../src/chat/autonomous-phas
 import type { ChatTurnEvent } from "../src/chat/events"
 import { PR_REVIEW_RULESETS, PR_REVIEW_TOOLS } from "../src/chat/permissions"
 import { normalizeArguments, argumentWarnings } from "../src/mcp/lib/decode-issues"
+import { withBugHunt } from "../src/chat/review/bug-hunt"
 import { makeChildFindings } from "../src/chat/review/child-findings"
 import { makeReviewCoverage } from "../src/chat/review/coverage"
 import { makeReviewLedger } from "../src/chat/review/ledger"
@@ -87,7 +92,13 @@ import {
 	renderPullRequestContext,
 } from "../src/mcp/tools/pull-request"
 import type { McpToolResult } from "../src/mcp/tools/types"
-import { layerLlm, loadLlmSettings, resolveReviewModel, type ResolvedModel } from "@maple/ai-platform/llm"
+import {
+	layerLlm,
+	loadLlmSettings,
+	resolveReviewHuntModel,
+	resolveReviewModel,
+	type ResolvedModel,
+} from "@maple/ai-platform/llm"
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 
@@ -97,12 +108,15 @@ interface Args {
 	readonly number: number
 	readonly repoDir: string | undefined
 	readonly model: string | undefined
+	readonly huntModel: string | undefined
 	readonly promptFile: string | undefined
 	readonly out: string
 	/** Write the summary comment to the pull request with the caller's own `gh` login. */
 	readonly post: boolean
 	/** Review a local `base..head` range instead of a pull request; nothing is fetched from GitHub. */
 	readonly range: string | undefined
+	/** JSON file with the pull request's `title` and `body`, for a `range`. */
+	readonly prText: string | undefined
 	/** Let `sandbox_exec` run `node` and `bun`, which production's sandbox offers. Off by default. */
 	readonly allowExec: boolean
 	readonly historical?: boolean
@@ -155,10 +169,12 @@ const parseArgs = (argv: ReadonlyArray<string>): Args => {
 		number,
 		repoDir: flags.get("repo-dir"),
 		model: flags.get("model"),
+		huntModel: flags.get("hunt-model"),
 		promptFile: flags.get("prompt-file"),
 		out: resolve(flags.get("out") ?? join(SCRIPT_DIR, ".pr-review-runs")),
 		post: flags.get("post") === "true",
 		range,
+		prText: flags.get("pr-text"),
 		allowExec: flags.get("allow-exec") === "true",
 		historical: flags.has("historical"),
 		codeMode: flags.has("code-mode") || flags.has("code-only"),
@@ -312,6 +328,10 @@ export const fetchPullRequest = (args: Pick<Args, "owner" | "repo" | "number">) 
 
 // A local range standing in for a pull request
 
+const decodePrText = Schema.decodeSync(
+	Schema.fromJsonString(Schema.Struct({ title: Schema.String, body: Schema.String })),
+)
+
 /** git's one-letter `--name-status` code as the provider's file status. */
 const fileStatus = (code: string): PullRequestFile["status"] => {
 	switch (code) {
@@ -336,8 +356,13 @@ const readRange = (args: Args, dir: string) => {
 	const head = Str.trim(must(["git", "rev-parse", "--verify", `${headRef}^{commit}`], dir))
 	const base = Str.trim(must(["git", "merge-base", baseRef, head], dir))
 	const sha = (value: string) => orExit(Schema.decodeOption(GitCommitSha)(value), "commit")
-	const subject = Str.trim(must(["git", "log", "-1", "--format=%s", head], dir))
-	const body = Str.trim(must(["git", "log", "-1", "--format=%b", head], dir))
+	const { title, body } =
+		args.prText === undefined
+			? {
+					title: Str.trim(must(["git", "log", "-1", "--format=%s", head], dir)),
+					body: Str.trim(must(["git", "log", "-1", "--format=%b", head], dir)),
+				}
+			: decodePrText(readFileSync(args.prText, "utf8"))
 	const author = Str.trim(must(["git", "log", "-1", "--format=%an", head], dir))
 	const statuses = new Map(
 		Arr.map(
@@ -377,7 +402,7 @@ const readRange = (args: Args, dir: string) => {
 	return {
 		pr: {
 			number: args.number,
-			title: subject,
+			title,
 			body,
 			html_url: `local range ${args.range}`,
 			user: { login: author },
@@ -933,6 +958,17 @@ const childSummary = (child: SettledChild) => {
 	}
 }
 
+const secondsSince = (startMs: number) =>
+	Num.round(Num.divideUnsafe(Num.subtract(DateTime.nowUnsafe().epochMilliseconds, startMs), 1000), 0)
+
+/** What a child that answered nothing ended on: a call it was not offered, reasoning alone, or nothing. */
+const lastMessageParts = (child: SettledChild): string => {
+	const last = child.history?.content.at(-1)
+	if (last === undefined) return "no history"
+	const parts = typeof last.content === "string" ? ["text"] : last.content.map((part) => part.type)
+	return `${last.role} [${parts.join(", ")}] ${Str.slice(0, 1_500)(prettyJson(last.content) ?? "")}`
+}
+
 /** One child reviewer, as a transcript section: why it ended, then each call and what came back. */
 const childTranscript = (child: SettledChild, index: number): ReadonlyArray<string> => {
 	const text = (value: unknown) => (typeof value === "string" ? value : (prettyJson(value) ?? ""))
@@ -960,7 +996,7 @@ const childTranscript = (child: SettledChild, index: number): ReadonlyArray<stri
 		"",
 		"## Child answer",
 		"",
-		answer || "(none)",
+		answer || `(none; its last message held: ${lastMessageParts(child)})`,
 	]
 }
 
@@ -1001,12 +1037,19 @@ export const reviewLocally = async (
 	}
 	const env = { ...process.env }
 	if (args.model !== undefined) env.MAPLE_REVIEW_MODEL_OPENROUTER = args.model
+	if (args.huntModel !== undefined) env.MAPLE_REVIEW_HUNT_MODEL_OPENROUTER = args.huntModel
 	const settings = await Effect.runPromise(
 		loadLlmSettings.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env)))),
 	)
 	const model =
 		injected.model ??
-		resolveReviewModel(settings, { surface: "chat", orgId, sessionId, turnId: messageId })
+		resolveReviewModel(
+			settings,
+			{ surface: "chat", orgId, sessionId, turnId: messageId },
+			Option.none(),
+			// As the turn runner does for this agent's unattended pass; without it a replay reasons less.
+			AGENTS["pr-review"].autonomousReasoning === true,
+		)
 	const rules = readRules(clone.dir, pr.base.sha)
 	const kickoff = buildReviewKickoff({
 		repository,
@@ -1106,6 +1149,7 @@ export const reviewLocally = async (
 			submitted = withPartialReason(request, outcome.failure())
 		}),
 	)
+	let hunted = false
 	const run = (turn: PhaseTurn) =>
 		runChatTurn({
 			sessionId,
@@ -1118,6 +1162,7 @@ export const reviewLocally = async (
 			...(turn.closeOut === true ? { closeOut: true } : undefined),
 			pullRequest: { repository, number: args.number },
 			agent: turn.agent ?? agent,
+			...(hunted ? { bugHunted: true } : undefined),
 			...(args.codeMode
 				? { codeExecutor: inProcessCodeExecutorLayer, codeOnly: args.codeOnly }
 				: undefined),
@@ -1183,11 +1228,37 @@ export const reviewLocally = async (
 	console.log(
 		`Reviewing with ${model.name} (budget: ${agent.budget.maxToolCalls} calls, tools: ${PR_REVIEW_TOOLS.length})\n`,
 	)
+	const huntModel = resolveReviewHuntModel(settings, model.tags)
+	const start = Option.isNone(huntModel)
+		? { agent, text: kickoff }
+		: await Effect.runPromise(
+				withBugHunt(agent, {
+					model: huntModel.value,
+					executor,
+					tenant,
+					pullRequest: { repository, number: args.number },
+					headSha: pr.head.sha,
+					kickoff,
+					review: reviewState,
+					usage,
+				}).pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- script entry point: the local run composes its own LLM layer
+					Effect.provide(layerLlm(settings)),
+					Effect.provideService(References.MinimumLogLevel, "Warn"),
+				),
+			)
+	hunted = start.text !== kickoff
+	const huntedFindings = reviewState.childFindings.hunted().length
+	const huntUsage = { charges: usage.charges.length, seconds: secondsSince(started) }
+	if (Option.isSome(huntModel))
+		console.log(
+			`Bug hunt on ${huntModel.value.name}: ${huntedFindings} findings in ${huntUsage.seconds} s\n`,
+		)
 	await Effect.runPromise(
 		runAutonomousPhases({
-			agent,
+			agent: start.agent,
 			completion: AGENTS["pr-review"].completion,
-			text: kickoff,
+			text: start.text,
 			prior: [],
 			outcome,
 			holdsTurn: () => true,
@@ -1372,6 +1443,10 @@ export const reviewLocally = async (
 			durationMs,
 			endReason,
 			closedOut,
+			// `charges` is how many of `usage.charges` are the hunt's: they come first.
+			...(hunted
+				? { hunt: { ...huntUsage, findings: reviewState.childFindings.hunted() } }
+				: undefined),
 			promptFile: args.promptFile ?? null,
 			report,
 			publication,

@@ -44,6 +44,30 @@ range share that review. Repeat order rotates variants. Outputs are checkpointed
 replay into `apps/ai/scripts/.pr-review-evals/<timestamp>/`, which is gitignored. Failures
 stay failures, not clean reviews, and an interrupted replay has no quality score.
 
+## Validation Bench
+
+[Validation Bench](https://github.com/greptileai/validation-bench) is Greptile's public set of 168
+merged pull requests with 1,046 labelled bugs. `review:bench` runs the reviewer on it and scores the
+result with the bench's own grader, without its Docker harness:
+
+```sh
+git clone https://github.com/greptileai/validation-bench /tmp/validation-bench
+bun run --cwd apps/ai review:bench --bench /tmp/validation-bench --sample 10
+bun run --cwd apps/ai review:bench --bench /tmp/validation-bench --sample 20 --skip 60 \
+  --hunt-model openai/gpt-6.2-sol --model anthropic/claude-haiku-5.5
+```
+
+- **Order.** `--sample` takes tasks in one fixed shuffled order. The first 40 were used to build the bug
+  hunt and the next 20 to confirm it (37 of 89 bugs against 9 without it), so measure a change with
+  `--skip 60` or more, and note here what you use up.
+- **Cost.** The grader asks Claude Sonnet 5.5 about every finding against every labelled bug, about
+  $0.002 each. On large pull requests that costs more than the review does.
+- **Reading a score.** `recallP0P1` is the bench's headline recall. `matchedShare` is only a floor for
+  precision: many unmatched findings are real bugs nobody labelled. Its judged precision needs two
+  agent judges, which this does not run. The labels came partly from OpenAI and Anthropic models,
+  which may favor a hunt on one of them.
+- **Differences from production.** No telemetry is attached and only read-only git can be executed.
+
 ## What is held constant
 
 The evaluator uses the same tools, budgets, normalization, worker prompt and close-out path as
