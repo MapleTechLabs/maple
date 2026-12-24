@@ -2924,6 +2924,34 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 			},
 		],
 	},
+	{
+		// Metadata-only column add. Nothing is backfilled: a record from before computes its
+		// environment from the resource attributes it already stores.
+		slug: "logs-deployment-env",
+		description: "The deployment environment as a column on logs",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("logs", [
+				[
+					"DeploymentEnv",
+					"LowCardinality(String) DEFAULT coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment'])",
+				],
+			]),
+		],
+		plan: [
+			["add-logs-deployment-env", "Add DeploymentEnv to logs, computed from its resource attributes"],
+		],
+		verifies: "Verify the v81 physical schema and retained raw telemetry counts",
+		dispositions: [
+			{
+				name: "logs",
+				classification: "authoritative",
+				disposition: "preserve-exact",
+				guarantee:
+					"One column is added as metadata only; no part is rewritten and the row count is verified unchanged. A record stored before reads its environment from the resource attributes it holds.",
+			},
+		],
+	},
 	// local-schema:bump appends the next step above this line.
 ]
 

@@ -126,6 +126,8 @@ export const logs = defineDatasource("logs", {
 		EventName: t.string().lowCardinality().defaultExpr(LOG_EVENT_NAME_EXPR),
 		/** Attributes the SDK dropped from the record. NULL (unknown) before the column, never 0. */
 		DroppedAttributesCount: droppedCountColumn("$.dropped_attributes_count"),
+		/** As on `traces`: a filter on it does not read the whole attribute map. */
+		DeploymentEnv: t.string().lowCardinality().defaultExpr(DEPLOYMENT_ENV_SQL),
 		// The `*AttributeItems` search arrays are ClickHouse-only: see
 		// `clickhouse/clickhouse-only-columns.ts`.
 	},

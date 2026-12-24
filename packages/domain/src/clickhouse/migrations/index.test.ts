@@ -24,6 +24,7 @@ import { migration_0083_dependency_edge_targets } from "./0083_dependency_edge_t
 import { migration_0084_metric_catalog_key_rollups } from "./0084_metric_catalog_key_rollups"
 import { migration_0085_span_log_fidelity } from "./0085_span_log_fidelity"
 import { migration_0088_traces_deployment_env } from "./0088_traces_deployment_env"
+import { migration_0089_logs_deployment_env } from "./0089_logs_deployment_env"
 import { DEPLOYMENT_ENV_SQL } from "../../tinybird/semconv-renames"
 import { migration_0086_ai_trace_index_provider_operation } from "./0086_ai_trace_index_provider_operation"
 import { gatewaySelfManagedOmittedColumns } from "../../tinybird/ingest-token"
@@ -897,17 +898,20 @@ describe("migration 0086: provider and operation on ai_trace_index", () => {
 	})
 })
 
-describe("migration 0088: the deployment environment on traces", () => {
+describe.each([
+	{ migration: migration_0088_traces_deployment_env, table: "traces" },
+	{ migration: migration_0089_logs_deployment_env, table: "logs" },
+])("migration $migration.version: the deployment environment on $table", ({ migration, table }) => {
 	it("only adds the column the schema ships, computed so older rows read it too", () => {
-		const [statement, ...rest] = migration_0088_traces_deployment_env.statements
+		const [statement, ...rest] = migration.statements
 		expect(rest).toEqual([])
-		const definition = Str.replace("ALTER TABLE traces ADD COLUMN IF NOT EXISTS ", "")(statement)
+		const definition = Str.replace(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS `, "")(statement)
 		expect(definition).toBe(`DeploymentEnv LowCardinality(String) DEFAULT ${DEPLOYMENT_ENV_SQL}`)
-		const traces = Arr.findFirst(
+		const shipped = Arr.findFirst(
 			latestSnapshotStatements,
-			Str.startsWith("CREATE TABLE IF NOT EXISTS traces ("),
+			Str.startsWith(`CREATE TABLE IF NOT EXISTS ${table} (`),
 		)
-		expect(Option.getOrElse(traces, () => "")).toContain(`    ${definition}`)
-		expect(migration_0088_traces_deployment_env.requiredForIngest).toBe(false)
+		expect(Option.getOrElse(shipped, () => "")).toContain(`    ${definition}`)
+		expect(migration.requiredForIngest).toBe(false)
 	})
 })
