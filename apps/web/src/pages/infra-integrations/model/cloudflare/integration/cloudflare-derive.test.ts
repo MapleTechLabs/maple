@@ -1,7 +1,8 @@
 import { expect, test } from "vitest"
 import { effectUiHtml } from "@maple/views/testing/render"
 import { DetailView } from "../../../../integrations/providers/cloudflare-board"
-import { zoneStatus, type ZoneEntry } from "./cloudflare-derive"
+import { CF_REFUSAL_OVER, CF_REFUSED } from "../../../../integrations/providers/cloudflare-fixtures-data"
+import { accountErrorOf, zoneStatus, type ZoneEntry } from "./cloudflare-derive"
 
 const zone = (over: Partial<ZoneEntry>): ZoneEntry => ({
 	key: "z1",
@@ -25,6 +26,11 @@ test("a zone the poller switched off says why when it knows", () => {
 		},
 	})
 	expect(zoneStatus(zone({}), true).detail).toEqual({ _tag: "Text", text: "Disabled" })
+})
+
+test("an account refusal counts until only a zone the customer paused still carries it", () => {
+	expect(accountErrorOf(CF_REFUSED)).toMatchObject({ scope: "account" })
+	expect(accountErrorOf(CF_REFUSAL_OVER)).toBeNull()
 })
 
 test("the raw error behind Details is reachable by keyboard", async () => {

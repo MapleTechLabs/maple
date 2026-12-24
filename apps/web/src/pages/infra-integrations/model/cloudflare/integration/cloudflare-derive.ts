@@ -281,12 +281,18 @@ export const workerEntryOf = (
 	}
 }
 
-/** The first account-wide failure, surfaced once as a banner. */
+/**
+ * The first account-wide failure, surfaced once as a banner. A refusal also turns its zones off, so
+ * those still count; one the customer paused keeps an error nothing will clear, so it does not.
+ */
 export const accountErrorOf = (
 	status: CloudflareIntegrationStatus,
 ): (CloudflareErrorInfo & { readonly raw: string }) | null => {
 	const raw = Arr.findFirst(
-		[status.workers?.lastError ?? null, ...Arr.map(status.zones, (zone) => zone.lastError ?? null)],
+		[
+			status.workers?.lastError ?? null,
+			...Arr.map(Arr.filter(status.zones, isWatched), (zone) => zone.lastError ?? null),
+		],
 		(value): value is string => value !== null && value !== "" && isAccountScoped(value),
 	)
 	return Option.match(raw, {

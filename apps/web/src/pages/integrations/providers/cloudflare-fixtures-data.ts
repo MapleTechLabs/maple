@@ -133,6 +133,12 @@ const REVOKED_ZONES = Arr.map(LIVE_ZONES, (z) => ({ ...z, lastError: "OAuth toke
 export const CF_REFUSED = status({
 	zones: Arr.map(LIVE_ZONES, (z) => ({ ...z, enabled: false, lastError: "Cloudflare: access denied" })),
 })
+/** Access is back: only the zone the customer paused still carries the refusal. */
+export const CF_REFUSAL_OVER = status({
+	zones: Arr.map(LIVE_ZONES, (z) =>
+		z.watched === false ? { ...z, lastError: "Cloudflare: access denied" } : z,
+	),
+})
 export const CF_REVOKED = status({
 	zones: REVOKED_ZONES,
 	accounts: [account("acc_acme", "Acme", REVOKED_ZONES, { revoked: true })],
