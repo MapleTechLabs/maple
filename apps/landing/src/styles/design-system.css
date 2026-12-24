@@ -101,7 +101,7 @@
 	border-bottom: 1px solid var(--border);
 	overflow: hidden;
 }
-.ds-engraving {
+.ds-art {
 	position: absolute;
 	z-index: -1;
 	right: 0;
@@ -112,7 +112,7 @@
 	object-position: right 52%;
 	mask-image: linear-gradient(to right, transparent, black 45%);
 }
-:root:not(.dark) .ds-engraving {
+:root:not(.dark) .ds-art {
 	filter: invert(1) hue-rotate(180deg);
 	mix-blend-mode: multiply;
 }
@@ -221,7 +221,7 @@
 	.ds-hero p {
 		max-width: 350px;
 	}
-	.ds-engraving {
+	.ds-art {
 		width: 55%;
 		mask-image: linear-gradient(to right, transparent 4%, black 65%);
 	}
@@ -338,7 +338,7 @@
 		margin-top: 12px;
 		max-width: 380px;
 	}
-	.ds-engraving {
+	.ds-art {
 		height: clamp(162px, 38vw, 260px);
 		width: 100%;
 		top: auto;

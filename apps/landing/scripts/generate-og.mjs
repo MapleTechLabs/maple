@@ -19,7 +19,7 @@ const logo = await dataUrl("public/favicon.svg", "image/svg+xml")
 const cards = [
 	{
 		file: "og-design-system.png",
-		art: "features/distributed-tracing.webp",
+		art: "distributed-tracing",
 		label: "DESIGN SYSTEM",
 		title: "The building<br>blocks of<br><em>Maple.</em>",
 		footer: "Tokens · Components · Data visualization",
@@ -27,7 +27,7 @@ const cards = [
 	},
 	{
 		file: "og-pricing.png",
-		art: "maple-pricing-trade-route.webp",
+		art: "maple-pricing-trade-route",
 		label: "MAPLE CLOUD",
 		title: "Estimate your<br>monthly bill.<br><em>Include storage<br>and retention.</em>",
 		footer: "Ingest \u00b7 Storage \u00b7 Replays \u00b7 Events",
@@ -35,7 +35,7 @@ const cards = [
 	},
 	{
 		file: "og-local.png",
-		art: "features/log-management.webp",
+		art: "log-management",
 		label: "MAPLE LOCAL",
 		title: "Run Maple<br>on localhost.<br><em>No account<br>required.</em>",
 		footer: "One binary \u00b7 Offline mode",
@@ -43,7 +43,7 @@ const cards = [
 	},
 	{
 		file: "og-superwall.png",
-		art: "features/distributed-tracing.webp",
+		art: "distributed-tracing",
 		label: "CUSTOMER STORY",
 		title: "How Superwall<br>investigates<br><em>production<br>with agents.</em>",
 		footer: "Engineering at Superwall",
@@ -51,7 +51,7 @@ const cards = [
 	},
 	{
 		file: "og-migrate.png",
-		art: "maple-compare-panorama.webp",
+		art: "maple-compare-panorama",
 		label: "MIGRATION GUIDE",
 		title: "Try Maple<br>in parallel.<br><em>Start with<br>one service.</em>",
 		footer: "Check coverage, cost and rollback",
@@ -59,7 +59,7 @@ const cards = [
 	},
 	{
 		file: "og-posthog.png",
-		art: "maple-pricing-trade-route.webp",
+		art: "maple-pricing-trade-route",
 		label: "SWITCHING FROM POSTHOG",
 		title: "5 million events.<br>20,000 replays.<br><em>One month<br>of usage.</em>",
 		footer: "Browser SDK migration",
@@ -67,7 +67,7 @@ const cards = [
 	},
 	{
 		file: "og-guides.png",
-		art: "features/distributed-tracing.webp",
+		art: "distributed-tracing",
 		label: "ENGINEERING GUIDES",
 		title: "Instrument<br>your services.<br><em>Follow the<br>request.</em>",
 		footer: "OpenTelemetry \u00b7 Operations \u00b7 Costs",
@@ -75,7 +75,7 @@ const cards = [
 	},
 	{
 		file: "og-datadog-pricing.png",
-		art: "maple-pricing-trade-route.webp",
+		art: "maple-pricing-trade-route",
 		label: "PRICING GUIDE",
 		title: "Datadog<br>pricing.<br><em>Work through<br>the bill.</em>",
 		footer: "Usage and cost examples",
@@ -83,7 +83,7 @@ const cards = [
 	},
 	{
 		file: "og-grafana-cloud-pricing.png",
-		art: "maple-pricing-trade-route.webp",
+		art: "maple-pricing-trade-route",
 		label: "PRICING GUIDE",
 		title: "Grafana Cloud<br>pricing.<br><em>Work through<br>the bill.</em>",
 		footer: "Usage and cost examples",
@@ -91,7 +91,7 @@ const cards = [
 	},
 	{
 		file: "og-honeycomb-pricing.png",
-		art: "maple-pricing-trade-route.webp",
+		art: "maple-pricing-trade-route",
 		label: "PRICING GUIDE",
 		title: "Honeycomb<br>pricing.<br><em>Work through<br>the bill.</em>",
 		footer: "Usage and cost examples",
@@ -99,7 +99,7 @@ const cards = [
 	},
 	{
 		file: "og-posthog-pricing.png",
-		art: "maple-pricing-trade-route.webp",
+		art: "maple-pricing-trade-route",
 		label: "PRICING GUIDE",
 		title: "PostHog<br>pricing.<br><em>Work through<br>the bill.</em>",
 		footer: "Usage and cost examples",
@@ -107,7 +107,7 @@ const cards = [
 	},
 	{
 		file: "og-sentry-pricing.png",
-		art: "maple-pricing-trade-route.webp",
+		art: "maple-pricing-trade-route",
 		label: "PRICING GUIDE",
 		title: "Sentry<br>pricing.<br><em>Work through<br>the bill.</em>",
 		footer: "Usage and cost examples",
@@ -116,7 +116,7 @@ const cards = [
 
 	{
 		file: "og-image.png",
-		art: "maple-rome-balanced.webp",
+		art: "maple-rome-balanced",
 		label: "TRACES, LOGS AND METRICS",
 		title: "Find the span<br>that broke<br><em>checkout.</em>",
 		footer: "OpenTelemetry for engineers and their agents",
@@ -124,7 +124,7 @@ const cards = [
 	},
 	{
 		file: "og-docs.png",
-		art: "features/log-management.webp",
+		art: "log-management",
 		label: "DOCUMENTATION",
 		title: "Instrument<br>your stack.<br><em>Understand<br>every signal.</em>",
 		footer: "Guides · SDKs · Self-hosting",
@@ -136,7 +136,7 @@ const browser = await chromium.launch()
 try {
 	const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 })
 	for (const card of cards) {
-		const art = await dataUrl(`public/art/${card.art}`, "image/webp")
+		const art = await dataUrl(`art/cards/${card.art}.png`, "image/png")
 		await page.setContent(`<!doctype html><html><head><style>
 			@font-face { font-family: Geist; src: url('${font}'); font-weight: 100 900; }
 			@font-face { font-family: Mono; src: url('${mono}'); font-weight: 100 900; }
