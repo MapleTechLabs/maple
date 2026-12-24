@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { FIXTURE_NOW, makeDays } from "./fixtures"
 import { dayTitle, formatDay, formatPercent } from "./format"
 import { fillClass, monthBefore, monthCells, monthLabel, shiftDay, windowBounds } from "./history"
-import { DAY_STATE_LETTER, PAGE_SCRIPT_LOGIC } from "./script"
-import { Array as Arr, Record as Rec } from "effect"
+import { DAY_STATE_LETTER, PAGE_SCRIPT, PAGE_SCRIPT_LOGIC } from "./script"
+import { Array as Arr, Number as Num, Record as Rec, String as Str } from "effect"
 
 interface ScriptLogic {
 	readonly shift: (day: string, offset: number) => string
@@ -67,6 +67,37 @@ describe("the script's reload", () => {
 		expect(isDue(0, 0, -30)).toBe(false)
 		expect(isDue(5, 0, -30)).toBe(false)
 		expect(isDue(5.5, 0, -30)).toBe(true)
+	})
+})
+
+describe("the script's reload while someone reads", () => {
+	// The shipped tick, on a page whose data is long stale.
+	const reloads = (panel: { readonly hidden: boolean } | null) => {
+		const lines = Arr.filter(Str.split("\n")(PAGE_SCRIPT), (line) =>
+			/^function (tick|dayOpen)\(/.test(line),
+		)
+		let count = 0
+		// oxlint-disable-next-line typescript/no-implied-eval -- evaluates the shipped inline script source on purpose.
+		new Function(
+			"document",
+			"location",
+			"navigator",
+			`var u=0,o=0,s=1,W=0,C=0;function stale(){return true}function isOpen(){return false}function age(){return""}function times(){}${Arr.join(lines, "\n")};tick()`,
+		)(
+			{
+				hidden: false,
+				getElementById: (id: string) =>
+					id === "cal-panel" ? panel : { hidden: true, textContent: "" },
+			},
+			{ reload: () => (count = Num.increment(count)) },
+			{ onLine: true },
+		)
+		return count
+	}
+	it("waits while a calendar day is open", () => {
+		expect(reloads(null)).toBe(1)
+		expect(reloads({ hidden: true })).toBe(1)
+		expect(reloads({ hidden: false })).toBe(0)
 	})
 })
 

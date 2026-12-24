@@ -45,11 +45,12 @@ function age(ms){var m=Math.floor(Math.max(0,ms)/6e4);if(m<1)return"just now";if
 var Z=[];try{Z=[new Intl.DateTimeFormat("en-US",{timeZoneName:"short"}),new Intl.DateTimeFormat("en-GB",{timeZoneName:"short"})]}catch(x){}
 function tzn(t){var n="";Z.some(function(f){f.formatToParts(t).forEach(function(p){if(p.type==="timeZoneName")n=p.value});return!/^GMT[+-]/.test(n)});return n}
 function times(now){document.querySelectorAll("time[datetime]").forEach(function(e){var t=new Date(e.getAttribute("datetime")),g=now-t;if(isNaN(g))return;var a=stamp(t.getFullYear(),t.getMonth(),t.getDate(),t.getHours(),t.getMinutes(),tzn(t),new Date(now).getFullYear());if(e.closest(".updates")&&g>=0&&g<864e5){e.textContent=age(g);e.title=a}else{e.textContent=a;e.removeAttribute("title")}})}
-function tick(){var n=Date.now(),g=n-u,e=document.getElementById("updated"),d=document.getElementById("delayed");if(e)e.textContent="Updated "+age(g);if(d&&stale(n,o,u,s)&&!document.hidden&&navigator.onLine!==false&&!isOpen()&&!W&&!C){location.reload();return}if(d&&g>s)d.hidden=false;times(n)}
+function tick(){var n=Date.now(),g=n-u,e=document.getElementById("updated"),d=document.getElementById("delayed");if(e)e.textContent="Updated "+age(g);if(d&&stale(n,o,u,s)&&!document.hidden&&navigator.onLine!==false&&!isOpen()&&!dayOpen()&&!W&&!C){location.reload();return}if(d&&g>s)d.hidden=false;times(n)}
 tick();setInterval(tick,3e4);document.addEventListener("visibilitychange",tick);
 b.classList.add("js");
 var dlg=document.getElementById("subscribe"),box=dlg?dlg.querySelector(".modal-box"):null,opener=null;
 document.querySelectorAll("[data-copy]").forEach(function(c){c.hidden=false});
+function dayOpen(){var p=document.getElementById("cal-panel");return!!p&&!p.hidden}
 function isOpen(){return!!dlg&&dlg.classList.contains("open")}
 function openSub(){if(!dlg)return;opener=document.activeElement;dlg.classList.add("open");box.focus({preventScroll:true})}
 function closeSub(){dlg.classList.remove("open");if(location.hash==="#subscribe")history.replaceState(null,"",location.pathname+location.search);if(opener&&opener.focus)opener.focus()}
