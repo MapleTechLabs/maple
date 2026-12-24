@@ -20,6 +20,7 @@ import { Menu } from "@maple/views/kit/Menu"
 import { MenuView } from "@maple/views/kit/MenuView"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
+import { HStack } from "@maple/views/kit/Stack"
 import {
 	NumericTableCell,
 	Table,
@@ -34,14 +35,17 @@ import {
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import type { PageState } from "./def"
 import {
 	cannotMoveTotal,
 	expectedIssues,
 	importedShare,
+	isOpen,
 	isShared,
 	itemTotals,
+	notMoved,
+	plannedServices,
 	setupKinds,
 	staysByTool,
 } from "./derive"
@@ -64,7 +68,7 @@ import {
 import { MigrationMessage } from "./messages"
 import { ToolMark } from "./ToolMark"
 import { FIRST_CELL, LAST_CELL, NameCell, WIDE_CELL } from "./name-cell"
-import { type H, KindIcon, openItems, type Part } from "./view-parts"
+import { ChangeButton, type H, KindIcon, openItems, type Part } from "./view-parts"
 
 const TOOL_STATE = {
 	found: { label: "Up next", variant: "muted" },
@@ -131,13 +135,16 @@ const ToolRow = (h: H, migration: V2Migration, tool: V2MigrationTool) => {
 			),
 		),
 	]
+	// While Maple asks the person for the access, the note stands there.
+	const note =
+		tool.state === "needs_access" && migration.next_step.code === "needs_access" ? null : tool.note
 	return TableRow(h)
 		.key(tool.id)
 		.children(
 			NameCell(h, {
 				mark: ToolMark(h, tool.id),
 				name: tool.name,
-				detail: tool.note ?? (tool.adapter === "written" ? "Script by your agent" : null),
+				detail: note ?? (tool.adapter === "written" ? "Script by your agent" : null),
 				phoneDetail: holds.length === 0 ? null : Arr.join(holds, ", "),
 			}),
 			...Arr.map(TOOL_SIGNALS, (name) => ToolFigure(h, tool, signalOf(name))),
@@ -177,11 +184,10 @@ export const ToolsPanel = (h: H, migration: V2Migration) =>
 
 const SHOWN_SERVICES = 5
 
-const serviceStatus = (service: V2MigrationService) => {
+const serviceStatus = (migration: V2Migration, service: V2MigrationService) => {
 	if (service.skipped) return { label: "Left out", variant: "muted" } as const
-	return service.live_since === null
-		? ({ label: "Waiting", variant: "muted" } as const)
-		: ({ label: "Live", variant: "ok" } as const)
+	if (service.live_since !== null) return { label: "Live", variant: "ok" } as const
+	return { label: isOpen(migration) ? "Waiting" : "Not live", variant: "muted" } as const
 }
 
 /** The services with where each is set up, and once the pull request is merged whether it is live. */
@@ -198,6 +204,8 @@ export const ServicesPanel = (h: H, state: PageState, migration: V2Migration, sh
 	const hasRuntime = Arr.some(all, (service) => service.runtime !== null)
 	const hasSetupPath = Arr.some(all, (service) => service.setup_path !== null)
 	const shown = areServicesOpen ? services : Arr.take(services, SHOWN_SERVICES)
+	// One that no longer runs would be waited for. The last one can only go with the whole migration.
+	const canLeaveOut = showsLive && isOpen(migration) && plannedServices(migration).length > 1
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: showsLive ? "Services" : "Services in your code",
@@ -222,7 +230,7 @@ export const ServicesPanel = (h: H, state: PageState, migration: V2Migration, sh
 			),
 			TableBody(h).children(
 				Arr.map(shown, (service) => {
-					const status = serviceStatus(service)
+					const status = serviceStatus(migration, service)
 					return TableRow(h)
 						.key(service.name)
 						.children(
@@ -264,7 +272,24 @@ export const ServicesPanel = (h: H, state: PageState, migration: V2Migration, sh
 							...(showsLive
 								? [
 										TableCell(h, `text-right ${LAST_CELL}`).children(
-											Badge(h, { variant: status.variant }).children(status.label),
+											HStack(h, { gap: "2", justify: "end" }).children(
+												canLeaveOut &&
+													!service.skipped &&
+													service.live_since === null &&
+													ChangeButton(h, state, {
+														label: "Leave out",
+														kind: "skip_service",
+														message: MigrationMessage.AskedConfirm({
+															confirm: {
+																_tag: "SkipService",
+																service: service.name,
+															},
+														}),
+														variant: "ghost",
+														size: "sm",
+													}),
+												Badge(h, { variant: status.variant }).children(status.label),
+											),
 										),
 									]
 								: []),
@@ -372,9 +397,11 @@ const whatMoves = (migration: V2Migration, row: V2MigrationHistory): string => {
 	if (row.selected_days === 0) return "Starts with live data"
 	const amount = amountLabel(row.signal, periodAmount(migration, row, row.selected_days))
 	const taken = takenDays(row, row.selected_days)
+	// Web analytics counts sessions, which no other tool exports.
+	const place = row.signal === "events" ? ", in Product analytics" : ""
 	if (row.available_days !== null && taken >= row.available_days)
-		return amount === null ? "Everything it still has" : `All ${amount} it still has`
-	const period = `the last ${countLabel(taken, "day")}`
+		return `${amount === null ? "Everything it still has" : `All ${amount} it still has`}${place}`
+	const period = `the last ${countLabel(taken, "day")}${place}`
 	return amount === null ? `What it has of ${period}` : `${amount}, ${period}`
 }
 
@@ -448,13 +475,14 @@ const createdDetail = (kind: MigrationItemKind, count: string): string => {
 
 const itemRow = (h: H, migration: V2Migration, kind: MigrationItemKind): PlanRow => {
 	const totals = itemTotals(migration, kind)
+	const movable = Num.sum(totals.created, notMoved(totals))
 	const found = totals.found.toLocaleString("en-US")
 	const created = totals.created.toLocaleString("en-US")
 	const moves =
 		totals.created === 0
-			? totals.cannot_move === totals.found
+			? movable === 0
 				? "None of them can move"
-				: "Your agent creates them"
+				: `Your agent creates ${movable === totals.found ? "them" : movable.toLocaleString("en-US")}`
 			: createdDetail(kind, created)
 	return {
 		key: kind,

@@ -22,6 +22,8 @@ export type ComposerOptions<M> = Readonly<{
 	/** A stop control while a turn runs; `undefined` leaves the loader inert. */
 	onStop: M | undefined
 	isDisabled: boolean
+	/** Why this draft cannot be sent, under the input; the send button waits while it is there. */
+	problem?: string | undefined
 	onInput: (text: string) => M
 	onSubmit: M
 }>
@@ -66,7 +68,7 @@ const submitButton = <M>(h: Html.H<M>, options: ComposerOptions<M>) => {
 			variant: "default",
 			type: canStop ? "button" : "submit",
 			className: "group/submit",
-			isDisabled: options.isDisabled,
+			isDisabled: options.isDisabled || (!canStop && options.problem !== undefined),
 		},
 		[glyph],
 	)
@@ -83,7 +85,8 @@ export const Composer = <M>(h: Html.H<M>, options: ComposerOptions<M>) =>
 				Textarea(h, {
 					id: options.textareaId,
 					isUnstyled: true,
-					className: "field-sizing-content max-h-48 min-h-16 font-prose",
+					// On the textarea, not its frame: a pasted log scrolls inside the box.
+					controlClassName: "field-sizing-content max-h-48 min-h-16 font-prose",
 				})
 					.attrs({ name: "message", placeholder: options.placeholder })
 					.value(options.draft)
@@ -98,7 +101,12 @@ export const Composer = <M>(h: Html.H<M>, options: ComposerOptions<M>) =>
 							),
 						{ preventDefault: true },
 					),
-				InputGroupAddon(h, { align: "block-end", className: "justify-end gap-1" }).children(
+				InputGroupAddon(h, { align: "block-end", className: "justify-end gap-2" }).children(
+					options.problem !== undefined &&
+						h.span
+							.attrs({ role: "status" })
+							.class(cn("min-w-0 flex-1 text-xs", TONE_TEXT.crit))
+							.children(options.problem),
 					submitButton(h, options),
 				),
 			),

@@ -628,6 +628,34 @@ export const MIGRATION_AT = {
 
 const PLAN = MIGRATION_AT.merge_pull_request
 
+/** Two tools wait for a key at the same time, one without a page for it. */
+export const TWO_KEYS: V2Migration = {
+	...MIGRATION_AT.needs_access,
+	tools: [
+		SENTRY,
+		{
+			...DATADOG,
+			state: "needs_access",
+			signals: [],
+			note: "Missing: DD_APP_KEY. How: Organization Settings, Service Accounts, a service account, New Token, with the scopes logs_read_data, metrics_read and dashboards_read",
+		},
+		{ ...HONEYBADGER, state: "needs_access", signals: [], note: null, access_url: null },
+	],
+}
+
+/** The second try of a migration: two of the three signals came with the first one, in part or as a whole. */
+export const SECOND_TRY: V2Migration = {
+	...MIGRATION_AT.services_going_live,
+	history: Arr.map(IMPORTED, (row) => {
+		if (row.signal === "events") return row
+		const cut =
+			row.signal === "logs"
+				? Num.round(Num.multiply(row.uploaded_records, 0.6), 0)
+				: row.uploaded_records
+		return { ...row, cut_records: cut, imported_records: Num.subtract(row.uploaded_records, cut) }
+	}),
+}
+
 /** Two repositories: one pull request each, one on a host whose addresses we can't read. */
 export const TWO_PULL_REQUESTS: V2Migration = {
 	...PLAN,

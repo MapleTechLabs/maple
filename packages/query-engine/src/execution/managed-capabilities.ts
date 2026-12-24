@@ -29,6 +29,12 @@ import { String as Str, Array as Arr, Option } from "effect"
 const CAPABILITY_TABLES = ["logs", "traces"] as const
 
 /**
+ * Columns in the snapshot that the managed warehouses may not have yet. Their schema is deployed by
+ * hand, apart from a merge. Remove an entry once that deploy is live in every region.
+ */
+const AWAITING_MANAGED_DEPLOY: ReadonlyArray<string> = ["logs.DeploymentEnv"]
+
+/**
  * `INDEX <name> <expr> TYPE <type> [GRANULARITY <n>]`. Both `<expr>` and
  * `<type>` contain parentheses and commas (`mapKeys(SpanAttributes)`,
  * `tokenbf_v1(32768, 3, 0)`), so the keywords — not punctuation — delimit them.
@@ -65,7 +71,9 @@ const parseTableDdl = (table: string, ddl: string): TableMetadata => {
 			continue
 		}
 		const name = Str.split(/\s+/)(entry)[0]
-		if (name !== undefined) columns.push({ table, name })
+		if (name !== undefined && !Arr.contains(AWAITING_MANAGED_DEPLOY, `${table}.${name}`)) {
+			columns.push({ table, name })
+		}
 	}
 
 	return { columns, indexes }

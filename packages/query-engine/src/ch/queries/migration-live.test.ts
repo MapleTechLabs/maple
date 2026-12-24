@@ -8,6 +8,7 @@ import {
 	migrationImportedCountQuery,
 	migrationKnownDaysQuery,
 	migrationMetricDaysQuery,
+	migrationOwnDaysQuery,
 } from "./migration-live"
 
 const params = {
@@ -53,17 +54,20 @@ it("counts the rows of one migration per tool and day, up to the end", () => {
 	}
 })
 
-it("reads the days Maple has from the hourly rollups, and raw points for metrics", () => {
-	const sqlOf = (signal: "logs" | "traces" | "metrics") =>
+it("reads the days Maple has from the hourly rollups, and from raw rows without imported ones", () => {
+	const rollupOf = (signal: "logs" | "traces") =>
 		compileUnionUnsafe(migrationKnownDaysQuery(signal, ["api"]), params).sql
-	expect(sqlOf("logs")).toContain("FROM logs_aggregates_hourly")
-	expect(sqlOf("traces")).toContain("FROM traces_aggregates_hourly")
-	const branches = Str.split("UNION ALL")(sqlOf("metrics"))
-	expect(branches).toHaveLength(4)
-	for (const branch of [...branches, sqlOf("logs"), sqlOf("traces")]) {
+	const ownOf = (signal: "logs" | "traces" | "metrics") =>
+		Str.split("UNION ALL")(compileUnionUnsafe(migrationOwnDaysQuery(signal, ["api"]), params).sql)
+	expect(rollupOf("logs")).toContain("FROM logs_aggregates_hourly")
+	expect(rollupOf("traces")).toContain("FROM traces_aggregates_hourly")
+	expect(ownOf("metrics")).toHaveLength(4)
+	const own = [...ownOf("logs"), ...ownOf("traces"), ...ownOf("metrics")]
+	for (const branch of [...own, rollupOf("logs"), rollupOf("traces")]) {
 		expect.soft(branch).toContain("OrgId = 'org_1'")
 		expect.soft(branch).toContain("ServiceName IN ('api')")
 		expect.soft(branch).toContain("2026-12-10 10:23:00")
 	}
+	for (const branch of own) expect.soft(branch).toContain("ScopeName != 'maple.migration'")
 	expect(compileUnsafe(migrationMetricDaysQuery(["api"]), params).sql).toContain("FROM service_usage")
 })

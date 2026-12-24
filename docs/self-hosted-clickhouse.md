@@ -80,19 +80,19 @@ Re-applying is safe. Already-applied migrations are skipped, and every statement
 
 ### Via the standalone CLI
 
-For airgapped clusters, CI checks, or when your ClickHouse credentials shouldn't pass through Maple's API:
+For airgapped clusters, CI checks, or when your ClickHouse credentials shouldn't pass through Maple's API. Run it from a clone of this repository, after `bun install`:
 
 ```bash
-bunx @maple/clickhouse-cli@latest apply \
+bun packages/clickhouse-cli/src/cli.ts apply \
   --url=https://your-ch.example.com \
   --user=maple --password=$CH_PASSWORD \
   --database=default
 
 # What's applied + what's pending
-bunx @maple/clickhouse-cli@latest status
+bun packages/clickhouse-cli/src/cli.ts status
 
 # Print DDL that would run, no execution
-bunx @maple/clickhouse-cli@latest dry-run
+bun packages/clickhouse-cli/src/cli.ts dry-run
 ```
 
 Connection flags fall back to the `MAPLE_CH_URL`, `MAPLE_CH_USER`, `MAPLE_CH_PASSWORD` and `MAPLE_CH_DATABASE` env vars, which is handy in CI. See [`packages/clickhouse-cli/README.md`](../packages/clickhouse-cli/README.md).
@@ -285,10 +285,10 @@ A custom build of `otelcol-contrib` with the `mapleexporter` baked in. The expor
 
 #### Step 1: apply the schema
 
-Use the standalone CLI. It needs no Maple API, and your ClickHouse credentials never leave the machine running it:
+Use the standalone CLI from a clone of this repository, after `bun install`. It needs no Maple API, and your ClickHouse credentials never leave the machine running it:
 
 ```bash
-bunx @maple/clickhouse-cli@latest apply \
+bun packages/clickhouse-cli/src/cli.ts apply \
   --url=https://your-ch.example.com \
   --user=maple --password=$CH_PASSWORD \
   --database=default

@@ -53,7 +53,7 @@ afterEach(async () => {
 })
 
 const makeHarness = async (options: {
-	readonly enabled?: boolean
+	readonly flags?: Layer.Layer<OrganizationFeatureFlagsService>
 	readonly roles?: ReadonlyArray<string>
 }) => {
 	const objects = new Map<string, Uint8Array>()
@@ -62,10 +62,7 @@ const makeHarness = async (options: {
 		ApiKeysService.layer,
 		AuthService.layer,
 		MigrationFilesService.layer,
-		OrganizationFeatureFlagsService.fixed({
-			...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-			migrations: options.enabled ?? true,
-		}),
+		options.flags ?? OrganizationFeatureFlagsService.allEnabled,
 	).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
@@ -227,9 +224,22 @@ it("says when to come back while enough waits for the import", async () => {
 it("is closed to other roles and to organizations without migrations", async () => {
 	const member = await makeHarness({ roles: ["org:member"] })
 	expect((await member.post(FILE, gzipped([log]))).status).toBe(403)
-	const off = await makeHarness({ enabled: false })
+	const off = await makeHarness({
+		flags: OrganizationFeatureFlagsService.fixed({
+			...ENABLED_ORGANIZATION_FEATURE_FLAGS,
+			migrations: false,
+		}),
+	})
 	expect(await off.post(FILE, gzipped([log]))).toMatchObject({
 		status: 403,
 		body: { error: { code: "migrations_disabled" } },
+	})
+})
+
+it("asks for another try while the rollout can't be read, which the upload does by itself", async () => {
+	const away = await makeHarness({ flags: OrganizationFeatureFlagsService.unreadable })
+	expect(await away.post(FILE, gzipped([log]))).toMatchObject({
+		status: 503,
+		body: { error: { code: "migration_unavailable" } },
 	})
 })

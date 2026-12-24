@@ -282,8 +282,8 @@ const INSTRUCTIONS = {
 				: []),
 			"Get the endpoint and the key with `get_ingest_setup`.",
 			"On a new branch, make every service send to Maple next to its current tools. Keep the current tools as they are. The guide has the setup per runtime.",
-			"Run the project's own checks, then open a pull request.",
-			"Report it with `report_migration_pull_request`: `purpose` send, `state` open.",
+			"Run the project's own checks, then open a pull request. When every service sends all of it to Maple already, take the one that set this up.",
+			"Report it with `report_migration_pull_request`: `purpose` send, `state` open, or merged when it is.",
 		],
 	}),
 	pull_request_closed: () => ({
@@ -336,7 +336,7 @@ const INSTRUCTIONS = {
 	add_card: () => ({
 		stands: "The history is larger than the plan takes.",
 		doNow: [
-			"Keep a running `upload --wait` running.",
+			"If an `upload --wait` still runs, leave it running.",
 			endTurn(
 				`The history is larger than your plan takes: please add a card in Maple under Settings, Billing, or choose less history on the migration page. Imported history counts as usage at Maple's normal rates, same as live data. The import then goes on by itself. Come back when it is done and ${GO_ON}.`,
 			),
@@ -358,7 +358,7 @@ const INSTRUCTIONS = {
 	importing: (migration) => ({
 		stands: "Maple imports the history you sent.",
 		doNow: [
-			"Keep a running `upload --wait` running. It sends the last days once they are over.",
+			"If an `upload --wait` still runs, leave it running. It sends the last days once they are over.",
 			...itemsToMove(migration),
 			whileImporting,
 		],
@@ -395,7 +395,7 @@ const INSTRUCTIONS = {
 	waiting_to_check: (migration) => ({
 		stands: `Both tools need a day of the same data before you compare them. The check can start at ${migration.next_step.until ?? "a later time"}.`,
 		doNow: [
-			"Keep a running `upload --wait` running.",
+			"If an `upload --wait` still runs, leave it running.",
 			...itemsToMove(migration),
 			endTurn(
 				`Maple and your old tools now collect the same data for a day. Come back after ${migration.next_step.until ?? "that day"} and say 'Start the check'.`,

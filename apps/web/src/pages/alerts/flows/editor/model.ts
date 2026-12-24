@@ -77,6 +77,10 @@ export const FlowEditorModel = Schema.Struct({
 	fieldText: Schema.Record(Schema.String, Schema.String),
 	/** Destination types whose brand image failed to load: their monogram shows instead. */
 	brokenLogos: Schema.Array(Schema.String),
+	/** "Delete flow?" and its write; `isDeleting` stays on until the page is gone. */
+	isDeleteOpen: Schema.Boolean,
+	isDeleting: Schema.Boolean,
+	deleteFailure: Schema.NullOr(LoadFailure),
 	/** "Unsaved changes": a navigation held while the draft has edits, and where it was going. */
 	isLeaveOpen: Schema.Boolean,
 	pendingLeaveUrl: Schema.NullOr(Schema.String),

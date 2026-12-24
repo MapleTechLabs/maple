@@ -355,6 +355,10 @@ const periodCount = (data: UsersRetentionData): number =>
 		Arr.reduce(data.cohorts, 0, (max, cohort) => Num.ReducerMax.combine(max, cohort.retained.length)),
 	)
 
+/** One entry per period; `Arr.makeBy` alone returns one for a count of zero. */
+const perPeriod = <A>(periods: number, entry: (index: number) => A): ReadonlyArray<A> =>
+	periods === 0 ? [] : Arr.makeBy(periods, entry)
+
 const cohortCells = (
 	cohort: UsersRetentionCohort,
 	interval: RetentionInterval,
@@ -362,7 +366,7 @@ const cohortCells = (
 	throughMs: number,
 ): ReadonlyArray<RetentionCell | null> => {
 	const startMs = dayStartMs(cohort.cohort)
-	return Arr.makeBy(periods, (index) => {
+	return perPeriod(periods, (index) => {
 		const count = cohort.retained[index]
 		if (count === undefined || cohort.size <= 0) return null
 		// Period `index + 1` runs until the interval after it begins.
@@ -376,7 +380,7 @@ const summaryCells = (
 	rows: ReadonlyArray<Readonly<{ size: number; cells: ReadonlyArray<RetentionCell | null> }>>,
 	periods: number,
 ): ReadonlyArray<RetentionCell | null> =>
-	Arr.makeBy(periods, (index) => {
+	perPeriod(periods, (index) => {
 		const finished = Arr.flatMap(rows, (row) => {
 			const cell = row.cells[index]
 			return cell === null || cell === undefined || cell.isPartial === true
@@ -402,7 +406,7 @@ export const retentionGrid = (data: UsersRetentionData, throughMs: number): Rete
 			cells: cohortCells(cohort, data.interval, periods, throughMs),
 		}),
 	)
-	const headings = Arr.makeBy(periods, (index) => `${PERIOD_NOUN[data.interval]} ${Num.increment(index)}`)
+	const headings = perPeriod(periods, (index) => `${PERIOD_NOUN[data.interval]} ${Num.increment(index)}`)
 	if (cohorts.length === 0) return { headings, rows: [] }
 	const summary: RetentionRow = {
 		key: "all",

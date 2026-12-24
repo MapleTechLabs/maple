@@ -14,7 +14,9 @@ import {
 	LONG_NAMES,
 	MIGRATION_AT,
 	MIGRATION_NOW,
+	SECOND_TRY,
 	SHARED_SIGNALS,
+	TWO_KEYS,
 	TWO_PULL_REQUESTS,
 } from "../../pages/migration/fixture-migration"
 import { type MigrationAnswers, migrationFixturePage } from "../../pages/migration/fixtures"
@@ -46,6 +48,8 @@ const ITEMS = [
 	"stop-dialog",
 	"skip-dialog",
 	"two-pull-requests",
+	"two-keys",
+	"second-try",
 	"shared-signals",
 	"card-in-import",
 	"left-over",
@@ -96,6 +100,10 @@ const answersOf = (item: Item): MigrationAnswers => {
 			return { migration: Effect.succeed(MIGRATION_AT.needs_access) }
 		case "two-pull-requests":
 			return { migration: Effect.succeed(TWO_PULL_REQUESTS) }
+		case "two-keys":
+			return { migration: Effect.succeed(TWO_KEYS) }
+		case "second-try":
+			return { migration: Effect.succeed(SECOND_TRY) }
 		case "shared-signals":
 			return { migration: Effect.succeed(SHARED_SIGNALS) }
 		case "card-in-import":

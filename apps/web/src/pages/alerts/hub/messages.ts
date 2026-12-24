@@ -137,6 +137,6 @@ export const HubMessage = UiSchema.TaggedEnum({
 	/** `?sheet=` left the URL: a closed panel may open again. */
 	ClearedSheet: {},
 	/** A `?sheet=` nothing here opens, or a panel the viewer may not use: replaced away. */
-	DroppedSheet: { sheet: Schema.String },
+	DroppedSheet: {},
 })
 export type HubMessage = typeof HubMessage.Type

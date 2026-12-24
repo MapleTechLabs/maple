@@ -1116,17 +1116,35 @@ export const InfraHostsSearch = Schema.Struct({
 	osTypes: OptionalStringArrayParam,
 	arches: OptionalStringArrayParam,
 	clouds: OptionalStringArrayParam,
+	sortBy: Schema.optional(Schema.Literals(["hostName", "load15", "lastSeen"])),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 
 export const InfraKubernetesSearch = Schema.Struct(TimeRangeSearchFields)
 
 export const InfraPlanetscaleSearch = Schema.Struct({
+	sortBy: Schema.optional(
+		Schema.Literals([
+			"name",
+			"branchCount",
+			"connectionsAvg",
+			"cpuMaxPercent",
+			"memMaxPercent",
+			"storageUsedPercent",
+			"replicaLagMaxSeconds",
+		]),
+	),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 
 export const InfraRailwaySearch = Schema.Struct({
 	q: StringParam,
+	sortBy: Schema.optional(
+		Schema.Literals(["displayName", "memoryMax", "cpuMax", "peakOfLimit", "replicas", "lastSeen"]),
+	),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 
@@ -1192,6 +1210,10 @@ export const InfraKubernetesServiceSearch = Schema.Struct(TimeRangeSearchFields)
 export const InfraKubernetesNodesSearch = Schema.Struct({
 	q: StringParam,
 	status: Schema.optional(Schema.Literals(["active", "idle", "ended"])),
+	sortBy: Schema.optional(
+		Schema.Literals(["nodeName", "cpuUtilization", "memoryUtilization", "uptime", "lastSeen"]),
+	),
+	sortDir: SortDirParam,
 	nodeNames: OptionalStringArrayParam,
 	clusters: OptionalStringArrayParam,
 	environments: OptionalStringArrayParam,
@@ -1235,6 +1257,17 @@ export const InfraKubernetesWorkloadsSearch = Schema.Struct({
 	kind: Schema.optional(WorkloadKindLiteral),
 	q: StringParam,
 	scope: Schema.optional(Schema.Literals(["saturated", "elevated", "stale"])),
+	sortBy: Schema.optional(
+		Schema.Literals([
+			"workloadName",
+			"podCount",
+			"restarts",
+			"peakCpuLimitPct",
+			"peakMemoryLimitPct",
+			"lastSeen",
+		]),
+	),
+	sortDir: SortDirParam,
 	workloadNames: OptionalStringArrayParam,
 	namespaces: OptionalStringArrayParam,
 	clusters: OptionalStringArrayParam,

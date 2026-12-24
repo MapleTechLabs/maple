@@ -26,7 +26,7 @@ export default Bench.defineSuite({
 			results: "unordered",
 			id: "overview/facets",
 			inputs: window,
-			compile: (i) => CH.compileUnion(CH.servicesFacetsQuery(), i),
+			compile: (i) => CH.compile(CH.servicesFacetsQuery(), i),
 		}),
 		Bench.query({
 			results: "unordered",

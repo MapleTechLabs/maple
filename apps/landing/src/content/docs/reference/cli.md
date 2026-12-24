@@ -34,6 +34,7 @@ If you are new to the CLI, start with the [Maple Local](/docs/local-mode) walkth
 | [`maple promql`](#maple-promql-query) · [`promql metrics`](#maple-promql-metrics-filter)                                                                                                         | Run PromQL over metrics, list the names it can select                                 |
 | [`maple users`](#maple-users) · [`user`](#maple-user-user-id) · [`events`](#maple-events)                                                                                                        | Your apps' end users and product events (remote mode)                                 |
 | [`maple mcp`](#maple-mcp) · [`mcp overview`](#maple-mcp-overview-service)                                                                                                                        | Monitor MCP servers, tools, clients and failures (remote mode)                        |
+| [`maple incidents …`](#maple-incidents)                                                                                                                                                          | List, acknowledge and resolve alert incidents (remote mode)                           |
 | [`maple deployments …`](#maple-deployments)                                                                                                                                                      | Record deploys from CI and inspect what each one changed (remote mode)                |
 | [`maple timeseries`](#maple-timeseries) · [`breakdown`](#maple-breakdown) · [`compare`](#maple-compare)                                                                                          | Bucketed metrics, top-N breakdowns, two windows side by side                          |
 | [`maple auth …`](#maple-auth-login) · [`whoami`](#maple-whoami) · [`use`](#maple-use-localremoteauto)                                                                                            | Sign in to a workspace, see the resolved backend, pin one                             |
@@ -120,11 +121,11 @@ Diagnose your local and OpenTelemetry setup: checks for `libchdb` (via `MAPLE_LI
 
 Send a synthetic 2-span OTLP/HTTP JSON test trace (`GET /test` with a child `SELECT healthcheck` span) to `<endpoint>/v1/traces` to verify ingest end-to-end. Exits non-zero on a non-2xx response. Text by default; pass `--format json` for JSON.
 
-| Flag               | Alias | Default      | Description                                                                                                                        |
-| ------------------ | ----- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `--endpoint <url>` |       | _(resolved)_ | OTLP/HTTP base URL. Defaults to the running local server, or `https://ingest.maple.dev` when `--key` or `MAPLE_INGEST_KEY` is set  |
-| `--key <key>`      |       |              | Maple ingest key sent as `x-maple-ingest-key` (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local) |
-| `--service <name>` | `-s`  | `maple-test` | Service name for the synthetic trace                                                                                               |
+| Flag               | Alias | Default      | Description                                                                                                                                                                                                     |
+| ------------------ | ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--endpoint <url>` |       | _(resolved)_ | OTLP/HTTP base URL. Defaults to the running local server, or Maple Cloud when `--key` or `MAPLE_INGEST_KEY` is set: the region in `MAPLE_REGION` (`us` or `eu`), else the one of the workspace you signed in to |
+| `--key <key>`      |       |              | Maple ingest key sent as `x-maple-ingest-key` (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local)                                                                              |
+| `--service <name>` | `-s`  | `maple-test` | Service name for the synthetic trace                                                                                                                                                                            |
 
 ```bash
 maple send-test                                           # send to the running local server
@@ -137,11 +138,11 @@ Run a command with Maple OpenTelemetry environment variables pre-configured (`MA
 
 - **`<command...>`**: command and arguments to run (place `--` before flags intended for the child command)
 
-| Flag               | Alias | Default      | Description                                                                                                                                   |
-| ------------------ | ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--service <name>` | `-s`  | _(inferred)_ | `OTEL_SERVICE_NAME` (defaults to inferring from `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, or the directory name)              |
-| `--endpoint <url>` |       | _(resolved)_ | `OTEL_EXPORTER_OTLP_ENDPOINT` (defaults to the running local server, or `https://ingest.maple.dev` when `--key` or `MAPLE_INGEST_KEY` is set) |
-| `--key <key>`      |       |              | Maple ingest key (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local)                                         |
+| Flag               | Alias | Default      | Description                                                                                                                                                                                                                 |
+| ------------------ | ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--service <name>` | `-s`  | _(inferred)_ | `OTEL_SERVICE_NAME` (defaults to inferring from `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, or the directory name)                                                                                            |
+| `--endpoint <url>` |       | _(resolved)_ | `OTEL_EXPORTER_OTLP_ENDPOINT` (defaults to the running local server, or Maple Cloud when `--key` or `MAPLE_INGEST_KEY` is set: the region in `MAPLE_REGION` (`us` or `eu`), else the one of the workspace you signed in to) |
+| `--key <key>`      |       |              | Maple ingest key (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local)                                                                                                                       |
 
 ```bash
 maple run -- bun run dev
@@ -571,6 +572,29 @@ Plus `--since` (default `24h`) / `--start` / `--end`.
 ```bash
 maple mcp overview maple-ai --format table
 maple mcp overview maple-ai --tool run_sql --errors --since 6h
+```
+
+## Alert incidents
+
+### `maple incidents`
+
+What is alerting now, most recently triggered first. Reads a workspace, so it needs `maple auth login` and runs in remote mode only.
+
+- `--status <open|resolved|all>` (default `open`)
+- `--paged-me`: only incidents an escalation step paged you for
+- `--rule <id>`: only incidents of this alert rule (`alrt_…`)
+- `--limit, -n` (default `20`, at most `100`) / `--cursor <token>`: page size, and the `nextCursor` of the previous page
+
+| Subcommand               | What it does                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `incidents ack <id>`     | Acknowledge an open incident (`inc_…`), which pauses its reminders and escalation   |
+| `incidents unack <id>`   | Clear the acknowledgement, so reminders resume                                      |
+| `incidents resolve <id>` | Resolve an open incident by hand and send the all-clear to the destinations it used |
+
+```bash
+maple incidents --format table
+maple incidents --paged-me
+maple incidents ack inc_tC4d9V79DCDzgbGKhAnff9
 ```
 
 ## Deployments

@@ -371,7 +371,7 @@ describe.skipIf(!clickhouseE2eEnabled)("Query benchmark catalog analyzer sweep",
 		const rollup = await Effect.runPromise(
 			CH.compile(CH.tracesTimeseriesQuery({ ...options, overviewTiers: "minute" }), inputs),
 		)
-		const facets = await Effect.runPromise(CH.compileUnion(CH.servicesFacetsQuery(), inputs))
+		const facets = await Effect.runPromise(CH.compile(CH.servicesFacetsQuery(), inputs))
 		assert.notInclude(raw.sql, "service_overview_minutely")
 		assert.include(rollup.sql, "service_overview_minutely")
 		const rows = Schema.decodeSync(
@@ -406,7 +406,7 @@ import * as CH from "@maple/query-engine/ch"
 import * as Bench from "@maple-dev/effect-orm/benchmark"
 export default Bench.defineSuite({ name: "populated-maple-e2e", dataset: ${JSON.stringify(database)}, cases: [
  Bench.query({ id: "traces/overview/5m", inputs: ${JSON.stringify({ ...inputs, ...options })}, compile: (values) => CH.compile(CH.tracesTimeseriesQuery({ ...values, overviewTiers: "minute" }), values), results: "unordered" }),
- Bench.query({ id: "services/facets", inputs: ${JSON.stringify(inputs)}, compile: (values) => CH.compileUnion(CH.servicesFacetsQuery(), values), results: "unordered" }),
+ Bench.query({ id: "services/facets", inputs: ${JSON.stringify(inputs)}, compile: (values) => CH.compile(CH.servicesFacetsQuery(), values), results: "unordered" }),
 ] })
 `,
 		)

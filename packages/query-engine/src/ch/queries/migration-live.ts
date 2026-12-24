@@ -126,46 +126,77 @@ export interface MigrationKnownDaysOutput {
 }
 
 /**
- * The UTC days each service has rows of, per environment. Logs and spans come from their hourly
- * rollups. Those of metrics have no environment, so metrics read the raw points: ask only for the
- * days `migrationMetricDaysQuery` names.
+ * The UTC days each service has logs or spans of, per environment, from their hourly rollups. Imported
+ * rows are in them too.
  */
 export function migrationKnownDaysQuery(
+	signal: "logs" | "traces",
+	services: ReadonlyArray<string>,
+): CHUnionQuery<MigrationKnownDaysOutput> {
+	// Both rollups have these columns.
+	const rollup = (
+		signal === "logs" ? Datasources.logsAggregatesHourly : Datasources.tracesAggregatesHourly
+	) as typeof Datasources.logsAggregatesHourly
+	return unionAll(
+		from(rollup)
+			.select(($) => ({
+				service: $.ServiceName,
+				environment: $.DeploymentEnv,
+				day: CH.formatDateTime($.Hour, DAY_FORMAT),
+				firstSeen: CH.toString_(CH.min_($.Hour)),
+			}))
+			.where(($) => [
+				$.OrgId.eq(orgIdParam),
+				$.Hour.gte(utcHourFloor("startTime")),
+				$.Hour.lte(utcHourFloor("endTime")),
+				$.ServiceName.in_(...services),
+			])
+			.groupBy("service", "environment", "day"),
+	).format("JSON")
+}
+
+/**
+ * The same from the raw rows, without imported ones, up to but not including `endTime`. Ask only for
+ * the days that need it: metrics, whose rollup has no environment, and days a migration imported.
+ */
+export function migrationOwnDaysQuery(
 	signal: "logs" | "traces" | "metrics",
 	services: ReadonlyArray<string>,
 ): CHUnionQuery<MigrationKnownDaysOutput> {
 	switch (signal) {
 		case "logs":
 			return unionAll(
-				from(Datasources.logsAggregatesHourly)
+				from(Datasources.logs)
 					.select(($) => ({
 						service: $.ServiceName,
-						environment: $.DeploymentEnv,
-						day: CH.formatDateTime($.Hour, DAY_FORMAT),
-						firstSeen: CH.toString_(CH.min_($.Hour)),
+						environment: deploymentEnvExpr($.ResourceAttributes),
+						day: CH.formatDateTime($.TimestampTime, DAY_FORMAT),
+						firstSeen: CH.toString_(CH.min_($.TimestampTime)),
 					}))
 					.where(($) => [
 						$.OrgId.eq(orgIdParam),
-						$.Hour.gte(utcHourFloor("startTime")),
-						$.Hour.lte(utcHourFloor("endTime")),
 						$.ServiceName.in_(...services),
+						$.TimestampTime.gte(utcSecondsParam("startTime")),
+						$.TimestampTime.lt(utcSecondsParam("endTime")),
+						$.ScopeName.neq(MIGRATION_SCOPE),
 					])
 					.groupBy("service", "environment", "day"),
 			).format("JSON")
 		case "traces":
 			return unionAll(
-				from(Datasources.tracesAggregatesHourly)
+				from(Datasources.traces)
 					.select(($) => ({
 						service: $.ServiceName,
-						environment: $.DeploymentEnv,
-						day: CH.formatDateTime($.Hour, DAY_FORMAT),
-						firstSeen: CH.toString_(CH.min_($.Hour)),
+						environment: deploymentEnvExpr($.ResourceAttributes),
+						day: CH.formatDateTime($.Timestamp, DAY_FORMAT),
+						firstSeen: CH.toString_(CH.min_($.Timestamp)),
 					}))
 					.where(($) => [
 						$.OrgId.eq(orgIdParam),
-						$.Hour.gte(utcHourFloor("startTime")),
-						$.Hour.lte(utcHourFloor("endTime")),
 						$.ServiceName.in_(...services),
+						$.Timestamp.gte(param.dateTime("startTime")),
+						$.Timestamp.lt(param.dateTime("endTime")),
+						$.ScopeName.neq(MIGRATION_SCOPE),
 					])
 					.groupBy("service", "environment", "day"),
 			).format("JSON")
@@ -182,7 +213,8 @@ export function migrationKnownDaysQuery(
 						$.OrgId.eq(orgIdParam),
 						$.ServiceName.in_(...services),
 						$.TimeUnix.gte(param.dateTime("startTime")),
-						$.TimeUnix.lte(param.dateTime("endTime")),
+						$.TimeUnix.lt(param.dateTime("endTime")),
+						$.ScopeName.neq(MIGRATION_SCOPE),
 					])
 					.groupBy("service", "environment", "day")
 			return unionAll(

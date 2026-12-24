@@ -13,7 +13,7 @@ export default Bench.defineSuite({
 				startTime: "2026-01-01 10:30:00",
 				endTime: "2026-01-03 14:15:00",
 			},
-			compile: (inputs) => CH.compileUnion(CH.servicesFacetsQuery(), inputs),
+			compile: (inputs) => CH.compile(CH.servicesFacetsQuery(), inputs),
 			results: "unordered",
 		}),
 	],

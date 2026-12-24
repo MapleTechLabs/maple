@@ -27,6 +27,7 @@ import {
 	isImportOver,
 	isShared,
 	itemTotals,
+	knownPart,
 	setupKinds,
 } from "./derive"
 import { amountLabel, kindCount, SIGNAL_LABEL, toolNameOf } from "./format"
@@ -38,6 +39,7 @@ import { Icon } from "@maple/views/kit/Icon"
 
 const BAR = {
 	imported: "bg-severity-debug",
+	known: "bg-severity-debug-a4",
 	toCome: "bg-surface-strong",
 	firstLive: "bg-foreground",
 	live: "bg-severity-info",
@@ -60,6 +62,8 @@ const isRowDone = (migration: V2Migration, row: V2MigrationHistory): boolean =>
 	isImportOver(migration) || (importedShare(row) >= 1 && row.uploaded_days >= row.days)
 
 const stateOf = (migration: V2Migration, row: V2MigrationHistory): State => {
+	if (Arr.some(migration.tools, (tool) => tool.id === row.tool && tool.state === "skipped"))
+		return { label: "Left out", variant: "muted" }
 	if (!isImported(row))
 		return migration.live_at === null
 			? { label: "Waiting", variant: "muted" }
@@ -76,6 +80,8 @@ const stateOf = (migration: V2Migration, row: V2MigrationHistory): State => {
 
 const importedAmount = (migration: V2Migration, row: V2MigrationHistory): string => {
 	if (!isImported(row) && row.imported_records === 0) return "Live only"
+	if (isRowDone(migration, row) && row.imported_records === 0 && row.cut_records > 0)
+		return "Already in Maple"
 	const total = amountLabel(row.signal, row)
 	const soFar = amountLabel(row.signal, importedFigures(row))
 	if (total === null || soFar === null) return `${formatNumber(row.imported_records)} records`
@@ -92,6 +98,7 @@ const Timeline = (h: H, migration: V2Migration, row: V2MigrationHistory, axis: n
 	const days = isImported(row) ? row.days : 0
 	const settled = Num.multiply(days, importedShare(row))
 	const imported = Num.multiply(days, importedPart(row))
+	const known = Num.multiply(days, knownPart(row))
 	const isLive = migration.live_at !== null
 	return SegmentedBar(h, {
 		className: "h-3.5 min-w-48 rounded-xs bg-transparent",
@@ -99,8 +106,13 @@ const Timeline = (h: H, migration: V2Migration, row: V2MigrationHistory, axis: n
 		segments: [
 			{ key: "before", value: Num.subtract(axis, days), className: "bg-transparent" },
 			{ key: "to-come", value: Num.subtract(days, settled), className: BAR.toCome },
-			// Left out or refused: neither in Maple nor on its way.
-			{ key: "left-out", value: Num.subtract(settled, imported), className: "bg-transparent" },
+			// Refused: neither in Maple nor on its way.
+			{
+				key: "refused",
+				value: Num.max(0, Num.subtract(settled, Num.sum(known, imported))),
+				className: "bg-transparent",
+			},
+			{ key: "known", value: known, className: BAR.known },
 			{ key: "imported", value: imported, className: BAR.imported },
 			{
 				key: "first-live",
@@ -133,7 +145,7 @@ const AxisHead = (h: H, axis: number) =>
 		cn("w-1/2", WIDE_CELL),
 	)
 
-const Legend = (h: H) =>
+const Legend = (h: H, migration: V2Migration) =>
 	HStack(h, {
 		gap: "4",
 		wrap: true,
@@ -142,6 +154,9 @@ const Legend = (h: H) =>
 		Arr.map(
 			[
 				[BAR.imported, "Imported"],
+				...(Arr.some(migration.history, (row) => row.cut_records > 0)
+					? [[BAR.known, "Already in Maple"] as const]
+					: []),
 				[BAR.toCome, "Still to come"],
 				[BAR.firstLive, "First live data"],
 				[BAR.live, "Live"],
@@ -164,9 +179,11 @@ const IssuesRow = (h: H, migration: V2Migration) => {
 	const isDone = isImportOver(migration) || issues.created >= Num.subtract(issues.found, issues.cannot_move)
 	const status = isDone
 		? ({ label: "Done", variant: "ok" } as const)
-		: issues.created === 0
-			? ({ label: "Up next", variant: "muted" } as const)
-			: ({ label: "Importing", variant: "done" } as const)
+		: migration.stopped_at !== null
+			? ({ label: "Stopped", variant: "muted" } as const)
+			: issues.created === 0
+				? ({ label: "Up next", variant: "muted" } as const)
+				: ({ label: "Importing", variant: "done" } as const)
 	const count = isDone
 		? kindCount(issues.created, "issue")
 		: `${formatNumber(issues.created)} of ${kindCount(issues.found, "issue")}`
@@ -188,7 +205,10 @@ const IssuesRow = (h: H, migration: V2Migration) => {
 							{ key: "imported", value: issues.created, className: BAR.imported },
 							{
 								key: "to-come",
-								value: Num.subtract(issues.found, issues.created),
+								value: Num.max(
+									0,
+									Num.subtract(issues.found, Num.sum(issues.created, issues.cannot_move)),
+								),
 								className: BAR.toCome,
 							},
 							{
@@ -268,7 +288,7 @@ export const DataPanel = (h: H, migration: V2Migration) => {
 				...Arr.map(migration.history, (row) => SignalRow(h, migration, row, axis)),
 			),
 		),
-		Legend(h),
+		Legend(h, migration),
 	)
 }
 

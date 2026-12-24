@@ -69,7 +69,14 @@ const startCards = (findings: LiveFindings | null): ReadonlyArray<StartCard> => 
 		action: "See its traces",
 		href: hrefOf(
 			AppRoute.Traces({
-				search: findings?.slowest == null ? {} : { services: [findings.slowest.serviceName] },
+				search:
+					findings?.slowest == null
+						? {}
+						: {
+								services: [findings.slowest.serviceName],
+								rootOnly: false,
+								timePreset: "24h",
+							},
 			}),
 		),
 	},

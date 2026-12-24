@@ -985,6 +985,9 @@ const exactCountsMatch = (left: CheckpointValidation, right: CheckpointValidatio
 	left.metricsExponentialHistogram === right.metricsExponentialHistogram &&
 	left.materializedViews === right.materializedViews
 
+/** Bounds only a hung probe: reopening and counting a large store takes minutes on a slow disk. */
+const REOPEN_PROBE_TIMEOUT = Duration.minutes(30)
+
 /** Re-exec Maple and prove a wholly fresh process can load the restored
  * representation. A successful query in the restoring connection is not
  * sufficient: chDB's persisted metadata is loaded again only on process start.
@@ -994,24 +997,32 @@ const validateRestoredDatabaseInFreshProcess = (
 	expected: CheckpointValidation,
 ): Effect.Effect<CheckpointValidation, CheckpointFailure> =>
 	Effect.gen(function* () {
+		// Messages are scrubbed from telemetry, so the span names what the probe ran into.
+		const refuse = (outcome: "timed-out" | "failed" | "mismatch", message: string) =>
+			Effect.andThen(
+				Effect.annotateCurrentSpan("maple.checkpoint.reopen_probe", outcome),
+				stateError(message),
+			)
 		const entry = process.argv[1]
 		const childArgs = entry && !Str.startsWith("/$bunfs")(entry) ? [entry] : []
 		const child = yield* syncCall(() =>
 			spawnSync(process.execPath, childArgs, {
 				env: { ...process.env, [CHECKPOINT_REOPEN_PROBE_ENV]: resolve(dataDir) },
 				encoding: "utf8",
-				timeout: 30_000,
+				timeout: Duration.toMillis(REOPEN_PROBE_TIMEOUT),
 				maxBuffer: Num.multiply(1024, 1024),
 				stdio: ["ignore", "pipe", "pipe"],
 			}),
 		)
 		const stderr = Str.trim(child.stderr)
 		if (child.error)
-			return yield* stateError(
+			return yield* refuse(
+				errnoCode(child.error) === "ETIMEDOUT" ? "timed-out" : "failed",
 				`fresh-process checkpoint reopen probe failed to run: ${child.error.message}`,
 			)
 		if (child.status !== 0)
-			return yield* stateError(
+			return yield* refuse(
+				"failed",
 				`fresh-process checkpoint reopen probe failed${child.signal ? ` (${child.signal})` : ""}` +
 					(stderr ? `: ${Str.slice(-4096)(stderr)}` : ""),
 			)
@@ -1027,7 +1038,8 @@ const validateRestoredDatabaseInFreshProcess = (
 			),
 		)
 		if (!validationCountsMatch(expected, parsed))
-			return yield* stateError(
+			return yield* refuse(
+				"mismatch",
 				"fresh-process checkpoint reopen validation does not match the restoring process",
 			)
 		return parsed

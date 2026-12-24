@@ -324,7 +324,7 @@ export const writeAlertsTurnedOn = Effect.fnUntraced(function* (
 	if (names.length === 0 && decided.length === 0) return
 	yield* writeActivity(db, migration, "person", now, [
 		names.length === 0
-			? { tone: "info", text: "Left the alerts off" }
+			? { tone: "info", text: "Turned on no more alerts" }
 			: {
 					tone: "ok",
 					text: `Turned on ${counted(names.length, "alert", "alerts")}`,

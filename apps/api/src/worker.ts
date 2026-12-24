@@ -315,11 +315,16 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 
 		const context = yield* Effect.context()
 		const isolate = isolateContext(context)
-		const { app, queryApp } = yield* makeAppGraphs(isolate, ports)
+		const { app, queryApp, bootApp } = yield* makeAppGraphs(isolate, ports)
 		yield* registerCrons(ports)
 		yield* registerQueueConsumers(ports, env, vcsSyncCaches)
 		return {
-			fetch: yield* makeFetch(app, ports, queryApp, vcsSyncBatchRoute(ports, env, vcsSyncCaches)),
+			fetch: yield* makeFetch(
+				app,
+				ports,
+				{ query: queryApp, boot: bootApp },
+				vcsSyncBatchRoute(ports, env, vcsSyncCaches),
+			),
 		}
 	}).pipe(
 		Effect.provide([

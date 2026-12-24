@@ -211,6 +211,12 @@ export const applyMigrationChange = Effect.fnUntraced(function* (
 			`The migration is ${migration.finishedAt === null ? "stopped" : "finished"}.`,
 		)
 	}
+	if (change.end === "finish" && migration.checkFinishedAt === null) {
+		return yield* conflict(
+			migration,
+			"The migration can finish once the check is done. Until then you can stop it.",
+		)
+	}
 	const unchanged = Effect.succeed<ReadonlyArray<MigrationActivityLine>>([])
 	const lines = yield* Effect.all([
 		change.history_selection === undefined

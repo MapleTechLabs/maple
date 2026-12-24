@@ -9,7 +9,7 @@ import {
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { rowToAlertRuleDocument } from "@maple/web-data/collections/alerts"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { flowHref, flowsHref } from "../../model/flows/data"
+import { FLOW_NOT_FOUND_CODE, flowHref, flowsHref } from "../../model/flows/data"
 import {
 	bestPickerKind,
 	fieldId,
@@ -23,6 +23,7 @@ import {
 	addNodeAt,
 	connect,
 	EMPTY_GRAPH,
+	isGraphComplete,
 	moveNode,
 	nodeOf,
 	REFUSAL_TEXT,
@@ -31,7 +32,6 @@ import {
 	replaceNode,
 	shiftDownstream,
 	type StepAnchor,
-	unsetProblems,
 	wiredPorts,
 	withoutUnset,
 } from "../../model/flows/graph"
@@ -41,6 +41,7 @@ import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-
 import { type FlowEditorDef, isUnavailable, mayEditOf, rowsOf, sameDraft, stateOf } from "./def"
 import {
 	BacktestFlowGraph,
+	DeleteFlow,
 	CARD_SIZE,
 	FocusStepSearch,
 	RefreshFlowChains,
@@ -61,6 +62,7 @@ type FlowCommand =
 	| ReturnType<typeof ValidateFlowGraph.make>
 	| ReturnType<typeof BacktestFlowGraph.make>
 	| ReturnType<typeof SaveFlow.make>
+	| ReturnType<typeof DeleteFlow.make>
 	| ReturnType<typeof FocusStepSearch.make>
 	| ReturnType<typeof RefreshFlowReads.make>
 	| ReturnType<typeof RefreshFlowChains.make>
@@ -139,6 +141,9 @@ export const ENTRY_MODEL: FlowEditorModel = {
 	fieldErrors: {},
 	fieldText: {},
 	brokenLogos: [],
+	isDeleteOpen: false,
+	isDeleting: false,
+	deleteFailure: null,
 	isLeaveOpen: false,
 	pendingLeaveUrl: null,
 }
@@ -146,10 +151,9 @@ export const ENTRY_MODEL: FlowEditorModel = {
 /** A graph with nodes gets laid out and checked; an empty one waits for its first node. */
 export const graphCommands = (model: FlowEditorModel): ReadonlyArray<FlowCommand> => {
 	if (model.graph.nodes.length === 0) return []
-	const validate =
-		unsetProblems(model.graph).length === 0
-			? [ValidateFlowGraph.make({ seq: model.validationSeq, graph: model.graph })]
-			: []
+	const validate = isGraphComplete(model.graph)
+		? [ValidateFlowGraph.make({ seq: model.validationSeq, graph: model.graph })]
+		: []
 	return [RunFlowLayout.make({ graph: model.graph, fit: true }), ...validate]
 }
 
@@ -168,19 +172,34 @@ export const openingModel = (
 		: { ...ENTRY_MODEL, name: template.name, graph: template.graph }
 }
 
+/** Asks for the graph's backtest; one with a step still to fill in has no checks to replay. */
+const replayed = (model: FlowEditorModel): Step =>
+	isGraphComplete(model.graph)
+		? {
+				model: { ...model, backtestState: "loading" },
+				commands: [
+					BacktestFlowGraph.make({ seq: model.validationSeq, graph: withoutUnset(model.graph) }),
+				],
+			}
+		: only({ ...model, backtestState: "idle" })
+
 /** A graph edit: the API's last answer no longer describes it, so ask again after a pause. */
 const edited = (model: FlowEditorModel, graph: AlertFlowGraph): Step => {
+	const isComplete = isGraphComplete(graph)
 	const next: FlowEditorModel = {
 		...model,
 		graph,
 		validationSeq: Num.increment(model.validationSeq),
 		notice: null,
 	}
-	const isComplete = graph.nodes.length > 0 && unsetProblems(graph).length === 0
+	const replay = model.overlay === "backtest" ? replayed(next) : only(next)
 	return {
-		model: next,
+		model: replay.model,
 		commands: isComplete
-			? [ValidateFlowGraph.make({ seq: next.validationSeq, graph: withoutUnset(graph) })]
+			? [
+					ValidateFlowGraph.make({ seq: next.validationSeq, graph: withoutUnset(graph) }),
+					...replay.commands,
+				]
 			: [],
 	}
 }
@@ -290,6 +309,7 @@ const deleted = (model: FlowEditorModel, nodeId: string): Step => {
 			...next.model,
 			picker: null,
 			selectedId: model.selectedId === nodeId ? null : model.selectedId,
+			fieldErrors: withoutNodeErrors(model.fieldErrors, nodeId),
 		},
 	}
 }
@@ -456,8 +476,12 @@ const pickedKind = (model: FlowEditorModel, kind: AlertFlowNodeKind): Step => {
 const withoutNodeErrors = (errors: FlowEditorModel["fieldErrors"], nodeId: string) =>
 	Rec.filter(errors, (_message, key) => !Str.startsWith(`${nodeId}.`)(key))
 
-const editedNode = (model: FlowEditorModel, node: Parameters<typeof replaceNode>[1]): Step => {
-	const next = edited(model, replaceNode(model.graph, node))
+const editedNode = (
+	model: FlowEditorModel,
+	node: Parameters<typeof replaceNode>[1],
+	graph: AlertFlowGraph = model.graph,
+): Step => {
+	const next = edited(model, replaceNode(graph, node))
 	// Another control rewrote the step (a gate's type, an operator): its boxes read it again.
 	const prefix = fieldId(node.id, "")
 	return {
@@ -478,7 +502,7 @@ const renamedPath = (
 	from: string,
 	to: string,
 	node: Parameters<typeof replaceNode>[1],
-): Step => edited(model, replaceNode(renamePort(model.graph, node.id, from, to), node))
+): Step => editedNode(model, node, renamePort(model.graph, node.id, from, to))
 
 const canvasKey = (model: FlowEditorModel, key: string, mayEdit: boolean): Step => {
 	switch (key) {
@@ -517,11 +541,9 @@ const canvasKey = (model: FlowEditorModel, key: string, mayEdit: boolean): Step 
 	}
 }
 
-/** Typed text belongs to the step it was typed into: another selection reads the graph again. */
+/** Typed text and its error belong to the step they were typed into: another selection reads the graph again. */
 const settled = (before: FlowEditorModel, after: FlowEditorModel): FlowEditorModel =>
-	after.selectedId === before.selectedId || Rec.isEmptyRecord(after.fieldText)
-		? after
-		: { ...after, fieldText: {} }
+	after.selectedId === before.selectedId ? after : { ...after, fieldText: {}, fieldErrors: {} }
 
 const apply = ($: $Step, step: Step) => $.set(settled($.model, step.model)).run(...step.commands)
 
@@ -589,6 +611,12 @@ const saved = ($: $Step, flow: NonNullable<FlowEditorModel["saved"]>) => {
 		}),
 	)
 }
+
+const DELETED = Navigate.make({
+	url: flowsHref(),
+	isReplace: true,
+	toast: { type: "success", title: "Alert flow deleted", description: "" },
+})
 
 export const flowEditorInit: Impl["init"] = ($) => {
 	const model = openingModel($.props)
@@ -682,19 +710,18 @@ export const flowEditorUpdate: Handlers = {
 	TypedField: ($, { id, text, outcome }) =>
 		editing($, (model) => {
 			const typed = { ...model, fieldText: { ...model.fieldText, [id]: text } }
+			// An edit drops the step's typed text; this box keeps what was typed into it.
+			const keepingText = (next: Step): Step => ({
+				...next,
+				model: { ...next.model, fieldText: { ...next.model.fieldText, [id]: text } },
+			})
 			switch (outcome._tag) {
-				case "Edit": {
-					// The edit drops the step's typed text; this box keeps what was typed into it.
-					const next = editedNode(typed, outcome.node)
-					return {
-						...next,
-						model: { ...next.model, fieldText: { ...next.model.fieldText, [id]: text } },
-					}
-				}
+				case "Edit":
+					return keepingText(editedNode(typed, outcome.node))
 				case "Invalid":
 					return invalidField(typed, outcome.key, outcome.message)
 				case "Rename":
-					return renamedPath(typed, outcome.from, outcome.to, outcome.node)
+					return keepingText(renamedPath(typed, outcome.from, outcome.to, outcome.node))
 			}
 		}),
 	EnteredInvalidField: ($, { key, message }) => editing($, (model) => invalidField(model, key, message)),
@@ -710,11 +737,10 @@ export const flowEditorUpdate: Handlers = {
 	ToggledEnabled: ($) => editing($, (model) => only({ ...model, enabled: !model.enabled })),
 	ChangedOverlay: ($, { overlay }) => {
 		const model = $.model
-		return overlay === "backtest" && model.backtestSeq !== model.validationSeq
-			? $.evolve({ overlay, picker: null, backtestState: "loading" }).run(
-					BacktestFlowGraph.make({ seq: model.validationSeq, graph: withoutUnset(model.graph) }),
-				)
-			: $.evolve({ overlay, picker: overlay === "edit" ? model.picker : null })
+		if (overlay !== "backtest" || model.backtestSeq === model.validationSeq)
+			return $.evolve({ overlay, picker: overlay === "edit" ? model.picker : null })
+		const next = replayed({ ...model, overlay, picker: null })
+		return $.evolve(next.model).run(...next.commands)
 	},
 	CompletedBacktest: ($, { seq, backtest }) =>
 		seq !== $.model.validationSeq
@@ -747,6 +773,19 @@ export const flowEditorUpdate: Handlers = {
 	},
 	SucceededSave: ($, { flow }) => saved($, flow),
 	FailedSave: ($, { failure }) => $.evolve({ isSaving: false, pendingSave: null, saveFailure: failure }),
+	ClickedDelete: ($) => $.evolve({ isDeleteOpen: true, deleteFailure: null }),
+	RequestedCloseDeleteDialog: ($) => ($.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false })),
+	ClickedConfirmDelete: ($) => {
+		const flowId = stateOf($).editingId
+		if (flowId === null || $.model.isDeleting || $.model.isSaving || !mayEditOf($)) return $.model
+		return $.evolve({ isDeleting: true, deleteFailure: null }).run(DeleteFlow.make({ flowId }))
+	},
+	SucceededDelete: ($) => $.run(DELETED),
+	// Someone else deleted it first: the outcome the viewer asked for.
+	FailedDelete: ($, { failure }) =>
+		failure.code === FLOW_NOT_FOUND_CODE
+			? $.run(DELETED)
+			: $.evolve({ isDeleting: false, deleteFailure: failure }),
 	ClickedFitView: ($) => apply($, canvasMessage($.model, Canvas.Message.ClickedFitView(), mayEditOf($))),
 	ClickedOpenInspector: ($) => $.evolve({ isInspectorOpen: true }),
 	ClosedInspector: ($) => $.evolve({ isInspectorOpen: false, picker: null }).run(...closeSheetOf($)),

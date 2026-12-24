@@ -38,6 +38,16 @@ function currentValue(variable: UnknownRecord): string | undefined {
 	return typeof first === "string" && first !== "$__all" && first !== "" ? first : undefined
 }
 
+/** A multi-select's choice of several values keeps only its first; the import report says so. */
+function severalValuesWarning(variable: UnknownRecord, name: string, warnings: string[]) {
+	const value = asRecord(variable.current)?.value
+	if (Arr.isArray(value) && value.length > 1 && !Arr.contains(value, "$__all")) {
+		warnings.push(
+			`Variable "${name}" had ${value.length} values selected in Grafana; Maple picks one at a time, so it starts on "${currentValue(variable) ?? ""}".`,
+		)
+	}
+}
+
 function queryText(variable: UnknownRecord): string | undefined {
 	return (
 		asString(variable.query) ?? asString(asRecord(variable.query)?.query) ?? asString(variable.definition)
@@ -232,6 +242,7 @@ function convertOne(
 	})
 	switch (type) {
 		case "custom":
+			severalValuesWarning(variable, name, warnings)
 			return {
 				...base,
 				type: "custom",
@@ -255,6 +266,7 @@ function convertOne(
 			if (source !== undefined) {
 				if (plugin !== undefined) noteOnce(promqlPluginNote(plugin), warnings)
 				unsupportedOptionWarnings(variable, name, warnings)
+				severalValuesWarning(variable, name, warnings)
 				return {
 					...base,
 					type: "query",

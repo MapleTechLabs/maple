@@ -171,6 +171,7 @@ export const SearchToolbar = <M>(h: Html.H<M>, options: SearchToolbarOptions<M>)
 				value: options.value,
 				onInput: options.onInput,
 				onClear: options.onClear,
+				shortcutFocus: "search",
 			}),
 			...(options.children ?? []),
 		),

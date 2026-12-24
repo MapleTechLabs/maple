@@ -88,9 +88,10 @@ const stateColumns = (state: WorkflowState, record: MigrationIssueRecord, now: n
 	workflowState: state,
 	// Now, not then: a resolved issue is put away two weeks after this.
 	resolvedAt: state === "done" ? now : null,
-	lastResolvedAt: state === "done" ? millisOf(record.resolved_at ?? record.last_seen) : null,
 	snoozeUntil:
 		state === "wontfix" && record.ignored_until !== undefined ? millisOf(record.ignored_until) : null,
+	// Kept when it opens again.
+	...(state === "done" ? { lastResolvedAt: millisOf(record.resolved_at ?? record.last_seen) } : undefined),
 })
 
 /** The same id for the same event, so sending an issue again adds nothing twice. */
@@ -347,9 +348,11 @@ export const MigrationIssueWriterLive = Layer.effect(
 					// Several issues of the old tool are one in Maple: it is open while one of them is.
 					if (state !== "triage" && isOpenElsewhere) return false
 					// Sent again: what changed in the old tool counts while nobody changed it in Maple.
+					if (imports.length > 0 && state === "triage")
+						return isUntouched && before?.state !== state
 					if (before !== null)
 						return existing.workflowState === before.state && state !== before.state
-					if (imports.length > 0) return state === "triage" && isUntouched
+					if (imports.length > 0) return false
 					// It happens in Maple, so it is not resolved, whatever the old tool says.
 					return existing.workflowState === "triage" && state === "wontfix"
 				})()
@@ -422,6 +425,7 @@ export const MigrationIssueWriterLive = Layer.effect(
 				Arr.join(
 					[
 						`Imported from ${context.toolName}${url === null ? "" : `: ${url}`}`,
+						`Its occurrences up to now stay in ${context.toolName}. New ones show up here.`,
 						...Arr.fromNullishOr(record.exception.stack),
 					],
 					"\n\n",

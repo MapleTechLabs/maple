@@ -4,7 +4,7 @@ import { fail, host, test, type Choice, type DeepReadonly, type Host } from "@an
 import { type Effect, Option } from "effect"
 import { firstDifference, show } from "./Diff"
 
-export { choice, host } from "@anomaly/tear/mbt"
+export { choice, fail, g, generated, host, knownBug, test } from "@anomaly/tear/mbt"
 
 /** One real app per trial. Tear controls which runnable fiber resumes and when sleeps finish. */
 export const effectHost = <App, Action, Reply, Snapshot, E>(spec: {

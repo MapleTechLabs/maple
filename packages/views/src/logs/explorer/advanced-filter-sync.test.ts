@@ -1,3 +1,4 @@
+import { String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { applyLogsWhereClause, parseLogsWhereClause } from "@maple/views/logs/explorer/advanced-filter-sync"
 
@@ -64,4 +65,42 @@ it("the instrumentation scope in a where clause", () => {
 			.soft(filters.attributeFilters)
 			.toEqual([{ key: "otel.scope.name", value: "a", or: [{ key: "otel.scope.name", value: "b" }] }])
 	}
+})
+
+it("takes the names a log line and its trace go by elsewhere", () => {
+	const traceId = "4bf92f3577b34da6a3ce929d0e0e4736"
+	const search = applyLogsWhereClause(
+		{},
+		`trace_id = "${Str.toUpperCase(traceId)}" AND message contains "timeout"`,
+	)
+	expect(search).toMatchObject({ traceId, search: "timeout" })
+	expect(search.attributeFilters).toBeUndefined()
+	// the trace scope goes with the clause that set it
+	expect(applyLogsWhereClause(search, 'severity != "info"')).toMatchObject({
+		traceId: undefined,
+		excludedSeverities: ["info"],
+	})
+	expect(applyLogsWhereClause(search, "").traceId).toBeUndefined()
+	// a link from when trace_id was read as an attribute lets go of it too
+	expect(
+		applyLogsWhereClause(
+			{
+				whereClause: `trace_id = "${traceId}"`,
+				attributeFilters: [{ key: "trace_id", value: traceId }],
+			},
+			'severity = "ERROR"',
+		).attributeFilters,
+	).toBeUndefined()
+	expect(parseLogsWhereClause('attr.message = "x"').filters.attributeFilters).toEqual([
+		{ key: "message", value: "x" },
+	])
+})
+
+it("says what it cannot filter by", () => {
+	const { filters, warnings } = parseLogsWhereClause('trace_id = "4bf9" AND span_id = "00f067aa0ba902b7"')
+	expect(filters.attributeFilters).toEqual([])
+	expect(warnings).toEqual([
+		"trace_id takes a whole trace id; ignoring 4bf9",
+		"Logs filter by trace_id, not by span; ignoring span_id",
+	])
 })

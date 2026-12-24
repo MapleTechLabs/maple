@@ -78,7 +78,7 @@ export const EmptyOnRamp = (h: H, view: TabsView) => {
 						]),
 			),
 			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-				"Read-only access to the repositories you pick. Target code is never executed.",
+				"Read-only access to the repositories you pick. Checks may run Node.js code, only in an isolated sandbox with no network.",
 			),
 		),
 	)

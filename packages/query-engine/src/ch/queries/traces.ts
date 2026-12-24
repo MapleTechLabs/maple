@@ -24,15 +24,12 @@ import {
 	traceIndexBucketBounds,
 	utcSecondsParam,
 } from "../tables"
-import {
-	deploymentEnvExpr,
-	httpRequestMethodExpr,
-	httpResponseStatusCodeExpr,
-} from "@maple/domain/tinybird/semconv-renames"
+import { httpRequestMethodExpr, httpResponseStatusCodeExpr } from "@maple/domain/tinybird/semconv-renames"
 import { METRIC_NEEDS, buildAttrFilterCondition, storedSpanFilter } from "../../traces-shared"
-import type { AttributeIndexMode } from "../../capabilities"
+import type { AttributeIndexMode, EnvironmentSource } from "../../capabilities"
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
+import { newestRowsFloor } from "./newest-first"
 import { finalizeTimeseries } from "./series-cap"
 import { edgeCondition, hourGrain, interiorBounds, utcInteriorConditions, minuteGrain } from "./rollup-splice"
 import {
@@ -51,6 +48,7 @@ import {
 	matchOrIn,
 	soleValue,
 	timeseriesBucket,
+	traceEnvironment,
 	utcHourFloor,
 	wholeRangeEnd,
 } from "./query-helpers"
@@ -351,6 +349,7 @@ function buildBreakdownGroupExpr(
 	groupBy: string,
 	groupByAttributeKeys: readonly string[],
 	groupByResourceAttributeKey?: string,
+	environmentSource?: EnvironmentSource,
 ): CH.Expr<string> {
 	switch (groupBy) {
 		// One row for the whole window — the same "no dimension" shape the
@@ -368,7 +367,7 @@ function buildBreakdownGroupExpr(
 		case "namespace":
 			return $.ResourceAttributes.get("service.namespace")
 		case "environment":
-			return deploymentEnvExpr($.ResourceAttributes)
+			return traceEnvironment($, environmentSource)
 		case "span_name":
 			return $.SpanName
 		case "status_code":
@@ -1040,6 +1039,7 @@ export function tracesBreakdownQuery(opts: TracesBreakdownOpts) {
 						? opts.groupByAttributeKeys
 						: Arr.fromNullishOr(opts.groupByAttributeKey),
 					opts.groupByResourceAttributeKey,
+					opts.environmentSource,
 				),
 				...metrics,
 				...numericValueColumns($, opts.numericAggregation),
@@ -1159,9 +1159,24 @@ export function tracesListQuery(opts: TracesListOpts) {
 			return sortDir === "desc" ? sortKey.gte(cutoff) : sortKey.lte(cutoff)
 		}
 
+		const newestFirst = sortDir === "desc"
 		const cutoffInner = from(Datasources.traces)
 			.select((c) => ({ ts: c.Timestamp }))
-			.where(baseWhere)
+			.where((c) => [
+				...baseWhere(c),
+				CH.whenTrue(newestFirst, () =>
+					c.Timestamp.gte(
+						newestRowsFloor({
+							rows: Num.sum(limit, offset),
+							end: cursor,
+							probe: (since) =>
+								from(Datasources.traces)
+									.select(() => ({ hit: CH.lit(1) }))
+									.where((p) => [...baseWhere(p), p.Timestamp.gte(since)]),
+						}),
+					),
+				),
+			])
 			.orderBy(["ts", sortDir])
 			.limit(Num.sum(limit, offset))
 		const agg = sortDir === "desc" ? "minOrNull" : "maxOrNull"
@@ -1268,6 +1283,8 @@ type SpanSearchColumns = Pick<
 	| "ParentSpanId"
 	| "SpanName"
 	| "SpanKind"
+	| "IsEntryPoint"
+	| "DeploymentEnv"
 	| "ServiceName"
 	| "Duration"
 	| "StatusCode"
@@ -1367,15 +1384,25 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 	// stage 2 reads the Maps only at/after it. A span name without a service is narrowed to the
 	// services that emit it, so both stages seek the sort key instead of scanning every service.
 	const services = spanNameServices(opts)
+	const matching = ($: ColumnAccessor<typeof Datasources.traces.columns>) => [
+		...tracesBaseWhereConditions($, opts),
+		CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
+		Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(services), (services) => inSubquery($.ServiceName, services)),
+		),
+	]
 	const cutoffInner = from(Datasources.traces)
 		.select(($) => ({ ts: $.Timestamp }))
 		.where(($) => [
-			...tracesBaseWhereConditions($, opts),
-			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
-			Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(services), (services) =>
-					inSubquery($.ServiceName, services),
-				),
+			...matching($),
+			$.Timestamp.gte(
+				newestRowsFloor({
+					rows: Num.sum(limit, offset),
+					probe: (since) =>
+						from(Datasources.traces)
+							.select(() => ({ hit: CH.lit(1) }))
+							.where((p) => [...matching(p), p.Timestamp.gte(since)]),
+				}),
 			),
 		])
 		.orderBy(["ts", "desc"])
@@ -1626,7 +1653,22 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 	// (rootOnly included) as the outer heavy query.
 	const cutoffInner = from(Datasources.traces)
 		.select(($) => ({ ts: $.Timestamp }))
-		.where(baseWhere)
+		.where(($) => [
+			...baseWhere($),
+			// One trace is already a seek.
+			CH.whenTrue(!opts.traceId, () =>
+				$.Timestamp.gte(
+					newestRowsFloor({
+						rows: Num.sum(limit, offset),
+						end: cursor,
+						probe: (since) =>
+							from(Datasources.traces)
+								.select(() => ({ hit: CH.lit(1) }))
+								.where((p) => [...baseWhere(p), p.Timestamp.gte(since)]),
+					}),
+				),
+			),
+		])
 		.orderBy(["ts", "desc"])
 		.limit(Num.sum(limit, offset))
 	const cutoff = subqueryExpr(
@@ -1653,7 +1695,7 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 			rootHttpRoute: $.SpanAttributes.get("http.route"),
 			rootHttpStatusCode: httpResponseStatusCodeExpr($.SpanAttributes),
 			rootSpanAttributes: CH.toJSONString(buildProjectedMapExpr(ROOT_SPAN_ATTR_KEYS, "SpanAttributes")),
-			rootDeploymentEnv: deploymentEnvExpr($.ResourceAttributes),
+			rootDeploymentEnv: traceEnvironment($, opts.environmentSource),
 			rootServiceVersion: $.ResourceAttributes.get("service.version"),
 			hasError: CH.if_($.StatusCode.eq("Error"), CH.lit(1), CH.lit(0)),
 		}))
@@ -2069,7 +2111,22 @@ export function traceListQuery(opts: TraceListOpts) {
 					return page
 				})()
 			: (() => {
-					const pageBase = rawRoots(cursor)
+					const pageBase =
+						sortBy === "timestamp" && sortDir === "desc"
+							? rawRoots(cursor).where(($) => [
+									$.Timestamp.gte(
+										newestRowsFloor({
+											rows: Num.sum(limit, offset),
+											// The cursor itself can still match, on a lower trace id.
+											end: cursor?.timestamp,
+											probe: (since) =>
+												rawRoots(cursor)
+													.select(() => ({ hit: CH.lit(1) }))
+													.where((p) => [p.Timestamp.gte(since)]),
+										}),
+									),
+								])
+							: rawRoots(cursor)
 					let page = (
 						sortBy === "durationMs"
 							? pageBase.orderBy(["d", sortDir], ["ts", sortDir], ["traceId", "desc"])

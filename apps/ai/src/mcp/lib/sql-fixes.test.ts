@@ -139,6 +139,8 @@ it("fixFromError", () => {
 	for (const [from, written, to] of [
 		["traces", "environment", attributes("")],
 		["traces t", "t.DeploymentEnv", attributes("t.")],
+		["logs", "environment", attributes("")],
+		["logs l", "l.DeploymentEnv", attributes("l.")],
 		["traces t", "t.deployment_env", attributes("t.")],
 		[join, "t.DeploymentEnv", attributes("t.")],
 		[join, "environment", "s.DeploymentEnv"],

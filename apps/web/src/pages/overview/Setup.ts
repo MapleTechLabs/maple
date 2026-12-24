@@ -144,7 +144,7 @@ export const exploreHref = (data: SetupData): string => {
 		AppRoute.Traces({
 			search: Option.match(first, {
 				onNone: () => ({}),
-				onSome: (row) => ({ services: [row.serviceName] }),
+				onSome: (row) => ({ services: [row.serviceName], rootOnly: false }),
 			}),
 		}),
 	)

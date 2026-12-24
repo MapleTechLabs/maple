@@ -1,11 +1,12 @@
 import { describe, it } from "@effect/vitest"
+import { UPTIME_MONITOR_ID_ATTRIBUTE } from "@maple/domain/uptime"
 import { MapleApiV2, V2UptimeMonitor } from "@maple/domain/http/v2"
 import { Number as Num, Effect, Layer, Option, Ref, Schema, Array as Arr } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { expect } from "vitest"
 import { MapleApiV2Client } from "../../platform/api-clients"
-import { listMonitors } from "./commands"
+import { listMonitors, UPTIME_SERVICE, uptimeTracesHref } from "./commands"
 import { httpMonitor, monitorId } from "./test-monitors"
 
 const encode = Schema.encodeSync(V2UptimeMonitor)
@@ -42,5 +43,14 @@ describe("listMonitors", () => {
 			expect(Arr.map(monitors, (monitor) => monitor.id)).toEqual([monitorId(1), monitorId(2)])
 			expect(yield* Ref.get(cursors)).toEqual([null, "page-2"])
 		}),
+	)
+})
+
+it("opens the traces of one monitor", () => {
+	const { id } = httpMonitor({ id: monitorId(1) })
+	const search = new URL(uptimeTracesHref(id, "24h"), "https://maple.test").searchParams
+	expect(search.get("services")).toBe(`["${UPTIME_SERVICE}"]`)
+	expect(search.get("resourceAttributeFilters")).toBe(
+		`[{"key":"${UPTIME_MONITOR_ID_ATTRIBUTE}","value":"${id}"}]`,
 	)
 })
