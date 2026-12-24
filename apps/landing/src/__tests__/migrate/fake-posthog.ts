@@ -422,12 +422,11 @@ export const makeFakePosthog = (options: {
 			const wanted = Arr.filter(rows, (row) => type === null || row.type === type)
 			const limit = Number(request.search.get("limit") ?? 100)
 			const offset = Number(request.search.get("offset") ?? 0)
-			const isMore = wanted.length > offset + limit
+			const next = new URL(request.url)
+			next.searchParams.set("offset", String(offset + limit))
 			return VendorFake.json({
 				count: wanted.length,
-				next: isMore
-					? `${request.url.origin}${request.path}?limit=${limit}&offset=${offset + limit}`
-					: null,
+				next: wanted.length > offset + limit ? next.href : null,
 				previous: null,
 				results: wanted.slice(offset, offset + limit),
 			})

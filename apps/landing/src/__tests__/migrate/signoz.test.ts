@@ -314,17 +314,18 @@ it.each(["query API", "ClickHouse"])(
 
 it("waits when told to and gets through an outage", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
-	const answers = [
-		() => new Response("too many requests", { status: 429, headers: { "retry-after": "1" } }),
-		() => new Response("bad gateway", { status: 502 }),
-		dropped,
-	]
+	const answers: Array<() => Response> = []
 	const signoz = makeFakeSignoz({
 		logs: Arr.makeBy(9000, (index) => logRow(nanosAgo(1) + BigInt(index) * 1_000_000n, index)),
 		before: ({ body }) => (body.includes("ORDER BY timestamp") ? answers.pop()?.() : undefined),
 	})
 	const { run } = await setUp(signoz, maple)
-	await run("inventory")
+	expect(await run("inventory")).toMatchObject({ code: 0 })
+	answers.push(
+		() => new Response("too many requests", { status: 429, headers: { "retry-after": "1" } }),
+		() => new Response("bad gateway", { status: 502 }),
+		dropped,
+	)
 	expect(await run("upload", "--signal", "logs")).toMatchObject({ code: 0 })
 	expect(answers).toEqual([])
 	expect(maple.recordsOf("signoz", "logs")).toHaveLength(9000)
