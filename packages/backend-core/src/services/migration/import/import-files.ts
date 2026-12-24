@@ -2,8 +2,14 @@
 
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
-import { MigrationDays, MigrationFiles, type MigrationFileRow, type MigrationRow } from "@maple/db/tables"
-import { Array as Arr, Effect, Number as Num } from "effect"
+import {
+	MigrationDays,
+	MigrationFiles,
+	type MigrationFileRow,
+	type MigrationRow,
+	Migrations,
+} from "@maple/db/tables"
+import { Array as Arr, Effect, Number as Num, Option } from "effect"
 import type { ImportDay } from "./import-plan"
 
 const fileIs = (file: MigrationFileRow) => ($: PG.ColumnAccessor<typeof MigrationFiles.columns>) => [
@@ -29,23 +35,6 @@ export const loadFilesOfDay = (db: MapleDb, migration: MigrationRow, day: Import
 				$.state.neq("imported"),
 			])
 			.orderBy(["part", "asc"]),
-	)
-
-export const isDayComplete = (db: MapleDb, migration: MigrationRow, day: ImportDay) =>
-	Effect.map(
-		db.run(
-			PG.from(MigrationDays)
-				.select("parts")
-				.where(($) => [
-					$.orgId.eq(migration.orgId),
-					$.migrationId.eq(migration.id),
-					$.tool.eq(day.tool),
-					$.signal.eq(day.signal),
-					$.day.eq(day.day),
-					$.parts.isNotNull(),
-				]),
-		),
-		(rows) => rows.length > 0,
 	)
 
 /**
@@ -165,21 +154,43 @@ export const dropMissingFile = Effect.fnUntraced(function* (db: MapleDb, file: M
 	return true
 })
 
-/** Claimed against an upload that replaces the file at the same moment. */
-export const claimFile = (db: MapleDb, file: MigrationFileRow) =>
-	Effect.map(
-		db.run(
-			PG.update(MigrationFiles)
-				.set({ state: "importing", error: file.state === "failed" ? null : file.error })
-				.where(($) => [
-					...fileIs(file)($),
-					$.objectKey.eq(file.objectKey ?? ""),
-					$.importedBatches.eq(file.importedBatches),
-				])
-				.returning(),
-		),
-		Arr.head,
+/**
+ * Claimed against an upload at the same moment that replaces the file or another part of its day: a
+ * day that is being sent again is no longer complete, and none of it may begin.
+ */
+export const claimFile = Effect.fnUntraced(function* (db: MapleDb, file: MigrationFileRow) {
+	// An upload holds this row too.
+	yield* db.run(
+		PG.from(Migrations)
+			.select("id")
+			.where(($) => [$.orgId.eq(file.orgId), $.id.eq(file.migrationId)])
+			.forUpdate(),
 	)
+	const complete = yield* db.run(
+		PG.from(MigrationDays)
+			.select("parts")
+			.where(($) => [
+				$.orgId.eq(file.orgId),
+				$.migrationId.eq(file.migrationId),
+				$.tool.eq(file.tool),
+				$.signal.eq(file.signal),
+				$.day.eq(file.day),
+				$.parts.isNotNull(),
+			]),
+	)
+	if (complete.length === 0) return Option.none()
+	const claimed = yield* db.run(
+		PG.update(MigrationFiles)
+			.set({ state: "importing", error: file.state === "failed" ? null : file.error })
+			.where(($) => [
+				...fileIs(file)($),
+				$.objectKey.eq(file.objectKey ?? ""),
+				$.importedBatches.eq(file.importedBatches),
+			])
+			.returning(),
+	)
+	return Arr.head(claimed)
+})
 
 export const saveFileProgress = (
 	db: MapleDb,

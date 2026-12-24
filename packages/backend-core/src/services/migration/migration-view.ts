@@ -197,8 +197,12 @@ const usageOf = (
 	amount: { readonly records: number | null; readonly bytes: number | null },
 	retention: RetentionDaysBySignal,
 ): number | null => {
-	if (amount.records === null || (amount.bytes === null && signal !== "events")) return null
-	const usage = migrationUsageOf(signal, { records: amount.records, bytes: amount.bytes ?? 0 }, retention)
+	if ((signal === "events" ? amount.records : amount.bytes) === null) return null
+	const usage = migrationUsageOf(
+		signal,
+		{ records: amount.records ?? 0, bytes: amount.bytes ?? 0 },
+		retention,
+	)
 	return Num.sum(usage.ingestUsd, usage.storageUsd)
 }
 

@@ -69,7 +69,7 @@ export class MigrationEmailService extends Context.Service<
 			yield* Effect.annotateCurrentSpan({
 				"maple.org_id": migration.orgId,
 				"maple.migration.id": migration.id,
-				"maple.migration.email": column,
+				"maple.migration.email_kind": column,
 			})
 			const claim: PG.UpdateSetOf<typeof Migrations> = { [column]: yield* Clock.currentTimeMillis }
 			const claimed = yield* dbExecute((db) =>
@@ -109,7 +109,7 @@ export class MigrationEmailService extends Context.Service<
 							$.id.eq(id),
 							$.finishedAt.isNull(),
 							$.stoppedAt.isNull(),
-							$.importState.in_("done", "failed"),
+							$.importState.neq("paused"),
 						]),
 				),
 			)
@@ -128,15 +128,17 @@ export class MigrationEmailService extends Context.Service<
 				yield* send(migration, "silentEmailAt", importFailedEmail(migration, appUrl))
 			}
 			if (
-				migration.importState !== "done" ||
+				migration.importState === "failed" ||
 				migration.checkStartedAt !== null ||
 				liveAt === null ||
 				checkAt === null
 			) {
 				return null
 			}
+			// A silent service may be what the import waits for, so only the others need its end.
+			const isImported = migration.importState === "done"
 			const history =
-				migration.historyEmailAt === null
+				isImported && migration.historyEmailAt === null
 					? historyEmail(parts, summary, checkAt > now ? checkAt : null, appUrl)
 					: null
 			if (history !== null) yield* send(migration, "historyEmailAt", history)
@@ -150,7 +152,7 @@ export class MigrationEmailService extends Context.Service<
 			const isMissing = Arr.some(services, (service) => service.liveSince === null)
 			const ahead = Arr.filter(
 				[
-					...(migration.checkEmailAt === null ? [checkAt] : []),
+					...(isImported && migration.checkEmailAt === null ? [checkAt] : []),
 					// A service counts as silent once the two hours are over, not at their end.
 					...(isMissing && migration.silentEmailAt === null
 						? [Num.increment(Num.sum(liveAt, MIGRATION_SERVICE_SILENT_MS))]

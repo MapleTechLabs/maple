@@ -26,18 +26,24 @@ const DAY = "2026-12-01"
 const makeWorld = () => {
 	const objects = new Map<string, Uint8Array>()
 	const triggers: Array<PollersClusterTrigger> = []
+	/** Runs once a file is in the bucket, before its row is written. */
+	const duringPut: Array<Effect.Effect<unknown>> = []
+	const store = inMemoryObjectStore(objects)
 	const layer = MigrationFilesService.layer.pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
 				freshDb().layer,
-				Layer.succeed(MigrationUploadBucket, inMemoryObjectStore(objects)),
+				Layer.succeed(MigrationUploadBucket, {
+					...store,
+					put: (...file) => Effect.tap(store.put(...file), () => duringPut.shift() ?? Effect.void),
+				}),
 				Layer.succeed(PollersClusterWake, {
 					trigger: (trigger) => Effect.sync(() => void triggers.push(trigger)),
 				}),
 			),
 		),
 	)
-	return { objects, triggers, layer }
+	return { objects, triggers, duringPut, layer }
 }
 
 const log = (body: string, service = "api") => ({
@@ -67,6 +73,15 @@ const setState = (state: MigrationFileState) =>
 			),
 		),
 	)
+const stop = Database.use((database) =>
+	database.execute((db) =>
+		db.run(
+			PG.update(Migrations)
+				.set({ stoppedAt: NOW })
+				.where(($) => [$.orgId.eq(ORG)]),
+		),
+	),
+)
 const activity = Database.use((database) =>
 	database.execute((db) =>
 		db.run(
@@ -146,6 +161,20 @@ describe("MigrationFilesService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("keeps nothing of a file whose migration ended while it was stored", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			yield* seedMigration({ now: NOW })
+			const context = yield* Effect.context<Database>()
+			world.duringPut.push(Effect.orDie(Effect.provideContext(stop, context)))
+			const refused = yield* Effect.flip(upload(fileOf([log("a")])))
+			assert.strictEqual(refused.message, "The migration is stopped.")
+			assert.deepStrictEqual(yield* filesOf(), [])
+			assert.strictEqual(world.objects.size, 0)
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("refuses an unknown tool, an ended migration, another org's migration and a wrong day", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
@@ -162,15 +191,7 @@ describe("MigrationFilesService", () => {
 				),
 			)
 			assert.strictEqual(other._tag, "@maple/http/errors/MigrationNotFoundError")
-			yield* Database.use((database) =>
-				database.execute((db) =>
-					db.run(
-						PG.update(Migrations)
-							.set({ stoppedAt: NOW })
-							.where(($) => [$.orgId.eq(ORG)]),
-					),
-				),
-			)
+			yield* stop
 			assert.strictEqual((yield* failure(file)).message, "The migration is stopped.")
 			assert.strictEqual(world.objects.size, 0)
 		}).pipe(Effect.provide(world.layer))
