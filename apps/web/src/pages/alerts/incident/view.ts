@@ -229,7 +229,7 @@ const Loaded = (h: ViewH, model: IncidentModel, state: PageState, view: Incident
 				CopyButton(h, {
 					key: "incident-prompt-copy",
 					props: {
-						value: incidentAgentPrompt(view.incident, view.rule),
+						value: incidentAgentPrompt(view.incident, view.rule, view.flow !== null),
 						label: "agent prompt",
 						idleLabel: "Copy prompt",
 						variant: "outline",
