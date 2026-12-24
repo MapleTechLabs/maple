@@ -66,7 +66,9 @@ export const WorkloadMeta = <M>(
 				workload.namespace ? h.span.children("ns ", workload.namespace) : null,
 				workload.clusterName ? h.span.children("cluster ", workload.clusterName) : null,
 				TextLink(h, {
-					href: hrefOf(AppRoute.Service({ serviceName, search })),
+					href: hrefOf(
+						AppRoute.Service({ serviceName, search: shownTimeSearch(search, DEFAULT_PRESET) }),
+					),
 					tone: "primary",
 					weight: "normal",
 				}).children("Open the service"),
