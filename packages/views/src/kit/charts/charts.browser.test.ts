@@ -25,16 +25,24 @@ const CSS = `
 .absolute { position: absolute; } .h-full { height: 100%; } .w-full { width: 100%; }
 .inset-y-0 { top: 0; bottom: 0; } .left-0 { left: 0; } .top-0 { top: 0; } .shrink-0 { flex-shrink: 0; }
 [hidden] { display: none; } .pointer-events-none { pointer-events: none; }
+.grid { display: grid; } .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+.whitespace-nowrap { white-space: nowrap; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-chart-tooltip__body { max-width: 320px; }
 `
 
 const START = Date.UTC(2026, 11, 1, 12)
 const bucket = (index: number) => DateTime.formatIso(DateTime.makeUnsafe(START + index * 60_000))
 
+/** Far wider than the tooltip card on one line. */
+const LONG_NAME =
+	"Example Marketplace Vendor Analytics Platform Annual Commitment (Pay As You Go, Enterprise)"
+
 /** A CPU series over twelve minutes; `step` reshapes it. */
-const cpuRows = (step: number): ReadonlyArray<LongRow> =>
+const cpuRows = (step: number, name: string): ReadonlyArray<LongRow> =>
 	Arr.map(Arr.range(0, 11), (index) => ({
 		bucket: bucket(index),
-		attributeValue: "user",
+		attributeValue: name,
 		value: step === 0 ? 0.1 + index / 20 : 0.9 - index / 20,
 	}))
 
@@ -49,7 +57,15 @@ const heatmapRows = (step: number) =>
 		Arr.map(["fast", "slow"], (y) => ({ x: `c${x}`, y, value: step === 0 ? x + 1 : 6 - x })),
 	)
 
-const Kind = Schema.Literals(["timeseries", "histogram", "heatmap", "linked", "pie"])
+const Kind = Schema.Literals([
+	"timeseries",
+	"histogram",
+	"heatmap",
+	"linked",
+	"pie",
+	"long-series",
+	"long-slice",
+])
 type Kind = typeof Kind.Type
 
 const HostMessage = UiSchema.TaggedEnum({
@@ -79,14 +95,14 @@ const host = (kind: Kind) =>
 			const onB = (message: Chart.Message): HostMessage => HostMessage.GotChart({ chart: "b", message })
 			const spec = (gradientPrefix: string) =>
 				infraMetricSpec({
-					rows: cpuRows(model.step % 2),
+					rows: cpuRows(model.step % 2, kind === "long-series" ? LONG_NAME : "user"),
 					unit: "percent",
 					theme: {},
 					timeZone: "UTC",
 					gradientPrefix,
 				})
 			const chart =
-				kind === "timeseries"
+				kind === "timeseries" || kind === "long-series"
 					? InfraMetricChart(h, {
 							model: model.a,
 							onMessage: onA,
@@ -112,21 +128,21 @@ const host = (kind: Kind) =>
 									theme: {},
 									className: "h-full w-full",
 								})
-							: kind === "pie"
+							: kind === "pie" || kind === "long-slice"
 								? PieChart(h, {
 										model: model.a,
 										onMessage: onA,
 										chartId: "pie",
 										data: [
 											{
-												name: "api",
+												name: kind === "long-slice" ? LONG_NAME : "api",
 												value:
 													model.step === 0 ? 75 : model.step === 1 ? null : "118",
 											},
 											{ name: "jobs", value: model.step === 1 ? 0 : 25 },
 										],
 										theme: {},
-										donut: true,
+										donut: kind === "pie",
 										legend: "right",
 									})
 								: null
@@ -253,6 +269,21 @@ describe("charts in the browser", () => {
 		expect(holder?.textContent).toBe(shell()?.textContent)
 		expect(shell()?.textContent).toContain("350")
 	})
+
+	for (const kind of ["long-series", "long-slice"] as const) {
+		test(`${kind}: a long name stays inside the tooltip card`, async () => {
+			start(kind)
+			await waitForPaint()
+			const surface = document.querySelector<HTMLElement>(".ts-chart-surface")
+			if (surface === null) throw new Error("no chart")
+			// Just right of the middle: on the line's plot, and in the pie's larger slice.
+			const { width, height } = surface.getBoundingClientRect()
+			await userEvent.hover(surface, { position: { x: width / 2 + 20, y: height / 2 } })
+			const card = () => surface.querySelector(".ts-chart-tooltip__body")
+			await vi.waitFor(() => expect(card()?.textContent).toContain(LONG_NAME), { timeout: 5000 })
+			expect(card()?.scrollWidth).toBeLessThanOrEqual(320)
+		})
+	}
 
 	test("the linked cursor: a pointer over one chart moves the cursor on its sibling", async () => {
 		start("linked")
