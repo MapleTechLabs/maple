@@ -24,7 +24,7 @@ const [ledeBefore, ledeAfter = ""] = m.cta_bookend_lede({ cmd: CMD_SLOT }).split
 		<source
 			type="image/avif"
 			srcset="/art/maple-rome-arch-768.avif 768w, /art/maple-rome-arch-1152.avif 1152w, /art/maple-rome-arch-1536.avif 1536w"
-			sizes="(min-width: 768px) 1000px, max(100vw, 510px)"
+			sizes="(min-width: 768px) clamp(840px, 51vw, 1350px), max(100vw, 510px)"
 		/>
 		<img class="monument-close__art" src="/art/maple-rome-arch.webp" width="1536" height="1024" alt="" aria-hidden="true" loading="lazy" decoding="async" />
 	</picture>
