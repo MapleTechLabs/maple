@@ -298,14 +298,16 @@ export const formatAlertHeadline = (
 	if (context.signalType === "uptime" && context.groupKey === UPTIME_CERTIFICATE_GROUP_KEY) {
 		if (context.eventType === "trigger") return `${context.ruleName}: certificate expires soon`
 		if (context.eventType === "renotify") return `${context.ruleName}: certificate still expiring`
-		if (context.eventType === "resolve") return `${context.ruleName}: certificate renewed`
+		if (context.eventType === "resolve" && context.value === 0)
+			return `${context.ruleName}: certificate renewed`
 	}
 	// An SLO's budget group is a standing warning of its own, never a burn.
 	if (context.signalType === "slo_burn_rate" && context.groupKey === SLO_BUDGET_GROUP_KEY) {
 		const slo = sloNameFromRuleName(context.ruleName) ?? context.ruleName
 		if (context.eventType === "trigger") return `SLO ${slo}: error budget spent`
 		if (context.eventType === "renotify") return `SLO ${slo}: error budget still spent`
-		if (context.eventType === "resolve") return `SLO ${slo}: error budget is back`
+		if (context.eventType === "resolve")
+			return `SLO ${slo}: ${context.value === null ? formatEventTypeLabel("resolve") : "error budget is back"}`
 	}
 	// Every Maple AI Alerts incident shares one rule, so its all-clear names the service instead.
 	if (context.signalType === "smart_alert" && context.eventType === "resolve" && context.groupKey != null)

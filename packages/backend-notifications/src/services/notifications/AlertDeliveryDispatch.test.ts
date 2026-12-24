@@ -285,6 +285,11 @@ describe("uptime certificate notifications", () => {
 			formatAlertHeadline({ ...certificateContext, eventType: "resolve", value: 0 }),
 			"Checkout health: certificate renewed",
 		)
+		// Resolved by hand or by a config change: nothing measured, so nothing was renewed.
+		assert.strictEqual(
+			formatAlertHeadline({ ...certificateContext, eventType: "resolve", value: null }),
+			"Checkout health: Resolved",
+		)
 		// The monitor's own group still reads as an outage.
 		assert.strictEqual(
 			formatAlertHeadline({
