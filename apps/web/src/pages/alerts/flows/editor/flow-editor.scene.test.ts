@@ -103,6 +103,10 @@ describe("alert flow canvas editor", () => {
 					s.type(field("Wait minutes"), "0")
 					s.expect(text("Enter a whole number from 1 to 1440")).toExist()
 					s.expect(text("7m and recheck")).toExist()
+					// Save would store 7, not the 0 on screen, so it waits; another step's inspector drops the 0.
+					s.expect(button(/^Save/u)).toHaveAttribute("title", "Fix the problems first")
+					s.click(card("both"))
+					s.expect(Locator.attr("title", "Fix the problems first")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()
