@@ -179,7 +179,9 @@ it("names the missing scope and asks for access", async () => {
 	expect(unset.output).toContain("SENTRY_AUTH_TOKEN (token with org:read, event:read and alerts:read)")
 	// The Migration page shows the note, so it says how to make the token.
 	expect(maple.tools.get("sentry")).toMatchObject({
-		note: expect.stringMatching(/^Missing: SENTRY_AUTH_TOKEN, SENTRY_ORG\. How: Create New Integration.*bottom$/u),
+		note: expect.stringMatching(
+			/^Missing: SENTRY_AUTH_TOKEN, SENTRY_ORG\. How: Create New Integration.*bottom$/u,
+		),
 	})
 })
 
@@ -210,7 +212,7 @@ it("sends the issues seen last first, also from a server without monitors", asyn
 	const { run } = await setUp(sentry, maple)
 	expect(await run("check")).toMatchObject({ code: 0 })
 	expect(await run("inventory")).toMatchObject({ code: 0 })
-	expect(maple.items.get("alert alert-rules")).toMatchObject({
+	expect(maple.items.get("sentry alert alert-rules")).toMatchObject({
 		state: "cannot_move",
 		reason: expect.stringContaining("alert rules"),
 	})

@@ -54,6 +54,8 @@ const MINUTE_MS = 60_000
 const LIVE_AT = Date.UTC(2026, 11, 9, 23)
 /** The day before the switch. */
 const DAY = "2026-12-08"
+/** The id of a migration before this one. */
+const EARLIER = Schema.decodeSync(MigrationId)("22222222-2222-4222-8222-222222222222")
 const live = (at: number): MigrationLiveSince => ({ traces: at, logs: at, metrics: at })
 
 interface Sent {
@@ -475,12 +477,14 @@ describe("MigrationImportService", () => {
 	it.effect("stops with the reason when everything is refused, and a resume tries again", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
-			yield* seedLive()
+			// An email went out about a silent service. This problem is another one.
+			yield* seedLive({ migration: { silentEmailAt: NOW } })
 			yield* sendDay(DAY, logs(DAY, 12_000))
 			world.replies.push(...Arr.makeBy(5, () => ({ status: 400, body: "bad request" })))
 			yield* turn
 			const failed = yield* migrationRow()
 			assert.strictEqual(failed.importState, "failed")
+			assert.strictEqual(failed.silentEmailAt, null)
 			assert.strictEqual(
 				failed.importError,
 				"Maple could not take the Sentry logs of 2026-12-08. The answer was: 400: bad request. Ask your agent to correct that day and to send it again, then try again.",
@@ -1091,7 +1095,6 @@ describe("MigrationImportService", () => {
 
 	it.effect("imports of another tool what an earlier migration imported of one", () => {
 		const world = makeWorld()
-		const EARLIER = Schema.decodeSync(MigrationId)("22222222-2222-4222-8222-222222222222")
 		const [known, imported, liveDay, after] = ["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"]
 		const LIVE_BEFORE = Date.parse(`${liveDay}T09:30:00Z`)
 		return Effect.gen(function* () {
@@ -1209,6 +1212,63 @@ describe("MigrationImportService", () => {
 				{ service: "api", knownDays: { traces: [], logs: [], metrics: [day] } },
 				{ service: "web", knownDays: { traces: [], logs: [], metrics: [] } },
 			])
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("knows a day by a raw row from within the hour of the switch", () => {
+		const world = makeWorld()
+		const day = "2026-12-09"
+		const switchAt = Date.UTC(2026, 11, 9, 10, 15)
+		const row = (at: number) => ({
+			service: "api",
+			environment: "production",
+			day,
+			firstSeen: formatWarehouseDateTime(at),
+		})
+		return Effect.gen(function* () {
+			yield* seedLive({ services: { api: live(switchAt) } })
+			// An earlier migration imported another tool's logs of that day, so the raw rows are read.
+			yield* seedMigration({
+				now: NOW - 7 * MIGRATION_DAY_MS,
+				migration: { stoppedAt: NOW - MIGRATION_DAY_MS },
+				migrationId: EARLIER,
+				services: { web: NOT_LIVE_YET },
+			})
+			yield* Database.use((database) =>
+				database.execute((db) =>
+					db.run(
+						PG.insertInto(MigrationFiles).values({
+							orgId: ORG,
+							migrationId: EARLIER,
+							tool: "posthog",
+							signal: "logs",
+							day,
+							part: 0,
+							state: "imported",
+							records: 1,
+							bytes: 1,
+							importedRecords: 1,
+							createdAt: NOW,
+							updatedAt: NOW,
+						}),
+					),
+				),
+			)
+			world.warehouse.set("migrationKnownDays", [row(Date.UTC(2026, 11, 9, 10))])
+			world.warehouse.set("migrationOwnDays", [row(switchAt - 10 * MINUTE_MS)])
+			yield* sendDay(DAY, logs(DAY, 1))
+			yield* turn
+			const services = yield* Database.use((database) =>
+				database.execute((db) =>
+					db.run(
+						PG.from(MigrationServices)
+							.select("knownDays")
+							.where(($) => [$.orgId.eq(ORG), $.service.eq("api")]),
+					),
+				),
+			)
+			// Of traces only the hour is known, and the switch was within it.
+			assert.deepStrictEqual(services, [{ knownDays: { traces: [], logs: [day], metrics: [] } }])
 		}).pipe(Effect.provide(world.layer))
 	})
 
@@ -1336,17 +1396,16 @@ describe("MigrationImportService", () => {
 
 	it.effect("leaves out days of events an earlier migration imported", () => {
 		const world = makeWorld()
-		const earlier = Schema.decodeSync(MigrationId)("22222222-2222-4222-8222-222222222222")
 		const event = { type: "event", time: `${DAY}T11:00:00Z`, name: "signup", user_id: "u" }
 		return Effect.gen(function* () {
 			yield* seedLive()
 			yield* sendDay(DAY, gzipRecords([event]), "events")
 			yield* turn
-			yield* setMigration({ id: earlier, finishedAt: NOW })
+			yield* setMigration({ id: EARLIER, finishedAt: NOW })
 			yield* Database.use((database) =>
 				database.execute((db) =>
 					Effect.gen(function* () {
-						const owner = { migrationId: earlier }
+						const owner = { migrationId: EARLIER }
 						yield* db.run(
 							PG.update(MigrationFiles)
 								.set(owner)
@@ -1370,7 +1429,7 @@ describe("MigrationImportService", () => {
 					cutRecords,
 				]),
 				[
-					[earlier, 1, 0],
+					[EARLIER, 1, 0],
 					[MIGRATION, 0, 2],
 				],
 			)

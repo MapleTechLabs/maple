@@ -7,10 +7,10 @@ import {
 	AlertRules,
 	MigrationItems,
 	Migrations,
+	MigrationServices,
 	type MigrationItemRow,
 	type MigrationRow,
 } from "@maple/db/tables"
-import type { V2Migration } from "@maple/domain/http/v2"
 import { checkStateAfter, checkSummary } from "@maple/domain/migration/check"
 import {
 	MigrationConflictError,
@@ -18,7 +18,7 @@ import {
 	type MigrationCheckPart,
 	type MigrationCheckState,
 } from "@maple/domain/migration/model"
-import { checkReadyAt } from "@maple/domain/migration/next-step"
+import { checkReadyAt, movingServices } from "@maple/domain/migration/next-step"
 import type { MigrationId, OrgId } from "@maple/primitives"
 import { Array as Arr, DateTime, Effect, Option, Record as Rec } from "effect"
 import { cleanLine } from "@maple/backend-core/text/clean-line"
@@ -56,38 +56,35 @@ export interface MigrationComparison {
 }
 
 /** Both tools need a day of the same live data of every service before their numbers can be equal. */
-export const requireCheckMayStart = (migration: V2Migration, now: number) => {
-	if (migration.check_started_at !== null) return Effect.void
-	const refuse = (message: string) =>
-		Effect.fail(new MigrationConflictError({ message, migrationId: migration.id }))
-	const silent = Arr.findFirst(
-		migration.services,
-		(service) => !service.skipped && service.live_since === null,
+export const requireCheckMayStart = Effect.fnUntraced(function* (
+	db: MapleDb,
+	owner: { readonly orgId: OrgId; readonly id: MigrationId },
+	now: number,
+) {
+	const rows = yield* db.run(
+		PG.from(MigrationServices)
+			.select("service", "skipped", "liveSince")
+			.where(($) => [$.orgId.eq(owner.orgId), $.migrationId.eq(owner.id)])
+			.orderBy(["service", "asc"]),
 	)
-	if (Option.isSome(silent) && migration.live_at !== null) {
-		return refuse(
-			`${silent.value.name} sends nothing to Maple yet. Wait for its first data, or let the person leave it out.`,
+	const services = movingServices(rows)
+	const refuse = (message: string) => new MigrationConflictError({ message, migrationId: owner.id })
+	const startsAt = checkReadyAt(services)
+	if (startsAt === null) {
+		return yield* refuse("No live data has arrived in Maple yet, so there is nothing to compare.")
+	}
+	const silent = Arr.findFirst(services, (service) => service.liveSince === null)
+	if (Option.isSome(silent)) {
+		return yield* refuse(
+			`${silent.value.service} sends nothing to Maple yet. Wait for its first data, or let the person leave it out.`,
 		)
 	}
-	const startsAt = checkReadyAt(
-		Arr.map(
-			Arr.filter(migration.services, (service) => !service.skipped),
-			({ name, live_since }) => ({
-				service: name,
-				liveSince:
-					live_since === null ? null : DateTime.toEpochMillis(DateTime.makeUnsafe(live_since)),
-			}),
-		),
-	)
-	if (startsAt === null) {
-		return refuse("No live data has arrived in Maple yet, so there is nothing to compare.")
+	if (now < startsAt) {
+		return yield* refuse(
+			`The check can start at ${DateTime.formatIso(DateTime.makeUnsafe(startsAt))}: both tools need a day of the same live data first.`,
+		)
 	}
-	return now >= startsAt
-		? Effect.void
-		: refuse(
-				`The check can start at ${DateTime.formatIso(DateTime.makeUnsafe(startsAt))}: both tools need a day of the same live data first.`,
-			)
-}
+})
 
 export const findItemToCheck = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -130,6 +127,7 @@ export const writeComparison = Effect.fnUntraced(function* (
 	comparison: MigrationComparison,
 	now: number,
 ) {
+	if (migration.checkStartedAt === null) yield* requireCheckMayStart(db, migration, now)
 	const rows = yield* db.run(
 		PG.from(MigrationItems)
 			.select()
@@ -209,6 +207,7 @@ export const writeCheckFinished = Effect.fnUntraced(function* (
 	now: number,
 ) {
 	if (migration.checkFinishedAt !== null) return
+	if (migration.checkStartedAt === null) yield* requireCheckMayStart(db, migration, now)
 	const byState = yield* db.run(
 		PG.from(MigrationItems)
 			.select(($) => ({ checkState: $.checkState, count: PG.count() }))

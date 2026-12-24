@@ -353,7 +353,7 @@ it("lists what it can without the optional scopes and says what it did not look 
 	expect(listed).toMatchObject({ code: 0 })
 	expect(listed.output).toContain("not looked at: notebooks. The key has no notebooks_read")
 	expect(listed.output).toContain("not looked at: other products in use. The key has no usage_read")
-	expect(maple.items.has("alert 101")).toBe(true)
+	expect(maple.items.has("datadog alert 101")).toBe(true)
 })
 
 it("finds more issues than one answer holds", async () => {
@@ -390,7 +390,7 @@ it("lists the metrics Datadog refuses to hand out", async () => {
 	const metrics = { ...METRICS, "checkout.time": { ...METRICS["checkout.time"], hasNoPercentiles: true } }
 	const { repo, run } = await setUp(makeFakeDatadog({ metrics }), maple)
 	expect(await run("inventory")).toMatchObject({ code: 0 })
-	expect(maple.items.get("other refused-metrics")).toMatchObject({
+	expect(maple.items.get("datadog other refused-metrics")).toMatchObject({
 		state: "cannot_move",
 		reason: "Datadog answers their queries with an error: checkout.time.p95",
 	})

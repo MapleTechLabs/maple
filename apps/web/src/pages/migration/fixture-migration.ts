@@ -142,12 +142,13 @@ type HistoryOptions = Readonly<{
 	imported: number
 }>
 
-const historyRow = ({ tool, signal, uploadedDays, imported }: HistoryOptions): V2MigrationHistory => {
+const historyRow = ({ tool, signal, uploadedDays: sent, imported }: HistoryOptions): V2MigrationHistory => {
 	const held = Arr.findFirst(tool.signals, (entry) => entry.signal === signal)
 	const all = held._tag === "Some" ? held.value : { days: null, records: null, bytes: null }
 	const selected = DEFAULT_MIGRATION_HISTORY_DAYS[signal]
 	const kept_days = keptHistoryDays(signal, DEFAULT_RETENTION_DAYS)
 	const days = Num.min(Num.min(selected, kept_days), all.days ?? selected)
+	const uploadedDays = Num.min(sent, days)
 	const part = Num.divideUnsafe(days, all.days ?? days)
 	const records = Num.round(Num.multiply(all.records ?? 0, part), 0)
 	const bytes = all.bytes === null ? null : Num.round(Num.multiply(all.bytes, part), 0)

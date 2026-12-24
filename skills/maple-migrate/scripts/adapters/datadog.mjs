@@ -107,7 +107,7 @@ const complete = async (ctx, path, body) => {
 			}
 			return answer
 		}
-		await ctx.sleep(wait)
+		if (wait < 32_000) await ctx.sleep(wait)
 	}
 	throw Object.assign(new Error(`Datadog did not finish ${path} in time, six times in a row`), { status: 504 })
 }

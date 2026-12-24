@@ -89,7 +89,8 @@ const afterStep = async (name: string) => {
 		stdio: "inherit",
 		env: { ...process.env, E2E_STEP: `${round}${name}`, E2E_REPO: repo.path(".") },
 	})
-	await new Promise((ended) => child.on("close", ended))
+	const code = await new Promise<number | null>((ended) => child.on("close", ended))
+	if (code !== 0) throw new Error(`The command after the step ${round}${name} ended with ${code}.`)
 }
 const until = async <A>(what: string, minutes: number, look: () => Promise<A | null>): Promise<A> => {
 	const end = Date.now() + minutes * MINUTE
@@ -537,10 +538,10 @@ const connect = async () => {
 	return storedId()
 }
 type Live = ReadonlyMap<string, number>
-/** The id as the tables and the imported rows have it, not as the API shows it. */
+/** The id of the migration that was just started, as the tables and the imported rows have it. */
 const storedId = async () => {
 	const [row]: ReadonlyArray<{ id: string }> =
-		await db`SELECT id FROM migrations WHERE stopped_at IS NULL AND finished_at IS NULL`
+		await db`SELECT id FROM migrations WHERE stopped_at IS NULL AND finished_at IS NULL ORDER BY created_at DESC LIMIT 1`
 	if (row === undefined) throw new Error("The migration is not in the database.")
 	return row.id
 }
@@ -900,9 +901,9 @@ const migrateAgain = async () => {
 
 try {
 	await setUpOldTools()
-	// Maple would leave out the days the last run imported.
-	await db`UPDATE migration_files SET imported_records = 0`
 	const migration = await step("1. Start and connect", connect)
+	// Maple would leave out the days the last run imported.
+	await db`UPDATE migration_files SET imported_records = 0 WHERE org_id = (SELECT org_id FROM migrations WHERE id = ${migration})`
 	const live = await step("2. Read the old tools", read)
 	const inTime: Live = new Map([...live].slice(0, 2))
 	const late: Live = new Map([...live].slice(2))
@@ -913,7 +914,8 @@ try {
 	})
 	await step("4. Upload and import", () => importHistory(migration))
 	if (late.size > 0) await step("5. A late service goes live", () => goLiveLate(migration, late))
-	await expectStep("waiting_to_check")
+	// The assigned times of one or two services are more than a day old already.
+	await expectStep("waiting_to_check", "start_check")
 	await afterStep("imported")
 	await step("6. Compare every row", () => compare(migration, live))
 	await step("7. Compare dashboards and alerts, finish", () => check(migration, live))

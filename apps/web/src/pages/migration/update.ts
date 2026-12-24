@@ -168,6 +168,11 @@ export const migrationUpdate: Update = {
 				isReplace: false,
 			}),
 		),
-	AskedConfirm: ($, { confirm }) => $.evolve({ confirm }),
+	AskedConfirm: ($, { confirm }) => {
+		const migration = latestValueOf($.queries.migration)
+		return migration === null
+			? $.model
+			: $.evolve({ confirm: { migrationId: migration.id, question: confirm } })
+	},
 	DismissedConfirm: ($) => $.evolve({ confirm: null }),
 }

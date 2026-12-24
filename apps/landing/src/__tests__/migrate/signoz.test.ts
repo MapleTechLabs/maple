@@ -100,8 +100,8 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 				trace_id: "",
 				span_id: "",
 				text: "",
-				document: '{"message":"","order":{"id":7}}',
-				resources: "{}",
+				document: '{"message":null,"order":{"id":7}}',
+				resources: JSON.stringify({ "deployment.environment": "e".repeat(501) }),
 			}),
 			logRow(nanosAgo(2, 0), 4),
 		],
@@ -150,7 +150,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 			["other", "span-metrics", "skipped"],
 		]),
 	)
-	expect(maple.items.get("dashboard d2")?.reason).toContain("old format")
+	expect(maple.items.get("signoz dashboard d2")?.reason).toContain("old format")
 	expect(repo.read(".maple-migration/signoz/dashboard-d1.json")).toContain("Latency")
 	expect(repo.read(".maple-migration/signoz/alert-r1.json")).toContain("compositeQuery")
 
@@ -191,7 +191,11 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 			source_id: "2fXy00000000000000000000001",
 		},
 		expect.objectContaining({ severity: "warn", body: "plain" }),
-		expect.objectContaining({ service: "unknown_service", body: '{"order":{"id":7}}' }),
+		expect.objectContaining({
+			service: "unknown_service",
+			environment: "e".repeat(500),
+			body: '{"order":{"id":7}}',
+		}),
 	])
 	expect(maple.recordsOf("signoz", "traces")).toMatchObject([
 		{

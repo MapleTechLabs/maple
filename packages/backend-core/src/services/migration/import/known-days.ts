@@ -84,7 +84,8 @@ export type EarlierImports = Effect.Success<ReturnType<typeof loadImportedBefore
 
 /**
  * Rows of these services per environment and day, of one signal, without imported ones. The rollups of
- * logs and spans hold both, so of days that may have imported ones the raw rows are read.
+ * logs and spans hold both, so of days that may have imported ones the raw rows are read. Those are
+ * exact: a rollup tells only the hour of a first row.
  */
 const readDays = Effect.fn("MigrationImport.readDaysInMaple")(function* (
 	warehouse: Warehouse,
@@ -102,15 +103,17 @@ const readDays = Effect.fn("MigrationImport.readDaysInMaple")(function* (
 	})
 	const tenant = systemTenant(orgId, ALERTING_SYSTEM_USER_ID)
 	const readRows = (names: ReadonlyArray<string>, from: number, to: number) =>
-		warehouse.compiledQuery(
-			tenant,
-			CH.compileUnion(CH.migrationOwnDaysQuery(signal, names), {
-				orgId,
-				startTime: formatWarehouseDateTime(from),
-				endTime: formatWarehouseDateTime(to),
-			}),
-			{ profile: "aggregation", context: "migrationOwnDays" },
-		)
+		warehouse
+			.compiledQuery(
+				tenant,
+				CH.compileUnion(CH.migrationOwnDaysQuery(signal, names), {
+					orgId,
+					startTime: formatWarehouseDateTime(from),
+					endTime: formatWarehouseDateTime(to),
+				}),
+				{ profile: "aggregation", context: "migrationOwnDays" },
+			)
+			.pipe(Effect.map((rows) => Arr.map(rows, (row) => ({ ...row, isExact: true }))))
 	if (signal !== "metrics") {
 		const rows = yield* warehouse.compiledQuery(
 			tenant,
@@ -133,7 +136,12 @@ const readDays = Effect.fn("MigrationImport.readDaysInMaple")(function* (
 					Num.min(Num.sum(startOfDay(day), MIGRATION_DAY_MS), window.to),
 				),
 			{ concurrency: 4 },
-		).pipe(Effect.map((days) => [...from("rollup"), ...Arr.flatten(days)]))
+		).pipe(
+			Effect.map((days) => [
+				...Arr.map(from("rollup"), (row) => ({ ...row, isExact: false })),
+				...Arr.flatten(days),
+			]),
+		)
 	}
 	const days = yield* warehouse.compiledQuery(
 		tenant,
@@ -253,8 +261,8 @@ export const readKnownDays = Effect.fn("MigrationImport.readKnownDays")(function
 		const isKnown = (row: (typeof rows)[KnownSignal][number]) => {
 			const before = row.environment === "" && !sentUnnamed ? Num.min(live, migration.createdAt) : live
 			const firstSeen = parseWarehouseDateTime(row.firstSeen)
-			// Of logs and spans only the hour is known, so all of it has to be before the switch, if any.
-			const isAnyRowBefore = signal === "metrics" || before === now
+			// Of a rollup's rows only the hour is known, so all of it has to be before the switch, if any.
+			const isAnyRowBefore = row.isExact || before === now
 			return (
 				// Of the day it went live in an earlier migration, `cutOf` leaves out only what is after.
 				row.day !== liveBeforeDay &&

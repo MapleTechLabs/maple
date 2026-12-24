@@ -53,7 +53,7 @@ describe("planImport", () => {
 		expect(plan).toEqual({ importable: [], unwanted: [], isComplete: false })
 	})
 
-	it("takes complete days, the newest first, and issues last in the order they were sent", () => {
+	it("takes complete days, the newest first, and issues last, as they were sent last", () => {
 		const days = [
 			dayOf("2026-12-10", "issues"),
 			dayOf("2026-12-09", "issues"),
@@ -70,9 +70,9 @@ describe("planImport", () => {
 		expect(plan.importable).toEqual([
 			dayOf("2026-12-09"),
 			dayOf("2026-12-07"),
-			dayOf("2026-12-09", "issues"),
 			dayOf("2026-12-10", "issues"),
 		])
+		expect(plan.unwanted).toEqual([dayOf("2026-12-09", "issues")])
 		expect(plan.isComplete).toBe(false)
 	})
 

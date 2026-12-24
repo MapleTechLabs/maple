@@ -480,18 +480,17 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 					parameter: "to",
 				})
 			}
+			const refused = {
+				...refusals(TOOL, "source_id"),
+				"@maple/http/errors/MigrationConflictError": tooEarly(TOOL),
+			}
 			const found = yield* migrations
 				.itemToCheck(tenant.orgId, {
 					tool: params.tool,
 					kind: params.kind,
 					sourceId: params.source_id,
 				})
-				.pipe(
-					Effect.catchTags({
-						...refusals(TOOL, "source_id"),
-						"@maple/http/errors/MigrationConflictError": tooEarly(TOOL),
-					}),
-				)
+				.pipe(Effect.catchTags(refused))
 			const parts = yield* compareItem(found, period, params.expected)
 			const { migration, item } = yield* migrations
 				.recordComparison(tenant.orgId, {
@@ -501,7 +500,7 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 					parts,
 					note: params.note,
 				})
-				.pipe(Effect.catchTags(refusals(TOOL, "source_id")))
+				.pipe(Effect.catchTags(refused))
 			const isDifferent = item.check_state === "differs"
 			return {
 				message: `${untrustedText(item.name)} ${

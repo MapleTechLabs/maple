@@ -91,6 +91,7 @@ describe("checkStateAfter", () => {
 		const accepted = { checkState: "accepted", check } as const
 		expect(checkStateAfter(accepted, [differing])).toBe("accepted")
 		expect(checkStateAfter(accepted, [{ ...differing, actual: 201 }])).toBe("differs")
+		expect(checkStateAfter(accepted, [{ ...differing, unit: "duration_s" }])).toBe("differs")
 		expect(checkStateAfter(accepted, [differing, part()])).toBe("differs")
 		// The same numbers, but one of them no longer counts as a match.
 		const both = { checkState: "accepted", check: { ...check, parts: [differing, part()] } } as const
