@@ -11,9 +11,7 @@ on:
     workflow_dispatch:
     pull_request:
         paths:
-            - "apps/landing/src/content/docs/**"
-            - "apps/landing/src/pages/guides/**"
-            - "apps/landing/src/lib/integrations.ts"
+            - "apps/landing/src/**"
             - "apps/landing/scripts/check-installs.ts"
             - "apps/landing/scripts/install-commands.ts"
             - "skills/**"

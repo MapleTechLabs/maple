@@ -69,7 +69,7 @@ const announceHref = m.hero_announce_href();
             media="(min-width: 1800px)"
             type="image/avif"
             srcset="/art/maple-rome-ultrawide-1920.avif 1920w, /art/maple-rome-ultrawide-2560.avif 2560w, /art/maple-rome-ultrawide-3840.avif 3840w"
-            sizes="100vw"
+            sizes="max(100vw, calc((min(100vh, 1080px) - 76px) * 3))"
         />
         <source media="(min-width: 1800px)" srcset="/art/maple-rome-ultrawide.webp" />
         <source
