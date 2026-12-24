@@ -1,5 +1,5 @@
 import { RPC_SYSTEM_ALIASES } from "@maple/domain/semconv"
-import { DB_SYSTEM_ALIASES } from "@maple/domain/tinybird/db-query-shape-sql"
+import { DB_SYSTEM_ALIASES, HYPERDRIVE_DB_NAMESPACE } from "@maple/domain/tinybird/db-query-shape-sql"
 import { quoteWhereValue } from "@maple/domain/where-clause"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 
@@ -39,6 +39,8 @@ const systemClause = (key: string, aliases: Readonly<Record<string, string>>, cu
  * - rpc: `rpc.service`, else the service part of `rpc.method` (`Service/Method`),
  *   else the system. JSON-RPC methods contain a slash and name no service.
  * - messaging: the destination, else the system.
+ * - database: the system and the database's name, else its address. A Hyperdrive row
+ *   stands for many opaque names, so it opens the system's spans.
  *
  * An edge named after its system holds the spans that name nothing else, plus
  * any whose destination or service is literally that name, so the drill matches
@@ -56,7 +58,12 @@ export function dependencyDrillWhereClause(
 		case "service":
 			return spans(`server.address contains ${value}`)
 		case "database":
-			return spans(systemClause("db.system.name", DB_SYSTEM_ALIASES, target))
+			return spans(
+				systemClause("db.system.name", DB_SYSTEM_ALIASES, system),
+				...(target === "" || target === HYPERDRIVE_DB_NAMESPACE
+					? []
+					: [`(db.namespace = ${value} OR server.address = ${value})`]),
+			)
 		case "messaging":
 			return namedBySystem
 				? spans(

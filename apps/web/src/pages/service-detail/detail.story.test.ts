@@ -487,6 +487,10 @@ describe("service detail tabs", () => {
 				assert.include(asked?.url, '/traces?services=["payment-svc"]')
 				assert.include(asked?.url, "db.system.name")
 				assert.include(asked?.url, "postgresql")
+				assert.include(
+					Str.replaceAll("+", " ")(asked?.url ?? ""),
+					'(db.namespace = "orders" OR server.address = "orders")',
+				)
 			}),
 		)
 
