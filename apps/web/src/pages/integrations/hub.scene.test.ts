@@ -64,6 +64,21 @@ it("integrations hub", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// scraping switched off on every target is paused, not healthy
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* givenHub({
+					statuses: {
+						...connected(),
+						scrapeTargets: { ok: [{ ...PROMETHEUS_TARGET, enabled: false }] },
+					},
+				})
+				s.expect(button(/^Prometheus.*Paused/)).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// a failed read says so once, and Try again reads only the failed ones again
 	await expect(
 		run(

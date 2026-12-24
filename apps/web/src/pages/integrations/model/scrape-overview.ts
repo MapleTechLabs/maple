@@ -29,7 +29,7 @@ export const scrapeStatus = (statuses: Statuses, targetType: "prometheus" | "pla
 			const noun = targetType === "planetscale" ? "org" : "target"
 			return {
 				label: `${countLabel(targets.length, noun)} · ${enabled} enabled`,
-				variant: failing ? "warn" : "ok",
+				variant: failing ? "warn" : enabled === 0 ? "outline" : "ok",
 			}
 		},
 		unavailableStatus,
@@ -49,8 +49,11 @@ export const scrapeOverview = (statuses: Statuses, targetType: "prometheus" | "p
 			const noun = targetType === "planetscale" ? "org" : "target"
 			return {
 				kind: "connected",
-				health: failing > 0 ? "attention" : "healthy",
-				stateLabel: failing > 0 ? "Needs attention" : "Healthy",
+				...(failing > 0
+					? { health: "attention", stateLabel: "Needs attention" }
+					: enabled === 0
+						? { health: "pending", stateLabel: "Paused" }
+						: { health: "healthy", stateLabel: "Healthy" }),
 				context: countLabel(targets.length, `scrape ${noun}`),
 				stat: `${enabled} of ${targets.length} enabled`,
 				lastSync: lastSyncOf(maxMs(Arr.map(targets, (t) => isoMs(t.last_scrape_at))), "scraped"),
