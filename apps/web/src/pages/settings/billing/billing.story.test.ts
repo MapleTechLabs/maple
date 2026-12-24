@@ -145,7 +145,7 @@ describe("Billing tab", () => {
 				const s = yield* scene({}, fx.standaloneAccount(), fx.billingPlans(), {
 					failedWithCredits: 40,
 				})
-				s.expect(Locator.text("Couldn't load daily spend")).toExist()
+				s.expect(Locator.text("Couldn't load AI credits")).toExist()
 				s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(RefreshBilling)
 				expect(argsFor(s, RefreshBilling)).toEqual({ reads: ["daily", "aiUsage"] })
 				s.resolve(RefreshBilling, Component.noop)
