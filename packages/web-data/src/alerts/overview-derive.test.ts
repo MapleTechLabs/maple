@@ -3,7 +3,14 @@ import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { formatSignalValue } from "./form-utils"
-import { blindSpots, fireLanes, incidentValues, ruleConditionSummary, ruleHeadroom } from "./overview-derive"
+import {
+	blindSpots,
+	fireLanes,
+	incidentTitle,
+	incidentValues,
+	ruleConditionSummary,
+	ruleHeadroom,
+} from "./overview-derive"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 import type { DerivedRuleStatus } from "./rule-status"
@@ -111,6 +118,14 @@ it("labels AI alerts by severity regardless of notification delivery", () => {
 	expect(incidentValues({ ...incident, severity: "warning" }).now).toBe("Warning")
 	expect(incidentValues({ ...incident, status: "resolved" }).now).toBe("Resolved")
 	expect(formatSignalValue("smart_alert", 2)).toBe("Critical")
+})
+
+it("says a monitor is back up only when a check saw it", () => {
+	const outage = { signalType: "uptime", ruleName: "checkout-api", status: "resolved" } as const
+	expect(incidentTitle(makeIncident({ ...outage, lastObservedValue: 0 }))).toBe("checkout-api is back up")
+	expect(incidentTitle(makeIncident({ ...outage, lastObservedValue: 1 }))).toBe(
+		"checkout-api: incident resolved",
+	)
 })
 
 describe("fireLanes", () => {
