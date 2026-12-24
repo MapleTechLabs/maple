@@ -92,6 +92,7 @@ import {
 	listWindowOf,
 	backToTracesHref,
 	decodeTraceId,
+	replayWindow,
 	snappedCorrelationWindow,
 	TraceView as TraceViewName,
 } from "./trace-route"
@@ -303,10 +304,7 @@ const TraceViewDef = Html.component({
 		},
 		replay: {
 			query: ReadTraceReplay,
-			args: ({ props }) =>
-				Option.getOrUndefined(
-					Option.map(decodeTraceId(props.traceId), (traceId) => ({ orgId: props.orgId, traceId })),
-				),
+			args: ({ props, queries }) => replayArgs(props, queries.hierarchy),
 		},
 	},
 })
@@ -332,6 +330,25 @@ function correlationArgs(props: TraceViewProps, hierarchy: HierarchyResult): Cor
 						}),
 					),
 		),
+	)
+}
+
+/** The URL's time places the window without the trace; a link without one waits for it. */
+function replayArgs(props: TraceViewProps, hierarchy: HierarchyResult): CorrelationArgs | undefined {
+	const window = Option.orElse(
+		Option.flatMap(Option.fromUndefinedOr(props.t), (time) => replayWindow(time, 0)),
+		() =>
+			Option.flatMap(loadedOf(hierarchy), (trace) =>
+				replayWindow(trace.traceStartTime, trace.data.totalDurationMs),
+			),
+	)
+	return Option.getOrUndefined(
+		Option.zipWith(decodeTraceId(props.traceId), window, (traceId, { startTime, endTime }) => ({
+			orgId: props.orgId,
+			traceId,
+			startTime,
+			endTime,
+		})),
 	)
 }
 

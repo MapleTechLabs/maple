@@ -1,6 +1,7 @@
 /** The trace page's URL: its id, the list filters riding on it, and its correlation window. */
 import { TraceId } from "@maple/domain"
 import { spanAttributeFilterKey } from "@maple/domain/where-clause"
+import { MAX_SESSION_MS } from "@maple/domain/query-engine"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
@@ -33,6 +34,13 @@ export const snappedCorrelationWindow = (traceStartTime: string, totalDurationMs
 	Option.map(correlationWindow(traceStartTime, totalDurationMs), ({ startTime, endTime }) => ({
 		startTime: snapTimestamp(startTime),
 		endTime: snapTimestamp(endTime),
+	}))
+
+/** When a session that saw the trace may have started: up to a session's longest life before it. */
+export const replayWindow = (traceTime: string, totalDurationMs: number) =>
+	Option.map(snappedCorrelationWindow(traceTime, totalDurationMs), ({ startTime, endTime }) => ({
+		startTime: formatWarehouseDateTime(Num.subtract(parseWarehouseDateTime(startTime), MAX_SESSION_MS)),
+		endTime,
 	}))
 
 // The list filters riding on the trace page's URL, for the way back to /traces: everything but

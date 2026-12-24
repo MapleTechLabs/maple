@@ -134,7 +134,13 @@ describe("trace", () => {
 					traceId: FIXTURE_TRACE,
 					timestamp: "2026-10-01 11:43:32",
 				})
-				assert.deepStrictEqual(argsOf(s, "replay"), { orgId: "org_parity", traceId: FIXTURE_TRACE })
+				// a session that saw the trace may have started a day before it
+				assert.deepStrictEqual(argsOf(s, "replay"), {
+					orgId: "org_parity",
+					traceId: FIXTURE_TRACE,
+					startTime: "2026-09-30 11:38:30",
+					endTime: "2026-10-01 11:48:30",
+				})
 				assert.isUndefined(argsOf(s, "logsCount"))
 			}),
 		)
