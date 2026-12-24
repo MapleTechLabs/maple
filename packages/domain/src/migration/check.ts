@@ -33,7 +33,11 @@ export const attainmentMatches = (expected: number | null, actual: number | null
 		? expected === actual
 		: Num.round(distance(actual, expected), 6) <= 0.1
 
-const plain = (value: number | null): string => (value === null ? "no data" : `${Num.round(value, 4)}`)
+/** A small number keeps its digits: two that differ must not both read as 0. */
+const plain = (value: number | null): string =>
+	value === null
+		? "no data"
+		: `${value !== 0 && distance(value, 0) < 0.01 ? Number(value.toPrecision(3)) : Num.round(value, 4)}`
 
 const PART_LABELS = {
 	fired: "Times fired",

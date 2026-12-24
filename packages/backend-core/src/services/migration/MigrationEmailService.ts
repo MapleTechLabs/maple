@@ -4,7 +4,7 @@
 
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Migrations, type MigrationRow } from "@maple/db/tables"
-import { type ClerkRequestError, makeFindVerifiedPrimaryEmail } from "@maple/auth"
+import { type ClerkRequestError, makeFindVerifiedMemberEmail } from "@maple/auth"
 import { MIGRATION_SERVICE_SILENT_MS, MigrationUnavailableError } from "@maple/domain/migration/model"
 import { checkReadyAt, firstLiveAt, movingServices, silentServiceOf } from "@maple/domain/migration/next-step"
 import { type MigrationEmailProps, renderMigrationEmail } from "@maple/email/migration"
@@ -33,15 +33,18 @@ import { loadMigrationParts, toMigrationSummary } from "./migration-view"
 export class MigrationEmailRecipient extends Context.Service<
 	MigrationEmailRecipient,
 	{
-		/** Null without a verified address. */
-		readonly verifiedEmail: (userId: UserId) => Effect.Effect<string | null, ClerkRequestError>
+		/** Null without a verified address, and for someone who left the organization. */
+		readonly verifiedEmail: (
+			userId: UserId,
+			orgId: OrgId,
+		) => Effect.Effect<string | null, ClerkRequestError>
 		readonly orgName: (orgId: OrgId) => Effect.Effect<string>
 	}
 >()("@maple/backend/services/MigrationEmailRecipient", {
 	make: Effect.gen(function* () {
 		const env = yield* Env
 		return {
-			verifiedEmail: makeFindVerifiedPrimaryEmail(env),
+			verifiedEmail: makeFindVerifiedMemberEmail(env),
 			orgName: (orgId: OrgId) => resolveOrgName(env, orgId),
 		}
 	}),
@@ -108,9 +111,11 @@ export class MigrationEmailService extends Context.Service<
 			if (claimed.length === 0) return null
 			const unclaim: PG.UpdateSetOf<typeof Migrations> = { [column]: null }
 			const deliver = Effect.gen(function* () {
-				const to = yield* recipient.verifiedEmail(migration.createdBy)
+				const to = yield* recipient.verifiedEmail(migration.createdBy, migration.orgId)
 				if (to === null) {
-					yield* Effect.logWarning("Migration email was not sent: no verified address")
+					yield* Effect.logWarning(
+						"Migration email was not sent: no member with a verified address",
+					)
 					return
 				}
 				const orgName = yield* recipient.orgName(migration.orgId)
