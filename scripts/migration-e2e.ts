@@ -586,8 +586,13 @@ const mergePullRequest = async (migration: string) => {
 	await report("open")
 	await expectStep("merge_pull_request")
 	await afterStep("pull-request")
-	// Maple looks for live data from here on. The services switched hours ago, so the pull request is older.
-	await db`UPDATE migration_pull_requests SET created_at = ${new Date(firstLiveAt - HOUR)} WHERE migration_id = ${migration}`
+	// Maple looks for live data from here on. The services switched hours ago, so the pull request is older,
+	// and the migration older still: what a service sent before its migration began is no switch. The second
+	// migration stays the newer one.
+	const openedAt = firstLiveAt - HOUR
+	const startedAt = openedAt - (round === "" ? HOUR : HOUR / 2)
+	await db`UPDATE migration_pull_requests SET created_at = ${new Date(openedAt)} WHERE migration_id = ${migration}`
+	await db`UPDATE migrations SET created_at = ${new Date(startedAt)} WHERE id = ${migration}`
 	await report("merged")
 	await expectStep("waiting_for_data")
 	// Maple looks back days only once after a merge, and may do so before the live data is sent. A merge

@@ -44,7 +44,7 @@ Between 00:00 and 01:00 UTC the runner waits: it sends a day one hour after it e
 It ends with "Everything matched." or the list of what did not, and exits with 1. A migration that is
 open when it starts is stopped.
 
-Two things would take a day, so the script changes them in Postgres: the pull request is older than the
-services' first data, and before the check the switch moves back by 24 hours, with a day less of history. For
+Two things would take a day, so the script changes them in Postgres: the migration and its pull request
+are older than the services' first data, and before the check the switch moves back by 24 hours, with a day less of history. For
 a moment the late service has switched just now, to see the wait for the last day of history. The script also
 makes Maple forget what the last run imported, or those days would be left out.

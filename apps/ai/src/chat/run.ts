@@ -135,6 +135,8 @@ export interface ChatRunInput {
 	readonly agent?: AgentDefinition
 	/** Runs `run_code` programs for an agent that offers it; absent, the tool is not offered. */
 	readonly codeExecutor?: Layer.Layer<CodeExecutor>
+	/** A bug hunt already read this review's diff, so it is offered no child reviewers. */
+	readonly bugHunted?: boolean
 	/** Withhold the direct tools `run_code` can call, so reads go through programs. The eval's variant. */
 	readonly codeOnly?: boolean
 	/** The message the user just sent, which is this run's input. */
@@ -243,7 +245,7 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 	// A review's own pass may hand groups of a large pull request's files to child reviewers, who
 	// read with the same tools, `run_code` included.
 	const fanout = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(review), (review) =>
+		Option.map(Option.fromUndefinedOr(input.bugHunted === true ? undefined : review), (review) =>
 			buildReviewFanout(
 				Toolkit.merge(direct, ...(codeMode === undefined ? [] : [codeMode.toolkit])),
 				input.model,
