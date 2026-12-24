@@ -297,6 +297,10 @@ export const unsetProblems = (graph: AlertFlowGraph): ReadonlyArray<FlowProblem>
 		}
 	})
 
+/** Every step has what it needs: only such a graph can be validated or replayed by the API. */
+export const isGraphComplete = (graph: AlertFlowGraph): boolean =>
+	graph.nodes.length > 0 && unsetProblems(graph).length === 0
+
 /** The structural checks the API runs too, answered locally while the API call is pending. */
 export const structuralProblems = (graph: AlertFlowGraph): ReadonlyArray<FlowProblem> => {
 	if (graph.nodes.length === 0) return []
