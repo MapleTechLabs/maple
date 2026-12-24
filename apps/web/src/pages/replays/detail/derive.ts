@@ -86,5 +86,14 @@ export const realOffsetFrom = (startTime: number, totalMs: number, timestamp: st
 	return Num.ReducerMax.combine(0, Num.ReducerMin.combine(Num.subtract(epoch, startTime), totalMs))
 }
 
+/** The clock events and traces are placed on: the recording's, or the session's own when none plays. */
+export const clockWindowOf = (model: Model): { readonly startTime: number; readonly totalMs: number } => {
+	const session = detailOf(model)
+	const startMs = session === undefined ? Number.NaN : parseChTimestampMs(session.startTime)
+	return model.player.totalMs > 0 || session === undefined || !Number.isFinite(startMs)
+		? { startTime: model.meta.startTime, totalMs: model.player.totalMs }
+		: { startTime: startMs, totalMs: durationOf(session) ?? MAX_SESSION_MS }
+}
+
 export const realOffsetOf = (model: Model, timestamp: string): number | undefined =>
 	realOffsetFrom(model.meta.startTime, model.player.totalMs, timestamp)

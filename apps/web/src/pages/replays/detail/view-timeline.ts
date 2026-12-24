@@ -1,4 +1,5 @@
 import { StatusDot } from "@maple/views/kit/StatusDot"
+import { clockWindowOf } from "./derive"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { countLabel, formatDuration } from "@maple/ui/lib/format"
@@ -177,8 +178,7 @@ const tracesOf = (model: Model) => ({
 	traceSummaries: model.traceSummaries,
 	spans: model.spans,
 	expandedTraces: model.expandedTraces,
-	startTime: model.meta.startTime,
-	totalMs: model.player.totalMs,
+	...clockWindowOf(model),
 })
 type TracesView = ReturnType<typeof tracesOf>
 

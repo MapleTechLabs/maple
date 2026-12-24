@@ -30,7 +30,7 @@ import { Number as Num, Array as Arr, Record as Rec, String as Str, Option } fro
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 import { MARKER_SOFT, MARKER_TEXT } from "../recording/replay-meta"
-import { realOffsetFrom } from "./derive"
+import { clockWindowOf, realOffsetFrom } from "./derive"
 import { ReplayDetailMessage as Message } from "./messages"
 import type { EventFilter, EventRow, Model, RailTab, ReplayDetail, TraceSummary } from "./model"
 import { sessionTab } from "./view-session"
@@ -145,12 +145,11 @@ const railOf = (model: Model) => ({
 	openEventIndex: model.openEventIndex,
 	transcript: model.transcript,
 	traceSummaries: model.traceSummaries,
-	startTime: model.meta.startTime,
-	totalMs: model.player.totalMs,
+	...clockWindowOf(model),
 })
 type RailView = ReturnType<typeof railOf>
 
-/** A warehouse timestamp's clock offset in the recording. */
+/** A warehouse timestamp's clock offset in the recording, or in a session without one. */
 const clockAt = (model: RailView, timestamp: string): string => {
 	const offset = realOffsetFrom(model.startTime, model.totalMs, timestamp)
 	return offset === undefined ? EMPTY_VALUE : formatClock(offset)
