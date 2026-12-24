@@ -180,7 +180,11 @@ export const runCorrelateNode = (
 				const nowMs = yield* currentDecisionNow
 				const outcome = corrOutcome.port === "met" ? ("passed" as const) : ("suppressed" as const)
 				const detail =
-					corrOutcome.port === "met" ? "all signals breaching" : "the other signals stayed healthy"
+					corrOutcome.port !== "met"
+						? "the other signals stayed healthy"
+						: node.mode === "any"
+							? "a signal breaching"
+							: "all signals breaching"
 				yield* attachProjection(
 					{
 						nodeId: node.id,
