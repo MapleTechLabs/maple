@@ -71,8 +71,8 @@ const Editor = (h: H, state: ViewState) => {
 				},
 				Typography(h, { size: "2xs", tone: "muted" }).children(
 					paths.direction === "after"
-						? "what people did next, from the first time they reached this"
-						: "how people got here, back from the last time they reached this",
+						? "what people did in the 24 hours after they first reached this"
+						: "how people got here, in the 24 hours before they last reached this",
 				),
 			),
 			StepBuilder(h, {
