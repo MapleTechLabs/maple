@@ -170,6 +170,9 @@ const logTiers = async (ctx) => {
 		flex = await countOf(ctx, LOGS, range.start, range.end, "flex")
 	} catch (error) {
 		if (error.status !== 400 && error.status !== 403) throw error
+		ctx.log(
+			`logs: Datadog refuses to search Flex Logs (HTTP ${error.status}), so only the logs in its indexes are counted and moved. Nothing is missing if the organization has no Flex Logs: ${cut(error.text ?? "", 200)}`,
+		)
 	}
 	if (flex === 0) return (tiers = ["indexes"])
 	const [indexed] = (await page(ctx, LOGS, { ...range, tier: "indexes", limit: 1 })).body.data ?? []
@@ -517,7 +520,10 @@ async function* pointsOf(ctx, metric, start, end) {
 	}
 }
 
-/** Datadog can't count points, so this reads yesterday for a few queries and takes that for all. */
+/**
+ * Datadog can't count points, so this reads yesterday for a few queries and takes that for all. How far
+ * back they go is asked for each one, as it limits what is imported.
+ */
 const metricHolding = async (ctx) => {
 	const { queries } = await metricPlan(ctx)
 	if (queries.length === 0) return { signal: "metrics", days: 0, records: 0 }
@@ -525,17 +531,19 @@ const metricHolding = async (ctx) => {
 	const today = new Date(new Date().toISOString().slice(0, 10))
 	let points = 0
 	let oldest = Date.now()
-	for (const metric of looked) {
-		for await (const _ of pointsOf(ctx, metric, new Date(today - DAY_MS), today)) points += 1
+	for (const metric of queries) {
+		if (looked.includes(metric)) {
+			for await (const _ of pointsOf(ctx, metric, new Date(today - DAY_MS), today)) points += 1
+		} else {
+			// Asked too, to list every one Datadog refuses.
+			await seriesOf(ctx, metric.query, new Date(today - 3_600_000), today)
+		}
+		if (refusedQueries.has(metric.query)) continue
 		const query = metric.query.replace(/ by \{.*?\}/, "").replace(/\.rollup\(.*?\)$/, "")
 		for (const { times, values } of await seriesOf(ctx, query, daysAgo(LONGEST_DAYS), today, DAY_MS)) {
 			const at = values.findIndex((value) => value !== null)
 			if (at !== -1) oldest = Math.min(oldest, times[at])
 		}
-	}
-	// Asks the others for an hour, to list every one Datadog refuses.
-	for (const { query } of queries.filter((metric) => !looked.includes(metric))) {
-		await seriesOf(ctx, query, new Date(today - 3_600_000), today)
 	}
 	const days = Math.min(LONGEST_DAYS, Math.ceil((Date.now() - oldest) / DAY_MS))
 	ctx.log(

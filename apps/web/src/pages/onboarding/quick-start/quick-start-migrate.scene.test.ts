@@ -77,6 +77,7 @@ describe("moving over from other tools", () => {
 								...MIGRATING,
 								activeStep: "team",
 								completedSteps: { plan: true, stack: true, connect: true, live: true },
+								skippedSteps: ["connect", "live"],
 								connectDeferred: false,
 								// The overview's setup card would wait for data.
 								checklistDismissed: true,
@@ -94,6 +95,15 @@ describe("moving over from other tools", () => {
 			completedSteps: { plan: true, stack: true, connect: false, live: false },
 			checklistDismissed: false,
 		})
+		// Back on the connect step, Continue again still knows what it skipped.
+		const twice = withMigrating(continueMigrating(continueMigrating(MIGRATING)), false)
+		expect(twice.completedSteps).toMatchObject({ connect: false, live: false })
+		// Done with data of its own before: that stays done.
+		const done = { ...STORED, completedSteps: { plan: true, stack: true, connect: true, live: true } }
+		expect(withMigrating(continueMigrating({ ...done, isMigrating: true }), false)).toMatchObject({
+			completedSteps: done.completedSteps,
+		})
+		expect(withMigrating(withMigrating(done, true), false)).toEqual({ ...done, isMigrating: false })
 		const dismissed = { ...STORED, checklistDismissed: true }
 		expect(withMigrating(dismissed, true)).toEqual({ ...dismissed, isMigrating: true })
 		expect(withMigrating(withMigrating(dismissed, true), false)).toEqual({

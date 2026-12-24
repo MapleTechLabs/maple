@@ -24,7 +24,9 @@ const LIVE = { traces: LIVE_AT, logs: LIVE_AT, metrics: LIVE_AT }
 const CHECK_AT = LIVE_AT + MIGRATION_CHECK_AFTER_MS
 const SILENT_AT = LIVE_AT + MIGRATION_SERVICE_SILENT_MS + 1
 
-const makeWorld = (options: { readonly address?: null; readonly isDown?: true } = {}) => {
+const makeWorld = (
+	options: { readonly address?: null; isDown?: "for now" | "for good" | undefined } = {},
+) => {
 	const sent: Array<{ readonly to: string; readonly subject: string; readonly html: string }> = []
 	const layer = Layer.effect(MigrationEmailService, MigrationEmailService.make).pipe(
 		Layer.provideMerge(
@@ -50,7 +52,12 @@ const makeWorld = (options: { readonly address?: null; readonly isDown?: true } 
 					isConfigured: true,
 					send: (to, subject, html) =>
 						options.isDown
-							? Effect.fail(new EmailDeliveryError({ message: "provider down" }))
+							? Effect.fail(
+									new EmailDeliveryError({
+										message: "provider down",
+										permanent: options.isDown === "for good",
+									}),
+								)
 							: Effect.sync(() => void sent.push({ to, subject, html })),
 				}),
 			),
@@ -270,6 +277,17 @@ describe("MigrationEmailService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("mails that the import failed also while the agent still reads another tool", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(LIVE_AT + HOUR_MS, {
+				migration: { importState: "failed", importError: "Refused.", readFinishedAt: null },
+			})
+			yield* sendDue
+			assert.deepStrictEqual(subjects(world), ["The import stopped · Acme"])
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("waits for the days a service that went live late adds to an import that was done", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
@@ -302,7 +320,7 @@ describe("MigrationEmailService", () => {
 
 	for (const { reason, ...options } of [
 		{ reason: "no verified address", address: null },
-		{ reason: "the provider is down", isDown: true },
+		{ reason: "the provider refuses the address", isDown: "for good" },
 	] as const) {
 		it.effect(`does not try an email twice: ${reason}`, () => {
 			const world = makeWorld(options)
@@ -314,4 +332,18 @@ describe("MigrationEmailService", () => {
 			}).pipe(Effect.provide(world.layer))
 		})
 	}
+
+	it.effect("tries an email again a quarter of an hour after the provider was down", () => {
+		const options: Parameters<typeof makeWorld>[0] = { isDown: "for now" }
+		const world = makeWorld(options)
+		return Effect.gen(function* () {
+			const now = LIVE_AT + HOUR_MS
+			yield* seed(now)
+			assert.strictEqual(yield* sendDue, now + HOUR_MS / 4)
+			assert.isNull((yield* migrationRow()).historyEmailAt)
+			options.isDown = undefined
+			assert.strictEqual(yield* at(now + HOUR_MS / 4), CHECK_AT)
+			assert.deepStrictEqual(subjects(world), [HISTORY])
+		}).pipe(Effect.provide(world.layer))
+	})
 })

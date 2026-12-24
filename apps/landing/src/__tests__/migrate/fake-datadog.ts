@@ -226,6 +226,20 @@ export const makeFakeDatadog = (options: {
 	const flex = byTime([...(options.flex ?? []), ...(options.isFlexForAll ? indexed : [])])
 	const spans = byTime(options.spans ?? [])
 	const metrics = options.metrics ?? {}
+	const others = Arr.filter(
+		Object.keys(metrics),
+		(name) => !JSON.stringify([dashboard, monitors]).includes(name),
+	)
+	const shown = {
+		...dashboard,
+		widgets: [
+			...dashboard.widgets,
+			...Arr.map(others, (name, index) => ({
+				id: index + 2,
+				definition: { type: "query_value", requests: [{ q: `avg:${name}{*}` }] },
+			})),
+		],
+	}
 	let refusals = 0
 
 	const windowOf = (path: string) => `${path} ${Math.floor(Date.now() / 1000 / period)}`
@@ -469,7 +483,7 @@ export const makeFakeDatadog = (options: {
 			},
 			{
 				path: `/api/v1/dashboard/${dashboard.id}`,
-				respond: needs("dashboards_read", () => VendorFake.json(dashboard)),
+				respond: needs("dashboards_read", () => VendorFake.json(shown)),
 			},
 			{
 				path: "/api/v1/monitor",

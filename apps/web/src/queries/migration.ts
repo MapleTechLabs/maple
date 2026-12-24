@@ -148,9 +148,11 @@ export class ListMigrationDays extends Query.Service<ListMigrationDays>()("maple
 	)
 }
 
-/** The poll: only the migration itself, not each open page of items or the days. */
+/** The poll: the migration, and what an open sheet shows while that is a single read. */
 export class PollMigration extends Command.Service<PollMigration>()("migration/Poll", {
-	invalidates: () => [GetMigration],
+	args: { readsSheet: Schema.Boolean },
+	invalidates: ({ readsSheet }) =>
+		readsSheet ? [GetMigration, ListMigrationItemsPage, ListMigrationDays] : [GetMigration],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

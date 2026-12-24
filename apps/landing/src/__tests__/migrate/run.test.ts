@@ -156,8 +156,26 @@ it("sends the rest of a day Maple opened again after it imported a part", async 
 
 	const ran = await run(["upload", ...TOY], large)
 	expect(ran.output).toContain(`${day} sent records=120000 parts=3 tool_count=120000\n`)
+	expect(ran.output).not.toContain("handed out other records")
 	expect(maple.files.size).toBe(3)
 	expect(maple.days.has(day)).toBe(true)
+})
+
+it("says when a day has other records than the part Maple imported before", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	await run(["inventory", ...TOY])
+	const large = { TOY_RECORDS: "120000" }
+	await run(["upload", ...TOY], large)
+	const day = `toy logs ${dayBefore(1)}`
+	maple.finishImport(`${day} 0`)
+	maple.days.delete(day)
+
+	// As many as before, but each file starts one record later.
+	const ran = await run(["upload", ...TOY], { ...large, TOY_SKIPS: "1" })
+	expect(ran.output).toContain(
+		`note: Toy handed out other records of ${day} than before: 120000 now, and Maple holds 120000.`,
+	)
 })
 
 it("replaces the files Maple refused of a day it imported a part of", async () => {
@@ -172,12 +190,14 @@ it("replaces the files Maple refused of a day it imported a part of", async () =
 	const again = ["upload", ...TOY, "--day", dayBefore(1), "--again"]
 	const ran = await run(again, { TOY_RECORDS: "119999" })
 	expect(ran.output).toContain(`${day} sent records=119999 parts=3`)
-	expect(ran.output).not.toContain("note: Maple holds")
+	expect(ran.output).not.toContain("handed out other records")
 
 	// The first file stays as it was imported, whatever is read now.
 	maple.refuse(day)
 	const other = await run(again, { TOY_RECORDS: "4" })
-	expect(other.output).toContain(`note: Maple holds 50000 records of ${day}, not 4.`)
+	expect(other.output).toContain(
+		`handed out other records of ${day} than before: 4 now, and Maple holds 50000.`,
+	)
 })
 
 it("cuts records over Maple's limits and says how many", async () => {
@@ -592,6 +612,18 @@ it("stops at the number of issues Maple takes and says so", async () => {
 	expect(ran.output).toContain("note: Maple takes 20000 issues per migration.")
 	expect(maple.recordsOf("toy", "issues")).toHaveLength(20_000)
 	expect(maple.recordsOf("toy", "issues").at(-1)).toMatchObject({ source_id: "19999" })
+})
+
+it("says that issues asked for by an older day are sent as they are now", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	const env = { TOY_ISSUES: "2" }
+	await run(["inventory", ...TOY], env)
+	const ran = await run(["upload", ...TOY, "--signal", "issues", "--day", dayBefore(3)], env)
+	expect(ran.output).toContain(
+		`toy issues have no past days: they are sent as they are now, as ${dayBefore(0)}`,
+	)
+	expect(ran.output).toContain(`toy issues ${dayBefore(0)} sent records=2`)
 })
 
 it("counts the issues of the other tools again after a restart, and says nothing about missing history", async () => {

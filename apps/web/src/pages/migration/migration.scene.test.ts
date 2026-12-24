@@ -258,6 +258,24 @@ it("shows which alerts it turns on, then turns on the ones that are checked", as
 	).resolves.toBeUndefined()
 })
 
+it("keeps the list with what was left out when some alerts could not be turned on", async () => {
+	const sheet = { _tag: "Alerts", migrationId: MIGRATION_ID, off: ["alert-ready-2"] } as const
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(
+					seededMigrationPage({ pending: "enable_alerts", sheet }),
+					migrationFixtureProps(ORG),
+				)
+				s.loaded("migration", MIGRATION_AT.turn_on_alerts)
+				s.send(settled("enable_alerts", MIGRATION_AT.turn_on_alerts))
+				expect(s.model.sheet).toEqual(sheet)
+				s.resolve(ShowToast, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("leaves all alerts off when asked to", async () => {
 	await expect(
 		run(
@@ -369,16 +387,40 @@ it("says on a phone what was found and where it stands", async () => {
 	).resolves.toBeUndefined()
 })
 
-it("polls the migration without its items and days", () => {
-	const poll = PollMigration.make({})
+it("polls the migration, and the items and days of an open sheet", () => {
 	const id = MIGRATION_ID
-	expect(Query.invalidatesEntry(poll, GetMigration, { orgId: ORG, id: null })).toBe(true)
-	expect(
-		Query.invalidatesEntry(poll, ListMigrationItemsPage, { orgId: ORG, id, ...EVERY_ITEM, cursor: null }),
-	).toBe(false)
-	expect(
-		Query.invalidatesEntry(poll, ListMigrationDays, { orgId: ORG, id, tool: "datadog", signal: "logs" }),
-	).toBe(false)
+	for (const readsSheet of [false, true]) {
+		const poll = PollMigration.make({ readsSheet })
+		const items = { orgId: ORG, id, ...EVERY_ITEM, cursor: null }
+		const days = { orgId: ORG, id, tool: "datadog", signal: "logs" } as const
+		expect(Query.invalidatesEntry(poll, GetMigration, { orgId: ORG, id: null })).toBe(true)
+		expect(Query.invalidatesEntry(poll, ListMigrationItemsPage, items)).toBe(readsSheet)
+		expect(Query.invalidatesEntry(poll, ListMigrationDays, days)).toBe(readsSheet)
+	}
+})
+
+it("repeats the reads of a sheet unless more pages of it are loaded", async () => {
+	const items = { _tag: "Items", filter: EVERY_ITEM, openItem: null } as const
+	const sheets = [
+		[null, false],
+		[{ _tag: "Days", migrationId: MIGRATION_ID, tool: "datadog", signal: "logs" }, true],
+		[{ ...items, cursors: [] }, true],
+		[{ ...items, cursors: ["next"] }, false],
+	] as const
+	for (const [sheet, readsSheet] of sheets) {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(seededMigrationPage({ sheet }), migrationFixtureProps(ORG))
+					// Without a migration the sheet has nothing to read here.
+					s.loaded("migration", null)
+					s.send(MigrationMessage.Ticked({ nowMs: MIGRATION_NOW }))
+					s.expectHas(PollMigration.make({ readsSheet }))
+					s.resolve(PollMigration, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	}
 })
 
 it("announces a copy button by its label", async () => {
@@ -475,7 +517,6 @@ it("leaves the start page's address once a migration is open", async () => {
 				s.send(MigrationMessage.Ticked({ nowMs: MIGRATION_NOW }))
 				s.expectHas(Navigate.make({ url: "/migration", isReplace: true }))
 				s.resolve(Navigate, Component.noop)
-				// The poll reads the migration, not the items and days of an open sheet.
 				s.resolve(PollMigration, Component.noop)
 			}),
 		),

@@ -277,6 +277,42 @@ it.each([
 	expect(maple.recordsOf("datadog", "logs")).toHaveLength(7)
 })
 
+it("says that it only sees the indexes when Datadog refuses a search in Flex", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const datadog = makeFakeDatadog({
+		logs: Arr.makeBy(3, (index) => log(after(daysAgo(1), index), index)),
+		before: ({ body }) =>
+			body.includes('"storage_tier":"flex"')
+				? Response.json({ errors: ["Flex Logs is not enabled"] }, { status: 403 })
+				: undefined,
+	})
+	const { run } = await setUp(datadog, maple)
+	const listed = await run("inventory")
+	expect(listed).toMatchObject({ code: 0 })
+	expect(listed.output).toContain("Datadog refuses to search Flex Logs (HTTP 403)")
+	expect(maple.tools.get("datadog")?.signals?.[0]).toMatchObject({ signal: "logs", records: 3 })
+})
+
+it("offers as many days as the metric that goes back furthest", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const metrics = Object.fromEntries(
+		Arr.makeBy(22, (index) => [
+			`shop.metric_${index}`,
+			{
+				type: "gauge" as const,
+				since: daysAgo(index === 7 ? 60 : 5, 0),
+				series: [{ tags: ["service:checkout-api"], value: 1 }],
+			},
+		]),
+	)
+	const { run } = await setUp(makeFakeDatadog({ metrics }), maple)
+	const listed = await run("inventory")
+	expect(listed).toMatchObject({ code: 0 })
+	expect(listed.output).toContain("metrics: 22 queries per day")
+	const holding = maple.tools.get("datadog")?.signals?.find(({ signal }) => signal === "metrics")
+	expect(holding).toMatchObject({ days: 61 })
+})
+
 it("paces itself by the rate limit headers and gets through an outage", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
 	const outages = [

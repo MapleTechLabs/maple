@@ -129,6 +129,8 @@ Run it in the background with its output in a file. It sends the days selected i
 
 `DIFFERS` means the tool counts another number than the adapter read. Find out why, fix the adapter and send that day again with `--day <day> --again`. That works until Maple has imported the day, so look at the first lines soon.
 
+A line with `left out`, `note:` or `can be missing` is a gap in the history. Read the whole output for them, report each with `report_migration_problem`, so that it is on the Migration page, and tell the person before the old tool goes.
+
 Exit codes of the runner: 0 done, or waiting as the last line says. 1 error in the adapter. 2 wrong command. 3 wrong records. 4 no access to the old tool. 5 Maple refused. 6 no answer for now, run it again. The message names what to fix.
 
 ## 5. Dashboards, alerts, SLOs and monitors

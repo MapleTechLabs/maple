@@ -74,7 +74,12 @@ export const migrationUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	Ticked: ($, { nowMs }) => {
 		const migration = latestValueOf($.queries.migration)
-		const next = $.evolve({ nowMs, prompt: openPrompt($.model, migration) }).run(PollMigration.make({}))
+		const { sheet } = $.model
+		// "Load more" adds a read per page, and those are not all repeated every few seconds.
+		const readsSheet = sheet?._tag === "Days" || (sheet?._tag === "Items" && sheet.cursors.length === 0)
+		const next = $.evolve({ nowMs, prompt: openPrompt($.model, migration) }).run(
+			PollMigration.make({ readsSheet }),
+		)
 		// Else the page would go back to the start once this migration is over.
 		return $.props.search.view === "start" && migration !== null && migration.next_step.turn !== "done"
 			? next.run(Navigate.make({ url: MIGRATION_URL, isReplace: true }))
@@ -117,19 +122,28 @@ export const migrationUpdate: Update = {
 					}),
 				)
 	},
-	SettledChange: ($, { kind, failure }) =>
-		failure === null
-			? // Only what asked for this change closes: another sheet or question may be open by now.
-				$.evolve({
-					pending: null,
-					confirm:
-						$.model.confirm !== null && CONFIRMED_KIND[$.model.confirm.question._tag] === kind
-							? null
-							: $.model.confirm,
-					sheet:
-						kind === "enable_alerts" && $.model.sheet?._tag === "Alerts" ? null : $.model.sheet,
-				})
-			: $.evolve({ pending: null }).run(toast("error", FAILED_CHANGE[kind], failure.message)),
+	SettledChange: ($, { kind, migration, failure }) => {
+		if (failure !== null) {
+			return $.evolve({ pending: null }).run(toast("error", FAILED_CHANGE[kind], failure.message))
+		}
+		// Some rules failed, so Maple still asks: the sheet stays, with the alerts that were left out.
+		const isPartial = kind === "enable_alerts" && migration?.next_step.code === "turn_on_alerts"
+		// Only what asked for this change closes: another sheet or question may be open by now.
+		const next = $.evolve({
+			pending: null,
+			confirm:
+				$.model.confirm !== null && CONFIRMED_KIND[$.model.confirm.question._tag] === kind
+					? null
+					: $.model.confirm,
+			sheet:
+				kind === "enable_alerts" && !isPartial && $.model.sheet?._tag === "Alerts"
+					? null
+					: $.model.sheet,
+		})
+		return isPartial
+			? next.run(toast("error", "Some alerts are still off", "Try again, or leave them off."))
+			: next
+	},
 	ClickedTurnOnAlerts: ($, { itemIds }) => {
 		const migration = latestValueOf($.queries.migration)
 		return migration === null || $.model.pending !== null

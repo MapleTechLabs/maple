@@ -42,6 +42,7 @@ import {
 	expectedIssues,
 	importedShare,
 	isOpen,
+	plannedHistory,
 	isShared,
 	itemTotals,
 	notMoved,
@@ -605,7 +606,7 @@ export const PlanPanel = (h: H, state: PageState, migration: V2Migration) => {
 			TableBody(h).children(
 				...Group(h, "Data", [
 					...(expectedIssues(migration) === 0 ? [] : [issueRow(h, migration)]),
-					...Arr.map(migration.history, (row) => signalRow(h, state, migration, row)),
+					...Arr.map(plannedHistory(migration), (row) => signalRow(h, state, migration, row)),
 				]),
 				...Group(
 					h,

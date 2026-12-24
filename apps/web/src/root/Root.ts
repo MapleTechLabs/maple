@@ -195,15 +195,7 @@ export const startNativeLab = (container: HTMLElement, entry: NativePageEntry, o
 			route: options.route,
 			session: Session.SignedIn({ maybeOrgId: Option.some(OrgId.make(options.orgId)) }),
 			clerk: ClerkPhase.Unused(),
-			// Entering an organization clears the row, so a lab that shows it starts out entered.
-			shell:
-				options.migrationStatus === undefined
-					? base.shell
-					: {
-							...base.shell,
-							maybeOrgId: Option.some(options.orgId),
-							migrationStatus: options.migrationStatus,
-						},
+			shell: { ...base.shell, migrationStatus: options.migrationStatus ?? null },
 		}
 		yield* BrowserHost.mountEffect(Root, Effect.succeed({ initial }), container, {
 			key: "maple-lab-root",

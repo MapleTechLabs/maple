@@ -119,7 +119,8 @@ export const enterOrg =
 			isInfraConfirmed: false,
 			dashboards: DashboardsData.Idle(),
 			alertsInboxCount: null,
-			migrationStatus: null,
+			// Without a previous org this is what the root started with: null, or a lab's row.
+			migrationStatus: Option.isNone(model.maybeOrgId) ? model.migrationStatus : null,
 			onCall: OnCallData.Idle(),
 			onCallNextReadAtMs: null,
 			onCallBackoffMs: 0,

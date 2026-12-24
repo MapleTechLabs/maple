@@ -323,12 +323,14 @@ const seriesOf = async (ctx, from, to, names) => {
 		rows.map((row) => {
 			const scope = JSON.parse(row.scope)
 			const resource = own(JSON.parse(row.resources))
-			const isTotal = row.mode === "Cumulative" && ["true", "1"].includes(row.grows)
+			// A sum that can also fall is a level, no counter.
+			const grows = ["true", "1"].includes(row.grows)
+			const isTotal = grows && row.mode === "Cumulative"
 			const record = {
 				type: "metric",
 				...originOf(resource),
 				name: cut(row.metric, 500),
-				kind: isTotal || row.mode === "Delta" ? "counter" : "gauge",
+				kind: isTotal || (grows && row.mode === "Delta") ? "counter" : "gauge",
 				unit: cut(row.measure, 500) || null,
 				attributes: {
 					...own(JSON.parse(row.labels)),
