@@ -10,7 +10,7 @@ import {
 	MigrationTools,
 	type MigrationRow,
 } from "@maple/db/tables"
-import type { V2MigrationUpdateParams } from "@maple/domain/http/v2"
+import { isoTimestamp, type V2MigrationUpdateParams } from "@maple/domain/http/v2"
 import {
 	MIGRATION_HISTORY_SIGNALS,
 	MigrationConflictError,
@@ -168,11 +168,12 @@ const acceptItem = Effect.fnUntraced(function* (
 	db: MapleDb,
 	migration: MigrationRow,
 	itemId: string,
+	seenCheckedAt: string | undefined,
 	now: number,
 ) {
 	const rows = yield* db.run(
 		PG.from(MigrationItems)
-			.select("name", "checkState")
+			.select("name", "checkState", "check")
 			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id), $.id.eq(itemId)]),
 	)
 	const item = rows[0]
@@ -180,6 +181,16 @@ const acceptItem = Effect.fnUntraced(function* (
 	if (item.checkState === "accepted") return []
 	if (item.checkState !== "differs") {
 		return yield* conflict(migration, `"${item.name}" doesn't differ from its original.`)
+	}
+	if (
+		seenCheckedAt !== undefined &&
+		item.check !== null &&
+		isoTimestamp(item.check.checkedAt) !== seenCheckedAt
+	) {
+		return yield* conflict(
+			migration,
+			`"${item.name}" was compared again in the meantime. Look at its new numbers first.`,
+		)
 	}
 	yield* db.run(
 		PG.update(MigrationItems)
@@ -227,7 +238,9 @@ export const applyMigrationChange = Effect.fnUntraced(function* (
 		change.import === undefined ? unchanged : setImport(db, migration, change.import),
 		change.skip_tool === undefined ? unchanged : skipTool(db, migration, change.skip_tool, now),
 		change.skip_service === undefined ? unchanged : skipService(db, migration, change.skip_service, now),
-		change.accept_item === undefined ? unchanged : acceptItem(db, migration, change.accept_item, now),
+		change.accept_item === undefined
+			? unchanged
+			: acceptItem(db, migration, change.accept_item, change.accept_checked_at, now),
 	])
 	yield* writeActivity(db, migration, "person", now, Arr.flatten(lines))
 	// The end comes first: the merge of the last removal finishes a migration that is still open.
