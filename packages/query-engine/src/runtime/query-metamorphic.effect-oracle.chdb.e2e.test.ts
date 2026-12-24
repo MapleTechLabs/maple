@@ -736,15 +736,26 @@ interface PageHistory {
 }
 
 /**
- * Every second row moved to the last minutes before `to`, where the narrow probes look. Each span
- * is a trace of its own, so a trace list has one row per root.
+ * Every second row moved to the last minutes before `to`, where the narrow probes look, on few enough
+ * seconds that rows often tie. Each row has a trace of its own: it names the row, and a trace list
+ * has one row per root.
  */
 const crowded = (w: World, to: number): World => {
-	const move = <A extends { readonly at: number }>(rows: ReadonlyArray<A>) =>
-		Arr.map(rows, (row, i) => (i % 2 === 0 ? row : { ...row, at: Number.max(0, to - (row.at % 400)) }))
-	const spans = Arr.map(move(w.spans), (span, i) => ({ ...span, trace: `trace-${i}` }))
-	return { ...w, spans, logs: move(w.logs) }
+	const move = <A extends { readonly at: number; readonly trace: string }>(rows: ReadonlyArray<A>) =>
+		Arr.map(rows, (row, i) => ({
+			...row,
+			trace: `trace-${i}`,
+			at: i % 2 === 0 ? row.at : Number.max(0, to - (row.at % 20) * 20),
+		}))
+	return { ...w, spans: move(w.spans), logs: move(w.logs) }
 }
+
+/** A listed row: its second, and the trace that names it. */
+interface PageRow {
+	readonly at: string
+	readonly trace: string
+}
+const rowKey = (row: PageRow) => `${row.at} ${row.trace}`
 
 const cursorOf = (h: PageHistory) => (h.list === "span search" ? Option.none() : h.cursor)
 
@@ -789,7 +800,7 @@ const newestPages = Oracle.law({
 		"For every log, span, span search, root span or trace list, a page holds exactly the newest matching rows of the window after its offset and before its cursor.",
 	authority:
 		"The lists are ordered by time, newest first. They look for a page in narrow recent slices before the whole window (ch/queries/newest-first.ts), and no slice may change which rows are returned.",
-	limits: "One org, up to 30 rows on whole seconds inside a six-hour window. Rows are compared by time, because the order among ties is free. The trace list is held to it where it pages over raw spans, one span per trace.",
+	limits: "One org, up to 30 rows on whole seconds inside a six-hour window. Rows on one second may come in any order, and any of them may end the page. The trace list is held to it where it pages over raw spans, one span per trace.",
 	owns: ["packages/query-engine/src/ch/queries/newest-first.ts#newestRowsFloor"],
 	histories: {
 		arbitrary: Gen.map(
@@ -826,7 +837,7 @@ const newestPages = Oracle.law({
 	},
 	resolve: (h: PageHistory) => h,
 	model: (h) => {
-		const rows: ReadonlyArray<Pick<Span, "at" | "service">> =
+		const rows: ReadonlyArray<Pick<Span, "at" | "service" | "trace">> =
 			h.list === "logs"
 				? h.world.logs
 				: h.list === "root spans"
@@ -848,27 +859,54 @@ const newestPages = Oracle.law({
 					() => true,
 				),
 		)
-		const newest = Arr.sort(
-			Arr.map(matching, (row) => row.at),
-			Order.flip(Order.Number),
+		const newest = Arr.map(
+			Arr.sortWith(matching, (row) => row.at, Order.flip(Order.Number)),
+			(row): PageRow => ({ at: chDateTime(WINDOW_START_MS + row.at * 1_000), trace: row.trace }),
 		)
-		return Arr.map(Arr.take(Arr.drop(newest, h.offset), h.limit), (at) =>
-			chDateTime(WINDOW_START_MS + at * 1_000),
-		)
+		return {
+			times: Arr.map(Arr.take(Arr.drop(newest, h.offset), h.limit), (row) => row.at),
+			matching: Arr.map(newest, rowKey),
+		}
 	},
 	run: (h) =>
 		Effect.gen(function* () {
 			const [orgId = ""] = yield* seed(h.world, h.list === "logs" ? "logs" : "traces", [0])
 			const store = yield* ChdbEngine
 			const rows = yield* store.query(pageSql(h, orgId))
-			return Arr.map(rows, (row) => Str.slice(0, 19)(String(row.timestamp ?? row.startTime)))
+			return Arr.map(rows, (row): PageRow => ({
+				at: Str.slice(0, 19)(String(row.timestamp ?? row.startTime)),
+				trace: String(row.traceId),
+			}))
 		}),
-	check: (_h, observed, expected) => Oracle.differs("newest page", observed, expected),
+	check: (_h, observed, expected) => {
+		const listed = Arr.map(observed, rowKey)
+		return Oracle.first(
+			Oracle.differs(
+				"newest page",
+				Arr.map(observed, (row) => row.at),
+				expected.times,
+			),
+			// Each listed row is a matching one, and none is listed twice.
+			Oracle.differs(
+				"rows of the page",
+				listed,
+				Arr.intersection(Arr.dedupe(listed), expected.matching),
+			),
+		)
+	},
 	calibrations: [
 		{
 			name: "the newest row skipped",
 			history: "logs, a page in the last minutes",
+			label: "newest page",
 			corrupt: (observed) => Arr.drop(observed, 1),
+		},
+		{
+			name: "a row that does not match, on a matching row's second",
+			history: "span search, a page in the last minutes",
+			label: "rows of the page",
+			corrupt: (observed) =>
+				Arr.map(observed, (row, i) => (i === 0 ? { ...row, trace: "other" } : row)),
 		},
 	],
 })
