@@ -256,7 +256,7 @@ it("sends a day an hour after it ended, the newest first", async () => {
 	const early = await run(["upload", ...TOY])
 	expect(early.code).toBe(0)
 	expect(early.output).not.toContain(dayBefore(1))
-	expect(early.output.indexOf(dayBefore(2))).toBeLessThan(early.output.indexOf(dayBefore(3)))
+	expect(early.output).toMatch(new RegExp(`${dayBefore(2)}[^]*${dayBefore(3)}`))
 	expect(early.output).toContain("waiting: toy logs")
 	expect((await run(["upload", ...TOY, "--day", dayBefore(1)])).output).toContain(
 		`toy logs ${dayBefore(1)} can be sent from ${dayBefore(0)}T01:00:00.000Z\nwaiting: toy logs.`,
