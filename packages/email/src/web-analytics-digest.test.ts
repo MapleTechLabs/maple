@@ -50,6 +50,26 @@ it("deriveWebAnalyticsHeadline", () => {
 		expect.soft(standout).toBe("Top page: / (150 views).")
 		expect.soft(subject).toBe("Tiny Blog · Web analytics · 84 visitors")
 	}
+	{
+		// an empty last week is not a first: the delta reaches back one week only
+		const { headline, standout } = deriveWebAnalyticsHeadline({
+			...quietWebAnalyticsDigestProps,
+			summary: {
+				...quietWebAnalyticsDigestProps.summary,
+				visitors: { value: 84, delta: { kind: "new" } },
+			},
+			ai: {
+				...quietWebAnalyticsDigestProps.ai,
+				referrals: {
+					sessions: 3,
+					delta: { kind: "new" },
+					byProduct: [{ label: "ChatGPT", icon: null, value: 3, share: 1, delta: { kind: "new" } }],
+				},
+			},
+		})
+		expect.soft(headline).toBe("84 visitors this week, up from none last week.")
+		expect.soft(standout).toBe("ChatGPT sent 3 visits, after none last week.")
+	}
 })
 
 describe("hasWebAnalyticsContent", () => {
