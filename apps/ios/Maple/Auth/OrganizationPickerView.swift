@@ -23,6 +23,7 @@ struct OrganizationPickerView: View {
 	@Environment(SessionController.self) private var session
 	@Environment(\.dismiss) private var dismiss
 	@State private var isSwitching = false
+	@State private var isRetrying = false
 
 	var body: some View {
 		NavigationStack {
@@ -32,7 +33,7 @@ struct OrganizationPickerView: View {
 				if session.memberships.isEmpty {
 					if session.membershipsLoaded {
 						noMemberships
-					} else if let error = session.organizationError {
+					} else if !isRetrying, let error = session.organizationError {
 						loadFailed(error)
 					} else {
 						// Still fetching. Showing the "no organizations" dead end
@@ -120,7 +121,12 @@ struct OrganizationPickerView: View {
 			EmptyStateView(title: "No organizations to show", message: message)
 				.fixedSize(horizontal: false, vertical: true)
 			HStack(spacing: 8) {
-				panelButton("Try again") { await session.loadMemberships() }
+				panelButton("Try again") {
+					// The skeleton takes this button's place, so one retry runs at a time.
+					isRetrying = true
+					await session.loadMemberships()
+					isRetrying = false
+				}
 				if mode == .gate { panelButton("Sign out") { await session.signOut() } }
 			}
 		}
