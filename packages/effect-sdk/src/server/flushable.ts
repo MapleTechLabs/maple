@@ -239,7 +239,11 @@ export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
 	const sampler = makeHeadSampler(
 		() => config.traceSampleRate ?? resolveTraceSampleRate(readProcessEnv(globalThis)),
 	)
-	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleServerSDK]" })
+	const reportDrop = makeDropReporter({
+		onDrop: config.onDrop,
+		logPrefix: "[MapleServerSDK]",
+		hasFixedQueue: true,
+	})
 	const spans: SpanBuffer = makeSpanBuffer({
 		...config,
 		onFull: reportDrop("traces", "queue_full"),
