@@ -92,6 +92,11 @@ describe("checkStateAfter", () => {
 		expect(checkStateAfter(accepted, [{ ...differing, actual: 201 }])).toBe("differs")
 		expect(checkStateAfter(accepted, [differing, part()])).toBe("differs")
 		expect(checkStateAfter(accepted, [part()])).toBe("matches")
+
+		const noData = part({ actual: null, matches: false })
+		const withoutData = { checkState: "accepted", check: { ...check, parts: [noData] } } as const
+		expect(checkStateAfter(withoutData, [noData])).toBe("accepted")
+		expect(checkStateAfter(withoutData, [{ ...noData, note: "Maple ran out of time" }])).toBe("differs")
 	})
 })
 
