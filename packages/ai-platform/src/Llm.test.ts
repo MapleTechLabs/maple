@@ -27,6 +27,8 @@ import { PR_REVIEW_MODELS } from "@maple/domain/http"
 
 import {
 	DEFAULT_DECISION_MODEL,
+	DEFAULT_HUNTED_REVIEW_MODEL,
+	DEFAULT_REVIEW_HUNT_MODEL,
 	layerDecisionModel,
 	layerLlm,
 	loadLlmSettings,
@@ -374,15 +376,22 @@ describe("resolveSecurityAuditDiscoveryFallback", () => {
 	})
 })
 
-it("resolveReviewHuntModel is off until a deployment names a model", () => {
-	expect.soft(Option.isNone(resolveReviewHuntModel(openRouterEnv))).toBe(true)
-	const hunter = resolveReviewHuntModel({
-		...openRouterEnv,
-		MAPLE_REVIEW_HUNT_MODEL_OPENROUTER: "openai/gpt-6.2-sol",
-	})
-	expect.soft(Option.getOrUndefined(hunter)?.name).toBe("openai/gpt-6.2-sol")
+it("a hunted review runs on two models of its own, under the same overrides", () => {
+	const hunter = Option.getOrThrow(resolveReviewHuntModel(openRouterEnv))
+	expect.soft(hunter.name).toBe(DEFAULT_REVIEW_HUNT_MODEL)
 	// Not the unknown-model default, which would cut a long report short.
-	expect.soft(Option.getOrUndefined(hunter)?.limits.output).toBeGreaterThan(8_000)
+	expect.soft(hunter.limits.output).toBeGreaterThan(8_000)
+	expect
+		.soft(Option.isNone(resolveReviewHuntModel({ ...openRouterEnv, MAPLE_LLM_PROVIDER: "workers-ai" })))
+		.toBe(true)
+
+	const eu = { ...openRouterEnv, MAPLE_REGION: "eu" }
+	expect
+		.soft(resolveReviewModel(eu, undefined, Option.none(), true, true).name)
+		.toBe(DEFAULT_HUNTED_REVIEW_MODEL)
+	expect
+		.soft(resolveReviewModel(eu, undefined, Option.some("openai/gpt-6.1-sol"), true, true).name)
+		.toBe("openai/gpt-6.1-sol")
 })
 
 it("resolveReviewModel", () => {

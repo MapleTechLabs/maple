@@ -20,6 +20,8 @@ export interface ChildFindings {
 	/** What one bug hunter reported. */
 	readonly addHunted: (findings: ReadonlyArray<PrReviewFindingSubmission>) => void
 	readonly hunted: () => ReadonlyArray<PrReviewFindingSubmission>
+	/** Replaces what was hunted with what held once it was checked. */
+	readonly settleHunted: (findings: ReadonlyArray<PrReviewFindingSubmission>) => void
 }
 
 export const makeChildFindings = (
@@ -27,7 +29,7 @@ export const makeChildFindings = (
 	initialHunted: ReadonlyArray<PrReviewFindingSubmission> = [],
 ): ChildFindings => {
 	const found: Array<PrReviewFindingSubmission> = [...initial]
-	const hunted: Array<PrReviewFindingSubmission> = [...initialHunted]
+	let hunted: Array<PrReviewFindingSubmission> = [...initialHunted]
 	// A restarted review's children report again what the dead attempt's did: kept once.
 	const keepNew = (
 		kept: Array<PrReviewFindingSubmission>,
@@ -41,6 +43,9 @@ export const makeChildFindings = (
 		all: () => found,
 		addHunted: (findings) => keepNew(hunted, findings),
 		hunted: () => hunted,
+		settleHunted: (findings) => {
+			hunted = [...findings]
+		},
 	}
 }
 

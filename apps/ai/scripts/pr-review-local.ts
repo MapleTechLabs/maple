@@ -21,8 +21,8 @@
  * system prompt), `--out <dir>`, `--allow-exec` (lets `sandbox_exec` run `node` and `bun` in the
  * commit's worktree, as production's sandbox does; this runs model-written code on your machine).
  * `--historical` disables execution and reads outside the selected head's ancestry.
- * `--hunt-model <openrouter id>` starts the review with a bug hunt on that model, as production does
- * where `MAPLE_REVIEW_HUNT_MODEL_OPENROUTER` is set.
+ * `--hunt` starts the review with a bug hunt, as production does in the `reviewBugHunt` rollout;
+ * `--hunt-model <openrouter id>` does so on that model.
  * `--number <n>` preserves the PR identity when replaying a local range.
  * `--pr-text <path>` is a JSON file with the `title` and `body` a replayed range's pull request had;
  * without it a range is described by its head commit's message.
@@ -108,6 +108,7 @@ interface Args {
 	readonly number: number
 	readonly repoDir: string | undefined
 	readonly model: string | undefined
+	readonly hunt: boolean
 	readonly huntModel: string | undefined
 	readonly promptFile: string | undefined
 	readonly out: string
@@ -143,6 +144,7 @@ const parseArgs = (argv: ReadonlyArray<string>): Args => {
 			arg === "--allow-exec" ||
 			arg === "--historical" ||
 			arg === "--code-mode" ||
+			arg === "--hunt" ||
 			arg === "--code-only"
 		) {
 			flags.set(Str.slice(2)(arg), "true")
@@ -169,6 +171,7 @@ const parseArgs = (argv: ReadonlyArray<string>): Args => {
 		number,
 		repoDir: flags.get("repo-dir"),
 		model: flags.get("model"),
+		hunt: flags.has("hunt") || flags.has("hunt-model"),
 		huntModel: flags.get("hunt-model"),
 		promptFile: flags.get("prompt-file"),
 		out: resolve(flags.get("out") ?? join(SCRIPT_DIR, ".pr-review-runs")),
@@ -1049,6 +1052,7 @@ export const reviewLocally = async (
 			Option.none(),
 			// As the turn runner does for this agent's unattended pass; without it a replay reasons less.
 			AGENTS["pr-review"].autonomousReasoning === true,
+			args.hunt,
 		)
 	const rules = readRules(clone.dir, pr.base.sha)
 	const kickoff = buildReviewKickoff({
@@ -1228,12 +1232,13 @@ export const reviewLocally = async (
 	console.log(
 		`Reviewing with ${model.name} (budget: ${agent.budget.maxToolCalls} calls, tools: ${PR_REVIEW_TOOLS.length})\n`,
 	)
-	const huntModel = resolveReviewHuntModel(settings, model.tags)
+	const huntModel = args.hunt ? resolveReviewHuntModel(settings, model.tags) : Option.none()
 	const start = Option.isNone(huntModel)
 		? { agent, text: kickoff }
 		: await Effect.runPromise(
 				withBugHunt(agent, {
 					model: huntModel.value,
+					checker: model,
 					executor,
 					tenant,
 					pullRequest: { repository, number: args.number },

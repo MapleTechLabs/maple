@@ -11,7 +11,7 @@ import type { McpToolExecutorApi } from "../../mcp/dispatcher"
 import { renderChangedFiles, renderFileDiffs } from "../../mcp/tools/pull-request"
 import { AGENTS } from "../agents"
 import { makeRunUsage } from "../usage"
-import { huntGroups, withBugHunt } from "./bug-hunt"
+import { huntGroups, settleFinding, withBugHunt } from "./bug-hunt"
 import { makeChildFindings } from "./child-findings"
 import { makeReviewCoverage } from "./coverage"
 import { makeReviewLedger } from "./ledger"
@@ -54,7 +54,11 @@ const prose: ReadonlyArray<Response.StreamPartEncoded> = [
 	{ type: "finish", reason: "stop", usage: USAGE },
 ]
 
-/** Runs a hunt whose model plays `respond` for each call, given the call's prompt as JSON. */
+const report = (items: ReadonlyArray<unknown>) => callTool("report", { report: items })
+const isCheck = Str.includes("<finding n=")
+const HOLDS = { n: 1, real: true, introduced: true, weight: "bug", reason: "src/a.ts:1 drops it" }
+
+/** Runs a hunt whose hunters and checkers both play `respond` for each call, given the call's prompt as JSON. */
 const huntWith = async (
 	respond: (prompt: string, call: number) => ReadonlyArray<Response.StreamPartEncoded>,
 ) => {
@@ -106,6 +110,7 @@ const huntWith = async (
 	const start = await Effect.runPromise(
 		withBugHunt(AGENTS["pr-review"], {
 			model,
+			checker: model,
 			executor,
 			tenant: TENANT,
 			pullRequest: { repository: "octo/shop", number: 7 },
@@ -119,11 +124,13 @@ const huntWith = async (
 }
 
 describe("withBugHunt", () => {
-	it("briefs the pass with what the hunt found and counts its files as read", async () => {
-		const { start, review, prompts, asked, usage } = await huntWith((_, call) =>
-			call === 1
-				? callTool("search_code", { searches: [{ pattern: "orders" }, { pattern: "retry" }] })
-				: callTool("report_bugs", { findings: [BUG] }),
+	it("briefs the pass with what the hunt found and the check kept, and counts its files as read", async () => {
+		const { start, review, prompts, asked, usage } = await huntWith((prompt, call) =>
+			isCheck(prompt)
+				? report([HOLDS])
+				: call === 1
+					? callTool("search_code", { searches: [{ pattern: "orders" }, { pattern: "retry" }] })
+					: report([BUG]),
 		)
 
 		assert.include(start.text, KICKOFF)
@@ -140,15 +147,31 @@ describe("withBugHunt", () => {
 			Arr.filter(asked, (name) => name === "sandbox_grep"),
 			2,
 		)
-		// The report ends the hunt, and both calls are billed with the review.
-		assert.lengthOf(prompts, 2)
-		assert.strictEqual(usage.input, 2)
+		// A report ends its run: two calls of the hunter and one of the checker, billed with the review.
+		assert.lengthOf(prompts, 3)
+		assert.strictEqual(usage.input, 3)
 		assert.isTrue(
 			Duration.isLessThanOrEqualTo(
 				Duration.fromInputUnsafe(start.agent.budget.maxDuration),
 				Duration.fromInputUnsafe(AGENTS["pr-review"].budget.maxDuration),
 			),
 		)
+	})
+
+	it("drops a finding the check refutes, and still counts the diff as read", async () => {
+		const { start, review } = await huntWith((prompt) =>
+			isCheck(prompt) ? report([{ ...HOLDS, real: false }]) : report([BUG]),
+		)
+
+		assert.lengthOf(review.childFindings.hunted(), 0)
+		assert.include(start.text, "Nothing it found held.")
+		assert.deepEqual(review.coverage.unread(), [])
+	})
+
+	it("keeps every finding when the checker never reports", async () => {
+		const { review } = await huntWith((prompt) => (isCheck(prompt) ? prose : report([BUG])))
+
+		assert.lengthOf(review.childFindings.hunted(), 1)
 	})
 
 	it("leaves the review as it was when the hunter never reports", async () => {
@@ -162,13 +185,24 @@ describe("withBugHunt", () => {
 	it("tells a hunter that keeps reading when its last turn has come", async () => {
 		const { review, prompts } = await huntWith((prompt) =>
 			Str.includes("No more reads")(prompt)
-				? callTool("report_bugs", { findings: [] })
+				? report([])
 				: callTool("read_code", { ranges: [{ path: "src/a.ts" }] }),
 		)
 
 		assert.lengthOf(prompts, 4)
 		assert.deepEqual(review.coverage.unread(), [])
 	})
+})
+
+it("settleFinding posts a bug as a warning at least, and a minor point as a note", () => {
+	const verdict = { ...HOLDS, weight: "bug" as const }
+	const severities = (severity: string, change: Partial<typeof verdict> | { weight: "minor" } = {}) =>
+		Arr.map(settleFinding({ ...BUG, severity }, { ...verdict, ...change }), (finding) => finding.severity)
+	assert.deepEqual(severities("critical"), ["critical"])
+	assert.deepEqual(severities("info"), ["warn"])
+	assert.deepEqual(severities("critical", { weight: "minor" }), ["info"])
+	assert.deepEqual(severities("critical", { introduced: false }), [])
+	assert.deepEqual(settleFinding(BUG, undefined), [BUG])
 })
 
 it("huntGroups keeps neighbours together and gives an oversized file its own hunter", () => {

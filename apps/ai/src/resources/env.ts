@@ -38,7 +38,7 @@ export const aiConfiguredEnv = (input: {
 		optionalPlain("MAPLE_TRIAGE_MODEL_OPENROUTER"),
 		optionalPlain("MAPLE_TRIAGE_MODEL_WORKERS_AI"),
 		optionalPlain("MAPLE_REVIEW_MODEL_OPENROUTER"),
-		// Turns on the bug hunt a review starts with (`@/chat/review/bug-hunt`).
+		// The bug hunt's model (`@/chat/review/bug-hunt`); the `reviewBugHunt` rollout turns the hunt on.
 		optionalPlain("MAPLE_REVIEW_HUNT_MODEL_OPENROUTER"),
 		// Providers OpenRouter tries first, e.g. `morph` to use an org-wide BYOK key.
 		optionalPlain("MAPLE_OPENROUTER_PROVIDER_ORDER"),

@@ -24,6 +24,7 @@ const orgOf = (id: string, name: string): ClerkOrganization => ({
 		dataSources: false,
 		deployments: false,
 		llmEvals: false,
+		reviewBugHunt: false,
 		securityAudit: false,
 		securityPosture: false,
 	},

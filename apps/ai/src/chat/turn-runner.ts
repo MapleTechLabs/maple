@@ -317,6 +317,7 @@ export const runChatSessionTurn = (
 			{ PrReviewConversationService },
 			{ OrgOpenRouterKeyService },
 			{ BillingCustomerResolver },
+			{ OrganizationFeatureFlagsService },
 		] = yield* loadModules(() =>
 			Promise.all([
 				import("@maple/backend-errors/InvestigationService"),
@@ -324,6 +325,7 @@ export const runChatSessionTurn = (
 				import("@maple/backend-pr-review/PrReviewConversationService"),
 				import("@maple/backend-core/org/OrgOpenRouterKeyService"),
 				import("@maple/backend-core/billing/BillingCustomerResolver"),
+				import("@maple/backend-core/org/OrganizationFeatureFlagsService"),
 			]),
 		)
 
@@ -700,6 +702,15 @@ export const runChatSessionTurn = (
 									sessionId: input.sessionId,
 									turnId: input.messageId,
 								})
+						// A review whose pull request is known starts with a bug hunt, in that rollout.
+						const huntModel =
+							prReviewId !== undefined &&
+							autonomous &&
+							Option.isSome(target) &&
+							(yield* (yield* OrganizationFeatureFlagsService).flags(tenant.orgId))
+								.reviewBugHunt
+								? resolveReviewHuntModel(settings, tags)
+								: Option.none()
 						const model = yield* Match.value(agent.model).pipe(
 							Match.when("triage", () =>
 								Effect.succeed(resolveTriageModel(settings, tags, autonomous)),
@@ -714,17 +725,18 @@ export const runChatSessionTurn = (
 												tags,
 												chosen,
 												autonomous && agent.autonomousReasoning === true,
+												Option.isSome(huntModel),
 											),
 										),
 									),
 							),
 							Match.exhaustive,
 						)
-						return { runTenant, target, pullRequest, dataSourcesSection, model }
+						return { runTenant, target, pullRequest, dataSourcesSection, model, huntModel }
 					}),
 				)
 				if (preflight === undefined) return
-				const { runTenant, target, pullRequest, dataSourcesSection, model } = preflight
+				const { runTenant, target, pullRequest, dataSourcesSection, model, huntModel } = preflight
 
 				// Clone the commit while the model reads the diff, rather than when its first source tool
 				// asks and waits on it. Forked OUTSIDE the preflight connection scope so the background
@@ -1021,15 +1033,12 @@ export const runChatSessionTurn = (
 					return
 				}
 
-				const huntModel =
-					review === undefined || Option.isNone(target)
-						? Option.none()
-						: resolveReviewHuntModel(settings, tags)
 				const start =
 					review === undefined || Option.isNone(target) || Option.isNone(huntModel)
 						? { agent, text }
 						: yield* withBugHunt(agent, {
 								model: huntModel.value,
+								checker: model,
 								executor: toolExecutor,
 								tenant: runTenant,
 								pullRequest: target.value,

@@ -126,6 +126,10 @@ export const checkpointedReviewState = (input: {
 				childFindings.addHunted(findings)
 				persist()
 			},
+			settleHunted: (findings) => {
+				childFindings.settleHunted(findings)
+				persist()
+			},
 		},
 	}
 }

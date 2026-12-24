@@ -11,7 +11,8 @@
  *
  * Flags: `--sample <n>` (the first n tasks in a fixed shuffled order, so a larger sample extends a
  * smaller one; default 10), `--skip <n>` (leave out the first n of that order, to measure on pull requests
- * no change was tuned on), `--tasks <ids>`, `--model <openrouter id>`, `--hunt-model <openrouter id>`, `--concurrency <n>` (default 3),
+ * no change was tuned on), `--tasks <ids>`, `--model <openrouter id>`, `--hunt on` (start with
+ * the bug hunt), `--hunt-model <openrouter id>`, `--concurrency <n>` (default 3),
  * `--out <dir>` (pass an earlier run's folder to resume it: finished tasks are kept).
  *
  * Not measured: the bench's judged precision, which needs its two agent judges. `matchedShare` is the
@@ -113,14 +114,24 @@ const fail = (message: string): never => {
 }
 
 const parseFlags = (argv: ReadonlyArray<string>) => {
-	const known = new Set(["bench", "sample", "skip", "tasks", "model", "hunt-model", "concurrency", "out"])
+	const known = new Set([
+		"bench",
+		"sample",
+		"skip",
+		"tasks",
+		"model",
+		"hunt",
+		"hunt-model",
+		"concurrency",
+		"out",
+	])
 	const flags = new Map<string, string>()
 	for (let i = 0; i < argv.length; i = Num.sum(i, 2)) {
 		const name = Str.replace(/^--/, "")(argv[i] ?? "")
 		const value = argv[Num.increment(i)]
 		if (!known.has(name) || value === undefined)
 			return fail(
-				"usage: review:bench --bench <validation-bench clone> [--sample n [--skip n] | --tasks ids] [--model id] [--hunt-model id] [--concurrency n] [--out dir]",
+				"usage: review:bench --bench <validation-bench clone> [--sample n [--skip n] | --tasks ids] [--model id] [--hunt on] [--hunt-model id] [--concurrency n] [--out dir]",
 			)
 		flags.set(name, value)
 	}
@@ -134,6 +145,7 @@ const parseFlags = (argv: ReadonlyArray<string>) => {
 		skip: flags.has("skip") ? count("skip", 1) : 0,
 		tasks: flags.get("tasks")?.split(","),
 		model: flags.get("model"),
+		hunt: flags.get("hunt") === "on",
 		huntModel: flags.get("hunt-model"),
 		concurrency: count("concurrency", 3),
 		out: resolve(
@@ -276,6 +288,7 @@ const runTask = async (task: Task, options: ReturnType<typeof parseFlags>): Prom
 		join(dir, "review"),
 		...(checkedOut ? [] : ["--historical"]),
 		...(options.model === undefined ? [] : ["--model", options.model]),
+		...(options.hunt ? ["--hunt"] : []),
 		...(options.huntModel === undefined ? [] : ["--hunt-model", options.huntModel]),
 	])
 	writeFileSync(join(dir, "review.log"), review.output)
