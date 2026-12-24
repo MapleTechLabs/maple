@@ -16,14 +16,15 @@ export type { BucketTooltip } from "../../charts/bucket-tooltip"
 export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) => {
 	const summaryRows = tooltip.summary ?? []
 	const hasFooter = tooltip.total !== undefined || summaryRows.length > 0
-	return h.div.class("grid min-w-[10rem] max-w-[22rem] items-start gap-1.5 text-2xs").children(
+	// `grid-cols-1` is `minmax(0, 1fr)`: an implicit column grows to the longest label, so nothing truncates.
+	return h.div.class("grid min-w-[10rem] max-w-[22rem] grid-cols-1 items-start gap-1.5 text-2xs").children(
 		HStack(h, {
 			gap: "2",
 			align: "center",
 			justify: "between",
 			className: "border-border-subtle border-b pb-1.5 font-medium text-foreground",
 		}).children(
-			h.span.class("truncate").children(tooltip.heading),
+			h.span.class("truncate").attr("title", tooltip.heading).children(tooltip.heading),
 			tooltip.badge !== undefined &&
 				h.span
 					.class(
@@ -31,7 +32,7 @@ export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) => {
 					)
 					.children(tooltip.badge),
 		),
-		h.div.class("grid gap-1").children(
+		h.div.class("grid grid-cols-1 gap-1").children(
 			Arr.map(tooltip.rows, (row, index) => {
 				const isQuiet = row.quiet === true
 				const isHighlighted = row.label === tooltip.highlighted
@@ -54,6 +55,7 @@ export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) => {
 							align: "center",
 							justify: "between",
 							grow: true,
+							shrink: true,
 							className: "leading-none",
 						}).children(
 							Typography(h, {
