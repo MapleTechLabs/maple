@@ -62,3 +62,18 @@ test("a hidden column stays hidden when a grouped table grows a column per query
 	)
 	expect(fields).toEqual(["name", "A"])
 })
+
+test("a table with no saved columns shows every query's column, whichever group answered first", () => {
+	const bare = storedOf(
+		boardWith("table", { kind: "query", resultShape: "breakdown", queries: [] }, {}),
+		"w",
+	)
+	const fields = Arr.map(
+		tableColumnsOf(bare, [
+			{ name: "web", A: 0.1 },
+			{ name: "api", A: 0.02, Errors: 12 },
+		]),
+		(column) => column.field,
+	)
+	expect(fields).toEqual(["name", "A", "Errors"])
+})

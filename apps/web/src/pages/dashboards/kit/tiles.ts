@@ -199,9 +199,11 @@ const TILE_TABLE = "[&_:is(th,td):first-child]:ps-3 [&_:is(th,td):last-child]:pe
  * after them. Those take its place, unitless: the saved unit is the first query's.
  */
 export const tableColumnsOf = (widget: Widget, rows: ReadonlyArray<Row>): ReadonlyArray<Column> => {
-	const columns = columnsOf(widget, rows, () => true)
 	// A group only one query answered lacks the other's key, so every row is asked.
 	const keys = Arr.dedupe(Arr.flatMap(rows, (row) => Rec.keys(row)))
+	if ((widget.display.columns ?? []).length === 0)
+		return Arr.map(keys, (key): Column => ({ field: key, header: key }))
+	const columns = columnsOf(widget, rows, () => true)
 	if (keys.length === 0 || keys.includes("value")) return columns
 	// The hidden ones count as named, or their data would come back as a column.
 	const named = [
