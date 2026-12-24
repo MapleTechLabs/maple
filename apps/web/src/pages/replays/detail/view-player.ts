@@ -229,7 +229,8 @@ const statusOverlay = (h: H, status: PlayerStatus, failure: LoadFailure | null, 
 								className: "mt-2",
 							}).children(DocsLink(h, docsUrl("sessionReplay"))),
 						])
-	return h.div.class("absolute inset-0 bg-surface-sunken").children(body)
+	// Opaque: the stage under it is dark in both themes, and this text follows the theme.
+	return h.div.class("absolute inset-0 bg-background").children(body)
 }
 
 const transportPlayback = ({ playback }: Model["player"]) =>
