@@ -10,6 +10,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	writeFileSync,
 } from "node:fs"
 import { basename, dirname, join, relative, resolve } from "node:path"
@@ -831,6 +832,7 @@ const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infi
 	const sending = new Set()
 	const sentFile = sentFileOf(migration, adapter.tool, signal, day)
 	const digests = existsSync(sentFile) ? JSON.parse(readFileSync(sentFile, "utf8")) : []
+	mkdirSync(dirname(sentFile), { recursive: true, mode: 0o700 })
 	let failure
 	let isImported = false
 	let hasChanged = false
@@ -848,6 +850,9 @@ const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infi
 				.then((answer) => {
 					if (answer.state === "stored") {
 						digests[part] = digest
+						// At once and never half written: a run that is killed has to know later what it sent.
+						writeFileSync(`${sentFile}.new`, JSON.stringify(digests), { mode: 0o600 })
+						renameSync(`${sentFile}.new`, sentFile)
 						return
 					}
 					isImported ||= isComplete
@@ -865,12 +870,11 @@ const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infi
 	} finally {
 		// Also after a read error: a part that arrives later would open the day again.
 		await Promise.all(sending)
-		mkdirSync(dirname(sentFile), { recursive: true, mode: 0o700 })
-		writeFileSync(sentFile, JSON.stringify(digests), { mode: 0o600 })
 	}
 	if (failure) throw failure
 	if (isImported) {
-		print(`${adapter.tool} ${signal} ${day} already imported, not replaced`)
+		const change = hasChanged ? `. ${adapter.name} hands out other records for it now, which Maple does not get. Tell the person.` : ""
+		print(`${adapter.tool} ${signal} ${day} already imported, not replaced${change}`)
 		return
 	}
 	const counted = await adapter.count({ signal, ...window }, ctx)

@@ -323,7 +323,11 @@ export class MigrationImportService extends Context.Service<
 							$.leaseUntil.eq(migration.leaseUntil ?? 0),
 						]),
 				),
-			).pipe(Effect.ignore)
+			).pipe(
+				Effect.catch((error) =>
+					Effect.logWarning("Migration import: the lease was not given back and runs out", error),
+				),
+			)
 
 		const loadFacts = (migration: MigrationRow) =>
 			dbExecute((db) =>

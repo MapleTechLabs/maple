@@ -1201,6 +1201,22 @@ export const makeGetVerifiedPrimaryEmail = makeUserEmailLookup(
 	extractVerifiedPrimaryEmail,
 )
 
+/** `makeGetVerifiedPrimaryEmail` for a caller that tries a failed lookup again: null is no verified address. */
+export const makeFindVerifiedPrimaryEmail = (env: Pick<AuthEnv, "MAPLE_AUTH_MODE" | "CLERK_SECRET_KEY">) => {
+	const api = clerkModeApi(env)
+	return Effect.fn("AuthService.findVerifiedPrimaryEmail")(function* (userId: string) {
+		yield* Effect.annotateCurrentSpan("tenant.userId", userId)
+		if (api === undefined) return null
+		return yield* api.run(Clerk.getUser({ user_id: userId })).pipe(
+			Effect.map(extractVerifiedPrimaryEmail),
+			Effect.catchIf(
+				(error) => error.status === 404,
+				() => Effect.succeed(null),
+			),
+		)
+	})
+}
+
 export {
 	type ClerkApi,
 	type ClerkApiServices,

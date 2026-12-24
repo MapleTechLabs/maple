@@ -1,0 +1,85 @@
+---
+/**
+ * An illustration printed as round dots. The page styles the box as it would an image (size,
+ * `object-fit`, `object-position`), and `lib/dot-art-live.ts` prints the plate into it at a fixed
+ * pitch, so the composition fits every width and the dots stay even. The plate itself, one flat
+ * ink of varying opacity from `generate:dots`, shows until then and where a canvas is missing.
+ */
+interface Props {
+	/** An engraving in `art/`, by file name. */
+	plate: string;
+	/** Another composition for screens below 768px, where the phone plate is shown. */
+	phonePlate?: string;
+	width: number;
+	height: number;
+	class?: string;
+	eager?: boolean;
+	/** What the picture shows. Without it the picture is hidden from assistive tech. */
+	alt?: string;
+	/** The dots' colour as "r g b", matching the plate. */
+	ink?: string;
+}
+const { plate, phonePlate = plate, width, height, class: className, eager = false, alt = "", ink = "237 146 53" } = Astro.props;
+---
+
+<div class:list={["dot-art", className]} data-ink={ink} aria-hidden={alt ? undefined : "true"}>
+	<picture>
+		<source media="(max-width: 767px)" srcset={`/art/${phonePlate}-phone.avif`} />
+		<img
+			src={`/art/${plate}.avif`}
+			width={width}
+			height={height}
+			alt={alt}
+			loading={eager ? "eager" : "lazy"}
+			decoding="async"
+		/>
+	</picture>
+</div>
+
+<script>
+	import { printDots } from "../lib/dot-art-live";
+
+	document.querySelectorAll<HTMLElement>(".dot-art").forEach(printDots);
+</script>
+
+<!-- Global: the canvas is made in the browser and carries no scope attribute. -->
+<style is:global>
+	.dot-art {
+		--dot: 2px;
+		overflow: hidden;
+		pointer-events: none;
+	}
+	/* The box's fit and position are not inherited by default, so they are handed down each step. */
+	.dot-art picture {
+		display: contents;
+		object-fit: inherit;
+		object-position: inherit;
+	}
+	.dot-art img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		max-width: none;
+		object-fit: inherit;
+		object-position: inherit;
+	}
+	/* Anchored bottom right, where the pictures bleed off the page, so the grid starts on a corner. */
+	.dot-art canvas {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		max-width: none;
+		image-rendering: pixelated;
+		mask-image: radial-gradient(circle closest-side, #000 72%, transparent 96%);
+	}
+	/* Finer on a phone, where the pictures are small and the screen is dense. */
+	@media (max-width: 767px) {
+		.dot-art {
+			--dot: 1.3px;
+		}
+	}
+	/* Only once the dots are printed. Not `visibility`, which would take the alt text away too. */
+	.dot-art:has(canvas[data-grid]) img {
+		opacity: 0;
+	}
+</style>

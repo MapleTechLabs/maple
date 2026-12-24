@@ -113,6 +113,20 @@ describe("openPendingClipboardWrite", () => {
 		expect(await Option.getOrThrow(pending.written)).toBe(true)
 	})
 
+	it("gives the write nothing when there is no text, so the clipboard keeps what it has", async () => {
+		const items: Array<ClipboardItem> = []
+		// As a browser does: the write fails with the content.
+		const write = vi.fn((written: Array<ClipboardItem>) => {
+			items.push(...written)
+			return written[0]!.getType("text/plain").then(() => undefined)
+		})
+		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } })
+
+		const pending = openPendingClipboardWrite()
+		pending.cancel()
+		expect(await Option.getOrThrow(pending.written)).toBe(false)
+	})
+
 	it("reports a write the browser refused", async () => {
 		const write = vi.fn(() => Promise.reject(new DOMException("denied", "NotAllowedError")))
 		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } })

@@ -118,14 +118,12 @@ export const staysByTool = (migration: V2Migration) =>
 export const cannotMoveTotal = (migration: V2Migration): number =>
 	Num.sumAll(Arr.map(migration.item_counts, (count) => count.cannot_move))
 
+export const isLeftOut = (migration: V2Migration, { tool }: V2MigrationHistory): boolean =>
+	Arr.some(migration.tools, ({ id, state }) => id === tool && state === "skipped")
+
 /** The plan's rows of history: not those of a tool that was left out, unless some of it is in Maple. */
 export const plannedHistory = (migration: V2Migration): ReadonlyArray<V2MigrationHistory> =>
-	Arr.filter(
-		migration.history,
-		(row) =>
-			row.imported_records > 0 ||
-			!Arr.some(migration.tools, (tool) => tool.id === row.tool && tool.state === "skipped"),
-	)
+	Arr.filter(migration.history, (row) => row.imported_records > 0 || !isLeftOut(migration, row))
 
 /** The rows with history to import: the tool has some and a period is chosen. */
 export const selectedHistory = (migration: V2Migration): ReadonlyArray<V2MigrationHistory> =>

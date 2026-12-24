@@ -124,7 +124,7 @@ const answersOf = (item: Item): MigrationAnswers => {
 }
 
 const itemsSheet = (openItem: string | null): Partial<MigrationModel> => ({
-	sheet: { _tag: "Items", filter: EVERY_ITEM, cursors: [], openItem },
+	sheet: { _tag: "Items", migrationId: MIGRATION_ID, filter: EVERY_ITEM, cursors: [], openItem },
 })
 
 const seedOf = (item: Item): Partial<MigrationModel> => {
