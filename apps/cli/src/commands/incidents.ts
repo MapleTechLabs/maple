@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import * as f from "../lib/flags"
 import { formatTimestamp, printResult, renderTable } from "../lib/output"
 import * as Ops from "../core/operations"
@@ -55,6 +55,17 @@ const resolve = Command.make("resolve", { id }).pipe(
 	Command.withHandler(respond("resolve")),
 )
 
+/** With a filter on, an empty page says nothing about the rest of the workspace. */
+const emptyMessage = (a: {
+	readonly status: "open" | "resolved" | "all"
+	readonly pagedMe: boolean
+	readonly rule: Option.Option<string>
+}): string => {
+	const flags = [...(a.pagedMe ? ["--paged-me"] : []), ...(Option.isNone(a.rule) ? [] : ["--rule"])]
+	const none = a.status === "all" ? "No incidents" : `No ${a.status} incidents`
+	return flags.length === 0 ? none : `${none} match ${Arr.join(flags, " and ")}`
+}
+
 export const incidents = Command.make("incidents", {
 	status: Flag.Literals("status", ["open", "resolved", "all"]).pipe(
 		Flag.withDescription("Which incidents to list (default: open)"),
@@ -85,7 +96,7 @@ export const incidents = Command.make("incidents", {
 		Effect.fnUntraced(function* (a) {
 			const result = yield* Ops.listAlertIncidents(a)
 			yield* printResult(result, {
-				empty: a.status === "all" ? "No incidents" : `No ${a.status} incidents`,
+				empty: emptyMessage(a),
 				table: (data) => incidentTable(data.incidents),
 				notes: (data) =>
 					data.nextCursor === null
