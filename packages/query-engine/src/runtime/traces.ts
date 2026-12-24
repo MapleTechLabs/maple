@@ -96,11 +96,17 @@ export const executeTracesTimeseries = Effect.fnUntraced(function* <T extends Qu
 	)
 
 	const field = tracesChartField(query.metric, opts.numericAggregation)
+	// A bucket whose spans never carry the attribute has no average or percentile to draw.
+	const numericFn = opts.numericAggregation?.fn
+	const charted =
+		numericFn === undefined || numericFn === "sum"
+			? rows
+			: Arr.filter(rows, (row) => Number(row.valueCount) > 0)
 	return new QueryEngineExecuteResponse({
 		result: {
 			kind: "timeseries",
 			source: "traces",
-			data: groupTimeSeriesRows(rows, (row) => Number(row[field]), fillOptions),
+			data: groupTimeSeriesRows(charted, (row) => Number(row[field]), fillOptions),
 		},
 	})
 })

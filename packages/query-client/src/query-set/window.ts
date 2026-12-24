@@ -171,6 +171,14 @@ const COUNTING_METRICS: ReadonlySet<string> = new Set([
 	"groups",
 ])
 
+/** Whether an empty bucket holds no value at all, rather than zero of something. */
+const isReading = (spec: QuerySpec): boolean => {
+	if (spec.kind !== "timeseries") return false
+	// The spec keeps `metric: "count"` here while the chart draws `fn` over an attribute.
+	const numeric = spec.source === "traces" ? spec.filters?.numericAggregation : undefined
+	return numeric === undefined ? !COUNTING_METRICS.has(spec.metric) : numeric.fn !== "sum"
+}
+
 /**
  * Lower and execute every query, then evaluate the formulas over the results.
  *
@@ -284,7 +292,7 @@ export const runQuerySetWindow = Effect.fnUntraced(function* <E>(
 					grouped:
 						querySpec.kind === "timeseries" &&
 						Arr.some(querySpec.groupBy ?? [], (key) => key !== "none"),
-					isReading: querySpec.kind === "timeseries" && !COUNTING_METRICS.has(querySpec.metric),
+					isReading: isReading(querySpec),
 					status: "success",
 					error: null,
 					warnings,

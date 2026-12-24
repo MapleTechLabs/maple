@@ -123,10 +123,14 @@ describe("runTimeseriesQuerySet", () => {
 			const { executor } = makeExecutor(() =>
 				ok([point("2026-01-02T00:00:00.000Z", { all: 120 }), point("2026-01-02T00:05:00.000Z", {})]),
 			)
-			const quietRow = (aggregation: string, dataSource: "traces" | "product_events" = "traces") =>
+			const quietRow = (
+				aggregation: string,
+				dataSource: "traces" | "product_events" = "traces",
+				valueField = "",
+			) =>
 				Effect.map(
 					runTimeseriesQuerySet(executor, {
-						querySet: set({ queries: [draft({ dataSource, aggregation })] }),
+						querySet: set({ queries: [draft({ dataSource, aggregation, valueField })] }),
 						...WINDOW,
 					}),
 					({ rows }) => rows[1],
@@ -138,6 +142,15 @@ describe("runTimeseriesQuerySet", () => {
 				A: 0,
 			})
 			assert.deepStrictEqual(yield* quietRow("p95_duration"), { bucket: "2026-01-02T00:05:00.000Z" })
+
+			// An aggregate over a span attribute is a reading too, except its sum.
+			assert.deepStrictEqual(yield* quietRow("avg", "traces", "attr.gen_ai.usage.cost"), {
+				bucket: "2026-01-02T00:05:00.000Z",
+			})
+			assert.deepStrictEqual(yield* quietRow("sum", "traces", "attr.gen_ai.usage.cost"), {
+				bucket: "2026-01-02T00:05:00.000Z",
+				A: 0,
+			})
 		}),
 	)
 
