@@ -191,7 +191,10 @@ use tower_http::trace::TraceLayer;
 
 let app = Router::new()
     .route("/api/orders", get(handle_orders))
-    .layer(TraceLayer::new_for_http());
+    // Request spans default to DEBUG, below the INFO filter, so raise them
+    .layer(TraceLayer::new_for_http().make_span_with(
+        tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO),
+    ));
 ```
 
 `TraceLayer` opens a `tracing` span for every request. It does not read incoming `traceparent` headers or set OpenTelemetry HTTP attributes. To get both, use a crate built for OpenTelemetry, such as `axum-tracing-opentelemetry`.
