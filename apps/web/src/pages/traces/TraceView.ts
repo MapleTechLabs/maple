@@ -333,14 +333,18 @@ function correlationArgs(props: TraceViewProps, hierarchy: HierarchyResult): Cor
 	)
 }
 
-/** The URL's time places the window without the trace; a link without one waits for it. */
+/**
+ * The URL's time places the window without the trace, until a loaded trace turns out to run past
+ * it. A link without a time waits for the trace.
+ */
 function replayArgs(props: TraceViewProps, hierarchy: HierarchyResult): CorrelationArgs | undefined {
+	const linked = Option.flatMap(Option.fromUndefinedOr(props.t), (time) => replayWindow(time, 0))
+	const loaded = Option.flatMap(loadedOf(hierarchy), (trace) =>
+		replayWindow(trace.traceStartTime, trace.data.totalDurationMs),
+	)
 	const window = Option.orElse(
-		Option.flatMap(Option.fromUndefinedOr(props.t), (time) => replayWindow(time, 0)),
-		() =>
-			Option.flatMap(loadedOf(hierarchy), (trace) =>
-				replayWindow(trace.traceStartTime, trace.data.totalDurationMs),
-			),
+		Option.filter(loaded, (own) => !Option.exists(linked, (link) => link.endTime >= own.endTime)),
+		() => linked,
 	)
 	return Option.getOrUndefined(
 		Option.zipWith(decodeTraceId(props.traceId), window, (traceId, { startTime, endTime }) => ({

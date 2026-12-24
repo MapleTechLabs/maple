@@ -155,6 +155,25 @@ describe("trace", () => {
 			}),
 		)
 
+		// a trace that runs past the link's window asks again for replays up to its own end
+		await story(
+			Effect.gen(function* () {
+				const replayEnd = (totalDurationMs: number) =>
+					Effect.gen(function* () {
+						const s = yield* entered()
+						s.keepPending("hierarchy").loaded("hierarchy", {
+							...FIXTURE_TRACE_DATA,
+							totalDurationMs,
+						})
+						s.keepPending("logsCount").keepPending("productEvents").keepPending("spanEvents")
+						if (totalDurationMs > 120) s.keepPending("replay")
+						return argsOf(s, "replay")?.endTime
+					})
+				assert.strictEqual(yield* replayEnd(120), "2026-10-01 11:48:30")
+				assert.strictEqual(yield* replayEnd(2 * 3_600_000), "2026-10-01 13:48:30")
+			}),
+		)
+
 		// a loaded trace asks for its span events, its logs count and product events in its window
 		await story(
 			Effect.gen(function* () {
