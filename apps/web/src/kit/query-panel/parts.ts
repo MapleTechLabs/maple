@@ -298,6 +298,7 @@ export const AddOnSections = (h: H, props: QueryPanelProps): ReadonlyArray<Conte
 					onPick: (value) => Msg.ChangedSelect({ select: "orderDirection", value }),
 					size: "sm",
 					className: "w-20",
+					ariaLabel: "Order direction",
 					toView: (parts) =>
 						Row(h, "Order By", [
 							TextInput(h, {

@@ -137,6 +137,11 @@ const GroupByFields = (h: H, props: QueryPanelProps, query: MetricsQuery) => {
 
 const SPACE_OPTIONS = Arr.map(QUERY_BUILDER_SPACE_AGGREGATIONS, (value) => ({ value, label: value }))
 
+const SELECT_LABELS = {
+	aggregation: "Aggregation",
+	"aggregation-across": "Aggregation across series",
+} as const
+
 const AggregationRow = (
 	h: H,
 	query: MetricsQuery,
@@ -155,6 +160,7 @@ const AggregationRow = (
 		onPick: (value) => Msg.ChangedSelect({ select: select.field, value }),
 		size: "sm",
 		className: "w-24",
+		ariaLabel: SELECT_LABELS[select.field],
 		toView: (parts) =>
 			h.div
 				.class("flex items-center gap-2 flex-wrap")

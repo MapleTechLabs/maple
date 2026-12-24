@@ -94,6 +94,7 @@ const Header = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 					isChecked: !query.hidden,
 					onToggle: Msg.ToggledVisible(),
 					className: "shrink-0",
+					ariaLabel: `Show query ${query.name}`,
 				})
 			: []),
 		QueryBadge(h, props.index, query.name),
@@ -144,6 +145,7 @@ const Body = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 					onPick: (value) => Msg.ChangedSelect({ select: "spans", value }),
 					size: "sm",
 					className: "w-32 shrink-0",
+					ariaLabel: "Spans",
 					toView: whereRow,
 				})
 			: whereRow([]),
@@ -154,6 +156,7 @@ const Body = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 			onPick: (value) => Msg.ChangedSelect({ select: "aggregation", value }),
 			size: "sm",
 			className: "w-40",
+			ariaLabel: "Aggregation",
 			toView: (parts) =>
 				h.div.class("flex items-center gap-2 flex-wrap").children(
 					parts,
