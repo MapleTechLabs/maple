@@ -452,7 +452,7 @@ export const replayTimeline = (h: H, model: Model, traceIds: ReadonlyArray<strin
 				h.div
 					.class("relative")
 					.children(
-						timeRuler(h, playhead.totalMs),
+						timeRuler(h, clockWindowOf(model).totalMs),
 						activityTrack(h, model, playhead),
 						scrubSurface(h, model, "timeline").children(
 							scrubHandle(h, pct(playhead.currentMs, playhead.totalMs), true),
