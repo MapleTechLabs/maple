@@ -693,6 +693,7 @@ export function compilePipeQuery(
 					eraseType(
 						compileUnion(
 							logsFacetsQuery({
+								environmentSource: logEnvironmentSource(capabilities),
 								serviceName: str("service"),
 								severity: str("severity"),
 								environments: strList("deployment_env"),
