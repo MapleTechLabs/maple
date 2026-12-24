@@ -222,4 +222,29 @@ describe("uptime monitor page", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	it("an open page asks for the monitor again, and a failed poll keeps it on screen", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ stats: checkStats({ checks: 3 }), charts: "failed" })
+					s.subscription("uptime-monitor-poll:true", UptimeMonitorMessage.TickedPoll())
+					s.expectExact(ReadUptimeClock, RefreshUptimeMonitor, RefreshUptimeStats)
+					s.resolve(ReadUptimeClock, UptimeMonitorMessage.ReadClock({ nowMs: NOW + 60_000 }))
+						.resolve(RefreshUptimeMonitor, Component.noop)
+						.resolve(RefreshUptimeStats, Component.noop)
+					s.loadFailed("monitor", toLoadFailure("offline"))
+					s.expect(text("Couldn't load the monitor")).toBeAbsent()
+					s.expect(region("Checks")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+		const failed = AsyncResult.fail(toLoadFailure("offline"), {
+			previousSuccess: Option.some(AsyncResult.success(httpMonitor())),
+		})
+		const props = uptimeMonitorFixtureProps(ORG, { monitor: { ok: httpMonitor() } })
+		expect(monitorOf(props, failed)?.name).toBe(httpMonitor().name)
+		// the last value of another monitor is not this page's
+		expect(monitorOf({ ...props, monitorId: "upmon_other" }, failed)).toBeNull()
+	})
 })

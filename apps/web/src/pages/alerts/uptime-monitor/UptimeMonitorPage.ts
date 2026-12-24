@@ -1,5 +1,9 @@
 /** `/alerts/uptime/$monitorId`: one monitor's figures, charts, checks and setup. */
-import { Component } from "effect/ui"
+import { Component, Subscription } from "effect/ui"
+import { Stream } from "effect"
+import { pollTicks } from "../../../data/poll"
+import { latestValueOf } from "../../../queries/result"
+import type { UptimeWindow } from "./stats"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { VStack } from "@maple/views/kit/Stack"
@@ -24,6 +28,7 @@ import {
 	ENTRY_MODEL,
 	grantsOf,
 	monitorIdOf,
+	monitorOf,
 	type Queries,
 	UPTIME_MONITOR_BREADCRUMBS,
 	UptimeMonitorDef,
@@ -50,7 +55,9 @@ const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFail
 		onSuccess: () => null,
 	})
 
-const statsReadOf = (stats: Queries["stats"]): StatsRead => {
+const statsReadOf = (stats: Queries["stats"], window: UptimeWindow): StatsRead => {
+	const known = latestValueOf(stats)
+	if (known !== null && known.window === window) return { _tag: "Loaded", stats: known }
 	const failure = failureOf(stats)
 	if (failure !== null) return { _tag: "Failed", failure }
 	return AsyncResult.isSuccess(stats) ? { _tag: "Loaded", stats: stats.value } : { _tag: "Loading" }
@@ -98,13 +105,19 @@ const Body = (h: H, v: UptimeView) => {
 export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 	init: ($) => $.set(ENTRY_MODEL).run(ReadUptimeClock.make({})),
 	update: uptimeMonitorUpdate,
-	subscriptions: () => [reportBreadcrumbs(UPTIME_MONITOR_BREADCRUMBS)],
+	subscriptions: ($) => [
+		reportBreadcrumbs(UPTIME_MONITOR_BREADCRUMBS),
+		Subscription.make("uptime-monitor-poll", monitorIdOf($.props) !== null, (hasMonitor) =>
+			hasMonitor ? pollTicks("1 minute").pipe(Stream.map(() => Msg.TickedPoll())) : Stream.empty,
+		),
+	],
 	view: (h, model) => {
 		const props = h.props
 		const page = (() => {
 			if (monitorIdOf(props) === null) return NotFound(h, props.monitorId)
 			const failure = failureOf(h.queries.monitor)
-			if (failure !== null)
+			const monitor = monitorOf(props, h.queries.monitor)
+			if (failure !== null && (monitor === null || failure.code === "uptime_monitor_not_found"))
 				return failure.code === "uptime_monitor_not_found"
 					? NotFound(h, props.monitorId)
 					: DashboardPage(h, {}, [
@@ -114,7 +127,6 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 								onRetry: Msg.ClickedRetry(),
 							}),
 						])
-			const monitor = valueOf(h.queries.monitor)
 			if (monitor === null)
 				return DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [
 					StatRailLoading(h, 6, 3, KPI_COLUMNS),
@@ -129,8 +141,10 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 				monitor,
 				nowMs,
 				timeZone,
-				stats: statsReadOf(stats),
-				isStatsRefreshing: AsyncResult.isSuccess(stats) && stats.waiting,
+				stats: statsReadOf(stats, model.window),
+				// A picked window dims the last one while it loads; a poll changes the figures in place.
+				isStatsRefreshing:
+					AsyncResult.isSuccess(stats) && stats.waiting && stats.value.window !== model.window,
 				destinations: valueOf(h.queries.destinations),
 				incidents: rowsOf(valueOf(h.queries.incidents)),
 				grants: grantsOf(props, h.queries.grants),

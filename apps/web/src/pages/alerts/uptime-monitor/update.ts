@@ -4,12 +4,14 @@ import { formatMs } from "../../../kit/uptime/derive"
 import { toast } from "../../../app-requests"
 import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
 import { canManage, type UptimeMonitorDef, valueOf } from "./def"
-import { CheckMonitorNow, ToggleMonitorEnabled } from "./messages"
+import { CheckMonitorNow, ReadUptimeClock, ToggleMonitorEnabled } from "./messages"
 
 type Update = Parameters<typeof UptimeMonitorDef.make>[0]["update"]
 
 export const uptimeMonitorUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
+	TickedPoll: ($) =>
+		$.run(ReadUptimeClock.make({}), RefreshUptimeMonitor.make({}), RefreshUptimeStats.make({})),
 	ClickedRetry: ($) => $.run(RefreshUptimeMonitor.make({})),
 	ClickedRetryStats: ($) => $.run(RefreshUptimeStats.make({})),
 	ClickedToggle: ($) => {

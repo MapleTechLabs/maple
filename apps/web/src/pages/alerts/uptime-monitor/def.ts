@@ -1,5 +1,8 @@
 /** The uptime monitor page's component: props, Model, reads, and what is derived from them. */
 import type { UptimeMonitorId } from "@maple/domain"
+import type { V2UptimeMonitor } from "@maple/domain/http/v2"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import type { AsyncResult } from "effect/reactivity"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
@@ -15,7 +18,7 @@ import { ReadSessionGrants } from "../../../queries/session-grants"
 import { UptimeCheckStats } from "../../../queries/uptime"
 import { UptimeMonitorMessage as Msg } from "./messages"
 import { ChecksFilter, UptimeWindow } from "./stats"
-import { successValueOf as valueOf } from "../../../queries/result"
+import { latestValueOf, successValueOf as valueOf } from "../../../queries/result"
 
 /** `monitorId` is the URL segment as written. */
 export const UptimeMonitorProps = nativePageProps({ monitorId: Schema.String })
@@ -53,6 +56,15 @@ export const monitorIdOf = (props: UptimeMonitorProps): UptimeMonitorId | null =
 
 export { valueOf }
 
+/** The URL's monitor as last read: a poll that fails keeps it on screen. */
+export const monitorOf = (
+	props: UptimeMonitorProps,
+	result: AsyncResult.AsyncResult<V2UptimeMonitor, LoadFailure>,
+): V2UptimeMonitor | null => {
+	const monitor = latestValueOf(result)
+	return monitor !== null && monitor.id === monitorIdOf(props) ? monitor : null
+}
+
 export const UptimeMonitorDef = Html.component({
 	name: "UptimeMonitorPage",
 	props: UptimeMonitorProps,
@@ -83,7 +95,7 @@ export const UptimeMonitorDef = Html.component({
 		stats: {
 			query: UptimeCheckStats,
 			args: ({ props, model, queries }) => {
-				const monitor = valueOf(queries.monitor)
+				const monitor = monitorOf(props, queries.monitor)
 				return monitor === null || monitor.kind === "heartbeat"
 					? undefined
 					: {
