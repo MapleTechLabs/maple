@@ -109,6 +109,19 @@ const isWindowKey = (key: string): boolean =>
 
 const WINDOW_BOUNDS: ReadonlyArray<string> = ["start_time", "end_time"]
 
+/** Every parameter that names a time in the past, so an offset such as `-24h` can only mean one thing. */
+const RELATIVE_BOUNDS: ReadonlyArray<string> = [
+	...WINDOW_BOUNDS,
+	"last_seen_after",
+	"around_time",
+	"current_start",
+	"current_end",
+	"previous_start",
+	"previous_end",
+	"compare_start_time",
+	"compare_end_time",
+]
+
 /**
  * The parameters an unknown key most plausibly meant: `time_range` is both window bounds. A closer
  * match that is not a bound wins, so `min_duration` still points at `min_duration_ms`.
@@ -199,7 +212,7 @@ export const normalizeArguments = (
 	}
 	// A bound relative to the server clock (`-15m`, `now`) becomes the timestamp the tool reports.
 	if (nowMs !== undefined) {
-		for (const bound of WINDOW_BOUNDS) {
+		for (const bound of RELATIVE_BOUNDS) {
 			const value = args[bound]
 			const ms = typeof value === "string" ? relativeTimeMs(value, nowMs) : undefined
 			if (typeof value !== "string" || ms === undefined) continue

@@ -311,10 +311,10 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 			compare_version: P.optionalText(
 				"diff: the earlier release (exact `service.version`), over the same window unless compare_start_time/compare_end_time are set",
 			),
-			compare_start_time: P.optionalTimestamp(
+			compare_start_time: P.optionalWindowBound(
 				"diff: start of the earlier window (default: the window's length before compare_end_time)",
 			),
-			compare_end_time: P.optionalTimestamp("diff: end of the earlier window (default: start_time)"),
+			compare_end_time: P.optionalWindowBound("diff: end of the earlier window (default: start_time)"),
 			...WINDOW.fields,
 			limit: P.limit({
 				default: 20,

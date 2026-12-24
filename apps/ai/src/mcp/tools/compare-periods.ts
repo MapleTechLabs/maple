@@ -116,15 +116,15 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 		title: "Compare Periods",
 		description: `Compare inbound HTTP requests/sec and entry spans/sec between two periods, overall and per service. Compare entry-span error rate and P95, and flag regressions (error_rate_up, latency_up, throughput_drop). Each period must be within trace retention and at most ${fleetHours} hours across services or ${serviceHours} hours with a service. Traffic rates are sampling-weighted over each full window. A drop uses HTTP requests/sec when observed, otherwise entry spans/sec.`,
 		parameters: Schema.Struct({
-			current_start: P.optionalTimestamp(
+			current_start: P.optionalWindowBound(
 				"Start of the current period (default: 1 hour before current_end)",
 			),
-			current_end: P.optionalTimestamp("End of the current period (default: now)"),
-			previous_start: P.optionalTimestamp(
+			current_end: P.optionalWindowBound("End of the current period (default: now)"),
+			previous_start: P.optionalWindowBound(
 				"Start of the previous period (default: the current period's length before previous_end)",
 			),
-			previous_end: P.optionalTimestamp("End of the previous period (default: current_start)"),
-			around_time: P.optionalTimestamp(
+			previous_end: P.optionalWindowBound("End of the previous period (default: current_start)"),
+			around_time: P.optionalWindowBound(
 				"Compare the 30 minutes before this time with the 30 minutes after it; overrides the four period bounds",
 			),
 			service: P.service("Scope the comparison to this service (exact `service.name`)"),
