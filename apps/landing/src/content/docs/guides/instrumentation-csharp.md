@@ -56,7 +56,7 @@ builder.Services.AddOpenTelemetry()
         .AddService(serviceName: "my-dotnet-app", serviceVersion: "1.0.0")
         .AddAttributes(new Dictionary<string, object>
         {
-            ["deployment.environment.name"] = builder.Environment.EnvironmentName,
+            ["deployment.environment.name"] = builder.Environment.EnvironmentName.ToLowerInvariant(),
             ["vcs.repository.url.full"] = "https://github.com/acme/my-dotnet-app",
         }))
     .WithTracing(tracing => tracing
