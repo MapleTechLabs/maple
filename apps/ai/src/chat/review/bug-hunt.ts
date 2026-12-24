@@ -367,7 +367,7 @@ export const huntBriefing = (
 						"\n",
 					),
 			"What is left is yours: observability of the production work the diff adds, personal data and secrets in telemetry, the repository's written rules, tests, and every earlier finding the kickoff lists as open. " +
-				"Read the diffs of the files those concern with pr_file_diff, several per call, then submit.",
+				"Read the diffs of the files those concern with pr_file_diff, several per call, then submit with one coverage row per unit of production work it adds.",
 			...(unread.length === 0
 				? []
 				: [`The hunt did not cover these files; review them in full: ${Arr.join(unread, ", ")}.`]),

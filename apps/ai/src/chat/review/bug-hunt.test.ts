@@ -197,7 +197,7 @@ describe("withBugHunt", () => {
 			(prompt) => (isCheck(prompt) ? prose : report([])),
 			0,
 			[],
-			[{ ...Arr.getUnsafe(CHANGED, 0), path: " src/a.ts" }, ...(first === undefined ? [] : [first])],
+			[{ ...Arr.getUnsafe(CHANGED, 0), path: " src/a.ts" }, Arr.getUnsafe(CHANGED, 0)],
 		)
 		assert.notInclude(review.coverage.unread(), "src/a.ts")
 	})
