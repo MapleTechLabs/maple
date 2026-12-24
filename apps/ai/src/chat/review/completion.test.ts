@@ -211,6 +211,16 @@ describe("reviewCompletion after a bug hunt", () => {
 		const childFindings = makeChildFindings()
 		childFindings.addHunted([hunted(10, "warn"), hunted(50, "info"), hunted(90, "critical")])
 		const completion = reviewFor((request) => Effect.sync(() => filed.push(request)), { childFindings })
+		await Effect.runPromise(
+			completion.handlers[RECORD_FINDING]({
+				path: "src/orders.ts",
+				line: 91,
+				severity: "warn",
+				category: "security",
+				title: "Order email goes to a span",
+				body: "Every order.",
+			}),
+		)
 
 		const result = await Effect.runPromise(
 			Effect.result(
@@ -224,9 +234,13 @@ describe("reviewCompletion after a bug hunt", () => {
 		)
 
 		assert.isTrue(Result.isSuccess(result))
+		// An unrelated finding saved beside a hunted one does not stand in for it.
 		const { report } = Arr.getUnsafe(filed, 0)
 		assert.deepStrictEqual(
-			Arr.map(report.findings, ({ line, severity }) => [line, severity]),
+			Arr.map(
+				Arr.filter(report.findings, ({ category }) => category === "correctness"),
+				({ line, severity }) => [line, severity],
+			),
 			[
 				[90, "critical"],
 				[50, "info"],

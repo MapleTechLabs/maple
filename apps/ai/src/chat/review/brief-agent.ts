@@ -96,10 +96,20 @@ const searchCode = Tool.make("search_code", {
 	success: Schema.String,
 })
 
-/** The answers of several reads, asked for together and bounded together. */
+/** The answers of several reads, asked for together and bounded together, saying what was left out. */
 const many = <A>(items: ReadonlyArray<A>, max: number, each: (item: A) => Effect.Effect<string>) =>
 	Effect.forEach(items.slice(0, max), each, { concurrency: 4 }).pipe(
-		Effect.map((answers) => cut(Arr.join(answers, "\n\n"), MAX_READ_CHARS)),
+		Effect.map((answers) =>
+			Arr.join(
+				[
+					cut(Arr.join(answers, "\n\n"), MAX_READ_CHARS),
+					...(items.length > max
+						? [`Only the first ${max} of ${items.length} were answered; ask again for the rest.`]
+						: []),
+				],
+				"\n\n",
+			),
+		),
 	)
 
 const turnsTaken = (prompt: Prompt.Prompt) =>

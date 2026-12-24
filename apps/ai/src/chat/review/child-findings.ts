@@ -140,16 +140,25 @@ export const unaccountedChildFindings = (
 	children: ReadonlyArray<PrReviewFindingSubmission>,
 	filed: ReadonlyArray<PrReviewFinding>,
 	dismissed: ReadonlyArray<PrReviewChildDismissal>,
-	/** A hunt's notes are posted like its warnings; a child's note is the parent's to drop. */
-	options: { readonly notes?: boolean } = {},
+	/**
+	 * A bug hunt's findings: notes are posted like warnings, where a child's note is the parent's to
+	 * drop, and a filed finding of another category nearby is another defect.
+	 */
+	options: { readonly hunted?: boolean } = {},
 ): ReadonlyArray<PrReviewFindingSubmission> => {
 	// One filed finding or dismissal accounts for one child warning, so two nearby ones need two. A
 	// note does not: downgrading a child's warning is a dismissal, said with its reason.
 	const claimed = new Set<PrReviewFinding | PrReviewChildDismissal>()
-	const accounts = [...Arr.filter(filed, (finding) => finding.severity !== "info"), ...dismissed]
+	const accounts = [
+		...Arr.filter(filed, (finding) => finding.severity !== "info" || options.hunted === true),
+		...dismissed,
+	]
+	const accountsFor = (entry: PrReviewFinding | PrReviewChildDismissal, child: PrReviewFindingSubmission) =>
+		near(entry, child) &&
+		(options.hunted !== true || !("category" in entry) || entry.category === child.category)
 	return Arr.filter(children, (child) => {
-		if (child.severity === "info" && options.notes !== true) return false
-		const match = Arr.findFirst(accounts, (entry) => !claimed.has(entry) && near(entry, child))
+		if (child.severity === "info" && options.hunted !== true) return false
+		const match = Arr.findFirst(accounts, (entry) => !claimed.has(entry) && accountsFor(entry, child))
 		if (Option.isSome(match)) claimed.add(match.value)
 		return Option.isNone(match)
 	})
@@ -177,11 +186,14 @@ export const closeOutFindings = (
 	saved: ReadonlyArray<PrReviewFinding>,
 	children: ReadonlyArray<PrReviewFindingSubmission>,
 	hunted: ReadonlyArray<PrReviewFindingSubmission> = [],
-): ReadonlyArray<PrReviewFinding> => [
-	...saved,
-	...childFindingsToFile(unaccountedChildFindings(hunted, saved, [], { notes: true })),
-	...childFindingsToFile(unaccountedChildFindings(children, saved, [])),
-]
+): ReadonlyArray<PrReviewFinding> => {
+	const kept = [
+		...saved,
+		...childFindingsToFile(unaccountedChildFindings(hunted, saved, [], { hunted: true })),
+	]
+	// A child may report again what an earlier attempt's hunt already had.
+	return [...kept, ...childFindingsToFile(unaccountedChildFindings(children, kept, []))]
+}
 
 /** The one-time refusal `submit_review` answers with while a child's warning is unaccounted for. */
 export const childFindingsRefusal = (unaccounted: ReadonlyArray<PrReviewFindingSubmission>): string =>

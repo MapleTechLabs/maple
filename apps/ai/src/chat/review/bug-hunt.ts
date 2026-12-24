@@ -180,7 +180,13 @@ const readDiffs = (input: BugHuntInput) =>
 	})
 
 /** One hunter over one group. Its files count as read only once it has reported. */
-const hunt = (input: BugHuntInput, group: ReadonlyArray<DiffSection>, others: ReadonlyArray<string>) =>
+const hunt = (
+	input: BugHuntInput,
+	group: ReadonlyArray<DiffSection>,
+	others: ReadonlyArray<string>,
+	/** What an attempt a reset ended had hunted: this one's report replaces it, file by file. */
+	earlier: ReadonlyArray<PrReviewFindingSubmission>,
+) =>
 	runBriefAgent(
 		input,
 		{
@@ -209,7 +215,15 @@ const hunt = (input: BugHuntInput, group: ReadonlyArray<DiffSection>, others: Re
 		Effect.map((report) => {
 			if (Option.isNone(report)) return false
 			input.review.coverage.observe("pr_file_diff", textOf(group))
-			input.review.childFindings.addHunted(report.value)
+			const { childFindings } = input.review
+			childFindings.settleHunted(
+				Arr.filter(
+					childFindings.hunted(),
+					(finding) =>
+						!earlier.includes(finding) || !Arr.some(group, ({ path }) => path === finding.path),
+				),
+			)
+			childFindings.addHunted(report.value)
 			return true
 		}),
 	)
@@ -362,6 +376,7 @@ const huntThenBrief = (input: BugHuntInput) =>
 		const sections = yield* readDiffs(input)
 		const groups = huntGroups(sections)
 		if (groups.length === 0) return input.kickoff
+		const earlier = [...input.review.childFindings.hunted()]
 		const reports = yield* Effect.forEach(
 			groups.slice(0, MAX_HUNTS),
 			(group) =>
@@ -369,6 +384,7 @@ const huntThenBrief = (input: BugHuntInput) =>
 					input,
 					group,
 					Arr.flatMap(sections, (section) => (group.includes(section) ? [] : [section.path])),
+					earlier,
 				),
 			{ concurrency: CONCURRENCY },
 		).pipe(
@@ -388,7 +404,7 @@ const huntThenBrief = (input: BugHuntInput) =>
 			"maple.pr_review.hunt.unread_files": unread.length,
 		})
 		// No hunter finished: the pass reviews the pull request as if there had been no hunt.
-		if (unread.length === sections.length && found === 0) return input.kickoff
+		if (Arr.every(sections, ({ path }) => unread.includes(path))) return input.kickoff
 		return `${input.kickoff}\n\n${huntBriefing(kept, unread)}`
 	}).pipe(
 		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
@@ -410,17 +426,12 @@ export const withBugHunt = (agent: AgentDefinition, input: BugHuntInput) =>
 		const text = yield* huntThenBrief(input)
 		const ended = yield* Clock.currentTimeMillis
 		const elapsed = Duration.millis(Num.subtract(ended, started))
-		return {
-			text,
-			agent: {
-				...agent,
-				budget: {
-					...agent.budget,
-					maxDuration: Duration.subtract(
-						Duration.fromInputUnsafe(agent.budget.maxDuration),
-						elapsed,
-					),
-				},
-			} satisfies AgentDefinition,
+		const left: AgentDefinition = {
+			...agent,
+			budget: {
+				...agent.budget,
+				maxDuration: Duration.subtract(Duration.fromInputUnsafe(agent.budget.maxDuration), elapsed),
+			},
 		}
+		return { text, agent: left }
 	})

@@ -61,6 +61,8 @@ const HOLDS = { n: 1, real: true, introduced: true, weight: "bug", reason: "src/
 /** Runs a hunt whose hunters and checkers both play `respond` for each call, given the call's prompt as JSON. */
 const huntWith = async (
 	respond: (prompt: string, call: number) => ReadonlyArray<Response.StreamPartEncoded>,
+	delayMs = 0,
+	earlier: ReadonlyArray<typeof BUG> = [],
 ) => {
 	const prompts: Array<string> = []
 	const asked: Array<string> = []
@@ -77,11 +79,15 @@ const huntWith = async (
 				LanguageModel.make({
 					generateText: () => Effect.die("a hunter streams"),
 					streamText: (options) =>
-						Stream.suspend(() => {
-							const prompt = JSON.stringify(options.prompt.content)
-							prompts.push(prompt)
-							return Stream.fromIterable(respond(prompt, prompts.length))
-						}),
+						Stream.unwrap(
+							Effect.sleep(delayMs).pipe(
+								Effect.map(() => {
+									const prompt = JSON.stringify(options.prompt.content)
+									prompts.push(prompt)
+									return Stream.fromIterable(respond(prompt, prompts.length))
+								}),
+							),
+						),
 				}),
 			),
 		),
@@ -104,7 +110,7 @@ const huntWith = async (
 	const review = {
 		coverage: makeReviewCoverage(KICKOFF),
 		ledger: makeReviewLedger(),
-		childFindings: makeChildFindings(),
+		childFindings: makeChildFindings([], earlier),
 	}
 	const usage = makeRunUsage()
 	const start = await Effect.runPromise(
@@ -150,11 +156,22 @@ describe("withBugHunt", () => {
 		// A report ends its run: two calls of the hunter and one of the checker, billed with the review.
 		assert.lengthOf(prompts, 3)
 		assert.strictEqual(usage.input, 3)
-		assert.isTrue(
-			Duration.isLessThanOrEqualTo(
-				Duration.fromInputUnsafe(start.agent.budget.maxDuration),
-				Duration.fromInputUnsafe(AGENTS["pr-review"].budget.maxDuration),
-			),
+	})
+
+	it("gives the pass what the hunt left of its clock", async () => {
+		const { start } = await huntWith((prompt) => (isCheck(prompt) ? report([HOLDS]) : report([BUG])), 5)
+		const given = Duration.toMillis(Duration.fromInputUnsafe(AGENTS["pr-review"].budget.maxDuration))
+		const left = Duration.toMillis(Duration.fromInputUnsafe(start.agent.budget.maxDuration))
+		assert.isBelow(left, given)
+	})
+
+	it("replaces what an earlier attempt hunted in the files it covers", async () => {
+		const { review } = await huntWith((prompt) => (isCheck(prompt) ? prose : report([BUG])), 0, [
+			{ ...BUG, title: "The last order is lost" },
+		])
+		assert.deepEqual(
+			Arr.map(review.childFindings.hunted(), ({ title }) => title),
+			[BUG.title],
 		)
 	})
 

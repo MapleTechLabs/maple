@@ -208,6 +208,9 @@ const prepareSnapshot = (task: Task): string => {
 	if (fetch([...depth, url, task.head_sha]).status !== 0)
 		fetch([...depth, url, `refs/pull/${task.pr}/head`])
 	gitOrThrow(dir, ["cat-file", "-e", `${task.head_sha}^{commit}`])
+	// The pull request's ref may have moved past the pinned head: its later commits hold the fixes.
+	if (gitOrThrow(dir, ["rev-parse", "FETCH_HEAD"]) !== task.head_sha)
+		throw new Error("the pull request's ref has moved past the bench's head")
 	if (task.snapshot === "head-only") {
 		const parents = Arr.filter(
 			Str.split("\n")(Str.split("\n\n")(gitOrThrow(dir, ["cat-file", "commit", task.head_sha]))[0]),
@@ -347,6 +350,12 @@ const runTask = async (task: Task, options: ReturnType<typeof parseFlags>): Prom
 
 const ratio = (part: number, whole: number) => (whole === 0 ? null : Num.divideUnsafe(part, whole))
 
+const median = (sorted: ReadonlyArray<number>) => {
+	const upper = sorted[Math.floor(Num.divideUnsafe(sorted.length, 2))]
+	const lower = sorted[Math.floor(Num.divideUnsafe(Num.decrement(sorted.length), 2))]
+	return upper === undefined || lower === undefined ? null : Num.divideUnsafe(Num.sum(lower, upper), 2)
+}
+
 const summarize = (results: ReadonlyArray<TaskResult>, errors: number) => {
 	const total = (pick: (reward: typeof Reward.Type) => number) =>
 		Num.sumAll(Arr.map(results, ({ reward }) => pick(reward)))
@@ -380,7 +389,7 @@ const summarize = (results: ReadonlyArray<TaskResult>, errors: number) => {
 			total((r) => r.comments),
 		),
 		meanCostUsd: ratio(Num.sumAll(costs), costs.length),
-		medianSeconds: seconds[Math.floor(Num.divideUnsafe(seconds.length, 2))] ?? null,
+		medianSeconds: median(seconds),
 	}
 }
 
@@ -407,6 +416,16 @@ const main = async () => {
 	if (tasks.length === 0 || (wanted !== undefined && tasks.length !== wanted.length))
 		return fail("No such task in the bench.")
 	mkdirSync(options.out, { recursive: true })
+	// Finished tasks are kept on a resume, so a resume on other models would mix two runs' results.
+	const setup = encodeJson({
+		model: options.model ?? null,
+		hunt: options.hunt,
+		huntModel: options.huntModel ?? null,
+	})
+	const setupFile = join(options.out, "setup.json")
+	if (existsSync(setupFile) && readFileSync(setupFile, "utf8") !== setup)
+		return fail(`${options.out} holds a run with other models; pass another --out`)
+	writeFileSync(setupFile, setup)
 	console.log(`${tasks.length} pull requests, ${options.concurrency} at a time → ${options.out}`)
 
 	const results: Array<TaskResult> = []

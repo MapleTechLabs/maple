@@ -1033,10 +1033,10 @@ export const runChatSessionTurn = (
 					return
 				}
 
-				const start =
+				const hunt =
 					review === undefined || Option.isNone(target) || Option.isNone(huntModel)
-						? { agent, text }
-						: yield* withBugHunt(agent, {
+						? Effect.succeed({ agent, text })
+						: withBugHunt(agent, {
 								model: huntModel.value,
 								checker: model,
 								executor: toolExecutor,
@@ -1048,22 +1048,31 @@ export const runChatSessionTurn = (
 								usage,
 								// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's OpenRouter client is built per turn from its settings
 							}).pipe(Effect.provide(openRouterClient))
-				hunted = start.text !== text
-				const autonomousTurn = runAutonomousPhases({
-					agent: start.agent,
-					completion: rowCompletion,
-					text: start.text,
-					prior,
-					outcome,
-					holdsTurn,
-					transcript: () => input.session.history(),
-					run,
-					ownKey: Option.isSome(orgKey),
-					onCompactions: (compactions) => {
-						observability.compactions = Num.sum(observability.compactions ?? 0, compactions)
-					},
-					logAnnotations: { sessionId: input.sessionId, messageId: input.messageId },
-				}).pipe(Effect.andThen(closeFeeds))
+				// Inside the phases, so a turn stopped while it hunts still settles its review.
+				const autonomousTurn = hunt.pipe(
+					Effect.tap((start) => Effect.sync(() => (hunted = start.text !== text))),
+					Effect.flatMap((start) =>
+						runAutonomousPhases({
+							agent: start.agent,
+							completion: rowCompletion,
+							text: start.text,
+							prior,
+							outcome,
+							holdsTurn,
+							transcript: () => input.session.history(),
+							run,
+							ownKey: Option.isSome(orgKey),
+							onCompactions: (compactions) => {
+								observability.compactions = Num.sum(
+									observability.compactions ?? 0,
+									compactions,
+								)
+							},
+							logAnnotations: { sessionId: input.sessionId, messageId: input.messageId },
+						}),
+					),
+					Effect.andThen(closeFeeds),
+				)
 
 				// A turn that still holds its slot after the phases settles here, once (`runAutonomousTurn`).
 				const settleTurn = withDbBurst(

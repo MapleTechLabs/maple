@@ -244,10 +244,17 @@ const buildReviewCompletion = (
 					Effect.andThen(Effect.fail(new MapleToolFailure({ message: unreadRefusal(unread) }))),
 				)
 			}
+			// Deduplicated as the report is, so a finding saved and repeated counts once.
+			const filed = mergeSavedFindings(ledger.findings(), normalized.report.findings)
+			// A hunt's finding is posted as written unless the reviewer dismissed or reworded it.
+			const huntFiled = childFindingsToFile(
+				unaccountedChildFindings(childFindings.hunted(), filed, normalized.childDismissals, {
+					hunted: true,
+				}),
+			)
 			const unaccounted = unaccountedChildFindings(
 				childFindings.all(),
-				// Deduplicated as the report is, so a finding saved and repeated counts once.
-				mergeSavedFindings(ledger.findings(), normalized.report.findings),
+				[...filed, ...huntFiled],
 				normalized.childDismissals,
 			)
 			// A close-out is not refused, but still files what the children found.
@@ -277,15 +284,6 @@ const buildReviewCompletion = (
 			}
 			// Refused once already: a peer's warning stands unless the reviewer says why it does not.
 			const childFiled = childFindingsToFile(unaccounted)
-			// A hunt's finding is posted as written unless the reviewer dismissed or reworded it.
-			const huntFiled = childFindingsToFile(
-				unaccountedChildFindings(
-					childFindings.hunted(),
-					mergeSavedFindings(ledger.findings(), normalized.report.findings),
-					normalized.childDismissals,
-					{ notes: true },
-				),
-			)
 			const saved = [...ledger.findings(), ...huntFiled, ...childFiled]
 			const unreviewed = normalized.report.verdict === "not_applicable" ? [] : coverage.unread()
 			const merged = withSavedFindings(normalized.report, saved, unreviewed)
