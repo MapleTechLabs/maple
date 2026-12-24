@@ -413,6 +413,7 @@ const BuilderPanel = (h: H, v: EditorView, form: RuleForm) => {
 				intervalPlaceholder: "Auto",
 				hasHeaderActions: false,
 				hasVisibilityToggle: false,
+				isBreakdown: false,
 				metricOptions: metricOptions?.options ?? [],
 				metricSearch: v.model.metricSearch,
 				breakdownKeys: metricKeys ?? { attributes: [], resources: [] },

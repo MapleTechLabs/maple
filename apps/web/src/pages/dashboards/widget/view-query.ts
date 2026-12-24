@@ -14,7 +14,13 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { toPanelType } from "../model/kit/chart-registry"
 import type { EditorState, FormulaDraft, QueryDraft } from "./editor-state"
-import { isNote, isProductEventsFunnel, queryCapabilitiesOf, validationErrorOf } from "./lowering"
+import {
+	isBreakdownWidget,
+	isNote,
+	isProductEventsFunnel,
+	queryCapabilitiesOf,
+	validationErrorOf,
+} from "./lowering"
 import { metricKeysOf } from "../../../kit/query-builder/where-values"
 import { denialTooltip } from "../../../kit/session-grants"
 import { FormulaBadge } from "../../../kit/FormulaBadge"
@@ -44,6 +50,7 @@ const queryPanel = (h: EditorH, v: EditorView, query: QueryDraft, index: number,
 			intervalPlaceholder: autoIntervalLabel(v.model, v.timeZone),
 			hasHeaderActions: true,
 			hasVisibilityToggle: true,
+			isBreakdown: isBreakdownWidget(v.state),
 			metricOptions: v.metricOptions,
 			metricSearch: v.model.metricSearch,
 			breakdownKeys: metricKeysOf(v.metricKeys, query) ?? { attributes: [], resources: [] },

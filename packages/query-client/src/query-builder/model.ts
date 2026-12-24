@@ -1976,13 +1976,23 @@ export function buildBreakdownQuerySpec(
 				? `resource.${spec.filters?.groupByResourceAttributeKey ?? ""}`
 				: `attr.${spec.filters?.groupByAttributeKey ?? ""}`
 			: undefined
-	const warnings =
-		droppedLogsKey === undefined
-			? timeseriesResult.warnings
-			: [
-					...timeseriesResult.warnings,
-					`A logs breakdown groups by one attribute key; ignoring ${droppedLogsKey}`,
-				]
+	// So does every other breakdown: the first field stands, the rest are named.
+	const dropped =
+		droppedLogsKey === undefined && Arr.filter(groupByArray, (g) => g !== "none").length > 1
+			? Arr.drop(
+					Arr.filter(query.groupBy ?? [], (g) => Str.trim(g) !== "" && normalizeKey(g) !== "none"),
+					1,
+				)
+			: []
+	const warnings = [
+		...timeseriesResult.warnings,
+		...(droppedLogsKey === undefined
+			? []
+			: [`A logs breakdown groups by one attribute key; ignoring ${droppedLogsKey}`]),
+		...(dropped.length === 0
+			? []
+			: [`A breakdown groups by one field; ignoring ${Arr.join(dropped, ", ")}`]),
+	]
 
 	const limitRaw = query.addOns?.limit ? Str.trim(query.limit ?? "") : ""
 	const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined

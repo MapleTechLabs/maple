@@ -32,13 +32,36 @@ import { conditionRowsOf, whereModeOf } from "./update"
 type H = Html.H<Msg>
 type Content = View.Content<Msg>
 
-export const ADD_ON_KEYS: ReadonlyArray<{ key: AddOnKey; label: string }> = [
+const ADD_ON_KEYS: ReadonlyArray<{ key: AddOnKey; label: string }> = [
 	{ key: "groupBy", label: "Group by" },
 	{ key: "having", label: "Having" },
 	{ key: "orderBy", label: "Order by" },
 	{ key: "limit", label: "Limit" },
 	{ key: "legend", label: "Legend" },
 ]
+
+/** Add-ons the results ignore: no query reads Having or Order by, and only a breakdown reads Limit. */
+const isApplied = (key: AddOnKey, isBreakdown: boolean): boolean =>
+	key !== "having" && key !== "orderBy" && (key !== "limit" || isBreakdown)
+
+type AddOnState = Pick<QueryPanelProps, "query" | "isBreakdown">
+
+/** The add-ons on offer. An ignored one that is on stays, so it can be turned off. */
+export const addOnKeysOf = ({ query, isBreakdown }: AddOnState) =>
+	Arr.filter(
+		ADD_ON_KEYS,
+		({ key }) =>
+			// A metrics query groups from its "across" row; a Group by toggle would only hide that choice.
+			(query.dataSource !== "metrics" || key !== "groupBy") &&
+			(isApplied(key, isBreakdown) || query.addOns[key]),
+	)
+
+/** One line for each add-on that is on and changes nothing. */
+export const ignoredAddOnsOf = ({ query, isBreakdown }: AddOnState): ReadonlyArray<string> =>
+	Arr.map(
+		Arr.filter(ADD_ON_KEYS, ({ key }) => query.addOns[key] && !isApplied(key, isBreakdown)),
+		({ label }) => `${label} is not applied to the results.`,
+	)
 
 const WHERE_PLACEHOLDER = {
 	traces: 'service.name = "checkout" AND status.code = "Error"',

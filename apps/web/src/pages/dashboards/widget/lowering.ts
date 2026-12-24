@@ -501,6 +501,10 @@ const tableColumnsOf = (state: EditorState, units: MetricUnits): Display["column
 	]
 }
 
+/** The widget reads one row per group, not a series over time. */
+export const isBreakdownWidget = (state: EditorState): boolean =>
+	dataSourceQuerySet(buildDataSource(state))?.resultShape === "breakdown"
+
 /** `display.funnel`: the definition on a product-event funnel; only the rendering flags on a query set. */
 const funnelDisplayOf = (state: EditorState): Display["funnel"] => {
 	const { showStepPercent, variant } = state.funnel
