@@ -146,10 +146,11 @@ const recorder = () =>
 			const instead = onUpload()
 			if (instead) return instead
 		}
-		return new Response(await response.arrayBuffer(), {
-			status: response.status,
-			headers: { "content-type": response.headers.get("content-type") ?? "application/json" },
-		})
+		// `retry-after` and the like pass through. The body is unpacked by now.
+		const headers = new Headers(response.headers)
+		headers.delete("content-encoding")
+		headers.delete("content-length")
+		return new Response(await response.arrayBuffer(), { status: response.status, headers })
 	}, atEnd)
 
 // --------------------------------------------------------------------------------- old tools, agent
@@ -612,7 +613,9 @@ const seeLive = async (live: Live) => {
 	const found = await until("live data is found", 10, async () => {
 		const { services } = await migrationNow()
 		const moving = services.filter((service) => live.has(service.name))
-		return moving.every((service) => service.live_since !== null) ? moving : null
+		return moving.length === live.size && moving.every((service) => service.live_since !== null)
+			? moving
+			: null
 	})
 	for (const service of found) {
 		const at = new Date(live.get(service.name) ?? 0).toISOString()

@@ -1062,7 +1062,13 @@ describe("the check", () => {
 						from: "2026-12-19T12:00:00.000Z",
 					},
 				})
-				yield* update(id, { accept_item: differs.id })
+				// A person accepts the numbers they saw, not the ones of a later comparison.
+				yield* tick
+				const { item: again } = yield* compare(DASHBOARD_REF, 1000, 900)
+				const accept = (item: typeof again) =>
+					update(id, { accept_item: item.id, accept_checked_at: item.check?.checked_at ?? "" })
+				expect((yield* Effect.flip(accept(differs))).message).toContain("was compared again")
+				yield* accept(again)
 				expect((yield* compare(DASHBOARD_REF, 1000, 900)).item.check_state).toBe("accepted")
 				expect((yield* compare(DASHBOARD_REF, 1000, 890)).item.check_state).toBe("differs")
 			}),
@@ -1131,9 +1137,10 @@ describe("the check", () => {
 				yield* update(id, { accept_item: checked.id })
 				const ready = yield* migrations.alertsToTurnOn(orgId, id, [checked.id])
 				expect(ready).toMatchObject([{ name: "High error rate", ruleId: RULE }])
+				expect(checked.maple_url).toBe(`http://127.0.0.1:3471/alerts/rules/${RULE}`)
 
-				// A second old alert became the same rule.
-				yield* migrations.linkItems(orgId, [
+				// A second old alert became the same rule, which now waits for both.
+				const linked = yield* migrations.linkItems(orgId, [
 					{
 						...alert,
 						source_id: "8",
@@ -1142,6 +1149,10 @@ describe("the check", () => {
 						maple_id: RULE,
 					},
 				])
+				expect(linked.alerts_to_turn_on).toEqual([])
+				expect(yield* migrations.alertsToTurnOn(orgId, id, undefined)).toEqual([])
+				const waits = yield* Effect.flip(migrations.alertsToTurnOn(orgId, id, [checked.id]))
+				expect(waits.message).toContain('"High error rate, EU" was not compared')
 				const both = yield* compare({ kind: "alert", sourceId: "8" }, 3, 3)
 				expect(both.migration.alerts_to_turn_on).toEqual([
 					{ id: checked.id, name: "High error rate" },

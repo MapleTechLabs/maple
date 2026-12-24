@@ -108,7 +108,9 @@ describe("moving over from other tools", () => {
 		await expect(
 			run({ ...FLAGGED, redirectUrl: "/traces" }, atTeam, (s) =>
 				s
-					.click(finish)
+					.expect(finish)
+					.toBeAbsent()
+					.click(HtmlLocator.role("button", { name: "Go to Acme" }))
 					.expectHas(Navigate.make({ url: "/traces", isReplace: true }))
 					.resolve(Navigate, Component.noop)
 					.resolve(SaveQuickStartState, DONE)

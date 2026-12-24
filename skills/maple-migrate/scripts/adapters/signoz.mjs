@@ -76,6 +76,8 @@ const literal = (text) => `unhex('${Buffer.from(text).toString("hex")}')`
 const LOGS = {
 	table: "signoz_logs.distributed_logs_v2",
 	column: "timestamp",
+	// What tells records with the same time apart, so they come in the same order each time.
+	tie: "id",
 	ticks: "timestamp",
 	ticksPerMs: 1_000_000n,
 	hasBuckets: true,
@@ -84,6 +86,7 @@ const LOGS = {
 const SPANS = {
 	table: "signoz_traces.distributed_signoz_index_v3",
 	column: "timestamp",
+	tie: "trace_id, span_id",
 	ticks: "toUnixTimestamp64Nano(timestamp)",
 	ticksPerMs: 1_000_000n,
 	hasBuckets: true,
@@ -92,6 +95,7 @@ const SPANS = {
 const SAMPLES = {
 	table: "signoz_metrics.distributed_samples_v4",
 	column: "unix_milli",
+	tie: "fingerprint",
 	ticks: "unix_milli",
 	ticksPerMs: 1n,
 	hasBuckets: false,
@@ -142,7 +146,7 @@ async function* slicesOf(ctx, source, from, to, filter) {
 /** The rows of a range, slice after slice. */
 async function* read(ctx, source, select, from, to, filter) {
 	const pageOf = ({ start, end }) =>
-		rowsOf(ctx, `SELECT ${select} FROM ${source.table} WHERE ${within(source, start, end, filter)} ORDER BY ${source.column}`)
+		rowsOf(ctx, `SELECT ${select} FROM ${source.table} WHERE ${within(source, start, end, filter)} ORDER BY ${source.column}, ${source.tie}`)
 	let slices = []
 	const pages = async function* () {
 		for (const rows of await Promise.all(slices.map(pageOf))) yield* rows
@@ -198,7 +202,7 @@ const bodyOf = (row) => {
 	if (row.text !== "") return row.text
 	const { message, ...rest } = JSON.parse(row.document)
 	const isAlone = Object.keys(rest).length === 0
-	if (!message) return isAlone ? "" : JSON.stringify(rest)
+	if (message == null || message === "") return isAlone ? "" : JSON.stringify(rest)
 	return isAlone && typeof message === "string" ? message : JSON.stringify({ message, ...rest })
 }
 

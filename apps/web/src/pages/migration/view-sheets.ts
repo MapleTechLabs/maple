@@ -82,14 +82,20 @@ const OUTCOMES = [
 	{ value: "skipped", label: "Left out", state: "skipped", checkState: null },
 ] as const
 
-const outcomeOf = (filter: ItemFilter): string =>
-	Option.match(
+const outcomeOf = (filter: ItemFilter) =>
+	Option.getOrElse(
 		Arr.findFirst(
 			OUTCOMES,
 			(outcome) => outcome.state === filter.state && outcome.checkState === filter.checkState,
 		),
-		{ onNone: () => "all", onSome: (outcome) => outcome.value },
+		() => OUTCOMES[0],
 	)
+
+const listTitle = (filter: ItemFilter): string => {
+	if (filter.kind !== null) return KIND_LABEL[filter.kind]
+	const { value, label } = outcomeOf(filter)
+	return value === "all" ? "Everything that was found" : label
+}
 
 const Filters = (h: H, migration: V2Migration, filter: ItemFilter) => {
 	const kinds = presentKinds(migration)
@@ -117,7 +123,7 @@ const Filters = (h: H, migration: V2Migration, filter: ItemFilter) => {
 			size: "sm",
 			className: "w-40",
 			ariaLabel: "Result",
-			value: outcomeOf(filter),
+			value: outcomeOf(filter).value,
 			entries: selectOptions(OUTCOMES),
 			onChange: (value) =>
 				Option.getOrUndefined(
@@ -266,14 +272,13 @@ const ItemsSheet = (
 	reads: ItemReads,
 ) => {
 	const open = Option.getOrNull(Arr.findFirst(itemsOf(reads), (item) => item.id === sheet.openItem))
-	const { kind } = sheet.filter
 	const failure = readFailure(reads)
 	return SidePanelSheet(h, {
 		id: "migration-sheet",
 		open: true,
 		onClose: MigrationMessage.ClosedSheet(),
 		size: "form",
-		title: open?.name ?? (kind === null ? "Everything that was found" : KIND_LABEL[kind]),
+		title: open?.name ?? listTitle(sheet.filter),
 		description:
 			open === null ? "What became of each one, with the reason where it can't move." : undefined,
 		body: [
@@ -300,7 +305,12 @@ const ItemsSheet = (
 								kind: "accept",
 								message: MigrationMessage.ClickedChange({
 									kind: "accept",
-									change: { accept_item: open.id },
+									change: {
+										accept_item: open.id,
+										...(open.check !== null && {
+											accept_checked_at: open.check.checked_at,
+										}),
+									},
 								}),
 							}),
 					],
@@ -568,6 +578,7 @@ export const OpenSheet = (h: H, state: PageState, migration: V2Migration, querie
 		case "Days":
 			return DaysSheet(h, migration, sheet, queries.days)
 		case "Alerts":
-			return AlertsSheet(h, state, migration, sheet)
+			// The page can move on to another migration meanwhile, with alerts nobody looked at.
+			return sheet.migrationId === migration.id ? AlertsSheet(h, state, migration, sheet) : null
 	}
 }

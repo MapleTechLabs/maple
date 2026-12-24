@@ -1,6 +1,7 @@
 import { MIGRATION_NEXT_STEP_CODES } from "@maple/domain/migration/next-step"
 import { MIGRATION_SIDEBAR_AFTER_MS } from "@maple/domain/migration/model"
 import { isoTimestamp } from "@maple/domain/http/v2"
+import { MigrationId } from "@maple/primitives"
 import { Array as Arr, DateTime, Duration, Number as Num, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
@@ -300,8 +301,14 @@ describe("what follows from a migration", () => {
 	})
 
 	it("keeps a prompt to copy by hand until the migration moved on", () => {
-		const held = { prompt: "Migration code: maple_mg_test", promptStep: "waiting_for_agent" } as const
-		expect(openPrompt(held, MIGRATION_AT.waiting_for_agent)).toBe(held.prompt)
+		const migration = MIGRATION_AT.waiting_for_agent
+		const held = {
+			prompt: "Migration code: maple_mg_test",
+			promptFor: { migrationId: migration.id, code: "waiting_for_agent" },
+		} as const
+		expect(openPrompt(held, migration)).toBe(held.prompt)
+		const another = MigrationId.make("0199b1c4-0000-7000-8000-000000000002")
+		expect(openPrompt(held, { ...migration, id: another })).toBeNull()
 		expect(openPrompt(held, MIGRATION_AT.finding_tools)).toBeNull()
 		expect(openPrompt(held, MIGRATION_AT.code_expired)).toBeNull()
 	})

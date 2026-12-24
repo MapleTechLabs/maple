@@ -61,6 +61,14 @@ type State = Readonly<{ label: string; variant: "ok" | "done" | "warn" | "muted"
 const isRowDone = (migration: V2Migration, row: V2MigrationHistory): boolean =>
 	isImportOver(migration) || (importedShare(row) >= 1 && row.uploaded_days >= row.days)
 
+/** What holds up everything that is still to come, else null. */
+const haltOf = (migration: V2Migration): State | null => {
+	if (migration.stopped_at !== null) return { label: "Stopped", variant: "muted" }
+	if (migration.import_state === "failed") return { label: "Stopped", variant: "warn" }
+	if (migration.import_state === "paused") return { label: "Paused", variant: "muted" }
+	return migration.next_step.code === "add_card" ? { label: "Needs a card", variant: "warn" } : null
+}
+
 const stateOf = (migration: V2Migration, row: V2MigrationHistory): State => {
 	if (Arr.some(migration.tools, (tool) => tool.id === row.tool && tool.state === "skipped"))
 		return { label: "Left out", variant: "muted" }
@@ -69,13 +77,11 @@ const stateOf = (migration: V2Migration, row: V2MigrationHistory): State => {
 			? { label: "Waiting", variant: "muted" }
 			: { label: "Live", variant: "ok" }
 	if (isRowDone(migration, row)) return { label: "Done", variant: "ok" }
-	if (migration.stopped_at !== null) return { label: "Stopped", variant: "muted" }
-	if (migration.import_state === "failed") return { label: "Stopped", variant: "warn" }
-	if (migration.import_state === "paused") return { label: "Paused", variant: "muted" }
-	if (migration.next_step.code === "add_card") return { label: "Needs a card", variant: "warn" }
-	return row.uploaded_records === 0
-		? { label: "Up next", variant: "muted" }
-		: { label: "Importing", variant: "done" }
+	const next: State =
+		row.uploaded_records === 0
+			? { label: "Up next", variant: "muted" }
+			: { label: "Importing", variant: "done" }
+	return haltOf(migration) ?? next
 }
 
 const importedAmount = (migration: V2Migration, row: V2MigrationHistory): string => {
@@ -178,13 +184,11 @@ const IssuesRow = (h: H, migration: V2Migration) => {
 	if (issues.found === 0) return []
 	const isLive = migration.live_at !== null
 	const isDone = isImportOver(migration) || issues.created >= Num.subtract(issues.found, issues.cannot_move)
-	const status = isDone
-		? ({ label: "Done", variant: "ok" } as const)
-		: migration.stopped_at !== null
-			? ({ label: "Stopped", variant: "muted" } as const)
-			: issues.created === 0
-				? ({ label: "Up next", variant: "muted" } as const)
-				: ({ label: "Importing", variant: "done" } as const)
+	const next: State =
+		issues.created === 0
+			? { label: "Up next", variant: "muted" }
+			: { label: "Importing", variant: "done" }
+	const status: State = isDone ? { label: "Done", variant: "ok" } : (haltOf(migration) ?? next)
 	const count = isDone
 		? kindCount(issues.created, "issue")
 		: `${formatNumber(issues.created)} of ${kindCount(issues.found, "issue")}`

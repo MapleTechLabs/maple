@@ -26,6 +26,7 @@ import { LINKED_KINDS, type LinkedKind } from "./maple-objects"
 import { namesOf, writeActivity } from "./migration-activity"
 import { finishWhenRemoved } from "./migration-end"
 import { counted } from "./migration-reports"
+import { isWaiting } from "./migration-view"
 
 const ITEMS_NAMED = 10
 
@@ -249,8 +250,6 @@ export const writeCheckFinished = Effect.fnUntraced(function* (
 
 // Alerts
 
-const CAN_TURN_ON: ReadonlySet<MigrationCheckState> = new Set(["matches", "accepted"])
-
 /** The alerts of `itemIds`, else every one that is ready, without those already on. */
 export const findAlertsToTurnOn = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -277,8 +276,11 @@ export const findAlertsToTurnOn = Effect.fnUntraced(function* (
 			])
 			.orderBy(["name", "asc"]),
 	)
+	/** The alert itself, or another old one that became the same rule. */
+	const waitingFor = ({ ruleId }: { readonly ruleId: string }) =>
+		Arr.findFirst(rows, (row) => row.ruleId === ruleId && isWaiting(row))
 	if (itemIds === undefined) {
-		return Arr.filter(rows, (row) => CAN_TURN_ON.has(row.checkState) && !row.enabled)
+		return Arr.filter(rows, (row) => !row.enabled && Option.isNone(waitingFor(row)))
 	}
 	const wanted = yield* Effect.forEach(Arr.dedupe(itemIds), (id) =>
 		Option.match(
@@ -286,11 +288,13 @@ export const findAlertsToTurnOn = Effect.fnUntraced(function* (
 			{
 				onNone: () => invalid("One of these is no alert that was created in this migration."),
 				onSome: (row) =>
-					CAN_TURN_ON.has(row.checkState)
-						? Effect.succeed(row)
-						: invalid(
-								`"${row.name}" ${row.checkState === "differs" ? "differs from its original. Accept the difference first." : "was not compared with its original yet."}`,
+					Option.match(waitingFor(row), {
+						onNone: () => Effect.succeed(row),
+						onSome: ({ name, checkState }) =>
+							invalid(
+								`"${name}" ${checkState === "differs" ? "differs from its original. Accept the difference first." : "was not compared with its original yet."}`,
 							),
+					}),
 			},
 		),
 	)
@@ -316,6 +320,8 @@ export const writeAlertsTurnedOn = Effect.fnUntraced(function* (
 						$.id.eq(migration.id),
 						$.checkFinishedAt.isNotNull(),
 						$.alertsDecidedAt.isNull(),
+						$.finishedAt.isNull(),
+						$.stoppedAt.isNull(),
 					])
 					.returning("id"),
 			)

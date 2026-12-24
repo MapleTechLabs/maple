@@ -501,9 +501,7 @@ const itemRow = (h: H, migration: V2Migration, kind: MigrationItemKind): PlanRow
 		usage: "$0",
 		status:
 			totals.created === 0
-				? Badge(h, { variant: "muted" }).children(
-						totals.cannot_move === totals.found ? "Can't move" : "Up next",
-					)
+				? Badge(h, { variant: "muted" }).children(movable === 0 ? "Can't move" : "Up next")
 				: Badge(h, { variant: "ok" }).children("Created"),
 	}
 }

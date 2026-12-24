@@ -89,8 +89,9 @@ const agentState = (migration: V2Migration, clock: Clock): string | null => {
 	const { turn, code } = migration.next_step
 	if (code === "stopped") return "Stopped"
 	const seen = migration.agent_last_seen_at
+	// Only an agent that is expected to work is quiet. Else it waits for Maple or for a person.
 	if (
-		turn !== "done" &&
+		(turn === "agent" || turn === "problem") &&
 		seen !== null &&
 		Num.subtract(clock.nowMs, DateTime.toEpochMillis(DateTime.makeUnsafe(seen))) >
 			MIGRATION_AGENT_QUIET_MS

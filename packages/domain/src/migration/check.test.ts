@@ -119,6 +119,10 @@ it("a day matches when all of it was sent and is in Maple", () => {
 	expect(dayCheckOf({ ...day, uploaded_records: 500 })).toBe("differs")
 	expect(dayCheckOf({ ...day, maple_records: 500 })).toBe("differs")
 	expect(dayCheckOf({ ...day, refused_records: 100 })).toBe("differs")
+	const single = { ...day, source_records: 1, uploaded_records: 1, imported_records: 1 }
+	expect(dayCheckOf({ ...single, maple_records: 1 })).toBe("matches")
+	expect(dayCheckOf({ ...single, maple_records: 0 })).toBe("differs")
+	expect(dayCheckOf({ ...single, imported_records: 0, maple_records: 0 })).toBe("matches")
 	expect(dayCheckOf({ ...day, maple_records: null })).toBe("open")
 	expect(dayCheckOf({ ...day, uploaded: false })).toBe("open")
 })

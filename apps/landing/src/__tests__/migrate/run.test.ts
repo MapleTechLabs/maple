@@ -160,6 +160,26 @@ it("sends the rest of a day Maple opened again after it imported a part", async 
 	expect(maple.days.has(day)).toBe(true)
 })
 
+it("replaces the files Maple refused of a day it imported a part of", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	await run(["inventory", ...TOY])
+	await run(["upload", ...TOY], { TOY_RECORDS: "120000" })
+	const day = `toy logs ${dayBefore(1)}`
+	maple.finishImport(`${day} 0`)
+	maple.refuse(day)
+
+	const again = ["upload", ...TOY, "--day", dayBefore(1), "--again"]
+	const ran = await run(again, { TOY_RECORDS: "119999" })
+	expect(ran.output).toContain(`${day} sent records=119999 parts=3`)
+	expect(ran.output).not.toContain("note: Maple holds")
+
+	// The first file stays as it was imported, whatever is read now.
+	maple.refuse(day)
+	const other = await run(again, { TOY_RECORDS: "4" })
+	expect(other.output).toContain(`note: Maple holds 50000 records of ${day}, not 4.`)
+})
+
 it("cuts records over Maple's limits and says how many", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["api"] })
 	const { run } = await setUp(maple)
@@ -318,8 +338,8 @@ it("says why a day it was asked for is not sent, and never replaces an imported 
 	const day = ["upload", ...TOY, "--day", dayBefore(1)]
 	expect((await run(day)).output).toContain("sent records=3")
 	expect((await run(day)).output).toContain(`toy logs ${dayBefore(1)} is already sent. --again`)
-	expect((await run(["upload", ...TOY, "--day", "2026-01-01"])).output).toContain(
-		`toy logs 2026-01-01 is outside the selected days, ${dayBefore(1)} to ${dayBefore(1)}`,
+	expect((await run(["upload", ...TOY, "--day", dayBefore(30)])).output).toContain(
+		`toy logs ${dayBefore(30)} is outside the selected days, ${dayBefore(1)} to ${dayBefore(1)}`,
 	)
 	expect((await run([...day, "--again"], { TOY_RECORDS: "4" })).output).toContain("sent records=4")
 

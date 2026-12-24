@@ -19,6 +19,7 @@ export type HubGiven = Readonly<{
 	statuses: StatusAnswers
 	grants?: ReadonlyArray<Policy.Permission>
 	hasDataSources?: boolean
+	hasMigrations?: boolean
 	filter?: HubFilter
 	/** `?integration=`: the detail view of that integration. */
 	integration?: string
@@ -35,7 +36,7 @@ export const givenHub = (options: HubGiven) =>
 		s.loaded("clock", INTEGRATIONS_NOW)
 		s.loaded("grants", options.grants ?? Policy.allPermissions)
 		s.loaded("dataSourcesFlag", options.hasDataSources ?? true)
-		s.loaded("migrationsFlag", true)
+		s.loaded("migrationsFlag", options.hasMigrations ?? true)
 		s.keepPending("customer")
 		Arr.forEach(Rec.keys(STATUS_QUERY), (name) => {
 			const answer = options.statuses[name]
@@ -58,7 +59,7 @@ export const givenHubStory = (options: HubGiven) =>
 		s.loaded("clock", INTEGRATIONS_NOW)
 		s.loaded("grants", options.grants ?? Policy.allPermissions)
 		s.loaded("dataSourcesFlag", options.hasDataSources ?? true)
-		s.loaded("migrationsFlag", true)
+		s.loaded("migrationsFlag", options.hasMigrations ?? true)
 		s.keepPending("customer")
 		Arr.forEach(Rec.keys(STATUS_QUERY), (name) => {
 			const answer = options.statuses[name]

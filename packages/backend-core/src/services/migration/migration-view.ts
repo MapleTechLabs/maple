@@ -32,6 +32,7 @@ import { daySendableAt, daysOfRange, historyRangeOf } from "@maple/domain/migrat
 import {
 	keptHistoryDays,
 	MIGRATION_HISTORY_SIGNALS,
+	type MigrationCheckState,
 	type MigrationFileSignal,
 	type MigrationHistorySignal,
 } from "@maple/domain/migration/model"
@@ -47,7 +48,16 @@ import type { RetentionDaysBySignal } from "@maple/domain/retention"
 import type { MigrationId, OrgId } from "@maple/primitives"
 import { Array as Arr, Effect, Number as Num, Option } from "effect"
 
-/** Alerts that match their original, or were accepted, and are still off. Old alerts that became one count once. */
+const CAN_TURN_ON: ReadonlySet<MigrationCheckState> = new Set(["matches", "accepted"])
+
+/** An alert that may not be turned on yet. */
+export const isWaiting = (row: { readonly checkState: MigrationCheckState }) =>
+	!CAN_TURN_ON.has(row.checkState)
+
+/**
+ * Alerts that match their original, or were accepted, and are still off. Old alerts that became one rule
+ * count once, when each of them is ready.
+ */
 export const loadAlertsReady = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray<MigrationId>) =>
 	Effect.map(
 		db.run(
@@ -55,20 +65,43 @@ export const loadAlertsReady = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray<Mi
 				.innerJoin(AlertRules, "rule", (item, rule) =>
 					item.mapleId.eq(rule.id).and(item.orgId.eq(rule.orgId)),
 				)
-				.select("migrationId", "id", "name", "mapleId")
+				.select("migrationId", "id", "name", "mapleId", "checkState")
 				.where(($) => [
 					$.orgId.eq(orgId),
 					$.migrationId.in_(...ids),
 					$.kind.eq("alert"),
 					$.state.eq("created"),
-					$.checkState.in_("matches", "accepted"),
 					$.rule.enabled.eq(false),
 				])
 				.orderBy(["name", "asc"]),
 		),
-		Arr.dedupeWith(
-			(one, other) => one.migrationId === other.migrationId && one.mapleId === other.mapleId,
-		),
+		(rows) => {
+			const ruleOf = (row: (typeof rows)[number]) => `${row.migrationId}/${row.mapleId}`
+			const waiting = new Set(Arr.map(Arr.filter(rows, isWaiting), ruleOf))
+			const ready = Arr.filter(rows, (row) => !waiting.has(ruleOf(row)))
+			return Arr.dedupeWith(ready, (one, other) => ruleOf(one) === ruleOf(other))
+		},
+	)
+
+/** Files Maple can import now. Only of complete days: the rest of a day may still be on its way. */
+export const loadFilesToImport = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray<MigrationId>) =>
+	db.run(
+		PG.from(MigrationFiles)
+			.innerJoin(MigrationDays, "sent", (file, sent) =>
+				sent.migrationId
+					.eq(file.migrationId)
+					.and(sent.orgId.eq(file.orgId))
+					.and(sent.tool.eq(file.tool))
+					.and(sent.signal.eq(file.signal))
+					.and(sent.day.eq(file.day)),
+			)
+			.select(($) => ({ migrationId: $.migrationId, files: PG.count() }))
+			.where(($) => [
+				$.orgId.eq(orgId),
+				$.migrationId.in_(...ids),
+				PG.or($.state.eq("importing"), $.state.eq("stored").and($.sent.parts.isNotNull())),
+			])
+			.groupBy("migrationId"),
 	)
 
 /** Everything stored about these migrations, but their activity and problems. */
@@ -141,25 +174,7 @@ export const loadMigrationParts = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray
 					refused: row.refused ?? 0,
 				})),
 			),
-			// Only of complete days: the rest of a day may still be on its way.
-			filesToImport: db.run(
-				PG.from(MigrationFiles)
-					.innerJoin(MigrationDays, "sent", (file, sent) =>
-						sent.migrationId
-							.eq(file.migrationId)
-							.and(sent.orgId.eq(file.orgId))
-							.and(sent.tool.eq(file.tool))
-							.and(sent.signal.eq(file.signal))
-							.and(sent.day.eq(file.day)),
-					)
-					.select(($) => ({ migrationId: $.migrationId, files: PG.count() }))
-					.where(($) => [
-						$.orgId.eq(orgId),
-						$.migrationId.in_(...ids),
-						PG.or($.state.eq("importing"), $.state.eq("stored").and($.sent.parts.isNotNull())),
-					])
-					.groupBy("migrationId"),
-			),
+			filesToImport: loadFilesToImport(db, orgId, ids),
 			uploadedDays: db.run(
 				PG.from(MigrationDays)
 					.select("migrationId", "tool", "signal", "day")
@@ -511,7 +526,7 @@ export const toMigrationSummary = (
 
 const ITEM_PAGES = {
 	dashboard: "/dashboards",
-	alert: "/alerts",
+	alert: "/alerts/rules",
 	slo: "/alerts/slos",
 	monitor: "/alerts/uptime",
 } as const

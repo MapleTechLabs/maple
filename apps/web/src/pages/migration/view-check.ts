@@ -45,7 +45,7 @@ const ResultRow = (h: H, migration: V2Migration, kind: MigrationItemKind) => {
 			TableCell(h, `w-1/2 ${WIDE_CELL}`).children(
 				SegmentedBar(h, {
 					className: "min-w-40",
-					label: `${totals.settled} match, ${totals.differs} differ, ${totals.cannot_move} can't move`,
+					label: `${totals.settled} match, ${totals.differs} differ, ${open} not compared yet`,
 					total: totals.found,
 					segments: [
 						{ key: "match", value: totals.settled, className: "bg-severity-info" },

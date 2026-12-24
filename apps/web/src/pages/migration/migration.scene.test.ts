@@ -7,7 +7,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { expect, it } from "vitest"
 import { Component } from "effect/ui"
-import { Navigate } from "../../app-requests"
+import { Navigate, ShowToast } from "../../app-requests"
 import {
 	ChangeMigration,
 	CopyMigrationPrompt,
@@ -97,7 +97,7 @@ it("says of which tool the usage is, and why a history can't move", async () => 
 	).resolves.toBeUndefined()
 })
 
-it("shows what is imported and stops only after the question", async () => {
+it("shows what is imported, and stops once the question is answered", async () => {
 	await expect(
 		run(
 			Effect.gen(function* () {
@@ -178,7 +178,10 @@ it("opens an item from the list and accepts its difference", async () => {
 						id: MIGRATION_ID,
 						lookupId: null,
 						kind: "accept",
-						change: { accept_item: "alert-error-rate" },
+						change: {
+							accept_item: "alert-error-rate",
+							accept_checked_at: MIGRATION_ITEMS[0]?.check?.checked_at ?? "",
+						},
 					}),
 				)
 				s.resolve(
@@ -256,10 +259,25 @@ it("leaves all alerts off when asked to", async () => {
 	await expect(
 		run(
 			Effect.gen(function* () {
-				const s = yield* showing(MIGRATION_AT.turn_on_alerts, { sheet: { _tag: "Alerts", off: [] } })
+				const s = yield* showing(MIGRATION_AT.turn_on_alerts, {
+					sheet: { _tag: "Alerts", migrationId: MIGRATION_ID, off: [] },
+				})
 				s.click(button("Leave them off"))
 				s.expectExact(alertsRequest([]))
 				s.resolve(TurnOnMigrationAlerts, ALERTS_SETTLED)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("does not ask about the alerts of the migration that came after the one it was opened for", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.turn_on_alerts, {
+					sheet: { _tag: "Alerts", migrationId: "another", off: [] },
+				})
+				s.expect(button("Leave them off")).toHaveCount(0)
 			}),
 		),
 	).resolves.toBeUndefined()
@@ -349,6 +367,68 @@ it("leaves the start page's address once a migration is open", async () => {
 				s.expectHas(Navigate.make({ url: "/migration", isReplace: true }))
 				s.resolve(Navigate, Component.noop)
 				s.resolve(RefreshMigration, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("keeps a sheet that was opened while the alerts were being turned on", async () => {
+	const days = { _tag: "Days", tool: "datadog", signal: "logs" } as const
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(
+					seededMigrationPage({ pending: "enable_alerts", sheet: days }),
+					migrationFixtureProps(ORG),
+				)
+				s.loaded("migration", MIGRATION_AT.turn_on_alerts)
+				s.loaded("days", MIGRATION_DAYS)
+				s.send(ALERTS_SETTLED)
+				expect(s.model.sheet).toEqual(days)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("keeps the prompt to copy by hand when the next one could not be made", async () => {
+	const held = {
+		prompt: "Migration code: maple_mg_test",
+		promptFor: { migrationId: MIGRATION_ID, code: "waiting_for_agent" },
+	} as const
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(seededMigrationPage(held), migrationFixtureProps(ORG))
+				s.loaded("migration", MIGRATION_AT.waiting_for_agent)
+				s.send(
+					MigrationMessage.SettledPrompt({
+						source: "now",
+						clipboard: "not_attempted",
+						started: null,
+						failure: toLoadFailure(new Error("down")),
+					}),
+				)
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model).toMatchObject(held)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("shows the errors as paused along with the rest of the import", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const paused = MIGRATION_AT.import_paused
+				const s = yield* showing({
+					...paused,
+					tools: Arr.map(paused.tools, (tool) => ({
+						...tool,
+						signals: Arr.map(tool.signals, (signal) => ({ ...signal, records: 1_000_000 })),
+					})),
+				})
+				const errors = HtmlLocator.role("row", { name: /^Errors /u })
+				s.expect(Locator.inside(errors, Locator.text("Paused"))).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

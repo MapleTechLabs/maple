@@ -306,7 +306,7 @@ export const makeFakeSignoz = (options: {
 			])
 		}
 		// A page of rows. ClickHouse would not answer with rows to anything else.
-		if (!/^SELECT (?!.*\b(?:count|min|max|sum)\().* ORDER BY \w+$/.test(sql))
+		if (!/^SELECT (?!.*\b(?:count|min|max|sum)\().* ORDER BY \w+(?:, \w+)+$/.test(sql))
 			throw new Error(`This fake does not know the query ${sql}`)
 		return answerOf(
 			Arr.map(

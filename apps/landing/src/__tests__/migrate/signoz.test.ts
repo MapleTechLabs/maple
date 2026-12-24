@@ -103,6 +103,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 				document: '{"message":null,"order":{"id":7}}',
 				resources: JSON.stringify({ "deployment.environment": "e".repeat(501) }),
 			}),
+			logRow(at + 3n, 5, { text: "", document: '{"message":0}' }),
 			logRow(nanosAgo(2, 0), 4),
 		],
 		spans: [
@@ -130,7 +131,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 		state: "read",
 		adapter: "ready",
 		signals: [
-			{ signal: "logs", days: 3, records: 4 },
+			{ signal: "logs", days: 3, records: 5 },
 			{ signal: "traces", records: 2 },
 			{ signal: "metrics", records: 95 },
 		],
@@ -162,7 +163,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 	const uploaded = await run("upload")
 	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
 	expect(uploaded.output).not.toContain("DIFFERS")
-	expect(uploaded.output).toContain(`signoz logs ${dayOf(1)} sent records=3 parts=1 tool_count=3\n`)
+	expect(uploaded.output).toContain(`signoz logs ${dayOf(1)} sent records=4 parts=1 tool_count=4\n`)
 	expect(uploaded.output).toContain(`signoz logs ${dayOf(3)} sent records=0 parts=0 tool_count=0\n`)
 
 	const time = `${dayOf(1)}T12:00:00.12345678`
@@ -196,6 +197,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 			environment: "e".repeat(500),
 			body: '{"order":{"id":7}}',
 		}),
+		expect.objectContaining({ body: '{"message":0}' }),
 	])
 	expect(maple.recordsOf("signoz", "traces")).toMatchObject([
 		{

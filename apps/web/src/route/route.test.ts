@@ -136,6 +136,17 @@ describe("routes", () => {
 				.toEqual(Option.none())
 		}
 
+		// an org outside the migrations rollout is sent home from the migration page
+		for (const path of ["/migration", "/migration?view=start"]) {
+			const flags = { llmEvals: true, securityPosture: true, alertFlows: true, deployments: true }
+			expect
+				.soft(flaggedRouteRedirect(parse(path), { ...flags, migrations: false }))
+				.toEqual(Option.some({ url: "/", isReplace: true }))
+			expect
+				.soft(flaggedRouteRedirect(parse(path), { ...flags, migrations: true }))
+				.toEqual(Option.none())
+		}
+
 		// an org outside the alertFlows rollout is sent home from every Flows page
 		const flags = { llmEvals: true, securityPosture: true, deployments: true, migrations: true }
 		for (const path of [

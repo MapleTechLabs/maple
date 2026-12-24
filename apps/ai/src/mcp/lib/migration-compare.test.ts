@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest"
 import type { RawSqlInspectionData } from "./inspect-widget"
 import { valueOfQueries, valueOfRows } from "./migration-compare"
 
-const widgetOf = (reduceToValue?: { field: string; aggregate?: "first" | "sum" | "avg" }) => ({
+const widgetOf = (
+	reduceToValue?: { field: string; aggregate?: "first" | "sum" | "avg" },
+	transform: { limit?: number; sortBy?: { field: string; direction: "asc" | "desc" } } = {},
+) => ({
 	id: "w",
 	visualization: "stat" as const,
 	display: { unit: "number" as const },
@@ -13,7 +16,7 @@ const widgetOf = (reduceToValue?: { field: string; aggregate?: "first" | "sum" |
 		kind: "raw_sql" as const,
 		sql: "SELECT amount WHERE $__orgFilter",
 		displayType: "stat" as const,
-		...(reduceToValue && { transform: { reduceToValue } }),
+		...(reduceToValue && { transform: { ...transform, reduceToValue } }),
 	},
 })
 const dataOf = (rows: RawSqlInspectionData["rows"], truncated = false): RawSqlInspectionData => ({
@@ -44,11 +47,29 @@ describe("the number of an SQL widget", () => {
 		expect(valueOfRows(average, dataOf(rows.slice(1, 2)))).toMatchObject({ value: 0 })
 	})
 
+	it("is of the column with the first number when it names none", () => {
+		const rows = [
+			{ a: null, b: 5 },
+			{ a: 9, b: 7 },
+		]
+		expect(valueOfRows(widgetOf({ field: "value" }), dataOf(rows))).toMatchObject({ value: 5 })
+	})
+
 	it("is not worked out from part of the rows", () => {
-		const outcome = valueOfRows(widgetOf({ field: "amount", aggregate: "sum" }), dataOf(ROWS, true))
-		expect(outcome).toEqual({
-			failed: "Maple can't compare one number worked out from this many rows. Look at both",
-		})
+		const failed = "Maple can't compare one number worked out from this many rows. Look at both"
+		const sum = widgetOf({ field: "amount", aggregate: "sum" })
+		expect(valueOfRows(sum, dataOf(ROWS, true))).toEqual({ failed })
+		// A reading may follow after the rows that were kept.
+		const empty = dataOf([{ amount: null, other: 3 }], true)
+		expect(valueOfRows(widgetOf({ field: "amount" }), empty)).toEqual({ failed })
+	})
+
+	it("is not compared when the widget sorts or limits its rows first", () => {
+		const failed = "Maple can't compare one number of sorted, limited or renamed rows. Look at both"
+		const sortBy = { field: "amount", direction: "desc" } as const
+		expect(valueOfRows(widgetOf({ field: "amount" }, { sortBy }), dataOf(ROWS))).toEqual({ failed })
+		const sum = { field: "amount", aggregate: "sum" } as const
+		expect(valueOfRows(widgetOf(sum, { limit: 1 }), dataOf(ROWS))).toEqual({ failed })
 	})
 
 	it("is the rows of a widget that shows no single number", () => {
@@ -124,6 +145,13 @@ describe("the number of a widget with queries", () => {
 			queries: Arr.map(dataOfQueries(...ids).queries, (one) => ({ ...one, reducedValue: 7 })),
 		})
 		expect(valueOfQueries(stat("b"), reduced("b"))).toMatchObject({ value: 7 })
+		const limited = widget({
+			queries: [query("b")],
+			transform: { limit: 1, reduceToValue: { field: "b", aggregate: "sum" } },
+		})
+		expect(valueOfQueries(limited, reduced("b"))).toEqual({
+			failed: "Maple can't compare one number of sorted, limited or renamed rows. Look at both",
+		})
 		expect(valueOfQueries(stat("a", "b"), reduced("a", "b"))).toEqual({
 			failed: "Maple can't compare one number picked from several queries. Look at both",
 		})

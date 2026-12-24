@@ -9,7 +9,7 @@ import { isRemovalMerged } from "@maple/domain/migration/next-step"
 import { Array as Arr, Effect, Option } from "effect"
 import { revokeActiveKeys } from "@maple/backend-core/org/api-key-rows"
 import { writeActivity } from "./migration-activity"
-import { loadAlertsReady } from "./migration-view"
+import { loadAlertsReady, loadFilesToImport } from "./migration-view"
 
 export const endMigration = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -49,7 +49,8 @@ export const endMigration = Effect.fnUntraced(function* (
 /**
  * Finishes a migration once the old tools are out of the code and nothing is left before that: the
  * history is in, the check is done and a person chose which alerts to turn on. Called wherever the
- * last of these may become true.
+ * last of these may become true. Holds the migration's row, so no report or upload changes one of
+ * them meanwhile.
  */
 export const finishWhenRemoved = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -60,7 +61,8 @@ export const finishWhenRemoved = Effect.fnUntraced(function* (
 	const rows = yield* db.run(
 		PG.from(Migrations)
 			.select("importState", "checkFinishedAt", "alertsDecidedAt")
-			.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
+			.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)])
+			.forUpdate(),
 	)
 	const facts = rows[0]
 	if (facts === undefined || facts.importState !== "done" || facts.checkFinishedAt === null) return
@@ -70,6 +72,9 @@ export const finishWhenRemoved = Effect.fnUntraced(function* (
 			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)]),
 	)
 	if (!isRemovalMerged(pullRequests)) return
+	// A service that went live late can add days to an import that was done.
+	const waiting = yield* loadFilesToImport(db, migration.orgId, [migration.id])
+	if (waiting.length > 0) return
 	const undecided =
 		facts.alertsDecidedAt === null ? yield* loadAlertsReady(db, migration.orgId, [migration.id]) : []
 	if (undecided.length === 0) yield* endMigration(db, migration, "finish", actor, now)
