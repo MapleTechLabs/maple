@@ -64,7 +64,12 @@ describe("security compliance", () => {
 				})
 				const s = yield* drawn(summary, nothingConnectedControls(NOW))
 				s.expect(text("No sources connected yet")).toBeAbsent()
-				s.expect(text("More evidence once you")).toBeAbsent()
+				// Advice for the sources that were read stays; the unread one's is dropped.
+				s.expect(
+					text(
+						"More evidence once you: Connect GitHub to scan dependencies; Connect a device management tool; Configure enterprise SSO.",
+					),
+				).toExist()
 			}),
 		))
 

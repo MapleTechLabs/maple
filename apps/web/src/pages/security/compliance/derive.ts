@@ -5,6 +5,7 @@ import {
 	type ComplianceFrameworkId,
 	type ComplianceReadSource,
 	type ControlStatus,
+	READ_SOURCE_OF_COVERAGE,
 } from "@maple/domain/compliance"
 import type {
 	ComplianceControlsResponse,
@@ -148,9 +149,12 @@ export const frameworkSummaryOf = (
 ): ComplianceFrameworkSummary | undefined =>
 	Arr.findFirst(summary.frameworks, (entry) => entry.id === framework).pipe(Option.getOrUndefined)
 
-/** Sources and settings not in place: what to set up for more evidence. */
+/** Sources and settings not in place: what to set up for more evidence. An unread source's row is no advice. */
 export const missingCoverageOf = (summary: Summary): ReadonlyArray<ComplianceCoverage> =>
-	Arr.filter(summary.coverage, (entry) => !entry.present)
+	Arr.filter(
+		summary.coverage,
+		(entry) => !entry.present && !summary.unavailable.includes(READ_SOURCE_OF_COVERAGE[entry.key]),
+	)
 
 /** Nothing connected and nothing configured. A source that could not be read may well be connected. */
 export const isNothingConnected = (summary: Summary): boolean =>

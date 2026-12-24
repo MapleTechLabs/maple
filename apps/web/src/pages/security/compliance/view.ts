@@ -278,8 +278,7 @@ const CisNotice = (h: H, summary: Summary, controls: Controls) => {
 
 const MissingLine = (h: H, summary: Summary) => {
 	const missing = missingCoverageOf(summary)
-	// An unread source's row says it was not checked, which is no advice; the notice above covers it.
-	return missing.length === 0 || summary.unavailable.length > 0 || isNothingConnected(summary)
+	return missing.length === 0 || isNothingConnected(summary)
 		? []
 		: [
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
