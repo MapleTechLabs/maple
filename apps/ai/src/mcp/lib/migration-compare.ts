@@ -1,0 +1,439 @@
+/**
+ * Maple's side of a comparison in a migration: the numbers of a linked dashboard, alert, SLO or
+ * monitor over a period, each next to what the old tool showed. The agent sends only the old numbers.
+ */
+import type { AlertRulePreviewFiringSpan } from "@maple/domain/http"
+import { AlertRulePreviewRequest, IsoDateTimeString } from "@maple/domain/http"
+import { scopeAllows } from "@maple/domain/http/v2"
+import { attainmentMatches, numbersMatch } from "@maple/domain/migration/check"
+import {
+	MIGRATION_CHECK_PARTS_MAX,
+	MIGRATION_NAME_MAX,
+	MIGRATION_NOTE_MAX,
+	type MigrationCheckPart,
+} from "@maple/domain/migration/model"
+import type { MigrationExpectedValue } from "@maple/domain/migration/reports"
+import type { UptimeMonitorConfig } from "@maple/domain/uptime"
+import { SloId, UptimeMonitorId } from "@maple/primitives"
+import { warehouseDateTime } from "@maple/query-engine"
+import { dataSourceQuerySet } from "@maple/widgets/dashboard"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { SlosService } from "@maple/backend-alerting/slos/SlosService"
+import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
+import type { MigrationItemToCheck } from "@maple/backend-core/migration/migration-check"
+import { Array as Arr, Clock, DateTime, Effect, Number as Num, Option, Schema, String as Str } from "effect"
+import { CurrentMcpTenant } from "../tenant"
+import { McpAuthInvalidError, McpInvalidInputError } from "../tools/types"
+import { buildUpdatedRequest } from "../tools/update-alert-rule"
+import { ruleNotFound } from "./alert-rules"
+import { loadDashboard } from "./dashboard-mutations"
+import { inspectWidget, type DashboardWidget, type InspectionOutcome } from "./inspect-widget"
+import { toMcpHttpError } from "./map-http-error"
+import { makeVariableOptionsLister } from "./widget-variables"
+
+const TOOL = "compare_migration_item"
+
+/** A client gives a call about a minute. What is not worked out by then is said to be missing. */
+const TIME_LIMIT_MS = 45_000
+const WIDGETS_AT_ONCE = 5
+
+export interface ComparisonPeriod {
+	readonly fromMs: number
+	readonly toMs: number
+}
+type Expected = ReadonlyArray<MigrationExpectedValue>
+
+/** Maple's side of one part. */
+interface Worked {
+	readonly value: number | null
+	readonly unit?: string | undefined
+	readonly note?: string
+	/** There is no single number to compare: the value counts rows, and having run is enough. */
+	readonly isRowCount?: boolean
+}
+type Outcome = Worked | { readonly failed: string }
+
+const invalid = (message: string, parameter = "expected") =>
+	new McpInvalidInputError({ message: `${TOOL}: ${message} Nothing was changed.`, parameter })
+
+const nameKey = (name: string): string => Str.toLowerCase(Str.trim(name))
+const short = (text: string) => Str.slice(0, MIGRATION_NOTE_MAX)(text)
+
+const RAN = "Ran without error"
+const NOT_SENT = "Not compared: the old tool's number was not sent"
+
+const partOf = (
+	name: string,
+	expected: Option.Option<number | null>,
+	outcome: Outcome,
+	matches: (expected: number | null, actual: number | null) => boolean = numbersMatch,
+): MigrationCheckPart => {
+	const base = { name: Str.slice(0, MIGRATION_NAME_MAX)(name), expected: Option.getOrNull(expected) }
+	if ("failed" in outcome) {
+		return { ...base, actual: null, unit: null, matches: false, note: short(outcome.failed) }
+	}
+	const { value, unit = null, note = null, isRowCount = false } = outcome
+	if (isRowCount && base.expected === null) {
+		return {
+			...base,
+			actual: value,
+			unit,
+			matches: true,
+			note: note === null ? RAN : `${RAN}. ${note}`,
+		}
+	}
+	return Option.isNone(expected)
+		? { ...base, actual: value, unit, matches: false, note: NOT_SENT }
+		: { ...base, actual: value, unit, matches: matches(base.expected, value), note }
+}
+
+// Dashboards
+
+/** Aggregations that add up over a period. The average of anything else is what it was like. */
+const ADDS_UP: ReadonlySet<string> = new Set(["count", "sum", "increase"])
+
+const valueOfQueries = (
+	widget: DashboardWidget,
+	data: Extract<InspectionOutcome, { readonly kind: "supported" }>["data"],
+): Outcome => {
+	const querySet = dataSourceQuerySet(widget.dataSource)
+	const drafts = querySet?.queries ?? []
+	const isHidden = (id: string) => Arr.some(drafts, (draft) => draft.id === id && draft.hidden === true)
+	const shown = Arr.filter(data.queries, (query) => !isHidden(query.queryId))
+	const broken = Arr.findFirst(shown, (query) => query.status === "error")
+	if (Option.isSome(broken)) return { failed: `Failed in Maple: ${broken.value.error ?? "unknown error"}` }
+	const unit = widget.display.unit
+	const first = shown[0]
+	if (first === undefined) return { failed: "Every query of this widget is hidden" }
+	if (first.reducedValue !== undefined) return { value: first.reducedValue, unit }
+	if (querySet?.resultShape === "breakdown") {
+		return {
+			value: Num.sumAll(Arr.map(shown, (query) => query.stats.rowCount)),
+			note: "Rows",
+			isRowCount: true,
+		}
+	}
+	const lines = Num.sumAll(Arr.map(shown, (query) => query.stats.seriesCount))
+	if (lines > 1) return { value: lines, note: "Lines", isRowCount: true }
+	const line = Arr.flatMap(shown, (query) => query.stats.seriesStats)[0]
+	if (line === undefined || line.avg === null) return { value: null, unit }
+	const addsUp = Arr.some(
+		drafts,
+		(draft) => draft.id === first.queryId && ADDS_UP.has(String(draft.aggregation)),
+	)
+	return addsUp
+		? { value: Num.round(Num.multiply(line.avg, line.validCount), 6), unit, note: "Total of the period" }
+		: { value: line.avg, unit, note: "Average of its points" }
+}
+
+const NUMERIC = /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i
+
+const valueOfRows = (
+	widget: DashboardWidget,
+	data: Extract<InspectionOutcome, { readonly kind: "raw_sql" }>["data"],
+): Outcome => {
+	if (data.status === "error") return { failed: `Failed in Maple: ${data.error ?? "unknown error"}` }
+	const row = data.rowCount === 1 ? data.rows[0] : undefined
+	const numbers = Arr.filter(
+		Arr.map(data.columns, (column) => row?.[column]),
+		(value) => typeof value === "number" || (typeof value === "string" && NUMERIC.test(value)),
+	)
+	return numbers.length === 1
+		? { value: Number(numbers[0]), unit: widget.display.unit }
+		: { value: data.rowCount, note: "Rows", isRowCount: true }
+}
+
+const outcomeOfWidget = (widget: DashboardWidget, inspection: InspectionOutcome): Outcome => {
+	switch (inspection.kind) {
+		case "supported":
+			return valueOfQueries(widget, inspection.data)
+		case "raw_sql":
+			return valueOfRows(widget, inspection.data)
+		case "skipped":
+			return { failed: inspection.detail }
+		case "inspection_error":
+			return { failed: `Failed in Maple: ${inspection.message}` }
+		case "unsupported":
+			if (inspection.funnel === undefined) {
+				return { failed: "Maple can't compare this kind of widget. Look at both" }
+			}
+			return inspection.funnel.ok
+				? { value: inspection.funnel.last, note: "At the last step", isRowCount: true }
+				: { failed: `Failed in Maple: ${inspection.funnel.error}` }
+	}
+}
+
+const titleOf = (widget: DashboardWidget) => widget.display.title ?? widget.id
+
+/** Which widget each sent number belongs to, by id or title. */
+const matchWidgets = (widgets: ReadonlyArray<DashboardWidget>, expected: Expected) =>
+	Effect.forEach(expected, ({ name, value }) => {
+		const byId = Arr.filter(widgets, (widget) => widget.id === Str.trim(name))
+		const found =
+			byId.length > 0
+				? byId
+				: Arr.filter(widgets, (widget) => nameKey(titleOf(widget)) === nameKey(name))
+		const [widget, another] = found
+		if (widget === undefined) {
+			return Effect.fail(
+				invalid(
+					`this dashboard has no widget "${name}". It has ${Arr.join(
+						Arr.map(widgets, (one) => `"${titleOf(one)}" (${one.id})`),
+						", ",
+					)}.`,
+				),
+			)
+		}
+		return another === undefined
+			? Effect.succeed([widget.id, value] as const)
+			: Effect.fail(
+					invalid(
+						`${found.length} widgets are called "${name}". Send their ids: ${Arr.join(
+							Arr.map(found, (one) => one.id),
+							", ",
+						)}.`,
+					),
+				)
+	}).pipe(Effect.map((entries) => new Map(entries)))
+
+const compareDashboard = Effect.fnUntraced(function* (
+	id: string,
+	period: ComparisonPeriod,
+	expected: Expected,
+) {
+	const tenant = yield* CurrentMcpTenant
+	const dashboard = yield* loadDashboard(id, TOOL)
+	// A note shows no data.
+	const withData = Arr.filter(dashboard.widgets, (widget) => widget.visualization !== "markdown")
+	const values = yield* matchWidgets(withData, expected)
+	const widgets = Arr.take(withData, MIGRATION_CHECK_PARTS_MAX)
+	const timeRange = {
+		startTime: warehouseDateTime(period.fromMs),
+		endTime: warehouseDateTime(period.toMs),
+		source: "override",
+	} as const
+	const listVariableOptions = yield* makeVariableOptionsLister(tenant)
+	const startedAt = yield* Clock.currentTimeMillis
+	const deadline = Num.sum(startedAt, TIME_LIMIT_MS)
+	const parts = yield* Effect.forEach(
+		widgets,
+		(widget) =>
+			Effect.gen(function* () {
+				const now = yield* Clock.currentTimeMillis
+				const left = Num.max(0, Num.subtract(deadline, now))
+				const inspection = yield* inspectWidget({
+					tenant,
+					dashboardName: dashboard.name,
+					widget,
+					timeRange,
+					variables: dashboard.variables,
+					listVariableOptions,
+				}).pipe(Effect.timeoutOption(left))
+				const outcome = Option.match(inspection, {
+					onNone: (): Outcome => ({
+						failed: "Maple ran out of time. Compare it over a shorter period",
+					}),
+					onSome: (done) => outcomeOfWidget(widget, done),
+				})
+				return partOf(titleOf(widget), Option.fromUndefinedOr(values.get(widget.id)), outcome)
+			}),
+		{ concurrency: WIDGETS_AT_ONCE },
+	)
+	const left = Num.subtract(withData.length, widgets.length)
+	return left === 0
+		? parts
+		: Arr.append(
+				parts,
+				partOf(`${left} more ${left === 1 ? "widget" : "widgets"}`, Option.none(), {
+					failed: `Maple compares at most ${MIGRATION_CHECK_PARTS_MAX} widgets of a dashboard. Look at the rest`,
+				}),
+			)
+})
+
+// Alerts, SLOs and monitors
+
+/** The sent values by name, refusing a name the kind does not have. */
+const valuesNamed = (kind: string, names: ReadonlyArray<string>, expected: Expected) => {
+	const unknown = Arr.findFirst(expected, ({ name }) => !names.includes(nameKey(name)))
+	return Option.match(unknown, {
+		onNone: () => {
+			const values = new Map(Arr.map(expected, ({ name, value }) => [nameKey(name), value]))
+			return Effect.succeed((name: string) => Option.fromUndefinedOr(values.get(name)))
+		},
+		onSome: ({ name }) =>
+			Effect.fail(
+				invalid(`"${name}" is nothing to compare for ${kind}. Send ${Arr.join(names, " or ")}.`),
+			),
+	})
+}
+
+const isoAt = (ms: number) =>
+	Schema.decodeSync(IsoDateTimeString)(DateTime.formatIso(DateTime.makeUnsafe(ms)))
+const decodePreviewRequest = Schema.decodeUnknownEffect(AlertRulePreviewRequest)
+
+/** Incidents, not spans: a change of severity ends one span where the next begins. */
+const timesFired = (spans: ReadonlyArray<AlertRulePreviewFiringSpan>): number =>
+	Arr.filter(
+		spans,
+		(span) => !Arr.some(spans, (other) => other.groupKey === span.groupKey && other.end === span.start),
+	).length
+
+const compareAlert = Effect.fnUntraced(function* (id: string, period: ComparisonPeriod, expected: Expected) {
+	const tenant = yield* CurrentMcpTenant
+	const sent = yield* valuesNamed("an alert", ["fired", "last_value"], expected)
+	const { rules } = yield* (yield* AlertRulesService)
+		.listRules(tenant.orgId)
+		.pipe(Effect.mapError(toMcpHttpError(TOOL)))
+	const rule = Option.getOrUndefined(Arr.findFirst(rules, (one) => one.id === id))
+	if (rule === undefined) return yield* ruleNotFound(id)
+	if (rule.signalType === "anomaly") {
+		return [
+			partOf("fired", sent("fired"), {
+				failed: "An anomaly alert can't be replayed over the past. Compare its settings by eye",
+			}),
+		]
+	}
+	if (
+		rule.signalType === "raw_query" &&
+		!scopeAllows(tenant.scopes, { family: "alerts", access: "write" })
+	) {
+		return yield* new McpAuthInvalidError({
+			message: `${TOOL}: replaying a raw SQL alert runs its query, which needs the \`alerts:write\` scope.`,
+			reason: "insufficient_scope",
+		})
+	}
+	const request = yield* decodePreviewRequest({
+		rule: yield* buildUpdatedRequest(rule, { rule_id: rule.id }),
+		startTime: isoAt(period.fromMs),
+		endTime: isoAt(period.toMs),
+	}).pipe(
+		Effect.mapError((error) =>
+			invalid(`the alert rule can't be replayed: ${error.message}.`, "source_id"),
+		),
+	)
+	const preview = yield* (yield* AlertsService)
+		.previewRule(tenant.orgId, tenant.permissions, request)
+		.pipe(Effect.mapError(toMcpHttpError(TOOL)))
+	if (preview.truncatedToStart !== null) {
+		return yield* invalid(
+			`Maple can replay this alert only from ${preview.truncatedToStart}. Send that as \`from\` and count how often the old alert fired since then.`,
+			"from",
+		)
+	}
+	if (preview.seriesFailure !== undefined) {
+		return [
+			partOf("fired", sent("fired"), {
+				failed: `The alert's query can't be replayed: ${Str.replaceAll("_", " ")(preview.seriesFailure)}`,
+			}),
+		]
+	}
+	const fired = partOf("fired", sent("fired"), {
+		value: timesFired(preview.wouldFire),
+		note: "Replayed over the period",
+	})
+	const lastValue = sent("last_value")
+	if (Option.isNone(lastValue)) return [fired]
+	const [only, another] = preview.series
+	if (another !== undefined) {
+		return yield* invalid(
+			`the alert watches ${preview.series.length} groups, so it has no single last value. Leave last_value out.`,
+		)
+	}
+	const latest = Arr.findLast(only?.points ?? [], (point) => point.provisional !== true)
+	return [
+		fired,
+		partOf("last_value", lastValue, {
+			value: Option.getOrNull(Option.map(latest, (point) => point.value)),
+			note: "Its last complete window",
+		}),
+	]
+})
+
+const sloIdOf = Schema.decodeSync(SloId)
+const monitorIdOf = Schema.decodeSync(UptimeMonitorId)
+
+const compareSlo = Effect.fnUntraced(function* (id: string, period: ComparisonPeriod, expected: Expected) {
+	const tenant = yield* CurrentMcpTenant
+	const sent = yield* valuesNamed("an SLO", ["attainment"], expected)
+	const ratio = yield* (yield* SlosService)
+		.attainment(tenant, sloIdOf(id), { startMs: period.fromMs, endMs: period.toMs })
+		.pipe(Effect.mapError(toMcpHttpError(TOOL)))
+	return [
+		partOf(
+			"attainment",
+			sent("attainment"),
+			{
+				value: ratio === null ? null : Num.round(Num.multiply(ratio, 100), 4),
+				unit: "percent_100",
+				note: "Good requests of the period, in percent",
+			},
+			attainmentMatches,
+		),
+	]
+})
+
+/** What a monitor checks, without a query string: it may hold a key. */
+const targetOf = (config: UptimeMonitorConfig): string => {
+	switch (config._tag) {
+		case "http":
+			return `Checks ${withoutQuery(config.url)}`
+		case "multistep":
+			return `Checks ${withoutQuery(config.steps[0]?.url ?? "")} in ${config.steps.length} steps`
+		case "tcp":
+			return `Checks ${config.host}:${config.port}`
+		case "dns":
+			return `Checks the ${config.recordType} record of ${config.hostname}`
+		case "heartbeat":
+			return "Waits for a heartbeat"
+	}
+}
+const withoutQuery = (url: string) => Str.replace(/[?#].*$/, "")(url)
+
+const compareMonitor = Effect.fnUntraced(function* (id: string, expected: Expected) {
+	const tenant = yield* CurrentMcpTenant
+	const sent = yield* valuesNamed("a monitor", ["interval_seconds"], expected)
+	const { config, intervalSeconds } = yield* (yield* UptimeMonitorsService)
+		.get(tenant.orgId, monitorIdOf(id))
+		.pipe(Effect.mapError(toMcpHttpError(TOOL)))
+	const value =
+		config._tag !== "heartbeat"
+			? intervalSeconds
+			: config.schedule._tag === "interval"
+				? config.schedule.seconds
+				: null
+	return [
+		partOf("interval_seconds", sent("interval_seconds"), {
+			value,
+			unit: "duration_s",
+			note: targetOf(config),
+		}),
+	]
+})
+
+/** Every number of the item over the period, next to what the old tool showed. */
+export const compareItem = Effect.fn("McpMigration.compareItem")(function* (
+	item: MigrationItemToCheck,
+	period: ComparisonPeriod,
+	expected: Expected,
+) {
+	const compare = () => {
+		switch (item.kind) {
+			case "dashboard":
+				return compareDashboard(item.mapleId, period, expected)
+			case "alert":
+				return compareAlert(item.mapleId, period, expected)
+			case "slo":
+				return compareSlo(item.mapleId, period, expected)
+			case "monitor":
+				return compareMonitor(item.mapleId, expected)
+		}
+	}
+	const parts: ReadonlyArray<MigrationCheckPart> = yield* compare()
+	yield* Effect.annotateCurrentSpan({
+		"maple.migration.item.kind": item.kind,
+		"maple.migration.check.parts": parts.length,
+		"maple.migration.check.matches": Arr.filter(parts, (part) => part.matches).length,
+	})
+	return parts
+})

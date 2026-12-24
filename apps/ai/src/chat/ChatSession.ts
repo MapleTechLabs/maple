@@ -1040,7 +1040,7 @@ export const makeChatSessionActivation = <SE, SR, R>(
 		]),
 		([state, env, workersAi, clients, scope, schema]) => {
 			// The limiters and the audit queue the Worker bound: a turn's runtime has no init to read them from.
-			const bindingPorts = aiSessionPorts(clients)
+			const bindingPorts = aiSessionPorts(clients, env)
 			// Always there in the isolate; absent only where a test builds the activation by hand.
 			const chatSessions: Option.Option<ChatSessionNamespace> = Option.filter(
 				scope,

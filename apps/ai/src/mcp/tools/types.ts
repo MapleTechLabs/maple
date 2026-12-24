@@ -155,6 +155,18 @@ export const ALERT_FLOWS_TOOLS: ReadonlySet<string> = new Set([
 	"get_alert_flow_run",
 ])
 
+/** The migration tools: absent for an org outside the `migrations` rollout. */
+export const MIGRATION_TOOLS: ReadonlySet<string> = new Set([
+	"get_migration",
+	"report_migration_tools",
+	"report_migration_services",
+	"link_migration_items",
+	"report_migration_pull_request",
+	"report_migration_problem",
+	"compare_migration_item",
+	"finish_migration_check",
+])
+
 /**
  * The permission a tool asks of the caller, or `null` for one anybody may call ({@link FEEDBACK_TOOL}).
  * Declared on every tool; the registry hides and refuses a tool whose permission the caller lacks.
