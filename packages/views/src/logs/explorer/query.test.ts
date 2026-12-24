@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect"
 import { expect, it } from "vitest"
 import { editedQuery, listFiltersOf, logFilterChips, withoutChips } from "./query"
 
@@ -38,7 +39,7 @@ it("keeps the conditions an edit leaves alone, so a level still covers its spell
 	const edited = editedQuery(query, { ...query, services: ["web", "api"] })
 	expect(edited.whereClause).toBe('severity = "ERROR"')
 	expect(listFiltersOf(edited, null).severities).toEqual(spellings)
-	const chips = logFilterChips(query).filter((chip) => chip.param === "services")
+	const chips = Arr.filter(logFilterChips(query), (chip) => chip.param === "services")
 	expect(chips).toHaveLength(1)
 	expect(listFiltersOf(withoutChips(query, chips), null).severities).toEqual(spellings)
 })
