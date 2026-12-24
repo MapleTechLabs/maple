@@ -3,6 +3,7 @@ import { ErrorIssueId } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Schema } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { PresetValue } from "../../kit/time-controls"
+import { shownTimeSearch } from "../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../route"
 import type { UserDetailSearch, UserDetailTab } from "../../route/search"
 import type { UserOverview, UserLogs, UserTraces } from "../../queries/users"
@@ -42,12 +43,8 @@ export const userDetailHref = (userId: string, search: Search): string =>
 /** The open tab: the URL's, else Activity. */
 export const tabOf = (search: Search): UserDetailTab => search.tab ?? "activity"
 
-/** Only the window: what a link to another page carries along. */
-export const windowSearch = (search: Search) => ({
-	startTime: search.startTime,
-	endTime: search.endTime,
-	timePreset: search.timePreset,
-})
+/** The window on screen: what a link to another page, with its own default, carries along. */
+export const windowSearch = (search: Search) => shownTimeSearch(search, DEFAULT_PRESET)
 
 /** The namespace in effect: the org-global pin wins over one picked on this page. */
 export const activeNamespace = (search: Search, pinnedNamespace: string | null): string | null =>

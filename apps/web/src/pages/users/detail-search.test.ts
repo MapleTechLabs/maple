@@ -7,6 +7,8 @@ import {
 	activeNamespace,
 	activityHref,
 	detailInputs,
+	issueHref,
+	mcpSessionHref,
 	operationTracesHref,
 	userDetailHref,
 	userReads,
@@ -26,6 +28,15 @@ describe("the user page URL", () => {
 			AppRoute.UserDetail({ userId: "user/42 ada", search: { tab: "mcp", namespace: "storefront" } }),
 		)
 	})
+})
+
+it("opens a user's session and issue over the week the page shows by default", () => {
+	const issue = "00000000-0000-4000-8000-000000000001"
+	expect(mcpSessionHref("docs-mcp", "s1", {})).toContain("timePreset=1w")
+	expect(issueHref(issue, {})).toContain("timePreset=1w")
+	expect(issueHref(issue, { startTime: window.startTime, endTime: window.endTime })).not.toContain(
+		"timePreset",
+	)
 })
 
 describe("the user's reads", () => {
