@@ -242,10 +242,8 @@ const MAX_PREFIX = 200
  */
 export const gcpStatementTextPrefix = (statement: string, sample?: string): string | null => {
 	const start = Str.slice(0, MAX_PREFIX)(Str.trim(Str.split("\n")(Str.split(/\$\d/)(statement)[0])[0]))
-	const differsAt =
-		sample === undefined
-			? Option.none()
-			: Arr.findFirstIndex(Arr.fromIterable(start), (char, index) => char !== sample[index])
+	const spelled = sample === undefined ? start : Str.trimStart(sample)
+	const differsAt = Arr.findFirstIndex(Arr.fromIterable(start), (char, index) => char !== spelled[index])
 	const prefix = Option.match(differsAt, {
 		onNone: () => start,
 		onSome: (index) => Str.trim(Str.slice(0, index)(start)),

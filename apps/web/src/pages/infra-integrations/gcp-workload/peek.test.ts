@@ -42,6 +42,12 @@ it("filters by no text the traced spelling of the statement lacks", () => {
 	expect(wait).toMatchObject({ statement: row.querystring, service: "api" })
 	const value = statementTraceFilters(row.querystring, wait?.sampleStatement).attributeFilters?.[0]?.value
 	expect(value).toBe("SELECT a.id, b.id FROM orders WHERE org_id")
+	// a span may carry its statement indented, which "contains" matches all the same
+	const indented = statementTraceFilters(
+		"SELECT id, name, total FROM orders",
+		"\n    SELECT id, name, total\n    FROM orders",
+	)
+	expect(indented.attributeFilters?.[0]?.value).toBe("SELECT id, name, total")
 	// too little in common to tell statements apart: no text filter, never an empty list
 	expect(statementTraceFilters("SELECT id, name FROM orders", "SELECT id,name FROM orders")).toMatchObject({
 		rootOnly: false,
