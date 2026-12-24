@@ -34,8 +34,8 @@ export const makeChildFindings = (initial: ReadonlyArray<PrReviewFindingSubmissi
 /** Repo-relative, so `./src/a.ts`, `/src/a.ts` and `src/a.ts` compare equal. */
 const canonicalPath = (path: string) => Str.replace(/^(\.\/|\/)+/, "")(Str.trim(path))
 
-/** `path:line` once a list bullet and backticks are gone; a path never holds whitespace. */
-const ANCHOR = /^(\S+):(\d+)$/
+/** `path:line` or `path:line-line` once a list bullet and backticks are gone; a path never holds whitespace. */
+const ANCHOR = /^(\S+?):(\d+)(?:-\d+)?$/
 
 /** The severity the review would post: anything but a note or a critical is a warning. */
 const severityOf = (raw: string): "critical" | "warn" | "info" => {
@@ -77,6 +77,31 @@ export const parseChildFindings = (answer: string): ReadonlyArray<PrReviewFindin
 			},
 		]
 	})
+
+/**
+ * A child's answer with each finding on a line of its own, or none when it never answered: neither a
+ * finding nor a closing `NO FINDINGS`. The engine joins the text of every turn, so a finding can
+ * follow the narration of an earlier one with no break ("…the changed files.src/a.ts:3 | warn | …"),
+ * which {@link parseChildFindings} would skip. `paths` are the group's files.
+ */
+export const childAnswer = (output: string, paths: ReadonlyArray<string>): Option.Option<string> => {
+	const files = Arr.map(paths, (path) => Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(canonicalPath(path)))
+	// A finding starts at `path:line | severity |`; without the severity the path is only cited, by
+	// narration or by another finding's own cell. After a word character or a slash it is the tail of
+	// another path, and of two group files the leftmost match is the one that contains the other.
+	const start = new RegExp(
+		`(?<![\\w/-])(?:${Arr.join(files, "|")}):\\d+(?:-\\d+)?\`?\\s*\\|\\s*(?:crit|warn|info|note)[a-z]*\\s*\\|`,
+		"gi",
+	)
+	// Broken before every one, then the blank lines that leaves where one already began its line.
+	const broken = Str.replace(start, "\n$&")(output)
+	const answer = Str.trim(Str.replace(/\n{2,}/g, "\n")(broken))
+	return /NO FINDINGS\W*$/i.test(answer) ||
+		Option.isSome(Str.search(start)(answer)) ||
+		parseChildFindings(answer).length > 0
+		? Option.some(answer)
+		: Option.none()
+}
 
 /** How far apart two models may anchor the same issue. */
 const LINE_SLACK = 5
