@@ -53,7 +53,7 @@ import {
 // The Dependencies tab's reads and writes: repositories with their latest scan, findings with
 // their repository named, triage, and "scan now", which goes through the VCS sync queue.
 
-/** Findings returned per read; the table sorts worst first, so the cut drops the least severe. */
+/** Findings returned per read: open ones first, each worst first, so the cut drops settled ones. */
 export const FINDINGS_LIMIT = 500
 /** Findings read before ranking, so a deployed older finding is not cut before its traffic counts. */
 const FINDINGS_CANDIDATES = 2000
@@ -520,7 +520,13 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 					return { row, order, services, score: riskScore(row, spans) }
 				})
 					.sort((a, b) =>
-						b.score !== a.score ? Num.subtract(b.score, a.score) : Num.subtract(a.order, b.order),
+						(a.row.status === "open") !== (b.row.status === "open")
+							? a.row.status === "open"
+								? -1
+								: 1
+							: b.score !== a.score
+								? Num.subtract(b.score, a.score)
+								: Num.subtract(a.order, b.order),
 					)
 					.slice(0, FINDINGS_LIMIT)
 				yield* Effect.annotateCurrentSpan({
