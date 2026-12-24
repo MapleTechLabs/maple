@@ -389,7 +389,7 @@ describe("remote-ops request shapes", () => {
 			group_by: "service",
 			data: [],
 		}))
-		await Effect.runPromiseExit(
+		await Effect.runPromise(
 			Effect.flatMap(v2Client, (v2) =>
 				Remote.tracesBreakdown(v2, {
 					range: RANGE,
