@@ -67,7 +67,8 @@ export const MigrationToolReport = Schema.Struct({
 				),
 			}),
 		).annotate({
-			description: "What the tool holds per signal. Needed before its history can be imported.",
+			description:
+				"What the tool holds per signal. Needed before its history can be imported. Send every signal each time: they replace the ones sent before.",
 		}),
 	),
 	note: optional(

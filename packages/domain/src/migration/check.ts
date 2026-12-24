@@ -23,7 +23,8 @@ export const numbersMatch = (expected: number | null, actual: number | null): bo
 	) {
 		return true
 	}
-	return difference <= Num.multiply(0.05, distance(expected, 0))
+	// A bit more than 5 percent: 0.315 is exactly that above 0.3, but not in binary.
+	return difference <= Num.multiply(0.050000001, distance(expected, 0))
 }
 
 /** 99.9% and 95% are close as numbers and far apart as attainment. */
@@ -83,16 +84,18 @@ export const checkStateAfter = (
 /** `open`: not everything of the day is counted yet. */
 export type MigrationDayCheck = "matches" | "differs" | "open"
 
-/** A day matches when all the old tool counts was sent, and all that was imported is in Maple. */
+/** A day matches when all the old tool counts was sent, Maple could read it, and all that was imported is in Maple. */
 export const dayCheckOf = (day: {
 	readonly uploaded: boolean
 	readonly source_records: number | null
 	readonly uploaded_records: number
 	readonly imported_records: number
+	readonly refused_records: number
 	readonly maple_records: number | null
 }): MigrationDayCheck => {
 	if (!day.uploaded || day.maple_records === null) return "open"
-	return (day.source_records === null || numbersMatch(day.source_records, day.uploaded_records)) &&
+	return day.refused_records === 0 &&
+		(day.source_records === null || numbersMatch(day.source_records, day.uploaded_records)) &&
 		numbersMatch(day.imported_records, day.maple_records)
 		? "matches"
 		: "differs"
