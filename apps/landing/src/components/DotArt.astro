@@ -49,8 +49,11 @@ const { plate, phonePlate = plate, width, height, class: className, eager = fals
 		overflow: hidden;
 		pointer-events: none;
 	}
+	/* The box's fit and position are not inherited by default, so they are handed down each step. */
 	.dot-art picture {
 		display: contents;
+		object-fit: inherit;
+		object-position: inherit;
 	}
 	.dot-art img {
 		display: block;
