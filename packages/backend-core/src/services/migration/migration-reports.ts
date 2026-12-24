@@ -598,7 +598,7 @@ export const writeProblem = Effect.fnUntraced(function* (
 	if (problem === null) return yield* invalid("The problem has no words. Say in one line what went wrong.")
 	const known = yield* db.run(
 		PG.from(MigrationProblems)
-			.select("id")
+			.select("id", "tool", "helped", "minutes")
 			.where(($) => [
 				$.orgId.eq(migration.orgId),
 				$.migrationId.eq(migration.id),
@@ -607,15 +607,17 @@ export const writeProblem = Effect.fnUntraced(function* (
 			])
 			.limit(1),
 	)
+	const before = known[0]
+	// Told again, often to add what helped: what is left out this time stays as it was.
 	const outcome = {
-		tool: report.tool ?? null,
-		helped: cleanLine(report.helped),
+		tool: report.tool ?? before?.tool ?? null,
+		helped: cleanLine(report.helped) ?? before?.helped ?? null,
 		minutes:
 			report.minutes == null
-				? null
+				? (before?.minutes ?? null)
 				: Num.round(Num.clamp(report.minutes, { minimum: 0, maximum: MINUTES_MAX }), 0),
 	}
-	const knownId = known[0]?.id
+	const knownId = before?.id
 	if (knownId === undefined) {
 		yield* db.run(
 			PG.insertInto(MigrationProblems).values({
@@ -644,18 +646,21 @@ export const writeProblem = Effect.fnUntraced(function* (
 		return
 	}
 	const title = cleanLine(report.title)
+	const shown = title ?? problem
+	const current = migration.blocker
+	const isSame = current !== null && current.step === report.step && current.title === shown
 	const blocker = {
 		step: report.step,
-		title: title ?? problem,
+		title: shown,
 		detail: title === null ? null : problem,
-		reportedAt: migration.blocker?.reportedAt ?? now,
+		reportedAt: isSame ? current.reportedAt : now,
 	}
 	yield* db.run(
 		PG.update(Migrations)
 			.set({ blocker })
 			.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
 	)
-	if (migration.blocker?.title !== blocker.title) {
+	if (!isSame) {
 		yield* writeActivity(db, migration, "agent", now, [
 			{ tone: "problem", text: `Needs help: ${blocker.title}`, detail: blocker.detail },
 		])

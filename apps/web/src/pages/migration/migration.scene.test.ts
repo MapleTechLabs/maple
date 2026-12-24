@@ -6,12 +6,15 @@ import { Array as Arr, Effect, type Scope } from "effect"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { expect, it } from "vitest"
-import { Component } from "effect/ui"
+import { Component, Query } from "effect/ui"
 import { Navigate, ShowToast } from "../../app-requests"
 import {
 	ChangeMigration,
 	CopyMigrationPrompt,
-	RefreshMigration,
+	GetMigration,
+	ListMigrationDays,
+	ListMigrationItemsPage,
+	PollMigration,
 	TurnOnMigrationAlerts,
 } from "../../queries/migration"
 import type { MigrationModel } from "./def"
@@ -283,6 +286,112 @@ it("does not ask about the alerts of the migration that came after the one it wa
 	).resolves.toBeUndefined()
 })
 
+it("closes the days of a migration when another one takes its place", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.importing)
+				s.click(button("Logs"))
+				s.loaded("days", MIGRATION_DAYS)
+				s.expect(Locator.text("Logs from Datadog")).toExist()
+				s.loaded("migration", {
+					...MIGRATION_AT.importing,
+					id: MigrationId.make("0199b1c4-0000-7000-8000-000000000002"),
+				})
+				s.expect(Locator.text("Logs from Datadog")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("names the kind and the result a list is narrowed to", async () => {
+	const titled = (filter: Partial<typeof EVERY_ITEM>, title: string) =>
+		run(
+			Effect.gen(function* () {
+				const shown = { ...EVERY_ITEM, ...filter }
+				const s = yield* showing(MIGRATION_AT.turn_on_alerts, {
+					sheet: { _tag: "Items", filter: shown, cursors: [], openItem: null },
+				})
+				s.loaded(
+					"items",
+					{ orgId: ORG, id: MIGRATION_ID, ...shown, cursor: null },
+					{ data: [], nextCursor: null },
+				)
+				s.expect(HtmlLocator.role("dialog", { name: title })).toExist()
+			}),
+		)
+	await expect(titled({}, "Everything that was found")).resolves.toBeUndefined()
+	await expect(titled({ kind: "dashboard" }, "Dashboards")).resolves.toBeUndefined()
+	await expect(titled({ state: "cannot_move" }, "Can't move")).resolves.toBeUndefined()
+	await expect(
+		titled({ kind: "dashboard", state: "cannot_move" }, "Dashboards: Can't move"),
+	).resolves.toBeUndefined()
+})
+
+it("says how many days were sent also where records could not be read", async () => {
+	const { uploading } = MIGRATION_AT
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing({
+					...uploading,
+					history: Arr.map(uploading.history, (row) =>
+						row.signal === "logs"
+							? { ...row, days: 30, uploaded_days: 12, refused_records: 120 }
+							: row,
+					),
+				})
+				s.expect(Locator.text("120 could not be read", { exact: true })).toExist()
+				s.expect(Locator.text("12 of 30 days sent")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("says on a phone what was found and where it stands", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.merge_pull_request)
+				const logs = HtmlLocator.role("row", { name: /^Logs/u })
+				s.expect(Locator.inside(logs, Locator.text(". After merge"))).toExist()
+				s.expect(Locator.inside(logs, Locator.text("410 GB found"))).toHaveCount(0)
+				const traces = HtmlLocator.role("row", { name: /^Traces/u })
+				s.expect(Locator.inside(traces, Locator.text("63.0 GB found. "))).toExist()
+				const errors = HtmlLocator.role("row", { name: /^Errors/u })
+				s.expect(Locator.inside(errors, Locator.text("1,284 found. Imported"))).toExist()
+				// The step of a problem stands in its own column and, for a phone, over the problem.
+				const report = yield* showing(MIGRATION_AT.finished)
+				const problem = HtmlLocator.role("row", { name: /export stopped twice/u })
+				report.expect(Locator.inside(problem, Locator.text("Import history"))).toHaveCount(2)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("polls the migration without its items and days", () => {
+	const poll = PollMigration.make({})
+	const id = MIGRATION_ID
+	expect(Query.invalidatesEntry(poll, GetMigration, { orgId: ORG, id: null })).toBe(true)
+	expect(
+		Query.invalidatesEntry(poll, ListMigrationItemsPage, { orgId: ORG, id, ...EVERY_ITEM, cursor: null }),
+	).toBe(false)
+	expect(
+		Query.invalidatesEntry(poll, ListMigrationDays, { orgId: ORG, id, tool: "datadog", signal: "logs" }),
+	).toBe(false)
+})
+
+it("announces a copy button by its label", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.nothing_arrived)
+				s.expect(button("Copy prompt to fix it")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 const changeRequest = (kind: ChangeKind, change: V2MigrationUpdateParams) =>
 	ChangeMigration.make({ orgId: ORG, id: MIGRATION_ID, lookupId: null, kind, change })
 
@@ -366,14 +475,15 @@ it("leaves the start page's address once a migration is open", async () => {
 				s.send(MigrationMessage.Ticked({ nowMs: MIGRATION_NOW }))
 				s.expectHas(Navigate.make({ url: "/migration", isReplace: true }))
 				s.resolve(Navigate, Component.noop)
-				s.resolve(RefreshMigration, Component.noop)
+				// The poll reads the migration, not the items and days of an open sheet.
+				s.resolve(PollMigration, Component.noop)
 			}),
 		),
 	).resolves.toBeUndefined()
 })
 
 it("keeps a sheet that was opened while the alerts were being turned on", async () => {
-	const days = { _tag: "Days", tool: "datadog", signal: "logs" } as const
+	const days = { _tag: "Days", migrationId: MIGRATION_ID, tool: "datadog", signal: "logs" } as const
 	await expect(
 		run(
 			Effect.gen(function* () {
@@ -491,7 +601,7 @@ it("lists the days that differ before the ones that match", async () => {
 		run(
 			Effect.gen(function* () {
 				const s = yield* showing(MIGRATION_AT.importing, {
-					sheet: { _tag: "Days", tool: "datadog", signal: "logs" },
+					sheet: { _tag: "Days", migrationId: MIGRATION_ID, tool: "datadog", signal: "logs" },
 				})
 				s.loaded("days", MIGRATION_DAYS)
 				s.expect(Locator.text("23 of 30 days match")).toExist()
@@ -510,7 +620,7 @@ it("names the days Maple had already, and does not count days before they are co
 		run(
 			Effect.gen(function* () {
 				const s = yield* showing(MIGRATION_AT.importing, {
-					sheet: { _tag: "Days", tool: "datadog", signal: "logs" },
+					sheet: { _tag: "Days", migrationId: MIGRATION_ID, tool: "datadog", signal: "logs" },
 				})
 				const day = {
 					...MIGRATION_DAYS[1]!,
@@ -540,6 +650,13 @@ it("names the days Maple had already, and does not count days before they are co
 				])
 				s.expect(Locator.inside(sheet, Locator.text("Already in Maple"))).toHaveCount(0)
 				s.expect(Locator.text("50% lower")).toExist()
+				// One Maple had already is not a match: nothing was compared.
+				const known = { ...day, imported_records: 0, cut_records: 100, maple_records: 0 }
+				const matching = { ...day, day: "2026-12-11", imported_records: 100, maple_records: 100 }
+				s.loaded("days", [known, matching])
+				s.expect(Locator.text("1 of 2 days match, 1 already in Maple")).toExist()
+				s.loaded("days", [known])
+				s.expect(Locator.text("Maple already had these days")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

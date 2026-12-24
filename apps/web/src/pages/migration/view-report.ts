@@ -281,6 +281,11 @@ export const ProblemsPanel = (h: H, migration: V2Migration) =>
 							),
 							WrappingTableCell(h, "@max-2xl/page:ps-4").children(
 								VStack(h, { gap: "0.5" }).children(
+									Typography(h, {
+										size: "xs",
+										tone: "muted",
+										className: "@2xl/page:hidden",
+									}).children(STEP_LABEL[entry.step]),
 									Typography(h, { size: "ui", className: "break-words" }).children(
 										entry.problem,
 									),

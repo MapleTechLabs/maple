@@ -72,7 +72,12 @@ describe("/mcp page grants", () => {
 					s.resolve(ReadMcpClock, McpPageMessage.ReadClock({ nowMs: MCP_NOW }))
 					s.loaded("session", sessionOf(ADMIN))
 					s.expect(link("Migrations")).toExist()
+					s.expect(link("Data sources")).toExist()
 					s.expect(link("Audit log")).toExist()
+					// An org outside the rollouts.
+					s.loaded("session", { ...sessionOf(ADMIN), hasMigrations: false, hasDataSources: false })
+					s.expect(link("Migrations")).toBeAbsent()
+					s.expect(link("Data sources")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()
