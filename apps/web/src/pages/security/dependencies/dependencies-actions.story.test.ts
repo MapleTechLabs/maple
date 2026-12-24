@@ -144,7 +144,7 @@ describe("security dependencies: Scan now", () => {
 			(s) => s.expect(button("Scan queued")).toBeDisabled(),
 		))
 
-	it("a pending scan stops polling after two minutes", () =>
+	it("a pending scan stops polling after two minutes, and says no result came", () =>
 		expectRun(
 			Effect.gen(function* () {
 				const s = yield* story({
@@ -154,7 +154,11 @@ describe("security dependencies: Scan now", () => {
 						],
 					},
 				})
-				s.subscription("scan-poll:true", Msg.TickedScanPoll({ nowMs: NOW + 121_000 }))
+				s.subscription("scan-poll:true", Msg.TickedScanPoll({ nowMs: NOW + 121_000 })).expectExact(
+					ShowToast,
+				)
+				expect(argsOf(s)).toMatchObject({ title: "No scan result yet" })
+				s.resolve(ShowToast, Component.noop)
 				expect(s.model.pendingScans).toEqual([])
 				expect(s.pending).toEqual([])
 			}),

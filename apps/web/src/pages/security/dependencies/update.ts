@@ -74,9 +74,23 @@ export const dependenciesUpdate: Impl["update"] = {
 		}).run(toast("error", failure.title, failure.message)),
 	TickedScanPoll: ($, { nowMs }) => {
 		const pendingScans = unexpiredScans($.model.pendingScans, nowMs)
-		return pendingScans.length === 0
-			? $.evolve({ pendingScans })
-			: $.evolve({ pendingScans }).run(PollDependencyRepositories.make({}))
+		const { repositories } = viewStateOf($.model, $.props, $.queries)
+		const expired = Arr.filter(
+			repositories,
+			({ id }) =>
+				isScanPending($.model, id) && !Arr.some(pendingScans, (scan) => scan.repositoryId === id),
+		)
+		return $.evolve({ pendingScans }).run(
+			...(pendingScans.length === 0 ? [] : [PollDependencyRepositories.make({})]),
+			// A repository GitHub hides, or an empty one, ends its scan with nothing to show.
+			...Arr.map(expired, ({ fullName }) =>
+				toast(
+					"error",
+					"No scan result yet",
+					`${fullName} may still be queued. If nothing shows up, check that Maple can read it on GitHub.`,
+				),
+			),
+		)
 	},
 	// A finished scan changes the findings, so they are read again.
 	SettledScans: ($) => {
