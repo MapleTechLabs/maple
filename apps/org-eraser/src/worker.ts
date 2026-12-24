@@ -178,7 +178,7 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 					env,
 					secretName: ORG_ERASER_CLUSTER_SECRET,
 					schema: OrgEraserClusterTrigger,
-					enabled: isProduction(env),
+					enabled: () => isProduction(env),
 					onTrigger: (trigger) => enqueueOrgErasure(trigger.orgId, "trigger"),
 				})
 			}

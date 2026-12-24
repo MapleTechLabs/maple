@@ -207,7 +207,7 @@ export const handleClusterTriggerRequest = <A, I, E, R>(options: {
 	readonly env: Record<string, unknown>
 	readonly secretName: string
 	readonly schema: Schema.Codec<A, I>
-	readonly enabled: Effect.Effect<boolean>
+	readonly enabled: (trigger: A) => Effect.Effect<boolean>
 	readonly onTrigger: (trigger: A) => Effect.Effect<boolean, E, R>
 }): Effect.Effect<HttpServerResponse.HttpServerResponse, ClusterTriggerRefused | E, R> =>
 	Effect.gen(function* () {
@@ -217,7 +217,7 @@ export const handleClusterTriggerRequest = <A, I, E, R>(options: {
 			options.secretName,
 			options.schema,
 		)
-		if (yield* options.enabled) {
+		if (yield* options.enabled(trigger)) {
 			const accepted = yield* options.onTrigger(trigger)
 			if (!accepted) return HttpServerResponse.empty({ status: 503 })
 		}
