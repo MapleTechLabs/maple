@@ -213,6 +213,13 @@ html[lang="ko"] .monumental-home [data-scrollstory] > .shell:first-child h2 {
 	pointer-events: none;
 	mask-image: linear-gradient(to bottom, transparent, #000 45%);
 }
+/* Scaled to the phone's width the aqueduct is a thin strip, so a phone gets a closer crop. */
+@media (max-width: 767px) {
+	.ledger-proof__art {
+		height: 210px;
+		object-fit: cover;
+	}
+}
 .ledger-proof > .shell {
 	padding-top: clamp(64px, 7.5vw, 108px);
 	/* Clears the engraving's ground: the sky above it carries the logo row. */
@@ -369,7 +376,10 @@ html[lang="ko"] .monumental-home [data-scrollstory] > .shell:first-child h2 {
 @media (min-width: 1280px) {
 	.bento {
 		grid-template-columns: repeat(12, minmax(0, 1fr));
-		grid-template-rows: minmax(460px, auto) minmax(400px, auto) minmax(420px, auto) 540px minmax(420px, auto) auto;
+		grid-template-rows: minmax(460px, auto) minmax(400px, auto) minmax(420px, auto) 540px minmax(
+				420px,
+				auto
+			) auto;
 		grid-template-areas:
 			"map map map map map map map map metrics metrics metrics metrics"
 			"errors errors errors errors alerts alerts alerts alerts alerts alerts alerts alerts"

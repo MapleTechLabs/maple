@@ -364,9 +364,11 @@ it("says why a day it was asked for is not sent, and never replaces an imported 
 	expect((await run([...day, "--again"], { TOY_RECORDS: "4" })).output).toContain("sent records=4")
 
 	maple.finishImport(`toy logs ${dayBefore(1)}`)
-	const again = await run([...day, "--again"], { TOY_RECORDS: "120000" })
+	const again = await run([...day, "--again"], { TOY_RECORDS: "4" })
 	expect(again).toMatchObject({ code: 0 })
 	expect(again.output).toBe(`toy logs ${dayBefore(1)} already imported, not replaced\n`)
+	const other = await run([...day, "--again"], { TOY_RECORDS: "120000" })
+	expect(other.output).toContain("already imported, not replaced. Toy hands out other records for it now")
 	expect(maple.days.get(`toy logs ${dayBefore(1)}`)).toMatchObject({ source_records: 4 })
 })
 

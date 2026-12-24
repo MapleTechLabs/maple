@@ -20,11 +20,11 @@ export const BACK_TO_LIST_ID = "migration-back-to-list"
 export const itemRowId = (itemId: string): string => `migration-item-${itemId}`
 
 type NameCellOptions<M> = Readonly<{
-	mark: View.Content<M>
+	mark?: View.Content<M> | undefined
 	name: string
 	/** Under the name on every width. */
 	detail?: string | null | undefined
-	/** Under the name where the other columns are hidden. */
+	/** Under the name where the other columns are hidden. A long path breaks, so the status stays in sight. */
 	phoneDetail?: string | null | undefined
 	/** Opens what the row sums up. */
 	onOpen?: M | undefined
@@ -35,8 +35,8 @@ export const NameCell = <M>(h: Html.H<M>, options: NameCellOptions<M>) => {
 	const { onOpen, detail, phoneDetail } = options
 	return WrappingTableCell(h, FIRST_CELL).children(
 		HStack(h, { gap: "2" }).children(
-			options.mark,
-			VStack(h, { gap: "0.5", shrink: true, className: "min-w-26" }).children(
+			options.mark !== undefined && options.mark,
+			VStack(h, { gap: "0.5", shrink: true, className: "min-w-26 wrap-anywhere" }).children(
 				onOpen === undefined
 					? Typography(h, { size: "ui", weight: "medium" }).children(options.name)
 					: TextLinkButton(h, {

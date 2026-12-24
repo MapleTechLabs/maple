@@ -1099,6 +1099,29 @@ describe("the check", () => {
 		),
 	)
 
+	it.effect("tells two comparisons of one moment apart, also with a new link between them", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				const id = yield* moved(db)
+				yield* goLive(db, "api", NOW - 2 * MIGRATION_DAY_MS)
+				yield* insertDashboard(db, OTHER_DASHBOARD, orgId)
+				// The clock stands still from here on.
+				const { item: before } = yield* compare(DASHBOARD_REF, 1000, 900)
+				yield* migrations.linkItems(orgId, [item({ state: "created", maple_id: OTHER_DASHBOARD })])
+				const { item: after } = yield* compare(DASHBOARD_REF, 1000, 800)
+				expect(after.check?.checked_at).not.toBe(before.check?.checked_at)
+				const stale = yield* Effect.flip(
+					update(id, {
+						accept_item: before.id,
+						accept_checked_at: before.check?.checked_at ?? "",
+					}),
+				)
+				expect(stale.message).toContain("was compared again")
+			}),
+		),
+	)
+
 	it.effect("finishes once nothing is unchecked, and then says which alerts to turn on", () =>
 		withDb((db) =>
 			Effect.gen(function* () {

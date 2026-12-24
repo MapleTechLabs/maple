@@ -424,7 +424,8 @@ export const writeItems = Effect.fnUntraced(function* (
 			name: cleanLine(item.name) ?? cleanLine(item.source_id) ?? item.kind,
 			...mergeItem(known, item, link?.id ?? null),
 			createdAt: known?.createdAt ?? now,
-			updatedAt: now,
+			// Not before its last comparison: without a check, the next one is named after this time.
+			updatedAt: Num.max(now, known?.check?.checkedAt ?? 0),
 		}
 	})
 	const added = Arr.filter(rows, (row) => !before.has(itemKey(row)))

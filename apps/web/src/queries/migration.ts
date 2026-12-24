@@ -188,7 +188,7 @@ export class CopyMigrationPrompt extends Command.Service<CopyMigrationPrompt>()(
 							.start()
 							.pipe(Effect.mapError(toLoadFailure), Effect.result)
 						if (Result.isFailure(answer)) {
-							yield* Effect.sync(() => pending.fill(""))
+							yield* Effect.sync(pending.cancel)
 							return PromptMessage.SettledPrompt({
 								source,
 								clipboard: "refused",

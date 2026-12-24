@@ -16,7 +16,7 @@ import {
 	TableRow,
 } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Number as Num } from "effect"
+import { Array as Arr, Number as Num, Predicate } from "effect"
 import { itemTotals, notMoved, plannedServices, presentKinds, setupKinds } from "./derive"
 import { activeToolNames, kindCount, listOf } from "./format"
 import { FIRST_CELL, LAST_CELL, NameCell, WIDE_CELL } from "./name-cell"
@@ -39,13 +39,23 @@ const ResultRow = (h: H, migration: V2Migration, kind: MigrationItemKind) => {
 			NameCell(h, {
 				mark: KindIcon(h, kind),
 				name: kindCount(totals.found, kind),
-				detail: missing === 0 ? null : `${missing.toLocaleString("en-US")} not created`,
+				detail:
+					Arr.join(
+						Arr.filter(
+							[
+								totals.accepted > 0 && `${totals.accepted.toLocaleString("en-US")} accepted`,
+								missing > 0 && `${missing.toLocaleString("en-US")} not created`,
+							],
+							Predicate.isString,
+						),
+						", ",
+					) || null,
 				onOpen: openItems({ kind }),
 			}),
 			TableCell(h, `w-1/2 ${WIDE_CELL}`).children(
 				SegmentedBar(h, {
 					className: "min-w-40",
-					label: `${totals.settled} match, ${totals.differs} differ, ${open} not compared yet`,
+					label: `${totals.matches} match, ${totals.accepted} accepted, ${totals.differs} differ, ${open} not compared yet`,
 					total: totals.found,
 					segments: [
 						{ key: "match", value: totals.settled, className: "bg-severity-info" },
@@ -54,7 +64,7 @@ const ResultRow = (h: H, migration: V2Migration, kind: MigrationItemKind) => {
 					],
 				}),
 			),
-			Figure(h, totals.settled, "foreground"),
+			Figure(h, totals.matches, "foreground"),
 			Figure(h, totals.differs, "primary"),
 			Figure(h, totals.cannot_move, "foreground", LAST_CELL),
 		)

@@ -205,7 +205,13 @@ it("lists every widget of a dashboard, the ones that differ first", async () => 
 		run(
 			Effect.gen(function* () {
 				const s = yield* showing(MIGRATION_AT.turn_on_alerts, {
-					sheet: { _tag: "Items", filter: EVERY_ITEM, cursors: [], openItem: "dash-latency" },
+					sheet: {
+						_tag: "Items",
+						migrationId: MIGRATION_ID,
+						filter: EVERY_ITEM,
+						cursors: [],
+						openItem: "dash-latency",
+					},
 				})
 				s.loaded(
 					"items",
@@ -304,6 +310,20 @@ it("does not ask about the alerts of the migration that came after the one it wa
 	).resolves.toBeUndefined()
 })
 
+it("asks nothing about the alerts once the migration is over", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const over = { ...MIGRATION_AT.turn_on_alerts, stopped_at: "2026-12-20T00:00:00.000Z" }
+				const s = yield* showing(over, {
+					sheet: { _tag: "Alerts", migrationId: MIGRATION_ID, off: [] },
+				})
+				s.expect(button("Leave them off")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("closes the days of a migration when another one takes its place", async () => {
 	await expect(
 		run(
@@ -328,7 +348,13 @@ it("names the kind and the result a list is narrowed to", async () => {
 			Effect.gen(function* () {
 				const shown = { ...EVERY_ITEM, ...filter }
 				const s = yield* showing(MIGRATION_AT.turn_on_alerts, {
-					sheet: { _tag: "Items", filter: shown, cursors: [], openItem: null },
+					sheet: {
+						_tag: "Items",
+						migrationId: MIGRATION_ID,
+						filter: shown,
+						cursors: [],
+						openItem: null,
+					},
 				})
 				s.loaded(
 					"items",
@@ -400,7 +426,12 @@ it("polls the migration, and the items and days of an open sheet", () => {
 })
 
 it("repeats the reads of a sheet unless more pages of it are loaded", async () => {
-	const items = { _tag: "Items", filter: EVERY_ITEM, openItem: null } as const
+	const items = {
+		_tag: "Items",
+		migrationId: MIGRATION_ID,
+		filter: EVERY_ITEM,
+		openItem: null,
+	} as const
 	const sheets = [
 		[null, false],
 		[{ _tag: "Days", migrationId: MIGRATION_ID, tool: "datadog", signal: "logs" }, true],
@@ -464,7 +495,7 @@ it("leaves a service out that Maple would wait for, but not the last one", async
 				const silent = Arr.map(migration.services, (service) => ({ ...service, live_since: null }))
 				const s = yield* showing({ ...migration, services: Arr.take(silent, 2) })
 				s.expect(button("Leave out")).toHaveCount(2)
-				s.click(Locator.inside(HtmlLocator.role("row", { name: /^web /u }), button("Leave out")))
+				s.click(Locator.inside(HtmlLocator.role("row", { name: /^web/u }), button("Leave out")))
 				s.click(Locator.inside(HtmlLocator.role("alertdialog"), button("Go on without it")))
 				s.expectExact(changeRequest("skip_service", { skip_service: "web" }))
 				s.resolve(ChangeMigration, settled("skip_service", migration))
@@ -500,6 +531,30 @@ it("lets the history be changed where the import needs a card", async () => {
 				const s = yield* showing(MIGRATION_AT.add_card)
 				s.expect(button("History of Traces: 30 days")).toExist()
 				s.expect(Locator.text("You can change the history until the import starts.")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("keeps the imported history of a tool that was left out, without a choice", async () => {
+	const waiting = MIGRATION_AT.add_card
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing({
+					...waiting,
+					tools: Arr.map(waiting.tools, (tool) =>
+						tool.id === "sentry" ? { ...tool, state: "skipped" as const } : tool,
+					),
+					history: Arr.map(waiting.history, (row) =>
+						row.tool === "sentry" && row.signal === "traces"
+							? { ...row, imported_records: 10 }
+							: row,
+					),
+				})
+				s.expect(button("History of Logs: 30 days")).toExist()
+				s.expect(button("History of Traces: 30 days")).toBeAbsent()
+				s.expect(HtmlLocator.role("row", { name: /^Traces.*Left out/u })).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

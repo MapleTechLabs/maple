@@ -190,6 +190,10 @@ export function applyReduceToValue(
 	}
 	// The renderer counts rows, also the ones without a reading of the field.
 	if (aggregate === "count") return { value: result.data.length }
+	// The renderer takes the names of the groups for numbers then.
+	if (result.kind === "breakdown" && field === "name") {
+		return { value: null, reason: `"name" holds the groups' names, not a number` }
+	}
 
 	let values = collectReduceValues(result, field)
 
@@ -209,6 +213,10 @@ export function applyReduceToValue(
 
 	return aggregateValues(values, aggregate)
 }
+
+/** Of rows the widget sorts or cuts itself, the first one with a reading here may be another. */
+export const isOtherFirst = (aggregate: string, transform: ReturnType<typeof dataSourceTransform>): boolean =>
+	aggregate === "first" && (transform?.sortBy !== undefined || transform?.limit !== undefined)
 
 /** One number out of several, as a stat tile shows it. */
 export function aggregateValues(
@@ -725,9 +733,11 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 					let reducedValue: number | null | undefined
 					const aggregate =
 						typeof reduceToValue?.aggregate === "string" ? reduceToValue.aggregate : "first"
-					// Of rows the widget sorts itself, the first one here is another.
-					const isOtherRow = aggregate === "first" && transformObj?.sortBy !== undefined
-					if (reduceToValue && typeof reduceToValue.field === "string" && !isOtherRow) {
+					if (
+						reduceToValue &&
+						typeof reduceToValue.field === "string" &&
+						!isOtherFirst(aggregate, transformObj)
+					) {
 						reducedValue = applyReduceToValue(result, reduceToValue.field, aggregate).value
 					}
 
@@ -855,11 +865,17 @@ export const inspectWidget = Effect.fn("McpInspectWidget.inspectWidget")(
 
 				const fstats = seriesStats(fr.data)
 				let fReduced: number | null | undefined
-				if (reduceToValue && typeof reduceToValue.field === "string") {
+				const fAggregate =
+					typeof reduceToValue?.aggregate === "string" ? reduceToValue.aggregate : "first"
+				if (
+					reduceToValue &&
+					typeof reduceToValue.field === "string" &&
+					!isOtherFirst(fAggregate, transformObj)
+				) {
 					const reduced = applyReduceToValue(
 						{ kind: "timeseries", source: "traces", data: fr.data },
 						reduceToValue.field,
-						typeof reduceToValue.aggregate === "string" ? reduceToValue.aggregate : "first",
+						fAggregate,
 					)
 					fReduced = reduced.value
 				}

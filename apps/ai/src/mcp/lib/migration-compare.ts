@@ -188,7 +188,8 @@ export const valueOfRows = (
 	if (reduce !== undefined) {
 		const { aggregate = "first" } = reduce
 		if (data.truncated && aggregate !== "first") return { failed: TOO_MANY_ROWS }
-		if (first === undefined) return { value: 0, unit }
+		// The widget says that there is no data, which matches a zero as well as nothing.
+		if (first === undefined) return { value: 0, unit, note: "No rows in the period", isRowCount: true }
 		if (aggregate === "count") return { value: data.rowCount, unit }
 		// As the widget has it: an empty cell is left out, and no reading at all is a zero.
 		const cellsOf = (column: string) => Arr.flatMap(data.rows, (row) => Arr.fromNullishOr(row[column]))
