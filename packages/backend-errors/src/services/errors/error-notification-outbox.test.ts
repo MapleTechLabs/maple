@@ -342,6 +342,106 @@ it.effect("a page closed before its first send takes its resolve with it", () =>
 	}).pipe(Effect.provide(createTestDb(databases).layer)),
 )
 
+it.effect("a drain that lost its claim leaves the resolve another drain's page is owed", () =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		const orgId = OrgId.make("org_outbox")
+		const issueId = ErrorIssueId.make(randomUUID())
+		const incidentId = ErrorIncidentId.make(randomUUID())
+		const destinationId = AlertDestinationId.make(randomUUID())
+		const key = (kind: "open" | "resolve") =>
+			deliveryKeyForErrorNotification(orgId, incidentId, kind, null)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorIncidents).values({
+					id: incidentId,
+					orgId,
+					issueId,
+					status: "resolved",
+					reason: "first_seen",
+					firstTriggeredAt: now,
+					lastTriggeredAt: now,
+					resolvedAt: now,
+					createdAt: now,
+					updatedAt: now,
+				}),
+			),
+		)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorNotificationDeliveries).values(
+					Arr.map(["open", "resolve"] as const, (kind) => ({
+						id: randomUUID(),
+						orgId,
+						destinationId,
+						deliveryKey: key(kind),
+						attemptCount: 0,
+						payloadJson: {
+							kind,
+							issueId,
+							incidentId,
+							serviceName: "checkout",
+							exceptionType: "TypeError",
+							severity: "warning",
+							threshold: 1,
+							count: 1,
+						},
+						status: "queued" as const,
+						scheduledAt: kind === "open" ? now : now + 60_000,
+						claimedAt: null,
+						claimExpiresAt: null,
+						claimedBy: null,
+						attemptedAt: null,
+						errorMessage: null,
+						createdAt: now,
+						updatedAt: now,
+					})),
+				),
+			),
+		)
+
+		const dbExecute = makeErrorDatabaseExecute(database, "ErrorsService")
+		const sentByAnotherDrain = dbExecute((db) =>
+			db.run(
+				PG.update(ErrorNotificationDeliveries)
+					.set({
+						status: "success",
+						attemptCount: 2,
+						claimedAt: null,
+						claimExpiresAt: null,
+						claimedBy: null,
+					})
+					.where(($) => [$.deliveryKey.eq(key("open")), $.status.eq("processing")])
+					.returning("id"),
+			),
+		)
+		let calls = 0
+		// The due read, the claim, then the incident read: the claim is lost before the third.
+		const racing: typeof dbExecute = (run) =>
+			Effect.suspend(() => {
+				calls += 1
+				return calls === 3 ? Effect.andThen(sentByAnotherDrain, dbExecute(run)) : dbExecute(run)
+			})
+		yield* makeErrorNotificationOutbox(
+			racing,
+			{ dispatch: () => Effect.die("nothing is due to send") },
+			(id) => `/errors/issues/${id}`,
+		)()
+
+		const deliveries = yield* database.execute((db) =>
+			db.run(PG.from(ErrorNotificationDeliveries).select("deliveryKey", "status")),
+		)
+		assert.sameDeepMembers(
+			[...deliveries],
+			[
+				{ deliveryKey: key("open"), status: "success" },
+				{ deliveryKey: key("resolve"), status: "queued" },
+			],
+		)
+	}).pipe(Effect.provide(createTestDb(databases).layer)),
+)
+
 it.effect("includes deployment environment in ruleName, groupKey, dedupeKey, and Slack card title", () =>
 	Effect.gen(function* () {
 		const database = yield* Database

@@ -209,45 +209,48 @@ export const makeErrorNotificationOutbox = (
 							),
 						)
 						if (incident !== undefined && incident.status !== "open") {
-							// Closed between the first claim and this read: nobody was paged, so nobody is owed
-							// the resolve that closing queued on seeing the claim.
-							if (claimed.attemptCount === 1) {
-								yield* dbExecute((db) =>
-									db.run(
-										PG.update(ErrorNotificationDeliveries)
-											.set({
-												status: "silenced",
-												errorMessage: "The page it resolves was never sent",
-												updatedAt: claimTime,
-											})
-											.where(($) => [
-												$.orgId.eq(claimed.orgId),
-												$.destinationId.eq(claimed.destinationId),
-												$.deliveryKey.eq(
-													deliveryKeyForErrorNotification(
-														claimed.orgId,
-														incidentId,
-														"resolve",
-														deploymentEnv ?? null,
-													),
-												),
-												$.status.eq("queued"),
-											]),
-									),
-								)
-							}
 							yield* dbExecute((db) =>
-								db.run(
-									PG.update(ErrorNotificationDeliveries)
-										.set({
-											status: "silenced",
-											errorMessage: "The incident closed before this was sent",
-											claimedAt: null,
-											claimExpiresAt: null,
-											claimedBy: null,
-											updatedAt: claimTime,
-										})
-										.where(($) => ownsNotificationClaim($, claimed)),
+								db.transaction(
+									Effect.gen(function* () {
+										const silenced = yield* db.run(
+											PG.update(ErrorNotificationDeliveries)
+												.set({
+													status: "silenced",
+													errorMessage: "The incident closed before this was sent",
+													claimedAt: null,
+													claimExpiresAt: null,
+													claimedBy: null,
+													updatedAt: claimTime,
+												})
+												.where(($) => ownsNotificationClaim($, claimed))
+												.returning("id"),
+										)
+										// Closed between the first claim and this read: nobody was paged, so nobody is
+										// owed the resolve that closing queued on seeing the claim. A claim lost to
+										// another drain says nothing: that one may have sent the page.
+										if (silenced.length === 0 || claimed.attemptCount !== 1) return
+										yield* db.run(
+											PG.update(ErrorNotificationDeliveries)
+												.set({
+													status: "silenced",
+													errorMessage: "The page it resolves was never sent",
+													updatedAt: claimTime,
+												})
+												.where(($) => [
+													$.orgId.eq(claimed.orgId),
+													$.destinationId.eq(claimed.destinationId),
+													$.deliveryKey.eq(
+														deliveryKeyForErrorNotification(
+															claimed.orgId,
+															incidentId,
+															"resolve",
+															deploymentEnv ?? null,
+														),
+													),
+													$.status.eq("queued"),
+												]),
+										)
+									}),
 								),
 							)
 							return
