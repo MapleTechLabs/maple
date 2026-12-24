@@ -233,7 +233,7 @@ export const EventsTab = (h: H, state: ViewState) =>
 			const rows = answer.slice(0, EVENTS_LIMIT)
 			if (rows.length === 0 && hasPopulationFilter(state.search))
 				return EmptyPanel(h, "No product events match these filters", [
-					"Filters follow the session, so events sent from a backend are left out. Widen the time range or clear the filters.",
+					"Every filter except Site follows the session, so events without one, like those sent from a backend, are left out. Widen the time range or clear the filters.",
 				])
 			return rows.length === 0
 				? EmptyPanel(h, "No product events in this window", [
