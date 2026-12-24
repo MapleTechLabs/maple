@@ -356,6 +356,9 @@ const checkHunted = (input: BugHuntInput, sections: ReadonlyArray<DiffSection>) 
 		return Arr.filter(hunted, (finding) => !verdicts.has(finding))
 	})
 
+const findingLine = (finding: PrReviewFindingSubmission) =>
+	`- ${finding.path}:${finding.line} (${finding.severity}) ${finding.title} | ${finding.body}`
+
 /** What the review pass is told of a hunt: what it found, and what is left for the pass to do. */
 export const huntBriefing = (
 	findings: ReadonlyArray<PrReviewFindingSubmission>,
@@ -374,10 +377,10 @@ export const huntBriefing = (
 						[
 							"These findings are posted as written unless you dismiss them, so never record or submit one again in other words. " +
 								"Put one in childDismissals (path, line, reason) when it repeats an earlier finding still open or a comment already on the pull request, naming it, or when code you read contradicts it, naming that code.",
-							...Arr.map(
-								findings,
-								(finding) =>
-									`- ${unchecked.includes(finding) ? "NOT CHECKED " : ""}${finding.path}:${finding.line} (${finding.severity}) ${finding.title} | ${finding.body}`,
+							...Arr.map(findings, (finding) =>
+								unchecked.includes(finding)
+									? `- NOT CHECKED ${Str.slice(2)(findingLine(finding))}`
+									: findingLine(finding),
 							),
 							...(unchecked.length === 0
 								? []
@@ -398,9 +401,24 @@ export const huntBriefing = (
 		"\n\n",
 	)
 
-/** Hunt, and return the pass's first message with the briefing on it, or as it was without a finished hunt. */
-const huntThenBrief = (input: BugHuntInput) =>
-	Effect.gen(function* () {
+/**
+ * What a full review is told when its hunt came to nothing but an attempt a reset ended had found
+ * something: that is posted, so the pass must know of it.
+ */
+const earlierBriefing = (findings: ReadonlyArray<PrReviewFindingSubmission>): string =>
+	Arr.join(
+		[
+			"## Findings of an earlier attempt",
+			"An attempt at this review that was cut off had found these. Each is posted as written unless you dismiss it, so never record or submit one again in other words. " +
+				"Review the whole pull request as usual, for bugs too, and put one in childDismissals (path, line, reason) when code you read contradicts it.",
+			...Arr.map(findings, findingLine),
+		],
+		"\n",
+	)
+
+/** Hunt, and brief the pass on it; none when no hunter finished. */
+const huntThenBrief = Effect.fn("PrReview.bugHunt")(
+	function* (input: BugHuntInput) {
 		const sections = yield* readDiffs(input).pipe(
 			Effect.timeoutOrElse({
 				duration: LOAD_MAX_DURATION,
@@ -408,7 +426,7 @@ const huntThenBrief = (input: BugHuntInput) =>
 			}),
 		)
 		const groups = huntGroups(sections)
-		if (groups.length === 0) return input.kickoff
+		if (groups.length === 0) return Option.none<string>()
 		const earlier = [...input.review.childFindings.hunted()]
 		// Counted as each ends, so a timeout keeps the ones that made it.
 		let reported = 0
@@ -444,28 +462,25 @@ const huntThenBrief = (input: BugHuntInput) =>
 			"maple.pr_review.hunt.kept": kept.length,
 			"maple.pr_review.hunt.unread_files": unread.length,
 		})
-		// No hunter finished: the pass reviews the pull request as if there had been no hunt.
-		// Unless an attempt a reset ended had found something: that is posted, so the pass must know of it.
-		if (reported === 0 && kept.length === 0) return input.kickoff
-		return `${input.kickoff}\n\n${huntBriefing(kept, unread, unchecked)}`
-	}).pipe(
-		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
-			Effect.logWarning("Bug hunt failed; reviewing without it").pipe(
-				Effect.annotateLogs({ cause: summarizeCause(cause) }),
-				Effect.as(input.kickoff),
-			),
+		return reported === 0 ? Option.none<string>() : Option.some(huntBriefing(kept, unread, unchecked))
+	},
+	Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+		Effect.logWarning("Bug hunt failed; reviewing without it").pipe(
+			Effect.annotateLogs({ cause: summarizeCause(cause) }),
+			Effect.as(Option.none<string>()),
 		),
-		Effect.withSpan("PrReview.bugHunt"),
-	)
+	),
+)
 
 /**
  * Hunt the pull request's bugs before its review pass: what the pass starts from, on what the hunt
- * left of its clock. Never fails; without a finished hunt `text` is the kickoff unchanged.
+ * left of its clock. Never fails; without a finished hunt it is not `hunted`, and the pass is a full
+ * review as it would have been.
  */
 export const withBugHunt = (agent: AgentDefinition, input: BugHuntInput) =>
 	Effect.gen(function* () {
 		const started = yield* Clock.currentTimeMillis
-		const text = yield* huntThenBrief(input)
+		const briefing = yield* huntThenBrief(input)
 		const ended = yield* Clock.currentTimeMillis
 		const elapsed = Duration.millis(Num.subtract(ended, started))
 		const left: AgentDefinition = {
@@ -475,5 +490,13 @@ export const withBugHunt = (agent: AgentDefinition, input: BugHuntInput) =>
 				maxDuration: Duration.subtract(Duration.fromInputUnsafe(agent.budget.maxDuration), elapsed),
 			},
 		}
-		return { text, agent: left }
+		const earlier = input.review.childFindings.hunted()
+		const added = Option.orElse(briefing, () =>
+			earlier.length === 0 ? Option.none() : Option.some(earlierBriefing(earlier)),
+		)
+		return {
+			hunted: Option.isSome(briefing),
+			text: Arr.join([input.kickoff, ...Option.toArray(added)], "\n\n"),
+			agent: left,
+		}
 	})

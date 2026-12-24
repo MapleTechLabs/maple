@@ -74,9 +74,10 @@ export const makeHuntedTurn = (models: TurnModels) => {
 					}).pipe(
 						Effect.tap((start) =>
 							Effect.sync(() => {
-								hunted = start.text !== text
+								hunted = start.hunted
 							}),
 						),
+						Effect.map(({ agent, text }) => ({ agent, text })),
 					),
 			}),
 	}

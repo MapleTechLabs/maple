@@ -1234,7 +1234,7 @@ export const reviewLocally = async (
 	)
 	const huntModel = args.hunt ? resolveReviewHuntModel(settings, model.tags) : Option.none()
 	const start = Option.isNone(huntModel)
-		? { agent, text: kickoff }
+		? { agent, text: kickoff, hunted: false }
 		: await Effect.runPromise(
 				withBugHunt(agent, {
 					model: huntModel.value,
@@ -1252,7 +1252,7 @@ export const reviewLocally = async (
 					Effect.provideService(References.MinimumLogLevel, "Warn"),
 				),
 			)
-	hunted = start.text !== kickoff
+	hunted = start.hunted
 	const huntedFindings = reviewState.childFindings.hunted().length
 	const huntUsage = { charges: usage.charges.length, seconds: secondsSince(started) }
 	if (Option.isSome(huntModel))
