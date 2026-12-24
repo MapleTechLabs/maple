@@ -34,7 +34,6 @@ import {
 	Effect,
 	Layer,
 	ManagedRuntime,
-	Match,
 	Option,
 	Redacted,
 	Schema,
@@ -60,7 +59,7 @@ import {
 	fileAbandonedReview,
 	type ReviewCheckpoint,
 } from "./review/checkpoint"
-import { withBugHunt } from "./review/bug-hunt"
+import { makeHuntedTurn, resolveTurnModels } from "./review/hunted-turn"
 import { reviewFailureError } from "./review/failure"
 import { collectProbeEvidence, makeProbeCleanup, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
 import type { ProbeFollowUp } from "./apply-proposal"
@@ -292,9 +291,6 @@ export const runChatSessionTurn = (
 				layerLlmFromConfig,
 				layerOpenRouterClient,
 				loadLlmSettings,
-				resolveReviewHuntModel,
-				resolveReviewModel,
-				resolveTriageModel,
 				withOrgOpenRouterKey,
 			},
 			{ McpToolExecutor },
@@ -702,72 +698,25 @@ export const runChatSessionTurn = (
 									sessionId: input.sessionId,
 									turnId: input.messageId,
 								})
-						// A review whose pull request is known starts with a bug hunt, in that rollout.
-						const huntModel =
-							prReviewId !== undefined &&
-							autonomous &&
-							Option.isSome(target) &&
-							(yield* (yield* OrganizationFeatureFlagsService).flags(tenant.orgId))
-								.reviewBugHunt
-								? resolveReviewHuntModel(settings, tags)
-								: Option.none()
-						const model = yield* Match.value(agent.model).pipe(
-							Match.when("triage", () =>
-								Effect.succeed(resolveTriageModel(settings, tags, autonomous)),
-							),
-							Match.when("review", () =>
-								reviews
-									.reviewModel(tenant.orgId)
-									.pipe(
-										Effect.map((chosen) =>
-											resolveReviewModel(
-												settings,
-												tags,
-												chosen,
-												autonomous && agent.autonomousReasoning === true,
-												Option.isSome(huntModel),
-											),
-										),
-									),
-							),
-							Match.exhaustive,
-						)
-						// What the pass runs on when the hunt comes to nothing, as it would have without one.
-						const unhuntedModel = Option.isNone(huntModel)
-							? model
-							: yield* reviews
-									.reviewModel(tenant.orgId)
-									.pipe(
-										Effect.map((chosen) =>
-											resolveReviewModel(
-												settings,
-												tags,
-												chosen,
-												agent.autonomousReasoning === true,
-											),
-										),
-									)
-						return {
-							runTenant,
-							target,
-							pullRequest,
-							dataSourcesSection,
-							model,
-							unhuntedModel,
-							huntModel,
-						}
+						const flags = yield* OrganizationFeatureFlagsService
+						const models = yield* resolveTurnModels({
+							agent,
+							autonomous,
+							settings,
+							tags,
+							picked: reviews.reviewModel(tenant.orgId),
+							hunts:
+								prReviewId !== undefined &&
+								autonomous &&
+								Option.isSome(target) &&
+								(yield* flags.flags(tenant.orgId)).reviewBugHunt,
+						})
+						return { runTenant, target, pullRequest, dataSourcesSection, models }
 					}),
 				)
 				if (preflight === undefined) return
-				const {
-					runTenant,
-					target,
-					pullRequest,
-					dataSourcesSection,
-					model,
-					unhuntedModel,
-					huntModel,
-				} = preflight
+				const { runTenant, target, pullRequest, dataSourcesSection, models } = preflight
+				const hunting = makeHuntedTurn(models)
 
 				// Clone the commit while the model reads the diff, rather than when its first source tool
 				// asks and waits on it. Forked OUTSIDE the preflight connection scope so the background
@@ -850,7 +799,7 @@ export const runChatSessionTurn = (
 					prReviewId !== undefined && autonomous
 						? checkpointedReviewState({
 								kickoff: text,
-								model: model.name,
+								model: models.model.name,
 								prior: yield* readCheckpoint,
 								save: saveCheckpoint,
 							})
@@ -947,8 +896,6 @@ export const runChatSessionTurn = (
 									),
 								)
 				const holdsTurn = () => input.session.holdsTurn(input.messageId)
-				// Set once a bug hunt has briefed the review's pass.
-				let hunted = false
 				// Whether a conversation turn's run wrote its own ending (non-autonomous only).
 				let recordedTerminal = false
 				const finishConversation = () =>
@@ -960,7 +907,7 @@ export const runChatSessionTurn = (
 						tenant: runTenant,
 						origin,
 						toolExecutor,
-						model: hunted ? model : unhuntedModel,
+						...hunting.runOptions(),
 						...Option.match(Option.fromUndefinedOr(dataSourcesSection), {
 							onNone: () => undefined,
 							onSome: (dataSourcesSection) => ({ orgContext: dataSourcesSection }),
@@ -984,7 +931,6 @@ export const runChatSessionTurn = (
 						}),
 						text: turn.text,
 						history: turn.history,
-						...(hunted ? { bugHunted: true } : undefined),
 						usage,
 						// An abort clears the claim; the run notices at the next event rather than streaming into
 						// a conversation that has moved on.
@@ -1064,29 +1010,24 @@ export const runChatSessionTurn = (
 					return
 				}
 
-				const hunt =
-					review === undefined || Option.isNone(target) || Option.isNone(huntModel)
-						? Effect.succeed({ agent, text })
-						: withBugHunt(agent, {
-								model: huntModel.value,
-								checker: model,
-								executor: toolExecutor,
-								tenant: runTenant,
-								pullRequest: target.value,
-								headSha: target.value.headSha,
-								kickoff: text,
-								review,
-								usage,
-								// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's OpenRouter client is built per turn from its settings
-							}).pipe(Effect.provide(openRouterClient))
+				const hunt = Option.flatMap(target, (pullRequest) =>
+					Option.map(Option.fromUndefinedOr(review), (review) => ({
+						executor: toolExecutor,
+						tenant: runTenant,
+						pullRequest,
+						headSha: pullRequest.headSha,
+						review,
+						usage,
+					})),
+				)
 				// Inside the phases, so a turn stopped while it hunts still settles its review.
-				const autonomousTurn = hunt.pipe(
-					Effect.tap((start) => Effect.sync(() => (hunted = start.text !== text))),
+				const autonomousTurn = hunting.start(agent, text, hunt).pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's OpenRouter client is built per turn from its settings
+					Effect.provide(openRouterClient),
 					Effect.flatMap((start) =>
 						runAutonomousPhases({
-							agent: start.agent,
+							...start,
 							completion: rowCompletion,
-							text: start.text,
 							prior,
 							outcome,
 							holdsTurn,
@@ -1112,7 +1053,7 @@ export const runChatSessionTurn = (
 							yield* fileSavedFindings({
 								outcome,
 								review,
-								modelName: (hunted ? model : unhuntedModel).name,
+								modelName: hunting.model().name,
 								usage,
 								submit: (request) =>
 									reviews
