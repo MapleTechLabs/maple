@@ -5,7 +5,12 @@ import {
 	type LogsCountQuery,
 } from "@maple/domain/query-engine"
 import { Array as Arr, Effect } from "effect"
-import { attributeIndexMode, logBodySearchMode, logEventNameSource } from "../capabilities"
+import {
+	attributeIndexMode,
+	logBodySearchMode,
+	logEnvironmentSource,
+	logEventNameSource,
+} from "../capabilities"
 import * as CH from "../ch"
 import { logsQueryOptions } from "../logs-filters"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
@@ -55,6 +60,7 @@ export const executeLogsBreakdown = Effect.fnUntraced(function* <T extends Query
 				groupByResourceAttributeKey: query.filters?.groupByResourceAttributeKey,
 				...opts,
 				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+				environmentSource: logEnvironmentSource(capabilities),
 				bodySearchMode: logBodySearchMode(capabilities),
 				eventNameSource: logEventNameSource(capabilities),
 				limit: query.limit,

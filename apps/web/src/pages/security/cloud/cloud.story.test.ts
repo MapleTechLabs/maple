@@ -409,6 +409,26 @@ describe("security cloud findings: the list", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// picking a cloud drops the other cloud's source, account and region, which would match nothing
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({
+						severity: "high",
+						source: "guardduty",
+						account: "123456789012",
+						region: "eu-west-1",
+					})
+					s.send(Msg.ChangedFilter({ filter: "provider", value: "gcp" })).expectExact(Navigate)
+					expect(argsOf(s)).toEqual({
+						url: listUrl({ severity: "high", provider: "gcp" }),
+						isReplace: false,
+					})
+					s.resolve(Navigate, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// a search longer than the API takes is cut to it, not dropped
 		await expect(
 			run(

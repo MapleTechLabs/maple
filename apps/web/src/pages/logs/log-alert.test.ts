@@ -40,6 +40,14 @@ it("starts a rule that counts the logs the page shows", () => {
 	})
 })
 
+it("keeps the one severity an advanced filter names, which the list reads in every spelling", () => {
+	const { form, notices } = prefillOf({ whereClause: 'severity = "ERROR"', severities: ["ERROR"] })
+	expect(notices).toEqual([])
+	expect(buildTimeseriesQuerySpec(form.queryBuilderDraft).query).toMatchObject({
+		filters: { severity: "ERROR" },
+	})
+})
+
 it("keeps several services, and says which severity filter a rule cannot hold", () => {
 	const services = prefillOf({ services: ["cart", "checkout"] })
 	expect(services.notices).toEqual([])

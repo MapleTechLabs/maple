@@ -91,11 +91,14 @@ export const buildIsolateHandler = <ROut, E>(
 				}),
 	).pipe(Effect.map(bridgeHandler))
 
+/** `query` and `boot` serve the busiest dashboard routes without building the whole graph. */
+export type AppGraph = "full" | "query" | "boot"
+
 /** The route graph as one request handler, built once per isolate on the first request, over the Worker's ports. */
 export const buildApp = (
 	isolate: Context.Context<never>,
 	ports: ApiPortsLayer,
-	graph: "full" | "query" = "full",
+	graph: AppGraph = "full",
 	memoMap?: Layer.MemoMap,
 ) =>
 	Effect.gen(function* () {
@@ -104,6 +107,18 @@ export const buildApp = (
 			return yield* buildIsolateHandler(
 				isolate,
 				QueryRoutes.pipe(
+					Layer.provideMerge(WorkerPlatformLive),
+					Layer.provideMerge(DatabasePgLive),
+					Layer.provide(ports),
+				),
+				memoMap,
+			)
+		}
+		if (graph === "boot") {
+			const { BootRoutes } = yield* Effect.promise(() => import("../runtime/boot-http-graph"))
+			return yield* buildIsolateHandler(
+				isolate,
+				BootRoutes.pipe(
 					Layer.provideMerge(WorkerPlatformLive),
 					Layer.provideMerge(DatabasePgLive),
 					Layer.provide(ports),
@@ -138,7 +153,7 @@ export const makeAppGraphs = (isolate: Context.Context<never>, ports: ApiPortsLa
 	Effect.gen(function* () {
 		const memo = yield* Layer.makeMemoMap
 		let tail = Promise.resolve()
-		const build = (graph: "full" | "query") =>
+		const build = (graph: AppGraph) =>
 			Effect.uninterruptibleMask((restore) =>
 				Effect.suspend(() => {
 					const previous = tail
@@ -158,6 +173,7 @@ export const makeAppGraphs = (isolate: Context.Context<never>, ports: ApiPortsLa
 		return {
 			app: yield* cachedRecoverable(build("full")),
 			queryApp: yield* cachedRecoverable(build("query")),
+			bootApp: yield* cachedRecoverable(build("boot")),
 		}
 	})
 
@@ -198,6 +214,14 @@ export const oversizedShareBody = (
 	)
 }
 
+/** The smallest graph that serves this path. */
+export const graphForPath = (path: string): AppGraph => {
+	const normalized = normalizeRoutePath(path)
+	const isUnder = (prefix: string) => normalized === prefix || Str.startsWith(`${prefix}/`)(normalized)
+	if (isUnder("/internal/query-engine")) return "query"
+	return normalized === "/api/auth/session" || isUnder("/internal/billing") ? "boot" : "full"
+}
+
 /** The route graph could not finish bootstrapping: the canonical v2 fallback, or a plain 504 for the rest. */
 const unavailableResponse = (path: string) =>
 	HttpServerResponse.fromWeb(
@@ -235,7 +259,8 @@ const recordEscapedCause = (method: string, path: string, cause: Cause.Cause<unk
 export const makeFetch = <E>(
 	app: Effect.Effect<HttpEffect, E>,
 	ports: Layer.Layer<MapleDbConnection | AiWorkerFetcher | SecurityAuditWorkerFetcher>,
-	queryApp: Effect.Effect<HttpEffect, E> = app,
+	/** The smaller graphs; a request for one left out runs on `app`. */
+	small: Partial<Record<Exclude<AppGraph, "full">, Effect.Effect<HttpEffect, E>>> = {},
 	vcsSyncBatch?: Effect.Effect<
 		HttpServerResponse.HttpServerResponse,
 		never,
@@ -311,13 +336,8 @@ export const makeFetch = <E>(
 				return yield* forwardToSecurityAudit(securityAuditWorker.value, request)
 			}
 
-			const normalizedPath = normalizeRoutePath(path)
-			const selectedApp =
-				normalizedPath === "/internal/query-engine" ||
-				Str.startsWith("/internal/query-engine/")(normalizedPath)
-					? queryApp
-					: app
-			const built = yield* Effect.exit(selectedApp)
+			const graph = graphForPath(path)
+			const built = yield* Effect.exit(graph === "full" ? app : (small[graph] ?? app))
 			if (Exit.isFailure(built)) {
 				yield* Effect.logError("API worker route graph failed to build", built.cause).pipe(
 					Effect.annotateLogs({ method: request.method, path: loggablePath(path) }),

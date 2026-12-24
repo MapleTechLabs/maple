@@ -5,18 +5,20 @@ ClickHouse server. Standalone — no Maple API required.
 
 ## Quick start
 
+The CLI is not on npm. Clone this repository, run `bun install`, then from its root:
+
 ```bash
 # Apply every unapplied migration
-bunx @maple/clickhouse-cli@latest apply \
+bun packages/clickhouse-cli/src/cli.ts apply \
   --url=https://my-ch.example.com \
   --user=maple --password=$PASS \
   --database=default
 
 # What's currently applied + what's pending
-bunx @maple/clickhouse-cli@latest status
+bun packages/clickhouse-cli/src/cli.ts status
 
 # Print the DDL that would run, no execution
-bunx @maple/clickhouse-cli@latest dry-run | less
+bun packages/clickhouse-cli/src/cli.ts dry-run | less
 ```
 
 Connection flags can also come from env vars: `MAPLE_CH_URL`,
@@ -68,9 +70,14 @@ newly written parts. Maple deliberately does not run cluster-wide
 
 ```yaml
 # .github/workflows/clickhouse-schema-drift.yml
+- uses: actions/checkout@v6
+  with:
+      repository: MapleTechLabs/maple
+- uses: oven-sh/setup-bun@v2
+- run: bun install --frozen-lockfile
 - name: Check pending migrations
   run: |
-      bunx @maple/clickhouse-cli@latest status \
+      bun packages/clickhouse-cli/src/cli.ts status \
         --url=${{ vars.MAPLE_CH_URL }} \
         --user=${{ vars.MAPLE_CH_USER }} \
         --password=${{ secrets.MAPLE_CH_PASSWORD }} \

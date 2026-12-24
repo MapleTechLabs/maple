@@ -277,6 +277,7 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 const rulesSearch = (h: H, value: string) =>
 	SearchInput(h, {
 		id: "alerts-rules-search",
+		shortcutFocus: "search",
 		size: "sm",
 		// A fixed width: a fluid one makes the row measure short, and the last filter chip wraps alone.
 		className: "w-64 max-w-full shrink-0",

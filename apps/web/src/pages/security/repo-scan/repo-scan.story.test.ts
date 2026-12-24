@@ -241,7 +241,7 @@ describe("security repository scan pages", () => {
 					s.expect(Locator.text("Not scanned yet")).toExist()
 					s.expect(Locator.text("Scan failed")).toExist()
 					s.expect(Locator.text("The sandbox could not clone the repository.")).toExist()
-					s.expect(Locator.text("No secrets found")).toBeAbsent()
+					s.expect(Locator.text("No open secrets")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -255,7 +255,12 @@ describe("security repository scan pages", () => {
 						repositories: cleanRepositoriesOf(NOW),
 						findings: noFindings,
 					})
-					s.expect(Locator.text("No misconfigurations found")).toExist()
+					// Each repository row says "No open misconfigurations" too; only the clean state says this.
+					s.expect(
+						Locator.text(
+							"The latest scans checked the Terraform, CloudFormation, Kubernetes, Helm and Dockerfiles at each tracked branch's head.",
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

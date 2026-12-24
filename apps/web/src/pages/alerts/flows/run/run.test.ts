@@ -37,4 +37,17 @@ describe("alert flow run page", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("a run of a rule without a group reads as all, not as the stored placeholder", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(FlowRunPageNoDeps, flowRunFixtureProps("org_story"))
+					s.loaded("run", { ...RUN, group_key: "__total__" })
+					s.loaded("flow", FLOW)
+					s.expect(Locator.text("all")).toExist()
+					s.expect(Locator.text("__total__")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
 })

@@ -21,6 +21,7 @@ import { changelog } from "./commands/changelog"
 import { onboarding } from "./commands/onboarding"
 import { users, user, events } from "./commands/users"
 import { mcp } from "./commands/mcp"
+import { incidents } from "./commands/incidents"
 import { sourcemaps } from "./commands/sourcemaps"
 import { deployments } from "./commands/deployments"
 import { OutputFormatSetting } from "./lib/output"
@@ -86,6 +87,7 @@ export const cli = Command.make("maple").pipe(
 		user,
 		events,
 		mcp,
+		incidents,
 		timeseries,
 		breakdown,
 		compare,

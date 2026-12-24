@@ -120,7 +120,7 @@ const NamespacePicker = (h: H, ctx: Ctx) => {
 }
 
 const LIMIT_DESCRIPTION =
-	"Members read traces, logs, metrics and services from the namespaces you choose, and nothing else. Pages that need every namespace, like alerts, dashboards and Maple AI, stay closed to them. A chat bot in Slack or Hazel still answers anyone in its channel."
+	"Members read traces, logs, services and metric series from the namespaces you choose, and nothing else. Pages that need every namespace, like the Metrics page, errors, alerts, dashboards and Maple AI, stay closed to them. A chat bot in Slack or Hazel still answers anyone in its channel."
 
 /** A custom role's namespace limit: a switch to edit, a sentence to read. Built-in roles read everything. */
 const NamespaceSection = (h: H, ctx: Ctx, role: RoleEntry) => {

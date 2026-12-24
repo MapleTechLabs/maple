@@ -18,7 +18,10 @@ import type { OrgId } from "@maple/domain"
 import { CH } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
-import { isMissingAwsMetricsHourly } from "@maple/backend-core/warehouse/missing-table"
+import {
+	isMissingAwsMetricsHourly,
+	isMissingGcpMetricsHourly,
+} from "@maple/backend-core/warehouse/missing-table"
 import {
 	AWS_INFRA_KIND_IDS,
 	AWS_INFRA_KINDS,
@@ -437,22 +440,32 @@ const fetchGcp = (window: InfraWindow, only: ResourceType | undefined) =>
 			reported,
 		)
 		const services = Arr.filter(reporting, (service) => only === undefined || only === service)
+		// A cluster without the hourly rollup (migration 0090) reads raw points, as the page does.
+		const read = (service: GcpInfraServiceId, tier: "hourly" | "raw") =>
+			executor.compiledQuery(CH.compile(Integrations.gcpInfraMetricsSQL(service, tier), params), {
+				profile: "aggregation",
+				context: "mcpGcpInfraMetrics",
+			})
 		const perService = yield* Effect.forEach(
 			services,
 			(service) =>
-				executor
-					.compiledQuery(CH.compile(Integrations.gcpInfraMetricsSQL(service), params), {
-						profile: "aggregation",
-						context: "mcpGcpInfraMetrics",
-					})
-					.pipe(
-						Effect.map((points) => ({
-							rows: gcpRows(service, points),
-							tab: service,
-							points: points.length,
-							limit: GCP_INFRA_ROW_LIMIT,
-						})),
+				read(service, "hourly").pipe(
+					Effect.catchIf(isMissingGcpMetricsHourly, () =>
+						Effect.gen(function* () {
+							yield* Effect.logWarning(
+								"gcp_metrics_hourly is absent on this cluster; reading raw Google Cloud metric points. Apply ClickHouse schema to restore the fast path.",
+							).pipe(Effect.annotateLogs({ orgId: params.orgId }))
+							yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+							return yield* read(service, "raw")
+						}),
 					),
+					Effect.map((points) => ({
+						rows: gcpRows(service, points),
+						tab: service,
+						points: points.length,
+						limit: GCP_INFRA_ROW_LIMIT,
+					})),
+				),
 			{ concurrency: 3 },
 		)
 		return {
@@ -847,7 +860,8 @@ export const inspectCloud = (target: CloudInspectTarget, window: InfraWindow) =>
 				const service = Arr.findFirst(GCP_INFRA_SERVICE_IDS, (id) => id === row.resourceType)
 				if (Option.isNone(service)) return NOT_FOUND
 				const points = yield* run(
-					CH.compile(Integrations.gcpInfraTimeseriesSQL(service.value, keys), params),
+					// One workload is a narrow raw read, and the tool's buckets are rarely whole hours.
+					CH.compile(Integrations.gcpInfraTimeseriesSQL(service.value, keys, "raw"), params),
 					"mcpGcpInfraTimeseries",
 				)
 				const { series, omitted } = gcpSeries(service.value, points)

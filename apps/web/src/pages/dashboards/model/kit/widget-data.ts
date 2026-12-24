@@ -67,6 +67,16 @@ export const WidgetGate = Schema.Union([
 
 export type WidgetGate = typeof WidgetGate.Type
 
+/**
+ * The window the tile's rows were read over, for a link out of one: the last answered request's, as
+ * a tile keeps its rows while a new window loads.
+ */
+export const readWindowOf = (gate: WidgetGate | null, answered: PlannedRequest | null) => {
+	if (gate?._tag !== "Request") return undefined
+	const { startTime, endTime } = (answered ?? gate.request).params
+	return typeof startTime === "string" && typeof endTime === "string" ? { startTime, endTime } : undefined
+}
+
 export interface PlanInput {
 	readonly orgId: string
 	readonly dataSource: unknown
@@ -329,14 +339,17 @@ const reduce = (rows: ReadonlyArray<Row>, reduceToValue: NonNullable<Transform["
 	const hasField = Arr.some(rows, (row) => typeof row[field] === "number" || typeof row[field] === "string")
 	const firstNumeric = Option.map(
 		Arr.findFirst(
-			Rec.toEntries(rows[0] ?? {}),
+			// A bucket without a reading has no cell, so the first row may hold none.
+			Arr.flatMap(rows, Rec.toEntries),
 			([key, value]) => key !== "bucket" && typeof value === "number",
 		),
 		([key]) => key,
 	)
 	const resolved = hasField ? field : Option.getOrNull(firstNumeric)
 	if (resolved === null && aggregate !== "count") return 0
-	const values = Arr.map(rows, (row) => Number(row[resolved ?? ""] ?? 0))
+	// A bucket without a reading is left out, so it neither reads as 0 nor weighs on an average.
+	const values = Arr.flatMap(rows, (row) => Arr.map(Arr.fromNullishOr(row[resolved ?? ""]), Number))
+	if (values.length === 0 && aggregate !== "count") return 0
 	switch (aggregate) {
 		case "first":
 			return values[0] ?? 0
@@ -347,7 +360,7 @@ const reduce = (rows: ReadonlyArray<Row>, reduceToValue: NonNullable<Transform["
 		case "avg":
 			return Num.divideUnsafe(
 				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),
-				rows.length,
+				values.length,
 			)
 		case "max":
 			return Num.ReducerMax.combineAll(values)

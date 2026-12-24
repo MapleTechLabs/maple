@@ -35,6 +35,7 @@ const RETENTION_DAYS = {
 	metric_catalog: 90,
 	// As long as the raw metrics it rolls up.
 	aws_metrics_hourly: 90,
+	gcp_metrics_hourly: 90,
 	infra_metrics_hourly: 90,
 	// Each row expires with the metric points it summarizes.
 	metric_resources: 90,

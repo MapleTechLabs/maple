@@ -97,7 +97,8 @@ export const utcTraceWindow = (start: DateTime.Utc, end: DateTime.Utc): TraceWin
 	end: utcDateTime64Literal(end),
 })
 
-const utcDateTime64Literal = (value: DateTime.Utc): CH.Expr<DateTime.Utc> =>
+/** A known instant as a `DateTime64(9)` literal. */
+export const utcDateTime64Literal = (value: DateTime.Utc): CH.Expr<DateTime.Utc> =>
 	CH.makeExpr(
 		CH.toFragment(CH.lit(Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(value))))),
 		T.dateTime64.schema,

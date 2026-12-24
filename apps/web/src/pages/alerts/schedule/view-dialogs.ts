@@ -34,7 +34,7 @@ export const CalendarFeedSection = (h: H, v: ScheduleView) => {
 	const link = model.calendarFeed?.url ?? null
 	const grants = { grants: v.grants }
 	const act = (label: string, message: Msg) =>
-		GatedControl(h, grants, "alerts:manage", (isDisabled) =>
+		GatedControl(h, grants, "oncall:manage", (isDisabled) =>
 			Button(
 				h,
 				{ size: "sm", variant: "outline", isDisabled: isDisabled || model.isChangingCalendarFeed },
@@ -54,7 +54,7 @@ export const CalendarFeedSection = (h: H, v: ScheduleView) => {
 			CopyableField(h, { id: "schedule-calendar-link", value: link, copyLabel: "calendar link" }),
 		HStack(h, { gap: "2", wrap: true }).children(
 			since === null
-				? GatedControl(h, grants, "alerts:manage", (isDisabled) =>
+				? GatedControl(h, grants, "oncall:manage", (isDisabled) =>
 						Button(
 							h,
 							{

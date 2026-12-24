@@ -152,8 +152,10 @@ const RowNote = <M>(h: Html.H<M>, label: string, note: string) =>
 		Typography(h, { size: "sm", tone: "muted" }).children(note),
 	)
 
-const Segment = <M>(h: Html.H<M>, share: number, color: string) =>
-	Number.isFinite(share) && share >= 0.005
+const Segment = <M>(h: Html.H<M>, count: number, total: number, color: string) => {
+	// A bucket without logs has no shares to draw.
+	const share = total === 0 ? 0 : Num.divideUnsafe(count, total)
+	return share >= 0.005
 		? h.span.class("w-full shrink-0").attr(
 				"style",
 				styleText({
@@ -162,6 +164,7 @@ const Segment = <M>(h: Html.H<M>, share: number, color: string) =>
 				}),
 			)
 		: null
+}
 
 const countOf = (entries: ReadonlyArray<readonly [string, number]>, severities: ReadonlyArray<string>) =>
 	Arr.reduce(
@@ -227,8 +230,8 @@ const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>, href: string
 							}),
 						})
 						.children(
-							Segment(h, Num.divideUnsafe(bar.errors, bar.total), SEVERITY_COLORS.ERROR ?? ""),
-							Segment(h, Num.divideUnsafe(bar.warnings, bar.total), SEVERITY_COLORS.WARN ?? ""),
+							Segment(h, bar.errors, bar.total, SEVERITY_COLORS.ERROR ?? ""),
+							Segment(h, bar.warnings, bar.total, SEVERITY_COLORS.WARN ?? ""),
 							h.span
 								.class("flex-1")
 								.attr("style", styleText({ "background-color": SEVERITY_COLORS.INFO ?? "" })),

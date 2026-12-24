@@ -141,6 +141,44 @@ describe("DependencyScanStore bulk reads", () => {
 		),
 	)
 
+	it.effect("reads open findings before settled ones of a higher severity", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				yield* scan(store, "a", [
+					match("fixed-critical", { severity: "critical" }),
+					match("open-low", { severity: "low" }),
+				])
+				yield* TestClock.adjust("1 second")
+				yield* scan(store, "b", [match("open-low", { severity: "low" })])
+				assert.deepStrictEqual(
+					Arr.map(yield* findings(store), (row) => [row.packageName, row.status]),
+					[
+						["open-low", "open"],
+						["fixed-critical", "fixed"],
+					],
+				)
+			}),
+		),
+	)
+
+	it.effect("finds an advisory by its id or an alias in any case, whatever the limit cuts", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				yield* scan(store, "a", [match("lodash", { severity: "low" }), match("axios"), match("next")])
+				yield* TestClock.adjust("1 second")
+				yield* scan(store, "b", [match("axios"), match("next")])
+				const named = (advisoryId: string) =>
+					Effect.map(
+						store.listFindings({ orgId: orgA, repositoryId: repo, advisoryId, limit: 1 }),
+						Arr.map((row) => [row.packageName, row.status]),
+					)
+				assert.deepStrictEqual(yield* named("ghsa-LODASH"), [["lodash", "fixed"]])
+				assert.deepStrictEqual(yield* named("cve-lodash"), [["lodash", "fixed"]])
+				assert.deepStrictEqual(yield* named("CVE-lod"), [])
+			}),
+		),
+	)
+
 	it.effect("keeps the matches of a commit's latest scan only, while other commits keep theirs", () =>
 		withStore((store) =>
 			Effect.gen(function* () {

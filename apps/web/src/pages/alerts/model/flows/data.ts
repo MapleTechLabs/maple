@@ -52,6 +52,13 @@ export const saveFlow = (editingId: AlertFlowId | null, draft: FlowDraft, isGrap
 		})
 	}).pipe(Effect.mapError(toLoadFailure))
 
+/** Deletes the flow and stops its runs, which resolves an incident they still have open. */
+export const deleteFlow = (id: AlertFlowId) =>
+	Effect.gen(function* () {
+		const client = yield* MapleApiV2Client
+		yield* client.alertFlows.delete({ params: { id } })
+	}).pipe(Effect.mapError(toLoadFailure))
+
 export const listFlowRuns = (id: AlertFlowId, limit: number) =>
 	Effect.gen(function* () {
 		const client = yield* MapleApiV2Client

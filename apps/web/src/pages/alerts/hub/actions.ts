@@ -19,6 +19,10 @@ export { toast }
 export const navigate = (search: typeof AlertsHubSearch.Type, tab: AlertsTab) =>
 	Navigate.make({ url: alertsHref(search, tab), isReplace: false })
 
+/** The hub without its `?sheet=`, in the entry that held it: a closed panel never comes back on Back. */
+export const dropSheet = (search: typeof AlertsHubSearch.Type, tab: AlertsTab) =>
+	Navigate.make({ url: alertsHref({ ...search, sheet: undefined }, tab), isReplace: true })
+
 export const navigateTo = (url: string) => Navigate.make({ url, isReplace: false })
 
 export const withoutId = <A extends string>(ids: ReadonlyArray<A>, id: A): ReadonlyArray<A> =>

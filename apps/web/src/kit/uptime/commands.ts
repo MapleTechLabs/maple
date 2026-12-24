@@ -13,6 +13,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { AppRoute, hrefOf } from "../../route/index"
 import type { AlertsUptimeNewSearch } from "../../route/search"
+import { withClause } from "../../pages/traces/list-edits"
 
 // The uptime monitor reads and writes, as Effects the pages' Commands wrap, and their links.
 
@@ -118,11 +119,10 @@ export const UPTIME_SERVICE = UPTIME_SERVICE_NAME
 export const uptimeTracesHref = (id: UptimeMonitorId, timePreset: string): string =>
 	hrefOf(
 		AppRoute.Traces({
-			search: {
-				services: [UPTIME_SERVICE],
-				whereClause: `resource.${UPTIME_MONITOR_ID_ATTRIBUTE} = ${quoteWhereValue(id)}`,
-				timePreset,
-			},
+			search: withClause(
+				{ services: [UPTIME_SERVICE], timePreset },
+				`resource.${UPTIME_MONITOR_ID_ATTRIBUTE} = ${quoteWhereValue(id)}`,
+			),
 		}),
 	)
 

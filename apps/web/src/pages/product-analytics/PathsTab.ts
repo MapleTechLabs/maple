@@ -1,6 +1,5 @@
 /** The Paths tab: what people did in the steps after (or before) one event or page. */
 import {
-	FUNNEL_POPULATION_FILTER_FIELDS,
 	PATHS_MAX_BRANCHES,
 	PATHS_MAX_DEPTH,
 	PATHS_OTHER,
@@ -30,7 +29,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, HashSet, Option, Order, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { StepBuilder } from "../../kit/FunnelSteps"
-import { anchorNameOf, pathsOf, pathsParamsOf, type Search } from "./definition"
+import { anchorNameOf, hasPopulationFilter, pathsOf, pathsParamsOf, type Search } from "./definition"
 import { ProductAnalyticsMessage } from "./messages"
 import {
 	ControlsBar,
@@ -72,8 +71,8 @@ const Editor = (h: H, state: ViewState) => {
 				},
 				Typography(h, { size: "2xs", tone: "muted" }).children(
 					paths.direction === "after"
-						? "what people did next, from the first time they reached this"
-						: "how people got here, back from the last time they reached this",
+						? "what people did in the 24 hours after they first reached this, within the time range"
+						: "how people got here, in the 24 hours before they last reached this, within the time range",
 				),
 			),
 			StepBuilder(h, {
@@ -122,7 +121,7 @@ export const isCompleteEventList = (events: ViewState["data"]["events"], search:
 	// While it is read again, the rows shown answer the search before this one.
 	!AsyncData.isRefreshing(events) &&
 	Option.exists(AsyncData.getData(events), (rows) => rows.length > 0 && rows.length <= EVENTS_LIMIT) &&
-	!Arr.some(FUNNEL_POPULATION_FILTER_FIELDS, (field) => search[field] !== undefined)
+	!hasPopulationFilter(search)
 
 /**
  * A node as the anchor of a new paths view. The query names page views by path and events by name,

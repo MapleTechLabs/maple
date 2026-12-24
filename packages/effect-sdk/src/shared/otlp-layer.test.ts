@@ -26,6 +26,14 @@ describe("makeDropReporter", () => {
 		])
 	})
 
+	it("names no option a preset with a fixed queue does not have", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+		makeDropReporter({ logPrefix: "[Test]", hasFixedQueue: true })("traces", "queue_full")(1)
+		expect(warn.mock.calls[0]?.[0]).toBe(
+			"[Test] export queue full: spans dropped, 1 so far. Check that the ingest endpoint is reachable.",
+		)
+	})
+
 	it("contains a hook that throws", () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {})
 		const report = makeDropReporter({

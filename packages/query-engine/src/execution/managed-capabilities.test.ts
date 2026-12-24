@@ -1,5 +1,10 @@
 import { expect, it } from "vitest"
-import { attributeIndexMode, logBodySearchMode, traceEnvironmentSource } from "../capabilities"
+import {
+	attributeIndexMode,
+	logBodySearchMode,
+	logEnvironmentSource,
+	traceEnvironmentSource,
+} from "../capabilities"
 import { managedWarehouseCapabilities } from "./managed-capabilities"
 import { Array as Arr, String as Str } from "effect"
 
@@ -21,6 +26,8 @@ it("managed warehouse capabilities", () => {
 		expect.soft(attributeIndexMode(capabilities, "traces")).toBe("bloom")
 		expect.soft(logBodySearchMode(capabilities)).toBe("tokenbf")
 		expect.soft(traceEnvironmentSource(capabilities)).toBe("column")
+		// Flips to "column" when `AWAITING_MANAGED_DEPLOY` lets go of it.
+		expect.soft(logEnvironmentSource(capabilities)).toBe("attribute")
 	}
 	{
 		// parses the generated snapshot rather than a hand-maintained list

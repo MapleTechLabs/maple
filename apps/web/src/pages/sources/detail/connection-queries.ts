@@ -27,5 +27,6 @@ export const connectionQueries = {
 	fleet: { query: STATUS_QUERY.fleet, args: onHeader },
 	chat: { query: STATUS_QUERY.chat, args: onHeader },
 	scrapeTargets: { query: STATUS_QUERY.scrapeTargets, args: onHeader },
-	dataSources: { query: STATUS_QUERY.dataSources, args: onHeader },
+	// Only the integrations hub shows these, and the API refuses them without the org's `dataSources` flag.
+	dataSources: { query: STATUS_QUERY.dataSources, args: () => undefined },
 } as const

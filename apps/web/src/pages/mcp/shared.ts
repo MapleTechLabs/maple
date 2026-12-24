@@ -55,6 +55,13 @@ export const windowSearch = (search: Search): Search => ({
 export const sessionHref = (service: string, sessionId: string, search: Search): string =>
 	hrefOfView({ _tag: "Session", service, sessionId }, windowSearch(search))
 
+/** A tool's page, on the same window and client filters. */
+export const toolHref = (service: string, tool: string, search: Search): string =>
+	hrefOfView(
+		{ _tag: "Tool", service, tool },
+		{ ...search, q: undefined, metric: undefined, identity: undefined },
+	)
+
 /** The page of the end user a session belongs to, over the same window. */
 export const userHref = (userId: string, search: Search): string =>
 	hrefOf(AppRoute.UserDetail({ userId, search: windowSearch(search) }))

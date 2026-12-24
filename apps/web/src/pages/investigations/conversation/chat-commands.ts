@@ -2,35 +2,44 @@
 import { Command } from "effect/ui"
 import { ChatApplyRequest } from "@maple/domain/http"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { awaitHighlighter, isHighlighterReady } from "@maple/views/lib/highlight"
 import { Array as Arr, Effect, Schedule, Schema, String as Str } from "effect"
 import { parseMarkdownTexts } from "../../../kit/markdown"
 import { saveFile } from "../../../kit/save-file"
 import { MapleAiClient, MapleSyncHttpClient } from "../../../platform/api-clients"
-import { abortTurn, loadHistory, postMessage } from "./chat-api"
+import { abortTurn, loadHistory, missedFailure, postMessage } from "./chat-api"
 import { ChatMessage } from "./chat-model"
 import { highlightDocuments } from "./code-highlight"
 import { historyMessageToUIMessage } from "./fold"
 
 export class LoadChatHistory extends Command.Service<LoadChatHistory>()("chat/LoadHistory", {
-	args: { sessionId: Schema.String, generation: Schema.Number },
+	/** `lastSeq` is the last event this device heard; `null` before it read the thread. */
+	args: { sessionId: Schema.String, generation: Schema.Number, lastSeq: Schema.NullOr(Schema.Number) },
 	success: ChatMessage,
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			Effect.service(MapleSyncHttpClient),
 			(client) =>
-				({ sessionId, generation }) =>
+				({ sessionId, generation, lastSeq }) =>
 					loadHistory(sessionId).pipe(
+						Effect.flatMap((history) =>
+							Effect.map(missedFailure(sessionId, lastSeq, history), (failure) => ({
+								history,
+								failure,
+							})),
+						),
 						Effect.provideService(MapleSyncHttpClient, client),
 						Effect.match({
-							onSuccess: (history) =>
+							onSuccess: ({ history, failure }) =>
 								ChatMessage.SucceededLoadHistory({
 									generation,
 									history: {
 										messages: Arr.map(history.messages, historyMessageToUIMessage),
 										cursor: history.cursor,
 										running: history.running,
+										failure,
 									},
 								}),
 							onFailure: (error) =>
@@ -148,9 +157,8 @@ const EXTENSIONS = new Map([
 	["markdown", "md"],
 ])
 
-/** Writes the clipboard; issued with `Command.asNoop`. */
 export const CopyChatCode = Command.make("CopyChatCode", { args: { code: Schema.String } }, ({ code }) =>
-	writeClipboard(code),
+	Effect.map(writeClipboard(code), (isCopied) => ChatMessage.CompletedCopyCode({ isCopied })),
 )
 
 /** Saves the fence as a file; issued with `Command.asNoop`. */
@@ -188,8 +196,15 @@ export class DecideChatApproval extends Command.Service<DecideChatApproval>()("c
 										isError: response.isError === true,
 										content: response.content,
 									}),
-								onFailure: () =>
-									ChatMessage.FailedDecideApproval({ toolCallId, tool, decision }),
+								onFailure: (error) =>
+									ChatMessage.FailedDecideApproval({
+										toolCallId,
+										tool,
+										decision,
+										reason: toLoadFailure(error).message,
+										isOutdated:
+											error._tag === "@maple/http/errors/ChatToolNotApplicableError",
+									}),
 							}),
 						),
 		),

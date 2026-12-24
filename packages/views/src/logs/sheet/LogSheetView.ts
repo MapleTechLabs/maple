@@ -580,9 +580,13 @@ const timelineOffset = (ms: number): string => (ms < 0 ? `−${formatDuration(-m
 const isCurrentLog = (log: LogRecord, current: LogRecord): boolean =>
 	log.timestamp === current.timestamp && log.spanId === current.spanId && log.body === current.body
 
+/** A long trace returns its newest logs only: an older one on show is added, so the timeline has it. */
+const withCurrentLog = (data: ReadonlyArray<LogRecord>, current: LogRecord): ReadonlyArray<LogRecord> =>
+	Arr.some(data, (log) => isCurrentLog(log, current)) ? data : [...data, current]
+
 const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray<LogRecord>) => {
 	const current = state.log
-	const logs = Arr.sort(data, (a: LogRecord, b: LogRecord) =>
+	const logs = Arr.sort(withCurrentLog(data, current), (a: LogRecord, b: LogRecord) =>
 		Str.localeCompare(b.exactTimestamp)(a.exactTimestamp),
 	)
 	if (logs.length <= 1) return EmptyMessage(h).children("No other logs in this trace")
@@ -614,69 +618,76 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 				"style",
 				styleText({ borderLeftColor: getSeverityColor(log.severityText) }),
 			)
-			return h.div
-				.key(`${log.timestamp}-${log.spanId}-${Str.slice(0, 20)(log.body)}-${index}`)
-				.children(
-					spanChanged !== undefined &&
-						HStack(h, {
-							gap: "2",
-							align: "center",
-							className: "px-2 py-0.5 bg-surface-sunken",
-						}).children(
-							Separator(h, "horizontal", "flex-1"),
+			return (
+				h.div
+					// Counted from the newest: the added log is the oldest, and leaves when another one opens.
+					.key(
+						`${log.timestamp}-${log.spanId}-${Str.slice(0, 20)(log.body)}-${Num.subtract(logs.length, index)}`,
+					)
+					.children(
+						spanChanged !== undefined &&
+							HStack(h, {
+								gap: "2",
+								align: "center",
+								className: "px-2 py-0.5 bg-surface-sunken",
+							}).children(
+								Separator(h, "horizontal", "flex-1"),
+								h.span
+									.class(
+										"text-4xs font-mono text-foreground-subtle shrink-0 truncate max-w-[200px]",
+									)
+									.children(spanNames.get(spanChanged) ?? shortId(spanChanged, "span")),
+								Separator(h, "horizontal", "flex-1"),
+							),
+						// One element either way, so opening a log by keyboard keeps focus on its row.
+						(isCurrent
+							? row.attr("aria-current", "true")
+							: row.on("click", state.messages.clickedLog(log))
+						).children(
+							(isCurrent
+								? h.span.key("current").onMount(RevealTimelineRow({}))
+								: h.span.key("other")
+							)
+								.attrs({
+									class: cn(
+										"text-3xs tabular-nums shrink-0 w-[56px] truncate text-right",
+										relativeMs < 0 ? "text-severity-warn" : "text-muted-foreground",
+									),
+									title: hasSpanStart
+										? "Offset from the trace start"
+										: "Offset from the first log shown",
+								})
+								.children(timelineOffset(relativeMs)),
+							log.serviceName !== current.serviceName &&
+								ServiceLabel(h, {
+									serviceName: log.serviceName,
+									dot: "sm",
+									size: "3xs",
+									tone: "subtle",
+									className: "max-w-[72px] shrink-0",
+								}),
 							h.span
 								.class(
-									"text-4xs font-mono text-foreground-subtle shrink-0 truncate max-w-[200px]",
+									cn(
+										"min-w-0 flex-1 truncate text-2xs",
+										isCurrent ? "text-foreground" : "text-foreground-soft",
+									),
 								)
-								.children(spanNames.get(spanChanged) ?? shortId(spanChanged, "span")),
-							Separator(h, "horizontal", "flex-1"),
+								.children(log.body),
 						),
-					// One element either way, so opening a log by keyboard keeps focus on its row.
-					(isCurrent
-						? row.attr("aria-current", "true")
-						: row.on("click", state.messages.clickedLog(log))
-					).children(
-						(isCurrent
-							? h.span.key("current").onMount(RevealTimelineRow({}))
-							: h.span.key("other")
-						)
-							.attrs({
-								class: cn(
-									"text-3xs tabular-nums shrink-0 w-[56px] truncate text-right",
-									relativeMs < 0 ? "text-severity-warn" : "text-muted-foreground",
-								),
-								title: hasSpanStart
-									? "Offset from the trace start"
-									: "Offset from the first log shown",
-							})
-							.children(timelineOffset(relativeMs)),
-						log.serviceName !== current.serviceName &&
-							ServiceLabel(h, {
-								serviceName: log.serviceName,
-								dot: "sm",
-								size: "3xs",
-								tone: "subtle",
-								className: "max-w-[72px] shrink-0",
-							}),
-						h.span
-							.class(
-								cn(
-									"min-w-0 flex-1 truncate text-2xs",
-									isCurrent ? "text-foreground" : "text-foreground-soft",
-								),
-							)
-							.children(log.body),
-					),
-				)
+					)
+			)
 		}),
 	)
 }
 
-/** Every log in this log's trace, with span boundaries; `null` for a log outside a trace. */
+/** This log's trace, its newest logs when there are many, with span boundaries; `null` outside a trace. */
 export const TraceTimeline = <M>(h: Html.H<M>, state: SheetState<M>) => {
 	if (state.log.traceId === undefined || state.log.traceId === "") return null
-	const count = AsyncResult.isSuccess(state.traceLogs) ? state.traceLogs.value.length : 0
-	const isTruncated = count >= TRACE_LOG_LIMIT
+	const data = AsyncResult.isSuccess(state.traceLogs) ? state.traceLogs.value : undefined
+	const count = data === undefined ? 0 : withCurrentLog(data, state.log).length
+	// The read's own size says if it was cut; the added log does not count towards its limit.
+	const isTruncated = data !== undefined && data.length >= TRACE_LOG_LIMIT
 	const failed = (failure: LoadFailure) =>
 		ErrorState(h, { failure, title: "Couldn't load trace logs", variant: "inline" })
 	return h.div.class("space-y-1.5").children(
@@ -686,7 +697,9 @@ export const TraceTimeline = <M>(h: Html.H<M>, state: SheetState<M>) => {
 				h.span
 					.attrs({
 						class: "ml-1 text-foreground-subtle",
-						title: isTruncated ? `Showing the first ${TRACE_LOG_LIMIT} logs returned` : undefined,
+						title: isTruncated
+							? `Showing the newest ${TRACE_LOG_LIMIT} logs of this trace`
+							: undefined,
 					})
 					.children(isTruncated ? `${TRACE_LOG_LIMIT}+` : String(count)),
 		),

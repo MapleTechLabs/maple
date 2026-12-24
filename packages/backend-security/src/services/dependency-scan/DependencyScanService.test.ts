@@ -308,6 +308,16 @@ describe("DependencyScanService production", () => {
 				Arr.map(read.unscannedServices, (service) => service.serviceName),
 				["api-server"],
 			)
+			// Another repository's services say nothing about the one asked for.
+			const other = Schema.decodeSync(VcsRepositoryId)("7a1e0c3b-2f4d-4c8e-9b61-5d2a7e4f1c12")
+			assert.deepStrictEqual(
+				(yield* reader.listFindings(tenant, { repositoryId: other })).unscannedServices,
+				[],
+			)
+			assert.strictEqual(
+				(yield* reader.listFindings(tenant, { repositoryId: api.id })).unscannedServices.length,
+				1,
+			)
 		}).pipe(Effect.provide(serviceFor(sent, telemetry, deleted)))
 	})
 })

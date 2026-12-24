@@ -50,6 +50,7 @@
 		"unified": "^11.0.5"
 	},
 	"devDependencies": {
+		"@maple/oracle": "workspace:*",
 		"@maple/promql": "workspace:*",
 		"@tailwindcss/vite": "catalog:tailwind",
 		"@types/mdast": "^4.0.4",

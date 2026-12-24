@@ -793,7 +793,7 @@ const isolation = Oracle.law({
 		{
 			// The same table read in several branches: one branch losing its filter must still fail.
 			name: "one of two reads of a table without the tenant filter",
-			history: "services:facets over twin rows",
+			history: "errors:facets over twin rows",
 			label: "tenant filter",
 			corrupt: (observed) => ({
 				...observed,
