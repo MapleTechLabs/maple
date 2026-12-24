@@ -75,6 +75,8 @@ app.MapGet("/", () => "Hello!");
 app.Run();
 ```
 
+The environment name is lowercased, because ASP.NET Core calls it `Production` and Maple's other SDKs send `production`. If you already send `Production`, change the filters and alert rules that match it.
+
 With `HttpProtobuf`, an `Endpoint` you set in code must include the signal path (`/v1/traces`, `/v1/metrics`, `/v1/logs`). The exporter's default protocol is gRPC, which needs the base URL without a signal path, so the example sets `HttpProtobuf` on each exporter to keep the paths. Maple accepts either protocol on port 443.
 
 An `Endpoint` set in code wins over the environment variable, so the example reads `OTEL_EXPORTER_OTLP_ENDPOINT` itself, falls back to Maple's cloud URL, and appends each signal path. Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` to send to [Maple Local](/docs/local-mode). Maple Local accepts OTLP over HTTP only, so keep `HttpProtobuf`; the gRPC default does not work there.
