@@ -8,6 +8,7 @@ describe("childAnswer", () => {
 	it.each([
 		["", "an empty answer"],
 		["I'll start by reading the diffs. Let me check two remaining regions.", "narration alone"],
+		["I'll inspect src/a.ts:3 | next read pending", "narration that cites a line"],
 	])("is none for a child that never answered: %j (%s)", (output) => {
 		assert.isTrue(Option.isNone(childAnswer(output, ["src/a.ts"])))
 	})
@@ -52,6 +53,13 @@ describe("childAnswer", () => {
 				["src/b.ts", 9],
 			],
 		)
+	})
+
+	it("does not cut a finding where one of its cells ends on another group file", () => {
+		const citing = Str.replace("an odd count", "an odd count, see src/b.ts:9")(FINDING)
+		const answer = Option.getOrElse(childAnswer(citing, ["src/a.ts", "src/b.ts"]), () => "")
+		assert.deepEqual(parseChildFindings(answer), parseChildFindings(citing))
+		assert.lengthOf(parseChildFindings(answer), 1)
 	})
 
 	it("counts a finding on a path with a space as an answer", () => {

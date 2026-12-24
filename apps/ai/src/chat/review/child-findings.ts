@@ -86,14 +86,18 @@ export const parseChildFindings = (answer: string): ReadonlyArray<PrReviewFindin
  */
 export const childAnswer = (output: string, paths: ReadonlyArray<string>): Option.Option<string> => {
 	const files = Arr.map(paths, (path) => Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(canonicalPath(path)))
-	// After a word character or a slash it is the tail of another path. The leftmost match wins, so of
-	// two group files the one that contains the other is the one read.
-	const anchor = new RegExp(`(?<![\\w/-])(?:${Arr.join(files, "|")}):\\d+(?:-\\d+)?\`?\\s*\\|`, "g")
+	// A finding starts at `path:line | severity |`; without the severity the path is only cited, by
+	// narration or by another finding's own cell. After a word character or a slash it is the tail of
+	// another path, and of two group files the leftmost match is the one that contains the other.
+	const start = new RegExp(
+		`(?<![\\w/-])(?:${Arr.join(files, "|")}):\\d+(?:-\\d+)?\`?\\s*\\|\\s*(?:crit|warn|info|note)[a-z]*\\s*\\|`,
+		"gi",
+	)
 	// Broken before every one, then the blank lines that leaves where one already began its line.
-	const broken = Str.replace(anchor, "\n$&")(output)
+	const broken = Str.replace(start, "\n$&")(output)
 	const answer = Str.trim(Str.replace(/\n{2,}/g, "\n")(broken))
 	return /NO FINDINGS\W*$/i.test(answer) ||
-		Option.isSome(Str.search(anchor)(answer)) ||
+		Option.isSome(Str.search(start)(answer)) ||
 		parseChildFindings(answer).length > 0
 		? Option.some(answer)
 		: Option.none()
