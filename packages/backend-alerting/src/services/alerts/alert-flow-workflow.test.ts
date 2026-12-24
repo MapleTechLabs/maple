@@ -161,9 +161,8 @@ describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
 		})
 		return Effect.gen(function* () {
 			const fiber = yield* Effect.forkChild(AlertFlowWorkflow.execute(makePayload()))
-			// The engine arms its sleep a few turns in, so the clock moves in steps.
-			yield* Effect.repeat(TestClock.adjust("1 minute"), { times: 10 })
-			yield* Fiber.join(fiber)
+			// The engine arms its sleep at a time of its own, so the clock moves until the run is over.
+			yield* Effect.raceFirst(Fiber.join(fiber), Effect.forever(TestClock.adjust("1 minute")))
 			assert.strictEqual(details.get("either"), "a signal breaching")
 			assert.strictEqual(details.get("pause"), "waited 3m")
 		}).pipe(Effect.provide(runOnMemory(makeStubPorts(graph)).pipe(Layer.provideMerge(projection))))

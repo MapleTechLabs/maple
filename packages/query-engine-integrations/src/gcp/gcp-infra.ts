@@ -2,7 +2,7 @@
 //
 // Reads the `gcp.*` metrics the Google Cloud poller stores, one point per minute and series.
 // Counters are delta sums in `metrics_sum`; gauges and percentiles (one row per `quantile`) are in
-// `metrics_gauge`. Nothing else writes these metric names, so they scope a query on their own.
+// `metrics_gauge`; `gcp_metrics_hourly` holds both per hour. Nothing else writes these metric names, so they scope a query on their own.
 
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
@@ -14,6 +14,7 @@ import {
 	type ColumnAccessor,
 } from "@maple-dev/effect-orm/clickhouse"
 import {
+	GCP_DATABASE_ATTRIBUTE,
 	GCP_INFRA_ROW_LIMIT,
 	GCP_INFRA_SERVICE_IDS,
 	GCP_INFRA_SOURCES,
@@ -22,60 +23,18 @@ import {
 	type GcpInfraServiceId,
 	type GcpInfraSourceId,
 } from "@maple/domain/gcp-infra"
-import { gcpMetricLabelAttribute, gcpMetricPointAttributes } from "@maple/domain/gcp-metrics"
+import { gcpMetricLabelAttribute, gcpMetricPointAttributes, type GcpMetric } from "@maple/domain/gcp-metrics"
 import { finiteOrZero } from "@maple/query-engine/ch/format"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
-import { Array as Arr } from "effect"
+import { edgeCondition, hourGrain, utcInteriorConditions } from "@maple/query-engine/ch/rollup-splice"
+import * as T from "@maple-dev/effect-orm/clickhouse"
+import { Array as Arr, type DateTime, Number as Num } from "effect"
 
 /** Both metrics tables declare the columns read here alike. */
 type MetricsAccessor =
 	| ColumnAccessor<typeof Datasources.metricsSum.columns>
 	| ColumnAccessor<typeof Datasources.metricsGauge.columns>
-
-/**
- * Kept on the PostgreSQL connections so the page can name an instance's databases
- * (`gcpCloudSqlDatabasesSQL`); every other reading adds them up.
- */
-const DATABASE = gcpMetricLabelAttribute("database")
-
-/**
- * The points behind a mean. A gauge kept per database is one reading per minute over all of
- * them, so its points count once per minute.
- */
-const samples = ($: { readonly t: CH.Expr<unknown>; readonly database: CH.Expr<string> }) =>
-	CH.countIf($.database.eq("")).add(CH.uniqIf($.t, $.database.neq("")))
-
-/** What the metric queries read of one source: a point's label, and the window's points. */
-const reading = (source: GcpInfraSourceId, metrics = gcpInfraMetrics(source)) => {
-	// A point carries at most one of these, so joining the candidates yields the one that is set.
-	const labels = [
-		"quantile",
-		...new Set(Arr.filter(Arr.flatMap(metrics, gcpMetricPointAttributes), (label) => label !== DATABASE)),
-	]
-	return {
-		label: ($: MetricsAccessor) =>
-			CH.arrayStringConcat(
-				Arr.map(labels, (label) => $.Attributes.get(label)),
-				"",
-			),
-		// A tuple, so the params of each condition stay in the query's type.
-		inWindow: ($: MetricsAccessor, sums: boolean) =>
-			[
-				$.OrgId.eq(orgIdParam),
-				CH.inList($.MetricName, [
-					...new Set(
-						Arr.map(
-							Arr.filter(metrics, (metric) => (metric.kind === "sum") === sums),
-							(metric) => metric.name,
-						),
-					),
-				]),
-				$.TimeUnix.gte(param.dateTime("startTime")),
-				$.TimeUnix.lte(param.dateTime("endTime")),
-			] as const,
-	}
-}
 
 /** One workload's points: `keys` are its identity values, a missing one matching an empty attribute. */
 const workloadIs = ($: MetricsAccessor, source: GcpInfraSourceId, keys: ReadonlyArray<string>) =>
@@ -88,45 +47,161 @@ const workloadIs = ($: MetricsAccessor, source: GcpInfraSourceId, keys: Readonly
 	] as const
 
 /**
+ * Where the workload reads take their points: whole hours from `gcp_metrics_hourly` and the partial
+ * hours at either end from raw points, or raw points only, for a cluster without migration 0090.
+ */
+export type GcpMetricsTier = "hourly" | "raw"
+
+/** The tier a bucketed read can take: an hourly row cannot be split into narrower buckets. */
+export const gcpMetricsTierFor = (bucketSeconds: number): GcpMetricsTier =>
+	Num.remainder(bucketSeconds, 3600) === 0 ? "hourly" : "raw"
+
+/** What one read of a source selects. A dimension left out is constant, so every read has one shape. */
+interface GcpRead {
+	readonly source: GcpInfraSourceId
+	readonly metrics: ReadonlyArray<GcpMetric>
+	readonly tier: GcpMetricsTier
+	readonly by: { readonly keys?: true; readonly bucket?: true; readonly label?: true }
+	/** Only this workload's points: its identity values. */
+	readonly workload?: ReadonlyArray<string>
+}
+
+interface MapLike {
+	readonly get: (key: string) => CH.Expr<string>
+}
+
+const identityOf = (resource: MapLike, source: GcpInfraSourceId) =>
+	Arr.map(GCP_INFRA_SOURCES[source].identity, ([, attribute]) => resource.get(attribute))
+
+/** A point's quantile, metric label value or direction: it carries at most one, so joining yields it. */
+const labelOf = (attributes: MapLike, metrics: ReadonlyArray<GcpMetric>) =>
+	CH.arrayStringConcat(
+		Arr.map(
+			Arr.dedupe([
+				"quantile",
+				...Arr.filter(
+					Arr.flatMap(metrics, gcpMetricPointAttributes),
+					(label) => label !== GCP_DATABASE_ATTRIBUTE,
+				),
+			]),
+			(label) => attributes.get(label),
+		),
+		"",
+	)
+
+const dimensions = (
+	read: GcpRead,
+	point: { readonly resource: MapLike; readonly attributes: MapLike; readonly t: CH.Expr<DateTime.Utc> },
+) => ({
+	keys: CH.arrayOf(...(read.by.keys ? identityOf(point.resource, read.source) : [CH.lit("")])),
+	bucket: read.by.bucket
+		? CH.toStartOfInterval(point.t, param.int("bucketSeconds"))
+		: CH.rawExpr("toDateTime(0)", T.dateTime),
+	label: read.by.label ? labelOf(point.attributes, read.metrics) : CH.lit(""),
+})
+
+/** The metric names of a read stored in one table. */
+const namesIn = (read: GcpRead, table: "sum" | "gauge") =>
+	Arr.dedupe(
+		Arr.map(
+			Arr.filter(read.metrics, (metric) => (metric.kind === "sum") === (table === "sum")),
+			(metric) => metric.name,
+		),
+	)
+
+const workloadConditions = (read: GcpRead, $: { readonly ServiceName: CH.Expr<string> }, resource: MapLike) =>
+	read.workload === undefined
+		? []
+		: [
+				$.ServiceName.eq(gcpInfraServiceName(read.source, read.workload)),
+				...Arr.map(identityOf(resource, read.source), (value, index) =>
+					value.eq(read.workload?.[index] ?? ""),
+				),
+			]
+
+// A gauge kept per database is one reading per minute over all of them, so its points count once
+// per minute: as minutes here, everything else as points.
+const DATABASE_MINUTES = T.aggregateState("uniqIf", "DateTime", "UInt8")
+
+/** One table's raw points; on the hourly tier only the hours the rollup leaves out. */
+const rawTotals = (read: GcpRead, table: "sum" | "gauge") =>
+	from(table === "sum" ? Datasources.metricsSum : Datasources.metricsGauge)
+		.select(($) => ({
+			...dimensions(read, { resource: $.ResourceAttributes, attributes: $.Attributes, t: $.TimeUnix }),
+			metric: $.MetricName,
+			total: CH.sum($.Value),
+			samples: CH.countIf($.Attributes.get(GCP_DATABASE_ATTRIBUTE).eq("")),
+			databaseMinutes: CH.rawExpr(
+				`uniqIfState(toDateTime(TimeUnix), Attributes['${GCP_DATABASE_ATTRIBUTE}'] != '')`,
+				DATABASE_MINUTES,
+			),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			CH.inList($.MetricName, namesIn(read, table)),
+			// The start floored to the second, as the splice floors it: with the exact bound, a start
+			// just past an hour would drop that hour's first points from raw but keep them in the rollup.
+			CH.rawCond(`TimeUnix >= ${hourGrain.startDt}`),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			CH.whenTrue(read.tier === "hourly", () => edgeCondition("TimeUnix")),
+			...workloadConditions(read, $, $.ResourceAttributes),
+		])
+		.groupBy("keys", "bucket", "label", "metric")
+
+/** The same from the rollup's whole hours. */
+const hourlyTotals = (read: GcpRead) =>
+	from(Datasources.gcpMetricsHourly)
+		.select(($) => ({
+			...dimensions(read, { resource: $.Resource, attributes: $.Attributes, t: $.Hour }),
+			metric: $.MetricName,
+			total: CH.sum($.Total),
+			samples: CH.sumIf($.Samples, $.Attributes.get(GCP_DATABASE_ATTRIBUTE).eq("")),
+			databaseMinutes: CH.rawExpr("uniqIfMergeState(DatabaseMinutes)", DATABASE_MINUTES),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			CH.inList($.MetricType, ["sum", "gauge"]),
+			CH.inList($.MetricName, Arr.appendAll(namesIn(read, "sum"), namesIn(read, "gauge"))),
+			...utcInteriorConditions($.Hour),
+			...workloadConditions(read, $, $.Resource),
+		])
+		.groupBy("keys", "bucket", "label", "metric")
+
+/**
+ * A read's points: `total` adds them up, `samples` counts them. A counter reads as `total`, a gauge or
+ * percentile as the mean `total / samples`. PostgreSQL's connections are added up over the
+ * instance's databases.
+ */
+const gcpTotals = (read: GcpRead) =>
+	fromUnion(
+		read.tier === "hourly"
+			? unionAll(rawTotals(read, "sum"), rawTotals(read, "gauge"), hourlyTotals(read))
+			: unionAll(rawTotals(read, "sum"), rawTotals(read, "gauge")),
+		"points",
+	)
+
+const TOTAL_SAMPLES = CH.rawExpr("sum(samples) + uniqIfMerge(databaseMinutes)", T.uint64)
+
+/**
  * Every curated metric of one service: one row per workload (`keys`, the values of the service's
  * `identity`), metric and `label` (the quantile, metric label value or direction, empty without
- * one). `total` sums the window's points and `samples`
- * counts them: a counter reads as `total`, a gauge or percentile as the mean `total / samples`.
- * PostgreSQL's connections are added up over the instance's databases.
+ * one), with the window's `total` and `samples` (`gcpTotals`).
  *
  * Connections with overlapping scopes store a series once each, which multiplies its counters.
  */
-export function gcpInfraMetricsSQL(service: GcpInfraServiceId) {
-	const { label, inWindow } = reading(service)
-	const point = ($: MetricsAccessor) => ({
-		keys: CH.arrayOf(
-			...Arr.map(GCP_INFRA_SOURCES[service].identity, ([, attribute]) =>
-				$.ResourceAttributes.get(attribute),
-			),
-		),
-		t: $.TimeUnix,
-		metric: $.MetricName,
-		label: label($),
-		database: $.Attributes.get(DATABASE),
-		value: $.Value,
+export function gcpInfraMetricsSQL(service: GcpInfraServiceId, tier: GcpMetricsTier) {
+	return gcpTotals({
+		source: service,
+		metrics: gcpInfraMetrics(service),
+		tier,
+		by: { keys: true, label: true },
 	})
-	return fromUnion(
-		unionAll(
-			from(Datasources.metricsSum)
-				.select(point)
-				.where(($) => inWindow($, true)),
-			from(Datasources.metricsGauge)
-				.select(point)
-				.where(($) => inWindow($, false)),
-		),
-		"points",
-	)
 		.select(($) => ({
 			keys: $.keys,
 			metric: $.metric,
 			label: $.label,
-			total: CH.sum($.value),
-			samples: samples($),
+			total: CH.sum($.total),
+			samples: TOTAL_SAMPLES,
 		}))
 		.groupBy("keys", "metric", "label")
 		.orderBy(["keys", "asc"], ["metric", "asc"], ["label", "asc"])
@@ -138,35 +213,26 @@ export function gcpInfraMetricsSQL(service: GcpInfraServiceId) {
  * The same metrics for one workload over time: one row per bucket, metric and `label`, read like
  * a row of `gcpInfraMetricsSQL`. `keys` are the workload's identity values, in the order of the
  * source's `identity`; a missing one matches the workloads that leave that attribute empty.
+ * `tier` is `gcpMetricsTierFor` the bucket.
  */
-export function gcpInfraTimeseriesSQL(source: GcpInfraSourceId, keys: ReadonlyArray<string>) {
-	const { label, inWindow } = reading(source)
-	const point = ($: MetricsAccessor) => ({
-		t: $.TimeUnix,
-		metric: $.MetricName,
-		label: label($),
-		database: $.Attributes.get(DATABASE),
-		value: $.Value,
+export function gcpInfraTimeseriesSQL(
+	source: GcpInfraSourceId,
+	keys: ReadonlyArray<string>,
+	tier: GcpMetricsTier,
+) {
+	return gcpTotals({
+		source,
+		metrics: gcpInfraMetrics(source),
+		tier,
+		by: { bucket: true, label: true },
+		workload: keys,
 	})
-	const ofWorkload = ($: MetricsAccessor, sums: boolean) =>
-		[...inWindow($, sums), ...workloadIs($, source, keys)] as const
-	return fromUnion(
-		unionAll(
-			from(Datasources.metricsSum)
-				.select(point)
-				.where(($) => ofWorkload($, true)),
-			from(Datasources.metricsGauge)
-				.select(point)
-				.where(($) => ofWorkload($, false)),
-		),
-		"points",
-	)
 		.select(($) => ({
-			bucket: CH.toStartOfInterval($.t, param.int("bucketSeconds")),
+			bucket: $.bucket,
 			metric: $.metric,
 			label: $.label,
-			total: CH.sum($.value),
-			samples: samples($),
+			total: CH.sum($.total),
+			samples: TOTAL_SAMPLES,
 		}))
 		.groupBy("bucket", "metric", "label")
 		.orderBy(["bucket", "asc"], ["metric", "asc"], ["label", "asc"])
@@ -189,41 +255,22 @@ export const GCP_INFRA_SPARKLINE_METRICS: GcpInfraSparklineMetrics = {
  * The sparkline metrics of every workload of one service over time: one row per workload
  * (`keys`, as in `gcpInfraMetricsSQL`), bucket and metric, every label value added up. A counter
  * reads as `total`, a gauge as the mean `total / samples`. A service without sparklines reads
- * nothing.
+ * nothing. `tier` is `gcpMetricsTierFor` the bucket.
  */
-export function gcpInfraSparklinesSQL(service: GcpInfraServiceId) {
+export function gcpInfraSparklinesSQL(service: GcpInfraServiceId, tier: GcpMetricsTier) {
 	const names = GCP_INFRA_SPARKLINE_METRICS[service] ?? []
-	const { inWindow } = reading(
-		service,
-		Arr.filter(gcpInfraMetrics(service), (metric) => names.includes(metric.name)),
-	)
-	const point = ($: MetricsAccessor) => ({
-		keys: CH.arrayOf(
-			...Arr.map(GCP_INFRA_SOURCES[service].identity, ([, attribute]) =>
-				$.ResourceAttributes.get(attribute),
-			),
-		),
-		t: $.TimeUnix,
-		metric: $.MetricName,
-		value: $.Value,
+	return gcpTotals({
+		source: service,
+		metrics: Arr.filter(gcpInfraMetrics(service), (metric) => names.includes(metric.name)),
+		tier,
+		by: { keys: true, bucket: true },
 	})
-	return fromUnion(
-		unionAll(
-			from(Datasources.metricsSum)
-				.select(point)
-				.where(($) => inWindow($, true)),
-			from(Datasources.metricsGauge)
-				.select(point)
-				.where(($) => inWindow($, false)),
-		),
-		"points",
-	)
 		.select(($) => ({
 			keys: $.keys,
-			bucket: CH.toStartOfInterval($.t, param.int("bucketSeconds")),
+			bucket: $.bucket,
 			metric: $.metric,
-			total: CH.sum($.value),
-			samples: CH.count(),
+			total: CH.sum($.total),
+			samples: TOTAL_SAMPLES,
 		}))
 		.groupBy("keys", "bucket", "metric")
 		.orderBy(["keys", "asc"], ["bucket", "asc"], ["metric", "asc"])
@@ -332,23 +379,50 @@ export function gcpCloudSqlTopQueriesSQL(keys: ReadonlyArray<string>) {
 		.format("JSON")
 }
 
+const CONNECTIONS = "gcp.cloud_sql.postgresql.connection.count"
+
+/** An instance's databases by raw points; on the hourly tier only the hours the rollup leaves out. */
+const rawDatabases = (keys: ReadonlyArray<string>, tier: GcpMetricsTier) =>
+	from(Datasources.metricsGauge)
+		.select(($) => ({ database: $.Attributes.get(GCP_DATABASE_ATTRIBUTE) }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.MetricName.eq(CONNECTIONS),
+			// Floored to the second, as in `rawTotals`.
+			CH.rawCond(`TimeUnix >= ${hourGrain.startDt}`),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			CH.whenTrue(tier === "hourly", () => edgeCondition("TimeUnix")),
+			...workloadIs($, "cloudSql", keys),
+			$.Attributes.get(GCP_DATABASE_ATTRIBUTE).neq(""),
+		])
+		.groupBy("database")
+
+const hourlyDatabases = (keys: ReadonlyArray<string>) =>
+	from(Datasources.gcpMetricsHourly)
+		.select(($) => ({ database: $.Attributes.get(GCP_DATABASE_ATTRIBUTE) }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.MetricType.eq("gauge"),
+			$.MetricName.eq(CONNECTIONS),
+			...utcInteriorConditions($.Hour),
+			$.ServiceName.eq(gcpInfraServiceName("cloudSql", keys)),
+			...Arr.map(identityOf($.Resource, "cloudSql"), (value, index) => value.eq(keys[index] ?? "")),
+			$.Attributes.get(GCP_DATABASE_ATTRIBUTE).neq(""),
+		])
+		.groupBy("database")
+
 /**
  * The databases of a Cloud SQL instance with connections in the window, from PostgreSQL's
  * connections per database. `keys` as in `gcpCloudSqlTopQueriesSQL`.
  */
-export function gcpCloudSqlDatabasesSQL(keys: ReadonlyArray<string>) {
-	return from(Datasources.metricsGauge)
-		.select(($) => ({ database: $.Attributes.get(DATABASE) }))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.MetricName.eq("gcp.cloud_sql.postgresql.connection.count"),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			...workloadIs($, "cloudSql", keys),
-			$.Attributes.get(DATABASE).neq(""),
-		])
+export const gcpCloudSqlDatabasesSQL = (keys: ReadonlyArray<string>) =>
+	fromUnion(unionAll(rawDatabases(keys, "hourly"), hourlyDatabases(keys)), "points")
+		.select(($) => ({ database: $.database }))
 		.groupBy("database")
 		.orderBy(["database", "asc"])
 		.limit(GCP_INFRA_ROW_LIMIT)
 		.format("JSON")
-}
+
+/** `gcpCloudSqlDatabasesSQL` from raw points, on a cluster without `gcp_metrics_hourly`. */
+export const gcpCloudSqlDatabasesRawSQL = (keys: ReadonlyArray<string>) =>
+	rawDatabases(keys, "raw").orderBy(["database", "asc"]).limit(GCP_INFRA_ROW_LIMIT).format("JSON")

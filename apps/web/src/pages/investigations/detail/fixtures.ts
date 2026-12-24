@@ -90,7 +90,7 @@ export const investigationFixtureData = (answers: InvestigationAnswers) =>
 				: Effect.succeed(
 						ChatMessage.SucceededLoadHistory({
 							generation,
-							history: { messages: answers.history, cursor: 0, running: false },
+							history: { messages: answers.history, cursor: 0, running: false, failure: null },
 						}),
 					),
 		),
@@ -151,6 +151,7 @@ export const seededInvestigationPage = (seed: InvestigationModel) =>
 							LoadChatHistory.make({
 								sessionId: seed.chat.sessionId,
 								generation: seed.chat.generation,
+								lastSeq: seed.chat.lastSeq,
 							}),
 							(message) => InvestigationMessage.GotChatMessage({ message }),
 						),

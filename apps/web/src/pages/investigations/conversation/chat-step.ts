@@ -1,7 +1,7 @@
 /** `chatUpdate`: one chat message folded into the chat's Model, as the Foldkit chat's update. */
 import { Command } from "effect/ui"
 import { type ChatEvent, endsChatStream } from "@maple/domain/chat-session"
-import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
 import { copiedTitle, copyFailedTitle } from "../../../kit/clipboard"
 import {
 	AbortChatTurn,
@@ -11,18 +11,70 @@ import {
 	LoadChatHistory,
 	PostChatMessage,
 } from "./chat-commands"
+import { TURN_FAILED_MESSAGE, TURN_IN_FLIGHT_MESSAGE } from "./chat-api"
 import { ChatMessage, type ChatModel, isLoading } from "./chat-model"
-import { type ChatStep, chatInitModel, followThread, stepChart, stepOf, toggle, without } from "./chat-update"
-import { applyChatEvent, finalizeStreamingText, taskOf } from "./fold"
+import {
+	type ChatStep,
+	type ChatToast,
+	chatInitModel,
+	followThread,
+	stepChart,
+	stepOf,
+	toggle,
+	without,
+} from "./chat-update"
+import { applyChatEvent, finalizeStreamingText, resumeStreamingText, taskOf } from "./fold"
 import { updateMinimap } from "./turn-minimap"
-import { TextPart } from "./ui-message"
+import { TextPart, type UIMessage } from "./ui-message"
 import type { ReadOnly } from "./chat-model"
 
 /** The chat on entry: its history is read first. */
 export const chatInit = (sessionId: string, readOnly: ReadOnly = null): ChatStep =>
 	stepOf(chatInitModel(sessionId, readOnly), {
-		commands: [LoadChatHistory.make({ sessionId, generation: 1 })],
+		commands: [LoadChatHistory.make({ sessionId, generation: 1, lastSeq: null })],
 	})
+
+/** Reads the saved thread again: it holds the reply this device missed, and says if one still runs. */
+const reload = (model: ChatModel, toast?: ChatToast): ChatStep => {
+	const generation = Num.increment(model.generation)
+	return stepOf(
+		{
+			...model,
+			stream: null,
+			status: "ready",
+			error: null,
+			historyReady: false,
+			historyError: null,
+			generation,
+		},
+		{
+			commands: [
+				LoadChatHistory.make({ sessionId: model.sessionId, generation, lastSeq: model.lastSeq }),
+			],
+			toast: toast ?? null,
+		},
+	)
+}
+
+/** The id a sent message's bubble has until the server names it. */
+const localIdOf = (generation: number): string => `local-${generation}`
+
+/** What a user message says; the send's text is one text part. */
+const textOf = (message: UIMessage): string =>
+	Arr.join(
+		Arr.filterMap(message.parts, (part) =>
+			part._tag === "text" ? Result.succeed(part.text) : Result.failVoid,
+		),
+		"",
+	)
+
+/** The send was refused for the reply to this very message: its answer was lost, not the message. */
+const wasDelivered = (failedSend: ChatModel["failedSend"], messages: ReadonlyArray<UIMessage>): boolean =>
+	failedSend?.error === TURN_IN_FLIGHT_MESSAGE &&
+	Option.exists(
+		Arr.findLast(messages, (entry) => entry.role === "user"),
+		(entry) => textOf(entry) === failedSend.message,
+	)
 
 /** The optimistic bubble, `submitted` and the POST; nothing while a turn runs. */
 const send = (model: ChatModel, text: string): ChatStep => {
@@ -30,7 +82,7 @@ const send = (model: ChatModel, text: string): ChatStep => {
 	if (trimmed === "" || !model.historyReady || isLoading(model) || model.readOnly !== null)
 		return stepOf(model)
 	const generation = Num.increment(model.generation)
-	const localId = `local-${generation}`
+	const localId = localIdOf(generation)
 	return stepOf(
 		{
 			...model,
@@ -54,14 +106,16 @@ const send = (model: ChatModel, text: string): ChatStep => {
 
 /** Folds one event; a top-level `turn-start`/`turn-end` moves the composer status. */
 const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel => {
-	if (event.seq <= model.lastSeq) return model
+	if (model.lastSeq !== null && event.seq <= model.lastSeq) return model
 	const next = { ...model, lastSeq: event.seq, messages: applyChatEvent(model.messages, event, nowMs) }
 	if (taskOf(event) !== undefined) return next
 	if (event.type === "turn-start") return { ...next, status: "streaming" }
 	if (event.type !== "turn-end" || !endsChatStream(event)) return next
+	// Also the text a reload reopened that this turn never wrote to.
+	const messages = Arr.map(next.messages, finalizeStreamingText)
 	return event.reason === "error"
-		? { ...next, status: "error", error: event.error ?? "The chat turn failed.", stream: null }
-		: { ...next, status: "ready", stream: null }
+		? { ...next, messages, status: "error", error: event.error ?? TURN_FAILED_MESSAGE, stream: null }
+		: { ...next, messages, status: "ready", stream: null }
 }
 
 const decide = (model: ChatModel, toolCallId: string, tool: string, decision: "approve" | "deny"): ChatStep =>
@@ -93,38 +147,40 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				historyReady: true,
 				historyError: null,
 				messages: history.messages,
+				lastSeq: history.cursor,
+				failedSend: wasDelivered(model.failedSend, history.messages) ? null : model.failedSend,
 			}
 			// A turn already running when this device connected: resume its tail.
 			return stepOf(
 				history.running
 					? {
 							...loaded,
+							messages: Arr.map(history.messages, (entry, index) =>
+								Num.increment(index) === history.messages.length
+									? resumeStreamingText(entry)
+									: entry,
+							),
 							status: "streaming",
 							stream: { generation, cursor: history.cursor },
-							lastSeq: history.cursor,
 						}
-					: loaded,
+					: history.failure === null
+						? loaded
+						: { ...loaded, status: "error", error: history.failure },
 			)
 		}
 		// Unknown, not empty: sends stay blocked until a retry reads it.
 		case "FailedLoadHistory":
 			return stepOf(
-				message.generation === model.generation ? { ...model, historyError: message.error } : model,
+				message.generation === model.generation
+					? {
+							...model,
+							messages: Arr.map(model.messages, finalizeStreamingText),
+							historyError: message.error,
+						}
+					: model,
 			)
 		case "ClickedRetryHistory":
-			return model.historyReady || model.historyError === null
-				? stepOf(model)
-				: stepOf(
-						{ ...model, historyError: null, generation: Num.increment(model.generation) },
-						{
-							commands: [
-								LoadChatHistory.make({
-									sessionId: model.sessionId,
-									generation: Num.increment(model.generation),
-								}),
-							],
-						},
-					)
+			return model.historyReady || model.historyError === null ? stepOf(model) : reload(model)
 		case "SubmittedComposer":
 		case "ClickedSuggestion":
 		case "ClickedRetrySend":
@@ -183,13 +239,17 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 		case "FailedPostMessage": {
 			if (!Arr.some(model.messages, (entry) => entry.id === message.localId)) return stepOf(model)
 			const isSuperseded = message.generation !== model.sendGeneration
-			return stepOf({
+			const refused: ChatModel = {
 				...model,
 				status: isSuperseded ? model.status : "ready",
 				messages: Arr.filter(model.messages, (entry) => entry.id !== message.localId),
 				// A stopped send must not offer a retry that the newer send would block.
 				failedSend: isSuperseded ? model.failedSend : { message: message.text, error: message.error },
-			})
+			}
+			// The reply in the way is someone else's, or one this device lost: show it.
+			return !isSuperseded && message.error === TURN_IN_FLIGHT_MESSAGE
+				? reload(refused)
+				: stepOf(refused)
 		}
 		case "ReceivedChatEvents":
 			return model.stream === null || model.stream.generation !== message.generation
@@ -199,10 +259,23 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 							foldEvent(acc, event, message.nowMs),
 						),
 					)
-		case "FailedChatStream":
-			return model.stream === null || model.stream.generation !== message.generation
-				? stepOf(model)
-				: stepOf({ ...model, status: "error", error: message.message, stream: null })
+		case "FailedChatStream": {
+			if (model.stream === null || model.stream.generation !== message.generation) return stepOf(model)
+			// The turn runs on without this device. A tail that brought nothing since the last reload
+			// waits for the reader instead of reloading again.
+			const isFirstLoss =
+				message.generation === model.sendGeneration || (model.lastSeq ?? 0) > model.stream.cursor
+			return isFirstLoss
+				? reload(model)
+				: stepOf({
+						...model,
+						messages: Arr.map(model.messages, finalizeStreamingText),
+						status: "ready",
+						stream: null,
+						historyReady: false,
+						historyError: message.message,
+					})
+		}
 		case "ToggledPanel":
 			return stepOf({ ...model, openPanels: toggle(model.openPanels, message.id) })
 		case "CompletedParseMarkdown":
@@ -253,26 +326,13 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 			if (decision === "deny") return stepOf(settleApproval(model, toolCallId, "denied"))
 			// The session starts the follow-up itself. Attach to the durable tail, including
 			// any verification events that arrived before the approval response.
-			if (tool === "investigate_probe") {
-				const generation = Num.increment(model.generation)
-				return stepOf(
-					{
-						...settleApproval(model, toolCallId, message.isError ? undefined : "applied"),
-						stream: null,
-						status: "ready",
-						error: null,
-						historyReady: false,
-						historyError: null,
-						generation,
-					},
-					{
-						commands: [LoadChatHistory.make({ sessionId: model.sessionId, generation })],
-						toast: message.isError
-							? { type: "error", title: message.content || "Couldn't start the probe" }
-							: { type: "success", title: "Probe approved. Checking for evidence." },
-					},
+			if (tool === "investigate_probe")
+				return reload(
+					settleApproval(model, toolCallId, message.isError ? undefined : "applied"),
+					message.isError
+						? { type: "error", title: message.content || "Couldn't start the probe" }
+						: { type: "success", title: "Probe approved. Checking for evidence." },
 				)
-			}
 			return message.isError
 				? stepOf(settleApproval(model, toolCallId), {
 						toast: { type: "error", title: message.content || `Couldn't apply ${tool}` },
@@ -281,16 +341,24 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 						toast: { type: "success", title: "Change applied" },
 					})
 		}
-		case "FailedDecideApproval":
-			return stepOf(settleApproval(model, message.toolCallId), {
-				toast: {
-					type: "error",
-					title:
-						message.decision === "deny"
-							? "Couldn't deny this change"
-							: `Couldn't apply ${message.tool}`,
-				},
-			})
+		case "FailedDecideApproval": {
+			const toast: ChatToast = {
+				type: "error",
+				title:
+					message.decision === "deny"
+						? "Couldn't deny this change"
+						: `Couldn't apply ${message.tool}`,
+				description: message.reason,
+			}
+			const settled = settleApproval(model, message.toolCallId)
+			// The saved thread has the decision this card is still asking for. While a send has no answer
+			// yet, a reload would drop its bubble or its reply: the next click reads it instead.
+			const isSending = Arr.some(
+				model.messages,
+				(entry) => entry.id === localIdOf(model.sendGeneration),
+			)
+			return message.isOutdated && !isSending ? reload(settled, toast) : stepOf(settled, { toast })
+		}
 	}
 }
 

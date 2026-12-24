@@ -240,6 +240,7 @@ export const TracesListMessage = UiSchema.TaggedEnum({
 	/** The trace index reads a day at most: the window becomes the last 24 hours. */
 	ClickedNarrowToDay: {},
 	CommittedSpanSearch: { text: Schema.String },
+	PastedTraceId: { traceId: Schema.String },
 	RemovedFilterChip: { id: Schema.String },
 	ClickedClearAllChips: {},
 	ClickedClearWhereClause: {},
@@ -722,6 +723,7 @@ const SpanSearchInput = (h: H, search: Search) =>
 		onEmit: (event) =>
 			SpanSearchBoxEvents.match(event, {
 				CommittedText: ({ text }) => TracesListMessage.CommittedSpanSearch({ text }),
+				PastedTraceId: ({ traceId }) => TracesListMessage.PastedTraceId({ traceId }),
 			}),
 	})
 
@@ -1387,6 +1389,13 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			const next = withSpanSearch($.props.search, text)
 			return next === $.props.search ? $.model : $.run(edited(next, true))
 		},
+		PastedTraceId: ($, { traceId }) =>
+			$.run(
+				Navigate.make({
+					url: traceHrefFrom($.props.search, traceId, undefined, undefined),
+					isReplace: false,
+				}),
+			),
 		RemovedFilterChip: ($, { id }) =>
 			$.run(
 				edited(

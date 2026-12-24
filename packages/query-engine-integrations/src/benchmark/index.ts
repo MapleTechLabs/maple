@@ -1122,12 +1122,14 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () => compileUnsafe(CH.gcpInfraPresenceSQL(), window),
 	},
-	...Arr.map(GCP_INFRA_SERVICE_IDS, (service): BuilderFixture => ({
-		module: "gcp-infra",
-		name: "gcpInfraMetricsSQL",
-		label: service,
-		compile: () => compileUnsafe(CH.gcpInfraMetricsSQL(service), window),
-	})),
+	...Arr.flatMap(GCP_INFRA_SERVICE_IDS, (service) =>
+		Arr.map(["hourly", "raw"] as const, (tier): BuilderFixture => ({
+			module: "gcp-infra",
+			name: "gcpInfraMetricsSQL",
+			label: `${service}-${tier}`,
+			compile: () => compileUnsafe(CH.gcpInfraMetricsSQL(service, tier), window),
+		})),
+	),
 	...Arr.map(GCP_INFRA_SOURCE_IDS, (source): BuilderFixture => ({
 		module: "gcp-infra",
 		name: "gcpInfraTimeseriesSQL",
@@ -1137,6 +1139,7 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 				CH.gcpInfraTimeseriesSQL(
 					source,
 					Arr.map(GCP_INFRA_SOURCES[source].identity, ([label]) => Str.toLowerCase(label)),
+					CH.gcpMetricsTierFor(bucketed.bucketSeconds),
 				),
 				bucketed,
 			),
@@ -1147,7 +1150,11 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 			module: "gcp-infra",
 			name: "gcpInfraSparklinesSQL",
 			label: service,
-			compile: () => compileUnsafe(CH.gcpInfraSparklinesSQL(service), bucketed),
+			compile: () =>
+				compileUnsafe(CH.gcpInfraSparklinesSQL(service, "hourly"), {
+					...bucketed,
+					bucketSeconds: 3600,
+				}),
 		}),
 	),
 	{
@@ -1157,6 +1164,16 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () =>
 			compileUnsafe(
 				CH.gcpCloudSqlTopQueriesSQL(["acme-prod:orders-db", "acme-prod", "us-central1"]),
+				window,
+			),
+	},
+	{
+		module: "gcp-infra",
+		name: "gcpCloudSqlDatabasesRawSQL",
+		label: "default",
+		compile: () =>
+			compileUnsafe(
+				CH.gcpCloudSqlDatabasesRawSQL(["acme-prod:orders-db", "acme-prod", "us-central1"]),
 				window,
 			),
 	},

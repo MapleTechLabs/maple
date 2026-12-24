@@ -108,6 +108,8 @@ it("combobox scene (chips)", async () => {
 				.toHaveAttribute("data-ending-style", "")
 				.resolve(HtmlCommand.WaitForAnimations, { found: true })
 			expect(s.query(listbox)).toBeUndefined()
+			// With no list open the key is the dialog's around it.
+			s.keydown(input("Services"), "Escape").expectDefaultPrevented(false).expectIgnored()
 		}),
 	)
 })

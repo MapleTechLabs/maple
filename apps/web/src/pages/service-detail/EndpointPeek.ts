@@ -47,6 +47,7 @@ import {
 	isServerError,
 	knownStatusMix,
 	latencyHistogram,
+	leadingCodes,
 	reasonPhrase,
 	type WindowMs,
 } from "./derive-api"
@@ -275,7 +276,7 @@ const statusCard = (h: H, inputs: PeekInputs, spanName: string) => {
 	if (AsyncData.isIdle(inputs.statusRows) || AsyncData.isLoading(inputs.statusRows))
 		return Card(h, "Status codes", null, [Skeleton(h, { className: "h-12 w-full" })])
 	const rows = knownStatusRows(inputs)
-	const codes = endpointStatusCodes(rows, spanName)
+	const codes = leadingCodes(endpointStatusCodes(rows, spanName), (code) => code.name)
 	const errorType = Arr.sort(
 		Arr.filter(
 			rows,
@@ -290,7 +291,7 @@ const statusCard = (h: H, inputs: PeekInputs, spanName: string) => {
 						"No status codes recorded in this window",
 					),
 				]
-			: Arr.map(codes.slice(0, 4), (code) => {
+			: Arr.map(codes, (code) => {
 					const tone = Str.startsWith("2")(code.name)
 						? { text: TONE_TEXT.info, bar: TONE_FILL.ok }
 						: isServerError(code.name)

@@ -36,7 +36,7 @@ import { SEMCONV_MCP_URL } from "./view-data"
 // `/mcp-servers`' body (Effect UI), ported from the Foldkit `page/mcp/view-list` (now deleted): every service that answers MCP requests, one row each.
 
 export type ListBodyOptions<M> = Readonly<{
-	onOpenServer: (service: string) => M
+	serverHref: (service: string) => string
 	onInstrument: M
 	nowMs: number
 	timeZone: string
@@ -45,7 +45,7 @@ export type ListBodyOptions<M> = Readonly<{
 
 const ServerRow = <M>(h: Html.H<M>, row: McpServerItem, maxRate: number, options: ListBodyOptions<M>) => {
 	const rate = errorRate(row)
-	return ToolTableRow(h, { onClick: options.onOpenServer(row.service) }).children(
+	return ToolTableRow(h, { href: options.serverHref(row.service) }).children(
 		ServiceLabel(h, {
 			serviceName: row.service,
 			size: "xs",

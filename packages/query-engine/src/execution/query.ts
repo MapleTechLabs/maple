@@ -31,6 +31,7 @@ const CAPABILITY_AWARE_PIPES: ReadonlySet<string> = new Set([
 	"list_logs",
 	"list_log_pattern_samples",
 	"logs_count",
+	"logs_facets",
 	"list_traces",
 	"traces_facets",
 	"custom_traces_timeseries",

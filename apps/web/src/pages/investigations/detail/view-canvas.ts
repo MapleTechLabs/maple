@@ -380,6 +380,8 @@ const actionNode = <M>(
 										className: "shrink-0",
 									})
 										.attr(NODE_LINK_ATTRIBUTE, "")
+										// Enter follows the link; the card's own Enter opens the action.
+										.on("keydown", () => undefined)
 										.children(data.target.label, " →"),
 								],
 						h.span

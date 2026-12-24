@@ -9,6 +9,7 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
 import { Pressable } from "@maple/views/kit/Pressable"
+import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Swatch } from "@maple/views/kit/Swatch"
 import { TextLink } from "@maple/views/kit/TextLink"
@@ -94,9 +95,8 @@ export type ServerBodyOptions<M> = Readonly<{
 	percentileToggle: View.Content<M>
 	clientIdentity: McpClientIdentity
 	clientToggle: View.Content<M>
-	onOpenTool: (tool: string) => M
+	toolHref: (tool: string) => string
 	onSelectClient: (client: string) => M
-	onOpenTraces: (href: string) => M
 	tracesHref: (target?: Omit<McpTracesTarget, "service" | "search">) => string
 	nowMs: number
 }>
@@ -305,7 +305,7 @@ const ToolRow = <M>(
 	options: ServerBodyOptions<M>,
 ) => {
 	const rate = errorRate(row)
-	return ToolTableRow(h, { onClick: options.onOpenTool(row.tool) }).children(
+	return ToolTableRow(h, { href: options.toolHref(row.tool) }).children(
 		HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0 min-w-32" }).children(
 			Swatch(h, { ariaHidden: true, color: toolColor(index) }),
 			Typography(h, {
@@ -446,7 +446,7 @@ const ErrorsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: Server
 							tool: group.tool,
 							errorType: group.errorType,
 						})
-						return ToolTableRow(h, { onClick: options.onOpenTraces(href) }).children(
+						return ToolTableRow(h, { href }).children(
 							HStack(h, {
 								gap: "2",
 								align: "center",
@@ -673,14 +673,15 @@ const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number, options
 				? { errorTypes: row.errorTypes }
 				: { failingOnly: true },
 	)
-	return Pressable(h, {
+	return SelectableRow(h, {
+		href,
+		isSelected: false,
 		className: cn(
 			"flex w-full items-center gap-3 text-left hover:bg-surface-sunken/60 active:bg-surface-sunken/60",
 			stripClass("insetRow"),
 		),
 	})
 		.attr("title", `View ${row.label} traces`)
-		.on("click", options.onOpenTraces(href))
 		.children(
 			content,
 			HStack(h, {
@@ -692,12 +693,13 @@ const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number, options
 }
 
 const MethodRow = <M>(h: Html.H<M>, row: McpMethodRow, options: ServerBodyOptions<M>) =>
-	Pressable(h, {
+	SelectableRow(h, {
+		href: options.tracesHref({ method: row.method }),
+		isSelected: false,
 		className:
 			"flex h-9 w-full items-center gap-3 border-b border-border-subtle text-left last:border-0 hover:bg-surface-sunken/60 active:bg-surface-sunken/60",
 	})
 		.attr("title", `View ${row.method} traces`)
-		.on("click", options.onOpenTraces(options.tracesHref({ method: row.method })))
 		.children(
 			h.span.class("w-0 min-w-0 flex-1 truncate font-mono text-xs").children(row.method),
 			NumberCell(h, formatNumber(row.calls), "w-16 text-foreground"),

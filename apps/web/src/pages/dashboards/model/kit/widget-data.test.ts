@@ -1,6 +1,6 @@
 import { WarehouseQueryError, WarehouseUnreachableError } from "@maple/web-data/warehouse/effect-utils"
 import { describe, expect, test } from "vitest"
-import { isTransientWidgetError, planWidget, toReadyData } from "./widget-data"
+import { isTransientWidgetError, planWidget, readWindowOf, toReadyData } from "./widget-data"
 
 const operation = "widget"
 
@@ -11,6 +11,20 @@ describe("which widget fetch failures are retried", () => {
 		)
 		expect(isTransientWidgetError(new WarehouseQueryError({ operation, message: "502" }))).toBe(true)
 	})
+})
+
+test("a link out of a tile keeps the window of the rows shown while another one loads", () => {
+	const request = (startTime: string, endTime: string) => ({
+		key: startTime,
+		shape: "list",
+		endpoint: "list",
+		params: { startTime, endTime },
+	})
+	const shown = request("2026-07-14 00:00:00", "2026-07-15 00:00:00")
+	const gate = { _tag: "Request" as const, request: request("2026-07-15 00:00:00", "2026-07-16 00:00:00") }
+	expect(readWindowOf(gate, shown)).toEqual(shown.params)
+	expect(readWindowOf(gate, null)).toEqual(gate.request.params)
+	expect(readWindowOf(null, shown)).toBeUndefined()
 })
 
 describe("dashboard query planning", () => {

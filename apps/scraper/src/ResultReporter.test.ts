@@ -6,7 +6,7 @@ import { ScrapeTargetId } from "@maple/primitives"
 
 import { ApiClient, ApiRequestError } from "./ApiClient"
 
-import { REPORT_INTERVAL, ResultReporter } from "./ResultReporter"
+import { REPORT_BATCH_SIZE, REPORT_INTERVAL, ResultReporter } from "./ResultReporter"
 import { endedSpansNamed, makeCapturingTracer } from "./testing/capturing-tracer"
 
 const targetId = Schema.decodeSync(ScrapeTargetId)("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
@@ -83,6 +83,37 @@ describe("ResultReporter", () => {
 				yield* Fiber.interrupt(fiber)
 				const flushes = endedSpansNamed(tracer.ended, "ResultReporter.shutdown_flush")
 				assert.isTrue(flushes.length > 0 && Exit.isFailure(Arr.getUnsafe(flushes, 0).exit))
+			}).pipe(Effect.provide(Layer.merge(reporterLayer(harness), tracer.layer)))
+		}),
+	)
+
+	it.effect("delivers the batches behind one the API refuses during the shutdown flush", () =>
+		Effect.gen(function* () {
+			const harness = makeHarness()
+			const tracer = makeCapturingTracer()
+			let calls = 0
+			// The first POST hangs; the shutdown flush sends that batch again, and the API refuses it.
+			harness.reportImpl = () => {
+				calls += 1
+				if (calls === 1) return Effect.never
+				return calls === 2
+					? Effect.fail(new ApiRequestError({ message: "bad request", status: 400 }))
+					: Effect.void
+			}
+			yield* Effect.gen(function* () {
+				const reporter = yield* ResultReporter
+				const last = report(REPORT_BATCH_SIZE)
+				yield* Effect.forEach(Arr.makeBy(REPORT_BATCH_SIZE, report), reporter.record, {
+					discard: true,
+				})
+				yield* reporter.record(last)
+				const fiber = yield* Effect.forkChild(reporter.run)
+				yield* TestClock.adjust(Duration.millis(0))
+
+				yield* Fiber.interrupt(fiber)
+				assert.deepStrictEqual(harness.delivered, [[last]])
+				const flush = Arr.getUnsafe(endedSpansNamed(tracer.ended, "ResultReporter.shutdown_flush"), 0)
+				assert.isTrue(Exit.isFailure(flush.exit))
 			}).pipe(Effect.provide(Layer.merge(reporterLayer(harness), tracer.layer)))
 		}),
 	)

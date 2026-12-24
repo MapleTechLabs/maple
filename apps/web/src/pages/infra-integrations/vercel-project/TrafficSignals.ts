@@ -38,6 +38,7 @@ import {
 import { AppRoute, hrefOf } from "../../../route"
 import type { VercelBreakdownBy } from "../../../route/search"
 import { CorrelationStrips, type StripSeries } from "../../../kit/CorrelationStrips"
+import { withClause } from "../../traces/list-edits"
 import { DIMENSIONS } from "./dimensions"
 
 type H<M> = Html.H<M>
@@ -221,11 +222,14 @@ export const RegressionCallout = <M>(h: H<M>, regression: DeployRegression, proj
 					variant: "outline",
 					href: hrefOf(
 						AppRoute.Traces({
-							search: {
-								startTime: formatWarehouseDateTime(deployedAt(deployment)),
-								endTime: formatWarehouseDateTime(regression.endsAtMs),
-								whereClause: vercelProjectTracesWhere(projectId),
-							},
+							search: withClause(
+								{
+									startTime: formatWarehouseDateTime(deployedAt(deployment)),
+									endTime: formatWarehouseDateTime(regression.endsAtMs),
+									rootOnly: false,
+								},
+								vercelProjectTracesWhere(projectId),
+							),
 						}),
 					),
 				},

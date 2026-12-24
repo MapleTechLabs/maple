@@ -735,12 +735,27 @@ const gcpInfraPresence = defineQuery({
 		CH.compile(Integrations.gcpInfraPresenceSQL(), windowParams(payload, orgId)),
 })
 
+const gcpBucketedParams = (payload: GcpInfraTimeseriesRequest | GcpInfraSparklinesRequest, orgId: OrgId) => ({
+	...windowParams(payload, orgId),
+	// The poller stores one point per minute.
+	bucketSeconds: Num.ReducerMax.combine(60, payload.bucketSeconds),
+})
+
 const gcpInfraMetrics = defineQuery({
 	id: "gcpInfraMetrics",
 	profile: "aggregation",
 	cache: 15,
 	compile: (payload: GcpInfraMetricsRequest, orgId: OrgId) =>
-		CH.compile(Integrations.gcpInfraMetricsSQL(payload.service), windowParams(payload, orgId)),
+		CH.compile(Integrations.gcpInfraMetricsSQL(payload.service, "hourly"), windowParams(payload, orgId)),
+})
+
+/** `gcpInfraMetrics` on a cluster without `gcp_metrics_hourly` (migration 0090), as the `Raw` definitions below. */
+const gcpInfraMetricsRaw = defineQuery({
+	id: "gcpInfraMetricsRaw",
+	profile: "aggregation",
+	cache: 15,
+	compile: (payload: GcpInfraMetricsRequest, orgId: OrgId) =>
+		CH.compile(Integrations.gcpInfraMetricsSQL(payload.service, "raw"), windowParams(payload, orgId)),
 })
 
 const gcpInfraTimeseries = defineQuery({
@@ -748,13 +763,25 @@ const gcpInfraTimeseries = defineQuery({
 	profile: "aggregation",
 	cache: 15,
 	compile: (payload: GcpInfraTimeseriesRequest, orgId: OrgId) =>
-		CH.compile(Integrations.gcpInfraTimeseriesSQL(payload.source, payload.keys), {
-			orgId,
-			startTime: payload.startTime,
-			endTime: payload.endTime,
-			// The poller stores one point per minute.
-			bucketSeconds: Num.ReducerMax.combine(60, payload.bucketSeconds),
-		}),
+		CH.compile(
+			Integrations.gcpInfraTimeseriesSQL(
+				payload.source,
+				payload.keys,
+				Integrations.gcpMetricsTierFor(payload.bucketSeconds),
+			),
+			gcpBucketedParams(payload, orgId),
+		),
+})
+
+const gcpInfraTimeseriesRaw = defineQuery({
+	id: "gcpInfraTimeseriesRaw",
+	profile: "aggregation",
+	cache: 15,
+	compile: (payload: GcpInfraTimeseriesRequest, orgId: OrgId) =>
+		CH.compile(
+			Integrations.gcpInfraTimeseriesSQL(payload.source, payload.keys, "raw"),
+			gcpBucketedParams(payload, orgId),
+		),
 })
 
 const gcpInfraSparklines = defineQuery({
@@ -762,13 +789,24 @@ const gcpInfraSparklines = defineQuery({
 	profile: "aggregation",
 	cache: 15,
 	compile: (payload: GcpInfraSparklinesRequest, orgId: OrgId) =>
-		CH.compile(Integrations.gcpInfraSparklinesSQL(payload.service), {
-			orgId,
-			startTime: payload.startTime,
-			endTime: payload.endTime,
-			// The poller stores one point per minute.
-			bucketSeconds: Num.ReducerMax.combine(60, payload.bucketSeconds),
-		}),
+		CH.compile(
+			Integrations.gcpInfraSparklinesSQL(
+				payload.service,
+				Integrations.gcpMetricsTierFor(payload.bucketSeconds),
+			),
+			gcpBucketedParams(payload, orgId),
+		),
+})
+
+const gcpInfraSparklinesRaw = defineQuery({
+	id: "gcpInfraSparklinesRaw",
+	profile: "aggregation",
+	cache: 15,
+	compile: (payload: GcpInfraSparklinesRequest, orgId: OrgId) =>
+		CH.compile(
+			Integrations.gcpInfraSparklinesSQL(payload.service, "raw"),
+			gcpBucketedParams(payload, orgId),
+		),
 })
 
 const gcpCloudSqlTopQueries = defineQuery({
@@ -785,6 +823,14 @@ const gcpCloudSqlDatabases = defineQuery({
 	cache: 15,
 	compile: (payload: GcpCloudSqlInstanceRequest, orgId: OrgId) =>
 		CH.compile(Integrations.gcpCloudSqlDatabasesSQL(payload.keys), windowParams(payload, orgId)),
+})
+
+const gcpCloudSqlDatabasesRaw = defineQuery({
+	id: "gcpCloudSqlDatabasesRaw",
+	profile: "list",
+	cache: 15,
+	compile: (payload: GcpCloudSqlInstanceRequest, orgId: OrgId) =>
+		CH.compile(Integrations.gcpCloudSqlDatabasesRawSQL(payload.keys), windowParams(payload, orgId)),
 })
 
 const gcpCloudSqlStatementSpans = defineQuery({
@@ -1404,10 +1450,14 @@ export const Queries = {
 	awsInfraTimeseries,
 	gcpInfraPresence,
 	gcpInfraMetrics,
+	gcpInfraMetricsRaw,
 	gcpInfraTimeseries,
+	gcpInfraTimeseriesRaw,
 	gcpInfraSparklines,
+	gcpInfraSparklinesRaw,
 	gcpCloudSqlTopQueries,
 	gcpCloudSqlDatabases,
+	gcpCloudSqlDatabasesRaw,
 	gcpCloudSqlStatementSpans,
 
 	cloudflareInfraZoneDetailStatus,

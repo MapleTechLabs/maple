@@ -301,6 +301,10 @@ export type EnvironmentSource = "column" | "attribute"
 export const traceEnvironmentSource = (capabilities: WarehouseCapabilities): EnvironmentSource =>
 	hasColumn(capabilities.columns, Datasources.traces._name, "DeploymentEnv") ? "column" : "attribute"
 
+/** As `traceEnvironmentSource`, for `logs` and migration 0089. */
+export const logEnvironmentSource = (capabilities: WarehouseCapabilities): EnvironmentSource =>
+	hasColumn(capabilities.columns, Datasources.logs._name, "DeploymentEnv") ? "column" : "attribute"
+
 export type AttributeIndexMode = "none" | "bloom" | "text"
 export type LogBodySearchMode = "scan" | "tokenbf" | "text"
 

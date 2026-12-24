@@ -1,8 +1,11 @@
 import { Component } from "effect/ui"
-import { Story } from "effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import type { McpServersSearch } from "../../route/search"
+import { MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
+import { MountSparkline } from "@maple/views/kit/charts/Sparkline"
 import { Navigate } from "../../app-requests"
 import { MCP_NOW, MCP_WINDOW, OVERVIEW } from "./fixture-data"
 import { mcpFixtureContext } from "./fixtures"
@@ -42,20 +45,40 @@ const debounced = (s: Steps, version: number) =>
 	s.resolve(DebounceMcpServerSearch, McpServerMessage.CompletedSearchDebounce({ version }))
 
 describe("the server page keeps its filters in the URL", () => {
-	it("opens pre-filtered traces when clicking an error or method row", () =>
+	it("links each tool to its page and each method to its traces, in the page's window", () =>
 		expect(
 			story(
 				Effect.gen(function* () {
-					const s = yield* serverPage({ timePreset: "24h" })
-					s.send(
-						McpServerMessage.ClickedOpenTraces({
-							href: "/traces?services=maple-ai&rootOnly=false&timePreset=24h",
+					const s = yield* HtmlScene.make(McpServerPageNoDeps, {
+						service: "maple-ai",
+						search: { timePreset: "1w", q: "trace" },
+						...mcpFixtureContext("org_story"),
+					})
+					s.loaded("window", { window: MCP_WINDOW, nowMs: MCP_NOW })
+					// One tool and no failure series: one sparkline and one chart to mount.
+					s.loaded("overview", {
+						...OVERVIEW,
+						tools: Arr.take(OVERVIEW.tools, 1),
+						errorSeries: [],
+					})
+					s.loaded("chartRuntime", {})
+					s.loaded("themeColors", {})
+					s.expect(
+						Locator.attr("href", "/mcp-servers/maple-ai/tools/run_sql?timePreset=1w"),
+					).toExist()
+					s.expect(Locator.attr("title", "View tools/list traces")).toHaveAttribute(
+						"href",
+						"/traces?services=%5B%22maple-ai%22%5D&rootOnly=false&attributeFilters=%5B%7B%22key%22%3A%22mcp.method.name%22%2C%22value%22%3A%22tools%2Flist%22%7D%5D&timePreset=1w",
+					)
+					s.expectMount(
+						MountChart({
+							chartId: "mcp-server-calls",
+							ariaLabel: "Tool calls",
+							renderer: "canvas",
+							reportPlot: false,
 						}),
-					)
-					assert.strictEqual(
-						navigated(s),
-						"/traces?services=maple-ai&rootOnly=false&timePreset=24h",
-					)
+					).expectMount(MirrorTooltipBody())
+					s.expectMount(MountSparkline())
 				}),
 			),
 		).resolves.toBeUndefined())

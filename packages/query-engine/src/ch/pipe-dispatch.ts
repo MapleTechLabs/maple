@@ -46,6 +46,7 @@ import { formatWarehouseDateTime, parseUtc, parseWarehouseDateTime } from "../da
 import { exactDateTime64 } from "./tables"
 import {
 	attributeIndexMode,
+	logEnvironmentSource,
 	traceEnvironmentSource,
 	traceReadModes,
 	baselineWarehouseCapabilities,
@@ -404,6 +405,7 @@ export function compilePipeQuery(
 			const resourceAttributeFilters = yield* attributeFilterArrayParam("resource_attribute_filters")
 			return {
 				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+				environmentSource: logEnvironmentSource(capabilities),
 				bodySearchMode: logBodySearchMode(capabilities),
 				serviceName: str("service"),
 				severity: str("severity"),
@@ -691,6 +693,7 @@ export function compilePipeQuery(
 					eraseType(
 						compileUnion(
 							logsFacetsQuery({
+								environmentSource: logEnvironmentSource(capabilities),
 								serviceName: str("service"),
 								severity: str("severity"),
 								environments: strList("deployment_env"),

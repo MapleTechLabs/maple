@@ -4,12 +4,13 @@ import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { GCP_INFRA_SERVICE_IDS, gcpInfraMetrics } from "@maple/domain/gcp-infra"
 import {
-	gcpCloudSqlDatabasesSQL,
+	gcpCloudSqlDatabasesRawSQL,
 	gcpCloudSqlTopQueriesSQL,
 	gcpInfraMetricsSQL,
 	gcpInfraPresenceSQL,
 	gcpInfraSparklinesSQL,
 	gcpInfraTimeseriesSQL,
+	gcpMetricsTierFor,
 } from "./gcp-infra"
 
 const params = {
@@ -21,7 +22,7 @@ const params = {
 it("gcpInfraMetricsSQL", () => {
 	{
 		// reads counters and gauges of one service in one grouped query
-		const { sql, tenantScope } = compileUnsafe(gcpInfraMetricsSQL("cloudRun"), params)
+		const { sql, tenantScope } = compileUnsafe(gcpInfraMetricsSQL("cloudRun", "raw"), params)
 		expect.soft(tenantScope).toBe("single-tenant")
 		expect
 			.soft(sql)
@@ -33,7 +34,7 @@ it("gcpInfraMetricsSQL", () => {
 			.soft(sql)
 			.toContain("'gcp.cloud_run.request.duration', 'gcp.cloud_run.container.instance.count'")
 		expect
-			.soft(Arr.fromIterable(Str.matchAll(/TimeUnix >= '2026-07-02 00:00:00.000'/g)(sql)))
+			.soft(Arr.fromIterable(Str.matchAll(/TimeUnix >= toDateTime\('2026-07-02 00:00:00'\)/g)(sql)))
 			.toHaveLength(2)
 		expect
 			.soft(Arr.fromIterable(Str.matchAll(/TimeUnix <= '2026-07-03 00:00:00.000'/g)(sql)))
@@ -53,7 +54,10 @@ it("gcpInfraMetricsSQL", () => {
 	}
 	{
 		// escapes single quotes in orgId
-		const { sql } = compileUnsafe(gcpInfraMetricsSQL("gke"), { ...params, orgId: OrgId.make("org'evil") })
+		const { sql } = compileUnsafe(gcpInfraMetricsSQL("gke", "raw"), {
+			...params,
+			orgId: OrgId.make("org'evil"),
+		})
 		expect.soft(sql).toContain("OrgId = 'org\\'evil'")
 		expect.soft(sql).not.toContain("OrgId = 'org'evil'")
 	}
@@ -65,7 +69,7 @@ describe("gcpInfraTimeseriesSQL", () => {
 	it("buckets one workload's counters and gauges, bounded by its identity and escapes single quotes in a key", () => {
 		{
 			const { sql, tenantScope } = compileUnsafe(
-				gcpInfraTimeseriesSQL("cloudRun", ["api", "acme-prod", "europe-west1"]),
+				gcpInfraTimeseriesSQL("cloudRun", ["api", "acme-prod", "europe-west1"], "raw"),
 				bucketed,
 			)
 			expect.soft(tenantScope).toBe("single-tenant")
@@ -82,19 +86,21 @@ describe("gcpInfraTimeseriesSQL", () => {
 					"metrics_sum.MetricName IN ('gcp.cloud_run.requests', 'gcp.cloud_run.container.billable_time')",
 				)
 			expect
-				.soft(Arr.fromIterable(Str.matchAll(/TimeUnix >= '2026-07-02 00:00:00.000'/g)(sql)))
+				.soft(Arr.fromIterable(Str.matchAll(/TimeUnix >= toDateTime\('2026-07-02 00:00:00'\)/g)(sql)))
 				.toHaveLength(2)
 			expect
 				.soft(Arr.fromIterable(Str.matchAll(/TimeUnix <= '2026-07-03 00:00:00.000'/g)(sql)))
 				.toHaveLength(2)
-			expect.soft(sql).toContain("toStartOfInterval(points.t, INTERVAL 300 SECOND) AS bucket")
+			expect
+				.soft(sql)
+				.toContain("toStartOfInterval(metrics_sum.TimeUnix, INTERVAL 300 SECOND) AS bucket")
 			expect.soft(sql).toContain("GROUP BY bucket, metric, label")
 			expect.soft(sql).toContain("LIMIT 10000")
 		}
 
 		{
 			const { sql } = compileUnsafe(
-				gcpInfraTimeseriesSQL("pubsub", ["orders' OR 1", "acme-prod"]),
+				gcpInfraTimeseriesSQL("pubsub", ["orders' OR 1", "acme-prod"], "raw"),
 				bucketed,
 			)
 			expect.soft(sql).toContain("= 'orders\\' OR 1'")
@@ -107,7 +113,7 @@ describe("gcpInfraSparklinesSQL", () => {
 	const bucketed = { ...params, bucketSeconds: 3600 }
 
 	it("buckets the volume of every workload of a service, every label value added up", () => {
-		const { sql, tenantScope } = compileUnsafe(gcpInfraSparklinesSQL("cloudRun"), bucketed)
+		const { sql, tenantScope } = compileUnsafe(gcpInfraSparklinesSQL("cloudRun", "raw"), bucketed)
 		expect(tenantScope).toBe("single-tenant")
 		expect(sql).toContain("metrics_sum.OrgId = 'org_1'")
 		expect(sql).toContain("metrics_sum.MetricName IN ('gcp.cloud_run.requests')")
@@ -118,11 +124,21 @@ describe("gcpInfraSparklinesSQL", () => {
 		expect(sql).toContain(
 			"[metrics_sum.ResourceAttributes['service.name'], metrics_sum.ResourceAttributes['cloud.account.id'], metrics_sum.ResourceAttributes['cloud.region']] AS keys",
 		)
-		expect(sql).toContain("toStartOfInterval(points.t, INTERVAL 3600 SECOND) AS bucket")
+		expect(sql).toContain("toStartOfInterval(metrics_sum.TimeUnix, INTERVAL 3600 SECOND) AS bucket")
 		expect(sql).toContain("GROUP BY keys, bucket, metric")
-		expect(sql).not.toContain("label")
+		expect(sql).toContain("'' AS label")
 		expect(sql).toContain("LIMIT 10000")
 	})
+})
+
+it("reads the hourly rollup only for whole-hour buckets", () => {
+	expect.soft(gcpMetricsTierFor(3600)).toBe("hourly")
+	expect.soft(gcpMetricsTierFor(25_200)).toBe("hourly")
+	expect.soft(gcpMetricsTierFor(300)).toBe("raw")
+	expect.soft(gcpMetricsTierFor(6300)).toBe("raw")
+	const { sql } = compileUnsafe(gcpInfraMetricsSQL("gke", "hourly"), params)
+	expect.soft(sql).toContain("FROM gcp_metrics_hourly")
+	expect.soft(sql).toContain("gcp_metrics_hourly.OrgId = 'org_1'")
 })
 
 describe("gcpInfraPresenceSQL", () => {
@@ -176,7 +192,7 @@ it("gcpCloudSqlTopQueriesSQL", () => {
 
 describe("gcpCloudSqlDatabasesSQL", () => {
 	it("lists the databases of one instance's PostgreSQL connections", () => {
-		const { sql, tenantScope } = compileUnsafe(gcpCloudSqlDatabasesSQL(INSTANCE), params)
+		const { sql, tenantScope } = compileUnsafe(gcpCloudSqlDatabasesRawSQL(INSTANCE), params)
 		expect(tenantScope).toBe("single-tenant")
 		expect(sql).toContain("metrics_gauge.OrgId = 'org_1'")
 		expect(sql).toContain("metrics_gauge.MetricName = 'gcp.cloud_sql.postgresql.connection.count'")

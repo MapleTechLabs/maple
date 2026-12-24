@@ -15531,7 +15531,7 @@
   ],
   "tags": [
     {
-      "description": "Programmatic credentials for the Maple API. Create scoped keys, list and retrieve them, roll their secrets, and revoke them. Creating, rolling, and revoking keys is admin-only; a key's `secret` is returned only when it is created or rolled.",
+      "description": "Programmatic credentials for the Maple API. Create scoped keys, list and retrieve them, roll their secrets, and revoke them. Creating, rolling, and revoking keys needs an org admin, except that engineers can manage the restricted keys they create, and members can create MCP keys and revoke their own MCP and device keys; a key's `secret` is returned only when it is created or rolled.",
       "name": "API Keys"
     },
     {

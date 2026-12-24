@@ -5,7 +5,7 @@ import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state"
-import { checklistStateOf, initSetup, type SetupData } from "./Setup"
+import { checklistStateOf, exploreHref, initSetup, type SetupData } from "./Setup"
 
 const MOUNTED = { ...initSetup("quick-start"), state: DEFAULT_QUICK_START_STATE }
 const data = (patch: Partial<SetupData>): SetupData => ({
@@ -44,4 +44,8 @@ describe("checklistStateOf", () => {
 		expect(checklistStateOf(MOUNTED, data({ ...guess, services: found() }))).toBe("Waiting")
 		expect(checklistStateOf(MOUNTED, data({ ...guess, services: failed }))).toBe("Hidden")
 	})
+})
+
+it("explores every span of the first service, which may never start a trace", () => {
+	expect(exploreHref(data({ services: found("checkout-api") }))).toContain("rootOnly=false")
 })
