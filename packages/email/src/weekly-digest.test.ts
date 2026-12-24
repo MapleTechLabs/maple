@@ -15,3 +15,10 @@ it("a service link carries its environment as the list the service page reads", 
 	expect(environments).toContain('["production"]')
 	expect(environments).not.toContain("production")
 })
+
+it("a service link opens the week the email covers", () => {
+	const [link] = serviceLinks(renderWeeklyDigest(multiEnvDigestProps))
+	expect(link?.searchParams.get("startTime")).toBe(multiEnvDigestProps.window.startTime)
+	expect(link?.searchParams.get("endTime")).toBe(multiEnvDigestProps.window.endTime)
+	expect(link?.searchParams.has("timePreset")).toBe(false)
+})

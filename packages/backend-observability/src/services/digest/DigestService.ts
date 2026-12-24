@@ -824,6 +824,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					start: formatDate(currentStartMs),
 					end: formatDate(Num.subtract(todayStartMs, DAY_MS)),
 				},
+				window: { startTime: currentStart, endTime: currentEnd },
 				scope,
 				summary: {
 					requests: {
