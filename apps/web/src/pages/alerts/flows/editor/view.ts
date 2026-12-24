@@ -297,7 +297,7 @@ const DeleteDialog = (h: H, model: FlowEditorModel) =>
 		onClose: Msg.RequestedCloseDeleteDialog(),
 		title: `Delete ${model.saved?.name ?? "this flow"}?`,
 		description:
-			"Its runs stop, and a rule no other flow reads opens its own incidents again. An incident this flow opened stays open until someone resolves it.",
+			"Its runs stop, and a rule no other flow reads opens its own incidents again. An incident those runs still have open is resolved, and so is its status page incident.",
 		children:
 			model.deleteFailure === null
 				? undefined
