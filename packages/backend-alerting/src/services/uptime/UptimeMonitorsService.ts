@@ -428,6 +428,13 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 							// concurrent secret rotations or origin changes are never clobbered, and a
 							// concurrent delete either finished first or waits for this one.
 							yield* lockOrgMonitors(db, orgId)
+							// A ping takes no org lock, so hold its row too, or a reset below erases it.
+							yield* db.run(
+								PG.from(UptimeMonitorStates)
+									.select("monitorId")
+									.where(($) => [$.orgId.eq(orgId), $.monitorId.eq(monitorId)])
+									.forUpdate(),
+							)
 							const lockedRows = yield* db.run(
 								selectMonitors()
 									.where(($) => [$.orgId.eq(orgId), $.id.eq(monitorId)])
