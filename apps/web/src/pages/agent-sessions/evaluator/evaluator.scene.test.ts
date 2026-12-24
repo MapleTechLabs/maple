@@ -23,11 +23,12 @@ const footer = (scoreCount: number) =>
 					...FAITHFULNESS_DETAIL,
 					summary: { ...summary, scoreCount: scoreCount === 0 ? scores.length : scoreCount },
 				})
-				const text = Locator.text(
-					`${scores.length} of 2.2K, the newest failing and the newest others`,
-				)
+				const text = Locator.text("the newest failing and the newest others")
 				if (scoreCount === 0) s.expect(text).toBeAbsent()
-				else s.expect(text).toExist()
+				else
+					s.expect(
+						Locator.text(`${scores.length} of 2.2K, the newest failing and the newest others`),
+					).toExist()
 			}),
 		),
 	)
