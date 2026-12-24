@@ -18,12 +18,15 @@ const SKIPPED_TAGS = new Set([
 	"SELECT",
 	"OPTION",
 ])
+/** What people mean to click; the event itself lands on the icon or label inside. */
+const CONTROLS =
+	"a,button,input,select,textarea,label,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],[role=checkbox],[role=radio],[role=switch]"
 
 /**
  * Capture clicks and input events as session events. Listens in the capture
  * phase so it sees interactions even when the host app calls
  * `stopPropagation()`. Input *values* are never recorded; only the target
- * element. Click target text is omitted when `maskAllText` is set, and when the
+ * element. A click inside a control names the control. Click target text is omitted when `maskAllText` is set, and when the
  * target sits inside a blocked (`.rr-block` / `data-rr-block`) or masked
  * (`.rr-mask`) subtree; blocked descendants of the target are skipped.
  */
@@ -31,10 +34,15 @@ export function installInteractionCapture(emit: Emit, maskAllText: boolean): () 
 	const onClick = (event: Event): void => {
 		const target = event.target
 		if (!(target instanceof Element)) return
+		const control = target.closest(CONTROLS) ?? target
 		safeEmit(emit, {
 			type: "click",
-			targetSelector: selectorOf(target),
-			targetText: maskAllText || isBlocked(target) || isMasked(target) ? undefined : textOf(target),
+			targetSelector: selectorOf(control),
+			// An icon has no text of its own, so its control's label stands in.
+			targetText:
+				maskAllText || isBlocked(target) || isMasked(target)
+					? undefined
+					: (textOf(target) ?? textOf(control)),
 		})
 	}
 

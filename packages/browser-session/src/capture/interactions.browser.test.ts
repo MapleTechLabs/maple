@@ -14,19 +14,42 @@ afterEach(() => {
 	host = undefined
 })
 
-/** Click the first element matching `selector` inside `html` and return the captured text. */
-function clickText(html: string, selector: string, maskAllText = false): string | undefined {
+/** Click the first element matching `selector` inside `html` and return the captured event. */
+function click(html: string, selector: string, maskAllText = false): SessionEvent | undefined {
 	const events: SessionEvent[] = []
 	stop = installInteractionCapture((ev) => events.push(ev), maskAllText)
 	host = document.createElement("div")
 	host.innerHTML = html
 	document.body.appendChild(host)
 	const target = host.querySelector(selector)
-	if (!(target instanceof HTMLElement)) throw new Error(`no ${selector} in fixture`)
-	target.click()
+	if (target === null) throw new Error(`no ${selector} in fixture`)
+	target.dispatchEvent(new MouseEvent("click", { bubbles: true }))
 	expect(events).toHaveLength(1)
-	return events[0]?.targetText
+	return events[0]
 }
+
+const clickText = (html: string, selector: string, maskAllText = false): string | undefined =>
+	click(html, selector, maskAllText)?.targetText
+
+describe("click target", () => {
+	it.each([
+		["a label inside a button", `<button id="save"><span class="flex-1">Save</span></button>`, "span"],
+		["an icon inside a button", `<button id="save"><svg><path /></svg>Save</button>`, "path"],
+		["a cell of a role=button", `<div id="save" role="button"><i>Save</i></div>`, "i"],
+	])("names the control for a click on %s", (_, html, selector) => {
+		const event = click(html, selector)
+		expect(event?.targetSelector).toMatch(/^(button|div)#save$/)
+		expect(event?.targetText).toBe("Save")
+	})
+
+	it("keeps the element itself outside a control", () => {
+		expect(click(`<p class="note">Hello</p>`, "p")?.targetSelector).toBe("p.note")
+	})
+
+	it("reads no control text for a click on a masked label", () => {
+		expect(clickText(`<button>Pay <b class="rr-mask">${SECRET}</b></button>`, "b")).toBeUndefined()
+	})
+})
 
 describe("click target text", () => {
 	it.each([
