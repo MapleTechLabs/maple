@@ -181,6 +181,7 @@ describe("PlanetScale card grants", () => {
 					const s = yield* given({ ...LIVE, grants: MEMBER })
 					s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", "true")
 					s.expect(toggle("Events")).toHaveAttribute("aria-disabled", "true")
+					s.expect(button("Edit data")).toBeDisabled()
 					const t = yield* story({ ...LIVE, grants: MEMBER })
 					t.send(Msg.ClickedEditData())
 					t.send(Msg.SubmittedOrganization())
