@@ -1,4 +1,4 @@
-import { fail, g, generated, knownBug, test } from "@maple/oracle/simulation"
+import { fail, g, generated, test } from "@maple/oracle/simulation"
 import * as Oracle from "@maple/oracle/simulation"
 import { Array as Arr, Effect, Exit, Fiber, Number as Num, Option, Scope, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
@@ -129,11 +129,9 @@ export default test({
 		const { healthy, hung, gaveUp, closed, missing, repeated, outOfOrder } = reply as Reply
 		if (repeated > 0) fail(`${id}.repeated`, `${repeated} events were posted twice`)
 		if (outOfOrder) fail(`${id}.order`, "events were posted out of order")
-		// The POST has no deadline, so a gateway that never answers holds the flush permit, and close with it.
-		if (!closed && hung) knownBug(`${id}.close-stuck`)
-		if (!closed) fail(`${id}.close-stuck-healthy`, "closing the scope never ended")
-		// A flush takes the buffer before it posts, so cancelling the flush drops what it took, unwarned.
-		if (healthy && missing > 0 && gaveUp) knownBug(`${id}.lost-by-cancelled-flush`)
+		if (!closed) fail(`${id}.close-stuck`, `closing never ended, hung gateway: ${hung}`)
+		if (healthy && missing > 0 && gaveUp)
+			fail(`${id}.lost-by-cancelled-flush`, `${missing} events lost by a flush the app gave up on`)
 		if (healthy && missing > 0) fail(`${id}.lost`, `${missing} events never posted`)
 	},
 })

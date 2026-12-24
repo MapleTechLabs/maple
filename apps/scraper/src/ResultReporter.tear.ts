@@ -1,4 +1,4 @@
-import { fail, g, generated, knownBug, test } from "@maple/oracle/simulation"
+import { fail, g, generated, test } from "@maple/oracle/simulation"
 import * as Oracle from "@maple/oracle/simulation"
 import { Array as Arr, Effect, Fiber, Logger, Metric, Number as Num } from "effect"
 import { ApiRequestError } from "./ApiClient"
@@ -140,9 +140,8 @@ export default test({
 		const { missing, refusedAtStop, outOfOrder, sentTwiceBeforeStop } = reply as Reply
 		if (outOfOrder) fail(`${id}.order`, "results reached the API out of order")
 		if (sentTwiceBeforeStop) fail(`${id}.repeated`, "the API took a result twice while running")
-		// One refused batch ends the shutdown flush, so healthy results queued behind it are dropped.
-		if (missing.length > 0 && refusedAtStop) knownBug(`${id}.lost-behind-refusal`)
-		// An interrupt between taking a batch and guarding its delivery drops that batch, unlogged.
-		if (missing.length > 0) knownBug(`${id}.lost-in-handoff`)
+		if (missing.length > 0 && refusedAtStop)
+			fail(`${id}.lost-behind-refusal`, "a refused batch took healthy results with it")
+		if (missing.length > 0) fail(`${id}.lost`, `${missing.length} results never reached the API`)
 	},
 })

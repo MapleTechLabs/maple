@@ -1,4 +1,4 @@
-import { fail, g, generated, knownBug, test } from "@maple/oracle/simulation"
+import { fail, g, generated, test } from "@maple/oracle/simulation"
 import type { MapleDb } from "@maple/db/client"
 import * as Oracle from "@maple/oracle/simulation"
 import { Array as Arr, Effect, Fiber, Number as Num, Option } from "effect"
@@ -152,7 +152,6 @@ export default test({
 		if (closed !== opened) fail(`${id}.leaked-pool`, `${opened} opened, ${closed} closed`)
 		if (stuck > 0) fail(`${id}.stuck`, `${stuck} calls never settled`)
 		if (lateRan > 0) fail(`${id}.late-call`, "a call made after close ran")
-		// `run` leaves the gate before it starts the statement, so a close can end the pool in between.
-		if (startedAfterClose > 0) knownBug(`${id}.closed-pool`)
+		if (startedAfterClose > 0) fail(`${id}.closed-pool`, "a statement started on a closed pool")
 	},
 })

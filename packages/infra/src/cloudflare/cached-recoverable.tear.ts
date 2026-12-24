@@ -1,4 +1,4 @@
-import { fail, knownBug, test } from "@maple/oracle/simulation"
+import { fail, test } from "@maple/oracle/simulation"
 import * as Oracle from "@maple/oracle/simulation"
 import { Array as Arr, Effect, Fiber, Number as Num, Option } from "effect"
 import { cachedRecoverable } from "./cached-recoverable"
@@ -107,18 +107,14 @@ export default test({
 	},
 	reply(_w, sent, reply) {
 		const { survivors, later } = reply as { survivors: ReadonlyArray<Outcome>; later: Outcome }
-		const { buildFails, cancelled } = sent.action.Burst
+		const { buildFails } = sent.action.Burst
 		for (const outcome of survivors) {
-			// The first caller runs the build. Cancelled between publishing it and guarding it, it never
-			// settles, and every later request of the isolate waits on it.
-			if (outcome === "stuck" && cancelled !== null) knownBug(`${id}.survivor-stuck`)
-			// Cancelled while it builds, its interrupt becomes every waiter's result.
-			if (outcome === "interrupted" && cancelled !== null) knownBug(`${id}.survivor-interrupted`)
-			if (outcome === "stuck" || outcome === "interrupted")
-				fail(`${id}.${outcome}`, "nobody was cancelled")
+			// The first caller runs the build, and may be cancelled before or while it does.
+			if (outcome === "stuck") fail(`${id}.survivor-stuck`, "a request nobody cancelled never ends")
+			if (outcome === "interrupted")
+				fail(`${id}.survivor-interrupted`, "a request nobody cancelled was interrupted")
 			if (outcome === "failed" && !buildFails) fail(`${id}.survivor-failed`, "no build failed")
 		}
-		if (later === "stuck" && cancelled !== null) knownBug(`${id}.survivor-stuck`)
 		if (later !== "built") fail(`${id}.later-request`, `a request after the burst was ${later}`)
 	},
 })
