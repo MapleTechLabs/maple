@@ -66,8 +66,8 @@ export const services = Command.make("services", {
 			const shown = matching.slice(0, a.limit)
 			// With a filter on, an empty list says nothing about the other services.
 			const filters = [
-				...(Option.isSome(a.service) ? ["--service"] : []),
-				...(Option.isSome(a.environment) ? ["--env"] : []),
+				...(Option.isSome(a.service) ? [`--service ${a.service.value}`] : []),
+				...(Option.isSome(a.environment) ? [`--env ${a.environment.value}`] : []),
 			]
 			yield* printResult(shown, {
 				...servicesView(
