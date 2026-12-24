@@ -41,7 +41,7 @@ CONNECTION
   --password   Default: env MAPLE_CH_PASSWORD
   --database   Default: env MAPLE_CH_DATABASE or "default"
 
-EXAMPLES
+EXAMPLES (from the root of the Maple repository)
   bun packages/clickhouse-cli/src/cli.ts apply --url=https://my.ch:8443 --user=maple --password=$PASS
   bun packages/clickhouse-cli/src/cli.ts status
   bun packages/clickhouse-cli/src/cli.ts dry-run | less

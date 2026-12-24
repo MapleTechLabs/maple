@@ -78,7 +78,7 @@ Set `MAPLE_API_KEY` to a Maple API key (create one in the Maple dashboard, or wi
 - **Uptime monitors** need `uptime_monitors:write`.
 - **Status pages** need `status_pages:write`.
 - **Ingest keys** need `ingest_keys:read` **and** an engineer's or admin's key.
-- **API keys** need `api_keys:write` **and** an org admin's key. An engineer's key can create restricted keys, and roll or revoke the ones they created.
+- **API keys** need `api_keys:write` **and** an org admin's key. An engineer's key can create restricted keys, and roll or revoke the ones they created. A key can't roll one that has more access or a later expiry than its own.
 
 `MAPLE_API_URL` overrides the API base URL (defaults to `https://api.maple.dev`).
 `Maple.providers()` reads those variables and uses the runtime's global `fetch`.
