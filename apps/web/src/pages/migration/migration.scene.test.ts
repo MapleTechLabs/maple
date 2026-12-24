@@ -734,6 +734,12 @@ it("names the days Maple had already, and does not count days before they are co
 				s.expect(Locator.text("Still to import")).toExist()
 				s.expect(Locator.text("Not compared yet")).toExist()
 				s.expect(Locator.text("The days are compared once all of them are imported")).toExist()
+				// One that failed is not on its way.
+				s.loaded("days", [
+					{ ...day, imported_records: 0, cut_records: 0, error: "Line 3 is no JSON" },
+				])
+				s.expect(Locator.text("The days are compared once all of them are imported")).toBeAbsent()
+				s.expect(Locator.text("0 of 1 day matches")).toExist()
 				// Half of the day was never sent.
 				s.loaded("days", [
 					{

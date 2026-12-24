@@ -121,6 +121,9 @@ const combinesRows = (transform: ReturnType<typeof dataSourceTransform>): boolea
 const COMBINED_ROWS =
 	"Maple can't compare a widget that works its numbers out from several rows. Look at both"
 
+const shownRows = (rows: number, transform: ReturnType<typeof dataSourceTransform>): number =>
+	transform?.limit !== undefined && transform.limit > 0 ? Num.min(rows, transform.limit) : rows
+
 /** Aggregations that add up over a period. The average of anything else is what it was like. */
 const ADDS_UP: ReadonlySet<string> = new Set(["count", "sum", "increase"])
 
@@ -150,9 +153,7 @@ export const valueOfQueries = (
 		if (shown.length > 1) {
 			return { failed: "Maple can't count the rows of several queries in one table. Look at both" }
 		}
-		const rows = first.stats.rowCount
-		const { limit = 0 } = transform ?? {}
-		return { value: limit > 0 ? Num.min(rows, limit) : rows, note: "Rows", isRowCount: true }
+		return { value: shownRows(first.stats.rowCount, transform), note: "Rows", isRowCount: true }
 	}
 	const lines = Num.sumAll(Arr.map(shown, (query) => query.stats.seriesCount))
 	if (lines > 1) return { value: lines, note: "Lines", isRowCount: true }
@@ -220,7 +221,7 @@ export const valueOfRows = (
 	)
 	return numbers.length === 1 && widget.visualization !== "table"
 		? { value: Number(numbers[0]), unit }
-		: { value: data.rowCount, note: "Rows", isRowCount: true }
+		: { value: shownRows(data.rowCount, transform), note: "Rows", isRowCount: true }
 }
 
 const outcomeOfWidget = (widget: DashboardWidget, inspection: InspectionOutcome): Outcome => {
