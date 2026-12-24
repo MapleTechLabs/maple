@@ -18,7 +18,6 @@ const organization: ClerkOrganization = {
 		dataSources: false,
 		deployments: false,
 		llmEvals: false,
-		reviewBugHunt: false,
 		securityAudit: false,
 		alertFlows: false,
 		securityPosture: false,
