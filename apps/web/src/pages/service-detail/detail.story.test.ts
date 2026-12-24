@@ -298,6 +298,21 @@ describe("service detail Overview", () => {
 			}),
 		)
 
+		// the issue list stops at five, so a full one can only say how many there are at least
+		await ok(
+			Effect.gen(function* () {
+				const withIssues = (count: number) => ({
+					...OVERVIEW_ANSWERED,
+					issues: Arr.makeBy(count, (i) => ({ ...ISSUE_NEW, id: `iss_${i}` })),
+					deploys: deploys([deploy("v2.0.0", 60, 0.05), deploy("v1.9.0", 300)]),
+				})
+				const partial = Locator.text("At least 5 open issues first seen since.", { exact: false })
+				const exact = Locator.text("before it. 4 open issues first seen since.", { exact: false })
+				;(yield* drawn({}, withIssues(5))).expect(partial).toExist()
+				;(yield* drawn({}, withIssues(4))).expect(exact).toExist()
+			}),
+		)
+
 		// a fresh deploy too quiet to compare says so, not "no change"
 		await ok(
 			Effect.gen(function* () {

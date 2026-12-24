@@ -21,6 +21,7 @@ import { ServiceDetailMessage as Message } from "./messages"
 
 import { verdictFigure } from "./Verdict"
 import { Number as Num, Array as Arr } from "effect"
+import { SERVICE_OPEN_ISSUES_LIMIT } from "../../data/error-issues"
 import type { Html } from "effect/ui/html"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
@@ -115,13 +116,16 @@ const headline = (deploy: DeployCheck): string => {
 }
 
 /** A deploy flagged before its window is up names the minutes it was judged on, not the full window. */
-const detail = (deploy: DeployCheck, newIssues: number): string => {
+const detail = (deploy: DeployCheck, newIssues: number, isPartial: boolean): string => {
 	const window = `${deploy.windowMinutes} minutes`
 	const judged =
 		deploy.minutes < deploy.windowMinutes
 			? countLabel(Num.ReducerMax.combine(1, deploy.minutes), "minute")
 			: window
-	const issues = newIssues === 0 ? "" : ` ${countLabel(newIssues, "open issue")} first seen since.`
+	const issues =
+		newIssues === 0
+			? ""
+			: ` ${isPartial ? "At least " : ""}${countLabel(newIssues, "open issue")} first seen since.`
 	const figure = verdictFigure(deploy)
 	return figure === undefined
 		? isComparable(deploy)
@@ -145,7 +149,10 @@ export const deployCallout = (h: H, model: Detail, deploys: ReadonlyArray<Deploy
 	return Alert(h, { variant: ALERT_VARIANT[deploy.verdict], role: "status" }).children(
 		Icon(h, deploy.verdict === "verifying" ? "ClockIcon" : "CircleWarningIcon"),
 		AlertTitle(h).children(headline(deploy)),
-		AlertDescription(h).children(deployName(h, model, deploy), h.div(detail(deploy, newIssues))),
+		AlertDescription(h).children(
+			deployName(h, model, deploy),
+			h.div(detail(deploy, newIssues, issues.length >= SERVICE_OPEN_ISSUES_LIMIT)),
+		),
 		AlertAction(h).children(
 			Button(h, { variant: "outline", size: "sm" }, ["What changed", Icon(h, "ArrowRightIcon")]).on(
 				"click",
