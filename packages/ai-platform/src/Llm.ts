@@ -63,6 +63,19 @@ export const DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1214:nitro
 export const DEFAULT_REVIEW_MODEL = "deepseek/deepseek-v4.1-flash-1214:nitro"
 
 /**
+ * Default model for the bug hunt a review starts with, in both regions. On Validation Bench
+ * (2026-12-24, the same 20 pull requests) it found 74 labelled bugs for $0.19 a review, where Claude
+ * Sonnet 5.6 at low effort found 44 for $0.36.
+ */
+export const DEFAULT_REVIEW_HUNT_MODEL = "openai/gpt-6.2-sol"
+
+/**
+ * Default review model after a hunt, in both regions: it checks what was hunted and does the rest of
+ * the review, a small part of the work, for about two cents.
+ */
+export const DEFAULT_HUNTED_REVIEW_MODEL = "anthropic/claude-haiku-5.5"
+
+/**
  * Default decision model: Cloudflare's Clef, on Workers AI.
  *
  * A decision model answers a bounded question — pick one of these labels, rate this, how likely is
@@ -198,6 +211,8 @@ export const llmSettingsConfig = Config.all({
 	MAPLE_TRIAGE_MODEL_WORKERS_AI: optionalTrimmed("MAPLE_TRIAGE_MODEL_WORKERS_AI"),
 	/** OpenRouter model id for pull request reviews and replies, overriding {@link DEFAULT_REVIEW_MODEL}. */
 	MAPLE_REVIEW_MODEL_OPENROUTER: optionalTrimmed("MAPLE_REVIEW_MODEL_OPENROUTER"),
+	/** OpenRouter model id for the bug hunt a review starts with, overriding {@link DEFAULT_REVIEW_HUNT_MODEL}. */
+	MAPLE_REVIEW_HUNT_MODEL_OPENROUTER: optionalTrimmed("MAPLE_REVIEW_HUNT_MODEL_OPENROUTER"),
 	/** Comma-separated OpenRouter provider slugs every call tries first, e.g. `morph` for a BYOK key. */
 	MAPLE_OPENROUTER_PROVIDER_ORDER: optionalTrimmed("MAPLE_OPENROUTER_PROVIDER_ORDER"),
 	/** OpenRouter model for security-audit discovery (reconnaissance, hunters, critics). */
@@ -255,6 +270,8 @@ const MODEL_LIMITS: Record<string, { readonly context: number; readonly output: 
 	"openai/gpt-6.1-sol": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_050_000, max_completion_tokens 128_000.
 	"openai/gpt-6.3-astra": { context: 1_000_000, output: 128_000 },
+	// OpenRouter's US catalogue: context_length 1_050_000, max_completion_tokens 128_000.
+	"openai/gpt-6.2-sol": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
 	"anthropic/claude-sonnet-5.6": { context: 950_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
@@ -712,13 +729,19 @@ export const resolveReviewModel = (
 	tags?: LlmCallTags,
 	chosen: Option.Option<PrReviewModel> = Option.none(),
 	reasoning = false,
+	/** A bug hunt comes first, so the default is {@link DEFAULT_HUNTED_REVIEW_MODEL}. */
+	hunted = false,
 ): ResolvedModel => {
 	if (resolveLlmProvider(settings) === "workers-ai") return resolveTriageModel(settings, tags, true)
 	const name = Option.getOrElse(
 		servedReviewModel(settings, chosen),
 		() =>
 			readString(settings, "MAPLE_REVIEW_MODEL_OPENROUTER") ??
-			(openRouterRegion(settings) === "eu" ? EU_DEFAULT_REVIEW_MODEL : DEFAULT_REVIEW_MODEL),
+			(hunted
+				? DEFAULT_HUNTED_REVIEW_MODEL
+				: openRouterRegion(settings) === "eu"
+					? EU_DEFAULT_REVIEW_MODEL
+					: DEFAULT_REVIEW_MODEL),
 	)
 	return openRouterModel(name, tags, {
 		...(reasoning ? { effort: reviewReasoningEffort(name), attemptCap: REVIEW_ATTEMPT_CAP } : undefined),
@@ -728,6 +751,30 @@ export const resolveReviewModel = (
 		fallback: servedReviewFallback(settings, name),
 	})
 }
+
+/**
+ * The model a review's bug hunt runs on; none on Workers AI, whose models it was not tried on. At
+ * medium effort: low found a third fewer bugs on Validation Bench.
+ */
+export const resolveReviewHuntModel = (
+	settings: LlmSettings,
+	tags?: LlmCallTags,
+): Option.Option<ResolvedModel> =>
+	resolveLlmProvider(settings) === "workers-ai"
+		? Option.none()
+		: Option.some(
+				openRouterModel(
+					readString(settings, "MAPLE_REVIEW_HUNT_MODEL_OPENROUTER") ?? DEFAULT_REVIEW_HUNT_MODEL,
+					tags,
+					{
+						effort: "medium",
+						attemptCap: REVIEW_ATTEMPT_CAP,
+						unattended: true,
+						providerOrder: openRouterProviderOrder(settings),
+						content: genAiContentOf(settings, tags),
+					},
+				),
+			)
 
 /**
  * The model a plan cancellation's second read runs on: the review model. One structured answer over

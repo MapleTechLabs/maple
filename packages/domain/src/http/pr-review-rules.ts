@@ -283,6 +283,13 @@ const trimmed = (value: string | null | undefined): string | undefined =>
 	value == null ? undefined : Str.trim(value)
 const trimmedPath = (value: string | null | undefined): string | undefined =>
 	value == null ? undefined : Str.replace(/^\/+/, "")(Str.trim(value))
+/**
+ * A one-word answer without the quotes or emphasis a model wrapped it in: Claude Haiku sends
+ * `"covered"`, quotes included. Nothing else is forgiven: auto-approval reads the verdict, and
+ * `clean?` is not `clean`.
+ */
+const wordOf = (value: string | null | undefined): string | undefined =>
+	value == null ? undefined : Str.toLowerCase(Str.replace(/^[\s"'`*]+|[\s"'`*]+$/g, "")(value))
 const clip = (value: string, max = MAX_TEXT) => (value.length > max ? `${Str.slice(0, max)(value)}…` : value)
 
 /** A bullet list as trimmed, non-empty lines; a leading `-` or `*` the model added is dropped. */
@@ -332,8 +339,10 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 	// An id the audit does not have would be posted onto the pull request as if it did.
 	const rawCheckId = raw.checkId == null ? undefined : Str.toUpperCase(Str.trim(raw.checkId))
 	const checkId = rawCheckId !== undefined && AUDIT_CHECK_ID.test(rawCheckId) ? rawCheckId : undefined
-	const category = isCategory(raw.category)
-		? raw.category
+	const rawCategory = wordOf(raw.category)
+	const severity = wordOf(raw.severity)
+	const category = isCategory(rawCategory)
+		? rawCategory
 		: checkId === undefined
 			? "correctness"
 			: Str.startsWith("PII-")(checkId)
@@ -364,7 +373,7 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 			onNone: () => undefined,
 			onSome: (keptCheckId) => ({ checkId: keptCheckId }),
 		}),
-		severity: isSeverity(raw.severity) ? raw.severity : "warn",
+		severity: isSeverity(severity) ? severity : "warn",
 		title: clip(trimmed(raw.title) || "Review finding", 200),
 		body: clip(trimmed(raw.body) || ""),
 		...(suggestion ? { suggestion: clip(suggestion) } : undefined),
@@ -485,7 +494,8 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 	// A retained warn or critical finding is an issue whatever the model called the verdict; the
 	// check run's conclusion and its inline comments must never disagree. The reverse holds too.
 	const hasIssues = Arr.some(findings, (finding) => finding.severity !== "info")
-	const submittedVerdict = isVerdict(submission.verdict) ? submission.verdict : undefined
+	const rawVerdict = wordOf(submission.verdict)
+	const submittedVerdict = isVerdict(rawVerdict) ? rawVerdict : undefined
 	const verdict: PrReviewVerdict = hasIssues
 		? "issues"
 		: submittedVerdict === undefined || submittedVerdict === "issues"
@@ -497,9 +507,8 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 		bulletsOf(submission.beforeMerge, MAX_BEFORE_MERGE),
 		(title) => new PrReviewMergeStep({ kind: "manual", title, source: "reviewer" }),
 	)
-	const tests =
-		typeof submission.tests === "string" ? Str.toLowerCase(Str.trim(submission.tests)) : undefined
-	const risk = typeof submission.risk === "string" ? Str.toLowerCase(Str.trim(submission.risk)) : undefined
+	const tests = wordOf(submission.tests)
+	const risk = wordOf(submission.risk)
 	const rawConfidence = toNumber(submission.confidence)
 	const confidence = Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(rawConfidence), (rawConfidence) =>

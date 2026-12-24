@@ -43,7 +43,7 @@ const CHILD_ANSWER =
 const attempt = (store: { current: Option.Option<ReviewCheckpoint> }) =>
 	checkpointedReviewState({
 		kickoff: "Review pull request #7.",
-		model: "review-model",
+		model: () => "review-model",
 		prior: store.current,
 		save: (checkpoint) => {
 			store.current = decodeReviewCheckpoint(encodeReviewCheckpoint(checkpoint))
@@ -58,6 +58,8 @@ describe("checkpointedReviewState", () => {
 		first.coverage.observe("pr_file_diff", diffs("src/a.ts"))
 		assert.strictEqual(first.ledger.record(finding(1, "Empty list")), "recorded")
 		first.childFindings.observe(CHILD_ANSWER)
+		first.childFindings.addHunted([finding(20, "Refuted by the check"), finding(30, "Held")])
+		first.childFindings.settleHunted([finding(30, "Held")])
 
 		const second = attempt(store)
 		assert.deepEqual(
@@ -67,6 +69,10 @@ describe("checkpointedReviewState", () => {
 		assert.deepEqual(
 			Arr.map(second.childFindings.all(), (child) => child.title),
 			["Off by one"],
+		)
+		assert.deepEqual(
+			Arr.map(second.childFindings.hunted(), (hunted) => hunted.title),
+			["Held"],
 		)
 		// The new attempt has not seen a diff yet, so it still owes every file.
 		second.coverage.observe("pr_changed_files", listing)
