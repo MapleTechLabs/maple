@@ -164,7 +164,11 @@ const resolveOnce = (env: Record<string, unknown>, config: Config): Resolved => 
 
 export const make = (config: Config = {}): Telemetry => {
 	// The option only: `env` arrives with the first flush, after the first spans have started.
-	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleCloudflareSDK]" })
+	const reportDrop = makeDropReporter({
+		onDrop: config.onDrop,
+		logPrefix: "[MapleCloudflareSDK]",
+		hasFixedQueue: true,
+	})
 	const spans: SpanBuffer = makeSpanBuffer({
 		...config,
 		onFull: reportDrop("traces", "queue_full"),
