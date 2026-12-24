@@ -77,19 +77,21 @@ export const dependenciesUpdate: Impl["update"] = {
 		const { repositories } = viewStateOf($.model, $.props, $.queries)
 		// Only queued scans can run out: one still being requested has not started its two minutes.
 		const lapsed = Arr.difference($.model.pendingScans, pendingScans)
-		const expired = Arr.filter(repositories, ({ id }) =>
-			Arr.some(lapsed, (scan) => scan.repositoryId === id),
-		)
 		return $.evolve({ pendingScans }).run(
 			...(pendingScans.length === 0 ? [] : [PollDependencyRepositories.make({})]),
 			// A repository GitHub hides, or an empty one, ends its scan with nothing to show.
-			...Arr.map(expired, ({ fullName }) =>
-				toast(
+			...Arr.map(lapsed, ({ repositoryId }) => {
+				// The list can be unreadable when the time runs out: the scan is still late.
+				const name = Option.match(
+					Arr.findFirst(repositories, ({ id }) => id === repositoryId),
+					{ onNone: () => "The repository", onSome: ({ fullName }) => fullName },
+				)
+				return toast(
 					"error",
 					"No scan result yet",
-					`${fullName} may still be queued. If nothing shows up, check that Maple can read it on GitHub.`,
-				),
-			),
+					`${name} may still be queued. If nothing shows up, check that Maple can read it on GitHub.`,
+				)
+			}),
 		)
 	},
 	// A finished scan changes the findings, so they are read again.

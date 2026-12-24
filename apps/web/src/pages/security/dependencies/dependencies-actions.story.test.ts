@@ -3,7 +3,7 @@
 import { DependencyScanPersistenceError } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
-import { Locator } from "effect/ui/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
@@ -25,7 +25,19 @@ import {
 	ScanRepository,
 } from "../../../queries/security-dependencies"
 import { DependenciesMessage as Msg } from "./messages"
-import { argsOf, button, navigated, NOW, expectRun, expectScene, story, text } from "./story-helpers"
+import { seededDependenciesPage } from "./fixtures"
+import {
+	argsOf,
+	button,
+	ENGINEER,
+	expectRun,
+	expectScene,
+	navigated,
+	NOW,
+	props,
+	story,
+	text,
+} from "./story-helpers"
 
 const matrix = HtmlLocator.role("table", { name: "Vulnerable packages by repository" })
 const large = largeOrgOf(NOW, 300)
@@ -180,6 +192,33 @@ describe("security dependencies: Scan now", () => {
 				s.resolve(ShowToast, Component.noop)
 				expect(s.model.pendingScans).toEqual([])
 				expect(s.pending).toEqual([])
+			}),
+		))
+
+	it("a scan that runs out while the repositories cannot be read still says no result came", () =>
+		expectRun(
+			Effect.gen(function* () {
+				const s = yield* Story.make(
+					seededDependenciesPage({
+						pendingScans: [
+							{ repositoryId: PAYMENTS_ID, requestedAtMs: NOW, previousScanId: null },
+						],
+					}),
+					props(),
+				)
+				s.loaded("clock", NOW)
+				s.loaded("grants", ENGINEER)
+				s.loadFailed("repositories", toLoadFailure(new Error("down")))
+				s.loaded("findings", noFindings)
+				s.subscription("scan-poll:true", Msg.TickedScanPoll({ nowMs: NOW + 121_000 })).expectExact(
+					ShowToast,
+				)
+				expect(argsOf(s)).toMatchObject({
+					title: "No scan result yet",
+					description:
+						"The repository may still be queued. If nothing shows up, check that Maple can read it on GitHub.",
+				})
+				s.resolve(ShowToast, Component.noop)
 			}),
 		))
 
