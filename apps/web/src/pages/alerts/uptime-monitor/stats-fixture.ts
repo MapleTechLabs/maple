@@ -5,6 +5,7 @@
  */
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Number as Num, DateTime, Array as Arr, Order, Record as Rec } from "effect"
+import { httpMonitor } from "../../../kit/uptime/test-monitors"
 import type { CheckPoint, CheckSample, CheckStats, PhasePoint, UptimeWindow } from "./stats"
 
 /** The page's bucket width per window: 24 hours read as 15-minute buckets, an hour as 1-minute ones. */
@@ -141,6 +142,7 @@ export const checkStatsFixture = (
 		Order.Number,
 	)
 	return {
+		monitorId: httpMonitor().id,
 		window,
 		points,
 		samples,

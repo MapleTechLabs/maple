@@ -139,6 +139,20 @@ describe("uptime monitor page", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("another monitor's checks are not shown while this one's load", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const stats = checkStats({ samples: [sample(30, { traceId: A })], checks: 1 })
+					const own = yield* given({ stats })
+					own.expect(hrefTo(traceHref(A))).toExist()
+					const other = yield* given({ stats, statsMonitorId: downMonitor().id })
+					other.expect(hrefTo(traceHref(A))).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("the Checks table filters to the window's failed checks, newest first, with why each failed", async () => {
 		const failedOld = sample(50, {
 			ok: false,

@@ -1,4 +1,5 @@
 /** The uptime monitor page's check stats: the window's checks, read from their spans. */
+import { UptimeMonitorId } from "@maple/domain"
 import { Schema } from "effect"
 
 export const UptimeWindow = Schema.Literals(["1h", "24h", "7d"])
@@ -51,6 +52,8 @@ export type PhasePoint = typeof PhasePoint.Type
 
 /** `UptimeCheckStats` (@maple/web-data/warehouse/uptime): the window's checks from their spans. */
 export const CheckStats = Schema.Struct({
+	/** The monitor these were read for; a move to another keeps them until its own land. */
+	monitorId: UptimeMonitorId,
 	/** The window these were read for; a switch keeps showing them until the new ones land. */
 	window: UptimeWindow,
 	points: Schema.Array(CheckPoint),

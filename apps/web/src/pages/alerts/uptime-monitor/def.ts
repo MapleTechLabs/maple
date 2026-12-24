@@ -17,7 +17,7 @@ import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { UptimeCheckStats } from "../../../queries/uptime"
 import { UptimeMonitorMessage as Msg } from "./messages"
-import { ChecksFilter, UptimeWindow } from "./stats"
+import { ChecksFilter, type CheckStats, UptimeWindow } from "./stats"
 import { latestValueOf, successValueOf as valueOf } from "../../../queries/result"
 
 /** `monitorId` is the URL segment as written. */
@@ -64,6 +64,10 @@ export const monitorOf = (
 	const monitor = latestValueOf(result)
 	return monitor !== null && monitor.id === monitorIdOf(props) ? monitor : null
 }
+
+/** Whether `stats` are this page's monitor's: a read keeps the last monitor's while it loads. */
+export const isOwnStats = (props: UptimeMonitorProps, stats: CheckStats): boolean =>
+	stats.monitorId === monitorIdOf(props)
 
 export const UptimeMonitorDef = Html.component({
 	name: "UptimeMonitorPage",

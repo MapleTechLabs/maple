@@ -23,6 +23,7 @@ export const hrefTo = (href: string) => Locator.attr("href", href)
 
 /** An empty 24-hour read; the test fills what it checks. */
 export const checkStats = (fields: Partial<CheckStats> = {}): CheckStats => ({
+	monitorId: httpMonitor().id,
 	window: "24h",
 	points: [],
 	samples: [],
@@ -58,6 +59,8 @@ export type Given = Readonly<{
 	monitor?: UptimeMonitor | LoadFailure | null
 	/** `null` keeps the read pending (a heartbeat, or before it lands). */
 	stats?: CheckStats | LoadFailure | null
+	/** The monitor the stats were read for; the page's own unless given. */
+	statsMonitorId?: UptimeMonitor["id"]
 	destinations?: ReadonlyArray<AlertDestinationRow> | null
 	incidents?: ReadonlyArray<AlertIncidentRow> | null
 	grants?: ReadonlyArray<Policy.Permission>
@@ -98,7 +101,10 @@ export const given = (options: Given = {}) =>
 		else s.loaded("monitor", monitor)
 		if (stats === null) pending.push("stats")
 		else if (isFailure(stats)) s.loadFailed("stats", stats)
-		else s.loaded("stats", stats)
+		else {
+			const own = monitor === null || isFailure(monitor) ? stats.monitorId : monitor.id
+			s.loaded("stats", { ...stats, monitorId: options.statsMonitorId ?? own })
+		}
 		if (options.destinations === null) pending.push("destinations")
 		else s.loaded("destinations", options.destinations ?? [])
 		if (options.incidents === null) pending.push("incidents")

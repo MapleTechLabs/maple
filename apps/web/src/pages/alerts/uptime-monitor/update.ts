@@ -3,7 +3,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { formatMs } from "../../../kit/uptime/derive"
 import { toast } from "../../../app-requests"
 import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
-import { canManage, monitorOf, type UptimeMonitorDef, valueOf } from "./def"
+import { canManage, isOwnStats, monitorOf, type UptimeMonitorDef, valueOf } from "./def"
 import { CheckMonitorNow, ReadUptimeClock, ToggleMonitorEnabled } from "./messages"
 
 type Update = Parameters<typeof UptimeMonitorDef.make>[0]["update"]
@@ -62,7 +62,8 @@ export const uptimeMonitorUpdate: Update = {
 	PickedWindow: ($, { window }) => (window === $.model.window ? $.model : $.evolve({ window })),
 	PickedChecksFilter: ($, { filter }) => $.evolve({ checksFilter: filter }),
 	HoveredCheck: ($, { index }) => {
-		const stats = valueOf($.queries.stats)
+		const read = valueOf($.queries.stats)
+		const stats = read !== null && isOwnStats($.props, read) ? read : null
 		const hovered = index === null || stats === null ? null : { index, windowEndMs: stats.windowEndMs }
 		return hovered?.index === $.model.hoveredCheck?.index &&
 			hovered?.windowEndMs === $.model.hoveredCheck?.windowEndMs

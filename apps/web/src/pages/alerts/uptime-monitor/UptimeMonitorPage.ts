@@ -29,9 +29,11 @@ import {
 	grantsOf,
 	monitorIdOf,
 	monitorOf,
+	isOwnStats,
 	type Queries,
 	UPTIME_MONITOR_BREADCRUMBS,
 	UptimeMonitorDef,
+	type UptimeMonitorProps,
 	valueOf,
 } from "./def"
 import {
@@ -55,12 +57,13 @@ const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFail
 		onSuccess: () => null,
 	})
 
-const statsReadOf = (stats: Queries["stats"], window: UptimeWindow): StatsRead => {
-	const known = latestValueOf(stats)
+const statsReadOf = (props: UptimeMonitorProps, stats: Queries["stats"], window: UptimeWindow): StatsRead => {
+	const latest = latestValueOf(stats)
+	const known = latest !== null && isOwnStats(props, latest) ? latest : null
 	if (known !== null && known.window === window) return { _tag: "Loaded", stats: known }
 	const failure = failureOf(stats)
 	if (failure !== null) return { _tag: "Failed", failure }
-	return AsyncResult.isSuccess(stats) ? { _tag: "Loaded", stats: stats.value } : { _tag: "Loading" }
+	return known !== null ? { _tag: "Loaded", stats: known } : { _tag: "Loading" }
 }
 
 /** The synced rows, `null` until they arrive (or when sync is unavailable). */
@@ -141,7 +144,7 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 				monitor,
 				nowMs,
 				timeZone,
-				stats: statsReadOf(stats, model.window),
+				stats: statsReadOf(h.props, stats, model.window),
 				// A picked window dims the last one while it loads; a poll changes the figures in place.
 				isStatsRefreshing:
 					AsyncResult.isSuccess(stats) && stats.waiting && stats.value.window !== model.window,
