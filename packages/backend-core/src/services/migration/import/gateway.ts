@@ -88,7 +88,10 @@ export const sendToGateway = Effect.fn("MigrationImport.sendToGateway")(function
 			),
 		)
 		.pipe(
-			Effect.annotateSpans("peer.service", "ingest"),
+			Effect.annotateSpans({
+				"peer.service": "ingest",
+				"server.address": new URL(gateway.baseUrl).hostname,
+			}),
 			Effect.flatMap((response) =>
 				Effect.map(
 					Effect.orElseSucceed(response.text, () => ""),

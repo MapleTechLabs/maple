@@ -13,6 +13,7 @@ import {
 	GetMigration,
 	ListMigrationDays,
 	ListMigrationItemsPage,
+	PollMigration,
 	RefreshMigration,
 	TurnOnMigrationAlerts,
 	WriteMigrationPrompt,
@@ -68,6 +69,7 @@ const fixtureData = (answers: MigrationAnswers) =>
 			orNever(answers.days === undefined ? Effect.succeed(MIGRATION_DAYS) : answers.days),
 		),
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
+		PollMigration.toLayer(() => Effect.void),
 		RefreshMigration.toLayer(() => Effect.void),
 		CopyMigrationPrompt.toLayer(({ source, sentence }) =>
 			Effect.succeed(

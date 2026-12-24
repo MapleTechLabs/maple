@@ -405,6 +405,8 @@ const whatMoves = (migration: V2Migration, row: V2MigrationHistory): string => {
 	return amount === null ? `What it has of ${period}` : `${amount}, ${period}`
 }
 
+type RowStatus = Readonly<{ label: string; variant: "ok" | "warn" | "muted" }>
+
 type PlanRow = Readonly<{
 	key: string
 	name: Part
@@ -412,7 +414,7 @@ type PlanRow = Readonly<{
 	moves: string
 	history: Part | null
 	usage: string
-	status: Part
+	status: RowStatus
 }>
 
 const muted = (h: H, text: string) => Typography(h, { size: "ui", tone: "muted" }).children(text)
@@ -428,37 +430,49 @@ const PlanTableRow = (h: H, row: PlanRow) =>
 			WrappingTableCell(h, WIDE_CELL).children(muted(h, row.moves)),
 			TableCell(h).children(row.history),
 			NumericTableCell(h, WIDE_CELL).children(Typography(h, { size: "ui" }).children(row.usage)),
-			TableCell(h, `${LAST_CELL} ${WIDE_CELL}`).children(row.status),
+			TableCell(h, `${LAST_CELL} ${WIDE_CELL}`).children(
+				Badge(h, { variant: row.status.variant }).children(row.status.label),
+			),
 		)
 
 /** Where a row of the plan stands that is not in Maple yet. */
-const waitingBadge = (h: H, { next_step: { step, code } }: V2Migration) => {
-	if (code === "add_card") return Badge(h, { variant: "warn" }).children("Needs a card")
+const waitingStatus = ({ next_step: { step, code } }: V2Migration): RowStatus => {
+	if (code === "add_card") return { label: "Needs a card", variant: "warn" }
 	const isMerged = step === "import" || code === "waiting_for_data" || code === "nothing_arrived"
-	return Badge(h, { variant: "muted" }).children(isMerged ? "Up next" : "After merge")
+	return { label: isMerged ? "Up next" : "After merge", variant: "muted" }
 }
 
 const signalRow = (h: H, state: PageState, migration: V2Migration, row: V2MigrationHistory): PlanRow => {
 	const moves = whatMoves(migration, row)
-	const usage = usageLabel(row.selected_days === 0 || row.unavailable !== null ? 0 : row.usage_usd)
+	const isLiveOnly = row.unavailable !== null || row.selected_days === 0
+	const usage = usageLabel(isLiveOnly ? 0 : row.usage_usd)
+	const found = amountLabel(row.signal, availableOf(migration, row))
+	const status: RowStatus = isLiveOnly
+		? { label: "Live only", variant: "muted" }
+		: importedShare(row) >= 1
+			? { label: "Imported", variant: "ok" }
+			: waitingStatus(migration)
 	return {
 		key: `${row.tool}-${row.signal}`,
 		name: NameCell(h, {
 			mark: ToolMark(h, row.tool),
 			name: SIGNAL_LABEL[row.signal],
 			detail: isShared(migration, row) ? toolNameOf(migration, row.tool) : null,
-			phoneDetail: usage === null ? moves : `${moves}, ${usage}`,
+			phoneDetail: Arr.join(
+				[
+					// "All 410 GB it still has" names it already.
+					...(found === null || Str.includes(found)(moves) ? [] : [`${found} found`]),
+					usage === null ? moves : `${moves}, ${usage}`,
+					status.label,
+				],
+				". ",
+			),
 		}),
-		found: amountLabel(row.signal, availableOf(migration, row)) ?? "Unknown",
+		found: found ?? UNKNOWN,
 		moves,
 		history: HistoryPeriod(h, state, migration, row),
-		usage: usage ?? "Unknown",
-		status:
-			row.unavailable !== null || row.selected_days === 0
-				? Badge(h, { variant: "muted" }).children("Live only")
-				: importedShare(row) >= 1
-					? Badge(h, { variant: "ok" }).children("Imported")
-					: waitingBadge(h, migration),
+		usage: usage ?? UNKNOWN,
+		status,
 	}
 }
 
@@ -501,8 +515,8 @@ const itemRow = (h: H, migration: V2Migration, kind: MigrationItemKind): PlanRow
 		usage: "$0",
 		status:
 			totals.created === 0
-				? Badge(h, { variant: "muted" }).children(movable === 0 ? "Can't move" : "Up next")
-				: Badge(h, { variant: "ok" }).children("Created"),
+				? { label: movable === 0 ? "Can't move" : "Up next", variant: "muted" }
+				: { label: "Created", variant: "ok" },
 	}
 }
 
@@ -531,7 +545,7 @@ const staysRows = (h: H, migration: V2Migration): ReadonlyArray<PlanRow> =>
 		moves: "Products Maple does not have",
 		history: null,
 		usage: "",
-		status: Badge(h, { variant: "muted" }).children("Stays"),
+		status: { label: "Stays", variant: "muted" },
 	}))
 
 /** Issues come with the history, so before the import only the tools' own counts know them. */
@@ -542,19 +556,20 @@ const issueRow = (h: H, migration: V2Migration): PlanRow => {
 		created === 0
 			? "With status and assignee"
 			: `${created.toLocaleString("en-US")}, with status and assignee`
+	const status: RowStatus = created === 0 ? waitingStatus(migration) : { label: "Imported", variant: "ok" }
 	return {
 		key: "issue",
 		name: NameCell(h, {
 			mark: KindIcon(h, "issue"),
 			name: KIND_LABEL.issue,
-			phoneDetail: `${found} found`,
+			phoneDetail: `${found} found. ${status.label}`,
 			onOpen: listed === 0 ? undefined : openItems({ kind: "issue" }),
 		}),
 		found,
 		moves,
 		history: null,
 		usage: "$0",
-		status: created === 0 ? waitingBadge(h, migration) : Badge(h, { variant: "ok" }).children("Imported"),
+		status,
 	}
 }
 

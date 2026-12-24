@@ -694,6 +694,30 @@ describe("the agent's reports", () => {
 		),
 	)
 
+	it.effect("a problem told again keeps what was said about it, and only the same blocker its time", () =>
+		withDb(() =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				yield* start()
+				const about = { step: "find", problem: "The API answers 401", blocking: true } as const
+				const first = yield* migrations.reportProblem(orgId, {
+					...about,
+					tool: "honeycomb",
+					minutes: 5,
+				})
+				yield* tick
+				const again = yield* migrations.reportProblem(orgId, { ...about, helped: "A management key" })
+				expect(again.problems).toMatchObject([
+					{ tool: "honeycomb", minutes: 5, helped: "A management key" },
+				])
+				expect(again.blocker).toEqual(first.blocker)
+				yield* tick
+				const other = yield* migrations.reportProblem(orgId, { ...about, problem: "No disk space" })
+				expect(other.blocker?.reported_at).not.toBe(first.blocker?.reported_at)
+			}),
+		),
+	)
+
 	it.effect("a blocker stays until the next report that isn't one", () =>
 		withDb(() =>
 			Effect.gen(function* () {

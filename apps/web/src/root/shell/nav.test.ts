@@ -1,7 +1,12 @@
-import { describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import { orgOf } from "../../kit/org-switcher-fixtures"
 import { type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
 import { canReadSmartAlerts, hasSmartAlerts } from "./state"
 import { Array as Arr, Option } from "effect"
+
+afterEach(() => {
+	vi.unstubAllEnvs()
+})
 
 const OFF: NavFlags = { security: false, alertFlows: false }
 
@@ -193,4 +198,29 @@ test("the migration row stands under Overview only while there is something to f
 		{ title: "Overview", status: undefined },
 		{ title: "Migration", status },
 	])
+})
+
+test("the migration row needs the org's rollout, whatever there is to follow", async () => {
+	vi.resetModules()
+	vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
+	const { shellNavGroups } = await import("./state")
+	const org = orgOf("org_acme", "Acme")
+	const titles = (migrations: boolean) =>
+		Arr.flatMap(
+			shellNavGroups(
+				{
+					maybeUserId: Option.none(),
+					maybeUser: Option.none(),
+					maybeOrganization: Option.some({ ...org, flags: { ...org.flags, migrations } }),
+					memberships: [],
+					customer: undefined,
+					customerReadAtMs: 0,
+					maybeGrants: Option.none(),
+				},
+				{ label: "Your turn", tone: "live" },
+			),
+			(group) => Arr.map(group.items, (item) => item.title),
+		)
+	expect(titles(false)).not.toContain("Migration")
+	expect(titles(true)).toContain("Migration")
 })

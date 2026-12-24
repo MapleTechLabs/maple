@@ -9,7 +9,7 @@ import { Navigate } from "../../../app-requests"
 import { CopyMigrationPrompt } from "../../../queries/migration"
 import { MIGRATION_AT } from "../../migration/fixture-migration"
 import { MigrationMessage, WaitCopyStatus } from "../../migration/messages"
-import type { QuickStartState } from "../model/quick-start-state"
+import { continueMigrating, type QuickStartState, withMigrating } from "../model/quick-start-state"
 import { MigrationHandoff } from "./MigrationHandoff"
 import { QuickStartMessage, SaveQuickStartState, TrackStepCompleted } from "./messages"
 import { atStep, entered, KEYS, PROPS, scene, type Steps } from "./scene-fixtures"
@@ -87,6 +87,20 @@ describe("moving over from other tools", () => {
 					.resolve(TrackStepCompleted, DONE),
 			),
 		).resolves.toBeUndefined())
+
+	it("the switch turned off undoes the skipped steps, and otherwise changes nothing else", () => {
+		expect(withMigrating(continueMigrating(MIGRATING), false)).toMatchObject({
+			isMigrating: false,
+			completedSteps: { plan: true, stack: true, connect: false, live: false },
+			checklistDismissed: false,
+		})
+		const dismissed = { ...STORED, checklistDismissed: true }
+		expect(withMigrating(dismissed, true)).toEqual({ ...dismissed, isMigrating: true })
+		expect(withMigrating(withMigrating(dismissed, true), false)).toEqual({
+			...dismissed,
+			isMigrating: false,
+		})
+	})
 
 	it("the last step ends on the migration, unless a product sent them here", async () => {
 		const atTeam: QuickStartState = {

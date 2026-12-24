@@ -76,7 +76,7 @@ The person follows the migration at https://app.maple.test/migration
 
 ### So far
 
-- Tools: Sentry (read)
+- Tools: "Sentry" (read)
 - Services: 1 service, 1 live in Maple
 - Items, sentry: 1 alert, 1 created, 0 not decided, 0 can't move, 0 left out; 0 match, 0 differ, 0 accepted
 - Items, sentry: 1 dashboard, 1 created, 0 not decided, 0 can't move, 0 left out; 0 match, 1 differ, 0 accepted

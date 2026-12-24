@@ -3,13 +3,19 @@
 
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
-import { MigrationAgents, MigrationPullRequests, Migrations, type MigrationRow } from "@maple/db/tables"
+import {
+	MigrationAgents,
+	MigrationFiles,
+	MigrationPullRequests,
+	Migrations,
+	type MigrationRow,
+} from "@maple/db/tables"
 import type { MigrationActor } from "@maple/domain/migration/model"
 import { isRemovalMerged } from "@maple/domain/migration/next-step"
 import { Array as Arr, Effect, Option } from "effect"
 import { revokeActiveKeys } from "@maple/backend-core/org/api-key-rows"
 import { writeActivity } from "./migration-activity"
-import { loadAlertsReady, loadFilesToImport } from "./migration-view"
+import { loadAlertsReady } from "./migration-view"
 
 export const endMigration = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -72,8 +78,17 @@ export const finishWhenRemoved = Effect.fnUntraced(function* (
 			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)]),
 	)
 	if (!isRemovalMerged(pullRequests)) return
-	// A service that went live late can add days to an import that was done.
-	const waiting = yield* loadFilesToImport(db, migration.orgId, [migration.id])
+	// A service that went live late can add days to an import that was done, also ones still being sent.
+	const waiting = yield* db.run(
+		PG.from(MigrationFiles)
+			.select("part")
+			.where(($) => [
+				$.orgId.eq(migration.orgId),
+				$.migrationId.eq(migration.id),
+				$.state.in_("stored", "importing"),
+			])
+			.limit(1),
+	)
 	if (waiting.length > 0) return
 	const undecided =
 		facts.alertsDecidedAt === null ? yield* loadAlertsReady(db, migration.orgId, [migration.id]) : []
