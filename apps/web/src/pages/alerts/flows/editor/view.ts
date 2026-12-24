@@ -55,6 +55,7 @@ import { Inspector, type InspectorView, VersionBadge } from "./view-inspector"
 
 export const NAME_INPUT_ID = "alert-flow-name"
 export const LEAVE_DIALOG_ID = "alert-flow-leave"
+export const DELETE_DIALOG_ID = "alert-flow-delete"
 
 const SAVE_HINT = {
 	loading: "Loading the flow…",
@@ -80,7 +81,11 @@ const isCarriedBySave = ($: Context): boolean =>
 
 /** Leaving with unsaved edits asks first. */
 export const isBlocking = ($: Context): boolean =>
-	!isCarriedBySave($) && $.model.isOpened && canManage($.props, $.queries.grants) && isDirty(stateOf($))
+	!isCarriedBySave($) &&
+	!$.model.isDeleting &&
+	$.model.isOpened &&
+	canManage($.props, $.queries.grants) &&
+	isDirty(stateOf($))
 
 type EditorView = InspectorView
 
@@ -145,6 +150,18 @@ const HeaderActions = (h: H, v: EditorView) => {
 			}),
 			Typography(h, { size: "ui", tone: "muted" }).children("Enabled"),
 		),
+		v.mayEdit &&
+			v.model.saved !== null &&
+			IconButton(
+				h,
+				{
+					label: "Delete flow",
+					size: "icon-sm",
+					variant: "ghost-muted",
+					isDisabled: v.model.isSaving,
+				},
+				[Icon(h, "TrashIcon")],
+			).on("click", Msg.ClickedDelete()),
 		v.mayManage &&
 			Button(
 				h,
@@ -273,6 +290,29 @@ const LeaveDialog = (h: H, model: FlowEditorModel) =>
 		onConfirm: Msg.ClickedDiscard(),
 	})
 
+const DeleteDialog = (h: H, model: FlowEditorModel) =>
+	ConfirmDialog(h, {
+		id: DELETE_DIALOG_ID,
+		open: model.isDeleteOpen,
+		onClose: Msg.RequestedCloseDeleteDialog(),
+		title: `Delete ${model.saved?.name ?? "this flow"}?`,
+		description:
+			"Its runs stop, and a rule no other flow reads opens its own incidents again. An incident this flow opened stays open until someone resolves it.",
+		children:
+			model.deleteFailure === null
+				? undefined
+				: [
+						ErrorState(h, {
+							failure: model.deleteFailure,
+							title: "Couldn't delete the flow",
+							variant: "inline",
+						}),
+					],
+		confirmLabel: "Delete flow",
+		isPending: model.isDeleting,
+		onConfirm: Msg.ClickedConfirmDelete(),
+	})
+
 /** One inspector at a time: beside the canvas at `lg`, a sheet below it, so its field ids stay unique. */
 const Editor = (h: H, v: EditorView, props: Context["props"]) =>
 	DashboardPage(
@@ -302,6 +342,7 @@ const Editor = (h: H, v: EditorView, props: Context["props"]) =>
 					.children(FlowCanvasView(h, v)),
 			),
 			LeaveDialog(h, v.model),
+			DeleteDialog(h, v.model),
 		],
 	)
 
