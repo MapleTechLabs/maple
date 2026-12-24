@@ -615,6 +615,11 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			// namespace.
 			const scopeIsEmpty = isScoped && membership === undefined
 			const serviceFilter = isScoped ? membership : undefined
+			// Usage compares two weeks, so it reads the services of either: one that went quiet this
+			// week still counts towards last week, and one new this week towards this one.
+			const usageServices = isScoped
+				? nonEmpty(Arr.dedupe(Arr.map(overviewRows, (r) => r.serviceName)))
+				: undefined
 
 			const errorsByType = (
 				startTime: string,
@@ -649,12 +654,12 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 
 			const [usageRows, topErrors] = yield* Effect.all(
 				[
-					scopeIsEmpty
+					isScoped && usageServices === undefined
 						? Effect.succeed([])
 						: run(
 								CH.compilePeriodCompare(
 									CH.serviceUsageQuery(
-										serviceFilter === undefined ? {} : { serviceNames: serviceFilter },
+										usageServices === undefined ? {} : { serviceNames: usageServices },
 									),
 									{ orgId, currentStart, currentEnd, previousStart, previousEnd },
 									CH.serviceUsageRowSchema,
