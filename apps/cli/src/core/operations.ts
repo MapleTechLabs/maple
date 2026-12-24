@@ -1513,3 +1513,18 @@ export const getMcpServerOverview = (p: Parameters<typeof RemoteMcp.getMcpServer
 		({ mcp }) => RemoteMcp.getMcpServerOverview(mcp, p),
 		"get_mcp_server_overview",
 	)
+
+/** Alert rules run in a workspace, so their incidents are remote only. */
+export const listAlertIncidents = (p: Parameters<typeof Remote.listAlertIncidents>[1]) =>
+	dispatch(
+		unsupportedInLocal("list_alert_incidents"),
+		({ v2 }) => Remote.listAlertIncidents(v2, p),
+		"list_alert_incidents",
+	)
+
+export const respondToAlertIncident = (p: Parameters<typeof Remote.respondToAlertIncident>[1]) =>
+	dispatch(
+		unsupportedInLocal("respond_to_alert_incident"),
+		({ v2 }) => Remote.respondToAlertIncident(v2, p),
+		"respond_to_alert_incident",
+	)
