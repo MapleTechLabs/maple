@@ -35,12 +35,13 @@ import {
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Number as Num, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Predicate, String as Str } from "effect"
 import type { PageState } from "./def"
 import {
 	cannotMoveTotal,
 	expectedIssues,
 	importedShare,
+	isLeftOut,
 	isOpen,
 	plannedHistory,
 	isShared,
@@ -232,16 +233,28 @@ export const ServicesPanel = (h: H, state: PageState, migration: V2Migration, sh
 			TableBody(h).children(
 				Arr.map(shown, (service) => {
 					const status = serviceStatus(migration, service)
+					const tools = Arr.join(
+						Arr.map(service.tools, (tool) => toolNameOf(migration, tool)),
+						", ",
+					)
 					return TableRow(h)
 						.key(service.name)
 						.children(
-							WrappingTableCell(h, FIRST_CELL).children(
-								Typography(h, {
-									size: "ui",
-									weight: "medium",
-									className: "block min-w-28 wrap-anywhere",
-								}).children(service.name),
-							),
+							NameCell(h, {
+								name: service.name,
+								phoneDetail:
+									Arr.join(
+										Arr.filter(
+											[
+												service.runtime,
+												service.setup_path,
+												showsLive && tools !== "" ? tools : null,
+											],
+											Predicate.isString,
+										),
+										" · ",
+									) || null,
+							}),
 							hasRuntime &&
 								TableCell(h, WIDE_CELL).children(
 									Typography(h, { size: "ui", tone: "muted" }).children(
@@ -261,14 +274,7 @@ export const ServicesPanel = (h: H, state: PageState, migration: V2Migration, sh
 								Typography(h, {
 									size: "ui",
 									className: "block min-w-28 wrap-anywhere",
-								}).children(
-									service.tools.length === 0
-										? NONE
-										: Arr.join(
-												Arr.map(service.tools, (tool) => toolNameOf(migration, tool)),
-												", ",
-											),
-								),
+								}).children(tools || NONE),
 							),
 							...(showsLive
 								? [
@@ -309,6 +315,7 @@ const HistoryPeriod = (h: H, state: PageState, migration: V2Migration, row: V2Mi
 		(migration.import_started_at === null || migration.needs_card) &&
 		migration.stopped_at === null &&
 		row.unavailable === null &&
+		!isLeftOut(migration, row) &&
 		Policy.can(state.grants, "integrations:manage")
 	if (!canChange)
 		return Typography(h, { size: "ui", tone: "muted" }).children(
@@ -452,7 +459,9 @@ const signalRow = (h: H, state: PageState, migration: V2Migration, row: V2Migrat
 		? { label: "Live only", variant: "muted" }
 		: importedShare(row) >= 1
 			? { label: "Imported", variant: "ok" }
-			: waitingStatus(migration)
+			: isLeftOut(migration, row)
+				? TOOL_STATE.skipped
+				: waitingStatus(migration)
 	return {
 		key: `${row.tool}-${row.signal}`,
 		name: NameCell(h, {

@@ -43,7 +43,8 @@ describe("the number of an SQL widget", () => {
 		const sum = widgetOf({ field: "amount", aggregate: "sum" })
 		expect(valueOfRows(sum, dataOf(ROWS))).toEqual({ value: 12, unit: "number" })
 		expect(valueOfRows(widgetOf({ field: "value" }), dataOf(ROWS, true))).toMatchObject({ value: 5 })
-		expect(valueOfRows(sum, dataOf([]))).toMatchObject({ value: 0 })
+		// The widget says that there is no data, so the old tool may have none either.
+		expect(valueOfRows(sum, dataOf([]))).toMatchObject({ value: 0, isRowCount: true })
 		const average = widgetOf({ field: "amount", aggregate: "avg" })
 		const rows = [{ amount: 10 }, { amount: null }, { amount: 20 }]
 		expect(valueOfRows(average, dataOf(rows))).toMatchObject({ value: 15 })

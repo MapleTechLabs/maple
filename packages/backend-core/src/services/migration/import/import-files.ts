@@ -165,6 +165,7 @@ export const dropMissingFile = Effect.fnUntraced(function* (
 	file: MigrationFileRow,
 	now: number,
 ) {
+	yield* lockMigration(db, file.orgId, file.migrationId)
 	const isThisUpload = ($: PG.ColumnAccessor<typeof MigrationFiles.columns>) => [
 		...fileIs(file)($),
 		file.objectKey === null ? $.objectKey.isNull() : $.objectKey.eq(file.objectKey),

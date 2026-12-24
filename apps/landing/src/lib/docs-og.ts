@@ -37,7 +37,7 @@ const COLOR = {
 /** The landing app root. `import.meta.url` moves once Vite bundles this for prerendering; the build runs here. */
 const landing = pathToFileURL(`${process.cwd()}/`)
 
-/** Feature art behind each sidebar group; anything unlisted gets the generic docs art. */
+/** Feature art, printed as dots by `generate:dots`, behind each sidebar group; anything unlisted gets the generic docs art. */
 const GROUP_ART = new Map([
 	["AI Frameworks", "ai-mcp-integration"],
 	["AI Gateways", "ai-mcp-integration"],
@@ -117,7 +117,7 @@ interface DocsOgInput {
 const titleSize = (title: string): number =>
 	title.length <= 22 ? 72 : title.length <= 40 ? 60 : title.length <= 60 ? 52 : 42
 
-const artSrc = (group: string): string => `art/features/${GROUP_ART.get(group) ?? DEFAULT_ART}.webp`
+const artSrc = (group: string): string => `art/cards/${GROUP_ART.get(group) ?? DEFAULT_ART}.png`
 
 const docsOgCard = (input: DocsOgInput): Node => {
 	const markId = input.icon ?? (input.sdk ? SDK_MARKS[input.sdk] : undefined)
@@ -279,8 +279,8 @@ const makeRenderer = async () => {
 	const arts = [...new Set([...GROUP_ART.values(), DEFAULT_ART])]
 	const images = await Promise.all(
 		Arr.map(arts, async (art) => {
-			const src = `art/features/${art}.webp`
-			return { src, data: new Uint8Array(await readFile(new URL(`public/${src}`, landing))) }
+			const src = `art/cards/${art}.png`
+			return { src, data: new Uint8Array(await readFile(new URL(src, landing))) }
 		}),
 	)
 	return { engine, images }

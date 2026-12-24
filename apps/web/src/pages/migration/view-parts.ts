@@ -68,6 +68,7 @@ export const FigureRow = (
 			size: "ui",
 			tone: options.isTotal === true ? "foreground" : "muted",
 			weight: options.isTotal === true ? "medium" : "normal",
+			className: "wrap-anywhere",
 		}).children(options.label),
 		Typography(h, {
 			size: "ui",

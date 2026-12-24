@@ -14,6 +14,7 @@ import { buttonVariants } from "@maple/views/kit/button.styles";
 import * as m from "../i18n/messages.js";
 import HeroCta from "./HeroCta.astro";
 import PixelIcon from "./icons/PixelIcon.astro";
+import DotArt from "./DotArt.astro";
 import RegionChip from "./RegionChip.astro";
 import ProductFrame from "./marketing/ProductFrame.astro";
 import {
@@ -73,9 +74,6 @@ const claims = [m.pricing_no_seat(), m.pricing_no_host(), m.pricing_no_series()]
 
 <section class="pricing-hero relative overflow-hidden">
 	<div class="pricing-hero__inner shell">
-		{/* Inside the shell so the artwork tracks the content column on wide screens
-		    instead of drifting to the viewport edge. */}
-		<img class="pricing-hero__illustration" src="/art/maple-pricing-trade-route.webp" width="1536" height="1024" alt="Engraving of a merchant road winding past fields toward a Roman aqueduct" decoding="async" />
 		{/* Copy beside the product from lg. Under lg the rates follow the buttons: the price comes first here. */}
 		<div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:items-center lg:gap-14">
 		<div class="min-w-0">
@@ -148,6 +146,12 @@ const claims = [m.pricing_no_seat(), m.pricing_no_host(), m.pricing_no_series()]
 		</div>
 		{/* The overview's totals row: the three volumes the rate card meters. */}
 		<ProductFrame surface="usage" label={m.pricing_hero_shot()} loading="eager" class="pricing-hero__product hidden lg:block" />
+		</div>
+
+		{/* Inside the shell so the artwork tracks the content column on wide screens instead of
+		    drifting to the viewport edge. On phones it stands on the rates, clear of the copy. */}
+		<div class="pricing-hero__scene">
+			<DotArt class="pricing-hero__illustration" plate="maple-pricing-trade-route" width={1536} height={1024} alt="Engraving of a merchant road winding past fields toward a Roman aqueduct" eager />
 		</div>
 
 		{/* The rate card. One cell per metered signal: label, rate, then what's

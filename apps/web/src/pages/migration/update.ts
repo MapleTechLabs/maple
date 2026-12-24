@@ -17,6 +17,7 @@ import {
 	type ChangeKind,
 	type CopySource,
 	FocusMigrationElement,
+	type ItemFilter,
 	type MigrationConfirm,
 	OpenHelp,
 } from "./messages"
@@ -69,6 +70,13 @@ const withPrompt = (
 }
 
 const withSheet = ($: Step, sheet: MigrationModel["sheet"]) => $.evolve({ sheet })
+
+const withItems = ($: Step, filter: ItemFilter) => {
+	const migration = latestValueOf($.queries.migration)
+	return migration === null
+		? $.model
+		: withSheet($, { _tag: "Items", migrationId: migration.id, filter, cursors: [], openItem: null })
+}
 
 export const migrationUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
@@ -158,8 +166,8 @@ export const migrationUpdate: Update = {
 				)
 	},
 	ToggledServices: ($) => $.evolve({ areServicesOpen: !$.model.areServicesOpen }),
-	OpenedItems: ($, { filter }) => withSheet($, { _tag: "Items", filter, cursors: [], openItem: null }),
-	PickedItemFilter: ($, { filter }) => withSheet($, { _tag: "Items", filter, cursors: [], openItem: null }),
+	OpenedItems: ($, { filter }) => withItems($, filter),
+	PickedItemFilter: ($, { filter }) => withItems($, filter),
 	ClickedMoreItems: ($, { cursor }) => {
 		const { sheet } = $.model
 		return sheet?._tag !== "Items" || sheet.cursors.includes(cursor)

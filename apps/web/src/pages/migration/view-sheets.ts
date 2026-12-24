@@ -580,13 +580,15 @@ const AlertsSheet = (
 export const OpenSheet = (h: H, state: PageState, migration: V2Migration, queries: MigrationQueries) => {
 	const { sheet } = state.model
 	if (sheet === null) return null
-	// The page can move on to another migration meanwhile: its days and alerts are not the ones asked for.
+	// The page can move on to another migration meanwhile: this is not the one asked for.
+	if (sheet.migrationId !== migration.id) return null
 	switch (sheet._tag) {
 		case "Items":
 			return ItemsSheet(h, state, migration, sheet, queries.items)
 		case "Days":
-			return sheet.migrationId === migration.id ? DaysSheet(h, migration, sheet, queries.days) : null
+			return DaysSheet(h, migration, sheet, queries.days)
 		case "Alerts":
-			return sheet.migrationId === migration.id ? AlertsSheet(h, state, migration, sheet) : null
+			// Nothing is left to choose once it is over.
+			return isOpen(migration) ? AlertsSheet(h, state, migration, sheet) : null
 	}
 }

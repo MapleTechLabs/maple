@@ -21,7 +21,9 @@ export type MigrationProps = typeof MigrationProps.Type
 export const MIGRATION_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [{ label: "Migration" }]
 
 export const MigrationSheet = Schema.Union([
+	/** Items of the migration the list was opened for. */
 	Schema.TaggedStruct("Items", {
+		migrationId: Schema.String,
 		filter: ItemFilter,
 		/** Later pages asked for by "Load more". */
 		cursors: Schema.Array(Schema.String),
@@ -71,7 +73,7 @@ export const lookupOf = (props: MigrationProps) => ({
 
 /** The first page of the sheet's list, then each "Load more" cursor. */
 const itemPages = (orgId: string, migration: V2Migration | null, sheet: MigrationSheet | null) => {
-	if (migration === null || sheet?._tag !== "Items") return []
+	if (sheet?._tag !== "Items" || sheet.migrationId !== migration?.id) return []
 	const page = { orgId, id: migration.id, ...sheet.filter }
 	return [{ ...page, cursor: null }, ...Arr.map(sheet.cursors, (cursor) => ({ ...page, cursor }))]
 }

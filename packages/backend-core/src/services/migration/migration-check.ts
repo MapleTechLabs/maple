@@ -160,7 +160,7 @@ export const writeComparison = Effect.fnUntraced(function* (
 			fromMs: comparison.fromMs,
 			toMs: comparison.toMs,
 			// Names this comparison when a person accepts its difference, so no two may share it.
-			// `updatedAt` is later than the last one when the item was linked anew since, without a check.
+			// Linked anew since, the item has no check, and `updatedAt` is not before its last one.
 			checkedAt: Num.max(now, Num.increment(item.check?.checkedAt ?? item.updatedAt)),
 		},
 		updatedAt: now,
