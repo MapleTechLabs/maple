@@ -118,6 +118,9 @@ export const valueOfQueries = (
 	const unit = widget.display.unit
 	const first = shown[0]
 	if (first === undefined) return { failed: "Every query of this widget is hidden" }
+	if (transform?.reduceToValue !== undefined && shown.length > 1) {
+		return { failed: "Maple can't compare one number picked from several queries. Look at both" }
+	}
 	if (first.reducedValue !== undefined) return { value: first.reducedValue, unit }
 	if (querySet?.resultShape === "breakdown") {
 		// Rows with the same name become one, and inspecting does not say the names.
@@ -130,12 +133,13 @@ export const valueOfQueries = (
 	}
 	const lines = Num.sumAll(Arr.map(shown, (query) => query.stats.seriesCount))
 	if (lines > 1) return { value: lines, note: "Lines", isRowCount: true }
-	const line = Arr.flatMap(shown, (query) => query.stats.seriesStats)[0]
-	if (line === undefined || line.avg === null) return { value: null, unit }
-	const addsUp = Arr.some(
-		drafts,
-		(draft) => draft.id === first.queryId && ADDS_UP.has(String(draft.aggregation)),
+	const [found] = Arr.flatMap(shown, ({ queryId, stats }) =>
+		Arr.map(stats.seriesStats, (line) => ({ queryId, line })),
 	)
+	if (found === undefined) return { value: null, unit }
+	const { queryId, line } = found
+	if (line.avg === null) return { value: null, unit }
+	const addsUp = Arr.some(drafts, (draft) => draft.id === queryId && ADDS_UP.has(String(draft.aggregation)))
 	return addsUp
 		? { value: Num.round(Num.multiply(line.avg, line.validCount), 6), unit, note: "Total of the period" }
 		: { value: line.avg, unit, note: "Average of its points" }
@@ -159,23 +163,25 @@ export const valueOfRows = (
 			return { failed: "Maple can't compare one number worked out from this many rows. Look at both" }
 		}
 		if (first === undefined) return { value: 0, unit }
+		if (aggregate === "count") return { value: data.rowCount, unit }
+		// As the widget has it: an empty cell is left out, and no reading at all is a zero.
+		const cellsOf = (column: string) => Arr.flatMap(data.rows, (row) => Arr.fromNullishOr(row[column]))
+		const named = cellsOf(reduce.field)
 		// Another name than the query's: the widget shows the first number then.
-		const name = Option.getOrElse(
-			Arr.findFirst(data.columns, (column) =>
-				reduce.field in first
-					? column === reduce.field
-					: column !== "bucket" && isNumeric(first[column]),
-			),
-			() => reduce.field,
-		)
-		// As the widget has it: an empty cell is a zero.
-		const values = Arr.map(
-			Arr.filter(
-				Arr.map(data.rows, (row) => row[name] ?? 0),
-				isNumeric,
-			),
-			Number,
-		)
+		const cells = Arr.isReadonlyArrayNonEmpty(named)
+			? named
+			: Option.getOrElse(
+					Arr.findFirst(
+						Arr.map(
+							Arr.filter(data.columns, (column) => column !== "bucket"),
+							cellsOf,
+						),
+						(found) => Arr.some(found, isNumeric),
+					),
+					() => [],
+				)
+		if (cells.length === 0) return { value: 0, unit }
+		const values = Arr.map(Arr.filter(cells, isNumeric), Number)
 		return {
 			value: values.length === 0 ? null : aggregateValues(values, aggregate).value,
 			unit,

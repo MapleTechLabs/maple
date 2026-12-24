@@ -43,7 +43,8 @@ export const MigrationModel = Schema.Struct({
 	pending: Schema.NullOr(ChangeKind),
 	areServicesOpen: Schema.Boolean,
 	sheet: Schema.NullOr(MigrationSheet),
-	confirm: Schema.NullOr(MigrationConfirm),
+	/** The open question, about the migration it was asked for. */
+	confirm: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, question: MigrationConfirm })),
 })
 export type MigrationModel = typeof MigrationModel.Type
 

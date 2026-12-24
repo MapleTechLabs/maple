@@ -63,7 +63,7 @@ export const liveBeforeOf = (
  * tool and signal is left out as a whole: then nothing is there twice. A service that never went live
  * sends nothing twice, so its history has no end; one that was left out may be live all the same.
  * Without a service of the migration (events may name none, and tools hold names of their own) the
- * first live service that moves ends it.
+ * first live service that moves ends it, or its own live data where an earlier migration saw that.
  */
 export const cutOf = (
 	services: ReadonlyArray<CutService>,
@@ -91,6 +91,14 @@ export const cutOf = (
 		),
 	)
 	const firstEnd = Arr.isReadonlyArrayNonEmpty(known) ? Arr.min(known, Num.Order) : null
+	const earlierEnds = Arr.map(
+		Arr.filter(earlier, ({ service }) => !ends.has(service)),
+		({ service }) => {
+			const before = liveBeforeOf(earlier, service, signal)
+			return [service, before === null ? firstEnd : Num.min(before, firstEnd ?? before)] as const
+		},
+	)
+	const allEnds = new Map([...earlierEnds, ...ends])
 	const hasDay = new Set(
 		signal === "events"
 			? []
@@ -100,7 +108,7 @@ export const cutOf = (
 				),
 	)
 	return (service: string | undefined, atMs: number): boolean => {
-		const own = ends.get(service ?? "")
+		const own = allEnds.get(service ?? "")
 		if (wasImportedBefore || hasDay.has(service ?? "")) return true
 		const end = own === undefined ? firstEnd : own
 		return end !== null && atMs >= end

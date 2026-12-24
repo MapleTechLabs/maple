@@ -347,6 +347,33 @@ describe("cutOf", () => {
 		expect(cutOf(services, file("metrics"))("api", 99)).toBe(false)
 	})
 
+	it("ends a service only an earlier migration knows where that saw it live", () => {
+		const earlier = [
+			{
+				migrationId: "m0",
+				service: "db",
+				liveSince: { traces: null, logs: 40, metrics: null },
+				knownDays: null,
+				movedEvents: false,
+			},
+			// This migration knows it, and it is not live.
+			{
+				migrationId: "m0",
+				service: "old",
+				liveSince: { traces: 10, logs: null, metrics: null },
+				knownDays: null,
+				movedEvents: false,
+			},
+		]
+		const cutLogs = cutOf(services, { ...file("logs"), earlier })
+		expect([cutLogs("db", 39), cutLogs("db", 40)]).toEqual([false, true])
+		expect([cutLogs("stranger", 49), cutLogs("stranger", 50)]).toEqual([false, true])
+		expect(cutLogs("old", 1_000)).toBe(false)
+		// Its traces did not arrive then, so the first live service ends them.
+		const cutTraces = cutOf(services, { ...file("traces"), earlier })
+		expect([cutTraces("db", 49), cutTraces("db", 50)]).toEqual([false, true])
+	})
+
 	it("cuts nothing of a service that is not live", () => {
 		expect(cutOf(services, file("logs"))("old", 1_000)).toBe(false)
 	})

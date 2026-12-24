@@ -267,6 +267,7 @@ const ItemsSheet = (
 ) => {
 	const open = Option.getOrNull(Arr.findFirst(itemsOf(reads), (item) => item.id === sheet.openItem))
 	const { kind } = sheet.filter
+	const failure = readFailure(reads)
 	return SidePanelSheet(h, {
 		id: "migration-sheet",
 		open: true,
@@ -279,7 +280,11 @@ const ItemsSheet = (
 			VStack(h, { gap: "4" }).children(
 				...(open === null
 					? ItemsList(h, migration, sheet.filter, reads)
-					: ItemDetail(h, state, migration, open)),
+					: [
+							...ItemDetail(h, state, migration, open),
+							failure !== null &&
+								failed(h, failure, "Couldn't load the latest comparison", "row"),
+						]),
 			),
 		],
 		footer: (dialog) =>
@@ -309,8 +314,11 @@ type DayResult = Readonly<{
 	detail?: string
 }>
 
-/** Nothing of the day was imported, because the service or an earlier migration brought it. */
-const isKnown = (day: V2MigrationDay) => day.cut_records > 0 && day.cut_records >= day.uploaded_records
+/** All of the day was sent and nothing of it imported, because the service or an earlier migration brought it. */
+const isKnown = (day: V2MigrationDay) =>
+	day.cut_records > 0 &&
+	day.cut_records >= day.uploaded_records &&
+	(day.source_records === null || numbersMatch(day.source_records, day.uploaded_records))
 
 /** Whether all of a day was sent, and all that was imported is in Maple. */
 export const dayResult = (day: V2MigrationDay): DayResult => {

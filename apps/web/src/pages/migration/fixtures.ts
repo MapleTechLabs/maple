@@ -17,12 +17,14 @@ import {
 	TurnOnMigrationAlerts,
 	WriteMigrationPrompt,
 } from "../../queries/migration"
+import { apiPublicUrl } from "../../platform/api-base-url"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import type { MigrationSearch } from "../../route/search"
 import { ENTRY_MODEL, MIGRATION_BREADCRUMBS, MigrationDef, type MigrationModel } from "./def"
-import { MIGRATION_DAYS, MIGRATION_ITEMS, MIGRATION_NOW } from "./fixture-migration"
+import { MIGRATION_AT, MIGRATION_DAYS, MIGRATION_ITEMS, MIGRATION_NOW } from "./fixture-migration"
 import { MigrationMessage, OpenHelp } from "./messages"
 import { migrationPageImpl } from "./MigrationPage"
+import { migrationPrompt } from "./prompt"
 
 /** A read's answer; `null` never answers (still loading). */
 type Answer<A> = Effect.Effect<A, LoadFailure> | null
@@ -67,7 +69,19 @@ const fixtureData = (answers: MigrationAnswers) =>
 		),
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
 		RefreshMigration.toLayer(() => Effect.void),
-		CopyMigrationPrompt.toLayer(() => Effect.never),
+		CopyMigrationPrompt.toLayer(({ source, sentence }) =>
+			Effect.succeed(
+				MigrationMessage.SettledPrompt({
+					source,
+					clipboard: "written",
+					started: {
+						prompt: migrationPrompt(sentence, { code: "maple_mg_lab", apiUrl: apiPublicUrl }),
+						migration: MIGRATION_AT.waiting_for_agent,
+					},
+					failure: null,
+				}),
+			),
+		),
 		WriteMigrationPrompt.toLayer(({ source }) =>
 			Effect.succeed(MigrationMessage.WrotePrompt({ source, isWritten: true })),
 		),

@@ -306,6 +306,7 @@ export class MigrationFilesService extends Context.Service<MigrationFilesService
 							// Holds the migration's row, so uploads and the import's claims go one after the
 							// other. Asked again: it may have ended while the file was checked and stored.
 							yield* openTool(db, orgId, migrationId, tool, now)
+							yield* requireRoom(db, orgId, migrationId, file)
 							if (signal === "issues") {
 								yield* requireRoomForIssues(db, orgId, migrationId, file, checked.records)
 							}

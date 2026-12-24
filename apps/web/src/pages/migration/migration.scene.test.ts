@@ -1,6 +1,7 @@
 import type { V2Migration, V2MigrationUpdateParams } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import { MigrationId } from "@maple/primitives"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
@@ -100,7 +101,9 @@ it("shows what is imported and stops only after the question", async () => {
 	await expect(
 		run(
 			Effect.gen(function* () {
-				const s = yield* showing(MIGRATION_AT.importing, { confirm: { _tag: "Stop" } })
+				const s = yield* showing(MIGRATION_AT.importing, {
+					confirm: { migrationId: MIGRATION_ID, question: { _tag: "Stop" } },
+				})
 				s.expect(Locator.text("Importing your history, newest days first")).toExist()
 				s.expect(HtmlLocator.role("table", { name: "Services" })).toExist()
 				s.click(button("Stop the migration"))
@@ -121,6 +124,24 @@ it("shows what is imported and stops only after the question", async () => {
 						failure: null,
 					}),
 				)
+				s.expect(button("Stop the migration")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("asks no more when another migration took the place of the one it asked about", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.importing, {
+					confirm: { migrationId: MIGRATION_ID, question: { _tag: "Stop" } },
+				})
+				s.expect(button("Stop the migration")).toExist()
+				s.loaded("migration", {
+					...MIGRATION_AT.importing,
+					id: MigrationId.make("0199b1c4-0000-7000-8000-000000000002"),
+				})
 				s.expect(button("Stop the migration")).toHaveCount(0)
 			}),
 		),
@@ -190,6 +211,14 @@ it("lists every widget of a dashboard, the ones that differ first", async () => 
 				s.expect(Locator.text("3 of 8 widgets differ")).toExist()
 				s.expect(Locator.inside(rows, Locator.text("Match"))).toHaveCount(4)
 				s.expect(Locator.text("Not in Maple")).toExist()
+				// A later read that fails leaves the comparison in place and says so.
+				s.loadFailed(
+					"items",
+					{ orgId: ORG, id: MIGRATION_ID, ...EVERY_ITEM, cursor: null },
+					toLoadFailure(new Error("down")),
+				)
+				s.expect(rows).toExist()
+				s.expect(Locator.text("Couldn't load the latest comparison")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()
@@ -403,7 +432,12 @@ it("names the days Maple had already, and does not count days before they are co
 				const s = yield* showing(MIGRATION_AT.importing, {
 					sheet: { _tag: "Days", tool: "datadog", signal: "logs" },
 				})
-				const day = { ...MIGRATION_DAYS[1]!, uploaded_records: 100, maple_records: null }
+				const day = {
+					...MIGRATION_DAYS[1]!,
+					source_records: 100,
+					uploaded_records: 100,
+					maple_records: null,
+				}
 				s.loaded("days", [
 					{ ...day, day: "2026-12-10", imported_records: 0, cut_records: 100 },
 					{ ...day, day: "2026-12-11", imported_records: 0, cut_records: 0 },
@@ -414,6 +448,18 @@ it("names the days Maple had already, and does not count days before they are co
 				s.expect(Locator.text("Still to import")).toExist()
 				s.expect(Locator.text("Not compared yet")).toExist()
 				s.expect(Locator.text("The days are compared once all of them are imported")).toExist()
+				// Half of the day was never sent.
+				s.loaded("days", [
+					{
+						...day,
+						source_records: 200,
+						imported_records: 0,
+						cut_records: 100,
+						maple_records: 0,
+					},
+				])
+				s.expect(Locator.inside(sheet, Locator.text("Already in Maple"))).toHaveCount(0)
+				s.expect(Locator.text("50% lower")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()
