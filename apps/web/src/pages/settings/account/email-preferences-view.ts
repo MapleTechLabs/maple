@@ -171,7 +171,7 @@ const Preferences = (h: H, ctx: Ctx) => {
 				className: "p-4",
 				icon: Icon(h, "EnvelopeIcon", { size: 18, className: "text-muted-foreground" }),
 				label: "Weekly ops digest",
-				description: "Errors, latency, alerts and ingest volume for the past week.",
+				description: "Requests, errors, latency and ingest volume for the past week.",
 				isChecked: enabled,
 				isDisabled: busy || noEmail,
 				onToggle: Msg.ToggledOps(),
