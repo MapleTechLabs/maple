@@ -4,9 +4,10 @@ import {
 	ErrorIncidents,
 	ErrorIssues,
 	ErrorNotificationDeliveries,
+	type ErrorIncidentRow,
 	type ErrorNotificationDeliveryRow,
 } from "@maple/db/tables"
-import { ErrorIncidentId, type ErrorIssueId, type OrgId } from "@maple/domain/http"
+import { ErrorIncidentId, type OrgId } from "@maple/domain/http"
 import { Clock, Effect, Option, Schema, Number as Num } from "effect"
 import type {
 	NotificationDispatcher,
@@ -137,12 +138,22 @@ export const makeErrorNotificationOutbox = (
 	 * Merging closes an incident whose bug may still be firing, and an issue that already paged
 	 * will not page again for it: the queued page is then the only notice there is.
 	 */
-	const isMergedAway = Effect.fnUntraced(function* (orgId: OrgId, issueId: ErrorIssueId) {
+	const isClosedByMerge = Effect.fnUntraced(function* (
+		orgId: OrgId,
+		{ issueId, resolvedAt }: Pick<ErrorIncidentRow, "issueId" | "resolvedAt">,
+	) {
+		if (resolvedAt === null) return false
 		const merged = yield* dbExecute((db) =>
 			db.run(
 				PG.from(ErrorIssues)
 					.select("id")
-					.where(($) => [$.orgId.eq(orgId), $.id.eq(issueId), $.mergedIntoIssueId.isNotNull()]),
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.id.eq(issueId),
+						$.mergedIntoIssueId.isNotNull(),
+						// A merge stamps both with one time: an incident closed before it stays closed.
+						$.archivedAt.eq(resolvedAt),
+					]),
 			),
 		)
 		return merged.length > 0
@@ -220,14 +231,14 @@ export const makeErrorNotificationOutbox = (
 						const [incident] = yield* dbExecute((db) =>
 							db.run(
 								PG.from(ErrorIncidents)
-									.select("status", "issueId")
+									.select("status", "issueId", "resolvedAt")
 									.where(($) => [$.orgId.eq(claimed.orgId), $.id.eq(incidentId)]),
 							),
 						)
 						if (
 							incident !== undefined &&
 							incident.status !== "open" &&
-							!(yield* isMergedAway(claimed.orgId, incident.issueId))
+							!(yield* isClosedByMerge(claimed.orgId, incident))
 						) {
 							yield* dbExecute((db) =>
 								db.transaction(

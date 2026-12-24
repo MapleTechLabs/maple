@@ -176,13 +176,16 @@ it.effect("a page whose incident closed while it waited is never sent", () =>
 	}).pipe(Effect.provide(createTestDb(databases).layer)),
 )
 
-it.effect("a page still queued when its issue is merged into another is sent", () =>
+it.effect("a page queued when a merge closed its incident is sent, one closed before the merge is not", () =>
 	Effect.gen(function* () {
 		const database = yield* Database
 		const now = yield* Clock.currentTimeMillis
 		const orgId = OrgId.make("org_outbox")
 		const issueId = ErrorIssueId.make(randomUUID())
-		const incidentId = ErrorIncidentId.make(randomUUID())
+		const incidents = [
+			{ id: ErrorIncidentId.make(randomUUID()), key: "closed by the merge", resolvedAt: now },
+			{ id: ErrorIncidentId.make(randomUUID()), key: "closed before it", resolvedAt: now - 60_000 },
+		]
 		yield* database.execute((db) =>
 			db.run(
 				PG.insertInto(ErrorIssues).values({
@@ -204,48 +207,52 @@ it.effect("a page still queued when its issue is merged into another is sent", (
 		)
 		yield* database.execute((db) =>
 			db.run(
-				PG.insertInto(ErrorIncidents).values({
-					id: incidentId,
-					orgId,
-					issueId,
-					status: "resolved",
-					reason: "first_seen",
-					firstTriggeredAt: now,
-					lastTriggeredAt: now,
-					resolvedAt: now,
-					createdAt: now,
-					updatedAt: now,
-				}),
+				PG.insertInto(ErrorIncidents).values(
+					Arr.map(incidents, ({ id, resolvedAt }) => ({
+						id,
+						orgId,
+						issueId,
+						status: "resolved" as const,
+						reason: "first_seen" as const,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						resolvedAt,
+						createdAt: now,
+						updatedAt: now,
+					})),
+				),
 			),
 		)
 		yield* database.execute((db) =>
 			db.run(
-				PG.insertInto(ErrorNotificationDeliveries).values({
-					id: randomUUID(),
-					orgId,
-					destinationId: AlertDestinationId.make(randomUUID()),
-					deliveryKey: "merged",
-					attemptCount: 1,
-					payloadJson: {
-						kind: "open",
-						issueId,
-						incidentId,
-						serviceName: "checkout",
-						exceptionType: "TypeError",
-						severity: "warning",
-						threshold: 1,
-						count: 1,
-					},
-					status: "queued",
-					scheduledAt: now,
-					claimedAt: null,
-					claimExpiresAt: null,
-					claimedBy: null,
-					attemptedAt: null,
-					errorMessage: null,
-					createdAt: now,
-					updatedAt: now,
-				}),
+				PG.insertInto(ErrorNotificationDeliveries).values(
+					Arr.map(incidents, ({ id: incidentId, key }) => ({
+						id: randomUUID(),
+						orgId,
+						destinationId: AlertDestinationId.make(randomUUID()),
+						deliveryKey: key,
+						attemptCount: 1,
+						payloadJson: {
+							kind: "open" as const,
+							issueId,
+							incidentId,
+							serviceName: "checkout",
+							exceptionType: "TypeError",
+							severity: "warning",
+							threshold: 1,
+							count: 1,
+						},
+						status: "queued" as const,
+						scheduledAt: now,
+						claimedAt: null,
+						claimExpiresAt: null,
+						claimedBy: null,
+						attemptedAt: null,
+						errorMessage: null,
+						createdAt: now,
+						updatedAt: now,
+					})),
+				),
 			),
 		)
 
@@ -261,7 +268,7 @@ it.effect("a page still queued when its issue is merged into another is sent", (
 			},
 			(id) => `/errors/issues/${id}`,
 		)()
-		assert.deepStrictEqual(sent, ["merged"])
+		assert.deepStrictEqual(sent, ["closed by the merge"])
 	}).pipe(Effect.provide(createTestDb(databases).layer)),
 )
 
