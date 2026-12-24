@@ -119,7 +119,7 @@ export function registerTransitionErrorIssueTool(server: McpToolRegistrar) {
 				"Reasoning or context, shown on the issue timeline with the move; no separate comment_on_error_issue call is needed",
 			),
 			snooze_until: P.optionalTimestamp(
-				"For a `wontfix` move: time after which new occurrences reopen the issue as `triage`",
+				"For a `wontfix` move, or to change the snooze of an issue already in `wontfix`: time after which new occurrences reopen the issue as `triage`",
 			),
 		}),
 		hints: { readOnly: false, destructive: false, idempotent: true },

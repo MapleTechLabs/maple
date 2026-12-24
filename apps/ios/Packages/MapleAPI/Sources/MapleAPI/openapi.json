@@ -4975,6 +4975,7 @@
             "type": "string"
           },
           "snooze_until": {
+            "description": "Only read with `to_state: \"wontfix\"`: new events after this time reopen the issue as `triage`. Send it again with `wontfix` to change it; `null` clears it.",
             "type": "string"
           },
           "to_state": {

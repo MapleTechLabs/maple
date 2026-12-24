@@ -249,8 +249,12 @@ export const V2ErrorIssueTransitionParams = Schema.Struct({
 	to_state: WorkflowState,
 	// Recorded on the issue's event log with the transition.
 	note: Schema.optionalKey(Schema.String),
-	// Only meaningful with `to_state: "snoozed"`; `null` clears it.
-	snooze_until: Schema.optionalKey(Schema.NullOr(Timestamp)),
+	snooze_until: Schema.optionalKey(
+		Schema.NullOr(Timestamp).annotate({
+			description:
+				'Only read with `to_state: "wontfix"`: new events after this time reopen the issue as `triage`. Send it again with `wontfix` to change it; `null` clears it.',
+		}),
+	),
 	// The state the caller last read; when the issue has since moved, the request is a 409.
 	expected_state: Schema.optionalKey(WorkflowState),
 }).annotate({ identifier: "ErrorIssueTransitionParams", title: "Error issue transition parameters" })

@@ -734,7 +734,24 @@ const make: Effect.Effect<
 	)(function* (orgId, actorId, row, toState, opts = {}) {
 		const timestamp = opts.timestamp ?? (yield* Clock.currentTimeMillis)
 		const fromState = row.workflowState
-		if (fromState === toState) return row
+		if (fromState === toState) {
+			const snoozeUntil = opts.snoozeUntilMs
+			if (toState !== "wontfix" || snoozeUntil === undefined || snoozeUntil === row.snoozeUntil)
+				return row
+			// No move, but a new snooze: adding, extending or clearing one is the whole request.
+			yield* dbExecute((db) =>
+				db.run(
+					PG.update(ErrorIssues)
+						.set({ snoozeUntil, updatedAt: timestamp })
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(row.id), $.workflowState.eq("wontfix")]),
+				),
+			)
+			if (actorId) {
+				yield* recordEventAudit(orgId, row.id, actorId, "state_change", { fromState, toState })
+				yield* actorsService.touchActor(orgId, actorId, timestamp)
+			}
+			return yield* requireIssue(orgId, row.id)
+		}
 		// One transaction, because a `done` that committed the issue but lost the
 		// incident resolution or its timeline event could never be repaired: a
 		// retry sees `fromState === toState` and returns before reaching them.

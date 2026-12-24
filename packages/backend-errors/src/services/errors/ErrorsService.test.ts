@@ -343,6 +343,31 @@ describe("ErrorsService.claimIssue audit events", () => {
 				)
 			}).pipe(Effect.provide(makeErrorsLayer())),
 	)
+
+	it.effect(
+		"changes the snooze of an issue already in wontfix, and leaves one it was not given alone",
+		() =>
+			Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const actorService = yield* ErrorActorsService
+				yield* TestClock.setTime(TICK_MS)
+				const actor = yield* actorService.ensureUserActor(ORG, USER)
+				const issueId = asIssueId(randomUUID())
+				yield* seedIssue(issueId, { workflowState: "wontfix" })
+
+				const until = "2027-01-01T00:00:00.000Z"
+				const snoozed = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
+					snoozeUntil: until,
+				})
+				assert.strictEqual(snoozed.snoozeUntil, until)
+				const untouched = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix")
+				assert.strictEqual(untouched.snoozeUntil, until)
+				const cleared = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
+					snoozeUntil: null,
+				})
+				assert.isNull(cleared.snoozeUntil)
+			}).pipe(Effect.provide(makeErrorsLayer())),
+	)
 })
 
 it.effect("ErrorsService.proposeFix claims the issue", () =>
