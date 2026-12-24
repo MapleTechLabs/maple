@@ -155,6 +155,8 @@ Engineers and admins can change it:
 3. Turn **First seen**, **Regression** and **Auto-resolve** on or off, and set **Min. occurrence count** and **Notification severity**.
 4. Click **Save notification policy**.
 
+**Auto-resolve** sends a resolve when an incident that notified goes quiet, or when its issue is marked **Done**. On PagerDuty and incident.io that closes the page it opened.
+
 To notify for only some services or environments, fill in **Environment & service scope**. Each field takes comma-separated names, ignores case and accepts `*` wildcards, such as `preview-*`. Exclusions win over inclusions. When **Only environments** is set, errors without an environment do not notify.
 
 To send environments to different places, click **Add environment route** and pick its destinations. The default destinations receive everything no route matches, including errors without an environment. A route with no destinations also falls back to them.

@@ -169,6 +169,60 @@ const mergeNotificationPolicy = (
 
 const decodeUserIdSync = Schema.decodeUnknownSync(UserIdSchema)
 
+const parseNotificationDestinationIds: ErrorPolicyServiceApi["parseNotificationDestinationIds"] = (raw) =>
+	// Per entry: one unreadable id must not hide the valid destinations next to it.
+	Option.match(decodeStoredJsonArray(raw), {
+		onNone: () => [],
+		onSome: (parsed) => Arr.getSomes(Arr.map(parsed, (value) => decodeAlertDestinationId(value))),
+	})
+
+const parseNotificationEnvironmentRoutes: ErrorPolicyServiceApi["parseNotificationEnvironmentRoutes"] = (
+	raw,
+) =>
+	Option.match(decodeStoredJsonArray(raw), {
+		onNone: () => [],
+		onSome: (parsed) =>
+			Arr.flatMap(parsed, (entry) =>
+				Option.match(decodeStoredEnvironmentRoute(entry), {
+					onNone: () => [],
+					onSome: (route) => {
+						const environments = Arr.filter(
+							Arr.map(route.environments, (env) => Str.trim(env)),
+							(env) => env.length > 0,
+						)
+						if (environments.length === 0) return []
+						const destinationIds = Arr.getSomes(
+							Arr.map(route.destinationIds, (value) => decodeAlertDestinationId(value)),
+						)
+						return [
+							new ErrorNotificationEnvironmentRoute({
+								environments,
+								destinationIds: Arr.dedupe(destinationIds),
+							}),
+						]
+					},
+				}),
+			),
+	})
+
+const parseNotificationScopePatterns: ErrorPolicyServiceApi["parseNotificationScopePatterns"] = (raw) =>
+	Option.match(decodeStoredJsonArray(raw), {
+		onNone: () => [],
+		onSome: (parsed) => normalizeScopePatterns(Arr.filter(parsed, Schema.is(Schema.String))),
+	})
+
+/** Where a stored policy sends its notifications, and what it leaves out. */
+export const notificationPolicyRouting = (policy: ErrorNotificationPolicyRow) => ({
+	destinationIds: parseNotificationDestinationIds(policy.destinationIdsJson),
+	environmentRoutes: parseNotificationEnvironmentRoutes(policy.environmentRoutesJson),
+	scope: {
+		environments: parseNotificationScopePatterns(policy.environmentsJson),
+		excludeEnvironments: parseNotificationScopePatterns(policy.excludeEnvironmentsJson),
+		serviceNames: parseNotificationScopePatterns(policy.serviceNamesJson),
+		excludeServiceNames: parseNotificationScopePatterns(policy.excludeServiceNamesJson),
+	},
+})
+
 const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(function* () {
 	const database = yield* Database
 	const dbExecute = makeErrorDatabaseExecute(database, "ErrorPolicyService")
@@ -184,48 +238,6 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 		updatedAt: timestamp,
 		updatedBy: "system",
 	})
-
-	const parseNotificationDestinationIds: ErrorPolicyServiceApi["parseNotificationDestinationIds"] = (raw) =>
-		// Per entry: one unreadable id must not hide the valid destinations next to it.
-		Option.match(decodeStoredJsonArray(raw), {
-			onNone: () => [],
-			onSome: (parsed) => Arr.getSomes(Arr.map(parsed, (value) => decodeAlertDestinationId(value))),
-		})
-
-	const parseNotificationEnvironmentRoutes: ErrorPolicyServiceApi["parseNotificationEnvironmentRoutes"] = (
-		raw,
-	) =>
-		Option.match(decodeStoredJsonArray(raw), {
-			onNone: () => [],
-			onSome: (parsed) =>
-				Arr.flatMap(parsed, (entry) =>
-					Option.match(decodeStoredEnvironmentRoute(entry), {
-						onNone: () => [],
-						onSome: (route) => {
-							const environments = Arr.filter(
-								Arr.map(route.environments, (env) => Str.trim(env)),
-								(env) => env.length > 0,
-							)
-							if (environments.length === 0) return []
-							const destinationIds = Arr.getSomes(
-								Arr.map(route.destinationIds, (value) => decodeAlertDestinationId(value)),
-							)
-							return [
-								new ErrorNotificationEnvironmentRoute({
-									environments,
-									destinationIds: Arr.dedupe(destinationIds),
-								}),
-							]
-						},
-					}),
-				),
-		})
-
-	const parseNotificationScopePatterns: ErrorPolicyServiceApi["parseNotificationScopePatterns"] = (raw) =>
-		Option.match(decodeStoredJsonArray(raw), {
-			onNone: () => [],
-			onSome: (parsed) => normalizeScopePatterns(Arr.filter(parsed, Schema.is(Schema.String))),
-		})
 
 	const notificationRowToDocument = (row: ErrorNotificationPolicyRow) =>
 		new ErrorNotificationPolicyDocument({

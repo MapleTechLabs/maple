@@ -62,12 +62,8 @@ import { StackSymbolicator } from "@maple/backend-errors/sourcemaps/StackSymboli
 import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
-import { ErrorPolicyService } from "./ErrorPolicyService"
-import {
-	type ErrorEnvironmentObservation,
-	type ErrorNotificationScope,
-	mergeEnvironmentObservations,
-} from "./error-notification-routing"
+import { ErrorPolicyService, notificationPolicyRouting } from "./ErrorPolicyService"
+import { type ErrorEnvironmentObservation, mergeEnvironmentObservations } from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
@@ -115,9 +111,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const policies = yield* ErrorPolicyService
 	const fixVerification = yield* IssueFixVerificationService
 	const defaultPolicy = policies.defaultNotificationPolicy
-	const parsePolicyDestinations = policies.parseNotificationDestinationIds
-	const parsePolicyEnvironmentRoutes = policies.parseNotificationEnvironmentRoutes
-	const parsePolicyScopePatterns = policies.parseNotificationScopePatterns
 	const warehouse = yield* WarehouseQueryService
 	const earlyPromotionsPerDay = yield* EarlyPromotionsPerDay
 	// Starts the investigation agent when an incident opens (org opt-in).
@@ -625,14 +618,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					},
 				)
 
-		const policyDestinations = parsePolicyDestinations(policy.destinationIdsJson)
-		const policyEnvironmentRoutes = parsePolicyEnvironmentRoutes(policy.environmentRoutesJson)
-		const policyScope: ErrorNotificationScope = {
-			environments: parsePolicyScopePatterns(policy.environmentsJson),
-			excludeEnvironments: parsePolicyScopePatterns(policy.excludeEnvironmentsJson),
-			serviceNames: parsePolicyScopePatterns(policy.serviceNamesJson),
-			excludeServiceNames: parsePolicyScopePatterns(policy.excludeServiceNamesJson),
-		}
+		const routing = notificationPolicyRouting(policy)
 
 		// Query ClickHouse for triggering deployment environments for any fingerprint that does
 		// not already have a dispatched open incident, independently of open-time notification
@@ -768,9 +754,9 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					lastSeenMs: row.lastSeenMs,
 				})),
 				policy,
-				destinationIds: policyDestinations,
-				environmentRoutes: policyEnvironmentRoutes,
-				notificationScope: policyScope,
+				destinationIds: routing.destinationIds,
+				environmentRoutes: routing.environmentRoutes,
+				notificationScope: routing.scope,
 				windowEndMs,
 				autoResolveMinutes: ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 				claimToken: tickWindow.claimToken,

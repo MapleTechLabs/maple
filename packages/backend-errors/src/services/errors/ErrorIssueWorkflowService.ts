@@ -31,6 +31,9 @@ import {
 	ErrorIssueEvents,
 	ErrorIssuePullRequests,
 	ErrorIssueStates,
+	ErrorNotificationDeliveries,
+	ErrorNotificationPolicies,
+	type ErrorIncidentRow,
 	type ErrorIssueEventInsert,
 	type ErrorIssueEventRow,
 	type ErrorIssueRow,
@@ -43,7 +46,9 @@ import { SYSTEM_ERRORS_AGENT_NAME } from "@maple/domain/system-agents"
 import { currentTxid, readTxid } from "@maple/backend-platform/electric-txid"
 import { transitionRow } from "@maple/backend-platform/transition-row"
 import { ErrorActorsService } from "./ErrorActorsService"
+import { notificationPolicyRouting } from "./ErrorPolicyService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
+import { planIncidentResolve } from "./error-tick-incidents"
 import { issueFingerprintHashes } from "./issue-fingerprints"
 import { wakeIssueEscalationAfterCommit, writeIssueSeverity } from "./issue-severity"
 
@@ -616,6 +621,40 @@ const make: Effect.Effect<
 			}),
 		)
 
+	/** Queue what the auto-resolve would have sent, for the next tick's outbox drain to deliver. */
+	const queueResolves = (
+		db: MapleDb,
+		orgId: OrgId,
+		row: ErrorIssueRow,
+		closed: ReadonlyArray<ErrorIncidentRow>,
+		timestamp: number,
+	) =>
+		Effect.gen(function* () {
+			if (closed.length === 0) return
+			const [policy] = yield* db.run(
+				PG.from(ErrorNotificationPolicies)
+					.select()
+					.where(($) => [$.orgId.eq(orgId)]),
+			)
+			if (policy === undefined) return
+			const { destinationIds, environmentRoutes, scope } = notificationPolicyRouting(policy)
+			const input = {
+				orgId,
+				windowEndMs: timestamp,
+				policy,
+				destinationIds,
+				environmentRoutes,
+				notificationScope: scope,
+			}
+			const deliveries = Arr.flatMap(closed, (incident) => planIncidentResolve(input, incident, row))
+			if (deliveries.length === 0) return
+			yield* db.run(
+				PG.insertInto(ErrorNotificationDeliveries)
+					.values(deliveries)
+					.onConflictDoNothing({ target: ["deliveryKey", "destinationId"] }),
+			)
+		})
+
 	const applyTransitionInTx: ErrorIssueWorkflowServiceApi["applyTransitionInTx"] = (
 		db,
 		orgId,
@@ -717,11 +756,13 @@ const make: Effect.Effect<
 				),
 			)
 			if (toState === "done") {
-				yield* db.run(
+				const closed = yield* db.run(
 					PG.update(ErrorIncidents)
 						.set({ status: "resolved", resolvedAt: timestamp, updatedAt: timestamp })
-						.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id), $.status.eq("open")]),
+						.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id), $.status.eq("open")])
+						.returning(),
 				)
+				yield* queueResolves(db, orgId, row, closed, timestamp)
 				yield* db.run(
 					PG.update(ErrorIssueStates)
 						.set({ openIncidentId: null, updatedAt: timestamp })
