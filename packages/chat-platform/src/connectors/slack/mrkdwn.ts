@@ -1,3 +1,4 @@
+import { CLOSING_FENCE } from "../../render/split"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * Standard markdown → Slack's mrkdwn.
@@ -28,8 +29,6 @@ export const escapeMrkdwn = (text: string): string =>
 
 /** ```` ```lang ```` … ```` ``` ````, indented or not (a block inside a list is). mrkdwn keeps the fence, and drops the language tag. */
 const FENCE = /^\s*```/
-/** Only a bare fence closes: ```` ```sql ```` inside a block is its text. */
-const CLOSING_FENCE = /^\s*```+\s*$/
 
 /** `| a | b |` — a table only when a delimiter row (`| --- | --- |`) follows the header. */
 const TABLE_ROW = /^\s*\|.*\|\s*$/
