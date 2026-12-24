@@ -339,8 +339,8 @@ export const IssueSidebar = (
 			}).children(environmentValue(h, environments, windowCount)),
 			issue.resolvedVersions.length > 0 &&
 				DetailRailRow(h, {
-					label: "Resolved in",
-					title: Arr.join(issue.resolvedVersions, ", "),
+					label: "Known builds",
+					title: `Seen in these builds when it was last marked done, so errors from them do not reopen it: ${Arr.join(issue.resolvedVersions, ", ")}`,
 				}).children(
 					Typography(h, { size: "xs", tone: "foreground", mono: true, truncate: true }).children(
 						Arr.join(issue.resolvedVersions, ", "),
