@@ -135,7 +135,7 @@ export const WidgetPreview = PreviewDef.make({
 				chartRuntime: props.chartRuntime,
 				nowMs: props.nowMs,
 				timeZone: props.timeZone,
-				readWindow: readWindowOf(props.gate),
+				readWindow: readWindowOf(props.gate, null),
 				tableSort: model.tableSort,
 				onChart: (message): Msg => PreviewMessage.GotChartMessage({ message }),
 				onSort: (field, isText): Msg => PreviewMessage.ClickedSortColumn({ field, isText }),

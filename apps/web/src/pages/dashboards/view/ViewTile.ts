@@ -500,7 +500,7 @@ export const ViewTile = ViewTileDef.make({
 				chartRuntime: props.chartRuntime,
 				nowMs: props.nowMs,
 				timeZone: props.timeZone,
-				readWindow: readWindowOf(props.gate),
+				readWindow: readWindowOf(props.gate, model.answered.data),
 				tableSort: model.tableSort,
 				onChart: (message): Msg => ViewTileMessage.GotChartMessage({ message }),
 				onSort: (field, isText): Msg => ViewTileMessage.ClickedSortColumn({ field, isText }),
