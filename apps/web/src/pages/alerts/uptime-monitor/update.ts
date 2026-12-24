@@ -3,7 +3,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { formatMs } from "../../../kit/uptime/derive"
 import { toast } from "../../../app-requests"
 import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
-import { canManage, type UptimeMonitorDef, valueOf } from "./def"
+import { canManage, monitorOf, type UptimeMonitorDef, valueOf } from "./def"
 import { CheckMonitorNow, ReadUptimeClock, ToggleMonitorEnabled } from "./messages"
 
 type Update = Parameters<typeof UptimeMonitorDef.make>[0]["update"]
@@ -15,7 +15,7 @@ export const uptimeMonitorUpdate: Update = {
 	ClickedRetry: ($) => $.run(RefreshUptimeMonitor.make({})),
 	ClickedRetryStats: ($) => $.run(RefreshUptimeStats.make({})),
 	ClickedToggle: ($) => {
-		const monitor = valueOf($.queries.monitor)
+		const monitor = monitorOf($.props, $.queries.monitor)
 		return monitor === null || $.model.isToggling || !canManage($.props, $.queries.grants)
 			? $.model
 			: $.evolve({ isToggling: true }).run(
@@ -34,7 +34,7 @@ export const uptimeMonitorUpdate: Update = {
 	FailedToggleMonitor: ($, { failure }) =>
 		$.evolve({ isToggling: false }).run(toast("error", "Couldn't update the monitor", failure.message)),
 	ClickedCheckNow: ($) => {
-		const monitor = valueOf($.queries.monitor)
+		const monitor = monitorOf($.props, $.queries.monitor)
 		return monitor === null ||
 			$.model.isChecking ||
 			monitor.config.type !== "http" ||

@@ -1,10 +1,11 @@
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import { ShowToast } from "../../../app-requests"
 import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
 import { monitorOf } from "./def"
 import { uptimeMonitorFixtureProps } from "./fixtures"
-import { ReadUptimeClock, UptimeMonitorMessage } from "./messages"
+import { CheckMonitorNow, ReadUptimeClock, UptimeMonitorMessage } from "./messages"
 import { Effect, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
@@ -236,6 +237,13 @@ describe("uptime monitor page", () => {
 					s.loadFailed("monitor", toLoadFailure("offline"))
 					s.expect(text("Couldn't load the monitor")).toBeAbsent()
 					s.expect(region("Checks")).toExist()
+					s.click(button("Check now"))
+					s.expectExact(CheckMonitorNow)
+					s.resolve(
+						CheckMonitorNow,
+						UptimeMonitorMessage.FailedCheckMonitorNow({ failure: toLoadFailure("offline") }),
+					)
+					s.resolve(ShowToast, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
