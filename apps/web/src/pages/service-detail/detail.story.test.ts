@@ -447,7 +447,7 @@ describe("service detail tabs", () => {
 		))
 
 	it("the Operations tab says when it lists only the busiest", async () => {
-		const note = Locator.text("Showing the 25 busiest operations", { exact: false })
+		const note = Locator.text("the 25 busiest operations at most", { exact: false })
 		const named = (count: number) => Arr.makeBy(count, (i) => operation(`GET /${i}`, 0))
 		await ok(
 			Effect.gen(function* () {

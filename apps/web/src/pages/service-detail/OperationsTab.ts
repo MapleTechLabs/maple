@@ -196,7 +196,7 @@ const operationsBody = (
 			operations.length >= OPERATIONS_LIMIT
 				? [
 						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-							`Showing the ${OPERATIONS_LIMIT} busiest operations. Narrow the time range or environment to see others.`,
+							`This list holds the ${OPERATIONS_LIMIT} busiest operations at most. If one is missing, narrow the time range or environment.`,
 						),
 					]
 				: [],
