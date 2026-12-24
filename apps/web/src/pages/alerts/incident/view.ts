@@ -5,6 +5,7 @@ import type { Html } from "effect/ui/html"
 import { ruleToFormState } from "@maple/web-data/alerts/form-utils"
 import { buildIncidentTimeline } from "@maple/web-data/alerts/incident-timeline"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
+import { CopyButton } from "@maple/views/kit/CopyButton"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
@@ -28,6 +29,7 @@ import { GatedControl } from "../../../kit/GatedControl"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { SilenceBadge, SilenceButton, SilenceCheckFailed } from "../../../kit/SilenceMarks"
 import { SilenceDialogNoDeps } from "../silence-dialog/SilenceDialog"
+import { incidentAgentPrompt } from "./agent-prompt"
 import { IncidentBody } from "./body"
 import { groupPreviewOf, type IncidentView, ruleStatesOf } from "./derive"
 import {
@@ -223,6 +225,17 @@ const Loaded = (h: ViewH, model: IncidentModel, state: PageState, view: Incident
 					aiCardGate: h.props.context.aiCardGate,
 					isBusy: model.isStartingInvestigation || isPending(h.queries.investigation),
 					onInvestigate: Msg.ClickedInvestigate(),
+				}),
+				CopyButton(h, {
+					key: "incident-prompt-copy",
+					props: {
+						value: incidentAgentPrompt(view.incident, view.rule),
+						label: "agent prompt",
+						idleLabel: "Copy prompt",
+						variant: "outline",
+						size: "sm",
+						className: "text-foreground",
+					},
 				}),
 			),
 			rightPanel: IncidentRail(h, {
