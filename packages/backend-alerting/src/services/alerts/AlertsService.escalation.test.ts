@@ -594,4 +594,58 @@ describe("escalation chains", () => {
 			assert.lengthOf((yield* chains.list(orgId)).chains, 0)
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
 	})
+
+	it.effect("refuses to delete a destination the error or security settings notify", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_policy_guards")
+			const userId = asUserId("user_policy_guards")
+			const usesOf = (name: string, write: (id: string) => Promise<void>) =>
+				Effect.gen(function* () {
+					const { id } = yield* webhook(alerts, orgId, userId, name)
+					yield* Effect.promise(() => write(id))
+					const error = getError(
+						yield* Effect.exit(alerts.deleteDestination(orgId, adminGrants, id)),
+					)
+					return Schema.is(AlertDestinationInUseError)(error) ? error.message : "deleted"
+				})
+			const used = "Destination is still used by the settings for"
+			assert.strictEqual(
+				yield* usesOf("route", (id) =>
+					executeSql(
+						testDb,
+						`insert into error_notification_policies (org_id, environment_routes_json, updated_at, updated_by)
+						values ($1, $2::jsonb, now(), 'u')`,
+						[orgId, JSON.stringify([{ environments: ["production"], destinationIds: [id] }])],
+					),
+				),
+				`${used} error notifications`,
+			)
+			assert.strictEqual(
+				yield* usesOf("severity", (id) =>
+					executeSql(
+						testDb,
+						`insert into issue_escalation_policies (org_id, rules_json, updated_at, updated_by)
+						values ($1, $2::jsonb, now(), 'u')`,
+						[orgId, JSON.stringify([{ severity: "critical", destinationIds: [id] }])],
+					),
+				),
+				`${used} issue escalation`,
+			)
+			assert.strictEqual(
+				yield* usesOf("overdue", (id) =>
+					executeSql(
+						testDb,
+						`insert into security_finding_policies
+						(org_id, critical_days, high_days, medium_days, low_days, overdue_destination_ids, created_at, updated_at, updated_by)
+						values ($1, 1, 2, 3, 4, $2::jsonb, now(), now(), 'u')`,
+						[orgId, JSON.stringify([id])],
+					),
+				),
+				`${used} security due dates`,
+			)
+			assert.strictEqual(yield* usesOf("free", () => Promise.resolve()), "deleted")
+		}).pipe(Effect.provide(layerFor(testDb, { tracesAggregateRows: [] }, [])))
+	})
 })
