@@ -769,7 +769,15 @@ const make: Effect.Effect<
 					}),
 				),
 			)
-			if (!isChanged) return yield* movedMeanwhile(row.id, fromState, toState)
+			// No "retry": that would move an issue someone just reopened back to `wontfix`.
+			if (!isChanged)
+				return yield* new ErrorIssueTransitionError({
+					message:
+						"The issue left 'wontfix' before the new snooze was saved, so nothing changed. Re-read it before deciding.",
+					issueId: row.id,
+					fromState,
+					toState,
+				})
 			if (actorId) {
 				yield* recordEventAudit(orgId, row.id, actorId, type, {})
 				yield* actorsService.touchActor(orgId, actorId, timestamp)

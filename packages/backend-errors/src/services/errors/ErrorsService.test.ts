@@ -391,6 +391,29 @@ describe("ErrorsService.claimIssue audit events", () => {
 				)
 			}).pipe(Effect.provide(makeErrorsLayer())),
 	)
+
+	it.effect("leaves an issue that was reopened before its new snooze was saved", () =>
+		Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			const workflow = yield* ErrorIssueWorkflowService
+			const actorService = yield* ErrorActorsService
+			const actor = yield* actorService.ensureUserActor(ORG, USER)
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId, { workflowState: "wontfix" })
+			const seen = yield* workflow.requireIssue(ORG, issueId)
+			yield* errors.transitionIssue(ORG, actor.id, issueId, "triage")
+
+			const lost = yield* Effect.flip(
+				workflow.applyTransition(ORG, actor.id, seen, "wontfix", { snoozeUntilMs: TICK_MS }),
+			)
+			assert.strictEqual(lost._tag, "@maple/http/errors/ErrorIssueTransitionError")
+			assert.include(lost.message, "nothing changed")
+			const after = yield* workflow.requireIssue(ORG, issueId)
+			assert.strictEqual(after.workflowState, "triage")
+			assert.isNull(after.snoozeUntil)
+			assert.isFalse(Arr.some(yield* loadEventsForIssue(issueId), (event) => event.type === "snooze"))
+		}).pipe(Effect.provide(makeErrorsLayer())),
+	)
 })
 
 it.effect("ErrorsService.proposeFix claims the issue", () =>
