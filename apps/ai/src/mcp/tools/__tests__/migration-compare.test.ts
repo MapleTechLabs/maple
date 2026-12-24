@@ -91,6 +91,8 @@ const board = Schema.decodeUnknownSync(DashboardDocument)({
 				kind: "query",
 				resultShape: "breakdown",
 				queries: [query("q3", "avg_duration", "service.name")],
+				// The table shows two of the three routes.
+				transform: { limit: 2 },
 			},
 		},
 		{
@@ -197,6 +199,7 @@ interface Maple {
 	readonly p95?: number
 	readonly truncatedToStart?: string
 	readonly permissions?: Policy.Grants
+	readonly scopes?: ReadonlyArray<string>
 }
 
 const answerOf = (maple: Maple, metric: string) => {
@@ -223,6 +226,7 @@ const answerOf = (maple: Maple, metric: string) => {
 				data: [
 					{ name: "/pay", value: 90 },
 					{ name: "/cart", value: 20 },
+					{ name: "/health", value: 1 },
 				],
 			}
 	}
@@ -238,6 +242,7 @@ const layer = (db: TestDb, maple: Maple) =>
 			roles: [Schema.decodeSync(RoleName)("org:engineer")],
 			permissions: maple.permissions ?? Policy.grantsOf(["org:engineer"]),
 			authMode: "self_hosted",
+			...(maple.scopes && { scopes: maple.scopes }),
 		}),
 		Layer.mock(DashboardPersistenceService)({
 			get: () => Effect.succeed({ document: board, version: 1 }),
@@ -553,6 +558,27 @@ describe("compare_migration_item", () => {
 				])
 				expect(text).not.toContain("not-for-the-report")
 			}),
+		),
+	)
+
+	it.effect("needs the scope of an SLO or monitor to read its numbers", () =>
+		withItems(
+			() =>
+				Effect.gen(function* () {
+					expect(
+						yield* refusal(
+							"compare_migration_item",
+							paramsOf("slo", [{ name: "attainment", value: 99.8 }]),
+						),
+					).toContain("needs the `slos:read` scope")
+					expect(
+						yield* refusal(
+							"compare_migration_item",
+							paramsOf("monitor", [{ name: "interval_seconds", value: 60 }]),
+						),
+					).toContain("needs the `uptime_monitors:read` scope")
+				}),
+			{ scopes: ["migrations:write"] },
 		),
 	)
 

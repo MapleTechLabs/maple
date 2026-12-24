@@ -113,11 +113,9 @@ const valueOfQueries = (
 	if (first === undefined) return { failed: "Every query of this widget is hidden" }
 	if (first.reducedValue !== undefined) return { value: first.reducedValue, unit }
 	if (querySet?.resultShape === "breakdown") {
-		return {
-			value: Num.sumAll(Arr.map(shown, (query) => query.stats.rowCount)),
-			note: "Rows",
-			isRowCount: true,
-		}
+		const rows = Num.sumAll(Arr.map(shown, (query) => query.stats.rowCount))
+		const { limit = 0 } = dataSourceTransform(widget.dataSource) ?? {}
+		return { value: limit > 0 ? Num.min(rows, limit) : rows, note: "Rows", isRowCount: true }
 	}
 	const lines = Num.sumAll(Arr.map(shown, (query) => query.stats.seriesCount))
 	if (lines > 1) return { value: lines, note: "Lines", isRowCount: true }
@@ -175,7 +173,7 @@ export const valueOfRows = (
 		Arr.map(data.columns, (column) => (data.rowCount === 1 ? first?.[column] : undefined)),
 		isNumeric,
 	)
-	return numbers.length === 1
+	return numbers.length === 1 && widget.visualization !== "table"
 		? { value: Number(numbers[0]), unit }
 		: { value: data.rowCount, note: "Rows", isRowCount: true }
 }
@@ -389,8 +387,18 @@ const compareAlert = Effect.fnUntraced(function* (id: string, period: Comparison
 const sloIdOf = Schema.decodeSync(SloId)
 const monitorIdOf = Schema.decodeSync(UptimeMonitorId)
 
-const compareSlo = Effect.fnUntraced(function* (id: string, period: ComparisonPeriod, expected: Expected) {
+/** As on the tools of that kind: a key made by hand may hold `migrations` alone. */
+const requireScope = Effect.fnUntraced(function* (family: "slos" | "uptime_monitors") {
 	const tenant = yield* CurrentMcpTenant
+	if (scopeAllows(tenant.scopes, { family, access: "read" })) return tenant
+	return yield* new McpAuthInvalidError({
+		message: `${TOOL}: this needs the \`${family}:read\` scope, which this API key lacks.`,
+		reason: "insufficient_scope",
+	})
+})
+
+const compareSlo = Effect.fnUntraced(function* (id: string, period: ComparisonPeriod, expected: Expected) {
+	const tenant = yield* requireScope("slos")
 	const sent = yield* valuesNamed("an SLO", ["attainment"], expected)
 	const ratio = yield* (yield* SlosService)
 		.attainment(tenant, sloIdOf(id), { startMs: period.fromMs, endMs: period.toMs })
@@ -427,7 +435,7 @@ const targetOf = (config: UptimeMonitorConfig): string => {
 const withoutQuery = (url: string) => Str.replace(/[?#].*$/, "")(url)
 
 const compareMonitor = Effect.fnUntraced(function* (id: string, expected: Expected) {
-	const tenant = yield* CurrentMcpTenant
+	const tenant = yield* requireScope("uptime_monitors")
 	const sent = yield* valuesNamed("a monitor", ["interval_seconds"], expected)
 	const { config, intervalSeconds } = yield* (yield* UptimeMonitorsService)
 		.get(tenant.orgId, monitorIdOf(id))

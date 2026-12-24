@@ -397,6 +397,7 @@ const listOf = async (ctx, path, key) => {
 		const data = await get(ctx, path, { limit: "200", offset: String(found.length), sort: "created_at", order: "asc" })
 		const page = (Array.isArray(data) ? data : data?.[key]) ?? []
 		found.push(...page)
+		// A list without a total comes whole: SigNoz ignores the limit there.
 		if (page.length === 0 || !(data.total > found.length)) return found
 	}
 }
