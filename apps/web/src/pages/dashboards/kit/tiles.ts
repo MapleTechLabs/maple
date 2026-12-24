@@ -200,13 +200,14 @@ const TILE_TABLE = "[&_:is(th,td):first-child]:ps-3 [&_:is(th,td):last-child]:pe
  */
 export const tableColumnsOf = (widget: Widget, rows: ReadonlyArray<Row>): ReadonlyArray<Column> => {
 	const columns = columnsOf(widget, rows, () => true)
-	const row = rows[0]
-	if (row === undefined || "value" in row) return columns
+	// A group only one query answered lacks the other's key, so every row is asked.
+	const keys = Arr.dedupe(Arr.flatMap(rows, (row) => Rec.keys(row)))
+	if (keys.length === 0 || keys.includes("value")) return columns
 	const named = Arr.map(columns, (column) => column.field)
 	return Arr.flatMap(columns, (column) =>
 		column.field === "value"
 			? Arr.map(
-					Arr.filter(Rec.keys(row), (key) => !named.includes(key)),
+					Arr.filter(keys, (key) => !named.includes(key)),
 					(key): Column => ({ field: key, header: key, align: column.align }),
 				)
 			: [column],

@@ -25,6 +25,16 @@ test("a grouped table shows a column per query when two answer, and its saved on
 		["A", "A", undefined],
 		["Errors", "Errors", undefined],
 	])
+	// the first group answered by one query only
+	expect(
+		Arr.map(
+			headersOf([
+				{ name: "web", A: 0.1 },
+				{ name: "api", A: 0.02, Errors: 12 },
+			]),
+			([field]) => field,
+		),
+	).toEqual(["name", "A", "Errors"])
 	expect(headersOf([{ name: "api", value: 0.02 }])).toEqual([
 		["name", "service.name", undefined],
 		["value", "error_rate", "percent"],
