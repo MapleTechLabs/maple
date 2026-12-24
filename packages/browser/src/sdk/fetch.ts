@@ -175,8 +175,8 @@ function readRequest(
 	ignoreUrls: FetchInstrumentationConfig["ignoreUrls"],
 ): { readonly url: string; readonly options: Request | RequestInit } | undefined {
 	const isRequest = input instanceof Request
-	if (!isRequest && Object.prototype.toString.call(input) === "[object Request]") return undefined
 	try {
+		if (!isRequest && Object.prototype.toString.call(input) === "[object Request]") return undefined
 		const url = parseUrl(isRequest ? input.url : String(input)).href
 		if (isUrlIgnored(url, ignoreUrls)) return undefined
 		return { url, options: isRequest ? (init != null ? new Request(input, init) : input) : (init ?? {}) }

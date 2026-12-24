@@ -100,6 +100,25 @@ describe("instrumentFetch", () => {
 		expect(seen).toEqual([request])
 	})
 
+	it("hands fetch a URL whose tag cannot be read", async () => {
+		const seen: unknown[] = []
+		vi.stubGlobal("fetch", (input: unknown) => {
+			seen.push(input)
+			return Promise.resolve(new Response("ok"))
+		})
+		setup()
+		const url = new URL("/api/things", location.origin)
+		Object.defineProperty(url, Symbol.toStringTag, {
+			get: () => {
+				throw new Error("unreadable tag")
+			},
+		})
+		await fetch(url)
+
+		expect(seen).toHaveLength(1)
+		expect(seen[0] === url).toBe(true)
+	})
+
 	it("leaves a request fetch refuses to fetch, as a rejection", async () => {
 		vi.unstubAllGlobals()
 		setup()
