@@ -17,7 +17,7 @@ type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
 type $ = Parameters<Update["ReadClock"]>[0]
 
 /** The board's resolved variable values now. */
-const valuesOf = ($: $) => {
+export const valuesOf = ($: $) => {
 	const document = shownDocumentOf($.model, $.queries)
 	if (document === null) return {}
 	const isEditing = writeGateOf($.props, $.model, $.queries).isEditing
