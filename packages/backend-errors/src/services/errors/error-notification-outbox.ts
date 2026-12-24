@@ -13,6 +13,7 @@ import type {
 } from "@maple/backend-notifications/NotificationDispatcher"
 import type { makeErrorDatabaseExecute } from "./error-persistence"
 import {
+	deliveryKeyForErrorNotification,
 	formatErrorNotificationDedupeKey,
 	formatErrorNotificationGroupKey,
 	formatErrorNotificationTitle,
@@ -169,7 +170,7 @@ export const makeErrorNotificationOutbox = (
 
 					// A page that waited behind a retry must not reopen what has closed since.
 					if (payloadOption.value.kind === "open") {
-						const { incidentId } = payloadOption.value
+						const { incidentId, deploymentEnv } = payloadOption.value
 						const [incident] = yield* dbExecute((db) =>
 							db.run(
 								PG.from(ErrorIncidents)
@@ -178,6 +179,33 @@ export const makeErrorNotificationOutbox = (
 							),
 						)
 						if (incident !== undefined && incident.status !== "open") {
+							// Closed between the first claim and this read: nobody was paged, so nobody is owed
+							// the resolve that closing queued on seeing the claim.
+							if (claimed.attemptCount === 1) {
+								yield* dbExecute((db) =>
+									db.run(
+										PG.update(ErrorNotificationDeliveries)
+											.set({
+												status: "silenced",
+												errorMessage: "The page it resolves was never sent",
+												updatedAt: claimTime,
+											})
+											.where(($) => [
+												$.orgId.eq(claimed.orgId),
+												$.destinationId.eq(claimed.destinationId),
+												$.deliveryKey.eq(
+													deliveryKeyForErrorNotification(
+														claimed.orgId,
+														incidentId,
+														"resolve",
+														deploymentEnv ?? null,
+													),
+												),
+												$.status.eq("queued"),
+											]),
+									),
+								)
+							}
 							yield* dbExecute((db) =>
 								db.run(
 									PG.update(ErrorNotificationDeliveries)

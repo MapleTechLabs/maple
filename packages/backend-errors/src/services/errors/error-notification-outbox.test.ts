@@ -11,6 +11,7 @@ import type { NotificationRequest } from "@maple/backend-notifications/Notificat
 import { buildChatAlertBlocks } from "@maple/backend-notifications/delivery/transports/chat"
 import { makeErrorDatabaseExecute } from "./error-persistence"
 import { makeErrorNotificationOutbox } from "./error-notification-outbox"
+import { deliveryKeyForErrorNotification } from "./error-notification-routing"
 
 const databases: TestDb[] = []
 afterEach(() => cleanupTestDbs(databases))
@@ -170,6 +171,102 @@ it.effect("a page whose incident closed while it waited is never sent", () =>
 			[
 				{ deliveryKey: "open", status: "success" },
 				{ deliveryKey: "resolved", status: "silenced" },
+			],
+		)
+	}).pipe(Effect.provide(createTestDb(databases).layer)),
+)
+
+it.effect("a page closed before its first send takes its resolve with it", () =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		const orgId = OrgId.make("org_outbox")
+		const issueId = ErrorIssueId.make(randomUUID())
+		const incidentIds = {
+			unsent: ErrorIncidentId.make(randomUUID()),
+			retried: ErrorIncidentId.make(randomUUID()),
+		}
+		const cases = ["unsent", "retried"] as const
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorIncidents).values(
+					Arr.map(cases, (name) => ({
+						id: incidentIds[name],
+						orgId,
+						issueId,
+						status: "resolved" as const,
+						reason: "first_seen" as const,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						resolvedAt: now,
+						createdAt: now,
+						updatedAt: now,
+					})),
+				),
+			),
+		)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorNotificationDeliveries).values(
+					Arr.flatMap(cases, (name) => {
+						const destinationId = AlertDestinationId.make(randomUUID())
+						return Arr.map(["open", "resolve"] as const, (kind) => ({
+							id: randomUUID(),
+							orgId,
+							destinationId,
+							deliveryKey: deliveryKeyForErrorNotification(
+								orgId,
+								incidentIds[name],
+								kind,
+								"production",
+							),
+							attemptCount: name === "retried" && kind === "open" ? 1 : 0,
+							payloadJson: {
+								kind,
+								issueId,
+								incidentId: incidentIds[name],
+								serviceName: "checkout",
+								exceptionType: "TypeError",
+								deploymentEnv: "production",
+								severity: "warning",
+								threshold: 1,
+								count: 1,
+							},
+							status: "queued" as const,
+							// The resolve is due on the next drain, as when Done lands during this one.
+							scheduledAt: kind === "open" ? now : now + 60_000,
+							claimedAt: null,
+							claimExpiresAt: null,
+							claimedBy: null,
+							attemptedAt: null,
+							errorMessage: null,
+							createdAt: now,
+							updatedAt: now,
+						}))
+					}),
+				),
+			),
+		)
+
+		yield* makeErrorNotificationOutbox(
+			makeErrorDatabaseExecute(database, "ErrorsService"),
+			{ dispatch: () => Effect.die("nothing is due to send") },
+			(id) => `/errors/issues/${id}`,
+		)()
+
+		const deliveries = yield* database.execute((db) =>
+			db.run(PG.from(ErrorNotificationDeliveries).select("deliveryKey", "status")),
+		)
+		const key = (name: (typeof cases)[number], kind: "open" | "resolve") =>
+			deliveryKeyForErrorNotification(orgId, incidentIds[name], kind, "production")
+		assert.sameDeepMembers(
+			[...deliveries],
+			[
+				{ deliveryKey: key("unsent", "open"), status: "silenced" },
+				{ deliveryKey: key("unsent", "resolve"), status: "silenced" },
+				{ deliveryKey: key("retried", "open"), status: "silenced" },
+				// An earlier attempt may have arrived, so this one is still owed.
+				{ deliveryKey: key("retried", "resolve"), status: "queued" },
 			],
 		)
 	}).pipe(Effect.provide(createTestDb(databases).layer)),
