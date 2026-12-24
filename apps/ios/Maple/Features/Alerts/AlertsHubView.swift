@@ -100,6 +100,8 @@ final class AlertsHubModels {
 		case .incidents:
 			// The All filter lists resolved alerts too; the red number is the open ones.
 			guard let count = Self.count(incidents.state, where: { $0.incident.status == .open }) else { return nil }
+			// None open so far, with pages still to read: neither "0" nor "0+" would be true.
+			if count == 0, incidents.canLoadMore { return nil }
 			return UnderlineTabBadge(
 				text: incidents.canLoadMore ? "\(count)+" : "\(count)",
 				tint: count > 0 ? Token.destructive : Token.mutedForeground
