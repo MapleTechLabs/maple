@@ -286,7 +286,7 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 				identifier: "revokeApiKey",
 				summary: "Revoke an API key",
 				description:
-					"Permanently revokes an API key and returns the final object. A revoked key can no longer authenticate. Requires the `api_keys:write` scope and an org-admin role, except that a member may revoke an MCP key they created or a device key their own app minted, and an engineer a standard key they created. A key with scopes can only revoke keys within its own scopes.",
+					"Permanently revokes an API key and returns the final object. A revoked key can no longer authenticate. Requires the `api_keys:write` scope and an org-admin role, except that a member may revoke an MCP key they created or a device key their own app minted, and an engineer a standard key they created. A key with scopes can only revoke keys within its own scopes, never a key without scopes.",
 			}),
 		),
 	)
