@@ -188,6 +188,8 @@ export interface DependencyScanServiceApi {
 		query: {
 			readonly status?: DependencyFindingStatus | undefined
 			readonly repositoryId?: VcsRepositoryId | undefined
+			/** Only this advisory's findings, by its id or an alias. */
+			readonly advisoryId?: string | undefined
 		},
 	) => Effect.Effect<DependencyFindingsResponse, DependencyScanPersistenceError>
 	readonly updateFinding: (
@@ -506,6 +508,7 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 						status: query.status,
 						repositoryId: query.repositoryId,
 						repositoryIds: [...names.keys()],
+						advisoryId: query.advisoryId,
 					})
 					.pipe(Effect.mapError(persistence("Could not list findings")))
 				const production = yield* productionOrNone(tenant, connected)

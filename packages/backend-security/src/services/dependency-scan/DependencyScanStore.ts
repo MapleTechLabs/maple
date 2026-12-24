@@ -149,13 +149,15 @@ export interface DependencyScanStoreApi {
 		DependencyScanRow,
 		DependencyScanPersistenceError | DependencyScanNotFoundError | DependencyScanNotRunningError
 	>
-	/** Most severe first, then most recently updated. */
+	/** Open ones first, then most severe, then most recently updated. */
 	readonly listFindings: (input: {
 		readonly orgId: OrgId
 		readonly repositoryId?: VcsRepositoryId | undefined
 		/** Only these repositories, so the limit is spent on them; an empty list reads nothing. */
 		readonly repositoryIds?: ReadonlyArray<VcsRepositoryId> | undefined
 		readonly status?: DependencyFindingStatus | undefined
+		/** Only findings of this advisory, by its id or an alias (CVE-…, GHSA-…), in any case. */
+		readonly advisoryId?: string | undefined
 		readonly limit: number
 	}) => Effect.Effect<ReadonlyArray<DependencyFindingRow>, DependencyScanPersistenceError>
 	readonly getFinding: (input: {
@@ -221,6 +223,15 @@ const SEVERITY_RANK = {
 	low: 3,
 	unknown: 4,
 } satisfies Record<AdvisorySeverity, number>
+
+/** The advisory's own id or one of its aliases, in any case. */
+const hasAdvisory = ($: PG.ColumnAccessor<typeof DependencyFindings.columns>, advisoryId: string) => {
+	const wanted = Str.toLowerCase(advisoryId)
+	const aliased = PG.sql(
+		PG.bool,
+	)`exists (select 1 from jsonb_array_elements_text(${$.aliases}) as alias where lower(alias) = ${wanted})`
+	return PG.or(PG.lower($.advisoryId).eq(wanted), aliased.eq(true))
+}
 
 const RELATION_RANK = {
 	direct: 0,
@@ -742,6 +753,11 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 								Option.getOrUndefined(
 									Option.map(Option.fromUndefinedOr(input.status), (status) =>
 										$.status.eq(status),
+									),
+								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(input.advisoryId), (advisoryId) =>
+										hasAdvisory($, advisoryId),
 									),
 								),
 							])

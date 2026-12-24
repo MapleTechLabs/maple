@@ -138,7 +138,7 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 				[
 					wanted("code") ? findings.readCode(tenant) : skip,
 					wanted("dependencies") || wanted("code")
-						? findings.readDependencies(tenant, { repository: params.repository })
+						? findings.readDependencies(tenant, { repository: params.repository, status })
 						: skip,
 					wanted("exposure") ? findings.readExposure(tenant, window) : skip,
 					wanted("runtimes") ? findings.readRuntimes(tenant, window) : skip,
