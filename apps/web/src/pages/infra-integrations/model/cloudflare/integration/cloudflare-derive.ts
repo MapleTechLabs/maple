@@ -110,7 +110,7 @@ export const isAccountScoped = (raw: string | null): boolean =>
 	raw !== null && describeCloudflareError(raw).scope === "account"
 
 /** `watched` is optional on the wire for deploy-window compat; absent means collected. */
-const isWatched = (zone: { readonly watched?: boolean }): boolean => zone.watched ?? true
+export const isWatched = (zone: { readonly watched?: boolean }): boolean => zone.watched ?? true
 
 export interface ZoneEntry {
 	readonly key: string

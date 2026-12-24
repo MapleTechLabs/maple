@@ -139,6 +139,10 @@ export const CF_REFUSAL_OVER = status({
 		z.watched === false ? { ...z, lastError: "Cloudflare: access denied" } : z,
 	),
 })
+/** Only the account's Workers are refused; its zones stream on. */
+export const CF_WORKERS_REFUSED = status({
+	workers: { ...WORKERS, enabled: false, lastError: "Cloudflare: access denied" },
+})
 export const CF_REVOKED = status({
 	zones: REVOKED_ZONES,
 	accounts: [account("acc_acme", "Acme", REVOKED_ZONES, { revoked: true })],

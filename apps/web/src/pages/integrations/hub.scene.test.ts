@@ -6,7 +6,7 @@ import { Navigate } from "../../app-requests"
 import { ABSENT, dataSource, LINEAR_CONNECTED, PROMETHEUS_TARGET } from "./fixture-data"
 import { RetryStatuses } from "./hub-messages"
 import { button, givenHub, run, text } from "./hub-scene"
-import { CF_REFUSED } from "./providers/cloudflare-fixtures-data"
+import { CF_REFUSED, CF_WORKERS_REFUSED } from "./providers/cloudflare-fixtures-data"
 import { ALL_ABSENT, type StatusAnswers } from "./hub-states"
 
 const navigate = (url: string) => Navigate.make({ url, isReplace: false })
@@ -73,6 +73,10 @@ it("integrations hub", async () => {
 					statuses: { ...connected(), cloudflare: { ok: CF_REFUSED } },
 				})
 				s.expect(button(/^Cloudflare.*Traffic collection paused/)).toExist()
+				const workers = yield* givenHub({
+					statuses: { ...connected(), cloudflare: { ok: CF_WORKERS_REFUSED } },
+				})
+				workers.expect(button(/^Cloudflare.*Workers sync failing/)).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()
