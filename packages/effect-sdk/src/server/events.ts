@@ -267,7 +267,7 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		if (accepted >= sent || warnedAboutRefused) return
 		warnedAboutRefused = true
 		console.warn(
-			`[MapleEvents] Maple stored ${accepted} of ${sent} events. It drops names that start with "$" or are longer than 128 bytes, and timestamps more than 30 days old or 1 day ahead. A paused ingest key stores nothing.`,
+			`[MapleEvents] Maple stored ${accepted} of ${sent} events. It drops names longer than 128 bytes, names that start with "$" other than $identify, $groupidentify and $screen, and timestamps more than 30 days old or 1 day ahead. A paused ingest key stores nothing.`,
 		)
 	}
 	// Host-app-facing developer warnings, same posture as `warnIfDoomed` in
