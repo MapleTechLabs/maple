@@ -166,7 +166,13 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 		// Unknown, not empty: sends stay blocked until a retry reads it.
 		case "FailedLoadHistory":
 			return stepOf(
-				message.generation === model.generation ? { ...model, historyError: message.error } : model,
+				message.generation === model.generation
+					? {
+							...model,
+							messages: Arr.map(model.messages, finalizeStreamingText),
+							historyError: message.error,
+						}
+					: model,
 			)
 		case "ClickedRetryHistory":
 			return model.historyReady || model.historyError === null ? stepOf(model) : reload(model)
@@ -258,6 +264,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				? reload(model)
 				: stepOf({
 						...model,
+						messages: Arr.map(model.messages, finalizeStreamingText),
 						status: "ready",
 						stream: null,
 						historyReady: false,

@@ -236,6 +236,20 @@ test("chat conversation", () => {
 			]),
 		).model
 		expect(more.messages[0]?.parts).toMatchObject([{ text: "The p95 doubled.", state: "done" }])
+		// a tail or a reload that fails leaves the sentence as it stands, not still being written
+		const failed = Message.FailedChatStream({ generation: opened.generation, message: "Lost connection" })
+		const silent = step(opened, failed).model
+		expect.soft(silent.messages[0]?.parts).toMatchObject([{ text: "The p95 ", state: "done" }])
+		const partial = step(
+			opened,
+			events(1, [{ type: "text-delta", seq: 6, messageId: "r", text: "doubled" }]),
+		).model
+		const reloading = step(partial, failed).model
+		const unread = step(
+			reloading,
+			Message.FailedLoadHistory({ generation: reloading.generation, error: "Offline" }),
+		).model
+		expect(unread.messages[0]?.parts).toMatchObject([{ text: "The p95 doubled", state: "done" }])
 	}
 	{
 		// probe approval joins the session follow-up without posting a second message
