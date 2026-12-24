@@ -7,6 +7,7 @@ import { summarizeUpstreamBody } from "@maple/backend-core/ingest/upstream-body"
 import type { GatewayRequest } from "./otlp"
 
 const REQUEST_TIMEOUT = Duration.seconds(60)
+const BODY_TIMEOUT = Duration.seconds(10)
 /** When a busy gateway does not say how long to wait. */
 const BUSY_WAIT_MS = 30_000
 
@@ -89,6 +90,7 @@ export const sendToGateway = Effect.fn("MigrationImport.sendToGateway")(function
 			),
 		)
 		.pipe(
+			Effect.timeout(REQUEST_TIMEOUT),
 			Effect.annotateSpans({
 				"peer.service": "ingest",
 				"server.address": new URL(gateway.baseUrl).hostname,
@@ -97,7 +99,10 @@ export const sendToGateway = Effect.fn("MigrationImport.sendToGateway")(function
 				Effect.map(
 					// With a 200 the gateway has the data, also when its answer gets lost: sent again,
 					// all of it would be there twice.
-					Effect.orElseSucceed(response.text, () => ""),
+					response.text.pipe(
+						Effect.timeout(BODY_TIMEOUT),
+						Effect.orElseSucceed(() => ""),
+					),
 					(text): GatewayAnswer => {
 						const { status, headers } = response
 						if (status < 300) return { _tag: "Taken", refused: refusedIn(text, request.records) }
@@ -111,7 +116,6 @@ export const sendToGateway = Effect.fn("MigrationImport.sendToGateway")(function
 					},
 				),
 			),
-			Effect.timeout(REQUEST_TIMEOUT),
 			Effect.catch((error) =>
 				Effect.succeed<GatewayAnswer>({
 					_tag: "Failed",

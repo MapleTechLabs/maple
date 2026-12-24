@@ -23,9 +23,17 @@ export interface WidgetVariables {
 	readonly notes: ReadonlyArray<string>
 	/** Referenced variables that came out empty: a chart filtered on them shows nothing. */
 	readonly unresolved: ReadonlyArray<string>
+	/** Referenced variables whose options could not be listed: the board does not run the widget then. */
+	readonly unlisted: ReadonlyArray<string>
 }
 
-export const NO_WIDGET_VARIABLES: WidgetVariables = { values: {}, used: {}, notes: [], unresolved: [] }
+export const NO_WIDGET_VARIABLES: WidgetVariables = {
+	values: {},
+	used: {},
+	notes: [],
+	unresolved: [],
+	unlisted: [],
+}
 
 export interface VariableOptions {
 	readonly options: ReadonlyArray<string>
@@ -219,6 +227,10 @@ export const resolveWidgetVariables = Effect.fn("McpWidgetVariables.resolve")(fu
 		unresolved: Arr.map(
 			Arr.filter(described, (d) => d.empty),
 			(d) => d.name,
+		),
+		unlisted: Arr.map(
+			Arr.filter(resolved, ({ failed }) => failed),
+			({ variable }) => variable.name,
 		),
 	} satisfies WidgetVariables
 })

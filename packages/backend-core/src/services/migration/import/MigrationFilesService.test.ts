@@ -4,7 +4,13 @@ import { inMemoryObjectStore, MigrationUploadBucket } from "@maple/backend-platf
 import { type PollersClusterTrigger, PollersClusterWake } from "@maple/backend-platform/cluster-wake"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
-import { MigrationActivity, MigrationFiles, Migrations, MigrationServices } from "@maple/db/tables"
+import {
+	MigrationActivity,
+	MigrationDays,
+	MigrationFiles,
+	Migrations,
+	MigrationServices,
+} from "@maple/db/tables"
 import type { MigrationFileState } from "@maple/domain/migration/model"
 import { Array as Arr, Effect, Layer, String as Str } from "effect"
 import { TestClock } from "effect/testing"
@@ -246,6 +252,30 @@ describe("MigrationFilesService", () => {
 			assert.isNull((yield* daysOf())[0]?.parts)
 			const [day] = yield* report(1)
 			assert.deepInclude(day, { uploaded: true, uploaded_records: 2 })
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("forgets what was counted for a day when another part of it arrives", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			yield* seedMigration({ now: NOW })
+			yield* upload(fileOf([log("a")]))
+			yield* report(1)
+			yield* setState("imported")
+			yield* Database.use((database) =>
+				database.execute((db) =>
+					db.run(
+						PG.update(MigrationDays)
+							.set({ mapleRecords: 1, checkedAt: NOW })
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				),
+			)
+			yield* upload(fileOf([log("b")], { part: 1 }))
+			const [day] = yield* report(2, 2)
+			// The first part's number would read as a match for the whole day.
+			assert.deepInclude(day, { uploaded: true, uploaded_records: 2, maple_records: null })
 		}).pipe(Effect.provide(world.layer))
 	})
 
