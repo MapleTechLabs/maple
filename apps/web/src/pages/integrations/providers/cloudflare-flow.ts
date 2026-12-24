@@ -131,7 +131,7 @@ const ReadsRail = (h: H) =>
 			{
 				icon: "BracketsCurlyIcon",
 				title: "Workers",
-				detail: "Invocations, errors and CPU time, on the service map",
+				detail: "Invocations, errors and CPU time per script",
 			},
 			{ icon: "ShieldIcon", title: "DNS and firewall", detail: "DNS queries, WAF and firewall events" },
 		],
@@ -152,7 +152,7 @@ const ShowsUpRail = (h: H) =>
 			{
 				icon: "NetworkNodesIcon",
 				title: "Service map",
-				detail: "Workers appear as nodes once they serve traffic",
+				detail: "Edge metrics on Workers that also send traces",
 			},
 			connectionTabItem("Reconnect, Disconnect"),
 		],
@@ -330,7 +330,7 @@ const resourceRows = (
 					{
 						state: "done",
 						title: workers > 0 ? `Workers found: ${workers}` : "Workers",
-						detail: "Added to the service map as they serve traffic",
+						detail: "Listed under Infrastructure as they serve traffic",
 					} satisfies CheckRow<Msg>,
 				]),
 	]
