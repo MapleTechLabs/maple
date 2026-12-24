@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, String as Str } from "effect"
-import { compileUnsafe, compileUnionUnsafe } from "@maple-dev/effect-orm/clickhouse"
+import { String as Str } from "effect"
+import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import {
 	serviceOverviewQuery,
 	serviceCatalogQuery,
@@ -164,18 +164,13 @@ describe("serviceUsageQuery", () => {
 })
 
 describe("servicesFacetsQuery", () => {
-	it("emits a non-empty-filtered branch per facet type the UI keys on", () => {
-		const q = servicesFacetsQuery()
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		const facetTypes = Arr.map(Arr.fromIterable(Str.matchAll(/'(\w+)' AS facetType/g)(sql)), (m) => m[1])
-		expect(facetTypes).toEqual(
-			expect.arrayContaining(["environment", "namespace", "commit_sha", "service"]),
-		)
-		expect(sql).toContain("bEnvironment != ''")
-		expect(sql).toContain("bServiceNamespace != ''")
-		expect(sql).toContain("bCommitSha != ''")
-		expect(sql).toContain("bServiceName != ''")
-		expect(sql).toContain("FROM service_overview_spans")
-		expect(sql).toContain("FROM service_overview_hourly")
+	it("reads the window once for every facet type the UI keys on", () => {
+		const { sql, tenantScope } = compileUnsafe(servicesFacetsQuery(), baseParams)
+		expect(tenantScope).toBe("single-tenant")
+		for (const facetType of ["environment", "namespace", "commit_sha", "service"]) {
+			expect(sql).toContain(`('${facetType}', `)
+		}
+		expect(Str.split(sql, "FROM service_overview_spans")).toHaveLength(2)
+		expect(Str.split(sql, "FROM service_overview_hourly")).toHaveLength(2)
 	})
 })

@@ -20,6 +20,7 @@ const ORG = "org_migration_days"
 const dayBefore = (days: number) =>
 	Str.slice(0, 10)(DateTime.formatIso(DateTime.subtract(DateTime.nowUnsafe(), { days })))
 const OLDER = dayBefore(4)
+const IMPORTED = dayBefore(3)
 const NEWER = dayBefore(2)
 const OUTSIDE = dayBefore(9)
 
@@ -30,12 +31,14 @@ const ROWS = [
 	{ service: "api", environment: "production", at: `${OUTSIDE} 09:00:00` },
 	{ service: "nobody-asked", environment: "production", at: `${NEWER} 09:00:00` },
 	{ org: "org_other", service: "api", environment: "production", at: `${NEWER} 09:00:00` },
+	{ scope: CH.MIGRATION_SCOPE, service: "api", environment: "production", at: `${IMPORTED} 09:00:00` },
+	{ scope: CH.MIGRATION_SCOPE, service: "api", environment: "production", at: `${OLDER} 01:00:00` },
 ]
 const valuesOf = (row: (at: string, resource: string) => string) =>
 	Arr.join(
-		Arr.map(ROWS, ({ org, service, environment, at }) => {
+		Arr.map(ROWS, ({ org, scope, service, environment, at }) => {
 			const resource = `map('deployment.environment.name', '${environment}')`
-			return `('${org ?? ORG}', '${service}', ${row(`'${at}'`, resource)})`
+			return `('${org ?? ORG}', '${service}', '${scope ?? ""}', ${row(`'${at}'`, resource)})`
 		}),
 		", ",
 	)
@@ -52,8 +55,8 @@ const read = async (sql: string) => {
 	})
 	return (JSON.parse(body) as { readonly data: ReadonlyArray<Record<string, unknown>> }).data
 }
-const knownDays = async (signal: "logs" | "traces" | "metrics") => {
-	const compiled = Effect.runSync(CH.compileUnion(CH.migrationKnownDaysQuery(signal, ["api"]), params))
+const daysOf = async (query: ReturnType<typeof CH.migrationOwnDaysQuery>) => {
+	const compiled = Effect.runSync(CH.compileUnion(query, params))
 	const rows = await Effect.runPromise(compiled.decodeRows(await read(compiled.sql)))
 	return Arr.map(rows, (row) => [row.environment, row.day, Str.slice(0, 19)(row.firstSeen)]).sort()
 }
@@ -64,19 +67,19 @@ describe.skipIf(!clickhouseE2eEnabled)("the days a migration finds in Maple", ()
 			await clickhouseExec(`CREATE DATABASE ${database}`)
 			await applyRealMigrations(database)
 			await clickhouseExec(
-				`INSERT INTO logs (OrgId, ServiceName, Timestamp, TimestampTime, Body, SeverityText, ResourceAttributes) VALUES ${valuesOf(
+				`INSERT INTO logs (OrgId, ServiceName, ScopeName, Timestamp, TimestampTime, Body, SeverityText, ResourceAttributes) VALUES ${valuesOf(
 					(at, resource) => `${at}, ${at}, 'line', 'INFO', ${resource}`,
 				)}`,
 				database,
 			)
 			await clickhouseExec(
-				`INSERT INTO traces (OrgId, ServiceName, Timestamp, TraceId, SpanId, SpanName, SpanKind, Duration, StatusCode, ResourceAttributes) VALUES ${valuesOf(
+				`INSERT INTO traces (OrgId, ServiceName, ScopeName, Timestamp, TraceId, SpanId, SpanName, SpanKind, Duration, StatusCode, ResourceAttributes) VALUES ${valuesOf(
 					(at, resource) => `${at}, 't', 's', 'GET /', 'Server', 1000000, 'Ok', ${resource}`,
 				)}`,
 				database,
 			)
 			await clickhouseExec(
-				`INSERT INTO metrics_gauge (OrgId, ServiceName, StartTimeUnix, TimeUnix, MetricName, Value, ResourceAttributes) VALUES ${valuesOf(
+				`INSERT INTO metrics_gauge (OrgId, ServiceName, ScopeName, StartTimeUnix, TimeUnix, MetricName, Value, ResourceAttributes) VALUES ${valuesOf(
 					(at, resource) => `${at}, ${at}, 'queue.depth', 1, ${resource}`,
 				)}`,
 				database,
@@ -92,19 +95,26 @@ describe.skipIf(!clickhouseE2eEnabled)("the days a migration finds in Maple", ()
 	it("names each day per environment with the hour of its first log or span", async () => {
 		const days = [
 			["development", NEWER, `${NEWER} 23:00:00`],
-			["production", OLDER, `${OLDER} 09:00:00`],
+			["production", OLDER, `${OLDER} 01:00:00`],
+			["production", IMPORTED, `${IMPORTED} 09:00:00`],
 		]
-		assert.deepStrictEqual(await knownDays("logs"), days)
-		assert.deepStrictEqual(await knownDays("traces"), days)
+		assert.deepStrictEqual(await daysOf(CH.migrationKnownDaysQuery("logs", ["api"])), days)
+		assert.deepStrictEqual(await daysOf(CH.migrationKnownDaysQuery("traces", ["api"])), days)
 	})
 
-	it("reads the raw points of metrics, on the days the usage rollup has any", async () => {
-		assert.deepStrictEqual(await knownDays("metrics"), [
+	it("reads the raw rows without imported ones", async () => {
+		const own = [
 			["development", NEWER, `${NEWER} 23:59:59`],
 			["production", OLDER, `${OLDER} 09:40:00`],
-		])
+		]
+		assert.deepStrictEqual(await daysOf(CH.migrationOwnDaysQuery("logs", ["api"])), own)
+		assert.deepStrictEqual(await daysOf(CH.migrationOwnDaysQuery("traces", ["api"])), own)
+		assert.deepStrictEqual(await daysOf(CH.migrationOwnDaysQuery("metrics", ["api"])), own)
+	})
+
+	it("names the days the usage rollup has metric points of", async () => {
 		const compiled = Effect.runSync(CH.compile(CH.migrationMetricDaysQuery(["api"]), params))
 		const rows = await Effect.runPromise(compiled.decodeRows(await read(compiled.sql)))
-		assert.deepStrictEqual(Arr.map(rows, ({ day }) => day).sort(), [OLDER, NEWER])
+		assert.deepStrictEqual(Arr.map(rows, ({ day }) => day).sort(), [OLDER, IMPORTED, NEWER])
 	})
 })

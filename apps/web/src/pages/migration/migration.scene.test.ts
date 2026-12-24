@@ -258,6 +258,25 @@ it("leaves a tool out only after the question", async () => {
 	).resolves.toBeUndefined()
 })
 
+it("leaves a service out that Maple would wait for, but not the last one", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const migration = MIGRATION_AT.services_going_live
+				const silent = Arr.map(migration.services, (service) => ({ ...service, live_since: null }))
+				const s = yield* showing({ ...migration, services: Arr.take(silent, 2) })
+				s.expect(button("Leave out")).toHaveCount(2)
+				s.click(Locator.inside(HtmlLocator.role("row", { name: /^web /u }), button("Leave out")))
+				s.click(Locator.inside(HtmlLocator.role("alertdialog"), button("Go on without it")))
+				s.expectExact(changeRequest("skip_service", { skip_service: "web" }))
+				s.resolve(ChangeMigration, settled("skip_service", migration))
+				const last = yield* showing({ ...migration, services: Arr.take(silent, 1) })
+				last.expect(button("Leave out")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("takes a person's word for a merge, and locks the other changes until the API answers", async () => {
 	await expect(
 		run(
@@ -377,6 +396,29 @@ it("lists the days that differ before the ones that match", async () => {
 	).resolves.toBeUndefined()
 })
 
+it("names the days Maple had already, and does not count days before they are compared", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.importing, {
+					sheet: { _tag: "Days", tool: "datadog", signal: "logs" },
+				})
+				const day = { ...MIGRATION_DAYS[1]!, uploaded_records: 100, maple_records: null }
+				s.loaded("days", [
+					{ ...day, day: "2026-12-10", imported_records: 0, cut_records: 100 },
+					{ ...day, day: "2026-12-11", imported_records: 0, cut_records: 0 },
+					{ ...day, day: "2026-12-12", imported_records: 100, cut_records: 0 },
+				])
+				const sheet = HtmlLocator.role("dialog")
+				s.expect(Locator.inside(sheet, Locator.text("Already in Maple"))).toExist()
+				s.expect(Locator.text("Still to import")).toExist()
+				s.expect(Locator.text("Not compared yet")).toExist()
+				s.expect(Locator.text("The days are compared once all of them are imported")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("offers to pause what is on its way, also for a service that went live after the import was done", async () => {
 	await expect(
 		run(
@@ -385,6 +427,14 @@ it("offers to pause what is on its way, also for a service that went live after 
 				late.expect(button("Pause import")).toExist()
 				const waiting = yield* showing(MIGRATION_AT.waiting_for_last_day)
 				waiting.expect(button("Pause import")).toExist()
+				// The agent asks for help while Maple imports what it has sent.
+				const stuck = yield* showing(MIGRATION_AT.agent_stuck)
+				stuck.expect(button("Pause import")).toExist()
+				stuck.expect(button("Continue import")).toBeAbsent()
+				// Paused there, the step stays the same, so the way on is up here.
+				const paused = yield* showing({ ...MIGRATION_AT.agent_stuck, import_state: "paused" })
+				paused.expect(button("Pause import")).toBeAbsent()
+				paused.expect(button("Continue import")).toExist()
 				const over = yield* showing({ ...MIGRATION_AT.uploading, import_state: "done" })
 				over.expect(button("Pause import")).toBeAbsent()
 			}),

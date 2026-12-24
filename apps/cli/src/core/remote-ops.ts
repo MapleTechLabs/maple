@@ -19,6 +19,7 @@ import {
 	String as Str,
 } from "effect"
 import { MetricName, ServiceName, SpanId, TraceId } from "@maple/domain"
+import { AlertIncidentPublicId, AlertRulePublicId, type V2AlertIncident } from "@maple/domain/http/v2"
 import { MAX_LIST_RANGE_SECONDS } from "@maple/query-engine"
 import { clusterLogPatterns } from "@maple/query-engine/observability"
 import type {
@@ -32,7 +33,7 @@ import type {
 	SpanResult,
 } from "@maple/query-engine/observability"
 import type { ListMetricsRow as ListMetricsOutput } from "@maple/query-engine/ch"
-import { CliNotFoundError } from "../lib/errors"
+import { CliNotFoundError, CliUsageError } from "../lib/errors"
 import type { Range } from "./time"
 import { type MapleV2Client, toV2Window, unsupportedInRemote } from "./v2-client"
 
@@ -699,3 +700,79 @@ export const promqlMetricNames = (client: MapleV2Client, p: { range: Range }) =>
 		(response) => response.data,
 	)
 }
+
+const INCIDENT_NOT_FOUND_TAG = "@maple/http/errors/AlertIncidentNotFoundError"
+const INCIDENT_RESOLVED_TAG = "@maple/http/errors/AlertIncidentResolvedError"
+
+/** The client decodes public ids to internal ones; print the `inc_…` form every other surface uses. */
+const toIncident = (incident: V2AlertIncident) => ({
+	id: Schema.encodeSync(AlertIncidentPublicId)(incident.id),
+	ruleId: Schema.encodeSync(AlertRulePublicId)(incident.rule_id),
+	ruleName: incident.rule_name,
+	group: incident.group_label ?? incident.group_key,
+	severity: incident.severity,
+	status: incident.status,
+	signalType: incident.signal_type,
+	lastValue: incident.last_observed_value,
+	threshold: incident.threshold,
+	openedAt: incident.first_triggered_at,
+	acknowledgedAt: incident.acknowledged_at,
+	acknowledgedBy: incident.acknowledged_by?.name ?? null,
+	resolvedAt: incident.resolved_at,
+})
+export type AlertIncidentOutput = ReturnType<typeof toIncident>
+
+const parseId = <A>(schema: Schema.Codec<A, string>, value: string, hint: string) =>
+	Schema.decodeEffect(schema)(value).pipe(
+		Effect.mapError(() => new CliUsageError({ message: `${value} is not a valid id`, hint })),
+	)
+
+export const listAlertIncidents = (
+	client: MapleV2Client,
+	p: {
+		status: "open" | "resolved" | "all"
+		pagedMe: boolean
+		rule: Option.Option<string>
+		limit: number
+		cursor: Option.Option<string>
+	},
+) =>
+	Effect.gen(function* () {
+		const rule = yield* Effect.transposeOption(
+			Option.map(p.rule, (id) =>
+				parseId(AlertRulePublicId, id, "pass the rule's alrt_ id, as `maple incidents` prints it"),
+			),
+		)
+		const page = yield* client.alertIncidents.list({
+			query: {
+				limit: clampListLimit(p.limit),
+				status: p.status === "all" ? undefined : p.status,
+				paged: p.pagedMe ? "me" : undefined,
+				rule_id: Option.getOrUndefined(rule),
+				cursor: Option.getOrUndefined(p.cursor),
+			},
+		})
+		return { incidents: Arr.map(page.data, toIncident), nextCursor: page.next_cursor }
+	})
+
+export const respondToAlertIncident = (
+	client: MapleV2Client,
+	p: { id: string; action: "acknowledge" | "unacknowledge" | "resolve" },
+) =>
+	Effect.gen(function* () {
+		const id = yield* parseId(AlertIncidentPublicId, p.id, "find the id with `maple incidents`")
+		const incident = yield* client.alertIncidents[p.action]({ params: { id } })
+		return toIncident(incident)
+	}).pipe(
+		Effect.catchIf(isV2ErrorTagged(INCIDENT_NOT_FOUND_TAG), () =>
+			Effect.fail(
+				new CliNotFoundError({
+					message: `incident ${p.id} not found in the workspace`,
+					hint: "find the id with `maple incidents`",
+				}),
+			),
+		),
+		Effect.catchIf(isV2ErrorTagged(INCIDENT_RESOLVED_TAG), () =>
+			Effect.fail(new CliUsageError({ message: `incident ${p.id} is already resolved` })),
+		),
+	)

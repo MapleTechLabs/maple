@@ -38,6 +38,10 @@ export const STEP_LABEL = {
 	remove: "Remove old tools",
 } as const satisfies { readonly [Step in MigrationStep]: string }
 
+/** Neither finished nor stopped. */
+export const isOpen = ({ finished_at, stopped_at }: V2Migration): boolean =>
+	finished_at === null && stopped_at === null
+
 export const plannedServices = (migration: V2Migration): ReadonlyArray<V2MigrationService> =>
 	Arr.filter(migration.services, (service) => !service.skipped)
 
@@ -137,15 +141,19 @@ export const isImportOver = ({ import_state, next_step }: V2Migration): boolean 
 	import_state === "done" &&
 	(next_step.step !== "import" || next_step.code === "service_silent" || next_step.turn === "done")
 
-/** 0 to 1: the part of a row that is in Maple by import. Records left out or refused are not, and add nothing. */
-export const importedPart = (row: V2MigrationHistory): number => {
-	if (row.records !== null && row.records > 0)
-		return Num.min(1, Num.divideUnsafe(row.imported_records, row.records))
-	// Nobody has counted the row: the imported part of what was sent, by the days it covers.
+/** 0 to 1: the part of a row that these records are, or of what was sent, by the days it covers, while nobody has counted the row. */
+const partOf = (row: V2MigrationHistory, records: number): number => {
+	if (row.records !== null && row.records > 0) return Num.min(1, Num.divideUnsafe(records, row.records))
 	return row.uploaded_records === 0
 		? 0
-		: Num.multiply(Num.divideUnsafe(row.imported_records, row.uploaded_records), importedShare(row))
+		: Num.multiply(Num.divideUnsafe(records, row.uploaded_records), importedShare(row))
 }
+
+/** 0 to 1: the part of a row that is in Maple by import. */
+export const importedPart = (row: V2MigrationHistory): number => partOf(row, row.imported_records)
+
+/** 0 to 1: the part that was not imported because Maple has it already. */
+export const knownPart = (row: V2MigrationHistory): number => partOf(row, row.cut_records)
 
 /** The figures of what is imported so far. */
 export const importedFigures = (row: V2MigrationHistory) => {
@@ -206,11 +214,15 @@ export const openPrompt = (
 /** Usage of the history that is planned or in Maple, or `soFar` of what is imported. Unknown sizes count as nothing. */
 export const usageOf = (
 	migration: V2Migration,
-): Readonly<{ soFar: number; total: number; hasUnknown: boolean }> => {
+): Readonly<{ soFar: number; isSoFarKnown: boolean; total: number; hasUnknown: boolean }> => {
 	const rows = billedHistory(migration)
 	return {
+		isSoFarKnown: Arr.every(rows, (row) => row.imported_records === 0 || row.usage_usd !== null),
 		soFar: Num.sumAll(Arr.map(rows, (row) => importedFigures(row).usageUsd ?? 0)),
-		total: Num.sumAll(Arr.map(rows, (row) => row.usage_usd ?? 0)),
+		// What Maple has already is not imported, so it adds nothing.
+		total: Num.sumAll(
+			Arr.map(rows, (row) => Num.multiply(row.usage_usd ?? 0, Num.subtract(1, knownPart(row)))),
+		),
 		hasUnknown: Arr.some(rows, (row) => row.usage_usd === null),
 	}
 }
@@ -343,6 +355,8 @@ export const withPeriods = (migration: V2Migration, change: V2MigrationUpdatePar
 	history: Arr.map(migration.history, (row) => {
 		const days = change.history_selection?.[row.signal]
 		if (days === undefined) return row
+		// What is imported keeps its figures. Only the API knows how much of it a shorter period holds.
+		if (row.imported_records > 0) return { ...row, selected_days: days, days: takenDays(row, days) }
 		const amount = periodAmount(migration, row, days)
 		return {
 			...row,

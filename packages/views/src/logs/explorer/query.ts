@@ -1,10 +1,12 @@
-import { Number as Num, Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Equal, Option, Record as Rec, Schema } from "effect"
+import { severitySpellings } from "@maple/domain/log-severity"
+import { splitWhereClause } from "@maple/domain/where-clause"
 import { decodeLogAttributeFilter, logAttributeQueryFilters } from "../../lib/log-attribute-filters"
 import { attributeChipText, toQueryAttributeFilter } from "../../lib/where-clause-filters"
 import { facetChipsOf } from "../../kit/filters/facet-lists"
 import { EVENT_NAME_ATTRIBUTE } from "../log-fidelity"
 import type { LogsFilterInput } from "../log-source"
-import { clauseParams } from "./advanced-filter-sync"
+import { clauseParams, parseLogsWhereClause } from "./advanced-filter-sync"
 import { severityFloorLabel, validSeverityFloor } from "./severity-floor"
 
 // What the logs explorer shows, as plain data: each app keeps it in its own URL (the dashboard's
@@ -115,21 +117,34 @@ const attributeFiltersOf = (
 		: attributes
 }
 
+/** A level the advanced filter names covers every spelling of it; one ticked in the rail is that exact text. */
+const spelledOut = (values: ReadonlyArray<string> | undefined, typed: ReadonlyArray<string>) =>
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(values), (levels) =>
+			Arr.dedupe(
+				Arr.flatMap(levels, (level) =>
+					typed.includes(level) ? [...severitySpellings(level), level] : [level],
+				),
+			),
+		),
+	)
+
 /**
  * The stream's filters. An app-wide namespace pin overrides the query's namespace filters (they
  * stay in the URL; unpinning restores them).
  */
 export const listFiltersOf = (query: LogsQuery, pinnedNamespace: string | null): LogsFilterInput => {
 	const isPinned = pinnedNamespace !== null
+	const typed = parseLogsWhereClause(query.whereClause).filters
 	return {
 		serviceNames: query.services,
-		severities: query.severities,
+		severities: spelledOut(query.severities, Arr.fromNullishOr(typed.severity)),
 		environments: query.deploymentEnvs,
 		deploymentEnvMatchMode: query.deploymentEnvMatchMode,
 		namespaces: isPinned ? [pinnedNamespace] : query.namespaces,
 		namespaceMatchMode: isPinned ? undefined : query.namespaceMatchMode,
 		excludedServiceNames: query.excludedServices,
-		excludedSeverities: query.excludedSeverities,
+		excludedSeverities: spelledOut(query.excludedSeverities, typed.excludedSeverities),
 		excludedEnvironments: query.excludedDeploymentEnvs,
 		excludedNamespaces: isPinned ? undefined : query.excludedNamespaces,
 		minSeverity: Option.getOrUndefined(validSeverityFloor(query.minSeverity)),
@@ -326,6 +341,19 @@ export const logFilterChips = (query: LogsQuery): ReadonlyArray<LogFilterChip> =
 	]
 }
 
+/**
+ * The clause without the conditions that set these params: one that still described them would name
+ * another list, and one dropped whole would narrow a level it names to a single spelling.
+ */
+const clauseWithout = (whereClause: string | undefined, params: ReadonlyArray<string>) => {
+	if (!Arr.some(clauseParams(whereClause), (param) => params.includes(param))) return whereClause
+	const kept = Arr.filter(splitWhereClause(whereClause ?? ""), (condition) => {
+		const owned = clauseParams(condition)
+		return owned.length > 0 && !Arr.some(owned, (param) => params.includes(param))
+	})
+	return kept.length > 0 ? Arr.join(kept, " AND ") : undefined
+}
+
 /** The query with these chips' filters removed: a facet chip clears its param, an attribute chip its entry. */
 export const withoutChips = (query: LogsQuery, chips: ReadonlyArray<LogFilterChip>): LogsQuery => {
 	const cleared = Rec.fromEntries(
@@ -353,29 +381,37 @@ export const withoutChips = (query: LogsQuery, chips: ReadonlyArray<LogFilterChi
 		const rest = Arr.filter(query[param] ?? [], (_, index) => !indexes.has(index))
 		return rest.length > 0 ? rest : undefined
 	}
-	// A chip the advanced filter set takes the clause with it: the panel no longer describes the list.
-	const owned = clauseParams(query.whereClause)
-	const isClauseEdited = Arr.some(chips, (chip) => owned.includes(chip.param))
 	return {
 		...query,
 		...cleared,
 		attrs: attrs.length > 0 ? attrs : undefined,
 		attributeFilters: kept("attributeFilters"),
 		resourceAttributeFilters: kept("resourceAttributeFilters"),
-		whereClause: isClauseEdited ? undefined : query.whereClause,
+		// A chip the advanced filter set takes its condition with it.
+		whereClause: clauseWithout(
+			query.whereClause,
+			Arr.map(chips, (chip) => chip.param),
+		),
 	}
 }
 
 /**
- * The rail's floor pick: the pressed floor picked again lifts it. A floor the advanced filter set
- * takes the clause with it, as a removed chip does, so the panel never describes another list.
+ * An edited query. One that changes a param the advanced filter set takes that condition with it, as
+ * a removed chip does, so the panel never describes another list.
  */
-export const withSeverityFloor = (query: LogsQuery, floor: number): LogsQuery => {
-	const next = { ...query, minSeverity: query.minSeverity === floor ? undefined : floor }
-	return clauseParams(query.whereClause).includes("minSeverity")
-		? { ...next, whereClause: undefined }
-		: next
+export const editedQuery = (query: LogsQuery, next: LogsQuery): LogsQuery => {
+	const whereClause = clauseWithout(
+		next.whereClause,
+		Arr.filter(LOGS_QUERY_KEYS, (key) => !Equal.equals(query[key], next[key])),
+	)
+	return whereClause === next.whereClause ? next : { ...next, whereClause }
 }
+
+/** The rail's floor pick: the pressed floor picked again lifts it. */
+export const withSeverityFloor = (query: LogsQuery, floor: number): LogsQuery => ({
+	...query,
+	minSeverity: query.minSeverity === floor ? undefined : floor,
+})
 
 /** The chip's id: its param, `attrs:<entry>` or `<param>:<index>`. */
 export const chipId = (chip: LogFilterChip): string =>

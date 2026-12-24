@@ -117,6 +117,7 @@
 		"./cost-budget": "./src/cost-budget.ts",
 		"./attribute-redaction": "./src/attribute-redaction.ts",
 		"./url-redaction": "./src/url-redaction.ts",
+		"./log-severity": "./src/log-severity.ts",
 		"./mcp-clients": "./src/mcp-clients.ts",
 		"./mcp-manifest": "./src/mcp-manifest.ts",
 		"./mobile-app": "./src/mobile-app.ts",

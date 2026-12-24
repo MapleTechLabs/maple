@@ -11,7 +11,6 @@ import { button, given, link, run, text } from "./scene"
 import { failure, FEED_ON_SINCE, goneFailure, MEMBER } from "./states"
 
 const ONCALL_DENIAL = Policy.denialFor("oncall:manage").message
-const ALERTS_DENIAL = Policy.denialFor("alerts:manage").message
 const deleteDana = button(/^Delete Dana Kim's override, /u)
 
 it("on-call schedule page, reads and grants", async () => {
@@ -62,7 +61,6 @@ it("on-call schedule page, reads and grants", async () => {
 				s.expect(deleteDana).toBeDisabled()
 				s.expect(button("Create calendar link")).toBeDisabled()
 				s.expect(HtmlLocator.role("group", { name: ONCALL_DENIAL })).toExist()
-				s.expect(HtmlLocator.role("group", { name: ALERTS_DENIAL })).toExist()
 				// The note says the viewer's zone, and nothing about picking a shift.
 				s.expect(text("Your time zone is UTC.")).toExist()
 				s.expect(text("Pick a shift in the final row")).toBeAbsent()
@@ -70,7 +68,7 @@ it("on-call schedule page, reads and grants", async () => {
 		),
 	).resolves.toBeUndefined()
 
-	// a role holding only Manage on-call edits overrides, and the feed stays locked
+	// a role holding only Manage on-call edits overrides and makes the calendar link, as the API lets it
 	await expect(
 		run(
 			Effect.gen(function* () {
@@ -78,22 +76,22 @@ it("on-call schedule page, reads and grants", async () => {
 				s.expect(link("Edit schedule")).toExist()
 				s.expect(button("Add override")).toBeDisabled(false)
 				s.expect(deleteDana).toBeDisabled(false)
-				s.expect(button("Create calendar link")).toBeDisabled()
-			}),
-		),
-	).resolves.toBeUndefined()
-
-	// a role holding only Manage alerts makes the calendar link, and overrides stay locked
-	await expect(
-		run(
-			Effect.gen(function* () {
-				const s = yield* given({ grants: Policy.grantsOf(["org:custom"], ["alerts:manage"]) })
-				s.expect(button("Add override")).toBeDisabled()
 				s.click(button("Create calendar link")).expectExact(CreateCalendarFeed)
 				s.resolve(CreateCalendarFeed, Msg.FailedCreateCalendarFeed({ failure })).expectExact(
 					ShowToast,
 				)
 				s.resolve(ShowToast, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a role holding only Manage alerts changes nothing here: the API refuses it the link too
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ grants: Policy.grantsOf(["org:custom"], ["alerts:manage"]) })
+				s.expect(button("Add override")).toBeDisabled()
+				s.expect(button("Create calendar link")).toBeDisabled()
 			}),
 		),
 	).resolves.toBeUndefined()

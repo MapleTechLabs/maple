@@ -2,7 +2,12 @@ import type { LogsCountQuery, LogsFilters, LogsTimeseriesQuery } from "@maple/do
 import { Number as Num, String as Str } from "effect"
 import { parseWarehouseDateTime } from "../datetime"
 import { logsQueryOptions } from "../logs-filters"
-import { attributeIndexMode, logBodySearchMode, logEventNameSource } from "../capabilities"
+import {
+	attributeIndexMode,
+	logBodySearchMode,
+	logEnvironmentSource,
+	logEventNameSource,
+} from "../capabilities"
 import * as CH from "../ch"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import { timeRangeCache } from "../runtime/cache-policy"
@@ -61,6 +66,7 @@ export const logsCount = defineQuery({
 			CH.logsCountQuery({
 				...logsQueryOptions(input.filters),
 				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+				environmentSource: logEnvironmentSource(capabilities),
 				bodySearchMode: logBodySearchMode(capabilities),
 				eventNameSource: logEventNameSource(capabilities),
 			}),
@@ -112,6 +118,7 @@ export const logsTimeseries = defineQuery({
 			CH.logsTimeseriesQuery({
 				...logsQueryOptions(input.filters),
 				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+				environmentSource: logEnvironmentSource(capabilities),
 				bodySearchMode: logBodySearchMode(capabilities),
 				eventNameSource: logEventNameSource(capabilities),
 				groupBy: input.groupBy,

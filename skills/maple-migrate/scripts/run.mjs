@@ -90,6 +90,7 @@ const hidden = new Map()
 const hide = (value, name) => {
 	hidden.set(value, name)
 	hidden.set(encodeURIComponent(value), name)
+	hidden.set(JSON.stringify(value).slice(1, -1), name)
 }
 /** A short value is no key, and hiding it would garble other words. */
 const hideKey = (value, name) => {
@@ -113,6 +114,9 @@ const clean = (text) => {
 	for (const [value, name] of values) shown = shown.split(value).join(`[${name}]`)
 	return shown
 }
+/** Ends a text that is too long between two words. */
+const cutText = (text, most) =>
+	text.length <= most ? text : `${text.slice(0, most - 1).replace(/\s+\S*$/, "")}…`
 const print = (text) => process.stdout.write(`${clean(text)}\n`)
 
 /** The record without its long values. */
@@ -285,7 +289,7 @@ const maple = async (path, init = {}, options) => {
 	if (status === 401) {
 		throw new Stop(
 			EXIT.refused,
-			`Maple does not accept the saved key: ${said}\nRun connect with the code from the prompt, it replaces the old connection. If that code is used up and the migration is still open, ask the person to copy the prompt in Maple again.`,
+			`Maple does not accept the saved key: ${said}\nThe key ends when the migration is finished or stopped in Maple. If it is still open, run connect with the code from the prompt: it replaces the old connection. If that code is used up, ask the person to copy the prompt in Maple again.`,
 		)
 	}
 	throw new Stop(status === 429 || status >= 500 ? EXIT.later : EXIT.refused, `Maple answered ${status}: ${said}`)
@@ -314,7 +318,9 @@ const callTool = async (name, input, options) => {
 	)
 	const result = await rpc("tools/call", { name, arguments: cleaned }, options)
 	const text = (result.content ?? []).map((part) => part.text ?? "").join("\n")
-	if (result.isError) throw new Stop(EXIT.refused, `${name} failed: ${text}`)
+	// What Maple says of an error that passes by itself.
+	const isLater = /\bRetry(?:ing)? in about \d+ ?s/.test(text)
+	if (result.isError) throw new Stop(isLater ? EXIT.later : EXIT.refused, `${name} failed: ${text}`)
 	return text
 }
 
@@ -322,7 +328,10 @@ const currentMigration = async () => {
 	const { migration } = await maple("/v2/migrations/current")
 	if (migration === null) throw new Stop(EXIT.refused, "There is no migration. Start one in Maple.")
 	if (migration.stopped_at || migration.finished_at) {
-		throw new Stop(EXIT.refused, "This migration is over. Start a new one in Maple to go on.")
+		throw new Stop(
+			EXIT.refused,
+			`This migration was ${migration.stopped_at ? "stopped" : "finished"} in Maple. A person can start a new one there.`,
+		)
 	}
 	return migration
 }
@@ -396,7 +405,7 @@ const attributes = (source, prefix = "", into = {}) => {
 }
 
 const loadAdapter = async (file) => {
-	const places = [resolve(file), join(SCRIPT_DIR, file), join(SCRIPT_DIR, "adapters", file)]
+	const places = [join(SCRIPT_DIR, file), join(SCRIPT_DIR, "adapters", file), resolve(file)]
 	const path = places.find((place) => existsSync(place))
 	if (path === undefined) throw new Stop(EXIT.usage, `No adapter at ${places.join(" or ")}`)
 	const adapter = (await import(pathToFileURL(path).href)).default
@@ -445,9 +454,12 @@ const reportTool = (adapter, report) =>
 const needsAccess = async ({ adapter, unset }, problem) => {
 	const wanted = unset.map((name) => `${name} (${adapter.env[name].about})`)
 	const note = problem ?? `Missing: ${wanted.join(", ")}`
+	// In Maple a person reads it who has to make the token.
+	const how = adapter.access ? ` How: ${adapter.access.about}` : ""
+	const seen = problem ?? `Missing: ${unset.join(", ")}.${how}`
 	await reportAccess(adapter, {
 		state: "needs_access",
-		note: clean(note).slice(0, 300),
+		note: cutText(clean(seen), 500),
 		...(adapter.access ? { access_url: adapter.access.url } : undefined),
 	})
 	throw new Stop(
@@ -708,7 +720,7 @@ const inventory = async (loaded) => {
 				name: clean(item.name).slice(0, 200),
 				state: item.state ?? "found",
 				...(item.source_url ? { source_url: item.source_url } : undefined),
-				...(item.reason ? { reason: clean(item.reason).slice(0, 300) } : undefined),
+				...(item.reason ? { reason: cutText(clean(item.reason), 500) } : undefined),
 			})),
 		})
 	}
@@ -782,8 +794,11 @@ async function* limited(records, most) {
 	}
 }
 
-/** Sends one day, or leaves it when Maple has imported it. */
-const sendDay = async (loaded, migration, signal, day, seen, most = Infinity) => {
+/**
+ * Sends one day, or leaves it when it is complete and Maple has imported it. Of a day that is not
+ * complete, Maple keeps the parts it has imported and takes the others.
+ */
+const sendDay = async (loaded, migration, { signal, day, isComplete, most = Infinity }, seen) => {
 	const { adapter, ctx } = loaded
 	// The same end for reading and counting.
 	const window = windowOf(day)
@@ -801,7 +816,7 @@ const sendDay = async (loaded, migration, signal, day, seen, most = Infinity) =>
 			if (failure || isImported) break
 			const sent = sendFile(migration, { tool: adapter.tool, signal, day, part: parts, body })
 				.then((answer) => {
-					isImported ||= answer.state !== "stored"
+					isImported ||= isComplete && answer.state !== "stored"
 				})
 				.catch((error) => {
 					failure ??= error
@@ -888,9 +903,9 @@ const sendMissing = async (adapters, state) => {
 				continue
 			}
 			const isWanted = (signal) => options.signal === undefined || options.signal.includes(signal)
-			const send = async (signal, day, most) => {
-				await sendDay(loaded, migration, signal, day, seen, most)
-				done.add(`${slug} ${signal} ${day}`)
+			const send = async (which) => {
+				await sendDay(loaded, migration, which, seen)
+				done.add(`${slug} ${which.signal} ${which.day}`)
 				sent += 1
 			}
 			const daysOf = async (query) =>
@@ -903,7 +918,10 @@ const sendMissing = async (adapters, state) => {
 				if (!done.has(`${slug} issues ${today()}`)) {
 					const sentBefore = await daysOf({ signal: "issues" })
 					const isSent = sentBefore.some((entry) => entry.tool === slug && entry.day === today() && entry.uploaded)
-					if (options.again || !isSent) await send("issues", today(), Math.max(0, ISSUES_MAX - issuesOfOthers(sentBefore, slug)))
+					if (options.again || !isSent) {
+						const most = Math.max(0, ISSUES_MAX - issuesOfOthers(sentBefore, slug))
+						await send({ signal: "issues", day: today(), isComplete: isSent, most })
+					}
 				}
 			}
 			for (const row of migration.history) {
@@ -916,7 +934,8 @@ const sendMissing = async (adapters, state) => {
 				let isOpen = options.day === undefined && !row.settled
 				for (const day of options.day ?? days) {
 					const name = `${slug} ${row.signal} ${day}`
-					if (done.has(name)) continue
+					// Maple opens a day again when it lost a file of it.
+					if (done.has(name) && complete.has(day)) continue
 					if (!days.includes(day)) {
 						notes.push(`${name} is outside the selected days, ${row.from_day} to ${row.to_day}`)
 					} else if (complete.has(day) && !options.again) {
@@ -924,7 +943,7 @@ const sendMissing = async (adapters, state) => {
 					} else if (Date.now() < readyAt(migration, row, day)) {
 						notes.push(`${name} can be sent from ${new Date(readyAt(migration, row, day)).toISOString()}`)
 						isOpen = true
-					} else await send(row.signal, day)
+					} else await send({ signal: row.signal, day, isComplete: complete.has(day) })
 				}
 				if (isOpen) waiting.push(`${slug} ${row.signal}`)
 			}

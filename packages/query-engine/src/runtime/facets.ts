@@ -8,7 +8,12 @@ import {
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { Array as Arr, Effect } from "effect"
-import { attributeIndexMode, hasWarehouseTable, isMissingWarehouseTable } from "../capabilities"
+import {
+	hasWarehouseTable,
+	isMissingWarehouseTable,
+	logEnvironmentSource,
+	traceReadModes,
+} from "../capabilities"
 import * as CH from "../ch"
 import { logsQueryOptions } from "../logs-filters"
 import type { QueryContext, QueryTenant } from "./ports"
@@ -97,7 +102,7 @@ export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>
 					(capabilities) =>
 						CH.tracesFacetsQuery({
 							...opts,
-							attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+							...traceReadModes(capabilities),
 							facet,
 							rawOnly:
 								rawOnly || !hasWarehouseTable(capabilities, Datasources.traceFacetsHourly),
@@ -127,19 +132,21 @@ export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>
 		const rows = yield* executeCHUnionQuery(
 			warehouse,
 			tenant,
-			CH.logsFacetsQuery(
-				{
-					serviceName: options.serviceName,
-					severity: options.severity,
-					eventNames: options.eventNames,
-					environments: options.environments,
-					namespaces: options.namespaces,
-					matchModes: options.matchModes,
-					attributeFilters: options.attributeFilters,
-					resourceAttributeFilters: options.resourceAttributeFilters,
-				},
-				facet,
-			),
+			(capabilities) =>
+				CH.logsFacetsQuery(
+					{
+						environmentSource: logEnvironmentSource(capabilities),
+						serviceName: options.serviceName,
+						severity: options.severity,
+						eventNames: options.eventNames,
+						environments: options.environments,
+						namespaces: options.namespaces,
+						matchModes: options.matchModes,
+						attributeFilters: options.attributeFilters,
+						resourceAttributeFilters: options.resourceAttributeFilters,
+					},
+					facet,
+				),
 			baseParams,
 			facet ? `logsFacets:${facet}` : "logsFacets",
 			"discovery",
@@ -189,7 +196,7 @@ export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>
 		})
 	}
 
-	const rows = yield* executeCHUnionQuery(
+	const rows = yield* executeCHQuery(
 		warehouse,
 		tenant,
 		CH.servicesFacetsQuery(),

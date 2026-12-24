@@ -30,7 +30,8 @@ import {
 	selectValueStyles,
 } from "./select.styles"
 import { optionsOf, selectedIndexOf, selectLabelId } from "./select-view.helpers"
-import { Icon } from "./Icon"
+import { CheckIcon, ChevronDownIcon, ChevronExpandYIcon, ChevronUpIcon } from "./control-icons"
+import { IconTree } from "./IconTree"
 import {
 	closing,
 	FocusGuard,
@@ -553,7 +554,9 @@ const SelectItemView = <M>(
 			item.value === select.value &&
 				h.span
 					.attrs({ "aria-hidden": "true", class: selectItemIndicatorStyles, "data-selected": "" })
-					.children(Icon(h, "CheckIcon", { className: selectItemIndicatorIconStyles })),
+					.children(
+						IconTree(h, CheckIcon, "CheckIcon", { className: selectItemIndicatorIconStyles }),
+					),
 			h.div.class(selectItemTextStyles).children(inputs.renderItem?.(item) ?? [item.label]),
 		)
 
@@ -623,10 +626,11 @@ const ScrollArrow = <M>(h: Html.H<M>, side: string, direction: "up" | "down") =>
 			style: styleText({ position: "absolute" }),
 		})
 		.children(
-			Icon(h, direction === "up" ? "ChevronUpIcon" : "ChevronDownIcon", {
-				className:
-					direction === "up" ? selectScrollUpArrowIconStyles : selectScrollDownArrowIconStyles,
-			}),
+			direction === "up"
+				? IconTree(h, ChevronUpIcon, "ChevronUpIcon", { className: selectScrollUpArrowIconStyles })
+				: IconTree(h, ChevronDownIcon, "ChevronDownIcon", {
+						className: selectScrollDownArrowIconStyles,
+					}),
 		)
 
 const SelectPortal = <M>(h: Html.H<M>, select: SelectViewParts, inputs: SelectViewInputs<M>) => {
@@ -747,7 +751,11 @@ export const SelectView = <M>(
 					"data-popup-open": isOpen ? "" : undefined,
 					"data-slot": "select-icon",
 				})
-				.children(Icon(h, "ChevronExpandYIcon", { className: selectTriggerIconClassName })),
+				.children(
+					IconTree(h, ChevronExpandYIcon, "ChevronExpandYIcon", {
+						className: selectTriggerIconClassName,
+					}),
+				),
 		)
 	const hiddenInput = h.input
 		.key("hidden-input")

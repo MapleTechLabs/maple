@@ -374,7 +374,7 @@ const sentRows = ({ tool: name, signal, day }: Day) =>
 			: [],
 	)
 
-const text = (value: string) => `'${value.replaceAll("'", "''")}'`
+const text = (value: string) => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`
 const PAGE = 20_000
 const warehouse = async (sql: string): Promise<ReadonlyArray<Record<string, unknown>>> => {
 	const response = await fetch(`${WAREHOUSE.url}/v0/sql`, {

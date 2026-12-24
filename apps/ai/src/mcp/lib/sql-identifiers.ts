@@ -67,6 +67,9 @@ const plain = (column: string): AliasTarget => ({ column, expr: column })
 const deploymentEnvOf = (of: string) =>
 	`coalesce(nullIf(${of}ResourceAttributes['deployment.environment.name'], ''), ${of}ResourceAttributes['deployment.environment'])`
 
+/** The raw tables whose `DeploymentEnv` a self-managed cluster may not have yet. */
+const LATE_ENVIRONMENT: ReadonlySet<string> = new Set(["traces", "logs"])
+
 const DEPLOYMENT_ENV: AliasTarget = { column: "ResourceAttributes", expr: deploymentEnvOf("") }
 
 /**
@@ -139,7 +142,7 @@ const identifierFix = (
 	const qualified = Arr.findFirst(tables, (t) => t.name === qualifiers.get(Str.slice(0, dot)(written)))
 	if (Option.isNone(qualified)) return undefined
 	const column = fold(Str.slice(Num.increment(dot))(written))
-	if (qualified.value.name === "traces" && column === "deploymentenv")
+	if (LATE_ENVIRONMENT.has(qualified.value.name) && column === "deploymentenv")
 		return deploymentEnvOf(Str.slice(0, Num.increment(dot))(written))
 	const [only, ...others] = Arr.filter(qualified.value.columns, (c) => fold(c.name) === column)
 	return only !== undefined && others.length === 0
@@ -246,11 +249,11 @@ const qualifierReused = (sql: string, written: string): boolean => {
 export type IdentifierRewrite = typeof RunSqlRewrite.Type
 
 /**
- * `traces` as every cluster has it: one below migration 0088 lacks `DeploymentEnv`, so a repair
- * reads the attributes the column is computed from, which are right on both.
+ * `traces` and `logs` as every cluster has them: one below migration 0088 or 0089 lacks
+ * `DeploymentEnv`, so a repair reads the attributes the column is computed from, right on both.
  */
 const withoutLateColumns = (table: TableInfo): TableInfo =>
-	table.name === "traces"
+	LATE_ENVIRONMENT.has(table.name)
 		? { ...table, columns: Arr.filter(table.columns, (c) => c.name !== "DeploymentEnv") }
 		: table
 
@@ -270,12 +273,12 @@ export const fixUnknownIdentifier = (
 	const tables = Arr.map(referencedTables(sql), withoutLateColumns)
 	const fix = identifierFix(written, tables, qualifiers)
 	if (fix === undefined) return undefined
-	// Joined to `traces`, whose own `DeploymentEnv` a migrated cluster would find ambiguous.
+	// Joined to a raw table, whose own `DeploymentEnv` a migrated cluster would find ambiguous.
 	const owner =
-		fix === "DeploymentEnv" && Arr.some(tables, (t) => t.name === "traces")
+		fix === "DeploymentEnv" && Arr.some(tables, (t) => LATE_ENVIRONMENT.has(t.name))
 			? Arr.findLast(
 					[...qualifiers],
-					([, table]) => table !== "traces" && hasDeploymentEnv(tables, table),
+					([, table]) => !LATE_ENVIRONMENT.has(table) && hasDeploymentEnv(tables, table),
 				)
 			: Option.none()
 	const to = Option.match(owner, { onNone: () => fix, onSome: ([qualifier]) => `${qualifier}.${fix}` })

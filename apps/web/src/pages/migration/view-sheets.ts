@@ -309,6 +309,9 @@ type DayResult = Readonly<{
 	detail?: string
 }>
 
+/** Nothing of the day was imported, because the service or an earlier migration brought it. */
+const isKnown = (day: V2MigrationDay) => day.cut_records > 0 && day.cut_records >= day.uploaded_records
+
 /** Whether all of a day was sent, and all that was imported is in Maple. */
 export const dayResult = (day: V2MigrationDay): DayResult => {
 	if (day.error !== null) return { label: "Failed", tone: "warn", detail: day.error }
@@ -319,9 +322,12 @@ export const dayResult = (day: V2MigrationDay): DayResult => {
 			tone: "warn",
 			detail: "Maple could not read them.",
 		}
+	if (isKnown(day)) return { label: "Already in Maple", tone: "ok" }
 	switch (dayCheckOf(day)) {
 		case "open":
-			return { label: "Not counted", tone: "muted" }
+			return Num.sum(day.imported_records, day.cut_records) < day.uploaded_records
+				? { label: "Still to import", tone: "muted" }
+				: { label: "Not compared yet", tone: "muted" }
 		case "matches":
 			return { label: "Match", tone: "ok" }
 		case "differs": {
@@ -403,7 +409,9 @@ const DayRow = (h: H, day: V2MigrationDay) => {
 			),
 			NumericTableCell(h).children(
 				Typography(h, { size: "ui" }).children(
-					day.uploaded ? (day.maple_records ?? day.imported_records).toLocaleString("en-US") : "–",
+					day.uploaded && !isKnown(day)
+						? (day.maple_records ?? day.imported_records).toLocaleString("en-US")
+						: "–",
 				),
 			),
 			TableCell(h, `text-right ${LAST_CELL}`).children(
@@ -418,6 +426,7 @@ const DayRow = (h: H, day: V2MigrationDay) => {
 const DaysTable = (h: H, tool: string, days: ReadonlyArray<V2MigrationDay>) => {
 	const results = Arr.map(days, dayResult)
 	const matches = Arr.filter(results, (result) => result.tone === "ok").length
+	const isCompared = Arr.some(days, (day) => dayCheckOf(day) !== "open")
 	// What needs a look comes first; the rest stays newest first.
 	const sorted = [
 		...Arr.filter(days, (day) => dayResult(day).tone === "warn"),
@@ -426,7 +435,9 @@ const DaysTable = (h: H, tool: string, days: ReadonlyArray<V2MigrationDay>) => {
 	return VStack(h, { gap: "5" }).children(
 		VStack(h, { gap: "2" }).children(
 			Typography(h, { size: "ui", weight: "medium" }).children(
-				`${matches} of ${countLabel(days.length, "day")} ${days.length === 1 ? "matches" : "match"}`,
+				isCompared
+					? `${matches} of ${countLabel(days.length, "day")} ${days.length === 1 ? "matches" : "match"}`
+					: "The days are compared once all of them are imported",
 			),
 			DayBars(h, days),
 		),

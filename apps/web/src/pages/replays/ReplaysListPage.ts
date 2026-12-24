@@ -141,7 +141,8 @@ const ReplaysListDef = Html.component({
 
 type H = Html.H<Msg>
 const searchHref = (search: Search) => hrefOf(AppRoute.Replays({ search }))
-const navigate = (search: Search) => Navigate.make({ url: searchHref(search), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) => Navigate.make({ url: searchHref(search), isReplace })
 
 /** The page's view for its Model, props and reads: the probe and the page share it. */
 export const ReplaysListView = (
@@ -313,7 +314,7 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 		CompletedQueryDebounce: ($, { generation }) => {
 			if (generation !== $.model.queryGeneration) return $.model
 			const q = textValue($.model.query)
-			return q === $.props.search.q ? $.model : $.run(navigate({ ...$.props.search, q }))
+			return q === $.props.search.q ? $.model : $.run(navigate({ ...$.props.search, q }, true))
 		},
 		ToggledErrorsOnly: ($) =>
 			$.run(
@@ -384,13 +385,6 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 		ClickedClearGroupId: ($) => $.run(navigate({ ...$.props.search, groupId: undefined })),
 		ClickedClearSidebarFilters: ($) => $.run(navigate(clearedSidebar($.props.search))),
 		ClickedClearFilters: ($) => $.run(navigate(clearedFilters($.props.search))),
-		ClickedSession: ($, { sessionId, startTime }) =>
-			$.run(
-				Navigate.make({
-					url: hrefOf(AppRoute.Replay({ sessionId, search: { t: startTime } })),
-					isReplace: false,
-				}),
-			),
 		ToggledRun: ($, { key }) =>
 			$.evolve({
 				expandedRuns: Arr.contains($.model.expandedRuns, key)

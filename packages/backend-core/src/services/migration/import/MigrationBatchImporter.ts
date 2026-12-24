@@ -23,6 +23,7 @@ import { Array as Arr, Clock, Context, Effect, Layer, Number as Num, Option, Res
 import { HttpClient } from "effect/http"
 import { decodeMigrationLine, type MigrationRecord } from "./check-file"
 import { cutOf } from "./cut"
+import type { EarlierImports } from "./known-days"
 import {
 	EVENT_REFUSALS,
 	eventRefusalOf,
@@ -65,8 +66,7 @@ interface MigrationBatchImporterApi {
 	readonly open: (turn: {
 		readonly migration: MigrationRow
 		readonly services: ReadonlyArray<MigrationServiceRow>
-		/** Days an earlier migration imported, by `keyOf`. */
-		readonly importedBefore: ReadonlySet<string>
+		readonly earlier: EarlierImports
 	}) => Effect.Effect<ImportBatch, MigrationUnavailableError>
 }
 
@@ -143,7 +143,7 @@ export class MigrationBatchImporter extends Context.Service<
 		const open: MigrationBatchImporterApi["open"] = Effect.fn("MigrationBatchImporter.open")(function* ({
 			migration,
 			services,
-			importedBefore,
+			earlier,
 		}) {
 			yield* Effect.annotateCurrentSpan({
 				"maple.org_id": migration.orgId,
@@ -170,7 +170,8 @@ export class MigrationBatchImporter extends Context.Service<
 					origin: { migrationId: migration.id, tool: day.tool },
 					isCut: cutOf(services, {
 						...day,
-						wasImportedBefore: importedBefore.has(keyOf(day)),
+						wasImportedBefore: earlier.days.has(keyOf(day)),
+						earlier: earlier.services,
 					}),
 					now,
 				})

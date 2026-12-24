@@ -10,7 +10,7 @@ An adapter is one file, `<tool>.mjs`, without dependencies, for Node 18.17+ and 
 2. Read the tool's API docs: how to list a time range in pages, how to count it, how far back it goes, its rate limits, its scopes.
 3. Get the template and fill it in: `curl -fsSL https://maple.dev/migrate/scripts/adapters/TEMPLATE.mjs -o .maple-migration/<tool>.mjs`
 4. `node .maple-migration/run.mjs check --adapter <tool>.mjs` until the access is right.
-5. `node .maple-migration/run.mjs sample --adapter <tool>.mjs --signal logs`, once per signal the tool has. It sends up to 200 records of the newest day with data to be checked and stores nothing. It prints wrong lines with field, problem and record, and the first right record. Compare that record with the same one in the old tool: time, service, level, text.
+5. `node .maple-migration/run.mjs sample --adapter <tool>.mjs --signal logs`, once per signal the tool has. It sends up to 200 records of the newest of the last 7 full days with data to be checked and stores nothing. For an older day, or today, add `--day <day>`. It prints wrong lines with field, problem and record, and the first right record. Compare that record with the same one in the old tool: time, service, level, text.
 6. `node .maple-migration/run.mjs inventory --adapter <tool>.mjs`. It counts, lists dashboards and alerts, and reports both.
 7. Go on with the guide. It says when to upload.
 

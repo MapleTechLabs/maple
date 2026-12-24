@@ -269,7 +269,7 @@ export const OccurrencesTable = <M>(
 				EmptyHeader(h).children(
 					EmptyTitle(h).children("No samples in this window"),
 					EmptyDescription(h).children(
-						"This fingerprint was not seen in this window. Widen the time range to find traces to open.",
+						"This fingerprint was not seen in this window. Widen the time range to find traces to open. An issue imported from another tool brings its count, not its earlier occurrences.",
 					),
 				),
 			)

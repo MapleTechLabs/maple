@@ -476,9 +476,12 @@ const ViewTabs = (h: H, search: Search) => {
 	)
 }
 
-/** Navigates to `search` with the typed query committed, so a pending debounce never loses it. */
-const navigateTo = (search: Search, query: string) =>
-	Navigate.make({ url: searchHref({ ...search, q: textValue(query) }), isReplace: false })
+/**
+ * Navigates to `search` with the typed query committed, so a pending debounce never loses it.
+ * Typing in the search replaces history: Back leaves the list, it does not untype.
+ */
+const navigateTo = (search: Search, query: string, isReplace = false) =>
+	Navigate.make({ url: searchHref({ ...search, q: textValue(query) }), isReplace })
 
 /** A new debounce run for the typed query: an earlier one that lands later commits nothing. */
 const typed = ($: { readonly model: Model }, query: string) => {
@@ -515,7 +518,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			if (generation !== $.model.queryGeneration) return $.model
 			const search = usersSearch($.props.search)
 			const q = textValue($.model.query)
-			return q === search.q ? $.model : $.run(navigateTo(search, $.model.query))
+			return q === search.q ? $.model : $.run(navigateTo(search, $.model.query, true))
 		},
 		ClickedGroupBy: ($, { groupBy }) =>
 			$.run(

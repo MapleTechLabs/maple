@@ -1,7 +1,7 @@
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
 import { Effect } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { attributeIndexMode, isMissingWarehouseTable } from "../capabilities"
+import { isMissingWarehouseTable, traceReadModes } from "../capabilities"
 import * as CH from "../ch"
 import { canUseLogsAlertRollup, logsTimeseries, toLogsTimeseriesInput } from "../registry/logs"
 import { productEventsTimeseries, toProductEventsTimeseriesInput } from "../registry/product-events"
@@ -51,7 +51,7 @@ export const computeAlertBuckets = Effect.fnUntraced(function* <T extends QueryT
 			(capabilities) =>
 				CH.tracesTimeseriesQuery({
 					...opts,
-					attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+					...traceReadModes(capabilities),
 					metric: query.metric,
 					needsSampling: false,
 					groupBy: query.groupBy,

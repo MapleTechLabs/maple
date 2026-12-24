@@ -187,6 +187,8 @@ export interface GcpTracedStatement {
 	readonly serviceCount: number
 	/** The client spans' p95, where it is called most. */
 	readonly appP95Ms: number
+	/** The text of its busiest traced shape, which may be spaced unlike the database's. */
+	readonly sampleStatement: string
 	/** The traced shapes it matched, busiest first: its spans are theirs. */
 	readonly queryKeys: ReadonlyArray<string>
 }
@@ -222,6 +224,7 @@ export function gcpMatchStatements(
 				...Arr.map(found, (query) => query.serviceCount),
 			]),
 			appP95Ms: top.p95DurationMs,
+			sampleStatement: top.sampleStatement,
 			queryKeys: [...new Set(Arr.map(found, (query) => query.queryKey))],
 		})
 	}
@@ -234,11 +237,17 @@ const MAX_PREFIX = 200
 
 /**
  * What a span's `db.query.text` of the statement contains for sure: its first line up to the first
- * placeholder, since a span may carry the literals instead, capped to keep a link short. Null when
- * that is too short to tell statements apart.
+ * placeholder, since a span may carry the literals instead, capped to keep a link short. With a traced
+ * sample, as far as the two are spelled alike. Null when that is too short to tell statements apart.
  */
-export const gcpStatementTextPrefix = (statement: string): string | null => {
-	const prefix = Str.slice(0, MAX_PREFIX)(Str.trim(Str.split("\n")(Str.split(/\$\d/)(statement)[0])[0]))
+export const gcpStatementTextPrefix = (statement: string, sample?: string): string | null => {
+	const start = Str.slice(0, MAX_PREFIX)(Str.trim(Str.split("\n")(Str.split(/\$\d/)(statement)[0])[0]))
+	const spelled = sample === undefined ? start : Str.trimStart(sample)
+	const differsAt = Arr.findFirstIndex(Arr.fromIterable(start), (char, index) => char !== spelled[index])
+	const prefix = Option.match(differsAt, {
+		onNone: () => start,
+		onSome: (index) => Str.trim(Str.slice(0, index)(start)),
+	})
 	return prefix.length >= MIN_PREFIX ? prefix : null
 }
 
@@ -251,6 +260,8 @@ const APP_WAIT_MIN_MS = 200
 export interface GcpAppWait {
 	readonly service: string
 	readonly statement: string
+	/** The statement as the service's spans spell it. */
+	readonly sampleStatement: string
 	readonly appP95Ms: number
 	readonly dbP95Ms: number
 }
@@ -269,7 +280,15 @@ export function gcpAppWait(
 		return service !== undefined &&
 			appP95Ms >= Num.multiply(APP_WAIT_RATIO, db) &&
 			Num.subtract(appP95Ms, db) >= APP_WAIT_MIN_MS
-			? [{ service, statement: row.querystring, appP95Ms, dbP95Ms: db }]
+			? [
+					{
+						service,
+						statement: row.querystring,
+						sampleStatement: app.sampleStatement,
+						appP95Ms,
+						dbP95Ms: db,
+					},
+				]
 			: []
 	})
 	return Option.getOrNull(

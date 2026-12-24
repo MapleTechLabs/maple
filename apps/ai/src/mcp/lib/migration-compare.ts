@@ -98,13 +98,20 @@ const partOf = (
 /** Aggregations that add up over a period. The average of anything else is what it was like. */
 const ADDS_UP: ReadonlySet<string> = new Set(["count", "sum", "increase"])
 
-const valueOfQueries = (
+export const valueOfQueries = (
 	widget: DashboardWidget,
-	data: Extract<InspectionOutcome, { readonly kind: "supported" }>["data"],
+	data: Pick<Extract<InspectionOutcome, { readonly kind: "supported" }>["data"], "queries">,
 ): Outcome => {
+	const transform = dataSourceTransform(widget.dataSource)
+	if (transform?.computeRatio !== undefined || transform?.flattenSeries !== undefined) {
+		return {
+			failed: "Maple can't compare a widget that works its numbers out from several rows. Look at both",
+		}
+	}
 	const querySet = dataSourceQuerySet(widget.dataSource)
 	const drafts = querySet?.queries ?? []
-	const isHidden = (id: string) => Arr.some(drafts, (draft) => draft.id === id && draft.hidden === true)
+	const isHidden = (id: string) =>
+		Arr.some([...drafts, ...(querySet?.formulas ?? [])], (part) => part.id === id && part.hidden === true)
 	const shown = Arr.filter(data.queries, (query) => !isHidden(query.queryId))
 	const broken = Arr.findFirst(shown, (query) => query.status === "error")
 	if (Option.isSome(broken)) return { failed: `Failed in Maple: ${broken.value.error ?? "unknown error"}` }
@@ -113,8 +120,12 @@ const valueOfQueries = (
 	if (first === undefined) return { failed: "Every query of this widget is hidden" }
 	if (first.reducedValue !== undefined) return { value: first.reducedValue, unit }
 	if (querySet?.resultShape === "breakdown") {
-		const rows = Num.sumAll(Arr.map(shown, (query) => query.stats.rowCount))
-		const { limit = 0 } = dataSourceTransform(widget.dataSource) ?? {}
+		// Rows with the same name become one, and inspecting does not say the names.
+		if (shown.length > 1) {
+			return { failed: "Maple can't count the rows of several queries in one table. Look at both" }
+		}
+		const rows = first.stats.rowCount
+		const { limit = 0 } = transform ?? {}
 		return { value: limit > 0 ? Num.min(rows, limit) : rows, note: "Rows", isRowCount: true }
 	}
 	const lines = Num.sumAll(Arr.map(shown, (query) => query.stats.seriesCount))
@@ -147,7 +158,7 @@ export const valueOfRows = (
 		if (data.truncated && aggregate !== "first") {
 			return { failed: "Maple can't compare one number worked out from this many rows. Look at both" }
 		}
-		if (first === undefined) return { value: null, unit }
+		if (first === undefined) return { value: 0, unit }
 		// Another name than the query's: the widget shows the first number then.
 		const name = Option.getOrElse(
 			Arr.findFirst(data.columns, (column) =>
@@ -157,9 +168,10 @@ export const valueOfRows = (
 			),
 			() => reduce.field,
 		)
+		// As the widget has it: an empty cell is a zero.
 		const values = Arr.map(
 			Arr.filter(
-				Arr.map(data.rows, (row) => row[name]),
+				Arr.map(data.rows, (row) => row[name] ?? 0),
 				isNumeric,
 			),
 			Number,
@@ -307,11 +319,10 @@ const isoAt = (ms: number) =>
 const decodePreviewRequest = Schema.decodeUnknownEffect(AlertRulePreviewRequest)
 
 /** Incidents, not spans: a change of severity ends one span where the next begins. */
-const timesFired = (spans: ReadonlyArray<AlertRulePreviewFiringSpan>): number =>
-	Arr.filter(
-		spans,
-		(span) => !Arr.some(spans, (other) => other.groupKey === span.groupKey && other.end === span.start),
-	).length
+const timesFired = (spans: ReadonlyArray<AlertRulePreviewFiringSpan>): number => {
+	const ends = new Set(Arr.map(spans, ({ groupKey, end }) => `${end} ${groupKey}`))
+	return Arr.filter(spans, ({ groupKey, start }) => !ends.has(`${start} ${groupKey}`)).length
+}
 
 const compareAlert = Effect.fnUntraced(function* (id: string, period: ComparisonPeriod, expected: Expected) {
 	const tenant = yield* CurrentMcpTenant

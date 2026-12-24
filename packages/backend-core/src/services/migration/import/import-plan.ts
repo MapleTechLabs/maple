@@ -42,10 +42,11 @@ export interface ImportPlan {
 
 export const keyOf = (day: ImportDay) => `${day.tool} ${day.signal} ${day.day}`
 
-/** The day that was begun first, then the newest. Issues last. */
+/** The day that was begun first, then the newest. Issues last, and oldest first: each upload replaces the one before. */
 const inOrder = Order.combineAll<ImportFacts["pending"][number]>([
 	Order.mapInput(Order.Boolean, (file) => file.state !== "importing"),
 	Order.mapInput(Order.Boolean, (file) => file.signal === "issues"),
+	Order.mapInput(Order.String, (file) => (file.signal === "issues" ? file.day : "")),
 	Order.mapInput(Order.flip(Order.String), (file) => file.day),
 	Order.mapInput(Order.String, (file) => `${file.signal} ${file.tool}`),
 ])

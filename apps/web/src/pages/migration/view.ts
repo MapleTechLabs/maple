@@ -13,7 +13,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import { DashboardPage } from "../../kit/DashboardPage"
 import type { MigrationQueries, PageState } from "./def"
-import { stepPosition, trailSteps } from "./derive"
+import { isOpen, stepPosition, trailSteps } from "./derive"
 import { HELP_LINKS } from "./help"
 import { type MigrationConfirm, MigrationMessage } from "./messages"
 import { MIGRATION_GUIDE_URL, promptSentence } from "./prompt"
@@ -128,8 +128,8 @@ const Columns = (h: H, layout: Layout) =>
 
 const HELP_PREFIX = "help:"
 
-const moreEntries = (isOpen: boolean, canManage: boolean): ReadonlyArray<MenuEntry<MigrationMessage>> => [
-	...(isOpen && canManage
+const moreEntries = (canChange: boolean): ReadonlyArray<MenuEntry<MigrationMessage>> => [
+	...(canChange
 		? [
 				{
 					_tag: "Item",
@@ -150,7 +150,7 @@ const moreEntries = (isOpen: boolean, canManage: boolean): ReadonlyArray<MenuEnt
 			icon: link.icon,
 		})),
 	},
-	...(isOpen && canManage
+	...(canChange
 		? [
 				{ _tag: "Separator" } as const,
 				{
@@ -185,13 +185,25 @@ const pickedMore = (value: string): MigrationMessage | undefined => {
 
 const Actions = (h: H, state: PageState, migration: V2Migration) => {
 	const { code } = migration.next_step
-	const isOpen = migration.finished_at === null && migration.stopped_at === null
 	// An import that was done can only be paused while files of a late service wait for it.
 	const canPause =
 		code === "importing" ||
+		// A stuck agent does not hold up what it has sent.
+		(code === "agent_stuck" && migration.import_state === "running") ||
 		(migration.import_state !== "done" &&
 			(code === "uploading" || code === "services_going_live" || code === "waiting_for_last_day"))
+	// Another step may come before the paused import, such as a tool that is still being read.
+	const canResume = migration.import_state === "paused" && code !== "import_paused" && isOpen(migration)
 	return HStack(h, { gap: "2" }).children(
+		canResume &&
+			ChangeButton(h, state, {
+				label: "Continue import",
+				icon: "MediaPlayIcon",
+				kind: "resume",
+				message: MigrationMessage.ClickedChange({ kind: "resume", change: { import: "resume" } }),
+				variant: "outline",
+				size: "sm",
+			}),
 		canPause &&
 			ChangeButton(h, state, {
 				label: "Pause import",
@@ -206,7 +218,7 @@ const Actions = (h: H, state: PageState, migration: V2Migration) => {
 			id: "migration-more",
 			label: "More",
 			contentClassName: "min-w-56",
-			entries: moreEntries(isOpen, Policy.can(state.grants, "integrations:manage")),
+			entries: moreEntries(isOpen(migration) && Policy.can(state.grants, "integrations:manage")),
 			onEmit: (event) => (event._tag === "SelectedItem" ? pickedMore(event.value) : undefined),
 		}),
 	)
@@ -239,7 +251,7 @@ const questionOf = (confirm: MigrationConfirm) => {
 			return {
 				title: "Stop the migration?",
 				description:
-					"Your agent can no longer send anything, and the import ends. What is in Maple already stays, and so does its usage.",
+					"Your agent can no longer send anything, and the import ends with the day it is on. What is in Maple stays, and so does its usage.",
 				confirmLabel: "Stop the migration",
 				cancelLabel: "Keep going",
 				tone: "destructive",

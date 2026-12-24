@@ -59,7 +59,9 @@ const foldChat = ($: Step, step: ChatStep | null, canvas = $.model.canvas) =>
 					Command.map(command, (message) => Msg.GotChatMessage({ message })),
 				),
 				...step.silent,
-				...(step.toast === null ? [] : [toast(step.toast.type, step.toast.title)]),
+				...(step.toast === null
+					? []
+					: [toast(step.toast.type, step.toast.title, step.toast.description)]),
 			)
 
 const follow = ($: Step) =>

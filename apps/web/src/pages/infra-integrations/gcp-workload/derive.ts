@@ -20,7 +20,13 @@ import {
 	gcpMatchResource,
 	gcpWorkloadTelemetry,
 } from "../model/gcp/inventory"
-import { gcpDatabaseRows, type GcpReplica, gcpSqlEngineOf, NO_GCP_SPARKS } from "../model/gcp/list-model"
+import {
+	gcpDatabaseRows,
+	type GcpReplica,
+	gcpRollupBucketSeconds,
+	gcpSqlEngineOf,
+	NO_GCP_SPARKS,
+} from "../model/gcp/list-model"
 import { gcpWorkload, gcpWorkloadKeys, gcpWorkloadTone } from "../model/gcp/tabs"
 import { gcpRailFacts, gcpTraceGap, gcpTracedErrors } from "../model/gcp/workload-signals"
 import type { InfraGcpResourceSearch } from "../../../route/search"
@@ -32,7 +38,7 @@ export const keysOf = (service: GcpInfraServiceId, name: string, search: Search)
 	gcpWorkloadKeys(service, name, search)
 
 export const bucketSecondsOf = (window: TimeWindow | null) =>
-	window === null ? 300 : chartBucketSeconds(window.startTime, window.endTime)
+	window === null ? 300 : gcpRollupBucketSeconds(chartBucketSeconds(window.startTime, window.endTime))
 
 /** The statements of the table, Query Insights' rows over the instance's series. */
 export const statementsOf = (rows: ReadonlyArray<Statement> | null, points: ReadonlyArray<BucketPoint>) =>

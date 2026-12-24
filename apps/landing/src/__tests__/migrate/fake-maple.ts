@@ -266,7 +266,14 @@ export const makeFakeMaple = (options: {
 							},
 						],
 					}
-				: { content: [{ type: "text", text: callTool(params.name, params.arguments) }] }
+				: params.name === "query_data"
+					? {
+							isError: true,
+							content: [
+								{ type: "text", text: "Not ready yet. Retry in about 5s; go on meanwhile." },
+							],
+						}
+					: { content: [{ type: "text", text: callTool(params.name, params.arguments) }] }
 		return VendorFake.json({ jsonrpc: "2.0", id: 1, result })
 	}
 
@@ -289,11 +296,12 @@ export const makeFakeMaple = (options: {
 			part: Number(query.get("part")),
 		}
 		const errors = wrongLines(about.signal, about.day, lines)
-		const isImported = imported.has(`${about.tool} ${about.signal} ${about.day}`)
+		const day = `${about.tool} ${about.signal} ${about.day}`
+		const isImported = imported.has(day) || imported.has(`${day} ${about.part}`)
 		const isKept = errors.length === 0 && query.get("check_only") !== "true" && !isImported
 		if (isKept) {
 			// A day with a new part is open until it is completed again.
-			days.delete(`${about.tool} ${about.signal} ${about.day}`)
+			days.delete(day)
 			files.set(`${about.tool} ${about.signal} ${about.day} ${about.part}`, {
 				...about,
 				records: Arr.map(lines, (line) => JSON.parse(line)),
@@ -408,7 +416,7 @@ export const makeFakeMaple = (options: {
 		switchMigration: () => {
 			id = "0b9d6a3e-5d0c-4c57-8a53-1c2f7e9d4b60"
 		},
-		/** Maple has imported this day, so its files stay as they are. */
+		/** Maple has imported this day, or one part of it, so its files stay as they are. */
 		finishImport: (day: string) => imported.add(day),
 		recordsOf: (tool: string, signal: MigrationFileSignal, day?: string) =>
 			Arr.flatMap(

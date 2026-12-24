@@ -12,7 +12,7 @@ import type {
 	SecurityFindingLink,
 	SecurityFindingStatus,
 } from "@maple/domain/http"
-import type { DependencyFindingId } from "@maple/domain/dependency-scan"
+import type { DependencyFindingId, DependencyFindingStatus } from "@maple/domain/dependency-scan"
 import type {
 	SecurityArea,
 	SecurityFindingRow,
@@ -205,6 +205,10 @@ export interface DependencyReadOptions {
 	readonly repository?: string | undefined
 	/** Read this one finding by id instead of the ranked list, past its cap. */
 	readonly findingId?: DependencyFindingId | undefined
+	/** Spend the reader's cap on this advisory (id or alias) only. */
+	readonly advisoryId?: string | undefined
+	/** The triage state asked for: a settled one the cap could have cut is read on its own. */
+	readonly status?: DependencyFindingStatus | "all" | undefined
 }
 
 const servicesOf = (

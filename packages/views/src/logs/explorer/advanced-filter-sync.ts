@@ -4,6 +4,7 @@ import {
 	type AttributeMaps,
 	parseFilterClauses,
 } from "@maple/views/lib/where-clause-filters"
+import { parseLogSearch } from "./search-query"
 import { severityFloorOf } from "./severity-floor"
 
 // The `/logs` advanced filter: a where clause mapped onto the logs URL params (the traces
@@ -23,6 +24,7 @@ export interface LogsClauseFields {
 	excludedNamespaces?: ReadonlyArray<string> | undefined
 	minSeverity?: number | undefined
 	search?: string | undefined
+	traceId?: string | undefined
 	attributeFilters?: ReadonlyArray<AttributeFilterEntry> | undefined
 	resourceAttributeFilters?: ReadonlyArray<AttributeFilterEntry> | undefined
 }
@@ -37,6 +39,7 @@ interface ParsedLogsClause extends AttributeMaps {
 	/** `severity >= "WARN"`: the severity number the clause floors at. */
 	minSeverity?: number | undefined
 	body?: string | undefined
+	traceId?: string | undefined
 	deploymentEnvMatchMode?: "contains" | undefined
 	namespaceMatchMode?: "contains" | undefined
 	excludedServices: string[]
@@ -63,6 +66,15 @@ const SCOPE_ATTRIBUTE_KEYS = {
 	"scope.name": "otel.scope.name",
 	"scope.version": "otel.scope.version",
 } satisfies Record<string, string>
+/** The names a log line and its trace go by elsewhere. `attr.message` still means an attribute. */
+const FIELD_ALIASES = {
+	message: "body",
+	search: "body",
+	traceid: "trace_id",
+	"trace.id": "trace_id",
+	spanid: "span_id",
+	"span.id": "span_id",
+} satisfies Record<string, string>
 const SEVERITY_LEVELS = "TRACE, DEBUG, INFO, WARN, ERROR, FATAL"
 
 export function parseLogsWhereClause(whereClause: string | undefined): {
@@ -73,7 +85,8 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 	const { filters, warnings } = parseFilterClauses(
 		whereClause,
 		emptyClause,
-		(parsed, { clause, key, warnings, pushAttribute, unsupported }) => {
+		(parsed, { clause, key: typedKey, warnings, pushAttribute, unsupported }) => {
+			const key = Option.getOrElse(Rec.get<string, string>(FIELD_ALIASES, typedKey), () => typedKey)
 			const isNegated = clause.operator === "!="
 			const isEquality = clause.operator === "=" || isNegated
 			const scopeKey = Rec.get<string, string>(SCOPE_ATTRIBUTE_KEYS, key)
@@ -114,6 +127,14 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 				unsupported("contains")
 				return parsed
 			}
+			if (key === "trace_id" && clause.operator !== "=") {
+				unsupported("=")
+				return parsed
+			}
+			if (key === "span_id") {
+				warnings.push(`Logs filter by trace_id, not by span; ignoring ${clause.key}`)
+				return parsed
+			}
 			const mode = clause.operator === "contains" ? ("contains" as const) : undefined
 			return Match.value(key).pipe(
 				Match.when("service.name", () =>
@@ -144,6 +165,12 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 					...parsed,
 					body: clause.value === "" ? undefined : clause.value,
 				})),
+				Match.when("trace_id", () => {
+					const search = parseLogSearch(clause.value)
+					if (search?.kind === "trace") return { ...parsed, traceId: search.traceId }
+					warnings.push(`${clause.key} takes a whole trace id; ignoring ${clause.value}`)
+					return parsed
+				}),
 				// Any other key is a log attribute (`request.id = "x"` means `attr.request.id`).
 				Match.orElse(() => {
 					pushAttribute()
@@ -172,6 +199,7 @@ function clauseFields(filters: ParsedLogsClause): LogsClauseFields {
 	}
 	if (filters.minSeverity !== undefined) fields.minSeverity = filters.minSeverity
 	if (filters.body !== undefined) fields.search = filters.body
+	if (filters.traceId !== undefined) fields.traceId = filters.traceId
 	const lists = {
 		excludedServices: nonEmpty(filters.excludedServices),
 		excludedSeverities: nonEmpty(filters.excludedSeverities),
@@ -198,7 +226,7 @@ export const clauseParams = (whereClause: string | undefined): ReadonlyArray<str
 		: // @effect-diagnostics-next-line preferEffectRecord:off -- a fixed-key struct; Rec.keys would need a cast
 			Object.keys(clauseFields(parseLogsWhereClause(whereClause).filters))
 
-/** Every param a clause can set, cleared: what an empty clause leaves. */
+/** What an empty clause clears. A trace scope goes only with the clause that set it. */
 export const CLEARED_CLAUSE_FIELDS = {
 	whereClause: undefined,
 	services: undefined,
@@ -215,7 +243,7 @@ export const CLEARED_CLAUSE_FIELDS = {
 	search: undefined,
 	attributeFilters: undefined,
 	resourceAttributeFilters: undefined,
-} satisfies { readonly [K in keyof Required<LogsSearchLike>]: undefined }
+} satisfies { readonly [K in keyof Required<Omit<LogsSearchLike, "traceId">>]: undefined }
 
 /**
  * The clause into the search: params the previous clause set are dropped first, so removing a
@@ -227,14 +255,21 @@ export function applyLogsWhereClause<S extends LogsSearchLike>(
 	whereClause: string,
 ): S & LogsSearchLike {
 	const trimmed = Str.trim(whereClause)
-	if (trimmed === "") return { ...search, ...CLEARED_CLAUSE_FIELDS }
+	// Only a clause sets the attribute predicates, so they go with it whatever key an older link used.
 	const previous =
-		search.whereClause === undefined ? {} : clauseFields(parseLogsWhereClause(search.whereClause).filters)
+		search.whereClause === undefined
+			? {}
+			: {
+					attributeFilters: undefined,
+					resourceAttributeFilters: undefined,
+					...clauseFields(parseLogsWhereClause(search.whereClause).filters),
+				}
 	const carried = Arr.reduce(
 		// @effect-diagnostics-next-line preferEffectRecord:off -- a fixed-key struct; Rec.keys would need a cast
 		Object.keys(previous),
 		{ ...search },
 		(acc, key) => ({ ...acc, [key]: undefined }),
 	)
+	if (trimmed === "") return { ...carried, ...CLEARED_CLAUSE_FIELDS }
 	return { ...carried, ...clauseFields(parseLogsWhereClause(trimmed).filters), whereClause: trimmed }
 }

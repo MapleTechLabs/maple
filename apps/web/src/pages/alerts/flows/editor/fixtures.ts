@@ -32,6 +32,7 @@ import type { FlowEditorProps } from "./def"
 import { FlowEditorPageNoDeps } from "./FlowEditorPage"
 import {
 	BacktestFlowGraph,
+	DeleteFlow,
 	FlowEditorMessage as Msg,
 	RefreshFlowChains,
 	RefreshFlowReads,
@@ -86,6 +87,7 @@ const fixtureData = (answers: FlowAnswers) =>
 			Effect.succeed(Msg.CompletedBacktest({ seq, backtest: BACKTEST })),
 		),
 		SaveFlow.toLayer(() => Effect.never),
+		DeleteFlow.toLayer(() => Effect.never),
 		RefreshFlowReads.toLayer(() => Effect.void),
 		RefreshFlowChains.toLayer(() => Effect.void),
 		RefreshFlowStatusPages.toLayer(() => Effect.void),

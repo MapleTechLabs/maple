@@ -574,7 +574,9 @@ export default {
 			["alert rules", RULES],
 		]) {
 			try {
-				await firstListOf(ctx, paths, what)
+				if ((await firstListOf(ctx, paths, what)) === null) {
+					return { ok: false, problem: `${base(ctx)} has no list of ${what}. This SigNoz may be too old, update it` }
+				}
 			} catch (error) {
 				if (error.status !== 403) throw error
 				missing.push(what)

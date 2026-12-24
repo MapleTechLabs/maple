@@ -323,7 +323,7 @@ describe("cutOf", () => {
 		{
 			service: "left-out",
 			skipped: true,
-			liveSince: { traces: 1, logs: 1, metrics: 1 },
+			liveSince: { traces: 10, logs: 10, metrics: 10 },
 			knownDays: null,
 		},
 	]
@@ -333,6 +333,7 @@ describe("cutOf", () => {
 		signal,
 		day: DAY,
 		wasImportedBefore,
+		earlier: [],
 	})
 
 	it("ends each service and signal at its own first live row", () => {
@@ -346,9 +347,13 @@ describe("cutOf", () => {
 		expect(cutOf(services, file("metrics"))("api", 99)).toBe(false)
 	})
 
-	it("cuts nothing of a service that is not live or left out", () => {
+	it("cuts nothing of a service that is not live", () => {
 		expect(cutOf(services, file("logs"))("old", 1_000)).toBe(false)
-		expect(cutOf(services, file("logs"))("left-out", 1_000)).toBe(false)
+	})
+
+	it("ends a service that was left out where it went live all the same", () => {
+		const cutLogs = cutOf(services, file("logs"))
+		expect([cutLogs("left-out", 9), cutLogs("left-out", 10)]).toEqual([false, true])
 	})
 
 	it("ends events without a service at the first live service", () => {
@@ -374,6 +379,37 @@ describe("cutOf", () => {
 		expect(cutOf(known, { ...file("logs"), day: "2026-12-02" })("api", 1)).toBe(false)
 		expect(cutOf(known, file("traces"))("api", 1)).toBe(false)
 		expect(cutOf(known, file("logs"))("aws", 1)).toBe(false)
+	})
+
+	it("ends a service on the day it went live in an earlier migration", () => {
+		const at = Date.parse(`${DAY}T13:00:00Z`)
+		const later = at + 86_400_000
+		const again = [
+			{
+				service: "api",
+				skipped: false,
+				liveSince: { traces: later, logs: later, metrics: null },
+				knownDays: null,
+			},
+		]
+		const before = {
+			migrationId: "earlier",
+			service: "api",
+			liveSince: { ...NOT_LIVE_YET, logs: at },
+			knownDays: null,
+		}
+		const earlier = [{ ...before, movedEvents: true }]
+		const cutLogs = cutOf(again, { ...file("logs"), earlier })
+		expect([cutLogs("api", at - 1), cutLogs("api", at)]).toEqual([false, true])
+		// Which of the days after it Maple has is known day by day, but not of events.
+		const nextDay = { day: "2026-12-02", earlier }
+		expect(cutOf(again, { ...file("logs"), ...nextDay })("api", at + 1)).toBe(false)
+		expect(cutOf(again, { ...file("events"), ...nextDay })("api", at + 1)).toBe(true)
+		// Its events come to Maple only since a migration of a tool that has some.
+		const noEvents = [{ ...before, movedEvents: false }]
+		expect(cutOf(again, { ...file("events"), ...nextDay, earlier: noEvents })("api", at + 1)).toBe(false)
+		// Nothing of a signal that did not arrive then is there twice.
+		expect(cutOf(again, { ...file("traces"), earlier })("api", at)).toBe(false)
 	})
 
 	it("leaves out a day an earlier migration imported, of every service and signal", () => {

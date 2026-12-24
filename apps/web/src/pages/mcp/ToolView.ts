@@ -59,8 +59,7 @@ export type ToolBodyOptions<M> = Readonly<{
 	percentile: ToolPercentile
 	callList: McpCallList
 	callsToggle: View.Content<M>
-	onOpenGroup: (errorType: string) => M
-	onOpenTrace: (traceId: string) => M
+	traceHref: (traceId: string) => string
 	tracesHref: (target?: Omit<McpTracesTarget, "service" | "search" | "tool">) => string
 	nowMs: number
 }>
@@ -126,7 +125,7 @@ const RowChevron = <M>(h: Html.H<M>, icon: "ChevronRightIcon" | "ArrowRightIcon"
 
 const ErrorRow = <M>(h: Html.H<M>, group: McpErrorGroup, total: number, options: ToolBodyOptions<M>) => {
 	const share = Num.divideUnsafe(group.count, Num.ReducerMax.combine(total, 1))
-	return ToolTableRow(h, { onClick: options.onOpenGroup(group.errorType) }).children(
+	return ToolTableRow(h, { href: options.tracesHref({ errorType: group.errorType }) }).children(
 		HStack(h, {
 			gap: "2",
 			align: "center",
@@ -233,7 +232,7 @@ const Failures = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions
 }
 
 const CallRow = <M>(h: Html.H<M>, call: McpCallRow, max: number, options: ToolBodyOptions<M>) =>
-	ToolTableRow(h, { onClick: options.onOpenTrace(call.traceId) }).children(
+	ToolTableRow(h, { href: options.traceHref(call.traceId) }).children(
 		h.span
 			.class("w-20 shrink-0 font-mono text-xs text-muted-foreground")
 			.children(formatClock(call.timeMs, options.env.timeZone)),

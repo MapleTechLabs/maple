@@ -16,6 +16,7 @@ import type { VercelProjectTab } from "../../../route/search"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { LinkTabStrip } from "../../../kit/LinkTabStrip"
 import { RelativeTime } from "../../../kit/RelativeTime"
+import { withClause } from "../../traces/list-edits"
 import { errorLogsHref } from "./TrafficTables"
 
 type H<M> = Html.H<M>
@@ -97,7 +98,10 @@ export const Header = <M>(h: H<M>, options: HeaderOptions) => {
 				variant: "outline",
 				href: hrefOf(
 					AppRoute.Traces({
-						search: { ...time, whereClause: vercelProjectTracesWhere(options.projectId) },
+						search: withClause(
+							{ ...time, rootOnly: false },
+							vercelProjectTracesWhere(options.projectId),
+						),
 					}),
 				),
 			},

@@ -19,6 +19,8 @@ describe("api configured env", () => {
 		Effect.gen(function* () {
 			const env = yield* envOf(deploy)
 			const graphs = yield* makeAppGraphs(Context.empty(), offlinePortsOver(env))
+			// First: the graphs share a memo map, so a later build would reuse services already built.
+			yield* Effect.asVoid(graphs.bootApp)
 			yield* Effect.asVoid(graphs.app)
 			yield* Effect.asVoid(graphs.queryApp)
 		}),
