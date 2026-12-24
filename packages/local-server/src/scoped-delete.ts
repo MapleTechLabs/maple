@@ -138,6 +138,7 @@ export const TABLE_DELETE_PLAN = {
 	audit_log: { strategy: "excluded", reason: NOT_TELEMETRY },
 	audit_trail_events: { strategy: "excluded", reason: NOT_TELEMETRY },
 	aws_metrics_hourly: derived("Hour", { env: null }),
+	gcp_metrics_hourly: derived("Hour", { env: null }),
 	ci_jobs: unkeyed("Timestamp"),
 	ci_runs: unkeyed("Timestamp"),
 	error_events: derived("Timestamp"),
@@ -146,7 +147,6 @@ export const TABLE_DELETE_PLAN = {
 	error_fingerprint_lineage: unkeyed("Minute"),
 	identity_links: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
 	// No ServiceName column: a scoped delete recomputes it from the raw points.
-	gcp_metrics_hourly: derived("Hour", { env: null }),
 	infra_metrics_hourly: unkeyed("Hour"),
 	logs: raw("Timestamp"),
 	logs_aggregates_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE }),
