@@ -17,6 +17,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, Option, Schema, Stream, Struct } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
+import { shownTimeSearch } from "../../kit/view-tabs"
 import { toggleFilterValue } from "../analytics/model/filters"
 import { draftFromFunnelStep } from "../dashboards/widget/funnel-filters"
 import { PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
@@ -365,15 +366,7 @@ const ReplaysLink = (h: H, search: Search) =>
 		{
 			variant: "outline",
 			size: "sm",
-			href: hrefOf(
-				AppRoute.Replays({
-					search: {
-						startTime: search.startTime,
-						endTime: search.endTime,
-						timePreset: search.timePreset,
-					},
-				}),
-			),
+			href: hrefOf(AppRoute.Replays({ search: shownTimeSearch(search, DEFAULT_PRESET) })),
 		},
 		[
 			Icon(h, "PlayRotateClockwiseIcon"),
