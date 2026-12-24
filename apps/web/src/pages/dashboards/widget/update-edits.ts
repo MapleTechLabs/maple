@@ -152,8 +152,6 @@ const editSelect = ($: $, id: string, value: string) => {
 const metricOptionsOf = ($: $) =>
 	AsyncResult.isSuccess($.queries.metricOptions) ? $.queries.metricOptions.value.options : []
 
-const parsedNumber = (value: string): number => (Number.isFinite(Number(value)) ? Number(value) : 0)
-
 export const editUpdate = {
 	PickedPreviewRange: ($: $, { patch }: { readonly patch: TimeSearchPatch }) => {
 		const timeRange = timeRangeOfPatch(patch)
@@ -285,13 +283,13 @@ export const editUpdate = {
 	ClickedAddThreshold: ($: $) =>
 		editState($, (state) => ({
 			...state,
-			thresholds: [...state.thresholds, { value: 0, color: DEFAULT_THRESHOLD_COLOR }],
+			thresholds: [...state.thresholds, { value: "0", color: DEFAULT_THRESHOLD_COLOR }],
 		})),
 	ChangedThresholdValue: ($: $, { index, value }: { readonly index: number; readonly value: string }) =>
 		editState($, (state) => ({
 			...state,
 			thresholds: Arr.map(state.thresholds, (threshold, i) =>
-				i === index ? { ...threshold, value: parsedNumber(value) } : threshold,
+				i === index ? { ...threshold, value } : threshold,
 			),
 		})),
 	ChangedThresholdColor: ($: $, { index, color }: { readonly index: number; readonly color: string }) =>

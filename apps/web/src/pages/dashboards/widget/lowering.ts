@@ -176,7 +176,10 @@ export const toInitialState = (widget: Widget): EditorState => {
 		seriesStatsEnabled: presentation?.seriesStats ?? false,
 		exemplarsEnabled: presentation?.exemplars ?? false,
 		pointsMode: pointsModeFromShowPoints(presentation?.showPoints),
-		thresholds: Arr.map(widget.display.thresholds ?? [], ({ value, color }) => ({ value, color })),
+		thresholds: Arr.map(widget.display.thresholds ?? [], ({ value, color }) => ({
+			value: String(value),
+			color,
+		})),
 		statAggregate: isScalar
 			? statAggregateOf(routeStandIn, transform?.reduceToValue?.aggregate)
 			: "first",
@@ -474,7 +477,9 @@ const OWNED_DISPLAY_KEYS = new Set<string>(
 )
 
 const thresholdsOf = (state: EditorState) =>
-	state.thresholds.length > 0 ? Arr.map(state.thresholds, (threshold) => ({ ...threshold })) : undefined
+	state.thresholds.length > 0
+		? Arr.map(state.thresholds, ({ value, color }) => ({ value: parseFiniteNumber(value) ?? 0, color }))
+		: undefined
 
 /** A grouped table's columns come from its group-by; an ungrouped one infers them. */
 const tableColumnsOf = (state: EditorState, units: MetricUnits): Display["columns"] => {
