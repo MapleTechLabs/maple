@@ -6,6 +6,7 @@ import { getGitHubStars, formatStars } from "../lib/github-stars";
 import { features } from "../lib/features";
 import { featurePath, useCasePath } from "../lib/page-registry";
 import { useCases } from "../lib/use-cases";
+import DotArt from "./DotArt.astro";
 import Icon from "./Icon.astro";
 import { IOS_APP_STORE_URL } from "@maple/domain/mobile-app";
 
@@ -28,16 +29,7 @@ const stars = await getGitHubStars();
     </div>
 
     <div class="footer-directory">
-        <img
-            class="footer-directory__art"
-            src="/art/maple-footer-courtyard.webp"
-            width="1536"
-            height="1024"
-            alt=""
-            aria-hidden="true"
-            loading="lazy"
-            decoding="async"
-        />
+        <DotArt class="footer-directory__art" plate="maple-footer-courtyard" width={1280} height={853} />
     <div class="shell footer-directory__content py-12">
         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7 gap-8 lg:gap-10">
             <!-- Col 1: Logo + tagline -->
@@ -200,7 +192,7 @@ const stars = await getGitHubStars();
         z-index: 1;
     }
 
-    .footer-directory__art {
+    :global(.footer-directory__art) {
         position: absolute;
         inset-inline: 0;
         bottom: 0;
@@ -210,14 +202,29 @@ const stars = await getGitHubStars();
         height: 240%;
         object-fit: cover;
         object-position: center bottom;
-        opacity: 0.28;
+        opacity: 0.32;
         pointer-events: none;
         mask-image: linear-gradient(to bottom, transparent 45%, black 65%);
     }
 
     @media (max-width: 767px) {
-        .footer-directory__art {
-            opacity: 0.22;
+        :global(.footer-directory__art) {
+            /* The links stack into a tall column here; 240% of it would blow the picture up. */
+            height: 660px;
+            object-position: 58% bottom;
+            opacity: 0.34;
+            mask-image: linear-gradient(to bottom, transparent, black 45%);
+        }
+    }
+
+    /* Beside the links there is only the logo, so the colonnade can stand at strength there. */
+    @media (min-width: 1280px) {
+        :global(.footer-directory__art) {
+            opacity: 0.75;
+            mask-image:
+                linear-gradient(to bottom, transparent 45%, black 65%, black 88%, rgb(0 0 0 / 0.3) 94%),
+                linear-gradient(to right, black 18%, rgb(0 0 0 / 0.4) 34%);
+            mask-composite: intersect;
         }
     }
 </style>

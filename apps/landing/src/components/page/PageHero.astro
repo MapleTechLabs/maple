@@ -8,12 +8,14 @@
 import { buttonVariants } from "@maple/views/kit/button.styles";
 import * as m from "../../i18n/messages.js";
 import Breadcrumb from "../Breadcrumb.astro";
+import DotArt from "../DotArt.astro";
 import HeroCta from "../HeroCta.astro";
 
 interface Props {
 	setupHref?: string;
 	title: string;
 	lede: string;
+	/** A `DotArt` plate, 3:2. */
 	illustration?: string;
 	/** What the illustration shows. With none, the image stays hidden from assistive tech. */
 	illustrationAlt?: string;
@@ -32,13 +34,14 @@ const hasProduct = Astro.slots.has("product");
 ---
 
 <section class:list={["relative overflow-hidden bg-bg", illustration && "page-hero--illustrated"]}>
-	{illustration ? (
-		<div class:list={["page-hero__art", hasProduct && "page-hero__art--behind"]} aria-hidden={illustrationAlt ? undefined : "true"}>
-			<img src={illustration} width="1536" height="1024" alt={illustrationAlt ?? ""} loading="eager" decoding="async" />
+	{!illustration && <div class="dot-grid-veil" aria-hidden="true"></div>}
+	{illustration && !hasProduct && (
+		<div class="page-hero__scene">
+			<DotArt class="page-hero__art" plate={illustration} alt={illustrationAlt} width={1536} height={1024} eager />
 		</div>
-	) : <div class="dot-grid-veil" aria-hidden="true"></div>}
+	)}
 
-	<div class="relative">
+	<div class="relative isolate">
 		<Breadcrumb items={breadcrumb} class="shell pt-24 md:pt-28" />
 
 		<div
@@ -73,21 +76,30 @@ const hasProduct = Astro.slots.has("product");
 				</a>
 			</div>
 		</div>
-		{hasProduct && <div class="min-w-0"><slot name="product" /></div>}
+		{hasProduct && (
+			<div class:list={["min-w-0", illustration && "page-hero__stage"]}>
+				{illustration && (
+					<div class="page-hero__scene page-hero__scene--behind">
+						<DotArt class="page-hero__art" plate={illustration} alt={illustrationAlt} width={1536} height={1024} eager />
+					</div>
+				)}
+				<slot name="product" />
+			</div>
+		)}
 		{!hasProduct && hasAside && <div class="min-w-0"><slot name="aside" /></div>}
 		</div>
 	</div>
 </section>
 
 <style>
-	.page-hero__art {
+	.page-hero__scene {
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
 		mask-image: linear-gradient(to bottom, transparent, black 18%, black 85%, transparent);
 	}
 
-	.page-hero__art img {
+	:global(.page-hero__art) {
 		position: absolute;
 		right: 0;
 		bottom: 0;
@@ -101,12 +113,13 @@ const hasProduct = Astro.slots.has("product");
 
 	/* Behind a product frame the engraving is a backdrop: the frame covers its middle,
 	   so the top band stays at full strength for the monument's crown to show. */
-	.page-hero__art--behind {
+	.page-hero__scene--behind {
+		z-index: -1;
 		/* Gone before the frame's caption, which sits in the last 10rem. */
 		mask-image: linear-gradient(to bottom, black calc(100% - 17rem), transparent calc(100% - 9.5rem));
 	}
 	/* Half the hero, anchored on the monument, which every engraving draws right of centre. */
-	.page-hero__art--behind img {
+	.page-hero__scene--behind > :global(.page-hero__art) {
 		width: 50%;
 		object-position: right top;
 		mask-image: linear-gradient(to right, transparent, black 36%);
@@ -124,10 +137,29 @@ const hasProduct = Astro.slots.has("product");
 	}
 
 	@media (max-width: 1023px) {
-		.page-hero__art img {
+		:global(.page-hero__art) {
 			width: 100%;
 			opacity: 0.2;
 			object-position: 65% center;
+		}
+		/* One column: the monument rises behind the frame's top edge, clear of the copy above it. */
+		.page-hero__stage {
+			position: relative;
+			margin-top: clamp(6rem, 30vw, 14rem);
+		}
+		.page-hero__scene--behind {
+			--scene: min(100vw, 40rem);
+			inset: auto;
+			top: calc(var(--scene) * -0.39);
+			left: calc(50% + 50vw - var(--scene));
+			width: var(--scene);
+			height: calc(var(--scene) * 2 / 3);
+			mask-image: none;
+		}
+		.page-hero__scene--behind > :global(.page-hero__art) {
+			width: 100%;
+			opacity: 0.85;
+			mask-image: linear-gradient(to right, transparent, black 30%);
 		}
 	}
 </style>
