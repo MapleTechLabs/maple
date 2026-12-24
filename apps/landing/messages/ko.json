@@ -1472,7 +1472,7 @@
 	"feat_anomalies_cap_1_title": "오류율",
 	"feat_anomalies_cap_1_body": "서비스와 환경별 실패한 요청의 비율을 지난주 같은 시간대와 비교합니다. 판단하려면 한 시간에 요청이 50건 이상 필요합니다.",
 	"feat_anomalies_cap_2_title": "p95 지연 시간",
-	"feat_anomalies_cap_2_body": "띠를 크게 벗어나고 50 ms 이상 느려진 경우를 감지합니다. 매일 밤 느린 배치 작업은 기준선의 일부입니다.",
+	"feat_anomalies_cap_2_body": "띠를 크게 벗어나고 250 ms 이상 느려진 경우를 감지합니다. 매일 밤 느린 배치 작업은 기준선의 일부입니다.",
 	"feat_anomalies_cap_3_title": "트래픽 손실",
 	"feat_anomalies_cap_3_body": "평소 바쁜 서비스가 거의 0으로 떨어진 경우입니다. 한가한 일요일은 해당하지 않으며, 평소 트래픽의 95%를 잃었을 때 감지합니다.",
 	"feat_anomalies_cap_4_title": "오류 급증",
