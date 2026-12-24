@@ -110,6 +110,9 @@ export type UsersPage = typeof UsersPage.Type
 /** Reads past this many short pages stop; the list shows what they found. */
 const MAX_SHORT_PAGES = 5
 
+const isSameKeyset = (a: UsersListKeyset, b: UsersListKeyset | undefined) =>
+	a.userId === b?.userId && a.lastSeen === b.lastSeen
+
 /** A page of a busy window can end early, even empty, with more users behind its cursor. */
 export const fillUsersPage = <E, R>(
 	read: (after: UsersListKeyset | undefined, limit: number) => Effect.Effect<UsersListResponse, E, R>,
@@ -122,7 +125,11 @@ export const fillUsersPage = <E, R>(
 	): Effect.Effect<UsersPage, E, R> =>
 		Effect.flatMap(read(after, Num.subtract(limit, found.length)), ({ users, next }) => {
 			const all = Arr.appendAll(found, users)
-			return next === undefined || all.length >= limit || reads >= MAX_SHORT_PAGES
+			// A cursor that did not move would answer the same page again.
+			return next === undefined ||
+				isSameKeyset(next, after) ||
+				all.length >= limit ||
+				reads >= MAX_SHORT_PAGES
 				? Effect.succeed({ users: all })
 				: from(all, next, Num.increment(reads))
 		})
