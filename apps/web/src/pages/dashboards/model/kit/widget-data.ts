@@ -329,7 +329,8 @@ const reduce = (rows: ReadonlyArray<Row>, reduceToValue: NonNullable<Transform["
 	const hasField = Arr.some(rows, (row) => typeof row[field] === "number" || typeof row[field] === "string")
 	const firstNumeric = Option.map(
 		Arr.findFirst(
-			Rec.toEntries(rows[0] ?? {}),
+			// A bucket without a reading has no cell, so the first row may hold none.
+			Arr.flatMap(rows, Rec.toEntries),
 			([key, value]) => key !== "bucket" && typeof value === "number",
 		),
 		([key]) => key,
