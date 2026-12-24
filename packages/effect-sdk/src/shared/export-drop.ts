@@ -36,9 +36,11 @@ const describe = (signal: ExportDrop["signal"], reason: ExportDrop["reason"]) =>
 		: `ingest rejected ${items}, which were dropped`
 }
 
-const hint = (reason: ExportDrop["reason"]) =>
+const hint = (reason: ExportDrop["reason"], hasFixedQueue: boolean) =>
 	reason === "queue_full"
-		? "Raise `maxQueueSize` or check that the ingest endpoint is reachable."
+		? hasFixedQueue
+			? "Check that the ingest endpoint is reachable."
+			: "Raise `maxQueueSize` or check that the ingest endpoint is reachable."
 		: "Check the ingest key and the endpoint."
 
 /**
@@ -47,7 +49,13 @@ const hint = (reason: ExportDrop["reason"]) =>
  * so an outage is reported without a line per dropped batch. A throwing hook is
  * contained: reporting a drop never fails an export.
  */
-export const makeDropReporter = (options: DropOptions & { readonly logPrefix: string }): ReportDrop => {
+export const makeDropReporter = (
+	options: DropOptions & {
+		readonly logPrefix: string
+		/** The preset has no `maxQueueSize` to raise. */
+		readonly hasFixedQueue?: boolean
+	},
+): ReportDrop => {
 	const totals = { traces: 0, logs: 0 }
 	return (signal, reason) => (count) => {
 		if (count <= 0) return
@@ -62,7 +70,9 @@ export const makeDropReporter = (options: DropOptions & { readonly logPrefix: st
 			return
 		}
 		if (magnitude(total) > magnitude(before)) {
-			console.warn(`${options.logPrefix} ${describe(signal, reason)}, ${total} so far. ${hint(reason)}`)
+			console.warn(
+				`${options.logPrefix} ${describe(signal, reason)}, ${total} so far. ${hint(reason, options.hasFixedQueue === true)}`,
+			)
 		}
 	}
 }
