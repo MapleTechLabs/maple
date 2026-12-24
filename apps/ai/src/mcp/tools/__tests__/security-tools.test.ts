@@ -303,6 +303,10 @@ describe("inspect_security_finding", () => {
 		expect(unknown.output.coverage[0]).toBe(
 			"Verdict: not found in what Maple could read; unknown for acme/unknown (not a connected repository).",
 		)
+		expect(unknown.output.coverage).toContain(
+			"Only connected repositories can be searched for dependencies, and acme/unknown is not one; leave repository out to search every repository.",
+		)
+		expect(unknown.output.coverage.join("\n")).not.toContain("checked the latest lockfile scan")
 		expect(unknown.text).not.toContain("no match means none of your scanned lockfiles")
 	})
 

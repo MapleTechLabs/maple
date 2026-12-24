@@ -430,14 +430,20 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 				)
 				if (repository !== undefined && dependencies?._tag === "read")
 					coverage.push(
-						`Only ${repository} was searched for dependencies; leave repository out to search every repository.`,
+						isUnknownRepository
+							? `Only connected repositories can be searched for dependencies, and ${repository} is not one; leave repository out to search every repository.`
+							: `Only ${repository} was searched for dependencies; leave repository out to search every repository.`,
 					)
 				if (dependencies?._tag === "read" && dependencies.capped)
 					coverage.push(
 						"Only the most urgent dependency findings were searched (the read is capped); a lower-ranked match may be missing.",
 					)
 				// A package advisory says nothing about runtimes and the reverse: report only the side it can be on.
-				if (dependencies?._tag === "read" && (depHits.length > 0 || runtimeHits.length === 0)) {
+				if (
+					dependencies?._tag === "read" &&
+					!isUnknownRepository &&
+					(depHits.length > 0 || runtimeHits.length === 0)
+				) {
 					const scanned = repositories.filter((repo) => repo.latestScan !== null)
 					coverage.push(
 						`Dependencies: checked the latest lockfile scan of ${scanned.map((repo) => repo.fullName).join(", ") || "no repository"}.`,
