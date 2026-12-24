@@ -28,6 +28,8 @@ export const escapeMrkdwn = (text: string): string =>
 
 /** ```` ```lang ```` … ```` ``` ````, indented or not (a block inside a list is). mrkdwn keeps the fence, and drops the language tag. */
 const FENCE = /^\s*```/
+/** Only a bare fence closes: ```` ```sql ```` inside a block is its text. */
+const CLOSING_FENCE = /^\s*```+\s*$/
 
 /** `| a | b |` — a table only when a delimiter row (`| --- | --- |`) follows the header. */
 const TABLE_ROW = /^\s*\|.*\|\s*$/
@@ -151,7 +153,7 @@ export const toMrkdwn = (markdown: string): string => {
 			// Verbatim to the closing fence, or to the end when the model never wrote one.
 			out.push("```")
 			index = Num.increment(index)
-			while (index < lines.length && !FENCE.test(lines[index] ?? "")) {
+			while (index < lines.length && !CLOSING_FENCE.test(lines[index] ?? "")) {
 				out.push(lines[index] ?? "")
 				index = Num.increment(index)
 			}

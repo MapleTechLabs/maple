@@ -37,5 +37,7 @@ describe("code", () => {
 		expect(toMrkdwn("- run\n  ```sql\n  SELECT **1**\n  ```\n- done")).toBe(
 			"•  run\n```\n  SELECT **1**\n```\n•  done",
 		)
+		// a fence with a language is text inside a block, not its end
+		expect(toMrkdwn("```\n```sql\n**x**\n```\n**y**")).toBe("```\n```sql\n**x**\n```\n*y*")
 	})
 })
