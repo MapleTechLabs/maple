@@ -125,7 +125,7 @@ const Header = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 		onPick: (value) => Msg.ChangedSelect({ select: "source", value }),
 		size: "sm",
 		className: "w-36 border-none bg-transparent shadow-none px-1",
-		ariaLabel: "Query source",
+		name: "Query source",
 		toView: (parts) =>
 			h.div
 				.class("flex flex-wrap items-center gap-2 px-3 py-2 bg-surface-sunken")
@@ -153,7 +153,7 @@ const Body = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 					onPick: (value) => Msg.ChangedSelect({ select: "spans", value }),
 					size: "sm",
 					className: "w-32 shrink-0",
-					ariaLabel: "Spans",
+					name: "Spans",
 					toView: whereRow,
 				})
 			: whereRow([]),
@@ -164,7 +164,7 @@ const Body = (h: H, props: QueryPanelProps, model: QueryPanelModel) => {
 			onPick: (value) => Msg.ChangedSelect({ select: "aggregation", value }),
 			size: "sm",
 			className: "w-40",
-			ariaLabel: "Aggregation",
+			name: "Aggregation",
 			toView: (parts) =>
 				h.div.class("flex items-center gap-2 flex-wrap").children(
 					parts,

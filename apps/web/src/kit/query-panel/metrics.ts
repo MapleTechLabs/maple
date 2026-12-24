@@ -155,7 +155,7 @@ const AggregationRow = (
 		onPick: (value) => Msg.ChangedSelect({ select: select.field, value }),
 		size: "sm",
 		className: "w-24",
-		ariaLabel: label,
+		name: label,
 		toView: (parts) =>
 			h.div
 				.class("flex items-center gap-2 flex-wrap")
