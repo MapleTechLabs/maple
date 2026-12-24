@@ -799,7 +799,7 @@ export const runChatSessionTurn = (
 					prReviewId !== undefined && autonomous
 						? checkpointedReviewState({
 								kickoff: text,
-								model: models.model.name,
+								model: () => hunting.model().name,
 								prior: yield* readCheckpoint,
 								save: saveCheckpoint,
 							})

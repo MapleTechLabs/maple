@@ -56,5 +56,6 @@ describe("makeReviewCoverage", () => {
 		coverage.observeHunted(["src/a.ts"])
 		assert.deepEqual(coverage.unread(), ["src/b.ts"])
 		assert.deepEqual(coverage.unreadByPass(), ["src/a.ts", "src/b.ts"])
+		assert.deepEqual(coverage.progress().read, [])
 	})
 })

@@ -43,7 +43,7 @@ const CHILD_ANSWER =
 const attempt = (store: { current: Option.Option<ReviewCheckpoint> }) =>
 	checkpointedReviewState({
 		kickoff: "Review pull request #7.",
-		model: "review-model",
+		model: () => "review-model",
 		prior: store.current,
 		save: (checkpoint) => {
 			store.current = decodeReviewCheckpoint(encodeReviewCheckpoint(checkpoint))

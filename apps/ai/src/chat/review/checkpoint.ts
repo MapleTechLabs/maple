@@ -80,7 +80,8 @@ export const fileAbandonedReview = <E>(input: {
  */
 export const checkpointedReviewState = (input: {
 	readonly kickoff: string
-	readonly model: string
+	/** Asked at each save: a hunt that comes to nothing changes which model the pass runs on. */
+	readonly model: () => string
 	readonly prior: Option.Option<ReviewCheckpoint>
 	readonly save: (checkpoint: ReviewCheckpoint) => void
 }): ReviewTurnState => {
@@ -96,7 +97,7 @@ export const checkpointedReviewState = (input: {
 			hunted: childFindings.hunted(),
 			due: Arr.dedupe([...(prior?.due ?? []), ...progress.due]),
 			read: Arr.dedupe([...(prior?.read ?? []), ...progress.read]),
-			model: input.model,
+			model: input.model(),
 		})
 	}
 	return {

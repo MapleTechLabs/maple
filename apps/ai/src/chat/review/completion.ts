@@ -175,7 +175,7 @@ export const fileSavedFindings = <E>(input: {
 			.submit(
 				savedFindingsRequest({
 					findings: saved,
-					unreviewed: review.coverage.unread(),
+					unreviewed: review.coverage.unreadByPass(),
 					modelName: input.modelName,
 					usage: input.usage,
 					...Option.match(Option.fromUndefinedOr(failure), {
@@ -285,7 +285,7 @@ const buildReviewCompletion = (
 			// Refused once already: a peer's warning stands unless the reviewer says why it does not.
 			const childFiled = childFindingsToFile(unaccounted)
 			const saved = [...ledger.findings(), ...huntFiled, ...childFiled]
-			const unreviewed = normalized.report.verdict === "not_applicable" ? [] : coverage.unread()
+			const unreviewed = normalized.report.verdict === "not_applicable" ? [] : coverage.unreadByPass()
 			const merged = withSavedFindings(normalized.report, saved, unreviewed)
 			// A close-out files what a stopped pass saved, and not_applicable owes no reads, so
 			// neither counts as a whole-diff read.
