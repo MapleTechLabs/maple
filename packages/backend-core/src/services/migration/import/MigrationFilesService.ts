@@ -302,6 +302,9 @@ export class MigrationFilesService extends Context.Service<MigrationFilesService
 				const outcome = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							// Holds the migration's row, so uploads and the import's claims go one after the
+							// other. Asked again: it may have ended while the file was checked and stored.
+							yield* openTool(db, orgId, migrationId, tool, now)
 							const existing = yield* db.run(
 								PG.from(MigrationFiles)
 									.select("state", "objectKey")

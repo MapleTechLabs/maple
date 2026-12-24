@@ -5,6 +5,7 @@ import {
 	DEFAULT_MIGRATION_HISTORY_DAYS,
 	MIGRATION_CODE_TTL_MS,
 	MIGRATION_DAY_MS,
+	MIGRATION_ISSUES_MAX,
 	MIGRATION_ITEMS_MAX,
 	MIGRATION_SERVICE_SILENT_MS,
 	MigrationConflictError,
@@ -386,6 +387,10 @@ describe("changes by a person", () => {
 					actor: "person",
 					text: "The pull request is merged: acme/shop#412",
 				})
+				// The agent sends what it knew before.
+				const replayed = yield* migrations.reportPullRequest(orgId, sending)
+				expect(replayed.pull_requests).toMatchObject([{ url, state: "merged" }])
+				expect(texts(replayed)).toEqual(texts(merged))
 				expect(
 					yield* Effect.flip(update(migration.id, { pull_request_merged: `${url}3` })),
 				).toBeInstanceOf(MigrationInvalidError)
@@ -661,18 +666,21 @@ describe("the agent's reports", () => {
 				const migrations = yield* MigrationService
 				const { migration } = yield* start()
 				yield* reportSentry("read")
-				const fill = (kind: string) =>
+				const fill = (kind: string, count: number) =>
 					sql(
 						db,
 						`insert into migration_items (id, org_id, migration_id, tool, kind, source_id, name, state, check_state, created_at, updated_at)
 						select gen_random_uuid()::text, $1, $2, 'sentry', $3, n::text, 'x', 'found', 'unchecked', now(), now()
 						from generate_series(1, $4::int) n`,
-						[orgId, migration.id, kind, MIGRATION_ITEMS_MAX],
+						[orgId, migration.id, kind, count],
 					)
-				yield* fill("issue")
+				yield* fill("issue", MIGRATION_ISSUES_MAX)
 				yield* migrations.linkItems(orgId, [item({ source_id: "a" })])
+				const issue = { ...item({ source_id: "new" }), kind: "issue" as const }
+				const tooMany = yield* Effect.flip(migrations.linkItems(orgId, [issue]))
+				expect(tooMany.message).toContain("at most 20000 issues")
 				yield* sql(db, "delete from migration_items where kind = 'dashboard'")
-				yield* fill("other")
+				yield* fill("other", MIGRATION_ITEMS_MAX)
 				const full = yield* Effect.flip(migrations.linkItems(orgId, [item({ source_id: "b" })]))
 				expect(full.message).toContain("at most 5000 items")
 			}),
@@ -824,6 +832,7 @@ describe("the check", () => {
 			const part = { name: "Requests", unit: null, matches: numbersMatch(expected, actual), note: null }
 			return yield* migrations.recordComparison(orgId, {
 				itemId: found.id,
+				mapleId: found.mapleId,
 				fromMs: NOW - MIGRATION_DAY_MS,
 				toMs: NOW,
 				parts: [{ ...part, expected, actual }],
@@ -860,6 +869,10 @@ describe("the check", () => {
 				expect(early).toBeInstanceOf(MigrationConflictError)
 				expect(early.message).toContain("No live data has arrived")
 				yield* goLive(db, "api", NOW - HOUR)
+				yield* reportServices("api", "web")
+				const silent = yield* Effect.flip(compare(DASHBOARD_REF, 1, 1))
+				expect(silent.message).toContain("web sends nothing to Maple yet")
+				yield* sql(db, "delete from migration_services where service = 'web'")
 				const tooSoon = "The check can start at 2026-12-21T11:00:00.000Z"
 				expect((yield* Effect.flip(compare(DASHBOARD_REF, 1, 1))).message).toContain(tooSoon)
 				expect((yield* Effect.flip(migrations.finishCheck(orgId, {}))).message).toContain(tooSoon)
@@ -1050,6 +1063,14 @@ describe("the check", () => {
 				yield* tick
 				const twice = yield* migrations.finishCheck(orgId, { summary: "Again" })
 				expect(texts(twice)).toEqual(texts(done))
+
+				// What is made after the check has to be compared as well.
+				yield* sql(db, "update migrations set import_state = 'done'")
+				const added = yield* migrations.linkItems(orgId, [
+					item({ source_id: "43", state: "created", maple_id: DASHBOARD }),
+				])
+				expect(added.check_finished_at).toBeNull()
+				expect(added.next_step.code).toBe("checking")
 			}),
 		),
 	)
