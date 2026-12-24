@@ -209,7 +209,13 @@ describe("reviewCompletion after a bug hunt", () => {
 	it("posts what the hunt found, notes included, without refusing, except what is dismissed", async () => {
 		const filed: Array<SubmitPrReviewRequest> = []
 		const childFindings = makeChildFindings()
-		childFindings.addHunted([hunted(10, "warn"), hunted(50, "info"), hunted(90, "critical")])
+		// The note beside the dismissed warning does not use up its dismissal.
+		childFindings.addHunted([
+			hunted(8, "info"),
+			hunted(10, "warn"),
+			hunted(50, "info"),
+			hunted(90, "critical"),
+		])
 		const completion = reviewFor((request) => Effect.sync(() => filed.push(request)), { childFindings })
 		await Effect.runPromise(
 			completion.handlers[RECORD_FINDING]({
@@ -243,6 +249,7 @@ describe("reviewCompletion after a bug hunt", () => {
 			),
 			[
 				[90, "critical"],
+				[8, "info"],
 				[50, "info"],
 			],
 		)

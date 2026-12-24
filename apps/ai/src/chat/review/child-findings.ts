@@ -156,12 +156,19 @@ export const unaccountedChildFindings = (
 	const accountsFor = (entry: PrReviewFinding | PrReviewChildDismissal, child: PrReviewFindingSubmission) =>
 		near(entry, child) &&
 		(options.hunted !== true || !("category" in entry) || entry.category === child.category)
-	return Arr.filter(children, (child) => {
-		if (child.severity === "info" && options.hunted !== true) return false
-		const match = Arr.findFirst(accounts, (entry) => !claimed.has(entry) && accountsFor(entry, child))
+	const owed = Arr.filter(children, (child) => child.severity !== "info" || options.hunted === true)
+	const claim = (child: PrReviewFindingSubmission, exactly: boolean) => {
+		const match = Arr.findFirst(
+			accounts,
+			(entry) =>
+				!claimed.has(entry) && accountsFor(entry, child) && (!exactly || entry.line === child.line),
+		)
 		if (Option.isSome(match)) claimed.add(match.value)
-		return Option.isNone(match)
-	})
+		return Option.isSome(match)
+	}
+	// Exact lines first, so a neighbour does not take the entry written for another finding.
+	const exact = new Set(Arr.filter(owed, (child) => claim(child, true)))
+	return Arr.filter(owed, (child) => !exact.has(child) && !claim(child, false))
 }
 
 /**

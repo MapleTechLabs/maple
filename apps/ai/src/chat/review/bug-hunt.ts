@@ -146,7 +146,7 @@ const textOf = (sections: ReadonlyArray<DiffSection>) =>
 		"\n\n",
 	)
 
-/** Diffs of `left`, asked for again until none come back: `pr_file_diff` bounds what one answer holds. */
+/** Diffs of `left`, asked for again until an answer brings none of them: `pr_file_diff` bounds what one answer holds. */
 const diffsOf = (
 	input: BugHuntInput,
 	left: ReadonlyArray<string>,
@@ -160,13 +160,12 @@ const diffsOf = (
 			}).pipe(
 				Effect.flatMap((answer) => {
 					const sections = answer.ok ? diffSections(answer.text) : []
-					if (sections.length === 0) return Effect.succeed(read)
 					const paths = new Set(Arr.map(sections, (section) => section.path))
-					return diffsOf(
-						input,
-						Arr.filter(left, (path) => !paths.has(path)),
-						[...read, ...sections],
-					)
+					const rest = Arr.filter(left, (path) => !paths.has(path))
+					// A path it answers under another name would otherwise be asked for without end.
+					return rest.length === left.length
+						? Effect.succeed(read)
+						: diffsOf(input, rest, [...read, ...sections])
 				}),
 			)
 
@@ -179,7 +178,10 @@ const readDiffs = (input: BugHuntInput) =>
 		return yield* diffsOf(input, input.review.coverage.unread())
 	})
 
-/** One hunter over one group. Its files count as read only once it has reported. */
+/** `pr_file_diff` cut this file's diff, so a hunter saw only its start. */
+const isCut = (section: DiffSection) => Str.includes("\nDiff cut at ")(section.text)
+
+/** One hunter over one group. Its files count as read once it has reported, but not one whose diff was cut. */
 const hunt = (
 	input: BugHuntInput,
 	group: ReadonlyArray<DiffSection>,
@@ -214,7 +216,10 @@ const hunt = (
 	).pipe(
 		Effect.map((report) => {
 			if (Option.isNone(report)) return false
-			input.review.coverage.observe("pr_file_diff", textOf(group))
+			input.review.coverage.observe(
+				"pr_file_diff",
+				textOf(Arr.filter(group, (section) => !isCut(section))),
+			)
 			const { childFindings } = input.review
 			childFindings.settleHunted(
 				Arr.filter(
@@ -377,7 +382,9 @@ const huntThenBrief = (input: BugHuntInput) =>
 		const groups = huntGroups(sections)
 		if (groups.length === 0) return input.kickoff
 		const earlier = [...input.review.childFindings.hunted()]
-		const reports = yield* Effect.forEach(
+		// Counted as each ends, so a timeout keeps the ones that made it.
+		let reported = 0
+		yield* Effect.forEach(
 			groups.slice(0, MAX_HUNTS),
 			(group) =>
 				hunt(
@@ -385,11 +392,17 @@ const huntThenBrief = (input: BugHuntInput) =>
 					group,
 					Arr.flatMap(sections, (section) => (group.includes(section) ? [] : [section.path])),
 					earlier,
+				).pipe(
+					Effect.tap((ok) =>
+						Effect.sync(() => {
+							if (ok) reported = Num.increment(reported)
+						}),
+					),
 				),
-			{ concurrency: CONCURRENCY },
+			{ concurrency: CONCURRENCY, discard: true },
 		).pipe(
 			// What the finished hunters reported is already on the review.
-			Effect.timeoutOrElse({ duration: HUNT_MAX_DURATION, orElse: () => Effect.succeed([]) }),
+			Effect.timeoutOrElse({ duration: HUNT_MAX_DURATION, orElse: () => Effect.void }),
 		)
 		const found = input.review.childFindings.hunted().length
 		yield* checkHunted(input, sections)
@@ -398,13 +411,13 @@ const huntThenBrief = (input: BugHuntInput) =>
 		yield* Effect.annotateCurrentSpan({
 			"maple.pr_review.hunt.model": input.model.name,
 			"maple.pr_review.hunt.hunters": groups.length,
-			"maple.pr_review.hunt.reported": Arr.filter(reports, (ok) => ok).length,
+			"maple.pr_review.hunt.reported": reported,
 			"maple.pr_review.hunt.findings": found,
 			"maple.pr_review.hunt.kept": kept.length,
 			"maple.pr_review.hunt.unread_files": unread.length,
 		})
 		// No hunter finished: the pass reviews the pull request as if there had been no hunt.
-		if (Arr.every(sections, ({ path }) => unread.includes(path))) return input.kickoff
+		if (reported === 0) return input.kickoff
 		return `${input.kickoff}\n\n${huntBriefing(kept, unread)}`
 	}).pipe(
 		Effect.catchCauseFilter(nonInterruptCause, (cause) =>

@@ -25,7 +25,7 @@ const TENANT: TenantContext = {
 }
 const KICKOFF =
 	"The repository rules of octo/shop.\n\nReview pull request #7 of octo/shop.\n\n> Retries orders."
-const FILES: ReadonlyArray<PullRequestFile> = Arr.map(["src/a.ts", "src/b.ts"], (path) => ({
+const CHANGED: ReadonlyArray<PullRequestFile> = Arr.map(["src/a.ts", "src/b.ts"], (path) => ({
 	path,
 	previousPath: null,
 	status: "modified" as const,
@@ -63,6 +63,7 @@ const huntWith = async (
 	respond: (prompt: string, call: number) => ReadonlyArray<Response.StreamPartEncoded>,
 	delayMs = 0,
 	earlier: ReadonlyArray<typeof BUG> = [],
+	files: ReadonlyArray<PullRequestFile> = CHANGED,
 ) => {
 	const prompts: Array<string> = []
 	const asked: Array<string> = []
@@ -97,12 +98,12 @@ const huntWith = async (
 		execute: (_tenant, name, input) =>
 			Effect.sync(() => {
 				asked.push(name)
-				if (name === "pr_changed_files") return renderChangedFiles("octo/shop", 7, FILES)
+				if (name === "pr_changed_files") return renderChangedFiles("octo/shop", 7, files)
 				if (name === "pr_file_diff") {
 					const { paths } = Schema.decodeUnknownSync(
 						Schema.Struct({ paths: Schema.Array(Schema.String) }),
 					)(input)
-					return renderFileDiffs("octo/shop", 7, FILES, paths)
+					return renderFileDiffs("octo/shop", 7, files, paths)
 				}
 				return { content: [{ type: "text" as const, text: `${name} ran` }] }
 			}),
@@ -189,6 +190,34 @@ describe("withBugHunt", () => {
 		const { review } = await huntWith((prompt) => (isCheck(prompt) ? prose : report([BUG])))
 
 		assert.lengthOf(review.childFindings.hunted(), 1)
+	})
+
+	it("stops asking for a path that comes back under another name", async () => {
+		const { review } = await huntWith(
+			(prompt) => (isCheck(prompt) ? prose : report([])),
+			0,
+			[],
+			[{ ...Arr.getUnsafe(CHANGED, 0), path: " src/a.ts" }, ...(first === undefined ? [] : [first])],
+		)
+		assert.notInclude(review.coverage.unread(), "src/a.ts")
+	})
+
+	it("leaves a file whose diff was cut to the pass", async () => {
+		const long = Arr.join(
+			Arr.makeBy(2_000, (n) => `+line ${n}`),
+			"\n",
+		)
+		const { start, review } = await huntWith(
+			(prompt) => (isCheck(prompt) ? prose : report([])),
+			0,
+			[],
+			[
+				...CHANGED,
+				{ ...Arr.getUnsafe(CHANGED, 0), path: "src/long.ts", patch: `@@ -0,0 +1,2000 @@\n${long}` },
+			],
+		)
+		assert.deepEqual(review.coverage.unread(), ["src/long.ts"])
+		assert.include(start.text, "review them in full: src/long.ts")
 	})
 
 	it("leaves the review as it was when the hunter never reports", async () => {
