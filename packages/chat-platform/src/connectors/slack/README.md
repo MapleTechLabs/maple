@@ -105,7 +105,7 @@ The scopes deliberately **do not** include `users:read` — see "Who may approve
    Connect, which runs the install flow and writes the `chat_workspaces` row (Slack's own consent
    screen adds the bot at the same time).
 4. **Invite the bot to a channel** (`/invite @Maple`) and **mention it**: `@Maple why is checkout
-slow?`. It answers in a thread on that message and edits one message there as the answer streams.
+   slow?`. It answers in a thread on that message and edits one message there as the answer streams.
    A reply in that thread continues the same conversation; a mention in another channel starts a
    different one.
 
@@ -190,7 +190,8 @@ reports no roles — a field here would ask an admin to configure something noth
 
 `workspaceId` is always the envelope's `team_id` — and for a button press, the interaction's own
 `team.id`, never the clicker's `user.team_id`: in a Slack Connect shared channel the clicker can
-belong to a different workspace, and a different Maple org. Bot-authored messages and every `subtype` are
+belong to a different workspace, and a different Maple org. Bot-authored messages and every `subtype`
+but `file_share` and `thread_broadcast` (words beside a file, a reply also sent to the channel) are
 dropped before anything else, so two Maple deployments in one workspace cannot talk to each other.
 A mention inside a subscribed channel arrives as BOTH an `app_mention` and a `message`; the
 `message` copy is dropped, or one question would start a turn and then be fed into it.

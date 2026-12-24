@@ -6,6 +6,7 @@
  * workspace. Everything else Slack delivers is dropped here rather than carried further.
  */
 import { Number as Num, Option, Array as Arr, String as Str } from "effect"
+import { joinAroundMention } from "../mention-text"
 import type { InboundEvent } from "../../ingress"
 import { SLACK_CONNECTOR_ID } from "./id"
 import { botUserIdOf, type SlackBlockActions, type SlackEventCallback, type SlackEventBody } from "./payloads"
@@ -21,50 +22,47 @@ const REMOVAL_EVENTS: ReadonlySet<string> = new Set(["app_uninstalled", "tokens_
  * wire, and a pattern built from wire data is a pattern somebody else chose.
  */
 export const stripMention = (text: string, botUserId: string): string => {
-	const parts = Str.split(`<@${botUserId}|`)(Arr.join(Str.split(`<@${botUserId}>`)(text), " "))
-	return Str.trim(
-		Str.replace(
-			/\s+/gu,
-			" ",
-		)(
-			Arr.join(
-				Arr.map(parts, (part, index) =>
-					index === 0
-						? part
-						: Str.slice(
-								Option.match(Str.indexOf(">")(part), {
-									onNone: () => 0,
-									onSome: (at) => Num.increment(at),
-								}),
-							)(part),
-				),
-				" ",
-			),
+	const [first, ...labelled] = Str.split(`<@${botUserId}|`)(text)
+	const parts = [
+		first,
+		...Arr.map(labelled, (part) =>
+			Str.slice(
+				Option.match(Str.indexOf(">")(part), {
+					onNone: () => 0,
+					onSome: (at) => Num.increment(at),
+				}),
+			)(part),
 		),
-	)
+	]
+	return joinAroundMention(Arr.flatMap(parts, Str.split(`<@${botUserId}>`)))
 }
 
 /** Whether the text addresses the bot, in either mention form. */
 const mentionsBot = (text: string, botUserId: string): boolean =>
 	Str.includes(`<@${botUserId}>`)(text) || Str.includes(`<@${botUserId}|`)(text)
 
+/** Subtypes a person still typed: words beside an attached file, and a reply "also sent to" the channel. */
+const WRITTEN_SUBTYPES: ReadonlySet<string> = new Set(["file_share", "thread_broadcast"])
+
 /**
  * A message this connector could answer at all.
  *
  * Bot-authored messages are dropped before anything else — the bot's own answers come back as
  * events, and two Maple deployments in one workspace must not talk to each other. A `subtype` is
- * every other thing Slack calls a message: an edit, a deletion, a join notice, a file share. None
- * of them is somebody asking a question, and several carry no author at all.
+ * every other thing Slack calls a message: an edit, a deletion, a join notice. None of them is
+ * somebody asking a question, and several carry no author at all, except the two in
+ * `WRITTEN_SUBTYPES`. A file with no words beside it asks nothing.
  */
 const isAnswerable = (
 	event: SlackEventBody,
 ): event is SlackEventBody & { channel: string; user: string; ts: string; text: string } =>
 	event.bot_id === undefined &&
-	event.subtype === undefined &&
+	(event.subtype === undefined || WRITTEN_SUBTYPES.has(event.subtype)) &&
 	event.channel !== undefined &&
 	event.user !== undefined &&
 	event.ts !== undefined &&
-	event.text !== undefined
+	event.text !== undefined &&
+	(event.subtype === undefined || Str.isNonEmpty(Str.trim(event.text)))
 
 /**
  * The conversation a reply belongs to: the thread if there is one, otherwise the message itself.
