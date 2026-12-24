@@ -15,8 +15,10 @@ export const joinAroundMention = (split: ReadonlyArray<string>): string => {
 	for (const part of parts) {
 		if (joined !== "" && part !== "" && !Str.endsWith("\n")(joined) && !Str.startsWith("\n")(part))
 			joined += " "
-		joined = `${joined}${part}`
+		// A mention alone on its line takes that line with it.
+		const rest = Str.endsWith("\n")(joined) ? Str.replace(/^\r?\n/u, "")(part) : part
+		joined = `${joined}${rest}`
 	}
-	// A mention alone on its line leaves a blank one; the next line keeps its indentation.
+	// The same on the first line; the next one keeps its indentation.
 	return Str.trimEnd(Str.replace(/^(?:[ \t]*\r?\n)+/u, "")(joined))
 }

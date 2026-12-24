@@ -70,6 +70,8 @@ describe("slack mentions", () => {
 		const trace = "TypeError: x is undefined\n    at checkout (cart.ts:4)\n    at main (app.ts:9)"
 		expect(textOf(`<@${BOT}> why?\n${trace}`)).toMatchObject({ text: `why?\n${trace}` })
 		expect(textOf(`hey  <@${BOT}|maple>  why is p95 up`)).toMatchObject({ text: "hey why is p95 up" })
+		expect(textOf(`why?\n<@${BOT}>\n\n${trace}`)).toMatchObject({ text: `why?\n\n${trace}` })
+		expect(textOf(`why?\r\n<@${BOT}>\r\nmore`)).toMatchObject({ text: "why?\r\nmore" })
 	})
 })
 
