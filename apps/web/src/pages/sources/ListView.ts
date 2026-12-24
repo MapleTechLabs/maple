@@ -105,7 +105,7 @@ const SourceCell = (h: H, source: V2Source) =>
  */
 const Resume = (h: H, inputs: ListInputs, source: V2Source): Content | null =>
 	source.status === "paused" && !source.is_default && inputs.canManage
-		? h.span.class(cn("shrink-0", ROW_LINK_LIFT)).children(
+		? h.span.class(cn("shrink-0 @max-lg/page:self-start", ROW_LINK_LIFT)).children(
 				Button(
 					h,
 					{
