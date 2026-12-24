@@ -45,7 +45,7 @@ const makeWorld = (
 						}),
 				}),
 				Layer.succeed(MigrationEmailRecipient, {
-					verifiedEmail: (userId) =>
+					verifiedEmail: (userId, orgId) =>
 						options.isDown === "lookup"
 							? Effect.fail(
 									new ClerkRequestError({
@@ -55,7 +55,9 @@ const makeWorld = (
 									}),
 								)
 							: Effect.succeed(
-									options.address === null || userId !== USER ? null : "ada@acme.test",
+									options.address === null || userId !== USER || orgId !== ORG
+										? null
+										: "ada@acme.test",
 								),
 					orgName: () => Effect.succeed("Acme"),
 				}),

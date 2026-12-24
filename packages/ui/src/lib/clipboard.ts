@@ -99,25 +99,18 @@ export const openPendingClipboardWrite = (): PendingClipboardWrite => {
 		typeof ClipboardItem !== "undefined" &&
 		typeof navigator !== "undefined" &&
 		typeof navigator.clipboard?.write === "function"
-	const written = canWrite
-		? trySync(() =>
-				navigator.clipboard
-					.write([
-						new ClipboardItem({
-							"text/plain": Effect.runPromise(
-								Effect.map(
-									Deferred.await(text),
-									(value) => new Blob([value], { type: "text/plain" }),
-								),
-							),
-						}),
-					])
-					.then(
-						() => true,
-						() => false,
-					),
-			)
-		: Option.none<Promise<boolean>>()
+	const openWrite = () => {
+		const content = Effect.runPromise(
+			Effect.map(Deferred.await(text), (value) => new Blob([value], { type: "text/plain" })),
+		)
+		// A browser that refuses the write never looks at the content, and `cancel` fails it.
+		content.catch(() => undefined)
+		return navigator.clipboard.write([new ClipboardItem({ "text/plain": content })]).then(
+			() => true,
+			() => false,
+		)
+	}
+	const written = canWrite ? trySync(openWrite) : Option.none<Promise<boolean>>()
 	return {
 		fill: (value) => void Deferred.doneUnsafe(text, Effect.succeed(value)),
 		cancel: () =>

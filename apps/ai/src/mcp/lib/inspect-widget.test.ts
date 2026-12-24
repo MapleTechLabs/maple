@@ -1,6 +1,6 @@
 import type { QueryEngineResult } from "@maple/domain/query-engine"
 import { describe, expect, it } from "vitest"
-import { applyReduceToValue, isOtherFirst } from "./inspect-widget"
+import { applyReduceToValue, reducesOtherRows } from "./inspect-widget"
 
 const routes: QueryEngineResult = {
 	kind: "breakdown",
@@ -36,11 +36,13 @@ describe("applyReduceToValue", () => {
 	})
 })
 
-describe("isOtherFirst", () => {
-	it("knows when the widget picks its first row from rows it sorted or cut", () => {
-		expect(isOtherFirst("first", { sortBy: { field: "value", direction: "desc" } })).toBe(true)
-		expect(isOtherFirst("first", { limit: 1 })).toBe(true)
-		expect(isOtherFirst("first", { reduceToValue: { field: "value" } })).toBe(false)
-		expect(isOtherFirst("sum", { sortBy: { field: "value", direction: "desc" } })).toBe(false)
+describe("reducesOtherRows", () => {
+	it("knows when the widget sorts or cuts the rows before it takes one number of them", () => {
+		expect(reducesOtherRows("first", { sortBy: { field: "value", direction: "desc" } })).toBe(true)
+		expect(reducesOtherRows("sum", { sortBy: { field: "value", direction: "desc" } })).toBe(false)
+		expect(reducesOtherRows("sum", { limit: 1 })).toBe(true)
+		// The dashboard leaves out a limit of 0.
+		expect(reducesOtherRows("first", { limit: 0 })).toBe(false)
+		expect(reducesOtherRows("first", { reduceToValue: { field: "value" } })).toBe(false)
 	})
 })
