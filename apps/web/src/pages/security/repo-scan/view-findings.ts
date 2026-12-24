@@ -219,12 +219,12 @@ const FindingsTable = (
 
 const CLEAN = {
 	secret: {
-		title: "No secrets found",
+		title: "No open secrets",
 		description:
 			"The latest scans read every commit of your repositories' tracked branches. New commits are read on every push.",
 	},
 	misconfiguration: {
-		title: "No misconfigurations found",
+		title: "No open misconfigurations",
 		description:
 			"The latest scans checked the Terraform, CloudFormation, Kubernetes, Helm and Dockerfiles at each tracked branch's head.",
 	},
