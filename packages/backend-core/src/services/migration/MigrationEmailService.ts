@@ -137,8 +137,13 @@ export class MigrationEmailService extends Context.Service<
 			}
 			// A silent service may be what the import waits for, so only the others need its end.
 			const isImported = migration.importState === "done"
+			// A service that went live late can add days to an import that was done.
+			const hasMore =
+				summary.next_step.step === "import" &&
+				code !== "service_silent" &&
+				code !== "merge_pull_request"
 			const history =
-				isImported && migration.historyEmailAt === null
+				isImported && !hasMore && migration.historyEmailAt === null
 					? historyEmail(parts, summary, checkAt > now ? checkAt : null, appUrl)
 					: null
 			if (history !== null) yield* send(migration, "historyEmailAt", history)

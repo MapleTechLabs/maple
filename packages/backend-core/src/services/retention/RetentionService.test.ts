@@ -332,9 +332,10 @@ describe("RetentionService.readHorizon", () => {
 			)
 
 			// history imported within the last day is told apart, once more when its last rows are readable
-			for (const { minutesAgo, read } of [
+			for (const { minutesAgo, read, column = "import_finished_at" } of [
 				{ minutesAgo: 1, read: 0 },
 				{ minutesAgo: 60, read: 5 * 60_000 },
+				{ minutesAgo: 60, read: 5 * 60_000, column: "stopped_at" },
 				{ minutesAgo: 25 * 60, read: null },
 			]) {
 				yield* withDb((db) =>
@@ -344,7 +345,7 @@ describe("RetentionService.readHorizon", () => {
 						yield* Effect.promise(() =>
 							executeSql(
 								db,
-								`INSERT INTO migrations (id, org_id, created_by, history, import_state, import_finished_at, created_at, updated_at)
+								`INSERT INTO migrations (id, org_id, created_by, history, import_state, ${column}, created_at, updated_at)
 							 VALUES ('m1', $1, $2, '{}'::jsonb, 'done', to_timestamp($3 / 1000.0), now(), now())`,
 								[ORG, ANA, finishedAt],
 							),

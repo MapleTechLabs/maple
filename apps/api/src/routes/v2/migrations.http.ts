@@ -180,7 +180,7 @@ export const HttpV2MigrationsLive = HttpApiBuilder.group(MapleApiV2, "migrations
 				Effect.gen(function* () {
 					const tenant = yield* enabledTenant
 					const data = yield* migrations.listDays(tenant.orgId, params.id, query)
-					return { object: "list" as const, data }
+					return { object: "list" as const, data, has_more: false, next_cursor: null }
 				}),
 			)
 	}),

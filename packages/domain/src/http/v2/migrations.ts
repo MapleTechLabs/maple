@@ -540,13 +540,13 @@ export class V2MigrationsApiGroup extends HttpApiGroup.make("migrations")
 				tool: Schema.optional(Schema.String),
 				signal: Schema.optional(MigrationFileSignal),
 			}),
-			success: Schema.Struct({ object: Schema.Literal("list"), data: Schema.Array(V2MigrationDay) }),
-			error: onOne,
+			success: ListOf(V2MigrationDay),
+			error: [V2ParameterInvalid.schema, ...onOne],
 		}).annotateMerge(
 			doc(
 				"listMigrationDays",
 				"List a migration's days",
-				"Each imported day with the old tool's count and Maple's, newest first. Requires the `migrations:read` scope.",
+				"Each imported day with the old tool's count and Maple's, newest first, always all of them. Requires the `migrations:read` scope.",
 			),
 		),
 	)
