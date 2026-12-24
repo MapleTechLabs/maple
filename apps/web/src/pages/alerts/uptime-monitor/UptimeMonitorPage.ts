@@ -175,7 +175,13 @@ export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
 					actions: HeaderActions(h, v),
 					gap: "md",
 				},
-				Body(h, v),
+				[
+					failure !== null &&
+						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+							"Couldn't refresh this monitor, so its status may be old. Maple tries again every minute.",
+						),
+					...Body(h, v),
+				],
 			)
 		})()
 		return h.div.class("contents").children(page)

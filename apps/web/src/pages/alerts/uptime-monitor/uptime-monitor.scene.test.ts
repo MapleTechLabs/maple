@@ -1,5 +1,6 @@
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ShowToast } from "../../../app-requests"
 import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
@@ -267,8 +268,11 @@ describe("uptime monitor page", () => {
 					s.resolve(ReadUptimeClock, UptimeMonitorMessage.ReadClock({ nowMs: NOW + 60_000 }))
 						.resolve(RefreshUptimeMonitor, Component.noop)
 						.resolve(RefreshUptimeStats, Component.noop)
+					const stale = Locator.text("Couldn't refresh this monitor", { exact: false })
+					s.expect(stale).toBeAbsent()
 					s.loadFailed("monitor", toLoadFailure("offline"))
 					s.expect(text("Couldn't load the monitor")).toBeAbsent()
+					s.expect(stale).toExist()
 					s.expect(region("Checks")).toExist()
 					s.click(button("Check now"))
 					s.expectExact(CheckMonitorNow)
