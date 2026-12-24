@@ -580,11 +580,13 @@ const timelineOffset = (ms: number): string => (ms < 0 ? `−${formatDuration(-m
 const isCurrentLog = (log: LogRecord, current: LogRecord): boolean =>
 	log.timestamp === current.timestamp && log.spanId === current.spanId && log.body === current.body
 
+/** A long trace returns its newest logs only: an older one on show is added, so the timeline has it. */
+const withCurrentLog = (data: ReadonlyArray<LogRecord>, current: LogRecord): ReadonlyArray<LogRecord> =>
+	Arr.some(data, (log) => isCurrentLog(log, current)) ? data : [...data, current]
+
 const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray<LogRecord>) => {
 	const current = state.log
-	// A long trace returns its newest logs only: an older one on show is added, so the timeline has it.
-	const isHeld = Arr.some(data, (log) => isCurrentLog(log, current))
-	const logs = Arr.sort(isHeld ? data : [...data, current], (a: LogRecord, b: LogRecord) =>
+	const logs = Arr.sort(withCurrentLog(data, current), (a: LogRecord, b: LogRecord) =>
 		Str.localeCompare(b.exactTimestamp)(a.exactTimestamp),
 	)
 	if (logs.length <= 1) return EmptyMessage(h).children("No other logs in this trace")
@@ -677,8 +679,10 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 /** This log's trace, its newest logs when there are many, with span boundaries; `null` outside a trace. */
 export const TraceTimeline = <M>(h: Html.H<M>, state: SheetState<M>) => {
 	if (state.log.traceId === undefined || state.log.traceId === "") return null
-	const count = AsyncResult.isSuccess(state.traceLogs) ? state.traceLogs.value.length : 0
-	const isTruncated = count >= TRACE_LOG_LIMIT
+	const data = AsyncResult.isSuccess(state.traceLogs) ? state.traceLogs.value : undefined
+	const count = data === undefined ? 0 : withCurrentLog(data, state.log).length
+	// The read's own size says if it was cut; the added log does not count towards its limit.
+	const isTruncated = data !== undefined && data.length >= TRACE_LOG_LIMIT
 	const failed = (failure: LoadFailure) =>
 		ErrorState(h, { failure, title: "Couldn't load trace logs", variant: "inline" })
 	return h.div.class("space-y-1.5").children(

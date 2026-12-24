@@ -141,6 +141,13 @@ it("keeps the open log on a timeline whose newest logs leave it out", () =>
 					.expectMount(RevealTimelineRow({}))
 					.expect(Locator.attr("aria-current", "true"))
 					.toExist()
+					// The count beside the title is of the rows drawn, the added log with them.
+					.expect(
+						HtmlLocator.role("heading", {
+							name: new RegExp(`^Trace Timeline\\s*${newer.length + 1}$`),
+						}),
+					)
+					.toExist()
 			}),
 		),
 	).resolves.toBeUndefined())
