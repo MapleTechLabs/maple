@@ -70,18 +70,19 @@ const UNIT_MS = new Map<string, number>([
 export function columnRole(header: string): ColumnRole | null {
 	const text = Str.toLowerCase(header)
 	if (/trace\s*id|^trace$/.test(text)) return "trace"
+	if (/duration|latency|elapsed|\bp[5-9]\d\b|(response|total) time/.test(text)) return "duration"
 	if (/service|operation owner/.test(text)) return "service"
-	if (/duration|latency|elapsed|\bp5\d\b|\bp9\d\b|response time/.test(text)) return "duration"
 	if (/error|fail|crash|exception/.test(text)) return "error"
 	if (/status|http code|\bcode\b/.test(text)) return "status"
 	if (/severity|level/.test(text)) return "severity"
+	if (/\bavg\b|average|\bmean\b|median|\bmax\b/.test(text)) return "duration"
 	return null
 }
 
 /**
  * Which latency budget the column is measured against. A p99 column is expected
  * to be slower than a p50 one, so reading the percentile out of the header is
- * what keeps a healthy p99 from rendering as an incident. Unlabeled columns take
+ * what keeps a healthy p99 from rendering as an incident. Headers without one take
  * the p99 budget, the most forgiving of the four.
  */
 export function durationScale(header: string): LatencyScale {
@@ -128,10 +129,11 @@ export function classifyCell(raw: string, options: ClassifyOptions): CellValue {
 
 	if (SEVERITY_LABELS.has(Str.toUpperCase(text))) return { kind: "severity", label: Str.toUpperCase(text) }
 
-	const duration = parseDuration(text, durationScale(options.header))
-	if (duration) return duration
-
 	switch (options.role) {
+		// `15m` under "Window" or "Uptime" is a setting, not a slow response.
+		case "duration": {
+			return parseDuration(text, durationScale(options.header)) ?? PLAIN
+		}
 		case "service": {
 			return options.knownServices.has(text) ? { kind: "service", name: text } : PLAIN
 		}

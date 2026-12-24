@@ -26,6 +26,7 @@ import { Number as Num, Array as Arr, Option, Order, String as Str } from "effec
 import * as AsyncData from "@maple/views/data/async-data"
 import { docsUrl } from "../../kit/docs"
 import { StatRail, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
+import { hasPopulationFilter } from "./definition"
 import { ProductAnalyticsMessage } from "./messages"
 import { EmptyPanel, type H, mostPeopleFirst, type ViewState } from "./Parts"
 import { EVENTS_LIMIT } from "./reads"
@@ -230,6 +231,10 @@ export const EventsTab = (h: H, state: ViewState) =>
 			// would undercount, so the page says so instead.
 			const isCapped = answer.length > EVENTS_LIMIT
 			const rows = answer.slice(0, EVENTS_LIMIT)
+			if (rows.length === 0 && hasPopulationFilter(state.search))
+				return EmptyPanel(h, "No product events match these filters", [
+					"Every filter except Site follows the session, so events without one, like those sent from a backend, are left out. Widen the time range or clear the filters.",
+				])
 			return rows.length === 0
 				? EmptyPanel(h, "No product events in this window", [
 						"Page views arrive with web analytics. Custom events come from track() in the browser SDK, POST /v1/events from a backend, or an annotated span.",

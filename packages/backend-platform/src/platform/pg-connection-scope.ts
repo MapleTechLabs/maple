@@ -218,21 +218,25 @@ export const makePgConnectionScope = (
 				const call = trackOutboundSlot(
 					executeWithSpan((hooks) => {
 						hooks.record({ "db.connect.reused": reused })
-						// A close can land while this call waits for a slot or the gate;
-						// label that refusal the same as the synchronous one above.
-						const opened = open.pipe(
-							Effect.tapError(() =>
-								Effect.sync(() => {
-									if (state._tag === "Closed") {
-										hooks.record({
-											"db.connect.scope_state": "closed",
-											"error.type": "SCOPE_CLOSED",
-										})
-									}
-								}),
+						// A close can land while this call waits for a slot or the gate, or
+						// between leaving the gate and starting the statement; label that
+						// refusal the same as the synchronous one above.
+						const labelClosed = Effect.sync(() => {
+							if (state._tag === "Closed") {
+								hooks.record({
+									"db.connect.scope_state": "closed",
+									"error.type": "SCOPE_CLOSED",
+								})
+							}
+						})
+						return open.pipe(
+							Effect.tapError(() => labelClosed),
+							Effect.flatMap((db): Effect.Effect<A, E | DatabaseError, R> =>
+								state._tag === "Closed"
+									? Effect.andThen(labelClosed, Effect.fail(closedFailure()))
+									: fn(db),
 							),
 						)
-						return Effect.flatMap(opened, fn)
 					}, extraAttributes),
 				)
 				return Effect.flatMap(DrainRunOnInterrupt, (drain) =>

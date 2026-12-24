@@ -6,7 +6,7 @@ import type { ProfilesAccess } from "../../kit/billing/plan-gating"
 import { CodeBlock } from "../../kit/CodeBlock"
 import { docsUrl } from "../../kit/docs"
 import { ServiceDetailMessage as Message } from "./messages"
-import { hasProfileFilters, type ProfileDimension } from "./profile-filters"
+import { hasProfileFilters, isProfileAttributeUnread, type ProfileDimension } from "./profile-filters"
 import { type Detail, profileInput } from "./state"
 import type { ServiceProfile } from "./data"
 import type { Html } from "effect/ui/html"
@@ -234,6 +234,11 @@ const filterBar = (h: H, model: Detail, profile: Profile) =>
 							Message.ClickedClearProfileFilters(),
 						),
 					]
+				: [],
+			isProfileAttributeUnread(model.search)
+				? Typography(h, { size: "xs", tone: "muted" })
+						.attr("role", "status")
+						.children("Not applied yet. Type it as attribute=value.")
 				: [],
 		)
 

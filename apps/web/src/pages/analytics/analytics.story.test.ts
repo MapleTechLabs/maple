@@ -447,6 +447,20 @@ describe("web analytics lists that are not the whole story", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("AI referrals that failed leave no ranking loading beside their error", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ tab: "ai" })
+					answered(s.loaded("aiCrawlers", AI_CRAWLERS), "aiCrawlers")
+					s.expect(Locator.className("h-64")).toExist()
+					answered(s.loadFailed("aiReferrals", failure), "aiReferrals")
+					s.expect(text("Couldn't load AI referrals")).toExist()
+					s.expect(Locator.className("h-64")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a list cut at its limit says it is the top of a longer one", () =>
 		expect(
 			run(

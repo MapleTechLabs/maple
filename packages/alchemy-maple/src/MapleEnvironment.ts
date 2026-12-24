@@ -40,9 +40,9 @@ const nonEmptyRedactedEnv = (name: string) =>
 /**
  * Resolve the Maple environment from process env:
  *
- * - `MAPLE_API_KEY` (or `MAPLE_API_TOKEN`, required) — a `maple_ak_…` API key. Mutating API keys,
- *   ingest keys, and alert rules/destinations requires a key backed by an
- *   org-admin; dashboards need the `dashboards:write` scope.
+ * - `MAPLE_API_KEY` (or `MAPLE_API_TOKEN`, required) — a `maple_ak_…` API key. Ingest keys and
+ *   alert rules/destinations need a key backed by an engineer or org admin, unrestricted API
+ *   keys an org admin's; dashboards need the `dashboards:write` scope.
  * - `MAPLE_API_URL` (optional) — defaults to `https://api.maple.dev`.
  */
 export const fromEnv = () =>

@@ -15,8 +15,8 @@ import { param } from "@maple-dev/effect-orm/clickhouse"
 import { from } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
-import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { apdexExprs } from "./query-helpers"
+import type { EnvironmentSource } from "../../capabilities"
+import { apdexExprs, traceEnvironment } from "./query-helpers"
 import { displaySpanName, mergedDurationQuantile, serviceOperationWindows } from "./service-operations"
 
 export type TopOperationsMetric = TracesMetric
@@ -26,6 +26,8 @@ export interface TopOperationsOpts {
 	readonly limit?: number
 	/** Only spans of this `deployment.environment`. */
 	readonly environment?: string | undefined
+	/** Raw spans only: where they carry it (`traceEnvironmentSource`). */
+	readonly environmentSource?: EnvironmentSource | undefined
 }
 
 const durationMs = <N extends number | null>(col: CH.Expr<N>) => col.div(1000000)
@@ -110,7 +112,7 @@ export function topOperationsQuery(opts: TopOperationsOpts) {
 			$.ServiceName.eq(param.string("serviceName")),
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
-			CH.when(opts.environment, (v: string) => deploymentEnvExpr($.ResourceAttributes).eq(v)),
+			CH.when(opts.environment, (v: string) => traceEnvironment($, opts.environmentSource).eq(v)),
 		])
 		.groupBy("name")
 		.orderBy(["value", "desc"])

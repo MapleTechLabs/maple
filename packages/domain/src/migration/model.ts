@@ -190,7 +190,7 @@ export const MIGRATION_CHECK_AFTER_MS = Num.multiply(24, HOUR_MS)
 /** A finished migration stays in the sidebar this long, then only in Settings. */
 export const MIGRATION_SIDEBAR_AFTER_MS = Num.multiply(7, MIGRATION_DAY_MS)
 
-export const MIGRATION_NOTE_MAX = 300
+export const MIGRATION_NOTE_MAX = 500
 /** A problem the agent describes, or what solved it. */
 export const MIGRATION_PROBLEM_MAX = 1000
 export const MIGRATION_NAME_MAX = 200

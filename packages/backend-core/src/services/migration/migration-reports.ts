@@ -553,12 +553,13 @@ export const writePullRequest = Effect.fnUntraced(function* (
 			})
 			.onConflictDoUpdate({ target: ["migrationId", "url"], set: next }),
 	)
-	if (!isNewState) return
-	const line = PULL_REQUEST_LINES[state]
-	yield* writeActivity(db, migration, actor, now, [
-		{ tone: line.tone, text: `${line.text}: ${pullRequestLabel(url)}`, detail: next.title },
-	])
-	yield* finishWhenRemoved(db, migration, actor, now)
+	if (isNewState) {
+		const line = PULL_REQUEST_LINES[state]
+		yield* writeActivity(db, migration, actor, now, [
+			{ tone: line.tone, text: `${line.text}: ${pullRequestLabel(url)}`, detail: next.title },
+		])
+	}
+	if (isNewState || known?.purpose !== report.purpose) yield* finishWhenRemoved(db, migration, actor, now)
 })
 
 /** A person says it: the agent may be gone by the time a pull request is merged. */

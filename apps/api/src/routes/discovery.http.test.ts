@@ -3,7 +3,8 @@ import { MAPLE_MCP_SERVER_NAME } from "@maple/domain/mcp-manifest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Record as Rec } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { Env } from "@maple/backend-platform/Env"
-import { DiscoveryRouter, NotFoundRouter } from "./discovery.http"
+import { DiscoveryRouter } from "./discovery.http"
+import { NotFoundRouter } from "./not-found.http"
 
 const API_ORIGIN = "https://api.maple.test"
 

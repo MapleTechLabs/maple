@@ -51,3 +51,75 @@ describe("approval card arguments", () => {
 			expect(html).toContain(text)
 	})
 })
+
+describe("dashboard approval summaries", () => {
+	const card = (toolName: string, input: unknown) =>
+		effectUiHtml((h) =>
+			ApprovalCard(h, {
+				toolName,
+				input,
+				timeZone: "UTC",
+				resolved: undefined,
+				isRawOpen: false,
+				isDeciding: false,
+				onToggleRaw: "toggle",
+				onApprove: "approve",
+				onDeny: "deny",
+			}),
+		)
+
+	test("a widget patch lists every key it changes", async () => {
+		const html = await card("update_dashboard_widget", {
+			dashboard_id: "dash_1",
+			widget_id: "w1",
+			title: "Checkout latency",
+			patch_json: '{"display":{"unit":"ms","legend":null},"layout":{"w":6}}',
+		})
+		for (const text of [
+			"(4)",
+			"display.unit",
+			"ms",
+			"display.legend",
+			"removed",
+			"layout.w",
+			"Title",
+			"Checkout latency",
+		])
+			expect(html).toContain(text)
+	})
+
+	test("a whole new widget says it replaces the old one", async () => {
+		const widget = {
+			visualization: "table",
+			display: { title: "Slow routes" },
+			dataSource: { kind: "raw_sql" },
+		}
+		for (const widget_json of [widget, JSON.stringify(widget)]) {
+			const html = await card("update_dashboard_widget", {
+				dashboard_id: "d",
+				widget_id: "w1",
+				widget_json,
+			})
+			for (const text of ["Replaces entire widget", "Slow routes", "raw_sql"])
+				expect(html).toContain(text)
+		}
+	})
+
+	test("an added widget shows its panel type and source, a reorder its widgets, a new dashboard its service", async () => {
+		const added = await card("add_dashboard_widget", {
+			dashboard_id: "d",
+			panel_type: "table",
+			display_json: '{"title":"Routes"}',
+			sql: "SELECT 1 WHERE $__orgFilter",
+		})
+		for (const text of ["Table", "Routes", "raw_sql"]) expect(added).toContain(text)
+		const reordered = await card("reorder_dashboard_widgets", {
+			dashboard_id: "d",
+			layouts_json: '[{"widget_id":"w-latency","x":0,"y":0,"w":6,"h":4}]',
+		})
+		for (const text of ["1 widget", "w-latency"]) expect(reordered).toContain(text)
+		expect(await card("create_dashboard", { name: "Checkout", service: "checkout-api" })).toContain(
+			"checkout-api",
+		)
+	})
+})

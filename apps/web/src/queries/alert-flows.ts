@@ -1,8 +1,10 @@
 /** Alert flow reads: the org's flows, one flow, its runs, one run, and the status pages a step can open. */
+import { ACTIVE_ALERT_FLOW_RUN_STATUSES } from "@maple/domain/alert-flows"
 import { AlertFlowId, AlertFlowRunId } from "@maple/domain/http"
 import { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"
 import { Command, Query } from "effect/ui"
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import {
 	listFlowRuns,
@@ -51,6 +53,17 @@ export class ListAlertFlowRuns extends Query.Service<ListAlertFlowRuns>()("maple
 }
 
 /** One run, with its steps. */
+/**
+ * A run that is waiting or diagnosing moves on by itself. Judged by the last run that loaded, so one
+ * failed refresh does not end the polling.
+ */
+export const flowRunRefetchInterval = (result: AsyncResult.AsyncResult<V2AlertFlowRun, LoadFailure>) =>
+	Option.exists(AsyncResult.value(result), (run) =>
+		Arr.some(ACTIVE_ALERT_FLOW_RUN_STATUSES, (status) => status === run.status),
+	)
+		? "15 seconds"
+		: undefined
+
 export class RetrieveAlertFlowRun extends Query.Service<RetrieveAlertFlowRun>()(
 	"maple/RetrieveAlertFlowRun",
 	{
@@ -58,6 +71,7 @@ export class RetrieveAlertFlowRun extends Query.Service<RetrieveAlertFlowRun>()(
 		success: V2AlertFlowRun,
 		error: LoadFailure,
 		staleTime: "15 seconds",
+		refetchInterval: flowRunRefetchInterval,
 		tags: [AlertFlowsTag],
 	},
 ) {

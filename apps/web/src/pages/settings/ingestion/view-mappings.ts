@@ -140,7 +140,7 @@ const recommendationRow = (h: H, ctx: IngestionCtx, issue: V2Recommendation) => 
 	return HStack(h, {
 		gap: "3",
 		align: "start",
-		className: "hover:bg-surface-sunken active:bg-surface-sunken px-4 py-3",
+		className: "hover:bg-surface-sunken active:bg-surface-sunken px-4 py-3 max-sm:flex-wrap",
 	})
 		.key(issue.id)
 		.children(
@@ -159,7 +159,10 @@ const recommendationRow = (h: H, ctx: IngestionCtx, issue: V2Recommendation) => 
 					issue.kind === "rename" ? "fixed at ingest, no code change" : "needs a code change",
 				),
 			),
-			HStack(h, { gap: "1.5", className: "shrink-0" }).children(recommendationActions(h, ctx, issue)),
+			// On a phone the buttons take their own line: beside them the text had no width left.
+			HStack(h, { gap: "1.5", className: "shrink-0 max-sm:basis-full" }).children(
+				recommendationActions(h, ctx, issue),
+			),
 		)
 }
 

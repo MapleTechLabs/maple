@@ -47,7 +47,6 @@ export const ReplaysListMessage = UiSchema.TaggedEnum({
 	ClickedClearGroupId: {},
 	ClickedClearSidebarFilters: {},
 	ClickedClearFilters: {},
-	ClickedSession: { sessionId: Schema.String, startTime: Schema.String },
 	ToggledRun: { key: Schema.String },
 	ClickedRowTag: { tag: SessionTag },
 	ClickedRowGroup: { group: Schema.String },

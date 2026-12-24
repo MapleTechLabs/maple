@@ -59,7 +59,7 @@ export const permissions = {
 		code: 52,
 		group: "read",
 		label: "Read telemetry in chosen namespaces",
-		description: "Traces, logs, metrics and services, only from the namespaces the role names.",
+		description: "Traces, logs and services, only from the namespaces the role names.",
 		action: "read telemetry in the role's namespaces",
 		readsNoTelemetry: true,
 	},

@@ -2,8 +2,8 @@ import { type IconNode, strokeIcon } from "./icon-node.helpers"
 
 /**
  * The trees the kit's own controls draw (a dialog's close, an input's magnifier, a spinner, a menu's
- * chevrons) and the brand mark, apart from `ICON_TREES` so a page that renders only those does not
- * ship every icon.
+ * chevrons, a select's check) and the brand mark, apart from `ICON_TREES` so a page that renders only
+ * those does not ship every icon.
  */
 
 export const ChevronExpandYIcon = strokeIcon(
@@ -213,6 +213,31 @@ export const ChevronDownIcon = strokeIcon(
 	"M18 10.99L18 11",
 	"M20 8.98999L20 8.99999",
 	"M4 8.98999L4 8.99999",
+)
+
+export const ChevronUpIcon = strokeIcon(
+	"M12 7.01001L12 7.00001",
+	"M10 9.01001L10 9.00001",
+	"M14 9.01001L14 9.00001",
+	"M16 11.01L16 11",
+	"M8 11.01L8 11",
+	"M6 13.01L6 13",
+	"M18 13.01L18 13",
+	"M20 15.01L20 15",
+	"M4 15.01L4 15",
+)
+
+export const CheckIcon = strokeIcon(
+	"M9.99999 18H10.01",
+	"M12 16H12.01",
+	"M7.99999 16H8.00999",
+	"M14 14H14.01",
+	"M5.99999 14H6.00999",
+	"M3.99999 12H4.00999",
+	"M22 6H22.01",
+	"M16 12H16.01",
+	"M18 10H18.01",
+	"M20 8H20.01",
 )
 
 export const ChevronRightIcon = strokeIcon(

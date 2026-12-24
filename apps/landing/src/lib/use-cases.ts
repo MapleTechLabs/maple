@@ -13,14 +13,14 @@
  * beside the headline (`UseCaseStory`) and has no placeholder state.
  */
 import * as m from "../i18n/messages.js"
+import { useCaseNav } from "./nav-entries"
 import type { UseCase } from "./page-registry"
 import { Array as Arr } from "effect"
 
 export const useCases: UseCase[] = [
 	{
 		slug: "api-performance",
-		navLabel: m.nav_api_performance,
-		navDesc: m.nav_desc_api_performance,
+		...useCaseNav["api-performance"],
 		firstCheck: m.uc_api_check,
 		seoTitle: m.uc_api_seo_title,
 		seoDescription: m.uc_api_seo_desc,
@@ -98,8 +98,7 @@ export const useCases: UseCase[] = [
 
 	{
 		slug: "ecommerce-observability",
-		navLabel: m.nav_ecommerce,
-		navDesc: m.nav_desc_ecommerce,
+		...useCaseNav["ecommerce-observability"],
 		firstCheck: m.uc_ecom_check,
 		seoTitle: m.uc_ecom_seo_title,
 		seoDescription: m.uc_ecom_seo_desc,
@@ -174,8 +173,7 @@ export const useCases: UseCase[] = [
 
 	{
 		slug: "microservices-debugging",
-		navLabel: m.nav_microservices,
-		navDesc: m.nav_desc_microservices,
+		...useCaseNav["microservices-debugging"],
 		firstCheck: m.uc_micro_check,
 		seoTitle: m.uc_micro_seo_title,
 		seoDescription: m.uc_micro_seo_desc,

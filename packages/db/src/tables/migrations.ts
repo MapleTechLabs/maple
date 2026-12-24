@@ -216,7 +216,7 @@ export const MigrationFiles = PG.table("migration_files", {
 		/** The import's place in the file: batches the gateway has accepted. */
 		importedBatches: PG.column(PG.int4, { name: "imported_batches", default: 0 }),
 		importedRecords: PG.column(PG.int4, { name: "imported_records", default: 0 }),
-		/** Left out because the service was live by then. */
+		/** Left out because Maple has them already, from the service itself or an earlier migration. */
 		cutRecords: PG.column(PG.int4, { name: "cut_records", default: 0 }),
 		/** Refused by the gateway or left out by the organization's ingest rules. */
 		refusedRecords: PG.column(PG.int4, { name: "refused_records", default: 0 }),

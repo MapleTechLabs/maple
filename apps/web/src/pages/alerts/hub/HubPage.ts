@@ -84,7 +84,7 @@ export const hubSubscriptions: Impl["subscriptions"] = ($) => {
 			Stream.make(Msg.ChangedSection()),
 		),
 		Subscription.make("alerts-hub-dropped-sheet", dropped, (id) =>
-			id === "" ? Stream.empty : Stream.make(Msg.DroppedSheet({ sheet: id })),
+			id === "" ? Stream.empty : Stream.make(Msg.DroppedSheet()),
 		),
 		Subscription.make(
 			"alerts-hub-cleared-sheet",

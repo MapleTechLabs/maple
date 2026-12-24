@@ -343,6 +343,77 @@ describe("ErrorsService.claimIssue audit events", () => {
 				)
 			}).pipe(Effect.provide(makeErrorsLayer())),
 	)
+
+	it.effect(
+		"changes the snooze of an issue already in wontfix, and leaves one it was not given alone",
+		() =>
+			Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const actorService = yield* ErrorActorsService
+				yield* TestClock.setTime(TICK_MS)
+				const actor = yield* actorService.ensureUserActor(ORG, USER)
+				const issueId = asIssueId(randomUUID())
+				yield* seedIssue(issueId, { workflowState: "wontfix" })
+
+				const until = "2027-01-01T00:00:00.000Z"
+				const snoozed = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
+					snoozeUntil: until,
+				})
+				assert.strictEqual(snoozed.snoozeUntil, until)
+				const untouched = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix")
+				assert.strictEqual(untouched.snoozeUntil, until)
+
+				// A caller that last saw another state must not clear a snooze it never read.
+				const stale = yield* Effect.flip(
+					errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
+						expectedState: "triage",
+						snoozeUntil: null,
+					}),
+				)
+				assert.strictEqual(stale._tag, "@maple/http/errors/ErrorIssueTransitionError")
+				const repeated = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
+					expectedState: "triage",
+					snoozeUntil: until,
+				})
+				assert.strictEqual(repeated.snoozeUntil, until)
+				const cleared = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
+					snoozeUntil: null,
+				})
+				assert.isNull(cleared.snoozeUntil)
+
+				const events = yield* loadEventsForIssue(issueId)
+				assert.sameDeepMembers(
+					Arr.map(events, ({ type, payloadJson }) => ({ type, payloadJson })),
+					[
+						{ type: "snooze", payloadJson: { snoozeUntil: Date.parse(until) } },
+						{ type: "unsnooze", payloadJson: {} },
+					],
+				)
+			}).pipe(Effect.provide(makeErrorsLayer())),
+	)
+
+	it.effect("leaves an issue that was reopened before its new snooze was saved", () =>
+		Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			const workflow = yield* ErrorIssueWorkflowService
+			const actorService = yield* ErrorActorsService
+			const actor = yield* actorService.ensureUserActor(ORG, USER)
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId, { workflowState: "wontfix" })
+			const seen = yield* workflow.requireIssue(ORG, issueId)
+			yield* errors.transitionIssue(ORG, actor.id, issueId, "triage")
+
+			const lost = yield* Effect.flip(
+				workflow.applyTransition(ORG, actor.id, seen, "wontfix", { snoozeUntilMs: TICK_MS }),
+			)
+			assert.strictEqual(lost._tag, "@maple/http/errors/ErrorIssueTransitionError")
+			assert.include(lost.message, "nothing changed")
+			const after = yield* workflow.requireIssue(ORG, issueId)
+			assert.strictEqual(after.workflowState, "triage")
+			assert.isNull(after.snoozeUntil)
+			assert.isFalse(Arr.some(yield* loadEventsForIssue(issueId), (event) => event.type === "snooze"))
+		}).pipe(Effect.provide(makeErrorsLayer())),
+	)
 })
 
 it.effect("ErrorsService.proposeFix claims the issue", () =>

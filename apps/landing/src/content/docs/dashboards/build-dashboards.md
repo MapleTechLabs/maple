@@ -62,6 +62,7 @@ What does not convert, or converts with a change:
 - A panel with several queries keeps only the first. The others are named in the report.
 - Transformations, field overrides, repeating panels and rows, and instant queries are not carried over. Instant queries are charted over the time range.
 - Interval variables are not imported: references to them use `$__interval` in PromQL and `$__interval_s` in SQL. Ad hoc filter and data source variables are not imported. A query variable Maple cannot run becomes a text box.
+- A variable with several values selected starts on the first one. Maple variables pick one value, or all of them.
 
 When anything changed, a report lists how many panels converted and every warning before you open the dashboard. The same list stays on the dashboard as a notice until someone dismisses it.
 

@@ -21,7 +21,7 @@ import {
 	metricsCollectionFailing,
 	metricsNeverCollected,
 } from "../model/planetscale/setup-steps"
-import { nextSort, type Sort, sortStateOf } from "../../../kit/table-sort"
+import { clickedUrlSort, type Sort, sortFromUrl } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraPlanetscaleSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
@@ -83,11 +83,7 @@ const isConnected = (status: AsyncResult.AsyncResult<Status, LoadFailure>): bool
 const PlanetscaleListDef = Html.component({
 	name: "PlanetscaleListPage",
 	props: PlanetscaleListProps,
-	model: Schema.Struct({
-		/** `null` until a head is clicked: the table's initial sort depends on the metrics state. */
-		sort: Schema.NullOr(sortStateOf(SortKey)),
-		...FrameFields,
-	}),
+	model: Schema.Struct(FrameFields),
 	message: PlanetscaleListMessage,
 	queries: {
 		window: {
@@ -115,9 +111,11 @@ const PlanetscaleListDef = Html.component({
 /** Whether nothing was ever scraped: the table hides its metric columns and sorts by name. */
 const neverCollected = (status: Status | null): boolean => status !== null && metricsNeverCollected(status)
 
-/** The clicked sort, else the initial one for the metrics state. */
-export const sortOf = (sort: Sort<SortKey> | null, status: Status | null): Sort<SortKey> =>
-	sort ?? { key: neverCollected(status) ? "name" : "connectionsAvg", dir: "desc" }
+/** The order without a chosen column, which depends on the metrics state. */
+const defaultSort = (status: Status | null): Sort<SortKey> => ({
+	key: neverCollected(status) ? "name" : "connectionsAvg",
+	dir: "desc",
+})
 
 const NO_STATS: ReadonlyArray<DatabaseStat> = []
 
@@ -248,7 +246,7 @@ const Content = (
 		status: Status
 		inventory: DatabaseList
 		stats: AsyncResult.AsyncResult<ReadonlyArray<DatabaseStat>, LoadFailure>
-		sort: Sort<SortKey> | null
+		search: Search
 		clock: Clock
 	}>,
 ) => {
@@ -298,7 +296,7 @@ const Content = (
 			: DatabaseTable(h, {
 					databases: inventory.databases,
 					stats,
-					sort: sortOf(options.sort, status),
+					sort: sortFromUrl(options.search, defaultSort(status)),
 					onSort: (key) => PlanetscaleListMessage.ClickedSort({ key }),
 					isWaiting: AsyncResult.isInitial(options.stats) || options.stats.waiting,
 					metricsPaused: never,
@@ -330,16 +328,21 @@ const navigate = (search: Search) =>
 	Navigate.make({ url: hrefOf(AppRoute.InfraPlanetscale({ search })), isReplace: false })
 
 export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
-	init: ($) => $.set({ sort: null, ...initFrame() }),
+	init: ($) => $.set(initFrame()),
 	update: {
 		ClickedRetryStats: ($) => $.run(RefreshPlanetscaleStats.make({})),
 		ClickedRetryStatus: ($) => $.run(RefreshPlanetscaleStatus.make({})),
-		ClickedSort: ($, { key }) =>
-			$.evolve({
-				sort: nextSort(sortOf($.model.sort, valueOf($.queries.status)), key, {
-					stringKeys: ["name"],
+		ClickedSort: ($, { key }) => {
+			const defaults = defaultSort(valueOf($.queries.status))
+			return $.run(
+				navigate({
+					...$.props.search,
+					...clickedUrlSort(sortFromUrl($.props.search, defaults), key, defaults, {
+						stringKeys: ["name"],
+					}),
 				}),
-			}),
+			)
+		},
 		// The window re-reads up to now; a custom range cannot move, so its stats refetch too.
 		...frameHandlers({
 			message: PlanetscaleListMessage,
@@ -363,7 +366,13 @@ export const PlanetscaleListPageNoDeps = PlanetscaleListDef.make({
 						queries.databases,
 						"Couldn't load PlanetScale databases",
 						(inventory) =>
-							Content(h, { status, inventory, stats: queries.stats, sort: model.sort, clock }),
+							Content(h, {
+								status,
+								inventory,
+								stats: queries.stats,
+								search: props.search,
+								clock,
+							}),
 						false,
 					)
 		return DashboardPage(

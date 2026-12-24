@@ -5,7 +5,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { Migrations, type MigrationRow } from "@maple/db/tables"
 import { makeGetVerifiedPrimaryEmail } from "@maple/auth"
 import { MIGRATION_SERVICE_SILENT_MS, MigrationUnavailableError } from "@maple/domain/migration/model"
-import { checkReadyAt, firstLiveAt, movingServices } from "@maple/domain/migration/next-step"
+import { checkReadyAt, firstLiveAt, movingServices, silentServiceOf } from "@maple/domain/migration/next-step"
 import { type MigrationEmailProps, renderMigrationEmail } from "@maple/email/migration"
 import type { MigrationId, OrgId, UserId } from "@maple/primitives"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -119,7 +119,7 @@ export class MigrationEmailService extends Context.Service<
 			const parts = yield* dbExecute((db) => loadMigrationParts(db, orgId, [id]))
 			const kept = yield* retention.get(orgId).pipe(Effect.mapError(unavailable("retention")))
 			const summary = toMigrationSummary(migration, parts, kept.days, now)
-			const { code, subject } = summary.next_step
+			const { code } = summary.next_step
 			const services = movingServices(parts.services)
 			const liveAt = firstLiveAt(services)
 			const checkAt = checkReadyAt(services)
@@ -142,8 +142,10 @@ export class MigrationEmailService extends Context.Service<
 					? historyEmail(parts, summary, checkAt > now ? checkAt : null, appUrl)
 					: null
 			if (history !== null) yield* send(migration, "historyEmailAt", history)
-			if (code === "service_silent" && subject !== null && migration.silentEmailAt === null) {
-				yield* send(migration, "silentEmailAt", serviceSilentEmail(parts, subject, appUrl))
+			// Also while the agent still sends days, which the step says first.
+			const silent = silentServiceOf({ services, pullRequests: parts.pullRequests }, now)
+			if (silent !== null && migration.silentEmailAt === null) {
+				yield* send(migration, "silentEmailAt", serviceSilentEmail(parts, silent, appUrl))
 			}
 			if (code === "start_check" && migration.checkEmailAt === null) {
 				yield* send(migration, "checkEmailAt", checkEmail(appUrl))

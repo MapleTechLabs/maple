@@ -623,7 +623,9 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 										),
 									),
 								])
+								// Open first: the read is cut at its limit, and settled findings pile up.
 								.orderBy(($) => [
+									[PG.caseWhen([[$.status.eq("open"), PG.lit(0)]], PG.lit(1)), "asc"],
 									[
 										PG.caseWhen(
 											[

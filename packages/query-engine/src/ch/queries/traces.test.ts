@@ -58,12 +58,11 @@ it("tracesListQuery", () => {
 		// applies the same filters to both the cutoff and outer stages
 		const q = tracesListQuery({ serviceName: "api", errorsOnly: true })
 		const { sql } = compileUnsafe(q, baseParams)
-		// Each filter appears twice — once per stage.
-		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'api'/g)(sql))).toHaveLength(2)
-		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
-		// `StatusCode = 'Error'` shows up in the WHERE of both stages (errorsOnly)
-		// plus once in the outer SELECT's `hasError` expression — 3 total.
-		expect.soft(Arr.fromIterable(Str.matchAll(/StatusCode = 'Error'/g)(sql))).toHaveLength(3)
+		// Once per stage, and once in each of the two probes that narrow the cutoff scan.
+		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'api'/g)(sql))).toHaveLength(4)
+		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(4)
+		// Plus once in the outer SELECT's `hasError` expression.
+		expect.soft(Arr.fromIterable(Str.matchAll(/StatusCode = 'Error'/g)(sql))).toHaveLength(5)
 	}
 })
 
@@ -101,14 +100,13 @@ it("tracesRootListQuery", () => {
 		expect.soft(sql).toMatch(/ORDER BY ts DESC, traceId DESC, spanId DESC\s+LIMIT 50\s+OFFSET 50/)
 	}
 	{
-		// applies the same filters to both stages
+		// applies the same filters to both stages and both probes
 		const q = tracesRootListQuery({ serviceName: "api", errorsOnly: true })
 		const { sql } = compileUnsafe(q, baseParams)
-		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'api'/g)(sql))).toHaveLength(2)
-		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
-		// `StatusCode = 'Error'` shows up in the WHERE of both stages (errorsOnly)
-		// plus once in the outer SELECT's `hasError` expression — 3 total.
-		expect.soft(Arr.fromIterable(Str.matchAll(/StatusCode = 'Error'/g)(sql))).toHaveLength(3)
+		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'api'/g)(sql))).toHaveLength(4)
+		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(4)
+		// Plus once in the outer SELECT's `hasError` expression.
+		expect.soft(Arr.fromIterable(Str.matchAll(/StatusCode = 'Error'/g)(sql))).toHaveLength(5)
 	}
 })
 
@@ -300,6 +298,12 @@ it("spanSearchQuery", () => {
 		const { sql } = compileUnsafe(q, baseParams)
 
 		expect.soft(sql).not.toContain("SELECT minOrNull(ts)")
+	}
+	{
+		// an empty trace id is still a predicate: every stage must count the rows the page returns
+		const { sql } = compileUnsafe(spanSearchQuery({ traceId: "", limit: 1 }), baseParams)
+		expect(Str.split("FROM traces")(sql).slice(1)).toHaveLength(4)
+		expect(Str.split("TraceId = ''")(sql)).toHaveLength(5)
 	}
 })
 

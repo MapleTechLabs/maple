@@ -1,6 +1,6 @@
 import { WarehouseQueryError, WarehouseUnreachableError } from "@maple/web-data/warehouse/effect-utils"
 import { describe, expect, test } from "vitest"
-import { isTransientWidgetError, planWidget } from "./widget-data"
+import { isTransientWidgetError, planWidget, readWindowOf, toReadyData } from "./widget-data"
 
 const operation = "widget"
 
@@ -11,6 +11,20 @@ describe("which widget fetch failures are retried", () => {
 		)
 		expect(isTransientWidgetError(new WarehouseQueryError({ operation, message: "502" }))).toBe(true)
 	})
+})
+
+test("a link out of a tile keeps the window of the rows shown while another one loads", () => {
+	const request = (startTime: string, endTime: string) => ({
+		key: startTime,
+		shape: "list",
+		endpoint: "list",
+		params: { startTime, endTime },
+	})
+	const shown = request("2026-07-14 00:00:00", "2026-07-15 00:00:00")
+	const gate = { _tag: "Request" as const, request: request("2026-07-15 00:00:00", "2026-07-16 00:00:00") }
+	expect(readWindowOf(gate, shown)).toEqual(shown.params)
+	expect(readWindowOf(gate, null)).toEqual(gate.request.params)
+	expect(readWindowOf(null, shown)).toBeUndefined()
 })
 
 describe("dashboard query planning", () => {
@@ -48,5 +62,34 @@ describe("dashboard query planning", () => {
 			expect(changed.key).not.toEqual(original.key)
 			expect(changed.shape).not.toEqual(original.shape)
 		}
+	})
+})
+
+describe("a stat over buckets without a reading", () => {
+	const stat = (rows: ReadonlyArray<Record<string, unknown>>, aggregate: "first" | "avg" | "min" | "max") =>
+		toReadyData(rows, { reduceToValue: { field: "value", aggregate } })
+	const rows = [{ bucket: "00:00" }, { bucket: "00:05", A: 130 }, { bucket: "00:10", A: 90 }]
+
+	test.each([
+		["first", 130],
+		["avg", 110],
+		["min", 90],
+		["max", 130],
+	] as const)("%s leaves them out", (aggregate, value) => {
+		expect(stat(rows, aggregate)).toEqual({ _tag: "Value", value })
+	})
+
+	test("a measured zero still counts", () => {
+		const measured = [{ bucket: "00:00", A: 0 }, ...rows]
+		expect(stat(measured, "min")).toEqual({ _tag: "Value", value: 0 })
+		expect(
+			stat(
+				[
+					{ bucket: "00:00", A: 0 },
+					{ bucket: "00:05", A: 10 },
+				],
+				"avg",
+			),
+		).toEqual({ _tag: "Value", value: 5 })
 	})
 })

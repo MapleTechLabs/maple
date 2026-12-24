@@ -1,7 +1,8 @@
-import { Record as Rec } from "effect"
+import { DashboardWidgetSchema } from "@maple/domain/http"
+import { Array as Arr, Record as Rec, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import type { RawSqlInspectionData } from "./inspect-widget"
-import { valueOfRows } from "./migration-compare"
+import { valueOfQueries, valueOfRows } from "./migration-compare"
 
 const widgetOf = (reduceToValue?: { field: string; aggregate?: "first" | "sum" | "avg" }) => ({
 	id: "w",
@@ -35,7 +36,10 @@ describe("the number of an SQL widget", () => {
 		const sum = widgetOf({ field: "amount", aggregate: "sum" })
 		expect(valueOfRows(sum, dataOf(ROWS))).toEqual({ value: 12, unit: "number" })
 		expect(valueOfRows(widgetOf({ field: "value" }), dataOf(ROWS, true))).toMatchObject({ value: 5 })
-		expect(valueOfRows(sum, dataOf([]))).toMatchObject({ value: null })
+		expect(valueOfRows(sum, dataOf([]))).toMatchObject({ value: 0 })
+		const average = widgetOf({ field: "amount", aggregate: "avg" })
+		const rows = [{ amount: 10 }, { amount: null }, { amount: 20 }]
+		expect(valueOfRows(average, dataOf(rows))).toMatchObject({ value: 10 })
 	})
 
 	it("is not worked out from part of the rows", () => {
@@ -51,5 +55,61 @@ describe("the number of an SQL widget", () => {
 		expect(valueOfRows({ ...widgetOf(), visualization: "table" }, dataOf([{ amount: 5 }]))).toMatchObject(
 			{ value: 1, isRowCount: true },
 		)
+	})
+})
+
+describe("the number of a widget with queries", () => {
+	const widget = (source: Record<string, unknown>) =>
+		Schema.decodeUnknownSync(DashboardWidgetSchema)({
+			id: "w",
+			visualization: "table",
+			display: {},
+			layout: { x: 0, y: 0, w: 4, h: 4 },
+			dataSource: { kind: "query", resultShape: "breakdown", ...source },
+		})
+	const query = (id: string) => ({
+		id,
+		name: id,
+		dataSource: "traces",
+		aggregation: "count",
+		whereClause: "",
+		groupBy: [],
+		addOns: { groupBy: false, having: false, orderBy: false, limit: false, legend: false },
+	})
+	const line = { name: "all", min: 1, max: 9, avg: 5, validCount: 4 }
+	const dataOfQueries = (...ids: ReadonlyArray<string>) => ({
+		queries: Arr.map(ids, (queryId) => ({
+			queryId,
+			queryName: queryId,
+			status: "ok" as const,
+			stats: {
+				rowCount: 3,
+				seriesCount: 1,
+				seriesStats: [{ ...line, nullCount: 0, zeroCount: 0, negativeCount: 0, samples: [] }],
+			},
+			flags: [],
+		})),
+	})
+
+	it("leaves out a hidden formula", () => {
+		const chart = widget({
+			resultShape: "timeseries",
+			queries: [query("a")],
+			formulas: [{ id: "f", name: "F", expression: "A * 2", legend: "", hidden: true }],
+		})
+		expect(valueOfQueries(chart, dataOfQueries("a", "f"))).toMatchObject({ value: 20 })
+	})
+
+	it("is not compared when Maple works it out from several rows", () => {
+		const ratio = { computeRatio: { numeratorName: "a", denominatorNames: ["b"] } }
+		expect(
+			valueOfQueries(widget({ queries: [query("a")], transform: ratio }), dataOfQueries("a")),
+		).toEqual({
+			failed: "Maple can't compare a widget that works its numbers out from several rows. Look at both",
+		})
+		const two = widget({ queries: [query("a"), query("b")] })
+		expect(valueOfQueries(two, dataOfQueries("a", "b"))).toEqual({
+			failed: "Maple can't count the rows of several queries in one table. Look at both",
+		})
 	})
 })

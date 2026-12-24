@@ -101,17 +101,19 @@ CPU utilization is Docker's percentage. It can exceed 100% on multi-core contain
 
 ## Correlate app telemetry
 
-Spans and logs open an **Infrastructure** tab when they carry container identity. Kubernetes injects that identity through the OpenTelemetry Operator. Plain Docker has no injection mechanism, so your app's SDK has to set it:
+Spans and logs open an **Infrastructure** tab when they carry container identity. Kubernetes injects that identity through the OpenTelemetry Operator. Plain Docker has no injection mechanism, so your Compose file has to set it:
 
-- **`@maple-dev/effect-sdk`** detects Docker identity automatically. It reads `/proc/self/mountinfo`, then `/proc/self/cgroup`, and falls back to the short container id in the hostname.
-- **Any other OpenTelemetry SDK:** set the identity in your Compose file. Docker's default hostname is the short container id:
+```yaml
+services:
+    myservice:
+        container_name: myservice
+        environment:
+            OTEL_RESOURCE_ATTRIBUTES: "container.name=myservice,host.name=my-docker-host"
+```
 
-    ```yaml
-    environment:
-        OTEL_RESOURCE_ATTRIBUTES: "container.id=${HOSTNAME},container.name=myservice"
-    ```
+The tab opens on `container.name`, and a process cannot read its own container's name, so both lines have to say the same one. `host.name` is the name the agent reports for the host: `docker info --format '{{.Name}}'` prints it. Set it when the same container name runs on more than one host.
 
-If your containers set a custom `hostname:`, the hostname fallback cannot work. Set `OTEL_RESOURCE_ATTRIBUTES` explicitly.
+`@maple-dev/effect-sdk` adds `container.runtime.name` by itself, and `container.id` where the container can read it. It needs `container.name` from you as well.
 
 ## Security notes
 

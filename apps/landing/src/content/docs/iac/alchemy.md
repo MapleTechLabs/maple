@@ -27,6 +27,8 @@ npm install @maple-dev/alchemy
 
 `alchemy` and `effect` are peer dependencies, which your stack already has.
 
+The examples import Cloudflare from `@alchemy.run/cloudflare`, its own package since Alchemy `2.0.0-beta.84`: add it if your stack does not have it yet. On an older Alchemy, import it from `alchemy/Cloudflare`.
+
 ### 2. Register the provider
 
 Merge `Maple.providers()` into your stack's providers. It lets the stack read your organization's ingest key, so you never copy it by hand.
@@ -34,7 +36,7 @@ Merge `Maple.providers()` into your stack's providers. It lets the stack read yo
 ```typescript
 // alchemy.run.ts
 import * as Alchemy from "alchemy"
-import * as Cloudflare from "alchemy/Cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Maple from "@maple-dev/alchemy"
 import { Effect, Layer } from "effect"
 import Api from "./src/worker.ts"
@@ -64,7 +66,7 @@ export const Ingest = Maple.IngestKeys("ingest")
 
 ```typescript
 // src/worker.ts
-import * as Cloudflare from "alchemy/Cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Telemetry } from "@maple-dev/alchemy/telemetry"
 import { Effect } from "effect"
 import { HttpServerResponse } from "effect/http"
@@ -168,7 +170,7 @@ The same stack can declare what you watch the Worker with. Add a notification ch
 ```typescript
 // alchemy.run.ts
 import * as Alchemy from "alchemy"
-import * as Cloudflare from "alchemy/Cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Maple from "@maple-dev/alchemy"
 import { Effect, Layer, Redacted } from "effect"
 import Api from "./src/worker.ts"
@@ -267,7 +269,7 @@ All options are optional:
 
 - **Your state stays in your store.** Maple receives resource names, IDs and wiring, plus the commit, actor and run URL from GitHub Actions. It never receives props, outputs or secrets.
 - **Recording never fails a deploy.** If the key is missing or Maple can't be reached, the deploy continues with a warning.
-- **Only deploys that change something are recorded.** `alchemy dev`, `plan`, destroys and deploys with no changes are skipped. To mark every release, run [`maple deployments record`](/docs/reference/cli#maple-deployments) in CI.
+- **Only deploys that create, update or replace a resource are recorded.** `alchemy dev`, `plan`, destroys, deploys with no changes and deploys that only remove resources are skipped. To mark every release, run [`maple deployments record`](/docs/reference/cli#maple-deployments) in CI.
 
 ## Authentication
 

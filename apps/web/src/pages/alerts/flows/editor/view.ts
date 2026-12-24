@@ -24,6 +24,7 @@ import {
 	type SaveBlock,
 	saveBlock,
 } from "../../model/flows/editor-derive"
+import { isGraphComplete } from "../../model/flows/graph"
 import { portLabel, SHADOW_MODE } from "../../model/flows/kinds"
 import { denialReason } from "../../../../kit/session-grants"
 import { DashboardPage } from "../../../../kit/DashboardPage"
@@ -54,6 +55,7 @@ import { Inspector, type InspectorView, VersionBadge } from "./view-inspector"
 
 export const NAME_INPUT_ID = "alert-flow-name"
 export const LEAVE_DIALOG_ID = "alert-flow-leave"
+export const DELETE_DIALOG_ID = "alert-flow-delete"
 
 const SAVE_HINT = {
 	loading: "Loading the flow…",
@@ -79,7 +81,11 @@ const isCarriedBySave = ($: Context): boolean =>
 
 /** Leaving with unsaved edits asks first. */
 export const isBlocking = ($: Context): boolean =>
-	!isCarriedBySave($) && $.model.isOpened && canManage($.props, $.queries.grants) && isDirty(stateOf($))
+	!isCarriedBySave($) &&
+	!$.model.isDeleting &&
+	$.model.isOpened &&
+	canManage($.props, $.queries.grants) &&
+	isDirty(stateOf($))
 
 type EditorView = InspectorView
 
@@ -144,6 +150,18 @@ const HeaderActions = (h: H, v: EditorView) => {
 			}),
 			Typography(h, { size: "ui", tone: "muted" }).children("Enabled"),
 		),
+		v.mayEdit &&
+			v.model.saved !== null &&
+			IconButton(
+				h,
+				{
+					label: "Delete flow",
+					size: "icon-sm",
+					variant: "ghost-muted",
+					isDisabled: v.model.isSaving,
+				},
+				[Icon(h, "TrashIcon")],
+			).on("click", Msg.ClickedDelete()),
 		v.mayManage &&
 			Button(
 				h,
@@ -157,12 +175,12 @@ const HeaderActions = (h: H, v: EditorView) => {
 
 /** One line for the replay: what the flow would have done against what its rules did alone. */
 const backtestLine = (model: FlowEditorModel): string => {
+	if (!isGraphComplete(model.graph)) return "Fill in every step first: the backtest replays the whole flow."
 	if (model.backtestState === "loading") return "Replaying the last 7 days of checks…"
-	if (model.backtestState === "failed") return "The backtest could not run. Try again in a moment."
 	const replay = model.backtest
-	if (replay === null) return "Pick every rule first: the backtest replays their checks."
 	// The counts belong to the graph that was replayed: after an edit they clear until the new one lands.
-	if (model.backtestSeq !== model.validationSeq) return "The graph changed: replaying it to count again…"
+	if (replay === null || model.backtestSeq !== model.validationSeq)
+		return "The graph changed: replaying it to count again…"
 	const notes = Arr.isReadonlyArrayNonEmpty(replay.notes) ? ` ${Arr.join(replay.notes, " ")}` : ""
 	return `Last ${replay.days} days: ${replay.runs} ${replay.runs === 1 ? "run" : "runs"}, ${replay.incidents_opened} ${replay.incidents_opened === 1 ? "incident" : "incidents"} from this flow against ${replay.rule_incidents} from its rules alone. Counts show runs per step and edge.${notes}`
 }
@@ -183,6 +201,14 @@ const OverlayNote = (h: H, v: EditorView) => {
 			Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on(
 				"click",
 				Msg.ClickedRetryList({ list: "lastRun" }),
+			),
+		)
+	if (v.model.overlay === "backtest" && v.model.backtestState === "failed")
+		return HStack(h, { gap: "2", align: "center" }).children(
+			Typography(h, { size: "xs", tone: "warning", as: "p" }).children("The backtest could not run."),
+			Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on(
+				"click",
+				Msg.ChangedOverlay({ overlay: "backtest" }),
 			),
 		)
 	return Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
@@ -264,6 +290,29 @@ const LeaveDialog = (h: H, model: FlowEditorModel) =>
 		onConfirm: Msg.ClickedDiscard(),
 	})
 
+const DeleteDialog = (h: H, model: FlowEditorModel) =>
+	ConfirmDialog(h, {
+		id: DELETE_DIALOG_ID,
+		open: model.isDeleteOpen,
+		onClose: Msg.RequestedCloseDeleteDialog(),
+		title: `Delete ${model.saved?.name ?? "this flow"}?`,
+		description:
+			"Its runs stop, and a rule no other flow reads opens its own incidents again. An incident those runs still have open is resolved, and so is its status page incident.",
+		children:
+			model.deleteFailure === null
+				? undefined
+				: [
+						ErrorState(h, {
+							failure: model.deleteFailure,
+							title: "Couldn't delete the flow",
+							variant: "inline",
+						}),
+					],
+		confirmLabel: "Delete flow",
+		isPending: model.isDeleting,
+		onConfirm: Msg.ClickedConfirmDelete(),
+	})
+
 /** One inspector at a time: beside the canvas at `lg`, a sheet below it, so its field ids stay unique. */
 const Editor = (h: H, v: EditorView, props: Context["props"]) =>
 	DashboardPage(
@@ -293,6 +342,7 @@ const Editor = (h: H, v: EditorView, props: Context["props"]) =>
 					.children(FlowCanvasView(h, v)),
 			),
 			LeaveDialog(h, v.model),
+			DeleteDialog(h, v.model),
 		],
 	)
 

@@ -395,6 +395,16 @@ each raw edge costs its whole day partition: a 7-day hosts list reads about 16M 
 of 133M (19s). The chDB suite `apps/cli/test/infra-metrics-hourly.test.ts`
 compares every routed read with its raw twin.
 
+### The Google Cloud rollup
+
+`gcp_metrics_hourly` keeps the poller's `gcp.*` points per series and hour, with `ResourceAttributes`
+cut to the keys that identify a workload. The /infra/gcp lists, charts and sparklines take whole hours
+from it and the partial hours at either end from raw points; a cluster without it (migration 0090)
+reads raw points only. A chart can use it only with whole-hour buckets, so the web app rounds buckets
+of an hour or more (`gcpRollupBucketSeconds`). PostgreSQL's connections have one point per database
+and minute, and their mean counts a minute once: `DatabaseMinutes` keeps the distinct minutes.
+Query Insights per statement stays raw. `apps/cli/test/gcp-metrics-hourly.test.ts` compares the tiers.
+
 ### The Users analytics table
 
 `user_active_days` holds the UTC days each end user was active on: one row per user, month, service

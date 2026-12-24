@@ -260,7 +260,7 @@ const event = (
 ) =>
 	Effect.gen(function* () {
 		// A fresh isolate per event, so every request here is its isolate's first.
-		const fetch = yield* makeFetch(app, noPorts, app, undefined, afterResponseRunner).pipe(
+		const fetch = yield* makeFetch(app, noPorts, {}, undefined, afterResponseRunner).pipe(
 			Effect.provide(IsolateAge.layer),
 		)
 		const recorded: Array<RecordedRequest> = []

@@ -281,8 +281,13 @@ export const ListBody = (h: H, state: ListBodyState, queries: ReplaysListQueries
 					nowMs,
 					timeZone: state.timeZone,
 					durationP95: facetsOf(queries)?.durationP95,
-					onOpen: (session) =>
-						Msg.ClickedSession({ sessionId: session.sessionId, startTime: session.startTime }),
+					sessionHref: (session) =>
+						hrefOf(
+							AppRoute.Replay({
+								sessionId: session.sessionId,
+								search: { t: session.startTime },
+							}),
+						),
 					onToggleRun: (key) => Msg.ToggledRun({ key }),
 					onFilterTag: (tag) => Msg.ClickedRowTag({ tag }),
 					onFilterGroup: (group) => Msg.ClickedRowGroup({ group }),

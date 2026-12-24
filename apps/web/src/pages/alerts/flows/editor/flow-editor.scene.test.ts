@@ -10,7 +10,7 @@ import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { FLOW_NOT_FOUND_CODE } from "../../model/flows/data"
 
-import { BACKTEST, BROKEN_GRAPH, CHAINS, RUN } from "../../model/flows/test-fixtures"
+import { BACKTEST, BROKEN_GRAPH, CHAINS, FLOW, RUN } from "../../model/flows/test-fixtures"
 
 import { BacktestFlowGraph, FlowEditorMessage as Msg, RefreshFlowChains } from "./messages"
 import {
@@ -103,6 +103,10 @@ describe("alert flow canvas editor", () => {
 					s.type(field("Wait minutes"), "0")
 					s.expect(text("Enter a whole number from 1 to 1440")).toExist()
 					s.expect(text("7m and recheck")).toExist()
+					// Save would store 7, not the 0 on screen, so it waits; another step's inspector drops the 0.
+					s.expect(button(/^Save/u)).toHaveAttribute("title", "Fix the problems first")
+					s.click(card("both"))
+					s.expect(Locator.attr("title", "Fix the problems first")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -171,6 +175,16 @@ describe("alert flow canvas editor", () => {
 					s.expect(text("41 runs")).toExist()
 					s.expect(button("Add step")).toBeAbsent()
 					s.expect(button(/^Add a step/u)).toBeAbsent()
+					// An edit made here is replayed too, and a replay that fails can be asked for again.
+					s.click(card("confirm"))
+					s.type(field("Wait minutes"), "7")
+					s.expect(text("Replaying the last 7 days of checks…")).toExist()
+					s.resolve(BacktestFlowGraph, Msg.CompletedBacktest({ seq: 1, backtest: null }))
+					s.expect(text("The backtest could not run.")).toExist()
+					s.click(button("Try again"))
+					s.resolve(BacktestFlowGraph, Msg.CompletedBacktest({ seq: 1, backtest: BACKTEST }))
+					s.expect(text("41 runs")).toExist()
+					settle(s)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -268,5 +282,22 @@ describe("alert flow canvas editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+
+	it("only someone who may change a saved flow is offered Delete", async () => {
+		const offered = (answers: Parameters<typeof given>[0], isOffered: boolean) =>
+			run(
+				Effect.gen(function* () {
+					const s = yield* given(answers)
+					if (!isOffered) s.expect(button("Delete flow")).toBeAbsent()
+					else {
+						s.click(button("Delete flow"))
+						s.expect(text(`Delete ${FLOW.name}?`)).toExist()
+					}
+				}),
+			)
+		await expect(offered(editing(), true)).resolves.toBeUndefined()
+		await expect(offered(NEW, false)).resolves.toBeUndefined()
+		await expect(offered({ ...editing(), grants: ["telemetry:read"] }, false)).resolves.toBeUndefined()
 	})
 })

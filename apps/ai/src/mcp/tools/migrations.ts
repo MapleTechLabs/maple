@@ -1,4 +1,4 @@
-import { Array as Arr, Clock, Effect, Number as Num, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Number as Num, Option, Schema } from "effect"
 import type { V2Migration } from "@maple/domain/http/v2"
 import {
 	MIGRATION_ITEMS_PER_REPORT,
@@ -28,6 +28,7 @@ import { isoTimestamp, type V2MigrationDay, type V2MigrationItem } from "@maple/
 import * as Policy from "@maple/domain/policy"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { MigrationService } from "@maple/backend-core/migration/MigrationService"
+import { requireMigrations } from "@maple/backend-core/migration/require-migrations"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import {
 	McpAuthInvalidError,
@@ -69,22 +70,28 @@ const positionOf = (migration: V2Migration | null, pageUrl: string): Position =>
 				waitingFor: waitingForOthers(migration),
 			}
 
-/** The caller's tenant and the migrations, once their org is in the `migrations` rollout. */
-const enabledMigrations = Effect.fnUntraced(function* (tool: string) {
-	const tenant = yield* CurrentMcpTenant
-	const flags = yield* (yield* OrganizationFeatureFlagsService).flags(tenant.orgId)
-	if (!flags.migrations) {
-		return yield* new McpUnavailableError({
-			message: `${tool}: migrations are not available to this organization yet.`,
-			capability: "migrations",
-		})
-	}
-	return { tenant, migrations: yield* MigrationService }
-})
-
 /** Passes with time, unlike `McpUnavailableError`. A report can be sent again: it replaces the first. */
 const unavailable = (tool: string) => (error: MigrationUnavailableError) =>
 	Effect.fail(toMcpHttpError(tool)(error))
+
+/** The caller's tenant and the migrations, once their org is in the `migrations` rollout. */
+const enabledMigrations = Effect.fnUntraced(function* (tool: string) {
+	const tenant = yield* CurrentMcpTenant
+	const featureFlags = yield* OrganizationFeatureFlagsService
+	yield* requireMigrations(featureFlags, tenant.orgId).pipe(
+		Effect.catchTags({
+			"@maple/http/errors/MigrationsDisabledError": () =>
+				Effect.fail(
+					new McpUnavailableError({
+						message: `${tool}: migrations are not available to this organization yet.`,
+						capability: "migrations",
+					}),
+				),
+			"@maple/http/errors/MigrationUnavailableError": unavailable(tool),
+		}),
+	)
+	return { tenant, migrations: yield* MigrationService }
+})
 
 /** A refused report as the agent reads it. */
 const refusals = (tool: string, parameter: string) => ({
@@ -110,7 +117,7 @@ const tooEarly = (tool: string) => (error: MigrationConflictError) =>
 const report = Effect.fnUntraced(function* (
 	tool: string,
 	parameter: string,
-	message: string,
+	message: string | ((migration: V2Migration) => string),
 	send: (
 		migrations: MigrationService["Service"],
 		orgId: CurrentMcpTenant["Service"]["orgId"],
@@ -121,7 +128,10 @@ const report = Effect.fnUntraced(function* (
 ) {
 	const { tenant, migrations } = yield* enabledMigrations(tool)
 	const migration = yield* send(migrations, tenant.orgId).pipe(Effect.catchTags(refusals(tool, parameter)))
-	return { message, ...positionOf(migration, migrations.pageUrl) }
+	return {
+		message: typeof message === "string" ? message : message(migration),
+		...positionOf(migration, migrations.pageUrl),
+	}
 })
 
 const checkedItem = (item: V2MigrationItem) => ({
@@ -309,14 +319,17 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 			return yield* report(
 				"report_migration_tools",
 				"tools",
-				`Reported ${
-					Arr.isReadonlyArrayNonEmpty(params.tools)
-						? Arr.join(
-								Arr.map(params.tools, (tool) => `${tool.name} as ${tool.state}`),
+				// The states Maple keeps: a tool that was read stays read.
+				({ tools }) =>
+					params.tools.length === 0
+						? "Reported no further tools."
+						: `Reported ${Arr.join(
+								Arr.map(params.tools, ({ tool, name, state }) => {
+									const kept = Arr.findFirst(tools, ({ id }) => id === tool)
+									return `${name} as ${Option.isSome(kept) ? kept.value.state : state}`
+								}),
 								", ",
-							)
-						: "no further tools"
-				}.`,
+							)}.`,
 				(migrations, orgId) =>
 					migrations.reportTools(orgId, {
 						tools: params.tools,
