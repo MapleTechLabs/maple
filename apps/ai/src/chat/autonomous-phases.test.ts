@@ -59,6 +59,8 @@ it("runAutonomousPhases", async () => {
 			CUT_SHORT_CALL,
 		)
 		assert.lengthOf(turns, 2)
+		// The pass runs on the budget it was given, which a bug hunt has already drawn on.
+		assert.strictEqual(turns[0]?.agent, AGENTS["pr-review"])
 		assert.isTrue(
 			Str.startsWith(AGENTS["pr-review"].completion.resumePrompt ?? "-")(turns[1]?.text ?? ""),
 		)

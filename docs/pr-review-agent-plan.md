@@ -405,10 +405,20 @@ one product. Observability is one lens of it, with its
   rules, may read a caller to confirm a bug, never reports what CI already reports.
 - **Context.** One `pr_context` call: commits, what people and other bots already said (the App's
   own comments excluded), and the head's checks, failing first.
-- **Large pull requests.** Past 12 reviewable files the pass calls `review_files` per group of
+- **Bug hunt.** In the `reviewBugHunt` rollout (`reviewbughunt: true` in the organization's Clerk
+  public metadata) a review starts with a hunt (`apps/ai/src/chat/review/bug-hunt.ts`). GPT-6.2 Sol
+  reads the whole diff in its first message, split at about 90,000 characters, and reports bugs
+  within four turns. The review's own model, Claude Haiku 5.5 by default in the rollout, then checks
+  each finding against the code: one that does not hold is dropped and a minor one becomes a note.
+  The pass is told what is left and does the rest (observability, personal data, written rules,
+  tests, earlier findings), without child reviewers. A finding is posted as written unless the pass
+  dismisses it with a reason. A hunt that fails leaves its files unread, so the pass reviews them.
+  `MAPLE_REVIEW_HUNT_MODEL_OPENROUTER` overrides the hunt's model, and an organization's own pick
+  still decides the review's.
+- **Large pull requests.** Without a hunt, past 12 reviewable files the pass calls `review_files` per group of
   related files, in parallel (`apps/ai/src/chat/review/fanout.ts`). Each group of up to 12 files
   runs a child `pr-review-worker` agent through `@yielded/agent/subagent` `Subagent`: the parent's
-  own read-only toolkit (the grant is exactly those tools, depth one), 100 calls and 4 minutes
+  own read-only toolkit (the grant is exactly those tools, depth one), 48 calls and 6 minutes
   each, at most 12 children and 4 at a time, reserved from the parent's budget. The child answers findings one per line; the parent verifies and files.
 - **Quality gate.** `bun run --cwd apps/ai review:eval mine` blames each `fix:` commit's changed
   lines back to the squash-merged PR that wrote them; a person keeps the real bugs in
