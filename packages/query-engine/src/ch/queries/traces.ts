@@ -1386,6 +1386,7 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 	const services = spanNameServices(opts)
 	const matching = ($: ColumnAccessor<typeof Datasources.traces.columns>) => [
 		...tracesBaseWhereConditions($, opts),
+		CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
 		Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(services), (services) => inSubquery($.ServiceName, services)),
 		),

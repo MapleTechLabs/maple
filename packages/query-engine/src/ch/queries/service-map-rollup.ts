@@ -228,7 +228,7 @@ export function serviceMapEdgesRollupSQL(
 // resolves under the same string it is listed under. `ParentServerAddress`
 // keeps its column name; it holds that host.
 //
-// The parent side reads raw `traces` (not `service_map_spans`) because the projection MV
+// Reads raw `traces` (not `service_map_spans`) because the projection MV
 // doesn't carry SpanAttributes; the host is derived from them. Runs once per
 // completed hour from `ServiceMapRollupService.processOrg`.
 
@@ -246,20 +246,6 @@ export interface ServiceAddressResolutionsHourlyOutput {
 export function serviceMapResolutionsRollupSQL(
 	params: ServiceMapEdgesRollupParams,
 ): Effect.Effect<CompiledQuery<ServiceAddressResolutionsHourlyOutput>, QueryBuilderError> {
-	// Child side: Server/Consumer spans with a parent, from their narrow projection. Only the columns
-	// needed to JOIN on (TraceId, ParentSpanId) and to project the resolved target ServiceName.
-	const children = from(Datasources.serviceMapChildren)
-		.select(($) => ({
-			TraceId: $.TraceId,
-			ParentSpanId: $.ParentSpanId,
-			ServiceName: $.ServiceName,
-		}))
-		.where(($) => [
-			$.Timestamp.gte(utcSecondsParam("hourStart")),
-			$.Timestamp.lt(utcSecondsParam("hourEnd")),
-			$.OrgId.eq(orgIdParam),
-		])
-
 	// Parent side: Client/Producer spans, projecting just what the join + outer
 	// SELECT needs. The map lookups (the host, `deployment.environment`)
 	// happen here so the outer query reads them as plain columns instead of
@@ -282,6 +268,21 @@ export function serviceMapResolutionsRollupSQL(
 			// Key presence first: the URL patterns then run only on spans that can name a host.
 			CH.rawCond(EXTERNAL_TARGET_HOST_PRESENT_SQL),
 			CH.rawCond(`${EXTERNAL_TARGET_HOST_SQL} != ''`),
+		])
+
+	// Child side: Server/Consumer spans. Only the columns needed to JOIN on
+	// (TraceId, ParentSpanId) and to project the resolved target ServiceName.
+	const children = from(Datasources.traces)
+		.select(($) => ({
+			TraceId: $.TraceId,
+			ParentSpanId: $.ParentSpanId,
+			ServiceName: $.ServiceName,
+		}))
+		.where(($) => [
+			CH.inList($.SpanKind, ["Server", "Consumer"]),
+			$.Timestamp.gte(param.dateTime("hourStart")),
+			$.Timestamp.lt(param.dateTime("hourEnd")),
+			$.OrgId.eq(orgIdParam),
 		])
 
 	const query = fromQuery(parents, "p")

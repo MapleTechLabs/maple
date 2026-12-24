@@ -299,6 +299,12 @@ it("spanSearchQuery", () => {
 
 		expect.soft(sql).not.toContain("SELECT minOrNull(ts)")
 	}
+	{
+		// an empty trace id is still a predicate: every stage must count the rows the page returns
+		const { sql } = compileUnsafe(spanSearchQuery({ traceId: "", limit: 1 }), baseParams)
+		expect(Str.split("FROM traces")(sql).slice(1)).toHaveLength(4)
+		expect(Str.split("TraceId = ''")(sql)).toHaveLength(5)
+	}
 })
 
 describe("statusCode on MV-routed trace queries", () => {
