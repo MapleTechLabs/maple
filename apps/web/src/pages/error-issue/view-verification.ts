@@ -2,7 +2,6 @@ import {
 	type ErrorIssueDocument,
 	type ErrorIssueEventDocument,
 	type ErrorIssueVerificationDocument,
-	verificationVerdictAutoCloses,
 	type WorkflowState,
 } from "@maple/domain/http"
 import { Array as Arr, Option } from "effect"
@@ -66,10 +65,9 @@ const headline = (verification: ErrorIssueVerificationDocument, nowMs: number): 
 
 const note = <M>(h: Html.H<M>, className: string, text: string) => h.p.class(className).children(text)
 
-/** Whether this verdict closed the issue: the severity may have changed since, so ask its event first. */
-const closedByVerdict = (
+/** Whether the verdict left the issue open, as its event records it. Unknown until that event is read. */
+const leftOpenByVerdict = (
 	verification: ErrorIssueVerificationDocument,
-	severity: ErrorIssueDocument["severity"],
 	events: ReadonlyArray<ErrorIssueEventDocument>,
 ): boolean =>
 	Option.match(
@@ -79,21 +77,21 @@ const closedByVerdict = (
 				event.type === "verification_verdict" && event.payload.verificationId === verification.id,
 		),
 		{
-			onNone: () => verificationVerdictAutoCloses(severity),
-			onSome: (event) => event.payload.autoClosed === true,
+			onNone: () => false,
+			onSome: (event) => event.payload.autoClosed !== true,
 		},
 	)
 
 export const VerificationCard = <M>(
 	h: Html.H<M>,
 	verification: ErrorIssueVerificationDocument,
-	issue: Pick<ErrorIssueDocument, "workflowState" | "severity">,
+	issue: Pick<ErrorIssueDocument, "workflowState">,
 	events: ReadonlyArray<ErrorIssueEventDocument>,
 	nowMs: number,
 ) => {
 	const isAwaitingClose =
 		verification.status === "verified" &&
-		!closedByVerdict(verification, issue.severity, events) &&
+		leftOpenByVerdict(verification, events) &&
 		!Arr.contains(CLOSED_STATES, issue.workflowState)
 	const isSettled =
 		verification.status === "verified" ||

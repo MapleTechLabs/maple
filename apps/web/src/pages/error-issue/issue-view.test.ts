@@ -177,7 +177,7 @@ it("says an earlier investigation may exist when the list failed to load", async
 	expect(startButton.exec(failed)?.[0]).toMatch(/^<button[^>]*\sdisabled(?!:)/)
 })
 
-it("says a human closes a verified fix only for the severities Maple does not close", async () => {
+it("says a human closes a verified fix only when its verdict left the issue open", async () => {
 	const verified = (severity: string, workflow_state: string, autoClosed?: boolean) =>
 		htmlOf({
 			...stateOf("verification"),
@@ -207,19 +207,22 @@ it("says a human closes a verified fix only for the severities Maple does not cl
 				}),
 			},
 		})
-	const [high, medium, dropped, lowered, raised] = await Promise.all([
-		verified("high", "in_progress"),
-		verified("medium", "in_progress"),
-		verified("high", "wontfix"),
+	const [high, medium, dropped, lowered, raised, unread] = await Promise.all([
+		verified("high", "in_progress", false),
+		verified("medium", "in_progress", true),
+		verified("high", "wontfix", false),
 		// The severity changed after the verdict, which still decides.
 		verified("medium", "in_progress", false),
 		verified("high", "triage", true),
+		// Its event is not among the loaded ones, so nothing says who closes it.
+		verified("high", "in_progress"),
 	])
 	expect(high).toContain("This one stays open until you do")
 	expect(medium).not.toContain("This one stays open until you do")
 	expect(dropped).not.toContain("This one stays open until you do")
 	expect(lowered).toContain("This one stays open until you do")
 	expect(raised).not.toContain("This one stays open until you do")
+	expect(unread).not.toContain("This one stays open until you do")
 })
 
 it("lists the issue's incidents as its history, not as the window's", async () => {
