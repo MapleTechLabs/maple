@@ -15,7 +15,7 @@ import {
 	type ProductEventsFunnelWidgetParams,
 	type ProductEventsPathsWidgetParams,
 } from "@maple/query-model"
-import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str, Struct } from "effect"
 import { compileFunnelStep } from "../dashboards/widget/funnel-filters"
 import {
 	completedSteps,
@@ -38,19 +38,17 @@ export const tabOf = (search: Search): Tab =>
 		(): Tab => "events",
 	)
 
-/** A session filter is set, so events without a session (a backend's) are not listed. */
-export const hasPopulationFilter = (search: Search): boolean =>
-	Arr.some(FUNNEL_POPULATION_FILTER_FIELDS, (field) => search[field] !== undefined)
-
-/** The session filters every read on the page takes, unset ones left out. */
+/** The session filters every read on the page takes, unset ones left out. `?country=` is unset too. */
 export const populationOf = (
 	search: Search,
 ): { readonly [K in keyof FunnelPopulationFilters]?: Exclude<FunnelPopulationFilters[K], undefined> } =>
 	Rec.fromEntries(
 		Arr.flatMap(FUNNEL_POPULATION_FILTER_FIELDS, (field) =>
-			search[field] === undefined ? [] : [[field, search[field]] as const],
+			search[field] === undefined || search[field] === "" ? [] : [[field, search[field]] as const],
 		),
 	)
+
+export const hasPopulationFilter = (search: Search): boolean => Struct.keys(populationOf(search)).length > 0
 
 export type FunnelDefinition = Readonly<{
 	steps: ReadonlyArray<FunnelStep>

@@ -20,6 +20,7 @@ import type { Search } from "./definition"
 import { FIXTURE_WINDOW } from "./fixture-data"
 import { productAnalyticsFixtureProps } from "./fixtures"
 import { pageViewHtml } from "./page-view-html"
+import { populationOf } from "./definition"
 import { anchorOf, isCompleteEventList } from "./PathsTab"
 import { ProductAnalyticsMessage, WaitForTypingPause } from "./messages"
 import { ProductAnalyticsPageNoDeps } from "./ProductAnalyticsPage"
@@ -392,6 +393,9 @@ it("trusts an event list only when it loaded, was not cut and is not filtered", 
 	expect(isCompleteEventList(AsyncData.Success({ data: [] }), {})).toBe(false)
 	expect(isCompleteEventList(loaded(201), {})).toBe(false)
 	expect(isCompleteEventList(loaded(3), { country: "DE" })).toBe(false)
+	// `?country=` filters nothing.
+	expect(isCompleteEventList(loaded(3), { country: "" })).toBe(true)
+	expect(populationOf({ country: "", browserName: "Safari" })).toEqual({ browserName: "Safari" })
 	// Rows kept from the search before this one.
 	expect(isCompleteEventList(AsyncData.Refreshing({ data: listOf(3) }), {})).toBe(false)
 })
