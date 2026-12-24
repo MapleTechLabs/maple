@@ -47,11 +47,9 @@ Keep the explicit `openinference-instrumentation` pin. Older versions don't work
 
 ```bash
 npm install @arizeai/openinference-instrumentation-langchain \
-  @opentelemetry/sdk-node@0.223 @opentelemetry/sdk-trace-base@2 \
-  @opentelemetry/exporter-trace-otlp-proto@0.223
+  @opentelemetry/sdk-node@^0.223 @opentelemetry/sdk-trace-base@^2 \
+  @opentelemetry/exporter-trace-otlp-proto@^0.223
 ```
-
-The versions are pinned because the 2.x SDK needs an `@opentelemetry/api` below 1.10. Unpinned, npm stops with `ERESOLVE`.
 
 `@opentelemetry/sdk-node` has to be 0.209 or newer.
 

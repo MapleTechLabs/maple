@@ -65,7 +65,7 @@ export const integrations: Record<string, Integration> = {
 		steps: [
 			{
 				title: "Install dependencies",
-				code: `npm install @vercel/otel @opentelemetry/sdk-logs@0.223 @opentelemetry/exporter-logs-otlp-proto@0.223`,
+				code: `npm install @vercel/otel @opentelemetry/sdk-logs@^0.223 @opentelemetry/exporter-logs-otlp-proto@^0.223`,
 				language: "bash",
 			},
 			{
@@ -1115,7 +1115,7 @@ cargo run --release`,
 		steps: [
 			{
 				title: "Install the packages",
-				code: `npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node@0.223`,
+				code: `npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node@^0.223`,
 				language: "bash",
 			},
 			{
@@ -1364,7 +1364,7 @@ result = agent.invoke(
 				title: "Install the bridge",
 				code: `npm install @openai/agents \\
   @arizeai/openinference-instrumentation-openai-agents \\
-  @arizeai/openinference-core @opentelemetry/api @opentelemetry/sdk-node`,
+  @arizeai/openinference-core @opentelemetry/api@~1.9.1 @opentelemetry/sdk-node@^0.223`,
 				language: "bash",
 			},
 			{

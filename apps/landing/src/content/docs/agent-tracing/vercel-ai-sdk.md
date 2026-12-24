@@ -31,10 +31,8 @@ Use the **Public key** (`maple_pk_…`) from **Settings → Ingestion**. The age
 ## Install the packages
 
 ```bash
-npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node@0.223
+npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node@^0.223
 ```
-
-The version is pinned to match the exporter packages below. With a newer one, npm stops with `ERESOLVE` when you add them.
 
 ## Point the exporter at Maple
 
@@ -81,7 +79,7 @@ Two setups need a handle on the span processor:
 Install the exporter packages and create the processor yourself:
 
 ```bash
-npm install @opentelemetry/sdk-trace-base@2 @opentelemetry/exporter-trace-otlp-proto@0.223
+npm install @opentelemetry/sdk-trace-base@^2 @opentelemetry/exporter-trace-otlp-proto@^0.223
 ```
 
 ```ts

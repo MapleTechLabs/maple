@@ -321,7 +321,7 @@ OTEL_DENO=true deno run --allow-net --allow-env main.ts`,
 	{
 		language: "effect",
 		label: "Effect",
-		description: "Maple's own SDK (Effect 3: the @effect-v3 tag)",
+		description: "Maple's own SDK, for Effect 4",
 		key: "private",
 		install: { packages: ["@maple-dev/effect-sdk", "effect"] },
 		env: {

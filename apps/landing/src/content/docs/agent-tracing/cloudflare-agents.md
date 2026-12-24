@@ -31,12 +31,10 @@ Use the **Public key** (`maple_pk_…`) from **Settings → Ingestion**. The age
 ## Install the packages
 
 ```bash
-npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/api@1.9 \
-  @opentelemetry/sdk-trace-base@2 @opentelemetry/exporter-trace-otlp-http@0.223 \
-  @opentelemetry/resources@2 @opentelemetry/context-async-hooks@2
+npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/api@~1.9.1 \
+  @opentelemetry/sdk-trace-base@^2 @opentelemetry/exporter-trace-otlp-http@^0.223 \
+  @opentelemetry/resources@^2 @opentelemetry/context-async-hooks@^2
 ```
-
-The versions are pinned because the 2.x SDK needs an `@opentelemetry/api` below 1.10. Unpinned, npm stops with `ERESOLVE`.
 
 What each package does:
 

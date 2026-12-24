@@ -45,10 +45,8 @@ Known gaps (tell the user, don't try to fix): cost shows as unpriced; `gen_ai.pr
 ## Step 2: Install
 
 ```bash
-npm install genkit @opentelemetry/sdk-node@0.223 @opentelemetry/sdk-trace-base@2 @opentelemetry/exporter-trace-otlp-proto@0.223
+npm install genkit @opentelemetry/sdk-node@^0.223 @opentelemetry/sdk-trace-base@^2 @opentelemetry/exporter-trace-otlp-proto@^0.223
 ```
-
-The versions are pinned because the 2.x SDK needs an `@opentelemetry/api` below 1.10. Unpinned, npm stops with `ERESOLVE`.
 
 Use the repo's package manager. `@opentelemetry/api` arrives as a peer; add it explicitly only if the package manager doesn't install peers. Env (or the repo's equivalent):
 

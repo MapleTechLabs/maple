@@ -20,18 +20,18 @@ To have a coding agent do this setup, use the [maple-onboard](https://github.com
 
 ```bash
 npm install @vercel/otel \
-  @opentelemetry/api@1.9 \
-  @opentelemetry/api-logs@0.223 \
-  @opentelemetry/instrumentation@0.223 \
-  @opentelemetry/resources@2 \
-  @opentelemetry/sdk-trace-base@2 \
-  @opentelemetry/sdk-logs@0.223 \
-  @opentelemetry/sdk-metrics@2 \
-  @opentelemetry/exporter-logs-otlp-proto@0.223 \
-  @opentelemetry/exporter-metrics-otlp-proto@0.223
+  @opentelemetry/api@~1.9.1 \
+  @opentelemetry/api-logs@^0.223 \
+  @opentelemetry/instrumentation@^0.223 \
+  @opentelemetry/resources@^2 \
+  @opentelemetry/sdk-trace-base@^2 \
+  @opentelemetry/sdk-logs@^0.223 \
+  @opentelemetry/sdk-metrics@^2 \
+  @opentelemetry/exporter-logs-otlp-proto@^0.223 \
+  @opentelemetry/exporter-metrics-otlp-proto@^0.223
 ```
 
-The versions are pinned because the 2.x SDK needs an `@opentelemetry/api` below 1.10. Unpinned, npm stops with `ERESOLVE`.
+Keep the version ranges. `@vercel/otel` needs the OpenTelemetry JS 2.x packages, and without the ranges npm picks 3.x and stops with `ERESOLVE`. If the app also uses [Maple's browser SDK](/docs/frontend/nextjs#install), install `@opentelemetry/api@^1.10.0` with the override shown there.
 
 `@vercel/otel` declares the other `@opentelemetry/*` packages as peer dependencies, so they are installed alongside it. It includes its own OTLP trace exporter. The log and metric exporters come from the standard OpenTelemetry packages.
 

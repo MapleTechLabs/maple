@@ -148,7 +148,7 @@ Verified 2026-09-29: `@openai/agents` 0.18.0, `@arizeai/openinference-instrument
 Install (the project's package manager):
 
 ```
-@openai/agents @arizeai/openinference-instrumentation-openai-agents @arizeai/openinference-core @opentelemetry/api @opentelemetry/sdk-node
+@openai/agents @arizeai/openinference-instrumentation-openai-agents @arizeai/openinference-core @opentelemetry/api@~1.9.1 @opentelemetry/sdk-node@^0.223
 ```
 
 Env: same `OTEL_*` variables as 2b. `new NodeSDK()` reads all of them (service name, resource attributes, endpoint + `/v1/traces`, headers, protocol; default `http/protobuf`).
