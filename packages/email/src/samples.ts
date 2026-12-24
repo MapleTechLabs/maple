@@ -65,6 +65,7 @@ function derive(services: Array<DigestService>): {
 export const healthyDigestProps: WeeklyDigestProps = {
 	orgName: "Acme Corp",
 	dateRange: { start: "Mar 24", end: "Mar 30" },
+	window: { startTime: "2026-03-24 00:00:00", endTime: "2026-03-30 23:59:59" },
 	scope: { environments: [], namespaces: [] },
 	summary: {
 		requests: { value: 1_234_567, delta: pct(12.3) },
