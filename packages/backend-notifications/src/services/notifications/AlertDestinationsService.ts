@@ -40,6 +40,7 @@ import {
 	EscalationChains,
 	IssueEscalationPolicies,
 	SecurityFindingPolicies,
+	SmartAlertsSettings,
 } from "@maple/db/tables"
 import { Context, Effect, Layer, Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { HttpClient } from "effect/http"
@@ -619,10 +620,22 @@ export class AlertDestinationsService extends Context.Service<
 										.cond`${$.overdueDestinationIds} @> ${encodeJson([destinationId])}::jsonb`,
 								]),
 						)
+						// Its backing rule names them too, but settings can exist before it does.
+						const smartAlerts = yield* db.run(
+							PG.from(SmartAlertsSettings)
+								.select("orgId")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									PG.sql
+										.cond`(${$.pageDestinationIdsJson} @> ${encodeJson([destinationId])}::jsonb
+										or ${$.warningDestinationIdsJson} @> ${encodeJson([destinationId])}::jsonb)`,
+								]),
+						)
 						const policyNames = [
 							...(errorPolicy.length > 0 ? ["error notifications"] : []),
 							...(issuePolicy.length > 0 ? ["issue escalation"] : []),
 							...(securityPolicy.length > 0 ? ["security due dates"] : []),
+							...(smartAlerts.length > 0 ? ["Maple AI Alerts"] : []),
 						]
 						if (policyNames.length > 0) {
 							return { referencedBy: [], chainNames: [], policyNames, deleted: [] }

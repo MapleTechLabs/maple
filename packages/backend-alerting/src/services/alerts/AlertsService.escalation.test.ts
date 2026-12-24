@@ -606,7 +606,7 @@ describe("escalation chains", () => {
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
 	})
 
-	it.effect("refuses to delete a destination the error or security settings notify", () => {
+	it.effect("refuses to delete a destination the error, security or AI alert settings notify", () => {
 		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const alerts = yield* alertServices
@@ -657,6 +657,18 @@ describe("escalation chains", () => {
 					),
 				),
 				`${used} security due dates`,
+			)
+			assert.strictEqual(
+				yield* usesOf("warning", (id) =>
+					executeSql(
+						testDb,
+						`insert into smart_alerts_settings
+						(org_id, page_destination_ids_json, warning_destination_ids_json, updated_at, updated_by)
+						values ($1, '[]'::jsonb, $2::jsonb, now(), 'u')`,
+						[orgId, JSON.stringify([id])],
+					),
+				),
+				`${used} Maple AI Alerts`,
 			)
 			assert.strictEqual(yield* usesOf("free", () => Promise.resolve()), "deleted")
 		}).pipe(Effect.provide(layerFor(testDb, { tracesAggregateRows: [] }, [])))
