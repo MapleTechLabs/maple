@@ -156,6 +156,13 @@ export const HttpV2MigrationsLive = HttpApiBuilder.group(MapleApiV2, "migrations
 					const [failure] = failed
 					// The others stay in `alerts_to_turn_on`, and trying again says why.
 					if (failure !== undefined && turnedOn.length === 0) return yield* failure
+					yield* Effect.annotateCurrentSpan({
+						"maple.migration.alerts_turned_on": turnedOn.length,
+						"maple.migration.alerts_failed": failed.length,
+					})
+					if (failure !== undefined) {
+						yield* Effect.logWarning("Some alerts of a migration were not turned on", failure)
+					}
 					const migration = yield* migrations.alertsTurnedOn(tenant.orgId, params.id, {
 						names: Arr.map(turnedOn, (rule) => rule.name),
 						isDecided: failure === undefined,
