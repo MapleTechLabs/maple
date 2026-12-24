@@ -17,30 +17,34 @@ const stores = {
 }
 const window = { startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 06:00:00" }
 
-/** The facets as the dashboard reads them; an attribute filter keeps them on raw `logs`. */
-const dashboardSql = (store: keyof typeof stores) =>
-	Effect.gen(function* () {
-		const sent: Array<string> = []
-		const warehouse = makeWarehouseStub({
-			capabilities: stores[store],
-			sqlQuery: (_tenant, sql) => Effect.sync(() => (sent.push(sql), [])),
-		})
-		yield* makeQueryEngineExecute(warehouse)(
-			tenant,
-			new QueryEngineExecuteRequest({
-				...window,
-				query: Schema.decodeSync(QuerySpec)({
-					kind: "facets",
-					source: "logs",
-					filters: {
-						environments: ["production"],
-						attributeFilters: [{ key: "user.tier", mode: "exists" }],
-					},
+/**
+ * The facets as the dashboard reads them: whole hours from the rollup and partial hours from raw
+ * `logs`, or all of it from raw `logs` with an attribute filter.
+ */
+const dashboardSql =
+	(attributeFilters: Array<{ key: string; mode: "exists" }>) => (store: keyof typeof stores) =>
+		Effect.gen(function* () {
+			const sent: Array<string> = []
+			const warehouse = makeWarehouseStub({
+				capabilities: stores[store],
+				sqlQuery: (_tenant, sql) => Effect.sync(() => (sent.push(sql), [])),
+			})
+			yield* makeQueryEngineExecute(warehouse)(
+				tenant,
+				new QueryEngineExecuteRequest({
+					...window,
+					query: Schema.decodeSync(QuerySpec)({
+						kind: "facets",
+						source: "logs",
+						filters: {
+							environments: ["production"],
+							attributeFilters,
+						},
+					}),
 				}),
-			}),
-		)
-		return sent
-	})
+			)
+			return sent
+		})
 
 /** The `logs_facets` pipe; a `contains` match keeps it on raw `logs`. */
 const pipeSql = (store: keyof typeof stores) =>
@@ -66,7 +70,8 @@ const pipeSql = (store: keyof typeof stores) =>
 	})
 
 describe.each([
-	["dashboard", dashboardSql],
+	["dashboard", dashboardSql([])],
+	["dashboard with an attribute filter", dashboardSql([{ key: "user.tier", mode: "exists" }])],
 	["logs_facets pipe", pipeSql],
 ] as const)("log facets: %s", (_name, read) => {
 	it.effect("reads the environment column where the store has it", () =>
@@ -85,3 +90,10 @@ describe.each([
 		}),
 	)
 })
+
+it.effect("takes the dashboard's whole hours from the rollup", () =>
+	Effect.gen(function* () {
+		const [sql] = yield* dashboardSql([])("column")
+		expect(sql).toContain("logs_aggregates_hourly.DeploymentEnv")
+	}),
+)
