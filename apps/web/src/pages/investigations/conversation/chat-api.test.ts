@@ -5,7 +5,7 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { expect } from "vitest"
 import { MapleSyncHttpClient } from "../../../platform/api-clients"
 import { ChatHistoryResponse, ChatMessage } from "@maple/domain/chat-session"
-import { HISTORY_RETRY_DELAY, loadHistory, missedFailure, tailEvents } from "./chat-api"
+import { FAILURE_READ_TIMEOUT, HISTORY_RETRY_DELAY, loadHistory, missedFailure, tailEvents } from "./chat-api"
 
 // The live tail's reconnects: a server that closes cleanly must not be re-dialled in a hot loop.
 
@@ -135,6 +135,31 @@ describe("missedFailure", () => {
 			// What follows the last end does not hide it.
 			expect(yield* read([end(6, "r", "Overloaded"), text(7)])).toEqual(["Overloaded", 2])
 			expect(yield* read([end(6, "a", "Overloaded"), text(7)])).toEqual([null, 2])
+		}),
+	)
+
+	it.effect("fails when the end cannot be read, so the reload offers another try", () =>
+		Effect.gen(function* () {
+			const missed = (client: HttpClient.HttpClient) =>
+				Effect.gen(function* () {
+					const thread = new ChatHistoryResponse({
+						messages: [reply("r")],
+						cursor: 6,
+						running: false,
+					})
+					const fiber = yield* missedFailure("org_acme:default", 4, thread).pipe(
+						Effect.provideService(MapleSyncHttpClient, client),
+						Effect.flip,
+						Effect.forkChild,
+					)
+					yield* TestClock.adjust(FAILURE_READ_TIMEOUT)
+					return (yield* Fiber.join(fiber)).message
+				})
+			const refusing = HttpClient.make((request) =>
+				Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status: 500 }))),
+			)
+			expect(yield* missed(refusing)).toBe("Chat stream request failed: 500")
+			expect(yield* missed(HttpClient.make(() => Effect.never))).toBe("Lost connection to chat.")
 		}),
 	)
 
