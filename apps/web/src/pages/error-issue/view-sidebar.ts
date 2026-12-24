@@ -292,6 +292,8 @@ export const IssueSidebar = (
 	const isTerminal = issue.workflowState === "cancelled" || issue.workflowState === "done"
 	const canClaim = issue.leaseHolder === null && !isTerminal
 	const canTriage = canTriageOf(view)
+	const knownBuilds = Arr.join(issue.resolvedVersions, ", ")
+	const knownBuildsTitle = `Seen in these builds when it was last marked done, so errors from them do not reopen it: ${knownBuilds}`
 	return VStack(h).children(
 		DetailRailGroup(h, "Details").children(
 			DetailRailRow(h, { label: "Status" }).children(
@@ -339,12 +341,13 @@ export const IssueSidebar = (
 			}).children(environmentValue(h, environments, windowCount)),
 			issue.resolvedVersions.length > 0 &&
 				DetailRailRow(h, {
-					label: "Resolved in",
-					title: Arr.join(issue.resolvedVersions, ", "),
+					label: "Known builds",
+					title: knownBuildsTitle,
 				}).children(
-					Typography(h, { size: "xs", tone: "foreground", mono: true, truncate: true }).children(
-						Arr.join(issue.resolvedVersions, ", "),
-					),
+					// Its own title too: a truncated value is otherwise titled by its text alone.
+					Typography(h, { size: "xs", tone: "foreground", mono: true, truncate: true })
+						.attr("title", knownBuildsTitle)
+						.children(knownBuilds),
 				),
 			DetailRailRow(h, { label: "Issue ID" }).children(IssueIdCopy(h, view, issue.id)),
 		),

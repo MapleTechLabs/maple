@@ -172,21 +172,6 @@ const make: Effect.Effect<
 			})
 			const timestamp = yield* Clock.currentTimeMillis
 			const current = yield* requireIssue(orgId, issueId)
-			// Checked before the lease is taken, so a stale move writes nothing. A move to the
-			// state the issue already has stays a no-op, as `applyTransition` treats it.
-			if (
-				opts?.expectedState !== undefined &&
-				opts.expectedState !== current.workflowState &&
-				current.workflowState !== toState
-			) {
-				return yield* new ErrorIssueTransitionError({
-					message: `This issue is now '${current.workflowState}', not '${opts.expectedState}'. Another change landed first; refresh and retry.`,
-					issueId,
-					fromState: current.workflowState,
-					toState,
-				})
-			}
-
 			let snoozeUntilMs: number | null | undefined
 			if (opts?.snoozeUntil !== undefined) {
 				if (opts.snoozeUntil === null) {
@@ -201,6 +186,23 @@ const make: Effect.Effect<
 					}
 					snoozeUntilMs = parsed
 				}
+			}
+			const changesSnooze =
+				toState === "wontfix" && snoozeUntilMs !== undefined && snoozeUntilMs !== current.snoozeUntil
+
+			// Checked before the lease is taken, so a stale move writes nothing. A move to the
+			// state the issue already has stays a no-op, unless it would change the snooze.
+			if (
+				opts?.expectedState !== undefined &&
+				opts.expectedState !== current.workflowState &&
+				(current.workflowState !== toState || changesSnooze)
+			) {
+				return yield* new ErrorIssueTransitionError({
+					message: `This issue is now '${current.workflowState}', not '${opts.expectedState}'. Another change landed first; refresh and retry.`,
+					issueId,
+					fromState: current.workflowState,
+					toState,
+				})
 			}
 
 			// Validate transition legality before taking a lease so illegal moves (e.g.
