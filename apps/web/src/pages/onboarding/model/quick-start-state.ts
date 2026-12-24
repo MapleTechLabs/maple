@@ -224,12 +224,16 @@ export const continueMigrating = (state: QuickStartState): QuickStartState => ({
 	activeStep: "team",
 })
 
-/** The switch on the connect step; back to a new setup, the setup card is wanted again. */
-export const withMigrating = (state: QuickStartState, isMigrating: boolean): QuickStartState => ({
-	...state,
-	isMigrating,
-	checklistDismissed: false,
-})
+/** The switch on the connect step; back to a new setup, what {@link continueMigrating} did is undone. */
+export const withMigrating = (state: QuickStartState, isMigrating: boolean): QuickStartState =>
+	isMigrating || state.completedSteps.live !== true
+		? { ...state, isMigrating }
+		: {
+				...state,
+				isMigrating,
+				completedSteps: { ...state.completedSteps, connect: false, live: false },
+				checklistDismissed: false,
+			}
 
 /** Onboarding is over once its last step is done. */
 export const isQuickStartFinished = (state: QuickStartState): boolean =>

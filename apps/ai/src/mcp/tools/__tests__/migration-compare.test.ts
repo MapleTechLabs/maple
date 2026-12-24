@@ -466,7 +466,9 @@ describe("compare_migration_item", () => {
 				])
 				expect(ran.parts[2]).toMatchObject({ matches: true, note: "Ran without error. Rows" })
 				const partial = yield* compare("dashboard", Arr.drop(WIDGETS, 1))
-				expect(partial.parts[0]).toMatchObject({
+				// What was sent comes first, so it is compared even on a dashboard with too many widgets.
+				expect(Arr.map(partial.parts, (part) => part.matches)).toEqual([true, true, false])
+				expect(partial.parts[2]).toMatchObject({
 					expected: null,
 					matches: false,
 					note: NOT_SENT,

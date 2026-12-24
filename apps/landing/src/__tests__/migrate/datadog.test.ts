@@ -148,6 +148,7 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 		attributes: {
 			source: "nodejs",
 			team: ["shop", "core"],
+			constructor: "acme",
 			tags: ["canary"],
 			"http.request.method": "POST",
 			"http.response.status_code": 500,

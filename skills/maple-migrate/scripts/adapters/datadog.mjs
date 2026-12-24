@@ -198,7 +198,8 @@ const hexId = (value, length, isDecimal) => {
 
 /** `key:value` tags as attributes. A tag that is there twice becomes a list, a word alone goes to `tags`. */
 const tagsOf = (tags = []) => {
-	const values = {}
+	// Without a prototype, as a tag can be called `constructor`.
+	const values = Object.create(null)
 	for (const tag of new Set(tags)) {
 		const [, key, value] = /^([^:]+):(.+)$/s.exec(tag) ?? [null, "tags", tag]
 		if (values[key] === undefined && key !== "tags") values[key] = value
@@ -209,6 +210,7 @@ const tagsOf = (tags = []) => {
 const first = (value) => (Array.isArray(value) ? value[0] : value)
 
 const NAMES = {
+	__proto__: null,
 	"error.kind": "exception.type",
 	"error.type": "exception.type",
 	"error.message": "exception.message",

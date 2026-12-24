@@ -30,6 +30,10 @@ export const SCOPES = [
 	"usage_read",
 ]
 
+/** The queries this fake reads: an aggregate over everything, split by tags, as a count, rolled up. */
+const METRIC_QUERY =
+	/^(avg|sum|min|max|count|p\d+(?:\.\d+)?):([\w.]+)\{\*\}(?: by \{([^{}]+)\})?(\.as_count\(\))?(?:\.rollup\((?:(?:avg|sum|min|max|count), )?(\d+)\))?$/
+
 type Fields = Readonly<Record<string, unknown>>
 interface Entry {
 	readonly id: string
@@ -47,7 +51,15 @@ export const log = (at: Date, index: number, fields: Fields = {}): Entry => ({
 		timestamp: at.toISOString(),
 		host: "i-0123",
 		message: `order ${index} failed`,
-		tags: ["source:nodejs", "env:production", "version:1.4.0", "team:shop", "team:core", "canary"],
+		tags: [
+			"source:nodejs",
+			"env:production",
+			"version:1.4.0",
+			"team:shop",
+			"team:core",
+			"constructor:acme",
+			"canary",
+		],
 		attributes: {
 			http: { method: "POST", status_code: 500, url_details: { path: "/orders" } },
 			network: { client: { ip: "192.0.2.7" } },
@@ -98,7 +110,7 @@ export interface FakeIssue {
 	readonly errors: ReadonlyArray<Date>
 }
 
-/** What one metric answers: a series per set of tags, with the same value at each step. */
+/** What one metric answers: a series per set of tags, with the same value at each step. That of a rate is its count. */
 export interface FakeMetric {
 	readonly type: "gauge" | "count" | "rate" | "distribution"
 	readonly unit?: string
@@ -273,9 +285,12 @@ export const makeFakeDatadog = (options: {
 	/** https://docs.datadoghq.com/api/latest/metrics/#query-timeseries-data-across-multiple-products */
 	const timeseries = (request: VendorFake.VendorFakeRequest) => {
 		const { from, to, interval, queries } = readBody(request.body).data.attributes
-		if ((to - from) / interval > 1500) return refused(400, "Too many points")
-		const [, aggregate, name = "", by] =
-			/^(\w+):([\w.]+)\{\*\}(?: by \{([^}]*)\})?/.exec(queries[0].query) ?? []
+		const read = METRIC_QUERY.exec(queries[0].query)
+		if (read === null) return refused(400, `Error parsing query: ${queries[0].query}`)
+		const [, aggregate, name = "", by, asCount, rollup] = read
+		// A rollup in the query wins over the interval.
+		const every = rollup === undefined ? interval : Number(rollup) * 1000
+		if ((to - from) / every > 1500) return refused(400, "Too many points")
 		const metric = metrics[name]
 		const isPercentile = /^p\d/.test(aggregate ?? "")
 		if (
@@ -285,11 +300,10 @@ export const makeFakeDatadog = (options: {
 		) {
 			return refused(400, `Percentiles are not enabled for ${name}`)
 		}
-		const times = Arr.map(
-			Arr.range(0, Math.ceil((to - from) / interval) - 1),
-			(step) => from + step * interval,
-		)
+		const times = Arr.map(Arr.range(0, Math.ceil((to - from) / every) - 1), (step) => from + step * every)
 		const series = metric === undefined ? [] : metric.series
+		// Without as_count() a rate is per second.
+		const seconds = metric?.type === "rate" && asCount === undefined ? every / 1000 : 1
 		const tagsFor = (tags: ReadonlyArray<string>) =>
 			Arr.map(
 				by?.split(",") ?? [],
@@ -311,8 +325,8 @@ export const makeFakeDatadog = (options: {
 					values: Arr.map(series, ({ value }) =>
 						// A point on every tenth step, nothing in between.
 						Arr.map(times, (time, step) =>
-							time >= (metric?.since.getTime() ?? 0) && (step % 10 === 0 || interval > 60_000)
-								? value
+							time >= (metric?.since.getTime() ?? 0) && (step % 10 === 0 || every > 60_000)
+								? value / seconds
 								: null,
 						),
 					),

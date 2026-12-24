@@ -92,9 +92,9 @@ const outcomeOf = (filter: ItemFilter) =>
 	)
 
 const listTitle = (filter: ItemFilter): string => {
-	if (filter.kind !== null) return KIND_LABEL[filter.kind]
 	const { value, label } = outcomeOf(filter)
-	return value === "all" ? "Everything that was found" : label
+	if (filter.kind === null) return value === "all" ? "Everything that was found" : label
+	return value === "all" ? KIND_LABEL[filter.kind] : `${KIND_LABEL[filter.kind]}: ${label}`
 }
 
 const Filters = (h: H, migration: V2Migration, filter: ItemFilter) => {
@@ -324,6 +324,9 @@ type DayResult = Readonly<{
 	detail?: string
 }>
 
+const KNOWN = "Already in Maple"
+const MATCH = "Match"
+
 /** All of the day was sent and nothing of it imported, because the service or an earlier migration brought it. */
 const isKnown = (day: V2MigrationDay) =>
 	day.cut_records > 0 &&
@@ -340,14 +343,14 @@ export const dayResult = (day: V2MigrationDay): DayResult => {
 			tone: "warn",
 			detail: "Maple could not read them.",
 		}
-	if (isKnown(day)) return { label: "Already in Maple", tone: "ok" }
+	if (isKnown(day)) return { label: KNOWN, tone: "ok" }
 	switch (dayCheckOf(day)) {
 		case "open":
 			return Num.sum(day.imported_records, day.cut_records) < day.uploaded_records
 				? { label: "Still to import", tone: "muted" }
 				: { label: "Not compared yet", tone: "muted" }
 		case "matches":
-			return { label: "Match", tone: "ok" }
+			return { label: MATCH, tone: "ok" }
 		case "differs": {
 			const { source_records: counted, maple_records: inMaple } = day
 			return counted !== null && !numbersMatch(counted, day.uploaded_records)
@@ -441,10 +444,18 @@ const DayRow = (h: H, day: V2MigrationDay) => {
 		)
 }
 
+/** "23 of 30 days match"; a day Maple had already is never compared, so it is counted apart. */
+const daysSummary = (days: ReadonlyArray<V2MigrationDay>): string => {
+	const countOf = (label: string) => Arr.filter(days, (day) => dayResult(day).label === label).length
+	const known = countOf(KNOWN)
+	if (known === days.length) return "Maple already had these days"
+	if (Arr.every(days, (day) => dayResult(day).label === KNOWN || dayCheckOf(day) === "open"))
+		return "The days are compared once all of them are imported"
+	const summary = `${countOf(MATCH)} of ${countLabel(days.length, "day")} ${days.length === 1 ? "matches" : "match"}`
+	return known === 0 ? summary : `${summary}, ${known} already in Maple`
+}
+
 const DaysTable = (h: H, tool: string, days: ReadonlyArray<V2MigrationDay>) => {
-	const results = Arr.map(days, dayResult)
-	const matches = Arr.filter(results, (result) => result.tone === "ok").length
-	const isCompared = Arr.some(days, (day) => dayCheckOf(day) !== "open")
 	// What needs a look comes first; the rest stays newest first.
 	const sorted = [
 		...Arr.filter(days, (day) => dayResult(day).tone === "warn"),
@@ -452,11 +463,7 @@ const DaysTable = (h: H, tool: string, days: ReadonlyArray<V2MigrationDay>) => {
 	]
 	return VStack(h, { gap: "5" }).children(
 		VStack(h, { gap: "2" }).children(
-			Typography(h, { size: "ui", weight: "medium" }).children(
-				isCompared
-					? `${matches} of ${countLabel(days.length, "day")} ${days.length === 1 ? "matches" : "match"}`
-					: "The days are compared once all of them are imported",
-			),
+			Typography(h, { size: "ui", weight: "medium" }).children(daysSummary(days)),
 			DayBars(h, days),
 		),
 		Panel(h).children(
@@ -572,13 +579,13 @@ const AlertsSheet = (
 export const OpenSheet = (h: H, state: PageState, migration: V2Migration, queries: MigrationQueries) => {
 	const { sheet } = state.model
 	if (sheet === null) return null
+	// The page can move on to another migration meanwhile: its days and alerts are not the ones asked for.
 	switch (sheet._tag) {
 		case "Items":
 			return ItemsSheet(h, state, migration, sheet, queries.items)
 		case "Days":
-			return DaysSheet(h, migration, sheet, queries.days)
+			return sheet.migrationId === migration.id ? DaysSheet(h, migration, sheet, queries.days) : null
 		case "Alerts":
-			// The page can move on to another migration meanwhile, with alerts nobody looked at.
 			return sheet.migrationId === migration.id ? AlertsSheet(h, state, migration, sheet) : null
 	}
 }

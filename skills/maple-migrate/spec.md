@@ -22,7 +22,7 @@ The template shows each part in use. What the runner gives and expects:
 
 | Part | Contract |
 | --- | --- |
-| `env` | `{ NAME: { about, default?, public? } }`. Read from the environment, then from `.maple-migration/keys.env` (`NAME=value` lines), or only from `.maple-migration/<tool>.env` if that file exists. Without `default` it is required. `ctx.env` holds exactly these names. Values of 8 characters or more are hidden in the output and in reports unless `public: true`. Shorter ones are not, so never put a value of `env` into a `problem` or a `ctx.log` yourself. |
+| `env` | `{ NAME: { about, default?, public? } }`. Read from the environment, then from `.maple-migration/keys.env` (`NAME=value` lines), or only from `.maple-migration/<tool>.env` if that file exists. Without `default` it is required. `ctx.env` holds exactly these names. Values of 8 characters or more are hidden in the output and in reports unless `public: true` or equal to their `default`. Shorter ones are not, so never put a value of `env` into a `problem` or a `ctx.log` yourself. |
 | `access` | `{ url, about }`: where to create the access and what to select. Optional. |
 | `check(ctx)` | `{ ok: true }` or `{ ok: false, problem: "one sentence that names what is missing" }`. |
 | `inventory(ctx)` | `{ signals, items }`. A signal is `{ signal, days, records, bytes?, unavailable? }`. An item is `{ kind, source_id, name, source_url?, definition?, state?, reason? }`, `kind` one of `dashboard`, `alert`, `slo`, `monitor`, `other`. |

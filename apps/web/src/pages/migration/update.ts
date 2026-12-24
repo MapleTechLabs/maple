@@ -4,6 +4,7 @@ import { Navigate, toast } from "../../app-requests"
 import {
 	ChangeMigration,
 	CopyMigrationPrompt,
+	PollMigration,
 	RefreshMigration,
 	TurnOnMigrationAlerts,
 } from "../../queries/migration"
@@ -73,9 +74,7 @@ export const migrationUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	Ticked: ($, { nowMs }) => {
 		const migration = latestValueOf($.queries.migration)
-		const next = $.evolve({ nowMs, prompt: openPrompt($.model, migration) }).run(
-			RefreshMigration.make({}),
-		)
+		const next = $.evolve({ nowMs, prompt: openPrompt($.model, migration) }).run(PollMigration.make({}))
 		// Else the page would go back to the start once this migration is over.
 		return $.props.search.view === "start" && migration !== null && migration.next_step.turn !== "done"
 			? next.run(Navigate.make({ url: MIGRATION_URL, isReplace: true }))
@@ -169,7 +168,12 @@ export const migrationUpdate: Update = {
 				)
 			: $.model
 	},
-	OpenedDays: ($, { tool, signal }) => withSheet($, { _tag: "Days", tool, signal }),
+	OpenedDays: ($, { tool, signal }) => {
+		const migration = latestValueOf($.queries.migration)
+		return migration === null
+			? $.model
+			: withSheet($, { _tag: "Days", migrationId: migration.id, tool, signal })
+	},
 	OpenedAlerts: ($) => {
 		const migration = latestValueOf($.queries.migration)
 		return migration === null

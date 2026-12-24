@@ -1637,12 +1637,25 @@ describe("MigrationImportService", () => {
 					checkFinishedAt: NOW,
 				},
 			})
-			yield* Effect.forEach(["2026-12-07", DAY], (day) => sendDay(day, logs(day, 1)))
+			const files = yield* MigrationFilesService
+			yield* sendDay("2026-12-07", logs("2026-12-07", 1))
+			// The agent is still sending this one.
+			yield* files.upload(ORG, MIGRATION, {
+				tool: "sentry",
+				signal: "logs",
+				day: DAY,
+				part: 0,
+				checkOnly: false,
+				bytes: logs(DAY, 1),
+			})
 			yield* mergeRemoval
-			// One day of a signal per turn.
 			yield* turn
 			assert.strictEqual(world.sent.length, 1)
 			assert.strictEqual((yield* migrationRow()).finishedAt, null)
+			yield* files.completeDays(ORG, MIGRATION, {
+				tool: "sentry",
+				days: [{ signal: "logs", day: DAY, parts: 1, source_records: null }],
+			})
 			yield* nextTurn
 			assert.strictEqual(world.sent.length, 2)
 			assert.strictEqual((yield* migrationRow()).finishedAt, NOW + 15_000)

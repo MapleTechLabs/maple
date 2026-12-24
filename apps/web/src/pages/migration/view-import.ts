@@ -260,9 +260,8 @@ const SignalRow = (h: H, migration: V2Migration, row: V2MigrationHistory, axis: 
 					Typography(h, { size: "ui", tone: isImported(row) ? "foreground" : "muted" }).children(
 						amount,
 					),
-					refused !== null
-						? Typography(h, { size: "xs", tone: "warning" }).children(refused)
-						: days !== null && Typography(h, { size: "xs", tone: "muted" }).children(days),
+					refused !== null && Typography(h, { size: "xs", tone: "warning" }).children(refused),
+					days !== null && Typography(h, { size: "xs", tone: "muted" }).children(days),
 				),
 			),
 			TableCell(h, `text-right ${LAST_CELL}`).children(

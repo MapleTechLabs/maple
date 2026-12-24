@@ -92,13 +92,16 @@ const hide = (value, name) => {
 	hidden.set(encodeURIComponent(value), name)
 	hidden.set(JSON.stringify(value).slice(1, -1), name)
 }
-/** The keys as they stand in a line of JSON, to take them out of the records too. */
+/**
+ * The keys as they stand in a line of JSON, and what the records get instead. That is never longer than
+ * the key, so a text at Maple's limit stays within it.
+ */
 const keysInLines = new Map()
 /** A short value is no key, and hiding it would garble other words. */
 const hideKey = (value, name) => {
 	if (value.length <= 7) return
 	hide(value, name)
-	keysInLines.set(JSON.stringify(value).slice(1, -1), name)
+	keysInLines.set(JSON.stringify(value).slice(1, -1), `[${name}]`.slice(0, value.length))
 }
 /** The password of an address such as `http://user:password@host`. */
 const hidePasswordIn = (address, name) => {
@@ -515,8 +518,7 @@ const lineOf = (record, most = Infinity) => {
 		if (value === null) return undefined
 		return (typeof value === "string" || Array.isArray(value)) && value.length > most ? value.slice(0, most) : value
 	})
-	// Never longer than the key, so a text at Maple's limit stays within it.
-	for (const [key, name] of keysInLines) line = line.replaceAll(key, `[${name}]`.slice(0, key.length))
+	for (const [key, placeholder] of keysInLines) line = line.replaceAll(key, placeholder)
 	return Buffer.from(`${line}\n`)
 }
 

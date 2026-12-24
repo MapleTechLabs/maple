@@ -204,7 +204,7 @@ const setUpOldTools = async () => {
 
 // ----------------------------------------------------------------------------------- live telemetry
 
-/** A log, a span and a metric point every 5 minutes from the switch until now, as the services send them. */
+/** A log, a span and a point of two metrics every 5 minutes from the switch until now, as the services send them. */
 const sendLive = async (live: Live, key: string) => {
 	const send = async (path: string, body: unknown) => {
 		const response = await fetch(`${needed("MAPLE_INGEST_PUBLIC_URL")}${path}`, {
@@ -276,6 +276,18 @@ const sendLive = async (live: Live, key: string) => {
 								{
 									name: "orders.live",
 									gauge: {
+										dataPoints: Arr.map(times, (timeUnixNano) => ({
+											timeUnixNano,
+											startTimeUnixNano: timeUnixNano,
+											asDouble: 1,
+										})),
+									},
+								},
+								{
+									name: "orders.live.count",
+									sum: {
+										aggregationTemporality: 1,
+										isMonotonic: true,
 										dataPoints: Arr.map(times, (timeUnixNano) => ({
 											timeUnixNano,
 											startTimeUnixNano: timeUnixNano,
@@ -664,6 +676,10 @@ const importHistory = async (migration: string) => {
 			return file === undefined && importState !== "done" ? null : { isHalf: file !== undefined }
 		})
 		if (busy.isHalf) await afterStep("half-imported")
+		// Only this fake is sure to have a file with many batches.
+		else if (options.fake && adapters.includes("signoz"))
+			verify("a file was seen half imported", false, "The import was done first.")
+		else say("  skipped half-imported: no file was seen in the middle of its import")
 	}
 	expectUploaded(await running)
 	await untilImported(migration)
@@ -747,11 +763,16 @@ const compare = async (migration: string, live: Live) => {
 			`SELECT ${attributes}['maple.migration.id'] != '' AS imported, groupUniqArray(RetentionDays) AS kept FROM ${name}` +
 				` WHERE ${attributes}['maple.migration.id'] IN ('', ${text(migration)}) GROUP BY imported`,
 		)
+		// Not every tool has every signal. That no row is missing was checked above.
+		if (!rows.some((row) => row.imported === 1)) {
+			say(`  skipped ${name}: nothing was imported there, so there is no retention to compare`)
+			continue
+		}
 		const kept = Arr.dedupe(Arr.map(rows, (row) => JSON.stringify(row.kept)))
 		verify(
 			`${name}: imported rows are kept as long as live ones`,
-			kept.length <= 1,
-			Arr.join(kept, " and "),
+			rows.length === 2 && kept.length === 1,
+			JSON.stringify(rows),
 		)
 	}
 }

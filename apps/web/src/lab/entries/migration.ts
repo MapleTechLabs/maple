@@ -159,7 +159,7 @@ const seedOf = (item: Item): Partial<MigrationModel> => {
 		case "item-cannot-move":
 			return itemsSheet("dash-host-map")
 		case "days":
-			return { sheet: { _tag: "Days", tool: "datadog", signal: "logs" } }
+			return { sheet: { _tag: "Days", migrationId: MIGRATION_ID, tool: "datadog", signal: "logs" } }
 		case "stop-dialog":
 			return { confirm: { migrationId: MIGRATION_ID, question: { _tag: "Stop" } } }
 		case "skip-dialog":

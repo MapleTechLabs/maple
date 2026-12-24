@@ -6,7 +6,11 @@ import { valueOfQueries, valueOfRows } from "./migration-compare"
 
 const widgetOf = (
 	reduceToValue?: { field: string; aggregate?: "first" | "sum" | "avg" },
-	transform: { limit?: number; sortBy?: { field: string; direction: "asc" | "desc" } } = {},
+	transform: {
+		limit?: number
+		sortBy?: { field: string; direction: "asc" | "desc" }
+		computeRatio?: { numeratorName: string; denominatorNames: Array<string> }
+	} = {},
 ) => ({
 	id: "w",
 	visualization: "stat" as const,
@@ -16,7 +20,7 @@ const widgetOf = (
 		kind: "raw_sql" as const,
 		sql: "SELECT amount WHERE $__orgFilter",
 		displayType: "stat" as const,
-		...(reduceToValue && { transform: { ...transform, reduceToValue } }),
+		transform: { ...transform, ...(reduceToValue && { reduceToValue }) },
 	},
 })
 const dataOf = (rows: RawSqlInspectionData["rows"], truncated = false): RawSqlInspectionData => ({
@@ -70,6 +74,17 @@ describe("the number of an SQL widget", () => {
 		expect(valueOfRows(widgetOf({ field: "amount" }, { sortBy }), dataOf(ROWS))).toEqual({ failed })
 		const sum = { field: "amount", aggregate: "sum" } as const
 		expect(valueOfRows(widgetOf(sum, { limit: 1 }), dataOf(ROWS))).toEqual({ failed })
+	})
+
+	it("is not compared when the widget shows a ratio of its rows, or a sum over text", () => {
+		const computeRatio = { numeratorName: "ok", denominatorNames: ["all"] }
+		expect(valueOfRows(widgetOf(undefined, { computeRatio }), dataOf(ROWS))).toEqual({
+			failed: "Maple can't compare a widget that works its numbers out from several rows. Look at both",
+		})
+		const sum = widgetOf({ field: "amount", aggregate: "sum" })
+		expect(valueOfRows(sum, dataOf([{ amount: "12" }, { amount: "n/a" }]))).toEqual({
+			failed: "Maple can't compare one number worked out from text. Look at both",
+		})
 	})
 
 	it("is the rows of a widget that shows no single number", () => {

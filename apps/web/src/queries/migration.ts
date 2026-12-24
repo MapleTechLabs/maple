@@ -30,7 +30,7 @@ import { migrationPrompt } from "../pages/migration/prompt"
 import { MapleApiV2Client } from "../platform/api-clients"
 import { apiPublicUrl } from "../platform/api-base-url"
 
-/** Every read of a migration; the poll, Try again and each change invalidate it. */
+/** Every read of a migration; Try again and each change invalidate it. */
 export const MigrationTag = Query.Tag("migration")
 
 /** The migration `id` names, or the current one: the open one, else the latest, else `null`. */
@@ -148,7 +148,14 @@ export class ListMigrationDays extends Query.Service<ListMigrationDays>()("maple
 	)
 }
 
-/** Reads the migration again (the poll, Try again). */
+/** The poll: only the migration itself, not each open page of items or the days. */
+export class PollMigration extends Command.Service<PollMigration>()("migration/Poll", {
+	invalidates: () => [GetMigration],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Reads everything about migrations again (Try again). */
 export class RefreshMigration extends Command.Service<RefreshMigration>()("migration/Refresh", {
 	invalidates: () => [MigrationTag],
 }) {

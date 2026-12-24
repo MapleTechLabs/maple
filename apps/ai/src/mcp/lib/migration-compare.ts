@@ -115,6 +115,12 @@ const reducesChangedRows = (transform: ReturnType<typeof dataSourceTransform>): 
 		transform.hideSeries !== undefined)
 const CHANGED_ROWS = "Maple can't compare one number of sorted, limited or renamed rows. Look at both"
 
+/** The widget works its numbers out from several rows, which inspecting does not do. */
+const combinesRows = (transform: ReturnType<typeof dataSourceTransform>): boolean =>
+	transform?.computeRatio !== undefined || transform?.flattenSeries !== undefined
+const COMBINED_ROWS =
+	"Maple can't compare a widget that works its numbers out from several rows. Look at both"
+
 /** Aggregations that add up over a period. The average of anything else is what it was like. */
 const ADDS_UP: ReadonlySet<string> = new Set(["count", "sum", "increase"])
 
@@ -123,11 +129,7 @@ export const valueOfQueries = (
 	data: Pick<Extract<InspectionOutcome, { readonly kind: "supported" }>["data"], "queries">,
 ): Outcome => {
 	const transform = dataSourceTransform(widget.dataSource)
-	if (transform?.computeRatio !== undefined || transform?.flattenSeries !== undefined) {
-		return {
-			failed: "Maple can't compare a widget that works its numbers out from several rows. Look at both",
-		}
-	}
+	if (combinesRows(transform)) return { failed: COMBINED_ROWS }
 	if (reducesChangedRows(transform)) return { failed: CHANGED_ROWS }
 	const querySet = dataSourceQuerySet(widget.dataSource)
 	const drafts = querySet?.queries ?? []
@@ -179,6 +181,7 @@ export const valueOfRows = (
 	if (data.status === "error") return { failed: `Failed in Maple: ${data.error ?? "unknown error"}` }
 	const unit = widget.display.unit
 	const transform = dataSourceTransform(widget.dataSource)
+	if (combinesRows(transform)) return { failed: COMBINED_ROWS }
 	if (reducesChangedRows(transform)) return { failed: CHANGED_ROWS }
 	const reduce = transform?.reduceToValue
 	const first = data.rows[0]
@@ -205,11 +208,10 @@ export const valueOfRows = (
 					{ onNone: () => [], onSome: ([column]) => cellsOf(column) },
 				)
 		if (cells.length === 0) return data.truncated ? { failed: TOO_MANY_ROWS } : { value: 0, unit }
-		const values = Arr.map(Arr.filter(cells, isNumeric), Number)
-		return {
-			value: values.length === 0 ? null : aggregateValues(values, aggregate).value,
-			unit,
+		if (!Arr.every(cells, isNumeric)) {
+			return { failed: "Maple can't compare one number worked out from text. Look at both" }
 		}
+		return { value: aggregateValues(Arr.map(cells, Number), aggregate).value, unit }
 	}
 	const numbers = Arr.filter(
 		Arr.map(data.columns, (column) => (data.rowCount === 1 ? first?.[column] : undefined)),
@@ -283,7 +285,7 @@ const compareDashboard = Effect.fnUntraced(function* (
 	// A note shows no data.
 	const withData = Arr.filter(dashboard.widgets, (widget) => widget.visualization !== "markdown")
 	const values = yield* matchWidgets(withData, expected)
-	const [others, named] = Arr.partition(withData, (widget) =>
+	const [named, others] = Arr.partition(withData, (widget) =>
 		values.has(widget.id) ? Result.succeed(widget) : Result.fail(widget),
 	)
 	const widgets = Arr.take([...named, ...others], MIGRATION_CHECK_PARTS_MAX)

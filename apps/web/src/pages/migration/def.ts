@@ -28,7 +28,12 @@ export const MigrationSheet = Schema.Union([
 		/** The item whose comparison shows in place of the list. */
 		openItem: Schema.NullOr(Schema.String),
 	}),
-	Schema.TaggedStruct("Days", { tool: Schema.String, signal: MigrationFileSignal }),
+	/** One signal's days, of the migration they were opened for. */
+	Schema.TaggedStruct("Days", {
+		migrationId: Schema.String,
+		tool: Schema.String,
+		signal: MigrationFileSignal,
+	}),
 	/** The alerts of one migration to turn on; `off` are the ones that were unchecked. */
 	Schema.TaggedStruct("Alerts", { migrationId: Schema.String, off: Schema.Array(Schema.String) }),
 ])
@@ -87,7 +92,7 @@ export const MigrationDef = Html.component({
 			query: ListMigrationDays,
 			args: ({ props, model, queries }) => {
 				const migration = latestValueOf(queries.migration)
-				return migration === null || model.sheet?._tag !== "Days"
+				return model.sheet?._tag !== "Days" || model.sheet.migrationId !== migration?.id
 					? undefined
 					: {
 							orgId: props.context.orgId,

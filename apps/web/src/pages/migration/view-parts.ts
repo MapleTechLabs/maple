@@ -114,16 +114,21 @@ export const CopyPromptButton = <M>(
 					Icon(h, "CopyIcon"),
 					label,
 				])
-			return CopyButtonView(h, {
-				status: copied.source === source ? copied.status : "idle",
-				label: "prompt",
-				idleLabel: label,
-				copiedLabel,
-				variant,
-				size,
-				className,
-				keepsFillInk: variant === "default",
-			}).on("click", onCopy)
+			return (
+				CopyButtonView(h, {
+					status: copied.source === source ? copied.status : "idle",
+					label: "prompt",
+					idleLabel: label,
+					copiedLabel,
+					variant,
+					size,
+					className,
+					keepsFillInk: variant === "default",
+				})
+					// Else every one of these buttons is announced as "Copy prompt".
+					.attr("aria-label", label)
+					.on("click", onCopy)
+			)
 		},
 		{ className: options.className },
 	)

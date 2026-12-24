@@ -20,7 +20,7 @@ import {
 } from "@maple/domain/migration/model"
 import { checkReadyAt, movingServices } from "@maple/domain/migration/next-step"
 import type { MigrationId, OrgId } from "@maple/primitives"
-import { Array as Arr, DateTime, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, DateTime, Effect, Number as Num, Option, Record as Rec } from "effect"
 import { cleanLine } from "@maple/backend-core/text/clean-line"
 import { LINKED_KINDS, type LinkedKind } from "./maple-objects"
 import { namesOf, writeActivity } from "./migration-activity"
@@ -143,7 +143,11 @@ export const writeComparison = Effect.fnUntraced(function* (
 	if (item === undefined) {
 		return yield* invalid("The item was linked to something else in the meantime. Compare it again.")
 	}
-	const { parts } = comparison
+	const parts = Arr.map(comparison.parts, (part) => ({
+		...part,
+		name: cleanLine(part.name) ?? "Unnamed",
+		note: cleanLine(part.note),
+	}))
 	const only = parts.length === 1 ? parts[0] : undefined
 	const changed = {
 		checkState: checkStateAfter(item, parts),
@@ -155,7 +159,8 @@ export const writeComparison = Effect.fnUntraced(function* (
 			parts,
 			fromMs: comparison.fromMs,
 			toMs: comparison.toMs,
-			checkedAt: now,
+			// Names this comparison when a person accepts its difference, so no two may share it.
+			checkedAt: Num.max(now, Num.sum(item.check?.checkedAt ?? 0, 1)),
 		},
 		updatedAt: now,
 	}
