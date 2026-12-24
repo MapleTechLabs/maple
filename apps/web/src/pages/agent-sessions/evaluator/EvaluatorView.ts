@@ -178,7 +178,8 @@ export const ScoresTable = <M>(
 			? [
 					ToolTableFooter(
 						h,
-						`${formatNumber(options.scores.length)} latest of ${formatNumber(options.total)}`,
+						// Failing and other scores are read apart, so together they are not simply the newest.
+						`${formatNumber(options.scores.length)} of ${formatNumber(options.total)}, ${options.isFailingOnly ? "newest first" : "the newest failing and the newest others"}`,
 						"· a shorter time range reaches the rest",
 					),
 				]

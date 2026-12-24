@@ -23,14 +23,16 @@ const footer = (scoreCount: number) =>
 					...FAITHFULNESS_DETAIL,
 					summary: { ...summary, scoreCount: scoreCount === 0 ? scores.length : scoreCount },
 				})
-				const text = Locator.text(`${scores.length} latest of 2.2K`)
+				const text = Locator.text(
+					`${scores.length} of 2.2K, the newest failing and the newest others`,
+				)
 				if (scoreCount === 0) s.expect(text).toBeAbsent()
 				else s.expect(text).toExist()
 			}),
 		),
 	)
 
-it("the scores table says when it holds only the latest of the window's scores", async () => {
+it("the scores table says when it holds only some of the window's scores", async () => {
 	await expect(footer(2_204)).resolves.toBeUndefined()
 	await expect(footer(0)).resolves.toBeUndefined()
 })
