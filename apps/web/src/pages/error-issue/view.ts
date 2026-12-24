@@ -225,6 +225,9 @@ const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) 
 	)
 }
 
+const eventsOf = (view: IssueView) =>
+	AsyncResult.isSuccess(view.reads.events) ? view.reads.events.value.events : []
+
 const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 	const verification = latestVerificationOf(view)
 	const pullRequests = pullRequestsOf(view)
@@ -235,7 +238,7 @@ const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 			IssueSidebar(h, view, detail.issue, detail.environments, windowCountOf(detail)),
 			VStack(h, { gap: "4", className: "px-4 pb-4" }).children(
 				verification !== null
-					? VerificationCard(h, verification, detail.issue, view.nowMs)
+					? VerificationCard(h, verification, detail.issue, eventsOf(view), view.nowMs)
 					: isTriager &&
 						  AWAITING_FIX_STATES.has(detail.issue.workflowState) &&
 						  AsyncResult.isSuccess(view.reads.pullRequests) &&
@@ -253,7 +256,7 @@ const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 
 const ActivityTab = (h: H, view: IssueView, detail: Detail) => {
 	const { issue } = detail
-	const events = AsyncResult.isSuccess(view.reads.events) ? view.reads.events.value.events : []
+	const events = eventsOf(view)
 	const participants = [
 		...(issue.leaseHolder ? [issue.leaseHolder] : []),
 		...(issue.assignedActor ? [issue.assignedActor] : []),
