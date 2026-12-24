@@ -113,6 +113,8 @@ const workerPolicy = AgentPolicy.make({
 	maxTurns: 24,
 	maxToolCalls: 48,
 	maxDuration: WORKER_DURATION,
+	// Clears `maxTurns` full prompts (24 at 128k is 3.1M), not `maxToolCalls`: a turn sends the prompt
+	// once however many calls it makes. Twelve children at this still fit the review's own 64M.
 	tokenBudget: 4_000_000,
 	completionReserveTokens: 16_000,
 	toolConcurrency: 4,
