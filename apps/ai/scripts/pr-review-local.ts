@@ -1154,6 +1154,7 @@ export const reviewLocally = async (
 		}),
 	)
 	let hunted = false
+	let passModel = model
 	const run = (turn: PhaseTurn) =>
 		runChatTurn({
 			sessionId,
@@ -1161,7 +1162,7 @@ export const reviewLocally = async (
 			tenant,
 			origin: { kind: "autonomous", repository: "private" },
 			toolExecutor: executor,
-			model,
+			model: passModel,
 			...(completion === undefined ? undefined : { completion }),
 			...(turn.closeOut === true ? { closeOut: true } : undefined),
 			pullRequest: { repository, number: args.number },
@@ -1253,6 +1254,14 @@ export const reviewLocally = async (
 				),
 			)
 	hunted = start.hunted
+	// As the turn runner does: a review whose hunt came to nothing is an ordinary one.
+	if (args.hunt && !hunted && injected.model === undefined)
+		passModel = resolveReviewModel(
+			settings,
+			model.tags,
+			Option.none(),
+			AGENTS["pr-review"].autonomousReasoning === true,
+		)
 	const huntedFindings = reviewState.childFindings.hunted().length
 	const huntUsage = { charges: usage.charges.length, seconds: secondsSince(started) }
 	if (Option.isSome(huntModel))

@@ -33,7 +33,7 @@ import {
 	childFindingsRefusal,
 	childFindingsToFile,
 	closeOutFindings,
-	unaccountedChildFindings,
+	unaccountedFindings,
 } from "./child-findings"
 import { type ReviewCoverage, unreadRefusal } from "./coverage"
 import type { ReviewLedger } from "./ledger"
@@ -244,19 +244,16 @@ const buildReviewCompletion = (
 					Effect.andThen(Effect.fail(new MapleToolFailure({ message: unreadRefusal(unread) }))),
 				)
 			}
-			// Deduplicated as the report is, so a finding saved and repeated counts once.
-			const filed = mergeSavedFindings(ledger.findings(), normalized.report.findings)
+			const left = unaccountedFindings({
+				hunted: childFindings.hunted(),
+				children: childFindings.all(),
+				// Deduplicated as the report is, so a finding saved and repeated counts once.
+				filed: mergeSavedFindings(ledger.findings(), normalized.report.findings),
+				dismissed: normalized.childDismissals,
+			})
 			// A hunt's finding is posted as written unless the reviewer dismissed or reworded it.
-			const huntFiled = childFindingsToFile(
-				unaccountedChildFindings(childFindings.hunted(), filed, normalized.childDismissals, {
-					hunted: true,
-				}),
-			)
-			const unaccounted = unaccountedChildFindings(
-				childFindings.all(),
-				[...filed, ...huntFiled],
-				normalized.childDismissals,
-			)
+			const huntFiled = childFindingsToFile(left.hunted)
+			const unaccounted = left.children
 			// A close-out is not refused, but still files what the children found.
 			if (unaccounted.length > 0 && !partial && !refusedChildren) {
 				refusedChildren = true

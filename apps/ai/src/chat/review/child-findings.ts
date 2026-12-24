@@ -135,40 +135,74 @@ const sameChildFinding = (a: PrReviewFindingSubmission, b: PrReviewFindingSubmis
 	near({ path: a.path ?? "", line: a.line }, b) &&
 	Str.toLowerCase(a.title ?? "") === Str.toLowerCase(b.title ?? "")
 
-/** The children's warnings and criticals the review neither files nor dismisses. */
-export const unaccountedChildFindings = (
-	children: ReadonlyArray<PrReviewFindingSubmission>,
-	filed: ReadonlyArray<PrReviewFinding>,
-	dismissed: ReadonlyArray<PrReviewChildDismissal>,
-	/**
-	 * A bug hunt's findings: notes are posted like warnings, where a child's note is the parent's to
-	 * drop, and a filed finding of another category nearby is another defect.
-	 */
-	options: { readonly hunted?: boolean } = {},
-): ReadonlyArray<PrReviewFindingSubmission> => {
-	// One filed finding or dismissal accounts for one child warning, so two nearby ones need two. A
-	// note does not: downgrading a child's warning is a dismissal, said with its reason.
+/** What a review was told of and what it did about it. */
+export interface ReportedFindings {
+	readonly hunted: ReadonlyArray<PrReviewFindingSubmission>
+	readonly children: ReadonlyArray<PrReviewFindingSubmission>
+	readonly filed: ReadonlyArray<PrReviewFinding>
+	readonly dismissed: ReadonlyArray<PrReviewChildDismissal>
+}
+
+/**
+ * The findings the review neither files nor dismisses: what its bug hunt reported, and its children's
+ * warnings and criticals. One filed finding or dismissal accounts for one of them, across both.
+ *
+ * Filing a warning as a note does not account for it: a downgrade is a dismissal, said with its
+ * reason. A hunted finding is held to more than a child's, because it is posted without the pass being
+ * asked again: its notes are owed too, and a filed finding of another category is another defect.
+ */
+export const unaccountedFindings = (
+	input: ReportedFindings,
+): Pick<ReportedFindings, "hunted" | "children"> => {
 	const claimed = new Set<PrReviewFinding | PrReviewChildDismissal>()
-	const accounts = [
-		...Arr.filter(filed, (finding) => finding.severity !== "info" || options.hunted === true),
-		...dismissed,
-	]
-	const accountsFor = (entry: PrReviewFinding | PrReviewChildDismissal, child: PrReviewFindingSubmission) =>
-		near(entry, child) &&
-		(options.hunted !== true || !("category" in entry) || entry.category === child.category)
-	const owed = Arr.filter(children, (child) => child.severity !== "info" || options.hunted === true)
-	const claim = (child: PrReviewFindingSubmission, exactly: boolean) => {
+	const accounts = [...input.filed, ...input.dismissed]
+	type Accounts = (
+		entry: PrReviewFinding | PrReviewChildDismissal,
+		reported: PrReviewFindingSubmission,
+	) => boolean
+	const forHunted: Accounts = (entry, reported) =>
+		!("category" in entry) ||
+		(entry.category === reported.category && (entry.severity !== "info" || reported.severity === "info"))
+	const forChild: Accounts = (entry) => !("category" in entry) || entry.severity !== "info"
+	const claim = (reported: PrReviewFindingSubmission, accountsFor: Accounts, exactly: boolean) => {
 		const match = Arr.findFirst(
 			accounts,
 			(entry) =>
-				!claimed.has(entry) && accountsFor(entry, child) && (!exactly || entry.line === child.line),
+				!claimed.has(entry) &&
+				near(entry, reported) &&
+				accountsFor(entry, reported) &&
+				(!exactly || entry.line === reported.line),
 		)
 		if (Option.isSome(match)) claimed.add(match.value)
 		return Option.isSome(match)
 	}
+	const owed = Arr.filter(input.children, (child) => child.severity !== "info")
 	// Exact lines first, so a neighbour does not take the entry written for another finding.
-	const exact = new Set(Arr.filter(owed, (child) => claim(child, true)))
-	return Arr.filter(owed, (child) => !exact.has(child) && !claim(child, false))
+	const exact = new Set([
+		...Arr.filter(input.hunted, (finding) => claim(finding, forHunted, true)),
+		...Arr.filter(owed, (child) => claim(child, forChild, true)),
+	])
+	const hunted = Arr.filter(
+		input.hunted,
+		(finding) => !exact.has(finding) && !claim(finding, forHunted, false),
+	)
+	return {
+		hunted,
+		children: Arr.filter(
+			owed,
+			(child) =>
+				!exact.has(child) &&
+				!claim(child, forChild, false) &&
+				// Already going to be posted: a child can report again what an earlier attempt's hunt had.
+				!Arr.some(
+					hunted,
+					(finding) =>
+						typeof finding.line === "number" &&
+						near({ path: finding.path ?? "", line: finding.line }, child) &&
+						finding.category === child.category,
+				),
+		),
+	}
 }
 
 /**
@@ -194,12 +228,8 @@ export const closeOutFindings = (
 	children: ReadonlyArray<PrReviewFindingSubmission>,
 	hunted: ReadonlyArray<PrReviewFindingSubmission> = [],
 ): ReadonlyArray<PrReviewFinding> => {
-	const kept = [
-		...saved,
-		...childFindingsToFile(unaccountedChildFindings(hunted, saved, [], { hunted: true })),
-	]
-	// A child may report again what an earlier attempt's hunt already had.
-	return [...kept, ...childFindingsToFile(unaccountedChildFindings(children, kept, []))]
+	const left = unaccountedFindings({ hunted, children, filed: saved, dismissed: [] })
+	return [...saved, ...childFindingsToFile(left.hunted), ...childFindingsToFile(left.children)]
 }
 
 /** The one-time refusal `submit_review` answers with while a child's warning is unaccounted for. */

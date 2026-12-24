@@ -35,8 +35,12 @@ it("normalizePrReviewSubmission reads a one-word answer the model put quotes aro
 	assert.strictEqual(submittedVerdict, "issues")
 	const skipped = normalizePrReviewSubmission({ verdict: '"not_applicable"', summary: "x" })
 	assert.strictEqual(skipped.report.verdict, "not_applicable")
+	assert.strictEqual(
+		normalizePrReviewSubmission({ verdict: " **Clean** ", summary: "x" }).submittedVerdict,
+		"clean",
+	)
 	// Auto-approval needs a verdict the model stood by.
-	for (const verdict of ["clean?", "(clean)", "not clean"])
+	for (const verdict of ["clean?", "clean*", '"clean', "(clean)", "not clean"])
 		assert.isUndefined(normalizePrReviewSubmission({ verdict, summary: "x" }).submittedVerdict)
 	assert.strictEqual(report.tests, "not_needed")
 	assert.strictEqual(report.risk, "high")

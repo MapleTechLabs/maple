@@ -285,11 +285,13 @@ const trimmedPath = (value: string | null | undefined): string | undefined =>
 	value == null ? undefined : Str.replace(/^\/+/, "")(Str.trim(value))
 /**
  * A one-word answer without the quotes or emphasis a model wrapped it in: Claude Haiku sends
- * `"covered"`, quotes included. Nothing else is forgiven: auto-approval reads the verdict, and
- * `clean?` is not `clean`.
+ * `"covered"`, quotes included. Only a matching pair comes off: auto-approval reads the verdict, and
+ * neither `clean?` nor `clean*` is `clean`.
  */
 const wordOf = (value: string | null | undefined): string | undefined =>
-	value == null ? undefined : Str.toLowerCase(Str.replace(/^[\s"'`*]+|[\s"'`*]+$/g, "")(value))
+	value == null
+		? undefined
+		: Str.toLowerCase(Str.trim(Str.replace(/^\s*(["'`]|\*{1,2})(.*)\1\s*$/, "$2")(value)))
 const clip = (value: string, max = MAX_TEXT) => (value.length > max ? `${Str.slice(0, max)(value)}…` : value)
 
 /** A bullet list as trimmed, non-empty lines; a leading `-` or `*` the model added is dropped. */
