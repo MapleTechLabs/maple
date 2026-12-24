@@ -197,7 +197,7 @@ let app = Router::new()
     }));
 ```
 
-`TraceLayer` opens a `tracing` span for every request. The span above records the path without its query string, which can carry tokens and other secrets. It does not read incoming `traceparent` headers or set OpenTelemetry HTTP attributes. To get both, use a crate built for OpenTelemetry, such as `axum-tracing-opentelemetry`.
+`TraceLayer` opens a `tracing` span for every request. The span above records the path without its query string, which can carry tokens and other secrets. `TraceLayer` does not read incoming `traceparent` headers or set OpenTelemetry HTTP attributes. To get both, use a crate built for OpenTelemetry, such as `axum-tracing-opentelemetry`.
 
 ### reqwest
 
