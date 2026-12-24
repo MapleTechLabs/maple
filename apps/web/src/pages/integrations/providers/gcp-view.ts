@@ -71,7 +71,8 @@ const CleanupPanels = (h: H, model: GcpCardModel) =>
 		),
 	)
 
-const Dialogs = (h: H, inputs: GcpViewInputs, connectors: ReadonlyArray<V2GcpConnector>) => {
+const Dialogs = (h: H, inputs: GcpViewInputs, status: V2GcpIntegration) => {
+	const { connectors } = status
 	const { model, props } = inputs
 	const clock = { nowMs: inputs.nowMs, timeZone: props.timeZone }
 	const disconnecting = Option.getOrUndefined(
@@ -83,8 +84,7 @@ const Dialogs = (h: H, inputs: GcpViewInputs, connectors: ReadonlyArray<V2GcpCon
 		GcpDismissDialog(h, model.dismissingId !== null),
 		...GcpConfigureDialogs(h, model.configure, {
 			connectors,
-			metricsAvailable:
-				inputs.status.data._tag === "Success" ? inputs.status.data.data.metrics_available : false,
+			metricsAvailable: status.metrics_available,
 			scripts: inputs.configureScripts,
 			...clock,
 		}),
@@ -96,7 +96,7 @@ const ByStatus = (h: H, inputs: GcpViewInputs, status: V2GcpIntegration) => {
 	const focusId = inputs.props.focusId ?? null
 	const connectors =
 		focusId === null ? status.connectors : Arr.filter(status.connectors, (entry) => entry.id === focusId)
-	const dialogs = Dialogs(h, inputs, status.connectors)
+	const dialogs = Dialogs(h, inputs, status)
 	if (connectors.length === 0)
 		return VStack(h, { gap: "4" }).children(
 			...CleanupPanels(h, inputs.model),
