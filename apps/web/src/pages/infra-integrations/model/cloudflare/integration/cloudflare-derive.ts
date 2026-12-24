@@ -162,7 +162,17 @@ export const zoneStatus = (entry: ZoneEntry, usageLoaded: boolean): ZoneStatusIn
 	const err = lastError !== null && lastError !== "" ? describeCloudflareError(lastError) : null
 	if (!entry.watched)
 		return { kind: "paused", tone: "neutral", detail: text("Paused by you"), detailClass: muted }
-	if (!enabled) return { kind: "disabled", tone: "neutral", detail: text("Disabled"), detailClass: muted }
+	if (!enabled)
+		return {
+			kind: "disabled",
+			tone: "neutral",
+			// Why the poller stopped: the zone left the account, or Cloudflare refused its analytics.
+			detail:
+				err !== null && lastError !== null && err.scope === "resource"
+					? { _tag: "Error", summary: err.summary, raw: lastError }
+					: text("Disabled"),
+			detailClass: muted,
+		}
 	if (err !== null && err.scope === "account")
 		return { kind: "paused", tone: "neutral", detail: text("Paused"), detailClass: muted }
 	if (err !== null && lastError !== null)

@@ -13,7 +13,7 @@ import {
 	type CHQuery,
 	type ColumnAccessor,
 } from "@maple-dev/effect-orm/clickhouse"
-import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
+import { unionAll } from "@maple-dev/effect-orm/clickhouse"
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { httpRequestMethodExpr } from "@maple/domain/tinybird/semconv-renames"
@@ -923,56 +923,45 @@ export function serviceUsageWithPreviousQuery(opts: ServiceUsageOpts) {
 
 export type ServicesFacetsOutput = FacetOutput
 
-// NOTE: kept as a 4-way UNION ALL on purpose. A single-scan rewrite (ARRAY JOIN
-// of (facetType, value) pairs, or GROUP BY GROUPING SETS) reads ~3× fewer rows
-// but benchmarked 2–4× SLOWER in wall-clock on the deployed warehouse: ClickHouse
-// runs the UNION branches in parallel and each is a cheap LowCardinality GROUP BY,
-// whereas the array/tuple/lambda CPU + row replication of the single-scan forms
-// dominates. The I/O saving doesn't translate to latency here.
-export function servicesFacetsQuery(): CHUnionQuery<ServicesFacetsOutput> {
-	const envQuery = serviceOverviewWindows({})
-		.select(($) => ({
-			name: $.bEnvironment,
-			count: CH.sum($.bSpanCount),
-			facetType: CH.lit("environment"),
-		}))
-		.where(($) => [$.bEnvironment.neq("")])
-		.groupBy("name")
-		.orderBy(["count", "desc"])
-		.limit(50)
+const SERVICES_FACET_LIMIT = 50
 
-	const namespaceQuery = serviceOverviewWindows({})
+/**
+ * The services page's facets: per facet type, its 50 values with the most spans. One pass: the
+ * window folds to one row per (environment, namespace, commit, service) first, and only those few
+ * rows expand into the four facets. Expanding before the fold is slower than four scans.
+ */
+export function servicesFacetsQuery() {
+	const groups = serviceOverviewWindows({})
 		.select(($) => ({
-			name: $.bServiceNamespace,
-			count: CH.sum($.bSpanCount),
-			facetType: CH.lit("namespace"),
+			environment: $.bEnvironment,
+			namespace: $.bServiceNamespace,
+			commitSha: $.bCommitSha,
+			service: $.bServiceName,
+			spanCount: CH.sum($.bSpanCount),
 		}))
-		.where(($) => [$.bServiceNamespace.neq("")])
-		.groupBy("name")
-		.orderBy(["count", "desc"])
-		.limit(50)
-
-	const commitQuery = serviceOverviewWindows({})
+		.groupBy("environment", "namespace", "commitSha", "service")
+	const values = fromQuery(groups, "groups").select(($) => ({
+		facet: CH.rawExpr(
+			"arrayJoin([('environment', toString(environment)), ('namespace', toString(namespace)), ('commit_sha', toString(commitSha)), ('service', toString(service))])",
+			T.custom("Tuple(String, String)", Schema.Tuple([Schema.String, Schema.String])),
+		),
+		spanCount: $.spanCount,
+	}))
+	const ranked = fromQuery(values, "facets")
 		.select(($) => ({
-			name: $.bCommitSha,
-			count: CH.sum($.bSpanCount),
-			facetType: CH.lit("commit_sha"),
+			name: CH.rawExpr("tupleElement(facet, 2)", T.string),
+			count: CH.sum($.spanCount),
+			facetType: CH.rawExpr("tupleElement(facet, 1)", T.string),
+			facetRank: CH.rawExpr(
+				"row_number() OVER (PARTITION BY facetType ORDER BY count DESC, name ASC)",
+				T.uint64,
+			),
 		}))
-		.where(($) => [$.bCommitSha.neq("")])
-		.groupBy("name")
-		.orderBy(["count", "desc"])
-		.limit(50)
-
-	const serviceQuery = serviceOverviewWindows({})
-		.select(($) => ({
-			name: $.bServiceName,
-			count: CH.sum($.bSpanCount),
-			facetType: CH.lit("service"),
-		}))
-		.where(($) => [$.bServiceName.neq("")])
-		.groupBy("name")
-		.orderBy(["count", "desc"])
-		.limit(50)
-
-	return unionAll(envQuery, namespaceQuery, commitQuery, serviceQuery).format("JSON")
+		.where(() => [CH.rawCond("tupleElement(facet, 2) != ''")])
+		.groupBy("facetType", "name")
+	return fromQuery(ranked, "ranked")
+		.select(($) => ({ name: $.name, count: $.count, facetType: $.facetType }))
+		.where(($) => [$.facetRank.lte(SERVICES_FACET_LIMIT)])
+		.orderBy(["facetType", "asc"], ["count", "desc"], ["name", "asc"])
+		.format("JSON")
 }

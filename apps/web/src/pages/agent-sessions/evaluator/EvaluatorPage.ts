@@ -157,6 +157,7 @@ export const EvaluatorPageNoDeps = EvaluatorDef.make({
 						BreakdownTable(h, data.breakdown),
 						ScoresTable(h, {
 							scores: data.scores,
+							total: search.failing === true ? data.summary.failCount : data.summary.scoreCount,
 							isFailingOnly: search.failing === true,
 							isWaiting,
 							timeZone: context.timeZone,

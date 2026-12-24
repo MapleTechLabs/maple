@@ -11,10 +11,13 @@ import {
 } from "@maple/domain/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
-import { Array as Arr, Effect, Layer, Schema } from "effect"
+import type { AlertFlowNodeOf } from "@maple/domain/alert-flows"
+import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
 
 import { WorkflowEngine } from "effect/workflow"
-import { runClaimedWorkflow } from "./pg-workflow-engine"
+import { buildInvestigationPayload } from "./alert-flow-run-inputs"
+import { runClaimedWorkflow, WorkflowActivityProjection } from "./pg-workflow-engine"
 import {
 	AlertFlowPorts,
 	AlertFlowWorkflow,
@@ -114,7 +117,57 @@ const runOnMemory = (ports: AlertFlowPortsApi) =>
 		Layer.provide(Layer.succeed(AlertFlowPorts, ports)),
 	)
 
+describe("buildInvestigationPayload", () => {
+	const node: AlertFlowNodeOf<"investigate"> = { id: "inv_1", kind: "investigate", timeout_minutes: 10 }
+	const subjectOf = (groupKey: string) => {
+		const { subject } = buildInvestigationPayload(
+			{ groupKey, startedAt: 0 },
+			"Checkout",
+			"Errors",
+			node,
+			makePayload().initialContext,
+		)
+		return subject
+	}
+
+	it("names the group of a grouped rule, and none for a rule without one", () => {
+		assert.strictEqual(subjectOf("/api/pay").title, "Checkout: Errors breached for /api/pay")
+		assert.strictEqual(subjectOf("__total__").title, "Checkout: Errors breached")
+		assert.notInclude(subjectOf("__total__").prompt, "__total__")
+	})
+})
+
 describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
+	it.effect("says what a wait without a recheck and an any-of correlation did", () => {
+		const graph = decodeGraph({
+			nodes: [
+				{ id: "sig_a", kind: "signal", rule_id: ruleA },
+				{ id: "sig_b", kind: "signal", rule_id: ruleB },
+				{ id: "either", kind: "correlate", mode: "any", within_minutes: 5, match_groups_on: [] },
+				{ id: "pause", kind: "wait", minutes: 3, recheck: false },
+				{ id: "notify_all", kind: "notify", destination_ids: [dest1], severity: "warning" },
+			],
+			edges: [
+				{ from: "sig_a", to: "either" },
+				{ from: "sig_b", to: "either" },
+				{ from: "either.met", to: "pause" },
+				{ from: "pause", to: "notify_all" },
+			],
+		})
+		const details = new Map<string, string | null>()
+		const projection = Layer.succeed(WorkflowActivityProjection, {
+			setStep: (step) => void details.set(step.nodeId, step.detail),
+			setContext: () => undefined,
+		})
+		return Effect.gen(function* () {
+			const fiber = yield* Effect.forkChild(AlertFlowWorkflow.execute(makePayload()))
+			// The engine arms its sleep at a time of its own, so the clock moves until the run is over.
+			yield* Effect.raceFirst(Fiber.join(fiber), Effect.forever(TestClock.adjust("1 minute")))
+			assert.strictEqual(details.get("either"), "a signal breaching")
+			assert.strictEqual(details.get("pause"), "waited 3m")
+		}).pipe(Effect.provide(runOnMemory(makeStubPorts(graph)).pipe(Layer.provideMerge(projection))))
+	})
+
 	it.effect("handles conditional branch merges without deadlocking on the untaken branch", () => {
 		const graph = decodeGraph({
 			nodes: [

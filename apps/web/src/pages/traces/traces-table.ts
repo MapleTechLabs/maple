@@ -375,7 +375,10 @@ export const TraceRowView = <M>(
 		)
 		.children(
 			LaneTableCell(h, state.isActive, CELL).children(
-				RowIdLink(h, traceHref(state.search, row)).children(shortId(row.traceId, "trace")),
+				// Enter follows the link; the row's own Enter opens the preview.
+				RowIdLink(h, traceHref(state.search, row))
+					.on("keydown", () => undefined)
+					.children(shortId(row.traceId, "trace")),
 			),
 			RootSpanCell(h, row, index, timeZone, nowMs, state.search),
 			TableCell(h, cn(CELL, "hidden @min-[680px]/page:table-cell")).children(

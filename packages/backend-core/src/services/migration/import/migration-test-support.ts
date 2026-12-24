@@ -35,15 +35,16 @@ export const seedMigration = Effect.fnUntraced(function* (options: {
 	readonly services?: Readonly<Record<string, MigrationLiveSince>>
 	readonly migration?: Partial<PG.InsertRowOf<typeof Migrations>>
 	readonly pullRequestAt?: number
+	readonly migrationId?: MigrationId
 }) {
-	const { now } = options
-	const own = { orgId: ORG, migrationId: MIGRATION }
+	const { now, migrationId = MIGRATION } = options
+	const own = { orgId: ORG, migrationId }
 	const database = yield* Database
 	yield* database.execute((db) =>
 		Effect.gen(function* () {
 			yield* db.run(
 				PG.insertInto(Migrations).values({
-					id: MIGRATION,
+					id: migrationId,
 					orgId: ORG,
 					createdBy: USER,
 					agentName: null,

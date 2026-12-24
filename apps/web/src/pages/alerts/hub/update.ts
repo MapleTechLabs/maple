@@ -3,19 +3,19 @@ import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
 import { Number as Num, Array as Arr, Option } from "effect"
 import { handoffMs } from "../model/shared/oncall-schedules"
 import { newSloHref } from "../model/shared/slo-commands"
-import { alertsHref, createHref, incidentHref } from "../../../kit/alert-links"
+import { createHref, incidentHref } from "../../../kit/alert-links"
 import { focusedIndexOf, listKeyAction } from "../../../kit/list-keys"
 import { newMonitorHref } from "../../../kit/uptime/commands"
 import { ReconnectOrgCollections } from "../../../app-requests"
 import { type HubSection, RefreshHubReads } from "../../../queries/alerts-hub"
 import { RefreshAlertsSnapshots } from "../../../queries/alerts-snapshot"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
-import { navigate, navigateTo, rowPick, ScrollFocusedIncident, toggleDestination } from "./actions"
+import { dropSheet, navigate, navigateTo, rowPick, ScrollFocusedIncident, toggleDestination } from "./actions"
 import { ENTRY_MODEL, type HubDef, SILENCE_SHEET } from "./def"
 import { resolveStatus } from "./derive"
 import { inboxIncidents, isOverviewLive, type HubState, listOf, stateOf } from "./state"
 import { outcomeUpdate } from "./update-outcomes"
-import { AcknowledgeIncident, DismissHubSheet, PushHubSheet, ReadHubClock } from "./writes"
+import { AcknowledgeIncident, ReadHubClock } from "./writes"
 
 type Impl = Parameters<typeof HubDef.make>[0]
 export type HubUpdate = Extract<Impl["update"], { readonly TickedClock: unknown }>
@@ -38,8 +38,6 @@ const isSchedulesStale = (s: HubState, nowMs: number): boolean => {
 		Arr.some(listOf(s.schedules), (schedule) => Option.exists(handoffMs(schedule), (at) => at <= nowMs))
 	)
 }
-
-export const hubHref = ($: Step): string => alertsHref($.props.search, $.props.tab)
 
 export const hubInit: Impl["init"] = ($) => $.set(ENTRY_MODEL).run(ReadHubClock.make({}))
 
@@ -236,15 +234,13 @@ export const hubUpdate: HubUpdate = {
 		$.props.search.sheet === SILENCE_SHEET && !$.model.isSilenceDismissed
 			? $.model
 			: $.evolve({ isSilenceDismissed: false, openings: (n) => Num.increment(n) }).run(
-					PushHubSheet.make({ href: hubHref($), id: SILENCE_SHEET }),
+					navigate({ ...$.props.search, sheet: SILENCE_SHEET }, $.props.tab),
 				),
 	// The panel closed itself (Cancel, Escape, a save): its `?sheet=` goes now.
 	ClosedSilenceDialog: ($) =>
-		$.evolve({ isSilenceDismissed: true }).run(
-			DismissHubSheet.make({ href: hubHref($), id: SILENCE_SHEET }),
-		),
+		$.evolve({ isSilenceDismissed: true }).run(dropSheet($.props.search, $.props.tab)),
 	ClearedSheet: ($) => $.evolve({ isSilenceDismissed: false }),
-	DroppedSheet: ($, { sheet }) => $.run(DismissHubSheet.make({ href: hubHref($), id: sheet })),
+	DroppedSheet: ($) => $.run(dropSheet($.props.search, $.props.tab)),
 	// Defaults are read off the clock: wait for it rather than open on 1970.
 	ClickedNewWindow: ($) =>
 		$.model.nowMs === null

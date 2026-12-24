@@ -12,7 +12,7 @@ import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 import { CHNumber } from "@maple/query-engine/ch/schema"
 import {
 	traceEnvironmentSource,
-	type TraceEnvironmentSource,
+	type EnvironmentSource,
 	type WarehouseCapabilities,
 } from "@maple/query-engine"
 
@@ -210,7 +210,7 @@ export interface ShadowInput {
 
 export const compileShadow = (
 	{ tenant, startTime, endTime }: Omit<ShadowInput, "kind">,
-	source: TraceEnvironmentSource,
+	source: EnvironmentSource,
 ) => {
 	const params = { orgId: tenant.orgId, startTime, endTime }
 	const { traceQuery, contextQuery } = byEnvironmentSource[source]
@@ -223,7 +223,7 @@ export const makeShadowRead = (warehouse: WarehouseQueryServiceApi) =>
 		// The statement is chosen once the warehouse is known, so the audit reads it from here.
 		const statement = yield* Ref.make(Option.none<string>())
 		const execute = <Row extends { readonly series: ReadonlyArray<unknown> }>(
-			compile: (source: TraceEnvironmentSource) => ReturnType<typeof T.compile<Row, string>>,
+			compile: (source: EnvironmentSource) => ReturnType<typeof T.compile<Row, string>>,
 		) => {
 			const context = "smart_alerts.shadow"
 			const audit = (result: RawSqlAuditResult) =>

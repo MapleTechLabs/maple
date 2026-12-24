@@ -36,10 +36,11 @@ helm install maple-otel oci://ghcr.io/mapletechlabs/charts/maple-otel \
 
 ## Make sure the schema is there
 
-The chart does NOT install Maple's ClickHouse schema. Apply it once with:
+The chart does NOT install Maple's ClickHouse schema. Apply it once from
+a clone of this repository, after `bun install`:
 
 ```bash
-bunx @maple/clickhouse-cli@latest apply \
+bun packages/clickhouse-cli/src/cli.ts apply \
   --url=https://your-ch.example.com \
   --user=maple --password=$CH_PASSWORD \
   --database=default

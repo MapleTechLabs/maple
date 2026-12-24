@@ -125,7 +125,7 @@ export const listView = (h: H, sources: ReadonlyArray<V2DataSource>, inputs: Inp
 
 const KIND_HINT = {
 	clickhouse: "A ClickHouse database over its HTTP interface. Maple runs read-only SQL.",
-	clerk: "Your Clerk users, organizations and sessions, read through Clerk's API.",
+	clerk: "Your Clerk users and organizations, read through Clerk's API.",
 } as const satisfies Record<DataSourceKind, string>
 
 export const pickKindView = (h: H) =>

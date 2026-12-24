@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, DateTime, Effect, Layer, Schema, Scope, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, Exit, Fiber, Layer, Schema, Scope, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
 
 import { afterEach, expect, vi } from "vitest"
 import { make, makeHandle, MapleEvents } from "./events.js"
@@ -222,6 +223,189 @@ describe("MapleEvents (server)", () => {
 			yield* events.flush
 			expect(posts).toHaveLength(1)
 			expect(warn).toHaveBeenCalledTimes(1)
+		}),
+	)
+
+	it.effect("gives up on a gateway that never answers, so closing the scope ends", () =>
+		Effect.gen(function* () {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			const hung = Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make(() => Effect.never),
+			)
+			const scope = yield* Scope.make()
+			const events = yield* make(config).pipe(Effect.provide(hung), Scope.provide(scope))
+			yield* events.track("plan_started")
+			const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
+			yield* TestClock.adjust("15 seconds")
+			yield* Fiber.join(closing)
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("got no answer in 15s"), "")
+		}),
+	)
+
+	it.effect("posts the batch of a flush its caller gave up on", () =>
+		Effect.gen(function* () {
+			const posted: string[] = []
+			const slow = Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make((request) =>
+					Effect.sync(() => {
+						posted.push(request.url)
+						return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
+					}).pipe(Effect.delay("2 seconds")),
+				),
+			)
+			yield* withEvents(config, slow, (events) =>
+				Effect.gen(function* () {
+					yield* events.track("plan_started")
+					const flushing = yield* Effect.forkChild(Effect.timeoutOption(events.flush, "1 second"))
+					yield* TestClock.adjust("1 second")
+					yield* Fiber.join(flushing)
+					expect(posted).toHaveLength(0)
+					yield* TestClock.adjust("1 second")
+					expect(posted).toHaveLength(1)
+				}),
+			)
+		}),
+	)
+
+	it.effect("flushes that wait for a slow POST share the next one", () =>
+		Effect.gen(function* () {
+			const posted: string[][] = []
+			const slow = Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make((request) => {
+					const text =
+						request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : ""
+					posted.push(
+						Arr.map(Arr.filter(Str.split("\n")(text), Str.isNonEmpty), (line) =>
+							String(parseLine(line).name),
+						),
+					)
+					return Effect.succeed(
+						HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+					).pipe(Effect.delay("2 seconds"))
+				}),
+			)
+			yield* withEvents(config, slow, (events) =>
+				Effect.gen(function* () {
+					const trackAndFlush = (name: string) =>
+						Effect.andThen(events.track(name), Effect.forkChild(events.flush))
+					const first = yield* trackAndFlush("a")
+					yield* TestClock.adjust("1 second")
+					// Both wait behind the first POST, and the second one's event joins the same batch.
+					const waiting = [yield* trackAndFlush("b"), yield* trackAndFlush("c")]
+					yield* TestClock.adjust("1 second")
+					yield* Fiber.join(first)
+					expect(posted).toEqual([["a"], ["b", "c"]])
+					yield* TestClock.adjust("2 seconds")
+					yield* Effect.forEach(waiting, Fiber.join)
+					// The shared flush is over, so the next call starts its own.
+					const last = yield* trackAndFlush("d")
+					yield* TestClock.adjust("2 seconds")
+					yield* Fiber.join(last)
+					expect(posted).toEqual([["a"], ["b", "c"], ["d"]])
+				}),
+			)
+		}),
+	)
+
+	it.effect("flush while the scope closes waits for the final POST", () =>
+		Effect.gen(function* () {
+			let answered = 0
+			const slow = Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make((request) =>
+					Effect.sync(() => {
+						answered += 1
+						return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
+					}).pipe(Effect.delay("2 seconds")),
+				),
+			)
+			const scope = yield* Scope.make()
+			const events = yield* make(config).pipe(Effect.provide(slow), Scope.provide(scope))
+			yield* events.track("a")
+			yield* Effect.forkChild(events.flush)
+			yield* TestClock.adjust("1 second")
+			yield* events.track("b")
+			// The close waits for the first POST before it drains "b".
+			const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
+			yield* TestClock.adjust(0)
+			const answeredAtFlush = yield* Effect.forkChild(
+				Effect.andThen(
+					events.flush,
+					Effect.sync(() => answered),
+				),
+			)
+			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("2 seconds")
+			yield* Fiber.join(closing)
+			expect(yield* Fiber.join(answeredAtFlush)).toBe(2)
+		}),
+	)
+
+	it.effect("a flush given up on while the scope closes returns at once, and its POST goes out", () =>
+		Effect.gen(function* () {
+			let answered = 0
+			const slow = Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make((request) =>
+					Effect.sync(() => {
+						answered += 1
+						return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
+					}).pipe(Effect.delay("2 seconds")),
+				),
+			)
+			const scope = yield* Scope.make()
+			const events = yield* make(config).pipe(Effect.provide(slow), Scope.provide(scope))
+			yield* events.track("a")
+			yield* Effect.forkChild(events.flush)
+			yield* TestClock.adjust("1 second")
+			yield* events.track("b")
+			const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
+			yield* TestClock.adjust(0)
+			// The second POST starts a second from now and takes two; this gives up in between.
+			const answeredAtGiveUp = yield* Effect.forkChild(
+				Effect.andThen(
+					Effect.timeoutOption(events.flush, "2 seconds"),
+					Effect.sync(() => answered),
+				),
+			)
+			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("1 second")
+			expect(yield* Fiber.join(answeredAtGiveUp)).toBe(1)
+			yield* Fiber.join(closing)
+			expect(answered).toBe(2)
+		}),
+	)
+
+	it.effect("flush from a finalizer of the same scope sends the last events", () =>
+		Effect.gen(function* () {
+			const { posts, layer } = stubClient()
+			yield* withEvents(config, layer, (events) => events.track("seen"))
+			const scope = yield* Scope.make()
+			const events = yield* make(config).pipe(Effect.provide(layer), Scope.provide(scope))
+			yield* Scope.addFinalizer(scope, events.flush)
+			yield* events.track("last")
+			yield* Scope.close(scope, Exit.void)
+			expect(
+				Arr.map(
+					Arr.flatMap(posts, ({ lines }) => lines),
+					({ name }) => name,
+				),
+			).toEqual(["seen", "last"])
+		}),
+	)
+
+	it.effect("flush after the scope closed ends without posting", () =>
+		Effect.gen(function* () {
+			const { posts, layer } = stubClient()
+			const scope = yield* Scope.make()
+			const events = yield* make(config).pipe(Effect.provide(layer), Scope.provide(scope))
+			yield* Scope.close(scope, Exit.void)
+			expect(Exit.isSuccess(yield* Effect.exit(events.flush))).toBe(true)
+			expect(posts).toHaveLength(0)
 		}),
 	)
 

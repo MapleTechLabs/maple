@@ -105,15 +105,12 @@ Everything defaults to the local sink. Override with env vars if needed:
 No ingest key is needed: local mode doesn't authenticate, it gates on request
 origin.
 
-### Sessions and replay are not part of this demo
+### Sessions and replay
 
-`maple start` serves only the OTLP routes (`/v1/traces`, `/v1/logs`,
-`/v1/metrics`). Session metadata and rrweb replay chunks post to
-`/v1/sessionReplays/meta` and `/v1/sessionReplays/blob`, which local mode does
-not implement — so `web/src/lib/otel.ts` sets `replay: { enabled: false }` and
-`emitSessionMeta: false` explicitly. For Sessions and Session Replay, point
-`VITE_MAPLE_ENDPOINT` at a hosted Maple ingest and pass an ingest key (or use
-`@maple-dev/browser`, the dedicated RUM + replay SDK).
+The web app also records its browser session, with an rrweb replay. Local mode stores
+both, so the dashboard's Sessions page plays back the clicks beside the traces they
+started. To turn them off, pass `replay: { enabled: false }` and `emitSessionMeta: false`
+in `web/src/lib/otel.ts`.
 
 ## Layout
 

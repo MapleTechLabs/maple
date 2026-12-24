@@ -16,6 +16,7 @@ import {
 	AlertSignalType,
 	ChatConnectorId,
 	type AlertDeliveryFailure,
+	type AlertRuleId,
 	type ChatWorkspaceId,
 	type OrgId,
 } from "@maple/domain/http"
@@ -58,7 +59,9 @@ import {
 	signalDisplayOf,
 	truncate,
 } from "@maple/backend-notifications/alert-formatting"
+import { resolveSignalDisplay } from "@maple/backend-notifications/alert-signal-display"
 import { PUSH_CHANNEL } from "./alert-escalation-runs"
+import { decodeStoredAlertRuleMetadata, selectStoredAlertRules } from "./AlertRuleModel"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
 import { AlertRuntime } from "@maple/backend-notifications/AlertRuntime"
 import { ChatAlertPoster } from "@maple/backend-notifications/ChatAlertPoster"
@@ -111,8 +114,8 @@ export const renderPagePush = (
 	const severity = context.severity === "critical" ? "Critical" : "Warning"
 	const observed = truncate(formatObservedSummary(context), PAGE_BODY_LIMIT)
 	// An uptime error, an anomaly, a check's own reason or "No data" is already a sentence; a
-	// measured value needs its name. A query rule's name and unit live on the rule, which a queued
-	// page does not carry, so its numbers stand bare rather than under the word "query".
+	// measured value needs its name. A query rule's name and unit live on the rule; when that is
+	// gone, its numbers stand bare rather than under the word "query".
 	const saysItself =
 		context.signalType === "uptime" ||
 		context.signalType === "anomaly" ||
@@ -335,6 +338,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 						PG.from(AlertIncidents)
 							.select(
 								"status",
+								"ruleId",
 								"acknowledgedAt",
 								"firstTriggeredAt",
 								"severity",
@@ -345,6 +349,34 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 							.limit(1),
 					),
 				).pipe(Effect.map(Arr.head))
+
+			/**
+			 * What a query rule measures, and its unit: only the rule row names it. A rule that is gone
+			 * or unreadable costs the page its wording, never the page.
+			 */
+			const signalDisplayFor = Effect.fnUntraced(function* (
+				orgId: OrgId,
+				ruleId: AlertRuleId,
+				signalType: AlertSignalType,
+			) {
+				if (signalType !== "builder_query" && signalType !== "raw_query") return Option.none()
+				const rule = yield* dbExecute((db) =>
+					db.run(
+						selectStoredAlertRules()
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(ruleId)])
+							.limit(1),
+					),
+				).pipe(Effect.map(Arr.head))
+				if (Option.isNone(rule)) return Option.none()
+				const { queryBuilderDraft } = yield* decodeStoredAlertRuleMetadata(rule.value)
+				return Option.some(
+					resolveSignalDisplay({
+						signalType,
+						queryBuilderDraft,
+						rawQueryReducer: rule.value.reducer,
+					}),
+				)
+			}, Effect.orElseSucceed(Option.none))
 
 			const sendEmail = (
 				row: AlertMemberNotificationRow,
@@ -602,13 +634,30 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				const payload = decodePayload(row.payloadJson)
 				// Queued with Maple's links; a product's org opens them in its own app.
 				const links = yield* orgProduct.deliveryLinks(row.orgId)
-				const input = Option.map(payload, (value) => {
-					const card = cardInput(row, value, links.baseUrl, claimedAt)
-					return {
-						...card,
-						linkUrl: links.rebase(card.linkUrl),
-					}
-				})
+				const input = yield* Effect.transposeOption(
+					Option.map(
+						payload,
+						Effect.fnUntraced(function* (value) {
+							const card = cardInput(row, value, links.baseUrl, claimedAt)
+							const signalDisplay = yield* signalDisplayFor(
+								row.orgId,
+								incident.value.ruleId,
+								card.context.signalType,
+							)
+							return {
+								...card,
+								context: {
+									...card.context,
+									...Option.match(signalDisplay, {
+										onNone: () => undefined,
+										onSome: (signalDisplay) => ({ signalDisplay }),
+									}),
+								},
+								linkUrl: links.rebase(card.linkUrl),
+							}
+						}),
+					),
+				)
 				const attempt: Attempt =
 					Option.isNone(payload) || Option.isNone(input)
 						? failure(FailureMessages.unreadable, false)

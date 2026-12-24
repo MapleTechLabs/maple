@@ -32,6 +32,26 @@ struct WidgetDataTests {
 		#expect(data.number == 340)
 	}
 
+	@Test(arguments: [("first", 130.0), ("avg", 110), ("min", 90), ("max", 130)])
+	func reduceLeavesOutBucketsWithoutAReading(aggregate: String, expected: Double) throws {
+		var transform = WidgetTransform()
+		transform.reduceField = "value"
+		transform.reduceAggregate = aggregate
+		let data = WidgetData(
+			response: try json(#"{"data":[{"bucket":"b1"},{"bucket":"b2","A":130},{"bucket":"b3","A":90}]}"#),
+			transform: transform
+		)
+		#expect(data.number == expected)
+	}
+
+	@Test func reduceKeepsAMeasuredZero() throws {
+		var transform = WidgetTransform()
+		transform.reduceField = "A"
+		transform.reduceAggregate = "avg"
+		let data = WidgetData(response: try json(#"{"data":[{"bucket":"b1","A":0},{"bucket":"b2","A":10}]}"#), transform: transform)
+		#expect(data.number == 5)
+	}
+
 	@Test func reduceOfNoRowsIsZero() throws {
 		var transform = WidgetTransform()
 		transform.reduceField = "value"

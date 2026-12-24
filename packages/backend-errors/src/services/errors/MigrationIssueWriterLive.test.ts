@@ -197,7 +197,7 @@ describe("MigrationIssueWriterLive", () => {
 					[
 						"comment",
 						{
-							body: `Imported from sentry: ${record.url}\n\n${record.exception.stack}`,
+							body: `Imported from sentry: ${record.url}\n\nIts occurrences up to now stay in sentry. New ones show up here.\n\n${record.exception.stack}`,
 							visibility: "internal",
 						},
 					],
@@ -332,6 +332,22 @@ describe("MigrationIssueWriterLive", () => {
 			assert.strictEqual((yield* only).workflowState, "done")
 			// Open again in the old tool.
 			yield* importIssue(record)
+			assert.deepInclude(yield* only, {
+				workflowState: "triage",
+				resolvedAt: null,
+				lastResolvedAt: Date.parse(record.last_seen),
+			})
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
+	it.effect("opens an issue again with any of the old issues in it", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const other = { ...record, source_id: "4002" }
+			yield* importIssue({ ...record, status: "resolved" })
+			yield* importIssue({ ...other, status: "ignored", ignored_until: "2099-01-01T00:00:00Z" })
+			assert.strictEqual((yield* only).workflowState, "done")
+			yield* importIssue(other)
 			assert.strictEqual((yield* only).workflowState, "triage")
 		}).pipe(Effect.provide(makeLayer())),
 	)

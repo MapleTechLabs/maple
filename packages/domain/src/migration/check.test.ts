@@ -60,6 +60,7 @@ it("says in a line what came out", () => {
 	expect(checkSummary("dashboard", [part(), differing])).toBe("1 of 2 widgets differs")
 	expect(checkSummary("dashboard", [part(), part()])).toBe("All 2 widgets match")
 	expect(checkSummary("dashboard", [differing])).toBe("Its widget differs")
+	expect(checkSummary("dashboard", [])).toBe("Only text, so there is nothing to compare")
 	expect(checkSummary("alert", [part({ name: "fired" })])).toBe("The same as in the old tool")
 	expect(checkSummary("alert", [part({ name: "fired", expected: 1, actual: 6, matches: false })])).toBe(
 		"Times fired: 1 in the old tool, 6 in Maple",
@@ -91,6 +92,9 @@ describe("checkStateAfter", () => {
 		expect(checkStateAfter(accepted, [differing])).toBe("accepted")
 		expect(checkStateAfter(accepted, [{ ...differing, actual: 201 }])).toBe("differs")
 		expect(checkStateAfter(accepted, [differing, part()])).toBe("differs")
+		// The same numbers, but one of them no longer counts as a match.
+		const both = { checkState: "accepted", check: { ...check, parts: [differing, part()] } } as const
+		expect(checkStateAfter(both, [differing, { ...part(), matches: false }])).toBe("differs")
 		expect(checkStateAfter(accepted, [part()])).toBe("matches")
 
 		const noData = part({ actual: null, matches: false })

@@ -17,7 +17,7 @@ import {
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { API_KEY_PREFIX, generateApiKey, hashApiKey } from "@maple/backend-platform/credential-tokens"
-import { ApiKeys, type ApiKeyRow } from "@maple/db/tables"
+import { ApiKeys, type ApiKeyRow, MigrationAgents } from "@maple/db/tables"
 import {
 	Number as Num,
 	Clock,
@@ -46,6 +46,7 @@ import {
 	pinnedGrants,
 } from "@maple/backend-core/auth/pinned-authority"
 import { API_KEY_DEFAULT_ROLES } from "@maple/backend-core/auth/bearer-token"
+import { replaceMigrationKey } from "@maple/backend-core/migration/migration-agent"
 
 export interface ResolvedApiKey {
 	readonly orgId: OrgId
@@ -366,6 +367,22 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				return Option.flatMap(readKeyRoleMetadata(row.metadataJson), (metadata) =>
 					metadata.roles === null ? Option.none() : Option.some(keyGrants(metadata)),
 				)
+			})
+
+			/** Whether a coding agent got the key for a migration: such a key ends with the migration. */
+			const isMigrationKey = Effect.fn("ApiKeysService.isMigrationKey")(function* (
+				orgId: OrgId,
+				keyId: ApiKeyId,
+			) {
+				const agents = yield* dbExecute((db) =>
+					db.run(
+						PG.from(MigrationAgents)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId), $.apiKeyId.eq(keyId)])
+							.limit(1),
+					),
+				)
+				return agents.length > 0
 			})
 
 			/**
@@ -740,6 +757,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 									createdByEmail,
 								}),
 							)
+							yield* replaceMigrationKey(db, orgId, keyId, id)
 							return source
 						}),
 					),
@@ -953,6 +971,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				get,
 				getManageable,
 				pinnedGrants: pinnedGrantsOf,
+				isMigrationKey,
 				list,
 				hasUsedKeyOfKind,
 				create,

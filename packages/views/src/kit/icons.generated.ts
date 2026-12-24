@@ -3,9 +3,11 @@
 // and "__icon_id__" an icon's own `useId`.
 
 import {
+	CheckIcon,
 	ChevronDownIcon,
 	ChevronExpandYIcon,
 	ChevronRightIcon,
+	ChevronUpIcon,
 	LoaderIcon,
 	MagnifierIcon,
 	MapleMark,
@@ -1653,18 +1655,7 @@ export const ICON_TREES = {
 		"M12 22H12.01",
 		"M14 20H14.01",
 	),
-	CheckIcon: strokeIcon(
-		"M9.99999 18H10.01",
-		"M12 16H12.01",
-		"M7.99999 16H8.00999",
-		"M14 14H14.01",
-		"M5.99999 14H6.00999",
-		"M3.99999 12H4.00999",
-		"M22 6H22.01",
-		"M16 12H16.01",
-		"M18 10H18.01",
-		"M20 8H20.01",
-	),
+	CheckIcon,
 	ChevronDownIcon,
 	ChevronExpandYIcon,
 	ChevronLeftIcon: strokeIcon(
@@ -1679,17 +1670,7 @@ export const ICON_TREES = {
 		"M15.01 4H15",
 	),
 	ChevronRightIcon,
-	ChevronUpIcon: strokeIcon(
-		"M12 7.01001L12 7.00001",
-		"M10 9.01001L10 9.00001",
-		"M14 9.01001L14 9.00001",
-		"M16 11.01L16 11",
-		"M8 11.01L8 11",
-		"M6 13.01L6 13",
-		"M18 13.01L18 13",
-		"M20 15.01L20 15",
-		"M4 15.01L4 15",
-	),
+	ChevronUpIcon,
 	CircleIcon: strokeIcon(
 		"M8 2L16 2",
 		"M8 22L16 22",

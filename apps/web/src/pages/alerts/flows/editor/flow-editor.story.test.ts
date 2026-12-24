@@ -9,7 +9,7 @@ import { UNSET_RULE } from "../../model/flows/graph"
 
 import { FLOW, RULES } from "../../model/flows/test-fixtures"
 import { Navigate, ShowToast } from "../../../../app-requests"
-import { FlowEditorMessage as Msg, SaveFlow } from "./messages"
+import { DeleteFlow, FlowEditorMessage as Msg, SaveFlow } from "./messages"
 import { type FlowEditorModel, NEW_NAME } from "./model"
 import { editing, NAMES, NEW, pendingNames, run, settle, story, type StoryS } from "./scene"
 
@@ -64,6 +64,31 @@ describe("alert flow editor steps", () => {
 			}, editing()),
 		).resolves.toBeUndefined()
 	})
+
+	it("deleting a flow asks first, says why it failed, and leaves without the unsaved-changes question", () =>
+		expect(
+			steps((s) => {
+				send(s, Msg.ChangedName({ value: "Checkout, renamed" }))
+				s.send(Msg.ClickedDelete())
+				expect(s.model.isDeleteOpen).toBe(true)
+				expect(s.pending).toHaveLength(0)
+				s.send(Msg.ClickedConfirmDelete()).keepPending(DeleteFlow)
+				// The dialog stays while the write is out, and a second click sends nothing.
+				s.send(Msg.RequestedCloseDeleteDialog())
+				s.send(Msg.ClickedConfirmDelete())
+				expect(s.model.isDeleteOpen).toBe(true)
+				s.resolve(
+					DeleteFlow,
+					Msg.FailedDelete({ failure: toLoadFailure(new globalThis.Error("down")) }),
+				)
+				expect(s.model.deleteFailure).not.toBeNull()
+				expect(s.subscriptions).toContain("blocking:true")
+				s.send(Msg.ClickedConfirmDelete()).keepPending(DeleteFlow)
+				expect(s.subscriptions).not.toContain("blocking:true")
+				s.resolve(DeleteFlow, Msg.SucceededDelete())
+				s.resolve(Navigate, Component.noop)
+			}, editing()),
+		).resolves.toBeUndefined())
 
 	it("a new flow's draft is locked while its create is out, and opens again when it fails", () =>
 		expect(

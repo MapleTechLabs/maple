@@ -21,7 +21,8 @@ import {
 	type MigrationImportState,
 	MigrationUnavailableError,
 } from "@maple/domain/migration/model"
-import { firstLiveAt, movingServices } from "@maple/domain/migration/next-step"
+import { utcDayOf } from "@maple/domain/migration/history-range"
+import { firstLiveAt, movingServices, serviceLiveSince } from "@maple/domain/migration/next-step"
 import type { RetentionDaysBySignal } from "@maple/domain/retention"
 import type { MigrationId, OrgId } from "@maple/primitives"
 import { MigrationUploadBucket } from "@maple/backend-platform/bindings"
@@ -72,7 +73,7 @@ import {
 	saveFileProgress,
 	sumImportedFiles,
 } from "./import-files"
-import { type ImportDay, planImport } from "./import-plan"
+import { type ImportDay, keyOf, planImport } from "./import-plan"
 import { loadImportedBefore, readKnownDays, saveKnownDays } from "./known-days"
 import { liveSearchOf, nextFull, readLiveServices, saveLiveServices } from "./live-detection"
 import { migrationUploadPrefix } from "./object-key"
@@ -93,9 +94,11 @@ const NEXT_DAY_MS = Num.multiply(15, SECOND_MS)
 const RETRY_MS = MINUTE_MS
 /** While the import waits for uploads, for the last services or for a warehouse that does not answer. */
 const WAIT_MS = Num.multiply(5, MINUTE_MS)
-/** Between two tries while the plan takes no more. */
+/** Between two tries while the plan takes no more, or of the rest of an ended migration's days. */
 const LIMIT_RETRY_MS = Num.multiply(10, MINUTE_MS)
 const BACKOFF_MAX_MS = Num.multiply(60, MINUTE_MS)
+/** How long the rest of a begun day is tried after the end of its migration. */
+const FINISH_DAYS_FOR_MS = MIGRATION_DAY_MS
 /** Failures in a row before the import gives up: about four hours of a gateway that is down. */
 const MAX_OUTAGES = 8
 /** Batches refused in a row before the import gives up. A single one is skipped, so it never blocks the rest. */
@@ -109,6 +112,8 @@ const earliest = (a: number | null, b: number | null) => (a === null || b === nu
 
 /** A minute, doubled per failure in a row, up to an hour. */
 const backoffMs = (failures: number) => Num.min(BACKOFF_MAX_MS, Num.multiply(MINUTE_MS, 2 ** failures))
+
+const isEnded = ({ finishedAt, stoppedAt }: MigrationRow) => finishedAt !== null || stoppedAt !== null
 
 export interface MigrationImportServiceApi {
 	/** One turn. Answers when the next one is due, or null when nothing is left to wait for. */
@@ -374,14 +379,45 @@ export class MigrationImportService extends Context.Service<
 							),
 						)
 
+		/** Later migrations leave these days out, so a person has to know that they are not whole. */
+		const tellPartial = (migration: MigrationRow, days: ReadonlyArray<ImportDay>) =>
+			Effect.forEach(
+				// Issues are sent whole again each time.
+				Arr.filter(days, ({ signal }) => signal !== "issues"),
+				({ signal, day }) =>
+					tell(migration, {
+						tone: "warn",
+						text: `Only a part of the ${signal} of ${day} is in Maple`,
+					}),
+				{ discard: true },
+			)
+
 		const dropDay = (migration: MigrationRow, day: ImportDay, now: number) =>
 			Effect.gen(function* () {
 				const files = yield* dbExecute((db) => loadFilesOfDay(db, migration, day))
-				yield* dbExecute((db) => db.transaction(dropFilesOfDay(db, migration, day, files, now)))
+				const isPartial = yield* dbExecute((db) =>
+					db.transaction(dropFilesOfDay(db, migration, day, files, now)),
+				)
 				yield* Effect.forEach(files, deleteObject, { discard: true })
+				if (isPartial) yield* tellPartial(migration, [day])
 			})
 
-		/** Looks for services that went live. A warehouse that does not answer costs only this look. */
+		const withFound = <A extends { readonly service: string }>(
+			services: ReadonlyArray<MigrationServiceRow>,
+			found: ReadonlyArray<A>,
+			change: (found: A) => Partial<MigrationServiceRow>,
+		) =>
+			Arr.map(services, (service) =>
+				Option.match(
+					Arr.findFirst(found, (one) => one.service === service.service),
+					{ onNone: () => service, onSome: (one) => ({ ...service, ...change(one) }) },
+				),
+			)
+
+		/**
+		 * Looks for services that went live. Each new one moves the end of the history, so the days Maple
+		 * already has are looked up again with it. A warehouse that does not answer costs only this look.
+		 */
 		const detectLive = Effect.fnUntraced(function* (
 			migration: MigrationRow,
 			services: ReadonlyArray<MigrationServiceRow>,
@@ -392,28 +428,37 @@ export class MigrationImportService extends Context.Service<
 			if (search === null || search.dueAt > now) return before
 			return yield* Effect.gen(function* () {
 				const found = yield* readLiveServices(warehouse, migration.orgId, search, now)
+				const live = withFound(services, found, ({ liveSince }) => ({ liveSince }))
+				const firstLive = firstLiveAt(movingServices(live))
+				const known =
+					migration.importStartedAt !== null &&
+					firstLive !== null &&
+					Arr.some(found, ({ isNew }) => isNew)
+						? yield* readKnownDays(warehouse, migration, live, {
+								...(yield* dbExecute((db) => loadImportedBefore(db, migration))),
+								retention: (yield* retention.get(migration.orgId)).days,
+								firstLive,
+								now,
+							})
+						: []
 				yield* dbExecute((db) =>
 					db.transaction(
-						Effect.andThen(
-							saveLiveServices(db, migration, found, now),
-							db.run(
-								PG.update(Migrations)
-									.set({ liveLookedAt: now })
-									.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
-							),
+						Effect.all(
+							[
+								saveLiveServices(db, migration, found, now),
+								saveKnownDays(db, migration, known, now),
+								db.run(
+									PG.update(Migrations)
+										.set({ liveLookedAt: now })
+										.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
+								),
+							],
+							{ discard: true },
 						),
 					),
 				)
 				return {
-					services: Arr.map(services, (service) =>
-						Option.match(
-							Arr.findFirst(found, (live) => live.service === service.service),
-							{
-								onNone: () => service,
-								onSome: ({ liveSince }) => ({ ...service, liveSince }),
-							},
-						),
-					),
+					services: withFound(live, known, ({ knownDays }) => ({ knownDays })),
 					liveLookedAt: now,
 				}
 			}).pipe(
@@ -432,20 +477,31 @@ export class MigrationImportService extends Context.Service<
 
 		/**
 		 * The services with the days Maple already has of them, looked up when the import begins and for
-		 * a service reported later. Null when the warehouse does not answer: without them nothing may be
-		 * imported, or it would be there twice.
+		 * a service reported later. A service that does not count as live may send all the same, so it is
+		 * looked up again before the days from the switch on. Null when the warehouse does not answer:
+		 * without them nothing may be imported, or it would be there twice.
 		 */
 		const withKnownDays = Effect.fnUntraced(function* (
 			migration: MigrationRow,
 			services: ReadonlyArray<MigrationServiceRow>,
+			importable: ReadonlyArray<ImportDay>,
 			context: Omit<Parameters<typeof readKnownDays>[3], "firstLive">,
 		) {
-			const open =
-				migration.importStartedAt === null
-					? services
-					: Arr.filter(services, (service) => service.knownDays === null)
 			const firstLive = firstLiveAt(movingServices(services))
-			if (open.length === 0 || firstLive === null) return services
+			if (firstLive === null) return services
+			const switchDay = utcDayOf(firstLive)
+			const isAfterSwitch = Arr.some(
+				importable,
+				({ signal, day }) => signal !== "issues" && day >= switchDay,
+			)
+			const open = Arr.filter(
+				services,
+				({ knownDays, liveSince }) =>
+					migration.importStartedAt === null ||
+					knownDays === null ||
+					(isAfterSwitch && serviceLiveSince(liveSince) === null),
+			)
+			if (open.length === 0) return services
 			const found = yield* readKnownDays(warehouse, migration, open, { ...context, firstLive }).pipe(
 				Effect.tap((known) =>
 					dbExecute((db) => db.transaction(saveKnownDays(db, migration, known, context.now))),
@@ -457,17 +513,7 @@ export class MigrationImportService extends Context.Service<
 					),
 				),
 			)
-			return found === null
-				? null
-				: Arr.map(services, (service) =>
-						Option.match(
-							Arr.findFirst(found, (known) => known.service === service.service),
-							{
-								onNone: () => service,
-								onSome: ({ knownDays }) => ({ ...service, knownDays }),
-							},
-						),
-					)
+			return found === null ? null : withFound(services, found, ({ knownDays }) => ({ knownDays }))
 		})
 
 		/** Read before every batch: a person's pause or stop takes effect after the current one. */
@@ -526,12 +572,16 @@ export class MigrationImportService extends Context.Service<
 					? Option.none<Uint8Array>()
 					: yield* bucket.getBytes(file.objectKey).pipe(Effect.mapError(unavailable("bucket")))
 			if (Option.isNone(object)) {
-				const isGone = yield* dbExecute((db) => db.transaction(dropMissingFile(db, file)))
-				if (isGone) {
-					yield* tell(turn.migration, {
-						tone: "warn",
-						text: `Part ${file.part} of the ${file.signal} of ${file.day} is missing and has to be sent again`,
-					})
+				const goneAt = yield* Clock.currentTimeMillis
+				const isGone = yield* dbExecute((db) => db.transaction(dropMissingFile(db, file, goneAt)))
+				// `finishBegunDays` says itself which days are not whole.
+				if (isGone && !isEnded(turn.migration)) {
+					yield* file.importedRecords > 0 && file.signal !== "issues"
+						? tellPartial(turn.migration, [file])
+						: tell(turn.migration, {
+								tone: "warn",
+								text: `Part ${file.part} of the ${file.signal} of ${file.day} is missing and has to be sent again`,
+							})
 				}
 				return { _tag: "DayChanged" } as const
 			}
@@ -547,12 +597,7 @@ export class MigrationImportService extends Context.Service<
 				if (startsAt >= turn.endsAt) return { _tag: "TimeIsUp" } as const
 				const current = yield* readMigration(file.orgId, file.migrationId)
 				const migration = Option.getOrNull(current)
-				if (
-					migration === null ||
-					migration.finishedAt !== null ||
-					migration.stoppedAt !== null ||
-					migration.importState === "paused"
-				) {
+				if (migration === null || (migration.importState === "paused" && !isEnded(migration))) {
 					return { _tag: "Paused" } as const
 				}
 				const { stop, counts, refusal, isTaken, isMetered } = yield* turn.importBatch(file, lines)
@@ -686,6 +731,8 @@ export class MigrationImportService extends Context.Service<
 
 		/** Every file of one day. Returns why it stopped early. */
 		const importDay = Effect.fnUntraced(function* (turn: Turn, day: ImportDay, toolName: string) {
+			const current = yield* readMigration(turn.migration.orgId, turn.migration.id)
+			if (Option.isNone(current) || isEnded(current.value)) return { _tag: "Paused" } as const
 			const files = yield* dbExecute((db) => loadFilesOfDay(db, turn.migration, day))
 			return yield* untilStopped(Stream.fromIterable(files), (file) =>
 				Effect.tap(importFile(turn, file), (stop) =>
@@ -821,9 +868,10 @@ export class MigrationImportService extends Context.Service<
 			}
 
 			const importedBefore = yield* dbExecute((db) => loadImportedBefore(db, migration))
-			const services = yield* withKnownDays(migration, live.services, {
+			const services = yield* withKnownDays(migration, live.services, plan.importable, {
 				retention: kept,
 				own: importedBefore.own,
+				earlier: importedBefore.earlier,
 				now,
 			})
 			if (services === null) return nextFull(RETRY_MS, now)
@@ -838,7 +886,7 @@ export class MigrationImportService extends Context.Service<
 			const importBatch = yield* batches.open({
 				migration,
 				services,
-				importedBefore: importedBefore.earlier,
+				earlier: importedBefore.earlier,
 			})
 			const refusedBefore = yield* dbExecute((db) =>
 				countRefusedFiles(db, migration, MAX_REFUSED_BATCHES),
@@ -880,6 +928,68 @@ export class MigrationImportService extends Context.Service<
 			return earliest(Option.getOrNull(after)?.nextAttemptAt ?? null, lookAgainAt)
 		})
 
+		/**
+		 * The rest of the days a migration had begun when it ended. A later migration leaves out every day
+		 * this one brought anything of, so a half day would stay a gap. Answers when to go on, or null:
+		 * all of them are in, or the rest was refused or found no way in for a day.
+		 */
+		const finishBegunDays = Effect.fn("MigrationImport.finishBegunDays")(function* (
+			migration: MigrationRow,
+			now: number,
+		) {
+			const facts = yield* loadFacts(migration)
+			const importedBefore = yield* dbExecute((db) => loadImportedBefore(db, migration))
+			const pending = new Set(Arr.map(facts.pending, keyOf))
+			const complete = new Set(Arr.map(facts.completeDays, keyOf))
+			const half = Arr.filter(importedBefore.own, (day) => pending.has(keyOf(day)))
+			const begun = Arr.filter(half, (day) => complete.has(keyOf(day)))
+			yield* Effect.annotateCurrentSpan({
+				"maple.org_id": migration.orgId,
+				"maple.migration.id": migration.id,
+				"maple.migration.days_begun": begun.length,
+			})
+			if (half.length === 0) return null
+			const turn: Turn = {
+				migration,
+				importBatch: yield* batches.open({
+					migration,
+					services: facts.services,
+					earlier: importedBefore.earlier,
+				}),
+				endsAt: Num.sum(now, TURN_MS),
+				refusedInARow: yield* Ref.make(0),
+			}
+			const finishDay = Effect.fnUntraced(function* (day: ImportDay) {
+				const files = yield* dbExecute((db) => loadFilesOfDay(db, migration, day))
+				const stopped = yield* untilStopped(Stream.fromIterable(files), (file) =>
+					// What is refused holds up nothing else.
+					Effect.map(importFile(turn, file), (stop) =>
+						stop?._tag === "Failed" && stop.isRefusal ? null : stop,
+					),
+				)
+				if (stopped?._tag !== "DayChanged") return stopped
+				// A file is gone from the bucket, so no other part of the day can be claimed.
+				const lostAt = yield* Clock.currentTimeMillis
+				yield* dropDay(migration, day, lostAt)
+				return null
+			})
+			const stop = yield* untilStopped(Stream.fromIterable(begun), finishDay)
+			const triedAt = yield* Clock.currentTimeMillis
+			if (stop?._tag === "TimeIsUp") return Num.sum(triedAt, NEXT_DAY_MS)
+			const endedAt = migration.finishedAt ?? migration.stoppedAt ?? now
+			if (stop !== null && triedAt < Num.sum(endedAt, FINISH_DAYS_FOR_MS)) {
+				return Num.sum(triedAt, stop._tag === "Busy" ? stop.waitMs : LIMIT_RETRY_MS)
+			}
+			const left = yield* loadFacts(migration)
+			const isLeft = new Set(Arr.map(left.pending, keyOf))
+			yield* Effect.forEach(
+				Arr.filter(half, (day) => isLeft.has(keyOf(day))),
+				(day) => dropDay(migration, day, triedAt),
+				{ discard: true },
+			)
+			return null
+		})
+
 		const run = Effect.fn("MigrationImportService.run")(function* (orgId: OrgId, id: MigrationId) {
 			yield* Effect.annotateCurrentSpan({ "maple.org_id": orgId, "maple.migration.id": id })
 			const now = yield* Clock.currentTimeMillis
@@ -892,10 +1002,12 @@ export class MigrationImportService extends Context.Service<
 				}
 			}
 			const migration = claimed.value
-			const isOver = migration.finishedAt !== null || migration.stoppedAt !== null
 			const turn = Effect.gen(function* () {
 				// Also when the feature was turned off since: the files of an ended migration go away.
-				if (isOver) return yield* Effect.as(cleanUp(migration), null)
+				if (isEnded(migration)) {
+					const goOnAt = yield* finishBegunDays(migration, now)
+					return goOnAt === null ? yield* Effect.as(cleanUp(migration), null) : goOnAt
+				}
 				const flags = yield* featureFlags.known(orgId)
 				// Unreadable is not off: ask again instead of waiting for the hourly round.
 				if (Option.isNone(flags)) return nextFull(RETRY_MS, now)

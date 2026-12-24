@@ -56,7 +56,9 @@ const viewSearch = (search: GcpSearch, view: string): GcpSearch => ({
 /** The view tab's link. */
 export const viewHref = (search: GcpSearch, view: string): string => hrefOfSearch(viewSearch(search, view))
 
-const navigate = (search: GcpSearch) => Navigate.make({ url: hrefOfSearch(search), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: GcpSearch, isReplace = false) =>
+	Navigate.make({ url: hrefOfSearch(search), isReplace })
 
 /** A resource filter picked a value: "all" leaves the URL. */
 const resourceFilter = (search: GcpSearch, key: "type" | "project", value: string) =>
@@ -76,7 +78,7 @@ export const GcpListPageNoDeps = GcpListDef.make({
 		ClickedRetryResources: ($) => $.run(RefreshGcpResources.make({})),
 		ClickedScope: ($, { scope }) => $.run(navigate({ ...$.props.search, scope })),
 		ChangedSearch: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined })),
 		ClickedClearRegion: ($) =>
 			$.run(navigate({ ...$.props.search, region: undefined, scope: undefined })),
@@ -96,7 +98,7 @@ export const GcpListPageNoDeps = GcpListDef.make({
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshGcpInfra.make({})],
 			completeSpin: (version) => CompleteGcpReloadSpin.make({ version }),
 		}),

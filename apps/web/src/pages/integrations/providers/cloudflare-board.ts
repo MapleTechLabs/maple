@@ -60,7 +60,11 @@ export type BoardInputs = Readonly<{
 
 const DETAILS_CLASS = "cursor-help font-medium underline decoration-dotted underline-offset-2"
 
-export const DetailView = (h: H, detail: ZoneDetail, clock: Clock): ReadonlyArray<Content | string> =>
+export const DetailView = <M>(
+	h: Html.H<M>,
+	detail: ZoneDetail,
+	clock: Clock,
+): ReadonlyArray<View.Content<M> | string> =>
 	detail._tag === "Text"
 		? [detail.text]
 		: detail._tag === "Since"
@@ -74,6 +78,7 @@ export const DetailView = (h: H, detail: ZoneDetail, clock: Clock): ReadonlyArra
 								h.span
 									.attrs({
 										"data-base-ui-tooltip-trigger": "",
+										tabindex: "0",
 										class: DETAILS_CLASS,
 										"data-slot": "tooltip-trigger",
 										...tooltipTrigger(detail.raw),

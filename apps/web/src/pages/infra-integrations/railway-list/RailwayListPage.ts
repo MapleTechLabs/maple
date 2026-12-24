@@ -17,7 +17,7 @@ import { filterServices, formatVcpu, hasConfiguredLimits, SortKey, unsyncedEnvir
 import type { RailwayServiceRow } from "../model/railway/model"
 import { countLabel } from "../../infra/model/kit/page-parts"
 import { providerBrand } from "../../../kit/providers"
-import { nextSort, sortStateOf } from "../../../kit/table-sort"
+import { clickedUrlSort, type Sort, sortFromUrl } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraRailwaySearch } from "../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
@@ -47,6 +47,9 @@ import { pickTimeSearch } from "../../../kit/view-tabs"
 
 export const DEFAULT_PRESET = "6h"
 
+/** Without a chosen column: the services using the most memory first. */
+const DEFAULT_SORT: Sort<SortKey> = { key: "memoryMax", dir: "desc" }
+
 /** Re-reads while the page is empty, so a just-connected account fills in without a reload. */
 const EMPTY_REFRESH = Duration.seconds(15)
 
@@ -66,7 +69,7 @@ export const RailwayListMessage = UiSchema.TaggedEnum({
 })
 type Msg = typeof RailwayListMessage.Type
 
-const RailwayListModel = Schema.Struct({ sort: sortStateOf(SortKey), ...FrameFields })
+const RailwayListModel = Schema.Struct(FrameFields)
 type Model = typeof RailwayListModel.Type
 
 export const CompleteRailwayReloadSpin = reloadSpin("railway-list/CompleteReloadSpin", (version) =>
@@ -99,8 +102,9 @@ const RailwayListDef = Html.component({
 type H = Html.H<Msg>
 type Services = AsyncResult.AsyncResult<ReadonlyArray<RailwayServiceRow>, LoadFailure>
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraRailway({ search })), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraRailway({ search })), isReplace })
 
 const isEmpty = (services: Services): boolean =>
 	AsyncResult.isSuccess(services) && services.value.length === 0
@@ -186,7 +190,7 @@ const ServicesList = (
 								environments: state.status.environments,
 								authFailed: state.status.authFailed,
 								showLimits: hasConfiguredLimits(services),
-								sort: state.model.sort,
+								sort: sortFromUrl(state.search, DEFAULT_SORT),
 								clock: state.clock,
 								tooltip,
 								timeSearch: pickTimeSearch(state.search),
@@ -271,18 +275,25 @@ const StatusView = (
 }
 
 export const RailwayListPageNoDeps = RailwayListDef.make({
-	init: ($) => $.set({ sort: { key: "memoryMax", dir: "desc" }, ...initFrame() }),
+	init: ($) => $.set(initFrame()),
 	update: {
 		ChangedSearch: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined })),
 		ClickedSort: ($, { key }) =>
-			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["displayName"] }) }),
+			$.run(
+				navigate({
+					...$.props.search,
+					...clickedUrlSort(sortFromUrl($.props.search, DEFAULT_SORT), key, DEFAULT_SORT, {
+						stringKeys: ["displayName"],
+					}),
+				}),
+			),
 		// The window re-reads up to now; a custom range cannot move, so its read refetches too.
 		...frameHandlers({
 			message: RailwayListMessage,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshRailway.make({})],
 			completeSpin: (version) => CompleteRailwayReloadSpin.make({ version }),
 		}),

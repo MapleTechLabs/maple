@@ -48,6 +48,10 @@ export type GcpSparks = ReadonlyMap<string, ReadonlyMap<string, ReadonlyArray<nu
 
 export const NO_GCP_SPARKS: GcpSparks = new Map()
 
+/** Buckets of an hour or more in whole hours: only those can be read from the hourly rollup. */
+export const gcpRollupBucketSeconds = (seconds: number): number =>
+	seconds < 3600 ? seconds : Num.multiply(Num.round(Num.divideUnsafe(seconds, 3600), 0), 3600)
+
 /** About 24 buckets over the window, in whole minutes: the poller stores one point per minute. */
 export const GCP_SPARKLINE_BUCKETS = 24
 
@@ -58,11 +62,13 @@ export const gcpWindowSeconds = (startTime: string, endTime: string): number =>
 
 export function gcpSparklineBucketSeconds(startTime: string, endTime: string): number {
 	const windowSeconds = gcpWindowSeconds(startTime, endTime)
-	return Num.ReducerMax.combine(
-		60,
-		Num.multiply(
-			Math.ceil(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, GCP_SPARKLINE_BUCKETS), 60)),
+	return gcpRollupBucketSeconds(
+		Num.ReducerMax.combine(
 			60,
+			Num.multiply(
+				Math.ceil(Num.divideUnsafe(Num.divideUnsafe(windowSeconds, GCP_SPARKLINE_BUCKETS), 60)),
+				60,
+			),
 		),
 	)
 }

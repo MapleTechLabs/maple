@@ -128,6 +128,7 @@ export const ToolToolbar = <M>(h: Html.H<M>, options: ToolToolbarOptions<M>) => 
 				? filters
 				: SearchInput(h, {
 						id: search.inputId,
+						shortcutFocus: "search",
 						size: "sm",
 						className: "w-full max-w-sm font-mono",
 						placeholder: search.placeholder ?? "Tool name…",

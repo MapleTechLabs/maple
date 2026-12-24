@@ -47,7 +47,7 @@ import { PodPeek } from "./PodPeek"
 import { FiltersRail } from "./PodsFilters"
 import { PodsArea, SummaryBand } from "./view"
 
-/** Stepping and closing replace history: walking fifty rows must not leave fifty entries. */
+/** Typing, stepping and closing replace history: walking fifty rows must not leave fifty entries. */
 const navigate = (search: Search, isReplace = false) =>
 	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesPods({ search })), isReplace })
 
@@ -65,7 +65,7 @@ export const PodsListPageNoDeps = PodsListDef.make({
 		}).run(ReadPodsFilterSections()),
 	update: {
 		ChangedQuery: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ReadQuery: ($, { q }) =>
 			q === $.model.debouncedQuery ? $.model : $.run(DebouncePodsSearch.make({ query: q })),
 		ElapsedSearchDebounce: ($, { query }) =>

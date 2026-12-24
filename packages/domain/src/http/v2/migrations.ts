@@ -141,7 +141,10 @@ export const V2MigrationHistory = Schema.Struct({
 	bytes: Schema.NullOr(Schema.Number),
 	uploaded_records: Schema.Number,
 	imported_records: Schema.Number,
-	cut_records: Schema.Number.annotate({ description: "Left out because the service was live by then." }),
+	cut_records: Schema.Number.annotate({
+		description:
+			"Left out because Maple has them already, from the service itself or an earlier migration.",
+	}),
 	refused_records: Schema.Number,
 	usage_usd: Schema.NullOr(Schema.Number).annotate({
 		description:

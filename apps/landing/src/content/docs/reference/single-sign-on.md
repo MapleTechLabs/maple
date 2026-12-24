@@ -111,7 +111,7 @@ Every provisioned user needs an email address in the SCIM `emails` attribute, on
 
 ### Manage the SCIM connection
 
-- **Rotate token** issues a new token. The old token keeps working for a short grace period, so you can update the IdP without interrupting provisioning.
+- **Roll token** issues a new token. The old token keeps working for a short grace period, so you can update the IdP without interrupting provisioning.
 - **Pause** stops provisioning. Members already provisioned stay in the organization, and provisioning picks up where it left off when you resume.
 - **Remove** stops provisioning and removes the memberships that only SCIM granted. Members who joined another way are not affected, and no user account is deleted. To lock someone out, deactivate them in the IdP before you remove SCIM.
 

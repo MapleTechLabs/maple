@@ -81,9 +81,38 @@ export const sumImportedFiles = (db: MapleDb, migration: MigrationRow) =>
 		})),
 	)
 
+/** A file nothing more is read of: with rows in Maple it stays, as large as what was read. */
+const closeFile = (
+	db: MapleDb,
+	file: MigrationFileRow,
+	now: number,
+	where: ReturnType<typeof fileIs> = fileIs(file),
+) => {
+	const records = Num.sumAll([file.importedRecords, file.cutRecords, file.refusedRecords])
+	return file.importedRecords > 0
+		? db.run(
+				PG.update(MigrationFiles)
+					.set({
+						state: "imported",
+						records,
+						bytes: Num.round(
+							Num.multiply(file.bytes, Num.divideUnsafe(records, file.records)),
+							0,
+						),
+						importedAt: now,
+						objectKey: null,
+						updatedAt: now,
+					})
+					.where(where)
+					.returning("part"),
+			)
+		: db.run(PG.deleteFrom(MigrationFiles).where(where).returning("part"))
+}
+
 /**
  * Removes the files of a day nobody wants. A file with rows in Maple stays, as large as what was
- * read of it, and the day is no longer complete: wanted again, it has to be sent again.
+ * read of it, and the day is no longer complete: wanted again, it has to be sent again. Answers
+ * whether a part of the day is in Maple.
  */
 export const dropFilesOfDay = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -92,30 +121,7 @@ export const dropFilesOfDay = Effect.fnUntraced(function* (
 	files: ReadonlyArray<MigrationFileRow>,
 	now: number,
 ) {
-	yield* Effect.forEach(
-		files,
-		(file) => {
-			const records = Num.sumAll([file.importedRecords, file.cutRecords, file.refusedRecords])
-			return db.run(
-				file.importedRecords > 0
-					? PG.update(MigrationFiles)
-							.set({
-								state: "imported",
-								records,
-								bytes: Num.round(
-									Num.multiply(file.bytes, Num.divideUnsafe(records, file.records)),
-									0,
-								),
-								importedAt: now,
-								objectKey: null,
-								updatedAt: now,
-							})
-							.where(fileIs(file))
-					: PG.deleteFrom(MigrationFiles).where(fileIs(file)),
-			)
-		},
-		{ discard: true },
-	)
+	yield* Effect.forEach(files, (file) => closeFile(db, file, now), { discard: true })
 	yield* db.run(
 		PG.update(MigrationDays)
 			.set({ parts: null, updatedAt: now })
@@ -127,19 +133,39 @@ export const dropFilesOfDay = Effect.fnUntraced(function* (
 				$.day.eq(day.day),
 			]),
 	)
+	const imported = yield* db.run(
+		PG.from(MigrationFiles)
+			.select("part")
+			.where(($) => [
+				$.orgId.eq(migration.orgId),
+				$.migrationId.eq(migration.id),
+				$.tool.eq(day.tool),
+				$.signal.eq(day.signal),
+				$.day.eq(day.day),
+				$.importedRecords.gt(0),
+			])
+			.limit(1),
+	)
+	return imported.length > 0
 })
 
 /** Without its content the day has to be sent again, unless a new file is here by now: then false. */
-export const dropMissingFile = Effect.fnUntraced(function* (db: MapleDb, file: MigrationFileRow) {
-	const deleted = yield* db.run(
-		PG.deleteFrom(MigrationFiles)
-			.where(($) => [
-				...fileIs(file)($),
-				file.objectKey === null ? $.objectKey.isNull() : $.objectKey.eq(file.objectKey),
-			])
-			.returning("part"),
+export const dropMissingFile = Effect.fnUntraced(function* (
+	db: MapleDb,
+	file: MigrationFileRow,
+	now: number,
+) {
+	const isThisUpload = ($: PG.ColumnAccessor<typeof MigrationFiles.columns>) => [
+		...fileIs(file)($),
+		file.objectKey === null ? $.objectKey.isNull() : $.objectKey.eq(file.objectKey),
+	]
+	const closed = yield* (
+		// Issues sent again only replace the ones that are here.
+		file.signal === "issues"
+			? db.run(PG.deleteFrom(MigrationFiles).where(isThisUpload).returning("part"))
+			: closeFile(db, file, now, isThisUpload)
 	)
-	if (deleted.length === 0) return false
+	if (closed.length === 0) return false
 	yield* db.run(
 		PG.update(MigrationDays)
 			.set({ parts: null })

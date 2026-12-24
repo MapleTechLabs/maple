@@ -42,4 +42,30 @@ describe("cachedRecoverable", () => {
 			assert.strictEqual(attempts, 2)
 		}),
 	)
+
+	it.effect("builds again for the waiters when the caller running the build is cancelled", () =>
+		Effect.gen(function* () {
+			let attempts = 0
+			const release = yield* Deferred.make<void>()
+			const cached = yield* cachedRecoverable(
+				Effect.suspend(() => {
+					const attempt = ++attempts
+					return Effect.as(Deferred.await(release), `built #${attempt}`)
+				}),
+			)
+
+			const leader = yield* Effect.forkChild(cached)
+			const waiters = yield* Effect.all([Effect.forkChild(cached), Effect.forkChild(cached)])
+			yield* Effect.yieldNow
+			yield* Effect.yieldNow
+			assert.strictEqual(attempts, 1)
+			yield* Fiber.interrupt(leader)
+			yield* Deferred.succeed(release, undefined)
+
+			// They share the second build too.
+			const built = yield* Effect.forEach(waiters, Fiber.join)
+			assert.deepStrictEqual(built, ["built #2", "built #2"])
+			assert.strictEqual(attempts, 2)
+		}),
+	)
 })

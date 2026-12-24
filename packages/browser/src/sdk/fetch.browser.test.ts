@@ -81,6 +81,54 @@ describe("instrumentFetch", () => {
 		expect(sent).toEqual([traceparentOf(span)])
 	})
 
+	it("hands fetch a Request made in another frame untouched", async () => {
+		const seen: unknown[] = []
+		vi.stubGlobal("fetch", (input: unknown) => {
+			seen.push(input)
+			return Promise.resolve(new Response("ok"))
+		})
+		setup()
+		const frame = document.createElement("iframe")
+		document.body.append(frame)
+		const view = frame.contentDocument?.defaultView
+		if (!view) throw new Error("no frame window")
+		const request = new view.Request(`${location.origin}/api/things`)
+		await fetch(request)
+		frame.remove()
+
+		expect(request instanceof Request).toBe(false)
+		expect(seen).toEqual([request])
+	})
+
+	it("hands fetch a URL whose tag cannot be read", async () => {
+		const seen: unknown[] = []
+		vi.stubGlobal("fetch", (input: unknown) => {
+			seen.push(input)
+			return Promise.resolve(new Response("ok"))
+		})
+		setup()
+		const url = new URL("/api/things", location.origin)
+		Object.defineProperty(url, Symbol.toStringTag, {
+			get: () => {
+				throw new Error("unreadable tag")
+			},
+		})
+		await fetch(url)
+
+		expect(seen).toHaveLength(1)
+		expect(seen[0] === url).toBe(true)
+	})
+
+	it("leaves a request fetch refuses to fetch, as a rejection", async () => {
+		vi.unstubAllGlobals()
+		setup()
+		const calls = [() => fetch("http://"), () => fetch(new Request("/a"), { mode: "navigate" })]
+		for (const call of calls) {
+			const pending = call()
+			await expect(pending).rejects.toBeInstanceOf(TypeError)
+		}
+	})
+
 	it("sends traceparent cross-origin only to the URLs listed for it", async () => {
 		setup({ propagateTo: [/^https:\/\/api\.test\//] })
 		await fetch("https://api.test/things")

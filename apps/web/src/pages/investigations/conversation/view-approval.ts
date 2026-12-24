@@ -1,5 +1,6 @@
 import { WIDGET_TYPES } from "@maple/domain/http"
 import { EMPTY_VALUE, countLabel } from "@maple/ui/lib/format"
+import { encodeJson } from "@maple/views/data/request-key"
 import { asArray, asRecord, asString, safeParseJson } from "./approval-parse"
 import type { IconName } from "@maple/views/kit/Icon"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -50,7 +51,11 @@ const normalizeWidget = (raw: unknown): ReadonlyArray<Widget> => {
 	const display = asRecord(obj.display)
 	const dataSource = asRecord(obj.dataSource)
 	const params = asRecord(dataSource?.params)
-	const source = asString(dataSource?.endpoint) ?? asString(obj.source) ?? asString(params?.source)
+	const source =
+		asString(dataSource?.kind) ??
+		asString(dataSource?.endpoint) ??
+		asString(obj.source) ??
+		asString(params?.source)
 	const groupBy = asString(params?.group_by) ?? asString(obj.group_by)
 	return [
 		{
@@ -68,15 +73,15 @@ const normalizeWidget = (raw: unknown): ReadonlyArray<Widget> => {
 	]
 }
 
-/** A JSON-string argument parsed to an object or a list; anything else is absent. */
+/** A JSON argument as an object or a list, sent as text or as the value itself. */
 const parsedRecord = (value: unknown): Readonly<Record<string, unknown>> | undefined => {
 	const result = safeParseJson(value)
-	return result.ok ? asRecord(result.value) : undefined
+	return asRecord(result.ok ? result.value : value)
 }
 
 const parsedArray = (value: unknown): ReadonlyArray<unknown> | undefined => {
 	const result = safeParseJson(value)
-	return result.ok ? asArray(result.value) : undefined
+	return asArray(result.ok ? result.value : value)
 }
 
 const widgetRow = <M>(h: Html.H<M>, widget: Widget) =>
@@ -150,20 +155,20 @@ const heading = <M>(
 	)
 
 /** The widgets of a `dashboard_json`, else of a `widgets` list. */
-const widgetsOf = (input: Readonly<Record<string, unknown>>): ReadonlyArray<Widget> => {
-	const dashboard = safeParseJson(input.dashboard_json)
-	if (dashboard.ok) return Arr.flatMap(asArray(asRecord(dashboard.value)?.widgets) ?? [], normalizeWidget)
-	const simple = safeParseJson(input.widgets)
-	return simple.ok ? Arr.flatMap(asArray(simple.value) ?? [], normalizeWidget) : []
-}
+const widgetsOf = (input: Readonly<Record<string, unknown>>): ReadonlyArray<Widget> =>
+	Arr.flatMap(
+		asArray(parsedRecord(input.dashboard_json)?.widgets) ?? parsedArray(input.widgets) ?? [],
+		normalizeWidget,
+	)
 
 type Input = Readonly<Record<string, unknown>>
 
 const createDashboard = <M>(h: Html.H<M>, obj: Input) => {
 	const name = asString(obj.name) ?? "Untitled dashboard"
 	const description = asString(obj.description)
-	const serviceName = asString(obj.service_name)
-	const isCustom = Boolean(obj.dashboard_json) || Boolean(obj.widgets)
+	const serviceName = asString(obj.service)
+	const isImport = Boolean(obj.import_json)
+	const isCustom = isImport || Boolean(obj.dashboard_json) || Boolean(obj.widgets)
 	const widgets = widgetsOf(obj)
 	const inner = parsedRecord(obj.dashboard_json)
 	const innerName = asString(inner?.name) ?? asString(inner?.title)
@@ -190,7 +195,11 @@ const createDashboard = <M>(h: Html.H<M>, obj: Input) => {
 			? []
 			: [Typography(h, { size: "xs", tone: "muted", as: "div" }).children(description)],
 		HStack(h, { gap: "1.5", align: "stretch", wrap: true }).children(
-			fieldChip(h, "template", asString(obj.template) ?? (isCustom ? "Custom" : "service-health")),
+			fieldChip(
+				h,
+				"template",
+				asString(obj.template) ?? (isImport ? "Import" : isCustom ? "Custom" : "service-health"),
+			),
 			serviceName === undefined ? [] : [fieldChip(h, "service", serviceName)],
 			fieldChip(h, "time", asString(obj.time_range) ?? "1h"),
 		),
@@ -276,11 +285,11 @@ const layoutLabel = (layout: Input | undefined): string => {
 }
 
 const addWidget = <M>(h: Html.H<M>, obj: Input) => {
-	const visualization = asString(obj.visualization) ?? "chart"
+	const visualization = asString(obj.panel_type) ?? asString(obj.visualization) ?? "chart"
 	const display = parsedRecord(obj.display_json)
-	const dataSource = parsedRecord(obj.data_source_json)
-	const endpoint = asString(dataSource?.endpoint)
-	const serviceName = asString(asRecord(dataSource?.params)?.service_name)
+	// `sql` wins over `data_source_json`, as in the tool.
+	const source =
+		asString(obj.sql) === undefined ? asString(parsedRecord(obj.data_source_json)?.kind) : "raw_sql"
 	return h.div.class("space-y-3").children(
 		heading(h, "PlusIcon", ["Add widget"], asString(obj.dashboard_id) ?? EMPTY_VALUE),
 		Panel(h, { tone: "well", edge: "subtle", className: "p-2" }).children(
@@ -292,7 +301,7 @@ const addWidget = <M>(h: Html.H<M>, obj: Input) => {
 					Typography(h, { size: "xs", weight: "medium", truncate: true, as: "div" }).children(
 						asString(display?.title) ?? "Untitled widget",
 					),
-					endpoint === undefined
+					source === undefined
 						? []
 						: [
 								Typography(h, {
@@ -300,52 +309,38 @@ const addWidget = <M>(h: Html.H<M>, obj: Input) => {
 									tone: "muted",
 									truncate: true,
 									as: "div",
-								}).children(endpoint),
+								}).children(source),
 							],
 				),
 			),
 		),
 		HStack(h, { gap: "1.5", align: "stretch", wrap: true }).children(
 			fieldChip(h, "viz", vizLabel(visualization)),
-			serviceName === undefined ? [] : [fieldChip(h, "service", serviceName)],
 			fieldChip(h, "layout", layoutLabel(parsedRecord(obj.layout_json))),
 		),
 	)
 }
 
+type Change = Readonly<{ label: string; detail: string }>
+
+/** A merge patch as one line per leaf: `display.unit: ms`; null deletes the key. */
+const patchChanges = (patch: Input, path = ""): ReadonlyArray<Change> =>
+	Arr.flatMap(Rec.toEntries(patch), ([key, value]): ReadonlyArray<Change> => {
+		const label = `${path}${key}`
+		const nested = asRecord(value)
+		return nested !== undefined
+			? patchChanges(nested, `${label}.`)
+			: [{ label, detail: value === null ? "removed" : (asString(value) ?? encodeJson(value)) }]
+	})
+
 const updateWidget = <M>(h: Html.H<M>, obj: Input) => {
-	const visualization = asString(obj.visualization)
-	const display = parsedRecord(obj.display_json)
-	const dataSource = parsedRecord(obj.data_source_json)
-	const layout = parsedRecord(obj.layout_json)
-	const title = asString(display?.title)
-	const endpoint = asString(dataSource?.endpoint)
-	const changes: ReadonlyArray<Readonly<{ label: string; detail: string | undefined }>> = [
-		...(visualization === undefined ? [] : [{ label: "Visualization", detail: visualization }]),
-		...(display === undefined
-			? []
-			: [
-					{
-						label: "Display config",
-						detail: Option.getOrUndefined(
-							Option.map(Option.fromUndefinedOr(title), (title) => `title: ${title}`),
-						),
-					},
-				]),
-		...(dataSource === undefined
-			? []
-			: [
-					{
-						label: "Data source",
-						detail: Option.getOrUndefined(
-							Option.map(
-								Option.fromUndefinedOr(endpoint),
-								(endpoint) => `endpoint: ${endpoint}`,
-							),
-						),
-					},
-				]),
-		...(layout === undefined ? [] : [{ label: "Layout", detail: undefined }]),
+	const replacement = parsedRecord(obj.widget_json)
+	const title = asString(obj.title)
+	const chartId = asString(obj.chart_id)
+	const changes: ReadonlyArray<Change> = [
+		...patchChanges(parsedRecord(obj.patch_json) ?? {}),
+		...(title === undefined ? [] : [{ label: "Title", detail: title }]),
+		...(chartId === undefined ? [] : [{ label: "Chart style", detail: chartId }]),
 	]
 	return h.div
 		.class("space-y-3")
@@ -355,26 +350,36 @@ const updateWidget = <M>(h: Html.H<M>, obj: Input) => {
 				fieldChip(h, "dashboard", asString(obj.dashboard_id) ?? EMPTY_VALUE),
 				fieldChip(h, "widget", asString(obj.widget_id) ?? EMPTY_VALUE),
 			),
-			section(h, `Changes (${changes.length})`, [
-				changes.length === 0
-					? Typography(h, { size: "xs", tone: "muted", as: "div" }).children("No changes")
-					: h.ul
-							.class("space-y-1 text-xs")
-							.children(
-								Arr.map(changes, ({ label, detail }) =>
-									HStack(h, { gap: "2", align: "stretch", as: "li" }).children(
-										Typography(h, { weight: "medium" }).children(label),
-										detail === undefined
-											? []
-											: [
-													Typography(h, { tone: "muted", truncate: true }).children(
-														detail,
-													),
-												],
+			replacement === undefined
+				? []
+				: [
+						section(h, "Full replacement", [
+							h.div
+								.class("mb-1.5")
+								.children(
+									Badge(h, { variant: "destructive", size: "xs" }).children(
+										"Replaces entire widget",
 									),
 								),
-							),
-			]),
+							...widgetList(h, normalizeWidget(replacement)),
+						]),
+					],
+			changes.length === 0
+				? []
+				: [
+						section(h, `Changes (${changes.length})`, [
+							h.ul
+								.class("space-y-1 text-xs")
+								.children(
+									Arr.map(changes, ({ label, detail }) =>
+										HStack(h, { gap: "2", align: "stretch", as: "li" }).children(
+											Typography(h, { weight: "medium" }).children(label),
+											Typography(h, { tone: "muted", truncate: true }).children(detail),
+										),
+									),
+								),
+						]),
+					],
 		)
 }
 
@@ -393,7 +398,7 @@ const removeWidget = <M>(h: Html.H<M>, obj: Input) =>
 
 const reorderWidgets = <M>(h: Html.H<M>, obj: Input) => {
 	const ids = Arr.flatMap(parsedArray(obj.layouts_json) ?? [], (entry) => {
-		const id = asString(asRecord(entry)?.id)
+		const id = asString(asRecord(entry)?.widget_id)
 		return id === undefined ? [] : [id]
 	})
 	const preview = ids.slice(0, 4)

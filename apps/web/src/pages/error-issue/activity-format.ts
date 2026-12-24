@@ -197,6 +197,17 @@ export const renderPayload = (event: ErrorIssueEventDocument): string | null => 
 		}
 		case "state_change":
 			return payloadString(p.note)
+		// Only the end date went: the issue is still `wontfix`, and nothing wakes it.
+		case "unsnooze": {
+			const note = payloadString(p.note)
+			return note ? `suppressed with no end date: ${note}` : "suppressed with no end date"
+		}
+		case "snooze": {
+			const until = payloadString(p.snoozeUntil)
+			const note = payloadString(p.note)
+			const line = until ? `until ${DateTime.formatIso(DateTime.makeUnsafe(Number(until)))}` : null
+			return line && note ? `${line}: ${note}` : (line ?? note)
+		}
 		case "ai_triage":
 			return payloadString(p.summary)
 		case "anomaly_linked": {

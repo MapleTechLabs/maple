@@ -2,10 +2,12 @@
 
 export {
 	GCP_INFRA_SPARKLINE_METRICS,
+	gcpCloudSqlDatabasesRawSQL,
 	gcpCloudSqlDatabasesSQL,
 	gcpCloudSqlTopQueriesSQL,
 	gcpInfraMetricsSQL,
 	gcpInfraPresenceSQL,
 	gcpInfraSparklinesSQL,
 	gcpInfraTimeseriesSQL,
+	gcpMetricsTierFor,
 } from "./gcp-infra"

@@ -276,6 +276,20 @@ export const statusCodeSummaries = (rows: ReadonlyArray<StatusRow>): ReadonlyArr
 	)
 }
 
+/** The busiest codes, the last giving way to the busiest 5xx when none made it: failures stay in sight. */
+export const leadingCodes = <A>(codes: ReadonlyArray<A>, codeOf: (code: A) => string, shown = 4) => {
+	const leading = Arr.take(codes, shown)
+	return Arr.some(leading, (code) => isServerError(codeOf(code)))
+		? leading
+		: Option.match(
+				Arr.findFirst(codes, (code) => isServerError(codeOf(code))),
+				{
+					onNone: () => leading,
+					onSome: (server) => [...Arr.take(codes, Num.decrement(shown)), server],
+				},
+			)
+}
+
 /** Every status code of one endpoint (2xx included), busiest first, with its share of the endpoint. */
 export const endpointStatusCodes = (rows: ReadonlyArray<StatusRow>, spanName: string) => {
 	const counts = Arr.reduce(
