@@ -91,14 +91,14 @@ export const trialCustomer = (nowMs: number) =>
 		},
 	})
 
-export const billingUsage = () =>
+export const billingUsage = (aiCredits = 0) =>
 	Schema.decodeSync(BillingUsage)({
 		total: {
 			logs: { sum: 142.6 },
 			traces: { sum: 61.2 },
 			metrics: { sum: 18.4 },
 			browser_sessions: { sum: 3_120 },
-			ai_credits: { sum: 0 },
+			ai_credits: { sum: aiCredits },
 		},
 	})
 

@@ -186,7 +186,12 @@ const SpendChart = (h: H, ctx: BillingCtx, spend: SpendModel, daily: DailySpendR
 
 const ChartSlot = (h: H, ctx: BillingCtx, spend: SpendModel) => {
 	const daily = ctx.queries.daily
-	const failure = failureOf(daily)
+	// Without the credits' days the line would end short of a bill that charges for them.
+	const isBilledForAi = Arr.some(
+		spend.features,
+		(feature) => feature.featureId === "ai_credits" && feature.overageCents > 0,
+	)
+	const failure = failureOf(daily) ?? (isBilledForAi ? failureOf(ctx.queries.aiUsage) : null)
 	if (failure !== null)
 		// A section of the cycle panel: the compact row, so the breakdown stays above the fold.
 		return ErrorState(h, {

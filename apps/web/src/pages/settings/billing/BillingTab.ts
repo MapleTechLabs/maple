@@ -126,7 +126,7 @@ const update: Update = {
 			]),
 			refreshCustomer(),
 		),
-	ClickedRetryDaily: ($) => $.run(refresh(["daily"])),
+	ClickedRetryDaily: ($) => $.run(refresh(["daily", "aiUsage"])),
 	ClickedRetryInvoices: ($) => $.run(refresh(["invoices"])),
 	ClickedRetryProfile: ($) => $.run(refresh(["profile"])),
 	ClickedRetryAccount: ($) => $.run(refresh(["account"])),
