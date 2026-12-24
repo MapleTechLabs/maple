@@ -11,7 +11,7 @@ import {
 	LoadChatHistory,
 	PostChatMessage,
 } from "./chat-commands"
-import { TURN_IN_FLIGHT_MESSAGE } from "./chat-api"
+import { TURN_FAILED_MESSAGE, TURN_IN_FLIGHT_MESSAGE } from "./chat-api"
 import { ChatMessage, type ChatModel, isLoading } from "./chat-model"
 import {
 	type ChatStep,
@@ -31,7 +31,7 @@ import type { ReadOnly } from "./chat-model"
 /** The chat on entry: its history is read first. */
 export const chatInit = (sessionId: string, readOnly: ReadOnly = null): ChatStep =>
 	stepOf(chatInitModel(sessionId, readOnly), {
-		commands: [LoadChatHistory.make({ sessionId, generation: 1 })],
+		commands: [LoadChatHistory.make({ sessionId, generation: 1, lastSeq: 0 })],
 	})
 
 /** Reads the saved thread again: it holds the reply this device missed, and says if one still runs. */
@@ -48,7 +48,9 @@ const reload = (model: ChatModel, toast?: ChatToast): ChatStep => {
 			generation,
 		},
 		{
-			commands: [LoadChatHistory.make({ sessionId: model.sessionId, generation })],
+			commands: [
+				LoadChatHistory.make({ sessionId: model.sessionId, generation, lastSeq: model.lastSeq }),
+			],
 			toast: toast ?? null,
 		},
 	)
@@ -112,7 +114,7 @@ const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel
 	// Also the text a reload reopened that this turn never wrote to.
 	const messages = Arr.map(next.messages, finalizeStreamingText)
 	return event.reason === "error"
-		? { ...next, messages, status: "error", error: event.error ?? "The chat turn failed.", stream: null }
+		? { ...next, messages, status: "error", error: event.error ?? TURN_FAILED_MESSAGE, stream: null }
 		: { ...next, messages, status: "ready", stream: null }
 }
 
@@ -161,7 +163,9 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 							stream: { generation, cursor: history.cursor },
 							lastSeq: history.cursor,
 						}
-					: loaded,
+					: history.failure === null
+						? loaded
+						: { ...loaded, status: "error", error: history.failure },
 			)
 		}
 		// Unknown, not empty: sends stay blocked until a retry reads it.

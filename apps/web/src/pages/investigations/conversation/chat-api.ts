@@ -35,6 +35,9 @@ export class ChatRequestError extends Schema.TaggedError<ChatRequestError>()(
 export const TURN_IN_FLIGHT_MESSAGE =
 	"This conversation already has a reply in progress. Wait for it to finish, or stop it first."
 
+/** A failed turn whose event carries no reason. */
+export const TURN_FAILED_MESSAGE = "The chat turn failed."
+
 const sessionUrl = (sessionId: string, suffix: string): string =>
 	`${apiBaseUrl}/api/chat/sessions/${encodeURIComponent(sessionId)}${suffix}`
 
@@ -84,6 +87,36 @@ export const loadHistory = (sessionId: string) =>
 		),
 		failWith("Couldn't load chat history."),
 	)
+
+/** How long a reload waits to learn how a missed turn ended. */
+const FAILURE_READ_TIMEOUT = "3 seconds"
+
+/**
+ * Why the turn this device stopped hearing after `lastSeq` failed, `null` when it did not. The saved
+ * thread does not say; the event log, read up to the thread's own cursor, does.
+ */
+export const missedFailure = (sessionId: string, lastSeq: number, history: ChatHistoryResponse) =>
+	history.running || lastSeq === 0 || history.cursor <= lastSeq
+		? Effect.succeed(null)
+		: tailEvents(sessionId, lastSeq).pipe(
+				Stream.flatMap((output) =>
+					Stream.fromIterable(output._tag === "Events" ? output.events : []),
+				),
+				Stream.takeUntil((event) => event.seq >= history.cursor),
+				Stream.filter(endsChatStream),
+				Stream.runHead,
+				Effect.timeoutOption(FAILURE_READ_TIMEOUT),
+				Effect.map((read) => {
+					const end = Option.getOrUndefined(Option.flatten(read))
+					if (end?.type !== "turn-end" || end.reason !== "error") return null
+					// A later reply settled the thread: the failure is no longer its state.
+					const isSettledSince = Option.exists(
+						Arr.last(history.messages),
+						(last) => last.role === "assistant" && last.id !== end.messageId,
+					)
+					return isSettledSince ? null : (end.error ?? TURN_FAILED_MESSAGE)
+				}),
+			)
 
 /** `POST .../messages` with the (preamble-wrapped) text; `409` is a turn already in flight. */
 export const postMessage = (sessionId: string, text: string) =>

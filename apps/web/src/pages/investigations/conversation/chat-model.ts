@@ -71,6 +71,8 @@ export const History = Schema.Struct({
 	messages: Schema.Array(UIMessage),
 	cursor: Schema.Number,
 	running: Schema.Boolean,
+	/** Why the turn this device lost failed, if it did. */
+	failure: Schema.NullOr(Schema.String),
 })
 export type History = typeof History.Type
 

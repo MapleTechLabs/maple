@@ -4,7 +4,8 @@ import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { expect } from "vitest"
 import { MapleSyncHttpClient } from "../../../platform/api-clients"
-import { HISTORY_RETRY_DELAY, loadHistory, tailEvents } from "./chat-api"
+import { ChatHistoryResponse, ChatMessage } from "@maple/domain/chat-session"
+import { HISTORY_RETRY_DELAY, loadHistory, missedFailure, tailEvents } from "./chat-api"
 
 // The live tail's reconnects: a server that closes cleanly must not be re-dialled in a hot loop.
 
@@ -69,6 +70,58 @@ describe("tailEvents", () => {
 					output._tag === "Events" ? Arr.map(output.events, (event) => event.type) : output._tag,
 				),
 			).toEqual([["text-delta"], ["turn-end"]])
+		}),
+	)
+})
+
+describe("missedFailure", () => {
+	const reply = (id: string) =>
+		new ChatMessage({ id, role: "assistant", text: "Hi", toolCalls: [], createdAt: 1, startSeq: 1 })
+	const failed = frame({ type: "turn-end", seq: 6, messageId: "r", reason: "error", error: "Overloaded" })
+
+	/** The failure read for a thread at `cursor` by a device that heard up to seq 4. */
+	const read = (
+		body: string,
+		options: { cursor?: number; running?: boolean; last?: string; heard?: number },
+	) =>
+		Effect.gen(function* () {
+			const requests = yield* Ref.make(0)
+			const client = HttpClient.make((request) =>
+				Effect.as(
+					Ref.update(requests, Num.increment),
+					HttpClientResponse.fromWeb(request, new Response(body, { status: 200 })),
+				),
+			)
+			const failure = yield* missedFailure(
+				"org_acme:default",
+				options.heard ?? 4,
+				new ChatHistoryResponse({
+					messages: [reply(options.last ?? "r")],
+					cursor: options.cursor ?? 6,
+					running: options.running ?? false,
+				}),
+			).pipe(Effect.provideService(MapleSyncHttpClient, client))
+			return [failure, yield* Ref.get(requests)]
+		})
+
+	it.live("says why the reply this device lost failed", () =>
+		Effect.gen(function* () {
+			expect(yield* read(failed, {})).toEqual(["Overloaded", 1])
+			// A later reply settled the thread since.
+			expect(yield* read(failed, { last: "later", cursor: 9 })).toEqual([null, 1])
+			const stopped = frame({ type: "turn-end", seq: 6, messageId: "r", reason: "stop" })
+			expect(yield* read(stopped, {})).toEqual([null, 1])
+			// Events up to the thread's cursor hold no end: it does not wait for one.
+			const text = frame({ type: "text-delta", seq: 6, messageId: "r", text: "Hi" })
+			expect(yield* read(text, {})).toEqual([null, 1])
+		}),
+	)
+
+	it.live("asks nothing when no reply was missed", () =>
+		Effect.gen(function* () {
+			expect(yield* read(failed, { heard: 0 })).toEqual([null, 0])
+			expect(yield* read(failed, { heard: 6 })).toEqual([null, 0])
+			expect(yield* read(failed, { running: true })).toEqual([null, 0])
 		}),
 	)
 })

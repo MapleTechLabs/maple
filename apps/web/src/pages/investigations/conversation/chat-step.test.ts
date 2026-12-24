@@ -19,8 +19,13 @@ const SESSION = "org_acme:default"
 const step = (model: ChatModel, message: Message): ChatStep => chatUpdate(model, message)
 const names = (commands: ReadonlyArray<{ readonly name: string }>) => Arr.map(commands, ({ name }) => name)
 
-const history = (generation: number, cursor = 0, running = false, messages: ChatModel["messages"] = []) =>
-	Message.SucceededLoadHistory({ generation, history: { messages, cursor, running } })
+const history = (
+	generation: number,
+	cursor = 0,
+	running = false,
+	messages: ChatModel["messages"] = [],
+	failure: string | null = null,
+) => Message.SucceededLoadHistory({ generation, history: { messages, cursor, running, failure } })
 
 /** History read, empty. */
 const ready = (): ChatModel => step(chatInit(SESSION).model, history(1)).model
@@ -160,6 +165,10 @@ test("chat conversation", () => {
 		expect.soft(names(step(heard, lostAgain).commands)).toEqual(["chat/LoadHistory"])
 		const finished = step(lost.model, history(lost.model.generation, 9, false)).model
 		expect.soft([finished.status, finished.stream, finished.historyReady]).toEqual(["ready", null, true])
+		// a reply that failed while this device was away says so, and can be continued
+		const died = step(lost.model, history(lost.model.generation, 9, false, [], "Model overloaded")).model
+		expect.soft([died.status, died.error, died.stream]).toEqual(["error", "Model overloaded", null])
+		expect.soft(names(step(died, Message.ClickedContinue()).commands)).toContain("chat/PostMessage")
 	}
 	{
 		// a send refused because a reply runs elsewhere shows that reply and keeps the text to retry
