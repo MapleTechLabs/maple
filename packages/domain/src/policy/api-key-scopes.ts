@@ -43,6 +43,7 @@ export const apiKeyScopeFamilies = [
 	{ id: "service_map", label: "Service map", read: "telemetry:read", write: "service_map:edit" },
 	{ id: "sources", label: "Sources", write: "sources:manage" },
 	{ id: "integrations", label: "Integrations", write: "integrations:manage" },
+	{ id: "migrations", label: "Migrations", write: "integrations:manage" },
 	{ id: "query", label: "Query", read: "telemetry:read" },
 	{ id: "organization", label: "Organization", write: "organization:manage" },
 	{ id: "retention", label: "Retention", read: "telemetry:read", write: "retention:manage" },

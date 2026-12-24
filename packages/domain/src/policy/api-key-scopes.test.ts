@@ -61,6 +61,10 @@ describe("canGrantScopes", () => {
 		// allows a single scope
 		expect.soft(canGrantScopes(engineer, ["dashboards:read"])).toBe(true)
 
+		// a migration's agent may work with a key restricted to it
+		expect.soft(canGrantScopes(holding("integrations:manage"), ["migrations:write"])).toBe(true)
+		expect.soft(canGrantScopes(engineer, ["migrations:write"])).toBe(false)
+
 		// refuses the wildcard, an unknown family and an access that is neither read nor write
 		expect.soft(canGrantScopes(engineer, ["*"])).toBe(false)
 		expect.soft(canGrantScopes(engineer, ["billing:read"])).toBe(false)
