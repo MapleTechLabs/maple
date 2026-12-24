@@ -14,7 +14,8 @@ import { quoteWhereValue } from "@maple/domain/where-clause"
 // PlanetScale branch metrics arrive via the scraper (the integration's managed
 // scrape target) with PlanetScale's own Prometheus metric names, all gauges.
 // The http_sd discovery labels ride along as point attributes, so widgets group
-// and filter on PlanetScale's canonical `_name` discovery labels.
+// and filter on PlanetScale's canonical `_name` discovery labels. Connection totals average each
+// series over the bucket, then add the series: summing the samples counts one per scrape.
 function databaseWhere(database?: string): string {
 	return database ? `attr.planetscale_database_name = ${quoteWhereValue(database)}` : ""
 }
@@ -58,7 +59,7 @@ function widgets(database?: string): WidgetDef[] {
 				name: "Connections",
 				metricName: "planetscale_edge_active_connections",
 				metricType: "gauge",
-				aggregation: "sum",
+				spaceAggregation: "sum",
 				whereClause: where,
 				groupBy: ["attr.planetscale_database_name"],
 			}),
@@ -73,7 +74,7 @@ function widgets(database?: string): WidgetDef[] {
 				name: "Connections",
 				metricName: "planetscale_edge_postgres_active_connections",
 				metricType: "gauge",
-				aggregation: "sum",
+				spaceAggregation: "sum",
 				whereClause: where,
 				groupBy: ["attr.planetscale_database_name"],
 			}),
@@ -127,7 +128,7 @@ function widgets(database?: string): WidgetDef[] {
 				name: "Connections by branch",
 				metricName: "planetscale_edge_active_connections",
 				metricType: "gauge",
-				aggregation: "sum",
+				spaceAggregation: "sum",
 				whereClause: combineWhere(where),
 				groupBy: ["attr.planetscale_branch_name"],
 			}),
@@ -152,7 +153,7 @@ function widgets(database?: string): WidgetDef[] {
 				name: "Connections",
 				metricName: "planetscale_api_connections",
 				metricType: "gauge",
-				aggregation: "sum",
+				spaceAggregation: "sum",
 				whereClause: where,
 				groupBy: ["attr.planetscale_database_name"],
 			}),
