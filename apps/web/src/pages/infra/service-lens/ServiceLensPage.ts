@@ -44,9 +44,8 @@ import { valueOf } from "../kit/results"
 import { bucketSecondsOf, linkedWorkload } from "./derive"
 import { LensRail, railState } from "./Rail"
 import { LensBody } from "./view"
-import { PickAService } from "./view-parts"
+import { DEFAULT_PRESET, PickAService } from "./view-parts"
 
-export const DEFAULT_PRESET = "12h"
 /** Matches the pod table's own page size on the browse route. */
 const POD_LIMIT = 50
 

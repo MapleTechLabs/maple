@@ -12,7 +12,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { unifiedBucketDomain } from "./bucket-domain"
-import { pickTimeSearch } from "../../../kit/view-tabs"
+import { shownTimeSearch } from "../../../kit/view-tabs"
 import { deriveLensVerdict, lensHeadline, lensSubhead } from "./service-lens-summary"
 import type { SeriesData } from "../../../kit/series"
 import { CorrelationStrips, type StripSeries } from "../../../kit/CorrelationStrips"
@@ -22,7 +22,14 @@ import type { PodsPage, ServicePoint, ServiceWorkload } from "../../../queries/k
 import { failureOf, valueOf } from "../kit/results"
 import { bucketSecondsOf, cpuRowsOf, linkedWorkload, worstPerBucket } from "./derive"
 import { isInitial, isRefreshing } from "./Rail"
-import { NoWorkload, PodDistribution, PodsSection, type Search, WorkloadMeta } from "./view-parts"
+import {
+	DEFAULT_PRESET,
+	NoWorkload,
+	PodDistribution,
+	PodsSection,
+	type Search,
+	WorkloadMeta,
+} from "./view-parts"
 
 type Read<A> = AsyncResult.AsyncResult<A, LoadFailure>
 
@@ -154,7 +161,7 @@ export const LensBody = <M>(h: Html.H<M>, inputs: LensBodyInputs<M>) => {
 		PodsSection(
 			h,
 			{
-				timeSearch: pickTimeSearch(inputs.search),
+				timeSearch: shownTimeSearch(inputs.search, DEFAULT_PRESET),
 				referenceTime: window?.endTime ?? "",
 				nowMs: inputs.window?.nowMs ?? 0,
 				timeZone: inputs.timeZone,
@@ -162,6 +169,8 @@ export const LensBody = <M>(h: Html.H<M>, inputs: LensBodyInputs<M>) => {
 			},
 			inputs.pods,
 		),
-		workload === null ? null : PodDistribution(h, pods, isWaiting, pickTimeSearch(inputs.search)),
+		workload === null
+			? null
+			: PodDistribution(h, pods, isWaiting, shownTimeSearch(inputs.search, DEFAULT_PRESET)),
 	)
 }
