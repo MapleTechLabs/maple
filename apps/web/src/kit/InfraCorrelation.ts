@@ -47,7 +47,7 @@ export const InfraCorrelationEmpty = <M>(h: Html.H<M>) =>
 		h.p
 			.class("text-xs")
 			.children(
-				"Set host.name, container.id or k8s.pod.name as resource attributes to link records to infrastructure.",
+				"Set host.name, container.name or k8s.pod.name as resource attributes to link records to infrastructure.",
 			),
 		DocsLink(h, docsUrl("otelConventions")),
 	)
