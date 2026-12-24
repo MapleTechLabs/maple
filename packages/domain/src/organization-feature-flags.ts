@@ -43,6 +43,11 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	 * `ai_evaluations` stores every org's scores, as any telemetry is stored.
 	 */
 	llmEvals: DisabledByDefaultFeatureFlag,
+	/**
+	 * Starts a pull request review with a bug hunt on a stronger model, the rest of the review on a
+	 * cheaper one. Server only: nothing in the web app reads it.
+	 */
+	reviewBugHunt: DisabledByDefaultFeatureFlag,
 	/** Gates the scheduled security audit API; internal-only while it is built out. */
 	securityAudit: DisabledByDefaultFeatureFlag,
 	/**
@@ -57,6 +62,7 @@ export const OrganizationFeatureFlags = Schema.Struct({
 		dataSources: "datasources",
 		deployments: "deployments",
 		llmEvals: "llmevals",
+		reviewBugHunt: "reviewbughunt",
 		securityAudit: "securityaudit",
 		securityPosture: "securityposture",
 	}),
@@ -73,6 +79,7 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	dataSources: false,
 	deployments: false,
 	llmEvals: false,
+	reviewBugHunt: false,
 	securityAudit: false,
 	securityPosture: false,
 }
@@ -88,6 +95,7 @@ export const ENABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	dataSources: true,
 	deployments: true,
 	llmEvals: true,
+	reviewBugHunt: true,
 	securityAudit: true,
 	securityPosture: true,
 }

@@ -22,6 +22,28 @@ import {
 } from "./pr-review-rules"
 import { Array as Arr, String as Str, Option } from "effect"
 
+it("normalizePrReviewSubmission reads a one-word answer the model put quotes around", () => {
+	const { report, submittedVerdict } = normalizePrReviewSubmission({
+		verdict: '"issues"',
+		summary: "x",
+		tests: '"not_needed"',
+		risk: '"High"',
+		findings: [
+			{ path: "a.ts", line: 1, severity: '"critical"', category: '"security"', title: "t", body: "b" },
+		],
+	})
+	assert.strictEqual(submittedVerdict, "issues")
+	const skipped = normalizePrReviewSubmission({ verdict: '"not_applicable"', summary: "x" })
+	assert.strictEqual(skipped.report.verdict, "not_applicable")
+	// Auto-approval needs a verdict the model stood by.
+	for (const verdict of ["clean?", "(clean)", "not clean"])
+		assert.isUndefined(normalizePrReviewSubmission({ verdict, summary: "x" }).submittedVerdict)
+	assert.strictEqual(report.tests, "not_needed")
+	assert.strictEqual(report.risk, "high")
+	assert.strictEqual(report.findings[0]?.severity, "critical")
+	assert.strictEqual(report.findings[0]?.category, "security")
+})
+
 it("normalizePrReviewSubmission", () => {
 	{
 		// keeps key changes and checks as trimmed bullets, however the list arrived

@@ -7,6 +7,7 @@ import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { GithubAppClientSecret, GithubAppPrivateKey, GithubAppWebhookSecret } from "@maple/infra/secrets"
 import { ProbeService } from "@maple/backend-core/org/ProbeService"
 import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
 import { InvestigationService } from "@maple/backend-errors/InvestigationService"
@@ -55,4 +56,6 @@ export const InvestigationServicesLive = Layer.mergeAll(
 	BillingCustomerResolver.layer,
 	// Whether the paying org may spend AI credits on the turn at all, checked before the model runs.
 	AiCredits.layer,
+	// Whether the org's reviews start with a bug hunt.
+	OrganizationFeatureFlagsService.layer,
 ).pipe(Layer.provide(Layer.mergeAll(ConfigLive, EdgeCacheServiceLive)))
