@@ -23,6 +23,7 @@
 
 import type { DateTime } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
+import * as T from "@maple-dev/effect-orm/clickhouse"
 import { param } from "@maple-dev/effect-orm/clickhouse"
 import { from, fromQuery, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
@@ -366,10 +367,10 @@ export interface ContainerCountersSummaryOpts {
 }
 
 export function containerCountersSummaryQuery(opts: ContainerCountersSummaryOpts) {
-	// Grouped per host first: container names collide across hosts, and a
-	// max−min over two hosts' independent cumulative counters fabricates a
-	// restart delta out of their offset. Per-host deltas sum correctly even
-	// when the caller omits `hostName`.
+	// Grouped per host first: container names collide across hosts, and a delta over two hosts'
+	// independent cumulative counters fabricates restarts out of their offset. Per-host deltas sum
+	// correctly even when the caller omits `hostName`. Only rises count: recreating a container
+	// under the same name starts its counter over, which is not a restart.
 	const perHost = from(Datasources.metricsSum)
 		.select(($) => ({
 			hostName: $.ResourceAttributes.get("host.name"),
@@ -382,11 +383,9 @@ export function containerCountersSummaryQuery(opts: ContainerCountersSummaryOpts
 				maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")),
 				CH.lit(0),
 			),
-			restartsDelta: CH.ifNotFinite(
-				CH.maxIf($.Value, $.MetricName.eq("container.restarts")).sub(
-					CH.minIf($.Value, $.MetricName.eq("container.restarts")),
-				),
-				0,
+			restartsDelta: CH.rawExpr(
+				"deltaSumTimestampIf(Value, toUnixTimestamp64Milli(TimeUnix), MetricName = 'container.restarts')",
+				T.float64,
 			),
 			pidsAvg: avgIfOrZero($.Value, $.MetricName.eq("container.pids.count")),
 		}))
