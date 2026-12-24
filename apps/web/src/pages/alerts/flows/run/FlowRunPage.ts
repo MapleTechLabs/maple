@@ -1,4 +1,5 @@
 /** `/alerts/flows/runs/:runId`: one run's steps, in order, and the context its branches read. */
+import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
 import type { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -209,7 +210,9 @@ const RunFacts = (h: H, run: V2AlertFlowRun, flow: V2AlertFlow | null, timeZone:
 		]),
 		KeyValue(h, { label: "Version" }, [`v${run.version}`]),
 		KeyValue(h, { label: "Mode" }, [run.mode !== "live" ? "Shadow, nothing was sent" : "Live"]),
-		KeyValue(h, { label: "Group", mono: true }, [run.group_key === "" ? "all" : run.group_key]),
+		KeyValue(h, { label: "Group", mono: true }, [
+			run.group_key === "" || run.group_key === UNGROUPED_GROUP_KEY ? "all" : run.group_key,
+		]),
 		KeyValue(h, { label: "Started" }, [Timestamp(h, { value: run.started_at, timeZone })]),
 		KeyValue(h, { label: "Incident" }, [
 			run.incident_id === null
