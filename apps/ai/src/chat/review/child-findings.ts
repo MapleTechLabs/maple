@@ -78,6 +78,23 @@ export const parseChildFindings = (answer: string): ReadonlyArray<PrReviewFindin
 		]
 	})
 
+/**
+ * A child's answer with each finding on a line of its own, or none when it never answered: neither a
+ * finding nor `NO FINDINGS`. The engine joins the text of every turn, so a finding can follow the
+ * narration of an earlier one with no break ("…the changed files.src/a.ts:3 | warn | …"), which
+ * {@link parseChildFindings} would skip. `paths` are the group's files.
+ */
+export const childAnswer = (output: string, paths: ReadonlyArray<string>): Option.Option<string> => {
+	const answer = Arr.reduce(paths, output, (text, path) => {
+		const escaped = Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(canonicalPath(path))
+		// Not after a slash: there the path is the tail of a longer one.
+		return Str.replace(new RegExp(`([^\\n/])(${escaped}:\\d+\\s*\\|)`, "g"), "$1\n$2")(text)
+	})
+	return Str.includes("NO FINDINGS")(answer) || parseChildFindings(answer).length > 0
+		? Option.some(answer)
+		: Option.none()
+}
+
 /** How far apart two models may anchor the same issue. */
 const LINE_SLACK = 5
 
