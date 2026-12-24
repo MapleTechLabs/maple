@@ -34,8 +34,8 @@ export const makeChildFindings = (initial: ReadonlyArray<PrReviewFindingSubmissi
 /** Repo-relative, so `./src/a.ts`, `/src/a.ts` and `src/a.ts` compare equal. */
 const canonicalPath = (path: string) => Str.replace(/^(\.\/|\/)+/, "")(Str.trim(path))
 
-/** `path:line` once a list bullet and backticks are gone; a path never holds whitespace. */
-const ANCHOR = /^(\S+):(\d+)$/
+/** `path:line` or `path:line-line` once a list bullet and backticks are gone; a path never holds whitespace. */
+const ANCHOR = /^(\S+?):(\d+)(?:-\d+)?$/
 
 /** The severity the review would post: anything but a note or a critical is a warning. */
 const severityOf = (raw: string): "critical" | "warn" | "info" => {
@@ -80,19 +80,35 @@ export const parseChildFindings = (answer: string): ReadonlyArray<PrReviewFindin
 
 /**
  * A child's answer with each finding on a line of its own, or none when it never answered: neither a
- * finding nor `NO FINDINGS`. The engine joins the text of every turn, so a finding can follow the
- * narration of an earlier one with no break ("…the changed files.src/a.ts:3 | warn | …"), which
- * {@link parseChildFindings} would skip. `paths` are the group's files.
+ * finding nor a closing `NO FINDINGS`. The engine joins the text of every turn, so a finding can
+ * follow the narration of an earlier one with no break ("…the changed files.src/a.ts:3 | warn | …"),
+ * which {@link parseChildFindings} would skip. `paths` are the group's files.
  */
 export const childAnswer = (output: string, paths: ReadonlyArray<string>): Option.Option<string> => {
-	const answer = Arr.reduce(paths, output, (text, path) => {
-		const escaped = Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(canonicalPath(path))
-		// Not after a slash: there the path is the tail of a longer one.
-		return Str.replace(new RegExp(`([^\\n/])(${escaped}:\\d+\\s*\\|)`, "g"), "$1\n$2")(text)
-	})
-	return Str.includes("NO FINDINGS")(answer) || parseChildFindings(answer).length > 0
+	const files = Arr.map(paths, canonicalPath)
+	const answer = Arr.join(
+		Arr.map(Str.split("\n")(output), (line) => ungluedFinding(line, files)),
+		"\n",
+	)
+	return /NO FINDINGS\W*$/i.test(answer) || parseChildFindings(answer).length > 0
 		? Option.some(answer)
 		: Option.none()
+}
+
+/** The line, broken before the group file its first cell ends on when narration runs into it. */
+const ungluedFinding = (line: string, files: ReadonlyArray<string>): string => {
+	const cell = Str.split("|")(line)[0] ?? ""
+	const anchor = /:\d+(?:-\d+)?`?\s*$/.exec(cell)
+	if (anchor === null) return line
+	const before = Str.slice(0, anchor.index)(cell)
+	const starts = Arr.flatMap(files, (file) =>
+		Str.endsWith(file)(before) ? [Num.subtract(before.length, file.length)] : [],
+	)
+	// The longest file wins; a word character or a slash before it means it is the tail of another path.
+	const start = Arr.reduce(starts, before.length, (a, b) => Num.ReducerMin.combine(a, b))
+	return start === 0 || start === before.length || /[\w/-]$/.test(Str.slice(0, start)(before))
+		? line
+		: `${Str.slice(0, start)(line)}\n${Str.slice(start)(line)}`
 }
 
 /** How far apart two models may anchor the same issue. */

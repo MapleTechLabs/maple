@@ -137,10 +137,18 @@ export const childFailureMessage = (failure: unknown): string =>
 			`${Predicate.hasProperty(failure, "message") && typeof failure.message === "string" && failure.message !== "" ? `: ${failure.message}` : ""}) ` +
 			"before answering, so this group has no findings. Read its files yourself with pr_file_diff."
 
-/** What the parent reads when a child finished without the answer it was asked for. */
-const UNANSWERED_CHILD_MESSAGE =
-	"The child reviewer stopped before giving an answer, so this group has no findings and was not reviewed. " +
-	"Read its files yourself with pr_file_diff, then name what you did not read on the review."
+/** What the parent reads when a child finished without the answer it was asked for, with whatever it did say. */
+const unansweredChildMessage = (output: string): string => {
+	const said = Str.slice(0, MAX_RESULT_CHARS)(Str.trim(output))
+	return Arr.join(
+		[
+			"The child reviewer stopped before giving an answer, so count this group as not reviewed.",
+			"Read its files yourself with pr_file_diff, then name what you did not read on the review.",
+			...(said === "" ? [] : [`It last wrote: ${said}`]),
+		],
+		" ",
+	)
+}
 
 /**
  * Sent with a child's last call. Withholding the tools alone is not enough: the model does not know
@@ -252,7 +260,7 @@ export const buildReviewFanout = <Tools extends Record<string, Tool.Any>>(
 		projectResult: (output, context, parameters) =>
 			Option.match(childAnswer(output, parameters.paths), {
 				// An empty answer is an unread group, never a clean one.
-				onNone: () => Effect.fail(UNANSWERED_CHILD_MESSAGE),
+				onNone: () => Effect.fail(unansweredChildMessage(output)),
 				onSome: (answer) =>
 					Effect.sync(() => childFindings?.observe(answer)).pipe(
 						Effect.as({

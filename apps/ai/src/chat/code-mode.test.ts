@@ -122,6 +122,18 @@ const run = (input: {
 const toolResults = (prompt: Prompt.Prompt) =>
 	Arr.flatMap(prompt.content, (message) => (message.role === "tool" ? message.content : []))
 
+/** A review's own state, with every due file read. */
+const reviewState = () => ({
+	coverage: {
+		observe: () => {},
+		unread: () => [],
+		wholeDiff: () => true,
+		progress: () => ({ due: [], read: [] }),
+	},
+	ledger: makeReviewLedger(),
+	childFindings: makeChildFindings(),
+})
+
 describe("run_code", () => {
 	it("refuses a call to a tool outside the namespace without dispatching it", async () => {
 		const { model, prompts } = scriptedModel([
@@ -141,6 +153,44 @@ describe("run_code", () => {
 			),
 		)
 		assert.isTrue(result?.type === "tool-result" && result.isFailure)
+	})
+
+	it("tells the parent that a child reviewer never answered", async () => {
+		const { model, prompts } = scriptedModel([
+			callTool("review_files", {
+				repository: "o/r",
+				number: 1,
+				headSha: "abc123",
+				paths: ["src/a.ts"],
+			}),
+			answer("Let me check one more caller."),
+			answer("Done."),
+		])
+		await Effect.runPromiseExit(
+			runChatTurn({
+				sessionId: prReviewSessionId(TENANT.orgId, "7f1d3c2e-9a4b-4c8d-8e2f-1a2b3c4d5e6f"),
+				messageId: "msg-1",
+				tenant: TENANT,
+				origin: { kind: "autonomous" },
+				toolExecutor: recordingExecutor().executor,
+				model,
+				completion: reviewCompletion({ kind: "autonomous" }, reviewState(), () => Effect.void),
+				text: "Review pull request #1.",
+				history: [],
+				usage: makeRunUsage(),
+				holdsTurn: () => true,
+				append: () => {},
+			}).pipe(Effect.provide(llmClients)),
+		)
+
+		const result = Option.getOrUndefined(
+			Arr.findFirst(
+				Arr.flatMap(prompts, toolResults),
+				(part) => part.type === "tool-result" && part.name === "review_files",
+			),
+		)
+		assert.include(JSON.stringify(result), "count this group as not reviewed")
+		assert.include(JSON.stringify(result), "Let me check one more caller.")
 	})
 
 	// Code-only children reach their reads through run_code alone, so the grant must name them too.
@@ -172,20 +222,7 @@ describe("run_code", () => {
 					origin: { kind: "autonomous" },
 					toolExecutor: executor,
 					model,
-					completion: reviewCompletion(
-						{ kind: "autonomous" },
-						{
-							coverage: {
-								observe: () => {},
-								unread: () => [],
-								wholeDiff: () => true,
-								progress: () => ({ due: [], read: [] }),
-							},
-							ledger: makeReviewLedger(),
-							childFindings: makeChildFindings(),
-						},
-						() => Effect.void,
-					),
+					completion: reviewCompletion({ kind: "autonomous" }, reviewState(), () => Effect.void),
 					codeExecutor: inProcessCodeExecutorLayer,
 					codeOnly,
 					text: "Review pull request #1.",

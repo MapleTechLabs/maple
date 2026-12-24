@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { assert, describe, it } from "vitest"
 import { childAnswer, parseChildFindings } from "./child-findings"
 
@@ -26,8 +26,24 @@ describe("childAnswer", () => {
 		)
 	})
 
-	it("does not cut a longer path that ends in a group file's path", () => {
-		const longer = `lib/${FINDING}`
-		assert.deepEqual(childAnswer(longer, ["src/a.ts", "lib/src/a.ts"]), Option.some(longer))
+	it.each([
+		["src/a.ts", "lib/src/a.ts"],
+		["a.ts", "ba.ts"],
+	])("does not cut %s out of the longer path %s", (short, long) => {
+		const finding = Str.replace("src/a.ts", long)(FINDING)
+		for (const paths of [[short, long], [long, short], [short]])
+			assert.deepEqual(childAnswer(finding, paths), Option.some(finding))
+	})
+
+	it("reads a finding that cites a line range", () => {
+		assert.deepEqual(
+			Arr.map(parseChildFindings(Str.replace(":3", ":3-7")(FINDING)), ({ path, line }) => [path, line]),
+			[["src/a.ts", 3]],
+		)
+	})
+
+	it("takes the closing words in any case, and only as the close", () => {
+		assert.isTrue(Option.isSome(childAnswer("No findings.", ["src/a.ts"])))
+		assert.isTrue(Option.isNone(childAnswer("NO FINDINGS so far, two files to go", ["src/a.ts"])))
 	})
 })
