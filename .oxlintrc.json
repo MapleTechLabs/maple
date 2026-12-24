@@ -94,11 +94,10 @@
 				"maple/no-native-arithmetic": "off"
 			}
 		},
-		// The migration scripts run on a customer's machine without dependencies. Their tests share the
-		// wall clock with them, as separate processes.
+		// The migration scripts run without dependencies, as separate processes. Their tests share the
+		// wall clock with them.
 		{
 			"files": [
-				"skills/maple-migrate/scripts/**",
 				"apps/landing/src/__tests__/migrate/**",
 				"scripts/migration-e2e.ts",
 				"scripts/migration-e2e/**"

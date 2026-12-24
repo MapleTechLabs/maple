@@ -17,7 +17,8 @@ when the label comes off or the PR closes (`.github/workflows/deploy-pr-preview.
 
 Not in a preview: the repository sandbox (`sandbox_*` tools report unavailable), chat
 connectors (no webhook hostname; a socket would fight dev's bot), and OAuth / GitHub App
-callbacks, which are registered for fixed hosts.
+callbacks, which are registered for fixed hosts. Scheduled jobs (alerting, polling integrations)
+don't run either, except the import of a migration: it only touches the preview's own data.
 
 The app's own browser telemetry still goes to the shared ingest (`VITE_MAPLE_SELF_INGEST_URL`);
 setup snippets and connect flows hand out the preview's gateway.
