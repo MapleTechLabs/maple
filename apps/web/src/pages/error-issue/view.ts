@@ -87,6 +87,9 @@ const LatestOccurrences = (h: H, view: IssueView, detail: Detail) => {
 	]
 }
 
+/** Incidents the API lists at most, whatever the window. */
+const INCIDENTS_LIMIT = 50
+
 const IncidentsPanel = (h: H, view: IssueView, detail: Detail) =>
 	Panel(h, { className: "shrink-0 overflow-hidden" }).children(
 		PanelHeader(h, {
@@ -95,14 +98,16 @@ const IncidentsPanel = (h: H, view: IssueView, detail: Detail) =>
 				detail.incidents.length === 0
 					? undefined
 					: Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
-							`${detail.incidents.length} opened`,
+							detail.incidents.length >= INCIDENTS_LIMIT
+								? `latest ${INCIDENTS_LIMIT}`
+								: `${detail.incidents.length} opened`,
 						),
 		}),
 		detail.incidents.length === 0
 			? h.p
 					.class("px-4 py-3 text-xs text-muted-foreground")
 					.children(
-						"None in this window. An incident opens when the error is first seen or comes back after a fix.",
+						"None yet. An incident opens when the error is first seen or comes back after a fix.",
 					)
 			: IncidentsTable(h, detail.incidents, clockOf(view)),
 	)
