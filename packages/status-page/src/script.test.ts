@@ -85,12 +85,14 @@ it("page script logic", () => {
 
 	// titles each bar, with the incident or maintenance marked on it, and rounds uptime, as the server does
 	const bars = makeDays(FIXTURE_NOW, { 0: "none", 1: "degraded", 2: "down" })
+	const firstCheck = { day: "2026-10-28", checks: 1, failures: 0, downChecks: 0 }
+	expect.soft(dayTitle(firstCheck, undefined)).toBe("Oct 28, 2026: No downtime, 1 check")
 	const marked = [
 		undefined,
 		{ tone: "maintenance", title: "Database upgrade" },
 		{ tone: "partial_outage", title: "Elevated API errors" },
 	]
-	for (const bar of bars.slice(0, 4)) {
+	for (const bar of [firstCheck, ...bars.slice(0, 4)]) {
 		for (const entry of marked) {
 			expect.soft(logic.tip(bar.day, counts(bar), entry ?? null)).toBe(dayTitle(bar, entry))
 		}

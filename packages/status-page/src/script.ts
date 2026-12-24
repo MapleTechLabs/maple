@@ -25,7 +25,8 @@ var SL={${Arr.join(
 	",",
 )}};
 function state(l){return SL[l]||"none"}
-function tip(d,c,e){return fday(d)+": "+(!c||c[0]===0?"No data":c[2]>0?"Down during "+c[2]+" of "+c[0]+" checks":c[1]>0?c[1]+" of "+c[0]+" checks failed":"No downtime, "+c[0]+" checks")+(e?" \\u00b7 "+(e.tone==="maintenance"?"Maintenance":"Incident")+": "+e.title:"")}
+function cks(n){return n+(n===1?" check":" checks")}
+function tip(d,c,e){return fday(d)+": "+(!c||c[0]===0?"No data":c[2]>0?"Down during "+c[2]+" of "+cks(c[0]):c[1]>0?c[1]+" of "+cks(c[0])+" failed":"No downtime, "+cks(c[0]))+(e?" \\u00b7 "+(e.tone==="maintenance"?"Maintenance":"Incident")+": "+e.title:"")}
 function bad(c){return Math.max(c[1],c[2])}
 function fcls(v){return"f"+String(v).replace(".","_")}
 function pct(p){return(Math.floor(+(p*100).toFixed(6))/100).toFixed(2).replace(/\\.?0+$/,"")+"%"}

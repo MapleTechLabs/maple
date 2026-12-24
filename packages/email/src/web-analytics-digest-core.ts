@@ -173,7 +173,7 @@ export function deriveWebAnalyticsHeadline(props: WebAnalyticsDigestProps): WebA
 					topProduct.delta?.kind === "new" ? " for the first time" : ""
 				}.`
 			: topPage !== undefined
-				? `Top page: ${topPage.label} (${fmtNum(topPage.value)} views).`
+				? `Top page: ${topPage.label} (${fmtNum(topPage.value)} view${topPage.value === 1 ? "" : "s"}).`
 				: null
 
 	const subjectTrend =
