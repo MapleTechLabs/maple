@@ -44,7 +44,7 @@ import {
 } from "./query-oracle-world-test-support"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { logsListQuery } from "../ch/queries/logs"
-import { spanSearchQuery, tracesListQuery, tracesRootListQuery } from "../ch/queries/traces"
+import { spanSearchQuery, traceListQuery, tracesListQuery, tracesRootListQuery } from "../ch/queries/traces"
 import { makeQueryEngineExecute } from "./query-engine"
 
 /** A spec or filters object, as plain fields before decoding. */
@@ -721,7 +721,7 @@ const timeShift = Oracle.law({
 // Newest pages
 // ---------------------------------------------------------------------------------------------
 
-const LISTS = ["logs", "spans", "span search", "root spans"] as const
+const LISTS = ["logs", "spans", "span search", "root spans", "traces"] as const
 
 interface PageHistory {
 	readonly list: (typeof LISTS)[number]
@@ -735,11 +735,15 @@ interface PageHistory {
 	readonly world: World
 }
 
-/** Every second row moved to the last minutes before `to`, where the narrow probes look. */
+/**
+ * Every second row moved to the last minutes before `to`, where the narrow probes look. Each span
+ * is a trace of its own, so a trace list has one row per root.
+ */
 const crowded = (w: World, to: number): World => {
 	const move = <A extends { readonly at: number }>(rows: ReadonlyArray<A>) =>
 		Arr.map(rows, (row, i) => (i % 2 === 0 ? row : { ...row, at: Number.max(0, to - (row.at % 400)) }))
-	return { ...w, spans: move(w.spans), logs: move(w.logs) }
+	const spans = Arr.map(move(w.spans), (span, i) => ({ ...span, trace: `trace-${i}` }))
+	return { ...w, spans, logs: move(w.logs) }
 }
 
 const cursorOf = (h: PageHistory) => (h.list === "span search" ? Option.none() : h.cursor)
@@ -769,6 +773,12 @@ const pageSql = (h: PageHistory, orgId: string) => {
 			"root spans",
 			() => compileUnsafe(tracesRootListQuery({ ...opts, cursor: spanCursor }), params).sql,
 		),
+		Match.when("traces", () => {
+			const cursor = spanCursor && { timestamp: spanCursor, traceId: "" }
+			// Every span has the attribute; `trace_list_mv` does not, so the page comes from raw spans.
+			const attributeFilters = [{ key: "user.tier", mode: "exists" }] as const
+			return compileUnsafe(traceListQuery({ ...opts, cursor, attributeFilters }), params).sql
+		}),
 		Match.exhaustive,
 	)
 }
@@ -776,10 +786,10 @@ const pageSql = (h: PageHistory, orgId: string) => {
 const newestPages = Oracle.law({
 	id: "query-engine newest pages",
 	statement:
-		"For every log, span, span search or root span list, a page holds exactly the newest matching rows of the window after its offset and before its cursor.",
+		"For every log, span, span search, root span or trace list, a page holds exactly the newest matching rows of the window after its offset and before its cursor.",
 	authority:
 		"The lists are ordered by time, newest first. They look for a page in narrow recent slices before the whole window (ch/queries/newest-first.ts), and no slice may change which rows are returned.",
-	limits: "One org, up to 30 rows on whole seconds inside a six-hour window. Rows are compared by time, because the order among ties is free. `traceListQuery` is left out: it groups a page by trace.",
+	limits: "One org, up to 30 rows on whole seconds inside a six-hour window. Rows are compared by time, because the order among ties is free. The trace list is held to it where it pages over raw spans, one span per trace.",
 	owns: ["packages/query-engine/src/ch/queries/newest-first.ts#newestRowsFloor"],
 	histories: {
 		arbitrary: Gen.map(
@@ -812,7 +822,7 @@ const newestPages = Oracle.law({
 				world: crowded(baseWorld, WINDOW_SECONDS),
 			},
 		})),
-		runs: 80,
+		runs: 100,
 	},
 	resolve: (h: PageHistory) => h,
 	model: (h) => {
@@ -821,7 +831,9 @@ const newestPages = Oracle.law({
 				? h.world.logs
 				: h.list === "root spans"
 					? Arr.filter(h.world.spans, (s) => s.kind === "Server" || s.parent === "")
-					: h.world.spans
+					: h.list === "traces"
+						? Arr.filter(h.world.spans, (s) => s.parent === "")
+						: h.world.spans
 		const matching = Arr.filter(
 			rows,
 			(row) =>
