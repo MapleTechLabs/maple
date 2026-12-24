@@ -203,7 +203,11 @@ export const tableColumnsOf = (widget: Widget, rows: ReadonlyArray<Row>): Readon
 	// A group only one query answered lacks the other's key, so every row is asked.
 	const keys = Arr.dedupe(Arr.flatMap(rows, (row) => Rec.keys(row)))
 	if (keys.length === 0 || keys.includes("value")) return columns
-	const named = Arr.map(columns, (column) => column.field)
+	// The hidden ones count as named, or their data would come back as a column.
+	const named = [
+		...Arr.map(columns, (column) => column.field),
+		...Arr.map(widget.display.columns ?? [], (column) => column.field),
+	]
 	return Arr.flatMap(columns, (column) =>
 		column.field === "value"
 			? Arr.map(

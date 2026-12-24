@@ -40,3 +40,25 @@ test("a grouped table shows a column per query when two answer, and its saved on
 		["value", "error_rate", "percent"],
 	])
 })
+
+test("a hidden column stays hidden when a grouped table grows a column per query", () => {
+	const hiding = storedOf(
+		boardWith(
+			"table",
+			{ kind: "query", resultShape: "breakdown", queries: [] },
+			{
+				columns: [
+					{ field: "name", header: "service.name", align: "left" },
+					{ field: "value", header: "error_rate", align: "right" },
+					{ field: "Errors", header: "Errors", hidden: true },
+				],
+			},
+		),
+		"w",
+	)
+	const fields = Arr.map(
+		tableColumnsOf(hiding, [{ name: "api", A: 0.02, Errors: 12 }]),
+		(column) => column.field,
+	)
+	expect(fields).toEqual(["name", "A"])
+})
