@@ -276,6 +276,18 @@ it("product analytics answers", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// filters that match nothing are named, not a missing setup
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* page({ country: "DE" })
+				s.loaded("events", [])
+				s.expect(text("No product events match these filters")).toExist()
+				s.expect(text("No product events in this window")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// a user property breakdown titles its panel by the key
 	await expect(
 		run(
