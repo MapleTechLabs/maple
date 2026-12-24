@@ -3,6 +3,7 @@ import { SecurityAuditTargetId } from "@maple/domain/security-audit"
 import {
 	ComplianceDisabledError,
 	CompliancePersistenceError,
+	ComplianceSummaryResponse,
 	IntegrationsForbiddenError,
 } from "@maple/domain/http"
 import { Component } from "effect/ui"
@@ -54,6 +55,19 @@ const row = (id: RegExp) => HtmlLocator.role("row", { name: id })
 const soc2Table = HtmlLocator.role("table", { name: "SOC 2 controls" })
 
 describe("security compliance", () => {
+	it("a source that could not be read is not reported as never connected", () =>
+		expectRun(
+			Effect.gen(function* () {
+				const summary = new ComplianceSummaryResponse({
+					...nothingConnectedSummary(NOW),
+					unavailable: ["cloud"],
+				})
+				const s = yield* drawn(summary, nothingConnectedControls(NOW))
+				s.expect(text("No sources connected yet")).toBeAbsent()
+				s.expect(text("More evidence once you")).toBeAbsent()
+			}),
+		))
+
 	it("another framework in the URL reads its controls and keeps the summary", async () => {
 		await expectRun(
 			Effect.gen(function* () {

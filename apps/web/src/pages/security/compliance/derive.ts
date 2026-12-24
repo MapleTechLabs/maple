@@ -152,9 +152,9 @@ export const frameworkSummaryOf = (
 export const missingCoverageOf = (summary: Summary): ReadonlyArray<ComplianceCoverage> =>
 	Arr.filter(summary.coverage, (entry) => !entry.present)
 
-/** Nothing connected and nothing configured: every control is waiting on a source. */
+/** Nothing connected and nothing configured. A source that could not be read may well be connected. */
 export const isNothingConnected = (summary: Summary): boolean =>
-	!Arr.some(summary.coverage, (entry) => entry.present)
+	summary.unavailable.length === 0 && !Arr.some(summary.coverage, (entry) => entry.present)
 
 /** "12 of 40": controls with evidence of passing out of those Maple can speak to. */
 export const readinessOf = (framework: ComplianceFrameworkSummary): string =>
