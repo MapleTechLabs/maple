@@ -46,6 +46,8 @@ import { formatWarehouseDateTime, parseUtc, parseWarehouseDateTime } from "../da
 import { exactDateTime64 } from "./tables"
 import {
 	attributeIndexMode,
+	traceEnvironmentSource,
+	traceReadModes,
 	baselineWarehouseCapabilities,
 	hasWarehouseTable,
 	logBodySearchMode,
@@ -486,7 +488,7 @@ export function compilePipeQuery(
 						}
 						return yield* compile(
 							tracesRootListQuery({
-								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+								...traceReadModes(capabilities),
 								limit,
 								offset,
 								cursor,
@@ -596,7 +598,7 @@ export function compilePipeQuery(
 							tracesFacetsQuery({
 								// The pipe surface has no missing-table retry, so it keeps the raw read.
 								rawOnly: true,
-								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+								...traceReadModes(capabilities),
 								serviceName: str("service"),
 								spanName: str("span_name"),
 								hasError,
@@ -752,7 +754,7 @@ export function compilePipeQuery(
 			"services_facets",
 			() =>
 				({ startTime, endTime }: PipeTimeWindow) =>
-					eraseType(compileUnion(servicesFacetsQuery(), { orgId, startTime, endTime })),
+					eraseType(compile(servicesFacetsQuery(), { orgId, startTime, endTime })),
 		),
 		Match.when(
 			"service_releases_timeline",
@@ -1228,7 +1230,7 @@ export function compilePipeQuery(
 							)
 								? undefined
 								: "hour",
-							attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+							...traceReadModes(capabilities),
 						}
 						return yield* compile(tracesTimeseriesQuery(tsOpts), {
 							orgId,
@@ -1247,7 +1249,7 @@ export function compilePipeQuery(
 						const apdexThresholdMs = yield* apdexThresholdParam(500)
 						const bdOpts = {
 							...pipeParamsToTracesBreakdownOpts(params, limit, apdexThresholdMs),
-							attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+							...traceReadModes(capabilities),
 						}
 						return yield* compile(tracesBreakdownQuery(bdOpts), { orgId, startTime, endTime })
 					}),
@@ -1273,12 +1275,15 @@ export function compilePipeQuery(
 									startTime,
 									endTime,
 								})
-							: compile(topOperationsQuery({ metric, limit, environment }), {
-									orgId,
-									startTime,
-									endTime,
-									serviceName,
-								})
+							: compile(
+									topOperationsQuery({
+										metric,
+										limit,
+										environment,
+										environmentSource: traceEnvironmentSource(capabilities),
+									}),
+									{ orgId, startTime, endTime, serviceName },
+								)
 					}),
 		),
 		Match.when(

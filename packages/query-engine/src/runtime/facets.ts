@@ -8,7 +8,7 @@ import {
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { Array as Arr, Effect } from "effect"
-import { attributeIndexMode, hasWarehouseTable, isMissingWarehouseTable } from "../capabilities"
+import { hasWarehouseTable, isMissingWarehouseTable, traceReadModes } from "../capabilities"
 import * as CH from "../ch"
 import { logsQueryOptions } from "../logs-filters"
 import type { QueryContext, QueryTenant } from "./ports"
@@ -97,7 +97,7 @@ export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>
 					(capabilities) =>
 						CH.tracesFacetsQuery({
 							...opts,
-							attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+							...traceReadModes(capabilities),
 							facet,
 							rawOnly:
 								rawOnly || !hasWarehouseTable(capabilities, Datasources.traceFacetsHourly),
@@ -189,7 +189,7 @@ export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>
 		})
 	}
 
-	const rows = yield* executeCHUnionQuery(
+	const rows = yield* executeCHQuery(
 		warehouse,
 		tenant,
 		CH.servicesFacetsQuery(),

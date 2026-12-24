@@ -15,6 +15,7 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { likeContains } from "../like"
 import { asDateTime64, exactDateTime64, orgIdParam, utcSecondsParam } from "../tables"
 import { parseUtc } from "../../datetime"
+import { newestRowsFloor } from "./newest-first"
 import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter, AttributeFilterLeaf } from "@maple/domain/query-engine"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
@@ -854,9 +855,29 @@ export function logsListQuery(
 	// compiled here, so the inner compile runs inside the outer one: its params
 	// resolve with the outer bag, and a bad cursor value fails the outer
 	// `CH.compile()` instead of throwing out of this builder.
+	const newestReadable = Option.getOrUndefined(
+		Option.flatMapNullishOr(
+			Option.fromUndefinedOr(opts.cursorIdentity?.timestamp ?? opts.cursor),
+			cursorCutoffFallback,
+		),
+	)
 	const cutoffInner = from(Datasources.logs)
 		.select(($) => ({ ts: $.Timestamp }))
-		.where(stage1Where)
+		.where(($) => [
+			...stage1Where($),
+			CH.whenTrue(order === "desc" && opts.traceId === undefined, () =>
+				$.Timestamp.gte(
+					newestRowsFloor({
+						rows: Num.sum(limit, offset),
+						end: newestReadable,
+						probe: (since) =>
+							from(Datasources.logs)
+								.select(() => ({ hit: CH.lit(1) }))
+								.where((p) => [...stage1Where(p), p.Timestamp.gte(since)]),
+					}),
+				),
+			),
+		])
 		.orderBy(["ts", order])
 		.limit(Num.sum(limit, offset))
 	// Ascending reads the Nth-oldest instead, so the cutoff is the max and the gate flips.
