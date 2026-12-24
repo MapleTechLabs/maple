@@ -379,6 +379,32 @@ describe("remote-ops request shapes", () => {
 			].sort(),
 		)
 	})
+
+	it("tracesBreakdown asks for no more groups than the API serves in one read", async () => {
+		const seen = stubV2(() => ({
+			object: "trace_breakdown",
+			aggregation: "count",
+			start_time: "2026-08-15T12:00:00.000Z",
+			end_time: "2026-08-15T13:00:00.000Z",
+			group_by: "service",
+			data: [],
+		}))
+		await Effect.runPromiseExit(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.tracesBreakdown(v2, {
+					range: RANGE,
+					service: Option.none(),
+					spanName: Option.none(),
+					groupBy: "service",
+					limit: 500,
+					errorsOnly: false,
+					environment: Option.none(),
+				}),
+			),
+		)
+		expect(Arr.map(seen, (request) => request.body.limit)).toContain(100)
+		expect(Arr.map(seen, (request) => request.body.limit)).not.toContain(500)
+	})
 })
 
 describe("inspectTrace not found", () => {

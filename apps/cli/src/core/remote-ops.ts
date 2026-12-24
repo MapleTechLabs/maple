@@ -632,7 +632,7 @@ export const tracesBreakdown = (
 						aggregation,
 						group_by: group,
 						filters,
-						...(p.limit > 0 ? { limit: p.limit } : undefined),
+						...(p.limit > 0 ? { limit: clampListLimit(p.limit) } : undefined),
 					},
 				}),
 			),
