@@ -181,6 +181,10 @@ describe("group-by token aliases (MAP-49)", () => {
 		expect(result.query).toMatchObject({ groupBy: "service" })
 		expect(result.warnings).toEqual(["A breakdown groups by one field; ignoring span.name"])
 		expect(buildBreakdownQuerySpec(breakdownDraft()).warnings).toEqual([])
+		// `all` means no grouping, so the field after it is the one that stands
+		const all = buildBreakdownQuerySpec(breakdownDraft({ groupBy: ["all", "service.name", "span.name"] }))
+		expect(all.query).toMatchObject({ groupBy: "service" })
+		expect(all.warnings).toEqual(["A breakdown groups by one field; ignoring span.name"])
 	})
 
 	it("still rejects unknown tokens", () => {

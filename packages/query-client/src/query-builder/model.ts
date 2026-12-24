@@ -1980,7 +1980,14 @@ export function buildBreakdownQuerySpec(
 	const dropped =
 		droppedLogsKey === undefined && Arr.filter(groupByArray, (g) => g !== "none").length > 1
 			? Arr.drop(
-					Arr.filter(query.groupBy ?? [], (g) => Str.trim(g) !== "" && normalizeKey(g) !== "none"),
+					// By what each token resolves to: `all` groups by nothing, and a rejected one has its own warning.
+					Arr.filter(query.groupBy ?? [], (g) => {
+						const resolution = resolveGroupByToken(spec.source, GROUP_BY_ALIASES[spec.source], g)
+						return (
+							resolution._tag === "Prefixed" ||
+							(resolution._tag === "Literal" && resolution.token !== "none")
+						)
+					}),
 					1,
 				)
 			: []
