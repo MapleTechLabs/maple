@@ -51,10 +51,31 @@ describe("dashboard query planning", () => {
 	})
 })
 
-test("a stat reads its series when the first bucket held no reading", () => {
+describe("a stat over buckets without a reading", () => {
+	const stat = (rows: ReadonlyArray<Record<string, unknown>>, aggregate: "first" | "avg" | "min" | "max") =>
+		toReadyData(rows, { reduceToValue: { field: "value", aggregate } })
 	const rows = [{ bucket: "00:00" }, { bucket: "00:05", A: 130 }, { bucket: "00:10", A: 90 }]
-	expect(toReadyData(rows, { reduceToValue: { field: "value", aggregate: "max" } })).toEqual({
-		_tag: "Value",
-		value: 130,
+
+	test.each([
+		["first", 130],
+		["avg", 110],
+		["min", 90],
+		["max", 130],
+	] as const)("%s leaves them out", (aggregate, value) => {
+		expect(stat(rows, aggregate)).toEqual({ _tag: "Value", value })
+	})
+
+	test("a measured zero still counts", () => {
+		const measured = [{ bucket: "00:00", A: 0 }, ...rows]
+		expect(stat(measured, "min")).toEqual({ _tag: "Value", value: 0 })
+		expect(
+			stat(
+				[
+					{ bucket: "00:00", A: 0 },
+					{ bucket: "00:05", A: 10 },
+				],
+				"avg",
+			),
+		).toEqual({ _tag: "Value", value: 5 })
 	})
 })

@@ -337,7 +337,9 @@ const reduce = (rows: ReadonlyArray<Row>, reduceToValue: NonNullable<Transform["
 	)
 	const resolved = hasField ? field : Option.getOrNull(firstNumeric)
 	if (resolved === null && aggregate !== "count") return 0
-	const values = Arr.map(rows, (row) => Number(row[resolved ?? ""] ?? 0))
+	// A bucket without a reading is left out, so it neither reads as 0 nor weighs on an average.
+	const values = Arr.flatMap(rows, (row) => Arr.map(Arr.fromNullishOr(row[resolved ?? ""]), Number))
+	if (values.length === 0 && aggregate !== "count") return 0
 	switch (aggregate) {
 		case "first":
 			return values[0] ?? 0
@@ -348,7 +350,7 @@ const reduce = (rows: ReadonlyArray<Row>, reduceToValue: NonNullable<Transform["
 		case "avg":
 			return Num.divideUnsafe(
 				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),
-				rows.length,
+				values.length,
 			)
 		case "max":
 			return Num.ReducerMax.combineAll(values)
