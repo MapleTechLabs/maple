@@ -1,5 +1,6 @@
 import { Number as Num, Array as Arr, Equal, Option, Record as Rec, Schema } from "effect"
 import { severitySpellings } from "@maple/domain/log-severity"
+import { splitWhereClause } from "@maple/domain/where-clause"
 import { decodeLogAttributeFilter, logAttributeQueryFilters } from "../../lib/log-attribute-filters"
 import { attributeChipText, toQueryAttributeFilter } from "../../lib/where-clause-filters"
 import { facetChipsOf } from "../../kit/filters/facet-lists"
@@ -121,7 +122,9 @@ const spelledOut = (values: ReadonlyArray<string> | undefined, typed: ReadonlyAr
 	Option.getOrUndefined(
 		Option.map(Option.fromUndefinedOr(values), (levels) =>
 			Arr.dedupe(
-				Arr.flatMap(levels, (level) => (typed.includes(level) ? severitySpellings(level) : [level])),
+				Arr.flatMap(levels, (level) =>
+					typed.includes(level) ? [...severitySpellings(level), level] : [level],
+				),
 			),
 		),
 	)
@@ -338,6 +341,19 @@ export const logFilterChips = (query: LogsQuery): ReadonlyArray<LogFilterChip> =
 	]
 }
 
+/**
+ * The clause without the conditions that set these params: one that still described them would name
+ * another list, and one dropped whole would narrow a level it names to a single spelling.
+ */
+const clauseWithout = (whereClause: string | undefined, params: ReadonlyArray<string>) => {
+	if (!Arr.some(clauseParams(whereClause), (param) => params.includes(param))) return whereClause
+	const kept = Arr.filter(splitWhereClause(whereClause ?? ""), (condition) => {
+		const owned = clauseParams(condition)
+		return owned.length > 0 && !Arr.some(owned, (param) => params.includes(param))
+	})
+	return kept.length > 0 ? Arr.join(kept, " AND ") : undefined
+}
+
 /** The query with these chips' filters removed: a facet chip clears its param, an attribute chip its entry. */
 export const withoutChips = (query: LogsQuery, chips: ReadonlyArray<LogFilterChip>): LogsQuery => {
 	const cleared = Rec.fromEntries(
@@ -365,30 +381,30 @@ export const withoutChips = (query: LogsQuery, chips: ReadonlyArray<LogFilterChi
 		const rest = Arr.filter(query[param] ?? [], (_, index) => !indexes.has(index))
 		return rest.length > 0 ? rest : undefined
 	}
-	// A chip the advanced filter set takes the clause with it: the panel no longer describes the list.
-	const owned = clauseParams(query.whereClause)
-	const isClauseEdited = Arr.some(chips, (chip) => owned.includes(chip.param))
 	return {
 		...query,
 		...cleared,
 		attrs: attrs.length > 0 ? attrs : undefined,
 		attributeFilters: kept("attributeFilters"),
 		resourceAttributeFilters: kept("resourceAttributeFilters"),
-		whereClause: isClauseEdited ? undefined : query.whereClause,
+		// A chip the advanced filter set takes its condition with it.
+		whereClause: clauseWithout(
+			query.whereClause,
+			Arr.map(chips, (chip) => chip.param),
+		),
 	}
 }
 
 /**
- * An edited query. One that changes a param the advanced filter set takes the clause with it, as a
- * removed chip does, so the panel never describes another list.
+ * An edited query. One that changes a param the advanced filter set takes that condition with it, as
+ * a removed chip does, so the panel never describes another list.
  */
 export const editedQuery = (query: LogsQuery, next: LogsQuery): LogsQuery => {
-	const owned = clauseParams(query.whereClause)
-	const isClauseEdited = Arr.some(
-		LOGS_QUERY_KEYS,
-		(key) => owned.includes(key) && !Equal.equals(query[key], next[key]),
+	const whereClause = clauseWithout(
+		next.whereClause,
+		Arr.filter(LOGS_QUERY_KEYS, (key) => !Equal.equals(query[key], next[key])),
 	)
-	return isClauseEdited ? { ...next, whereClause: undefined } : next
+	return whereClause === next.whereClause ? next : { ...next, whereClause }
 }
 
 /** The rail's floor pick: the pressed floor picked again lifts it. */

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { editedQuery, listFiltersOf } from "./query"
+import { editedQuery, listFiltersOf, logFilterChips, withoutChips } from "./query"
 
 it("reads every spelling of a level the advanced filter names, and only the text the rail ticks", () => {
 	const whereClause = 'severity = "ERROR" AND severity != "debug"'
@@ -10,6 +10,7 @@ it("reads every spelling of a level the advanced filter names, and only the text
 		excludedSeverities: ["DEBUG", "Debug", "debug"],
 	})
 	expect(listFiltersOf({ severities: ["ERROR"] }, null).severities).toEqual(["ERROR"])
+	expect(listFiltersOf({ whereClause: 'severity = ""', severities: [""] }, null).severities).toEqual([""])
 })
 
 it("lets go of the advanced filter's clause once a param it set changes", () => {
@@ -25,4 +26,19 @@ it("lets go of the advanced filter's clause once a param it set changes", () => 
 	})
 	// a pick the clause says nothing about leaves it alone
 	expect(editedQuery(query, { ...query, services: ["api"] }).whereClause).toBe(query.whereClause)
+})
+
+it("keeps the conditions an edit leaves alone, so a level still covers its spellings", () => {
+	const query = {
+		whereClause: 'service.name = "web" AND severity = "ERROR"',
+		services: ["web"],
+		severities: ["ERROR"],
+	}
+	const spellings = ["ERROR", "Error", "error"]
+	const edited = editedQuery(query, { ...query, services: ["web", "api"] })
+	expect(edited.whereClause).toBe('severity = "ERROR"')
+	expect(listFiltersOf(edited, null).severities).toEqual(spellings)
+	const chips = logFilterChips(query).filter((chip) => chip.param === "services")
+	expect(chips).toHaveLength(1)
+	expect(listFiltersOf(withoutChips(query, chips), null).severities).toEqual(spellings)
 })

@@ -146,6 +146,21 @@ describe("logs advanced filter", () => {
 			}),
 		))
 
+	it("clearing the search keeps the clause's other conditions", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({
+					whereClause: 'message contains "absent" AND severity = "ERROR"',
+					search: "absent",
+					severities: ["ERROR"],
+				})
+				s.send(LogsListMessage.ClickedClearSearch()).expectExact(Navigate)
+				const { params } = navigated(s)
+				assert.isNull(params.get("search"))
+				assert.strictEqual(params.get("whereClause"), 'severity = "ERROR"')
+			}),
+		))
+
 	it("applying writes the clause and the params it sets, and closes the dialog", () =>
 		story(
 			Effect.gen(function* () {

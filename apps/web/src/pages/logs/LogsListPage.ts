@@ -28,6 +28,7 @@ import {
 } from "@maple/views/logs/explorer/LogsStreamArea"
 import { LogsVolume, LogsVolumeEvents } from "@maple/views/logs/explorer/LogsVolume"
 import {
+	editedQuery,
 	excludedValues,
 	hasActiveFilters,
 	LogsQuery,
@@ -738,8 +739,11 @@ export const LogsListPageNoDeps = LogsListDef.make({
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 		ClickedResetTimeRange: ($) => $.run(navigate(withPreset($.props.search, DEFAULT_PRESET))),
 		ClickedWidenRange: ($) => $.run(navigate(withPreset($.props.search, WIDEN_TIME_PRESET))),
-		ClickedClearSearch: ($) =>
-			$.run(navigate(withoutStaleClause({ ...$.props.search, search: undefined, traceId: undefined }))),
+		ClickedClearSearch: ($) => {
+			const query = logsQueryOf($.props.search)
+			const cleared = editedQuery(query, { ...query, search: undefined, traceId: undefined })
+			return $.run(navigate({ ...$.props.search, ...cleared }))
+		},
 		ClickedClearFilters: ($) =>
 			$.run(navigate({ ...$.props.search, ...withoutFilters(logsQueryOf($.props.search)) })),
 		ClickedClearExclusions: ($) =>
