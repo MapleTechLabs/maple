@@ -1976,24 +1976,24 @@ export function buildBreakdownQuerySpec(
 				? `resource.${spec.filters?.groupByResourceAttributeKey ?? ""}`
 				: `attr.${spec.filters?.groupByAttributeKey ?? ""}`
 			: undefined
-	// By what each token resolves to: `all` groups by nothing, a rejected one has its own warning,
-	// and two spellings of one field are the same field.
-	const fields = Arr.flatMap(query.groupBy ?? [], (raw) => {
-		const resolution = resolveGroupByToken(spec.source, GROUP_BY_ALIASES[spec.source], raw)
-		if (resolution._tag === "Prefixed") return [{ raw, field: `${resolution.token}.${resolution.key}` }]
-		return resolution._tag === "Literal" && resolution.token !== "none"
-			? [{ raw, field: String(resolution.token) }]
-			: []
-	})
-	// So does every other breakdown: the first field stands, the rest are named.
+	// So does every other breakdown: the first field stands, the rest are named. By what each token
+	// resolves to: another spelling or attribute key of the kept field is read with it, `all` groups
+	// by nothing, and a rejected token has its own warning.
 	const dropped =
-		droppedLogsKey === undefined && Arr.filter(groupByArray, (g) => g !== "none").length > 1
-			? Arr.map(
-					Arr.drop(
-						Arr.dedupeWith(fields, (a, b) => a.field === b.field),
-						1,
-					),
-					({ raw }) => raw,
+		droppedLogsKey === undefined
+			? Arr.dedupe(
+					Arr.filter(query.groupBy ?? [], (raw) => {
+						const resolution = resolveGroupByToken(
+							spec.source,
+							GROUP_BY_ALIASES[spec.source],
+							raw,
+						)
+						return (
+							(resolution._tag === "Prefixed" || resolution._tag === "Literal") &&
+							resolution.token !== "none" &&
+							resolution.token !== breakdownGroupBy
+						)
+					}),
 				)
 			: []
 	const warnings = [
