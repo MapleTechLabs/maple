@@ -47,7 +47,8 @@ const PRESET_SIGNALS: Record<string, SignalDisplay> = {
 	p95_latency: { label: "P95 Latency", unit: "ms" },
 	p99_latency: { label: "P99 Latency", unit: "ms" },
 	apdex: { label: "Apdex", unit: "apdex" },
-	throughput: { label: "Throughput", unit: "rpm" },
+	// The rule compares the requests in its window; `rpm` is for the per-minute signals of anomalies.
+	throughput: { label: "Throughput", unit: "count" },
 	uptime: { label: "Uptime check", unit: "plain" },
 	slo_burn_rate: { label: "SLO burn rate", unit: "burn" },
 	anomaly: { label: "Anomaly", unit: "severity" },

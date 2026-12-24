@@ -32,6 +32,7 @@ import {
 	formatAlertHeadline,
 	formatObservedSummary,
 	formatRuleWindow,
+	formatSignalMetric,
 	truncate,
 	type TemplateRenderContext,
 } from "./alert-formatting"
@@ -1029,6 +1030,11 @@ describe("dispatchDelivery", () => {
 		assertValidTelegramHtml(templated)
 		assert.include(templated, "Incident <code>inc_telegram_tpl_1</code>")
 		assert.include(templated, "<code>▁▂▃▄▅▆▇█</code>")
+	})
+
+	it("a throughput rule reads as requests in its window, never as a rate", () => {
+		const display = resolveSignalDisplay({ signalType: "throughput" })
+		assert.strictEqual(formatSignalMetric(1200, display), "1,200")
 	})
 
 	it("truncate: never leaves half an emoji at the cut", () => {
