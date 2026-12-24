@@ -9,7 +9,7 @@ import {
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { rowToAlertRuleDocument } from "@maple/web-data/collections/alerts"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { flowHref, flowsHref } from "../../model/flows/data"
+import { FLOW_NOT_FOUND_CODE, flowHref, flowsHref } from "../../model/flows/data"
 import {
 	bestPickerKind,
 	fieldId,
@@ -41,6 +41,7 @@ import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-
 import { type FlowEditorDef, isUnavailable, mayEditOf, rowsOf, sameDraft, stateOf } from "./def"
 import {
 	BacktestFlowGraph,
+	DeleteFlow,
 	CARD_SIZE,
 	FocusStepSearch,
 	RefreshFlowChains,
@@ -61,6 +62,7 @@ type FlowCommand =
 	| ReturnType<typeof ValidateFlowGraph.make>
 	| ReturnType<typeof BacktestFlowGraph.make>
 	| ReturnType<typeof SaveFlow.make>
+	| ReturnType<typeof DeleteFlow.make>
 	| ReturnType<typeof FocusStepSearch.make>
 	| ReturnType<typeof RefreshFlowReads.make>
 	| ReturnType<typeof RefreshFlowChains.make>
@@ -139,6 +141,9 @@ export const ENTRY_MODEL: FlowEditorModel = {
 	fieldErrors: {},
 	fieldText: {},
 	brokenLogos: [],
+	isDeleteOpen: false,
+	isDeleting: false,
+	deleteFailure: null,
 	isLeaveOpen: false,
 	pendingLeaveUrl: null,
 }
@@ -607,6 +612,12 @@ const saved = ($: $Step, flow: NonNullable<FlowEditorModel["saved"]>) => {
 	)
 }
 
+const DELETED = Navigate.make({
+	url: flowsHref(),
+	isReplace: true,
+	toast: { type: "success", title: "Alert flow deleted", description: "" },
+})
+
 export const flowEditorInit: Impl["init"] = ($) => {
 	const model = openingModel($.props)
 	return $.set(model).run(...(model.isOpened && !model.isSeedPending ? graphCommands(model) : []))
@@ -762,6 +773,19 @@ export const flowEditorUpdate: Handlers = {
 	},
 	SucceededSave: ($, { flow }) => saved($, flow),
 	FailedSave: ($, { failure }) => $.evolve({ isSaving: false, pendingSave: null, saveFailure: failure }),
+	ClickedDelete: ($) => $.evolve({ isDeleteOpen: true, deleteFailure: null }),
+	RequestedCloseDeleteDialog: ($) => ($.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false })),
+	ClickedConfirmDelete: ($) => {
+		const flowId = stateOf($).editingId
+		if (flowId === null || $.model.isDeleting || $.model.isSaving || !mayEditOf($)) return $.model
+		return $.evolve({ isDeleting: true, deleteFailure: null }).run(DeleteFlow.make({ flowId }))
+	},
+	SucceededDelete: ($) => $.run(DELETED),
+	// Someone else deleted it first: the outcome the viewer asked for.
+	FailedDelete: ($, { failure }) =>
+		failure.code === FLOW_NOT_FOUND_CODE
+			? $.run(DELETED)
+			: $.evolve({ isDeleting: false, deleteFailure: failure }),
 	ClickedFitView: ($) => apply($, canvasMessage($.model, Canvas.Message.ClickedFitView(), mayEditOf($))),
 	ClickedOpenInspector: ($) => $.evolve({ isInspectorOpen: true }),
 	ClosedInspector: ($) => $.evolve({ isInspectorOpen: false, picker: null }).run(...closeSheetOf($)),

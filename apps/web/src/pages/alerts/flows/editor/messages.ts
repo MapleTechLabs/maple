@@ -15,7 +15,7 @@ import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { layoutTopDown } from "@maple/views/service-map/xyflow/layout"
 import { Array as Arr, Duration, Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { backtestFlowGraph, saveFlow, validateFlowGraphRemote } from "../../model/flows/data"
+import { backtestFlowGraph, deleteFlow, saveFlow, validateFlowGraphRemote } from "../../model/flows/data"
 import { AlertFlowsTag } from "../../../../queries/alert-flows"
 import { EscalationChainsTag } from "../../../../queries/escalation"
 import { StatusPagesTag } from "../../../../queries/status-pages"
@@ -71,6 +71,11 @@ export const FlowEditorMessage = UiSchema.TaggedEnum({
 	ClickedSave: {},
 	SucceededSave: { flow: V2AlertFlow },
 	FailedSave: { failure: LoadFailure },
+	ClickedDelete: {},
+	RequestedCloseDeleteDialog: {},
+	ClickedConfirmDelete: {},
+	SucceededDelete: {},
+	FailedDelete: { failure: LoadFailure },
 	ClickedFitView: {},
 	/** Below `lg`: the inspector's trigger, and its sheet's close (button, Escape, backdrop). */
 	ClickedOpenInspector: {},
@@ -196,6 +201,27 @@ export class SaveFlow extends Command.Service<SaveFlow>()("alertFlowEditor/Save"
 	)
 }
 
+export class DeleteFlow extends Command.Service<DeleteFlow>()("alertFlowEditor/Delete", {
+	args: { flowId: AlertFlowId },
+	success: FlowEditorMessage,
+	invalidates: () => [AlertFlowsTag],
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.service(MapleApiV2Client),
+			(client) =>
+				({ flowId }) =>
+					deleteFlow(flowId).pipe(
+						Effect.provideService(MapleApiV2Client, client),
+						Effect.match({
+							onSuccess: () => Msg.SucceededDelete(),
+							onFailure: (failure) => Msg.FailedDelete({ failure }),
+						}),
+					),
+		),
+	)
+}
+
 /** Reads the flow and its last run again (Try again). */
 export class RefreshFlowReads extends Command.Service<RefreshFlowReads>()("alertFlowEditor/Refresh", {
 	mode: "switch",
@@ -225,6 +251,7 @@ export const flowEditorWriteLayers = [
 	ValidateFlowGraph.layer,
 	BacktestFlowGraph.layer,
 	SaveFlow.layer,
+	DeleteFlow.layer,
 	RefreshFlowReads.layer,
 	RefreshFlowChains.layer,
 	RefreshFlowStatusPages.layer,

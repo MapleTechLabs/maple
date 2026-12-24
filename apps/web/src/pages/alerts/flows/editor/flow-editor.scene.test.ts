@@ -10,7 +10,7 @@ import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { FLOW_NOT_FOUND_CODE } from "../../model/flows/data"
 
-import { BACKTEST, BROKEN_GRAPH, CHAINS, RUN } from "../../model/flows/test-fixtures"
+import { BACKTEST, BROKEN_GRAPH, CHAINS, FLOW, RUN } from "../../model/flows/test-fixtures"
 
 import { BacktestFlowGraph, FlowEditorMessage as Msg, RefreshFlowChains } from "./messages"
 import {
@@ -282,5 +282,22 @@ describe("alert flow canvas editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+
+	it("only someone who may change a saved flow is offered Delete", async () => {
+		const offered = (answers: Parameters<typeof given>[0], isOffered: boolean) =>
+			run(
+				Effect.gen(function* () {
+					const s = yield* given(answers)
+					if (!isOffered) s.expect(button("Delete flow")).toBeAbsent()
+					else {
+						s.click(button("Delete flow"))
+						s.expect(text(`Delete ${FLOW.name}?`)).toExist()
+					}
+				}),
+			)
+		await expect(offered(editing(), true)).resolves.toBeUndefined()
+		await expect(offered(NEW, false)).resolves.toBeUndefined()
+		await expect(offered({ ...editing(), grants: ["telemetry:read"] }, false)).resolves.toBeUndefined()
 	})
 })
