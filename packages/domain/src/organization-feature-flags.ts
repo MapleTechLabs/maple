@@ -45,6 +45,11 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	llmEvals: DisabledByDefaultFeatureFlag,
 	/** Gates migrations from other tools: the page, the v2 API, the import job and the MCP tools. */
 	migrations: DisabledByDefaultFeatureFlag,
+	/**
+	 * Starts a pull request review with a bug hunt on a stronger model, the rest of the review on a
+	 * cheaper one. Server only: nothing in the web app reads it.
+	 */
+	reviewBugHunt: DisabledByDefaultFeatureFlag,
 	/** Gates the scheduled security audit API; internal-only while it is built out. */
 	securityAudit: DisabledByDefaultFeatureFlag,
 	/**
@@ -60,6 +65,7 @@ export const OrganizationFeatureFlags = Schema.Struct({
 		deployments: "deployments",
 		llmEvals: "llmevals",
 		migrations: "migrations",
+		reviewBugHunt: "reviewbughunt",
 		securityAudit: "securityaudit",
 		securityPosture: "securityposture",
 	}),
@@ -77,6 +83,7 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	deployments: false,
 	llmEvals: false,
 	migrations: false,
+	reviewBugHunt: false,
 	securityAudit: false,
 	securityPosture: false,
 }
@@ -93,6 +100,7 @@ export const ENABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	deployments: true,
 	llmEvals: true,
 	migrations: true,
+	reviewBugHunt: true,
 	securityAudit: true,
 	securityPosture: true,
 }

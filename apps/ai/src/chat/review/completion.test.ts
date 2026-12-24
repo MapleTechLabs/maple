@@ -28,7 +28,9 @@ const runFor = (partial = false): CompletionRun => ({
 /** Nothing unread and no whole-diff read: a pass whose coverage nobody is checking. */
 const UNWATCHED: ReviewCoverage = {
 	observe: () => {},
+	observeHunted: () => {},
 	unread: () => [],
+	unreadByPass: () => [],
 	wholeDiff: () => false,
 	progress: () => ({ due: [], read: [] }),
 }
@@ -60,7 +62,9 @@ describe("reviewCompletion", () => {
 	describe("with files unread", () => {
 		const coverage = (unread: ReadonlyArray<string>, wholeDiff = true): ReviewCoverage => ({
 			observe: () => {},
+			observeHunted: () => {},
 			unread: () => unread,
+			unreadByPass: () => unread,
 			wholeDiff: () => wholeDiff,
 			progress: () => ({ due: [], read: [] }),
 		})
@@ -195,6 +199,68 @@ describe("reviewCompletion", () => {
 	})
 })
 
+describe("reviewCompletion after a bug hunt", () => {
+	const hunted = (line: number, severity: string) => ({
+		path: "src/orders.ts",
+		line,
+		category: "correctness",
+		severity,
+		title: `Bug on line ${line}`,
+		body: "It drops the last order.",
+	})
+	const CLEAN: PrReviewSubmission = { verdict: "clean", summary: "Adds a retry to the order client." }
+
+	it("posts what the hunt found, notes included, without refusing, except what is dismissed", async () => {
+		const filed: Array<SubmitPrReviewRequest> = []
+		const childFindings = makeChildFindings()
+		// The note beside the dismissed warning does not use up its dismissal.
+		childFindings.addHunted([
+			hunted(8, "info"),
+			hunted(10, "warn"),
+			hunted(50, "info"),
+			hunted(90, "critical"),
+		])
+		const completion = reviewFor((request) => Effect.sync(() => filed.push(request)), { childFindings })
+		await Effect.runPromise(
+			completion.handlers[RECORD_FINDING]({
+				path: "src/orders.ts",
+				line: 91,
+				severity: "warn",
+				category: "security",
+				title: "Order email goes to a span",
+				body: "Every order.",
+			}),
+		)
+
+		const result = await Effect.runPromise(
+			Effect.result(
+				completion.handlers[SUBMIT_REVIEW]({
+					...CLEAN,
+					childDismissals: [
+						{ path: "src/orders.ts", line: 10, reason: "src/orders.ts:12 handles the last one" },
+					],
+				}),
+			),
+		)
+
+		assert.isTrue(Result.isSuccess(result))
+		// An unrelated finding saved beside a hunted one does not stand in for it.
+		const { report } = Arr.getUnsafe(filed, 0)
+		assert.deepStrictEqual(
+			Arr.map(
+				Arr.filter(report.findings, ({ category }) => category === "correctness"),
+				({ line, severity }) => [line, severity],
+			),
+			[
+				[90, "critical"],
+				[8, "info"],
+				[50, "info"],
+			],
+		)
+		assert.equal(report.verdict, "issues")
+	})
+})
+
 describe("record_finding", () => {
 	const RETRY: PrReviewFindingSubmission = {
 		path: "src/orders.ts",
@@ -211,7 +277,9 @@ describe("record_finding", () => {
 			partial,
 			coverage: {
 				observe: () => {},
+				observeHunted: () => {},
 				unread: () => unread,
+				unreadByPass: () => unread,
 				wholeDiff: () => true,
 				progress: () => ({ due: [], read: [] }),
 			},

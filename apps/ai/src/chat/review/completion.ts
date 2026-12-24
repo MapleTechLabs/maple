@@ -164,14 +164,18 @@ export const fileSavedFindings = <E>(input: {
 }) =>
 	Effect.gen(function* () {
 		const { outcome, review } = input
-		const saved = closeOutFindings(review.ledger.findings(), review.childFindings.all())
+		const saved = closeOutFindings(
+			review.ledger.findings(),
+			review.childFindings.all(),
+			review.childFindings.hunted(),
+		)
 		if (outcome.submitted() || saved.length === 0) return
 		const failure = outcome.failure()
 		const filed = yield* input
 			.submit(
 				savedFindingsRequest({
 					findings: saved,
-					unreviewed: review.coverage.unread(),
+					unreviewed: review.coverage.unreadByPass(),
 					modelName: input.modelName,
 					usage: input.usage,
 					...Option.match(Option.fromUndefinedOr(failure), {
@@ -226,7 +230,7 @@ const buildReviewCompletion = (
 	// files what it has and a not_applicable verdict reads nothing, so neither is held.
 	const unreadToRefuse = (verdict: PrReviewVerdict): ReadonlyArray<string> => {
 		if (partial || refusedUnread || verdict === "not_applicable") return []
-		const unread = coverage.unread()
+		const unread = coverage.unreadByPass()
 		refusedUnread = unread.length > 0
 		return unread
 	}
@@ -240,10 +244,17 @@ const buildReviewCompletion = (
 					Effect.andThen(Effect.fail(new MapleToolFailure({ message: unreadRefusal(unread) }))),
 				)
 			}
+			// Deduplicated as the report is, so a finding saved and repeated counts once.
+			const filed = mergeSavedFindings(ledger.findings(), normalized.report.findings)
+			// A hunt's finding is posted as written unless the reviewer dismissed or reworded it.
+			const huntFiled = childFindingsToFile(
+				unaccountedChildFindings(childFindings.hunted(), filed, normalized.childDismissals, {
+					hunted: true,
+				}),
+			)
 			const unaccounted = unaccountedChildFindings(
 				childFindings.all(),
-				// Deduplicated as the report is, so a finding saved and repeated counts once.
-				mergeSavedFindings(ledger.findings(), normalized.report.findings),
+				[...filed, ...huntFiled],
 				normalized.childDismissals,
 			)
 			// A close-out is not refused, but still files what the children found.
@@ -273,15 +284,15 @@ const buildReviewCompletion = (
 			}
 			// Refused once already: a peer's warning stands unless the reviewer says why it does not.
 			const childFiled = childFindingsToFile(unaccounted)
-			const saved = [...ledger.findings(), ...childFiled]
-			const unreviewed = normalized.report.verdict === "not_applicable" ? [] : coverage.unread()
+			const saved = [...ledger.findings(), ...huntFiled, ...childFiled]
+			const unreviewed = normalized.report.verdict === "not_applicable" ? [] : coverage.unreadByPass()
 			const merged = withSavedFindings(normalized.report, saved, unreviewed)
 			// A close-out files what a stopped pass saved, and not_applicable owes no reads, so
 			// neither counts as a whole-diff read.
 			const report =
 				coverage.wholeDiff() === true &&
 				!partial &&
-				unreviewed.length === 0 &&
+				coverage.unreadByPass().length === 0 &&
 				normalized.report.verdict !== "not_applicable"
 					? new PrReviewReport({ ...merged, wholeDiff: true })
 					: merged
@@ -325,6 +336,7 @@ const buildReviewCompletion = (
 						"maple.pr_review.resolved": resolved.length,
 						"maple.pr_review.dismissed_by_reviewer": dismissed.length,
 						"maple.pr_review.child_findings": childFindings.all().length,
+						"maple.pr_review.hunt.filed": huntFiled.length,
 						"maple.pr_review.child_findings_filed_unaccounted": childPosted,
 						// Unpostable, or cut by the report's finding cap.
 						"maple.pr_review.child_findings_dropped": Num.subtract(

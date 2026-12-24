@@ -79,6 +79,19 @@ export const pathsInDiffAnswer = (answer: string): ReadonlyArray<string> =>
 		return path === undefined ? [] : [path]
 	})
 
+/** A `pr_file_diff` answer split by file, each with its heading; a file without a patch is left out. */
+export const diffSections = (
+	answer: string,
+): ReadonlyArray<{ readonly path: string; readonly text: string }> => {
+	const sections: Array<{ path: string; lines: Array<string> }> = []
+	for (const line of Str.split("\n")(answer)) {
+		const path = DIFF_HEADER.exec(line)?.[1]
+		if (path !== undefined) sections.push({ path, lines: [line] })
+		else sections.at(-1)?.lines.push(line)
+	}
+	return Arr.map(sections, ({ path, lines }) => ({ path, text: Str.trimEnd(Arr.join(lines, "\n")) }))
+}
+
 export const changedFilesOutput = (
 	repository: string,
 	number: number,
