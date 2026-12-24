@@ -73,7 +73,9 @@ void main() {
 }`
 
 const compile = (gl: WebGL2RenderingContext) => {
+	// Some browsers return null here once the context is lost.
 	const program = gl.createProgram()
+	if (!(program instanceof WebGLProgram)) return undefined
 	for (const [type, source] of [
 		[gl.VERTEX_SHADER, VERTEX],
 		[gl.FRAGMENT_SHADER, FRAGMENT],

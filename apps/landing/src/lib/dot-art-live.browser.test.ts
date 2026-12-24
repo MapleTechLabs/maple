@@ -72,6 +72,27 @@ it("prints a still picture without WebGL2", async () => {
 	expect(Array.from(pixel ?? [])).toEqual([237, 146, 53, 255])
 })
 
+it("prints a still picture when the WebGL context is already lost", async () => {
+	const getContext = HTMLCanvasElement.prototype.getContext
+	const lost = vi.fn()
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+		this: HTMLCanvasElement,
+		...args: Parameters<typeof getContext>
+	) {
+		const context = getContext.apply(this, args)
+		if (context instanceof WebGL2RenderingContext) {
+			context.getExtension("WEBGL_lose_context")?.loseContext()
+			lost(context.isContextLost())
+		}
+		return context
+	})
+	const canvas = (await mount("width:400px;height:200px")).querySelector("canvas")
+	if (!canvas) throw new Error("no canvas")
+	expect(lost).toHaveBeenCalledWith(true)
+	expect(printed(canvas, 98, 50)).toBe(true)
+	expect(printed(canvas, 104, 50)).toBe(false)
+})
+
 it("leaves the plate in place without a canvas", async () => {
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
 	expect((await mount("width:400px;height:200px")).querySelector("canvas")).toBeNull()
