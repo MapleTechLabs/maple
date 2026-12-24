@@ -269,6 +269,47 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("flushes that wait for a slow POST share the next one", () =>
+		Effect.gen(function* () {
+			const posted: string[][] = []
+			const slow = Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make((request) => {
+					const text =
+						request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : ""
+					posted.push(
+						Arr.map(Arr.filter(Str.split("\n")(text), Str.isNonEmpty), (line) =>
+							String(parseLine(line).name),
+						),
+					)
+					return Effect.succeed(
+						HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+					).pipe(Effect.delay("2 seconds"))
+				}),
+			)
+			yield* withEvents(config, slow, (events) =>
+				Effect.gen(function* () {
+					const trackAndFlush = (name: string) =>
+						Effect.andThen(events.track(name), Effect.forkChild(events.flush))
+					const first = yield* trackAndFlush("a")
+					yield* TestClock.adjust("1 second")
+					// Both wait behind the first POST, and the second one's event joins the same batch.
+					const waiting = [yield* trackAndFlush("b"), yield* trackAndFlush("c")]
+					yield* TestClock.adjust("1 second")
+					yield* Fiber.join(first)
+					expect(posted).toEqual([["a"], ["b", "c"]])
+					yield* TestClock.adjust("2 seconds")
+					yield* Effect.forEach(waiting, Fiber.join)
+					// The shared flush is over, so the next call starts its own.
+					const last = yield* trackAndFlush("d")
+					yield* TestClock.adjust("2 seconds")
+					yield* Fiber.join(last)
+					expect(posted).toEqual([["a"], ["b", "c"], ["d"]])
+				}),
+			)
+		}),
+	)
+
 	it.effect("flush after the scope closed ends without posting", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()
