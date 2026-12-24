@@ -352,13 +352,31 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		Effect.suspend(() => send(take("Closed"))),
 	)
 	const scope = yield* Effect.scope
+	/** The flush waiting for the POST in flight. It takes whatever is buffered by then, so callers share it. */
+	let queued: Fiber.Fiber<void> | undefined
 	// Runs in the client's scope, uninterruptible: neither a caller that gives up nor closing the
 	// scope drops the batch it took, and closing waits for its POST.
-	const startFlush = Effect.forkIn(
-		flushing.withPermits(1)(Effect.suspend(() => send(take("Open")))),
-		scope,
-		{ uninterruptible: true },
-	)
+	const startFlush = Effect.suspend(() => {
+		if (queued !== undefined) return Effect.succeed(queued)
+		let started = false
+		return Effect.forkIn(
+			flushing.withPermits(1)(
+				Effect.suspend(() => {
+					started = true
+					queued = undefined
+					return send(take("Open"))
+				}),
+			),
+			scope,
+			{ uninterruptible: true },
+		).pipe(
+			Effect.tap((fiber) =>
+				Effect.sync(() => {
+					if (!started) queued = fiber
+				}),
+			),
+		)
+	})
 	// Awaited, not joined: a closed scope interrupts the fork unstarted, which must not reach the
 	// caller. The final flush takes what is left.
 	const flush: Effect.Effect<void> = Effect.asVoid(Effect.flatMap(startFlush, Fiber.await))

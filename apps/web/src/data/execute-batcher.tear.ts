@@ -22,10 +22,9 @@ interface Wave {
 	readonly waitMs: number
 	readonly answer: "ok" | "fails" | "dies" | "short"
 }
-type Outcome = "own" | "other" | "failed" | "interrupted" | "stuck"
+type Outcome = "own" | "other" | "failed" | "failed-though-sent" | "interrupted" | "stuck"
 interface Reply {
 	readonly outcomes: ReadonlyArray<Outcome>
-	readonly allOk: boolean
 	readonly sentTwice: boolean
 	readonly overCap: boolean
 }
@@ -43,6 +42,8 @@ const visit = (bug: string | undefined, waves: ReadonlyArray<Wave>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const sent: number[] = []
+			/** Queries whose send failed, or answered without them. */
+			const unanswered = new Set<number>()
 			let overCap = false
 			let answer: Wave["answer"] = "ok"
 			const batcher = yield* makeExecuteBatcher<"down">((requests) =>
@@ -51,6 +52,8 @@ const visit = (bug: string | undefined, waves: ReadonlyArray<Wave>) =>
 					const numbers = Arr.map(requests, numberOf)
 					sent.push(...numbers)
 					overCap ||= requests.length > QUERY_ENGINE_BATCH_MAX
+					const lost = mode === "ok" ? [] : mode === "short" ? Arr.takeRight(numbers, 1) : numbers
+					for (const n of lost) unanswered.add(n)
 					yield* Effect.sleep(20)
 					if (mode === "fails") return yield* Effect.fail("down" as const)
 					// A rejection nobody typed is a defect.
@@ -87,7 +90,9 @@ const visit = (bug: string | undefined, waves: ReadonlyArray<Wave>) =>
 									}),
 								onFailure: (cause): Outcome =>
 									Arr.some(cause.reasons, (reason) => reason._tag === "Fail")
-										? "failed"
+										? unanswered.has(n)
+											? "failed"
+											: "failed-though-sent"
 										: "interrupted",
 							}),
 						),
@@ -107,7 +112,6 @@ const visit = (bug: string | undefined, waves: ReadonlyArray<Wave>) =>
 			const outcomes = yield* Effect.forEach(staying, Fiber.join)
 			return {
 				outcomes,
-				allOk: Arr.every(waves, (wave) => wave.answer === "ok"),
 				sentTwice: new Set(sent).size !== sent.length,
 				overCap,
 			} satisfies Reply
@@ -145,14 +149,14 @@ export default test({
 		w.hosts.app.send(waves)
 	},
 	reply(_w, _sent, reply) {
-		const { outcomes, allOk, sentTwice, overCap } = reply as Reply
+		const { outcomes, sentTwice, overCap } = reply as Reply
 		if (sentTwice) fail(`${id}.sent-twice`, "one query went out in two batches")
 		if (overCap) fail(`${id}.over-cap`, "a batch was over the cap")
 		for (const outcome of outcomes) {
 			if (outcome === "stuck") fail(`${id}.stuck`, "a mounted tile waits forever")
 			if (outcome === "interrupted") fail(`${id}.interrupted`, "a mounted tile was interrupted")
 			if (outcome === "other") fail(`${id}.other-answer`, "a tile got another query's answer")
-			if (outcome === "failed" && allOk) fail(`${id}.failed`, "a tile failed though every send worked")
+			if (outcome === "failed-though-sent") fail(`${id}.failed`, "a tile failed though its send worked")
 		}
 	},
 })

@@ -31,7 +31,7 @@ interface Life {
 interface Reply {
 	readonly source: number
 	readonly served: number
-	/** Whether a read was computing while the source changed under it. */
+	/** Whether a lookup was still to store its value when the source last changed. */
 	readonly overlapped: boolean
 	readonly slotsHeld: number
 }
@@ -42,19 +42,30 @@ const live = (bug: string | undefined, { reads, changes }: Life) =>
 		const cache = makeEdgeCacheService(makeMemoryBackend(), 40, slots)
 		const entry = { bucket: "org-membership", key: "user_1" }
 		let source = 0
-		let computing = 0
+		let lookups = 0
 		let overlapped = false
 		const read = (computeMs: number) =>
-			cache.getOrCompute(
-				{ ...entry, ttlSeconds: TTL_SECONDS },
-				Effect.gen(function* () {
-					computing = Num.increment(computing)
-					const value = source
-					if (computeMs > 0) yield* Effect.sleep(computeMs)
-					computing = Num.subtract(computing, 1)
-					return value
-				}),
-			)
+			Effect.suspend(() => {
+				let looking = false
+				return cache
+					.getOrCompute(
+						{ ...entry, ttlSeconds: TTL_SECONDS },
+						Effect.gen(function* () {
+							lookups = Num.increment(lookups)
+							looking = true
+							const value = source
+							if (computeMs > 0) yield* Effect.sleep(computeMs)
+							return value
+						}),
+					)
+					.pipe(
+						Effect.ensuring(
+							Effect.sync(() => {
+								if (looking) lookups = Num.decrement(lookups)
+							}),
+						),
+					)
+			})
 		const readers = yield* Effect.forEach(reads, ({ startMs, computeMs }) =>
 			Effect.forkChild(Effect.andThen(Effect.sleep(startMs), read(computeMs))),
 		)
@@ -63,7 +74,8 @@ const live = (bug: string | undefined, { reads, changes }: Life) =>
 				Effect.gen(function* () {
 					yield* Effect.sleep(atMs)
 					source = Num.increment(source)
-					overlapped ||= computing > 0
+					// Only the last change counts: its eviction clears whatever earlier lookups left.
+					overlapped = lookups > 0
 					// The planted fault: the change is never followed by an eviction.
 					if (bug !== "no-eviction") yield* cache.invalidate(entry)
 				}),

@@ -52,6 +52,7 @@ const lane = (bug: string | undefined, waves: ReadonlyArray<Wave>) =>
 			Effect.gen(function* () {
 				if (plan.startMs > 0) yield* Effect.sleep(plan.startMs)
 				let answer: "none" | "ok" | "down" = "none"
+				let counted = false
 				const arrivedAt = yield* Clock.currentTimeMillis
 				const result = yield* Effect.exit(
 					guard("gateway", `org_${plan.org}`, "p", (probe) =>
@@ -60,6 +61,7 @@ const lane = (bug: string | undefined, waves: ReadonlyArray<Wave>) =>
 								probedSinceRefusal = true
 								overlappingProbes ||= probing > 0
 								probing = Num.increment(probing)
+								counted = true
 							} else if (arrivedAt > refusedAt && refusedAt > 0 && !probedSinceRefusal)
 								leaked = Num.increment(leaked)
 							const mine = up
@@ -70,7 +72,7 @@ const lane = (bug: string | undefined, waves: ReadonlyArray<Wave>) =>
 						}).pipe(
 							Effect.ensuring(
 								Effect.sync(() => {
-									if (probe) probing = Num.subtract(probing, 1)
+									if (counted) probing = Num.subtract(probing, 1)
 								}),
 							),
 						),

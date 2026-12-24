@@ -17,6 +17,12 @@ const encodeRow = Schema.encodeSync(
 const datasourceOf = (name: string) => Str.split("-")(name)[3] ?? ""
 const isBad = Str.endsWith("-bad")
 
+/** A shared statement the engine refused, and how its exports fared when each was inserted alone. */
+interface Retry {
+	readonly datasource: string
+	readonly owners: ReadonlySet<string>
+	readonly tries: Array<{ readonly owner: string; failed: boolean }>
+}
 type Engine = "up" | "refuses"
 interface Part {
 	readonly datasource: "logs" | "traces"
@@ -47,19 +53,47 @@ const open = (bug: string | undefined) => {
 	let exports = 0
 	let owesAll = false
 	let closed = false
-	/** Exports holding a bad row among those queued together; every flush answers the whole queue. */
-	let badTogether = 0
+	let retries: Retry[] = []
+	const noteStatement = (rows: ReadonlyArray<RegExpMatchArray>, failed: boolean) => {
+		const owners = new Set(Arr.map(rows, (row) => row[1] ?? ""))
+		const datasource = rows[0]?.[3] ?? ""
+		if (owners.size > 1) {
+			if (failed) retries.push({ datasource, owners, tries: [] })
+			return
+		}
+		const retry = retries.at(-1)
+		for (const owner of owners) {
+			if (retry === undefined || retry.datasource !== datasource || !retry.owners.has(owner)) return
+			const last = retry.tries.at(-1)
+			// A large export takes several statements.
+			if (last?.owner === owner) last.failed ||= failed
+			else retry.tries.push({ owner, failed })
+		}
+	}
+	/** Whether an export was left untried because the two tried before it both failed. */
+	const givenUp = (owner: string) =>
+		Arr.some(
+			retries,
+			({ owners, tries }) =>
+				owners.has(owner) &&
+				!Arr.some(tries, (tried) => tried.owner === owner) &&
+				tries.length >= 2 &&
+				Arr.every(Arr.takeRight(tries, 2), ({ failed }) => failed),
+		)
 	const batcher: InsertBatcher = new InsertBatcher({
 		exec(sql: string) {
 			// Every statement flushes the batcher first, the batcher's own included (`Chdb.beforeEachStatement`).
 			batcher.flush()
-			if (engine === "refuses") throw new Error("too many parts")
 			const rows = Arr.fromIterable(Str.matchAll(ROW)(sql))
-			if (Arr.some(rows, (row) => row[4] === "bad")) throw new Error("cannot parse input")
+			const bad = Arr.some(rows, (row) => row[4] === "bad")
+			noteStatement(rows, bad || engine === "refuses")
+			if (engine === "refuses") throw new Error("too many parts")
+			if (bad) throw new Error("cannot parse input")
 			for (const [name] of rows) committed.set(name, Num.increment(committed.get(name) ?? 0))
 		},
 	})
 	const judge = (
+		exportId: number,
 		names: ReadonlyArray<string>,
 		refusedAsClosed: boolean,
 		exit: Exit.Exit<number, LocalInsertError>,
@@ -90,9 +124,9 @@ const open = (bug: string | undefined) => {
 		if (answer.accepted !== stored) wrong ??= `answered ${answer.accepted} rows, ${stored} are stored`
 		if (answer.ok && stored !== names.length) wrong ??= `succeeded with ${stored} of ${names.length} rows`
 		const good = !Arr.some(names, isBad)
-		if (!answer.ok && good && engine === "up" && !refusedAsClosed && badTogether < 2)
+		if (!answer.ok && good && engine === "up" && !refusedAsClosed && !givenUp(String(exportId)))
 			wrong ??= "an export of good rows failed while the engine was up"
-		if (waiting === 0) badTogether = 0
+		if (waiting === 0) retries = []
 	}
 	return {
 		async act(action: Action, advance: (ms: number) => Promise<void> | void) {
@@ -122,12 +156,11 @@ const open = (bug: string | undefined) => {
 					),
 				}))
 				waiting = Num.increment(waiting)
-				if (Arr.some(names, isBad)) badTogether = Num.increment(badTogether)
 				const refusedAsClosed = closed
 				// The planted fault: the exporter's retry sends the same rows again.
 				if (bug === "double-export") void Effect.runPromiseExit(batcher.insert(batches))
 				void Effect.runPromiseExit(batcher.insert(batches)).then((exit) =>
-					judge(names, refusedAsClosed, exit),
+					judge(exportId, names, refusedAsClosed, exit),
 				)
 			}
 			return null
