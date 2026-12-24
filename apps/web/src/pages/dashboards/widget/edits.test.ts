@@ -3,7 +3,7 @@ import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { EDITOR_BOARD } from "../widget-states"
 import type { EditorState } from "./editor-state"
-import { addFormula, addQuery, cloneQuery, removeQuery } from "./edits"
+import { addFormula, addQuery, cloneQuery, removeFormula, removeQuery } from "./edits"
 import { toInitialState } from "./lowering"
 import { storedOf } from "./widget.testing"
 
@@ -57,5 +57,25 @@ describe("a query's letter", () => {
 
 	test("leaves nothing to save once a copy is removed again", () => {
 		expect(removeQuery(cloneQuery(three, "q0", "copy"), "copy")).toEqual(three)
+	})
+})
+
+describe("a formula's label", () => {
+	const labelsOf = (state: EditorState) => Arr.map(state.formulas, (formula) => formula.name)
+	const formula = (index: number, expression: string) => ({
+		...createFormulaDraft(index, ["A", "B"]),
+		id: `f${index}`,
+		expression,
+	})
+	const chained = { ...three, formulas: [formula(0, "A"), formula(1, "B"), formula(2, "F2 * 100")] }
+
+	test("stays when another formula goes, so a formula that names it keeps reading it", () => {
+		expect(labelsOf(removeFormula(chained, "f0"))).toEqual(["F2", "F3"])
+	})
+
+	test("is never one a formula has or names", () => {
+		expect(labelsOf(addFormula(removeFormula(chained, "f0"), "new"))).toEqual(["F2", "F3", "F4"])
+		expect(labelsOf(addFormula(removeFormula(chained, "f1"), "new"))).toEqual(["F1", "F3", "F4"])
+		expect(labelsOf(addFormula({ ...three, formulas: [] }, "new"))).toEqual(["F1"])
 	})
 })
