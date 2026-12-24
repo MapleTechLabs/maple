@@ -20,6 +20,7 @@ import { Array as Arr, Clock, Duration, Effect, Number as Num, Option, Schema, S
 import { diffSections } from "../../mcp/tools/pull-request"
 import type { AgentDefinition } from "../agents"
 import { askMaple, type BriefAgentScope, cut, REPORT, runBriefAgent } from "./brief-agent"
+import { makeChildFindings } from "./child-findings"
 import type { ReviewTurnState } from "./completion"
 
 /** The most loading the diffs, hunting and checking may each take. All come out of the pass's clock, so the turn stays under its watchdog. */
@@ -217,11 +218,11 @@ const hunt = (
 	).pipe(
 		Effect.map((report) => {
 			if (Option.isNone(report)) return false
-			input.review.coverage.observeHunted(
-				Arr.flatMap(group, (section) => (isCut(section) ? [] : [section.path])),
-			)
-			const { childFindings } = input.review
-			childFindings.settleHunted(
+			const { childFindings, coverage } = input.review
+			// Replaced in one save, and before the files count as read: a reset in between finds the old
+			// findings or the new ones, never neither.
+			const replaced = makeChildFindings(
+				[],
 				Arr.filter(
 					childFindings.hunted(),
 					(finding) =>
@@ -229,7 +230,9 @@ const hunt = (
 						!Arr.some(group, (section) => section.path === finding.path && !isCut(section)),
 				),
 			)
-			childFindings.addHunted(report.value)
+			replaced.addHunted(report.value)
+			childFindings.settleHunted(replaced.hunted())
+			coverage.observeHunted(Arr.flatMap(group, (section) => (isCut(section) ? [] : [section.path])))
 			return true
 		}),
 	)
