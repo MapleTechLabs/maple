@@ -163,7 +163,7 @@ it("error issue writes", async () => {
 			s.resolve(RunIssueWrite, IssueMessage.SucceededIssueWrite({ write, severity: null }))
 			expect(toasted(s)).toMatchObject({ title: "Snoozed for 7 days" })
 			s.resolve(RefreshErrorIssue, Component.noop)
-			expect(transitionOf("wontfix", "snooze:7")).toBeNull()
+			expect(transitionOf("wontfix", "snooze:7")).toMatchObject({ toState: "wontfix", snoozeDays: 7 })
 		}),
 	)
 
