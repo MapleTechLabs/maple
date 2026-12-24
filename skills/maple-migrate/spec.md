@@ -1,6 +1,6 @@
 # Maple migration spec, version 1
 
-For a coding agent that moves an organization to Maple from a tool Maple has no adapter for. This page is all you need to write one. The guide for the whole move is https://maple.dev/migrate.md. For Sentry, PostHog and SigNoz, use the adapters named there.
+For a coding agent that moves an organization to Maple from a tool Maple has no adapter for. This page is all you need to write one. The guide for the whole move is https://maple.dev/migrate.md. For Sentry, Datadog, PostHog and SigNoz, use the adapters named there.
 
 An adapter is one file, `<tool>.mjs`, without dependencies, for Node 18.17+ and Bun. It reads the old tool and hands out records. `run.mjs` does the rest: it calls the adapter, packs and sends files, retries, goes on after a crash and reports to Maple.
 

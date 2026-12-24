@@ -1,5 +1,6 @@
-/** The old tools as fakes, each with a few days of three services' data, up to and after their switch. */
+/** The four old tools as fakes, each with a few days of three services' data, up to and after their switch. */
 import { Array as Arr, Number as Num, Schema } from "effect"
+import * as Datadog from "../../apps/landing/src/__tests__/migrate/fake-datadog"
 import * as Posthog from "../../apps/landing/src/__tests__/migrate/fake-posthog"
 import * as Sentry from "../../apps/landing/src/__tests__/migrate/fake-sentry"
 import * as Signoz from "../../apps/landing/src/__tests__/migrate/fake-signoz"
@@ -113,6 +114,27 @@ export const startOldTools = async (
 		issues: [Posthog.issue("one")],
 	})
 
+	const datadog = Datadog.makeFakeDatadog({
+		logs: rows((at, index, service) => Datadog.log(at, index, { service })),
+		spans: rows((at, index, service) => Datadog.span(at, index, { service })),
+		metrics: {
+			"orders.created": {
+				type: "rate",
+				since: new Date(now - DAYS_BACK * DAY),
+				series: Arr.map(services, ([service], index) => ({
+					tags: [`service:${service}`, "env:production"],
+					value: 3 + index,
+				})),
+			},
+			"queue.size": {
+				type: "gauge",
+				since: new Date(now - DAYS_BACK * DAY),
+				series: [{ tags: ["host:i-0123"], value: 12 }],
+			},
+		},
+		issues: [{ id: "c1726a66", state: "OPEN", errors: [new Date(now - 2 * DAY)] }],
+	})
+
 	return {
 		envs: new Map([
 			[
@@ -132,6 +154,7 @@ export const startOldTools = async (
 					POSTHOG_URL: await serve(posthog.handler, atEnd),
 				},
 			],
+			["datadog", { DD_SITE: await serve(datadog.handler, atEnd), DD_APP_KEY: Datadog.TOKEN }],
 		]),
 		services: {
 			"checkout-api": "checkout-api",

@@ -59,7 +59,7 @@ node .maple-migration/run.mjs tool report_migration_services '{"services":[{"ser
 
 `service` is the `service.name` it will have in Maple. Keep the name of the old tool; when two tools use different ones, take the one from OpenTelemetry or tracing. A tool that is in the code and not in use is `skipped` with a note.
 
-Get the adapter of each tool, with `<tool>` one of `sentry`, `posthog` or `signoz`. For any other tool you write it: https://maple.dev/migrate/spec.md has everything for that.
+Get the adapter of each tool, with `<tool>` one of `sentry`, `datadog`, `posthog` or `signoz`. For any other tool you write it: https://maple.dev/migrate/spec.md has everything for that.
 
 ```bash
 curl -fsSL https://maple.dev/migrate/scripts/adapters/<tool>.mjs -o .maple-migration/<tool>.mjs
