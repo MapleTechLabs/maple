@@ -344,7 +344,8 @@ export function scopeSummary(totals: ToolTotals, matchedOfCalls: number, subject
 	// run_tests calls"), because there the whole page is one tool's and an
 	// unqualified "calls" would read as the org's.
 	const noun = subject === undefined ? "calls" : `${subject} calls`
-	if (matchedOfCalls <= 0 || matchedOfCalls === totals.calls) {
+	// The tools table stops at its busiest rows, so its sum can fall below the total.
+	if (matchedOfCalls <= totals.calls) {
 		return `${formatNumber(totals.calls)} ${noun} · ${sessions}`
 	}
 	return `${formatNumber(totals.calls)} of ${formatNumber(matchedOfCalls)} ${noun} match · ${sessions}`
