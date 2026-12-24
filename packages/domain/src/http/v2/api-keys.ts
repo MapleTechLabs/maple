@@ -234,7 +234,7 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 				identifier: "createApiKey",
 				summary: "Create an API key",
 				description:
-					"Creates an API key and returns it **with its one-time `secret`** — store the secret securely, it cannot be retrieved later. Requires an org-admin role and the `api_keys:write` scope.",
+					"Creates an API key and returns it **with its one-time `secret`** — store the secret securely, it cannot be retrieved later. Requires the `api_keys:write` scope and an org-admin role, except that an engineer may create a restricted key within the scopes they can use, and a member an MCP key. A key with scopes can only create keys within its own scopes, never an MCP key, and a key that expires can only create keys that expire no later than it does.",
 			}),
 		),
 	)
@@ -272,7 +272,7 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 				identifier: "rollApiKey",
 				summary: "Roll an API key",
 				description:
-					"Revokes the existing key and creates a replacement with a new `key_…` ID and one-time `secret`, preserving its name, description, kind, and scopes. Requires an org-admin role and the `api_keys:write` scope.",
+					"Revokes the existing key and creates a replacement with a new `key_…` ID and one-time `secret`, preserving its name, description, kind, and scopes. Requires the `api_keys:write` scope and an org-admin role, except that an engineer may roll a standard key they created with no more access than their role has. An API key can't roll a key that has more access or a later expiry than its own.",
 			}),
 		),
 	)
@@ -286,7 +286,7 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 				identifier: "revokeApiKey",
 				summary: "Revoke an API key",
 				description:
-					"Permanently revokes an API key and returns the final object. A revoked key can no longer authenticate. Requires the `api_keys:write` scope and an org-admin role, except that a member may revoke an MCP key they created or a device key their own app minted.",
+					"Permanently revokes an API key and returns the final object. A revoked key can no longer authenticate. Requires the `api_keys:write` scope and an org-admin role, except that a member may revoke an MCP key they created or a device key their own app minted, and an engineer a standard key they created. A key with scopes can only revoke keys within its own scopes, never a key without scopes.",
 			}),
 		),
 	)
@@ -296,7 +296,7 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 		OpenApi.annotations({
 			title: "API Keys",
 			description:
-				"Programmatic credentials for the Maple API. Create scoped keys, list and retrieve them, roll their secrets, and revoke them. Creating, rolling, and revoking keys is admin-only; a key's `secret` is returned only when it is created or rolled.",
+				"Programmatic credentials for the Maple API. Create scoped keys, list and retrieve them, roll their secrets, and revoke them. Creating, rolling, and revoking keys needs an org admin, except that engineers can manage the restricted keys they create, and members can create MCP keys and revoke their own MCP and device keys; a key's `secret` is returned only when it is created or rolled.",
 		}),
 	)
 	// A restricted key also takes the permission behind each scope it carries (`apiKeyScopeFamilies`).

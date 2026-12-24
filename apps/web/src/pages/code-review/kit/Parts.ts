@@ -68,6 +68,7 @@ export const SearchBox = <M>(
 ) =>
 	SearchInput(h, {
 		id: options.id,
+		shortcutFocus: "search",
 		size: "sm",
 		className: "w-64 min-w-0",
 		placeholder: options.placeholder,

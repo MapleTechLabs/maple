@@ -121,11 +121,11 @@ Diagnose your local and OpenTelemetry setup: checks for `libchdb` (via `MAPLE_LI
 
 Send a synthetic 2-span OTLP/HTTP JSON test trace (`GET /test` with a child `SELECT healthcheck` span) to `<endpoint>/v1/traces` to verify ingest end-to-end. Exits non-zero on a non-2xx response. Text by default; pass `--format json` for JSON.
 
-| Flag               | Alias | Default      | Description                                                                                                                        |
-| ------------------ | ----- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `--endpoint <url>` |       | _(resolved)_ | OTLP/HTTP base URL. Defaults to the running local server, or `https://ingest.maple.dev` when `--key` or `MAPLE_INGEST_KEY` is set  |
-| `--key <key>`      |       |              | Maple ingest key sent as `x-maple-ingest-key` (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local) |
-| `--service <name>` | `-s`  | `maple-test` | Service name for the synthetic trace                                                                                               |
+| Flag               | Alias | Default      | Description                                                                                                                                                                                                     |
+| ------------------ | ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--endpoint <url>` |       | _(resolved)_ | OTLP/HTTP base URL. Defaults to the running local server, or Maple Cloud when `--key` or `MAPLE_INGEST_KEY` is set: the region in `MAPLE_REGION` (`us` or `eu`), else the one of the workspace you signed in to |
+| `--key <key>`      |       |              | Maple ingest key sent as `x-maple-ingest-key` (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local)                                                                              |
+| `--service <name>` | `-s`  | `maple-test` | Service name for the synthetic trace                                                                                                                                                                            |
 
 ```bash
 maple send-test                                           # send to the running local server
@@ -138,11 +138,11 @@ Run a command with Maple OpenTelemetry environment variables pre-configured (`MA
 
 - **`<command...>`**: command and arguments to run (place `--` before flags intended for the child command)
 
-| Flag               | Alias | Default      | Description                                                                                                                                   |
-| ------------------ | ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--service <name>` | `-s`  | _(inferred)_ | `OTEL_SERVICE_NAME` (defaults to inferring from `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, or the directory name)              |
-| `--endpoint <url>` |       | _(resolved)_ | `OTEL_EXPORTER_OTLP_ENDPOINT` (defaults to the running local server, or `https://ingest.maple.dev` when `--key` or `MAPLE_INGEST_KEY` is set) |
-| `--key <key>`      |       |              | Maple ingest key (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local)                                         |
+| Flag               | Alias | Default      | Description                                                                                                                                                                                                                 |
+| ------------------ | ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--service <name>` | `-s`  | _(inferred)_ | `OTEL_SERVICE_NAME` (defaults to inferring from `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, or the directory name)                                                                                            |
+| `--endpoint <url>` |       | _(resolved)_ | `OTEL_EXPORTER_OTLP_ENDPOINT` (defaults to the running local server, or Maple Cloud when `--key` or `MAPLE_INGEST_KEY` is set: the region in `MAPLE_REGION` (`us` or `eu`), else the one of the workspace you signed in to) |
+| `--key <key>`      |       |              | Maple ingest key (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local)                                                                                                                       |
 
 ```bash
 maple run -- bun run dev

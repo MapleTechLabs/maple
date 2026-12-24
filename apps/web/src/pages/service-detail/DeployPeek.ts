@@ -287,6 +287,8 @@ const footer = (h: H, serviceName: string, check: DeployCheck, dataEndMs: number
 					AppRoute.Traces({
 						search: {
 							services: [serviceName],
+							// A service behind another one never starts a trace: list its spans.
+							rootOnly: false,
 							deploymentEnvs: check.environment === "" ? undefined : [check.environment],
 							startTime: formatWarehouseDateTime(after.startMs),
 							endTime: formatWarehouseDateTime(after.endMs),

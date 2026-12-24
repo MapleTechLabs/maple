@@ -49,6 +49,7 @@ import { ReadLogFacets } from "../queries"
 import { ExplorerInput, facetsArgs } from "./input"
 import {
 	attributeQueryFilters,
+	editedQuery,
 	EXCLUDED_OF,
 	Facet,
 	hasActiveFilters,
@@ -144,7 +145,8 @@ const editedFacet = (
 	return isExact ? withoutMatchMode(next, facet) : next
 }
 
-const changed = (query: LogsQuery) => LogsRailEvents.ChangedQuery({ query })
+const changed = (query: LogsQuery, next: LogsQuery) =>
+	LogsRailEvents.ChangedQuery({ query: editedQuery(query, next) })
 
 type H = Html.H<LogsRailMessage>
 
@@ -515,34 +517,52 @@ export const LogsRail = Html.component({
 			const parsed = parseLogSearch($.model.draft)
 			return parsed?.kind === "trace"
 				? $.evolve({ draft: "", draftFor: null }).emit(
-						changed({ ...query, search: undefined, traceId: parsed.traceId }),
+						changed(query, { ...query, search: undefined, traceId: parsed.traceId }),
 					)
-				: $.evolve({ draftFor: parsed?.text ?? "" }).emit(changed({ ...query, search: parsed?.text }))
+				: $.evolve({ draftFor: parsed?.text ?? "" }).emit(
+						changed(query, { ...query, search: parsed?.text }),
+					)
 		},
 		ToggledFacetOption: ($, { facet, name }) =>
-			$.emit(changed(editedFacet($.props.query, facet, (lists) => toggledValue(lists, name), true))),
+			$.emit(
+				changed(
+					$.props.query,
+					editedFacet($.props.query, facet, (lists) => toggledValue(lists, name), true),
+				),
+			),
 		ClickedOnlyFacetOption: ($, { facet, name }) =>
-			$.emit(changed(editedFacet($.props.query, facet, () => onlyValue(name), true))),
+			$.emit(
+				changed(
+					$.props.query,
+					editedFacet($.props.query, facet, () => onlyValue(name), true),
+				),
+			),
 		ClickedExcludeFacetOption: ($, { facet, name }) =>
-			$.emit(changed(editedFacet($.props.query, facet, (lists) => excludedValue(lists, name), false))),
+			$.emit(
+				changed(
+					$.props.query,
+					editedFacet($.props.query, facet, (lists) => excludedValue(lists, name), false),
+				),
+			),
 		ToggledEventName: ($, { name }) => {
 			const { query } = $.props
 			const picked = query.eventNames ?? []
 			const next = picked.includes(name)
 				? Arr.filter(picked, (value) => value !== name)
 				: [...picked, name]
-			return $.emit(changed({ ...query, eventNames: next.length > 0 ? next : undefined }))
+			return $.emit(changed(query, { ...query, eventNames: next.length > 0 ? next : undefined }))
 		},
 		ToggledEventsOnly: ($) =>
 			$.emit(
-				changed({
+				changed($.props.query, {
 					...$.props.query,
 					eventsOnly: $.props.query.eventsOnly === true ? undefined : true,
 				}),
 			),
-		ClickedSeverityFloor: ($, { floor }) => $.emit(changed(withSeverityFloor($.props.query, floor))),
+		ClickedSeverityFloor: ($, { floor }) =>
+			$.emit(changed($.props.query, withSeverityFloor($.props.query, floor))),
 		ClickedClearAllFilters: ($) =>
-			$.evolve({ draft: "", draftFor: "" }).emit(changed(withoutFilters($.props.query))),
+			$.evolve({ draft: "", draftFor: "" }).emit(changed($.props.query, withoutFilters($.props.query))),
 		ClickedClearNamespacePin: ($) => $.emit(LogsRailEvents.RequestedClearNamespacePin()),
 		ClickedRetryFacets: ($) => {
 			const args = facetsArgs($.props)

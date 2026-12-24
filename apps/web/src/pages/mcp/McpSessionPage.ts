@@ -20,6 +20,7 @@ import { SessionBody } from "./SessionsView"
 import {
 	DEFAULT_MCP_PRESET,
 	hrefOfView,
+	toolHref,
 	type Search,
 	SERVERS_CRUMB,
 	serverCrumb,
@@ -43,9 +44,6 @@ export type McpSessionProps = typeof McpSessionProps.Type
 export const McpSessionMessage = UiSchema.TaggedEnum({
 	...TimeMessages,
 	ClickedWiden: {},
-	ClickedOpenTrace: { traceId: Schema.String },
-	ClickedOpenAgentSession: { sessionId: Schema.String },
-	ClickedOpenTool: { tool: Schema.String },
 })
 export type McpSessionMessage = typeof McpSessionMessage.Type
 
@@ -124,25 +122,6 @@ export const McpSessionPageNoDeps = McpSessionDef.make({
 			const search = widenedSearch(window, $.props.search)
 			return search === undefined ? $.model : $.run(navigateTo($.props, search))
 		},
-		ClickedOpenTrace: ($, { traceId }) =>
-			$.run(Navigate.make({ url: hrefOf(AppRoute.Trace({ traceId, search: {} })), isReplace: false })),
-		ClickedOpenAgentSession: ($, { sessionId }) =>
-			$.run(
-				Navigate.make({
-					url: hrefOf(AppRoute.AgentSession({ sessionId, search: {} })),
-					isReplace: false,
-				}),
-			),
-		ClickedOpenTool: ($, { tool }) =>
-			$.run(
-				Navigate.make({
-					url: hrefOfView(
-						{ _tag: "Tool", service: $.props.service, tool },
-						{ ...$.props.search, q: undefined, metric: undefined, identity: undefined },
-					),
-					isReplace: false,
-				}),
-			),
 		Ignored: ($) => $.model,
 	},
 	subscriptions: ($) => {
@@ -213,10 +192,10 @@ export const McpSessionPageNoDeps = McpSessionDef.make({
 								),
 							})
 						: SessionBody(h, response, {
-								onOpenTrace: (traceId) => McpSessionMessage.ClickedOpenTrace({ traceId }),
-								onOpenAgentSession: (id) =>
-									McpSessionMessage.ClickedOpenAgentSession({ sessionId: id }),
-								onOpenTool: (tool) => McpSessionMessage.ClickedOpenTool({ tool }),
+								traceHref: (traceId) => hrefOf(AppRoute.Trace({ traceId, search: {} })),
+								agentSessionHref: (id) =>
+									hrefOf(AppRoute.AgentSession({ sessionId: id, search: {} })),
+								toolHref: (tool) => toolHref(service, tool, search),
 								timeZone,
 							}),
 		})

@@ -18,6 +18,7 @@ import { parseUtc } from "../../datetime"
 import { newestRowsFloor } from "./newest-first"
 import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter, AttributeFilterLeaf } from "@maple/domain/query-engine"
+import { severitySpellings } from "@maple/domain/log-severity"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition, valueCondition } from "../../traces-shared"
 import type {
@@ -30,7 +31,6 @@ import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
 import {
 	inclusionCondition,
 	inclusionValues,
-	severitySpellings,
 	soleValue,
 	timeseriesBucket,
 	wholeRangeEnd,

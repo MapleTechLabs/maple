@@ -155,15 +155,30 @@ describe("nodes list", () => {
 			),
 		).resolves.toBeUndefined()
 
-		// a sort header flips the client-side order, names starting ascending
+		// a sort header puts the order in the URL, names starting ascending; the default leaves it
 		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed([node("a", 0.2)])
 					s.send(Msg.ClickedSort({ key: "cpuUtilization" }))
-					assert.deepStrictEqual(s.model.sort, { key: "cpuUtilization", dir: "asc" })
+					assert.strictEqual(
+						navigatedTo(s),
+						"/infra/kubernetes/nodes?sortBy=cpuUtilization&sortDir=asc",
+					)
 					s.send(Msg.ClickedSort({ key: "nodeName" }))
-					assert.deepStrictEqual(s.model.sort, { key: "nodeName", dir: "asc" })
+					assert.strictEqual(navigatedTo(s), "/infra/kubernetes/nodes?sortBy=nodeName&sortDir=asc")
+					const flipped = yield* listed([node("a", 0.2)], {
+						sortBy: "cpuUtilization",
+						sortDir: "asc",
+					})
+					flipped.send(Msg.ClickedSort({ key: "cpuUtilization" }))
+					assert.strictEqual(navigatedTo(flipped), "/infra/kubernetes/nodes")
+					// Clearing the filters keeps the order.
+					flipped.send(Msg.ClickedClearFilters())
+					assert.strictEqual(
+						navigatedTo(flipped),
+						"/infra/kubernetes/nodes?sortBy=cpuUtilization&sortDir=asc",
+					)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -218,4 +233,33 @@ describe("nodes list", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+})
+
+it("a search leaves one history entry however many letters it has; a filter adds its own", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* listed([node("node-a", 0.2)])
+				s.send(Msg.ChangedQuery({ value: "n" }))
+				s.expectExact(Navigate.make({ url: "/infra/kubernetes/nodes?q=n", isReplace: true }))
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.ChangedStatus({ status: "active" }))
+				s.expectExact(
+					Navigate.make({ url: "/infra/kubernetes/nodes?status=active", isReplace: false }),
+				)
+				s.resolve(Navigate, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("the search takes the / shortcut", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn([node("node-a", 0.2)])
+				s.expect(HtmlLocator.role("textbox")).toHaveAttribute("data-shortcut-focus", "search")
+			}),
+		),
+	).resolves.toBeUndefined()
 })

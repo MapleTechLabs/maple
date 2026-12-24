@@ -37,6 +37,7 @@ import {
 	blankToUndefined,
 	DEFAULT_MCP_PRESET,
 	hrefOfView,
+	toolHref,
 	type Search,
 	SERVERS_CRUMB,
 	tracesHref,
@@ -56,8 +57,6 @@ export type McpServerProps = typeof McpServerProps.Type
 export const McpServerMessage = UiSchema.TaggedEnum({
 	...TimeMessages,
 	ClickedWiden: {},
-	ClickedOpenTool: { tool: Schema.String },
-	ClickedOpenTraces: { href: Schema.String },
 	ClickedMetric: { metric: McpMetric },
 	ChangedSearchInput: { value: Schema.String },
 	CompletedSearchDebounce: { version: Schema.Number },
@@ -155,8 +154,9 @@ const McpServerDef = Html.component({
 
 type H = Html.H<McpServerMessage>
 
-const navigateTo = (service: string, search: Search) =>
-	Navigate.make({ url: hrefOfView({ _tag: "Server", service }, search), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigateTo = (service: string, search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOfView({ _tag: "Server", service }, search), isReplace })
 
 const hasFilter = (search: Search, searchInput: string) =>
 	search.client !== undefined ||
@@ -190,17 +190,6 @@ export const McpServerPageNoDeps = McpServerDef.make({
 			const search = widenedSearch(window, $.props.search)
 			return search === undefined ? $.model : $.run(navigateTo($.props.service, search))
 		},
-		ClickedOpenTool: ($, { tool }) =>
-			$.run(
-				Navigate.make({
-					url: hrefOfView(
-						{ _tag: "Tool", service: $.props.service, tool },
-						{ ...$.props.search, q: undefined, metric: undefined, identity: undefined },
-					),
-					isReplace: false,
-				}),
-			),
-		ClickedOpenTraces: ($, { href }) => $.run(Navigate.make({ url: href, isReplace: false })),
 		ClickedMetric: ($, { metric }) =>
 			$.run(
 				navigateTo($.props.service, {
@@ -218,10 +207,14 @@ export const McpServerPageNoDeps = McpServerDef.make({
 			version !== $.model.searchVersion
 				? $.model
 				: $.run(
-						navigateTo($.props.service, {
-							...$.props.search,
-							q: blankToUndefined($.model.searchInput),
-						}),
+						navigateTo(
+							$.props.service,
+							{
+								...$.props.search,
+								q: blankToUndefined($.model.searchInput),
+							},
+							true,
+						),
 					),
 		ToggledFailingOnly: ($) =>
 			$.run(
@@ -393,12 +386,11 @@ export const McpServerPageNoDeps = McpServerDef.make({
 							onClick: (value, index) => McpServerMessage.ClickedIdentity({ value, index }),
 							onArrow: (index) => McpServerMessage.ArrowedIdentity({ index }),
 						}),
-						onOpenTool: (tool) => McpServerMessage.ClickedOpenTool({ tool }),
+						toolHref: (tool) => toolHref(service, tool, search),
 						onSelectClient: (client) =>
 							McpServerMessage.PickedClient({
 								value: search.client === client ? undefined : client,
 							}),
-						onOpenTraces: (href) => McpServerMessage.ClickedOpenTraces({ href }),
 						tracesHref: (target) => tracesHref({ service, search, ...target }),
 						nowMs,
 					}),

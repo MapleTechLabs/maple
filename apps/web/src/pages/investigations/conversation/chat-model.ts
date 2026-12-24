@@ -42,7 +42,7 @@ export const ChatModel = Schema.Struct({
 	/** The latest send's generation: an older send's answer must not settle the composer. */
 	sendGeneration: Schema.Number,
 	/** The last folded event's seq; a reconnected tail never folds an event twice. */
-	lastSeq: Schema.Number,
+	lastSeq: Schema.NullOr(Schema.Number),
 	/** Expanded tool rows and groups, by id. */
 	openPanels: Schema.Array(Schema.String),
 	resolvedApprovals: Schema.Record(Schema.String, Schema.Literals(["applied", "denied"])),
@@ -71,6 +71,8 @@ export const History = Schema.Struct({
 	messages: Schema.Array(UIMessage),
 	cursor: Schema.Number,
 	running: Schema.Boolean,
+	/** Why the turn this device lost failed, if it did. */
+	failure: Schema.NullOr(Schema.String),
 })
 export type History = typeof History.Type
 
@@ -123,7 +125,14 @@ export const ChatMessage = UiSchema.TaggedEnum({
 		isError: Schema.Boolean,
 		content: Schema.String,
 	},
-	FailedDecideApproval: { toolCallId: Schema.String, tool: Schema.String, decision: Decision },
+	FailedDecideApproval: {
+		toolCallId: Schema.String,
+		tool: Schema.String,
+		decision: Decision,
+		reason: Schema.String,
+		/** The thread moved on: somebody else decided it, or a turn is running. */
+		isOutdated: Schema.Boolean,
+	},
 })
 export type ChatMessage = typeof ChatMessage.Type
 

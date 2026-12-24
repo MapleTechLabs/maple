@@ -3,8 +3,8 @@
  * three locales.
  *
  * Read `page-registry.ts` first — messages are stored uncalled, and this file
- * must not import `.astro` or `astro:i18n` (NavBar is a client island that
- * reads it).
+ * must not import `.astro` or `astro:i18n`. The header's label and description
+ * live in `nav-entries.ts`, the only part a browser downloads.
  *
  * Screenshot allocation: no capture anchors more than two pages, homepage
  * included. Where two pages wanted the same shot, the one whose argument needs
@@ -22,6 +22,7 @@
  * slug below appears in at least two others' lists.
  */
 import * as m from "../i18n/messages.js"
+import { featureNav } from "./nav-entries"
 import { APP_MAIN, type Feature } from "./page-registry"
 import { Number as Num, Array as Arr } from "effect"
 
@@ -32,8 +33,7 @@ export const features: Feature[] = [
 		illustrationAlt: "Engraving of a Roman aqueduct carrying water down a hillside through a round basin",
 		// The waterfall, not the explorer artifact: its opening flow view is too small beside a headline.
 		heroAside: "trace-waterfall",
-		navLabel: m.nav_distributed_tracing,
-		navDesc: m.nav_desc_distributed_tracing,
+		...featureNav["distributed-tracing"],
 		seoTitle: m.feat_tracing_seo_title,
 		seoDescription: m.feat_tracing_seo_desc,
 		heroTitle: m.feat_tracing_hero_title,
@@ -119,8 +119,7 @@ export const features: Feature[] = [
 		slug: "browser-sessions",
 		illustration: "/art/features/browser-sessions.webp",
 		illustrationAlt: "Engraving of a Roman amphitheatre seen through a stone archway",
-		navLabel: m.nav_browser_sessions,
-		navDesc: m.nav_desc_browser_sessions,
+		...featureNav["browser-sessions"],
 		seoTitle: m.feat_sessions_seo_title,
 		seoDescription: m.feat_sessions_seo_desc,
 		heroTitle: m.feat_sessions_hero_title,
@@ -175,8 +174,7 @@ export const features: Feature[] = [
 	{
 		slug: "product-events",
 		// No engraving yet: the prompt is in art/features/product-events-prompt.md.
-		navLabel: m.nav_product_events,
-		navDesc: m.nav_desc_product_events,
+		...featureNav["product-events"],
 		seoTitle: m.feat_pe_seo_title,
 		seoDescription: m.feat_pe_seo_desc,
 		heroTitle: m.feat_pe_hero_title,
@@ -217,8 +215,7 @@ export const features: Feature[] = [
 		slug: "log-management",
 		illustration: "/art/features/log-management.webp",
 		illustrationAlt: "Engraving of a Roman archive with shelves of scrolls and a reading table",
-		navLabel: m.nav_log_management,
-		navDesc: m.nav_desc_log_management,
+		...featureNav["log-management"],
 		seoTitle: m.feat_logs_seo_title,
 		seoDescription: m.feat_logs_seo_desc,
 		heroTitle: m.feat_logs_hero_title,
@@ -292,8 +289,7 @@ export const features: Feature[] = [
 			alt: "http.server.request.duration charted over six hours, with the jump after the bad deploy",
 			crop: { x: 0.1785, y: 0.09, zoom: 1.4, aspect: 1.45 },
 		},
-		navLabel: m.nav_metrics_dashboards,
-		navDesc: m.nav_desc_metrics_dashboards,
+		...featureNav["metrics-dashboards"],
 		seoTitle: m.feat_metrics_seo_title,
 		seoDescription: m.feat_metrics_seo_desc,
 		heroTitle: m.feat_metrics_hero_title,
@@ -364,8 +360,7 @@ export const features: Feature[] = [
 		slug: "service-catalog",
 		illustration: "/art/features/service-catalog.webp",
 		illustrationAlt: "Engraving of a Roman city from above, its districts joined by streets",
-		navLabel: m.nav_service_catalog,
-		navDesc: m.nav_desc_service_catalog,
+		...featureNav["service-catalog"],
 		seoTitle: m.feat_catalog_seo_title,
 		seoDescription: m.feat_catalog_seo_desc,
 		heroTitle: m.feat_catalog_hero_title,
@@ -459,8 +454,7 @@ export const features: Feature[] = [
 			alt: "The ConnectionTimeout issue open with its stack trace, trend and affected traces",
 			crop: { x: 0.1785, y: 0.105, zoom: 1.6, aspect: 1.45 },
 		},
-		navLabel: m.nav_error_tracking,
-		navDesc: m.nav_desc_error_tracking,
+		...featureNav["error-tracking"],
 		seoTitle: m.feat_errors_seo_title,
 		seoDescription: m.feat_errors_seo_desc,
 		heroTitle: m.feat_errors_hero_title,
@@ -523,8 +517,7 @@ export const features: Feature[] = [
 		slug: "alerts",
 		illustration: "/art/features/alerts.webp",
 		illustrationAlt: "Engraving of a watchtower with a lit beacon on a rocky coast",
-		navLabel: m.nav_alerts,
-		navDesc: m.nav_desc_alerts,
+		...featureNav.alerts,
 		seoTitle: m.feat_alerts_seo_title,
 		seoDescription: m.feat_alerts_seo_desc,
 		heroTitle: m.feat_alerts_hero_title,
@@ -598,8 +591,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "uptime-monitoring",
-		navLabel: m.nav_uptime,
-		navDesc: m.nav_desc_uptime,
+		...featureNav["uptime-monitoring"],
 		seoTitle: m.feat_uptime_seo_title,
 		seoDescription: m.feat_uptime_seo_desc,
 		heroTitle: m.feat_uptime_hero_title,
@@ -643,8 +635,7 @@ export const features: Feature[] = [
 		slug: "status-pages",
 		illustration: "/art/features/status-pages.webp",
 		illustrationAlt: "Engraving of a Roman forum with a speaker's platform in front of a colonnade",
-		navLabel: m.nav_status_pages,
-		navDesc: m.nav_desc_status_pages,
+		...featureNav["status-pages"],
 		seoTitle: m.feat_status_seo_title,
 		seoDescription: m.feat_status_seo_desc,
 		heroTitle: m.feat_status_hero_title,
@@ -683,8 +674,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "anomalies",
-		navLabel: m.nav_anomalies,
-		navDesc: m.nav_desc_anomalies,
+		...featureNav.anomalies,
 		seoTitle: m.feat_anomalies_seo_title,
 		seoDescription: m.feat_anomalies_seo_desc,
 		heroTitle: m.feat_anomalies_hero_title,
@@ -717,8 +707,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "agent-sessions",
-		navLabel: m.nav_agent_sessions,
-		navDesc: m.nav_desc_agent_sessions,
+		...featureNav["agent-sessions"],
 		seoTitle: m.feat_agent_sessions_seo_title,
 		seoDescription: m.feat_agent_sessions_seo_desc,
 		heroTitle: m.feat_agent_sessions_hero_title,
@@ -824,8 +813,7 @@ export const features: Feature[] = [
 		slug: "ai-mcp-integration",
 		illustration: "/art/features/ai-mcp-integration.webp",
 		illustrationAlt: "Engraving of an armillary sphere on a table inside a small Roman temple",
-		navLabel: m.nav_ai_mcp,
-		navDesc: m.nav_desc_ai_mcp,
+		...featureNav["ai-mcp-integration"],
 		seoTitle: m.feat_mcp_seo_title,
 		seoDescription: m.feat_mcp_seo_desc,
 		heroTitle: m.feat_mcp_hero_title,
@@ -884,8 +872,7 @@ export const features: Feature[] = [
 		slug: "kubernetes-monitoring",
 		illustration: "/art/features/kubernetes-monitoring.webp",
 		illustrationAlt: "Engraving of a Roman harbour with rows of warehouses and a lighthouse",
-		navLabel: m.nav_kubernetes,
-		navDesc: m.nav_desc_kubernetes,
+		...featureNav["kubernetes-monitoring"],
 		seoTitle: m.page_k8s_title,
 		seoDescription: m.page_k8s_desc,
 		heroTitle: m.page_k8s_heading,
@@ -926,8 +913,7 @@ export const features: Feature[] = [
 		slug: "cost-explorer",
 		// No engraving: the hero carries the bill itself, as one statement.
 		heroAside: "cost-statement",
-		navLabel: m.nav_cost_explorer,
-		navDesc: m.nav_desc_cost_explorer,
+		...featureNav["cost-explorer"],
 		seoTitle: m.feat_cost_seo_title,
 		seoDescription: m.feat_cost_seo_desc,
 		heroTitle: m.feat_cost_hero_title,
@@ -976,8 +962,7 @@ export const features: Feature[] = [
 			// Starts under the sheet's close button, which would sit in the frame's corner.
 			crop: { x: 0.528, y: 0.055, zoom: 2.12, aspect: 1.45 },
 		},
-		navLabel: m.nav_github,
-		navDesc: m.nav_desc_github,
+		...featureNav.github,
 		seoTitle: m.feat_github_seo_title,
 		seoDescription: m.feat_github_seo_desc,
 		heroTitle: m.feat_github_hero_title,

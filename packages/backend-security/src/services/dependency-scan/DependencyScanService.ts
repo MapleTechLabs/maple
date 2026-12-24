@@ -556,7 +556,10 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 					unscannedServices: Arr.map(
 						Arr.filter(
 							production.running,
-							(service) => scanAt(production.completed, service) === undefined,
+							(service) =>
+								(query.repositoryId === undefined ||
+									service.repositoryId === query.repositoryId) &&
+								scanAt(production.completed, service) === undefined,
 						),
 						toRunningService,
 					),

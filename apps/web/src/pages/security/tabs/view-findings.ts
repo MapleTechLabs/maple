@@ -61,6 +61,7 @@ const Toolbar = (h: H, view: TabsView, targets: ReadonlyArray<SecurityAuditTarge
 		framed: true,
 		leading: SearchInput(h, {
 			id: "security-findings-search",
+			shortcutFocus: "search",
 			size: "sm",
 			className: "w-full sm:w-64 sm:max-w-sm",
 			placeholder: "Search title, file or fingerprint…",

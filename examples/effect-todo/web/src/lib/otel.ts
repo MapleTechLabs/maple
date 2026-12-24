@@ -8,12 +8,8 @@
  * what makes `todo-web` show up as its own service (and draws the
  * `todo-web → todo-api` edge on the service map).
  *
- * Two deliberate opt-outs below: `maple start` only serves the OTLP routes
- * (`/v1/traces`, `/v1/logs`, `/v1/metrics`). Session metadata and rrweb replay
- * post to `/v1/sessionReplays/meta` and `/v1/sessionReplays/blob`, which local
- * mode does not implement — leaving them on would just 404 in the console.
- * Point `VITE_MAPLE_ENDPOINT` at a hosted Maple ingest (with an ingest key) if
- * you want Sessions and Replay too.
+ * The same layer records the browser session: its metadata and an rrweb replay go
+ * to the same endpoint, and every span carries the session's id.
  *
  * No ingest key is passed: local mode authenticates nothing, it gates on
  * request origin instead.
@@ -25,8 +21,6 @@ export const todoOtelLayer = Maple.layer({
 	serviceNamespace: "examples",
 	environment: "development",
 	endpoint: import.meta.env.VITE_MAPLE_ENDPOINT ?? "http://127.0.0.1:4318",
-	replay: { enabled: false },
-	emitSessionMeta: false,
 	tracerExportInterval: "2 seconds",
 	loggerExportInterval: "2 seconds",
 })

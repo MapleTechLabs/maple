@@ -280,6 +280,18 @@ it("traces list: the peek sheet", async () => {
 		}),
 	)
 
+	// a pasted trace opens as a row does, with the list's filters for its way back
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered({ services: ["checkout"] })
+			listed(s)
+			s.send(TracesListMessage.PastedTraceId({ traceId: "4bf92f3577b34da6a3ce929d0e0e4736" }))
+			const { path, params } = navigated(s)
+			assert.strictEqual(path, "/traces/4bf92f3577b34da6a3ce929d0e0e4736")
+			assert.include(params.get("services") ?? "", "checkout")
+		}),
+	)
+
 	// below md Enter opens the trace page and j moves the focus, even with a peek in the URL
 	await story(
 		Effect.gen(function* () {

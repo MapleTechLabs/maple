@@ -132,16 +132,17 @@ const Content = (h: H, model: PullRequestsModel, search: Search, queries: Querie
 
 const isRepositoryId = Schema.is(VcsRepositoryId)
 const searchHref = (search: Search) => hrefOf(AppRoute.CodeReviewPullRequests({ search }))
-const go = (search: Search) => Navigate.make({ url: searchHref(search), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const go = (search: Search, isReplace = false) => Navigate.make({ url: searchHref(search), isReplace })
 
 type Impl = Parameters<typeof PullRequestsDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedRetry: unknown }>
 type Step = Parameters<Update["ClickedRetry"]>[0]
 
 /** A new URL; any change but the open review starts the list over at one page. */
-const navigate = ($: Step, patch: Partial<Search>) => {
+const navigate = ($: Step, patch: Partial<Search>, isReplace = false) => {
 	const isFilter = Arr.some(Rec.keys<string, unknown>(patch), (key) => key !== "review")
-	const run = go({ ...$.props.search, ...patch })
+	const run = go({ ...$.props.search, ...patch }, isReplace)
 	return isFilter ? $.evolve({ limit: PAGE }).run(run) : $.run(run)
 }
 
@@ -165,7 +166,7 @@ const update: Update = {
 	...frameHandlers({
 		message: Msg,
 		defaultPreset: DEFAULT_PRESET,
-		navigate: go,
+		navigate: (search) => go(search),
 		completeSpin: (version) => CompletePullRequestsReloadSpin.make({ version }),
 		onRangeModel: { limit: PAGE },
 	}),
@@ -178,7 +179,7 @@ const update: Update = {
 	ElapsedSearchDebounce: ($, { generation }) => {
 		const draft = $.model.searchDraft
 		return generation === $.model.searchGeneration && draftQuery(draft) !== $.props.search.q
-			? navigate($, { q: draftQuery(draft) })
+			? navigate($, { q: draftQuery(draft) }, true)
 			: $.model
 	},
 	ChangedUrlQuery: ($, { q }) =>

@@ -332,7 +332,7 @@ export const comboboxItemAttributes = (
 	}
 }
 
-const INPUT_KEYS: ReadonlySet<string> = new Set(["ArrowDown", "ArrowUp", "Home", "End", "Enter", "Escape"])
+const INPUT_KEYS: ReadonlySet<string> = new Set(["ArrowDown", "ArrowUp", "Home", "End", "Enter"])
 
 const ComboboxDef = Html.component({
 	name: "Combobox",
@@ -484,6 +484,9 @@ export const Combobox = ComboboxDef.make({
 		const isTypedKey = (key: string): boolean =>
 			p.props.acceptsTyped === true &&
 			(key === "," || (key === "Backspace" && model.inputValue === "" && p.props.selected.length > 0))
+		/** Escape closes an open list; with none open it is left to the dialog around the input. */
+		const isListKey = (key: string, isInline: boolean): boolean =>
+			key === "Escape" ? !isInline && isPopupOpen(model.phase) : INPUT_KEYS.has(key)
 		return {
 			...state,
 			query: queryOf(state),
@@ -497,8 +500,7 @@ export const Combobox = ComboboxDef.make({
 					.on(
 						"keydown",
 						({ key }) =>
-							isTypedKey(key) ||
-							(INPUT_KEYS.has(key) && !(options.isInline === true && key === "Escape"))
+							isTypedKey(key) || isListKey(key, options.isInline === true)
 								? ComboboxMessage.PressedInputKey({ key })
 								: undefined,
 						{ preventDefault: true },

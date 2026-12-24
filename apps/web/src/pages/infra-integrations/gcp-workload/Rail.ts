@@ -184,7 +184,11 @@ export const WorkloadRail = <M>(h: Html.H<M>, options: RailOptions) => {
 				? null
 				: DetailRailLink(
 						h,
-						hrefOf(AppRoute.Traces({ search: { ...timeSearch, services: [tracedService] } })),
+						hrefOf(
+							AppRoute.Traces({
+								search: { ...timeSearch, services: [tracedService], rootOnly: false },
+							}),
+						),
 					).children(...LinkBody(h, "PulseIcon", "Traces")),
 			options.serviceMap === undefined && tracedService === null
 				? null
