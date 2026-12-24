@@ -1390,7 +1390,12 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			return next === $.props.search ? $.model : $.run(edited(next, true))
 		},
 		PastedTraceId: ($, { traceId }) =>
-			$.run(Navigate.make({ url: hrefOf(AppRoute.Trace({ traceId, search: {} })), isReplace: false })),
+			$.run(
+				Navigate.make({
+					url: traceHrefFrom($.props.search, traceId, undefined, undefined),
+					isReplace: false,
+				}),
+			),
 		RemovedFilterChip: ($, { id }) =>
 			$.run(
 				edited(
