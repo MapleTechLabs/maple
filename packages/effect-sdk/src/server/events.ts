@@ -50,7 +50,7 @@ import {
 	Semaphore,
 	String as Str,
 } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { SDK_VERSION } from "../version.js"
 import { resolveResource } from "./resource.js"
 
@@ -68,6 +68,9 @@ const POST_TIMEOUT = Duration.seconds(15)
 const WARN_INTERVAL_MS = 30_000
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+/** The gateway's 200: how many of the posted events it stored. It drops the rest without an error. */
+const AcceptedBody = Schema.Struct({ accepted: Schema.Number })
 
 export interface MapleEventsConfig {
 	/**
@@ -251,6 +254,7 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 	let warnedAboutTimestamp = false
 	let warnedAboutClosed = false
 	let warnedAboutKey = false
+	let warnedAboutRefused = false
 	let lastPostWarnAt: number | undefined
 
 	const warnPost = (error: ProductEventsPostError): void => {
@@ -258,6 +262,13 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		if (lastPostWarnAt !== undefined && Num.subtract(now, lastPostWarnAt) < WARN_INTERVAL_MS) return
 		lastPostWarnAt = now
 		console.warn(`[MapleEvents] ${error.message} (dropping batch)`, error.cause ?? "")
+	}
+	const warnRefused = (sent: number, accepted: number): void => {
+		if (accepted >= sent || warnedAboutRefused) return
+		warnedAboutRefused = true
+		console.warn(
+			`[MapleEvents] Maple stored ${accepted} of ${sent} events. It drops names that start with "$" or are longer than 128 bytes, and timestamps more than 30 days old or 1 day ahead. A paused ingest key stores nothing.`,
+		)
 	}
 	// Host-app-facing developer warnings, same posture as `warnIfDoomed` in
 	// layer.ts: these go to the console, not to the Effect logger, because the
@@ -299,7 +310,6 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				"application/x-ndjson",
 			),
 			client.execute,
-			Effect.asVoid,
 			Effect.mapError((error) =>
 				error.response !== undefined
 					? new ProductEventsPostError({
@@ -320,6 +330,19 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 						}),
 					),
 			}),
+			// The events are in by now, so a body that does not read, or never ends, says nothing about them.
+			Effect.flatMap((response) =>
+				HttpClientResponse.schemaBodyJson(AcceptedBody)(response).pipe(
+					Effect.timeout(POST_TIMEOUT),
+					Effect.option,
+				),
+			),
+			Effect.map(
+				Option.match({
+					onNone: () => undefined,
+					onSome: ({ accepted }) => warnRefused(lines.length, accepted),
+				}),
+			),
 		)
 
 	// One POST per flush: the buffer is capped at MAX_BUFFERED_EVENTS, and a round trip per
