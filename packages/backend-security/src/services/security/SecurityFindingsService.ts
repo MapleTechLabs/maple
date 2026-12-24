@@ -875,18 +875,13 @@ export class SecurityFindingsService extends Context.Service<
 			next: SecurityFindingPolicy,
 		) {
 			yield* requirePosture(tenant)
-			const wanted = Arr.dedupe(next.overdueDestinationIds)
-			const own = yield* tracking.ownDestinations(tenant.orgId, wanted)
-			if (own.length !== wanted.length) {
+			const saved = yield* tracking.putPolicy(tenant.orgId, next, tenant.userId)
+			if (Option.isNone(saved)) {
 				return yield* new SecurityFindingPolicyInvalidError({
 					message: "An overdue notice destination is not one of this organization's.",
 				})
 			}
-			return yield* tracking.putPolicy(
-				tenant.orgId,
-				{ dueDays: next.dueDays, overdueDestinationIds: wanted },
-				tenant.userId,
-			)
+			return saved.value
 		})
 
 		return {

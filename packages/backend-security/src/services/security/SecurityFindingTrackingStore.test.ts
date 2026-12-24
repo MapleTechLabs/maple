@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest"
 import { DEFAULT_SECURITY_DUE_DAYS } from "@maple/domain/http"
 import { AlertDestinationId, OrgId, UserId } from "@maple/primitives"
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { SecurityFindingTrackingStore, trackingKey } from "./SecurityFindingTrackingStore"
@@ -64,7 +64,7 @@ it.effect("SecurityFindingTrackingStore", () =>
 				const days = { ...DEFAULT_SECURITY_DUE_DAYS, critical: 2 }
 				yield* store.rememberLinearTeam(orgA, "team-1", user)
 				const saved = yield* store.putPolicy(orgA, { dueDays: days, overdueDestinationIds: [] }, user)
-				assert.deepStrictEqual(saved.dueDays, days)
+				assert.deepStrictEqual(Option.getOrThrow(saved).dueDays, days)
 				const row = yield* store.policy(orgA)
 				assert.strictEqual(row?.linearTeamId, "team-1")
 				assert.strictEqual(row?.criticalDays, 2)
@@ -77,8 +77,13 @@ it.effect("SecurityFindingTrackingStore", () =>
 			Effect.gen(function* () {
 				const store = yield* SecurityFindingTrackingStore
 				const other = Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-000000000001")
-				assert.deepStrictEqual(yield* store.ownDestinations(orgA, [other]), [])
-				assert.deepStrictEqual(yield* store.ownDestinations(orgA, []), [])
+				const refused = yield* store.putPolicy(
+					orgA,
+					{ dueDays: DEFAULT_SECURITY_DUE_DAYS, overdueDestinationIds: [other] },
+					user,
+				)
+				assert.isTrue(Option.isNone(refused))
+				assert.isUndefined(yield* store.policy(orgA))
 			}),
 		)
 	}),
