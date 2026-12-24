@@ -122,6 +122,9 @@ export const dispatchPollersClusterTrigger = (trigger: PollersClusterTrigger) =>
 					? yield* integrationPoller.dispatchNow(entityId, trigger.target)
 					: yield* integrationPoller.dispatch(entityId, trigger.target, trigger.dueAt ?? now)
 			}
+			case "MigrationImport":
+				// The import's entity follows with the import itself.
+				return true
 			case "PostMergeReview":
 				return yield* enqueueWithRetry(
 					"PostMergeWorkflow.execute",

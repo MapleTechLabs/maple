@@ -65,13 +65,16 @@ export const HttpV2OnboardingAgentRunLive = HttpApiBuilder.group(
 						const tenant = yield* CurrentTenant.Context
 						const userEmail = yield* auth.getUserEmail(tenant.userId)
 						const handoff = yield* cliAuth
-							.createHandoff({
-								orgId: tenant.orgId,
-								userId: tenant.userId,
-								roles: tenant.roles,
-								permissions: tenant.permissions,
-								userEmail,
-							})
+							.createHandoff(
+								{
+									orgId: tenant.orgId,
+									userId: tenant.userId,
+									roles: tenant.roles,
+									permissions: tenant.permissions,
+									userEmail,
+								},
+								"onboarding",
+							)
 							.pipe(
 								Effect.catchTags({
 									"@maple/http/errors/CliDeviceRateLimitError": (error) =>

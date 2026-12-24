@@ -365,6 +365,44 @@ const toV2PreviewResult = (preview: AlertRulePreviewResponse): V2AlertRulePrevie
 	}
 }
 
+/** Changes a rule as the caller, with its audit entry. */
+export const updateRuleWithAudit = Effect.fnUntraced(function* (
+	alerts: AlertsService["Service"],
+	current: AlertRuleDocument,
+	payload: V2AlertRuleUpdateParams,
+) {
+	const tenant = yield* CurrentTenant.Context
+	const request = yield* mergeUpsertRequest(current, payload)
+	const updated = yield* alerts.updateRule(
+		tenant.orgId,
+		tenant.userId,
+		tenant.permissions,
+		current.id,
+		request,
+	)
+
+	const before = toAuditedRule(current)
+	const after = toAuditedRule(updated)
+	// A comparator or legacy threshold edit can clear stored bounds (`upper` / `recovery_value`)
+	// even when `thresholds` was omitted from the PATCH payload.
+	const boundsCleared =
+		payload.thresholds === undefined &&
+		Arr.some(
+			before.thresholds,
+			(tier, index) =>
+				tier.recovery_value !== after.thresholds[index]?.recovery_value ||
+				(payload.threshold_upper === undefined && tier.upper !== after.thresholds[index]?.upper),
+		)
+	const auditPayload = boundsCleared ? { ...payload, thresholds: after.thresholds } : payload
+
+	yield* recordHttpAudit("alert_rule.updated", {
+		resourceId: updated.id,
+		changes: ruleAuditDiff(auditPayload, before, after),
+		metadata: { name: updated.name },
+	})
+	return updated
+})
+
 export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules", (handlers) =>
 	Effect.gen(function* () {
 		const alerts = yield* AlertsService
@@ -422,38 +460,7 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
 					const current = yield* findRule(tenant.orgId, params.id)
-					const request = yield* mergeUpsertRequest(current, payload)
-					const updated = yield* alerts.updateRule(
-						tenant.orgId,
-						tenant.userId,
-						tenant.permissions,
-						params.id,
-						request,
-					)
-
-					const before = toAuditedRule(current)
-					const after = toAuditedRule(updated)
-					// A comparator or legacy threshold edit can clear stored bounds (`upper` / `recovery_value`)
-					// even when `thresholds` was omitted from the PATCH payload.
-					const boundsCleared =
-						payload.thresholds === undefined &&
-						Arr.some(
-							before.thresholds,
-							(tier, index) =>
-								tier.recovery_value !== after.thresholds[index]?.recovery_value ||
-								(payload.threshold_upper === undefined &&
-									tier.upper !== after.thresholds[index]?.upper),
-						)
-					const auditPayload = boundsCleared
-						? { ...payload, thresholds: after.thresholds }
-						: payload
-
-					yield* recordHttpAudit("alert_rule.updated", {
-						resourceId: updated.id,
-						changes: ruleAuditDiff(auditPayload, before, after),
-						metadata: { name: updated.name },
-					})
-
+					const updated = yield* updateRuleWithAudit(alerts, current, payload)
 					return toV2RuleMutationResponse(updated)
 				}),
 			)

@@ -1,0 +1,642 @@
+// What the agent reports, written into the tables. Each report is an upsert: sending it again
+// changes nothing and writes no activity. Runs in one transaction on the locked migration.
+
+import { randomUUID } from "node:crypto"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import type { MapleDb } from "@maple/db/client"
+import {
+	MigrationItems,
+	MigrationProblems,
+	MigrationPullRequests,
+	Migrations,
+	MigrationServices,
+	MigrationTools,
+	type MigrationItemRow,
+	type MigrationRow,
+	type MigrationToolRow,
+} from "@maple/db/tables"
+import {
+	MIGRATION_ITEMS_MAX,
+	MIGRATION_ITEMS_PER_REPORT,
+	MIGRATION_SERVICES_MAX,
+	MIGRATION_TOOLS_MAX,
+	MigrationInvalidError,
+	NOT_LIVE_YET,
+	readyMigrationToolOf,
+	type MigrationActor,
+	type MigrationItemKind,
+	type MigrationToolState,
+} from "@maple/domain/migration/model"
+import { pullRequestAddressOf, webAddressOf } from "@maple/domain/migration/web-address"
+import type {
+	MigrationItemReport,
+	MigrationProblemReport,
+	MigrationPullRequestReport,
+	MigrationServiceReport,
+	MigrationToolReport,
+} from "@maple/domain/migration/reports"
+import { Array as Arr, Effect, Number as Num, Option, Record as Rec } from "effect"
+import { cleanLine } from "@maple/backend-core/text/clean-line"
+import { existingIds, internalIdOf, isLinkedKind, LINKED_KINDS, type LinkedKind } from "./maple-objects"
+import { namesOf, writeActivity, type MigrationActivityLine } from "./migration-activity"
+import { finishWhenRemoved } from "./migration-end"
+
+const invalid = (message: string) => Effect.fail(new MigrationInvalidError({ message }))
+
+/** The last report of each key: one statement can't write the same row twice. */
+const lastByKey = <Row>(rows: ReadonlyArray<Row>, key: (row: Row) => string): ReadonlyArray<Row> =>
+	Arr.fromIterable(new Map(Arr.map(rows, (row) => [key(row), row])).values())
+
+// Tools
+
+/** Links are shown to people and to other agents, so what is no plain web address is left out. */
+const linkFor = (value: string | null | undefined) => (value == null ? null : webAddressOf(value))
+
+/** A tool a person left out stays out, unless the agent has gone on to read it. */
+const nextToolState = (before: MigrationToolRow | undefined, reported: MigrationToolState) =>
+	before?.state === "skipped" && (reported === "found" || reported === "needs_access")
+		? "skipped"
+		: reported
+
+/** A later run of the adapter reports its steps again. What was read stays read, and the import with it. */
+const isReadAgain = (before: MigrationToolState, reported: MigrationToolState) =>
+	before === "read" && reported !== "read" && reported !== "skipped"
+
+const TOOL_LINES = [
+	["needs_access", "warn", "Needs access to"],
+	["reading", "info", "Reading"],
+	["read", "ok", "Read"],
+	["skipped", "info", "Left out"],
+] as const satisfies ReadonlyArray<readonly [MigrationToolState, MigrationActivityLine["tone"], string]>
+
+export interface MigrationToolsReport {
+	readonly tools: ReadonlyArray<MigrationToolReport>
+	/** The agent has looked at every tool. */
+	readonly finished: boolean
+}
+
+export const writeTools = Effect.fnUntraced(function* (
+	db: MapleDb,
+	migration: MigrationRow,
+	report: MigrationToolsReport,
+	now: number,
+) {
+	const stored = yield* db.run(
+		PG.from(MigrationTools)
+			.select()
+			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)]),
+	)
+	const before = new Map(Arr.map(stored, (tool) => [tool.tool, tool]))
+	const notReady = Arr.findFirst(
+		report.tools,
+		(tool) => tool.adapter === "ready" && Option.isNone(readyMigrationToolOf(tool.tool)),
+	)
+	if (Option.isSome(notReady)) {
+		return yield* invalid(
+			`Maple ships no adapter for ${notReady.value.tool}. Write one and report it with adapter "written".`,
+		)
+	}
+	const reported = Arr.map(
+		lastByKey(report.tools, (tool) => tool.tool),
+		(tool): MigrationToolRow => {
+			const known = before.get(tool.tool)
+			if (known !== undefined && isReadAgain(known.state, tool.state)) return known
+			const state = nextToolState(known, tool.state)
+			return {
+				orgId: migration.orgId,
+				migrationId: migration.id,
+				tool: tool.tool,
+				name: cleanLine(tool.name) ?? tool.tool,
+				state,
+				adapter:
+					tool.adapter ??
+					known?.adapter ??
+					(Option.isSome(readyMigrationToolOf(tool.tool)) ? "ready" : "written"),
+				signals: tool.signals
+					? Arr.map(
+							lastByKey(tool.signals, (signal) => signal.signal),
+							(signal) => ({
+								signal: signal.signal,
+								days: signal.days ?? null,
+								records: signal.records ?? null,
+								bytes: signal.bytes ?? null,
+								unavailable: cleanLine(signal.unavailable),
+							}),
+						)
+					: (known?.signals ?? []),
+				note: state === "skipped" ? null : cleanLine(tool.note),
+				accessUrl: state === "skipped" ? null : linkFor(tool.access_url),
+				createdAt: known?.createdAt ?? now,
+				updatedAt: now,
+			}
+		},
+	)
+	const all = lastByKey([...stored, ...reported], (tool) => tool.tool)
+	if (all.length > MIGRATION_TOOLS_MAX) {
+		return yield* invalid(`A migration holds at most ${MIGRATION_TOOLS_MAX} tools.`)
+	}
+	const open = Arr.filter(all, (tool) => tool.state !== "read" && tool.state !== "skipped")
+	const firstOpen = open[0]
+	if (report.finished && firstOpen !== undefined) {
+		return yield* invalid(
+			`${firstOpen.name} is still "${firstOpen.state}". Report every tool as read or skipped before finished: true.`,
+		)
+	}
+	if (Arr.isReadonlyArrayNonEmpty(reported)) {
+		yield* db.run(
+			PG.insertInto(MigrationTools)
+				.values(reported)
+				.onConflictDoUpdate({
+					target: ["migrationId", "tool"],
+					set: (_, excluded) => ({
+						name: excluded.name,
+						state: excluded.state,
+						adapter: excluded.adapter,
+						signals: excluded.signals,
+						note: excluded.note,
+						accessUrl: excluded.accessUrl,
+						updatedAt: excluded.updatedAt,
+					}),
+				}),
+		)
+	}
+	// A tool found later opens the search again.
+	const readFinishedAt = report.finished
+		? (migration.readFinishedAt ?? now)
+		: open.length > 0
+			? null
+			: migration.readFinishedAt
+	if (readFinishedAt !== migration.readFinishedAt) {
+		yield* db.run(
+			PG.update(Migrations)
+				.set({ readFinishedAt })
+				.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
+		)
+	}
+	const added = Arr.filter(reported, (tool) => !before.has(tool.tool))
+	const lines: ReadonlyArray<MigrationActivityLine> = [
+		...(added.length > 0
+			? [{ tone: "info" as const, text: `Found ${namesOf(Arr.map(added, (tool) => tool.name))}` }]
+			: []),
+		...Arr.flatMap(TOOL_LINES, ([state, tone, verb]) => {
+			const moved = Arr.filter(
+				reported,
+				(tool) => tool.state === state && before.get(tool.tool)?.state !== state,
+			)
+			return moved.length === 0
+				? []
+				: [{ tone, text: `${verb} ${namesOf(Arr.map(moved, (tool) => tool.name))}` }]
+		}),
+		...(readFinishedAt !== null && migration.readFinishedAt === null
+			? [
+					Arr.some(all, (tool) => tool.state === "read")
+						? { tone: "ok" as const, text: "Looked at every tool" }
+						: { tone: "warn" as const, text: "Found no tool to move from" },
+				]
+			: []),
+	]
+	yield* writeActivity(db, migration, "agent", now, lines)
+})
+
+// Services
+
+export const writeServices = Effect.fnUntraced(function* (
+	db: MapleDb,
+	migration: MigrationRow,
+	services: ReadonlyArray<MigrationServiceReport>,
+	now: number,
+) {
+	const stored = yield* db.run(
+		PG.from(MigrationServices)
+			.select("service")
+			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)]),
+	)
+	const known = new Set(Arr.map(stored, (row) => row.service))
+	const reported = lastByKey(services, (service) => service.service)
+	const added = Arr.filter(reported, (service) => !known.has(service.service))
+	if (Num.sum(known.size, added.length) > MIGRATION_SERVICES_MAX) {
+		return yield* invalid(`A migration holds at most ${MIGRATION_SERVICES_MAX} services.`)
+	}
+	if (!Arr.isReadonlyArrayNonEmpty(reported)) return
+	yield* db.run(
+		PG.insertInto(MigrationServices)
+			.values(
+				Arr.map(reported, (service) => ({
+					orgId: migration.orgId,
+					migrationId: migration.id,
+					service: service.service,
+					runtime: cleanLine(service.runtime),
+					setupPath: cleanLine(service.setup_path),
+					tools: Arr.dedupe(service.tools),
+					liveSince: NOT_LIVE_YET,
+					createdAt: now,
+					updatedAt: now,
+				})),
+			)
+			.onConflictDoUpdate({
+				target: ["migrationId", "service"],
+				set: (_, excluded) => ({
+					runtime: excluded.runtime,
+					setupPath: excluded.setupPath,
+					tools: excluded.tools,
+					updatedAt: excluded.updatedAt,
+				}),
+			}),
+	)
+	if (added.length === 0) return
+	yield* writeActivity(db, migration, "agent", now, [
+		{
+			tone: "info",
+			text: `Found ${counted(added.length, "service", "services")}: ${namesOf(Arr.map(added, (service) => service.service))}`,
+		},
+	])
+})
+
+// Items
+
+const KIND_WORDS = {
+	dashboard: ["dashboard", "dashboards"],
+	alert: ["alert", "alerts"],
+	slo: ["SLO", "SLOs"],
+	monitor: ["monitor", "monitors"],
+	issue: ["issue", "issues"],
+	other: ["other item", "other items"],
+} as const satisfies { readonly [Kind in MigrationItemKind]: readonly [string, string] }
+
+export const counted = (count: number, one: string, many: string): string =>
+	`${count} ${count === 1 ? one : many}`
+
+/** "12 dashboards and 1 alert" */
+const countsByKind = (items: ReadonlyArray<{ readonly kind: MigrationItemKind }>): string =>
+	namesOf(
+		Arr.flatMap(Rec.toEntries(KIND_WORDS), ([kind, [one, many]]) => {
+			const count = Arr.filter(items, (item) => item.kind === kind).length
+			return count === 0 ? [] : [counted(count, one, many)]
+		}),
+	)
+
+const itemKey = (item: { readonly tool: string; readonly kind: string; readonly sourceId: string }) =>
+	`${item.tool}/${item.kind}/${item.sourceId}`
+
+/** The Maple object behind a created item, or why the item can't be linked. */
+const linkOf = (item: MigrationItemReport) => {
+	if (item.state !== "created" || !isLinkedKind(item.kind)) return Effect.succeed(null)
+	return item.maple_id
+		? Effect.succeed({ kind: item.kind, id: internalIdOf(item.kind, item.maple_id) })
+		: invalid(
+				`"${item.name}" is created but has no maple_id. Send the id of the ${LINKED_KINDS[item.kind].noun} you created.`,
+			)
+}
+
+const checkLinks = Effect.fnUntraced(function* (
+	db: MapleDb,
+	migration: MigrationRow,
+	links: ReadonlyArray<{ readonly name: string; readonly kind: LinkedKind; readonly id: string }>,
+) {
+	yield* Effect.forEach(Rec.keys(LINKED_KINDS), (kind) =>
+		Effect.gen(function* () {
+			const ofKind = Arr.filter(links, (link) => link.kind === kind)
+			const existing = yield* existingIds(
+				db,
+				migration.orgId,
+				kind,
+				Arr.dedupe(Arr.map(ofKind, (link) => link.id)),
+			)
+			const missing = Arr.findFirst(ofKind, (link) => !existing.has(link.id))
+			if (Option.isSome(missing)) {
+				return yield* invalid(
+					`"${missing.value.name}" can't be linked: this organization has no ${LINKED_KINDS[kind].noun} ${missing.value.id}. Create it first and send the id you got. Nothing of this report was saved.`,
+				)
+			}
+		}),
+	)
+})
+
+/** An item reported as found again (the inventory ran twice) keeps what already became of it. */
+const mergeItem = (
+	before: MigrationItemRow | undefined,
+	item: MigrationItemReport,
+	mapleId: string | null,
+) => {
+	if (before === undefined) {
+		return {
+			state: item.state,
+			reason: cleanLine(item.reason),
+			mapleId,
+			checkState: "unchecked",
+			check: null,
+		} as const
+	}
+	if (item.state === "found") {
+		const { state, reason, checkState, check } = before
+		return { state, reason, mapleId: before.mapleId, checkState, check }
+	}
+	const isSame = before.state === item.state && before.mapleId === mapleId
+	return {
+		state: item.state,
+		reason: cleanLine(item.reason),
+		mapleId,
+		checkState: isSame ? before.checkState : "unchecked",
+		check: isSame ? before.check : null,
+	} as const
+}
+
+const itemLine = (
+	state: MigrationItemRow["state"],
+	moved: ReadonlyArray<{ readonly kind: MigrationItemKind }>,
+): MigrationActivityLine => {
+	const what = countsByKind(moved)
+	switch (state) {
+		case "found":
+			return { tone: "info", text: `Found ${what}` }
+		case "created":
+			return { tone: "ok", text: `Created ${what} in Maple` }
+		case "cannot_move":
+			return { tone: "warn", text: `Can't move ${what}` }
+		case "stays":
+			return { tone: "info", text: `Leaves ${what} in the old tool` }
+		case "skipped":
+			return { tone: "info", text: `Left out ${what}` }
+	}
+}
+
+export const writeItems = Effect.fnUntraced(function* (
+	db: MapleDb,
+	migration: MigrationRow,
+	reports: ReadonlyArray<MigrationItemReport>,
+	now: number,
+) {
+	if (reports.length > MIGRATION_ITEMS_PER_REPORT) {
+		return yield* invalid(`Send at most ${MIGRATION_ITEMS_PER_REPORT} items at once.`)
+	}
+	const items = lastByKey(reports, (item) => itemKey({ ...item, sourceId: item.source_id }))
+	if (!Arr.isReadonlyArrayNonEmpty(items)) return
+	const tools = yield* db.run(
+		PG.from(MigrationTools)
+			.select("tool")
+			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)]),
+	)
+	const known = new Set(Arr.map(tools, (row) => row.tool))
+	const strange = Arr.findFirst(items, (item) => !known.has(item.tool))
+	if (Option.isSome(strange)) {
+		return yield* invalid(
+			`"${strange.value.name}" belongs to ${strange.value.tool}, which is not in this migration. Report the tool with report_migration_tools first.`,
+		)
+	}
+	const unexplained = Arr.findFirst(
+		items,
+		(item) => (item.state === "cannot_move" || item.state === "stays") && cleanLine(item.reason) === null,
+	)
+	if (Option.isSome(unexplained)) {
+		return yield* invalid(
+			`"${unexplained.value.name}" is ${unexplained.value.state} but has no reason. Say why in one line.`,
+		)
+	}
+	const linked = yield* Effect.forEach(items, (item) =>
+		Effect.map(linkOf(item), (link) => ({ item, link })),
+	)
+	yield* checkLinks(
+		db,
+		migration,
+		Arr.flatMap(linked, ({ item, link }) => (link === null ? [] : [{ name: item.name, ...link }])),
+	)
+	const stored = yield* db.run(
+		PG.from(MigrationItems)
+			.select()
+			.where(($) => [
+				$.orgId.eq(migration.orgId),
+				$.migrationId.eq(migration.id),
+				$.sourceId.in_(...Arr.map(items, (item) => item.source_id)),
+			]),
+	)
+	const before = new Map(Arr.map(stored, (row) => [itemKey(row), row]))
+	const rows = Arr.map(linked, ({ item, link }): MigrationItemRow => {
+		const known = before.get(itemKey({ ...item, sourceId: item.source_id }))
+		return {
+			id: known?.id ?? randomUUID(),
+			orgId: migration.orgId,
+			migrationId: migration.id,
+			tool: item.tool,
+			kind: item.kind,
+			sourceId: item.source_id,
+			sourceUrl: linkFor(item.source_url) ?? known?.sourceUrl ?? null,
+			name: cleanLine(item.name) ?? item.source_id,
+			...mergeItem(known, item, link?.id ?? null),
+			createdAt: known?.createdAt ?? now,
+			updatedAt: now,
+		}
+	})
+	// Issues come from files and have a limit of their own.
+	const added = Arr.filter(rows, (row) => row.kind !== "issue" && !before.has(itemKey(row)))
+	if (added.length > 0) {
+		const total = yield* db.run(
+			PG.from(MigrationItems)
+				.select(() => ({ count: PG.count() }))
+				.where(($) => [
+					$.orgId.eq(migration.orgId),
+					$.migrationId.eq(migration.id),
+					$.kind.neq("issue"),
+				]),
+		)
+		if (Num.sum(total[0]?.count ?? 0, added.length) > MIGRATION_ITEMS_MAX) {
+			return yield* invalid(`A migration holds at most ${MIGRATION_ITEMS_MAX} items.`)
+		}
+	}
+	yield* db.run(
+		PG.insertInto(MigrationItems)
+			.values(rows)
+			.onConflictDoUpdate({
+				target: ["migrationId", "tool", "kind", "sourceId"],
+				set: (_, excluded) => ({
+					sourceUrl: excluded.sourceUrl,
+					name: excluded.name,
+					state: excluded.state,
+					reason: excluded.reason,
+					mapleId: excluded.mapleId,
+					checkState: excluded.checkState,
+					check: excluded.check,
+					updatedAt: excluded.updatedAt,
+				}),
+			}),
+	)
+	const moved = Arr.filter(rows, (row) => before.get(itemKey(row))?.state !== row.state)
+	yield* writeActivity(
+		db,
+		migration,
+		"agent",
+		now,
+		Arr.flatMap(["found", "created", "cannot_move", "stays", "skipped"] as const, (state) => {
+			const inState = Arr.filter(moved, (row) => row.state === state)
+			return inState.length === 0 ? [] : [itemLine(state, inState)]
+		}),
+	)
+})
+
+// Pull requests
+
+/** `acme/shop#412` for GitHub and GitLab, else the address without its scheme. */
+export const pullRequestLabel = (url: string): string => {
+	const { host, pathname } = new URL(url)
+	const [, repository, number] = /^\/(.+?)(?:\/-)?\/(?:pull|merge_requests)\/(\d+)/.exec(pathname) ?? []
+	return repository === undefined || number === undefined ? `${host}${pathname}` : `${repository}#${number}`
+}
+
+const PULL_REQUEST_LINES = {
+	open: { tone: "ok", text: "Opened a pull request" },
+	merged: { tone: "ok", text: "The pull request is merged" },
+	closed: { tone: "warn", text: "The pull request was closed" },
+} as const
+
+export const writePullRequest = Effect.fnUntraced(function* (
+	db: MapleDb,
+	migration: MigrationRow,
+	report: MigrationPullRequestReport,
+	actor: MigrationActor,
+	now: number,
+) {
+	const url = pullRequestAddressOf(report.url)
+	if (url === null) return yield* invalid("The address of the pull request can't be used.")
+	const stored = yield* db.run(
+		PG.from(MigrationPullRequests)
+			.select()
+			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id), $.url.eq(url)]),
+	)
+	const known = stored[0]
+	if (known === undefined && report.purpose === "send") {
+		const services = yield* db.run(
+			PG.from(MigrationServices)
+				.select("service")
+				.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)])
+				.limit(1),
+		)
+		if (services.length === 0) {
+			return yield* invalid(
+				"Report the services that send to Maple with report_migration_services first, then this pull request. Maple looks for the live data of these services.",
+			)
+		}
+	}
+	const isNewState = known?.state !== report.state
+	const next = {
+		purpose: report.purpose,
+		state: report.state,
+		stateChangedAt: known === undefined || isNewState ? now : known.stateChangedAt,
+		title: cleanLine(report.title) ?? known?.title ?? null,
+		updatedAt: now,
+	}
+	yield* db.run(
+		PG.insertInto(MigrationPullRequests)
+			.values({
+				orgId: migration.orgId,
+				migrationId: migration.id,
+				url,
+				createdAt: now,
+				...next,
+			})
+			.onConflictDoUpdate({ target: ["migrationId", "url"], set: next }),
+	)
+	if (!isNewState) return
+	const line = PULL_REQUEST_LINES[report.state]
+	yield* writeActivity(db, migration, actor, now, [
+		{ tone: line.tone, text: `${line.text}: ${pullRequestLabel(url)}`, detail: next.title },
+	])
+	yield* finishWhenRemoved(db, migration, actor, now)
+})
+
+/** A person says it: the agent may be gone by the time a pull request is merged. */
+export const mergePullRequest = Effect.fnUntraced(function* (
+	db: MapleDb,
+	migration: MigrationRow,
+	url: string,
+	now: number,
+) {
+	const rows = yield* db.run(
+		PG.from(MigrationPullRequests)
+			.select("url", "purpose")
+			.where(($) => [
+				$.orgId.eq(migration.orgId),
+				$.migrationId.eq(migration.id),
+				$.url.eq(pullRequestAddressOf(url) ?? url),
+			]),
+	)
+	const known = rows[0]
+	if (known === undefined) return yield* invalid("This migration has no such pull request.")
+	yield* writePullRequest(db, migration, { ...known, state: "merged" }, "person", now)
+})
+
+// Problems
+
+/** More than a week: keeps a mistyped number inside its column. */
+const MINUTES_MAX = 100_000
+
+export const writeProblem = Effect.fnUntraced(function* (
+	db: MapleDb,
+	migration: MigrationRow,
+	report: MigrationProblemReport,
+	now: number,
+) {
+	const problem = cleanLine(report.problem) ?? report.problem
+	const known = yield* db.run(
+		PG.from(MigrationProblems)
+			.select("id")
+			.where(($) => [
+				$.orgId.eq(migration.orgId),
+				$.migrationId.eq(migration.id),
+				$.step.eq(report.step),
+				$.problem.eq(problem),
+			])
+			.limit(1),
+	)
+	const outcome = {
+		tool: report.tool ?? null,
+		helped: cleanLine(report.helped),
+		minutes:
+			report.minutes == null
+				? null
+				: Num.round(Num.clamp(report.minutes, { minimum: 0, maximum: MINUTES_MAX }), 0),
+	}
+	const knownId = known[0]?.id
+	if (knownId === undefined) {
+		yield* db.run(
+			PG.insertInto(MigrationProblems).values({
+				id: randomUUID(),
+				orgId: migration.orgId,
+				migrationId: migration.id,
+				at: now,
+				step: report.step,
+				problem,
+				...outcome,
+			}),
+		)
+	} else {
+		yield* db.run(
+			PG.update(MigrationProblems)
+				.set(outcome)
+				.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(knownId)]),
+		)
+	}
+	if (report.blocking !== true) {
+		if (knownId === undefined) {
+			yield* writeActivity(db, migration, "agent", now, [
+				{ tone: "warn", text: "Ran into a problem", detail: problem },
+			])
+		}
+		return
+	}
+	const title = cleanLine(report.title)
+	const blocker = {
+		step: report.step,
+		title: title ?? problem,
+		detail: title === null ? null : problem,
+		reportedAt: migration.blocker?.reportedAt ?? now,
+	}
+	yield* db.run(
+		PG.update(Migrations)
+			.set({ blocker })
+			.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
+	)
+	if (migration.blocker?.title !== blocker.title) {
+		yield* writeActivity(db, migration, "agent", now, [
+			{ tone: "problem", text: `Needs help: ${blocker.title}`, detail: blocker.detail },
+		])
+	}
+})
