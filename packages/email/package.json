@@ -9,7 +9,8 @@
 		"./web-analytics-digest": "./src/web-analytics-digest.ts",
 		"./web-analytics-digest-core": "./src/web-analytics-digest-core.ts",
 		"./brand": "./src/brand.ts",
-		"./setup-guide": "./src/setup-guide.ts"
+		"./setup-guide": "./src/setup-guide.ts",
+		"./migration": "./src/migration.ts"
 	},
 	"scripts": {
 		"build": "bun run ./scripts/build.ts",

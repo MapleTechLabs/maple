@@ -1,6 +1,6 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import * as Orm from "@maple-dev/effect-orm/database"
-import { OrgRetentionPolicies, Sources } from "@maple/db/tables"
+import { Migrations, OrgRetentionPolicies, Sources } from "@maple/db/tables"
 import { RetentionInvalidError, RetentionPersistenceError, SourceNotFoundError } from "@maple/domain/http"
 import {
 	DEFAULT_RETENTION_DAYS,
@@ -53,6 +53,11 @@ export interface RetentionReadHorizon {
 	 * organization has touched retention, none before (its rows all hold the default periods).
 	 */
 	readonly configured: ReadonlyArray<RetentionSignal>
+	/**
+	 * When history was imported within the last day. The import writes days that are long over, which
+	 * query results cached before it don't hold, so caches of results keep apart what is read after it.
+	 */
+	readonly importedAtMs?: number | undefined
 }
 
 /** What an organization that never set retention reads: the defaults, with no signal bounded by policy. */
@@ -71,11 +76,11 @@ export const readHorizonOf = (policy: {
 const sameOverrides = (a: RetentionOverrides, b: RetentionOverrides): boolean =>
 	Arr.every(RETENTION_SIGNALS, (signal) => a[signal] === b[signal])
 
-/** The shared cache bucket of read horizons: one entry, every organization with a policy. */
+/** The shared cache bucket of read horizons: one entry, every organization with a policy or a new import. */
 export const READ_HORIZON_CACHE_BUCKET = "retention-read-horizons"
 export const READ_HORIZON_CACHE_KEY = "configured"
 
-/** The read horizons of every organization that set a period, as the shared cache holds them. */
+/** The read horizons of every organization in that entry, as the shared cache holds them. */
 const CachedReadHorizons = Schema.Struct({
 	/** When the policies were read from Postgres, by the clock of the isolate that read them. */
 	readAtMs: Schema.Number,
@@ -91,9 +96,15 @@ const CachedReadHorizons = Schema.Struct({
 				profiles: Schema.Number,
 			}),
 			configured: Schema.Array(RetentionSignalSchema),
+			importedAtMs: Schema.optional(Schema.Number),
 		}),
 	),
 })
+
+/** The longest a query result is cached: by then nothing from before an import is left. */
+const IMPORT_MATTERS_MS = 86_400_000
+/** The last rows of an import can be read this long after it finished. */
+const IMPORT_SETTLES_MS = 300_000
 
 /** How long the read horizons are served before the policies are read again. */
 export const READ_HORIZON_TTL_MS = 60_000
@@ -285,7 +296,7 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 			// this instead of one policy per org, so a fan-out over many orgs costs one read.
 			const readConfigured = Effect.fn("RetentionService.readConfigured")(function* () {
 				const readAtMs = yield* Clock.currentTimeMillis
-				const { policies, sources } = yield* dbExecute((db) =>
+				const { policies, sources, imports } = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.all({
 							policies: db.run(
@@ -299,15 +310,31 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 									.select(($) => ({ orgId: $.orgId, retentionDays: $.retentionDays }))
 									.where(($) => [$.retentionDays.neq(NO_OVERRIDES)]),
 							),
+							imports: db.run(
+								PG.from(Migrations)
+									.select(($) => ({ orgId: $.orgId, finishedAt: $.importFinishedAt }))
+									.where(($) => [
+										$.importFinishedAt.gte(Num.subtract(readAtMs, IMPORT_MATTERS_MS)),
+									])
+									.orderBy(["finishedAt", "asc"]),
+							),
 						}),
 						{ isolationLevel: "repeatable read", accessMode: "read only" },
 					),
 				)
 				const sourcesByOrg = Arr.groupBy(sources, (row) => row.orgId)
 				const overridesByOrg = new Map(Arr.map(policies, (row) => [row.orgId, row.retentionDays]))
+				// Twice per import: as it finishes, and once its last rows can be read.
+				const importedByOrg = new Map(
+					Arr.map(imports, ({ orgId, finishedAt }) => {
+						const settledAt = Num.sum(finishedAt ?? 0, IMPORT_SETTLES_MS)
+						return [orgId, readAtMs < settledAt ? (finishedAt ?? 0) : settledAt]
+					}),
+				)
 				const orgIds = Arr.dedupe([
 					...Arr.map(policies, (row) => row.orgId),
 					...Arr.map(sources, (row) => row.orgId),
+					...importedByOrg.keys(),
 				])
 				const orgs = Arr.filter(
 					Arr.map(orgIds, (orgId) => {
@@ -317,9 +344,17 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 							bounded: overridesByOrg.has(orgId) || sourceOverrides.length > 0,
 							readHorizonDays: readHorizonDays(overrides, sourceOverrides),
 						})
-						return { orgId, days: horizon.days, configured: horizon.configured }
+						return {
+							orgId,
+							days: horizon.days,
+							configured: horizon.configured,
+							...Option.match(Option.fromUndefinedOr(importedByOrg.get(orgId)), {
+								onNone: () => undefined,
+								onSome: (importedAtMs) => ({ importedAtMs }),
+							}),
+						}
 					}),
-					(org) => org.configured.length > 0,
+					(org) => org.configured.length > 0 || "importedAtMs" in org,
 				)
 				yield* Effect.annotateCurrentSpan({ "result.rowCount": orgs.length })
 				return { readAtMs, orgs }
@@ -377,9 +412,9 @@ export class RetentionService extends Context.Service<RetentionService, Retentio
 							state.known = {
 								byOrg: withWrites(
 									new Map(
-										Arr.map(result.value.orgs, (org) => [
-											org.orgId,
-											{ days: org.days, configured: org.configured },
+										Arr.map(result.value.orgs, ({ orgId, ...horizon }) => [
+											orgId,
+											horizon,
 										]),
 									),
 									result.value.readAtMs,

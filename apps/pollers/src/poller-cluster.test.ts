@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { CostSourceId, GcpConnectorId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
-import { Effect, Layer } from "effect"
+import { CostSourceId, GcpConnectorId, MigrationId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
+import { Clock, Effect, Layer } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
@@ -11,6 +11,7 @@ const ORG_1 = OrgId.make("org_1")
 const ORG_2 = OrgId.make("org_2")
 const SITE_1 = SearchConsoleSiteId.make("00000000-0000-4000-8000-000000000001")
 const SRC_1 = CostSourceId.make("00000000-0000-4000-8000-000000000002")
+const MIGRATION_1 = MigrationId.make("00000000-0000-4000-8000-000000000004")
 const CONN_1 = GcpConnectorId.make("00000000-0000-4000-8000-000000000003")
 
 describe("poller-cluster entities", () => {
@@ -24,6 +25,7 @@ describe("poller-cluster entities", () => {
 					return { nextAtMs: calls.length === 1 ? 30_000 : null }
 				}),
 			costSource: () => Effect.succeed({ nextAtMs: null }),
+			migrationImport: () => Effect.succeed({ nextAtMs: null }),
 			integration: () => Effect.succeed({ nextAtMs: null }),
 		}).pipe(Layer.provideMerge(TestRunner.layer), Layer.provideMerge(WorkflowEngine.layerMemory))
 
@@ -68,6 +70,7 @@ describe("poller-cluster entities", () => {
 					calls.push(`${orgId}:${sourceId}`)
 					return { nextAtMs: null }
 				}),
+			migrationImport: () => Effect.succeed({ nextAtMs: null }),
 			integration: () => Effect.succeed({ nextAtMs: null }),
 		}).pipe(Layer.provideMerge(TestRunner.layer), Layer.provideMerge(WorkflowEngine.layerMemory))
 
@@ -95,6 +98,7 @@ describe("poller-cluster entities", () => {
 		const layer = makePollersClusterLayers({
 			searchConsole: () => Effect.succeed({ nextAtMs: null }),
 			costSource: () => Effect.succeed({ nextAtMs: null }),
+			migrationImport: () => Effect.succeed({ nextAtMs: null }),
 			integration: (target) =>
 				Effect.sync(() => {
 					calls.push(`${target.kind}:${integrationPollerTargetId(target)}`)
@@ -125,6 +129,7 @@ describe("poller-cluster entities", () => {
 			const layer = makePollersClusterLayers({
 				searchConsole: () => Effect.succeed({ nextAtMs: null }),
 				costSource: () => Effect.succeed({ nextAtMs: null }),
+				migrationImport: () => Effect.succeed({ nextAtMs: null }),
 				integration: () =>
 					Effect.sync(() => {
 						calls.push(calls.length)
@@ -155,4 +160,33 @@ describe("poller-cluster entities", () => {
 			}).pipe(Effect.provide(layer))
 		},
 	)
+
+	it.effect("looks at a migration again right after a turn, and once per time it asks for", () => {
+		const calls: Array<number> = []
+		const layer = makePollersClusterLayers({
+			searchConsole: () => Effect.succeed({ nextAtMs: null }),
+			costSource: () => Effect.succeed({ nextAtMs: null }),
+			integration: () => Effect.succeed({ nextAtMs: null }),
+			migrationImport: () =>
+				Effect.map(Clock.currentTimeMillis, (now) => {
+					calls.push(now)
+					// Every turn before the minute is over asks for the same time.
+					return { nextAtMs: now < 60_000 ? 60_000 : null }
+				}),
+		}).pipe(Layer.provideMerge(TestRunner.layer), Layer.provideMerge(WorkflowEngine.layerMemory))
+		const trigger = dispatchPollersClusterTrigger({
+			_tag: "MigrationImport",
+			orgId: ORG_1,
+			migrationId: MIGRATION_1,
+		})
+		return Effect.gen(function* () {
+			yield* trigger
+			yield* TestClock.adjust("1 second")
+			yield* trigger
+			yield* TestClock.adjust("1 second")
+			assert.lengthOf(calls, 2)
+			yield* TestClock.adjust("5 minutes")
+			assert.lengthOf(calls, 3)
+		}).pipe(Effect.provide(layer))
+	})
 })

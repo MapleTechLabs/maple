@@ -257,7 +257,7 @@ What each kind of Worker keeps beside the module:
 - **org-eraser** serves no requests. Every ten minutes on production it drains `org_erasures`
   (a deleted org's conversations, replay objects and warehouse rows). It alone binds the replay
   bucket read-write and the warehouse delete token (`TINYBIRD_DELETE_TOKEN`), so no request
-  Worker can delete either.
+  Worker can delete either. It also empties the org's prefix in `migration-uploads`.
 
 - **Crons** (`alerting`, `api`, `org-eraser`): `Cloudflare.Workers.cron(expression, handler)` in `impl`,
   under `CronEventSourceLive`, attaches the schedule at plan time and the listener at
@@ -704,6 +704,25 @@ and `OrgId` in the quarantine datasource.
 
 Metric points holding NaN or infinity never get that far: the gateway leaves them out and counts them
 per org in `ingest_non_finite_points_dropped_total`.
+
+## Migration uploads
+
+History and issues that a coding agent sends from another tool wait in the `migration-uploads` R2
+bucket (`packages/infra/src/cloudflare/migration-uploads.ts`), one gzipped file per part of a day at
+`v1/<orgId>/<migrationId>/`. api checks and writes them. The pollers' `MigrationImport` entity, one
+per open migration, sends them through the ingest gateway like live data and deletes each file once
+it is imported. Files of a finished or stopped migration are deleted on its next wake, at the latest
+at the next hourly reconcile. A 90-day lifecycle rule catches what a crash left behind.
+
+- **Where an import stands.** `migrations.import_state`, `import_error` and `next_attempt_at`, and
+  per file `migration_files.state` and `imported_batches`. An import continues after the last batch
+  the gateway accepted. A Worker that dies between a send and its checkpoint repeats that batch.
+- **Hurrying one.** Set `migrations.next_attempt_at` to null. The next wake then starts at once.
+- **Finding the rows.** Imported rows carry the resource attributes `maple.migration.id` and
+  `maple.migration.tool` (product events carry them as attributes).
+- **Checking that all of it arrived.** Five minutes after the import is done the pollers count the rows
+  per tool, signal and UTC day into `migration_days.maple_records`. A day with fewer rows than were
+  imported is counted again after 20, 80 and 320 minutes. Days past the retention stay empty.
 
 ## Cost decisions
 

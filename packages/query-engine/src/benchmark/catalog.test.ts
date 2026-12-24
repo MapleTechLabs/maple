@@ -36,6 +36,7 @@ import * as infraQueries from "../ch/queries/infra"
 import * as ingestRulePreviewQueries from "../ch/queries/ingest-rule-preview"
 import * as livenessQueries from "../ch/queries/liveness"
 import * as signalPresenceQueries from "../ch/queries/signal-presence"
+import * as migrationLiveQueries from "../ch/queries/migration-live"
 import * as sourceUsageQueries from "../ch/queries/source-usage"
 import * as logQueries from "../ch/queries/logs"
 import * as mcpQueries from "../ch/queries/mcp"
@@ -297,6 +298,7 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	services: serviceQueries,
 	slos: sloQueries,
 	"signal-presence": signalPresenceQueries,
+	"migration-live": migrationLiveQueries,
 	"source-usage": sourceUsageQueries,
 	"aws-ingest": awsIngestQueries,
 	"deployment-traffic": deploymentTrafficQueries,

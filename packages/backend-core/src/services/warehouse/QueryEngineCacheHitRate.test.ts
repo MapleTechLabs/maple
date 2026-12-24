@@ -622,6 +622,10 @@ describe("QueryEngineService caches partition by org retention read horizon", ()
 				currentHorizon = horizon(7)
 				yield* qe.execute(tenant, request)
 				assert.equal(counter.n, 3, "returning to 7d hits its partitioned entry")
+
+				currentHorizon = { ...horizon(7), importedAtMs: 1 }
+				yield* qe.execute(tenant, request)
+				assert.equal(counter.n, 4, "an import must miss what was cached before it")
 				assert.equal(edge.touched(bucket), true)
 			}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), undefined, () => currentHorizon)))
 		})

@@ -37,7 +37,7 @@ import {
 } from "@maple/backend-core/warehouse/missing-table"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { lastDigestActivity } from "./digest-schedule"
-import { resolveOrgName } from "./resolve-org-name"
+import { resolveOrgName } from "@maple/backend-core/org/resolve-org-name"
 import { unsubscribeLinkConfig } from "./unsubscribe-token"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"

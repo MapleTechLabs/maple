@@ -1,7 +1,7 @@
 /**
  * The org-eraser Worker: hosts `OrgErasureEntity` on Effect Cluster to erase what deleted
- * organizations left outside Postgres (chat session DOs, R2 replay blobs, source maps, and
- * warehouse rows). Serves only private Service Binding cluster triggers (no public route, no
+ * organizations left outside Postgres (chat session DOs, R2 replay blobs, source maps,
+ * migration uploads, and warehouse rows). Serves only private Service Binding cluster triggers (no public route, no
  * workers.dev URL, internet requests refused with 404).
  */
 import {
@@ -12,6 +12,7 @@ import {
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	MigrationUploadsBucket,
 	ORG_ERASER_CLUSTER_SECRET,
 	productionGateFor,
 	ReplayBlobs,
@@ -77,6 +78,7 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 		const chatSessions = yield* bindChatSessions
 		const replayBlobs = yield* Cloudflare.R2.ReadWriteBucket(ReplayBlobs)
 		const sourceMaps = yield* Cloudflare.R2.ReadWriteBucket(SourceMapsBucket)
+		const migrationUploads = yield* Cloudflare.R2.ReadWriteBucket(MigrationUploadsBucket)
 
 		const environment = yield* Cloudflare.WorkerEnvironment
 		const jurisdiction = yield* clusterJurisdictionFor(environment)
@@ -89,7 +91,14 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 				Effect.gen(function* () {
 					if (!(yield* isProduction(environment))) return { nextAtMs: null }
 					const { runOrgStep } = yield* tick
-					return yield* runOrgStep(environment, chatSessions, replayBlobs, sourceMaps, orgId)
+					return yield* runOrgStep(
+						environment,
+						chatSessions,
+						replayBlobs,
+						sourceMaps,
+						migrationUploads,
+						orgId,
+					)
 				}).pipe(
 					Effect.timeout("4 minutes"),
 					Effect.withSpan("org_eraser.cluster.step", { attributes: { "maple.org_id": orgId } }),
@@ -138,7 +147,13 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 				const env = yield* Cloudflare.WorkerEnvironment
 				if (!(yield* isProduction(env))) return
 				const { listPendingOrgs } = yield* tick
-				const orgs = yield* listPendingOrgs(env, chatSessions, replayBlobs, sourceMaps)
+				const orgs = yield* listPendingOrgs(
+					env,
+					chatSessions,
+					replayBlobs,
+					sourceMaps,
+					migrationUploads,
+				)
 				yield* Effect.forEach(orgs, (orgId) => enqueueOrgErasure(orgId, "reconcile"), {
 					concurrency: 4,
 					discard: true,

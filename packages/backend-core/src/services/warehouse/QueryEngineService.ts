@@ -87,6 +87,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 			const evaluateImpl = makeQueryEngineEvaluateWithCache(warehouse)
 			const evaluateSeriesImpl = makeQueryEngineEvaluateSeries(warehouse)
 
+			// An import adds rows to days that are cached as empty, so it starts a new partition too.
 			// Retention read horizons narrow what rows the warehouse returns, so every
 			// query-engine cache must partition on them alongside the data scope and pin
 			// the resolved horizon onto the miss computation so a mid-miss policy change
@@ -100,8 +101,10 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 						retention.value.readHorizon,
 					)
 					const horizonKey = readHorizonKey(horizon)
+					const scope = horizonKey === "" ? dataScope : `${dataScope}|r:${horizonKey}`
 					return {
-						key: horizonKey === "" ? dataScope : `${dataScope}|r:${horizonKey}`,
+						key:
+							horizon.importedAtMs === undefined ? scope : `${scope}|i:${horizon.importedAtMs}`,
 						retention: Option.some({ orgId: tenant.orgId, horizon }),
 					}
 				})

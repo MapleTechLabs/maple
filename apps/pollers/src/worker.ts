@@ -1,7 +1,7 @@
 /**
  * The pollers Worker (alchemy single-module form): hosts Effect Cluster Entities and Workflows for
- * all third-party integration pollers, Search Console imports, cloud cost syncs, and post-merge PR
- * reviews, plus periodic sweep crons (digests, session checks, secret reseal, first data, and hourly
+ * all third-party integration pollers, Search Console imports, cloud cost syncs, migrations' history
+ * imports, and post-merge PR reviews, plus periodic sweep crons (digests, session checks, secret reseal, first data, and hourly
  * cluster reconciliation). Ticks and entity handlers live in `./scheduled`, imported lazily to keep
  * the backend graph off startup.
  */
@@ -14,6 +14,7 @@ import {
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	MigrationUploadsBucket,
 	POLLERS_CLUSTER_SECRET,
 	productionGateFor,
 } from "@maple/infra/cloudflare"
@@ -115,8 +116,10 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 		const scheduled = yield* cachedRecoverable(Effect.promise(() => import("./scheduled")))
 		// Shares alerting's background Hyperdrive pool on prd, never starving api's pool.
 		yield* MapleDb
-		// `send_email`, prd only; handed to each fire's graph as `EmailSender` (digests & overdue notices).
+		// `send_email`, prd only; handed to each fire's graph as `EmailSender` (digests, overdue notices & migrations).
 		const email = yield* bindEmailSender
+		// History files of migrations: api stores them, the import reads and deletes them.
+		const migrationUploads = yield* Cloudflare.R2.ReadWriteBucket(MigrationUploadsBucket)
 		const loggedNonProdSkip = yield* Ref.make(false)
 		const http = yield* HttpClient.HttpClient
 		const isolateColo = yield* isolateColoCache(
@@ -221,6 +224,16 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					retryNextAt(INTEGRATION_POLLER_CADENCE_MS[target.kind]),
 					Effect.flatMap(scheduled, ({ runIntegrationWake }) =>
 						runIntegrationWake(environment, target),
+					),
+				),
+			migrationImport: (orgId, migrationId) =>
+				withEntityBoundary(
+					"pollers.cluster.migration_import",
+					{ "maple.org_id": orgId, "maple.migration.id": migrationId },
+					{ nextAtMs: null },
+					retryNextAt(Num.multiply(5, 60_000)),
+					Effect.flatMap(scheduled, ({ runMigrationImportWake }) =>
+						runMigrationImportWake(environment, migrationUploads, email, orgId, migrationId),
 					),
 				),
 		})
@@ -402,6 +415,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 	}).pipe(
 		Effect.provide([
 			Cloudflare.Hyperdrive.ConnectBinding,
+			Cloudflare.R2.ReadWriteBucketBinding,
 			Cloudflare.Email.SendBinding,
 			Cloudflare.Workers.CronEventSourceLive,
 			FetchHttpClient.layer,

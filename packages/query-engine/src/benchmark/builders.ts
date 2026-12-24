@@ -1970,6 +1970,43 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () => CH.compileUnionUnsafe(CH.signalPresenceQuery(), window),
 	},
+	// Migrations: when each service's live data began (`live-detection.ts`).
+	{
+		module: "migration-live",
+		name: "migrationArrivedQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.migrationArrivedQuery(["api", "web"]), window),
+	},
+	{
+		module: "migration-live",
+		name: "migrationFirstLiveQuery",
+		label: "default",
+		compile: () => CH.compileUnionUnsafe(CH.migrationFirstLiveQuery(["api", "web"]), window),
+	},
+	// The days Maple already has when an import begins (`known-days.ts`).
+	...Arr.map(["logs", "traces", "metrics"] as const, (signal) => ({
+		module: "migration-live",
+		name: "migrationKnownDaysQuery",
+		label: signal,
+		compile: () => CH.compileUnionUnsafe(CH.migrationKnownDaysQuery(signal, ["api", "web"]), window),
+	})),
+	{
+		module: "migration-live",
+		name: "migrationMetricDaysQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.migrationMetricDaysQuery(["api", "web"]), window),
+	},
+	// How much of an import arrived (`count-imported.ts`).
+	...Arr.map(["logs", "traces", "metrics", "events"] as const, (signal) => ({
+		module: "migration-live",
+		name: "migrationImportedCountQuery",
+		label: signal,
+		compile: () =>
+			CH.compileUnionUnsafe(CH.migrationImportedCountQuery(signal), {
+				...window,
+				migrationId: "11111111-1111-4111-8111-111111111111",
+			}),
+	})),
 	// SLOs (SlosService): the budget window, the hourly budget chart, the minute burn windows.
 	{
 		module: "slos",

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Deferred, Effect, Fiber, Layer, Result, Schema } from "effect"
+import { Array as Arr, Deferred, Clock, Effect, Fiber, Layer, Result, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, SourceId, UserId } from "@maple/domain/http"
 import { EdgeCacheService } from "@maple/cache"
@@ -330,6 +330,34 @@ describe("RetentionService.readHorizon", () => {
 					assert.deepStrictEqual(yield* retention.readHorizon(ORG), DEFAULT_READ_HORIZON)
 				}),
 			)
+
+			// history imported within the last day is told apart, once more when its last rows are readable
+			for (const { minutesAgo, read } of [
+				{ minutesAgo: 1, read: 0 },
+				{ minutesAgo: 60, read: 5 * 60_000 },
+				{ minutesAgo: 25 * 60, read: null },
+			]) {
+				yield* withDb((db) =>
+					Effect.gen(function* () {
+						const retention = yield* RetentionService
+						const finishedAt = (yield* Clock.currentTimeMillis) - minutesAgo * 60_000
+						yield* Effect.promise(() =>
+							executeSql(
+								db,
+								`INSERT INTO migrations (id, org_id, created_by, history, import_state, import_finished_at, created_at, updated_at)
+							 VALUES ('m1', $1, $2, '{}'::jsonb, 'done', to_timestamp($3 / 1000.0), now(), now())`,
+								[ORG, ANA, finishedAt],
+							),
+						)
+						assert.deepStrictEqual(
+							yield* retention.readHorizon(ORG),
+							read === null
+								? DEFAULT_READ_HORIZON
+								: { ...DEFAULT_READ_HORIZON, importedAtMs: finishedAt + read },
+						)
+					}),
+				)
+			}
 
 			// bounds every signal once the organization or a source set any period
 			yield* withDb((db) =>

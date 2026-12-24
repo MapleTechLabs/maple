@@ -11,12 +11,14 @@ import type { OrgId } from "@maple/primitives"
 import { Number as Num, Array as Arr, Clock, Context, Duration, Effect, Option, Order, Schema } from "effect"
 import {
 	ChatSessions,
+	MigrationUploadEraser,
 	type ObjectPrefixEraser,
 	ReplayBlobEraser,
 	SourceMapEraser,
 } from "@maple/backend-platform/bindings"
 import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import { describeCause } from "@maple/backend-platform/describe-cause"
+import { migrationUploadOrgPrefix } from "@maple/backend-core/migration/import/object-key"
 import { WarehouseDeleteClient } from "@maple/backend-core/warehouse/WarehouseDeleteClient"
 import { replayRetentionPrefix } from "@maple/backend-observability/session-replays/ReplayBlobStore"
 import { sourceMapOrgPrefix } from "@maple/backend-errors/sourcemaps/source-map-files"
@@ -73,6 +75,7 @@ export const queueOrgErasures = (db: MapleDb, orgId: OrgId, now: number) =>
 		const targets: ReadonlyArray<readonly [OrgErasureKind, string]> = [
 			...Arr.map(replayPrefixes(orgId), (prefix) => ["replay_blobs", prefix] as const),
 			["source_maps", sourceMapOrgPrefix(orgId)],
+			["migration_uploads", migrationUploadOrgPrefix(orgId)],
 			...Arr.map(WAREHOUSE_ERASURE_TARGETS, (target) => ["warehouse", target.datasource] as const),
 		]
 		yield* insertErasures(db, orgId, now, targets)
@@ -182,6 +185,9 @@ const eraseReplayBlobs = (row: OrgErasureRow) =>
 
 const eraseSourceMaps = (row: OrgErasureRow) =>
 	Effect.flatMap(Effect.serviceOption(SourceMapEraser), (eraser) => erasePrefix(row, eraser))
+
+const eraseMigrationUploads = (row: OrgErasureRow) =>
+	Effect.flatMap(Effect.serviceOption(MigrationUploadEraser), (eraser) => erasePrefix(row, eraser))
 
 /** A tick holds a row this long; past it, the row is free for the next tick to claim. */
 export const ERASURE_LEASE_MS = Duration.toMillis(Duration.minutes(15))
@@ -314,6 +320,8 @@ const eraseTarget = (claim: Claim, database: DatabaseApi) => {
 			return eraseReplayBlobs(row)
 		case "source_maps":
 			return eraseSourceMaps(row)
+		case "migration_uploads":
+			return eraseMigrationUploads(row)
 		case "warehouse":
 			return eraseWarehouseRows(claim, database)
 	}
