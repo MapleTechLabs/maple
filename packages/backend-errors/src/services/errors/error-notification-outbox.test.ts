@@ -176,6 +176,76 @@ it.effect("a page whose incident closed while it waited is never sent", () =>
 	}).pipe(Effect.provide(createTestDb(databases).layer)),
 )
 
+it.effect("a resolve waits while another drain is still sending its page", () =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		const orgId = OrgId.make("org_outbox")
+		const issueId = ErrorIssueId.make(randomUUID())
+		const incidentId = ErrorIncidentId.make(randomUUID())
+		const destinationId = AlertDestinationId.make(randomUUID())
+		const key = (kind: "open" | "resolve") =>
+			deliveryKeyForErrorNotification(orgId, incidentId, kind, null)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorNotificationDeliveries).values(
+					Arr.map(["open", "resolve"] as const, (kind) => ({
+						id: randomUUID(),
+						orgId,
+						destinationId,
+						deliveryKey: key(kind),
+						attemptCount: kind === "open" ? 1 : 0,
+						payloadJson: {
+							kind,
+							issueId,
+							incidentId,
+							serviceName: "checkout",
+							exceptionType: "TypeError",
+							severity: "warning",
+							threshold: 1,
+							count: 1,
+						},
+						status: kind === "open" ? ("processing" as const) : ("queued" as const),
+						scheduledAt: now,
+						claimedAt: kind === "open" ? now : null,
+						claimExpiresAt: kind === "open" ? now + 30_000 : null,
+						claimedBy: kind === "open" ? "another-drain" : null,
+						attemptedAt: null,
+						errorMessage: null,
+						createdAt: now,
+						updatedAt: now,
+					})),
+				),
+			),
+		)
+
+		const sent: string[] = []
+		const drain = makeErrorNotificationOutbox(
+			makeErrorDatabaseExecute(database, "ErrorsService"),
+			{
+				dispatch: (_orgId, _destinations, request) =>
+					Effect.sync(() => {
+						sent.push(request.deliveryKey)
+						return { delivered: 1, failed: 0, destinations: [] }
+					}),
+			},
+			(id) => `/errors/issues/${id}`,
+		)
+		yield* drain()
+		assert.deepStrictEqual(sent, [])
+
+		yield* database.execute((db) =>
+			db.run(
+				PG.update(ErrorNotificationDeliveries)
+					.set({ status: "success", claimedAt: null, claimExpiresAt: null, claimedBy: null })
+					.where(($) => [$.deliveryKey.eq(key("open"))]),
+			),
+		)
+		yield* drain()
+		assert.deepStrictEqual(sent, [key("resolve")])
+	}).pipe(Effect.provide(createTestDb(databases).layer)),
+)
+
 it.effect("a page closed before its first send takes its resolve with it", () =>
 	Effect.gen(function* () {
 		const database = yield* Database

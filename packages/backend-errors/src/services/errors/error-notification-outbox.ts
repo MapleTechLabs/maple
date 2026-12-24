@@ -104,6 +104,34 @@ export const makeErrorNotificationOutbox = (
 		occurredAtMs: row.createdAt,
 	})
 
+	/** Whether the page this resolve closes is being sent right now, so the resolve could overtake it. */
+	const isPageInFlight = Effect.fnUntraced(function* (row: ErrorNotificationDeliveryRow, now: number) {
+		const payload = Option.getOrUndefined(decodeErrorNotificationOutboxPayload(row.payloadJson))
+		if (payload === undefined || payload.kind !== "resolve") return false
+		const inFlight = yield* dbExecute((db) =>
+			db.run(
+				PG.from(ErrorNotificationDeliveries)
+					.select("id")
+					.where(($) => [
+						$.orgId.eq(row.orgId),
+						$.destinationId.eq(row.destinationId),
+						$.deliveryKey.eq(
+							deliveryKeyForErrorNotification(
+								row.orgId,
+								payload.incidentId,
+								"open",
+								payload.deploymentEnv ?? null,
+							),
+						),
+						$.status.eq("processing"),
+						$.claimExpiresAt.gt(now),
+					])
+					.limit(1),
+			),
+		)
+		return inFlight.length > 0
+	})
+
 	/**
 	 * Drain a bounded batch from the error notification outbox. Delivery is
 	 * at-least-once: a worker dying after the remote provider accepts a message
@@ -130,6 +158,8 @@ export const makeErrorNotificationOutbox = (
 					// 15s each, and a lease dated from its start would be born expired,
 					// so an overlapping tick could claim the row again and re-send it.
 					const claimTime = yield* Clock.currentTimeMillis
+					// Left queued: the next drain sends it, or the page's worker cancels it.
+					if (yield* isPageInFlight(row, claimTime)) return
 					const claimedRows = yield* dbExecute((db) =>
 						db.run(
 							PG.update(ErrorNotificationDeliveries)
