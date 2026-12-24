@@ -194,6 +194,25 @@ const cellStyle = (
 // The outer cells take the tile header's inset, so the first column starts under the title.
 const TILE_TABLE = "[&_:is(th,td):first-child]:ps-3 [&_:is(th,td):last-child]:pe-3"
 
+/**
+ * A grouped table is saved with one `value` column, but two queries answer with a column each, named
+ * after them. Those take its place, unitless: the saved unit is the first query's.
+ */
+export const tableColumnsOf = (widget: Widget, rows: ReadonlyArray<Row>): ReadonlyArray<Column> => {
+	const columns = columnsOf(widget, rows, () => true)
+	const row = rows[0]
+	if (row === undefined || "value" in row) return columns
+	const named = Arr.map(columns, (column) => column.field)
+	return Arr.flatMap(columns, (column) =>
+		column.field === "value"
+			? Arr.map(
+					Arr.filter(Rec.keys(row), (key) => !named.includes(key)),
+					(key): Column => ({ field: key, header: key, align: column.align }),
+				)
+			: [column],
+	)
+}
+
 /** Sortable headers, unit-formatted cells, progressive column reveal. */
 const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const options = frame(ctx, widget, {
@@ -205,7 +224,7 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const truncated = rowLimit !== undefined && rows.length >= rowLimit
 	return widgetFrame(h, { ...options, footer: truncated ? `Top ${rowLimit} rows` : undefined }, () => {
 		if (rows.length === 0) return [widgetEmptyState(h)]
-		const columns = columnsOf(widget, rows, () => true)
+		const columns = tableColumnsOf(widget, rows)
 		const sort = ctx.tableSort
 		const textFields = Arr.filter(Rec.keys(rows[0] ?? {}), (field) => !isNumericCell(rows[0]?.[field]))
 		const sorted = sortRowsByField(rows, sort)
