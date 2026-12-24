@@ -683,7 +683,9 @@ describe("ErrorsService.runTick", () => {
 		)
 	})
 
-	for (const { name, notifyOnResolve, minOccurrenceCount, resolves } of [
+	const PAGED = "7d31c9e1-0000-4000-8000-000000000001"
+	const MOVED_TO = "7d31c9e1-0000-4000-8000-000000000002"
+	for (const { name, notifyOnResolve, minOccurrenceCount, resolves, firstSeen, moved, failing } of [
 		{
 			name: "resolves the announced incident",
 			notifyOnResolve: true,
@@ -702,15 +704,42 @@ describe("ErrorsService.runTick", () => {
 			minOccurrenceCount: 1000,
 			resolves: 0,
 		},
+		{
+			name: "stays quiet when new issues are not announced",
+			notifyOnResolve: true,
+			minOccurrenceCount: 1,
+			resolves: 0,
+			firstSeen: false,
+		},
+		{
+			name: "resolves where the page went after the policy moved",
+			notifyOnResolve: true,
+			minOccurrenceCount: 1,
+			resolves: 1,
+			moved: true,
+		},
+		{
+			name: "cancels a page still being retried",
+			notifyOnResolve: true,
+			minOccurrenceCount: 1,
+			resolves: 1,
+			failing: true,
+		},
 	])
 		it.effect(`marking an issue done ${name}`, () => {
 			let rows: ReadonlyArray<Record<string, unknown>> = [scanRow()]
-			const dispatched: Array<{ readonly eventType: string; readonly dedupeKey: string }> = []
+			const dispatched: Array<{
+				readonly eventType: string
+				readonly dedupeKey: string
+				readonly destinationIds: ReadonlyArray<string>
+			}> = []
 			const dispatcher: (typeof NotificationDispatcher)["Service"] = {
-				dispatch: (_orgId, _destinationIds, { eventType, dedupeKey }) =>
+				dispatch: (_orgId, destinationIds, { eventType, dedupeKey }) =>
 					Effect.sync(() => {
-						dispatched.push({ eventType, dedupeKey })
-						return { delivered: 1, failed: 0, destinations: [] }
+						dispatched.push({ eventType, dedupeKey, destinationIds })
+						return failing === true && eventType === "trigger"
+							? { delivered: 0, failed: 1, destinations: [] }
+							: { delivered: 1, failed: 0, destinations: [] }
 					}),
 			}
 			return Effect.gen(function* () {
@@ -723,7 +752,8 @@ describe("ErrorsService.runTick", () => {
 						PG.insertInto(ErrorNotificationPolicies).values({
 							orgId: ORG,
 							enabled: true,
-							destinationIdsJson: ["7d31c9e1-0000-4000-8000-000000000001"],
+							destinationIdsJson: [PAGED],
+							notifyOnFirstSeen: firstSeen ?? true,
 							notifyOnResolve,
 							minOccurrenceCount,
 							updatedAt: TICK_MS,
@@ -735,6 +765,14 @@ describe("ErrorsService.runTick", () => {
 				const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
 				assert.isDefined(issue)
 
+				if (moved === true)
+					yield* database.execute((db) =>
+						db.run(
+							PG.update(ErrorNotificationPolicies)
+								.set({ destinationIdsJson: [MOVED_TO] })
+								.where(($) => [$.orgId.eq(ORG)]),
+						),
+					)
 				const actor = yield* (yield* ErrorActorsService).ensureUserActor(ORG, USER)
 				yield* errors.transitionIssue(ORG, actor.id, issue.id, "done")
 				rows = []
@@ -747,7 +785,11 @@ describe("ErrorsService.runTick", () => {
 				assert.lengthOf(resolved, resolves)
 				// The key the page was opened under, or the pager keeps it open.
 				const opened = Arr.filter(dispatched, ({ eventType }) => eventType === "trigger")
-				if (resolves > 0) assert.strictEqual(resolved[0]?.dedupeKey, opened[0]?.dedupeKey)
+				if (resolves > 0) {
+					assert.lengthOf(opened, 1)
+					assert.strictEqual(resolved[0]?.dedupeKey, opened[0]?.dedupeKey)
+					assert.deepStrictEqual(resolved[0]?.destinationIds, [PAGED])
+				}
 			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
 		})
 

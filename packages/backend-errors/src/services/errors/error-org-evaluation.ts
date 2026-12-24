@@ -66,6 +66,7 @@ import { ErrorPolicyService, notificationPolicyRouting } from "./ErrorPolicyServ
 import { type ErrorEnvironmentObservation, mergeEnvironmentObservations } from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
+import { NOTIFICATION_DELIVERY_RETENTION_DAYS } from "./error-tick-types"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { SYSTEM_USER_ID, TICK_MINUTE_MS, TICK_MAX_WINDOW_MS } from "./error-tick-window"
 
@@ -93,9 +94,6 @@ const TICK_CLAIM_TTL_MS = Num.multiply(5, TICK_MINUTE_MS)
 export const CANDIDATE_RETENTION_MS = Duration.toMillis(Duration.days(7))
 const RESOLVED_RETENTION_DAYS = 14
 const ARCHIVED_RETENTION_DAYS = 90
-
-/** How long a delivered, failed or silenced notification outbox row is kept for debugging. */
-const NOTIFICATION_DELIVERY_RETENTION_DAYS = 30
 
 /** Outbox rows pruned per org per retention run. */
 export const NOTIFICATION_DELIVERY_PRUNE_BATCH = 1000

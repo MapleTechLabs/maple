@@ -3,8 +3,8 @@ import { afterEach, assert, it } from "@effect/vitest"
 import { Array as Arr, Clock, Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorNotificationDeliveries } from "@maple/db/tables"
-import { AlertDestinationId, OrgId } from "@maple/primitives"
+import { ErrorIncidents, ErrorNotificationDeliveries } from "@maple/db/tables"
+import { AlertDestinationId, ErrorIncidentId, ErrorIssueId, OrgId } from "@maple/primitives"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import type { NotificationRequest } from "@maple/backend-notifications/NotificationDispatcher"
@@ -84,6 +84,94 @@ it.effect("invalid payloads and exhausted deliveries release their claims and st
 			assert.isNull(delivery.claimExpiresAt)
 			assert.isNull(delivery.claimedBy)
 		}
+	}).pipe(Effect.provide(createTestDb(databases).layer)),
+)
+
+it.effect("a page whose incident closed while it waited is never sent", () =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		const orgId = OrgId.make("org_outbox")
+		const issueId = ErrorIssueId.make(randomUUID())
+		const incidentIds = {
+			open: ErrorIncidentId.make(randomUUID()),
+			resolved: ErrorIncidentId.make(randomUUID()),
+		}
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorIncidents).values(
+					Arr.map(["open", "resolved"] as const, (status) => ({
+						id: incidentIds[status],
+						orgId,
+						issueId,
+						status,
+						reason: "first_seen" as const,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						resolvedAt: null,
+						createdAt: now,
+						updatedAt: now,
+					})),
+				),
+			),
+		)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorNotificationDeliveries).values(
+					Arr.map(["open", "resolved"] as const, (status) => ({
+						id: randomUUID(),
+						orgId,
+						destinationId: AlertDestinationId.make(randomUUID()),
+						deliveryKey: status,
+						attemptCount: 1,
+						payloadJson: {
+							kind: "open",
+							issueId,
+							incidentId: incidentIds[status],
+							serviceName: "checkout",
+							exceptionType: "TypeError",
+							severity: "warning",
+							threshold: 1,
+							count: 1,
+						},
+						status: "queued" as const,
+						scheduledAt: now,
+						claimedAt: null,
+						claimExpiresAt: null,
+						claimedBy: null,
+						attemptedAt: null,
+						errorMessage: null,
+						createdAt: now,
+						updatedAt: now,
+					})),
+				),
+			),
+		)
+
+		const sent: string[] = []
+		yield* makeErrorNotificationOutbox(
+			makeErrorDatabaseExecute(database, "ErrorsService"),
+			{
+				dispatch: (_orgId, _destinations, request) =>
+					Effect.sync(() => {
+						sent.push(request.deliveryKey)
+						return { delivered: 1, failed: 0, destinations: [] }
+					}),
+			},
+			(id) => `/errors/issues/${id}`,
+		)()
+
+		assert.deepStrictEqual(sent, ["open"])
+		const deliveries = yield* database.execute((db) =>
+			db.run(PG.from(ErrorNotificationDeliveries).select("deliveryKey", "status")),
+		)
+		assert.sameDeepMembers(
+			[...deliveries],
+			[
+				{ deliveryKey: "open", status: "success" },
+				{ deliveryKey: "resolved", status: "silenced" },
+			],
+		)
 	}).pipe(Effect.provide(createTestDb(databases).layer)),
 )
 

@@ -38,7 +38,19 @@ import {
 	type ErrorIssueEventRow,
 	type ErrorIssueRow,
 } from "@maple/db/tables"
-import { Number as Num, DateTime, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Duration,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
@@ -48,7 +60,9 @@ import { transitionRow } from "@maple/backend-platform/transition-row"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { notificationPolicyRouting } from "./ErrorPolicyService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
-import { planIncidentResolve } from "./error-tick-incidents"
+import { deliveryKeyForErrorNotification } from "./error-notification-routing"
+import { buildPlannedNotificationRows, planIncidentResolve } from "./error-tick-incidents"
+import { inChunks, NOTIFICATION_DELIVERY_RETENTION_DAYS } from "./error-tick-types"
 import { issueFingerprintHashes } from "./issue-fingerprints"
 import { wakeIssueEscalationAfterCommit, writeIssueSeverity } from "./issue-severity"
 
@@ -61,6 +75,7 @@ const decodeIssueEscalationIdSync = Schema.decodeUnknownSync(IssueEscalationIdSc
 const decodeIssueDateTimeSync = Schema.decodeUnknownSync(ErrorIssueDocument.fields.firstSeenAt)
 
 const DEFAULT_EVENTS_LIMIT = 100
+const DELIVERY_RETENTION_MS = Duration.toMillis(Duration.days(NOTIFICATION_DELIVERY_RETENTION_DAYS))
 const DEFAULT_LEASE_DURATION_MS = Num.multiply(30, 60_000)
 
 /** The 409 for an issue somebody else holds. `row` is the holder's row, when one was read. */
@@ -621,7 +636,10 @@ const make: Effect.Effect<
 			}),
 		)
 
-	/** Queue what the auto-resolve would have sent, for the next tick's outbox drain to deliver. */
+	/**
+	 * Queue a resolve to every destination the incident's page was sent to, whatever the policy
+	 * routes to now. An open still waiting in the outbox is cancelled instead of sent late.
+	 */
 	const queueResolves = (
 		db: MapleDb,
 		orgId: OrgId,
@@ -636,7 +654,50 @@ const make: Effect.Effect<
 					.select()
 					.where(($) => [$.orgId.eq(orgId)]),
 			)
-			if (policy === undefined) return
+			if (policy === undefined || !policy.enabled || !policy.notifyOnResolve) return
+			const pages = Arr.flatMap(closed, (incident) =>
+				Arr.map(
+					Arr.dedupe([
+						"",
+						...incident.deploymentEnvsJson,
+						...Arr.map(incident.triggeringScopesJson, (triggering) => triggering.deploymentEnv),
+					]),
+					(env) => {
+						const deploymentEnv = Str.trim(env) === "" ? null : env
+						return {
+							incident,
+							deploymentEnv,
+							openKey: deliveryKeyForErrorNotification(
+								orgId,
+								incident.id,
+								"open",
+								deploymentEnv,
+							),
+						}
+					},
+				),
+			)
+			const openKeys = Arr.dedupe(Arr.map(pages, (page) => page.openKey))
+			// Before the read: a drain that claims one of these first is then seen as sent.
+			yield* inChunks(openKeys, (chunk) =>
+				db.run(
+					PG.update(ErrorNotificationDeliveries)
+						.set({
+							status: "silenced",
+							errorMessage: "The issue was closed before this was sent",
+							updatedAt: timestamp,
+						})
+						.where(($) => [$.orgId.eq(orgId), $.deliveryKey.in_(...chunk), $.status.eq("queued")])
+						.returning("id"),
+				),
+			)
+			const opens = yield* inChunks(openKeys, (chunk) =>
+				db.run(
+					PG.from(ErrorNotificationDeliveries)
+						.select("deliveryKey", "destinationId", "attemptCount")
+						.where(($) => [$.orgId.eq(orgId), $.deliveryKey.in_(...chunk)]),
+				),
+			)
 			const { destinationIds, environmentRoutes, scope } = notificationPolicyRouting(policy)
 			const input = {
 				orgId,
@@ -646,7 +707,47 @@ const make: Effect.Effect<
 				environmentRoutes,
 				notificationScope: scope,
 			}
-			const deliveries = Arr.flatMap(closed, (incident) => planIncidentResolve(input, incident, row))
+			const deliveries = Arr.flatMap(closed, (incident) => {
+				const own = Arr.dedupeWith(
+					Arr.filter(pages, (page) => page.incident.id === incident.id),
+					(a: (typeof pages)[number], b: (typeof pages)[number]) => a.openKey === b.openKey,
+				)
+				const recorded = Arr.some(opens, (open) =>
+					Arr.some(own, (page) => page.openKey === open.deliveryKey),
+				)
+				// Its deliveries may be pruned by now, so the current routing is the best guess left.
+				if (!recorded && incident.firstTriggeredAt < Num.subtract(timestamp, DELIVERY_RETENTION_MS))
+					return planIncidentResolve(input, incident, row)
+				return buildPlannedNotificationRows(
+					input,
+					Arr.map(own, (page) => ({
+						deploymentEnv: page.deploymentEnv,
+						deliveryKey: deliveryKeyForErrorNotification(
+							orgId,
+							incident.id,
+							"resolve",
+							page.deploymentEnv,
+						),
+						destinationIds: Arr.map(
+							Arr.filter(
+								opens,
+								(open) => open.deliveryKey === page.openKey && open.attemptCount > 0,
+							),
+							(open) => open.destinationId,
+						),
+						count: incident.occurrenceCount,
+					})),
+					{
+						kind: "resolve",
+						issueId: incident.issueId,
+						incidentId: incident.id,
+						serviceName: row.serviceName,
+						exceptionType: row.exceptionType,
+						severity: policy.severity,
+						threshold: policy.minOccurrenceCount,
+					},
+				)
+			})
 			if (deliveries.length === 0) return
 			yield* db.run(
 				PG.insertInto(ErrorNotificationDeliveries)

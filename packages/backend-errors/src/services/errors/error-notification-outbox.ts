@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorNotificationDeliveries, type ErrorNotificationDeliveryRow } from "@maple/db/tables"
+import {
+	ErrorIncidents,
+	ErrorNotificationDeliveries,
+	type ErrorNotificationDeliveryRow,
+} from "@maple/db/tables"
+import { ErrorIncidentId } from "@maple/domain/http"
 import { Clock, Effect, Option, Schema, Number as Num } from "effect"
 import type {
 	NotificationDispatcher,
@@ -16,7 +21,7 @@ import {
 const ErrorNotificationOutboxPayload = Schema.Struct({
 	kind: Schema.Literals(["open", "resolve"]),
 	issueId: Schema.String,
-	incidentId: Schema.String,
+	incidentId: ErrorIncidentId,
 	serviceName: Schema.String,
 	exceptionType: Schema.String,
 	deploymentEnv: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -160,6 +165,35 @@ export const makeErrorNotificationOutbox = (
 							),
 						)
 						return
+					}
+
+					// A page that waited behind a retry must not reopen what has closed since.
+					if (payloadOption.value.kind === "open") {
+						const { incidentId } = payloadOption.value
+						const [incident] = yield* dbExecute((db) =>
+							db.run(
+								PG.from(ErrorIncidents)
+									.select("status")
+									.where(($) => [$.orgId.eq(claimed.orgId), $.id.eq(incidentId)]),
+							),
+						)
+						if (incident !== undefined && incident.status !== "open") {
+							yield* dbExecute((db) =>
+								db.run(
+									PG.update(ErrorNotificationDeliveries)
+										.set({
+											status: "silenced",
+											errorMessage: "The incident closed before this was sent",
+											claimedAt: null,
+											claimExpiresAt: null,
+											claimedBy: null,
+											updatedAt: claimTime,
+										})
+										.where(($) => ownsNotificationClaim($, claimed)),
+								),
+							)
+							return
+						}
 					}
 
 					const result = yield* dispatcher.dispatch(

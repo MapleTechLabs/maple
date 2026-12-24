@@ -81,6 +81,9 @@ export type ErrorTickTransaction = MapleDb
  */
 export const BULK_CHUNK_ROWS = 500
 
+/** How long a delivered, failed or silenced notification outbox row is kept for debugging. */
+export const NOTIFICATION_DELIVERY_RETENTION_DAYS = 30
+
 export const chunks = <A>(items: ReadonlyArray<A>) => Arr.chunksOf(items, BULK_CHUNK_ROWS)
 
 export const inChunks = <A, B, E>(
