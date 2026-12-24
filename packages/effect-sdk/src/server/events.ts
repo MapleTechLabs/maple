@@ -378,14 +378,15 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 			),
 		)
 	})
-	const flushHere = flushing.withPermits(1)(
-		Effect.uninterruptible(Effect.suspend(() => send(take("Open")))),
-	)
-	// A closing scope interrupts the fork unstarted; the caller then waits its turn itself, so
-	// `flush` still returns only once the final POST is over.
+	// A closing scope takes no new fibers and interrupts the fork unstarted. The flush then runs
+	// outside it, so `flush` still returns only once what was buffered has been posted.
+	const flushWhileClosing = Effect.forkDetach(
+		flushing.withPermits(1)(Effect.suspend(() => send(take("Open")))),
+		{ uninterruptible: true },
+	).pipe(Effect.flatMap(Fiber.await), Effect.asVoid)
 	const flush: Effect.Effect<void> = startFlush.pipe(
 		Effect.flatMap(Fiber.await),
-		Effect.flatMap((exit) => (Exit.isSuccess(exit) ? Effect.void : flushHere)),
+		Effect.flatMap((exit) => (Exit.isSuccess(exit) ? Effect.void : flushWhileClosing)),
 	)
 
 	const track = (name: string, options: TrackOptions = {}): Effect.Effect<void> =>

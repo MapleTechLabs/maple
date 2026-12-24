@@ -344,6 +344,60 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("a flush given up on while the scope closes returns at once, and its POST goes out", () =>
+		Effect.gen(function* () {
+			let answered = 0
+			const slow = Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make((request) =>
+					Effect.sync(() => {
+						answered += 1
+						return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
+					}).pipe(Effect.delay("2 seconds")),
+				),
+			)
+			const scope = yield* Scope.make()
+			const events = yield* make(config).pipe(Effect.provide(slow), Scope.provide(scope))
+			yield* events.track("a")
+			yield* Effect.forkChild(events.flush)
+			yield* TestClock.adjust("1 second")
+			yield* events.track("b")
+			const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void))
+			yield* TestClock.adjust(0)
+			// The second POST starts a second from now and takes two; this gives up in between.
+			const answeredAtGiveUp = yield* Effect.forkChild(
+				Effect.andThen(
+					Effect.timeoutOption(events.flush, "2 seconds"),
+					Effect.sync(() => answered),
+				),
+			)
+			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("1 second")
+			expect(yield* Fiber.join(answeredAtGiveUp)).toBe(1)
+			yield* Fiber.join(closing)
+			expect(answered).toBe(2)
+		}),
+	)
+
+	it.effect("flush from a finalizer of the same scope sends the last events", () =>
+		Effect.gen(function* () {
+			const { posts, layer } = stubClient()
+			yield* withEvents(config, layer, (events) => events.track("seen"))
+			const scope = yield* Scope.make()
+			const events = yield* make(config).pipe(Effect.provide(layer), Scope.provide(scope))
+			yield* Scope.addFinalizer(scope, events.flush)
+			yield* events.track("last")
+			yield* Scope.close(scope, Exit.void)
+			expect(
+				Arr.map(
+					Arr.flatMap(posts, ({ lines }) => lines),
+					({ name }) => name,
+				),
+			).toEqual(["seen", "last"])
+		}),
+	)
+
 	it.effect("flush after the scope closed ends without posting", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()
