@@ -82,6 +82,8 @@ export class MigrationEmailService extends Context.Service<
 							$[column].isNull(),
 							$.finishedAt.isNull(),
 							$.stoppedAt.isNull(),
+							// Asked again: it may have been paused since it was read.
+							$.importState.neq("paused"),
 						])
 						.returning("id"),
 				),

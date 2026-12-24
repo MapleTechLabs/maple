@@ -93,7 +93,8 @@ export type MigrationDayCheck = "matches" | "differs" | "open"
 
 /**
  * A day matches when what was sent is what the old tool counts, and what was imported is what Maple has,
- * both by `MATCH_RULE`: old tools often only estimate. Records Maple could not read always differ.
+ * both by `MATCH_RULE`: old tools often only estimate. Records Maple could not read always differ, and so
+ * does a day of which Maple shows nothing, however few its records are.
  */
 export const dayCheckOf = (day: {
 	readonly uploaded: boolean
@@ -106,6 +107,7 @@ export const dayCheckOf = (day: {
 	if (!day.uploaded || day.maple_records === null) return "open"
 	return day.refused_records === 0 &&
 		(day.source_records === null || numbersMatch(day.source_records, day.uploaded_records)) &&
+		(day.imported_records === 0 || day.maple_records > 0) &&
 		numbersMatch(day.imported_records, day.maple_records)
 		? "matches"
 		: "differs"

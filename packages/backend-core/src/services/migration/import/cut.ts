@@ -91,19 +91,20 @@ export const cutOf = (
 		),
 	)
 	const firstEnd = Arr.isReadonlyArrayNonEmpty(known) ? Arr.min(known, Num.Order) : null
-	const earlierEnds = Arr.map(
-		Arr.filter(earlier, ({ service }) => !ends.has(service)),
-		({ service }) => {
-			const before = liveBeforeOf(earlier, service, signal)
-			return [service, before === null ? firstEnd : Num.min(before, firstEnd ?? before)] as const
-		},
-	)
+	// Services only an earlier migration knows.
+	const others = Arr.filter(earlier, ({ service }) => !ends.has(service))
+	const earlierEnds = Arr.map(others, ({ service }) => {
+		const before = liveBeforeOf(earlier, service, signal)
+		return [service, before === null ? firstEnd : Num.min(before, firstEnd ?? before)] as const
+	})
 	const allEnds = new Map([...earlierEnds, ...ends])
 	const hasDay = new Set(
 		signal === "events"
 			? []
 			: Arr.map(
-					Arr.filter(services, ({ knownDays }) => Arr.contains(knownDays?.[signal] ?? [], day)),
+					Arr.filter([...services, ...others], ({ knownDays }) =>
+						Arr.contains(knownDays?.[signal] ?? [], day),
+					),
 					({ service }) => service,
 				),
 	)

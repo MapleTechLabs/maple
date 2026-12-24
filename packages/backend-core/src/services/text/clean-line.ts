@@ -5,8 +5,8 @@ import { String as Str } from "effect"
  * format characters (bidi overrides, zero-width). Null when nothing is left.
  */
 export const cleanLine = (text: string | null | undefined): string | null => {
-	// Whitespace (newlines included) becomes one space first, so "a\nb" stays two words.
-	const spaced = Str.replace(/\s+/g, " ")(text ?? "")
-	const trimmed = Str.trim(Str.replace(/[\p{Cc}\p{Cf}]/gu, "")(spaced))
+	// Newlines and tabs are control characters too. They stay for the second step, so "a\nb" is two words.
+	const visible = Str.replace(/(?!\s)[\p{Cc}\p{Cf}]/gu, "")(text ?? "")
+	const trimmed = Str.trim(Str.replace(/\s+/g, " ")(visible))
 	return trimmed === "" ? null : trimmed
 }
