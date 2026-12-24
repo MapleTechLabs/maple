@@ -217,7 +217,7 @@ export const validateWindowEdit = (
 		return Effect.fail(
 			invalid("Scheduled maintenance can't start in the past; post In progress to start it now"),
 		)
-	if (current.status === "in_progress" && scheduledStart > now)
+	if (current.status === "in_progress" && scheduledStart !== current.scheduledStart && scheduledStart > now)
 		return Effect.fail(
 			invalid("Maintenance in progress has started; its start can't move into the future"),
 		)

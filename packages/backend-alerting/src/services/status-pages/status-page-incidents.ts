@@ -554,7 +554,10 @@ export const makeIncidentManagement = ({ dbExecute, findPage }: IncidentManageme
 									onSome: (published) => ({ published }),
 								}),
 								...(windowChanged ? { scheduledStart, scheduledEnd } : undefined),
-								...(windowChanged && current.kind === "maintenance" && scheduledStart !== null
+								// Work begun ahead of its window keeps its start when only the end moves.
+								...(current.kind === "maintenance" &&
+								scheduledStart !== null &&
+								scheduledStart !== current.scheduledStart
 									? { startedAt: scheduledStart }
 									: undefined),
 								...Option.match(Option.fromUndefinedOr(patch.autoComplete), {
