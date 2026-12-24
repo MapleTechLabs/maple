@@ -14,7 +14,18 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
+import {
+	DateTime,
+	Clock,
+	Duration,
+	Effect,
+	Exit,
+	Layer,
+	Schema,
+	Array as Arr,
+	String as Str,
+	Option,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
 import { Database } from "@maple/backend-platform/DatabaseLive"
@@ -605,10 +616,12 @@ describe("escalation chains", () => {
 				Effect.gen(function* () {
 					const { id } = yield* webhook(alerts, orgId, userId, name)
 					yield* Effect.promise(() => write(id))
-					const error = getError(
-						yield* Effect.exit(alerts.deleteDestination(orgId, adminGrants, id)),
-					)
-					return Schema.is(AlertDestinationInUseError)(error) ? error.message : "deleted"
+					const exit = yield* Effect.exit(alerts.deleteDestination(orgId, adminGrants, id))
+					if (Exit.isSuccess(exit)) return "deleted"
+					const error = getError(exit)
+					return Schema.is(AlertDestinationInUseError)(error)
+						? error.message
+						: assert.fail("expected in use")
 				})
 			const used = "Destination is still used by the settings for"
 			assert.strictEqual(
