@@ -222,7 +222,7 @@ const groundTruthSql = (bucketSeconds: number, groupByService: boolean): string 
 		${groupByService ? "toString(ServiceName)" : "'all'"} AS groupName,
 		count() AS spanCount,
 		sum(SampleRate) AS estimatedSpanCount,
-		if(count() > 0, countIf(StatusCode = 'Error') / count(), 0) AS errorRate,
+		if(count() > 0, sumIf(SampleRate, StatusCode = 'Error') / sum(SampleRate), 0) AS errorRate,
 		countIf(StatusCode != 'Error' AND Duration < 500000000) AS satisfiedCount,
 		countIf(StatusCode != 'Error' AND Duration >= 500000000 AND Duration < 2000000000) AS toleratingCount,
 		arrayElement(quantilesTDigest(0.5, 0.95, 0.99)(Duration), 2) / 1000000 AS p95Duration

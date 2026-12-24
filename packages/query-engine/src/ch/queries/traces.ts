@@ -653,6 +653,9 @@ export function tracesTimeseriesQuery(
 				bCount: CH.count(),
 				bEstimatedSpanCount: CH.sum($.SampleRate),
 				bErrorCount: needs.has("error_rate") ? CH.countIf($.StatusCode.eq("Error")) : CH.lit(0),
+				bEstimatedErrorCount: needs.has("error_rate")
+					? CH.sumIf($.SampleRate, $.StatusCode.eq("Error"))
+					: CH.lit(0),
 				bDurationSum: needs.has("avg_duration")
 					? CH.sum(CH.rawExpr("toFloat64(Duration)", T.float64))
 					: CH.lit(0),
@@ -682,6 +685,7 @@ export function tracesTimeseriesQuery(
 				bCount: CH.sum($.SpanCount),
 				bEstimatedSpanCount: CH.sum($.EstimatedSpanCount),
 				bErrorCount: needs.has("error_rate") ? CH.sum($.ErrorCount) : CH.lit(0),
+				bEstimatedErrorCount: needs.has("error_rate") ? CH.sum($.EstimatedErrorCount) : CH.lit(0),
 				bDurationSum: needs.has("avg_duration") ? CH.sum($.DurationSum) : CH.lit(0),
 				bDurationQuantiles: durationState(
 					"quantilesTDigestMergeState(0.5, 0.95, 0.99)(DurationQuantiles)",
@@ -705,6 +709,7 @@ export function tracesTimeseriesQuery(
 				bCount: CH.sum($.SpanCount),
 				bEstimatedSpanCount: CH.sum($.EstimatedSpanCount),
 				bErrorCount: needs.has("error_rate") ? CH.sum($.ErrorCount) : CH.lit(0),
+				bEstimatedErrorCount: needs.has("error_rate") ? CH.sum($.EstimatedErrorCount) : CH.lit(0),
 				bDurationSum: needs.has("avg_duration") ? CH.sum($.DurationSum) : CH.lit(0),
 				bDurationQuantiles: durationState(
 					"quantilesTDigestMergeState(0.5, 0.95, 0.99)(DurationQuantiles)",
@@ -760,11 +765,14 @@ export function tracesTimeseriesQuery(
 					p99Duration: wantsQuantiles
 						? CH.rawExpr(`arrayElement(${quantiles}, 3) / 1000000`, T.float64)
 						: CH.lit(0),
-					// Raw ratio: `service_overview_hourly` stores no weighted error count.
-					// Unbiased as long as errored and non-errored spans share a sampling
-					// rate, which head sampling (trace-level) guarantees.
+					// Weighted on both sides, like the raw route: the gateway keeps every error span while
+					// it samples the rest, so a ratio of stored rows reads several times too high. Buckets
+					// from before the weighted columns fall back to that ratio.
 					errorRate: needs.has("error_rate")
-						? CH.rawExpr("if(sum(bCount) > 0, sum(bErrorCount) / sum(bCount), 0)", T.float64)
+						? CH.rawExpr(
+								"multiIf(sum(bEstimatedSpanCount) > 0, sum(bEstimatedErrorCount) / sum(bEstimatedSpanCount), sum(bCount) > 0, sum(bErrorCount) / sum(bCount), 0)",
+								T.float64,
+							)
 						: CH.lit(0),
 					satisfiedCount: satisfied,
 					toleratingCount: tolerating,
