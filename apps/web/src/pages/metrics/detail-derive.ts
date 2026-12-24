@@ -289,7 +289,7 @@ const equalityKeysOf = (clause: string): ReadonlyArray<string> =>
 				: normalizeKey(key),
 	)
 
-/** Adds `key = "value"`, replacing an existing clause for the same key. */
+/** Adds `key = "value"`, replacing the existing clauses for the same key. */
 export const appendWhereFilter = (where: string, key: string, value: string): string => {
 	const clause = `${key} = ${quoteWhereValue(value)}`
 	const added = equalityKeysOf(clause)
@@ -297,7 +297,7 @@ export const appendWhereFilter = (where: string, key: string, value: string): st
 	const isSameKey = (part: string) => Arr.some(equalityKeysOf(part), (other) => Arr.contains(added, other))
 	return Arr.join(
 		Arr.some(parts, isSameKey)
-			? Arr.map(parts, (part) => (isSameKey(part) ? clause : part))
+			? Arr.dedupe(Arr.map(parts, (part) => (isSameKey(part) ? clause : part)))
 			: Arr.append(parts, clause),
 		" AND ",
 	)
