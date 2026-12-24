@@ -139,7 +139,9 @@ export const SourceMapsPanel = (h: H, model: Detail, clock: Clock) => {
 					]),
 					KeyValue(h, { label: "Last mapped a stack" }, [
 						lastUsed === null
-							? Typography(h, { tone: "muted" }).children("Not yet")
+							? Typography(h, { tone: "muted" }).children(
+									page.hasMore ? `Not by the newest ${maps.length} files` : "Not yet",
+								)
 							: RelativeTime(h, { value: lastUsed, ...clock, variant: "orDate" }),
 					]),
 				),

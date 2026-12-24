@@ -816,6 +816,18 @@ describe("service detail, Source maps card", () => {
 			{ serviceName: "web" },
 		)
 
+	it("a full page of unused maps does not claim the older ones were never used", async () => {
+		await ok(
+			Effect.gen(function* () {
+				const maps = [sourceMap(RELEASE, 1), sourceMap(RELEASE, 2)]
+				;(yield* withMaps(maps, undefined, true))
+					.expect(Locator.text("Not by the newest 2 files"))
+					.toExist()
+				;(yield* withMaps(maps)).expect(Locator.text("Not yet")).toExist()
+			}),
+		)
+	})
+
 	it("without a resolved commit the card shows no repository link", () =>
 		ok(
 			Effect.gen(function* () {
