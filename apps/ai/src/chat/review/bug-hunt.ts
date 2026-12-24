@@ -6,9 +6,9 @@
  * the diff in its first message and a few turns to read around it. On 20 pull requests of Validation
  * Bench (2026-12-24) that found 37 of 89 labelled bugs where the pass alone found 9.
  *
- * The review's own cheap model then checks each finding against the code, which it does well: of 155
- * findings with known answers it kept 85 for the diff, 84% of them real bugs against 61% before, and
- * threw away 5 of the 95 real ones. A model checking its own findings kept nearly all of them.
+ * The review's own cheap model then checks each finding against the code. On the same pull requests
+ * that cut inline comments from 61 to 37 and wrong findings from 8 to 3, for 5 of the 37 bugs. The
+ * hunters' model is no use as its own checker: it kept nearly everything it had reported.
  *
  * What is left goes on the review as written unless the pass dismisses it. A hunt that fails costs
  * the review nothing: its files stay unread, and the pass reviews them as it always has.

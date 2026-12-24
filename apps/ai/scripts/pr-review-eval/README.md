@@ -54,11 +54,11 @@ result with the bench's own grader, without its Docker harness:
 git clone https://github.com/greptileai/validation-bench /tmp/validation-bench
 bun run --cwd apps/ai review:bench --bench /tmp/validation-bench --sample 10
 bun run --cwd apps/ai review:bench --bench /tmp/validation-bench --sample 20 --skip 60 \
-  --hunt-model openai/gpt-6.2-sol --model anthropic/claude-haiku-5.5
+  --hunt on
 ```
 
 - **Order.** `--sample` takes tasks in one fixed shuffled order. The first 40 were used to build the bug
-  hunt and the next 20 to confirm it (37 of 89 bugs against 9 without it), so measure a change with
+  hunt and the next 20 to confirm it (32 of 89 bugs against 9 without it), so measure a change with
   `--skip 60` or more, and note here what you use up.
 - **Cost.** The grader asks Claude Sonnet 5.5 about every finding against every labelled bug, about
   $0.002 each. On large pull requests that costs more than the review does.
