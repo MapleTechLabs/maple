@@ -187,8 +187,8 @@ const encodeList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.S
  * while showing cross-namespace totals. Namespace scoping on that page is the
  * global namespace pin, not a URL param.
  */
-function serviceUrl(baseUrl: string, service: DigestService): string {
-	const params = new URLSearchParams({ timePreset: "7d" })
+function serviceUrl(baseUrl: string, window: WeeklyDigestProps["window"], service: DigestService): string {
+	const params = new URLSearchParams(window)
 	// The page reads a JSON list: a bare name fails to decode and opens "Page not found".
 	if (service.environment !== "") params.set("environments", encodeList([service.environment]))
 	return `${baseUrl}/services/${encodeURIComponent(service.name)}?${params.toString()}`
@@ -204,6 +204,7 @@ function serviceRow(
 	index: number,
 	total: number,
 	baseUrl: string,
+	window: WeeklyDigestProps["window"],
 	showEnvChip: boolean,
 ): string {
 	const chips = Arr.filter(
@@ -218,7 +219,7 @@ function serviceRow(
 		FRAGMENTS.serviceRow,
 		{
 			rowBorder: rowBorder(index, total),
-			url: serviceUrl(baseUrl, service),
+			url: serviceUrl(baseUrl, window, service),
 			dotColor: statusDotColor(service.errorRate),
 			name: truncate(service.name, 24),
 			requests: fmtNum(service.requests),
@@ -244,7 +245,11 @@ function serviceRow(
  * computed against the flattened row sequence so the last row of the table (not
  * of each group) is the one without a separator.
  */
-function servicesSection(groups: ReadonlyArray<DigestEnvironmentGroup>, baseUrl: string): string {
+function servicesSection(
+	groups: ReadonlyArray<DigestEnvironmentGroup>,
+	baseUrl: string,
+	window: WeeklyDigestProps["window"],
+): string {
 	const totalRows = Arr.reduce(groups, 0, (sum, group) => Num.sum(sum, group.services.length))
 	if (totalRows === 0) return ""
 
@@ -266,7 +271,7 @@ function servicesSection(groups: ReadonlyArray<DigestEnvironmentGroup>, baseUrl:
 			)
 		}
 		for (const service of group.services) {
-			rows.push(serviceRow(service, rendered, totalRows, baseUrl, !showHeaders))
+			rows.push(serviceRow(service, rendered, totalRows, baseUrl, window, !showHeaders))
 			rendered = Num.increment(rendered)
 		}
 	}
@@ -402,7 +407,7 @@ export function renderWeeklyDigest(props: WeeklyDigestProps): string {
 				true,
 			)}${summaryCard("Data Volume", fmtBytes(summary.dataVolume.valueBytes), summary.dataVolume.delta)}`,
 			breakdownSections: `${breakdownTable("By environment", breakdown.environments)}${breakdownTable("By namespace", breakdown.namespaces)}`,
-			servicesSection: servicesSection(environmentGroups, props.baseUrl),
+			servicesSection: servicesSection(environmentGroups, props.baseUrl, props.window),
 			errorsSection,
 			ingestionCells,
 		},
