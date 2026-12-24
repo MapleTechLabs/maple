@@ -252,7 +252,7 @@ export const V2ErrorIssueTransitionParams = Schema.Struct({
 	snooze_until: Schema.optionalKey(
 		Schema.NullOr(Timestamp).annotate({
 			description:
-				'Only read with `to_state: "wontfix"`: new events after this time reopen the issue as `triage`. Send it again with `wontfix` to change it; `null` clears it.',
+				'Only read with `to_state: "wontfix"`: new events after this time reopen the issue as `triage`. `null` suppresses them with no end date. Send it again with `wontfix` to change it; move the issue to another state to stop suppressing it.',
 		}),
 	),
 	// The state the caller last read; when the issue has since moved, the request is a 409.

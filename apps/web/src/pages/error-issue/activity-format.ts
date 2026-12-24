@@ -196,8 +196,12 @@ export const renderPayload = (event: ErrorIssueEventDocument): string | null => 
 				: null
 		}
 		case "state_change":
-		case "unsnooze":
 			return payloadString(p.note)
+		// Only the end date went: the issue is still `wontfix`, and nothing wakes it.
+		case "unsnooze": {
+			const note = payloadString(p.note)
+			return note ? `suppressed with no end date: ${note}` : "suppressed with no end date"
+		}
 		case "snooze": {
 			const until = payloadString(p.snoozeUntil)
 			const note = payloadString(p.note)

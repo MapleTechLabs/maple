@@ -324,7 +324,7 @@ it("the activity says until when an issue was snoozed", () => {
 	]).events
 	if (snoozed === undefined || unsnoozed === undefined) throw new Error("two events")
 	expect(renderPayload(snoozed)).toBe("until 2027-01-01T00:00:00.000Z: after the freeze")
-	expect(renderPayload(unsnoozed)).toBeNull()
+	expect(renderPayload(unsnoozed)).toBe("suppressed with no end date")
 })
 
 describe("issue stack trace", () => {
