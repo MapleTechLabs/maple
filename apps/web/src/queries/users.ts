@@ -16,6 +16,8 @@ import {
 	UserSessionItem,
 	UsersGroupItem,
 	UsersGroupOption,
+	type UsersListKeyset,
+	type UsersListResponse,
 	UserTraceItem,
 } from "@maple/domain/http"
 import { Query } from "effect/ui"
@@ -35,7 +37,7 @@ import {
 	listUserGroups,
 	listUsers,
 } from "@maple/web-data/warehouse/users"
-import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Number as Num, Option, Schema } from "effect"
 import { TimeWindow } from "../data/time-range"
 import { loadSignalPresences } from "../kit/signal-presence"
 import { resolveUsersWindow } from "../pages/users/window"
@@ -105,11 +107,31 @@ const dataOf = <A extends { readonly orgId: string }>({ orgId: _orgId, ...data }
 export const UsersPage = Schema.Struct({ users: Schema.Array(UserListItem) })
 export type UsersPage = typeof UsersPage.Type
 
+/** Reads past this many short pages stop; the list shows what they found. */
+const MAX_SHORT_PAGES = 5
+
+/** A page of a busy window can end early, even empty, with more users behind its cursor. */
+export const fillUsersPage = <E, R>(
+	read: (after: UsersListKeyset | undefined, limit: number) => Effect.Effect<UsersListResponse, E, R>,
+	limit: number,
+): Effect.Effect<UsersPage, E, R> => {
+	const from = (
+		found: UsersPage["users"],
+		after: UsersListKeyset | undefined,
+		reads: number,
+	): Effect.Effect<UsersPage, E, R> =>
+		Effect.flatMap(read(after, Num.subtract(limit, found.length)), ({ users, next }) => {
+			const all = Arr.appendAll(found, users)
+			return next === undefined || all.length >= limit || reads >= MAX_SHORT_PAGES
+				? Effect.succeed({ users: all })
+				: from(all, next, Num.increment(reads))
+		})
+	return from([], undefined, 1)
+}
+
 export const usersRead = (args: ListUsersArgs) =>
 	warehouseRead(
-		Effect.map(listUsers({ data: dataOf(args) }), (response): UsersPage => ({
-			users: response.users,
-		})),
+		fillUsersPage((after, limit) => listUsers({ data: { ...dataOf(args), limit, after } }), args.limit),
 	)
 
 export class ListUsers extends Query.Service<ListUsers>()("maple/ListUsers", {
