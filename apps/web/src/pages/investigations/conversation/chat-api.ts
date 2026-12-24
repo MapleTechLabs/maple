@@ -91,20 +91,41 @@ export const loadHistory = (sessionId: string) =>
 /** How long a reload waits to learn how a missed turn ended. */
 const FAILURE_READ_TIMEOUT = "3 seconds"
 
-/**
- * Why the turn this device stopped hearing after `lastSeq` failed, `null` when it did not. The saved
- * thread does not say; the event log, read up to the thread's own cursor, does.
- */
-export const missedFailure = (sessionId: string, lastSeq: number, history: ChatHistoryResponse) =>
-	history.running || lastSeq === 0 || history.cursor <= lastSeq
-		? Effect.succeed(null)
-		: tailEvents(sessionId, lastSeq).pipe(
+/** The last turn's end among the events after `from`, up to `to`; a tail stops at each one. */
+const lastTurnEnd = (
+	sessionId: string,
+	from: number,
+	to: number,
+): Effect.Effect<Option.Option<ChatEvent>, never, MapleSyncHttpClient> =>
+	from >= to
+		? Effect.succeedNone
+		: tailEvents(sessionId, from).pipe(
 				Stream.flatMap((output) =>
 					Stream.fromIterable(output._tag === "Events" ? output.events : []),
 				),
-				Stream.takeUntil((event) => event.seq >= history.cursor),
+				Stream.takeUntil((event) => event.seq >= to),
 				Stream.filter(endsChatStream),
 				Stream.runHead,
+				Effect.flatMap(
+					Option.match({
+						onNone: () => Effect.succeedNone,
+						onSome: (end) =>
+							Effect.map(
+								lastTurnEnd(sessionId, end.seq, to),
+								Option.orElse(() => Option.some(end)),
+							),
+					}),
+				),
+			)
+
+/**
+ * Why the thread's last turn failed, when it ended after `lastSeq`, the last event this device heard;
+ * `null` when it did not. The saved thread does not say; the event log does.
+ */
+export const missedFailure = (sessionId: string, lastSeq: number | null, history: ChatHistoryResponse) =>
+	history.running || lastSeq === null
+		? Effect.succeed(null)
+		: lastTurnEnd(sessionId, lastSeq, history.cursor).pipe(
 				Effect.timeoutOption(FAILURE_READ_TIMEOUT),
 				Effect.map((read) => {
 					const end = Option.getOrUndefined(Option.flatten(read))

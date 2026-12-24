@@ -146,6 +146,9 @@ test("chat conversation", () => {
 		)
 		expect.soft(names(lost.commands)).toEqual(["chat/LoadHistory"])
 		expect.soft(lost.model.error).toBeNull()
+		// a new thread's first reply is looked for from its start; the first read looks for none
+		expect.soft(lost.commands[0]).toMatchObject({ args: { lastSeq: 0 } })
+		expect.soft(chatInit(SESSION).commands[0]).toMatchObject({ args: { lastSeq: null } })
 		const running = step(lost.model, history(lost.model.generation, 4, true)).model
 		expect.soft(running.stream).toEqual({ generation: lost.model.generation, cursor: 4 })
 		const lostAgain = Message.FailedChatStream({

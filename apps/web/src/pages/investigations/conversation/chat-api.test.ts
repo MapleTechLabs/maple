@@ -77,27 +77,39 @@ describe("tailEvents", () => {
 describe("missedFailure", () => {
 	const reply = (id: string) =>
 		new ChatMessage({ id, role: "assistant", text: "Hi", toolCalls: [], createdAt: 1, startSeq: 1 })
-	const failed = frame({ type: "turn-end", seq: 6, messageId: "r", reason: "error", error: "Overloaded" })
+	const end = (seq: number, messageId: string, error?: string) =>
+		error === undefined
+			? { type: "turn-end", seq, messageId, reason: "stop" }
+			: { type: "turn-end", seq, messageId, reason: "error", error }
+	const text = (seq: number) => ({ type: "text-delta", seq, messageId: "r", text: "Hi" })
 
-	/** The failure read for a thread at `cursor` by a device that heard up to seq 4. */
+	/** The failure read off `log` by a device that heard up to `heard`, and the requests it took. */
 	const read = (
-		body: string,
-		options: { cursor?: number; running?: boolean; last?: string; heard?: number },
+		log: ReadonlyArray<{ readonly seq: number }>,
+		options: { heard?: number | null; running?: boolean; last?: string } = {},
 	) =>
 		Effect.gen(function* () {
 			const requests = yield* Ref.make(0)
-			const client = HttpClient.make((request) =>
-				Effect.as(
+			const client = HttpClient.make((request) => {
+				const cursor = Number(new URL(request.url, "http://localhost").searchParams.get("cursor"))
+				const body = Arr.join(
+					Arr.map(
+						Arr.filter(log, (event) => event.seq > cursor),
+						frame,
+					),
+					"",
+				)
+				return Effect.as(
 					Ref.update(requests, Num.increment),
 					HttpClientResponse.fromWeb(request, new Response(body, { status: 200 })),
-				),
-			)
+				)
+			})
 			const failure = yield* missedFailure(
 				"org_acme:default",
-				options.heard ?? 4,
+				options.heard === undefined ? 4 : options.heard,
 				new ChatHistoryResponse({
 					messages: [reply(options.last ?? "r")],
-					cursor: options.cursor ?? 6,
+					cursor: log.at(-1)?.seq ?? 0,
 					running: options.running ?? false,
 				}),
 			).pipe(Effect.provideService(MapleSyncHttpClient, client))
@@ -106,22 +118,32 @@ describe("missedFailure", () => {
 
 	it.live("says why the reply this device lost failed", () =>
 		Effect.gen(function* () {
-			expect(yield* read(failed, {})).toEqual(["Overloaded", 1])
-			// A later reply settled the thread since.
-			expect(yield* read(failed, { last: "later", cursor: 9 })).toEqual([null, 1])
-			const stopped = frame({ type: "turn-end", seq: 6, messageId: "r", reason: "stop" })
-			expect(yield* read(stopped, {})).toEqual([null, 1])
+			expect(yield* read([text(5), end(6, "r", "Overloaded")])).toEqual(["Overloaded", 1])
+			expect(yield* read([text(5), end(6, "r")])).toEqual([null, 1])
+			// The first reply of a new thread, lost before its first event.
+			expect(yield* read([text(1), end(2, "r", "Overloaded")], { heard: 0 })).toEqual(["Overloaded", 1])
 			// Events up to the thread's cursor hold no end: it does not wait for one.
-			const text = frame({ type: "text-delta", seq: 6, messageId: "r", text: "Hi" })
-			expect(yield* read(text, {})).toEqual([null, 1])
+			expect(yield* read([text(5), text(6)])).toEqual([null, 1])
+		}),
+	)
+
+	it.live("goes by the thread's last reply when several were missed", () =>
+		Effect.gen(function* () {
+			const failedLast = [end(6, "a"), text(7), end(8, "r", "Overloaded")]
+			expect(yield* read(failedLast)).toEqual(["Overloaded", 2])
+			expect(yield* read([end(6, "a", "Overloaded"), text(7), end(8, "r")])).toEqual([null, 2])
+			// What follows the last end does not hide it.
+			expect(yield* read([end(6, "r", "Overloaded"), text(7)])).toEqual(["Overloaded", 2])
+			expect(yield* read([end(6, "a", "Overloaded"), text(7)])).toEqual([null, 2])
 		}),
 	)
 
 	it.live("asks nothing when no reply was missed", () =>
 		Effect.gen(function* () {
-			expect(yield* read(failed, { heard: 0 })).toEqual([null, 0])
-			expect(yield* read(failed, { heard: 6 })).toEqual([null, 0])
-			expect(yield* read(failed, { running: true })).toEqual([null, 0])
+			const log = [end(6, "r", "Overloaded")]
+			expect(yield* read(log, { heard: null })).toEqual([null, 0])
+			expect(yield* read(log, { heard: 6 })).toEqual([null, 0])
+			expect(yield* read(log, { running: true })).toEqual([null, 0])
 		}),
 	)
 })

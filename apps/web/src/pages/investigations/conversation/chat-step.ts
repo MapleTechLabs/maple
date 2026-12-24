@@ -31,7 +31,7 @@ import type { ReadOnly } from "./chat-model"
 /** The chat on entry: its history is read first. */
 export const chatInit = (sessionId: string, readOnly: ReadOnly = null): ChatStep =>
 	stepOf(chatInitModel(sessionId, readOnly), {
-		commands: [LoadChatHistory.make({ sessionId, generation: 1, lastSeq: 0 })],
+		commands: [LoadChatHistory.make({ sessionId, generation: 1, lastSeq: null })],
 	})
 
 /** Reads the saved thread again: it holds the reply this device missed, and says if one still runs. */
@@ -106,7 +106,7 @@ const send = (model: ChatModel, text: string): ChatStep => {
 
 /** Folds one event; a top-level `turn-start`/`turn-end` moves the composer status. */
 const foldEvent = (model: ChatModel, event: ChatEvent, nowMs: number): ChatModel => {
-	if (event.seq <= model.lastSeq) return model
+	if (model.lastSeq !== null && event.seq <= model.lastSeq) return model
 	const next = { ...model, lastSeq: event.seq, messages: applyChatEvent(model.messages, event, nowMs) }
 	if (taskOf(event) !== undefined) return next
 	if (event.type === "turn-start") return { ...next, status: "streaming" }
@@ -147,6 +147,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				historyReady: true,
 				historyError: null,
 				messages: history.messages,
+				lastSeq: history.cursor,
 				failedSend: wasDelivered(model.failedSend, history.messages) ? null : model.failedSend,
 			}
 			// A turn already running when this device connected: resume its tail.
@@ -161,7 +162,6 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 							),
 							status: "streaming",
 							stream: { generation, cursor: history.cursor },
-							lastSeq: history.cursor,
 						}
 					: history.failure === null
 						? loaded
@@ -264,7 +264,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 			// The turn runs on without this device. A tail that brought nothing since the last reload
 			// waits for the reader instead of reloading again.
 			const isFirstLoss =
-				message.generation === model.sendGeneration || model.lastSeq > model.stream.cursor
+				message.generation === model.sendGeneration || (model.lastSeq ?? 0) > model.stream.cursor
 			return isFirstLoss
 				? reload(model)
 				: stepOf({

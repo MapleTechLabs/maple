@@ -116,7 +116,7 @@ export const chatInitModel = (sessionId: string, readOnly: ReadOnly = null): Cha
 	stream: null,
 	generation: 1,
 	sendGeneration: 0,
-	lastSeq: 0,
+	lastSeq: null,
 	openPanels: [],
 	resolvedApprovals: {},
 	decidingApprovals: [],

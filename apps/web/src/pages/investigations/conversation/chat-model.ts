@@ -42,7 +42,7 @@ export const ChatModel = Schema.Struct({
 	/** The latest send's generation: an older send's answer must not settle the composer. */
 	sendGeneration: Schema.Number,
 	/** The last folded event's seq; a reconnected tail never folds an event twice. */
-	lastSeq: Schema.Number,
+	lastSeq: Schema.NullOr(Schema.Number),
 	/** Expanded tool rows and groups, by id. */
 	openPanels: Schema.Array(Schema.String),
 	resolvedApprovals: Schema.Record(Schema.String, Schema.Literals(["applied", "denied"])),

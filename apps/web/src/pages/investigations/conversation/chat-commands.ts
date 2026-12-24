@@ -14,8 +14,8 @@ import { highlightDocuments } from "./code-highlight"
 import { historyMessageToUIMessage } from "./fold"
 
 export class LoadChatHistory extends Command.Service<LoadChatHistory>()("chat/LoadHistory", {
-	/** `lastSeq` is the last event this device heard, `0` for none. */
-	args: { sessionId: Schema.String, generation: Schema.Number, lastSeq: Schema.Number },
+	/** `lastSeq` is the last event this device heard; `null` before it read the thread. */
+	args: { sessionId: Schema.String, generation: Schema.Number, lastSeq: Schema.NullOr(Schema.Number) },
 	success: ChatMessage,
 }) {
 	static readonly layer = this.toLayer(
