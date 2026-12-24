@@ -42,11 +42,10 @@ export interface ImportPlan {
 
 export const keyOf = (day: ImportDay) => `${day.tool} ${day.signal} ${day.day}`
 
-/** The day that was begun first, then the newest. Issues last, and oldest first: each upload replaces the one before. */
+/** The day that was begun first, then the newest. Issues last. */
 const inOrder = Order.combineAll<ImportFacts["pending"][number]>([
 	Order.mapInput(Order.Boolean, (file) => file.state !== "importing"),
 	Order.mapInput(Order.Boolean, (file) => file.signal === "issues"),
-	Order.mapInput(Order.String, (file) => (file.signal === "issues" ? file.day : "")),
 	Order.mapInput(Order.flip(Order.String), (file) => file.day),
 	Order.mapInput(Order.String, (file) => `${file.signal} ${file.tool}`),
 ])
@@ -76,14 +75,15 @@ export const planImport = (facts: ImportFacts): ImportPlan => {
 	const complete = new Set(Arr.map(facts.completeDays, keyOf))
 	const isComplete = (day: ImportDay) => complete.has(keyOf(day))
 
-	/** Issues are sent whole each time, so an upload that broke off is over once a later one is complete. */
+	/** Issues are sent whole each time, so a later upload that is complete replaces the ones before. */
 	const issuesVerdictOf = (day: ImportDay): "import" | "wait" | "unwanted" => {
-		if (isComplete(day)) return "import"
 		const isReplaced = Arr.some(
 			facts.completeDays,
 			(other) => other.tool === day.tool && other.signal === "issues" && other.day > day.day,
 		)
-		return isReplaced || day.day < utcDayOf(Num.subtract(now, MIGRATION_DAY_MS)) ? "unwanted" : "wait"
+		if (isReplaced) return "unwanted"
+		if (isComplete(day)) return "import"
+		return day.day < utcDayOf(Num.subtract(now, MIGRATION_DAY_MS)) ? "unwanted" : "wait"
 	}
 
 	const verdictOf = (day: ImportDay): "import" | "wait" | "unwanted" => {

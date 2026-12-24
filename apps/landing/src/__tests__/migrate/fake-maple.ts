@@ -242,7 +242,8 @@ export const makeFakeMaple = (options: {
 					tools.set(tool.tool, { ...tools.get(tool.tool), ...tool })
 				return "Reported."
 			case "link_migration_items":
-				for (const item of readItems(input).items) items.set(`${item.kind} ${item.source_id}`, item)
+				for (const item of readItems(input).items)
+					items.set(`${item.tool} ${item.kind} ${item.source_id}`, item)
 				return "Linked."
 			default:
 				return "Step: find. Look for observability tools in the code."
@@ -348,6 +349,8 @@ export const makeFakeMaple = (options: {
 				error: null,
 			}),
 		),
+		has_more: false,
+		next_cursor: null,
 	})
 
 	const completeDays = async (request: Request) => {
@@ -386,13 +389,17 @@ export const makeFakeMaple = (options: {
 		if (request.headers.get("authorization") !== `Bearer ${KEY}`)
 			return refused(401, "This key is not valid.")
 		if (pathname === "/mcp") return mcp(request)
-		if (pathname === "/v2/migrations/current") {
-			return VendorFake.json(
-				Schema.encodeSync(V2MigrationLookup)({ object: "migration_lookup", migration: migration() }),
-			)
-		}
-		if (pathname.endsWith("/files")) return file(request, searchParams)
-		if (request.method === "POST") return completeDays(request)
+		const current = Schema.encodeSync(V2MigrationLookup)({
+			object: "migration_lookup",
+			migration: migration(),
+		})
+		if (pathname === "/v2/migrations/current") return VendorFake.json(current)
+		const own = `/v2/migrations/${current.migration?.id}`
+		const asked = `${request.method} ${pathname}`
+		if (asked === `POST ${own}/files`) return file(request, searchParams)
+		if (asked === `POST ${own}/days`) return completeDays(request)
+		// An earlier migration can still be read, but takes nothing.
+		if (!/^GET \/v2\/migrations\/[^/]+\/days$/.test(asked)) return refused(404, "No such migration.")
 		return VendorFake.json(
 			dayRows(
 				(day) =>

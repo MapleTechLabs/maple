@@ -54,7 +54,7 @@ One record per yield. No other fields than these. A field that is `null` or `und
 - **Service.** Hand out the old tool's name. Where the service has another `service.name` in Maple, put it into `.maple-migration/services.json` as the guide says, and the runner replaces it. The import of a service ends where its live data begins; data under a name Maple does not know ends where the first service begins. When the tool has no service, use the one its data comes from.
 - **Levels and environments.** Turn other names of a level into the values of the table. Keep the environment's name: the services send the same one to Maple.
 - **Long texts.** Cut a text that is longer than the table allows.
-- **Order.** Any order within a day.
+- **Order.** Any order within a day, but the same one each time: when a day broke off, the runner reads it again and sends only the files Maple misses.
 - **Everything or nothing.** Page until the tool has no more. If it stops at a number of rows, ask for shorter ranges: halve `start` to `end` until a range fits.
 - **Memory.** Yield page by page, never collect a day.
 - **Size.** {{limits}} The runner splits a day into as many files as it needs. It cuts a larger record to its first attributes and shortens its longest texts, and prints how many it cut.

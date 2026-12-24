@@ -252,6 +252,15 @@ it("hides what an adapter prints of the environment", async () => {
 	expect(ran.output).toContain("failed with [TOY_KEY]")
 })
 
+it("takes its keys out of the records", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	await run(["inventory", ...TOY])
+	expect((await run(["upload", ...TOY], { TOY_LEAKS: "yes" })).code).toBe(0)
+	const [record] = maple.recordsOf("toy", "logs")
+	expect(record).toMatchObject({ body: "line 0", attributes: { url: "/?key=[TOY_KEY]" } })
+})
+
 it("reports the tools Maple ships an adapter for as ready", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["api"] })
 	const { repo, run } = await setUp(maple)
@@ -538,7 +547,7 @@ it("closes its folder on every start and reports no key to Maple", async () => {
 	const listed = await run(["inventory", ...TOY], { TOY_ADDRESS: "http://reader:pass%2Fword@toy.example" })
 	expect(listed.code, listed.output).toBe(0)
 	expect(listed.output).not.toContain("pass%2Fword")
-	expect(maple.items.get("alert a-1")).toMatchObject({
+	expect(maple.items.get("toy alert a-1")).toMatchObject({
 		name: "Calls http://reader:[TOY_ADDRESS]@toy.example",
 		reason: "It sends [TOY_KEY] along.",
 	})
@@ -554,7 +563,7 @@ it("stops at the number of issues Maple takes and says so", async () => {
 	const { run } = await setUp(maple)
 	const env = { TOY_ISSUES: "20010" }
 	await run(["inventory", ...TOY], env)
-	expect(maple.items.get("other older-issues")).toMatchObject({
+	expect(maple.items.get("toy other older-issues")).toMatchObject({
 		name: "10 older issues",
 		state: "cannot_move",
 	})

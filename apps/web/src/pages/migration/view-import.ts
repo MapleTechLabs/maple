@@ -97,8 +97,9 @@ const sentDays = (migration: V2Migration, row: V2MigrationHistory): string =>
 const Timeline = (h: H, migration: V2Migration, row: V2MigrationHistory, axis: number) => {
 	const days = isImported(row) ? row.days : 0
 	const settled = Num.multiply(days, importedShare(row))
-	const imported = Num.multiply(days, importedPart(row))
-	const known = Num.multiply(days, knownPart(row))
+	// More can arrive than the tool estimated, so each part takes at most what is left of the settled days.
+	const imported = Num.min(settled, Num.multiply(days, importedPart(row)))
+	const known = Num.min(Num.subtract(settled, imported), Num.multiply(days, knownPart(row)))
 	const isLive = migration.live_at !== null
 	return SegmentedBar(h, {
 		className: "h-3.5 min-w-48 rounded-xs bg-transparent",
@@ -109,7 +110,7 @@ const Timeline = (h: H, migration: V2Migration, row: V2MigrationHistory, axis: n
 			// Refused: neither in Maple nor on its way.
 			{
 				key: "refused",
-				value: Num.max(0, Num.subtract(settled, Num.sum(known, imported))),
+				value: Num.subtract(Num.subtract(settled, imported), known),
 				className: "bg-transparent",
 			},
 			{ key: "known", value: known, className: BAR.known },

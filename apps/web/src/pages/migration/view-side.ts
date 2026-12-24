@@ -9,7 +9,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, DateTime, Number as Num, String as Str } from "effect"
+import { Array as Arr, DateTime, Number as Num, Option, String as Str } from "effect"
 import type { PageState } from "./def"
 import {
 	billedHistory,
@@ -171,16 +171,16 @@ const usageRows = (
 				usageUsd: figures.usageUsd,
 			}
 		})
-	return Arr.map(byTool(migration, rows), (entry) => {
-		const known = Arr.filter(
-			Arr.map(entry.rows, (row) => figuresOf(row).usageUsd),
-			(usd): usd is number => usd !== null,
-		)
-		return {
-			label: `${entry.tool.name} ${signalNames(entry.rows)}`,
-			usageUsd: known.length === 0 ? null : Num.sumAll(known),
-		}
-	})
+	return Arr.map(byTool(migration, rows), (entry) => ({
+		label: `${entry.tool.name} ${signalNames(entry.rows)}`,
+		// One unknown amount leaves the whole row unknown.
+		usageUsd: Option.getOrNull(
+			Option.map(
+				Option.all(Arr.map(entry.rows, (row) => Option.fromNullOr(figuresOf(row).usageUsd))),
+				Num.sumAll,
+			),
+		),
+	}))
 }
 
 const UsageRows = (h: H, rows: ReadonlyArray<UsageRow>) =>

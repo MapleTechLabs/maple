@@ -182,7 +182,7 @@ const attributesOf = (row) => Object.assign({}, ...TYPED.map((type) => JSON.pars
 /** The service by OpenTelemetry's rule: one without a name is `unknown_service`. */
 const originOf = (resource) => ({
 	service: cut(resource["service.name"] || "unknown_service", 500),
-	environment: resource["deployment.environment.name"] || resource["deployment.environment"] || null,
+	environment: cut(resource["deployment.environment.name"] || resource["deployment.environment"] || "", 500) || null,
 })
 
 const LEVELS = ["trace", "debug", "info", "warn", "error", "fatal"]
@@ -196,9 +196,10 @@ const severityOf = (number, text) => {
 /** Newer versions can keep the body as JSON, and a plain text in it as `message`. */
 const bodyOf = (row) => {
 	if (row.text !== "") return row.text
-	const { message = "", ...rest } = JSON.parse(row.document)
-	if (Object.keys(rest).length === 0) return message
-	return JSON.stringify(message === "" ? rest : { message, ...rest })
+	const { message, ...rest } = JSON.parse(row.document)
+	const isAlone = Object.keys(rest).length === 0
+	if (!message) return isAlone ? "" : JSON.stringify(rest)
+	return isAlone && typeof message === "string" ? message : JSON.stringify({ message, ...rest })
 }
 
 async function* logsOf(ctx, from, to) {
@@ -324,7 +325,7 @@ const seriesOf = async (ctx, from, to, names) => {
 				...originOf(resource),
 				name: cut(row.metric, 500),
 				kind: isTotal || row.mode === "Delta" ? "counter" : "gauge",
-				unit: row.measure || null,
+				unit: cut(row.measure, 500) || null,
 				attributes: {
 					...own(JSON.parse(row.labels)),
 					...own(scope),

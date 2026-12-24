@@ -270,6 +270,20 @@ describe("MigrationEmailService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("waits for the days a service that went live late adds to an import that was done", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(LIVE_AT + HOUR_MS, {
+				migration: { history: { logs: 7, traces: 0, metrics: 0, events: 0 } },
+			})
+			yield* sendDue
+			assert.deepStrictEqual(subjects(world), [])
+			yield* setMigration({ history: { logs: 0, traces: 0, metrics: 0, events: 0 } })
+			yield* sendDue
+			assert.deepStrictEqual(subjects(world), [HISTORY])
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("sends nothing about a state that has passed", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {

@@ -92,9 +92,13 @@ const hide = (value, name) => {
 	hidden.set(encodeURIComponent(value), name)
 	hidden.set(JSON.stringify(value).slice(1, -1), name)
 }
+/** The keys as they stand in a line of JSON, to take them out of the records too. */
+const keysInLines = new Map()
 /** A short value is no key, and hiding it would garble other words. */
 const hideKey = (value, name) => {
-	if (value.length > 7) hide(value, name)
+	if (value.length <= 7) return
+	hide(value, name)
+	keysInLines.set(JSON.stringify(value).slice(1, -1), name)
 }
 /** The password of an address such as `http://user:password@host`. */
 const hidePasswordIn = (address, name) => {
@@ -272,7 +276,7 @@ const connection = () => {
 		throw new Stop(EXIT.refused, "Not connected. Run: node .maple-migration/run.mjs connect <code from the prompt>")
 	}
 	const saved = JSON.parse(readFileSync(CONNECTION, "utf8"))
-	hide(saved.key, "MAPLE_KEY")
+	hideKey(saved.key, "MAPLE_KEY")
 	return saved
 }
 
@@ -501,10 +505,11 @@ async function* recordsOf({ adapter, ctx }, signal, window, seen) {
 
 /** Fields that are null are left out: the records know no null. Texts and lists end after `most`. */
 const lineOf = (record, most = Infinity) => {
-	const line = JSON.stringify(record, (_, value) => {
+	let line = JSON.stringify(record, (_, value) => {
 		if (value === null) return undefined
 		return (typeof value === "string" || Array.isArray(value)) && value.length > most ? value.slice(0, most) : value
 	})
+	for (const [key, name] of keysInLines) line = line.replaceAll(key, `[${name}]`)
 	return Buffer.from(`${line}\n`)
 }
 

@@ -283,9 +283,10 @@ const questionOf = (confirm: MigrationConfirm) => {
 	}
 }
 
-const Question = (h: H, { model }: PageState) => {
-	if (model.confirm === null) return null
-	const { kind, change, ...words } = questionOf(model.confirm)
+const Question = (h: H, { model }: PageState, migration: V2Migration) => {
+	// Someone else may have ended that migration and started this one meanwhile.
+	if (model.confirm === null || model.confirm.migrationId !== migration.id) return null
+	const { kind, change, ...words } = questionOf(model.confirm.question)
 	return ConfirmDialog(h, {
 		...words,
 		id: CONFIRM_ID,
@@ -315,7 +316,7 @@ export const FollowPage = (h: H, state: PageState, migration: V2Migration, queri
 	return DashboardPage(h, { titleContent: Header(h, state, migration) }, [
 		Columns(h, { ...layout, main: [NowBox(h, state, migration), ...layout.main] }),
 		OpenSheet(h, state, migration, queries),
-		Question(h, state),
+		Question(h, state, migration),
 	])
 }
 

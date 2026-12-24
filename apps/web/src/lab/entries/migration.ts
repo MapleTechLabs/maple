@@ -13,6 +13,7 @@ import {
 	LEFT_OVER,
 	LONG_NAMES,
 	MIGRATION_AT,
+	MIGRATION_ID,
 	MIGRATION_NOW,
 	SECOND_TRY,
 	SHARED_SIGNALS,
@@ -154,9 +155,14 @@ const seedOf = (item: Item): Partial<MigrationModel> => {
 		case "days":
 			return { sheet: { _tag: "Days", tool: "datadog", signal: "logs" } }
 		case "stop-dialog":
-			return { confirm: { _tag: "Stop" } }
+			return { confirm: { migrationId: MIGRATION_ID, question: { _tag: "Stop" } } }
 		case "skip-dialog":
-			return { confirm: { _tag: "SkipTool", tool: "datadog", name: "Datadog" } }
+			return {
+				confirm: {
+					migrationId: MIGRATION_ID,
+					question: { _tag: "SkipTool", tool: "datadog", name: "Datadog" },
+				},
+			}
 		default:
 			return {}
 	}

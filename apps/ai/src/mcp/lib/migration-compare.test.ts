@@ -39,7 +39,9 @@ describe("the number of an SQL widget", () => {
 		expect(valueOfRows(sum, dataOf([]))).toMatchObject({ value: 0 })
 		const average = widgetOf({ field: "amount", aggregate: "avg" })
 		const rows = [{ amount: 10 }, { amount: null }, { amount: 20 }]
-		expect(valueOfRows(average, dataOf(rows))).toMatchObject({ value: 10 })
+		expect(valueOfRows(average, dataOf(rows))).toMatchObject({ value: 15 })
+		expect(valueOfRows(widgetOf({ field: "amount" }), dataOf(rows.slice(1)))).toMatchObject({ value: 20 })
+		expect(valueOfRows(average, dataOf(rows.slice(1, 2)))).toMatchObject({ value: 0 })
 	})
 
 	it("is not worked out from part of the rows", () => {
@@ -98,6 +100,33 @@ describe("the number of a widget with queries", () => {
 			formulas: [{ id: "f", name: "F", expression: "A * 2", legend: "", hidden: true }],
 		})
 		expect(valueOfQueries(chart, dataOfQueries("a", "f"))).toMatchObject({ value: 20 })
+	})
+
+	it("adds up by the query that has the line", () => {
+		const chart = widget({
+			resultShape: "timeseries",
+			queries: [{ ...query("a"), aggregation: "avg_duration" }, query("b")],
+		})
+		const { queries } = dataOfQueries("a", "b")
+		const [empty, full] = queries
+		const stats = { rowCount: 0, seriesCount: 0, seriesStats: [] }
+		expect(valueOfQueries(chart, { queries: [{ ...empty!, stats }, full!] })).toMatchObject({ value: 20 })
+	})
+
+	it("is not one number picked from several queries", () => {
+		const stat = (...ids: ReadonlyArray<string>) =>
+			widget({
+				resultShape: "timeseries",
+				queries: Arr.map(ids, query),
+				transform: { reduceToValue: { field: "b", aggregate: "sum" } },
+			})
+		const reduced = (...ids: ReadonlyArray<string>) => ({
+			queries: Arr.map(dataOfQueries(...ids).queries, (one) => ({ ...one, reducedValue: 7 })),
+		})
+		expect(valueOfQueries(stat("b"), reduced("b"))).toMatchObject({ value: 7 })
+		expect(valueOfQueries(stat("a", "b"), reduced("a", "b"))).toEqual({
+			failed: "Maple can't compare one number picked from several queries. Look at both",
+		})
 	})
 
 	it("is not compared when Maple works it out from several rows", () => {

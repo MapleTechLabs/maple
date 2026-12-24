@@ -690,6 +690,8 @@ export class MigrationImportService extends Context.Service<
 				importError,
 				consecutiveFailures: 0,
 				nextAttemptAt: null,
+				// Another problem than the one an email may have gone out about.
+				silentEmailAt: null,
 			})
 			if (!isStopped) return
 			yield* tell(migration, { tone: "problem", text: "The import stopped", detail: importError })

@@ -378,6 +378,8 @@ describe("changes by a person", () => {
 				const tooEarly = yield* Effect.flip(migrations.reportPullRequest(orgId, sending))
 				expect(tooEarly).toBeInstanceOf(MigrationInvalidError)
 				expect(tooEarly.message).toContain("report_migration_services first")
+				yield* migrations.reportPullRequest(orgId, { ...sending, purpose: "remove" })
+				expect(yield* Effect.flip(migrations.reportPullRequest(orgId, sending))).toEqual(tooEarly)
 				yield* reportServices("api")
 				yield* migrations.reportPullRequest(orgId, sending)
 				const merged = yield* update(migration.id, { pull_request_merged: url })
@@ -424,7 +426,8 @@ describe("changes by a person", () => {
 				expect((yield* update(migration.id, { import: "resume" })).import_state).toBe("waiting")
 				yield* sql(
 					db,
-					"update migrations set import_state = 'failed', import_error = 'x', import_started_at = now()",
+					`update migrations set import_state = 'failed', import_error = 'x', import_started_at = now(),
+						silent_email_at = now()`,
 				)
 				expect(yield* Effect.flip(update(migration.id, { import: "pause" }))).toBeInstanceOf(
 					MigrationConflictError,
@@ -433,6 +436,8 @@ describe("changes by a person", () => {
 					import_state: "running",
 					import_error: null,
 				})
+				// The failure is over, so the next problem gets its email.
+				expect(yield* count(db, "migrations where silent_email_at is null")).toBe(1)
 				yield* sql(db, "update migrations set import_state = 'done'")
 				expect(yield* Effect.flip(update(migration.id, { import: "resume" }))).toBeInstanceOf(
 					MigrationConflictError,
@@ -980,6 +985,21 @@ describe("the check", () => {
 				const done = yield* update(migration.id, { pull_request_merged: removal.url })
 				expect(done.finished_at).not.toBeNull()
 				expect(yield* count(db, "api_keys where not revoked")).toBe(0)
+			}),
+		),
+	)
+
+	it.effect("stops when a person says so along with the merge of the removal", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				const id = yield* moved(db)
+				yield* sql(db, "update migrations set import_state = 'done', check_finished_at = now()")
+				yield* sql(db, "update alert_rules set enabled = true")
+				yield* migrations.reportPullRequest(orgId, { ...removal, state: "open" })
+				const stopped = yield* update(id, { pull_request_merged: removal.url, end: "stop" })
+				expect(stopped).toMatchObject({ finished_at: null, pull_requests: [{ state: "merged" }] })
+				expect(stopped.stopped_at).not.toBeNull()
 			}),
 		),
 	)

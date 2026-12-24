@@ -519,7 +519,7 @@ export const writePullRequest = Effect.fnUntraced(function* (
 			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id), $.url.eq(url)]),
 	)
 	const known = stored[0]
-	if (known === undefined && report.purpose === "send") {
+	if (known?.purpose !== "send" && report.purpose === "send") {
 		const services = yield* db.run(
 			PG.from(MigrationServices)
 				.select("service")

@@ -31,6 +31,7 @@ export default {
 		TOY_URL: { about: "a server to ask before each day", default: "none", public: true },
 		TOY_ADDRESS: { about: "where its alert calls", default: "none", public: true },
 		TOY_TALKS: { about: "yes to print the key", default: "no", public: true },
+		TOY_LEAKS: { about: "yes for records with the key in them", default: "no", public: true },
 	},
 	async check() {
 		return { ok: true }
@@ -89,6 +90,9 @@ export default {
 				severity: null,
 				body: isWrong ? "x".repeat(500) : `line ${index}`,
 				...(ctx.env.TOY_HUGE === "yes" ? HUGE[index] : undefined),
+				...(ctx.env.TOY_LEAKS === "yes"
+					? { attributes: { url: `/?key=${ctx.env.TOY_KEY}` } }
+					: undefined),
 			}
 		}
 	},
