@@ -82,4 +82,21 @@ describe("sendToGateway", () => {
 			assert.deepInclude(yield* Fiber.join(fiber), { _tag: "Failed", isRefusal: false })
 		}),
 	)
+
+	it.effect("counts data as taken when the gateway accepts it and its answer never ends", () =>
+		Effect.gen(function* () {
+			const fiber = yield* Effect.forkChild(
+				sendToGateway(
+					HttpClient.make((sent) =>
+						Effect.succeed(HttpClientResponse.fromWeb(sent, new Response(new ReadableStream()))),
+					),
+					gateway,
+					request,
+				),
+			)
+			yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)))
+			yield* TestClock.adjust("61 seconds")
+			assert.deepStrictEqual(yield* Fiber.join(fiber), { _tag: "Taken", refused: 0 })
+		}),
+	)
 })

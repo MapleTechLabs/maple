@@ -84,6 +84,7 @@ const gatedTabReason = (reads: SettingsReads, tab: SettingsTab): string => {
 		return isCustomerUnknown(reads)
 			? `Couldn't confirm your plan, so ${label} isn't available right now. Reload the page to try again.`
 			: `${label} needs the Bring your own cloud add-on.`
+	if (tab === "migrations") return `${label} isn't available for this organization yet.`
 	return `Your role can't view ${label}.`
 }
 
