@@ -94,6 +94,8 @@ export const sendToGateway = Effect.fn("MigrationImport.sendToGateway")(function
 			}),
 			Effect.flatMap((response) =>
 				Effect.map(
+					// With a 200 the gateway has the data, also when its answer gets lost: sent again,
+					// all of it would be there twice.
 					Effect.orElseSucceed(response.text, () => ""),
 					(text): GatewayAnswer => {
 						const { status, headers } = response

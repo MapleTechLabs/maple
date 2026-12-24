@@ -12,7 +12,8 @@ import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/War
 
 /**
  * When a day is counted after its last record was sent. The gateway answers before the rows are
- * stored, so a day with too few is counted again, and after the last look its number stays.
+ * stored, so a day with too few is counted again, and after the last look its number stays. A day
+ * without a number is looked at once a day from then on.
  */
 const COUNT_AFTER_MS = Arr.map([5, 20, 80, 320], (minutes) => Num.multiply(minutes, 60_000))
 /** Days in one query: it reads every row the organization has in them. */
@@ -37,11 +38,12 @@ export const nextCountAt = (day: ImportedDay, finishedAt: number): number | null
 	const { checkedAt, mapleRecords } = day
 	if (checkedAt !== null && mapleRecords !== null && mapleRecords >= day.importedRecords) return null
 	const sentAt = Num.max(finishedAt, day.importedAt ?? finishedAt)
-	return Option.getOrNull(
+	return Option.getOrElse(
 		Arr.findFirst(
 			Arr.map(COUNT_AFTER_MS, (after) => Num.sum(sentAt, after)),
 			(at) => checkedAt === null || at > checkedAt,
 		),
+		() => (checkedAt === null || mapleRecords !== null ? null : Num.sum(checkedAt, MIGRATION_DAY_MS)),
 	)
 }
 
