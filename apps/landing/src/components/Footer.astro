@@ -29,15 +29,8 @@ const stars = await getGitHubStars();
     </div>
 
     <div class="footer-directory">
-        <DotArt
-            class="footer-directory__art"
-            src="/art/maple-footer-colonnade-dots.png"
-            tone="/art/maple-footer-colonnade-tone.webp"
-            ink="237 146 53"
-            cols={640}
-            rows={213}
-        />
-    <div class="shell footer-directory__content pt-12">
+        <DotArt class="footer-directory__art" src="/art/maple-footer-tone.avif" width={1280} height={853} ink="237 146 53" />
+    <div class="shell footer-directory__content py-12">
         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7 gap-8 lg:gap-10">
             <!-- Col 1: Logo + tagline -->
             <div class="col-span-2 md:col-span-3 lg:col-span-5 xl:col-span-2">
@@ -199,44 +192,35 @@ const stars = await getGitHubStars();
         z-index: 1;
     }
 
-    /* The colonnade stands under the links, at full strength. The room it gets follows the pitch,
-       which steps up so the picture always spans both edges. */
-    .footer-directory {
-        --dot: 2px;
-    }
-
-    .footer-directory__content {
-        padding-bottom: calc(var(--dot) * 146);
-    }
-
-    @media (max-width: 639px) {
-        .footer-directory__content {
-            padding-bottom: calc(var(--dot) * 110);
-        }
-    }
-
-    /* Global: the picture belongs to DotArt, and its live canvas is made in the browser. */
     :global(.footer-directory__art) {
         position: absolute;
+        inset-inline: 0;
         bottom: 0;
-        left: calc(50% - var(--cols) * var(--dot) / 2);
+        display: block;
+        width: 100%;
+        /* Crop away the empty sky so the colonnade sits behind the links. */
+        height: 240%;
+        object-fit: cover;
+        object-position: center bottom;
+        opacity: 0.32;
+        pointer-events: none;
+        mask-image: linear-gradient(to bottom, transparent 45%, black 65%);
     }
 
-    @media (min-width: 1240px) {
-        .footer-directory {
-            --dot: 3px;
+    @media (max-width: 767px) {
+        :global(.footer-directory__art) {
+            opacity: 0.26;
         }
     }
 
-    @media (min-width: 1920px) {
-        .footer-directory {
-            --dot: 4px;
-        }
-    }
-
-    @media (min-width: 2561px) {
-        .footer-directory {
-            --dot: 6px;
+    /* Beside the links there is only the logo, so the colonnade can stand at strength there. */
+    @media (min-width: 1280px) {
+        :global(.footer-directory__art) {
+            opacity: 0.75;
+            mask-image:
+                linear-gradient(to bottom, transparent 45%, black 65%, black 88%, rgb(0 0 0 / 0.3) 94%),
+                linear-gradient(to right, black 18%, rgb(0 0 0 / 0.4) 34%);
+            mask-composite: intersect;
         }
     }
 </style>

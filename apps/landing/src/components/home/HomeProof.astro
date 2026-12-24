@@ -6,8 +6,8 @@
  * The story is English only, so the quote and its figures are not translated.
  * The quote is split into words so it can ink in with the scroll (home-ledger.css).
  */
-import { getCollection } from "astro:content";
 import DotArt from "../DotArt.astro";
+import { getCollection } from "astro:content";
 import * as m from "../../i18n/messages.js";
 import { LOGOS } from "../../lib/customer-logos";
 import { getSortedStories } from "../../lib/customers";
@@ -25,14 +25,7 @@ const logos = (await getCollection("logos"))
 {
 	story && quote && (
 		<section class="ledger-proof drenched-amber" aria-label={m.nav_customers()}>
-			<DotArt
-				class="ledger-proof__art"
-				src="/art/maple-aqueduct-dots.png"
-				tone="/art/maple-aqueduct-tone.webp"
-				ink="26 23 20"
-				cols={640}
-				rows={213}
-			/>
+			<DotArt class="ledger-proof__art" src="/art/maple-panorama-tone.avif" width={1280} height={427} ink="26 23 20" />
 			<div class="shell">
 				<blockquote>
 					<p class="ledger-proof__quote" style={`--n: ${quote.text.split(" ").length}`}>

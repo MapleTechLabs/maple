@@ -1,54 +1,74 @@
 ---
 /**
- * An illustration printed as round dots on a fixed grid. The file holds one pixel per dot
- * (`generate:dots`); the caller sets `--dot`, the grid pitch, in whole pixels. The picture is
- * cropped by its box, never scaled to fit, so the grid stays even. With `tone` and `ink` it drifts
- * and answers the cursor (`lib/dot-art-live.ts`).
+ * An illustration printed as round dots. The page styles the box as it would an image (size,
+ * `object-fit`, `object-position`), and `lib/dot-art-live.ts` prints the plate into it at a fixed
+ * pitch, so the composition fits every width and the dots stay even. The plate itself, one flat
+ * ink of varying opacity from `generate:dots`, shows until then and where WebGL2 is missing.
  */
 interface Props {
 	src: string;
-	cols: number;
-	rows: number;
+	width: number;
+	height: number;
 	class?: string;
 	eager?: boolean;
-	/** The undithered picture. */
-	tone?: string;
-	/** The dots' colour as "r g b", matching the file. */
-	ink?: string;
+	/** A wider composition, and the media query it takes over at. */
+	wide?: { src: string; media: string };
+	/** The dots' colour as "r g b", matching the plate. */
+	ink: string;
 }
-const { src, cols, rows, class: className, eager = false, tone, ink } = Astro.props;
+const { src, width, height, class: className, eager = false, wide, ink } = Astro.props;
 ---
 
-<img
-	class:list={["dot-art", className]}
-	style={`--cols:${cols};--rows:${rows}`}
-	src={src}
-	data-tone={tone}
-	data-ink={ink}
-	width={cols}
-	height={rows}
-	alt=""
-	aria-hidden="true"
-	loading={eager ? "eager" : "lazy"}
-	fetchpriority={eager ? "high" : undefined}
-	decoding="async"
-/>
+<div class:list={["dot-art", className]} data-ink={ink} aria-hidden="true">
+	<picture>
+		{wide && <source media={wide.media} srcset={wide.src} />}
+		<img
+			src={src}
+			width={width}
+			height={height}
+			alt=""
+			loading={eager ? "eager" : "lazy"}
+			fetchpriority={eager ? "high" : undefined}
+			decoding="async"
+		/>
+	</picture>
+</div>
 
 <script>
-	import { enliven } from "../lib/dot-art-live";
+	import { printDots } from "../lib/dot-art-live";
 
-	document.querySelectorAll<HTMLImageElement>("img.dot-art[data-tone]").forEach(enliven);
+	document.querySelectorAll<HTMLElement>(".dot-art").forEach(printDots);
 </script>
 
-<!-- Global: the live canvas is made in the browser and carries no scope attribute. -->
+<!-- Global: the canvas is made in the browser and carries no scope attribute. -->
 <style is:global>
 	.dot-art {
-		width: calc(var(--cols) * var(--dot, 4px));
-		height: calc(var(--rows) * var(--dot, 4px));
+		--dot: 2px;
+		overflow: hidden;
+		pointer-events: none;
+	}
+	.dot-art picture {
+		display: contents;
+	}
+	.dot-art img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		max-width: none;
+		object-fit: inherit;
+		object-position: inherit;
+	}
+	/* Anchored bottom right, where the pictures bleed off the page, so the grid starts on a corner. */
+	.dot-art canvas {
+		position: absolute;
+		right: 0;
+		bottom: 0;
 		max-width: none;
 		image-rendering: pixelated;
-		mask-image: radial-gradient(circle closest-side, #000 66%, transparent 90%);
-		mask-size: var(--dot, 4px) var(--dot, 4px);
-		pointer-events: none;
+		mask-image: radial-gradient(circle closest-side, #000 72%, transparent 96%);
+		mask-size: var(--dot) var(--dot);
+	}
+	.dot-art:has(canvas) img {
+		visibility: hidden;
 	}
 </style>

@@ -198,42 +198,25 @@ html[lang="ko"] .monumental-home [data-scrollstory] > .shell:first-child h2 {
 
 /* ── Proof: the one amber chapter between the hero and the close ── */
 .ledger-proof {
-	/* The aqueduct's pitch. The room under the logo row follows it: the picture is 108 dots tall. */
-	--dot: 2px;
 	position: relative;
 	isolation: isolate;
 	overflow: clip;
 }
-/* Anchored left, where the aqueduct starts. */
 .ledger-proof__art {
 	position: absolute;
 	z-index: -1;
+	right: 0;
 	bottom: 0;
 	left: 0;
+	width: 100%;
+	height: auto;
+	pointer-events: none;
+	mask-image: linear-gradient(to bottom, transparent, #000 45%);
 }
 .ledger-proof > .shell {
 	padding-top: clamp(64px, 7.5vw, 108px);
-	padding-bottom: calc(var(--dot) * 114);
-}
-@media (max-width: 767px) {
-	.ledger-proof__art {
-		left: -60px;
-	}
-}
-@media (min-width: 1240px) {
-	.ledger-proof {
-		--dot: 3px;
-	}
-}
-@media (min-width: 1920px) {
-	.ledger-proof {
-		--dot: 4px;
-	}
-}
-@media (min-width: 2561px) {
-	.ledger-proof {
-		--dot: 6px;
-	}
+	/* Clears the engraving's ground: the sky above it carries the logo row. */
+	padding-bottom: clamp(150px, 19vw, 300px);
 }
 .monumental-home main > section.ledger-proof.ledger-proof .ledger-proof__quote {
 	max-width: 18ch;
@@ -386,10 +369,7 @@ html[lang="ko"] .monumental-home [data-scrollstory] > .shell:first-child h2 {
 @media (min-width: 1280px) {
 	.bento {
 		grid-template-columns: repeat(12, minmax(0, 1fr));
-		grid-template-rows: minmax(460px, auto) minmax(400px, auto) minmax(420px, auto) 540px minmax(
-				420px,
-				auto
-			) auto;
+		grid-template-rows: minmax(460px, auto) minmax(400px, auto) minmax(420px, auto) 540px minmax(420px, auto) auto;
 		grid-template-areas:
 			"map map map map map map map map metrics metrics metrics metrics"
 			"errors errors errors errors alerts alerts alerts alerts alerts alerts alerts alerts"
@@ -779,6 +759,9 @@ html:not([lang="en"]) .monumental-home .faq--split h2 {
 	.ledger-proof__figures > div:nth-child(n + 3) {
 		margin-top: 24px;
 		border-top: 1px solid color-mix(in oklab, var(--primary-foreground) 45%, transparent);
+	}
+	.ledger-proof > .shell {
+		padding-bottom: 34vw;
 	}
 }
 

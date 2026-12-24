@@ -34,9 +34,9 @@ Original shared rounded buttons, sharp frames, thin shared border rules. Dither 
 
 ## Dot art
 
-The hero, the proof chapter, the closing arch and the footer (every page but the docs) print their picture as round dots on one even grid. `bun run generate:dots` reduces a plate to one pixel per dot; `DotArt.astro` scales it by a whole number of pixels per dot (`--dot`) and cuts the dots round, so the grid is never stretched. Size a picture by its pitch and crop it with its box. A plate needs large light and dark masses: ink dots on amber want a dark subject on a bright sky, amber dots on charcoal the reverse. Keep the dots clear of the headline and the copy.
+The hero, the proof chapter, the closing arch and the footer (every page but the docs) print their engravings as round dots on one even grid. `bun run generate:dots` turns an engraving into a tone plate; the page styles the `DotArt.astro` box like any image, and `lib/dot-art-live.ts` prints the plate into it at a fixed pitch (`--dot`, 2px). The composition belongs to the engraving and its box, so it fits every width; the dots only change the print. In the footer the courtyard stands behind the links, strong beside the logo and faint behind the columns.
 
-With a mouse the picture is alive (`lib/dot-art-live.ts`): light drifts slowly across it, and the dots thin out under the cursor and close behind it. It never pulses. Touch screens, reduced motion and browsers without WebGL2 keep the still picture and load nothing more.
+With a mouse the picture is alive: light drifts slowly across it, and the dots thin out under the cursor and close behind it. It never pulses. Touch screens and reduced motion get one still print, and browsers without WebGL2 show the plate.
 
 ## Components
 
@@ -51,6 +51,8 @@ Keep localized content and real commercial facts. Use the generated monument at 
 Homepage buttons use the original shared `buttonVariants` (hero size `xl`, primary and outline variants). Preserve their radius, shadows, focus rings, hover and pressed states; homepage surface overrides exclude buttons and links.
 
 The stats and customer logos overlay the lower hero artwork with a soft charcoal gradient and text shadow for contrast. There is no divider or separate strip. The GitHub count uses the existing PixelStar icon. Keep the proof visible in the opening viewport.
+
+The engraving under the dots uses medium-fine dithering in stone and shadows, with crisp architectural edges. Avoid large checkerboard blocks or overly smooth engraving.
 
 The hero follows a failed checkout to its span and a coding agent. The first two lines use bone; the final line uses the shared amber primary. Supporting copy is one short product description without repeating OpenTelemetry or the agent claim.
 

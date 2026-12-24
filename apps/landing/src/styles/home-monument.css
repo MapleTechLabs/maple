@@ -173,31 +173,20 @@
 .monument-hero h1 span {
 	display: block;
 }
-/* A dot plate on the hero's bottom right corner. The pitch sets its size, so it steps in whole
-   pixels; narrower screens push it off the right edge to keep the trees clear of the copy. */
+/* The art fills the hero's height (3:2 source → 1.5× the height below the
+   nav) and bleeds off the right edge. No pixel cap: a cap left it stranded in
+   the corner on wide screens, far from the copy in the centered shell. */
 .monument-hero__art {
-	--dot: 3px;
 	position: absolute;
 	z-index: -1;
 	right: 0;
 	bottom: 0;
-}
-@media (min-width: 2200px) {
-	.monument-hero__art {
-		--dot: 4px;
-		right: -300px;
-	}
-}
-@media (max-width: 1700px) {
-	.monument-hero__art {
-		right: -190px;
-	}
-}
-@media (max-width: 1340px), (max-height: 820px) {
-	.monument-hero__art {
-		--dot: 2px;
-		right: -100px;
-	}
+	width: min(86%, calc((var(--monument-hero-h) - 76px) * 1.5));
+	height: auto;
+	object-fit: contain;
+	object-position: right bottom;
+	mix-blend-mode: normal;
+	pointer-events: none;
 }
 .monument-hero__copy {
 	position: relative;
@@ -547,9 +536,11 @@ html[lang="ja"] .monument-hero h1 span {
 		font-size: 16px;
 	}
 	.monument-hero__art {
-		--dot: 2px;
-		right: -55px;
-		bottom: -44px;
+		position: absolute;
+		right: 0;
+		width: 100%;
+		height: auto;
+		bottom: 0;
 	}
 	.monument-hero__colophon {
 		bottom: 12px;
@@ -598,17 +589,16 @@ html[lang="ja"] .monument-hero h1 span {
 	background: var(--home-orange);
 	isolation: isolate;
 }
+/* Sized by the section's height; width follows the 3:2 source so the whole
+   arch stays in frame and the left mask fades from the picture's real edge. */
 .monument-close__art {
-	--dot: 3px;
 	position: absolute;
-	z-index: -1;
 	right: 0;
 	bottom: 0;
-}
-@media (min-width: 1800px) {
-	.monument-close__art {
-		--dot: 4px;
-	}
+	width: auto;
+	height: 100%;
+	aspect-ratio: 3 / 2;
+	z-index: -1;
 }
 .monumental-home .monument-close > .shell {
 	/* A column flex item with auto inline margins shrink-wraps; keep the shell full width. */
@@ -633,7 +623,12 @@ html[lang="ja"] .monument-hero h1 span {
 		padding-bottom: 350px;
 	}
 	.monument-close__art {
-		--dot: 2px;
+		right: 0;
+		width: 100%;
+		height: 340px;
+		aspect-ratio: auto;
+		object-fit: cover;
+		object-position: right bottom;
 	}
 	.monumental-home .monument-close h2 {
 		max-width: 15ch;
@@ -653,13 +648,33 @@ html[lang="ja"] .monument-hero h1 span {
 .monumental-home [class~="bg-primary/15"]:not(a, button) {
 	background-color: var(--home-pale);
 }
+/* Match the element to the image's intrinsic ratio so fades start at the
+   visible artwork edge, not at the top of an object-fit letterbox. */
+.monument-hero__art {
+	mask-image:
+		linear-gradient(to right, transparent, black 18%),
+		linear-gradient(to bottom, transparent, black 8%, black 92%, transparent);
+	mask-composite: intersect;
+}
+@media (max-width: 767px) {
+	.monument-hero__art {
+		mask-image: linear-gradient(to bottom, transparent, black 12%, black 90%, transparent);
+		mask-composite: add;
+	}
+}
 .monumental-home footer .shell > .mt-12 > .flex {
 	flex-wrap: wrap;
 	justify-content: center;
 }
+.monument-close__art {
+	mask-image: linear-gradient(to right, transparent, black 18%);
+}
 @media (max-width: 767px) {
 	.monument-hero__colophon {
 		display: none;
+	}
+	.monument-close__art {
+		mask-image: linear-gradient(to bottom, transparent, black 15%);
 	}
 }
 /* Embedded live product demonstrations retain the application's dark palette. */
@@ -779,4 +794,17 @@ html[lang="ja"] .monument-hero h1 span {
 
 .monument-hero__headline-accent {
 	color: var(--home-orange);
+}
+
+/* The panorama is one continuous scene, cropped from the left as needed.
+   Keep the temple anchored on the right without stretching its proportions. */
+@media (min-width: 1800px) {
+	.monument-hero__art {
+		width: 100%;
+		height: calc(var(--monument-hero-h) - 76px);
+		object-fit: cover;
+		object-position: right bottom;
+		mask-image: linear-gradient(to bottom, transparent, black 8%, black 85%, transparent);
+		mask-composite: add;
+	}
 }

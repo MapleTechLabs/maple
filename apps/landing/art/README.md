@@ -1,10 +1,10 @@
 # Homepage artwork
 
-The homepage and the footer print their art as dots. `bun run --cwd apps/landing generate:dots` reads the plates listed in `scripts/dot-art.ts` and writes two files each to `public/art/`: `*-dots.png`, the still picture at one pixel per dot, and `*-tone.webp`, the same picture before dithering, for the live version. Commit both after replacing a plate.
+The homepage and the footer print these engravings as dots. `bun run --cwd apps/landing generate:dots` reads the engravings listed in `scripts/dot-art.ts` and writes a tone plate for each to `public/art/*-tone.avif`. Commit the plates after replacing an engraving.
 
-- Hero: [maple-rome-dots.webp](rome-dots-prompt.md)
-- Proof chapter: [maple-aqueduct.webp](aqueduct-prompt.md)
+- Hero: [maple-rome-balanced.webp](rome-prompt.md), and [maple-rome-ultrawide.webp](rome-ultrawide-prompt.md) from 1800px
+- Proof chapter: `public/art/maple-compare-panorama.webp`, which the compare pages show as it is
 - Closing arch: [maple-rome-arch.webp](rome-arch-prompt.md)
-- Footer: [maple-footer-colonnade.webp](footer-colonnade-prompt.md)
+- Footer: [maple-footer-courtyard.webp](footer-courtyard-prompt.md)
 
-[`maple-rome-balanced.webp`](rome-prompt.md) is the earlier engraved hero. It stays as the style reference for the feature illustrations and on the social cards. The [pricing illustration](pricing-trade-route-prompt.md) and the other pictures in `public/art/` are already optimized. Product screenshots are separate.
+The [pricing illustration](pricing-trade-route-prompt.md) and the other pictures in `public/art/` are already optimized. Product screenshots are separate.

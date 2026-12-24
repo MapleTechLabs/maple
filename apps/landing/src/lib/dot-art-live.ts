@@ -2,10 +2,10 @@ import { Number as Num } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 /**
- * Brings a `DotArt` picture to life: light drifts slowly across it, and the dots thin out under the
- * cursor and close again behind it. The canvas holds one pixel per dot and takes the picture's own
- * classes, so the same CSS sizes it and cuts the dots round. The still picture stays in place for
- * touch screens, reduced motion and browsers without WebGL2.
+ * Prints a `DotArt` plate as dots into a canvas with one pixel per dot, sized to the box the page
+ * gives it. With a mouse the picture is alive: light drifts slowly across it, and the dots thin out
+ * under the cursor and close again behind it. Touch screens and reduced motion get one still print;
+ * without WebGL2 the plate stays as it is.
  */
 
 const TRAIL = 16
@@ -27,6 +27,7 @@ precision highp float;
 uniform sampler2D tones;
 uniform vec3 ink;
 uniform float time;
+uniform float drift;
 uniform float radius;
 uniform vec3 trail[${TRAIL}];
 out vec4 color;
@@ -56,11 +57,11 @@ float threshold(ivec2 p) {
 void main() {
 	ivec2 size = textureSize(tones, 0);
 	ivec2 dot = ivec2(int(gl_FragCoord.x), size.y - 1 - int(gl_FragCoord.y));
-	float tone = texelFetch(tones, dot, 0).r;
+	float tone = texelFetch(tones, dot, 0).a;
 	vec2 at = vec2(dot);
 
-	float light = noise(at / 46.0 - time * vec2(0.22, 0.05)) * 0.65 + noise(at / 17.0 - time * vec2(0.34, -0.08)) * 0.35;
-	tone *= 1.0 + (light - 0.5) * 1.1;
+	float light = noise(at / 70.0 - time * vec2(0.22, 0.05)) * 0.65 + noise(at / 26.0 - time * vec2(0.34, -0.08)) * 0.35;
+	tone *= 1.0 + (light - 0.5) * drift;
 
 	float touch = 0.0;
 	for (int i = 0; i < ${TRAIL}; i++) {
@@ -96,23 +97,40 @@ const approach = (from: number, to: number, seconds: number, pace: number) =>
 const toDots = (at: number, edge: number, size: number, dots: number) =>
 	Num.multiply(Num.divideUnsafe(Num.subtract(at, edge), nonZeroOr(size, 1)), dots)
 
-const start = (still: HTMLImageElement, tones: HTMLImageElement, ink: ReadonlyArray<number>) => {
+/** The plate as the box shows it, at one pixel per dot: `object-fit: cover`, then `object-position`. */
+const crop = (box: HTMLElement, plate: HTMLImageElement, cols: number, rows: number) => {
+	const canvas = new OffscreenCanvas(cols, rows)
+	const context = canvas.getContext("2d")
+	if (!context) return undefined
+	const scale = Num.max(
+		Num.divideUnsafe(cols, nonZeroOr(plate.naturalWidth, 1)),
+		Num.divideUnsafe(rows, nonZeroOr(plate.naturalHeight, 1)),
+	)
+	const width = Num.multiply(plate.naturalWidth, scale)
+	const height = Num.multiply(plate.naturalHeight, scale)
+	const [x = 50, y = 50] = getComputedStyle(box).objectPosition.split(" ").map(Number.parseFloat)
+	context.imageSmoothingQuality = "high"
+	context.drawImage(
+		plate,
+		Num.multiply(Num.subtract(cols, width), Num.divideUnsafe(x, 100)),
+		Num.multiply(Num.subtract(rows, height), Num.divideUnsafe(y, 100)),
+		width,
+		height,
+	)
+	return canvas
+}
+
+const start = (box: HTMLElement, plate: HTMLImageElement, ink: ReadonlyArray<number>, alive: boolean) => {
 	const canvas = document.createElement("canvas")
-	canvas.width = tones.naturalWidth
-	canvas.height = tones.naturalHeight
-	const gl = canvas.getContext("webgl2", { antialias: false, depth: false })
+	const gl = canvas.getContext("webgl2", { antialias: false, depth: false, preserveDrawingBuffer: !alive })
 	const program = gl ? compile(gl) : undefined
-	if (!gl || !program) return
-	canvas.className = still.className
-	canvas.style.cssText = still.style.cssText
-	canvas.setAttribute("aria-hidden", "true")
+	if (!gl || !program) return undefined
 
 	gl.useProgram(program)
 	gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-	gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
-	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tones)
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
 	gl.uniform3f(gl.getUniformLocation(program, "ink"), ink[0] ?? 0, ink[1] ?? 0, ink[2] ?? 0)
+	gl.uniform1f(gl.getUniformLocation(program, "drift"), alive ? 1 : 0)
 	const uniforms = {
 		time: gl.getUniformLocation(program, "time"),
 		radius: gl.getUniformLocation(program, "radius"),
@@ -121,16 +139,53 @@ const start = (still: HTMLImageElement, tones: HTMLImageElement, ink: ReadonlyAr
 
 	// Positions are in dots. The head eases after the pointer; the rest is where it has been.
 	const pointer = { x: 0, y: 0, over: false, seen: false }
+	const cursor = { x: 0, y: 0, inPage: false }
 	let trail: Array<{ x: number; y: number; weight: number }> = []
 	const trailData = new Float32Array(Num.multiply(TRAIL, 3))
 	let presence = 0
 	let time = 0
 	let last = 0
 	let queued = 0
-	let onScreen = false
+
+	const print = () => {
+		gl.uniform1f(uniforms.time, time)
+		gl.uniform1f(uniforms.radius, toDots(RADIUS, 0, canvas.clientWidth, canvas.width))
+		gl.uniform3fv(uniforms.trail, trailData)
+		gl.drawArrays(gl.TRIANGLES, 0, 3)
+	}
+
+	/** Fits the grid to the box and prints at once, so a resize never shows an empty canvas. */
+	const fit = () => {
+		const pitch = nonZeroOr(Number.parseFloat(getComputedStyle(box).getPropertyValue("--dot")), 2)
+		const cols = Math.ceil(Num.divideUnsafe(box.clientWidth, pitch))
+		const rows = Math.ceil(Num.divideUnsafe(box.clientHeight, pitch))
+		const tones = cols > 0 && rows > 0 ? crop(box, plate, cols, rows) : undefined
+		if (!tones) return
+		canvas.width = cols
+		canvas.height = rows
+		canvas.style.width = `${Num.multiply(cols, pitch)}px`
+		canvas.style.height = `${Num.multiply(rows, pitch)}px`
+		gl.viewport(0, 0, cols, rows)
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tones)
+		print()
+	}
+
+	/** Read on every frame, because scrolling moves the picture under a cursor that stands still. */
+	const locate = () => {
+		const { left, right, top, bottom, width, height } = canvas.getBoundingClientRect()
+		pointer.over =
+			cursor.inPage &&
+			Num.between(cursor.x, { minimum: left, maximum: right }) &&
+			Num.between(cursor.y, { minimum: top, maximum: bottom })
+		if (!pointer.over) return
+		pointer.x = toDots(cursor.x, left, width, canvas.width)
+		pointer.y = toDots(cursor.y, top, height, canvas.height)
+		pointer.seen = true
+	}
 
 	const draw = (now: number) => {
 		queued = requestAnimationFrame(draw)
+		locate()
 		const engaged = pointer.over || presence > 0.01
 		const elapsed = Num.subtract(now, last)
 		if (!engaged && elapsed < IDLE_FRAME_MS) return
@@ -156,70 +211,63 @@ const start = (still: HTMLImageElement, tones: HTMLImageElement, ink: ReadonlyAr
 		trailData.fill(0)
 		trail.forEach((point, i) => trailData.set([point.x, point.y, point.weight], Num.multiply(i, 3)))
 
-		gl.viewport(0, 0, canvas.width, canvas.height)
-		gl.uniform1f(uniforms.time, time)
-		gl.uniform1f(uniforms.radius, toDots(RADIUS, 0, canvas.clientWidth, canvas.width))
-		gl.uniform3fv(uniforms.trail, trailData)
-		gl.drawArrays(gl.TRIANGLES, 0, 3)
+		print()
 	}
 
 	const stopping = new AbortController()
 	const { signal } = stopping
-	addEventListener(
-		"pointermove",
-		(event) => {
-			if (!onScreen) return
-			const box = canvas.getBoundingClientRect()
-			pointer.x = toDots(event.clientX, box.left, box.width, canvas.width)
-			pointer.y = toDots(event.clientY, box.top, box.height, canvas.height)
-			pointer.over =
-				Num.between(event.clientX, { minimum: box.left, maximum: box.right }) &&
-				Num.between(event.clientY, { minimum: box.top, maximum: box.bottom })
-			pointer.seen ||= pointer.over
-		},
-		{ passive: true, signal },
-	)
-	document.documentElement.addEventListener("pointerleave", () => (pointer.over = false), { signal })
+	if (alive) {
+		addEventListener(
+			"pointermove",
+			(event) => {
+				cursor.x = event.clientX
+				cursor.y = event.clientY
+				cursor.inPage = true
+			},
+			{ passive: true, signal },
+		)
+		document.documentElement.addEventListener("pointerleave", () => (cursor.inPage = false), { signal })
+	}
 
 	const screen = new IntersectionObserver((entries) => {
-		onScreen = entries.at(-1)?.isIntersecting ?? false
 		cancelAnimationFrame(queued)
-		if (onScreen) queued = requestAnimationFrame(draw)
+		if (alive && entries.at(-1)?.isIntersecting) queued = requestAnimationFrame(draw)
 	})
+	const resized = new ResizeObserver(fit)
 	const stop = () => {
 		stopping.abort()
 		screen.disconnect()
+		resized.disconnect()
 		cancelAnimationFrame(queued)
 		canvas.remove()
-		still.style.visibility = ""
 	}
 	canvas.addEventListener("webglcontextlost", stop, { signal })
-	matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", stop, { signal })
+	// A `<picture>` swaps its file at a breakpoint.
+	plate.addEventListener("load", fit, { signal })
 
-	still.after(canvas)
-	still.style.visibility = "hidden"
-	draw(performance.now())
-	cancelAnimationFrame(queued)
-	screen.observe(canvas)
+	box.append(canvas)
+	fit()
+	screen.observe(box)
+	resized.observe(box)
+	return stop
 }
 
-/** Loads a picture's tones once it is near the screen, then swaps the live canvas in. */
-export const enliven = (still: HTMLImageElement) => {
-	const { tone, ink } = still.dataset
-	if (!tone || !ink) return
-	if (!matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches)
-		return
-	const near = new IntersectionObserver(
-		(entries) => {
-			if (!entries.some((entry) => entry.isIntersecting)) return
-			near.disconnect()
-			const tones = new Image()
-			tones.addEventListener("load", () => start(still, tones, ink.split(" ").map(Number)), {
-				once: true,
-			})
-			tones.src = tone
-		},
-		{ rootMargin: "300px" },
+/** Prints the picture once its plate has loaded. */
+export const printDots = (box: HTMLElement) => {
+	const plate = box.querySelector("img")
+	const { ink } = box.dataset
+	if (!plate || !ink) return
+	const motion = matchMedia(
+		"(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
 	)
-	near.observe(still)
+	const begin = () => start(box, plate, ink.split(" ").map(Number), motion.matches)
+	const ready = () => {
+		let stop = begin()
+		motion.addEventListener("change", () => {
+			stop?.()
+			stop = begin()
+		})
+	}
+	if (plate.complete && plate.naturalWidth > 0) ready()
+	else plate.addEventListener("load", ready, { once: true })
 }

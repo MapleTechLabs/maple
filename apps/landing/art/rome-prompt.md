@@ -1,6 +1,6 @@
 # Roman hero
 
-The earlier hero, `maple-rome-balanced.webp`, still used on the social cards. Generated with built-in GPT Image Gen.
+Current asset: `maple-rome-balanced.webp`. Generated with built-in GPT Image Gen.
 
 Reference: https://x.com/i/status/2097207950389764518
 

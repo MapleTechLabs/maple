@@ -1,0 +1,55 @@
+import { afterEach, expect, it, vi } from "vitest"
+import { printDots } from "./dot-art-live"
+
+// Left half solid ink, right half empty, twice as wide as it is tall.
+const PLATE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="100" height="100"/></svg>')}`
+
+const mount = async (style: string) => {
+	document.body.innerHTML = `<div data-ink="237 146 53" style="--dot:2px;position:relative;${style}"><img src="${PLATE}" alt=""></div>`
+	const box = document.body.querySelector("div")
+	const plate = document.body.querySelector("img")
+	if (!box || !plate) throw new Error("not mounted")
+	await plate.decode()
+	printDots(box)
+	return box
+}
+
+/** Whether a dot is printed, counted from the canvas's top left. */
+const printed = (canvas: HTMLCanvasElement, x: number, y: number) => {
+	const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d")
+	copy?.drawImage(canvas, 0, 0)
+	return copy?.getImageData(x, y, 1, 1).data[3] === 255
+}
+
+afterEach(() => {
+	vi.restoreAllMocks()
+	document.body.innerHTML = ""
+})
+
+it("prints the whole plate across the box, one pixel per dot", async () => {
+	const canvas = (await mount("width:401px;height:200px")).querySelector("canvas")
+	if (!canvas) throw new Error("no canvas")
+	expect([canvas.width, canvas.height, canvas.style.width]).toEqual([201, 100, "402px"])
+	expect(printed(canvas, 2, 50)).toBe(true)
+	expect(printed(canvas, 98, 50)).toBe(true)
+	expect(printed(canvas, 104, 50)).toBe(false)
+	expect(printed(canvas, 198, 50)).toBe(false)
+})
+
+it("crops the plate the way the box places it", async () => {
+	const right = await mount("width:200px;height:200px;object-position:right bottom")
+	const canvas = right.querySelector("canvas")
+	if (!canvas) throw new Error("no canvas")
+	expect(printed(canvas, 5, 50)).toBe(false)
+})
+
+it("prints again at the new size when the box changes", async () => {
+	const box = await mount("width:400px;height:200px")
+	box.style.width = "300px"
+	await vi.waitFor(() => expect(box.querySelector("canvas")?.width).toBe(150))
+})
+
+it("leaves the plate in place without WebGL2", async () => {
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
+	expect((await mount("width:400px;height:200px")).querySelector("canvas")).toBeNull()
+})
