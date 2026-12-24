@@ -139,11 +139,13 @@ export const readKnownDays = Effect.fn("MigrationImport.readKnownDays")(function
 		const live = service.liveSince[signal] ?? serviceLiveSince(service.liveSince) ?? now
 		const isKnown = (row: (typeof rows)[KnownSignal][number]) => {
 			const before = row.environment === "" ? Num.min(live, migration.createdAt) : live
+			const firstSeen = parseWarehouseDateTime(row.firstSeen)
 			return (
 				row.service === service.service &&
 				!Arr.some(own, (day) => day.signal === signal && day.day === row.day) &&
 				isProductionEnvironment(row.environment) &&
-				Num.sum(parseWarehouseDateTime(row.firstSeen), HOUR_MS) <= before
+				// Of logs and spans only the hour is known, so all of it has to be before.
+				(signal === "metrics" ? firstSeen < before : Num.sum(firstSeen, HOUR_MS) <= before)
 			)
 		}
 		return Arr.dedupe(Arr.map(Arr.filter(rows[signal], isKnown), ({ day }) => day))

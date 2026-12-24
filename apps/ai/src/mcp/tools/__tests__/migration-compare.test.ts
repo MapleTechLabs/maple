@@ -367,6 +367,8 @@ const compare = (kind: Kind, expected: ReadonlyArray<unknown>, over: Record<stri
 const sql = (db: TestDb, text: string, params: unknown[] = []) =>
 	Effect.promise(() => executeSql(db, text, params))
 
+const NOT_SENT = "Not compared: the old tool's number was not sent"
+
 const WIDGETS = [
 	{ name: "Checkout p95 latency", value: 412 },
 	{ name: "requests", value: 1010 },
@@ -450,13 +452,19 @@ describe("compare_migration_item", () => {
 		withItems(() =>
 			Effect.gen(function* () {
 				const { parts } = yield* compare("dashboard", Arr.take(WIDGETS, 2))
-				// A table only has to run.
-				expect(Arr.map(parts, (part) => part.matches)).toEqual([false, true, true])
+				expect(Arr.map(parts, (part) => part.matches)).toEqual([false, true, false])
+				expect(parts[2]).toMatchObject({ actual: 2, note: NOT_SENT })
+				// A table only has to run when the agent says so.
+				const ran = yield* compare("dashboard", [
+					...Arr.take(WIDGETS, 2),
+					{ name: "w-routes", value: null },
+				])
+				expect(ran.parts[2]).toMatchObject({ matches: true, note: "Ran without error. Rows" })
 				const partial = yield* compare("dashboard", Arr.drop(WIDGETS, 1))
 				expect(partial.parts[0]).toMatchObject({
 					expected: null,
 					matches: false,
-					note: "Not compared: the old tool's number was not sent",
+					note: NOT_SENT,
 				})
 				expect(
 					yield* refusal(

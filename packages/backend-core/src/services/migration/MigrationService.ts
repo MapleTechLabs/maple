@@ -494,6 +494,8 @@ export class MigrationService extends Context.Service<
 			orgId: OrgId,
 			about: {
 				readonly agent?: string | undefined
+				/** The migration this is about, when it was read before. Else the open one. */
+				readonly migrationId?: MigrationId
 				readonly keepsBlocker?: boolean
 				readonly wakesImport?: boolean
 			},
@@ -504,7 +506,7 @@ export class MigrationService extends Context.Service<
 			const { id, written } = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
-						const seen = yield* seeAgent(db, orgId, now, { agent: about.agent })
+						const seen = yield* seeAgent(db, orgId, now, about)
 						if (Option.isNone(seen)) {
 							return yield* new MigrationNotFoundError({
 								message:
@@ -623,7 +625,7 @@ export class MigrationService extends Context.Service<
 			const open = yield* touch(orgId, {})
 			const startedAt = yield* Clock.currentTimeMillis
 			yield* requireCheckMayStart(open, startedAt)
-			return yield* report(orgId, { wakesImport: true }, (db, migration, now) =>
+			return yield* report(orgId, { migrationId: open.id, wakesImport: true }, (db, migration, now) =>
 				writeCheckFinished(db, migration, input.summary, now),
 			)
 		})

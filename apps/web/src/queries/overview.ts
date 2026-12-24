@@ -457,7 +457,7 @@ export class GetSetupServices extends Query.Service<GetSetupServices>()("maple/G
 	)
 }
 
-/** Shared quick-start localStorage read; invalidated whenever Overview or Settings writes it. */
+/** Shared quick-start localStorage read; invalidated whenever a page writes it. */
 export const QuickStartTag = Query.Tag("quick-start")
 
 /** The stored quick-start progress, read once per mount; the page keeps its own edits on top. */

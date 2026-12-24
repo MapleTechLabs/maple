@@ -68,7 +68,6 @@ import {
 	failFile,
 	finishFile,
 	forgetObjects,
-	isDayComplete,
 	loadFilesOfDay,
 	saveFileProgress,
 	sumImportedFiles,
@@ -537,7 +536,7 @@ export class MigrationImportService extends Context.Service<
 				return { _tag: "DayChanged" } as const
 			}
 
-			const claimed = yield* dbExecute((db) => claimFile(db, file))
+			const claimed = yield* dbExecute((db) => db.transaction(claimFile(db, file)))
 			if (Option.isNone(claimed)) return { _tag: "DayChanged" } as const
 			const started = claimed.value
 			let row = started
@@ -688,9 +687,6 @@ export class MigrationImportService extends Context.Service<
 		/** Every file of one day. Returns why it stopped early. */
 		const importDay = Effect.fnUntraced(function* (turn: Turn, day: ImportDay, toolName: string) {
 			const files = yield* dbExecute((db) => loadFilesOfDay(db, turn.migration, day))
-			// Asked after the files are read: a file replaced later has another key, so its import won't begin.
-			const isComplete = yield* dbExecute((db) => isDayComplete(db, turn.migration, day))
-			if (!isComplete) return null
 			return yield* untilStopped(Stream.fromIterable(files), (file) =>
 				Effect.tap(importFile(turn, file), (stop) =>
 					stop === null ? Effect.void : handleStop(turn.migration, file, stop, toolName),
@@ -874,7 +870,11 @@ export class MigrationImportService extends Context.Service<
 			)
 			if (stop === null || stop._tag === "TimeIsUp" || stop._tag === "DayChanged") {
 				const endedAt = yield* Clock.currentTimeMillis
-				yield* updateMigration(migration, { nextAttemptAt: Num.sum(endedAt, NEXT_DAY_MS) })
+				yield* updateMigration(migration, {
+					nextAttemptAt: Num.sum(endedAt, NEXT_DAY_MS),
+					// Days that came after the end: results cached before now don't hold them.
+					...(migration.importState === "done" ? { importFinishedAt: endedAt } : undefined),
+				})
 			}
 			const after = yield* readMigration(migration.orgId, migration.id)
 			return earliest(Option.getOrNull(after)?.nextAttemptAt ?? null, lookAgainAt)

@@ -16,6 +16,7 @@ import {
 	type MigrationToolRow,
 } from "@maple/db/tables"
 import {
+	MIGRATION_ISSUES_MAX,
 	MIGRATION_ITEMS_MAX,
 	MIGRATION_ITEMS_PER_REPORT,
 	MIGRATION_SERVICES_MAX,
@@ -420,28 +421,32 @@ export const writeItems = Effect.fnUntraced(function* (
 			kind: item.kind,
 			sourceId: item.source_id,
 			sourceUrl: linkFor(item.source_url) ?? known?.sourceUrl ?? null,
-			name: cleanLine(item.name) ?? item.source_id,
+			name: cleanLine(item.name) ?? cleanLine(item.source_id) ?? item.kind,
 			...mergeItem(known, item, link?.id ?? null),
 			createdAt: known?.createdAt ?? now,
 			updatedAt: now,
 		}
 	})
-	// Issues come from files and have a limit of their own.
-	const added = Arr.filter(rows, (row) => row.kind !== "issue" && !before.has(itemKey(row)))
-	if (added.length > 0) {
+	const added = Arr.filter(rows, (row) => !before.has(itemKey(row)))
+	// Most issues come from files, so they have a limit of their own.
+	const checkRoom = Effect.fnUntraced(function* (isIssue: boolean, most: number) {
+		const more = Arr.filter(added, (row) => (row.kind === "issue") === isIssue).length
+		if (more === 0) return
 		const total = yield* db.run(
 			PG.from(MigrationItems)
 				.select(() => ({ count: PG.count() }))
 				.where(($) => [
 					$.orgId.eq(migration.orgId),
 					$.migrationId.eq(migration.id),
-					$.kind.neq("issue"),
+					isIssue ? $.kind.eq("issue") : $.kind.neq("issue"),
 				]),
 		)
-		if (Num.sum(total[0]?.count ?? 0, added.length) > MIGRATION_ITEMS_MAX) {
-			return yield* invalid(`A migration holds at most ${MIGRATION_ITEMS_MAX} items.`)
+		if (Num.sum(total[0]?.count ?? 0, more) > most) {
+			return yield* invalid(`A migration holds at most ${most} ${isIssue ? "issues" : "items"}.`)
 		}
-	}
+	})
+	yield* checkRoom(true, MIGRATION_ISSUES_MAX)
+	yield* checkRoom(false, MIGRATION_ITEMS_MAX)
 	yield* db.run(
 		PG.insertInto(MigrationItems)
 			.values(rows)
@@ -459,6 +464,18 @@ export const writeItems = Effect.fnUntraced(function* (
 				}),
 			}),
 	)
+	// Something was made after the check: it is not over, and an alert among it is asked about.
+	const isUnchecked = Arr.some(
+		rows,
+		(row) => row.state === "created" && row.checkState === "unchecked" && isLinkedKind(row.kind),
+	)
+	if (isUnchecked && migration.checkFinishedAt !== null) {
+		yield* db.run(
+			PG.update(Migrations)
+				.set({ checkFinishedAt: null, alertsDecidedAt: null })
+				.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(migration.id)]),
+		)
+	}
 	const moved = Arr.filter(rows, (row) => before.get(itemKey(row))?.state !== row.state)
 	yield* writeActivity(
 		db,
@@ -515,10 +532,12 @@ export const writePullRequest = Effect.fnUntraced(function* (
 			)
 		}
 	}
-	const isNewState = known?.state !== report.state
+	// Merged stays merged: a person may have said so before the agent noticed.
+	const state = known?.state === "merged" ? known.state : report.state
+	const isNewState = known?.state !== state
 	const next = {
 		purpose: report.purpose,
-		state: report.state,
+		state,
 		stateChangedAt: known === undefined || isNewState ? now : known.stateChangedAt,
 		title: cleanLine(report.title) ?? known?.title ?? null,
 		updatedAt: now,
@@ -535,7 +554,7 @@ export const writePullRequest = Effect.fnUntraced(function* (
 			.onConflictDoUpdate({ target: ["migrationId", "url"], set: next }),
 	)
 	if (!isNewState) return
-	const line = PULL_REQUEST_LINES[report.state]
+	const line = PULL_REQUEST_LINES[state]
 	yield* writeActivity(db, migration, actor, now, [
 		{ tone: line.tone, text: `${line.text}: ${pullRequestLabel(url)}`, detail: next.title },
 	])
@@ -574,7 +593,8 @@ export const writeProblem = Effect.fnUntraced(function* (
 	report: MigrationProblemReport,
 	now: number,
 ) {
-	const problem = cleanLine(report.problem) ?? report.problem
+	const problem = cleanLine(report.problem)
+	if (problem === null) return yield* invalid("The problem has no words. Say in one line what went wrong.")
 	const known = yield* db.run(
 		PG.from(MigrationProblems)
 			.select("id")

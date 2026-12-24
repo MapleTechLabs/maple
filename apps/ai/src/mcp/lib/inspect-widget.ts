@@ -210,6 +210,14 @@ function applyReduceToValue(
 		return { value: null, reason: `no values found for field "${field}"` }
 	}
 
+	return aggregateValues(values, aggregate)
+}
+
+/** One number out of several, as a stat tile shows it. */
+export function aggregateValues(
+	values: ReadonlyArray<number>,
+	aggregate: string,
+): { value: number | null; reason?: string } {
 	switch (aggregate) {
 		case "sum":
 			return { value: Arr.reduce(values, 0, (a, b) => Num.sum(a, b)) }

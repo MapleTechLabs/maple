@@ -179,7 +179,7 @@ import {
 	seededSetupHealthTab,
 } from "../setup-health/SetupHealthTab"
 import { MigrationsTab } from "../migrations/MigrationsTab"
-import { ListMigrations } from "../../../queries/migration"
+import { ListMigrations, RefreshMigration } from "../../../queries/migration"
 import { ReadAiTriageSettings, ReadOpenRouterKey } from "../../../queries/settings-ai"
 import type { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"
 import {
@@ -490,6 +490,7 @@ const fixtureData = (answers: SettingsAnswers) =>
 		DeleteDataSource.toLayer(() => Effect.never),
 		RefreshDataSources.toLayer(() => Effect.void),
 		ListMigrations.toLayer(() => answers.migrations ?? Effect.never),
+		RefreshMigration.toLayer(() => Effect.void),
 		ReadIngestOverview.toLayer(() => answers.ingestOverview ?? Effect.never),
 		ReadIngestKeys.toLayer(() => answers.ingestKeys ?? Effect.never),
 		ListRecommendations.toLayer(() => answers.recommendations ?? Effect.never),

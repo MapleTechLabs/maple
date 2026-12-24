@@ -113,7 +113,7 @@ describe("checkMigrationFile", () => {
 					toJson({ ...log, level: "info" }),
 					toJson({ ...log, severity: "loud" }),
 					toJson({ ...log, time: "yesterday" }),
-					toJson({ ...log, time: "2026-12-01T25:00:00Z" }),
+					toJson({ ...log, time: "2026-02-30T10:00:00Z" }),
 					toJson({ ...log, attributes: { nested: { a: 1 } } }),
 					toJson({ ...log, trace_id: "ABC" }),
 				],
@@ -139,7 +139,7 @@ describe("checkMigrationFile", () => {
 					field: "time",
 					problem: "Expected an ISO 8601 time with a time zone, like 2026-12-22T14:03:07.123Z.",
 				},
-				{ line: 8, field: "time", problem: "Expected a time that exists." },
+				{ line: 8, field: "time", problem: "Expected a day that exists." },
 				{
 					line: 9,
 					field: "attributes.nested",

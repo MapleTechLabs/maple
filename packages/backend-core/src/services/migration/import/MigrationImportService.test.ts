@@ -831,6 +831,44 @@ describe("MigrationImportService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("knows a day by a metric point from before the switch, also within its hour", () => {
+		const world = makeWorld()
+		const day = "2026-12-09"
+		const switchAt = Date.UTC(2026, 11, 9, 10, 15)
+		const point = (at: number, service: string) => ({
+			service,
+			environment: "production",
+			day,
+			firstSeen: formatWarehouseDateTime(at),
+		})
+		return Effect.gen(function* () {
+			yield* seedLive({ services: { api: live(switchAt), web: live(switchAt) } })
+			world.warehouse.set("migrationMetricDays", [{ day }])
+			world.warehouse.set("migrationKnownDays", [
+				point(switchAt - 45 * MINUTE_MS, "api"),
+				// Its first live point.
+				point(switchAt, "web"),
+			])
+			yield* sendDay(DAY, logs(DAY, 1))
+			yield* turn
+			const services = yield* Database.use((database) =>
+				database.execute((db) =>
+					db.run(
+						PG.from(MigrationServices)
+							.select("service", "knownDays")
+							.where(($) => [$.orgId.eq(ORG)])
+							.orderBy(["service", "asc"]),
+					),
+				),
+			)
+			// The same times of logs and spans are the hour they are in.
+			assert.deepStrictEqual(services, [
+				{ service: "api", knownDays: { traces: [], logs: [], metrics: [day] } },
+				{ service: "web", knownDays: { traces: [], logs: [], metrics: [] } },
+			])
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("does not start while it can't tell what Maple has", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {
@@ -915,9 +953,16 @@ describe("MigrationImportService", () => {
 			)
 			const day = "2026-12-10"
 			yield* sendDay(day, gzipRecords([{ ...log(day, 1, "late"), time: `${day}T08:00:00Z` }]))
+			const before = (yield* migrationRow()).importFinishedAt ?? 0
 			yield* nextTurn
 			assert.strictEqual(world.sent.length, sent + 1)
-			assert.strictEqual((yield* migrationRow()).importState, "done")
+			// Later than before: results cached until now lack that day.
+			assert.deepInclude(yield* migrationRow(), {
+				importState: "done",
+				importFinishedAt: before + 15_000,
+			})
+			yield* nextTurn
+			assert.strictEqual((yield* migrationRow()).importFinishedAt, before + 15_000)
 		}).pipe(Effect.provide(world.layer))
 	})
 
@@ -999,13 +1044,13 @@ describe("MigrationImportService", () => {
 
 			yield* complete
 			const context = yield* Effect.context<MigrationFilesService>()
-			// The old second part is replaced while the first one is imported.
-			world.during.push(Effect.orDie(Effect.provideContext(send(1, 7), context)))
+			// The last part is replaced while the first one is imported: the second one waits too.
+			world.during.push(Effect.orDie(Effect.provideContext(send(2, 7), context)))
 			yield* nextTurn
 			assert.deepStrictEqual(yield* sent, [5])
 			yield* complete
 			yield* nextTurn
-			assert.deepStrictEqual(yield* sent, [5, 7, 1])
+			assert.deepStrictEqual(yield* sent, [5, 1, 7])
 		}).pipe(Effect.provide(world.layer))
 	})
 
