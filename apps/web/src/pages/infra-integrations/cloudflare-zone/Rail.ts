@@ -52,7 +52,7 @@ export const ZoneRail = <M>(h: Html.H<M>, inputs: ZoneRailInputs<M>) => {
 			DetailRailMetaRow(h, {
 				icon: "StopwatchIcon",
 				label: "latency",
-				value: hasLatency ? "reported" : "not on this plan",
+				value: zoneRow === null ? null : hasLatency ? "reported" : "not on this plan",
 			}),
 		),
 		dns === null
