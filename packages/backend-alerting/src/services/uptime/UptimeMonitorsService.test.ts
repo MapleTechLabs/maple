@@ -440,13 +440,23 @@ describe("UptimeMonitorsService", () => {
 					assert.strictEqual(up.state.status, "up")
 					assert.isNotNull(up.state.lastPingAt)
 
+					// A tighter schedule waits for its first ping; another edit leaves the state alone.
+					yield* service.update(ORG, monitor.id, { name: "backup", updatedBy: USER })
+					assert.strictEqual((yield* service.get(ORG, monitor.id)).state.status, "up")
+					yield* service.update(ORG, monitor.id, {
+						config: { ...heartbeatConfig, schedule: { _tag: "interval", seconds: 60 } },
+						updatedBy: USER,
+					})
+					assert.strictEqual((yield* service.get(ORG, monitor.id)).state.status, "pending")
+					yield* service.recordPing(token, true)
+
 					yield* service.recordPing(token, false)
 					const down = yield* service.get(ORG, monitor.id)
 					assert.strictEqual(down.state.status, "down")
 					assert.strictEqual(down.state.consecutiveFailures, 1)
 					assert.deepStrictEqual(
 						Arr.map(down.state.recent, (check) => check.ok),
-						[true, false],
+						[true, true, false],
 					)
 
 					const unknown = yield* Effect.flip(service.recordPing("not-a-real-token-000000", true))

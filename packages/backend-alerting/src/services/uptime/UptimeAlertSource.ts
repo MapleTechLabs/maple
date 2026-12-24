@@ -1,4 +1,9 @@
-import { heartbeatCheckState, recordHeartbeatCheck, toUptimePersistenceError } from "./uptime-state"
+import {
+	heartbeatCheckState,
+	heartbeatWaitingSince,
+	recordHeartbeatCheck,
+	toUptimePersistenceError,
+} from "./uptime-state"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { UptimeMonitorStates, UptimeMonitors } from "@maple/db/tables"
 import { UNGROUPED_GROUP_KEY, UptimeMonitorPersistenceError } from "@maple/domain/http"
@@ -82,15 +87,10 @@ export interface HeartbeatWatch {
 export const isHeartbeatOverdue = (monitor: HeartbeatWatch, nowMs: number): boolean => {
 	if (monitor.config._tag !== "heartbeat" || !monitor.enabled) return false
 	if (monitor.status !== "up" && monitor.status !== "pending") return false
-	const waitingSince =
-		monitor.status === "pending"
-			? Num.ReducerMax.combineAll([
-					monitor.lastPingAt ?? 0,
-					monitor.statusChangedAt ?? 0,
-					monitor.createdAt,
-				])
-			: (monitor.lastPingAt ?? monitor.createdAt)
-	return Option.exists(heartbeatDeadline(monitor.config, waitingSince), (deadline) => nowMs > deadline)
+	return Option.exists(
+		heartbeatDeadline(monitor.config, heartbeatWaitingSince(monitor)),
+		(deadline) => nowMs > deadline,
+	)
 }
 
 /** The probe fields the staleness check reads. */
