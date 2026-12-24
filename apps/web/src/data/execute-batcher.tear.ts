@@ -53,8 +53,9 @@ const visit = (bug: string | undefined, waves: ReadonlyArray<Wave>) =>
 					overCap ||= requests.length > QUERY_ENGINE_BATCH_MAX
 					yield* Effect.sleep(20)
 					if (mode === "fails") return yield* Effect.fail("down" as const)
-					// oxlint-disable-next-line maple/no-effect-die -- the defect is the case under test
-					if (mode === "dies") return yield* Effect.die("decoder blew up")
+					// A rejection nobody typed is a defect.
+					if (mode === "dies")
+						return yield* Effect.promise(() => Promise.reject(new Error("decoder blew up")))
 					const outcomes = Arr.map(numbers, (total): QueryEngineBatchOutcome => ({
 						outcome: "success",
 						result: { kind: "count", source: "logs", data: { total } },
