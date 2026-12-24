@@ -154,7 +154,10 @@ export class MigrationService extends Context.Service<
 		readonly recordComparison: (
 			orgId: OrgId,
 			comparison: MigrationComparison,
-		) => Effect.Effect<{ readonly migration: V2Migration; readonly item: V2MigrationItem }, ReportError>
+		) => Effect.Effect<
+			{ readonly migration: V2Migration; readonly item: V2MigrationItem },
+			ReportError | MigrationConflictError
+		>
 		/** Some of the items that were not compared yet or differ. */
 		readonly itemsToCheck: (
 			orgId: OrgId,
@@ -486,8 +489,6 @@ export class MigrationService extends Context.Service<
 			orgId: OrgId,
 			about: {
 				readonly agent?: string | undefined
-				/** The migration this is about, when it was read before. Else the open one. */
-				readonly migrationId?: MigrationId
 				readonly keepsBlocker?: boolean
 				readonly wakesImport?: boolean
 			},
@@ -581,8 +582,11 @@ export class MigrationService extends Context.Service<
 		) {
 			const migration = yield* touch(orgId, {})
 			const now = yield* Clock.currentTimeMillis
-			yield* requireCheckMayStart(migration, now)
-			return yield* dbExecute((db) => findItemToCheck(db, { orgId, id: migration.id }, ref))
+			const owner = { orgId, id: migration.id }
+			if (migration.check_started_at === null) {
+				yield* dbExecute((db) => requireCheckMayStart(db, owner, now))
+			}
+			return yield* dbExecute((db) => findItemToCheck(db, owner, ref))
 		})
 		const recordComparison = Effect.fn("MigrationService.recordComparison")(function* (
 			orgId: OrgId,
@@ -614,10 +618,7 @@ export class MigrationService extends Context.Service<
 			orgId: OrgId,
 			input: { readonly summary?: string | null | undefined },
 		) {
-			const open = yield* touch(orgId, {})
-			const startedAt = yield* Clock.currentTimeMillis
-			yield* requireCheckMayStart(open, startedAt)
-			return yield* report(orgId, { migrationId: open.id, wakesImport: true }, (db, migration, now) =>
+			return yield* report(orgId, { wakesImport: true }, (db, migration, now) =>
 				writeCheckFinished(db, migration, input.summary, now),
 			)
 		})

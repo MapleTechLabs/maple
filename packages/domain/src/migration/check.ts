@@ -71,6 +71,7 @@ const sameNumbers = (before: ReadonlyArray<MigrationCheckPart>, now: ReadonlyArr
 			old.name === part.name &&
 			old.expected === part.expected &&
 			old.actual === part.actual &&
+			old.unit === part.unit &&
 			old.matches === part.matches &&
 			// Without a number the note says why there is none.
 			(part.actual !== null || old.note === part.note),

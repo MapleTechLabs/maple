@@ -33,7 +33,9 @@ export const endMigration = Effect.fnUntraced(function* (
 	const agents = yield* db.run(
 		PG.from(MigrationAgents)
 			.select("apiKeyId")
-			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)]),
+			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id)])
+			// A key that is being rolled right now is revoked under its new id.
+			.forUpdate(),
 	)
 	const keys = Arr.getSomes(Arr.map(agents, ({ apiKeyId }) => Option.fromNullOr(apiKeyId)))
 	if (Arr.isReadonlyArrayNonEmpty(keys)) yield* revokeActiveKeys(db, keys, now)
