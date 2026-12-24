@@ -48,5 +48,8 @@ describe("the number of an SQL widget", () => {
 	it("is the rows of a widget that shows no single number", () => {
 		expect(valueOfRows(widgetOf(), dataOf(ROWS))).toMatchObject({ value: 2, isRowCount: true })
 		expect(valueOfRows(widgetOf(), dataOf([{ amount: 5 }]))).toMatchObject({ value: 5 })
+		expect(valueOfRows({ ...widgetOf(), visualization: "table" }, dataOf([{ amount: 5 }]))).toMatchObject(
+			{ value: 1, isRowCount: true },
+		)
 	})
 })

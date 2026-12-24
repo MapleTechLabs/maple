@@ -67,7 +67,11 @@ const sameNumbers = (before: ReadonlyArray<MigrationCheckPart>, now: ReadonlyArr
 	Arr.every(
 		Arr.zip(before, now),
 		([old, part]) =>
-			old.name === part.name && old.expected === part.expected && old.actual === part.actual,
+			old.name === part.name &&
+			old.expected === part.expected &&
+			old.actual === part.actual &&
+			// Without a number the note says why there is none.
+			(part.actual !== null || old.note === part.note),
 	)
 
 /** An accepted difference stays accepted only while it is that very difference. */

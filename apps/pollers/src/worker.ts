@@ -93,6 +93,15 @@ const props = Effect.gen(function* () {
 const cronGateFor = (env: Record<string, unknown>) =>
 	productionGateFor(env, ["MAPLE_POLLERS_ALLOW_NONPROD", "MAPLE_ALERTING_ALLOW_NONPROD"])
 
+const cronsEnabled = (env: Record<string, unknown>) => Effect.map(cronGateFor(env), (gate) => gate.enabled)
+
+/** A migration's import touches only the stage's own data, which a PR preview shares with nobody. */
+const migrationsEnabled = (env: Record<string, unknown>) =>
+	Effect.map(
+		cronGateFor(env),
+		(gate) => gate.enabled || Option.exists(gate.environment, (name) => /^pr-\d+$/.test(name)),
+	)
+
 const logWakeFailure = (wake: PostMergeWake, retrying: boolean, cause?: string) =>
 	Effect.logWarning(
 		retrying
@@ -139,9 +148,10 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			disabledFallback: A,
 			retryFallback: Effect.Effect<A>,
 			effect: Effect.Effect<A, E>,
+			enabled = cronsEnabled(environment),
 		): Effect.Effect<A> =>
 			Effect.gen(function* () {
-				if (!(yield* cronGateFor(environment)).enabled) return disabledFallback
+				if (!(yield* enabled)) return disabledFallback
 				return yield* effect
 			}).pipe(
 				Effect.timeout("4 minutes"),
@@ -235,6 +245,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					Effect.flatMap(scheduled, ({ runMigrationImportWake }) =>
 						runMigrationImportWake(environment, migrationUploads, email, orgId, migrationId),
 					),
+					migrationsEnabled(environment),
 				),
 		})
 
@@ -379,7 +390,8 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					env,
 					secretName: POLLERS_CLUSTER_SECRET,
 					schema: PollersClusterTrigger,
-					enabled: Effect.map(cronGateFor(env), (gate) => gate.enabled),
+					enabled: ({ _tag }) =>
+						_tag === "MigrationImport" ? migrationsEnabled(env) : cronsEnabled(env),
 					onTrigger: (trigger) =>
 						cluster.provide(dispatchPollersClusterTrigger(trigger)).pipe(
 							Effect.withSpan("pollers.cluster.trigger", {

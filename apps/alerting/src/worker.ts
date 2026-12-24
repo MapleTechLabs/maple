@@ -377,7 +377,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					env,
 					secretName: ALERTING_CLUSTER_SECRET,
 					schema: AlertingClusterTrigger,
-					enabled: Effect.map(cronGateFor(env), (gate) => gate.enabled),
+					enabled: () => Effect.map(cronGateFor(env), (gate) => gate.enabled),
 					onTrigger: (trigger) =>
 						cluster.provide(dispatchAlertingClusterTrigger(trigger)).pipe(
 							Effect.withSpan("alerting.cluster.trigger", {
