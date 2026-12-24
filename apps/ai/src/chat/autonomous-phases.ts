@@ -36,7 +36,7 @@ export interface PhaseTurn {
 	readonly text: string
 	readonly history: ReadonlyArray<ChatMessage>
 	readonly closeOut?: boolean
-	/** A restart's or continuation's agent: the session's, with only what is left of the pass's clock. */
+	/** The phase's agent: the session's, with only what is left of the pass's clock. */
 	readonly agent?: AgentDefinition
 }
 
@@ -106,7 +106,7 @@ export const runAutonomousPhases = <E, R>(input: AutonomousPhasesInput<E, R>): E
 				? undefined
 				: { ...agent, budget: { ...agent.budget, maxDuration: Duration.millis(remaining) } }
 		})
-		yield* phase("pass", { text, history: input.prior })
+		yield* phase("pass", { text, history: input.prior, agent })
 		const continuePrompt = completion.continuePrompt
 		// A pass stopped for failing tool calls is usually a bad start, not an impossible task: it
 		// starts over once from the kickoff, inside the same wall clock, without the failed calls.
