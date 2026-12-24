@@ -111,6 +111,34 @@ describe("ErrorIssueWorkflowService", () => {
 				)
 			}).pipe(Effect.provide(makeLayer()))
 
+			// a release to a state the issue cannot move to leaves the holder holding it
+			yield* Effect.gen(function* () {
+				const workflow = yield* ErrorIssueWorkflowService
+				const actors = yield* ErrorActorsService
+				const database = yield* Database
+				const holder = yield* actors.ensureUserActor(ORG, USER)
+				const issueId = asIssueId(randomUUID())
+				const now = yield* Clock.currentTimeMillis
+				yield* seedIssue(issueId, {
+					workflowState: "in_review",
+					leaseHolderActorId: holder.id,
+					claimedAt: now,
+					leaseExpiresAt: now + 60_000,
+				})
+				const refused = yield* Effect.flip(
+					workflow.releaseIssue(ORG, holder.id, issueId, { transitionTo: "todo" }),
+				)
+				assert.strictEqual(refused._tag, "@maple/http/errors/ErrorIssueTransitionError")
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssues)
+							.select("leaseHolderActorId")
+							.where(($) => [$.orgId.eq(ORG), $.id.eq(issueId)]),
+					),
+				)
+				assert.strictEqual(rows[0]?.leaseHolderActorId, holder.id)
+			}).pipe(Effect.provide(makeLayer()))
+
 			// hydrates activity rollups: comments, agent notes, and non-abandoned PR links
 			yield* Effect.gen(function* () {
 				const workflow = yield* ErrorIssueWorkflowService

@@ -870,6 +870,11 @@ const make: Effect.Effect<
 		if (current.leaseHolderActorId !== null && current.leaseHolderActorId !== actorId) {
 			return yield* leaseConflict(issueId, current)
 		}
+		const target: WorkflowState =
+			opts?.transitionTo ?? (current.workflowState === "in_progress" ? "todo" : current.workflowState)
+		// Before the lease goes: a refused move must leave the holder holding it.
+		if (target !== current.workflowState)
+			yield* validateTransition(issueId, current.workflowState, target)
 		// Guard on the holder the check above saw: a claim committed in between wins.
 		const released = yield* dbExecute((db) =>
 			db.run(
@@ -896,8 +901,6 @@ const make: Effect.Effect<
 			payload: opts?.note ? { note: opts.note } : {},
 			timestamp,
 		})
-		const target: WorkflowState =
-			opts?.transitionTo ?? (current.workflowState === "in_progress" ? "todo" : current.workflowState)
 		let next = yield* requireIssue(orgId, issueId)
 		if (target !== next.workflowState) {
 			next = yield* applyTransition(orgId, actorId, next, target, {
