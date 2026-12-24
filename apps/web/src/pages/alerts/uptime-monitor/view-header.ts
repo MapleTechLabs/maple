@@ -192,7 +192,12 @@ export const KpiRail = (h: H, v: UptimeView) => {
 				value: last === null ? "Not yet" : Ago(h, v, last.at),
 				tone: last !== null && !last.ok ? "crit" : "neutral",
 				compact: true,
-				subline: last === null ? "The first check runs shortly" : lastResult(last),
+				subline:
+					last !== null
+						? lastResult(last)
+						: displayStatus(monitor) === "paused"
+							? "This monitor is paused"
+							: "The first check runs shortly",
 			})
 	const recentCount = monitor.state.recent.length
 	if (isHeartbeat) {

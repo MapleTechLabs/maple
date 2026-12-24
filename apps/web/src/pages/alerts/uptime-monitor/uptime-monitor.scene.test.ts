@@ -1,9 +1,22 @@
+import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
-import { Effect, String as Str } from "effect"
+import { toLoadFailure } from "@maple/views/data/load-failure"
+import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
+import { monitorOf } from "./def"
+import { uptimeMonitorFixtureProps } from "./fixtures"
+import { ReadUptimeClock, UptimeMonitorMessage } from "./messages"
+import { Effect, Option, String as Str } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
-import { incidentRow, NOW } from "../../../kit/alert-test-rows"
+import { incidentRow, NOW, ORG } from "../../../kit/alert-test-rows"
 import { traceHref } from "../../../kit/uptime/commands"
-import { downMonitor, heartbeatMonitor, MONITOR_RULE } from "../../../kit/uptime/test-monitors"
+import {
+	downMonitor,
+	heartbeatMonitor,
+	httpMonitor,
+	MONITOR_RULE,
+	pausedMonitor,
+} from "../../../kit/uptime/test-monitors"
 
 import {
 	button,
@@ -176,6 +189,16 @@ describe("uptime monitor page", () => {
 					})
 					s.click(pickFailed)
 					s.expect(inside(checks, text("TLS handshake failed"))).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a paused monitor promises no check
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ monitor: pausedMonitor(), stats: checkStats() })
+					s.expect(text("No checks in the last 24 hours. This monitor is paused.")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
