@@ -1,7 +1,7 @@
 import { Number as Num, Array as Arr, Effect, Order, pipe, Record } from "effect"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { ListServicesInput, ListedService } from "./types"
-import { aggregateServiceRows, weightedAvg } from "./aggregation"
+import { aggregateServiceRows, estimatedCounts, weightedAvg } from "./aggregation"
 
 /**
  * A service's namespaces, busiest first by the throughput of its rows together. Each row holds
@@ -9,12 +9,14 @@ import { aggregateServiceRows, weightedAvg } from "./aggregation"
  * environment is not listed.
  */
 const namespacesOf = (
-	rows: ReadonlyArray<{ readonly serviceNamespace: string; readonly throughput: number }>,
+	rows: ReadonlyArray<{ readonly serviceNamespace: string } & Parameters<typeof estimatedCounts>[0]>,
 ): ReadonlyArray<string> =>
 	pipe(
 		Arr.filter(rows, (row) => row.serviceNamespace !== ""),
 		Arr.groupBy((row) => row.serviceNamespace),
-		Record.map((group) => Arr.reduce(group, 0, (total, row) => Num.sum(total, row.throughput))),
+		Record.map((group) =>
+			Arr.reduce(group, 0, (total, row) => Num.sum(total, estimatedCounts(row).throughput)),
+		),
 		Record.toEntries,
 		Arr.sort(Order.mapInput(Order.flip(Order.Number), ([, throughput]: [string, number]) => throughput)),
 		Arr.map(([namespace]) => namespace),
@@ -44,8 +46,8 @@ export const listServices = Effect.fn("Observability.listServices")(function* (i
 		Arr.map(([name, svc]): ListedService => ({
 			name,
 			namespaces: svc.namespaces,
-			throughput: svc.throughput,
-			errorCount: svc.errorCount,
+			throughput: Num.round(svc.throughput, 0),
+			errorCount: Num.round(svc.errorCount, 0),
 			errorRate: svc.throughput > 0 ? Num.divideUnsafe(svc.errorCount, svc.throughput) : 0,
 			p50Ms: weightedAvg(svc.weightedP50, svc.throughput),
 			p95Ms: weightedAvg(svc.weightedP95, svc.throughput),
