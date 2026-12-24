@@ -216,9 +216,8 @@ const hunt = (
 	).pipe(
 		Effect.map((report) => {
 			if (Option.isNone(report)) return false
-			input.review.coverage.observe(
-				"pr_file_diff",
-				textOf(Arr.filter(group, (section) => !isCut(section))),
+			input.review.coverage.observeHunted(
+				Arr.flatMap(group, (section) => (isCut(section) ? [] : [section.path])),
 			)
 			const { childFindings } = input.review
 			childFindings.settleHunted(
@@ -245,6 +244,11 @@ export const settleFinding = (
 	if (!verdict.real || !verdict.introduced) return []
 	if (verdict.weight === "minor") return [{ ...finding, severity: "info" }]
 	return [finding.severity === "info" ? { ...finding, severity: "warn" } : finding]
+}
+
+interface CheckedFinding {
+	readonly finding: PrReviewFindingSubmission
+	readonly verdict: Verdict | undefined
 }
 
 /** One checker over up to {@link CHECK_GROUP} findings; without its report they all stand. */
@@ -290,7 +294,7 @@ const check = (
 			"\n\n",
 		),
 	).pipe(
-		Effect.map((report) => {
+		Effect.map((report): ReadonlyArray<CheckedFinding> => {
 			const verdicts = Option.getOrElse(report, (): ReadonlyArray<Verdict> => [])
 			return Arr.map(findings, (finding, index) => ({
 				finding,
@@ -301,30 +305,37 @@ const check = (
 		}),
 	)
 
-/** Every hunted finding checked against the code, and the review left with the ones that hold. */
+/**
+ * Every hunted finding checked against the code, and the review left with the ones that hold. Answers
+ * the ones no checker judged, which stand: a slow checker never costs the review a bug.
+ */
 const checkHunted = (input: BugHuntInput, sections: ReadonlyArray<DiffSection>) =>
 	Effect.gen(function* () {
 		const hunted = [...input.review.childFindings.hunted()]
-		if (hunted.length === 0) return
-		const checked = yield* Effect.forEach(
+		if (hunted.length === 0) return []
+		// Kept as each checker ends, so a timeout loses only the verdicts still being worked out.
+		const verdicts = new Map<PrReviewFindingSubmission, Verdict>()
+		yield* Effect.forEach(
 			Arr.chunksOf(hunted, CHECK_GROUP),
-			(findings) => check(input, findings, sections),
-			{ concurrency: CONCURRENCY },
-		).pipe(
-			Effect.map((groups) => groups.flat()),
-			// Unchecked, every finding stands: a slow checker never costs the review a bug.
-			Effect.timeoutOption(CHECK_MAX_DURATION),
+			(findings) =>
+				check(input, findings, sections).pipe(
+					Effect.map((checked) => {
+						for (const { finding, verdict } of checked)
+							if (verdict !== undefined) verdicts.set(finding, verdict)
+					}),
+				),
+			{ concurrency: CONCURRENCY, discard: true },
+		).pipe(Effect.timeoutOrElse({ duration: CHECK_MAX_DURATION, orElse: () => Effect.void }))
+		const checked = Arr.map(hunted, (finding) => ({ finding, verdict: verdicts.get(finding) }))
+		input.review.childFindings.settleHunted(
+			Arr.flatMap(checked, ({ finding, verdict }) => settleFinding(finding, verdict)),
 		)
-		if (Option.isNone(checked)) return
-		const kept = Arr.flatMap(checked.value, ({ finding, verdict }) => settleFinding(finding, verdict))
-		input.review.childFindings.settleHunted(kept)
 		const dropped = Arr.filter(
-			checked.value,
+			checked,
 			({ finding, verdict }) => settleFinding(finding, verdict).length === 0,
 		)
 		yield* Effect.annotateCurrentSpan({
-			"maple.pr_review.hunt.checked": Arr.filter(checked.value, ({ verdict }) => verdict !== undefined)
-				.length,
+			"maple.pr_review.hunt.checked": verdicts.size,
 			"maple.pr_review.hunt.dropped": dropped.length,
 			// The reasons quote the customer's code: only Maple's own org records them.
 			...(dropped.length > 0 && input.checker.content === "record"
@@ -340,17 +351,20 @@ const checkHunted = (input: BugHuntInput, sections: ReadonlyArray<DiffSection>) 
 					}
 				: undefined),
 		})
+		return Arr.filter(hunted, (finding) => !verdicts.has(finding))
 	})
 
 /** What the review pass is told of a hunt: what it found, and what is left for the pass to do. */
 export const huntBriefing = (
 	findings: ReadonlyArray<PrReviewFindingSubmission>,
 	unread: ReadonlyArray<string>,
+	/** Of `findings`, the ones no checker judged. */
+	unchecked: ReadonlyArray<PrReviewFindingSubmission> = [],
 ): string =>
 	Arr.join(
 		[
 			"## Bug hunt",
-			"A stronger model already read every changed hunk for correctness, security and performance defects, and each thing it found was checked against the code. " +
+			"A stronger model already read the changed hunks for correctness, security and performance defects, and what it found was checked against the code. " +
 				"Do not hunt for them again and do not call review_files; it is not available in this review.",
 			findings.length === 0
 				? "Nothing it found held."
@@ -361,16 +375,23 @@ export const huntBriefing = (
 							...Arr.map(
 								findings,
 								(finding) =>
-									`- ${finding.path}:${finding.line} (${finding.severity}) ${finding.title} | ${finding.body}`,
+									`- ${unchecked.includes(finding) ? "NOT CHECKED " : ""}${finding.path}:${finding.line} (${finding.severity}) ${finding.title} | ${finding.body}`,
 							),
+							...(unchecked.length === 0
+								? []
+								: [
+										"Check each one marked NOT CHECKED yourself before you submit: read the code it names, and dismiss it unless you can trace what it describes.",
+									]),
 						],
 						"\n",
 					),
 			"What is left is yours: observability of the production work the diff adds, personal data and secrets in telemetry, the repository's written rules, tests, and every earlier finding the kickoff lists as open. " +
-				"Read the diffs of the files those concern with pr_file_diff, several per call, then submit with one coverage row per unit of production work it adds.",
+				"The hunt looked for none of that, so read every changed file's diff yourself with pr_file_diff, several per call, then submit with one coverage row per unit of production work the diff adds.",
 			...(unread.length === 0
 				? []
-				: [`The hunt did not cover these files; review them in full: ${Arr.join(unread, ", ")}.`]),
+				: [
+						`The hunt did not cover these files; review them in full, for bugs too: ${Arr.join(unread, ", ")}.`,
+					]),
 		],
 		"\n\n",
 	)
@@ -405,7 +426,7 @@ const huntThenBrief = (input: BugHuntInput) =>
 			Effect.timeoutOrElse({ duration: HUNT_MAX_DURATION, orElse: () => Effect.void }),
 		)
 		const found = input.review.childFindings.hunted().length
-		yield* checkHunted(input, sections)
+		const unchecked = yield* checkHunted(input, sections)
 		const kept = input.review.childFindings.hunted()
 		const unread = input.review.coverage.unread()
 		yield* Effect.annotateCurrentSpan({
@@ -418,7 +439,7 @@ const huntThenBrief = (input: BugHuntInput) =>
 		})
 		// No hunter finished: the pass reviews the pull request as if there had been no hunt.
 		if (reported === 0) return input.kickoff
-		return `${input.kickoff}\n\n${huntBriefing(kept, unread)}`
+		return `${input.kickoff}\n\n${huntBriefing(kept, unread, unchecked)}`
 	}).pipe(
 		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 			Effect.logWarning("Bug hunt failed; reviewing without it").pipe(

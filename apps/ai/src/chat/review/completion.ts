@@ -230,7 +230,7 @@ const buildReviewCompletion = (
 	// files what it has and a not_applicable verdict reads nothing, so neither is held.
 	const unreadToRefuse = (verdict: PrReviewVerdict): ReadonlyArray<string> => {
 		if (partial || refusedUnread || verdict === "not_applicable") return []
-		const unread = coverage.unread()
+		const unread = coverage.unreadByPass()
 		refusedUnread = unread.length > 0
 		return unread
 	}
@@ -292,7 +292,7 @@ const buildReviewCompletion = (
 			const report =
 				coverage.wholeDiff() === true &&
 				!partial &&
-				unreviewed.length === 0 &&
+				coverage.unreadByPass().length === 0 &&
 				normalized.report.verdict !== "not_applicable"
 					? new PrReviewReport({ ...merged, wholeDiff: true })
 					: merged

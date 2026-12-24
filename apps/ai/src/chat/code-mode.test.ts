@@ -126,7 +126,9 @@ const toolResults = (prompt: Prompt.Prompt) =>
 const reviewState = () => ({
 	coverage: {
 		observe: () => {},
+		observeHunted: () => {},
 		unread: () => [],
+		unreadByPass: () => [],
 		wholeDiff: () => true,
 		progress: () => ({ due: [], read: [] }),
 	},

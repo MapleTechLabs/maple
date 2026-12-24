@@ -12,8 +12,12 @@ import { Number as Num, Array as Arr } from "effect"
 export interface ReviewCoverage {
 	/** One successful tool answer, by tool name. */
 	readonly observe: (tool: string, answer: string) => void
-	/** Reviewed files with a patch whose diff no `pr_file_diff` answer has shown yet, in listing order. */
+	/** Files a bug hunter read, for bugs alone: the pass still owes them its other checks. */
+	readonly observeHunted: (paths: ReadonlyArray<string>) => void
+	/** Reviewed files with a patch whose diff nobody has read yet, in listing order. */
 	readonly unread: () => ReadonlyArray<string>
+	/** The ones the pass or its children have not read, a hunter's reads aside. */
+	readonly unreadByPass: () => ReadonlyArray<string>
 	/**
 	 * The kickoff names no narrower scope and a file listing arrived: every reviewed file was due,
 	 * not only what changed since. Without a listing nothing is due, so nothing was checked.
@@ -34,6 +38,7 @@ export const makeReviewCoverage = (kickoff: string): ReviewCoverage => {
 		(scope === undefined || scope.includes(path)) && !pathIgnored(path, ignored)
 	const due = new Set<string>()
 	const read = new Set<string>()
+	const hunted = new Set<string>()
 	let listed = false
 	return {
 		observe: (tool, answer) => {
@@ -44,9 +49,13 @@ export const makeReviewCoverage = (kickoff: string): ReviewCoverage => {
 				for (const path of pathsInDiffAnswer(answer)) read.add(path)
 			}
 		},
-		unread: () => Arr.filter([...due], (path) => !read.has(path)),
+		observeHunted: (paths) => {
+			for (const path of paths) hunted.add(path)
+		},
+		unread: () => Arr.filter([...due], (path) => !read.has(path) && !hunted.has(path)),
+		unreadByPass: () => Arr.filter([...due], (path) => !read.has(path)),
 		wholeDiff: () => scope === undefined && listed,
-		progress: () => ({ due: [...due], read: [...read] }),
+		progress: () => ({ due: [...due], read: [...new Set([...read, ...hunted])] }),
 	}
 }
 

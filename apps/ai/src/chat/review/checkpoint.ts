@@ -107,6 +107,10 @@ export const checkpointedReviewState = (input: {
 				// Every Maple answer comes through here; only these two change what is due or read.
 				if (tool === "pr_changed_files" || tool === "pr_file_diff") persist()
 			},
+			observeHunted: (paths) => {
+				coverage.observeHunted(paths)
+				persist()
+			},
 		},
 		ledger: {
 			...ledger,

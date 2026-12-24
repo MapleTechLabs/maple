@@ -143,7 +143,10 @@ describe("withBugHunt", () => {
 		assert.include(start.text, KICKOFF)
 		assert.include(start.text, "src/a.ts:1 (warn) `x` drops the last order")
 		assert.deepEqual(review.coverage.unread(), [])
+		// Read for bugs alone, so the pass is still held to reading both.
+		assert.deepEqual(review.coverage.unreadByPass(), ["src/a.ts", "src/b.ts"])
 		assert.lengthOf(review.childFindings.hunted(), 1)
+		assert.notInclude(start.text, "NOT CHECKED")
 		// Both diffs and the description open the hunt; the repository's rules do not.
 		const opening = Arr.getUnsafe(prompts, 0)
 		assert.include(opening, "### src/a.ts")
@@ -187,9 +190,10 @@ describe("withBugHunt", () => {
 	})
 
 	it("keeps every finding when the checker never reports", async () => {
-		const { review } = await huntWith((prompt) => (isCheck(prompt) ? prose : report([BUG])))
+		const { start, review } = await huntWith((prompt) => (isCheck(prompt) ? prose : report([BUG])))
 
 		assert.lengthOf(review.childFindings.hunted(), 1)
+		assert.include(start.text, "NOT CHECKED src/a.ts:1")
 	})
 
 	it("stops asking for a path that comes back under another name", async () => {
@@ -217,7 +221,7 @@ describe("withBugHunt", () => {
 			],
 		)
 		assert.deepEqual(review.coverage.unread(), ["src/long.ts"])
-		assert.include(start.text, "review them in full: src/long.ts")
+		assert.include(start.text, "review them in full, for bugs too: src/long.ts")
 	})
 
 	it("leaves the review as it was when the hunter never reports", async () => {

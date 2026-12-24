@@ -43,4 +43,18 @@ describe("makeReviewCoverage", () => {
 			assert.isTrue(coverage.wholeDiff())
 		},
 	)
+
+	it("owes the pass a file only a bug hunter read, though it is not unread", () => {
+		const coverage = makeReviewCoverage("Review pull request #7.")
+		coverage.observe(
+			"pr_changed_files",
+			Arr.join(
+				["- src/a.ts · modified · +1/-0 · source", "- src/b.ts · modified · +1/-0 · source"],
+				"\n",
+			),
+		)
+		coverage.observeHunted(["src/a.ts"])
+		assert.deepEqual(coverage.unread(), ["src/b.ts"])
+		assert.deepEqual(coverage.unreadByPass(), ["src/a.ts", "src/b.ts"])
+	})
 })

@@ -732,11 +732,42 @@ export const runChatSessionTurn = (
 							),
 							Match.exhaustive,
 						)
-						return { runTenant, target, pullRequest, dataSourcesSection, model, huntModel }
+						// What the pass runs on when the hunt comes to nothing, as it would have without one.
+						const unhuntedModel = Option.isNone(huntModel)
+							? model
+							: yield* reviews
+									.reviewModel(tenant.orgId)
+									.pipe(
+										Effect.map((chosen) =>
+											resolveReviewModel(
+												settings,
+												tags,
+												chosen,
+												agent.autonomousReasoning === true,
+											),
+										),
+									)
+						return {
+							runTenant,
+							target,
+							pullRequest,
+							dataSourcesSection,
+							model,
+							unhuntedModel,
+							huntModel,
+						}
 					}),
 				)
 				if (preflight === undefined) return
-				const { runTenant, target, pullRequest, dataSourcesSection, model, huntModel } = preflight
+				const {
+					runTenant,
+					target,
+					pullRequest,
+					dataSourcesSection,
+					model,
+					unhuntedModel,
+					huntModel,
+				} = preflight
 
 				// Clone the commit while the model reads the diff, rather than when its first source tool
 				// asks and waits on it. Forked OUTSIDE the preflight connection scope so the background
@@ -929,7 +960,7 @@ export const runChatSessionTurn = (
 						tenant: runTenant,
 						origin,
 						toolExecutor,
-						model,
+						model: hunted ? model : unhuntedModel,
 						...Option.match(Option.fromUndefinedOr(dataSourcesSection), {
 							onNone: () => undefined,
 							onSome: (dataSourcesSection) => ({ orgContext: dataSourcesSection }),
@@ -1081,7 +1112,7 @@ export const runChatSessionTurn = (
 							yield* fileSavedFindings({
 								outcome,
 								review,
-								modelName: model.name,
+								modelName: (hunted ? model : unhuntedModel).name,
 								usage,
 								submit: (request) =>
 									reviews

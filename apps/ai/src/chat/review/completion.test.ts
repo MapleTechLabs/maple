@@ -28,7 +28,9 @@ const runFor = (partial = false): CompletionRun => ({
 /** Nothing unread and no whole-diff read: a pass whose coverage nobody is checking. */
 const UNWATCHED: ReviewCoverage = {
 	observe: () => {},
+	observeHunted: () => {},
 	unread: () => [],
+	unreadByPass: () => [],
 	wholeDiff: () => false,
 	progress: () => ({ due: [], read: [] }),
 }
@@ -60,7 +62,9 @@ describe("reviewCompletion", () => {
 	describe("with files unread", () => {
 		const coverage = (unread: ReadonlyArray<string>, wholeDiff = true): ReviewCoverage => ({
 			observe: () => {},
+			observeHunted: () => {},
 			unread: () => unread,
+			unreadByPass: () => unread,
 			wholeDiff: () => wholeDiff,
 			progress: () => ({ due: [], read: [] }),
 		})
@@ -273,7 +277,9 @@ describe("record_finding", () => {
 			partial,
 			coverage: {
 				observe: () => {},
+				observeHunted: () => {},
 				unread: () => unread,
+				unreadByPass: () => unread,
 				wholeDiff: () => true,
 				progress: () => ({ due: [], read: [] }),
 			},
