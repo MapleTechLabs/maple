@@ -11,6 +11,7 @@ final class TracesExploreModel {
 	var spanName = ""
 	let services = ServiceOptions()
 	private(set) var loader: ScreenLoader<[TraceSummary]>!
+	private(set) var hasMore = false
 	let api: any MapleAPI
 
 	/// The "Slow" chip's floor. One second is where the web's latency tone turns warn.
@@ -20,7 +21,9 @@ final class TracesExploreModel {
 	init(api: any MapleAPI, session: SessionController) {
 		self.api = api
 		loader = ScreenLoader(session: session, screen: Screen.traces, isEmpty: { $0.isEmpty }) { [unowned self] in
-			try await self.api.searchTraces(self.search, limit: Self.limit, cursor: nil).items
+			let page = try await self.api.searchTraces(self.search, limit: Self.limit, cursor: nil)
+			self.hasMore = page.hasMore
+			return page.items
 		}
 	}
 
@@ -89,12 +92,12 @@ struct TracesExploreView: View {
 		}
 	}
 
-	/// `12 traces`, or `50+ traces` for a full page; nil until something has loaded.
+	/// `12 traces`, or `50+ traces` when the server holds more; nil until something has loaded.
 	private func countLabel(_ model: TracesExploreModel) -> String? {
 		guard model.loader.state.hasContent else { return nil }
 		let count = model.loader.state.value?.count ?? 0
 		if count == 1 { return "1 trace" }
-		return "\(count)\(count == TracesExploreModel.limit ? "+" : "") traces"
+		return "\(count)\(model.hasMore ? "+" : "") traces"
 	}
 }
 
