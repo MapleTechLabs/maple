@@ -362,6 +362,20 @@ describe("ErrorsService.claimIssue audit events", () => {
 				assert.strictEqual(snoozed.snoozeUntil, until)
 				const untouched = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix")
 				assert.strictEqual(untouched.snoozeUntil, until)
+
+				// A caller that last saw another state must not clear a snooze it never read.
+				const stale = yield* Effect.flip(
+					errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
+						expectedState: "triage",
+						snoozeUntil: null,
+					}),
+				)
+				assert.strictEqual(stale._tag, "@maple/http/errors/ErrorIssueTransitionError")
+				const repeated = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
+					expectedState: "triage",
+					snoozeUntil: until,
+				})
+				assert.strictEqual(repeated.snoozeUntil, until)
 				const cleared = yield* errors.transitionIssue(ORG, actor.id, issueId, "wontfix", {
 					snoozeUntil: null,
 				})
