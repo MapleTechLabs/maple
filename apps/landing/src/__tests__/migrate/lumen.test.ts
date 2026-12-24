@@ -56,3 +56,25 @@ it("moves a tool Maple has never heard of", { timeout: 60_000 }, async () => {
 		status: "ok",
 	})
 })
+
+it(
+	"names a service Maple does not know after the first day that holds it, and once",
+	{ timeout: 60_000 },
+	async () => {
+		const noon = new Date(`${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}T12:00:00Z`)
+		const dayBefore = new Date(noon.getTime() - 86_400_000)
+		const lumen = makeFakeLumen({ lines: [lumenLine(noon, 1), lumenLine(dayBefore, 2)], spans: [] })
+		const maple = makeFakeMaple({ days: 2, services: ["cart"] })
+		const repo = repository([here("lumen.mjs")])
+		const env = { LUMEN_KEY, LUMEN_URL: await serve(lumen.fetch) }
+		await repo.run(["connect", CODE, "--api", await serve(maple.handler)])
+		await repo.run(["inventory", "--adapter", "lumen.mjs"], env)
+
+		const { code, output } = await repo.run(["upload", "--adapter", "lumen.mjs"], env)
+		expect(code, output).toBe(0)
+		const parts = output.split("note: not among the services reported to Maple: shop")
+		expect(parts, output).toHaveLength(2)
+		expect(parts[0]).toContain(`lumen logs ${noon.toISOString().slice(0, 10)} sent`)
+		expect(parts[1]).toContain(`lumen logs ${dayBefore.toISOString().slice(0, 10)} sent`)
+	},
+)

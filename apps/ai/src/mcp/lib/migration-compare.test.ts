@@ -2,7 +2,8 @@ import { DashboardWidgetSchema } from "@maple/domain/http"
 import { Array as Arr, Record as Rec, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import type { RawSqlInspectionData } from "./inspect-widget"
-import { valueOfQueries, valueOfRows } from "./migration-compare"
+import { outcomeOfWidget, valueOfQueries, valueOfRows } from "./migration-compare"
+import { NO_WIDGET_VARIABLES } from "./widget-variables"
 
 const widgetOf = (
 	reduceToValue?: { field: string; aggregate?: "first" | "sum" | "avg" },
@@ -80,7 +81,7 @@ describe("the number of an SQL widget", () => {
 	it("is not compared when the widget shows a ratio of its rows, or a sum over text", () => {
 		const computeRatio = { numeratorName: "ok", denominatorNames: ["all"] }
 		expect(valueOfRows(widgetOf(undefined, { computeRatio }), dataOf(ROWS))).toEqual({
-			failed: "Maple can't compare a widget that works its numbers out from several rows. Look at both",
+			failed: "Maple can't compare a widget that combines its rows or hides some. Look at both",
 		})
 		const sum = widgetOf({ field: "amount", aggregate: "sum" })
 		expect(valueOfRows(sum, dataOf([{ amount: "12" }, { amount: "n/a" }]))).toEqual({
@@ -89,11 +90,23 @@ describe("the number of an SQL widget", () => {
 	})
 
 	it("is the rows of a widget that shows no single number", () => {
-		expect(valueOfRows(widgetOf(), dataOf(ROWS))).toMatchObject({ value: 2, isRowCount: true })
-		expect(valueOfRows(widgetOf(), dataOf([{ amount: 5 }]))).toMatchObject({ value: 5 })
-		expect(valueOfRows({ ...widgetOf(), visualization: "table" }, dataOf([{ amount: 5 }]))).toMatchObject(
-			{ value: 1, isRowCount: true },
-		)
+		const table = { ...widgetOf(), visualization: "table" as const }
+		expect(valueOfRows(table, dataOf(ROWS))).toMatchObject({ value: 2, isRowCount: true })
+		expect(valueOfRows(table, dataOf([{ amount: 5 }]))).toMatchObject({ value: 1, isRowCount: true })
+	})
+
+	it("is not compared when the tile has no way to show one", () => {
+		expect(valueOfRows(widgetOf(), dataOf([{ amount: 5 }]))).toEqual({
+			failed: "This widget shows no number: its data source needs transform.reduceToValue",
+		})
+	})
+
+	it("is not compared when the options of a variable could not be listed", () => {
+		const table = { ...widgetOf(), visualization: "table" as const }
+		const variables = { ...NO_WIDGET_VARIABLES, unresolved: ["service"], unlisted: ["service"] }
+		expect(outcomeOfWidget(table, { kind: "raw_sql", data: dataOf(ROWS), variables })).toEqual({
+			failed: "Failed in Maple: the options of $service could not be listed",
+		})
 	})
 })
 
@@ -178,7 +191,15 @@ describe("the number of a widget with queries", () => {
 		expect(
 			valueOfQueries(widget({ queries: [query("a")], transform: ratio }), dataOfQueries("a")),
 		).toEqual({
-			failed: "Maple can't compare a widget that works its numbers out from several rows. Look at both",
+			failed: "Maple can't compare a widget that combines its rows or hides some. Look at both",
+		})
+		const hiding = widget({
+			resultShape: "timeseries",
+			queries: [query("a")],
+			transform: { hideSeries: { baseNames: ["a"] } },
+		})
+		expect(valueOfQueries(hiding, dataOfQueries("a"))).toEqual({
+			failed: "Maple can't compare a widget that combines its rows or hides some. Look at both",
 		})
 		const two = widget({ queries: [query("a"), query("b")] })
 		expect(valueOfQueries(two, dataOfQueries("a", "b"))).toEqual({

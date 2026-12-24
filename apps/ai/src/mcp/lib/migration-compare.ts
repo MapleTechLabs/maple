@@ -3,7 +3,7 @@
  * monitor over a period, each next to what the old tool showed. The agent sends only the old numbers.
  */
 import type { AlertRulePreviewFiringSpan } from "@maple/domain/http"
-import { AlertRulePreviewRequest, IsoDateTimeString } from "@maple/domain/http"
+import { AlertRulePreviewRequest, IsoDateTimeString, widgetTypeByVisualization } from "@maple/domain/http"
 import { scopeAllows } from "@maple/domain/http/v2"
 import { attainmentMatches, numbersMatch } from "@maple/domain/migration/check"
 import {
@@ -109,17 +109,15 @@ const partOf = (
 /** The widget changes its rows first and then shows one number of them. Inspecting reads the rows as they are. */
 const reducesChangedRows = (transform: ReturnType<typeof dataSourceTransform>): boolean =>
 	transform?.reduceToValue !== undefined &&
-	(transform.sortBy !== undefined ||
-		transform.limit !== undefined ||
-		transform.fieldMap !== undefined ||
-		transform.hideSeries !== undefined)
+	(transform.sortBy !== undefined || transform.limit !== undefined || transform.fieldMap !== undefined)
 const CHANGED_ROWS = "Maple can't compare one number of sorted, limited or renamed rows. Look at both"
 
-/** The widget works its numbers out from several rows, which inspecting does not do. */
+/** The widget works its numbers out from several rows or hides some lines, which inspecting does not do. */
 const combinesRows = (transform: ReturnType<typeof dataSourceTransform>): boolean =>
-	transform?.computeRatio !== undefined || transform?.flattenSeries !== undefined
-const COMBINED_ROWS =
-	"Maple can't compare a widget that works its numbers out from several rows. Look at both"
+	transform?.computeRatio !== undefined ||
+	transform?.flattenSeries !== undefined ||
+	transform?.hideSeries !== undefined
+const COMBINED_ROWS = "Maple can't compare a widget that combines its rows or hides some. Look at both"
 
 const shownRows = (rows: number, transform: ReturnType<typeof dataSourceTransform>): number =>
 	transform?.limit !== undefined && transform.limit > 0 ? Num.min(rows, transform.limit) : rows
@@ -215,6 +213,9 @@ export const valueOfRows = (
 		}
 		return { value: aggregateValues(Arr.map(cells, Number), aggregate).value, unit }
 	}
+	if (widgetTypeByVisualization(widget.visualization)?.isScalar === true) {
+		return { failed: "This widget shows no number: its data source needs transform.reduceToValue" }
+	}
 	const numbers = Arr.filter(
 		Arr.map(data.columns, (column) => (data.rowCount === 1 ? first?.[column] : undefined)),
 		isNumeric,
@@ -224,7 +225,11 @@ export const valueOfRows = (
 		: { value: shownRows(data.rowCount, transform), note: "Rows", isRowCount: true }
 }
 
-const outcomeOfWidget = (widget: DashboardWidget, inspection: InspectionOutcome): Outcome => {
+export const outcomeOfWidget = (widget: DashboardWidget, inspection: InspectionOutcome): Outcome => {
+	const [unlisted] = "variables" in inspection ? inspection.variables.unlisted : []
+	if (unlisted !== undefined) {
+		return { failed: `Failed in Maple: the options of $${unlisted} could not be listed` }
+	}
 	switch (inspection.kind) {
 		case "supported":
 			return valueOfQueries(widget, inspection.data)

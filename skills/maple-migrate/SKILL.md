@@ -87,7 +87,7 @@ node .maple-migration/run.mjs sample --adapter <tool>.mjs      # checks a few re
 { "sentry": { "web": "storefront" }, "datadog": { "checkout": "checkout-api" } }
 ```
 
-A service that is gone keeps its name. When one old project holds several services, change the adapter: where it sets `service`, take the tag or field that tells them apart.
+`sample` reads only a few records: `upload` names the others in a `note:` as it meets them. Stop it then, add them to the file and start it again. A service that is gone keeps its name. When one old project holds several services, change the adapter: where it sets `service`, take the tag or field that tells them apart.
 
 When every tool is `read` or `skipped`, call `report_migration_tools` with `{"tools":[],"finished":true}`.
 
@@ -129,7 +129,7 @@ Run it in the background with its output in a file. It sends the days selected i
 
 `DIFFERS` means the tool counts another number than the adapter read. Find out why, fix the adapter and send that day again with `--day <day> --again`. That works until Maple has imported the day, so look at the first lines soon.
 
-A line with `left out`, `note:` or `can be missing` is a gap in the history. Read the whole output for them, report each with `report_migration_problem`, so that it is on the Migration page, and tell the person before the old tool goes.
+A line with `left out`, `cut=`, `note:` or `can be missing` is a gap in the history. Read the whole output for them, report each with `report_migration_problem`, so that it is on the Migration page, and tell the person before the old tool goes.
 
 Exit codes of the runner: 0 done, or waiting as the last line says. 1 error in the adapter. 2 wrong command. 3 wrong records. 4 no access to the old tool. 5 Maple refused. 6 no answer for now, run it again. The message names what to fix.
 
@@ -175,7 +175,7 @@ You read the numbers from the old tool; Maple works out its own and decides whet
 node .maple-migration/run.mjs tool compare_migration_item @.maple-migration/compare.json
 ```
 
-- Dashboard: every widget by its title in Maple, or its id when two share a title. A single number: that number. A chart with one line: the total of the period when it counts something, else the average. A table or a chart with several lines: how many rows or lines, or `null` to only check that it runs. `null` anywhere else means the old tool shows no data.
+- Dashboard: every widget by its title in Maple, or its id when two share a title. A single number: that number. A chart with one line: the total of the period when it counts something, else the average, also for a line worked out from other queries. A table or a chart with several lines: how many rows or lines, or `null` to only check that it runs. `null` anywhere else means the old tool shows no data.
 - Alert: how often it fired, `{"name":"fired","value":0}`, and `last_value` if the old tool shows one.
 - SLO: `attainment`, in percent. Monitor: `interval_seconds`. Both in the same form.
 - Use the unit of the Maple widget. The answer shows it.

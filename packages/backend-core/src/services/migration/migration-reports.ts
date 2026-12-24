@@ -130,13 +130,13 @@ export const writeTools = Effect.fnUntraced(function* (
 				note:
 					state === "skipped"
 						? null
-						: tool.note === undefined
+						: tool.note == null
 							? (kept?.note ?? null)
 							: cleanLine(tool.note),
 				accessUrl:
 					state === "skipped"
 						? null
-						: tool.access_url === undefined
+						: tool.access_url == null
 							? (kept?.accessUrl ?? null)
 							: linkFor(tool.access_url),
 				createdAt: known?.createdAt ?? now,
