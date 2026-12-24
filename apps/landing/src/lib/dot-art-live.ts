@@ -100,7 +100,9 @@ const toDots = (at: number, edge: number, size: number, dots: number) =>
 
 /** The plate as the box shows it, at one pixel per dot: `object-fit: cover`, then `object-position`. */
 const crop = (box: HTMLElement, plate: HTMLImageElement, cols: number, rows: number) => {
-	const canvas = new OffscreenCanvas(cols, rows)
+	const canvas = document.createElement("canvas")
+	canvas.width = cols
+	canvas.height = rows
 	// The still print reads it back, which is slow from the GPU.
 	const context = canvas.getContext("2d", { willReadFrequently: true })
 	if (!context) return undefined

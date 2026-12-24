@@ -93,6 +93,18 @@ it("prints a still picture when the WebGL context is already lost", async () => 
 	expect(printed(canvas, 104, 50)).toBe(false)
 })
 
+it("marks the canvas printed only when the plate could be cropped", async () => {
+	expect((await mount("width:400px;height:200px")).querySelector("canvas[data-grid]")).not.toBeNull()
+	const getContext = HTMLCanvasElement.prototype.getContext
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+		this: HTMLCanvasElement,
+		...args: Parameters<typeof getContext>
+	) {
+		return args[0] === "2d" ? null : getContext.apply(this, args)
+	})
+	expect((await mount("width:400px;height:200px")).querySelector("canvas[data-grid]")).toBeNull()
+})
+
 it("leaves the plate in place without a canvas", async () => {
 	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
 	expect((await mount("width:400px;height:200px")).querySelector("canvas")).toBeNull()

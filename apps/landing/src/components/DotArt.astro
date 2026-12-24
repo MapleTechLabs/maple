@@ -75,8 +75,8 @@ const { plate, phonePlate = plate, width, height, class: className, eager = fals
 			--dot: 1.3px;
 		}
 	}
-	/* Not `visibility`, which would take the alt text away too. */
-	.dot-art:has(canvas) img {
+	/* Only once the dots are printed. Not `visibility`, which would take the alt text away too. */
+	.dot-art:has(canvas[data-grid]) img {
 		opacity: 0;
 	}
 </style>
