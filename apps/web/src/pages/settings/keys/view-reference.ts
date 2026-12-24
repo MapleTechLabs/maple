@@ -50,6 +50,7 @@ const SCOPE_DESCRIPTION = {
 	service_map: "Service-to-service topology",
 	sources: "Ingest sources and their settings",
 	integrations: "Connected integrations, including source code repositories",
+	migrations: "The move from another tool: its state, reports and imported history",
 	query: "Structured telemetry queries",
 	organization: "Read the organization's identity",
 	retention: "How long each kind of telemetry is kept",
