@@ -12,7 +12,13 @@ import { AppRoute, hrefOf } from "../../route"
 import { openPrompt } from "./derive"
 import { lookupOf, type MigrationDef, type MigrationModel } from "./def"
 import { afterCopy, afterPrompt } from "./copy-flow"
-import { type ChangeKind, type CopySource, FocusMigrationElement, OpenHelp } from "./messages"
+import {
+	type ChangeKind,
+	type CopySource,
+	FocusMigrationElement,
+	type MigrationConfirm,
+	OpenHelp,
+} from "./messages"
 import { BACK_TO_LIST_ID, itemRowId } from "./name-cell"
 
 type Impl = Parameters<typeof MigrationDef.make>[0]
@@ -34,16 +40,22 @@ const FAILED_CHANGE = {
 	stop: "Couldn't stop the migration",
 } as const satisfies { readonly [Kind in ChangeKind]: string }
 
+const CONFIRMED_KIND = {
+	Stop: "stop",
+	SkipTool: "skip_tool",
+	SkipService: "skip_service",
+} as const satisfies { readonly [Tag in MigrationConfirm["_tag"]]: ChangeKind }
+
 /** A prompt was made: the page goes to the migration it belongs to. */
 const withPrompt = (
 	$: Step,
 	source: CopySource,
 	prompt: string | null,
 	isWritten: boolean,
-	promptStep: MigrationModel["promptStep"],
+	promptFor: MigrationModel["promptFor"],
 ) => {
 	const { state, request } = afterCopy(source, prompt, isWritten)
-	const next = $.evolve({ ...state, promptStep }).run(request)
+	const next = $.evolve({ ...state, promptFor }).run(request)
 	// The menu's copy has no button left that could say so.
 	const shown =
 		source === "menu" && isWritten
@@ -78,15 +90,19 @@ export const migrationUpdate: Update = {
 				),
 	SettledPrompt: ($, message) => {
 		const { source, clipboard, started } = message
-		const promptStep = started?.migration.next_step.code ?? null
+		// Without a new prompt, one that was refused by the clipboard before stays to be copied by hand.
+		const promptFor =
+			started === null
+				? $.model.promptFor
+				: { migrationId: started.migration.id, code: started.migration.next_step.code }
 		if (started === null || clipboard === "not_attempted") {
 			const { state, request } = afterPrompt(message)
-			return $.evolve({ ...state, promptStep }).run(request)
+			return $.evolve({ ...state, promptFor }).run(request)
 		}
-		return withPrompt($, source, started.prompt, clipboard === "written", promptStep)
+		return withPrompt($, source, started.prompt, clipboard === "written", promptFor)
 	},
 	WrotePrompt: ($, { source, isWritten }) =>
-		withPrompt($, source, $.model.prompt, isWritten, $.model.promptStep),
+		withPrompt($, source, $.model.prompt, isWritten, $.model.promptFor),
 	ElapsedCopyStatus: ($) => $.evolve({ copied: { ...$.model.copied, status: "idle" } }),
 	ClickedChange: ($, { kind, change }) => {
 		const migration = latestValueOf($.queries.migration)
@@ -104,10 +120,15 @@ export const migrationUpdate: Update = {
 	},
 	SettledChange: ($, { kind, failure }) =>
 		failure === null
-			? $.evolve({
+			? // Only what asked for this change closes: another sheet or question may be open by now.
+				$.evolve({
 					pending: null,
-					confirm: null,
-					sheet: kind === "enable_alerts" ? null : $.model.sheet,
+					confirm:
+						$.model.confirm !== null && CONFIRMED_KIND[$.model.confirm.question._tag] === kind
+							? null
+							: $.model.confirm,
+					sheet:
+						kind === "enable_alerts" && $.model.sheet?._tag === "Alerts" ? null : $.model.sheet,
 				})
 			: $.evolve({ pending: null }).run(toast("error", FAILED_CHANGE[kind], failure.message)),
 	ClickedTurnOnAlerts: ($, { itemIds }) => {
@@ -149,7 +170,12 @@ export const migrationUpdate: Update = {
 			: $.model
 	},
 	OpenedDays: ($, { tool, signal }) => withSheet($, { _tag: "Days", tool, signal }),
-	OpenedAlerts: ($) => withSheet($, { _tag: "Alerts", off: [] }),
+	OpenedAlerts: ($) => {
+		const migration = latestValueOf($.queries.migration)
+		return migration === null
+			? $.model
+			: withSheet($, { _tag: "Alerts", migrationId: migration.id, off: [] })
+	},
 	ToggledAlert: ($, { itemId }) => {
 		const { sheet } = $.model
 		if (sheet?._tag !== "Alerts") return $.model

@@ -22,7 +22,18 @@ import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { SlosService } from "@maple/backend-alerting/slos/SlosService"
 import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import type { MigrationItemToCheck } from "@maple/backend-core/migration/migration-check"
-import { Array as Arr, Clock, DateTime, Effect, Number as Num, Option, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	DateTime,
+	Effect,
+	Number as Num,
+	Option,
+	Record as Rec,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { McpAuthInvalidError, McpInvalidInputError } from "../tools/types"
 import { buildUpdatedRequest } from "../tools/update-alert-rule"
@@ -95,6 +106,15 @@ const partOf = (
 
 // Dashboards
 
+/** The widget changes its rows first and then shows one number of them. Inspecting reads the rows as they are. */
+const reducesChangedRows = (transform: ReturnType<typeof dataSourceTransform>): boolean =>
+	transform?.reduceToValue !== undefined &&
+	(transform.sortBy !== undefined ||
+		transform.limit !== undefined ||
+		transform.fieldMap !== undefined ||
+		transform.hideSeries !== undefined)
+const CHANGED_ROWS = "Maple can't compare one number of sorted, limited or renamed rows. Look at both"
+
 /** Aggregations that add up over a period. The average of anything else is what it was like. */
 const ADDS_UP: ReadonlySet<string> = new Set(["count", "sum", "increase"])
 
@@ -108,6 +128,7 @@ export const valueOfQueries = (
 			failed: "Maple can't compare a widget that works its numbers out from several rows. Look at both",
 		}
 	}
+	if (reducesChangedRows(transform)) return { failed: CHANGED_ROWS }
 	const querySet = dataSourceQuerySet(widget.dataSource)
 	const drafts = querySet?.queries ?? []
 	const isHidden = (id: string) =>
@@ -149,38 +170,41 @@ const NUMERIC = /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i
 const isNumeric = (value: unknown) =>
 	typeof value === "number" || (typeof value === "string" && NUMERIC.test(value))
 
+const TOO_MANY_ROWS = "Maple can't compare one number worked out from this many rows. Look at both"
+
 export const valueOfRows = (
 	widget: DashboardWidget,
 	data: Extract<InspectionOutcome, { readonly kind: "raw_sql" }>["data"],
 ): Outcome => {
 	if (data.status === "error") return { failed: `Failed in Maple: ${data.error ?? "unknown error"}` }
 	const unit = widget.display.unit
-	const reduce = dataSourceTransform(widget.dataSource)?.reduceToValue
+	const transform = dataSourceTransform(widget.dataSource)
+	if (reducesChangedRows(transform)) return { failed: CHANGED_ROWS }
+	const reduce = transform?.reduceToValue
 	const first = data.rows[0]
 	if (reduce !== undefined) {
 		const { aggregate = "first" } = reduce
-		if (data.truncated && aggregate !== "first") {
-			return { failed: "Maple can't compare one number worked out from this many rows. Look at both" }
-		}
+		if (data.truncated && aggregate !== "first") return { failed: TOO_MANY_ROWS }
 		if (first === undefined) return { value: 0, unit }
 		if (aggregate === "count") return { value: data.rowCount, unit }
 		// As the widget has it: an empty cell is left out, and no reading at all is a zero.
 		const cellsOf = (column: string) => Arr.flatMap(data.rows, (row) => Arr.fromNullishOr(row[column]))
 		const named = cellsOf(reduce.field)
-		// Another name than the query's: the widget shows the first number then.
+		// A reading may still follow in the rows that were not kept.
+		if (data.truncated && named.length === 0 && data.columns.includes(reduce.field)) {
+			return { failed: TOO_MANY_ROWS }
+		}
+		// Another name than the query's: the widget shows the column of the first number then.
 		const cells = Arr.isReadonlyArrayNonEmpty(named)
 			? named
-			: Option.getOrElse(
+			: Option.match(
 					Arr.findFirst(
-						Arr.map(
-							Arr.filter(data.columns, (column) => column !== "bucket"),
-							cellsOf,
-						),
-						(found) => Arr.some(found, isNumeric),
+						Arr.flatMap(data.rows, Rec.toEntries),
+						([column, value]) => column !== "bucket" && typeof value === "number",
 					),
-					() => [],
+					{ onNone: () => [], onSome: ([column]) => cellsOf(column) },
 				)
-		if (cells.length === 0) return { value: 0, unit }
+		if (cells.length === 0) return data.truncated ? { failed: TOO_MANY_ROWS } : { value: 0, unit }
 		const values = Arr.map(Arr.filter(cells, isNumeric), Number)
 		return {
 			value: values.length === 0 ? null : aggregateValues(values, aggregate).value,
@@ -259,7 +283,10 @@ const compareDashboard = Effect.fnUntraced(function* (
 	// A note shows no data.
 	const withData = Arr.filter(dashboard.widgets, (widget) => widget.visualization !== "markdown")
 	const values = yield* matchWidgets(withData, expected)
-	const widgets = Arr.take(withData, MIGRATION_CHECK_PARTS_MAX)
+	const [others, named] = Arr.partition(withData, (widget) =>
+		values.has(widget.id) ? Result.succeed(widget) : Result.fail(widget),
+	)
+	const widgets = Arr.take([...named, ...others], MIGRATION_CHECK_PARTS_MAX)
 	const timeRange = {
 		startTime: warehouseDateTime(period.fromMs),
 		endTime: warehouseDateTime(period.toMs),

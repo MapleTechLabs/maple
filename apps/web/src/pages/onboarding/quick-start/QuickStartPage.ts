@@ -167,8 +167,14 @@ const presentCount = (model: QuickStartModel): number =>
 		(presence) => presence.status === "present",
 	).length
 
-const finishOf = (redirectUrl: string | undefined) =>
-	Navigate.make({ url: redirectUrl ?? "/", isReplace: true })
+/** Leaves for where a product sent them from, a migration they started, or the app. */
+const finishOf = (props: QuickStartProps, state: QuickStartState) =>
+	Navigate.make({
+		url:
+			props.redirectUrl ??
+			(isMigratingOf(state, props) ? hrefOf(AppRoute.Migration({ search: {} })) : "/"),
+		isReplace: true,
+	})
 
 /** This page's URL without the checkout marker. */
 const clearCheckoutUrlOf = (redirectUrl: string | undefined) =>
@@ -188,7 +194,7 @@ const saved = ($: Step, next: (state: QuickStartState) => QuickStartState) => {
 const arrived = ($: Step, loaded: QuickStartState, hasPlan: boolean) => {
 	const { state, isLeaving } = arrivedState(loaded, hasPlan)
 	const next = $.evolve({ state, saveEntry: "Entered" })
-	return isLeaving ? next.run(finishOf($.props.redirectUrl)) : next
+	return isLeaving ? next.run(finishOf($.props, state)) : next
 }
 
 /**
@@ -335,14 +341,7 @@ export const QuickStartPage = QuickStartDef.make({
 			}).run(
 				TrackStepCompleted.make({ step }),
 				SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state }),
-				...(isLast
-					? [
-							finishOf(
-								$.props.redirectUrl ??
-									(isMigrating ? hrefOf(AppRoute.Migration({ search: {} })) : undefined),
-							),
-						]
-					: []),
+				...(isLast ? [finishOf($.props, state)] : []),
 			)
 		},
 		ToggledMigrating: ($) => saved($, (state) => withMigrating(state, state.isMigrating !== true)),
@@ -714,7 +713,9 @@ export const QuickStartPage = QuickStartDef.make({
 				// Someone who put the connect step off lands here: the setup can follow them by email.
 				state.connectDeferred === true ? setupEmail : null,
 				setupLinkOf(),
-				isMigrating ? "Go to the migration" : `Go to ${props.orgName}`,
+				isMigrating && props.redirectUrl === undefined
+					? "Go to the migration"
+					: `Go to ${props.orgName}`,
 			),
 			teamPreview: TeamPreview(h),
 			drawer: ConnectDrawerFrame(h, {

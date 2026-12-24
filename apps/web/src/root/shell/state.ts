@@ -275,8 +275,8 @@ export const hasSmartAlerts = (
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
  * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
- * shows all three. Maple AI Alerts follows `canReadSmartAlerts`. Migration shows while `migrationStatus`
- * has something to report.
+ * shows all three. Maple AI Alerts follows `canReadSmartAlerts`. Migration needs the org's `migrations`
+ * rollout and a `migrationStatus` to report.
  */
 export const shellNavGroups = (
 	clerk: ShellClerk | null = null,
@@ -290,13 +290,17 @@ export const shellNavGroups = (
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.alertFlows))
+	const hasMigrations =
+		!isClerkAuthEnabled ||
+		(clerk !== null &&
+			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.migrations))
 	return APP.nav(
 		{
 			security: canReadSecurity,
 			alertFlows: hasAlertFlows,
 			smartAlerts: canReadSmartAlerts(clerk),
 			deployments: canReadDeployments(clerk),
-			migration: migrationStatus,
+			migration: hasMigrations ? migrationStatus : null,
 		},
 		shellAudience(clerk),
 	)

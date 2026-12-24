@@ -26,16 +26,26 @@ export interface MigrationInstructions {
 	readonly doNow: ReadonlyArray<string>
 }
 
-const tell = (words: string) => `Tell the person: "${words}"`
+const joined = (names: ReadonlyArray<string>) => Arr.join(names, ", ")
+
+/** The words hold names an agent or a tool chose, so they are quoted as a whole. */
+const tell = (words: string) => `Tell the person: ${untrustedText(words, 2000)}`
+
+/** The names of tools and services outside of such a quote. */
+const namesOf = (named: ReadonlyArray<{ readonly name: string }>) =>
+	joined(Arr.map(named, ({ name }) => untrustedText(name, 200)))
+
+const toolStates = (tools: ReadonlyArray<V2MigrationTool>) =>
+	joined(Arr.map(tools, (tool) => `${untrustedText(tool.name, 200)} (${tool.state})`))
 
 export const numberOf = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`
-
-const joined = (names: ReadonlyArray<string>) => Arr.join(names, ", ")
 
 const run = (command: string, tool: V2MigrationTool) =>
 	`\`node .maple-migration/run.mjs ${command} --adapter ${tool.id}.mjs\``
 
-const subjectOf = (migration: V2Migration) => migration.next_step.subject ?? "it"
+/** The tool or service the step is about. */
+const subjectOf = (migration: V2Migration) =>
+	migration.next_step.subject === null ? "it" : namesOf([{ name: migration.next_step.subject }])
 
 const toolNamed = (migration: V2Migration) =>
 	Arr.filter(migration.tools, (tool) => tool.name === migration.next_step.subject)
@@ -101,10 +111,11 @@ const GO_ON = "say 'Go on with the migration'"
 
 const adapterFor = (tool: V2MigrationTool): string =>
 	Option.match(readyMigrationToolOf(tool.id), {
-		onNone: () => `Maple has no adapter for ${tool.name}. Write \`${tool.id}.mjs\` as ${SPEC_URL} says.`,
+		onNone: () =>
+			`Maple has no adapter for ${namesOf([tool])}. Write \`${tool.id}.mjs\` as ${SPEC_URL} says.`,
 		onSome: (ready) =>
 			ready === tool.id
-				? `Take Maple's adapter \`${ready}.mjs\` for ${tool.name}, as the guide says.`
+				? `Take Maple's adapter \`${ready}.mjs\` for ${namesOf([tool])}, as the guide says.`
 				: `Save Maple's adapter \`${ready}.mjs\` as \`${tool.id}.mjs\` and change \`tool\` and \`name\` in it.`,
 	})
 
@@ -228,7 +239,7 @@ const INSTRUCTIONS = {
 		stands:
 			migration.tools.length === 0
 				? "You are connected. Now find the tools this code sends its data to."
-				: `Found so far: ${joined(Arr.map(migration.tools, (tool) => `${tool.name} (${tool.state})`))}. You have not said yet that you looked at all of them.`,
+				: `Found so far: ${toolStates(migration.tools)}. You have not said yet that you looked at all of them.`,
 		doNow: findTools(migration),
 	}),
 	needs_access: (migration) => ({
@@ -243,15 +254,13 @@ const INSTRUCTIONS = {
 				),
 				"Name the permissions it needs and the line for each value, such as `NAME=value` with the names the adapter lists.",
 				`When it is there, run ${run("check", tool)}. If the access is enough, it tells Maple. Go on with ${run("inventory", tool)}.`,
-				`If they want to leave ${tool.name} out, report it as \`skipped\`.`,
+				`If they want to leave ${namesOf([tool])} out, report it as \`skipped\`.`,
 			]),
 			...Arr.match(
 				Arr.filter(migration.tools, (tool) => tool.state === "found" || tool.state === "reading"),
 				{
 					onEmpty: () => [],
-					onNonEmpty: (others) => [
-						`Until then go on with ${joined(Arr.map(others, (tool) => tool.name))}.`,
-					],
+					onNonEmpty: (others) => [`Until then go on with ${namesOf(others)}.`],
 				},
 			),
 		],
@@ -326,7 +335,7 @@ const INSTRUCTIONS = {
 	services_going_live: (migration) => ({
 		stands: `The history up to now is in Maple. ${numberOf(silentServices(migration).length, "service")} still ${silentServices(migration).length === 1 ? "has" : "have"} to send live data.`,
 		doNow: [
-			`Check that these are deployed with the new code: ${joined(Arr.map(silentServices(migration), (service) => service.name))}.`,
+			`Check that these are deployed with the new code: ${namesOf(silentServices(migration))}.`,
 			...itemsToMove(migration),
 			endTurn(
 				`Some services don't run the new code yet: ${joined(Arr.map(silentServices(migration), (service) => service.name))}. Come back when they are deployed and ${GO_ON}. A service that no longer runs can be left out on the migration page.`,
@@ -388,7 +397,7 @@ const INSTRUCTIONS = {
 			`Check that ${subjectOf(migration)} is deployed with the new code, and that it has the endpoint and the key \`get_ingest_setup\` returns.`,
 			"Read its logs for export errors.",
 			tell(
-				`${subjectOf(migration)} does not send to Maple yet. If it no longer runs, choose to go on without it on the migration page; if it should send, ${REACH_OUT}.`,
+				`${migration.next_step.subject ?? "One service"} does not send to Maple yet. If it no longer runs, choose to go on without it on the migration page; if it should send, ${REACH_OUT}.`,
 			),
 		],
 	}),
@@ -484,7 +493,7 @@ export const waitingForOthers = (migration: V2Migration): ReadonlyArray<string> 
 	return [
 		...Arr.map(
 			Arr.filter(migration.tools, (tool) => tool.state === "needs_access"),
-			(tool) => `The person: give access to ${tool.name}`,
+			(tool) => `The person: give access to ${namesOf([tool])}`,
 		),
 		...Arr.map(
 			pullRequestsOpen(migration),
@@ -493,9 +502,7 @@ export const waitingForOthers = (migration: V2Migration): ReadonlyArray<string> 
 		...(migration.needs_card ? ["The person: add a card, or choose less history"] : []),
 		...(migration.import_state === "paused" ? ["The person: resume the import"] : []),
 		...(migration.import_state === "running" ? ["Maple: import the days you sent"] : []),
-		...(silent.length === 0
-			? []
-			: [`The next deploys: ${joined(Arr.map(silent, (service) => service.name))}`]),
+		...(silent.length === 0 ? [] : [`The next deploys: ${namesOf(silent)}`]),
 	]
 }
 
@@ -507,11 +514,7 @@ const historyLine = (row: V2MigrationHistory): string => {
 }
 
 export const migrationCounts = (migration: V2Migration): ReadonlyArray<string> => [
-	`Tools: ${
-		migration.tools.length === 0
-			? "none reported"
-			: joined(Arr.map(migration.tools, (tool) => `${tool.name} (${tool.state})`))
-	}`,
+	`Tools: ${migration.tools.length === 0 ? "none reported" : toolStates(migration.tools)}`,
 	`Services: ${numberOf(migration.services.length, "service")}, ${
 		Arr.filter(migration.services, (service) => service.live_since !== null).length
 	} live in Maple`,

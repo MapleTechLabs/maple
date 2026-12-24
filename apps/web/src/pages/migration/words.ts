@@ -184,6 +184,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 	const remove = latestPullRequest(removals)
 	const sendName = pullRequestName(send)
 	const oldTools = tools.length === 0 ? "your old tools" : listOf(tools)
+	const keep = tools.length === 1 ? "keeps" : "keep"
 	const untilLabel =
 		until === null ? null : formatTimestampInTimezone(until, { timeZone: clock.timeZone, style: "range" })
 	switch (code) {
@@ -287,7 +288,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 			return open.length <= 1
 				? {
 						title: "The plan is ready. Two steps start the import",
-						detail: `${oldTools} keep receiving everything.`,
+						detail: `${oldTools} ${keep} receiving everything.`,
 						rows: [
 							cardRow,
 							pullRequestRow(send, `Merge ${sendName}`, "Merging accepts this plan."),
@@ -295,7 +296,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 					}
 				: {
 						title: `Merge ${open.length}${open.length < sends.length ? " more" : ""} pull requests to start`,
-						detail: `They send telemetry to Maple as well. ${oldTools} keep receiving everything.`,
+						detail: `They send telemetry to Maple as well. ${oldTools} ${keep} receiving everything.`,
 						rows: [
 							...(needsCard ? [cardRow] : []),
 							...Arr.map(open, (entry) =>

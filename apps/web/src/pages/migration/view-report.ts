@@ -284,12 +284,11 @@ export const ProblemsPanel = (h: H, migration: V2Migration) =>
 									Typography(h, { size: "ui", className: "break-words" }).children(
 										entry.problem,
 									),
-									entry.helped !== null &&
-										Typography(h, {
-											size: "xs",
-											tone: "muted",
-											className: "@2xl/page:hidden",
-										}).children(entry.helped),
+									Typography(h, {
+										size: "xs",
+										tone: "muted",
+										className: "@2xl/page:hidden",
+									}).children(entry.helped ?? "Not solved"),
 								),
 							),
 							WrappingTableCell(h, WIDE_CELL).children(
