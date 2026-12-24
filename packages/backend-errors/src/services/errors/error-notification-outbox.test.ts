@@ -3,7 +3,7 @@ import { afterEach, assert, it } from "@effect/vitest"
 import { Array as Arr, Clock, Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorIncidents, ErrorNotificationDeliveries } from "@maple/db/tables"
+import { ErrorIncidents, ErrorIssues, ErrorNotificationDeliveries } from "@maple/db/tables"
 import { AlertDestinationId, ErrorIncidentId, ErrorIssueId, OrgId } from "@maple/primitives"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
@@ -173,6 +173,95 @@ it.effect("a page whose incident closed while it waited is never sent", () =>
 				{ deliveryKey: "resolved", status: "silenced" },
 			],
 		)
+	}).pipe(Effect.provide(createTestDb(databases).layer)),
+)
+
+it.effect("a page still queued when its issue is merged into another is sent", () =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		const orgId = OrgId.make("org_outbox")
+		const issueId = ErrorIssueId.make(randomUUID())
+		const incidentId = ErrorIncidentId.make(randomUUID())
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorIssues).values({
+					id: issueId,
+					orgId,
+					fingerprintHash: "1",
+					serviceName: "checkout",
+					exceptionType: "TypeError",
+					exceptionMessage: "boom",
+					topFrame: "",
+					firstSeenAt: now,
+					lastSeenAt: now,
+					mergedIntoIssueId: ErrorIssueId.make(randomUUID()),
+					archivedAt: now,
+					createdAt: now,
+					updatedAt: now,
+				}),
+			),
+		)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorIncidents).values({
+					id: incidentId,
+					orgId,
+					issueId,
+					status: "resolved",
+					reason: "first_seen",
+					firstTriggeredAt: now,
+					lastTriggeredAt: now,
+					resolvedAt: now,
+					createdAt: now,
+					updatedAt: now,
+				}),
+			),
+		)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorNotificationDeliveries).values({
+					id: randomUUID(),
+					orgId,
+					destinationId: AlertDestinationId.make(randomUUID()),
+					deliveryKey: "merged",
+					attemptCount: 1,
+					payloadJson: {
+						kind: "open",
+						issueId,
+						incidentId,
+						serviceName: "checkout",
+						exceptionType: "TypeError",
+						severity: "warning",
+						threshold: 1,
+						count: 1,
+					},
+					status: "queued",
+					scheduledAt: now,
+					claimedAt: null,
+					claimExpiresAt: null,
+					claimedBy: null,
+					attemptedAt: null,
+					errorMessage: null,
+					createdAt: now,
+					updatedAt: now,
+				}),
+			),
+		)
+
+		const sent: string[] = []
+		yield* makeErrorNotificationOutbox(
+			makeErrorDatabaseExecute(database, "ErrorsService"),
+			{
+				dispatch: (_orgId, _destinations, request) =>
+					Effect.sync(() => {
+						sent.push(request.deliveryKey)
+						return { delivered: 1, failed: 0, destinations: [] }
+					}),
+			},
+			(id) => `/errors/issues/${id}`,
+		)()
+		assert.deepStrictEqual(sent, ["merged"])
 	}).pipe(Effect.provide(createTestDb(databases).layer)),
 )
 

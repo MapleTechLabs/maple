@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	ErrorIncidents,
+	ErrorIssues,
 	ErrorNotificationDeliveries,
 	type ErrorNotificationDeliveryRow,
 } from "@maple/db/tables"
-import { ErrorIncidentId } from "@maple/domain/http"
+import { ErrorIncidentId, type ErrorIssueId, type OrgId } from "@maple/domain/http"
 import { Clock, Effect, Option, Schema, Number as Num } from "effect"
 import type {
 	NotificationDispatcher,
@@ -133,6 +134,21 @@ export const makeErrorNotificationOutbox = (
 	})
 
 	/**
+	 * Merging closes an incident whose bug may still be firing, and an issue that already paged
+	 * will not page again for it: the queued page is then the only notice there is.
+	 */
+	const isMergedAway = Effect.fnUntraced(function* (orgId: OrgId, issueId: ErrorIssueId) {
+		const merged = yield* dbExecute((db) =>
+			db.run(
+				PG.from(ErrorIssues)
+					.select("id")
+					.where(($) => [$.orgId.eq(orgId), $.id.eq(issueId), $.mergedIntoIssueId.isNotNull()]),
+			),
+		)
+		return merged.length > 0
+	})
+
+	/**
 	 * Drain a bounded batch from the error notification outbox. Delivery is
 	 * at-least-once: a worker dying after the remote provider accepts a message
 	 * but before the success update may retry it, so the stable deliveryKey is
@@ -204,11 +220,15 @@ export const makeErrorNotificationOutbox = (
 						const [incident] = yield* dbExecute((db) =>
 							db.run(
 								PG.from(ErrorIncidents)
-									.select("status")
+									.select("status", "issueId")
 									.where(($) => [$.orgId.eq(claimed.orgId), $.id.eq(incidentId)]),
 							),
 						)
-						if (incident !== undefined && incident.status !== "open") {
+						if (
+							incident !== undefined &&
+							incident.status !== "open" &&
+							!(yield* isMergedAway(claimed.orgId, incident.issueId))
+						) {
 							yield* dbExecute((db) =>
 								db.transaction(
 									Effect.gen(function* () {
