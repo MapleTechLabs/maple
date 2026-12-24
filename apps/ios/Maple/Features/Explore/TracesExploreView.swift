@@ -96,7 +96,7 @@ struct TracesExploreView: View {
 	private func countLabel(_ model: TracesExploreModel) -> String? {
 		guard model.loader.state.hasContent else { return nil }
 		let count = model.loader.state.value?.count ?? 0
-		if count == 1 { return "1 trace" }
+		if count == 1, !model.hasMore { return "1 trace" }
 		return "\(count)\(model.hasMore ? "+" : "") traces"
 	}
 }

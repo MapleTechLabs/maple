@@ -100,7 +100,10 @@ final class AlertsHubModels {
 		case .incidents:
 			// The All filter lists resolved alerts too; the red number is the open ones.
 			guard let count = Self.count(incidents.state, where: { $0.incident.status == .open }) else { return nil }
-			return UnderlineTabBadge(text: "\(count)", tint: count > 0 ? Token.destructive : Token.mutedForeground)
+			return UnderlineTabBadge(
+				text: incidents.canLoadMore ? "\(count)+" : "\(count)",
+				tint: count > 0 ? Token.destructive : Token.mutedForeground
+			)
 		case .anomalies:
 			guard let count = Self.count(anomalies.state) else { return nil }
 			return UnderlineTabBadge(text: "\(count)")
