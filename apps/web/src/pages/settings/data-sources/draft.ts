@@ -71,7 +71,7 @@ export const draftErrors = (
 	if (kind === "clickhouse") {
 		if (!isHttpUrl(draft.url))
 			errors.url =
-				"Enter the HTTP interface URL, starting with https:// (or http://, which sends the password unencrypted)."
+				"Enter the HTTP interface URL, starting with https:// (or http://, for a user without a password)."
 		if (Str.trim(draft.user) === "") errors.user = "Enter the user Maple connects as."
 		if (Str.trim(draft.database) === "") errors.database = "Enter the database to read."
 	} else if (

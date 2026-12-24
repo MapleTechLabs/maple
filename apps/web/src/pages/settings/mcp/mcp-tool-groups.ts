@@ -3,6 +3,8 @@ import { Array as Arr, Option, Order, String as Str } from "effect"
 
 export type McpToolGroupId =
 	| "alerts"
+	| "reliability"
+	| "status"
 	| "dashboards"
 	| "errors"
 	| "traces"
@@ -12,13 +14,18 @@ export type McpToolGroupId =
 	| "agents"
 	| "sessions"
 	| "infrastructure"
+	| "security"
+	| "probes"
 	| "source"
 	| "setup"
+	| "search_console"
 	| "other"
 
 /** Display order, and each group's label. */
 export const MCP_TOOL_GROUPS: ReadonlyArray<{ readonly id: McpToolGroupId; readonly label: string }> = [
-	{ id: "alerts", label: "Alerts" },
+	{ id: "alerts", label: "Alerts and on-call" },
+	{ id: "reliability", label: "SLOs and uptime" },
+	{ id: "status", label: "Status pages" },
 	{ id: "dashboards", label: "Dashboards" },
 	{ id: "errors", label: "Errors" },
 	{ id: "traces", label: "Traces" },
@@ -26,31 +33,39 @@ export const MCP_TOOL_GROUPS: ReadonlyArray<{ readonly id: McpToolGroupId; reado
 	{ id: "services", label: "Services" },
 	{ id: "query", label: "Query and metrics" },
 	{ id: "agents", label: "AI agents" },
-	{ id: "sessions", label: "Sessions" },
+	{ id: "sessions", label: "Sessions and users" },
 	{ id: "infrastructure", label: "Infrastructure" },
+	{ id: "security", label: "Security" },
+	{ id: "probes", label: "Dynamic probes" },
 	{ id: "source", label: "Source code and CI" },
 	{ id: "setup", label: "Ingest and setup" },
+	{ id: "search_console", label: "Search Console" },
 	{ id: "other", label: "Other" },
 ]
 
 /**
  * Name tokens that place a tool, first match wins. The order settles overlaps:
  * `get_agent_session` is an agent tool, `list_error_incidents` an error tool, `get_session_traces`
- * a session tool.
+ * a session tool, `onboarding_status_update` a setup tool.
  */
 const RULES: ReadonlyArray<readonly [McpToolGroupId, ReadonlyArray<string>]> = [
-	["agents", ["agent"]],
-	["sessions", ["session", "sessions"]],
-	["errors", ["error", "errors", "issue", "issues", "fix"]],
-	["alerts", ["alert", "incident"]],
+	["agents", ["agent", "mcp", "evaluation", "evaluations"]],
+	["sessions", ["session", "sessions", "user", "users"]],
+	["errors", ["error", "errors", "issue", "issues", "fix", "investigation"]],
+	["alerts", ["alert", "incident", "escalation", "maintenance", "oncall", "call"]],
+	["reliability", ["slo", "slos", "uptime"]],
 	["dashboards", ["dashboard", "dashboards", "widget", "widgets", "chart"]],
 	["traces", ["trace", "traces", "span"]],
 	["logs", ["log", "logs"]],
-	["source", ["source", "ci", "commits", "pull"]],
+	["source", ["code", "ci", "commits", "pull"]],
 	["infrastructure", ["infra", "railway", "vercel"]],
-	["setup", ["ingest", "setup", "integrations", "instrumentation", "scrape"]],
-	["services", ["service", "services", "periods", "route"]],
-	["query", ["query", "data", "sql", "metrics", "attributes", "warehouse", "funnel", "product"]],
+	["security", ["security"]],
+	["probes", ["probe"]],
+	["search_console", ["console"]],
+	["setup", ["ingest", "setup", "integrations", "instrumentation", "scrape", "onboarding"]],
+	["status", ["status"]],
+	["services", ["service", "services", "periods", "route", "profile", "operations"]],
+	["query", ["query", "data", "sql", "metric", "metrics", "attributes", "warehouse", "funnel", "product"]],
 ]
 
 export function mcpToolGroupOf(name: string): McpToolGroupId {

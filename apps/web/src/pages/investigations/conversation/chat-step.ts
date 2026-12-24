@@ -2,6 +2,7 @@
 import { Command } from "effect/ui"
 import { type ChatEvent, endsChatStream } from "@maple/domain/chat-session"
 import { Number as Num, Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
+import { copiedTitle, copyFailedTitle } from "../../../kit/clipboard"
 import {
 	AbortChatTurn,
 	CopyChatCode,
@@ -289,7 +290,13 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				highlights: { ...model.highlights, ...message.highlights },
 			})
 		case "ClickedCopyCode":
-			return stepOf(model, { silent: [CopyChatCode.make({ code: message.code }).pipe(Command.asNoop)] })
+			return stepOf(model, { commands: [CopyChatCode.make({ code: message.code })] })
+		case "CompletedCopyCode":
+			return stepOf(model, {
+				toast: message.isCopied
+					? { type: "success", title: copiedTitle("Code") }
+					: { type: "error", title: copyFailedTitle("Code") },
+			})
 		case "ClickedDownloadCode":
 			return stepOf(model, {
 				silent: [

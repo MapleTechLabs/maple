@@ -34,6 +34,7 @@ If you are new to the CLI, start with the [Maple Local](/docs/local-mode) walkth
 | [`maple promql`](#maple-promql-query) · [`promql metrics`](#maple-promql-metrics-filter)                                                                                                         | Run PromQL over metrics, list the names it can select                                 |
 | [`maple users`](#maple-users) · [`user`](#maple-user-user-id) · [`events`](#maple-events)                                                                                                        | Your apps' end users and product events (remote mode)                                 |
 | [`maple mcp`](#maple-mcp) · [`mcp overview`](#maple-mcp-overview-service)                                                                                                                        | Monitor MCP servers, tools, clients and failures (remote mode)                        |
+| [`maple incidents …`](#maple-incidents)                                                                                                                                                          | List, acknowledge and resolve alert incidents (remote mode)                           |
 | [`maple deployments …`](#maple-deployments)                                                                                                                                                      | Record deploys from CI and inspect what each one changed (remote mode)                |
 | [`maple timeseries`](#maple-timeseries) · [`breakdown`](#maple-breakdown) · [`compare`](#maple-compare)                                                                                          | Bucketed metrics, top-N breakdowns, two windows side by side                          |
 | [`maple auth …`](#maple-auth-login) · [`whoami`](#maple-whoami) · [`use`](#maple-use-localremoteauto)                                                                                            | Sign in to a workspace, see the resolved backend, pin one                             |
@@ -571,6 +572,29 @@ Plus `--since` (default `24h`) / `--start` / `--end`.
 ```bash
 maple mcp overview maple-ai --format table
 maple mcp overview maple-ai --tool run_sql --errors --since 6h
+```
+
+## Alert incidents
+
+### `maple incidents`
+
+What is alerting now, most recently triggered first. Reads a workspace, so it needs `maple auth login` and runs in remote mode only.
+
+- `--status <open|resolved|all>` (default `open`)
+- `--paged-me`: only incidents an escalation step paged you for
+- `--rule <id>`: only incidents of this alert rule (`alrt_…`)
+- `--limit, -n` (default `20`, at most `100`) / `--cursor <token>`: page size, and the `nextCursor` of the previous page
+
+| Subcommand               | What it does                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `incidents ack <id>`     | Acknowledge an open incident (`inc_…`), which pauses its reminders and escalation   |
+| `incidents unack <id>`   | Clear the acknowledgement, so reminders resume                                      |
+| `incidents resolve <id>` | Resolve an open incident by hand and send the all-clear to the destinations it used |
+
+```bash
+maple incidents --format table
+maple incidents --paged-me
+maple incidents ack inc_tC4d9V79DCDzgbGKhAnff9
 ```
 
 ## Deployments

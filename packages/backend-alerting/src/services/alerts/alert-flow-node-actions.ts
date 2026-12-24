@@ -411,7 +411,11 @@ export const runWaitNode = (
 				)
 				const port = decision.kind === "take" ? decision.port : "out"
 				const outcome = port === "recovered" ? ("suppressed" as const) : ("passed" as const)
-				const detail = port === "recovered" ? "recovered while waiting" : "still breaching"
+				const detail = !node.recheck
+					? `waited ${node.minutes}m`
+					: port === "recovered"
+						? "recovered while waiting"
+						: "still breaching"
 				yield* attachProjection({
 					nodeId: node.id,
 					port,

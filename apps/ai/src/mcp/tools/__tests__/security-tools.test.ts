@@ -1,7 +1,7 @@
 import { executeSql } from "@maple/backend-testing/test-pglite"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { type Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	InspectSecurityAuditRunOutput,
 	InspectSecurityFindingOutput,
@@ -382,6 +382,62 @@ describe("inspect_security_finding", () => {
 			expect(output.coverage[0]).toContain(
 				"checkout (production) (the running commit has no completed scan)",
 			)
+		} finally {
+			await isolated.dispose()
+		}
+	})
+
+	it("finds a settled dependency finding behind more open ones than one read returns", async () => {
+		const isolated = makeEvalRuntime()
+		await seedIntegrationWorld(isolated)
+		await seedCommitWorld(isolated)
+		await seedSecurityWorld(isolated)
+		// 600 worse open findings, past the 500 a read returns.
+		await executeSql(
+			isolated.testDb,
+			`INSERT INTO dependency_findings (id, org_id, repository_id, lockfile_path, ecosystem, package_name, advisory_id,
+				aliases, severity, summary, versions, fixed_in, relation, status, first_seen_scan_id, last_seen_scan_id,
+				first_seen_sha, last_seen_sha, created_at, updated_at)
+			 SELECT 'b' || lpad(n::text, 31, '0'), org_id, repository_id, lockfile_path, ecosystem, 'open-' || n,
+				'GHSA-open-' || n, '[]'::jsonb, 'critical', summary, versions, fixed_in, relation, 'open',
+				first_seen_scan_id, last_seen_scan_id, first_seen_sha, last_seen_sha, created_at, updated_at
+			 FROM dependency_findings, generate_series(1, 600) AS n
+			 WHERE id = 'a1000000000000000000000000000005'`,
+		)
+		try {
+			const tenant = {
+				...isolated.tenant,
+				roles: admin.tenant.roles,
+				permissions: admin.tenant.permissions,
+			}
+			const inspected: McpToolResult = await runToolDirect(
+				{ ...isolated, tenant },
+				"inspect_security_finding",
+				{ id: SECURITY_WORLD.fixedCve },
+			)
+			expect(
+				Schema.decodeUnknownSync(InspectSecurityFindingOutput)(inspected.structuredContent).matches,
+			).toMatchObject([{ area: "dependencies", packageName: "lodash", status: "fixed" }])
+
+			const listed: McpToolResult = await runToolDirect(
+				{ ...isolated, tenant },
+				"list_security_findings",
+				{ area: "dependencies", status: "fixed" },
+			)
+			expect(markdown(listed)).toContain("lodash")
+
+			const service = <A, E>(
+				read: (service: SecurityFindingsService["Service"]) => Effect.Effect<A, E>,
+			) => isolated.runtime.runPromise(SecurityFindingsService.use(read))
+			const fixed = await service((security) =>
+				security.list(tenant, { sources: ["dependencies"], status: "fixed" }),
+			)
+			expect(Arr.map(fixed.findings, (row) => row.status)).toEqual(["fixed"])
+			const findingKey = fixed.findings[0]?.findingKey ?? ""
+			const found = await service((security) =>
+				security.findingOf(tenant, { source: "dependencies", findingKey }),
+			)
+			expect(found.findingKey).toBe(findingKey)
 		} finally {
 			await isolated.dispose()
 		}

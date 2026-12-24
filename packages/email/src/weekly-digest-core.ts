@@ -111,6 +111,8 @@ export interface DigestScope {
 export interface WeeklyDigestProps {
 	orgName: string
 	dateRange: { start: string; end: string }
+	/** The week the figures cover, as warehouse datetimes: a `7d` link would end now instead. */
+	window: { startTime: string; endTime: string }
 	scope: DigestScope
 	summary: {
 		requests: { value: number; delta: Delta }

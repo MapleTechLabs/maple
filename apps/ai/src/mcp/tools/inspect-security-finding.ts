@@ -78,6 +78,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 						: findings.readDependencies(tenant, {
 								findingId: Option.getOrUndefined(dependencyId),
 								repository,
+								advisoryId: query,
 							}),
 					isDependencyId || isExposureId ? Effect.undefined : findings.readRuntimes(tenant, window),
 					isExposureId ? findings.readExposure(tenant, window) : Effect.undefined,

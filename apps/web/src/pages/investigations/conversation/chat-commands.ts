@@ -149,9 +149,8 @@ const EXTENSIONS = new Map([
 	["markdown", "md"],
 ])
 
-/** Writes the clipboard; issued with `Command.asNoop`. */
 export const CopyChatCode = Command.make("CopyChatCode", { args: { code: Schema.String } }, ({ code }) =>
-	writeClipboard(code),
+	Effect.map(writeClipboard(code), (isCopied) => ChatMessage.CompletedCopyCode({ isCopied })),
 )
 
 /** Saves the fence as a file; issued with `Command.asNoop`. */

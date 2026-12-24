@@ -610,3 +610,170 @@ describe("remote-ops window properties", () => {
 		expect(Arbitrary.formatCheckFailure(result)).toBeUndefined()
 	})
 })
+
+const INCIDENT_ID = "inc_tC4d9V79DCDzgbGKhAnff9"
+const INCIDENT = {
+	id: INCIDENT_ID,
+	object: "alert_incident",
+	rule_id: "alrt_gU26thvJECdQvu54Ad9jiz",
+	rule_name: "Checkout error rate",
+	group_key: "checkout",
+	signal_type: "error_rate",
+	severity: "critical",
+	peak_severity: "critical",
+	status: "open",
+	comparator: "gt",
+	threshold: 0.05,
+	threshold_upper: null,
+	first_triggered_at: "2026-07-15T09:10:00.000Z",
+	last_triggered_at: "2026-07-15T09:40:00.000Z",
+	resolved_at: null,
+	last_observed_value: 0.09,
+	last_sample_count: 132,
+	dedupe_key: "k",
+	last_delivered_event_type: null,
+	last_notified_at: null,
+	hold_reason: null,
+	held_since: null,
+	acknowledged_at: null,
+	acknowledged_by: null,
+	acknowledged_via: null,
+	first_acknowledged_at: null,
+	error_issue_id: null,
+	escalation: null,
+	silence_id: null,
+	silenced_at: null,
+}
+
+describe("alert incidents", () => {
+	it("lists open incidents that paged me, with the public id a later ack takes", async () => {
+		const requests = stubV2(() => ({ ...listEnvelope([INCIDENT]), has_more: true, next_cursor: "next" }))
+		const result = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listAlertIncidents(v2, {
+					status: "open",
+					pagedMe: true,
+					rule: Option.some(INCIDENT.rule_id),
+					limit: 500,
+					cursor: Option.none(),
+				}),
+			),
+		)
+
+		const request = requests[0]
+		ok(request !== undefined)
+		const url = new URL(request.url)
+		expect(url.pathname).toBe("/v2/alerts/incidents")
+		expect(Rec.fromEntries(url.searchParams)).toEqual({
+			limit: "100",
+			status: "open",
+			paged: "me",
+			rule_id: INCIDENT.rule_id,
+		})
+		expect(result.nextCursor).toBe("next")
+		expect(result.incidents[0]).toMatchObject({
+			id: INCIDENT_ID,
+			ruleId: INCIDENT.rule_id,
+			group: "checkout",
+			acknowledgedBy: null,
+		})
+	})
+
+	it("asks for no status when listing all", async () => {
+		const requests = stubV2(() => listEnvelope([]))
+		await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listAlertIncidents(v2, {
+					status: "all",
+					pagedMe: false,
+					rule: Option.none(),
+					limit: 20,
+					cursor: Option.some("next"),
+				}),
+			),
+		)
+		const request = requests[0]
+		ok(request !== undefined)
+		expect(Rec.fromEntries(new URL(request.url).searchParams)).toEqual({ limit: "20", cursor: "next" })
+	})
+
+	it.each(["acknowledge", "unacknowledge", "resolve"] as const)(
+		"POSTs %s for the incident",
+		async (action) => {
+			const requests = stubV2(() => INCIDENT)
+			await Effect.runPromise(
+				Effect.flatMap(v2Client, (v2) =>
+					Remote.respondToAlertIncident(v2, { id: INCIDENT_ID, action }),
+				),
+			)
+			const request = requests[0]
+			ok(request !== undefined)
+			expect(request.method).toBe("POST")
+			expect(new URL(request.url).pathname).toBe(`/v2/alerts/incidents/${INCIDENT_ID}/${action}`)
+		},
+	)
+
+	it.each([
+		[
+			404,
+			"@maple/http/errors/AlertIncidentNotFoundError",
+			"not_found_error",
+			"alert_incident_not_found",
+			"Alert incident not found",
+			`incident ${INCIDENT_ID} not found in the workspace`,
+		],
+		[
+			409,
+			"@maple/http/errors/AlertIncidentResolvedError",
+			"conflict_error",
+			"alert_incident_resolved",
+			"Alert incident already resolved",
+			`incident ${INCIDENT_ID} is already resolved`,
+		],
+	])("says why a %i refused the answer", async (status, _tag, type, code, title, message) => {
+		const refusal = Object.assign(
+			async () =>
+				Response.json(
+					{
+						error: {
+							_tag,
+							type,
+							code,
+							title,
+							message: status === 404 ? "No such alert incident." : "Already resolved",
+							...(status === 404 ? { param: "id" } : undefined),
+							retryable: false,
+							recovery: "none",
+						},
+					},
+					{ status },
+				),
+			{ preconnect: globalThis.fetch.preconnect },
+		) satisfies typeof fetch
+		const error = await Effect.runPromise(
+			makeV2Client("https://api.maple.test", "maple_ak_testtoken").pipe(
+				Effect.provide(FetchHttpClient.layer),
+				Effect.flatMap((v2) =>
+					Remote.respondToAlertIncident(v2, { id: INCIDENT_ID, action: "resolve" }),
+				),
+				Effect.provideService(FetchHttpClient.Fetch, refusal),
+				Effect.flip,
+			),
+		)
+		expect(error).toMatchObject({ message })
+	})
+
+	it("refuses an id of another kind before any request", async () => {
+		const requests = stubV2(() => INCIDENT)
+		const error = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.respondToAlertIncident(v2, { id: INCIDENT.rule_id, action: "resolve" }),
+			).pipe(Effect.flip),
+		)
+		expect(error).toMatchObject({
+			_tag: "@maple/cli/UsageError",
+			hint: "find the id with `maple incidents`",
+		})
+		expect(requests).toHaveLength(0)
+	})
+})

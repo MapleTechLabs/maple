@@ -108,6 +108,7 @@ export const ChatMessage = UiSchema.TaggedEnum({
 		highlights: Schema.Record(Schema.String, HighlightedCode),
 	},
 	ClickedCopyCode: { code: Schema.String },
+	CompletedCopyCode: { isCopied: Schema.Boolean },
 	ClickedDownloadCode: { code: Schema.String, language: Schema.String },
 	RequestedOpenTask: { toolCallId: Schema.String },
 	RequestedCloseTask: { toolCallId: Schema.String },
