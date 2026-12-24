@@ -175,6 +175,16 @@ describe("alert flow canvas editor", () => {
 					s.expect(text("41 runs")).toExist()
 					s.expect(button("Add step")).toBeAbsent()
 					s.expect(button(/^Add a step/u)).toBeAbsent()
+					// An edit made here is replayed too, and a replay that fails can be asked for again.
+					s.click(card("confirm"))
+					s.type(field("Wait minutes"), "7")
+					s.expect(text("Replaying the last 7 days of checks…")).toExist()
+					s.resolve(BacktestFlowGraph, Msg.CompletedBacktest({ seq: 1, backtest: null }))
+					s.expect(text("The backtest could not run.")).toExist()
+					s.click(button("Try again"))
+					s.resolve(BacktestFlowGraph, Msg.CompletedBacktest({ seq: 1, backtest: BACKTEST }))
+					s.expect(text("41 runs")).toExist()
+					settle(s)
 				}),
 			),
 		).resolves.toBeUndefined()

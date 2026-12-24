@@ -144,7 +144,7 @@ export class ValidateFlowGraph extends Command.Service<ValidateFlowGraph>()("ale
 	)
 }
 
-/** Replays the last 7 days of the graph's rule checks; `seq` drops an answer for an older graph. */
+/** Replays the last 7 days of the graph's rule checks, after the pause an edit's validation takes; `seq` drops an answer for an older graph. */
 export class BacktestFlowGraph extends Command.Service<BacktestFlowGraph>()("alertFlowEditor/Backtest", {
 	args: { seq: Schema.Number, graph: AlertFlowGraph },
 	success: FlowEditorMessage,
@@ -155,7 +155,8 @@ export class BacktestFlowGraph extends Command.Service<BacktestFlowGraph>()("ale
 			Effect.service(MapleApiV2Client),
 			(client) =>
 				({ seq, graph }) =>
-					backtestFlowGraph(graph).pipe(
+					Effect.sleep(VALIDATE_PAUSE).pipe(
+						Effect.andThen(backtestFlowGraph(graph)),
 						Effect.provideService(MapleApiV2Client, client),
 						Effect.match({
 							onSuccess: (backtest) => Msg.CompletedBacktest({ seq, backtest }),
