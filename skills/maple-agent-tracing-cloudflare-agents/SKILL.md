@@ -35,7 +35,7 @@ Known gaps (tell the user, don't try to fix): cost shows as "unpriced" (the AI S
 ## Step 2: Install and create the tracer provider
 
 ```bash
-npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/exporter-trace-otlp-http @opentelemetry/resources @opentelemetry/context-async-hooks
+npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/api@~1.9.1 @opentelemetry/sdk-trace-base@^2 @opentelemetry/exporter-trace-otlp-http@^0.223 @opentelemetry/resources@^2 @opentelemetry/context-async-hooks@^2
 ```
 
 Use the repo's package manager. `telemetry.ts` next to the agent classes:

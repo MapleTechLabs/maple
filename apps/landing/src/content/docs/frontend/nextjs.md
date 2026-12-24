@@ -39,6 +39,8 @@ npm install @maple-dev/browser @vercel/otel
 
 Without the override, npm installs an `@opentelemetry/api` that is too old for the browser SDK, and the build fails with `Export logs doesn't exist in target module`.
 
+If `@opentelemetry/api` is also in your `dependencies`, give it the same range, or npm stops with `EOVERRIDE`. The [server guide](/docs/guides/instrumentation-nextjs#install) installs `@opentelemetry/api@~1.9.1`: with the browser SDK in the same app, install `@opentelemetry/api@^1.10.0` instead.
+
 ## Initialize the SDK
 
 `instrumentation-client.ts` runs after the HTML loads and before React hydrates. Put it next to `instrumentation.ts`:

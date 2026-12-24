@@ -37,7 +37,7 @@ Known gaps (tell the user, don't try to fix): cost shows as "unpriced" (AI SDK e
 ## Step 2a: Install and init (Node.js)
 
 ```bash
-npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node
+npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node@^0.223
 ```
 
 Use the repo's package manager (`@opentelemetry/api` arrives as a peer of `sdk-node`; add it explicitly only if the package manager doesn't install peers). Works on Node.js 22+ and Bun. Env (or the repo's equivalent):
@@ -74,7 +74,7 @@ Use the explicit span processor variant instead when either applies:
 - Inlining the key instead of env: pass `{ url: "https://ingest.maple.dev/v1/traces", headers: { authorization: "Bearer <key>" } }` to `OTLPTraceExporter`.
 
 ```bash
-npm install @opentelemetry/sdk-trace-base @opentelemetry/exporter-trace-otlp-proto
+npm install @opentelemetry/sdk-trace-base@^2 @opentelemetry/exporter-trace-otlp-proto@^0.223
 ```
 
 ```ts
@@ -91,7 +91,7 @@ export const sdk = new NodeSDK({ spanProcessors: [spanProcessor] })
 
 ## Step 2b: Install and init (Next.js)
 
-`npm install ai@^7.0.106 @ai-sdk/otel @vercel/otel @opentelemetry/api`. In `instrumentation.ts` (root, or `src/` if the app uses `src/`), inside `register()`:
+`npm install ai@^7.0.106 @ai-sdk/otel @vercel/otel @opentelemetry/api@~1.9.1`. In `instrumentation.ts` (root, or `src/` if the app uses `src/`), inside `register()`:
 
 ```ts
 import { OpenTelemetry } from "@ai-sdk/otel"

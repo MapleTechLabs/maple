@@ -29,8 +29,8 @@ Use the **Public key** (`maple_pk_…`) from **Settings → Ingestion**. The age
 ## Install the packages
 
 ```bash
-npm install genkit @opentelemetry/sdk-node @opentelemetry/sdk-trace-base \
-  @opentelemetry/exporter-trace-otlp-proto
+npm install genkit @opentelemetry/sdk-node@^0.223 @opentelemetry/sdk-trace-base@^2 \
+  @opentelemetry/exporter-trace-otlp-proto@^0.223
 ```
 
 ## Point the exporter at Maple

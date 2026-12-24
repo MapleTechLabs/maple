@@ -17,12 +17,34 @@ For Effect 4 (`effect` 4.1.6 or later):
 npm install @maple-dev/effect-sdk effect
 ```
 
-On Effect 3, install the `effect-v3` npm tag with the platform packages it needs. That build is older than the Effect 4 release, and the options on these pages describe the Effect 4 release.
+### Effect 3
+
+The SDK needs Effect 4. On Effect 3, send traces, logs and metrics to Maple with Effect's own OTLP layer:
 
 ```bash
-npm install @maple-dev/effect-sdk@effect-v3 effect @effect/platform \
-  @effect/opentelemetry
+npm install effect@^3.21 @effect/platform@^0.96 @effect/opentelemetry@^0.63
 ```
+
+```typescript
+import { Otlp } from "@effect/opentelemetry"
+import { FetchHttpClient } from "@effect/platform"
+import { Effect, Layer } from "effect"
+
+const MapleLive = Otlp.layerJson({
+	baseUrl: "https://ingest.maple.dev", // EU: https://ingest.eu.maple.dev
+	headers: { Authorization: `Bearer ${process.env.MAPLE_INGEST_KEY}` },
+	resource: {
+		serviceName: "my-app",
+		attributes: { "deployment.environment.name": "production" },
+	},
+}).pipe(Layer.provide(FetchHttpClient.layer))
+
+const program = Effect.log("Hello from Effect!").pipe(Effect.withSpan("hello-maple"))
+
+Effect.runPromise(program.pipe(Effect.provide(MapleLive)))
+```
+
+The options on the pages below describe the Effect 4 SDK.
 
 ## Pick your platform
 
