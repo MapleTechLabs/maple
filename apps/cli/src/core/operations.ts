@@ -1285,22 +1285,26 @@ const localMetricSeries = (p: MetricSeriesInput) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const window = { orgId: LOCAL_ORG_ID, startTime: p.range.startTime, endTime: p.range.endTime }
-		const catalog = yield* executor.compiledQuery(
-			CH.compile(
-				CH.listMetricsQuery({
-					search: p.name,
-					...Option.match(p.service, {
-						onNone: () => undefined,
-						onSome: (serviceName) => ({ serviceName }),
+		const catalogOf = (name: { readonly exactName: string } | { readonly search: string }) =>
+			executor.compiledQuery(
+				CH.compile(
+					CH.listMetricsQuery({
+						...name,
+						...Option.match(p.service, {
+							onNone: () => undefined,
+							onSome: (serviceName) => ({ serviceName }),
+						}),
+						limit: 50,
 					}),
-					limit: 50,
-				}),
-				window,
-			),
-			{ profile: "list", context: "cli.metricEntry" },
-		)
-		const found = Arr.findFirst(catalog, (m) => m.metricName === p.name)
+					window,
+				),
+				{ profile: "list", context: "cli.metricEntry" },
+			)
+		// By exact name: 50 newer names that contain this one would push it off a search's page.
+		const exact = yield* catalogOf({ exactName: p.name })
+		const found = Arr.head(exact)
 		if (Option.isNone(found)) {
+			const catalog = yield* catalogOf({ search: p.name })
 			return {
 				_tag: "missing",
 				similar: [...new Set(Arr.map(catalog, (m) => m.metricName))],

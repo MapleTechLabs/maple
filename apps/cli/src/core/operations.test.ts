@@ -11,7 +11,7 @@ import {
 import { CliNotFoundError, LocalServerUnreachableError, ReadOnlyQueryError } from "../lib/errors"
 import { assertKnownService } from "../commands/services"
 import { Mode } from "./mode"
-import { mineLogPatterns, rawQuery, searchTraces, serviceMap } from "./operations"
+import { metricSeries, mineLogPatterns, rawQuery, searchTraces, serviceMap } from "./operations"
 import { WarehouseExecutorFromMode } from "./warehouse"
 
 const RANGE = { startTime: "2026-08-15 12:00:00", endTime: "2026-08-15 13:00:00" }
@@ -581,4 +581,73 @@ describe("searchTraces --attr routing", () => {
 			assert.strictEqual(calls.length, 0)
 		}),
 	)
+})
+
+describe("metricSeries", () => {
+	const modeLayer = Layer.succeed(Mode, {
+		resolve: Effect.succeed({ _tag: "local" as const, baseUrl: "http://127.0.0.1:4318" }),
+	})
+	const catalogRow = (metricName: string) => ({
+		metricName,
+		metricType: "gauge",
+		serviceName: "api",
+		metricDescription: "",
+		metricUnit: "",
+		dataPointCount: 10,
+		firstSeen: "2026-08-15 12:00:00",
+		lastSeen: "2026-08-15 12:59:00",
+		isMonotonic: 0,
+	})
+	// A search for "queue" fills its page with longer names; only an exact lookup finds `queue`.
+	const crowded = Arr.makeBy(50, (i) => catalogRow(`queue.depth.${i}`))
+	const run = (name: string) =>
+		Effect.runPromise(
+			metricSeries({
+				name,
+				range: RANGE,
+				bucketSeconds: 60,
+				service: Option.none(),
+				environment: Option.none(),
+			}).pipe(
+				Effect.provide(
+					WarehouseExecutorFromMode.pipe(
+						Layer.provideMerge(
+							Layer.merge(
+								modeLayer,
+								Layer.succeed(
+									HttpClient.HttpClient,
+									HttpClient.make((request) =>
+										Effect.sync(() => {
+											const body =
+												request.body._tag === "Uint8Array"
+													? new TextDecoder().decode(request.body.body)
+													: ""
+											const rows = !Str.includes("metric_catalog")(body)
+												? []
+												: Str.includes("ILIKE")(body)
+													? crowded
+													: Str.includes("MetricName = 'queue'")(body)
+														? [catalogRow("queue")]
+														: []
+											return HttpClientResponse.fromWeb(
+												request,
+												new Response(JSON.stringify(rows), { status: 200 }),
+											)
+										}),
+									),
+								),
+							),
+						),
+					),
+				),
+			),
+		)
+
+	it("finds a metric whose name is part of fifty newer ones", async () => {
+		assert.strictEqual((await run("queue"))._tag, "found")
+		// and still lists the similar names when there is no such metric
+		const missing = await run("queue.dep")
+		assert.ok(missing._tag === "missing")
+		assert.strictEqual(missing.similar.length, 50)
+	})
 })
