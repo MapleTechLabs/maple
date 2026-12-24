@@ -146,9 +146,22 @@ The minimum occurrence count (`min_occurrence_count`, default 1) is compared wit
 
 The count is checked once, when the incident opens. An incident that opens with fewer occurrences than the minimum sends no first-seen notification, even if more arrive later.
 
-The Errors page has no screen for this policy. The `get_error_notification_policy` MCP tool reads the policy, including each destination's name and ID.
+### Change the policy
 
-Engineers and admins change the policy with `update_error_notification_policy`. It sets the destinations, the first-seen, regression and resolve toggles, and the minimum count.
+Engineers and admins can change it:
+
+1. Open **Settings → Automation** and find **Error tracking notifications**.
+2. Under **Destinations**, pick where notifications go. If the list is empty, click **Add a destination** first.
+3. Turn **First seen**, **Regression** and **Auto-resolve** on or off, and set **Min. occurrence count** and **Notification severity**.
+4. Click **Save notification policy**.
+
+To notify for only some services or environments, fill in **Environment & service scope**. Each field takes comma-separated names, ignores case and accepts `*` wildcards, such as `preview-*`. Exclusions win over inclusions. When **Only environments** is set, errors without an environment do not notify.
+
+To send environments to different places, click **Add environment route** and pick its destinations. The default destinations receive everything no route matches, including errors without an environment. A route with no destinations also falls back to them.
+
+### Change the policy from an assistant
+
+The `get_error_notification_policy` MCP tool reads the policy, including each destination's name and ID. Engineers and admins change it with `update_error_notification_policy`, which covers the same settings.
 
 - Fields you leave out keep their value.
 - `destination_ids` replaces the list. Pass `[]` to clear it.
@@ -228,7 +241,7 @@ The [MCP server](/docs/reference/mcp) covers the whole workflow:
 - **Many issues titled "Unknown Error".** Your spans set status `Error` without an exception. Record the exception on the span.
 - **One bug is split across many issues.** Open the issue's **Grouping** tab to see which rule keyed it. Put variable data in attributes instead of the exception message, or merge the issues. See [Error grouping](/docs/errors/grouping#troubleshooting).
 - **A fixed issue keeps regressing.** Old instances are still running. Set `service.version` on your services so occurrences from pre-fix builds do not count as regressions.
-- **No notifications arrive.** The policy has no destinations by default. Check it with `get_error_notification_policy` and add one with `update_error_notification_policy`.
+- **No notifications arrive.** The policy has no destinations by default. Add one under **Settings → Automation → Error tracking notifications**, and check that the environment and service scope there includes the issue. See [Change the policy](#change-the-policy).
 
 ## Next steps
 

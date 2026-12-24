@@ -13,7 +13,7 @@ For Effect apps, use `@maple-dev/effect-sdk`. It wraps Effect's built-in `Otlp.l
 npm install @maple-dev/effect-sdk effect
 ```
 
-The current release requires Effect 4 (`effect >= 4.0.0-rc.113`). For Effect 3, install `@maple-dev/effect-sdk@effect-v3 effect @effect/platform @effect/opentelemetry`. The API and import paths are the same.
+The current release requires Effect 4 (`effect >= 4.0.0-rc.113`). On Effect 3, do not install it: use `Otlp.layerJson` from `@effect/opentelemetry@^0.63` with `effect@^3.21` and `@effect/platform@^0.96`, as in https://maple.dev/docs/sdks/effect#effect-3. The rest of this skill is for Effect 4.
 
 ## Bootstrap
 

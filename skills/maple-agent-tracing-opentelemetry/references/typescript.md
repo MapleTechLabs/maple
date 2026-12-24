@@ -5,7 +5,7 @@ Tested pattern: OpenTelemetry JS SDK 2.11 (`@opentelemetry/sdk-trace-node`, `sdk
 This is a complete loop. If the project already has a loop, keep its structure and copy only the span code: `invoke_agent` around one agent run, `chat` around each model call, `execute_tool` around each tool call, `toSemconv` for messages.
 
 ```bash
-npm install @opentelemetry/api @opentelemetry/sdk-trace-node @opentelemetry/sdk-trace-base @opentelemetry/exporter-trace-otlp-proto @opentelemetry/resources
+npm install @opentelemetry/api@~1.9.1 @opentelemetry/sdk-trace-node@^2 @opentelemetry/sdk-trace-base@^2 @opentelemetry/exporter-trace-otlp-proto@^0.223 @opentelemetry/resources@^2
 ```
 
 Existing provider (`NodeSDK`, `@vercel/otel`, Sentry): do not create `tracing.ts`; add `new BatchSpanProcessor(new OTLPTraceExporter())` to it. The provider must register an async context manager (`provider.register()` / `NodeSDK.start()` do), or child spans become separate traces.

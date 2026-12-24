@@ -47,8 +47,8 @@ Keep the explicit `openinference-instrumentation` pin. Older versions don't work
 
 ```bash
 npm install @arizeai/openinference-instrumentation-langchain \
-  @opentelemetry/sdk-node @opentelemetry/sdk-trace-base \
-  @opentelemetry/exporter-trace-otlp-proto
+  @opentelemetry/sdk-node@^0.223 @opentelemetry/sdk-trace-base@^2 \
+  @opentelemetry/exporter-trace-otlp-proto@^0.223
 ```
 
 `@opentelemetry/sdk-node` has to be 0.209 or newer.

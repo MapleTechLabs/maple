@@ -1,0 +1,42 @@
+name: Docs installs
+
+# Resolves every `npm install` command in the docs, guides and skills against the live registry
+# (apps/landing/scripts/check-installs.ts). A command can break with no change here, when a package
+# publishes a new major, so it also runs daily. It is not part of `CI passed`: a registry change
+# should not block an unrelated pull request.
+
+on:
+    schedule:
+        - cron: "41 6 * * *"
+    workflow_dispatch:
+    pull_request:
+        paths:
+            - "apps/landing/src/content/docs/**"
+            - "apps/landing/src/pages/guides/**"
+            - "apps/landing/src/lib/integrations.ts"
+            - "apps/landing/scripts/check-installs.ts"
+            - "apps/landing/scripts/install-commands.ts"
+            - "skills/**"
+            - ".github/workflows/docs-installs.yml"
+
+permissions:
+    contents: read
+
+concurrency:
+    group: docs-installs-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    resolve:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+            - uses: ./.github/actions/setup
+              with:
+                  install-filters: "@maple/landing"
+                  turbo-cache: "false"
+
+            - name: Resolve every documented npm install
+              run: bun run --cwd apps/landing check:installs

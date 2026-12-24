@@ -97,7 +97,7 @@ The body is identical for every destination's webhook, regardless of the rule's 
 
 ### Error issue notifications
 
-A destination listed in your organization's error notification policy (set with the `update_error_notification_policy` MCP tool or the API) also receives error issue events: a new issue, a regression, a resolve, and optionally workflow changes and claims.
+A destination listed in your organization's [error notification policy](/docs/errors/overview#change-the-policy) (**Settings → Automation → Error tracking notifications**) also receives error issue events: a new issue, a regression, a resolve, and optionally workflow changes and claims.
 
 Error issue events carry the same headers and a smaller body: `eventType`, `incidentId`, `incidentStatus`, `dedupeKey`, `rule`, `observed`, `linkUrl`, `chatUrl` and `sentAt`, without `event`, `template` or `chart`. In that body:
 

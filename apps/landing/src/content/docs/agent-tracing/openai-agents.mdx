@@ -45,7 +45,7 @@ pip install "openai-agents>=0.22" \
 ```bash
 npm install @openai/agents \
   @arizeai/openinference-instrumentation-openai-agents \
-  @arizeai/openinference-core @opentelemetry/api @opentelemetry/sdk-node
+  @arizeai/openinference-core @opentelemetry/api@~1.9.1 @opentelemetry/sdk-node@^0.223
 ```
 
 </LanguageTab>
@@ -243,7 +243,7 @@ In a script, call `await sdk.shutdown()` in a `finally` block before exiting.
 A serverless handler has to flush after every invocation, so create the span processor yourself:
 
 ```bash
-npm install @opentelemetry/sdk-trace-base @opentelemetry/exporter-trace-otlp-proto
+npm install @opentelemetry/sdk-trace-base@^2 @opentelemetry/exporter-trace-otlp-proto@^0.223
 ```
 
 ```ts
