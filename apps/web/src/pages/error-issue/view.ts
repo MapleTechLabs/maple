@@ -230,7 +230,7 @@ const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 			IssueSidebar(h, view, detail.issue, detail.environments, windowCountOf(detail)),
 			VStack(h, { gap: "4", className: "px-4 pb-4" }).children(
 				verification !== null
-					? VerificationCard(h, verification, detail.issue.workflowState, view.nowMs)
+					? VerificationCard(h, verification, detail.issue, view.nowMs)
 					: isTriager &&
 						  AWAITING_FIX_STATES.has(detail.issue.workflowState) &&
 						  AsyncResult.isSuccess(view.reads.pullRequests) &&

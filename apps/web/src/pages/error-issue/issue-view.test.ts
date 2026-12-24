@@ -5,6 +5,7 @@ import {
 	ErrorIssueEventsResponse,
 	ErrorIssueFingerprintGrouping,
 	ErrorIssueSampleTrace,
+	ErrorIssueVerificationsResponse,
 } from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { componentHtml, effectUiHtml } from "@maple/views/testing/render"
@@ -24,6 +25,7 @@ import {
 	NO_ESCALATIONS,
 	NO_PULL_REQUESTS,
 	NO_VERIFICATIONS,
+	VERIFICATIONS,
 } from "./fixture-wire"
 import { issueFixtureLayer, issueFixtureProps, seededIssuePage } from "./fixtures"
 import { windowSearchOf } from "./issue-data"
@@ -173,6 +175,41 @@ it("says an earlier investigation may exist when the list failed to load", async
 	const startButton = /<button[^>]*>(?:(?!<\/button>).)*Start investigation/s
 	expect(startButton.exec(none)?.[0]).not.toMatch(/^<button[^>]*\sdisabled(?!:)/)
 	expect(startButton.exec(failed)?.[0]).toMatch(/^<button[^>]*\sdisabled(?!:)/)
+})
+
+it("says a human closes a verified fix only for the severities Maple does not close", async () => {
+	const verified = (severity: string, workflow_state: string) =>
+		htmlOf({
+			...stateOf("verification"),
+			answers: {
+				...stateOf("verification").answers,
+				detail: Effect.succeed(issueDetail({ severity, workflow_state })),
+				verifications: Effect.succeed(
+					new ErrorIssueVerificationsResponse({
+						verifications: Arr.map(VERIFICATIONS.verifications, (verification) => ({
+							...verification,
+							status: "verified" as const,
+						})),
+					}),
+				),
+			},
+		})
+	const [high, medium, dropped] = await Promise.all([
+		verified("high", "in_progress"),
+		verified("medium", "in_progress"),
+		verified("high", "wontfix"),
+	])
+	expect(high).toContain("This one stays open until you do")
+	expect(medium).not.toContain("This one stays open until you do")
+	expect(dropped).not.toContain("This one stays open until you do")
+})
+
+it("lists the issue's incidents as its history, not as the window's", async () => {
+	const html = await htmlOf({
+		...stateOf("loaded"),
+		answers: { ...stateOf("loaded").answers, detail: Effect.succeed(issueDetail({ incidents: [] })) },
+	})
+	expect(html).toContain("None yet. An incident opens when")
 })
 
 it("another issue opens over the window this page shows, on its own first tab", () => {

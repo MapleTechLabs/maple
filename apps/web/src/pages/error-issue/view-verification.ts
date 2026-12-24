@@ -1,4 +1,10 @@
-import type { ErrorIssueVerificationDocument, WorkflowState } from "@maple/domain/http"
+import {
+	type ErrorIssueDocument,
+	type ErrorIssueVerificationDocument,
+	verificationVerdictAutoCloses,
+	type WorkflowState,
+} from "@maple/domain/http"
+import { Array as Arr } from "effect"
 import { formatRatePerHour } from "@maple/ui/lib/format"
 import { formatRelativeShort, toEpochMs } from "@maple/ui/lib/time-format"
 import { AppRoute, hrefOf } from "../../route"
@@ -11,6 +17,9 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 
 type Status = ErrorIssueVerificationDocument["status"]
+/** Where nobody is left to close the issue. */
+const CLOSED_STATES: ReadonlyArray<WorkflowState> = ["done", "cancelled", "wontfix"]
+
 /** In-flight checks read `live`, like a running investigation. */
 const STATUS_VARIANT = {
 	waiting: "live",
@@ -59,11 +68,13 @@ const note = <M>(h: Html.H<M>, className: string, text: string) => h.p.class(cla
 export const VerificationCard = <M>(
 	h: Html.H<M>,
 	verification: ErrorIssueVerificationDocument,
-	workflowState: WorkflowState,
+	issue: Pick<ErrorIssueDocument, "workflowState" | "severity">,
 	nowMs: number,
 ) => {
 	const isAwaitingClose =
-		verification.status === "verified" && workflowState !== "done" && workflowState !== "cancelled"
+		verification.status === "verified" &&
+		!verificationVerdictAutoCloses(issue.severity) &&
+		!Arr.contains(CLOSED_STATES, issue.workflowState)
 	const isSettled =
 		verification.status === "verified" ||
 		verification.status === "not_fixed" ||
