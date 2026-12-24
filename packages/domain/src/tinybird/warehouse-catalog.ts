@@ -119,6 +119,11 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"Sum `Total` and `Samples` (a mean is `sum(Total) / sum(Samples)`), `max(Peak)`, `min(Floor)`, `min(FirstSeen)`, `max(LastSeen)`; `argMaxMerge(Latest)` / `argMinMerge(Earliest)` give a series' last and first value.",
 		"Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. Sorting key: `(OrgId, MetricName, Hour, MetricType, Resource, Point)`.",
 	],
+	gcp_metrics_hourly: [
+		"One row per Google Cloud series (`MetricType` 'sum' or 'gauge', `MetricName`, `ServiceName`, `Resource`, `Attributes`) and `Hour` of the poller's `gcp.*` metrics. `Resource` is `ResourceAttributes` cut to what names a workload (`cloud.account.id`, `cloud.region`, `k8s.container.name`...). ALWAYS prefer this over `metrics_sum` / `metrics_gauge` for `gcp.*` metrics over more than a few hours. The per-statement metrics (`gcp.cloud_sql.query.statement.*`) are not in it: read those from the raw tables.",
+		"Sum `Total` and `Samples`: a counter reads as `sum(Total)`, a gauge as the mean `sum(Total) / sum(Samples)`. `gcp.cloud_sql.postgresql.connection.count` is one series per database (`Attributes['gcp.metric.labels.database']`): over all of them its mean is `sum(Total) / uniqIfMerge(DatabaseMinutes)`.",
+		"Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. Sorting key: `(OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes)`.",
+	],
 	aws_metrics_hourly: [
 		"One row per AWS series (`MetricType` 'sum' or 'gauge', `MetricName`, `ServiceName`, `Attributes`, `CloudRegion`, `CloudAccountId`) and `Hour` of the CloudWatch stream's `aws.*` metrics. ALWAYS prefer this over `metrics_sum` / `metrics_gauge` for `aws.*` metrics over more than a few hours.",
 		"Sum `Total` and `Samples` (a gauge's mean is `sum(Total) / sum(Samples)`), `max(Peak)`, `max(LastSeen)`.",

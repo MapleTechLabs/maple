@@ -1,6 +1,12 @@
 import { defineMaterializedView, node } from "@maple-dev/effect-orm/tinybird"
 import { AWS_METRIC_PREFIX } from "../aws-infra"
 import {
+	GCP_DATABASE_ATTRIBUTE,
+	GCP_METRIC_PREFIX,
+	GCP_ROLLUP_RESOURCE_KEYS,
+	GCP_STATEMENT_METRIC_PREFIX,
+} from "../gcp-infra"
+import {
 	INFRA_ROLLUP_METRICS_SQL,
 	INFRA_ROLLUP_POINT_KEYS_SQL,
 	INFRA_ROLLUP_RESOURCE_KEYS_SQL,
@@ -90,6 +96,7 @@ import {
 	metricCatalog,
 	metricResources,
 	awsMetricsHourly,
+	gcpMetricsHourly,
 	infraMetricsHourly,
 	spanMetricsCallsHourly,
 	serviceOperationsMinutely,
@@ -2497,6 +2504,46 @@ export const awsMetricsHourlyGaugeMv = defineMaterializedView("aws_metrics_hourl
 	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
 	// before changing it: the target is backfilled by hand (`BACKFILL skip`), so a rebuild empties it.
 	nodes: [node({ name: "aws_metrics_hourly_gauge_mv_node", sql: awsMetricsHourlySql("gauge") })],
+})
+
+// One row per Google Cloud series and hour, in `gcp_metrics_hourly`'s column order. Read by the
+// `gcpInfra*SQL` builders, whose every metric passes this filter.
+const gcpMetricsHourlySql = (metricType: "sum" | "gauge") => `
+        SELECT
+          OrgId,
+          '${metricType}' AS MetricType,
+          MetricName,
+          toStartOfHour(toDateTime(TimeUnix)) AS Hour,
+          ServiceName,
+          mapFilter((k, v) -> has([${Arr.join(
+				Arr.map(GCP_ROLLUP_RESOURCE_KEYS, (key) => `'${key}'`),
+				", ",
+			)}], k), ResourceAttributes) AS Resource,
+          Attributes,
+          sum(Value) AS Total,
+          count() AS Samples,
+          uniqIfState(toDateTime(TimeUnix), Attributes['${GCP_DATABASE_ATTRIBUTE}'] != '') AS DatabaseMinutes,
+          RetentionDays
+        FROM metrics_${metricType}
+        WHERE startsWith(MetricName, '${GCP_METRIC_PREFIX}') AND NOT startsWith(MetricName, '${GCP_STATEMENT_METRIC_PREFIX}')
+        GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, RetentionDays
+      `
+
+export const gcpMetricsHourlySumMv = defineMaterializedView("gcp_metrics_hourly_sum_mv", {
+	description:
+		"Rolls up the Google Cloud poller's gcp.* sum points hourly per series into gcp_metrics_hourly.",
+	datasource: gcpMetricsHourly,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it, so a change does not replay the raw metric tables.
+	nodes: [node({ name: "gcp_metrics_hourly_sum_mv_node", sql: gcpMetricsHourlySql("sum") })],
+})
+
+export const gcpMetricsHourlyGaugeMv = defineMaterializedView("gcp_metrics_hourly_gauge_mv", {
+	description:
+		"Rolls up the Google Cloud poller's gcp.* gauge points hourly per series into gcp_metrics_hourly.",
+	datasource: gcpMetricsHourly,
+	// As `gcp_metrics_hourly_sum_mv`.
+	nodes: [node({ name: "gcp_metrics_hourly_gauge_mv_node", sql: gcpMetricsHourlySql("gauge") })],
 })
 
 // One row per infra series and hour, in `infra_metrics_hourly`'s column order. The infra pages read

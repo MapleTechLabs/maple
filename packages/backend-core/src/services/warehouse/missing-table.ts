@@ -58,6 +58,9 @@ export const isMissingCiTables = isMissingWarehouseTable(Datasources.ciRuns, Dat
 /** `aws_metrics_hourly` ships in migration 0066; the AWS infra reads then take raw points only. */
 export const isMissingAwsMetricsHourly = isMissingWarehouseTable(Datasources.awsMetricsHourly)
 
+/** `gcp_metrics_hourly` ships in migration 0090; the Google Cloud infra reads then take raw points only. */
+export const isMissingGcpMetricsHourly = isMissingWarehouseTable(Datasources.gcpMetricsHourly)
+
 /** `infra_metrics_hourly` ships in migration 0078; the infra pages then read raw points only. */
 export const isMissingInfraMetricsHourly = isMissingWarehouseTable(Datasources.infraMetricsHourly)
 

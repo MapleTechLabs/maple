@@ -4319,3 +4319,60 @@
 +-- projectRevision: 58615c9934ebbb11eb39308993e17805297ea59b2f24ecc2762527165da090f9
 -- @@ 443,0
 +    DeploymentEnv LowCardinality(String) DEFAULT coalesce(nullIf(ResourceAttributes['deployment.environment.name'], ''), ResourceAttributes['deployment.environment']),
+-- === v82 ===
+-- @@ 2,1
++-- projectRevision: c21fc471f0cd54301f97fcb15cdbcdc6db7b69162ddac77142e2ee00b8b0b4a2
+-- @@ 384,0
++CREATE TABLE IF NOT EXISTS gcp_metrics_hourly (
++    OrgId LowCardinality(String),
++    MetricType LowCardinality(String),
++    MetricName LowCardinality(String),
++    Hour DateTime,
++    ServiceName LowCardinality(String),
++    Resource Map(LowCardinality(String), String),
++    Attributes Map(LowCardinality(String), String),
++    Total SimpleAggregateFunction(sum, Float64),
++    Samples SimpleAggregateFunction(sum, UInt64),
++    DatabaseMinutes AggregateFunction(uniqIf, DateTime, UInt8),
++    RetentionDays UInt16 DEFAULT 90
++)
++ENGINE = AggregatingMergeTree
++PARTITION BY toDate(Hour)
++ORDER BY (OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, RetentionDays)
++TTL toDate(Hour) + INTERVAL 90 DAY;
++
+-- @@ 2376,0
++
++CREATE MATERIALIZED VIEW IF NOT EXISTS gcp_metrics_hourly_gauge_mv TO gcp_metrics_hourly AS
++SELECT
++          OrgId,
++          'gauge' AS MetricType,
++          MetricName,
++          toStartOfHour(toDateTime(TimeUnix)) AS Hour,
++          ServiceName,
++          mapFilter((k, v) -> has(['service.name', 'cloud.account.id', 'cloud.region', 'k8s.container.name', 'k8s.namespace.name', 'k8s.cluster.name', 'gcp.resource.labels.location', 'host.name', 'cloud.availability_zone', 'gcp.resource.labels.database_id', 'gcp.resource.labels.subscription_id', 'gcp.resource.labels.url_map_name', 'gcp.resource.labels.backend_target_name'], k), ResourceAttributes) AS Resource,
++          Attributes,
++          sum(Value) AS Total,
++          count() AS Samples,
++          uniqIfState(toDateTime(TimeUnix), Attributes['gcp.metric.labels.database'] != '') AS DatabaseMinutes,
++          RetentionDays
++        FROM metrics_gauge
++        WHERE startsWith(MetricName, 'gcp.') AND NOT startsWith(MetricName, 'gcp.cloud_sql.query.statement.')
++        GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, RetentionDays;
++
++CREATE MATERIALIZED VIEW IF NOT EXISTS gcp_metrics_hourly_sum_mv TO gcp_metrics_hourly AS
++SELECT
++          OrgId,
++          'sum' AS MetricType,
++          MetricName,
++          toStartOfHour(toDateTime(TimeUnix)) AS Hour,
++          ServiceName,
++          mapFilter((k, v) -> has(['service.name', 'cloud.account.id', 'cloud.region', 'k8s.container.name', 'k8s.namespace.name', 'k8s.cluster.name', 'gcp.resource.labels.location', 'host.name', 'cloud.availability_zone', 'gcp.resource.labels.database_id', 'gcp.resource.labels.subscription_id', 'gcp.resource.labels.url_map_name', 'gcp.resource.labels.backend_target_name'], k), ResourceAttributes) AS Resource,
++          Attributes,
++          sum(Value) AS Total,
++          count() AS Samples,
++          uniqIfState(toDateTime(TimeUnix), Attributes['gcp.metric.labels.database'] != '') AS DatabaseMinutes,
++          RetentionDays
++        FROM metrics_sum
++        WHERE startsWith(MetricName, 'gcp.') AND NOT startsWith(MetricName, 'gcp.cloud_sql.query.statement.')
++        GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Resource, Attributes, RetentionDays;
