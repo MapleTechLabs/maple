@@ -229,6 +229,7 @@ export class ListIssueAnomalies extends Query.Service<ListIssueAnomalies>()("map
 	success: Schema.Array(V2AnomalyIncident),
 	error: LoadFailure,
 	staleTime: "1 minute",
+	tags: [ErrorIssueTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

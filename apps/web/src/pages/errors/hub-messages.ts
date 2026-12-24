@@ -12,6 +12,7 @@ import { ContextMenuEvents } from "@maple/views/kit/ContextMenu"
 import { FilterSectionsMessage } from "@maple/views/kit/filters/FilterSections"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
+import { ErrorIssueInvestigationsTag } from "../../queries/error-issue"
 import { ErrorIssuesTag, ListErrorIssuesPage } from "../../queries/errors"
 import { HubWrite, runHubWrite, WriteOutcome } from "./hub-writes"
 
@@ -102,7 +103,7 @@ export const CompleteErrorsReloadSpin = Command.make(
 
 /** A write that took (or a conflict that says the rows are stale): every issue read again. */
 export class RefreshErrorIssues extends Command.Service<RefreshErrorIssues>()("errors/RefreshIssues", {
-	invalidates: () => [ErrorIssuesTag],
+	invalidates: () => [ErrorIssuesTag, ErrorIssueInvestigationsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

@@ -23,6 +23,7 @@ import {
 	SparkSeries,
 	VolumeRow,
 } from "../pages/errors/hub-data"
+import { ErrorIssueInvestigationsTag } from "./error-issue"
 import { warehouseRead } from "./warehouse"
 
 /** Every issue read; a write re-reads them. */
@@ -263,6 +264,7 @@ export class ListErrorInvestigations extends Query.Service<ListErrorInvestigatio
 		success: Schema.Array(V2Investigation),
 		error: LoadFailure,
 		staleTime: "1 minute",
+		tags: [ErrorIssueInvestigationsTag],
 	},
 ) {
 	static readonly layer = this.toLayer(
