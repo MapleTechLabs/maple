@@ -90,6 +90,21 @@ describe("dashboard template query specs", () => {
 		expect(checked).toBeGreaterThan(0)
 	})
 
+	// A gauge is sampled many times per bucket: summing or counting its samples reads N times high.
+	it("never sums or counts the samples of a gauge", () => {
+		for (const template of DASHBOARD_TEMPLATES) {
+			for (const widget of template.build(allParams(template)).widgets) {
+				if (widget.dataSource.kind !== "query") continue
+				for (const query of Arr.map(widget.dataSource.queries, (raw) => decodeQueryDraft(raw))) {
+					if (query.dataSource !== "metrics" || query.metricType !== "gauge") continue
+					expect
+						.soft(["sum", "count"], `${template.id}/${widget.id}/${query.name}`)
+						.not.toContain(query.aggregation)
+				}
+			}
+		}
+	})
+
 	// `unit` is an open string on the wire, so a misspelling doesn't fail validation — it falls
 	// through `formatValueByUnit`'s `orElse` and silently renders a bare number. Templates shipped
 	// `unit: "ms"` and `unit: "seconds"` for months, dropping the suffix off every latency readout.

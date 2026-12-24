@@ -3,7 +3,18 @@
 // splitting a window adds up, a filter matching every row changes nothing, and shifting rows and
 // window together shifts the buckets. Each history writes a generated world under fresh org ids.
 import { describe, layer } from "@effect/vitest"
-import { Array as Arr, DateTime, Effect, Number, Option, Order, Record as Rec, Schema } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Effect,
+	Match,
+	Number,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { OrgId } from "@maple/domain"
 import { QueryEngineExecuteRequest, QueryEngineResult, QuerySpec } from "@maple/domain/query-engine"
 import { Diff, Gen, Oracle } from "@maple/oracle"
@@ -13,6 +24,7 @@ import {
 	chdbEngineLayer,
 	chdbWarehouse,
 	chDateTime,
+	chDateTime64,
 	canonical,
 	type Answer,
 } from "./chdb-oracle-test-support"
@@ -26,9 +38,13 @@ import {
 	WINDOW_SECONDS,
 	WINDOW_START_MS,
 	world,
+	type Span,
 	type Table,
 	type World,
 } from "./query-oracle-world-test-support"
+import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
+import { logsListQuery } from "../ch/queries/logs"
+import { spanSearchQuery, traceListQuery, tracesListQuery, tracesRootListQuery } from "../ch/queries/traces"
 import { makeQueryEngineExecute } from "./query-engine"
 
 /** A spec or filters object, as plain fields before decoding. */
@@ -701,10 +717,205 @@ const timeShift = Oracle.law({
 	],
 })
 
+// ---------------------------------------------------------------------------------------------
+// Newest pages
+// ---------------------------------------------------------------------------------------------
+
+const LISTS = ["logs", "spans", "span search", "root spans", "traces"] as const
+
+interface PageHistory {
+	readonly list: (typeof LISTS)[number]
+	readonly service: Option.Option<(typeof SERVICES)[number]>
+	readonly limit: number
+	readonly offset: number
+	readonly from: number
+	readonly to: number
+	/** Only rows before this second. Span search pages by offset alone and ignores it. */
+	readonly cursor: Option.Option<number>
+	readonly world: World
+}
+
+/**
+ * Every second row moved to the last minutes before `to`, where the narrow probes look, on few enough
+ * seconds that rows often tie. Each row has a trace of its own: it names the row, and a trace list
+ * has one row per root.
+ */
+const crowded = (w: World, to: number): World => {
+	const move = <A extends { readonly at: number; readonly trace: string }>(rows: ReadonlyArray<A>) =>
+		Arr.map(rows, (row, i) => ({
+			...row,
+			trace: `trace-${i}`,
+			at: i % 2 === 0 ? row.at : Number.max(0, to - (row.at % 20) * 20),
+		}))
+	return { ...w, spans: move(w.spans), logs: move(w.logs) }
+}
+
+/** A listed row: its second, and the trace that names it. */
+interface PageRow {
+	readonly at: string
+	readonly trace: string
+}
+const rowKey = (row: PageRow) => `${row.at} ${row.trace}`
+
+const cursorOf = (h: PageHistory) => (h.list === "span search" ? Option.none() : h.cursor)
+
+const pageSql = (h: PageHistory, orgId: string) => {
+	const opts = {
+		limit: h.limit,
+		offset: h.offset,
+		serviceName: Option.getOrUndefined(h.service),
+	}
+	const cursorMs = Option.map(cursorOf(h), (at) => WINDOW_START_MS + at * 1_000)
+	const spanCursor = Option.getOrUndefined(Option.map(cursorMs, (ms) => DateTime.makeUnsafe(ms)))
+	const logCursor = Option.getOrUndefined(Option.map(cursorMs, chDateTime64))
+	const params = {
+		orgId: Schema.decodeSync(OrgId)(orgId),
+		startTime: chDateTime(WINDOW_START_MS + h.from * 1_000),
+		endTime: chDateTime(WINDOW_START_MS + h.to * 1_000),
+	}
+	return Match.value(h.list).pipe(
+		Match.when("logs", () => compileUnsafe(logsListQuery({ ...opts, cursor: logCursor }), params).sql),
+		Match.when(
+			"spans",
+			() => compileUnsafe(tracesListQuery({ ...opts, cursor: spanCursor }), params).sql,
+		),
+		Match.when("span search", () => compileUnsafe(spanSearchQuery(opts), params).sql),
+		Match.when(
+			"root spans",
+			() => compileUnsafe(tracesRootListQuery({ ...opts, cursor: spanCursor }), params).sql,
+		),
+		Match.when("traces", () => {
+			const cursor = spanCursor && { timestamp: spanCursor, traceId: "" }
+			// Every span has the attribute; `trace_list_mv` does not, so the page comes from raw spans.
+			const attributeFilters = [{ key: "user.tier", mode: "exists" }] as const
+			return compileUnsafe(traceListQuery({ ...opts, cursor, attributeFilters }), params).sql
+		}),
+		Match.exhaustive,
+	)
+}
+
+const newestPages = Oracle.law({
+	id: "query-engine newest pages",
+	statement:
+		"For every log, span, span search, root span or trace list, a page holds exactly the newest matching rows of the window after its offset and before its cursor.",
+	authority:
+		"The lists are ordered by time, newest first. They look for a page in narrow recent slices before the whole window (ch/queries/newest-first.ts), and no slice may change which rows are returned.",
+	limits: "One org, up to 30 rows on whole seconds inside a six-hour window. Rows on one second may come in any order, and any of them may end the page. The trace list is held to it where it pages over raw spans, one span per trace.",
+	owns: ["packages/query-engine/src/ch/queries/newest-first.ts#newestRowsFloor"],
+	histories: {
+		arbitrary: Gen.map(
+			Gen.all({
+				list: Gen.pick(LISTS),
+				service: Gen.oneOf(Gen.pick([Option.none()]), Gen.map(Gen.pick(SERVICES), Option.some)),
+				limit: Gen.int(1, 8),
+				offset: Gen.pick([0, 0, 1, 5]),
+				back: Gen.oneOf(Gen.pick([Option.none()]), Gen.map(Gen.int(0, 900), Option.some)),
+				window,
+				world: world(1, 30),
+			}),
+			({ window: w, back, world: rows, ...h }): PageHistory => ({
+				...h,
+				...w,
+				cursor: Option.map(back, (seconds) => Number.max(w.from, w.to - seconds)),
+				world: crowded(rows, w.to),
+			}),
+		),
+		constructed: Arr.map(LISTS, (list) => ({
+			name: `${list}, a page in the last minutes`,
+			history: {
+				list,
+				service: Option.none(),
+				limit: 3,
+				offset: 0,
+				from: 0,
+				to: WINDOW_SECONDS,
+				cursor: Option.none(),
+				world: crowded(baseWorld, WINDOW_SECONDS),
+			},
+		})),
+		runs: 100,
+	},
+	resolve: (h: PageHistory) => h,
+	model: (h) => {
+		const rows: ReadonlyArray<Pick<Span, "at" | "service" | "trace">> =
+			h.list === "logs"
+				? h.world.logs
+				: h.list === "root spans"
+					? Arr.filter(h.world.spans, (s) => s.kind === "Server" || s.parent === "")
+					: h.list === "traces"
+						? Arr.filter(h.world.spans, (s) => s.parent === "")
+						: h.world.spans
+		const matching = Arr.filter(
+			rows,
+			(row) =>
+				row.at >= h.from &&
+				row.at <= h.to &&
+				Option.getOrElse(
+					Option.map(h.service, (service) => service === row.service),
+					() => true,
+				) &&
+				Option.getOrElse(
+					Option.map(cursorOf(h), (cursor) => row.at < cursor),
+					() => true,
+				),
+		)
+		const newest = Arr.map(
+			Arr.sortWith(matching, (row) => row.at, Order.flip(Order.Number)),
+			(row): PageRow => ({ at: chDateTime(WINDOW_START_MS + row.at * 1_000), trace: row.trace }),
+		)
+		return {
+			times: Arr.map(Arr.take(Arr.drop(newest, h.offset), h.limit), (row) => row.at),
+			matching: Arr.map(newest, rowKey),
+		}
+	},
+	run: (h) =>
+		Effect.gen(function* () {
+			const [orgId = ""] = yield* seed(h.world, h.list === "logs" ? "logs" : "traces", [0])
+			const store = yield* ChdbEngine
+			const rows = yield* store.query(pageSql(h, orgId))
+			return Arr.map(rows, (row): PageRow => ({
+				at: Str.slice(0, 19)(String(row.timestamp ?? row.startTime)),
+				trace: String(row.traceId),
+			}))
+		}),
+	check: (_h, observed, expected) => {
+		const listed = Arr.map(observed, rowKey)
+		return Oracle.first(
+			Oracle.differs(
+				"newest page",
+				Arr.map(observed, (row) => row.at),
+				expected.times,
+			),
+			// Each listed row is a matching one, and none is listed twice.
+			Oracle.differs(
+				"rows of the page",
+				listed,
+				Arr.intersection(Arr.dedupe(listed), expected.matching),
+			),
+		)
+	},
+	calibrations: [
+		{
+			name: "the newest row skipped",
+			history: "logs, a page in the last minutes",
+			label: "newest page",
+			corrupt: (observed) => Arr.drop(observed, 1),
+		},
+		{
+			name: "a row that does not match, on a matching row's second",
+			history: "span search, a page in the last minutes",
+			label: "rows of the page",
+			corrupt: (observed) =>
+				Arr.map(observed, (row, i) => (i === 0 ? { ...row, trace: "other" } : row)),
+		},
+	],
+})
+
 describe.skipIf(!chdbEnabled)("query-engine metamorphic laws on chDB", () => {
 	layer(chdbEngineLayer, { timeout: 120_000 })("one chDB store", (it) => {
 		Oracle.testIn(it, windowSplitting, { timeout: 120_000 })
 		Oracle.testIn(it, noOpFilters, { timeout: 120_000 })
 		Oracle.testIn(it, timeShift, { timeout: 120_000 })
+		Oracle.testIn(it, newestPages, { timeout: 120_000 })
 	})
 })

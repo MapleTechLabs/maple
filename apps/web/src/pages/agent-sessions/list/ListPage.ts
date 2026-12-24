@@ -190,7 +190,8 @@ const detailPages = (pages: ReadonlyArray<SessionsPage>) =>
 	)
 
 const searchHref = (search: Search) => hrefOf(AppRoute.AgentSessions({ search }))
-const navigate = (search: Search) => Navigate.make({ url: searchHref(search), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) => Navigate.make({ url: searchHref(search), isReplace })
 
 /** A new URL: drafts of changed ranges and an outside query resync; the box never resyncs on its own echo. */
 const synced = (model: ListModel, search: Search): ListModel => {
@@ -272,7 +273,7 @@ export const ListPageNoDeps = ListDef.make({
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchInput)
 			const q = trimmed === "" ? undefined : trimmed
-			return $.evolve({ lastSentQuery: q ?? "" }).run(navigate({ ...readSearch($.props), q }))
+			return $.evolve({ lastSentQuery: q ?? "" }).run(navigate({ ...readSearch($.props), q }, true))
 		},
 		ToggledErrorsOnly: ($) => {
 			const search = readSearch($.props)

@@ -120,7 +120,7 @@ export const StatCards = (h: H, usage: CloudflareUsageResponse | null) => {
 			sparkColor: PROVIDERS.cloudflare.accent,
 			subline:
 				invocations > 0
-					? `${formatNumber(invocations)} invocations · on service map`
+					? `${formatNumber(invocations)} invocations`
 					: "Scripts appear once they serve traffic",
 		}),
 		StatRailItem(h, {

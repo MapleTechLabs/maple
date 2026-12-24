@@ -159,6 +159,7 @@ export const stateOf = ({ model, props, queries }: Context): EditorState => ({
 	isSaving: model.isSaving,
 	remote: model.remote,
 	validationSeq: model.validationSeq,
+	fieldErrors: model.fieldErrors,
 	selectedId: model.selectedId,
 	lastRun: lastRunOf(queries.lastRun),
 	rules: rowsOf(queries.rules),

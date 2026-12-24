@@ -8,8 +8,8 @@ import { offlinePorts } from "../../test/offline-http-ports"
 const initialize = () =>
 	Effect.runPromise(
 		Effect.gen(function* () {
-			const { app, queryApp } = yield* makeAppGraphs(Context.empty(), offlinePorts)
-			const handler = yield* makeFetch(app, offlinePorts, queryApp)
+			const { app, queryApp, bootApp } = yield* makeAppGraphs(Context.empty(), offlinePorts)
+			const handler = yield* makeFetch(app, offlinePorts, { query: queryApp, boot: bootApp })
 			return Cloudflare.Workers.makeRequestHandler(handler)
 		}).pipe(Effect.provide(IsolateAge.layer)),
 	)

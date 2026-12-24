@@ -461,6 +461,8 @@ describe("changes by a person", () => {
 				yield* reportServices("api")
 				const skipped = yield* update(migration.id, { skip_tool: "sentry", skip_service: "api" })
 				expect(skipped.tools[0]).toMatchObject({ state: "skipped", note: null, access_url: null })
+				const [summary] = yield* (yield* MigrationService).list(orgId, { limit: 1, offset: 0 })
+				expect(summary?.tools).toEqual([])
 				expect(skipped.services[0]?.skipped).toBe(true)
 				expect(skipped.next_step.code).toBe("finding_tools")
 				expect(
@@ -930,6 +932,22 @@ describe("the check", () => {
 		),
 	)
 
+	it.effect("ends when a merged pull request turns out to be the removal, and turns on nothing after", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				const id = yield* moved(db)
+				yield* sql(db, "update migrations set import_state = 'done', check_finished_at = now()")
+				yield* sql(db, "update alert_rules set enabled = true")
+				const asSend = yield* migrations.reportPullRequest(orgId, { ...removal, purpose: "send" })
+				expect(asSend.finished_at).toBeNull()
+				expect((yield* migrations.reportPullRequest(orgId, removal)).finished_at).not.toBeNull()
+				const closed = yield* Effect.flip(migrations.alertsToTurnOn(orgId, id, undefined))
+				expect(closed.message).toContain("This migration is over.")
+			}),
+		),
+	)
+
 	it.effect("does not end on the removal while history or a decision about the alerts is missing", () =>
 		withDb((db) =>
 			Effect.gen(function* () {
@@ -988,7 +1006,7 @@ describe("the check", () => {
 				const decided = yield* migrations.alertsTurnedOn(orgId, id, none)
 				expect(decided.next_step.code).toBe("offer_removal")
 				expect(decided.alerts_to_turn_on).toHaveLength(1)
-				expect(decided.activity[0]?.text).toBe("Left the alerts off")
+				expect(decided.activity[0]?.text).toBe("Turned on no more alerts")
 			}),
 		),
 	)

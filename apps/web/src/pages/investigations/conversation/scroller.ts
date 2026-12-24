@@ -140,8 +140,9 @@ export const attachScroller = (root: Element, focusMessageId: string | null): ((
 			const added = Arr.filter(list.slice(previous), isAnchor)
 			const first = added[0]
 			if (first !== undefined) {
+				// All of them: a saved thread read after its report must not be anchored to later.
+				Arr.forEach(added, (item) => handled.add(item))
 				if (mode === "following-bottom" && added.length > 1) return toEnd("auto")
-				handled.add(first)
 				return anchorTo(first)
 			}
 		} else if (list.length === previous) {

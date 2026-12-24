@@ -21,6 +21,7 @@
 	},
 	"devDependencies": {
 		"@effect/vitest": "catalog:effect",
+		"@maple/oracle": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@types/bun": "^1.4.5",
 		"@types/node": "catalog:tooling",

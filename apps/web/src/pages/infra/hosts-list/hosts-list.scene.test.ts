@@ -109,15 +109,23 @@ it("hosts list", async () => {
 		),
 	).resolves.toBeUndefined()
 
-	// sorts by name ascending from a column head, then flips
+	// sorts by name ascending from a column head, then flips; the URL keeps the order for Back
 	await expect(
 		run(
 			Effect.gen(function* () {
-				const s = yield* listed([host("b-host", 0.1), host("a-host", 0.2)])
-				s.send(HostsListMessage.ClickedSort({ key: "hostName" }))
-				assert.deepStrictEqual(s.model.sort, { key: "hostName", dir: "asc" })
-				s.send(HostsListMessage.ClickedSort({ key: "hostName" }))
-				assert.strictEqual(s.model.sort.dir, "desc")
+				const hosts = [host("b-host", 0.7), host("a-host", 0.2)]
+				const s = yield* drawn(hosts)
+				s.click(HtmlLocator.role("button", { name: "Host" })).expectExact(Navigate)
+				assert.strictEqual(navigatedTo(s), "/infra/hosts?sortBy=hostName&sortDir=asc")
+
+				const byName = yield* drawn(hosts, { sortBy: "hostName", sortDir: "asc" })
+				const rows = HtmlLocator.role("link", { name: /-host/ })
+				const topRow = Locator.make("the top host row", (root) =>
+					Arr.take(Locator.all(root, rows), 1),
+				)
+				byName.expect(topRow).toHaveAttribute("href", "/infra/hosts/a-host?timePreset=12h")
+				byName.click(HtmlLocator.role("button", { name: "Host" })).expectExact(Navigate)
+				assert.strictEqual(navigatedTo(byName), "/infra/hosts?sortBy=hostName&sortDir=desc")
 			}),
 		),
 	).resolves.toBeUndefined()

@@ -114,7 +114,7 @@
 		"apps/web": {
 			// `src/worker-entry.ts` is named by string in `src/worker.ts`; `src/boot.ts` is a build
 			// input added by `vite.config.ts`.
-			"entry": ["src/worker-entry.ts", "src/boot.ts"]
+			"entry": ["src/worker-entry.ts", "src/boot.ts", "src/**/*.tear.ts"]
 		},
 		// `src/worker-entry.ts` is named by string in `src/worker.ts`.
 		"apps/local-ui": {
@@ -150,10 +150,19 @@
 			"entry": ["scripts/**/*.ts"],
 			"ignore": ["src/generated/**"]
 		},
+		"apps/scraper": {
+			"entry": ["src/**/*.tear.ts"]
+		},
 		"lib/cache": {
 			"entry": ["src/**/*.tear.ts"]
 		},
 		"packages/effect-sdk": {
+			"entry": ["src/**/*.tear.ts"]
+		},
+		"packages/infra": {
+			"entry": ["src/**/*.tear.ts"]
+		},
+		"packages/sdk-core": {
 			"entry": ["src/**/*.tear.ts"]
 		},
 		"lib/promql": {
@@ -182,7 +191,7 @@
 		},
 		"packages/browser": {
 			// The e2e suite's fixture pages are built by vite from HTML, which knip does not follow.
-			"entry": ["e2e/**/*.e2e.test.ts", "e2e/fixture/*.ts"],
+			"entry": ["e2e/**/*.e2e.test.ts", "e2e/fixture/*.ts", "src/**/*.tear.ts"],
 			// Imported by the private packages it bundles (sdk-core); listed here so the build keeps it external.
 			"ignoreDependencies": ["web-vitals"]
 		}

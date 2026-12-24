@@ -16,7 +16,7 @@ import type {
 } from "@maple/domain/http/v2"
 import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
 import { describeNode, parseEdge } from "@maple/alerting-core/flows"
-import { Number as Num, Array as Arr, Option, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import {
 	canPlaceAt,
 	type FlowProblem,
@@ -60,6 +60,8 @@ export interface EditorState {
 	readonly remote: RemoteValidation | null
 	/** Bumped by every graph edit; a validation answer for an older seq is stale. */
 	readonly validationSeq: number
+	/** Why each input refused what it still shows, by field. */
+	readonly fieldErrors: Readonly<Record<string, string>>
 	readonly selectedId: string | null
 	readonly lastRun: V2AlertFlowRun | null
 	/** The org's rules, destinations and chains; `null` until they arrive. */
@@ -173,6 +175,7 @@ export const saveBlock = (
 		| "enabled"
 		| "remote"
 		| "validationSeq"
+		| "fieldErrors"
 	>,
 ): SaveBlock => {
 	if (!model.isReady) return "loading"
@@ -180,6 +183,8 @@ export const saveBlock = (
 	if (model.editingId !== null && !isDirty(model)) return "unchanged"
 	if (model.graph.nodes.length === 0) return "empty"
 	if (Str.trim(model.name) === "") return "unnamed"
+	// A box still showing a refused value: its step keeps the last good one, and Save must not store that.
+	if (!Rec.isEmptyRecord(model.fieldErrors)) return "invalid"
 	return Arr.some(problemsOf(model), (problem) => problem.severity === "error") ? "invalid" : null
 }
 

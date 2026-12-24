@@ -211,7 +211,7 @@ export const DATA_SOURCE_KIND_ENTRY = {
 	clerk: {
 		kind: "clerk",
 		name: "Clerk",
-		description: "Read users, organizations and sessions from your Clerk instance.",
+		description: "Read users and organizations from your Clerk instance.",
 		icon: "ClerkIcon",
 		accent: "var(--brand-data-clerk)",
 	},

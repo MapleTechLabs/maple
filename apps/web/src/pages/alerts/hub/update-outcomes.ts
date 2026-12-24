@@ -4,18 +4,16 @@ import { CHAIN_IN_USE_CODE } from "../model/shared/escalation-chains"
 import { testSendFailureMessage } from "../model/shared/delivery-failure"
 import { SCHEDULE_IN_USE_CODE } from "../model/shared/oncall-schedules"
 import { isCancelledSilence } from "../model/shared/silences"
-import { toast, withoutId } from "./actions"
+import { dropSheet, toast, withoutId } from "./actions"
 import { scheduleInUseMessage } from "./chains"
-import { SILENCE_SHEET } from "./def"
 import { listOf } from "./state"
-import { type HubUpdate, hubHref, hubState } from "./update"
+import { type HubUpdate, hubState } from "./update"
 import {
 	DeleteChain,
 	DeleteDestination,
 	DeleteMonitor,
 	DeleteSchedule,
 	DeleteWindow,
-	DismissHubSheet,
 	EndSilence,
 	TestDestination,
 	ToggleRule,
@@ -191,7 +189,7 @@ export const outcomeUpdate: Outcomes = {
 	// The save invalidates the silences, so the list reads them again.
 	CreatedSilence: ($) =>
 		$.evolve({ isSilenceDismissed: true }).run(
-			DismissHubSheet.make({ href: hubHref($), id: SILENCE_SHEET }),
+			dropSheet($.props.search, $.props.tab),
 			toast("success", "Alerts silenced"),
 		),
 	ClickedEndSilence: ($, { silenceId }) =>

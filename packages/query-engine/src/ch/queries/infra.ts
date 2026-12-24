@@ -23,7 +23,7 @@
 
 import type { DateTime } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { defineUntypedFn, inSubquery, param } from "@maple-dev/effect-orm/clickhouse"
+import { defineUntypedFn, param } from "@maple-dev/effect-orm/clickhouse"
 import { from, fromQuery, fromUnion, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -493,11 +493,11 @@ export function listHostsQuery(opts: ListHostsOpts = {}) {
 		.limit(opts.limit ?? 200)
 		.offset(opts.offset ?? 0)
 
-	// Disk reads only the page's hosts.
-	const pageHosts = fromQuery(hosts, "page").select(($) => ({ hostName: $.hostName }))
-	const disk = hostDiskPctQuery((hostName) => inSubquery(hostName, pageHosts), tier)
+	// Every host, not the page's: `host.name` is a map key, so a filter on it prunes nothing, and one on
+	// the page's hosts reruns the whole `hosts` read inside every branch. The joins keep the page.
+	const disk = hostDiskPctQuery((hostName) => hostName.neq(""), tier)
 	const absolute = hostAbsoluteQuery(tier)
-	const cores = hostCoresQuery((hostName) => inSubquery(hostName, pageHosts))
+	const cores = hostCoresQuery()
 
 	return fromQuery(hosts, "hosts")
 		.leftJoinQuery(disk, "disk", (host, disk) => host.hostName.eq(disk.hostName))

@@ -323,7 +323,11 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 			VStack(h, { gap: "4", className: "relative z-10 p-5 sm:p-6" }).children(
 				// Header row: flagship identity + live status + primary action.
 				HStack(h, { gap: "4", align: "start", justify: "between", wrap: true }).children(
-					HStack(h, { gap: "3", align: "start", className: "min-w-0 flex-1" }).children(
+					HStack(h, {
+						gap: "3",
+						align: "start",
+						className: "min-w-0 flex-1 max-sm:basis-full",
+					}).children(
 						HStack(h, {
 							align: "center",
 							justify: "center",

@@ -66,7 +66,23 @@ export const makeBatchReporter = <A>(options: {
 		const finalFlush = (held: ReadonlyArray<A>) =>
 			Effect.gen(function* () {
 				const all = [...held, ...(yield* Queue.clear(queue))]
-				yield* Effect.forEach(Arr.chunksOf(all, REPORT_BATCH_SIZE), deliver, { discard: true })
+				let refusal: ApiRequestError | undefined
+				// A refused batch must not take the healthy ones behind it down with it.
+				yield* Effect.forEach(
+					Arr.chunksOf(all, REPORT_BATCH_SIZE),
+					(batch) =>
+						deliver(batch).pipe(
+							Effect.catchIf(
+								(error) => !isTransientStatus(error.status),
+								(error) =>
+									Effect.sync(() => {
+										refusal = error
+									}),
+							),
+						),
+					{ discard: true },
+				)
+				if (refusal !== undefined) return yield* refusal
 			}).pipe(
 				Effect.timeout(FINAL_FLUSH_TIMEOUT),
 				// Anything this fails to deliver is dropped, so the span errors.
@@ -78,10 +94,8 @@ export const makeBatchReporter = <A>(options: {
 				),
 			)
 
-		const deliverNext = Effect.gen(function* () {
-			const batch = yield* Queue.takeBetween(queue, 1, REPORT_BATCH_SIZE)
-			yield* Ref.set(inFlight, batch.length)
-			yield* deliver(batch).pipe(
+		const deliverBatch = (batch: ReadonlyArray<A>) =>
+			deliver(batch).pipe(
 				Effect.tapError((error) =>
 					Effect.logWarning(`Failed to report ${noun}, retrying`).pipe(
 						Effect.annotateLogs({ error: error.message, batchSize: batch.length }),
@@ -95,11 +109,21 @@ export const makeBatchReporter = <A>(options: {
 						Effect.annotateLogs({ error: error.message, batchSize: batch.length }),
 					),
 				),
-				Effect.onInterrupt(() => finalFlush(batch)),
-				Effect.ensuring(Ref.set(inFlight, 0).pipe(Effect.andThen(publishGauge))),
 			)
-			if (batch.length < REPORT_BATCH_SIZE) yield* Effect.sleep(REPORT_INTERVAL)
-		})
+
+		// Uninterruptible between the take and `onInterrupt`: a batch interrupted there has left the
+		// queue, so no flush would find it.
+		const deliverNext = Effect.uninterruptibleMask((restore) =>
+			Effect.gen(function* () {
+				const batch = yield* restore(Queue.takeBetween(queue, 1, REPORT_BATCH_SIZE))
+				yield* Ref.set(inFlight, batch.length)
+				yield* restore(deliverBatch(batch)).pipe(
+					Effect.onInterrupt(() => finalFlush(batch)),
+					Effect.ensuring(Ref.set(inFlight, 0).pipe(Effect.andThen(publishGauge))),
+				)
+				if (batch.length < REPORT_BATCH_SIZE) yield* restore(Effect.sleep(REPORT_INTERVAL))
+			}),
+		)
 
 		const run = Effect.forever(deliverNext).pipe(Effect.onInterrupt(() => finalFlush([])))
 

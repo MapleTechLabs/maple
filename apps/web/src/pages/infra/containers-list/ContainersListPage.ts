@@ -38,8 +38,9 @@ import {
 import { EXCLUDED_OF, type Facet, pageIndexOf, resetKeyOf, type Search, sortOf, windowOnly } from "./derive"
 import { ContainersArea, SummaryBand } from "./view"
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraContainers({ search })), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraContainers({ search })), isReplace })
 
 /** A facet's include param and its excluded twin. */
 const paramsOf = (facet: Facet) => ({ include: facet, exclude: EXCLUDED_OF[facet] })
@@ -55,7 +56,7 @@ export const ContainersListPageNoDeps = ContainersListDef.make({
 		}).run(ReadContainersFilterSections()),
 	update: {
 		ChangedQuery: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ReadQuery: ($, { q }) =>
 			q === $.model.debouncedQuery ? $.model : $.run(DebounceContainersSearch.make({ query: q })),
 		ElapsedSearchDebounce: ($, { query }) =>
@@ -109,7 +110,7 @@ export const ContainersListPageNoDeps = ContainersListDef.make({
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshInfra.make({})],
 			completeSpin: (version) => CompleteContainersReloadSpin.make({ version }),
 		}),

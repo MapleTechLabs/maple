@@ -23,12 +23,13 @@ const NAMESPACE = "service.namespace"
 
 /**
  * The stream's filters as a rule's where clause. A rule filters on one severity and has no floor:
- * those are written the way a person would, and the rule editor says which part it left out.
+ * those are written the way a person would, and the rule editor says which part it left out. The
+ * severity is the level picked, not the spellings the list reads it as: a rule holds just one.
  */
 export const logAlertClause = (query: LogsQuery, pinnedNamespace: string | null): string => {
 	const filters = listFiltersOf(query, pinnedNamespace)
 	const services = filters.serviceNames ?? []
-	const severities = filters.severities ?? []
+	const severities = query.severities ?? []
 	const clause = formatFiltersAsWhereClause({
 		source: "logs",
 		filters: {

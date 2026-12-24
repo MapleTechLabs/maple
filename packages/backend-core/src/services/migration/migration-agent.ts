@@ -102,3 +102,11 @@ export const bindMigrationKey = Effect.fnUntraced(function* (
 	const seen = yield* seeAgent(db, orgId, now, { migrationId: agent.migrationId })
 	return Option.isSome(seen)
 })
+
+/** The successor of an agent's key ends with the migration too. */
+export const replaceMigrationKey = (db: MapleDb, orgId: OrgId, from: ApiKeyId, to: ApiKeyId) =>
+	db.run(
+		PG.update(MigrationAgents)
+			.set({ apiKeyId: to })
+			.where(($) => [$.orgId.eq(orgId), $.apiKeyId.eq(from)]),
+	)

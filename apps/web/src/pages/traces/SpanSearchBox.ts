@@ -1,12 +1,14 @@
 /**
  * The traces list's span name search: root span names containing the text, as Maple Local's traces
  * search; `/` focuses it. It keeps the typed text itself, so a keystroke re-renders the box, not
- * the page, and tells the page the text once the 300 ms pause after the last keystroke ends.
+ * the page, and tells the page the text once the 300 ms pause after the last keystroke ends. A pasted
+ * trace id (or `traceparent`) names one trace, never a span, so it opens that trace.
  */
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Kbd } from "@maple/views/kit/Display"
 import { SearchInput } from "@maple/views/kit/SearchInput"
+import { parseLogSearch } from "@maple/views/logs/explorer/search-query"
 import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { TracesSearch } from "../../route/search"
 import type { Search } from "./list-derive"
@@ -32,6 +34,8 @@ export type SpanSearchBoxMessage = typeof SpanSearchBoxMessage.Type
 export const SpanSearchBoxEvents = UiSchema.TaggedEnum({
 	/** The pause ended on text that changes the filter: the page applies it to its URL. */
 	CommittedText: { text: Schema.String },
+	/** The text names a trace: the page opens it. */
+	PastedTraceId: { traceId: Schema.String },
 })
 export type SpanSearchBoxEvents = typeof SpanSearchBoxEvents.Type
 
@@ -75,6 +79,9 @@ export const SpanSearchBox = SpanSearchBoxDef.make({
 		CompletedDebounce: ($, { version }) => {
 			if (version !== $.model.version || $.model.draftFor !== spanFilterKey($.props.search))
 				return $.model
+			const typed = parseLogSearch($.model.draft)
+			if (typed?.kind === "trace")
+				return $.emit(SpanSearchBoxEvents.PastedTraceId({ traceId: typed.traceId }))
 			const next = withSpanSearch($.props.search, $.model.draft)
 			// The box keeps showing its own text, and any typed since, once the URL takes it.
 			return next === $.props.search
@@ -89,8 +96,8 @@ export const SpanSearchBox = SpanSearchBoxDef.make({
 		return SearchInput(h, {
 			id: "traces-span-search",
 			className: "w-full max-w-sm",
-			placeholder: "Search span names…",
-			ariaLabel: "Search span names",
+			placeholder: "Search span names or paste a trace ID…",
+			ariaLabel: "Search span names or paste a trace ID",
 			value: text,
 			onInput: (value) => SpanSearchBoxMessage.ChangedText({ text: value }),
 			onClear: SpanSearchBoxMessage.ChangedText({ text: "" }),

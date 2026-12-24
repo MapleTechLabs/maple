@@ -3,7 +3,7 @@
  * workload. A tab reads one group of `GCP_METRIC_GROUPS`, and a row is identified by resource
  * attributes the metrics poller stores.
  */
-import { GCP_METRIC_GROUPS, type GcpMetric } from "./gcp-metrics"
+import { GCP_METRIC_GROUPS, gcpMetricLabelAttribute, type GcpMetric } from "./gcp-metrics"
 import { Array as Arr } from "effect"
 
 export const GCP_INFRA_SERVICE_IDS = [
@@ -115,6 +115,25 @@ export const gcpInfraMetrics = (source: GcpInfraSourceId): ReadonlyArray<GcpMetr
 	)
 	return Arr.flatMap(groups, (group) => group.metrics)
 }
+
+/** The prefix every polled metric carries: what `gcp_metrics_hourly`'s views keep. */
+export const GCP_METRIC_PREFIX = "gcp."
+
+/**
+ * Query Insights per statement, left out of `gcp_metrics_hourly`: its points carry the statement's
+ * text, and its quantiles are weighted by each poll's calls, which an hourly row cannot give back.
+ */
+export const GCP_STATEMENT_METRIC_PREFIX = "gcp.cloud_sql.query.statement."
+
+/** The resource attributes `gcp_metrics_hourly` keeps: every source's identity. */
+export const GCP_ROLLUP_RESOURCE_KEYS: ReadonlyArray<string> = Arr.dedupe(
+	Arr.flatMap(GCP_INFRA_SOURCE_IDS, (source) =>
+		Arr.map(GCP_INFRA_SOURCES[source].identity, ([, attribute]) => attribute),
+	),
+)
+
+/** The point attribute that splits the PostgreSQL connections: one reading per minute over its values. */
+export const GCP_DATABASE_ATTRIBUTE = gcpMetricLabelAttribute("database")
 
 /** Cap on the rows of one query: one row per workload or time bucket, metric and label value. */
 export const GCP_INFRA_ROW_LIMIT = 10_000

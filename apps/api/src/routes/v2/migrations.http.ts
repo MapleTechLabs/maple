@@ -1,11 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { AlertForbiddenError, AlertRuleNotFoundError, CurrentTenant } from "@maple/domain/http"
 import { isoTimestamp, MapleApiV2, paginateOffsetQuery } from "@maple/domain/http/v2"
-import {
-	MigrationRateLimitedError,
-	MigrationsDisabledError,
-	MigrationUnavailableError,
-} from "@maple/domain/migration/model"
+import { MigrationRateLimitedError, MigrationUnavailableError } from "@maple/domain/migration/model"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Option, Struct } from "effect"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
@@ -15,6 +11,7 @@ import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { CliDeviceAuthService, MIGRATION_DEVICE_NAME } from "@maple/backend-core/auth/CliDeviceAuthService"
 import { MigrationService } from "@maple/backend-core/migration/MigrationService"
+import { requireMigrations } from "@maple/backend-core/migration/require-migrations"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { updateRuleWithAudit } from "./alert-rules.http"
 import { requirePerson } from "./require-person"
@@ -31,12 +28,7 @@ export const HttpV2MigrationsLive = HttpApiBuilder.group(MapleApiV2, "migrations
 		/** The caller's tenant, once its org is in the `migrations` rollout. */
 		const enabledTenant = Effect.gen(function* () {
 			const tenant = yield* CurrentTenant.Context
-			const flags = yield* featureFlags.flags(tenant.orgId)
-			if (!flags.migrations) {
-				return yield* new MigrationsDisabledError({
-					message: "Migrations are not available to this organization yet.",
-				})
-			}
+			yield* requireMigrations(featureFlags, tenant.orgId)
 			return tenant
 		})
 

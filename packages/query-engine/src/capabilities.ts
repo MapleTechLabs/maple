@@ -294,12 +294,16 @@ export type LogEventNameSource = "column" | "attribute"
 export const logEventNameSource = (capabilities: WarehouseCapabilities): LogEventNameSource =>
 	hasColumn(capabilities.columns, Datasources.logs._name, "EventName") ? "column" : "attribute"
 
-/** Where a span's environment is read: the `DeploymentEnv` column, or the attributes it is computed from. */
-export type TraceEnvironmentSource = "column" | "attribute"
+/** Where a raw row's environment is read: the `DeploymentEnv` column, or the attributes it is computed from. */
+export type EnvironmentSource = "column" | "attribute"
 
 /** The column only where the probe saw it: a cluster below migration 0088 has the attributes alone. */
-export const traceEnvironmentSource = (capabilities: WarehouseCapabilities): TraceEnvironmentSource =>
+export const traceEnvironmentSource = (capabilities: WarehouseCapabilities): EnvironmentSource =>
 	hasColumn(capabilities.columns, Datasources.traces._name, "DeploymentEnv") ? "column" : "attribute"
+
+/** As `traceEnvironmentSource`, for `logs` and migration 0089. */
+export const logEnvironmentSource = (capabilities: WarehouseCapabilities): EnvironmentSource =>
+	hasColumn(capabilities.columns, Datasources.logs._name, "DeploymentEnv") ? "column" : "attribute"
 
 export type AttributeIndexMode = "none" | "bloom" | "text"
 export type LogBodySearchMode = "scan" | "tokenbf" | "text"
@@ -312,6 +316,12 @@ export const attributeIndexMode = (
 	if (hasWarehouseFeature(capabilities, `${table}.attributes.bloom`)) return "bloom"
 	return "none"
 }
+
+/** How a raw `traces` read filters on this warehouse; spread into a trace query's options. */
+export const traceReadModes = (capabilities: WarehouseCapabilities) => ({
+	attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+	environmentSource: traceEnvironmentSource(capabilities),
+})
 
 export const logBodySearchMode = (capabilities: WarehouseCapabilities): LogBodySearchMode => {
 	if (hasWarehouseFeature(capabilities, "logs.body.text")) return "text"

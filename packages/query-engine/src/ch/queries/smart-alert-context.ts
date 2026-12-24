@@ -12,7 +12,7 @@ import { from, param, sql, type ColumnAccessor } from "@maple-dev/effect-orm/cli
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { DB_QUERY_PUBLIC_LABEL_SQL, DB_SYSTEM_RAW_ATTR_SQL } from "@maple/domain/tinybird/db-query-shape-sql"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import type { TraceEnvironmentSource } from "../../capabilities"
+import type { EnvironmentSource } from "../../capabilities"
 import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 import { orgIdParam, utcSecondsParam } from "../tables"
@@ -35,7 +35,7 @@ export interface SmartAlertContextOpts {
 	readonly subject: "database" | "requests" | "operations"
 	/** `http` counts 5xx answers as failures, `span` counts spans with an Error status. */
 	readonly failures: "http" | "span"
-	readonly environment: TraceEnvironmentSource
+	readonly environment: EnvironmentSource
 	readonly target?: SmartAlertTarget | undefined
 }
 
@@ -70,7 +70,7 @@ const isTarget = (target: SmartAlertTarget) =>
 const isFailure = ($: Span, failures: SmartAlertContextOpts["failures"]) =>
 	failures === "http" ? httpStatus.gte(500).and(httpStatus.lte(599)) : $.StatusCode.eq("Error")
 
-const scoped = ($: Span, environment: TraceEnvironmentSource) => [
+const scoped = ($: Span, environment: EnvironmentSource) => [
 	$.OrgId.eq(orgIdParam),
 	$.ServiceName.eq(param.string("serviceName")),
 	$.Timestamp.gte(

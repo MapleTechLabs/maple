@@ -20,18 +20,17 @@ import { MapleMark } from "@maple/views/kit/control-icons"
 import type { IconNode } from "@maple/views/kit/icon-node.helpers"
 import type { IconName } from "@maple/views/kit/icons.generated"
 import { sheetTitleStyles } from "@maple/views/kit/sheet.styles"
-import { Effect, Queue, Schema, Stream, Array as Arr } from "effect"
+import { Effect, Queue, Schema, Stream, Array as Arr, Record as Rec } from "effect"
 import { makeIsland } from "../effect-island/island"
 import { brandMark, markColor, type BrandMarkId } from "../lib/brand-marks"
 import { APP_SIGN_IN_URL, APP_SIGN_UP_URL, APP_URL } from "../lib/app-urls"
 import { watchSignedInUser } from "../lib/clerk-session"
-import { featureBySlug, features } from "../lib/features"
 import { isPillar, PILLARS, type PillarIcon } from "../lib/feature-pillars"
+import { featureNav, useCaseNav } from "../lib/nav-entries"
 import { NAV_ICONS, RESOURCE_ICONS, type ResourceIcon } from "../lib/nav-icons"
 import { formatStars, GITHUB_REPO_URL, OCTOCAT_PATH } from "../lib/github-stars"
 import { featurePath, featuresIndexPath, useCasePath } from "../lib/page-registry"
 import { identifyLanding, trackLanding } from "../lib/telemetry"
-import { useCases } from "../lib/use-cases"
 import * as m from "../i18n/messages.js"
 import { broadcastSignedIn } from "./auth-signal"
 
@@ -49,37 +48,29 @@ const localized = (locale: string, path: string): string => (locale === "en" ? p
 
 type PillarLink = MenuLink & Readonly<{ icon: PillarIcon }>
 
-// From the registry, so a renamed or retired feature cannot leave a dead pillar behind.
 // Labels stay thunks: a message resolves the locale per call, at render.
 const pillarLinks = (locale: string): ReadonlyArray<PillarLink> =>
-	Arr.flatMap(PILLARS, ({ slug, icon }) => {
-		const feature = featureBySlug(slug)
-		return feature === undefined
-			? []
-			: [
-					{
-						href: featurePath(locale, slug),
-						label: feature.navLabel,
-						desc: feature.navDesc,
-						icon,
-					},
-				]
-	})
+	Arr.map(PILLARS, ({ slug, icon }) => ({
+		href: featurePath(locale, slug),
+		label: featureNav[slug].navLabel,
+		desc: featureNav[slug].navDesc,
+		icon,
+	}))
 
 /** Every feature that is not a pillar, then Maple Local. */
 const moreLinks = (locale: string): ReadonlyArray<MenuLink> => [
 	...Arr.map(
-		Arr.filter(features, (feature) => !isPillar(feature.slug)),
-		(feature) => ({ href: featurePath(locale, feature.slug), label: feature.navLabel }),
+		Arr.filter(Rec.toEntries(featureNav), ([slug]) => !isPillar(slug)),
+		([slug, { navLabel }]) => ({ href: featurePath(locale, slug), label: navLabel }),
 	),
 	{ href: localized(locale, "/local"), label: () => m.nav_local() },
 ]
 
 const useCaseLinks = (locale: string): ReadonlyArray<MenuLink> =>
-	Arr.map(useCases, (useCase) => ({
-		href: useCasePath(locale, useCase.slug),
-		label: useCase.navLabel,
-		desc: useCase.navDesc,
+	Arr.map(Rec.toEntries(useCaseNav), ([slug, { navLabel, navDesc }]) => ({
+		href: useCasePath(locale, slug),
+		label: navLabel,
+		desc: navDesc,
 	}))
 
 const integrationLinks = (locale: string): ReadonlyArray<MenuLink> => [

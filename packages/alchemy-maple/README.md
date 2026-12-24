@@ -3,17 +3,20 @@
 [Alchemy](https://alchemy.run) provider for [Maple](https://maple.dev) resources. Declare Maple API keys, ingest keys, dashboards, alert destinations, alert rules, uptime monitors and status pages in your `alchemy.run.ts` — right next to the infrastructure they observe.
 
 ```bash
-npm install @maple-dev/alchemy alchemy effect
+npm install @maple-dev/alchemy alchemy @alchemy.run/cloudflare effect
 ```
 
 `alchemy` and `effect` are peer dependencies — this release is built and tested against
 `alchemy@2.0.0-beta.80` and `effect@4.0.0`, the minimum supported versions.
 
+The examples import Cloudflare from `@alchemy.run/cloudflare`, its own package since
+`alchemy@2.0.0-beta.84`. On an older Alchemy, import it from `alchemy/Cloudflare`.
+
 ## Usage
 
 ```typescript
 import * as Alchemy from "alchemy"
-import * as Cloudflare from "alchemy/Cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Maple from "@maple-dev/alchemy"
 import { Effect, Layer } from "effect"
 
@@ -71,10 +74,11 @@ MAPLE_API_KEY=maple_ak_… alchemy deploy
 Set `MAPLE_API_KEY` to a Maple API key (create one in the Maple dashboard, or with this provider). Requirements:
 
 - **Dashboards** need the `dashboards:write` scope.
-- **Alert rules & destinations** need `alerts:write` **and** an org-admin key.
+- **Alert rules & destinations** need `alerts:write` **and** an engineer's or admin's key.
 - **Uptime monitors** need `uptime_monitors:write`.
 - **Status pages** need `status_pages:write`.
-- **API keys & ingest keys** need `api_keys:write` / `ingest_keys:read` **and** an org-admin key.
+- **Ingest keys** need `ingest_keys:read` **and** an engineer's or admin's key.
+- **API keys** need `api_keys:write` **and** an org admin's key. An engineer's key can create restricted keys, and roll or revoke the ones they created. The key you deploy with must cover every scope it gives a new key. If it expires, set `expires_in_seconds` so the new key expires no later. A key can't roll one that has more access or a later expiry than its own, or revoke one with a scope it lacks, so deleting a key from your stack needs a deploy key that covers its scopes. Rolling or deleting a key without scopes needs a deploy key without scopes.
 
 `MAPLE_API_URL` overrides the API base URL (defaults to `https://api.maple.dev`).
 `Maple.providers()` reads those variables and uses the runtime's global `fetch`.
@@ -180,7 +184,7 @@ environment onto the Worker; at runtime alchemy's bridge builds the SDK into eve
 request scope, traces the request with it, and flushes after the response.
 
 ```typescript
-import * as Cloudflare from "alchemy/Cloudflare"
+import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Maple from "@maple-dev/alchemy"
 import { Telemetry } from "@maple-dev/alchemy/telemetry"
 import { Effect } from "effect"

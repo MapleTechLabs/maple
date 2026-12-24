@@ -55,6 +55,21 @@ describe("investigation detail", () => {
 		),
 	)
 
+	scenario("a run started again counts from its own start, not from the first one", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* synced(
+					rowInvestigation({
+						created_at: "2026-09-30T10:15:00.000Z",
+						started_at: "2026-10-01T10:15:00.000Z",
+						diagnosed_at: "2026-10-01T10:22:00.000Z",
+					}),
+				)
+				s.expect(Locator.text("7m")).toExist()
+			}),
+		),
+	)
+
 	it("a lost shape (nothing synced within 30 s) becomes Failed, a synced one is mirrored", async () => {
 		const timedOut = await Effect.runPromise(
 			Stream.runCollect(withLoadWatchdog(Stream.never, "failed", "5 millis")),

@@ -39,6 +39,7 @@ import type {
 import { type AlertRuleId, type ApiKeyId, MigrationId, type OrgId, type UserId } from "@maple/primitives"
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
+import { runAfterResponse } from "@maple/backend-platform/after-response"
 import { PollersClusterWake } from "@maple/backend-platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { Env } from "@maple/backend-platform/Env"
@@ -193,7 +194,8 @@ export class MigrationService extends Context.Service<
 		const wakeImport = (orgId: OrgId, migrationId: MigrationId) =>
 			Option.match(pollers, {
 				onNone: () => Effect.void,
-				onSome: (wake) => wake.trigger({ _tag: "MigrationImport", orgId, migrationId }),
+				onSome: (wake) =>
+					runAfterResponse(wake.trigger({ _tag: "MigrationImport", orgId, migrationId })),
 			})
 		const appUrl = Str.replace(/\/+$/, "")(env.MAPLE_APP_BASE_URL)
 
@@ -367,16 +369,6 @@ export class MigrationService extends Context.Service<
 			change: V2MigrationUpdateParams,
 		) {
 			yield* Effect.annotateCurrentSpan({ orgId, "maple.migration.id": id })
-			if (change.end === "finish") {
-				const migration = yield* get(orgId, id)
-				if (migration.next_step.step !== "remove" && migration.check_finished_at === null) {
-					return yield* new MigrationConflictError({
-						message:
-							"The migration can finish once the check is done. Until then you can stop it.",
-						migrationId: id,
-					})
-				}
-			}
 			const now = yield* Clock.currentTimeMillis
 			yield* dbExecute((db) => db.transaction(applyMigrationChange(db, orgId, id, change, now)))
 			yield* wakeImport(orgId, id)
@@ -635,7 +627,12 @@ export class MigrationService extends Context.Service<
 			itemIds: ReadonlyArray<string> | undefined,
 		) {
 			yield* Effect.annotateCurrentSpan({ orgId, "maple.migration.id": id })
-			yield* requireRow(orgId, id)
+			const migration = yield* requireRow(orgId, id)
+			if (migration.finishedAt !== null || migration.stoppedAt !== null) {
+				return yield* new MigrationInvalidError({
+					message: "This migration is over. Turn its alerts on under Alerts.",
+				})
+			}
 			const alerts = yield* dbExecute((db) => findAlertsToTurnOn(db, { orgId, id }, itemIds))
 			yield* Effect.annotateCurrentSpan({ "maple.migration.alerts": alerts.length })
 			return alerts

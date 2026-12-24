@@ -31,7 +31,7 @@ const clickHouseFields = (
 		error: errors.url,
 		placeholder: "https://your-clickhouse.example.com:8443",
 		description:
-			"The HTTP interface, usually https:// on port 8443. Plain http:// works but sends the password unencrypted.",
+			"The HTTP interface, usually https:// on port 8443. Plain http:// works only for a user without a password.",
 		isDisabled: ctx.model.isSaving,
 	}),
 	Grid(h, { sm: 2, gap: "3" }).children(

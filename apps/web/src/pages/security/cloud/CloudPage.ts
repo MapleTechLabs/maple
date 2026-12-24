@@ -101,6 +101,14 @@ const withFilter = (search: Search, filter: keyof Search, value: string): Search
 	return value === "" ? rest : { ...rest, [filter]: value }
 }
 
+/** A source, account or region belongs to one cloud, so picking a cloud starts those over. */
+const withPickedFilter = (search: Search, filter: SelectFilter, value: string): Search => {
+	const next = withFilter(search, FILTER_KEY[filter], value)
+	if (filter !== "provider" || value === "") return next
+	const { source: _source, account: _account, region: _region, ...rest } = next
+	return rest
+}
+
 const FILTER_KEY = {
 	status: "status",
 	severity: "severity",
@@ -132,7 +140,7 @@ const update: Impl["update"] = {
 	ClickedLoadMore: ($) => (canLoadMore($.queries.findings) ? $.loadMore("findings") : $.model),
 	// A filter applies what the URL holds; an unsubmitted draft goes back to the applied search.
 	ChangedFilter: ($, { filter, value }) =>
-		$.evolve({ searchDraft: null }).run(navigate(withFilter($.props.search, FILTER_KEY[filter], value))),
+		$.evolve({ searchDraft: null }).run(navigate(withPickedFilter($.props.search, filter, value))),
 	ChangedSearchText: ($, { value }) =>
 		$.evolve({ searchDraft: { text: value, over: $.props.search.q ?? "" } }),
 	SubmittedSearch: ($) =>

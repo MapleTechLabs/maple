@@ -234,7 +234,7 @@ Checks for organizations in the US region run from Ashburn, Virginia (US East). 
 - **Redirects.** A check follows up to 5 redirects. A redirect to another origin drops your configured headers and body.
 - **No browser checks.** Checks send HTTP requests; they do not load a page in a browser or run its scripts. A [multi-step check](#multi-step-checks) covers an API flow of up to 10 requests.
 - **Certificate warnings at 14 days, HTTPS checks only.** The warning window is fixed. For a different window, or a private endpoint, use the Collector's [`httpcheck.tls.cert_remaining`](/docs/alerting/uptime-monitoring#alert-before-a-certificate-expires) metric.
-- **Plan allowance.** Every plan includes 10 monitors. On a paid plan, each monitor past 10 costs $0.50 a month, and the form says so before you create one. The free trial stops at 10: creating an 11th fails with `402` until you add a card in **Settings → Billing**. Monitor rules do not count toward the [alert rule limit](/docs/reference/limits).
+- **Plan allowance.** Every plan includes 10 monitors. On a paid plan, each monitor past 10 costs $0.50 a month, and the form says so before you create one. The free trial stops at 10: creating an 11th fails with `402` until you add a card in **Settings → Billing & usage**. Monitor rules do not count toward the [alert rule limit](/docs/reference/limits).
 
 ## Troubleshooting
 

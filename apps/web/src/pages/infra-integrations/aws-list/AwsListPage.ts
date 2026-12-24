@@ -42,7 +42,9 @@ import { AwsBody } from "./view"
 
 export const awsSearchHref = (search: AwsSearch) => hrefOf(AppRoute.InfraAws({ search }))
 
-const navigate = (search: AwsSearch) => Navigate.make({ url: awsSearchHref(search), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: AwsSearch, isReplace = false) =>
+	Navigate.make({ url: awsSearchHref(search), isReplace })
 
 const MANAGE_HREF = hrefOf(AppRoute.Integrations({ search: { integration: "aws" } }))
 
@@ -72,7 +74,7 @@ export const AwsListPageNoDeps = AwsListDef.make({
 	init: ($) => $.set(initFrame()),
 	update: {
 		ChangedSearch: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined })),
 		ClickedRegion: ($, { region }) => $.run(navigate({ ...$.props.search, region })),
 		ClickedScope: ($, { scope }) => $.run(navigate({ ...$.props.search, scope })),
@@ -82,7 +84,7 @@ export const AwsListPageNoDeps = AwsListDef.make({
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshAwsInfra.make({})],
 			completeSpin: (version) => CompleteAwsReloadSpin.make({ version }),
 		}),

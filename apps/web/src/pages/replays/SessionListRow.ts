@@ -1,4 +1,4 @@
-/** A sessions list row: a stretched button opens it, its org button and tag pills filter. */
+/** A sessions list row: a stretched link opens it, its org button and tag pills filter. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { SessionTag } from "@maple/domain/query-engine"
@@ -11,9 +11,9 @@ import { Badge, BadgeButton } from "@maple/views/kit/Display"
 import { ErrorCountPill } from "@maple/views/kit/ErrorCountPill"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
-import { Pressable } from "@maple/views/kit/Pressable"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { HStack } from "@maple/views/kit/Stack"
+import { ROW_LINK_LIFT, RowLink } from "@maple/views/kit/Table"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
@@ -44,7 +44,7 @@ export type SessionsListOptions<M> = Readonly<{
 	nowMs: number
 	timeZone: string
 	durationP95?: number | undefined
-	onOpen: (session: SessionRow) => M
+	sessionHref: (session: SessionRow) => string
 	onToggleRun: (key: string) => M
 	onFilterTag?: ((tag: SessionTag) => M) | undefined
 	onFilterGroup?: ((group: string) => M) | undefined
@@ -68,7 +68,7 @@ const OrgButton = <M>(h: Html.H<M>, name: string, onFilter: ((group: string) => 
 	const look = { size: "xs", weight: "medium", tone: "foreground" } as const
 	if (onFilter === undefined)
 		return Typography(h, { ...look, truncate: true, className: "min-w-0" }).children(name)
-	return TextLinkButton(h, { ...look, className: "block min-w-0 truncate text-left" })
+	return TextLinkButton(h, { ...look, className: cn("block min-w-0 truncate text-left", ROW_LINK_LIFT) })
 		.attrs(tooltipTrigger(`Only sessions from ${name}`))
 		.on("click", onFilter(name))
 		.children(name)
@@ -90,7 +90,10 @@ const SessionTags = <M>(
 						pill: true,
 						size: "xs",
 						variant: SESSION_TAG_VARIANT[tag],
-						className: "hover:ring-1 active:ring-1 hover:ring-border active:ring-border",
+						className: cn(
+							"hover:ring-1 active:ring-1 hover:ring-border active:ring-border",
+							ROW_LINK_LIFT,
+						),
 					})
 						.attrs(tooltipTrigger(`${SESSION_TAG_DESCRIPTIONS[tag]}. Click to filter.`))
 						.on("click", onFilter(tag))
@@ -130,6 +133,10 @@ const StartedAt = <M>(
 		className,
 	})
 
+/** A column over the row's link that keeps its hover hints: the same link, out of the tab order. */
+const LinkColumn = <M>(h: Html.H<M>, href: string, className: string) =>
+	h.a.attrs({ href, tabindex: "-1", class: cn(ROW_LINK_LIFT, className) })
+
 /** The user column: name, then email or entry page; below @2xl the other columns stack under it. */
 const UserColumn = <M>(
 	h: Html.H<M>,
@@ -140,8 +147,12 @@ const UserColumn = <M>(
 	const label = identityLabel(session)
 	const entry = hostFromUrl(session.urlInitial)
 	const secondary = session.userEmail && session.userEmail !== label ? session.userEmail : entry
-	return h.div.class("relative min-w-0 flex-1 overflow-hidden").children(
-		HStack(h, { gap: "2" }).children(
+	const identity = RowLink(h, {
+		href: options.sessionHref(session),
+		label: `Open session from ${label}`,
+		className: "block min-w-0",
+	}).children(
+		HStack(h, { gap: "2", className: ROW_LINK_LIFT }).children(
 			Typography(h, {
 				size: "sm",
 				weight: "medium",
@@ -164,28 +175,40 @@ const UserColumn = <M>(
 			{
 				text: entry,
 				mono: secondary === entry,
-				className: typographyClass({ size: "xs", tone: "muted", className: "mt-0.5" }),
+				className: typographyClass({
+					size: "xs",
+					tone: "muted",
+					className: cn("mt-0.5", ROW_LINK_LIFT),
+				}),
 			},
 			[secondary],
 		),
-		h.div
-			.class(
-				cn(
-					"mt-1.5 flex flex-wrap items-center gap-1.5",
-					session.groupName ? "@3xl:hidden" : "@2xl:hidden",
-				),
-			)
-			.children(
-				session.groupName ? OrgButton(h, session.groupName, options.onFilterGroup) : null,
-				h.div
-					.class("contents @2xl:hidden")
-					.children(SessionTags(h, session.tags, options.onFilterTag), SessionBadges(h, session)),
-			),
 	)
+	return h.div
+		.class("min-w-0 flex-1 overflow-hidden")
+		.children(
+			identity,
+			h.div
+				.class(
+					cn(
+						"mt-1.5 flex flex-wrap items-center gap-1.5",
+						session.groupName ? "@3xl:hidden" : "@2xl:hidden",
+					),
+				)
+				.children(
+					session.groupName ? OrgButton(h, session.groupName, options.onFilterGroup) : null,
+					h.div
+						.class("contents @2xl:hidden")
+						.children(
+							SessionTags(h, session.tags, options.onFilterTag),
+							SessionBadges(h, session),
+						),
+				),
+		)
 }
 
-const DeviceColumn = <M>(h: Html.H<M>, session: SessionRow) =>
-	h.div.class(cn(COLUMNS.device, "relative items-center gap-2.5")).children(
+const DeviceColumn = <M>(h: Html.H<M>, session: SessionRow, href: string) =>
+	LinkColumn(h, href, cn(COLUMNS.device, "items-center gap-2.5")).children(
 		h.span
 			.class("shrink-0")
 			.attr(
@@ -201,7 +224,7 @@ const DeviceColumn = <M>(h: Html.H<M>, session: SessionRow) =>
 			: null,
 	)
 
-/** One session; the columns sit above the stretched button and their clicks go to the row. */
+/** One session; the columns sit above the stretched link. */
 export const SessionListRow = <M>(
 	h: Html.H<M>,
 	options: SessionsListOptions<M>,
@@ -210,74 +233,61 @@ export const SessionListRow = <M>(
 ) => {
 	const durationMs = sessionDurationMs(session)
 	const p95 = options.durationP95
-	const open = options.onOpen(session)
+	const href = options.sessionHref(session)
 	return SelectableRow(h, {
 		isSelected: false,
 		className: cn(
-			"group relative flex w-full cursor-pointer items-center gap-3 border-b border-border px-3 hover:bg-surface-sunken active:bg-surface-sunken @2xl:gap-4",
+			"group relative flex w-full items-center gap-3 border-b border-border px-3 hover:bg-surface-sunken active:bg-surface-sunken @2xl:gap-4",
 			lowSignal ? "py-1.5" : "py-2.5",
 		),
-	})
-		.on("click", open)
-		.children(
-			Pressable(h, {
-				label: `Open session from ${identityLabel(session)}`,
-				className: "absolute inset-0 focus-visible:ring-inset focus-visible:ring-ring",
-			}).on("click", open),
-			session.errorCount > 0
-				? h.span
-						.class("absolute inset-y-0 left-0 w-[3px] bg-severity-error")
-						.attr("aria-hidden", "true")
-				: null,
-			UserColumn(h, options, session, lowSignal || session.recorded === "false"),
-			h.div
-				.class(cn(COLUMNS.org, "relative min-w-0 items-center"))
-				.children(
-					session.groupName
-						? OrgButton(h, session.groupName, options.onFilterGroup)
-						: Typography(h, { size: "xs", tone: "faint" }).children(EMPTY_VALUE),
-				),
-			h.div
-				.class(cn(COLUMNS.tags, "relative flex-wrap items-center gap-1"))
-				.children(SessionTags(h, session.tags, options.onFilterTag)),
-			h.div
+	}).children(
+		session.errorCount > 0
+			? h.span.class("absolute inset-y-0 left-0 w-[3px] bg-severity-error").attr("aria-hidden", "true")
+			: null,
+		UserColumn(h, options, session, lowSignal || session.recorded === "false"),
+		h.div
+			.class(cn(COLUMNS.org, "min-w-0 items-center"))
+			.children(
+				session.groupName
+					? OrgButton(h, session.groupName, options.onFilterGroup)
+					: Typography(h, { size: "xs", tone: "faint" }).children(EMPTY_VALUE),
+			),
+		h.div
+			.class(cn(COLUMNS.tags, "flex-wrap items-center gap-1"))
+			.children(SessionTags(h, session.tags, options.onFilterTag)),
+		LinkColumn(
+			h,
+			href,
+			cn(COLUMNS.activity, "flex-wrap content-center items-baseline gap-x-2 gap-y-0.5"),
+		).children(
+			h.span
 				.class(
 					cn(
-						COLUMNS.activity,
-						"relative flex-wrap content-center items-baseline gap-x-2 gap-y-0.5",
+						"whitespace-nowrap text-sm font-semibold tabular-nums",
+						lowSignal && typographyClass({ tone: "muted", weight: "normal" }),
 					),
 				)
-				.children(
-					h.span
-						.class(
-							cn(
-								"whitespace-nowrap text-sm font-semibold tabular-nums",
-								lowSignal && typographyClass({ tone: "muted", weight: "normal" }),
-							),
-						)
-						.children(formatSessionDuration(durationMs)),
-					p95 !== undefined && p95 > 0 && durationMs !== null && durationMs > p95
-						? LongBadge(h, p95)
-						: null,
-					Typography(h, { size: "xs", tone: "muted", className: "whitespace-nowrap" }).children(
-						countLabel(nonZeroOr(session.pageViews, 1), "page"),
-						" · ",
-						countLabel(session.clickCount, "click"),
-					),
-				),
-			DeviceColumn(h, session),
-			h.div
-				.class(cn(COLUMNS.signals, "relative flex-wrap content-center items-center gap-1.5"))
-				.children(SessionBadges(h, session)),
-			h.div
-				.class(cn(COLUMNS.time, "relative items-center"))
-				.children(
-					StartedAt(
-						h,
-						options,
-						session,
-						typographyClass({ size: "xs", tone: "muted", className: "whitespace-nowrap" }),
-					),
-				),
-		)
+				.children(formatSessionDuration(durationMs)),
+			p95 !== undefined && p95 > 0 && durationMs !== null && durationMs > p95
+				? LongBadge(h, p95)
+				: null,
+			Typography(h, { size: "xs", tone: "muted", className: "whitespace-nowrap" }).children(
+				countLabel(nonZeroOr(session.pageViews, 1), "page"),
+				" · ",
+				countLabel(session.clickCount, "click"),
+			),
+		),
+		DeviceColumn(h, session, href),
+		h.div
+			.class(cn(COLUMNS.signals, "flex-wrap content-center items-center gap-1.5"))
+			.children(SessionBadges(h, session)),
+		LinkColumn(h, href, cn(COLUMNS.time, "items-center")).children(
+			StartedAt(
+				h,
+				options,
+				session,
+				typographyClass({ size: "xs", tone: "muted", className: "whitespace-nowrap" }),
+			),
+		),
+	)
 }

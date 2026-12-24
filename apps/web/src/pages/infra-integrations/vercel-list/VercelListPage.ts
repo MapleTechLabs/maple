@@ -167,8 +167,9 @@ const VercelListDef = Html.component({
 	},
 })
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraVercel({ search })), isReplace: false })
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraVercel({ search })), isReplace })
 
 const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> => ({
 	value: valueOf(result),
@@ -181,7 +182,7 @@ export const VercelListPageNoDeps = VercelListDef.make({
 	init: ($) => $.set({ charts: {}, ...initFrame() }),
 	update: {
 		ChangedSearch: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined })),
 		ClickedScope: ($, { scope }) => $.run(navigate({ ...$.props.search, scope })),
 		ClickedClearFilters: ($) => $.run(navigate({ ...$.props.search, q: undefined, scope: undefined })),
@@ -189,7 +190,7 @@ export const VercelListPageNoDeps = VercelListDef.make({
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshVercel.make({})],
 			completeSpin: (version) => CompleteVercelReloadSpin.make({ version }),
 		}),

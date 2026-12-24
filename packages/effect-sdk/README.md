@@ -421,7 +421,7 @@ Every `MapleFlush.make` option is accepted too.
 
 ## Manual flush
 
-`Maple.layer` (server + client) batches in the background and only exports on a timer, on batch overflow, or when its scope closes — there's no way to force an export. That's a problem in two places: a browser tab dropping the last few seconds of spans on unload, and a short-lived process exiting before the timer fires.
+On the server, `Maple.layer` batches in the background and exports on a timer, on batch overflow, or when its scope closes. There is no way to force an export, so a short-lived process that exits before the timer fires loses its last spans. In the browser, `Maple.layer` already flushes when the tab is hidden or closes, and `OtlpExporter.Flusher` sends what is pending from inside Effect; use `MapleFlush.make()` there to flush from code outside Effect.
 
 `MapleFlush.make()` (available from both `/server` and `/client`) swaps the background exporter for the same buffer-backed tracer/logger the Cloudflare preset uses, and returns an explicit `flush()`:
 
