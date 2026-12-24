@@ -11,9 +11,11 @@ import {
 } from "@maple/domain/http"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import type { AlertFlowNodeOf } from "@maple/domain/alert-flows"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 
 import { WorkflowEngine } from "effect/workflow"
+import { buildInvestigationPayload } from "./alert-flow-run-inputs"
 import { runClaimedWorkflow } from "./pg-workflow-engine"
 import {
 	AlertFlowPorts,
@@ -113,6 +115,26 @@ const runOnMemory = (ports: AlertFlowPortsApi) =>
 		Layer.provideMerge(WorkflowEngine.layerMemory),
 		Layer.provide(Layer.succeed(AlertFlowPorts, ports)),
 	)
+
+describe("buildInvestigationPayload", () => {
+	const node: AlertFlowNodeOf<"investigate"> = { id: "inv_1", kind: "investigate", timeout_minutes: 10 }
+	const subjectOf = (groupKey: string) => {
+		const { subject } = buildInvestigationPayload(
+			{ groupKey, startedAt: 0 },
+			"Checkout",
+			"Errors",
+			node,
+			makePayload().initialContext,
+		)
+		return subject
+	}
+
+	it("names the group of a grouped rule, and none for a rule without one", () => {
+		assert.strictEqual(subjectOf("/api/pay").title, "Checkout: Errors breached for /api/pay")
+		assert.strictEqual(subjectOf("__total__").title, "Checkout: Errors breached")
+		assert.notInclude(subjectOf("__total__").prompt, "__total__")
+	})
+})
 
 describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
 	it.effect("handles conditional branch merges without deadlocking on the untaken branch", () => {
