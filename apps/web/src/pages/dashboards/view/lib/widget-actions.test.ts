@@ -22,12 +22,13 @@ test("an alert made from a tile watches the variable value the tile draws with",
 				},
 			],
 		},
-		{ title: "Throughput", chartId: "query-builder-area" },
+		{ title: "Throughput of $service", chartId: "query-builder-area" },
 	)
 	const { chart } = createAlertSearch("dash_platform", storedOf(board, "w"), {
 		service: { value: "checkout", isAll: false, options: ["checkout", "api"] },
 	})
 	const decoded = Result.getOrThrow(Base64Url.decodeString(chart ?? ""))
 	expect(decoded).toContain('service.name = \\"checkout\\"')
+	expect(decoded).toContain("Throughput of checkout")
 	expect(decoded).not.toContain("$service")
 })

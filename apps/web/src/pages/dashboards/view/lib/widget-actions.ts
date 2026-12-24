@@ -1,6 +1,10 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import { dataSourceRawSql, isQueryDataSource } from "@maple/widgets/dashboard"
-import { interpolateWidgetParams, type VariableValues } from "@maple/query-client/dashboard-variables"
+import {
+	interpolateDisplayText,
+	interpolateWidgetParams,
+	type VariableValues,
+} from "@maple/query-client/dashboard-variables"
 import { encodeChartParam } from "../../../alerts/model/shared/chart-param"
 import type { AlertsCreateSearch } from "../../../../route/search"
 import { Option } from "effect"
@@ -11,7 +15,7 @@ type Widget = DashboardDocument["widgets"][number]
 export const isAlertable = (widget: Widget): boolean =>
 	isQueryDataSource(widget.dataSource) || dataSourceRawSql(widget.dataSource) !== null
 
-/** "Create alert": the live widget snapshot rides in `chart`, reading the variable values it draws with. */
+/** "Create alert": the live widget snapshot rides in `chart`, reading and named with the variable values it draws with. */
 export const createAlertSearch = (
 	dashboardId: string,
 	widget: Widget,
@@ -21,7 +25,13 @@ export const createAlertSearch = (
 		id: widget.id,
 		visualization: widget.visualization,
 		dataSource: interpolateWidgetParams({ ...widget.dataSource }, variables),
-		display: { title: widget.display.title },
+		display: {
+			title: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(widget.display.title), (title) =>
+					interpolateDisplayText(title, variables),
+				),
+			),
+		},
 	})
 	return {
 		dashboardId,
