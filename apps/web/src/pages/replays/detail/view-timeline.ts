@@ -441,6 +441,8 @@ const timelineHeader = (h: H) =>
 /** The timeline panel: legend, ruler, activity, traces, one playhead over them.  */
 export const replayTimeline = (h: H, model: Model, traceIds: ReadonlyArray<string>) => {
 	const playhead = playheadOf(model)
+	// Without a recording the ruler spans the session, where a playhead stuck at 0 would mean nothing.
+	const isPlayable = playhead.totalMs > 0
 	const hasBars =
 		traceIds.length > 0 &&
 		Option.exists(AsyncData.getData(model.traceSummaries.data), (rows) => rows.length > 0)
@@ -455,12 +457,12 @@ export const replayTimeline = (h: H, model: Model, traceIds: ReadonlyArray<strin
 						timeRuler(h, clockWindowOf(model).totalMs),
 						activityTrack(h, model, playhead),
 						scrubSurface(h, model, "timeline").children(
-							scrubHandle(h, pct(playhead.currentMs, playhead.totalMs), true),
+							isPlayable && scrubHandle(h, pct(playhead.currentMs, playhead.totalMs), true),
 						),
-						!hasBars && playheadLine(h, playhead),
+						isPlayable && !hasBars && playheadLine(h, playhead),
 					),
 				tracesTrack(h, tracesOf(model), traceIds),
-				hasBars && playheadLine(h, playhead),
+				isPlayable && hasBars && playheadLine(h, playhead),
 			),
 	)
 }

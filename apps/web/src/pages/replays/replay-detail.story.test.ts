@@ -778,6 +778,27 @@ describe("replay detail component", () => {
 			),
 		).resolves.toBeUndefined())
 
+	test("a session without a recording draws no playhead on its timeline", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const start = loaded()
+					const handle = Locator.inside(
+						HtmlLocator.role("slider", { name: "Seek on timeline" }),
+						Locator.attr("data-replay-handle", ""),
+					)
+					const s = yield* drawn(seeded())
+					s.expect(handle).toExist()
+					const t = yield* HtmlScene.make(
+						replayDetailProbe({ ...start, player: { ...start.player, totalMs: 0 } }),
+						replayDetailFixtureProps(SESSION),
+					)
+					t.mounted(WatchReplayPlayer, Message.ChangedFullscreen({ isFullscreen: false }))
+					t.expect(handle).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	test("changing search.at on props re-keys the replay-route subscription without refetching entry reads", () =>
 		expect(
 			run(
