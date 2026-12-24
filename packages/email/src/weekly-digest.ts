@@ -28,7 +28,7 @@ import {
 	type DigestTopError,
 	type WeeklyDigestProps,
 } from "./weekly-digest-core"
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 
 // Re-export the markup-free core so existing importers keep working. New code
 // that only needs types/derivation should import "./weekly-digest-core"
@@ -175,6 +175,8 @@ function errorRow(error: DigestTopError, index: number, total: number): string {
 	)
 }
 
+const encodeList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))
+
 /**
  * A service row's deep link, carrying the environment so the page opens on the
  * same slice the row describes rather than the service's org-wide totals.
@@ -187,7 +189,8 @@ function errorRow(error: DigestTopError, index: number, total: number): string {
  */
 function serviceUrl(baseUrl: string, service: DigestService): string {
 	const params = new URLSearchParams({ timePreset: "7d" })
-	if (service.environment !== "") params.set("environments", service.environment)
+	// The page reads a JSON list: a bare name fails to decode and opens "Page not found".
+	if (service.environment !== "") params.set("environments", encodeList([service.environment]))
 	return `${baseUrl}/services/${encodeURIComponent(service.name)}?${params.toString()}`
 }
 
