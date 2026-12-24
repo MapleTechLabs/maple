@@ -79,7 +79,7 @@ final class LogsExploreModel {
 	var countLabel: String? {
 		guard let snapshot = loader.state.value else { return loader.state.hasContent ? "0 logs" : nil }
 		let total = snapshot.volume.map(\.total).flatMap { $0 > 0 ? $0 : nil } ?? Double(snapshot.logs.count)
-		return "\(Format.count(total)) logs"
+		return total == 1 ? "1 log" : "\(Format.count(total)) logs"
 	}
 }
 
