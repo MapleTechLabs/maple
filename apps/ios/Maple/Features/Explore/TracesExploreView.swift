@@ -10,8 +10,8 @@ final class TracesExploreModel {
 	var slowOnly = false
 	var spanName = ""
 	let services = ServiceOptions()
-	private(set) var loader: ScreenLoader<[TraceSummary]>!
-	private(set) var hasMore = false
+	/// The whole page, so a superseded search cannot leave its `hasMore` beside another's rows.
+	private(set) var loader: ScreenLoader<Page<TraceSummary>>!
 	let api: any MapleAPI
 
 	/// The "Slow" chip's floor. One second is where the web's latency tone turns warn.
@@ -20,10 +20,8 @@ final class TracesExploreModel {
 
 	init(api: any MapleAPI, session: SessionController) {
 		self.api = api
-		loader = ScreenLoader(session: session, screen: Screen.traces, isEmpty: { $0.isEmpty }) { [unowned self] in
-			let page = try await self.api.searchTraces(self.search, limit: Self.limit, cursor: nil)
-			self.hasMore = page.hasMore
-			return page.items
+		loader = ScreenLoader(session: session, screen: Screen.traces, isEmpty: { $0.items.isEmpty }) { [unowned self] in
+			try await self.api.searchTraces(self.search, limit: Self.limit, cursor: nil)
 		}
 	}
 
@@ -67,9 +65,9 @@ struct TracesExploreView: View {
 					emptyTitle: "No traces",
 					emptyMessage: "Nothing matches these filters in \(model.window.phrase).",
 					skeletonRowHeight: 60
-				) { traces in
+				) { page in
 					LazyVStack(spacing: 0) {
-						ForEach(traces) { trace in
+						ForEach(page.items) { trace in
 							NavigationLink(value: Route.trace(id: trace.id)) {
 								TracesListRow(trace: trace)
 							}
@@ -95,9 +93,11 @@ struct TracesExploreView: View {
 	/// `12 traces`, or `50+ traces` when the server holds more; nil until something has loaded.
 	private func countLabel(_ model: TracesExploreModel) -> String? {
 		guard model.loader.state.hasContent else { return nil }
-		let count = model.loader.state.value?.count ?? 0
-		if count == 1, !model.hasMore { return "1 trace" }
-		return "\(count)\(model.hasMore ? "+" : "") traces"
+		let page = model.loader.state.value
+		let count = page?.items.count ?? 0
+		let hasMore = page?.hasMore ?? false
+		if count == 1, !hasMore { return "1 trace" }
+		return "\(count)\(hasMore ? "+" : "") traces"
 	}
 }
 
