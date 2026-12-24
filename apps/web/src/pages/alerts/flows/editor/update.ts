@@ -290,6 +290,7 @@ const deleted = (model: FlowEditorModel, nodeId: string): Step => {
 			...next.model,
 			picker: null,
 			selectedId: model.selectedId === nodeId ? null : model.selectedId,
+			fieldErrors: withoutNodeErrors(model.fieldErrors, nodeId),
 		},
 	}
 }
@@ -456,8 +457,12 @@ const pickedKind = (model: FlowEditorModel, kind: AlertFlowNodeKind): Step => {
 const withoutNodeErrors = (errors: FlowEditorModel["fieldErrors"], nodeId: string) =>
 	Rec.filter(errors, (_message, key) => !Str.startsWith(`${nodeId}.`)(key))
 
-const editedNode = (model: FlowEditorModel, node: Parameters<typeof replaceNode>[1]): Step => {
-	const next = edited(model, replaceNode(model.graph, node))
+const editedNode = (
+	model: FlowEditorModel,
+	node: Parameters<typeof replaceNode>[1],
+	graph: AlertFlowGraph = model.graph,
+): Step => {
+	const next = edited(model, replaceNode(graph, node))
 	// Another control rewrote the step (a gate's type, an operator): its boxes read it again.
 	const prefix = fieldId(node.id, "")
 	return {
@@ -478,7 +483,7 @@ const renamedPath = (
 	from: string,
 	to: string,
 	node: Parameters<typeof replaceNode>[1],
-): Step => edited(model, replaceNode(renamePort(model.graph, node.id, from, to), node))
+): Step => editedNode(model, node, renamePort(model.graph, node.id, from, to))
 
 const canvasKey = (model: FlowEditorModel, key: string, mayEdit: boolean): Step => {
 	switch (key) {
@@ -517,11 +522,9 @@ const canvasKey = (model: FlowEditorModel, key: string, mayEdit: boolean): Step 
 	}
 }
 
-/** Typed text belongs to the step it was typed into: another selection reads the graph again. */
+/** Typed text and its error belong to the step they were typed into: another selection reads the graph again. */
 const settled = (before: FlowEditorModel, after: FlowEditorModel): FlowEditorModel =>
-	after.selectedId === before.selectedId || Rec.isEmptyRecord(after.fieldText)
-		? after
-		: { ...after, fieldText: {} }
+	after.selectedId === before.selectedId ? after : { ...after, fieldText: {}, fieldErrors: {} }
 
 const apply = ($: $Step, step: Step) => $.set(settled($.model, step.model)).run(...step.commands)
 
@@ -682,19 +685,18 @@ export const flowEditorUpdate: Handlers = {
 	TypedField: ($, { id, text, outcome }) =>
 		editing($, (model) => {
 			const typed = { ...model, fieldText: { ...model.fieldText, [id]: text } }
+			// An edit drops the step's typed text; this box keeps what was typed into it.
+			const keepingText = (next: Step): Step => ({
+				...next,
+				model: { ...next.model, fieldText: { ...next.model.fieldText, [id]: text } },
+			})
 			switch (outcome._tag) {
-				case "Edit": {
-					// The edit drops the step's typed text; this box keeps what was typed into it.
-					const next = editedNode(typed, outcome.node)
-					return {
-						...next,
-						model: { ...next.model, fieldText: { ...next.model.fieldText, [id]: text } },
-					}
-				}
+				case "Edit":
+					return keepingText(editedNode(typed, outcome.node))
 				case "Invalid":
 					return invalidField(typed, outcome.key, outcome.message)
 				case "Rename":
-					return renamedPath(typed, outcome.from, outcome.to, outcome.node)
+					return keepingText(renamedPath(typed, outcome.from, outcome.to, outcome.node))
 			}
 		}),
 	EnteredInvalidField: ($, { key, message }) => editing($, (model) => invalidField(model, key, message)),
