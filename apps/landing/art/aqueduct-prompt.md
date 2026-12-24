@@ -1,0 +1,5 @@
+# Proof chapter plate (`maple-aqueduct.webp`)
+
+A continuous-tone, AI-generated plate that `bun run generate:dots` prints as ink dots on amber. The subject is dark on a white sky, because on amber the bright parts disappear.
+
+> Black and white large-format photograph, soft continuous tones, high contrast, 3:1 ultrawide landscape. The entire top 60 percent of the image is uninterrupted pure white. Along the bottom 40 percent, a long Roman aqueduct with large round arches crosses the whole width, seen from the side and slightly from the left, largest at the left and receding toward the right. The aqueduct is backlit: its stone is dark grey with visible modelling, clearly darker than the sky, and the arch openings are bright white sky seen straight through, so every arch reads as a clean white opening. Big billowing maple trees and umbrella pines stand beside it, dark with lighter sunlit leaf clusters, breaking into loose sprays of leaves against the white sky. Pale, light grey ground with a few dark low shrubs in the foreground, fading to dark at the very bottom edge. No engraving, line art, film grain, dithering, text, people, border or watermark.

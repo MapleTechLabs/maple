@@ -6,6 +6,7 @@ import { getGitHubStars, formatStars } from "../lib/github-stars";
 import { features } from "../lib/features";
 import { featurePath, useCasePath } from "../lib/page-registry";
 import { useCases } from "../lib/use-cases";
+import DotArt from "./DotArt.astro";
 import Icon from "./Icon.astro";
 import { IOS_APP_STORE_URL } from "@maple/domain/mobile-app";
 
@@ -28,17 +29,15 @@ const stars = await getGitHubStars();
     </div>
 
     <div class="footer-directory">
-        <img
+        <DotArt
             class="footer-directory__art"
-            src="/art/maple-footer-courtyard.webp"
-            width="1536"
-            height="1024"
-            alt=""
-            aria-hidden="true"
-            loading="lazy"
-            decoding="async"
+            src="/art/maple-footer-colonnade-dots.png"
+            tone="/art/maple-footer-colonnade-tone.webp"
+            ink="237 146 53"
+            cols={640}
+            rows={213}
         />
-    <div class="shell footer-directory__content py-12">
+    <div class="shell footer-directory__content pt-12">
         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7 gap-8 lg:gap-10">
             <!-- Col 1: Logo + tagline -->
             <div class="col-span-2 md:col-span-3 lg:col-span-5 xl:col-span-2">
@@ -200,24 +199,44 @@ const stars = await getGitHubStars();
         z-index: 1;
     }
 
-    .footer-directory__art {
-        position: absolute;
-        inset-inline: 0;
-        bottom: 0;
-        display: block;
-        width: 100%;
-        /* Crop away the empty sky so the colonnade sits behind the links. */
-        height: 240%;
-        object-fit: cover;
-        object-position: center bottom;
-        opacity: 0.28;
-        pointer-events: none;
-        mask-image: linear-gradient(to bottom, transparent 45%, black 65%);
+    /* The colonnade stands under the links, at full strength. The room it gets follows the pitch,
+       which steps up so the picture always spans both edges. */
+    .footer-directory {
+        --dot: 2px;
     }
 
-    @media (max-width: 767px) {
-        .footer-directory__art {
-            opacity: 0.22;
+    .footer-directory__content {
+        padding-bottom: calc(var(--dot) * 146);
+    }
+
+    @media (max-width: 639px) {
+        .footer-directory__content {
+            padding-bottom: calc(var(--dot) * 110);
+        }
+    }
+
+    /* Global: the picture belongs to DotArt, and its live canvas is made in the browser. */
+    :global(.footer-directory__art) {
+        position: absolute;
+        bottom: 0;
+        left: calc(50% - var(--cols) * var(--dot) / 2);
+    }
+
+    @media (min-width: 1240px) {
+        .footer-directory {
+            --dot: 3px;
+        }
+    }
+
+    @media (min-width: 1920px) {
+        .footer-directory {
+            --dot: 4px;
+        }
+    }
+
+    @media (min-width: 2561px) {
+        .footer-directory {
+            --dot: 6px;
         }
     }
 </style>

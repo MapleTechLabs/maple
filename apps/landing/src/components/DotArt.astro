@@ -1,0 +1,54 @@
+---
+/**
+ * An illustration printed as round dots on a fixed grid. The file holds one pixel per dot
+ * (`generate:dots`); the caller sets `--dot`, the grid pitch, in whole pixels. The picture is
+ * cropped by its box, never scaled to fit, so the grid stays even. With `tone` and `ink` it drifts
+ * and answers the cursor (`lib/dot-art-live.ts`).
+ */
+interface Props {
+	src: string;
+	cols: number;
+	rows: number;
+	class?: string;
+	eager?: boolean;
+	/** The undithered picture. */
+	tone?: string;
+	/** The dots' colour as "r g b", matching the file. */
+	ink?: string;
+}
+const { src, cols, rows, class: className, eager = false, tone, ink } = Astro.props;
+---
+
+<img
+	class:list={["dot-art", className]}
+	style={`--cols:${cols};--rows:${rows}`}
+	src={src}
+	data-tone={tone}
+	data-ink={ink}
+	width={cols}
+	height={rows}
+	alt=""
+	aria-hidden="true"
+	loading={eager ? "eager" : "lazy"}
+	fetchpriority={eager ? "high" : undefined}
+	decoding="async"
+/>
+
+<script>
+	import { enliven } from "../lib/dot-art-live";
+
+	document.querySelectorAll<HTMLImageElement>("img.dot-art[data-tone]").forEach(enliven);
+</script>
+
+<!-- Global: the live canvas is made in the browser and carries no scope attribute. -->
+<style is:global>
+	.dot-art {
+		width: calc(var(--cols) * var(--dot, 4px));
+		height: calc(var(--rows) * var(--dot, 4px));
+		max-width: none;
+		image-rendering: pixelated;
+		mask-image: radial-gradient(circle closest-side, #000 66%, transparent 90%);
+		mask-size: var(--dot, 4px) var(--dot, 4px);
+		pointer-events: none;
+	}
+</style>

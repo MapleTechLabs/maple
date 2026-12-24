@@ -1,5 +1,10 @@
 # Homepage artwork
 
-The homepage uses [the Roman hero](rome-prompt.md) and its [ultrawide version](rome-ultrawide-prompt.md), [the closing arch](rome-arch-prompt.md) and [the footer courtyard](footer-courtyard-prompt.md). The [pricing illustration](pricing-trade-route-prompt.md) uses the same palette.
+The homepage and the footer print their art as dots. `bun run --cwd apps/landing generate:dots` reads the plates listed in `scripts/dot-art.ts` and writes two files each to `public/art/`: `*-dots.png`, the still picture at one pixel per dot, and `*-tone.webp`, the same picture before dithering, for the live version. Commit both after replacing a plate.
 
-The `maple-rome-*.webp` files here are the full-quality masters. After replacing one, run `bun run --cwd apps/landing generate:art` to write the AVIF and WebP copies the site serves to `public/art/`, and commit them. The other illustrations in `public/art/` are already optimized. Product screenshots are separate.
+- Hero: [maple-rome-dots.webp](rome-dots-prompt.md)
+- Proof chapter: [maple-aqueduct.webp](aqueduct-prompt.md)
+- Closing arch: [maple-rome-arch.webp](rome-arch-prompt.md)
+- Footer: [maple-footer-colonnade.webp](footer-colonnade-prompt.md)
+
+[`maple-rome-balanced.webp`](rome-prompt.md) is the earlier engraved hero. It stays as the style reference for the feature illustrations and on the social cards. The [pricing illustration](pricing-trade-route-prompt.md) and the other pictures in `public/art/` are already optimized. Product screenshots are separate.

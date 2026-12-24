@@ -10,6 +10,7 @@
  */
 import { buttonVariants } from "@maple/views/kit/button.styles";
 import * as m from "../../i18n/messages.js";
+import DotArt from "../DotArt.astro";
 import HeroCta from "../HeroCta.astro";
 import { getSortedStories } from "../../lib/customers";
 import PixelStar from "../icons/PixelStar.astro";
@@ -63,20 +64,5 @@ const announceHref = m.hero_announce_href();
         </div>
     </div>
     </div>
-    <picture>
-        {/* Written by `generate:art`. `sizes` follows the width in home-monument.css. */}
-        <source
-            media="(min-width: 1800px)"
-            type="image/avif"
-            srcset="/art/maple-rome-ultrawide-1920.avif 1920w, /art/maple-rome-ultrawide-2560.avif 2560w, /art/maple-rome-ultrawide-3840.avif 3840w"
-            sizes="max(100vw, calc((min(100vh, 1080px) - 76px) * 3))"
-        />
-        <source media="(min-width: 1800px)" srcset="/art/maple-rome-ultrawide.webp" />
-        <source
-            type="image/avif"
-            srcset="/art/maple-rome-balanced-768.avif 768w, /art/maple-rome-balanced-1152.avif 1152w, /art/maple-rome-balanced-1536.avif 1536w"
-            sizes="(min-width: 768px) min(86vw, calc(min(100vh, 1080px) * 1.5 - 114px)), 100vw"
-        />
-        <img class="monument-hero__art" src="/art/maple-rome-balanced.webp" width="1536" height="1024" alt="" aria-hidden="true" fetchpriority="high" decoding="async" />
-    </picture>
+    <DotArt class="monument-hero__art" src="/art/maple-rome-dots.png" tone="/art/maple-rome-tone.webp" ink="237 146 53" cols={640} rows={213} eager />
 </section>

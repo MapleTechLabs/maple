@@ -2,7 +2,7 @@
 
 ## Overview
 
-The homepage is a Persuade surface for engineers evaluating source-available observability. Its signature is monumental typography above a Rome-inspired, amber dithered temple and aqueduct. This direction applies to the homepage, pricing page, feature-page illustrations, their locale variants, and the docs home; other marketing pages, the docs reading pages and the application retain their existing design.
+The homepage is a Persuade surface for engineers evaluating source-available observability. Its signature is monumental typography above a Rome-inspired temple and aqueduct, printed as amber dots. This direction applies to the homepage, pricing page, feature-page illustrations, their locale variants, and the docs home; other marketing pages, the docs reading pages and the application retain their existing design.
 
 ## Colors
 
@@ -22,7 +22,7 @@ The sheet has no art. Two saturated breaks carry the Roman identity between the 
 
 The failed checkout appears directly after the hero. The deployment answers and product plate lead into signals, proof, the platform wall, ownership (the source, OpenTelemetry and pricing links over Maple Local and the runtimes row), the agent transcript, the iPhone app (a section-scale head with an eyebrow and Apple's badge under its sentence, then three cells, each a question and the App Store screenshot that answers it rising from the cell's foot; a strip to swipe below 1024px), the plan with the vendor bill under it, questions, the close. The platform wall shows every other surface without a click, in two joined sheets. Captures (service map across two cells, metrics, errors, alerting, web analytics) run three to a row from 1280px, each a legible window of a real screen that opens whole in the lightbox. The live components (Kubernetes, product events, uptime, the pull request review) run two to a row from 1024px, because they lay out by viewport width and a narrow cell squeezes them. A cell is the frame, then the feature's headline, its copy and its link; frames in a row share one height and captions start on one line. Below 768px each sheet is a strip to swipe, a cell most of the screen wide. The bill is one row per vendor and the four lines that decide a bill; the other lines are on `/compare`, which prints the same data (`lib/bill-comparison.ts`) with a column per vendor. A surface that needs more than a heading, one sentence and a link belongs on its feature page.
 
-Motion below the hero is four moments and no loops. Section headlines rise a line at a time, once, as they scroll in. The trace's timeline cells light in start order, once. Captures resolve out of coarse blocks, once. The customer quote inks in a word at a time, tied to the scroll position and nothing else. None of it runs under reduced motion, and anything already on screen at load is simply drawn. The surface wall is a bento: each cell is copy, then a window onto the product that runs off the cell's edge with no fade. Every window holds a scripted frame labelled DEMO, and none holds a capture. Metrics, errors and web analytics draw the dashboard's own chart definitions over example data that moves continuously: the latency line glides, and events and visits land at uneven intervals, never on a beat and never looping back; the service map, alert firing, funnel and uptime frames play a story. A frame runs while it is on screen and holds while it is not; the pod heatmap stays still, because its only motion is a pulse.
+Motion below the hero is four moments, plus the dot art (below). Section headlines rise a line at a time, once, as they scroll in. The trace's timeline cells light in start order, once. Captures resolve out of coarse blocks, once. The customer quote inks in a word at a time, tied to the scroll position and nothing else. None of it runs under reduced motion, and anything already on screen at load is simply drawn. The surface wall is a bento: each cell is copy, then a window onto the product that runs off the cell's edge with no fade. Every window holds a scripted frame labelled DEMO, and none holds a capture. Metrics, errors and web analytics draw the dashboard's own chart definitions over example data that moves continuously: the latency line glides, and events and visits land at uneven intervals, never on a beat and never looping back; the service map, alert firing, funnel and uptime frames play a story. A frame runs while it is on screen and holds while it is not; the pod heatmap stays still, because its only motion is a pulse.
 
 ## Elevation & Depth
 
@@ -31,6 +31,12 @@ Depth comes from the artwork and flat changes of color. No decorative shadows or
 ## Shapes
 
 Original shared rounded buttons, sharp frames, thin shared border rules. Dither belongs to generated imagery, not a CSS texture over text.
+
+## Dot art
+
+The hero, the proof chapter, the closing arch and the footer (every page but the docs) print their picture as round dots on one even grid. `bun run generate:dots` reduces a plate to one pixel per dot; `DotArt.astro` scales it by a whole number of pixels per dot (`--dot`) and cuts the dots round, so the grid is never stretched. Size a picture by its pitch and crop it with its box. A plate needs large light and dark masses: ink dots on amber want a dark subject on a bright sky, amber dots on charcoal the reverse. Keep the dots clear of the headline and the copy.
+
+With a mouse the picture is alive (`lib/dot-art-live.ts`): light drifts slowly across it, and the dots thin out under the cursor and close behind it. It never pulses. Touch screens, reduced motion and browsers without WebGL2 keep the still picture and load nothing more.
 
 ## Components
 
@@ -45,8 +51,6 @@ Keep localized content and real commercial facts. Use the generated monument at 
 Homepage buttons use the original shared `buttonVariants` (hero size `xl`, primary and outline variants). Preserve their radius, shadows, focus rings, hover and pressed states; homepage surface overrides exclude buttons and links.
 
 The stats and customer logos overlay the lower hero artwork with a soft charcoal gradient and text shadow for contrast. There is no divider or separate strip. The GitHub count uses the existing PixelStar icon. Keep the proof visible in the opening viewport.
-
-The Roman hero uses medium-fine dithering in stone and shadows, with crisp architectural edges. Avoid large checkerboard blocks or overly smooth engraving.
 
 The hero follows a failed checkout to its span and a coding agent. The first two lines use bone; the final line uses the shared amber primary. Supporting copy is one short product description without repeating OpenTelemetry or the agent claim.
 
