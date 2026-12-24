@@ -431,6 +431,17 @@ describe("service detail tabs", () => {
 			}),
 		))
 
+	it("the Operations tab says when it lists only the busiest", async () => {
+		const note = Locator.text("Showing the 25 busiest operations", { exact: false })
+		const named = (count: number) => Arr.makeBy(count, (i) => operation(`GET /${i}`, 0))
+		await ok(
+			Effect.gen(function* () {
+				;(yield* drawn({ tab: "operations" }, { operations: named(24) })).expect(note).toBeAbsent()
+				;(yield* drawn({ tab: "operations" }, { operations: named(25) })).expect(note).toExist()
+			}),
+		)
+	})
+
 	it("the Operations tab drills down when pressing Enter or Space on a focused row", async () => {
 		for (const key of ["Enter", " "] as const) {
 			await ok(
