@@ -2,7 +2,7 @@ import { QueryEngineExecuteResponse, type TracesListQuery } from "@maple/domain/
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import { parseProjectedAttributes } from "@maple/query-client"
 import { Number as Num, Array as Arr, DateTime, Effect, Option } from "effect"
-import { attributeIndexMode } from "../capabilities"
+import { traceReadModes } from "../capabilities"
 import * as CH from "../ch"
 import { formatWarehouseDateTime, parseUtc } from "../datetime"
 import type { QueryContext, QueryTenant } from "./ports"
@@ -108,7 +108,7 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 			(capabilities) =>
 				CH.traceListQuery({
 					...listOpts,
-					attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+					...traceReadModes(capabilities),
 				}),
 			{ orgId: tenant.orgId, startTime: request.startTime, endTime: request.endTime },
 			"traceList",
@@ -205,7 +205,7 @@ export const executeTraceList = Effect.fnUntraced(function* <T extends QueryTena
 		(capabilities) =>
 			CH.tracesListQuery({
 				...opts,
-				attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+				...traceReadModes(capabilities),
 				limit: clampedLimit,
 				offset: query.offset,
 				cursor: Option.getOrUndefined(Option.flatten(cursor)),

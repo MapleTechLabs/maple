@@ -202,12 +202,12 @@ it("logsListQuery", () => {
 		// applies the same filters to both the cutoff and outer stages
 		const q = logsListQuery({ serviceName: "api", severity: "ERROR" })
 		const { sql } = compileUnsafe(q, baseParams)
-		// Each filter appears twice — once per stage.
-		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'api'/g)(sql))).toHaveLength(2)
+		// Once per stage, and once in each of the two probes that narrow the cutoff scan.
+		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'api'/g)(sql))).toHaveLength(4)
 		expect
 			.soft(Arr.fromIterable(Str.matchAll(/SeverityText IN \('ERROR', 'Error', 'error'\)/g)(sql)))
-			.toHaveLength(2)
-		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
+			.toHaveLength(4)
+		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(4)
 	}
 	{
 		// reads oldest-first with a maxOrNull cutoff when order is asc

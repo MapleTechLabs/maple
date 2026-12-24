@@ -13,7 +13,7 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
-import type { AttributeIndexMode } from "../../capabilities"
+import type { AttributeIndexMode, EnvironmentSource } from "../../capabilities"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 
@@ -161,6 +161,8 @@ export interface TracesBaseWhereOpts {
 	excludedNamespaces?: readonly string[] | undefined
 	excludedCommitShas?: readonly string[] | undefined
 	attributeIndexMode?: AttributeIndexMode
+	/** Unset reads the attributes, which every store has. */
+	environmentSource?: EnvironmentSource | undefined
 }
 
 /**
@@ -315,13 +317,19 @@ type TracesBaseWhereColumns = Pick<
 	| "Timestamp"
 	| "ServiceName"
 	| "SpanName"
-	| "SpanKind"
-	| "ParentSpanId"
+	| "IsEntryPoint"
+	| "DeploymentEnv"
 	| "StatusCode"
 	| "Duration"
 	| "ResourceAttributes"
 	| "SpanAttributes"
 >
+
+/** A raw span's deployment environment, from its own column where the warehouse has one. */
+export const traceEnvironment = (
+	$: ColumnAccessor<Pick<typeof Datasources.traces.columns, "DeploymentEnv" | "ResourceAttributes">>,
+	source: EnvironmentSource | undefined,
+): CH.Expr<string> => (source === "column" ? $.DeploymentEnv : deploymentEnvExpr($.ResourceAttributes))
 
 /**
  * Every stored SpanName whose HTTP display form (`httpDisplaySpanName`) can equal `name`.
@@ -351,6 +359,7 @@ export function tracesBaseWhereConditions(
 	const mm = opts.matchModes
 	const services = inclusionValues(opts.serviceName, opts.serviceNames)
 	const spanNames = inclusionValues(opts.spanName, opts.spanNames)
+	const environment = traceEnvironment($, opts.environmentSource)
 	const conditions: Array<CH.Condition | undefined> = [
 		$.OrgId.eq(orgIdParam),
 		$.Timestamp.gte(param.dateTime("startTime")),
@@ -384,7 +393,9 @@ export function tracesBaseWhereConditions(
 				.or(CH.positionCaseInsensitive(display, CH.lit(needle)).gt(0))
 		}),
 		CH.when(opts.statusCode, (v: string) => $.StatusCode.eq(v)),
-		CH.whenTrue(!!opts.rootOnly, () => $.SpanKind.in_("Server", "Consumer").or($.ParentSpanId.eq(""))),
+		// The stored form of `SpanKind IN ('Server', 'Consumer') OR ParentSpanId = ''`: one byte a
+		// span, where ParentSpanId is among the widest columns on the table.
+		CH.whenTrue(!!opts.rootOnly, () => $.IsEntryPoint.eq(1)),
 		errorsOnlyCondition($.StatusCode, opts.errorsOnly),
 	]
 
@@ -398,14 +409,9 @@ export function tracesBaseWhereConditions(
 	if (opts.environments !== undefined && opts.environments.length > 0) {
 		const soleEnvironment = soleValue(opts.environments)
 		if (mm?.deploymentEnv === "contains" && soleEnvironment !== undefined) {
-			conditions.push(
-				CH.positionCaseInsensitive(
-					deploymentEnvExpr($.ResourceAttributes),
-					CH.lit(soleEnvironment),
-				).gt(0),
-			)
+			conditions.push(CH.positionCaseInsensitive(environment, CH.lit(soleEnvironment)).gt(0))
 		} else {
-			conditions.push(CH.inList(deploymentEnvExpr($.ResourceAttributes), opts.environments))
+			conditions.push(CH.inList(environment, opts.environments))
 		}
 	}
 	if (opts.namespaces !== undefined && opts.namespaces.length > 0) {
@@ -451,7 +457,7 @@ export function tracesBaseWhereConditions(
 		)
 	}
 	if (opts.excludedEnvironments !== undefined && opts.excludedEnvironments.length > 0) {
-		conditions.push(CH.notInList(deploymentEnvExpr($.ResourceAttributes), opts.excludedEnvironments))
+		conditions.push(CH.notInList(environment, opts.excludedEnvironments))
 	}
 	if (opts.excludedNamespaces !== undefined && opts.excludedNamespaces.length > 0) {
 		conditions.push(CH.notInList($.ResourceAttributes.get("service.namespace"), opts.excludedNamespaces))
