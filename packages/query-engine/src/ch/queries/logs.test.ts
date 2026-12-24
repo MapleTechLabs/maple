@@ -349,4 +349,36 @@ describe("environments filter", () => {
 			"positionCaseInsensitive(coalesce(nullIf(logs.ResourceAttributes['deployment.environment.name'], ''), logs.ResourceAttributes['deployment.environment']), 'prod')",
 		)
 	})
+
+	// An event name keeps every shape on raw `logs`, where the two sources differ.
+	it("reads the column where the store has it, and only the attributes elsewhere", () => {
+		const statements = (environmentSource: "column" | "attribute") => {
+			const opts = {
+				environments: ["production"],
+				eventNames: ["cart.add"],
+				eventNameSource: "column",
+				environmentSource,
+			} as const
+			return [
+				compileUnsafe(logsListQuery(opts), baseParams).sql,
+				compileUnsafe(logsCountQuery(opts), baseParams).sql,
+				compileUnsafe(logsTimeseriesQuery({ ...opts, groupBy: ["service"] }), baseParams).sql,
+				compileUnsafe(logsBreakdownQuery({ ...opts, groupBy: "service" }), baseParams).sql,
+				compileUnionUnsafe(logsFacetsQuery(opts), baseParams).sql,
+			]
+		}
+		for (const sql of statements("column")) {
+			expect.soft(sql).toContain("DeploymentEnv IN ('production')")
+			expect.soft(sql).not.toContain("'deployment.environment")
+		}
+		for (const sql of statements("attribute")) {
+			expect.soft(sql).toContain("'deployment.environment.name'")
+			expect.soft(sql).not.toMatch(/\bDeploymentEnv\b/)
+		}
+
+		const excluded = { excludedEnvironments: ["staging"], environmentSource: "column" } as const
+		expect(compileUnsafe(logsListQuery(excluded), baseParams).sql).toContain(
+			"DeploymentEnv NOT IN ('staging')",
+		)
+	})
 })
