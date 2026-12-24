@@ -9,7 +9,14 @@ import { HStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Order } from "effect"
-import { Th, ToolTable, ToolTableBody, ToolTableHead, ToolTableRow } from "../../../kit/ToolTable"
+import {
+	Th,
+	ToolTable,
+	ToolTableBody,
+	ToolTableFooter,
+	ToolTableHead,
+	ToolTableRow,
+} from "../../../kit/ToolTable"
 import type { EvaluatorDetail } from "../../../queries/agent-evals"
 import { meanScoreLabel, NO_VALUE, passRateLabel, passRateOf, passRateTone } from "../evals-data"
 import { ScoreCells } from "./ScoreCells"
@@ -130,12 +137,14 @@ export const ScoresTable = <M>(
 	h: Html.H<M>,
 	options: Readonly<{
 		scores: ReadonlyArray<AiEvaluationScore>
+		/** Every score of the window the list is cut from. */
+		total: number
 		isFailingOnly: boolean
 		isWaiting: boolean
 		timeZone: string
 	}>,
 ) =>
-	Section(h, "Latest scores", options.scores.length, [
+	Section(h, "Latest scores", options.total, [
 		ToolTable(h, { hasShrinkingLanes: true }).children(
 			ToolTableHead(h).children(
 				// Time, Session and Trace hide on a phone, so the explanation keeps its room.
@@ -165,4 +174,13 @@ export const ScoresTable = <M>(
 						),
 			),
 		),
+		...(options.scores.length < options.total
+			? [
+					ToolTableFooter(
+						h,
+						`${formatNumber(options.scores.length)} latest of ${formatNumber(options.total)}`,
+						"· a shorter time range reaches the rest",
+					),
+				]
+			: []),
 	])
