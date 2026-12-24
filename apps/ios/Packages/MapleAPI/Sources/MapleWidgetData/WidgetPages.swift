@@ -101,6 +101,13 @@ public struct PagesSnapshot: Codable, Sendable, Equatable {
 	/// it can be designed and screenshotted; a tap there cannot land.
 	public var isFixture: Bool?
 
+	/// Past this, "No pages" is an old answer: a page may have come since.
+	public var staleAt: Date { generatedAt.addingTimeInterval(IssuesSnapshot.staleAfter) }
+
+	public func isStale(at date: Date) -> Bool { date > staleAt }
+
+	public func age(at date: Date) -> TimeInterval { max(0, date.timeIntervalSince(generatedAt)) }
+
 	public struct Page: Codable, Sendable, Equatable, Identifiable {
 		/// The public `inc_…` id.
 		public var id: String

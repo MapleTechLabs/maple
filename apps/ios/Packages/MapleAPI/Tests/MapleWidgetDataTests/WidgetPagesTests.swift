@@ -170,6 +170,13 @@ struct PagesSnapshotTests {
 		#expect(try snapshot([pageJSON()]).waitingPagesLabel == "1 page")
 	}
 
+	@Test("An empty answer stops standing for now once it is old")
+	func stale() throws {
+		let snapshot = try snapshot([])
+		#expect(!snapshot.isStale(at: snapshot.generatedAt.addingTimeInterval(29 * 60)))
+		#expect(snapshot.isStale(at: snapshot.staleAt.addingTimeInterval(1)))
+	}
+
 	@Test("The next page is shown only while it is still ahead")
 	func upcoming() throws {
 		let page = try #require(try snapshot([pageJSON()]).pages.first)

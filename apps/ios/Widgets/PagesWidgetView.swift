@@ -193,6 +193,13 @@ private struct RectangularPagesView: View {
 							.font(.caption2)
 							.foregroundStyle(.secondary)
 					}
+				} else if entry.isOutdated {
+					Text("Pages")
+						.font(.headline)
+						.widgetAccentable()
+					Text(WidgetTime.updated(snapshot.age(at: entry.date), needsApp: entry.needsApp))
+						.font(.caption)
+						.lineLimit(1)
 				} else {
 					Text("No pages")
 						.font(.headline)
@@ -215,7 +222,7 @@ private struct InlinePagesView: View {
 		if let snapshot = entry.snapshot, let page = snapshot.waiting.first {
 			Text(snapshot.waiting.count == 1 ? "1 page · \(page.ruleName)" : snapshot.waitingPagesLabel)
 		} else {
-			Text(entry.snapshot == nil ? "Open Maple" : "No pages")
+			Text(entry.snapshot == nil || entry.isOutdated ? "Open Maple" : "No pages")
 		}
 	}
 }
