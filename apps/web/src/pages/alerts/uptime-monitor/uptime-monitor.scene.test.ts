@@ -139,6 +139,25 @@ describe("uptime monitor page", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("a check still shows what it returned after a failed stats poll", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({
+						stats: checkStats({ samples: [sample(30, { traceId: A })], checks: 1 }),
+					})
+					s.subscription("uptime-monitor-poll:true", UptimeMonitorMessage.TickedPoll())
+					s.resolve(ReadUptimeClock, UptimeMonitorMessage.ReadClock({ nowMs: NOW }))
+					s.resolve(RefreshUptimeMonitor, Component.noop)
+					s.resolve(RefreshUptimeStats, Component.noop)
+					s.loadFailed("stats", toLoadFailure("offline"))
+					s.fire(hrefTo(traceHref(A)), "pointerenter")
+					s.expect(text("Click to open the trace")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("another monitor's checks are not shown while this one's load", async () => {
 		await expect(
 			run(
