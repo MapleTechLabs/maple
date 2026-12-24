@@ -91,12 +91,12 @@ export const selectChange = (select: PanelSelect, value: string): QueryChange | 
 
 /**
  * Whether a row holds several values: "is" only where the engine ORs (attribute filters),
- * "is not" as AND-ed excludes except on product events, whose excludes replace each other.
+ * "is not" as AND-ed excludes.
  */
 export const holdsManyValues = (row: Pick<ConditionRow, "key" | "operator">, query: QueryDraft): boolean =>
 	isAnyOf(row.operator)
 		? canMatchAnyOf(fieldOf(row.key, query.dataSource), query.dataSource)
-		: isNoneOf(row.operator) && query.dataSource !== "product_events"
+		: isNoneOf(row.operator)
 
 /** The rows' next state: the Model keeping `rows`, and the clause change when the conditions changed. */
 export type RowsStep = Readonly<{ model: QueryPanelModel; change: QueryChange | null }>

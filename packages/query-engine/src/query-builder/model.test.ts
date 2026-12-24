@@ -516,6 +516,12 @@ describe("product_events drafts", () => {
 		}
 	}
 
+	it("excludes every value of repeated != filters", () => {
+		expect(filtersOf('event.name != "a" AND event.name != "b, c"').filters).toEqual({
+			excludedEventNames: ["a", "b", "c"],
+		})
+	})
+
 	it("lowers row columns to list filters and != to the excluded list", () => {
 		{
 			const { filters, warnings } = filtersOf(

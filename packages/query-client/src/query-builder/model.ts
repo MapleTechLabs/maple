@@ -983,7 +983,11 @@ function applyProductEventsClause(
 			return filters
 		}
 		const target = clause.operator === "=" ? positive : negative
-		return { ...filters, [target]: splitCsv(clause.value) }
+		const values = splitCsv(clause.value)
+		return {
+			...filters,
+			[target]: clause.operator === "=" ? values : [...(filters[target] ?? []), ...values],
+		}
 	}
 
 	if (attributeKey === undefined && Rec.has<string, unknown>(PRODUCT_EVENT_SESSION_FIELDS, key)) {
