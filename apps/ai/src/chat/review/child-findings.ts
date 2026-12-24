@@ -85,30 +85,18 @@ export const parseChildFindings = (answer: string): ReadonlyArray<PrReviewFindin
  * which {@link parseChildFindings} would skip. `paths` are the group's files.
  */
 export const childAnswer = (output: string, paths: ReadonlyArray<string>): Option.Option<string> => {
-	const files = Arr.map(paths, canonicalPath)
-	const answer = Arr.join(
-		Arr.map(Str.split("\n")(output), (line) => ungluedFinding(line, files)),
-		"\n",
-	)
-	return /NO FINDINGS\W*$/i.test(answer) || parseChildFindings(answer).length > 0
+	const files = Arr.map(paths, (path) => Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(canonicalPath(path)))
+	// After a word character or a slash it is the tail of another path. The leftmost match wins, so of
+	// two group files the one that contains the other is the one read.
+	const anchor = new RegExp(`(?<![\\w/-])(?:${Arr.join(files, "|")}):\\d+(?:-\\d+)?\`?\\s*\\|`, "g")
+	// Broken before every one, then the blank lines that leaves where one already began its line.
+	const broken = Str.replace(anchor, "\n$&")(output)
+	const answer = Str.trim(Str.replace(/\n{2,}/g, "\n")(broken))
+	return /NO FINDINGS\W*$/i.test(answer) ||
+		Option.isSome(Str.search(anchor)(answer)) ||
+		parseChildFindings(answer).length > 0
 		? Option.some(answer)
 		: Option.none()
-}
-
-/** The line, broken before the group file its first cell ends on when narration runs into it. */
-const ungluedFinding = (line: string, files: ReadonlyArray<string>): string => {
-	const cell = Str.split("|")(line)[0] ?? ""
-	const anchor = /:\d+(?:-\d+)?`?\s*$/.exec(cell)
-	if (anchor === null) return line
-	const before = Str.slice(0, anchor.index)(cell)
-	const starts = Arr.flatMap(files, (file) =>
-		Str.endsWith(file)(before) ? [Num.subtract(before.length, file.length)] : [],
-	)
-	// The longest file wins; a word character or a slash before it means it is the tail of another path.
-	const start = Arr.reduce(starts, before.length, (a, b) => Num.ReducerMin.combine(a, b))
-	return start === 0 || start === before.length || /[\w/-]$/.test(Str.slice(0, start)(before))
-		? line
-		: `${Str.slice(0, start)(line)}\n${Str.slice(start)(line)}`
 }
 
 /** How far apart two models may anchor the same issue. */

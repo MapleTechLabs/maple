@@ -42,6 +42,23 @@ describe("childAnswer", () => {
 		)
 	})
 
+	it("reads every finding of a joined answer, past a pipe in the narration", () => {
+		const second = Str.replace("src/a.ts:3", "src/b.ts:9")(FINDING)
+		const answer = childAnswer(`Checked a | b.${FINDING} ${second}`, ["src/a.ts", "src/b.ts"])
+		assert.deepEqual(
+			Arr.map(parseChildFindings(Option.getOrElse(answer, () => "")), ({ path, line }) => [path, line]),
+			[
+				["src/a.ts", 3],
+				["src/b.ts", 9],
+			],
+		)
+	})
+
+	it("counts a finding on a path with a space as an answer", () => {
+		const finding = Str.replace("src/a.ts", "src/my file.ts")(FINDING)
+		assert.deepEqual(childAnswer(finding, ["src/my file.ts"]), Option.some(finding))
+	})
+
 	it("takes the closing words in any case, and only as the close", () => {
 		assert.isTrue(Option.isSome(childAnswer("No findings.", ["src/a.ts"])))
 		assert.isTrue(Option.isNone(childAnswer("NO FINDINGS so far, two files to go", ["src/a.ts"])))
