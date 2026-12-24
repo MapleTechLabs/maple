@@ -289,3 +289,12 @@ describe("chat sub-agent sheets", () => {
 		expect(formatElapsed(72)).toBe("1m 12s")
 	})
 })
+
+test("copying a code block says whether it reached the clipboard", () => {
+	const copying = step(ready(), Message.ClickedCopyCode({ code: "SELECT 1" }))
+	expect(names(copying.commands)).toEqual(["CopyChatCode"])
+	const copied = step(copying.model, Message.CompletedCopyCode({ isCopied: true }))
+	expect(copied.toast).toEqual({ type: "success", title: "Code copied" })
+	const refused = step(copying.model, Message.CompletedCopyCode({ isCopied: false }))
+	expect(refused.toast).toEqual({ type: "error", title: "Couldn't copy code" })
+})
