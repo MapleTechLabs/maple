@@ -196,6 +196,27 @@ const appendTextDelta = (message: UIMessage, delta: string): UIMessage => {
 		: { ...message, parts: [...message.parts, TextPart.make({ text: delta, state: "streaming" })] }
 }
 
+/** Reopens a saved reply's trailing text, and its running sub-agents', so the next delta continues it. */
+export const resumeStreamingText = (message: UIMessage): UIMessage => {
+	if (message.role !== "assistant") return message
+	const lastIndex = Num.decrement(message.parts.length)
+	return {
+		...message,
+		parts: Array.map(message.parts, (part, index): UIMessagePart => {
+			if (part._tag === "text") return index === lastIndex ? { ...part, state: "streaming" } : part
+			if (part._tag !== "task" || part.status !== "running") return part
+			return { ...part, messages: resumeLastMessage(part.messages) }
+		}),
+	}
+}
+
+const resumeLastMessage = (messages: ReadonlyArray<SubMessage>): ReadonlyArray<SubMessage> =>
+	Array.map(messages, (child, index) =>
+		index === Num.decrement(messages.length)
+			? { ...child, parts: Array.filter(resumeStreamingText(child).parts, isLeafPart) }
+			: child,
+	)
+
 /** Closes a trailing `streaming` text part so the thinking row does not linger. */
 export const finalizeStreamingText = (message: UIMessage): UIMessage => {
 	const last = lastPart(message)

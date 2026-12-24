@@ -37,6 +37,8 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
+	Fiber,
 	Layer,
 	ManagedRuntime,
 	Number as Num,
@@ -60,6 +62,8 @@ const DEFAULT_FLUSH_INTERVAL = Duration.seconds(5)
 const DEFAULT_MAX_BATCH_SIZE = 100
 /** Hard cap on buffered events; oldest are dropped past it. */
 const MAX_BUFFERED_EVENTS = 1_000
+/** A POST still unanswered after this is dropped, so it cannot hold up later flushes or shutdown. */
+const POST_TIMEOUT = Duration.seconds(15)
 /** How often a failing endpoint may warn. */
 const WARN_INTERVAL_MS = 30_000
 
@@ -172,7 +176,10 @@ export interface MapleEventsApi {
 		properties: TrackProps,
 		options?: GroupIdentifyOptions,
 	) => Effect.Effect<void>
-	/** Post everything buffered now. Never fails; a failed POST drops the batch and warns. */
+	/**
+	 * Post everything buffered now. Never fails; a failed POST drops the batch and warns.
+	 * Interrupting it stops the wait, not the POST.
+	 */
 	readonly flush: Effect.Effect<void>
 }
 
@@ -304,6 +311,15 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 							cause: error,
 						}),
 			),
+			Effect.timeoutOrElse({
+				duration: POST_TIMEOUT,
+				orElse: () =>
+					Effect.fail(
+						new ProductEventsPostError({
+							message: `POST ${url} got no answer in ${Duration.format(POST_TIMEOUT)}`,
+						}),
+					),
+			}),
 		)
 
 	// One POST per flush: the buffer is capped at MAX_BUFFERED_EVENTS, and a round trip per
@@ -332,12 +348,46 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		)
 	}
 
-	const flush: Effect.Effect<void> = flushing.withPermits(1)(Effect.suspend(() => send(take("Open"))))
 	// Waits for a flush in flight, then takes the rest and closes the buffer in one step.
 	const finalFlush: Effect.Effect<void> = flushing.withPermits(1)(
 		Effect.suspend(() => send(take("Closed"))),
 	)
 	const scope = yield* Effect.scope
+	/** The flush waiting for the POST in flight. It takes whatever is buffered by then, so callers share it. */
+	let queued: Fiber.Fiber<void> | undefined
+	// Runs in the client's scope, uninterruptible: neither a caller that gives up nor closing the
+	// scope drops the batch it took, and closing waits for its POST.
+	const startFlush = Effect.suspend(() => {
+		if (queued !== undefined) return Effect.succeed(queued)
+		let started = false
+		return Effect.forkIn(
+			flushing.withPermits(1)(
+				Effect.suspend(() => {
+					started = true
+					queued = undefined
+					return send(take("Open"))
+				}),
+			),
+			scope,
+			{ uninterruptible: true },
+		).pipe(
+			Effect.tap((fiber) =>
+				Effect.sync(() => {
+					if (!started) queued = fiber
+				}),
+			),
+		)
+	})
+	// A closing scope takes no new fibers and interrupts the fork unstarted. The flush then runs
+	// outside it, so `flush` still returns only once what was buffered has been posted.
+	const flushWhileClosing = Effect.forkDetach(
+		flushing.withPermits(1)(Effect.suspend(() => send(take("Open")))),
+		{ uninterruptible: true },
+	).pipe(Effect.flatMap(Fiber.await), Effect.asVoid)
+	const flush: Effect.Effect<void> = startFlush.pipe(
+		Effect.flatMap(Fiber.await),
+		Effect.flatMap((exit) => (Exit.isSuccess(exit) ? Effect.void : flushWhileClosing)),
+	)
 
 	const track = (name: string, options: TrackOptions = {}): Effect.Effect<void> =>
 		Effect.sync(() => {
@@ -403,11 +453,8 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				buffer.splice(0, Num.subtract(buffer.length, MAX_BUFFERED_EVENTS))
 			return buffer.length >= maxBatchSize
 		}).pipe(
-			// Forked into the client's scope so `track` returns at once. Uninterruptible: closing the
-			// scope waits for its POST instead of dropping the batch it took.
-			Effect.flatMap((full) =>
-				full ? Effect.forkIn(flush, scope, { uninterruptible: true }) : Effect.void,
-			),
+			// Not awaited, so `track` returns at once.
+			Effect.flatMap((full) => (full ? startFlush : Effect.void)),
 			Effect.asVoid,
 		)
 

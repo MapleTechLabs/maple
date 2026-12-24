@@ -206,6 +206,22 @@ describe("MigrationEmailService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("mails about a silent service while the agent still has days to send", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seed(SILENT_AT, {
+				services: { api: LIVE, web: NOT_LIVE_YET },
+				migration: {
+					importState: "running",
+					importFinishedAt: null,
+					history: { logs: 7, traces: 0, metrics: 0, events: 0 },
+				},
+			})
+			yield* sendDue
+			assert.deepStrictEqual(subjects(world), [SILENT])
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("says nothing about a service that arrived in time", () => {
 		const world = makeWorld()
 		return Effect.gen(function* () {

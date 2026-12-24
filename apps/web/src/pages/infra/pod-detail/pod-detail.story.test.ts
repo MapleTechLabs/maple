@@ -143,6 +143,7 @@ it("kubernetes pod", async () => {
 				s.expect(HtmlLocator.role("link", { name: /^ns / })).toHaveCount(0)
 				const expectedParams = new URLSearchParams({
 					whereClause: `resource.k8s.pod.name = "${POD_NAME}"`,
+					resourceAttributeFilters: `[{"key":"k8s.pod.name","value":"${POD_NAME}"}]`,
 					timePreset: "1h",
 				})
 				s.expect(HtmlLocator.role("link", { name: "Pod logs" })).toHaveAttribute(

@@ -51,6 +51,7 @@ export const checkSummary = (kind: MigrationItemKind, parts: ReadonlyArray<Migra
 	const differing = Arr.filter(parts, (part) => !part.matches)
 	const first = differing[0]
 	if (kind === "dashboard") {
+		if (parts.length === 0) return "Only text, so there is nothing to compare"
 		if (parts.length === 1) return first === undefined ? "Its widget matches" : "Its widget differs"
 		return first === undefined
 			? `All ${parts.length} widgets match`
@@ -70,6 +71,7 @@ const sameNumbers = (before: ReadonlyArray<MigrationCheckPart>, now: ReadonlyArr
 			old.name === part.name &&
 			old.expected === part.expected &&
 			old.actual === part.actual &&
+			old.matches === part.matches &&
 			// Without a number the note says why there is none.
 			(part.actual !== null || old.note === part.note),
 	)
@@ -88,7 +90,10 @@ export const checkStateAfter = (
 /** `open`: not everything of the day is counted yet. */
 export type MigrationDayCheck = "matches" | "differs" | "open"
 
-/** A day matches when all the old tool counts was sent, Maple could read it, and all that was imported is in Maple. */
+/**
+ * A day matches when what was sent is what the old tool counts, and what was imported is what Maple has,
+ * both by `MATCH_RULE`: old tools often only estimate. Records Maple could not read always differ.
+ */
 export const dayCheckOf = (day: {
 	readonly uploaded: boolean
 	readonly source_records: number | null

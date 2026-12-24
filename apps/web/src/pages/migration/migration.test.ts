@@ -63,6 +63,30 @@ describe("the words for a next step", () => {
 		expect(stuck).toEqual([])
 	})
 
+	it("asks for the access to several tools at once", () => {
+		const migration = MIGRATION_AT.needs_access
+		const { title, main, rows } = nowText(
+			"needs_access",
+			{
+				...migration,
+				tools: Arr.map(migration.tools, (tool, index) => ({
+					...tool,
+					state: "needs_access",
+					access_url: index === 0 ? null : `https://old.example.test/${tool.id}`,
+				})),
+			},
+			CLOCK,
+		)
+		expect(title).toBe(`Give your agent access to ${migration.tools.length} tools`)
+		expect(main).toBeNull()
+		expect(Arr.map(rows, (row) => row.title)).toEqual(Arr.map(migration.tools, (tool) => tool.name))
+		// One without a page for its token can only be left out.
+		expect(Arr.map(rows, (row) => row.action?._tag)).toEqual([
+			"SkipTool",
+			...Arr.map(Arr.drop(migration.tools, 1), () => "Link"),
+		])
+	})
+
 	it("asks for the card and the merge in one step when the history needs a card", () => {
 		const plan = MIGRATION_AT.merge_pull_request
 		expect(nowText("merge_pull_request", plan, CLOCK).rows).toEqual([])

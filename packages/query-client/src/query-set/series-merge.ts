@@ -179,7 +179,7 @@ export function mergeQueryRunResults(
 
 		// Fill absent groups only on this query's own grid. Another query may
 		// have a finer interval, and a skipped formula has no numeric value.
-		if (result.source === "formula") continue
+		if (result.source === "formula" || result.isReading === true) continue
 		for (const point of result.data) {
 			const row = rowsByBucket.get(point.bucket)
 			if (row === undefined) continue

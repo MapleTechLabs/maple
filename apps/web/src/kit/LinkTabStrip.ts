@@ -23,6 +23,12 @@ export type LinkTab<M> = Readonly<{
 	isRouteActive: boolean
 }>
 
+/** A plain click is the page's; one with a modifier is left to the browser, which opens the href. */
+const plainClick =
+	<M>(message: M) =>
+	(click: Html.PointerPayload): M | undefined =>
+		click.meta || click.ctrl || click.shift || click.alt ? undefined : message
+
 /** A tab's label, as wide as its medium weight in every state, so switching never shifts the strip. */
 const TabLabel = <M>(h: Html.H<M>, label: string) =>
 	h.span
@@ -72,7 +78,9 @@ const TabLink = <M>(h: Html.H<M>, tab: LinkTab<M>, isDense: boolean) => {
 					)
 					.children(String(tab.count)),
 		)
-	return tab.onClick === undefined ? link : link.on("click", tab.onClick, { preventDefault: true })
+	return tab.onClick === undefined
+		? link
+		: link.on("click", plainClick(tab.onClick), { preventDefault: true })
 }
 
 export const LinkTabStrip = <M>(
@@ -124,7 +132,7 @@ export const UnderlineTabNav = <M>(h: Html.H<M>, label: string, tabs: ReadonlyAr
 				UnderlineTabLink(h, tab)
 					.key(tab.key)
 					.attr("aria-current", tab.isCurrent ? "page" : undefined)
-					.on("click", tab.onClick, { preventDefault: true })
+					.on("click", plainClick(tab.onClick), { preventDefault: true })
 					.children(TabLabel(h, tab.label)),
 			),
 		)

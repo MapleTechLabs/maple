@@ -15,8 +15,8 @@
  *    it runs outside that storage and always resolves to the source locale.
  *
  * 2. **No `.astro` and no `astro:i18n` imports here.** `NavBar.ts` is a
- *    `client:load` island that reads these registries, so anything imported
- *    here ships to the browser. Component references live in
+ *    `client:load` island that reads the paths below, so anything imported
+ *    here ships to the browser, and it must never import a registry. Component references live in
  *    `components/page/slots.ts`, which only the templates import; paths are
  *    built by the pure helpers below rather than by `getRelativeLocaleUrl`.
  */

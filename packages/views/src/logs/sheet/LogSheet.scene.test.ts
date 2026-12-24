@@ -130,6 +130,28 @@ it("opens another log of the trace from a real button, and marks the current one
 		),
 	).resolves.toBeUndefined())
 
+it("keeps the open log on a timeline whose newest logs leave it out", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(LogSheet, { ...propsOf(FIXTURE_ERROR_LOG), isPage: true })
+				const newer = Arr.filter(FIXTURE_TRACE_LOGS, (log) => log.body !== FIXTURE_ERROR_LOG.body)
+				s.keepPending("traceSpans").keepPending("contextBefore").keepPending("contextAfter")
+				s.loaded("traceLogs", newer)
+					.expectMount(RevealTimelineRow({}))
+					.expect(Locator.attr("aria-current", "true"))
+					.toExist()
+					// The count beside the title is of the rows drawn, the added log with them.
+					.expect(
+						HtmlLocator.role("heading", {
+							name: new RegExp(`^Trace Timeline\\s*${newer.length + 1}$`),
+						}),
+					)
+					.toExist()
+			}),
+		),
+	).resolves.toBeUndefined())
+
 it("holds a trace's rows while another of its logs loads, never another trace's", () => {
 	const held = AsyncResult.success(FIXTURE_TRACE_LOGS, { waiting: true })
 	expect(traceLogsOf(held, FIXTURE_ERROR_LOG)).toBe(held)

@@ -1984,11 +1984,17 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () => CH.compileUnionUnsafe(CH.migrationFirstLiveQuery(["api", "web"]), window),
 	},
 	// The days Maple already has when an import begins (`known-days.ts`).
-	...Arr.map(["logs", "traces", "metrics"] as const, (signal) => ({
+	...Arr.map(["logs", "traces"] as const, (signal) => ({
 		module: "migration-live",
 		name: "migrationKnownDaysQuery",
 		label: signal,
 		compile: () => CH.compileUnionUnsafe(CH.migrationKnownDaysQuery(signal, ["api", "web"]), window),
+	})),
+	...Arr.map(["logs", "traces", "metrics"] as const, (signal) => ({
+		module: "migration-live",
+		name: "migrationOwnDaysQuery",
+		label: signal,
+		compile: () => CH.compileUnionUnsafe(CH.migrationOwnDaysQuery(signal, ["api", "web"]), window),
 	})),
 	{
 		module: "migration-live",

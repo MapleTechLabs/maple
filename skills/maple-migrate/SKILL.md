@@ -104,12 +104,12 @@ Every service that sends to an old tool also sends to Maple. The old tool keeps 
 - A service on OpenTelemetry gets a second exporter on its provider or in its Collector, never a second SDK. An SDK that sets up OpenTelemetry itself, such as Sentry's for Node, shares one provider with Maple: see its docs on a custom OpenTelemetry setup. Install the OpenTelemetry packages in the major version it already uses (`npm ls @opentelemetry/api`): two at once drop data without an error.
 - An error the code reports by hand, such as with `Sentry.captureException`, reaches that tool only. Record it for Maple too: on the active span with `recordException` and the status error, which Maple's Errors page reads, and as an error log with `exception.type`, `exception.message` and `exception.stacktrace`, the form your history of errors has. The span must still be open. For Sentry in Node one integration in `Sentry.init` does it, with `preprocessEvent(event, hint)` and `hint.originalException`; `beforeSend` runs after the span has ended.
 - A vendor's own tracer, such as `dd-trace`, can't export to Maple. Leave it and start the OpenTelemetry SDK next to it, with `DD_TRACE_OTEL_ENABLED` off so each has its own provider. Both write the `traceparent` header. `DD_TRACE_PROPAGATION_STYLE=datadog` leaves it to OpenTelemetry; don't set it when another service continues Datadog's traces from that header. DogStatsD metrics and logs the Agent collects also need a way to Maple through the SDK. If a runtime can't hold both, such as two Java agents, a Collector with the `datadog` receiver can send to both.
-- Product events, `identify` calls and session recordings of a browser app move with `@maple-dev/browser`. Take over the masking rules before you turn recording on.
+- Product events, `identify` calls and session recordings of a browser app move with `@maple-dev/browser`. Take over the masking rules before you turn recording on. Imported events, page views too, appear in Product analytics; Web analytics starts with the visits `@maple-dev/browser` records.
 - Changes to a Collector, agent or other infrastructure: ask first, and use a separate pull request.
 
-Verify with a real request and a real error on this machine that both tools receive them, that `find_errors` shows the error with its type, and that `search_logs` shows its log. Check every service: an exporter that is set up wrong often drops data without an error, such as Node's `BatchLogRecordProcessor`, which now takes `{ exporter }` instead of the exporter. Run it with `deployment.environment.name` set to `development`: production data from here would look like the switch.
+Verify with a real request and a real error on this machine that both tools receive them, that `find_errors` shows the error with its type, and that `search_logs` shows its log. Check every service: an exporter that is set up wrong often drops data without an error, such as Node's `BatchLogRecordProcessor`, which now takes `{ exporter }` instead of the exporter. Version 3 of Node's SDK also drops logs written with `@opentelemetry/api-logs`: take `logs` from `@opentelemetry/api`. Run it with `deployment.environment.name` set to `development`: production data from here would look like the switch.
 
-The pull request says what changes per service, that the old tool stays, that the public key is meant to be in the code, and how you verified it. Report it, and again when it is merged or closed:
+The pull request says what changes per service, that the old tool stays, that the public key is meant to be in the code, and how you verified it. When every service sends all of it to Maple already, open none and report the one that set this up, as `merged`. Report it, and again when it is merged or closed:
 
 ```bash
 node .maple-migration/run.mjs tool report_migration_pull_request '{"url":"<url>","purpose":"send","state":"open","title":"<title>"}'
@@ -125,7 +125,7 @@ When `get_migration` says so, send the history, with every adapter in one comman
 node .maple-migration/run.mjs upload --adapter <tool>.mjs --adapter <other tool>.mjs --wait
 ```
 
-Run it in the background with its output in a file. It sends the days selected in Maple, the newest first, each an hour after it ended, and goes on until every service is live and the last day is sent. It waits by itself while Maple imports or a server is down. After a stop, run it again: it sends only what is missing.
+Run it in the background with its output in a file. It sends the days selected in Maple, the newest first, each an hour after it ended, and goes on until every service is live and the last day is sent. It waits by itself while Maple imports or a server is down. If a service no longer runs, the person can leave it out on the Migration page, else the last day waits for it. After a stop, run it again: it sends only what is missing.
 
 `DIFFERS` means the tool counts another number than the adapter read. Find out why, fix the adapter and send that day again with `--day <day> --again`. That works until Maple has imported the day, so look at the first lines soon.
 
@@ -136,7 +136,7 @@ Exit codes of the runner: 0 done, or waiting as the last line says. 1 error in t
 You can start while the pull request waits. Work from the files in `.maple-migration/<tool>/`.
 
 - Dashboards: `describe_dashboard_schema`, then `create_dashboard`. Keep title, order, units and filters. Grafana JSON goes into its `import_json`. `explore_attributes` and `list_metrics` show what the data is called in Maple. Count errors by the error logs with `exception.type`: one failure can be an error span in several services. Name a widget you left out in the reason of the item.
-- Alerts: `create_alert_rule` with `"enabled":false`. Keep threshold, window, grouping and severity. Each needs a destination, such as Slack or PagerDuty, that the person connects in Maple. `list_alert_destinations` shows them. If one is missing, ask for it in the message with the pull request, and create the alerts when it is there.
+- Alerts: `create_alert_rule` with `"enabled":false`. Keep threshold, window, grouping and severity. Each needs a destination. `list_alert_destinations` shows them. The person connects Slack, PagerDuty and the like in Maple: if one is missing, ask for it in the message with the pull request, and create the alerts when it is there. One that sends email you can create with `manage_alert_destination`.
 - SLOs: `manage_slo`. Uptime checks and cron monitors: `manage_uptime_monitor`. A cron monitor is a heartbeat the job has to call, which is a change for the pull request: until that is deployed, pause it with the action `update` and `enabled` false.
 - Several old items that become one in Maple are all linked to it.
 

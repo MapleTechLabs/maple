@@ -193,7 +193,7 @@ const findStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
 }
 
 const pullRequestsOf = (
-	facts: MigrationFacts,
+	facts: Pick<MigrationFacts, "pullRequests">,
 	purpose: MigrationPullRequestPurpose,
 	state: MigrationPullRequestState,
 ) =>
@@ -228,14 +228,30 @@ const planStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
 		: agentWorks(facts, now, "plan", "preparing_pull_request")
 }
 
+/** The first service that still sends nothing two hours after the first one did, with no pull request left to merge. */
+export const silentServiceOf = (
+	facts: Pick<MigrationFacts, "services" | "pullRequests">,
+	now: number,
+): string | null => {
+	const liveAt = firstLiveAt(facts.services)
+	const missing = Arr.findFirst(facts.services, (service) => service.liveSince === null)
+	return liveAt !== null &&
+		Option.isSome(missing) &&
+		Num.subtract(now, liveAt) > MIGRATION_SERVICE_SILENT_MS &&
+		pullRequestsOf(facts, "send", "open").length === 0
+		? missing.value.service
+		: null
+}
+
 /** From the first live data until the history is in. Null once there is nothing left to do here. */
-const importStep = (facts: MigrationFacts, now: number, liveAt: number): MigrationNextStep | null => {
+const importStep = (facts: MigrationFacts, now: number): MigrationNextStep | null => {
 	const missing = Arr.findFirst(facts.services, (service) => service.liveSince === null)
 	const merge = Option.isSome(missing) ? mergeStep(facts, "import") : null
+	const silentService = silentServiceOf(facts, now)
 	const silent =
-		Option.isSome(missing) && Num.subtract(now, liveAt) > MIGRATION_SERVICE_SILENT_MS
-			? next("import", "problem", "service_silent", { subject: missing.value.service })
-			: null
+		silentService === null
+			? null
+			: next("import", "problem", "service_silent", { subject: silentService })
 	// A service that went live late adds days to a finished import. Not once the check has begun.
 	const hasMore =
 		facts.importState === "done" &&
@@ -299,21 +315,29 @@ const openStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
 	if (facts.connectedAt === null) return connectStep(facts, now)
 	// A tool still being read comes first, also while the import of another one runs.
 	if (facts.readFinishedAt === null || Arr.some(facts.tools, isUnread)) return findStep(facts, now)
-	const liveAt = firstLiveAt(facts.services)
-	if (liveAt !== null) {
-		return importStep(facts, now, liveAt) ?? checkStep(facts, now) ?? removeStep(facts)
+	if (firstLiveAt(facts.services) !== null) {
+		return importStep(facts, now) ?? checkStep(facts, now) ?? removeStep(facts)
 	}
 	return Arr.every(facts.tools, (tool) => tool.state === "skipped")
 		? next("find", "problem", "no_tool_found")
 		: planStep(facts, now)
 }
 
+/**
+ * What the person has to do anyway stays, such as a merge. A step without them would say that nothing
+ * is needed while their agent asks for help. They paused the import themselves, and can go on there.
+ */
+const givesWayToBlocker = ({ turn, code }: MigrationNextStep): boolean =>
+	turn === "agent" ||
+	turn === "maple" ||
+	(turn === "wait" && code !== "import_paused") ||
+	code === "agent_quiet"
+
 export const nextStepOf = (facts: MigrationFacts, now: number): MigrationNextStep => {
 	if (facts.finishedAt !== null) return next("remove", "done", "finished")
 	const current = openStep(facts, now)
 	if (facts.stoppedAt !== null) return next(current.step, "done", "stopped")
-	// The step stays the one the agent was on; a person's or Maple's turn goes on without the agent.
-	return facts.isStuck && (current.turn === "agent" || current.code === "agent_quiet")
+	return facts.isStuck && givesWayToBlocker(current)
 		? next(current.step, "problem", "agent_stuck")
 		: current
 }

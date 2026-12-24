@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url"
 
 const [dir, output, count = "9", graph = "full"] = process.argv.slice(2)
 if (!Number.isInteger(Number(count)) || Number(count) < 1) throw new Error("runs must be a positive integer")
-if (graph !== "full" && graph !== "query") throw new Error("graph must be full or query")
+if (!["full", "query", "boot"].includes(graph)) throw new Error("graph must be full, query or boot")
 if (!dir) throw new Error("Expected bundle directory")
 if (process.env.MAPLE_CPU_PROBE_CHILD === "1") {
 	globalThis.caches = { default: {} }
@@ -32,13 +32,13 @@ if (process.env.MAPLE_CPU_PROBE_CHILD === "1") {
 		})
 		await measure("httpImport", async () => {
 			const graphs = readdirSync(dir).filter((f) =>
-				(graph === "query"
-					? /^query-http-graph-.*\.js$/
-					: /^(http-graph|service-graph)-.*\.js$/
+				(graph === "full"
+					? /^(http-graph|service-graph)-.*\.js$/
+					: new RegExp(`^${graph}-http-graph-.*\\.js$`)
 				).test(f),
 			)
-			if (graphs.length !== (graph === "query" ? 1 : 2))
-				throw new Error(`Expected both HTTP graph chunks, found ${graphs.length}`)
+			if (graphs.length !== (graph === "full" ? 2 : 1))
+				throw new Error(`Unexpected number of HTTP graph chunks: ${graphs.length}`)
 			await Promise.all(graphs.map((f) => import(new URL(f, base))))
 		})
 		await measure("graphBuild", () => probe.build(graph))

@@ -30,6 +30,10 @@ export const parseProfileAttribute = (text: string | undefined): Option.Option<P
 	})
 }
 
+/** An attribute filter typed so far that no read can take: it narrows nothing. */
+export const isProfileAttributeUnread = (search: Search): boolean =>
+	Str.trim(search.profileAttr ?? "") !== "" && Option.isNone(parseProfileAttribute(search.profileAttr))
+
 const pairOf = (key: string, value: string | undefined) =>
 	Option.map(filterText(value), (found) => ({ key, value: found }))
 

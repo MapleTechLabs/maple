@@ -11,11 +11,14 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Icon } from "@maple/views/kit/Icon"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { Typography } from "@maple/views/kit/Typography"
+import { applyLogsWhereClause } from "@maple/views/logs/explorer/advanced-filter-sync"
 import { Array as Arr } from "effect"
 import { encodeChartParam } from "../../alerts/model/shared/chart-param"
 import { HeroChip } from "../../../kit/InfraDetailParts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
+import { logsHref, type SearchInput } from "../../logs/list-search"
+import { withClause } from "../../traces/list-edits"
 
 export type RailNavItem = Readonly<{
 	label: string
@@ -54,11 +57,8 @@ export const logsHrefForResource = (
 	timeSearch: TimeSearch,
 ): string => {
 	const whereClause = resourceWhereClause(attributes)
-	return hrefOf(
-		AppRoute.Logs({
-			search: whereClause === "" ? timeSearch : { ...timeSearch, whereClause },
-		}),
-	)
+	const search: SearchInput = timeSearch
+	return logsHref(whereClause === "" ? search : applyLogsWhereClause(search, whereClause))
 }
 
 /** Deep-link to `/traces` filtered by one or more OTel resource attributes in the active window. */
@@ -69,7 +69,11 @@ export const tracesHrefForResource = (
 	const whereClause = resourceWhereClause(attributes)
 	return hrefOf(
 		AppRoute.Traces({
-			search: whereClause === "" ? timeSearch : { ...timeSearch, whereClause },
+			// What runs on the resource seldom starts a trace: list its spans.
+			search:
+				whereClause === ""
+					? { ...timeSearch, rootOnly: false }
+					: withClause({ ...timeSearch, rootOnly: false }, whereClause),
 		}),
 	)
 }

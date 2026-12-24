@@ -4,7 +4,8 @@ import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { expect } from "vitest"
 import { MapleSyncHttpClient } from "../../../platform/api-clients"
-import { HISTORY_RETRY_DELAY, loadHistory, tailEvents } from "./chat-api"
+import { ChatHistoryResponse, ChatMessage } from "@maple/domain/chat-session"
+import { FAILURE_READ_TIMEOUT, HISTORY_RETRY_DELAY, loadHistory, missedFailure, tailEvents } from "./chat-api"
 
 // The live tail's reconnects: a server that closes cleanly must not be re-dialled in a hot loop.
 
@@ -69,6 +70,105 @@ describe("tailEvents", () => {
 					output._tag === "Events" ? Arr.map(output.events, (event) => event.type) : output._tag,
 				),
 			).toEqual([["text-delta"], ["turn-end"]])
+		}),
+	)
+})
+
+describe("missedFailure", () => {
+	const reply = (id: string) =>
+		new ChatMessage({ id, role: "assistant", text: "Hi", toolCalls: [], createdAt: 1, startSeq: 1 })
+	const end = (seq: number, messageId: string, error?: string) =>
+		error === undefined
+			? { type: "turn-end", seq, messageId, reason: "stop" }
+			: { type: "turn-end", seq, messageId, reason: "error", error }
+	const text = (seq: number) => ({ type: "text-delta", seq, messageId: "r", text: "Hi" })
+
+	/** The failure read off `log` by a device that heard up to `heard`, and the requests it took. */
+	const read = (
+		log: ReadonlyArray<{ readonly seq: number }>,
+		options: { heard?: number | null; running?: boolean; last?: string } = {},
+	) =>
+		Effect.gen(function* () {
+			const requests = yield* Ref.make(0)
+			const client = HttpClient.make((request) => {
+				const cursor = Number(new URL(request.url, "http://localhost").searchParams.get("cursor"))
+				const body = Arr.join(
+					Arr.map(
+						Arr.filter(log, (event) => event.seq > cursor),
+						frame,
+					),
+					"",
+				)
+				return Effect.as(
+					Ref.update(requests, Num.increment),
+					HttpClientResponse.fromWeb(request, new Response(body, { status: 200 })),
+				)
+			})
+			const failure = yield* missedFailure(
+				"org_acme:default",
+				options.heard === undefined ? 4 : options.heard,
+				new ChatHistoryResponse({
+					messages: [reply(options.last ?? "r")],
+					cursor: log.at(-1)?.seq ?? 0,
+					running: options.running ?? false,
+				}),
+			).pipe(Effect.provideService(MapleSyncHttpClient, client))
+			return [failure, yield* Ref.get(requests)]
+		})
+
+	it.live("says why the reply this device lost failed", () =>
+		Effect.gen(function* () {
+			expect(yield* read([text(5), end(6, "r", "Overloaded")])).toEqual(["Overloaded", 1])
+			expect(yield* read([text(5), end(6, "r")])).toEqual([null, 1])
+			// The first reply of a new thread, lost before its first event.
+			expect(yield* read([text(1), end(2, "r", "Overloaded")], { heard: 0 })).toEqual(["Overloaded", 1])
+			// Events up to the thread's cursor hold no end: it does not wait for one.
+			expect(yield* read([text(5), text(6)])).toEqual([null, 1])
+		}),
+	)
+
+	it.live("goes by the thread's last reply when several were missed", () =>
+		Effect.gen(function* () {
+			const failedLast = [end(6, "a"), text(7), end(8, "r", "Overloaded")]
+			expect(yield* read(failedLast)).toEqual(["Overloaded", 2])
+			expect(yield* read([end(6, "a", "Overloaded"), text(7), end(8, "r")])).toEqual([null, 2])
+			// What follows the last end does not hide it.
+			expect(yield* read([end(6, "r", "Overloaded"), text(7)])).toEqual(["Overloaded", 2])
+			expect(yield* read([end(6, "a", "Overloaded"), text(7)])).toEqual([null, 2])
+		}),
+	)
+
+	it.effect("fails when the end cannot be read, so the reload offers another try", () =>
+		Effect.gen(function* () {
+			const missed = (client: HttpClient.HttpClient) =>
+				Effect.gen(function* () {
+					const thread = new ChatHistoryResponse({
+						messages: [reply("r")],
+						cursor: 6,
+						running: false,
+					})
+					const fiber = yield* missedFailure("org_acme:default", 4, thread).pipe(
+						Effect.provideService(MapleSyncHttpClient, client),
+						Effect.flip,
+						Effect.forkChild,
+					)
+					yield* TestClock.adjust(FAILURE_READ_TIMEOUT)
+					return (yield* Fiber.join(fiber)).message
+				})
+			const refusing = HttpClient.make((request) =>
+				Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status: 500 }))),
+			)
+			expect(yield* missed(refusing)).toBe("Chat stream request failed: 500")
+			expect(yield* missed(HttpClient.make(() => Effect.never))).toBe("Lost connection to chat.")
+		}),
+	)
+
+	it.live("asks nothing when no reply was missed", () =>
+		Effect.gen(function* () {
+			const log = [end(6, "r", "Overloaded")]
+			expect(yield* read(log, { heard: null })).toEqual([null, 0])
+			expect(yield* read(log, { heard: 6 })).toEqual([null, 0])
+			expect(yield* read(log, { running: true })).toEqual([null, 0])
 		}),
 	)
 })

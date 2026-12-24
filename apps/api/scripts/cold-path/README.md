@@ -9,6 +9,7 @@ bun apps/api/scripts/cold-path/measure.mjs apps/api/node_modules/.cache/cold-pat
 OUT=apps/api/node_modules/.cache/cold-path/candidate bun apps/api/scripts/cold-path/build-bundle2.mjs
 bun apps/api/scripts/cold-path/measure.mjs apps/api/node_modules/.cache/cold-path/candidate apps/api/node_modules/.cache/cold-path/query.json 9 query
 bun apps/api/scripts/cold-path/measure.mjs apps/api/node_modules/.cache/cold-path/candidate apps/api/node_modules/.cache/cold-path/full.json 9 full
+bun apps/api/scripts/cold-path/measure.mjs apps/api/node_modules/.cache/cold-path/candidate apps/api/node_modules/.cache/cold-path/boot.json 9 boot
 ```
 
 `BASELINE_REF` overrides changed, tracked runtime source under `apps/api/src` and `packages/effect-sdk/src` with that revision's contents **inside the bundler**, without changing the checkout. Dependencies, SDK dist files, and fixtures remain fixed. It is for comparing these changes, not reproducing an arbitrary historical deployment. New benchmark modules stay current. It requires a baseline with the same `buildApp` entry contract.
@@ -63,7 +64,7 @@ JSON
     sleep 0.2
   done
   test "$ready" = 1
-  # Health does not build either HTTP graph. Exercise both graphs concurrently.
+  # Health does not build either HTTP graph. Exercise all three graphs concurrently.
   node --input-type=module <<'JS'
 import assert from "node:assert/strict"
 const cases = [
@@ -71,6 +72,9 @@ const cases = [
   ["/internal/ai-sessions/list", "", 401], // AllRoutes; not forwarded to maple-ai
   ["/internal/query-engine/execute-batch", "Bearer maple_ak_rejected", 403],
   ["/internal/ai-sessions/list", "Bearer maple_ak_rejected", 403],
+  ["/internal/billing/attach", "", 401], // boot graph
+  ["/internal/billing/attach", "Bearer maple_ak_rejected", 403],
+  ["/internal/billing/not-a-route", "", 404],
   ["/internal/query-engine/not-a-route", "", 404],
   ["/not-a-route", "", 404],
 ]
@@ -85,7 +89,7 @@ await Promise.all(cases.map(async ([path, authorization, expected]) => {
   assert.equal(response.headers.get("access-control-allow-origin"), "*", path)
   if (expected === 404) assert.equal(body.error.code, "route_not_found")
 }))
-console.log("PASS: concurrent cold requests, both graphs, 401/403/404 and CORS")
+console.log("PASS: concurrent cold requests, all graphs, 401/403/404 and CORS")
 JS
 )
 ```

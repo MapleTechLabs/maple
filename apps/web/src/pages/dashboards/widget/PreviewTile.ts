@@ -12,7 +12,7 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { dataStateOf, type RequestSlots } from "../model/kit/data-state"
-import { type WidgetFailure, WidgetGate } from "../model/kit/widget-data"
+import { PlannedRequest, readWindowOf, type WidgetFailure, WidgetGate } from "../model/kit/widget-data"
 import { ReadWidgetPreview } from "../../../queries/dashboard-widget"
 import { TableSort, widgetTile } from "../kit/tiles"
 
@@ -29,7 +29,13 @@ export const WidgetPreviewProps = Schema.Struct({
 })
 export type WidgetPreviewProps = typeof WidgetPreviewProps.Type
 
-const PreviewModel = Schema.Struct({ chart: Chart.Model, sparklineChart: Chart.Model, tableSort: TableSort })
+const PreviewModel = Schema.Struct({
+	chart: Chart.Model,
+	sparklineChart: Chart.Model,
+	tableSort: TableSort,
+	/** The request whose rows show: they stay while a changed one loads. */
+	answered: Schema.NullOr(PlannedRequest),
+})
 
 export const WidgetPreviewEvents = UiSchema.TaggedEnum({
 	/** The request failed (its message) or answered (`null`). */
@@ -37,7 +43,7 @@ export const WidgetPreviewEvents = UiSchema.TaggedEnum({
 })
 
 const PreviewMessage = UiSchema.TaggedEnum({
-	ChangedData: { message: Schema.NullOr(Schema.String) },
+	ChangedData: { message: Schema.NullOr(Schema.String), isSettled: Schema.Boolean },
 	GotChartMessage: { message: Chart.Message },
 	GotSparklineChartMessage: { message: Chart.Message },
 	ClickedSortColumn: { field: Schema.String, isText: Schema.Boolean },
@@ -68,9 +74,10 @@ const PreviewDef = Html.component({
 								onDefect: () => DEFECT.message,
 								onSuccess: () => null,
 							}),
+							isSettled: false,
 						})
 					: AsyncResult.isSuccess(result)
-						? PreviewMessage.ChangedData({ message: null })
+						? PreviewMessage.ChangedData({ message: null, isSettled: !result.waiting })
 						: undefined,
 		},
 		spark: { query: ReadWidgetPreview, args: ({ props }: Args) => requestOf(props.sparkGate) },
@@ -107,9 +114,17 @@ const nextSort = (current: TableSort, field: string, isText: boolean): TableSort
 
 export const WidgetPreview = PreviewDef.make({
 	init: ($) =>
-		$.set({ chart: Chart.init(), sparklineChart: Chart.init(), tableSort: { key: null, dir: "desc" } }),
+		$.set({
+			chart: Chart.init(),
+			sparklineChart: Chart.init(),
+			tableSort: { key: null, dir: "desc" },
+			answered: null,
+		}),
 	update: {
-		ChangedData: ($, { message }) => $.emit(WidgetPreviewEvents.ChangedFailure({ message })),
+		ChangedData: ($, { message, isSettled }) =>
+			$.evolve({
+				answered: isSettled ? (requestOf($.props.gate) ?? null) : $.model.answered,
+			}).emit(WidgetPreviewEvents.ChangedFailure({ message })),
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		GotSparklineChartMessage: ($, { message }) =>
 			$.evolve({ sparklineChart: Chart.update($.model.sparklineChart, message) }),
@@ -135,6 +150,7 @@ export const WidgetPreview = PreviewDef.make({
 				chartRuntime: props.chartRuntime,
 				nowMs: props.nowMs,
 				timeZone: props.timeZone,
+				readWindow: readWindowOf(props.gate, model.answered),
 				tableSort: model.tableSort,
 				onChart: (message): Msg => PreviewMessage.GotChartMessage({ message }),
 				onSort: (field, isText): Msg => PreviewMessage.ClickedSortColumn({ field, isText }),

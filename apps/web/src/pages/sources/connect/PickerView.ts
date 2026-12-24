@@ -153,6 +153,7 @@ export const PlatformPicker = (h: Html.H<Msg>, inputs: PickerInputs) => {
 	return VStack(h, { gap: "6" }).children(
 		SearchInput(h, {
 			id: "sources-new-search",
+			shortcutFocus: "search",
 			value: inputs.search,
 			placeholder: `Search ${PICKS.length} sources…`,
 			ariaLabel: "Search sources",

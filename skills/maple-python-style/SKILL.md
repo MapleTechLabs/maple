@@ -6,7 +6,7 @@ description: "Python OpenTelemetry style for Maple: module-scope tracers/meters,
 # Maple Python style
 
 ```bash
-pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http opentelemetry-instrumentation-logging
+pip install "opentelemetry-sdk>=1.46" opentelemetry-exporter-otlp-proto-http opentelemetry-instrumentation-logging
 ```
 
 Acquire OTel objects at module scope.
@@ -73,6 +73,8 @@ These names are from SDK 1.46. Older versions have `opentelemetry._logs`, `opent
 Preserve existing `logging.basicConfig`, console / file handlers, and log levels. The user's logger keeps working. The OTLP handler sits underneath so log lines carry `trace_id` / `span_id` and reach Maple.
 
 ## Init behavior
+
+An app that already registers its own providers keeps them: add Maple's exporters to those. OpenTelemetry ignores a second `set_tracer_provider`, `set_logger_provider` or `set_meter_provider`, so nothing would reach Maple.
 
 Inline the endpoint and ingest key in the init module. Do not read them from env. The ingest key is project-scoped and write-only (shaped like a Sentry DSN), so source-level configuration is the default. Env indirection adds "OTel didn't start because env wasn't set" deploy failures.
 

@@ -495,7 +495,11 @@ export const toMigrationSummary = (
 		created_at: isoTimestamp(migration.createdAt),
 		finished_at: isoTimestampOrNull(migration.finishedAt),
 		stopped_at: isoTimestampOrNull(migration.stoppedAt),
-		tools: Arr.map(parts.tools, (tool) => ({ id: tool.tool, name: tool.name })),
+		// A tool the person left out is not one the organization moved from.
+		tools: Arr.map(
+			Arr.filter(parts.tools, (tool) => tool.state !== "skipped"),
+			(tool) => ({ id: tool.tool, name: tool.name }),
+		),
 		next_step: nextStep,
 		usage_usd: Num.sumAll(importedUsage),
 		items_created: sumOf(

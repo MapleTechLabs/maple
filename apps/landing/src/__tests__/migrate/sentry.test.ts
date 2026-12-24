@@ -177,6 +177,10 @@ it("names the missing scope and asks for access", async () => {
 	const unset = await repo.run(["check", "--adapter", "sentry.mjs"])
 	expect(unset.code).toBe(4)
 	expect(unset.output).toContain("SENTRY_AUTH_TOKEN (token with org:read, event:read and alerts:read)")
+	// The Migration page shows the note, so it says how to make the token.
+	expect(maple.tools.get("sentry")).toMatchObject({
+		note: expect.stringMatching(/^Missing: SENTRY_AUTH_TOKEN, SENTRY_ORG\. How: Create New Integration.*bottom$/u),
+	})
 })
 
 it("splits a range that holds too many rows", async () => {

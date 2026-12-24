@@ -3,11 +3,12 @@ import type { HttpServerRequest } from "effect/http"
 import { HttpIncomingMessage } from "effect/http"
 import { CurrentTenant } from "@maple/domain/http"
 import { MapleApiV2, V2InsufficientPermissions } from "@maple/domain/http/v2"
-import { MigrationInvalidError, MigrationsDisabledError } from "@maple/domain/migration/model"
+import { MigrationInvalidError } from "@maple/domain/migration/model"
 import { MIGRATION_FILE_LIMITS } from "@maple/domain/migration/spec"
 import * as Policy from "@maple/domain/policy"
 import { ByteSize, Effect, Option } from "effect"
 import { MigrationFilesService } from "@maple/backend-core/migration/import/MigrationFilesService"
+import { requireMigrations } from "@maple/backend-core/migration/require-migrations"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 
 const tooLarge = () =>
@@ -46,12 +47,7 @@ export const HttpV2MigrationFilesLive = HttpApiBuilder.group(MapleApiV2, "migrat
 		/** The caller's tenant, once its org has migrations and the caller may run one. */
 		const migratingTenant = Effect.gen(function* () {
 			const tenant = yield* CurrentTenant.Context
-			const flags = yield* featureFlags.flags(tenant.orgId)
-			if (!flags.migrations) {
-				return yield* new MigrationsDisabledError({
-					message: "Migrations are not available to this organization yet.",
-				})
-			}
+			yield* requireMigrations(featureFlags, tenant.orgId)
 			yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 				V2InsufficientPermissions.make(denial.message),
 			)

@@ -6,6 +6,7 @@ import type {
 	MigrationKnownDays,
 	MigrationLiveSince,
 } from "@maple/domain/migration/model"
+import { utcDayOf } from "@maple/domain/migration/history-range"
 import { serviceLiveSince } from "@maple/domain/migration/next-step"
 import { Array as Arr, Number as Num, Option } from "effect"
 
@@ -16,21 +17,53 @@ export interface CutService {
 	readonly knownDays: MigrationKnownDays | null
 }
 
+/** What an earlier migration of the organization found out about a service. */
+export type EarlierService = Omit<CutService, "skipped"> & {
+	readonly migrationId: string
+	/** Product events came to Maple from then on too: one of its tools had some. */
+	readonly movedEvents: boolean
+}
+
 /**
- * When the history of one service and signal ends, or null when it has no end: a service that never
- * went live or was left out sends nothing twice. A signal that has not arrived ends with the first
- * of the service's other signals, because one deploy turns on all of them.
+ * When the live data of a signal began, or null while the service sends nothing. A signal that has
+ * not arrived counts from the first of the service's others, because one deploy turns on all of them.
  */
-const endOf = (service: CutService, signal: MigrationHistorySignal): number | null => {
-	if (service.skipped) return null
-	const first = serviceLiveSince(service.liveSince)
-	return signal === "events" ? first : (service.liveSince[signal] ?? first)
+export const liveFrom = (liveSince: MigrationLiveSince, signal: MigrationHistorySignal): number | null => {
+	const first = serviceLiveSince(liveSince)
+	return signal === "events" ? first : (liveSince[signal] ?? first)
+}
+
+/**
+ * When a signal of a service went live in an earlier migration: the first time, if there were several.
+ * Null for one that did not arrive then.
+ */
+export const liveBeforeOf = (
+	earlier: ReadonlyArray<EarlierService>,
+	service: string,
+	signal: MigrationHistorySignal,
+): number | null => {
+	const times = Arr.getSomes(
+		Arr.map(
+			Arr.filter(earlier, (other) => other.service === service),
+			({ liveSince, movedEvents }) =>
+				Option.fromNullOr(
+					signal !== "events"
+						? liveSince[signal]
+						: movedEvents
+							? serviceLiveSince(liveSince)
+							: null,
+				),
+		),
+	)
+	return Arr.isReadonlyArrayNonEmpty(times) ? Arr.min(times, Num.Order) : null
 }
 
 /**
  * Whether a record of this file at `atMs` is left out. A day an earlier migration imported of the same
- * tool and signal is left out as a whole: then nothing is there twice. Without a service of the
- * migration (events may name none, and tools hold names of their own) the first live service ends it.
+ * tool and signal is left out as a whole: then nothing is there twice. A service that never went live
+ * sends nothing twice, so its history has no end; one that was left out may be live all the same.
+ * Without a service of the migration (events may name none, and tools hold names of their own) the
+ * first live service that moves ends it.
  */
 export const cutOf = (
 	services: ReadonlyArray<CutService>,
@@ -38,11 +71,25 @@ export const cutOf = (
 		readonly signal: MigrationHistorySignal
 		readonly day: string
 		readonly wasImportedBefore: boolean
+		readonly earlier: ReadonlyArray<EarlierService>
 	},
 ) => {
-	const { signal, day, wasImportedBefore } = file
-	const ends = new Map(Arr.map(services, (service) => [service.service, endOf(service, signal)]))
-	const known = Arr.getSomes(Arr.map(Arr.fromIterable(ends.values()), Option.fromNullOr))
+	const { signal, day, wasImportedBefore, earlier } = file
+	const endOf = ({ service, liveSince }: CutService): number | null => {
+		const end = liveFrom(liveSince, signal)
+		const before = liveBeforeOf(earlier, service, signal)
+		// The days after it are known one by one, except those of events.
+		return before !== null && (signal === "events" || utcDayOf(before) === day)
+			? Num.min(before, end ?? before)
+			: end
+	}
+	const ends = new Map(Arr.map(services, (service) => [service.service, endOf(service)]))
+	const known = Arr.getSomes(
+		Arr.map(
+			Arr.filter(services, ({ skipped }) => !skipped),
+			({ service }) => Option.fromNullishOr(ends.get(service)),
+		),
+	)
 	const firstEnd = Arr.isReadonlyArrayNonEmpty(known) ? Arr.min(known, Num.Order) : null
 	const hasDay = new Set(
 		signal === "events"

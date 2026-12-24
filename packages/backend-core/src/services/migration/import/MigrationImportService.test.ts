@@ -87,6 +87,8 @@ const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled) => {
 	const during: Array<Effect.Effect<unknown>> = []
 	/** What the warehouse answers, by the query's context. */
 	const warehouse = new Map<string, ReadonlyArray<Record<string, unknown>>>()
+	/** What it was asked. */
+	const asked: Array<{ readonly context: string; readonly sql: string }> = []
 	const gateway = HttpClient.make((request, url) =>
 		Effect.suspend(() => {
 			const reply = replies.shift() ?? "taken"
@@ -135,16 +137,18 @@ const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled) => {
 				Layer.succeed(
 					WarehouseQueryService,
 					makeWarehouseServiceStub({
-						compiledQuery: compiledQueryAnswering(
-							(_query, options) => warehouse.get(options?.context ?? "") ?? [],
-						),
+						compiledQuery: compiledQueryAnswering(({ sql }, options) => {
+							const context = options?.context ?? ""
+							asked.push({ context, sql })
+							return warehouse.get(context) ?? []
+						}),
 					}),
 				),
 			),
 		),
 		Layer.provideMerge(testEnvLayer({ MAPLE_INGEST_PUBLIC_URL: "https://ingest.test/" })),
 	)
-	return { objects, sent, replies, during, issues, emailsDueAt, warehouse, layer }
+	return { objects, sent, replies, during, issues, emailsDueAt, warehouse, asked, layer }
 }
 
 const log = (day: string, index: number, service = "api") => ({
@@ -152,6 +156,12 @@ const log = (day: string, index: number, service = "api") => ({
 	time: `${day}T10:00:00Z`,
 	service,
 	body: `line ${index}`,
+})
+const event = (day: string, index: number) => ({
+	type: "event",
+	time: `${day}T11:00:00Z`,
+	name: `signup ${index}`,
+	user_id: "u",
 })
 const logs = (day: string, count: number) => gzipRecords(Arr.makeBy(count, (index) => log(day, index)))
 
@@ -177,6 +187,16 @@ const setMigration = (set: PG.UpdateSetOf<typeof Migrations>) =>
 		database.execute((db) =>
 			db.run(
 				PG.update(Migrations)
+					.set(set)
+					.where(($) => [$.orgId.eq(ORG)]),
+			),
+		),
+	)
+const setFiles = (set: PG.UpdateSetOf<typeof MigrationFiles>) =>
+	Database.use((database) =>
+		database.execute((db) =>
+			db.run(
+				PG.update(MigrationFiles)
 					.set(set)
 					.where(($) => [$.orgId.eq(ORG)]),
 			),
@@ -740,6 +760,218 @@ describe("MigrationImportService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("finishes the day it had begun when it is stopped, and begins no other", () => {
+		const world = makeWorld()
+		const before = "2026-12-07"
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* sendDay(DAY, logs(DAY, 4500))
+			yield* sendDay(before, logs(before, 1))
+			// The day is halfway in when the gateway goes away.
+			world.replies.push("taken", { status: 503 })
+			yield* turn
+			assert.deepInclude((yield* filesOf())[1], { day: DAY, importedBatches: 1 })
+			yield* setMigration({ stoppedAt: NOW })
+			assert.deepStrictEqual(yield* turn, { nextAtMs: null })
+			assert.deepStrictEqual(
+				Arr.map(world.sent, ({ records }) => records),
+				[2000, 2000, 500],
+			)
+			assert.strictEqual(world.objects.size, 0)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("tries the rest of a begun day for a day after the end, then says what is missing", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* sendDay(DAY, logs(DAY, 4500))
+			const overLimit = { status: 402 }
+			world.replies.push("taken", overLimit)
+			yield* turn
+			assert.isTrue((yield* migrationRow()).needsCard)
+			yield* setMigration({ stoppedAt: NOW })
+			world.replies.push(overLimit, { status: 503 }, overLimit)
+			assert.deepStrictEqual(yield* turn, { nextAtMs: NOW + 10 * MINUTE_MS })
+			yield* TestClock.adjust("10 minutes")
+			assert.deepStrictEqual(yield* turn, { nextAtMs: NOW + 20 * MINUTE_MS })
+			assert.strictEqual(world.objects.size, 1)
+			yield* TestClock.setTime(NOW + MIGRATION_DAY_MS)
+			assert.deepStrictEqual(yield* turn, { nextAtMs: null })
+			assert.strictEqual(world.objects.size, 0)
+			// A wake that was still on its way changes nothing more.
+			assert.deepStrictEqual(yield* turn, { nextAtMs: null })
+			assert.deepInclude((yield* filesOf())[0], {
+				state: "imported",
+				records: 2000,
+				importedRecords: 2000,
+			})
+			const partial = `Only a part of the logs of ${DAY} is in Maple`
+			assert.deepStrictEqual(Arr.filter(yield* texts, Str.startsWith("Only a part")), [partial])
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("keeps what is in Maple of a file that is gone from the bucket", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* sendDay(DAY, logs(DAY, 4500))
+			world.replies.push("taken", { status: 503 })
+			yield* turn
+			world.objects.clear()
+			yield* TestClock.adjust("10 minutes")
+			yield* turn
+			assert.deepInclude((yield* filesOf())[0], { state: "imported", importedRecords: 2000 })
+			assert.isNull((yield* daysOf())[0]?.parts)
+			assert.include(yield* texts, `Only a part of the logs of ${DAY} is in Maple`)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("asks for issues again when their file is gone from the bucket", () => {
+		const world = makeWorld()
+		const issue = (index: number) => ({
+			type: "issue",
+			source_id: `${index}`,
+			title: "Boom",
+			service: "api",
+			status: "open",
+			first_seen: `${DAY}T10:00:00Z`,
+			last_seen: `${DAY}T10:00:00Z`,
+			count: 1,
+			exception: { type: "Error" },
+		})
+		const send = sendDay(DAY, gzipRecords(Arr.makeBy(3, issue)), "issues")
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* send
+			yield* setFiles({ importedBatches: 1, importedRecords: 1, state: "importing" })
+			world.objects.clear()
+			yield* turn
+			assert.deepStrictEqual(yield* filesOf(), [])
+			assert.include(yield* texts, `Part 0 of the issues of ${DAY} is missing and has to be sent again`)
+			yield* send
+			yield* nextTurn
+			assert.strictEqual(world.issues.length, 3)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("says once after the end that a day is not whole, also when another one has to wait", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* sendDay(DAY, logs(DAY, 4500))
+			const [file] = yield* filesOf()
+			yield* sendDay(DAY, gzipRecords(Arr.makeBy(2500, (index) => event(DAY, index))), "events")
+			yield* setFiles({ importedBatches: 1, importedRecords: 2000, state: "importing" })
+			yield* setMigration({ stoppedAt: NOW })
+			world.objects.delete(file?.objectKey ?? "")
+			world.replies.push({ status: 503 })
+			assert.deepStrictEqual(yield* turn, { nextAtMs: NOW + 10 * MINUTE_MS })
+			yield* TestClock.adjust("10 minutes")
+			assert.deepStrictEqual(yield* turn, { nextAtMs: null })
+			assert.deepStrictEqual(Arr.filter(yield* texts, Str.startsWith("Only a part")), [
+				`Only a part of the logs of ${DAY} is in Maple`,
+			])
+			assert.deepStrictEqual(
+				Arr.map(yield* filesOf(), ({ signal, state, importedRecords }) => [
+					signal,
+					state,
+					importedRecords,
+				]),
+				[
+					["events", "imported", 2500],
+					["logs", "imported", 2000],
+				],
+			)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("finishes the other begun days when the rest of one is refused", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* sendDay(DAY, logs(DAY, 13_000))
+			yield* sendDay(DAY, gzipRecords(Arr.makeBy(2500, (index) => event(DAY, index))), "events")
+			world.replies.push("taken", { status: 503 })
+			yield* turn
+			yield* TestClock.adjust("10 minutes")
+			// The other signal of the day begins.
+			yield* setFiles({ importedBatches: 1, importedRecords: 2000, state: "importing" })
+			yield* setMigration({ stoppedAt: NOW })
+			world.sent.length = 0
+			// Five batches in a row.
+			world.replies.push(...Arr.makeBy(5, () => ({ status: 400 })))
+			assert.deepStrictEqual(yield* turn, { nextAtMs: null })
+			const files = yield* filesOf()
+			assert.deepStrictEqual(
+				Arr.map(files, ({ signal, records }) => [signal, records]),
+				[
+					["events", 2500],
+					// One batch taken and four refused before the fifth ended it.
+					["logs", 10_000],
+				],
+			)
+			const told = Arr.filter(yield* texts, Str.startsWith("Only a part"))
+			assert.deepStrictEqual(told, [`Only a part of the logs of ${DAY} is in Maple`])
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("finishes the other parts of a day when one of them is refused", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* MigrationFilesService.use((files) =>
+				Effect.andThen(
+					Effect.forEach([12_000, 2500], (count, part) =>
+						files.upload(ORG, MIGRATION, {
+							tool: "sentry",
+							signal: "logs",
+							day: DAY,
+							part,
+							checkOnly: false,
+							bytes: logs(DAY, count),
+						}),
+					),
+					files.completeDays(ORG, MIGRATION, {
+						tool: "sentry",
+						days: [{ signal: "logs", day: DAY, parts: 2, source_records: null }],
+					}),
+				),
+			)
+			world.replies.push("taken", { status: 503 })
+			yield* turn
+			yield* setMigration({ stoppedAt: NOW })
+			world.replies.push(...Arr.makeBy(5, () => ({ status: 400 })))
+			assert.deepStrictEqual(yield* turn, { nextAtMs: null })
+			assert.deepStrictEqual(
+				Arr.map(yield* filesOf(), ({ part, state, importedRecords }) => [
+					part,
+					state,
+					importedRecords,
+				]),
+				[
+					[0, "imported", 2000],
+					[1, "imported", 2500],
+				],
+			)
+			assert.deepStrictEqual(Arr.filter(yield* texts, Str.startsWith("Only a part")), [
+				`Only a part of the logs of ${DAY} is in Maple`,
+			])
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("goes on with the day it is importing when it is stopped meanwhile", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* seedLive()
+			yield* sendDay(DAY, logs(DAY, 4500))
+			const context = yield* Effect.context<Database>()
+			world.during.push(Effect.orDie(Effect.provideContext(setMigration({ stoppedAt: NOW }), context)))
+			yield* turn
+			assert.deepInclude((yield* filesOf())[0], { state: "imported", importedRecords: 4500 })
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("deletes them also when the feature was turned off since", () => {
 		const world = makeWorld(OrganizationFeatureFlagsService.unreadable)
 		return Effect.gen(function* () {
@@ -831,6 +1063,117 @@ describe("MigrationImportService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect("knows days without an environment of a service that always sent none", () => {
+		const world = makeWorld()
+		const row = (day: string, service: string) => ({
+			service,
+			environment: "",
+			day,
+			firstSeen: `${day} 03:00:00`,
+		})
+		return Effect.gen(function* () {
+			// It began four days ago, and the merge came after three.
+			yield* seedLive({
+				services: { api: live(LIVE_AT), web: live(LIVE_AT) },
+				migration: { createdAt: NOW - 4 * MIGRATION_DAY_MS },
+			})
+			world.warehouse.set("migrationKnownDays", [
+				row("2026-12-05", "api"),
+				row(DAY, "api"),
+				// The agent's tests.
+				row(DAY, "web"),
+			])
+			yield* sendDay(DAY, gzipRecords([log(DAY, 1), log(DAY, 2, "web")]))
+			yield* turn
+			assert.deepInclude((yield* filesOf())[0], { importedRecords: 1, cutRecords: 1 })
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("imports of another tool what an earlier migration imported of one", () => {
+		const world = makeWorld()
+		const EARLIER = Schema.decodeSync(MigrationId)("22222222-2222-4222-8222-222222222222")
+		const [known, imported, liveDay, after] = ["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"]
+		const LIVE_BEFORE = Date.parse(`${liveDay}T09:30:00Z`)
+		return Effect.gen(function* () {
+			// The earlier migration did not know "worker". It sent to Maple all the same.
+			yield* seedLive({ services: { api: live(LIVE_AT), worker: live(LIVE_AT) } })
+			yield* seedMigration({
+				now: NOW - 7 * MIGRATION_DAY_MS,
+				migration: { stoppedAt: NOW - MIGRATION_DAY_MS },
+				migrationId: EARLIER,
+				services: { api: live(LIVE_BEFORE) },
+			})
+			yield* Database.use((database) =>
+				database.execute((db) =>
+					Effect.gen(function* () {
+						yield* db.run(
+							PG.update(MigrationServices)
+								.set({ knownDays: { traces: [], logs: [known], metrics: [] } })
+								.where(($) => [$.orgId.eq(ORG), $.migrationId.eq(EARLIER)]),
+						)
+						yield* db.run(
+							PG.insertInto(MigrationFiles).values(
+								Arr.map([known, imported, liveDay], (day) => ({
+									orgId: ORG,
+									migrationId: EARLIER,
+									tool: "posthog",
+									signal: "logs" as const,
+									day,
+									part: 0,
+									state: "imported" as const,
+									records: 1,
+									bytes: 1,
+									importedRecords: 1,
+									createdAt: NOW,
+									updatedAt: NOW,
+								})),
+							),
+						)
+					}),
+				),
+			)
+			// Maple has rows of every one of these days: imported ones, and live ones from 9:30 on.
+			const row = (service: string) => (day: string) => ({
+				service,
+				environment: "production",
+				day,
+				firstSeen: `${day} 01:00:00`,
+			})
+			world.warehouse.set("migrationKnownDays", [
+				...Arr.map([known, imported, liveDay, after], row("api")),
+				row("worker")(imported),
+			])
+			// What is left of the days with imported rows without those.
+			world.warehouse.set("migrationOwnDays", [row("worker")(imported)])
+			yield* Effect.forEach([known, imported, liveDay, after], (day) =>
+				sendDay(
+					day,
+					gzipRecords([log(day, 1), ...(day === imported ? [log(day, 2, "worker")] : [])]),
+				),
+			)
+			yield* Effect.repeat(nextTurn, { times: 5 })
+			const files = Arr.filter(yield* filesOf(), ({ tool }) => tool === "sentry")
+			assert.deepStrictEqual(
+				Arr.map(files, ({ day, importedRecords, cutRecords }) => [day, importedRecords, cutRecords]),
+				[
+					[known, 0, 1],
+					[imported, 1, 1],
+					// Its log is from 10:00.
+					[liveDay, 0, 1],
+					[after, 0, 1],
+				],
+			)
+			// The raw rows only where the earlier migration has no answer: the second and the third day.
+			const own = Arr.filter(world.asked, ({ context }) => context === "migrationOwnDays")
+			assert.sameDeepMembers(
+				Arr.map(own, ({ sql }) =>
+					Arr.filter(["'api'", "'worker'"], (service) => Str.includes(service)(sql)),
+				),
+				[["'worker'"], ["'api'"]],
+			)
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("knows a day by a metric point from before the switch, also within its hour", () => {
 		const world = makeWorld()
 		const day = "2026-12-09"
@@ -844,7 +1187,7 @@ describe("MigrationImportService", () => {
 		return Effect.gen(function* () {
 			yield* seedLive({ services: { api: live(switchAt), web: live(switchAt) } })
 			world.warehouse.set("migrationMetricDays", [{ day }])
-			world.warehouse.set("migrationKnownDays", [
+			world.warehouse.set("migrationOwnDays", [
 				point(switchAt - 45 * MINUTE_MS, "api"),
 				// Its first live point.
 				point(switchAt, "web"),
@@ -868,6 +1211,112 @@ describe("MigrationImportService", () => {
 			])
 		}).pipe(Effect.provide(world.layer))
 	})
+
+	it.effect("looks up the days Maple has again when a service goes live later", () => {
+		const world = makeWorld()
+		const [switchDay, lastDay] = ["2026-12-09", "2026-12-10"]
+		const row = (day: string) => ({
+			service: "web",
+			environment: "production",
+			day,
+			firstSeen: `${day} 01:00:00`,
+		})
+		const knownLogs = Database.use((database) =>
+			database.execute((db) =>
+				db.run(
+					PG.from(MigrationServices)
+						.select("knownDays")
+						.where(($) => [$.orgId.eq(ORG), $.service.eq("web")]),
+				),
+			),
+		).pipe(Effect.map((rows) => rows[0]?.knownDays?.logs))
+		return Effect.gen(function* () {
+			yield* seedLive({
+				services: { api: live(LIVE_AT), web: NOT_LIVE_YET },
+				pullRequestAt: NOW - 2 * MIGRATION_DAY_MS,
+			})
+			world.warehouse.set("migrationKnownDays", [row(DAY)])
+			yield* sendDay(DAY, gzipRecords([log(DAY, 1), log(DAY, 2, "web")]))
+			yield* turn
+			assert.deepStrictEqual(yield* knownLogs, [DAY])
+
+			world.warehouse.set("migrationArrived", [{ service: "web", traces: 0, logs: 5, metrics: 0 }])
+			world.warehouse.set("migrationFirstLive", [
+				{
+					signal: "logs",
+					service: "web",
+					environment: "production",
+					firstSeen: formatWarehouseDateTime(NOW + 30 * MINUTE_MS),
+				},
+			])
+			// Without an answer it does not count as live, or the days since the first look were lost.
+			world.warehouse.set("migrationKnownDays", [{ service: 1 }])
+			yield* TestClock.adjust("1 hour")
+			yield* turn
+			assert.notInclude(yield* texts, "web is sending to Maple")
+
+			// The imported day is in the rollup by now, whoever its rows are from.
+			world.warehouse.set("migrationKnownDays", [row(DAY), row(switchDay)])
+			yield* TestClock.adjust("1 minute")
+			yield* turn
+			assert.include(yield* texts, "web is sending to Maple")
+			assert.deepStrictEqual(yield* knownLogs, [DAY, switchDay])
+			assert.deepStrictEqual(
+				Arr.filter(world.asked, ({ context }) => context === "migrationOwnDays"),
+				[],
+			)
+			yield* sendDay(switchDay, gzipRecords([log(switchDay, 1), log(switchDay, 2, "web")]))
+			yield* sendDay(lastDay, gzipRecords([log(lastDay, 1, "web")]))
+			yield* Effect.repeat(nextTurn, { times: 2 })
+			assert.deepStrictEqual(
+				Arr.map(yield* filesOf(), ({ day, importedRecords, cutRecords }) => [
+					day,
+					importedRecords,
+					cutRecords,
+				]),
+				[
+					[DAY, 1, 1],
+					[switchDay, 1, 1],
+					[lastDay, 1, 0],
+				],
+			)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect.each(["production", ""])(
+		"leaves out the day of the switch of a service that sends but does not count as live: %j",
+		(environment) => {
+			const world = makeWorld()
+			const row = (day: string) => ({ service: "web", environment, day, firstSeen: `${day} 00:00:00` })
+			const switchDay = "2026-12-10"
+			const midnight = Date.parse(`${switchDay}T00:00:00Z`)
+			const at = (service: string) => ({
+				...log(switchDay, 1, service),
+				time: `${switchDay}T00:01:00Z`,
+			})
+			return Effect.gen(function* () {
+				yield* seedLive({
+					services: { api: live(midnight + 5 * MINUTE_MS), web: NOT_LIVE_YET },
+					migration: { createdAt: midnight - MIGRATION_DAY_MS },
+				})
+				// The import begins before anything of "web" arrives that day.
+				world.warehouse.set("migrationKnownDays", [row(DAY)])
+				yield* TestClock.setTime(midnight + 6 * MINUTE_MS)
+				yield* sendDay(DAY, logs(DAY, 1))
+				yield* turn
+				assert.strictEqual(world.sent.length, 1)
+				world.warehouse.set("migrationKnownDays", [row(DAY), row(switchDay)])
+				yield* TestClock.setTime(midnight + 180 * MINUTE_MS)
+				yield* sendDay(switchDay, gzipRecords([at("api"), at("web")]))
+				yield* nextTurn
+				assert.deepInclude((yield* filesOf())[1], {
+					day: switchDay,
+					importedRecords: 1,
+					cutRecords: 1,
+				})
+			}).pipe(Effect.provide(world.layer))
+		},
+	)
 
 	it.effect("does not start while it can't tell what Maple has", () => {
 		const world = makeWorld()
@@ -1011,6 +1460,7 @@ describe("MigrationImportService", () => {
 			assert.strictEqual(cutOff?.bytes, Num.round(((whole?.bytes ?? 0) * 2000) / 4500, 0))
 			assert.isNull((yield* daysOf())[0]?.parts)
 			assert.strictEqual(world.objects.size, 0)
+			assert.include(yield* texts, `Only a part of the logs of ${DAY} is in Maple`)
 		}).pipe(Effect.provide(world.layer))
 	})
 

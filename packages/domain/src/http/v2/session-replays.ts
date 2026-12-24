@@ -356,9 +356,17 @@ export const V2SessionReplaySearchParams = Schema.Struct({
 		}),
 	),
 	has_errors: Schema.optionalKey(
-		Schema.Boolean.annotate({ description: "Only sessions with (or without) errors." }),
+		Schema.Boolean.annotate({
+			description:
+				"`true` keeps only sessions with at least one recorded error; `false` does not filter.",
+		}),
 	),
-	search: Schema.optionalKey(Schema.String.annotate({ description: "Free-text search over URL/user." })),
+	search: Schema.optionalKey(
+		Schema.String.annotate({
+			description:
+				"Substring of the first page's URL. For a person's name or email, use `user_search`.",
+		}),
+	),
 	page_path: Schema.optionalKey(
 		Schema.String.annotate({
 			description:

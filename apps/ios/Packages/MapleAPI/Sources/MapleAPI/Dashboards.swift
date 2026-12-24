@@ -355,20 +355,27 @@ public enum WidgetData: Hashable, Sendable {
 			default: false
 			}
 		}
-		// JSON key order is not kept, so "first numeric" is first by name here.
-		let firstNumeric = rows[0]
-			.filter { key, value in
+		// JSON key order is not kept, so "first numeric" is first by name here. A bucket without a
+		// reading has no cell, so it comes from the first row that holds one.
+		let firstNumeric = rows.lazy.compactMap { row in
+			row.filter { key, value in
 				if case .number = value { return key != "bucket" }
 				return false
 			}
-			.keys.sorted().first
+			.keys.min()
+		}.first
 		let resolved = hasField ? field : firstNumeric
 		if resolved == nil, aggregate != "count" { return 0 }
-		let values = rows.map { $0[resolved ?? ""]?.number ?? 0 }
+		// A bucket without a reading is left out, so it neither reads as 0 nor weighs on an average.
+		let values = rows.compactMap { row -> Double? in
+			guard let cell = row[resolved ?? ""], cell != .null else { return nil }
+			return cell.number ?? 0
+		}
+		if values.isEmpty, aggregate != "count" { return 0 }
 		switch aggregate {
 		case "sum": return values.reduce(0, +)
 		case "count": return Double(rows.count)
-		case "avg": return values.reduce(0, +) / Double(rows.count)
+		case "avg": return values.reduce(0, +) / Double(values.count)
 		case "max": return values.max() ?? 0
 		case "min": return values.min() ?? 0
 		default: return values.first ?? 0

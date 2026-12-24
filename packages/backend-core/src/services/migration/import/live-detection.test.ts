@@ -5,7 +5,7 @@ import { MigrationPullRequests, MigrationServices } from "@maple/db/tables"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { type MigrationLiveSince, NOT_LIVE_YET } from "@maple/domain/migration/model"
 import { formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, DateTime, Effect, Option } from "effect"
 import {
 	compiledQueryAnswering,
 	makeWarehouseServiceStub,
@@ -18,7 +18,7 @@ const HOUR = 3_600_000
 const NOW = Date.UTC(2026, 11, 10, 12)
 /** When the migration began. */
 const createdAt = NOW - 96 * HOUR
-const NEVER = { liveLookedAt: null, createdAt }
+const NEVER = { liveLookedAt: null, createdAt, importState: "waiting" } as const
 
 /** The rows as they are stored, for a search. */
 const factsWith = (services: Readonly<Record<string, MigrationLiveSince>>, pullRequestAt: number) =>
@@ -83,7 +83,7 @@ describe("liveSearchOf", () => {
 			// A day back at most, however old the pull request is.
 			assert.strictEqual(
 				liveSearchOf(
-					{ liveLookedAt: NOW, createdAt },
+					{ ...NEVER, liveLookedAt: NOW },
 					facts.services,
 					facts.pullRequests,
 					NOW + 90 * HOUR,
@@ -102,6 +102,25 @@ describe("liveSearchOf", () => {
 		}),
 	)
 
+	it.effect("looks for a service that was left out until the import is done", () =>
+		Effect.gen(function* () {
+			const whole: MigrationLiveSince = { traces: NOW, logs: NOW, metrics: NOW }
+			const facts = yield* factsWith({ api: whole, batch: NOT_LIVE_YET }, NOW - 3 * HOUR)
+			const services = Arr.map(facts.services, (row) => ({ ...row, skipped: row.service === "batch" }))
+			assert.deepStrictEqual(namesOf(liveSearchOf(NEVER, services, facts.pullRequests, NOW)), ["batch"])
+			const done = { ...NEVER, importState: "done" } as const
+			assert.isNull(liveSearchOf(done, services, facts.pullRequests, NOW))
+			// A service that is still to go live brings more days, of this one too.
+			const waiting = Arr.map(services, (row) =>
+				row.service === "api" ? { ...row, liveSince: NOT_LIVE_YET } : row,
+			)
+			assert.sameMembers(namesOf(liveSearchOf(done, waiting, facts.pullRequests, NOW)), [
+				"api",
+				"batch",
+			])
+		}),
+	)
+
 	it.effect("looks often after a merge, then less and less", () =>
 		Effect.gen(function* () {
 			const facts = yield* factsWith({ api: NOT_LIVE_YET }, NOW)
@@ -109,7 +128,7 @@ describe("liveSearchOf", () => {
 			const after = (elapsed: number, state: "open" | "merged" = "merged") => {
 				const at = NOW + elapsed
 				const search = liveSearchOf(
-					{ liveLookedAt: at, createdAt },
+					{ ...NEVER, liveLookedAt: at },
 					facts.services,
 					Arr.map(facts.pullRequests, (row) => ({ ...row, state, stateChangedAt: NOW })),
 					at,
@@ -128,7 +147,7 @@ describe("liveSearchOf", () => {
 			const facts = yield* factsWith({ api: NOT_LIVE_YET }, NOW - 72 * HOUR)
 			const merged = Arr.map(facts.pullRequests, (row) => ({ ...row, stateChangedAt: NOW }))
 			const from = (liveLookedAt: number) =>
-				liveSearchOf({ liveLookedAt, createdAt }, facts.services, merged, NOW)?.from
+				liveSearchOf({ ...NEVER, liveLookedAt }, facts.services, merged, NOW)?.from
 			assert.strictEqual(from(NOW - HOUR), NOW - 72 * HOUR)
 			assert.strictEqual(from(NOW), NOW - 24 * HOUR)
 		}),
@@ -160,6 +179,7 @@ describe("readLiveServices", () => {
 					makeWarehouseServiceStub({
 						compiledQuery: compiledQueryAnswering((_query, options) => {
 							asked.push(options?.context ?? "")
+							if (options?.context === "migrationSentBefore") return []
 							return options?.context === "migrationArrived"
 								? arrived
 								: [
@@ -213,16 +233,18 @@ describe("readLiveServices", () => {
 					const found = yield* readLiveServices(
 						makeWarehouseServiceStub({
 							compiledQuery: compiledQueryAnswering((_query, options) =>
-								options?.context === "migrationArrived"
-									? [{ service: "api", traces: 1, logs: 0, metrics: 0 }]
-									: [
-											{
-												signal: "traces",
-												service: "api",
-												environment,
-												firstSeen: formatWarehouseDateTime(NOW - HOUR),
-											},
-										],
+								options?.context === "migrationSentBefore"
+									? []
+									: options?.context === "migrationArrived"
+										? [{ service: "api", traces: 1, logs: 0, metrics: 0 }]
+										: [
+												{
+													signal: "traces",
+													service: "api",
+													environment,
+													firstSeen: formatWarehouseDateTime(NOW - HOUR),
+												},
+											],
 							),
 						}),
 						ORG,
@@ -235,6 +257,61 @@ describe("readLiveServices", () => {
 			assert.strictEqual(yield* firstOf("open", "production"), NOW - HOUR)
 			assert.strictEqual(yield* firstOf("merged", ""), NOW - HOUR)
 			assert.isNull(yield* firstOf("merged", "development"))
+		}),
+	)
+
+	it.effect("takes the merge as the switch of what a service sent to Maple before", () =>
+		Effect.gen(function* () {
+			const facts = yield* factsWith({ api: NOT_LIVE_YET }, NOW - 72 * HOUR)
+			const first = (signal: string, at: number) => ({
+				signal,
+				service: "api",
+				environment: "production",
+				firstSeen: formatWarehouseDateTime(at),
+			})
+			const answers = new Map<string | undefined, ReadonlyArray<Record<string, unknown>>>([
+				["migrationArrived", [{ service: "api", traces: 3, logs: 9, metrics: 0 }]],
+				// Its logs came to Maple already, its traces are new: those were only tested.
+				[
+					"migrationSentBefore",
+					[
+						first("logs", NOW - 90 * HOUR),
+						{ ...first("traces", NOW - 80 * HOUR), environment: "staging" },
+					],
+				],
+				["migrationFirstLive", [first("logs", NOW - 72 * HOUR), first("traces", NOW - HOUR)]],
+			])
+			const liveOf = (state: "open" | "merged", stateChangedAt = NOW - 2 * HOUR) =>
+				Effect.gen(function* () {
+					const pullRequests = Arr.map(facts.pullRequests, (row) => ({
+						...row,
+						state,
+						stateChangedAt,
+					}))
+					const search = Option.getOrThrow(
+						Option.fromNullOr(liveSearchOf(NEVER, facts.services, pullRequests, NOW)),
+					)
+					const found = yield* readLiveServices(
+						makeWarehouseServiceStub({
+							compiledQuery: compiledQueryAnswering(
+								(_query, options) => answers.get(options?.context) ?? [],
+							),
+						}),
+						ORG,
+						search,
+						NOW,
+					)
+					return Arr.map(found, ({ liveSince }) => liveSince)
+				})
+			assert.deepStrictEqual(yield* liveOf("open"), [])
+			assert.deepStrictEqual(yield* liveOf("merged"), [
+				{ traces: NOW - HOUR, logs: NOW - 2 * HOUR, metrics: null },
+			])
+			// Maple knows of that hour only that it has rows.
+			const midnight = DateTime.toEpochMillis(DateTime.startOf(DateTime.makeUnsafe(NOW), "day"))
+			assert.deepStrictEqual(yield* liveOf("merged", midnight + 20 * 60_000), [
+				{ traces: NOW - HOUR, logs: midnight, metrics: null },
+			])
 		}),
 	)
 })

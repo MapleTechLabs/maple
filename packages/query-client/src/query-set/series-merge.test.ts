@@ -108,6 +108,22 @@ describe("mergeQueryRunResults", () => {
 		])
 	})
 
+	it("leaves a reading out of a bucket that held none", () => {
+		const latency = makeQueryResult({
+			isReading: true,
+			data: [
+				{ bucket: "00:00", series: { api: 120, worker: 40 } },
+				{ bucket: "00:05", series: { api: 130 } },
+				{ bucket: "00:10", series: {} },
+			],
+		})
+		expect(combineRows([mergeQueryRunResults([latency], new Map())])).toEqual([
+			{ bucket: "00:00", api: 120, worker: 40 },
+			{ bucket: "00:05", api: 130 },
+			{ bucket: "00:10" },
+		])
+	})
+
 	it("reserves the timestamp and partial marker even when suffixed labels are taken", () => {
 		const bucket = "2026-01-01T00:00:00.000Z"
 		const series = { "bucket (2)": 8, bucket: 1, partial: 2 }

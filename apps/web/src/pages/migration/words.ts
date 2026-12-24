@@ -1,5 +1,5 @@
 /** What the page says for each next step, and what the person can do there. The one place with these words. */
-import type { V2Migration, V2MigrationPullRequest } from "@maple/domain/http/v2"
+import type { V2Migration, V2MigrationPullRequest, V2MigrationTool } from "@maple/domain/http/v2"
 import type { MigrationNextStepCode, MigrationTurn } from "@maple/domain/migration/next-step"
 import { countLabel } from "@maple/ui/lib/format"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
@@ -123,6 +123,35 @@ const pullRequestRow = (pullRequest: V2MigrationPullRequest, title: string, deta
 	other: markMerged(pullRequest),
 })
 
+const leaveOut = ({ id, name }: V2MigrationTool): NowAction => ({
+	_tag: "SkipTool",
+	label: `Leave ${name} out`,
+	tool: id,
+	name,
+})
+
+const createToken = ({ name, access_url }: V2MigrationTool): NowAction | null =>
+	access_url === null
+		? null
+		: { _tag: "Link", label: `Create token in ${name}`, href: access_url, isExternal: true }
+
+/** What the agent said is missing, as a sentence. */
+const accessNote = (tool: V2MigrationTool | undefined): string => {
+	const note = tool?.note ?? "Create a read-only token."
+	return /[.…]$/u.test(note) ? note : `${note}.`
+}
+
+const accessRow = (tool: V2MigrationTool): NowRow => {
+	const create = createToken(tool)
+	return {
+		icon: "KeyIcon",
+		title: tool.name,
+		detail: tool.note ?? "Your agent has no access yet.",
+		action: create ?? leaveOut(tool),
+		other: create === null ? undefined : leaveOut(tool),
+	}
+}
+
 const cardRow: NowRow = {
 	icon: "CreditCardIcon",
 	title: "Add a card",
@@ -196,30 +225,23 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 			}
 		case "finding_tools":
 			return {
-				title: "Your agent is looking for your tools",
+				title: `Your agent is looking for ${tools.length > 0 ? "more" : "your"} tools`,
 				detail: "It searches your code for the observability tools you use. Nothing is changed.",
 			}
 		case "needs_access": {
-			const tool = Option.getOrNull(
-				Arr.findFirst(migration?.tools ?? [], (entry) => entry.state === "needs_access"),
-			)
-			const name = tool?.name ?? subject ?? "your tool"
+			const blocked = Arr.filter(migration?.tools ?? [], (tool) => tool.state === "needs_access")
+			if (blocked.length > 1)
+				return {
+					title: `Give your agent access to ${blocked.length} tools`,
+					detail: "Create a read-only token in each. Your agent tells you which file to put them in.",
+					rows: Arr.map(blocked, accessRow),
+				}
+			const tool = blocked[0]
 			return {
-				title: `Give your agent access to ${name}`,
-				detail: "Create a read-only token. Your agent tells you which file to put it in.",
-				main:
-					tool === null || tool.access_url === null
-						? null
-						: {
-								_tag: "Link",
-								label: `Create token in ${name}`,
-								href: tool.access_url,
-								isExternal: true,
-							},
-				others:
-					tool === null
-						? []
-						: [{ _tag: "SkipTool", label: `Leave ${name} out`, tool: tool.id, name }],
+				title: `Give your agent access to ${tool?.name ?? subject ?? "your tool"}`,
+				detail: `${accessNote(tool)} Your agent tells you which file to put it in.`,
+				main: tool === undefined ? null : createToken(tool),
+				others: tool === undefined ? [] : [leaveOut(tool)],
 			}
 		}
 		case "reading_tools": {
@@ -349,6 +371,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 					subject === null
 						? []
 						: [{ _tag: "SkipService", label: "Go on without it", service: subject }],
+				offersHelp: true,
 			}
 		}
 		case "waiting_to_check":

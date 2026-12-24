@@ -5,6 +5,7 @@ import {
 	InvestigationFreeformSubject,
 	InvestigationSubjectSnapshot,
 	IsoDateTimeString,
+	UNGROUPED_GROUP_KEY,
 	type AlertRuleId,
 	type OrgId,
 } from "@maple/domain/http"
@@ -130,10 +131,11 @@ export const buildInvestigationPayload = (
 		node.classify === undefined
 			? ""
 			: `\n\nAnswer this question: ${node.classify.question} Choose exactly one of: ${Arr.join(node.classify.choices, ", ")}. Start your headline with the choice you pick.`
+	const isUngrouped = payload.groupKey === UNGROUPED_GROUP_KEY
 	const subject = new InvestigationFreeformSubject({
 		type: "freeform",
-		title: `${flowName}: ${ruleName} breached for ${payload.groupKey}`,
-		prompt: `The alert flow "${flowName}" reached an investigate step. ${ruleName} is breaching for group ${payload.groupKey} (value ${context.trigger.value ?? "unknown"}, severity ${context.trigger.severity}).${gathered === "" ? "" : ` Gathered: ${gathered}.`}${node.instructions === undefined ? "" : `\n\n${node.instructions}`}${classify}`,
+		title: `${flowName}: ${ruleName} breached${isUngrouped ? "" : ` for ${payload.groupKey}`}`,
+		prompt: `The alert flow "${flowName}" reached an investigate step. ${ruleName} is breaching${isUngrouped ? "" : ` for group ${payload.groupKey}`} (value ${context.trigger.value ?? "unknown"}, severity ${context.trigger.severity}).${gathered === "" ? "" : ` Gathered: ${gathered}.`}${node.instructions === undefined ? "" : `\n\n${node.instructions}`}${classify}`,
 		contextRefs: [],
 	})
 	const snapshot = new InvestigationSubjectSnapshot({

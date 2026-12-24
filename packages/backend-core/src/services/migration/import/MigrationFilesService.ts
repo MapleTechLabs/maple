@@ -32,6 +32,7 @@ import { firstLiveAt, movingServices } from "@maple/domain/migration/next-step"
 import type { MigrationId, OrgId } from "@maple/primitives"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { MigrationUploadBucket } from "@maple/backend-platform/bindings"
+import { runAfterResponse } from "@maple/backend-platform/after-response"
 import { PollersClusterWake } from "@maple/backend-platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import {
@@ -305,6 +306,9 @@ export class MigrationFilesService extends Context.Service<MigrationFilesService
 							// Holds the migration's row, so uploads and the import's claims go one after the
 							// other. Asked again: it may have ended while the file was checked and stored.
 							yield* openTool(db, orgId, migrationId, tool, now)
+							if (signal === "issues") {
+								yield* requireRoomForIssues(db, orgId, migrationId, file, checked.records)
+							}
 							const existing = yield* db.run(
 								PG.from(MigrationFiles)
 									.select("state", "objectKey")
@@ -396,9 +400,6 @@ export class MigrationFilesService extends Context.Service<MigrationFilesService
 				)
 				const checked = yield* checkMigrationFile(file.bytes, { signal: file.signal, day: file.day })
 				const accepted = checked.errorCount === 0
-				if (accepted && !file.checkOnly && file.signal === "issues") {
-					yield* dbExecute((db) => requireRoomForIssues(db, orgId, id, file, checked.records))
-				}
 				if (file.checkOnly) {
 					yield* dbExecute((db) =>
 						writeActivity(db, { orgId, id }, "agent", now, [
@@ -546,7 +547,7 @@ export class MigrationFilesService extends Context.Service<MigrationFilesService
 				yield* deleteObjects(
 					Arr.getSomes(Arr.map(outcome.extra, (file) => Option.fromNullOr(file.objectKey))),
 				)
-				yield* pollers.trigger({ _tag: "MigrationImport", orgId, migrationId: id })
+				yield* runAfterResponse(pollers.trigger({ _tag: "MigrationImport", orgId, migrationId: id }))
 				return Arr.map(outcome.rows, (row) => toDay(row, outcome.files))
 			})
 

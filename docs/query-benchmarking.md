@@ -204,7 +204,7 @@ const inputs = {
 	startTime: "2026-09-01 10:30:00",
 	endTime: "2026-09-01 14:15:00",
 }
-const compiled = await Effect.runPromise(CH.compileUnion(CH.servicesFacetsQuery(), inputs))
+const compiled = await Effect.runPromise(CH.compile(CH.servicesFacetsQuery(), inputs))
 export default {
 	source: "services-workload",
 	samples: [caseFromCompiled("services/facets/partial-hours", compiled, inputs)],

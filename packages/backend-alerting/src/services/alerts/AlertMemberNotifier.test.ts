@@ -6,12 +6,13 @@ import {
 	AlertIncidentId,
 	AlertIncidentPageStatus,
 	AlertRuleId,
+	type AlertSignalType,
 	OrgId,
 	UserId,
 } from "@maple/domain/http"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Array as Arr, Cause, Deferred, Effect, Exit, Fiber, Layer, Ref, Schema } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { EmailService } from "@maple/backend-platform/EmailService"
+import { EmailService, type EmailServiceApi } from "@maple/backend-platform/EmailService"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import { makeDeliveryLinks, OrgProductService } from "@maple/backend-core/org/OrgProductService"
@@ -41,6 +42,186 @@ const runtime: AlertRuntimeApi = {
 	schedulerSpreadMs: () => 0,
 }
 
+/** The notifier over a fresh database, with email as the only live channel. */
+const notifierLayer = (testDb: ReturnType<typeof freshDb>, send: EmailServiceApi["send"]) => {
+	const emailLayer = Layer.succeed(EmailService, {
+		isConfigured: true,
+		send,
+	})
+	const membersLayer = Layer.succeed(OrgMembersService, {
+		listMembers: () =>
+			Effect.succeed([{ userId: USER, email: "oncall@acme.test", name: "On-call", imageUrl: null }]),
+		resolveMembers: () => Effect.succeed([]),
+		listOrganizationsOf: () => Effect.succeed([]),
+		listMemberActivity: () => Effect.succeed([]),
+	})
+	const chatLayer = Layer.succeed(ChatAlertPoster, {
+		findChannel: () => Effect.die("unused"),
+		postAlert: () => Effect.die("unused"),
+		postDirectMessage: () => Effect.die("unused"),
+		listChannels: () => Effect.die("unused"),
+	} as never)
+	const pushLayer = Layer.succeed(MobilePushService, {
+		notifyIncident: () => Effect.void,
+		notifyMemberPage: () => Effect.void,
+		flushDigests: () => Effect.void,
+	} as never)
+	const orgLinks = () =>
+		Effect.succeed({
+			productId: MAPLE_PRODUCT_ID,
+			name: "Maple",
+			baseUrl: "https://app.maple.dev",
+			fromName: undefined,
+			emailMarkUrl: undefined,
+		})
+	const productLayer = Layer.succeed(OrgProductService, {
+		links: orgLinks,
+		deliveryLinks: makeDeliveryLinks(orgLinks, "https://app.maple.dev"),
+	})
+
+	return Layer.merge(
+		testDb.layer,
+		Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					testDb.layer,
+					Layer.succeed(AlertRuntime, runtime),
+					emailLayer,
+					membersLayer,
+					chatLayer,
+					pushLayer,
+					productLayer,
+				),
+			),
+		),
+	)
+}
+
+/** A paged member of an open incident; `rule` overrides what the rule row stores. */
+const seedPage = Effect.fnUntraced(function* (
+	signalType: AlertSignalType,
+	rule: Partial<PG.InsertRowOf<typeof AlertRules>> = {},
+) {
+	const database = yield* Database
+	yield* database.execute((db) =>
+		Effect.gen(function* () {
+			yield* db.run(
+				PG.insertInto(AlertRules).values({
+					id: RULE_ID,
+					orgId: ORG,
+					name: "Checkout error rate",
+					severity: "critical",
+					enabled: true,
+					signalType,
+					reducer: "avg",
+					noDataBehavior: "keep_state",
+					thresholdsJson: [],
+					comparator: "gt",
+					threshold: 5,
+					windowMinutes: 5,
+					minimumSampleCount: 10,
+					consecutiveBreachesRequired: 1,
+					consecutiveHealthyRequired: 1,
+					renotifyIntervalMinutes: 30,
+					querySpecJson: {},
+					destinationIdsJson: [],
+					createdAt: NOW - 2_000,
+					updatedAt: NOW - 2_000,
+					createdBy: USER,
+					updatedBy: USER,
+					...rule,
+				}),
+			)
+			yield* db.run(
+				PG.insertInto(AlertIncidents).values({
+					id: INCIDENT_ID,
+					orgId: ORG,
+					ruleId: RULE_ID,
+					incidentKey: INCIDENT_ID,
+					ruleName: "Checkout error rate",
+					groupKey: "__total__",
+					signalType,
+					severity: "critical",
+					peakSeverity: "critical",
+					status: "open",
+					comparator: "gt",
+					threshold: 5,
+					thresholdUpper: null,
+					firstTriggeredAt: NOW - 1_000,
+					lastTriggeredAt: NOW - 1_000,
+					resolvedAt: null,
+					lastObservedValue: 12,
+					lastSampleCount: 100,
+					lastEvaluatedAt: NOW - 1_000,
+					dedupeKey: `${ORG}:${RULE_ID}:__total__`,
+					lastDeliveredEventType: null,
+					lastNotifiedAt: null,
+					holdReason: null,
+					heldSince: null,
+					acknowledgedAt: null,
+					acknowledgedByUserId: null,
+					acknowledgedByName: null,
+					acknowledgedVia: null,
+					firstAcknowledgedAt: null,
+					quietSince: null,
+					errorIssueId: null,
+					anomalyIncidentId: null,
+					groupLabel: null,
+					labelsJson: null,
+					silenceId: null,
+					silencedAt: null,
+					flowId: null,
+					flowRunId: null,
+					createdAt: NOW - 1_000,
+					updatedAt: NOW - 1_000,
+				}),
+			)
+			yield* db.run(
+				PG.insertInto(AlertMemberNotifications).values({
+					id: NOTIF_ID,
+					orgId: ORG,
+					runId: RUN_ID,
+					incidentId: INCIDENT_ID,
+					userId: USER,
+					channel: "email",
+					status: QUEUED,
+					attemptNumber: 1,
+					scheduledAt: NOW - 1_000,
+					claimedAt: null,
+					claimExpiresAt: null,
+					payloadJson: {
+						eventType: "trigger",
+						dedupeKey: `${ORG}:${RULE_ID}:__total__`,
+						linkUrl: "https://app.maple.dev/alerts",
+						rule: {
+							id: RULE_ID,
+							name: "Checkout error rate",
+							signalType,
+							severity: "critical",
+							groupKey: "__total__",
+							comparator: "gt",
+							threshold: 5,
+							thresholdUpper: null,
+							windowMinutes: 5,
+						},
+						observed: {
+							value: 12,
+							sampleCount: 100,
+							detail: null,
+						},
+						recipient: {},
+					},
+					dedupeKey: `${RUN_ID}:0:0:${USER}:email`,
+					errorMessage: null,
+					attemptedAt: null,
+					createdAt: NOW - 1_000,
+					updatedAt: NOW - 1_000,
+				}),
+			)
+		}),
+	)
+})
+
 describe("AlertMemberNotifier", () => {
 	it.effect("preserves fiber interruption inside drainBatch instead of swallowing it as failed", () => {
 		const testDb = freshDb()
@@ -48,179 +229,12 @@ describe("AlertMemberNotifier", () => {
 			const started = yield* Deferred.make<void>()
 			const gate = yield* Deferred.make<void>()
 
-			const emailLayer = Layer.succeed(EmailService, {
-				isConfigured: true,
-				send: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))),
-			})
-			const membersLayer = Layer.succeed(OrgMembersService, {
-				listMembers: () =>
-					Effect.succeed([
-						{ userId: USER, email: "oncall@acme.test", name: "On-call", imageUrl: null },
-					]),
-				resolveMembers: () => Effect.succeed([]),
-				listOrganizationsOf: () => Effect.succeed([]),
-				listMemberActivity: () => Effect.succeed([]),
-			})
-			const chatLayer = Layer.succeed(ChatAlertPoster, {
-				findChannel: () => Effect.die("unused"),
-				postAlert: () => Effect.die("unused"),
-				postDirectMessage: () => Effect.die("unused"),
-				listChannels: () => Effect.die("unused"),
-			} as never)
-			const pushLayer = Layer.succeed(MobilePushService, {
-				notifyIncident: () => Effect.void,
-				notifyMemberPage: () => Effect.void,
-				flushDigests: () => Effect.void,
-			} as never)
-			const orgLinks = () =>
-				Effect.succeed({
-					productId: MAPLE_PRODUCT_ID,
-					name: "Maple",
-					baseUrl: "https://app.maple.dev",
-					fromName: undefined,
-					emailMarkUrl: undefined,
-				})
-			const productLayer = Layer.succeed(OrgProductService, {
-				links: orgLinks,
-				deliveryLinks: makeDeliveryLinks(orgLinks, "https://app.maple.dev"),
-			})
-
-			const layer = Layer.merge(
-				testDb.layer,
-				Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
-					Layer.provide(
-						Layer.mergeAll(
-							testDb.layer,
-							Layer.succeed(AlertRuntime, runtime),
-							emailLayer,
-							membersLayer,
-							chatLayer,
-							pushLayer,
-							productLayer,
-						),
-					),
-				),
+			const layer = notifierLayer(testDb, () =>
+				Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))),
 			)
 
 			yield* Effect.gen(function* () {
-				const database = yield* Database
-				yield* database.execute((db) =>
-					Effect.gen(function* () {
-						yield* db.run(
-							PG.insertInto(AlertRules).values({
-								id: RULE_ID,
-								orgId: ORG,
-								name: "Checkout error rate",
-								severity: "critical",
-								enabled: true,
-								signalType: "error_rate",
-								reducer: "avg",
-								noDataBehavior: "keep_state",
-								thresholdsJson: [],
-								comparator: "gt",
-								threshold: 5,
-								windowMinutes: 5,
-								minimumSampleCount: 10,
-								consecutiveBreachesRequired: 1,
-								consecutiveHealthyRequired: 1,
-								renotifyIntervalMinutes: 30,
-								querySpecJson: {},
-								destinationIdsJson: [],
-								createdAt: NOW - 2_000,
-								updatedAt: NOW - 2_000,
-								createdBy: USER,
-								updatedBy: USER,
-							}),
-						)
-						yield* db.run(
-							PG.insertInto(AlertIncidents).values({
-								id: INCIDENT_ID,
-								orgId: ORG,
-								ruleId: RULE_ID,
-								incidentKey: INCIDENT_ID,
-								ruleName: "Checkout error rate",
-								groupKey: "__total__",
-								signalType: "error_rate",
-								severity: "critical",
-								peakSeverity: "critical",
-								status: "open",
-								comparator: "gt",
-								threshold: 5,
-								thresholdUpper: null,
-								firstTriggeredAt: NOW - 1_000,
-								lastTriggeredAt: NOW - 1_000,
-								resolvedAt: null,
-								lastObservedValue: 12,
-								lastSampleCount: 100,
-								lastEvaluatedAt: NOW - 1_000,
-								dedupeKey: `${ORG}:${RULE_ID}:__total__`,
-								lastDeliveredEventType: null,
-								lastNotifiedAt: null,
-								holdReason: null,
-								heldSince: null,
-								acknowledgedAt: null,
-								acknowledgedByUserId: null,
-								acknowledgedByName: null,
-								acknowledgedVia: null,
-								firstAcknowledgedAt: null,
-								quietSince: null,
-								errorIssueId: null,
-								anomalyIncidentId: null,
-								groupLabel: null,
-								labelsJson: null,
-								silenceId: null,
-								silencedAt: null,
-								flowId: null,
-								flowRunId: null,
-								createdAt: NOW - 1_000,
-								updatedAt: NOW - 1_000,
-							}),
-						)
-						yield* db.run(
-							PG.insertInto(AlertMemberNotifications).values({
-								id: NOTIF_ID,
-								orgId: ORG,
-								runId: RUN_ID,
-								incidentId: INCIDENT_ID,
-								userId: USER,
-								channel: "email",
-								status: QUEUED,
-								attemptNumber: 1,
-								scheduledAt: NOW - 1_000,
-								claimedAt: null,
-								claimExpiresAt: null,
-								payloadJson: {
-									eventType: "trigger",
-									dedupeKey: `${ORG}:${RULE_ID}:__total__`,
-									linkUrl: "https://app.maple.dev/alerts",
-									rule: {
-										id: RULE_ID,
-										name: "Checkout error rate",
-										signalType: "error_rate",
-										severity: "critical",
-										groupKey: "__total__",
-										comparator: "gt",
-										threshold: 5,
-										thresholdUpper: null,
-										windowMinutes: 5,
-									},
-									observed: {
-										value: 12,
-										sampleCount: 100,
-										detail: null,
-									},
-									recipient: {},
-								},
-								dedupeKey: `${RUN_ID}:0:0:${USER}:email`,
-								errorMessage: null,
-								attemptedAt: null,
-								createdAt: NOW - 1_000,
-								updatedAt: NOW - 1_000,
-							}),
-						)
-					}),
-				)
-
+				yield* seedPage("error_rate")
 				const notifier = yield* AlertMemberNotifier
 				const fiber = yield* Effect.forkChild(notifier.drain)
 				yield* Deferred.await(started)
@@ -228,6 +242,32 @@ describe("AlertMemberNotifier", () => {
 				const exit = yield* Fiber.await(fiber)
 				assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
 			}).pipe(Effect.provide(layer))
+		})
+	})
+
+	it.effect("names what a query rule measures in the page, with its unit", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			const pages = yield* Ref.make<ReadonlyArray<string>>([])
+			yield* Effect.gen(function* () {
+				yield* seedPage("builder_query", {
+					queryBuilderDraftJson: {
+						id: "q",
+						name: "A",
+						dataSource: "traces",
+						aggregation: "error_rate",
+					},
+				})
+				const notifier = yield* AlertMemberNotifier
+				yield* notifier.drain
+			}).pipe(
+				Effect.provide(
+					notifierLayer(testDb, (_to, _subject, html) => Ref.update(pages, Arr.append(html))),
+				),
+			)
+			const [page = ""] = yield* Ref.get(pages)
+			assert.include(page, "1200%")
+			assert.notInclude(page, "Builder query")
 		})
 	})
 })

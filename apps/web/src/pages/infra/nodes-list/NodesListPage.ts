@@ -12,7 +12,7 @@ import {
 import { toggledValue } from "@maple/views/kit/filters/facet-lists"
 import { Schema, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { nextSort, SortState } from "../../../kit/table-sort"
+import { clickedUrlSort, type Sort, sortFromUrl } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
 import { effectiveTimeSearch } from "../kit/DetailPivots"
 import { AppRoute, hrefOf } from "../../../route"
@@ -62,8 +62,6 @@ export const NodesListMessage = UiSchema.TaggedEnum({
 const Msg = NodesListMessage
 
 const NodesListModel = Schema.Struct({
-	/** Initial key `cpuUtilization`, descending. */
-	sort: SortState,
 	filterSections: FilterSectionsModel,
 	isInstallOpen: Schema.Boolean,
 	...FrameFields,
@@ -117,13 +115,16 @@ const NodesListDef = Html.component({
 	},
 })
 
-const navigate = (search: Search) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesNodes({ search })), isReplace: false })
+/** Without a chosen column: the busiest CPU first. */
+const DEFAULT_SORT: Sort = { key: "cpuUtilization", dir: "desc" }
+
+/** Typing in the search replaces history: Back leaves the list, it does not untype. */
+const navigate = (search: Search, isReplace = false) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesNodes({ search })), isReplace })
 
 export const NodesListPageNoDeps = NodesListDef.make({
 	init: ($) =>
 		$.set({
-			sort: { key: "cpuUtilization", dir: "desc" },
 			filterSections: initFilterSections(),
 			isInstallOpen: false,
 			...initFrame(),
@@ -134,11 +135,18 @@ export const NodesListPageNoDeps = NodesListDef.make({
 		),
 	update: {
 		ChangedQuery: ($, { value }) =>
-			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value }, true)),
 		ChangedStatus: ($, { status }) => $.run(navigate({ ...$.props.search, status })),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined, status: undefined })),
 		ClickedSort: ($, { key }) =>
-			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["nodeName"] }) }),
+			$.run(
+				navigate({
+					...$.props.search,
+					...clickedUrlSort(sortFromUrl($.props.search, DEFAULT_SORT), key, DEFAULT_SORT, {
+						stringKeys: ["nodeName"],
+					}),
+				}),
+			),
 		ToggledFacetOption: ($, { facet, name }) =>
 			$.run(
 				navigate({
@@ -147,7 +155,14 @@ export const NodesListPageNoDeps = NodesListDef.make({
 						.selected,
 				}),
 			),
-		ClickedClearFilters: ($) => $.run(navigate(pickTimeSearch($.props.search))),
+		ClickedClearFilters: ($) =>
+			$.run(
+				navigate({
+					...pickTimeSearch($.props.search),
+					sortBy: $.props.search.sortBy,
+					sortDir: $.props.search.sortDir,
+				}),
+			),
 		ClickedRetryNodes: ($) => $.run(RetryInfraNodes.make({})),
 		GotFilterSections: ($, { message }) => {
 			const next = updateFilterSections($.model.filterSections, message)
@@ -159,7 +174,7 @@ export const NodesListPageNoDeps = NodesListDef.make({
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
-			navigate,
+			navigate: (search) => navigate(search),
 			reload: () => [RefreshInfra.make({})],
 			completeSpin: (version) => CompleteNodesReloadSpin.make({ version }),
 		}),
@@ -213,7 +228,7 @@ export const NodesListPageNoDeps = NodesListDef.make({
 						h,
 						{
 							search,
-							sort: model.sort,
+							sort: sortFromUrl(search, DEFAULT_SORT),
 							referenceTime: window?.window.endTime ?? "",
 							nowMs: window?.nowMs ?? 0,
 							timeZone: props.context.timeZone,

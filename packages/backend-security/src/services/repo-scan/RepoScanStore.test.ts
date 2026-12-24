@@ -195,6 +195,23 @@ describe("RepoScanStore", () => {
 		),
 	)
 
+	it.effect("reads open findings before settled ones of a higher severity", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				const open = misconfig("open", { filePath: "infra/open.tf", severity: "low" })
+				yield* scan(store, "a", {
+					misconfigurations: [misconfig("gone", { filePath: "infra/gone.tf" }), open],
+				})
+				yield* TestClock.adjust("1 second")
+				yield* scan(store, "b", { misconfigurations: [open] })
+				assert.deepStrictEqual(
+					Arr.map(yield* list(store, "misconfiguration"), (f) => `${f.filePath}:${f.status}`),
+					["infra/open.tf:open", "infra/gone.tf:fixed"],
+				)
+			}),
+		),
+	)
+
 	it.effect("reads the next secret base only from a scan that read its whole range", () =>
 		withStore((store) =>
 			Effect.gen(function* () {

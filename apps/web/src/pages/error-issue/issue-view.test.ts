@@ -12,6 +12,7 @@ import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import { errorIssueDetailFromV2 } from "../../data/error-issues"
 import type { Platform } from "../../root/shell/shortcuts"
+import { renderPayload } from "./activity-format"
 import { githubOf, typedPullRequestUrl } from "./AttachDialog"
 import {
 	AFFECTED_USERS,
@@ -304,6 +305,26 @@ describe("error issue activity markdown", () => {
 			expect(nonMac).not.toContain(">⌘</kbd>")
 		}
 	})
+})
+
+it("the known builds say what they are, on the value as well as the row", async () => {
+	const html = await htmlOf({
+		answers: { detail: Effect.succeed(issueDetail({ resolved_versions: ["1.4.0", "1.4.1"] })) },
+	})
+	expect(textOf(html)).toContain("Known builds")
+	const title = "so errors from them do not reopen it: 1.4.0, 1.4.1"
+	expect(Str.split(title)(html)).toHaveLength(3)
+	expect(html).not.toContain('title="1.4.0, 1.4.1"')
+})
+
+it("the activity says until when an issue was snoozed", () => {
+	const [snoozed, unsnoozed] = activityEvents([
+		{ type: "snooze", payload: { snoozeUntil: Date.UTC(2027, 0, 1), note: "after the freeze" } },
+		{ type: "unsnooze", payload: {} },
+	]).events
+	if (snoozed === undefined || unsnoozed === undefined) throw new Error("two events")
+	expect(renderPayload(snoozed)).toBe("until 2027-01-01T00:00:00.000Z: after the freeze")
+	expect(renderPayload(unsnoozed)).toBe("suppressed with no end date")
 })
 
 describe("issue stack trace", () => {

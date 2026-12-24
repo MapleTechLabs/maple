@@ -35,6 +35,9 @@ export class ChatRequestError extends Schema.TaggedError<ChatRequestError>()(
 export const TURN_IN_FLIGHT_MESSAGE =
 	"This conversation already has a reply in progress. Wait for it to finish, or stop it first."
 
+/** A failed turn whose event carries no reason. */
+export const TURN_FAILED_MESSAGE = "The chat turn failed."
+
 const sessionUrl = (sessionId: string, suffix: string): string =>
 	`${apiBaseUrl}/api/chat/sessions/${encodeURIComponent(sessionId)}${suffix}`
 
@@ -84,6 +87,63 @@ export const loadHistory = (sessionId: string) =>
 		),
 		failWith("Couldn't load chat history."),
 	)
+
+/** How long a reload waits to learn how a missed turn ended. */
+export const FAILURE_READ_TIMEOUT = "5 seconds"
+
+/** The last turn's end among the events after `from`, up to `to`; a tail stops at each one. */
+const lastTurnEnd = (
+	sessionId: string,
+	from: number,
+	to: number,
+): Effect.Effect<Option.Option<ChatEvent>, ChatRequestError, MapleSyncHttpClient> =>
+	from >= to
+		? Effect.succeedNone
+		: tailEvents(sessionId, from).pipe(
+				Stream.flatMap((output) =>
+					output._tag === "Events"
+						? Stream.fromIterable(output.events)
+						: Stream.fail(new ChatRequestError({ message: output.message })),
+				),
+				Stream.takeUntil((event) => event.seq >= to),
+				Stream.filter(endsChatStream),
+				Stream.runHead,
+				Effect.flatMap(
+					Option.match({
+						onNone: () => Effect.succeedNone,
+						onSome: (end) =>
+							Effect.map(
+								lastTurnEnd(sessionId, end.seq, to),
+								Option.orElse(() => Option.some(end)),
+							),
+					}),
+				),
+			)
+
+/**
+ * Why the thread's last turn failed, when it ended after `lastSeq`, the last event this device heard;
+ * `null` when it did not. The saved thread does not say; the event log does. An unread log fails the
+ * reload, so the reader can refresh rather than take a cut reply for a whole one.
+ */
+export const missedFailure = (sessionId: string, lastSeq: number | null, history: ChatHistoryResponse) =>
+	history.running || lastSeq === null
+		? Effect.succeed(null)
+		: lastTurnEnd(sessionId, lastSeq, history.cursor).pipe(
+				Effect.timeoutOrElse({
+					duration: FAILURE_READ_TIMEOUT,
+					orElse: () => Effect.fail(new ChatRequestError({ message: "Lost connection to chat." })),
+				}),
+				Effect.map((read) => {
+					const end = Option.getOrUndefined(read)
+					if (end?.type !== "turn-end" || end.reason !== "error") return null
+					// A later reply settled the thread: the failure is no longer its state.
+					const isSettledSince = Option.exists(
+						Arr.last(history.messages),
+						(last) => last.role === "assistant" && last.id !== end.messageId,
+					)
+					return isSettledSince ? null : (end.error ?? TURN_FAILED_MESSAGE)
+				}),
+			)
 
 /** `POST .../messages` with the (preamble-wrapped) text; `409` is a turn already in flight. */
 export const postMessage = (sessionId: string, text: string) =>

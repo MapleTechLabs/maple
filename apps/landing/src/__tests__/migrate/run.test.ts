@@ -63,7 +63,7 @@ it("says to connect again when Maple does not accept the saved key", async () =>
 	const refused = await run(["tool", "get_migration"])
 	expect(refused.code).toBe(5)
 	expect(refused.output).toContain(
-		"Run connect with the code from the prompt, it replaces the old connection.",
+		"If it is still open, run connect with the code from the prompt: it replaces the old connection.",
 	)
 
 	const next = await serve(makeFakeMaple({ days: 1, services: [] }).handler)
@@ -91,6 +91,9 @@ it("calls Maple's tools", async () => {
 		{ name: "get_migration", input: { agent: "Test" } },
 		{ name: "report_migration_tools", input: { tools: [] } },
 	])
+
+	// Waiting helps, so it is not the code of a refusal.
+	expect(await run(["tool", "query_data", "{}"])).toMatchObject({ code: 6 })
 
 	// A call that may have arrived is not sent twice.
 	isDown = true
@@ -138,6 +141,23 @@ it("splits a large day into parts", async () => {
 	])
 	const bodies = new Set(Arr.map(maple.recordsOf("toy", "logs"), (record) => record.body))
 	expect(bodies.size).toBe(120_000)
+})
+
+it("sends the rest of a day Maple opened again after it imported a part", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["api"] })
+	const { run } = await setUp(maple)
+	await run(["inventory", ...TOY])
+	const large = { TOY_RECORDS: "120000" }
+	await run(["upload", ...TOY], large)
+	const day = `toy logs ${dayBefore(1)}`
+	maple.finishImport(`${day} 0`)
+	maple.days.delete(day)
+	maple.files.delete(`${day} 1`)
+
+	const ran = await run(["upload", ...TOY], large)
+	expect(ran.output).toContain(`${day} sent records=120000 parts=3 tool_count=120000\n`)
+	expect(maple.files.size).toBe(3)
+	expect(maple.days.has(day)).toBe(true)
 })
 
 it("cuts records over Maple's limits and says how many", async () => {
@@ -315,8 +335,9 @@ it("takes no pause that is not a number of seconds", async () => {
 })
 
 it("pauses while Maple or the old tool is down, and ends when Maple says no", async () => {
+	// The runner tries a request 8 times. The first round ends on an answer, the second on a lost connection.
 	const outage = Arr.makeBy(20, (index) =>
-		index % 2 === 0 ? dropped : () => new Response("down", { status: 503 }),
+		index % 2 === 0 || index === 15 ? dropped : () => new Response("down", { status: 503 }),
 	)
 	let isOver = false
 	const maple = makeFakeMaple({
@@ -336,7 +357,8 @@ it("pauses while Maple or the old tool is down, and ends when Maple says no", as
 	const ended = await run(WAIT, env)
 	expect(ended.code, ended.output).toBe(0)
 	expect(ended.output).toMatch(/paused: GET \S+ answered 502: down\n {2}It goes on by itself/)
-	expect(ended.output).toMatch(/paused: (Maple answered 503|\S+ does not answer)/)
+	expect(ended.output).toContain("paused: Maple answered 503: down")
+	expect(ended.output).toMatch(/paused: \S+ does not answer/)
 	expect(ended.output).toContain("complete:")
 	expect(maple.recordsOf("toy", "logs")).toHaveLength(6)
 

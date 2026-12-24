@@ -34,10 +34,9 @@ function widgets(clusterName?: string): WidgetDef[] {
 			layout: { x: 0, y: 0, w: 6, h: 6 },
 		},
 		{
-			// `k8s.pod.phase`'s VALUE is a phase enum (1 Pending … 5 Unknown), one datapoint per
-			// pod. Averaging or stacking those codes across a namespace produces a number that
-			// means nothing; counting the datapoints is the pod count, which is what the chart
-			// was always trying to say.
+			// `k8s.pod.phase`'s VALUE is a phase enum (1 Pending … 5 Unknown), one series per pod.
+			// Stacking those codes means nothing, so count the series. Counting the datapoints
+			// would count a pod once per collection.
 			id: "pod-count",
 			visualization: "chart",
 			dataSource: metricsTimeseries({
@@ -45,7 +44,7 @@ function widgets(clusterName?: string): WidgetDef[] {
 				name: "Pods",
 				metricName: "k8s.pod.phase",
 				metricType: "gauge",
-				aggregation: "count",
+				spaceAggregation: "count",
 				whereClause: where,
 				groupBy: ["resource.k8s.namespace.name"],
 			}),
@@ -53,8 +52,8 @@ function widgets(clusterName?: string): WidgetDef[] {
 			layout: { x: 6, y: 0, w: 6, h: 6 },
 		},
 		{
-			// One datapoint per deployment, so the namespace total needs `sum` — the default
-			// `avg` gave the mean replica count of a namespace's deployments.
+			// One series per deployment, so the namespace total adds the series. Summing the
+			// samples would count a replica once per collection.
 			id: "deployment-available",
 			visualization: "chart",
 			dataSource: metricsTimeseries({
@@ -62,7 +61,7 @@ function widgets(clusterName?: string): WidgetDef[] {
 				name: "Available Pods",
 				metricName: "k8s.deployment.available",
 				metricType: "gauge",
-				aggregation: "sum",
+				spaceAggregation: "sum",
 				whereClause: where,
 				groupBy: ["resource.k8s.namespace.name"],
 			}),
@@ -80,7 +79,7 @@ function widgets(clusterName?: string): WidgetDef[] {
 				name: "Restarts",
 				metricName: "k8s.container.restarts",
 				metricType: "gauge",
-				aggregation: "sum",
+				spaceAggregation: "sum",
 				whereClause: where,
 				groupBy: ["resource.k8s.namespace.name"],
 			}),

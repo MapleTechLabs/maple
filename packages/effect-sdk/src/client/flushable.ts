@@ -261,7 +261,11 @@ export const makeWith = (
 		}
 	}
 
-	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleClientSDK]" })
+	const reportDrop = makeDropReporter({
+		onDrop: config.onDrop,
+		logPrefix: "[MapleClientSDK]",
+		hasFixedQueue: true,
+	})
 	const spans: SpanBuffer = makeSpanBuffer({
 		...config,
 		...spanDefaults,
