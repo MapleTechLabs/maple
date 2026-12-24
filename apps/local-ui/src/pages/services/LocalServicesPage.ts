@@ -70,7 +70,12 @@ const toSections = (message: Parameters<typeof LocalServicesMessage.GotFilterSec
 	LocalServicesMessage.GotFilterSections({ message })
 
 const Rail = (h: H, model: LocalServicesModel, queries: Queries, filters: ServicesFilters) => {
-	const { envFacets, nsFacets } = facetsOf(queries.unfiltered, filters)
+	const unfiltered = queries.unfiltered
+	const facetsFailure =
+		AsyncResult.isFailure(unfiltered) && Option.isNone(AsyncResult.value(unfiltered))
+			? Option.getOrElse(AsyncResult.error(unfiltered), () => toLoadFailure(unfiltered.cause))
+			: null
+	const { envFacets, nsFacets } = facetsOf(unfiltered, filters)
 	const facet = (
 		title: string,
 		param: FacetParam,
@@ -91,10 +96,23 @@ const Rail = (h: H, model: LocalServicesModel, queries: Queries, filters: Servic
 			h,
 			activeFilterCount(filters) > 0 ? { onClear: LocalServicesMessage.ClickedClearFacets() } : {},
 		),
-		...FilterSidebarBody(h, "services-filters", [
-			facet("Environment", "env", envFacets, filters.env),
-			facet("Namespace", "ns", nsFacets, filters.ns),
-		]),
+		...FilterSidebarBody(
+			h,
+			"services-filters",
+			facetsFailure !== null
+				? [
+						ErrorState(h, {
+							failure: facetsFailure,
+							title: "Couldn't load filters",
+							variant: "inline",
+							onRetry: LocalServicesMessage.ClickedRefresh(),
+						}),
+					]
+				: [
+						facet("Environment", "env", envFacets, filters.env),
+						facet("Namespace", "ns", nsFacets, filters.ns),
+					],
+		),
 	)
 }
 
