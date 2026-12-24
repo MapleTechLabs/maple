@@ -60,6 +60,7 @@ import {
 	fileAbandonedReview,
 	type ReviewCheckpoint,
 } from "./review/checkpoint"
+import { withBugHunt } from "./review/bug-hunt"
 import { reviewFailureError } from "./review/failure"
 import { collectProbeEvidence, makeProbeCleanup, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
 import type { ProbeFollowUp } from "./apply-proposal"
@@ -291,6 +292,7 @@ export const runChatSessionTurn = (
 				layerLlmFromConfig,
 				layerOpenRouterClient,
 				loadLlmSettings,
+				resolveReviewHuntModel,
 				resolveReviewModel,
 				resolveTriageModel,
 				withOrgOpenRouterKey,
@@ -902,6 +904,8 @@ export const runChatSessionTurn = (
 									),
 								)
 				const holdsTurn = () => input.session.holdsTurn(input.messageId)
+				// Set once a bug hunt has briefed the review's pass.
+				let hunted = false
 				// Whether a conversation turn's run wrote its own ending (non-autonomous only).
 				let recordedTerminal = false
 				const finishConversation = () =>
@@ -937,6 +941,7 @@ export const runChatSessionTurn = (
 						}),
 						text: turn.text,
 						history: turn.history,
+						...(hunted ? { bugHunted: true } : undefined),
 						usage,
 						// An abort clears the claim; the run notices at the next event rather than streaming into
 						// a conversation that has moved on.
@@ -1016,10 +1021,29 @@ export const runChatSessionTurn = (
 					return
 				}
 
+				const huntModel =
+					review === undefined || Option.isNone(target)
+						? Option.none()
+						: resolveReviewHuntModel(settings, tags)
+				const start =
+					review === undefined || Option.isNone(target) || Option.isNone(huntModel)
+						? { agent, text }
+						: yield* withBugHunt(agent, {
+								model: huntModel.value,
+								executor: toolExecutor,
+								tenant: runTenant,
+								pullRequest: target.value,
+								headSha: target.value.headSha,
+								kickoff: text,
+								review,
+								usage,
+								// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's OpenRouter client is built per turn from its settings
+							}).pipe(Effect.provide(openRouterClient))
+				hunted = start.text !== text
 				const autonomousTurn = runAutonomousPhases({
-					agent,
+					agent: start.agent,
 					completion: rowCompletion,
-					text,
+					text: start.text,
 					prior,
 					outcome,
 					holdsTurn,

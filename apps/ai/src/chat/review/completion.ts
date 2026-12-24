@@ -164,7 +164,11 @@ export const fileSavedFindings = <E>(input: {
 }) =>
 	Effect.gen(function* () {
 		const { outcome, review } = input
-		const saved = closeOutFindings(review.ledger.findings(), review.childFindings.all())
+		const saved = closeOutFindings(
+			review.ledger.findings(),
+			review.childFindings.all(),
+			review.childFindings.hunted(),
+		)
 		if (outcome.submitted() || saved.length === 0) return
 		const failure = outcome.failure()
 		const filed = yield* input
@@ -273,7 +277,16 @@ const buildReviewCompletion = (
 			}
 			// Refused once already: a peer's warning stands unless the reviewer says why it does not.
 			const childFiled = childFindingsToFile(unaccounted)
-			const saved = [...ledger.findings(), ...childFiled]
+			// A hunt's finding is posted as written unless the reviewer dismissed or reworded it.
+			const huntFiled = childFindingsToFile(
+				unaccountedChildFindings(
+					childFindings.hunted(),
+					mergeSavedFindings(ledger.findings(), normalized.report.findings),
+					normalized.childDismissals,
+					{ notes: true },
+				),
+			)
+			const saved = [...ledger.findings(), ...huntFiled, ...childFiled]
 			const unreviewed = normalized.report.verdict === "not_applicable" ? [] : coverage.unread()
 			const merged = withSavedFindings(normalized.report, saved, unreviewed)
 			// A close-out files what a stopped pass saved, and not_applicable owes no reads, so
@@ -325,6 +338,7 @@ const buildReviewCompletion = (
 						"maple.pr_review.resolved": resolved.length,
 						"maple.pr_review.dismissed_by_reviewer": dismissed.length,
 						"maple.pr_review.child_findings": childFindings.all().length,
+						"maple.pr_review.hunt.filed": huntFiled.length,
 						"maple.pr_review.child_findings_filed_unaccounted": childPosted,
 						// Unpostable, or cut by the report's finding cap.
 						"maple.pr_review.child_findings_dropped": Num.subtract(

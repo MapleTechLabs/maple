@@ -405,10 +405,18 @@ one product. Observability is one lens of it, with its
   rules, may read a caller to confirm a bug, never reports what CI already reports.
 - **Context.** One `pr_context` call: commits, what people and other bots already said (the App's
   own comments excluded), and the head's checks, failing first.
-- **Large pull requests.** Past 12 reviewable files the pass calls `review_files` per group of
+- **Bug hunt.** Where `MAPLE_REVIEW_HUNT_MODEL_OPENROUTER` names a model, a review starts with a hunt
+  (`apps/ai/src/chat/review/bug-hunt.ts`): that model reads the whole diff in its first message,
+  split at about 90,000 characters, and reports bugs within four turns. The pass is then told what
+  was found and does the rest (observability, personal data, written rules, tests, earlier
+  findings), without child reviewers. A hunted finding is posted as written unless the pass
+  dismisses it with a reason. A hunt that fails leaves its files unread, so the pass reviews them.
+  Unset, which is the default, reviews run as below. The pass is where a long conversation is paid
+  for, so a hunt saves money only beside a cheap review model.
+- **Large pull requests.** Without a hunt, past 12 reviewable files the pass calls `review_files` per group of
   related files, in parallel (`apps/ai/src/chat/review/fanout.ts`). Each group of up to 12 files
   runs a child `pr-review-worker` agent through `@yielded/agent/subagent` `Subagent`: the parent's
-  own read-only toolkit (the grant is exactly those tools, depth one), 100 calls and 4 minutes
+  own read-only toolkit (the grant is exactly those tools, depth one), 48 calls and 6 minutes
   each, at most 12 children and 4 at a time, reserved from the parent's budget. The child answers findings one per line; the parent verifies and files.
 - **Quality gate.** `bun run --cwd apps/ai review:eval mine` blames each `fix:` commit's changed
   lines back to the squash-merged PR that wrote them; a person keeps the real bugs in

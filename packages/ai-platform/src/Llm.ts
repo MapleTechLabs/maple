@@ -198,6 +198,11 @@ export const llmSettingsConfig = Config.all({
 	MAPLE_TRIAGE_MODEL_WORKERS_AI: optionalTrimmed("MAPLE_TRIAGE_MODEL_WORKERS_AI"),
 	/** OpenRouter model id for pull request reviews and replies, overriding {@link DEFAULT_REVIEW_MODEL}. */
 	MAPLE_REVIEW_MODEL_OPENROUTER: optionalTrimmed("MAPLE_REVIEW_MODEL_OPENROUTER"),
+	/**
+	 * OpenRouter model id for the bug hunt a review starts with; unset, reviews run without one. An
+	 * instance in the EU needs a model its endpoint serves.
+	 */
+	MAPLE_REVIEW_HUNT_MODEL_OPENROUTER: optionalTrimmed("MAPLE_REVIEW_HUNT_MODEL_OPENROUTER"),
 	/** Comma-separated OpenRouter provider slugs every call tries first, e.g. `morph` for a BYOK key. */
 	MAPLE_OPENROUTER_PROVIDER_ORDER: optionalTrimmed("MAPLE_OPENROUTER_PROVIDER_ORDER"),
 	/** OpenRouter model for security-audit discovery (reconnaissance, hunters, critics). */
@@ -255,6 +260,8 @@ const MODEL_LIMITS: Record<string, { readonly context: number; readonly output: 
 	"openai/gpt-6.1-sol": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_050_000, max_completion_tokens 128_000.
 	"openai/gpt-6.3-astra": { context: 1_000_000, output: 128_000 },
+	// OpenRouter's US catalogue: context_length 1_050_000, max_completion_tokens 128_000.
+	"openai/gpt-6.2-sol": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
 	"anthropic/claude-sonnet-5.6": { context: 950_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
@@ -727,6 +734,28 @@ export const resolveReviewModel = (
 		content: genAiContentOf(settings, tags),
 		fallback: servedReviewFallback(settings, name),
 	})
+}
+
+/**
+ * The model a review's bug hunt runs on, when the deployment names one. At medium effort: on
+ * Validation Bench low found a third fewer bugs, and high is priced for little more.
+ */
+export const resolveReviewHuntModel = (
+	settings: LlmSettings,
+	tags?: LlmCallTags,
+): Option.Option<ResolvedModel> => {
+	const name = readString(settings, "MAPLE_REVIEW_HUNT_MODEL_OPENROUTER")
+	return name === undefined || resolveLlmProvider(settings) === "workers-ai"
+		? Option.none()
+		: Option.some(
+				openRouterModel(name, tags, {
+					effort: "medium",
+					attemptCap: REVIEW_ATTEMPT_CAP,
+					unattended: true,
+					providerOrder: openRouterProviderOrder(settings),
+					content: genAiContentOf(settings, tags),
+				}),
+			)
 }
 
 /**

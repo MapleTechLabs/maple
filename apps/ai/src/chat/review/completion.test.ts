@@ -195,6 +195,47 @@ describe("reviewCompletion", () => {
 	})
 })
 
+describe("reviewCompletion after a bug hunt", () => {
+	const hunted = (line: number, severity: string) => ({
+		path: "src/orders.ts",
+		line,
+		category: "correctness",
+		severity,
+		title: `Bug on line ${line}`,
+		body: "It drops the last order.",
+	})
+	const CLEAN: PrReviewSubmission = { verdict: "clean", summary: "Adds a retry to the order client." }
+
+	it("posts what the hunt found, notes included, without refusing, except what is dismissed", async () => {
+		const filed: Array<SubmitPrReviewRequest> = []
+		const childFindings = makeChildFindings()
+		childFindings.addHunted([hunted(10, "warn"), hunted(50, "info"), hunted(90, "critical")])
+		const completion = reviewFor((request) => Effect.sync(() => filed.push(request)), { childFindings })
+
+		const result = await Effect.runPromise(
+			Effect.result(
+				completion.handlers[SUBMIT_REVIEW]({
+					...CLEAN,
+					childDismissals: [
+						{ path: "src/orders.ts", line: 10, reason: "src/orders.ts:12 handles the last one" },
+					],
+				}),
+			),
+		)
+
+		assert.isTrue(Result.isSuccess(result))
+		const { report } = Arr.getUnsafe(filed, 0)
+		assert.deepStrictEqual(
+			Arr.map(report.findings, ({ line, severity }) => [line, severity]),
+			[
+				[90, "critical"],
+				[50, "info"],
+			],
+		)
+		assert.equal(report.verdict, "issues")
+	})
+})
+
 describe("record_finding", () => {
 	const RETRY: PrReviewFindingSubmission = {
 		path: "src/orders.ts",

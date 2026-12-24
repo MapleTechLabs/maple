@@ -2,7 +2,8 @@
  * What the `review_files` children reported, and whether the parent's review accounts for it.
  *
  * A child's warning is a peer's finding: the parent may refute it, but not drop it unsaid. The
- * parent files each one or names it in `childDismissals` with why it does not hold.
+ * parent files each one or names it in `childDismissals` with why it does not hold. A bug hunt's
+ * finding (`./bug-hunt`) needs no filing: it is posted as written unless dismissed.
  */
 import {
 	normalizePrReviewFinding,
@@ -16,18 +17,30 @@ export interface ChildFindings {
 	/** One child's answer, as the parent received it. */
 	readonly observe: (answer: string) => void
 	readonly all: () => ReadonlyArray<PrReviewFindingSubmission>
+	/** What one bug hunter reported. */
+	readonly addHunted: (findings: ReadonlyArray<PrReviewFindingSubmission>) => void
+	readonly hunted: () => ReadonlyArray<PrReviewFindingSubmission>
 }
 
-export const makeChildFindings = (initial: ReadonlyArray<PrReviewFindingSubmission> = []): ChildFindings => {
+export const makeChildFindings = (
+	initial: ReadonlyArray<PrReviewFindingSubmission> = [],
+	initialHunted: ReadonlyArray<PrReviewFindingSubmission> = [],
+): ChildFindings => {
 	const found: Array<PrReviewFindingSubmission> = [...initial]
+	const hunted: Array<PrReviewFindingSubmission> = [...initialHunted]
+	// A restarted review's children report again what the dead attempt's did: kept once.
+	const keepNew = (
+		kept: Array<PrReviewFindingSubmission>,
+		reported: ReadonlyArray<PrReviewFindingSubmission>,
+	) =>
+		Arr.forEach(reported, (child) => {
+			if (!Arr.some(kept, (seen) => sameChildFinding(seen, child))) kept.push(child)
+		})
 	return {
-		// A restarted review's children report again what the dead attempt's did: kept once.
-		observe: (answer) => {
-			Arr.forEach(parseChildFindings(answer), (child) => {
-				if (!Arr.some(found, (seen) => sameChildFinding(seen, child))) found.push(child)
-			})
-		},
+		observe: (answer) => keepNew(found, parseChildFindings(answer)),
 		all: () => found,
+		addHunted: (findings) => keepNew(hunted, findings),
+		hunted: () => hunted,
 	}
 }
 
@@ -122,13 +135,15 @@ export const unaccountedChildFindings = (
 	children: ReadonlyArray<PrReviewFindingSubmission>,
 	filed: ReadonlyArray<PrReviewFinding>,
 	dismissed: ReadonlyArray<PrReviewChildDismissal>,
+	/** A hunt's notes are posted like its warnings; a child's note is the parent's to drop. */
+	options: { readonly notes?: boolean } = {},
 ): ReadonlyArray<PrReviewFindingSubmission> => {
 	// One filed finding or dismissal accounts for one child warning, so two nearby ones need two. A
 	// note does not: downgrading a child's warning is a dismissal, said with its reason.
 	const claimed = new Set<PrReviewFinding | PrReviewChildDismissal>()
 	const accounts = [...Arr.filter(filed, (finding) => finding.severity !== "info"), ...dismissed]
 	return Arr.filter(children, (child) => {
-		if (child.severity === "info") return false
+		if (child.severity === "info" && options.notes !== true) return false
 		const match = Arr.findFirst(accounts, (entry) => !claimed.has(entry) && near(entry, child))
 		if (Option.isSome(match)) claimed.add(match.value)
 		return Option.isNone(match)
@@ -150,14 +165,16 @@ export const childFindingsToFile = (
 	})
 
 /**
- * What a pass that ended without a report files as its partial: the findings it saved, then its
- * children's warnings none of those account for.
+ * What a pass that ended without a report files as its partial: the findings it saved, then what its
+ * bug hunt and its children reported that none of those account for.
  */
 export const closeOutFindings = (
 	saved: ReadonlyArray<PrReviewFinding>,
 	children: ReadonlyArray<PrReviewFindingSubmission>,
+	hunted: ReadonlyArray<PrReviewFindingSubmission> = [],
 ): ReadonlyArray<PrReviewFinding> => [
 	...saved,
+	...childFindingsToFile(unaccountedChildFindings(hunted, saved, [], { notes: true })),
 	...childFindingsToFile(unaccountedChildFindings(children, saved, [])),
 ]
 

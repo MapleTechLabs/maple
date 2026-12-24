@@ -30,6 +30,7 @@ import {
 	layerDecisionModel,
 	layerLlm,
 	loadLlmSettings,
+	resolveReviewHuntModel,
 	resolveReviewModel,
 	resolveSecurityAuditModel,
 	securityAuditModelIds,
@@ -371,6 +372,17 @@ describe("resolveSecurityAuditDiscoveryFallback", () => {
 		})
 		expect(fallback?.name).toBe(DEFAULT_AUDIT_MODELS.eu.discovery)
 	})
+})
+
+it("resolveReviewHuntModel is off until a deployment names a model", () => {
+	expect.soft(Option.isNone(resolveReviewHuntModel(openRouterEnv))).toBe(true)
+	const hunter = resolveReviewHuntModel({
+		...openRouterEnv,
+		MAPLE_REVIEW_HUNT_MODEL_OPENROUTER: "openai/gpt-6.2-sol",
+	})
+	expect.soft(Option.getOrUndefined(hunter)?.name).toBe("openai/gpt-6.2-sol")
+	// Not the unknown-model default, which would cut a long report short.
+	expect.soft(Option.getOrUndefined(hunter)?.limits.output).toBeGreaterThan(8_000)
 })
 
 it("resolveReviewModel", () => {

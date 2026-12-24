@@ -16,6 +16,8 @@ export const ReviewCheckpoint = Schema.Struct({
 	saved: Schema.Array(PrReviewFinding),
 	/** What the `review_files` children reported. */
 	children: Schema.Array(PrReviewFindingSubmission),
+	/** What the bug hunt reported; absent in a checkpoint saved without one. */
+	hunted: Schema.optionalKey(Schema.Array(PrReviewFindingSubmission)),
 	/** Reviewed files due, and the ones any attempt has read. */
 	due: Schema.Array(Schema.String),
 	read: Schema.Array(Schema.String),
@@ -32,7 +34,7 @@ export const encodeReviewCheckpoint = Schema.encodeSync(ReviewCheckpointJson)
 
 /** The findings an abandoned review posts as its partial, and the files no attempt read. */
 export const abandonedReviewPartial = (checkpoint: ReviewCheckpoint) => ({
-	findings: closeOutFindings(checkpoint.saved, checkpoint.children),
+	findings: closeOutFindings(checkpoint.saved, checkpoint.children, checkpoint.hunted),
 	unreviewed: Arr.filter(checkpoint.due, (path) => !checkpoint.read.includes(path)),
 })
 
@@ -85,12 +87,13 @@ export const checkpointedReviewState = (input: {
 	const prior = Option.getOrUndefined(input.prior)
 	const coverage = makeReviewCoverage(input.kickoff)
 	const ledger = makeReviewLedger(prior?.saved ?? [])
-	const childFindings = makeChildFindings(prior?.children ?? [])
+	const childFindings = makeChildFindings(prior?.children ?? [], prior?.hunted ?? [])
 	const persist = () => {
 		const progress = coverage.progress()
 		input.save({
 			saved: ledger.findings(),
 			children: childFindings.all(),
+			hunted: childFindings.hunted(),
 			due: Arr.dedupe([...(prior?.due ?? []), ...progress.due]),
 			read: Arr.dedupe([...(prior?.read ?? []), ...progress.read]),
 			model: input.model,
@@ -117,6 +120,10 @@ export const checkpointedReviewState = (input: {
 			...childFindings,
 			observe: (answer) => {
 				childFindings.observe(answer)
+				persist()
+			},
+			addHunted: (findings) => {
+				childFindings.addHunted(findings)
 				persist()
 			},
 		},
