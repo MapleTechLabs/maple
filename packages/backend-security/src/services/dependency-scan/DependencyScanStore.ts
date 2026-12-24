@@ -746,6 +746,7 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 								),
 							])
 							.orderBy(($) => [
+								[PG.caseWhen([[$.status.eq("open"), PG.lit(0)]], PG.lit(1)), "asc"],
 								[
 									PG.caseWhen(
 										[
