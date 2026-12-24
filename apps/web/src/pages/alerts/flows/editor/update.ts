@@ -23,6 +23,7 @@ import {
 	addNodeAt,
 	connect,
 	EMPTY_GRAPH,
+	isGraphComplete,
 	moveNode,
 	nodeOf,
 	REFUSAL_TEXT,
@@ -31,7 +32,6 @@ import {
 	replaceNode,
 	shiftDownstream,
 	type StepAnchor,
-	unsetProblems,
 	wiredPorts,
 	withoutUnset,
 } from "../../model/flows/graph"
@@ -146,10 +146,9 @@ export const ENTRY_MODEL: FlowEditorModel = {
 /** A graph with nodes gets laid out and checked; an empty one waits for its first node. */
 export const graphCommands = (model: FlowEditorModel): ReadonlyArray<FlowCommand> => {
 	if (model.graph.nodes.length === 0) return []
-	const validate =
-		unsetProblems(model.graph).length === 0
-			? [ValidateFlowGraph.make({ seq: model.validationSeq, graph: model.graph })]
-			: []
+	const validate = isGraphComplete(model.graph)
+		? [ValidateFlowGraph.make({ seq: model.validationSeq, graph: model.graph })]
+		: []
 	return [RunFlowLayout.make({ graph: model.graph, fit: true }), ...validate]
 }
 
@@ -168,19 +167,34 @@ export const openingModel = (
 		: { ...ENTRY_MODEL, name: template.name, graph: template.graph }
 }
 
+/** Asks for the graph's backtest; one with a step still to fill in has no checks to replay. */
+const replayed = (model: FlowEditorModel): Step =>
+	isGraphComplete(model.graph)
+		? {
+				model: { ...model, backtestState: "loading" },
+				commands: [
+					BacktestFlowGraph.make({ seq: model.validationSeq, graph: withoutUnset(model.graph) }),
+				],
+			}
+		: only({ ...model, backtestState: "idle" })
+
 /** A graph edit: the API's last answer no longer describes it, so ask again after a pause. */
 const edited = (model: FlowEditorModel, graph: AlertFlowGraph): Step => {
+	const isComplete = isGraphComplete(graph)
 	const next: FlowEditorModel = {
 		...model,
 		graph,
 		validationSeq: Num.increment(model.validationSeq),
 		notice: null,
 	}
-	const isComplete = graph.nodes.length > 0 && unsetProblems(graph).length === 0
+	const replay = model.overlay === "backtest" ? replayed(next) : only(next)
 	return {
-		model: next,
+		model: replay.model,
 		commands: isComplete
-			? [ValidateFlowGraph.make({ seq: next.validationSeq, graph: withoutUnset(graph) })]
+			? [
+					ValidateFlowGraph.make({ seq: next.validationSeq, graph: withoutUnset(graph) }),
+					...replay.commands,
+				]
 			: [],
 	}
 }
@@ -712,11 +726,10 @@ export const flowEditorUpdate: Handlers = {
 	ToggledEnabled: ($) => editing($, (model) => only({ ...model, enabled: !model.enabled })),
 	ChangedOverlay: ($, { overlay }) => {
 		const model = $.model
-		return overlay === "backtest" && model.backtestSeq !== model.validationSeq
-			? $.evolve({ overlay, picker: null, backtestState: "loading" }).run(
-					BacktestFlowGraph.make({ seq: model.validationSeq, graph: withoutUnset(model.graph) }),
-				)
-			: $.evolve({ overlay, picker: overlay === "edit" ? model.picker : null })
+		if (overlay !== "backtest" || model.backtestSeq === model.validationSeq)
+			return $.evolve({ overlay, picker: overlay === "edit" ? model.picker : null })
+		const next = replayed({ ...model, overlay, picker: null })
+		return $.evolve(next.model).run(...next.commands)
 	},
 	CompletedBacktest: ($, { seq, backtest }) =>
 		seq !== $.model.validationSeq

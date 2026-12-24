@@ -24,6 +24,7 @@ import {
 	type SaveBlock,
 	saveBlock,
 } from "../../model/flows/editor-derive"
+import { isGraphComplete } from "../../model/flows/graph"
 import { portLabel, SHADOW_MODE } from "../../model/flows/kinds"
 import { denialReason } from "../../../../kit/session-grants"
 import { DashboardPage } from "../../../../kit/DashboardPage"
@@ -157,12 +158,12 @@ const HeaderActions = (h: H, v: EditorView) => {
 
 /** One line for the replay: what the flow would have done against what its rules did alone. */
 const backtestLine = (model: FlowEditorModel): string => {
+	if (!isGraphComplete(model.graph)) return "Fill in every step first: the backtest replays the whole flow."
 	if (model.backtestState === "loading") return "Replaying the last 7 days of checks…"
-	if (model.backtestState === "failed") return "The backtest could not run. Try again in a moment."
 	const replay = model.backtest
-	if (replay === null) return "Pick every rule first: the backtest replays their checks."
 	// The counts belong to the graph that was replayed: after an edit they clear until the new one lands.
-	if (model.backtestSeq !== model.validationSeq) return "The graph changed: replaying it to count again…"
+	if (replay === null || model.backtestSeq !== model.validationSeq)
+		return "The graph changed: replaying it to count again…"
 	const notes = Arr.isReadonlyArrayNonEmpty(replay.notes) ? ` ${Arr.join(replay.notes, " ")}` : ""
 	return `Last ${replay.days} days: ${replay.runs} ${replay.runs === 1 ? "run" : "runs"}, ${replay.incidents_opened} ${replay.incidents_opened === 1 ? "incident" : "incidents"} from this flow against ${replay.rule_incidents} from its rules alone. Counts show runs per step and edge.${notes}`
 }
@@ -183,6 +184,14 @@ const OverlayNote = (h: H, v: EditorView) => {
 			Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on(
 				"click",
 				Msg.ClickedRetryList({ list: "lastRun" }),
+			),
+		)
+	if (v.model.overlay === "backtest" && v.model.backtestState === "failed")
+		return HStack(h, { gap: "2", align: "center" }).children(
+			Typography(h, { size: "xs", tone: "warning", as: "p" }).children("The backtest could not run."),
+			Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on(
+				"click",
+				Msg.ChangedOverlay({ overlay: "backtest" }),
 			),
 		)
 	return Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
