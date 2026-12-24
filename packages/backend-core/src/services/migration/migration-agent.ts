@@ -77,7 +77,8 @@ export const seeAgentReading = Effect.fnUntraced(function* (
 
 /**
  * Gives a copied prompt's code its key, in the transaction that mints it. False when the code is
- * spent, lapsed or its migration is closed: the caller then rolls the claim back.
+ * spent, lapsed or its migration is closed: the caller then rolls the claim back. The migration's row
+ * is locked before the agent's, as when a migration ends.
  */
 export const bindMigrationKey = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -86,6 +87,15 @@ export const bindMigrationKey = Effect.fnUntraced(function* (
 	apiKeyId: ApiKeyId,
 	now: number,
 ) {
+	const agents = yield* db.run(
+		PG.from(MigrationAgents)
+			.select("migrationId")
+			.where(($) => [$.orgId.eq(orgId), $.codeHash.eq(codeHash)]),
+	)
+	const agent = agents[0]
+	if (agent === undefined) return false
+	const seen = yield* seeAgent(db, orgId, now, { migrationId: agent.migrationId })
+	if (Option.isNone(seen)) return false
 	const bound = yield* db.run(
 		PG.update(MigrationAgents)
 			.set({ apiKeyId })
@@ -97,11 +107,17 @@ export const bindMigrationKey = Effect.fnUntraced(function* (
 			])
 			.returning("migrationId"),
 	)
-	const agent = bound[0]
-	if (agent === undefined) return false
-	const seen = yield* seeAgent(db, orgId, now, { migrationId: agent.migrationId })
-	return Option.isSome(seen)
+	return bound.length > 0
 })
+
+/** Before a key is rolled: a migration that ends locks its agents first and then revokes their keys. */
+export const lockAgentOfKey = (db: MapleDb, orgId: OrgId, apiKeyId: ApiKeyId) =>
+	db.run(
+		PG.from(MigrationAgents)
+			.select("id")
+			.where(($) => [$.orgId.eq(orgId), $.apiKeyId.eq(apiKeyId)])
+			.forUpdate(),
+	)
 
 /** The successor of an agent's key ends with the migration too. */
 export const replaceMigrationKey = (db: MapleDb, orgId: OrgId, from: ApiKeyId, to: ApiKeyId) =>
