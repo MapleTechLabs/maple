@@ -80,10 +80,10 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 	const patched = function (this: unknown, ...args: Parameters<typeof fetch>): Promise<Response> {
 		const [input, init] = args
 		if (!enabled) return original.apply(this, args)
-		const url = parseUrl(input instanceof Request ? input.url : String(input)).href
-		if (isUrlIgnored(url, config.ignoreUrls)) return original.apply(this, args)
-		let options: Request | RequestInit =
-			input instanceof Request ? (init != null ? new Request(input, init) : input) : (init ?? {})
+		const read = readRequest(input, init, config.ignoreUrls)
+		if (read === undefined) return original.apply(this, args)
+		const { url } = read
+		let options = read.options
 		const method = methodAttributes(options.method || "GET")
 		const span = config.tracer.startSpan(method["http.request.method"] ?? "GET", {
 			kind: SpanKind.CLIENT,
@@ -163,6 +163,27 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 }
 
 const INACTIVE: FetchInstrumentation = { stop: () => {}, endUnfinishedBodies: () => {} }
+
+/**
+ * The request's URL and options, or undefined for one `fetch` gets untouched: an ignored URL, a
+ * Request made in another frame (it would read as the URL "[object Request]"), and input `fetch`
+ * itself refuses, so the caller sees that rejection and not a throw from here.
+ */
+function readRequest(
+	input: RequestInfo | URL,
+	init: RequestInit | undefined,
+	ignoreUrls: FetchInstrumentationConfig["ignoreUrls"],
+): { readonly url: string; readonly options: Request | RequestInit } | undefined {
+	const isRequest = input instanceof Request
+	if (!isRequest && Object.prototype.toString.call(input) === "[object Request]") return undefined
+	try {
+		const url = parseUrl(isRequest ? input.url : String(input)).href
+		if (isUrlIgnored(url, ignoreUrls)) return undefined
+		return { url, options: isRequest ? (init != null ? new Request(input, init) : input) : (init ?? {}) }
+	} catch {
+		return undefined
+	}
+}
 
 /** `text/event-stream` by media type, whatever its case, spacing or parameters. */
 function isEventStream(response: Response): boolean {
