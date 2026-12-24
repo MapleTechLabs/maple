@@ -13,6 +13,7 @@ import {
 	neverScannedOf,
 	noFindings,
 	PAYMENTS_ID,
+	REPOSITORY_IDS,
 	repositoriesOf,
 	rescannedOf,
 } from "../../../lab/security-dependencies-fixture"
@@ -142,6 +143,24 @@ describe("security dependencies: Scan now", () => {
 				},
 			},
 			(s) => s.expect(button("Scan queued")).toBeDisabled(),
+		))
+
+	it("a scan still being requested is not called late by another one's poll", () =>
+		expectRun(
+			Effect.gen(function* () {
+				const s = yield* story({
+					seed: {
+						requestingScans: [PAYMENTS_ID],
+						pendingScans: [
+							{ repositoryId: REPOSITORY_IDS.web, requestedAtMs: NOW, previousScanId: null },
+						],
+					},
+				})
+				s.subscription("scan-poll:true", Msg.TickedScanPoll({ nowMs: NOW + 10_000 })).expectExact(
+					PollDependencyRepositories,
+				)
+				s.resolve(PollDependencyRepositories, Component.noop)
+			}),
 		))
 
 	it("a pending scan stops polling after two minutes, and says no result came", () =>

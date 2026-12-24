@@ -75,10 +75,10 @@ export const dependenciesUpdate: Impl["update"] = {
 	TickedScanPoll: ($, { nowMs }) => {
 		const pendingScans = unexpiredScans($.model.pendingScans, nowMs)
 		const { repositories } = viewStateOf($.model, $.props, $.queries)
-		const expired = Arr.filter(
-			repositories,
-			({ id }) =>
-				isScanPending($.model, id) && !Arr.some(pendingScans, (scan) => scan.repositoryId === id),
+		// Only queued scans can run out: one still being requested has not started its two minutes.
+		const lapsed = Arr.difference($.model.pendingScans, pendingScans)
+		const expired = Arr.filter(repositories, ({ id }) =>
+			Arr.some(lapsed, (scan) => scan.repositoryId === id),
 		)
 		return $.evolve({ pendingScans }).run(
 			...(pendingScans.length === 0 ? [] : [PollDependencyRepositories.make({})]),
