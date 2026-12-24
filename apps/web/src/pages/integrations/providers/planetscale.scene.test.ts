@@ -18,6 +18,7 @@ import {
 	PS_DEGRADED,
 	PS_EVENTS_OFF,
 	PS_LIVE,
+	PS_METRICS_OFF,
 	PS_ORGANIZATIONS,
 	PS_PENDING_ORG,
 	PS_STARTING,
@@ -122,6 +123,11 @@ it("PlanetScale card", async () => {
 				const u = yield* given({ ...LIVE, status: { ok: PS_DEGRADED } })
 				u.expect(text("Needs attention")).toExist()
 				u.expect(text("The last poll failed: PlanetScale answered 503")).toExist()
+				// switched off, the silence is what was asked for
+				const v = yield* given({ ...LIVE, status: { ok: PS_METRICS_OFF } })
+				v.expect(text("Connected")).toExist()
+				v.expect(text("Needs attention")).toBeAbsent()
+				v.expect(text("Streaming branch metrics")).toBeAbsent()
 			}),
 		),
 	).resolves.toBeUndefined()

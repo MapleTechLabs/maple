@@ -93,8 +93,8 @@ export const planetscaleFlowSpec = (inputs: PlanetscaleFlowInputs): FlowSpec => 
 		status !== null && status.connected && !blocked && !unsaved
 			? planetscaleChoice(status, databases)
 			: null
-	const live =
-		status === null || !status.connected ? "pending" : derivePlanetScaleSetup(status, inputs.nowMs).live
+	const setup = status === null || !status.connected ? null : derivePlanetScaleSetup(status, inputs.nowMs)
+	const live = setup?.live ?? "pending"
 	return {
 		stages: ["connect", "choose", "live"],
 		connected,
@@ -116,9 +116,11 @@ export const planetscaleFlowSpec = (inputs: PlanetscaleFlowInputs): FlowSpec => 
 						? "Pick an organization to continue."
 						: "Save the selection to continue.",
 			live:
-				live === "healthy"
-					? "Live. Maple collects branch metrics on its own."
-					: "Saved. Safe to leave while collection starts.",
+				setup?.health === "off"
+					? "Saved. Branch metrics are off."
+					: live === "healthy"
+						? "Live. Maple collects branch metrics on its own."
+						: "Saved. Safe to leave while collection starts.",
 		},
 	}
 }

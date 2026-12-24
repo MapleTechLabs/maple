@@ -50,6 +50,12 @@ export const PS_SERVICE_TOKEN = status({
 	api_metrics: null,
 	scrape_target: { ...LIVE_FIELDS.scrape_target, exclude_branches: [], last_scrape_at: iso(30_000) },
 })
+/** Branch metrics switched off an hour ago, so the last poll is older than a stall. */
+export const PS_METRICS_OFF = status({
+	...LIVE_FIELDS,
+	metrics_enabled: false,
+	api_metrics: { last_polled_at: iso(3_600_000), last_error: null },
+})
 export const PS_PENDING_ORG = status({ pending_org_selection: true })
 /** Connected, the inventory still listing and no poll landed yet: the card watches for first metrics. */
 export const PS_STARTING = status({
@@ -166,6 +172,7 @@ export const PLANETSCALE_STATES: ReadonlyArray<readonly [string, PlanetscaleCase
 	["webhooks-pending", { ...live, status: { ok: PS_WEBHOOKS_PENDING } }],
 	["webhooks-failing", { ...live, status: { ok: PS_WEBHOOKS_FAILING } }],
 	["webhooks-optional", { ...live, status: { ok: PS_WEBHOOKS_OPTIONAL } }],
+	["metrics-off", { ...live, status: { ok: PS_METRICS_OFF } }],
 	["events-off", { ...live, status: { ok: PS_EVENTS_OFF } }],
 	["feature-saving", { ...live, isFeatureSaving: true }],
 	["picker-loading", { ...live, picker: {} }],

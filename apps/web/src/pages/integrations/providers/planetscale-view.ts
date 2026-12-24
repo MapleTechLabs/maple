@@ -170,7 +170,7 @@ const Connected = (h: H, inputs: PlanetscaleViewInputs, status: V2PlanetScaleInt
 					: setup.live === "attention"
 						? Badge(h, { variant: "warn" }).children("Needs attention")
 						: Badge(h, { variant: "secondary" }).children("Starting"),
-				isLive
+				isLive && setup.health !== "off"
 					? ["Streaming branch metrics from", " ", organization]
 					: ["Connected to", " ", organization],
 				[
