@@ -196,7 +196,14 @@ export const renderPayload = (event: ErrorIssueEventDocument): string | null => 
 				: null
 		}
 		case "state_change":
+		case "unsnooze":
 			return payloadString(p.note)
+		case "snooze": {
+			const until = payloadString(p.snoozeUntil)
+			const note = payloadString(p.note)
+			const line = until ? `until ${DateTime.formatIso(DateTime.makeUnsafe(Number(until)))}` : null
+			return line && note ? `${line}: ${note}` : (line ?? note)
+		}
 		case "ai_triage":
 			return payloadString(p.summary)
 		case "anomaly_linked": {

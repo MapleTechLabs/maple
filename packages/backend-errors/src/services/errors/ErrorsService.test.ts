@@ -366,6 +366,15 @@ describe("ErrorsService.claimIssue audit events", () => {
 					snoozeUntil: null,
 				})
 				assert.isNull(cleared.snoozeUntil)
+
+				const events = yield* loadEventsForIssue(issueId)
+				assert.sameDeepMembers(
+					Arr.map(events, ({ type, payloadJson }) => ({ type, payloadJson })),
+					[
+						{ type: "snooze", payloadJson: { snoozeUntil: Date.parse(until) } },
+						{ type: "unsnooze", payloadJson: {} },
+					],
+				)
 			}).pipe(Effect.provide(makeErrorsLayer())),
 	)
 })
