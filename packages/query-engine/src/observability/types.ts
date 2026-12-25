@@ -275,6 +275,8 @@ export interface MineLogPatternsOutput {
 	readonly timeRange: TimeRange
 	readonly sampleSize: number
 	readonly totalSampled: number
+	/** Templates found in the sample, of which `patterns` holds the top ones. */
+	readonly patternCount?: number
 	readonly patterns: ReadonlyArray<LogPattern>
 }
 

@@ -67,6 +67,7 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 				timeRange: { start: st, end: et },
 				totalSampled: result.totalSampled,
 				sampleSize: result.sampleSize,
+				patternCount: result.patternCount,
 				patterns: result.patterns,
 				filters: resolved.filters,
 			}
@@ -95,6 +96,15 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 			return {
 				title: `Log Patterns (${output.patterns.length} templates from ${formatNumber(output.totalSampled)} sampled logs)`,
 				scope,
+				...(output.patternCount !== undefined && output.patternCount > output.patterns.length
+					? {
+							truncation: {
+								shown: output.patterns.length,
+								total: output.patternCount,
+								noun: "templates",
+							},
+						}
+					: undefined),
 				blocks: [
 					doc.text(
 						Arr.join(
