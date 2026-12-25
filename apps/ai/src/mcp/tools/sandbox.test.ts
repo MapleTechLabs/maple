@@ -240,6 +240,17 @@ describe("the sandbox tools", () => {
 			assert.include(file.text, "Output was cut at 48 KiB.")
 			assert.include(file.text, "start_line=13")
 
+			const minified = yield* call(
+				"sandbox_read_file",
+				{ repository: "octo/shop", path: "dist/a.js", start_line: 3 },
+				{ readFile: () => cut("3: var a=1;var b") },
+			)
+			assert.strictEqual(
+				Schema.decodeUnknownSync(SandboxReadFileOutput)(minified.structured).lineCut,
+				true,
+			)
+			assert.include(minified.text, "Line 3 alone is longer than that and only its start is shown.")
+
 			const grep = yield* call(
 				"sandbox_grep",
 				{ repository: "octo/shop", pattern: "x" },

@@ -175,6 +175,8 @@ export const SandboxReadFileOutput = Schema.Struct({
 	lines: Schema.Array(Schema.String),
 	/** The container cut the output at its byte cap, so `endLine` is the last whole line kept. */
 	truncated: Schema.optionalKey(Schema.Boolean),
+	/** The first line alone is over that cap: `lines` holds only its start, which line paging cannot continue. */
+	lineCut: Schema.optionalKey(Schema.Boolean),
 })
 
 export const SandboxExecOutput = Schema.Struct({

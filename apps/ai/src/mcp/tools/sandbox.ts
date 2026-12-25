@@ -498,9 +498,11 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			const numbered = markerIndex === -1 ? body : body.slice(0, markerIndex)
 			const whole =
 				numbered.at(-1) === "" ? numbered.slice(0, Num.decrement(numbered.length)) : numbered
-			// A cut answer ends mid-line and has lost the total, which is printed last.
+			// A cut answer has lost the total, which is printed last, and ends mid-line unless a newline came last.
 			const isCut = result.truncated && markerIndex === -1
-			const lines = isCut && whole.length > 1 ? whole.slice(0, Num.decrement(whole.length)) : whole
+			const endsMidLine = isCut && numbered.at(-1) !== ""
+			const isLineCut = endsMidLine && whole.length === 1
+			const lines = endsMidLine && !isLineCut ? whole.slice(0, Num.decrement(whole.length)) : whole
 			return {
 				repository: Str.trim(repository),
 				...Option.match(Option.fromUndefinedOr(ref), {
@@ -522,6 +524,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				}),
 				lines,
 				...(isCut ? { truncated: true } : undefined),
+				...(isLineCut ? { lineCut: true } : undefined),
 			}
 		}),
 		render: (output) => {
@@ -540,6 +543,13 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				blocks: [
 					doc.untrusted(Arr.join(output.lines, "\n")),
 					...(output.truncated === true ? [doc.text(OUTPUT_CUT)] : []),
+					...(output.lineCut === true
+						? [
+								doc.text(
+									`Line ${output.startLine} alone is longer than that and only its start is shown. Read the rest of it with sandbox_exec, for example awk with 'NR == ${output.startLine} { print substr($0, 40000, 40000) }'.`,
+								),
+							]
+						: []),
 				],
 				...(truncated
 					? {
