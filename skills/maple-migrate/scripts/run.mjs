@@ -37,7 +37,7 @@ const USAGE = `node .maple-migration/run.mjs <command>
 const EXIT = { failed: 1, usage: 2, records: 3, access: 4, refused: 5, later: 6 }
 const USER_AGENT = "maple-migrate/1"
 /** Tools whose adapter comes from Maple. */
-const READY = ["sentry", "posthog", "signoz"]
+const READY = ["sentry", "datadog", "posthog", "signoz"]
 const SIGNALS = ["logs", "traces", "metrics", "events", "issues"]
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS

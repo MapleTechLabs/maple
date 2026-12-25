@@ -43,7 +43,7 @@ const { values: options } = parseArgs({
 	},
 })
 
-const READY = ["sentry", "posthog", "signoz"]
+const READY = ["sentry", "datadog", "posthog", "signoz"]
 const adapters = options.adapter ?? (options.fake ? READY : [])
 if (adapters.length === 0)
 	throw new Error(`Name a tool with --adapter: ${Arr.join(READY, ", ")}. Or use --fake.`)

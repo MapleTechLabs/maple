@@ -278,7 +278,7 @@ export const StartFactsPanel = (h: H) =>
 			ExplainedRow(h, {
 				icon: "PlugIcon",
 				title: "Works with any tool",
-				detail: "Sentry, PostHog and SigNoz are ready. For any other tool, your agent writes the script from our spec.",
+				detail: "Sentry, Datadog, PostHog and SigNoz are ready. For any other tool, your agent writes the script from our spec.",
 			}),
 			ExplainedRow(h, {
 				icon: "ShieldCheckIcon",

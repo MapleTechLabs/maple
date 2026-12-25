@@ -11,7 +11,7 @@ You are connected. Now find the tools this code sends its data to. (Step: find, 
 
 1. Read https://maple.dev/migrate.md and follow it.
 2. Search the code for every tool it sends logs, traces, metrics, events or errors to: packages, SDK setup, environment variable names, collector and deploy config.
-3. Report them all with \`report_migration_tools\`, each as \`found\`. Short names of the tools Maple has an adapter for: sentry, posthog, signoz. Any other tool works too, you write its adapter.
+3. Report them all with \`report_migration_tools\`, each as \`found\`. Short names of the tools Maple has an adapter for: sentry, datadog, posthog, signoz. Any other tool works too, you write its adapter.
 4. Report the services that send to them with \`report_migration_services\`.
 5. If there is no tool at all, call \`report_migration_tools\` with no tools and \`finished\` true.
 

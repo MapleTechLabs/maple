@@ -59,7 +59,7 @@ export const MigrationToolSlug = Schema.String.check(Schema.isPattern(MIGRATION_
 })
 
 /** Tools Maple ships an adapter for. Any other tool works too: the agent writes its adapter. */
-export const READY_MIGRATION_TOOLS = ["sentry", "posthog", "signoz"] as const
+export const READY_MIGRATION_TOOLS = ["sentry", "datadog", "posthog", "signoz"] as const
 
 /** The tool whose adapter this one uses: `datadog-eu` is a second account of `datadog`. */
 export const readyMigrationToolOf = (tool: string) =>
