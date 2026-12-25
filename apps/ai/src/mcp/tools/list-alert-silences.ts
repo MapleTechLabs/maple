@@ -32,9 +32,9 @@ export function registerListAlertSilencesTool(server: McpToolRegistrar) {
 			if (params.status === undefined && params.offset > 0)
 				return yield* new McpInvalidInputError({
 					message:
-						"offset pages one status at a time: the default view shares one page between active and scheduled silences. Pass status too.",
+						"offset pages one status at a time: the default view shares one page between active and scheduled silences. Pass status too; offset then counts that status from its first silence.",
 					parameter: "status",
-					example: `status: "active", offset: ${params.offset}`,
+					example: `status: "active", offset: 0`,
 				})
 			const tenant = yield* CurrentMcpTenant
 			const silences = yield* AlertSilencesService
