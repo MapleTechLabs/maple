@@ -121,6 +121,20 @@ describe("alert rule editor steps", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// a trace query filters on one service, so a template picked for two stays Built-in
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: {} })
+					const serviceNames = ["checkout", "api"]
+					send(s, Msg.ClickedSignalKind({ kind: "builtin" }))
+					send(s, Msg.ChangedChips({ id: "rule-services", selected: serviceNames }))
+					send(s, Msg.ClickedTemplate({ id: "high_error_rate" }))
+					expect(s.model.form).toMatchObject({ signalType: "error_rate", serviceNames })
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// an added tag is canonical and listed once; one no longer selected goes
 		await expect(
 			run(

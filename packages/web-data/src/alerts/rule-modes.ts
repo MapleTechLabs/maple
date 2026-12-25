@@ -1,12 +1,10 @@
 import type { AlertSignalType } from "@maple/domain/http"
+import { normalizeKey, parseWhereClause, quoteWhereValue, splitCsv } from "@maple/domain/where-clause"
 import {
-	hasNoWhereSpelling,
-	normalizeKey,
-	parseWhereClause,
-	quoteWhereValue,
-	splitCsv,
-} from "@maple/domain/where-clause"
-import { createQueryDraft, type QueryBuilderQueryDraft } from "@maple/query-client/query-builder"
+	buildTimeseriesQuerySpec,
+	createQueryDraft,
+	type QueryBuilderQueryDraft,
+} from "@maple/query-client/query-builder"
 
 import {
 	anomalyRuleForm,
@@ -15,7 +13,7 @@ import {
 	formThresholdToDomain,
 	type RuleFormState,
 } from "./form-utils"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Equal, String as Str } from "effect"
 
 /**
  * The ways to write a rule. Built-in covers the five canned trace signals; Anomaly pages on what
@@ -77,7 +75,10 @@ const scopeFilters = (scope: RuleScope): ReadonlyArray<{ readonly field: string;
 	Arr.filter(
 		[
 			{ field: "service.name =", value: Arr.join(savedNames(scope.serviceNames), ",") },
-			{ field: "deployment.environment =", value: Arr.join(savedNames(scope.environments), ",") },
+			{
+				field: "deployment.environment =",
+				value: Arr.join(Arr.dedupe(savedNames(scope.environments)), ","),
+			},
 			...Arr.map(savedNames(scope.excludeServiceNames), (value) => ({
 				field: "service.name !=",
 				value,
@@ -86,9 +87,17 @@ const scopeFilters = (scope: RuleScope): ReadonlyArray<{ readonly field: string;
 		({ value }) => value !== "",
 	)
 
-/** A scope no query can filter on: as a query, the rule would cover more than it names. */
-const isScopeUnwritable = (scope: RuleScope): boolean =>
-	Arr.some(scopeFilters(scope), ({ value }) => hasNoWhereSpelling(value))
+/** Whether the query the alert compiler builds from this rule filters on exactly the rule's scope. */
+const queryKeepsScope = (form: RuleFormState): boolean => {
+	const { query, warnings } = buildTimeseriesQuerySpec(builtinToQueryDraft(form))
+	if (query?.kind !== "timeseries" || query.source !== "traces" || warnings.length > 0) return false
+	const { serviceName, environments = [], excludedServiceNames = [] } = query.filters ?? {}
+	return (
+		Equal.equals(Arr.fromNullishOr(serviceName), savedNames(form.serviceNames)) &&
+		Equal.equals(environments, Arr.dedupe(savedNames(form.environments))) &&
+		Equal.equals(excludedServiceNames, savedNames(form.excludeServiceNames))
+	)
+}
 
 /**
  * A built-in throughput floor counts an empty window as zero and fires (`compileRulePlan`). A query
@@ -103,7 +112,7 @@ const firesOnEmptyWindow = (
 
 /** Whether a built-in rule would watch something else, or less, once it is a query. */
 export const losesMeaningAsQuery = (form: RuleFormState): boolean =>
-	builtinAggregation(form.signalType) === null || firesOnEmptyWindow(form) || isScopeUnwritable(form)
+	builtinAggregation(form.signalType) === null || firesOnEmptyWindow(form) || !queryKeepsScope(form)
 
 /** What a built-in rule filters on, as the editable query-builder draft. */
 export function builtinToQueryDraft(form: RuleFormState): QueryBuilderQueryDraft {
