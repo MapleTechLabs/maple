@@ -1,5 +1,20 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve as absolute } from "node:path"
+import {
+	closeSync,
+	constants,
+	existsSync,
+	fstatSync,
+	lstatSync,
+	mkdtempSync,
+	openSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs"
+import { homedir } from "node:os"
+import { dirname, join, resolve } from "node:path"
 
 const linksIn = (dir: string): ReadonlyArray<string> =>
 	readdirSync(dir).flatMap((entry) => {
@@ -12,27 +27,27 @@ const isLink = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isS
 
 const contains = (folder: string, real: string) => real === folder || real.startsWith(`${folder}/`)
 
-/** The real location of `path`, or of its nearest parent that exists. */
-const resolve = (path: string): string => {
-	if (existsSync(path)) return realpathSync(path)
-	// A dangling link: writing to it would create its target, wherever that is.
-	if (isLink(path)) throw new Error(`${path} is a link to nothing`)
-	return resolve(dirname(path))
+/** Where a write to the absolute `path` would land, step by step as the system does it, `..` and links included. */
+const realTarget = (path: string, hops = 0): string => {
+	if (hops > 32) throw new Error(`${path} is a loop of links`)
+	return path.split("/").reduce((parent, step) => {
+		if (step === "" || step === ".") return parent
+		if (step === "..") return dirname(parent)
+		const next = join(parent, step)
+		if (existsSync(next)) return realpathSync(next)
+		// A dangling link: writing to it creates its target. Joined as text, so its own `..` are walked too.
+		if (!isLink(next)) return next
+		const target = readlinkSync(next)
+		return realTarget(target.startsWith("/") ? target : `${parent}/${target}`, hops + 1)
+	}, "/")
 }
 
-/**
- * Every write and delete of the harness goes through here, so none can land outside `folder`.
- * A `folder` inside one of the real paths in `forbidden` is refused before anything is created.
- */
-export const sandbox = (folder: string, forbidden: ReadonlyArray<string> = []) => {
-	const wanted = resolve(absolute(folder))
-	const inside = forbidden.find((path) => contains(path, wanted))
-	if (inside !== undefined) throw new Error(`${folder} must be outside ${inside}`)
-	mkdirSync(absolute(folder), { recursive: true })
-	const root = realpathSync(folder)
+/** Every write and delete of the harness goes through here, and stays in the new folder this makes. */
+export const sandbox = (prefix: string) => {
+	const root = realpathSync(mkdtempSync(prefix))
 	/** `path`, once its real location is known to be inside. */
 	const own = (path: string): string => {
-		const real = resolve(path)
+		const real = realTarget(resolve(path))
 		if (!contains(root, real)) throw new Error(`${path} resolves to ${real}, outside ${root}`)
 		return path
 	}
@@ -46,6 +61,42 @@ export const sandbox = (folder: string, forbidden: ReadonlyArray<string> = []) =
 			for (const link of linksIn(own(dir))) own(link)
 		},
 	}
+}
+
+/** Paths the file tools were given that lead out of `dir`. Relative ones start at `cwd`. */
+export const strayWrites = (dir: string, cwd: string, paths: ReadonlyArray<string>) =>
+	paths.filter((path) => {
+		const absolute = path.replace(/^~(?=\/|$)/, homedir())
+		return !contains(
+			realpathSync(dir),
+			realTarget(absolute.startsWith("/") ? absolute : `${cwd}/${absolute}`),
+		)
+	})
+
+/** The text of a file a run left in `dir`, or undefined when it is missing, no plain file or leads out. */
+export const readInside = (dir: string, path: string): string | undefined => {
+	if (!existsSync(path)) return undefined
+	const real = realpathSync(path)
+	if (!contains(realpathSync(dir), real)) return undefined
+	// Opened without following links or waiting on a pipe. A second hard link could be a file from elsewhere.
+	const file = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+	const stat = fstatSync(file)
+	const text = stat.isFile() && stat.nlink === 1 ? readFileSync(file, "utf8") : undefined
+	closeSync(file)
+	return text
+}
+
+/** Whether `dir`/repo keeps all its git data in `dir`: no link out and no pointer to another repository. */
+export const isOwnRepository = (dir: string) => {
+	const root = realpathSync(dir)
+	const data = join(root, "repo/.git")
+	return (
+		existsSync(data) &&
+		realpathSync(data) === data &&
+		lstatSync(data).isDirectory() &&
+		!["objects/info/alternates", "commondir"].some((pointer) => existsSync(join(data, pointer))) &&
+		linksIn(data).every((link) => contains(root, realTarget(link)))
+	)
 }
 
 /** Claude Code settings for one run in `dir`, by someone whose home folder is `home`. */

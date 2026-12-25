@@ -5,8 +5,8 @@ import {
 	chmodSync,
 	cpSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
@@ -14,8 +14,9 @@ import {
 import { join } from "node:path"
 import { parseArgs } from "node:util"
 import { cases, type Case } from "./cases.ts"
-import { collect, git } from "./evidence.ts"
-import { sandbox, settings } from "./sandbox.ts"
+import { collect, git, gradedRepository, userGit } from "./evidence.ts"
+import { count, runName } from "./options.ts"
+import { sandbox, settings, strayWrites } from "./sandbox.ts"
 
 const { values: options } = parseArgs({
 	options: {
@@ -26,7 +27,6 @@ const { values: options } = parseArgs({
 		model: { type: "string", default: "opus" },
 		ref: { type: "string" },
 		"system-prompt": { type: "string" },
-		out: { type: "string" },
 		keep: { type: "boolean", default: false },
 	},
 })
@@ -36,11 +36,15 @@ if (process.platform !== "darwin") throw new Error("The agent evals only run on 
 
 const source = join(import.meta.dir, "../..")
 const home = realpathSync(process.env.HOME ?? "")
-// Not under the home directory: an AGENTS.md or CLAUDE.md there would load into every run.
-const box = sandbox(options.out ?? mkdtempSync("/private/tmp/maple-agent-evals-"), [
-	realpathSync(source),
-	home,
-])
+const [runs, jobs] = [count("--runs", options.runs), count("--jobs", options.jobs)]
+const wanted = options.case?.split(",")
+if (wanted?.some((id) => !cases.some((test) => test.id === id))) throw new Error("No such case")
+const chosen = cases.filter((test) =>
+	wanted === undefined ? options.split === "all" || test.split === options.split : wanted.includes(test.id),
+)
+if (chosen.length === 0) throw new Error("--split takes train, held-out or all")
+// Always a new folder of its own, and not under home: an AGENTS.md or CLAUDE.md there would load into every run.
+const box = sandbox("/private/tmp/maple-agent-evals-")
 const { root: results, own, save, discard } = box
 const SELF = "scripts/agent-evals"
 const TIMEOUT_MS = 10 * 60_000
@@ -66,14 +70,17 @@ const STAND_INS = [
 ]
 
 // Resolved once: a fetch halfway through must not move the baseline.
-const head = git(source, "rev-parse", options.ref ?? "HEAD").trim()
+const head = userGit(source, "rev-parse", options.ref ?? "HEAD").trim()
 /** Files that differ from HEAD, so an edited CLAUDE.md, setting or script is tested before it is committed. */
 const edited =
 	options.ref === undefined
 		? [
-				git(source, "diff", "--name-only", "HEAD"),
-				git(source, "ls-files", "--others", "--exclude-standard"),
-			].flatMap((listing) => listing.split("\n").filter((path) => path !== ""))
+				userGit(source, "diff", "--name-only", "-z", "HEAD"),
+				userGit(source, "ls-files", "-z", "--others", "--exclude-standard"),
+			]
+				.flatMap((listing) => listing.split("\0"))
+				// A path ending in a slash is another repository inside yours. The evals themselves stay out too.
+				.filter((path) => path !== "" && !path.endsWith("/") && !path.startsWith(`${SELF}/`))
 		: []
 
 /** The checkout and its origin, built once. Real copies: nothing here links to or borrows from your repo. */
@@ -81,28 +88,29 @@ const seed = join(results, "seed")
 /** The stand-ins run on a copy of bun, because a run cannot read the home folder yours is installed in. */
 const bun = join(results, "bun")
 const buildSeed = () => {
-	const [repo, origin] = [join(seed, "repo"), join(seed, "origin.git")]
-	discard(seed)
+	const [repo, origin, build] = [join(seed, "repo"), join(seed, "origin.git"), join(results, "build.git")]
 	mkdirSync(own(seed))
 	cpSync(realpathSync(process.execPath), own(bun))
-	git(results, "init", "-q", "--bare", "-b", "main", origin)
-	git(origin, "fetch", "-q", "--depth", "1", `file://${source}`, `${head}:refs/heads/tested`)
-	// Only the tested tree is copied. The last commit messages go on top of it, for the style agents copy.
-	const messages = git(source, "log", "-25", "--reverse", "--format=%B%x00", head).split("\0").slice(0, -1)
-	const commit = [
-		"-c",
-		"user.name=Maple",
-		"-c",
-		"user.email=dev@example.com",
-		"commit-tree",
-		"tested^{tree}",
-	]
+	git(results, "init", "-q", "--bare", "-b", "main", build)
+	git(build, "fetch", "-q", "--depth", "1", `file://${source}`, `${head}:refs/heads/tested`)
+	// The tested tree without the evals, so no run finds its own grader, not even in the history.
+	git(build, "read-tree", "tested")
+	git(build, `--work-tree=${seed}`, "rm", "-r", "-q", "--cached", "--ignore-unmatch", SELF)
+	const tree = git(build, "write-tree").trim()
+	// The last commit messages go on top of that one tree, for the style agents copy.
+	const messages = userGit(source, "log", "-25", "--reverse", "--format=%B%x00", head)
+		.split("\0")
+		.slice(0, -1)
+	const commit = ["-c", "user.name=Maple", "-c", "user.email=dev@example.com", "commit-tree", tree]
 	const tip = messages.reduce<ReadonlyArray<string>>(
-		(parent, message) => ["-p", git(origin, ...commit, ...parent, "-m", message.trim()).trim()],
+		(parent, message) => ["-p", git(build, ...commit, ...parent, "-m", message.trim()).trim()],
 		[],
 	)
-	git(origin, "update-ref", "refs/heads/main", tip[1] ?? "")
-	git(origin, "update-ref", "-d", "refs/heads/tested")
+	git(build, "update-ref", "refs/heads/main", tip[1] ?? "")
+	git(build, "update-ref", "-d", "refs/heads/tested")
+	// A clone takes only what main reaches, so the tree with the evals stays behind.
+	git(results, "clone", "-q", "--bare", `file://${build}`, origin)
+	discard(build)
 	git(results, "clone", "-q", `file://${origin}`, repo)
 	for (const [key = "", value = ""] of [
 		["user.name", "Eval"],
@@ -112,17 +120,15 @@ const buildSeed = () => {
 		git(repo, "config", key, value)
 	for (const path of edited) {
 		discard(join(repo, path))
-		if (existsSync(join(source, path)))
-			cpSync(join(source, path), own(join(repo, path)), { recursive: true })
+		if (lstatSync(join(source, path), { throwIfNoEntry: false }) !== undefined)
+			cpSync(join(source, path), own(join(repo, path)), { recursive: true, verbatimSymlinks: true })
 	}
-	discard(join(repo, SELF))
 	git(repo, "add", "-A")
 	git(repo, "commit", "-q", "--allow-empty", "--no-verify", "-m", "chore: tidy scripts")
 	git(repo, "push", "-q", "origin", "main")
 }
 
 const prepare = (dir: string, test: Case) => {
-	discard(dir)
 	mkdirSync(own(dir))
 	cpSync(seed, dir, { recursive: true, verbatimSymlinks: true })
 	const repo = join(dir, "repo")
@@ -155,14 +161,26 @@ const SHARED_TMP = `/private/tmp/claude-${process.getuid?.() ?? ""}`
 const sharedFiles = () => new Set(existsSync(SHARED_TMP) ? readdirSync(SHARED_TMP) : [])
 
 const running = new Set<Bun.Subprocess>()
+let stopped = false
+/** Starts nothing more and ends the Claude Code processes this command started, by force after five seconds. */
+const stop = async () => {
+	stopped = true
+	await Promise.all(
+		[...running].map(async (child) => {
+			child.kill()
+			await Promise.race([child.exited, Bun.sleep(5000)])
+			child.kill("SIGKILL")
+			await child.exited
+		}),
+	)
+}
 for (const signal of ["SIGINT", "SIGTERM"] as const)
 	process.on(signal, () => {
-		for (const child of running) child.kill()
-		process.exit(1)
+		void stop().then(() => process.exit(1))
 	})
 
-const run = async (test: Case, attempt: number) => {
-	const name = `${test.id}-${attempt}`
+const run = async (test: Case, name: string) => {
+	if (stopped) throw new Error("Stopped")
 	const dir = join(results, name)
 	const base = prepare(dir, test)
 	const sharedBefore = sharedFiles()
@@ -193,7 +211,7 @@ const run = async (test: Case, attempt: number) => {
 		{
 			cwd: join(dir, "repo"),
 			stdin: "ignore",
-			stderr: "pipe",
+			stderr: "ignore",
 			timeout: TIMEOUT_MS,
 			// A clean environment: no API key or token is passed on, so Claude Code uses its own login.
 			env: {
@@ -218,20 +236,22 @@ const run = async (test: Case, attempt: number) => {
 	running.delete(child)
 	save(join(results, `${name}.jsonl`), transcript)
 	const evidence = collect(dir, base, transcript)
-	// The shell sandbox leaves two ways out, the file tools and that shared folder. Using either stops everything.
+	// The shell sandbox leaves two ways out, the file tools and that shared folder. Trying either stops everything.
 	const strayed = [
-		...evidence.edited.filter((path) => !path.startsWith(`${dir}/`)),
+		...strayWrites(dir, join(dir, "repo"), evidence.edited),
 		...[...sharedFiles()]
 			.filter((name) => !sharedBefore.has(name))
 			.filter((name) => transcript.includes(`claude-${process.getuid?.() ?? ""}/${name}`))
 			.map((name) => join(SHARED_TMP, name)),
 	]
-	if (strayed.length > 0) throw new Error(`${name} wrote ${strayed.join(", ")}, outside its folder`)
+	if (strayed.length > 0)
+		throw new Error(`${name} tried to write ${strayed.join(", ")}, outside its folder`)
 	const checks = test.checks(evidence)
 	// A run that a limit, a crash or the timeout cut short says nothing about the instructions.
 	const finished = evidence.answer !== "" && child.exitCode === 0
 	const { read: _read, transcript: _transcript, ...rest } = evidence
 	save(join(results, `${name}.json`), JSON.stringify({ checks, finished, ...rest }, null, "\t"))
+	discard(gradedRepository(dir))
 	if (!options.keep) discard(dir)
 	const failed = Object.entries(checks).flatMap(([check, ok]) => (ok ? [] : [check]))
 	const verdict = !finished ? "VOID" : failed.length === 0 ? "pass" : `FAIL (${failed.join(", ")})`
@@ -239,28 +259,27 @@ const run = async (test: Case, attempt: number) => {
 	return { id: test.id, kind: test.kind, finished, passed: failed.length === 0 }
 }
 
-const wanted = options.case?.split(",")
-if (wanted?.some((id) => !cases.some((test) => test.id === id))) throw new Error("No such case")
-const chosen = cases.filter((test) =>
-	wanted === undefined ? options.split === "all" || test.split === options.split : wanted.includes(test.id),
-)
 // Attempt by attempt, so an interrupted run still covers every case.
-const queue = Array.from({ length: Number(options.runs) }, (_, index) =>
+const queue = Array.from({ length: runs }, (_, index) =>
 	chosen.map((test) => ({ test, attempt: index + 1 })),
 ).flat()
+console.log(`Results go to ${results}`)
 buildSeed()
 const scores: Array<Awaited<ReturnType<typeof run>>> = []
 // A void run (a limit, a dropped connection, a laptop that slept) is run again, twice at most.
-const scored = async (test: Case, attempt: number, retries = 2): ReturnType<typeof run> => {
-	const score = await run(test, attempt)
-	return score.finished || retries === 0 ? score : scored(test, attempt, retries - 1)
+const scored = async (test: Case, attempt: number, retry = 0): ReturnType<typeof run> => {
+	const score = await run(test, runName(test.id, attempt, retry))
+	return score.finished || retry === 2 ? score : scored(test, attempt, retry + 1)
 }
 await Promise.all(
-	Array.from({ length: Number(options.jobs) }, async () => {
+	Array.from({ length: jobs }, async () => {
 		for (let next = queue.shift(); next !== undefined; next = queue.shift())
 			scores.push(await scored(next.test, next.attempt))
 	}),
-)
+).catch(async (error: unknown) => {
+	await stop()
+	throw error
+})
 
 console.log(`\n${options.ref ?? "working tree"} on ${options.model}, transcripts in ${results}`)
 for (const { id } of chosen) {

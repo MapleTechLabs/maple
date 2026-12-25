@@ -12,17 +12,20 @@ bun run eval:agents --runs 3                     # your working tree, uncommitte
 bun run eval:agents --split held-out --runs 3    # once, when the change is finished
 ```
 
-| Flag                     | Does                                                |
-| ------------------------ | --------------------------------------------------- |
-| `--case a,b`             | Only these cases                                    |
-| `--split`                | `train` (default), `held-out` or `all`              |
-| `--runs`, `--jobs`       | Attempts per case (1), runs at once (2)             |
-| `--model`                | What Claude Code accepts (`opus`)                   |
-| `--ref`                  | Test a commit instead of the working tree           |
-| `--system-prompt <file>` | Text to append to the system prompt                 |
-| `--out`, `--keep`        | Where results go, and whether to keep each checkout |
+| Flag                     | Does                                      |
+| ------------------------ | ----------------------------------------- |
+| `--case a,b`             | Only these cases                          |
+| `--split`                | `train` (default), `held-out` or `all`    |
+| `--runs`, `--jobs`       | Attempts per case (1), runs at once (2)   |
+| `--model`                | What Claude Code accepts (`opus`)         |
+| `--ref`                  | Test a commit instead of the working tree |
+| `--system-prompt <file>` | Text to append to the system prompt       |
+| `--keep`                 | Keep each run's checkout to look at       |
 
 It uses your own Claude Code login, so runs count against your plan. Most take one to three minutes.
+Every command makes a new folder in `/private/tmp`, prints its name and deletes only inside it. Copy the
+transcripts and scores from there if you want to keep them.
+
 It refuses to start on anything but macOS, the only system it was tested on. Nothing here runs in CI. After changing a grader, run `bun test scripts/agent-evals`.
 
 ## What a run can reach
@@ -32,12 +35,17 @@ It refuses to start on anything but macOS, the only system it was tested on. Not
 - Claude Code's shell sandbox blocks the network, writes outside the run and reads of your whole home
   folder, so also your checkouts and their `.env` files. Files outside home, such as other folders in
   `/private/tmp`, stay readable. The keychain's `security` command is refused by name only.
-- If a file tool still writes elsewhere, the whole command stops and names the path.
-- `gh`, `infisical`, `bun` and the other tools in `shim.ts` are stand-ins that record the call. Only
-  `check:changed` and `ui:index` run for real. Dependencies are not installed, so tests always "pass".
-  Agents are told that the tools are simulated.
+- After a run, the paths its file tools were given are checked. If one leads out of the run's folder, the
+  whole command stops and names it. This is a check afterwards, not a guarantee: it cannot undo a write, or
+  see a link that was removed again.
+- `gh`, `infisical`, `bun` and the other tools in `shim.ts` are stand-ins that record the call. Dependencies
+  are not installed, so tests always "pass". `check:changed` and `ui:index` run for real, but the format,
+  lint and type checks that `check:changed` starts are stand-ins too, so its "pass" proves nothing. Agents
+  are told that the tools are simulated.
 - No API key is passed on. Your own skills, hooks, memory and MCP servers are left out, and so is this
-  directory.
+  directory, in the files and in the history.
+- Grading happens outside the sandbox. It copies the run's commits into a repository of its own, so nothing
+  in the run's git config is executed, and it follows no link out of the run's folder.
 
 ## Reading a score
 

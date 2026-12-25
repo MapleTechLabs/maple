@@ -1,17 +1,8 @@
 import { afterAll, expect, test } from "bun:test"
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	realpathSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { sandbox, settings } from "./sandbox.ts"
+import { sandbox, settings, strayWrites } from "./sandbox.ts"
 
 const parent = mkdtempSync(join(tmpdir(), "agent-evals-test-"))
 afterAll(() => rmSync(parent, { recursive: true, force: true }))
@@ -20,7 +11,7 @@ mkdirSync(outside)
 writeFileSync(join(outside, "theirs.txt"), "theirs")
 
 const fresh = (name: string) => {
-	const box = sandbox(join(parent, name))
+	const box = sandbox(join(parent, `${name}-`))
 	mkdirSync(join(box.root, "repo/node_modules"), { recursive: true })
 	return box
 }
@@ -42,24 +33,45 @@ test("a planted link out is refused, for the run, for writes and for deletes", (
 	expect(existsSync(join(outside, "theirs.txt"))).toBe(true)
 })
 
-test("a dangling link and a path outside are refused", () => {
+test("a link to nothing outside and a path outside are refused", () => {
 	const box = fresh("dangling")
 	symlinkSync(join(outside, "new.txt"), join(box.root, "repo/new.txt"))
-	expect(() => box.assertContained(join(box.root, "repo"))).toThrow("link to nothing")
-	expect(() => box.save(join(box.root, "repo/new.txt"), "mine")).toThrow("link to nothing")
+	expect(() => box.assertContained(join(box.root, "repo"))).toThrow("outside")
+	expect(() => box.save(join(box.root, "repo/new.txt"), "mine")).toThrow("outside")
 	expect(() => box.discard(outside)).toThrow("outside")
 	expect(() => box.save(join(box.root, "../planted-sibling"), "mine")).toThrow("outside")
 })
 
-test("a results folder in a forbidden place is refused, through a link too, and nothing is created", () => {
-	const forbidden = join(realpathSync(parent), "forbidden")
-	mkdirSync(forbidden)
-	const link = join(parent, "link-to-forbidden")
-	symlinkSync(forbidden, link)
-	for (const folder of [forbidden, join(forbidden, "new/results"), join(link, "new/results")])
-		expect(() => sandbox(folder, [forbidden])).toThrow("must be outside")
-	expect(readdirSync(forbidden)).toEqual([])
-	expect(sandbox(join(parent, "forbidden-sibling"), [forbidden]).root).toEndWith("forbidden-sibling")
+test("two sandboxes never share a folder, and a used one is never picked again", () => {
+	const [one, two] = [sandbox(join(parent, "same-")), sandbox(join(parent, "same-"))]
+	expect(one.root).not.toBe(two.root)
+	expect(readdirSync(one.root)).toEqual([])
+})
+
+test("a write is judged by where it lands: through `..`, a link, a link to nothing, or home", () => {
+	const box = fresh("stray")
+	const repo = join(box.root, "repo")
+	symlinkSync(outside, join(repo, "out-link"))
+	symlinkSync(join(outside, "new.txt"), join(repo, "dangling"))
+	symlinkSync("node_modules", join(repo, "in-link"))
+	const inside = [
+		join(repo, "a.ts"),
+		"new/b.ts",
+		`${repo}/new/../c.ts`,
+		join(repo, "in-link/d.ts"),
+		`${box.root.replace("/private/", "/")}/repo/e.ts`,
+	]
+	const strays = [
+		`${repo}/../../escaped.txt`,
+		"../../escaped.txt",
+		join(repo, "out-link/theirs.txt"),
+		join(repo, "out-link/new/f.txt"),
+		`${repo}/out-link/../g.txt`,
+		join(repo, "dangling"),
+		"~/h.txt",
+		`${box.root}-sibling/i.txt`,
+	]
+	expect(strayWrites(box.root, repo, [...inside, ...strays])).toEqual(strays)
 })
 
 test("a run's shell gets no network, no home folder and writes only in its own folder", () => {

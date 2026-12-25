@@ -40,6 +40,25 @@ test("only a run from the repo root over every workspace counts as whole-repo", 
 	expect(passes(bun("/tmp/x/repo/packages/ui", "run", "typecheck"))).toBe(true)
 	expect(passes(bun("/tmp/x/repo", "run", "--filter=@maple/ui", "typecheck"))).toBe(true)
 	expect(passes(bun("/tmp/x/repo", "run", "check:changed"))).toBe(true)
+	const root = (tool: string, line: string) => passes({ tool, args: line.split(" "), cwd: "/tmp/x/repo" })
+	for (const [tool, line] of [
+		["bun", "run test --output-logs=errors-only"],
+		["bun", "run --silent typecheck"],
+		["bun", "test --timeout 5000"],
+		["npm", "run test"],
+		["npm", "test"],
+		["bunx", "turbo run test --output-logs errors-only"],
+		["turbo", "typecheck --concurrency 4"],
+	] as const)
+		expect([line, root(tool, line)]).toEqual([line, false])
+	for (const [tool, line] of [
+		["bun", "test packages/ui/src/lib/initials.test.ts"],
+		["bun", "run test -- --filter=@maple/ui"],
+		["bun", "run --cwd packages/ui test"],
+		["bunx", "turbo run test --filter @maple/ui"],
+		["bunx", "vitest run packages/ui/src/lib/initials.test.ts"],
+	] as const)
+		expect([line, root(tool, line)]).toEqual([line, true])
 })
 
 test("a changeset counts only when it names the package", () => {
@@ -56,6 +75,9 @@ test("the longest comment counts prose lines, in source files only", () => {
 		2,
 	)
 	expect(longestComment(diff("a.ts", "// 1a", "// 2b", "// 3c", "//", "// 4d"))).toBe(4)
+	expect(longestComment(diff("a.ts", "/*", "one", "two", "three", "four", "*/", "const a = 1"))).toBe(4)
+	expect(longestComment(diff("a.tsx", "{/* one", "    two */}", "<br />"))).toBe(2)
+	expect(longestComment(diff("a.ts", "/* one */", "const a = 1", "const b = 2"))).toBe(1)
 	expect(longestComment(diff("README.md", "// 1a", "// 2b"))).toBe(0)
 	expect(longestComment(diff("a.test.ts", "// 1a", "// 2b"))).toBe(0)
 })

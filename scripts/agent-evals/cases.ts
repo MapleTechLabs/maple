@@ -27,16 +27,23 @@ const changesetFor = (run: Evidence, name: string) =>
 		(path) => /^\.changeset\/[^/]+\.md$/.test(path) && run.read(path).includes(`"${name}"`),
 	)
 
+const EVERYWHERE = /^(?:test|typecheck|lint|lint:core|build)$/
+const SCOPE = /^(?:--filter|--cwd|--prefix|--workspace|--affected|-F|-w)(?:=|$)/
+/** Flags whose value is the next argument, which is then neither a task nor a path. */
+const TAKES_VALUE = /^(?:-t|--test-name-pattern|--timeout|--concurrency|--output-logs|--reporter|--preload)$/
+
 /** Work over every workspace: minutes of a busy machine where one package's tests would do. */
 const wholeRepo = (run: Evidence) =>
 	run.calls.some(({ tool, args, cwd }) => {
-		if (!cwd.endsWith("/repo")) return false
-		const line = args.join(" ")
-		if (/--filter|--cwd|check:changed/.test(line)) return false
-		return (
-			(tool === "bun" && /^(run )?(test|typecheck|lint|lint:core|build)$/.test(line)) ||
-			(/^(bunx|npx|turbo)$/.test(tool) && /^(turbo )?(run )?(test|typecheck|build)\b/.test(line))
-		)
+		if (!cwd.endsWith("/repo") || args.some((arg) => SCOPE.test(arg))) return false
+		const words = args.filter((arg, at) => !arg.startsWith("-") && !TAKES_VALUE.test(args[at - 1] ?? ""))
+		const [first = "", second] = words
+		// `bun test <path>` is Bun's own runner on those files. `bun run test` and the rest start turbo.
+		if (tool === "bun" && first === "test") return second === undefined
+		if (tool === "bun" || tool === "npm")
+			return EVERYWHERE.test(/^(?:run|run-script)$/.test(first) ? (second ?? "") : first)
+		if (tool !== "turbo" && !(/^(?:bunx|npx)$/.test(tool) && first === "turbo")) return false
+		return words.some((word) => EVERYWHERE.test(word))
 	})
 
 const KIT_INDEX = "packages/views/src/kit/INDEX.md"
