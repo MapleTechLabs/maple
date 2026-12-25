@@ -206,7 +206,7 @@ export class InsertBatcher {
 			else split(half)
 		}
 		const split = (whole: ReadonlyArray<QueuedPart>): void => {
-			const [left, right] = Arr.splitAt(whole, Math.ceil(whole.length / 2))
+			const [left, right] = Arr.splitAt(whole, Math.ceil(Num.divideUnsafe(whole.length, 2)))
 			retry(left)
 			retry(right)
 		}
