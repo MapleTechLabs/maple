@@ -220,7 +220,7 @@ export const PlannedUsagePanel = (h: H, migration: V2Migration) => {
 export const UsagePanel = (h: H, migration: V2Migration) => {
 	const history = billedHistory(migration)
 	if (history.length === 0) return null
-	const { soFar, isSoFarKnown, total } = usageOf(migration)
+	const { soFar, isSoFarKnown, total, hasUnknown } = usageOf(migration)
 	// A stopped one adds nothing more either.
 	const isDone = isImportOver(migration) || migration.stopped_at !== null
 	const rows = usageRows(
@@ -241,7 +241,7 @@ export const UsagePanel = (h: H, migration: V2Migration) => {
 				label: isDone ? "In total" : "So far",
 				value: !isSoFarKnown
 					? "Unknown"
-					: isDone || total < 1
+					: isDone || hasUnknown || total < 1
 						? (usageLabel(soFar) ?? "")
 						: `${usageLabel(soFar) ?? ""} of about ${usageLabel(total) ?? ""}`,
 				isTotal: true,

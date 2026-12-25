@@ -139,7 +139,7 @@ You can start while the pull request waits. Work from the files in `.maple-migra
 
 - Dashboards: `describe_dashboard_schema`, then `create_dashboard`. Keep title, order, units and filters. Grafana JSON goes into its `import_json`. `explore_attributes` and `list_metrics` show what the data is called in Maple. Count errors by the error logs with `exception.type`: one failure can be an error span in several services. Name a widget you left out in the reason of the item.
 - Alerts: `create_alert_rule` with `"enabled":false`. Keep threshold, window, grouping and severity. Each needs a destination. `list_alert_destinations` shows them. The person connects Slack, PagerDuty and the like in Maple: if one is missing, ask for it in the message with the pull request, and create the alerts when it is there. One that sends email you can create with `manage_alert_destination`.
-- SLOs: `manage_slo`. Uptime checks and cron monitors: `manage_uptime_monitor`. A cron monitor is a heartbeat the job has to call, which is a change for the pull request: until that is deployed, pause it with the action `update` and `enabled` false.
+- SLOs: `manage_slo` with `"alerting_enabled":false`, or its burn-rate alert is on at once. Uptime checks and cron monitors: `manage_uptime_monitor`. A cron monitor is a heartbeat the job has to call, which is a change for the pull request: until that is deployed, pause it with the action `update` and `enabled` false.
 - Several old items that become one in Maple are all linked to it.
 
 Link each one as you finish it, up to 100 per call. Write `.maple-migration/items.json`:
@@ -182,7 +182,7 @@ node .maple-migration/run.mjs tool compare_migration_item @.maple-migration/comp
 
 Send what the old tool shows, also when it looks wrong, and never adjust a number to make it fit. When one differs, the answer lists the likely causes in order: repair the object in Maple and compare it again. If a difference is right, or you can't repair it, compare once more with a `note` saying why in one line, such as `"Maple leaves out health checks"`. Only the person can accept it.
 
-When everything is compared, call `finish_migration_check`, with a `summary` of one line and at most 300 characters. The person then turns the alerts on, on the Migration page. Do it yourself only when they ask.
+When everything is compared, call `finish_migration_check`, with a `summary` of one line and at most 300 characters. The person then turns the alerts on, on the Migration page. Do it yourself only when they ask. The page does not list the burn-rate alerts of SLOs: ask whether you should turn those on, with `manage_slo`, the action `update` and `"alerting_enabled":true`.
 
 ## 7. Remove
 

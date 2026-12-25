@@ -159,6 +159,7 @@ const exportOf = async (ctx, day) => {
 		data_interval_end: new Date(end).toISOString(),
 		file: { format: "JSONLines", compression: "gzip", max_size_mb: 100 },
 	})
+	let waited = 0
 	for (let pause = 500; ; pause = Math.min(pause * 2, 15_000)) {
 		const run = await get(ctx, `file_download_batch_exports/${id}/`)
 		if (run.status === "Completed") {
@@ -170,6 +171,9 @@ const exportOf = async (ctx, day) => {
 			throw new Error(`PostHog's export of ${day} ended as ${run.status}: ${run.error ?? "no reason given"}`)
 		}
 		await ctx.sleep(pause)
+		const minutes = Math.floor((waited + pause) / 60_000)
+		if (minutes > Math.floor(waited / 60_000)) ctx.log(`PostHog is still making its export of ${day}, ${minutes} min so far`)
+		waited += pause
 	}
 }
 
@@ -300,12 +304,16 @@ const logRecord = (row, ctx) => ({
 	source_id: row.uuid,
 })
 
+/** Null for a span without the ids that every span needs. */
 const spanRecord = (row, ctx) => {
+	const trace_id = hexId(row.trace_id, 32)
+	const span_id = hexId(row.span_id, 16)
+	if (!trace_id || !span_id) return null
 	const thrown = row.events?.findLast((event) => event.name === "exception")?.attributes
 	return {
 		type: "span",
-		trace_id: hexId(row.trace_id, 32),
-		span_id: hexId(row.span_id, 16),
+		trace_id,
+		span_id,
 		parent_span_id: hexId(row.parent_span_id, 16),
 		name: cut(row.name, 500) || "unnamed",
 		kind: [null, "internal", "server", "client", "producer", "consumer"][row.kind] ?? null,
@@ -347,14 +355,19 @@ const between = (start, end) => ({ date_from: start.toISOString(), date_to: end.
 async function* telemetryOf(ctx, signal, start, end) {
 	const { list, query, record } = TELEMETRY[signal]
 	let after = null
+	let leftOut = 0
 	do {
 		const page = await post(ctx, list, { query: { ...query, dateRange: between(start, end), limit: 1000, ...(after && { after }) } })
 		for (const row of page.results) {
 			const time = new Date(utc(row.timestamp))
-			if (time >= start && time < end) yield record(row, ctx)
+			if (time < start || time >= end) continue
+			const made = record(row, ctx)
+			if (made) yield made
+			else leftOut += 1
 		}
 		after = page.hasMore ? page.nextCursor : null
 	} while (after)
+	if (leftOut > 0) ctx.log(`${leftOut} spans of ${dayOf(start)} have no valid trace or span id and are left out`)
 }
 
 const countTelemetry = async (ctx, signal, start, end) =>
@@ -593,15 +606,16 @@ const leftOutEvents = async (ctx) => {
 		ctx,
 		`SELECT event, count() AS events FROM events WHERE timestamp >= ${moment(new Date(Date.now() - 30 * DAY_MS))} AND NOT ${TAKEN_SQL} GROUP BY event ORDER BY events DESC LIMIT 100`,
 	)
-	return names
-		.filter(([name]) => name !== "$exception")
-		.map(([name, events]) => ({
-			kind: "other",
-			source_id: `event:${name}`,
-			name: `${name} events (${events} in 30 days)`,
-			state: "cannot_move",
-			reason: "An event of PostHog's own. Maple imports page views, screen views, identify calls and your own events.",
-		}))
+	return names.map(([name, events]) => ({
+		kind: "other",
+		source_id: `event:${name}`,
+		name: `${name} events (${events} in 30 days)`,
+		state: "cannot_move",
+		reason:
+			name === "$exception"
+				? "Maple imports the issue of these errors, with its last one as the example, not every single error."
+				: "An event of PostHog's own. Maple imports page views, screen views, identify calls and your own events.",
+	}))
 }
 
 /** One request per scope that only works with it. */
@@ -627,6 +641,7 @@ const SCOPES = {
 	"hog_function:read": (ctx) => get(ctx, "hog_functions/", { limit: "1" }),
 	"session_recording:read": (ctx) => get(ctx, "session_recordings/", { limit: "1" }),
 }
+/** The scopes to pick for a key. In PostHog the write scope of a thing includes its read scope. */
 const SCOPE_LIST = Object.keys(SCOPES)
 	.filter((scope) => scope !== "batch_export:read")
 	.join(", ")

@@ -447,7 +447,10 @@ const dashboardsOf = async (ctx) => {
 			name: row.spec?.display?.name || row.data?.title || row.name || row.id,
 			definition: path === "v2/dashboards" && !row.legacy ? await get(ctx, `v2/dashboards/${row.id}`) : row,
 			...(row.legacy
-				? { reason: "In an old format that SigNoz's API can't hand out. Export its JSON in SigNoz to rebuild it." }
+				? {
+						state: "cannot_move",
+						reason: "In an old format that SigNoz's API can't hand out. Export its JSON in SigNoz to rebuild it.",
+					}
 				: undefined),
 		})
 	}
@@ -570,27 +573,21 @@ export default {
 
 	async check(ctx) {
 		const missing = []
-		try {
-			await get(ctx, "v1/downtime_schedules")
-		} catch (error) {
-			if (error.status === 401) {
-				return { ok: false, problem: `${base(ctx)} does not accept SIGNOZ_API_KEY. It is wrong or has expired` }
-			}
-			if (error.status === 404 || error.status === 200) {
-				return { ok: false, problem: `There is no SigNoz API at SIGNOZ_URL ${base(ctx)}` }
-			}
-			// Nice to have. The lists below are not.
-			if (error.status !== 403) throw error
-		}
 		for (const [what, paths] of [
 			["dashboards", DASHBOARDS],
 			["alert rules", RULES],
 		]) {
 			try {
 				if ((await firstListOf(ctx, paths, what)) === null) {
-					return { ok: false, problem: `${base(ctx)} has no list of ${what}. This SigNoz may be too old, update it` }
+					return {
+						ok: false,
+						problem: `There is no list of ${what} at SIGNOZ_URL ${base(ctx)}. The address is wrong, or this SigNoz is too old`,
+					}
 				}
 			} catch (error) {
+				if (error.status === 401) {
+					return { ok: false, problem: `${base(ctx)} does not accept SIGNOZ_API_KEY. It is wrong or has expired` }
+				}
 				if (error.status !== 403) throw error
 				missing.push(what)
 			}

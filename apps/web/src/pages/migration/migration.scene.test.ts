@@ -100,6 +100,26 @@ it("says of which tool the usage is, and why a history can't move", async () => 
 	).resolves.toBeUndefined()
 })
 
+it("names no total of the usage while the size of a history is unknown", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const migration = MIGRATION_AT.importing
+				const known = yield* showing(migration)
+				known.expect(Locator.text(" of about $")).toExist()
+				const s = yield* showing({
+					...migration,
+					history: Arr.map(migration.history, (row) =>
+						row.signal === "traces" ? { ...row, imported_records: 0, usage_usd: null } : row,
+					),
+				})
+				s.expect(Locator.text("So far")).toExist()
+				s.expect(Locator.text(" of about $")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("shows what is imported, and stops once the question is answered", async () => {
 	await expect(
 		run(
