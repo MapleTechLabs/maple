@@ -35,36 +35,6 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 					Orm.sql`select pg_advisory_xact_lock(hashtext(${userId}), hashtext('ad_conversions'))`,
 				)
 
-			/** Adds the activation of a user with a recorded ad sign-up; returns whether one was added. */
-			const addActivation = Effect.fnUntraced(function* (
-				db: MapleDb,
-				userId: UserId,
-				activatedAt: number,
-			) {
-				const signups = yield* db.run(
-					PG.from(AdConversions)
-						.select()
-						.where(($) => [$.userId.eq(userId), $.conversion.eq("signup")])
-						.limit(1),
-				)
-				const signup = signups[0]
-				if (signup === undefined) return false
-				const inserted = yield* db.run(
-					PG.insertInto(AdConversions)
-						.values({
-							userId,
-							conversion: "activated",
-							clickType: signup.clickType,
-							clickId: signup.clickId,
-							clickAt: signup.clickAt,
-							convertedAt: Num.ReducerMax.combine(activatedAt, signup.convertedAt),
-						})
-						.onConflictDoNothing()
-						.returning(($) => ({ userId: $.userId })),
-				)
-				return inserted.length > 0
-			})
-
 			/**
 			 * When the first org this user set up got its first data. The user is the one
 			 * `recordFirstDataReceived` credits: the row's, or the key's creator when the row names no one.
@@ -88,8 +58,19 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 					.pipe(Effect.map((rows) => rows[0]?.at ?? null))
 
 			/**
+			 * Adds the activation of a user whose org got its first data before the sign-up was recorded.
+			 * Run it after the sign-up commits: an activation that missed the sign-up was stamped before that,
+			 * so this read sees the stamp.
+			 */
+			const addMissedActivation = Effect.fnUntraced(function* (userId: UserId) {
+				const firstDataAt = yield* dbExecute((db) => firstDataOf(db, userId))
+				if (firstDataAt !== null) yield* recordActivation(userId, firstDataAt)
+			})
+
+			/**
 			 * The sign-up of a user whose sign-up carried an ad click, unless the user is already deleted.
-			 * First data can arrive before this webhook, so it also adds the activation missed then.
+			 * First data can arrive before this webhook, so it then adds the activation missed. If that fails,
+			 * the sign-up is kept.
 			 */
 			const recordSignup = Effect.fn("AdConversionsService.recordSignup")(function* (
 				userId: UserId,
@@ -121,13 +102,18 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 									.onConflictDoNothing()
 									.returning(($) => ({ userId: $.userId })),
 							)
-							const firstDataAt = yield* firstDataOf(db, userId)
-							if (firstDataAt !== null) yield* addActivation(db, userId, firstDataAt)
 							return inserted.length > 0
 						}),
 					),
 				)
 				yield* Effect.annotateCurrentSpan({ "maple.ad_conversion.recorded": recorded })
+				yield* addMissedActivation(userId).pipe(
+					Effect.catchTag("@maple/backend/ad-conversions/AdConversionPersistenceError", (error) =>
+						Effect.logError("Ad activation conversion was not recorded").pipe(
+							Effect.annotateLogs({ error: error.message }),
+						),
+					),
+				)
 			})
 
 			/** Activation, for a user with a recorded ad sign-up; returns whether one was recorded. */
@@ -135,13 +121,36 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 				userId: UserId,
 				convertedAt: number,
 			) {
-				const recorded = yield* dbExecute((db) =>
+				const inserted = yield* dbExecute((db) =>
 					db.transaction(
-						Effect.andThen(lockUser(db, userId), addActivation(db, userId, convertedAt)),
+						Effect.gen(function* () {
+							yield* lockUser(db, userId)
+							const signups = yield* db.run(
+								PG.from(AdConversions)
+									.select()
+									.where(($) => [$.userId.eq(userId), $.conversion.eq("signup")])
+									.limit(1),
+							)
+							const signup = signups[0]
+							if (signup === undefined) return []
+							return yield* db.run(
+								PG.insertInto(AdConversions)
+									.values({
+										userId,
+										conversion: "activated",
+										clickType: signup.clickType,
+										clickId: signup.clickId,
+										clickAt: signup.clickAt,
+										convertedAt: Num.ReducerMax.combine(convertedAt, signup.convertedAt),
+									})
+									.onConflictDoNothing()
+									.returning(($) => ({ userId: $.userId })),
+							)
+						}),
 					),
 				)
-				yield* Effect.annotateCurrentSpan({ "maple.ad_conversion.recorded": recorded })
-				return recorded
+				yield* Effect.annotateCurrentSpan({ "maple.ad_conversion.recorded": inserted.length > 0 })
+				return inserted.length > 0
 			})
 
 			/** Conversions whose click is still inside Google's 90-day window, oldest first. */

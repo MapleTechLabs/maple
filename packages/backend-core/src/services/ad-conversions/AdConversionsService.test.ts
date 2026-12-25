@@ -175,6 +175,23 @@ describe("AdConversionsService", () => {
 		}).pipe(Effect.provide(layerFor(testDb)))
 	})
 
+	it.effect.each([
+		["the first-data read", "ALTER TABLE org_onboarding_state RENAME TO org_onboarding_state_gone"],
+		[
+			"the activation write",
+			"ALTER TABLE ad_conversions ADD CONSTRAINT no_activation CHECK (conversion <> 'activated')",
+		],
+	] as const)("keeps the sign-up when %s fails", ([, breakIt]) => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* nameOnRow(ADA)
+			yield* receiveFirstData(null)
+			yield* Effect.promise(() => executeSql(testDb, breakIt, []))
+			yield* signUp(ADA)
+			assert.deepStrictEqual(yield* conversions, [signupOf(ADA)])
+		}).pipe(Effect.provide(layerFor(testDb)))
+	})
+
 	it.effect.each(["sign-up first", "first data first", "both at once"] as const)(
 		"records one activation: %s",
 		(order) => {
