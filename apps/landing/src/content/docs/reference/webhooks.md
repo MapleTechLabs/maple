@@ -111,7 +111,7 @@ Issues escalated by triage arrive with `eventType: "escalation"` in the body and
 
 Two more notifications use this smaller body, with `eventType: "trigger"`:
 
-- **Smart alerts** arrive with `rule.signalType: "smart_alert"`. When the incident closes, each destination that got the trigger also gets a `resolve`: `observed.value` is `null`, `observed.detail` says why it closed, and the body adds `event`, `peakSeverity` and `chart`.
+- **Smart alerts** arrive with `rule.signalType: "smart_alert"`. When the incident closes, each destination that got the trigger also gets a `resolve`: `observed.value` is `null`, `observed.detail` says why it closed, and the body adds `event`, `peakSeverity` and `chart` but leaves out `linkUrl` and `chatUrl`.
 - **Overdue security findings** arrive with `rule.signalType: "audit"`, a `null` `incidentId` and a `rule.id` that reads `<source>:<finding key>`. No `resolve` follows.
 
 ## Verifying the signature
