@@ -91,6 +91,23 @@ it("where clause autocomplete", () => {
 			.toEqual(services)
 	}
 	{
+		// a value with both quote kinds has no spelling, so no list offers it
+		const values = [`x" AND service.name = "y' z`, `it's "on"`, "it's", 'say "hi"']
+		const offered = (expression: string) =>
+			Arr.map(
+				getWhereClauseAutocomplete({
+					expression,
+					cursor: expression.length,
+					dataSource: "traces",
+					values: { services: values, attributeValues: values, resourceAttributeValues: values },
+				}).suggestions,
+				(item) => item.label,
+			)
+		expect.soft(offered("service.name = ")).toEqual(["it's", 'say "hi"'])
+		expect.soft(offered("attr.note = ")).toEqual(["it's", 'say "hi"'])
+		expect.soft(offered("resource.note = ")).toEqual(["it's", 'say "hi"'])
+	}
+	{
 		// picking a value replaces the quote typed before it, whichever kind it is
 		const picked = (expression: string) => {
 			const { suggestions, ...at } = getWhereClauseAutocomplete({

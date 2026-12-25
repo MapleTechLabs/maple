@@ -6,6 +6,7 @@ import {
 import {
 	type Operator,
 	SPAN_FIELD_FILTERS,
+	hasNoWhereSpelling,
 	normalizeKey as sharedNormalizeKey,
 	quoteWhereValue,
 	spanFieldOf,
@@ -1212,10 +1213,14 @@ function buildSuggestions(
 	}
 
 	if (parsed.context === "value") {
-		const valueSuggestions = [
-			...buildVariableSuggestions(values),
-			...buildValueSuggestions(parsed.key, dataSource, values, scope),
-		]
+		// A value holding both quote kinds has no spelling: picked, it could read as another filter.
+		const valueSuggestions = Arr.filter(
+			[
+				...buildVariableSuggestions(values),
+				...buildValueSuggestions(parsed.key, dataSource, values, scope),
+			],
+			(suggestion) => !hasNoWhereSpelling(suggestion.label),
+		)
 		return filterAndRankSuggestions(valueSuggestions, parsed.query, maxSuggestions)
 	}
 
