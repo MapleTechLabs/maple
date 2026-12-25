@@ -1,14 +1,14 @@
 // What the import may take now, from the facts in the tables. No reads and no clock of its own.
 
 import type { MigrationRow, MigrationServiceRow, MigrationToolRow } from "@maple/db/tables"
-import { daysOfRange, historyRangeOf, utcDayOf } from "@maple/domain/migration/history-range"
+import { daysOfRange, historyEndsOf, historyRangeOf, utcDayOf } from "@maple/domain/migration/history-range"
 import {
 	keptHistoryDays,
 	MIGRATION_DAY_MS,
 	type MigrationFileSignal,
 	type MigrationFileState,
 } from "@maple/domain/migration/model"
-import { firstLiveAt, movingServices } from "@maple/domain/migration/next-step"
+import { firstLiveAt, movingServices, offersHistory } from "@maple/domain/migration/next-step"
 import type { RetentionDaysBySignal } from "@maple/domain/retention"
 import { Array as Arr, Number as Num, Option, Order } from "effect"
 
@@ -20,7 +20,7 @@ export interface ImportDay {
 }
 
 export interface ImportFacts {
-	readonly migration: Pick<MigrationRow, "history" | "readFinishedAt">
+	readonly migration: Pick<MigrationRow, "history" | "readFinishedAt" | "scope" | "importApprovedAt">
 	readonly tools: ReadonlyArray<Pick<MigrationToolRow, "tool" | "state" | "signals">>
 	readonly services: ReadonlyArray<Pick<MigrationServiceRow, "service" | "skipped" | "liveSince">>
 	/** Days the agent has sent completely. */
@@ -52,8 +52,16 @@ const inOrder = Order.combineAll<ImportFacts["pending"][number]>([
 
 export const planImport = (facts: ImportFacts): ImportPlan => {
 	const { migration, now } = facts
-	const moving = movingServices(facts.services)
+	const moving = historyEndsOf(migration, movingServices(facts.services))
 	const firstLive = firstLiveAt(moving)
+	if (migration.importApprovedAt === null) {
+		// Nobody is asked to start an import of nothing.
+		const isComplete =
+			migration.readFinishedAt !== null &&
+			(migration.scope === "history" || (migration.scope === "both" && firstLive !== null)) &&
+			!Arr.some(facts.tools, offersHistory)
+		return { importable: [], unwanted: [], isComplete }
+	}
 	// Until live data arrives there is no end to import up to.
 	if (firstLive === null) return { importable: [], unwanted: [], isComplete: false }
 

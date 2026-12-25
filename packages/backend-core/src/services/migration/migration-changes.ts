@@ -19,9 +19,9 @@ import {
 } from "@maple/domain/migration/model"
 import type { MigrationId, OrgId } from "@maple/primitives"
 import { cleanLine } from "@maple/backend-core/text/clean-line"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { namesOf, writeActivity, type MigrationActivityLine } from "./migration-activity"
-import { endMigration } from "./migration-end"
+import { endMigration, finishWhenDone } from "./migration-end"
 import { mergePullRequest } from "./migration-reports"
 
 const conflict = (migration: MigrationRow, message: string) =>
@@ -50,7 +50,7 @@ const selectHistory = Effect.fnUntraced(function* (
 	if (changed.length === 0) return []
 	// A plan that takes no more is the one reason to change it later.
 	const isLowered = Arr.every(changed, (signal) => history[signal] < migration.history[signal])
-	if (migration.importStartedAt !== null && !(migration.needsCard && isLowered)) {
+	if (migration.importApprovedAt !== null && !(migration.needsCard && isLowered)) {
 		return yield* conflict(
 			migration,
 			migration.needsCard
@@ -64,6 +64,38 @@ const selectHistory = Effect.fnUntraced(function* (
 		history[signal] === 0 ? `no ${signal}` : `${history[signal]} days of ${signal}`,
 	)
 	return [{ tone: "info", text: `Changed the history to import: ${namesOf(chosen)}` } as const]
+})
+
+/** What a person went on from. Both only ever happen once. */
+const continueToHistory = Effect.fnUntraced(function* (db: MapleDb, migration: MigrationRow, now: number) {
+	if (migration.liveContinuedAt !== null) return []
+	if (migration.scope !== "both") {
+		return yield* conflict(migration, "This migration has no history to go on to.")
+	}
+	yield* updateMigration(db, migration, { liveContinuedAt: now })
+	return [{ tone: "info", text: "Went on to the history" } as const]
+})
+
+const startImport = Effect.fnUntraced(function* (db: MapleDb, migration: MigrationRow, now: number) {
+	if (migration.importApprovedAt !== null) return []
+	if (migration.scope === null || migration.scope === "live") {
+		return yield* conflict(migration, "This migration imports no history.")
+	}
+	if (migration.readFinishedAt === null) {
+		return yield* conflict(
+			migration,
+			"The agent still reads what your tools hold. Start the import when it is done.",
+		)
+	}
+	yield* updateMigration(db, migration, {
+		importApprovedAt: now,
+		// Without anything to import it counted as done. A tool that was read since has something.
+		importState: "waiting",
+		importStartedAt: null,
+		importFinishedAt: null,
+		nextAttemptAt: null,
+	})
+	return [{ tone: "info", text: "Started the import" } as const]
 })
 
 const hasFilesWaiting = (db: MapleDb, migration: MigrationRow) =>
@@ -81,10 +113,11 @@ const hasFilesWaiting = (db: MapleDb, migration: MigrationRow) =>
 		(files) => files.length > 0,
 	)
 
-const setImport = Effect.fnUntraced(function* (
+/** The agent pauses when its person asks. Both of them can go on. */
+export const setImport = Effect.fnUntraced(function* (
 	db: MapleDb,
 	migration: MigrationRow,
-	change: Change<"import">,
+	change: "pause" | "resume",
 ) {
 	const state = migration.importState
 	if (change === "pause") {
@@ -166,40 +199,59 @@ const skipService = Effect.fnUntraced(function* (
 	return [{ tone: "info", text: `Went on without ${cleanLine(service) ?? "a service"}` } as const]
 })
 
-const acceptItem = Effect.fnUntraced(function* (
+const acceptItems = Effect.fnUntraced(function* (
 	db: MapleDb,
 	migration: MigrationRow,
-	itemId: string,
-	seenCheckedAt: string | undefined,
+	seen: Change<"accept_items">,
 	now: number,
 ) {
+	const ids = Arr.dedupe(Arr.map(seen, ({ id }) => id))
+	if (!Arr.isReadonlyArrayNonEmpty(ids)) return []
 	const rows = yield* db.run(
 		PG.from(MigrationItems)
-			.select("name", "checkState", "check")
-			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id), $.id.eq(itemId)]),
+			.select("id", "name", "checkState", "check")
+			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id), $.id.in_(...ids)]),
 	)
-	const item = rows[0]
-	if (item === undefined) return yield* invalid("There is no such item in this migration.")
-	if (item.checkState === "accepted") return []
-	if (item.checkState !== "differs") {
-		return yield* conflict(migration, `"${item.name}" doesn't differ from its original.`)
+	if (rows.length < ids.length) return yield* invalid("There is no such item in this migration.")
+	const open = Arr.filter(rows, ({ checkState }) => checkState !== "accepted")
+	if (!Arr.isReadonlyArrayNonEmpty(open)) return []
+	const same = Arr.findFirst(open, ({ checkState }) => checkState !== "differs")
+	if (Option.isSome(same)) {
+		return yield* conflict(migration, `"${same.value.name}" doesn't differ from its original.`)
 	}
-	if (
-		seenCheckedAt !== undefined &&
-		item.check !== null &&
-		isoTimestamp(item.check.checkedAt) !== seenCheckedAt
-	) {
+	const seenAt = new Map(Arr.map(seen, ({ id, checked_at }) => [id, checked_at]))
+	const changed = Arr.findFirst(
+		open,
+		({ id, check }) => check !== null && isoTimestamp(check.checkedAt) !== seenAt.get(id),
+	)
+	if (Option.isSome(changed)) {
 		return yield* conflict(
 			migration,
-			`"${item.name}" was compared again in the meantime. Look at its new numbers first.`,
+			`"${changed.value.name}" was compared again in the meantime. Look at its new numbers first.`,
 		)
 	}
 	yield* db.run(
 		PG.update(MigrationItems)
 			.set({ checkState: "accepted", updatedAt: now })
-			.where(($) => [$.orgId.eq(migration.orgId), $.id.eq(itemId)]),
+			.where(($) => [$.orgId.eq(migration.orgId), $.id.in_(...Arr.map(open, ({ id }) => id))]),
 	)
-	return [{ tone: "ok", text: `Accepted the difference in "${item.name}"` } as const]
+	const names = namesOf(Arr.map(open, ({ name }) => name))
+	return [
+		{
+			tone: "ok",
+			text: `Accepted ${open.length === 1 ? "a difference" : `${open.length} differences`}`,
+			detail: names,
+		} as const,
+	]
+})
+
+const finishReview = Effect.fnUntraced(function* (db: MapleDb, migration: MigrationRow, now: number) {
+	if (migration.reviewedAt !== null) return []
+	if (migration.checkFinishedAt === null) {
+		return yield* conflict(migration, "The check is not done yet.")
+	}
+	yield* updateMigration(db, migration, { reviewedAt: now })
+	return [{ tone: "ok", text: "Looked through what the check left" } as const]
 })
 
 /** Applies every change in `change`, or none of them. */
@@ -237,12 +289,16 @@ export const applyMigrationChange = Effect.fnUntraced(function* (
 		change.history_selection === undefined
 			? unchanged
 			: selectHistory(db, migration, change.history_selection),
-		change.import === undefined ? unchanged : setImport(db, migration, change.import),
+		change.continue_to_history === undefined ? unchanged : continueToHistory(db, migration, now),
+		change.import === undefined
+			? unchanged
+			: change.import === "start"
+				? startImport(db, migration, now)
+				: setImport(db, migration, change.import),
 		change.skip_tool === undefined ? unchanged : skipTool(db, migration, change.skip_tool, now),
 		change.skip_service === undefined ? unchanged : skipService(db, migration, change.skip_service, now),
-		change.accept_item === undefined
-			? unchanged
-			: acceptItem(db, migration, change.accept_item, change.accept_checked_at, now),
+		change.accept_items === undefined ? unchanged : acceptItems(db, migration, change.accept_items, now),
+		change.finish_review === undefined ? unchanged : finishReview(db, migration, now),
 	])
 	yield* writeActivity(db, migration, "person", now, Arr.flatten(lines))
 	// The end comes first: the merge of the last removal finishes a migration that is still open.
@@ -250,5 +306,7 @@ export const applyMigrationChange = Effect.fnUntraced(function* (
 	if (change.pull_request_merged !== undefined) {
 		yield* mergePullRequest(db, migration, change.pull_request_merged, now)
 	}
+	// It may have been the last thing the migration waited for.
+	yield* finishWhenDone(db, migration, "person", now)
 	yield* updateMigration(db, migration, { updatedAt: now })
 })

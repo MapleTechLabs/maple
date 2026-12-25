@@ -12,7 +12,9 @@ import {
 	type MigrationLiveSince,
 	type MigrationPullRequestPurpose,
 	type MigrationPullRequestState,
+	type MigrationScope,
 	type MigrationStep,
+	type MigrationToolSignal,
 	type MigrationToolState,
 } from "./model"
 
@@ -26,6 +28,7 @@ export const MIGRATION_NEXT_STEP_CODES = [
 	"code_expired",
 	"agent_quiet",
 	"agent_stuck",
+	"answer_questions",
 	"finding_tools",
 	"needs_access",
 	"reading_tools",
@@ -37,6 +40,7 @@ export const MIGRATION_NEXT_STEP_CODES = [
 	"waiting_for_data",
 	"nothing_arrived",
 	"services_going_live",
+	"choose_history",
 	"add_card",
 	"uploading",
 	"waiting_for_last_day",
@@ -48,6 +52,7 @@ export const MIGRATION_NEXT_STEP_CODES = [
 	"start_check",
 	"checking",
 	"turn_on_alerts",
+	"review_check",
 	"offer_removal",
 	"merge_removal",
 	"finished",
@@ -62,6 +67,8 @@ export interface MigrationFacts {
 	readonly connectedAt: number | null
 	readonly agentLastSeenAt: number | null
 	readonly isStuck: boolean
+	/** What moves. Null until the person told their agent. */
+	readonly scope: MigrationScope | null
 	readonly tools: ReadonlyArray<{
 		readonly name: string
 		readonly state: MigrationToolState
@@ -77,6 +84,12 @@ export interface MigrationFacts {
 	}>
 	/** Services that are part of the move, without the ones left out. */
 	readonly services: ReadonlyArray<{ readonly service: string; readonly liveSince: number | null }>
+	/** A person went on to the history before every service was live. */
+	readonly liveContinuedAt: number | null
+	/** A tool that was read still hands out something Maple can import. */
+	readonly hasHistory: boolean
+	/** When a person started the import. */
+	readonly importApprovedAt: number | null
 	readonly importState: MigrationImportState
 	/** Days the agent can send now and has not sent completely. */
 	readonly daysToUpload: number
@@ -92,6 +105,9 @@ export interface MigrationFacts {
 	readonly alertsReadyToTurnOn: number
 	/** When a person chose which of them to turn on. */
 	readonly alertsDecidedAt: number | null
+	/** Items the check left for a person: they differ, or have no equal in Maple. */
+	readonly leftToReview: number
+	readonly reviewedAt: number | null
 	readonly finishedAt: number | null
 	readonly stoppedAt: number | null
 }
@@ -211,8 +227,8 @@ const mergeStep = (facts: MigrationFacts, step: MigrationStep): MigrationNextSte
 }
 
 /** Before any live data: the pull requests decide. */
-const planStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
-	const merge = mergeStep(facts, "plan")
+const firstDataStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
+	const merge = mergeStep(facts, "live")
 	if (merge !== null) return merge
 	const merged = Arr.map(
 		pullRequestsOf(facts, "send", "merged"),
@@ -220,12 +236,12 @@ const planStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
 	)
 	if (Arr.isReadonlyArrayNonEmpty(merged)) {
 		return Num.subtract(now, Arr.max(merged, Num.Order)) > MIGRATION_NOTHING_ARRIVED_MS
-			? next("plan", "problem", "nothing_arrived")
-			: next("plan", "maple", "waiting_for_data")
+			? next("live", "problem", "nothing_arrived")
+			: next("live", "maple", "waiting_for_data")
 	}
 	return Arr.isReadonlyArrayNonEmpty(pullRequestsOf(facts, "send", "closed"))
-		? next("plan", "problem", "pull_request_closed")
-		: agentWorks(facts, now, "plan", "preparing_pull_request")
+		? next("live", "problem", "pull_request_closed")
+		: agentWorks(facts, now, "live", "preparing_pull_request")
 }
 
 /** The first service that still sends nothing two hours after the first one did, with no pull request left to merge. */
@@ -243,36 +259,67 @@ export const silentServiceOf = (
 		: null
 }
 
-/** From the first live data until the history is in. Null once there is nothing left to do here. */
-const importStep = (facts: MigrationFacts, now: number): MigrationNextStep | null => {
-	const missing = Arr.findFirst(facts.services, (service) => service.liveSince === null)
-	const merge = Option.isSome(missing) ? mergeStep(facts, "import") : null
-	const silentService = silentServiceOf(facts, now)
-	const silent =
-		silentService === null
-			? null
-			: next("import", "problem", "service_silent", { subject: silentService })
+const isMissingService = (facts: MigrationFacts) =>
+	facts.scope !== "history" && Arr.some(facts.services, (service) => service.liveSince === null)
+
+const silentStep = (facts: MigrationFacts, step: MigrationStep, now: number): MigrationNextStep | null => {
+	const service = silentServiceOf(facts, now)
+	return service === null ? null : next(step, "problem", "service_silent", { subject: service })
+}
+
+/** Until every service is live, or a person goes on without the last ones. */
+const liveStep = (facts: MigrationFacts, now: number): MigrationNextStep | null => {
+	if (facts.scope === "history") return null
+	if (firstLiveAt(facts.services) === null) return firstDataStep(facts, now)
+	if (!isMissingService(facts) || facts.liveContinuedAt !== null || facts.importApprovedAt !== null)
+		return null
+	return (
+		mergeStep(facts, "live") ??
+		silentStep(facts, "live", now) ??
+		next("live", "maple", "services_going_live")
+	)
+}
+
+/** Whether a tool hands out something Maple can import. */
+export const offersHistory = (tool: {
+	readonly state: MigrationToolState
+	readonly signals: ReadonlyArray<MigrationToolSignal>
+}): boolean =>
+	tool.state === "read" &&
+	Arr.some(
+		tool.signals,
+		({ unavailable, days, records }) => unavailable === null && days !== 0 && records !== 0,
+	)
+
+/** Until the history is in. Null once there is nothing left to do here. */
+const historyStep = (facts: MigrationFacts, now: number): MigrationNextStep | null => {
+	if (facts.scope === "live") return null
+	if (facts.importApprovedAt === null && facts.hasHistory)
+		return next("history", "person", "choose_history")
+	const isMissing = isMissingService(facts)
+	const merge = isMissing ? mergeStep(facts, "history") : null
+	const silent = isMissing ? silentStep(facts, "history", now) : null
 	// A service that went live late adds days to a finished import. Not once the check has begun.
 	const hasMore =
 		facts.importState === "done" &&
 		facts.checkStartedAt === null &&
 		(facts.filesToImport > 0 || facts.daysToUpload > 0 || facts.nextDayAt !== null)
 	const state = hasMore ? "running" : facts.importState
-	if (state !== "done" && facts.needsCard) return next("import", "problem", "add_card")
+	if (state !== "done" && facts.needsCard) return next("history", "problem", "add_card")
 	switch (state) {
 		case "failed":
-			return next("import", "problem", "import_failed")
+			return next("history", "problem", "import_failed")
 		case "paused":
-			return next("import", "wait", "import_paused")
+			return next("history", "wait", "import_paused")
 		case "waiting":
 		case "running":
-			if (facts.filesToImport > 0) return next("import", "maple", "importing")
-			if (facts.daysToUpload > 0) return agentWorks(facts, now, "import", "uploading")
+			if (facts.filesToImport > 0) return next("history", "maple", "importing")
+			if (facts.daysToUpload > 0) return agentWorks(facts, now, "history", "uploading")
 			if (merge !== null || silent !== null) return merge ?? silent
-			if (Option.isSome(missing)) return next("import", "maple", "services_going_live")
+			if (isMissing) return next("history", "maple", "services_going_live")
 			return facts.nextDayAt === null
-				? next("import", "maple", "importing")
-				: next("import", "wait", "waiting_for_last_day", { until: facts.nextDayAt })
+				? next("history", "maple", "importing")
+				: next("history", "wait", "waiting_for_last_day", { until: facts.nextDayAt })
 		case "done":
 			return merge ?? silent
 	}
@@ -280,14 +327,19 @@ const importStep = (facts: MigrationFacts, now: number): MigrationNextStep | nul
 
 const checkStep = (facts: MigrationFacts, now: number): MigrationNextStep | null => {
 	if (facts.checkStartedAt === null) {
-		const readyAt = checkReadyAt(facts.services)
+		// Without live data there is only the history to compare, and that is in.
+		const readyAt = facts.scope === "history" ? null : checkReadyAt(facts.services)
 		return readyAt !== null && now < readyAt
 			? next("check", "wait", "waiting_to_check", { until: readyAt })
 			: next("check", "person", "start_check")
 	}
 	if (facts.checkFinishedAt === null) return agentWorks(facts, now, "check", "checking")
-	return facts.alertsReadyToTurnOn > 0 && facts.alertsDecidedAt === null
-		? next("check", "person", "turn_on_alerts")
+	// An alert on a service that sends nothing to Maple would never fire.
+	if (facts.scope !== "history" && facts.alertsReadyToTurnOn > 0 && facts.alertsDecidedAt === null) {
+		return next("check", "person", "turn_on_alerts")
+	}
+	return facts.leftToReview > 0 && facts.reviewedAt === null
+		? next("check", "person", "review_check")
 		: null
 }
 
@@ -301,6 +353,8 @@ export const isRemovalMerged = (pullRequests: MigrationFacts["pullRequests"]): b
 }
 
 const removeStep = (facts: MigrationFacts): MigrationNextStep => {
+	// The code never sent to Maple, so the old tools stay in it.
+	if (facts.scope === "history") return next("check", "done", "finished")
 	if (Arr.isReadonlyArrayNonEmpty(pullRequestsOf(facts, "remove", "open"))) {
 		return next("remove", "person", "merge_removal")
 	}
@@ -313,14 +367,13 @@ const isUnread = (tool: MigrationFacts["tools"][number]) => tool.state !== "read
 
 const openStep = (facts: MigrationFacts, now: number): MigrationNextStep => {
 	if (facts.connectedAt === null) return connectStep(facts, now)
+	if (facts.scope === null) return next("find", "person", "answer_questions")
 	// A tool still being read comes first, also while the import of another one runs.
 	if (facts.readFinishedAt === null || Arr.some(facts.tools, isUnread)) return findStep(facts, now)
-	if (firstLiveAt(facts.services) !== null) {
-		return importStep(facts, now) ?? checkStep(facts, now) ?? removeStep(facts)
+	if (Arr.every(facts.tools, (tool) => tool.state === "skipped") && firstLiveAt(facts.services) === null) {
+		return next("find", "problem", "no_tool_found")
 	}
-	return Arr.every(facts.tools, (tool) => tool.state === "skipped")
-		? next("find", "problem", "no_tool_found")
-		: planStep(facts, now)
+	return liveStep(facts, now) ?? historyStep(facts, now) ?? checkStep(facts, now) ?? removeStep(facts)
 }
 
 /**

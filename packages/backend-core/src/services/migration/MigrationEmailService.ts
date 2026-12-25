@@ -26,7 +26,7 @@ import {
 	Predicate,
 	String as Str,
 } from "effect"
-import { checkEmail, historyEmail, importFailedEmail, serviceSilentEmail } from "./migration-emails"
+import { checkEmail, historyEmail, importFailedEmail, serviceSilentEmail, utcTime } from "./migration-emails"
 import { loadMigrationParts, toMigrationSummary } from "./migration-view"
 
 /** Whom an email goes to, from Clerk. */
@@ -179,19 +179,30 @@ export class MigrationEmailService extends Context.Service<
 					? yield* send(migration, "silentEmailAt", importFailedEmail(migration, appUrl))
 					: null
 			}
-			if (migration.checkStartedAt !== null || liveAt === null || checkAt === null) return null
+			if (migration.checkStartedAt !== null) return null
+			if (migration.scope === "history") {
+				if (code !== "start_check" || migration.historyEmailAt !== null) return null
+				const arrived = historyEmail(parts, summary, "Let your agent compare it", appUrl)
+				return arrived === null ? null : yield* send(migration, "historyEmailAt", arrived)
+			}
+			if (liveAt === null || checkAt === null) return null
 			// A silent service may be what the import waits for, so only the others need its end.
 			const isImported = migration.importState === "done"
 			// A service that went live late can add days to an import that was done.
 			const hasMore =
-				summary.next_step.step === "import" &&
+				summary.next_step.step === "history" &&
 				code !== "service_silent" &&
 				code !== "merge_pull_request"
 			// Another tool may be found after the import: its history is still to come.
 			const isAllRead = migration.readFinishedAt !== null
 			const history =
 				isImported && isAllRead && !hasMore && migration.historyEmailAt === null
-					? historyEmail(parts, summary, checkAt > now ? checkAt : null, appUrl)
+					? historyEmail(
+							parts,
+							summary,
+							checkAt > now ? `Compare from ${utcTime(checkAt)}` : null,
+							appUrl,
+						)
 					: null
 			const historyAgainAt = history === null ? null : yield* send(migration, "historyEmailAt", history)
 			// Also while the agent still sends days, which the step says first.

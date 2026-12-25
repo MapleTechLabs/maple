@@ -28,7 +28,12 @@ import {
 	type V2MigrationNextStep,
 	type V2MigrationSummary,
 } from "@maple/domain/http/v2"
-import { daySendableAt, daysOfRange, historyRangeOf } from "@maple/domain/migration/history-range"
+import {
+	daySendableAt,
+	daysOfRange,
+	historyEndsOf,
+	historyRangeOf,
+} from "@maple/domain/migration/history-range"
 import {
 	keptHistoryDays,
 	MIGRATION_HISTORY_SIGNALS,
@@ -40,6 +45,7 @@ import {
 	firstLiveAt,
 	movingServices,
 	nextStepOf,
+	offersHistory,
 	serviceLiveSince,
 	type MigrationFacts,
 } from "@maple/domain/migration/next-step"
@@ -138,13 +144,14 @@ export const loadMigrationParts = (db: MapleDb, orgId: OrgId, ids: ReadonlyArray
 						migrationId: $.migrationId,
 						tool: $.tool,
 						kind: $.kind,
+						kindName: $.kindName,
 						state: $.state,
 						checkState: $.checkState,
 						count: PG.count(),
 					}))
 					.where(($) => [$.orgId.eq(orgId), $.migrationId.in_(...ids)])
-					.groupBy("migrationId", "tool", "kind", "state", "checkState")
-					.orderBy(["tool", "asc"], ["kind", "asc"]),
+					.groupBy("migrationId", "tool", "kind", "kindName", "state", "checkState")
+					.orderBy(["tool", "asc"], ["kind", "asc"], ["kindName", "asc"]),
 			),
 			alertsReady: loadAlertsReady(db, orgId, ids),
 			// A sum is null in its type and a bigint from the driver, which `coalesce` can't decode.
@@ -236,7 +243,8 @@ const historyOf = (
 	retention: RetentionDaysBySignal,
 	at: number,
 ): ReadonlyArray<V2MigrationHistory> => {
-	const services = movingServices(parts.services)
+	if (migration.scope === "live") return []
+	const services = historyEndsOf(migration, movingServices(parts.services))
 	const rowOf = (
 		tool: MigrationToolRow,
 		signal: MigrationHistorySignal,
@@ -302,6 +310,7 @@ const factsOf = (
 	at: number,
 ): MigrationFacts => {
 	const services = movingServices(parts.services)
+	const ends = historyEndsOf(migration, services)
 	const read = Arr.filter(parts.tools, (tool) => tool.state === "read")
 	/** When each day that is not sent yet can be. */
 	const missing = Arr.flatMap(history, ({ tool, signal, from_day, to_day, settled }) => {
@@ -310,17 +319,19 @@ const factsOf = (
 		const uploaded = uploadedDaysOf(parts, tool, signal)
 		return Arr.map(
 			Arr.filter(daysOfRange(range), (day) => !uploaded.has(day)),
-			(day) => daySendableAt(services, range, day),
+			(day) => daySendableAt(ends, range, day),
 		)
 	})
 	// Issues have no days of their own: they are sent whole, on any day.
 	const withoutIssues = Arr.filter(
 		read,
 		(tool) =>
+			migration.scope !== "live" &&
 			Arr.some(
 				tool.signals,
 				({ signal, unavailable }) => signal === "issues" && unavailable === null,
-			) && uploadedDaysOf(parts, tool.tool, "issues").size === 0,
+			) &&
+			uploadedDaysOf(parts, tool.tool, "issues").size === 0,
 	)
 	const later = Arr.filter(missing, (sendableAt) => sendableAt > at)
 	return {
@@ -328,10 +339,14 @@ const factsOf = (
 		connectedAt: migration.connectedAt,
 		agentLastSeenAt: migration.agentLastSeenAt,
 		isStuck: migration.blocker !== null,
+		scope: migration.scope,
 		tools: parts.tools,
 		readFinishedAt: migration.readFinishedAt,
 		pullRequests: parts.pullRequests,
 		services,
+		liveContinuedAt: migration.liveContinuedAt,
+		hasHistory: Arr.some(parts.tools, offersHistory),
+		importApprovedAt: migration.importApprovedAt,
 		importState: migration.importState,
 		daysToUpload: Num.sum(Num.subtract(missing.length, later.length), withoutIssues.length),
 		nextDayAt: Arr.isReadonlyArrayNonEmpty(later) ? Arr.min(later, Num.Order) : null,
@@ -341,40 +356,51 @@ const factsOf = (
 		checkFinishedAt: migration.checkFinishedAt,
 		alertsReadyToTurnOn: parts.alertsReady.length,
 		alertsDecidedAt: migration.alertsDecidedAt,
+		leftToReview: sumOf(
+			Arr.filter(
+				parts.items,
+				({ state, checkState }) =>
+					state === "cannot_move" || (state === "created" && checkState === "differs"),
+			),
+			(row) => row.count,
+		),
+		reviewedAt: migration.reviewedAt,
 		finishedAt: migration.finishedAt,
 		stoppedAt: migration.stoppedAt,
 	}
 }
 
+const isSameKind = (left: MigrationParts["items"][number], right: MigrationParts["items"][number]) =>
+	left.tool === right.tool && left.kind === right.kind && left.kindName === right.kindName
+
 const itemCountsOf = (parts: MigrationParts): ReadonlyArray<V2MigrationItemCount> =>
-	Arr.map(
-		Arr.dedupeWith(parts.items, (left, right) => left.tool === right.tool && left.kind === right.kind),
-		({ tool, kind }) => {
-			const rows = Arr.filter(parts.items, (row) => row.tool === tool && row.kind === kind)
-			const inState = (state: MigrationItemRow["state"]) =>
-				sumOf(
-					Arr.filter(rows, (row) => row.state === state),
-					(row) => row.count,
-				)
-			const checked = (state: MigrationItemRow["checkState"]) =>
-				sumOf(
-					Arr.filter(rows, (row) => row.state === "created" && row.checkState === state),
-					(row) => row.count,
-				)
-			return {
-				tool,
-				kind,
-				found: sumOf(rows, (row) => row.count),
-				created: inState("created"),
-				cannot_move: inState("cannot_move"),
-				stays: inState("stays"),
-				skipped: inState("skipped"),
-				matches: checked("matches"),
-				differs: checked("differs"),
-				accepted: checked("accepted"),
-			}
-		},
-	)
+	Arr.map(Arr.dedupeWith(parts.items, isSameKind), (first) => {
+		const { tool, kind, kindName } = first
+		const rows = Arr.filter(parts.items, (row) => isSameKind(row, first))
+		const inState = (state: MigrationItemRow["state"]) =>
+			sumOf(
+				Arr.filter(rows, (row) => row.state === state),
+				(row) => row.count,
+			)
+		const checked = (state: MigrationItemRow["checkState"]) =>
+			sumOf(
+				Arr.filter(rows, (row) => row.state === "created" && row.checkState === state),
+				(row) => row.count,
+			)
+		return {
+			tool,
+			kind,
+			kind_name: kindName,
+			found: sumOf(rows, (row) => row.count),
+			created: inState("created"),
+			cannot_move: inState("cannot_move"),
+			stays: inState("stays"),
+			skipped: inState("skipped"),
+			matches: checked("matches"),
+			differs: checked("differs"),
+			accepted: checked("accepted"),
+		}
+	})
 
 /** The facts, history and next step both views need. A closed migration stays as it was when it closed. */
 const derive = (
@@ -408,9 +434,11 @@ export const toMigrationView = (
 		id: migration.id,
 		created_at: isoTimestamp(migration.createdAt),
 		agent_name: migration.agentName,
+		scope: migration.scope,
 		connected_at: isoTimestampOrNull(migration.connectedAt),
 		agent_last_seen_at: isoTimestampOrNull(migration.agentLastSeenAt),
 		live_at: isoTimestampOrNull(firstLiveAt(facts.services)),
+		import_approved_at: isoTimestampOrNull(migration.importApprovedAt),
 		import_started_at: isoTimestampOrNull(migration.importStartedAt),
 		import_finished_at: isoTimestampOrNull(migration.importFinishedAt),
 		import_state: migration.importState,
@@ -445,6 +473,7 @@ export const toMigrationView = (
 			name: service.service,
 			runtime: service.runtime,
 			setup_path: service.setupPath,
+			repository: service.repository,
 			tools: service.tools,
 			skipped: service.skipped,
 			live_since: isoTimestampOrNull(serviceLiveSince(service.liveSince)),
@@ -538,9 +567,11 @@ export const toMigrationItem = (row: MigrationItemRow, appUrl: string): V2Migrat
 		id: row.id,
 		tool: row.tool,
 		kind: row.kind,
+		kind_name: row.kindName,
 		source_id: row.sourceId,
 		source_url: row.sourceUrl,
 		name: row.name,
+		detail: row.detail,
 		state: row.state,
 		reason: row.reason,
 		maple_url:

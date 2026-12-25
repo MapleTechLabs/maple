@@ -24,9 +24,16 @@ const pending = (day: string, signal: "logs" | "traces" | "issues" = "logs") => 
 	state: "stored" as const,
 })
 
+const started: ImportFacts["migration"] = {
+	history: { logs: 7, traces: 0, metrics: 0, events: 0 },
+	readFinishedAt: NOW,
+	scope: "both",
+	importApprovedAt: NOW,
+}
+
 /** One tool with three days of logs selected, one service live for an hour. */
 const facts = (more: Partial<ImportFacts> = {}): ImportFacts => ({
-	migration: { history: { logs: 7, traces: 0, metrics: 0, events: 0 }, readFinishedAt: NOW },
+	migration: started,
 	tools: [{ tool: "sentry", state: "read", signals: [signalOf("logs", 3)] }],
 	services: [
 		{ service: "api", skipped: false, liveSince: live(NOW - HOUR) },
@@ -42,6 +49,32 @@ const settled = { services: [{ service: "api", skipped: false, liveSince: live(N
 const RANGE = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]
 
 describe("planImport", () => {
+	it("takes nothing before a person started the import, unless there is nothing to start", () => {
+		const waiting = {
+			...settled,
+			migration: { ...started, importApprovedAt: null },
+			completeDays: [dayOf("2026-12-09")],
+			pending: [pending("2026-12-09")],
+		}
+		expect(planImport(facts(waiting))).toEqual({ importable: [], unwanted: [], isComplete: false })
+		const nothing = { ...waiting, tools: [{ tool: "sentry", state: "read" as const, signals: [] }] }
+		expect(planImport(facts(nothing)).isComplete).toBe(true)
+	})
+
+	it("ends a history without live data at the last full day before its start", () => {
+		const days = ["2026-12-07", "2026-12-08", "2026-12-09"]
+		const plan = planImport(
+			facts({
+				migration: { ...started, scope: "history" },
+				services: [],
+				completeDays: Arr.map([...days, "2026-12-06"], (day) => dayOf(day)),
+				pending: Arr.map([...days, "2026-12-10"], (day) => pending(day)),
+			}),
+		)
+		expect(Arr.map(plan.importable, ({ day }) => day)).toEqual(["2026-12-09", "2026-12-08", "2026-12-07"])
+		expect(Arr.map(plan.unwanted, ({ day }) => day)).toEqual(["2026-12-10"])
+	})
+
 	it("takes nothing before the first service is live", () => {
 		const plan = planImport(
 			facts({

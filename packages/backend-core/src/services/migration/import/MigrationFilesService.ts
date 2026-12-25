@@ -8,7 +8,6 @@ import {
 	MigrationDays,
 	MigrationFiles,
 	Migrations,
-	MigrationServices,
 	MigrationTools,
 	type MigrationDayRow,
 	type MigrationFileRow,
@@ -28,7 +27,6 @@ import {
 	MigrationNotFoundError,
 	MigrationUnavailableError,
 } from "@maple/domain/migration/model"
-import { firstLiveAt, movingServices } from "@maple/domain/migration/next-step"
 import type { MigrationId, OrgId } from "@maple/primitives"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { MigrationUploadBucket } from "@maple/backend-platform/bindings"
@@ -176,16 +174,9 @@ const requireRoom = Effect.fnUntraced(function* (
 			.limit(1),
 	)
 	if (begun.length > 0) return
-	const services = yield* db.run(
-		PG.from(MigrationServices)
-			.select("service", "skipped", "liveSince")
-			.where(($) => [$.orgId.eq(orgId), $.migrationId.eq(id)]),
-	)
 	return yield* new MigrationImportBusyError({
 		message:
-			firstLiveAt(movingServices(services)) === null
-				? "Enough history waits in Maple. Its import begins once the first service sends live data. The runner waits and goes on by itself."
-				: "Maple is still importing what was sent. The runner waits and goes on by itself. Nothing to do.",
+			"Maple is still importing what was sent. The runner waits and goes on by itself. Nothing to do.",
 	})
 })
 

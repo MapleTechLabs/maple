@@ -7,9 +7,13 @@ import { Array as Arr, Number as Num, Schema, String as Str } from "effect"
 import { HttpTaggedError } from "../http/error-policy"
 
 /** The steps in the order the dashboard shows them. */
-export const MIGRATION_STEPS = ["connect", "find", "plan", "import", "check", "remove"] as const
+export const MIGRATION_STEPS = ["connect", "find", "live", "history", "check", "remove"] as const
 export const MigrationStep = Schema.Literals(MIGRATION_STEPS)
 export type MigrationStep = typeof MigrationStep.Type
+
+/** What the person wants to move. `history` changes no code, `live` imports nothing. */
+export const MigrationScope = Schema.Literals(["both", "live", "history"])
+export type MigrationScope = typeof MigrationScope.Type
 
 /** Telemetry with a past: imported day by day and billed as any other telemetry. */
 export const MIGRATION_HISTORY_SIGNALS = ["logs", "traces", "metrics", "events"] as const
@@ -194,6 +198,8 @@ export const MIGRATION_NOTE_MAX = 500
 /** A problem the agent describes, or what solved it. */
 export const MIGRATION_PROBLEM_MAX = 1000
 export const MIGRATION_NAME_MAX = 200
+/** The name of a kind Maple does not know, such as "Contact points". */
+export const MIGRATION_KIND_NAME_MAX = 40
 export const MIGRATION_URL_MAX = 2000
 export const MIGRATION_TOOLS_MAX = 20
 export const MIGRATION_SERVICES_MAX = 500

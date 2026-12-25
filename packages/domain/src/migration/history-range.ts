@@ -2,7 +2,12 @@
 // around the switch depend on the services: everything older can be uploaded and imported before.
 
 import { Array as Arr, DateTime, Number as Num, Option } from "effect"
-import { MIGRATION_DAY_MS, MIGRATION_LATE_RECORDS_MS, MIGRATION_SERVICE_SILENT_MS } from "./model"
+import {
+	MIGRATION_DAY_MS,
+	MIGRATION_LATE_RECORDS_MS,
+	MIGRATION_SERVICE_SILENT_MS,
+	type MigrationScope,
+} from "./model"
 import { firstLiveAt, type MigrationFacts } from "./next-step"
 
 export interface MigrationHistoryRange {
@@ -14,6 +19,29 @@ export interface MigrationHistoryRange {
 }
 
 export const utcDayOf = (epochMs: number): string => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(epochMs))
+
+const startOfUtcDay = (epochMs: number): number =>
+	DateTime.toEpochMillis(DateTime.makeUnsafe(`${utcDayOf(epochMs)}T00:00:00Z`))
+
+/**
+ * What ends the history: the live data of each service. Without live data to come it is the day the
+ * person started the import, so the last full day before that is the last one imported.
+ */
+export const historyEndsOf = (
+	migration: { readonly scope: MigrationScope | null; readonly importApprovedAt: number | null },
+	services: MigrationFacts["services"],
+): MigrationFacts["services"] =>
+	migration.scope !== "history"
+		? services
+		: [
+				{
+					service: "history",
+					liveSince:
+						migration.importApprovedAt === null
+							? null
+							: Num.decrement(startOfUtcDay(migration.importApprovedAt)),
+				},
+			]
 
 /** The days to import, or null when none are selected, the tool has none or Maple would delete them all. */
 export const historyRangeOf = (

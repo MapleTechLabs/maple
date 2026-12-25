@@ -29,6 +29,7 @@ import {
 	type MigrationFileSignal,
 	type MigrationItemKind,
 	type MigrationItemState,
+	type MigrationScope,
 } from "@maple/domain/migration/model"
 import type {
 	MigrationItemReport,
@@ -46,7 +47,7 @@ import { Env } from "@maple/backend-platform/Env"
 import { RetentionService } from "@maple/backend-core/retention/RetentionService"
 import { writeActivity } from "./migration-activity"
 import { seeAgent, seeAgentReading } from "./migration-agent"
-import { applyMigrationChange } from "./migration-changes"
+import { applyMigrationChange, setImport } from "./migration-changes"
 import {
 	findAlertsToTurnOn,
 	findItemToCheck,
@@ -63,6 +64,7 @@ import {
 	writeItems,
 	writeProblem,
 	writePullRequest,
+	writeScope,
 	writeServices,
 	writeTools,
 	type MigrationToolsReport,
@@ -72,7 +74,9 @@ import { loadMigrationParts, toMigrationItem, toMigrationSummary, toMigrationVie
 const ACTIVITY_SHOWN = 50
 
 export interface MigrationItemFilter {
+	readonly tool?: string | undefined
 	readonly kind?: MigrationItemKind | undefined
+	readonly kind_name?: string | undefined
 	readonly state?: MigrationItemState | undefined
 	readonly check_state?: MigrationCheckState | undefined
 }
@@ -141,6 +145,11 @@ export class MigrationService extends Context.Service<
 			orgId: OrgId,
 			input: { readonly agent?: string | undefined },
 		) => Effect.Effect<V2Migration, ReadError>
+		/** What the person decided in the agent's chat: what moves, and whether the import goes on. */
+		readonly reportDecision: Report<{
+			readonly scope?: MigrationScope | null | undefined
+			readonly import?: "pause" | "resume" | null | undefined
+		}>
 		readonly reportTools: Report<MigrationToolsReport>
 		readonly reportServices: Report<ReadonlyArray<MigrationServiceReport>>
 		readonly linkItems: Report<ReadonlyArray<MigrationItemReport>>
@@ -393,7 +402,9 @@ export class MigrationService extends Context.Service<
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.migrationId.eq(id),
+							PG.when(filter.tool, (tool) => $.tool.eq(tool)),
 							PG.when(filter.kind, (kind) => $.kind.eq(kind)),
+							PG.when(filter.kind_name, (name) => $.kindName.eq(name)),
 							PG.when(filter.state, (state) => $.state.eq(state)),
 							PG.when(filter.check_state, (state) => $.checkState.eq(state)),
 						])
@@ -530,6 +541,30 @@ export class MigrationService extends Context.Service<
 		) {
 			return yield* report(orgId, { agent: input.agent, keepsBlocker: true }, () => Effect.void)
 		})
+		const reportDecision = Effect.fn("MigrationService.reportDecision")(function* (
+			orgId: OrgId,
+			input: {
+				readonly scope?: MigrationScope | null | undefined
+				readonly import?: "pause" | "resume" | null | undefined
+			},
+		) {
+			yield* Effect.annotateCurrentSpan({
+				"maple.migration.scope": input.scope ?? "unchanged",
+				"maple.migration.import": input.import ?? "unchanged",
+			})
+			return yield* report(orgId, { wakesImport: true }, (db, migration, now) =>
+				Effect.gen(function* () {
+					if (input.scope != null) yield* writeScope(db, migration, input.scope, now)
+					if (input.import == null) return
+					const lines = yield* setImport(db, migration, input.import).pipe(
+						Effect.catchTag("@maple/http/errors/MigrationConflictError", (error) =>
+							Effect.fail(new MigrationInvalidError({ message: error.message })),
+						),
+					)
+					yield* writeActivity(db, migration, "agent", now, lines)
+				}),
+			)
+		})
 		const reportTools = Effect.fn("MigrationService.reportTools")(function* (
 			orgId: OrgId,
 			input: MigrationToolsReport,
@@ -584,7 +619,13 @@ export class MigrationService extends Context.Service<
 			const now = yield* Clock.currentTimeMillis
 			const owner = { orgId, id: migration.id }
 			if (migration.check_started_at === null) {
-				yield* dbExecute((db) => requireCheckMayStart(db, owner, now))
+				yield* dbExecute((db) =>
+					requireCheckMayStart(
+						db,
+						{ ...owner, scope: migration.scope, importState: migration.import_state },
+						now,
+					),
+				)
 			}
 			return yield* dbExecute((db) => findItemToCheck(db, owner, ref))
 		})
@@ -664,6 +705,7 @@ export class MigrationService extends Context.Service<
 			listItems,
 			listDays,
 			touch,
+			reportDecision,
 			reportTools,
 			reportServices,
 			linkItems,

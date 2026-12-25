@@ -19,6 +19,7 @@ import {
 	MigrationNotFoundError,
 	MigrationPullRequestPurpose,
 	MigrationPullRequestState,
+	MigrationScope,
 	MigrationRateLimitedError,
 	MigrationStep,
 	MigrationToolState,
@@ -102,6 +103,7 @@ export const V2MigrationService = Schema.Struct({
 	name: Schema.String,
 	runtime: Schema.NullOr(Schema.String),
 	setup_path: Schema.NullOr(Schema.String),
+	repository: Schema.NullOr(Schema.String).annotate({ examples: ["acme/shop"] }),
 	tools: Schema.Array(Schema.String),
 	skipped: Schema.Boolean,
 	live_since: Schema.NullOr(Timestamp).annotate({
@@ -161,6 +163,10 @@ export type V2MigrationHistory = typeof V2MigrationHistory.Type
 export const V2MigrationItemCount = Schema.Struct({
 	tool: Schema.String,
 	kind: MigrationItemKind,
+	kind_name: Schema.NullOr(Schema.String).annotate({
+		description: "What the tool calls items of the kind `other`.",
+		examples: ["Contact points"],
+	}),
 	found: Schema.Number.annotate({ description: "All items of this kind in the tool." }),
 	created: Schema.Number,
 	cannot_move: Schema.Number,
@@ -201,9 +207,11 @@ export const V2MigrationItem = Schema.Struct({
 	id: MigrationItemPublicId,
 	tool: Schema.String,
 	kind: MigrationItemKind,
+	kind_name: Schema.NullOr(Schema.String),
 	source_id: Schema.String,
 	source_url: Schema.NullOr(Schema.String),
 	name: Schema.String,
+	detail: Schema.NullOr(Schema.String),
 	state: MigrationItemState,
 	reason: Schema.NullOr(Schema.String),
 	maple_url: Schema.NullOr(Schema.String).annotate({ description: "Its page in the Maple dashboard." }),
@@ -282,10 +290,17 @@ export const V2Migration = Schema.Struct({
 	id: MigrationPublicId,
 	created_at: Timestamp,
 	agent_name: Schema.NullOr(Schema.String),
+	scope: Schema.NullOr(MigrationScope).annotate({
+		description:
+			"What moves: `live` data from now on, the `history`, or `both`. `null` until the person told their agent.",
+	}),
 	connected_at: Schema.NullOr(Timestamp),
 	agent_last_seen_at: Schema.NullOr(Timestamp),
 	live_at: Schema.NullOr(Timestamp).annotate({
 		description: "When the first service's live data arrived.",
+	}),
+	import_approved_at: Schema.NullOr(Timestamp).annotate({
+		description: "When a person started the import. Nothing is imported before.",
 	}),
 	import_started_at: Schema.NullOr(Timestamp),
 	import_finished_at: Schema.NullOr(Timestamp),
@@ -355,20 +370,28 @@ export const V2MigrationUpdateParams = Schema.Struct({
 		}),
 	).annotate({
 		description:
-			"Days to import per signal, until the import starts. While the import waits for a card they can still be lowered.",
+			"Days to import per signal, until a person starts the import. While it waits for a card they can still be lowered.",
 	}),
-	import: Schema.optionalKey(Schema.Literals(["pause", "resume"])),
+	continue_to_history: Schema.optionalKey(Schema.Literal(true)).annotate({
+		description: "Go on to the history although some services send nothing yet.",
+	}),
+	import: Schema.optionalKey(Schema.Literals(["start", "resume"])).annotate({
+		description:
+			"`start` imports the selected history, which is billed as live data. `resume` goes on after a stop.",
+	}),
 	pull_request_merged: Schema.optionalKey(Schema.String).annotate({
 		description: "The URL of an open pull request a person says is merged.",
 	}),
 	skip_tool: Schema.optionalKey(Schema.String).annotate({ description: "Go on without this tool." }),
 	skip_service: Schema.optionalKey(Schema.String).annotate({ description: "Go on without this service." }),
-	accept_item: Schema.optionalKey(MigrationItemPublicId).annotate({
-		description: "This item's difference to its original is fine.",
-	}),
-	accept_checked_at: Schema.optionalKey(Schema.String).annotate({
+	accept_items: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ id: MigrationItemPublicId, checked_at: Schema.String })),
+	).annotate({
 		description:
-			"The `checked_at` of the comparison that was looked at. When the item was compared again since, `accept_item` is refused.",
+			"The differences of these items are fine. `checked_at` names the comparison that was looked at: when one was compared again since, all are refused.",
+	}),
+	finish_review: Schema.optionalKey(Schema.Literal(true)).annotate({
+		description: "Nothing the check left is worth another look.",
 	}),
 	end: Schema.optionalKey(Schema.Literals(["finish", "stop"])).annotate({
 		description: "`finish` closes a completed migration, `stop` ends it early. What is in Maple stays.",
@@ -483,7 +506,7 @@ export class V2MigrationsApiGroup extends HttpApiGroup.make("migrations")
 				doc(
 					"updateMigration",
 					"Update a migration",
-					"Changes the history to import, pauses or resumes the import, goes on without a tool or service, accepts a difference, says that a pull request is merged, or ends the migration. Ending it revokes the keys its agents got. Takes a signed-in session: an API key is refused.",
+					"Changes the history to import, starts or resumes the import, goes on without a tool or service, accepts differences, says that a pull request is merged, or ends the migration. Ending it revokes the keys its agents got. Takes a signed-in session: an API key is refused.",
 				),
 			),
 	)
@@ -523,7 +546,9 @@ export class V2MigrationsApiGroup extends HttpApiGroup.make("migrations")
 			params: idParams,
 			query: Schema.Struct({
 				...ListQuery.fields,
+				tool: Schema.optional(Schema.String),
 				kind: Schema.optional(MigrationItemKind),
+				kind_name: Schema.optional(Schema.String),
 				state: Schema.optional(MigrationItemState),
 				check_state: Schema.optional(MigrationCheckState),
 			}),

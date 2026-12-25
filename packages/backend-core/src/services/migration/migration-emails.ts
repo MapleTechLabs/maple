@@ -26,7 +26,7 @@ const usageText = (usd: number) =>
 	usd > 0 && usd < 1 ? "Under $1" : `$${Num.round(usd, 0).toLocaleString("en-US")}`
 
 /** "24 December, 14:40 UTC". */
-const utcTime = (at: number) => {
+export const utcTime = (at: number) => {
 	const time = DateTime.makeUnsafe(at)
 	const day = DateTime.formatUtc(time, { locale: "en-GB", day: "numeric", month: "long" })
 	return `${day}, ${DateTime.formatUtc(time, { locale: "en-GB", hour: "2-digit", minute: "2-digit" })} UTC`
@@ -62,7 +62,7 @@ const arrivedRows = (parts: MigrationParts) =>
 export const historyEmail = (
 	parts: MigrationParts,
 	summary: V2MigrationSummary,
-	checkAt: number | null,
+	next: string | null,
 	appUrl: string,
 ): Email | null => {
 	const arrived = arrivedRows(parts)
@@ -74,14 +74,7 @@ export const historyEmail = (
 		rows: [
 			...arrived,
 			{ label: "Usage", value: usageText(summary.usage_usd) },
-			...(checkAt === null
-				? []
-				: [
-						{
-							label: "Next",
-							value: `Compare from ${utcTime(checkAt)}`,
-						},
-					]),
+			...(next === null ? [] : [{ label: "Next", value: next }]),
 		],
 		link: { url: appUrl, label: "Open Maple" },
 	}

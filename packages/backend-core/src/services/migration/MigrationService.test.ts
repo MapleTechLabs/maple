@@ -11,6 +11,7 @@ import {
 	MigrationConflictError,
 	MigrationInvalidError,
 	MigrationNotFoundError,
+	type MigrationScope,
 } from "@maple/domain/migration/model"
 import type { MigrationItemReport } from "@maple/domain/migration/reports"
 import { migrationUsageOf } from "@maple/domain/migration/usage"
@@ -62,9 +63,13 @@ const services = (db: TestDb) =>
 		),
 	)
 
+/** The database of the running test. */
+let opened: TestDb
+
 const withDb = <A, E>(run: (db: TestDb) => Effect.Effect<A, E, MigrationService | CliDeviceAuthService>) =>
 	Effect.gen(function* () {
 		const db = freshDb()
+		opened = db
 		yield* TestClock.setTime(NOW)
 		return yield* run(db).pipe(Effect.provide(services(db)))
 	})
@@ -92,6 +97,8 @@ const start = Effect.fnUntraced(function* (org: OrgId = orgId) {
 		"migration",
 	)
 	const started = yield* (yield* MigrationService).start({ orgId: org, userId }, code)
+	// What the person tells the agent first. Its own test is below.
+	yield* sql(opened, "update migrations set scope = coalesce(scope, 'both')")
 	return { code: code.code, ...started }
 })
 
@@ -99,6 +106,12 @@ const update = (id: MigrationId, change: V2MigrationUpdateParams) =>
 	Effect.andThen(
 		tick,
 		MigrationService.use((migrations) => migrations.update(orgId, id, change)),
+	)
+
+const decide = (decision: { readonly scope?: MigrationScope; readonly import?: "pause" | "resume" }) =>
+	Effect.andThen(
+		tick,
+		MigrationService.use((migrations) => migrations.reportDecision(orgId, decision)),
 	)
 
 const reportSentry = (state: "found" | "needs_access" | "reading" | "read", finished = false) =>
@@ -336,7 +349,7 @@ describe("changes by a person", () => {
 				const same = yield* update(migration.id, { history_selection: { logs: 90 } })
 				expect(same.activity).toHaveLength(changed.activity.length)
 
-				yield* sql(db, "update migrations set import_started_at = now()")
+				yield* sql(db, "update migrations set import_approved_at = now()")
 				expect(
 					yield* Effect.flip(update(migration.id, { history_selection: { logs: 7 } })),
 				).toBeInstanceOf(MigrationConflictError)
@@ -350,7 +363,7 @@ describe("changes by a person", () => {
 				const { migration } = yield* start()
 				yield* sql(
 					db,
-					"update migrations set import_started_at = now(), needs_card = true, next_attempt_at = now()",
+					"update migrations set import_approved_at = now(), needs_card = true, next_attempt_at = now()",
 				)
 				const more = yield* Effect.flip(
 					update(migration.id, { history_selection: { logs: 7, traces: 90 } }),
@@ -422,16 +435,14 @@ describe("changes by a person", () => {
 		withDb((db) =>
 			Effect.gen(function* () {
 				const { migration } = yield* start()
-				expect((yield* update(migration.id, { import: "pause" })).import_state).toBe("paused")
+				expect((yield* decide({ import: "pause" })).import_state).toBe("paused")
 				expect((yield* update(migration.id, { import: "resume" })).import_state).toBe("waiting")
 				yield* sql(
 					db,
 					`update migrations set import_state = 'failed', import_error = 'x', import_started_at = now(),
 						silent_email_at = now()`,
 				)
-				expect(yield* Effect.flip(update(migration.id, { import: "pause" }))).toBeInstanceOf(
-					MigrationConflictError,
-				)
+				expect(yield* Effect.flip(decide({ import: "pause" }))).toBeInstanceOf(MigrationInvalidError)
 				expect(yield* update(migration.id, { import: "resume" })).toMatchObject({
 					import_state: "running",
 					import_error: null,
@@ -442,9 +453,7 @@ describe("changes by a person", () => {
 				expect(yield* Effect.flip(update(migration.id, { import: "resume" }))).toBeInstanceOf(
 					MigrationConflictError,
 				)
-				expect(yield* Effect.flip(update(migration.id, { import: "pause" }))).toBeInstanceOf(
-					MigrationConflictError,
-				)
+				expect(yield* Effect.flip(decide({ import: "pause" }))).toBeInstanceOf(MigrationInvalidError)
 				// Files of a service that went live late.
 				yield* sql(
 					db,
@@ -453,7 +462,7 @@ describe("changes by a person", () => {
 					values ($1, $2, 'sentry', 'logs', '2026-12-10', 0, 'stored', 1, 1, now(), now())`,
 					[orgId, migration.id],
 				)
-				expect((yield* update(migration.id, { import: "pause" })).import_state).toBe("paused")
+				expect((yield* decide({ import: "pause" })).import_state).toBe("paused")
 			}),
 		),
 	)
@@ -501,16 +510,21 @@ describe("changes by a person", () => {
 				const id = row?.id ?? ""
 				expect(
 					yield* Effect.flip(
-						update(migration.id, { history_selection: { logs: 7 }, accept_item: id }),
+						update(migration.id, {
+							history_selection: { logs: 7 },
+							accept_items: [{ id, checked_at: "" }],
+						}),
 					),
 				).toBeInstanceOf(MigrationConflictError)
 				expect((yield* migrations.get(orgId, migration.id)).history_selection.logs).toBe(30)
 
 				yield* sql(db, "update migration_items set check_state = 'differs'")
-				const accepted = yield* update(migration.id, { accept_item: id })
+				const accepted = yield* update(migration.id, { accept_items: [{ id, checked_at: "" }] })
 				expect(accepted.item_counts[0]).toMatchObject({ created: 1, accepted: 1, differs: 0 })
 				expect(
-					yield* Effect.flip(update(migration.id, { accept_item: "no-such-item" })),
+					yield* Effect.flip(
+						update(migration.id, { accept_items: [{ id: "no-such-item", checked_at: "" }] }),
+					),
 				).toBeInstanceOf(MigrationInvalidError)
 			}),
 		),
@@ -528,7 +542,7 @@ describe("changes by a person", () => {
 				const finished = yield* update(migration.id, { end: "finish" })
 				expect(finished.finished_at).not.toBeNull()
 				expect(finished.next_step).toMatchObject({ turn: "done", code: "finished" })
-				for (const change of [{ end: "stop" }, { import: "pause" }] as const) {
+				for (const change of [{ end: "stop" }, { import: "resume" }] as const) {
 					expect(yield* Effect.flip(update(migration.id, change))).toBeInstanceOf(
 						MigrationConflictError,
 					)
@@ -817,6 +831,7 @@ describe("the agent's reports", () => {
 					{
 						tool: "sentry",
 						kind: "dashboard",
+						kind_name: null,
 						found: 1,
 						created: 1,
 						cannot_move: 0,
@@ -1036,9 +1051,11 @@ describe("the check", () => {
 				const migrations = yield* MigrationService
 				const id = yield* moved(db)
 				yield* goLive(db, "api", NOW - 2 * MIGRATION_DAY_MS)
-				yield* sql(db, "update migrations set import_state = 'done', history = $1::jsonb", [
-					JSON.stringify({ logs: 0, traces: 0, metrics: 0, events: 0 }),
-				])
+				yield* sql(
+					db,
+					"update migrations set import_state = 'done', import_approved_at = now(), history = $1::jsonb",
+					[JSON.stringify({ logs: 0, traces: 0, metrics: 0, events: 0 })],
+				)
 				yield* compare(ALERT_REF, 1, 1)
 				const none = { names: [], isDecided: true }
 				// While the check runs more alerts may still match.
@@ -1092,7 +1109,7 @@ describe("the check", () => {
 				yield* tick
 				const { item: again } = yield* compare(DASHBOARD_REF, 1000, 900)
 				const accept = (item: typeof again) =>
-					update(id, { accept_item: item.id, accept_checked_at: item.check?.checked_at ?? "" })
+					update(id, { accept_items: [{ id: item.id, checked_at: item.check?.checked_at ?? "" }] })
 				expect((yield* Effect.flip(accept(differs))).message).toContain("was compared again")
 				yield* accept(again)
 				expect((yield* compare(DASHBOARD_REF, 1000, 900)).item.check_state).toBe("accepted")
@@ -1144,8 +1161,7 @@ describe("the check", () => {
 				expect(after.check?.checked_at).not.toBe(before.check?.checked_at)
 				const stale = yield* Effect.flip(
 					update(id, {
-						accept_item: before.id,
-						accept_checked_at: before.check?.checked_at ?? "",
+						accept_items: [{ id: before.id, checked_at: before.check?.checked_at ?? "" }],
 					}),
 				)
 				expect(stale.message).toContain("was compared again")
@@ -1187,7 +1203,7 @@ describe("the check", () => {
 				expect(texts(twice)).toEqual(texts(done))
 
 				// What is made after the check has to be compared as well.
-				yield* sql(db, "update migrations set import_state = 'done'")
+				yield* sql(db, "update migrations set import_state = 'done', import_approved_at = now()")
 				const added = yield* migrations.linkItems(orgId, [
 					item({ source_id: "43", state: "created", maple_id: DASHBOARD }),
 				])
@@ -1212,7 +1228,9 @@ describe("the check", () => {
 					MigrationInvalidError,
 				)
 
-				yield* update(id, { accept_item: checked.id })
+				yield* update(id, {
+					accept_items: [{ id: checked.id, checked_at: checked.check?.checked_at ?? "" }],
+				})
 				const ready = yield* migrations.alertsToTurnOn(orgId, id, [checked.id])
 				expect(ready).toMatchObject([{ name: "High error rate", ruleId: RULE }])
 				expect(checked.maple_url).toBe(`http://127.0.0.1:3471/alerts/rules/${RULE}`)
@@ -1333,6 +1351,7 @@ describe("the history", () => {
 				yield* file("2026-12-19", "stored", 0)
 				yield* reportServices("api")
 				yield* goLive(db, "api", NOW)
+				yield* sql(db, "update migrations set import_approved_at = now()")
 				yield* TestClock.adjust(MIGRATION_SERVICE_SILENT_MS)
 				yield* migrations.touch(orgId, {})
 
@@ -1403,8 +1422,8 @@ it.effect("the importer wakes when a person changes something and when a pull re
 			})
 			expect(yield* wakesOf).toBe(1)
 			const changes = [
-				{ import: "pause" },
-				{ import: "resume" },
+				{ history_selection: { logs: 7 } },
+				{ import: "start" },
 				{ skip_service: "api" },
 				{ end: "stop" },
 			] as const
@@ -1434,6 +1453,7 @@ describe("the next step", () => {
 						on conflict do nothing`,
 						[orgId, migration.id, day],
 					)
+				yield* sql(db, "update migrations set import_approved_at = now()")
 				const step = Effect.map(migrations.get(orgId, migration.id), (view) => view.next_step)
 				expect((yield* step).code).toBe("uploading")
 				yield* send("2026-12-19")
@@ -1469,6 +1489,7 @@ describe("the next step", () => {
 				})
 				yield* reportServices("api")
 				yield* goLive(db, "api", NOW - HOUR)
+				yield* update(migration.id, { import: "start" })
 				const code = Effect.map(migrations.get(orgId, migration.id), (view) => view.next_step.code)
 				expect(yield* code).toBe("uploading")
 				yield* sql(
@@ -1478,6 +1499,66 @@ describe("the next step", () => {
 					[orgId, migration.id],
 				)
 				expect(yield* code).toBe("importing")
+			}),
+		),
+	)
+
+	it.effect("asks what moves first, and moves only the history without a pull request", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				const { migration } = yield* start()
+				yield* sql(db, "update migrations set scope = null")
+				expect((yield* migrations.touch(orgId, {})).next_step.code).toBe("answer_questions")
+				expect(yield* Effect.flip(update(migration.id, { import: "start" }))).toBeInstanceOf(
+					MigrationConflictError,
+				)
+				const decided = yield* decide({ scope: "history" })
+				expect(decided).toMatchObject({ scope: "history", next_step: { code: "finding_tools" } })
+				expect(decided.activity[0]?.text).toBe("Moves the history only")
+				expect(
+					yield* Effect.flip(update(migration.id, { continue_to_history: true })),
+				).toBeInstanceOf(MigrationConflictError)
+				const read = yield* reportSentry("read", true)
+				expect(read.next_step.code).toBe("choose_history")
+
+				const started = yield* update(migration.id, { import: "start" })
+				expect(started.next_step.code).toBe("uploading")
+				// The last full day before the start, and nothing after it.
+				expect(started.history[0]).toMatchObject({ to_day: "2026-12-19", settled: true })
+				expect(yield* Effect.flip(decide({ scope: "both" }))).toBeInstanceOf(MigrationInvalidError)
+
+				yield* migrations.linkItems(orgId, [
+					item({ state: "cannot_move", reason: "Maple has no map widget" }),
+				])
+				yield* sql(db, "update migrations set import_state = 'done', check_started_at = now()")
+				yield* sql(
+					db,
+					`insert into migration_days (org_id, migration_id, tool, signal, day, parts, updated_at)
+					select $1, $2, 'sentry', signal, to_char(day, 'YYYY-MM-DD'), 0, now()
+					from generate_series(date '2026-11-01', date '2026-12-31', interval '1 day') day,
+						unnest(array['logs', 'traces']) signal`,
+					[orgId, migration.id],
+				)
+				const checked = yield* migrations.finishCheck(orgId, {})
+				expect(checked).toMatchObject({ finished_at: null, next_step: { code: "review_check" } })
+				// Nothing is left after that: the old tools stay in the code.
+				expect((yield* update(migration.id, { finish_review: true })).finished_at).not.toBeNull()
+			}),
+		),
+	)
+
+	it.effect("imports nothing when only live data moves", () =>
+		withDb((db) =>
+			Effect.gen(function* () {
+				const migrations = yield* MigrationService
+				const { migration } = yield* start()
+				yield* decide({ scope: "live" })
+				yield* reportSentry("read", true)
+				yield* reportServices("api")
+				yield* goLive(db, "api", NOW - 2 * MIGRATION_DAY_MS)
+				const view = yield* migrations.get(orgId, migration.id)
+				expect(view).toMatchObject({ history: [], next_step: { code: "start_check" } })
 			}),
 		),
 	)
@@ -1504,6 +1585,8 @@ describe("the next step", () => {
 				yield* note(yield* migrations.reportPullRequest(orgId, { ...pullRequest, state: "merged" }))
 				yield* goLive(db, "api", NOW)
 				yield* look
+				yield* note(yield* update(migration.id, { continue_to_history: true }))
+				yield* note(yield* update(migration.id, { import: "start" }))
 				yield* sql(
 					db,
 					`insert into migration_days (org_id, migration_id, tool, signal, day, parts, updated_at)
@@ -1538,11 +1621,13 @@ describe("the next step", () => {
 					"find: finding_tools",
 					"find: needs_access",
 					"find: reading_tools",
-					"plan: preparing_pull_request",
-					"plan: merge_pull_request",
-					"plan: waiting_for_data",
-					"import: uploading",
-					"import: services_going_live",
+					"live: preparing_pull_request",
+					"live: merge_pull_request",
+					"live: waiting_for_data",
+					"live: services_going_live",
+					"history: choose_history",
+					"history: uploading",
+					"history: services_going_live",
 					"check: waiting_to_check",
 					"check: start_check",
 					"check: checking",

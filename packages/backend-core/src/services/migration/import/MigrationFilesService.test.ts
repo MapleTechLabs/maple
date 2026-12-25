@@ -284,7 +284,7 @@ describe("MigrationFilesService", () => {
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
 			const blocker = {
-				step: "import",
+				step: "history",
 				title: "Sentry is slow",
 				detail: null,
 				reportedAt: NOW,
@@ -333,7 +333,7 @@ describe("MigrationFilesService", () => {
 			const otherDay = fileOf([{ ...log("a"), time: `${nextDay}T10:00:00Z` }], { day: nextDay })
 			const busy = yield* Effect.flip(upload(otherDay))
 			assert.strictEqual(busy._tag, "@maple/http/errors/MigrationImportBusyError")
-			assert.include(busy.message, "begins once the first service sends live data")
+			assert.include(busy.message, "waits and goes on by itself")
 			assert.isTrue((yield* upload(fileOf([log("a")], { checkOnly: true }))).accepted)
 			// The day that was begun may be finished.
 			assert.isTrue((yield* upload(fileOf([log("a")], { part: 27 }))).accepted)
