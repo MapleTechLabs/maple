@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { CacheBackendLive } from "@maple/backend-platform/CacheBackendLive"
 import { EdgeCacheService } from "@maple/cache"
 import { type PackageRef, packageKey } from "@maple/domain/package-advisories"
-import { Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Option, Tracer, Array as Arr, String as Str } from "effect"
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http"
 import fixture from "./__fixtures__/osv.json"
 import { MAX_VULNERABILITIES, PackageAdvisoryCatalog } from "./PackageAdvisoryCatalog"
@@ -94,6 +94,39 @@ const keyOf = (name: string) => {
 }
 
 describe("PackageAdvisoryCatalog", () => {
+	it.effect("records a span per fetched vulnerability, none per cached one, and counts both", () => {
+		const spans: Array<Tracer.NativeSpan> = []
+		const tracer = Tracer.make({
+			span(options) {
+				const span = new Tracer.NativeSpan(options)
+				spans.push(span)
+				return span
+			},
+		})
+		const named = (name: string) => Arr.filter(spans, (span) => span.name === name)
+		const total = fixture.vulns.length
+		return Effect.gen(function* () {
+			const catalog = yield* PackageAdvisoryCatalog
+			yield* catalog.advisories(refs)
+			yield* catalog.advisories(refs)
+			const resolves = named("PackageAdvisoryCatalog.resolve")
+			assert.deepStrictEqual(
+				Arr.map(resolves, ({ attributes }) => [
+					attributes.get("maple.depscan.record_count"),
+					attributes.get("maple.depscan.cached_record_count"),
+				]),
+				[
+					[total, 0],
+					[total, total],
+				],
+			)
+			assert.strictEqual(named("osv.vuln").length, total)
+			assert.strictEqual(named("EdgeCacheService.getOrCompute").length, 0)
+			// The unrecorded cache call leaves nothing of its own on the caller's span.
+			assert.isFalse(Arr.some(resolves, ({ attributes }) => attributes.has("cache.bucket")))
+		}).pipe(Effect.provide(catalogWith({ requests: [] })), Effect.provideService(Tracer.Tracer, tracer))
+	})
+
 	it.effect("answers every package in one batch, reads each vulnerability once and caches it", () =>
 		Effect.gen(function* () {
 			{

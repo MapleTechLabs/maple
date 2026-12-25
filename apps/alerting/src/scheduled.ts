@@ -69,6 +69,7 @@ import { envPorts } from "@maple/backend-platform/env-ports"
 import type {
 	AlertDestinationId,
 	AlertFlowRunId,
+	AlertRuleId,
 	ErrorIssueVerificationId,
 	IssueEscalationId,
 	OrgId,
@@ -586,11 +587,12 @@ export const runAlertDeliveryWake = (
 	deps: AlertingClusterEnvDeps,
 	orgId: OrgId,
 	destinationId: AlertDestinationId,
+	ruleId?: AlertRuleId,
 ) =>
 	runWake(
 		deps,
 		layerAlertDeliveryWake,
-		AlertDeliveryService.use((delivery) => delivery.drainDestination(orgId, destinationId)),
+		AlertDeliveryService.use((delivery) => delivery.drainDestination(orgId, destinationId, ruleId)),
 	)
 
 export const runAlertMemberDeliveryWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =>

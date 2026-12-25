@@ -155,7 +155,8 @@ export const WorkloadCharts = <M>(
 		charts: ReadonlyArray<GcpChart>
 		points: ReadonlyArray<BucketPoint>
 		range: GcpChartWindow
-		where: string
+		/** The workload's filter in the explorer; without one the charts have no link. */
+		where: string | null
 		timeSearch: TimeSearch
 		idPrefix: string
 	}>,
@@ -177,22 +178,25 @@ export const WorkloadCharts = <M>(
 						: gcpLineRows(spec.series, points, range)
 				const metric = gcpChartMetric(spec, points)
 				const label = `Open ${metric.name} in the metrics explorer`
-				const explore = TextLink(h, {
-					href: hrefOf(
-						AppRoute.Metric({
-							metricName: metric.name,
-							search: {
-								...options.timeSearch,
-								type: metric.type,
-								where: options.where,
-								groupBy: metric.groupBy,
-							},
-						}),
-					),
-					tone: "muted",
-				})
-					.attrs({ "aria-label": label, title: label })
-					.children(Icon(h, "ChartLineIcon", { size: 12 }))
+				const explore =
+					options.where === null
+						? undefined
+						: TextLink(h, {
+								href: hrefOf(
+									AppRoute.Metric({
+										metricName: metric.name,
+										search: {
+											...options.timeSearch,
+											type: metric.type,
+											where: options.where,
+											groupBy: metric.groupBy,
+										},
+									}),
+								),
+								tone: "muted",
+							})
+								.attrs({ "aria-label": label, title: label })
+								.children(Icon(h, "ChartLineIcon", { size: 12 }))
 				if (rows.length === 0)
 					return ChartCard(h, { title: spec.title, scope: explore }, [
 						ChartCardMessage(h, spec.note ?? CHART_EMPTY_MESSAGE),

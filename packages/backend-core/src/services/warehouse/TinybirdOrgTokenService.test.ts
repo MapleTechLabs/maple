@@ -17,6 +17,7 @@ import { Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { JWT_CACHE_MAX_ENTRIES, TinybirdOrgTokenService } from "./TinybirdOrgTokenService"
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { makeRecordingTracer, spansNamed } from "@maple/backend-testing/recording-tracer"
 import type { Database } from "@maple/backend-platform/DatabaseLive"
 import { mintOrgReadJwt } from "@maple/backend-core/auth/tinybird-jwt"
 import {
@@ -101,6 +102,27 @@ describe("TinybirdOrgTokenService", () => {
 			assert.strictEqual(second, first)
 		}).pipe(Effect.provide(tokenLayer())),
 	)
+
+	it.effect("a mint gets a span, a cached token only marks the caller's", () => {
+		const { spans, tracer } = makeRecordingTracer()
+		return Effect.gen(function* () {
+			const svc = yield* TinybirdOrgTokenService
+			const read = (caller: string) =>
+				svc.getOrgReadToken(asOrgId("org_a")).pipe(Effect.withSpan(caller), Effect.withTracer(tracer))
+			const cacheHit = (caller: string) =>
+				Arr.map(spansNamed(spans, caller), (span) =>
+					span.attributes.get("maple.tinybird.jwt.cache_hit"),
+				)
+
+			yield* read("first")
+			assert.lengthOf(spansNamed(spans, "TinybirdOrgTokenService.getOrgReadToken"), 1)
+			assert.deepStrictEqual(cacheHit("first"), [false])
+
+			yield* read("second")
+			assert.lengthOf(spansNamed(spans, "TinybirdOrgTokenService.getOrgReadToken"), 1)
+			assert.deepStrictEqual(cacheHit("second"), [true])
+		}).pipe(Effect.provide(tokenLayer()))
+	})
 
 	it.effect("re-mints after the cached token nears expiry", () =>
 		Effect.gen(function* () {

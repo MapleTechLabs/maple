@@ -1,12 +1,23 @@
 import { describe, expect, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
-import { Array as Arr, Duration, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Deferred,
+	Duration,
+	Effect,
+	Fiber,
+	Layer,
+	Option,
+	Order,
+	Schema,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { SourceMapFiles } from "@maple/db/tables"
 import { SOURCE_MAP_MAX_BYTES } from "@maple/domain/http"
 import { SourceMapFileId } from "@maple/primitives"
-import { inMemoryObjectStore, sourceMapBucketLayer } from "@maple/backend-platform/bindings"
+import { inMemoryObjectStore, ObjectStoreError, sourceMapBucketLayer } from "@maple/backend-platform/bindings"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { SourceMapReader } from "./SourceMapReader"
@@ -32,6 +43,94 @@ const mapBytes = (fields: Record<string, unknown> = {}) =>
 	new TextEncoder().encode(
 		JSON.stringify({ version: 3, sources: ["src/a.ts"], names: [], mappings: "AAAA", ...fields }),
 	)
+
+/** A store that refuses the first `refusals` writes. */
+const makeRefusingHarness = (refusals: number, transient: boolean) =>
+	Effect.gen(function* () {
+		const objects = new Map<string, Uint8Array>()
+		const store = inMemoryObjectStore(objects)
+		const refused = yield* Deferred.make<void>()
+		const keys: Array<string> = []
+		const layer = Layer.effect(SourceMapService, SourceMapService.make).pipe(
+			Layer.provide(freshDb().layer),
+			Layer.provide(
+				sourceMapBucketLayer({
+					...store,
+					put: (key, bytes, contentType) =>
+						Effect.suspend(() => {
+							keys.push(key)
+							return keys.length > refusals
+								? store.put(key, bytes, contentType)
+								: Deferred.succeed(refused, undefined).pipe(
+										Effect.andThen(
+											Effect.fail(
+												new ObjectStoreError({
+													message: "store refused",
+													cause: undefined,
+													transient,
+												}),
+											),
+										),
+									)
+						}),
+				}),
+			),
+		)
+		return { objects, keys, refused, layer }
+	})
+
+describe("SourceMapService.upload when the store refuses the object", () => {
+	const input = { bytes: mapBytes(), minifiedPath: "assets/a.js", debugId: DEBUG_ID }
+
+	it.effect("writes the same key again after a passing refusal", () =>
+		Effect.gen(function* () {
+			const { objects, keys, refused, layer } = yield* makeRefusingHarness(1, true)
+			yield* Effect.gen(function* () {
+				const service = yield* SourceMapService
+				const upload = yield* Effect.forkChild(service.upload(ORG, input))
+				yield* Deferred.await(refused)
+				// The store takes one write per key each second, so a sooner try could be refused for that.
+				yield* TestClock.adjust("999 millis")
+				expect(keys.length).toBe(1)
+				yield* TestClock.adjust("1 second")
+				const row = yield* Fiber.join(upload)
+				expect(keys).toEqual([row.objectKey, row.objectKey])
+				expect(Array.from(objects.keys())).toEqual([row.objectKey])
+				const rows = yield* service.list(ORG, { limit: 10, offset: 0 })
+				expect(Arr.map(rows, (r) => r.id)).toEqual([row.id])
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("fails after three tries when every one is refused", () =>
+		Effect.gen(function* () {
+			const { keys, refused, layer } = yield* makeRefusingHarness(Number.POSITIVE_INFINITY, true)
+			yield* Effect.gen(function* () {
+				const service = yield* SourceMapService
+				const upload = yield* Effect.forkChild(Effect.flip(service.upload(ORG, input)))
+				yield* Deferred.await(refused)
+				yield* TestClock.adjust("1 minute")
+				const error = yield* Fiber.join(upload)
+				expect(error._tag).toBe("@maple/http/sourcemaps/SourceMapStorageError")
+				expect(error.message).toBe("store refused")
+				expect(keys.length).toBe(3)
+				expect(yield* service.list(ORG, { limit: 10, offset: 0 })).toEqual([])
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("does not try a lasting error again", () =>
+		Effect.gen(function* () {
+			const { keys, layer } = yield* makeRefusingHarness(1, false)
+			yield* Effect.gen(function* () {
+				const service = yield* SourceMapService
+				const error = yield* Effect.flip(service.upload(ORG, input))
+				expect(error._tag).toBe("@maple/http/sourcemaps/SourceMapStorageError")
+				expect(keys.length).toBe(1)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
 
 describe("SourceMapService.upload", () => {
 	it.effect("replaces the file with the same debug id, object included", () =>

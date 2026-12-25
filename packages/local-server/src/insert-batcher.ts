@@ -9,12 +9,13 @@
 // the next tick and go into one insert. So a lone export waits for nothing,
 // and the busier the server, the larger each insert.
 
-import { Number as Num, Effect, Option, Result, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { ChdbClosedError, type Chdb } from "./chdb"
 import {
 	buildBatchedInsertStatements,
 	buildInsertStatements,
 	hasInsertTemplate,
+	type InsertStatement,
 	MAX_ESCAPED_PAYLOAD_BYTES,
 } from "./inserts"
 
@@ -37,6 +38,37 @@ export class LocalInsertError extends Schema.TaggedError<LocalInsertError>()("@m
 	accepted: Schema.Number,
 	cause: Schema.Defect(),
 }) {}
+
+/**
+ * The engine's codes for a row it cannot read, collected by reading bad rows of every input
+ * type. It reads all rows of a statement before it writes one.
+ */
+const UNREADABLE_ROW_CODES: ReadonlySet<string> = new Set([
+	"25", // CANNOT_PARSE_ESCAPE_SEQUENCE
+	"26", // CANNOT_PARSE_QUOTED_STRING
+	"27", // CANNOT_PARSE_INPUT_ASSERTION_FAILED
+	"41", // CANNOT_PARSE_DATETIME
+	"72", // CANNOT_PARSE_NUMBER
+	"117", // INCORRECT_DATA
+	"130", // CANNOT_READ_ARRAY_FROM_TEXT
+	"467", // CANNOT_PARSE_BOOL
+])
+const TOO_MANY_PARTS = "252"
+const ENGINE_ERROR_CODE = /^Code: (\d+)\./
+
+/**
+ * Whether a failed insert left no row in any table: a row the engine cannot read, or more
+ * partitions than one insert may touch, which the base table refuses before any table is
+ * written. The same errors from a view say so, and then rows may be stored.
+ */
+const storedNothing = (cause: unknown): boolean => {
+	if (!(cause instanceof Error) || Str.includes("while pushing to view")(cause.message)) return false
+	const code = ENGINE_ERROR_CODE.exec(cause.message)?.[1] ?? ""
+	return (
+		UNREADABLE_ROW_CODES.has(code) ||
+		(code === TOO_MANY_PARTS && Str.includes("Too many partitions for single INSERT")(cause.message))
+	)
+}
 
 interface QueuedExport {
 	readonly batches: ReadonlyArray<InsertBatch>
@@ -178,9 +210,13 @@ export class InsertBatcher {
 			if (Result.isSuccess(inserted))
 				for (const { owner, rowCount } of statement.parts)
 					owner.queued.accepted = Num.sum(owner.queued.accepted, rowCount)
-			else if (statement.parts.length === 1 && statement.parts[0] !== undefined)
-				statement.parts[0].owner.queued.failure = { datasource, cause: inserted.failure }
-			else
+			else if (statement.parts.length === 1 && statement.parts[0] !== undefined) {
+				const { queued } = statement.parts[0].owner
+				// A small statement can still go in: it holds fewer days, or ends before the bad row.
+				if (statement.smaller !== undefined && storedNothing(inserted.failure))
+					this.#insertInOrder(datasource, queued, statement.smaller())
+				else queued.failure = { datasource, cause: inserted.failure }
+			} else
 				this.#retryAlone(
 					datasource,
 					Arr.map(statement.parts, ({ owner }) => owner),
@@ -198,18 +234,30 @@ export class InsertBatcher {
 		let failedInARow = 0
 		for (const part of parts) {
 			if (failedInARow >= 2) part.queued.failure = { datasource, cause }
-			else failedInARow = this.#insertAlone(datasource, part) ? 0 : Num.increment(failedInARow)
+			else
+				failedInARow = this.#insertInOrder(
+					datasource,
+					part.queued,
+					buildInsertStatements(datasource, part.ndjson),
+				)
+					? 0
+					: Num.increment(failedInARow)
 		}
 	}
 
-	#insertAlone(datasource: string, part: QueuedPart): boolean {
-		for (const statement of buildInsertStatements(datasource, part.ndjson)) {
+	/** Inserts one export's statements until one fails. */
+	#insertInOrder(
+		datasource: string,
+		queued: QueuedExport,
+		statements: ReadonlyArray<InsertStatement>,
+	): boolean {
+		for (const statement of statements) {
 			const inserted = Result.try(() => this.#db.exec(statement.sql))
 			if (Result.isFailure(inserted)) {
-				part.queued.failure = { datasource, cause: inserted.failure }
+				queued.failure = { datasource, cause: inserted.failure }
 				return false
 			}
-			part.queued.accepted = Num.sum(part.queued.accepted, statement.rowCount)
+			queued.accepted = Num.sum(queued.accepted, statement.rowCount)
 		}
 		return true
 	}

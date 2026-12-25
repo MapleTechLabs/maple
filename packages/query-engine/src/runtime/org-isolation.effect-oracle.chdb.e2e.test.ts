@@ -755,8 +755,8 @@ const isolation = Oracle.law({
 				},
 			},
 		],
-		// 20 arms drawn uniformly: 1 random seed in 1,400 misses one at 200 runs, which failed main's CI
-		// and held a deploy; 1 in 18,000 does at 250.
+		// 20 arms, not drawn uniformly (int draws lean to the range's edges), the rarest in about 3% of
+		// histories. About 1 seed in 700 misses one at 250 runs; the random seed then draws extra rounds.
 		runs: 250,
 		states: [...ARMS, "non-empty answer", "other orgs' rows"],
 	},
@@ -834,7 +834,8 @@ const admitOtherOrgs: Rewrite = (sql, tenantOrg, otherOrgs) =>
 
 describe.skipIf(!chdbEnabled)("org isolation on chDB", () => {
 	layer(storesLayer, { timeout: 120_000 })("two chDB stores", (it) => {
-		Oracle.testIn(it, isolation, { timeout: 120_000 })
+		// A seed takes up to 79 s in CI, and about twice that when it draws every extra round.
+		Oracle.testIn(it, isolation, { timeout: 240_000 })
 
 		it.effect(
 			"planted: a compile that also admits the other orgs is caught on every arm",

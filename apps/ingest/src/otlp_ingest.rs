@@ -354,6 +354,7 @@ pub(crate) async fn handle_signal(
         "maple.signal" = signal.path(),
         "maple.org_id" = tracing::field::Empty,
         "maple.ingest.key_type" = tracing::field::Empty,
+        "maple.ingest.key_id" = tracing::field::Empty,
         "maple.source.id" = tracing::field::Empty,
         "maple.ingest.self_managed" = tracing::field::Empty,
         "maple.ingest.clickhouse_ready" = tracing::field::Empty,
@@ -498,6 +499,7 @@ pub(crate) async fn handle_signal_inner(
 
     Span::current().record("maple.org_id", resolved_key.org_id.as_str());
     Span::current().record("maple.ingest.key_type", resolved_key.key_type.as_str());
+    Span::current().record("maple.ingest.key_id", resolved_key.key_id.as_str());
     Span::current().record("maple.ingest.self_managed", resolved_key.self_managed);
     Span::current().record(
         "maple.ingest.clickhouse_ready",

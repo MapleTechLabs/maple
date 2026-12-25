@@ -6,8 +6,8 @@ import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type:
 import { DateTime, Effect, Result, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { type InsertBatch, InsertBatcher } from "@maple/local-server/insert-batcher"
-import { MAX_ESCAPED_PAYLOAD_BYTES } from "@maple/local-server/inserts"
-import { encodeLogs } from "@maple/local-server/otlp/encode"
+import { buildBatchedInsertStatements, MAX_ESCAPED_PAYLOAD_BYTES } from "@maple/local-server/inserts"
+import { encodeLogs, encodeTraces } from "@maple/local-server/otlp/encode"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const rows = (...bodies: string[]) =>
@@ -126,6 +126,46 @@ test("InsertBatcher", async () => {
 		expect(Arr.some(statements, (sql) => Str.includes("u1")(sql))).toBe(false)
 	}
 	{
+		// a large statement that stored nothing goes in again as small ones, up to the one that fails
+		const large = Arr.join(
+			Arr.makeBy(50, (i) => rows(`row-${i}-${Str.repeat(10_000)("x")}`)),
+			"\n",
+		)
+		const send = async (error: string, failsAt: (sql: string) => boolean) => {
+			const statements: string[] = []
+			const batcher = new InsertBatcher({
+				exec: (sql) => {
+					statements.push(sql)
+					if (failsAt(sql)) throw new Error(error)
+				},
+			})
+			const { accepted, failure } = await outcome(
+				batcher.insert([{ datasource: "logs", ndjson: large }]),
+			)
+			return { accepted, failed: failure !== undefined, statements: statements.length }
+		}
+		const isLarge = (sql: string) => sql.length > 2 * MAX_ESCAPED_PAYLOAD_BYTES
+		const partitions =
+			"Code: 252. DB::Exception: Too many partitions for single INSERT block (TOO_MANY_PARTS)"
+		const badRow = "Code: 41. DB::Exception: Cannot parse datetime (CANNOT_PARSE_DATETIME)"
+		expect(await send(partitions, isLarge)).toEqual({ accepted: 50, failed: false, statements: 4 })
+		const stopped = await send(badRow, Str.includes("row-30-"))
+		expect(stopped.failed).toBe(true)
+		expect(stopped.statements).toBe(3)
+		expect(stopped.accepted).toBeGreaterThan(0)
+		expect(stopped.accepted).toBeLessThan(30)
+		// any other error may have stored rows, so there is no second insert
+		for (const error of [
+			`${partitions}: while pushing to view default.v (uuid)`,
+			`${badRow}: while pushing to view default.v (uuid)`,
+			"Code: 252. DB::Exception: Too many parts (3000 with average size of 1 KiB) (TOO_MANY_PARTS)",
+			"Code: 241. DB::Exception: Memory limit exceeded (MEMORY_LIMIT_EXCEEDED)",
+			"Code: 395. DB::Exception: near 'Code: 41. DB::Exception'",
+			"the connection broke",
+		])
+			expect(await send(error, isLarge)).toEqual({ accepted: 0, failed: true, statements: 1 })
+	}
+	{
 		// a statement's worth counted in UTF-8 bytes is inserted without waiting for the window
 		const { statements, insert } = recording()
 		// Three UTF-8 bytes per code unit: a third of the budget in string length.
@@ -187,5 +227,95 @@ describeWithChdb("InsertBatcher against the engine", () => {
 		const outcomes = Arr.map(["one", "two", "three"], (body) => outcome(inserts.insert(logExport(body))))
 		expect(Str.trim(db.query("SELECT count() FROM logs", "TSVRaw"))).toBe("3")
 		expect(await Promise.all(outcomes)).toEqual([{ accepted: 1 }, { accepted: 1 }, { accepted: 1 }])
+	})
+
+	const DAY_MS = 86_400_000
+	/** Spans of about 500 bytes, `perDay` a day, sorted by time from now on. */
+	const spans = (days: number, perDay: number, nameOf: (i: number) => string) => {
+		const now = DateTime.nowUnsafe().epochMilliseconds
+		return encodeTraces({
+			resourceSpans: [
+				{
+					resource: { attributes: [{ key: "service.name", value: { stringValue: "batcher" } }] },
+					scopeSpans: [
+						{
+							spans: Arr.makeBy(days * perDay, (i) => {
+								const at = now + Math.floor(i / perDay) * DAY_MS
+								const time = String(BigInt(at) * 1_000_000n)
+								return {
+									traceId: Str.repeat(32)("a"),
+									spanId: Str.padStart(16, "b")(String(i)),
+									name: nameOf(i),
+									kind: 2,
+									startTimeUnixNano: time,
+									endTimeUnixNano: time,
+									status: { code: 2 },
+								}
+							}),
+						},
+					],
+				},
+			],
+		})
+	}
+	const count = (from: string) => Number(Str.trim(db.query(`SELECT count() FROM ${from}`, "TSVRaw")))
+	const spanStatements = (batches: ReadonlyArray<InsertBatch>) =>
+		Arr.flatMap(batches, ({ datasource, ndjson }) =>
+			buildBatchedInsertStatements(datasource, [{ owner: undefined, ndjson }]),
+		)
+
+	// The engine refuses an insert that touches more than 100 partitions, and there is one per day.
+	test("a large export over more days than one insert may touch is stored once", async () => {
+		const batches = spans(120, 15, () => "days")
+		const [statement, ...rest] = spanStatements(batches)
+		expect(rest).toHaveLength(0)
+		expect(() => db.exec(statement?.sql ?? "")).toThrow("Too many partitions")
+		expect(count("traces")).toBe(0)
+		expect(await outcome(inserts.insert(batches))).toEqual({ accepted: 1_800 })
+		expect(count("traces WHERE SpanName = 'days'")).toBe(1_800)
+	})
+
+	test("a large export with a bad row stores the small statements before it", async () => {
+		const [batch] = spans(1, 1_800, () => "before-bad")
+		const lines = Str.split("\n")(batch?.ndjson ?? "")
+		const ndjson = Arr.join(
+			Arr.map(lines, (line, i) =>
+				i === 1_000 ? Str.replace(/"start_time":"[^"]*"/, '"start_time":"never"')(line) : line,
+			),
+			"\n",
+		)
+		const [statement] = spanStatements([{ datasource: "traces", ndjson }])
+		const before = Arr.takeWhile(statement?.smaller?.() ?? [], ({ sql }) => !Str.includes('"never"')(sql))
+		const accepted = Arr.reduce(before, 0, (n, { rowCount }) => n + rowCount)
+		expect(accepted).toBeGreaterThan(0)
+		expect(await outcome(inserts.insert([{ datasource: "traces", ndjson }]))).toEqual({
+			accepted,
+			failure: { datasource: "traces" },
+		})
+		expect(count("traces WHERE SpanName = 'before-bad'")).toBe(accepted)
+	})
+
+	// The view fails with the code of a bad row, but the engine may have stored the spans already.
+	test("a large export that fails in a view is not inserted again", async () => {
+		db.exec("CREATE TABLE refusing (x DateTime) ENGINE = MergeTree ORDER BY x")
+		for (const [name, select] of [
+			[
+				"row",
+				"toDateTime(if(SpanName = 'refused-row', 'never', '2026-01-01 00:00:00')) AS x FROM traces",
+			],
+			[
+				"total",
+				"toDateTime(if(max(SpanName = 'refused-total') = 1, 'never', '2026-01-01 00:00:00')) AS x FROM traces GROUP BY ServiceName",
+			],
+		] as const) {
+			db.exec(`CREATE MATERIALIZED VIEW refusing_mv TO refusing AS SELECT ${select}`)
+			const batches = spans(1, 1_800, (i) => (i === 900 ? `refused-${name}` : `beside-${name}`))
+			expect(await outcome(inserts.insert(batches))).toEqual({
+				accepted: 0,
+				failure: { datasource: "traces" },
+			})
+			db.exec("DROP VIEW refusing_mv")
+			expect([0, 1_799]).toContain(count(`traces WHERE SpanName = 'beside-${name}'`))
+		}
 	})
 })

@@ -666,12 +666,13 @@ const takeCheckpointQuietly = (
 
 /**
  * Refresh the store's restore point on an interval for as long as the server
- * runs, so a crash costs at most one interval of telemetry.
+ * runs. Exports accepted while a checkpoint is taken are not in it, so a crash
+ * can cost one interval plus the time of two checkpoints, more after failures.
  *
- * `BACKUP` runs on the server's own JS thread and stalls ingest and queries
- * while it runs, so an idle server skips it: once this process has a
- * checkpoint, a tick with nothing ingested or deleted since that checkpoint
- * started (`/local/status` `lastIngestAtMs`/`lastDeleteAtMs`) has nothing new to protect. Consecutive
+ * A refresh copies and re-reads the whole store, so an idle server skips it: once
+ * this process has a checkpoint, a tick with nothing ingested or deleted since that
+ * checkpoint started (`/local/status` `lastIngestAtMs`/`lastDeleteAtMs`) has nothing
+ * new to protect. Consecutive
  * failures back the interval off (`checkpointRefreshBackoff`).
  */
 const checkpointRefreshLoop = (
@@ -1561,7 +1562,7 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 					dim(
 						`◌ stopping maple (PID ${pid})` +
 							(checkpointRunning
-								? "; a checkpoint is in progress, waiting for it to finish"
+								? "; a checkpoint is in progress, waiting for it to end (a copy still running is cancelled)"
 								: ""),
 					),
 				),
@@ -1587,7 +1588,9 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 					if (busy && !wait.waitingNoted) {
 						yield* Effect.sync(() =>
 							process.stderr.write(
-								dim("\n◌ a checkpoint is in progress, waiting for it to finish"),
+								dim(
+									"\n◌ a checkpoint is in progress, waiting for it to end (a copy still running is cancelled)",
+								),
 							),
 						)
 					}
@@ -1597,7 +1600,7 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 							pid,
 							timeoutMs: busy ? STOP_CHECKPOINT_TIMEOUT_MS : STOP_TIMEOUT_MS,
 							message: busy
-								? `maple (PID ${pid}) is still finishing a checkpoint and exits once it completes; ` +
+								? `maple (PID ${pid}) is still ending a checkpoint and exits after that; ` +
 									`run \`${mapleCommand("stop", scope)}\` again to keep waiting.`
 								: `maple did not stop within ${Num.divideUnsafe(STOP_TIMEOUT_MS, 1000)}s. As a last resort, ` +
 									`\`kill -9 ${pid}\`; the next start will then find the store not cleanly closed.`,

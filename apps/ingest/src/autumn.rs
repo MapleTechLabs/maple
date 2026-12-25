@@ -112,6 +112,7 @@ impl BillingOrgResolver {
             Ok(customer_id) => Ok(customer_id),
             Err(error) => match self.last_known.get(org_id).await {
                 Some(stale) => {
+                    tracing::Span::current().record("maple.billing.stale", true);
                     // Per request while Postgres is down; the failure is logged once per window above.
                     debug!(org_id, error = %error, "Billing org lookup failed; serving last-known");
                     Ok(stale)

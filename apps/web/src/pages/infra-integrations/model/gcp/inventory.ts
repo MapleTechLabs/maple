@@ -10,7 +10,7 @@ import {
 	type GcpInfraSourceId,
 } from "@maple/domain/gcp-infra"
 import type { GcpCloudSqlSettings, GcpResource } from "@maple/domain/http"
-import { appendWhereFilter } from "./where-filter"
+import { hasNoWhereSpelling, quoteWhereValue } from "@maple/domain/where-clause"
 import { encodeLogAttributeFilter } from "@maple/views/lib/log-attribute-filters"
 import { gcpWorkloadLocation, gcpWorkloadProject } from "./tabs"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
@@ -297,8 +297,13 @@ export function gcpWorkloadTelemetry(
 /**
  * The metrics explorer filter for one workload's series: its service name where that is the
  * workload's own, else the resource attribute that names it under `gcp/<resource type>`.
+ * `null` for a name with both quote kinds, which no filter can match.
  */
-export const gcpExplorerWhere = (source: GcpInfraSourceId, keys: ReadonlyArray<string>): string =>
-	gcpInfraNamesService(source)
-		? appendWhereFilter("", "service.name", keys[0] ?? "")
-		: appendWhereFilter("", `resource.${GCP_INFRA_SOURCES[source].identity[0][1]}`, keys[0] ?? "")
+export const gcpExplorerWhere = (source: GcpInfraSourceId, keys: ReadonlyArray<string>): string | null => {
+	const name = keys[0] ?? ""
+	if (hasNoWhereSpelling(name)) return null
+	const key = gcpInfraNamesService(source)
+		? "service.name"
+		: `resource.${GCP_INFRA_SOURCES[source].identity[0][1]}`
+	return `${key} = ${quoteWhereValue(name)}`
+}

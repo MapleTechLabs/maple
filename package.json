@@ -20,7 +20,7 @@
 		"seed:demo": "bun run ./scripts/seed-demo.ts",
 		"seed:demo:env": "bun run ./scripts/seed-demo/make-env.ts",
 		"seed:demo:code-review": "bun run ./scripts/seed-demo/code-review.ts",
-		"prepare": "effect-tsgo unpatch --no-typescript --oxlint --tsrs && effect-tsgo patch --no-typescript --oxlint --tsrs",
+		"prepare": "bun ./scripts/patch-tools.ts",
 		"db:up": "docker compose up -d postgres electric",
 		"ch:up": "docker compose -f docker-compose.development.yml up -d clickhouse",
 		"ch:down": "docker compose -f docker-compose.development.yml stop clickhouse",
@@ -54,6 +54,7 @@
 		"clickhouse:schema:check": "bun run ./scripts/generate-clickhouse-schema.ts --check && bun run ./scripts/generate-clickhouse-schema-sql.ts --check && bun run ./scripts/generate-clickhouse-insert-mappings.ts --check && bun run ./scripts/lint-clickhouse-schema.ts && bun run ./scripts/check-local-schema-manifest.ts",
 		"local-schema:bump": "bun run ./scripts/bump-local-schema.ts",
 		"clickhouse:schema:lint": "bun run ./scripts/lint-clickhouse-schema.ts",
+		"eval:agents": "bun run ./scripts/agent-evals/run.ts",
 		"check:changed": "bun run ./scripts/check-changed.ts",
 		"check:tokens": "bun run ./scripts/check-token-drift.ts",
 		"secrets:drift": "bun run ./scripts/secret-drift.ts",
@@ -70,7 +71,7 @@
 		"ios:openapi:check": "bun run ./scripts/generate-ios-openapi.ts --check",
 		"knip": "bun run --cwd apps/landing sync:i18n && knip",
 		"knip:fix": "bun run --cwd apps/landing sync:i18n && knip --fix --allow-remove-files",
-		"typecheck": "turbo typecheck && tsrs -p tsconfig.alchemy.json"
+		"typecheck": "turbo typecheck && tsrs --checkers 1 --incremental -p tsconfig.alchemy.json"
 	},
 	"dependencies": {
 		"pg": "^8.23.1"

@@ -29,6 +29,7 @@ import {
 	sourceMapBucketLayer,
 	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
+	VcsCiQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend-platform/bindings"
 const rejectIO = () => Effect.die("Unexpected external I/O in cold-path probe")
@@ -39,6 +40,7 @@ export const offlinePortsOver = (env: Record<string, unknown>) =>
 	Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, queue),
 		Layer.succeed(VcsBackfillQueueProducer, queue),
+		Layer.succeed(VcsCiQueueProducer, queue),
 		Layer.succeed(RepoScanQueueProducer, queue),
 		Layer.succeed(PlanetScaleWebhookQueueProducer, queue),
 		Layer.succeed(AuditEventsQueueProducer, queue),

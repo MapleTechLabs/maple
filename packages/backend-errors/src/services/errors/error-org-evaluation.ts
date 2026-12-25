@@ -216,8 +216,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		expired: ReadonlyArray<ErrorIssueRow>,
 		systemActor: ActorDocument,
 	) {
-		if (expired.length === 0) return 0
-
 		yield* Effect.forEach(expired, (row) =>
 			Effect.gen(function* () {
 				const prevActorId = row.leaseHolderActorId
@@ -265,19 +263,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		const initialProcessedThrough = Num.subtract(cutoffMs, TICK_BOOTSTRAP_WINDOW_MS)
 		const claim = yield* dbExecute((db) =>
 			Effect.gen(function* () {
-				yield* db.run(
-					PG.insertInto(ErrorTickStates)
-						.values({
-							orgId,
-							processedThrough: initialProcessedThrough,
-							bootstrapCompleted: false,
-							claimToken: null,
-							claimExpiresAt: null,
-							updatedAt: nowMs,
-						})
-						.onConflictDoNothing({ target: ["orgId"] }),
-				)
-
 				// `for update skip locked` is what makes the TTL a crash-recovery
 				// mechanism rather than a deadline. `persistErrorTickWindow` holds this
 				// row locked for the life of its transaction, so a legitimately slow
@@ -293,7 +278,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					])
 					.forUpdate({ skipLocked: true })
 
-				const claimed = yield* db.run(
+				const claimCursor = db.run(
 					PG.update(ErrorTickStates)
 						.set({
 							claimToken,
@@ -303,7 +288,23 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						.where(($) => [PG.inSubquery($.orgId, claimable)])
 						.returning("processedThrough", "bootstrapCompleted"),
 				)
-				return claimed
+				const claimed = yield* claimCursor
+				if (claimed.length > 0) return claimed
+				// Nothing claimed: held, already current, or an org's first tick. Only the last creates a row.
+				const created = yield* db.run(
+					PG.insertInto(ErrorTickStates)
+						.values({
+							orgId,
+							processedThrough: initialProcessedThrough,
+							bootstrapCompleted: false,
+							claimToken: null,
+							claimExpiresAt: null,
+							updatedAt: nowMs,
+						})
+						.onConflictDoNothing({ target: ["orgId"] })
+						.returning("orgId"),
+				)
+				return created.length === 0 ? claimed : yield* claimCursor
 			}),
 		)
 		const row = claim[0]
@@ -362,12 +363,12 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					)
 		const policy = preamble.policyRow ?? defaultPolicy(orgId, nowMs)
 
-		const leasesExpired = yield* expireLeasesForOrg(
-			orgId,
-			nowMs,
-			preamble.expiredLeases,
-			systemActor,
-		).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+		// Most ticks expire nothing, so the call and its span wait for a lease.
+		const leasesExpired = Arr.isReadonlyArrayNonEmpty(preamble.expiredLeases)
+			? yield* expireLeasesForOrg(orgId, nowMs, preamble.expiredLeases, systemActor).pipe(
+					Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+				)
+			: 0
 
 		const woken = yield* Effect.forEach(preamble.wakeCandidates, (row) =>
 			applyTransition(orgId, systemActor.id, row, SYSTEM_WORKFLOW_MOVES.wake.to, {

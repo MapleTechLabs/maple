@@ -1,9 +1,11 @@
+import { spyOn } from "bun:test"
 import { describe, it } from "@effect/vitest"
 import { deepStrictEqual, ok, strictEqual } from "node:assert"
 import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { acquireChdb, Chdb } from "@maple/local-server/chdb"
 import {
 	adoptLegacySidecars,
 	dataDirSidecarPath,
@@ -59,6 +61,40 @@ const withParent = (run: (parent: string) => void): void => {
 }
 
 describe("clean-shutdown sentinel", () => {
+	it("a store counts as closed only after the engine closed without an error", () => {
+		const db: Chdb = Object.create(Chdb.prototype)
+		const open = spyOn(Chdb, "open").mockReturnValue(db)
+		const close = spyOn(Chdb.prototype, "close")
+		const run = (dataDir: string, clean = true) =>
+			Effect.runSyncExit(
+				Effect.scoped(acquireChdb({ dataDir, schemaSql: "" }, () => clean).pipe(Effect.asVoid)),
+			)
+		try {
+			withDataDir((dataDir) => {
+				seedData(dataDir)
+				let dirtyDuringClose = false
+				close.mockImplementation(() => {
+					dirtyDuringClose = isStoreDirty(dataDir)
+				})
+				run(dataDir)
+				strictEqual(dirtyDuringClose, true)
+				strictEqual(isStoreDirty(dataDir), false)
+
+				run(dataDir, false)
+				strictEqual(isStoreDirty(dataDir), true)
+
+				close.mockImplementation(() => {
+					throw new Error("the engine could not close")
+				})
+				run(dataDir)
+				strictEqual(isStoreDirty(dataDir), true)
+			})
+		} finally {
+			open.mockRestore()
+			close.mockRestore()
+		}
+	})
+
 	it("markStoreOpen writes the marker; markStoreClosed removes it, and closing twice is harmless", async () => {
 		withDataDir((dataDir) => {
 			markStoreOpen(dataDir)

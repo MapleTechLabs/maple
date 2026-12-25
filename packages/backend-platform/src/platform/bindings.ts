@@ -32,7 +32,7 @@ export interface QueueProducer {
 	) => Effect.Effect<void, QueueSendError>
 }
 
-/** Vendor-agnostic VCS webhook deltas: pushes, pull request and CI events. */
+/** Vendor-agnostic VCS webhook deltas: pushes, pull request events and comments. */
 export class VcsSyncQueueProducer extends Context.Service<VcsSyncQueueProducer, QueueProducer>()(
 	"@maple/backend/platform/VcsSyncQueueProducer",
 ) {}
@@ -40,6 +40,11 @@ export class VcsSyncQueueProducer extends Context.Service<VcsSyncQueueProducer, 
 /** Bulk VCS refreshes (branch and commit backfills, dependency scans), kept off the webhook queue. */
 export class VcsBackfillQueueProducer extends Context.Service<VcsBackfillQueueProducer, QueueProducer>()(
 	"@maple/backend/platform/VcsBackfillQueueProducer",
+) {}
+
+/** Finished CI runs and jobs, whose log copies are slow, kept off the webhook queue. */
+export class VcsCiQueueProducer extends Context.Service<VcsCiQueueProducer, QueueProducer>()(
+	"@maple/backend/platform/VcsCiQueueProducer",
 ) {}
 
 /** Repository secret and misconfiguration scans: minutes each, so one per consumer invocation. */
@@ -121,6 +126,8 @@ export class ObjectStoreError extends Schema.TaggedError<ObjectStoreError>()(
 	{
 		message: Schema.String,
 		cause: Schema.Defect(),
+		/** The store refused for a passing reason, so the same call may succeed a moment later. */
+		transient: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	},
 ) {}
 

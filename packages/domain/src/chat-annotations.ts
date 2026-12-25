@@ -62,9 +62,8 @@ export type AnnotationSegment =
 /**
  * Openers are deliberately loose. The prompt asks for `<<maple:type:{…}>>` on its
  * own line, but models routinely emit a single angle bracket, several cards on one
- * line, or a card mid-sentence — and anything the parser misses reaches the
- * markdown renderer, where `<maple:service:…>` reads as an unknown HTML tag and is
- * dropped. Accept every shape the model actually produces.
+ * line, or a card mid-sentence — and anything the parser misses is shown to the
+ * reader as raw text. Accept every shape the model actually produces.
  */
 const OPENER_RE = /<{1,2}maple:(trace|service|error|log):\s*/g
 
@@ -149,6 +148,13 @@ export function parseAnnotations(text: string): AnnotationSegment[] {
 	while (match !== null) {
 		const matchStart = match.index
 		const jsonStart = Num.sum(matchStart, match[0].length)
+		// Something other than a payload follows, so no later token can make this a card: it is prose.
+		if (jsonStart < text.length && text[jsonStart] !== "{") {
+			pushText(Str.slice(lastIndex, jsonStart)(text))
+			lastIndex = jsonStart
+			match = OPENER_RE.exec(text)
+			continue
+		}
 		const jsonEnd = scanJsonObject(text, jsonStart)
 
 		if (jsonEnd === null) {

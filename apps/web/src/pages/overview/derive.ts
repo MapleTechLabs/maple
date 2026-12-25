@@ -98,6 +98,16 @@ export const canFetch = (state: FacetsState): boolean => {
 	)
 }
 
+/** What most orgs' facets turn out to say. */
+const LIKELY_HINT: FacetsHint = { environment: "production", preset: "24h", seen: true }
+
+/**
+ * The state a first visit warms its reads on while the facets are out. The page never shows these:
+ * its own reads start once the facets answer, and join the warmed ones only when the args match.
+ */
+export const likelyState = (state: FacetsState): FacetsState | undefined =>
+	canFetch(state) ? undefined : { ...state, hint: LIKELY_HINT }
+
 export const ALL_ENVIRONMENTS = "__all__"
 
 export const selectedEnvironment = (state: FacetsState): string =>

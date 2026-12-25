@@ -6,7 +6,7 @@
 		"start": "bun run src/main.ts",
 		"dev": "bun --env-file=../../.env.local --watch src/main.ts",
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit",
 		"bundle": "bun build src/main.ts --target=bun --outfile dist/scraper.js"
 	},
 	"dependencies": {

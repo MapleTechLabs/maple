@@ -20,7 +20,8 @@ import { Number as Num, Array as Arr, Effect, Result, String as Str } from "effe
 import { computeBucketSeconds, parseWarehouseDateTime } from "../datetime"
 import type { AlertEvaluateRequest, TimeRangeBounds } from "./ports"
 
-export const validateTimeRange = Effect.fn("QueryEngineService.validateTimeRange")(function* (
+// Untraced: these checks do no I/O, and a failure is recorded on the caller's span.
+export const validateTimeRange = Effect.fnUntraced(function* (
 	request: {
 		readonly startTime: string
 		readonly endTime: string
@@ -79,82 +80,82 @@ export const validateTraceIndexRange = (
 			)
 		: Effect.void
 
-const validateTraceAttributeFilters = Effect.fn("QueryEngineService.validateTraceAttributeFilters")(
-	function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {
-		if (query.source !== "traces") return
-		if (query.kind !== "timeseries" && query.kind !== "breakdown") return
+const validateTraceAttributeFilters = Effect.fnUntraced(function* (
+	query: QuerySpec,
+): Effect.fn.Return<void, QueryEngineValidationError> {
+	if (query.source !== "traces") return
+	if (query.kind !== "timeseries" && query.kind !== "breakdown") return
 
-		const details: string[] = []
-		if (
-			query.groupBy?.includes("attribute") &&
-			(query.filters?.groupByAttributeKeys?.length ?? 0) === 0 &&
-			!query.filters?.groupByResourceAttributeKey
-		) {
-			details.push(
-				"groupBy=attribute requires filters.groupByAttributeKeys or filters.groupByResourceAttributeKey",
-			)
-		}
-
-		if (details.length > 0) {
-			return yield* new QueryEngineValidationError({
-				message: "Invalid traces attribute filters",
-				details,
-			})
-		}
-	},
-)
-
-const validateMetricsAttributeFilters = Effect.fn("QueryEngineService.validateMetricsAttributeFilters")(
-	function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {
-		if (query.source !== "metrics") return
-		if (query.kind !== "timeseries" && query.kind !== "breakdown") return
-
-		// `groupBy` is an array for timeseries, a single literal for breakdown.
-		const groupBy = query.groupBy
-		const wantsAttribute = Arr.isArray(groupBy) ? groupBy.includes("attribute") : groupBy === "attribute"
-		const wantsResourceAttribute = Arr.isArray(groupBy)
-			? groupBy.includes("resource_attribute")
-			: groupBy === "resource_attribute"
-		const filters = query.filters
-		const attributeKeys = filters.groupByAttributeKeys ?? Arr.fromNullishOr(filters.groupByAttributeKey)
-		const resourceKeys =
-			filters.groupByResourceAttributeKeys ?? Arr.fromNullishOr(filters.groupByResourceAttributeKey)
-		if (wantsAttribute && attributeKeys.length === 0) {
-			// Mirror the traces guard: never silently downgrade an attribute grouping
-			// to a service grouping — the agent asked for a label breakdown.
-			return yield* new QueryEngineValidationError({
-				message: "Invalid metrics attribute grouping",
-				details: ["groupBy=attribute requires filters.groupByAttributeKey or groupByAttributeKeys"],
-			})
-		}
-		if (wantsResourceAttribute && resourceKeys.length === 0) {
-			return yield* new QueryEngineValidationError({
-				message: "Invalid metrics attribute grouping",
-				details: [
-					"groupBy=resource_attribute requires filters.groupByResourceAttributeKey or groupByResourceAttributeKeys",
-				],
-			})
-		}
-		const keyCount = Num.sum(
-			wantsAttribute ? attributeKeys.length : 0,
-			wantsResourceAttribute ? resourceKeys.length : 0,
+	const details: string[] = []
+	if (
+		query.groupBy?.includes("attribute") &&
+		(query.filters?.groupByAttributeKeys?.length ?? 0) === 0 &&
+		!query.filters?.groupByResourceAttributeKey
+	) {
+		details.push(
+			"groupBy=attribute requires filters.groupByAttributeKeys or filters.groupByResourceAttributeKey",
 		)
-		if (keyCount > MAX_METRICS_GROUP_BY_KEYS) {
-			return yield* new QueryEngineValidationError({
-				message: "Invalid metrics attribute grouping",
-				details: [`Metrics queries group by at most ${MAX_METRICS_GROUP_BY_KEYS} attribute keys`],
-			})
-		}
-		const isHistogram =
-			filters.metricType === "histogram" || filters.metricType === "exponential_histogram"
-		if (isHistogram && query.metric === "latest") {
-			return yield* new QueryEngineValidationError({
-				message: "Invalid metrics aggregation",
-				details: ["Histogram metrics do not support latest; use avg, sum, min, max or count"],
-			})
-		}
-	},
-)
+	}
+
+	if (details.length > 0) {
+		return yield* new QueryEngineValidationError({
+			message: "Invalid traces attribute filters",
+			details,
+		})
+	}
+})
+
+const validateMetricsAttributeFilters = Effect.fnUntraced(function* (
+	query: QuerySpec,
+): Effect.fn.Return<void, QueryEngineValidationError> {
+	if (query.source !== "metrics") return
+	if (query.kind !== "timeseries" && query.kind !== "breakdown") return
+
+	// `groupBy` is an array for timeseries, a single literal for breakdown.
+	const groupBy = query.groupBy
+	const wantsAttribute = Arr.isArray(groupBy) ? groupBy.includes("attribute") : groupBy === "attribute"
+	const wantsResourceAttribute = Arr.isArray(groupBy)
+		? groupBy.includes("resource_attribute")
+		: groupBy === "resource_attribute"
+	const filters = query.filters
+	const attributeKeys = filters.groupByAttributeKeys ?? Arr.fromNullishOr(filters.groupByAttributeKey)
+	const resourceKeys =
+		filters.groupByResourceAttributeKeys ?? Arr.fromNullishOr(filters.groupByResourceAttributeKey)
+	if (wantsAttribute && attributeKeys.length === 0) {
+		// Mirror the traces guard: never silently downgrade an attribute grouping
+		// to a service grouping — the agent asked for a label breakdown.
+		return yield* new QueryEngineValidationError({
+			message: "Invalid metrics attribute grouping",
+			details: ["groupBy=attribute requires filters.groupByAttributeKey or groupByAttributeKeys"],
+		})
+	}
+	if (wantsResourceAttribute && resourceKeys.length === 0) {
+		return yield* new QueryEngineValidationError({
+			message: "Invalid metrics attribute grouping",
+			details: [
+				"groupBy=resource_attribute requires filters.groupByResourceAttributeKey or groupByResourceAttributeKeys",
+			],
+		})
+	}
+	const keyCount = Num.sum(
+		wantsAttribute ? attributeKeys.length : 0,
+		wantsResourceAttribute ? resourceKeys.length : 0,
+	)
+	if (keyCount > MAX_METRICS_GROUP_BY_KEYS) {
+		return yield* new QueryEngineValidationError({
+			message: "Invalid metrics attribute grouping",
+			details: [`Metrics queries group by at most ${MAX_METRICS_GROUP_BY_KEYS} attribute keys`],
+		})
+	}
+	const isHistogram =
+		filters.metricType === "histogram" || filters.metricType === "exponential_histogram"
+	if (isHistogram && query.metric === "latest") {
+		return yield* new QueryEngineValidationError({
+			message: "Invalid metrics aggregation",
+			details: ["Histogram metrics do not support latest; use avg, sum, min, max or count"],
+		})
+	}
+})
 
 const LOGS_GROUP_KEY_FIELD = {
 	attribute: "groupByAttributeKey",
@@ -162,26 +163,26 @@ const LOGS_GROUP_KEY_FIELD = {
 } as const
 const LOGS_ATTRIBUTE_GROUPS = ["attribute", "resource_attribute"] as const
 
-const validateLogsAttributeGrouping = Effect.fn("QueryEngineService.validateLogsAttributeGrouping")(
-	function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {
-		if (query.source !== "logs" || (query.kind !== "breakdown" && query.kind !== "timeseries")) return
-		// `groupBy` is an array for timeseries, a single literal for breakdown.
-		const groupBy = Arr.ensure(query.groupBy ?? [])
-		const details = Arr.filterMap(LOGS_ATTRIBUTE_GROUPS, (group) => {
-			const field = LOGS_GROUP_KEY_FIELD[group]
-			const value = query.filters?.[field]
-			return groupBy.includes(group) && !(value !== undefined && Str.trim(value))
-				? Result.succeed(`groupBy=${group} requires filters.${field}`)
-				: Result.failVoid
-		})
-		if (details.length === 0) return
-		return yield* new QueryEngineValidationError({ message: "Invalid logs attribute grouping", details })
-	},
-)
+const validateLogsAttributeGrouping = Effect.fnUntraced(function* (
+	query: QuerySpec,
+): Effect.fn.Return<void, QueryEngineValidationError> {
+	if (query.source !== "logs" || (query.kind !== "breakdown" && query.kind !== "timeseries")) return
+	// `groupBy` is an array for timeseries, a single literal for breakdown.
+	const groupBy = Arr.ensure(query.groupBy ?? [])
+	const details = Arr.filterMap(LOGS_ATTRIBUTE_GROUPS, (group) => {
+		const field = LOGS_GROUP_KEY_FIELD[group]
+		const value = query.filters?.[field]
+		return groupBy.includes(group) && !(value !== undefined && Str.trim(value))
+			? Result.succeed(`groupBy=${group} requires filters.${field}`)
+			: Result.failVoid
+	})
+	if (details.length === 0) return
+	return yield* new QueryEngineValidationError({ message: "Invalid logs attribute grouping", details })
+})
 
-const validateProductEventsAttributeGrouping = Effect.fn(
-	"QueryEngineService.validateProductEventsAttributeGrouping",
-)(function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {
+const validateProductEventsAttributeGrouping = Effect.fnUntraced(function* (
+	query: QuerySpec,
+): Effect.fn.Return<void, QueryEngineValidationError> {
 	if (query.source !== "product_events" || (query.kind !== "timeseries" && query.kind !== "breakdown"))
 		return
 	const groupBy = query.kind === "timeseries" ? (query.groupBy ?? []) : [query.groupBy]
@@ -195,21 +196,21 @@ const validateProductEventsAttributeGrouping = Effect.fn(
 })
 
 /** A numeric metric aggregates a prop, so it has to be told which one. */
-const validateProductEventsNumericMetric = Effect.fn("QueryEngineService.validateProductEventsNumericMetric")(
-	function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {
-		if (query.source !== "product_events" || (query.kind !== "timeseries" && query.kind !== "breakdown"))
-			return
-		if (!Arr.contains(PRODUCT_EVENTS_NUMERIC_METRICS, query.metric)) return
-		const key = query.filters?.valueAttributeKey
-		if (key !== undefined && Str.trim(key)) return
-		return yield* new QueryEngineValidationError({
-			message: "Invalid product events numeric metric",
-			details: [`metric=${query.metric} requires filters.valueAttributeKey`],
-		})
-	},
-)
+const validateProductEventsNumericMetric = Effect.fnUntraced(function* (
+	query: QuerySpec,
+): Effect.fn.Return<void, QueryEngineValidationError> {
+	if (query.source !== "product_events" || (query.kind !== "timeseries" && query.kind !== "breakdown"))
+		return
+	if (!Arr.contains(PRODUCT_EVENTS_NUMERIC_METRICS, query.metric)) return
+	const key = query.filters?.valueAttributeKey
+	if (key !== undefined && Str.trim(key)) return
+	return yield* new QueryEngineValidationError({
+		message: "Invalid product events numeric metric",
+		details: [`metric=${query.metric} requires filters.valueAttributeKey`],
+	})
+})
 
-const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(function* (
+const validatePointBudget = Effect.fnUntraced(function* (
 	request: QueryEngineExecuteRequest,
 	range: TimeRangeBounds,
 ): Effect.fn.Return<void, QueryEngineValidationError> {
@@ -254,7 +255,7 @@ const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(
 	}
 })
 
-const validateListQuery = Effect.fn("QueryEngineService.validateListQuery")(function* (
+const validateListQuery = Effect.fnUntraced(function* (
 	request: QueryEngineExecuteRequest,
 	range: TimeRangeBounds,
 ): Effect.fn.Return<void, QueryEngineValidationError> {
@@ -365,7 +366,7 @@ function hasNarrowingFilter(request: QueryEngineExecuteRequest): boolean {
  * but failing fast gives the user a friendlier message and saves the
  * 15-30s wait until ClickHouse trips its own timeout.
  */
-const validateBreakdownQuery = Effect.fn("QueryEngineService.validateBreakdownQuery")(function* (
+const validateBreakdownQuery = Effect.fnUntraced(function* (
 	request: QueryEngineExecuteRequest,
 	range: TimeRangeBounds,
 ): Effect.fn.Return<void, QueryEngineValidationError> {
@@ -415,7 +416,7 @@ const validateSpec = Effect.fnUntraced(function* (query: QuerySpec) {
 	yield* validateLogsAttributeGrouping(query)
 })
 
-export const validateExecute = Effect.fn("QueryEngineService.validateExecute")(function* (
+export const validateExecute = Effect.fnUntraced(function* (
 	request: QueryEngineExecuteRequest,
 ): Effect.fn.Return<TimeRangeBounds, QueryEngineValidationError> {
 	const range = yield* validateTimeRange(request, executeRangeCeiling(request.query))
@@ -426,7 +427,7 @@ export const validateExecute = Effect.fn("QueryEngineService.validateExecute")(f
 	return range
 })
 
-export const validateEvaluate = Effect.fn("QueryEngineService.validateEvaluate")(function* (
+export const validateEvaluate = Effect.fnUntraced(function* (
 	request: AlertEvaluateRequest,
 ): Effect.fn.Return<TimeRangeBounds, QueryEngineValidationError> {
 	const range = yield* validateTimeRange(request)

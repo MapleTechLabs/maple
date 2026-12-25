@@ -6,7 +6,7 @@
 		"dev": "vite dev --port ${PORT:-3471} --host ${HOST:-127.0.0.1}",
 		"build": "vite build",
 		"test": "vitest run --passWithNoTests",
-		"typecheck": "tsrs --noEmit && tsrs --noEmit -p scripts/tsconfig.json",
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit && tsrs --checkers 1 --incremental --noEmit -p scripts/tsconfig.json",
 		"og:fonts": "bun scripts/build-og-fonts.ts"
 	},
 	"dependencies": {

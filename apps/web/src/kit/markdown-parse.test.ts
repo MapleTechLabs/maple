@@ -40,3 +40,21 @@ test("parseMarkdown", () => {
 		}
 	}
 })
+
+test("a tag that reads as a link with an unknown scheme stays as text", () => {
+	const source = "**Slow** <<maple:trace:abc123>> here\n\n- a"
+	const document = parseMarkdown(source, { directives: false })
+	expect(Option.map(document, ({ blocks }) => Arr.map(blocks, (block) => block._tag))).toEqual(
+		Option.some(["Paragraph", "List"]),
+	)
+	expect(Option.map(document, ({ blocks }) => blocks[0])).toMatchObject(
+		Option.some({
+			content: [
+				{ _tag: "Strong" },
+				{ _tag: "Text", value: " <" },
+				{ _tag: "Text", value: "<maple:trace:abc123>" },
+				{ _tag: "Text", value: "> here" },
+			],
+		}),
+	)
+})

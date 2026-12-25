@@ -115,7 +115,7 @@ const typechecks = [
 			]),
 	...programs.map((tsconfig) => ({
 		name: `typecheck ${tsconfig}`,
-		command: ["bunx", "tsrs", "-p", tsconfig],
+		command: ["bunx", "tsrs", "--checkers", "1", "--incremental", "-p", tsconfig],
 	})),
 ]
 if (fileChecks.length + typechecks.length === 0)

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest"
 
-import { getWhereClauseAutocomplete } from "./where-clause-autocomplete"
+import { parseWhereClause } from "@maple/domain/where-clause"
+import { applyWhereClauseSuggestion, getWhereClauseAutocomplete } from "./where-clause-autocomplete"
 import { Array as Arr } from "effect"
 
 it("where clause autocomplete", () => {
@@ -70,16 +71,69 @@ it("where clause autocomplete", () => {
 			.toEqual(["has", "!has"])
 	}
 	{
-		// escapes every quote and backslash in a suggested value
+		// a picked value with a quote or a backslash reads back as itself: the grammar has no escapes
 		const expression = "service.name = "
+		const services = ['say "hi"', "it's", "C:\\temp\\"]
 		const result = getWhereClauseAutocomplete({
 			expression,
 			cursor: expression.length,
 			dataSource: "traces",
-			values: { services: ['a"b\\c"\\'] },
+			values: { services },
 		})
 
-		expect.soft(result.suggestions[0]?.insertText).toBe('"a\\"b\\\\c\\"\\\\"')
+		expect
+			.soft(
+				Arr.map(
+					result.suggestions,
+					(item) => parseWhereClause(`${expression}${item.insertText}`).clauses[0]?.value,
+				),
+			)
+			.toEqual(services)
+	}
+	{
+		// a value with both quote kinds has no spelling, so no list offers it
+		const values = [`x" AND service.name = "y' z`, `it's "on"`, "it's", 'say "hi"']
+		const offered = (expression: string) =>
+			Arr.map(
+				getWhereClauseAutocomplete({
+					expression,
+					cursor: expression.length,
+					dataSource: "traces",
+					values: { services: values, attributeValues: values, resourceAttributeValues: values },
+				}).suggestions,
+				(item) => item.label,
+			)
+		expect.soft(offered("service.name = ")).toEqual(["it's", 'say "hi"'])
+		expect.soft(offered("attr.note = ")).toEqual(["it's", 'say "hi"'])
+		expect.soft(offered("resource.note = ")).toEqual(["it's", 'say "hi"'])
+	}
+	{
+		// picking a value replaces the quote typed before it, whichever kind it is
+		const picked = (expression: string) => {
+			const { suggestions, ...at } = getWhereClauseAutocomplete({
+				expression,
+				cursor: expression.length,
+				dataSource: "traces",
+				values: { services: ["api"] },
+			})
+			return Arr.map(suggestions, (suggestion) => {
+				const { expression: next } = applyWhereClauseSuggestion({ expression, ...at, suggestion })
+				return parseWhereClause(next).clauses[0]?.value
+			})
+		}
+		expect.soft(picked('service.name = "a')).toEqual(["api"])
+		expect.soft(picked("service.name = 'a")).toEqual(["api"])
+		expect.soft(picked("service.name = a")).toEqual(["api"])
+		expect.soft(picked('service.name = "')).toEqual(["api"])
+	}
+	{
+		// a backslash before the closing quote does not keep the value open
+		const at = (expression: string) =>
+			getWhereClauseAutocomplete({ expression, cursor: expression.length, dataSource: "traces" })
+		expect.soft(at('service.name = "C:\\temp\\" ').context).toBe("conjunction")
+		expect.soft(at('service.name = "C:\\temp\\" AND ').context).toBe("key")
+		// a line break after an unquoted value ends it
+		expect.soft(at("has_error = true\n").context).toBe("conjunction")
 	}
 	{
 		// supports trace_search key suggestions without changing default traces scope

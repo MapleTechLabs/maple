@@ -205,14 +205,14 @@ export const makeAlertRuleClaims = (options: {
 	 * Per-group transactions ran back to back and took ~950 ms each at peak,
 	 * so a 30-group rule kept the tick open ~30 s past its deadline.
 	 */
-	const flushRuleStates = Effect.fn("AlertsService.flushRuleStates")(function* (
+	const flushRuleStates = Effect.fnUntraced(function* (
 		claim: RuleClaim,
 		writes: RuleStateWrites,
 		pendingChecks: Ref.Ref<Chunk.Chunk<AlertChecksRow>>,
 	) {
 		const buffer = yield* Ref.getAndSet(writes, emptyRuleStateBuffer)
 		const rows = Arr.fromIterable(HashMap.values(buffer.rows))
-		yield* Effect.annotateCurrentSpan("maple.alerting.state_rows", rows.length)
+		// Most rules have nothing to write; only a write gets a span.
 		if (Arr.isReadonlyArrayEmpty(rows)) return
 		yield* upsertStatesUnderClaim(claim, rows).pipe(
 			// One write now carries every deferred group, so a transient failure
@@ -221,6 +221,9 @@ export const makeAlertRuleClaims = (options: {
 			Effect.retry({
 				times: 1,
 				while: (error) => !Schema.is(AlertRuleClaimLostError)(error),
+			}),
+			Effect.withSpan("AlertsService.flushRuleStates", {
+				attributes: { "maple.alerting.state_rows": rows.length },
 			}),
 		)
 		// Only now do the checks count: a failed flush must not report
