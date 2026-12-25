@@ -246,9 +246,10 @@ export function summarizePods(counts: PodCounts): SourceSummary {
 	return {
 		resources: countLabel(livePods, "live pod"),
 		segments: [
-			{ key: "ok", count: okCount(livePods, saturatedPods, elevatedPods) },
+			{ key: "ok", count: okCount(livePods, saturatedPods, elevatedPods, unboundedPods) },
 			{ key: "elevated", count: elevatedPods },
 			{ key: "saturated", count: saturatedPods },
+			{ key: "unbounded", count: unboundedPods },
 		],
 		headline: saturatedPods > 0 ? `${countLabel(saturatedPods, "pod")} at limit` : "no pod at its limit",
 		headlineTone: worstTone(findings),
