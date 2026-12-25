@@ -186,7 +186,7 @@ describe("ErrorState rendering", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("offers a Reload page action for StaleChunkError with or without onRetry", async () => {
+	it("reloads the document for StaleChunkError, even when the caller passes a retry", async () => {
 		const staleChunk = baseFailure({
 			_tag: "@maple/web/errors/StaleChunkError",
 			code: "stale_chunk",
@@ -202,9 +202,8 @@ describe("ErrorState rendering", () => {
 					withoutRetry.expect(HtmlLocator.role("link", { name: "Reload page" })).toExist()
 
 					const withRetry = yield* HtmlScene.make(makeHost(staleChunk, true), {})
-					withRetry.expect(HtmlLocator.role("button", { name: "Reload page" })).toExist()
-					withRetry.click(HtmlLocator.role("button", { name: "Reload page" }))
-					withRetry.expect(Locator.attr("data-retries", "1")).toExist()
+					withRetry.expect(HtmlLocator.role("link", { name: "Reload page" })).toExist()
+					withRetry.expect(HtmlLocator.role("button", { name: "Reload page" })).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()

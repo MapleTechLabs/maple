@@ -153,7 +153,10 @@ export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 	const isRefreshRecovery = failure.recovery === "refresh"
 	const isStaleChunk = failure.code === "stale_chunk"
 	const canRetry = onRetry !== undefined && (failure.recovery === "retry" || isRefreshRecovery)
-	const usesPageReload = isRefreshRecovery && onRetry === undefined
+	// Outdated page code only goes away with the document, so the caller's retry cannot help. A caller
+	// that offers "Reload page" itself keeps its retry beside it.
+	const needsPageReload = isStaleChunk && secondaryAction?.label !== "Reload page"
+	const usesPageReload = isRefreshRecovery && (onRetry === undefined || needsPageReload)
 	const hasPrimaryAction = canRetry || usesPageReload
 	const isAutoRetrying = onRetry !== undefined && canRetry && failure.retryable
 	const ownMessage = options.message ?? failureSentence(failure)
@@ -198,23 +201,19 @@ export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 				],
 				" ",
 			)
-	const primaryLabel =
-		usesPageReload || (isStaleChunk && secondaryAction?.label !== "Reload page")
-			? "Reload page"
-			: "Try again"
 	// `className` styles the Try again button itself; `Retry`'s styles the button row.
 	const retryButtons = (variant: "ghost" | "outline", className?: string) => {
 		if (!showsRetryButton) return []
-		if (onRetry !== undefined && canRetry) {
-			return [Button(h, { size: "sm", variant, className }, [primaryLabel]).on("click", onRetry)]
-		}
 		if (usesPageReload) {
 			return [
-				LinkButton(h, { size: "sm", variant, className, href: "" }, [primaryLabel]).attr(
+				LinkButton(h, { size: "sm", variant, className, href: "" }, ["Reload page"]).attr(
 					"rel",
 					"external",
 				),
 			]
+		}
+		if (onRetry !== undefined && canRetry) {
+			return [Button(h, { size: "sm", variant, className }, ["Try again"]).on("click", onRetry)]
 		}
 		return []
 	}
