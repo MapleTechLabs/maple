@@ -10,7 +10,7 @@ import { componentHtml } from "@maple/views/testing/render"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, DateTime, Effect, Number as Num, Option, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { ShowToast } from "../../app-requests"
+import { Navigate, ShowToast } from "../../app-requests"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import type { ErrorsSearch } from "../../route/search"
 
@@ -463,4 +463,18 @@ it("the unknown environment asks for the events that name none", () => {
 	expect(listQueryOf({ env: "production" }).deployment_environment).toBe("production")
 	expect(listQueryOf({})).not.toHaveProperty("deployment_environment")
 	expect(warehouseFiltersOf(HUB_ORG, {}, HUB_WINDOW).deploymentEnvs).toBeUndefined()
+})
+
+it("asking for regressed issues leaves the Closed list, which holds none", async () => {
+	const goesTo = (search: Search, url: string) =>
+		entered(search).pipe(
+			Effect.map((s) => {
+				s.send(HubMessage.ToggledFilterOption({ param: "regressed", name: "regressed" }))
+				s.expectExact(Navigate.make({ url, isReplace: false })).resolve(Navigate, Component.noop)
+			}),
+			Effect.scoped,
+			Effect.runPromise,
+		)
+	await expect(goesTo({ view: "closed" }, "/errors?regressed=true")).resolves.toBeUndefined()
+	await expect(goesTo({ view: "all" }, "/errors?regressed=true&view=all")).resolves.toBeUndefined()
 })

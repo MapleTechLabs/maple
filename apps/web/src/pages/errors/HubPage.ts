@@ -70,6 +70,7 @@ import {
 	type Search,
 	signalsOf,
 	sortOf,
+	viewOf,
 	sparkWindowOf,
 	warehouseFiltersOf,
 } from "./hub-data"
@@ -538,6 +539,12 @@ export const CLEARED_ERROR_FILTERS = {
 	regressed: undefined,
 } satisfies Partial<Search>
 
+/** Regressed issues are open ones: asking for them on the Closed list moves to Open. */
+const toggledRegressed = (search: Search): Partial<Search> =>
+	search.regressed === true
+		? { regressed: undefined }
+		: { regressed: true, ...(viewOf(search) === "closed" ? { view: undefined } : undefined) }
+
 /** The Model on entry, before any search is typed or row touched. */
 export const entryModel = (search: Search): HubModel => ({
 	routeHref: searchHref(search),
@@ -608,7 +615,7 @@ export const hubPageImpl: HubImpl = {
 			const search = $.props.search
 			const patch: Partial<Search> =
 				param === "regressed"
-					? { regressed: search.regressed === true ? undefined : true }
+					? toggledRegressed(search)
 					: param === "kind"
 						? { kind: name === search.kind || !isIssueKind(name) ? undefined : name }
 						: param === "service"
@@ -633,7 +640,13 @@ export const hubPageImpl: HubImpl = {
 			Option.match(asView(value), {
 				onNone: () => $.model,
 				onSome: (view) =>
-					$.run(navigate($.props.search, { view: view === DEFAULT_HUB_VIEW ? undefined : view })),
+					$.run(
+						navigate($.props.search, {
+							view: view === DEFAULT_HUB_VIEW ? undefined : view,
+							// A regressed issue is open again, so the Closed list holds none.
+							...(view === "closed" ? { regressed: undefined } : undefined),
+						}),
+					),
 			}),
 		PickedSort: ($, { value }) =>
 			Option.match(asSort(value), {
