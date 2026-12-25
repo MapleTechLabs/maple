@@ -190,6 +190,26 @@ it("renderIncidentPush", () => {
 	)
 	expect.soft(resolved.alert.body).toBe("The anomaly ended after 12m.")
 
+	// an SLO's burn names its own tier and windows, not the rule's day-long lookback
+	const burn = renderIncidentPush(
+		event({
+			signalType: "slo_burn_rate",
+			signalDisplay: { label: "SLO burn rate", unit: "burn" },
+			comparator: "gte",
+			threshold: 14.4,
+			value: 20,
+			windowMinutes: 1440,
+			detail: "Burning budget 20x too fast over 1h and 5m",
+		}),
+	)
+	expect.soft(burn.alert.body).toBe("Burning budget 20x too fast over 1h and 5m.")
+
+	// a value far below 1 keeps its digits
+	const small = renderIncidentPush(
+		event({ signalDisplay: { label: "Lag", unit: "plain" }, threshold: 0.002, value: 0.0041 }),
+	)
+	expect.soft(small.alert.body).toBe("Lag 0.0041 > 0.002 over 5m.")
+
 	// calls an expiring certificate a heads-up, not an outage
 	const certificate = event({
 		signalType: "uptime",

@@ -95,9 +95,15 @@ export const truncate = (value: string, max: number): string => {
 	return `${Str.slice(0, isPairSplit ? Num.decrement(cut) : cut)(value)}…`
 }
 
-/** Thousands separators — an unpunctuated `1041923` is unreadable at a glance. */
+/**
+ * Thousands separators: an unpunctuated `1041923` is unreadable at a glance. A small value keeps
+ * its first digits, so 0.004 seconds against 0.002 does not read "0 > 0".
+ */
 const grouped = (value: number): string =>
-	new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value)
+	new Intl.NumberFormat(
+		"en-US",
+		Math.abs(value) < 0.1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 },
+	).format(value)
 
 /** The fields every signal-aware formatter needs. */
 type SignalContext = Pick<TemplateRenderContext, "signalType" | "signalDisplay">
