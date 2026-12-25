@@ -240,6 +240,17 @@ describe("remote-ops request shapes", () => {
 		])
 	})
 
+	it("searchTraces refuses an offset that would read a thousand pages", async () => {
+		const requests = stubV2(() => listEnvelope([]))
+		const exit = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Effect.exit(Remote.searchTraces(v2, { ...NO_TRACE_FILTERS, offset: 100_000 })),
+			),
+		)
+		expect(Exit.isFailure(exit)).toBe(true)
+		expect(requests).toHaveLength(0)
+	})
+
 	it("searchTraces refuses a span-name filter instead of silently searching roots", async () => {
 		const requests = stubV2(() => listEnvelope([]))
 		const exit = await Effect.runPromise(

@@ -7,6 +7,7 @@
 // returning a narrower answer; a partially-correct observability answer is
 // worse than a refusal, because nothing about the output says it was partial.
 
+import { WarehouseClientError } from "@maple/domain/http/warehouse-errors"
 import {
 	Number as Num,
 	DateTime,
@@ -68,6 +69,9 @@ const pagedRows = <A, E, R>(
 				: pagedRows(wanted, readPage, read, Option.some(page.next_cursor))
 		},
 	)
+
+/** A hundred pages; the MCP trace search stops at the same offset. */
+const MAX_TRACE_OFFSET = 10_000
 
 /** Far more services than an organization runs; it only bounds the paging. */
 const MAX_SERVICES = 2000
@@ -170,6 +174,14 @@ export const searchTraces = (
 		return unsupportedInRemote(
 			"span_search",
 			"filtering by span name searches individual spans by substring, and /v2/traces/search returns root spans matched on an exact name.",
+		)
+	}
+	if (p.offset > MAX_TRACE_OFFSET) {
+		return Effect.fail(
+			new WarehouseClientError({
+				message: `--offset goes up to ${MAX_TRACE_OFFSET} against a workspace. Narrow the time window to reach older traces.`,
+				pipeName: "list_traces",
+			}),
 		)
 	}
 	const limit = clampListLimit(p.limit)
