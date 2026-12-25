@@ -143,7 +143,8 @@ export class GetOverviewFacets extends Query.Service<GetOverviewFacets>()("maple
 	staleTime: "5 minutes",
 	tags: [OverviewFacetsTag],
 }) {
-	static readonly layer = this.toLayer(overviewFacetsRead)
+	// Alone: the Overview's reads start beside it and may need its correction, so they must not hold it.
+	static readonly layer = this.toLayer((args) => outsideSharedBatch(overviewFacetsRead(args)))
 }
 
 /**

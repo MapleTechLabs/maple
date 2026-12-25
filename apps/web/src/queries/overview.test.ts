@@ -1,10 +1,17 @@
 import type { QueryEngineBatchOutcome, QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { WarehouseExecutor } from "@maple/web-data/warehouse/warehouse-services"
-import { Duration, Effect, Fiber, Ref, Array as Arr } from "effect"
+import { Deferred, Duration, Effect, Fiber, Layer, Ref, Array as Arr } from "effect"
+import { Query } from "effect/ui"
 import { TestClock } from "effect/testing"
 import { describe, expect, test } from "vitest"
 import { makeExecuteBatcher } from "../data/execute-batcher"
-import { loadLogVolume, loadOverviewSeries, loadThroughputRefinement } from "./overview"
+import {
+	GetOverviewFacets,
+	GetOverviewSeries,
+	loadLogVolume,
+	loadOverviewSeries,
+	loadThroughputRefinement,
+} from "./overview"
 
 const range = {
 	orgId: "org_acme",
@@ -67,5 +74,46 @@ describe("the overview's independent reads", () => {
 				expect(yield* Fiber.join(refinement)).toEqual([])
 				expect(yield* Ref.get(done)).toEqual(["series", "logs", "refinement"])
 			}).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+		))
+
+	test("a slow time series does not hold the facets that correct it, and is read once", () =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const batches = yield* Ref.make<ReadonlyArray<ReadonlyArray<string>>>([])
+				const slow = yield* Deferred.make<void>()
+				const batcher = yield* makeExecuteBatcher((requests) =>
+					Effect.gen(function* () {
+						const kinds = Arr.map(requests, (request) => request.query.kind)
+						yield* Ref.update(batches, (sent) => [...sent, kinds])
+						if (Arr.contains(kinds, "timeseries")) yield* Deferred.await(slow)
+						return Arr.map(requests, (request): QueryEngineBatchOutcome =>
+							request.query.kind === "facets"
+								? {
+										outcome: "success",
+										result: { kind: "facets", source: "services", data: [] },
+									}
+								: empty(request),
+						)
+					}),
+				)
+				yield* Effect.gen(function* () {
+					const { orgId, startTime, endTime } = range
+					const guessed = yield* Effect.forkChild(GetOverviewSeries.get(range))
+					// In one batch with the series, this would wait for it.
+					yield* GetOverviewFacets.get({ orgId, startTime, endTime })
+					// The page's own read joins the one in flight.
+					const shown = yield* Effect.forkChild(GetOverviewSeries.get(range))
+					yield* Effect.sleep("30 millis")
+					yield* Deferred.succeed(slow, undefined)
+					expect(yield* Fiber.join(shown)).toEqual(yield* Fiber.join(guessed))
+					expect(yield* Ref.get(batches)).toEqual([["facets"], ["timeseries"]])
+				}).pipe(
+					Effect.provide(
+						Layer.mergeAll(GetOverviewFacets.layer, GetOverviewSeries.layer, Query.layer()).pipe(
+							Layer.provide(Layer.succeed(WarehouseExecutor, batcher)),
+						),
+					),
+				)
+			}).pipe(Effect.scoped),
 		))
 })
