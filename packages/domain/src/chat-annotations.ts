@@ -149,6 +149,13 @@ export function parseAnnotations(text: string): AnnotationSegment[] {
 	while (match !== null) {
 		const matchStart = match.index
 		const jsonStart = Num.sum(matchStart, match[0].length)
+		// Something other than a payload follows, so no later token can make this a card: it is prose.
+		if (jsonStart < text.length && text[jsonStart] !== "{") {
+			pushText(Str.slice(lastIndex, jsonStart)(text))
+			lastIndex = jsonStart
+			match = OPENER_RE.exec(text)
+			continue
+		}
 		const jsonEnd = scanJsonObject(text, jsonStart)
 
 		if (jsonEnd === null) {
