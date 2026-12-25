@@ -203,7 +203,9 @@ const update: Impl["update"] = {
 				toast: {
 					type: "success",
 					title: editingIdOf($.props) === null ? "Ingest rule created" : "Changes saved",
-					description: "Applies to new data within 30 seconds.",
+					description: currentDraft(ctxOf($)).enabled
+						? "Applies to new data within 30 seconds."
+						: "The rule is off. Turn it on to apply it.",
 				},
 			}),
 		),
