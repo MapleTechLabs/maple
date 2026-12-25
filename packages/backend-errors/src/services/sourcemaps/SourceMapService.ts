@@ -17,10 +17,15 @@ import {
 	Effect,
 	Layer,
 	Option,
+	Schedule,
 	Schema,
 	String as Str,
 } from "effect"
-import { SourceMapBucket, type WritableObjectStore } from "@maple/backend-platform/bindings"
+import {
+	type ObjectStoreError,
+	SourceMapBucket,
+	type WritableObjectStore,
+} from "@maple/backend-platform/bindings"
 import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { type SourceMapUpload, sourceMapObjectKey, validateSourceMapUpload } from "./source-map-files"
@@ -38,6 +43,15 @@ const ORPHAN_MIN_AGE = Duration.days(1)
 /** Objects checked per tick; R2 lists at most 1000 per page. */
 const ORPHAN_PAGE = 1000
 const OBJECT_PREFIX = "v1/"
+/**
+ * Two more tries for an object the store refused for a passing reason. The first waits at least a
+ * second even with jitter, because R2 takes one write per key each second.
+ */
+const PUT_RETRY = {
+	while: (error: ObjectStoreError) => error.transient,
+	schedule: Schedule.jittered(Schedule.exponential("1250 millis")),
+	times: 2,
+}
 /** Where the orphan pass resumes; outside `v1/`, so it is never listed as a map. */
 const ORPHAN_CURSOR_KEY = "meta/orphan-sweep-cursor"
 
@@ -255,9 +269,10 @@ export class SourceMapService extends Context.Service<SourceMapService, SourceMa
 					"maple.source_map.has_debug_id": valid.debugId !== null,
 				})
 
+				// The key is new and the bytes are the same, so writing them again is safe.
 				yield* bucket
 					.put(objectKey, input.bytes, "application/json")
-					.pipe(Effect.mapError(toStorageError))
+					.pipe(Effect.retry(PUT_RETRY), Effect.mapError(toStorageError))
 				// A failed row write leaves the object: the error may be a lost commit ack for a row
 				// that did land. A real orphan goes in the hourly orphan sweep a day later.
 				const writeRow = dbExecute((db) =>
