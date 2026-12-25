@@ -294,6 +294,10 @@ it("security run: what a live run is doing", async () => {
 				poll()
 				s.loadFailed("run", { ...toLoadFailure("off"), code: "security_audit_disabled" })
 				s.expect(Locator.text("Hunting, wave 2")).toBeAbsent()
+
+				// nor is a run that is gone
+				s.loadFailed("run", { ...toLoadFailure("gone"), code: "security_audit_run_not_found" })
+				s.expect(Locator.text("Run not found")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

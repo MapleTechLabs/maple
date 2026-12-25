@@ -77,12 +77,14 @@ type Queries = Parameters<Parameters<typeof RunDef.view>[0]>[0]["queries"]
 type Impl = Parameters<typeof RunDef.make>[0]
 type Step = Parameters<Extract<Impl["update"], { readonly ClickedLoadOlder: unknown }>["ClickedLoadOlder"]>[0]
 
-/** The run as last read: a failed poll keeps it, unless the read is now refused. */
+const NOT_FOUND = "security_audit_run_not_found"
+
+/** The run as last read: a failed poll keeps it, unless the run is gone or its read is refused. */
 const runOf = (queries: Pick<Queries, "run">): SecurityAuditRunDetail | null =>
 	AsyncResult.matchWithError(queries.run, {
 		onInitial: () => false,
 		onSuccess: () => false,
-		onError: (failure) => gateOf(failure) !== null,
+		onError: (failure) => failure.code === NOT_FOUND || gateOf(failure) !== null,
 		onDefect: () => false,
 	})
 		? null
@@ -141,8 +143,6 @@ const startQueuedGap = ($: Step, model: RunModel) => {
 
 /** A live run, its events and its ledger are read again every 5 s; it stops once the run finishes. */
 const POLL = Duration.seconds(5)
-
-const NOT_FOUND = "security_audit_run_not_found"
 
 /** The page entered with `seed` over a fresh model, for tests and labs. */
 export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) =>
