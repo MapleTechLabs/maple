@@ -265,19 +265,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		const initialProcessedThrough = Num.subtract(cutoffMs, TICK_BOOTSTRAP_WINDOW_MS)
 		const claim = yield* dbExecute((db) =>
 			Effect.gen(function* () {
-				yield* db.run(
-					PG.insertInto(ErrorTickStates)
-						.values({
-							orgId,
-							processedThrough: initialProcessedThrough,
-							bootstrapCompleted: false,
-							claimToken: null,
-							claimExpiresAt: null,
-							updatedAt: nowMs,
-						})
-						.onConflictDoNothing({ target: ["orgId"] }),
-				)
-
 				// `for update skip locked` is what makes the TTL a crash-recovery
 				// mechanism rather than a deadline. `persistErrorTickWindow` holds this
 				// row locked for the life of its transaction, so a legitimately slow
@@ -293,7 +280,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					])
 					.forUpdate({ skipLocked: true })
 
-				const claimed = yield* db.run(
+				const claimCursor = db.run(
 					PG.update(ErrorTickStates)
 						.set({
 							claimToken,
@@ -303,7 +290,23 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						.where(($) => [PG.inSubquery($.orgId, claimable)])
 						.returning("processedThrough", "bootstrapCompleted"),
 				)
-				return claimed
+				const claimed = yield* claimCursor
+				if (claimed.length > 0) return claimed
+				// Nothing claimed: held, already current, or an org's first tick. Only the last creates a row.
+				const created = yield* db.run(
+					PG.insertInto(ErrorTickStates)
+						.values({
+							orgId,
+							processedThrough: initialProcessedThrough,
+							bootstrapCompleted: false,
+							claimToken: null,
+							claimExpiresAt: null,
+							updatedAt: nowMs,
+						})
+						.onConflictDoNothing({ target: ["orgId"] })
+						.returning("orgId"),
+				)
+				return created.length === 0 ? claimed : yield* claimCursor
 			}),
 		)
 		const row = claim[0]
