@@ -161,12 +161,15 @@ const isUsedUp = (headers) => {
 	return false
 }
 
+/** A 501 stays: the server does not have what was asked for. */
+const isDown = (status) => status >= 500 && status !== 501
+
 /** Whether waiting helps: no network, a busy server or one that is down. Everything else needs somebody. */
 const isPassing = (error) =>
 	error instanceof Stop
 		? error.code === EXIT.later
 		: error.status === 429 ||
-			error.status >= 500 ||
+			isDown(error.status) ||
 			/^(ECONN|ENOTFOUND|ENETDOWN|ENETUNREACH|EHOSTUNREACH|EAI_|ETIMEDOUT|EPIPE|UND_ERR)/.test(
 				error.cause?.code ?? error.code ?? "",
 			)
@@ -228,7 +231,7 @@ const request = async (address, init = {}, { once = false, stream = false, toMap
 		if (lost === undefined) {
 			const wait = askedWait(response.headers)
 			if (wait !== null && isUsedUp(response.headers)) pausedUntil.set(url.origin, Date.now() + wait)
-			const isBusy = response.status === 429 || (once ? response.status === 503 : response.status >= 500)
+			const isBusy = response.status === 429 || (once ? response.status === 503 : isDown(response.status))
 			isAskedByMaple = toMaple && response.status === 429 && response.headers.has("retry-after")
 			if (isAskedByMaple && options.wait) attempt = 1
 			if (!isBusy || attempt === 8) {
