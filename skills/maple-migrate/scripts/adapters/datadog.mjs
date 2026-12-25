@@ -39,7 +39,7 @@ const isToken = (key) => /^dd[sp]at_/.test(key)
 
 /** A site by its name, or an address. The keys go over plain HTTP to this machine only. */
 const isSite = (site) => {
-	if (SITES[site]) return true
+	if (Object.hasOwn(SITES, site)) return true
 	if (!site.includes("://") || !URL.canParse(site)) return false
 	const { protocol, hostname } = new URL(site)
 	return protocol === "https:" || (protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(hostname))

@@ -32,7 +32,15 @@ export const SCOPES = [
 
 /** The queries this fake reads: an aggregate over everything, split by tags, as a count, rolled up. */
 const METRIC_QUERY =
-	/^(avg|sum|min|max|count|p\d+(?:\.\d+)?):([\w.]+)\{\*\}(?: by \{([^{}]+)\})?(\.as_count\(\))?(?:\.rollup\((?:(?:avg|sum|min|max|count), )?(\d+)\))?$/
+	/^(avg|sum|min|max|count|p\d+(?:\.\d+)?):([\w.]+)\{\*\}(?: by \{([^{}]+)\})?(\.as_count\(\))?(?:\.rollup\((?:(avg|sum|min|max|count), )?(\d+)\))?$/
+/** What each aggregate makes of a value, so that a query with the wrong one gets another number. */
+const FACTORS = new Map([
+	["avg", 1],
+	["sum", 6],
+	["min", 0.5],
+	["max", 2],
+	["count", 8],
+])
 
 type Fields = Readonly<Record<string, unknown>>
 interface Entry {
@@ -301,12 +309,12 @@ export const makeFakeDatadog = (options: {
 		const { from, to, interval, queries } = readBody(request.body).data.attributes
 		const read = METRIC_QUERY.exec(queries[0].query)
 		if (read === null) return refused(400, `Error parsing query: ${queries[0].query}`)
-		const [, aggregate, name = "", by, asCount, rollup] = read
+		const [, aggregate = "", name = "", by, asCount, method, rollup] = read
 		// A rollup in the query wins over the interval.
 		const every = rollup === undefined ? interval : Number(rollup) * 1000
 		if ((to - from) / every > 1500) return refused(400, "Too many points")
 		const metric = metrics[name]
-		const isPercentile = /^p\d/.test(aggregate ?? "")
+		const isPercentile = /^p\d/.test(aggregate)
 		if (
 			metric !== undefined &&
 			isPercentile &&
@@ -318,6 +326,10 @@ export const makeFakeDatadog = (options: {
 		const series = metric === undefined ? [] : metric.series
 		// Without as_count() a rate is per second.
 		const seconds = metric?.type === "rate" && asCount === undefined ? every / 1000 : 1
+		// The value of a series is the sum of its interval for counts and rates, else the average.
+		const own = metric?.type === "gauge" || metric?.type === "distribution" ? "avg" : "sum"
+		const factorOf = (used = own) => (FACTORS.get(used) ?? 1) / (FACTORS.get(own) ?? 1)
+		const factor = factorOf(aggregate) * factorOf(method)
 		const tagsFor = (tags: ReadonlyArray<string>) =>
 			Arr.map(
 				by?.split(",") ?? [],
@@ -340,7 +352,7 @@ export const makeFakeDatadog = (options: {
 						// A point on every tenth step, nothing in between.
 						Arr.map(times, (time, step) =>
 							time >= (metric?.since.getTime() ?? 0) && (step % 10 === 0 || every > 60_000)
-								? value / seconds
+								? (value * factor) / seconds
 								: null,
 						),
 					),

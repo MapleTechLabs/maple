@@ -210,10 +210,11 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 			kind: "gauge",
 			service: "queue",
 			resource: { "host.name": "i-0123" },
+			value: 12,
 		}),
-		expect.objectContaining({ name: "queue.size.max", kind: "gauge" }),
+		expect.objectContaining({ name: "queue.size.max", kind: "gauge", value: 24 }),
 		expect.objectContaining({ name: "checkout.time.p95", kind: "gauge", unit: "s", value: 0.25 }),
-		expect.objectContaining({ name: "checkout.time.count", kind: "counter" }),
+		expect.objectContaining({ name: "checkout.time.count", kind: "counter", value: 2 }),
 	])
 
 	expect(maple.recordsOf("datadog", "issues")).toMatchObject([
@@ -374,6 +375,9 @@ it("names the missing scopes, the wrong site and the missing API key", async () 
 	expect((await checkWith({ DD_APP_KEY: TOKEN, DD_SITE: "datadog.eu" })).output).toContain(
 		"DD_SITE is datadog.eu. It has to be one of datadoghq.com, us3.datadoghq.com",
 	)
+	expect((await checkWith({ DD_APP_KEY: TOKEN, DD_SITE: "constructor" })).output).toContain(
+		"DD_SITE is constructor. It has to be one of datadoghq.com",
+	)
 	// Never a key over plain HTTP, except to this machine.
 	for (const site of ["http://api.datadoghq.eu", "http://localhost@datadog.example"]) {
 		expect((await checkWith({ DD_APP_KEY: TOKEN, DD_SITE: site })).output).toContain(
@@ -438,12 +442,17 @@ it("keeps a metric apart from another one that has the name of its highest value
 		Arr.map(maple.recordsOf("datadog", "metrics"), (record) => [record.name, record.value]),
 	)
 	expect(values.get("queue.size.max")).toBe(40)
-	expect(values.get("queue.size.max_2")).toBe(12)
+	expect(values.get("queue.size.max_2")).toBe(24)
 })
 
-it("lists the metrics Datadog refuses to hand out", async () => {
+// With many metrics only some are read for the estimate. The refused one is not among those.
+it.each([0, 22])("lists the metrics Datadog refuses to hand out, next to %d others", async (others) => {
 	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
-	const metrics = { ...METRICS, "checkout.time": { ...METRICS["checkout.time"], hasNoPercentiles: true } }
+	const metrics = {
+		...METRICS,
+		"checkout.time": { ...METRICS["checkout.time"], hasNoPercentiles: true },
+		...Object.fromEntries(Arr.makeBy(others, (index) => [`shop.metric_${index}`, METRICS["queue.size"]])),
+	}
 	const { repo, run } = await setUp(makeFakeDatadog({ metrics }), maple)
 	expect(await run("inventory")).toMatchObject({ code: 0 })
 	expect(maple.items.get("datadog other refused-metrics")).toMatchObject({
