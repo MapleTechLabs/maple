@@ -1,6 +1,7 @@
 import { optionalRedacted, optionalString, stringWithDefault } from "@maple/infra/config-helpers"
 import { Config, Context, Effect, Layer, Option, Redacted, String as Str } from "effect"
 import { EnvValidationError, readAuthMode } from "./boot-config"
+import { logOncePerIsolate } from "../observability/log-once"
 
 /** The managed warehouse's credentials and endpoints. */
 export interface WarehouseConfigApi {
@@ -106,8 +107,11 @@ const makeWarehouseConfig = Effect.gen(function* () {
 		Option.isSome(env.TINYBIRD_SIGNING_KEY) &&
 		Redacted.value(env.TINYBIRD_TOKEN) === Redacted.value(env.TINYBIRD_SIGNING_KEY.value)
 	) {
-		yield* Effect.logWarning(
-			"TINYBIRD_TOKEN and TINYBIRD_SIGNING_KEY are identical; use a least-privilege runtime token instead of the workspace admin token",
+		yield* logOncePerIsolate(
+			"WarehouseConfig.shared_token",
+			Effect.logWarning(
+				"TINYBIRD_TOKEN and TINYBIRD_SIGNING_KEY are identical; use a least-privilege runtime token instead of the workspace admin token",
+			),
 		)
 	}
 
