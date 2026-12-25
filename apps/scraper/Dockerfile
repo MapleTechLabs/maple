@@ -7,7 +7,7 @@ FROM oven/bun:1.4.5 AS manifests
 WORKDIR /src
 COPY . .
 RUN mkdir /out \
-	&& cp --parents package.json bun.lock bunfig.toml \
+	&& cp --parents package.json bun.lock bunfig.toml scripts/patch-tools.ts \
 		apps/*/package.json packages/*/package.json lib/*/package.json examples/*/package.json /out/ \
 	&& cp -r patches /out/patches
 
