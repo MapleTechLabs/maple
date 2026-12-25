@@ -213,7 +213,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			glob: P.optionalText("Only files matching this pathspec glob, e.g. `**/*.ts` or `src/**/*.go`"),
 			ref: P.optionalText(REF_DESCRIPTION),
 			case_sensitive: P.optionalFlag("false for a case-insensitive search"),
-			context_lines: P.optionalNumber("Lines of context shown around each match"),
+			context_lines: P.optionalNumber("Lines of context shown around each match, 0 to 5 (default 0)"),
 		}),
 		hints: HINTS,
 		permission: "telemetry:read",
