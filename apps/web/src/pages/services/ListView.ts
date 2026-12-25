@@ -1261,7 +1261,9 @@ export const ServicesTable = (
 	const tally = Arr.join(
 		[
 			overview.length >= SERVICE_OVERVIEW_ROW_CAP
-				? `First ${SERVICE_OVERVIEW_ROW_CAP} services`
+				? services.length < overview.length
+					? `${services.length} of the first ${SERVICE_OVERVIEW_ROW_CAP} services`
+					: `First ${SERVICE_OVERVIEW_ROW_CAP} services`
 				: countLabel(services.length, "service"),
 			...(unhealthy > 0 ? [`${unhealthy} unhealthy`] : []),
 			...(degraded > 0 ? [`${degraded} degraded`] : []),

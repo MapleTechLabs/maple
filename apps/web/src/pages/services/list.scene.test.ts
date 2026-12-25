@@ -5,8 +5,9 @@ import { HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 
+import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, DateTime, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 
 import type { ServicesSearch } from "../../route/search"
@@ -101,12 +102,14 @@ const drawn = (
 		facets?: ServicesFacets
 		isHealthUnknown?: boolean
 		canReadDeployments?: boolean
+		search?: Search
+		anomalies?: ReadonlyArray<V2AnomalyServiceCount>
 		/** The page's Model before its reads land: a focused row, a hovered sparkline. */
 		model?: Partial<typeof ENTRY>
 	}> = {},
 ) =>
 	Effect.gen(function* () {
-		const base = servicesListFixtureProps("org_acme", {})
+		const base = servicesListFixtureProps("org_acme", options.search ?? {})
 		const s = yield* HtmlScene.make(ServicesListPageNoDeps, {
 			...base,
 			context: { ...base.context, canReadDeployments: options.canReadDeployments ?? false },
@@ -126,7 +129,7 @@ const drawn = (
 		else
 			s.loaded("overview", rows)
 				.loaded("sparklines", options.sparklines ?? {})
-				.loaded("anomalies", [])
+				.loaded("anomalies", options.anomalies ?? [])
 				.loaded("facets", facetsResponse(options.facets ?? PRODUCTION))
 				.loaded("incidents", { _tag: "Rows", rows: [] })
 				.loaded("themeColors", {})
@@ -226,6 +229,29 @@ it("services list table", async () => {
 				const s = loaded(yield* entered({}, "shop"), [serviceRow("checkout", "production", "shop")])
 				s.send(Msg.ClickedClearNamespacePin()).expectExact(PinNamespace)
 				s.resolve(PinNamespace, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("the count follows the health filter when the window holds more services than one read", async () => {
+	const rows = Arr.makeBy(500, (index) => serviceRow(`service-${index}`))
+	const anomalies: ReadonlyArray<V2AnomalyServiceCount> = [
+		{
+			object: "anomaly_service_count",
+			service_name: "service-7",
+			deployment_env: "production",
+			signal_type: "error_rate",
+			severity: "critical",
+			incident_count: 1,
+			last_triggered_at: DateTime.formatIso(DateTime.makeUnsafe(SERVICES_NOW)),
+		},
+	]
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(rows, { search: { health: "unhealthy" }, anomalies })
+				s.expect(Locator.text("1 of the first 500 services", { exact: false })).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()
