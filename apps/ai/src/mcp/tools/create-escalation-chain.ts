@@ -21,7 +21,7 @@ const decodeCreateRequest = Schema.decodeUnknownEffect(EscalationChainCreateRequ
 export const createEscalationChainAction = (family: McpToolFamilyBuilder<"manage_escalation_chain">) =>
 	family.action("create", {
 		description:
-			"Create an escalation chain: steps that each page their targets (alert destinations, members by email and chat DM, or whoever is on call on a schedule), then wait for an acknowledgement before the next step. " +
+			"Create an escalation chain: steps that each page their targets (alert destinations, members by email, chat DM and phone, or whoever is on call on a schedule), then wait for an acknowledgement before the next step. " +
 			"A rule tier that names the chain still notifies its own destinations at once; the chain pages on top until the incident is acknowledged or resolved. " +
 			"Attach it with create_alert_rule / update_alert_rule escalation_chain_id.",
 		parameters: Schema.Struct({
