@@ -56,6 +56,26 @@ struct AlertRuleDefinitionTests {
 		// A span name is not a service.
 		#expect(try rule(groupBy: ["span.name"]).service(forGroup: "GET /checkout") == nil)
 
+		// A builder query groups through its draft, when the draft has grouping on.
+		func builder(_ groupBy: String, isOn: Bool = true) throws -> AlertRule {
+			try Self.rule {
+				$0["signal_type"] = "builder_query"
+				$0["service_names"] = [String]()
+				$0["query_builder_draft"] = ["groupBy": [groupBy], "addOns": ["groupBy": isOn]] as [String: Any]
+			}
+		}
+		#expect(try builder("service.name").concerns(service: "checkout", groupKey: "checkout"))
+		#expect(try builder("service_name").service(forGroup: "checkout") == "checkout")
+		#expect(try builder("span.name").service(forGroup: "checkout") == nil)
+		#expect(try builder("service.name", isOn: false).service(forGroup: "checkout") == nil)
+
+		let sql = try Self.rule {
+			$0["signal_type"] = "raw_query"
+			$0["service_names"] = [String]()
+		}
+		#expect(sql.concerns(service: "checkout", groupKey: "checkout"))
+		#expect(!sql.concerns(service: "checkout", groupKey: "payments"))
+
 		let both = try rule(services: ["checkout", "payments"])
 		#expect(both.concerns(service: "payments", groupKey: "payments"))
 		#expect(!both.concerns(service: "checkout", groupKey: "payments"))
