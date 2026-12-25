@@ -31,7 +31,12 @@
 		},
 		"@maple/landing#build": {
 			"dependsOn": ["^build"],
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.env", "$TURBO_ROOT$/.env.*"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/.env",
+				"$TURBO_ROOT$/.env.*",
+				"$TURBO_ROOT$/skills/**"
+			],
 			"env": ["VITE_*", "PUBLIC_*", "MAPLE_OTEL_PUBLIC_INGEST_KEY", "PORTLESS_URL"],
 			"outputs": ["dist/**", ".output/**"]
 		},
@@ -89,6 +94,11 @@
 			"dependsOn": ["^build"],
 			"outputs": [],
 			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/landing/src/content/docs/**"]
+		},
+		"@maple/landing#test": {
+			"dependsOn": ["^build"],
+			"outputs": [],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/skills/**"]
 		},
 		"@maple/ai#test": {
 			"dependsOn": ["^build"],

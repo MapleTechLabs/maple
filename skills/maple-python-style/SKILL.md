@@ -6,8 +6,10 @@ description: "Python OpenTelemetry style for Maple: module-scope tracers/meters,
 # Maple Python style
 
 ```bash
-pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http opentelemetry-instrumentation-logging
+pip install "opentelemetry-sdk>=1.46" opentelemetry-exporter-otlp-proto-http opentelemetry-instrumentation-logging
 ```
+
+An app that already has OpenTelemetry in an older version, often because a library such as Logfire pins it, keeps that version. So does one on Python 3.9 or older. Leave out `>=1.46` there, install only what is missing in the version released with the installed SDK (`opentelemetry-instrumentation-logging==0.58b0` belongs to SDK 1.37.0), and use the older names below.
 
 Acquire OTel objects at module scope.
 
@@ -64,28 +66,31 @@ except Exception as exc:
 
 If logs are claimed as OTLP-forwarded, configure all of:
 
-- An OTel `LoggerProvider` + `OTLPLogExporter` + `LoggingHandler`
-- `set_logger_provider(logger_provider)` from `opentelemetry._logs`
-- Log correlation for existing records, e.g. `LoggingInstrumentor().instrument(set_logging_format=True)`
+- An OTel `LoggerProvider` + `OTLPLogExporter`
+- `set_logger_provider(logger_provider)` from `opentelemetry.logs`
+- After that, `LoggingInstrumentor().instrument(inject_trace_context=True, log_code_attributes=True)`: it adds the `LoggingHandler` to the root logger that sends the records with their trace. The first argument keeps log formats working that name `otelTraceID`, the second adds file, function and line. A second handler sends every record twice: an app that has a `LoggingHandler` of its own keeps it, and passes `enable_log_auto_instrumentation=False` here. Leave out `set_logging_format=True`: it calls `logging.basicConfig`, which changes the format and level of an app that has set neither.
+
+These names are from SDK 1.46. Older versions have `opentelemetry._logs`, `opentelemetry.sdk._logs` and `opentelemetry.exporter.otlp.proto.http._log_exporter`, and where the instrumentation adds no handler, add `LoggingHandler` from `opentelemetry.sdk._logs` by hand.
 
 Preserve existing `logging.basicConfig`, console / file handlers, and log levels. The user's logger keeps working. The OTLP handler sits underneath so log lines carry `trace_id` / `span_id` and reach Maple.
 
 ## Init behavior
 
+An app that already registers its own providers keeps them: add Maple's exporters to those. OpenTelemetry ignores a second `set_tracer_provider`, `set_logger_provider` or `set_meter_provider`, so nothing would reach Maple.
+
 Inline the endpoint and ingest key in the init module. Do not read them from env. The ingest key is project-scoped and write-only (shaped like a Sentry DSN), so source-level configuration is the default. Env indirection adds "OTel didn't start because env wasn't set" deploy failures.
 
 ```python
 # telemetry.py
-import logging
 import os
 
-from opentelemetry import _logs, metrics, trace
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry import logs, metrics, trace
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -128,9 +133,8 @@ def init_observability() -> None:
             OTLPLogExporter(endpoint=f"{MAPLE_ENDPOINT}/v1/logs", headers=headers),
         ),
     )
-    _logs.set_logger_provider(logger_provider)
-    logging.getLogger().addHandler(LoggingHandler(logger_provider=logger_provider))
-    LoggingInstrumentor().instrument(set_logging_format=True)
+    logs.set_logger_provider(logger_provider)
+    LoggingInstrumentor().instrument(inject_trace_context=True, log_code_attributes=True)
 
     meter_provider = MeterProvider(
         resource=resource,

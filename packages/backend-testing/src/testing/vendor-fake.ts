@@ -69,7 +69,7 @@ const answer = async (
 
 export const make = (options: { readonly routes: ReadonlyArray<VendorFakeRoute> }): VendorFake => {
 	const calls: Array<VendorFakeRequest> = []
-	const fetch: typeof globalThis.fetch = async (input, init) => {
+	const respond = async (...[input, init]: Parameters<typeof globalThis.fetch>) => {
 		const requestInit: RequestInit & { readonly duplex: "half" } = { ...init, duplex: "half" }
 		const incoming = new Request(input, requestInit)
 		const url = new URL(incoming.url)
@@ -87,6 +87,8 @@ export const make = (options: { readonly routes: ReadonlyArray<VendorFakeRoute> 
 		calls.push(request)
 		return answer(options.routes, request, 0)
 	}
+	// Bun's type of `fetch` has it, and scripts that start a fake are checked with that type.
+	const fetch: typeof globalThis.fetch = Object.assign(respond, { preconnect: () => {} })
 	return { calls, fetch, layer: Layer.succeed(FetchHttpClient.Fetch, fetch) }
 }
 

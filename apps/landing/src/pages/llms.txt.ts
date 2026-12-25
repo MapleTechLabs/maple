@@ -51,6 +51,11 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 			`An agent reaches Maple through the \`maple\` CLI ([reference](${url("/docs/reference/cli.md")})) or the hosted MCP server at \`${API_ORIGIN}${API_PATHS.mcp}\` ([guide](${url(`${SITE_PATHS.mcpDocs}.md`)})).`,
 			"",
 
+			"## Move to Maple from another tool",
+			"",
+			`A coding agent moves an organization from Sentry, Datadog, PostHog, SigNoz or any other tool by following ${url("/migrate.md")}, with the code from the prompt in Maple. It sends new data to both tools, imports the history and recreates dashboards and alerts. The format for tools without a ready adapter is ${url("/migrate/spec.md")} ([JSON Schema](${url("/migrate/spec.json")})).`,
+			"",
+
 			"## Documentation",
 			"",
 			CONVENTION("docs"),

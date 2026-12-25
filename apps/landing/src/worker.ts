@@ -26,8 +26,8 @@ const props = Effect.gen(function* () {
 		cwd: new URL("..", import.meta.url).pathname,
 		outdir: "dist",
 		main: new URL("./worker-entry.ts", import.meta.url).href,
-		// Also the install scripts the build reads.
-		memo: siteBuildMemo("../../scripts/install.sh", "../../scripts/uninstall.sh"),
+		// Also the install scripts and the skills the build reads.
+		memo: siteBuildMemo("../../scripts/install.sh", "../../scripts/uninstall.sh", "../../skills/**"),
 		// Build inputs (folded into the memo hash); the Worker itself never reads them.
 		env: {
 			// Same ingest key as the web app, so marketing and product sessions share one org.
