@@ -28,6 +28,8 @@ final class IssuesListModel {
 
 	private var nextCursor: String?
 	private var hasMore = false
+	/// Rows a change here dropped since the last first page: one that matches again needs a reload.
+	private var dropped: Set<String> = []
 
 	private let api: any MapleAPI
 
@@ -47,6 +49,7 @@ final class IssuesListModel {
 		let page = try await api.issues(query: query, window: nil, limit: 20, cursor: nil)
 		nextCursor = page.nextCursor
 		hasMore = page.hasMore
+		dropped = []
 		return page.items
 	}
 
@@ -89,12 +92,18 @@ final class IssuesListModel {
 	var actionError: String?
 
 	/// Swaps in an issue changed here or on its own screen, or drops its row once
-	/// the active filter no longer matches it. Neither refetches the page.
+	/// the active filter no longer matches it. Only a dropped issue that matches again reloads.
 	func apply(_ updated: ErrorIssue, ifGeneration generation: Int? = nil) {
+		if dropped.contains(updated.id), matches(updated) {
+			Task { await loader.load(.afterWrite) }
+			return
+		}
 		loader.update(ifGeneration: generation ?? loader.generation) { issues in
 			issues.compactMap { issue in
 				guard issue.id == updated.id else { return issue }
-				return matches(updated) ? updated : nil
+				if matches(updated) { return updated }
+				dropped.insert(updated.id)
+				return nil
 			}
 		}
 	}
