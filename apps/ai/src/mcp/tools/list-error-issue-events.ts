@@ -1,7 +1,8 @@
 import type { McpToolRegistrar } from "./types"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
+import { untrustedText } from "../lib/format"
 import { doc } from "../lib/tool-doc"
 import { actorLabel, issueIdParam, issueNotFound, persistenceFailed } from "./error-issue-shared"
 import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
@@ -10,6 +11,16 @@ const MAX_EVENTS = 500
 
 /** Event payloads are stored as jsonb, so this only fails for a row that was never JSON. */
 const decodePayload = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
+/** What an event says: a comment's or note's text as it is, any other stored value beside its name. */
+const eventDetail = (payload: Readonly<Record<string, Schema.Json>>): string => {
+	const parts = Arr.flatMap(Rec.toEntries(payload), ([key, value]) =>
+		value === null || typeof value === "object"
+			? []
+			: [key === "body" || key === "note" ? String(value) : `${key}: ${value}`],
+	)
+	return parts.length === 0 ? "" : untrustedText(Arr.join(parts, "; "), 400)
+}
 
 export function registerListErrorIssueEventsTool(server: McpToolRegistrar) {
 	server.define({
@@ -66,13 +77,14 @@ export function registerListErrorIssueEventsTool(server: McpToolRegistrar) {
 					: [
 							doc.text(`Total: ${output.total}`),
 							doc.table(
-								["Time", "Type", "From", "To", "Actor"],
+								["Time", "Type", "From", "To", "Actor", "Detail"],
 								Arr.map(output.events, (e) => [
 									Str.slice(0, 19)(e.createdAt),
 									e.type,
 									e.fromState ?? "—",
 									e.toState ?? "—",
 									e.actor,
+									eventDetail(e.payload),
 								]),
 							),
 						],

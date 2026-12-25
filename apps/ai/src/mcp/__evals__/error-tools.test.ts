@@ -399,6 +399,16 @@ describe("find_errors", () => {
 	})
 })
 
+it("list_error_issue_events shows what a comment says", async () => {
+	const comment = await call("comment_on_error_issue", {
+		issue_id: ERROR_ISSUE,
+		body: "Tried a longer timeout,\nno change.",
+	})
+	expect(comment.isError).toBeUndefined()
+	const text = markdown(await call("list_error_issue_events", { issue_id: ERROR_ISSUE }))
+	expect(text).toContain("Tried a longer timeout, no change.")
+})
+
 it("list_error_issues", async () => {
 	{
 		// is compact by default, reports the true total and relabels Unknown Error
