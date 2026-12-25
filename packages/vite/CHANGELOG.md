@@ -1,5 +1,11 @@
 # @maple-dev/vite
 
+## 0.1.2
+
+### Patch Changes
+
+- 2e52d1a: An upload the API's rate limit refuses waits as long as the API asks before it tries again, so a large build uploads all its source maps.
+
 ## 0.1.1
 
 ### Patch Changes

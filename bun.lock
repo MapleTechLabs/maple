@@ -210,7 +210,7 @@
     },
     "apps/cli": {
       "name": "@maple/cli",
-      "version": "0.7.1",
+      "version": "0.8.0",
       "bin": {
         "maple": "./src/bin.ts",
       },
@@ -742,7 +742,7 @@
     },
     "packages/alchemy-maple": {
       "name": "@maple-dev/alchemy",
-      "version": "0.10.1",
+      "version": "0.10.2",
       "dependencies": {
         "@maple-dev/effect-sdk": "workspace:*",
       },
@@ -1190,7 +1190,7 @@
     },
     "packages/browser": {
       "name": "@maple-dev/browser",
-      "version": "0.17.4",
+      "version": "0.17.5",
       "dependencies": {
         "@opentelemetry/api": "^1.10.0",
         "rrweb": "^2.4.0",
@@ -1340,7 +1340,7 @@
     },
     "packages/effect-sdk": {
       "name": "@maple-dev/effect-sdk",
-      "version": "0.19.1",
+      "version": "0.19.2",
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
         "@maple/browser-session": "workspace:*",
@@ -1669,7 +1669,7 @@
     },
     "packages/vite": {
       "name": "@maple-dev/vite",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "dependencies": {
         "@effect/platform-node": "catalog:effect",
         "effect": "catalog:effect",
