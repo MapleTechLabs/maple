@@ -468,7 +468,7 @@ export function buildFormulaResults(
 		// Consequence worth knowing before writing a formula: a term that is sparse or absent
 		// (a filter matching a rare attribute value) empties the intersection and silences the
 		// whole formula. Multi-term numerators over rare values are therefore not expressible
-		// here; see the note in `dashboard-templates/infrastructure/cloudflare.ts`.
+		// here; a raw SQL widget is.
 		const eligibleBuckets =
 			referencedBucketMaps.length === 0 ? allBuckets : listIntersectedBuckets(referencedBucketMaps)
 

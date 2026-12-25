@@ -1,18 +1,17 @@
+import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import { quoteWhereValue } from "@maple/domain/where-clause"
 import {
 	CHART_DISPLAY_AREA,
 	CHART_DISPLAY_BAR,
 	CHART_DISPLAY_LINE,
 	buildPortableDashboard,
-	combineWhere,
-	makeQueryBuilderTimeseriesDataSource,
-	makeQueryDraft,
 	metricsTimeseries,
 	paramKey,
 	paramValue,
 	templateId,
 } from "@maple/dashboard-templates/helpers"
 import type { TemplateDefinition, WidgetDef } from "@maple/dashboard-templates/types"
+import { sqlWidget } from "../sql-widget"
 
 // Edge metrics land under ServiceName `cloudflare/{zoneName}` (the CloudflareAnalyticsService
 // poller); Workers invocation metrics under `cloudflare-worker/{scriptName}`. Counters are
@@ -22,83 +21,16 @@ function zoneWhere(zoneName?: string): string {
 	return zoneName ? `service.name = ${quoteWhereValue(`cloudflare/${zoneName}`)}` : ""
 }
 
-/**
- * A ratio over `cloudflare.http.requests`, as two hidden query-builder queries plus a formula.
- * Powers both the KPI stat and the over-time chart for cache hit rate and 5xx error rate.
- *
- * The result is the canonical 0–1 ratio, NOT a 0–100 percentage: every `unit: "percent"` readout
- * in the app multiplies by 100 at display, so a formula ending in `* 100` renders 100× high.
- */
-function requestsRatioDataSource(opts: {
-	idPrefix: string
-	where: string
-	numeratorWhere: string
-	formulaName: string
-	legend: string
-}) {
-	const base = {
-		dataSource: "metrics" as const,
-		aggregation: "sum",
-		metricName: "cloudflare.http.requests",
-		metricType: "sum" as const,
-	}
-	return makeQueryBuilderTimeseriesDataSource(
-		[
-			{
-				...makeQueryDraft({
-					...base,
-					id: `${opts.idPrefix}-num`,
-					name: "A",
-					whereClause: combineWhere(opts.where, opts.numeratorWhere),
-				}),
-				hidden: true,
-			},
-			{
-				...makeQueryDraft({
-					...base,
-					id: `${opts.idPrefix}-den`,
-					name: "B",
-					whereClause: opts.where,
-				}),
-				hidden: true,
-			},
-		],
-		[
-			{
-				id: `${opts.idPrefix}-ratio`,
-				name: opts.formulaName,
-				expression: "A / B",
-				legend: opts.legend,
-			},
-		],
-	)
+/** The requests the HTTP widgets read, for SQL: the query builder has no ratio over several cache statuses. */
+function requestsSql(zoneName?: string): string {
+	const zone = zoneName ? ` AND ServiceName = '${escapeClickHouseString(`cloudflare/${zoneName}`)}'` : ""
+	return `$__orgFilter AND $__timeFilter(TimeUnix) AND MetricName = 'cloudflare.http.requests'${zone}`
 }
 
-/**
- * KNOWN DIVERGENCE from /infra/cloudflare, which counts `hit | stale | revalidated | updating` as
- * served from the edge (`CACHE_SERVED_STATUSES` in @maple/query-engine-integrations' `cloudflare-infra.ts`).
- * This widget counts `hit` only, so it reads a little low against that page.
- *
- * Two engine limits force it, and both would have to lift to close the gap: the metrics
- * query-builder honors exactly ONE equality attr-filter per query (so the wider set needs one
- * query per status), and `buildFormulaResults` intersects its operands' buckets (so a status that
- * is sparse or absent — `updating` appears in no real zone we have — empties the intersection and
- * blanks the whole widget rather than contributing zero). A four-term numerator was tried and
- * renders nothing at all; `hit`-only is the accurate-where-it-reports choice.
- */
-const CACHE_HIT_RATE = {
-	idPrefix: "cf-cache-hit",
-	numeratorWhere: `attr.cache.status = "hit"`,
-	formulaName: "Cache hit rate",
-	legend: "hit rate",
-} as const
-
-const ERROR_RATE = {
-	idPrefix: "cf-error-rate",
-	numeratorWhere: `attr.http.status_class = "5xx"`,
-	formulaName: "5xx error rate",
-	legend: "5xx rate",
-} as const
+const CACHE_SQL = `Attributes['cache.status']`
+/** The same two sets as the Cloudflare infrastructure page: what the edge served, over what it could have cached. */
+const CACHE_HIT_RATE_SQL = `sumIf(Value, ${CACHE_SQL} IN ('hit', 'stale', 'revalidated', 'updating')) / nullIf(sumIf(Value, ${CACHE_SQL} NOT IN ('', 'none', 'dynamic', 'bypass', 'unknown')), 0)`
+const ERROR_RATE_SQL = `sumIf(Value, Attributes['http.status_class'] = '5xx') / nullIf(sum(Value), 0)`
 
 /** A single-metric stat: reduce one query-builder series to one number. */
 function metricStat(opts: {
@@ -130,28 +62,9 @@ function metricStat(opts: {
 	}
 }
 
-/** A ratio stat: reduce the ratio formula series (its legend field) to its window average. */
-function ratioStat(opts: {
-	id: string
-	ratio: typeof CACHE_HIT_RATE | typeof ERROR_RATE
-	where: string
-	title: string
-	layout: WidgetDef["layout"]
-}): WidgetDef {
-	return {
-		id: opts.id,
-		visualization: "stat",
-		dataSource: {
-			...requestsRatioDataSource({ ...opts.ratio, where: opts.where }),
-			transform: { reduceToValue: { field: opts.ratio.legend, aggregate: "avg" } },
-		},
-		display: { title: opts.title, unit: "percent" },
-		layout: opts.layout,
-	}
-}
-
 function widgets(zoneName?: string): WidgetDef[] {
 	const where = zoneWhere(zoneName)
+	const requests = requestsSql(zoneName)
 	return [
 		metricStat({
 			id: "kpi-requests",
@@ -163,18 +76,18 @@ function widgets(zoneName?: string): WidgetDef[] {
 			title: "Total Requests",
 			layout: { x: 0, y: 0, w: 3, h: 2 },
 		}),
-		ratioStat({
+		sqlWidget({
 			id: "kpi-cache-hit-rate",
-			ratio: CACHE_HIT_RATE,
-			where,
-			title: "Edge Cache Hit Rate",
+			visualization: "stat",
+			sql: `SELECT ${CACHE_HIT_RATE_SQL} AS value FROM metrics_sum WHERE ${requests}`,
+			display: { title: "Edge Cache Hit Rate", unit: "percent" },
 			layout: { x: 3, y: 0, w: 3, h: 2 },
 		}),
-		ratioStat({
+		sqlWidget({
 			id: "kpi-error-rate",
-			ratio: ERROR_RATE,
-			where,
-			title: "5xx Error Rate",
+			visualization: "stat",
+			sql: `SELECT ${ERROR_RATE_SQL} AS value FROM metrics_sum WHERE ${requests}`,
+			display: { title: "5xx Error Rate", unit: "percent" },
 			layout: { x: 6, y: 0, w: 3, h: 2 },
 		}),
 		metricStat({
@@ -218,20 +131,20 @@ function widgets(zoneName?: string): WidgetDef[] {
 			display: { title: "Requests by Cache Status", ...CHART_DISPLAY_AREA, unit: "number" },
 			layout: { x: 6, y: 2, w: 6, h: 6 },
 		},
-		{
+		sqlWidget({
 			id: "cache-hit-rate",
 			visualization: "chart",
-			dataSource: requestsRatioDataSource({ ...CACHE_HIT_RATE, where }),
+			sql: `SELECT $__timeGroup(TimeUnix) AS bucket, ${CACHE_HIT_RATE_SQL} AS hit_rate FROM metrics_sum WHERE ${requests} GROUP BY bucket ORDER BY bucket`,
 			display: { title: "Edge Cache Hit Rate", ...CHART_DISPLAY_LINE, unit: "percent" },
 			layout: { x: 0, y: 8, w: 6, h: 6 },
-		},
-		{
+		}),
+		sqlWidget({
 			id: "error-rate",
 			visualization: "chart",
-			dataSource: requestsRatioDataSource({ ...ERROR_RATE, where }),
+			sql: `SELECT $__timeGroup(TimeUnix) AS bucket, ${ERROR_RATE_SQL} AS error_rate FROM metrics_sum WHERE ${requests} GROUP BY bucket ORDER BY bucket`,
 			display: { title: "5xx Error Rate", ...CHART_DISPLAY_LINE, unit: "percent" },
 			layout: { x: 6, y: 8, w: 6, h: 6 },
-		},
+		}),
 
 		{
 			id: "edge-ttfb",

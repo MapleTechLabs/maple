@@ -1,7 +1,5 @@
 import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import { Array as Arr } from "effect"
-import { rawSqlDisplayTypeFor } from "@maple/widgets"
-import { makeRawSqlDataSource } from "@maple/widgets/dashboard"
 import {
 	CHART_DISPLAY_AREA,
 	CHART_DISPLAY_LINE,
@@ -15,6 +13,7 @@ import {
 	templateId,
 } from "@maple/dashboard-templates/helpers"
 import type { TemplateDefinition, WidgetDef } from "@maple/dashboard-templates/types"
+import { FILL, sqlWidget } from "../sql-widget"
 
 // The log drain lands Vercel request, function, build and edge logs with resource
 // `cloud.provider=vercel` and `service.name` = the project name; a request is a record with
@@ -22,10 +21,6 @@ import type { TemplateDefinition, WidgetDef } from "@maple/dashboard-templates/t
 // `ai-gateway` in namespace `vercel`. Log counts use the query builder; status classes, ratios, top-N
 // tables and every AI Gateway widget are SQL, which the logs builder (no attribute sums) and the
 // traces builder (no span-kind filter, no attribute sums) cannot express.
-
-/** Zero-fills empty buckets so a burst draws as a spike rather than a lone, invisible point. */
-const FILL =
-	"WITH FILL FROM toStartOfInterval($__startTime, INTERVAL $__interval_s SECOND) TO $__endTime STEP INTERVAL $__interval_s SECOND"
 
 const REQUESTS_WHERE = `resource.cloud.provider = "vercel" AND attr.http.request.method exists`
 
@@ -46,29 +41,6 @@ const COST_SQL = `sumIf(toFloat64OrZero(SpanAttributes['vercel.ai_gateway.cost.t
 const INPUT_TOKENS_SQL = spanNumber("gen_ai.usage.input_tokens")
 const OUTPUT_TOKENS_SQL = spanNumber("gen_ai.usage.output_tokens")
 const MODEL_SQL = `if(SpanAttributes['gen_ai.response.model'] != '', SpanAttributes['gen_ai.response.model'], SpanAttributes['gen_ai.request.model'])`
-
-function sqlWidget(opts: {
-	id: string
-	visualization: "chart" | "stat" | "table"
-	sql: string
-	display: WidgetDef["display"]
-	layout: WidgetDef["layout"]
-}): WidgetDef {
-	return {
-		id: opts.id,
-		visualization: opts.visualization,
-		dataSource: makeRawSqlDataSource({
-			sql: opts.sql,
-			displayType: rawSqlDisplayTypeFor(opts.visualization, opts.display.chartId),
-			// A stat reads `data[0].value`.
-			...(opts.visualization === "stat" && {
-				transform: { reduceToValue: { field: "value", aggregate: "first" } },
-			}),
-		}),
-		display: opts.display,
-		layout: opts.layout,
-	}
-}
 
 function widgets(projectName?: string): WidgetDef[] {
 	const requestsWhere = combineWhere(REQUESTS_WHERE, serviceWhereClause(projectName))
