@@ -22,6 +22,7 @@ import {
 	RANK_LOOKUP_LIMIT,
 	sortOf,
 	warehouseFiltersOf,
+	viewOf,
 } from "./hub-data"
 import {
 	HUB_INVESTIGATIONS,
@@ -466,6 +467,9 @@ it("the unknown environment asks for the events that name none", () => {
 })
 
 it("asking for regressed issues leaves the Closed list, which holds none", async () => {
+	expect(viewOf({ view: "closed", regressed: true })).toBe("open")
+	expect(listQueryOf({ view: "closed", regressed: true })).toEqual(listQueryOf({ regressed: true }))
+	expect(viewOf({ view: "closed" })).toBe("closed")
 	const goesTo = (search: Search, url: string) =>
 		entered(search).pipe(
 			Effect.map((s) => {

@@ -86,7 +86,11 @@ export const VOLUME_RANK_LIMIT = 500
 export const RANK_LOOKUP_LIMIT = 100
 export const INVESTIGATIONS_LIMIT = 100
 
-export const viewOf = (search: Search): HubView => hubViewOf(search.view)
+/** Regressed issues are open ones, so a link that asks for them on the Closed list reads as Open. */
+export const viewOf = (search: Search): HubView => {
+	const view = hubViewOf(search.view)
+	return view === "closed" && search.regressed === true ? "open" : view
+}
 export const sortOf = (search: Search): HubSort => search.sort ?? DEFAULT_HUB_SORT
 export const severityOf = (search: Search): SeverityFilter => search.severity ?? DEFAULT_SEVERITY_FILTER
 
