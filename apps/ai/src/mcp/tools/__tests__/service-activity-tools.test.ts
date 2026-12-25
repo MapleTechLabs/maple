@@ -395,6 +395,18 @@ describe("route_usage", () => {
 		expect(wide.isError).toBeUndefined()
 		expect(markdown(wide)).not.toContain("2026-06-01 00:00:00")
 	})
+
+	it("points at traces from around the route's last call, in the same environment", async () => {
+		const result = await call("route_usage", {
+			sort: "least_recent",
+			environment: "production",
+			start_time: "2026-09-01 00:00:00",
+			end_time: END,
+		})
+		expect(markdown(result)).toContain(
+			'environment="production" start_time="2026-09-20 13:00:00" end_time="2026-09-20 15:00:00"`: traces for GET',
+		)
+	})
 })
 
 describe("get_service_top_operations", () => {
@@ -471,6 +483,9 @@ describe("db_query_volume", () => {
 		})
 		expect(sqlSeen.at(-1)).not.toContain("DbSystem = ")
 		expect(markdown(result)).toContain("| postgresql maple |")
+		expect(markdown(result)).toContain(
+			`diagnose_service service="api" start_time="2026-09-30 12:00:00" end_time="${END}"`,
+		)
 	})
 })
 

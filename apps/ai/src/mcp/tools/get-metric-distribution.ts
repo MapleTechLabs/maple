@@ -354,7 +354,12 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 					next: [
 						doc.next(
 							"list_metrics",
-							{ search: output.metricName, service: output.filters.service },
+							{
+								search: output.metricName,
+								service: output.filters.service,
+								start_time: output.timeRange.start,
+								end_time: output.timeRange.end,
+							},
 							"check the metric reports in this window",
 						),
 					],

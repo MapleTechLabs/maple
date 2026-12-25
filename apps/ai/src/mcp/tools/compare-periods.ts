@@ -318,6 +318,7 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 						"diagnose_service",
 						{
 							service: s.name,
+							environment: output.environment,
 							start_time: output.currentPeriod.start,
 							end_time: output.currentPeriod.end,
 						},
@@ -329,6 +330,8 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 							doc.next(
 								"find_errors",
 								{
+									service: output.service,
+									environment: output.environment,
 									start_time: output.currentPeriod.start,
 									end_time: output.currentPeriod.end,
 								},

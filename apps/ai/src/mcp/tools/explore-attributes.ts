@@ -179,6 +179,8 @@ const renderValues = (output: Output, key: string): ToolDoc => {
 								metric_name: output.metricName,
 								metric_type: output.metricType,
 								service: output.service,
+								start_time: output.timeRange.start,
+								end_time: output.timeRange.end,
 							},
 							output.metricName === undefined
 								? "break a metric down by this label (add metric_name and metric_type)"
@@ -194,6 +196,9 @@ const renderValues = (output: Output, key: string): ToolDoc => {
 									onNone: () => undefined,
 									onSome: (value) => ({ attribute_value: value.value }),
 								}),
+								service: output.service,
+								start_time: output.timeRange.start,
+								end_time: output.timeRange.end,
 							},
 							"chart traces filtered by this attribute",
 						)

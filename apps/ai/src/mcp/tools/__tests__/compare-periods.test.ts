@@ -76,6 +76,7 @@ describe("compare_periods", () => {
 			end_time: "2026-12-21 09:00:00",
 			previous_start_time: "2026-12-21 07:00:00",
 			previous_end_time: "2026-12-21 08:00:00",
+			environment: "production",
 		})
 		const output = Schema.decodeSync(ComparePeriodsOutput)(result.structuredContent)
 		const checkout = output.services.find((service) => service.name === "checkout")
@@ -88,6 +89,6 @@ describe("compare_periods", () => {
 		expect(checkout?.flags).toContain("error_rate_up")
 		expect(noise?.flags).not.toContain("error_rate_up")
 		expect(brandNew?.flags).not.toContain("error_rate_up")
-		expect(markdown(result)).toContain('diagnose_service service="checkout"')
+		expect(markdown(result)).toContain('diagnose_service service="checkout" environment="production"')
 	})
 })

@@ -8,7 +8,7 @@ import { CurrentMcpTenant } from "../tenant"
 import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import { formatDurationFromMs, formatNumber, formatPercent, truncate } from "../lib/format"
 import * as P from "../lib/params"
-import { doc } from "../lib/tool-doc"
+import { doc, windowArgs } from "../lib/tool-doc"
 
 const TOOL = "db_query_volume"
 const WINDOW = P.timeWindow({ defaultHours: 24, maxHours: MCP_DISCOVERY_MAX_HOURS })
@@ -159,7 +159,7 @@ export function registerDbQueryVolumeTool(server: McpToolRegistrar) {
 						: [
 								doc.next(
 									"diagnose_service",
-									{ service: top.service },
+									{ service: top.service, ...windowArgs(output) },
 									`health of ${top.service}`,
 								),
 							],
