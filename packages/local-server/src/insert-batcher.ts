@@ -40,9 +40,9 @@ export class LocalInsertError extends Schema.TaggedError<LocalInsertError>()("@m
 	cause: Schema.Defect(),
 }) {}
 
-/** The engine's error as the sender may see it: never one that can quote another sender's rows. */
-export const insertErrorCause = (error: LocalInsertError): unknown =>
-	error.shared ? "not stored, because an insert it shared with other exports failed" : error.cause
+/** What the sender may read about the failure: never an engine error that can quote another sender's rows. */
+export const insertErrorDetail = (error: LocalInsertError, describe: (cause: unknown) => string): string =>
+	error.shared ? "not stored, because an insert it shared with other exports failed" : describe(error.cause)
 
 /**
  * Row checks after one failed insert. Finding one bad export among 256 takes 17, and

@@ -7,7 +7,7 @@ import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type:
 import { DateTime, Effect, Result, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import {
-	insertErrorCause,
+	insertErrorDetail,
 	type InsertBatch,
 	InsertBatcher,
 	MAX_ROW_CHECKS,
@@ -173,7 +173,7 @@ test("InsertBatcher", async () => {
 		})
 		const seen = (datasource: string, body: string) =>
 			Effect.runPromise(Effect.flip(batcher.insert([{ datasource, ndjson: rows(body) }]))).then(
-				(error) => String(insertErrorCause(error)),
+				(error) => insertErrorDetail(error, String),
 			)
 		const [own, a, b] = await Promise.all([
 			seen("logs", "secret-log"),
@@ -196,7 +196,7 @@ test("InsertBatcher", async () => {
 			outcome(batcher.insert([{ datasource: "logs", ndjson: rows("unreadable") }])),
 			Effect.runPromise(Effect.flip(batcher.insert([{ datasource: "logs", ndjson: rows("fine") }]))),
 		])
-		expect(String(insertErrorCause(alone))).toContain("too many parts")
+		expect(insertErrorDetail(alone, String)).toContain("too many parts")
 	}
 	{
 		// an export naming a datasource with no insert mapping fails at once and holds up no other

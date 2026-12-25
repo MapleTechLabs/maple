@@ -17,7 +17,7 @@ import {
 import { gunzipSync } from "node:zlib"
 import insertMappings from "./schema/local-inserts.json"
 import {
-	insertErrorCause,
+	insertErrorDetail,
 	isInsertShutdownError,
 	type InsertBatch,
 	type LocalInsertError,
@@ -425,7 +425,7 @@ const insertRows = (inserts: Inserts, datasource: string, rows: ReadonlyArray<Ro
 						? reject(503, "server is shutting down")
 						: reject(
 								500,
-								`chDB insert (${error.datasource}): ${describe(insertErrorCause(error))}`,
+								`chDB insert (${error.datasource}): ${insertErrorDetail(error, describe)}`,
 							),
 				),
 			)
