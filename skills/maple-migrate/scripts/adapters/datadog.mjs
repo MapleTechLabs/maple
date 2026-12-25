@@ -162,11 +162,11 @@ const countBefore = async (ctx, kind, start, end, tier) => {
 
 const MINUTE_MS = 60_000
 /**
- * The spans that began before a moment and ended up to a day after it. One that ended an hour later
+ * The spans that began before a moment and ended after it. One that ended an hour later
  * took at least that hour, so only the first minute is read in full.
  */
 async function* spansOver(ctx, moment) {
-	const steps = [0, MINUTE_MS, 60 * MINUTE_MS, DAY_MS]
+	const steps = [0, MINUTE_MS, 60 * MINUTE_MS, DAY_MS, SPAN_DAYS * DAY_MS]
 	for (const [index, from] of steps.slice(0, -1).entries()) {
 		const start = new Date(moment.getTime() + from)
 		const end = new Date(Math.min(moment.getTime() + steps[index + 1], Date.now()))
@@ -182,8 +182,8 @@ async function* spansOver(ctx, moment) {
 /** The spans that began in a range, as Maple files them. */
 const countSpans = async (ctx, start, end) => {
 	let count = await countBefore(ctx, SPANS, start, end)
-	for await (const _ of spansOver(ctx, start)) count -= 1
-	for await (const _ of spansOver(ctx, end)) count += 1
+	for await (const span of spansOver(ctx, start)) if (timeOf(span) < end) count -= 1
+	for await (const span of spansOver(ctx, end)) if (startOf(span) >= start) count += 1
 	return count
 }
 
@@ -702,7 +702,7 @@ const holdingOf = async (ctx, kind, days, tier) => {
 	ctx.log(
 		`${kind.path.slice(8)}: ${records} records are ${Math.ceil(records / kind.limit)} requests${limit && period ? `, Datadog allows ${limit} in ${period} seconds` : ""}`,
 	)
-	return { days: Math.ceil((end - timeOf(oldest)) / DAY_MS), records }
+	return { days: Math.ceil((end - (kind === SPANS ? startOf : timeOf)(oldest)) / DAY_MS), records }
 }
 
 /** Monitors that watch a product Maple does not have. */

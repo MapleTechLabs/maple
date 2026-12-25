@@ -235,7 +235,7 @@ it("files a span that runs over midnight under the day it began", async () => {
 	const midnight = daysAgo(1, 0)
 	const lasting = (startsBefore: number, ms: number, index: number) => {
 		const at = after(midnight, -startsBefore)
-		return span(at, index, { end_timestamp: after(at, ms).toISOString() })
+		return span(at, index, { end_timestamp: after(at, ms).toISOString(), custom: { duration: ms * 1e6 } })
 	}
 	const spans = [
 		lasting(1000, 1000, 1),
@@ -246,6 +246,8 @@ it("files a span that runs over midnight under the day it began", async () => {
 		span(midnight, 6),
 		// Ends with the day that began at midnight.
 		lasting(-(DAY_MS - 1000), 2000, 7),
+		// Longer than the whole day after the one it began in.
+		lasting(1000, DAY_MS + 3000, 8),
 	]
 	const { run } = await setUp(makeFakeDatadog({ spans }), maple)
 	await run("inventory")
@@ -253,13 +255,13 @@ it("files a span that runs over midnight under the day it began", async () => {
 	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
 	expect(uploaded.output).not.toContain("DIFFERS")
 	expect(uploaded.output).toContain(
-		`datadog traces ${dayOf(daysAgo(2))} sent records=5 parts=1 tool_count=5\n`,
+		`datadog traces ${dayOf(daysAgo(2))} sent records=6 parts=1 tool_count=6\n`,
 	)
 	expect(uploaded.output).toContain(
 		`datadog traces ${dayOf(midnight)} sent records=2 parts=1 tool_count=2\n`,
 	)
 	const ids = Arr.map(maple.recordsOf("datadog", "traces"), (record) => record.span_id)
-	expect(new Set(ids).size).toBe(7)
+	expect(new Set(ids).size).toBe(8)
 })
 
 it("reads every page once, also when many entries share a millisecond", async () => {
