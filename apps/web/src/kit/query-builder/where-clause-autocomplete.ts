@@ -630,7 +630,10 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 
 	const firstValueChar = trimmedValueTail[0]
 	if (firstValueChar === '"' || firstValueChar === "'") {
-		const closingQuote = trimmedValueTail.indexOf(firstValueChar, 1)
+		const closingQuote = Option.match(Str.indexOf(firstValueChar)(Str.slice(1)(trimmedValueTail)), {
+			onNone: () => -1,
+			onSome: Num.increment,
+		})
 
 		if (closingQuote === -1) {
 			return {
