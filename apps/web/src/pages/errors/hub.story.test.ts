@@ -470,10 +470,11 @@ it("asking for regressed issues leaves the Closed list, which holds none", async
 	expect(viewOf({ view: "closed", regressed: true })).toBe("open")
 	expect(listQueryOf({ view: "closed", regressed: true })).toEqual(listQueryOf({ regressed: true }))
 	expect(viewOf({ view: "closed" })).toBe("closed")
-	const goesTo = (search: Search, url: string) =>
+	const toggle = HubMessage.ToggledFilterOption({ param: "regressed", name: "regressed" })
+	const goesTo = (search: Search, url: string, message: HubMessage = toggle) =>
 		entered(search).pipe(
 			Effect.map((s) => {
-				s.send(HubMessage.ToggledFilterOption({ param: "regressed", name: "regressed" }))
+				s.send(message)
 				s.expectExact(Navigate.make({ url, isReplace: false })).resolve(Navigate, Component.noop)
 			}),
 			Effect.scoped,
@@ -481,4 +482,15 @@ it("asking for regressed issues leaves the Closed list, which holds none", async
 		)
 	await expect(goesTo({ view: "closed" }, "/errors?regressed=true")).resolves.toBeUndefined()
 	await expect(goesTo({ view: "all" }, "/errors?regressed=true&view=all")).resolves.toBeUndefined()
+
+	// An older link holds both: every way out of the filter stays on the Open list it showed.
+	const both: Search = { view: "closed", regressed: true }
+	await expect(goesTo(both, "/errors")).resolves.toBeUndefined()
+	await expect(
+		goesTo(both, "/errors", HubMessage.RemovedFilterChip({ param: "regressed" })),
+	).resolves.toBeUndefined()
+	await expect(goesTo(both, "/errors", HubMessage.ClickedClearFilters())).resolves.toBeUndefined()
+	await expect(
+		goesTo({ view: "closed", service: "api" }, "/errors?view=closed", HubMessage.ClickedClearFilters()),
+	).resolves.toBeUndefined()
 })
