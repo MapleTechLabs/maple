@@ -22,6 +22,7 @@ import { RememberedBilling } from "../../kit/billing/remembered-billing"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
 import { LastApiTrace } from "../../platform/last-api-trace"
+import { FLAGGED_HREFS } from "./palette-entries"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { APP } from "@/app"
 import { type NavAudience, type NavGroup, NavStatus, NavSurface } from "./nav"
@@ -305,3 +306,23 @@ export const shellNavGroups = (
 		shellAudience(clerk),
 	)
 }
+
+/**
+ * The flagged pages the palette lists: the nav's, and Migration for every org in its rollout. The
+ * sidebar shows that row only while there is a migration to follow; the palette also starts one.
+ */
+export const paletteFlaggedHrefs = (clerk: ShellClerk | null): ReadonlyArray<string> =>
+	Arr.flatMap(shellNavGroups(clerk, { label: "", tone: "muted" }), (group) =>
+		Arr.flatMap(group.items, (item) =>
+			Arr.filter(
+				[
+					item.href,
+					...Arr.flatMap(item.subItems ?? [], (sub) => [
+						sub.href,
+						...Arr.map(sub.views ?? [], (view) => view.href),
+					]),
+				],
+				(href) => FLAGGED_HREFS.has(href),
+			),
+		),
+	)

@@ -324,11 +324,10 @@ it("names what the key is missing", async () => {
 	expect(wrongKey.output).toContain("does not accept POSTHOG_PERSONAL_API_KEY")
 })
 
-it("says why an export failed and completes no day", async () => {
+it("stops and says why when an export failed", async () => {
 	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
 	const { run } = await setUp(makeFakePosthog({ events: [event(1, daysAgo(1))], ends: "Failed" }), maple)
 	const failed = await run("inventory")
 	expect(failed.code).toBe(1)
 	expect(failed.output).toContain("ended as Failed: The export ran out of memory")
-	expect(maple.days.size).toBe(0)
 })

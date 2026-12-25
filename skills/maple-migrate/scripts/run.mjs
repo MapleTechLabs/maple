@@ -1035,7 +1035,6 @@ const upload = async (adapters) => {
 		migrationId: undefined,
 		/** Days that were sent, as `tool signal day`. */
 		done: new Set(),
-		/** Names of services in the records, until they are compared with those Maple knows. */
 		/** Service names Maple does not know that were printed already. */
 		told: new Set(),
 	}

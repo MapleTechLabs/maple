@@ -112,6 +112,7 @@ interface Field {
 	readonly enum?: ReadonlyArray<string>
 	readonly description?: string
 	readonly maxLength?: number
+	readonly maxItems?: number
 	readonly properties?: { readonly [name: string]: Field }
 	readonly required?: ReadonlyArray<string>
 	readonly items?: Field
@@ -121,6 +122,7 @@ const Field = Schema.Struct({
 	enum: Schema.optionalKey(Schema.Array(Schema.String)),
 	description: Schema.optionalKey(Schema.String),
 	maxLength: Schema.optionalKey(Schema.Number),
+	maxItems: Schema.optionalKey(Schema.Number),
 	properties: Schema.optionalKey(
 		Schema.Record(
 			Schema.String,
@@ -139,7 +141,10 @@ const typeOf = (field: Field): string => {
 			", ",
 		)
 	}
-	if (field.items !== undefined) return `list of ${typeOf(field.items)}`
+	if (field.items !== undefined) {
+		const most = field.maxItems === undefined ? "" : `up to ${field.maxItems}: `
+		return `list of ${most}${typeOf(field.items)}`
+	}
 	if (field.properties !== undefined) {
 		const names = Arr.map(Rec.keys(field.properties), (name) =>
 			Arr.contains(field.required ?? [], name) ? `\`${name}\`` : `\`${name}\` (optional)`,
