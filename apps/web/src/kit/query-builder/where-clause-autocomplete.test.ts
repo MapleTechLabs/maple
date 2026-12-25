@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
 
+import { parseWhereClause } from "@maple/domain/where-clause"
 import { getWhereClauseAutocomplete } from "./where-clause-autocomplete"
 import { Array as Arr } from "effect"
 
@@ -70,16 +71,33 @@ it("where clause autocomplete", () => {
 			.toEqual(["has", "!has"])
 	}
 	{
-		// escapes every quote and backslash in a suggested value
+		// a picked value with a quote or a backslash reads back as itself: the grammar has no escapes
 		const expression = "service.name = "
+		const services = ['say "hi"', "it's", "C:\\temp\\"]
 		const result = getWhereClauseAutocomplete({
 			expression,
 			cursor: expression.length,
 			dataSource: "traces",
-			values: { services: ['a"b\\c"\\'] },
+			values: { services },
 		})
 
-		expect.soft(result.suggestions[0]?.insertText).toBe('"a\\"b\\\\c\\"\\\\"')
+		expect
+			.soft(
+				Arr.map(
+					result.suggestions,
+					(item) => parseWhereClause(`${expression}${item.insertText}`).clauses[0]?.value,
+				),
+			)
+			.toEqual(services)
+	}
+	{
+		// a backslash before the closing quote does not keep the value open
+		const at = (expression: string) =>
+			getWhereClauseAutocomplete({ expression, cursor: expression.length, dataSource: "traces" })
+		expect.soft(at('service.name = "C:\\temp\\" ').context).toBe("conjunction")
+		expect.soft(at('service.name = "C:\\temp\\" AND ').context).toBe("key")
+		// a line break after an unquoted value ends it
+		expect.soft(at("has_error = true\n").context).toBe("conjunction")
 	}
 	{
 		// supports trace_search key suggestions without changing default traces scope
