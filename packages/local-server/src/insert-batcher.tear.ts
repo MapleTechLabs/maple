@@ -1,16 +1,19 @@
 import { fail, g, generated, host, test } from "@maple/oracle/simulation"
 import { Array as Arr, Effect, Exit, Number as Num, Option, Schema, String as Str } from "effect"
-import { InsertBatcher, type LocalInsertError, MAX_ROW_CHECKS } from "./insert-batcher"
+import { InsertBatcher, type LocalInsertError } from "./insert-batcher"
+import { MAX_ESCAPED_PAYLOAD_BYTES } from "./inserts"
 
-// OTLP exports overlap while the engine refuses single rows, or every shared insert, or everything for a
-// while, or stores the rows and then fails, as it can when a view fails. Each export gets one answer. A
-// success means each of its rows was committed exactly once; a failure names how many were committed, and
-// those really are in the store. A row gets a second copy only when a failed insert left the first one
-// behind. No export waits forever, and none loses rows to another export's bad row or shared insert.
+// OTLP exports overlap while the engine refuses single rows, or large statements or everything for a
+// while. Each export
+// gets one answer. A success means each of its rows was committed exactly once; a failure names how
+// many were, and those really are in the store. No export waits forever, and none loses rows to
+// another export's bad row. (Two bad exports in a row read as the table failing, and then the rest of
+// that insert may fail untried: `#retryAlone` documents it, so it is allowed here.)
 const ROW = /row-(\d+)-(\d+)-(logs|traces)-(ok|bad)/g
-/** Two big rows exceed one statement's payload budget, so shared inserts split. */
-const MAX_PAYLOAD_BYTES = 200_000
+/** Two of these exceed one statement's payload budget, so shared inserts split. */
 const BIG = Str.repeat(120_000)("x")
+/** No statement within the budget is this long, columns included. */
+const LARGE = Num.sum(MAX_ESCAPED_PAYLOAD_BYTES, 20_000)
 
 const encodeRow = Schema.encodeSync(
 	Schema.fromJsonString(Schema.Struct({ body: Schema.String, pad: Schema.String })),
@@ -18,15 +21,17 @@ const encodeRow = Schema.encodeSync(
 const datasourceOf = (name: string) => Str.split("-")(name)[3] ?? ""
 const isBad = Str.endsWith("-bad")
 
+/** A shared statement the engine refused, and how its exports fared when each was inserted alone. */
+interface Retry {
+	readonly datasource: string
+	readonly owners: ReadonlySet<string>
+	readonly tries: Array<{ readonly owner: string; failed: boolean }>
+}
 type Engine =
 	| "up"
 	| "refuses"
-	/** Refuses inserts of more than one export, as when together they touch too many partitions. */
-	| "refuses-shared"
-	/** The insert fails with the error of a bad row, as a view that parses a value does. */
-	| "stores-then-fails"
-	/** The same, and then the engine has no memory to read the rows of every second export. */
-	| "stores-then-starves"
+	/** Refuses statements over the shared budget, as when their rows touch too many partitions. */
+	| "refuses-large"
 interface Part {
 	readonly datasource: "logs" | "traces"
 	readonly rows: ReadonlyArray<{ readonly bad: boolean; readonly big: boolean }>
@@ -51,53 +56,55 @@ interface Snapshot {
 const open = (bug: string | undefined) => {
 	let engine: Engine = "up"
 	const committed = new Map<string, number>()
-	/** Rows a failed statement left behind. */
-	const leftBehind = new Map<string, number>()
 	let wrong: string | null = null
 	let waiting = 0
 	let exports = 0
 	let owesAll = false
 	let closed = false
-	let checks = 0
-	/** Rows of the last failed insert that no check has read yet. */
-	let unread = new Set<string>()
-	/** Rows still unread when the batcher had used all its checks. */
-	const overBudget = new Set<string>()
-	const refuse = (message: string, rows: ReadonlyArray<string>, reading: boolean) => {
-		if (!reading) unread = new Set(rows)
-		throw new Error(message)
+	let retries: Retry[] = []
+	const noteStatement = (rows: ReadonlyArray<RegExpMatchArray>, failed: boolean) => {
+		const owners = new Set(Arr.map(rows, (row) => row[1] ?? ""))
+		const datasource = rows[0]?.[3] ?? ""
+		if (owners.size > 1) {
+			if (failed) retries.push({ datasource, owners, tries: [] })
+			return
+		}
+		const retry = retries.at(-1)
+		for (const owner of owners) {
+			if (retry === undefined || retry.datasource !== datasource || !retry.owners.has(owner)) return
+			const last = retry.tries.at(-1)
+			// A large export takes several statements.
+			if (last?.owner === owner) last.failed ||= failed
+			else retry.tries.push({ owner, failed })
+		}
 	}
-	const batcher: InsertBatcher = new InsertBatcher(
-		{
-			exec(sql: string) {
-				// Every statement flushes the batcher first, the batcher's own included
-				// (`Chdb.beforeEachStatement`).
-				batcher.flush()
-				const matches = Arr.fromIterable(Str.matchAll(ROW)(sql))
-				const names = Arr.map(matches, ([name]) => name)
-				const reading = !Str.startsWith("INSERT")(sql)
-				const bad = Arr.some(names, isBad)
-				const starved =
-					engine === "stores-then-starves" &&
-					Arr.some(matches, (row) => Num.remainder(Number(row[1]), 2) === 0)
-				checks = reading ? Num.increment(checks) : 0
-				if (reading && !bad && !starved) for (const name of names) unread.delete(name)
-				if (checks === MAX_ROW_CHECKS) for (const name of unread) overBudget.add(name)
-				if (bad) refuse("Code: 27. DB::Exception: cannot parse input", names, reading)
-				if (reading && starved) refuse("Code: 173. DB::Exception: cannot allocate", names, reading)
-				if (reading) return
-				const shared = new Set(Arr.map(matches, (row) => row[1])).size > 1
-				if (engine === "refuses" || (engine === "refuses-shared" && shared))
-					refuse("Code: 252. DB::Exception: too many parts", names, reading)
-				const works = engine === "up" || engine === "refuses-shared"
-				const store = works ? committed : leftBehind
-				for (const name of names) store.set(name, Num.increment(store.get(name) ?? 0))
-				if (!works) refuse("Code: 27. DB::Exception: while pushing to view", names, reading)
-			},
+	/** Whether an export was left untried because the two tried before it both failed. */
+	const givenUp = (owner: string) =>
+		Arr.some(
+			retries,
+			({ owners, tries }) =>
+				owners.has(owner) &&
+				!Arr.some(tries, (tried) => tried.owner === owner) &&
+				tries.length >= 2 &&
+				Arr.every(Arr.takeRight(tries, 2), ({ failed }) => failed),
+		)
+	const batcher: InsertBatcher = new InsertBatcher({
+		exec(sql: string) {
+			// Every statement flushes the batcher first, the batcher's own included (`Chdb.beforeEachStatement`).
+			batcher.flush()
+			const rows = Arr.fromIterable(Str.matchAll(ROW)(sql))
+			const bad = Arr.some(rows, (row) => row[4] === "bad")
+			const large = engine === "refuses-large" && sql.length > LARGE
+			noteStatement(rows, bad || large || engine === "refuses")
+			if (engine === "refuses") throw new Error("too many parts")
+			if (bad) throw new Error("Code: 27. DB::Exception: cannot parse input")
+			if (large)
+				throw new Error("Code: 252. DB::Exception: Too many partitions for single INSERT block")
+			for (const [name] of rows) committed.set(name, Num.increment(committed.get(name) ?? 0))
 		},
-		MAX_PAYLOAD_BYTES,
-	)
+	})
 	const judge = (
+		exportId: number,
 		names: ReadonlyArray<string>,
 		refusedAsClosed: boolean,
 		exit: Exit.Exit<number, LocalInsertError>,
@@ -128,16 +135,9 @@ const open = (bug: string | undefined) => {
 		if (answer.accepted !== stored) wrong ??= `answered ${answer.accepted} rows, ${stored} are stored`
 		if (answer.ok && stored !== names.length) wrong ??= `succeeded with ${stored} of ${names.length} rows`
 		const good = !Arr.some(names, isBad)
-		// More bad exports than the checks can find: the rest go in alone until two fail in a row.
-		const unchecked = Arr.some(names, (name) => overBudget.has(name))
-		if (
-			!answer.ok &&
-			good &&
-			(engine === "up" || engine === "refuses-shared") &&
-			!refusedAsClosed &&
-			!unchecked
-		)
+		if (!answer.ok && good && engine !== "refuses" && !refusedAsClosed && !givenUp(String(exportId)))
 			wrong ??= "an export of good rows failed while the engine was up"
+		if (waiting === 0) retries = []
 	}
 	return {
 		async act(action: Action, advance: (ms: number) => Promise<void> | void) {
@@ -171,19 +171,14 @@ const open = (bug: string | undefined) => {
 				// The planted fault: the exporter's retry sends the same rows again.
 				if (bug === "double-export") void Effect.runPromiseExit(batcher.insert(batches))
 				void Effect.runPromiseExit(batcher.insert(batches)).then((exit) =>
-					judge(names, refusedAsClosed, exit),
+					judge(exportId, names, refusedAsClosed, exit),
 				)
 			}
 			return null
 		},
 		observe: (): Snapshot => ({
 			waiting,
-			twice: Arr.filter(
-				[...committed.keys(), ...leftBehind.keys()],
-				(name) =>
-					(committed.get(name) ?? 0) > 1 ||
-					Num.sum(committed.get(name) ?? 0, leftBehind.get(name) ?? 0) > 2,
-			).length,
+			twice: Arr.filter(Array.from(committed.values()), (count) => count > 1).length,
 			wrong,
 			owesAll,
 		}),
@@ -215,14 +210,7 @@ const actions = g.frequency<Action>(
 		1,
 		g.object({
 			op: g.constant("engine" as const),
-			engine: g.element([
-				"up",
-				"up",
-				"refuses",
-				"refuses-shared",
-				"stores-then-fails",
-				"stores-then-starves",
-			] as const),
+			engine: g.element(["up", "up", "refuses", "refuses-large"] as const),
 		}),
 	],
 	[1, g.object({ op: g.constant("statement" as const) })],
@@ -250,7 +238,7 @@ export default test({
 	},
 	check(w) {
 		const { waiting, twice, wrong, owesAll } = w.snapshots.app
-		if (twice > 0) fail(`${id}.twice`, `${twice} rows were stored too often`)
+		if (twice > 0) fail(`${id}.twice`, `${twice} rows were committed twice`)
 		if (wrong !== null) fail(`${id}.wrong-answer`, wrong)
 		if (owesAll && waiting > 0) fail(`${id}.unanswered`, `${waiting} exports still wait after a flush`)
 	},

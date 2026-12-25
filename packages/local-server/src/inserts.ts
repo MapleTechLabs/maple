@@ -23,9 +23,7 @@ const mappings = insertMappings as InsertMappingsFile
 const escapeSqlLiteral = (value: string): string => Str.replace(/[\\']/g, "\\$&")(value)
 
 interface InsertTemplate {
-	/** `INSERT INTO <table> (<columns>) `, in front of `select`. */
-	readonly insert: string
-	readonly select: string
+	readonly prefix: string
 	readonly suffix: string
 }
 
@@ -36,11 +34,10 @@ const templates: Map<string, InsertTemplate> = (() => {
 		// Pin OrgId to the local tenant; every other select references a column
 		// produced by the format() table function.
 		const selects = Arr.map(mapping.selects, (s) => (s === mappings.orgPlaceholder ? orgLiteral : s))
-		out.set(name, {
-			insert: `INSERT INTO ${mapping.table} (${Arr.join(mapping.columns, ", ")}) `,
-			select: `SELECT ${Arr.join(selects, ", ")} FROM format(JSONEachRow, '${mapping.inputSchema}', '`,
-			suffix: "')",
-		})
+		const prefix =
+			`INSERT INTO ${mapping.table} (${Arr.join(mapping.columns, ", ")}) ` +
+			`SELECT ${Arr.join(selects, ", ")} FROM format(JSONEachRow, '${mapping.inputSchema}', '`
+		out.set(name, { prefix, suffix: "')" })
 	}
 	return out
 })()
@@ -51,31 +48,25 @@ const templates: Map<string, InsertTemplate> = (() => {
  */
 export function buildInsertSql(datasource: string, ndjson: string): string {
 	const template = templateFor(datasource)
-	return `${template.insert}${template.select}${escapeSqlLiteral(ndjson)}${template.suffix}`
-}
-
-/** The reading half of {@link buildInsertSql}: fails on a row the insert could not read, and writes nothing. */
-export function buildRowCheckSql(datasource: string, ndjson: string): string {
-	const template = templateFor(datasource)
-	return `${template.select}${escapeSqlLiteral(ndjson)}${template.suffix} FORMAT Null`
+	return `${template.prefix}${escapeSqlLiteral(ndjson)}${template.suffix}`
 }
 
 /**
- * Escaped payload per statement. Every insert pays for planning all the views on its
- * table, whatever its size, so fewer and larger statements are much cheaper. Bounded
- * because one statement blocks the JS thread and holds its rows in memory several
- * times over; far below `MAX_QUERY_SIZE_BYTES`, the engine's own limit.
+ * Escaped payload of a statement that several exports share. A failed one is retried export
+ * by export, so its size also bounds how many retries block the JS thread.
  */
-export const MAX_ESCAPED_PAYLOAD_BYTES = 4_000_000
+export const MAX_ESCAPED_PAYLOAD_BYTES = 200_000
+
+/**
+ * Escaped payload per statement of one export too large to share. Every insert pays for
+ * planning all the views on its table, whatever its size, so fewer and larger statements
+ * are much cheaper. Bounded because a statement holds its rows in memory several times over.
+ */
+export const MAX_LARGE_PAYLOAD_BYTES = 4_000_000
 
 export interface InsertStatement {
 	readonly sql: string
 	readonly rowCount: number
-}
-
-interface EscapedLine {
-	readonly text: string
-	readonly bytes: number
 }
 
 /** Whether `datasource` has an insert mapping; the builders below throw for one that does not. */
@@ -87,58 +78,66 @@ const templateFor = (datasource: string): InsertTemplate => {
 	return template
 }
 
-const escapeLines = (ndjson: string): EscapedLine[] => {
-	const out: EscapedLine[] = []
+/** Escaped rows of one statement. */
+interface Payload {
+	readonly text: string
+	readonly bytes: number
+	readonly rowCount: number
+}
+
+const escapeLines = (ndjson: string): Payload[] => {
+	const out: Payload[] = []
 	for (const line of Str.split("\n")(ndjson)) {
 		if (line.length === 0) continue
 		// Escaping is per-character, so escaping line-by-line and joining with
 		// "\n" is identical to escaping the whole batch at once.
 		const text = escapeSqlLiteral(line)
-		out.push({ text, bytes: Num.increment(Buffer.byteLength(text, "utf8")) })
+		out.push({ text, bytes: Num.increment(Buffer.byteLength(text, "utf8")), rowCount: 1 })
 	}
 	return out
 }
 
-const splitLines = (
-	template: InsertTemplate,
-	lines: ReadonlyArray<EscapedLine>,
-	maxPayloadBytes: number,
-): InsertStatement[] => {
-	const out: InsertStatement[] = []
-	let chunk: string[] = []
-	let chunkBytes = 0
-	const flush = () => {
-		if (chunk.length === 0) return
-		out.push({
-			sql: `${template.insert}${template.select}${Arr.join(chunk, "\n")}${template.suffix}`,
-			rowCount: chunk.length,
-		})
-		chunk = []
-		chunkBytes = 0
+/** Joins consecutive payloads while they stay under `maxBytes`; one larger than that stays alone. */
+const joinPayloads = (payloads: ReadonlyArray<Payload>, maxBytes: number): Array<ReadonlyArray<Payload>> => {
+	const out: Payload[][] = []
+	let bytes = 0
+	for (const payload of payloads) {
+		const last = out.at(-1)
+		if (last === undefined || Num.sum(bytes, payload.bytes) > maxBytes) {
+			out.push([payload])
+			bytes = payload.bytes
+		} else {
+			last.push(payload)
+			bytes = Num.sum(bytes, payload.bytes)
+		}
 	}
-	for (const line of lines) {
-		if (chunkBytes > 0 && Num.sum(chunkBytes, line.bytes) > maxPayloadBytes) flush()
-		chunk.push(line.text)
-		chunkBytes = Num.sum(chunkBytes, line.bytes)
-	}
-	flush()
 	return out
 }
+
+const joined = (payloads: ReadonlyArray<Payload>): Payload => ({
+	text: Arr.join(
+		Arr.map(payloads, ({ text }) => text),
+		"\n",
+	),
+	bytes: Arr.reduce(payloads, 0, (total, { bytes }) => Num.sum(total, bytes)),
+	rowCount: Arr.reduce(payloads, 0, (total, { rowCount }) => Num.sum(total, rowCount)),
+})
+
+const toStatement = (template: InsertTemplate, { text, rowCount }: Payload): InsertStatement => ({
+	sql: `${template.prefix}${text}${template.suffix}`,
+	rowCount,
+})
 
 /**
  * Like {@link buildInsertSql}, but splits the NDJSON batch on line boundaries
  * into as many statements as needed so each stays under
- * {@link MAX_ESCAPED_PAYLOAD_BYTES}. A single line larger than the budget is emitted as its own statement
+ * {@link MAX_LARGE_PAYLOAD_BYTES}. A single line larger than the budget is emitted as its own statement
  * (never split mid-line) — that case is what `Chdb.open`'s
  * `SET max_query_size` (`MAX_QUERY_SIZE_BYTES`) exists for.
  */
-export function buildInsertStatements(
-	datasource: string,
-	ndjson: string,
-	maxPayloadBytes = MAX_ESCAPED_PAYLOAD_BYTES,
-): InsertStatement[] {
+export function buildInsertStatements(datasource: string, ndjson: string): InsertStatement[] {
 	return Arr.map(
-		buildBatchedInsertStatements(datasource, [{ owner: undefined, ndjson }], maxPayloadBytes),
+		buildBatchedInsertStatements(datasource, [{ owner: undefined, ndjson }]),
 		({ sql, rowCount }) => ({
 			sql,
 			rowCount,
@@ -154,6 +153,8 @@ export interface InsertStatementPart<Owner> {
 
 export interface BatchedInsertStatement<Owner> extends InsertStatement {
 	readonly parts: ReadonlyArray<InsertStatementPart<Owner>>
+	/** The same rows in statements of at most {@link MAX_ESCAPED_PAYLOAD_BYTES}, when they need several. */
+	readonly smaller?: () => ReadonlyArray<InsertStatement>
 }
 
 /**
@@ -165,7 +166,6 @@ export interface BatchedInsertStatement<Owner> extends InsertStatement {
 export function buildBatchedInsertStatements<Owner>(
 	datasource: string,
 	batches: ReadonlyArray<{ readonly owner: Owner; readonly ndjson: string }>,
-	maxPayloadBytes = MAX_ESCAPED_PAYLOAD_BYTES,
 ): BatchedInsertStatement<Owner>[] {
 	const template = templateFor(datasource)
 	const out: BatchedInsertStatement<Owner>[] = []
@@ -175,11 +175,7 @@ export function buildBatchedInsertStatements<Owner>(
 	let bytes = 0
 	const flush = () => {
 		if (parts.length === 0) return
-		out.push({
-			sql: `${template.insert}${template.select}${Arr.join(data, "\n")}${template.suffix}`,
-			rowCount,
-			parts,
-		})
+		out.push({ sql: `${template.prefix}${Arr.join(data, "\n")}${template.suffix}`, rowCount, parts })
 		data = []
 		parts = []
 		rowCount = 0
@@ -189,13 +185,23 @@ export function buildBatchedInsertStatements<Owner>(
 		const lines = escapeLines(ndjson)
 		if (lines.length === 0) continue
 		const batchBytes = Arr.reduce(lines, 0, (total, line) => Num.sum(total, line.bytes))
-		if (batchBytes > maxPayloadBytes) {
+		if (batchBytes > MAX_ESCAPED_PAYLOAD_BYTES) {
 			flush()
-			for (const statement of splitLines(template, lines, maxPayloadBytes))
-				out.push({ ...statement, parts: [{ owner, rowCount: statement.rowCount }] })
+			// Large statements end where small ones do, so `smaller` splits as an export of small ones.
+			const small = Arr.map(joinPayloads(lines, MAX_ESCAPED_PAYLOAD_BYTES), joined)
+			for (const pieces of joinPayloads(small, MAX_LARGE_PAYLOAD_BYTES)) {
+				const statement = toStatement(template, joined(pieces))
+				out.push({
+					...statement,
+					parts: [{ owner, rowCount: statement.rowCount }],
+					...(pieces.length > 1 && {
+						smaller: () => Arr.map(pieces, (piece) => toStatement(template, piece)),
+					}),
+				})
+			}
 			continue
 		}
-		if (Num.sum(bytes, batchBytes) > maxPayloadBytes) flush()
+		if (Num.sum(bytes, batchBytes) > MAX_ESCAPED_PAYLOAD_BYTES) flush()
 		data.push(
 			Arr.join(
 				Arr.map(lines, (line) => line.text),

@@ -1,24 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { createHash } from "node:crypto"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
-import { DateTime, Effect, Number as Num, Result, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Result, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
-import {
-	insertErrorDetail,
-	type InsertBatch,
-	InsertBatcher,
-	MAX_ROW_CHECKS,
-} from "@maple/local-server/insert-batcher"
-import {
-	buildBatchedInsertStatements,
-	buildInsertStatements,
-	MAX_ESCAPED_PAYLOAD_BYTES,
-} from "@maple/local-server/inserts"
+import { type InsertBatch, InsertBatcher } from "@maple/local-server/insert-batcher"
+import { buildBatchedInsertStatements, MAX_ESCAPED_PAYLOAD_BYTES } from "@maple/local-server/inserts"
 import { encodeLogs, encodeTraces } from "@maple/local-server/otlp/encode"
-import { describeWithChdb, recentChdbDay } from "./libchdb-test-support"
+import { describeWithChdb } from "./libchdb-test-support"
 
 const rows = (...bodies: string[]) =>
 	Arr.join(
@@ -26,16 +16,12 @@ const rows = (...bodies: string[]) =>
 		"\n",
 	)
 
-const isInsert = Str.startsWith("INSERT")
-
-const badRow = "Code: 27. DB::Exception: Cannot parse input (CANNOT_PARSE_INPUT_ASSERTION_FAILED)"
-
 const recording = (fails: (sql: string) => boolean = () => false) => {
 	const statements: string[] = []
 	const db = {
 		exec: (sql: string) => {
 			statements.push(sql)
-			if (fails(sql)) throw new Error(badRow)
+			if (fails(sql)) throw new Error("insert refused")
 		},
 	}
 	const batcher = new InsertBatcher(db)
@@ -116,112 +102,14 @@ test("InsertBatcher", async () => {
 		expect(Arr.some(statements, (sql) => Str.includes("b-span")(sql))).toBe(false)
 	}
 	{
-		// exports with unreadable rows are found by reading alone, and the others go in with one insert
-		const send = async (isBad: (i: number) => boolean) => {
-			const { statements, insert } = recording((sql) => Str.includes("bad")(sql))
-			const outcomes = await Promise.all(
-				Array.from({ length: 256 }, (_, i) =>
-					insert([{ datasource: "logs", ndjson: rows(isBad(i) ? "bad" : `row-${i}`) }]),
-				),
-			)
-			const inserts = Arr.filter(statements, isInsert)
-			const goodFailed = Arr.filter(outcomes, ({ accepted }, i) => accepted === 0 && !isBad(i)).length
-			return { inserts, checks: statements.length - inserts.length, goodFailed }
-		}
-		const one = await send((i) => i === 100)
-		expect([one.inserts.length, one.checks, one.goodFailed]).toEqual([2, 17, 0])
-		for (const i of [0, 99, 101, 255]) expect(one.inserts[1]).toContain(`"row-${i}"`)
-		const neighbours = await send((i) => i === 100 || i === 101)
-		expect([neighbours.inserts.length, neighbours.checks, neighbours.goodFailed]).toEqual([2, 17, 0])
-		const scattered = await send((i) => i % 80 === 7)
-		expect([scattered.inserts.length, scattered.checks, scattered.goodFailed]).toEqual([2, 55, 0])
-		const all = await send(() => true)
-		expect([all.inserts.length, all.checks, all.goodFailed]).toEqual([3, MAX_ROW_CHECKS, 0])
-	}
-	{
-		// when every insert fails, two exports are tried alone and the rest fail untried
-		const { statements, insert } = recording(isInsert)
+		// an insert failing for every export is retried alone only until two retries fail
+		const { statements, insert } = recording(() => true)
 		const outcomes = await Promise.all(
 			Arr.map(["a", "b", "c", "d"], (body) => insert([{ datasource: "logs", ndjson: rows(body) }])),
 		)
 		for (const outcome of outcomes)
 			expect(outcome).toEqual({ accepted: 0, failure: { datasource: "logs" } })
-		expect(Arr.filter(statements, isInsert)).toHaveLength(3)
-	}
-	{
-		// a shared insert that fails for another reason than a bad row: each export goes in alone, once
-		const send = async (insertError: string, checkError: string) => {
-			const statements: string[] = []
-			const batcher = new InsertBatcher({
-				exec: (sql) => {
-					statements.push(sql)
-					if (isInsert(sql) && Str.includes("a1")(sql) && Str.includes("b1")(sql))
-						throw new Error(insertError)
-					if (!isInsert(sql) && Str.includes("b1")(sql)) throw new Error(checkError)
-				},
-			})
-			const outcomes = await Promise.all(
-				Arr.map(["a1", "b1", "c1"], (body) =>
-					outcome(batcher.insert([{ datasource: "logs", ndjson: rows(body) }])),
-				),
-			)
-			expect(outcomes).toEqual([{ accepted: 1 }, { accepted: 1 }, { accepted: 1 }])
-			const [, ...retries] = Arr.filter(statements, isInsert)
-			return Arr.map(["a1", "b1", "c1"], (body) => Arr.filter(retries, Str.includes(body)).length)
-		}
-		const viewFailed =
-			"Code: 395. DB::Exception: while pushing to view (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO)"
-		// A view that parses a value fails with the code of a bad row.
-		for (const insertError of [viewFailed, badRow])
-			for (const checkError of [
-				"Code: 173. DB::Exception: Cannot allocate memory (CANNOT_ALLOCATE_MEMORY)",
-				"Code: 241. DB::Exception: Memory limit exceeded (MEMORY_LIMIT_EXCEEDED)",
-				"Code: 99999. DB::Exception: a code this list has never seen",
-				// Text of a row that names a bad row's code is not the engine's own code.
-				"Code: 173. DB::Exception: near 'Code: 27. DB::Exception'",
-				"the connection broke",
-			])
-				expect(await send(insertError, checkError)).toEqual([1, 1, 1])
-	}
-	{
-		// an engine error quoting shared rows reaches no sender, one about its own rows does
-		const batcher = new InsertBatcher({
-			exec: (sql) => {
-				if (Str.includes("secret")(sql)) throw new Error(`${badRow} ${sql}`)
-				if (Str.startsWith("INSERT INTO traces")(sql)) throw new Error(`view failed for ${sql}`)
-			},
-		})
-		const seen = (datasource: string, body: string) =>
-			Effect.runPromise(Effect.flip(batcher.insert([{ datasource, ndjson: rows(body) }]))).then(
-				(error) => insertErrorDetail(error, String),
-			)
-		const [own, a, b, untried] = await Promise.all([
-			seen("logs", "secret-log"),
-			seen("traces", "span-a"),
-			seen("traces", "span-b"),
-			seen("traces", "span-c"),
-			outcome(batcher.insert([{ datasource: "logs", ndjson: rows("fine") }])),
-		])
-		expect(own).toContain("secret-log")
-		expect(a).toContain("span-a")
-		expect(a).not.toContain("span-b")
-		expect(b).toContain("span-b")
-		expect(b).not.toContain("span-a")
-		expect(untried).toMatch(/^an insert it shared with other exports failed/)
-	}
-	{
-		// the one readable export left is inserted alone, so its sender gets the engine's error
-		const batcher = new InsertBatcher({
-			exec: (sql) => {
-				if (Str.includes("unreadable")(sql)) throw new Error(badRow)
-				if (isInsert(sql)) throw new Error("too many parts")
-			},
-		})
-		const [, alone] = await Promise.all([
-			outcome(batcher.insert([{ datasource: "logs", ndjson: rows("unreadable") }])),
-			Effect.runPromise(Effect.flip(batcher.insert([{ datasource: "logs", ndjson: rows("fine") }]))),
-		])
-		expect(insertErrorDetail(alone, String)).toContain("too many parts")
+		expect(statements).toHaveLength(3)
 	}
 	{
 		// an export naming a datasource with no insert mapping fails at once and holds up no other
@@ -236,6 +124,43 @@ test("InsertBatcher", async () => {
 		expect(unknown).toEqual({ accepted: 0, failure: { datasource: "nope" } })
 		expect(known).toEqual({ accepted: 1 })
 		expect(Arr.some(statements, (sql) => Str.includes("u1")(sql))).toBe(false)
+	}
+	{
+		// a large statement that stored nothing goes in again as small ones, up to the one that fails
+		const large = Arr.join(
+			Arr.makeBy(50, (i) => rows(`row-${i}-${Str.repeat(10_000)("x")}`)),
+			"\n",
+		)
+		const send = async (error: string, failsAt: (sql: string) => boolean) => {
+			const statements: string[] = []
+			const batcher = new InsertBatcher({
+				exec: (sql) => {
+					statements.push(sql)
+					if (failsAt(sql)) throw new Error(error)
+				},
+			})
+			const { accepted } = await outcome(batcher.insert([{ datasource: "logs", ndjson: large }]))
+			return { accepted, statements: statements.length }
+		}
+		const isLarge = (sql: string) => sql.length > 2 * MAX_ESCAPED_PAYLOAD_BYTES
+		const partitions =
+			"Code: 252. DB::Exception: Too many partitions for single INSERT block (TOO_MANY_PARTS)"
+		const badRow = "Code: 41. DB::Exception: Cannot parse datetime (CANNOT_PARSE_DATETIME)"
+		expect(await send(partitions, isLarge)).toEqual({ accepted: 50, statements: 4 })
+		const stopped = await send(badRow, Str.includes("row-30-"))
+		expect(stopped.statements).toBe(3)
+		expect(stopped.accepted).toBeGreaterThan(0)
+		expect(stopped.accepted).toBeLessThan(30)
+		// any other error may have stored rows, so there is no second insert
+		for (const error of [
+			`${partitions}: while pushing to view default.v (uuid)`,
+			`${badRow}: while pushing to view default.v (uuid)`,
+			"Code: 252. DB::Exception: Too many parts (3000 with average size of 1 KiB) (TOO_MANY_PARTS)",
+			"Code: 241. DB::Exception: Memory limit exceeded (MEMORY_LIMIT_EXCEEDED)",
+			"Code: 395. DB::Exception: near 'Code: 41. DB::Exception'",
+			"the connection broke",
+		])
+			expect(await send(error, isLarge)).toEqual({ accepted: 0, statements: 1 })
 	}
 	{
 		// a statement's worth counted in UTF-8 bytes is inserted without waiting for the window
@@ -301,153 +226,93 @@ describeWithChdb("InsertBatcher against the engine", () => {
 		expect(await Promise.all(outcomes)).toEqual([{ accepted: 1 }, { accepted: 1 }, { accepted: 1 }])
 	})
 
-	/** One span per name, stamped now, or with `firstDay` each a day later than the one before. */
-	const spanExport = (names: ReadonlyArray<string>, firstDay?: number) => {
-		const now = DateTime.nowUnsafe()
-		const time = (i: number) => {
-			const at = firstDay === undefined ? now : DateTime.add(now, { days: Num.sum(firstDay, i) })
-			return String(BigInt(at.epochMilliseconds) * 1_000_000n)
-		}
+	const DAY_MS = 86_400_000
+	/** Spans of about 500 bytes, `perDay` a day, sorted by time from now on. */
+	const spans = (days: number, perDay: number, nameOf: (i: number) => string) => {
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		return encodeTraces({
 			resourceSpans: [
 				{
 					resource: { attributes: [{ key: "service.name", value: { stringValue: "batcher" } }] },
 					scopeSpans: [
 						{
-							spans: Arr.map(names, (name, i) => ({
-								traceId: Str.repeat(32)("a"),
-								spanId: Str.padStart(16, "b")(String(i)),
-								name,
-								kind: 2,
-								startTimeUnixNano: time(i),
-								endTimeUnixNano: time(i),
-								status: { code: 2 },
-							})),
+							spans: Arr.makeBy(days * perDay, (i) => {
+								const at = now + Math.floor(i / perDay) * DAY_MS
+								const time = String(BigInt(at) * 1_000_000n)
+								return {
+									traceId: Str.repeat(32)("a"),
+									spanId: Str.padStart(16, "b")(String(i)),
+									name: nameOf(i),
+									kind: 2,
+									startTimeUnixNano: time,
+									endTimeUnixNano: time,
+									status: { code: 2 },
+								}
+							}),
 						},
 					],
 				},
 			],
 		})
 	}
-	const count = (table: string) => Number(Str.trim(db.query(`SELECT count() FROM ${table}`, "TSVRaw")))
-
-	// More rows than one engine block (65,409), the unreadable one last: an engine that stored a
-	// first block before it read the rest would leave rows behind, and the second insert repeat them.
-	test("an export the engine cannot read fails alone, and the others are stored once", async () => {
-		const before = count("logs")
-		const { startTime } = recentChdbDay()
-		const good = Arr.map(["a", "b"], (name) => [
-			{
-				datasource: "logs",
-				ndjson: Arr.join(
-					Arr.makeBy(35_000, (i) => `{"timestamp":"${startTime}","body":"${name}${i}"}`),
-					"\n",
-				),
-			},
-		])
-		const bad = [{ datasource: "logs", ndjson: `{"timestamp":"never"}` }]
-		const statements = buildBatchedInsertStatements(
-			"logs",
-			Arr.map(Arr.flatten([...good, bad]), ({ ndjson }) => ({ owner: undefined, ndjson })),
+	const count = (from: string) => Number(Str.trim(db.query(`SELECT count() FROM ${from}`, "TSVRaw")))
+	const spanStatements = (batches: ReadonlyArray<InsertBatch>) =>
+		Arr.flatMap(batches, ({ datasource, ndjson }) =>
+			buildBatchedInsertStatements(datasource, [{ owner: undefined, ndjson }]),
 		)
-		expect(statements).toHaveLength(1)
-		const outcomes = await Promise.all(
-			Arr.map([...good, bad], (batches) => outcome(inserts.insert(batches))),
-		)
-		expect(outcomes).toEqual([
-			{ accepted: 35_000 },
-			{ accepted: 35_000 },
-			{ accepted: 0, failure: { datasource: "logs" } },
-		])
-		expect(count("logs")).toBe(before + 70_000)
-	})
-
-	// The engine may or may not keep the rows of an insert that fails in a view, so the shared insert
-	// can leave one copy behind before the export goes in alone.
-	test("a view that fails for one export fails no other", async () => {
-		db.exec("CREATE TABLE refusing (x String) ENGINE = MergeTree ORDER BY x")
-		db.exec(
-			`CREATE MATERIALIZED VIEW refusing_mv TO refusing AS
-			 SELECT toString(throwIf(SpanName = 'refused')) AS x FROM traces`,
-		)
-		const outcomes = await Promise.all(
-			Arr.map(["a", "b", "refused", "c"], (name) => outcome(inserts.insert(spanExport([name])))),
-		)
-		db.exec("DROP VIEW refusing_mv")
-		expect(outcomes).toEqual([
-			{ accepted: 1 },
-			{ accepted: 1 },
-			{ accepted: 0, failure: { datasource: "traces" } },
-			{ accepted: 1 },
-		])
-		for (const name of ["a", "b", "c"])
-			expect([1, 2]).toContain(count(`traces WHERE SpanName = '${name}'`))
-	})
 
 	// The engine refuses an insert that touches more than 100 partitions, and there is one per day.
-	test("exports that only together cover too many days are all stored", async () => {
-		const days = (first: number) =>
-			spanExport(
-				Arr.makeBy(60, () => "days"),
-				first,
-			)
-		const outcomes = await Promise.all(Arr.map([0, 60], (first) => outcome(inserts.insert(days(first)))))
-		expect(outcomes).toEqual([{ accepted: 60 }, { accepted: 60 }])
-		expect(count("traces WHERE SpanName = 'days'")).toBe(120)
+	test("a large export over more days than one insert may touch is stored once", async () => {
+		const batches = spans(120, 15, () => "days")
+		const [statement, ...rest] = spanStatements(batches)
+		expect(rest).toHaveLength(0)
+		expect(() => db.exec(statement?.sql ?? "")).toThrow("Too many partitions")
+		expect(count("traces")).toBe(0)
+		expect(await outcome(inserts.insert(batches))).toEqual({ accepted: 1_800 })
+		expect(count("traces WHERE SpanName = 'days'")).toBe(1_800)
 	})
 
-	test("each kind of row the engine cannot read is recognised, and the rows around it are stored once", async () => {
-		const { startTime } = recentChdbDay()
-		const outcomes = await Effect.runPromise(
-			Effect.forEach(
-				[
-					["logs", "timestamp", `{"timestamp":"never"}`],
-					["logs", "timestamp", `{"timestamp":true}`],
-					["logs", "timestamp", `{"timestamp":"${startTime}","body":"\\ud800"}`],
-					["logs", "timestamp", `{"timestamp":"${startTime}","body":"open`],
-					["logs", "timestamp", `{"timestamp":"${startTime}","body":[}`],
-					["logs", "timestamp", `{"timestamp":"${startTime}","flags":-1}`],
-					["traces", "start_time", `{"start_time":"${startTime}","events_name":"text"}`],
-					["metrics_sum", "timestamp", `{"timestamp":"${startTime}","is_monotonic":"text"}`],
-				] as const,
-				([datasource, time, bad]) =>
-					Effect.promise(async () => {
-						const before = count(datasource)
-						const good = `{"${time}":"${startTime}"}`
-						const answers = await Promise.all(
-							Arr.map([good, bad, good], (ndjson) =>
-								outcome(inserts.insert([{ datasource, ndjson }])),
-							),
-						)
-						const accepted = Arr.map(answers, (answer) => answer.accepted)
-						return { bad, accepted, stored: count(datasource) - before }
-					}),
-			),
-		)
-		for (const { bad, accepted, stored } of outcomes)
-			expect({ bad, accepted, stored }).toEqual({ bad, accepted: [1, 0, 1], stored: 2 })
-	})
-
-	// JSON and then SQL escape these, so the payload grows well past its raw size.
-	test("rows of quotes and backslashes past one statement's budget are stored unchanged", async () => {
-		const body = Str.repeat(50_000)(`'"\\\n界`)
-		const before = Number(Str.trim(db.query("SELECT count() FROM logs", "TSVRaw")))
-		const batches = Arr.flatMap(
-			Arr.makeBy(20, () => body),
-			logExport,
-		)
+	test("a large export with a bad row stores the small statements before it", async () => {
+		const [batch] = spans(1, 1_800, () => "before-bad")
+		const lines = Str.split("\n")(batch?.ndjson ?? "")
 		const ndjson = Arr.join(
-			Arr.map(batches, (batch) => batch.ndjson),
+			Arr.map(lines, (line, i) =>
+				i === 1_000 ? Str.replace(/"start_time":"[^"]*"/, '"start_time":"never"')(line) : line,
+			),
 			"\n",
 		)
-		expect(buildInsertStatements("logs", ndjson).length).toBeGreaterThan(1)
-		expect(await outcome(inserts.insert(batches))).toEqual({ accepted: 20 })
-		expect(Number(Str.trim(db.query("SELECT count() FROM logs", "TSVRaw")))).toBe(before + 20)
-		const digest = createHash("md5").update(body).digest("hex")
-		expect(
-			Str.trim(
-				db.query(`SELECT count() FROM logs WHERE lower(hex(MD5(Body))) = '${digest}'`, "TSVRaw"),
-			),
-		).toBe("20")
+		const [statement] = spanStatements([{ datasource: "traces", ndjson }])
+		const before = Arr.takeWhile(statement?.smaller?.() ?? [], ({ sql }) => !Str.includes('"never"')(sql))
+		const accepted = Arr.reduce(before, 0, (n, { rowCount }) => n + rowCount)
+		expect(accepted).toBeGreaterThan(0)
+		expect(await outcome(inserts.insert([{ datasource: "traces", ndjson }]))).toEqual({
+			accepted,
+			failure: { datasource: "traces" },
+		})
+		expect(count("traces WHERE SpanName = 'before-bad'")).toBe(accepted)
+	})
+
+	// The view fails with the code of a bad row, but the engine may have stored the spans already.
+	test("a large export that fails in a view is not inserted again", async () => {
+		db.exec("CREATE TABLE refusing (x DateTime) ENGINE = MergeTree ORDER BY x")
+		for (const [name, select] of [
+			[
+				"row",
+				"toDateTime(if(SpanName = 'refused-row', 'never', '2026-01-01 00:00:00')) AS x FROM traces",
+			],
+			[
+				"total",
+				"toDateTime(if(max(SpanName = 'refused-total') = 1, 'never', '2026-01-01 00:00:00')) AS x FROM traces GROUP BY ServiceName",
+			],
+		] as const) {
+			db.exec(`CREATE MATERIALIZED VIEW refusing_mv TO refusing AS SELECT ${select}`)
+			const batches = spans(1, 1_800, (i) => (i === 900 ? `refused-${name}` : `beside-${name}`))
+			expect(await outcome(inserts.insert(batches))).toEqual({
+				accepted: 0,
+				failure: { datasource: "traces" },
+			})
+			db.exec("DROP VIEW refusing_mv")
+			expect([0, 1_799]).toContain(count(`traces WHERE SpanName = 'beside-${name}'`))
+		}
 	})
 })

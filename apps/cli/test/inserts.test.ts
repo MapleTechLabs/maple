@@ -3,12 +3,12 @@ import {
 	buildBatchedInsertStatements,
 	buildInsertSql,
 	buildInsertStatements,
-	MAX_ESCAPED_PAYLOAD_BYTES,
+	MAX_LARGE_PAYLOAD_BYTES,
 } from "@maple/local-server/inserts"
 import { Option, Array as Arr, String as Str } from "effect"
 
-/** The payload budget, plus room for the column list and the input schema around it. */
-const MAX_STATEMENT_BYTES = MAX_ESCAPED_PAYLOAD_BYTES + 20_000
+/** The payload budget of a large export, plus room for the columns and the input schema around it. */
+const MAX_LARGE_STATEMENT_BYTES = MAX_LARGE_PAYLOAD_BYTES + 20_000
 
 const line = (i: number, pad = 0) => JSON.stringify({ body: `row-${i}${Str.repeat(pad)("x")}` })
 
@@ -28,7 +28,7 @@ it("buildInsertStatements", () => {
 		expect(statements[0]?.rowCount).toBe(2)
 	}
 
-	// One statement blocks the server and holds its rows in memory, so batches are
+	// One statement holds its rows in memory several times over, so a large batch is
 	// split on line boundaries under the budget.
 	{
 		// splits a large batch into multiple statements under the size budget
@@ -37,7 +37,7 @@ it("buildInsertStatements", () => {
 		expect(statements.length).toBeGreaterThan(1)
 		expect(Arr.reduce(statements, 0, (n, s) => n + s.rowCount)).toBe(50)
 		for (const statement of statements) {
-			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_STATEMENT_BYTES)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_LARGE_STATEMENT_BYTES)
 		}
 	}
 	{
@@ -65,7 +65,7 @@ it("buildInsertStatements", () => {
 		const statements = buildInsertStatements("logs", Arr.join(rows, "\n"))
 		expect(statements.length).toBeGreaterThan(2)
 		for (const statement of statements) {
-			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_STATEMENT_BYTES)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_LARGE_STATEMENT_BYTES)
 		}
 	}
 
@@ -92,7 +92,7 @@ it("buildBatchedInsertStatements", () => {
 		const batch = (owner: string) => ({
 			owner,
 			ndjson: Arr.join(
-				Array.from({ length: 25 }, (_, i) => line(i, 100_000)),
+				Array.from({ length: 8 }, (_, i) => line(i, 10_000)),
 				"\n",
 			),
 		})
@@ -101,12 +101,12 @@ it("buildBatchedInsertStatements", () => {
 		const owners = Arr.flatMap(statements, (statement) => Arr.map(statement.parts, (part) => part.owner))
 		expect(owners).toEqual(["a", "b", "c"])
 		for (const statement of statements)
-			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_STATEMENT_BYTES)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(256 * 1024)
 	}
 	{
 		// splits a batch over the budget into statements of its own
 		const big = Arr.join(
-			Array.from({ length: 50 }, (_, i) => line(i, 100_000)),
+			Array.from({ length: 50 }, (_, i) => line(i, 10_000)),
 			"\n",
 		)
 		const statements = buildBatchedInsertStatements("logs", [
@@ -120,5 +120,23 @@ it("buildBatchedInsertStatements", () => {
 			["after"],
 		])
 		expect(Arr.reduce(statements, 0, (n, statement) => n + statement.rowCount)).toBe(52)
+	}
+	{
+		// a large statement also comes as the small ones it holds: the same rows, in the same order
+		const rows = Array.from({ length: 900 }, (_, i) => line(i, 10_000))
+		const [first, ...rest] = buildBatchedInsertStatements("logs", [
+			{ owner: "big", ndjson: Arr.join(rows, "\n") },
+		])
+		expect(rest).toHaveLength(2)
+		const small = first?.smaller?.() ?? []
+		expect(small.length).toBeGreaterThan(10)
+		for (const statement of small)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(256 * 1024)
+		const held = Arr.reduce(small, 0, (n, statement) => n + statement.rowCount)
+		expect(held).toBe(first?.rowCount ?? -1)
+		const bodies = Arr.flatMap(small, ({ sql }) =>
+			Arr.map(Arr.fromIterable(Str.matchAll(/row-(\d+)x/g)(sql)), (match) => Number(match[1])),
+		)
+		expect(bodies).toEqual(Arr.makeBy(held, (i) => i))
 	}
 })
