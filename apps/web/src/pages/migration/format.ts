@@ -208,10 +208,6 @@ export const openPullRequestLabel = (url: string): string => {
 	return Str.startsWith("https://gitlab.com/")(url) ? "Open on GitLab" : "Open pull request"
 }
 
-/** "Dec 12" for a UTC day. */
-export const dayLabel = (day: string): string =>
-	formatDateInTimezone(`${day}T00:00:00Z`, { timeZone: "UTC", withYear: false })
-
 /** When it is now, and where. */
 export type Clock = Readonly<{ nowMs: number; timeZone: string }>
 

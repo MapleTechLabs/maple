@@ -19,15 +19,6 @@ import type { MigrationModel } from "./def"
 import type { NavStatus } from "../../root/shell/nav"
 import { KIND_LABEL, periodAmount, takenDays } from "./format"
 
-/** Where a migration stands before there is one: the prompt has not been copied. */
-export const FIRST_STEP: V2MigrationNextStep = {
-	step: "connect",
-	turn: "person",
-	code: "copy_prompt",
-	subject: null,
-	until: null,
-}
-
 /** The steps of the trail. Removing the old tools is an offer after the last one, not a step. */
 const STEP_LABEL = {
 	connect: "Connect",
@@ -65,16 +56,6 @@ export const presentKinds = (migration: V2Migration): ReadonlyArray<MigrationIte
 /** The kinds Maple has: what is created there and has numbers to compare. An issue is only copied. */
 export const setupKinds = (migration: V2Migration): ReadonlyArray<MigrationItemKind> =>
 	Arr.filter(presentKinds(migration), (kind) => kind !== "issue" && kind !== "other")
-
-/** Issues to expect. They come with the import, so until then only the tools' own counts know them. */
-export const expectedIssues = (migration: V2Migration): number => {
-	const tools = Arr.filter(migration.tools, (tool) => tool.state !== "skipped")
-	const signals = Arr.flatMap(tools, (tool) => tool.signals)
-	const counted = Arr.map(signals, ({ signal, unavailable, records }) =>
-		signal === "issues" && unavailable === null ? (records ?? 0) : 0,
-	)
-	return Num.max(countOf(migration, "issue", "found"), Num.sumAll(counted))
-}
 
 export const cannotMoveTotal = (migration: V2Migration): number =>
 	Num.sumAll(Arr.map(migration.item_counts, (count) => count.cannot_move))
