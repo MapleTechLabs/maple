@@ -2,7 +2,7 @@ import type { V2Migration, V2MigrationUpdateParams } from "@maple/domain/http/v2
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MigrationId } from "@maple/primitives"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect, Number as Num, type Scope } from "effect"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { expect, it } from "vitest"
@@ -380,6 +380,20 @@ it("asks once for each reason items differ, and decides about all of them togeth
 				s.click(button("Finish"))
 				s.expectExact(changeRequest("review", { finish_review: true }))
 				s.resolve(ChangeMigration, settled("review", MIGRATION_AT.offer_removal))
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("says how many differing items follow the listed ones", async () => {
+	const differing = Arr.filter(MIGRATION_ITEMS, (item) => item.check_state === "differs")
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.review_check)
+				s.loaded("differing", { data: Arr.take(differing, 1), nextCursor: "next" })
+				s.expect(Locator.text(`${Num.decrement(differing.length)} more`)).toExist()
+				s.expect(Locator.text("Listed once these are decided")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

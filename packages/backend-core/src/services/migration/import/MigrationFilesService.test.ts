@@ -359,7 +359,7 @@ describe("MigrationFilesService", () => {
 					),
 				),
 			)
-			assert.include((yield* Effect.flip(upload(otherDay))).message, "still importing")
+			assert.include((yield* Effect.flip(upload(otherDay))).message, "waits in Maple to be imported")
 			yield* setState("imported")
 			assert.isTrue((yield* upload(otherDay)).accepted)
 		}).pipe(Effect.provide(world.layer))

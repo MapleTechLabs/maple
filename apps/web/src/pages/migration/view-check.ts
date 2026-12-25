@@ -61,7 +61,8 @@ export const itemsWith = (
 export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries["differing"]) => {
 	const differing = Num.sumAll(Arr.map(migration.item_counts, (count) => count.differs))
 	const cannotMove = cannotMoveTotal(migration)
-	const items = latestValueOf(read)?.data ?? null
+	const page = latestValueOf(read)
+	const items = page?.data ?? null
 	const failure = failureOf(read)
 	if (differing > 0 && items === null)
 		return failure === null
@@ -73,6 +74,7 @@ export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries[
 					onRetry: MigrationMessage.ClickedRetry(),
 				})
 	const shown = items ?? []
+	const later = page == null || page.nextCursor === null ? 0 : Num.subtract(differing, shown.length)
 	const button = (label: string, name: string, message: MigrationMessage) =>
 		Button(h, { variant: "outline", size: "sm" }, [label])
 			.attr("aria-label", `${label}: ${name}`)
@@ -89,6 +91,15 @@ export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries[
 				trailing: button("Review", title, MigrationMessage.OpenedDifference({ difference })),
 			})
 		}),
+		...(later > 0
+			? [
+					LineRow(h, {
+						mark: KindIcon(h, "other"),
+						title: `${later.toLocaleString("en-US")} more`,
+						detail: "Listed once these are decided",
+					}),
+				]
+			: []),
 		...(cannotMove === 0
 			? []
 			: [

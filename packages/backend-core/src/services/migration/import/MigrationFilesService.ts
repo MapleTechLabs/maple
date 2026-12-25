@@ -183,7 +183,7 @@ const requireRoom = Effect.fnUntraced(function* (
 		message:
 			migration?.importApprovedAt == null
 				? "Enough history waits in Maple. Its import begins once the person starts it on the migration page. The runner waits and goes on by itself."
-				: "Maple is still importing what was sent. The runner waits and goes on by itself. Nothing to do.",
+				: "Enough history waits in Maple to be imported. The runner waits and goes on by itself once there is room.",
 	})
 })
 
