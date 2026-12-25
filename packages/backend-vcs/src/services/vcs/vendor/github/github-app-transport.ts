@@ -316,18 +316,9 @@ export const makeGithubTransport = (
 		)
 	})
 
-	const installationToken = Effect.fn("GithubAppClient.mintInstallationToken")(function* (
+	const mintToken = Effect.fn("GithubAppClient.mintInstallationToken")(function* (
 		externalInstallationId: string,
 	) {
-		// Return a cached token if it's still good, so we don't re-mint per repo.
-		const cached = yield* installationTokens.get(
-			externalInstallationId,
-			INSTALLATION_TOKEN_EXPIRY_SKEW_MS,
-		)
-		if (Option.isSome(cached)) {
-			yield* Effect.annotateCurrentSpan({ "vcs.provider.token_cache": "hit" })
-			return cached.value
-		}
 		yield* Effect.annotateCurrentSpan({ "vcs.provider.token_cache": "miss" })
 
 		const config = yield* resolveConfig
@@ -360,6 +351,15 @@ export const makeGithubTransport = (
 			yield* installationTokens.set(externalInstallationId, minted, minted.expiresAtMs)
 		}
 		return minted
+	})
+
+	// Return a cached token if it's still good, so we don't re-mint per repo. A hit gets no span.
+	const installationToken = Effect.fnUntraced(function* (externalInstallationId: string) {
+		const cached = yield* installationTokens.get(
+			externalInstallationId,
+			INSTALLATION_TOKEN_EXPIRY_SKEW_MS,
+		)
+		return Option.isSome(cached) ? cached.value : yield* mintToken(externalInstallationId)
 	})
 
 	const mintInstallationToken = (externalInstallationId: string) =>
