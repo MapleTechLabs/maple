@@ -429,10 +429,6 @@ jobs:
               if: ${{ matrix.shard == 'quality' }}
               run: bun test scripts/effect-audit.test.ts
 
-            - name: Enforce Effect architecture scores and write attribution
-              if: ${{ matrix.shard == 'quality' }}
-              run: bun run audit:effect --score --check
-
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
             - name: Build workspace libraries for type-aware Effect lint
@@ -445,6 +441,11 @@ jobs:
             - name: Lint TypeScript and Effect code
               if: ${{ matrix.shard == 'effect-lint' }}
               run: bun run lint
+
+            # Reads sources only. Here because this shard finishes about two minutes before quality.
+            - name: Enforce Effect architecture scores and write attribution
+              if: ${{ matrix.shard == 'effect-lint' }}
+              run: bun run audit:effect --score --check
 
             - name: Typecheck apps, packages, libraries and examples
               if: ${{ matrix.shard == 'typecheck' }}
