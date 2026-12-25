@@ -7,9 +7,6 @@ import {
 } from "@maple/local-server/inserts"
 import { Option, Array as Arr, String as Str } from "effect"
 
-/** The payload budget of a large export, plus room for the columns and the input schema around it. */
-const MAX_LARGE_STATEMENT_BYTES = MAX_LARGE_PAYLOAD_BYTES + 20_000
-
 const line = (i: number, pad = 0) => JSON.stringify({ body: `row-${i}${Str.repeat(pad)("x")}` })
 
 it("buildInsertStatements", () => {
@@ -28,21 +25,22 @@ it("buildInsertStatements", () => {
 		expect(statements[0]?.rowCount).toBe(2)
 	}
 
-	// One statement holds its rows in memory several times over, so a large batch is
-	// split on line boundaries under the budget.
+	// Regression: a large OTLP logs batch inlined into one statement exceeded
+	// chDB's default max_query_size (~256KB) → "Code: 62 … Max query size
+	// exceeded". Batches must be split on line boundaries under the budget.
 	{
 		// splits a large batch into multiple statements under the size budget
-		const rows = Array.from({ length: 50 }, (_, i) => line(i, 100_000))
+		const rows = Array.from({ length: 50 }, (_, i) => line(i, 10_000))
 		const statements = buildInsertStatements("logs", Arr.join(rows, "\n"))
 		expect(statements.length).toBeGreaterThan(1)
 		expect(Arr.reduce(statements, 0, (n, s) => n + s.rowCount)).toBe(50)
 		for (const statement of statements) {
-			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_LARGE_STATEMENT_BYTES)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(256 * 1024)
 		}
 	}
 	{
 		// splits only on line boundaries — concatenated payloads round-trip
-		const rows = Array.from({ length: 50 }, (_, i) => line(i, 100_000))
+		const rows = Array.from({ length: 50 }, (_, i) => line(i, 10_000))
 		const statements = buildInsertStatements("logs", Arr.join(rows, "\n"))
 		const payloads = Arr.map(statements, (s) => {
 			const start = Option.getOrElse(Str.lastIndexOf(", '")(s.sql), () => -1) + 3
@@ -52,20 +50,20 @@ it("buildInsertStatements", () => {
 	}
 	{
 		// passes a single oversized line through as its own statement
-		const huge = line(0, 5_000_000)
+		const huge = line(0, 300_000)
 		const statements = buildInsertStatements("logs", Arr.join([line(1), huge, line(2)], "\n"))
 		expect(Arr.map(statements, (s) => s.rowCount)).toEqual([1, 1, 1])
-		expect(statements[1]?.sql).toContain(Str.repeat(5_000_000)("x"))
+		expect(statements[1]?.sql).toContain(Str.repeat(300_000)("x"))
 	}
 	{
 		// budgets on escaped bytes, not raw bytes
-		// JSON and then SQL each double a backslash: 60 rows of ~133KB of JSON escape to
-		// ~267KB each (~16MB total), forcing at least a three-way split.
-		const rows = Array.from({ length: 60 }, () => JSON.stringify({ body: Str.repeat(66_667)("\\") }))
+		// Each backslash escapes to two characters; 60 rows of ~3.4KB raw escape
+		// to ~6.7KB each (~400KB total), forcing at least a three-way split.
+		const rows = Array.from({ length: 60 }, () => JSON.stringify({ body: Str.repeat(3_333)("\\") }))
 		const statements = buildInsertStatements("logs", Arr.join(rows, "\n"))
 		expect(statements.length).toBeGreaterThan(2)
 		for (const statement of statements) {
-			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_LARGE_STATEMENT_BYTES)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(256 * 1024)
 		}
 	}
 
@@ -116,7 +114,7 @@ it("buildBatchedInsertStatements", () => {
 		])
 		expect(Arr.map(statements, (statement) => Arr.map(statement.parts, (part) => part.owner))).toEqual([
 			["small"],
-			...Arr.map(buildInsertStatements("logs", big), () => ["big"]),
+			["big"],
 			["after"],
 		])
 		expect(Arr.reduce(statements, 0, (n, statement) => n + statement.rowCount)).toBe(52)
@@ -128,6 +126,7 @@ it("buildBatchedInsertStatements", () => {
 			{ owner: "big", ndjson: Arr.join(rows, "\n") },
 		])
 		expect(rest).toHaveLength(2)
+		expect(Buffer.byteLength(first?.sql ?? "", "utf8")).toBeLessThan(MAX_LARGE_PAYLOAD_BYTES + 20_000)
 		const small = first?.smaller?.() ?? []
 		expect(small.length).toBeGreaterThan(10)
 		for (const statement of small)
@@ -138,5 +137,13 @@ it("buildBatchedInsertStatements", () => {
 			Arr.map(Arr.fromIterable(Str.matchAll(/row-(\d+)x/g)(sql)), (match) => Number(match[1])),
 		)
 		expect(bodies).toEqual(Arr.makeBy(held, (i) => i))
+	}
+	{
+		// a row larger than a large statement goes in by itself
+		const huge = line(0, 5_000_000)
+		const statements = buildBatchedInsertStatements("logs", [
+			{ owner: "big", ndjson: Arr.join([line(1), huge, line(2)], "\n") },
+		])
+		expect(Arr.map(statements, (statement) => statement.rowCount)).toEqual([1, 1, 1])
 	}
 })

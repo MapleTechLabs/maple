@@ -131,17 +131,14 @@ const toStatement = (template: InsertTemplate, { text, rowCount }: Payload): Ins
 /**
  * Like {@link buildInsertSql}, but splits the NDJSON batch on line boundaries
  * into as many statements as needed so each stays under
- * {@link MAX_LARGE_PAYLOAD_BYTES}. A single line larger than the budget is emitted as its own statement
- * (never split mid-line) — that case is what `Chdb.open`'s
+ * {@link MAX_ESCAPED_PAYLOAD_BYTES}. A single line larger than the budget is emitted as its own
+ * statement (never split mid-line) — that case is what `Chdb.open`'s
  * `SET max_query_size` (`MAX_QUERY_SIZE_BYTES`) exists for.
  */
 export function buildInsertStatements(datasource: string, ndjson: string): InsertStatement[] {
-	return Arr.map(
-		buildBatchedInsertStatements(datasource, [{ owner: undefined, ndjson }]),
-		({ sql, rowCount }) => ({
-			sql,
-			rowCount,
-		}),
+	const template = templateFor(datasource)
+	return Arr.map(joinPayloads(escapeLines(ndjson), MAX_ESCAPED_PAYLOAD_BYTES), (payloads) =>
+		toStatement(template, joined(payloads)),
 	)
 }
 
@@ -160,8 +157,8 @@ export interface BatchedInsertStatement<Owner> extends InsertStatement {
 /**
  * {@link buildInsertStatements} for several batches of one datasource. Each
  * statement holds whole batches, so a failed insert names exactly the batches
- * it carried. A batch over the budget gets statements of its own, split the
- * way {@link buildInsertStatements} splits it.
+ * it carried. A batch over the budget gets statements of its own, of up to
+ * {@link MAX_LARGE_PAYLOAD_BYTES} and with {@link BatchedInsertStatement.smaller} to fall back to.
  */
 export function buildBatchedInsertStatements<Owner>(
 	datasource: string,

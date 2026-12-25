@@ -139,15 +139,18 @@ test("InsertBatcher", async () => {
 					if (failsAt(sql)) throw new Error(error)
 				},
 			})
-			const { accepted } = await outcome(batcher.insert([{ datasource: "logs", ndjson: large }]))
-			return { accepted, statements: statements.length }
+			const { accepted, failure } = await outcome(
+				batcher.insert([{ datasource: "logs", ndjson: large }]),
+			)
+			return { accepted, failed: failure !== undefined, statements: statements.length }
 		}
 		const isLarge = (sql: string) => sql.length > 2 * MAX_ESCAPED_PAYLOAD_BYTES
 		const partitions =
 			"Code: 252. DB::Exception: Too many partitions for single INSERT block (TOO_MANY_PARTS)"
 		const badRow = "Code: 41. DB::Exception: Cannot parse datetime (CANNOT_PARSE_DATETIME)"
-		expect(await send(partitions, isLarge)).toEqual({ accepted: 50, statements: 4 })
+		expect(await send(partitions, isLarge)).toEqual({ accepted: 50, failed: false, statements: 4 })
 		const stopped = await send(badRow, Str.includes("row-30-"))
+		expect(stopped.failed).toBe(true)
 		expect(stopped.statements).toBe(3)
 		expect(stopped.accepted).toBeGreaterThan(0)
 		expect(stopped.accepted).toBeLessThan(30)
@@ -160,7 +163,7 @@ test("InsertBatcher", async () => {
 			"Code: 395. DB::Exception: near 'Code: 41. DB::Exception'",
 			"the connection broke",
 		])
-			expect(await send(error, isLarge)).toEqual({ accepted: 0, statements: 1 })
+			expect(await send(error, isLarge)).toEqual({ accepted: 0, failed: true, statements: 1 })
 	}
 	{
 		// a statement's worth counted in UTF-8 bytes is inserted without waiting for the window
