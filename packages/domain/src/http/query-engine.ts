@@ -381,6 +381,7 @@ export class ErrorRateByServiceResponse extends Schema.Class<ErrorRateByServiceR
 export class ServiceOverviewRequest extends Schema.Class<ServiceOverviewRequest>("ServiceOverviewRequest")({
 	startTime: TinybirdDateTime,
 	endTime: TinybirdDateTime,
+	serviceName: Schema.optional(ServiceName),
 	environments: OptionalDeploymentEnvs,
 	namespaces: OptionalServiceNamespaces,
 	commitShas: OptionalCommitShas,

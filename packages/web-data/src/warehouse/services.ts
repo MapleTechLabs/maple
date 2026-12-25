@@ -4,6 +4,7 @@ import {
 	formatWarehouseDateTime,
 	parseWarehouseDateTime,
 	serviceHealthSnapshotHours,
+	serviceOverviewParams,
 	windowDurationSeconds,
 } from "@maple/query-client"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
@@ -43,6 +44,7 @@ export {
 } from "@maple/query-client"
 
 const GetServiceOverviewInput = Schema.Struct({
+	serviceName: Schema.optional(ServiceName),
 	startTime: Schema.optional(dateTimeString),
 	endTime: Schema.optional(dateTimeString),
 	environments: Schema.optional(Schema.Array(DeploymentEnvironment)),
@@ -64,7 +66,11 @@ const getServiceOverviewEffect = Effect.fn("QueryEngine.getServiceOverview")(fun
 }: {
 	data: GetServiceOverviewInput
 }) {
-	const input = yield* decodeInput(GetServiceOverviewInput, data ?? {}, "getServiceOverview")
+	const input = yield* decodeInput(
+		GetServiceOverviewInput,
+		serviceOverviewParams(data ?? {}),
+		"getServiceOverview",
+	)
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultServicesTimeRange(now)
 
@@ -82,6 +88,7 @@ const getServiceOverviewEffect = Effect.fn("QueryEngine.getServiceOverview")(fun
 			payload: new ServiceOverviewRequest({
 				startTime,
 				endTime,
+				serviceName: input.serviceName,
 				environments: input.environments,
 				namespaces: input.namespaces,
 				commitShas: input.commitShas,

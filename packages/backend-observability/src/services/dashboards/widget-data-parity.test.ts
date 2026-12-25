@@ -378,3 +378,17 @@ it("shared widget data parity with the signed-in board", async () => {
 		await shared.runtime.dispose()
 	}
 })
+
+it("keeps a service overview widget on the service it was made for", async () => {
+	// `service_name` is what boards made from the Service Health template before 2026-12-25 store.
+	for (const params of [{ serviceName: "checkout" }, { service_name: "checkout" }]) {
+		const { runtime, captured } = makeHarness()
+		await resolveShared(
+			runtime,
+			document([widget("w", { kind: "route", endpoint: "service_overview", params })]),
+			"w",
+		)
+		expect(JSON.stringify(captured.compiled)).toContain("ServiceName = 'checkout'")
+		await runtime.dispose()
+	}
+})

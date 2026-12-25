@@ -191,6 +191,12 @@ export function coerceServiceOverviewRow(
 	}
 }
 
+/** Boards made from the Service Health template before 2026-12-25 store the service as `service_name`. */
+export const serviceOverviewParams = <Params extends object>(params: Params) =>
+	"service_name" in params && typeof params.service_name === "string" && params.service_name !== ""
+		? { serviceName: params.service_name, ...params }
+		: params
+
 /** Rows arrive pre-sorted by throughput from the query's `ORDER BY`. */
 export function coerceServiceOverviewRows(
 	rows: ReadonlyArray<Record<string, unknown>>,
