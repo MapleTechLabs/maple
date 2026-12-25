@@ -16,9 +16,9 @@ import {
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 
-/** The short latency spellings agents send (`p95`), as the metric they mean. */
 const MAX_LIMIT = 500
 
+/** The short latency spellings agents send (`p95`), as the metric they mean. */
 const METRIC_ALIASES = {
 	p50: "p50_duration",
 	median: "p50_duration",

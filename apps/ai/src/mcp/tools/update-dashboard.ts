@@ -83,8 +83,8 @@ export function registerUpdateDashboardTool(server: McpToolRegistrar) {
 						existing.widgets,
 						portable?.widgets ?? existing.widgets,
 					).pipe(
-						// Both helpers carry the stored document forward through the shared
-						// helpers, so sections, variables and refresh survive every edit.
+						// `dashboard_json` replaces the content, its sections, variables and refresh
+						// included; without it the stored document carries forward.
 						Effect.map(() =>
 							withDocumentFields(
 								portable ? withPortableContent(existing, portable, now) : existing,

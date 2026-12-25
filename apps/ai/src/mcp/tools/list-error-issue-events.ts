@@ -19,7 +19,7 @@ const eventDetail = (payload: Readonly<Record<string, Schema.Json>>): string => 
 			? []
 			: [key === "body" || key === "note" ? String(value) : `${key}: ${value}`],
 	)
-	return parts.length === 0 ? "" : untrustedText(Arr.join(parts, "; "), 400)
+	return parts.length === 0 ? "" : untrustedText(Arr.join(parts, "; "), 200)
 }
 
 export function registerListErrorIssueEventsTool(server: McpToolRegistrar) {
