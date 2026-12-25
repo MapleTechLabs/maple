@@ -7,6 +7,7 @@ import {
 } from "@maple/domain/http"
 import { V2Dashboard, v2WidgetsFromStored } from "@maple/domain/http/v2"
 import { createQueryDraft } from "@maple/query-client/query-builder"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Array as Arr, Effect, Layer, Number as Num, Option, Ref, Schema, type Scope } from "effect"
 import { Component, Query } from "effect/ui"
@@ -37,6 +38,8 @@ const notFound = publicHttpErrorBody(
 	}),
 )
 
+const outage = toLoadFailure(new Error("The API is down"))
+
 /** The page entered, both reads of the board in flight. */
 const entered = (search: { readonly mode?: "edit" } = {}) =>
 	Effect.map(Story.make(ViewPageNoDeps, viewFixtureProps("org_story", { search })), (s) => {
@@ -48,8 +51,10 @@ const entered = (search: { readonly mode?: "edit" } = {}) =>
 
 type S = Effect.Success<ReturnType<typeof entered>>
 
-const isReadOverHttp = (s: Pick<S, "queryInfo">) =>
-	Arr.some(s.queryInfo, (info) => info.name === "snapshot" && info.args !== undefined)
+const snapshotArgs = (s: Pick<S, "queryInfo">) =>
+	Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === "snapshot"))?.args
+
+const isReadOverHttp = (s: Pick<S, "queryInfo">) => snapshotArgs(s) !== undefined
 
 const shown = (s: S) => {
 	const board = boardOf(s.model, s.queries)
@@ -108,12 +113,67 @@ describe("the first answer opens the board", () => {
 				assert.strictEqual(shown(s), "Loading")
 				s.loaded("board", { _tag: "Document", document: BOARD })
 				assert.strictEqual(shown(s), "Platform overview")
+			}),
+		))
 
-				const late = yield* entered()
-				late.loadFailed("snapshot", notFound)
-				late.loaded("board", { _tag: "Unavailable" })
-				late.resolve(ReconnectOrgCollections, Component.noop)
-				assert.strictEqual(shown(late), "Missing")
+	it.each([
+		["failed", outage],
+		["found no such board", notFound],
+	])("HTTP %s on entry and live sync never answers: the board is read again", (_, failure) =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				const opening = snapshotArgs(s)
+				s.loadFailed("snapshot", failure)
+				s.loaded("board", { _tag: "Unavailable" })
+				s.resolve(ReconnectOrgCollections, Component.noop)
+				assert.notDeepEqual(snapshotArgs(s), opening)
+				assert.strictEqual(shown(s), "Loading")
+				s.loaded("snapshot", BOARD)
+				assert.strictEqual(shown(s), "Platform overview")
+			}),
+		),
+	)
+
+	it("a read still hanging when the wait ends is replaced, and is not started a third time", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				const opening = snapshotArgs(s)
+				s.keepPending("snapshot")
+				s.loaded("board", { _tag: "Unavailable" })
+				s.resolve(ReconnectOrgCollections, Component.noop)
+				const fallback = snapshotArgs(s)
+				assert.notDeepEqual(fallback, opening)
+				s.keepPending("snapshot")
+				s.send(ViewMessage.TimedOutLiveBoard())
+				s.resolve(ReconnectOrgCollections, Component.noop)
+				assert.deepEqual(snapshotArgs(s), fallback)
+			}),
+		))
+
+	it("both HTTP reads find no such board: it is missing", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.loadFailed("snapshot", notFound)
+				s.loaded("board", { _tag: "Unavailable" })
+				s.resolve(ReconnectOrgCollections, Component.noop)
+				s.loadFailed("snapshot", notFound)
+				assert.strictEqual(shown(s), "Missing")
+			}),
+		))
+
+	it("a board read on entry is not read again when live sync never answers", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				const opening = snapshotArgs(s)
+				s.loaded("snapshot", BOARD)
+				s.loaded("board", { _tag: "Unavailable" })
+				s.resolve(ReconnectOrgCollections, Component.noop)
+				assert.deepEqual(snapshotArgs(s), opening)
+				assert.strictEqual(shown(s), "Platform overview")
 			}),
 		))
 

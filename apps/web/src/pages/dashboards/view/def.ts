@@ -62,8 +62,10 @@ export const ViewModel = Schema.Struct({
 	/** Bumped by every explicit Reload: tiles read their window again even when its key holds. */
 	reloadGeneration: Schema.Number,
 	isReloading: Schema.Boolean,
-	/** Keys the live read: Sync again starts a fresh bounded wait and a fresh snapshot read. */
+	/** Keys the live read: Sync again starts a fresh bounded wait. */
 	syncAttempt: Schema.Number,
+	/** Keys the snapshot read: Sync again reads it afresh, as does a wait that ends without one. */
+	snapshotAttempt: Schema.Number,
 	/** The live board never answered in time: the HTTP snapshot is read. */
 	isSnapshotRequested: Schema.Boolean,
 	/** The canvas width; 0 until measured, and nothing draws on the wrong tier before. */
@@ -156,6 +158,7 @@ export const entryModel: ViewModel = {
 	reloadGeneration: 0,
 	isReloading: false,
 	syncAttempt: 0,
+	snapshotAttempt: 0,
 	isSnapshotRequested: false,
 	gridWidth: 0,
 	tiles: {},
@@ -239,7 +242,7 @@ export const ViewDef = Html.component({
 			// the writable board.
 			args: ({ props, model, queries }) =>
 				model.isSnapshotRequested || (props.search.mode !== "edit" && !hasLiveAnswer(queries.board))
-					? { dashboardId: props.dashboardId, attempt: model.syncAttempt }
+					? { dashboardId: props.dashboardId, attempt: model.snapshotAttempt }
 					: undefined,
 		},
 		// Self-hosted mode has no session and holds every permission.
