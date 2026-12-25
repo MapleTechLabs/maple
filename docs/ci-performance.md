@@ -32,10 +32,10 @@ cache hits (1-4s of work, run 38901779054) that still paid setup and a queue slo
 A full plan produces 16 lanes: two API shards, two alerting shards and twelve packed lanes. The
 earlier rates overstated most suites by two to three times (backend-core was planned at 401s and
 took 124s), which made 25 lanes and pushed a single full run past the 20-job limit. To retune,
-read the time between Turbo's task groups in the lane logs of a cold run. A synthetic fivefold increase in files stays under GitHub's
-256-job limit. The planner tests run in change detection and cover workspace
-ownership, contiguous shard
-coverage, bounded estimates, new workspaces, the matrix limit and the
+read the time between Turbo's task groups in the lane logs of a cold run.
+
+A synthetic fivefold increase in files stays under GitHub's 256-job limit. The planner tests run
+in change detection and cover workspace ownership, contiguous shard coverage, bounded estimates, new workspaces, the matrix limit and the
 affected-set rules. Run locally with:
 
 ```sh
