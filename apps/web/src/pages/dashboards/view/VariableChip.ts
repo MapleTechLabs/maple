@@ -209,14 +209,16 @@ export const VariableChip = VariableChipDef.make({
 										},
 									),
 									// The value in use is listed even when the read failed, so the list is not empty then.
-									props.options.error !== null &&
-										items.length > 0 &&
-										Typography(h, {
-											size: "xs",
-											tone: "error",
-											as: "p",
-											className: "px-1.5 pt-1.5",
-										}).children(props.options.error),
+									h.div.attrs({ role: "status" }).children(
+										props.options.error !== null &&
+											items.length > 0 &&
+											Typography(h, {
+												size: "xs",
+												tone: "error",
+												as: "p",
+												className: "px-1.5 pt-1.5",
+											}).children(props.options.error),
+									),
 								),
 							},
 						}),
