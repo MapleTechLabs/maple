@@ -127,6 +127,12 @@ describe("Audit log tab", () => {
 					url: "/settings/audit-log?kind=all&action=ingest_key.private_read",
 				})
 				s.resolve(Navigate, Component.noop)
+				// A session replay is only ever viewed, so its type opens the full list too.
+				s.send(Msg.PickedResourceType({ value: "session_replay" })).expectExact(Navigate)
+				expect(navigatedTo(s)).toMatchObject({
+					url: "/settings/audit-log?kind=all&resource_type=session_replay",
+				})
+				s.resolve(Navigate, Component.noop)
 			}),
 		)
 
