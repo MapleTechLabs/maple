@@ -120,10 +120,10 @@ const Row = <const C extends View.Children<RecommendationMessage>>(
 	title?: string,
 ) => DetailRailRow(h, { label, labelWidth: "64px", title }).children(children)
 
-const RESOLVES = [
+/** Only a rename can be mapped at ingest; the other kinds are fixed in the SDK. */
+const resolvesOf = (issue: V2Recommendation) => [
 	"the deprecated key stops appearing on your spans",
-	"an ingest mapping covers the key",
-	"you apply the rename",
+	...(isApplyable(issue) ? ["an ingest mapping covers the key", "you apply the rename"] : []),
 ]
 
 const ActionGroup = (h: H, page: Loaded) => {
@@ -247,7 +247,7 @@ export const Sidebar = (h: H, page: Loaded) => {
 				as: "ul",
 				className: "text-xs leading-relaxed text-muted-foreground",
 			}).children(
-				Arr.map(RESOLVES, (line) =>
+				Arr.map(resolvesOf(issue), (line) =>
 					HStack(h, { gap: "2", align: "stretch", as: "li" }).children(
 						h.span
 							.attrs({ "aria-hidden": "true", class: "select-none text-foreground-faint" })
