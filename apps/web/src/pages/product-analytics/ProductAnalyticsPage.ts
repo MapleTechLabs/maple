@@ -18,7 +18,7 @@ import { Number as Num, Array as Arr, Option, Schema, Stream, Struct } from "eff
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { shownTimeSearch } from "../../kit/view-tabs"
-import { toggleFilterValue } from "../analytics/model/filters"
+import { replayFiltersOf, toggleFilterValue } from "../analytics/model/filters"
 import { draftFromFunnelStep } from "../dashboards/widget/funnel-filters"
 import { PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
@@ -366,7 +366,14 @@ const ReplaysLink = (h: H, search: Search) =>
 		{
 			variant: "outline",
 			size: "sm",
-			href: hrefOf(AppRoute.Replays({ search: shownTimeSearch(search, DEFAULT_PRESET) })),
+			href: hrefOf(
+				AppRoute.Replays({
+					search: {
+						...shownTimeSearch(search, DEFAULT_PRESET),
+						...replayFiltersOf(populationOf(search)),
+					},
+				}),
+			),
 		},
 		[
 			Icon(h, "PlayRotateClockwiseIcon"),
