@@ -543,7 +543,7 @@
 	"feat_sessions_cap_4_title": "\ucf58\uc194\uacfc \ub124\ud2b8\uc6cc\ud06c\ub97c \uc778\ub77c\uc778\uc73c\ub85c",
 	"feat_sessions_cap_4_body": "요청은 메서드·상태·소요 시간과 함께 기록됩니다. POST /checkout의 500은 응답이 돌아온 그 초에 스트림에 나타납니다.",
 	"feat_sessions_cap_5_title": "\uc804\uc1a1 \uc804\uc5d0 \ub9c8\uc2a4\ud0b9",
-	"feat_sessions_cap_5_body": "입력란과 텍스트 노드는 무엇이든 전송되기 전에 브라우저에서 마스킹됩니다. 샘플링 비율과 마스킹 규칙은 SDK 설정 항목입니다.",
+	"feat_sessions_cap_5_body": "입력란은 무엇이든 전송되기 전에 브라우저에서 마스킹되며, 설정 하나로 모든 텍스트도 마스킹할 수 있습니다. 샘플링 비율과 마스킹 규칙은 SDK 설정 항목입니다.",
 	"feat_sessions_artifact_title": "\uc7ac\uc0dd \uc911\uc778 \uc138\uc158",
 	"feat_sessions_artifact_lede": "커서가 '지금 결제'로 이동하고, 클릭이 일어나고, 그 옆에서 이벤트 스트림이 채워집니다. 각 항목에는 자신이 속한 트레이스 ID가 붙어 있습니다.",
 	"feat_logs_seo_title": "\ub85c\uadf8 \uad00\ub9ac | Maple",

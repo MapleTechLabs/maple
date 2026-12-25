@@ -555,7 +555,7 @@
 	"feat_sessions_cap_4_title": "Console and network, inline",
 	"feat_sessions_cap_4_body": "Every request with its method, status and duration. A failed checkout shows up the moment it happens.",
 	"feat_sessions_cap_5_title": "Masked before it leaves",
-	"feat_sessions_cap_5_body": "Inputs and text are masked in the browser before anything is sent. You control sampling and masking in the SDK.",
+	"feat_sessions_cap_5_body": "Inputs are masked in the browser before anything is sent, and one setting masks all text. You control sampling and masking in the SDK.",
 	"feat_sessions_artifact_title": "A session, playing",
 	"feat_sessions_artifact_lede": "The user clicks Pay now, and each event appears alongside with its trace id.",
 	"feat_logs_seo_title": "Log Management with Trace Correlation | Maple",

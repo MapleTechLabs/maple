@@ -543,7 +543,7 @@
 	"feat_sessions_cap_4_title": "\u30b3\u30f3\u30bd\u30fc\u30eb\u3068\u30cd\u30c3\u30c8\u30ef\u30fc\u30af\u3092\u30a4\u30f3\u30e9\u30a4\u30f3\u3067",
 	"feat_sessions_cap_4_body": "リクエストはメソッド、ステータス、所要時間とともに記録されます。POST /checkoutの500は、返ってきたその秒にストリーム上に現れます。",
 	"feat_sessions_cap_5_title": "\u9001\u4fe1\u524d\u306b\u30de\u30b9\u30af",
-	"feat_sessions_cap_5_body": "入力欄とテキストノードは、何かが送信される前にブラウザ側でマスクされます。サンプリング率とマスキングルールはSDKの設定項目です。",
+	"feat_sessions_cap_5_body": "入力欄は、何かが送信される前にブラウザ側でマスクされます。設定ひとつですべてのテキストもマスクできます。サンプリング率とマスキングルールはSDKの設定項目です。",
 	"feat_sessions_artifact_title": "\u518d\u751f\u4e2d\u306e\u30bb\u30c3\u30b7\u30e7\u30f3",
 	"feat_sessions_artifact_lede": "カーソルが「今すぐ支払う」まで移動し、クリックが実行され、その横でイベントストリームが埋まっていきます。各エントリには、それが属するトレースIDが付いています。",
 	"feat_logs_seo_title": "\u30ed\u30b0\u7ba1\u7406 | Maple",
