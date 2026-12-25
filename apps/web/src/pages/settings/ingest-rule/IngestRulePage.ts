@@ -195,7 +195,7 @@ const update: Impl["update"] = {
 			SaveIngestRule.make({ editingId: editingIdOf($.props), payload: savePayload(draft) }),
 		)
 	},
-	SucceededSave: ($) =>
+	SucceededSave: ($, { isEnabled }) =>
 		$.evolve({ isSaving: false }).run(
 			Navigate.make({
 				url: ingestionHref(),
@@ -203,7 +203,7 @@ const update: Impl["update"] = {
 				toast: {
 					type: "success",
 					title: editingIdOf($.props) === null ? "Ingest rule created" : "Changes saved",
-					description: currentDraft(ctxOf($)).enabled
+					description: isEnabled
 						? "Applies to new data within 30 seconds."
 						: "The rule is off. Turn it on to apply it.",
 				},

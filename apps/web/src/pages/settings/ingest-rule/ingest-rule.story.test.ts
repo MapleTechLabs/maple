@@ -241,7 +241,10 @@ describe("ingest rule editor", () => {
 							action: { type: "drop", keep_percent: 0 },
 						},
 					})
-					s.resolve(SaveIngestRule, Msg.SucceededSave()).expectExact(Navigate)
+					// An edit made while saving is not what was saved.
+					s.keepPending(SaveIngestRule)
+					s.send(Msg.ToggledEnabled())
+					s.resolve(SaveIngestRule, Msg.SucceededSave({ isEnabled: true })).expectExact(Navigate)
 					expect(argsOf(s)).toEqual({
 						url: "/settings/ingestion",
 						isReplace: false,

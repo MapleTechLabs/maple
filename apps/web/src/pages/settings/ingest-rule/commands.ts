@@ -29,7 +29,7 @@ export class SaveIngestRule extends Command.Service<SaveIngestRule>()("ingest-ru
 						: client.ingestRules.update({ params: { id: editingId }, payload })
 					).pipe(
 						Effect.match({
-							onSuccess: () => Msg.SucceededSave(),
+							onSuccess: () => Msg.SucceededSave({ isEnabled: payload.enabled !== false }),
 							onFailure: (error) => Msg.FailedSave({ failure: toLoadFailure(error) }),
 						}),
 					),
