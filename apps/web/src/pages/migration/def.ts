@@ -45,6 +45,8 @@ export const MigrationModel = Schema.Struct({
 	/** The migration `prompt` was made for and what it waited for: past that, its code is used or expired. */
 	promptFor: Schema.NullOr(Schema.Struct({ migrationId: Schema.String, code: MigrationNextStepCode })),
 	pending: Schema.NullOr(ChangeKind),
+	/** The difference the pending change decides: its sheet closes with it. */
+	deciding: Schema.NullOr(Difference),
 	openTool: Schema.NullOr(OpenTool),
 	sheet: Schema.NullOr(MigrationSheet),
 	/** The open question, about the migration it was asked for. */
@@ -57,6 +59,7 @@ export const ENTRY_MODEL: MigrationModel = {
 	...ENTRY_COPY,
 	promptFor: null,
 	pending: null,
+	deciding: null,
 	openTool: null,
 	sheet: null,
 	confirm: null,

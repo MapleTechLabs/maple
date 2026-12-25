@@ -10,7 +10,7 @@ import {
 } from "../../queries/migration"
 import { latestValueOf } from "../../queries/result"
 import { AppRoute, hrefOf } from "../../route"
-import { openPrompt } from "./derive"
+import { isSameDifference, openPrompt } from "./derive"
 import { lookupOf, type MigrationDef, type MigrationModel } from "./def"
 import { afterCopy, afterPrompt } from "./copy-flow"
 import { type ChangeKind, type CopySource, type MigrationConfirm, OpenHelp } from "./messages"
@@ -63,6 +63,9 @@ const withPrompt = (
 		: shown.run(Navigate.make({ url: MIGRATION_URL, isReplace: false }))
 }
 
+/** The difference whose sheet is open, which is what a click there decides. */
+const openDifference = ({ sheet }: MigrationModel) => (sheet?._tag === "Difference" ? sheet.difference : null)
+
 const withSheet = ($: Step, sheet: MigrationModel["sheet"]) => $.evolve({ sheet })
 
 export const migrationUpdate: Update = {
@@ -108,7 +111,7 @@ export const migrationUpdate: Update = {
 		const migration = latestValueOf($.queries.migration)
 		return migration === null || $.model.pending !== null
 			? $.model
-			: $.evolve({ pending: kind }).run(
+			: $.evolve({ pending: kind, deciding: openDifference($.model) }).run(
 					ChangeMigration.make({
 						orgId: $.props.context.orgId,
 						id: migration.id,
@@ -120,20 +123,25 @@ export const migrationUpdate: Update = {
 	},
 	SettledChange: ($, { kind, migration, failure }) => {
 		if (failure !== null) {
-			return $.evolve({ pending: null }).run(toast("error", FAILED_CHANGE[kind], failure.message))
+			return $.evolve({ pending: null, deciding: null }).run(
+				toast("error", FAILED_CHANGE[kind], failure.message),
+			)
 		}
 		// Some rules failed, so the page asks about those again. Their differences are accepted by then,
 		// so a sheet about them has nothing left to show and closes too.
 		const isPartial = kind === "enable_alerts" && migration?.next_step.code === "turn_on_alerts"
 		// Only what asked for this change closes: another sheet or question may be open by now.
+		const { deciding } = $.model
+		const shown = openDifference($.model)
 		const next = $.evolve({
 			pending: null,
+			deciding: null,
 			confirm:
 				$.model.confirm !== null && CONFIRMED_KIND[$.model.confirm.question._tag] === kind
 					? null
 					: $.model.confirm,
 			sheet:
-				(kind === "accept" || kind === "enable_alerts") && $.model.sheet?._tag === "Difference"
+				deciding !== null && shown !== null && isSameDifference(deciding, shown)
 					? null
 					: $.model.sheet,
 		})
@@ -158,7 +166,7 @@ export const migrationUpdate: Update = {
 		const migration = latestValueOf($.queries.migration)
 		return migration === null || $.model.pending !== null
 			? $.model
-			: $.evolve({ pending: "enable_alerts" }).run(
+			: $.evolve({ pending: "enable_alerts", deciding: openDifference($.model) }).run(
 					TurnOnDifferingAlerts.make({
 						orgId: $.props.context.orgId,
 						id: migration.id,

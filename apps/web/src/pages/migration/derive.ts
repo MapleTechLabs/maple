@@ -18,6 +18,7 @@ import { Array as Arr, DateTime, Duration, Number as Num, Option } from "effect"
 import type { MigrationModel } from "./def"
 import type { NavStatus } from "../../root/shell/nav"
 import { KIND_LABEL, periodAmount, takenDays } from "./format"
+import type { Difference } from "./messages"
 
 /** The steps of the trail. Removing the old tools is an offer after the last one, not a step. */
 const STEP_LABEL = {
@@ -339,3 +340,6 @@ export const signalsOf = (migration: V2Migration, toolId: string) =>
 		Arr.findFirst(migration.tools, ({ id }) => id === toolId),
 		{ onNone: () => [], onSome: ({ signals }) => signals },
 	)
+
+export const isSameDifference = (left: Difference, right: Difference): boolean =>
+	left.kind === right.kind && left.note === right.note

@@ -436,6 +436,24 @@ it("lists what has no equal in Maple, with the reason", async () => {
 	).resolves.toBeUndefined()
 })
 
+it("keeps the sheet that was opened while another difference was saved", async () => {
+	const differing = Arr.filter(MIGRATION_ITEMS, (item) => item.check_state === "differs")
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing(MIGRATION_AT.review_check)
+				s.loaded("differing", { data: differing, nextCursor: null })
+				s.click(button("Review: 2 dashboards"))
+				s.click(button("Accept all 2"))
+				s.keepPending(ChangeMigration)
+				s.click(button("Review: 4 alerts"))
+				s.resolve(ChangeMigration, settled("accept", MIGRATION_AT.review_check))
+				s.expect(button("Keep off")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("ends the loading of a list that turns out to have no entries", async () => {
 	const none = { data: [], nextCursor: null }
 	await expect(

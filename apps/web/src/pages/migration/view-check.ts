@@ -9,7 +9,7 @@ import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Array as Arr, Number as Num } from "effect"
 import { failureOf, latestValueOf } from "../../queries/result"
 import type { MigrationQueries } from "./def"
-import { cannotMoveTotal, countOf, setupKinds } from "./derive"
+import { cannotMoveTotal, countOf, isSameDifference, setupKinds } from "./derive"
 import { KIND_LABEL, kindCount } from "./format"
 import { type Difference, MigrationMessage } from "./messages"
 import { type H, KindIcon, LineRow, RowList } from "./view-parts"
@@ -44,8 +44,6 @@ export const CompareProgress = (h: H, migration: V2Migration) => {
 	)
 }
 
-const isSame = (left: Difference, right: Difference) => left.kind === right.kind && left.note === right.note
-
 const differenceOf = (item: V2MigrationItem): Difference => ({
 	kind: item.kind,
 	note: item.check?.note ?? null,
@@ -55,7 +53,8 @@ const differenceOf = (item: V2MigrationItem): Difference => ({
 export const itemsWith = (
 	items: ReadonlyArray<V2MigrationItem>,
 	difference: Difference,
-): ReadonlyArray<V2MigrationItem> => Arr.filter(items, (item) => isSame(differenceOf(item), difference))
+): ReadonlyArray<V2MigrationItem> =>
+	Arr.filter(items, (item) => isSameDifference(differenceOf(item), difference))
 
 /** One line per reason, so one decision never covers unrelated items. */
 export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries["differing"]) => {
@@ -80,7 +79,7 @@ export const ReviewRows = (h: H, migration: V2Migration, read: MigrationQueries[
 			.attr("aria-label", `${label}: ${name}`)
 			.on("click", message)
 	return RowList(h, [
-		...Arr.map(Arr.dedupeWith(Arr.map(shown, differenceOf), isSame), (difference) => {
+		...Arr.map(Arr.dedupeWith(Arr.map(shown, differenceOf), isSameDifference), (difference) => {
 			const title = kindCount(itemsWith(shown, difference).length, difference.kind)
 			return LineRow(h, {
 				mark: KindIcon(h, difference.kind),
