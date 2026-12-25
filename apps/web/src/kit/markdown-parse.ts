@@ -62,6 +62,14 @@ const safeUrl = (url: string): Option.Option<string> => {
 const all = <A, B>(items: ReadonlyArray<A>, f: (item: A) => Option.Option<B>): Option.Option<Array<B>> =>
 	Option.all(Arr.map(items, f))
 
+/** `<scheme:rest>` with a scheme that is not safe, as the text it was written as: it is prose, not a link. */
+const unsafeAutolinkText = (node: Mdast.Link): Option.Option<Inline> => {
+	const label = node.children[0]
+	return node.children.length === 1 && label?.type === "text" && label.value === node.url
+		? Option.some(Text({ value: `<${node.url}>` }))
+		: Option.none()
+}
+
 const toInline = (node: Mdast.PhrasingContent): Option.Option<Inline> => {
 	switch (node.type) {
 		case "text":
@@ -77,11 +85,13 @@ const toInline = (node: Mdast.PhrasingContent): Option.Option<Inline> => {
 		case "delete":
 			return Option.map(all(node.children, toInline), (content) => Strikethrough({ content }))
 		case "link":
-			return Option.flatMap(safeUrl(node.url), (url) =>
-				Option.map(all(node.children, toInline), (content) =>
-					Link({ url, maybeTitle: Option.fromNullishOr(node.title), content }),
-				),
-			)
+			return Option.match(safeUrl(node.url), {
+				onNone: () => unsafeAutolinkText(node),
+				onSome: (url) =>
+					Option.map(all(node.children, toInline), (content): Inline =>
+						Link({ url, maybeTitle: Option.fromNullishOr(node.title), content }),
+					),
+			})
 		case "image":
 			return Option.map(safeUrl(node.url), (url) =>
 				Image({ url, alt: node.alt ?? "", maybeTitle: Option.fromNullishOr(node.title) }),
