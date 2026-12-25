@@ -37,7 +37,7 @@ export const errorRow = (at: Date, index: number, fields: Readonly<Record<string
 export const logRow = (at: Date, index: number): Row => ({
 	id: `log${at.getTime()}${index}`,
 	timestamp: at.toISOString().replace(/\.\d+Z$/, "+00:00"),
-	timestamp_precise: at.getTime() * 1e6,
+	timestamp_precise: at.getTime() * 1e6 + 123_000,
 	message: `order ${index} accepted`,
 	severity: "info",
 	project: "web-frontend",

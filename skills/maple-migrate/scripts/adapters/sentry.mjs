@@ -121,10 +121,16 @@ const errorRecord = (row, ctx) => ({
 	source_id: row.id,
 })
 
+/** Nanoseconds since 1970 as ISO 8601, to the microsecond: JSON's numbers have no more digits. */
+const isoTime = (nanos) => {
+	const micros = Math.floor(nanos / 1000)
+	return new Date(Math.floor(micros / 1000)).toISOString().replace("Z", `${String(micros % 1000).padStart(3, "0")}Z`)
+}
+
 const logRecord = (row, ctx) => ({
 	type: "log",
 	// Nanoseconds, when the server has them. `timestamp` only has seconds.
-	time: Number(row.timestamp_precise) > 0 ? new Date(Number(row.timestamp_precise) / 1e6).toISOString() : row.timestamp,
+	time: Number(row.timestamp_precise) > 0 ? isoTime(Number(row.timestamp_precise)) : row.timestamp,
 	service: row.project,
 	environment: row.environment || null,
 	severity: ["trace", "debug", "info", "warn", "error", "fatal"].find((name) => name === row.severity) ?? null,

@@ -116,6 +116,12 @@ it.each(["node", "bun"])("moves an organization's past with %s", async (runtime)
 		attributes: { "exception.type": "TypeError", "sentry.issue": "CHECKOUT-API-1" },
 		resource: { "service.version": "checkout@1.4.0" },
 	})
+	expect(maple.recordsOf("sentry", "logs")).toContainEqual(
+		expect.objectContaining({
+			body: "order 7 accepted",
+			time: new Date(daysAgo(1).getTime() + 7).toISOString().replace("Z", "123Z"),
+		}),
+	)
 	expect(maple.recordsOf("sentry", "issues")).toMatchObject([
 		{
 			source_id: "1",

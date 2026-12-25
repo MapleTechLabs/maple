@@ -360,6 +360,21 @@ it.each([
 	})
 })
 
+it("takes a server without a list of downtimes", async () => {
+	const before = ({ path }: { readonly path: string }) =>
+		path.endsWith("/downtime_schedules") ? new Response("not found", { status: 404 }) : undefined
+	const { run } = await setUp(makeFakeSignoz({ before }), makeFakeMaple({ days: 1, services: [] }))
+	expect(await run("check")).toEqual({ code: 0, output: "access: ok for SigNoz\n" })
+})
+
+it("names an address that is not SigNoz", async () => {
+	const before = () => new Response("<!doctype html><title>Shop</title>")
+	const { run } = await setUp(makeFakeSignoz({ before }), makeFakeMaple({ days: 1, services: [] }))
+	const checked = await run("check")
+	expect(checked.code).toBe(4)
+	expect(checked.output).toContain("There is no list of dashboards at SIGNOZ_URL http")
+})
+
 it("sends a password with a bare percent sign as it is", async () => {
 	const passwords: Array<string | null> = []
 	const address = await serve(async (request) => {

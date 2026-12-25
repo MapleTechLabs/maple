@@ -20,9 +20,11 @@ const setUp = async (
 	posthog: ReturnType<typeof makeFakePosthog>,
 	maple: ReturnType<typeof makeFakeMaple>,
 	runtime?: string,
+	speed = "1",
 ) => {
 	const repo = repository([shipped("posthog.mjs")], runtime)
 	const env = {
+		CLOCK_SPEED: speed,
 		POSTHOG_PERSONAL_API_KEY: TOKEN,
 		POSTHOG_PROJECT_ID: PROJECT,
 		POSTHOG_URL: await serve(posthog.handler),
@@ -322,6 +324,34 @@ it("names what the key is missing", async () => {
 		POSTHOG_PERSONAL_API_KEY: "phx_wrong",
 	})
 	expect(wrongKey.output).toContain("does not accept POSTHOG_PERSONAL_API_KEY")
+})
+
+it("leaves out spans without a valid id and says so", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const noon = daysAgo(1)
+	const spans = [
+		span(0, noon),
+		{ ...span(1, noon), span_id: "0000000000000000" },
+		{ ...span(2, noon), trace_id: "" },
+	]
+	const { run } = await setUp(makeFakePosthog({ spans }), maple)
+	await run("inventory")
+	const uploaded = await run("upload", "--signal", "traces")
+	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
+	expect(uploaded.output).toContain(
+		`2 spans of ${dayOf(noon)} have no valid trace or span id and are left out`,
+	)
+	expect(maple.recordsOf("posthog", "traces")).toMatchObject([{ span_id: "0000000000000001" }])
+})
+
+it("says that it still waits for a long export", async () => {
+	const maple = makeFakeMaple({ days: 1, services: ["checkout-api"] })
+	const posthog = makeFakePosthog({ events: [event(1, daysAgo(1))], runningPolls: 9 })
+	const { run } = await setUp(posthog, maple, undefined, "1000")
+	await run("inventory")
+	const uploaded = await run("upload")
+	expect(uploaded, uploaded.output).toMatchObject({ code: 0 })
+	expect(uploaded.output).toContain(`still making its export of ${dayOf(daysAgo(1))}, 1 min so far`)
 })
 
 it("stops and says why when an export failed", async () => {
