@@ -1,6 +1,7 @@
 import { DashboardShareMode, type TimeRange } from "@maple/domain/http"
 import { isZoneDependentShorthand } from "@maple/query-client"
 import { Schema, Option, Array as Arr, Record as Rec } from "effect"
+import { searchText } from "../../../../route/tanstack-search"
 
 export const ShareRow = Schema.Struct({
 	widgetId: Schema.NullOr(Schema.String),
@@ -81,7 +82,10 @@ const withParams = (url: string, params: Array<[string, string]>): string =>
 	params.length === 0 ? url : `${url}?${new URLSearchParams(params).toString()}`
 
 const variableParams = (link: ShareLinkRange): Array<[string, string]> =>
-	Arr.map(Rec.toEntries(link.variables ?? {}), ([name, value]): [string, string] => [`var-${name}`, value])
+	Arr.map(Rec.toEntries(link.variables ?? {}), ([name, value]): [string, string] => [
+		`var-${name}`,
+		searchText(value),
+	])
 
 /** A share link: with the viewer's own range and variables, so the recipient sees what they picked. */
 export const shareUrl = (origin: string, token: string, link: ShareLinkRange): string =>
