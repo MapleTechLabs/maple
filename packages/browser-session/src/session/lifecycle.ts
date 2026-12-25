@@ -139,8 +139,10 @@ export function startSessionLifecycle(
 	let errorCountBase = 0
 	let sinkClickCountAtStart = 0
 	let sinkErrorCountAtStart = 0
+	/** The later page's session taken over is recorded, whether or not this page can record. */
+	let takenOverRecorded = false
 	const isRecorded = (): boolean =>
-		typeof hooks.recorded === "function" ? hooks.recorded() : hooks.recorded
+		takenOverRecorded || (typeof hooks.recorded === "function" ? hooks.recorded() : hooks.recorded)
 
 	/**
 	 * The persisted record of the session this lifecycle owns.
@@ -338,6 +340,7 @@ export function startSessionLifecycle(
 		// the way out, and the keepalive budget is shared with the unload writes.
 		endIdleRun()
 		current = next
+		takenOverRecorded = false
 		hooks.onSessionChange?.(next.id)
 		// The replacement record is written by the rotating caller immediately
 		// after this listener returns, so defer: the new run's baselines and its
@@ -360,6 +363,7 @@ export function startSessionLifecycle(
 		if (stored && stored.id !== current.id) {
 			endIdleRun()
 			current = stored
+			takenOverRecorded = stored.replaySampled === true
 			hooks.onSessionChange?.(stored.id)
 		}
 		// Back in view. The session may have gone idle while hidden — resolving it

@@ -64,3 +64,29 @@ it.each([
 		await lifecycle?.shutdown()
 	},
 )
+
+it.each([
+	{ later: "later-recorded", replaySampled: true, recorded: "true" },
+	{ later: "later-unrecorded", replaySampled: false, recorded: "false" },
+])(
+	"a page that records nothing keeps the recorded flag of the session it takes over, $recorded",
+	async ({ later, replaySampled, recorded }) => {
+		const rows: Array<Record<string, unknown>> = []
+		getSession()
+		const lifecycle = startSessionLifecycle(
+			{ serviceName: "web" },
+			{ recorded: false, post: (row) => void rows.push(row) },
+		)
+		window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
+		const stored = JSON.parse(sessionStorage.getItem("maple.session") ?? "{}")
+		sessionStorage.setItem("maple.session", JSON.stringify({ ...stored, id: later, replaySampled }))
+
+		show()
+
+		expect(rows.at(-1)).toMatchObject({
+			session_id: later,
+			resource_attributes: { "maple.session.recorded": recorded },
+		})
+		await lifecycle?.shutdown()
+	},
+)
