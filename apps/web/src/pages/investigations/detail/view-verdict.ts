@@ -267,7 +267,7 @@ const diagnosed = <M>(h: Html.H<M>, investigation: V2Investigation) => {
 			stat(
 				h,
 				"Time to diagnosis",
-				[bigStat(h, elapsedBetween(passStartOf(investigation), investigation.diagnosed_at))],
+				[bigStat(h, elapsedBetween(diagnosisStartOf(investigation), investigation.diagnosed_at))],
 				true,
 			),
 		],
@@ -393,6 +393,14 @@ const investigating = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: n
 
 /** A run again restarts the clock: `created_at` stays at the first pass. */
 const passStartOf = (investigation: V2Investigation) => investigation.started_at ?? investigation.created_at
+
+/** A later run that failed leaves the diagnosis standing: its start is not the diagnosis's. */
+const diagnosisStartOf = (investigation: V2Investigation) => {
+	const start = passStartOf(investigation)
+	return investigation.diagnosed_at !== null && toEpochMs(start) > toEpochMs(investigation.diagnosed_at)
+		? investigation.created_at
+		: start
+}
 
 const ranForOf = (investigation: V2Investigation) =>
 	elapsedBetween(passStartOf(investigation), investigation.updated_at)

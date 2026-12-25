@@ -4,8 +4,9 @@ import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { UiSchema } from "effect/ui"
 import { Array as Arr, Option, Schema } from "effect"
-import { expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { VERDICT_LAB_CASES } from "../../../lab/verdict-fixture"
+import { elapsedBetween } from "./derive"
 import { VerdictCard } from "./view-verdict"
 
 const investigationOf = (key: string): V2Investigation =>
@@ -33,6 +34,14 @@ it("lists every cause an inconclusive run ruled out", () => {
 	expect(
 		shownIn({ ...investigation, report: report === null ? null : { ...report, ruledOut } }, ruledOut),
 	).toEqual(ruledOut)
+})
+
+it("times a diagnosis from its own pass when a later run failed", () => {
+	const investigation = investigationOf("diagnosed")
+	const rerun = { ...investigation, started_at: "2026-09-18T11:30:00.000Z" }
+	const elapsed = elapsedBetween(investigation.created_at, investigation.diagnosed_at)
+	assert.isNotNull(elapsed)
+	expect(shownIn(rerun, [elapsed.value])).toEqual([elapsed.value])
 })
 
 it("shows what a diagnosis ruled out next to the cause it names", () => {
