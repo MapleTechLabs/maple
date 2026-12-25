@@ -81,7 +81,9 @@ const Section = (h: H, v: CostView, facets: CostFacets, dimension: CostGroupBy) 
 		title: DIMENSIONS[dimension].label,
 		options: Arr.map(facets[dimension], (row) => ({ name: row.key, count: row.cost })),
 		...(facets[dimension].length >= FACET_LIMIT
-			? { description: `The ${FACET_LIMIT} costliest values are listed and searched.` }
+			? {
+					description: `The ${FACET_LIMIT} costliest values are listed${SEARCHABLE.has(dimension) ? " and searched" : ""}.`,
+				}
 			: undefined),
 		selected: v.search[dimension] ?? [],
 		isSearchable: SEARCHABLE.has(dimension),
