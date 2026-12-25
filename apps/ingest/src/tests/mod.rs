@@ -103,7 +103,9 @@ use crate::resolvers::{
 use crate::rules_gateway::{
     IngestRuleResolver, IngestRuleRows, IngestRuleStatRow, IngestRuleStatsSink,
 };
-use crate::self_telemetry::{SelfTraceSampler, LOG_FILTER_DIRECTIVES, SPAN_FILTER_DIRECTIVES};
+use crate::self_telemetry::{
+    SelfTraceSampler, SkipMemoryHits, LOG_FILTER_DIRECTIVES, SPAN_FILTER_DIRECTIVES,
+};
 use crate::sources::{self, PauseWindow, SourceConfigRow, SourceRateLimiter};
 use crate::storage_ledger::{LedgerWriteError, StorageLedgerRow, StorageLedgerSink};
 use crate::{
@@ -226,6 +228,65 @@ fn sampled_self_spans_carry_their_sample_rate() {
     let unsampled = sample(&SelfTraceSampler::new(1.0), None, u128::MAX);
     assert_eq!(unsampled.decision, SamplingDecision::RecordAndSample);
     assert_eq!(sample_rate(&unsampled), None);
+}
+
+/// Counts the spans that reach the exporter.
+#[derive(Clone, Debug, Default)]
+struct ExportedCount(Arc<AtomicU64>);
+
+impl opentelemetry_sdk::trace::SpanProcessor for ExportedCount {
+    fn on_start(&self, _: &mut opentelemetry_sdk::trace::Span, _: &opentelemetry::Context) {}
+
+    fn on_end(&self, _: opentelemetry_sdk::trace::SpanData) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn force_flush(&self) -> opentelemetry_sdk::error::OTelSdkResult {
+        Ok(())
+    }
+
+    fn shutdown_with_timeout(&self, _: Duration) -> opentelemetry_sdk::error::OTelSdkResult {
+        Ok(())
+    }
+}
+
+#[test]
+fn only_plain_memory_hits_are_left_out_of_self_traces() {
+    use opentelemetry::trace::{Span as _, Status, Tracer as _, TracerProvider as _};
+    use opentelemetry::KeyValue;
+
+    const HIT: (&str, bool) = ("maple.ingest.cache_hit", true);
+    const AUTH: &str = "ingest.authenticate";
+    const BILLING: &str = "ingest.entitlement_check";
+
+    let exported = |name: &'static str, attributes: &[(&'static str, bool)], micros, status| {
+        let count = ExportedCount::default();
+        let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder()
+            .with_span_processor(SkipMemoryHits(count.clone()))
+            .build();
+        let tracer = provider.tracer("test");
+        let start = std::time::UNIX_EPOCH;
+        let mut span = tracer
+            .span_builder(name)
+            .with_start_time(start)
+            .with_attributes(attributes.iter().map(|(key, value)| KeyValue::new(*key, *value)))
+            .start(&tracer);
+        span.set_status(status);
+        span.end_with_timestamp(start + Duration::from_micros(micros));
+        count.0.load(Ordering::Relaxed) == 1
+    };
+
+    assert!(!exported(AUTH, &[HIT], 20, Status::Unset));
+    assert!(!exported(BILLING, &[HIT, ("maple.billing.allowed", true)], 20, Status::Unset));
+
+    assert!(exported("ingest.decode", &[HIT], 20, Status::Unset), "another stage");
+    assert!(exported(AUTH, &[("maple.ingest.cache_hit", false)], 20, Status::Unset), "a miss");
+    assert!(exported(AUTH, &[HIT], 250, Status::Unset), "a slow hit");
+    assert!(exported(AUTH, &[HIT], 20, Status::Ok), "a refused key");
+    assert!(exported(AUTH, &[HIT], 20, Status::error("down")), "an error");
+    assert!(exported(AUTH, &[HIT, ("maple.ingest.auth.stale", true)], 20, Status::Unset));
+    assert!(exported(BILLING, &[HIT, ("maple.billing.stale", true)], 20, Status::Unset));
+    assert!(exported(BILLING, &[HIT, ("maple.billing.allowed", false)], 20, Status::Unset));
 }
 
 #[test]

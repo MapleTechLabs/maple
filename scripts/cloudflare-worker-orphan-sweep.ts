@@ -24,6 +24,7 @@
  * wedged), and a queue referenced by a Worker's producer BINDING cannot be
  * deleted either (error 11005, run 30407693847). Each preview api worker
  * both binds and consumes its stage's `maple-vcs-sync-pr-<n>`, `maple-vcs-backfill-pr-<n>` /
+ * `maple-vcs-ci-pr-<n>` /
  * `maple-planetscale-webhooks-pr-<n>` queues (apps/api/src/resources/queues.ts), so
  * the sweep breaks the cycle in three passes:
  *   1. detach the consumer registrations of retired-PR queues,

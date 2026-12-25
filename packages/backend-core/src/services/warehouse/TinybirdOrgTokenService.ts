@@ -19,7 +19,7 @@ import {
 } from "@maple/backend-core/warehouse/warehouse-catalog"
 import { mintOrgReadJwt, type OrgReadJwtUse } from "@maple/backend-core/auth/tinybird-jwt"
 import { readBoundsOf, readHorizonKey } from "@maple/backend-core/auth/tinybird-read-horizon"
-import { RetentionService } from "@maple/backend-core/retention/RetentionService"
+import { type RetentionReadHorizon, RetentionService } from "@maple/backend-core/retention/RetentionService"
 import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 
 // Per-org Tinybird read JWTs scope a read to one org's rows (row-level security enforced by
@@ -107,43 +107,30 @@ export class TinybirdOrgTokenService extends Context.Service<
 			}
 		}
 
-		const getOrgReadToken = Effect.fn("TinybirdOrgTokenService.getOrgReadToken")(function* (
-			orgId: OrgId,
-			use: OrgReadJwtUse = "raw-sql",
-			statement?: string,
-			rowFilters?: ReadonlyMap<string, string>,
-		) {
-			yield* Effect.annotateCurrentSpan("orgId", orgId)
-			yield* Effect.annotateCurrentSpan("maple.tinybird.jwt.use", use)
-			const datasourceNames =
-				statement === undefined
-					? datasourceNamesFor[use]
-					: namedIn(statement, datasourceNamesFor[use])
-			yield* Effect.annotateCurrentSpan("maple.tinybird.jwt.scopes", datasourceNames.length)
-			const nowMs = yield* Clock.currentTimeMillis
-			// Served from its own cache, and it never fails: a policy that cannot be read
-			// falls back there, so the read itself goes on. When a cache miss already resolved
-			// this org's horizon for its cache key, honor that pinned horizon so the token matches.
-			const horizon = yield* effectiveRetentionHorizon(orgId, retention.readHorizon)
-			// Tokens differ by use (their name), by the datasources they list, by the read horizon
-			// (a changed policy mints a new token instead of waiting out the old one) and by the rows
-			// a limited caller is kept to: an unlimited token is never the answer for a limited one.
-			const cacheKey = `${use}:${orgId}:${
-				statement === undefined ? "*" : Arr.join(datasourceNames, ",")
-			}:${readHorizonKey(horizon)}${
-				rowFilters === undefined ? "" : `:limited:${limitKey(datasourceNames, rowFilters)}`
-			}`
-			yield* Effect.annotateCurrentSpan("maple.tinybird.jwt.limited", rowFilters !== undefined)
-			const cached = cache.get(cacheKey)
-			if (cached !== undefined && cached.expiresAt > nowMs) {
-				// Map iteration order is insertion order; refresh it on access so the
-				// fixed-size cache evicts the least-recently-used org.
-				cache.delete(cacheKey)
-				cache.set(cacheKey, cached)
-				yield* Effect.annotateCurrentSpan("maple.tinybird.jwt.cache_hit", true)
-				return cached.token
-			}
-			yield* Effect.annotateCurrentSpan("maple.tinybird.jwt.cache_hit", false)
+		const mintToken = Effect.fn("TinybirdOrgTokenService.getOrgReadToken")(function* ({
+			orgId,
+			use,
+			datasourceNames,
+			horizon,
+			rowFilters,
+			cacheKey,
+			nowMs,
+		}: {
+			readonly orgId: OrgId
+			readonly use: OrgReadJwtUse
+			readonly datasourceNames: ReadonlyArray<string>
+			readonly horizon: RetentionReadHorizon
+			readonly rowFilters: ReadonlyMap<string, string> | undefined
+			readonly cacheKey: string
+			readonly nowMs: number
+		}) {
+			yield* Effect.annotateCurrentSpan({
+				orgId,
+				"maple.tinybird.jwt.use": use,
+				"maple.tinybird.jwt.scopes": datasourceNames.length,
+				"maple.tinybird.jwt.limited": rowFilters !== undefined,
+				"maple.tinybird.jwt.cache_hit": false,
+			})
 			pruneCache(nowMs)
 			if (Option.isNone(env.TINYBIRD_SIGNING_KEY)) {
 				return yield* new TinybirdOrgTokenConfigError({
@@ -213,6 +200,43 @@ export class TinybirdOrgTokenService extends Context.Service<
 				),
 			})
 			return token
+		})
+
+		// A token served from the cache gets no span: the caller's records the hit.
+		const getOrgReadToken = Effect.fnUntraced(function* (
+			orgId: OrgId,
+			use: OrgReadJwtUse = "raw-sql",
+			statement?: string,
+			rowFilters?: ReadonlyMap<string, string>,
+		) {
+			const datasourceNames =
+				statement === undefined
+					? datasourceNamesFor[use]
+					: namedIn(statement, datasourceNamesFor[use])
+			const nowMs = yield* Clock.currentTimeMillis
+			// Served from its own cache, and it never fails: a policy that cannot be read
+			// falls back there, so the read itself goes on. When a cache miss already resolved
+			// this org's horizon for its cache key, honor that pinned horizon so the token matches.
+			const horizon = yield* effectiveRetentionHorizon(orgId, retention.readHorizon)
+			// Tokens differ by use (their name), by the datasources they list, by the read horizon
+			// (a changed policy mints a new token instead of waiting out the old one) and by the rows
+			// a limited caller is kept to: an unlimited token is never the answer for a limited one.
+			const cacheKey = `${use}:${orgId}:${
+				statement === undefined ? "*" : Arr.join(datasourceNames, ",")
+			}:${readHorizonKey(horizon)}${
+				rowFilters === undefined ? "" : `:limited:${limitKey(datasourceNames, rowFilters)}`
+			}`
+			const cached = cache.get(cacheKey)
+			if (cached !== undefined && cached.expiresAt > nowMs) {
+				// Map iteration order is insertion order; refresh it on access so the
+				// fixed-size cache evicts the least-recently-used org.
+				cache.delete(cacheKey)
+				cache.set(cacheKey, cached)
+				yield* Effect.annotateCurrentSpan("maple.tinybird.jwt.cache_hit", true)
+				return cached.token
+			}
+			yield* Effect.annotateCurrentSpan("maple.tinybird.jwt.cache_hit", false)
+			return yield* mintToken({ orgId, use, datasourceNames, horizon, rowFilters, cacheKey, nowMs })
 		})
 
 		return { getOrgReadToken } satisfies TinybirdOrgTokenServiceApi

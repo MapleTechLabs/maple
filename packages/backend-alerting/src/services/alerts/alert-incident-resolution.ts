@@ -368,27 +368,16 @@ export const makeAlertIncidentResolution = (options: {
 			yield* announceRetiredIncidents(orgId, normalized, result.retired, result.timestamp, pushBudget)
 	})
 
-	const resolveOrphanedGroupIncidents = Effect.fn("AlertsService.resolveOrphanedGroupIncidents")(function* (
+	const resolveOrphans = Effect.fn("AlertsService.resolveOrphanedGroupIncidents")(function* (
 		orgId: OrgId,
 		ruleId: AlertRuleId,
 		normalized: NormalizedRule,
-		evaluatedGroups: HashSet.HashSet<string>,
+		orphaned: ReadonlyArray<AlertIncidentRow>,
 		timestamp: number,
-		openIncidents: ReadonlyArray<AlertIncidentRow>,
 		pushBudget: IncidentPushBudget,
 		claim: RuleClaim,
-		// Groups a rule that alerts on no data stopped expecting: resolved with no telemetry check.
-		expiredGroups: HashSet.HashSet<string> = HashSet.empty(),
+		expiredGroups: HashSet.HashSet<string>,
 	) {
-		// Supplied from the tick-head prefetch instead of re-read here. Only incidents whose
-		// group was NOT evaluated survive the filter, and this tick wrote nothing for those, so
-		// the snapshot agrees with a fresh read except for an out-of-band resolve since the tick
-		// began, which the `status = 'open'` guard on the resolve below turns into a no-op.
-		const orphaned = Arr.filter(
-			openIncidents,
-			(i) => !HashSet.has(evaluatedGroups, i.groupKey ?? UNGROUPED_GROUP_KEY),
-		)
-		if (orphaned.length === 0) return
 		yield* Effect.annotateCurrentSpan({
 			orgId,
 			"maple.alert.rule_id": ruleId,
@@ -530,6 +519,40 @@ export const makeAlertIncidentResolution = (options: {
 		yield* announceRetiredIncidents(orgId, normalized, written, timestamp, pushBudget)
 
 		yield* Effect.annotateCurrentSpan({ "maple.alert.orphans_resolved": written.length })
+	})
+
+	// Untraced: most evaluations orphan nothing, and only the resolve is worth a span.
+	const resolveOrphanedGroupIncidents = Effect.fnUntraced(function* (
+		orgId: OrgId,
+		ruleId: AlertRuleId,
+		normalized: NormalizedRule,
+		evaluatedGroups: HashSet.HashSet<string>,
+		timestamp: number,
+		openIncidents: ReadonlyArray<AlertIncidentRow>,
+		pushBudget: IncidentPushBudget,
+		claim: RuleClaim,
+		// Groups a rule that alerts on no data stopped expecting: resolved with no telemetry check.
+		expiredGroups: HashSet.HashSet<string> = HashSet.empty(),
+	) {
+		// Supplied from the tick-head prefetch instead of re-read here. Only incidents whose
+		// group was NOT evaluated survive the filter, and this tick wrote nothing for those, so
+		// the snapshot agrees with a fresh read except for an out-of-band resolve since the tick
+		// began, which the `status = 'open'` guard on the resolve below turns into a no-op.
+		const orphaned = Arr.filter(
+			openIncidents,
+			(i) => !HashSet.has(evaluatedGroups, i.groupKey ?? UNGROUPED_GROUP_KEY),
+		)
+		if (orphaned.length === 0) return
+		yield* resolveOrphans(
+			orgId,
+			ruleId,
+			normalized,
+			orphaned,
+			timestamp,
+			pushBudget,
+			claim,
+			expiredGroups,
+		)
 	})
 	return {
 		announceResolved,

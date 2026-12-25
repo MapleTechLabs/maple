@@ -9,7 +9,7 @@
 	},
 	"scripts": {
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --noEmit"
 	},
 	"dependencies": {
 		"@maple/primitives": "workspace:*",

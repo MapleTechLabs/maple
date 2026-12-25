@@ -13,6 +13,7 @@ import {
 	PlanetScaleWebhookQueue,
 	RepoScanQueue,
 	VcsBackfillQueue,
+	VcsCiQueue,
 	VcsSyncQueue,
 } from "../resources/queues"
 import type { ApiPortsLayer } from "./bindings"
@@ -36,6 +37,9 @@ const VCS_BACKFILL_CONSUMER = {
 	...VCS_SYNC_CONSUMER,
 	maxConcurrency: 8,
 } satisfies Cloudflare.Queues.MessagesProps
+// Same retries and batching as the webhook queue. A CI job waits on its log for up to 30 seconds, so
+// `maxConcurrency` caps the log copies running at once, apart from the webhooks' own two.
+const VCS_CI_CONSUMER = VCS_SYNC_CONSUMER
 // A repository scan runs gitleaks and Trivy in the sandbox for up to ~12 minutes: one per
 // invocation, so a batch never holds several back to back past the consumer's wall time.
 const REPO_SCAN_CONSUMER = {
@@ -63,7 +67,7 @@ const AUDIT_EVENTS_CONSUMER = {
 } satisfies Cloudflare.Queues.MessagesProps
 
 /**
- * Attaches the six consumers to the host at plan time and their listeners
+ * Attaches the seven consumers to the host at plan time and their listeners
  * at runtime. Needs `Queues.EventSourceLive`.
  */
 export const registerQueueConsumers = (
@@ -82,6 +86,14 @@ export const registerQueueConsumers = (
 		// Same handler, own consumer: a scheduled sync's backlog drains here without holding up webhooks.
 		const vcsBackfillQueue = yield* VcsBackfillQueue
 		yield* Cloudflare.Queues.consumeQueueMessages(vcsBackfillQueue, VCS_BACKFILL_CONSUMER, (stream) =>
+			Effect.flatMap(Stream.runCollect(stream), (messages) =>
+				consumeVcsSyncBatch(ports, env, vcsSyncCaches, messages),
+			),
+		)
+		// Same handler, own consumer: a CI job's log copy holds up only other CI jobs. The webhook consumer
+		// above still accepts CI jobs, which an older version of this Worker sent there.
+		const vcsCiQueue = yield* VcsCiQueue
+		yield* Cloudflare.Queues.consumeQueueMessages(vcsCiQueue, VCS_CI_CONSUMER, (stream) =>
 			Effect.flatMap(Stream.runCollect(stream), (messages) =>
 				consumeVcsSyncBatch(ports, env, vcsSyncCaches, messages),
 			),

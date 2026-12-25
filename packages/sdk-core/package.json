@@ -16,7 +16,7 @@
 		"./browser/web-vitals": "./src/browser/web-vitals.ts"
 	},
 	"scripts": {
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --checkers 1 --noEmit",
 		"test": "vitest run"
 	},
 	"dependencies": {

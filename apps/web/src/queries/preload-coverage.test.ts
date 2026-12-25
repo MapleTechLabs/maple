@@ -84,6 +84,7 @@ describe("page preloads warm the entries the page watches", () => {
 	it.each([
 		{ hint: { ...DEFAULT_HINT, seen: true, hasSampling: true }, search: {} },
 		{ hint: DEFAULT_HINT, search: { environment: "staging" } },
+		{ hint: DEFAULT_HINT, search: {} },
 	])("overview %j: the entry, then every read before the facets answer", ({ hint, search }) => {
 		const props = overviewFixtureProps("org_preload", search, {})
 		const s = Story.start(OperatorOverviewNoDeps, props).resolve(
@@ -95,8 +96,8 @@ describe("page preloads warm the entries the page watches", () => {
 		s.loaded("entry", entry)
 		const reads = overviewReadsAt(props.context, props.search, entry)
 		allWatched(reads, s.queryInfo)
-		// A sampled org's refinement starts beside the series; an unseen org waits on the facets.
-		expect(Arr.map(coverage(reads, s.queryInfo), (read) => read.query).length).toBe(hint.seen ? 8 : 4)
+		// A sampled org's refinement starts beside the series; an unseen org warms the likely reads.
+		expect(Arr.map(coverage(reads, s.queryInfo), (read) => read.query).length).toBe(hint.seen ? 8 : 7)
 	})
 
 	it("overview: a remembered order's reads start before the facets and the probes", () => {

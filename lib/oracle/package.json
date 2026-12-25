@@ -11,7 +11,7 @@
 	},
 	"scripts": {
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --noEmit"
 	},
 	"dependencies": {
 		"@anomaly/tear": "0.4.0",

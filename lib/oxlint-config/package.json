@@ -22,7 +22,7 @@
 		"prepack": "node scripts/build-anti-slop.mjs",
 		"sync:effect": "node scripts/sync-effect-preset.mjs",
 		"smoke": "node scripts/smoke.mjs",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --noEmit"
 	},
 	"devDependencies": {
 		"@oxlint/plugins": "1.97.0"

@@ -101,7 +101,8 @@ export const makeInstallationStore = (
 
 	// THE external → internal resolver for installations. Returns the whole row
 	// (including our internal `id`) so callers never need a resolve-then-refetch.
-	const resolveInstallation = Effect.fn("VcsRepository.resolveInstallation")(function* (
+	// Untraced: one row read, whose statement span stays. Every queued job starts with it.
+	const resolveInstallation = Effect.fnUntraced(function* (
 		provider: VcsProviderId,
 		externalInstallationId: string,
 	) {

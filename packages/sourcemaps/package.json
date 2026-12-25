@@ -11,7 +11,7 @@
 		"./vite": "./src/vite.ts"
 	},
 	"scripts": {
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --noEmit"
 	},
 	"dependencies": {
 		"@effect/platform-node": "catalog:effect",

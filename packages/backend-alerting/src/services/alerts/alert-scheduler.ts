@@ -58,6 +58,7 @@ import {
 	SLOWDOWN_AFTER_LIMIT_FAILURES,
 } from "./alert-evaluation-errors"
 import { closeSignalEpisode, wakeFlowRunsAfterCommit } from "./alert-flow-routing"
+import { makeEarlyDeliveryWakes } from "./alert-delivery-wakes"
 import { planAbsentGroups, type AbsentGroupPlan } from "./absent-groups"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
 import { makeIncidentPushBudget } from "./alert-push-budget"
@@ -622,6 +623,7 @@ export const makeAlertScheduler = (options: {
 				),
 			)
 		const evaluatedRules = yield* Ref.make(0)
+		const earlyWakes = yield* makeEarlyDeliveryWakes
 		// Orgs whose warehouse was down (5xx or unreachable) on a rule this tick.
 		// Their other rules are skipped rather than evaluated: each would fail the
 		// same way while holding one of the five evaluation lanes. A timeout does
@@ -1226,12 +1228,14 @@ export const makeAlertScheduler = (options: {
 									),
 								)
 							: evaluateClaimedRule(row, timestamp, startedAt, logCount).pipe(
+									earlyWakes.wakeAfterRule(row),
 									Effect.andThen(Ref.update(evaluatedRules, (n) => Num.increment(n))),
 								),
 					),
 				{ concurrency: lane.concurrency, unordered: true },
 			),
 			Stream.runDrain,
+			earlyWakes.settleAfter,
 		)
 
 		const claimsToRelease = yield* Ref.get(retryClaims)
