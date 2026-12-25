@@ -66,6 +66,10 @@ describe("the words for a next step", () => {
 		expect(stuck).toEqual([])
 	})
 
+	it("sends the person to the agent's chat for its questions", () => {
+		expect(textAt("answer_questions").detail).toContain("in its chat")
+	})
+
 	it("asks for the access to several tools at once", () => {
 		const migration = MIGRATION_AT.needs_access
 		const { title, main, rows } = nowText(
@@ -96,6 +100,12 @@ describe("the words for a next step", () => {
 		expect(title).toBe("2 of 4 services send live data")
 		expect(Arr.map(rows, (row) => row.title)).toEqual(["web", "email-worker"])
 		expect(main).toMatchObject({ _tag: "Continue" })
+		const first = Arr.map(going.services, (service, index) =>
+			index === 0 ? service : { ...service, live_since: null },
+		)
+		expect(nowText("services_going_live", { ...going, services: first }, CLOCK).title).toBe(
+			"1 of 4 services sends live data",
+		)
 		expect(nowText("services_going_live", { ...going, scope: "live" }, CLOCK).main).toBeNull()
 	})
 
@@ -283,6 +293,13 @@ describe("what follows from a migration", () => {
 		expect(importedShare({ ...row, records: null, days: 10, uploaded_days: 5 })).toBe(0.5)
 	})
 
+	it("keeps the usage of what was imported when the history is lowered to nothing", () => {
+		const migration = MIGRATION_AT.importing
+		const history = Arr.map(migration.history, (row) => ({ ...row, days: 0, selected_days: 0 as const }))
+		expect(usageOf(migration).total).toBeGreaterThan(0)
+		expect(usageOf({ ...migration, history }).total).toBe(usageOf(migration).total)
+	})
+
 	it("keeps a prompt to copy by hand until the migration moved on", () => {
 		const migration = MIGRATION_AT.waiting_for_agent
 		const held = {
@@ -323,7 +340,11 @@ describe("what follows from a migration", () => {
 			Arr.map(trailSteps({ ...choice, scope }), (step) => step.label)
 		expect(labels("history")).toEqual(["Connect", "Find tools", "History", "Check"])
 		expect(labels("live")).toEqual(["Connect", "Find tools", "Live data", "Check"])
-		expect(stepPosition(MIGRATION_AT.offer_removal)).toBeNull()
+		const { offer_removal, stopped } = MIGRATION_AT
+		expect(stepPosition(offer_removal)).toBeNull()
+		const next_step = { ...stopped.next_step, step: "remove" as const }
+		expect(stepPosition({ ...stopped, next_step })).toBeNull()
+		expect(stepPosition(stopped)).toBe("Step 4 of 5: History")
 	})
 
 	it("has a tab for each kind the agent reported about a tool", () => {

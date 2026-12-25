@@ -174,9 +174,16 @@ const requireRoom = Effect.fnUntraced(function* (
 			.limit(1),
 	)
 	if (begun.length > 0) return
+	const [migration] = yield* db.run(
+		PG.from(Migrations)
+			.select("importApprovedAt")
+			.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
+	)
 	return yield* new MigrationImportBusyError({
 		message:
-			"Maple is still importing what was sent. The runner waits and goes on by itself. Nothing to do.",
+			migration?.importApprovedAt == null
+				? "Enough history waits in Maple. Its import begins once the person starts it on the migration page. The runner waits and goes on by itself."
+				: "Maple is still importing what was sent. The runner waits and goes on by itself. Nothing to do.",
 	})
 })
 

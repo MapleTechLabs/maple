@@ -295,15 +295,19 @@ export class TurnOnDifferingAlerts extends Command.Service<TurnOnDifferingAlerts
 			MapleApiV2Client,
 			(client) =>
 				({ id, items }) =>
-					client.migrations.update({ params: { id }, payload: { accept_items: items } }).pipe(
-						Effect.andThen(
-							client.migrations.enableAlerts({
+					Effect.gen(function* () {
+						const accepted = yield* client.migrations
+							.update({ params: { id }, payload: { accept_items: items } })
+							.pipe(settledChange("accept"))
+						if (accepted.failure !== null) return accepted
+						// The decision is saved by now, so a failure here is about the alerts alone.
+						return yield* client.migrations
+							.enableAlerts({
 								params: { id },
 								payload: { item_ids: Arr.map(items, (item) => item.id) },
-							}),
-						),
-						settledChange("accept"),
-					),
+							})
+							.pipe(settledChange("enable_alerts"))
+					}),
 		),
 	)
 }

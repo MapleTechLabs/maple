@@ -83,7 +83,12 @@ const muted = (h: H, text: string) =>
 	Typography(h, { size: "ui", tone: "muted", className: "wrap-anywhere" }).children(text)
 
 type Column = Readonly<{ label: string; isWide?: boolean; isEnd?: boolean }>
-type Entry = Readonly<{ key: string; name: string; cells: ReadonlyArray<Part | null> }>
+type Entry = Readonly<{
+	key: string
+	name: string
+	phoneDetail: string | null
+	cells: ReadonlyArray<Part | null>
+}>
 
 /** The first column names the entry; a phone shows only those that are not `isWide`. */
 const EntryTable = (h: H, label: string, columns: ReadonlyArray<Column>, entries: ReadonlyArray<Entry>) => {
@@ -108,6 +113,12 @@ const EntryTable = (h: H, label: string, columns: ReadonlyArray<Column>, entries
 					.children(
 						WrappingTableCell(h, classOf(0)).children(
 							Typography(h, { size: "ui", className: "wrap-anywhere" }).children(entry.name),
+							entry.phoneDetail !== null &&
+								Typography(h, {
+									size: "xs",
+									tone: "muted",
+									className: "wrap-anywhere @2xl/page:hidden",
+								}).children(entry.phoneDetail),
 						),
 						...Arr.map(entry.cells, (cell, index) =>
 							(Num.increment(index) === last ? TableCell : WrappingTableCell)(
@@ -137,6 +148,11 @@ const servicesTable = (h: H, migration: V2Migration, tool: V2MigrationTool, limi
 		Arr.map(services, (service) => ({
 			key: service.name,
 			name: service.name,
+			phoneDetail:
+				Arr.join(
+					Arr.getSomes([Option.fromNullOr(service.runtime), Option.fromNullOr(service.setup_path)]),
+					", ",
+				) || null,
 			cells: [
 				muted(h, service.runtime ?? NONE),
 				...(hasRepositories ? [muted(h, service.repository ?? NONE)] : []),
@@ -156,6 +172,7 @@ const dataTable = (h: H, migration: V2Migration, tool: V2MigrationTool) =>
 		Arr.map(signalsOf(migration, tool.id), (signal) => ({
 			key: signal.signal,
 			name: SIGNAL_LABEL[signal.signal],
+			phoneDetail: null,
 			cells:
 				signal.unavailable !== null
 					? [muted(h, signal.unavailable), muted(h, NONE)]
@@ -179,6 +196,7 @@ const itemsTable = (h: H, tab: ToolTab, tool: V2MigrationTool, items: ReadonlyAr
 		Arr.map(items, (item) => ({
 			key: item.id,
 			name: item.name,
+			phoneDetail: item.detail ?? item.reason,
 			cells: [
 				muted(h, item.detail ?? item.reason ?? NONE),
 				item.source_url === null

@@ -1213,6 +1213,18 @@ describe("the check", () => {
 		),
 	)
 
+	it.effect("takes one decision per call", () =>
+		withDb(() =>
+			Effect.gen(function* () {
+				yield* start()
+				for (const decision of [{}, { scope: "live", import: "pause" }] as const) {
+					const refused = yield* Effect.flip(decide(decision))
+					expect(refused).toBeInstanceOf(MigrationInvalidError)
+				}
+			}),
+		),
+	)
+
 	it.effect("does not ask again about an alert that was kept off after the check", () =>
 		withDb((db) =>
 			Effect.gen(function* () {

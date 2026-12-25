@@ -131,7 +131,10 @@ export const migrationUpdate: Update = {
 				$.model.confirm !== null && CONFIRMED_KIND[$.model.confirm.question._tag] === kind
 					? null
 					: $.model.confirm,
-			sheet: kind === "accept" && $.model.sheet?._tag === "Difference" ? null : $.model.sheet,
+			sheet:
+				(kind === "accept" || kind === "enable_alerts") && $.model.sheet?._tag === "Difference"
+					? null
+					: $.model.sheet,
 		})
 		return isPartial
 			? next.run(toast("error", "Some alerts are still off", "Try again, or leave them off."))
@@ -154,7 +157,7 @@ export const migrationUpdate: Update = {
 		const migration = latestValueOf($.queries.migration)
 		return migration === null || $.model.pending !== null
 			? $.model
-			: $.evolve({ pending: "accept" }).run(
+			: $.evolve({ pending: "enable_alerts" }).run(
 					TurnOnDifferingAlerts.make({
 						orgId: $.props.context.orgId,
 						id: migration.id,

@@ -180,7 +180,11 @@ export const HistoryChoice = (h: H, state: PageState, migration: V2Migration) =>
 			...Arr.map(issueRows(migration), ({ tool, name, records }) =>
 				ChoiceRow(h, {
 					key: `${tool}-issues`,
-					name: NameCell(h, { mark: ToolMark(h, tool, name), name: SIGNAL_LABEL.issues }),
+					name: NameCell(h, {
+						mark: ToolMark(h, tool, name),
+						name: SIGNAL_LABEL.issues,
+						phoneDetail: records === 0 ? null : records.toLocaleString("en-US"),
+					}),
 					period: Typography(h, { size: "ui", tone: "muted" }).children("All"),
 					size: records === 0 ? "" : records.toLocaleString("en-US"),
 					cost: "$0",

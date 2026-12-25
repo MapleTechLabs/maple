@@ -554,7 +554,13 @@ export class MigrationService extends Context.Service<
 			})
 			return yield* report(orgId, { wakesImport: true }, (db, migration, now) =>
 				Effect.gen(function* () {
-					if (input.scope != null) yield* writeScope(db, migration, input.scope, now)
+					// The scope can end the import, so the two are never decided in one call.
+					if ((input.scope == null) === (input.import == null)) {
+						return yield* new MigrationInvalidError({
+							message: "Send either scope or import, one per call.",
+						})
+					}
+					if (input.scope != null) return yield* writeScope(db, migration, input.scope, now)
 					if (input.import == null) return
 					const lines = yield* setImport(db, migration, input.import).pipe(
 						Effect.catchTag("@maple/http/errors/MigrationConflictError", (error) =>

@@ -166,8 +166,9 @@ export const isShared = (migration: V2Migration, row: V2MigrationHistory): boole
 		(other) => other.signal === row.signal && other.tool !== row.tool && other.unavailable === null,
 	)
 
-const isRemoving = ({ next_step: { step, turn } }: V2Migration): boolean =>
-	step === "remove" || turn === "done"
+/** Every step of the trail is done. A migration that was stopped before stays where it was. */
+const isPastTrail = ({ next_step: { step, turn }, stopped_at }: V2Migration): boolean =>
+	step === "remove" || (turn === "done" && stopped_at === null)
 
 /** The steps this migration has. Without a scope yet, all of them. */
 const stepsOf = ({ scope }: V2Migration): ReadonlyArray<TrailStep> =>
@@ -198,7 +199,7 @@ const answerOf = (migration: V2Migration, step: TrailStep): string => {
 
 /** Where the current step is among them; past the last one once nothing is left but the removal. */
 const positionOf = (migration: V2Migration, steps: ReadonlyArray<TrailStep>): number =>
-	isRemoving(migration) && migration.stopped_at === null
+	isPastTrail(migration)
 		? steps.length
 		: Option.getOrElse(
 				Arr.findFirstIndex(steps, (step) => step === migration.next_step.step),

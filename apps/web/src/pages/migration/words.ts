@@ -174,7 +174,7 @@ const accessRow = (tool: V2MigrationTool): NowRow => {
 /** "12 of 15 services send live data". */
 const servicesLiveLabel = (migration: V2Migration): string => {
 	const live = liveServices(migration).length
-	return `${live} of ${countLabel(plannedServices(migration).length, "service")} send live data`
+	return `${live} of ${countLabel(plannedServices(migration).length, "service")} ${live === 1 ? "sends" : "send"} live data`
 }
 
 /** Nothing arrived yet, each with the way to go on without it. The last service can't be left out. */
@@ -430,7 +430,7 @@ const textOf = (code: MigrationNextStepCode, migration: V2Migration | null, cloc
 			const ready = migration?.alerts_to_turn_on ?? []
 			return {
 				title: `Turn on ${countLabel(ready.length, "alert")} in Maple`,
-				detail: "They fire exactly when your old ones do. The old ones stay on too, so you may get both.",
+				detail: "They fire when your old ones do, so you may get both. You can also turn them on later under Alerts.",
 				main: { _tag: "TurnOnAlerts", itemIds: Arr.map(ready, ({ id }) => id) },
 				others: [{ _tag: "LeaveAlertsOff", label: "Not now" }],
 			}

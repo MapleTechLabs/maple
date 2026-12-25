@@ -59,7 +59,11 @@ export const historyRangeOf = (
 	const firstLive = firstLiveAt(services)
 	// Imported data expires like live data, so the days Maple keeps count from now, not from the switch.
 	const start = Num.max(
-		Num.subtract(firstLive ?? now, Num.multiply(count, MIGRATION_DAY_MS)),
+		// From the moment after the last one that is imported, so a full last day counts as one day.
+		Num.subtract(
+			firstLive === null ? now : Num.increment(firstLive),
+			Num.multiply(count, MIGRATION_DAY_MS),
+		),
 		Num.subtract(now, Num.multiply(days.kept, MIGRATION_DAY_MS)),
 	)
 	const live = Arr.getSomes(Arr.map(services, (service) => Option.fromNullOr(service.liveSince)))

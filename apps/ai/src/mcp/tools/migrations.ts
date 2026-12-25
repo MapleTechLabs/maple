@@ -307,7 +307,7 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 		...common,
 		name: "update_migration",
 		title: "Update Migration",
-		description: `Pass on what the person decided in your chat. scope: what moves. both, live (new data only, no import) or history (import only, no change to their code). They can change it until the import starts. import: pause holds back what is not imported yet, resume goes on, also after the import stopped. Only the person can start the import, on the migration page. ${OPEN_MIGRATION}`,
+		description: `Pass on what the person decided in your chat, one of the two per call. scope: what moves. both, live (new data only, no import) or history (import only, no change to their code). They can change it until the import starts. import: pause holds back what is not imported yet, resume goes on, also after the import stopped. Only the person can start the import, on the migration page. ${OPEN_MIGRATION}`,
 		parameters: Schema.Struct({
 			scope: Schema.optional(Schema.NullOr(MigrationScope)).annotate({
 				description: "What moves, as the person said",
@@ -318,8 +318,11 @@ export function registerMigrationTools(server: McpToolRegistrar) {
 		}),
 		phrases: ["Passing on your decision"],
 		handler: Effect.fn("McpTool.updateMigration")(function* (params) {
-			return yield* report("update_migration", "scope", "Passed on.", (migrations, orgId) =>
-				migrations.reportDecision(orgId, params),
+			return yield* report(
+				"update_migration",
+				params.scope == null ? "import" : "scope",
+				"Passed on.",
+				(migrations, orgId) => migrations.reportDecision(orgId, params),
 			)
 		}),
 		render: renderReport,

@@ -334,6 +334,19 @@ describe("MigrationFilesService", () => {
 			const busy = yield* Effect.flip(upload(otherDay))
 			assert.strictEqual(busy._tag, "@maple/http/errors/MigrationImportBusyError")
 			assert.include(busy.message, "waits and goes on by itself")
+			const setApproved = (importApprovedAt: number | null) =>
+				Database.use((database) =>
+					database.execute((db) =>
+						db.run(
+							PG.update(Migrations)
+								.set({ importApprovedAt })
+								.where(($) => [$.orgId.eq(ORG)]),
+						),
+					),
+				)
+			yield* setApproved(null)
+			assert.include((yield* Effect.flip(upload(otherDay))).message, "once the person starts it")
+			yield* setApproved(NOW)
 			assert.isTrue((yield* upload(fileOf([log("a")], { checkOnly: true }))).accepted)
 			// The day that was begun may be finished.
 			assert.isTrue((yield* upload(fileOf([log("a")], { part: 27 }))).accepted)

@@ -137,6 +137,7 @@ it("takes a person's word for a merge, and locks the other changes until the API
 						pull_request_merged: "https://github.com/acme/shop/pull/2184",
 					}),
 				)
+				s.expect(button("I merged it")).toBeDisabled()
 				s.resolve(ChangeMigration, settled("merged", MIGRATION_AT.waiting_for_data))
 			}),
 		),
@@ -374,7 +375,8 @@ it("asks once for each reason items differ, and decides about all of them togeth
 						items: seenOf("alert"),
 					}),
 				)
-				s.resolve(TurnOnDifferingAlerts, settled("accept", MIGRATION_AT.review_check))
+				s.resolve(TurnOnDifferingAlerts, settled("enable_alerts", MIGRATION_AT.review_check))
+				s.expect(HtmlLocator.role("dialog")).toHaveCount(0)
 				s.click(button("Finish"))
 				s.expectExact(changeRequest("review", { finish_review: true }))
 				s.resolve(ChangeMigration, settled("review", MIGRATION_AT.offer_removal))
@@ -435,6 +437,30 @@ it("locks what a viewer may not change", async () => {
 				const s = yield* showing(MIGRATION_AT.choose_history, {}, Policy.grantsOf(["org:analyst"]))
 				s.expect(button("Start import")).toBeDisabled()
 				s.expect(button("History of Logs: 30 days")).toHaveCount(0)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("says how far each part of the import is, and what holds it up", async () => {
+	const { import_paused: paused } = MIGRATION_AT
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* showing({
+					...paused,
+					item_counts: [],
+					tools: Arr.map(paused.tools, (tool) =>
+						tool.id === "posthog" ? { ...tool, state: "skipped" as const } : tool,
+					),
+					history: Arr.map(paused.history, (row) =>
+						row.signal === "logs" ? { ...row, refused_records: 120 } : row,
+					),
+				})
+				s.expect(Locator.text("18 of 30 days, 120 records could not be read")).toExist()
+				s.expect(Locator.text("Left out", { exact: true })).toHaveCount(1)
+				// Logs, metrics and the errors, which come last.
+				s.expect(Locator.text("Paused", { exact: true })).toHaveCount(3)
 			}),
 		),
 	).resolves.toBeUndefined()
