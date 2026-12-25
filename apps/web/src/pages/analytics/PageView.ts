@@ -13,7 +13,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { activeFilterChips } from "./model/filters"
+import { activeFilterChips, replayFiltersOf } from "./model/filters"
 import { PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
 import { UnderlineTabLink } from "../../kit/LinkTabStrip"
 import { shownTimeSearch } from "../../kit/view-tabs"
@@ -68,7 +68,10 @@ const ReplaysLink = (h: H, model: Model) => {
 			size: "sm",
 			href: hrefOf(
 				AppRoute.Replays({
-					search: shownTimeSearch(search, DEFAULT_PRESET),
+					search: {
+						...shownTimeSearch(search, DEFAULT_PRESET),
+						...replayFiltersOf(filtersOf(search)),
+					},
 				}),
 			),
 		},
