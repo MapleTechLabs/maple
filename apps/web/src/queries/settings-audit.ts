@@ -4,9 +4,9 @@ import { AuditActorType, AuditOutcome } from "@maple/domain/http"
 import { V2AuditLogEntry } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Array as Arr, Clock, DateTime, Effect, Option, Schema } from "effect"
-import { memberDisplayName } from "../pages/settings/shared/members"
 import { MapleApiV2Client } from "../platform/api-clients"
 import { clerkTry, currentClerkOrganization } from "../platform/clerk"
+import { fetchAllMembers, MEMBERS_PAGE_SIZE } from "./settings-sso"
 
 const AUDIT_LOG_PAGE_LIMIT = 50
 
@@ -163,21 +163,13 @@ export class ListAuditMembers extends Query.Service<ListAuditMembers>()("maple/L
 		Effect.succeed(() =>
 			currentClerkOrganization.pipe(
 				Effect.flatMap((organization) =>
-					clerkTry("", () => organization.getMemberships({ pageSize: 100 })),
+					fetchAllMembers((initialPage) =>
+						clerkTry("", () =>
+							organization.getMemberships({ initialPage, pageSize: MEMBERS_PAGE_SIZE }),
+						),
+					),
 				),
-				Effect.map((page) =>
-					Arr.flatMap(page.data, (membership) => {
-						const userId = membership.publicUserData?.userId
-						return userId === undefined || userId === null
-							? []
-							: [
-									{
-										value: userId,
-										label: memberDisplayName(membership.publicUserData) ?? userId,
-									},
-								]
-					}),
-				),
+				Effect.map(Arr.map((member) => ({ value: member.userId, label: member.name }))),
 				Effect.orElseSucceed((): ReadonlyArray<PersonOption> => []),
 			),
 		),
