@@ -181,7 +181,7 @@ export class InsertBatcher {
 			else if (statement.parts.length === 1 && statement.parts[0] !== undefined)
 				statement.parts[0].owner.queued.failure = { datasource, cause: inserted.failure }
 			else
-				this.#retryAlone(
+				this.#retryInHalves(
 					datasource,
 					Arr.map(statement.parts, ({ owner }) => owner),
 					inserted.failure,
@@ -190,16 +190,43 @@ export class InsertBatcher {
 	}
 
 	/**
-	 * A shared statement fails whole, so retry each export alone and only the one
-	 * with a row the engine refuses fails. Two failures in a row read as the table
-	 * failing for everyone (too many parts, memory), and the rest fail untried.
+	 * A shared statement fails whole, so halve it until only the export with a row the
+	 * engine refuses fails: a few inserts, not one per export. Two exports failing in a
+	 * row read as the table failing for everyone (memory), and the rest fail untried.
 	 */
-	#retryAlone(datasource: string, parts: ReadonlyArray<QueuedPart>, cause: unknown): void {
+	#retryInHalves(datasource: string, parts: ReadonlyArray<QueuedPart>, cause: unknown): void {
 		let failedInARow = 0
-		for (const part of parts) {
-			if (failedInARow >= 2) part.queued.failure = { datasource, cause }
-			else failedInARow = this.#insertAlone(datasource, part) ? 0 : Num.increment(failedInARow)
+		const retry = (half: ReadonlyArray<QueuedPart>): void => {
+			const first = half[0]
+			if (first === undefined) return
+			if (failedInARow >= 2) for (const part of half) part.queued.failure = { datasource, cause }
+			else if (half.length === 1)
+				failedInARow = this.#insertAlone(datasource, first) ? 0 : Num.increment(failedInARow)
+			else if (this.#insertTogether(datasource, half)) failedInARow = 0
+			else split(half)
 		}
+		const split = (whole: ReadonlyArray<QueuedPart>): void => {
+			const [left, right] = Arr.splitAt(whole, Math.ceil(whole.length / 2))
+			retry(left)
+			retry(right)
+		}
+		split(parts)
+	}
+
+	/** Part of a statement that failed, so it fits in one. */
+	#insertTogether(datasource: string, parts: ReadonlyArray<QueuedPart>): boolean {
+		return Arr.every(
+			buildBatchedInsertStatements(
+				datasource,
+				Arr.map(parts, (part) => ({ owner: part, ndjson: part.ndjson })),
+			),
+			(statement) => {
+				if (Result.isFailure(Result.try(() => this.#db.exec(statement.sql)))) return false
+				for (const { owner, rowCount } of statement.parts)
+					owner.queued.accepted = Num.sum(owner.queued.accepted, rowCount)
+				return true
+			},
+		)
 	}
 
 	#insertAlone(datasource: string, part: QueuedPart): boolean {

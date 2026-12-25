@@ -302,10 +302,10 @@ export const applyRawTelemetryRetentionFloor = (db: Pick<Chdb, "query" | "exec">
  *
  * The C API has no separate data stream: every INSERT inlines its NDJSON as a
  * string literal, and the parser reads the whole statement against
- * `max_query_size` (default 256 KiB). `buildInsertStatements` chunks batches
- * under that, but it cannot split a single row — a span carrying a large
- * attribute (a request body, a stack, a prompt) still arrives as one line and
- * was rejected with "Code: 62 … Max query size exceeded" at the literal. The
+ * `max_query_size` (default 256 KiB). `buildInsertStatements` fills statements
+ * to `MAX_ESCAPED_PAYLOAD_BYTES`, but it cannot split a single row: a span with a
+ * larger attribute (a request body, a stack, a prompt) still arrives as one line,
+ * and past the limit fails with "Code: 62 … Max query size exceeded". The
  * limit is a parser guard, not a buffer allocation, so raising it well past any
  * single OTLP row costs nothing.
  *
@@ -461,9 +461,9 @@ export class Chdb {
 		// never inherit a host-specific timezone.
 		db.exec("SET session_timezone = 'UTC'")
 		db.exec(`SET max_query_size = ${MAX_QUERY_SIZE_BYTES}`)
-		// An insert into `traces` feeds 28 views; pushing to them concurrently
-		// cuts a small export from ~100 ms to ~30 ms. A view on another view's
-		// target still runs after it; sibling views never read each other.
+		// An insert into `traces` feeds dozens of views; pushing to them concurrently
+		// more than halves a small export. A view on another view's target still
+		// runs after it; sibling views never read each other.
 		db.exec("SET parallel_view_processing = 1")
 		if (options.bootstrapSchema !== false) {
 			db.#bootstrap(options.schemaSql)
