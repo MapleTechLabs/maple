@@ -1,3 +1,4 @@
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
@@ -69,6 +70,11 @@ it("General tab", async () => {
 		Effect.gen(function* () {
 			const admin = yield* loaded(ADMIN, 1)
 			assert.strictEqual(leaveEligibilityOf(props(ADMIN), admin.queries), "last-admin")
+			const unread = yield* Story.make(GeneralTab, props(ADMIN))
+			unread.loaded("org", ACME_ORG)
+			assert.strictEqual(leaveEligibilityOf(props(ADMIN), unread.queries), "checking")
+			unread.loadFailed("admins", toLoadFailure("offline"))
+			assert.strictEqual(leaveEligibilityOf(props(ADMIN), unread.queries), "unknown")
 			admin.send(Msg.ClickedConfirmLeave()).expectNone()
 			const member = yield* loaded(MEMBER, 1)
 			assert.strictEqual(leaveEligibilityOf(props(MEMBER), member.queries), "allowed")
