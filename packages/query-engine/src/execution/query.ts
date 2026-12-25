@@ -94,7 +94,8 @@ const validateTenantScope = Effect.fn("WarehouseQueryService.validateTenantScope
 })
 
 export const makeQueries = (executeSql: ExecuteSql, resolveCapabilities: ResolveCapabilities) => {
-	const executeScopedSql = Effect.fn("WarehouseQueryService.executeScopedSql")(function* (
+	// Untraced: `executeSql` below records the statement and every caller has its own span.
+	const executeScopedSql = Effect.fnUntraced(function* (
 		tenant: ExecutionTenant,
 		compiled: ScopedStatement,
 		pipe: string,
@@ -193,7 +194,7 @@ export const makeQueries = (executeSql: ExecuteSql, resolveCapabilities: Resolve
 		})
 	})
 
-	const rawSqlQuery = Effect.fn("WarehouseQueryService.rawSqlQuery")(function* (
+	const rawSqlQuery = Effect.fnUntraced(function* (
 		tenant: ExecutionTenant,
 		sql: PreparedRawSqlSql,
 		options?: Pick<SqlQueryOptions, "profile" | "context" | "settings">,
