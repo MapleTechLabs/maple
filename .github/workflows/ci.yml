@@ -115,11 +115,9 @@ jobs:
                         - 'apps/*/alchemy.run.ts'
                         - 'apps/ingest/package.json'
                       # Everything gen-ui-kit-index.ts reads. A stale index on main must not fail a PR
-                      # that cannot have caused it.
+                      # that cannot have caused it. The wildcard covers a new KIT_ROOTS entry too.
                       kit-index:
-                        - 'packages/views/src/kit/**'
-                        - 'apps/web/src/kit/**'
-                        - 'apps/local-ui/src/kit/**'
+                        - '{apps,packages}/*/src/kit/**'
                         - 'scripts/gen-ui-kit-index.ts'
                       # Non-workspace files that affect the native local bundle; the workspace
                       # closure of `@maple/cli` + `@maple/local-ui` is computed by `plan-tests.ts`
