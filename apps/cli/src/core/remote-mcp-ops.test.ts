@@ -79,11 +79,13 @@ const NO_TRACE_FILTERS = {
 	httpMethod: Option.none(),
 	attributeKey: Option.none(),
 	attributeValue: Option.none(),
+	environment: Option.none(),
 	limit: 20,
 	offset: 0,
 }
 const NO_LOG_FILTERS = {
 	service: Option.none(),
+	environment: Option.none(),
 	severity: Option.none(),
 	search: Option.none(),
 	limit: 20,
@@ -243,6 +245,40 @@ describe("remote MCP operations map onto local output shapes", () => {
 			name: "mine_log_patterns",
 			arguments: { severity: "WARN" },
 		})
+	})
+
+	it("--env reaches the searches that page by offset and the log patterns", async () => {
+		reply = {
+			status: 200,
+			body: toolResult({
+				timeRange: TIME_RANGE,
+				totalSampled: 0,
+				sampleSize: 10000,
+				patterns: [],
+				traces: [],
+				logs: [],
+				totalCount: 0,
+				filters: { rootOnly: true },
+				spanLevel: false,
+			}),
+		}
+		const environment = Option.some("production")
+		await run((mcp) => RemoteMcp.searchTraces(mcp, { ...NO_TRACE_FILTERS, environment, offset: 20 }))
+		await run((mcp) =>
+			RemoteMcp.searchLogs(mcp, {
+				...NO_LOG_FILTERS,
+				range: RANGE,
+				traceId: Option.none(),
+				environment,
+				offset: 20,
+			}),
+		)
+		await run((mcp) => RemoteMcp.mineLogPatterns(mcp, { ...NO_LOG_FILTERS, range: RANGE, environment }))
+		expect(Arr.map(requests, (request) => request.body.params)).toMatchObject([
+			{ name: "search_traces", arguments: { environment: "production", offset: 20 } },
+			{ name: "search_logs", arguments: { environment: "production", offset: 20 } },
+			{ name: "mine_log_patterns", arguments: { environment: "production" } },
+		])
 	})
 
 	it("log-diff sends the windows as the previous and current periods, and maps them back", async () => {

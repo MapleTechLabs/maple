@@ -714,7 +714,7 @@ and the CLI decodes each answer with the tool's published output schema
 | `maple attributes keys` / `values`  | `explore_attributes`                                                  |
 | `maple traces --span-name/--offset` | `search_traces`                                                       |
 | `maple logs --offset`               | `search_logs`                                                         |
-| `maple log-patterns`                | `mine_log_patterns` (10k-log sample); with `--env`, a v2 100-log page |
+| `maple log-patterns`                | `mine_log_patterns` (10k-log sample)                                  |
 | `maple query "<sql>"`               | `run_sql`                                                             |
 | `maple span <trace> <span>`         | `inspect_span`                                                        |
 | `maple tables`                      | `describe_warehouse_tables`                                           |
@@ -740,9 +740,10 @@ maple query 'SELECT ServiceName, count() FROM traces WHERE $__orgFilter AND $__t
 
 **What still differs remotely.**
 
-- The MCP tools filter no deployment environment for span search, log search
-  and log patterns, so `--env` with `--span-name` is refused in both modes, and
-  remote `--env` with `--offset` is refused (v2 pages by cursor).
+- `--env` with `--span-name` or `--attr` is refused in both modes: local span
+  search filters root spans by environment.
+- Remote `--attributes` with `--offset` is refused: the search that takes an
+  offset returns no attributes.
 - `maple metrics show --env` is local-only: neither v2 nor the MCP tools filter
   metrics by environment.
 - `maple errors` names a service only when `--service` is given; the tool reports

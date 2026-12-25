@@ -47,7 +47,6 @@ import {
 	topOperations as obsTopOperations,
 	metricExemplars as obsMetricExemplars,
 	spanFidelity,
-	type MineLogPatternsOutput,
 	type SearchLogsOutput,
 	type SearchTracesOutput,
 	type ServiceEdge,
@@ -337,7 +336,7 @@ export const searchTraces = (p: {
 			}).pipe(withEnvironment(p.environment)),
 			// `/v2/traces/search` matches root spans on an exact name and pages by
 			// cursor. The MCP tool searches spans by substring, takes a numeric
-			// offset, and accepts an attribute filter, but filters no environment.
+			// offset, and accepts an attribute filter.
 			({
 				v2,
 				mcp,
@@ -350,8 +349,7 @@ export const searchTraces = (p: {
 						}),
 					)
 				}
-				return Option.isNone(p.environment) &&
-					(Option.isSome(p.spanName) || p.offset > 0 || Option.isSome(firstAttr))
+				return Option.isSome(p.spanName) || p.offset > 0 || Option.isSome(firstAttr)
 					? RemoteMcp.searchTraces(mcp, {
 							...p,
 							attributeKey: Option.map(firstAttr, (attr) => attr.key),
@@ -668,12 +666,10 @@ export const searchLogs = (p: {
 			offset: p.offset,
 			includeAttributes: p.includeAttributes,
 		}).pipe(withEnvironment(p.environment)),
-		// A numeric offset needs the MCP tool, which has no environment filter
-		// and no attributes; v2 then explains why --offset is unavailable.
+		// A numeric offset needs the MCP tool, whose rows carry no attributes; v2
+		// then explains why --offset is unavailable.
 		({ v2, mcp }): Effect.Effect<SearchLogsOutput, EitherFailure<"searchLogs">> =>
-			p.offset > 0 && Option.isNone(p.environment) && !p.includeAttributes
-				? RemoteMcp.searchLogs(mcp, p)
-				: Remote.searchLogs(v2, p),
+			p.offset > 0 && !p.includeAttributes ? RemoteMcp.searchLogs(mcp, p) : Remote.searchLogs(v2, p),
 		"list_logs",
 	)
 
@@ -702,10 +698,8 @@ export const mineLogPatterns = (p: {
 			}),
 			limit: p.limit,
 		}).pipe(withEnvironment(p.environment)),
-		// The MCP tool clusters a 10k-log sample server-side, as local mode does;
-		// it has no environment filter, so --env falls back to v2's 100-log page.
-		({ v2, mcp }): Effect.Effect<MineLogPatternsOutput, EitherFailure<"mineLogPatterns">> =>
-			Option.isNone(p.environment) ? RemoteMcp.mineLogPatterns(mcp, p) : Remote.mineLogPatterns(v2, p),
+		// The MCP tool clusters a 10k-log sample server-side, as local mode does.
+		({ mcp }) => RemoteMcp.mineLogPatterns(mcp, p),
 		"list_logs",
 	)
 

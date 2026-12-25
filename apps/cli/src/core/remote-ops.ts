@@ -21,7 +21,6 @@ import {
 import { MetricName, ServiceName, SpanId, TraceId } from "@maple/domain"
 import { AlertIncidentPublicId, AlertRulePublicId, type V2AlertIncident } from "@maple/domain/http/v2"
 import { MAX_LIST_RANGE_SECONDS } from "@maple/query-engine"
-import { clusterLogPatterns } from "@maple/query-engine/observability"
 import type {
 	InspectTraceOutput,
 	LogEntry,
@@ -148,7 +147,7 @@ export const searchTraces = (
 	if (p.offset > 0) {
 		return unsupportedInRemote(
 			"list_traces",
-			"/v2/traces/search paginates by opaque cursor, and the search that takes --offset has no environment filter; drop --env to page with --offset.",
+			"/v2/traces/search paginates by opaque cursor, not by --offset.",
 		)
 	}
 	const limit = clampListLimit(p.limit)
@@ -385,9 +384,7 @@ export const searchLogs = (
 	if (p.offset > 0) {
 		return unsupportedInRemote(
 			"list_logs",
-			p.includeAttributes
-				? "/v2/logs/search paginates by opaque cursor, and the search that takes --offset returns no attributes; drop --attributes to page with --offset."
-				: "/v2/logs/search paginates by opaque cursor, and the search that takes --offset has no environment filter; drop --env to page with --offset.",
+			"/v2/logs/search paginates by opaque cursor, and the search that takes --offset returns no attributes; drop --attributes to page with --offset.",
 		)
 	}
 	const limit = clampListLimit(p.limit)
@@ -428,44 +425,6 @@ export const searchLogs = (
 		} satisfies SearchLogsOutput
 	})
 }
-
-export const mineLogPatterns = (
-	client: MapleV2Client,
-	p: {
-		range: Range
-		service: Option.Option<string>
-		severity: Option.Option<string>
-		search: Option.Option<string>
-		environment: Option.Option<string>
-		limit: number
-	},
-) =>
-	Effect.map(
-		client.logs.search({
-			payload: {
-				...toV2Window(p.range),
-				limit: V2_LIST_MAX,
-				filters: logFilters({ ...p, traceId: Option.none() }),
-			},
-		}),
-		(page) => {
-			// Clustering runs over whatever the API returns. v2 caps a page at 100,
-			// so remote mode samples far less than local's 10k default; the
-			// templates are the same, their counts are drawn from a smaller sample.
-			const rows = Arr.map(page.data, (l) => ({
-				body: l.body,
-				severityText: l.severity_text,
-				serviceName: l.service_name,
-			}))
-			const { patterns } = clusterLogPatterns(rows, p.limit)
-			return {
-				timeRange: p.range,
-				sampleSize: V2_LIST_MAX,
-				totalSampled: rows.length,
-				patterns,
-			}
-		},
-	)
 
 /**
  * v2 speaks snake_case resources; local mode returns the warehouse's
