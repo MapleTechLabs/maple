@@ -121,17 +121,21 @@ private struct LogsAttributeCard: View {
 	}
 }
 
-/// `09:41:12.384`: wall-clock time to the millisecond, 24-hour.
+/// `09:41:12.384`: wall-clock time to the millisecond, 24-hour, with the date (`Dec 21`) before
+/// it on any day but today.
 enum LogsTimestamp {
-	private static let formatter: DateFormatter = {
+	private static func formatter(_ format: String) -> DateFormatter {
 		let formatter = DateFormatter()
 		formatter.locale = Locale(identifier: "en_US_POSIX")
-		formatter.dateFormat = "HH:mm:ss.SSS"
+		formatter.dateFormat = format
 		return formatter
-	}()
+	}
+
+	private static let time = formatter("HH:mm:ss.SSS")
+	private static let dated = formatter("MMM d HH:mm:ss.SSS")
 
 	static func label(_ timestamp: String) -> String {
 		guard let date = ResolvedTimeWindow.parse(timestamp) else { return "" }
-		return formatter.string(from: date)
+		return (Calendar.current.isDateInToday(date) ? time : dated).string(from: date)
 	}
 }
