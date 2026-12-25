@@ -1004,6 +1004,9 @@ describe("CloudflareAnalyticsService", () => {
 			const first = yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
 			// The grant's total is unchanged; it is only split differently.
 			assert.strictEqual(first.callsMade, 20)
+			// Advancing the head never rewinds history that is already filled in.
+			const backfills = Arr.map(yield* loadStateRows, (row) => row.backfillAt)
+			assert.deepStrictEqual(Arr.dedupe(backfills), [BACKFILL_FLOOR])
 			const polls = named("CloudflareAnalyticsService.pollConnection")
 			const smallPoll = Option.getOrThrow(
 				Arr.findFirst(polls, (span) => span.attributes.get("maple.cloudflare.account_id") === SMALL),
