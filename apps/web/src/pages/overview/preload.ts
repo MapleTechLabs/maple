@@ -22,10 +22,10 @@ import { ReadHome } from "../../queries/overview-home"
 import { activeSections, type SectionId } from "../../data/overview-layout"
 import { allowedOf, viewerKey } from "./home"
 import {
-	canFetch,
 	environmentFilter,
 	type FacetsState,
 	facetsWindowAt,
+	likelyState,
 	refinementArgs,
 	type Search,
 	usageWindow,
@@ -53,12 +53,13 @@ export const telemetryReads = (
 		...(hasServices ? [preloadQuery(ListOpenAnomalies, { orgId })] : []),
 		...(hasTelemetry ? [preloadQuery(GetOverviewUsage, { orgId, ...usageWindow(window) })] : []),
 	]
-	if (!(hasServices || hasTelemetry) || !canFetch(facetsState)) return always
+	if (!(hasServices || hasTelemetry)) return always
 	const scoped = {
 		orgId,
 		startTime: window.startTime,
 		endTime: window.endTime,
-		environments: environmentFilter(facetsState),
+		// A first visit warms the likely reads, as the page does.
+		environments: environmentFilter(likelyState(facetsState) ?? facetsState),
 	}
 	const refinement = hasTelemetry ? refinementArgs(scoped, Option.none(), entry.hint) : undefined
 	return [
