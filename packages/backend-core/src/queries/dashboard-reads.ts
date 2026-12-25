@@ -419,8 +419,8 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 
 	/**
 	 * The caller's window grown to the trace's index bounds (a day either side is checked), when
-	 * the trace runs past it. None when it fits, or on a failed or slow lookup: the check never
-	 * holds or fails the read.
+	 * the trace runs past it. `wider` is None when it fits, or on a failed or slow lookup (then
+	 * `isChecked` is false): the check never holds or fails the read.
 	 */
 	const widerWindow = (tenant: TenantContext, traceId: string, window: TraceWindow) => {
 		const startMs = parseWarehouseDateTime(window.startTime)
@@ -445,16 +445,17 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			Effect.tap((answer) =>
 				Option.isNone(answer) ? Effect.logWarning("trace window check hit its budget") : Effect.void,
 			),
-			Effect.map((answer) =>
-				Option.flatMap(Option.flatMap(answer, Option.fromNullishOr), (bounds) =>
+			Effect.map((answer) => ({
+				isChecked: Option.isSome(answer),
+				wider: Option.flatMap(Option.flatMap(answer, Option.fromNullishOr), (bounds) =>
 					grown(
 						DateTime.toEpochMillis(bounds.timestamp),
 						DateTime.toEpochMillis(bounds.endTimestamp),
 					),
 				),
-			),
+			})),
 			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
-			Effect.orElseSucceed((): Option.Option<TraceWindow> => Option.none()),
+			Effect.orElseSucceed(() => ({ isChecked: false, wider: Option.none<TraceWindow>() })),
 		)
 	}
 
@@ -527,13 +528,18 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			// trace that fits pays no extra round trip; one that ran longer is read again, wider.
 			const hintedRead = (window: TraceWindow) =>
 				Effect.gen(function* () {
-					const [hinted, wider] = yield* Effect.all(
+					const [hinted, { isChecked, wider }] = yield* Effect.all(
 						[
 							readSpans(tenant, payload, window, nowMs),
 							widerWindow(tenant, payload.traceId, window),
 						],
 						{ concurrency: 2 },
 					)
+					if (!isChecked) {
+						// Unchecked, an empty window is no proof of a missing trace, nor a part of its total.
+						if (hinted.rows.length === 0) return yield* probedRead
+						return { ...hinted, totalSpanCount: null }
+					}
 					if (Option.isNone(wider)) return hinted
 					// Past the cap already: a wider read could only be past it too, so it is only counted.
 					if (hinted.truncated) {
