@@ -1,10 +1,16 @@
 import { parseWhereClause } from "@maple/domain/where-clause"
 import { Array as Arr } from "effect"
 import { expect, it } from "vitest"
-import { defaultRuleForm } from "./form-utils"
-import { builtinToQueryDraft, isScopeUnwritable } from "./rule-modes"
+import { defaultRuleForm, type RuleFormState } from "./form-utils"
+import { builtinToQueryDraft, losesMeaningAsQuery } from "./rule-modes"
 
-it.each([
+const ruleForm = (fields: Partial<RuleFormState>): RuleFormState => ({
+	...defaultRuleForm(),
+	signalType: "error_rate",
+	...fields,
+})
+
+it.each<[string, Partial<RuleFormState>, boolean]>([
 	["no scope", {}, false],
 	["names with one quote kind", { serviceNames: [`say "hi"`], environments: ["it's"] }, false],
 	["a service with both", { serviceNames: [`api "blue" 'east'`] }, true],
@@ -12,9 +18,38 @@ it.each([
 	["two environments with one kind each", { environments: [`say "hi"`, "it's"] }, true],
 	["an excluded service with both", { excludeServiceNames: [`api "blue" 'east'`] }, true],
 	["excluded services with one kind each", { excludeServiceNames: [`say "hi"`, "it's"] }, false],
-])("an unwritable scope is one whose query the parser rejects: %s", (_name, scope, expected) => {
-	const form = { ...defaultRuleForm(), ...scope }
-	expect(isScopeUnwritable(form)).toBe(expected)
+])("a rule stays built-in when the parser rejects its scope: %s", (_name, scope, expected) => {
+	const form = ruleForm(scope)
+	expect(losesMeaningAsQuery(form)).toBe(expected)
 	const { warnings } = parseWhereClause(builtinToQueryDraft(form).whereClause)
 	expect(Arr.isReadonlyArrayNonEmpty(warnings)).toBe(expected)
+})
+
+it.each<[string, Partial<RuleFormState>, boolean]>([
+	["throughput below a floor", { signalType: "throughput", comparator: "lt" }, true],
+	["throughput at or below a floor", { signalType: "throughput", comparator: "lte" }, true],
+	[
+		"the same, alerting on no data",
+		{ signalType: "throughput", comparator: "lt", alertOnNoData: true },
+		false,
+	],
+	["throughput above a limit", { signalType: "throughput", comparator: "gt" }, false],
+	["an error rate below a floor", { comparator: "lt" }, false],
+	["apdex", { signalType: "apdex", comparator: "lt" }, true],
+])("a rule stays built-in when a query cannot judge it the same: %s", (_name, fields, expected) => {
+	expect(losesMeaningAsQuery(ruleForm(fields))).toBe(expected)
+})
+
+it("a query filters on the names a built-in rule would save", () => {
+	const draft = builtinToQueryDraft(
+		ruleForm({
+			serviceNames: [" checkout ", " "],
+			environments: ["  "],
+			excludeServiceNames: ["", " cron "],
+		}),
+	)
+	expect(draft.whereClause).toBe(
+		'root_only = true AND service.name = "checkout" AND service.name != "cron"',
+	)
+	expect(draft.groupBy).toEqual([])
 })

@@ -6,7 +6,7 @@ import type {
 	EscalationChainId,
 } from "@maple/domain/http"
 import { ANOMALY_SIGNALS } from "@maple/web-data/alerts/anomaly-rule"
-import { isScopeUnwritable, switchSignalKind } from "@maple/web-data/alerts/rule-modes"
+import { losesMeaningAsQuery, switchSignalKind } from "@maple/web-data/alerts/rule-modes"
 import { ALERT_TEMPLATES } from "../model/shared/templates"
 import { suggestCriticalThreshold } from "./derive"
 import { asFormState, fromFormState, type RuleForm } from "./form"
@@ -149,17 +149,12 @@ export const addId = (id: AlertDestinationId) => (ids: ReadonlyArray<AlertDestin
 export const removeId = (id: AlertDestinationId) => (ids: ReadonlyArray<AlertDestinationId>) =>
 	Arr.filter(ids, (existing) => existing !== id)
 
-/**
- * Templates fill the query builder. Apdex has no builder aggregation and some scopes cannot be
- * written as a filter: those stay Built-in.
- */
+/** Templates fill the query builder, unless the rule would lose something there: then Built-in. */
 export const pickTemplate = (form: RuleForm, templateId: string): RuleForm => {
 	const template = Arr.findFirst(ALERT_TEMPLATES, (candidate) => candidate.id === templateId)
 	if (Option.isNone(template)) return form
 	const applied = fromFormState(template.value.apply(form))
-	return applied.signalType === "apdex" || isScopeUnwritable(applied)
-		? applied
-		: switchKind(applied, "builder_query").form
+	return losesMeaningAsQuery(asFormState(applied)) ? applied : switchKind(applied, "builder_query").form
 }
 
 const MAX_TAGS = 20

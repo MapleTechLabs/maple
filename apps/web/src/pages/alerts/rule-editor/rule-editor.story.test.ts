@@ -68,6 +68,25 @@ describe("alert rule editor steps", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// a traffic floor fires on silence only as a Built-in rule, from the link and picked in the editor
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const linked = yield* story({ ...TEMPLATED, search: { template: "throughput_drop" } })
+					expect(linked.model.form?.signalType).toBe("throughput")
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: {} })
+					send(s, Msg.ClickedTemplate({ id: "throughput_drop" }))
+					expect(s.model.form?.signalType).toBe("throughput")
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// Apdex has no query, so its template stays Built-in
 		await expect(
 			run(

@@ -65,22 +65,45 @@ function aggregationBuiltin(aggregation: string): AlertSignalType | null {
 
 type RuleScope = Pick<RuleFormState, "serviceNames" | "environments" | "excludeServiceNames">
 
+/** Names as a built-in rule saves them: trimmed, empty ones dropped. */
+const savedNames = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
+	Arr.filter(
+		Arr.map(names, (name) => Str.trim(name)),
+		Str.isNonEmpty,
+	)
+
 /** The filters a built-in rule's scope becomes in a query, each with the text that gets quoted. */
-const scopeFilters = (
-	scope: RuleScope,
-): ReadonlyArray<{ readonly field: string; readonly value: string }> => [
-	...(scope.serviceNames.length > 0
-		? [{ field: "service.name =", value: Arr.join(scope.serviceNames, ",") }]
-		: []),
-	...(scope.environments.length > 0
-		? [{ field: "deployment.environment =", value: Arr.join(scope.environments, ",") }]
-		: []),
-	...Arr.map(scope.excludeServiceNames, (value) => ({ field: "service.name !=", value })),
-]
+const scopeFilters = (scope: RuleScope): ReadonlyArray<{ readonly field: string; readonly value: string }> =>
+	Arr.filter(
+		[
+			{ field: "service.name =", value: Arr.join(savedNames(scope.serviceNames), ",") },
+			{ field: "deployment.environment =", value: Arr.join(savedNames(scope.environments), ",") },
+			...Arr.map(savedNames(scope.excludeServiceNames), (value) => ({
+				field: "service.name !=",
+				value,
+			})),
+		],
+		({ value }) => value !== "",
+	)
 
 /** A scope no query can filter on: as a query, the rule would cover more than it names. */
-export const isScopeUnwritable = (scope: RuleScope): boolean =>
+const isScopeUnwritable = (scope: RuleScope): boolean =>
 	Arr.some(scopeFilters(scope), ({ value }) => hasNoWhereSpelling(value))
+
+/**
+ * A built-in throughput floor counts an empty window as zero and fires (`compileRulePlan`). A query
+ * skips that window, so it would miss traffic that stopped.
+ */
+const firesOnEmptyWindow = (
+	form: Pick<RuleFormState, "signalType" | "comparator" | "alertOnNoData">,
+): boolean =>
+	form.signalType === "throughput" &&
+	(form.comparator === "lt" || form.comparator === "lte") &&
+	!form.alertOnNoData
+
+/** Whether a built-in rule would watch something else, or less, once it is a query. */
+export const losesMeaningAsQuery = (form: RuleFormState): boolean =>
+	builtinAggregation(form.signalType) === null || firesOnEmptyWindow(form) || isScopeUnwritable(form)
 
 /** What a built-in rule filters on, as the editable query-builder draft. */
 export function builtinToQueryDraft(form: RuleFormState): QueryBuilderQueryDraft {
@@ -91,7 +114,7 @@ export function builtinToQueryDraft(form: RuleFormState): QueryBuilderQueryDraft
 	]
 	// A built-in rule over several services is evaluated once per service.
 	const groupBy =
-		form.serviceNames.length > 1 && !form.groupBy.includes("service.name")
+		savedNames(form.serviceNames).length > 1 && !form.groupBy.includes("service.name")
 			? ["service.name", ...form.groupBy]
 			: form.groupBy
 	const fresh = createQueryDraft(0)
