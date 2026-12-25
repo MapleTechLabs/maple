@@ -38,7 +38,7 @@ const itemLine = (item: ChatDigestItem): string => {
 			`${eventTypeEmoji(item.eventType)} [${linkText(item.ruleName)}](${item.linkUrl})`,
 			formatEventTypeLabel(item.eventType),
 			`${severityEmoji(item.severity)} ${formatSeverityLabel(item.severity)}`,
-			...(group === null ? [] : [`\`${group}\``]),
+			...(group === null ? [] : [`\`${truncate(group, 80)}\``]),
 		],
 		" · ",
 	)
