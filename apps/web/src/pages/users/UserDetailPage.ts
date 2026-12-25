@@ -280,8 +280,14 @@ const NotFound = (h: H, props: UserDetailProps) => {
 	const active = activeNamespace(usersSearch(props.search), props.context.pinnedNamespace)
 	return ResourceNotFound(h, {
 		title: "No activity from this user",
-		description: `No session, product event, span or log carried user.id ${props.userId} in this window${active === null ? "" : ` under the ${active} namespace`}. Widen the range, or check the id.`,
-		back: { href: "/users", label: "All users" },
+		description: `No session, product event, span or log carried user.id ${props.userId} in this window${active === null ? "" : ` under the ${active} namespace${props.context.pinnedNamespace === null ? "" : " pinned in the organization menu"}`}. Widen the range, or check the id.`,
+		back:
+			active === null || props.context.pinnedNamespace !== null
+				? { href: "/users", label: "All users" }
+				: {
+						href: userDetailHref(props.userId, { ...props.search, namespace: undefined }),
+						label: "Look in every namespace",
+					},
 	})
 }
 
