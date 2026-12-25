@@ -2,21 +2,15 @@
 import { MigrationId } from "@maple/primitives"
 import {
 	V2Migration,
-	V2MigrationDay,
 	V2MigrationItem,
 	V2MigrationSummary,
 	V2MigrationUpdateParams,
 } from "@maple/domain/http/v2"
-import {
-	MigrationCheckState,
-	MigrationFileSignal,
-	MigrationItemKind,
-	MigrationItemState,
-} from "@maple/domain/migration/model"
+import { MigrationCheckState, MigrationItemKind, MigrationItemState } from "@maple/domain/migration/model"
 import { openPendingClipboardWrite, writeClipboard } from "@maple/ui/lib/clipboard"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Command, Query } from "effect/ui"
-import { Effect, Option, Result, Schema } from "effect"
+import { Array as Arr, Effect, Option, Result, Schema } from "effect"
 import type { ClipboardOutcome } from "../kit/agent-handoff"
 import { withPeriods } from "../pages/migration/derive"
 import {
@@ -86,7 +80,10 @@ export class ListMigrationItemsPage extends Query.Service<ListMigrationItemsPage
 		args: {
 			orgId: Schema.String,
 			id: MigrationId,
+			tool: Schema.NullOr(Schema.String),
 			kind: Schema.NullOr(MigrationItemKind),
+			/** The tool's own word for a kind Maple has none for. */
+			kindName: Schema.NullOr(Schema.String),
 			state: Schema.NullOr(MigrationItemState),
 			checkState: Schema.NullOr(MigrationCheckState),
 			cursor: Schema.NullOr(Schema.String),
@@ -101,14 +98,16 @@ export class ListMigrationItemsPage extends Query.Service<ListMigrationItemsPage
 		Effect.map(
 			MapleApiV2Client,
 			(client) =>
-				({ id, kind, state, checkState, cursor }) =>
+				({ id, tool, kind, kindName, state, checkState, cursor }) =>
 					client.migrations
 						.listItems({
 							params: { id },
 							query: {
-								limit: 50,
+								limit: 100,
 								cursor: cursor ?? undefined,
+								tool: tool ?? undefined,
 								kind: kind ?? undefined,
+								kind_name: kindName ?? undefined,
 								state: state ?? undefined,
 								check_state: checkState ?? undefined,
 							},
@@ -123,36 +122,10 @@ export class ListMigrationItemsPage extends Query.Service<ListMigrationItemsPage
 	)
 }
 
-/** Each day of one signal of one tool with both counts, newest first. */
-export class ListMigrationDays extends Query.Service<ListMigrationDays>()("maple/ListMigrationDays", {
-	args: {
-		orgId: Schema.String,
-		id: MigrationId,
-		tool: Schema.String,
-		signal: MigrationFileSignal,
-	},
-	success: Schema.Array(V2MigrationDay),
-	error: LoadFailure,
-	staleTime: "30 seconds",
-	tags: [MigrationTag],
-}) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			MapleApiV2Client,
-			(client) =>
-				({ id, tool, signal }) =>
-					client.migrations
-						.listDays({ params: { id }, query: { tool, signal } })
-						.pipe(Effect.mapBoth({ onSuccess: ({ data }) => data, onFailure: toLoadFailure })),
-		),
-	)
-}
-
-/** The poll: the migration, and what an open sheet shows while that is a single read. */
+/** The poll: the migration, and the items the page lists while that is a single read. */
 export class PollMigration extends Command.Service<PollMigration>()("migration/Poll", {
-	args: { readsSheet: Schema.Boolean },
-	invalidates: ({ readsSheet }) =>
-		readsSheet ? [GetMigration, ListMigrationItemsPage, ListMigrationDays] : [GetMigration],
+	args: { readsItems: Schema.Boolean },
+	invalidates: ({ readsItems }) => (readsItems ? [GetMigration, ListMigrationItemsPage] : [GetMigration]),
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -295,6 +268,42 @@ export class TurnOnMigrationAlerts extends Command.Service<TurnOnMigrationAlerts
 					client.migrations
 						.enableAlerts({ params: { id }, payload: { item_ids: itemIds } })
 						.pipe(settledChange("enable_alerts")),
+		),
+	)
+}
+
+/** Says that these differences are fine and turns the alerts on that have them. */
+export class TurnOnDifferingAlerts extends Command.Service<TurnOnDifferingAlerts>()(
+	"migration/TurnOnDifferingAlerts",
+	{
+		args: {
+			orgId: Schema.String,
+			id: MigrationId,
+			lookupId: MigrationLookupId,
+			items: Schema.Array(Schema.Struct({ id: Schema.String, checked_at: Schema.String })),
+		},
+		success: MigrationMessage,
+		writes: (success, { orgId, lookupId }) =>
+			success._tag === "SettledChange" && success.migration !== null
+				? [GetMigration.set({ orgId, id: lookupId }, success.migration)]
+				: [],
+		invalidates: () => [MigrationTag],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleApiV2Client,
+			(client) =>
+				({ id, items }) =>
+					client.migrations.update({ params: { id }, payload: { accept_items: items } }).pipe(
+						Effect.andThen(
+							client.migrations.enableAlerts({
+								params: { id },
+								payload: { item_ids: Arr.map(items, (item) => item.id) },
+							}),
+						),
+						settledChange("accept"),
+					),
 		),
 	)
 }

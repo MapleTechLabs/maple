@@ -4,23 +4,22 @@ import type { Html } from "effect/ui/html"
 import type { MigrationItemKind } from "@maple/domain/migration/model"
 import type * as Policy from "@maple/domain/policy"
 import { countLabel } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { CopyButtonView } from "@maple/views/kit/CopyButton"
 import { Button } from "@maple/views/kit/Button"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { DividedList } from "@maple/views/kit/Rule"
-import { HStack, VStack } from "@maple/views/kit/Stack"
+import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { GatedControl } from "../../kit/GatedControl"
 import type { Grants } from "../../kit/session-grants"
 import type { PageState } from "./def"
 import type { CopyState } from "./copy-flow"
-import { type ChangeKind, type CopySource, type ItemFilter, MigrationMessage } from "./messages"
+import { type ChangeKind, type CopySource, MigrationMessage } from "./messages"
 
 export type H = Html.H<MigrationMessage>
 export type Part = View.Content<MigrationMessage>
 
-export const KIND_ICON = {
+const KIND_ICON = {
 	dashboard: "GridSquareCirclePlusIcon",
 	alert: "BellIcon",
 	slo: "GaugeIcon",
@@ -29,62 +28,42 @@ export const KIND_ICON = {
 	other: "PlugIcon",
 } as const satisfies { readonly [Kind in MigrationItemKind]: IconName }
 
-export const EVERY_ITEM: ItemFilter = { kind: null, state: null, checkState: null }
-
-export const openItems = (filter: Partial<ItemFilter>) =>
-	MigrationMessage.OpenedItems({ filter: { ...EVERY_ITEM, ...filter } })
-
-type RowOptions = Readonly<{
-	icon: IconName
-	iconClass?: string | undefined
+type LineOptions = Readonly<{
+	/** In front of the title: a tool's mark or a kind's icon. */
+	mark?: Part | undefined
 	title: string
 	detail: string
 	trailing?: Part | undefined
 }>
 
-/** An icon, a title over its explanation, and what is on the right. The text wraps; it is never cut. */
-export const ExplainedRow = (h: H, options: RowOptions) =>
-	HStack(h, { as: "li", gap: "3", wrap: true, className: "px-4 py-2" }).children(
-		HStack(h, { gap: "4", grow: true, className: "min-w-40" }).children(
-			Icon(h, options.icon, {
-				size: 16,
-				className: cn("shrink-0", options.iconClass ?? "text-muted-foreground"),
-			}),
-			VStack(h, { gap: "0.5", shrink: true }).children(
-				Typography(h, { size: "ui", weight: "medium" }).children(options.title),
-				Typography(h, { size: "xs", tone: "muted" }).children(options.detail),
+/** A name, what there is to say about it and what is on the right, in the same columns as the row above. */
+export const LineRow = (h: H, options: LineOptions) =>
+	HStack(h, {
+		as: "li",
+		gap: "3",
+		wrap: true,
+		className: "min-h-10.5 px-4 py-1.5 @2xl/page:px-4.5",
+	}).children(
+		h.div
+			.class(
+				"flex min-w-40 flex-1 flex-col gap-x-4 gap-y-0.5 @2xl/page:flex-row @2xl/page:items-center",
+			)
+			.children(
+				HStack(h, { gap: "2", className: "@2xl/page:w-60 @2xl/page:shrink-0" }).children(
+					options.mark,
+					Typography(h, { size: "ui", weight: "medium", className: "wrap-anywhere" }).children(
+						options.title,
+					),
+				),
+				Typography(h, { size: "ui", tone: "muted", className: "wrap-anywhere" }).children(
+					options.detail,
+				),
 			),
-		),
 		options.trailing,
-	)
-
-/** A label and its figure, as a bill lists them. */
-export const FigureRow = (
-	h: H,
-	options: Readonly<{ label: string; value: string; isTotal?: boolean | undefined }>,
-) =>
-	HStack(h, { as: "li", gap: "3", justify: "between", className: "px-4 py-2.5" }).children(
-		Typography(h, {
-			size: "ui",
-			tone: options.isTotal === true ? "foreground" : "muted",
-			weight: options.isTotal === true ? "medium" : "normal",
-			className: "wrap-anywhere",
-		}).children(options.label),
-		Typography(h, {
-			size: "ui",
-			numeric: true,
-			align: "right",
-			weight: options.isTotal === true ? "medium" : "normal",
-			className: "shrink-0",
-		}).children(options.value),
 	)
 
 export const RowList = (h: H, rows: ReadonlyArray<Part>) =>
 	DividedList(h, { as: "ul", bordered: false }).children(rows)
-
-/** A quiet line inside a panel. */
-export const PanelNote = (h: H, text: string) =>
-	Typography(h, { as: "p", size: "xs", tone: "muted", className: "px-4 py-2.5" }).children(text)
 
 type CopyPromptOptions<M> = Readonly<{
 	source: CopySource
@@ -136,6 +115,8 @@ export const CopyPromptButton = <M>(
 
 type ChangeButtonOptions = Readonly<{
 	label: string
+	/** What it is about, where several buttons have the same label. */
+	about?: string | undefined
 	icon?: IconName | undefined
 	kind: ChangeKind
 	message: MigrationMessage
@@ -160,7 +141,7 @@ export const ChangeButton = (h: H, state: PageState, options: ChangeButtonOption
 				isLoading: pending === options.kind,
 			},
 			[options.icon !== undefined && Icon(h, options.icon), options.label],
-		)
+		).attr("aria-label", options.about === undefined ? undefined : `${options.label}: ${options.about}`)
 		return isDisabled ? button : button.on("click", options.message)
 	})
 

@@ -209,7 +209,7 @@ const acceptItems = Effect.fnUntraced(function* (
 	if (!Arr.isReadonlyArrayNonEmpty(ids)) return []
 	const rows = yield* db.run(
 		PG.from(MigrationItems)
-			.select("id", "name", "checkState", "check")
+			.select("id", "kind", "name", "checkState", "check")
 			.where(($) => [$.orgId.eq(migration.orgId), $.migrationId.eq(migration.id), $.id.in_(...ids)]),
 	)
 	if (rows.length < ids.length) return yield* invalid("There is no such item in this migration.")
@@ -235,6 +235,10 @@ const acceptItems = Effect.fnUntraced(function* (
 			.set({ checkState: "accepted", updatedAt: now })
 			.where(($) => [$.orgId.eq(migration.orgId), $.id.in_(...Arr.map(open, ({ id }) => id))]),
 	)
+	// Whoever looked at these alerts after the check also decided whether they send.
+	if (migration.checkFinishedAt !== null && Arr.some(open, ({ kind }) => kind === "alert")) {
+		yield* updateMigration(db, migration, { alertsDecidedAt: migration.alertsDecidedAt ?? now })
+	}
 	const names = namesOf(Arr.map(open, ({ name }) => name))
 	return [
 		{

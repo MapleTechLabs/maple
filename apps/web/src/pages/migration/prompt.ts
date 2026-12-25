@@ -13,6 +13,7 @@ export type PromptTask =
 	| Readonly<{ _tag: "FixArrival" }>
 	| Readonly<{ _tag: "FixService"; service: string }>
 	| Readonly<{ _tag: "Check" }>
+	| Readonly<{ _tag: "FixDifferences"; kinds: string }>
 	| Readonly<{ _tag: "Remove" }>
 
 export const promptSentence = (task: PromptTask): string => {
@@ -29,6 +30,8 @@ export const promptSentence = (task: PromptTask): string => {
 			return `Find out why the service ${task.service} sends nothing to Maple, and fix it.`
 		case "Check":
 			return "Finish the Maple migration of this project: compare Maple with the old tools and repair what differs."
+		case "FixDifferences":
+			return `In the Maple migration of this project, change the ${task.kinds} that still differ so they show what the old tools show, and compare them again.`
 		case "Remove":
 			return "Open a pull request that removes the old observability tools from this project."
 	}
@@ -53,6 +56,5 @@ export const migrationPrompt = (
 export const maskedPrompt = (sentence: string): string =>
 	migrationPrompt(sentence, { code: `maple_mg_${MASKED_HANDOFF_CODE}`, apiUrl: apiPublicUrl })
 
-export const CODE_NOTE =
-	"The code connects your agent once, within 1 hour. After that your agent stays connected."
+export const CODE_NOTE = "Code valid for 1 hour"
 export const COPY_REFUSED = "Your browser blocked the copy. Select the text and copy it yourself."

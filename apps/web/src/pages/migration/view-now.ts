@@ -2,7 +2,8 @@
 import type { V2Migration } from "@maple/domain/http/v2"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Button, LinkButton } from "@maple/views/kit/Button"
+import { LinkButton } from "@maple/views/kit/Button"
+import { Badge } from "@maple/views/kit/Display"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
@@ -11,23 +12,23 @@ import { Spinner } from "@maple/views/kit/Spinner"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { REPLAY_BLOCK_CLASS } from "../../kit/replay-privacy"
 import type { PageState } from "./def"
-import { FIRST_STEP, openPrompt, stepProgress } from "./derive"
+import { openPrompt, stepProgress } from "./derive"
 import { HELP_LINKS } from "./help"
 import { MigrationMessage } from "./messages"
-import { CODE_NOTE, COPY_REFUSED, maskedPrompt } from "./prompt"
+import { COPY_REFUSED, maskedPrompt } from "./prompt"
 import {
 	ChangeButton,
 	CopyPromptButton,
-	ExplainedRow,
 	type H,
+	LineRow,
 	type Part,
 	RowList,
 	TurnOnAlertsButton,
 } from "./view-parts"
-import { type NowAction, type NowText, nowText, STOPPED_TURN, TURN } from "./words"
+import { type NowAction, type NowRow, nowText, turnOf } from "./words"
 
 /** Beside the text on a wide page, under it on a phone. */
 const SECTION = "px-4 py-4 @2xl/page:px-4.5"
@@ -63,11 +64,13 @@ const ActionButton = (h: H, state: PageState, action: NowAction, { variant, size
 		case "SkipService":
 			return ChangeButton(h, state, {
 				label: action.label,
+				about: action.service,
 				kind: "skip_service",
 				message: MigrationMessage.AskedConfirm({
 					confirm: { _tag: "SkipService", service: action.service },
 				}),
 				variant,
+				size,
 			})
 		case "MarkMerged":
 			return ChangeButton(h, state, {
@@ -80,6 +83,23 @@ const ActionButton = (h: H, state: PageState, action: NowAction, { variant, size
 				variant,
 				size,
 			})
+		case "Continue":
+			return ChangeButton(h, state, {
+				label: action.label,
+				kind: "continue",
+				message: MigrationMessage.ClickedChange({
+					kind: "continue",
+					change: { continue_to_history: true },
+				}),
+				variant,
+			})
+		case "Start":
+			return ChangeButton(h, state, {
+				label: action.label,
+				kind: "start",
+				message: MigrationMessage.ClickedChange({ kind: "start", change: { import: "start" } }),
+				variant,
+			})
 		case "Resume":
 			return ChangeButton(h, state, {
 				label: action.label,
@@ -87,44 +107,48 @@ const ActionButton = (h: H, state: PageState, action: NowAction, { variant, size
 				message: MigrationMessage.ClickedChange({ kind: "resume", change: { import: "resume" } }),
 				variant,
 			})
-		case "Finish":
+		case "FinishReview":
 			return ChangeButton(h, state, {
 				label: action.label,
-				kind: "finish",
-				message: MigrationMessage.ClickedChange({ kind: "finish", change: { end: "finish" } }),
+				kind: "review",
+				message: MigrationMessage.ClickedChange({ kind: "review", change: { finish_review: true } }),
 				variant,
 			})
 		case "TurnOnAlerts":
 			return TurnOnAlertsButton(h, state, action.itemIds)
-		case "ReviewAlerts":
-			return Button(h, { variant }, [action.label]).on("click", MigrationMessage.OpenedAlerts())
+		case "LeaveAlertsOff":
+			return ChangeButton(h, state, {
+				label: action.label,
+				kind: "enable_alerts",
+				message: MigrationMessage.ClickedTurnOnAlerts({ itemIds: [] }),
+				permission: "alerts:manage",
+				variant,
+			})
 	}
 }
 
+/** The first line asks for the move; the others are for the agent. */
 const PromptText = (h: H, prompt: string) =>
-	VStack(h, { gap: "0.5" }).children(
-		Arr.map(Str.split("\n")(prompt), (line) =>
+	h.div.children(
+		Arr.map(Str.split("\n")(prompt), (line, index) =>
 			Typography(h, {
 				as: "p",
 				size: "ui",
 				mono: true,
+				tone: index === 0 ? "foreground" : "muted",
 				className: "break-words leading-relaxed",
 			}).children(line),
 		),
 	)
 
 /** The prompt as it will be copied. The real code shows only where the browser refused the clipboard. */
-const PromptPreview = (h: H, prompt: string | null, text: NowText) => {
+export const PromptPreview = (h: H, prompt: string | null, sentence: string | null) => {
 	if (prompt !== null)
 		return VStack(h, { gap: "2", className: SECTION }).children(
 			Typography(h, { size: "xs", tone: "warning" }).children(COPY_REFUSED),
 			h.div.class(cn(REPLAY_BLOCK_CLASS, "select-all")).children(PromptText(h, prompt)),
 		)
-	if (text.main?._tag !== "Copy") return null
-	return VStack(h, { gap: "2.5", className: SECTION }).children(
-		PromptText(h, maskedPrompt(text.main.sentence)),
-		Typography(h, { size: "xs", tone: "muted" }).children(CODE_NOTE),
-	)
+	return sentence === null ? null : h.div.class(SECTION).children(PromptText(h, maskedPrompt(sentence)))
 }
 
 const HelpLine = (h: H) =>
@@ -137,27 +161,28 @@ const HelpLine = (h: H) =>
 		),
 	)
 
-export const NowBox = (h: H, state: PageState, migration: V2Migration | null) => {
-	const next = migration?.next_step ?? FIRST_STEP
+const NowLine = (h: H, state: PageState, row: NowRow, isFirst: boolean) =>
+	LineRow(h, {
+		title: row.title,
+		detail: row.detail,
+		trailing: HStack(h, { gap: "2", wrap: true }).children(
+			row.other !== undefined && ActionButton(h, state, row.other, { variant: "ghost", size: "sm" }),
+			row.action !== undefined &&
+				ActionButton(h, state, row.action, { variant: isFirst ? "default" : "outline", size: "sm" }),
+			row.done !== undefined && Badge(h, { variant: "ok" }).children(row.done),
+		),
+	})
+
+/** `body`: what the step is about, in the same box. */
+export const NowBox = (h: H, state: PageState, migration: V2Migration, body: Part | false | null) => {
+	const next = migration.next_step
 	const text = nowText(next.code, migration, state.clock)
-	const turn = next.code === "stopped" ? STOPPED_TURN : TURN[next.turn]
-	const edge = next.turn === "person" ? "live" : next.turn === "problem" ? "warn" : "default"
-	const progress = migration === null ? null : stepProgress(migration)
-	// Several things to do: the first one has the button of the page.
-	const rows = Arr.map(text.rows, (row, index) =>
-		ExplainedRow(h, {
-			...row,
-			iconClass: index === 0 ? "text-primary" : undefined,
-			trailing: HStack(h, { gap: "2", wrap: true }).children(
-				row.other !== undefined &&
-					ActionButton(h, state, row.other, { variant: "ghost", size: "sm" }),
-				ActionButton(h, state, row.action, {
-					variant: index === 0 ? "default" : "outline",
-					size: "sm",
-				}),
-			),
-		}),
-	)
+	const turn = turnOf(next)
+	const edge = turn.tone === "live" ? "live" : turn.tone === "warn" ? "warn" : "default"
+	const progress = stepProgress(migration)
+	// Several things to do: the first one has the button of the page, unless the box has one itself.
+	const first =
+		text.main === null ? Arr.findFirstIndex(text.rows, (row) => row.action !== undefined) : Option.none()
 	return Panel(h, { edge, divided: true })
 		.attr("aria-label", "What happens now")
 		.children(
@@ -215,8 +240,17 @@ export const NowBox = (h: H, state: PageState, migration: V2Migration | null) =>
 							text.main !== null && ActionButton(h, state, text.main, { variant: "default" }),
 						),
 				),
-			rows.length > 0 && RowList(h, rows),
-			PromptPreview(h, openPrompt(state.model, migration), text),
+			text.rows.length > 0 &&
+				RowList(
+					h,
+					Arr.map(text.rows, (row, index) => NowLine(h, state, row, Option.contains(first, index))),
+				),
+			body,
+			PromptPreview(
+				h,
+				openPrompt(state.model, migration),
+				text.main?._tag === "Copy" ? text.main.sentence : null,
+			),
 			text.offersHelp && HelpLine(h),
 			progress !== null &&
 				// The bar is the box's lower edge, so it takes no rule above it.

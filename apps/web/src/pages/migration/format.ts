@@ -21,7 +21,7 @@ export const SIGNAL_LABEL = {
 	issues: "Errors",
 } as const satisfies { readonly [Signal in MigrationFileSignal]: string }
 
-const KIND_NOUN = {
+export const KIND_NOUN = {
 	dashboard: ["dashboard", "dashboards"],
 	alert: ["alert", "alerts"],
 	slo: ["SLO", "SLOs"],
@@ -61,9 +61,6 @@ export const amountLabel = (
 	return amount.records === null ? null : formatNumber(amount.records)
 }
 
-/** Why a tool hands out no history. The reason comes as a sentence, with or without its full stop. */
-export const unavailableLabel = (reason: string): string => `${Str.replace(/\.$/, "")(reason)}.`
-
 /** "$103", "Under $1", "$0"; null while the size is unknown. */
 export const usageLabel = (usd: number | null): string | null => {
 	if (usd === null) return null
@@ -71,11 +68,9 @@ export const usageLabel = (usd: number | null): string | null => {
 	return usd < 1 ? "Under $1" : `$${Num.round(usd, 0).toLocaleString("en-US")}`
 }
 
-/** What a total adds: "About $103", and "Under $1" as it is. */
-export const totalUsageLabel = (usd: number): string => {
-	const label = usageLabel(usd) ?? ""
-	return usd < 1 ? label : `About ${label}`
-}
+/** What a total adds: "about $103", and "$0" and "under $1" as they are. */
+export const totalUsageLabel = (usd: number): string =>
+	usd > 0 && usd < 1 ? "under $1" : `${usd === 0 ? "" : "about "}${usageLabel(usd) ?? ""}`
 
 export const toolNameOf = (migration: V2Migration, id: string): string =>
 	Option.match(
@@ -169,7 +164,7 @@ export const historyOptions = (
 ): ReadonlyArray<HistoryOption> => {
 	const limit = historyLimit(row)
 	// Once the import runs into a missing card, the history can only get shorter.
-	const longest = migration.import_started_at === null ? Number.POSITIVE_INFINITY : shownPeriod(row)
+	const longest = migration.import_approved_at === null ? Number.POSITIVE_INFINITY : shownPeriod(row)
 	const isOffered = (days: MigrationHistoryDays, index: number) =>
 		days <= longest && (MIGRATION_HISTORY_DAY_OPTIONS[Num.decrement(index)] ?? -1) < limit
 	return Arr.map(Arr.filter(MIGRATION_HISTORY_DAY_OPTIONS, isOffered), (days) => {
@@ -200,11 +195,11 @@ const pullRequestParts = (url: string) =>
 export const pullRequestNumber = (url: string): string | null =>
 	Option.getOrNull(Option.map(pullRequestParts(url), ({ number }) => number))
 
-/** "acme/shop#2184", or the host and path. */
-export const pullRequestLabel = (url: string): string =>
+/** "acme/shop", or the host and path. */
+export const pullRequestRepository = (url: string): string =>
 	Option.match(pullRequestParts(url), {
 		onNone: () => Str.replace(/^https?:\/\//u, "")(url),
-		onSome: ({ repository, number }) => `${repository}${number}`,
+		onSome: ({ repository }) => repository,
 	})
 
 /** "Open on GitHub", or a plain name for another host. */

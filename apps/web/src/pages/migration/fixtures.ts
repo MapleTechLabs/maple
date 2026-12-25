@@ -1,5 +1,5 @@
 /** The migration page on fixture data, for its tests and lab entry: no API. */
-import type { V2Migration, V2MigrationDay, V2MigrationItem } from "@maple/domain/http/v2"
+import type { V2Migration, V2MigrationItem } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
@@ -11,10 +11,10 @@ import {
 	ChangeMigration,
 	CopyMigrationPrompt,
 	GetMigration,
-	ListMigrationDays,
 	ListMigrationItemsPage,
 	PollMigration,
 	RefreshMigration,
+	TurnOnDifferingAlerts,
 	TurnOnMigrationAlerts,
 	WriteMigrationPrompt,
 } from "../../queries/migration"
@@ -22,7 +22,7 @@ import { apiPublicUrl } from "../../platform/api-base-url"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import type { MigrationSearch } from "../../route/search"
 import { ENTRY_MODEL, MIGRATION_BREADCRUMBS, MigrationDef, type MigrationModel } from "./def"
-import { MIGRATION_AT, MIGRATION_DAYS, MIGRATION_ITEMS, MIGRATION_NOW } from "./fixture-migration"
+import { MIGRATION_AT, MIGRATION_ITEMS, MIGRATION_NOW } from "./fixture-migration"
 import { MigrationMessage, OpenHelp } from "./messages"
 import { migrationPageImpl } from "./MigrationPage"
 import { migrationPrompt } from "./prompt"
@@ -33,7 +33,6 @@ type Answer<A> = Effect.Effect<A, LoadFailure> | null
 export type MigrationAnswers = Readonly<{
 	migration: Answer<V2Migration | null>
 	items?: Answer<ReadonlyArray<V2MigrationItem>> | undefined
-	days?: Answer<ReadonlyArray<V2MigrationDay>> | undefined
 	/** The session's grants; every permission without. */
 	grants?: ReadonlyArray<Policy.Permission> | undefined
 }>
@@ -45,13 +44,15 @@ const PAGE_SIZE = 20
 const fixtureData = (answers: MigrationAnswers) =>
 	Layer.mergeAll(
 		GetMigration.toLayer(() => orNever(answers.migration)),
-		ListMigrationItemsPage.toLayer(({ kind, state, checkState, cursor }) =>
+		ListMigrationItemsPage.toLayer(({ tool, kind, kindName, state, checkState, cursor }) =>
 			Effect.map(
 				orNever(answers.items === undefined ? Effect.succeed(MIGRATION_ITEMS) : answers.items),
 				(all) => {
 					const items = Arr.filter(
 						all,
 						(item) =>
+							(tool === null || item.tool === tool) &&
+							(kindName === null || item.kind_name === kindName) &&
 							(kind === null || item.kind === kind) &&
 							(state === null || item.state === state) &&
 							(checkState === null || item.check_state === checkState),
@@ -64,9 +65,6 @@ const fixtureData = (answers: MigrationAnswers) =>
 						: { data: Arr.drop(items, PAGE_SIZE), nextCursor: null }
 				},
 			),
-		),
-		ListMigrationDays.toLayer(() =>
-			orNever(answers.days === undefined ? Effect.succeed(MIGRATION_DAYS) : answers.days),
 		),
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
 		PollMigration.toLayer(() => Effect.void),
@@ -90,6 +88,7 @@ const fixtureData = (answers: MigrationAnswers) =>
 		// The optimistic change stays: a fixture has no API to answer it.
 		ChangeMigration.toLayer(() => Effect.never),
 		TurnOnMigrationAlerts.toLayer(() => Effect.never),
+		TurnOnDifferingAlerts.toLayer(() => Effect.never),
 		OpenHelp.toLayer(() => Effect.void),
 	)
 

@@ -5,14 +5,13 @@ import { MigrationId } from "@maple/primitives"
 import { Array as Arr, DateTime, Duration, Number as Num, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
-	importedFigures,
-	importedPart,
 	importedShare,
 	importProgress,
 	openPrompt,
 	pollEvery,
 	sidebarBadge,
 	stepPosition,
+	toolTabs,
 	trailSteps,
 	usageOf,
 	withPeriods,
@@ -23,14 +22,15 @@ import {
 	historyOptions,
 	keptNote,
 	listOf,
-	pullRequestLabel,
 	pullRequestNumber,
+	pullRequestRepository,
 	shownPeriod,
 	totalUsageLabel,
 	usageLabel,
 } from "./format"
 import { migrationPrompt, promptSentence } from "./prompt"
-import { differenceLabel } from "./view-comparison"
+import { markOf } from "./ToolMark"
+import { differenceLabel } from "./view-sheets"
 import { nowText } from "./words"
 
 const CLOCK = { nowMs: MIGRATION_NOW, timeZone: "UTC" }
@@ -58,6 +58,8 @@ describe("the words for a next step", () => {
 	it("offers a way on in every step that waits for the person or is stuck", () => {
 		const stuck = Arr.filter(MIGRATION_NEXT_STEP_CODES, (code) => {
 			const turn = code === "copy_prompt" ? "person" : MIGRATION_AT[code].next_step.turn
+			// The questions are in the agent's own chat.
+			if (code === "answer_questions") return false
 			const { main, rows } = textAt(code)
 			return (turn === "person" || turn === "problem") && main === null && rows.length === 0
 		})
@@ -88,15 +90,20 @@ describe("the words for a next step", () => {
 		])
 	})
 
-	it("asks for the card and the merge in one step when the history needs a card", () => {
-		const plan = MIGRATION_AT.merge_pull_request
-		expect(nowText("merge_pull_request", plan, CLOCK).rows).toEqual([])
-		expect(
-			Arr.map(
-				nowText("merge_pull_request", { ...plan, needs_card: true }, CLOCK).rows,
-				(row) => row.title,
-			),
-		).toEqual(["Add a card", "Merge pull request #2184"])
+	it("lists only the services that send nothing yet, and goes on to a history there is", () => {
+		const going = MIGRATION_AT.services_going_live
+		const { title, main, rows } = nowText("services_going_live", going, CLOCK)
+		expect(title).toBe("2 of 4 services send live data")
+		expect(Arr.map(rows, (row) => row.title)).toEqual(["web", "email-worker"])
+		expect(main).toMatchObject({ _tag: "Continue" })
+		expect(nowText("services_going_live", { ...going, scope: "live" }, CLOCK).main).toBeNull()
+	})
+
+	it("names the price of the import, unless a size is unknown", () => {
+		const choice = MIGRATION_AT.choose_history
+		expect(textAt("choose_history").title).toMatch(/^Import your history for about \$\d+$/u)
+		const history = Arr.map(choice.history, (row) => ({ ...row, usage_usd: null }))
+		expect(nowText("choose_history", { ...choice, history }, CLOCK).title).toBe("Import your history")
 	})
 
 	it("lists every open pull request, each with its link and a way to say it is merged", () => {
@@ -110,9 +117,9 @@ describe("the words for a next step", () => {
 			},
 			CLOCK,
 		)
-		expect(title).toBe("Merge 2 pull requests to start")
+		expect(title).toBe("Merge to send live data to Maple")
 		expect(main).toBeNull()
-		expect(Arr.map(rows, (row) => row.title)).toEqual(["acme/shop#2184", "git.example.com/web/changes/7"])
+		expect(Arr.map(rows, (row) => row.title)).toEqual(["acme/shop", "git.example.com/web/changes/7"])
 		expect(rows[1]).toMatchObject({
 			action: { _tag: "Link", href: second },
 			other: { _tag: "MarkMerged", url: second },
@@ -150,7 +157,7 @@ describe("the words for a next step", () => {
 		const { finished, merge_removal } = MIGRATION_AT
 		expect(textAt("finished").detail).toContain("out of your code")
 		const pull_requests = [...finished.pull_requests, ...merge_removal.pull_requests]
-		expect(nowText("finished", { ...finished, pull_requests }, CLOCK).detail).toContain("next to Maple")
+		expect(nowText("finished", { ...finished, pull_requests }, CLOCK).detail).toContain("still receive")
 	})
 
 	it("uses the agent's own words when it is stuck", () => {
@@ -191,7 +198,7 @@ describe("figures", () => {
 			"$103",
 			"$1,284",
 		])
-		expect(Arr.map([0, 0.4, 103.4], totalUsageLabel)).toEqual(["$0", "Under $1", "About $103"])
+		expect(Arr.map([0, 0.4, 103.4], totalUsageLabel)).toEqual(["$0", "under $1", "about $103"])
 	})
 
 	it("writes events by count and telemetry by size", () => {
@@ -249,16 +256,7 @@ describe("figures", () => {
 		expect(listOf(["Sentry", "Datadog", "PostHog"])).toBe("Sentry, Datadog and PostHog")
 		expect(pullRequestNumber("https://github.com/acme/shop/pull/2184")).toBe("#2184")
 		expect(pullRequestNumber("https://git.example.com/acme/shop/pull/7")).toBeNull()
-		expect(
-			Arr.map(
-				[
-					"https://github.com/acme/shop/pull/2184",
-					"https://gitlab.com/acme/web/shop/-/merge_requests/12",
-					"https://git.example.com/acme/shop/pull/7",
-				],
-				pullRequestLabel,
-			),
-		).toEqual(["acme/shop#2184", "acme/web/shop#12", "git.example.com/acme/shop/pull/7"])
+		expect(pullRequestRepository("https://github.com/acme/shop/pull/2184")).toBe("acme/shop")
 	})
 })
 
@@ -273,31 +271,16 @@ describe("what follows from a migration", () => {
 		)
 	})
 
-	it("counts as imported what is in Maple, not what was left out or refused", () => {
+	it("measures a row by what is settled, also where nobody counted it", () => {
 		const row = {
 			...logsOf(MIGRATION_AT.start_check),
 			records: 100,
-			bytes: 1000,
-			usage_usd: 10,
 			imported_records: 60,
 			cut_records: 30,
 			refused_records: 10,
 		}
-		expect(importedFigures(row)).toEqual({ records: 60, bytes: 600, usageUsd: 6 })
 		expect(importedShare(row)).toBe(1)
-		// Not counted yet: 5 of 10 days are sent, and 60 of their 100 records are in Maple.
-		const uncounted = { ...row, records: null, uploaded_records: 100, days: 10, uploaded_days: 5 }
-		expect(importedPart(uncounted)).toBeCloseTo(0.3)
-	})
-
-	it("keeps the usage of what was imported when the history is lowered to nothing", () => {
-		const migration = MIGRATION_AT.importing
-		const lowered = {
-			...migration,
-			history: Arr.map(migration.history, (row) => ({ ...row, days: 0, selected_days: 0 as const })),
-		}
-		expect(usageOf(migration).soFar).toBeGreaterThan(0)
-		expect(usageOf(lowered).soFar).toBe(usageOf(migration).soFar)
+		expect(importedShare({ ...row, records: null, days: 10, uploaded_days: 5 })).toBe(0.5)
 	})
 
 	it("keeps a prompt to copy by hand until the migration moved on", () => {
@@ -330,8 +313,35 @@ describe("what follows from a migration", () => {
 
 	it("marks the step it is stuck on", () => {
 		const states = Arr.map(trailSteps(MIGRATION_AT.import_failed), (step) => step.state)
-		expect(states).toEqual(["done", "done", "done", "blocked", "next", "next"])
-		expect(stepPosition("import")).toBe("Step 4 of 6: Import history")
+		expect(states).toEqual(["done", "done", "done", "blocked", "next"])
+		expect(stepPosition(MIGRATION_AT.import_failed)).toBe("Step 4 of 5: History")
+	})
+
+	it("has only the steps of what moves, and none for the removal", () => {
+		const choice = MIGRATION_AT.choose_history
+		const labels = (scope: "live" | "history") =>
+			Arr.map(trailSteps({ ...choice, scope }), (step) => step.label)
+		expect(labels("history")).toEqual(["Connect", "Find tools", "History", "Check"])
+		expect(labels("live")).toEqual(["Connect", "Find tools", "Live data", "Check"])
+		expect(stepPosition(MIGRATION_AT.offer_removal)).toBeNull()
+	})
+
+	it("has a tab for each kind the agent reported about a tool", () => {
+		const migration = MIGRATION_AT.writing_adapter
+		const tabs = (tool: string) =>
+			Arr.map(toolTabs(migration, tool), ({ label, count }) => `${label} ${count}`)
+		expect(tabs("posthog")).toEqual(["Services 1", "Data 1", "Dashboards 12", "Feature flags 3"])
+		expect(tabs("scout-apm")).toEqual(["Services 3", "Data 2"])
+	})
+
+	it("knows a tool by the name an agent chose for it, and no other tool", () => {
+		expect(Arr.map(["sentry-eu", "grafana-loki", "loki", "new-relic", "scout-apm"], markOf)).toEqual([
+			"sentry",
+			"grafana",
+			"grafana",
+			"newrelic",
+			null,
+		])
 	})
 
 	it("keeps a finished migration in the sidebar for a week", () => {
@@ -339,6 +349,10 @@ describe("what follows from a migration", () => {
 		expect(sidebarBadge(merge_pull_request, MIGRATION_NOW)).toMatchObject({ label: "Your turn" })
 		expect(sidebarBadge(finished, MIGRATION_NOW)).toMatchObject({ label: "Done" })
 		expect(sidebarBadge(finished, Num.sum(MIGRATION_NOW, MIGRATION_SIDEBAR_AFTER_MS))).toBeNull()
+		// The removal is an offer that may never be taken.
+		const { offer_removal } = MIGRATION_AT
+		expect(sidebarBadge(offer_removal, MIGRATION_NOW)).toMatchObject({ label: "Done" })
+		expect(sidebarBadge(offer_removal, Num.sum(MIGRATION_NOW, MIGRATION_SIDEBAR_AFTER_MS))).toBeNull()
 		expect(sidebarBadge(stopped, MIGRATION_NOW)).toBeNull()
 		expect(sidebarBadge(null, MIGRATION_NOW)).toBeNull()
 	})
