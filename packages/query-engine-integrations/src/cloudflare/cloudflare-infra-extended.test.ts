@@ -31,7 +31,7 @@ describe("cloudflareQueueGaugesSQL", () => {
 			"maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'cloudflare.queue.backlog.messages')",
 		)
 		// avgIf over an empty set is NaN → must be guarded.
-		expect(sql).toContain("ifNull(ifNotFinite(avgIf(")
+		expect(sql).toContain("ifNull(ifNotFinite(avgIfOrNull(")
 		expect(sql).toContain("GROUP BY serviceName")
 	})
 })

@@ -145,7 +145,7 @@ export function serviceWorkloadsSQL(
 	// `k8s.pod.cpu.usage` is emitted by every pod, so it (not the *_utilization
 	// gauges, which require CPU/memory limits to be set) drives uniq(pod.uid).
 	// The avgIf aggregates still read their own *_utilization rows from the same
-	// scan, returning 0/null when a cluster doesn't set the matching limit.
+	// scan, returning null when a cluster doesn't set the matching limit.
 	const points = infraPoints({
 		tables: "gauge",
 		metrics: ["k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization", "k8s.pod.memory_limit_utilization"],

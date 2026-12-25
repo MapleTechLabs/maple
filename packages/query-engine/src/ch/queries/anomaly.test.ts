@@ -103,7 +103,7 @@ describe("anomalyErrorSpikeBaselineQuery", () => {
 		expect(sql).toContain("toStartOfHour(error_events_by_time.Timestamp)")
 		expect(sql).toContain("count() AS hourCount")
 		expect(sql).toContain("sum(hourly.hourCount) AS totalCount")
-		expect(sql).toContain("quantile(0.5)(hourly.hourCount)")
+		expect(sql).toContain("quantileOrNull(0.5)(hourly.hourCount)")
 		expect(sql).toContain("max(hourly.hourCount) AS maxHourly")
 		expect(sql).toContain("GROUP BY fingerprintHash, deploymentEnv")
 		expect(sql).toContain("LIMIT 5000")

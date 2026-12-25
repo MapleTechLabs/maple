@@ -99,7 +99,7 @@ const measures = ($: ScoreColumns) => ({
 	passCount: CH.countIf($.verdict.eq("pass")),
 	failCount: CH.countIf($.verdict.eq("fail")),
 	valueCount: CH.countIf($.hasScore.eq(1)),
-	// avgIf over no numeric scores is NaN, which no row decoder accepts.
+	// avgIf over no numeric scores is NULL; ifNotFinite answers 0 for it, as for NaN.
 	avgValue: CH.ifNotFinite(CH.avgIf($.scoreValue, $.hasScore.eq(1)), CH.lit(0)),
 	errorCount: CH.countIf($.errorType.neq("")),
 })

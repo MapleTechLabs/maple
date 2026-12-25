@@ -686,8 +686,8 @@ export function sessionReplaysFacetsQuery(
 	// The cast to UInt64 is load-bearing: every other branch's count is uniq()'s
 	// UInt64, and ClickHouse rejects a UNION ALL that mixes it with quantile()'s
 	// Float64 ("no supertype for types Float64, UInt64"). Durations are whole
-	// milliseconds anyway. ifNotFinite guards the empty-window case, where
-	// quantile returns nan and the cast would otherwise throw.
+	// milliseconds anyway. finiteOrZero guards the empty-window case, where
+	// the quantile is NULL and the count column takes none.
 	const durationStat = (label: string, q: number) =>
 		from(Datasources.sessionReplays)
 			.select(($) => ({

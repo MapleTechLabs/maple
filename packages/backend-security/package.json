@@ -16,7 +16,7 @@
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
 		"@distilled.cloud/aws": "1.0.0-rc.23",
-		"@maple-dev/effect-orm": "1.3.1",
+		"@maple-dev/effect-orm": "1.4.1",
 		"@maple/backend-core": "workspace:*",
 		"@maple/backend-errors": "workspace:*",
 		"@maple/backend-integrations": "workspace:*",

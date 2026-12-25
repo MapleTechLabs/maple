@@ -27,9 +27,8 @@ export function isoBucket<T extends string | DateTime.Utc>(column: CH.Expr<T>): 
 /**
  * Average of `value` over rows matching `cond`, or 0 when none match.
  *
- * `avgIf` over an empty set is NaN, which serializes to JSON `null` and breaks
- * row decoding — the guard is the reason this exists rather than a bare
- * `CH.avgIf`.
+ * `avgIf` over an empty set is NULL, which breaks row decoding: the guard is
+ * the reason this exists rather than a bare `CH.avgIf`.
  */
 export function avgWhere(value: CH.Expr<number>, cond: CH.Condition): CH.Expr<number> {
 	return finiteOrZero(CH.avgIf(value, cond))
