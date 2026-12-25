@@ -582,7 +582,7 @@ The dashboard SPA is a single build served two ways, and it decides which
 `/local/query` base URL to use from `window.location` (`localApiBase()` in
 [apps/local-ui/src/lib/constants.ts](../apps/local-ui/src/lib/constants.ts)):
 
-- **`--hosted-ui`: `local.maple.dev`.** `maple start` points you at the SPA deployed to
+- **`--hosted-ui`: `local.maple.dev`.** `maple start --hosted-ui` points you at the SPA deployed to
   `local.maple.dev` (a Cloudflare Worker, `apps/local-ui/src/worker.ts`, declared
   in the root `alchemy.run.ts`). This decouples UI updates from binary releases:
   a UI fix ships with a deploy, not a new binary. Because that page is a _public_ origin, its queries to

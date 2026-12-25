@@ -159,7 +159,7 @@ A new `session.id` is created when either limit is crossed, whichever comes firs
 - **30 minutes idle.** No recorded activity for half an hour rotates the session.
 - **24 hours old.** A hard cap on a session's lifetime regardless of activity, so a tab left open for days does not become one giant replay.
 
-Activity is what the visitor does: clicks, typing, scrolling and page changes. A page that only updates itself, such as an open dashboard, goes idle even while replay is recording.
+Activity is what the visitor does: clicks, typing, scrolling and page changes. A `track()` call counts too. A page that only updates itself, such as an open dashboard, goes idle even while replay is recording, unless it calls `track()` on a timer.
 
 ### Start and end metadata
 
@@ -371,7 +371,7 @@ replay: {
 }
 ```
 
-Request bodies carry what people type, so they are kept only with `privacy.maskAllInputs: false`. Only text and JSON bodies are kept, cut to `maxLength` characters (1,000 by default, which is also the most Maple stores). Nothing is kept with `privacy.maskAllText`. Bodies can contain personal data, so list only endpoints whose payloads you are allowed to record.
+Request bodies carry what people type, so they are kept only with `privacy.maskAllInputs: false`, and only when passed as a string: not `FormData`, a `Blob`, a stream or the body of a `Request` object. Only text and JSON bodies are kept, cut to `maxLength` characters (1,000 by default, which is also the most Maple stores). Nothing is kept with `privacy.maskAllText`. Bodies can contain personal data, so list only endpoints whose payloads you are allowed to record.
 
 ## Browser reports
 

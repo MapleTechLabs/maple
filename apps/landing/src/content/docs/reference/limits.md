@@ -62,14 +62,14 @@ The dashboard, the API and the MCP tools share these limits.
 | Query                                                 | Longest time range                          |
 | ----------------------------------------------------- | ------------------------------------------- |
 | Charts and time series                                | 367 days                                    |
-| Time series through the API                           | 32 days                                     |
+| Time series and service overviews through the API | 32 days                                     |
 | Trace and log lists                                   | 7 days                                      |
 | Breakdowns (top-N by service, route, …)               | 32 days                                     |
 | Breakdowns over product events                        | 93 days                                     |
 | Breakdowns with no filter (product events are exempt) | 24 hours                                    |
 | Attribute and metric discovery                        | 30 days                                     |
 | Log pattern mining                                    | 24 hours                                    |
-| Services, environments and the service map in the API | 365 days                                    |
+| Service lists and summaries, environments and the service map in the API | 365 days                                    |
 | Other queries                                         | 32 days                                     |
 | [PromQL](/docs/reference/prometheus) lookback range   | 400 days (5M samples loaded, 500K returned) |
 

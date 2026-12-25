@@ -142,8 +142,9 @@ A fresh `session.id` is minted when either limit is crossed, whichever comes fir
 - **24 hours old**: a hard cap on a single session's lifetime regardless of activity, so a
   tab left open for days doesn't collapse into one giant replay.
 
-Only what the visitor does counts as activity: clicks, typing, scrolling and page changes. A page that
-only updates itself goes idle even while replay is recording.
+Only what the visitor does counts as activity: clicks, typing, scrolling and page changes, and any
+`track()` call. A page that only updates itself goes idle even while replay is recording, unless it
+calls `track()` on a timer.
 
 ### Start & end metadata
 
@@ -620,7 +621,8 @@ Patterns match the full URL, so a relative `fetch("/api/checkout")` is matched a
 clone in the background, only as far as `maxLength` and for at most 5 seconds, so your code gets it untouched and unwaited;
 event streams (`text/event-stream`) are never read. Nothing is captured with `privacy.maskAllText`, and
 request bodies only with `privacy.maskAllInputs: false`, since a form POST carries what was typed. Only
-string request bodies are kept (not `FormData`, `Blob` or a stream). Bodies can hold personal data: list
+string request bodies are kept (not `FormData`, `Blob`, a stream or the body of
+a `Request` object). Bodies can hold personal data: list
 only endpoints whose payloads you are allowed to record.
 
 ### Canvas

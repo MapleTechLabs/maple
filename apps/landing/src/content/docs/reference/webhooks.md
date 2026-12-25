@@ -109,9 +109,9 @@ Error issue events carry the same headers and a smaller body: `eventType`, `inci
 
 Issues escalated by triage arrive with `eventType: "escalation"` in the body and an extra `escalation` object describing the issue. The `x-maple-event-type` header on these requests reads `trigger`, so branch on the body's `eventType`.
 
-Two more notifications use this smaller body, always with `eventType: "trigger"`:
+Two more notifications use this smaller body, with `eventType: "trigger"`:
 
-- **Smart alerts** arrive with `rule.signalType: "smart_alert"`.
+- **Smart alerts** arrive with `rule.signalType: "smart_alert"`. When the incident closes, each destination that got the trigger also gets a `resolve`: `observed.value` is `null`, `observed.detail` says why it closed, and the body adds `event`, `peakSeverity` and `chart`.
 - **Overdue security findings** arrive with `rule.signalType: "audit"`, a `null` `incidentId` and a `rule.id` that reads `<source>:<finding key>`. No `resolve` follows.
 
 ## Verifying the signature
