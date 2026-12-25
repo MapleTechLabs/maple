@@ -179,7 +179,9 @@ function readRequest(
 		if (!isRequest && Object.prototype.toString.call(input) === "[object Request]") return undefined
 		const url = parseUrl(isRequest ? input.url : String(input)).href
 		if (isUrlIgnored(url, ignoreUrls)) return undefined
-		return { url, options: isRequest ? (init != null ? new Request(input, init) : input) : (init ?? {}) }
+		if (isRequest) return { url, options: init != null ? new Request(input, init) : input }
+		// A Request passed as the options names another URL: `fetch` sends it to the first argument.
+		return { url, options: init instanceof Request ? new Request(url, init) : (init ?? {}) }
 	} catch {
 		return undefined
 	}

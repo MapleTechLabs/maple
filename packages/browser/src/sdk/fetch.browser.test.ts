@@ -100,6 +100,21 @@ describe("instrumentFetch", () => {
 		expect(seen).toEqual([request])
 	})
 
+	it("sends a URL with a Request as its options to that URL", async () => {
+		const seen: Array<string> = []
+		vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init)
+			seen.push(`${request.method} ${request.url} ${request.headers.get("x-app")}`)
+			return Promise.resolve(new Response("ok"))
+		})
+		setup()
+		const old = new Request(`${location.origin}/old`, { method: "PUT", headers: { "x-app": "1" } })
+		await fetch(`${location.origin}/new`, old)
+
+		expect(seen).toEqual([`PUT ${location.origin}/new 1`])
+		expect(await finished(1)).toHaveLength(1)
+	})
+
 	it("hands fetch a URL whose tag cannot be read", async () => {
 		const seen: unknown[] = []
 		vi.stubGlobal("fetch", (input: unknown) => {
