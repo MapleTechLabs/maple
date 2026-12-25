@@ -6,7 +6,9 @@ import {
 import {
 	type Operator,
 	SPAN_FIELD_FILTERS,
+	hasNoWhereSpelling,
 	normalizeKey as sharedNormalizeKey,
+	quoteWhereValue,
 	spanFieldOf,
 } from "@maple/domain/where-clause"
 import { FUNNEL_POPULATION_FILTER_FIELDS, type FunnelPopulationFilterField } from "@maple/query-model"
@@ -377,7 +379,7 @@ function findLastConjunctionBoundary(expression: string, cursor: number): number
 		const char = expression[index]
 
 		if (quote) {
-			if (char === quote && expression[Num.decrement(index)] !== "\\") {
+			if (char === quote) {
 				quote = null
 			}
 			continue
@@ -420,7 +422,7 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 		const char = segment[index]
 
 		if (quote) {
-			if (char === quote && segment[Num.decrement(index)] !== "\\") {
+			if (char === quote) {
 				quote = null
 			}
 			continue
@@ -519,16 +521,6 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 	}
 
 	return null
-}
-
-function findClosingQuote(input: string, quote: '"' | "'"): number {
-	for (let index = 1; index < input.length; index = Num.increment(index)) {
-		if (input[index] === quote && input[Num.decrement(index)] !== "\\") {
-			return index
-		}
-	}
-
-	return -1
 }
 
 function parseWhereClauseContext(expression: string, cursor: number): ParsedWhereClauseContext {
@@ -639,14 +631,18 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 
 	const firstValueChar = trimmedValueTail[0]
 	if (firstValueChar === '"' || firstValueChar === "'") {
-		const closingQuote = findClosingQuote(trimmedValueTail, firstValueChar)
+		const closingQuote = Option.match(Str.indexOf(firstValueChar)(Str.slice(1)(trimmedValueTail)), {
+			onNone: () => -1,
+			onSome: Num.increment,
+		})
 
 		if (closingQuote === -1) {
 			return {
 				context: "value",
 				query: Str.slice(1)(trimmedValueTail),
 				key: keyToken,
-				replaceStart: Num.increment(valueStart),
+				// The suggestion brings its own quotes, so it replaces the open one too.
+				replaceStart: valueStart,
 				replaceEnd: cursorPosition,
 			}
 		}
@@ -676,7 +672,7 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 		}
 	}
 
-	const unquotedMatch = Str.match(/^(\S+)(.*)$/)(trimmedValueTail)
+	const unquotedMatch = Str.match(/^(\S+)([^]*)$/)(trimmedValueTail)
 	if (Option.isNone(unquotedMatch)) {
 		return {
 			context: "value",
@@ -833,7 +829,7 @@ function toStringValueSuggestion(value: string, idPrefix: string): WhereClauseAu
 		id: `${idPrefix}:${value}`,
 		kind: "value",
 		label: value,
-		insertText: `"${Str.replace(/[\\"]/g, "\\$&")(value)}"`,
+		insertText: quoteWhereValue(value),
 	}
 }
 
@@ -1217,10 +1213,14 @@ function buildSuggestions(
 	}
 
 	if (parsed.context === "value") {
-		const valueSuggestions = [
-			...buildVariableSuggestions(values),
-			...buildValueSuggestions(parsed.key, dataSource, values, scope),
-		]
+		// A value holding both quote kinds has no spelling: picked, it could read as another filter.
+		const valueSuggestions = Arr.filter(
+			[
+				...buildVariableSuggestions(values),
+				...buildValueSuggestions(parsed.key, dataSource, values, scope),
+			],
+			(suggestion) => !hasNoWhereSpelling(suggestion.label),
+		)
 		return filterAndRankSuggestions(valueSuggestions, parsed.query, maxSuggestions)
 	}
 

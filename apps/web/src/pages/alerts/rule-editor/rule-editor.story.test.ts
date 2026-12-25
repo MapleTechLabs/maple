@@ -49,6 +49,92 @@ describe("alert rule editor steps", () => {
 			),
 		).resolves.toBeUndefined()
 
+		// a template opened by its link fills the query builder, as picking it in the editor does
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({
+						...TEMPLATED,
+						search: { template: "high_error_rate", serviceName: "checkout" },
+					})
+					expect(s.model.form).toMatchObject({
+						signalType: "builder_query",
+						queryBuilderDraft: {
+							aggregation: "error_rate",
+							whereClause: 'root_only = true AND service.name = "checkout"',
+						},
+					})
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a traffic floor fires on silence only as a Built-in rule, from the link and picked in the editor
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const linked = yield* story({ ...TEMPLATED, search: { template: "throughput_drop" } })
+					expect(linked.model.form?.signalType).toBe("throughput")
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: {} })
+					send(s, Msg.ClickedTemplate({ id: "throughput_drop" }))
+					expect(s.model.form?.signalType).toBe("throughput")
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// Apdex has no query, so its template stays Built-in
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: { template: "low_apdex" } })
+					expect(s.model.form?.signalType).toBe("apdex")
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a service no filter can name keeps the rule Built-in, from the link and picked in the editor
+		const serviceName = `api "blue" 'east'`
+		const scoped = { signalType: "error_rate", serviceNames: [serviceName] }
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const linked = yield* story({
+						...TEMPLATED,
+						search: { template: "high_error_rate", serviceName },
+					})
+					expect(linked.model.form).toMatchObject(scoped)
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: { serviceName } })
+					send(s, Msg.ClickedTemplate({ id: "high_error_rate" }))
+					expect(s.model.form).toMatchObject(scoped)
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a trace query filters on one service, so a template picked for two stays Built-in
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: {} })
+					const serviceNames = ["checkout", "api"]
+					send(s, Msg.ClickedSignalKind({ kind: "builtin" }))
+					send(s, Msg.ChangedChips({ id: "rule-services", selected: serviceNames }))
+					send(s, Msg.ClickedTemplate({ id: "high_error_rate" }))
+					expect(s.model.form).toMatchObject({ signalType: "error_rate", serviceNames })
+				}),
+			),
+		).resolves.toBeUndefined()
+
 		// an added tag is canonical and listed once; one no longer selected goes
 		await expect(
 			run(

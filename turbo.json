@@ -62,6 +62,7 @@
 		// alchemy-maple, browser). Re-add `^typecheck` only if TS project references land.
 		// Each script passes `--checkers 1`: the default four mostly redo each other's work here, for
 		// about 3.5x the CPU and twice the memory at the same speed.
+		// `--incremental` rechecks only what an edit reaches; its cache file stays out of git and of `outputs`.
 		"typecheck": {
 			"dependsOn": ["^build"]
 		},

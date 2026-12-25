@@ -3,6 +3,7 @@ import {
 	buildBatchedInsertStatements,
 	buildInsertSql,
 	buildInsertStatements,
+	MAX_LARGE_PAYLOAD_BYTES,
 } from "@maple/local-server/inserts"
 import { Option, Array as Arr, String as Str } from "effect"
 
@@ -113,9 +114,36 @@ it("buildBatchedInsertStatements", () => {
 		])
 		expect(Arr.map(statements, (statement) => Arr.map(statement.parts, (part) => part.owner))).toEqual([
 			["small"],
-			...Arr.map(buildInsertStatements("logs", big), () => ["big"]),
+			["big"],
 			["after"],
 		])
 		expect(Arr.reduce(statements, 0, (n, statement) => n + statement.rowCount)).toBe(52)
+	}
+	{
+		// a large statement also comes as the small ones it holds: the same rows, in the same order
+		const rows = Array.from({ length: 900 }, (_, i) => line(i, 10_000))
+		const [first, ...rest] = buildBatchedInsertStatements("logs", [
+			{ owner: "big", ndjson: Arr.join(rows, "\n") },
+		])
+		expect(rest).toHaveLength(2)
+		expect(Buffer.byteLength(first?.sql ?? "", "utf8")).toBeLessThan(MAX_LARGE_PAYLOAD_BYTES + 20_000)
+		const small = first?.smaller?.() ?? []
+		expect(small.length).toBeGreaterThan(10)
+		for (const statement of small)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(256 * 1024)
+		const held = Arr.reduce(small, 0, (n, statement) => n + statement.rowCount)
+		expect(held).toBe(first?.rowCount ?? -1)
+		const bodies = Arr.flatMap(small, ({ sql }) =>
+			Arr.map(Arr.fromIterable(Str.matchAll(/row-(\d+)x/g)(sql)), (match) => Number(match[1])),
+		)
+		expect(bodies).toEqual(Arr.makeBy(held, (i) => i))
+	}
+	{
+		// a row larger than a large statement goes in by itself
+		const huge = line(0, 5_000_000)
+		const statements = buildBatchedInsertStatements("logs", [
+			{ owner: "big", ndjson: Arr.join([line(1), huge, line(2)], "\n") },
+		])
+		expect(Arr.map(statements, (statement) => statement.rowCount)).toEqual([1, 1, 1])
 	}
 })

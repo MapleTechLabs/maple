@@ -17,7 +17,7 @@
 		"icons": "bun run ./scripts/icons.ts",
 		"preview": "bun run ./scripts/preview.ts",
 		"test": "vitest run",
-		"typecheck": "tsrs --checkers 1 --noEmit"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"dependencies": {
 		"@maple/strings": "workspace:*",

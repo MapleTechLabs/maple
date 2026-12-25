@@ -20,7 +20,7 @@
 		"build": "bun run sync:cli && bun run sync:shots && astro build",
 		"preview": "astro preview",
 		"astro": "astro",
-		"typecheck": "bun run --silent sync:i18n && tsrs --checkers 1 --noEmit -p tsconfig.json && tsrs --checkers 1 --noEmit -p scripts/tsconfig.json && tsrs --checkers 1 --noEmit -p tools/tsconfig.json"
+		"typecheck": "bun run --silent sync:i18n && tsrs --checkers 1 --incremental --noEmit -p tsconfig.json && tsrs --checkers 1 --incremental --noEmit -p scripts/tsconfig.json && tsrs --checkers 1 --incremental --noEmit -p tools/tsconfig.json"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",

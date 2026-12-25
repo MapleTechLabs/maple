@@ -20,7 +20,7 @@
 	},
 	"scripts": {
 		"test": "vitest run",
-		"typecheck": "tsrs --checkers 1 --noEmit"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"dependencies": {
 		"@maple/domain": "workspace:*",

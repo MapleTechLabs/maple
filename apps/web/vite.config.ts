@@ -62,6 +62,21 @@ const clerkEarlyLoad = (publishableKey: string, satelliteDomain: string | undefi
 })
 
 /**
+ * Open the connection live sync reads on while the app bundle downloads. `crossorigin` because those
+ * reads carry no cookies, and the browser keeps their connections apart.
+ */
+const syncPreconnect = (syncUrl: string): Plugin => ({
+	name: "maple-sync-preconnect",
+	transformIndexHtml: () => [
+		{
+			tag: "link",
+			attrs: { rel: "preconnect", href: new URL(syncUrl).origin, crossorigin: "anonymous" },
+			injectTo: "head-prepend",
+		},
+	],
+})
+
+/**
  * `src/boot.ts` as its own module script ahead of the app's: Vite folds every script in
  * index.html into one graph, which would make Clerk's start wait for the whole app bundle.
  */
@@ -158,6 +173,11 @@ export default defineConfig(({ mode }) => {
 	process.env.VITE_MAPLE_INGEST_KEY ||= env.MAPLE_OTEL_PUBLIC_INGEST_KEY?.trim() || ""
 	process.env.VITE_MAPLE_COOKIE_DOMAIN ||= env.PUBLIC_MAPLE_COOKIE_DOMAIN?.trim() || ""
 
+	// Unset, blank or not a URL, or sync off (a deploy with no Electric): nothing to connect to.
+	const syncUrl = process.env.VITE_ELECTRIC_SYNC_URL?.trim() || env.VITE_ELECTRIC_SYNC_URL?.trim() || ""
+	const isSyncDisabled =
+		(process.env.VITE_ELECTRIC_SYNC_DISABLED || env.VITE_ELECTRIC_SYNC_DISABLED)?.trim() === "1"
+
 	const clerkKey = process.env.VITE_CLERK_PUBLISHABLE_KEY?.trim()
 
 	// `.env*` files outrank process.env for VITE_* keys; `define` makes process.env win.
@@ -178,6 +198,7 @@ export default defineConfig(({ mode }) => {
 			versionManifest(process.env.VITE_COMMIT_SHA?.trim() || ""),
 			earlyBoot(),
 			fontPreload(),
+			...(URL.canParse(syncUrl) && !isSyncDisabled ? [syncPreconnect(syncUrl)] : []),
 			// Hidden maps with debug ids, moved out of the served client into `.maple/` for the
 			// deploy to upload (`alchemy.run.ts`). Build only.
 			mapleSourceMaps({ mapsDir: path.resolve(import.meta.dirname, "..", "..", WEB_SOURCE_MAPS_DIR) }),

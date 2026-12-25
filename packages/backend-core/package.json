@@ -9,8 +9,8 @@
 	},
 	"scripts": {
 		"test": "vitest run",
-		"typecheck": "tsrs --checkers 1 --noEmit",
-		"typecheck:test": "tsrs --checkers 1 --noEmit -p tsconfig.test.json"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit",
+		"typecheck:test": "tsrs --checkers 1 --incremental --noEmit -p tsconfig.test.json"
 	},
 	"dependencies": {
 		"@distilled.cloud/clerk": "1.0.0-rc.23",

@@ -1,6 +1,6 @@
 import { DashboardDocument } from "@maple/domain/http"
 import type { V2DashboardVersionDetail } from "@maple/domain/http/v2"
-import { Schema } from "effect"
+import { Option, Schema } from "effect"
 
 const decodeDocument = Schema.decodeUnknownEffect(DashboardDocument)
 
@@ -18,6 +18,10 @@ export const documentOf = (snapshot: V2DashboardVersionDetail["snapshot"]) =>
 		...(snapshot.refreshIntervalSeconds === null
 			? undefined
 			: { refreshIntervalSeconds: snapshot.refreshIntervalSeconds }),
+		...Option.match(Option.fromUndefinedOr(snapshot.importReport), {
+			onNone: () => undefined,
+			onSome: (importReport) => ({ importReport }),
+		}),
 		createdAt: snapshot.createdAt,
 		updatedAt: snapshot.updatedAt,
 	})
