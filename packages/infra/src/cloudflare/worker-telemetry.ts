@@ -12,6 +12,7 @@ import * as Cause from "effect/Cause"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 
 export const MAPLE_REPOSITORY_URL = "https://github.com/MapleTechLabs/maple"
 
@@ -146,6 +147,9 @@ export const eventTelemetry = (
 		telemetry.requestLayer.pipe(
 			// Same key as alchemy's tag; a type bridge only.
 			Layer.provide(Layer.effect(MapleCloudflareSDK.WorkerEnvironment, WorkerEnvironment)),
+			// The SDK adds its logger to the ambient ones, which hold the Worker's own exporter: without
+			// this reset every line is stored twice, once per service. Console output stays.
+			Layer.provide(Logger.layer([Logger.consolePretty()])),
 		),
 		periodic,
 		MapleHttpTracingLive,

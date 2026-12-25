@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { WorkerEnvironment } from "@alchemy.run/cloudflare"
 import { afterEach } from "vitest"
-import { Effect, Exit, Layer, Schedule, Scope, Tracer, Array as Arr, String as Str } from "effect"
+import { Effect, Exit, Layer, Logger, Schedule, Scope, Tracer, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { eventTelemetry, MapleHttpTracingLive } from "./worker-telemetry.ts"
 
@@ -61,6 +61,21 @@ describe("eventTelemetry", () => {
 	afterEach(() => {
 		globalThis.fetch = original
 	})
+
+	it.effect("does not also send its logs through the Worker's own logger", () =>
+		Effect.gen(function* () {
+			const ambient: Array<unknown> = []
+			const worker = Logger.layer([Logger.make(({ message }) => void ambient.push(message))])
+			const event = eventTelemetry({ serviceName: "unit-test" }).pipe(
+				Layer.provide(Layer.succeed(WorkerEnvironment, {})),
+			)
+			yield* Effect.gen(function* () {
+				yield* Effect.logInfo("from the worker")
+				yield* Effect.logInfo("from the event").pipe(Effect.provide(event))
+			}).pipe(Effect.provide(worker))
+			assert.deepStrictEqual(ambient, [["from the worker"]])
+		}),
+	)
 
 	it.live("with a cadence, exports spans while the event is still running", () =>
 		Effect.gen(function* () {
