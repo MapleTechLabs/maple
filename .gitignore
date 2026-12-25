@@ -31,6 +31,8 @@ count.txt
 .output
 .vinxi
 .turbo
+# `tsrs --incremental` keeps one beside each tsconfig.
+*.tsbuildinfo
 **/drizzle.config.local.ts
 todos.json
 apps/api/.data/

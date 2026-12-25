@@ -25,7 +25,7 @@
 	"scripts": {
 		"start": "bun src/cli.ts",
 		"test": "vitest run",
-		"typecheck": "tsrs --checkers 1 --noEmit"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"dependencies": {
 		"@effect/platform-bun": "catalog:effect",

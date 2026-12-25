@@ -7,7 +7,7 @@
 		".": "./src/index.ts"
 	},
 	"scripts": {
-		"typecheck": "tsrs --checkers 1 --noEmit",
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit",
 		"test": "vitest run"
 	},
 	"devDependencies": {

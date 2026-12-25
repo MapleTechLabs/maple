@@ -4,7 +4,7 @@
 	"description": "Example: declaring Maple resources (dashboards, alerts, keys) in alchemy.run.ts via @maple-dev/alchemy",
 	"type": "module",
 	"scripts": {
-		"typecheck": "tsrs --checkers 1 --noEmit"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"devDependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
