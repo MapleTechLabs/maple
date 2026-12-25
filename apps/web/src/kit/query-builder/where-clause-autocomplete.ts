@@ -640,7 +640,8 @@ function parseWhereClauseContext(expression: string, cursor: number): ParsedWher
 				context: "value",
 				query: Str.slice(1)(trimmedValueTail),
 				key: keyToken,
-				replaceStart: Num.increment(valueStart),
+				// The suggestion brings its own quotes, so it replaces the open one too.
+				replaceStart: valueStart,
 				replaceEnd: cursorPosition,
 			}
 		}

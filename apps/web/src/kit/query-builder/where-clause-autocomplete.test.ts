@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 
 import { parseWhereClause } from "@maple/domain/where-clause"
-import { getWhereClauseAutocomplete } from "./where-clause-autocomplete"
+import { applyWhereClauseSuggestion, getWhereClauseAutocomplete } from "./where-clause-autocomplete"
 import { Array as Arr } from "effect"
 
 it("where clause autocomplete", () => {
@@ -89,6 +89,25 @@ it("where clause autocomplete", () => {
 				),
 			)
 			.toEqual(services)
+	}
+	{
+		// picking a value replaces the quote typed before it, whichever kind it is
+		const picked = (expression: string) => {
+			const { suggestions, ...at } = getWhereClauseAutocomplete({
+				expression,
+				cursor: expression.length,
+				dataSource: "traces",
+				values: { services: ["api"] },
+			})
+			return Arr.map(suggestions, (suggestion) => {
+				const { expression: next } = applyWhereClauseSuggestion({ expression, ...at, suggestion })
+				return parseWhereClause(next).clauses[0]?.value
+			})
+		}
+		expect.soft(picked('service.name = "a')).toEqual(["api"])
+		expect.soft(picked("service.name = 'a")).toEqual(["api"])
+		expect.soft(picked("service.name = a")).toEqual(["api"])
+		expect.soft(picked('service.name = "')).toEqual(["api"])
 	}
 	{
 		// a backslash before the closing quote does not keep the value open
