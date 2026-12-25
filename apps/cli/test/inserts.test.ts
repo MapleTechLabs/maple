@@ -7,8 +7,8 @@ import {
 } from "@maple/local-server/inserts"
 import { Option, Array as Arr, String as Str } from "effect"
 
-/** Room for what surrounds the payload: the column list and the input schema. */
-const TEMPLATE_BYTES = 20_000
+/** The payload budget, plus room for the column list and the input schema around it. */
+const MAX_STATEMENT_BYTES = MAX_ESCAPED_PAYLOAD_BYTES + 20_000
 
 const line = (i: number, pad = 0) => JSON.stringify({ body: `row-${i}${Str.repeat(pad)("x")}` })
 
@@ -37,7 +37,7 @@ it("buildInsertStatements", () => {
 		expect(statements.length).toBeGreaterThan(1)
 		expect(Arr.reduce(statements, 0, (n, s) => n + s.rowCount)).toBe(50)
 		for (const statement of statements) {
-			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_ESCAPED_PAYLOAD_BYTES + TEMPLATE_BYTES)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_STATEMENT_BYTES)
 		}
 	}
 	{
@@ -65,7 +65,7 @@ it("buildInsertStatements", () => {
 		const statements = buildInsertStatements("logs", Arr.join(rows, "\n"))
 		expect(statements.length).toBeGreaterThan(2)
 		for (const statement of statements) {
-			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_ESCAPED_PAYLOAD_BYTES + TEMPLATE_BYTES)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_STATEMENT_BYTES)
 		}
 	}
 
@@ -101,7 +101,7 @@ it("buildBatchedInsertStatements", () => {
 		const owners = Arr.flatMap(statements, (statement) => Arr.map(statement.parts, (part) => part.owner))
 		expect(owners).toEqual(["a", "b", "c"])
 		for (const statement of statements)
-			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_ESCAPED_PAYLOAD_BYTES + TEMPLATE_BYTES)
+			expect(Buffer.byteLength(statement.sql, "utf8")).toBeLessThan(MAX_STATEMENT_BYTES)
 	}
 	{
 		// splits a batch over the budget into statements of its own

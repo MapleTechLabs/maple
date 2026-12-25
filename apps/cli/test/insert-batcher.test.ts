@@ -210,7 +210,11 @@ describeWithChdb("InsertBatcher against the engine", () => {
 		const body = Str.repeat(50_000)(`'"\\\n界`)
 		const before = Number(Str.trim(db.query("SELECT count() FROM logs", "TSVRaw")))
 		const batches = Arr.flatMap(Arr.makeBy(20, () => body), logExport)
-		expect(buildInsertStatements("logs", Arr.join(Arr.map(batches, (b) => b.ndjson), "\n")).length).toBeGreaterThan(1)
+		const ndjson = Arr.join(
+			Arr.map(batches, (batch) => batch.ndjson),
+			"\n",
+		)
+		expect(buildInsertStatements("logs", ndjson).length).toBeGreaterThan(1)
 		expect(await outcome(inserts.insert(batches))).toEqual({ accepted: 20 })
 		expect(Number(Str.trim(db.query("SELECT count() FROM logs", "TSVRaw")))).toBe(before + 20)
 		const digest = createHash("md5").update(body).digest("hex")
