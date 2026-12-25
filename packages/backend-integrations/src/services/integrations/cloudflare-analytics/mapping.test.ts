@@ -9,6 +9,8 @@ import {
 	mapQueueBacklogGroups,
 	mapQueueConsumersGroups,
 	MAX_DNS_QUERY_NAMES,
+	MAX_HTTP_PATHS,
+	OTHER_BUCKET,
 } from "./mapping"
 import { mapHttpDimensionGroups, mapHttpPathGroups, normalizePath, normalizeProtocol } from "./mapping"
 import { topTrafficFilterVariables, topTrafficQuery } from "./queries"
@@ -126,6 +128,22 @@ describe("mapHttpPathGroups", () => {
 			assert.strictEqual(row.service_name, "cloudflare/example.com")
 			assert.strictEqual(row.scope_name, SCOPE_NAME)
 		}
+	})
+
+	it("adds the paths past the cap into one point per metric", () => {
+		const kept = Arr.makeBy(MAX_HTTP_PATHS, (index) => group(`/kept/${index}`, 100, 10))
+		const tail = Arr.makeBy(30, (index) => group(`/tail/${index}`, 1, 5))
+		const { sumRows } = mapHttpPathGroups({ ...base, groups: [...kept, ...tail], errors: [] })
+		const requests = Arr.filter(sumRows, (row) => row.metric_name === CF_METRIC.requestsByPath)
+		assert.strictEqual(requests.length, MAX_HTTP_PATHS + 1)
+		const other = Arr.filter(sumRows, (row) => row.metric_attributes["url.path"] === OTHER_BUCKET)
+		assert.deepStrictEqual(
+			Arr.map(other, (row) => [row.metric_name, row.value]),
+			[
+				[CF_METRIC.requestsByPath, 300],
+				[CF_METRIC.bytesByPath, 150],
+			],
+		)
 	})
 })
 

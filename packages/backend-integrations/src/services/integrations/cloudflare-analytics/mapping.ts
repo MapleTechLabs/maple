@@ -95,6 +95,25 @@ const sumRow = (options: Parameters<typeof baseRow>[0]): MetricSumRow => ({
 	is_monotonic: true,
 })
 
+/**
+ * One row per series and bucket: groups that fold to the same attributes ("other", a status class)
+ * add up. Only for these delta sums; a gauge or quantile cannot be added.
+ */
+const mergeSumRows = (rows: ReadonlyArray<MetricSumRow>): MetricSumRow[] => {
+	const merged = new Map<string, MetricSumRow>()
+	for (const row of rows) {
+		const key = JSON.stringify([
+			row.timestamp,
+			row.metric_name,
+			row.service_name,
+			Object.entries(row.metric_attributes),
+		])
+		const seen = merged.get(key)
+		merged.set(key, seen === undefined ? row : { ...seen, value: Num.sum(seen.value, row.value) })
+	}
+	return [...merged.values()]
+}
+
 /** Collapse a raw edge status (e.g. 503) into its class ("5xx"); out-of-range → "unknown". */
 export const statusClass = (status: number | null | undefined): string => {
 	if (status == null || status < 100 || status > 599) return "unknown"
@@ -247,7 +266,7 @@ export const mapHttpGroups = (input: MapHttpGroupsInput): CloudflareMetricRows =
 		}
 	}
 
-	return { sumRows, gaugeRows }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows }
 }
 
 /** Weight-rank an unbounded dimension across a window and fold the tail into {@link OTHER_BUCKET}. */
@@ -350,7 +369,7 @@ export const mapHttpPathGroups = (input: MapHttpPathGroupsInput): CloudflareMetr
 		)
 	}
 
-	return { sumRows, gaugeRows: [] }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows: [] }
 }
 
 export interface MapHttpDimensionGroupsInput {
@@ -434,7 +453,7 @@ export const mapHttpDimensionGroups = (input: MapHttpDimensionGroupsInput): Clou
 		)
 	}
 
-	return { sumRows, gaugeRows: [] }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows: [] }
 }
 
 export interface MapFirewallGroupsInput {
@@ -484,7 +503,7 @@ export const mapFirewallGroups = (input: MapFirewallGroupsInput): CloudflareMetr
 		)
 	}
 
-	return { sumRows, gaugeRows: [] }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows: [] }
 }
 
 export interface MapDnsGroupsInput {
@@ -531,7 +550,7 @@ export const mapDnsGroups = (input: MapDnsGroupsInput): CloudflareMetricRows => 
 		)
 	}
 
-	return { sumRows, gaugeRows: [] }
+	return { sumRows: mergeSumRows(sumRows), gaugeRows: [] }
 }
 
 const queueResourceAttrs = (orgId: string, accountId: string, queueId: string): Attrs => ({
