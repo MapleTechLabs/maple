@@ -60,16 +60,20 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 				// A repository can have one target per branch: page each, so a busier target elsewhere cannot crowd them out.
 				const pages =
 					params.repository === undefined
-						? [yield* store.listRuns({ ...statuses, limit: params.limit })]
+						? [yield* store.listRuns({ ...statuses, limit: Num.increment(params.limit) })]
 						: yield* Effect.forEach(
 								wanted,
-								(t) => store.listRuns({ targetId: t.id, ...statuses, limit: params.limit }),
+								(t) =>
+									store.listRuns({
+										targetId: t.id,
+										...statuses,
+										limit: Num.increment(params.limit),
+									}),
 								{ concurrency: 4 },
 							)
-				const kept = Arr.take(
-					Arr.flatten(pages).toSorted((a, b) => Num.subtract(b.startedAt, a.startedAt)),
-					params.limit,
-				)
+				const found = Arr.flatten(pages).toSorted((a, b) => Num.subtract(b.startedAt, a.startedAt))
+				const kept = Arr.take(found, params.limit)
+				const hasMore = found.length > kept.length
 				const counts = yield* store.countRunFindings(Arr.map(kept, (run) => run.id))
 				// Counted per target, so one busy target cannot push another's runs off a shared page.
 				const runCounts = yield* Effect.forEach(
@@ -86,7 +90,19 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 				const spentUsd = yield* store.orgSpendUsd(window.since)
 				const settings = yield* store.getSettings
 				const limits = yield* securityAuditLimits
-				return { targets, wanted, kept, counts, perTarget, now, window, spentUsd, settings, limits }
+				return {
+					targets,
+					wanted,
+					kept,
+					hasMore,
+					counts,
+					perTarget,
+					now,
+					window,
+					spentUsd,
+					settings,
+					limits,
+				}
 			}).pipe(
 				Effect.mapError(
 					(error) =>
@@ -96,8 +112,19 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 						}),
 				),
 			)
-			const { targets, wanted, kept, counts, perTarget, now, window, spentUsd, settings, limits } =
-				yield* read
+			const {
+				targets,
+				wanted,
+				kept,
+				hasMore,
+				counts,
+				perTarget,
+				now,
+				window,
+				spentUsd,
+				settings,
+				limits,
+			} = yield* read
 			const runs = Arr.map(kept, (run) =>
 				runSummaryOf(
 					run,
@@ -156,6 +183,7 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 					runs: perTarget.get(t.id) ?? 0,
 				})),
 				runs,
+				...(hasMore ? { hasMore } : undefined),
 				notes,
 			} satisfies Output
 		}),
@@ -240,6 +268,9 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 							),
 					...(output.notes.length === 0 ? [] : [doc.heading("Notes"), doc.list(output.notes)]),
 				],
+				...(output.hasMore === true
+					? { truncation: { shown: output.runs.length, noun: "runs, newest first" } }
+					: undefined),
 				next,
 			}
 		},
