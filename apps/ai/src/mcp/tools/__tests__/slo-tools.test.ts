@@ -58,9 +58,9 @@ const fixtures: FixtureRule[] = [
 			const minute = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000
 			return Arr.makeBy(1500, (index) => ({
 				bucket: formatWarehouseDateTime(minute - (index + 1) * 60_000),
-				total: 1000,
-				good: 1000 - badOf(sql),
-				samples: 1000,
+				...(sparseTraffic
+					? { total: 1, good: index === 0 ? 0 : 1, samples: 1 }
+					: { total: 1000, good: 1000 - badOf(sql), samples: 1000 }),
 			}))
 		},
 	},
@@ -70,6 +70,9 @@ const fixtures: FixtureRule[] = [
 		rows: (sql) => [{ total: 1_000_000, good: badOf(sql) > 0 ? 999_500 : 1_000_000, samples: 1_000_000 }],
 	},
 ]
+
+/** Set by one test: one event a minute, of which only the newest failed. */
+let sparseTraffic = false
 
 /** Set by one test to make the list's batched status reads fail as the warehouse would. */
 let failStatusReads = false
@@ -291,6 +294,22 @@ it("inspect_slo", async () => {
 	const missing = await runToolDirect(member, "inspect_slo", { slo: "Nope" })
 	expect(missing.isError).toBe(true)
 	expect(markdown(missing)).toContain("list_slos")
+})
+
+it("inspect_slo says a tier holds on too few events, not on none", async () => {
+	sparseTraffic = true
+	try {
+		const result = await runToolDirect(member, "inspect_slo", { slo: "Checkout availability" })
+		const output = decode(InspectSloOutput, result)
+		expect(output.status.tiers[0]).toMatchObject({ severity: "critical", state: "hold" })
+		expect(output.status.burnWindows[0]?.total).toBeGreaterThan(0)
+		expect(markdown(result)).toContain(
+			"The critical tier is holding its state: too few events or failures in the last 1h to judge",
+		)
+		expect(markdown(result)).not.toContain("no events in the last")
+	} finally {
+		sparseTraffic = false
+	}
 })
 
 it("update_slo", async () => {

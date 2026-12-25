@@ -324,8 +324,16 @@ export function registerSloTools(server: McpToolRegistrar) {
 					),
 					...Arr.map(
 						Arr.filter(output.status.tiers, (tier) => tier.state === "hold"),
-						(tier) =>
-							`The ${tier.severity} tier is holding its state: no events in the last ${tier.shortWindow}, so an open incident stays open.`,
+						(tier) => {
+							const short = Arr.findFirst(
+								output.status.burnWindows,
+								(window) => window.window === tier.shortWindow,
+							)
+							const reason = Option.exists(short, (window) => window.total > 0)
+								? `too few events or failures in the last ${tier.longWindow} to judge`
+								: `no events in the last ${tier.shortWindow}`
+							return `The ${tier.severity} tier is holding its state: ${reason}, so an open incident stays open.`
+						},
 					),
 					...(output.status.budgetRemaining <= 0 ? ["The error budget is spent."] : []),
 					...(output.status.total === 0
