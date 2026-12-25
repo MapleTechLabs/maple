@@ -34,18 +34,15 @@ export const leaveActivation = Effect.fnUntraced(function* (
 	return true
 })
 
-/** The activation times other regions left on these users. */
+/** Clerk filters by at most 100 user ids per call. */
+export const ACTIVATION_BATCH = 100
+
+/** The activation times other regions left on one batch of users. */
 export const readActivations = Effect.fnUntraced(function* (clerk: ClerkApi, userIds: ReadonlyArray<string>) {
-	// Clerk filters by at most 100 user ids per call.
-	const pages = yield* Effect.forEach(
-		Arr.chunksOf(userIds, 100),
-		(chunk) => clerk.run(Clerk.getUserList({ user_id: [...chunk], limit: chunk.length })),
-		{ concurrency: 2 },
-	)
+	const body = yield* clerk.run(Clerk.getUserList({ user_id: [...userIds], limit: userIds.length }))
 	// Without `pagination: "cursor"` Clerk answers a bare array; the SDK types both shapes.
-	const users = Arr.flatMap(pages, (body) => (Arr.isArray(body) ? body : body.data))
 	return HashMap.fromIterable(
-		Arr.flatMap(users, (user) =>
+		Arr.flatMap(Arr.isArray(body) ? body : body.data, (user) =>
 			Option.toArray(Option.map(activatedAtIn(user), (at) => [user.id, at] as const)),
 		),
 	)

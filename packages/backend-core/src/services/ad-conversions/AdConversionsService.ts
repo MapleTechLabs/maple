@@ -4,7 +4,7 @@ import { AdClickErasures, AdConversions, OrgIngestKeys, OrgOnboardingState } fro
 import type { MapleDb } from "@maple/db/client"
 import type { UserId } from "@maple/domain/http"
 import { DEFAULT_MAPLE_REGION } from "@maple/domain/organization-regions"
-import { clerkModeApi } from "@maple/auth"
+import { type ClerkApi, clerkModeApi } from "@maple/auth"
 import {
 	Number as Num,
 	Array as Arr,
@@ -16,13 +16,14 @@ import {
 	HashSet,
 	Layer,
 	Option,
+	Random,
 	Schema,
 } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
 import { Env } from "@maple/backend-platform/Env"
 import { AD_CLICK_WINDOW, type AdClick } from "./ad-click"
-import { leaveActivation, readActivations } from "./activation-relay"
+import { ACTIVATION_BATCH, leaveActivation, readActivations } from "./activation-relay"
 import type { ExportableConversion } from "./google-ads-csv"
 
 export class AdConversionPersistenceError extends Schema.TaggedError<AdConversionPersistenceError>()(
@@ -51,17 +52,8 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 				makePersistenceErrorMapper(AdConversionPersistenceError, "Ad conversion persistence error"),
 			)
 
-			/** Bounds a trip through Clerk, also inside the uninterruptible first-data stamp. */
-			const viaClerk = <A, E extends { readonly message: string }>(trip: Effect.Effect<A, E>) =>
-				trip.pipe(
-					Effect.retry({ times: 1 }),
-					Effect.interruptible,
-					Effect.mapError((error) => new AdConversionPersistenceError({ message: error.message })),
-					Effect.timeoutOrElse({
-						duration: RELAY_TIMEOUT,
-						orElse: () => new AdConversionPersistenceError({ message: "Clerk took too long" }),
-					}),
-				)
+			const clerkFailed = (error: { readonly message: string }) =>
+				new AdConversionPersistenceError({ message: error.message })
 
 			// Sign-up, activation and erasure take the same per-user lock, so no click lands after an erasure.
 			const lockUser = (db: MapleDb, userId: UserId) =>
@@ -161,7 +153,17 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 				if (env.MAPLE_REGION !== DEFAULT_MAPLE_REGION) {
 					const left = yield* Option.match(clerk, {
 						onNone: () => Effect.succeed(false),
-						onSome: (api) => viaClerk(leaveActivation(api, userId, convertedAt)),
+						onSome: (api) =>
+							leaveActivation(api, userId, convertedAt).pipe(
+								Effect.retry({ times: 1 }),
+								// The caller's first-data stamp is uninterruptible, and the timeout must still end this.
+								Effect.interruptible,
+								Effect.mapError(clerkFailed),
+								Effect.timeoutOrElse({
+									duration: RELAY_TIMEOUT,
+									orElse: () => clerkFailed({ message: "Clerk took too long" }),
+								}),
+							),
 					})
 					yield* Effect.annotateCurrentSpan({ "maple.ad_conversion.relayed": left })
 					return left
@@ -208,24 +210,53 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 					),
 				)
 
-			/** Records the activations other regions left for these users; returns whether any was new. */
+			/**
+			 * Records the activations other regions left for these users, batch by batch, so a slow or failed
+			 * batch costs only itself. The order is random: when time runs out, no one is always last.
+			 */
 			const collectActivations = Effect.fn("AdConversionsService.collectActivations")(function* (
+				api: ClerkApi,
 				userIds: ReadonlyArray<UserId>,
 			) {
-				if (Option.isNone(clerk) || userIds.length === 0) return false
-				const left = yield* viaClerk(readActivations(clerk.value, userIds))
-				const recorded = yield* Effect.forEach(userIds, (userId) =>
-					Option.match(HashMap.get(left, userId), {
-						onNone: () => Effect.succeed(false),
-						onSome: (at) => recordActivation(userId, at),
+				const shuffled = yield* Random.shuffle(userIds)
+				yield* Effect.forEach(
+					Arr.chunksOf(shuffled, ACTIVATION_BATCH),
+					(batch) =>
+						readActivations(api, batch).pipe(
+							Effect.retry({ times: 1 }),
+							Effect.mapError(clerkFailed),
+							Effect.flatMap((left) =>
+								Effect.forEach(
+									batch,
+									(userId) =>
+										Option.match(HashMap.get(left, userId), {
+											onNone: () => Effect.void,
+											onSome: (at) => Effect.asVoid(recordActivation(userId, at)),
+										}),
+									{ discard: true },
+								),
+							),
+							Effect.catchTag(
+								"@maple/backend/ad-conversions/AdConversionPersistenceError",
+								(error) =>
+									Effect.logError("Other regions' ad activations were not collected").pipe(
+										Effect.annotateLogs({ error: error.message }),
+									),
+							),
+						),
+					{ concurrency: 4, discard: true },
+				).pipe(
+					Effect.timeoutOrElse({
+						duration: RELAY_TIMEOUT,
+						orElse: () =>
+							Effect.logWarning("Collecting other regions' ad activations ran out of time"),
 					}),
 				)
-				return Arr.some(recorded, (added) => added)
 			})
 
 			/**
-			 * Conversions whose click is still inside Google's 90-day window, oldest first. When other
-			 * regions' activations cannot be read, it lists what is stored and the next export retries.
+			 * Conversions whose click is still inside Google's 90-day window, oldest first. Activations of
+			 * other regions that could not be collected in time wait for the next export.
 			 */
 			const listForExport = Effect.fn("AdConversionsService.listForExport")(function* (nowMs: number) {
 				const since = Num.subtract(nowMs, Duration.toMillis(AD_CLICK_WINDOW))
@@ -236,15 +267,10 @@ export class AdConversionsService extends Context.Service<AdConversionsService>(
 				const waiting = Arr.flatMap(stored, (row) =>
 					HashSet.has(activated, row.userId) ? [] : [row.userId],
 				)
-				const collected = yield* collectActivations(waiting).pipe(
-					Effect.catchTag("@maple/backend/ad-conversions/AdConversionPersistenceError", (error) =>
-						Effect.logError("Other regions' ad activations were not collected").pipe(
-							Effect.annotateLogs({ error: error.message }),
-							Effect.as(false),
-						),
-					),
-				)
-				const rows = collected ? yield* rowsSince(since) : stored
+				const asked = Option.isSome(clerk) && waiting.length > 0
+				if (asked) yield* collectActivations(clerk.value, waiting)
+				// Read again whatever came of it: a user erased in the meantime must not be exported.
+				const rows = asked ? yield* rowsSince(since) : stored
 				yield* Effect.annotateCurrentSpan({ "result.rows": rows.length })
 				return Arr.map(rows, (row): ExportableConversion => ({
 					conversion: row.conversion,

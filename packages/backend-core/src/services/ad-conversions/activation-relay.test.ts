@@ -1,12 +1,18 @@
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest"
 import { vi } from "vitest"
-import { Array as Arr, ConfigProvider, Effect, Fiber, Layer, Schema, String as Str } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Fiber, Layer, Random, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
 import type { MapleRegion } from "@maple/domain/organization-regions"
 import { Env } from "@maple/backend-platform/Env"
 import { testEnvConfig } from "@maple/backend-testing/env-test-support"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend-testing/test-pglite"
 import { OnboardingService } from "@maple/backend-core/org/OnboardingService"
 import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
 import { AdConversionsService } from "./AdConversionsService"
@@ -24,10 +30,14 @@ const decodeMetadataWrite = Schema.decodeUnknownSync(
 const clerk = vi.hoisted(() => {
 	const state = {
 		users: new Map<string, FakeUser>(),
-		mode: "up" as "up" | "down" | "hanging",
+		/** Whether Clerk answers this request, from the user ids it names and how many came before. */
+		answers: (_ids: ReadonlyArray<string>, _before: number): boolean => true,
+		requests: 0,
+		/** Holds every request until it settles; `onHeld` runs as one arrives. */
+		gate: null as Promise<void> | null,
+		onHeld: () => {},
 		/** The body of every user metadata write, in order. */
 		writes: [] as Array<unknown>,
-		onHang: () => {},
 	}
 	const answer = (id: string, user: FakeUser) => ({
 		object: "user",
@@ -70,13 +80,13 @@ const clerk = vi.hoisted(() => {
 	globalThis.fetch = async (input, init) => {
 		const request = input instanceof Request ? input : new Request(String(input), init)
 		const url = new URL(request.url)
-		if (state.mode === "down") return Response.json({ errors: [] }, { status: 503 })
-		if (state.mode === "hanging") {
-			state.onHang()
-			return new Promise<Response>(() => {})
+		const asked = url.searchParams.getAll("user_id")
+		if (state.gate !== null) {
+			state.onHeld()
+			await state.gate
 		}
+		if (!state.answers(asked, state.requests++)) return Response.json({ errors: [] }, { status: 503 })
 		if (request.method === "GET" && url.pathname === "/v1/users") {
-			const asked = url.searchParams.getAll("user_id")
 			return Response.json(
 				Arr.flatMap([...state.users], ([id, user]) => (asked.includes(id) ? [answer(id, user)] : [])),
 			)
@@ -109,7 +119,9 @@ const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 beforeEach(() => {
 	clerk.users = new Map([[ADA, { unsafe_metadata: { adClick: CLICK }, private_metadata: {} }]])
-	clerk.mode = "up"
+	clerk.answers = () => true
+	clerk.gate = null
+	clerk.requests = 0
 	clerk.writes = []
 })
 
@@ -169,6 +181,37 @@ const makeRegion = (region: MapleRegion) => {
 		),
 	}
 }
+
+/** Holds Clerk's answers until `release`; `asked` settles when the first request arrives. */
+const holdClerk = () => {
+	let release = () => {}
+	clerk.gate = new Promise((resolve) => {
+		release = resolve
+	})
+	const asked = new Promise<void>((resolve) => {
+		clerk.onHeld = resolve
+	})
+	return { asked, release: Effect.sync(() => release()) }
+}
+
+/** Signs up `count` more people an ad brought, each with an activation waiting in Clerk. */
+const seedWaiting = (testDb: TestDb, count: number) =>
+	Effect.promise(async () => {
+		const ids = Arr.makeBy(count, (n) => `user_${n}`)
+		for (const id of ids) {
+			clerk.users.set(id, { unsafe_metadata: {}, private_metadata: { adActivatedAt: FIRST_DATA } })
+		}
+		await executeSql(
+			testDb,
+			`INSERT INTO ad_conversions (user_id, conversion, click_type, click_id, click_at, converted_at)
+			 SELECT id, 'signup', 'gclid', id, to_timestamp($2::bigint / 1000), to_timestamp($2::bigint / 1000)
+			 FROM unnest($1::text[]) AS id`,
+			[ids, SIGNED_UP],
+		)
+	})
+
+const activatedIn = (rows: ReadonlyArray<string>) =>
+	Arr.filter(rows, (row) => Str.startsWith("activated ")(row)).length
 
 const SIGNUP_ROW = `signup click_ada ${SIGNED_UP}`
 const ACTIVATED_ROW = `activated click_ada ${FIRST_DATA}`
@@ -245,17 +288,76 @@ describe("an activation in another region", () => {
 			const [us, eu] = [makeRegion("us"), makeRegion("eu")]
 			yield* us.signUp
 			yield* eu.firstData()
-			clerk.mode = "down"
+			clerk.answers = () => false
 			assert.deepStrictEqual(yield* us.exported, [SIGNUP_ROW])
-			clerk.mode = "up"
+			clerk.answers = () => true
 			assert.deepStrictEqual(yield* us.exported, [SIGNUP_ROW, ACTIVATED_ROW])
+		}),
+	)
+
+	it.effect.each([
+		["finds nothing", true],
+		["fails", false],
+	] as const)("leaves out a person deleted while the collection runs and %s", ([, answers]) =>
+		Effect.gen(function* () {
+			const us = makeRegion("us")
+			yield* us.signUp
+			clerk.answers = () => answers
+			const { asked, release } = holdClerk()
+			const running = yield* Effect.forkChild(us.exported)
+			yield* Effect.promise(() => asked)
+			yield* us.forget
+			yield* release
+			assert.deepStrictEqual(yield* Fiber.join(running), [])
+		}),
+	)
+
+	it.effect("exports what is stored after ten seconds when Clerk hangs", () =>
+		Effect.gen(function* () {
+			const us = makeRegion("us")
+			yield* us.signUp
+			const { asked } = holdClerk()
+			const running = yield* Effect.forkChild(us.exported)
+			yield* Effect.promise(() => asked)
+			yield* TestClock.adjust("10 seconds")
+			assert.deepStrictEqual(yield* Fiber.join(running), [SIGNUP_ROW])
+		}),
+	)
+
+	it.effect("exports the other batches when one fails, and that one next time", () =>
+		Effect.gen(function* () {
+			const us = makeRegion("us")
+			yield* us.exported
+			yield* seedWaiting(us.testDb, 300)
+			clerk.answers = (ids) => !ids.includes("user_7")
+			assert.strictEqual(activatedIn(yield* us.exported), 200)
+			clerk.answers = () => true
+			assert.strictEqual(activatedIn(yield* us.exported), 300)
+		}),
+	)
+
+	it.effect("reaches everyone in time when each export gets only one batch through", () =>
+		Effect.gen(function* () {
+			const us = makeRegion("us")
+			yield* us.exported
+			yield* seedWaiting(us.testDb, 300)
+			// Only the last one signed up was activated: the others never leave the waiting set.
+			for (const id of Arr.makeBy(299, (n) => `user_${n}`)) {
+				clerk.users.set(id, { unsafe_metadata: {}, private_metadata: {} })
+			}
+			clerk.answers = (_ids, before) => before === 0
+			const exports = yield* Effect.forEach(Arr.range(1, 10), (day) => {
+				clerk.requests = 0
+				return us.exported.pipe(Random.withSeed(`export ${day}`))
+			})
+			assert.strictEqual(activatedIn(Arr.lastNonEmpty(exports)), 1)
 		}),
 	)
 
 	it.effect("keeps the first-data stamp and its event when Clerk is down", () =>
 		Effect.gen(function* () {
 			const eu = makeRegion("eu")
-			clerk.mode = "down"
+			clerk.answers = () => false
 			assert.isTrue(yield* eu.firstData())
 			assert.isFalse(yield* eu.firstData())
 			assert.deepStrictEqual(eu.events, ["first_data_received"])
@@ -265,10 +367,7 @@ describe("an activation in another region", () => {
 	it.effect("waits at most ten seconds for Clerk after first data", () =>
 		Effect.gen(function* () {
 			const eu = makeRegion("eu")
-			clerk.mode = "hanging"
-			const asked = new Promise<void>((resolve) => {
-				clerk.onHang = resolve
-			})
+			const { asked } = holdClerk()
 			const running = yield* Effect.forkChild(eu.firstData())
 			yield* Effect.promise(() => asked)
 			yield* TestClock.adjust("10 seconds")
