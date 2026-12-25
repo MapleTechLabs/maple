@@ -180,7 +180,9 @@ export const VariableChip = VariableChipDef.make({
 						ComboboxListPopup(h, combobox, {
 							slot: "combobox",
 							items,
-							emptyText: props.options.loading ? "Loading values…" : "No values match",
+							emptyText: props.options.loading
+								? "Loading values…"
+								: (props.options.error ?? "No values match"),
 							anchorSelector: `[data-variable-anchor="${id}"]`,
 							className: "min-w-52",
 							listClassName: "max-h-72 overflow-y-auto p-1 scroll-py-1",
