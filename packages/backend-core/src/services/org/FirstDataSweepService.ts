@@ -28,8 +28,8 @@ import { firstDataSeen } from "./first-data"
  */
 export const FIRST_DATA_SWEEP_WINDOW = Duration.days(30)
 /**
- * Bounds one tick's warehouse reads. Applied after the due check, not in SQL, so newer orgs
- * cannot crowd older ones out: an older org is due on one of every 72 ticks.
+ * Bounds one tick's warehouse reads. Applied after the due check, not in SQL, so newer orgs that
+ * are not due take no place. Newest first: older due orgs are left out while 100 newer ones are due.
  */
 export const FIRST_DATA_SWEEP_LIMIT = 100
 /** Safety cap on the 30-day candidate read; signups per window are far below it. */

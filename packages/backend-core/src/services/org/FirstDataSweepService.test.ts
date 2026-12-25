@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { DateTime, Array as Arr, Effect, Layer, Order, Schema } from "effect"
+import { DateTime, Array as Arr, Deferred, Effect, Fiber, Layer, Order, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain/http"
 import {
@@ -68,7 +68,8 @@ const signals = Layer.succeed(SignalPresenceService, {
 		}),
 })
 
-const makeLayer = (testDb: TestDb) =>
+/** `whileReading` runs inside the org lookup, which for an existing row comes after the stamp. */
+const makeLayer = (testDb: TestDb, whileReading: Effect.Effect<void> = Effect.void) =>
 	Layer.effect(FirstDataSweepService, FirstDataSweepService.make).pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -77,7 +78,7 @@ const makeLayer = (testDb: TestDb) =>
 					create: () => Effect.die("create is not used by the first-data sweep"),
 					chooseRegion: () => Effect.die("chooseRegion is not used by the first-data sweep"),
 					retrieve: (orgId) =>
-						Effect.succeed({
+						Effect.as(whileReading, {
 							id: orgId,
 							name: null,
 							slug: null,
@@ -218,6 +219,49 @@ describe("FirstDataSweepService", () => {
 			)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
+
+	/** A sweep interrupted right after it stamped WITH_DATA, while the org lookup runs `lookup`. */
+	const interruptAfterStamp = (testDb: TestDb, lookup: Effect.Effect<void>) =>
+		Effect.gen(function* () {
+			const stamped = yield* Deferred.make<void>()
+			return yield* Effect.gen(function* () {
+				yield* TestClock.setTime(NOW)
+				yield* seed(testDb, WITH_DATA, NOW - 2 * DAY, null)
+				const sweep = yield* FirstDataSweepService
+				const running = yield* Effect.forkChild(sweep.runTick())
+				yield* Deferred.await(stamped)
+				assert.strictEqual(yield* stampOf(testDb, WITH_DATA), NOW)
+				return yield* Effect.forkChild(Fiber.interrupt(running), { startImmediately: true })
+			}).pipe(
+				Effect.provide(
+					makeLayer(testDb, Effect.andThen(Deferred.succeed(stamped, undefined), lookup)),
+				),
+			)
+		})
+
+	it.effect("still sends the event when the sweep is interrupted after the stamp", () =>
+		Effect.gen(function* () {
+			const lookup = yield* Deferred.make<void>()
+			const stopped = yield* interruptAfterStamp(createTestDb(trackedDbs), Deferred.await(lookup))
+			yield* Deferred.succeed(lookup, undefined)
+			yield* Fiber.join(stopped)
+			assert.deepStrictEqual(
+				Arr.map(emitted, (event) => event.groupId),
+				[WITH_DATA],
+			)
+		}),
+	)
+
+	it.effect("lets an interrupted sweep go after 30 seconds when the lookup hangs", () =>
+		Effect.gen(function* () {
+			const stopped = yield* interruptAfterStamp(createTestDb(trackedDbs), Effect.never)
+			yield* TestClock.adjust("29 seconds")
+			assert.isUndefined(stopped.pollUnsafe())
+			yield* TestClock.adjust("1 second")
+			yield* Fiber.join(stopped)
+			assert.deepStrictEqual(emitted, [])
+		}),
+	)
 
 	it.effect("does not count onboarding's test trace as an org's first data", () => {
 		const testDb = createTestDb(trackedDbs)

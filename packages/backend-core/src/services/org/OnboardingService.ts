@@ -120,41 +120,59 @@ export class OnboardingService extends Context.Service<OnboardingService>()(
 			 * A missing row is created with the org's real creation time (it dates the reward
 			 * window); when `orgCreatedAt` yields null no row is created and nothing is stamped.
 			 * `userId` is who to attribute the event to when the row names no one.
+			 * Uninterruptible: a caller's deadline between the stamp and the send would lose the event
+			 * for good. The reads in between have no limit of their own, hence the timeout.
 			 */
-			const recordFirstDataReceived = Effect.fn("OnboardingService.recordFirstDataReceived")(function* (
-				orgId: OrgId,
-				orgCreatedAt: Effect.Effect<number | null>,
-				firstData: FirstDataSeen,
-				userId: string | null,
-			) {
-				const now = yield* Clock.currentTimeMillis
-				const stamped = yield* stampFirstData(orgId, orgCreatedAt, now)
-				if (!stamped) return false
-				// The row names who set the org up; its `createdAt` can be a first visit, not the org's
-				// creation, so the event is dated against the org itself.
-				const row = yield* findRow(orgId)
-				const orgCreatedAtMs = yield* orgCreatedAt
-				const setUpBy = row?.userId ?? userId
-				yield* productEvents.track(
-					firstDataReceivedEvent({ orgId, userId: setUpBy, firstData, orgCreatedAtMs, nowMs: now }),
-				)
-				// The org's creator counts as activated for the Google Ads upload if an ad brought them.
-				const adUser = decodeUserId(setUpBy)
-				if (Option.isSome(adUser)) {
-					yield* adConversions
-						.recordActivation(adUser.value, now)
-						.pipe(
-							Effect.catchTag(
-								"@maple/backend/ad-conversions/AdConversionPersistenceError",
-								(error) =>
-									Effect.logError("Ad activation conversion was not recorded").pipe(
-										Effect.annotateLogs({ error: error.message }),
-									),
-							),
-						)
-				}
-				return true
-			})
+			const recordFirstDataReceived = Effect.fn("OnboardingService.recordFirstDataReceived")(
+				function* (
+					orgId: OrgId,
+					orgCreatedAt: Effect.Effect<number | null>,
+					firstData: FirstDataSeen,
+					userId: string | null,
+				) {
+					const now = yield* Clock.currentTimeMillis
+					const stamped = yield* stampFirstData(orgId, orgCreatedAt, now)
+					if (!stamped) return false
+					// The row names who set the org up; its `createdAt` can be a first visit, not the org's
+					// creation, so the event is dated against the org itself.
+					const row = yield* findRow(orgId)
+					const orgCreatedAtMs = yield* orgCreatedAt
+					const setUpBy = row?.userId ?? userId
+					yield* productEvents.track(
+						firstDataReceivedEvent({
+							orgId,
+							userId: setUpBy,
+							firstData,
+							orgCreatedAtMs,
+							nowMs: now,
+						}),
+					)
+					// The org's creator counts as activated for the Google Ads upload if an ad brought them.
+					const adUser = decodeUserId(setUpBy)
+					if (Option.isSome(adUser)) {
+						yield* adConversions
+							.recordActivation(adUser.value, now)
+							.pipe(
+								Effect.catchTag(
+									"@maple/backend/ad-conversions/AdConversionPersistenceError",
+									(error) =>
+										Effect.logError("Ad activation conversion was not recorded").pipe(
+											Effect.annotateLogs({ error: error.message }),
+										),
+								),
+							)
+					}
+					return true
+				},
+				Effect.timeoutOrElse({
+					duration: "30 seconds",
+					orElse: () =>
+						new OnboardingPersistenceError({
+							message: "Recording first data received timed out",
+						}),
+				}),
+				Effect.uninterruptible,
+			)
 
 			/**
 			 * Take the reward claim lease: stamps `rewardReservedAt` if the reward is not
