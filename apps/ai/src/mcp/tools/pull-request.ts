@@ -363,6 +363,15 @@ export const contextDoc = (output: ContextOutput): ToolDoc => ({
 			"A failing check says CI already reports it; do not repeat a compile or lint error as a finding.",
 		),
 	],
+	...(output.comments.length < output.totalComments
+		? {
+				truncation: {
+					shown: output.comments.length,
+					total: output.totalComments,
+					noun: "comments",
+				},
+			}
+		: undefined),
 })
 
 /** What `pr_context` answers. Shared with the local runner. */
