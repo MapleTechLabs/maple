@@ -3,6 +3,13 @@ import { Effect, Layer, String as Str, Tracer } from "effect"
 import { noteStandaloneSpan } from "./standalone-session.js"
 import { getCurrentUserId } from "./user.js"
 
+/** The path and query of a URL as written: a sanitizer's `/users/:id` or `<id>` is not re-encoded. */
+const urlParts = (url: string) => {
+	const [, path = "", query = ""] =
+		/^(?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?([^?#]*)(?:\?([^#]*))?/i.exec(url) ?? []
+	return { path, query }
+}
+
 /**
  * Effect's `HttpClient` writes the request URL onto its span and redacts only cloud signature
  * parameters. The SDK's own spans scrub their URLs as they make them, so only client spans are
@@ -10,10 +17,24 @@ import { getCurrentUserId } from "./user.js"
  */
 const scrubRequestUrls = (span: Tracer.Span): void => {
 	const attribute = span.attribute.bind(span)
+	// Effect writes `url.full` first. The path and query are cut from its scrubbed form, since a
+	// sanitizer that parses the URL throws on a bare path and would leave it as it was.
+	let scrubbed: string | undefined
 	span.attribute = (key, value) => {
 		if (typeof value !== "string") return attribute(key, value)
-		if (key === "url.full" || key === "url.path") return attribute(key, scrubUrl(value))
-		if (key === "url.query") return attribute(key, Str.replace(/^\?/, "")(scrubUrl(`?${value}`)))
+		if (key === "url.full") {
+			scrubbed = scrubUrl(value)
+			return attribute(key, scrubbed)
+		}
+		if (key === "url.path")
+			return attribute(key, scrubbed === undefined ? scrubUrl(value) : urlParts(scrubbed).path)
+		if (key === "url.query")
+			return attribute(
+				key,
+				scrubbed === undefined
+					? Str.replace(/^\?/, "")(scrubUrl(`?${value}`))
+					: urlParts(scrubbed).query,
+			)
 		return attribute(key, value)
 	}
 }

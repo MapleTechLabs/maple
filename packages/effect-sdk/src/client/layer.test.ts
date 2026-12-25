@@ -96,7 +96,8 @@ describe("Maple.layer (client) — session linking after refactor", () => {
 			return new Response(null, { status: 200 })
 		}
 		const removeSanitizer = configurePrivacy({
-			sanitizeUrl: (url) => Str.replace("/invite/abc", "/invite/x-abc")(url),
+			// Parses its input, as hosts do: a bare path would throw and stay as it was.
+			sanitizeUrl: (url) => Str.replace("/invite/abc", "/invite/x-abc")(new URL(url).href),
 		})
 		restore = () => {
 			onFetch = ok
