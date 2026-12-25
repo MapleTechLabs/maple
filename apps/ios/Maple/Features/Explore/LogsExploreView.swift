@@ -84,67 +84,58 @@ final class LogsExploreModel {
 }
 
 struct LogsExploreView: View {
-	@Environment(SessionController.self) private var session
-	@Environment(EnvironmentController.self) private var environments
-	@State private var model: LogsExploreModel?
+	/// Owned by the hub, so its filters outlive a switch to another segment.
+	@Bindable var model: LogsExploreModel
 
 	var body: some View {
 		VStack(spacing: 0) {
-			if let model {
-				@Bindable var model = model
-				ExploreFilterBar(prompt: "Search log body", text: $model.text, count: model.countLabel) {
-					Task { await model.loader.load(.replace) }
-				} chips: {
-					ExploreWindowChip(window: $model.window)
-					ExploreServiceChip(service: $model.service, services: model.services.names)
-					ExploreChip(
-						key: model.level == .all ? "severity" : "severity >=",
-						value: model.level.chipValue,
-						valueTint: model.level.tint,
-						clear: { model.level = .all }
-					) {
-						EmptyView()
-					} options: {
-						Picker("Severity", selection: $model.level) {
-							ForEach(LogLevelFilter.allCases) { Text($0.title).tag($0) }
-						}
+			ExploreFilterBar(prompt: "Search log body", text: $model.text, count: model.countLabel) {
+				Task { await model.loader.load(.replace) }
+			} chips: {
+				ExploreWindowChip(window: $model.window)
+				ExploreServiceChip(service: $model.service, services: model.services.names)
+				ExploreChip(
+					key: model.level == .all ? "severity" : "severity >=",
+					value: model.level.chipValue,
+					valueTint: model.level.tint,
+					clear: { model.level = .all }
+				) {
+					EmptyView()
+				} options: {
+					Picker("Severity", selection: $model.level) {
+						ForEach(LogLevelFilter.allCases) { Text($0.title).tag($0) }
 					}
 				}
-				.padding(.top, 12)
-				LoadableView(
-					loader: model.loader,
-					emptyTitle: "No logs",
-					emptyMessage: "Nothing matches these filters in \(model.window.phrase).",
-					skeletonRowHeight: 64
-				) { snapshot in
-					VStack(alignment: .leading, spacing: 0) {
-						if let volume = snapshot.volume, !volume.isEmpty {
-							LogsVolumeHistogram(bands: volume)
-								.padding(.horizontal, 16)
-								.padding(.top, 16)
-						}
-						Hairline()
-							.padding(.top, 16)
-						LazyVStack(spacing: 0) {
-							ForEach(snapshot.logs) { log in
-								LogsListRow(log: log)
-								Hairline()
-							}
-						}
-					}
-				}
-				.task(id: model.queryKey) {
-					await model.loader.load(model.loader.state.hasContent ? .replace : .initial)
-				}
-				.task(id: model.window) { await model.services.load(api: model.api, window: model.window) }
 			}
+			.padding(.top, 12)
+			LoadableView(
+				loader: model.loader,
+				emptyTitle: "No logs",
+				emptyMessage: "Nothing matches these filters in \(model.window.phrase).",
+				skeletonRowHeight: 64
+			) { snapshot in
+				VStack(alignment: .leading, spacing: 0) {
+					if let volume = snapshot.volume, !volume.isEmpty {
+						LogsVolumeHistogram(bands: volume)
+							.padding(.horizontal, 16)
+							.padding(.top, 16)
+					}
+					Hairline()
+						.padding(.top, 16)
+					LazyVStack(spacing: 0) {
+						ForEach(snapshot.logs) { log in
+							LogsListRow(log: log)
+							Hairline()
+						}
+					}
+				}
+			}
+			.task(id: model.queryKey) {
+				await model.loader.load(model.loader.state.hasContent ? .replace : .initial)
+			}
+			.task(id: model.window) { await model.services.load(api: model.api, window: model.window) }
 		}
 		.mapleScreen(Screen.logs)
-		.task {
-			if model == nil {
-				model = LogsExploreModel(api: session.api.scoped(toEnvironment: environments.selected), session: session)
-			}
-		}
 	}
 }
 
