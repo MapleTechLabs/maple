@@ -52,7 +52,7 @@ const update = (
 	id: string,
 	at: number,
 	body: string,
-	status: "investigating" | "resolved" = "investigating",
+	status: "investigating" | "resolved" | "scheduled" = "investigating",
 ) => ({
 	id,
 	status,
