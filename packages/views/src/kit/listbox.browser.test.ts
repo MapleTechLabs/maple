@@ -1,7 +1,7 @@
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import { Combobox } from "./Combobox"
 import { ComboboxChipsView } from "./ComboboxView"
 import { Select, type SelectEntry, SelectView } from "./Select"
@@ -67,6 +67,9 @@ const Page = Html.component({
 
 const settle = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 60)))
 
+/** Waits until `check` stops throwing: a popup opens, is placed and closes over several tasks. */
+const until = (check: () => void) => Effect.promise(() => vi.waitFor(check))
+
 const byId = (id: string): HTMLElement => {
 	const element = document.getElementById(id)
 	if (element === null) expect.fail(`#${id} is not in the page`)
@@ -77,6 +80,14 @@ const press = (element: Element) => {
 	element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))
 	element.dispatchEvent(new MouseEvent("click", { bubbles: true }))
 }
+
+/** The Select's list raised above the page, its positioner fixed against the trigger. */
+const expectSelectPlaced = () => {
+	const portal = byId("env-portal")
+	expect(portal.matches(":popover-open")).toBe(true)
+	expect(portal.querySelector<HTMLElement>("[data-slot=select-positioner]")?.style.position).toBe("fixed")
+}
+const expectClosed = (id: string) => expect(document.getElementById(id)).toBeNull()
 
 const errors: Array<unknown> = []
 const onError = (event: ErrorEvent) => errors.push(event.error)
@@ -97,24 +108,17 @@ describe("listboxes in the browser", () => {
 					yield* BrowserHost.mountEffect(Page, Effect.succeed({}), container)
 					yield* settle
 					press(byId("env-trigger"))
-					yield* settle
-					const portal = byId("env-portal")
-					// Drawn where the view put it and raised above the page, the positioner fixed against the trigger.
-					expect(container.contains(portal)).toBe(true)
-					expect(portal.matches(":popover-open")).toBe(true)
-					const positioner = portal.querySelector<HTMLElement>("[data-slot=select-positioner]")
-					expect(positioner?.style.position).toBe("fixed")
+					yield* until(expectSelectPlaced)
+					// Drawn where the view put it.
+					expect(container.contains(byId("env-portal"))).toBe(true)
 					expect(byId("env-trigger").getAttribute("aria-expanded")).toBe("true")
 					press(byId("env-item-0"))
-					yield* settle
+					yield* until(() => expectClosed("env-portal"))
 					expect(byId("env-readout").textContent).toBe("production")
-					expect(document.getElementById("env-portal")).toBeNull()
 					press(byId("env-trigger"))
-					yield* settle
-					expect(document.getElementById("env-portal")).not.toBeNull()
+					yield* until(expectSelectPlaced)
 					press(byId("outside"))
-					yield* settle
-					expect(document.getElementById("env-portal")).toBeNull()
+					yield* until(() => expectClosed("env-portal"))
 					expect(byId("env-trigger").getAttribute("aria-expanded")).toBe("false")
 				}),
 			),
@@ -139,20 +143,21 @@ describe("listboxes in the browser", () => {
 					yield* BrowserHost.mountEffect(Page, Effect.succeed({}), container)
 					yield* settle
 					press(byId("env-trigger"))
-					yield* settle
+					yield* until(expectSelectPlaced)
 					// The list is aligned on the picked item, so the first one sits above the 1px box.
-					expect(isTopmost("env-item-0")).toBe(true)
+					yield* until(() => expect(isTopmost("env-item-0")).toBe(true))
 					press(byId("outside"))
-					yield* settle
+					yield* until(() => expectClosed("env-portal"))
 					const input = byId("services-input")
 					if (!(input instanceof HTMLInputElement))
 						return expect.fail("the chips input is not an input")
 					input.focus()
 					input.value = "svc"
 					input.dispatchEvent(new InputEvent("input", { bubbles: true }))
-					yield* settle
-					expect(byId("services-portal").matches(":popover-open")).toBe(true)
-					expect(isTopmost("services-input-0")).toBe(true)
+					yield* until(() => {
+						expect(byId("services-portal").matches(":popover-open")).toBe(true)
+						expect(isTopmost("services-input-0")).toBe(true)
+					})
 				}),
 			),
 		)
@@ -174,18 +179,19 @@ describe("listboxes in the browser", () => {
 					input.focus()
 					input.value = "svc"
 					input.dispatchEvent(new InputEvent("input", { bubbles: true }))
-					yield* settle
+					yield* until(() => expect(byId("services-portal").matches(":popover-open")).toBe(true))
 					expect(container.contains(byId("services-portal"))).toBe(true)
-					expect(byId("services-portal").matches(":popover-open")).toBe(true)
 					input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
 					input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+					yield* until(() =>
+						expect(container.querySelectorAll("[data-slot=combobox-chip]")).toHaveLength(1),
+					)
+					// Time for a close that must not come.
 					yield* settle
-					expect(container.querySelectorAll("[data-slot=combobox-chip]")).toHaveLength(1)
 					expect(input.value).toBe("")
 					expect(document.getElementById("services-portal")).not.toBeNull()
 					input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-					yield* settle
-					expect(document.getElementById("services-portal")).toBeNull()
+					yield* until(() => expectClosed("services-portal"))
 				}),
 			),
 		)

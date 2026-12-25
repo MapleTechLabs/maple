@@ -62,17 +62,22 @@ type HostMessage = typeof HostMessage.Type
 const host = (kind: Kind) =>
 	Html.component({
 		name: `ChartsHost-${kind}`,
-		model: Schema.Struct({ a: Chart.Model, b: Chart.Model, step: Schema.Number }),
+		model: Schema.Struct({
+			a: Chart.Model,
+			b: Chart.Model,
+			step: Schema.Number,
+			isCursorReady: Schema.Boolean,
+		}),
 		message: HostMessage,
 	}).make({
-		init: () => ({ a: Chart.init(), b: Chart.init(), step: 0 }),
+		init: () => ({ a: Chart.init(), b: Chart.init(), step: 0, isCursorReady: false }),
 		update: {
 			GotChart: ($, { chart, message }) =>
 				chart === "a"
 					? $.evolve({ a: Chart.update($.model.a, message) })
 					: $.evolve({ b: Chart.update($.model.b, message) }),
 			ClickedNext: ($) => $.evolve({ step: $.model.step + 1 }),
-			CompletedLinkedCursor: ($) => $.model,
+			CompletedLinkedCursor: ($) => $.evolve({ isCursorReady: true }),
 		},
 		view: (h, model) => {
 			const onA = (message: Chart.Message): HostMessage => HostMessage.GotChart({ chart: "a", message })
@@ -131,7 +136,10 @@ const host = (kind: Kind) =>
 									})
 								: null
 			return h.div.attr("id", "frame").children(
-				h.button.attr("id", "next").on("click", HostMessage.ClickedNext()).children("Next"),
+				h.button
+					.attrs({ id: "next", "data-cursor-ready": String(model.isCursorReady) })
+					.on("click", HostMessage.ClickedNext())
+					.children("Next"),
 				kind === "linked"
 					? h.div
 							.attrs({ id: "group", style: styleText(LINKED_CURSOR_STYLE) })
@@ -257,6 +265,8 @@ describe("charts in the browser", () => {
 	test("the linked cursor: a pointer over one chart moves the cursor on its sibling", async () => {
 		start("linked")
 		await vi.waitFor(() => expect(document.querySelectorAll(".ts-chart-surface").length).toBe(2))
+		// The one pointer move below is lost unless the group already listens.
+		await vi.waitFor(() => expect(document.getElementById("next")?.dataset.cursorReady).toBe("true"))
 		const plots = Arr.fromIterable(document.querySelectorAll<HTMLElement>("[data-chart-plot]"))
 		await vi.waitFor(() => expect(plots[0]?.getBoundingClientRect().width ?? 0).toBeGreaterThan(0))
 		const first = plots[0]

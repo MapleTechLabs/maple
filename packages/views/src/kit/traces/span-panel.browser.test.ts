@@ -124,8 +124,9 @@ describe("span panel in the browser", () => {
 	test("gates Logs and Profile queries on active tab, preserves Logs badge, and emits RequestedLog on click", async () => {
 		const counts = start()
 		await vi.waitFor(() => expect(document.body.textContent).toContain("db.system"))
+		// Both reads start with the panel, each on its own fiber: the detail can paint before the other runs.
+		await vi.waitFor(() => expect(counts.linkedFrom).toBe(1))
 		expect(counts.detail).toBe(1)
-		expect(counts.linkedFrom).toBe(1)
 		expect(counts.logs).toBe(0)
 		expect(counts.profile).toBe(0)
 
