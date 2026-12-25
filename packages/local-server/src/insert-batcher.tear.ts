@@ -6,9 +6,10 @@ import { InsertBatcher, type LocalInsertError } from "./insert-batcher"
 // gets one answer. A success means each of its rows was committed exactly once; a failure names how
 // many were, and those really are in the store. No export waits forever, and none loses rows to
 // another export's bad row. (Two bad exports in a row read as the table failing, and then the rest of
-// that insert may fail untried: `#retryAlone` documents it, so it is allowed here.)
+// that insert may fail untried: `#retryInHalves` documents it, so it is allowed here.)
 const ROW = /row-(\d+)-(\d+)-(logs|traces)-(ok|bad)/g
-/** Two of these exceed one statement's payload budget, so shared inserts split. */
+/** Two big rows exceed one statement's payload budget, so shared inserts split. */
+const MAX_PAYLOAD_BYTES = 200_000
 const BIG = Str.repeat(120_000)("x")
 
 const encodeRow = Schema.encodeSync(
@@ -17,7 +18,7 @@ const encodeRow = Schema.encodeSync(
 const datasourceOf = (name: string) => Str.split("-")(name)[3] ?? ""
 const isBad = Str.endsWith("-bad")
 
-/** A shared statement the engine refused, and how its exports fared when each was inserted alone. */
+/** A shared statement the engine refused, and how its exports fared in the halves and alone after it. */
 interface Retry {
 	readonly datasource: string
 	readonly owners: ReadonlySet<string>
@@ -58,7 +59,17 @@ const open = (bug: string | undefined) => {
 		const owners = new Set(Arr.map(rows, (row) => row[1] ?? ""))
 		const datasource = rows[0]?.[3] ?? ""
 		if (owners.size > 1) {
-			if (failed) retries.push({ datasource, owners, tries: [] })
+			// A half of a refused statement belongs to that statement's retry. One the engine takes
+			// ends a run of failures, as an export taken alone does.
+			const whole = Arr.findLast(
+				retries,
+				(retry) =>
+					retry.datasource === datasource &&
+					Arr.every(Array.from(owners), (owner) => retry.owners.has(owner)),
+			)
+			if (Option.isNone(whole)) {
+				if (failed) retries.push({ datasource, owners, tries: [] })
+			} else if (!failed) for (const owner of owners) whole.value.tries.push({ owner, failed })
 			return
 		}
 		const retry = retries.at(-1)
@@ -80,18 +91,22 @@ const open = (bug: string | undefined) => {
 				tries.length >= 2 &&
 				Arr.every(Arr.takeRight(tries, 2), ({ failed }) => failed),
 		)
-	const batcher: InsertBatcher = new InsertBatcher({
-		exec(sql: string) {
-			// Every statement flushes the batcher first, the batcher's own included (`Chdb.beforeEachStatement`).
-			batcher.flush()
-			const rows = Arr.fromIterable(Str.matchAll(ROW)(sql))
-			const bad = Arr.some(rows, (row) => row[4] === "bad")
-			noteStatement(rows, bad || engine === "refuses")
-			if (engine === "refuses") throw new Error("too many parts")
-			if (bad) throw new Error("cannot parse input")
-			for (const [name] of rows) committed.set(name, Num.increment(committed.get(name) ?? 0))
+	const batcher: InsertBatcher = new InsertBatcher(
+		{
+			exec(sql: string) {
+				// Every statement flushes the batcher first, the batcher's own included
+				// (`Chdb.beforeEachStatement`).
+				batcher.flush()
+				const rows = Arr.fromIterable(Str.matchAll(ROW)(sql))
+				const bad = Arr.some(rows, (row) => row[4] === "bad")
+				noteStatement(rows, bad || engine === "refuses")
+				if (engine === "refuses") throw new Error("too many parts")
+				if (bad) throw new Error("cannot parse input")
+				for (const [name] of rows) committed.set(name, Num.increment(committed.get(name) ?? 0))
+			},
 		},
-	})
+		MAX_PAYLOAD_BYTES,
+	)
 	const judge = (
 		exportId: number,
 		names: ReadonlyArray<string>,

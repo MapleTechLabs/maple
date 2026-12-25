@@ -62,13 +62,16 @@ const byDatasource = (a: InsertBatch, b: InsertBatch) =>
  */
 export class InsertBatcher {
 	readonly #db: Pick<Chdb, "exec">
+	readonly #maxPayloadBytes: number
 	#queue: QueuedExport[] = []
 	#queuedBytes = 0
 	#timer: ReturnType<typeof setTimeout> | undefined
 	#closed = false
 
-	constructor(db: Pick<Chdb, "exec">) {
+	/** `maxPayloadBytes` is lowered only by the simulation, to split statements with small rows. */
+	constructor(db: Pick<Chdb, "exec">, maxPayloadBytes = MAX_ESCAPED_PAYLOAD_BYTES) {
 		this.#db = db
+		this.#maxPayloadBytes = maxPayloadBytes
 	}
 
 	/** Builds the batcher that every statement on `db` flushes first. */
@@ -119,7 +122,7 @@ export class InsertBatcher {
 		// Escaping only grows the payload, so this undercounts by the escaped `\` and `'`.
 		for (const batch of batches)
 			this.#queuedBytes = Num.sum(this.#queuedBytes, Buffer.byteLength(batch.ndjson, "utf8"))
-		if (this.#queuedBytes >= MAX_ESCAPED_PAYLOAD_BYTES) this.flush()
+		if (this.#queuedBytes >= this.#maxPayloadBytes) this.flush()
 		// @effect-diagnostics-next-line globalTimers:off -- Promise-based batcher behind Bun's server
 		else this.#timer ??= setTimeout(() => this.flush(), 0)
 		return promise
@@ -170,6 +173,7 @@ export class InsertBatcher {
 		const statements = buildBatchedInsertStatements(
 			datasource,
 			Arr.map(parts, (part) => ({ owner: part, ndjson: part.ndjson })),
+			this.#maxPayloadBytes,
 		)
 		for (const statement of statements) {
 			// Only an export split over several statements can have failed in an earlier one.
@@ -219,6 +223,7 @@ export class InsertBatcher {
 			buildBatchedInsertStatements(
 				datasource,
 				Arr.map(parts, (part) => ({ owner: part, ndjson: part.ndjson })),
+				this.#maxPayloadBytes,
 			),
 			(statement) => {
 				if (Result.isFailure(Result.try(() => this.#db.exec(statement.sql)))) return false
@@ -230,7 +235,7 @@ export class InsertBatcher {
 	}
 
 	#insertAlone(datasource: string, part: QueuedPart): boolean {
-		for (const statement of buildInsertStatements(datasource, part.ndjson)) {
+		for (const statement of buildInsertStatements(datasource, part.ndjson, this.#maxPayloadBytes)) {
 			const inserted = Result.try(() => this.#db.exec(statement.sql))
 			if (Result.isFailure(inserted)) {
 				part.queued.failure = { datasource, cause: inserted.failure }

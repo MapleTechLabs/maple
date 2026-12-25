@@ -90,7 +90,11 @@ const escapeLines = (ndjson: string): EscapedLine[] => {
 	return out
 }
 
-const splitLines = (template: InsertTemplate, lines: ReadonlyArray<EscapedLine>): InsertStatement[] => {
+const splitLines = (
+	template: InsertTemplate,
+	lines: ReadonlyArray<EscapedLine>,
+	maxPayloadBytes: number,
+): InsertStatement[] => {
 	const out: InsertStatement[] = []
 	let chunk: string[] = []
 	let chunkBytes = 0
@@ -104,7 +108,7 @@ const splitLines = (template: InsertTemplate, lines: ReadonlyArray<EscapedLine>)
 		chunkBytes = 0
 	}
 	for (const line of lines) {
-		if (chunkBytes > 0 && Num.sum(chunkBytes, line.bytes) > MAX_ESCAPED_PAYLOAD_BYTES) flush()
+		if (chunkBytes > 0 && Num.sum(chunkBytes, line.bytes) > maxPayloadBytes) flush()
 		chunk.push(line.text)
 		chunkBytes = Num.sum(chunkBytes, line.bytes)
 	}
@@ -119,9 +123,13 @@ const splitLines = (template: InsertTemplate, lines: ReadonlyArray<EscapedLine>)
  * (never split mid-line) — that case is what `Chdb.open`'s
  * `SET max_query_size` (`MAX_QUERY_SIZE_BYTES`) exists for.
  */
-export function buildInsertStatements(datasource: string, ndjson: string): InsertStatement[] {
+export function buildInsertStatements(
+	datasource: string,
+	ndjson: string,
+	maxPayloadBytes = MAX_ESCAPED_PAYLOAD_BYTES,
+): InsertStatement[] {
 	return Arr.map(
-		buildBatchedInsertStatements(datasource, [{ owner: undefined, ndjson }]),
+		buildBatchedInsertStatements(datasource, [{ owner: undefined, ndjson }], maxPayloadBytes),
 		({ sql, rowCount }) => ({
 			sql,
 			rowCount,
@@ -148,6 +156,7 @@ export interface BatchedInsertStatement<Owner> extends InsertStatement {
 export function buildBatchedInsertStatements<Owner>(
 	datasource: string,
 	batches: ReadonlyArray<{ readonly owner: Owner; readonly ndjson: string }>,
+	maxPayloadBytes = MAX_ESCAPED_PAYLOAD_BYTES,
 ): BatchedInsertStatement<Owner>[] {
 	const template = templateFor(datasource)
 	const out: BatchedInsertStatement<Owner>[] = []
@@ -167,13 +176,13 @@ export function buildBatchedInsertStatements<Owner>(
 		const lines = escapeLines(ndjson)
 		if (lines.length === 0) continue
 		const batchBytes = Arr.reduce(lines, 0, (total, line) => Num.sum(total, line.bytes))
-		if (batchBytes > MAX_ESCAPED_PAYLOAD_BYTES) {
+		if (batchBytes > maxPayloadBytes) {
 			flush()
-			for (const statement of splitLines(template, lines))
+			for (const statement of splitLines(template, lines, maxPayloadBytes))
 				out.push({ ...statement, parts: [{ owner, rowCount: statement.rowCount }] })
 			continue
 		}
-		if (Num.sum(bytes, batchBytes) > MAX_ESCAPED_PAYLOAD_BYTES) flush()
+		if (Num.sum(bytes, batchBytes) > maxPayloadBytes) flush()
 		data.push(
 			Arr.join(
 				Arr.map(lines, (line) => line.text),
