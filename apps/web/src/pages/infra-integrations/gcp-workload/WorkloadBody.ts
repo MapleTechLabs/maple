@@ -55,6 +55,7 @@ export const WorkloadBody = (h: H, inputs: BodyInputs, onRetry: WorkloadMessage)
 	const isWaiting = timeseries.isWaiting
 	const range = { ...window, bucketSeconds: data.bucketSeconds }
 	const sql = data.sql
+	const where = gcpExplorerWhere(service, data.keys)
 	return h.div
 		.attrs({
 			class: cn("space-y-6", refreshingClass(isWaiting)),
@@ -102,14 +103,17 @@ export const WorkloadBody = (h: H, inputs: BodyInputs, onRetry: WorkloadMessage)
 							peekHash: inputs.peekHash,
 						}),
 				h.section.class("space-y-3").children(
-					SectionHeading(h, { title: "All charts", hint: "each opens in the metrics explorer" }),
+					SectionHeading(h, {
+						title: "All charts",
+						hint: where === null ? undefined : "each opens in the metrics explorer",
+					}),
 					WorkloadCharts(
 						h,
 						{
 							charts: GCP_INFRA_CHARTS[service],
 							points: data.points,
 							range,
-							where: gcpExplorerWhere(service, data.keys),
+							where,
 							timeSearch: inputs.timeSearch,
 							idPrefix: "gcp-chart",
 						},

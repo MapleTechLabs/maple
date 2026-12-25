@@ -14,7 +14,9 @@ it.each(["checkout", 'say "hi"', "it's", "C:\\temp\\"])(
 		expect(readBack(gcpExplorerWhere("cloudRun", [name]))).toMatchObject([
 			{ key: "service.name", operator: "=", value: name },
 		])
-		expect(readBack(gcpExplorerWhere("pubsub", [name]))).toMatchObject([{ operator: "=", value: name }])
+		expect(readBack(gcpExplorerWhere("pubsub", [name]))).toMatchObject([
+			{ key: "resource.gcp.resource.labels.subscription_id", operator: "=", value: name },
+		])
 	},
 )
 
