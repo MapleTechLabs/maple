@@ -1006,6 +1006,61 @@ describe("ErrorsService.runTick idle cursors", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
+	it.effect("a tick that loses a new org's first claim to another tick leaves the org to it", () => {
+		const FIRST_TICK = asOrgId("org_first_tick_raced")
+		const otherTick: Array<Promise<unknown>> = []
+		const h = makeIdleTickHarness({
+			errors: [{ orgId: FIRST_TICK, atMs: T - 2 * MINUTE_MS }],
+			// This tick has claimed nothing and is about to insert: the other tick's row lands first.
+			rejectSql: (sql) => {
+				if (Str.startsWith('INSERT INTO "error_tick_states"')(sql)) {
+					otherTick.push(
+						h.db.pglite.query(
+							"insert into error_tick_states (org_id, processed_through, claim_token, claim_expires_at, updated_at) values ($1, $2, 'other-tick', $3, $2)",
+							[
+								FIRST_TICK,
+								DateTime.formatIso(DateTime.makeUnsafe(T - 3 * MINUTE_MS)),
+								DateTime.formatIso(DateTime.makeUnsafe(T + 5 * MINUTE_MS)),
+							],
+						),
+					)
+				}
+				return false
+			},
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T)
+			yield* seedIngestKeys([FIRST_TICK])
+
+			yield* tickAt(T)
+
+			assert.lengthOf(otherTick, 1)
+			yield* Effect.promise(() => Promise.all(otherTick))
+			const state = (yield* tickStates).get(FIRST_TICK)
+			assert.strictEqual(state?.claimToken, "other-tick")
+			assert.strictEqual(state?.processedThrough, T - 3 * MINUTE_MS)
+			assert.lengthOf(h.callsTo(SCAN, FIRST_TICK), 0)
+		}).pipe(Effect.provide(h.layer))
+	})
+
+	it.effect("two overlapping first ticks of a new org count its error once", () => {
+		const FIRST_TICK = asOrgId("org_first_tick_twice")
+		const h = makeIdleTickHarness({ errors: [{ orgId: FIRST_TICK, atMs: T - 2 * MINUTE_MS, count: 3 }] })
+		return Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			yield* TestClock.setTime(T)
+			yield* seedIngestKeys([FIRST_TICK])
+
+			yield* Effect.all([errors.runTick, errors.runTick], { concurrency: 2 })
+
+			assert.lengthOf(h.callsTo(SCAN, FIRST_TICK), 1)
+			assert.deepStrictEqual(
+				Arr.map(yield* issuesOf(FIRST_TICK), (issue) => issue.occurrenceCount),
+				[3],
+			)
+		}).pipe(Effect.provide(h.layer))
+	})
+
 	it.effect("an interrupted lookup interrupts the tick instead of being logged as a failure", () => {
 		const h = makeIdleTickHarness({
 			onWarehouseCall: (call) => (call.context === LOOKUP ? Effect.interrupt : Effect.void),
