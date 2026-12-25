@@ -204,7 +204,7 @@ export const selectedFindingOf = (data: RepoScanData, model: RepoScanModel): Rep
 
 export const reasonErrorOf = (reason: string): string | null =>
 	Str.trim(reason) === ""
-		? "Add a reason. It is shown on the finding with your name."
+		? "Add a reason. It is shown on the finding."
 		: reason.length > REPO_SCAN_FINDING_REASON_MAX_LENGTH
 			? `Keep the reason under ${REPO_SCAN_FINDING_REASON_MAX_LENGTH} characters.`
 			: null

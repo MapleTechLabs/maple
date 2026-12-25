@@ -517,9 +517,7 @@ it("security repository scan finding sheet", async () => {
 				s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.awsKey }))
 				s.send(Msg.ClickedTriage({ status: "dismissed" })).expectNone()
 				const refused = yield* drawn({}, { ...openSheet(), isReasonSubmitted: true })
-				refused
-					.expect(Locator.text("Add a reason. It is shown on the finding with your name."))
-					.toExist()
+				refused.expect(Locator.text("Add a reason. It is shown on the finding.")).toExist()
 				s.send(Msg.ChangedReason({ value: "Revoked on 11-20" }))
 				s.send(Msg.ClickedTriage({ status: "dismissed" })).expectExact(UpdateRepoScanFinding)
 				expect(argsFor(s, "repoScan/Triage")).toEqual({

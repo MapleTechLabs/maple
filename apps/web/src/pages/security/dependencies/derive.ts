@@ -164,7 +164,7 @@ export const selectedFindingOf = (
 
 export const reasonErrorOf = (reason: string): string | null =>
 	Str.trim(reason) === ""
-		? "Add a reason. It is shown on the finding with your name."
+		? "Add a reason. It is shown on the finding."
 		: // The API checks the reason as sent, so the cap applies to it untrimmed.
 			reason.length > DEPENDENCY_FINDING_REASON_MAX_LENGTH
 			? `Keep the reason under ${DEPENDENCY_FINDING_REASON_MAX_LENGTH} characters.`
