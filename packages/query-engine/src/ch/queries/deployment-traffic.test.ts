@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
-import { deploymentTrafficQuery } from "./deployment-traffic"
+import { Option, Schema } from "effect"
+import { deploymentTrafficQuery, deploymentTrafficRowSchema } from "./deployment-traffic"
 
 describe("deployment verification", () => {
 	it("isolates org, environment, region and half-open time window, pairing each service with its own build", () => {
@@ -36,5 +37,21 @@ describe("deployment verification", () => {
 		expect(sql).toContain("groupUniqArrayIf(21)(SpanAttributes['error.type'],")
 		expect(sql).toContain("SpanAttributes['error.type']")
 		expect(sql).toContain("GROUP BY service")
+	})
+
+	it("reads a null p95 as 0", () => {
+		const row = {
+			service: "api",
+			spans: 1,
+			errors: 0,
+			errorTypes: [],
+			p95Ms: null,
+			versioned: 1,
+			matched: 1,
+			lastRevision: "first",
+		}
+		expect(Schema.decodeOption(deploymentTrafficRowSchema)(row)).toEqual(
+			Option.some({ ...row, p95Ms: 0 }),
+		)
 	})
 })

@@ -24,7 +24,7 @@ import {
 	type ColumnAccessor,
 } from "@maple-dev/effect-orm/clickhouse"
 import { httpDisplaySpanName } from "../../traces-shared"
-import { CHNumber } from "../schema"
+import { CHNumber, CHNumberOrZero } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
@@ -60,6 +60,7 @@ export interface ServiceOperationsSummaryOutput {
 /**
  * UInt64 columns (`count`, `countIf`) arrive as JSON strings from BYO
  * ClickHouse; {@link CHNumber} coerces them centrally via `decodeRows`.
+ * `avg` and `quantile` are nullable columns, read as 0 like the rollup query's.
  */
 export const serviceOperationsSummaryRowSchema = Schema.Struct({
 	spanName: Schema.String,
@@ -68,10 +69,10 @@ export const serviceOperationsSummaryRowSchema = Schema.Struct({
 	errorCount: CHNumber,
 	estimatedErrorCount: CHNumber,
 	errorRate: CHNumber,
-	avgDurationMs: CHNumber,
-	p50DurationMs: CHNumber,
-	p95DurationMs: CHNumber,
-	p99DurationMs: CHNumber,
+	avgDurationMs: CHNumberOrZero,
+	p50DurationMs: CHNumberOrZero,
+	p95DurationMs: CHNumberOrZero,
+	p99DurationMs: CHNumberOrZero,
 })
 
 export const displaySpanName = ($: ColumnAccessor<typeof Datasources.traces.columns>) =>

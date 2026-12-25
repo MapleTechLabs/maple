@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { DateTime, Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 
 import {
@@ -115,6 +115,27 @@ it("row schemas (BYO-CH UInt64-as-string)", () => {
 		expect.soft(decoded.errorRate).toBeCloseTo(0.0025)
 		expect.soft(decoded.p95DurationMs).toBe(42)
 		expect.soft(decoded.p99DurationMs).toBe(77)
+	}
+	{
+		// reads a null average or percentile as 0, one column at a time
+		const row = {
+			spanName: "GET /users",
+			spanCount: 1,
+			estimatedSpanCount: 1,
+			errorCount: 0,
+			estimatedErrorCount: 0,
+			errorRate: 0,
+			avgDurationMs: 1,
+			p50DurationMs: 1,
+			p95DurationMs: 1,
+			p99DurationMs: 1,
+		}
+		const decode = Schema.decodeUnknownOption(serviceOperationsSummaryRowSchema)
+		for (const column of ["avgDurationMs", "p50DurationMs", "p95DurationMs", "p99DurationMs"]) {
+			expect
+				.soft(decode({ ...row, [column]: null }), column)
+				.toEqual(Option.some({ ...row, [column]: 0 }))
+		}
 	}
 	{
 		// decodes numeric strings in timeseries rows
