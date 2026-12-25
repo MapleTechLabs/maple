@@ -75,6 +75,9 @@ const button = (label: string): HTMLElement => {
 	assert(element instanceof HTMLElement)
 	return element
 }
+/** The page is hidden last, so the viewer's keys are attached once it is. */
+const listening = () =>
+	vi.waitFor(() => expect(document.querySelector("body > [aria-hidden='true']")).not.toBeNull())
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 /** Full-size bitmaps that finish decoding only when the test says so. */
 const holdDecodes = () => {
@@ -141,6 +144,7 @@ describe("Lightbox island", () => {
 		expect(announced()).toBe("1 of 3. First shot. The first caption.")
 		expect(button("Previous screenshot").getAttribute("aria-disabled")).toBe("true")
 
+		await listening()
 		press("ArrowRight")
 		await vi.waitFor(() => expect(counter()).toBe("2 / 3"))
 		expect(caption()).toBe("")
@@ -159,8 +163,7 @@ describe("Lightbox island", () => {
 		await mount()
 		plate("first").click()
 		await vi.waitFor(() => expect(counter()).toBe("1 / 3"))
-		// The page is hidden last, so the viewer's keys are attached once it is.
-		await vi.waitFor(() => expect(document.querySelector("body > [aria-hidden='true']")).not.toBeNull())
+		await listening()
 		const zoomPage = new KeyboardEvent("keydown", {
 			key: "+",
 			ctrlKey: true,
@@ -178,7 +181,7 @@ describe("Lightbox island", () => {
 		await mount()
 		plate("first").click()
 		await vi.waitFor(() => expect(counter()).toBe("1 / 3"))
-		await vi.waitFor(() => expect(document.querySelector("body > [aria-hidden='true']")).not.toBeNull())
+		await listening()
 		press("End")
 		await vi.waitFor(() => expect(marked("data-lightbox-origin")).toEqual(["third"]))
 
@@ -271,6 +274,7 @@ describe("Lightbox island", () => {
 		await vi.waitFor(() => expect(dialogs()).toHaveLength(1))
 		await vi.waitFor(() => expect(marked("data-lightbox-trigger")).toEqual(["hero"]))
 		expect(marked("data-lightbox-origin")).toEqual([])
+		await listening()
 		press("Escape")
 		await vi.waitFor(() => expect(dialogs()).toHaveLength(0))
 		expect(document.activeElement).toBe(plate("hero"))
@@ -292,6 +296,7 @@ describe("Lightbox island", () => {
 		await mount()
 		plate("first").click()
 		await vi.waitFor(() => expect(counter()).toBe("1 / 3"))
+		await listening()
 		press("Escape")
 		await vi.waitFor(() => expect(dialogs()).toHaveLength(0))
 		await pause(350)
@@ -360,6 +365,7 @@ describe("Lightbox island", () => {
 		document.addEventListener("keydown", behind)
 		plate("first").click()
 		await vi.waitFor(() => expect(counter()).toBe("1 / 3"))
+		await listening()
 		press("Escape")
 		await vi.waitFor(() => expect(dialogs()).toHaveLength(0))
 		expect(behind).not.toHaveBeenCalled()
