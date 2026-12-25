@@ -403,6 +403,26 @@ describe("web analytics drawn", () => {
 		).resolves.toBeUndefined(),
 	)
 
+	it("a row of a site already picked does not claim that site", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ host: "docs.acme.test" })
+					// Rows still on screen from before the site was picked name it.
+					s.send(
+						AnalyticsMessage.ToggledFilter({
+							key: "pagePath",
+							value: "/pricing",
+							host: "docs.acme.test",
+						}),
+					)
+					followed(s, "/analytics?host=docs.acme.test&pagePath=%2Fpricing", DOCS_PRICING)
+					s.send(AnalyticsMessage.ToggledFilter({ key: "pagePath", value: "/pricing" }))
+					followed(s, "/analytics?host=docs.acme.test", { host: "docs.acme.test" })
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a page picked in the rail keeps the site, and so do filters the history brings back", () =>
 		expect(
 			run(

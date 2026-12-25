@@ -338,7 +338,8 @@ const rowClick = (
 	{ key, value, host }: { readonly key: FilterKey; readonly value: string; readonly host?: string },
 ) => {
 	const search = withRowFilter(props.search, key, value, host, model.rowPick)
-	const isAdded = host !== undefined && filtersOf(search).host === host
+	const isAdded =
+		host !== undefined && filtersOf(props.search).host !== host && filtersOf(search).host === host
 	return {
 		request: navigate(search),
 		rowPick: isAdded ? { pagePath: value, host } : model.rowPick,
