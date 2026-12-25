@@ -978,6 +978,34 @@ describe("ErrorsService.runTick idle cursors", () => {
 		)
 	}
 
+	it.effect("a tick inserts a cursor row for an org's first tick only", () => {
+		const FIRST_TICK = asOrgId("org_first_tick")
+		let cursorInserts = 0
+		const h = makeIdleTickHarness({
+			errors: [
+				{ orgId: IDLE, atMs: T - 2 * MINUTE_MS },
+				{ orgId: FIRST_TICK, atMs: T - 2 * MINUTE_MS },
+			],
+			// Only counts; no statement is rejected.
+			rejectSql: (sql) => {
+				if (Str.startsWith('INSERT INTO "error_tick_states"')(sql)) cursorInserts++
+				return false
+			},
+		})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T)
+			yield* seedIdleOrgs([{ orgId: IDLE, cursorMs: T - 4 * MINUTE_MS }])
+			yield* seedIngestKeys([FIRST_TICK])
+			cursorInserts = 0
+
+			yield* tickAt(T)
+
+			assert.lengthOf(h.callsTo(SCAN, IDLE), 1)
+			assert.lengthOf(h.callsTo(SCAN, FIRST_TICK), 1)
+			assert.strictEqual(cursorInserts, 1)
+		}).pipe(Effect.provide(h.layer))
+	})
+
 	it.effect("an interrupted lookup interrupts the tick instead of being logged as a failure", () => {
 		const h = makeIdleTickHarness({
 			onWarehouseCall: (call) => (call.context === LOOKUP ? Effect.interrupt : Effect.void),
