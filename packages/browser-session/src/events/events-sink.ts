@@ -492,8 +492,14 @@ function installNavigationObserver(onNavigate: (url: string) => void): () => voi
 
 	emitNav() // initial page view
 
+	// A sink started as the page came back counted that view already: it never saw the page leave.
+	let hasLeft = false
+	const onPageHide = (): void => {
+		hasLeft = true
+	}
 	const onPageShow = (event: PageTransitionEvent): void => {
-		if (!event.persisted) return
+		if (!event.persisted || !hasLeft) return
+		hasLeft = false
 		lastUrl = ""
 		emitNav()
 	}
@@ -521,12 +527,14 @@ function installNavigationObserver(onNavigate: (url: string) => void): () => voi
 	]
 	window.addEventListener("popstate", emitNav)
 	window.addEventListener("hashchange", emitNav)
+	window.addEventListener("pagehide", onPageHide)
 	window.addEventListener("pageshow", onPageShow)
 
 	return () => {
 		for (const off of unpatch) off()
 		window.removeEventListener("popstate", emitNav)
 		window.removeEventListener("hashchange", emitNav)
+		window.removeEventListener("pagehide", onPageHide)
 		window.removeEventListener("pageshow", onPageShow)
 	}
 }

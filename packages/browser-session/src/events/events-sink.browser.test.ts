@@ -778,6 +778,7 @@ describe("startEventSink event stamping", () => {
 	it("records a page view for a return from the back/forward cache, not for the first show", async () => {
 		const sink = startEventSink(CONFIG, "sess-bfcache")
 		window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }))
+		window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
 		window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
 		await sink.flush()
 		sink.stop()
