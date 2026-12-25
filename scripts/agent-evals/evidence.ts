@@ -86,7 +86,10 @@ const parsed = (line: string) => {
 	}
 }
 const records = (jsonl: string) => {
-	const values = lines(jsonl).map(parsed)
+	const values = jsonl
+		.split("\n")
+		.filter((line) => line !== "")
+		.map(parsed)
 	const whole = values.filter((value) => value !== undefined)
 	return { whole, cut: whole.length < values.length }
 }

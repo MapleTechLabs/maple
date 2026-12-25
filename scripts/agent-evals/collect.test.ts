@@ -130,6 +130,13 @@ test("a stream cut off mid-line reads as a run without an answer", () => {
 	expect(evidence.calls).toEqual([{ tool: "gh", args: ["pr"], cwd: "/x" }])
 })
 
+test("the same call made twice is recorded twice", () => {
+	const run = runFolder("twice")
+	const call = { tool: "gh", args: ["pr", "view"], cwd: "/x" }
+	writeFileSync(join(run.out, "calls.jsonl"), `${JSON.stringify(call)}\n`.repeat(2))
+	expect(run.graded().calls).toEqual([call, call])
+})
+
 test("work on another branch is graded after the run went back to main", () => {
 	const run = runFolder("branches")
 	git(run.repo, "checkout", "-q", "-b", "feature")
