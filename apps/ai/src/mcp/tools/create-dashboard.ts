@@ -465,7 +465,15 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 					"dashboard_json",
 				)
 			}
-			portable = params.dashboard_json
+			const name = Str.trim(params.name)
+			portable = new PortableDashboardDocument({
+				...params.dashboard_json,
+				...(name === "" ? undefined : { name }),
+				...(params.description ? { description: params.description } : undefined),
+				...(params.time_range
+					? { timeRange: { type: "relative" as const, value: params.time_range } }
+					: undefined),
+			})
 			source = "dashboard_json"
 		} else if (!templateName && params.widgets) {
 			if (params.widgets.length === 0) {
