@@ -185,7 +185,7 @@ export const escapeHiddenSemicolons = (sql: string): string => {
  * editor and tool that accepts user SQL. What is left here is what needs the
  * runtime values: macro expansion and the row-cap wrapper.
  */
-export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: PrepareRawSqlInput) {
+export const prepareRawSql = Effect.fnUntraced(function* (input: PrepareRawSqlInput) {
 	if (!Number.isFinite(input.granularitySeconds) || input.granularitySeconds <= 0) {
 		return yield* fail("ResourceLimit", "Raw SQL granularity must be a positive finite number")
 	}

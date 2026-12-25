@@ -897,7 +897,7 @@ export const rowToRuleDocument = (
 	})
 
 export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
-	const normalizeRuleRow = Effect.fn("AlertRuleModel.normalizeRuleRow")(function* (
+	const normalizeRuleRow = Effect.fnUntraced(function* (
 		row: StoredAlertRuleRow,
 	): Effect.fn.Return<NormalizedRule, AlertRuleStoredConfigInvalidError> {
 		const metadata = yield* decodeStoredAlertRuleMetadata(row)

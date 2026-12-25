@@ -17,7 +17,7 @@ export type ManagedWarehouseEnv = Pick<
 
 // The managed (env-level) READ upstream: the Tinybird CH-gateway or vanilla
 // ClickHouse when CLICKHOUSE_URL is set, otherwise the managed Tinybird SDK.
-export const resolveManagedConfig = Effect.fn("WarehouseQueryService.resolveManagedConfig")(function* (
+export const resolveManagedConfig = Effect.fnUntraced(function* (
 	env: ManagedWarehouseEnv,
 ) {
 	if (Option.isSome(env.CLICKHOUSE_URL)) {

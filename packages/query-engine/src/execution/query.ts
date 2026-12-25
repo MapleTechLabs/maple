@@ -72,7 +72,7 @@ const withDefaultProfile = (options?: SqlQueryOptions): SqlQueryOptions => ({
 })
 
 // Scope comes from the builder's top-level predicate check. SQL text alone cannot establish it.
-const validateTenantScope = Effect.fn("WarehouseQueryService.validateTenantScope")(function* (
+const validateTenantScope = Effect.fnUntraced(function* (
 	tenant: ExecutionTenant,
 	tenantScope: TenantScope,
 	context: string,
