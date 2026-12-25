@@ -84,6 +84,7 @@ describe("planReconcileIssues", () => {
 				}),
 			],
 			[],
+			new Map([["http.status_code", 9]]),
 		)
 		expect(plan.inserts).toHaveLength(1)
 		expect(plan.inserts[0]).toMatchObject({
@@ -97,10 +98,18 @@ describe("planReconcileIssues", () => {
 		// db.statement issue no longer detected, was open → resolved.
 		expect(plan.updates).toContainEqual({ id: "x", nextStatus: "resolved" })
 	})
+	it("keeps a naming issue open while its key is still sent, though ten busier keys push it out", () => {
+		const row = issue({ id: "x", recommendationKey: "naming:userId", sourceKey: "userId" })
+		const planFor = (mapped: ReadonlyArray<string>, sent: ReadonlyArray<string>) =>
+			planReconcileIssues([], [row], mapped, new Map(Arr.map(sent, (key) => [key, 5]))).updates
+		expect(planFor([], ["userId"])).toEqual([{ id: "x", usageCount: 5 }])
+		expect(planFor([], [])).toEqual([{ id: "x", nextStatus: "resolved" }])
+		expect(planFor(["userId"], ["userId"])).toEqual([{ id: "x", nextStatus: "applied" }])
+	})
 	it("reopens an applied recommendation whose mapping was removed, and leaves a dismissed one", () => {
 		const detected = [rec({ id: "rename:http.status_code", usageCount: 9 })]
 		const planFor = (status: ExistingIssueLike["status"]) =>
-			planReconcileIssues(detected, [issue({ id: "x", status })], []).updates
+			planReconcileIssues(detected, [issue({ id: "x", status })], [], new Map()).updates
 		expect(planFor("applied")).toEqual([{ id: "x", usageCount: 9, nextStatus: "open" }])
 		expect(planFor("dismissed")).toEqual([{ id: "x", usageCount: 9 }])
 	})

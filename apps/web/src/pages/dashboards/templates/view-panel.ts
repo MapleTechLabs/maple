@@ -216,7 +216,9 @@ const requirementBlock = (
 ): ReadonlyArray<View.Content<Message>> => {
 	const requirement = template.requirement
 	if (requirement === null) return []
-	const isReady = readiness?.ready !== false
+	// Until the check answers, neither claim is true.
+	const isReady = readiness?.ready === true
+	const isMissing = readiness?.ready === false
 	const lastSeen = readiness?.lastSeen ?? null
 	return [
 		VStack(h, { gap: "2.5" }).children(
@@ -249,7 +251,11 @@ const requirementBlock = (
 								? requirement.kind === "telemetry"
 									? "trace data is arriving"
 									: "metrics are arriving"
-								: `no matching metrics in ${READINESS_WINDOW_LABEL}`,
+								: isMissing
+									? `no matching ${requirement.kind === "telemetry" ? "trace data" : "metrics"} in ${READINESS_WINDOW_LABEL}`
+									: requirement.kind === "telemetry"
+										? "trace data"
+										: "metrics",
 						),
 						requirement.kind !== "telemetry" && readiness !== undefined
 							? [
@@ -279,7 +285,7 @@ const requirementBlock = (
 						" ",
 						requirement.collector,
 						".",
-						!isReady &&
+						isMissing &&
 							requirement.hint !== undefined &&
 							requirement.hint !== null &&
 							requirement.hint !== ""

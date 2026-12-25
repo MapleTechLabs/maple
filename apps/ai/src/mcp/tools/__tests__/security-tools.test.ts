@@ -581,6 +581,13 @@ describe("list_security_audit_runs", () => {
 			expect(text).toContain("reached its monthly audit spend limit")
 		}
 		{
+			// says when older runs are left out, and nothing when none are
+			const cut = await runs(admin, { limit: 2 })
+			expect(cut.output.runs).toHaveLength(2)
+			expect(cut.text).toContain("Showing 2 runs, newest first.")
+			expect((await runs(admin, { limit: 3 })).output.hasMore).toBeUndefined()
+		}
+		{
 			// narrows to one repository
 			const { output } = await runs(admin, { repository: "ACME/shop" })
 			expect(Arr.map(output.runs, (run) => run.runId)).toEqual(["run-shop-1", "run-shop-0"])

@@ -206,36 +206,37 @@ const ActivityItem = (h: H, text: string, at: number, clock: Clock) =>
 
 /** What the record says happened to it, newest first. */
 const Activity = (h: H, finding: SecurityAuditFinding, clock: Clock) =>
-	h.ol
-		.class(vstackClass({ gap: "3" }))
-		.children(
-			...(finding.statusChangedAt === null
-				? []
-				: [
-						ActivityItem(
-							h,
-							`Marked ${Str.toLowerCase(FINDING_STATUS_LABEL[finding.status])}${finding.statusReason === null ? "" : `: ${finding.statusReason}`}`,
-							finding.statusChangedAt,
-							clock,
-						),
-					]),
-			...(finding.lastSeenRunId === finding.firstSeenRunId
-				? []
-				: [
-						ActivityItem(
-							h,
-							`Seen again in run ${shortId(finding.lastSeenRunId)}.`,
-							finding.updatedAt,
-							clock,
-						),
-					]),
-			ActivityItem(
-				h,
-				`Reported in run ${shortId(finding.firstSeenRunId)} with the verdict ${Str.toLowerCase(VERDICT_LABEL[finding.verdict])}.`,
-				finding.createdAt,
-				clock,
-			),
-		)
+	h.ol.class(vstackClass({ gap: "3" })).children(
+		...(finding.statusChangedAt === null
+			? []
+			: [
+					ActivityItem(
+						h,
+						`Marked ${Str.toLowerCase(FINDING_STATUS_LABEL[finding.status])}${finding.statusReason === null ? "" : `: ${finding.statusReason}`}`,
+						finding.statusChangedAt,
+						clock,
+					),
+				]),
+		...(finding.lastSeenRunId === finding.firstSeenRunId
+			? []
+			: [
+					ActivityItem(
+						h,
+						`Seen again in run ${shortId(finding.lastSeenRunId)}.`,
+						finding.updatedAt,
+						clock,
+					),
+				]),
+		ActivityItem(
+			h,
+			// Each run overwrites the verdict, so only a finding seen once still has its first one.
+			finding.lastSeenRunId === finding.firstSeenRunId
+				? `Reported in run ${shortId(finding.firstSeenRunId)} with the verdict ${Str.toLowerCase(VERDICT_LABEL[finding.verdict])}.`
+				: `Reported in run ${shortId(finding.firstSeenRunId)}.`,
+			finding.createdAt,
+			clock,
+		),
+	)
 
 export const DetailsPanel = (
 	h: H,

@@ -18,6 +18,7 @@ import {
 	devicesLabel,
 	hasScores,
 	moreVulnerabilitiesBySource,
+	noVulnerabilitiesText,
 	softwareLabel,
 	sourceTagOf,
 	unscoredKinds,
@@ -146,11 +147,7 @@ export const VulnerabilitiesSection = (h: H, devices: Devices) => {
 		}),
 		Panel(h, { className: "overflow-hidden" }).children(
 			vulnerabilities.length === 0
-				? QuietEmpty(
-						h,
-						"No known vulnerable software",
-						"Your device sources report no CVE in the software on your devices.",
-					)
+				? QuietEmpty(h, "No known vulnerable software", noVulnerabilitiesText(sources))
 				: Table(h, { ariaLabel: "Vulnerabilities" }).children(
 						TableHeader(h).children(
 							TableRow(h).children(

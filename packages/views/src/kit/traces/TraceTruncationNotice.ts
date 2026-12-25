@@ -5,7 +5,7 @@ import type { TraceData } from "../../traces/trace-data"
 import { Alert, AlertDescription, AlertTitle } from "../Alert"
 import { Icon } from "../Icon"
 
-// The notice over a trace cut at the span cap (Effect UI): how many of its spans the views show.
+// The notice over a trace that is cut, or may be (Effect UI): how many of its spans the views show.
 // Nothing for a trace that is shown whole.
 
 export const TraceTruncationNotice = <M>(
@@ -20,7 +20,7 @@ export const TraceTruncationNotice = <M>(
 				Icon(h, "CircleInfoIcon", { size: 14 }),
 				AlertTitle(h).children(label),
 				AlertDescription(h).children(
-					"This trace has more spans than one view loads. The durations, counts and views here cover only the spans shown.",
+					"The durations, counts and views here cover only the spans shown.",
 				),
 			),
 	})

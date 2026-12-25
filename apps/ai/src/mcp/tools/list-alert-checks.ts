@@ -179,7 +179,13 @@ export function registerListAlertChecksTool(server: McpToolRegistrar) {
 				)
 			}
 			if (output.transitions > 0) {
-				next.push(doc.next("list_alert_incidents", {}, "follow up on the triggered incidents"))
+				next.push(
+					doc.next(
+						"get_incident_timeline",
+						{ rule_id: output.ruleId },
+						"follow up on the triggered incidents",
+					),
+				)
 			}
 			if (output.breached > 0 && output.transitions === 0) {
 				next.push(

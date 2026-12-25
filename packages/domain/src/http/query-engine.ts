@@ -117,9 +117,9 @@ export class SpanHierarchyResponse extends Schema.Class<SpanHierarchyResponse>("
 			resourceAttributes: Schema.String,
 		}),
 	),
-	/** True when the trace stores more spans than `data` holds (the 5,000 span cap). */
+	/** True when the trace stores more spans than `data` holds. */
 	truncated: Schema.optionalKey(Schema.Boolean),
-	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
+	/** Spans stored in the window read. Absent when not counted, or when the trace may run past the window. */
 	totalSpanCount: Schema.optionalKey(Schema.Number),
 }) {}
 
@@ -381,6 +381,7 @@ export class ErrorRateByServiceResponse extends Schema.Class<ErrorRateByServiceR
 export class ServiceOverviewRequest extends Schema.Class<ServiceOverviewRequest>("ServiceOverviewRequest")({
 	startTime: TinybirdDateTime,
 	endTime: TinybirdDateTime,
+	serviceName: Schema.optional(ServiceName),
 	environments: OptionalDeploymentEnvs,
 	namespaces: OptionalServiceNamespaces,
 	commitShas: OptionalCommitShas,

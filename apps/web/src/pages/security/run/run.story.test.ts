@@ -269,6 +269,39 @@ it("security run: what a live run is doing", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// one failed poll keeps the run on screen, and the page keeps polling
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(RunPageNoDeps, runFixtureProps({ runId: RUN_IDS.dashboard }))
+				const answers = answersOf(RUN_IDS.dashboard)
+				s.resolve(ReadRunClock, Msg.ReadClock({ nowMs: NOW }))
+				s.loaded("grants", answers.grants).loaded("run", answers.run)
+				s.loaded("settings", answers.settings).loaded("events", answers.events)
+				s.loaded("units", answers.units).loaded("targets", answers.targets)
+				s.loaded("findings", answers.findings)
+				const poll = () => {
+					s.subscription("poll:true", Msg.TickedPoll({ nowMs: NOW }))
+					s.resolve(RefreshRun, Component.noop)
+				}
+				poll()
+				s.loadFailed("run", toLoadFailure(new Error("Offline.")))
+				poll()
+				s.expect(Locator.text("Hunting, wave 2")).toExist()
+				s.expect(Locator.text("Couldn't load the run")).toBeAbsent()
+
+				// a refusal is not a failed poll: audits were turned off
+				poll()
+				s.loadFailed("run", { ...toLoadFailure("off"), code: "security_audit_disabled" })
+				s.expect(Locator.text("Hunting, wave 2")).toBeAbsent()
+
+				// nor is a run that is gone
+				s.loadFailed("run", { ...toLoadFailure("gone"), code: "security_audit_run_not_found" })
+				s.expect(Locator.text("Run not found")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// the bar follows the units closed, whatever page of events the log holds
 	const hunting = Arr.getUnsafe(phasesOf(runDetailOf(NOW, RUN_IDS.dashboard)), 1)
 	assert.deepStrictEqual(

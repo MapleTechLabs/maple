@@ -211,6 +211,7 @@ export const searchTraces = (
 		httpMethod: Option.Option<string>
 		attributeKey: Option.Option<string>
 		attributeValue: Option.Option<string>
+		environment: Option.Option<string>
 		limit: number
 		offset: number
 	},
@@ -228,6 +229,7 @@ export const searchTraces = (
 			http_method: Option.getOrUndefined(p.httpMethod),
 			attribute_key: Option.getOrUndefined(p.attributeKey),
 			attribute_value: Option.getOrUndefined(p.attributeValue),
+			environment: Option.getOrUndefined(p.environment),
 			limit: p.limit,
 			offset: p.offset,
 		}),
@@ -251,6 +253,7 @@ export const searchLogs = (
 		severity: Option.Option<string>
 		search: Option.Option<string>
 		traceId: Option.Option<string>
+		environment: Option.Option<string>
 		limit: number
 		offset: number
 	},
@@ -262,6 +265,7 @@ export const searchLogs = (
 			severity: Option.getOrUndefined(Option.map(p.severity, mcpSeverity)),
 			search: Option.getOrUndefined(p.search),
 			trace_id: Option.getOrUndefined(p.traceId),
+			environment: Option.getOrUndefined(p.environment),
 			limit: p.limit,
 			offset: p.offset,
 		}),
@@ -284,6 +288,7 @@ export const mineLogPatterns = (
 		service: Option.Option<string>
 		severity: Option.Option<string>
 		search: Option.Option<string>
+		environment: Option.Option<string>
 		limit: number
 	},
 ) =>
@@ -293,12 +298,17 @@ export const mineLogPatterns = (
 			service: Option.getOrUndefined(p.service),
 			severity: Option.getOrUndefined(Option.map(p.severity, mcpSeverity)),
 			search: Option.getOrUndefined(p.search),
+			environment: Option.getOrUndefined(p.environment),
 			limit: p.limit,
 		}),
 		(out): MineLogPatternsOutput => ({
 			timeRange: toTimeRange(out.timeRange),
 			sampleSize: out.sampleSize,
 			totalSampled: out.totalSampled,
+			...Option.match(Option.fromUndefinedOr(out.patternCount), {
+				onNone: () => undefined,
+				onSome: (patternCount) => ({ patternCount }),
+			}),
 			patterns: out.patterns,
 		}),
 	)

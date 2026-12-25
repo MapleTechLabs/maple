@@ -5,7 +5,7 @@ import * as f from "../lib/flags"
 import { logsLink, traceLink, withLogTraceLinks } from "../lib/local-links"
 import { printResult } from "../lib/output"
 import { logPatternsView, logsView } from "../lib/views"
-import { describeWindow, resolveRangeChecked } from "../core/time"
+import { describeWindow, narrowedWindow, resolveRangeChecked } from "../core/time"
 import * as Ops from "../core/operations"
 
 export const logs = Command.make("logs", {
@@ -111,7 +111,11 @@ export const logPatterns = Command.make("log-patterns", {
 				search: a.search,
 				limit: a.limit,
 			})
-			yield* printResult(result, logPatternsView(`No logs to cluster in ${describeWindow(a, range)}`))
+			const narrowed = narrowedWindow(range, result.timeRange)
+			yield* printResult(
+				result,
+				logPatternsView(`No logs to cluster in ${narrowed ?? describeWindow(a, range)}`, narrowed),
+			)
 		}),
 	),
 )

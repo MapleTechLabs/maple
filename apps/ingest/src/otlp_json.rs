@@ -329,6 +329,7 @@ fn normalize_object(map: &mut Map<String, Value>) {
         }
 
         normalize_value(child);
+        fill_metric_defaults(key, child);
     }
 
     // proto3 JSON reads `null` as "field absent / default value", but the
@@ -340,6 +341,57 @@ fn normalize_object(map: &mut Map<String, Value>) {
     // what the receiver reconstructs anyway. Dropping is equivalent in both
     // cases, and the enrichment step re-inserts `resource` when it is missing.
     map.retain(|_, child| !child.is_null() && !is_empty_object(child));
+}
+
+/// Unlike the other metric messages, these have no `serde(default)`: one omitted field, which
+/// proto3 JSON leaves out at its default value, loses every point of the metric.
+fn fill_metric_defaults(key: &str, value: &mut Value) {
+    fn fill(item: &mut Value, fields: &[&str], default: &Value) {
+        if let Value::Object(map) = item {
+            for field in fields {
+                map.entry(*field).or_insert_with(|| default.clone());
+            }
+        }
+    }
+    let (zero, zero_nanos, none) = (Value::from(0), Value::from("0"), Value::Array(Vec::new()));
+    match key {
+        "exponentialHistogram" => {
+            for point in entries_mut(value, "dataPoints") {
+                let nanos = ["startTimeUnixNano", "timeUnixNano", "count", "zeroCount"];
+                fill(point, &nanos, &zero_nanos);
+                fill(point, &["scale", "flags", "zeroThreshold"], &zero);
+                fill(point, &["attributes", "exemplars"], &none);
+                for side in ["positive", "negative"] {
+                    if let Some(buckets) = point.get_mut(side) {
+                        fill(buckets, &["offset"], &zero);
+                        fill(buckets, &["bucketCounts"], &none);
+                    }
+                }
+            }
+        }
+        "quantileValues" => {
+            for quantile in value.as_array_mut().into_iter().flatten() {
+                fill(quantile, &["quantile", "value"], &zero);
+            }
+        }
+        "exemplars" => {
+            for exemplar in value.as_array_mut().into_iter().flatten() {
+                fill(exemplar, &["timeUnixNano"], &zero_nanos);
+                fill(exemplar, &["spanId", "traceId"], &Value::from(""));
+                fill(exemplar, &["filteredAttributes"], &none);
+                // The value sits on the exemplar itself; the derive looks for it under `value`.
+                if let Value::Object(map) = exemplar {
+                    for field in ["asDouble", "asInt"] {
+                        if let Some(number) = map.remove(field) {
+                            let nested = Map::from_iter([(field.to_owned(), number)]);
+                            map.insert("value".to_owned(), Value::Object(nested));
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn is_empty_object(value: &Value) -> bool {
@@ -584,6 +636,56 @@ mod tests {
         let dropped = METRICS.drop_undecodable(&mut metrics, |item| item.get("gauge").is_some());
         assert_eq!((dropped.removed, dropped.count), (2, 3));
         assert_eq!(METRICS.count(&metrics), 1);
+    }
+
+    #[test]
+    fn metric_points_decode_with_their_default_fields_left_out() {
+        use opentelemetry_proto::tonic::metrics::v1::{exemplar, metric::Data, Metric};
+
+        let read = |json: &str| {
+            let mut value: Value = serde_json::from_str(json).expect("valid json");
+            normalize_value(&mut value);
+            serde_json::from_value::<Metric>(value).expect("a metric").data
+        };
+
+        // What the JavaScript SDK sends: no flags, exemplars or zeroThreshold.
+        let Some(Data::ExponentialHistogram(histogram)) = read(
+            r#"{"name":"h","exponentialHistogram":{"aggregationTemporality":1,"dataPoints":[{
+                "startTimeUnixNano":"1","timeUnixNano":"2","count":3,"sum":4.5,"scale":2,
+                "positive":{"offset":1,"bucketCounts":[1,2]},"negative":{"offset":3}}]}}"#,
+        ) else {
+            panic!("the points were lost");
+        };
+        let point = &histogram.data_points[0];
+        assert_eq!((point.count, point.scale, point.zero_count), (3, 2, 0));
+        assert_eq!(point.positive.as_ref().unwrap().bucket_counts, [1, 2]);
+        assert_eq!(point.negative.as_ref().unwrap().offset, 3);
+
+        // An exemplar outside a trace, with its value on the exemplar as the spec has it.
+        let Some(Data::Sum(sum)) = read(
+            r#"{"name":"s","sum":{"aggregationTemporality":2,"dataPoints":[{"asInt":"7",
+                "timeUnixNano":"2","exemplars":[{"timeUnixNano":"1","asDouble":2.5},{"asInt":"9"},
+                {"timeUnixNano":"1","value":{"asDouble":1.5}}]}]}}"#,
+        ) else {
+            panic!("the points were lost");
+        };
+        let values: Vec<_> = sum.data_points[0].exemplars.iter().map(|one| one.value).collect();
+        assert_eq!(
+            values,
+            [
+                Some(exemplar::Value::AsDouble(2.5)),
+                Some(exemplar::Value::AsInt(9)),
+                Some(exemplar::Value::AsDouble(1.5)),
+            ]
+        );
+
+        let Some(Data::Summary(summary)) = read(
+            r#"{"name":"q","summary":{"dataPoints":[{"timeUnixNano":"2","count":"1","sum":1,
+                "quantileValues":[{"value":3},{"quantile":1}]}]}}"#,
+        ) else {
+            panic!("the points were lost");
+        };
+        assert_eq!(summary.data_points[0].quantile_values.len(), 2);
     }
 
     #[test]

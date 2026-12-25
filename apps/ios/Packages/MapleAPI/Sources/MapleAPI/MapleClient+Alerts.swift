@@ -144,3 +144,39 @@ extension MapleClient {
 		}
 	}
 }
+
+extension AlertRule {
+	/// The one service an incident of this rule is about. A rule scoped to several services runs
+	/// once per service and names it in the group key; so does a rule grouped by service. Any other
+	/// group key is a span name, an attribute or the like. Nil when there is no single service.
+	public func service(forGroup groupKey: String?) -> String? {
+		if serviceNames.count == 1 { return serviceNames[0] }
+		guard let groupKey, !Self.isUngrouped(groupKey) else { return nil }
+		let grouping = effectiveGroupBy
+		if serviceNames.contains(groupKey) { return grouping.isEmpty || grouping == ["service.name"] ? groupKey : nil }
+		return serviceNames.isEmpty && grouping == ["service.name"] ? groupKey : nil
+	}
+
+	/// The grouping behind an incident's group key: the rule's own, or the one a builder query
+	/// has switched on in its draft, with the spellings of a service made one.
+	private var effectiveGroupBy: [String] {
+		if let groupBy, !groupBy.isEmpty { return groupBy }
+		guard signalType == .builderQuery, let draft = queryBuilderDraft?.value,
+			(draft["addOns"] as? [String: Any])?["groupBy"] as? Bool == true
+		else { return [] }
+		let keys = (draft["groupBy"] as? [Any])?.compactMap { $0 as? String } ?? []
+		return keys.map { ["service", "service_name"].contains($0) ? "service.name" : $0 }
+	}
+
+	/// The server labels an ungrouped rule's incident `__total__`.
+	private static func isUngrouped(_ groupKey: String?) -> Bool { groupKey == nil || groupKey == "__total__" }
+
+	/// Whether an incident of this rule concerns `service`.
+	public func concerns(service: String, groupKey: String?) -> Bool {
+		if let named = self.service(forGroup: groupKey) { return named == service }
+		// A SQL rule's group column has no name, so a key that reads as the service is taken as it.
+		if signalType == .rawQuery, groupKey == service { return true }
+		if serviceNames.isEmpty { return Self.isUngrouped(groupKey) && !excludeServiceNames.contains(service) }
+		return serviceNames.contains(service)
+	}
+}

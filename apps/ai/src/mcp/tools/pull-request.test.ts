@@ -190,6 +190,18 @@ describe("renderPullRequestContext", () => {
 		assert.notInclude(text, Str.repeat(500)("x"))
 		assert.isBelow(text.indexOf("typecheck: failure · 2 errors"), text.indexOf("lint: success"))
 	})
+
+	it("says how many comments are left out", () => {
+		const comment = { author: "octo", path: null, line: null, body: "nit" }
+		const textOf = (count: number) =>
+			renderPullRequestContext("octo/shop", 7, {
+				commits: [],
+				comments: Arr.replicate(comment, count),
+				checks: [],
+			}).content[0]?.text ?? ""
+		assert.include(textOf(57), "Showing 40 of 57 comments.")
+		assert.notInclude(textOf(40), "Showing 40")
+	})
 })
 
 const tenantOfRun = (): TenantContext => ({

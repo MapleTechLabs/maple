@@ -40,4 +40,49 @@ struct AlertRuleDefinitionTests {
 		let params = try AlertRuleDefinition.createParams(from: Self.rule { $0["group_by"] = [String]() })
 		#expect(params.groupBy == nil)
 	}
+
+	@Test("An incident's service is the one its rule names or groups by")
+	func incidentService() throws {
+		func rule(services: [String] = [], groupBy: [String]? = nil) throws -> AlertRule {
+			try Self.rule {
+				$0["service_names"] = services
+				$0["group_by"] = groupBy ?? NSNull()
+			}
+		}
+		#expect(try rule(services: ["checkout"]).service(forGroup: nil) == "checkout")
+		#expect(try rule(groupBy: ["service.name"]).service(forGroup: "payments") == "payments")
+		// One incident per service, named in the group key, without a group-by.
+		#expect(try rule(services: ["checkout", "payments"]).service(forGroup: "payments") == "payments")
+		// A span name is not a service.
+		#expect(try rule(groupBy: ["span.name"]).service(forGroup: "GET /checkout") == nil)
+
+		// A builder query groups through its draft, when the draft has grouping on.
+		func builder(_ groupBy: String, isOn: Bool = true) throws -> AlertRule {
+			try Self.rule {
+				$0["signal_type"] = "builder_query"
+				$0["service_names"] = [String]()
+				$0["query_builder_draft"] = ["groupBy": [groupBy], "addOns": ["groupBy": isOn]] as [String: Any]
+			}
+		}
+		#expect(try builder("service.name").concerns(service: "checkout", groupKey: "checkout"))
+		#expect(try builder("service_name").service(forGroup: "checkout") == "checkout")
+		#expect(try builder("span.name").service(forGroup: "checkout") == nil)
+		#expect(try builder("service.name", isOn: false).service(forGroup: "checkout") == nil)
+
+		let sql = try Self.rule {
+			$0["signal_type"] = "raw_query"
+			$0["service_names"] = [String]()
+		}
+		#expect(sql.concerns(service: "checkout", groupKey: "checkout"))
+		#expect(!sql.concerns(service: "checkout", groupKey: "payments"))
+
+		let both = try rule(services: ["checkout", "payments"])
+		#expect(both.concerns(service: "payments", groupKey: "payments"))
+		#expect(!both.concerns(service: "checkout", groupKey: "payments"))
+		#expect(both.concerns(service: "checkout", groupKey: nil))
+		#expect(both.concerns(service: "checkout", groupKey: "__total__"))
+		#expect(try rule().concerns(service: "checkout", groupKey: nil))
+		#expect(try rule().concerns(service: "checkout", groupKey: "__total__"))
+		#expect(try !rule(groupBy: ["span.name"]).concerns(service: "checkout", groupKey: "GET /checkout"))
+	}
 }

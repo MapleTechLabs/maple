@@ -50,6 +50,10 @@ const readTextWithin = <E>(
 		)
 	})
 
+/** GitHub answers 422 to a query with an unclosed quote. Code search ignores quotes, so they go. */
+const dropUnclosedQuotes = (query: string) =>
+	/^[^"]*(?:"[^"]*"[^"]*)*$/.test(query) ? query : Str.replaceAll('"', " ")(query)
+
 const GithubApiGitCommit = Schema.Struct({
 	sha: Schema.String,
 	html_url: Schema.optionalKey(Schema.String),
@@ -306,7 +310,7 @@ export const makeSourceApi = ({
 		const token = yield* mintInstallationToken(externalInstallationId)
 		const query = Arr.join(
 			Arr.filter(
-				[queryText, `repo:${owner}/${repo}`, path ? `path:${path}` : undefined],
+				[dropUnclosedQuotes(queryText), `repo:${owner}/${repo}`, path ? `path:${path}` : undefined],
 				(part): part is string => part !== undefined,
 			),
 			" ",

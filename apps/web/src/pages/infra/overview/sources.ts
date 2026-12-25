@@ -1,7 +1,7 @@
 /** The overview's sources and what each one's read reports: its health, headline and findings. */
 import { AWS_INFRA_KIND_IDS } from "@maple/domain/aws-infra"
 import { GCP_INFRA_SERVICE_IDS } from "@maple/domain/gcp-infra"
-import { Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 
 export const SOURCE_IDS = [
 	"hosts",
@@ -40,6 +40,8 @@ export const FindingTarget = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("planetscale"), database: Schema.String }),
 	Schema.Struct({ kind: Schema.Literal("gcp"), service: GcpService, keys: Schema.Array(Schema.String) }),
 	Schema.Struct({ kind: Schema.Literal("gcpService"), service: GcpService }),
+	/** The source's own list, for the findings past the cap. */
+	Schema.Struct({ kind: Schema.Literal("source"), source: SourceId }),
 	Schema.Struct({
 		kind: Schema.Literal("aws"),
 		resourceKind: Schema.Literals(AWS_INFRA_KIND_IDS),
@@ -61,6 +63,30 @@ export const Finding = Schema.Struct({
 	target: FindingTarget,
 })
 export type Finding = typeof Finding.Type
+
+/** Rows a single source contributes before it summarizes the rest into one line. */
+export const MAX_FINDINGS_PER_SOURCE = 3
+
+/** The first findings, then one line for the rest: a cut list must not read as a complete one. */
+export const cappedFindings = (
+	findings: ReadonlyArray<Finding>,
+	source: SourceId,
+): ReadonlyArray<Finding> => {
+	const rest = findings.slice(MAX_FINDINGS_PER_SOURCE)
+	return rest.length === 0
+		? findings
+		: [
+				...findings.slice(0, MAX_FINDINGS_PER_SOURCE),
+				{
+					key: `${source}:rest`,
+					source,
+					tone: Arr.some(rest, (finding) => finding.tone === "crit") ? "crit" : "warn",
+					title: `${rest.length} more needing a look`,
+					detail: "Open the list to see them all",
+					target: { kind: "source", source },
+				},
+			]
+}
 
 export const HealthSegment = Schema.Struct({
 	key: Schema.Literals(["ok", "elevated", "saturated", "unbounded", "idle"]),

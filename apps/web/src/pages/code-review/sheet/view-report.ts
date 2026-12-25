@@ -81,7 +81,9 @@ const Stats = (h: H, detail: CodeReviewDetail, nowMs: number, timeZone: string) 
 		Stat(
 			h,
 			SHEET_STAT_LABELS.tokens,
-			formatNumber(Num.sum(detail.inputTokens ?? 0, detail.outputTokens ?? 0)),
+			detail.inputTokens === null && detail.outputTokens === null
+				? EMPTY_VALUE
+				: formatNumber(Num.sum(detail.inputTokens ?? 0, detail.outputTokens ?? 0)),
 		),
 		Stat(h, SHEET_STAT_LABELS.reviewed, RelativeTime(h, { value: review.createdAt, nowMs, timeZone })),
 	)

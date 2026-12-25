@@ -112,6 +112,7 @@ export type AgentPromptOptions<M> = Readonly<{
 	surface: AgentSurface
 	/** The org's public key, or "" while it is not loaded (Copy prompt waits for it). */
 	publicKey: string
+	isKeyPending: boolean
 	toMessage: (message: AgentMessage) => M
 	/** The connect step shows the run's stages; the Connect popover only copies. */
 	showsProgress: boolean
@@ -181,7 +182,7 @@ export const AgentPromptView = <M>(h: Html.H<M>, options: AgentPromptOptions<M>)
 			: options.publicKey === ""
 				? copy.disabled(true)
 				: copy,
-		...(options.publicKey === "" ? [MissingKeyNote(h)] : []),
+		...(options.publicKey === "" && !options.isKeyPending ? [MissingKeyNote(h)] : []),
 		...(model.isTrackingUnavailable
 			? [
 					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
@@ -207,6 +208,8 @@ export const AgentPromptView = <M>(h: Html.H<M>, options: AgentPromptOptions<M>)
 export const AgentHandoffProps = Schema.Struct({
 	surface: AgentSurface,
 	publicKey: Schema.String,
+	/** The key is still being read, so its absence is not a failure yet. */
+	isKeyPending: Schema.optionalKey(Schema.Boolean),
 	showsProgress: Schema.Boolean,
 	isCompact: Schema.Boolean,
 })
@@ -359,6 +362,7 @@ export const AgentHandoff = AgentHandoffDef.make({
 			model,
 			surface: h.props.surface,
 			publicKey: h.props.publicKey,
+			isKeyPending: h.props.isKeyPending ?? false,
 			toMessage: (message) => message,
 			showsProgress: h.props.showsProgress,
 			isCompact: h.props.isCompact,

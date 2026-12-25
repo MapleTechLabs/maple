@@ -15,6 +15,9 @@ export const FindErrorsOutput = Schema.Struct({
 	timeRange: OutputTimeRange,
 	/** "all", or "unexpected" when the list was narrowed to policy-violating identities. */
 	identity: Schema.Literals(["all", "unexpected"]),
+	/** The filters the list was read under. */
+	service: Schema.optionalKey(Schema.String),
+	environment: Schema.optionalKey(Schema.String),
 	errors: Schema.Array(ErrorTypeRow),
 	/** On an empty result: filter values that do not exist in the window, with close matches. */
 	emptyHints: Schema.optionalKey(Schema.Array(Schema.String)),

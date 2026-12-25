@@ -35,9 +35,9 @@ public struct ThroughputSnapshot: Codable, Sendable, Equatable {
 		self.services = services
 	}
 
-	/// The picker is only useful while it is short, and every row costs bytes
-	/// in a store the widget reads on every timeline build.
-	public static let maximumServices = 12
+	/// As many as the server sends. A widget pinned to a service left out here
+	/// would say it has no traffic.
+	public static let maximumServices = 50
 
 	public static func make(
 		organizationId: String,

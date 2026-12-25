@@ -71,8 +71,10 @@ export interface PrReviewAnalyticsServiceApi {
 const HOUR = 3_600
 const DAY = 86_400
 const DEFAULT_PAGE = 50
-/** The repository and author lists are a leaderboard, not an index. */
+/** The repository list is a leaderboard, not an index. */
 const TOP = 8
+/** The tabs filter by any author, so their list holds far more than the card shows. */
+const MAX_AUTHORS = 500
 
 /** Most pull requests first, then most findings, then author name. */
 const authorRank = Order.combineAll<CodeReviewAuthorCount>([
@@ -617,7 +619,7 @@ export class PrReviewAnalyticsService extends Context.Service<
 								],
 					),
 					authorRank,
-				).slice(0, TOP),
+				).slice(0, MAX_AUTHORS),
 			})
 		})
 

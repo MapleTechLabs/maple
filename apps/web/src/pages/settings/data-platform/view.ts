@@ -32,7 +32,6 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { Skeleton, SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -102,7 +101,7 @@ const connectionStatus = (h: H, settings: OrgClickHouseSettingsResponse, props: 
 	return VStack(h, { gap: "1", className: "border-b px-4 py-3 text-xs" }).children(
 		HStack(h, { gap: "2" }).children(
 			StatusDot(h, { tone: isFailing ? "crit" : "ok" }),
-			h.span.children(isFailing ? "Connection error" : "Connected"),
+			h.span.children(isFailing ? "Last sync failed" : "Connected"),
 			settings.lastSyncAt !== null &&
 				Typography(h, { tone: "muted" }).children(
 					"· last checked ",
@@ -525,7 +524,7 @@ const planList = (h: H, plan: ReturnType<typeof schemaApplyPlan>) => {
 }
 
 const schemaSection = (h: H, ctx: DataPlatformCtx, settings: OrgClickHouseSettingsResponse) => {
-	const { model, props } = ctx
+	const { model } = ctx
 	const diff = Option.getOrNull(AsyncResult.value(ctx.queries.diff))
 	const status = statusOf(ctx.queries)
 	const isApplying = model.isStarting || isRunActive(ctx.queries)
@@ -574,19 +573,11 @@ const schemaSection = (h: H, ctx: DataPlatformCtx, settings: OrgClickHouseSettin
 				className: "bg-surface-sunken gap-x-4 gap-y-2 border-t px-4 py-3",
 			}).children(
 				Typography(h, { size: "xs", tone: "muted" }).children(
-					settings.schemaVersion !== null && settings.lastSyncAt !== null
+					settings.schemaVersion !== null
 						? [
 								"Last applied version",
 								" ",
 								TruncatedId(h, { value: settings.schemaVersion, kind: "sha", length: 10 }),
-								" on",
-								" ",
-								Timestamp(h, {
-									value: settings.lastSyncAt,
-									timeZone: props.timeZone,
-									nowMs: props.nowMs,
-									withYear: true,
-								}),
 							]
 						: ["Schema never applied"],
 				),

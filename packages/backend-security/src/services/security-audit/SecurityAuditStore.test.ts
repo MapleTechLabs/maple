@@ -844,10 +844,14 @@ describe("SecurityAuditStore triage", () => {
 				const first = yield* seedRun(store, orgA, "sha-1")
 				yield* scoped.saveFindings(first.runId, [confirmed("f1")], NO_ESTIMATES)
 				const revalidation = yield* seedRun(store, orgA, "sha-2", first.targetId)
+				const [saved] = yield* scoped.listFindings(first.targetId)
+				yield* TestClock.adjust("1 minute")
 				yield* scoped.markFixed(first.targetId, ["f1"], revalidation.runId)
 
 				yield* scoped.setFindingStatus(first.targetId, "f1", "open", "still reproduces", user)
 				const findings = yield* scoped.listFindings(first.targetId)
+				// The app shows `updatedAt` as "last seen", so only a run that saw the finding moves it.
+				assert.strictEqual(findings[0]?.updatedAt, saved?.updatedAt)
 
 				assert.deepStrictEqual(
 					Arr.map(findings, (f) => [f.fingerprint, f.status, f.fixedRunId]),

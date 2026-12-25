@@ -775,6 +775,18 @@ describe("startEventSink event stamping", () => {
 		}
 	})
 
+	it("records a page view for a return from the back/forward cache, not for the first show", async () => {
+		const sink = startEventSink(CONFIG, "sess-bfcache")
+		window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }))
+		window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
+		window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
+		await sink.flush()
+		sink.stop()
+
+		const views = postedRows().filter((row) => row.type === "navigation")
+		expect(views.map(path)).toEqual(["/cart", "/cart"])
+	})
+
 	it("reads the active trace when the event happens, not when it is sent", async () => {
 		const sink = startEventSink(CONFIG, "sess-trace")
 		setActiveTraceIdProvider(() => "0af7651916cd43dd8448eb211c80319c")

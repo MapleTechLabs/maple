@@ -21,6 +21,7 @@ import { V2SourceMap } from "@maple/domain/http/v2"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 
 import { Navigate } from "../../app-requests"
+import { AppRoute, hrefOf } from "../../route"
 import { TimeRangePicker, TimeRangePickerProps } from "../../kit/TimeRangePicker"
 import type {
 	Endpoint,
@@ -310,6 +311,37 @@ describe("service detail Overview", () => {
 				const exact = Locator.text("before it. 4 open issues first seen since.", { exact: false })
 				;(yield* drawn({}, withIssues(5))).expect(partial).toExist()
 				;(yield* drawn({}, withIssues(4))).expect(exact).toExist()
+			}),
+		)
+
+		// the drawer lists eight operations, says how many it left out, and links each to its traces
+		await ok(
+			Effect.gen(function* () {
+				const moved = Arr.makeBy(11, (i) => ({ ...operation(`GET /op-${i}`, 0.01), spanCount: 100 }))
+				const s = yield* drawn(
+					{ deploy: "v2.0.0", deployEnv: "production" },
+					{
+						...OVERVIEW_ANSWERED,
+						deploys: deploys([deploy("v2.0.0", 60, 0.05)]),
+						deployBefore: moved,
+						deployAfter: moved,
+						shipped: deploys([]),
+					},
+				)
+				s.expect(Locator.text("3 more not shown")).toExist()
+				const href = hrefOf(
+					AppRoute.Traces({
+						search: {
+							services: ["payment-svc"],
+							spanNames: ["GET /op-0"],
+							rootOnly: false,
+							deploymentEnvs: ["production"],
+							startTime: "2026-10-01 11:00:00",
+							endTime: "2026-10-01 11:30:00",
+						},
+					}),
+				)
+				s.expect(Locator.attr("href", href)).toExist()
 			}),
 		)
 

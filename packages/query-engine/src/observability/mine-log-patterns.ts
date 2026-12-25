@@ -58,6 +58,7 @@ export const mineLogPatterns = Effect.fn("Observability.mineLogPatterns")(functi
 		timeRange: input.timeRange,
 		sampleSize,
 		totalSampled: result.data.length,
+		patternCount: clusterCount,
 		patterns,
 	}
 })

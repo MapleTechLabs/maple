@@ -100,6 +100,21 @@ describe("instrumentFetch", () => {
 		expect(seen).toEqual([request])
 	})
 
+	it("sends a URL with a Request as its options to that URL", async () => {
+		const seen: Array<string> = []
+		vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init)
+			seen.push(`${request.method} ${request.url} ${request.headers.get("x-app")}`)
+			return Promise.resolve(new Response("ok"))
+		})
+		setup()
+		const old = new Request(`${location.origin}/old`, { method: "PUT", headers: { "x-app": "1" } })
+		await fetch(`${location.origin}/new`, old)
+
+		expect(seen).toEqual([`PUT ${location.origin}/new 1`])
+		expect(await finished(1)).toHaveLength(1)
+	})
+
 	it("hands fetch a URL whose tag cannot be read", async () => {
 		const seen: unknown[] = []
 		vi.stubGlobal("fetch", (input: unknown) => {
@@ -243,6 +258,26 @@ describe("instrumentFetch", () => {
 		const [span] = exporter.getFinishedSpans()
 		expect(span?.attributes["maple.response_body_unfinished"]).toBe(true)
 		expect(span?.attributes["http.response.status_code"]).toBe(206)
+	})
+
+	it("lets the app cancel a stream of JSON lines", async () => {
+		const cancelled = vi.fn()
+		vi.stubGlobal("fetch", () => {
+			const stream = new ReadableStream<Uint8Array>({
+				start: (controller) => controller.enqueue(new TextEncoder().encode("{}\n")),
+				cancel: cancelled,
+			})
+			return Promise.resolve(
+				new Response(stream, { headers: { "content-type": "application/x-ndjson" } }),
+			)
+		})
+		setup()
+		const reader = (await fetch(`${location.origin}/api/lines`)).body?.getReader()
+		await reader?.read()
+		await reader?.cancel()
+
+		expect(cancelled).toHaveBeenCalledOnce()
+		expect(await finished(1)).toHaveLength(1)
 	})
 
 	it("still ends any other streamed response's span only once its body is read", async () => {

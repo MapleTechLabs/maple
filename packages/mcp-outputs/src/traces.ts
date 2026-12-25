@@ -439,6 +439,8 @@ export const MineLogPatternsOutput = Schema.Struct({
 	timeRange: OutputTimeRange,
 	totalSampled: Schema.Number,
 	sampleSize: Schema.Number,
+	/** Templates found in the sample; `patterns` holds the most frequent of them. */
+	patternCount: Schema.optionalKey(Schema.Number),
 	patterns: Schema.Array(LogPatternRow),
 	filters: Schema.optionalKey(LogSearchFilters),
 })

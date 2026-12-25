@@ -94,6 +94,8 @@ export const GetServiceTopOperationsOutput = Schema.Struct({
 	environment: Schema.optionalKey(Schema.String),
 	metric: Schema.String,
 	total: Schema.Number,
+	/** The service has more operations than `limit` returned. */
+	hasMore: Schema.optionalKey(Schema.Boolean),
 	operations: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.Number })),
 })
 

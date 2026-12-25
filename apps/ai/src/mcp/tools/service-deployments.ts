@@ -440,7 +440,11 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				next:
 					first === undefined
 						? Arr.map(versions.slice(0, 1), (v) =>
-								doc.next("diagnose_service", { service: v.service }, "check its health"),
+								doc.next(
+									"diagnose_service",
+									{ service: v.service, environment: v.environment || undefined },
+									"check its health",
+								),
 							)
 						: [
 								doc.next(

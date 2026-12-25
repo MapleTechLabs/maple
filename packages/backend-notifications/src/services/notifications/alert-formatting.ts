@@ -95,9 +95,13 @@ export const truncate = (value: string, max: number): string => {
 	return `${Str.slice(0, isPairSplit ? Num.decrement(cut) : cut)(value)}…`
 }
 
-/** Thousands separators — an unpunctuated `1041923` is unreadable at a glance. */
+// Thousands separators: an unpunctuated `1041923` is unreadable at a glance. A small value keeps
+// its first digits, so 0.004 seconds against 0.002 does not read "0 > 0".
 const grouped = (value: number): string =>
-	new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value)
+	new Intl.NumberFormat(
+		"en-US",
+		Math.abs(value) < 0.1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 },
+	).format(value)
 
 /** The fields every signal-aware formatter needs. */
 type SignalContext = Pick<TemplateRenderContext, "signalType" | "signalDisplay">
@@ -151,6 +155,20 @@ export const formatEventTypeLabel = (type: string) => {
 	return map[type] ?? type
 }
 
+/** Unlike `toPrecision`, never in exponent form. */
+const TWO_DIGITS = new Intl.NumberFormat("en-US", {
+	minimumSignificantDigits: 2,
+	maximumSignificantDigits: 2,
+})
+
+/** Digits grow as a rate shrinks, so 0.04% against a 0.02% threshold does not read "0% > 0%". */
+const formatRatio = (ratio: number): string => {
+	const percent = Num.multiply(ratio, 100)
+	const size = Math.abs(percent)
+	if (size > 0 && size < 0.01) return `${TWO_DIGITS.format(percent)}%`
+	return `${round(percent, size < 1 ? 2 : 1)}%`
+}
+
 /**
  * Formats by the signal's UNIT, not by its query kind — a `builder_query` over
  * `p95(duration)` is milliseconds just as much as the `p95_latency` preset is.
@@ -160,7 +178,7 @@ export const formatSignalMetric = (value: number | null, display: SignalDisplay)
 		onNone: () => "n/a",
 		onSome: (metric) =>
 			Match.value(display.unit).pipe(
-				Match.when("ratio", () => `${round(Num.multiply(metric, 100), 1)}%`),
+				Match.when("ratio", () => formatRatio(metric)),
 				Match.when("ms", () => `${grouped(metric)}ms`),
 				Match.when("apdex", () => round(metric, 3)),
 				Match.when("rpm", () => `${grouped(metric)} rpm`),
@@ -221,7 +239,7 @@ export const discordEmbedColor = (eventType: string, severity: string): number =
 
 type ObservedContext = SignalContext &
 	Pick<TemplateRenderContext, "value" | "comparator" | "threshold" | "thresholdUpper" | "detail"> &
-	Partial<Pick<TemplateRenderContext, "windowMinutes">>
+	Partial<Pick<TemplateRenderContext, "windowMinutes" | "eventType">>
 type ThresholdContext = Omit<ObservedContext, "value">
 
 export const formatThresholdSummary = (context: ThresholdContext): string => {
@@ -283,7 +301,10 @@ export const formatObservedSummary = (context: ObservedContext): string =>
 				? context.detail
 				: context.value === null
 					? `No data (threshold ${formatThresholdSummary(context)})`
-					: `${formatSignalMetric(context.value, signalDisplayOf(context))} ${formatThresholdSummary(context)}`
+					: // Back within the threshold, so "1.2% > 5%" would state something false.
+						context.eventType === "resolve"
+						? `${formatSignalMetric(context.value, signalDisplayOf(context))} (threshold ${formatThresholdSummary(context)})`
+						: `${formatSignalMetric(context.value, signalDisplayOf(context))} ${formatThresholdSummary(context)}`
 
 /**
  * A notification's subject line without its emoji: `checkout-api is down` for an uptime rule,

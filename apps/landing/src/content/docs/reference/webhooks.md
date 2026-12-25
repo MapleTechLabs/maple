@@ -73,7 +73,7 @@ Respond with any `2xx` within **15 seconds**. The response body is ignored.
 | `dedupeKey`            | Stable across `trigger`, `renotify` and `resolve`. For a rule's incident it reads `<organization ID>:<rule.id>:<groupKey>`, so a later incident for the same rule and group reuses it. Use `incidentId` to thread one incident's events.                         |
 | `rule.id`              | The rule's internal ID, a UUID. This is not the `alrt_…` ID the [REST API](/docs/reference/api) returns for the same rule.                                                                                                                                       |
 | `rule.name`            | The rule's name                                                                                                                                                                                                                                                  |
-| `rule.signalType`      | `error_rate`, `p95_latency`, `p99_latency`, `apdex`, `throughput`, `builder_query`, `raw_query` or `anomaly`; `uptime` for an uptime monitor, `slo_burn_rate` for an SLO burn-rate alert, `audit` for an audit log detection and `cost_budget` for a cost budget |
+| `rule.signalType`      | `error_rate`, `p95_latency`, `p99_latency`, `apdex`, `throughput`, `builder_query`, `raw_query` or `anomaly`; `uptime` for an uptime monitor, `slo_burn_rate` for an SLO burn-rate alert, `audit` for an audit log detection or an overdue security finding, `smart_alert` for a smart alert and `cost_budget` for a cost budget |
 | `rule.severity`        | `warning` or `critical`                                                                                                                                                                                                                                          |
 | `rule.groupKey`        | The group that breached, such as a service name. `__total__` for an ungrouped rule.                                                                                                                                                                              |
 | `rule.groupLabel`      | A readable name for the group, shown in place of `groupKey` when it is set: for example an anomaly's `checkout (production)`, or `Error budget` for an SLO budget alert. Absent otherwise.                                                                       |
@@ -99,7 +99,7 @@ The body is identical for every destination's webhook, regardless of the rule's 
 
 A destination listed in your organization's [error notification policy](/docs/errors/overview#change-the-policy) (**Settings → Automation → Error tracking notifications**) also receives error issue events: a new issue, a regression, a resolve, and optionally workflow changes and claims.
 
-Error issue events carry the same headers and a smaller body: `eventType`, `incidentId`, `incidentStatus`, `dedupeKey`, `rule`, `observed`, `linkUrl`, `chatUrl` and `sentAt`, without `event`, `template` or `chart`. In that body:
+Error issue events carry the same headers and a smaller body: `eventType`, `incidentId`, `incidentStatus`, `dedupeKey`, `rule`, `observed`, `linkUrl`, `chatUrl`, `sentAt` and, when there is more to say, a top-level `detail`, without `event`, `template` or `chart`. In that body:
 
 - `rule.id` is the issue ID.
 - `rule.name` reads `<ExceptionType> in <service>`.
@@ -108,6 +108,11 @@ Error issue events carry the same headers and a smaller body: `eventType`, `inci
 - Both `linkUrl` and `chatUrl` open the issue.
 
 Issues escalated by triage arrive with `eventType: "escalation"` in the body and an extra `escalation` object describing the issue. The `x-maple-event-type` header on these requests reads `trigger`, so branch on the body's `eventType`.
+
+Two more notifications use this smaller body, with `eventType: "trigger"`:
+
+- **Smart alerts** arrive with `rule.signalType: "smart_alert"`. When the incident closes, each destination that got the trigger also gets a `resolve`. When Maple closes it, `observed.value` is `null`, `observed.detail` says why it closed, and the body adds `event`, `peakSeverity` and `chart` but leaves out `linkUrl` and `chatUrl`. When a person or an alert flow resolves it, the `resolve` has the full body above, with both links and `template`.
+- **Overdue security findings** arrive with `rule.signalType: "audit"`, a `null` `incidentId` and a `rule.id` that reads `<source>:<finding key>`. No `resolve` follows.
 
 ## Verifying the signature
 

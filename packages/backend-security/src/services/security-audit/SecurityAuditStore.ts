@@ -834,7 +834,6 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 				)(function* (targetId, fingerprints, rawRunId) {
 					const runId = yield* decodeRunId(rawRunId)
 					if (!Arr.isReadonlyArrayNonEmpty(fingerprints)) return 0
-					const now = yield* Clock.currentTimeMillis
 					// Only while the run is unfinished, under its row lock: a cancel cannot slip in between.
 					return yield* dbExecute((db) =>
 						db.transaction(
@@ -843,7 +842,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 								if (Option.isNone(open)) return 0
 								const rows = yield* db.run(
 									PG.update(SecurityAuditFindings)
-										.set({ status: "fixed", fixedRunId: runId, updatedAt: now })
+										.set({ status: "fixed", fixedRunId: runId })
 										.where(($) => [
 											$.orgId.eq(orgId),
 											$.targetId.eq(targetId),

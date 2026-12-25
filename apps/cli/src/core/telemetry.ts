@@ -230,9 +230,8 @@ const makeTelemetryLayer = Effect.gen(function* () {
 /**
  * OpenTelemetry layer for the CLI: traces and metrics about the CLI itself and,
  * under `maple start`, the server's request handling. Exported to
- * `https://ingest.maple.dev` by default (`MAPLE_ENDPOINT` /
- * `OTEL_EXPORTER_OTLP_ENDPOINT` redirect it, `MAPLE_INGEST_KEY` replaces the
- * key). Spans pass through the scrubber above; logs are not exported.
+ * `https://ingest.maple.dev` by default (`MAPLE_ENDPOINT` redirects it,
+ * `MAPLE_INGEST_KEY` replaces the key). Spans pass through the scrubber above; logs are not exported.
  */
 export const TelemetryLayer: Layer.Layer<never> = Layer.unwrap(
 	Effect.gen(function* () {

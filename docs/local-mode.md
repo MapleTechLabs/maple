@@ -47,8 +47,8 @@ retires Intel macOS in Fall 2027, and the target goes away with it.
 Then:
 
 ```bash
-maple start            # OTLP ingest + embedded ClickHouse on :4318; UI from local.maple.dev
-maple start --offline  # …use the UI bundled in this binary (served from 127.0.0.1) instead
+maple start              # OTLP ingest + embedded ClickHouse on :4318, and the UI bundled in this binary
+maple start --hosted-ui  # …point at the UI hosted on local.maple.dev instead
 maple start -d         # …or detached; logs to ~/.maple/maple.log (rotated at 10 MiB), stop with `maple stop`
 maple services         # query the running server
 maple traces
@@ -84,15 +84,16 @@ matches the request's `Host`, so a platform hostname works without
 `--advertise-host`; a DNS-rebinding page reaches the listener but never holds
 the cookie. Ingest keeps the advertised-host rule. Without the secrets the
 listener is open as before and the startup banner says so; use that only on a
-trusted network. Open the advertised URL from another machine. The default UI
-hosted at `local.maple.dev` always talks to the
+trusted network. Open the advertised URL from another machine. The `--hosted-ui` page
+at `local.maple.dev` always talks to the
 browser machine's loopback address, so it cannot reach a remote local-mode server.
 
-By default `maple start` points you at the auto-updating dashboard hosted at
-`local.maple.dev`, which talks back to this binary on loopback (see
-[Where the UI comes from](#where-the-ui-comes-from)). `--offline` serves the copy
-bundled into the binary instead, which also avoids the browser's local-network
-permission prompt. The startup banner prints the right URL for the mode you chose.
+By default `maple start` serves the dashboard bundled into the binary.
+`--hosted-ui` points you at the auto-updating copy on `local.maple.dev` instead,
+which talks back to this binary on loopback and can trip the browser's
+local-network permission prompt (see
+[Where the UI comes from](#where-the-ui-comes-from)). `--offline` is the default
+now and is kept for compatibility. The startup banner prints the right URL for the mode you chose.
 
 Query commands accept `--format table` for an aligned table instead of JSON, and
 `--debug` to print the compiled SQL and per-query timing to stderr (stdout stays
@@ -178,7 +179,7 @@ language in front:
 | Embedded ClickHouse  | `packages/local-server/src/chdb.ts`           | `dlopen`s `libchdb` via `bun:ffi` (the `chdb_*` accessor C API) and holds a single connection for the process.                                                                                                                                                                                                                                                                                                                                                                             |
 | OTLP → rows          | `packages/local-server/src/otlp/`             | Decodes OTLP protobuf/JSON (protobufjs) and encodes each signal to per-table NDJSON, matching the generated `local-inserts.json` schema exactly. Ported from the production Rust encoders so row shapes can't diverge.                                                                                                                                                                                                                                                                     |
 | Session ingest       | `packages/local-server/src/session-ingest.ts` | `@maple-dev/browser` sessions: `POST /v1/sessionReplays/meta` (NDJSON into `session_replays`), `/v1/sessionReplays/blob` (one gzipped rrweb chunk per request into `session_replay_events`, events stored inline, inflated size capped at 15 MiB) and `/v1/sessionEvents` (NDJSON into `session_events`; `product_events_mv` copies navigation and custom rows into `product_events`). Same clamps as the hosted gateway. Maple Local lists sessions; the replay player is dashboard-only. |
-| UI (SPA)             | `apps/local-ui` (Vite + Effect UI)            | Pages compile queries with `CH.compile(...)` and POST to `/local/query`. The same build is deployed to `local.maple.dev` (the default) **and** inlined into the binary as the `--offline` fallback (see [release bundle](#release-bundle)); it picks its query base URL from `window.location` at runtime (see [Where the UI comes from](#where-the-ui-comes-from)).                                                                                                                       |
+| UI (SPA)             | `apps/local-ui` (Vite + Effect UI)            | Pages compile queries with `CH.compile(...)` and POST to `/local/query`. The same build is inlined into the binary (the default) **and** deployed to `local.maple.dev` for `--hosted-ui` (see [release bundle](#release-bundle)); it picks its query base URL from `window.location` at runtime (see [Where the UI comes from](#where-the-ui-comes-from)).                                                                                                                       |
 
 chDB allows exactly one connection per process and isn't safe to call
 concurrently. The long-lived `maple start` process owns the connection, and
@@ -567,7 +568,7 @@ is when a `maple delete` last ran (absent on older binaries). The CLI probe and 
 connection pill use it; `/health` still answers `OK` for shell probes.
 
 Browser requests to `/local/*` are accepted only from the same origin, the
-hosted UI origin (none with `--offline`), the local-ui Vite dev origin
+hosted UI origin (none without `--hosted-ui`), the local-ui Vite dev origin
 (`127.0.0.1`/`localhost`/`[::1]` on port 4319), and any origin listed in
 `MAPLE_LOCAL_ALLOWED_ORIGINS` (comma separated). `/v1/*` also accepts loopback
 pages so browser SDKs can export. The Host check against DNS rebinding applies
@@ -581,7 +582,7 @@ The dashboard SPA is a single build served two ways, and it decides which
 `/local/query` base URL to use from `window.location` (`localApiBase()` in
 [apps/local-ui/src/lib/constants.ts](../apps/local-ui/src/lib/constants.ts)):
 
-- **Default: `local.maple.dev`.** `maple start` points you at the SPA deployed to
+- **`--hosted-ui`: `local.maple.dev`.** `maple start --hosted-ui` points you at the SPA deployed to
   `local.maple.dev` (a Cloudflare Worker, `apps/local-ui/src/worker.ts`, declared
   in the root `alchemy.run.ts`). This decouples UI updates from binary releases:
   a UI fix ships with a deploy, not a new binary. Because that page is a _public_ origin, its queries to
@@ -594,12 +595,11 @@ The dashboard SPA is a single build served two ways, and it decides which
   still show a one-time "wants to access devices on your local network" prompt;
   Safari/Firefox differ. The banner encodes the bound port as `?port=` and adds
   `maple-local-api=loopback`, so custom hosted UI origins use the same routing.
-- **`--offline` (and dev): same origin.** The binary serves the bundled SPA from
+- **Default (and dev): same origin.** The binary serves the bundled SPA from
   its selected bind address, so queries are same-origin even through a LAN
   hostname or reverse proxy: no CORS, no Private Network Access, no
   permission prompt, and it works with no internet. In dev the Vite server proxies
   `/local/*` and `/v1/*` to the binary, which keeps the same same-origin path.
-  Use `--offline` whenever the default path hits a browser prompt.
 
 Because the remote UI auto-updates independently of the binary, keep the
 `/local/query` contract and the local chDB schema
@@ -715,9 +715,9 @@ and the CLI decodes each answer with the tool's published output schema
 | `maple top-ops`                     | `get_service_top_operations`                                          |
 | `maple compare`                     | `compare_periods`                                                     |
 | `maple attributes keys` / `values`  | `explore_attributes`                                                  |
-| `maple traces --span-name/--offset` | `search_traces`                                                       |
+| `maple traces --span-name/--attr`   | `search_traces` (`--offset` alone stays on `/v2/traces/search`)       |
 | `maple logs --offset`               | `search_logs`                                                         |
-| `maple log-patterns`                | `mine_log_patterns` (10k-log sample); with `--env`, a v2 100-log page |
+| `maple log-patterns`                | `mine_log_patterns` (10k-log sample)                                  |
 | `maple query "<sql>"`               | `run_sql`                                                             |
 | `maple span <trace> <span>`         | `inspect_span`                                                        |
 | `maple tables`                      | `describe_warehouse_tables`                                           |
@@ -743,9 +743,10 @@ maple query 'SELECT ServiceName, count() FROM traces WHERE $__orgFilter AND $__t
 
 **What still differs remotely.**
 
-- The MCP tools filter no deployment environment for span search, log search
-  and log patterns, so `--env` with `--span-name` is refused in both modes, and
-  remote `--env` with `--offset` is refused (v2 pages by cursor).
+- `--env` with `--span-name` or `--attr` is refused in both modes: local span
+  search filters root spans by environment.
+- Remote `--attributes` with `--offset` is refused: the search that takes an
+  offset returns no attributes.
 - `maple metrics show --env` is local-only: neither v2 nor the MCP tools filter
   metrics by environment.
 - `maple errors` names a service only when `--service` is given; the tool reports
@@ -796,8 +797,8 @@ The build:
 1. builds the workspace packages consumed through gitignored `dist/` paths;
 2. builds the SPA;
 3. inlines `apps/local-ui/dist` into `packages/local-server/src/ui-embed.gen.ts`, so
-   `bun build --compile` bakes it into the binary as the `--offline` fallback
-   (the default UI is served from `local.maple.dev`);
+   `bun build --compile` bakes it into the binary as the default UI
+   (`--hosted-ui` points at `local.maple.dev` instead);
 4. compiles `apps/cli`;
 5. downloads the pinned `libchdb` (`LIBCHDB_VERSION`, defaulting to the release in
    `packages/local-server/libchdb.json`; sha256-verified against the same manifest) beside the binary;

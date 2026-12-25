@@ -53,13 +53,15 @@ describe("dashboard tools", () => {
 		{
 			const result = await call("create_dashboard", {
 				name: "Eval board",
-				dashboard_json: JSON.stringify(document),
+				dashboard_json: JSON.stringify({ ...document, name: "Name in the JSON" }),
 				validate: "false",
 			})
 			expect(result.isError).toBeUndefined()
 			const output = Schema.decodeUnknownSync(CreateDashboardOutput)(result.structuredContent)
 			expect(output.dashboard.widgetCount).toBe(2)
 			expect(output.source).toBe("dashboard_json")
+			// the arguments sent beside the JSON win over its own
+			expect(output.dashboard.name).toBe("Eval board")
 			expect(output.validation).toBeUndefined()
 			dashboardId = output.dashboard.id
 

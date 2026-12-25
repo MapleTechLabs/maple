@@ -35,7 +35,7 @@ export const SsoMemberOption = Schema.Struct({
 export type SsoMemberOption = typeof SsoMemberOption.Type
 
 /** Clerk's page cap; past `MAX_MEMBER_PAGES` the picker stops listing (the API still accepts anyone it allows). */
-const MEMBERS_PAGE_SIZE = 100
+export const MEMBERS_PAGE_SIZE = 100
 const MAX_MEMBER_PAGES = 50
 
 type MembershipPage = {

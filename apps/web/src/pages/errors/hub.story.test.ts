@@ -10,7 +10,7 @@ import { componentHtml } from "@maple/views/testing/render"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, DateTime, Effect, Number as Num, Option, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { ShowToast } from "../../app-requests"
+import { Navigate, ShowToast } from "../../app-requests"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import type { ErrorsSearch } from "../../route/search"
 
@@ -22,6 +22,7 @@ import {
 	RANK_LOOKUP_LIMIT,
 	sortOf,
 	warehouseFiltersOf,
+	viewOf,
 } from "./hub-data"
 import {
 	HUB_INVESTIGATIONS,
@@ -463,4 +464,36 @@ it("the unknown environment asks for the events that name none", () => {
 	expect(listQueryOf({ env: "production" }).deployment_environment).toBe("production")
 	expect(listQueryOf({})).not.toHaveProperty("deployment_environment")
 	expect(warehouseFiltersOf(HUB_ORG, {}, HUB_WINDOW).deploymentEnvs).toBeUndefined()
+})
+
+it("asking for regressed issues leaves the Closed list, which holds none", async () => {
+	expect(viewOf({ view: "closed", regressed: true })).toBe("open")
+	expect(listQueryOf({ view: "closed", regressed: true })).toEqual(listQueryOf({ regressed: true }))
+	expect(viewOf({ view: "closed" })).toBe("closed")
+	const toggle = HubMessage.ToggledFilterOption({ param: "regressed", name: "regressed" })
+	const goesTo = (search: Search, url: string, message: HubMessage = toggle) =>
+		entered(search).pipe(
+			Effect.map((s) => {
+				s.send(message)
+				s.expectExact(Navigate.make({ url, isReplace: false })).resolve(Navigate, Component.noop)
+			}),
+			Effect.scoped,
+			Effect.runPromise,
+		)
+	await expect(goesTo({ view: "closed" }, "/errors?regressed=true")).resolves.toBeUndefined()
+	await expect(goesTo({ view: "all" }, "/errors?regressed=true&view=all")).resolves.toBeUndefined()
+
+	// An older link holds both: every way out of the filter stays on the Open list it showed.
+	const both: Search = { view: "closed", regressed: true }
+	await expect(goesTo(both, "/errors")).resolves.toBeUndefined()
+	// `resolved` is the view's old name in links.
+	await expect(goesTo({ view: "resolved" }, "/errors?regressed=true")).resolves.toBeUndefined()
+	await expect(goesTo({ view: "resolved", regressed: true }, "/errors")).resolves.toBeUndefined()
+	await expect(
+		goesTo(both, "/errors", HubMessage.RemovedFilterChip({ param: "regressed" })),
+	).resolves.toBeUndefined()
+	await expect(goesTo(both, "/errors", HubMessage.ClickedClearFilters())).resolves.toBeUndefined()
+	await expect(
+		goesTo({ view: "closed", service: "api" }, "/errors?view=closed", HubMessage.ClickedClearFilters()),
+	).resolves.toBeUndefined()
 })

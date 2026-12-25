@@ -73,9 +73,9 @@ export interface SessionLifecycleHooks {
 	/**
 	 * Clicks the owner has counted since the current run started, when it has a
 	 * better source than the shared event sink — the rrweb recorder tallies its
-	 * own from mouse-interaction events. Omitted, the sink's delta is used.
+	 * own from mouse-interaction events. Omitted or undefined, the sink's delta is used.
 	 */
-	readonly clicksSinceStart?: (() => number) | undefined
+	readonly clicksSinceStart?: (() => number | undefined) | undefined
 	/** Start capture for `record`. Runs before the run's first `active` row. */
 	readonly onStart?: ((record: SessionRecord) => void) | undefined
 	/**
@@ -139,8 +139,10 @@ export function startSessionLifecycle(
 	let errorCountBase = 0
 	let sinkClickCountAtStart = 0
 	let sinkErrorCountAtStart = 0
+	/** The later page's session taken over is recorded, whether or not this page can record. */
+	let takenOverRecorded = false
 	const isRecorded = (): boolean =>
-		typeof hooks.recorded === "function" ? hooks.recorded() : hooks.recorded
+		takenOverRecorded || (typeof hooks.recorded === "function" ? hooks.recorded() : hooks.recorded)
 
 	/**
 	 * The persisted record of the session this lifecycle owns.
@@ -338,6 +340,7 @@ export function startSessionLifecycle(
 		// the way out, and the keepalive budget is shared with the unload writes.
 		endIdleRun()
 		current = next
+		takenOverRecorded = false
 		hooks.onSessionChange?.(next.id)
 		// The replacement record is written by the rotating caller immediately
 		// after this listener returns, so defer: the new run's baselines and its
@@ -354,6 +357,14 @@ export function startSessionLifecycle(
 			if (!pause) onPageHide()
 			else if (state._tag === "Running" && enterPaused()) void pause({ keepalive: true })
 			return
+		}
+		// A page restored from the back/forward cache can find a later page's session stored.
+		const stored = peekSession()
+		if (stored && stored.id !== current.id) {
+			endIdleRun()
+			current = stored
+			takenOverRecorded = stored.replaySampled === true
+			hooks.onSessionChange?.(stored.id)
 		}
 		// Back in view. The session may have gone idle while hidden — resolving it
 		// rotates in that case, and the rotation listener above re-arms under the

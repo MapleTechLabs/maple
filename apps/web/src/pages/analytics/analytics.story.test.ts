@@ -10,6 +10,7 @@ import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSec
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 
+import { Navigate } from "../../app-requests"
 import { GetSearchConsoleStatus } from "../../queries/analytics"
 import { AnalyticsPageNoDeps } from "./AnalyticsPage"
 import {
@@ -285,6 +286,176 @@ describe("web analytics drawn", () => {
 						"href",
 						"/replays?timePreset=1w",
 					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("Replays opens on the visitors the page is filtered to", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ country: "DE", browserName: "Chrome", pagePath: "/pricing" })
+					answered(s.loaded("summary", SUMMARY), "summary")
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					s.expect(HtmlLocator.role("link", { name: "View session replays" })).toHaveAttribute(
+						"href",
+						"/replays?browser=Chrome&country=DE&page=%2Fpricing&timePreset=1w",
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a page row on a list of several sites filters to its own site", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({ country: "DE" })
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					answered(
+						s.loaded("pages", [
+							{ host: "acme.test", pagePath: "/pricing", pageViews: 300, sessions: 90 },
+							{ host: "docs.acme.test", pagePath: "/pricing", pageViews: 40, sessions: 20 },
+						]),
+						"pages",
+					)
+					s.click(HtmlLocator.role("button", { name: /^\/pricing\s*40/ }))
+					s.expectExact(
+						Navigate.make({
+							url: "/analytics?host=docs.acme.test&pagePath=%2Fpricing&country=DE",
+							isReplace: false,
+						}),
+					)
+					s.resolve(Navigate, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	const DOCS_PRICING = { host: "docs.acme.test", pagePath: "/pricing" }
+	const docsRow = { host: "docs.acme.test", pagePath: "/pricing", pageViews: 40, sessions: 20 }
+
+	/** Follows the navigation the last step asked for, and enters the page on it. */
+	const followed = (s: Scene, url: string, search: Search) => {
+		s.expectExact(Navigate.make({ url, isReplace: false }))
+		s.resolve(Navigate, Component.noop)
+		s.props(analyticsFixtureProps("org_story", search))
+		keep(s)
+		return keep(
+			s.subscription(`analytics-route:${JSON.stringify(url)}`, AnalyticsMessage.ReadRoute({ search })),
+		)
+	}
+
+	it("the same page row again takes its site out, once the list holds that site alone", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
+					answered(
+						s.loaded("pages", [
+							{ host: "acme.test", pagePath: "/pricing", pageViews: 300, sessions: 90 },
+							docsRow,
+						]),
+						"pages",
+					)
+					s.click(HtmlLocator.role("button", { name: /^\/pricing\s*40/ }))
+					followed(s, "/analytics?host=docs.acme.test&pagePath=%2Fpricing", DOCS_PRICING)
+					answered(s.loaded("pages", [docsRow]), "pages")
+					s.click(HtmlLocator.role("button", { name: /^\/pricing\s*40/ }))
+					s.expectExact(Navigate.make({ url: "/analytics", isReplace: false }))
+					s.resolve(Navigate, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it.each([
+		{
+			picked: "in the rail",
+			pick: AnalyticsMessage.ChangedFilter({ key: "host", value: "docs.acme.test" }),
+		},
+		{
+			picked: "from the sites",
+			pick: AnalyticsMessage.ToggledFilter({ key: "host", value: "docs.acme.test" }),
+		},
+	])("a site the viewer then picks $picked outlives a page row", ({ pick }) =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({})
+					s.send(
+						AnalyticsMessage.ToggledFilter({
+							key: "pagePath",
+							value: "/pricing",
+							host: "docs.acme.test",
+						}),
+					)
+					followed(s, "/analytics?host=docs.acme.test&pagePath=%2Fpricing", DOCS_PRICING)
+					s.send(AnalyticsMessage.ClickedClearFilters())
+					followed(s, "/analytics", {})
+					s.send(pick)
+					followed(s, "/analytics?host=docs.acme.test", { host: "docs.acme.test" })
+					const row = AnalyticsMessage.ToggledFilter({ key: "pagePath", value: "/pricing" })
+					s.send(row)
+					followed(s, "/analytics?host=docs.acme.test&pagePath=%2Fpricing", DOCS_PRICING)
+					s.send(row)
+					followed(s, "/analytics?host=docs.acme.test", { host: "docs.acme.test" })
+				}),
+			),
+		).resolves.toBeUndefined(),
+	)
+
+	it("a row of a site already picked does not claim that site", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ host: "docs.acme.test" })
+					// Rows still on screen from before the site was picked name it.
+					s.send(
+						AnalyticsMessage.ToggledFilter({
+							key: "pagePath",
+							value: "/pricing",
+							host: "docs.acme.test",
+						}),
+					)
+					followed(s, "/analytics?host=docs.acme.test&pagePath=%2Fpricing", DOCS_PRICING)
+					s.send(AnalyticsMessage.ToggledFilter({ key: "pagePath", value: "/pricing" }))
+					followed(s, "/analytics?host=docs.acme.test", { host: "docs.acme.test" })
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a page picked in the rail keeps the site, and so do filters the history brings back", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const docsUrl = "/analytics?host=docs.acme.test"
+					const pricingUrl = `${docsUrl}&pagePath=%2Fpricing`
+					const row = (value: string) => AnalyticsMessage.ToggledFilter({ key: "pagePath", value })
+					const s = yield* story({})
+					s.send(
+						AnalyticsMessage.ToggledFilter({
+							key: "pagePath",
+							value: "/pricing",
+							host: "docs.acme.test",
+						}),
+					)
+					followed(s, pricingUrl, DOCS_PRICING)
+					s.send(row("/checkout"))
+					followed(s, `${docsUrl}&pagePath=%2Fcheckout`, {
+						host: "docs.acme.test",
+						pagePath: "/checkout",
+					})
+					s.send(row("/checkout"))
+					followed(s, docsUrl, { host: "docs.acme.test" })
+
+					// Back to an entry whose site the viewer had picked: the later row click owns none of it.
+					s.props(analyticsFixtureProps("org_story", DOCS_PRICING))
+					keep(s)
+					s.subscription(
+						`analytics-route:${JSON.stringify(pricingUrl)}`,
+						AnalyticsMessage.ReadRoute({ search: DOCS_PRICING }),
+					)
+					s.send(row("/pricing"))
+					followed(s, docsUrl, { host: "docs.acme.test" })
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -171,6 +171,12 @@ export const failingLabel = (policy: DevicePolicyFinding): string =>
 /** "openssl 3.0.2". */
 export const softwareLabel = (software: VulnerableSoftware): string => `${software.name} ${software.version}`
 
+/** What an empty CVE list means: nothing reported, or nothing as of a sync that has failed since. */
+export const noVulnerabilitiesText = (sources: ReadonlyArray<DeviceSource>): string =>
+	Arr.some(sources, (source) => source.error !== null || source.authFailed)
+		? "No CVE was reported at the last sync that worked. A sync has failed since, so this may be out of date."
+		: "Your device sources report no CVE in the software on your devices."
+
 /** CVSS reads as a severity: 9 and up critical, 7 high, 4 medium, else low. */
 export const cvssTone = (score: number): "crit" | "warn" | "neutral" =>
 	score >= 9 ? "crit" : score >= 7 ? "warn" : "neutral"

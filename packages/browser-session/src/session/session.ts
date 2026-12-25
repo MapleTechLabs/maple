@@ -743,6 +743,14 @@ export function claimReplayMode(sampleRate: number, onErrorSampleRate: number): 
 	return record.replayBuffered ? "buffer" : "off"
 }
 
+/** The replay mode stored on `sessionId`; undefined when it is not the stored session or has no decision yet. */
+export function storedReplayMode(sessionId: string): ReplayMode | undefined {
+	const record = readRecord()
+	if (record?.id !== sessionId || record.replaySampled === undefined) return undefined
+	if (record.replaySampled) return "record"
+	return record.replayBuffered ? "buffer" : "off"
+}
+
 /**
  * Pin a session to the capture mode a running page is already in. A session
  * minted by idle rotation mid-page inherits that page's mode rather than

@@ -28,12 +28,21 @@ final class IssuesListModel {
 
 	private var nextCursor: String?
 	private var hasMore = false
+	/// A later page failed to load, so issues past the rows on screen are unread.
+	private(set) var isCutShort = false
+	/// Rows a change here dropped since the last first page: one that matches again needs a reload.
+	private var dropped: Set<String> = []
 
 	private let api: any MapleAPI
 
 	init(api: any MapleAPI, session: SessionController) {
 		self.api = api
-		self.loader = ScreenLoader(session: session, screen: Screen.issues, isEmpty: { $0.isEmpty }) { [unowned self] in try await self.fetchFirstPage() }
+		// Not empty while a page is left to read: the list then loads it.
+		self.loader = ScreenLoader(
+			session: session,
+			screen: Screen.issues,
+			isEmpty: { [unowned self] in $0.isEmpty && !self.hasMore && !self.isCutShort }
+		) { [unowned self] in try await self.fetchFirstPage() }
 	}
 
 	var state: LoadState<[ErrorIssue]> { loader.state }
@@ -42,10 +51,12 @@ final class IssuesListModel {
 		let page = try await api.issues(query: query, window: nil, limit: 20, cursor: nil)
 		nextCursor = page.nextCursor
 		hasMore = page.hasMore
+		isCutShort = false
+		dropped = []
 		return page.items
 	}
 
-	/// Append the next page. Silent by design: a pagination failure must not
+	/// Append the next page. A pagination failure offers a retry under the rows: it must not
 	/// throw away the rows already on screen, and a page that arrives after a
 	/// refresh or filter change replaced the list is dropped rather than
 	/// appended to rows it was never a continuation of.
@@ -56,7 +67,11 @@ final class IssuesListModel {
 		let generation = loader.generation
 
 		guard let page = try? await api.issues(query: query, window: nil, limit: 20, cursor: cursor) else {
-			if generation == loader.generation { hasMore = false }
+			if generation == loader.generation {
+				hasMore = false
+				isCutShort = true
+				await reloadIfCutShort()
+			}
 			return
 		}
 		guard generation == loader.generation else { return }
@@ -65,7 +80,20 @@ final class IssuesListModel {
 		loader.update(ifGeneration: generation) { $0 + page.items }
 	}
 
+	/// With every row resolved away and later issues unread, only a new first page can tell what is left.
+	private func reloadIfCutShort() async {
+		if isCutShort, state.value?.isEmpty == true { await loader.load(.replace) }
+	}
+
 	var canLoadMore: Bool { hasMore }
+	/// Issues exist past the rows on screen.
+	var hasUnread: Bool { hasMore || isCutShort }
+
+	/// Brings back the loading row, which reads the page that failed.
+	func retryMore() {
+		isCutShort = false
+		hasMore = true
+	}
 
 	/// The card's section label, named for the active chips.
 	var listTitle: String {
@@ -79,8 +107,30 @@ final class IssuesListModel {
 	/// Set when a row action fails; the list shows it as an alert.
 	var actionError: String?
 
-	/// A row action from the list, swapped in place with the issue the server
-	/// returns, so the row's badges change without refetching the page.
+	/// Swaps in an issue changed here or on its own screen, or drops its row once
+	/// the active filter no longer matches it. Only a dropped issue that matches again reloads.
+	func apply(_ updated: ErrorIssue, ifGeneration generation: Int? = nil) {
+		if dropped.contains(updated.id), matches(updated) {
+			Task { await loader.load(.afterWrite) }
+			return
+		}
+		loader.update(ifGeneration: generation ?? loader.generation) { issues in
+			issues.compactMap { issue in
+				guard issue.id == updated.id else { return issue }
+				if matches(updated) { return updated }
+				dropped.insert(updated.id)
+				return nil
+			}
+		}
+		if isCutShort { Task { await reloadIfCutShort() } }
+	}
+
+	private func matches(_ issue: ErrorIssue) -> Bool {
+		if let state = query.workflowState, issue.workflowState != state { return false }
+		return !(query.actionableOnly && issue.workflowState.isClosed)
+	}
+
+	/// A row action from the list, with the issue the server returns.
 	func perform(_ action: IssueAction, on id: String) async {
 		let generation = loader.generation
 		do {
@@ -93,9 +143,7 @@ final class IssuesListModel {
 				case .release: try await api.releaseIssue(id: id)
 				case .severity(let severity): try await api.setIssueSeverity(id: id, severity: severity)
 				}
-			loader.update(ifGeneration: generation) { issues in
-				issues.map { $0.id == id ? updated : $0 }
-			}
+			apply(updated, ifGeneration: generation)
 		} catch is CancellationError {
 		} catch let error as MapleAPIError {
 			actionError = error.message
@@ -137,23 +185,29 @@ struct IssuesListContent: View {
 		) { issues in
 			ListCard(
 				title: model.listTitle,
-				count: "\(issues.count)\(model.canLoadMore ? "+" : "")",
+				count: "\(issues.count)\(model.hasUnread ? "+" : "")",
 				trailing: "Last seen"
 			) {
 				ForEach(issues, id: \.id) { issue in
 					row(issue)
-					if issue.id != issues.last?.id || model.canLoadMore { Hairline() }
+					if issue.id != issues.last?.id || model.hasUnread { Hairline() }
 				}
 				if model.canLoadMore {
 					// Trigger on the appearance of the trailing row rather than
 					// on a scroll offset, so row heights never matter.
 					SkeletonList(rowHeight: 84, rows: 1)
 						.task { await model.loadMore() }
+				} else if model.isCutShort {
+					loadMoreFailed
 				}
 			}
 		}
 		.task {
 			await model.loader.loadIfNeeded()
+		}
+		// Changed on its own screen, pushed over this list.
+		.onChange(of: IssueChanges.shared.latest) { _, issue in
+			if let issue { model.apply(issue) }
 		}
 		.alert(
 			"Couldn't update",
@@ -164,6 +218,31 @@ struct IssuesListContent: View {
 			Text(model.actionError ?? "")
 		}
 		.mapleScreen(Screen.issues)
+	}
+
+	/// Drawn as `RefreshFailedStrip` is, under the rows that did load.
+	private var loadMoreFailed: some View {
+		HStack(spacing: 10) {
+			Circle()
+				.fill(Token.destructive)
+				.frame(width: 5, height: 5)
+			Text("Couldn't load more issues")
+				.font(Typo.smallMedium)
+				.foregroundStyle(Token.foreground)
+			Spacer(minLength: 8)
+			Button(action: model.retryMore) {
+				Text("Try again")
+					.font(Typo.smallMedium)
+					.foregroundStyle(Token.foreground)
+					.padding(.horizontal, 10)
+					.frame(height: 26)
+					.background(Token.muted, in: .rect(cornerRadius: Token.Radius.md))
+			}
+			.buttonStyle(.plain)
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 8)
+		.frame(maxWidth: .infinity)
 	}
 
 	private func row(_ issue: ErrorIssue) -> some View {

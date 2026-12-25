@@ -38,14 +38,14 @@ import { Typography } from "@maple/views/kit/Typography"
 type H = Html.H<Message>
 
 const nameOfDestination =
-	(rows: ReadonlyArray<AlertDestinationRow>) =>
+	(rows: ReadonlyArray<AlertDestinationRow>, isLoaded: boolean) =>
 	(id: AlertDestinationId): string =>
 		Option.getOrElse(
 			Option.map(
 				Arr.findFirst(rows, (row) => row.id === id),
 				(row) => row.name,
 			),
-			() => "an unavailable destination",
+			() => (isLoaded ? "an unavailable destination" : "a destination"),
 		)
 
 /** Name, the steps in one line, and how many rules start it. */
@@ -55,7 +55,7 @@ export const chainRow = (
 	chain: V2EscalationChain,
 	destinations: ReadonlyArray<AlertDestinationRow>,
 ) => {
-	const summary = chainSummary(chain, nameOfDestination(destinations), {
+	const summary = chainSummary(chain, nameOfDestination(destinations, model.isDestinationsLoaded), {
 		userName: (id) => memberName(model.members, id),
 		// Before the schedules load the summary says "the on-call"; once loaded, a missing one is deleted.
 		scheduleName: (id) =>

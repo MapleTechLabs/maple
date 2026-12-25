@@ -2,6 +2,7 @@ import type { McpToolRegistrar } from "./types"
 import { Number as Num, Array as Arr, Effect, Schema, Option } from "effect"
 import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { CurrentMcpTenant } from "../tenant"
+import { McpInvalidInputError } from "./types"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { ALERT_SILENCE_STATUSES, formatSilenceMatchers, toAlertSilenceRow } from "../lib/alert-silences"
 import * as P from "../lib/params"
@@ -28,6 +29,13 @@ export function registerListAlertSilencesTool(server: McpToolRegistrar) {
 		permission: "telemetry:read",
 		phrases: ["Listing alert silences", "Checking alert silences"],
 		handler: Effect.fn("McpTool.listAlertSilences")(function* (params) {
+			if (params.status === undefined && params.offset > 0)
+				return yield* new McpInvalidInputError({
+					message:
+						"offset pages one status at a time: the default view shares one page between active and scheduled silences. Pass status too; offset then counts that status from its first silence.",
+					parameter: "status",
+					example: `status: "active", offset: 0`,
+				})
 			const tenant = yield* CurrentMcpTenant
 			const silences = yield* AlertSilencesService
 			const statuses =

@@ -183,6 +183,14 @@ export const canSubmit = (model: BuilderModel, grants: ReadonlyArray<Policy.Perm
 	Arr.every(model.rows, isNamed) &&
 	customDomainError(model) === null
 
+/** What a create still waits for that no field says yet, or null. */
+export const missingName = (model: BuilderModel): string | null =>
+	Str.trim(model.name) === ""
+		? "Name the page to publish or save it."
+		: Arr.every(model.rows, isNamed)
+			? null
+			: "Name every component to publish or save the page."
+
 /** The preset carries its own font and corners; the builder offers no other choice of either. */
 const themeOf = (model: BuilderModel) => ({
 	preset: model.preset,

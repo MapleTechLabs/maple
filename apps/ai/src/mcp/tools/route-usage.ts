@@ -1,6 +1,6 @@
 import { Number as Num, DateTime, Effect, Schema, Array as Arr, Option } from "effect"
 import { RouteUsageSort } from "@maple/mcp-outputs"
-import { CH } from "@maple/query-engine"
+import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
@@ -8,12 +8,13 @@ import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, formatNumber, formatPercent, truncate } from "../lib/format"
 import * as P from "../lib/params"
-import { doc } from "../lib/tool-doc"
+import { doc, windowArgs } from "../lib/tool-doc"
 
 const TOOL = "route_usage"
 /** The hourly operations rollup keeps a year; 90 days covers "is this route still used?". */
 const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: Num.multiply(90, 24) })
 const MAX_LIMIT = 500
+const HOUR_MS = 3_600_000
 const MAX_OFFSET = 5000
 
 const ORDER = {
@@ -121,6 +122,8 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 		render: (output) => {
 			const { routes } = output
 			const top = routes[0]
+			const topLastMs =
+				top === undefined ? 0 : DateTime.toEpochMillis(DateTime.makeUnsafe(top.lastSeen))
 			return {
 				title: "Route Usage",
 				scope: [
@@ -203,14 +206,21 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 							: [
 									doc.next(
 										"get_service_top_operations",
-										{ service: output.service },
-										"see all its operations",
+										{ service: output.service, ...windowArgs(output) },
+										"see its top operations",
 									),
 								]
 						: [
 								doc.next(
 									"search_traces",
-									{ service: top.service, span_name: top.route },
+									{
+										service: top.service,
+										span_name: top.route,
+										environment: output.environment,
+										// Around the newest call: a quiet route has nothing in the default window.
+										start_time: formatWarehouseDateTime(Num.subtract(topLastMs, HOUR_MS)),
+										end_time: formatWarehouseDateTime(Num.sum(topLastMs, HOUR_MS)),
+									},
 									`traces for ${top.method} ${truncate(top.route, 40)}`,
 								),
 							],

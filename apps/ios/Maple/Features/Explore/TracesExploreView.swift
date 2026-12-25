@@ -41,53 +41,44 @@ final class TracesExploreModel {
 }
 
 struct TracesExploreView: View {
-	@Environment(SessionController.self) private var session
-	@Environment(EnvironmentController.self) private var environments
-	@State private var model: TracesExploreModel?
+	/// Owned by the hub, so its filters outlive a switch to another segment.
+	@Bindable var model: TracesExploreModel
 
 	var body: some View {
 		VStack(spacing: 0) {
-			if let model {
-				@Bindable var model = model
-				ExploreFilterBar(prompt: "Search span name", text: $model.spanName, count: countLabel(model)) {
-					Task { await model.loader.load(.replace) }
-				} chips: {
-					ExploreWindowChip(window: $model.window)
-					ExploreServiceChip(service: $model.service, services: model.services.names)
-					ExploreToggleChip(label: "errors only", isOn: $model.errorsOnly)
-					ExploreToggleChip(label: "duration > 1s", isOn: $model.slowOnly)
-				}
-				.padding(.top, 12)
-				Hairline()
-					.padding(.top, 16)
-				LoadableView(
-					loader: model.loader,
-					emptyTitle: "No traces",
-					emptyMessage: "Nothing matches these filters in \(model.window.phrase).",
-					skeletonRowHeight: 60
-				) { page in
-					LazyVStack(spacing: 0) {
-						ForEach(page.items) { trace in
-							NavigationLink(value: Route.trace(id: trace.id)) {
-								TracesListRow(trace: trace)
-							}
-							.buttonStyle(RowButtonStyle())
-							Hairline()
+			ExploreFilterBar(prompt: "Search span name", text: $model.spanName, count: countLabel(model)) {
+				Task { await model.loader.load(.replace) }
+			} chips: {
+				ExploreWindowChip(window: $model.window)
+				ExploreServiceChip(service: $model.service, services: model.services.names)
+				ExploreToggleChip(label: "errors only", isOn: $model.errorsOnly)
+				ExploreToggleChip(label: "duration > 1s", isOn: $model.slowOnly)
+			}
+			.padding(.top, 12)
+			Hairline()
+				.padding(.top, 16)
+			LoadableView(
+				loader: model.loader,
+				emptyTitle: "No traces",
+				emptyMessage: "Nothing matches these filters in \(model.window.phrase).",
+				skeletonRowHeight: 60
+			) { page in
+				LazyVStack(spacing: 0) {
+					ForEach(page.items) { trace in
+						NavigationLink(value: Route.trace(id: trace.id)) {
+							TracesListRow(trace: trace)
 						}
+						.buttonStyle(RowButtonStyle())
+						Hairline()
 					}
 				}
-				.task(id: model.queryKey) {
-					await model.loader.load(model.loader.state.hasContent ? .replace : .initial)
-				}
-				.task(id: model.window) { await model.services.load(api: model.api, window: model.window) }
 			}
+			.task(id: model.queryKey) {
+				await model.loader.load(model.loader.state.hasContent ? .replace : .initial)
+			}
+			.task(id: model.window) { await model.services.load(api: model.api, window: model.window) }
 		}
 		.mapleScreen(Screen.traces)
-		.task {
-			if model == nil {
-				model = TracesExploreModel(api: session.api.scoped(toEnvironment: environments.selected), session: session)
-			}
-		}
 	}
 
 	/// `12 traces`, or `50+ traces` when the server holds more; nil until something has loaded.

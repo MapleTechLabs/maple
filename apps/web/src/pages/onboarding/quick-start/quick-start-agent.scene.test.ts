@@ -29,11 +29,14 @@ const PROMPT_WITH_CODE = agentSetupPrompt(ingestUrl, "maple_pk_test", {
 const copyButton = HtmlLocator.role("button", { name: "Copy prompt" })
 
 /** The prompt shown on the connect step: tracked, its arm read (`arm`), no run yet. */
-const shown = (arm: "handoff" | "control" = "handoff") =>
+const shown = (
+	arm: "handoff" | "control" = "handoff",
+	key: { publicKey: string; isKeyPending?: boolean } = { publicKey: "maple_pk_test" },
+) =>
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(AgentHandoff, {
 			surface: "connect_step",
-			publicKey: "maple_pk_test",
+			...key,
 			showsProgress: true,
 			isCompact: false,
 		})
@@ -64,6 +67,19 @@ describe("use my coding agent", () => {
 						.toExist()
 						.expect(Locator.text(PROMPT_WITH_CODE))
 						.toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("asks for a reload only once the key failed to load, not while it is on its way", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const note = Locator.text("which has not loaded", { exact: false })
+					const pending = yield* shown("handoff", { publicKey: "", isKeyPending: true })
+					pending.expect(note).toBeAbsent().expect(copyButton).toBeDisabled()
+					const failed = yield* shown("handoff", { publicKey: "", isKeyPending: false })
+					failed.expect(note).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())

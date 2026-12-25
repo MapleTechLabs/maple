@@ -3,6 +3,8 @@ import { expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 import { prepareRawSql } from "@maple/query-engine/runtime"
+import type { TemplateDefinition, TemplateParameterValues } from "../types"
+import { cloudflareTemplate } from "./cloudflare"
 import { vercelTemplate } from "./vercel"
 
 const prepare = (sql: string) =>
@@ -15,8 +17,8 @@ const prepare = (sql: string) =>
 		workload: "interactive",
 	})
 
-const rawSqlOf = (params: Parameters<typeof vercelTemplate.build>[0]) =>
-	Arr.flatMap(vercelTemplate.build(params).widgets, (widget) =>
+const rawSqlOf = (params: TemplateParameterValues, template: TemplateDefinition = vercelTemplate) =>
+	Arr.flatMap(template.build(params).widgets, (widget) =>
 		widget.dataSource.kind === "raw_sql" ? [{ id: widget.id, sql: widget.dataSource.sql }] : [],
 	)
 
@@ -40,6 +42,23 @@ it.effect("Vercel dashboard template", () =>
 			} else {
 				expect(prepared.sql, id).not.toContain("it\\'s-mine")
 			}
+		}
+	}),
+)
+
+it.effect("Cloudflare dashboard template", () =>
+	Effect.gen(function* () {
+		const widgets = rawSqlOf({ [paramKey("zone_name")]: "it's-mine.com" }, cloudflareTemplate)
+		expect(Arr.map(widgets, ({ id }) => id)).toEqual([
+			"kpi-cache-hit-rate",
+			"kpi-error-rate",
+			"cache-hit-rate",
+			"error-rate",
+		])
+		for (const { id, sql } of widgets) {
+			const prepared = yield* prepare(sql)
+			expect(prepared.sql, id).toContain("(OrgId = 'org_abc')")
+			expect(prepared.sql, id).toContain("ServiceName = 'cloudflare/it\\'s-mine.com'")
 		}
 	}),
 )

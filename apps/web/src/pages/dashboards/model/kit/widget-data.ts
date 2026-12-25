@@ -333,10 +333,16 @@ export const warningsOf = (raw: unknown): ReadonlyArray<string> =>
 export const isEmptyEnvelope = (raw: unknown): boolean =>
 	isRow(raw) && "data" in raw && Arr.isArray(raw.data) && raw.data.length === 0
 
+/** Boards from the Platform Overview template before 2026-12-25 store the total under the query's column. */
+const renamedField = (field: string): string => (field === "totalTraceCount" ? "totalTraces" : field)
+
 const reduce = (rows: ReadonlyArray<Row>, reduceToValue: NonNullable<Transform["reduceToValue"]>): number => {
-	const { field, aggregate = "first" } = reduceToValue
+	const { field: stored, aggregate = "first" } = reduceToValue
 	if (rows.length === 0) return 0
-	const hasField = Arr.some(rows, (row) => typeof row[field] === "number" || typeof row[field] === "string")
+	const has = (name: string) =>
+		Arr.some(rows, (row) => typeof row[name] === "number" || typeof row[name] === "string")
+	const field = has(stored) ? stored : renamedField(stored)
+	const hasField = has(field)
 	const firstNumeric = Option.map(
 		Arr.findFirst(
 			// A bucket without a reading has no cell, so the first row may hold none.

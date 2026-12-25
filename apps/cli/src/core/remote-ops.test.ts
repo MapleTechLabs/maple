@@ -132,6 +132,40 @@ describe("remote-ops request shapes", () => {
 		expect(url.searchParams.get("end_time")).toBe("2026-08-15T13:00:00.000Z")
 	})
 
+	it("listServices reads every page, so a name past the first hundred is still found", async () => {
+		const service = (index: number) => ({
+			object: "service",
+			name: `service-${index}`,
+			service_namespaces: [],
+			deployment_environments: [],
+			throughput: 1,
+			traced_throughput: 1,
+			span_count: 1,
+			has_sampling: false,
+			sampling_weight: 1,
+			error_count: 0,
+			error_rate: 0,
+			p50_latency_ms: 1,
+			p95_latency_ms: 1,
+			p99_latency_ms: 1,
+		})
+		const requests = stubV2((url) => {
+			const page = Number(new URL(url).searchParams.get("cursor") ?? "0")
+			const rows = Arr.makeBy(page === 21 ? 20 : 100, (index) => service(page * 100 + index))
+			return page === 21
+				? listEnvelope(rows)
+				: { ...listEnvelope(rows), has_more: true, next_cursor: String(page + 1) }
+		})
+		const services = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listServices(v2, { range: RANGE, environment: Option.none() }),
+			),
+		)
+		expect(requests).toHaveLength(22)
+		expect(services).toHaveLength(2120)
+		expect(services.at(-1)?.name).toBe("service-2119")
+	})
+
 	it("searchTraces POSTs /v2/traces/search scoped to root spans", async () => {
 		const requests = stubV2(() => listEnvelope([]))
 		await Effect.runPromise(
@@ -158,6 +192,65 @@ describe("remote-ops request shapes", () => {
 			// rows would no longer describe one trace each.
 			filters: { span_scope: "root", service_name: "api", has_error: true },
 		})
+	})
+
+	it("searchTraces reads a later page from the same root search, past the cursor cap", async () => {
+		const traceId = (index: number) => Str.padStart(32, "0")(String(index))
+		const trace = (index: number) => ({
+			id: traceId(index),
+			object: "trace",
+			start_time: "2026-08-15T12:00:00.000Z",
+			duration_ms: 1,
+			root_span_name: "GET /",
+			root_span_kind: "Server",
+			root_service_name: "api",
+			root_status_code: "Ok",
+			root_has_error: false,
+			deployment_environment: "production",
+			service_namespace: null,
+			http_method: null,
+			http_route: null,
+			http_status_code: null,
+		})
+		const requests = stubV2(() =>
+			requests.length === 1
+				? { ...listEnvelope(Arr.makeBy(100, trace)), has_more: true, next_cursor: "page-2" }
+				: {
+						...listEnvelope(Arr.makeBy(21, (index) => trace(100 + index))),
+						has_more: true,
+						next_cursor: "page-3",
+					},
+		)
+		const out = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.searchTraces(v2, {
+					...NO_TRACE_FILTERS,
+					environment: Option.some("production"),
+					limit: 20,
+					offset: 100,
+				}),
+			),
+		)
+
+		expect(Arr.map(out.spans, (span) => String(span.traceId))).toEqual(
+			Arr.makeBy(20, (index) => traceId(100 + index)),
+		)
+		expect(out.pagination).toEqual({ offset: 100, limit: 20, hasMore: true })
+		expect(Arr.map(requests, (request) => request.body)).toMatchObject([
+			{ limit: 100, filters: { span_scope: "root", deployment_environment: "production" } },
+			{ limit: 21, cursor: "page-2", filters: { span_scope: "root" } },
+		])
+	})
+
+	it("searchTraces refuses an offset that would read a thousand pages", async () => {
+		const requests = stubV2(() => listEnvelope([]))
+		const exit = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Effect.exit(Remote.searchTraces(v2, { ...NO_TRACE_FILTERS, offset: 100_000 })),
+			),
+		)
+		expect(Exit.isFailure(exit)).toBe(true)
+		expect(requests).toHaveLength(0)
 	})
 
 	it("searchTraces refuses a span-name filter instead of silently searching roots", async () => {

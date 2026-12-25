@@ -259,6 +259,22 @@ describe("buildSummaryLine", () => {
 			// Email and Discord have no summary line: their "Observed" row says it.
 			assert.deepStrictEqual(Arr.map(resolves, formatObservedSummary), notes)
 		}
+		{
+			// a recovered value is not claimed to breach, and a small rate keeps its digits
+			const rate = {
+				signalType: "error_rate",
+				comparator: "gt",
+				thresholdUpper: null,
+				detail: null,
+			} as const
+			const observed = (eventType: "trigger" | "resolve", value: number, threshold: number) =>
+				formatObservedSummary({ ...rate, eventType, value, threshold })
+			assert.strictEqual(observed("trigger", 0.052, 0.05), "5.2% > 5%")
+			assert.strictEqual(observed("resolve", 0.012, 0.05), "1.2% (threshold > 5%)")
+			assert.strictEqual(observed("trigger", 0.0004, 0.0002), "0.04% > 0.02%")
+			assert.strictEqual(observed("trigger", 0.00004, 0.00002), "0.0040% > 0.0020%")
+			assert.strictEqual(observed("trigger", 2e-9, 1e-9), "0.00000020% > 0.00000010%")
+		}
 	})
 })
 

@@ -252,13 +252,17 @@ it.effect("raw SQL on dashboards over MCP", () =>
 			const restored = yield* call("update_dashboard", {
 				dashboard_id: document.id,
 				dashboard_json: JSON.stringify(restoredBoard),
+				name: "Restored copy",
 			})
 			expect(refusal(restored)).toBe("saved")
 			if (Result.isSuccess(restored)) {
 				const structured = restored.success.structuredContent as {
+					readonly dashboard: { readonly name: string }
 					readonly renderWarnings: ReadonlyArray<string>
 				}
 				expect(Arr.join(structured.renderWarnings, " ")).toContain("$__orgFilter")
+				// A name sent beside the JSON is applied over the JSON's own.
+				expect(structured.dashboard.name).toBe("Restored copy")
 			}
 		}).pipe(Effect.provide(layerFor(WITH_SQL)))
 	}),

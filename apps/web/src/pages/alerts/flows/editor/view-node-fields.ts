@@ -207,19 +207,21 @@ const correlateFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"correlate">
 	}),
 	Labelled(
 		h,
-		{ id: fieldId(node.id, "groups"), text: "Match groups on" },
+		{
+			id: fieldId(node.id, "groups"),
+			text: "Match groups on",
+			error: v.model.fieldErrors[`${node.id}.groups`],
+		},
 		TextInput(h, v.model, {
 			id: fieldId(node.id, "groups"),
 			value: Arr.join(node.match_groups_on, ", "),
 			placeholder: "http.route",
-			onInput: (raw) =>
-				edit({
-					...node,
-					match_groups_on: Arr.take(
-						Arr.filter(Arr.map(Str.split(raw, ","), Str.trim), Str.isNonEmpty),
-						5,
-					),
-				}),
+			onInput: (raw) => {
+				const keys = Arr.filter(Arr.map(Str.split(raw, ","), Str.trim), Str.isNonEmpty)
+				return keys.length > 5
+					? Msg.EnteredInvalidField({ key: `${node.id}.groups`, message: "Up to 5 attributes" })
+					: edit({ ...node, match_groups_on: keys })
+			},
 		}),
 	),
 ]
@@ -341,13 +343,20 @@ const gateConditionFields = (
 				),
 				Labelled(
 					h,
-					{ id: fieldId(node.id, `c${index}-tz`), text: "Time zone" },
+					{
+						id: fieldId(node.id, `c${index}-tz`),
+						text: "Time zone",
+						error: v.model.fieldErrors[`${node.id}.c${index}-tz`],
+					},
 					TextInput(h, v.model, {
 						id: fieldId(node.id, `c${index}-tz`),
 						value: condition.time_zone,
 						onInput: (raw) =>
 							Str.trim(raw) === ""
-								? edit(node)
+								? Msg.EnteredInvalidField({
+										key: `${node.id}.c${index}-tz`,
+										message: "Enter a time zone",
+									})
 								: edit(set({ ...condition, time_zone: Str.trim(raw) })),
 					}),
 				),
@@ -576,13 +585,20 @@ const investigateFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"investiga
 			: [
 					Labelled(
 						h,
-						{ id: fieldId(node.id, "question"), text: "Question" },
+						{
+							id: fieldId(node.id, "question"),
+							text: "Question",
+							error: v.model.fieldErrors[`${node.id}.question`],
+						},
 						TextInput(h, v.model, {
 							id: fieldId(node.id, "question"),
 							value: node.classify.question,
 							onInput: (raw) =>
 								node.classify === undefined || Str.trim(raw) === ""
-									? edit(node)
+									? Msg.EnteredInvalidField({
+											key: `${node.id}.question`,
+											message: "Enter a question",
+										})
 									: edit({ ...node, classify: { ...node.classify, question: raw } }),
 						}),
 					),

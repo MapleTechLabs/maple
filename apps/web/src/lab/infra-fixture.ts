@@ -4,8 +4,6 @@ import type { CloudflareZoneRow } from "@maple/web-data/warehouse/cloudflare-inf
 import type { RailwayServiceRow } from "@maple/web-data/warehouse/railway-infra"
 import type { PlanetScaleDatabaseStat } from "@maple/web-data/warehouse/service-map"
 import {
-	type SourceId,
-	type SourceSummary,
 	summarizeCloudflare,
 	summarizeContainers,
 	summarizeHosts,
@@ -14,6 +12,7 @@ import {
 	summarizeRailway,
 	summarizeVercel,
 } from "../pages/infra/overview/summaries"
+import type { SourceId, SourceSummary } from "../pages/infra/overview/sources"
 import { VERCEL_PROJECTS } from "./vercel-infra-fixtures"
 import { Number as Num, DateTime, String as Str } from "effect"
 

@@ -132,7 +132,7 @@ curl -H "Authorization: Bearer $MAPLE_API_KEY" \
 
 | Limit                                   | Value                                                                                                           |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Metric retention                        | 90 days. A `query_range` over a longer range is evaluated as asked; steps before the retention have no samples. |
+| Metric retention                        | 90 days unless changed under **Settings → Retention**. A `query_range` over a longer range is evaluated as asked; steps before the retention have no samples. |
 | Points per series in `query_range`      | 11,000, as in Prometheus. Use a larger `step` for long ranges.                                                  |
 | Series per query                        | 10,000                                                                                                          |
 | Samples a query may load                | 5,000,000                                                                                                       |

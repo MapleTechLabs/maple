@@ -147,8 +147,10 @@ export const SandboxGrepOutput = Schema.Struct({
 	contextLines: Schema.Number,
 	/** `path:line:text` match lines (and `path-line-text` context lines), as git grep printed them. */
 	lines: Schema.Array(Schema.String),
-	/** Lines git grep printed, before the cap. */
+	/** Lines git grep printed, before the cap; a floor when `truncated`. */
 	totalLines: Schema.Number,
+	/** The container cut the output at its byte cap. */
+	truncated: Schema.optionalKey(Schema.Boolean),
 })
 
 export const SandboxListFilesOutput = Schema.Struct({
@@ -156,8 +158,10 @@ export const SandboxListFilesOutput = Schema.Struct({
 	path: Schema.optionalKey(Schema.String),
 	glob: Schema.optionalKey(Schema.String),
 	files: Schema.Array(Schema.String),
-	/** Paths git listed, before the cap. */
+	/** Paths git listed, before the cap; a floor when `truncated`. */
 	totalFiles: Schema.Number,
+	/** The container cut the output at its byte cap. */
+	truncated: Schema.optionalKey(Schema.Boolean),
 })
 
 export const SandboxReadFileOutput = Schema.Struct({
@@ -169,6 +173,10 @@ export const SandboxReadFileOutput = Schema.Struct({
 	totalLines: Schema.optionalKey(Schema.Number),
 	/** `<line>: <text>` rows. */
 	lines: Schema.Array(Schema.String),
+	/** The container cut the output at its byte cap, so `endLine` is the last whole line kept. */
+	truncated: Schema.optionalKey(Schema.Boolean),
+	/** The first line alone is over that cap: `lines` holds only its start, which line paging cannot continue. */
+	lineCut: Schema.optionalKey(Schema.Boolean),
 })
 
 export const SandboxExecOutput = Schema.Struct({

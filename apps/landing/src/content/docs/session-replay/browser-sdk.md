@@ -99,7 +99,7 @@ Every field accepted by `MapleBrowser.init`, grouped by area:
 | `replay.sampleRate`        | `number`               | `1`     | Fraction of sessions to record (`0` to `1`). See [Sampling](#sampling).                                                                   |
 | `replay.onErrorSampleRate` | `number`               | `0`     | Fraction of unsampled sessions that buffer the last minute in memory and upload only on error. See [Replay on error](#replay-on-error).   |
 | `replay.canvasFps`         | `number`               | off     | Record `<canvas>` content at this FPS (never with `privacy.maskAllText`).                                                                 |
-| `replay.networkBodies`     | `{ urls, maxLength? }` | none    | Keep request and response bodies for matching URLs in replay. See [Request and response detail](#request-and-response-detail).            |
+| `replay.networkBodies`     | `{ urls, maxLength? }` | none    | Keep response bodies, and request bodies when inputs are not masked, for matching URLs in replay. See [Request and response detail](#request-and-response-detail).            |
 
 ### Privacy & consent
 
@@ -159,7 +159,7 @@ A new `session.id` is created when either limit is crossed, whichever comes firs
 - **30 minutes idle.** No recorded activity for half an hour rotates the session.
 - **24 hours old.** A hard cap on a session's lifetime regardless of activity, so a tab left open for days does not become one giant replay.
 
-While replay is recording, each uploaded chunk marks the session active and pushes back the idle deadline, so a session that keeps recording stays whole.
+Activity is what the visitor does: clicks, typing, scrolling and page changes. A `track()` call counts too. A page that only updates itself, such as an open dashboard, goes idle even while replay is recording, unless it calls `track()` on a timer.
 
 ### Start and end metadata
 
@@ -361,7 +361,7 @@ tracing: { captureHeaders: { request: ["x-request-id"], response: ["x-cache", "s
 
 They are stored as `http.request.header.<name>` and `http.response.header.<name>`. `authorization`, `proxy-authorization`, `cookie` and `set-cookie` are never recorded, even when listed. XHR spans get response headers only, and a cross-origin response only exposes the headers its server lists in `Access-Control-Expose-Headers`.
 
-Request and response bodies can be kept in the session replay's network events, for the URLs you list only:
+Response bodies can be kept in the session replay's network events, for the URLs you list only:
 
 ```ts
 replay: {
@@ -371,7 +371,7 @@ replay: {
 }
 ```
 
-Only text and JSON bodies are kept, cut to `maxLength` characters (1,000 by default, which is also the most Maple stores). Nothing is kept with `privacy.maskAllText`. Bodies can contain personal data, so list only endpoints whose payloads you are allowed to record.
+Request bodies carry what people type, so they are kept only with `privacy.maskAllInputs: false`, and only when passed as a string: not `FormData`, a `Blob`, a stream or the body of a `Request` object. Only text and JSON bodies are kept, cut to `maxLength` characters (1,000 by default, which is also the most Maple stores). Nothing is kept with `privacy.maskAllText`. Bodies can contain personal data, so list only endpoints whose payloads you are allowed to record.
 
 ## Browser reports
 

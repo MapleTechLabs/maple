@@ -16,6 +16,7 @@ import {
 	formatSignalMetric,
 	formatThresholdSummary,
 	formatWindow,
+	signalCarriesDetail,
 	truncate,
 	uptimeSummaryLine,
 	anomalySummaryLine,
@@ -350,9 +351,10 @@ export const renderIncidentPush = (
 		}
 	}
 
-	// A budget has no rolling window: its check's own sentence says what was spent, of how much.
+	// The check's own sentence says it best: a budget has no rolling window, and an SLO tier's
+	// burn windows are not the rule's.
 	const breachBody =
-		(event.signalType === "cost_budget" || event.signalType === "smart_alert") && event.detail != null
+		signalCarriesDetail(event.signalType) && event.detail != null
 			? `${Str.replace(/[.!?]$/u, "")(event.detail)}.`
 			: `${label} ${observed} over ${formatWindow(event.windowMinutes)}.`
 	switch (event.eventType) {

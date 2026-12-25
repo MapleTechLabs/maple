@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
-import { resetConsentForTests, setConsent } from "@maple/browser-session"
-import { Effect, ManagedRuntime, Metric, Result, Array as Arr, String as Str } from "effect"
+import { configurePrivacy, resetConsentForTests, setConsent } from "@maple/browser-session"
+import { Effect, Layer, ManagedRuntime, Metric, Result, Array as Arr, String as Str } from "effect"
+import { FetchHttpClient, HttpClient } from "effect/http"
 import { OtlpExporter } from "effect/observability"
 import { afterEach, expect, vi } from "vitest"
 import { layer } from "./layer.js"
@@ -84,6 +85,46 @@ describe("Maple.layer (client) — session linking after refactor", () => {
 		expect(payload).toContain('"page-load"')
 		expect(payload).not.toContain('"noise.poll"')
 		expect(payload).toContain("sess-xyz")
+	})
+
+	it("scrubs the URL an HTTP client span carries, and runs the host's sanitizer once", async () => {
+		const bodies: Array<string> = []
+		const requested: Array<string> = []
+		onFetch = async (request) => {
+			if (Str.endsWith("/v1/traces")(request.url)) bodies.push(await request.text())
+			else requested.push(request.url)
+			return new Response(null, { status: 200 })
+		}
+		const removeSanitizer = configurePrivacy({
+			// Parses its input, as hosts do: a bare path would throw and stay as it was.
+			sanitizeUrl: (url) => Str.replace("/invite/abc", "/invite/x-abc")(new URL(url).href),
+		})
+		restore = () => {
+			onFetch = ok
+			removeSanitizer()
+		}
+
+		await Effect.runPromise(
+			HttpClient.get("https://api.test/invite/abc?token=s3cr3t&tab=1").pipe(
+				Effect.provide(
+					Layer.merge(
+						FetchHttpClient.layer,
+						layer({
+							serviceName: "web-test",
+							endpoint: "https://collector.test",
+							ingestKey: "k",
+						}),
+					),
+				),
+			),
+		)
+
+		expect(requested).toEqual(["https://api.test/invite/abc?token=s3cr3t&tab=1"])
+		const payload = Arr.join(bodies, "\n")
+		expect(payload).toContain('"https://api.test/invite/x-abc?token=REDACTED&tab=1"')
+		expect(payload).toContain('"/invite/x-abc"')
+		expect(payload).toContain('"token=REDACTED&tab=1"')
+		expect(payload).not.toContain("s3cr3t")
 	})
 
 	it("names the SDK and its version on export requests, with or without an ingest key", async () => {

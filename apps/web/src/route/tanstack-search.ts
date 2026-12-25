@@ -34,6 +34,9 @@ const stringifyValue = (value: unknown): Option.Option<string> => {
 	return encodeJson(value)
 }
 
+/** A string as its raw URL value, quoted when the decoder would otherwise read it as JSON. */
+export const searchText = (value: string): string => Option.getOrElse(stringifyValue(value), () => value)
+
 const parseSearch = (record: Readonly<Record<string, string>>) => ({ search: Record.map(record, parseValue) })
 
 const stringifySearch = (decoded: unknown): Record<string, string> =>

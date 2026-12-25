@@ -411,7 +411,16 @@ export function registerGetAgentToolsOverviewTool(server: McpToolRegistrar) {
 						: [
 								doc.next(
 									"list_agent_sessions",
-									{ ...window, tools: [busiest] },
+									{
+										...window,
+										tools: [busiest],
+										models: Option.getOrUndefined(
+											Option.map(Option.fromUndefinedOr(selection.model), Arr.of),
+										),
+										services: Option.getOrUndefined(
+											Option.map(Option.fromUndefinedOr(selection.service), Arr.of),
+										),
+									},
 									selection.tool === undefined
 										? "the sessions that ran the busiest tool"
 										: "the sessions that ran this tool",

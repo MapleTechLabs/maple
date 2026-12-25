@@ -22,6 +22,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { Tooltip, TooltipPortal } from "@maple/views/kit/Tooltip"
 import { Typography } from "@maple/views/kit/Typography"
+import { logCount } from "@maple/views/kit/traces/SpanPanel"
 import { Array as Arr, Option, Schema } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { orderedSearch } from "../../../route/tanstack-search"
@@ -107,13 +108,15 @@ export type SpanPopoverInputs = Readonly<{
 export const turnOrdinal = (turn: SessionTurn): string =>
 	`${turn.anchorKind === "trace" ? "Segment" : "Turn"} ${turn.index}`
 
-const TabCount = (h: H, count: number) =>
-	count === 0 ? [] : [Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(String(count))]
+const TabCount = (h: H, count: number | string | null) =>
+	count === 0 || count === null
+		? []
+		: [Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(String(count))]
 
 const isSpanTab = (value: string): value is SpanDetailTab =>
 	value === "details" || value === "messages" || value === "tools" || value === "logs"
 
-const TabStrip = (h: H, active: SpanDetailTab, messageCount: number, toolCount: number) =>
+const TabStrip = (h: H, active: SpanDetailTab, messageCount: number, toolCount: number, logs: LogsRead) =>
 	ToggleGroup(h, {
 		label: "Span detail",
 		values: [active],
@@ -125,7 +128,7 @@ const TabStrip = (h: H, active: SpanDetailTab, messageCount: number, toolCount: 
 			{ value: "details", label: "Details" },
 			{ value: "messages", label: "Messages", children: ["Messages", ...TabCount(h, messageCount)] },
 			{ value: "tools", label: "Tool calls", children: ["Tool calls", ...TabCount(h, toolCount)] },
-			{ value: "logs", label: "Logs" },
+			{ value: "logs", label: "Logs", children: ["Logs", ...TabCount(h, logCount(logs))] },
 		],
 		size: "xs",
 	})
@@ -203,7 +206,7 @@ const Expansion = (h: H, host: BodyHost, inputs: SpanPopoverInputs, closeButton:
 			wrap: true,
 			className: "shrink-0 border-border border-b px-5 pb-2",
 		}).children(
-			TabStrip(h, active, messages.length, toolCalls.length),
+			TabStrip(h, active, messages.length, toolCalls.length, inputs.logs),
 			HStack(h, { gap: "2", className: "ml-auto" }).children(
 				PayloadCopyButton(h, host, {
 					key: `${keyPrefix}:json`,

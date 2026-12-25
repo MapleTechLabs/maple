@@ -94,7 +94,7 @@ MapleBrowser.init({
 
 ## Privacy and masking
 
-`privacy.maskAllInputs` is **on by default**, masking every `<input>` value before it leaves the browser. Set `privacy.maskAllText: true` to mask all rendered text and omit captured click-target text from session events.
+`privacy.maskAllInputs` is **on by default**, masking every `<input>` value before it leaves the browser. Set `privacy.maskAllText: true` to mask all rendered text and omit captured click-target text from session events. Console levels you list in `logs.captureConsole` are still sent with their text.
 
 To block specific elements or subtrees from session replays, add rrweb attributes or classes:
 

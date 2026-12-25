@@ -99,9 +99,9 @@ export const nameDraftOf = (model: GeneralTabModel, queries: Pick<GeneralQueries
 export const isNameDirty = (model: GeneralTabModel, queries: Pick<GeneralQueries, "org">): boolean =>
 	Draft.isDirty(model.name, savedName(queries), sameString)
 
-export type LeaveEligibility = "allowed" | "checking" | "last-admin"
+export type LeaveEligibility = "allowed" | "checking" | "last-admin" | "unknown"
 
-/** The last admin cannot leave; the count is unknown while it loads. */
+/** The last admin cannot leave; without the count, nobody can tell who that is. */
 export const leaveEligibilityOf = (
 	props: GeneralTabProps,
 	queries: Pick<GeneralQueries, "admins">,
@@ -112,4 +112,6 @@ export const leaveEligibilityOf = (
 			? queries.admins.value.count > 1
 				? "allowed"
 				: "last-admin"
-			: "checking"
+			: AsyncResult.isFailure(queries.admins)
+				? "unknown"
+				: "checking"

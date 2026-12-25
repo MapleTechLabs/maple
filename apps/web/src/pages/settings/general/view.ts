@@ -178,7 +178,9 @@ const DangerZoneSection = (h: H, { props, queries }: Ctx, org: OrgInfo) => {
 			description: [
 				leave === "last-admin"
 					? "You are the only admin. Make another member an admin before you leave."
-					: "You lose access until someone invites you again.",
+					: leave === "unknown"
+						? "Couldn't check whether you are the only admin. Reload the page to try again."
+						: "You lose access until someone invites you again.",
 			],
 			// A disabled button fires no hover, so its wrapper carries the reason as a tooltip.
 			action: h.span

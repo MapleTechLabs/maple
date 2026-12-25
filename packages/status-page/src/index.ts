@@ -20,6 +20,7 @@ export {
 } from "./og-card"
 export { OG_IMAGE_PATH, renderPage } from "./page"
 export { PAGE_SCRIPT } from "./script"
+export { CALENDAR_PATH, renderMaintenanceCalendar } from "./calendar"
 export { type PreviewComponent, previewSnapshot } from "./preview"
 export { resolveSafeTheme, safeTheme } from "./theme"
 export { renderUptimeJson, UPTIME_MAX_DAYS } from "./uptime"

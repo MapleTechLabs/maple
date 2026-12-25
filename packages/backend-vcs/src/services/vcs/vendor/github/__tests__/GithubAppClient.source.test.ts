@@ -122,6 +122,8 @@ it.effect("GithubAppClient source access", () =>
 					encoding: "base64",
 					content: Buffer.from("export const checkout = 1\n").toString("base64"),
 				}),
+				jsonResponse({ items: [] }),
+				jsonResponse({ items: [] }),
 			]
 			let nextResponse = 0
 			const http = fakeGithubHttp((request) => {
@@ -155,6 +157,13 @@ it.effect("GithubAppClient source access", () =>
 					nth(requests, 2).url,
 					/\/repos\/octo\/shop\/contents\/src\/checkout\.ts\?ref=main/,
 				)
+
+				// An unclosed quote is a 422 from GitHub; a closed pair still searches a phrase.
+				yield* client.searchCode("42", "octo", "shop", 'message: "card declined', undefined, 5)
+				yield* client.searchCode("42", "octo", "shop", '"card declined"', undefined, 5)
+				const queryOf = (at: number) => new URL(nth(requests, at).url).searchParams.get("q")
+				assert.strictEqual(queryOf(3), "message:  card declined repo:octo/shop")
+				assert.strictEqual(queryOf(4), '"card declined" repo:octo/shop')
 			}).pipe(Effect.provide(layer))
 		}
 	}),

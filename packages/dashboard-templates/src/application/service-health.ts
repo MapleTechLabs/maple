@@ -19,11 +19,9 @@ function widgets(serviceName?: string): WidgetDef[] {
 		{
 			id: "throughput",
 			visualization: "stat",
-			dataSource: makeRouteDataSource(
-				"service_overview",
-				serviceName ? { service_name: serviceName } : {},
-				{ reduceToValue: { field: "throughput", aggregate: "sum" } },
-			),
+			dataSource: makeRouteDataSource("service_overview", serviceName ? { serviceName } : {}, {
+				reduceToValue: { field: "throughput", aggregate: "sum" },
+			}),
 			display: { title: "Throughput", unit: "number" },
 			layout: { x: 0, y: 0, w: 3, h: 2 },
 		},
@@ -49,22 +47,18 @@ function widgets(serviceName?: string): WidgetDef[] {
 		{
 			id: "p50",
 			visualization: "stat",
-			dataSource: makeRouteDataSource(
-				"service_overview",
-				serviceName ? { service_name: serviceName } : {},
-				{ reduceToValue: { field: "p50LatencyMs", aggregate: "avg" } },
-			),
+			dataSource: makeRouteDataSource("service_overview", serviceName ? { serviceName } : {}, {
+				reduceToValue: { field: "p50LatencyMs", aggregate: "avg" },
+			}),
 			display: { title: "P50 Latency", unit: "duration_ms" },
 			layout: { x: 6, y: 0, w: 3, h: 2 },
 		},
 		{
 			id: "p95",
 			visualization: "stat",
-			dataSource: makeRouteDataSource(
-				"service_overview",
-				serviceName ? { service_name: serviceName } : {},
-				{ reduceToValue: { field: "p95LatencyMs", aggregate: "avg" } },
-			),
+			dataSource: makeRouteDataSource("service_overview", serviceName ? { serviceName } : {}, {
+				reduceToValue: { field: "p95LatencyMs", aggregate: "avg" },
+			}),
 			display: { title: "P95 Latency", unit: "duration_ms" },
 			layout: { x: 9, y: 0, w: 3, h: 2 },
 		},

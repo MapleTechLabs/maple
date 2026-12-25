@@ -1,9 +1,11 @@
 import {
 	ACCESS_PATH,
+	CALENDAR_PATH,
 	type ManageMessage,
 	OG_IMAGE_PATH,
 	renderAtomFeed,
 	renderBadgeSvg,
+	renderMaintenanceCalendar,
 	renderManagePage,
 	renderPage,
 	renderRssFeed,
@@ -270,6 +272,16 @@ const servePage = (env: StatusEnv, request: Request, url: URL, view: PageView, t
 			return Effect.succeed(
 				asset(renderRssFeed(view.snapshot, pageUrl), "application/rss+xml; charset=utf-8"),
 			)
+		case CALENDAR_PATH: {
+			const calendar = renderMaintenanceCalendar(
+				view.snapshot,
+				pageUrl,
+				url.searchParams.get("incident"),
+			)
+			return Effect.succeed(
+				calendar === null ? notFound() : asset(calendar, "text/calendar; charset=utf-8"),
+			)
+		}
 		default:
 			return Effect.succeed(notFound())
 	}

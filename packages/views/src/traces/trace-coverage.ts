@@ -9,13 +9,15 @@ type Coverage = Pick<TraceData, "spans" | "truncated" | "totalSpanCount">
 const count = (value: number): string => value.toLocaleString("en-US")
 
 /**
- * What a trace cut at the span cap says of itself: "Showing 5,000 of 12,431 spans", or without
- * the total when it could not be counted. None for a trace that is shown whole. The shown spans
- * may be the ones around a linked time, not the earliest, so they are never called "the first".
+ * What a trace not known to be whole says of itself: "Showing 5,000 of 12,431 spans", or without
+ * the total when it could not be counted. None for a whole trace. The shown spans may be the
+ * ones around a linked time, so they are never called "the first".
  */
 export const truncationLabel = (trace: Coverage): Option.Option<string> => {
-	if (trace.truncated !== true) return Option.none()
 	const shown = count(trace.spans.length)
+	if (trace.truncated === false && trace.totalSpanCount === undefined)
+		return Option.some(`Showing ${shown} spans, the trace may have more`)
+	if (trace.truncated !== true) return Option.none()
 	return Option.some(
 		Option.match(
 			// A count at or under what is shown would read as "5,000 of 5,000".

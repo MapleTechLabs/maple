@@ -92,6 +92,65 @@ describe("startReplaySession in buffer mode", () => {
 		await handle?.shutdown()
 	})
 
+	it("keeps recording a session whose error came on a later page, once it takes it over", async () => {
+		const first = getSession().id
+		const handle = startReplaySession({
+			endpoint: "https://ingest.test",
+			sdk: "maple-test/0.0.0",
+			serviceName: "web",
+			maskAllInputs: true,
+			maskAllText: false,
+			mode: "buffer",
+		})
+		window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
+		const stored = JSON.parse(sessionStorage.getItem("maple.session") ?? "{}")
+		expect(stored.id).toBe(first)
+		sessionStorage.setItem(
+			"maple.session",
+			JSON.stringify({ ...stored, id: "later-page", replaySampled: true, replayTrigger: "error" }),
+		)
+		calls.length = 0
+
+		document.dispatchEvent(new Event("visibilitychange"))
+		expect(calls).toEqual(["stream", "events"])
+		expect(handle?.sessionId).toBe("later-page")
+		expect(recorded(rows.at(-1))).toBe("true")
+		await handle?.shutdown()
+	})
+
+	it.each([
+		{ stored: "buffer", replayBuffered: true, started: ["buffer"], streams: 1 },
+		{ stored: "off", replayBuffered: false, started: [], streams: 0 },
+	])(
+		"a recording page that takes over a session stored as $stored keeps to that",
+		async ({ stored: mode, replayBuffered, started, streams }) => {
+			getSession()
+			const handle = startReplaySession({
+				endpoint: "https://ingest.test",
+				sdk: "maple-test/0.0.0",
+				serviceName: "web",
+				maskAllInputs: true,
+				maskAllText: false,
+			})
+			window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))
+			const stored = JSON.parse(sessionStorage.getItem("maple.session") ?? "{}")
+			sessionStorage.setItem(
+				"maple.session",
+				JSON.stringify({ ...stored, id: `later-${mode}`, replaySampled: false, replayBuffered }),
+			)
+			calls.length = 0
+
+			document.dispatchEvent(new Event("visibilitychange"))
+			expect(calls).toEqual(started)
+			expect(handle?.sessionId).toBe(`later-${mode}`)
+			expect(recorded(rows.at(-1))).toBe("false")
+
+			await handle?.trigger()
+			expect(calls.filter((call) => call === "stream")).toHaveLength(streams)
+			await handle?.shutdown()
+		},
+	)
+
 	it("records from the start in record mode, where trigger does nothing", async () => {
 		getSession()
 		const handle = startReplaySession({

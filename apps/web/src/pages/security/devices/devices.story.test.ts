@@ -284,6 +284,7 @@ describe("security devices", () => {
 					s.expect(text("The last sync failed")).toExist()
 					s.expect(text("at the last sync that worked")).toExist()
 					s.expect(text("Every enrolled device passes every policy")).toBeAbsent()
+					s.expect(text("No CVE was reported at the last sync that worked")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

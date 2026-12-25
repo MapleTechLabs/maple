@@ -137,7 +137,10 @@ struct DashboardWidgetCard: View {
 				Muted(text: failure == .unsupported ? "This widget type is on the web only." : message ?? "Couldn't load this widget.")
 			case .ready(let data):
 				switch widget.kind {
-				case .chart: DashboardLineChart(rows: data.rows, unit: widget.unit)
+				case .chart:
+					DashboardLineChart(
+						rows: widget.perSecond(data.rows, date: DashboardLineChart.parseBucket), unit: widget.unit
+					)
 				case .breakdown: DashboardBarList(rows: data.rows, unit: widget.unit)
 				default: Muted(text: "No rows.")
 				}

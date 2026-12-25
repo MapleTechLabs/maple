@@ -154,9 +154,15 @@ it("metric page steps", async () => {
 					url: `/metrics/${DETAIL_NAME}?display=distribution`,
 					isReplace: true,
 				})
-				s.send(MetricDetailMessage.ClickedExemplar({ traceId: "trace-slow", spanId: "s1" }))
+				s.send(
+					MetricDetailMessage.ClickedExemplar({
+						traceId: "trace-slow",
+						spanId: "s1",
+						timestamp: "2026-10-01 11:59:00",
+					}),
+				)
 				assert.deepStrictEqual(navigated(s), {
-					url: "/traces/trace-slow?spanId=s1",
+					url: "/traces/trace-slow?spanId=s1&t=2026-10-01+11%3A59%3A00",
 					isReplace: false,
 				})
 			}),

@@ -10,7 +10,7 @@ An uptime check is a request Maple makes to your system on a schedule: an HTTP r
 
 | Check type     | Create in                                 | Assertions                                            | Test before saving? |
 | -------------- | ----------------------------------------- | ----------------------------------------------------- | ------------------- |
-| **HTTP**       | App, API, MCP, Terraform, Pulumi, Alchemy | Status, body, headers, JSON path (MCP: status & body) | Yes (**Run test**)  |
+| **HTTP**       | App, API, MCP, Terraform, Pulumi, Alchemy | Status, response time, body, headers, JSON path (MCP: status, response time & body) | Yes (**Run test**)  |
 | **TCP port**   | App, API, MCP, Terraform, Pulumi, Alchemy | Connection succeeds                                   | No                  |
 | **DNS record** | App, API, MCP, Terraform, Pulumi, Alchemy | Optional expected value                               | No                  |
 | **Multi-step** | API, Terraform, Pulumi, Alchemy           | Per-step status, headers, body, JSON path             | No                  |
@@ -77,7 +77,7 @@ An HTTP check passes when every assertion holds. With no status assertion, any r
 
 A multi-step check runs up to 10 HTTP requests in order, such as logging in, creating an order and reading it back. A step can read a value from its response, and later steps use it as `{{name}}` in their URL, headers and body. The first step that fails ends the run, and its error becomes the check's error.
 
-Create a multi-step check with the [API](/docs/reference/api) (`POST /v2/uptime_monitors`) or with the [Alchemy](/docs/iac/alchemy-resources#mapleuptimemonitor) resource, with `kind` and `config.type` set to `multistep`:
+Create a multi-step check with the [API](/docs/reference/api) (`POST /v2/uptime_monitors`), [Terraform](/docs/iac/terraform-resources), Pulumi or the [Alchemy](/docs/iac/alchemy-resources#mapleuptimemonitor) resource, with `kind` and `config.type` set to `multistep`:
 
 ```json
 {

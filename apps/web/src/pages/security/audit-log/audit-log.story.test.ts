@@ -22,7 +22,7 @@ import { auditEntryHref } from "../../../kit/audit-entry-link"
 import { Navigate } from "../../../app-requests"
 import { securityFixtureEnvelope } from "../fixtures"
 import { AuditLogPageNoDeps } from "./AuditLogPage"
-import { AuditLogMessage as Msg, RetryAuditLog } from "./messages"
+import { AuditLogMessage as Msg, RetryAuditLog, RetryAuditSources } from "./messages"
 
 const NOW = Date.UTC(2026, 9, 31, 14, 32)
 const PAGE = auditEventsOf(NOW)
@@ -400,6 +400,21 @@ describe("security audit log filters and paging", () => {
 					s.resolve(RetryAuditLog, Component.noop)
 					s.loaded("events", [PAGE])
 					s.expect(table).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// failed sources have their own way to try again, beside the events that did load
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(AuditLogPageNoDeps, props())
+					s.loaded("grants", ADMIN)
+					s.loaded("clock", NOW)
+					s.loaded("events", [PAGE])
+					s.loadFailed("sources", toLoadFailure("offline"))
+					s.click(button("Try again")).expectExact(RetryAuditSources)
+					s.resolve(RetryAuditSources, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

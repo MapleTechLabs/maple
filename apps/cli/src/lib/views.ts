@@ -446,7 +446,8 @@ const topKeys = (counts: Readonly<Record<string, number>>, max: number): string 
 		: Arr.join(shown, ", ")
 }
 
-export const logPatternsView = (empty: string): View<MineLogPatternsOutput> => ({
+/** `narrowed` names the window read when it is not the one asked for. */
+export const logPatternsView = (empty: string, narrowed?: string): View<MineLogPatternsOutput> => ({
 	empty,
 	isEmpty: (d) => d.patterns.length === 0,
 	table: (d) => [
@@ -462,7 +463,14 @@ export const logPatternsView = (empty: string): View<MineLogPatternsOutput> => (
 			),
 		},
 	],
-	notes: (d) => [`clustered ${formatCount(d.totalSampled)} sampled logs`],
+	notes: (d) => [
+		`clustered ${formatCount(d.totalSampled)} sampled logs`,
+		...(narrowed === undefined
+			? []
+			: [
+					`read ${narrowed} instead of the window asked for: a read covers at most 24 hours, up to now`,
+				]),
+	],
 })
 
 const windowNote = (label: string, w: CompareLogPatternsOutput["before"]) =>

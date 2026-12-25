@@ -179,7 +179,14 @@ const fixtures: FixtureRule[] = [
 			Str.includes("GROUP BY name")(sql) && Str.includes(" AS name,")(sql)
 				? (sqlSeen.push(sql), true)
 				: false,
-		rows: [{ name: "GET /v1/users/{id}", value: 42 }],
+		rows: (sql) =>
+			Arr.take(
+				[
+					{ name: "GET /v1/users/{id}", value: 42 },
+					...(Str.includes("'busy-api'")(sql) ? [{ name: "POST /v1/orders", value: 7 }] : []),
+				],
+				Number(/LIMIT (\d+)/.exec(sql)?.[1] ?? 0),
+			),
 	},
 	{
 		match: (sql) => (Str.includes("metric_catalog")(sql) ? (sqlSeen.push(sql), true) : false),
@@ -388,9 +395,37 @@ describe("route_usage", () => {
 		expect(wide.isError).toBeUndefined()
 		expect(markdown(wide)).not.toContain("2026-06-01 00:00:00")
 	})
+
+	it("points at traces from around the route's last call, in the same environment", async () => {
+		const result = await call("route_usage", {
+			sort: "least_recent",
+			environment: "production",
+			start_time: "2026-09-01 00:00:00",
+			end_time: END,
+		})
+		expect(markdown(result)).toContain(
+			'environment="production" start_time="2026-09-20 13:00:00" end_time="2026-09-20 15:00:00"`: traces for GET',
+		)
+	})
 })
 
 describe("get_service_top_operations", () => {
+	it("says when the limit cut the list, and only then", async () => {
+		const top = (limit: number) =>
+			call("get_service_top_operations", {
+				service: "busy-api",
+				metric: "count",
+				end_time: END,
+				limit,
+			})
+		const cut = await top(1)
+		expect(markdown(cut)).toContain("Only the top 1 by count are listed.")
+		expect(markdown(cut)).not.toContain("POST /v1/orders")
+		const full = await top(2)
+		expect(markdown(full)).toContain("POST /v1/orders")
+		expect(markdown(full)).not.toContain("Only the top")
+	})
+
 	it("falls back to raw spans on a cluster without the operation rollups", async () => {
 		const result = await call("get_service_top_operations", {
 			service: "byo-api",
@@ -448,6 +483,9 @@ describe("db_query_volume", () => {
 		})
 		expect(sqlSeen.at(-1)).not.toContain("DbSystem = ")
 		expect(markdown(result)).toContain("| postgresql maple |")
+		expect(markdown(result)).toContain(
+			`diagnose_service service="api" start_time="2026-09-30 12:00:00" end_time="${END}"`,
+		)
 	})
 })
 

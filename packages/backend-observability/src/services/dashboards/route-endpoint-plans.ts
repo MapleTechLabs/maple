@@ -54,13 +54,14 @@ import {
 } from "@maple/query-model"
 import { PRODUCT_EVENTS_FUNNEL_ENDPOINT, PRODUCT_EVENTS_PATHS_ENDPOINT } from "@maple/widgets/dashboard"
 import { TELEMETRY_READ_FAMILIES } from "@maple/domain/http/v2"
-import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str, identity } from "effect"
 import {
 	coerceErrorsByTypeRows,
 	coerceErrorsSummary,
 	coerceLogRows,
 	coerceServiceOverviewRows,
 	coerceServiceUsageRows,
+	serviceOverviewParams,
 	serviceUsagePreviousTotals,
 	windowDurationSeconds,
 } from "@maple/query-engine"
@@ -132,6 +133,7 @@ const readModelPlan = <Payload, Row>(
 	payloadSchema: Schema.Codec<Payload, unknown>,
 	definition: QueryDefinition<Payload, Row>,
 	toResponse: RouteEndpointRowMapper<Payload, Row>,
+	readParams: (params: Record<string, unknown>) => Record<string, unknown> = identity,
 ): RouteEndpointPlan => {
 	const decode = Schema.decodeUnknownEffect(payloadSchema)
 	return {
@@ -142,7 +144,7 @@ const readModelPlan = <Payload, Row>(
 				// is only as trustworthy as the author who wrote it, and after variable
 				// interpolation it contains viewer-influenced strings.
 				const payload = yield* decode({
-					...params,
+					...readParams(params),
 					startTime: context.window.startTime,
 					endTime: context.window.endTime,
 				})
@@ -195,6 +197,7 @@ export const ROUTE_ENDPOINT_PLANS: RouteEndpointPlanRegistry = {
 				windowDurationSeconds(context.window.startTime, context.window.endTime),
 			),
 		}),
+		serviceOverviewParams,
 	),
 	service_usage: readModelPlan(ALL_FAMILIES, ServiceUsageRequest, Queries.serviceUsage, (rows, payload) => {
 		const usageRows = asRows(rows)

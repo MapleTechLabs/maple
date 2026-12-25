@@ -77,6 +77,7 @@ export function startDeferred(config: ResolvedConfig): () => Promise<void> {
 	const stopBreadcrumbs = startBreadcrumbs(emitLog, {
 		breadcrumbs: leased.has("breadcrumbs"),
 		captureConsole: leased.has("console") ? config.captureConsole : [],
+		maskAllText: config.maskAllText,
 	})
 	const stopErrorListener = onErrorRecorded(flushBreadcrumbs)
 	const stopReports = startReports(emitLog, {

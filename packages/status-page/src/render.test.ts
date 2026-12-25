@@ -52,7 +52,7 @@ const update = (
 	id: string,
 	at: number,
 	body: string,
-	status: "investigating" | "resolved" = "investigating",
+	status: "investigating" | "resolved" | "scheduled" = "investigating",
 ) => ({
 	id,
 	status,
@@ -436,7 +436,7 @@ describe("renderAtomFeed", () => {
 			"Incident b: Investigating",
 			"Errors &amp; timeouts: Investigating",
 		])
-		expect(xml).toContain('<content type="text">Fixed &lt;now&gt;</content>')
+		expect(xml).toContain('<content type="html">&lt;p&gt;Fixed &amp;lt;now&amp;gt;&lt;/p&gt;</content>')
 		expect(xml).toContain('href="https://status.acme.example/#incident-a"')
 	})
 })
@@ -481,10 +481,29 @@ describe("renderRssFeed", () => {
 				`urn:maple:status:${snapshot.pageId}:a:a1`,
 			],
 		])
-		expect(xml).toContain("<description>Fixed &amp;lt;now&amp;gt;</description>")
+		expect(xml).toContain("<description>&lt;p&gt;Fixed &amp;lt;now&amp;gt;&lt;/p&gt;</description>")
 		expect(xml).toContain("<link>https://status.acme.example/#incident-a</link>")
 		expect(xml).toContain('<atom:link href="https://status.acme.example/feed.rss" rel="self"')
 	})
+})
+
+it("a feed says when maintenance is planned, and renders an update's markdown", () => {
+	const snapshot = makeSnapshot({
+		incidents: [
+			makeIncident("m", {
+				kind: "maintenance",
+				status: "scheduled",
+				title: "Database upgrade",
+				scheduledStart: Date.UTC(2026, 9, 30, 2, 0),
+				scheduledEnd: Date.UTC(2026, 9, 30, 3, 30),
+				updates: [update("m1", FIXTURE_NOW, "Writes **pause** briefly", "scheduled")],
+			}),
+		],
+	})
+	const body =
+		"&lt;p&gt;Scheduled for Oct 30, 2026, 02:00 UTC to Oct 30, 2026, 03:30 UTC&lt;/p&gt;&lt;p&gt;Writes &lt;strong&gt;pause&lt;/strong&gt; briefly&lt;/p&gt;"
+	expect(renderAtomFeed(snapshot, "https://status.acme.example")).toContain(`<content type="html">${body}<`)
+	expect(renderRssFeed(snapshot, "https://status.acme.example")).toContain(`<description>${body}<`)
 })
 
 describe("feed dates", () => {

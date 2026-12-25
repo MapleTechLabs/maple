@@ -175,6 +175,64 @@ describe("makeDashboardReads.spanHierarchy", () => {
 		}),
 	)
 
+	it.effect(
+		"does not take an unchecked window for the whole trace, or an empty one for a missing trace",
+		() =>
+			Effect.gen(function* () {
+				const read = (spans: number) =>
+					Effect.gen(function* () {
+						const { warehouse, statements } = traceWarehouse({
+							recentProbe: [],
+							fullProbe: LONG_TRACE,
+							spans,
+							wide: 3,
+							stalled: "check",
+						})
+						const fiber = yield* makeDashboardReads({
+							warehouse,
+							queryEngine: makeQueryEngine([]),
+						})
+							.spanHierarchy(tenant, {
+								traceId: TRACE_ID,
+								startTime: HINT_START,
+								endTime: HINT_END,
+							})
+							.pipe(Effect.forkChild)
+						yield* TestClock.adjust("25 seconds")
+						return { result: yield* Fiber.join(fiber), reads: hierarchyStatements(statements) }
+					})
+				const partial = yield* read(2)
+				expect(partial.result.rows).toHaveLength(2)
+				expect(partial.result.totalSpanCount).toBeUndefined()
+				expect(partial.reads).toHaveLength(1)
+
+				const empty = yield* read(0)
+				expect(empty.result.rows).toHaveLength(3)
+				expect(empty.reads).toHaveLength(2)
+			}),
+	)
+
+	it.effect("calls a trace cut when the wider read it needs does not answer", () =>
+		Effect.gen(function* () {
+			const { warehouse } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: LONG_TRACE,
+				spans: 2,
+				wide: 3,
+				stalled: "wide",
+			})
+			const fiber = yield* makeDashboardReads({ warehouse, queryEngine: makeQueryEngine([]) })
+				.spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
+				.pipe(Effect.forkChild)
+			yield* TestClock.adjust("25 seconds")
+			const result = yield* Fiber.join(fiber)
+			expect(result.rows).toHaveLength(2)
+			expect(result.truncated).toBe(true)
+			expect(result.totalSpanCount).toBeUndefined()
+		}),
+	)
+
 	it.effect("reports no total when a capped trace's wider count does not answer", () =>
 		Effect.gen(function* () {
 			const { warehouse } = traceWarehouse({

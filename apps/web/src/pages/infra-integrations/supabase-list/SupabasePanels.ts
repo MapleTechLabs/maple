@@ -105,11 +105,11 @@ export const IssuesPanel = <M>(h: Html.H<M>, inputs: IssuesPanelInputs<M>) =>
 		}),
 	)
 
-const FindingRow = <M>(h: Html.H<M>, finding: AdvisorFinding) =>
+const FindingRow = <M>(h: Html.H<M>, finding: AdvisorFinding, search: TimeSearch) =>
 	ListRow(
 		h,
 		`${finding.projectRef}:${finding.lint.cacheKey}`,
-		hrefOf(AppRoute.InfraSupabaseProject({ projectRef: finding.projectRef, search: {} })),
+		hrefOf(AppRoute.InfraSupabaseProject({ projectRef: finding.projectRef, search })),
 		[
 			Eyebrow(
 				h,
@@ -134,8 +134,7 @@ const FindingRow = <M>(h: Html.H<M>, finding: AdvisorFinding) =>
 const FindingsBody = <M>(
 	h: Html.H<M>,
 	fleet: SupabaseFleetInsights,
-	names: ReadonlyMap<string, string>,
-	total: number,
+	{ names, total, search }: AdvisorsPanelInputs<M>,
 ) => {
 	const findings = advisorFindings(fleet, names)
 	const notes = [
@@ -148,7 +147,9 @@ const FindingsBody = <M>(
 		findings.length > 0
 			? h.ul
 					.attr("aria-label", "Advisor findings")
-					.children(...Arr.map(findings.slice(0, MAX_ROWS), (finding) => FindingRow(h, finding)))
+					.children(
+						...Arr.map(findings.slice(0, MAX_ROWS), (finding) => FindingRow(h, finding, search)),
+					)
 			: advisorsChecked(fleet)
 				? PanelEmpty(h, ["No security or performance findings"])
 				: fleet.insights.length === 0 && fleet.failedRefs.length > 0
@@ -167,6 +168,7 @@ const FindingsBody = <M>(
 
 export type AdvisorsPanelInputs<M> = Readonly<{
 	insights: AsyncResult.AsyncResult<SupabaseFleetInsights, LoadFailure>
+	search: TimeSearch
 	names: ReadonlyMap<string, string>
 	total: number
 	onRetry: M
@@ -179,6 +181,6 @@ export const AdvisorsPanel = <M>(h: Html.H<M>, inputs: AdvisorsPanelInputs<M>) =
 			rows: 4,
 			failureTitle: "Couldn't load advisor findings",
 			onRetry: inputs.onRetry,
-			render: (fleet) => FindingsBody(h, fleet, inputs.names, inputs.total),
+			render: (fleet) => FindingsBody(h, fleet, inputs),
 		}),
 	)

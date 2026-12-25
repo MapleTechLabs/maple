@@ -456,7 +456,9 @@ const slowestCard = (h: H, detail: EndpointDetail, inputs: PeekInputs) =>
 			? EmptyMessage(h).children("No requests in this window")
 			: Arr.map(detail.slowest, (request) =>
 					SelectableRow(h, {
-						href: hrefOf(AppRoute.Trace({ traceId: request.traceId, search: {} })),
+						href: hrefOf(
+							AppRoute.Trace({ traceId: request.traceId, search: { t: request.timestamp } }),
+						),
 						isSelected: false,
 						className:
 							"flex h-9 items-center gap-2 border-b px-3 text-2xs tabular-nums sm:gap-3 last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken",

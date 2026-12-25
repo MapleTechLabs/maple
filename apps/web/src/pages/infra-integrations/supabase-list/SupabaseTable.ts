@@ -8,6 +8,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
+import type { TimeSearch } from "../../../kit/time-controls"
 import { collectingLabel, SATURATION } from "../model/supabase/health"
 import { formatBytesOfAllocatable } from "../../infra/kit/format"
 import type { ProjectView } from "./derive"
@@ -124,12 +125,12 @@ const CollectingCell = <M>(h: Html.H<M>, view: ProjectView) => {
 		.children(isWaiting ? "Waiting" : collectingLabel(view))
 }
 
-const Row = <M>(h: Html.H<M>, view: ProjectView) => {
+const Row = <M>(h: Html.H<M>, view: ProjectView, time: TimeSearch) => {
 	const metrics = view.metrics
 	const logs = (value: number) => (metrics === null || !view.logsEnabled ? null : value)
 	return DataTableRowLink(
 		h,
-		hrefOf(AppRoute.InfraSupabaseProject({ projectRef: view.ref, search: {} })),
+		hrefOf(AppRoute.InfraSupabaseProject({ projectRef: view.ref, search: time })),
 		view.health._tag === "Paused" ? "opacity-60" : undefined,
 	)
 		.key(view.ref)
@@ -162,10 +163,15 @@ const Row = <M>(h: Html.H<M>, view: ProjectView) => {
 		)
 }
 
-export const SupabaseTable = <M>(h: Html.H<M>, projects: ReadonlyArray<ProjectView>, isWaiting: boolean) =>
+export const SupabaseTable = <M>(
+	h: Html.H<M>,
+	projects: ReadonlyArray<ProjectView>,
+	isWaiting: boolean,
+	time: TimeSearch,
+) =>
 	DataTable(
 		h,
 		{ ariaLabel: "Supabase projects", isWaiting },
 		columns(h),
-		Arr.map(projects, (view) => Row(h, view)),
+		Arr.map(projects, (view) => Row(h, view, time)),
 	)

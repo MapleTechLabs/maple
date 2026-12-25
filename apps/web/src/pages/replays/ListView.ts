@@ -24,6 +24,7 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
+import { shownTimeSearch } from "../../kit/view-tabs"
 import type { SessionListItem } from "./session-row"
 import { AppRoute, hrefOf } from "../../route"
 import { ListToolbar, ToolbarStat } from "../../kit/ListToolbar"
@@ -44,7 +45,7 @@ import {
 	stalledPages,
 } from "./list-derive"
 import { ReplaysListMessage as Msg } from "./list-messages"
-import { hasActiveFilters, type Search, selectedTags } from "./list-search"
+import { DEFAULT_PRESET, hasActiveFilters, type Search, selectedTags } from "./list-search"
 import { WatchListEnd, SessionsList, SessionsListSkeleton } from "./SessionsList"
 import type { VirtualWindow } from "./virtualize"
 
@@ -73,15 +74,7 @@ export const AnalyticsLink = (h: H, search: Search) =>
 		{
 			variant: "outline",
 			size: "sm",
-			href: hrefOf(
-				AppRoute.Analytics({
-					search: {
-						startTime: search.startTime,
-						endTime: search.endTime,
-						timePreset: search.timePreset,
-					},
-				}),
-			),
+			href: hrefOf(AppRoute.Analytics({ search: shownTimeSearch(search, DEFAULT_PRESET) })),
 		},
 		[Icon(h, "ChartBarHorizontalIcon"), h.span.class("hidden sm:inline").children("Analytics")],
 	).attr("aria-label", "View web analytics")

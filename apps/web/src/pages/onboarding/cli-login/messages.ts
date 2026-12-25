@@ -35,6 +35,7 @@ export const CliLoginMessage = UiSchema.TaggedEnum({
 	FocusedCodeSlot: {},
 	SucceededInspectCliDevice: { userCode: Schema.String, info: DeviceInfo, status: DeviceStatus },
 	FailedInspectCliDevice: { userCode: Schema.String, message: Schema.String },
+	ClickedRetry: {},
 	ClickedDecision: { action: Decision },
 	SucceededDecideCliDevice: { action: Decision },
 	FailedDecideCliDevice: { message: Schema.String },

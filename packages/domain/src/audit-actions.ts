@@ -638,6 +638,11 @@ export const AUDIT_ACCESS_ACTION_SUFFIXES = [
 export const isAuditAccessAction = (action: string): boolean =>
 	Arr.some(AUDIT_ACCESS_ACTION_SUFFIXES, (suffix) => Str.endsWith(suffix)(action))
 
+/** True for a resource type that only ever records access, such as a session replay. */
+export const isAuditAccessOnlyResource = (type: string): boolean =>
+	Arr.some(auditActions(), Str.startsWith(`${type}.`)) &&
+	Arr.every(auditActions(), (action) => !Str.startsWith(`${type}.`)(action) || isAuditAccessAction(action))
+
 /** Label for an action string read off a row; null for one this build does not know. */
 export const auditActionLabel = (action: string): string | null =>
 	isAuditAction(action) ? AuditActionLabels[action] : null

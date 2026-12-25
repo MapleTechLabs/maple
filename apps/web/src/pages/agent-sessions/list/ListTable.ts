@@ -379,11 +379,10 @@ export const SessionsTable = <M>(h: Html.H<M>, options: SessionsTableOptions<M>)
 				children: [h.span.children("Couldn't load more sessions")],
 			}),
 		options.isCapped &&
-			h.p
-				.class("py-3 text-sm text-muted-foreground")
-				.children(
-					"Showing the ",
-					formatNumber(options.rows.length),
-					" most recent sessions. Filter the list to see older ones",
-				),
+			h.p.class("py-3 text-sm text-muted-foreground").children(
+				// Every sort runs on the server, so the cap cuts the list in that order.
+				options.sort.sortBy === "startTime" && options.sort.sortDir === "desc"
+					? `Showing the ${formatNumber(options.rows.length)} most recent sessions. Filter the list to see older ones`
+					: `Showing the first ${formatNumber(options.rows.length)} sessions in this order. Filter the list to see the rest`,
+			),
 	)

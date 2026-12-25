@@ -88,7 +88,7 @@ export const IngestRuleMessage = UiSchema.TaggedEnum({
 	ClickedRetryImpact: {},
 	ClickedRetryEstimate: {},
 	ClickedSave: {},
-	SucceededSave: {},
+	SucceededSave: { isEnabled: Schema.Boolean },
 	FailedSave: { failure: LoadFailure },
 })
 export type IngestRuleMessage = typeof IngestRuleMessage.Type

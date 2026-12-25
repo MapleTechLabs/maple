@@ -10,6 +10,8 @@ export const AUDIT_TRAIL_PAGE_LIMIT = 50
 
 /** Every read of the page; Try again invalidates them together. */
 export const AuditTrailTag = Query.Tag("securityAuditTrail")
+/** The sources alone: their Try again leaves the event pages already loaded. */
+export const AuditSourcesTag = Query.Tag("securityAuditSources")
 
 const listEvents = (search: SecurityAuditLogSearch, cursor: string | undefined) =>
 	Effect.flatMap(MapleInternalApiClient, (api) =>
@@ -75,7 +77,7 @@ export class ListAuditSources extends Query.Service<ListAuditSources>()("maple/L
 	success: AuditTrailSourcesResponse,
 	error: LoadFailure,
 	staleTime: "30 seconds",
-	tags: [AuditTrailTag],
+	tags: [AuditTrailTag, AuditSourcesTag],
 }) {
 	static readonly layer = this.toLayer(auditSourcesRead)
 }

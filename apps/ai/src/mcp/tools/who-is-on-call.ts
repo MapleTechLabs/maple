@@ -93,7 +93,9 @@ export function registerWhoIsOnCallTool(server: McpToolRegistrar) {
 		}),
 		render: (output) => {
 			const why = (shift: NonNullable<typeof output.onCall>) =>
-				shift.source === "override" ? "an override" : `layer "${shift.layerName ?? "?"}"`
+				shift.source === "override"
+					? `an override${shift.overrideId === null ? "" : ` (${shift.overrideId})`}`
+					: `layer "${shift.layerName ?? "?"}"`
 			return {
 				title: `On Call: ${output.scheduleName}`,
 				blocks: [

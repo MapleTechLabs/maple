@@ -87,6 +87,33 @@ it("CLI login", async () => {
 		),
 	).resolves.toBeUndefined()
 
+	// a decision that failed can be tried again without retyping the code
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* entered({ userCode: "WDJB-MJHT" })
+				const inspected = () =>
+					s.resolve(
+						InspectCliDevice,
+						CliLoginMessage.SucceededInspectCliDevice({
+							userCode: "WDJB-MJHT",
+							info,
+							status: "pending",
+						}),
+					)
+				inspected()
+				s.click(HtmlLocator.role("button", { name: "Approve" }))
+					.resolve(DecideCliDevice, CliLoginMessage.FailedDecideCliDevice({ message: "Offline." }))
+					.expect(Locator.text("Offline."))
+					.toExist()
+					.click(HtmlLocator.role("button", { name: "Try again" }))
+					.expectHas(InspectCliDevice.make({ userCode: "WDJB-MJHT" }))
+				inspected()
+				s.expect(HtmlLocator.role("button", { name: "Approve" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
 	// typing over a refused code keeps the field, and only the code it ends on counts
 	await expect(
 		scene(

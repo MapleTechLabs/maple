@@ -302,7 +302,7 @@ export const SessionsBody = <M>(h: Html.H<M>, data: SessionsData, options: Sessi
 }
 
 export type SessionBodyOptions = Readonly<{
-	traceHref: (traceId: string) => string
+	traceHref: (traceId: string, timeMs: number) => string
 	agentSessionHref: (sessionId: string) => string
 	toolHref: (tool: string) => string
 	timeZone: string
@@ -316,7 +316,7 @@ const RequestRow = <M>(
 	row: McpSessionRequestItem,
 	context: Readonly<{ startMs: number; max: number; options: SessionBodyOptions }>,
 ) =>
-	ToolTableRow(h, { href: context.options.traceHref(row.traceId) })
+	ToolTableRow(h, { href: context.options.traceHref(row.traceId, row.timeMs) })
 		.key(row.spanId)
 		.children(
 			NumberCell(

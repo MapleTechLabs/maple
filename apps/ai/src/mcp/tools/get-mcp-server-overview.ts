@@ -15,6 +15,10 @@ const NS_PER_MS = 1_000_000
 const nsToMs = (ns: number) =>
 	Num.divideUnsafe(Num.round(Num.multiply(Num.divideUnsafe(ns, NS_PER_MS), 100), 0), 100)
 
+/** A section's title with its row count, and how many of them its table shows. */
+const countedTitle = (title: string, total: number, shown: number): string =>
+	total > shown ? `${title} (top ${shown} of ${total})` : `${title} (${total})`
+
 export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 	server.define({
 		name: "get_mcp_server_overview",
@@ -238,7 +242,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 				]
 				if (detail.errorGroups.length > 0) {
 					blocks.push(
-						doc.heading(`Failure groups (${detail.errorGroups.length})`),
+						doc.heading(countedTitle("Failure groups", detail.errorGroups.length, 20)),
 						doc.table(
 							["Error Type", "Message", "Count", "Clients"],
 							Arr.map(detail.errorGroups.slice(0, 20), (g) => [
@@ -326,7 +330,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 			}
 			if (errorGroups.length > 0) {
 				blocks.push(
-					doc.heading(`Errors by tool & reason (${errorGroups.length})`),
+					doc.heading(countedTitle("Errors by tool & reason", errorGroups.length, 20)),
 					doc.table(
 						["Error Type", "Tool", "Count", "Clients"],
 						Arr.map(errorGroups.slice(0, 20), (e) => [
@@ -340,7 +344,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 			}
 			if (clients.length > 0) {
 				blocks.push(
-					doc.heading(`Clients (${clients.length})`),
+					doc.heading(countedTitle("Clients", clients.length, 15)),
 					doc.table(
 						["Client", "Kind", "Calls", "Err %", "P50", "P95"],
 						Arr.map(clients.slice(0, 15), (c) => [
@@ -357,7 +361,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 			const methods = output.methods ?? []
 			if (methods.length > 0) {
 				blocks.push(
-					doc.heading(`Protocol methods (${methods.length})`),
+					doc.heading(countedTitle("Protocol methods", methods.length, 15)),
 					doc.table(
 						["Method", "Calls", "P50", "P95"],
 						Arr.map(methods.slice(0, 15), (m) => [

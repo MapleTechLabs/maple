@@ -568,10 +568,9 @@ export interface SpanHierarchyResponse {
 	/** Earliest span start — anchors every position-in-trace bar. Absent when the
 	 *  trace returned no spans. */
 	traceStartTime: string | undefined
-	/** True when the trace stores more spans than `spans` holds (the 5,000 span cap). */
-	truncated: boolean
-	/** Span rows stored in the window read. Absent when a truncated trace could not be counted. */
-	// Also absent from an API that predates `truncated`, which cuts at the cap silently.
+	/** True when the trace stores more spans than `spans` holds. Absent from an API that predates it. */
+	truncated: boolean | undefined
+	/** Span rows stored in the window read. Absent when not counted, or when the trace may run past it. */
 	totalSpanCount: number | undefined
 }
 
@@ -637,14 +636,13 @@ const getSpanHierarchyEffect = Effect.fn("QueryEngine.getSpanHierarchy")(functio
 	const totalDurationMs = traceWallClockMs(spans)
 	const traceStartTime = earliestStartTime(spans)
 
-	const truncated = result.truncated ?? false
 	return {
 		traceId: input.traceId,
 		spans,
 		rootSpans,
 		totalDurationMs,
 		traceStartTime,
-		truncated,
+		truncated: result.truncated,
 		// The API's stored-row count on both sides of the cap; an older API sends neither field.
 		totalSpanCount: result.truncated === undefined ? undefined : result.totalSpanCount,
 	} satisfies SpanHierarchyResponse

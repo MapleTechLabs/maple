@@ -22,7 +22,9 @@ const Waiting = (h: H, progress: LoadProgress, totals: SessionTotals | undefined
 		.attr("data-testid", "overview-waiting")
 		.children(
 			Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-				"The overview reads the whole session, and this one is still arriving.",
+				progress.phase === "failed"
+					? "The overview reads the whole session, and the rest of this one didn't load."
+					: "The overview reads the whole session, and this one is still arriving.",
 			),
 			LoadIndicator(h, {
 				progress,

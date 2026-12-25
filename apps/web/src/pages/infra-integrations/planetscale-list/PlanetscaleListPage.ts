@@ -13,6 +13,7 @@ import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Number as Num, Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 import type { DatabaseList, DatabaseStat, PlanetscaleStatus as Status } from "../model/planetscale/data"
 import { SortKey } from "./sort"
 import { lagTone, utilizationTone } from "../model/planetscale/metrics"
@@ -300,6 +301,7 @@ const Content = (
 					onSort: (key) => PlanetscaleListMessage.ClickedSort({ key }),
 					isWaiting: AsyncResult.isInitial(options.stats) || options.stats.waiting,
 					metricsPaused: never,
+					time: pickTimeSearch(options.search),
 					emptyMessage: "No databases in the inventory",
 				}),
 	)

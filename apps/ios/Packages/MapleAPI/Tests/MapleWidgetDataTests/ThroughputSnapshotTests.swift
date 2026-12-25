@@ -25,7 +25,7 @@ private func service(
 struct ThroughputSnapshotTests {
 	@Test("Ranks services busiest first and caps the picker")
 	func ranking() {
-		let many = (0..<20).map { service("svc-\($0)", throughput: Double($0)) }
+		let many = (0..<60).map { service("svc-\($0)", throughput: Double($0)) }
 		let snapshot = ThroughputSnapshot.make(
 			organizationId: "org_1",
 			generatedAt: now,
@@ -33,7 +33,7 @@ struct ThroughputSnapshotTests {
 			services: many
 		)
 
-		#expect(snapshot.services.first?.name == "svc-19")
+		#expect(snapshot.services.first?.name == "svc-59")
 		#expect(snapshot.services.count == ThroughputSnapshot.maximumServices)
 	}
 

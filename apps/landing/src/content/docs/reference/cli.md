@@ -691,7 +691,7 @@ Every query command works in remote mode, `maple query` included. The server com
 
 ### `maple auth login`
 
-Sign in to a hosted Maple workspace. Opens your browser to approve the CLI; the credential is stored in the macOS keychain where available, otherwise in `~/.maple/config.json` (mode `0600`). `maple login` is a shorthand for the same command.
+Sign in to a hosted Maple workspace. Opens your browser to approve the CLI; the credential is stored in the macOS keychain, or on Linux in the Secret Service through `secret-tool`, where available, otherwise in `~/.maple/config.json` (mode `0600`). `maple login` is a shorthand for the same command.
 
 | Flag              | Description                                                                                          |
 | ----------------- | ---------------------------------------------------------------------------------------------------- |
@@ -791,7 +791,7 @@ maple api delete /v2/dashboards/dash_…
 | Method    | Path                                                                                                          | Auth                 | Purpose                                                                                 |
 | --------- | ------------------------------------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
 | `GET`     | `/health`                                                                                                     | None                 | Liveness probe, returns `OK`                                                            |
-| `POST`    | `/v1/traces`                                                                                                  | Ingest key           | OTLP traces ingest, responds `{ "accepted": <rowCount> }`                               |
+| `POST`    | `/v1/traces`                                                                                                  | Ingest key           | OTLP traces ingest, answers with an OTLP export response                               |
 | `POST`    | `/v1/logs`                                                                                                    | Ingest key           | OTLP logs ingest                                                                        |
 | `POST`    | `/v1/metrics`                                                                                                 | Ingest key           | OTLP metrics ingest                                                                     |
 | `POST`    | `/local/query`                                                                                                | Access token         | Run SQL: `{ "sql": "..." }` in, a bare JSON array of rows out                           |
@@ -863,7 +863,7 @@ When `MAPLE_LOCAL_URL` is https on another host and `MAPLE_LOCAL_HEADERS` carrie
 | ------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MAPLE_TELEMETRY`   | on                                                                                | `off` disables the CLI's own telemetry entirely. Any other value leaves it on                                                                                                                                                                                       |
 | `MAPLE_INGEST_KEY`  | a key built into the binary                                                       | Ingest key used for the CLI's own telemetry                                                                                                                                                                                                                         |
-| `MAPLE_ENDPOINT`    | `https://ingest.maple.dev` (`https://ingest.eu.maple.dev` with `MAPLE_REGION=eu`) | Where the CLI's own telemetry is sent. Takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`, which is also read. If you export `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` for your app in the same shell, the CLI's telemetry goes to your local server too |
+| `MAPLE_ENDPOINT`    | `https://ingest.maple.dev` (`https://ingest.eu.maple.dev` with `MAPLE_REGION=eu`) | Where the CLI's own telemetry is sent. `OTEL_EXPORTER_OTLP_ENDPOINT` is not read, so exporting it for your app in the same shell does not redirect the CLI |
 | `MAPLE_ENVIRONMENT` | `ci` when `CI` is set, otherwise `cli`                                            | `deployment.environment` reported on the CLI's own telemetry                                                                                                                                                                                                        |
 
 **Install script** (`scripts/install.sh`):
@@ -894,6 +894,6 @@ When `MAPLE_LOCAL_URL` is https on another host and `MAPLE_LOCAL_HEADERS` carrie
 
 **Authentication proxy blocks the bundled UI.** The UI works behind TLS with browser-managed authentication such as a session cookie or HTTP auth. It does not inject a bearer token or copy an entry-page query parameter into its `/local/query` and OTLP requests.
 
-**No data appearing.** Confirm the exporter points at the advertised host and port and the server is up (`maple whoami`, or `curl <host>:4318/health`). Widen the time range; the default is `--since 6h`. A successful ingest responds `{ "accepted": <n> }`.
+**No data appearing.** Confirm the exporter points at the advertised host and port and the server is up (`maple whoami`, or `curl <host>:4318/health`). Widen the time range; the default is `--since 6h`. A successful ingest answers `200` with an OTLP export response: `{}` for JSON. If it holds a `partialSuccess` instead, some records were rejected, and its `errorMessage` says why.
 
 **`No Maple backend found`.** Neither backend could be resolved. Start local mode (`maple start`), sign in to a workspace (`maple auth login`), or force one with `--local` / `--remote`.

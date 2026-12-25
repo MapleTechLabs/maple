@@ -2,7 +2,7 @@
 import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { AuditActorType, AuditOutcome } from "@maple/domain/http"
-import { isAuditAccessAction } from "@maple/domain/audit-actions"
+import { isAuditAccessAction, isAuditAccessOnlyResource } from "@maple/domain/audit-actions"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { Array as Arr, DateTime, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { readToday } from "../../../kit/custom-range"
@@ -146,7 +146,14 @@ const update: Update = {
 	PickedPerson: ($, { value }) =>
 		$.run(navigate($, { ...filtersOf($), actorId: value === ANYONE ? undefined : value })),
 	PickedResourceType: ($, { value }) =>
-		$.run(navigate($, { ...filtersOf($), resourceType: orAny(value), action: undefined })),
+		$.run(
+			navigate($, {
+				...filtersOf($),
+				resourceType: orAny(value),
+				action: undefined,
+				...(isAuditAccessOnlyResource(value) ? { kind: "all" as const } : undefined),
+			}),
+		),
 	PickedAction: ($, { value }) =>
 		$.run(navigate($, { ...filtersOf($), action: orAny(value), ...kindShowing(value) })),
 	PickedAffected: ($, { value }) => $.run(navigate($, { ...filtersOf($), affectedUserId: orAny(value) })),

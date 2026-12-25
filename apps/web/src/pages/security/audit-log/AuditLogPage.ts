@@ -22,7 +22,7 @@ import { PlaceholderRows } from "../Parts"
 import { SECURITY_RAIL, SecurityLayout } from "../SecurityLayout"
 import { breadcrumbsOf, securityRailFlags } from "../sources"
 import { auditAccessOf, isFiltered, isForbidden, type Search, withFilter } from "./derive"
-import { AuditLogMessage as Msg, RetryAuditLog } from "./messages"
+import { AuditLogMessage as Msg, RetryAuditLog, RetryAuditSources } from "./messages"
 import { EventsTable } from "./view-events"
 import { type Clock, sourcesPanel } from "./view-sources"
 import { AdminsOnly, Footnote, NoEvents } from "./view-states"
@@ -96,6 +96,7 @@ const isRefused = (props: AuditLogProps, queries: Queries): boolean =>
 
 const update: Impl["update"] = {
 	ClickedRetry: ($) => $.run(RetryAuditLog.make({})),
+	ClickedRetrySources: ($) => $.run(RetryAuditSources.make({})),
 	ClickedLoadMore: ($) => (canLoadMore($.queries.events) ? $.loadMore("events") : $.model),
 	ChangedFilter: ($, { filter, value }) => $.run(navigate(withFilter($.props.search, filter, value))),
 	ChangedActorText: ($, { value }) => $.evolve({ actorDraft: value }),
@@ -230,6 +231,7 @@ export const AuditLogPage = AuditLogPageNoDeps.pipe(
 		ListAuditTrail.layer,
 		ListAuditSources.layer,
 		RetryAuditLog.layer,
+		RetryAuditSources.layer,
 		...appRequestsLayer,
 	]),
 )

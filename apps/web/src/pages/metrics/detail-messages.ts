@@ -43,7 +43,7 @@ export const MetricDetailMessage = UiSchema.TaggedEnum({
 	GotChartMessage: { message: Chart.Message },
 	GotDistributionChartMessage: { message: Chart.Message },
 	ClearedCellSelection: {},
-	ClickedExemplar: { traceId: Schema.String, spanId: Schema.String },
+	ClickedExemplar: { traceId: Schema.String, spanId: Schema.String, timestamp: Schema.String },
 	ClickedBreakdownValue: { groupBy: Schema.String, value: Schema.String },
 	ClickedCreateAlert: {},
 	BuiltAlertLink: { url: Schema.String },

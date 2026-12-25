@@ -180,7 +180,9 @@ export const VariableChip = VariableChipDef.make({
 						ComboboxListPopup(h, combobox, {
 							slot: "combobox",
 							items,
-							emptyText: props.options.loading ? "Loading values…" : "No values match",
+							emptyText: props.options.loading
+								? "Loading values…"
+								: ((items.length === 0 ? props.options.error : null) ?? "No values match"),
 							anchorSelector: `[data-variable-anchor="${id}"]`,
 							className: "min-w-52",
 							listClassName: "max-h-72 overflow-y-auto p-1 scroll-py-1",
@@ -205,6 +207,17 @@ export const VariableChip = VariableChipDef.make({
 											slot: "combobox-chips-input",
 											placeholder: `Search ${label}…`,
 										},
+									),
+									// The value in use is listed even when the read failed, so the list is not empty then.
+									h.div.attrs({ role: "status" }).children(
+										props.options.error !== null &&
+											items.length > 0 &&
+											Typography(h, {
+												size: "xs",
+												tone: "error",
+												as: "p",
+												className: "px-1.5 pt-1.5",
+											}).children(props.options.error),
 									),
 								),
 							},

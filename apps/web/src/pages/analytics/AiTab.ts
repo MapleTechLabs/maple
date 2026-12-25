@@ -72,6 +72,7 @@ export const crawledPagesCard = (model: Model, crawlers: AiCrawlers): BreakdownC
 					name: page.path,
 					count: page.requests,
 					secondary: page.host,
+					...(isMultiSite && { host: page.host }),
 				})),
 				filterKey: "pagePath",
 				noun: "page",

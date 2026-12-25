@@ -83,28 +83,26 @@ export function registerUpdateDashboardTool(server: McpToolRegistrar) {
 						existing.widgets,
 						portable?.widgets ?? existing.widgets,
 					).pipe(
-						// Both branches carry the stored document forward through the shared
-						// helpers, so sections, variables and refresh survive every edit.
+						// `dashboard_json` replaces the content, its sections, variables and refresh
+						// included; without it the stored document carries forward.
 						Effect.map(() =>
-							portable
-								? withPortableContent(existing, portable, now)
-								: withDocumentFields(
-										existing,
-										{
-											...Option.match(Option.fromUndefinedOr(name), {
-												onNone: () => undefined,
-												onSome: (name) => ({ name }),
-											}),
-											...Option.match(Option.fromUndefinedOr(description), {
-												onNone: () => undefined,
-												onSome: (description) => ({ description }),
-											}),
-											...(time_range
-												? { timeRange: { type: "relative", value: time_range } }
-												: undefined),
-										},
-										now,
-									),
+							withDocumentFields(
+								portable ? withPortableContent(existing, portable, now) : existing,
+								{
+									...Option.match(Option.fromUndefinedOr(name), {
+										onNone: () => undefined,
+										onSome: (name) => ({ name }),
+									}),
+									...Option.match(Option.fromUndefinedOr(description), {
+										onNone: () => undefined,
+										onSome: (description) => ({ description }),
+									}),
+									...(time_range
+										? { timeRange: { type: "relative", value: time_range } }
+										: undefined),
+								},
+								now,
+							),
 						),
 					),
 				)

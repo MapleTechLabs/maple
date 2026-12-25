@@ -37,6 +37,8 @@ final class ServiceDetailModel {
 	/// The latest second pass could not read these.
 	private(set) var incidentsFailed = false
 	private(set) var issuesFailed = false
+	/// Issues whose rows went once closed: one that reopens is read again.
+	private var dropped: Set<String> = []
 
 	init(
 		serviceName: String,
@@ -127,6 +129,8 @@ final class ServiceDetailModel {
 			guard let self, !Task.isCancelled else { return }
 			self.incidentsFailed = decorations.incidents == nil
 			self.issuesFailed = decorations.issues == nil
+			// A read from before a row was dropped can land after it: forget only the issues that are back.
+			self.dropped.subtract((decorations.issues ?? []).map(\.id))
 			self.loader.update(ifGeneration: generation) { detail in
 				var next = detail
 				if let incidents = decorations.incidents { next.incidents = incidents }
@@ -147,15 +151,33 @@ final class ServiceDetailModel {
 		guard let ruleItems = try? await api.alertRules(limit: 100, cursor: nil).items else { return nil }
 		let rules = Dictionary(ruleItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 		return incidents.compactMap { incident in
-			guard let rule = rules[incident.ruleId] else { return nil }
-			let scoped = rule.serviceNames.contains(name)
-			let grouped = incident.groupKey == name
-			let global = rule.serviceNames.isEmpty && !rule.excludeServiceNames.contains(name) && incident.groupKey == nil
-			guard scoped || grouped || global else { return nil }
+			guard let rule = rules[incident.ruleId], rule.concerns(service: name, groupKey: incident.groupKey) else {
+				return nil
+			}
 			return IncidentCard(
 				incident: incident, serviceNames: rule.serviceNames, display: SignalDisplay(rule: rule), observations: []
 			)
 		}
+	}
+
+	/// An issue changed on its own screen, pushed over this one: its row follows, or goes once closed.
+	/// Only a dropped issue that reopens reloads.
+	func apply(_ updated: ErrorIssue) {
+		if !updated.workflowState.isClosed, dropped.contains(updated.id) {
+			Task { await loader.load(.afterWrite) }
+			return
+		}
+		loader.update(ifGeneration: loader.generation) { detail in
+			var next = detail
+			next.issues = detail.issues?.compactMap { issue in
+				guard issue.id == updated.id else { return issue }
+				guard updated.workflowState.isClosed else { return updated }
+				dropped.insert(updated.id)
+				return nil
+			}
+			return next
+		}
+		persist()
 	}
 
 	private func persist() {
@@ -227,6 +249,9 @@ struct ServiceDetailView: View {
 				}
 			self.model = model
 			await model.start()
+		}
+		.onChange(of: IssueChanges.shared.latest) { _, issue in
+			if let issue { model?.apply(issue) }
 		}
 	}
 }

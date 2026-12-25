@@ -1,7 +1,7 @@
-import type { StatusPagePublicSnapshot } from "@maple/domain/status-page"
-import { escapeHtml } from "@maple/strings"
+import type { StatusPagePublicSnapshot, StatusPageSnapshotIncident } from "@maple/domain/status-page"
 import { escapeXml } from "./escape"
-import { INCIDENT_STATUS_LABEL, pageTitle } from "./format"
+import { INCIDENT_STATUS_LABEL, formatDateTime, pageTitle } from "./format"
+import { renderUpdateBody } from "./markdown"
 import { latestActivityAt } from "./select"
 import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 
@@ -16,10 +16,17 @@ interface FeedItem {
 	readonly title: string
 	readonly at: number
 	readonly link: string
-	readonly body: string
+	readonly html: string
 }
 
-/** One item per incident update, newest first, with raw (unescaped) text. */
+/** When planned work happens: an update rarely repeats it, and a feed reader shows nothing else. */
+const scheduleHtml = (incident: StatusPageSnapshotIncident): string => {
+	if (incident.kind !== "maintenance" || incident.scheduledStart === null) return ""
+	const end = incident.scheduledEnd === null ? "" : ` to ${formatDateTime(incident.scheduledEnd)}`
+	return `<p>Scheduled for ${formatDateTime(incident.scheduledStart)}${end}</p>`
+}
+
+/** One item per incident update, newest first. Titles are raw text, bodies HTML. */
 const feedItems = (snapshot: StatusPagePublicSnapshot, base: string): ReadonlyArray<FeedItem> =>
 	Arr.map(
 		Arr.flatMap(snapshot.incidents, (incident) =>
@@ -30,7 +37,7 @@ const feedItems = (snapshot: StatusPagePublicSnapshot, base: string): ReadonlyAr
 			title: `${incident.title}: ${INCIDENT_STATUS_LABEL[update.status]}`,
 			at: update.at,
 			link: `${base}/#incident-${incident.id}`,
-			body: update.body,
+			html: `${scheduleHtml(incident)}${renderUpdateBody(update.body)}`,
 		}),
 	)
 
@@ -41,7 +48,7 @@ export const renderAtomFeed = (snapshot: StatusPagePublicSnapshot, pageUrl: stri
 		Arr.map(
 			feedItems(snapshot, base),
 			(item) =>
-				`<entry><id>${escapeXml(item.id)}</id><title>${escapeXml(item.title)}</title><updated>${iso(item.at)}</updated><published>${iso(item.at)}</published><link rel="alternate" href="${escapeXml(item.link)}"/><content type="text">${escapeXml(item.body)}</content></entry>`,
+				`<entry><id>${escapeXml(item.id)}</id><title>${escapeXml(item.title)}</title><updated>${iso(item.at)}</updated><published>${iso(item.at)}</published><link rel="alternate" href="${escapeXml(item.link)}"/><content type="html">${escapeXml(item.html)}</content></entry>`,
 		),
 		"",
 	)
@@ -58,7 +65,7 @@ export const renderRssFeed = (snapshot: StatusPagePublicSnapshot, pageUrl: strin
 		Arr.map(
 			feedItems(snapshot, base),
 			(item) =>
-				`<item><title>${escapeXml(item.title)}</title><link>${escapeXml(item.link)}</link><description>${escapeXml(escapeHtml(item.body))}</description><pubDate>${rfc822(item.at)}</pubDate><guid isPermaLink="false">${escapeXml(item.id)}</guid></item>`,
+				`<item><title>${escapeXml(item.title)}</title><link>${escapeXml(item.link)}</link><description>${escapeXml(item.html)}</description><pubDate>${rfc822(item.at)}</pubDate><guid isPermaLink="false">${escapeXml(item.id)}</guid></item>`,
 		),
 		"",
 	)

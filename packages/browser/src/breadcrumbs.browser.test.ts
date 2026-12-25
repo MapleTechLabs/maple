@@ -80,6 +80,16 @@ const clickButton = (id: string): void => {
 }
 
 describe("breadcrumbs", () => {
+	it("leaves console text out of the trail when all text is masked", async () => {
+		await init({ ...BASE, privacy: { maskAllText: true } })
+		console.info("card 4242")
+		MapleBrowser.captureException(new Error("save failed"))
+		await stop()
+
+		expect(exportedSpans.some((span) => span.name === "exception")).toBe(true)
+		expect(JSON.stringify(exportedLogs.map((log) => log.body))).not.toContain("4242")
+	})
+
 	it("exports the trail before an error as logs linked to the error span", async () => {
 		await init(BASE)
 		clickButton("save")

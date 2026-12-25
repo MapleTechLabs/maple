@@ -193,8 +193,14 @@ export const sourcesPanel = (
 		? []
 		: !AsyncResult.isSuccess(sources)
 			? [
-					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						"Couldn't load which platforms feed the audit log. Try again from the list below.",
+					HStack(h, { gap: "2", wrap: true }).children(
+						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+							"Couldn't load which platforms feed the audit log.",
+						),
+						Button(h, { variant: "outline", size: "xs" }, ["Try again"]).on(
+							"click",
+							Msg.ClickedRetrySources(),
+						),
 					),
 				]
 			: [

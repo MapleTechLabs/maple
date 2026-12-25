@@ -26,7 +26,7 @@ import {
 	unsplitDimensions,
 } from "../shared/derive"
 import { keyDetail, keyMark } from "../shared/marks"
-import { failureOf, valueOf } from "./def"
+import { FACET_LIMIT, failureOf, valueOf } from "./def"
 import { CostMessage as Msg } from "./messages"
 import type { CostView, H } from "./view-state"
 
@@ -80,6 +80,11 @@ const Section = (h: H, v: CostView, facets: CostFacets, dimension: CostGroupBy) 
 	FilterSection(h, {
 		title: DIMENSIONS[dimension].label,
 		options: Arr.map(facets[dimension], (row) => ({ name: row.key, count: row.cost })),
+		...(facets[dimension].length >= FACET_LIMIT
+			? {
+					description: `The ${FACET_LIMIT} costliest values are listed${SEARCHABLE.has(dimension) ? " and searched" : ""}.`,
+				}
+			: undefined),
 		selected: v.search[dimension] ?? [],
 		isSearchable: SEARCHABLE.has(dimension),
 		sections: v.model.filterSections,

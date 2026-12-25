@@ -45,7 +45,7 @@ enum Format {
 		return String(format: "%.1fh", ms / 3_600_000)
 	}
 
-    /// `formatNumber`: T/B/M/K with 1dp.
+	/// `formatNumber`: T/B/M/K with 1dp, else up to three decimals.
 	static func count(_ value: Double) -> String {
 		guard value.isFinite else { return placeholder }
 		let magnitude = abs(value)
@@ -54,7 +54,8 @@ enum Format {
 		if magnitude >= 1_000_000 { return trimmed(value / 1_000_000) + "M" }
 		if magnitude >= 1000 { return trimmed(value / 1000) + "K" }
 		if magnitude > 0, magnitude < 1 { return String(format: "%.3g", value) }
-		return String(Int(value.rounded()))
+		let rounded = (value * 1000).rounded() / 1000
+		return rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)
 	}
 
 	/// `formatLastSeen` — deliberately terse, and deliberately without "ago":

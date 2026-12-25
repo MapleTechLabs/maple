@@ -77,8 +77,18 @@ type Queries = Parameters<Parameters<typeof RunDef.view>[0]>[0]["queries"]
 type Impl = Parameters<typeof RunDef.make>[0]
 type Step = Parameters<Extract<Impl["update"], { readonly ClickedLoadOlder: unknown }>["ClickedLoadOlder"]>[0]
 
+const NOT_FOUND = "security_audit_run_not_found"
+
+/** The run as last read: a failed poll keeps it, unless the run is gone or its read is refused. */
 const runOf = (queries: Pick<Queries, "run">): SecurityAuditRunDetail | null =>
-	AsyncResult.isSuccess(queries.run) ? queries.run.value : null
+	AsyncResult.matchWithError(queries.run, {
+		onInitial: () => false,
+		onSuccess: () => false,
+		onError: (failure) => failure.code === NOT_FOUND || gateOf(failure) !== null,
+		onDefect: () => false,
+	})
+		? null
+		: Option.getOrNull(AsyncResult.value(queries.run))
 
 const targetOf = (
 	queries: Pick<Queries, "targets">,
@@ -133,8 +143,6 @@ const startQueuedGap = ($: Step, model: RunModel) => {
 
 /** A live run, its events and its ledger are read again every 5 s; it stops once the run finishes. */
 const POLL = Duration.seconds(5)
-
-const NOT_FOUND = "security_audit_run_not_found"
 
 /** The page entered with `seed` over a fresh model, for tests and labs. */
 export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) =>
@@ -369,7 +377,11 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 								}),
 				])
 			}
-			return AsyncResult.matchWithError(queries.run, {
+			// A failed poll keeps the run on screen, and the next one still runs.
+			const held = runOf(queries)
+			const read =
+				held === null ? queries.run : AsyncResult.success<SecurityAuditRunDetail, LoadFailure>(held)
+			return AsyncResult.matchWithError(read, {
 				onInitial: () =>
 					DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [
 						Placeholder(h, "h-24 w-full"),

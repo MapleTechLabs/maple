@@ -1600,6 +1600,7 @@
     "packages/status-page": {
       "name": "@maple/status-page",
       "dependencies": {
+        "@maple/alerting-core": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/strings": "workspace:*",

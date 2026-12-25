@@ -9,7 +9,7 @@ import { DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/Dialog
 import { Number as Num, Array as Arr, Duration, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
-import { resolveRefreshIntervalSeconds } from "../../../route/dashboard-controls"
+import { resolveRefreshIntervalSeconds, variableValuesFromSearch } from "../../../route/dashboard-controls"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
@@ -473,7 +473,11 @@ const view: Impl["view"] = (h, model) => {
 				pendingAccess: model.pendingAccess,
 				isBusy: model.isShareBusy,
 				error: model.shareError,
-				link: { range: viewerTimeRangeOf(props, gate.isEditing), timeZone: props.context.timeZone },
+				link: {
+					range: viewerTimeRangeOf(props, gate.isEditing),
+					timeZone: props.context.timeZone,
+					variables: variableValuesFromSearch(props.search),
+				},
 				nowMs: model.nowMs,
 			}),
 		document !== null &&

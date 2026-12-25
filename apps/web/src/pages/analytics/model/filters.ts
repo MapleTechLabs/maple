@@ -176,3 +176,14 @@ export const hasActiveFilters = (filters: AnalyticsFilters): boolean => activeFi
  */
 export const toggleFilterValue = (current: string | undefined, value: string): string | undefined =>
 	current === value ? undefined : value
+
+/** The filters `/replays` has too, under its own names; it has none for "not set". */
+export const replayFiltersOf = (filters: AnalyticsFilters) => {
+	const known = (value: string | undefined) => (value === WEB_ANALYTICS_UNSET ? undefined : value)
+	return {
+		country: known(filters.country),
+		deviceType: known(filters.deviceType),
+		browser: known(filters.browserName),
+		page: known(filters.pagePath),
+	}
+}

@@ -649,6 +649,7 @@ export const QuickStartPage = QuickStartDef.make({
 				props: {
 					surface: "connect_step",
 					publicKey: keys._tag === "Ready" ? keys.publicKey : "",
+					isKeyPending: keys._tag === "Pending",
 					showsProgress: true,
 					isCompact: false,
 				},

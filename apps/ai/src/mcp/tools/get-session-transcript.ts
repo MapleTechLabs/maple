@@ -59,7 +59,7 @@ const describeFilters = (filters: TranscriptFilters): string => {
 const formatLine = (ev: TranscriptEvent): string => {
 	// `HH:mm:ss.SSS` out of the ISO timestamp.
 	const time = Str.slice(11, 23)(ev.timestamp) || ev.timestamp
-	const trace = ev.traceId ? ` ⟶ ${Str.slice(0, 12)(ev.traceId)}…` : ""
+	const trace = ev.traceId ? ` ⟶ ${ev.traceId}` : ""
 	const detail = (() => {
 		switch (ev.type) {
 			case "navigation":

@@ -311,6 +311,8 @@ export const ListSecurityAuditRunsOutput = Schema.Struct({
 	),
 	/** Newest first. */
 	runs: Schema.Array(SecurityAuditRunSummary),
+	/** Older runs exist past `limit`. */
+	hasMore: Schema.optionalKey(Schema.Boolean),
 	notes: Schema.Array(Schema.String),
 })
 

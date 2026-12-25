@@ -1,4 +1,5 @@
 /** `/mcp-servers/$service/tools/$tool`: one MCP tool. One instance across tools; route changes arrive as props. */
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
@@ -255,7 +256,13 @@ export const McpToolPageNoDeps = McpToolDef.make({
 									onClick: (value, index) => McpToolMessage.ClickedCalls({ value, index }),
 									onArrow: (index) => McpToolMessage.ArrowedCalls({ index }),
 								}),
-								traceHref: (traceId) => hrefOf(AppRoute.Trace({ traceId, search: {} })),
+								traceHref: (traceId, timeMs) =>
+									hrefOf(
+										AppRoute.Trace({
+											traceId,
+											search: { t: formatWarehouseDateTime(timeMs) },
+										}),
+									),
 								tracesHref: (target) => tracesHref({ service, tool, search, ...target }),
 								nowMs,
 							}),

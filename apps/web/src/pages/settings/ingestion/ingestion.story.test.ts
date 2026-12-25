@@ -1,6 +1,6 @@
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Story } from "effect/ui/testing"
+import { Locator, Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Ref, type Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
@@ -242,6 +242,29 @@ describe("Ingestion tab, from the Foldkit scene tests", () => {
 				expect(s.model.revealedKeys).toEqual(["private"])
 			}),
 		))
+
+	it("claims nothing about telemetry until the first read answers", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(IngestionTab, props())
+					s.expect(Locator.text("Checking for telemetry")).toExist()
+					s.expect(Locator.text("Send your first telemetry")).toBeAbsent()
+					s.loaded("overview", [])
+					s.expect(Locator.text("Waiting for telemetry")).toExist()
+					s.expect(Locator.text("nothing received in the last hour")).toExist()
+					s.expect(Locator.text("Send your first telemetry")).toExist()
+					s.loaded("keys", fx.ingestKeys())
+					s.loaded("recommendations", [])
+					s.loaded("mappings", [])
+					s.loaded("rules", fx.ingestRules())
+					s.loaded("stats", fx.ingestRuleStats())
+					s.loaded("suggestions", fx.ingestRuleSuggestions(0))
+					s.loaded("quickStart", DEFAULT_QUICK_START_STATE)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
 
 	it.each([
 		["hosted Maple", true],

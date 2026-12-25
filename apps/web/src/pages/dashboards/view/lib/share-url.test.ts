@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest"
 import { embedUrl, type ShareLinkRange, shareUrl } from "./share"
-import { Record as Rec } from "effect"
+import { Record as Rec, Schema } from "effect"
+import { variableValuesFromSearch } from "../../../../route/dashboard-controls"
+import { tanstackSearch } from "../../../../route/tanstack-search"
 
 const LA = "America/Los_Angeles"
 const ORIGIN = "https://app.maple.dev"
@@ -18,5 +20,22 @@ describe("share links", () => {
 				.soft(paramsOf(embedUrl(ORIGIN, "tok", link)), String(value))
 				.toEqual({ embed: "true", range: value, tz: LA })
 		}
+	})
+
+	test("the board link carries the picked variable values; an embed leaves them to its options", () => {
+		const link = { range: null, timeZone: LA, variables: { env: "staging", service: "a&b" } }
+		expect(paramsOf(shareUrl(ORIGIN, "tok", link))).toEqual({
+			tz: LA,
+			"var-env": "staging",
+			"var-service": "a&b",
+		})
+		expect(paramsOf(embedUrl(ORIGIN, "tok", link))).toEqual({ embed: "true", tz: LA })
+	})
+
+	test("a value that reads as JSON reaches the recipient as it was picked", () => {
+		const decode = Schema.decodeSync(tanstackSearch(Schema.Record(Schema.String, Schema.Unknown)))
+		const variables = { a: "null", b: '["x"]', c: '"quoted"', d: "8080", e: "staging" }
+		const { search } = decode(paramsOf(shareUrl(ORIGIN, "tok", { range: null, timeZone: LA, variables })))
+		expect(variableValuesFromSearch(search)).toEqual(variables)
 	})
 })

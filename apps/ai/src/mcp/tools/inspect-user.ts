@@ -19,6 +19,10 @@ const SECTION_ROWS = 10
 /** A timeline is read in order, so it shows more rows than a ranked section does. */
 const EVENT_ROWS = 25
 
+/** A section's title, with how many of the rows read it shows when that is not all of them. */
+const sectionTitle = (title: string, read: number): string =>
+	read > SECTION_ROWS ? `${title} (${SECTION_ROWS} of ${formatNumber(read)} read)` : title
+
 const at = (epochMs: number): string => formatWarehouseDateTime(epochMs)
 const orDash = (value: string | null | undefined): string =>
 	value === null || value === undefined || value === "" ? "-" : value
@@ -191,7 +195,7 @@ export function registerInspectUserTool(server: McpToolRegistrar) {
 			const firstSession = output.sessions[0]
 			const blocks: Array<DocBlock> = [
 				profileFields(profile),
-				doc.heading("Services"),
+				doc.heading(sectionTitle("Services", profile.services.length)),
 				profile.services.length === 0
 					? doc.text("No services recorded.")
 					: doc.table(
@@ -202,7 +206,7 @@ export function registerInspectUserTool(server: McpToolRegistrar) {
 								formatNumber(service.signals),
 							]),
 						),
-				doc.heading("Recent sessions"),
+				doc.heading(sectionTitle("Recent sessions", output.sessions.length)),
 				output.sessions.length === 0
 					? doc.text("No browser sessions in the window.")
 					: doc.table(
@@ -247,7 +251,7 @@ export function registerInspectUserTool(server: McpToolRegistrar) {
 							),
 						]
 					: []),
-				doc.heading("MCP sessions"),
+				doc.heading(sectionTitle("MCP sessions", output.mcpSessions.length)),
 				output.mcpSessions.length === 0
 					? doc.text("No MCP sessions in the window.")
 					: doc.table(
@@ -272,7 +276,7 @@ export function registerInspectUserTool(server: McpToolRegistrar) {
 								at(session.lastSeenMs),
 							]),
 						),
-				doc.heading("Top issues"),
+				doc.heading(sectionTitle("Top issues", output.issues.length)),
 				!output.issuesAttributed
 					? doc.text("This cluster's error events cannot name a user, so issues are unknown.")
 					: output.issues.length === 0
@@ -289,7 +293,7 @@ export function registerInspectUserTool(server: McpToolRegistrar) {
 									at(issue.lastSeenMs),
 								]),
 							),
-				doc.heading("Recent failed requests"),
+				doc.heading(sectionTitle("Recent failed requests", output.failedRequests.length)),
 				failedRequests.length === 0
 					? doc.text(noFailedRequestsText(profile))
 					: doc.table(

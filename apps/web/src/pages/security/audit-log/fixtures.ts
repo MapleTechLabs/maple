@@ -19,7 +19,7 @@ import type { NativePageEnvelope } from "../../../context"
 import { ListAuditSources, ListAuditTrail, ReadAuditTrailClock } from "../../../queries/security-audit-log"
 import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS } from "../fixtures"
 import { seededAuditLogPage } from "./AuditLogPage"
-import { RetryAuditLog } from "./messages"
+import { RetryAuditLog, RetryAuditSources } from "./messages"
 
 export type AuditLogFixture = Readonly<{
 	grants: FixtureGrants
@@ -40,6 +40,7 @@ const fixtureData = (fixture: AuditLogFixture) =>
 		),
 		ListAuditSources.toLayer(() => fixture.sources ?? Effect.never),
 		RetryAuditLog.toLayer(() => Effect.void),
+		RetryAuditSources.toLayer(() => Effect.void),
 	)
 
 export const auditLogFixturePage = (fixture: AuditLogFixture) =>

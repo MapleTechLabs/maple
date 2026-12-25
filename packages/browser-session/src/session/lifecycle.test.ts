@@ -486,6 +486,26 @@ describe("visibility", () => {
 		expect(last().session_id).toBe(handle!.sessionId)
 	})
 
+	it("takes over the session a later page stored while this one was in the back/forward cache", () => {
+		const onSessionChange = vi.fn()
+		const handle = start({ onSessionChange })
+		const first = handle!.sessionId
+		setVisibility("hidden")
+		windowListeners.dispatch("pagehide")
+		const storage = window.sessionStorage
+		storage.setItem(
+			"maple.session",
+			(storage.getItem("maple.session") ?? "").replaceAll(first, "later-page"),
+		)
+		posted = []
+
+		setVisibility("visible")
+		expect(statuses()).toEqual(["active"])
+		expect(last().session_id).toBe("later-page")
+		expect(handle!.sessionId).toBe("later-page")
+		expect(onSessionChange).toHaveBeenCalledExactlyOnceWith("later-page")
+	})
+
 	it("posts an ended row with observed trace ids on pagehide", () => {
 		start()
 		windowListeners.dispatch("pagehide")

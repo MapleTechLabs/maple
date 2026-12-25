@@ -54,6 +54,7 @@ import { renderUpdateBody } from "./markdown"
 import { DAY_STATE_LETTER, PAGE_SCRIPT } from "./script"
 import { activeIncidents, groupComponents, pastIncidents, upcomingMaintenance } from "./select"
 import { pageStyles } from "./styles"
+import { CALENDAR_PATH } from "./calendar"
 import { renderSubscribeDialog, SUBSCRIBE_LINK } from "./subscribe"
 
 const timeTag = (ms: number): string =>
@@ -82,9 +83,15 @@ const incidentMeta = (incident: StatusPageSnapshotIncident): string => {
 	return `Started ${timeTag(incident.startedAt)}`
 }
 
+/** Planned work can go into the reader's own calendar; the dashboard's preview serves no such file. */
+const calendarLink = (incident: StatusPageSnapshotIncident, options: RenderOptions): string =>
+	options.inDashboard === true || incident.status !== "scheduled" || incident.scheduledStart === null
+		? ""
+		: ` · <a href="${pageHref(options, `${CALENDAR_PATH}?incident=${encodeURIComponent(incident.id)}`)}">Add to calendar</a>`
+
 const renderIncident = (incident: StatusPageSnapshotIncident, options: RenderOptions): string => {
 	const status = incident.resolvedAt === null ? incidentComponentStatus(incident) : "operational"
-	return `<article class="card incident" id="incident-${escapeHtml(incident.id)}"${previewIdAttr(options, "incident", incident.id)}><h3>${statusIcon(status)}<span>${escapeHtml(incident.title)}</span></h3><div class="meta">${INCIDENT_STATUS_LABEL[incident.status]} · ${incidentMeta(incident)}</div>${renderUpdates(incident)}</article>`
+	return `<article class="card incident" id="incident-${escapeHtml(incident.id)}"${previewIdAttr(options, "incident", incident.id)}><h3>${statusIcon(status)}<span>${escapeHtml(incident.title)}</span></h3><div class="meta">${INCIDENT_STATUS_LABEL[incident.status]} · ${incidentMeta(incident)}${calendarLink(incident, options)}</div>${renderUpdates(incident)}</article>`
 }
 
 const renderSection = (id: string, title: string, inner: string): string =>

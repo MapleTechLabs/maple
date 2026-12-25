@@ -93,6 +93,7 @@ import {
 	DEFAULT_SEVERITY_FILTER,
 	HUB_SORTS,
 	HUB_VIEWS,
+	hubViewOf,
 	SEVERITY_FILTERS,
 } from "./hub-params"
 import { issueHref, rowActionsOf, rowTargetsOf } from "./hub-rows"
@@ -538,6 +539,18 @@ export const CLEARED_ERROR_FILTERS = {
 	regressed: undefined,
 } satisfies Partial<Search>
 
+/** Regressed issues are open ones: with that filter a stored Closed list shows Open, and stays there without it. */
+const leftClosed = (search: Search): Partial<Search> | undefined =>
+	hubViewOf(search.view) === "closed" ? { view: undefined } : undefined
+
+const withoutRegressed = (search: Search): Partial<Search> => ({
+	regressed: undefined,
+	...(search.regressed === true ? leftClosed(search) : undefined),
+})
+
+const toggledRegressed = (search: Search): Partial<Search> =>
+	search.regressed === true ? withoutRegressed(search) : { regressed: true, ...leftClosed(search) }
+
 /** The Model on entry, before any search is typed or row touched. */
 export const entryModel = (search: Search): HubModel => ({
 	routeHref: searchHref(search),
@@ -608,7 +621,7 @@ export const hubPageImpl: HubImpl = {
 			const search = $.props.search
 			const patch: Partial<Search> =
 				param === "regressed"
-					? { regressed: search.regressed === true ? undefined : true }
+					? toggledRegressed(search)
 					: param === "kind"
 						? { kind: name === search.kind || !isIssueKind(name) ? undefined : name }
 						: param === "service"
@@ -616,8 +629,17 @@ export const hubPageImpl: HubImpl = {
 							: { env: name === search.env ? undefined : name }
 			return $.run(navigate(search, patch))
 		},
-		ClickedClearFilters: ($) => $.run(navigate($.props.search, CLEARED_ERROR_FILTERS)),
-		RemovedFilterChip: ($, { param }) => $.run(navigate($.props.search, { [param]: undefined })),
+		ClickedClearFilters: ($) =>
+			$.run(
+				navigate($.props.search, { ...CLEARED_ERROR_FILTERS, ...withoutRegressed($.props.search) }),
+			),
+		RemovedFilterChip: ($, { param }) =>
+			$.run(
+				navigate(
+					$.props.search,
+					param === "regressed" ? withoutRegressed($.props.search) : { [param]: undefined },
+				),
+			),
 		ChangedSearchDraft: ($, { value }) => {
 			const searchGeneration = Num.increment($.model.searchGeneration)
 			return $.evolve({ searchDraft: value, searchGeneration }).run(
@@ -633,7 +655,13 @@ export const hubPageImpl: HubImpl = {
 			Option.match(asView(value), {
 				onNone: () => $.model,
 				onSome: (view) =>
-					$.run(navigate($.props.search, { view: view === DEFAULT_HUB_VIEW ? undefined : view })),
+					$.run(
+						navigate($.props.search, {
+							view: view === DEFAULT_HUB_VIEW ? undefined : view,
+							// A regressed issue is open again, so the Closed list holds none.
+							...(view === "closed" ? { regressed: undefined } : undefined),
+						}),
+					),
 			}),
 		PickedSort: ($, { value }) =>
 			Option.match(asSort(value), {

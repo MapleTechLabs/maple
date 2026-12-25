@@ -96,7 +96,7 @@ final class AlertsHubModels {
 		switch segment {
 		case .errors:
 			guard let count = Self.count(issues.state) else { return nil }
-			return UnderlineTabBadge(text: issues.canLoadMore ? "\(count)+" : "\(count)")
+			return UnderlineTabBadge(text: issues.hasUnread ? "\(count)+" : "\(count)")
 		case .incidents:
 			// The All filter lists resolved alerts too; the red number is the open ones.
 			guard let count = Self.count(incidents.state, where: { $0.incident.status == .open }) else { return nil }

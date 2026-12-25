@@ -205,6 +205,12 @@ describe("log pattern tools take environment and min_severity", () => {
 		expect(markdown(both)).toContain('severity="ERROR"')
 	})
 
+	it("mine_log_patterns says how many templates the limit left out", async () => {
+		logRows = Arr.map(["payment failed", "cache warmed for tenant now"], (body) => ({ ...logRow, body }))
+		expect(markdown(await call("mine_log_patterns", { limit: 1 }))).toContain("Showing 1 of 2 templates.")
+		expect(markdown(await call("mine_log_patterns", {}))).not.toContain("Showing")
+	})
+
 	it("compare_log_patterns filters both samples and both counts by the severity floor", async () => {
 		await runToolDirect(rt, "compare_log_patterns", {
 			around_time: "2026-09-24 06:00:00",
