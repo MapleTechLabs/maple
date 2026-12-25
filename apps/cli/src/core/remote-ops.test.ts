@@ -192,6 +192,54 @@ describe("remote-ops request shapes", () => {
 		})
 	})
 
+	it("searchTraces reads a later page from the same root search, past the cursor cap", async () => {
+		const traceId = (index: number) => Str.padStart(32, "0")(String(index))
+		const trace = (index: number) => ({
+			id: traceId(index),
+			object: "trace",
+			start_time: "2026-08-15T12:00:00.000Z",
+			duration_ms: 1,
+			root_span_name: "GET /",
+			root_span_kind: "Server",
+			root_service_name: "api",
+			root_status_code: "Ok",
+			root_has_error: false,
+			deployment_environment: "production",
+			service_namespace: null,
+			http_method: null,
+			http_route: null,
+			http_status_code: null,
+		})
+		const requests = stubV2(() =>
+			requests.length === 1
+				? { ...listEnvelope(Arr.makeBy(100, trace)), has_more: true, next_cursor: "page-2" }
+				: {
+						...listEnvelope(Arr.makeBy(21, (index) => trace(100 + index))),
+						has_more: true,
+						next_cursor: "page-3",
+					},
+		)
+		const out = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.searchTraces(v2, {
+					...NO_TRACE_FILTERS,
+					environment: Option.some("production"),
+					limit: 20,
+					offset: 100,
+				}),
+			),
+		)
+
+		expect(Arr.map(out.spans, (span) => String(span.traceId))).toEqual(
+			Arr.makeBy(20, (index) => traceId(100 + index)),
+		)
+		expect(out.pagination).toEqual({ offset: 100, limit: 20, hasMore: true })
+		expect(Arr.map(requests, (request) => request.body)).toMatchObject([
+			{ limit: 100, filters: { span_scope: "root", deployment_environment: "production" } },
+			{ limit: 21, cursor: "page-2", filters: { span_scope: "root" } },
+		])
+	})
+
 	it("searchTraces refuses a span-name filter instead of silently searching roots", async () => {
 		const requests = stubV2(() => listEnvelope([]))
 		const exit = await Effect.runPromise(

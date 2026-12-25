@@ -172,18 +172,12 @@ export const searchTraces = (
 			"filtering by span name searches individual spans by substring, and /v2/traces/search returns root spans matched on an exact name.",
 		)
 	}
-	if (p.offset > 0) {
-		return unsupportedInRemote(
-			"list_traces",
-			"/v2/traces/search paginates by opaque cursor, not by --offset.",
-		)
-	}
 	const limit = clampListLimit(p.limit)
-	return Effect.map(
+	const search = (page: { readonly limit: number; readonly cursor?: string }) =>
 		client.traces.search({
 			payload: {
 				...toV2Window(p.range),
-				limit,
+				...page,
 				filters: {
 					span_scope: "root",
 					...Option.match(p.service, {
@@ -209,27 +203,35 @@ export const searchTraces = (
 					}),
 				},
 			},
-		}),
-		(list): SearchTracesOutput => ({
-			timeRange: p.range,
-			// Every row is a root span, so the span fields describe the root. v2
-			// search carries no attribute maps or span id; those are only available
-			// per-span via `GET /v2/traces/:id`.
-			spans: Arr.map(list.data, (t): SpanResult => ({
-				traceId: t.id,
-				spanId: null,
-				spanName: t.root_span_name,
-				serviceName: t.root_service_name,
-				durationMs: t.duration_ms,
-				statusCode: t.root_status_code,
-				statusMessage: "",
-				attributes: {},
-				resourceAttributes: {},
-				timestamp: t.start_time,
-			})),
-			pagination: { offset: 0, limit, hasMore: list.has_more },
-		}),
-	)
+		})
+	// v2 pages by cursor, so a later page reads the rows before it, and one after it to know of more.
+	const end = Num.sum(p.offset, limit)
+	const page =
+		p.offset === 0
+			? Effect.map(search({ limit }), (list) => ({ rows: list.data, hasMore: list.has_more }))
+			: Effect.map(pagedRows(Num.increment(end), search), (rows) => ({
+					rows: rows.slice(p.offset, end),
+					hasMore: rows.length > end,
+				}))
+	return Effect.map(page, ({ rows, hasMore }): SearchTracesOutput => ({
+		timeRange: p.range,
+		// Every row is a root span, so the span fields describe the root. v2
+		// search carries no attribute maps or span id; those are only available
+		// per-span via `GET /v2/traces/:id`.
+		spans: Arr.map(rows, (t): SpanResult => ({
+			traceId: t.id,
+			spanId: null,
+			spanName: t.root_span_name,
+			serviceName: t.root_service_name,
+			durationMs: t.duration_ms,
+			statusCode: t.root_status_code,
+			statusMessage: "",
+			attributes: {},
+			resourceAttributes: {},
+			timestamp: t.start_time,
+		})),
+		pagination: { offset: p.offset, limit, hasMore },
+	}))
 }
 
 /** Rebuild the nested span tree v2 flattens into a parent-linked collection. */

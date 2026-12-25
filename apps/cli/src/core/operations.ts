@@ -334,9 +334,9 @@ export const searchTraces = (p: {
 				limit: p.limit,
 				offset: p.offset,
 			}).pipe(withEnvironment(p.environment)),
-			// `/v2/traces/search` matches root spans on an exact name and pages by
-			// cursor. The MCP tool searches spans by substring, takes a numeric
-			// offset, and accepts an attribute filter.
+			// `/v2/traces/search` matches root spans on an exact name. The MCP tool searches
+			// spans by substring and accepts an attribute filter, but also matches non-root
+			// entry spans, so an offset alone stays on v2: every page then lists the same rows.
 			({
 				v2,
 				mcp,
@@ -349,7 +349,7 @@ export const searchTraces = (p: {
 						}),
 					)
 				}
-				return Option.isSome(p.spanName) || p.offset > 0 || Option.isSome(firstAttr)
+				return Option.isSome(p.spanName) || Option.isSome(firstAttr)
 					? RemoteMcp.searchTraces(mcp, {
 							...p,
 							attributeKey: Option.map(firstAttr, (attr) => attr.key),
